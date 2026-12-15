@@ -25,6 +25,46 @@ test.describe( 'Cortext shell', () => {
 		} );
 	} );
 
+	test( 'goes back from Appearance to where it was opened', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+		const sidebar = page.locator( '.cortext-sidebar' );
+		const settings = sidebar.getByRole( 'navigation', {
+			name: 'Settings',
+		} );
+		const appearance = page.locator( '.cortext-appearance' );
+
+		// From Settings, Back and Escape return to Settings.
+		await sidebar.getByRole( 'button', { name: 'Settings' } ).click();
+		await settings.getByRole( 'button', { name: 'Appearance' } ).click();
+		await expect( appearance ).toBeVisible();
+		await appearance.getByRole( 'button', { name: 'Back' } ).click();
+		await expect( appearance ).toBeHidden();
+		await expect( settings ).toBeVisible();
+
+		await settings.getByRole( 'button', { name: 'Appearance' } ).click();
+		await appearance.getByRole( 'heading', { level: 2 } ).click();
+		await page.keyboard.press( 'Escape' );
+		await expect( appearance ).toBeHidden();
+		await expect( settings ).toBeVisible();
+
+		// And Settings still goes back to the start.
+		await settings.getByRole( 'button', { name: 'Back' } ).click();
+		await expect( settings ).toBeHidden();
+		await expect(
+			sidebar.getByRole( 'button', { name: 'Color scheme' } )
+		).toBeVisible();
+
+		// From the color scheme menu, Back leaves Appearance.
+		await sidebar.getByRole( 'button', { name: 'Color scheme' } ).click();
+		await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+		await appearance.getByRole( 'button', { name: 'Back' } ).click();
+		await expect( appearance ).toBeHidden();
+		await expect( settings ).toBeHidden();
+	} );
+
 	test( 'keeps the color scheme in another browser', async ( {
 		admin,
 		browser,

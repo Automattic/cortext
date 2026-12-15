@@ -247,20 +247,36 @@ final class ViewConfig {
 	 * @return array|null Null when the block has no `view` of its own.
 	 */
 	private static function owner_block_config( int $collection_id ): ?array {
+		$view = self::owner_block_view( $collection_id );
+		if ( null === $view ) {
+			return null;
+		}
+
+		return array(
+			'view_list' => array(
+				array(
+					'slug' => self::DEFAULT_VIEW_SLUG,
+					'view' => $view,
+				),
+			),
+		);
+	}
+
+	/**
+	 * The single `view` a collection's own data-view block was saved with
+	 * before named views.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array|null Null when the block has no `view` of its own.
+	 */
+	public static function owner_block_view( int $collection_id ): ?array {
 		foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
 			if (
 				DataView::BLOCK_NAME === $block['blockName'] &&
 				(int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id &&
 				is_array( $block['attrs']['view'] ?? null )
 			) {
-				return array(
-					'view_list' => array(
-						array(
-							'slug' => self::DEFAULT_VIEW_SLUG,
-							'view' => $block['attrs']['view'],
-						),
-					),
-				);
+				return $block['attrs']['view'];
 			}
 		}
 

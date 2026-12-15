@@ -49,8 +49,8 @@ and Document style rows under the tiles open their screens. Admins also
 get "For everyone on this site": how published documents look.
 
 The document style is saved with the rest of the person's appearance
-(`style` in `cortext_appearance`); until they pick one, it's the one
-published documents use. Since what you write in can differ from what
+(`style` in `cortext_appearance`); until they pick one, it's Cortext,
+whatever published documents use. Since what you write in can differ from what
 readers see, the Document style screen names the published one, the
 preview bar has "As published" when published documents have the Cortext
 look, and a published document whose readers see another style says so
