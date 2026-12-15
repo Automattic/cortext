@@ -9,9 +9,10 @@
 
 // During the cross-fade, both snapshots briefly dip to about 50% opacity. The
 // pseudo overlay sits above the DOM, so read the canvas surface from :root
-// instead of letting the user-agent background show through.
+// instead of letting the user-agent background show through. Not on the
+// image pair: Chrome adds the snapshots together over it (plus-lighter), so
+// a background there doubles the canvas color, a light flash in dark mode.
 ::view-transition-group(cortext-canvas),
-::view-transition-image-pair(cortext-canvas),
 ::view-transition-old(cortext-canvas),
 ::view-transition-new(cortext-canvas) {
 	background: var(--cortext-canvas-transition-surface-root, #fff);
