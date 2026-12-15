@@ -13,12 +13,23 @@ defined( 'ABSPATH' ) || exit;
 
 use WP_Post;
 
+/**
+ * Keeps one revision per document every 10 minutes while someone edits: a
+ * save inside that window replaces the latest revision instead of adding one,
+ * so the latest revision always matches the document, as WordPress expects.
+ */
 final class RevisionThrottle {
 
 	/**
-	 * Minimum time between revision snapshots. Keeps rapid autosaves from creating a revision per edit.
+	 * How long a revision keeps taking in the same person's saves.
 	 */
 	private const MIN_INTERVAL_SECONDS = 600;
+
+	/**
+	 * Marks a revision that is never replaced, such as one a restore made, so
+	 * later saves start a revision of their own.
+	 */
+	public const KEPT_META = '_cortext_kept_revision';
 
 	/**
 	 * Total revisions to retain per Cortext document.
@@ -41,9 +52,18 @@ final class RevisionThrottle {
 	 */
 	private static int $suppress_depth = 0;
 
+	/**
+	 * The revision the next one saved replaces, keyed by document ID.
+	 *
+	 * @var array<int,WP_Post>
+	 */
+	private static array $replacing = array();
+
 	public function register(): void {
 		add_filter( 'wp_save_post_revision_post_has_changed', array( $this, 'throttle_revision' ), 10, 3 );
 		add_filter( 'wp_revisions_to_keep', array( $this, 'cap_revisions' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'keep_revision_start' ), 10, 1 );
+		add_action( '_wp_put_post_revision', array( $this, 'settle_revision' ), 20, 2 );
 	}
 
 	/**
@@ -85,7 +105,9 @@ final class RevisionThrottle {
 	}
 
 	/**
-	 * Suppresses revision creation if the last revision is newer than the throttle window.
+	 * Lets a changed document save a revision, and decides whether it replaces
+	 * the latest one: it does when that one started less than 10 minutes ago,
+	 * was saved by the same person, and isn't kept.
 	 *
 	 * @param bool    $post_has_changed Whether WordPress detected content changes.
 	 * @param WP_Post $last_revision    The most recent prior revision.
@@ -95,6 +117,7 @@ final class RevisionThrottle {
 		if ( ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
 			return $post_has_changed;
 		}
+		unset( self::$replacing[ $post->ID ] );
 
 		// Suppression wins over bypass: a caller that asked for neither an
 		// automatic revision nor a throttled one gets none.
@@ -102,20 +125,57 @@ final class RevisionThrottle {
 			return false;
 		}
 
+		if ( ! $post_has_changed || self::is_bypassed() ) {
+			return $post_has_changed;
+		}
+
+		$started = strtotime( $last_revision->post_date_gmt . ' UTC' );
+		if (
+			false !== $started &&
+			( time() - $started ) < self::MIN_INTERVAL_SECONDS &&
+			get_current_user_id() === (int) $last_revision->post_author &&
+			! get_post_meta( $last_revision->ID, self::KEPT_META, true )
+		) {
+			self::$replacing[ $post->ID ] = $last_revision;
+		}
+
+		return true;
+	}
+
+	/**
+	 * A revision that replaces another keeps its start, so the 10 minutes run
+	 * from the first save in them, and History knows the one saved at creation.
+	 *
+	 * @param array $data Post data about to be inserted.
+	 * @return array
+	 */
+	public function keep_revision_start( array $data ): array {
+		$parent = (int) ( $data['post_parent'] ?? 0 );
+		if ( 'revision' !== ( $data['post_type'] ?? '' ) || ! isset( self::$replacing[ $parent ] ) ) {
+			return $data;
+		}
+		$data['post_date']     = self::$replacing[ $parent ]->post_date;
+		$data['post_date_gmt'] = self::$replacing[ $parent ]->post_date_gmt;
+		return $data;
+	}
+
+	/**
+	 * Once a revision is saved, keeps it when a restore or another bypass made
+	 * it, and deletes the one it replaces.
+	 *
+	 * @param int $revision_id Revision just saved.
+	 * @param int $post_id     Document it belongs to.
+	 */
+	public function settle_revision( int $revision_id, int $post_id ): void {
 		if ( self::is_bypassed() ) {
-			return $post_has_changed;
+			update_metadata( 'post', $revision_id, self::KEPT_META, 1 );
 		}
-
-		$last_revision_time = strtotime( $last_revision->post_modified_gmt . ' UTC' );
-		if ( false === $last_revision_time ) {
-			return $post_has_changed;
+		if ( ! isset( self::$replacing[ $post_id ] ) ) {
+			return;
 		}
-
-		if ( ( time() - $last_revision_time ) < self::MIN_INTERVAL_SECONDS ) {
-			return false;
-		}
-
-		return $post_has_changed;
+		$replaced = self::$replacing[ $post_id ];
+		unset( self::$replacing[ $post_id ] );
+		wp_delete_post_revision( $replaced->ID );
 	}
 
 	/**

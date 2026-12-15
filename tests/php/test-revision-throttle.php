@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Editor\RevisionThrottle;
+use Cortext\PostType\Document;
 use WorDBless\BaseTestCase;
 use WP_Post;
 
@@ -18,13 +19,31 @@ final class Test_Revision_Throttle extends BaseTestCase {
 	private const PAGE_POST_TYPE = 'crtxt_document';
 	private const ROW_POST_TYPE  = 'crtxt_widgets';
 
+	use InMemoryPostsQuery;
+
 	protected function setUp(): void {
 		parent::setUp();
+		( new Document() )->register_post_type();
 		// The throttle gates on post_type_supports('cortext-document'), so the
 		// fixture post types need the trait wired up before each case.
 		add_post_type_support( self::PAGE_POST_TYPE, 'cortext-document' );
 		add_post_type_support( self::ROW_POST_TYPE, 'cortext-document' );
+		$this->install_in_memory_posts_query();
+		$this->throttle = new RevisionThrottle();
+		$this->throttle->register();
 	}
+
+	protected function tearDown(): void {
+		remove_filter( 'wp_save_post_revision_post_has_changed', array( $this->throttle, 'throttle_revision' ), 10 );
+		remove_filter( 'wp_revisions_to_keep', array( $this->throttle, 'cap_revisions' ), 10 );
+		remove_filter( 'wp_insert_post_data', array( $this->throttle, 'keep_revision_start' ), 10 );
+		remove_action( '_wp_put_post_revision', array( $this->throttle, 'settle_revision' ), 20 );
+		$this->uninstall_in_memory_posts_query();
+		wp_set_current_user( 0 );
+		parent::tearDown();
+	}
+
+	private RevisionThrottle $throttle;
 
 	private function make_post( string $post_type ): WP_Post {
 		return new WP_Post(
@@ -38,9 +57,9 @@ final class Test_Revision_Throttle extends BaseTestCase {
 	private function make_revision( int $seconds_ago ): WP_Post {
 		return new WP_Post(
 			(object) array(
-				'ID'                => 2,
-				'post_type'         => 'revision',
-				'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', time() - $seconds_ago ),
+				'ID'            => 2,
+				'post_type'     => 'revision',
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - $seconds_ago ),
 			)
 		);
 	}
@@ -68,33 +87,6 @@ final class Test_Revision_Throttle extends BaseTestCase {
 
 		$this->assertTrue( $throttle->throttle_revision( true, $revision, $post ) );
 		$this->assertFalse( $throttle->throttle_revision( false, $revision, $post ) );
-	}
-
-	public function test_throttle_suppresses_page_document_within_interval_window(): void {
-		$throttle = new RevisionThrottle();
-		$post     = $this->make_post( self::PAGE_POST_TYPE );
-		$revision = $this->make_revision( 60 );
-
-		$this->assertFalse(
-			$throttle->throttle_revision( true, $revision, $post ),
-			'Recent revisions should suppress the new revision even when the post changed.'
-		);
-	}
-
-	public function test_scoped_bypass_allows_revision_inside_interval_window(): void {
-		$throttle = new RevisionThrottle();
-		$post     = $this->make_post( self::PAGE_POST_TYPE );
-		$revision = $this->make_revision( 60 );
-
-		$result = RevisionThrottle::with_bypass(
-			static fn() => $throttle->throttle_revision( true, $revision, $post )
-		);
-
-		$this->assertTrue( $result );
-		$this->assertFalse(
-			$throttle->throttle_revision( true, $revision, $post ),
-			'The bypass must not leak beyond the scoped callback.'
-		);
 	}
 
 	public function test_scoped_suppression_blocks_revision_outside_interval_window(): void {
@@ -127,54 +119,6 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertFalse( $result );
 	}
 
-	public function test_throttle_suppresses_row_document_within_interval_window(): void {
-		$throttle = new RevisionThrottle();
-		$post     = $this->make_post( self::ROW_POST_TYPE );
-		$revision = $this->make_revision( 60 );
-
-		$this->assertFalse(
-			$throttle->throttle_revision( true, $revision, $post ),
-			'Row CPTs that opt into cortext-document share the same throttle.'
-		);
-	}
-
-	public function test_throttle_just_inside_window_still_suppresses(): void {
-		$throttle = new RevisionThrottle();
-		$post     = $this->make_post( self::PAGE_POST_TYPE );
-		$revision = $this->make_revision( 599 );
-
-		$this->assertFalse( $throttle->throttle_revision( true, $revision, $post ) );
-	}
-
-	public function test_throttle_passes_through_once_interval_has_elapsed(): void {
-		$throttle = new RevisionThrottle();
-		$post     = $this->make_post( self::PAGE_POST_TYPE );
-		$revision = $this->make_revision( 601 );
-
-		$this->assertTrue(
-			$throttle->throttle_revision( true, $revision, $post ),
-			'Old revisions should let a new revision through when the post changed.'
-		);
-		$this->assertFalse(
-			$throttle->throttle_revision( false, $revision, $post ),
-			'Old revisions should preserve the incoming "no change" verdict.'
-		);
-	}
-
-	public function test_throttle_passes_through_when_revision_timestamp_is_invalid(): void {
-		$throttle = new RevisionThrottle();
-		$post     = $this->make_post( self::PAGE_POST_TYPE );
-		$revision = new WP_Post(
-			(object) array(
-				'ID'                => 2,
-				'post_type'         => 'revision',
-				'post_modified_gmt' => 'not-a-date',
-			)
-		);
-
-		$this->assertTrue( $throttle->throttle_revision( true, $revision, $post ) );
-	}
-
 	public function test_cap_revisions_passes_through_for_non_document_post_types(): void {
 		$throttle = new RevisionThrottle();
 		$post     = $this->make_post( 'page' );
@@ -199,5 +143,118 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertSame( 50, $throttle->cap_revisions( 5, $post ) );
 		$this->assertSame( 50, $throttle->cap_revisions( -1, $post ) );
 		$this->assertSame( 50, $throttle->cap_revisions( 999, $post ) );
+	}
+
+	public function test_a_save_with_no_changes_saves_no_revision(): void {
+		$throttle = new RevisionThrottle();
+		$post     = $this->make_post( self::PAGE_POST_TYPE );
+
+		$this->assertFalse( $throttle->throttle_revision( false, $this->make_revision( 60 ), $post ) );
+		$this->assertFalse( $throttle->throttle_revision( false, $this->make_revision( 601 ), $post ) );
+	}
+
+	public function test_a_save_within_ten_minutes_replaces_the_latest_revision_and_keeps_its_start(): void {
+		$document = $this->create_document();
+		$first    = $this->save_revision( $document, 'Second draft' );
+		$start    = get_post( $first )->post_date_gmt;
+
+		$second = $this->save_revision( $document, 'Third draft' );
+
+		$revisions = wp_get_post_revisions( $document );
+		$this->assertSame( array( $second ), array_keys( $revisions ) );
+		$this->assertNull( get_post( $first ) );
+		$this->assertStringContainsString( 'Third draft', $revisions[ $second ]->post_content );
+		$this->assertSame( $start, $revisions[ $second ]->post_date_gmt );
+	}
+
+	public function test_a_save_after_ten_minutes_adds_a_revision(): void {
+		$document = $this->create_document();
+		$first    = $this->save_revision( $document, 'Second draft' );
+		$this->start_revision_ago( $first, 601 );
+
+		$second = $this->save_revision( $document, 'Third draft' );
+
+		$this->assertSame( array( $second, $first ), array_keys( wp_get_post_revisions( $document ) ) );
+	}
+
+	public function test_another_persons_save_adds_a_revision(): void {
+		$document = $this->create_document();
+		$first    = $this->save_revision( $document, 'Second draft' );
+		wp_set_current_user( $this->create_editor() );
+
+		$second = $this->save_revision( $document, 'Third draft' );
+
+		$this->assertSame( array( $second, $first ), array_keys( wp_get_post_revisions( $document ) ) );
+	}
+
+	public function test_a_revision_saved_under_bypass_is_kept_from_later_saves(): void {
+		$document = $this->create_document();
+		$kept     = (int) RevisionThrottle::with_bypass(
+			fn() => $this->save_revision( $document, 'Restored draft' )
+		);
+		$this->assertSame( '1', (string) get_post_meta( $kept, RevisionThrottle::KEPT_META, true ) );
+
+		$next  = $this->save_revision( $document, 'Edited after the restore' );
+		$later = $this->save_revision( $document, 'Edited again' );
+
+		// The kept one stays; the save after it starts a revision the next
+		// one replaces.
+		$this->assertSame( array( $later, $kept ), array_keys( wp_get_post_revisions( $document ) ) );
+		$this->assertNull( get_post( $next ) );
+		$this->assertSame( '', get_post_meta( $later, RevisionThrottle::KEPT_META, true ) );
+	}
+
+	private function create_document(): int {
+		wp_set_current_user( $this->create_editor() );
+		$id = (int) wp_insert_post(
+			array(
+				'post_type'    => Document::POST_TYPE,
+				'post_status'  => 'private',
+				'post_title'   => 'Notes',
+				'post_content' => 'First draft',
+			)
+		);
+		$this->assertGreaterThan( 0, $id );
+		return $id;
+	}
+
+	private function create_editor(): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => 'editor',
+			)
+		);
+	}
+
+	/**
+	 * Saves new content, and with it a revision.
+	 *
+	 * @param int    $document Document ID.
+	 * @param string $content  New content.
+	 * @return int The latest revision's ID.
+	 */
+	private function save_revision( int $document, string $content ): int {
+		// Updating the document saves its revision.
+		wp_update_post(
+			array(
+				'ID'           => $document,
+				'post_content' => $content,
+			)
+		);
+		return (int) array_key_first( wp_get_post_revisions( $document ) );
+	}
+
+	private function start_revision_ago( int $revision, int $seconds ): void {
+		$date = gmdate( 'Y-m-d H:i:s', time() - $seconds );
+		wp_update_post(
+			array(
+				'ID'            => $revision,
+				'post_date'     => get_date_from_gmt( $date ),
+				'post_date_gmt' => $date,
+			)
+		);
+		clean_post_cache( $revision );
 	}
 }
