@@ -1731,31 +1731,25 @@ final class Themes {
 				'display' => array( $quote => 'font-family:var(--cortext-font-display);font-style:italic;font-size:1.15em' ),
 			),
 			'quote-style'     => array(
-				'bar'       => array( $quote => "padding-left:1em;border-left:3px solid $strong" ),
-				'accent'    => array( $quote => "padding-left:1em;border-left:2px solid $accent" ),
-				'marks'     => array(
+				'bar'      => array( $quote => "padding-left:1em;border-left:3px solid $strong" ),
+				'accent'   => array( $quote => "padding-left:1em;border-left:2px solid $accent" ),
+				'marks'    => array(
 					$quote           => 'position:relative;padding-left:1.4em',
 					"$quote::before" => "content:\"\\201C\";position:absolute;left:0;top:-.15em;font-family:var(--cortext-font-display);font-size:2.6em;line-height:1;color:$accent;font-style:normal",
 				),
-				'indent'    => array(
+				'indent'   => array(
 					$quote           => "position:relative;padding-left:1.5em;color:$muted",
 					"$quote::before" => "content:\">\";position:absolute;left:0;top:0;color:$accent",
 				),
-				'box'       => array( $quote => "padding:.8em 1em;border:var(--cortext-shell-border-width,1px) solid $strong;border-radius:var(--cortext-image-radius)" ),
-				'rule'      => array( $quote => "padding:.7em 0;border-block:1px solid $strong;text-align:center" ),
+				'box'      => array( $quote => "padding:.8em 1em;border:2px solid $strong;border-radius:var(--cortext-image-radius)" ),
+				'rule'     => array( $quote => "padding:.7em 0;border-block:1px solid $strong;text-align:center" ),
 				// Ipsum's, WordPress 7.2's default theme: a soft box with a
 				// large quote mark, and the citation in Manrope after a dash.
-				'mark-box'  => array(
+				'mark-box' => array(
 					$quote                => 'padding:1.5em 1em;border-radius:5px;background:' . $tint( 4 ),
 					"$quote::before"      => 'content:"\\275D"/"";display:block;font-size:1.95em;line-height:1;color:' . $tint( 20 ),
 					"$quote cite"         => 'font-family:' . self::MANROPE . ';font-size:.78em;font-style:normal;font-weight:600',
 					"$quote cite::before" => 'content:"\\2014  "/""',
-				),
-				// Twenty Twenty-Five's: a 2px rule in the text color, light
-				// type, and a small upright citation.
-				'light-bar' => array(
-					$quote        => 'padding:.75em 1.5em;border-left:2px solid currentcolor;font-weight:300',
-					"$quote cite" => "font-size:.8em;font-style:normal;color:$muted",
 				),
 			),
 			'code-style'      => array(
@@ -1779,17 +1773,11 @@ final class Themes {
 					'ul.wp-block-list>li::marker' => 'font-family:' . self::MANROPE . ';color:' . $tint( 20 ),
 					'.wp-block-list>li+li'        => 'margin-top:.5rem',
 				),
-				'square'  => array( 'ul.wp-block-list' => 'list-style:square' ),
 			),
 			'separator-style' => array(
 				'line'     => array( $hr => "border-top:1px solid $line" ),
 				'short'    => array( $hr => "width:4em;margin-inline:auto;border-top:2px solid $strong" ),
-				'double'   => array( $hr => "border-top:4px double $strong" ),
 				'dashed'   => array( $hr => "border-top:1px dashed $muted" ),
-				'dots'     => array(
-					$hr           => "height:auto;text-align:center;color:$muted;letter-spacing:.8em;line-height:1",
-					"$hr::before" => 'content:"\\2022\\2022\\2022"',
-				),
 				// A drawn wave, in the muted ink.
 				'wavy'     => array( $hr => "height:.5em;border:0;background:$muted;-webkit-mask:$wave;mask:$wave" ),
 				'asterism' => array(
@@ -1803,10 +1791,6 @@ final class Themes {
 					'.wp-block-table th' => "border-bottom:2px solid $strong",
 				),
 				'grid'  => array( $cell => "border:1px solid $line" ),
-				'zebra' => array(
-					$cell => 'border:0',
-					'.wp-block-table:not(.is-style-stripes) tbody tr:nth-child(odd)' => 'background:' . $tint( 5 ),
-				),
 			),
 			'caption-style'   => array(
 				'italic'  => array( '.wp-element-caption' => 'font-style:italic;font-family:var(--cortext-font-display)' ),
@@ -1818,7 +1802,6 @@ final class Themes {
 			),
 			'button-block'    => array(
 				'outline' => array( ':not(.is-style-fill)>.wp-block-button__link' => "background:transparent;color:$strong;border-color:$strong" ),
-				'pill'    => array( ':not([class*="is-style-"])>.wp-block-button__link' => 'border-radius:999px' ),
 			),
 		);
 
@@ -1926,7 +1909,6 @@ final class Themes {
 
 		$selected = array(
 			'fill'      => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
-			'accent'    => array( $accent, 'var(--cortext-accent-contrast)', 'none', 'none' ),
 			'underline' => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
 			'outline'   => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
 		);
@@ -1939,7 +1921,6 @@ final class Themes {
 			'outline'        => array( 'transparent', $strong, "inset 0 0 0 $line $strong", $mix( 8 ) ),
 			'outline-accent' => array( 'transparent', $accent, "inset 0 0 0 $line $accent", $mix( 8 ) ),
 			'outline-soft'   => array( 'transparent', $strong, 'inset 0 0 0 1px ' . $mix( 16 ), $mix( 8 ) ),
-			'ghost'          => array( 'transparent', $strong, 'none', $mix( 8 ) ),
 		);
 		// A destructive one keeps its role's shape: drawn outlines turn red,
 		// a tint or a soft outline keeps its own line, and its text is red.
@@ -2009,7 +1990,7 @@ final class Themes {
 			'row-selected-text'       => $row_text,
 			'row-selected-shadow'     => $row_shadow,
 			'row-selected-decoration' => $row_decoration,
-			'row-selected-icon'       => 'accent' === $tokens['selected-icon'] && 'accent' !== $tokens['selected-style'] ? $accent : 'currentcolor',
+			'row-selected-icon'       => 'accent' === $tokens['selected-icon'] ? $accent : 'currentcolor',
 			// Section titles in the sidebar.
 			'section-title-ink'       => 'strong' === $tokens['section-title-color'] ? $strong : 'var(--cortext-text-muted)',
 			// WordPress's secondary buttons, fields and menus.

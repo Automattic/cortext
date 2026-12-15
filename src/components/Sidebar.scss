@@ -484,7 +484,7 @@
 		}
 
 		// How the current item is marked comes from the interface style: a
-		// tint, a solid accent, a bar, an outline or an underline.
+		// tint, an outline or an underline.
 		&.is-selected {
 			background: var(--cortext-row-selected-surface);
 			box-shadow: var(--cortext-row-selected-shadow);
