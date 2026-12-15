@@ -4,10 +4,12 @@
  *
  * Both languages read properties with `prop("Name")` and share the basic
  * operators and several functions, so a formula translates by pointing its
- * title references at Cortext's `Title`. Expressions that would compile in
- * Cortext but mean something else aren't translated: references to
- * Notion's created and edited properties (an import doesn't keep those
- * dates or authors) and properties named like a Cortext built-in.
+ * title references at Cortext's `Title`, and its created and edited time
+ * references at Cortext's `Created` and `Last edited`, which hold Notion's
+ * dates after an import. Expressions that would compile in Cortext but mean
+ * something else aren't translated: references to Notion's Created by and
+ * Last edited by, which come in as Person properties formulas don't read,
+ * and properties named like a Cortext built-in.
  * Whether the rest means the same is up to Cortext's compiler; an
  * expression it rejects, for example one that reads a rollup listing
  * several values, comes in as the values Notion calculated instead.
@@ -26,12 +28,19 @@ use Cortext\Formula\Compiler;
 final class FormulaTranslator {
 
 	/**
-	 * Notion property types a Cortext formula can't read as Notion's do:
-	 * the dates live on the built-in Created and Last edited, which have
-	 * other names, and the people come in as Person properties, which
-	 * formulas don't read.
+	 * Notion property types a Cortext formula can't read: they come in as
+	 * Person properties, which formulas don't read.
 	 */
-	private const UNKEPT_TYPES = array( 'created_time', 'last_edited_time', 'created_by', 'last_edited_by' );
+	private const UNKEPT_TYPES = array( 'created_by', 'last_edited_by' );
+
+	/**
+	 * Cortext's built-in that holds each Notion date type, since an import
+	 * keeps Notion's created and edited dates on the document.
+	 */
+	private const BUILT_IN_DATES = array(
+		'created_time'     => 'Created',
+		'last_edited_time' => 'Last edited',
+	);
 
 	/**
 	 * Notion's title property name.
@@ -48,6 +57,13 @@ final class FormulaTranslator {
 	private array $unreadable = array();
 
 	/**
+	 * The built-in each created or edited time property reads, by name.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $dates = array();
+
+	/**
 	 * Reads which properties of the data source a formula can read, and
 	 * under which name.
 	 *
@@ -58,6 +74,8 @@ final class FormulaTranslator {
 			$type = is_array( $prop ) ? (string) ( $prop['type'] ?? '' ) : '';
 			if ( 'title' === $type ) {
 				$this->title = (string) $name;
+			} elseif ( isset( self::BUILT_IN_DATES[ $type ] ) ) {
+				$this->dates[ (string) $name ] = self::BUILT_IN_DATES[ $type ];
 			} elseif ( in_array( $type, self::UNKEPT_TYPES, true ) || Compiler::is_system_prop( (string) $name ) ) {
 				$this->unreadable[] = (string) $name;
 			}
@@ -65,8 +83,9 @@ final class FormulaTranslator {
 	}
 
 	/**
-	 * The expression with its title references pointing at Cortext's
-	 * `Title`, or null when it shouldn't be translated.
+	 * The expression with its title and created and edited time references
+	 * pointing at Cortext's built-ins, or null when it shouldn't be
+	 * translated.
 	 *
 	 * @param string $expression Notion formula expression.
 	 */
@@ -88,7 +107,10 @@ final class FormulaTranslator {
 				if ( in_array( $name, $this->unreadable, true ) ) {
 					$translatable = false;
 				}
-				return $name === $this->title ? 'prop("Title")' : $matches[0];
+				if ( $name === $this->title ) {
+					return 'prop("Title")';
+				}
+				return isset( $this->dates[ $name ] ) ? 'prop("' . $this->dates[ $name ] . '")' : $matches[0];
 			},
 			$expression
 		);

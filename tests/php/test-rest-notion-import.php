@@ -3509,12 +3509,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				),
 				array(
 					'cause'  => 'formula_static',
-					'label'  => 'Age',
-					'detail' => 'It reads a Notion property Cortext doesn\'t have.',
+					'label'  => 'Maker',
+					'detail' => 'It reads a property Cortext formulas can\'t read.',
 				),
 			),
 			$this->property_causes( $started['job_id'], $tasks, Report::VALUES_ONLY ),
-			'An import doesn\'t keep when a page was made, so Age keeps its values. Each says why.'
+			'Formulas don\'t read people, so Maker keeps its values. Each says why.'
+		);
+		$this->assertSame(
+			'dateBetween(now(), prop("Created"), "days")',
+			get_post_meta( $this->field_named( $tasks, 'Age' ), 'expression', true ),
+			'The import keeps when a page was made, so Age reads Created.'
 		);
 		$this->assertNotContains(
 			'formula',
@@ -3523,7 +3528,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertSame( 'formula', get_post_meta( $this->field_named( $tasks, 'Late' ), 'type', true ), 'A formula reading one kept as values still comes in.' );
 		$this->assertSame(
-			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Hours', 'Owners', 'Stage', 'Key' ),
+			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Maker', 'Made by', 'Hours', 'Owners', 'Stage', 'Key' ),
 			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $tasks ) )
 		);
 
@@ -4810,6 +4815,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'id'           => 'md',
 							'type'         => 'created_time',
 							'created_time' => array(),
+						),
+						'Maker'     => self::formula_property( 'mk', 'prop("Made by")' ),
+						'Made by'   => array(
+							'id'         => 'mb',
+							'type'       => 'created_by',
+							'created_by' => array(),
 						),
 						'Hours'     => array(
 							'id'     => 'hr',
