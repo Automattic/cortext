@@ -155,9 +155,11 @@ final class SiteAppearance {
 		$look = self::public_appearance();
 		// Collection links take the palette's accent, as in the app; the
 		// admin blue they use otherwise is hard to read on dark surfaces.
+		// The text is smoothed as in the editor, so macOS doesn't draw it
+		// heavier for readers than for its writer.
 		wp_add_inline_style(
 			'cortext-frontend',
-			'.cortext-cell-link{color:var(--cortext-accent)}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
+			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
 		);
 	}
 

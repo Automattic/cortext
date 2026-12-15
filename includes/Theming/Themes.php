@@ -87,7 +87,7 @@ final class Themes {
 	 */
 	public const CUSTOM_ID_PATTERN = '^custom-[a-z0-9]{1,24}$';
 
-	private const SYSTEM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif';
+	private const SYSTEM_FONT = '-apple-system, system-ui, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif';
 
 	private const INTER_TIGHT = '"Inter Tight", ' . self::SYSTEM_FONT;
 
