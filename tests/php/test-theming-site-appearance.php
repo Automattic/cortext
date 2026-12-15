@@ -38,6 +38,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		remove_action( 'wp_enqueue_scripts', array( $this->appearance, 'add_cortext_look' ), 20 );
 		remove_action( 'wp_enqueue_scripts', array( $this->appearance, 'dequeue_theme_stylesheets' ), PHP_INT_MAX );
 		remove_action( 'wp_footer', array( $this->appearance, 'dequeue_theme_stylesheets' ), 1 );
+		remove_filter( 'body_class', array( $this->appearance, 'add_body_class' ) );
 		if ( ! has_action( 'wp_head', 'wp_custom_css_cb' ) ) {
 			add_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		}
@@ -54,6 +55,8 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->appearance->maybe_apply();
 
 		$this->assertNotFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
+		// The published styles that read Cortext's tokens hang off this class.
+		$this->assertContains( 'cortext-public-page--cortext-look', apply_filters( 'body_class', array() ) );
 	}
 
 	public function test_cortext_pages_keep_the_site_theme_when_the_site_picks_it(): void {
@@ -63,6 +66,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->appearance->maybe_apply();
 
 		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
+		$this->assertNotContains( 'cortext-public-page--cortext-look', apply_filters( 'body_class', array() ) );
 	}
 
 	public function test_themed_pages_drop_the_theme_stylesheets_and_keep_the_rest(): void {

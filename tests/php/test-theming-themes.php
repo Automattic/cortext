@@ -624,7 +624,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$this->assertStringStartsWith( ':root{color-scheme:light;--cortext-accent:#268bd2;', $css );
 		$this->assertStringContainsString( '--cortext-font-display:Newsreader', $css );
-		$this->assertMatchesRegularExpression( '/@media \(prefers-color-scheme: dark\)\{:root\{color-scheme:dark;[^}]*--cortext-canvas-surface:#002b36;[^}]*--wpds-color-background-surface-neutral-strong:var\(--cortext-canvas-surface\);/', $css );
+		$this->assertMatchesRegularExpression( '/@media \(prefers-color-scheme: dark\)\{:root\{color-scheme:dark;[^}]*--cortext-canvas-surface:#002b36;/', $css );
+		// Published views read the palette on either side, not WordPress's white.
+		$this->assertMatchesRegularExpression( '/^:root\{color-scheme:light;[^}]*--wpds-color-background-surface-neutral-strong:var\(--cortext-canvas-surface\);/', $css );
 	}
 
 	public function test_client_data_lists_palettes_with_scheme_pair_and_swatches(): void {

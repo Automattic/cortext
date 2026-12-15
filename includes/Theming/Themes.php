@@ -1452,10 +1452,11 @@ final class Themes {
 	 */
 	public static function visitor_css( string $style, string $light, string $dark ): string {
 		$palettes = self::palettes();
-		return ':root{color-scheme:light;' . self::declarations( $palettes[ $light ]['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . '}'
+		// The design tokens point at the palette's, so they follow either side.
+		return ':root{color-scheme:light;' . self::declarations( $palettes[ $light ]['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
 			. self::block_css( array( $style => '.cortext-public-page__body' ) )
 			. self::chip_css( array( $style => '.cortext-public-page__body' ) )
-			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes[ $dark ]['tokens'] ) . self::design_token_declarations() . '}}';
+			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes[ $dark ]['tokens'] ) . '}}';
 	}
 
 	/**
@@ -1618,13 +1619,15 @@ final class Themes {
 	 */
 	private static function design_token_declarations(): string {
 		$map = array(
-			'background-surface-neutral'        => 'canvas-surface',
-			'background-surface-neutral-strong' => 'canvas-surface',
-			'foreground-content-neutral'        => 'text',
-			'foreground-content-neutral-weak'   => 'text-muted',
-			'foreground-interactive-neutral'    => 'text',
-			'stroke-surface-neutral'            => 'canvas-border',
-			'stroke-surface-neutral-weak'       => 'canvas-border',
+			'background-surface-neutral'                 => 'canvas-surface',
+			'background-surface-neutral-strong'          => 'canvas-surface',
+			'foreground-content-neutral'                 => 'text',
+			'foreground-content-neutral-weak'            => 'text-muted',
+			'foreground-interactive-neutral'             => 'text',
+			'foreground-interactive-neutral-active'      => 'text-strong',
+			'background-interactive-neutral-weak-active' => 'surface-hover',
+			'stroke-surface-neutral'                     => 'canvas-border',
+			'stroke-surface-neutral-weak'                => 'canvas-border',
 		);
 		$css = '';
 		foreach ( $map as $wpds => $token ) {
