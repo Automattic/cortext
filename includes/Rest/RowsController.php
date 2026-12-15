@@ -1962,17 +1962,16 @@ final class RowsController {
 			return $response;
 		}
 
-		$context     = $request instanceof WP_REST_Request ? (string) $request->get_param( 'context' ) : 'edit';
-		$collections = array_values(
+		$context          = $request instanceof WP_REST_Request ? (string) $request->get_param( 'context' ) : 'edit';
+		$shows_own_values = Document::shows_own_values( $post, $context );
+		$collections      = array_values(
 			array_filter(
 				( new Documents() )->find_visible_traits_for_document( $post ),
-				static fn( WP_Post $collection ): bool => Document::can_access_collection_fields(
-					$collection,
-					$context
-				)
+				static fn( WP_Post $collection ): bool => $shows_own_values
+					|| Document::can_access_collection_fields( $collection, $context )
 			)
 		);
-		$is_row      = count( $collections ) > 0;
+		$is_row           = count( $collections ) > 0;
 		// Every document shows who created and last edited it to the people who
 		// can edit it. Pages and collections have no fields to gate that on, so
 		// they only get the values in the `edit` context.

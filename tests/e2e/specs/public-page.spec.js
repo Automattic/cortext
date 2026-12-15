@@ -879,6 +879,113 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published row shows its properties to anonymous visitors', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let collection;
+		let row;
+
+		try {
+			// A private collection: publishing the row publishes its values.
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Public properties ${ suffix }` },
+			} );
+			const author = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Author', type: 'text' },
+			} );
+			const year = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Year', type: 'number' },
+			} );
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Earthsea ${ suffix }`,
+					status: 'private',
+					cortext_trait: collection.id,
+					meta: {
+						[ `field-${ author.id }` ]: 'Ursula K. Le Guin',
+						[ `field-${ year.id }` ]: '1968',
+					},
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ row.id }`
+			);
+			await page.waitForFunction(
+				( id ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === id,
+				row.id,
+				{ timeout: 15_000 }
+			);
+			const actions = page.locator( '.cortext-document-actions' );
+			await actions
+				.getByRole( 'button', { name: 'Publish', exact: true } )
+				.click();
+			await expect(
+				actions.getByRole( 'button', {
+					name: 'Public',
+					exact: true,
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						(
+							await requestUtils.rest( {
+								path: `/wp/v2/crtxt_documents/${ row.id }`,
+								params: { context: 'edit' },
+							} )
+						).status,
+					{ timeout: 15_000 }
+				)
+				.toBe( 'publish' );
+			const { link } = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ row.id }`,
+				params: { context: 'edit' },
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			const response = await page.goto( link );
+			expect( response?.status() ).toBe( 200 );
+
+			const properties = page.locator( '.cortext-document-properties' );
+			await expect(
+				properties.locator( '.cortext-property-group__title' )
+			).toHaveText( `Public properties ${ suffix }` );
+			const items = properties.locator(
+				'.cortext-document-properties__item'
+			);
+			await expect( items ).toHaveCount( 2 );
+			await expect( items.nth( 0 ) ).toContainText( 'Author' );
+			await expect( items.nth( 0 ) ).toContainText( 'Ursula K. Le Guin' );
+			await expect( items.nth( 1 ) ).toContainText( 'Year' );
+			await expect( items.nth( 1 ) ).toContainText( '1968' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				collection && `/wp/v2/crtxt_documents/${ collection.id }`
+			);
+		}
+	} );
+
 	test( 'private page returns 404 for anonymous visitors', async ( {
 		page,
 		requestUtils,
