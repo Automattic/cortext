@@ -254,6 +254,27 @@ describe( 'RevisionHistoryList', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'lists no changes under the version saved at creation, which the chip already names', () => {
+		setDefaults( { currentRevisionId: 10 } );
+		mockUseRevisions.mockReturnValue( {
+			...mockUseRevisions(),
+			data: [
+				revision( 11, '2026-07-14T11:00:00.000Z', 3 ),
+				revision( 10, '2026-07-01T09:00:20.000Z', 2 ),
+			],
+		} );
+
+		render( <HistoryList /> );
+
+		expect( screen.getByText( 'Created' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'revision-changes' ) ).toBeNull();
+		expect(
+			screen.queryByRole( 'button', {
+				name: /what this version changed/,
+			} )
+		).toBeNull();
+	} );
+
 	it( 'lists what the open version changed under it, and only there', () => {
 		setDefaults( { currentRevisionId: 10 } );
 

@@ -211,6 +211,9 @@ export function RevisionHistoryList( {
 		...data.map( ( revision, index ) => {
 			const id = revisionId( revision, revisionKey );
 			const isSelected = id === currentRevisionId;
+			// The Created chip already says what the first version is; there's
+			// nothing before it to list changes against.
+			const hasChanges = isSelected && id !== creationRevisionId;
 			return {
 				date: revision?.date ?? revision?.modified,
 				element: (
@@ -228,14 +231,13 @@ export function RevisionHistoryList( {
 						onSelect={ selectRevision }
 						areChangesOpen={ areChangesOpen }
 						onToggleChanges={
-							isSelected
+							hasChanges
 								? () => setAreChangesOpen( ( open ) => ! open )
 								: undefined
 						}
 					>
-						{ isSelected && areChangesOpen ? (
+						{ hasChanges && areChangesOpen ? (
 							<RevisionChanges
-								isCreation={ id === creationRevisionId }
 								isOldest={ index === data.length - 1 }
 								postId={ postId }
 								postType={ postType }

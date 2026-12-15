@@ -185,27 +185,19 @@ function ChangeLine( { line } ) {
 }
 
 // What the open revision changed, listed under it in History.
-export default function RevisionChanges( {
-	isCreation,
-	isOldest,
-	postId,
-	postType,
-} ) {
+export default function RevisionChanges( { isOldest, postId, postType } ) {
 	const properties = useDocumentPropertiesContext();
 	const { currentRevision, previousRevision } = useRevisionedDocumentIdentity(
 		{ postId, postType }
 	);
 	const [ showAll, setShowAll ] = useState( false );
 
-	// The oldest revision kept has nothing before it to compare against. It's
-	// the first one only when it was saved as the document was made; older
-	// ones may have been pruned.
+	// The oldest version kept has nothing before it to compare against; the
+	// ones before it were pruned. History lists no changes under the first.
 	if ( isOldest ) {
 		return (
 			<p className="cortext-revision-changes__none">
-				{ isCreation
-					? __( 'The first version saved.', 'cortext' )
-					: __( 'The oldest version kept.', 'cortext' ) }
+				{ __( 'The oldest version kept.', 'cortext' ) }
 			</p>
 		);
 	}
