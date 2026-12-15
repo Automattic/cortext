@@ -152,6 +152,19 @@ describe( 'RevisionChanges', () => {
 		expect( screen.queryByText( /more change/ ) ).toBeNull();
 	} );
 
+	it( 'points to the document when only the text changed', () => {
+		mockRevisions = {
+			previous: makeRevision( { content: { raw: 'Old text' } } ),
+			current: makeRevision( { content: { raw: 'New text' } } ),
+		};
+
+		render( <RevisionChanges postId={ 7 } postType="crtxt_document" /> );
+
+		expect(
+			screen.getByText( 'Text changes are highlighted in the document.' )
+		).toBeInTheDocument();
+	} );
+
 	it( 'says when nothing it shows changed', () => {
 		mockRevisions = { previous: makeRevision(), current: makeRevision() };
 

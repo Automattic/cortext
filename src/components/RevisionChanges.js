@@ -212,9 +212,18 @@ export default function RevisionChanges( { isOldest, postId, postType } ) {
 		fields: Array.isArray( properties?.fields ) ? properties.fields : [],
 	} );
 	if ( lines.length === 0 ) {
+		// The text's changes are marked in the document, not listed here.
+		const isTextChanged =
+			( currentRevision.content?.raw ?? '' ) !==
+			( previousRevision.content?.raw ?? '' );
 		return (
 			<p className="cortext-revision-changes__none">
-				{ __( 'No changes to show.', 'cortext' ) }
+				{ isTextChanged
+					? __(
+							'Text changes are highlighted in the document.',
+							'cortext'
+					  )
+					: __( 'No changes to show.', 'cortext' ) }
 			</p>
 		);
 	}
