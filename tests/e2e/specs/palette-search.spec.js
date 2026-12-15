@@ -145,8 +145,21 @@ test.describe( 'Command palette search', () => {
 		const bodyText = `Preview body for ${ token }.`;
 		const seeded = [];
 		const idsByTitle = {};
+		let parent;
 
 		try {
+			// On an empty site the canvas opens the first top-level document
+			// as home and loads it in full. Nest the seeded documents so the
+			// preview has to load both itself. The parent's title leaves out
+			// the token to stay out of the results.
+			parent = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Palette preview parent ${ suffix }`,
+					status: 'private',
+				},
+			} );
 			for ( const name of [ 'alpha', 'beta' ] ) {
 				const title = `${ token } ${ name }`;
 				const document = await requestUtils.rest( {
@@ -155,6 +168,7 @@ test.describe( 'Command palette search', () => {
 					data: {
 						title,
 						status: 'private',
+						parent: parent.id,
 						content: `<!-- wp:paragraph --><p>${ bodyText }</p><!-- /wp:paragraph -->`,
 					},
 				} );
@@ -162,24 +176,14 @@ test.describe( 'Command palette search', () => {
 				idsByTitle[ title ] = document.id;
 			}
 
-			// Opening either result as home puts its full record in the editor
-			// cache, so the palette has no reason to prefetch it.
-			const home = await requestUtils.rest( {
-				method: 'POST',
-				path: '/wp/v2/crtxt_documents',
-				data: { title: 'Palette home', status: 'private' },
-			} );
-			seeded.push( home );
-			await admin.visitAdminPage(
-				'admin.php',
-				`page=cortext&p=/${ home.id }`
-			);
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 
-			// Count only preview requests for the two results. Decode the URL
-			// because plain permalinks send the route in `rest_route`.
+			// The preview prefetches the listed documents in one request, so
+			// moving the highlight needs no request of its own. Count only the
+			// preview's single-document requests. Decode the URL because
+			// plain permalinks send the route in `rest_route`.
 			const recordRequests = [];
-			const loadedIds = new Set();
-			const seededIds = Object.values( idsByTitle );
+			const seededIds = seeded.map( ( document ) => document.id );
 			page.on( 'request', ( request ) => {
 				if ( request.method() !== 'GET' ) {
 					return;
@@ -194,24 +198,6 @@ test.describe( 'Command palette search', () => {
 					recordRequests.push( Number( match[ 1 ] ) );
 				}
 			} );
-			// Note every seeded document whose preview fields have landed, on
-			// their own or through a prefetch of several.
-			page.on( 'response', ( response ) => {
-				const url = decodeURIComponent( response.url() );
-				if ( ! response.ok() || ! url.includes( 'content.raw' ) ) {
-					return;
-				}
-				const single = url.match( /crtxt_documents\/(\d+)/ );
-				const ids = single
-					? [ single[ 1 ] ]
-					: [ ...url.matchAll( /include\[\d*\]=(\d+)/g ) ].map(
-							( found ) => found[ 1 ]
-					  );
-				for ( const id of ids ) {
-					loadedIds.add( Number( id ) );
-				}
-			} );
-
 			await openPalette( page );
 			await page
 				.getByPlaceholder( 'Search or run a command' )
@@ -242,11 +228,21 @@ test.describe( 'Command palette search', () => {
 				.nth( 1 )
 				.locator( '.commands-command-menu__item-label' )
 				.innerText();
+			const secondId = idsByTitle[ secondLabel ];
+			expect( secondId ).toBeDefined();
 			// The first result can land before the prefetch, which then asks
-			// only for the rest. Wait until the second one is stored.
-			await expect
-				.poll( () => loadedIds.has( idsByTitle[ secondLabel ] ) )
-				.toBe( true );
+			// only for the rest. Wait until the second one is stored, reading
+			// the store rather than matching request URLs. `hasEntityRecord`
+			// has no resolver, so the check itself fetches nothing.
+			await page.waitForFunction(
+				( id ) =>
+					window.wp.data
+						.select( 'core' )
+						.hasEntityRecord( 'postType', 'crtxt_document', id, {
+							_fields: 'id,content.raw,featured_media,modified',
+						} ),
+				secondId
+			);
 			const requestsBeforeMoving = recordRequests.length;
 			await page.keyboard.press( 'ArrowDown' );
 
@@ -287,6 +283,10 @@ test.describe( 'Command palette search', () => {
 					`/wp/v2/crtxt_documents/${ document.id }`
 				);
 			}
+			await deleteIfCreated(
+				requestUtils,
+				parent && `/wp/v2/crtxt_documents/${ parent.id }`
+			);
 		}
 	} );
 
