@@ -154,25 +154,56 @@
 		color: var(--cortext-text-muted);
 	}
 
-	&__list {
+	&__list,
+	&__day-list {
 		display: flex;
 		flex-direction: column;
+		gap: 2px;
 		margin: 0;
-		padding: $grid-unit-10;
+		padding: 0;
 		list-style: none;
+	}
+
+	&__list {
+		padding: $grid-unit-05 $grid-unit-10 $grid-unit-10;
+	}
+
+	&__day {
+		margin: 0;
+	}
+
+	// The day a group of versions was saved; the rows under it give the time.
+	// Scoped to its group to beat the sidebar's own heading styles.
+	&__day &__day-label {
+		margin: 0;
+		padding: $grid-unit-15 $grid-unit-10 $grid-unit-05;
+		color: var(--cortext-text-muted);
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
 	}
 
 	&__item {
 		position: relative;
 		margin: 0;
+		border-radius: var(--cortext-row-radius);
 	}
 
-	// Opens or closes what the open version changed, on the author's line so
-	// it never meets the Current or Created label.
+	// The open version and what it changed read as one card, marked like
+	// the current item in the sidebar: a tint, an outline or an underline,
+	// as the interface style says.
+	&__item.is-selected {
+		background: var(--cortext-row-selected-surface);
+		box-shadow: var(--cortext-row-selected-shadow);
+		color: var(--cortext-row-selected-text);
+	}
+
+	// Opens or closes what the open version changed, at the end of its row.
 	&__toggle.components-button {
 		position: absolute;
 		color: var(--cortext-text-muted);
-		inset-block-start: 22px;
+		inset-block-start: 6px;
 		inset-inline-end: $grid-unit-05;
 	}
 
@@ -185,17 +216,30 @@
 
 	&__button.components-button {
 		display: flex;
-		align-items: flex-start;
-		flex-direction: column;
+		align-items: center;
 		width: 100%;
 		height: auto;
 		padding: $grid-unit-10;
 		border-radius: var(--cortext-row-radius);
+		color: inherit;
 		text-align: left;
+	}
+
+	// Room for the chevron, so a chip on the same row stays clear of it.
+	&__item.has-toggle &__button.components-button {
+		padding-inline-end: $grid-unit-40;
 	}
 
 	&__item:not(.is-selected) &__button.components-button:hover {
 		background: var(--cortext-state-hover);
+	}
+
+	// The card carries the tint, so the row inside it stays clear, hovered
+	// or not.
+	&__item.is-selected &__button.components-button,
+	&__item.is-selected &__button.components-button:hover:not(:disabled) {
+		background: transparent;
+		color: inherit;
 	}
 
 	// A click doesn't leave a focus line on the version, as in the sidebar;
@@ -203,21 +247,6 @@
 	&__button.components-button:focus:not(:focus-visible),
 	&__toggle.components-button:focus:not(:focus-visible) {
 		outline: none;
-	}
-
-	// The open version is marked like the current item in the sidebar: a
-	// tint, an outline or an underline, as the interface style says.
-	&__item.is-selected &__button.components-button,
-	&__item.is-selected &__button.components-button:hover:not(:disabled) {
-		background: var(--cortext-row-selected-surface);
-		box-shadow: var(--cortext-row-selected-shadow);
-		color: var(--cortext-row-selected-text);
-	}
-
-	&__item.is-selected &__date {
-		font-weight: var(--cortext-selected-weight);
-		text-decoration: var(--cortext-row-selected-decoration);
-		text-underline-offset: 5px;
 	}
 
 	&__main {
@@ -236,18 +265,27 @@
 		white-space: nowrap;
 	}
 
-	// Versions read like documents in the sidebar: plain text, not links.
+	// Versions read like documents in the sidebar: plain text, not links;
+	// only the open one stands out.
 	&__date {
-		color: var(--cortext-text-strong);
+		flex: 0 0 auto;
+		color: var(--cortext-text);
 		font-weight: 500;
 	}
 
-	&__author {
-		color: var(--cortext-text-muted);
-		font-size: 12px;
+	&__item.is-selected &__date {
+		color: var(--cortext-text-strong);
+		font-weight: var(--cortext-selected-weight);
+		text-decoration: var(--cortext-row-selected-decoration);
+		text-underline-offset: 5px;
 	}
 
-	// Current and Created, as chips at the end of the date's line.
+	&__separator,
+	&__author {
+		color: var(--cortext-text-muted);
+	}
+
+	// Current and Created, as chips at the end of the row.
 	&__badge {
 		flex: 0 0 auto;
 		margin-inline-start: auto;
@@ -257,9 +295,7 @@
 // What the open version changed, under it in History: one line per change,
 // the earlier value crossed out before the new one.
 .cortext-revision-changes {
-	margin: 2px 0 $grid-unit-10 $grid-unit-15;
-	padding-inline-start: $grid-unit-10;
-	border-inline-start: 2px solid var(--cortext-accent);
+	padding: 0 $grid-unit-10 $grid-unit-10;
 	font-size: 12px;
 
 	&__list {
@@ -356,9 +392,8 @@
 	}
 
 	&__none {
-		margin: 2px 0 $grid-unit-10 $grid-unit-15;
-		padding-inline-start: $grid-unit-10;
-		border-inline-start: 2px solid var(--cortext-chrome-border);
+		margin: 0;
+		padding: 0 $grid-unit-10 $grid-unit-10;
 		color: var(--cortext-text-muted);
 		font-size: 12px;
 	}

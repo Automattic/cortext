@@ -6,8 +6,12 @@ jest.mock( '@wordpress/date', () => ( {
 	} ),
 } ) );
 
+jest.mock( '@wordpress/i18n', () => ( { __: ( text ) => text } ) );
+
 import {
 	fullRevisionDate,
+	revisionDay,
+	revisionTime,
 	shortRevisionDate,
 } from '../../../src/utils/revisionDate';
 
@@ -35,5 +39,27 @@ describe( 'revision dates', () => {
 		expect( fullRevisionDate( '2026-12-12T20:23:00Z' ) ).toMatch(
 			/^December 12, 2026/
 		);
+	} );
+
+	it( 'gives a version its time of day for its row', () => {
+		expect( revisionTime( '2026-12-12T20:23:00Z' ) ).toBe( '8:23 PM' );
+		expect( revisionTime( null ) ).toBe( '' );
+	} );
+
+	it( 'names the day a version belongs to, today and yesterday by name', () => {
+		expect( revisionDay( '2026-12-12T01:00:00Z', now ) ).toEqual( {
+			key: '2026-12-12',
+			label: 'Today',
+		} );
+		expect( revisionDay( '2026-12-11T23:00:00Z', now ).label ).toBe(
+			'Yesterday'
+		);
+		expect( revisionDay( '2026-12-02T10:00:00Z', now ).label ).toBe(
+			'Dec 2'
+		);
+		expect( revisionDay( '2025-03-04T10:00:00Z', now ).label ).toBe(
+			'Mar 4, 2025'
+		);
+		expect( revisionDay( null, now ) ).toEqual( { key: '', label: '' } );
 	} );
 } );

@@ -84,6 +84,11 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 
 import { RevisionHistoryList } from '../../../src/components/RevisionHistoryList';
 
+// Version rows, leaving out the day groups that hold them.
+function isVersion( item ) {
+	return item.classList.contains( 'cortext-revision-history__item' );
+}
+
 function revision( id, date, author ) {
 	return { id, date, author };
 }
@@ -194,7 +199,9 @@ describe( 'RevisionHistoryList', () => {
 		const list = screen.getByRole( 'list', {
 			name: 'Versions for document 7',
 		} );
-		const rows = within( list ).getAllByRole( 'listitem' );
+		const rows = within( list )
+			.getAllByRole( 'listitem' )
+			.filter( isVersion );
 		expect( rows ).toHaveLength( 3 );
 		expect( within( rows[ 0 ] ).getByText( 'Ada' ) ).toBeInTheDocument();
 		expect( screen.queryByText( /Grace/ ) ).toBeNull();
@@ -220,7 +227,9 @@ describe( 'RevisionHistoryList', () => {
 			name: 'Versions for document 7',
 		} );
 		const note = screen.getByText( 'No earlier versions yet.' );
-		expect( within( list ).getAllByRole( 'listitem' ) ).toHaveLength( 1 );
+		expect(
+			within( list ).getAllByRole( 'listitem' ).filter( isVersion )
+		).toHaveLength( 1 );
 		expect( list.compareDocumentPosition( note ) ).toBe(
 			window.Node.DOCUMENT_POSITION_FOLLOWING
 		);
@@ -253,7 +262,9 @@ describe( 'RevisionHistoryList', () => {
 
 		const rows = within(
 			screen.getByRole( 'list', { name: 'Versions for document 7' } )
-		).getAllByRole( 'listitem' );
+		)
+			.getAllByRole( 'listitem' )
+			.filter( isVersion );
 		expect( screen.getAllByTestId( 'revision-changes' ) ).toHaveLength( 1 );
 		expect(
 			within( rows[ 2 ] ).getByTestId( 'revision-changes' )
@@ -304,5 +315,25 @@ describe( 'RevisionHistoryList', () => {
 
 		expect( currentItems() ).toHaveLength( 1 );
 		expect( currentItems()[ 0 ] ).not.toHaveTextContent( 'Current' );
+	} );
+
+	it( 'groups the versions under the day they were saved, each showing its time', () => {
+		render( <HistoryList /> );
+
+		const days = screen
+			.getAllByRole( 'heading' )
+			.map( ( heading ) => heading.textContent );
+		expect( days ).toHaveLength( 2 );
+		// The current version and the one saved the same day share a group.
+		const [ today, earlier ] = screen
+			.getByRole( 'list', { name: 'Versions for document 7' } )
+			.querySelectorAll( '.cortext-revision-history__day' );
+		expect(
+			today.querySelectorAll( '.cortext-revision-history__item' )
+		).toHaveLength( 2 );
+		expect(
+			earlier.querySelectorAll( '.cortext-revision-history__item' )
+		).toHaveLength( 1 );
+		expect( within( today ).getByText( 'Ada' ) ).toBeInTheDocument();
 	} );
 } );

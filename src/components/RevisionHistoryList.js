@@ -9,7 +9,11 @@ import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import Chip from './fields/Chip';
 import RevisionChanges from './RevisionChanges';
 import { useRevisionAuthor, useRevisions } from '../hooks/useRevisions';
-import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
+import {
+	fullRevisionDate,
+	revisionDay,
+	revisionTime,
+} from '../utils/revisionDate';
 
 // A revision saved this soon after the document was created stands for its
 // creation.
@@ -49,6 +53,7 @@ function RevisionRow( {
 			className={ [
 				'cortext-revision-history__item',
 				isSelected ? 'is-selected' : '',
+				onToggleChanges ? 'has-toggle' : '',
 			]
 				.filter( Boolean )
 				.join( ' ' ) }
@@ -66,22 +71,30 @@ function RevisionRow( {
 						dateTime={ date }
 						title={ label }
 					>
-						{ shortRevisionDate( date ) }
+						{ revisionTime( date ) }
 					</time>
+					{ authorName || revision?.author ? (
+						<span
+							className="cortext-revision-history__separator"
+							aria-hidden="true"
+						>
+							·
+						</span>
+					) : null }
+					{ authorName ? (
+						<span className="cortext-revision-history__author">
+							{ authorName }
+						</span>
+					) : null }
+					{ ! authorName && revision?.author ? (
+						<RevisionAuthor authorId={ revision.author } />
+					) : null }
 					{ badgeLabel ? (
 						<span className="cortext-revision-history__badge">
 							<Chip label={ badgeLabel } color={ badgeColor } />
 						</span>
 					) : null }
 				</span>
-				{ authorName ? (
-					<span className="cortext-revision-history__author">
-						{ authorName }
-					</span>
-				) : null }
-				{ ! authorName && revision?.author ? (
-					<RevisionAuthor authorId={ revision.author } />
-				) : null }
 			</Button>
 			{ onToggleChanges ? (
 				<Button
@@ -114,6 +127,22 @@ function isCreationRevision( revision, created ) {
 				getDate( created.iso ).getTime()
 		) < CREATION_REVISION_MS
 	);
+}
+
+// Versions under the day they were saved, newest first, so each row only
+// needs its time.
+function groupByDay( rows ) {
+	const groups = [];
+	rows.forEach( ( row ) => {
+		const { key, label } = revisionDay( row.date );
+		const last = groups[ groups.length - 1 ];
+		if ( last && last.key === key ) {
+			last.rows.push( row );
+			return;
+		}
+		groups.push( { key, label, rows: [ row ] } );
+	} );
+	return groups;
 }
 
 export function RevisionHistoryList( {
@@ -163,6 +192,60 @@ export function RevisionHistoryList( {
 	const isFirstLoad =
 		isLoading && ! hasResolved && loadedPostIdRef.current !== postId;
 
+	const rows = [
+		{
+			date: currentRow.modified,
+			element: (
+				<RevisionRow
+					key={ currentRow.id }
+					authorName={ currentAuthor }
+					badgeColor="green"
+					badgeLabel={ __( 'Current', 'cortext' ) }
+					isSelected={ ! currentRevisionId }
+					onSelect={ exitRevisions }
+					revision={ currentRow }
+					revisionKey="id"
+				/>
+			),
+		},
+		...data.map( ( revision, index ) => {
+			const id = revisionId( revision, revisionKey );
+			const isSelected = id === currentRevisionId;
+			return {
+				date: revision?.date ?? revision?.modified,
+				element: (
+					<RevisionRow
+						key={ id }
+						badgeColor="blue"
+						badgeLabel={
+							id === creationRevisionId
+								? __( 'Created', 'cortext' )
+								: null
+						}
+						revision={ revision }
+						revisionKey={ revisionKey }
+						isSelected={ isSelected }
+						onSelect={ selectRevision }
+						areChangesOpen={ areChangesOpen }
+						onToggleChanges={
+							isSelected
+								? () => setAreChangesOpen( ( open ) => ! open )
+								: undefined
+						}
+					>
+						{ isSelected && areChangesOpen ? (
+							<RevisionChanges
+								isOldest={ index === data.length - 1 }
+								postId={ postId }
+								postType={ postType }
+							/>
+						) : null }
+					</RevisionRow>
+				),
+			};
+		} ),
+	];
+
 	return (
 		<>
 			{ isFirstLoad ? (
@@ -184,55 +267,21 @@ export function RevisionHistoryList( {
 					postId
 				) }
 			>
-				<RevisionRow
-					authorName={ currentAuthor }
-					badgeColor="green"
-					badgeLabel={ __( 'Current', 'cortext' ) }
-					isSelected={ ! currentRevisionId }
-					onSelect={ exitRevisions }
-					revision={ currentRow }
-					revisionKey="id"
-				/>
-				{ data.length > 0
-					? data.map( ( revision, index ) => {
-							const id = revisionId( revision, revisionKey );
-							const isSelected = id === currentRevisionId;
-							return (
-								<RevisionRow
-									key={ id }
-									badgeColor="blue"
-									badgeLabel={
-										id === creationRevisionId
-											? __( 'Created', 'cortext' )
-											: null
-									}
-									revision={ revision }
-									revisionKey={ revisionKey }
-									isSelected={ isSelected }
-									onSelect={ selectRevision }
-									areChangesOpen={ areChangesOpen }
-									onToggleChanges={
-										isSelected
-											? () =>
-													setAreChangesOpen(
-														( open ) => ! open
-													)
-											: undefined
-									}
-								>
-									{ isSelected && areChangesOpen ? (
-										<RevisionChanges
-											isOldest={
-												index === data.length - 1
-											}
-											postId={ postId }
-											postType={ postType }
-										/>
-									) : null }
-								</RevisionRow>
-							);
-					  } )
-					: null }
+				{ groupByDay( rows ).map( ( group ) => (
+					<li
+						key={ group.key || 'undated' }
+						className="cortext-revision-history__day"
+					>
+						{ group.label ? (
+							<h3 className="cortext-revision-history__day-label">
+								{ group.label }
+							</h3>
+						) : null }
+						<ul className="cortext-revision-history__day-list">
+							{ group.rows.map( ( row ) => row.element ) }
+						</ul>
+					</li>
+				) ) }
 			</ul>
 			{ isEmpty ? (
 				<p className="cortext-revision-history__no-versions">
