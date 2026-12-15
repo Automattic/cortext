@@ -713,11 +713,18 @@
 	}
 
 	// The row marks the hover. The interfaces tint a tertiary button on
-	// hover too, which drew a second box round the name alone; scoped to
-	// the interface and with the class repeated, this wins over it.
+	// hover too, which drew a second box round the name or the value
+	// alone; scoped to the interface and with the class repeated, these
+	// win over it.
 	:root[data-cortext-interface] &__property-label-button.components-button.components-button:hover:not(:disabled) {
 		background: transparent;
 		color: var(--cortext-row-detail-text);
+	}
+
+	// The same for the buttons that hold a value, as a relation's picker:
+	// the row is enough, without a second box round the value.
+	:root[data-cortext-interface] &__property-value .components-button.is-tertiary.components-button:hover:not(:disabled) {
+		background: transparent;
 	}
 
 	&__property-label-content {
