@@ -6372,16 +6372,16 @@ test.describe( 'Collection view block', () => {
 			await scoreButton.focus();
 			await scoreButton.press( 'Enter' );
 
-			const renameItem = page.getByRole( 'menuitem', {
-				name: 'Rename',
+			const sortAscendingItem = page.getByRole( 'menuitemradio', {
+				name: 'Sort ascending',
 			} );
 			const editFieldItem = page.getByRole( 'menuitem', {
 				name: 'Format',
 			} );
-			await expect( renameItem ).toBeFocused();
+			await expect( sortAscendingItem ).toBeFocused();
 
-			await page.keyboard.press( 'ArrowDown' );
-			await page.keyboard.press( 'ArrowDown' );
+			// Type-ahead: Format is the only item that starts with F.
+			await page.keyboard.press( 'f' );
 			await expect( editFieldItem ).toBeFocused();
 
 			await page.keyboard.press( 'ArrowRight' );

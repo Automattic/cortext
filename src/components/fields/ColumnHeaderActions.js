@@ -11,9 +11,12 @@ import {
 	useState,
 } from '@wordpress/element';
 import {
+	arrowDown,
 	arrowLeft,
 	arrowRight,
-	chevronRightSmall,
+	arrowUp,
+	chevronRight,
+	math,
 	plus,
 	unseen,
 } from '@wordpress/icons';
@@ -331,63 +334,100 @@ function FieldActions( {
 		onChangeView( { ...view, fields: next } );
 	}, [ onChangeView, view, dataViewId, visibleFields ] );
 
-	const renderViewGroup = useCallback(
+	const renderViewGroups = useCallback(
 		( { Menu, closeMenu, closeFormat } ) => (
-			<Menu.Group>
-				<Menu.Item
-					ref={ calculationItemRef }
-					closeOnClick={ false }
-					suffix={ <Icon icon={ chevronRightSmall } size={ 24 } /> }
-					onClick={ () => {
-						closeFormat?.();
-						openCalculation();
-					} }
-					onKeyDown={ ( event ) =>
-						openCalculationFromKeyboard( event, closeFormat )
-					}
-					onMouseEnter={ () => {
-						closeFormat?.();
-						openCalculation();
-					} }
-					onMouseLeave={ scheduleClose }
-				>
-					<Menu.ItemLabel>
-						{ __( 'Calculate', 'cortext' ) }
-					</Menu.ItemLabel>
-				</Menu.Item>
+			<>
 				{ canSort ? (
-					<Menu.RadioGroup
-						value={ isSorted ? sortDirection : null }
-						onValueChange={ dispatchSort }
-					>
-						<Menu.RadioItem value="asc" closeOnClick>
-							<Menu.ItemLabel>
-								{ __( 'Sort ascending', 'cortext' ) }
-							</Menu.ItemLabel>
-						</Menu.RadioItem>
-						<Menu.RadioItem value="desc" closeOnClick>
-							<Menu.ItemLabel>
-								{ __( 'Sort descending', 'cortext' ) }
-							</Menu.ItemLabel>
-						</Menu.RadioItem>
-					</Menu.RadioGroup>
+					<>
+						<Menu.RadioGroup
+							value={ isSorted ? sortDirection : null }
+							onValueChange={ dispatchSort }
+						>
+							<Menu.RadioItem
+								value="asc"
+								closeOnClick
+								prefix={ <Menu.PrefixIcon icon={ arrowUp } /> }
+							>
+								<Menu.ItemLabel>
+									{ __( 'Sort ascending', 'cortext' ) }
+								</Menu.ItemLabel>
+							</Menu.RadioItem>
+							<Menu.RadioItem
+								value="desc"
+								closeOnClick
+								prefix={
+									<Menu.PrefixIcon icon={ arrowDown } />
+								}
+							>
+								<Menu.ItemLabel>
+									{ __( 'Sort descending', 'cortext' ) }
+								</Menu.ItemLabel>
+							</Menu.RadioItem>
+						</Menu.RadioGroup>
+						<Menu.Separator />
+					</>
 				) : null }
-				<Menu.Item
-					prefix={ <Menu.PrefixIcon icon={ unseen } /> }
-					onClick={ () => {
-						dispatchHide();
-						closeMenu();
-					} }
-				>
-					<Menu.ItemLabel>
-						{ __( 'Hide in view', 'cortext' ) }
-					</Menu.ItemLabel>
-				</Menu.Item>
-			</Menu.Group>
+				<Menu.Group>
+					<Menu.Item
+						ref={ calculationItemRef }
+						closeOnClick={ false }
+						prefix={ <Menu.PrefixIcon icon={ math } /> }
+						suffix={ <Icon icon={ chevronRight } size={ 16 } /> }
+						onClick={ () => {
+							closeFormat?.();
+							openCalculation();
+						} }
+						onKeyDown={ ( event ) =>
+							openCalculationFromKeyboard( event, closeFormat )
+						}
+						onMouseEnter={ () => {
+							closeFormat?.();
+							openCalculation();
+						} }
+						onMouseLeave={ scheduleClose }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Calculate', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
+					<Menu.Item
+						prefix={ <Menu.PrefixIcon icon={ unseen } /> }
+						onClick={ () => {
+							dispatchHide();
+							closeMenu();
+						} }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Hide in view', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
+					<Menu.Item
+						prefix={ <Menu.PrefixIcon icon={ arrowLeft } /> }
+						disabled={ ! canMoveLeft }
+						onClick={ () => dispatchMove( -1 ) }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Move left', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
+					<Menu.Item
+						prefix={ <Menu.PrefixIcon icon={ arrowRight } /> }
+						disabled={ ! canMoveRight }
+						onClick={ () => dispatchMove( 1 ) }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Move right', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
+				</Menu.Group>
+			</>
 		),
 		[
+			canMoveLeft,
+			canMoveRight,
 			canSort,
 			dispatchHide,
+			dispatchMove,
 			dispatchSort,
 			isSorted,
 			openCalculation,
@@ -395,32 +435,6 @@ function FieldActions( {
 			scheduleClose,
 			sortDirection,
 		]
-	);
-
-	const renderLifecyclePrefix = useCallback(
-		( { Menu } ) => (
-			<>
-				<Menu.Item
-					prefix={ <Menu.PrefixIcon icon={ arrowLeft } /> }
-					disabled={ ! canMoveLeft }
-					onClick={ () => dispatchMove( -1 ) }
-				>
-					<Menu.ItemLabel>
-						{ __( 'Move left', 'cortext' ) }
-					</Menu.ItemLabel>
-				</Menu.Item>
-				<Menu.Item
-					prefix={ <Menu.PrefixIcon icon={ arrowRight } /> }
-					disabled={ ! canMoveRight }
-					onClick={ () => dispatchMove( 1 ) }
-				>
-					<Menu.ItemLabel>
-						{ __( 'Move right', 'cortext' ) }
-					</Menu.ItemLabel>
-				</Menu.Item>
-			</>
-		),
-		[ canMoveLeft, canMoveRight, dispatchMove ]
 	);
 
 	return (
@@ -463,8 +477,7 @@ function FieldActions( {
 				onOpenFormat={ closeCalculation }
 				onRowsChanged={ onRowsChanged }
 				onCloseMenu={ closeCalculation }
-				renderBetweenConfigAndLifecycle={ renderViewGroup }
-				renderLifecyclePrefix={ renderLifecyclePrefix }
+				renderViewGroups={ renderViewGroups }
 			/>
 			{ isCalculating ? (
 				<TableCalculationPopover

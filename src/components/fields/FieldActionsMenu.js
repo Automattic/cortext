@@ -14,7 +14,18 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { chevronRightSmall, cog, copy, pencil, trash } from '@wordpress/icons';
+import {
+	backup,
+	brush,
+	chevronRight,
+	code,
+	cog,
+	copy,
+	formatListBullets,
+	pencil,
+	replace,
+	trash,
+} from '@wordpress/icons';
 
 import ChangeFieldTypePopover from './ChangeFieldTypePopover';
 import EditOptionsPopover from './EditOptionsPopover';
@@ -68,8 +79,7 @@ export default function FieldActionsMenu( {
 	onOpenFormat,
 	onRowsChanged,
 	onCloseMenu,
-	renderBetweenConfigAndLifecycle,
-	renderLifecyclePrefix,
+	renderViewGroups,
 } ) {
 	const [ isRenaming, setIsRenaming ] = useState( false );
 	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
@@ -341,11 +351,7 @@ export default function FieldActionsMenu( {
 
 	// A frozen collection's field menu only offers view actions. Without any,
 	// show the plain label instead of an empty menu.
-	if (
-		isSchemaFrozen &&
-		! renderBetweenConfigAndLifecycle &&
-		! renderLifecyclePrefix
-	) {
+	if ( isSchemaFrozen && ! renderViewGroups ) {
 		return <span className={ className }>{ triggerContent ?? label }</span>;
 	}
 
@@ -384,103 +390,123 @@ export default function FieldActionsMenu( {
 					// the trigger after Rename.
 					finalFocus={ () => ! isStartingRenameRef.current }
 				>
+					{ /* Every item carries an icon, so labels line up across a group. */ }
+					{ renderViewGroups?.( menuContext ) }
 					{ ! isSchemaFrozen && (
-						<Menu.Group>
-							<Menu.Item
-								prefix={ <Menu.PrefixIcon icon={ pencil } /> }
-								onClick={ () => {
-									isStartingRenameRef.current = true;
-									setIsRenaming( true );
-								} }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Rename', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.Item>
-							<Menu.Item
-								prefix={ <Menu.PrefixIcon icon={ cog } /> }
-								onClick={ () => setIsEditingSettings( true ) }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Property settings…', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.Item>
-							{ canFormat ? (
+						<>
+							{ renderViewGroups ? <Menu.Separator /> : null }
+							<Menu.Group>
 								<Menu.Item
-									ref={ formatItemRef }
-									closeOnClick={ false }
-									suffix={
-										<Icon
-											icon={ chevronRightSmall }
-											size={ 24 }
-										/>
+									prefix={
+										<Menu.PrefixIcon icon={ pencil } />
 									}
-									onClick={ () => openFormat() }
-									onKeyDown={ openFormatFromKeyboard }
-									onMouseEnter={ () => openFormat() }
-									onMouseLeave={ scheduleClose }
-								>
-									<Menu.ItemLabel>
-										{ __( 'Format', 'cortext' ) }
-									</Menu.ItemLabel>
-								</Menu.Item>
-							) : null }
-							{ supportsOptions ? (
-								<Menu.Item
-									onClick={ () =>
-										setIsEditingOptions( true )
-									}
-								>
-									<Menu.ItemLabel>
-										{ __( 'Edit options…', 'cortext' ) }
-									</Menu.ItemLabel>
-								</Menu.Item>
-							) : null }
-							{ supportsFormula ? (
-								<Menu.Item
 									onClick={ () => {
-										setFormulaError( '' );
-										setIsEditingFormula( true );
+										isStartingRenameRef.current = true;
+										setIsRenaming( true );
 									} }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Edit formula…', 'cortext' ) }
+										{ __( 'Rename', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
-							) : null }
-							{ isRollup ? (
+								{ canFormat ? (
+									<Menu.Item
+										ref={ formatItemRef }
+										closeOnClick={ false }
+										prefix={
+											<Menu.PrefixIcon icon={ brush } />
+										}
+										suffix={
+											<Icon
+												icon={ chevronRight }
+												size={ 16 }
+											/>
+										}
+										onClick={ () => openFormat() }
+										onKeyDown={ openFormatFromKeyboard }
+										onMouseEnter={ () => openFormat() }
+										onMouseLeave={ scheduleClose }
+									>
+										<Menu.ItemLabel>
+											{ __( 'Format', 'cortext' ) }
+										</Menu.ItemLabel>
+									</Menu.Item>
+								) : null }
+								{ supportsOptions ? (
+									<Menu.Item
+										prefix={
+											<Menu.PrefixIcon
+												icon={ formatListBullets }
+											/>
+										}
+										onClick={ () =>
+											setIsEditingOptions( true )
+										}
+									>
+										<Menu.ItemLabel>
+											{ __( 'Edit options…', 'cortext' ) }
+										</Menu.ItemLabel>
+									</Menu.Item>
+								) : null }
+								{ supportsFormula ? (
+									<Menu.Item
+										prefix={
+											<Menu.PrefixIcon icon={ code } />
+										}
+										onClick={ () => {
+											setFormulaError( '' );
+											setIsEditingFormula( true );
+										} }
+									>
+										<Menu.ItemLabel>
+											{ __( 'Edit formula…', 'cortext' ) }
+										</Menu.ItemLabel>
+									</Menu.Item>
+								) : null }
+								{ isRollup ? (
+									<Menu.Item
+										prefix={
+											<Menu.PrefixIcon icon={ backup } />
+										}
+										onClick={ () =>
+											setIsEditingRollup( true )
+										}
+									>
+										<Menu.ItemLabel>
+											{ __( 'Edit rollup…', 'cortext' ) }
+										</Menu.ItemLabel>
+									</Menu.Item>
+								) : null }
+								{ canChangeType ? (
+									<Menu.Item
+										prefix={
+											<Menu.PrefixIcon icon={ replace } />
+										}
+										onClick={ () =>
+											setIsChangingType( true )
+										}
+									>
+										<Menu.ItemLabel>
+											{ __( 'Change type…', 'cortext' ) }
+										</Menu.ItemLabel>
+									</Menu.Item>
+								) : null }
 								<Menu.Item
-									onClick={ () => setIsEditingRollup( true ) }
+									prefix={ <Menu.PrefixIcon icon={ cog } /> }
+									onClick={ () =>
+										setIsEditingSettings( true )
+									}
 								>
 									<Menu.ItemLabel>
-										{ __( 'Edit rollup…', 'cortext' ) }
+										{ __(
+											'Property settings…',
+											'cortext'
+										) }
 									</Menu.ItemLabel>
 								</Menu.Item>
-							) : null }
-							{ canChangeType ? (
-								<Menu.Item
-									onClick={ () => setIsChangingType( true ) }
-								>
-									<Menu.ItemLabel>
-										{ __( 'Change type…', 'cortext' ) }
-									</Menu.ItemLabel>
-								</Menu.Item>
-							) : null }
-						</Menu.Group>
-					) }
-					{ renderBetweenConfigAndLifecycle ? (
-						<>
-							{ ! isSchemaFrozen && <Menu.Separator /> }
-							{ renderBetweenConfigAndLifecycle( menuContext ) }
-						</>
-					) : null }
-					{ ( ! isSchemaFrozen || renderLifecyclePrefix ) && (
-						<Menu.Separator />
-					) }
-					<Menu.Group>
-						{ renderLifecyclePrefix?.( menuContext ) }
-						{ ! isSchemaFrozen && (
-							<>
+							</Menu.Group>
+							<Menu.Separator />
+							<Menu.Group>
 								<Menu.Item
 									prefix={ <Menu.PrefixIcon icon={ copy } /> }
 									onClick={ onDuplicate }
@@ -502,9 +528,9 @@ export default function FieldActionsMenu( {
 										{ __( 'Delete…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
-							</>
-						) }
-					</Menu.Group>
+							</Menu.Group>
+						</>
+					) }
 				</Menu.Popup>
 			</Menu.Root>
 			{ isFormatting && canFormat ? (
