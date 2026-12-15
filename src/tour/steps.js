@@ -41,8 +41,20 @@ const STEPS = [
 				'cortext'
 			),
 		link: feedbackLink,
-		settings: TourSettings,
 		nextLabel: () => __( 'Let’s go', 'cortext' ),
+	},
+	{
+		id: 'look',
+		intro: true,
+		when: () => true,
+		title: () => __( 'Make it yours', 'cortext' ),
+		body: () =>
+			__(
+				'Pick a look and a mode. Everything behind this card changes as you click, and Appearance in the sidebar has the rest.',
+				'cortext'
+			),
+		settings: TourSettings,
+		nextLabel: () => __( 'Looks good', 'cortext' ),
 	},
 	{
 		id: 'demo-content',

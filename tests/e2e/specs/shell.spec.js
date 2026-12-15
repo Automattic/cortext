@@ -82,7 +82,7 @@ test.describe( 'Cortext shell', () => {
 				( response ) =>
 					response.url().includes( 'users/me' ) && response.ok()
 			);
-			await page.getByRole( 'menuitem', { name: 'Dark' } ).click();
+			await page.getByRole( 'menuitemradio', { name: 'Dark' } ).click();
 			await saved;
 			await expect( page.locator( 'html' ) ).toHaveAttribute(
 				'data-cortext-scheme',

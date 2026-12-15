@@ -16,14 +16,13 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import ColorSchemeControl from '../ColorSchemeControl';
 import SidebarScreenHeader from '../SidebarScreenHeader';
-import AppearanceThumbnail from './AppearanceThumbnail';
 import ColorsScreen, { accentName, FamilySwatches } from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
+import LookTiles from './LookTiles';
 import PaletteEditor, { newId } from './PaletteEditor';
 import PublishedSection from './PublishedSection';
 import StyleSection from './StyleSection';
 import SummaryRow from './SummaryRow';
-import TileGroup from './TileGroup';
 import useAppearance from '../../hooks/useAppearance';
 import { canManageCortextSettings } from '../../settings';
 import {
@@ -454,45 +453,7 @@ export default function AppearanceSidebar( { onBack } ) {
 									</Button>
 								) : null }
 							</div>
-							<TileGroup
-								name="look"
-								legend={ __( 'Look', 'cortext' ) }
-								options={ looks.map( ( entry ) => ( {
-									id: entry.id,
-									label: entry.label,
-									note: isCustomized
-										? __( 'Customized', 'cortext' )
-										: '',
-									thumbnail: (
-										<AppearanceThumbnail
-											swatches={
-												paletteOf(
-													entry.palettes[
-														shown.scheme
-													]
-												)?.swatches
-											}
-											primary={
-												paletteOf(
-													entry.palettes[
-														shown.scheme
-													]
-												)?.primary
-											}
-											tokens={
-												interfaces.find(
-													( item ) =>
-														item.id ===
-														entry.interface
-												)?.tokens
-											}
-										/>
-									),
-									look: entry,
-								} ) ) }
-								selected={ look?.id }
-								onPick={ ( option ) => setLook( option.look ) }
-							/>
+							<LookTiles />
 							<ItemGroup isBordered isSeparated>
 								<SummaryRow
 									path="/colors"
