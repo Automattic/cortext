@@ -20,16 +20,30 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
-	Button: ( { children, disabled, isBusy, isPressed, label, onClick } ) => (
-		<button
-			aria-label={ label }
-			aria-pressed={ isPressed ? 'true' : undefined }
-			disabled={ disabled || isBusy }
-			onClick={ onClick }
-			type="button"
-		>
-			{ children ?? label }
-		</button>
+	Button: ( {
+		children,
+		description,
+		disabled,
+		isBusy,
+		isPressed,
+		label,
+		onClick,
+	} ) => (
+		<>
+			<button
+				aria-label={ label }
+				aria-describedby={ description ? 'description' : undefined }
+				aria-pressed={ isPressed ? 'true' : undefined }
+				disabled={ disabled || isBusy }
+				onClick={ onClick }
+				type="button"
+			>
+				{ children ?? label }
+			</button>
+			{ description ? (
+				<span id="description">{ description }</span>
+			) : null }
+		</>
 	),
 } ) );
 
@@ -131,9 +145,11 @@ describe( 'RevisionsHeader', () => {
 
 		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
 		expect(
-			screen.getByLabelText(
-				'Save your changes first, then restore the revision.'
-			)
+			screen.getByRole( 'button', {
+				name: 'Restore',
+				description:
+					'Save your changes first, then restore the revision.',
+			} )
 		).toBeInTheDocument();
 	} );
 
@@ -142,9 +158,11 @@ describe( 'RevisionsHeader', () => {
 
 		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
 		expect(
-			screen.getByLabelText(
-				'Take this document out of Trash before restoring a revision.'
-			)
+			screen.getByRole( 'button', {
+				name: 'Restore',
+				description:
+					'Take this document out of Trash before restoring a revision.',
+			} )
 		).toBeInTheDocument();
 	} );
 
@@ -157,7 +175,12 @@ describe( 'RevisionsHeader', () => {
 			renderHeader( { canRestore: false, readOnlyState: state } );
 
 			expect( screen.getByText( 'Restore' ) ).toBeDisabled();
-			expect( screen.getByLabelText( reason ) ).toBeInTheDocument();
+			expect(
+				screen.getByRole( 'button', {
+					name: 'Restore',
+					description: reason,
+				} )
+			).toBeInTheDocument();
 		}
 	);
 
@@ -166,9 +189,11 @@ describe( 'RevisionsHeader', () => {
 
 		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
 		expect(
-			screen.getByLabelText(
-				'This document is read-only. Resolve the editing lock before restoring a revision.'
-			)
+			screen.getByRole( 'button', {
+				name: 'Restore',
+				description:
+					'This document is read-only. Resolve the editing lock before restoring a revision.',
+			} )
 		).toBeInTheDocument();
 		expect( mockUseRevisionControls ).toHaveBeenCalledWith( {
 			isReadOnly: true,

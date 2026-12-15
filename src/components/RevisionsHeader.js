@@ -49,7 +49,8 @@ export default function RevisionsHeader( {
 	} = useRevisionControls( { isReadOnly, postId, postType } );
 	const revisionDate = currentRevision?.date ?? currentRevision?.modified;
 
-	let restoreReason = __( 'Restore revision', 'cortext' );
+	// Why Restore is unavailable, if it is.
+	let restoreReason;
 	if ( readOnlyState === READ_ONLY_TRASHED ) {
 		restoreReason = __(
 			'Take this document out of Trash before restoring a revision.',
@@ -129,17 +130,15 @@ export default function RevisionsHeader( {
 				</Button>
 				<Button
 					className="cortext-revisions-header__restore"
-					label={ restoreReason }
+					// The name stays "Restore"; when it's unavailable, the
+					// reason is its description and tooltip.
+					label={ __( 'Restore', 'cortext' ) }
+					description={ restoreReason }
 					showTooltip
 					accessibleWhenDisabled
 					variant="primary"
 					isBusy={ isRestoring }
-					disabled={
-						isReadOnly ||
-						isPostLocked ||
-						! canRestore ||
-						isRestoring
-					}
+					disabled={ ! canRestore || isRestoring }
 					// The notice it raises offers Undo, and a failure raises
 					// its own error notice.
 					onClick={ () => restoreRevision().catch( () => {} ) }

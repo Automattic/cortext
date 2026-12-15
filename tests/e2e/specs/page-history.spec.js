@@ -344,7 +344,9 @@ async function openOldestRevision( admin, page, documentId ) {
 
 // Restore acts at once; its notice offers Undo instead of a confirmation.
 async function restoreSelectedRevision( header ) {
-	await header.getByRole( 'button', { name: 'Restore revision' } ).click();
+	await header
+		.getByRole( 'button', { name: 'Restore', exact: true } )
+		.click();
 }
 
 test.describe( 'Visual revision history', () => {
