@@ -230,7 +230,7 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertSame( 'First draft', $revisions[1]->post_content );
 	}
 
-	public function test_a_document_made_in_the_app_is_its_first_version_right_away(): void {
+	public function test_a_document_made_in_the_app_is_its_first_version_and_takes_in_edits_right_after(): void {
 		wp_set_current_user( $this->create_editor() );
 		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
 		$request->set_param( 'title', 'Notes' );
@@ -244,14 +244,12 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertCount( 1, $revisions );
 		$this->assertSame( 'First draft', $revisions[0]->post_content );
 
-		// The first edit starts a version of its own, and no second copy of
-		// the created state.
+		// Editing it right away updates that version rather than adding one.
 		$this->save_in_editor( $document, 'Second draft' );
 
 		$revisions = array_values( wp_get_post_revisions( $document ) );
-		$this->assertCount( 2, $revisions );
+		$this->assertCount( 1, $revisions );
 		$this->assertSame( 'Second draft', $revisions[0]->post_content );
-		$this->assertSame( 'First draft', $revisions[1]->post_content );
 	}
 
 	public function test_saves_outside_the_editor_keep_no_created_state(): void {

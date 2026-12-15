@@ -75,7 +75,8 @@ final class RevisionThrottle {
 	/**
 	 * Saves a document made in the app as its first version right away, with
 	 * the properties it was made with, so History has it before any edit.
-	 * WordPress saves no revision when a post is created.
+	 * WordPress saves no revision when a post is created. Like any version,
+	 * it takes in its maker's edits for the next 10 minutes.
 	 *
 	 * @param WP_Post         $post     Document just saved.
 	 * @param WP_REST_Request $request  The request that saved it.
@@ -83,7 +84,7 @@ final class RevisionThrottle {
 	 */
 	public function keep_new_document( WP_Post $post, WP_REST_Request $request, bool $creating ): void {
 		if ( $creating && 'auto-draft' !== $post->post_status ) {
-			self::with_bypass( static fn() => wp_save_post_revision( $post->ID ) );
+			wp_save_post_revision( $post->ID );
 		}
 	}
 
