@@ -40,6 +40,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		remove_action( 'wp_enqueue_scripts', array( $this->appearance, 'dequeue_theme_stylesheets' ), PHP_INT_MAX );
 		remove_action( 'wp_footer', array( $this->appearance, 'dequeue_theme_stylesheets' ), 1 );
 		remove_filter( 'body_class', array( $this->appearance, 'add_body_class' ) );
+		remove_filter( 'wp_preload_resources', array( $this->appearance, 'preload_fonts' ) );
 		if ( ! has_action( 'wp_head', 'wp_custom_css_cb' ) ) {
 			add_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		}
@@ -61,6 +62,16 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->assertContains( 'cortext-public-page--cortext-look', apply_filters( 'body_class', array() ) );
 	}
 
+	public function test_published_pages_in_the_cortext_look_preload_the_style_fonts(): void {
+		update_option( SiteAppearance::STYLE_OPTION, 'editorial' );
+		$this->view( Document::POST_TYPE );
+
+		$this->appearance->maybe_apply();
+
+		$hrefs = array_column( apply_filters( 'wp_preload_resources', array() ), 'href' );
+		$this->assertSame( array( CORTEXT_URL . 'assets/fonts/inter-tight-latin-wght-normal.woff2', CORTEXT_URL . 'assets/fonts/newsreader-latin-wght-normal.woff2' ), $hrefs );
+	}
+
 	public function test_cortext_pages_keep_the_site_theme_when_the_site_picks_it(): void {
 		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'site' ) );
 		$this->view( Document::POST_TYPE );
@@ -69,6 +80,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 
 		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
 		$this->assertNotContains( 'cortext-public-page--cortext-look', apply_filters( 'body_class', array() ) );
+		$this->assertSame( array(), apply_filters( 'wp_preload_resources', array() ) );
 	}
 
 	public function test_themed_pages_drop_the_theme_stylesheets_and_keep_the_rest(): void {

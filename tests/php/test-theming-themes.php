@@ -619,6 +619,39 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringContainsString( '@font-face{font-family:"mononoki";font-style:normal;font-weight:700;', $css );
 	}
 
+	public function test_the_default_look_preloads_the_upright_inter_and_inter_tight(): void {
+		$preloads = Themes::look_font_preloads( Themes::DEFAULT_STYLE, Themes::DEFAULT_INTERFACE );
+
+		$this->assertSame(
+			array(
+				array(
+					'href'        => CORTEXT_URL . 'assets/fonts/inter-latin-wght-normal.woff2',
+					'as'          => 'font',
+					'type'        => 'font/woff2',
+					'crossorigin' => 'anonymous',
+				),
+				array(
+					'href'        => CORTEXT_URL . 'assets/fonts/inter-tight-latin-wght-normal.woff2',
+					'as'          => 'font',
+					'type'        => 'font/woff2',
+					'crossorigin' => 'anonymous',
+				),
+			),
+			$preloads
+		);
+	}
+
+	public function test_font_preloads_follow_the_look(): void {
+		$files = static fn( array $preloads ): array => array_map( 'basename', array_column( $preloads, 'href' ) );
+
+		// System fonts have no file to fetch.
+		$this->assertSame( array(), Themes::look_font_preloads( 'margin', 'margin' ) );
+		// Both mononoki weights, not its italic.
+		$this->assertSame( array( 'mononoki-latin-400-normal.woff2', 'mononoki-latin-700-normal.woff2' ), $files( Themes::look_font_preloads( 'console', 'console' ) ) );
+		// An interface in system fonts whose titles are handwritten.
+		$this->assertSame( array( 'inter-tight-latin-wght-normal.woff2', 'newsreader-latin-wght-normal.woff2', 'virgil-latin-400-normal.woff2' ), $files( Themes::look_font_preloads( 'editorial', 'doodle' ) ) );
+	}
+
 	public function test_visitor_css_shows_the_dark_palette_behind_the_readers_preference(): void {
 		$css = Themes::visitor_css( 'editorial', 'solarized-light', 'solarized-dark' );
 

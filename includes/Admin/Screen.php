@@ -38,6 +38,7 @@ final class Screen {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_head-' . self::HOOK_SUFFIX, array( $this, 'render_favicon' ) );
 		add_action( 'admin_head-' . self::HOOK_SUFFIX, array( $this, 'render_preferences' ) );
+		add_action( 'admin_head-' . self::HOOK_SUFFIX, array( $this, 'render_font_preloads' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		// tech-debt.md#td-command-palette-host-glue: core adds this late; run after it so this
 		// screen only has one palette.
@@ -75,6 +76,20 @@ final class Screen {
 	 */
 	public function render_preferences(): void {
 		wp_print_inline_script_tag( ( new Preferences() )->get_bootstrap_js() );
+	}
+
+	/**
+	 * Starts fetching the look's fonts from the head, so the app's first
+	 * paint already has them instead of swapping them in and shifting.
+	 * Core prints preloads on `wp_head` only.
+	 */
+	public function render_font_preloads(): void {
+		$appearance = Themes::user_appearance( get_current_user_id() );
+		add_filter(
+			'wp_preload_resources',
+			static fn( array $resources ): array => array_merge( $resources, Themes::look_font_preloads( $appearance['style'], $appearance['interface'] ) )
+		);
+		wp_preload_resources();
 	}
 
 	public function icon_url(): string {

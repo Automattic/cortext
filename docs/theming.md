@@ -265,7 +265,9 @@ way.
   Catppuccin, Gruvbox, Everforest, Rosé Pine, Flexoki and Monokai. Styles
   set `--cortext-font-body`, `--cortext-font-display` and
   `--cortext-heading-weight`; Inter, Inter Tight, Newsreader, Virgil,
-  mononoki and Manrope ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  mononoki and Manrope ship in `assets/fonts/`; the app and published
+  pages preload the upright files of the look's fonts, so text doesn't
+  paint in a fallback first and shift when they arrive. Tokens are printed inline as `--cortext-*` custom
   properties keyed off `<html>` attributes: `data-cortext-palette` (the
   palette for the scheme shown), `data-cortext-scheme` and
   `data-cortext-style`. With no attributes, the default palette and style

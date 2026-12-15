@@ -109,6 +109,24 @@ final class Themes {
 	private const MANROPE = 'Manrope, ' . self::SYSTEM_FONT;
 
 	/**
+	 * The bundled font files: family, style, weights and file name, in
+	 * `assets/fonts/`.
+	 */
+	private const FONT_FILES = array(
+		array( 'Inter', 'normal', '100 900', 'inter-latin-wght-normal' ),
+		array( 'Inter', 'italic', '100 900', 'inter-latin-wght-italic' ),
+		array( 'Inter Tight', 'normal', '100 900', 'inter-tight-latin-wght-normal' ),
+		array( 'Inter Tight', 'italic', '100 900', 'inter-tight-latin-wght-italic' ),
+		array( 'Newsreader', 'normal', '200 800', 'newsreader-latin-wght-normal' ),
+		array( 'Newsreader', 'italic', '200 800', 'newsreader-latin-wght-italic' ),
+		array( 'Manrope', 'normal', '200 800', 'manrope-latin-wght-normal' ),
+		array( 'Virgil', 'normal', '400', 'virgil-latin-400-normal' ),
+		array( 'mononoki', 'normal', '400', 'mononoki-latin-400-normal' ),
+		array( 'mononoki', 'normal', '700', 'mononoki-latin-700-normal' ),
+		array( 'mononoki', 'italic', '400', 'mononoki-latin-400-italic' ),
+	);
+
+	/**
 	 * Every built-in palette, keyed by id, with its tokens.
 	 *
 	 * @return array<string, array{label: string, family: string, scheme: string, pair: string, tokens: array<string, string>, sidebar?: array<string, string>}>
@@ -1602,29 +1620,60 @@ final class Themes {
 	 * it; browsers fetch a file only when a theme puts it to use.
 	 */
 	private static function font_faces(): string {
-		$css   = '';
-		$fonts = array(
-			'Inter'       => array( 'inter', '100 900' ),
-			'Inter Tight' => array( 'inter-tight', '100 900' ),
-			'Newsreader'  => array( 'newsreader', '200 800' ),
-		);
-		foreach ( $fonts as $family => list( $file, $weights ) ) {
-			foreach ( array( 'normal', 'italic' ) as $style ) {
-				$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weights . ';font-display:swap;src:url(' . CORTEXT_URL . 'assets/fonts/' . $file . '-latin-wght-' . $style . '.woff2) format("woff2")}';
-			}
-		}
-		// Fonts in one style, one file each.
-		$faces = array(
-			array( 'Manrope', 'normal', '200 800', 'manrope-latin-wght-normal' ),
-			array( 'Virgil', 'normal', 400, 'virgil-latin-400-normal' ),
-			array( 'mononoki', 'normal', 400, 'mononoki-latin-400-normal' ),
-			array( 'mononoki', 'normal', 700, 'mononoki-latin-700-normal' ),
-			array( 'mononoki', 'italic', 400, 'mononoki-latin-400-italic' ),
-		);
-		foreach ( $faces as list( $family, $style, $weight, $file ) ) {
-			$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weight . ';font-display:swap;src:url(' . CORTEXT_URL . 'assets/fonts/' . $file . '.woff2) format("woff2")}';
+		$css = '';
+		foreach ( self::FONT_FILES as list( $family, $style, $weight, $file ) ) {
+			$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weight . ';font-display:swap;src:url(' . self::font_url( $file ) . ') format("woff2")}';
 		}
 		return $css;
+	}
+
+	/**
+	 * Preloads for the upright files of the fonts that lead some font
+	 * stacks, in the shape `wp_preload_resources` takes. Browsers fetch a
+	 * font only once text in it is laid out, so without these the page
+	 * paints in the fallback first and shifts when the font arrives.
+	 *
+	 * @param array<string> $stacks CSS font stacks.
+	 * @return array<array{href: string, as: string, type: string, crossorigin: string}>
+	 */
+	private static function font_preloads( array $stacks ): array {
+		$families = array_map(
+			static fn( string $stack ): string => trim( explode( ',', $stack )[0], ' "' ),
+			$stacks
+		);
+		$preloads = array();
+		foreach ( self::FONT_FILES as list( $family, $style, , $file ) ) {
+			if ( 'normal' === $style && in_array( $family, $families, true ) ) {
+				$preloads[] = array(
+					'href'        => self::font_url( $file ),
+					'as'          => 'font',
+					'type'        => 'font/woff2',
+					'crossorigin' => 'anonymous',
+				);
+			}
+		}
+		return $preloads;
+	}
+
+	/**
+	 * Preloads for the fonts a document style and an interface style read.
+	 *
+	 * @param string $style        Document style id.
+	 * @param string $interface_id Interface style id, or '' for none.
+	 * @return array<array{href: string, as: string, type: string, crossorigin: string}>
+	 */
+	public static function look_font_preloads( string $style, string $interface_id = '' ): array {
+		$tokens = self::styles()[ $style ]['tokens'];
+		$stacks = array( $tokens['font-body'], $tokens['font-display'] );
+		if ( '' !== $interface_id ) {
+			$tokens = self::interfaces()[ $interface_id ]['tokens'];
+			array_push( $stacks, $tokens['shell-font-family'], $tokens['title-font-family'] );
+		}
+		return self::font_preloads( $stacks );
+	}
+
+	private static function font_url( string $file ): string {
+		return CORTEXT_URL . 'assets/fonts/' . $file . '.woff2';
 	}
 
 	/**
