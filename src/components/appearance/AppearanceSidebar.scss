@@ -139,14 +139,12 @@
 }
 
 // The Appearance view in the sidebar: sections 24px apart, 8px inside.
-// Text breaks so no line ends with a word on its own.
 .cortext-appearance {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
 	overflow-y: auto;
 	color: var(--cortext-text);
-	text-wrap: pretty;
 	container-type: inline-size;
 
 	// Each screen of the `Navigator`: its header, then its content.
@@ -883,7 +881,6 @@
 
 	&__theme {
 		max-width: 440px;
-		text-wrap: pretty;
 		margin: 12vh auto 0;
 		padding: 0 $grid-unit-30;
 		text-align: center;
