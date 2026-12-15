@@ -437,13 +437,23 @@ describe( 'useSidebarTree', () => {
 		await waitFor( () =>
 			expect( result.current.isResolvingPages ).toBe( false )
 		);
-		expect(
+		const recordRequests = () =>
 			apiFetch.mock.calls.filter(
 				( [ request ] ) =>
 					parsedPath( request.path ).pathname ===
 					'/wp/v2/crtxt_documents/2'
-			)
-		).toHaveLength( 1 );
+			);
+		expect( recordRequests() ).toHaveLength( 1 );
+
+		// Once the branches are back, a reveal reads the record fresh.
+		await act( async () => {
+			window.dispatchEvent(
+				new CustomEvent( SIDEBAR_TREE_CHANGED_EVENT, {
+					detail: { revealId: 2 },
+				} )
+			);
+		} );
+		await waitFor( () => expect( recordRequests() ).toHaveLength( 2 ) );
 	} );
 
 	it( 'keeps resolving until the reopened branches are back', async () => {
