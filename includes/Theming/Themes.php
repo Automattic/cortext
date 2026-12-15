@@ -8,8 +8,8 @@
  * the system. Palettes come in families, one JSON file each in
  * `palettes/`; a family's light and dark palettes pair up, and the picker
  * suggests the pair. A style is how documents read: fonts
- * and headings. The site picks one, since it changes the documents
- * everyone sees.
+ * and headings. Each person writes in one of their own; the site's is the
+ * default and the one readers see on published documents.
  *
  * Tokens become `--cortext-<name>` custom properties keyed off attributes on
  * `<html>`: `data-cortext-palette` (the palette for the scheme shown),

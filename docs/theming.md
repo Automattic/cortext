@@ -263,8 +263,8 @@ way.
   fell short of the contrast rules: Dracula, Solarized, Nord, Tokyo Night,
   Catppuccin, Gruvbox, Everforest, Rosé Pine, Flexoki and Monokai. Styles
   set `--cortext-font-body`, `--cortext-font-display` and
-  `--cortext-heading-weight`; Inter, Inter Tight, Newsreader, Virgil and
-  mononoki ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  `--cortext-heading-weight`; Inter, Inter Tight, Newsreader, Virgil,
+  mononoki and Manrope ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
   properties keyed off `<html>` attributes: `data-cortext-palette` (the
   palette for the scheme shown), `data-cortext-scheme` and
   `data-cortext-style`. With no attributes, the default palette and style
@@ -330,8 +330,10 @@ with a `slug`, a `name` and eight `colors`: `surface`, `sidebar`,
 Colors are hex or `rgba()`; `surface`, `strong` and `accent` must be hex,
 since the grays and overlays are mixed from them. A palette may add
 `selection`, the tint behind the selected sidebar item, and a `primary`
-and `on-primary` pair for primary buttons, which otherwise take the
-accent; that pair must be hex. `danger`, hex too, is its red for
+and `on-primary` pair for the chrome's primary buttons (sidebar, top bar,
+the document's identity actions and the tour), its brand mark; primary
+buttons elsewhere, as in dialogs and popovers, take the accent. That pair
+must be hex. `danger`, hex too, is its red for
 destructive actions and errors; without it, WordPress's own red for the
 scheme applies. A palette whose sidebar and top bar take colors of their
 own, as WordPress light's dark one, adds `sidebarColors`: `surface`,

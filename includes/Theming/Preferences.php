@@ -5,7 +5,7 @@
  * Emits a script for the head that stamps the user's shell preferences
  * before the body paints, so the first paint matches them without a
  * flash. The palettes and color scheme come from user meta, so they
- * follow the user across browsers, and land on `<html>` with the site's
+ * follow the user across browsers, and land on `<html>` with their
  * document style (see Themes). Sidebar
  * collapse and width are per device and come from localStorage.
  *
