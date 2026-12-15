@@ -899,12 +899,8 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const {
-		isRevisionsMode,
-		currentRevisionId,
-		exitRevisions,
-		selectRevision,
-	} = useRevisionControls( { postId, postType } );
+	const { isRevisionsMode, currentRevisionId, selectRevision } =
+		useRevisionControls( { postId, postType } );
 	const isTemplate = postType === TEMPLATE_POST_TYPE;
 	// Templates have no history.
 	const hasHistory = ! isTemplate;
@@ -1041,7 +1037,6 @@ export default function DocumentInspectorSidebar( {
 				>
 					<RevisionHistoryList
 						currentRevisionId={ currentRevisionId }
-						exitRevisions={ exitRevisions }
 						postId={ postId }
 						postType={ postType }
 						selectRevision={ selectRevision }

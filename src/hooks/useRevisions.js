@@ -381,13 +381,24 @@ export function useRevisionControls( {
 		isDirty,
 		isSaving,
 		isPostLocked,
+		latestRevisionId,
 		revisionKey,
 	} = useSelect(
 		( select ) => {
 			const editor = unlock( select( editorStore ) );
 			const store = select( editorStore );
+			const core = select( coreStore );
 			const entityConfig = postType
-				? select( coreStore ).getEntityConfig( 'postType', postType )
+				? core.getEntityConfig( 'postType', postType )
+				: null;
+			const key = entityConfig?.revisionKey || 'id';
+			const latest = postId
+				? core.getRevisions(
+						'postType',
+						postType,
+						postId,
+						revisionQuery( key )
+				  )?.[ 0 ]
 				: null;
 			return {
 				isRevisionsMode: editor.isRevisionsMode(),
@@ -399,15 +410,23 @@ export function useRevisionControls( {
 				isDirty: store.isEditedPostDirty(),
 				isSaving: store.isSavingPost(),
 				isPostLocked: store.isPostLocked(),
-				revisionKey: entityConfig?.revisionKey || 'id',
+				latestRevisionId: revisionIdentifier( latest, key ) ?? null,
+				revisionKey: key,
 			};
 		},
-		[ postType ]
+		[ postId, postType ]
 	);
+	// The latest version matches the document, so restoring it would change
+	// nothing.
+	const isCurrentVersion =
+		currentRevisionId !== null &&
+		currentRevisionId !== undefined &&
+		String( currentRevisionId ) === String( latestRevisionId );
 	// Restoring writes server-side and resets the editor, so block it while the
 	// editor has unsaved edits (would be silently discarded) or a save is in
 	// flight, and on trashed, archived or locked documents.
 	const canRestore =
+		! isCurrentVersion &&
 		! isReadOnly &&
 		! isPostLocked &&
 		readOnlyState === null &&
@@ -482,7 +501,7 @@ export function useRevisionControls( {
 				setCurrentRevisionId( null );
 				const restoredDate =
 					revisionId === currentRevisionId
-						? currentRevision?.date ?? currentRevision?.modified
+						? currentRevision?.modified ?? currentRevision?.date
 						: null;
 				let message = __( 'Version restored.', 'cortext' );
 				if ( isUndo ) {
@@ -563,6 +582,7 @@ export function useRevisionControls( {
 		isDirty,
 		isSaving,
 		isPostLocked,
+		isCurrentVersion,
 		canRestore,
 		isRestoring,
 		revisionKey,

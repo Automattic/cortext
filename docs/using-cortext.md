@@ -63,7 +63,7 @@ Each **document in a collection** has its own values for its trait's properties.
 
 ## History
 
-Cortext keeps earlier versions of each document, at most one every 10 minutes while you edit. The clock in the top bar opens them, and so does History in a document's menu in the sidebar. Pick one to see the document as it was, properties included, with what changed highlighted; under it, the list says which title, icon, cover and properties that version changed. Restore brings it back at once and keeps the version you replaced: Undo, in the notice that follows, returns to it, and so can History later. A trashed, archived or locked document has to be editable again before you restore a version. When a document was created and last edited, and by whom, shows at the top of its details.
+Cortext keeps versions of each document. While you edit, the newest version takes in your changes for 10 minutes, then the next one starts, so the newest always matches the document; History marks it Current. The clock in the top bar opens History, and so does History in a document's menu in the sidebar. Pick a version to see the document as it was, properties included, with what changed highlighted; under it, the list says which title, icon, cover and properties that version changed. Restore brings it back at once and keeps the version you replaced: Undo, in the notice that follows, returns to it, and so can History later. A trashed, archived or locked document has to be editable again before you restore a version. When a document was created and last edited, and by whom, shows at the top of its details.
 
 ## Archive, Lock and Trash
 

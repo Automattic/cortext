@@ -3,9 +3,7 @@
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
-const mockExitRevisions = jest.fn();
 const mockSelectRevision = jest.fn();
-const mockUseEntityRecord = jest.fn();
 const mockUseRevisionControls = jest.fn();
 const mockUseRevisions = jest.fn();
 let mockEditedInfo = null;
@@ -36,11 +34,6 @@ jest.mock( '@wordpress/icons', () => ( {
 	__esModule: true,
 	chevronDown: 'chevron-down',
 	chevronUp: 'chevron-up',
-} ) );
-
-jest.mock( '@wordpress/core-data', () => ( {
-	__esModule: true,
-	useEntityRecord: ( ...args ) => mockUseEntityRecord( ...args ),
 } ) );
 
 jest.mock( '@wordpress/date', () => ( {
@@ -89,8 +82,8 @@ function isVersion( item ) {
 	return item.classList.contains( 'cortext-revision-history__item' );
 }
 
-function revision( id, date, author ) {
-	return { id, date, author };
+function revision( id, date, author, modified = date ) {
+	return { id, date, modified, author };
 }
 
 function setDefaults( overrides = {} ) {
@@ -102,12 +95,6 @@ function setDefaults( overrides = {} ) {
 			full: 'July 1, 2026 9:00 am',
 		},
 	};
-	mockUseEntityRecord.mockReturnValue( {
-		record: {
-			author: 3,
-			modified: '2026-07-14T11:55:00.000Z',
-		},
-	} );
 	mockUseRevisions.mockReturnValue( {
 		data: [
 			revision( 11, '2026-07-14T11:00:00.000Z', 3 ),
@@ -120,7 +107,6 @@ function setDefaults( overrides = {} ) {
 	} );
 	mockUseRevisionControls.mockReturnValue( {
 		currentRevisionId: null,
-		exitRevisions: mockExitRevisions,
 		selectRevision: mockSelectRevision,
 		...overrides,
 	} );
@@ -132,7 +118,6 @@ function HistoryList() {
 	return (
 		<RevisionHistoryList
 			currentRevisionId={ controls.currentRevisionId }
-			exitRevisions={ controls.exitRevisions }
 			postId={ 7 }
 			postType="crtxt_document"
 			selectRevision={ controls.selectRevision }
@@ -146,20 +131,20 @@ describe( 'RevisionHistoryList', () => {
 		setDefaults();
 	} );
 
-	it( 'represents the live document separately from retained revisions', () => {
+	it( 'marks the latest version as the current one, which opens like any other', () => {
 		render( <HistoryList /> );
 
 		const list = screen.getByRole( 'list', {
 			name: 'Versions for document 7',
 		} );
-		expect( within( list ).getAllByRole( 'button' ) ).toHaveLength( 3 );
-		expect( screen.getByText( 'Current' ) ).toBeInTheDocument();
-		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
+		const buttons = within( list ).getAllByRole( 'button' );
+		expect( buttons ).toHaveLength( 2 );
+		expect(
+			within( buttons[ 0 ] ).getByText( 'Current' )
+		).toBeInTheDocument();
+		expect( screen.getAllByText( 'Current' ) ).toHaveLength( 1 );
 
-		fireEvent.click( screen.getByText( 'Current' ).closest( 'button' ) );
-		expect( mockExitRevisions ).toHaveBeenCalled();
-
-		fireEvent.click( within( list ).getAllByRole( 'button' )[ 1 ] );
+		fireEvent.click( buttons[ 0 ] );
 		expect( mockSelectRevision ).toHaveBeenCalledWith( 11 );
 	} );
 
@@ -192,7 +177,7 @@ describe( 'RevisionHistoryList', () => {
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 	} );
 
-	it( 'says who edited the current version, and leaves who created the document to its details', () => {
+	it( 'says who saved each version, and leaves who created the document to its details', () => {
 		render( <HistoryList /> );
 
 		const list = screen.getByRole( 'list', {
@@ -201,12 +186,40 @@ describe( 'RevisionHistoryList', () => {
 		const rows = within( list )
 			.getAllByRole( 'listitem' )
 			.filter( isVersion );
-		expect( rows ).toHaveLength( 3 );
-		expect( within( rows[ 0 ] ).getByText( 'Ada' ) ).toBeInTheDocument();
+		expect( rows ).toHaveLength( 2 );
+		expect(
+			within( rows[ 0 ] ).getByText( 'Author 3' )
+		).toBeInTheDocument();
+		expect(
+			within( rows[ 1 ] ).getByText( 'Author 2' )
+		).toBeInTheDocument();
 		expect( screen.queryByText( /Grace/ ) ).toBeNull();
 	} );
 
-	it( 'says there are no earlier versions under the current one, and nothing about creation it repeats', () => {
+	it( 'shows when a version was last saved, and still knows it as the one saved at creation', () => {
+		mockUseRevisions.mockReturnValue( {
+			...mockUseRevisions(),
+			data: [
+				revision(
+					10,
+					'2026-07-01T09:00:20.000Z',
+					2,
+					'2026-07-01T09:08:00.000Z'
+				),
+			],
+		} );
+
+		const { container } = render( <HistoryList /> );
+
+		expect( container.querySelector( 'time' ) ).toHaveAttribute(
+			'datetime',
+			'2026-07-01T09:08:00.000Z'
+		);
+		expect( screen.getByText( 'Current' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Created' ) ).toBeInTheDocument();
+	} );
+
+	it( 'says when no version has been saved yet', () => {
 		mockUseRevisions.mockReturnValue( {
 			...mockUseRevisions(),
 			data: [],
@@ -225,10 +238,10 @@ describe( 'RevisionHistoryList', () => {
 		const list = screen.getByRole( 'list', {
 			name: 'Versions for document 7',
 		} );
-		const note = screen.getByText( 'No earlier versions yet.' );
+		const note = screen.getByText( 'No versions saved yet.' );
 		expect(
-			within( list ).getAllByRole( 'listitem' ).filter( isVersion )
-		).toHaveLength( 1 );
+			within( list ).queryAllByRole( 'listitem' ).filter( isVersion )
+		).toHaveLength( 0 );
 		expect( list.compareDocumentPosition( note ) ).toBe(
 			window.Node.DOCUMENT_POSITION_FOLLOWING
 		);
@@ -250,7 +263,7 @@ describe( 'RevisionHistoryList', () => {
 			screen.getByRole( 'list', { name: 'Versions for document 7' } )
 		).getAllByRole( 'button' );
 		expect(
-			within( rows[ 2 ] ).getByText( 'Created' )
+			within( rows[ 1 ] ).getByText( 'Created' )
 		).toBeInTheDocument();
 	} );
 
@@ -287,11 +300,11 @@ describe( 'RevisionHistoryList', () => {
 			.filter( isVersion );
 		expect( screen.getAllByTestId( 'revision-changes' ) ).toHaveLength( 1 );
 		expect(
-			within( rows[ 2 ] ).getByTestId( 'revision-changes' )
+			within( rows[ 1 ] ).getByTestId( 'revision-changes' )
 		).toHaveAttribute( 'data-oldest', 'true' );
 	} );
 
-	it( 'lists no changes under the current version', () => {
+	it( 'lists no changes while no version is open', () => {
 		render( <HistoryList /> );
 
 		expect( screen.queryByTestId( 'revision-changes' ) ).toBeNull();
@@ -320,21 +333,20 @@ describe( 'RevisionHistoryList', () => {
 		expect( screen.getByTestId( 'revision-changes' ) ).toBeInTheDocument();
 	} );
 
-	it( 'marks the open version as the current item, and the live one while none is open', () => {
+	it( 'marks only the open version as the current item', () => {
 		const { rerender } = render( <HistoryList /> );
 		const currentItems = () =>
 			screen
 				.getAllByRole( 'button' )
 				.filter( ( button ) => button.getAttribute( 'aria-current' ) );
 
-		expect( currentItems() ).toHaveLength( 1 );
-		expect( currentItems()[ 0 ] ).toHaveTextContent( 'Current' );
+		expect( currentItems() ).toHaveLength( 0 );
 
-		setDefaults( { currentRevisionId: 10 } );
+		setDefaults( { currentRevisionId: 11 } );
 		rerender( <HistoryList /> );
 
 		expect( currentItems() ).toHaveLength( 1 );
-		expect( currentItems()[ 0 ] ).not.toHaveTextContent( 'Current' );
+		expect( currentItems()[ 0 ] ).toHaveTextContent( 'Current' );
 	} );
 
 	it( 'groups the versions under the day they were saved, each showing its time', () => {
@@ -344,16 +356,15 @@ describe( 'RevisionHistoryList', () => {
 			.getAllByRole( 'heading' )
 			.map( ( heading ) => heading.textContent );
 		expect( days ).toHaveLength( 2 );
-		// The current version and the one saved the same day share a group.
-		const [ today, earlier ] = screen
+		const [ latest, earlier ] = screen
 			.getByRole( 'list', { name: 'Versions for document 7' } )
 			.querySelectorAll( '.cortext-revision-history__day' );
 		expect(
-			today.querySelectorAll( '.cortext-revision-history__item' )
-		).toHaveLength( 2 );
+			latest.querySelectorAll( '.cortext-revision-history__item' )
+		).toHaveLength( 1 );
 		expect(
 			earlier.querySelectorAll( '.cortext-revision-history__item' )
 		).toHaveLength( 1 );
-		expect( within( today ).getByText( 'Ada' ) ).toBeInTheDocument();
+		expect( within( latest ).getByText( 'Author 3' ) ).toBeInTheDocument();
 	} );
 } );

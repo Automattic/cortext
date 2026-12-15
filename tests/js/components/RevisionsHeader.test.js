@@ -140,6 +140,18 @@ describe( 'RevisionsHeader', () => {
 		expect( screen.getByText( 'Restore' ) ).toBeEnabled();
 	} );
 
+	it( 'blocks Restore on the current version, which matches the document', () => {
+		renderHeader( { canRestore: false, isCurrentVersion: true } );
+
+		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'Restore',
+				description: 'This is the current version.',
+			} )
+		).toBeInTheDocument();
+	} );
+
 	it( 'blocks Restore with unsaved edits and explains why', () => {
 		renderHeader( { canRestore: false, isDirty: true } );
 

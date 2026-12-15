@@ -251,7 +251,11 @@ describe( 'useRevisions', () => {
 } );
 
 describe( 'useRevisionControls', () => {
-	function mockEditorStores( { editor = {}, core = {} } = {} ) {
+	function mockEditorStores( {
+		editor = {},
+		core = {},
+		coreSelect = {},
+	} = {} ) {
 		const setCurrentRevisionId = jest.fn();
 		const editorSelectors = {
 			getCurrentRevisionId: () => null,
@@ -272,6 +276,8 @@ describe( 'useRevisionControls', () => {
 				getRevisionsUrl: () => '/wp/v2/pages/7/revisions',
 			} ),
 			getRevision: () => null,
+			getRevisions: () => [ { id: 99 } ],
+			...coreSelect,
 		};
 		const notices = {
 			createErrorNotice: jest.fn(),
@@ -335,6 +341,27 @@ describe( 'useRevisionControls', () => {
 			useRevisionControls( { postId: 7, postType: 'page' } )
 		);
 
+		expect( result.current.canRestore ).toBe( false );
+		await act( async () => {
+			await result.current.restoreRevision();
+		} );
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'blocks restoring the latest version, which matches the document', async () => {
+		mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				isRevisionsMode: () => true,
+			},
+			coreSelect: { getRevisions: () => [ { id: 20 }, { id: 10 } ] },
+		} );
+
+		const { result } = renderHook( () =>
+			useRevisionControls( { postId: 7, postType: 'page' } )
+		);
+
+		expect( result.current.isCurrentVersion ).toBe( true );
 		expect( result.current.canRestore ).toBe( false );
 		await act( async () => {
 			await result.current.restoreRevision();

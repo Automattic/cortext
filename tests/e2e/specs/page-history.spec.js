@@ -442,19 +442,20 @@ test.describe( 'Visual revision history', () => {
 			await expect( panel ).toBeVisible();
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 
+			// The latest version matches the document and opens like the
+			// others, with what it changed.
 			const currentVersion = panel
 				.locator( '.cortext-revision-history__button' )
-				.filter( { hasText: 'Current' } )
-				.first();
-			await expect( currentVersion ).toBeVisible();
-
-			const historicalRevisions = panel
-				.locator( '.cortext-revision-history__button' )
-				.filter( { hasNotText: 'Current' } );
-			await selectRevision( page, historicalRevisions.first() );
+				.filter( { hasText: 'Current' } );
+			await expect( currentVersion ).toHaveCount( 1 );
+			await selectRevision( page, currentVersion );
 
 			const header = page.locator( '.cortext-revisions-header' );
 			await expect( header ).toBeVisible();
+			// Restoring it would change nothing.
+			await expect(
+				header.getByRole( 'button', { name: 'Restore', exact: true } )
+			).toBeDisabled();
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
@@ -505,7 +506,10 @@ test.describe( 'Visual revision history', () => {
 
 			// Selecting a revision drops the canvas into read-only revisions
 			// mode and swaps the top bar for the revisions header.
-			const previousRevision = historicalRevisions.nth( 1 );
+			const previousRevision = panel
+				.locator( '.cortext-revision-history__button' )
+				.filter( { hasNotText: 'Current' } )
+				.first();
 			await expect( previousRevision ).toBeVisible();
 			await selectRevision( page, previousRevision );
 
@@ -587,9 +591,11 @@ test.describe( 'Visual revision history', () => {
 				await expect( panel ).toBeVisible();
 			}
 
-			const revisionButtons = panel
-				.locator( '.cortext-revision-history__button' )
-				.filter( { hasNotText: 'Current' } );
+			// The restored version is now the current one.
+			const revisionButtons = panel.locator(
+				'.cortext-revision-history__button'
+			);
+			await expect( revisionButtons.first() ).toContainText( 'Current' );
 			await expect
 				.poll( async () => revisionButtons.count() )
 				.toBeGreaterThan( 1 );

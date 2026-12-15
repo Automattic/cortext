@@ -1,5 +1,4 @@
 import { Button, Spinner } from '@wordpress/components';
-import { useEntityRecord } from '@wordpress/core-data';
 import { getDate } from '@wordpress/date';
 import { useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
@@ -32,11 +31,15 @@ function RevisionAuthor( { authorId } ) {
 	);
 }
 
+// When a version was last saved. Saves within 10 minutes of each other share
+// one version, and its `date` stays when the first of them was.
+function savedAt( revision ) {
+	return revision?.modified ?? revision?.date;
+}
+
 function RevisionRow( {
 	areChangesOpen,
-	authorName,
-	badgeColor,
-	badgeLabel,
+	badges,
 	children,
 	onToggleChanges,
 	isSelected,
@@ -45,7 +48,7 @@ function RevisionRow( {
 	revisionKey,
 } ) {
 	const id = revisionId( revision, revisionKey );
-	const date = revision?.date ?? revision?.modified;
+	const date = savedAt( revision );
 	const label = fullRevisionDate( date );
 
 	return (
@@ -73,25 +76,26 @@ function RevisionRow( {
 					>
 						{ revisionTime( date ) }
 					</time>
-					{ authorName || revision?.author ? (
-						<span
-							className="cortext-revision-history__separator"
-							aria-hidden="true"
-						>
-							·
-						</span>
+					{ revision?.author ? (
+						<>
+							<span
+								className="cortext-revision-history__separator"
+								aria-hidden="true"
+							>
+								·
+							</span>
+							<RevisionAuthor authorId={ revision.author } />
+						</>
 					) : null }
-					{ authorName ? (
-						<span className="cortext-revision-history__author">
-							{ authorName }
-						</span>
-					) : null }
-					{ ! authorName && revision?.author ? (
-						<RevisionAuthor authorId={ revision.author } />
-					) : null }
-					{ badgeLabel ? (
+					{ badges.length ? (
 						<span className="cortext-revision-history__badge">
-							<Chip label={ badgeLabel } color={ badgeColor } />
+							{ badges.map( ( badge ) => (
+								<Chip
+									key={ badge.label }
+									label={ badge.label }
+									color={ badge.color }
+								/>
+							) ) }
 						</span>
 					) : null }
 				</span>
@@ -134,7 +138,7 @@ function isCreationRevision( revision, created ) {
 function groupByDay( rows ) {
 	const groups = [];
 	rows.forEach( ( row ) => {
-		const { key, label } = revisionDay( row.date );
+		const { key, label } = revisionDay( savedAt( row.revision ) );
 		const last = groups[ groups.length - 1 ];
 		if ( last && last.key === key ) {
 			last.rows.push( row );
@@ -147,16 +151,10 @@ function groupByDay( rows ) {
 
 export function RevisionHistoryList( {
 	currentRevisionId,
-	exitRevisions,
 	postId,
 	postType,
 	selectRevision,
 } ) {
-	const { record: currentRecord } = useEntityRecord(
-		'postType',
-		postType,
-		postId
-	);
 	const { data, isLoading, hasResolved, error, revisionKey } = useRevisions(
 		postType,
 		postId
@@ -167,12 +165,6 @@ export function RevisionHistoryList( {
 	// moving between versions.
 	const [ areChangesOpen, setAreChangesOpen ] = useState( true );
 
-	const currentRow = {
-		id: `current-${ postId }`,
-		modified: currentRecord?.modified,
-	};
-	const currentAuthor =
-		editedInfo?.edited?.by || editedInfo?.created?.by || null;
 	const oldestRevision = data[ data.length - 1 ];
 	const creationRevisionId = isCreationRevision(
 		oldestRevision,
@@ -192,62 +184,52 @@ export function RevisionHistoryList( {
 	const isFirstLoad =
 		isLoading && ! hasResolved && loadedPostIdRef.current !== postId;
 
-	const rows = [
-		{
-			date: currentRow.modified,
+	// The latest version always matches the document: saves within 10 minutes
+	// of it update it rather than add one.
+	const rows = data.map( ( revision, index ) => {
+		const id = revisionId( revision, revisionKey );
+		const isSelected = id === currentRevisionId;
+		// The Created chip already says what the first version is; there's
+		// nothing before it to list changes against.
+		const hasChanges = isSelected && id !== creationRevisionId;
+		const badges = [];
+		if ( index === 0 ) {
+			badges.push( {
+				label: __( 'Current', 'cortext' ),
+				color: 'green',
+			} );
+		}
+		if ( id === creationRevisionId ) {
+			badges.push( { label: __( 'Created', 'cortext' ), color: 'blue' } );
+		}
+		return {
+			revision,
 			element: (
 				<RevisionRow
-					key={ currentRow.id }
-					authorName={ currentAuthor }
-					badgeColor="green"
-					badgeLabel={ __( 'Current', 'cortext' ) }
-					isSelected={ ! currentRevisionId }
-					onSelect={ exitRevisions }
-					revision={ currentRow }
-					revisionKey="id"
-				/>
+					key={ id }
+					badges={ badges }
+					revision={ revision }
+					revisionKey={ revisionKey }
+					isSelected={ isSelected }
+					onSelect={ selectRevision }
+					areChangesOpen={ areChangesOpen }
+					onToggleChanges={
+						hasChanges
+							? () => setAreChangesOpen( ( open ) => ! open )
+							: undefined
+					}
+				>
+					{ hasChanges && areChangesOpen ? (
+						<RevisionChanges
+							isOldest={ index === data.length - 1 }
+							postId={ postId }
+							postType={ postType }
+						/>
+					) : null }
+				</RevisionRow>
 			),
-		},
-		...data.map( ( revision, index ) => {
-			const id = revisionId( revision, revisionKey );
-			const isSelected = id === currentRevisionId;
-			// The Created chip already says what the first version is; there's
-			// nothing before it to list changes against.
-			const hasChanges = isSelected && id !== creationRevisionId;
-			return {
-				date: revision?.date ?? revision?.modified,
-				element: (
-					<RevisionRow
-						key={ id }
-						badgeColor="blue"
-						badgeLabel={
-							id === creationRevisionId
-								? __( 'Created', 'cortext' )
-								: null
-						}
-						revision={ revision }
-						revisionKey={ revisionKey }
-						isSelected={ isSelected }
-						onSelect={ selectRevision }
-						areChangesOpen={ areChangesOpen }
-						onToggleChanges={
-							hasChanges
-								? () => setAreChangesOpen( ( open ) => ! open )
-								: undefined
-						}
-					>
-						{ hasChanges && areChangesOpen ? (
-							<RevisionChanges
-								isOldest={ index === data.length - 1 }
-								postId={ postId }
-								postType={ postType }
-							/>
-						) : null }
-					</RevisionRow>
-				),
-			};
-		} ),
-	];
+		};
+	} );
 
 	return (
 		<>
@@ -288,7 +270,7 @@ export function RevisionHistoryList( {
 			</ul>
 			{ isEmpty ? (
 				<p className="cortext-revision-history__no-versions">
-					{ __( 'No earlier versions yet.', 'cortext' ) }
+					{ __( 'No versions saved yet.', 'cortext' ) }
 				</p>
 			) : null }
 		</>

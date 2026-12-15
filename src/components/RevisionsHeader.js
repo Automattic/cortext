@@ -38,6 +38,7 @@ export default function RevisionsHeader( {
 		canRestore,
 		currentRevision,
 		exitRevisions,
+		isCurrentVersion,
 		isDirty,
 		isPostLocked,
 		isRestoring,
@@ -47,11 +48,13 @@ export default function RevisionsHeader( {
 		restoreRevision,
 		toggleDiff,
 	} = useRevisionControls( { isReadOnly, postId, postType } );
-	const revisionDate = currentRevision?.date ?? currentRevision?.modified;
+	const revisionDate = currentRevision?.modified ?? currentRevision?.date;
 
 	// Why Restore is unavailable, if it is.
 	let restoreReason;
-	if ( readOnlyState === READ_ONLY_TRASHED ) {
+	if ( isCurrentVersion ) {
+		restoreReason = __( 'This is the current version.', 'cortext' );
+	} else if ( readOnlyState === READ_ONLY_TRASHED ) {
 		restoreReason = __(
 			'Take this document out of Trash before restoring a version.',
 			'cortext'

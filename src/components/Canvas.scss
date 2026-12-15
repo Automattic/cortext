@@ -293,7 +293,9 @@
 
 	// Current and Created, as chips at the end of the row.
 	&__badge {
+		display: flex;
 		flex: 0 0 auto;
+		gap: $grid-unit-05;
 		margin-inline-start: auto;
 	}
 }
