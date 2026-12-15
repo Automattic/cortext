@@ -1074,6 +1074,25 @@ final class Themes {
 			'version'     => __( 'Everything', 'cortext' ),
 			'tokens'      => array_merge( $interfaces['doodle']['tokens'], array( 'shell-font-family' => self::VIRGIL ) ),
 		);
+
+		// Gazette with a sans for menus, buttons and labels, which read
+		// better small; titles stay in Newsreader. A version of Gazette.
+		$interfaces['gazette']['versionsLabel']   = __( 'Type', 'cortext' );
+		$interfaces['gazette']['versionsDefault'] = __( 'Serif', 'cortext' );
+		$interfaces['gazette--sans']              = array(
+			'label'       => __( 'Gazette', 'cortext' ),
+			'description' => __( 'Ruled lines, serif titles, sans everywhere else', 'cortext' ),
+			'corners'     => $interfaces['gazette']['corners'],
+			'base'        => 'gazette',
+			'version'     => __( 'Sans', 'cortext' ),
+			'tokens'      => array_merge(
+				$interfaces['gazette']['tokens'],
+				array(
+					'shell-font-family' => self::INTER_TIGHT,
+					'shell-font-size'   => '13.5px',
+				)
+			),
+		);
 		return $interfaces;
 	}
 

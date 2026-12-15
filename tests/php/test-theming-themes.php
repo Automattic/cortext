@@ -625,7 +625,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
 		$this->assertSame( 'none', $interfaces['console']['corners'] );
-		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette', 'doodle--everything' ), array_keys( $interfaces ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette', 'doodle--everything', 'gazette--sans' ), array_keys( $interfaces ) );
 	}
 
 	public function test_doodle_offers_its_handwriting_everywhere_as_an_interface_version(): void {
@@ -635,6 +635,15 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'doodle', $interfaces['doodle--everything']['base'] );
 		$this->assertStringContainsString( 'Virgil', $interfaces['doodle--everything']['tokens']['shell-font-family'] );
 		$this->assertStringContainsString( ':root[data-cortext-interface="doodle--everything"]', Themes::css() );
+	}
+
+	public function test_gazette_offers_a_sans_interface_with_serif_titles(): void {
+		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
+
+		$this->assertSame( 'Type', $interfaces['gazette']['versionsLabel'] );
+		$this->assertSame( 'gazette', $interfaces['gazette--sans']['base'] );
+		$this->assertStringStartsWith( '"Inter Tight"', $interfaces['gazette--sans']['tokens']['shell-font-family'] );
+		$this->assertStringStartsWith( 'Newsreader', $interfaces['gazette--sans']['tokens']['title-font-family'] );
 	}
 
 	public function test_bundled_fonts_are_declared(): void {

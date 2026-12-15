@@ -188,7 +188,10 @@ inserter between blocks takes the same corners.
 
 Interfaces come in versions the same way: Doodle's `Handwriting` picks
 between hand-lettered titles only (the interface itself) and `Everything`
-(`doodle--everything`, Virgil in menus, buttons and labels too). A view's
+(`doodle--everything`, Virgil in menus, buttons and labels too). Gazette's
+`Type` picks between Newsreader everywhere (`Serif`) and `Sans`
+(`gazette--sans`): Inter Tight in menus, buttons and labels, which read
+better small, with titles still in Newsreader. A view's
 title in the main pane and a sidebar screen's take the interface's title
 font, as the brand does. Menus, listboxes and popovers that open in the
 canvas, as a property's menu or a collection's filters, are the tool too:
