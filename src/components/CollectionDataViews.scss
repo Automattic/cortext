@@ -595,10 +595,17 @@ tbody > tr > td:not(:first-child) {
 		opacity: 0;
 		pointer-events: none;
 
-		&:hover,
-		&:focus-visible {
-			border-color: var(--cortext-gray-300);
-			color: var(--cortext-gray-900);
+		// Once it shows, it's the interface's secondary button: a tint in
+		// Cortext, the accent's outline in WordPress, a drawn line in Doodle.
+		// The class twice beats WordPress's own hover color.
+		&.components-button:hover:not(:disabled),
+		&.components-button:focus-visible {
+			background: var(--cortext-secondary-surface);
+			color: var(--cortext-secondary-text);
+		}
+
+		&.components-button:hover:not(:disabled, :focus-visible) {
+			box-shadow: var(--cortext-secondary-ring);
 		}
 
 		// The Button ring comes from `:focus`, so a pointer click leaves the
