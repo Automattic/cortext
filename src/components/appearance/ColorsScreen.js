@@ -47,6 +47,15 @@ export function accentName( palette ) {
 		: '';
 }
 
+// What a row says for a light and a dark palette: "Cortext · Cyan", the
+// family and its accent when it has a name, or "Mixed" for two families.
+export function colorsLabel( light, dark ) {
+	const isFamily = light && dark && light.pair === ( dark.base ?? dark.id );
+	return isFamily
+		? [ light.family, accentName( light ) ].filter( Boolean ).join( ' · ' )
+		: __( 'Mixed', 'cortext' );
+}
+
 // A palette at a glance, for lists: each side's surface with a band of its
 // sidebar and a dot of its accent, light then dark for a family.
 function ListSwatch( { sides } ) {

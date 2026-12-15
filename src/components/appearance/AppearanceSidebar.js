@@ -18,15 +18,18 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import ColorSchemeControl from '../ColorSchemeControl';
 import SidebarScreenHeader from '../SidebarScreenHeader';
-import ColorsScreen, { accentName, FamilySwatches } from './ColorsScreen';
+import ColorsScreen, { colorsLabel, FamilySwatches } from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
 import LookTiles from './LookTiles';
 import PaletteEditor, { newId } from './PaletteEditor';
 import PublishedSection from './PublishedSection';
-import StyleSection from './StyleSection';
+import StyleSection, { StyleVisual } from './StyleSection';
 import SummaryRow from './SummaryRow';
 import useAppearance from '../../hooks/useAppearance';
-import { canManageCortextSettings } from '../../settings';
+import {
+	canManageCortextSettings,
+	isPublicWebAffordancesEnabled,
+} from '../../settings';
 import {
 	getAppearanceState,
 	updateAppearanceState,
@@ -135,23 +138,6 @@ function useSiteSettings() {
 	};
 }
 
-function StyleVisual( { id } ) {
-	const style = ( window.cortextBootstrap?.styles ?? [] ).find(
-		( entry ) => entry.id === id
-	);
-	return (
-		<span
-			className="cortext-appearance__specimen"
-			style={ {
-				fontFamily: style?.fontDisplay,
-				fontWeight: style?.weight,
-			} }
-		>
-			Aa
-		</span>
-	);
-}
-
 // The document style to write in, for each person, and what readers see.
 function StyleScreen( { style, setStyle, canManage } ) {
 	const { goTo } = useNavigator();
@@ -169,7 +155,7 @@ function StyleScreen( { style, setStyle, canManage } ) {
 			styles={ window.cortextBootstrap?.styles ?? [] }
 			selected={ style }
 			onPick={ setStyle }
-			readers={ readers }
+			readers={ isPublicWebAffordancesEnabled() ? readers : null }
 			onChangeReaders={
 				canManage
 					? () => {
@@ -289,8 +275,8 @@ function WithNavigator( { children } ) {
 
 // The Appearance view: an overview of every choice, each opening its own
 // screen, as in Global Styles. The main area previews them as you go.
-// Everything is personal except the site's group at the end, which only
-// admins see.
+// You is personal; Readers is how published documents look, which only
+// admins change.
 export default function AppearanceSidebar( { onBack } ) {
 	const {
 		lightPalette,
@@ -309,7 +295,11 @@ export default function AppearanceSidebar( { onBack } ) {
 	const interfaces = window.cortextBootstrap?.interfaces ?? [];
 	const looks = window.cortextBootstrap?.looks ?? [];
 	const currentInterface = interfaces.find( ( entry ) => entry.id === shell );
-	const { palettes, asPublished: forReaders } = useAppearanceState();
+	const { palettes, asPublished } = useAppearanceState();
+	// Readers only exist where documents can be published: not in the
+	// desktop app, which has no public pages and no publish button.
+	const hasReaders = isPublicWebAffordancesEnabled();
+	const forReaders = hasReaders && asPublished;
 	const canManage = canManageCortextSettings();
 	const [ editing, setEditing ] = useState( null );
 	const { createSuccessNotice, createErrorNotice } =
@@ -445,11 +435,7 @@ export default function AppearanceSidebar( { onBack } ) {
 		shell,
 		style,
 	} );
-	const isFamily = light && dark && light.pair === ( dark.base ?? dark.id );
-	// "Cortext · Cyan": the family and its accent, when it has a name.
-	const colorsValue = isFamily
-		? [ light.family, accentName( light ) ].filter( Boolean ).join( ' · ' )
-		: __( 'Mixed', 'cortext' );
+	const colorsValue = colorsLabel( light, dark );
 
 	return (
 		<div
@@ -468,29 +454,31 @@ export default function AppearanceSidebar( { onBack } ) {
 						title={ __( 'Appearance', 'cortext' ) }
 						onLeave={ onBack }
 					>
-						<ToggleGroupControl
-							className="cortext-appearance__audience"
-							label={ __( 'Whose view', 'cortext' ) }
-							hideLabelFromVision
-							value={ forReaders ? 'readers' : 'you' }
-							onChange={ ( audience ) =>
-								updateAppearanceState( {
-									asPublished: audience === 'readers',
-								} )
-							}
-							isBlock
-							__next40pxDefaultSize
-							__nextHasNoMarginBottom
-						>
-							<ToggleGroupControlOption
-								value="you"
-								label={ __( 'You', 'cortext' ) }
-							/>
-							<ToggleGroupControlOption
-								value="readers"
-								label={ __( 'Readers', 'cortext' ) }
-							/>
-						</ToggleGroupControl>
+						{ hasReaders ? (
+							<ToggleGroupControl
+								className="cortext-appearance__audience"
+								label={ __( 'Whose view', 'cortext' ) }
+								hideLabelFromVision
+								value={ forReaders ? 'readers' : 'you' }
+								onChange={ ( audience ) =>
+									updateAppearanceState( {
+										asPublished: audience === 'readers',
+									} )
+								}
+								isBlock
+								__next40pxDefaultSize
+								__nextHasNoMarginBottom
+							>
+								<ToggleGroupControlOption
+									value="you"
+									label={ __( 'You', 'cortext' ) }
+								/>
+								<ToggleGroupControlOption
+									value="readers"
+									label={ __( 'Readers', 'cortext' ) }
+								/>
+							</ToggleGroupControl>
+						) : null }
 						<p className="cortext-appearance__description">
 							{ forReaders
 								? __(

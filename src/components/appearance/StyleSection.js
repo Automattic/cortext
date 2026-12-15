@@ -4,6 +4,24 @@ import { check } from '@wordpress/icons';
 
 import VersionToggle from './VersionToggle';
 
+// A style at a glance, for a row: "Aa" in its display font and weight.
+export function StyleVisual( { id } ) {
+	const style = ( window.cortextBootstrap?.styles ?? [] ).find(
+		( entry ) => entry.id === id
+	);
+	return (
+		<span
+			className="cortext-appearance__specimen"
+			style={ {
+				fontFamily: style?.fontDisplay,
+				fontWeight: style?.weight,
+			} }
+		>
+			Aa
+		</span>
+	);
+}
+
 // A document style: fonts and headings. Each person writes in their own;
 // readers see the one published documents use, which the notice names when
 // there's one. A style with versions, as Doodle's handwriting on titles

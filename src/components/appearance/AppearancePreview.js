@@ -1,12 +1,12 @@
 import { useParams } from '@tanstack/react-router';
 import {
 	Button,
+	Icon,
+	Spinner,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControl as ToggleGroupControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControlOptionIcon as ToggleGroupControlOptionIcon,
 } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
@@ -16,40 +16,64 @@ import { external } from '@wordpress/icons';
 
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import useAppearance from '../../hooks/useAppearance';
-import { parseIdFromUri, parseSplatUri } from '../../router/useResolveEntity';
+import { parseTarget } from '../../router/entityRouteReducer';
+import { isPublicWebAffordancesEnabled } from '../../settings';
 import { updateAppearanceState } from '../../theming/appearanceStore';
 import { styleLabel } from '../../theming/looks';
-import { moonIcon, sunIcon } from '../colorSchemeOptions';
+import { colorSchemeOptions, moonIcon, sunIcon } from '../colorSchemeOptions';
 
 const SamplePage = lazy( () => import( './SamplePage' ) );
 
-// The published document the main area shows, when it shows one: its link
-// opens it as readers see it.
-function usePublishedLink() {
+// The sides the preview bar switches between, named as the color scheme
+// menu names them, with the sun and moon it shows.
+const previewSchemes = () =>
+	colorSchemeOptions()
+		.filter( ( option ) => option.value !== 'auto' )
+		.map( ( option ) => ( {
+			...option,
+			icon: option.value === 'dark' ? moonIcon : sunIcon,
+		} ) );
+
+// The document the main area shows, when it shows one: its link, and whether
+// it's published, so readers can open it. Only while Appearance is open.
+function useDocumentLink( isOpen ) {
 	const params = useParams( { strict: false } );
-	const { prefix, tail } = parseSplatUri( params._splat ?? '' );
+	const target = parseTarget( params._splat ?? '' );
 	const id =
-		prefix === 'page' || prefix === null ? parseIdFromUri( tail ) : null;
+		isOpen &&
+		target.kind === 'document' &&
+		! target.postType &&
+		! target.fromLifecycle
+			? target.id
+			: null;
 	return useSelect(
 		( select ) => {
-			if ( ! id ) {
-				return null;
-			}
-			const record = select( coreStore ).getEntityRecord(
-				'postType',
-				DOCUMENT_POST_TYPE,
-				id
-			);
-			return record?.status === 'publish' ? record.link : null;
+			const record = id
+				? select( coreStore ).getEntityRecord(
+						'postType',
+						DOCUMENT_POST_TYPE,
+						id
+				  )
+				: null;
+			return {
+				link: record?.link ?? null,
+				isPublished: record?.status === 'publish',
+			};
 		},
 		[ id ]
 	);
 }
 
-function ViewPublished( { link, variant = 'tertiary' } ) {
+// The page stays hidden over a spinner until it has loaded, so its blank
+// start doesn't flash.
+function showWhenLoaded( event ) {
+	event.currentTarget.classList.add( 'is-ready' );
+}
+
+function ViewPublished( { link } ) {
 	return (
 		<Button
-			variant={ variant }
+			variant="tertiary"
 			href={ link }
 			target="_blank"
 			rel="noreferrer"
@@ -69,7 +93,9 @@ function ViewPublished( { link, variant = 'tertiary' } ) {
 // with a bar over it in three parts: what it shows (the page you were on, or
 // a sample document with something of everything a palette or style
 // touches), whose view it is (yours, or readers' on Appearance's Readers
-// tab) and which side, light or dark, whatever the mode.
+// tab) in which style, and which side, light or dark, whatever the mode. When readers see
+// published documents in the site's theme, the page itself shows, as
+// WordPress shows it to you, published or not.
 export default function AppearancePreview() {
 	const { store, resolved, style } = useAppearance();
 	const theme = useSelect(
@@ -77,7 +103,9 @@ export default function AppearancePreview() {
 			store.isOpen ? select( coreStore ).getCurrentTheme() : null,
 		[ store.isOpen ]
 	);
-	const link = usePublishedLink();
+	const { link, isPublished } = useDocumentLink( store.isOpen );
+	// The desktop app has no public pages, so nothing to open as published.
+	const canViewPublished = isPublished && isPublicWebAffordancesEnabled();
 
 	if ( ! store.isOpen ) {
 		return null;
@@ -88,18 +116,10 @@ export default function AppearancePreview() {
 	// Readers of a site that keeps its theme see what Cortext can't show.
 	const inSiteTheme = forReaders && store.published?.mode !== 'cortext';
 	const themeName = theme?.name?.rendered;
-	const schemeName =
-		scheme === 'dark' ? __( 'dark', 'cortext' ) : __( 'light', 'cortext' );
-
-	let shownAs = sprintf(
-		/* translators: 1: document style name, like "Editorial", 2: "light" or "dark". */
-		__( '%1$s, %2$s', 'cortext' ),
-		styleLabel( forReaders ? store.published?.style : style ),
-		schemeName
-	);
-	if ( inSiteTheme ) {
-		shownAs = themeName ?? __( 'Your theme', 'cortext' );
-	}
+	// The switch beside it says which side shows.
+	const shownAs = inSiteTheme
+		? themeName ?? __( 'Your theme', 'cortext' )
+		: styleLabel( forReaders ? store.published?.style : style );
 
 	return (
 		<>
@@ -147,7 +167,7 @@ export default function AppearancePreview() {
 				<div className="cortext-appearance-preview__end">
 					{ inSiteTheme ? null : (
 						<ToggleGroupControl
-							label={ __( 'Preview light or dark', 'cortext' ) }
+							label={ __( 'Preview in', 'cortext' ) }
 							hideLabelFromVision
 							value={ scheme }
 							onChange={ ( picked ) =>
@@ -160,24 +180,47 @@ export default function AppearancePreview() {
 							size="__unstable-large"
 							__nextHasNoMarginBottom
 						>
-							<ToggleGroupControlOptionIcon
-								value="light"
-								icon={ sunIcon }
-								label={ __( 'Light', 'cortext' ) }
-							/>
-							<ToggleGroupControlOptionIcon
-								value="dark"
-								icon={ moonIcon }
-								label={ __( 'Dark', 'cortext' ) }
-							/>
+							{ previewSchemes().map( ( option ) => (
+								<ToggleGroupControlOption
+									key={ option.value }
+									value={ option.value }
+									aria-label={ option.label }
+									label={
+										<span className="cortext-appearance-preview__scheme">
+											<Icon
+												icon={ option.icon }
+												size={ 16 }
+											/>
+											{ option.label }
+										</span>
+									}
+								/>
+							) ) }
 						</ToggleGroupControl>
 					) }
-					{ link && ! inSiteTheme ? (
+					{ canViewPublished &&
+					( inSiteTheme || store.previewTarget === 'page' ) ? (
 						<ViewPublished link={ link } />
 					) : null }
 				</div>
 			</div>
-			{ inSiteTheme ? (
+			{ inSiteTheme && link ? (
+				<div className="cortext-appearance-preview__stage">
+					<Spinner className="cortext-appearance-preview__loading" />
+					<iframe
+						// A new page starts hidden again.
+						key={ link }
+						className="cortext-appearance-preview__site"
+						src={ link }
+						title={ __(
+							'The document as readers see it',
+							'cortext'
+						) }
+						onLoad={ showWhenLoaded }
+					/>
+				</div>
+			) : null }
+			{ inSiteTheme && ! link ? (
 				<div className="cortext-appearance-preview__stage">
 					<div className="cortext-appearance-preview__theme">
 						{ theme?.screenshot ? (
@@ -200,13 +243,10 @@ export default function AppearancePreview() {
 						</h2>
 						<p>
 							{ __(
-								'Your theme decides how they look, so Cortext can’t show them here.',
+								'Open a document to see it here as they would.',
 								'cortext'
 							) }
 						</p>
-						{ link ? (
-							<ViewPublished link={ link } variant="primary" />
-						) : null }
 					</div>
 				</div>
 			) : null }

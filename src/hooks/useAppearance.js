@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from '@wordpress/element';
 import {
 	findPalette,
 	getAppearanceState,
+	updateAppearanceState,
 	useAppearanceState,
 } from '../theming/appearanceStore';
 import { hasPaletteCss, loadPaletteCss } from '../theming/paletteStyle';
@@ -213,9 +214,11 @@ export default function useAppearance() {
 		save( next ).catch( noop );
 	}, [] );
 
+	// A new mode shows at once, over the side the preview bar picked.
 	const setPreference = useCallback(
 		( value ) => {
 			if ( VALUES.includes( value ) ) {
+				updateAppearanceState( { pickedScheme: null } );
 				update( { ...appearance, colorScheme: value } );
 			}
 		},

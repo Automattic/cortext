@@ -138,53 +138,15 @@
 	}
 }
 
-// A palette at a glance: surface with a strip of sidebar, a line of ink and
-// a dot of accent.
-.cortext-palette-swatches {
-
-	&__sidebar {
-		position: absolute;
-		inset-block: 0;
-		inset-inline-start: 0;
-		width: 9px;
-		background: var(--swatch-sidebar);
-	}
-
-	&__ink {
-		position: absolute;
-		inset-block-start: 6px;
-		inset-inline: 12px 4px;
-		height: 3px;
-		border-radius: 2px;
-		background: var(--swatch-ink);
-	}
-
-	&__accent {
-		position: absolute;
-		inset-block-end: 4px;
-		inset-inline-start: 12px;
-		width: 10px;
-		height: 5px;
-		border-radius: 3px;
-		background: var(--swatch-accent);
-	}
-
-	position: relative;
-	flex: 0 0 32px;
-	height: 22px;
-	overflow: hidden;
-	border-radius: 4px;
-	background: var(--swatch-surface);
-	box-shadow: inset 0 0 0 1px var(--cortext-chrome-border);
-}
-
 // The Appearance view in the sidebar: sections 24px apart, 8px inside.
+// Text breaks so no line ends with a word on its own.
 .cortext-appearance {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
 	overflow-y: auto;
 	color: var(--cortext-text);
+	text-wrap: pretty;
 	container-type: inline-size;
 
 	// Each screen of the `Navigator`: its header, then its content.
@@ -682,11 +644,29 @@
 		object-position: top;
 	}
 
-	&__tile &__pair-thumbnail .cortext-thumbnail {
+	&__pair-thumbnail .cortext-thumbnail {
 		height: 100%;
 		aspect-ratio: auto;
 		border-radius: 0;
+	}
+
+	// The pair takes the ring, not each side.
+	&__tile &__pair-thumbnail .cortext-thumbnail {
 		box-shadow: none;
+	}
+
+	// What readers see, for people who can't change it: the picture an
+	// admin picks from, larger, named under it.
+	&__readers-card {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-10;
+		margin: 0;
+
+		figcaption {
+			color: var(--cortext-text-strong);
+			font-weight: 600;
+		}
 	}
 
 	&__tile.is-selected &__pair-thumbnail,
@@ -803,6 +783,12 @@
 		white-space: nowrap;
 	}
 
+	&__scheme {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+
 	// Whose view it is: a quiet pill for yours, the accent for readers', so
 	// the switch to their view can't go unnoticed.
 	&__who {
@@ -865,8 +851,39 @@
 		background: var(--cortext-canvas-surface);
 	}
 
+	&__site {
+		display: block;
+		width: 100%;
+		height: 100%;
+		border: 0;
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+
+		&.is-ready {
+			background: #fff;
+			opacity: 1;
+			transition: opacity 150ms ease-out;
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+
+			&.is-ready {
+				transition: none;
+			}
+		}
+	}
+
+	&__loading {
+		position: absolute;
+		inset: 50% auto auto 50%;
+		margin: 0;
+		transform: translate(-50%, -50%);
+	}
+
 	&__theme {
 		max-width: 440px;
+		text-wrap: pretty;
 		margin: 12vh auto 0;
 		padding: 0 $grid-unit-30;
 		text-align: center;
@@ -881,6 +898,7 @@
 
 		h2 {
 			margin: 0 0 $grid-unit-10;
+			color: var(--cortext-text-strong);
 			font-size: 16px;
 		}
 
@@ -921,41 +939,6 @@
 			text-transform: uppercase;
 		}
 	}
-}
-
-// A palette select: the label above the swatch and the field.
-.cortext-palette-select {
-	display: flex;
-	flex-direction: column;
-	gap: $grid-unit-05;
-
-	&__label {
-		color: var(--cortext-text-strong);
-		font-size: 12px;
-		font-weight: 600;
-	}
-
-	&__field {
-		display: flex;
-		align-items: center;
-		gap: $grid-unit-10;
-
-		.components-custom-select-control {
-			flex: 1;
-			min-width: 0;
-		}
-	}
-}
-
-// Each option of a palette select carries its swatch.
-.cortext-palette-option::before {
-	content: "";
-	flex: 0 0 20px;
-	height: 14px;
-	margin-inline-end: $grid-unit-10;
-	border-radius: 3px;
-	background: linear-gradient(90deg, var(--swatch-sidebar) 0 30%, var(--swatch-surface) 30% 75%, var(--swatch-accent) 75%);
-	box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
 }
 
 // Focus moved for a click: no ring until a key is pressed.

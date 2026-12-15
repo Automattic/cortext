@@ -173,6 +173,23 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 			)
 		);
 
+		// An accent the palette doesn't have, or a dark variant for light,
+		// falls back to the default.
+		$this->assertSame(
+			array(
+				'mode'  => 'cortext',
+				'light' => 'cortext-light',
+				'dark'  => 'cortext-dark',
+			),
+			SiteAppearance::sanitize_public(
+				array(
+					'mode'  => 'cortext',
+					'light' => 'cortext-dark--teal',
+					'dark'  => 'cortext-dark--nope',
+				)
+			)
+		);
+
 		update_option(
 			SiteAppearance::PUBLIC_OPTION,
 			array(

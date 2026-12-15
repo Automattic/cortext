@@ -318,6 +318,7 @@ export default function Sidebar( {
 		}
 		updateAppearanceState( {
 			isOpen: true,
+			asPublished: false,
 			previewTarget: previewUri ? 'page' : 'sample',
 		} );
 	}, [

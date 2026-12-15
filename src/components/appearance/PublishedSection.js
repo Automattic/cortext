@@ -5,10 +5,11 @@ import {
 } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 
 import AppearanceThumbnail from './AppearanceThumbnail';
-import { accentName, FamilySwatches } from './ColorsScreen';
+import { colorsLabel, FamilySwatches } from './ColorsScreen';
+import { StyleVisual } from './StyleSection';
 import SummaryRow from './SummaryRow';
 import TileGroup from './TileGroup';
 import { styleLabel } from '../../theming/looks';
@@ -21,17 +22,6 @@ function styleTokens( id ) {
 		( entry ) => entry.id === id
 	);
 	return style ? { 'title-font-family': style.fontDisplay } : undefined;
-}
-
-function StyleVisual( { id } ) {
-	return (
-		<span
-			className="cortext-appearance__specimen"
-			style={ { fontFamily: styleTokens( id )?.[ 'title-font-family' ] } }
-		>
-			Aa
-		</span>
-	);
 }
 
 // The tile for the Cortext look: its light and dark sides together, since
@@ -51,30 +41,11 @@ function CortextThumbnail( { light, dark, style } ) {
 	);
 }
 
-// What readers see for someone who can't change it.
-function readOnlySummary( published, themeName, light ) {
-	if ( published.mode !== 'cortext' ) {
-		return themeName
-			? sprintf(
-					/* translators: %s: the site's WordPress theme, like "Twenty Twenty-Five". */
-					__( 'Readers see published documents in %s.', 'cortext' ),
-					themeName
-			  )
-			: __( 'Readers see published documents in your theme.', 'cortext' );
-	}
-	return sprintf(
-		/* translators: 1: document style name, like "Editorial", 2: palette family, like "Margin". */
-		__( 'Readers see the %1$s document style, in %2$s colors.', 'cortext' ),
-		styleLabel( published.style ),
-		light?.family ?? light?.label
-	);
-}
-
 // Appearance's Readers tab: how published documents look to readers, and
 // the preview shows it. For admins it's a site setting: the Cortext look,
 // picked as a look or by its colors and document style, or the site's
-// WordPress theme, which Cortext has no say in. Everyone else sees what
-// it is.
+// WordPress theme, which Cortext has no say in. Everyone else sees the
+// same picture, to look at.
 export default function PublishedSection( {
 	canManage,
 	published,
@@ -93,27 +64,75 @@ export default function PublishedSection( {
 	const light = paletteOf( published.light );
 	const dark = paletteOf( published.dark );
 
+	const colorsValue = colorsLabel( light, dark );
+	const isCortext = published.mode === 'cortext';
+	const themeShot = theme?.screenshot ? (
+		<img
+			className="cortext-appearance__theme-shot"
+			src={ theme.screenshot }
+			alt=""
+		/>
+	) : (
+		<span className="cortext-appearance__theme-shot" />
+	);
+	const rows = ( paths ) => (
+		<ItemGroup isBordered isSeparated>
+			<SummaryRow
+				path={ paths?.colors }
+				visual={
+					light && dark ? (
+						<FamilySwatches light={ light } dark={ dark } />
+					) : null
+				}
+				label={ __( 'Colors', 'cortext' ) }
+				value={ colorsValue }
+			/>
+			<SummaryRow
+				path={ paths?.style }
+				visual={ <StyleVisual id={ published.style } /> }
+				label={ __( 'Document style', 'cortext' ) }
+				value={ styleLabel( published.style ) }
+			/>
+		</ItemGroup>
+	);
+
+	// Everyone else sees the picture an admin picked from, and what it's
+	// made of.
 	if ( ! canManage ) {
 		return (
-			<>
-				<p className="cortext-appearance__description">
-					{ readOnlySummary( published, themeName, light ) }
-				</p>
+			<div className="cortext-appearance__section">
+				<figure className="cortext-appearance__readers-card">
+					{ isCortext ? (
+						<CortextThumbnail
+							light={ light }
+							dark={ dark }
+							style={ published.style }
+						/>
+					) : (
+						themeShot
+					) }
+					<figcaption>
+						{ isCortext
+							? __( 'Cortext look', 'cortext' )
+							: themeName ?? __( 'Your theme', 'cortext' ) }
+					</figcaption>
+				</figure>
+				{ isCortext ? rows() : null }
 				<p className="cortext-appearance__description">
 					{ __(
 						'Admins choose how published documents look.',
 						'cortext'
 					) }
 				</p>
-			</>
+			</div>
 		);
 	}
 
-	const isMine = ( look ) =>
+	const isPicked = ( look ) =>
 		look.palettes.light === published.light &&
 		look.palettes.dark === published.dark &&
 		look.style === published.style;
-	const look = looks.find( isMine );
+	const look = looks.find( isPicked );
 	// Palettes of your own stay yours, so they can't go to readers.
 	const canUseMine =
 		! paletteOf( mine.light )?.colors && ! paletteOf( mine.dark )?.colors;
@@ -121,10 +140,6 @@ export default function PublishedSection( {
 		mine.light === published.light &&
 		mine.dark === published.dark &&
 		mine.style === published.style;
-	const isFamily = light && dark && light.pair === ( dark.base ?? dark.id );
-	const colorsValue = isFamily
-		? [ light.family, accentName( light ) ].filter( Boolean ).join( ' · ' )
-		: __( 'Mixed', 'cortext' );
 
 	return (
 		<>
@@ -146,15 +161,7 @@ export default function PublishedSection( {
 					{
 						id: 'site',
 						label: themeName ?? __( 'Your theme', 'cortext' ),
-						thumbnail: theme?.screenshot ? (
-							<img
-								className="cortext-appearance__theme-shot"
-								src={ theme.screenshot }
-								alt=""
-							/>
-						) : (
-							<span className="cortext-appearance__theme-shot" />
-						),
+						thumbnail: themeShot,
 					},
 				] }
 				selected={ published.mode }
@@ -162,7 +169,7 @@ export default function PublishedSection( {
 					onChange( { published: { mode: option.id } } )
 				}
 			/>
-			{ published.mode === 'cortext' ? (
+			{ isCortext ? (
 				<div className="cortext-appearance__section">
 					<div className="cortext-appearance__title-row">
 						<h3 className="cortext-appearance__title">
@@ -226,27 +233,10 @@ export default function PublishedSection( {
 							} )
 						}
 					/>
-					<ItemGroup isBordered isSeparated>
-						<SummaryRow
-							path="/readers/colors"
-							visual={
-								light && dark ? (
-									<FamilySwatches
-										light={ light }
-										dark={ dark }
-									/>
-								) : null
-							}
-							label={ __( 'Colors', 'cortext' ) }
-							value={ colorsValue }
-						/>
-						<SummaryRow
-							path="/readers/style"
-							visual={ <StyleVisual id={ published.style } /> }
-							label={ __( 'Document style', 'cortext' ) }
-							value={ styleLabel( published.style ) }
-						/>
-					</ItemGroup>
+					{ rows( {
+						colors: '/readers/colors',
+						style: '/readers/style',
+					} ) }
 					<p className="cortext-appearance__description">
 						{ __(
 							'Each reader’s device picks light or dark. The switch over the preview shows either.',
@@ -257,7 +247,7 @@ export default function PublishedSection( {
 			) : (
 				<p className="cortext-appearance__description">
 					{ __(
-						'Your theme decides how published documents look, so Cortext can’t preview them. Open one to check.',
+						'Your theme decides how published documents look. The preview shows the page you’re on in it.',
 						'cortext'
 					) }
 				</p>

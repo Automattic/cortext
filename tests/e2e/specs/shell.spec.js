@@ -394,7 +394,23 @@ test.describe( 'Cortext shell', () => {
 		page,
 		requestUtils,
 	} ) => {
+		// Published documents start in the Cortext look, whatever an
+		// earlier spec left.
+		const cortextLook = () =>
+			requestUtils.rest( {
+				path: '/wp/v2/settings',
+				method: 'POST',
+				data: {
+					cortext_document_style: 'cortext',
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
 		try {
+			await cortextLook();
 			await setColorScheme( requestUtils, 'light' );
 			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 			await page
@@ -408,7 +424,7 @@ test.describe( 'Cortext shell', () => {
 
 			// The Readers tab turns the preview into readers' view.
 			await appearance.getByRole( 'radio', { name: 'Readers' } ).click();
-			await expect( who ).toHaveText( 'Readers·Cortext, light' );
+			await expect( who ).toHaveText( 'Readers·Cortext' );
 
 			// A look sets their palettes and document style in one save.
 			const saved = page.waitForResponse(
@@ -422,7 +438,7 @@ test.describe( 'Cortext shell', () => {
 				.getByText( 'Gazette', { exact: true } )
 				.click();
 			await saved;
-			await expect( who ).toHaveText( 'Readers·Gazette, light' );
+			await expect( who ).toHaveText( 'Readers·Gazette' );
 			const settings = await requestUtils.rest( {
 				path: '/wp/v2/settings',
 			} );
@@ -435,21 +451,70 @@ test.describe( 'Cortext shell', () => {
 
 			// Back on You, the preview is yours again.
 			await appearance.getByRole( 'radio', { name: 'You' } ).click();
-			await expect( who ).toHaveText( 'You·Cortext, light' );
+			await expect( who ).toHaveText( 'You·Cortext' );
 		} finally {
-			await requestUtils.rest( {
+			await cortextLook();
+			await setColorScheme( requestUtils, 'auto' );
+		}
+	} );
+
+	test( 'previews a document in the site’s theme before it’s published', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const doc = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { title: 'Theme preview', status: 'private' },
+		} );
+		const siteLook = ( mode ) =>
+			requestUtils.rest( {
 				path: '/wp/v2/settings',
 				method: 'POST',
 				data: {
-					cortext_document_style: 'cortext',
 					cortext_public_appearance: {
-						mode: 'cortext',
+						mode,
 						light: 'cortext-light',
 						dark: 'cortext-dark',
 					},
 				},
 			} );
-			await setColorScheme( requestUtils, 'auto' );
+		try {
+			await siteLook( 'site' );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ doc.id }`
+			);
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', { name: 'Color scheme' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+			await page
+				.locator( '.cortext-appearance' )
+				.getByRole( 'radio', { name: 'Readers' } )
+				.click();
+
+			// The page itself, as WordPress shows it to you, once it loaded.
+			const frame = page.locator( '.cortext-appearance-preview__site' );
+			await expect( frame ).toHaveClass( /is-ready/ );
+			await expect(
+				page
+					.frameLocator( '.cortext-appearance-preview__site' )
+					.locator( 'body' )
+			).toContainText( 'Theme preview' );
+			// Not published, so nothing for readers to open yet.
+			await expect(
+				page.getByRole( 'link', { name: /View published/ } )
+			).toHaveCount( 0 );
+		} finally {
+			await siteLook( 'cortext' );
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ doc.id }`,
+				params: { force: true },
+			} );
 		}
 	} );
 

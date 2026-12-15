@@ -29,9 +29,11 @@ export default function PublishedStyleNotice( { postId } ) {
 	const { published, asPublished } = store;
 	// Showing a document as published ends with it, so the next one opens
 	// in your own style, where this notice may not show to turn it off.
+	// Appearance's Readers tab keeps it on while it's open.
 	useEffect(
 		() => () => {
-			if ( getAppearanceState().asPublished ) {
+			const { asPublished: isOn, isOpen } = getAppearanceState();
+			if ( isOn && ! isOpen ) {
 				updateAppearanceState( { asPublished: false } );
 			}
 		},
