@@ -114,9 +114,6 @@
 	width: 32px;
 	height: 32px;
 	flex: 0 0 auto;
-	border: $border-width solid var(--cortext-chrome-border);
-	border-radius: var(--cortext-shell-radius);
-	background: var(--cortext-canvas-frame-surface);
 }
 
 .cortext-document-inspector__featured-image-preview {
