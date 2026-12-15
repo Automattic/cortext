@@ -21,7 +21,7 @@ use WP_REST_Response;
 final class SidebarTreePreferencesController {
 
 	private const NAMESPACE = 'cortext/v1';
-	private const META_KEY  = 'cortext_sidebar_expanded_documents';
+	public const META_KEY   = 'cortext_sidebar_expanded_documents';
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );

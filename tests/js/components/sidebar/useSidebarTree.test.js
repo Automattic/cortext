@@ -351,6 +351,54 @@ describe( 'useSidebarTree', () => {
 		expect( result.current.expandedIds.has( 1 ) ).toBe( true );
 	} );
 
+	it( 'keeps resolving until the reopened branches are back', async () => {
+		mockTreeRequests( {
+			preferences: [ 1 ],
+			records: { 1: makeRecord( 1 ) },
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+		const mockTree = apiFetch.getMockImplementation();
+		let releaseBranch;
+		apiFetch.mockImplementation( ( request ) =>
+			parsedPath( request.path ).searchParams.get( 'parent' ) === '1'
+				? new Promise( ( resolve ) => {
+						releaseBranch = () =>
+							resolve(
+								responsePage(
+									[ makeRecord( 2, 1, 'Child' ) ],
+									1,
+									1
+								)
+							);
+				  } )
+				: mockTree( request )
+		);
+
+		const { result } = renderHook( () =>
+			useSidebarTree( {
+				selectedId: null,
+				selectedCollectionId: null,
+			} )
+		);
+
+		await waitFor( () => expect( releaseBranch ).toBeDefined() );
+		expect( result.current.tree ).toHaveLength( 1 );
+		expect( result.current.isResolvingPages ).toBe( true );
+
+		await act( async () => releaseBranch() );
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		expect( result.current.tree[ 0 ].children[ 0 ].page.id ).toBe( 2 );
+	} );
+
 	it( 'removes saved descendants when a parent branch is collapsed', async () => {
 		mockTreeRequests( {
 			preferences: [ 1, 2 ],

@@ -248,6 +248,9 @@ function collectDescendantIds( parentId, branches ) {
 	return descendants;
 }
 
+// The page preloads the first page of the root and open branches, and the
+// open documents, from Screen::preload_paths(): change the query there too,
+// or the sidebar waits for it again.
 export function buildSidebarTreeBranchPath( parentId, page = 1 ) {
 	return addQueryArgs( DOCUMENTS_PATH, {
 		context: 'edit',
@@ -707,11 +710,15 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				const restored = new Set( ids );
 				expandedIdsRef.current = restored;
 				setExpandedIds( restored );
-				ids.forEach( ( id ) => {
-					revealRecordPath( id, { persist: false } ).then( () =>
-						loadBranch( id )
-					);
-				} );
+				// Still resolving until the open branches are back too, so
+				// the sidebar can show the tree whole instead of growing.
+				return Promise.allSettled(
+					ids.map( ( id ) =>
+						revealRecordPath( id, { persist: false } ).then( () =>
+							loadBranch( id )
+						)
+					)
+				);
 			} )
 			.catch( () => {} )
 			.finally( () => {

@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
@@ -33,6 +34,11 @@ final class Screen {
 	private const SCRIPT_HANDLE = 'cortext-shell';
 	private const BODY_CLASS    = 'cortext-fullscreen';
 	private const ICON_PATH     = 'assets/brand/icon-light.png';
+
+	// What the sidebar tree asks for (preload_paths()).
+	private const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
+	private const TREE_STATUSES  = array( 'draft', 'private', 'publish' );
+	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen';
 
 	public function register(): void {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
@@ -173,6 +179,8 @@ final class Screen {
 			'if ( window.wp && wp.heartbeat ) { wp.heartbeat.interval( 10 ); }'
 		);
 
+		block_editor_rest_api_preload( self::preload_paths(), new \WP_Block_Editor_Context( array( 'name' => self::MENU_SLUG ) ) );
+
 		$asset_path = CORTEXT_PATH . 'build/index.asset.php';
 		if ( ! file_exists( $asset_path ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
@@ -286,6 +294,66 @@ final class Screen {
 			);
 			wp_add_inline_style( self::SCRIPT_HANDLE, Themes::user_css( get_current_user_id() ) );
 		}
+	}
+
+	/**
+	 * The requests the sidebar makes as it mounts, answered in the page so
+	 * it paints filled in instead of waiting on each. apiFetch matches them
+	 * by path and query, in any order, so each must ask what the app asks:
+	 * the tree's branches and records (`buildSidebarTreeBranchPath()` and
+	 * `buildSidebarTreeRecordPath()` in
+	 * `src/components/sidebar/useSidebarTree.js`), with the branches the
+	 * user left open, and the collections Favorites labels its items with
+	 * (`COLLECTION_QUERY` in `src/collections.js`). A path that drifts from
+	 * those only loses its head start.
+	 *
+	 * @return string[]
+	 */
+	public static function preload_paths(): array {
+		$paths    = array(
+			'/cortext/v1/favorites',
+			'/cortext/v1/recents',
+			'/cortext/v1/workspace-home',
+			'/cortext/v1/sidebar-tree-preferences',
+			self::tree_branch_path( 0 ),
+			self::DOCUMENTS_PATH . '?' . http_build_query(
+				array(
+					'context'             => 'edit',
+					'per_page'            => 100,
+					'status'              => self::TREE_STATUSES,
+					'cortext_collections' => 1,
+					'_fields'             => 'id,parent,slug,title,meta,cortext_defines_trait,crtxt_trait',
+				)
+			),
+		);
+		$expanded = get_user_meta( get_current_user_id(), SidebarTreePreferencesController::META_KEY, true );
+		foreach ( is_array( $expanded ) ? array_map( 'intval', $expanded ) : array() as $id ) {
+			$paths[] = self::DOCUMENTS_PATH . '/' . $id . '?' . http_build_query(
+				array(
+					'context' => 'edit',
+					'_fields' => self::TREE_FIELDS,
+				)
+			);
+			$paths[] = self::tree_branch_path( $id );
+		}
+		return $paths;
+	}
+
+	private static function tree_branch_path( int $parent_id ): string {
+		return self::DOCUMENTS_PATH . '?' . http_build_query(
+			array(
+				'context'            => 'edit',
+				'parent'             => $parent_id,
+				'page'               => 1,
+				'per_page'           => 20,
+				'status'             => self::TREE_STATUSES,
+				'cortext_in_tree'    => 1,
+				'cortext_tree_order' => 1,
+				'orderby'            => 'menu_order',
+				'order'              => 'asc',
+				'_fields'            => self::TREE_FIELDS,
+			)
+		);
 	}
 
 	public function dequeue_core_command_palette( string $hook_suffix ): void {
