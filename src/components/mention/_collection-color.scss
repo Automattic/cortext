@@ -1,7 +1,7 @@
 // A collection's mention, or a row's, is tinted with the collection's color,
-// as relation chips are, and a drawn icon takes the color. Where the page
-// has no Cortext palette, as on a published page in the site's theme, the
-// hues are unset and the mention keeps its plain look.
+// as relation chips are, and a drawn icon takes the color. A published page
+// that follows the site's theme still has Cortext's default palette for its
+// blocks, so its mentions take those hues.
 @mixin collection-color {
 
 	@for $index from 0 through 5 {

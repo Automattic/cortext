@@ -104,20 +104,21 @@ final class SiteAppearance {
 			return is_string( $id ) && isset( $palettes[ $id ] ) && $scheme === $palettes[ $id ]['scheme'] ? $id : $fallback;
 		};
 		return array(
-			'mode'  => 'cortext' === ( $value['mode'] ?? '' ) ? 'cortext' : 'site',
+			'mode'  => 'site' === ( $value['mode'] ?? '' ) ? 'site' : 'cortext',
 			'light' => $pick( 'light', 'light', Themes::DEFAULT_LIGHT ),
 			'dark'  => $pick( 'dark', 'dark', Themes::DEFAULT_DARK ),
 		);
 	}
 
 	/**
-	 * Published pages keep the site's theme until someone picks otherwise.
+	 * Published pages take Cortext's look until someone picks the site's
+	 * theme.
 	 *
 	 * @return array{mode: string, light: string, dark: string}
 	 */
 	private static function default_public(): array {
 		return array(
-			'mode'  => 'site',
+			'mode'  => 'cortext',
 			'light' => Themes::DEFAULT_LIGHT,
 			'dark'  => Themes::DEFAULT_DARK,
 		);
@@ -142,6 +143,7 @@ final class SiteAppearance {
 		}
 
 		CanvasStyles::start();
+		add_filter( 'body_class', array( $this, 'add_body_class' ) );
 		// The canvas leaves out the Customizer's additional CSS too.
 		remove_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'add_cortext_look' ), 20 );
@@ -149,6 +151,18 @@ final class SiteAppearance {
 		// Block stylesheets a theme registers join the queue while blocks
 		// render, after the head.
 		add_action( 'wp_footer', array( $this, 'dequeue_theme_stylesheets' ), 1 );
+	}
+
+	/**
+	 * Marks the page, so the published styles that read Cortext's tokens
+	 * apply in the Cortext look only.
+	 *
+	 * @param string[] $classes Body classes.
+	 * @return string[]
+	 */
+	public function add_body_class( array $classes ): array {
+		$classes[] = 'cortext-public-page--cortext-look';
+		return $classes;
 	}
 
 	public function add_cortext_look(): void {
@@ -159,7 +173,7 @@ final class SiteAppearance {
 		// heavier for readers than for its writer.
 		wp_add_inline_style(
 			'cortext-frontend',
-			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
+			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
 		);
 	}
 

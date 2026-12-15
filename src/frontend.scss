@@ -9,6 +9,7 @@
  * the render callbacks emit. The editor styles the same classes from its
  * block edit partials.
  */
+@use "sass:meta";
 @use "@wordpress/base-styles/variables" as *;
 @use "./styles/tokens";
 @use "./blocks/to-do-list/style" as to-do-list;
@@ -24,8 +25,25 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 
 .cortext-public-page {
 	margin: 0;
-	font-family: var(--cortext-content-font-family);
-	line-height: 1.6;
+}
+
+// Collection views pick their fonts as in the app, in the Cortext look. A
+// published view renders none of the app's cell classes, so the view as a
+// whole takes the label font, as the canvas's cells do.
+.cortext-public-page--cortext-look {
+
+	@include meta.load-css("./styles/global/labels");
+
+	.wp-block-cortext-data-view {
+		font-family: var(--cortext-label-font-family);
+	}
+}
+
+// In the Cortext look the page reads as the canvas does: the style's
+// font, sizes and line height come from its theme.json styles
+// (CanvasStyles), the colors from the palette. Following the site, the
+// theme decides all of them.
+.cortext-public-page--cortext-look {
 	color: var(--cortext-text);
 	background: var(--cortext-canvas-surface);
 }
@@ -38,14 +56,10 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // The page title is the core/post-title block at the top of the content
 // (the template renders no separate the_title()). Give it the page-title look.
 .cortext-public-page .wp-block-post-title {
-	font-size: 2.5rem;
-	font-weight: var(--cortext-heading-weight);
-	line-height: 1.2;
 	margin-block: 2rem 1.5rem;
 }
 
 .cortext-public-page__body {
-	font-size: 1rem;
 
 	> * {
 		margin-inline: auto;
@@ -154,6 +168,43 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		color: var(--cortext-gray-700);
 		background: transparent;
 		text-decoration: line-through;
+	}
+}
+
+// Following the site, the page's text and background are the theme's.
+// Cortext's blocks that draw on the page itself, with no surface of their
+// own, take their text and tints from the theme's ink, so they read on a
+// dark theme too.
+.cortext-public-page:not(.cortext-public-page--cortext-look) {
+
+	.cortext-bookmark {
+		border-color: color-mix(in srgb, currentcolor 18%, transparent);
+
+		&,
+		&:hover,
+		&:focus-visible {
+			color: inherit;
+		}
+
+		&:hover,
+		&:focus-visible {
+			background-color: color-mix(in srgb, currentcolor 6%, transparent);
+		}
+
+		.cortext-bookmark__url {
+			color: inherit;
+			opacity: 0.7;
+		}
+	}
+
+	:is(.cortext-mention, .cortext-link-mention):hover {
+		background: color-mix(in srgb, currentcolor 8%, transparent);
+	}
+
+	.cortext-mention--missing,
+	.cortext-person-mention--missing {
+		color: inherit;
+		opacity: 0.6;
 	}
 }
 
@@ -289,9 +340,10 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	text-overflow: ellipsis;
 	white-space: nowrap;
 
+	// The palette's neutral chip, as in the app.
 	&--neutral {
-		--cortext-chip-bg: var(--cortext-gray-100);
-		--cortext-chip-fg: var(--cortext-gray-900);
+		--cortext-chip-bg: var(--cortext-option-default-bg);
+		--cortext-chip-fg: var(--cortext-option-default-fg);
 	}
 }
 
