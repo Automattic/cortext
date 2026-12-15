@@ -45,7 +45,7 @@ function totalPagesNumber( value ) {
 	return Number.isFinite( number ) && number >= 1 ? Math.floor( number ) : 1;
 }
 
-function stateFromBody( body, rows = body.rows ) {
+export function stateFromBody( body, rows = body.rows ) {
 	return {
 		data: Array.isArray( rows ) ? rows : [],
 		fields: Array.isArray( body.fields ) ? body.fields : [],

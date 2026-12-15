@@ -191,7 +191,7 @@ final class DataView {
 	 * @param array $schema Field schema from RowsFilterQuery::field_schema_for().
 	 * @return array{field:string,direction:string}|null
 	 */
-	private static function server_order( mixed $order, array $schema ): ?array {
+	public static function server_order( mixed $order, array $schema ): ?array {
 		$field = is_array( $order ) ? (string) ( $order['field'] ?? '' ) : '';
 		if ( '' === $field || 'manual' === $field || empty( $schema[ $field ]['sortable'] ) ) {
 			return null;

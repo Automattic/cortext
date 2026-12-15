@@ -75,14 +75,32 @@ jest.mock( '../../../src/components/initEditor', () => ( {
 
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
 
+const mockPreviewTable = jest.fn();
+const mockPreviewProperties = jest.fn();
+jest.mock( '../../../src/components/CommandPalettePreviewData', () => ( {
+	PreviewTable: ( props ) => {
+		mockPreviewTable( props );
+		return <div data-testid="preview-table" />;
+	},
+	PreviewProperties: ( props ) => {
+		mockPreviewProperties( props );
+		return <div data-testid="preview-properties" />;
+	},
+} ) );
+
 import CommandPalettePreview, {
+	previewSegments,
 	stripPreviewBlocks,
 } from '../../../src/components/CommandPalettePreview';
 
 const PAGE_DOC = { id: 42, title: 'Roadmap', path: 'roadmap-42' };
 
-function block( name, innerBlocks = [] ) {
-	return { name, attributes: {}, innerBlocks };
+function block( name, innerBlocks = [], attributes = {} ) {
+	return { name, attributes, innerBlocks };
+}
+
+function table( collectionId, attributes = {} ) {
+	return block( 'cortext/data-view', [], { collectionId, ...attributes } );
 }
 
 function recordFor( id, extra = {} ) {
@@ -123,6 +141,8 @@ beforeEach( () => {
 	mockParse.mockReturnValue( [ block( 'core/paragraph' ) ] );
 	mockSnapshots.mockReset();
 	mockSnapshots.mockReturnValue( new Map() );
+	mockPreviewTable.mockReset();
+	mockPreviewProperties.mockReset();
 } );
 
 afterEach( () => {
@@ -130,23 +150,68 @@ afterEach( () => {
 } );
 
 describe( 'stripPreviewBlocks', () => {
-	it( 'removes header and data-view blocks recursively', () => {
+	it( 'removes header blocks recursively and tables nested in blocks', () => {
 		const blocks = [
 			block( 'core/post-title' ),
 			block( 'cortext/document-icon' ),
 			block( 'cortext/document-cover' ),
 			block( 'cortext/document-properties' ),
 			block( 'core/paragraph' ),
-			block( 'core/group', [
-				block( 'cortext/data-view' ),
-				block( 'core/heading' ),
-			] ),
+			table( 4 ),
+			block( 'core/group', [ table( 5 ), block( 'core/heading' ) ] ),
 		];
 
 		expect( stripPreviewBlocks( blocks ) ).toEqual( [
 			block( 'core/paragraph' ),
+			table( 4 ),
 			block( 'core/group', [ block( 'core/heading' ) ] ),
 		] );
+	} );
+} );
+
+describe( 'previewSegments', () => {
+	it( 'splits blocks into stretches of text and the tables between them', () => {
+		const segments = previewSegments( [
+			block( 'core/paragraph' ),
+			block( 'core/heading' ),
+			table( 42 ),
+			block( 'core/paragraph' ),
+		] );
+
+		expect( segments ).toEqual( [
+			{
+				type: 'blocks',
+				blocks: [ block( 'core/paragraph' ), block( 'core/heading' ) ],
+			},
+			{
+				type: 'table',
+				collectionId: 42,
+				attributes: { collectionId: 42 },
+			},
+			{ type: 'blocks', blocks: [ block( 'core/paragraph' ) ] },
+		] );
+	} );
+
+	it( 'keeps at most two tables and three stretches', () => {
+		expect(
+			previewSegments( [ table( 1 ), table( 2 ), table( 3 ) ] ).map(
+				( segment ) => segment.collectionId
+			)
+		).toEqual( [ 1, 2 ] );
+
+		expect(
+			previewSegments( [
+				block( 'core/paragraph' ),
+				table( 1 ),
+				block( 'core/paragraph' ),
+				table( 2 ),
+				block( 'core/paragraph' ),
+			] ).map( ( segment ) => segment.type )
+		).toEqual( [ 'blocks', 'table', 'blocks' ] );
+	} );
+
+	it( 'skips a table that names no collection', () => {
+		expect( previewSegments( [ table( 0 ) ] ) ).toEqual( [] );
 	} );
 } );
 
@@ -236,9 +301,63 @@ describe( 'CommandPalettePreview', () => {
 		);
 	} );
 
+	it( 'shows a table between the stretches of text around it', async () => {
+		mockDocumentRecord.mockReturnValue( recordFor( 42 ) );
+		mockParse.mockReturnValue( [
+			block( 'core/paragraph' ),
+			table( 9 ),
+			block( 'core/heading' ),
+		] );
+
+		const { container } = await renderPreview();
+
+		expect(
+			Array.from(
+				container.querySelectorAll( '[data-testid]' ),
+				( node ) => node.dataset.testid
+			)
+		).toEqual( [ 'block-preview', 'preview-table', 'block-preview' ] );
+		expect( mockPreviewTable ).toHaveBeenCalledWith( {
+			collectionId: 9,
+			attributes: { collectionId: 9 },
+		} );
+	} );
+
+	it( "shows a collection's own table with the collection's views", async () => {
+		mockDocumentRecord.mockReturnValue( recordFor( 42 ) );
+		mockParse.mockReturnValue( [ table( 42 ) ] );
+
+		await renderPreview();
+
+		expect( mockPreviewTable ).toHaveBeenCalledWith( {
+			collectionId: 42,
+			attributes: null,
+		} );
+	} );
+
+	it( "lists a row's properties, asked for alongside its content", async () => {
+		await renderPreview( {
+			id: 77,
+			title: 'Ship the thing',
+			path: 'ship-the-thing-77',
+			collection: { id: 9, title: 'Projects', path: 'projects-9' },
+		} );
+
+		expect( mockPreviewProperties ).toHaveBeenCalledWith( {
+			collectionId: 9,
+			rowId: 77,
+		} );
+	} );
+
+	it( "doesn't list properties for a page", async () => {
+		await renderPreview();
+
+		expect( mockPreviewProperties ).not.toHaveBeenCalled();
+	} );
+
 	it( 'shows only the header when the document has no previewable blocks', async () => {
 		mockDocumentRecord.mockReturnValue( recordFor( 42 ) );
-		mockParse.mockReturnValue( [ block( 'cortext/data-view' ) ] );
+		mockParse.mockReturnValue( [ block( 'cortext/document-properties' ) ] );
 
 		const { container } = await renderPreview();
 
