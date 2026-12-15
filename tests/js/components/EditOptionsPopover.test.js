@@ -34,7 +34,6 @@ jest.mock( '@wordpress/components', () => {
 	const MenuItem = ( props ) => {
 		const { children, onClick, ...rest } = props;
 		delete rest.icon;
-		delete rest.iconPosition;
 		delete rest.isDestructive;
 		return createElement(
 			'button',

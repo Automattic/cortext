@@ -119,24 +119,15 @@ function ViewMenu( {
 				__nextHasNoMarginBottom
 			/>
 			<MenuGroup>
-				<MenuItem
-					icon={ copy }
-					iconPosition="left"
-					onClick={ run( onDuplicate ) }
-				>
+				<MenuItem icon={ copy } onClick={ run( onDuplicate ) }>
 					{ __( 'Duplicate', 'cortext' ) }
 				</MenuItem>
 				{ canCopyLink && (
-					<MenuItem
-						icon={ link }
-						iconPosition="left"
-						onClick={ run( onCopyLink ) }
-					>
+					<MenuItem icon={ link } onClick={ run( onCopyLink ) }>
 						{ __( 'Copy link', 'cortext' ) }
 					</MenuItem>
 				) }
 				<MenuItem
-					iconPosition="left"
 					icon={ isRTL() ? arrowRight : arrowLeft }
 					disabled={ ! canMoveLeft }
 					onClick={ run( () => onMove( -1 ) ) }
@@ -144,7 +135,6 @@ function ViewMenu( {
 					{ __( 'Move left', 'cortext' ) }
 				</MenuItem>
 				<MenuItem
-					iconPosition="left"
 					icon={ isRTL() ? arrowLeft : arrowRight }
 					disabled={ ! canMoveRight }
 					onClick={ run( () => onMove( 1 ) ) }
@@ -154,7 +144,6 @@ function ViewMenu( {
 			</MenuGroup>
 			<MenuGroup>
 				<MenuItem
-					iconPosition="left"
 					icon={ trash }
 					isDestructive
 					disabled={ ! canDelete }
@@ -224,7 +213,6 @@ function NewViewForm( { canUseBoard, onCreate, onDuplicate, onClose } ) {
 			) }
 			<MenuGroup>
 				<MenuItem
-					iconPosition="left"
 					icon={ copy }
 					onClick={ () => {
 						onDuplicate();
