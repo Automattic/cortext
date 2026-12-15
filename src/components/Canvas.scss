@@ -139,14 +139,16 @@
 		color: var(--cortext-button-primary-text);
 	}
 
-	&__restore.components-button.is-primary:disabled {
-		background: var(--cortext-button-primary-surface);
-		color: var(--cortext-button-primary-text);
-		opacity: 0.45;
+	// Restore stays focusable while unavailable, so its reason can be read;
+	// it then looks like a quiet button rather than a faded bright one.
+	&__restore.components-button.is-primary:is(:disabled, [aria-disabled="true"]) {
+		background: var(--cortext-secondary-surface);
+		color: var(--cortext-text-muted);
+		opacity: 1;
 	}
 
-	&__restore.components-button.is-primary:hover:not(:disabled),
-	&__restore.components-button.is-primary:focus:not(:disabled) {
+	&__restore.components-button.is-primary:hover:not(:disabled, [aria-disabled="true"]),
+	&__restore.components-button.is-primary:focus:not(:disabled, [aria-disabled="true"]) {
 		background: var(--cortext-button-primary-hover-surface);
 		color: var(--cortext-button-primary-text);
 	}
@@ -246,6 +248,17 @@
 	&__item.is-selected &__button.components-button:hover:not(:disabled) {
 		background: transparent;
 		color: inherit;
+	}
+
+	// The open version's card takes the focus line, so it wraps what the
+	// version changed too, not just its row.
+	&__item.is-selected:has(> &__button:focus-visible) {
+		outline: var(--wp-admin-border-width-focus) solid var(--wp-components-color-accent, var(--wp-admin-theme-color));
+	}
+
+	&__item.is-selected &__button.components-button:focus-visible {
+		box-shadow: none;
+		outline: none;
 	}
 
 	// A click doesn't leave a focus line on the version, as in the sidebar;
