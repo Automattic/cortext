@@ -491,6 +491,12 @@
 		margin-block: 4px;
 	}
 
+	// A property's menu draws its icons in a lighter gray than its labels;
+	// the other menus draw them in the label's color, as here.
+	[role="menu"][data-dialog] [role^="menuitem"] :has(> svg) {
+		color: inherit;
+	}
+
 	:is(.components-menu-item__button, [role="menu"] [role^="menuitem"]):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible, [data-highlighted], [data-active-item="true"]) {
 		background: var(--cortext-menu-highlight-surface) !important;
 		color: var(--cortext-menu-highlight-text) !important;
