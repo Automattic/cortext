@@ -53,27 +53,27 @@ export default function RevisionsHeader( {
 	let restoreReason;
 	if ( readOnlyState === READ_ONLY_TRASHED ) {
 		restoreReason = __(
-			'Take this document out of Trash before restoring a revision.',
+			'Take this document out of Trash before restoring a version.',
 			'cortext'
 		);
 	} else if ( readOnlyState === READ_ONLY_ARCHIVED ) {
 		restoreReason = __(
-			'Unarchive this document before restoring a revision.',
+			'Unarchive this document before restoring a version.',
 			'cortext'
 		);
 	} else if ( readOnlyState === READ_ONLY_FROZEN ) {
 		restoreReason = __(
-			'Unlock this document before restoring a revision.',
+			'Unlock this document before restoring a version.',
 			'cortext'
 		);
 	} else if ( isReadOnly || isPostLocked ) {
 		restoreReason = __(
-			'This document is read-only. Resolve the editing lock before restoring a revision.',
+			'This document is read-only. Resolve the editing lock before restoring a version.',
 			'cortext'
 		);
 	} else if ( isDirty || isSaving ) {
 		restoreReason = __(
-			'Save your changes first, then restore the revision.',
+			'Save your changes first, then restore the version.',
 			'cortext'
 		);
 	}

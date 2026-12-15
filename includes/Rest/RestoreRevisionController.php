@@ -212,7 +212,7 @@ final class RestoreRevisionController {
 		if ( ! $revision instanceof WP_Post || 'revision' !== $revision->post_type ) {
 			return new WP_Error(
 				'cortext_revision_not_found',
-				__( 'Revision not found.', 'cortext' ),
+				__( 'Version not found.', 'cortext' ),
 				array( 'status' => 404 )
 			);
 		}
@@ -221,7 +221,7 @@ final class RestoreRevisionController {
 		if ( $parent_id !== $post_id ) {
 			return new WP_Error(
 				'cortext_revision_not_for_document',
-				__( 'Revision does not belong to this document.', 'cortext' ),
+				__( 'That version belongs to another document.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}

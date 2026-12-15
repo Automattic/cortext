@@ -322,7 +322,7 @@ describe( 'useRevisionControls', () => {
 		[ 'trashed', { status: 'trash' } ],
 		[ 'archived', { status: 'crtxt_archived' } ],
 		[ 'locked', { status: 'publish', cortext_frozen: { frozen_at: 1 } } ],
-	] )( 'blocks restoring a revision of a %s document', async ( _, post ) => {
+	] )( 'blocks restoring a version of a %s document', async ( _, post ) => {
 		mockEditorStores( {
 			editor: {
 				getCurrentRevisionId: () => 20,

@@ -148,7 +148,7 @@ describe( 'RevisionsHeader', () => {
 			screen.getByRole( 'button', {
 				name: 'Restore',
 				description:
-					'Save your changes first, then restore the revision.',
+					'Save your changes first, then restore the version.',
 			} )
 		).toBeInTheDocument();
 	} );
@@ -161,14 +161,14 @@ describe( 'RevisionsHeader', () => {
 			screen.getByRole( 'button', {
 				name: 'Restore',
 				description:
-					'Take this document out of Trash before restoring a revision.',
+					'Take this document out of Trash before restoring a version.',
 			} )
 		).toBeInTheDocument();
 	} );
 
 	it.each( [
-		[ 'archived', 'Unarchive this document before restoring a revision.' ],
-		[ 'frozen', 'Unlock this document before restoring a revision.' ],
+		[ 'archived', 'Unarchive this document before restoring a version.' ],
+		[ 'frozen', 'Unlock this document before restoring a version.' ],
 	] )(
 		'blocks Restore on a %s document and explains why',
 		( state, reason ) => {
@@ -192,7 +192,7 @@ describe( 'RevisionsHeader', () => {
 			screen.getByRole( 'button', {
 				name: 'Restore',
 				description:
-					'This document is read-only. Resolve the editing lock before restoring a revision.',
+					'This document is read-only. Resolve the editing lock before restoring a version.',
 			} )
 		).toBeInTheDocument();
 		expect( mockUseRevisionControls ).toHaveBeenCalledWith( {
