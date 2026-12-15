@@ -235,6 +235,7 @@ export function RevisionHistoryList( {
 					>
 						{ isSelected && areChangesOpen ? (
 							<RevisionChanges
+								isCreation={ id === creationRevisionId }
 								isOldest={ index === data.length - 1 }
 								postId={ postId }
 								postType={ postType }

@@ -160,15 +160,27 @@ describe( 'RevisionChanges', () => {
 		expect( screen.getByText( 'No changes to show.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'says the oldest version is the first one saved', () => {
+	it( 'says the oldest version is the first one saved when it was saved as the document was made', () => {
 		mockRevisions = { previous: null, current: makeRevision() };
 
-		render(
-			<RevisionChanges isOldest postId={ 7 } postType="crtxt_document" />
+		const { rerender } = render(
+			<RevisionChanges
+				isCreation
+				isOldest
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
 		);
-
 		expect(
 			screen.getByText( 'The first version saved.' )
+		).toBeInTheDocument();
+
+		// Otherwise earlier ones may have been pruned.
+		rerender(
+			<RevisionChanges isOldest postId={ 7 } postType="crtxt_document" />
+		);
+		expect(
+			screen.getByText( 'The oldest version kept.' )
 		).toBeInTheDocument();
 	} );
 
