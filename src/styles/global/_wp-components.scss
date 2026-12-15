@@ -216,7 +216,7 @@
 	// in white, which a light accent, as dark palettes have, washes out.
 	// They take the ink the palette sets to read on its accent instead.
 	.components-checkbox-control:not(:has(:disabled)) svg:is(.components-checkbox-control__checked, .components-checkbox-control__indeterminate) {
-		fill: var(--wp-components-color-accent-inverted);
+		color: var(--wp-components-color-accent-inverted);
 	}
 
 	.components-form-toggle.is-checked:not(.is-disabled) .components-form-toggle__thumb {
