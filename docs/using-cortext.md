@@ -107,8 +107,11 @@ These are all the counts, each split between the desktop app and the plugin wher
 | `cortext-first` | The first time Cortext opens with sharing on | Desktop app or plugin |
 | `cortext-active` | The first time Cortext opens each day | Desktop app or plugin |
 | `cortext-week2` | Once, if Cortext opens again 7 to 13 days after the first time | Desktop app or plugin |
+| `cortext-month2` | Once, if Cortext opens again 28 to 34 days after the first time | Desktop app or plugin |
+| `cortext-docs` | The first time Cortext opens each week | How many documents there are: none, 1 to 9, 10 to 99, 100 to 999, or 1000 and more |
 | `cortext-version` | The first time Cortext opens each day | Cortext version |
 | `cortext-tour` | Someone finishes a tour step, or turns the tour off | Step |
 | `cortext-import` | A Notion import finishes | Notion API or export, done or error |
+| `cortext-feature` | The first time each day someone uses a feature | Table, board, grid or list view; a template; adding a trait; a mention or link mention; a property in text; publishing; a new formula or relation property; loading the demo content |
 
-Every count goes through one class, [`UsageStats`](../includes/Runtime/UsageStats.php), which only sends these six counters.
+Every count goes through one class, [`UsageStats`](../includes/Runtime/UsageStats.php), which only sends these counters.

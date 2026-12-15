@@ -5,6 +5,7 @@ import { notifyDocumentLocatorChanged } from '../hooks/documentLocatorInvalidati
 import { notifyDocumentTraitsChanged } from '../hooks/documentTraitsInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import preloadTraitFields from './preloadTraitFields';
+import { countFeature } from '../usageStats';
 
 // Tells everything showing a document's traits what they are now, from an
 // endpoint answer that lists them.
@@ -68,6 +69,9 @@ export function changeDocumentTraits(
 				method: 'PATCH',
 				data: { add, remove },
 			} );
+			if ( add.length ) {
+				countFeature( 'trait' );
+			}
 			// Traits a Kind of link brought along are known only now.
 			const broughtAlong = ( response?.added ?? [] ).filter(
 				( id ) => ! add.includes( id )
