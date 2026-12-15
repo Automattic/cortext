@@ -468,14 +468,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 		update_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION, 'editorial' );
 		$user_id = $this->create_user();
 
-		// Until they pick one, the one readers see.
-		$this->assertSame( 'editorial', Themes::user_appearance( $user_id )['style'] );
+		// Until they pick one, Cortext's, whatever readers see.
+		$this->assertSame( 'cortext', Themes::user_appearance( $user_id )['style'] );
 
 		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gazette' ) );
 		$this->assertSame( 'gazette', Themes::user_appearance( $user_id )['style'] );
 
 		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gone' ) );
-		$this->assertSame( 'editorial', Themes::user_appearance( $user_id )['style'] );
+		$this->assertSame( 'cortext', Themes::user_appearance( $user_id )['style'] );
 		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
 	}
 
@@ -619,6 +619,39 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringContainsString( '@font-face{font-family:"mononoki";font-style:normal;font-weight:700;', $css );
 	}
 
+	public function test_the_default_look_preloads_the_upright_inter_and_inter_tight(): void {
+		$preloads = Themes::look_font_preloads( Themes::DEFAULT_STYLE, Themes::DEFAULT_INTERFACE );
+
+		$this->assertSame(
+			array(
+				array(
+					'href'        => CORTEXT_URL . 'assets/fonts/inter-latin-wght-normal.woff2',
+					'as'          => 'font',
+					'type'        => 'font/woff2',
+					'crossorigin' => 'anonymous',
+				),
+				array(
+					'href'        => CORTEXT_URL . 'assets/fonts/inter-tight-latin-wght-normal.woff2',
+					'as'          => 'font',
+					'type'        => 'font/woff2',
+					'crossorigin' => 'anonymous',
+				),
+			),
+			$preloads
+		);
+	}
+
+	public function test_font_preloads_follow_the_look(): void {
+		$files = static fn( array $preloads ): array => array_map( 'basename', array_column( $preloads, 'href' ) );
+
+		// System fonts have no file to fetch.
+		$this->assertSame( array(), Themes::look_font_preloads( 'margin', 'margin' ) );
+		// Both mononoki weights, not its italic.
+		$this->assertSame( array( 'mononoki-latin-400-normal.woff2', 'mononoki-latin-700-normal.woff2' ), $files( Themes::look_font_preloads( 'console', 'console' ) ) );
+		// An interface in system fonts whose titles are handwritten.
+		$this->assertSame( array( 'inter-tight-latin-wght-normal.woff2', 'newsreader-latin-wght-normal.woff2', 'virgil-latin-400-normal.woff2' ), $files( Themes::look_font_preloads( 'editorial', 'doodle' ) ) );
+	}
+
 	public function test_visitor_css_shows_the_dark_palette_behind_the_readers_preference(): void {
 		$css = Themes::visitor_css( 'editorial', 'solarized-light', 'solarized-dark' );
 
@@ -641,6 +674,20 @@ final class Test_Theming_Themes extends BaseTestCase {
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {
+		// What the site picks for readers doesn't reach people who write.
+		update_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION, 'editorial' );
+		update_option(
+			\Cortext\Theming\SiteAppearance::PUBLIC_OPTION,
+			array(
+				'mode'  => 'cortext',
+				'light' => 'solarized-light',
+				'dark'  => 'solarized-dark',
+			)
+		);
+		$appearance = Themes::user_appearance( $this->create_user() );
+		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
+		delete_option( \Cortext\Theming\SiteAppearance::PUBLIC_OPTION );
+
 		$this->assertSame(
 			array(
 				'lightPalette' => 'cortext-light',
@@ -650,7 +697,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 				'colorScheme'  => 'auto',
 				'stored'       => false,
 			),
-			Themes::user_appearance( $this->create_user() )
+			$appearance
 		);
 	}
 

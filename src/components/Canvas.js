@@ -37,6 +37,7 @@ import { getEditorSettings } from './initEditor';
 import { useEditorsLocked } from './ActiveEditorContext';
 import useAutosave from '../hooks/useAutosave';
 import useDelayedFlag from '../hooks/useDelayedFlag';
+import useInspectorExpected from '../hooks/useInspectorExpected';
 import useMediaQuery from '../hooks/useMediaQuery';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
@@ -477,6 +478,7 @@ export function CanvasEditor( {
 	const { isTemplate } = template;
 	const readOnlyState = getReadOnlyState( post );
 	const isTrashed = readOnlyState === READ_ONLY_TRASHED;
+	const isInspectorExpected = useInspectorExpected();
 	const isArchived = readOnlyState === READ_ONLY_ARCHIVED;
 	const isLifecycleReadOnly = readOnlyState !== null;
 	// A row's recent names the collection it was opened from; anything in the
@@ -691,6 +693,7 @@ export function CanvasEditor( {
 					'cortext-canvas',
 					isTrashed && 'is-trashed',
 					isArchived && 'is-archived',
+					isInspectorExpected && 'is-inspector-expected',
 				]
 					.filter( Boolean )
 					.join( ' ' ) }

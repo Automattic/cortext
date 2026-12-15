@@ -3,9 +3,8 @@
  * The site's appearance settings: its document style, and how published
  * documents look.
  *
- * Both are site settings. The style is the default for people who haven't
- * picked their own, and the one published pages read in with the Cortext
- * look. Published pages either keep the active WordPress theme, or take the
+ * Both are site settings, for readers: the style is the one published
+ * pages read in with the Cortext look. People who write pick their own. Published pages either keep the active WordPress theme, or take the
  * Cortext look: a published document then drops the active theme's styles
  * the way the canvas does, keeps its settings so presets resolve, and shows
  * the site's light or dark palette to match each reader. The rest of the
@@ -48,7 +47,6 @@ final class SiteAppearance {
 			)
 		);
 
-		$palettes = array_keys( Themes::palettes() );
 		register_setting(
 			'cortext',
 			self::PUBLIC_OPTION,
@@ -65,14 +63,11 @@ final class SiteAppearance {
 								'type' => 'string',
 								'enum' => array( 'site', 'cortext' ),
 							),
-							'light' => array(
-								'type' => 'string',
-								'enum' => $palettes,
-							),
-							'dark'  => array(
-								'type' => 'string',
-								'enum' => $palettes,
-							),
+							// A palette or one of its variants, as
+							// `cortext-dark--teal`, which sanitize_public()
+							// checks.
+							'light' => array( 'type' => 'string' ),
+							'dark'  => array( 'type' => 'string' ),
 						),
 					),
 				),
@@ -91,17 +86,18 @@ final class SiteAppearance {
 
 	/**
 	 * The published look, with palettes that are gone or for the wrong
-	 * scheme replaced by the defaults.
+	 * scheme replaced by the defaults. Built-in palettes only, with any of
+	 * their accents and versions; palettes of your own stay yours.
 	 *
 	 * @param mixed $value Submitted value.
 	 * @return array{mode: string, light: string, dark: string}
 	 */
 	public static function sanitize_public( $value ): array {
-		$value    = is_array( $value ) ? $value : array();
-		$palettes = Themes::palettes();
-		$pick     = static function ( string $key, string $scheme, string $fallback ) use ( $value, $palettes ): string {
-			$id = $value[ $key ] ?? '';
-			return is_string( $id ) && isset( $palettes[ $id ] ) && $scheme === $palettes[ $id ]['scheme'] ? $id : $fallback;
+		$value = is_array( $value ) ? $value : array();
+		$pick  = static function ( string $key, string $scheme, string $fallback ) use ( $value ): string {
+			$id      = $value[ $key ] ?? '';
+			$palette = is_string( $id ) ? Themes::palette( $id ) : null;
+			return null !== $palette && $scheme === $palette['scheme'] ? $id : $fallback;
 		};
 		return array(
 			'mode'  => 'site' === ( $value['mode'] ?? '' ) ? 'site' : 'cortext',
@@ -147,6 +143,7 @@ final class SiteAppearance {
 		// The canvas leaves out the Customizer's additional CSS too.
 		remove_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'add_cortext_look' ), 20 );
+		add_filter( 'wp_preload_resources', array( $this, 'preload_fonts' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'dequeue_theme_stylesheets' ), PHP_INT_MAX );
 		// Block stylesheets a theme registers join the queue while blocks
 		// render, after the head.
@@ -175,6 +172,17 @@ final class SiteAppearance {
 			'cortext-frontend',
 			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
 		);
+	}
+
+	/**
+	 * Fetches the document style's fonts from the head, so the text
+	 * doesn't paint in a fallback and shift when they arrive.
+	 *
+	 * @param array<array<string, string>> $resources Preloads so far.
+	 * @return array<array<string, string>>
+	 */
+	public function preload_fonts( array $resources ): array {
+		return array_merge( $resources, Themes::look_font_preloads( self::style() ) );
 	}
 
 	/**

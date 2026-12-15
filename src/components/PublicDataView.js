@@ -249,12 +249,59 @@ export default function PublicDataView( {
 	const {
 		data,
 		fields: fieldDefs,
-		paginationInfo: serverPaginationInfo,
+		paginationInfo,
 		isLoading,
 	} = usePublicRows( rowsInit, safeView.page );
-	// The server already searched, filtered and cut the page.
-	const isServerPaginated = rowsInit?.mode === 'pages';
 
+	const onChangeView = useCallback( ( next ) => {
+		setView( ( current ) =>
+			normalizePublicView(
+				mergeDataViewsChange(
+					normalizePublicView( current ),
+					isObject( next ) ? next : {}
+				)
+			)
+		);
+	}, [] );
+
+	return (
+		<ReadOnlyDataView
+			view={ safeView }
+			fieldDefs={ fieldDefs }
+			data={ data }
+			paginationInfo={ paginationInfo }
+			// The server already searched, filtered and cut the page.
+			isServerPaginated={ rowsInit?.mode === 'pages' }
+			isLoading={ isLoading }
+			onChangeView={ onChangeView }
+		/>
+	);
+}
+
+/**
+ * A saved view of a collection without its editing UI: the layout and,
+ * unless turned off, the page controls.
+ *
+ * @param {Object}   props
+ * @param {Object}   props.view              View from normalizePublicView().
+ * @param {Object[]} props.fieldDefs         Field definitions from the rows endpoint.
+ * @param {Object[]} props.data              Rows.
+ * @param {Object}   props.paginationInfo    Totals from the rows endpoint.
+ * @param {boolean}  props.isServerPaginated Whether `data` is already one page.
+ * @param {boolean}  props.isLoading         Whether rows are on their way.
+ * @param {Function} props.onChangeView      Called with DataViews' view changes.
+ * @param {boolean}  [props.showPagination]  Whether to show the page controls.
+ */
+export function ReadOnlyDataView( {
+	view: safeView,
+	fieldDefs,
+	data,
+	paginationInfo: serverPaginationInfo,
+	isServerPaginated,
+	isLoading,
+	onChangeView,
+	showPagination = true,
+} ) {
 	const fields = useMemo(
 		() => buildPublicFields( fieldDefs ),
 		[ fieldDefs ]
@@ -292,17 +339,6 @@ export default function PublicDataView( {
 		return normalized;
 	}, [ safeView, fields, fieldDefs ] );
 
-	const onChangeView = useCallback( ( next ) => {
-		setView( ( current ) =>
-			normalizePublicView(
-				mergeDataViewsChange(
-					normalizePublicView( current ),
-					isObject( next ) ? next : {}
-				)
-			)
-		);
-	}, [] );
-
 	const dataViewsView = useMemo(
 		() =>
 			adaptViewForDataViews( reconciledView, {
@@ -338,9 +374,9 @@ export default function PublicDataView( {
 		);
 	}
 
-	// Read-only: the public page shows the saved view, not an editable
-	// explorer. Render just the layout and pagination and skip the search,
-	// filter, and config toolbar.
+	// Read-only: show the saved view, not an editable explorer. Render just
+	// the layout and pagination and skip the search, filter, and config
+	// toolbar.
 	return (
 		<DataViews
 			data={ dataFiltered }
@@ -353,7 +389,7 @@ export default function PublicDataView( {
 			isLoading={ isLoading }
 		>
 			<DataViews.Layout />
-			<DataViews.Pagination />
+			{ showPagination && <DataViews.Pagination /> }
 		</DataViews>
 	);
 }

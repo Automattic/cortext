@@ -8,7 +8,13 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
-const INTRO = [ 'welcome', 'demo-content', 'create-document', 'wrap-up' ];
+const INTRO = [
+	'welcome',
+	'look',
+	'demo-content',
+	'create-document',
+	'wrap-up',
+];
 const CONTEXTUAL = [
 	'collection',
 	'properties',
@@ -117,7 +123,7 @@ test.describe( 'Guided tour', () => {
 		}
 	} );
 
-	test( 'welcomes a first visit with the settings to pick first', async () => {
+	test( 'welcomes a first visit, then offers a look and a mode', async () => {
 		await openApp( page, String( seededPage.id ) );
 
 		const welcome = step( page, 'Welcome aboard!' );
@@ -128,11 +134,16 @@ test.describe( 'Guided tour', () => {
 			welcome.getByRole( 'link', { name: /Share feedback on GitHub/ } )
 		).toBeVisible();
 		await expect( welcome ).toBeFocused();
+		await expect( welcome.getByRole( 'radio' ) ).toHaveCount( 0 );
 		await expect(
 			page.getByRole( 'button', { name: 'Got it' } )
 		).toHaveCount( 0 );
 
-		await welcome.getByRole( 'radio', { name: 'Dark' } ).click();
+		await welcome.getByRole( 'button', { name: 'Let’s go' } ).click();
+		const look = step( page, 'Make it yours' );
+		await expect( look ).toBeVisible();
+
+		await look.getByRole( 'radio', { name: 'Dark' } ).click();
 		await expect( page.locator( 'html' ) ).toHaveAttribute(
 			'data-cortext-scheme',
 			'dark'
@@ -141,17 +152,33 @@ test.describe( 'Guided tour', () => {
 		// The arrow keys pick a color scheme while it has the focus.
 		await page.keyboard.press( 'ArrowLeft' );
 		await expect(
-			welcome.getByRole( 'radio', { name: 'Light' } )
+			look.getByRole( 'radio', { name: 'Light' } )
 		).toBeChecked();
-		await expect( welcome ).toBeVisible();
+		await expect( look ).toBeVisible();
 
-		await welcome.getByRole( 'button', { name: 'Let’s go' } ).click();
+		await expect(
+			look.getByRole( 'radio', { name: 'Cortext' } )
+		).toBeChecked();
+		await look.getByText( 'Console', { exact: true } ).click();
+		await expect( page.locator( 'html' ) ).toHaveAttribute(
+			'data-cortext-interface',
+			'console'
+		);
+
+		// And move between looks.
+		await page.keyboard.press( 'ArrowRight' );
+		await expect(
+			look.getByRole( 'radio', { name: 'Gazette' } )
+		).toBeChecked();
+		await expect( look ).toBeVisible();
+
+		await look.getByRole( 'button', { name: 'Looks good' } ).click();
 		const create = step( page, 'Your first document' );
 		await expect( create ).toBeVisible();
 
 		await page.keyboard.press( 'ArrowLeft' );
-		await expect( welcome ).toBeVisible();
-		await welcome.getByRole( 'button', { name: 'Close this tip' } ).focus();
+		await expect( look ).toBeVisible();
+		await look.getByRole( 'button', { name: 'Close this tip' } ).focus();
 		await page.keyboard.press( 'ArrowRight' );
 		await expect( create ).toBeVisible();
 
@@ -192,7 +219,7 @@ test.describe( 'Guided tour', () => {
 		await openApp( page );
 		await saveTour( page, {
 			off: false,
-			done: [ 'welcome', 'demo-content' ],
+			done: [ 'welcome', 'look', 'demo-content' ],
 		} );
 		await openApp( page, String( seededPage.id ) );
 

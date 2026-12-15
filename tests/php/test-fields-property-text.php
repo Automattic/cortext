@@ -9,11 +9,14 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Editor\PropertyBindings;
 use Cortext\Fields\PropertyText;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Block;
@@ -175,17 +178,21 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		$this->assertSame( '155', $this->property_text()->for_row( $row_id, (string) $runtime_id ) );
 	}
 
-	public function test_hides_properties_of_private_collections_from_visitors(): void {
+	public function test_hides_private_rows_of_private_collections_from_visitors(): void {
 		$collection_id = $this->create_document( 'Diary', 'private' );
 		$field_id      = $this->add_field( $collection_id, 'Mood', 'text' );
-		$row_id        = $this->create_row( $collection_id, 'Monday' );
-		update_post_meta( $row_id, "field-{$field_id}", 'Calm' );
+		$private_id    = $this->create_row( $collection_id, 'Monday', 'private' );
+		$published_id  = $this->create_row( $collection_id, 'Tuesday' );
+		update_post_meta( $private_id, "field-{$field_id}", 'Calm' );
+		update_post_meta( $published_id, "field-{$field_id}", 'Glad' );
 
-		$this->assertSame( 'Calm', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+		$this->assertSame( 'Calm', $this->property_text()->for_row( $private_id, (string) $field_id ) );
 
 		wp_set_current_user( 0 );
 
-		$this->assertSame( '', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+		$this->assertSame( '', $this->property_text()->for_row( $private_id, (string) $field_id ) );
+		// Publishing the row published its values.
+		$this->assertSame( 'Glad', $this->property_text()->for_row( $published_id, (string) $field_id ) );
 	}
 
 	public function test_returns_nothing_for_pages(): void {
@@ -258,6 +265,213 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 			$this->assertNull( $bindings->get_value( array(), $block, 'content' ) );
 		} finally {
 			unregister_block_type( 'cortext-test/bound' );
+		}
+	}
+
+	public function test_properties_block_prints_visible_properties_in_detail_layout_order(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$author        = $this->add_field( $collection_id, 'Author', 'text' );
+		$year          = $this->add_field( $collection_id, 'Year', 'number' );
+		$hidden        = $this->add_field( $collection_id, 'Internal', 'text' );
+		$this->add_field( $collection_id, 'Empty', 'text' );
+		update_post_meta(
+			$collection_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => "field-{$year}",
+						'visible' => true,
+					),
+					array(
+						'field'   => "field-{$hidden}",
+						'visible' => false,
+					),
+					array(
+						'field'   => 'field-999999',
+						'visible' => true,
+					),
+				),
+			)
+		);
+		$row_id = $this->create_row( $collection_id, 'Earthsea' );
+		update_post_meta( $row_id, "field-{$author}", 'Le <b>Guin</b>' );
+		update_post_meta( $row_id, "field-{$year}", '1968' );
+		update_post_meta( $row_id, "field-{$hidden}", 'secret' );
+		wp_set_current_user( 0 );
+
+		$html = $this->render_properties_block( $row_id );
+
+		$this->assertStringStartsWith( '<div class="cortext-document-properties wp-block-cortext-document-properties">', $html );
+		$this->assertLessThan( strpos( $html, '<span>Author</span>' ), strpos( $html, '<span>Year</span>' ) );
+		$this->assertStringContainsString( 'Le &lt;b&gt;Guin&lt;/b&gt;</dd>', $html );
+		$this->assertStringNotContainsString( 'secret', $html );
+		$this->assertStringNotContainsString( 'Empty', $html );
+	}
+
+	public function test_properties_block_draws_each_property_with_its_type_icon(): void {
+		$collection_id = $this->create_collection( 'Tasks' );
+		$status        = $this->add_field(
+			$collection_id,
+			'Status',
+			'select',
+			array(
+				'status_groups' => '1',
+				'options'       => wp_json_encode(
+					array(
+						array(
+							'value' => 'done',
+							'label' => 'Done',
+							'group' => 'done',
+						),
+					)
+				),
+			)
+		);
+		$row_id        = $this->create_row( $collection_id, 'Ship it' );
+		update_post_meta( $row_id, "field-{$status}", 'done' );
+		wp_set_current_user( 0 );
+
+		$html = $this->render_properties_block( $row_id );
+		$this->assertStringContainsString( '<span class="cortext-field-type-icon" aria-hidden="true">' . $this->icons()['types']['status'] . '</span><span>Status</span>', $html );
+	}
+
+	public function test_properties_block_heads_each_trait_with_its_name_and_icon(): void {
+		$books = $this->create_collection( 'Books' );
+		update_post_meta( $books, Document::SINGULAR_NAME_META, 'Book' );
+		update_post_meta(
+			$books,
+			DocumentIdentity::META_KEY,
+			wp_json_encode(
+				array(
+					'type'  => 'emoji',
+					'value' => '📚',
+				),
+				JSON_UNESCAPED_UNICODE
+			)
+		);
+		$author  = $this->add_field( $books, 'Author', 'text' );
+		$classic = $this->create_collection( 'Classics' );
+		$era     = $this->add_field( $classic, 'Era', 'text' );
+		$row_id  = $this->create_row( $books, 'Earthsea' );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $classic ) ), TraitTaxonomy::TAXONOMY, true );
+		update_post_meta( $row_id, "field-{$author}", 'Le Guin' );
+		update_post_meta( $row_id, "field-{$era}", 'Modern' );
+		wp_set_current_user( 0 );
+		wp_dequeue_script( 'cortext-frontend' );
+
+		$html = $this->render_properties_block( $row_id );
+
+		$this->assertSame( 2, substr_count( $html, '<div class="cortext-property-group">' ) );
+		$this->assertStringContainsString( '📚</span></span><span class="cortext-property-group__title">Book</span>', $html );
+		// Without an icon of its own, a collection shows the collection glyph,
+		// drawn in place so the page loads no script for it.
+		$this->assertStringContainsString( $this->icons()['collection'], $html );
+		$this->assertFalse( wp_script_is( 'cortext-frontend', 'enqueued' ) );
+		$this->assertStringContainsString( '<span class="cortext-property-group__title">Classics</span>', $html );
+		$this->assertLessThan( strpos( $html, 'Modern' ), strpos( $html, 'Le Guin' ) );
+	}
+
+	public function test_properties_block_leaves_out_a_trait_with_no_values(): void {
+		$books   = $this->create_collection( 'Books' );
+		$author  = $this->add_field( $books, 'Author', 'text' );
+		$classic = $this->create_collection( 'Classics' );
+		$this->add_field( $classic, 'Era', 'text' );
+		$row_id = $this->create_row( $books, 'Earthsea' );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $classic ) ), TraitTaxonomy::TAXONOMY, true );
+		update_post_meta( $row_id, "field-{$author}", 'Le Guin' );
+		wp_set_current_user( 0 );
+
+		$html = $this->render_properties_block( $row_id );
+
+		$this->assertSame( 1, substr_count( $html, '<div class="cortext-property-group">' ) );
+		$this->assertStringNotContainsString( 'Classics', $html );
+	}
+
+	public function test_properties_block_prints_nothing_without_traits_or_values(): void {
+		$page_id = $this->create_document( 'Notes', 'publish' );
+		$this->assertSame( '', $this->render_properties_block( $page_id ) );
+
+		$collection_id = $this->create_collection( 'Books' );
+		$this->add_field( $collection_id, 'Author', 'text' );
+		$row_id = $this->create_row( $collection_id, 'Untitled' );
+		wp_set_current_user( 0 );
+
+		$this->assertSame( '', $this->render_properties_block( $row_id ) );
+	}
+
+	public function test_properties_block_shows_a_published_row_of_a_private_collection(): void {
+		$collection_id = $this->create_document( 'Diary', 'private' );
+		$field_id      = $this->add_field( $collection_id, 'Mood', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Monday' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Calm' );
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Calm</dd>', $this->render_properties_block( $row_id ) );
+	}
+
+	public function test_properties_block_keeps_private_relation_targets_out(): void {
+		[ $row_id ] = $this->create_row_with_authors( 'private' );
+		wp_set_current_user( 0 );
+
+		$this->assertStringNotContainsString( 'Herbert', $this->render_properties_block( $row_id ) );
+	}
+
+	public function test_properties_block_prints_a_row_outside_the_tree(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$field_id      = $this->add_field( $collection_id, 'Author', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Earthsea' );
+		DocumentPlacement::place_outside_tree( $row_id );
+		update_post_meta( $row_id, "field-{$field_id}", 'Le Guin' );
+		wp_set_current_user( 0 );
+
+		$this->assertStringContainsString( 'Le Guin</dd>', $this->render_properties_block( $row_id ) );
+	}
+
+	public function test_published_row_of_a_private_collection_shows_its_values_to_visitors(): void {
+		$collection_id = $this->create_document( 'Diary', 'private' );
+		$field_id      = $this->add_field( $collection_id, 'Mood', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Monday' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Calm' );
+		wp_set_current_user( 0 );
+
+		$this->assertSame( array( "field-{$field_id}" ), Document::rest_field_meta_keys( get_post( $row_id ), 'view' ) );
+		$this->assertSame( 'Calm', ( new RowsController() )->typed_values_for_row( get_post( $row_id ) )['fields'][ $field_id ] );
+
+		wp_update_post(
+			array(
+				'ID'          => $row_id,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->assertSame( array(), Document::rest_field_meta_keys( get_post( $row_id ), 'view' ) );
+		$this->assertNull( ( new RowsController() )->typed_values_for_row( get_post( $row_id ) ) );
+	}
+
+	private function icons(): array {
+		return json_decode( (string) file_get_contents( dirname( __DIR__, 2 ) . '/includes/Editor/document-properties-icons.json' ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture.
+	}
+
+	private function render_properties_block( int $post_id ): string {
+		( new DocumentPropertiesBlock() )->register_block();
+		try {
+			$block = new WP_Block(
+				array(
+					'blockName'    => DocumentPropertiesBlock::BLOCK_NAME,
+					'attrs'        => array(),
+					'innerBlocks'  => array(),
+					'innerHTML'    => '',
+					'innerContent' => array(),
+				),
+				array(
+					'postId'   => $post_id,
+					'postType' => Document::POST_TYPE,
+				)
+			);
+			return $block->render();
+		} finally {
+			unregister_block_type( DocumentPropertiesBlock::BLOCK_NAME );
 		}
 	}
 

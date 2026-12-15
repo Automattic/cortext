@@ -43,6 +43,7 @@ import {
 } from '@wordpress/interface';
 
 import CanvasOwnerInspector, {
+	useHasCanvasOwnerInspector,
 	useIsCanvasOwnerSelected,
 } from './CanvasOwnerInspector';
 import './DocumentInspectorSidebar.scss';
@@ -59,6 +60,7 @@ import {
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
+import useHoldUntil from '../hooks/useHoldUntil';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import { RevisionHistoryList } from './RevisionHistoryList';
@@ -770,6 +772,9 @@ export function PageActionsPanel( { postId } ) {
 	);
 }
 
+// The longest the panels under a collection's own wait for those to land.
+const OWNER_PANELS_WAIT_MS = 2000;
+
 // One inspector for every document. Each section shows when it applies:
 // Identity for all (plus the singular name on a collection), Traits and the
 // property controls for anything that isn't a collection, Kind of and the
@@ -786,6 +791,14 @@ export function DocumentInspectorContent( {
 	isDimmed,
 } ) {
 	const editedInfo = useDocumentEditedInfo( postId );
+	// The data view in the canvas brings a collection's own panels a moment
+	// after this mounts; the panels under them wait, so they don't get
+	// pushed down.
+	const hasOwnerPanels = useHasCanvasOwnerInspector();
+	const isAwaitingOwnerPanels = useHoldUntil(
+		! isCollection || hasOwnerPanels,
+		OWNER_PANELS_WAIT_MS
+	);
 	return (
 		<div className="cortext-document-inspector">
 			{ editedInfo ? (
@@ -830,12 +843,22 @@ export function DocumentInspectorContent( {
 					<CanvasOwnerInspector.Slot />
 				</InspectorFrame>
 			) }
-			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
-				<PageActionsPanel postId={ postId } />
-			</InspectorFrame>
-			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-				<BacklinksPanel documentId={ postId } />
-			</InspectorFrame>
+			<div
+				className={
+					'cortext-document-inspector__after-owner' +
+					( isAwaitingOwnerPanels ? ' is-awaiting' : '' )
+				}
+			>
+				<InspectorFrame
+					isLocked={ areActionsLocked }
+					isDimmed={ isDimmed }
+				>
+					<PageActionsPanel postId={ postId } />
+				</InspectorFrame>
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<BacklinksPanel documentId={ postId } />
+				</InspectorFrame>
+			</div>
 		</div>
 	);
 }

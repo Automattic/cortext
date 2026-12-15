@@ -76,6 +76,62 @@ final class Test_Admin_Screen extends BaseTestCase {
 		remove_action( 'wp_print_footer_scripts', 'wp_auth_check_html', 5 );
 	}
 
+	public function test_preloads_what_the_sidebar_asks_for_as_it_mounts(): void {
+		$paths = Screen::preload_paths();
+
+		foreach ( array( '/cortext/v1/favorites', '/cortext/v1/recents', '/cortext/v1/workspace-home', '/cortext/v1/sidebar-tree-preferences', '/wp/v2/types?context=view' ) as $path ) {
+			$this->assertContains( $path, $paths );
+		}
+		// The same query as buildSidebarTreeBranchPath( 0 ) in useSidebarTree.js.
+		$this->assertContains(
+			array(
+				'context'            => 'edit',
+				'parent'             => '0',
+				'page'               => '1',
+				'per_page'           => '20',
+				'status'             => array( 'draft', 'private', 'publish' ),
+				'cortext_in_tree'    => '1',
+				'cortext_tree_order' => '1',
+				'orderby'            => 'menu_order',
+				'order'              => 'asc',
+				'_fields'            => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen',
+			),
+			array_map( array( $this, 'query_of' ), $paths )
+		);
+		// The same query as COLLECTION_QUERY in collections.js.
+		$this->assertContains(
+			array(
+				'context'             => 'edit',
+				'per_page'            => '100',
+				'status'              => array( 'draft', 'private', 'publish' ),
+				'cortext_collections' => '1',
+				'_fields'             => 'id,parent,slug,title,meta,cortext_defines_trait,crtxt_trait',
+			),
+			array_map( array( $this, 'query_of' ), $paths )
+		);
+	}
+
+	public function test_prints_the_look_fonts_as_preloads(): void {
+		ob_start();
+		( new Screen() )->render_font_preloads();
+		$markup = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin="anonymous" />', $markup );
+		$this->assertStringContainsString( 'assets/fonts/inter-tight-latin-wght-normal.woff2"', $markup );
+		$this->assertSame( 2, substr_count( $markup, '<link rel="preload"' ) );
+	}
+
+	/**
+	 * The query of a REST path, parsed.
+	 *
+	 * @param string $path REST path.
+	 * @return array<string, mixed>
+	 */
+	private function query_of( string $path ): array {
+		wp_parse_str( (string) wp_parse_url( $path, PHP_URL_QUERY ), $query );
+		return $query;
+	}
+
 	public function test_add_body_class_passes_through_on_other_screens(): void {
 		set_current_screen( 'dashboard' );
 

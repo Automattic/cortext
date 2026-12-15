@@ -19,6 +19,8 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\DataView;
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
@@ -221,6 +223,16 @@ final class RowsController {
 							'type'    => 'string',
 							'default' => '',
 						),
+						// A view whose sort, grouping and filters apply, so a
+						// caller paints a collection in one request: the slug
+						// of one of the collection's saved views (`*`, which no
+						// slug can be, or an unknown slug picks the first, and
+						// the response carries the view), or a view's `sort`,
+						// `groupBy` and `filters`.
+						'view'         => array(
+							'type'    => array( 'string', 'object' ),
+							'default' => '',
+						),
 					),
 				),
 			)
@@ -317,6 +329,7 @@ final class RowsController {
 			: $field_ids;
 		$row_query           = new RowsFilterQuery();
 		$field_schema        = $row_query->field_schema_for( $collection_id );
+		$collection_view     = $this->apply_collection_view( $request, $collection_id, $field_schema );
 		$fields              = $this->field_definitions( $field_ids, $field_schema );
 
 		$calculation_requests = $this->validated_calculations(
@@ -356,6 +369,9 @@ final class RowsController {
 				'collection' => $this->collection_definition( $collection ),
 				'fields'     => $fields,
 			);
+			if ( null !== $collection_view ) {
+				$response['view'] = $collection_view;
+			}
 			if ( count( $calculation_requests ) > 0 ) {
 				$response['calculations'] = $this->calculate_rows(
 					array(),
@@ -536,6 +552,9 @@ final class RowsController {
 			'collection' => $this->collection_definition( $collection ),
 			'fields'     => $fields,
 		);
+		if ( null !== $collection_view ) {
+			$response['view'] = $collection_view;
+		}
 
 		if ( count( $calculation_requests ) > 0 ) {
 			$response['calculations'] = $this->calculations_for_scope(
@@ -574,6 +593,40 @@ final class RowsController {
 
 		$request->set_param( 'filters', $saved['filters'] );
 		return true;
+	}
+
+	/**
+	 * Swaps in the sort, grouping and filters of a view, as the editor would
+	 * send them. A sort or grouping the server can't run is left out.
+	 *
+	 * @param WP_REST_Request $request       Full request object.
+	 * @param int             $collection_id Collection post ID.
+	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
+	 * @return array{slug:string,title:string,view:array}|null The saved view asked for, or null.
+	 */
+	private function apply_collection_view( WP_REST_Request $request, int $collection_id, array $schema ): ?array {
+		$asked = $request->get_param( 'view' );
+		$entry = null;
+		if ( is_array( $asked ) ) {
+			$view = $asked;
+		} elseif ( '' !== (string) $asked ) {
+			$views = ViewConfig::for_collection( $collection_id )['view_list'];
+			$entry = $views[0];
+			foreach ( $views as $candidate ) {
+				if ( $candidate['slug'] === $asked ) {
+					$entry = $candidate;
+					break;
+				}
+			}
+			$view = $entry['view'];
+		} else {
+			return null;
+		}
+
+		$request->set_param( 'sort', DataView::server_order( $view['sort'] ?? null, $schema ) );
+		$request->set_param( 'group', DataView::server_order( $view['groupBy'] ?? null, $schema ) );
+		$request->set_param( 'filters', is_array( $view['filters'] ?? null ) ? $view['filters'] : array() );
+		return $entry;
 	}
 
 	/**
@@ -1950,17 +2003,16 @@ final class RowsController {
 			return $response;
 		}
 
-		$context     = $request instanceof WP_REST_Request ? (string) $request->get_param( 'context' ) : 'edit';
-		$collections = array_values(
+		$context          = $request instanceof WP_REST_Request ? (string) $request->get_param( 'context' ) : 'edit';
+		$shows_own_values = Document::shows_own_values( $post, $context );
+		$collections      = array_values(
 			array_filter(
 				( new Documents() )->find_visible_traits_for_document( $post ),
-				static fn( WP_Post $collection ): bool => Document::can_access_collection_fields(
-					$collection,
-					$context
-				)
+				static fn( WP_Post $collection ): bool => $shows_own_values
+					|| Document::can_access_collection_fields( $collection, $context )
 			)
 		);
-		$is_row      = count( $collections ) > 0;
+		$is_row           = count( $collections ) > 0;
 		// Every document shows who created and last edited it to the people who
 		// can edit it. Pages and collections have no fields to gate that on, so
 		// they only get the values in the `edit` context.
@@ -2637,8 +2689,11 @@ final class RowsController {
 	/**
 	 * Builds collection metadata for row response consumers.
 	 *
+	 * `detail_layout` is the order and visibility of the properties a row
+	 * shows on its page.
+	 *
 	 * @param WP_Post $collection Collection post.
-	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool}
+	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array}
 	 */
 	private function collection_definition( WP_Post $collection ): array {
 		$manual_order = new RowsManualOrder();
@@ -2649,6 +2704,9 @@ final class RowsController {
 				'rendered' => $collection->post_title,
 			),
 			'manual_order_seeded' => $manual_order->is_seeded( $collection->ID ),
+			'detail_layout'       => Document::sanitize_detail_layout(
+				get_post_meta( $collection->ID, 'cortext_detail_layout', true )
+			),
 		);
 	}
 

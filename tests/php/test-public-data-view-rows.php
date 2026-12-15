@@ -12,6 +12,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
+use Cortext\Collections\ViewConfig;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -191,6 +192,174 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( 'cortext_invalid_saved_view', $response->as_error()->get_error_code() );
 	}
 
+	public function test_rows_endpoint_applies_a_saved_view_and_sends_it_along(): void {
+		$filters = array(
+			array(
+				'field'    => 'field-' . $this->field_id,
+				'operator' => 'contains',
+				'value'    => 'visible',
+			),
+		);
+		ViewConfig::save(
+			$this->collection_id,
+			ViewConfig::normalize(
+				array(
+					'view_list' => array(
+						array(
+							'slug'  => 'default',
+							'title' => 'Table',
+							'view'  => array( 'type' => 'table' ),
+						),
+						array(
+							'slug'  => 'latest',
+							'title' => 'Latest',
+							'view'  => array(
+								'type'    => 'grid',
+								'sort'    => array(
+									'field'     => 'title',
+									'direction' => 'desc',
+								),
+								'filters' => $filters,
+							),
+						),
+					),
+				),
+				false
+			)
+		);
+
+		list( $response, $seen ) = $this->query_rows_seeing_order(
+			array(
+				'context' => 'view',
+				'view'    => 'latest',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'sort'    => array(
+					'field'     => 'title',
+					'direction' => 'desc',
+				),
+				'group'   => null,
+				'filters' => $filters,
+			),
+			$seen
+		);
+		$this->assertSame( 'latest', $response->get_data()['view']['slug'] );
+		$this->assertSame( 'grid', $response->get_data()['view']['view']['type'] );
+
+		// A slug that names no view gets the first.
+		$response = $this->query_rows(
+			array(
+				'context' => 'view',
+				'view'    => 'gone',
+			)
+		);
+		$this->assertSame( 'default', $response->get_data()['view']['slug'] );
+	}
+
+	public function test_rows_endpoint_opens_the_first_view_when_asked_for_any(): void {
+		ViewConfig::save(
+			$this->collection_id,
+			ViewConfig::normalize(
+				array(
+					'view_list' => array(
+						array(
+							'slug'  => 'view-2',
+							'title' => 'Board',
+							'view'  => array( 'type' => 'grid' ),
+						),
+						array(
+							'slug'  => 'default',
+							'title' => 'Table',
+							'view'  => array( 'type' => 'table' ),
+						),
+					),
+				),
+				false
+			)
+		);
+
+		$response = $this->query_rows(
+			array(
+				'context' => 'view',
+				'view'    => '*',
+			)
+		);
+
+		$this->assertSame( 'view-2', $response->get_data()['view']['slug'] );
+	}
+
+	public function test_rows_endpoint_applies_a_view_it_is_sent_leaving_out_an_order_it_cannot_run(): void {
+		list( $response, $seen ) = $this->query_rows_seeing_order(
+			array(
+				'context' => 'view',
+				'view'    => array(
+					'sort'    => array(
+						'field'     => 'field-999',
+						'direction' => 'desc',
+					),
+					'groupBy' => array(
+						'field'     => 'title',
+						'direction' => 'asc',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'sort'    => null,
+				'group'   => array(
+					'field'     => 'title',
+					'direction' => 'asc',
+				),
+				'filters' => array(),
+			),
+			$seen
+		);
+		$this->assertArrayNotHasKey( 'view', $response->get_data() );
+	}
+
+	public function test_rows_endpoint_sends_how_row_pages_lay_out_properties(): void {
+		update_post_meta(
+			$this->collection_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $this->field_id,
+						'visible' => false,
+					),
+				),
+			)
+		);
+
+		$response = $this->query_rows( array( 'context' => 'view' ) );
+
+		$this->assertSame(
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $this->field_id,
+						'visible' => false,
+					),
+				),
+			),
+			$response->get_data()['collection']['detail_layout']
+		);
+	}
+
+	public function test_rows_endpoint_without_a_view_sends_none(): void {
+		$response = $this->query_rows( array( 'context' => 'view' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( 'view', $response->get_data() );
+	}
+
 	public function test_public_rows_can_be_cached_for_logged_out_visitors_only(): void {
 		$anonymous = $this->query_rows( array( 'context' => 'view' ) );
 		$this->assertSame(
@@ -352,6 +521,28 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		);
 		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
 		return json_decode( $matches[1], true )['views'][0];
+	}
+
+	/**
+	 * Queries rows, catching the order and filters the endpoint ran with.
+	 *
+	 * @param array $params Request params.
+	 * @return array{0:\WP_REST_Response,1:array|null}
+	 */
+	private function query_rows_seeing_order( array $params ): array {
+		$seen    = null;
+		$capture = static function ( $response, $handler, WP_REST_Request $request ) use ( &$seen ) {
+			$seen = array(
+				'sort'    => $request->get_param( 'sort' ),
+				'group'   => $request->get_param( 'group' ),
+				'filters' => $request->get_param( 'filters' ),
+			);
+			return $response;
+		};
+		add_filter( 'rest_request_after_callbacks', $capture, 10, 3 );
+		$response = $this->query_rows( $params );
+		remove_filter( 'rest_request_after_callbacks', $capture, 10 );
+		return array( $response, $seen );
 	}
 
 	private function query_rows( array $params ): \WP_REST_Response {

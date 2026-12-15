@@ -69,24 +69,29 @@ final class DocumentsController {
 					'callback'            => array( $this, 'get_documents' ),
 					'permission_callback' => array( $this, 'can_read' ),
 					'args'                => array(
-						'search'   => array(
+						'search'         => array(
 							'type'    => 'string',
 							'default' => '',
 						),
-						'status'   => array(
+						'status'         => array(
 							'type'    => 'string',
 							'default' => '',
 							'enum'    => array( '', Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ),
 						),
-						'page'     => array(
+						'page'           => array(
 							'type'    => 'integer',
 							'default' => 1,
 							'minimum' => 1,
 						),
-						'per_page' => array(
+						'per_page'       => array(
 							'type'              => 'integer',
 							'default'           => 20,
 							'validate_callback' => static fn( $value ) => (int) $value >= 1 && (int) $value <= 100,
+						),
+						// The tables each document shows, for previews.
+						'include_tables' => array(
+							'type'    => 'boolean',
+							'default' => false,
 						),
 					),
 				),
@@ -334,6 +339,7 @@ final class DocumentsController {
 				'page'            => (int) $request->get_param( 'page' ),
 				'per_page'        => (int) $request->get_param( 'per_page' ),
 				'include_excerpt' => ! in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true ),
+				'include_tables'  => (bool) $request->get_param( 'include_tables' ),
 			)
 		);
 

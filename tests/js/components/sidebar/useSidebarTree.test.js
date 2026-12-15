@@ -109,6 +109,28 @@ describe( 'buildSidebarTreeBranchPath', () => {
 			'cortext_has_tree_children'
 		);
 	} );
+
+	// The page preloads this exact query (test-admin-screen.php checks the
+	// same values on the PHP side).
+	it( 'asks for the root branch as the page preloads it', () => {
+		const url = parsedPath( buildSidebarTreeBranchPath( 0 ) );
+
+		expect( Object.fromEntries( url.searchParams ) ).toEqual( {
+			context: 'edit',
+			parent: '0',
+			page: '1',
+			per_page: '20',
+			'status[0]': 'draft',
+			'status[1]': 'private',
+			'status[2]': 'publish',
+			cortext_in_tree: '1',
+			cortext_tree_order: '1',
+			orderby: 'menu_order',
+			order: 'asc',
+			_fields:
+				'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen',
+		} );
+	} );
 } );
 
 describe( 'overlaySidebarTreeRecord', () => {
@@ -349,6 +371,207 @@ describe( 'useSidebarTree', () => {
 		);
 
 		expect( result.current.expandedIds.has( 1 ) ).toBe( true );
+	} );
+
+	it( 'reopens saved branches without asking for the root again', async () => {
+		mockTreeRequests( {
+			preferences: [ 1 ],
+			records: { 1: makeRecord( 1 ) },
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+				'1:1': {
+					records: [ makeRecord( 2, 1, 'Child' ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useSidebarTree( {
+				selectedId: null,
+				selectedCollectionId: null,
+			} )
+		);
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		const paths = apiFetch.mock.calls.map( ( [ request ] ) =>
+			parsedPath( request.path )
+		);
+		expect(
+			paths.filter( ( url ) => url.searchParams.get( 'parent' ) === '0' )
+		).toHaveLength( 1 );
+		expect(
+			paths.filter( ( url ) =>
+				/^\/wp\/v2\/crtxt_documents\/\d+$/.test( url.pathname )
+			)
+		).toHaveLength( 0 );
+	} );
+
+	it( 'asks once for a record that reopened branches share', async () => {
+		mockTreeRequests( {
+			preferences: [ 2, 3 ],
+			records: {
+				2: makeRecord( 2, 1, 'Child' ),
+				3: makeRecord( 3, 2, 'Grandchild' ),
+			},
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useSidebarTree( { selectedId: null, selectedCollectionId: null } )
+		);
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		const recordRequests = () =>
+			apiFetch.mock.calls.filter(
+				( [ request ] ) =>
+					parsedPath( request.path ).pathname ===
+					'/wp/v2/crtxt_documents/2'
+			);
+		expect( recordRequests() ).toHaveLength( 1 );
+
+		// Once the branches are back, a reveal reads the record fresh.
+		await act( async () => {
+			window.dispatchEvent(
+				new CustomEvent( SIDEBAR_TREE_CHANGED_EVENT, {
+					detail: { revealId: 2 },
+				} )
+			);
+		} );
+		await waitFor( () => expect( recordRequests() ).toHaveLength( 2 ) );
+	} );
+
+	it( 'keeps resolving until the reopened branches are back', async () => {
+		mockTreeRequests( {
+			preferences: [ 1 ],
+			records: { 1: makeRecord( 1 ) },
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+		const mockTree = apiFetch.getMockImplementation();
+		let releaseBranch;
+		apiFetch.mockImplementation( ( request ) =>
+			parsedPath( request.path ).searchParams.get( 'parent' ) === '1'
+				? new Promise( ( resolve ) => {
+						releaseBranch = () =>
+							resolve(
+								responsePage(
+									[ makeRecord( 2, 1, 'Child' ) ],
+									1,
+									1
+								)
+							);
+				  } )
+				: mockTree( request )
+		);
+
+		const { result } = renderHook( () =>
+			useSidebarTree( {
+				selectedId: null,
+				selectedCollectionId: null,
+			} )
+		);
+
+		await waitFor( () => expect( releaseBranch ).toBeDefined() );
+		expect( result.current.tree ).toHaveLength( 1 );
+		expect( result.current.isResolvingPages ).toBe( true );
+
+		await act( async () => releaseBranch() );
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		expect( result.current.tree[ 0 ].children[ 0 ].page.id ).toBe( 2 );
+	} );
+
+	it( 'finds a top-level open document in the root branch, without asking for it', async () => {
+		mockTreeRequests( {
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useSidebarTree( { selectedId: 1, selectedCollectionId: null } )
+		);
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		expect(
+			apiFetch.mock.calls.filter( ( [ request ] ) =>
+				/^\/wp\/v2\/crtxt_documents\/\d+$/.test(
+					parsedPath( request.path ).pathname
+				)
+			)
+		).toHaveLength( 0 );
+	} );
+
+	it( 'keeps resolving until the way down to the open document is back', async () => {
+		mockTreeRequests( {
+			records: { 1: makeRecord( 1 ), 2: makeRecord( 2, 1, 'Child' ) },
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+		const mockTree = apiFetch.getMockImplementation();
+		let releaseBranch;
+		apiFetch.mockImplementation( ( request ) =>
+			parsedPath( request.path ).searchParams.get( 'parent' ) === '1'
+				? new Promise( ( resolve ) => {
+						releaseBranch = () =>
+							resolve(
+								responsePage(
+									[ makeRecord( 2, 1, 'Child' ) ],
+									1,
+									1
+								)
+							);
+				  } )
+				: mockTree( request )
+		);
+
+		const { result } = renderHook( () =>
+			useSidebarTree( { selectedId: 2, selectedCollectionId: null } )
+		);
+
+		await waitFor( () => expect( releaseBranch ).toBeDefined() );
+		expect( result.current.isResolvingPages ).toBe( true );
+
+		await act( async () => releaseBranch() );
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		expect( result.current.tree[ 0 ].children[ 0 ].page.id ).toBe( 2 );
 	} );
 
 	it( 'removes saved descendants when a parent branch is collapsed', async () => {

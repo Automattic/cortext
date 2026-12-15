@@ -450,6 +450,17 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 				),
 				'field-16',
 			),
+			'numbers by value'   => array(
+				array(
+					'type'        => 'number',
+					'property_id' => 'hr',
+					'group_by'    => 'unique',
+					'range_start' => 0,
+					'range_end'   => 1000,
+					'range_size'  => 100,
+				),
+				'field-14',
+			),
 		);
 	}
 
@@ -459,9 +470,11 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 	 *
 	 * @dataProvider gathering_groupings
 	 *
-	 * @param array $group_by Notion grouping.
+	 * @param array  $group_by Notion grouping.
+	 * @param string $detail   The way of grouping the note names, or ''
+	 *                         when Cortext can't group by the property.
 	 */
-	public function test_a_grouping_cortext_cant_do_is_noted( array $group_by ): void {
+	public function test_a_grouping_cortext_cant_do_is_noted( array $group_by, string $detail ): void {
 		$result = $this->translate(
 			array(
 				'name'          => 'Grouped',
@@ -475,6 +488,7 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 
 		$this->assertNull( $result['view']['groupBy'] );
 		$this->assertSame( array( 'view_group' ), array_column( $result['notes'], 'reason' ) );
+		$this->assertSame( $detail, $result['notes'][0]['detail'] ?? '' );
 	}
 
 	public static function gathering_groupings(): array {
@@ -484,28 +498,72 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 					'property_id' => 'st%3Fx',
 					'group_by'    => 'group',
 				),
+				'group',
+			),
+			'a date by week'           => array(
+				array(
+					'type'        => 'date',
+					'property_id' => 'du',
+					'group_by'    => 'week',
+				),
+				'week',
 			),
 			'a date by month'          => array(
 				array(
+					'type'        => 'date',
 					'property_id' => 'du',
 					'group_by'    => 'month',
 				),
+				'month',
+			),
+			'a date relative to today' => array(
+				array(
+					'type'        => 'date',
+					'property_id' => 'du',
+					'group_by'    => 'relative',
+				),
+				'relative',
 			),
 			'numbers by range'         => array(
 				array(
+					'type'        => 'number',
 					'property_id' => 'hr',
+					'group_by'    => 'range',
+					'range_start' => 0,
+					'range_end'   => 1000,
 					'range_size'  => 10,
 				),
+				'range',
 			),
 			'text by its first letter' => array(
 				array(
 					'property_id' => 'nt',
 					'group_by'    => 'alphabet_prefix',
 				),
+				'alphabet_prefix',
 			),
-			'tags'                     => array( array( 'property_id' => 'tg' ) ),
-			'people'                   => array( array( 'property_id' => 'ow' ) ),
+			'tags'                     => array( array( 'property_id' => 'tg' ), '' ),
+			'people'                   => array( array( 'property_id' => 'ow' ), '' ),
 		);
+	}
+
+	public function test_a_subgrouping_under_a_grouping_cortext_cant_do_is_noted_too(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'table',
+				'configuration' => array(
+					'type'         => 'table',
+					'group_by'     => array(
+						'type'        => 'date',
+						'property_id' => 'du',
+						'group_by'    => 'week',
+					),
+					'sub_group_by' => array( 'property_id' => 'dn' ),
+				),
+			)
+		);
+
+		$this->assertSame( array( 'view_group', 'view_subgroup' ), array_column( $result['notes'], 'reason' ) );
 	}
 
 	public function test_a_subgrouping_on_a_board_is_noted(): void {

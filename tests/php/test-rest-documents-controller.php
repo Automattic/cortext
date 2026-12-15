@@ -122,6 +122,32 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertNotContains( $unrelated, $ids );
 	}
 
+	public function test_search_lists_tables_only_when_asked(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'projects', 'Projects' );
+		$page_id       = $this->create_page(
+			array(
+				'post_title'   => 'Quarterly report',
+				'post_content' => '<!-- wp:cortext/data-view {"collectionId":' . $collection_id . '} /-->',
+			)
+		);
+
+		$with    = array_column(
+			$this->query(
+				array(
+					'search'         => 'quarterly',
+					'include_tables' => true,
+				)
+			)->get_data()['documents'],
+			null,
+			'id'
+		);
+		$without = array_column( $this->query( array( 'search' => 'quarterly' ) )->get_data()['documents'], null, 'id' );
+
+		$this->assertSame( array( array( 'collectionId' => $collection_id ) ), $with[ $page_id ]['tables'] );
+		$this->assertArrayNotHasKey( 'tables', $without[ $page_id ] );
+	}
+
 	public function test_search_leaves_out_archived_and_trashed_documents(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$live     = $this->create_page( array( 'post_title' => 'Roadmap live' ) );

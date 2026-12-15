@@ -32,6 +32,9 @@ import {
 
 import './Sidebar.scss';
 
+// The longest the sections wait for each other before showing.
+const SECTIONS_WAIT_MS = 1000;
+
 // Sidebar toggle: panel outline with a vertical accent on
 // the left side. Same icon for both states; the aria-label tells the
 // user what the toggle will do.
@@ -99,12 +102,15 @@ import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import { useFavorites } from '../hooks/useFavorites';
+import { useRecents } from '../hooks/useRecents';
+import useHoldUntil from '../hooks/useHoldUntil';
 import useSidebarSections from '../hooks/useSidebarSections';
 import useArchivedDocuments from '../hooks/useArchivedDocuments';
 import useTrashedDocuments from '../hooks/useTrashedDocuments';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	DocumentsProvider,
+	documentTitle,
 	favoriteIdentForRecord,
 	favoriteKey,
 	favoriteKeyForRecord,
@@ -225,6 +231,15 @@ export default function Sidebar( {
 		( fallbackHomePage ? computeDocumentUri( fallbackHomePage ) : null );
 	const isResolvingHomePath =
 		isResolvingHome || ( ! home?.path && isResolvingPages );
+	const { isResolving: isResolvingRecents } = useRecents();
+	// Recents, Favorites and Documents fill in from separate requests, and
+	// each one that lands pushes the sections under it down. Hold them
+	// until all three are in, then show them together, once; past the cap,
+	// each shows its own loading state instead.
+	const areSectionsLoading = useHoldUntil(
+		! isResolvingRecents && ! isResolvingFavorites && ! isResolvingPages,
+		SECTIONS_WAIT_MS
+	);
 	const showPagesSkeleton = useDelayedFlag(
 		isResolvingPages && pages.length === 0,
 		120,
@@ -284,6 +299,8 @@ export default function Sidebar( {
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
+	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
+		useState( false );
 	const {
 		isFavorite,
 		toggle: toggleFavorite,
@@ -319,6 +336,7 @@ export default function Sidebar( {
 			onToggleCollapsed?.();
 		}
 		let previewUri = routeUri;
+		setIsAppearanceFromSettings( isSettingsMode );
 		if ( isSettingsMode ) {
 			previewUri = settingsReturnUri ?? '';
 			setSettingsReturnUri( null );
@@ -330,6 +348,7 @@ export default function Sidebar( {
 		}
 		updateAppearanceState( {
 			isOpen: true,
+			asPublished: false,
 			previewTarget: previewUri ? 'page' : 'sample',
 		} );
 	}, [
@@ -340,6 +359,14 @@ export default function Sidebar( {
 		routeUri,
 		settingsReturnUri,
 	] );
+	// Back from Appearance goes where it was opened from. Settings opens
+	// again over the page that was previewed, its own way back.
+	const leaveAppearance = useCallback( () => {
+		closeAppearance();
+		if ( isAppearanceFromSettings ) {
+			openSettings();
+		}
+	}, [ isAppearanceFromSettings, openSettings ] );
 	// Back returns to where the first lifecycle view was opened from, even
 	// after switching from Trash to Archived or the other way around.
 	const openLifecycle = useCallback(
@@ -485,11 +512,11 @@ export default function Sidebar( {
 		}
 	}, [ collapsed, isAppearanceOpen ] );
 
-	// Escape leaves Appearance, Settings, Trash or Archived, the views that
-	// take over the sidebar.
+	// Escape goes back from Appearance, Settings, Trash or Archived, the
+	// views that take over the sidebar.
 	let closeOverlayMode = null;
 	if ( isAppearanceOpen ) {
-		closeOverlayMode = closeAppearance;
+		closeOverlayMode = leaveAppearance;
 	} else if ( isSettingsMode ) {
 		closeOverlayMode = closeSettings;
 	} else if ( lifecycleState ) {
@@ -852,7 +879,13 @@ export default function Sidebar( {
 					</div>
 					{ ! collapsed && (
 						<DocumentsProvider { ...documentsHandlers }>
-							<div className="cortext-sidebar__content">
+							<div
+								className={
+									'cortext-sidebar__content' +
+									( areSectionsLoading ? ' is-loading' : '' )
+								}
+								aria-busy={ areSectionsLoading || undefined }
+							>
 								{ favoritesError ? (
 									<Notice
 										status="error"
@@ -1168,11 +1201,7 @@ export default function Sidebar( {
 									<DragOverlay>
 										{ draggedPage ? (
 											<div className="cortext-sidebar__drag-preview">
-												{ draggedPage.title?.rendered?.trim() ||
-													__(
-														'(untitled)',
-														'cortext'
-													) }
+												{ documentTitle( draggedPage ) }
 											</div>
 										) : null }
 									</DragOverlay>
@@ -1261,7 +1290,7 @@ export default function Sidebar( {
 					{ ...( isAppearanceOpen ? {} : { inert: '' } ) }
 				>
 					{ isAppearanceOpen && (
-						<AppearanceSidebar onBack={ closeAppearance } />
+						<AppearanceSidebar onBack={ leaveAppearance } />
 					) }
 				</div>
 				<div

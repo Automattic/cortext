@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
@@ -152,12 +158,14 @@ jest.mock( '@wordpress/interface', () => {
 } );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
+let mockHasOwnerPanels = false;
 jest.mock( '../../../src/components/CanvasOwnerInspector', () => {
 	const CanvasOwnerInspector = () => null;
 	CanvasOwnerInspector.Slot = () => null;
 	return {
 		__esModule: true,
 		default: CanvasOwnerInspector,
+		useHasCanvasOwnerInspector: () => mockHasOwnerPanels,
 		useIsCanvasOwnerSelected: () => false,
 	};
 } );
@@ -619,6 +627,61 @@ describe( 'DocumentInspectorContent', () => {
 		renderContent();
 
 		expect( screen.getByText( 'Created by Grace' ) ).toBeInTheDocument();
+	} );
+
+	it( 'holds the panels under a collection’s own until those land', () => {
+		mockHasOwnerPanels = false;
+		const { container, rerender } = renderContent( {
+			isCollection: true,
+		} );
+		const afterOwner = container.querySelector(
+			'.cortext-document-inspector__after-owner'
+		);
+
+		expect( afterOwner ).toHaveClass( 'is-awaiting' );
+
+		mockHasOwnerPanels = true;
+		rerender(
+			<DocumentInspectorContent
+				postId={ 7 }
+				postType="crtxt_document"
+				isCollection
+				isLocked={ false }
+				areActionsLocked={ false }
+				isReadOnlyDocument={ false }
+				isDimmed={ false }
+			/>
+		);
+
+		expect( afterOwner ).not.toHaveClass( 'is-awaiting' );
+		mockHasOwnerPanels = false;
+	} );
+
+	it( 'shows the panels under a collection’s own if those never land', () => {
+		jest.useFakeTimers();
+		mockHasOwnerPanels = false;
+		const { container } = renderContent( { isCollection: true } );
+
+		act( () => {
+			jest.advanceTimersByTime( 2000 );
+		} );
+
+		expect(
+			container.querySelector(
+				'.cortext-document-inspector__after-owner'
+			)
+		).not.toHaveClass( 'is-awaiting' );
+		jest.useRealTimers();
+	} );
+
+	it( 'never holds a document’s panels', () => {
+		const { container } = renderContent();
+
+		expect(
+			container.querySelector(
+				'.cortext-document-inspector__after-owner'
+			)
+		).not.toHaveClass( 'is-awaiting' );
 	} );
 
 	it( 'leaves identity out of a read-only document', () => {

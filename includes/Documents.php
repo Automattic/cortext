@@ -21,6 +21,7 @@ namespace Cortext;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\DataView;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Documents\MembershipReconciler;
 use Cortext\Relations;
@@ -49,7 +50,10 @@ final class Documents {
 
 	public const DEFAULT_STATUSES  = array( 'publish', 'draft', 'private' );
 	private const DEFAULT_PER_PAGE = 20;
-	private const MAX_PER_PAGE     = 100;
+
+	// The command palette previews at most this many tables per document.
+	private const MAX_PREVIEW_TABLES = 2;
+	private const MAX_PER_PAGE       = 100;
 
 	/**
 	 * Documents brought into the collections theirs is a kind of per call to
@@ -305,6 +309,7 @@ final class Documents {
 	 *   - `page`   (int):    1-based page number.
 	 *   - `per_page` (int):  page size, clamped to MAX_PER_PAGE.
 	 *   - `include_excerpt` (bool): include excerpt in formatted documents.
+	 *   - `include_tables` (bool): include the tables each document shows.
 	 *
 	 * @param array<string,mixed> $args
 	 * @return array{documents: array<int,array<string,mixed>>, total: int}
@@ -413,6 +418,7 @@ final class Documents {
 
 		$opts      = array(
 			'include_excerpt'      => ! empty( $args['include_excerpt'] ),
+			'include_tables'       => ! empty( $args['include_tables'] ),
 			'include_trash_meta'   => $is_trash,
 			'include_archive_meta' => $is_archived,
 		);
@@ -519,6 +525,13 @@ final class Documents {
 
 		if ( ! empty( $opts['include_excerpt'] ) ) {
 			$document['excerpt'] = $this->build_excerpt( $post );
+		}
+
+		if ( ! empty( $opts['include_tables'] ) ) {
+			$tables = $this->preview_tables( $post );
+			if ( count( $tables ) > 0 ) {
+				$document['tables'] = $tables;
+			}
 		}
 
 		$icon = (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
@@ -1068,7 +1081,8 @@ final class Documents {
 	 * @param array $opts {
 	 *     Optional. Validation options.
 	 *
-	 *     @type bool $require_edit Enforce `edit_post` capability. Defaults to true.
+	 *     @type bool $require_edit   Enforce `edit_post` capability. Defaults to true.
+	 *     @type bool $include_tables Include the tables the document shows.
 	 * }
 	 * @return array<string,mixed>|WP_Error
 	 */
@@ -1097,7 +1111,10 @@ final class Documents {
 			if ( $row_check instanceof WP_Error ) {
 				return $row_check;
 			}
-			$document = $this->format_document( $post );
+			$document = $this->format_document(
+				$post,
+				array( 'include_tables' => ! empty( $opts['include_tables'] ) )
+			);
 			return $document ?? $this->target_not_found_error();
 		}
 
@@ -1114,6 +1131,13 @@ final class Documents {
 		$icon = (string) get_post_meta( $id, DocumentIdentity::META_KEY, true );
 		if ( '' !== $icon ) {
 			$target['icon'] = $icon;
+		}
+
+		if ( ! empty( $opts['include_tables'] ) ) {
+			$tables = $this->preview_tables( $post );
+			if ( count( $tables ) > 0 ) {
+				$target['tables'] = $tables;
+			}
 		}
 
 		return $target;
@@ -1191,6 +1215,43 @@ final class Documents {
 	private function post_title( WP_Post $post ): string {
 		$title = trim( $post->post_title );
 		return '' === $title ? __( '(untitled)', 'cortext' ) : $title;
+	}
+
+	/**
+	 * The tables a document shows at its top level, so the command palette
+	 * can ask for their rows before the content arrives: each one's
+	 * collection and, for a collection shown on another document, the views
+	 * its block keeps. A collection's own table keeps its views with the
+	 * collection.
+	 *
+	 * @param WP_Post $post Document post.
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function preview_tables( WP_Post $post ): array {
+		if ( ! has_block( DataView::BLOCK_NAME, $post ) ) {
+			return array();
+		}
+
+		$tables = array();
+		foreach ( parse_blocks( $post->post_content ) as $block ) {
+			$collection_id = (int) ( $block['attrs']['collectionId'] ?? 0 );
+			if ( DataView::BLOCK_NAME !== $block['blockName'] || $collection_id < 1 ) {
+				continue;
+			}
+
+			$table = array( 'collectionId' => $collection_id );
+			if ( $collection_id !== $post->ID ) {
+				$table += array_intersect_key(
+					$block['attrs'],
+					array_flip( array( 'view_list', 'default_view', 'default_layouts', 'view' ) )
+				);
+			}
+			$tables[] = $table;
+			if ( count( $tables ) === self::MAX_PREVIEW_TABLES ) {
+				break;
+			}
+		}
+		return $tables;
 	}
 
 	/**

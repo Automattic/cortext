@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Block\DataView;
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -4029,7 +4031,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '{"mode":"value","value":"Not started"}', get_post_meta( $field_id, 'default_value', true ) );
 	}
 
-	public function test_the_first_view_of_the_database_shapes_the_collection(): void {
+	public function test_every_view_of_the_database_comes_in_as_a_named_view(): void {
 		$this->install_database_slashing();
 		$this->with_formulas = true;
 		$this->query_pages   = 1;
@@ -4133,19 +4135,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertSame( 25, $view['perPage'] );
 
-		$view_notes = array_values( array_filter( $done['notes'], static fn( array $note ): bool => str_starts_with( $note['reason'], 'view_' ) ) );
-		$this->assertSame(
-			array(
-				array(
-					'collection_id' => $tasks,
-					'collection'    => 'Tasks',
-					'property'      => 'Board',
-					'type'          => 'board',
-					'reason'        => 'view_not_imported',
-				),
-			),
-			$view_notes
-		);
+		$views = self::stored_views( $tasks );
+		$this->assertSame( array( 'main', 'board' ), array_column( $views, 'slug' ), 'In Notion\'s order, the first one opening.' );
+		$this->assertSame( array( 'Main', 'Board' ), array_column( $views, 'title' ) );
+		$this->assertSame( 'table', $views[1]['view']['type'], 'A board with no grouping is a table.' );
+		$this->assertSame( array(), array_filter( $done['notes'], static fn( array $note ): bool => str_starts_with( $note['reason'], 'view_' ) ) );
 		$this->assertContains( 'https://api.notion.com/v1/views?database_id=db-views&page_size=100&start_cursor=2', $this->requests );
 		$this->assertStringNotContainsString( 'Board', (string) wp_json_encode( $this->job_report( $started['job_id'] ) ), 'Views aren\'t counted as properties left out.' );
 	}
@@ -4259,6 +4253,145 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertNull( self::stored_view( $tasks ) );
 	}
 
+	public function test_a_reimport_updates_the_views_nobody_changed_in_cortext(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::table_view( 'v-all', 'All' ), self::board_view(), self::table_view( 'v-old', 'Old' ), self::table_view( 'v-kept', 'Kept' ), self::table_view( 'v-gone', 'Gone' ) );
+		$tasks             = $this->import_all()['document_id'];
+		$this->assertSame( array( 'all', 'board', 'old', 'kept', 'gone' ), array_column( self::stored_views( $tasks ), 'slug' ) );
+
+		// In Cortext: the board regrouped, Kept renamed, Gone deleted and a
+		// view of its own added.
+		$config                                 = ViewConfig::saved( $tasks );
+		$config['view_list'][1]['view']['sort'] = array(
+			'field'     => 'title',
+			'direction' => 'desc',
+		);
+		$config['view_list'][3]['title']        = 'Mine now';
+		$config['view_list'][4]                 = array(
+			'slug'  => 'own',
+			'title' => 'Own',
+			'view'  => array( 'type' => 'list' ),
+		);
+		ViewConfig::save( $tasks, $config );
+
+		// In Notion: All renamed and sorted, Old and Kept deleted, Gone and
+		// the board left as they were, and a view added.
+		$this->views = array(
+			array(
+				'name'  => 'Everything',
+				'sorts' => array(
+					array(
+						'property'  => 'Hours',
+						'direction' => 'ascending',
+					),
+				),
+			) + self::table_view( 'v-all', 'All' ),
+			self::board_view(),
+			self::table_view( 'v-gone', 'Gone' ),
+			self::table_view( 'v-new', 'New' ),
+		);
+		$this->import_all();
+
+		$views = self::stored_views( $tasks );
+		$this->assertSame( array( 'all', 'board', 'kept', 'own', 'new' ), array_column( $views, 'slug' ), 'Old goes with Notion; Gone stays deleted; New comes last.' );
+		$this->assertSame( array( 'Everything', 'Board', 'Mine now', 'Own', 'New' ), array_column( $views, 'title' ) );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Hours' ), $views[0]['view']['sort']['field'] );
+		$this->assertSame( 'title', $views[1]['view']['sort']['field'], 'A view changed in Cortext stays as it is.' );
+
+		// Kept, renamed in Cortext, is no longer Notion's to take out, and
+		// the views brought in this time follow Notion again.
+		$this->views[0]['name'] = 'All again';
+		$this->import_all();
+		$this->assertSame( array( 'All again', 'Board', 'Mine now', 'Own', 'New' ), array_column( self::stored_views( $tasks ), 'title' ) );
+	}
+
+	public function test_views_read_over_several_ticks_all_come_in(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::table_view( 'v-1', 'One' ), self::table_view( 'v-2', 'Two' ), self::table_view( 'v-3', 'Three' ) );
+		$one_request       = static fn(): int => 0;
+		add_filter( 'cortext_notion_content_tick_seconds', $one_request );
+		$tasks             = $this->import_all()['document_id'];
+		remove_filter( 'cortext_notion_content_tick_seconds', $one_request );
+
+		$this->assertSame( array( 'One', 'Two', 'Three' ), array_column( self::stored_views( $tasks ), 'title' ) );
+	}
+
+	public function test_an_unreadable_view_isnt_taken_for_one_notion_deleted(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::table_view( 'v-1', 'One' ), self::table_view( 'v-2', 'Two' ) );
+		$tasks             = $this->import_all()['document_id'];
+
+		$this->views[1]['status'] = 403;
+		$this->import_all();
+		$this->assertSame( array( 'One', 'Two' ), array_column( self::stored_views( $tasks ), 'title' ) );
+	}
+
+	public function test_a_collection_whose_single_view_changed_in_cortext_keeps_it_first(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$tasks             = $this->import_all()['document_id'];
+		// A view changed in Cortext before named views.
+		self::store_view( $tasks, array( 'type' => 'list' ) + DataView::default_view() );
+
+		$this->views = array( self::board_view(), self::table_view( 'v-all', 'All' ) );
+		$this->import_all();
+
+		$views = self::stored_views( $tasks );
+		$this->assertSame( array( 'list', 'table' ), array_column( array_column( $views, 'view' ), 'type' ), 'It stands for Notion\'s first view; the others come after it.' );
+		$this->assertSame( 'All', $views[1]['title'] );
+	}
+
+	public function test_a_single_view_an_earlier_import_wrote_gives_way_to_every_notion_view(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::board_view() );
+		$tasks             = $this->import_all()['document_id'];
+
+		// As an import before named views left it: the view on the block,
+		// with its hash.
+		$view = self::stored_view( $tasks );
+		delete_post_meta( $tasks, ViewConfig::META_KEY );
+		delete_post_meta( $tasks, Importer::META_COLLECTION_VIEWS );
+		self::store_view( $tasks, $view );
+		update_post_meta( $tasks, Importer::META_COLLECTION_VIEW_HASH, ( new \ReflectionMethod( Importer::class, 'view_hash' ) )->invoke( null, $view ) );
+
+		$this->views[] = self::table_view( 'v-all', 'All' );
+		$this->import_all();
+
+		$this->assertSame( array( 'board', 'all' ), array_column( self::stored_views( $tasks ), 'slug' ) );
+	}
+
+	public function test_views_notion_wont_list_on_a_reimport_stay_as_they_are(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::table_view( 'v-1', 'One' ), self::table_view( 'v-2', 'Two' ) );
+		$tasks             = $this->import_all()['document_id'];
+		$sources           = get_post_meta( $tasks, Importer::META_COLLECTION_VIEWS, true );
+
+		$this->views_status = 404;
+		$this->import_all();
+
+		$this->assertSame( array( 'One', 'Two' ), array_column( self::stored_views( $tasks ), 'title' ) );
+		$this->assertSame( $sources, get_post_meta( $tasks, Importer::META_COLLECTION_VIEWS, true ) );
+	}
+
+	public function test_a_view_slug_keeps_what_it_can_of_the_name(): void {
+		$slug = new \ReflectionMethod( Importer::class, 'view_slug' );
+
+		$this->assertSame( 'board', $slug->invoke( null, "\u{1F4CB} Board", array() ), 'An emoji goes, the words stay.' );
+		$this->assertSame( 'board-2', $slug->invoke( null, 'Board', array( 'board' ) ) );
+		$this->assertSame( 'view', $slug->invoke( null, "\u{1F4CB}", array() ) );
+	}
+
 	public function test_views_cortext_cant_bring_in_are_noted(): void {
 		$this->install_database_slashing();
 		$this->query_pages = 1;
@@ -4301,6 +4434,21 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 2, $done['processed'] );
 		$this->assertNull( self::stored_view( $done['document_id'] ) );
+	}
+
+	/**
+	 * A table of Tasks with the given id and name.
+	 *
+	 * @param string $id   View id.
+	 * @param string $name View name.
+	 */
+	private static function table_view( string $id, string $name ): array {
+		return array(
+			'id'             => $id,
+			'name'           => $name,
+			'type'           => 'table',
+			'data_source_id' => self::DATA_SOURCE_ID,
+		);
 	}
 
 	/**
@@ -5407,11 +5555,16 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
-	 * The view a collection's data view block stores, or null.
+	 * The first of a collection's saved named views, or, without any, the
+	 * view its data view block stores, or null.
 	 *
 	 * @param int $collection_id Collection document ID.
 	 */
 	private static function stored_view( int $collection_id ): ?array {
+		$views = self::stored_views( $collection_id );
+		if ( null !== $views ) {
+			return $views[0]['view'];
+		}
 		foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
 			if ( 'cortext/data-view' === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id ) {
 				return $block['attrs']['view'] ?? null;
@@ -5421,12 +5574,28 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
-	 * Saves a view on a collection's data view block, as the editor does.
+	 * A collection's saved named views, or null.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private static function stored_views( int $collection_id ): ?array {
+		return ViewConfig::saved( $collection_id )['view_list'] ?? null;
+	}
+
+	/**
+	 * Saves a view as a collection's first named view, as the editor does,
+	 * or on its data view block when it has no named views.
 	 *
 	 * @param int   $collection_id Collection document ID.
 	 * @param array $view          View.
 	 */
 	private static function store_view( int $collection_id, array $view ): void {
+		$config = ViewConfig::saved( $collection_id );
+		if ( null !== $config ) {
+			$config['view_list'][0]['view'] = $view;
+			ViewConfig::save( $collection_id, $config );
+			return;
+		}
 		$blocks = parse_blocks( (string) get_post_field( 'post_content', $collection_id ) );
 		foreach ( $blocks as $i => $block ) {
 			if ( 'cortext/data-view' === $block['blockName'] ) {
@@ -5702,12 +5871,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @param int $collection_id Collection document ID.
 	 */
 	private function view( int $collection_id ): array {
-		foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
-			if ( 'cortext/data-view' === $block['blockName'] ) {
-				return (array) ( $block['attrs']['view'] ?? array() );
-			}
-		}
-		$this->fail( 'The collection has no view.' );
+		return self::stored_view( $collection_id ) ?? $this->fail( 'The collection has no view.' );
 	}
 
 	private function tick_response( string $job_id ): \WP_REST_Response {

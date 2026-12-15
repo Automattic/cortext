@@ -24,7 +24,13 @@ import {
 } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { store as interfaceStore } from '@wordpress/interface';
 import { cog, link, plus, replace, table } from '@wordpress/icons';
 
@@ -250,6 +256,15 @@ function CollectionInspectorControls( {
 		isSchemaFrozen,
 	} = useCollectionFieldsContext();
 	const isCollectionValid = ! isResolving && collectionId && collection;
+	// An owner's panels land in the document tab once, whole: as they fill
+	// in there, they push the panels under them down.
+	const hasResolvedRef = useRef( false );
+	if ( isCollectionValid ) {
+		hasResolvedRef.current = true;
+	}
+	if ( isOwner && ! hasResolvedRef.current ) {
+		return null;
+	}
 	const visibleFieldIds = view?.fields ?? [];
 	const activeLayoutType = view?.type ?? 'table';
 	const activeLayout = {

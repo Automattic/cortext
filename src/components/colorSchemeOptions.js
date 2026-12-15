@@ -1,5 +1,4 @@
 import { __ } from '@wordpress/i18n';
-import { desktop, Icon } from '@wordpress/icons';
 
 // @wordpress/icons does not ship sun/moon glyphs, so inline them here.
 const sunIcon = (
@@ -24,13 +23,9 @@ const moonIcon = (
 // The color schemes people can pick, in the order every picker lists them.
 export function colorSchemeOptions() {
 	return [
-		{ value: 'light', label: __( 'Light', 'cortext' ), icon: sunIcon },
-		{ value: 'dark', label: __( 'Dark', 'cortext' ), icon: moonIcon },
-		{
-			value: 'auto',
-			label: __( 'Match system', 'cortext' ),
-			icon: <Icon icon={ desktop } />,
-		},
+		{ value: 'light', label: __( 'Light', 'cortext' ) },
+		{ value: 'dark', label: __( 'Dark', 'cortext' ) },
+		{ value: 'auto', label: __( 'Match system', 'cortext' ) },
 	];
 }
 

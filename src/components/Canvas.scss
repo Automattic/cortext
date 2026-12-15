@@ -20,6 +20,12 @@
 		pointer-events: none;
 	}
 
+	// The inspector's contents land a frame after the editor mounts; hold
+	// its column until then, so the content doesn't widen and narrow back.
+	&.is-inspector-expected .interface-interface-skeleton__sidebar:empty {
+		width: calc(#{$sidebar-width} + 1px);
+	}
+
 	// The inspector has only Page and Block tabs, but @wordpress/components can
 	// still flag the tab list as horizontally overflowing after a click. Its
 	// edge fade washes out the Page tab, so disable the mask for this header.

@@ -512,18 +512,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** Render the header from the document's data instead of from stored blocks: canvas chrome above `BlockCanvas` in the editor, and the template on the public page. Then strip the header blocks from stored content. Until then, any new writer of the icon or cover meta has to write the matching block too.
 
-<a id="td-row-properties-public-render"></a>
-
-**Row properties have no public render.**
-
-**What.** Row properties live inside the block-editor iframe, between the title and body. They are a locked `cortext/document-properties` block that every document is created with; on pages and in collections without fields it renders nothing. In the editor, the block renders `<RowProperties>` and reads `fields` from `DocumentPropertiesProvider`. The editor also owns inline layout editing, relation saves, hidden-property ordering, and the collapsed/visible state. On the PHP side the block is registered, but its `render_callback` still returns an empty string. Published rows rendered through `the_content()` therefore show body blocks only, without their schema fields.
-
-The row-detail layout setting means public rendering cannot just print every field in schema order. PHP has to follow the same cleanup as the editor: drop stale entries, append new fields as visible, keep hidden properties hidden, and leave `title` to `core/post-title`.
-
-**Where.** `src/blocks/document-properties/{block.json,edit.js,index.js}` defines the editor block. `includes/Editor/DocumentPropertiesBlock.php` registers it on the server with the placeholder `render_callback`. `src/components/DocumentPropertiesContext.js` passes `fields`, `allFields`, `detailLayoutEntries`, `fallbackRecord`, `rowId`, visibility state, and layout-edit requests from Canvas or RowEditor. `src/components/RowProperties.js` renders the editor-only property surface and relation controls. `DocumentIdentity::prepend_header_blocks` in `includes/PostType/DocumentIdentity.php` adds the block after the title when a document is created, and `EnsureHeaderBlocks` in `src/components/EditorBody.js` puts it back on a row that lacks it. `detail_layout` is registered by `Document::register_collection_meta()` in `includes/PostType/Document.php`; the editor normalizes it in `src/hooks/detailLayout.js` and threads it through `src/hooks/useCollectionFields.js`. The schema accessor is `Cortext\Rest\RowsFilterQuery::field_schema_for( $collection_id )`; field values are formatted by `RowsController::format_typed_value()`.
-
-**Solution.** Fill in `DocumentPropertiesBlock::render()` so `the_content()` emits `<div class="cortext-document-properties">...</div>` with formatted values for rows whose collection has fields, and keeps returning an empty string for every other document, since they all carry the block. Reuse `RowsController::format_typed_value()`, and add a small PHP normalizer for `detail_layout` so public markup follows the editor's field order and visibility. Share the same SCSS through `src/frontend.scss` so public markup matches the editor.
-
 ### Editor and workspace UX
 
 <a id="td-block-canvas-style-runtime-bridge"></a>

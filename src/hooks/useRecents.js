@@ -23,6 +23,7 @@ function recentFingerprint( recent ) {
 		recent?.collection?.id,
 		recent?.collection?.title,
 		recent?.collection?.path,
+		recent?.tables,
 	] );
 }
 
