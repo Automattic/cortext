@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
@@ -129,6 +130,28 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 			(int) $data['restoredSnapshot'],
 			wp_get_post_revisions( $page_id )
 		);
+	}
+
+	public function test_restore_reports_the_saved_current_state_when_nothing_changed_since(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id     = $this->create_page( array( 'post_title' => 'Current title' ) );
+		$revision_id = $this->create_revision( $page_id, array( 'post_title' => 'Old title' ) );
+		// A save right before the restore leaves a revision of the current
+		// state, so the restore has nothing new to save first.
+		$saved_id = (int) RevisionThrottle::with_bypass(
+			static fn() => wp_save_post_revision( $page_id )
+		);
+		$this->assertGreaterThan( 0, $saved_id );
+		// How WordPress tells there's nothing new to save; WorDBless doesn't
+		// compare revisions on its own.
+		add_filter( 'wp_save_post_revision_post_has_changed', '__return_false', PHP_INT_MAX );
+
+		$data = $this->restore_revision( $page_id, $revision_id )->get_data();
+		remove_filter( 'wp_save_post_revision_post_has_changed', '__return_false', PHP_INT_MAX );
+
+		$this->assertSame( $saved_id, (int) $data['snapshot'] );
+		$this->assertSame( 'Current title', get_post( (int) $data['snapshot'] )->post_title );
 	}
 
 	public function test_restores_icon_and_cover_identity(): void {

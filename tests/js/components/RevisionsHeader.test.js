@@ -6,17 +6,13 @@
  * resets the editor, so it must be blocked (with a reason) while the document is
  * trashed, dirty, or saving.
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 const mockUseRevisionControls = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
-let mockRestoreChanges = [];
 let mockActiveArea = 'cortext/revision-history';
 
-jest.mock( '../../../src/components/useRestoreChanges', () => ( {
-	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
-} ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	__esModule: true,
 	useRevisionControls: ( ...args ) => mockUseRevisionControls( ...args ),
@@ -34,22 +30,6 @@ jest.mock( '@wordpress/components', () => ( {
 		>
 			{ children ?? label }
 		</button>
-	),
-	__experimentalConfirmDialog: ( {
-		children,
-		confirmButtonText,
-		onCancel,
-		onConfirm,
-	} ) => (
-		<div role="dialog">
-			<p>{ children }</p>
-			<button type="button" onClick={ onConfirm }>
-				{ confirmButtonText }
-			</button>
-			<button type="button" onClick={ onCancel }>
-				cancel
-			</button>
-		</div>
 	),
 } ) );
 
@@ -197,14 +177,13 @@ describe( 'RevisionsHeader', () => {
 		} );
 	} );
 
-	it( 'restores after confirmation', () => {
+	it( 'restores on the first click, with Undo in the notice instead of a confirmation', () => {
 		const value = renderHeader();
 
 		fireEvent.click( screen.getByText( 'Restore' ) );
-		const dialog = screen.getByRole( 'dialog' );
-		fireEvent.click( within( dialog ).getByText( 'Restore' ) );
 
 		expect( value.restoreRevision ).toHaveBeenCalled();
+		expect( screen.queryByRole( 'dialog' ) ).toBeNull();
 	} );
 
 	it( 'toggles the diff highlight', () => {
@@ -232,34 +211,5 @@ describe( 'RevisionsHeader', () => {
 		expect( mockDisableComplementaryArea ).toHaveBeenCalledWith(
 			'cortext'
 		);
-	} );
-
-	it( 'says what a restore will change before it happens', () => {
-		const field = ( id ) => ( { id, label: `Field ${ id }` } );
-		mockRestoreChanges = [
-			{ field: field( 'a' ), before: 'now', after: 'then' },
-			{ field: field( 'b' ), note: 'Changed' },
-			{ field: field( 'c' ), before: '', after: 'then' },
-			{ field: field( 'd' ), before: 'now', after: 'then' },
-		];
-		renderHeader();
-
-		fireEvent.click( screen.getByText( 'Restore' ) );
-
-		const lines = Array.from(
-			document.querySelectorAll(
-				'.cortext-revisions-header__restore-change'
-			),
-			( line ) => line.textContent
-		);
-		expect( lines ).toEqual( [
-			'Field a: now → then',
-			'Field b: Changed',
-			'Field c: Empty → then',
-		] );
-		expect(
-			screen.getByText( 'And 1 more property.' )
-		).toBeInTheDocument();
-		mockRestoreChanges = [];
 	} );
 } );

@@ -6,8 +6,8 @@ import {
 	useSelect,
 } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useCallback, useMemo, useState } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { useCallback, useMemo, useRef, useState } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
 import { unlock } from '../lock-unlock';
@@ -15,6 +15,7 @@ import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import { notifyBacklinksChanged } from './backlinksInvalidation';
 import { notifyDocumentRecordChanged } from './documentRecordInvalidation';
 import { notifyCollectionRowsChanged } from './rowInvalidation';
+import { shortRevisionDate } from '../utils/revisionDate';
 import {
 	BASE_REVISION_FIELDS,
 	carriesRevisionMeta,
@@ -503,8 +504,11 @@ export function useRevisionControls( {
 		},
 		[ isShowingRevisionDiff, setShowRevisionDiff ]
 	);
+	// The notice's Undo calls the latest restoreRevision, not the one from the
+	// render the notice was created in.
+	const restoreRevisionRef = useRef();
 	const restoreRevision = useCallback(
-		async ( revisionId = currentRevisionId ) => {
+		async ( revisionId = currentRevisionId, { isUndo = false } = {} ) => {
 			if ( ! postId || ! postType || ! revisionId || ! canRestore ) {
 				return null;
 			}
@@ -542,21 +546,47 @@ export function useRevisionControls( {
 				// one core's `useEntityProp` reads while a revision is on screen.
 				invalidateResolutionForStoreSelector( 'getRevisions' );
 				setCurrentRevisionId?.( null );
-				createSuccessNotice(
-					response?.contentOnly
-						? __(
-								'Content restored. This version predates property history, so the icon, cover and properties were left as they are.',
-								'cortext'
-						  )
-						: __(
-								'Revision restored. Your previous version is still in history.',
-								'cortext'
-						  ),
-					{
-						id: 'cortext-revision-restored',
-						type: 'snackbar',
-					}
-				);
+				const restoredDate =
+					revisionId === currentRevisionId
+						? currentRevision?.date ?? currentRevision?.modified
+						: null;
+				let message = __( 'Version restored.', 'cortext' );
+				if ( isUndo ) {
+					message = __( 'Restore undone.', 'cortext' );
+				} else if ( response?.contentOnly ) {
+					message = __(
+						'Content restored. This version predates property history, so the icon, cover and properties were left as they are.',
+						'cortext'
+					);
+				} else if ( restoredDate ) {
+					message = sprintf(
+						/* translators: %s: when the restored version was saved, e.g. "Dec 11, 11:22 PM". */
+						__( 'Restored the version from %s.', 'cortext' ),
+						shortRevisionDate( restoredDate )
+					);
+				}
+				// The server saves the state it replaced as a version first;
+				// restoring that one undoes the restore.
+				const undoTarget = isUndo
+					? 0
+					: Number( response?.snapshot ) || 0;
+				createSuccessNotice( message, {
+					id: 'cortext-revision-restored',
+					type: 'snackbar',
+					actions: undoTarget
+						? [
+								{
+									label: __( 'Undo', 'cortext' ),
+									onClick: () =>
+										restoreRevisionRef
+											.current?.( undoTarget, {
+												isUndo: true,
+											} )
+											.catch( () => {} ),
+								},
+						  ]
+						: [],
+				} );
 				return response;
 			} catch ( error ) {
 				createErrorNotice(
@@ -577,6 +607,7 @@ export function useRevisionControls( {
 			clearEntityRecordEdits,
 			createErrorNotice,
 			createSuccessNotice,
+			currentRevision,
 			currentRevisionId,
 			invalidateResolutionForStoreSelector,
 			postId,
@@ -585,6 +616,8 @@ export function useRevisionControls( {
 			setCurrentRevisionId,
 		]
 	);
+
+	restoreRevisionRef.current = restoreRevision;
 
 	return {
 		isAvailable,

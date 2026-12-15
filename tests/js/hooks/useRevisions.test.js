@@ -33,6 +33,10 @@ jest.mock( '@wordpress/notices', () => ( {
 jest.mock( '@wordpress/i18n', () => ( {
 	__esModule: true,
 	__: ( text ) => text,
+	sprintf: ( text, value ) => text.replace( '%s', value ),
+} ) );
+jest.mock( '../../../src/utils/revisionDate', () => ( {
+	shortRevisionDate: ( date ) => `short ${ date }`,
 } ) );
 jest.mock( '../../../src/lock-unlock', () => ( {
 	__esModule: true,
@@ -280,6 +284,10 @@ describe( 'useRevisionControls', () => {
 				getRevisionsUrl: () => '/wp/v2/pages/7/revisions',
 			} ),
 		};
+		const notices = {
+			createErrorNotice: jest.fn(),
+			createSuccessNotice: jest.fn(),
+		};
 		const coreActions = {
 			clearEntityRecordEdits: jest.fn(),
 			invalidateResolutionForStoreSelector: jest.fn(),
@@ -296,15 +304,12 @@ describe( 'useRevisionControls', () => {
 				return { setCurrentRevisionId, setShowRevisionDiff: jest.fn() };
 			}
 			if ( store === 'notices' ) {
-				return {
-					createErrorNotice: jest.fn(),
-					createSuccessNotice: jest.fn(),
-				};
+				return notices;
 			}
 			return coreActions;
 		} );
 
-		return { coreActions, setCurrentRevisionId };
+		return { coreActions, notices, setCurrentRevisionId };
 	}
 
 	it( 'commits rapid revision selections synchronously without refetching history', () => {
@@ -464,5 +469,65 @@ describe( 'useRevisionControls', () => {
 			coreActions.invalidateResolutionForStoreSelector
 		).toHaveBeenCalledWith( 'getRevisions' );
 		expect( setCurrentRevisionId ).toHaveBeenCalledWith( null );
+	} );
+
+	it( 'restores at once and offers to undo it, back to the version it replaced', async () => {
+		const { notices } = mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				getCurrentRevision: () => ( { id: 20, date: '2026-12-11' } ),
+				isRevisionsMode: () => true,
+			},
+		} );
+		apiFetch.mockResolvedValue( { post: { id: 7 }, snapshot: 31 } );
+
+		const { result } = renderHook( () =>
+			useRevisionControls( { postId: 7, postType: 'page' } )
+		);
+		await act( async () => {
+			await result.current.restoreRevision();
+		} );
+
+		const [ message, options ] =
+			notices.createSuccessNotice.mock.calls[ 0 ];
+		expect( message ).toBe( 'Restored the version from short 2026-12-11.' );
+		expect( options.actions.map( ( action ) => action.label ) ).toEqual( [
+			'Undo',
+		] );
+
+		await act( async () => {
+			await options.actions[ 0 ].onClick();
+		} );
+
+		expect( apiFetch ).toHaveBeenLastCalledWith( {
+			path: '/cortext/v1/documents/7/restore-revision',
+			method: 'POST',
+			data: { revision_id: 31 },
+		} );
+		const [ undoMessage, undoOptions ] =
+			notices.createSuccessNotice.mock.calls[ 1 ];
+		expect( undoMessage ).toBe( 'Restore undone.' );
+		expect( undoOptions.actions ).toEqual( [] );
+	} );
+
+	it( 'offers no Undo when the server saved nothing to go back to', async () => {
+		const { notices } = mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				isRevisionsMode: () => true,
+			},
+		} );
+		apiFetch.mockResolvedValue( { post: { id: 7 }, snapshot: 0 } );
+
+		const { result } = renderHook( () =>
+			useRevisionControls( { postId: 7, postType: 'page' } )
+		);
+		await act( async () => {
+			await result.current.restoreRevision();
+		} );
+
+		expect(
+			notices.createSuccessNotice.mock.calls[ 0 ][ 1 ].actions
+		).toEqual( [] );
 	} );
 } );

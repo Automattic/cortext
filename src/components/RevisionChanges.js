@@ -42,7 +42,7 @@ function propertyDisplay( field, meta ) {
  * @param {?Object} afterMeta  Meta holding the later value.
  * @return {Object} `{ before, after }` or `{ note }`.
  */
-export function propertyChange( field, beforeMeta, afterMeta ) {
+function propertyChange( field, beforeMeta, afterMeta ) {
 	if ( usesHydratedValue( field ) ) {
 		return { note: __( 'Changed', 'cortext' ) };
 	}

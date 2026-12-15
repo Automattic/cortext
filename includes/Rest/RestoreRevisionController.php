@@ -124,6 +124,12 @@ final class RestoreRevisionController {
 		if ( $snapshot_id instanceof WP_Error ) {
 			return $snapshot_id;
 		}
+		// WordPress saves no revision when nothing changed since the latest
+		// one, as right after a save. That one then holds the state this
+		// restore replaces, and is where Undo goes back to.
+		if ( 0 === $snapshot_id ) {
+			$snapshot_id = $this->latest_revision_id( $post_id );
+		}
 
 		// Revision fields come unslashed from get_post(), and wp_update_post()
 		// unslashes its input, so re-slash to keep backslashes intact. Mirrors
@@ -221,6 +227,23 @@ final class RestoreRevisionController {
 		}
 
 		return $revision;
+	}
+
+	/**
+	 * The revision WordPress compares the document with before saving a new
+	 * one: the newest that isn't an autosave, picked the way
+	 * wp_save_post_revision() picks it.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	private function latest_revision_id( int $post_id ): int {
+		foreach ( wp_get_post_revisions( $post_id ) as $revision ) {
+			if ( str_contains( $revision->post_name, "{$revision->post_parent}-revision" ) ) {
+				return (int) $revision->ID;
+			}
+		}
+
+		return 0;
 	}
 
 	private function snapshot_current_state( int $post_id ): int|WP_Error {

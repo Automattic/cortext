@@ -342,18 +342,9 @@ async function openOldestRevision( admin, page, documentId ) {
 	return header;
 }
 
-// Opens the Restore confirmation, which says what the restore will change.
-async function openRestoreConfirmation( page, header ) {
+// Restore acts at once; its notice offers Undo instead of a confirmation.
+async function restoreSelectedRevision( header ) {
 	await header.getByRole( 'button', { name: 'Restore revision' } ).click();
-	const dialog = page.getByRole( 'dialog' );
-	await expect( dialog ).toBeVisible();
-	return dialog;
-}
-
-async function confirmRestore( dialog ) {
-	await dialog
-		.getByRole( 'button', { name: 'Restore', exact: true } )
-		.click();
 }
 
 test.describe( 'Visual revision history', () => {
@@ -524,14 +515,7 @@ test.describe( 'Visual revision history', () => {
 				new RegExp( `history-cover-old-${ SUFFIX }` )
 			);
 
-			await header
-				.getByRole( 'button', { name: 'Restore revision' } )
-				.click();
-
-			await page
-				.getByRole( 'dialog' )
-				.getByRole( 'button', { name: 'Restore', exact: true } )
-				.click();
+			await restoreSelectedRevision( header );
 
 			// The live document rolls back to the older revision.
 			await expect
@@ -651,7 +635,7 @@ test.describe( 'Visual revision history', () => {
 		}
 	} );
 
-	test( 'lists the property values a restore would change', async ( {
+	test( 'restores the property values and undoes the restore', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -666,29 +650,30 @@ test.describe( 'Visual revision history', () => {
 				fixture.row.id
 			);
 
-			// Only Status differs between the row and the selected revision.
-			const dialog = await openRestoreConfirmation( page, header );
-			await expect(
-				dialog.locator( '.cortext-revisions-header__restore-change' )
-			).toHaveText( [ 'Status: Done → Todo' ] );
+			const readStatus = async () => {
+				const row = await requestUtils.rest( {
+					path: `/wp/v2/crtxt_documents/${ fixture.row.id }`,
+					params: { context: 'edit' },
+				} );
+				return row.meta[ fixture.statusKey ];
+			};
 
-			// The restore then does what the confirmation announced.
-			await confirmRestore( dialog );
-			await expect
-				.poll( async () => {
-					const restored = await requestUtils.rest( {
-						path: `/wp/v2/crtxt_documents/${ fixture.row.id }`,
-						params: { context: 'edit' },
-					} );
-					return restored.meta[ fixture.statusKey ];
-				} )
-				.toBe( 'Todo' );
+			// The selected revision holds Todo; the row holds Done.
+			await restoreSelectedRevision( header );
+			await expect.poll( readStatus ).toBe( 'Todo' );
+
+			// Undo, in the notice, brings back the version the restore replaced.
+			await page
+				.locator( '.components-snackbar' )
+				.getByRole( 'button', { name: 'Undo' } )
+				.click();
+			await expect.poll( readStatus ).toBe( 'Done' );
 		} finally {
 			await deleteRowWithHistory( requestUtils, fixture );
 		}
 	} );
 
-	test( 'announces no property changes for a revision without metadata', async ( {
+	test( 'restores only the content of a revision without metadata', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -717,13 +702,8 @@ test.describe( 'Visual revision history', () => {
 				fixture.row.id
 			);
 
-			const dialog = await openRestoreConfirmation( page, header );
-			await expect(
-				dialog.locator( '.cortext-revisions-header__restore-summary' )
-			).toHaveCount( 0 );
-
 			// Content comes back; the row keeps its current Status.
-			await confirmRestore( dialog );
+			await restoreSelectedRevision( header );
 			await expect
 				.poll( async () => {
 					const restored = await requestUtils.rest( {
