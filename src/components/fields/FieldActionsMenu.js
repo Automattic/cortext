@@ -3,11 +3,10 @@ import {
 	Button,
 	Icon,
 	Popover,
-	privateApis as componentsPrivateApis,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
-import { unlock } from '../../lock-unlock';
+import { Menu } from '@wordpress/ui';
 import {
 	useCallback,
 	useEffect,
@@ -15,7 +14,7 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { chevronRight, cog, copy, pencil, trash } from '@wordpress/icons';
+import { chevronRightSmall, cog, copy, pencil, trash } from '@wordpress/icons';
 
 import ChangeFieldTypePopover from './ChangeFieldTypePopover';
 import EditOptionsPopover from './EditOptionsPopover';
@@ -36,7 +35,11 @@ import {
 	useUpdateFormulaExpression,
 } from '../../hooks/useFieldMutations';
 
-const { Menu } = unlock( componentsPrivateApis );
+const SIDE_SUBMENU_SELECTOR = [
+	'.cortext-format-submenu',
+	'.cortext-format-submenu__flyout',
+	'.cortext-table-calculation-submenu',
+].join( ', ' );
 
 const TYPES_WITH_OPTIONS = new Set( [ 'select', 'multiselect' ] );
 const FORMATTABLE_TYPES = new Set( [ 'number', 'date', 'datetime' ] );
@@ -56,7 +59,6 @@ export default function FieldActionsMenu( {
 	collectionId,
 	field,
 	className = 'cortext-field-actions',
-	menuKey,
 	triggerButton,
 	triggerContent,
 	renamingPrefix,
@@ -82,6 +84,7 @@ export default function FieldActionsMenu( {
 	const formatItemRef = useRef( null );
 	const closeTimerRef = useRef( null );
 	const optionsAnchorRef = useRef( null );
+	const isStartingRenameRef = useRef( false );
 	const duplicate = useDuplicateField( collectionId );
 	const remove = useDeleteField( collectionId );
 	const updateFormula = useUpdateFormulaExpression( collectionId );
@@ -232,68 +235,61 @@ export default function FieldActionsMenu( {
 		[ openFormat ]
 	);
 
+	// tech-debt.md#td-wp-menu-popover-limitations: Format lives here; Calculate
+	// is injected by table headers. Both are sibling popovers that act like
+	// submenus, so pressing or focusing inside them keeps the menu open.
 	const onMenuOpenChange = useCallback(
-		( nextOpen ) => {
+		( nextOpen, details ) => {
 			if ( nextOpen ) {
 				setIsMenuOpen( true );
-			} else {
-				closeMenu();
+				return;
 			}
+			const leftFor =
+				details?.reason === 'focus-out'
+					? details.event?.relatedTarget
+					: details?.event?.target;
+			if ( leftFor?.closest?.( SIDE_SUBMENU_SELECTOR ) ) {
+				details.cancel();
+				return;
+			}
+			closeMenu();
 		},
 		[ closeMenu ]
 	);
 
-	// tech-debt.md#td-wp-menu-popover-limitations: Format lives here; Calculate is injected by table
-	// headers. Both are sibling popovers that act like submenus.
-	const hideMenuOnInteractOutside = useCallback( ( event ) => {
-		const target = event.target;
-		// The block editor re-dispatches pointer events from its iframe on the
-		// iframe element. A copy from the menu's own iframe is not an outside
-		// interaction; Ariakit already handled the original inside the iframe.
-		if (
-			target?.tagName === 'IFRAME' &&
-			target.contentDocument === optionsAnchorRef.current?.ownerDocument
-		) {
-			return false;
-		}
-		if ( target && typeof target.closest === 'function' ) {
-			if (
-				target.closest( '.cortext-format-submenu' ) ||
-				target.closest( '.cortext-format-submenu__flyout' ) ||
-				target.closest( '.cortext-table-calculation-submenu' )
-			) {
-				return false;
-			}
-		}
-		return true;
-	}, [] );
-
-	// tech-debt.md#td-wp-menu-popover-limitations: Ariakit only sees clicks in this iframe. Editor chrome
-	// clicks land in the parent document, so listen there too.
+	// tech-debt.md#td-wp-menu-popover-limitations: the popup lives in the main
+	// document, so the menu only sees presses there. In the editor canvas the
+	// trigger sits in the iframe, so listen there too.
 	useEffect( () => {
-		if ( ! isMenuOpen ) {
+		const anchor = optionsAnchorRef.current;
+		const triggerDocument = anchor?.ownerDocument;
+		// A table header's drag handle forwards its clicks to the trigger, so
+		// the whole header cell counts as the trigger.
+		const triggerArea = anchor?.closest( 'th' ) ?? anchor;
+		if (
+			! isMenuOpen ||
+			! triggerDocument ||
+			triggerDocument === document
+		) {
 			return undefined;
 		}
-		let parentDoc;
-		try {
-			if ( window.parent && window.parent !== window ) {
-				parentDoc = window.parent.document;
+		const onPointerDown = ( event ) => {
+			if (
+				triggerArea.contains( event.target ) ||
+				event.target.closest?.( SIDE_SUBMENU_SELECTOR )
+			) {
+				return;
 			}
-		} catch {
-			parentDoc = undefined;
-		}
-		if ( ! parentDoc || parentDoc === document ) {
-			return undefined;
-		}
-		const onParentMouseDown = ( event ) => {
-			if ( hideMenuOnInteractOutside( event ) ) {
-				closeMenu();
-			}
+			closeMenu();
 		};
-		parentDoc.addEventListener( 'mousedown', onParentMouseDown );
+		triggerDocument.addEventListener( 'pointerdown', onPointerDown, true );
 		return () =>
-			parentDoc.removeEventListener( 'mousedown', onParentMouseDown );
-	}, [ isMenuOpen, closeMenu, hideMenuOnInteractOutside ] );
+			triggerDocument.removeEventListener(
+				'pointerdown',
+				onPointerDown,
+				true
+			);
+	}, [ isMenuOpen, closeMenu ] );
 
 	const onDuplicate = useCallback( async () => {
 		try {
@@ -321,7 +317,6 @@ export default function FieldActionsMenu( {
 		fieldType,
 		scheduleClose,
 		cancelClose,
-		hideMenuOnInteractOutside,
 	};
 
 	if ( isRenaming ) {
@@ -335,7 +330,10 @@ export default function FieldActionsMenu( {
 				<RenameFieldInline
 					recordId={ recordId }
 					initialTitle={ label }
-					onDone={ () => setIsRenaming( false ) }
+					onDone={ () => {
+						isStartingRenameRef.current = false;
+						setIsRenaming( false );
+					} }
 				/>
 			</span>
 		);
@@ -353,12 +351,13 @@ export default function FieldActionsMenu( {
 
 	return (
 		<span className={ className } ref={ optionsAnchorRef }>
-			<Menu
-				key={ menuKey ?? `field-actions-${ recordId }-${ fieldType }` }
+			<Menu.Root
+				key={ `field-actions-${ recordId }-${ fieldType }` }
 				open={ isMenuOpen }
 				onOpenChange={ onMenuOpenChange }
+				modal={ false }
 			>
-				<Menu.TriggerButton
+				<Menu.Trigger
 					render={
 						triggerButton ?? (
 							<Button variant="tertiary" label={ label } />
@@ -366,7 +365,7 @@ export default function FieldActionsMenu( {
 					}
 				>
 					{ triggerContent ?? label }
-				</Menu.TriggerButton>
+				</Menu.Trigger>
 				{ description ? (
 					<Infotip
 						description={ description }
@@ -378,27 +377,28 @@ export default function FieldActionsMenu( {
 						placement="bottom"
 					/>
 				) : null }
-				{ /* tech-debt.md#td-wp-menu-popover-limitations: portal avoids table-header text
-				     transform leaking into the menu. */ }
-				<Menu.Popover
-					className="cortext-field-actions-popover"
-					modal={ false }
-					portal
-					hideOnInteractOutside={ hideMenuOnInteractOutside }
+				<Menu.Popup
 					style={ { minWidth: '240px' } }
+					// tech-debt.md#td-wp-menu-popover-limitations: the rename input
+					// takes focus and commits on blur, so focus must not go back to
+					// the trigger after Rename.
+					finalFocus={ () => ! isStartingRenameRef.current }
 				>
 					{ ! isSchemaFrozen && (
 						<Menu.Group>
 							<Menu.Item
-								prefix={ <Icon icon={ pencil } /> }
-								onClick={ () => setIsRenaming( true ) }
+								prefix={ <Menu.PrefixIcon icon={ pencil } /> }
+								onClick={ () => {
+									isStartingRenameRef.current = true;
+									setIsRenaming( true );
+								} }
 							>
 								<Menu.ItemLabel>
 									{ __( 'Rename', 'cortext' ) }
 								</Menu.ItemLabel>
 							</Menu.Item>
 							<Menu.Item
-								prefix={ <Icon icon={ cog } /> }
+								prefix={ <Menu.PrefixIcon icon={ cog } /> }
 								onClick={ () => setIsEditingSettings( true ) }
 							>
 								<Menu.ItemLabel>
@@ -408,12 +408,11 @@ export default function FieldActionsMenu( {
 							{ canFormat ? (
 								<Menu.Item
 									ref={ formatItemRef }
-									className="cortext-column-header-actions__submenu-item"
-									hideOnClick={ false }
+									closeOnClick={ false }
 									suffix={
 										<Icon
-											icon={ chevronRight }
-											size={ 18 }
+											icon={ chevronRightSmall }
+											size={ 24 }
 										/>
 									}
 									onClick={ () => openFormat() }
@@ -483,18 +482,20 @@ export default function FieldActionsMenu( {
 						{ ! isSchemaFrozen && (
 							<>
 								<Menu.Item
-									prefix={ <Icon icon={ copy } /> }
+									prefix={ <Menu.PrefixIcon icon={ copy } /> }
 									onClick={ onDuplicate }
 								>
 									<Menu.ItemLabel>
 										{ __( 'Duplicate', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
-								{ /* tech-debt.md#td-wp-menu-popover-limitations: Menu.Item has no destructive
-								     variant, so style Delete with a class. */ }
+								{ /* tech-debt.md#td-wp-menu-popover-limitations: Menu.Item has no
+								     destructive variant, so style Delete with a class. */ }
 								<Menu.Item
 									className="cortext-column-header-actions__destructive-item"
-									prefix={ <Icon icon={ trash } /> }
+									prefix={
+										<Menu.PrefixIcon icon={ trash } />
+									}
 									onClick={ () => setConfirmDelete( true ) }
 								>
 									<Menu.ItemLabel>
@@ -504,8 +505,8 @@ export default function FieldActionsMenu( {
 							</>
 						) }
 					</Menu.Group>
-				</Menu.Popover>
-			</Menu>
+				</Menu.Popup>
+			</Menu.Root>
 			{ isFormatting && canFormat ? (
 				<FieldFormatPopover
 					recordId={ recordId }

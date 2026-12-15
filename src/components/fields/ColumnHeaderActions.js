@@ -13,7 +13,7 @@ import {
 import {
 	arrowLeft,
 	arrowRight,
-	chevronRight,
+	chevronRightSmall,
 	plus,
 	unseen,
 } from '@wordpress/icons';
@@ -273,8 +273,6 @@ function FieldActions( {
 	const sortField = view?.sort?.field ?? null;
 	const sortDirection = view?.sort?.direction ?? null;
 	const isSorted = sortField === dataViewId;
-	const sortMenuKey = isSorted ? sortDirection : 'none';
-	const sortRadioGroupName = `cortext-column-sort-${ recordId }-${ sortMenuKey }`;
 
 	// Move only touches data fields. Title stays pinned, and the legacy
 	// ghost id is ignored if an older saved view still has it.
@@ -335,12 +333,11 @@ function FieldActions( {
 
 	const renderViewGroup = useCallback(
 		( { Menu, closeMenu, closeFormat } ) => (
-			<Menu.Group key={ `sort-${ dataViewId }-${ sortMenuKey }` }>
+			<Menu.Group>
 				<Menu.Item
 					ref={ calculationItemRef }
-					className="cortext-column-header-actions__submenu-item"
-					hideOnClick={ false }
-					suffix={ <Icon icon={ chevronRight } size={ 18 } /> }
+					closeOnClick={ false }
+					suffix={ <Icon icon={ chevronRightSmall } size={ 24 } /> }
 					onClick={ () => {
 						closeFormat?.();
 						openCalculation();
@@ -359,33 +356,24 @@ function FieldActions( {
 					</Menu.ItemLabel>
 				</Menu.Item>
 				{ canSort ? (
-					<>
-						<Menu.RadioItem
-							name={ sortRadioGroupName }
-							value="asc"
-							checked={ isSorted && sortDirection === 'asc' }
-							hideOnClick
-							onChange={ () => dispatchSort( 'asc' ) }
-						>
+					<Menu.RadioGroup
+						value={ isSorted ? sortDirection : null }
+						onValueChange={ dispatchSort }
+					>
+						<Menu.RadioItem value="asc" closeOnClick>
 							<Menu.ItemLabel>
 								{ __( 'Sort ascending', 'cortext' ) }
 							</Menu.ItemLabel>
 						</Menu.RadioItem>
-						<Menu.RadioItem
-							name={ sortRadioGroupName }
-							value="desc"
-							checked={ isSorted && sortDirection === 'desc' }
-							hideOnClick
-							onChange={ () => dispatchSort( 'desc' ) }
-						>
+						<Menu.RadioItem value="desc" closeOnClick>
 							<Menu.ItemLabel>
 								{ __( 'Sort descending', 'cortext' ) }
 							</Menu.ItemLabel>
 						</Menu.RadioItem>
-					</>
+					</Menu.RadioGroup>
 				) : null }
 				<Menu.Item
-					prefix={ <Icon icon={ unseen } /> }
+					prefix={ <Menu.PrefixIcon icon={ unseen } /> }
 					onClick={ () => {
 						dispatchHide();
 						closeMenu();
@@ -399,7 +387,6 @@ function FieldActions( {
 		),
 		[
 			canSort,
-			dataViewId,
 			dispatchHide,
 			dispatchSort,
 			isSorted,
@@ -407,8 +394,6 @@ function FieldActions( {
 			openCalculationFromKeyboard,
 			scheduleClose,
 			sortDirection,
-			sortMenuKey,
-			sortRadioGroupName,
 		]
 	);
 
@@ -416,7 +401,7 @@ function FieldActions( {
 		( { Menu } ) => (
 			<>
 				<Menu.Item
-					prefix={ <Icon icon={ arrowLeft } /> }
+					prefix={ <Menu.PrefixIcon icon={ arrowLeft } /> }
 					disabled={ ! canMoveLeft }
 					onClick={ () => dispatchMove( -1 ) }
 				>
@@ -425,7 +410,7 @@ function FieldActions( {
 					</Menu.ItemLabel>
 				</Menu.Item>
 				<Menu.Item
-					prefix={ <Icon icon={ arrowRight } /> }
+					prefix={ <Menu.PrefixIcon icon={ arrowRight } /> }
 					disabled={ ! canMoveRight }
 					onClick={ () => dispatchMove( 1 ) }
 				>
@@ -445,7 +430,6 @@ function FieldActions( {
 				collectionId={ collectionId }
 				field={ effectiveField }
 				className="cortext-column-header-actions"
-				menuKey={ `menu-${ dataViewId }-${ sortMenuKey }` }
 				triggerButton={
 					<Button
 						className="dataviews-view-table-header-button cortext-column-header-trigger"

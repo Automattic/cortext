@@ -169,114 +169,6 @@ async function toolbarMenuGeometry( parentToolbar, openMenu ) {
 	};
 }
 
-async function startParentToolbarOverlapFlashLog( page ) {
-	await page.evaluate( () => {
-		window.__cortextToolbarOverlapFlashCleanup?.();
-		window.__cortextToolbarOverlapFlashEvents = [];
-
-		const canvasRoot = document.querySelector(
-			'.cortext-canvas__block-canvas'
-		);
-		const iframe = canvasRoot?.querySelector(
-			'iframe[name="editor-canvas"]'
-		);
-		const iframeDocument = iframe?.contentDocument;
-		if ( ! canvasRoot || ! iframeDocument?.body ) {
-			throw new Error( "Couldn't instrument the editor canvas." );
-		}
-
-		let stopped = false;
-		let animationFrame;
-		let sampleTimer;
-		const isVisible = ( element, view ) => {
-			const style = view.getComputedStyle( element );
-			return (
-				style.display !== 'none' &&
-				style.visibility !== 'hidden' &&
-				Number.parseFloat( style.opacity ) !== 0 &&
-				element.getClientRects().length > 0
-			);
-		};
-		const overlaps = ( first, second ) =>
-			first.left < second.right &&
-			first.right > second.left &&
-			first.top < second.bottom &&
-			first.bottom > second.top;
-		const menuRectInParentViewport = ( menu ) => {
-			const frameRect = iframe.getBoundingClientRect();
-			const menuRect = menu.getBoundingClientRect();
-			const scaleX = iframe.offsetWidth
-				? frameRect.width / iframe.offsetWidth
-				: 1;
-			const scaleY = iframe.offsetHeight
-				? frameRect.height / iframe.offsetHeight
-				: 1;
-			const left =
-				frameRect.left + ( iframe.clientLeft + menuRect.left ) * scaleX;
-			const top =
-				frameRect.top + ( iframe.clientTop + menuRect.top ) * scaleY;
-			return {
-				bottom: top + menuRect.height * scaleY,
-				left,
-				right: left + menuRect.width * scaleX,
-				top,
-			};
-		};
-		const hasVisibleOverlap = () => {
-			const toolbars = Array.from(
-				canvasRoot.querySelectorAll(
-					'.block-editor-block-contextual-toolbar'
-				)
-			).filter( ( toolbar ) => isVisible( toolbar, window ) );
-			const menus = Array.from(
-				iframeDocument.querySelectorAll( '[role="menu"][data-open]' )
-			).filter( ( menu ) =>
-				isVisible( menu, iframeDocument.defaultView )
-			);
-
-			return toolbars.some( ( toolbar ) =>
-				menus.some( ( menu ) =>
-					overlaps(
-						toolbar.getBoundingClientRect(),
-						menuRectInParentViewport( menu )
-					)
-				)
-			);
-		};
-		const observePaint = () => {
-			animationFrame = window.requestAnimationFrame( () => {
-				// Sample from the next task, after the browser has painted. A toolbar
-				// hidden by a later callback in this frame was never visible to the user.
-				sampleTimer = window.setTimeout( () => {
-					if ( stopped ) {
-						return;
-					}
-					if ( hasVisibleOverlap() ) {
-						window.__cortextToolbarOverlapFlashEvents.push(
-							'post-paint'
-						);
-					}
-					observePaint();
-				}, 0 );
-			} );
-		};
-
-		observePaint();
-		window.__cortextToolbarOverlapFlashCleanup = () => {
-			stopped = true;
-			window.cancelAnimationFrame( animationFrame );
-			window.clearTimeout( sampleTimer );
-		};
-	} );
-}
-
-async function stopParentToolbarOverlapFlashLog( page ) {
-	return page.evaluate( () => {
-		window.__cortextToolbarOverlapFlashCleanup?.();
-		return window.__cortextToolbarOverlapFlashEvents ?? [];
-	} );
-}
-
 async function startSidePeekShellStabilityLog( page ) {
 	await page.evaluate( () => {
 		window.__cortextSidePeekShellEvents = [];
@@ -1622,7 +1514,7 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
-	test( 'hides the parent toolbar only when it overlaps a field menu in the iframe', async ( {
+	test( 'paints a property menu above the parent block toolbar', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -1643,7 +1535,15 @@ test.describe( 'Collection view block', () => {
 					title: 'DataView menu toolbar test page',
 					status: 'private',
 					content: [
-						createDataViewBlockMarkup( fixture.collection.id ),
+						// A narrow Title column puts Author's menu over the lower
+						// block's toolbar.
+						createDataViewBlockMarkup( fixture.collection.id, {
+							layout: {
+								styles: {
+									title: { width: 80, minWidth: 80 },
+								},
+							},
+						} ),
 						createDataViewBlockMarkup( fixture.collection.id ),
 					].join( '\n' ),
 				},
@@ -1689,64 +1589,35 @@ test.describe( 'Collection view block', () => {
 						.dispatch( 'core/block-editor' )
 						.selectBlock( dataViewBlocks[ index ].clientId );
 				}, blockIndex );
-			// Cortext's field menus render inside the editor iframe, where the
-			// parent toolbar can cover them. DataViews menus render in the
-			// parent document's overlay slot, above the toolbar.
-			const fieldMenu = canvas
-				.locator( '[role="menu"][data-open]' )
-				.first();
-			const dataViewsMenu = page
+			// Property menus portal to the parent document's overlay slot, like
+			// DataViews' own menus, so they paint above the block toolbar.
+			const fieldMenu = page
 				.locator(
 					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
 				)
 				.first();
-			const upperAuthorTrigger = dataViews
-				.first()
-				.getByRole( 'columnheader', { name: /Author/ } )
-				.locator( '.cortext-column-header-trigger' );
+			await expect(
+				canvas.locator( '[role="menu"][data-open]' )
+			).toHaveCount( 0 );
 
-			// Select the lower block, then open the upper field menu with a
+			// Select the lower block, then open the upper property menu with a
 			// synthetic click so the selection stays put. The lower block's
-			// toolbar overlaps the menu, matching the screenshot.
-			await page.evaluate( () => {
-				window.wp.data
-					.dispatch( 'core/block-editor' )
-					.clearSelectedBlock();
-			} );
-			await expect( parentToolbar ).toBeHidden();
-			await startParentToolbarOverlapFlashLog( page );
+			// toolbar sits under the menu.
 			await selectDataViewBlock( 1 );
 			await expect( parentToolbar ).toBeVisible();
-			await upperAuthorTrigger.dispatchEvent( 'click' );
-			await expect( fieldMenu ).toBeVisible();
-			await expect( parentToolbar ).toHaveCount( 1 );
-			expect(
-				await toolbarMenuGeometry( parentToolbar, fieldMenu )
-			).toMatchObject( { overlaps: true } );
-			await expect( parentToolbar ).toBeHidden();
-			expect( await stopParentToolbarOverlapFlashLog( page ) ).toEqual(
-				[]
-			);
-
-			await fieldMenu.press( 'Escape' );
-			await expect( fieldMenu ).toHaveCount( 0 );
-			await expect( parentToolbar ).toBeVisible();
-
-			// The same overlap with a DataViews menu keeps the toolbar, because
-			// the menu paints above it.
 			await dataViews
 				.first()
-				.getByRole( 'columnheader', { name: /Title/ } )
-				.locator( '.cortext-column-drag-handle' )
-				.click();
-			await expect( dataViewsMenu ).toBeVisible();
-			await selectDataViewBlock( 1 );
-			await expect( dataViewsMenu ).toBeVisible();
-			const dataViewsMenuGeometry = await toolbarMenuGeometry(
+				.getByRole( 'columnheader', { name: /Author/ } )
+				.locator( '.cortext-column-header-trigger' )
+				.dispatchEvent( 'click' );
+			await expect(
+				fieldMenu.getByRole( 'menuitem', { name: 'Rename' } )
+			).toBeVisible();
+			const geometry = await toolbarMenuGeometry(
 				parentToolbar,
-				dataViewsMenu
+				fieldMenu
 			);
-			expect( dataViewsMenuGeometry ).toMatchObject( { overlaps: true } );
+			expect( geometry ).toMatchObject( { overlaps: true } );
 			await expect( parentToolbar ).toBeVisible();
 			expect(
 				await page.evaluate( ( { menuBox, toolbarBox } ) => {
@@ -1768,40 +1639,13 @@ test.describe( 'Collection view block', () => {
 							)
 							?.closest( '[role="menu"]' )
 					);
-				}, dataViewsMenuGeometry )
+				}, geometry )
 			).toBe( true );
-			await dataViewsMenu.press( 'Escape' );
-			await expect( dataViewsMenu ).toHaveCount( 0 );
-
-			// Select the upper block and open the lower custom menu. They are far
-			// enough apart that the toolbar should stay visible.
-			await selectDataViewBlock( 0 );
-			await expect( parentToolbar ).toBeVisible();
-
-			const authorTrigger = dataViews
-				.nth( 1 )
-				.getByRole( 'columnheader', { name: /Author/ } )
-				.locator( '.cortext-column-header-trigger' );
-			await expect( authorTrigger ).toBeVisible();
-			// Use a synthetic click so the upper block stays selected.
-			await authorTrigger.dispatchEvent( 'click' );
-
-			await expect( fieldMenu ).toBeVisible();
-			await expect(
-				fieldMenu.getByRole( 'menuitem', { name: 'Rename' } )
-			).toBeVisible();
-			expect(
-				await toolbarMenuGeometry( parentToolbar, fieldMenu )
-			).toMatchObject( { overlaps: false } );
-			await expect( parentToolbar ).toBeVisible();
 
 			await fieldMenu.press( 'Escape' );
 			await expect( fieldMenu ).toHaveCount( 0 );
 			await expect( parentToolbar ).toBeVisible();
 		} finally {
-			await page.evaluate( () => {
-				window.__cortextToolbarOverlapFlashCleanup?.();
-			} );
 			await deleteIfCreated(
 				requestUtils,
 				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
@@ -5347,7 +5191,7 @@ test.describe( 'Collection view block', () => {
 			await expect( authorLabelButton ).toHaveCSS( 'cursor', 'pointer' );
 			await authorLabelButton.click();
 			await expect(
-				detailCanvas.getByRole( 'menuitem', {
+				page.getByRole( 'menuitem', {
 					name: /Change type/,
 				} )
 			).toBeVisible();
@@ -5357,7 +5201,7 @@ test.describe( 'Collection view block', () => {
 			} );
 			await expect( yearLabelButton ).toHaveCSS( 'cursor', 'pointer' );
 			await yearLabelButton.click();
-			const formatItem = detailCanvas.getByRole( 'menuitem', {
+			const formatItem = page.getByRole( 'menuitem', {
 				name: 'Format',
 			} );
 			await expect( formatItem ).toBeVisible();
@@ -5411,7 +5255,7 @@ test.describe( 'Collection view block', () => {
 				} )
 			).toHaveValue( '1,969' );
 			await expect(
-				detailCanvas.getByRole( 'menuitem', {
+				page.getByRole( 'menuitem', {
 					name: /Change type/,
 				} )
 			).toBeVisible();
@@ -5440,12 +5284,12 @@ test.describe( 'Collection view block', () => {
 			await expect( tagsLabelButton ).toHaveCSS( 'cursor', 'pointer' );
 			await tagsLabelButton.click();
 			await expect(
-				detailCanvas.getByRole( 'menuitem', {
+				page.getByRole( 'menuitem', {
 					name: 'Edit options…',
 				} )
 			).toBeVisible();
 			await expect(
-				detailCanvas.getByRole( 'menuitem', {
+				page.getByRole( 'menuitem', {
 					name: /Change type/,
 				} )
 			).toBeVisible();
@@ -6528,10 +6372,10 @@ test.describe( 'Collection view block', () => {
 			await scoreButton.focus();
 			await scoreButton.press( 'Enter' );
 
-			const renameItem = canvas.getByRole( 'menuitem', {
+			const renameItem = page.getByRole( 'menuitem', {
 				name: 'Rename',
 			} );
-			const editFieldItem = canvas.getByRole( 'menuitem', {
+			const editFieldItem = page.getByRole( 'menuitem', {
 				name: 'Format',
 			} );
 			await expect( renameItem ).toBeFocused();
@@ -6874,24 +6718,16 @@ test.describe( 'Collection view block', () => {
 			const clickMenuItem = async ( name ) => {
 				for ( const role of [ 'menuitem', 'menuitemradio' ] ) {
 					try {
-						await canvas
-							.getByRole( role, { name, exact: true } )
-							.click( { timeout: 500 } );
-						return;
-					} catch {}
-				}
-				for ( const role of [ 'menuitem', 'menuitemradio' ] ) {
-					try {
 						await page
 							.getByRole( role, { name, exact: true } )
 							.click( { timeout: 500 } );
 						return;
 					} catch {}
 				}
-				await canvas
+				await page
 					.locator( '[role="menuitem"], [role="menuitemradio"]' )
 					.filter( {
-						has: canvas.getByText( name, { exact: true } ),
+						has: page.getByText( name, { exact: true } ),
 					} )
 					.first()
 					.click();
@@ -8328,7 +8164,7 @@ test.describe( 'Collection view block', () => {
 				await button.dispatchEvent( 'click' );
 			};
 			const columnMenuItem = ( name ) =>
-				canvas.getByRole( 'menuitem', { name } );
+				page.getByRole( 'menuitem', { name } );
 
 			await openColumnDropdown( notesHeader, 'Notes' );
 			await columnMenuItem( 'Rename' ).click();
