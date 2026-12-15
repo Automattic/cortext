@@ -1378,6 +1378,21 @@ final class Themes {
 	}
 
 	/**
+	 * The CSS a public page starts from: the fonts, and the default
+	 * palette, document style and interface style on `:root`, which
+	 * Cortext's blocks read. Nothing stamps the attributes css() keys the
+	 * others off on a public page; the Cortext look brings its own palettes
+	 * and style (visitor_css()).
+	 */
+	public static function public_css(): string {
+		return self::font_faces() . ':root{'
+			. self::declarations( self::palettes()[ self::DEFAULT_LIGHT ]['tokens'] )
+			. self::declarations( self::style_tokens( self::styles()[ self::DEFAULT_STYLE ]['tokens'] ) )
+			. self::declarations( self::interface_tokens( self::interfaces()[ self::DEFAULT_INTERFACE ]['tokens'] ) )
+			. '}';
+	}
+
+	/**
 	 * CSS for some palettes, keyed by id: built-in ones and the user's own.
 	 * Ids that don't exist, and the default palette css() already has, are
 	 * left out.
