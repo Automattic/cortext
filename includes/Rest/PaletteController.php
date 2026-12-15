@@ -87,6 +87,9 @@ final class PaletteController {
 			array(
 				'css'      => Themes::palette_css( $clean['id'], $palette ),
 				'scheme'   => $palette['scheme'],
+				// Whether the background suits that mode, for the editor's
+				// warning when it doesn't.
+				'fits'     => Themes::scheme_of( $clean['surface'] ) === $palette['scheme'],
 				// Contrast against the background, for the editor's warnings.
 				'contrast' => array(
 					'text'   => round( Color::contrast( $clean['text'], $clean['surface'] ), 1 ),

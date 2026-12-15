@@ -159,6 +159,8 @@
 					"on-accent": "#1e1e2e"
 				}
 			},
+			"versionsKind": "flavor",
+			"versionsDefault": "Mocha",
 			"versions": {
 				"frappe": {
 					"label": "Frappé",

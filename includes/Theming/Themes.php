@@ -98,6 +98,11 @@ final class Themes {
 
 	private const VIRGIL = 'Virgil, "Comic Sans MS", "Segoe Print", ' . self::SYSTEM_FONT;
 
+	/**
+	 * What a palette's versions may change, for the picker's label.
+	 */
+	private const VERSION_KINDS = array( 'background', 'contrast', 'flavor', 'style' );
+
 	private const MONONOKI = 'mononoki, ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 	private const MANROPE = 'Manrope, ' . self::SYSTEM_FONT;
@@ -188,10 +193,12 @@ final class Themes {
 	private static function from_source( array $source, array $palette ): array {
 		return self::derive( $palette, $source['family'], $source['pair'] ) + array_filter(
 			array(
-				'group'    => $source['group'],
-				'official' => $palette['official'] ?? '',
-				'accents'  => $palette['accents'] ?? array(),
-				'versions' => $palette['versions'] ?? array(),
+				'group'           => $source['group'],
+				'official'        => $palette['official'] ?? '',
+				'accents'         => $palette['accents'] ?? array(),
+				'versions'        => $palette['versions'] ?? array(),
+				'versionsKind'    => $palette['versionsKind'] ?? '',
+				'versionsDefault' => $palette['versionsDefault'] ?? '',
 			)
 		);
 	}
@@ -322,7 +329,7 @@ final class Themes {
 		$clean = array(
 			'slug'   => $palette['slug'],
 			'name'   => sanitize_text_field( $palette['name'] ),
-			'scheme' => Color::is_light( $colors['surface'] ) ? 'light' : 'dark',
+			'scheme' => self::scheme_of( $colors['surface'] ),
 			'colors' => $colors,
 		);
 		// A classic theme's own name for this side, like "Latte".
@@ -337,6 +344,17 @@ final class Themes {
 					return null;
 				}
 				$clean[ $key ] = $options;
+			}
+		}
+		// What its versions change, so the picker can name the choice: the
+		// background, the contrast, a flavor or a style; and what the side
+		// itself is called among them, like "Mocha".
+		if ( isset( $clean['versions'] ) ) {
+			if ( in_array( $palette['versionsKind'] ?? null, self::VERSION_KINDS, true ) ) {
+				$clean['versionsKind'] = $palette['versionsKind'];
+			}
+			if ( is_string( $palette['versionsDefault'] ?? null ) ) {
+				$clean['versionsDefault'] = sanitize_text_field( $palette['versionsDefault'] );
 			}
 		}
 		// Six hues for collections, in order: pink, amber, green, cyan, blue,
@@ -1186,10 +1204,11 @@ final class Themes {
 
 	/**
 	 * A palette of someone's own with a valid id, a name and every color a
-	 * `#rrggbb` hex, or null.
+	 * `#rrggbb` hex, or null. The mode it's for comes along when it says
+	 * one.
 	 *
 	 * @param mixed $palette Raw palette.
-	 * @return array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string}|null
+	 * @return array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string, scheme?: string}|null
 	 */
 	public static function sanitize_palette( $palette ): ?array {
 		if ( ! is_array( $palette ) || ! is_string( $palette['id'] ?? null ) || ! preg_match( '/' . self::CUSTOM_ID_PATTERN . '/', $palette['id'] ) ) {
@@ -1199,6 +1218,9 @@ final class Themes {
 			'id'   => $palette['id'],
 			'name' => sanitize_text_field( (string) ( $palette['name'] ?? '' ) ),
 		);
+		if ( in_array( $palette['scheme'] ?? null, array( 'light', 'dark' ), true ) ) {
+			$clean['scheme'] = $palette['scheme'];
+		}
 		foreach ( self::PALETTE_COLORS as $color ) {
 			$value = $palette[ $color ] ?? '';
 			if ( ! is_string( $value ) || ! preg_match( '/^#[0-9a-f]{6}$/i', $value ) ) {
@@ -1213,14 +1235,15 @@ final class Themes {
 	 * A palette from four picked colors: the text is the strong ink; body
 	 * and muted text and lines are mixes of it into the surface; the color
 	 * on the accent is whichever of near-white and near-black reads better.
+	 * It's for the mode it says, or the one its background suits.
 	 *
-	 * @param array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string} $palette Sanitized palette.
+	 * @param array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string, scheme?: string} $palette Sanitized palette.
 	 * @return array{label: string, scheme: string, pair: string, tokens: array<string, string>, colors: array<string, string>}
 	 */
 	public static function custom_palette( array $palette ): array {
 		$surface = $palette['surface'];
 		$ink     = $palette['text'];
-		$scheme  = Color::is_light( $surface ) ? 'light' : 'dark';
+		$scheme  = $palette['scheme'] ?? self::scheme_of( $surface );
 		$derived = self::derive(
 			array(
 				'name'   => '' === $palette['name'] ? __( 'Your palette', 'cortext' ) : $palette['name'],
@@ -1242,6 +1265,15 @@ final class Themes {
 
 		$derived['colors'] = array_intersect_key( $palette, array_flip( self::PALETTE_COLORS ) );
 		return $derived;
+	}
+
+	/**
+	 * The mode a background suits: light from an OKLCH lightness of 0.6 up.
+	 *
+	 * @param string $surface The background, as hex.
+	 */
+	public static function scheme_of( string $surface ): string {
+		return Color::is_light( $surface ) ? 'light' : 'dark';
 	}
 
 	/**
@@ -1408,6 +1440,12 @@ final class Themes {
 					'name'  => $name,
 					'color' => Color::long_hex( $accent['accent'] ),
 				);
+			}
+			if ( isset( $palette['versionsKind'] ) ) {
+				$entry['versionsKind'] = $palette['versionsKind'];
+			}
+			if ( isset( $palette['versionsDefault'] ) ) {
+				$entry['versionsDefault'] = $palette['versionsDefault'];
 			}
 			// A version may repaint any color, as Cortext light's Gray does
 			// its accent, so its swatches come from the version itself.

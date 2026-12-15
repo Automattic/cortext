@@ -1,7 +1,6 @@
 import {
 	familyMatches,
 	matchLook,
-	officialNames,
 	paletteFamilies,
 	sortFamilies,
 } from '../../../src/theming/looks';
@@ -132,27 +131,11 @@ describe( 'palette families', () => {
 		// One of your own: one side, no pair.
 		side( 'custom-mine', 'dark', '' ),
 	];
-	const [ cortext, catppuccin, gruvbox ] = paletteFamilies( palettes );
+	const [ , catppuccin, gruvbox ] = paletteFamilies( palettes );
 
 	it( 'pairs each light palette with its dark side, leaving lone ones out', () => {
 		expect( paletteFamilies( palettes ) ).toHaveLength( 3 );
 		expect( catppuccin.dark.id ).toBe( 'catppuccin-dark' );
-	} );
-
-	it( 'gives both official names when either says something new', () => {
-		expect( officialNames( catppuccin ) ).toEqual( {
-			light: 'Latte',
-			dark: 'Mocha',
-		} );
-		expect(
-			officialNames( {
-				name: 'Dracula',
-				light: { official: 'Alucard' },
-				dark: { official: 'Dracula' },
-			} )
-		).toEqual( { light: 'Alucard', dark: 'Dracula' } );
-		expect( officialNames( gruvbox ) ).toBe( null );
-		expect( officialNames( cortext ) ).toBe( null );
 	} );
 
 	it( 'finds families by name or official name', () => {

@@ -59,19 +59,34 @@ published. "As published" changes the document only: the canvas and the
 sample document take the published style and palettes
 (`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
-Colors starts with the two palettes in use, Light and Dark, each in its
-own slot, and the accent below them; the slot Cortext shows right now says
-"Now", and with the system's setting a line says so. Under them, every
-family as a large light-and-dark swatch, Cortext's and the classics, with
-a search. Picking a family sets both sides at once. A slot opens its side
-alone: every family's side, each with its versions as tiles of their own
-("Cortext Deep", "Frappé"), and palettes of your own for that side under
-"Yours". Picking one sets only that side, so mixing two families and
-picking a darker version are the same gesture; the preview shows that
-side while it's open. An accent applies to both sides; a side without it
-keeps its own (`PaletteVariantControls.js`). Either one counts as
-changing the look's colors. "Your palettes", a level further down, is
-where palettes of your own are made, edited, duplicated and deleted.
+Colors is one screen. A line says what's in use ("Cortext in light and
+dark", or "Margin in light, Nord in dark") and, with the system's
+setting, which side shows now. Then every palette, Cortext's and the
+classics, with a search. Picking one sets both sides at once. The palette
+in use opens what it offers under its name, in line: its accents, when
+it's used on both sides (an accent applies to both; a side without it
+keeps its own, `PaletteVariantControls.js`), then its versions, one choice
+per side, named for what they change: the family's `versionsKind` (`background`,
+`contrast`, `flavor` or `style`) gives "Dark background" or "Flavor in
+dark", and `versionsDefault` names the side's own form ("Mocha").
+"Mix light and dark" picks each side apart instead: every row gets a sun
+and a moon. Palettes of your own, made for one side, are always listed
+with only theirs, and using one turns Mix on.
+
+Whatever you rest on previews in the whole app (`peek.js`): a palette in
+the mode Cortext is in, one of its accents or versions, or the palette a
+sun or a moon would use on its side, with "Previewing dark while you
+choose" in the preview bar when that's the other side. It waits for the
+pointer to rest (300 ms), previews at once with the focus, moves straight
+to the next thing without flashing back, and goes back to what's in use
+when you leave, whether you picked or not.
+
+With Mode set to Light or Dark only that side ever shows, so Colors
+leaves out Mix and the other side's versions and palettes of your own,
+and says so; picking a palette still sets both sides. Any of these counts
+as changing the look's colors. "New palette" starts one of your own, and
+each one's menu edits, duplicates or deletes it; the editor goes back to
+Colors.
 Interface lists the six interface styles, one per look, as tiles drawn
 in the colors in use.
 
@@ -251,13 +266,16 @@ way.
 - `src/styles/_tokens-row-detail.scss`: row-detail layout tokens. Its
   colors (`--cortext-row-detail-*`) come from the palette.
 
-People can make palettes of their own: a name and four colors (background,
-sidebar, text, accent). Whether one is light or dark follows from its
-background. They're saved in the `cortext_palettes` user meta and derived
+People can make palettes of their own: the mode it's for, a name and
+four colors (background, sidebar, text, accent). The editor asks the mode
+first and starts a new palette from the one in use for it; a palette
+saved without a mode takes the one its background suits
+(`Themes::scheme_of()`, OKLCH lightness 0.6 and up is light). They're saved in the `cortext_palettes` user meta and derived
 like the built-in ones (`Themes::custom_palette()`), with ids starting
 `custom-`, and only exist for their owner. While editing,
 `POST cortext/v1/palette-preview` returns the CSS for the colors so far,
-whether it's light or dark, and how the text and accent contrast with the
+whether its background suits its mode (`fits`, for the editor's warning),
+and how the text and accent contrast with the
 background, so the editor can warn; the color math lives only in PHP.
 
 ## Palette files

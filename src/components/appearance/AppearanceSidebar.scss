@@ -163,26 +163,17 @@
 .cortext-appearance {
 	display: flex;
 	flex-direction: column;
-	gap: $grid-unit-30;
 	min-height: 0;
-	padding: 0 $grid-unit-15 $grid-unit-30;
 	overflow-y: auto;
 	color: var(--cortext-text);
+	container-type: inline-size;
 
-	&__header {
+	// Each screen of the `Navigator`: its header, then its content.
+	&__screen {
 		display: flex;
 		flex-direction: column;
-		gap: $grid-unit-05;
-		padding-top: $grid-unit-10;
-	}
-
-	&__heading {
-		margin: 0;
-		padding-inline: $grid-unit-10;
-		color: var(--cortext-text-strong);
-		font-size: 15px;
-		font-weight: 600;
-		line-height: 1.4;
+		gap: $grid-unit-30;
+		padding: 0 $grid-unit-15 $grid-unit-30;
 	}
 
 	&__section {
@@ -195,8 +186,19 @@
 		border: 0;
 	}
 
+	// A section with nothing to show takes no gap.
+	&__section:empty {
+		display: none;
+	}
+
+	// Search, Mix and the groups of palettes each get room.
+	&__section--palettes {
+		gap: $grid-unit-20;
+	}
+
 	// One heading level: sentence case, 12px, semibold. Labels of
-	// WordPress controls here read the same.
+	// WordPress controls here read the same, with WordPress's room under
+	// them.
 	&__title,
 	.components-base-control__label,
 	.components-input-control__label {
@@ -207,6 +209,11 @@
 		font-weight: 600;
 		line-height: 1.4;
 		text-transform: none;
+	}
+
+	.components-base-control__label,
+	.components-input-control__label {
+		margin-bottom: $grid-unit-10;
 	}
 
 	&__title-row {
@@ -242,6 +249,24 @@
 		cursor: pointer;
 	}
 
+	// The tile's thumbnail at a third of its size, drawn full size and
+	// scaled, so its text and lines keep their proportions.
+	&__row-thumbnail {
+		display: block;
+		width: 40px;
+		height: 25px;
+		overflow: hidden;
+		border-radius: 5px;
+		outline: 1px solid rgba(127, 127, 127, 0.35);
+		outline-offset: -1px;
+
+		.cortext-thumbnail {
+			width: 120px;
+			transform: scale(calc(1 / 3));
+			transform-origin: top left;
+		}
+	}
+
 	&__tile:hover .cortext-thumbnail {
 		box-shadow: 0 0 0 $border-width var(--cortext-text-muted);
 	}
@@ -275,18 +300,6 @@
 		font-size: 11px;
 	}
 
-	// The look's layers, right under its tiles.
-	&__layers {
-		display: flex;
-		flex-direction: column;
-		margin-top: $grid-unit-05;
-	}
-
-	&__row-thumbnail {
-		display: flex;
-		width: 36px;
-	}
-
 	// A layer changed from the look.
 	&__changed {
 		display: inline-block;
@@ -296,13 +309,6 @@
 		border-radius: 50%;
 		background: var(--cortext-accent);
 		vertical-align: middle;
-	}
-
-	&__footer {
-		display: flex;
-		flex-direction: column;
-		padding-top: $grid-unit-10;
-		border-top: $border-width solid var(--cortext-chrome-border);
 	}
 
 	&__description {
@@ -318,13 +324,78 @@
 		gap: 2px;
 	}
 
-	// Colors: the slots, each a row that opens its side.
-	&__slots {
-		display: flex;
-		flex-direction: column;
+	// While mixing, each row has a sun and a moon to use it for that side;
+	// a palette of your own leaves the other's place empty.
+	&__mix-row.components-item {
+		padding: 0;
+		border-radius: $radius-small;
+		color: var(--cortext-text-strong);
+
+		&.is-selected {
+			background: var(--cortext-state-hover);
+		}
 	}
 
-	&__slot,
+	&__mix-line {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-height: 40px;
+		padding: $grid-unit-05 $grid-unit-05 $grid-unit-05 $grid-unit-10;
+	}
+
+	// A palette in use opens its accent and its versions under its name.
+	&__family-accent {
+		padding: 0 $grid-unit-10 $grid-unit-10;
+	}
+
+	// Its versions: one control per side, its label after the side's sun or
+	// moon.
+	&__variants {
+		padding: 0 $grid-unit-10 $grid-unit-10;
+	}
+
+	&__variant-label {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		margin-bottom: $grid-unit-05;
+		color: var(--cortext-text-strong);
+		font-size: 12px;
+		font-weight: 600;
+
+		svg {
+			fill: currentcolor;
+		}
+	}
+
+	&__use.components-button,
+	&__use-gap {
+		flex: none;
+		width: 24px;
+		min-width: 24px;
+		height: 24px;
+		padding: 0;
+	}
+
+	// Field labels too, which WordPress sets in capitals with a class
+	// repeated three times, so this takes one more.
+	.cortext-appearance &__screen .components-input-control__label.components-input-control__label {
+		font-size: 12px;
+		font-weight: 600;
+		text-transform: none;
+	}
+
+	&__new-row.components-item {
+		padding: 0;
+	}
+
+	// Lists of palettes: radios in an `ItemGroup`, picked with a tint and a
+	// check. The label fills the item, so all of the row picks.
+	&__choice.components-item {
+		padding: 0;
+	}
+
 	&__choice-label {
 		display: flex;
 		align-items: center;
@@ -337,38 +408,6 @@
 		cursor: pointer;
 	}
 
-	&__slot {
-		width: 100%;
-		border: 0;
-		background: transparent;
-		font: inherit;
-		text-align: start;
-
-		svg {
-			flex: none;
-			fill: currentcolor;
-		}
-	}
-
-	&__slot-side {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		color: var(--cortext-text-muted);
-		font-size: 11px;
-	}
-
-	&__now {
-		flex: none;
-		margin-inline-start: auto;
-		padding: 1px 6px;
-		border-radius: 9px;
-		background: var(--cortext-state-selected);
-		font-size: 11px;
-		font-weight: 600;
-	}
-
-	// Lists of palettes: rows picked with a tint and a check, as every row.
 	&__list-group {
 		display: flex;
 		flex-direction: column;
@@ -382,17 +421,8 @@
 		font-weight: 500;
 	}
 
-	&__choices {
-		display: flex;
-		flex-direction: column;
-	}
-
 	&__choice {
 		position: relative;
-
-		&.is-version {
-			padding-inline-start: $grid-unit-30;
-		}
 	}
 
 	&__choice-text {
@@ -414,7 +444,9 @@
 		font-size: 11.5px;
 	}
 
-	&__choice.is-selected &__choice-label {
+	// The tint covers the whole row, its versions included.
+	&__choice.is-selected {
+		border-radius: $radius-small;
 		background: var(--cortext-state-selected);
 	}
 
@@ -423,15 +455,9 @@
 		outline-offset: -2px;
 	}
 
-	&__slot:focus-visible {
-		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
-		outline-offset: -2px;
-	}
-
 	// Hover is lighter than the pick.
 	@media (hover: hover) {
 
-		&__slot:hover,
 		&__choice:not(.is-selected) &__choice-label:hover {
 			background: var(--cortext-state-hover);
 		}
@@ -468,20 +494,25 @@
 		}
 	}
 
-	&__choice.is-version &__list-swatch {
-		width: 28px;
-	}
-
-	// The accent: round dots, its name beside the label.
-	// The accent row, bordered like Global Styles' color rows.
-	&__accent {
-		border: $border-width solid var(--cortext-chrome-border);
-		border-radius: $radius-small;
-	}
-
-	&__accent-name {
-		margin-inline-start: auto;
+	// The accent's name, beside its label.
+	&__setting-value {
 		color: var(--cortext-text-muted);
+		font-weight: 400;
+	}
+
+	// The accents as WordPress's palette, at 24px so seven fit a line;
+	// palettes with more take two.
+	&__family-accent .components-circular-option-picker__option-wrapper,
+	&__family-accent .components-circular-option-picker__option.components-button {
+		width: 24px;
+		min-width: 0;
+		height: 24px;
+		padding: 0;
+		border-radius: 50%;
+	}
+
+	&__family-accent .components-circular-option-picker__swatches {
+		gap: $grid-unit-10;
 	}
 
 	&__empty {
@@ -575,11 +606,6 @@
 		fill: currentcolor;
 	}
 
-	&__new.components-button {
-		align-self: flex-start;
-		color: var(--cortext-button-text);
-	}
-
 	// The overview: two groups, yours and the site's.
 	&__group {
 		display: flex;
@@ -592,58 +618,46 @@
 		}
 	}
 
-	&__summary,
-	&__summary.components-button {
-		display: flex;
-		align-items: center;
-		gap: $grid-unit-10;
-		width: 100%;
-		height: auto;
-		min-height: 40px;
-		padding: $grid-unit-05 $grid-unit-10;
-		border-radius: $radius-small;
+	// Rows that open a screen: `Item`s, as in Global Styles.
+	&__summary.components-item {
 		color: var(--cortext-text-strong);
-		text-align: start;
 	}
 
-	&__summary.components-button:hover {
-		background: var(--cortext-state-hover);
-	}
-
-	// Every row's visual takes the same width, so the labels line up. A
-	// family's two swatches share it.
+	// Every row's visual takes the same width, so the labels line up.
 	&__summary-visual {
 		display: flex;
-		flex: 0 0 36px;
+		flex: 0 0 40px;
 		justify-content: center;
 		overflow: hidden;
-
-		.cortext-appearance__pair .cortext-palette-swatches {
-			flex-basis: 17px;
-		}
 	}
 
-	// A long label wraps; the value stays whole.
-	&__summary-label {
-		flex: 1 1 auto;
-		min-width: 0;
-		white-space: normal;
+	// The name keeps whole words; the value gives way, cut short.
+	&__summary &__summary-label {
+		min-width: min-content;
 	}
 
 	&__summary-value {
-		flex: 0 0 auto;
-		max-width: 60%;
+		min-width: 0;
 		overflow: hidden;
 		color: var(--cortext-text-muted);
 		font-size: 12px;
-		text-align: end;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	&__pair {
-		display: flex;
-		gap: 2px;
+	&__summary svg {
+		flex: none;
+		fill: currentcolor;
+	}
+
+	// In a narrow sidebar the pictures go, so the names and values fit,
+	// and a palette of your own's "Dark only" goes too: its moon says as much.
+	@container (max-width: 240px) {
+
+		&__summary-visual,
+		&__mix-row &__choice-detail {
+			display: none;
+		}
 	}
 
 	&__published-palettes {
@@ -671,9 +685,15 @@
 		width: 100%;
 	}
 
-	&__color-button.components-button {
+	// In the strong ink, over the sidebar's muted button text.
+	.cortext-sidebar & &__color-button.components-button {
 		gap: $grid-unit-10;
 		color: var(--cortext-text-strong);
+	}
+
+	// An edge, so a color close to the sidebar's still shows.
+	.component-color-indicator {
+		box-shadow: inset 0 0 0 $border-width rgba(127, 127, 127, 0.45);
 	}
 
 	&__color-label {
@@ -699,13 +719,20 @@
 }
 
 // The main area's preview bar and sample page while Appearance is open.
+// The preview bar has a set height, which the sample document, beside it
+// in the canvas, starts under.
+.cortext-shell__canvas {
+	--cortext-preview-bar-height: 56px;
+}
+
 .cortext-appearance-preview {
 	display: flex;
 	flex: 0 0 auto;
 	align-items: center;
 	gap: $grid-unit-15;
-	min-height: 56px;
-	padding: $grid-unit-10 $grid-unit-20;
+	box-sizing: border-box;
+	height: var(--cortext-preview-bar-height);
+	padding: 0 $grid-unit-20;
 	border-bottom: $border-width solid var(--cortext-chrome-border);
 	background: var(--cortext-sidebar-surface);
 	color: var(--cortext-text);
@@ -737,7 +764,7 @@
 
 	&__sample {
 		position: absolute;
-		inset: 56px 0 0;
+		inset: var(--cortext-preview-bar-height) 0 0;
 		z-index: 2;
 		overflow-y: auto;
 		background: var(--cortext-canvas-surface);

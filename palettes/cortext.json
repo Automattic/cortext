@@ -53,6 +53,7 @@
 					"on-accent": "#fff"
 				}
 			},
+			"versionsKind": "background",
 			"versions": {
 				"gray": {
 					"label": "Gray",
@@ -181,6 +182,7 @@
 					"on-accent": "#272a31"
 				}
 			},
+			"versionsKind": "background",
 			"versions": {
 				"deep": {
 					"label": "Deep",

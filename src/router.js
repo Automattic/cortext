@@ -9,7 +9,9 @@ import { useEffect, useRef } from '@wordpress/element';
 import { privateApis as routePrivateApis } from '@wordpress/route';
 import { SlotFillProvider } from '@wordpress/components';
 
-import AppearanceProvider from './components/AppearanceProvider';
+import AppearanceProvider, {
+	SidebarThemeProvider,
+} from './components/AppearanceProvider';
 import AppearancePreview from './components/appearance/AppearancePreview';
 import Sidebar from './components/Sidebar';
 import EntityRoute from './router/EntityRoute';
@@ -70,20 +72,24 @@ function RootLayout() {
 									<DocumentPeekProvider>
 										<DocumentPeekHost />
 										<div className="cortext-shell">
-											<Sidebar
-												collapsed={ collapsed }
-												width={ width }
-												onToggleCollapsed={
-													toggleCollapsed
-												}
-												onWidthChange={ setWidth }
-											/>
+											<SidebarThemeProvider>
+												<Sidebar
+													collapsed={ collapsed }
+													width={ width }
+													onToggleCollapsed={
+														toggleCollapsed
+													}
+													onWidthChange={ setWidth }
+												/>
+											</SidebarThemeProvider>
 											<main
 												ref={ canvasRef }
 												className="cortext-shell__canvas"
 												tabIndex={ -1 }
 											>
-												<AppearancePreview />
+												<SidebarThemeProvider>
+													<AppearancePreview />
+												</SidebarThemeProvider>
 												<EntityRoute
 													history={ router.history }
 												/>

@@ -100,13 +100,18 @@ final class Preferences {
 	 */
 	public static function palette_schema(): array {
 		$properties = array(
-			'id'   => array(
+			'id'     => array(
 				'type'    => 'string',
 				'pattern' => Themes::CUSTOM_ID_PATTERN,
 			),
-			'name' => array(
+			'name'   => array(
 				'type'      => 'string',
 				'maxLength' => 60,
+			),
+			// The mode it's for. Without it, the background decides.
+			'scheme' => array(
+				'type' => 'string',
+				'enum' => array( 'light', 'dark' ),
 			),
 		);
 		foreach ( Themes::PALETTE_COLORS as $color ) {

@@ -7,6 +7,10 @@ import {
 	Notice,
 	SelectControl,
 	TextControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
@@ -77,24 +81,32 @@ function ColorControl( { label, color, onChange } ) {
 	);
 }
 
-// Makes or edits a palette of your own: a name and four colors. The rest of
-// the palette, whether it's light or dark, and how its text and accent read
-// come from the server, which also renders the live preview.
+// Makes or edits a palette of your own: the mode it's for, a name and four
+// colors. A new one starts from the palette in use for that mode. The rest
+// of the palette, whether its background suits the mode, and how its text
+// and accent read come from the server, which also renders the live
+// preview.
 export default function PaletteEditor( {
 	palette,
 	scheme,
-	startFrom,
+	startFrom = {},
 	onSave,
 	onDelete,
 	onDone,
 } ) {
-	const [ draft, setDraft ] = useState( () => ( {
-		id: palette?.id ?? newId(),
-		name: palette?.label ?? '',
-		...colorsOf( palette ?? findPalette( startFrom ) ),
-	} ) );
+	const [ draft, setDraft ] = useState( () => {
+		const mode = palette?.scheme ?? scheme ?? 'light';
+		return {
+			id: palette?.id ?? newId(),
+			name: palette?.label ?? '',
+			scheme: mode,
+			...colorsOf( palette ?? findPalette( startFrom[ mode ] ) ),
+		};
+	} );
+	// A new palette's colors follow the mode until you change one.
+	const [ isTouched, setTouched ] = useState( Boolean( palette ) );
 	const [ preview, setPreview ] = useState( {
-		scheme: palette?.scheme ?? scheme,
+		fits: true,
 		contrast: null,
 	} );
 	const [ isSaving, setIsSaving ] = useState( false );
@@ -123,8 +135,19 @@ export default function PaletteEditor( {
 		return () => clearTimeout( timer );
 	}, [ draft ] );
 
-	const setColor = ( key, color ) =>
+	const setColor = ( key, color ) => {
+		setTouched( true );
 		setDraft( ( current ) => ( { ...current, [ key ]: color } ) );
+	};
+
+	const setMode = ( mode ) =>
+		setDraft( ( current ) => ( {
+			...current,
+			scheme: mode,
+			...( isTouched
+				? {}
+				: colorsOf( findPalette( startFrom[ mode ] ) ) ),
+		} ) );
 
 	const close = ( { saved } ) => {
 		const { paletteCss } = getAppearanceState();
@@ -143,11 +166,7 @@ export default function PaletteEditor( {
 	const save = async () => {
 		setIsSaving( true );
 		try {
-			await onSave( {
-				...draft,
-				name: draft.name.trim(),
-				scheme: preview.scheme,
-			} );
+			await onSave( { ...draft, name: draft.name.trim() } );
 			close( { saved: true } );
 		} catch {
 			setIsSaving( false );
@@ -157,21 +176,28 @@ export default function PaletteEditor( {
 		}
 	};
 
-	const schemeNote =
-		preview.scheme === 'dark'
-			? __(
-					'It’s a dark palette: pick it in Colors, from Dark, under Yours.',
-					'cortext'
-			  )
-			: __(
-					'It’s a light palette: pick it in Colors, from Light, under Yours.',
-					'cortext'
-			  );
 	const textContrast = preview.contrast?.text;
 	const accentContrast = preview.contrast?.accent;
 
 	return (
 		<div className="cortext-palette-editor">
+			<ToggleGroupControl
+				label={ __( 'For', 'cortext' ) }
+				value={ draft.scheme }
+				onChange={ setMode }
+				isBlock
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			>
+				<ToggleGroupControlOption
+					value="light"
+					label={ __( 'Light mode', 'cortext' ) }
+				/>
+				<ToggleGroupControlOption
+					value="dark"
+					label={ __( 'Dark mode', 'cortext' ) }
+				/>
+			</ToggleGroupControl>
 			<TextControl
 				label={ __( 'Name', 'cortext' ) }
 				placeholder={ __( 'Late night', 'cortext' ) }
@@ -186,12 +212,13 @@ export default function PaletteEditor( {
 				<SelectControl
 					label={ __( 'Start from', 'cortext' ) }
 					value=""
-					onChange={ ( id ) =>
+					onChange={ ( id ) => {
+						setTouched( true );
 						setDraft( ( current ) => ( {
 							...current,
 							...colorsOf( findPalette( id ) ),
-						} ) )
-					}
+						} ) );
+					} }
 					options={ [
 						{
 							value: '',
@@ -216,9 +243,19 @@ export default function PaletteEditor( {
 					/>
 				) ) }
 			</div>
-			<p className="cortext-appearance__description" role="status">
-				{ schemeNote }
-			</p>
+			{ preview.fits ? null : (
+				<Notice status="warning" isDismissible={ false }>
+					{ draft.scheme === 'dark'
+						? __(
+								'This background is light for dark mode. Text and borders may not read well.',
+								'cortext'
+						  )
+						: __(
+								'This background is dark for light mode. Text and borders may not read well.',
+								'cortext'
+						  ) }
+				</Notice>
+			) }
 			{ textContrast && textContrast < MIN_TEXT_CONTRAST ? (
 				<Notice status="warning" isDismissible={ false }>
 					{ sprintf(
