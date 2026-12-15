@@ -780,8 +780,8 @@ final class Themes {
 					'button-shadow'           => 'none',
 					'field-style'             => 'outline',
 					'menu-highlight'          => 'tint',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.08)',
-					'modal-shadow'            => '0 0 0 1px var(--cortext-chrome-border), 0 16px 48px rgba(0, 0, 0, 0.16)',
+					'popover-shadow'          => '0 0 0 1px var(--cortext-popover-border), 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.08)',
+					'modal-shadow'            => '0 0 0 1px var(--cortext-popover-border), 0 16px 48px rgba(0, 0, 0, 0.16)',
 					'scrim'                   => 'rgba(0, 0, 0, 0.3)',
 				),
 			),
@@ -822,7 +822,7 @@ final class Themes {
 					'button-shadow'           => 'none',
 					'field-style'             => 'outline',
 					'menu-highlight'          => 'accent-text',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 3px 8px rgba(0, 0, 0, 0.1)',
+					'popover-shadow'          => '0 0 0 1px var(--cortext-popover-border), 0 3px 8px rgba(0, 0, 0, 0.1)',
 					'modal-shadow'            => '0 5px 15px rgba(0, 0, 0, 0.08), 0 15px 27px rgba(0, 0, 0, 0.07), 0 30px 36px rgba(0, 0, 0, 0.04), 0 50px 43px rgba(0, 0, 0, 0.02)',
 					'scrim'                   => 'rgba(0, 0, 0, 0.35)',
 				),
@@ -864,8 +864,8 @@ final class Themes {
 					'button-shadow'           => 'none',
 					'field-style'             => 'fill',
 					'menu-highlight'          => 'tint',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)',
-					'modal-shadow'            => '0 0 0 1px var(--cortext-chrome-border), 0 5px 10px rgba(15, 15, 15, 0.1), 0 15px 40px rgba(15, 15, 15, 0.2)',
+					'popover-shadow'          => '0 0 0 1px var(--cortext-popover-border), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)',
+					'modal-shadow'            => '0 0 0 1px var(--cortext-popover-border), 0 5px 10px rgba(15, 15, 15, 0.1), 0 15px 40px rgba(15, 15, 15, 0.2)',
 					'scrim'                   => 'rgba(15, 15, 15, 0.6)',
 				),
 			),
@@ -1178,6 +1178,9 @@ final class Themes {
 			'canvas-border'                => $line,
 			'canvas-frame-surface'         => $surface,
 			'chrome-border'                => $line,
+			// The outline of popovers and modals: the border color, or a
+			// lighter gray in dark schemes, where shadows hardly show.
+			'popover-border'               => $dark ? $mix( 48 ) : $line,
 			'text'                         => $text,
 			'text-muted'                   => $muted,
 			'text-strong'                  => $strong,
@@ -1369,11 +1372,9 @@ final class Themes {
 		foreach ( self::interfaces() as $id => $interface ) {
 			// Declared again on the sidebar and the top bar, so tokens that
 			// point at palette colors resolve against the ones a palette
-			// gives them of their own; and on the block toolbar and the menus
-			// of toolbars, whose outline takes a stronger border color in
-			// dark schemes.
+			// gives them of their own.
 			$selector = ':root[data-cortext-interface="' . $id . '"]';
-			$selector = $selector . ',' . $selector . ' :is(.cortext-sidebar,.cortext-topbar,.block-editor-block-list__block-popover,.components-popover.is-alternate)';
+			$selector = $selector . ',' . $selector . ' :is(.cortext-sidebar,.cortext-topbar)';
 			$css     .= ( self::DEFAULT_INTERFACE === $id ? ':root,' . $selector : $selector ) . '{' . self::declarations( self::interface_tokens( $interface['tokens'] ) ) . '}';
 		}
 		return $css;
