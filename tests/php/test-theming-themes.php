@@ -583,7 +583,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_interface_styles_set_the_shell_and_default_without_attributes(): void {
 		$css = Themes::css();
 
-		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"],:root[data-cortext-interface="cortext"] :is(.cortext-sidebar,.cortext-topbar,.block-editor-block-list__block-popover){--cortext-shell-font-family:', $css );
+		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"],:root[data-cortext-interface="cortext"] :is(.cortext-sidebar,.cortext-topbar,.block-editor-block-list__block-popover,.components-popover.is-alternate){--cortext-shell-font-family:', $css );
 		// A choice becomes what it draws.
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="gazette"\][^{]*\{[^}]*--cortext-row-selected-decoration:underline 2px var\(--cortext-accent\);/', $css );
 		$this->assertStringNotContainsString( '--cortext-selected-style:', $css );

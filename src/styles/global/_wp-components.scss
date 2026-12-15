@@ -299,11 +299,17 @@
 		border-radius: var(--cortext-surface-radius);
 	}
 
-	// Popovers and modals take the style's shadows. The toolbar variant
-	// keeps its own border, and block popovers (the inserter between
-	// blocks, drop zones) have none, as in WordPress.
-	.components-popover:not(.is-alternate, .block-editor-block-popover) > .components-popover__content {
+	// Popovers and modals take the style's shadows, the menus of a toolbar
+	// too. Block popovers (the inserter between blocks, drop zones) have
+	// none, as in WordPress.
+	.components-popover:not(.block-editor-block-popover) > .components-popover__content {
 		box-shadow: var(--cortext-popover-shadow);
+	}
+
+	// A toolbar's menus part their groups as other menus do, not with
+	// WordPress's dark line.
+	.components-dropdown__content.is-alternate .components-menu-group + .components-menu-group {
+		border-color: var(--cortext-chrome-border);
 	}
 
 	// The block toolbar floating over a block, and the button to its
@@ -311,9 +317,10 @@
 	// WordPress's dark border. The border stays, see-through, so the
 	// toolbar keeps its size and place. Groups part with the interface's
 	// border color, as in the toolbar fixed to the top. Shadows hardly
-	// show on a dark canvas, so there the border color is stronger: the
-	// interface's tokens are declared again on the popover to take it.
-	&[data-cortext-scheme="dark"] .block-editor-block-list__block-popover {
+	// show on a dark canvas, so there the border color is stronger, on the
+	// toolbar and its menus: the interface's tokens are declared again on
+	// them to take it.
+	&[data-cortext-scheme="dark"] :is(.block-editor-block-list__block-popover, .components-popover.is-alternate) {
 		--cortext-chrome-border: var(--cortext-gray-600);
 	}
 
