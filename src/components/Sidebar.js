@@ -105,6 +105,7 @@ import useTrashedDocuments from '../hooks/useTrashedDocuments';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	DocumentsProvider,
+	documentTitle,
 	favoriteIdentForRecord,
 	favoriteKey,
 	favoriteKeyForRecord,
@@ -1163,11 +1164,7 @@ export default function Sidebar( {
 									<DragOverlay>
 										{ draggedPage ? (
 											<div className="cortext-sidebar__drag-preview">
-												{ draggedPage.title?.rendered?.trim() ||
-													__(
-														'(untitled)',
-														'cortext'
-													) }
+												{ documentTitle( draggedPage ) }
 											</div>
 										) : null }
 									</DragOverlay>
