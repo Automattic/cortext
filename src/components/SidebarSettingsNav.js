@@ -1,15 +1,17 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, globe, plugins, upload } from '@wordpress/icons';
+import { brush, chartBar, globe, plugins, upload } from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
+	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
 import {
+	canChangeUsageStats,
 	canManageCortextSettings,
 	isPublicWebAffordancesEnabled,
 } from '../settings';
@@ -34,6 +36,13 @@ const NAV_ITEMS = [
 		icon: plugins,
 		label: () => __( 'Experiments', 'cortext' ),
 		isEnabled: canManageCortextSettings,
+	},
+	{
+		key: 'usage-stats',
+		uri: SETTINGS_USAGE_STATS_URI,
+		icon: chartBar,
+		label: () => __( 'Usage statistics', 'cortext' ),
+		isEnabled: canChangeUsageStats,
 	},
 ];
 

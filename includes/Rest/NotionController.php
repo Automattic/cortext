@@ -77,6 +77,7 @@ use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\Runtime\UsageStats;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -3073,6 +3074,9 @@ final class NotionController {
 					'left'        => (int) $job['left'],
 					'skipped'     => $job['skipped'],
 				)
+			);
+			( new UsageStats() )->send(
+				array( UsageStats::GROUP_IMPORT => array( (string) ( $job['source'] ?? self::SOURCE_API ) . '-' . $job['status'] ) )
 			);
 			$job['reported'] = true;
 		}

@@ -21,6 +21,7 @@ use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
+use Cortext\Runtime\UsageStats;
 use Cortext\Theming\CanvasStyles;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\Themes;
@@ -107,9 +108,10 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,visitUrl:string|null}}
 	 */
 	public function client_settings(): array {
+		$usage = new UsageStats();
 		return array(
 			'adminUrl'     => admin_url(),
 			'capabilities' => array(
@@ -120,6 +122,7 @@ final class Screen {
 			'iconUrl'      => $this->icon_url(),
 			'menuSlug'     => self::MENU_SLUG,
 			'tour'         => ( new TourController() )->get_state( get_current_user_id() ),
+			'usageStats'   => $usage->to_client_settings() + array( 'visitUrl' => $usage->visit_url() ),
 		);
 	}
 

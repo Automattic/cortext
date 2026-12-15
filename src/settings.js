@@ -49,3 +49,29 @@ export function canManageCortextSettings() {
 export function getTourProgress() {
 	return normalizeTour( getSettings()?.tour );
 }
+
+export function getUsageStats() {
+	const usageStats = getSettings()?.usageStats;
+	return {
+		enabled: usageStats?.enabled === true,
+		locked: usageStats?.locked === true,
+	};
+}
+
+// The server decides what a visit counts and hands over the pixel URL; the
+// browser loads it so opening Cortext doesn't wait on it.
+export function sendVisitCount() {
+	const url = getSettings()?.usageStats?.visitUrl;
+	if ( typeof url === 'string' && url ) {
+		const image = new window.Image();
+		// wp-admin would otherwise send the site's address along.
+		image.referrerPolicy = 'no-referrer';
+		image.src = `${ url }&rand=${ Math.random() }`;
+	}
+}
+
+// Admins choose for the whole site, unless the site's configuration already
+// did.
+export function canChangeUsageStats() {
+	return canManageCortextSettings() && ! getUsageStats().locked;
+}
