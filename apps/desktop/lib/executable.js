@@ -28,17 +28,24 @@ function defaultIsFile( candidate, platform ) {
 	}
 }
 
+function runtimeExecutableName( commandName, platform = process.platform ) {
+	return platform === 'win32' &&
+		! commandName.toLowerCase().endsWith( '.exe' )
+		? `${ commandName }.exe`
+		: commandName;
+}
+
 function bundledRuntimeExecutable(
 	appDir,
 	commandName,
 	platform = process.platform
 ) {
 	const pathApi = platform === 'win32' ? path.win32 : path.posix;
-	const executable =
-		platform === 'win32' && ! commandName.toLowerCase().endsWith( '.exe' )
-			? `${ commandName }.exe`
-			: commandName;
-	return pathApi.join( appDir, 'runtime/bin', executable );
+	return pathApi.join(
+		appDir,
+		'runtime/bin',
+		runtimeExecutableName( commandName, platform )
+	);
 }
 
 function windowsExtensions(
@@ -149,4 +156,5 @@ module.exports = {
 	bundledRuntimeExecutable,
 	envValue,
 	findExecutable,
+	runtimeExecutableName,
 };

@@ -84,7 +84,7 @@ export APPLE_API_ISSUER="$APP_STORE_CONNECT_API_KEY_ISSUER_ID"
 
 # Buildkite uploads release assets only after signature and notarization checks
 # pass. Keep electron-builder from trying to publish during the build step.
-npm --prefix apps/desktop run dist -- -c.extraMetadata.version="$version" --publish never
+npm --prefix apps/desktop run dist -- --mac -c.extraMetadata.version="$version" --publish never
 
 echo "--- :white_check_mark: verify signature + notarization"
 # electron-builder signs, notarizes and staples the .app, then wraps it in an
