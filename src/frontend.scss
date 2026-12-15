@@ -9,7 +9,7 @@
  * the render callbacks emit. The editor styles the same classes from its
  * block edit partials.
  */
-@use "@wordpress/base-styles/colors" as *;
+@use "sass:meta";
 @use "@wordpress/base-styles/variables" as *;
 @use "./styles/tokens";
 @use "./blocks/to-do-list/style" as to-do-list;
@@ -19,25 +19,33 @@
 @use "./components/mention/link-mention";
 @use "./styles/property-reference";
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
+@use "./components/mention/collection-color" as mention;
 
 $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
 .cortext-public-page {
 	margin: 0;
-	// prettier-ignore
-	font-family:
-		-apple-system,
-		BlinkMacSystemFont,
-		"Segoe UI",
-		Roboto,
-		Oxygen-Sans,
-		Ubuntu,
-		Cantarell,
-		"Helvetica Neue",
-		sans-serif;
-	line-height: 1.6;
-	color: #1e1e1e;
-	background: #fff;
+}
+
+// Collection views pick their fonts as in the app, in the Cortext look. A
+// published view renders none of the app's cell classes, so the view as a
+// whole takes the label font, as the canvas's cells do.
+.cortext-public-page--cortext-look {
+
+	@include meta.load-css("./styles/global/labels");
+
+	.wp-block-cortext-data-view {
+		font-family: var(--cortext-label-font-family);
+	}
+}
+
+// In the Cortext look the page reads as the canvas does: the style's
+// font, sizes and line height come from its theme.json styles
+// (CanvasStyles), the colors from the palette. Following the site, the
+// theme decides all of them.
+.cortext-public-page--cortext-look {
+	color: var(--cortext-text);
+	background: var(--cortext-canvas-surface);
 }
 
 .cortext-public-page__content {
@@ -48,14 +56,10 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // The page title is the core/post-title block at the top of the content
 // (the template renders no separate the_title()). Give it the page-title look.
 .cortext-public-page .wp-block-post-title {
-	font-size: 2.5rem;
-	font-weight: 700;
-	line-height: 1.2;
 	margin-block: 2rem 1.5rem;
 }
 
 .cortext-public-page__body {
-	font-size: 1rem;
 
 	> * {
 		margin-inline: auto;
@@ -143,7 +147,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	}
 
 	&:hover {
-		background: $gray-100;
+		background: var(--cortext-gray-100);
 		color: inherit;
 		text-decoration: none;
 	}
@@ -158,10 +162,49 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		outline-offset: 1px;
 	}
 
+	@include mention.collection-color;
+
 	&--missing {
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		background: transparent;
 		text-decoration: line-through;
+	}
+}
+
+// Following the site, the page's text and background are the theme's.
+// Cortext's blocks that draw on the page itself, with no surface of their
+// own, take their text and tints from the theme's ink, so they read on a
+// dark theme too.
+.cortext-public-page:not(.cortext-public-page--cortext-look) {
+
+	.cortext-bookmark {
+		border-color: color-mix(in srgb, currentcolor 18%, transparent);
+
+		&,
+		&:hover,
+		&:focus-visible {
+			color: inherit;
+		}
+
+		&:hover,
+		&:focus-visible {
+			background-color: color-mix(in srgb, currentcolor 6%, transparent);
+		}
+
+		.cortext-bookmark__url {
+			color: inherit;
+			opacity: 0.7;
+		}
+	}
+
+	:is(.cortext-mention, .cortext-link-mention):hover {
+		background: color-mix(in srgb, currentcolor 8%, transparent);
+	}
+
+	.cortext-mention--missing,
+	.cortext-person-mention--missing {
+		color: inherit;
+		opacity: 0.6;
 	}
 }
 
@@ -256,7 +299,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // -- DataView block: shared cell/chip display styles ---------------------
 
 .cortext-cell-readonly {
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-cell-link {
@@ -277,13 +320,15 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 .cortext-cell-check {
-	color: $gray-900;
+	color: var(--cortext-gray-900);
 }
 
 .cortext-chip {
 	display: inline-flex;
 	align-items: center;
 	box-sizing: border-box;
+	background-color: var(--cortext-chip-bg);
+	color: var(--cortext-chip-fg);
 	padding: 0 $grid-unit-10;
 	height: $grid-unit-30;
 	line-height: 1;
@@ -295,9 +340,10 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	text-overflow: ellipsis;
 	white-space: nowrap;
 
+	// The palette's neutral chip, as in the app.
 	&--neutral {
-		background-color: $gray-100;
-		color: $gray-900;
+		--cortext-chip-bg: var(--cortext-option-default-bg);
+		--cortext-chip-fg: var(--cortext-option-default-fg);
 	}
 }
 
@@ -313,10 +359,10 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 
 .cortext-public-data-view-error {
 	padding: $grid-unit-20;
-	border: $border-width solid $gray-200;
+	border: $border-width solid var(--cortext-gray-200);
 	border-radius: 4px;
-	color: $gray-700;
-	background: $white;
+	color: var(--cortext-gray-700);
+	background: var(--cortext-canvas-surface);
 }
 
 // DataView block layout on the public side.
@@ -371,7 +417,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	overflow-x: auto;
 	// Drawn inside the strip, so the scrolling strip has nothing past its
 	// edge to scroll to.
-	box-shadow: inset 0 (-$border-width) 0 $gray-200;
+	box-shadow: inset 0 (-$border-width) 0 var(--cortext-gray-200);
 }
 
 .cortext-public-views__tab {

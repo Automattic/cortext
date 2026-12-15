@@ -1,0 +1,466 @@
+// WordPress components follow the Cortext theme through AppearanceProvider's
+// root ThemeProvider, which sets both the design tokens (`--wpds-*`) and the
+// older `--wp-components-color-*` variables. A few components and editor
+// surfaces paint a fixed `#fff`; those are overridden here on the app's
+// body, which also holds the popovers, dropdowns and modals portaled there.
+
+// Collection views sit on the canvas surface rather than the lighter one
+// ThemeProvider derives for them.
+:root {
+	--wp-dataviews-color-background: var(--cortext-canvas-surface);
+}
+
+.cortext-fullscreen {
+
+	// Block popovers (the inserter between blocks, the block toolbar, drop
+	// zones) are see-through, as WordPress draws them.
+	.components-popover:not(.block-editor-block-popover) > .components-popover__content,
+	.components-popover__header,
+	.components-modal__frame,
+	.components-panel,
+	.components-placeholder.components-placeholder {
+		background: var(--cortext-shell-surface);
+		color: var(--cortext-text-strong);
+	}
+
+	.components-popover__arrow::before {
+		background: var(--cortext-shell-surface);
+	}
+
+	// Editor chrome: the inspector, its tabs and panels, the block toolbar
+	// and the inserter.
+	.interface-interface-skeleton__sidebar,
+	.interface-interface-skeleton__secondary-sidebar,
+	.interface-complementary-area,
+	.interface-complementary-area-header,
+	.block-editor-tabbed-sidebar,
+	.block-editor-tabbed-sidebar__close-button,
+	.block-editor-block-contextual-toolbar,
+	.block-editor-inserter__search,
+	.block-editor-url-input__suggestion,
+	.block-editor-block-inspector__no-blocks,
+	.block-editor-block-inspector__no-block-tools {
+		background: var(--cortext-shell-surface);
+		color: var(--cortext-text-strong);
+	}
+
+	.components-panel__body,
+	.components-panel__header,
+	.interface-complementary-area-header {
+		border-color: var(--cortext-chrome-border);
+	}
+
+	.components-panel__body-toggle.components-button {
+		color: var(--cortext-text-strong);
+	}
+
+	// A view's title in the main pane, as Traits or Import, takes the
+	// interface's title font, as the brand and the sidebar's screens do.
+	.cortext-shell__canvas h2.components-heading {
+		font-family: var(--cortext-title-font-family);
+		font-weight: var(--cortext-title-weight);
+	}
+
+	// WordPress parts the inspector from the canvas with a black shadow at
+	// 13%, which doesn't show on a dark surface; the palette's line does.
+	.interface-interface-skeleton__sidebar {
+		box-shadow: none;
+		border-inline-start: 1px solid var(--cortext-chrome-border);
+	}
+
+	.components-form-toggle:not(.is-checked) .components-form-toggle__track,
+	.components-checkbox-control__input[type="checkbox"]:not(:checked),
+	.components-radio-control__input[type="radio"]:not(:checked) {
+		background: var(--cortext-shell-surface);
+	}
+
+	// The interface style's font reaches WordPress components and the
+	// editor's chrome too, including what's portaled to body. Their corners
+	// are set below: most components paint a fixed 2px, and the few that
+	// read the design tokens get ThemeProvider's corner preset.
+	font-family: var(--cortext-shell-font-family);
+
+	.components-popover,
+	.components-modal__frame,
+	.block-editor-block-contextual-toolbar,
+	.interface-interface-skeleton__sidebar,
+	[class*="components-"]:not(svg):not(path) {
+		font-family: inherit;
+	}
+
+}
+
+// Popovers that open in the editor canvas, as a property's menu or a
+// collection's filters, are the tool, not the content: they take the
+// interface's font, as those outside the canvas do, not the document's.
+.block-editor-iframe__body :is(.components-popover, [role="menu"], [role="listbox"], [role="dialog"]) {
+	font-family: var(--cortext-shell-font-family);
+
+	[class*="components-"]:not(svg):not(path) {
+		font-family: inherit;
+	}
+}
+
+// What follows the palette rather than the interface style, so it holds
+// in the WordPress interface too: red surfaces carry text that reads on
+// the palette's red, a toggle that can't be turned off stays pressed
+// rather than greyed out, and the command palette's current item reads in
+// dark palettes.
+:root[data-cortext-interface] {
+
+	// WordPress's newer menus, as a collection's filters, sit on its
+	// "strong" surface, which ThemeProvider derives from the palette's
+	// background with more of its hue: a gray with a hint of blue comes out
+	// blue. They take the palette's popover surface instead. ThemeProvider
+	// sets it on `<html>`, so only `!important` reaches it.
+	/* stylelint-disable-next-line plugin-wpds/no-setting-wpds-custom-properties */
+	--wpds-color-background-surface-neutral-strong: var(--cortext-shell-surface) !important;
+
+	// A destructive icon or text button darkens to a fixed red on hover,
+	// nearly black on a dark surface: it takes the palette's stronger red,
+	// lighter in dark schemes. Its class twice, to outweigh WordPress's
+	// chain of `:not()`.
+	.components-button.components-button.is-destructive:not(.is-primary, .is-secondary, .is-tertiary, .is-link):hover:not(:disabled) {
+		color: var(--cortext-danger-strong);
+	}
+
+	.components-button.is-destructive.is-primary:not(:disabled) {
+		background: var(--cortext-danger);
+		color: var(--cortext-shell-surface);
+
+		&:is(:hover, :active) {
+			background: var(--cortext-danger-strong);
+			color: var(--cortext-shell-surface);
+		}
+	}
+
+	.components-button.is-pressed:is(:disabled, [aria-disabled="true"]):not(.components-toolbar *, .components-accessible-toolbar *, .cortext-sidebar__row *) {
+		background: var(--cortext-toggle-surface);
+		color: var(--cortext-toggle-text);
+		box-shadow: var(--cortext-toggle-ring);
+		opacity: 1;
+		cursor: default;
+	}
+
+	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) > div {
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
+	}
+
+	// Buttons, fields and selects take the interface's height: Cortext's
+	// match its sidebar's rows, WordPress keeps wp-admin's 40px. Icon-only
+	// buttons, color swatches and the inserter's block tiles keep their own
+	// size. Fields double their class: WordPress sizes them with styles it
+	// adds at runtime, after this sheet, at the same specificity.
+	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option, .block-editor-block-types-list__item),
+	.components-text-control__input,
+	.components-select-control__input.components-select-control__input,
+	.components-input-control__input.components-input-control__input,
+	.components-toggle-group-control {
+		height: var(--cortext-control-height, 40px);
+		min-height: var(--cortext-control-height, 40px);
+	}
+
+	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option, .block-editor-block-types-list__item) {
+		padding-block: 0;
+	}
+
+	// List rows, as the sidebar's screens' and a view's properties, are as
+	// dense as the interface's tree: their padding follows its row height
+	// around a 20px line.
+	.components-item {
+		padding-block: max(2px, calc((var(--cortext-row-height) - 20px) / 2));
+	}
+
+	// The top bar's buttons with a label, as Publish and Copy link, too;
+	// its icon buttons keep WordPress's compact size.
+	.cortext-topbar .components-button.is-compact:not(.has-icon:not(.has-text)) {
+		height: var(--cortext-control-height, 32px);
+		min-height: var(--cortext-control-height, 32px);
+	}
+
+	// WordPress grows checkboxes to 24px under 600px, for touch. In the
+	// canvas that query reads the frame, narrow beside the sidebars on a
+	// desktop, so only a coarse pointer takes the larger box.
+	@media (pointer: fine) {
+
+		.components-checkbox-control__input-container {
+			--checkbox-input-size: 16px;
+		}
+	}
+
+	// A checkbox's shape comes with the interface: round in Cortext, soft
+	// in Margin and Doodle (with Doodle's hard shadow), square in WordPress,
+	// Console and Gazette. WordPress's own depends on its version.
+	.components-checkbox-control__input[type="checkbox"] {
+		border-width: var(--cortext-shell-border-width, 1px);
+		border-radius: var(--cortext-checkbox-radius, 2px);
+
+		&:not(:focus) {
+			box-shadow: var(--cortext-checkbox-shadow, none);
+		}
+	}
+
+	// WordPress draws a checkbox's check, a toggle's knob and a radio's dot
+	// in white, which a light accent, as dark palettes have, washes out.
+	// They take the ink the palette sets to read on its accent instead.
+	.components-checkbox-control:not(:has(:disabled)) svg:is(.components-checkbox-control__checked, .components-checkbox-control__indeterminate) {
+		fill: var(--wp-components-color-accent-inverted);
+	}
+
+	.components-form-toggle.is-checked:not(.is-disabled) .components-form-toggle__thumb {
+		background-color: var(--wp-components-color-accent-inverted);
+	}
+
+	.components-radio-control__input[type="radio"]:checked:not(:disabled)::before {
+		background-color: var(--wp-components-color-accent-inverted);
+		border-color: var(--wp-components-color-accent-inverted);
+	}
+
+	// "Browse all" stays filled, as in WordPress, but in the palette's
+	// ink: WordPress's fixed near-black reads as a hole in a dark popover.
+	.block-editor-inserter__quick-inserter-expand.components-button {
+
+		&,
+		&:active {
+			background: var(--cortext-text-strong);
+			color: var(--cortext-shell-surface);
+		}
+
+		&:hover:not(:disabled) {
+			background: color-mix(in srgb, var(--cortext-text-strong) 85%, var(--cortext-shell-surface));
+			color: var(--cortext-shell-surface);
+		}
+	}
+
+	// The inserter between blocks sits on its line, so it stays solid in
+	// the line's color, open or not: tinted, the line shows through it, and
+	// WordPress's near-black hover breaks the line with a dark square. It
+	// takes the checkboxes' shape, the interface's other small square mark;
+	// the class twice to beat the buttons' corners further down.
+	.block-editor-block-list__insertion-point-inserter .block-editor-inserter__toggle.components-button.components-button {
+		border-radius: var(--cortext-checkbox-radius, 2px);
+
+		&,
+		&.is-pressed {
+			background: var(--wp-admin-theme-color);
+			color: var(--wp-components-color-accent-inverted, #fff);
+		}
+
+		&:hover:not(:disabled) {
+			background: var(--wp-admin-theme-color-darker-10);
+			color: var(--wp-components-color-accent-inverted, #fff);
+		}
+	}
+}
+
+// The interface style reaches WordPress's own components, but not in the
+// WordPress interface, whose point is to look like wp-admin: there they
+// keep WordPress's own look, in the palette's colors. Corners reach the
+// controls in the editor canvas too, such as a collection's search and
+// filters: they're part of the tool, not the content. Both documents carry
+// the interface style's attribute.
+:root[data-cortext-interface]:not([data-cortext-interface="wordpress"]) {
+	// WordPress's newer text reads its font from these design tokens, which
+	// its own stylesheet sets to the system font. ThemeProvider has no
+	// setting for them yet, so they're set here; if WordPress renames them,
+	// that text falls back to the system font.
+	/* stylelint-disable plugin-wpds/no-setting-wpds-custom-properties */
+	--wpds-typography-font-family-body: var(--cortext-shell-font-family);
+	--wpds-typography-font-family-heading: var(--cortext-shell-font-family);
+	/* stylelint-enable plugin-wpds/no-setting-wpds-custom-properties */
+
+	// Color swatches and gradient stops are round on purpose.
+	.components-button:not(.components-circular-option-picker__option, .components-custom-gradient-picker__control-point-button) {
+		border-radius: var(--cortext-button-radius);
+	}
+
+	.components-text-control__input,
+	.components-select-control__input,
+	.components-textarea-control__input,
+	.components-input-control__backdrop,
+	.components-input-control__container,
+	.components-form-token-field__input-container,
+	.components-toggle-group-control,
+	.components-menu-item__button,
+	.block-editor-block-contextual-toolbar {
+		border-radius: var(--cortext-shell-radius);
+	}
+
+	// The toolbar's last group keeps no divider: on the rounded edge it
+	// shows as a straight line past the corner.
+	.block-editor-block-toolbar > .components-toolbar-group:last-child {
+		border-right: 0;
+	}
+
+	.components-popover:not(.block-editor-block-popover) > .components-popover__content,
+	.components-modal__frame,
+	.components-dropdown-menu__menu {
+		border-radius: var(--cortext-surface-radius);
+	}
+
+	// Popovers and modals take the style's shadows. The toolbar variant
+	// keeps its own border, and block popovers (the inserter between
+	// blocks, drop zones) have none, as in WordPress.
+	.components-popover:not(.is-alternate, .block-editor-block-popover) > .components-popover__content {
+		box-shadow: var(--cortext-popover-shadow);
+	}
+
+	.components-modal__frame {
+		box-shadow: var(--cortext-modal-shadow);
+	}
+
+	// The rest of the interface style reaches WordPress's own components
+	// through their class names, which aren't a public API: check them on
+	// every WordPress release. Colors already come through the design
+	// tokens and `--wp-admin-theme-color`.
+	// The sidebar's rows and section titles, a document's property names,
+	// values and Add trait, and a value being edited in a view's cell are
+	// tertiary buttons with weights of their own: a chip doesn't turn bold
+	// when its menu opens.
+	.components-button:is(.is-primary, .is-secondary),
+	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *, .cortext-add-trait__button, .cortext-editable-cell *, .cortext-select-edit__toggle) {
+		font-weight: var(--cortext-button-weight);
+	}
+
+	.components-button.is-primary:not(:disabled) {
+		box-shadow: var(--cortext-button-shadow);
+	}
+
+	// Secondary buttons: tinted, outlined or bare. The ring draws the
+	// outline, so WordPress's accent border goes.
+	.components-button.is-secondary:not(:disabled) {
+		border-color: transparent;
+		background: var(--cortext-secondary-surface);
+		color: var(--cortext-secondary-text);
+		box-shadow: var(--cortext-secondary-ring), var(--cortext-button-shadow);
+
+		&:hover {
+			background: var(--cortext-secondary-hover-surface);
+			color: var(--cortext-secondary-text);
+		}
+	}
+
+	// Bare buttons take a light tint on hover, and destructive ones the
+	// deeper red.
+	.components-button.is-tertiary:not(:disabled, [aria-disabled="true"]):hover {
+		background: color-mix(in srgb, var(--cortext-text-strong) 8%, transparent);
+		color: var(--cortext-text-strong);
+
+		&.is-destructive {
+			color: var(--cortext-danger-strong);
+		}
+	}
+
+	// Destructive buttons keep their role's shape, in the palette's red.
+	// WordPress's own red text and lines come through the generated
+	// overrides; its red surfaces carry white text, which doesn't read on
+	// every palette's red, so they take the surface instead.
+	.components-button.is-destructive.is-secondary:not(:disabled) {
+		color: var(--cortext-danger);
+		box-shadow: var(--cortext-secondary-danger-ring), var(--cortext-button-shadow);
+
+		&:is(:hover, :active) {
+			color: var(--cortext-danger-strong);
+		}
+	}
+
+	// Toggles that are on, filled or tinted by interface. Toolbars draw
+	// their own pressed state, sidebar rows mark the current item their
+	// own way, and the inserter between blocks stays solid (below).
+	/* stylelint-disable-next-line no-descending-specificity */
+	.components-button.is-pressed:not(.components-toolbar *, .components-accessible-toolbar *, .cortext-sidebar__row *, .block-editor-block-list__insertion-point-inserter *) {
+
+		&,
+		&:hover:not(:disabled, [aria-disabled="true"]) {
+			border-color: transparent;
+			background: var(--cortext-toggle-surface);
+			color: var(--cortext-toggle-text);
+			box-shadow: var(--cortext-toggle-ring);
+		}
+
+		&:hover:not(:disabled, [aria-disabled="true"]) {
+			background: var(--cortext-toggle-hover-surface);
+		}
+
+		svg {
+			color: var(--cortext-toggle-icon);
+		}
+	}
+
+	// The inserter's block tiles are as dense as the rest of the interface,
+	// with less air around their icons, and name their blocks in the
+	// regular weight, as the app's other names.
+	.block-editor-block-types-list__item.components-button {
+		padding: 6px 4px;
+	}
+
+	.block-editor-block-types-list__item-icon {
+		padding: 4px;
+	}
+
+	.block-editor-block-types-list__item-title {
+		padding-top: 2px;
+		font-weight: 400;
+	}
+
+	// Fields: outlined, filled or underlined.
+	.components-input-control__backdrop,
+	.components-text-control__input,
+	.components-textarea-control__input {
+		border-color: var(--cortext-field-border-color);
+		border-width: var(--cortext-field-border-sides);
+		border-radius: var(--cortext-field-radius);
+	}
+
+	.components-input-control__container,
+	.components-text-control__input,
+	.components-textarea-control__input {
+		background: var(--cortext-field-surface);
+	}
+
+	.components-menu-item__button:not(:disabled):is(:hover, :focus-visible) {
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
+	}
+
+	.components-modal__screen-overlay {
+		background-color: var(--cortext-scrim);
+	}
+
+	.components-modal__header-heading {
+		font-family: var(--cortext-title-font-family);
+		font-weight: var(--cortext-title-weight);
+	}
+
+	// Tabs set the system font in their own runtime styles; take the
+	// interface's like everything around them.
+	[role="tab"] {
+		font-family: inherit;
+	}
+
+	// The right sidebar reads like the left one: its panel titles, both
+	// kinds WordPress draws, are section titles or WordPress's plain ones,
+	// always in the strong ink, and the labels in them sit below as
+	// content, in sentence case so they don't outweigh the title.
+	.interface-complementary-area {
+
+		.components-panel__body-toggle.components-button,
+		.components-tools-panel-header .components-heading {
+			font-family: var(--cortext-shell-font-family);
+			font-size: var(--cortext-panel-title-size);
+			font-weight: var(--cortext-panel-title-weight);
+			text-transform: var(--cortext-panel-title-transform);
+			letter-spacing: var(--cortext-panel-title-tracking);
+			color: var(--cortext-text-strong);
+		}
+
+		.components-base-control__label,
+		.cortext-document-inspector__tool-label {
+			font-size: var(--cortext-control-label-size);
+			font-weight: 500;
+			text-transform: var(--cortext-control-label-transform);
+			color: var(--cortext-text);
+		}
+	}
+}

@@ -3,22 +3,21 @@
 
 .cortext-import-pane {
 	--cortext-pane-background: var(--cortext-canvas-surface);
-	--cortext-pane-surface: #{$gray-100};
+	--cortext-pane-surface: var(--cortext-gray-100);
 	--cortext-pane-control-surface: var(--cortext-canvas-surface);
 	--cortext-pane-border: var(--cortext-canvas-border);
-	--cortext-pane-input-border: #{$gray-600};
-	--cortext-pane-text: #{$gray-900};
-	--cortext-pane-text-muted: #{$gray-700};
+	--cortext-pane-input-border: var(--cortext-gray-600);
+	--cortext-pane-text: var(--cortext-gray-900);
+	--cortext-pane-text-muted: var(--cortext-gray-700);
 	--cortext-pane-error: var(--cortext-danger);
 	--cortext-pane-primary-surface: var(--wp-components-color-accent);
 	--cortext-pane-primary-hover-surface: var(--wp-admin-theme-color-darker-10, color-mix(in srgb, var(--wp-components-color-accent) 90%, #{$black}));
 	--cortext-pane-primary-text: var(--wp-components-color-accent-inverted);
 	--wp-components-color-background: var(--cortext-pane-control-surface);
 	--wp-components-color-foreground: var(--cortext-pane-text);
-	--wp-components-color-gray-600: #{$gray-600};
+	--wp-components-color-gray-600: var(--cortext-gray-600);
 	--wp-components-color-gray-700: var(--cortext-pane-text-muted);
 	--wp-components-color-accent: var(--wp-admin-theme-color, var(--cortext-accent));
-	--wp-components-color-accent-inverted: #{$white};
 
 	box-sizing: border-box;
 	flex: 1 1 auto;
@@ -29,7 +28,6 @@
 	// the scroll content stays reachable.
 	padding: $grid-unit-30 $grid-unit-40 $grid-unit-40;
 	overflow: auto;
-	color-scheme: light;
 	background: var(--cortext-pane-background);
 	color: var(--cortext-pane-text);
 	display: flex;
@@ -74,7 +72,7 @@
 	}
 
 	&__badge.is-done {
-		background: color-mix(in srgb, #{$alert-green} 18%, transparent);
+		background: color-mix(in srgb, var(--cortext-option-green-fg) 18%, transparent);
 	}
 
 	&__note {
@@ -217,7 +215,7 @@
 		width: $grid-unit-10;
 		height: $grid-unit-10;
 		border-radius: 50%;
-		background: $alert-green;
+		background: var(--cortext-option-green-fg);
 	}
 }
 
@@ -366,7 +364,7 @@
 		padding: $grid-unit-15;
 		background: var(--cortext-pane-background);
 		border: $border-width solid var(--cortext-pane-border);
-		border-inline-start: 3px solid $alert-yellow;
+		border-inline-start: 3px solid var(--cortext-option-yellow-fg);
 		border-radius: $radius-medium;
 	}
 

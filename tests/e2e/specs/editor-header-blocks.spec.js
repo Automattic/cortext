@@ -957,9 +957,10 @@ test.describe( 'editor header blocks', () => {
 			);
 			await waitForEditorPost( page, createdPage.id );
 			await page.evaluate( () =>
-				document
-					.getElementById( 'cortext-root' )
-					?.setAttribute( 'data-theme', 'dark' )
+				document.documentElement.setAttribute(
+					'data-cortext-palette',
+					'cortext-dark'
+				)
 			);
 
 			const state = await readInspectorBorderState( page );

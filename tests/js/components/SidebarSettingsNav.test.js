@@ -23,14 +23,19 @@ jest.mock( '@wordpress/components', () => ( {
 		</button>
 	),
 	Icon: ( { icon } ) => <span data-testid={ `icon-${ icon }` } />,
+	__experimentalHStack: ( { children, className } ) => (
+		<div className={ className }>{ children }</div>
+	),
 } ) );
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( text ) => text,
+	isRTL: () => false,
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
 	chevronLeft: 'chevron-left',
+	chevronRight: 'chevron-right',
 	globe: 'globe',
 	plugins: 'plugins',
 	upload: 'upload',

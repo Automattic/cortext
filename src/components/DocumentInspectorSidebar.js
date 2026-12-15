@@ -77,6 +77,7 @@ import {
 	unfreezeDocument,
 } from '../documents/actions';
 import { useActiveEditor } from './ActiveEditorContext';
+import { CollectionColorControl } from './CollectionColor';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
@@ -324,7 +325,7 @@ function DocumentIconInspectorControls( { postId, postType } ) {
 				/>
 				{ iconMeta ? (
 					<Button
-						variant="tertiary"
+						variant="secondary"
 						isDestructive
 						onClick={ removeIcon }
 						isBusy={ isRemoving }
@@ -483,7 +484,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 				</MediaUploadCheck>
 				{ featuredId > 0 ? (
 					<Button
-						variant="tertiary"
+						variant="secondary"
 						isDestructive
 						onClick={ removeFeaturedImage }
 						isBusy={ isSaving }
@@ -700,13 +701,16 @@ export function PageActionsPanel( { postId } ) {
 					icon={ homeIcon }
 					label={
 						isHome
-							? __( 'Home', 'cortext' )
+							? __( 'This is your home document', 'cortext' )
 							: __( 'Set as home', 'cortext' )
 					}
 					onClick={ setAsHome }
 					isPressed={ isHome }
 					isBusy={ isHomeUpdating }
 					disabled={ isHome || isHomeUpdating || ! postId }
+					// Home can't be turned off, but it stays focusable so its
+					// label can be read.
+					accessibleWhenDisabled={ isHome }
 					size="compact"
 				/>
 				<Button
@@ -775,10 +779,16 @@ export function DocumentInspectorContent( {
 						title={ __( 'Identity', 'cortext' ) }
 					>
 						{ isCollection && (
-							<CollectionSingularNameControl
-								postId={ postId }
-								postType={ postType }
-							/>
+							<>
+								<CollectionSingularNameControl
+									postId={ postId }
+									postType={ postType }
+								/>
+								<CollectionColorControl
+									postId={ postId }
+									postType={ postType }
+								/>
+							</>
 						) }
 					</PageIdentityInspectorPanel>
 				</InspectorFrame>

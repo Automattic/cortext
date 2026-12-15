@@ -1357,7 +1357,7 @@ final class RowsController {
 	 * @param int                   $row_id   Row post ID.
 	 * @param int                   $field_id Relation field post ID.
 	 * @param RowFormatContext|null $ctx      Formatting context for rows responses.
-	 * @return array<int,array{id:int,slug:string,title:array{raw:string,rendered:string},collectionId:int,status:string}>
+	 * @return array<int,array{id:int,slug:string,title:array{raw:string,rendered:string},collectionId:int,collectionColor:int,status:string}>
 	 */
 	private function format_relation_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): array {
 		$relation_meta = $this->relation_field_meta_for( $field_id, $ctx );
@@ -1365,6 +1365,7 @@ final class RowsController {
 			return array();
 		}
 		$target_collection_id = $relation_meta['related_collection_id'];
+		$target_color         = Document::collection_color( $target_collection_id );
 
 		// Prime raw targets before filtering; the filter calls `get_post`.
 		$raw_ids = Relations::relation_values( $row_id, $field_id );
@@ -1379,14 +1380,15 @@ final class RowsController {
 				continue;
 			}
 			$refs[] = array(
-				'id'           => $target_id,
-				'slug'         => (string) $target->post_name,
-				'title'        => array(
+				'id'              => $target_id,
+				'slug'            => (string) $target->post_name,
+				'title'           => array(
 					'raw'      => $target->post_title,
 					'rendered' => $target->post_title,
 				),
-				'collectionId' => $target_collection_id,
-				'status'       => $target->post_status,
+				'collectionId'    => $target_collection_id,
+				'collectionColor' => $target_color,
+				'status'          => $target->post_status,
 			);
 		}
 

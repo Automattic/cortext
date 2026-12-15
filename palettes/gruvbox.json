@@ -1,0 +1,168 @@
+{
+	"name": "Gruvbox",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "gruvbox-light",
+			"name": "Gruvbox light",
+			"official": "Gruvbox Light",
+			"colors": {
+				"surface": "#fbf1c7",
+				"sidebar": "#f2e5bc",
+				"strong": "#282828",
+				"text": "#3c3836",
+				"muted": "#665c54",
+				"line": "#ebdbb2",
+				"accent": "#af3a03",
+				"on-accent": "#fbf1c7",
+				"danger": "#c91f1a"
+			},
+			"versionsKind": "contrast",
+			"versionsDefault": "Medium",
+			"versions": {
+				"soft": {
+					"label": "Soft",
+					"official": true,
+					"colors": {
+						"surface": "#f2e5bc",
+						"sidebar": "#ebdbb2",
+						"line": "#d5c4a1",
+						"danger": "#bf1211"
+					}
+				},
+				"hard": {
+					"label": "Hard",
+					"official": true,
+					"colors": {
+						"surface": "#f9f5d7",
+						"sidebar": "#f2e5bc",
+						"line": "#ebdbb2"
+					}
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#dcdcdc",
+					"fg": "#282828"
+				},
+				"gray": {
+					"bg": "#e4e1de",
+					"fg": "#5c534c"
+				},
+				"brown": {
+					"bg": "#ebdfd9",
+					"fg": "#6b4d41"
+				},
+				"orange": {
+					"bg": "#f7dad1",
+					"fg": "#863c22"
+				},
+				"yellow": {
+					"bg": "#ebeaca",
+					"fg": "#5a5821"
+				},
+				"green": {
+					"bg": "#d7e6db",
+					"fg": "#376046"
+				},
+				"blue": {
+					"bg": "#d2e4f7",
+					"fg": "#23588a"
+				},
+				"purple": {
+					"bg": "#e4ddf5",
+					"fg": "#5e4784"
+				},
+				"pink": {
+					"bg": "#f0dae6",
+					"fg": "#764160"
+				},
+				"red": {
+					"bg": "#f8d8db",
+					"fg": "#8d3142"
+				}
+			}
+		},
+		{
+			"slug": "gruvbox-dark",
+			"name": "Gruvbox dark",
+			"official": "Gruvbox Dark",
+			"colors": {
+				"surface": "#282828",
+				"sidebar": "#1d2021",
+				"strong": "#fbf1c7",
+				"text": "#ebdbb2",
+				"muted": "#a89984",
+				"line": "#3c3836",
+				"accent": "#fe8019",
+				"on-accent": "#282828",
+				"danger": "#ff4f39"
+			},
+			"versionsKind": "contrast",
+			"versionsDefault": "Medium",
+			"versions": {
+				"soft": {
+					"label": "Soft",
+					"official": true,
+					"colors": {
+						"surface": "#32302f",
+						"sidebar": "#282828",
+						"line": "#45403d",
+						"danger": "#ff6853"
+					}
+				},
+				"hard": {
+					"label": "Hard",
+					"official": true,
+					"colors": {
+						"surface": "#1d2021",
+						"sidebar": "#141617",
+						"line": "#32302f"
+					}
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#3e3c37",
+					"fg": "#fbf1c7"
+				},
+				"gray": {
+					"bg": "#423e3a",
+					"fg": "#d8d0c4"
+				},
+				"brown": {
+					"bg": "#483c34",
+					"fg": "#e9cab5"
+				},
+				"orange": {
+					"bg": "#543726",
+					"fg": "#ffc29e"
+				},
+				"yellow": {
+					"bg": "#4c3c1e",
+					"fg": "#f3cb7c"
+				},
+				"green": {
+					"bg": "#364431",
+					"fg": "#baddae"
+				},
+				"blue": {
+					"bg": "#2a4158",
+					"fg": "#aed5ff"
+				},
+				"purple": {
+					"bg": "#433955",
+					"fg": "#d9c6ff"
+				},
+				"pink": {
+					"bg": "#4e383d",
+					"fg": "#f7c0cd"
+				},
+				"red": {
+					"bg": "#56352f",
+					"fg": "#ffbfb3"
+				}
+			}
+		}
+	]
+}

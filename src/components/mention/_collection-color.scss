@@ -1,0 +1,25 @@
+// A collection's mention, or a row's, is tinted with the collection's color,
+// as relation chips are, and a drawn icon takes the color. A published page
+// that follows the site's theme still has Cortext's default palette for its
+// blocks, so its mentions take those hues.
+@mixin collection-color {
+
+	@for $index from 0 through 5 {
+		&[data-crtxt-collection-color="#{$index}"] {
+			--cortext-ref-color: var(--cortext-collection-#{$index});
+		}
+	}
+
+	&[data-crtxt-collection-color] {
+		background: color-mix(in srgb, var(--cortext-ref-color, transparent) 18%, transparent);
+
+		&:not([data-crtxt-icon-emoji], [data-crtxt-icon-image])::before {
+			background: var(--cortext-mention-icon-color, var(--cortext-ref-color, currentcolor));
+			opacity: 1;
+		}
+
+		&:hover {
+			background: color-mix(in srgb, var(--cortext-ref-color, transparent) 28%, transparent);
+		}
+	}
+}

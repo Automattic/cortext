@@ -63,11 +63,14 @@ final class Callout {
 		);
 
 		$palette = array();
-		foreach ( self::COLORS as $slug => list( $text, $background ) ) {
+		foreach ( self::COLORS as $slug => list( , $background ) ) {
+			// The text color follows the Cortext theme, so it stays
+			// readable in dark. COLORS keeps the light value for content
+			// that writes the color out, like the Notion import.
 			$palette[] = array(
 				'slug'  => $slug,
 				'name'  => $names[ $slug ][0],
-				'color' => $text,
+				'color' => 'var(--cortext-option-' . $slug . '-fg)',
 			);
 			$palette[] = array(
 				'slug'  => $slug . '-tint',

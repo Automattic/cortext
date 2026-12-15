@@ -380,9 +380,10 @@ test.describe( 'Sidebar layout controls', () => {
 			await expect( settings ).toBeVisible();
 
 			await page.evaluate( () => {
-				document
-					.getElementById( 'cortext-root' )
-					?.setAttribute( 'data-theme', 'light' );
+				document.documentElement.setAttribute(
+					'data-cortext-palette',
+					'cortext-light'
+				);
 			} );
 
 			if (
@@ -414,9 +415,10 @@ test.describe( 'Sidebar layout controls', () => {
 
 			await page.mouse.move( 0, 0 );
 			await page.evaluate( () => {
-				document
-					.getElementById( 'cortext-root' )
-					?.setAttribute( 'data-theme', 'dark' );
+				document.documentElement.setAttribute(
+					'data-cortext-palette',
+					'cortext-dark'
+				);
 			} );
 			const darkUnpressedBeforeHover =
 				await readButtonChromeState( settings );

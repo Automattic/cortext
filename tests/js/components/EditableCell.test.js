@@ -660,9 +660,11 @@ describe( 'formatDisplay', () => {
 			renderDisplay( [ 'a', 'b' ], 'multiselect', { elements } );
 			expect( screen.getByText( 'A' ) ).toHaveClass( 'cortext-chip' );
 			expect( screen.getByText( 'B' ) ).toHaveClass( 'cortext-chip' );
-			expect( screen.getByText( 'A' ).style.backgroundColor ).not.toBe(
-				''
-			);
+			expect(
+				screen
+					.getByText( 'A' )
+					.style.getPropertyValue( '--cortext-chip-bg' )
+			).not.toBe( '' );
 		} );
 
 		it( 'returns the empty string for an empty array', () => {

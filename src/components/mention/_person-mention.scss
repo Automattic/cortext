@@ -16,7 +16,7 @@
 	-webkit-box-decoration-break: clone;
 
 	&--missing {
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		font-weight: inherit;
 	}
 }
@@ -35,7 +35,7 @@
 		width: 1em;
 		height: 1em;
 		border-radius: 50%;
-		background: var(--cortext-mention-avatar, none) center / cover no-repeat, $gray-300;
+		background: var(--cortext-mention-avatar, none) center / cover no-repeat, var(--cortext-gray-300);
 		transform: translateY(-50%);
 	}
 }

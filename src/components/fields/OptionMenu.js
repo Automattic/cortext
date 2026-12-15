@@ -52,21 +52,18 @@ function colorLabel( name ) {
 	}
 }
 
-// Small filled square shown next to each color in the menu and as the
-// option's color preview. The "default" name renders as the no-color
-// indicator (slash) so users can opt out of color without dropping the
-// option.
+// Small square shown next to each color in the menu and as the option's
+// color preview: the chip's background with a dot of its text color, which
+// tells pale backgrounds apart. "Default" is the neutral chip.
 export function SwatchSquare( { color } ) {
-	if ( ! color || color === DEFAULT_COLOR ) {
-		return (
-			<span className="cortext-edit-options-popover__swatch-square cortext-edit-options-popover__swatch-square--default" />
-		);
-	}
-	const vars = optionColorVars( color );
+	const vars = optionColorVars( color || DEFAULT_COLOR );
 	return (
 		<span
 			className="cortext-edit-options-popover__swatch-square"
-			style={ { backgroundColor: vars?.background } }
+			style={ {
+				'--swatch-bg': vars.background,
+				'--swatch-fg': vars.foreground,
+			} }
 		/>
 	);
 }

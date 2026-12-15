@@ -1,0 +1,122 @@
+{
+	"name": "Rosé Pine",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "rose-pine-light",
+			"name": "Rosé Pine light",
+			"official": "Rosé Pine Dawn",
+			"colors": {
+				"surface": "#faf4ed",
+				"sidebar": "#fffaf3",
+				"strong": "#575279",
+				"text": "#575279",
+				"muted": "#706c8a",
+				"line": "#dfdad9",
+				"accent": "#7c6794",
+				"on-accent": "#faf4ed",
+				"danger": "#a7586f"
+			},
+			"options": {
+				"default": {
+					"bg": "#e1e0e8",
+					"fg": "#575279"
+				},
+				"gray": {
+					"bg": "#e6e5ea",
+					"fg": "#55545f"
+				},
+				"brown": {
+					"bg": "#ece5db",
+					"fg": "#645239"
+				},
+				"orange": {
+					"bg": "#f2e4d4",
+					"fg": "#724d1d"
+				},
+				"yellow": {
+					"bg": "#f7ecbe",
+					"fg": "#655401"
+				},
+				"green": {
+					"bg": "#d7eddb",
+					"fg": "#246436"
+				},
+				"blue": {
+					"bg": "#d6e8fc",
+					"fg": "#23588a"
+				},
+				"purple": {
+					"bg": "#e9e3f2",
+					"fg": "#5e4c71"
+				},
+				"pink": {
+					"bg": "#f5e0e5",
+					"fg": "#764452"
+				},
+				"red": {
+					"bg": "#f6e1db",
+					"fg": "#833e2c"
+				}
+			}
+		},
+		{
+			"slug": "rose-pine-dark",
+			"name": "Rosé Pine dark",
+			"official": "Rosé Pine",
+			"colors": {
+				"surface": "#191724",
+				"sidebar": "#1f1d2e",
+				"strong": "#e0def4",
+				"text": "#e0def4",
+				"muted": "#908caa",
+				"line": "#26233a",
+				"accent": "#c4a7e7",
+				"on-accent": "#191724",
+				"danger": "#eb6f92"
+			},
+			"options": {
+				"default": {
+					"bg": "#2c2b31",
+					"fg": "#e0def4"
+				},
+				"gray": {
+					"bg": "#2e2e33",
+					"fg": "#d1cfdc"
+				},
+				"brown": {
+					"bg": "#382c24",
+					"fg": "#e9cab6"
+				},
+				"orange": {
+					"bg": "#432717",
+					"fg": "#ffc2a0"
+				},
+				"yellow": {
+					"bg": "#3a2c19",
+					"fg": "#eecb9b"
+				},
+				"green": {
+					"bg": "#1b3621",
+					"fg": "#a2e4af"
+				},
+				"blue": {
+					"bg": "#1a3047",
+					"fg": "#aed5ff"
+				},
+				"purple": {
+					"bg": "#322b3c",
+					"fg": "#dac7f3"
+				},
+				"pink": {
+					"bg": "#44232c",
+					"fg": "#ffbccb"
+				},
+				"red": {
+					"bg": "#452420",
+					"fg": "#febfb7"
+				}
+			}
+		}
+	]
+}

@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // Editor-only: the URL form in the empty block.
@@ -20,7 +19,7 @@
 
 .cortext-paste-as__label {
 	padding: $grid-unit-05 $grid-unit-10;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 	font-size: 12px;
 }
 
@@ -36,6 +35,6 @@
 	cursor: pointer;
 
 	&[aria-selected="true"] {
-		background-color: $gray-100;
+		background-color: var(--cortext-gray-100);
 	}
 }

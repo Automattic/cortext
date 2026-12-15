@@ -1,13 +1,15 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
+// Property values are the writer's own, so they scale with the document
+// style's text, a step under it; their names keep the interface's size.
 .cortext-row-detail {
 	z-index: 2;
-	font-size: 13px;
+	font-size: calc(var(--cortext-body-size, 16px) * 0.875);
 	line-height: 1.4;
 	min-width: 0;
 	min-height: 0;
-	background: $white;
+	background: var(--cortext-canvas-surface);
 	color: var(--cortext-row-detail-text);
 
 	&--full {
@@ -38,7 +40,7 @@
 	&__canvas-properties-body {
 		min-height: 0;
 		overflow: hidden;
-		border-bottom: $border-width solid $gray-200;
+		border-bottom: $border-width solid var(--cortext-gray-200);
 	}
 
 	// Solid background pill so the chevron stays legible even when it
@@ -49,8 +51,8 @@
 		top: $grid-unit-10;
 		left: $grid-unit-10;
 		z-index: 2;
-		background: rgba(255, 255, 255, 0.92);
-		color: $gray-900;
+		background: color-mix(in srgb, var(--cortext-canvas-surface) 92%, transparent);
+		color: var(--cortext-gray-900);
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 		opacity: 0;
 		transition:
@@ -59,8 +61,8 @@
 
 		&:hover,
 		&:focus-visible {
-			background: $white;
-			color: $gray-900;
+			background: var(--cortext-canvas-surface);
+			color: var(--cortext-gray-900);
 		}
 	}
 
@@ -79,7 +81,7 @@
 		flex-direction: column;
 		height: 100%;
 		min-height: 0;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 		color: var(--cortext-row-detail-text);
 	}
 
@@ -91,7 +93,7 @@
 		min-height: 0;
 		overflow: hidden;
 		overflow: clip;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 	}
 
 	&__pane {
@@ -103,7 +105,7 @@
 		width: 100%;
 		height: 100%;
 		min-height: 0;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 		opacity: 1;
 		transform: translateY(0);
 		will-change: opacity, transform;
@@ -251,8 +253,8 @@
 		padding:
 			$grid-unit-15 var(--cortext-row-detail-field-inset)
 			$grid-unit-10;
-		border-bottom: $border-width solid $gray-200;
-		background: $white;
+		border-bottom: $border-width solid var(--cortext-gray-200);
+		background: var(--cortext-canvas-surface);
 	}
 
 	&__identity {
@@ -366,8 +368,8 @@
 		&--end {
 			margin-left: auto;
 
-			// The detail stays light in dark mode, so the badge takes the
-			// detail's muted color instead of the shell's.
+			// The badge takes the detail's warmer muted color, like the
+			// rest of the detail, instead of the shell's.
 			.cortext-frozen-badge {
 				margin-inline-end: $grid-unit-10;
 				color: var(--cortext-row-detail-muted);
@@ -416,7 +418,7 @@
 		&[aria-disabled="true"] {
 			background: transparent;
 			box-shadow: none;
-			color: #b9b7b1;
+			color: var(--cortext-row-detail-muted);
 			cursor: default;
 			opacity: 0.45;
 		}
@@ -689,7 +691,10 @@
 		overflow: visible;
 		color: var(--cortext-row-detail-layout-affordance-color);
 		cursor: default;
-		font-size: 12px;
+		// Property names are the tool's, so they take the interface's text
+		// size, not the document's: they stay a step under the values,
+		// which scale with the document style.
+		font-size: var(--cortext-shell-font-size, 13px);
 		font-weight: 400;
 		line-height: 1.3;
 	}
@@ -857,6 +862,10 @@
 		position: relative;
 		min-width: 0;
 		color: var(--cortext-row-detail-text);
+		// Relations and numbers draw in the strongest gray; here they take
+		// the values' softer text too.
+		--cortext-gray-900: var(--cortext-row-detail-text);
+		--cortext-text-strong: var(--cortext-row-detail-text);
 
 		.components-base-control,
 		.components-base-control__field,
@@ -922,7 +931,7 @@
 
 	&__property-error {
 		margin-top: 2px;
-		color: $alert-red;
+		color: var(--cortext-danger);
 		font-size: 11px;
 		line-height: 1.3;
 	}
@@ -978,7 +987,7 @@
 		padding: 2px $grid-unit-05;
 		border: $border-width dashed var(--cortext-row-detail-border);
 		border-radius: $radius-small;
-		background: color-mix(in srgb, var(--cortext-row-detail-bg, #fff) 70%, transparent);
+		background: color-mix(in srgb, var(--cortext-canvas-surface) 70%, transparent);
 		box-sizing: border-box;
 		transition:
 			background-color 120ms ease,
@@ -991,7 +1000,7 @@
 	}
 
 	&__property-drag-overlay {
-		background: var(--cortext-row-detail-bg, #fff);
+		background: var(--cortext-canvas-surface);
 		box-shadow: inset 0 0 0 $border-width var(--cortext-row-detail-border);
 		color: var(--cortext-row-detail-text);
 		pointer-events: none;
@@ -1029,7 +1038,7 @@
 
 		&:focus {
 			border-color: transparent;
-			background: $white;
+			background: var(--cortext-canvas-surface);
 			box-shadow: inset 0 0 0 1px var(--cortext-accent);
 		}
 	}
@@ -1267,7 +1276,7 @@
 		flex: 1 1 420px;
 		min-height: 360px;
 		margin: $grid-unit-10 0 0;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 		border-top: $border-width solid var(--cortext-row-detail-border);
 		box-sizing: border-box;
 		overflow: visible;
@@ -1275,7 +1284,7 @@
 
 	&__content-editor iframe {
 		border: 0;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 	}
 
 	// EditorBody mounts a `cortext-canvas__visual` wrapper inside row detail
@@ -1288,8 +1297,8 @@
 		flex: 1 1 420px;
 		flex-direction: column;
 		min-height: 360px;
-		background: $white;
-		border-top: $border-width solid $gray-200;
+		background: var(--cortext-canvas-surface);
+		border-top: $border-width solid var(--cortext-gray-200);
 		box-sizing: border-box;
 		overflow: visible;
 	}
@@ -1307,7 +1316,7 @@
 
 	.cortext-canvas__block-canvas iframe {
 		border: 0;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 	}
 
 	&--side {
@@ -1440,7 +1449,7 @@
 	min-width: 0;
 	min-height: 0;
 	max-width: min(840px, 66vw, calc(100% - var(--cortext-shell-sidebar-track-width)));
-	background: $white;
+	background: var(--cortext-canvas-surface);
 	border-left: $border-width solid var(--cortext-row-detail-border, #e9e9e7);
 	box-shadow: -18px 0 36px rgba(0, 0, 0, 0.12);
 	overflow: hidden;
@@ -1473,8 +1482,9 @@
 		height: var(--cortext-row-detail-center-height);
 		max-width: 100%;
 		border-left-color: transparent;
-		border-radius: 6px;
-		box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+		// A dialog over the page, drawn as the interface draws modals.
+		border-radius: var(--cortext-surface-radius);
+		box-shadow: var(--cortext-modal-shadow);
 		transition-delay: 0s;
 
 		.cortext-row-detail__header {
@@ -1558,7 +1568,7 @@
 	position: absolute;
 	z-index: 19;
 	inset: 0;
-	background: rgba(0, 0, 0, 0.35);
+	background: var(--cortext-scrim);
 	opacity: 0;
 	pointer-events: none;
 	transition: opacity 280ms ease;
@@ -1644,3 +1654,10 @@ body.cortext-row-detail-sidebar-resizing .cortext-row-detail-sidebar-shell {
 	}
 }
 
+// Chips and linked documents among the properties, and the buttons that
+// hold them, take the values' size and weight; in tables they keep their
+// fixed size.
+.cortext-row-detail__property-value :is(.components-button, .cortext-chip, [class*="cortext-relation-"]) {
+	font-size: inherit;
+	font-weight: inherit;
+}

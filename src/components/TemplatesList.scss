@@ -17,8 +17,8 @@
 .cortext-templates-list__default {
 	padding: 0 6px;
 	border-radius: 2px;
-	background: #f0f0f0;
-	color: #1e1e1e;
+	background: var(--cortext-gray-100);
+	color: var(--cortext-gray-900);
 	font-size: 11px;
 	line-height: 18px;
 }

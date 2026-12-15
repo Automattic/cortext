@@ -1,0 +1,263 @@
+{
+	"name": "Cortext",
+	"group": "cortext",
+	"palettes": [
+		{
+			"slug": "cortext-light",
+			"name": "Cortext light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f4f6fa",
+				"strong": "#181e2a",
+				"text": "#191e28",
+				"muted": "#6a707d",
+				"line": "#dde0e6",
+				"accent": "#0371e0",
+				"on-accent": "#fff",
+				"selection": "rgba(3, 113, 224, 0.12)",
+				"primary": "#55e6ff",
+				"on-primary": "#0a1530",
+				"danger": "#cc1818"
+			},
+			"spectrum": [
+				"#ec5a7f",
+				"#c37f00",
+				"#09a079",
+				"#0099c0",
+				"#6686f7",
+				"#a078e9"
+			],
+			"accents": {
+				"teal": {
+					"accent": "#0a8282",
+					"on-accent": "#fff"
+				},
+				"green": {
+					"accent": "#1a8641",
+					"on-accent": "#fff"
+				},
+				"amber": {
+					"accent": "#a36807",
+					"on-accent": "#fff"
+				},
+				"coral": {
+					"accent": "#c74c3d",
+					"on-accent": "#fff"
+				},
+				"pink": {
+					"accent": "#c04a80",
+					"on-accent": "#fff"
+				},
+				"violet": {
+					"accent": "#835fd2",
+					"on-accent": "#fff"
+				}
+			},
+			"versionsKind": "background",
+			"versions": {
+				"gray": {
+					"label": "Gray",
+					"colors": {
+						"surface": "#fff",
+						"sidebar": "#f6f6f4",
+						"strong": "#1d1d1f",
+						"text": "#2a2a2c",
+						"muted": "#6a6a6e",
+						"line": "#e4e4e2",
+						"accent": "#2f3e5c",
+						"on-accent": "#fff",
+						"selection": "rgba(0, 0, 0, 0.06)",
+						"danger": "#cc1818",
+						"primary": "#2f3e5c",
+						"on-primary": "#fff"
+					}
+				},
+				"navy": {
+					"label": "Navy",
+					"colors": {
+						"surface": "#fff",
+						"sidebar": "#f2f5fb",
+						"strong": "#0a1530",
+						"text": "#1a2236",
+						"muted": "#5d6780",
+						"line": "#dbe1ec",
+						"accent": "#16307a",
+						"on-accent": "#fff",
+						"selection": "rgba(10, 21, 48, 0.08)",
+						"primary": "#0a1530",
+						"on-primary": "#55e6ff",
+						"danger": "#cc1818"
+					}
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#e8ebf2",
+					"fg": "#181e2a"
+				},
+				"gray": {
+					"bg": "#eef0f4",
+					"fg": "#505560"
+				},
+				"brown": {
+					"bg": "#f9eee7",
+					"fg": "#694f3d"
+				},
+				"orange": {
+					"bg": "#ffece2",
+					"fg": "#834012"
+				},
+				"yellow": {
+					"bg": "#fff6d1",
+					"fg": "#7a5410"
+				},
+				"green": {
+					"bg": "#e1f7e5",
+					"fg": "#246436"
+				},
+				"blue": {
+					"bg": "#e6f2fe",
+					"fg": "#23588a"
+				},
+				"purple": {
+					"bg": "#f2edff",
+					"fg": "#5e4784"
+				},
+				"pink": {
+					"bg": "#feeaf2",
+					"fg": "#7d3c5d"
+				},
+				"red": {
+					"bg": "#feebe8",
+					"fg": "#8e322b"
+				}
+			}
+		},
+		{
+			"slug": "cortext-dark",
+			"name": "Cortext dark",
+			"colors": {
+				"surface": "#272a31",
+				"sidebar": "#272a31",
+				"strong": "#f6f8fd",
+				"text": "rgba(255, 255, 255, 0.78)",
+				"muted": "rgba(255, 255, 255, 0.5)",
+				"line": "#3a3e47",
+				"accent": "#5ad9ff",
+				"on-accent": "#0a1530",
+				"selection": "rgba(90, 217, 255, 0.12)",
+				"danger": "#f86368"
+			},
+			"spectrum": [
+				"#ff8fa8",
+				"#ffc46b",
+				"#6fdcb6",
+				"#5fd3f5",
+				"#8da5ff",
+				"#c6a6ff"
+			],
+			"accents": {
+				"teal": {
+					"accent": "#04a3a3",
+					"on-accent": "#272a31"
+				},
+				"green": {
+					"accent": "#42a55e",
+					"on-accent": "#272a31"
+				},
+				"amber": {
+					"accent": "#c68428",
+					"on-accent": "#272a31"
+				},
+				"coral": {
+					"accent": "#ea6c5a",
+					"on-accent": "#272a31"
+				},
+				"pink": {
+					"accent": "#e2699d",
+					"on-accent": "#272a31"
+				},
+				"violet": {
+					"accent": "#a07ef3",
+					"on-accent": "#272a31"
+				}
+			},
+			"versionsKind": "background",
+			"versions": {
+				"deep": {
+					"label": "Deep",
+					"colors": {
+						"surface": "#131416",
+						"sidebar": "#0e0f10",
+						"line": "#25272b"
+					}
+				},
+				"black": {
+					"label": "Black",
+					"colors": {
+						"surface": "#000",
+						"sidebar": "#000",
+						"line": "#2a2c31"
+					}
+				},
+				"navy": {
+					"label": "Navy",
+					"colors": {
+						"surface": "#0b1428",
+						"sidebar": "#070e1f",
+						"strong": "#f5faff",
+						"text": "#c8d4e4",
+						"muted": "#9fb4cc",
+						"line": "#1d2944",
+						"accent": "#55e6ff",
+						"on-accent": "#04101f",
+						"selection": "rgba(85, 230, 255, 0.12)",
+						"danger": "#f86368"
+					}
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#3d3e42",
+					"fg": "#f6f8fd"
+				},
+				"gray": {
+					"bg": "#3f4145",
+					"fg": "#bcbec2"
+				},
+				"brown": {
+					"bg": "#4b3e36",
+					"fg": "#e9cab6"
+				},
+				"orange": {
+					"bg": "#573928",
+					"fg": "#ffc2a0"
+				},
+				"yellow": {
+					"bg": "#494121",
+					"fg": "#e7d17c"
+				},
+				"green": {
+					"bg": "#2d4933",
+					"fg": "#a2e4af"
+				},
+				"blue": {
+					"bg": "#2c435a",
+					"fg": "#aed5ff"
+				},
+				"purple": {
+					"bg": "#453b58",
+					"fg": "#d9c6ff"
+				},
+				"pink": {
+					"bg": "#553645",
+					"fg": "#ffb9d9"
+				},
+				"red": {
+					"bg": "#593635",
+					"fg": "#ffbebb"
+				}
+			}
+		}
+	]
+}

@@ -23,10 +23,10 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 		white-space: nowrap;
 	}
 
-	// The panel's neutral chip; the public stylesheet's own differs.
+	// The palette's neutral chip, as everywhere else.
 	.cortext-chip--neutral {
-		background-color: $gray-700;
-		color: $white;
+		background-color: var(--cortext-option-default-bg);
+		color: var(--cortext-option-default-fg);
 	}
 
 	@each $name in $option-colors {
@@ -37,8 +37,8 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 	}
 
 	&__relation {
-		background: $gray-100;
-		color: $gray-900;
+		background: var(--cortext-gray-100);
+		color: var(--cortext-gray-900);
 
 		&::before {
 			content: "";
@@ -47,7 +47,7 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 			vertical-align: -0.12em;
 			width: 1em;
 			height: 1em;
-			background: $gray-700;
+			background: var(--cortext-gray-700);
 			-webkit-mask: $relation-arrow center / contain no-repeat;
 			mask: $relation-arrow center / contain no-repeat;
 		}

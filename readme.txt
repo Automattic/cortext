@@ -59,6 +59,10 @@ Source code and build tooling live at https://github.com/Automattic/cortext. The
 
 Your content stays in WordPress as posts and post meta. Deactivating Cortext, or deleting the plugin, does not remove it, and you can still see and export it with the normal WordPress tools.
 
+= Which fonts does Cortext bundle? =
+
+Cortext's interface and document styles use Inter and Inter Tight (by Rasmus Andersson), Newsreader, Virgil (by Ellinor Rapp), mononoki (by Matthias Tellen) and Manrope (by Mikhail Sharanda), bundled in `assets/fonts/` so nothing loads from a font service. All six are under the SIL Open Font License 1.1; the license texts sit next to the files.
+
 = How do I report a bug or send feedback? =
 
 Cortext is in beta and feedback helps. Open an issue at https://github.com/Automattic/cortext/issues. For a security problem, follow the security policy in that repository instead.

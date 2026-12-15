@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-files {
@@ -24,7 +23,7 @@
 	height: $grid-unit-30;
 	border-radius: $radius-small;
 	object-fit: cover;
-	background: $gray-100;
+	background: var(--cortext-gray-100);
 }
 
 .cortext-files__file,
@@ -35,8 +34,8 @@
 	height: $grid-unit-30;
 	padding: 0 $grid-unit-10;
 	border-radius: $grid-unit-30;
-	background: $gray-100;
-	color: $gray-900;
+	background: var(--cortext-gray-100);
+	color: var(--cortext-gray-900);
 	font-size: $default-font-size;
 	line-height: 1;
 	white-space: nowrap;
@@ -64,5 +63,5 @@
 
 .cortext-files__more {
 	flex: 0 0 auto;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }

@@ -110,6 +110,10 @@ jest.mock( '../../../src/components/DocumentPublishToggle', () =>
 	jest.fn( () => null )
 );
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
+jest.mock( '../../../src/components/PublishedStyleNotice', () => () => null );
+jest.mock( '../../../src/components/CollectionColor', () => ( {
+	CollectionBand: () => null,
+} ) );
 jest.mock( '../../../src/components/PostLockControls', () => ( {
 	PostLockFailureNotice: () => null,
 	PostLockModal: () => null,
