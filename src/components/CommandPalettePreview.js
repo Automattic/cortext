@@ -19,6 +19,7 @@ import { collectionHint, documentTitle, listIconForRecord } from '../documents';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
+import useStampPreviewFrame from '../hooks/useStampPreviewFrame';
 import { unlock } from '../lock-unlock';
 import { POST_TYPE } from './page-queries';
 import { SkeletonLine } from './Skeleton';
@@ -289,6 +290,7 @@ export default function CommandPalettePreview( {
 	const docId = doc?.id ?? 0;
 	const { module: editorModule, error: editorError } = useEditorModule();
 	usePrefetchPreviews( documents );
+	const contentRef = useStampPreviewFrame();
 	// The shell lists carry only a few fields, so fetch the preview fields when
 	// a document is highlighted. Core-data skips the request when the store
 	// already has them, for example for a document open in the canvas.
@@ -342,7 +344,10 @@ export default function CommandPalettePreview( {
 					{ edited && <span>{ edited }</span> }
 				</div>
 			) }
-			<div className="cortext-command-palette__preview-content">
+			<div
+				ref={ contentRef }
+				className="cortext-command-palette__preview-content"
+			>
 				{ canRenderBody && (
 					<PreviewBody
 						content={ currentRecord.content.raw }

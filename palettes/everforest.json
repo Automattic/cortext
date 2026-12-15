@@ -1,0 +1,38 @@
+{
+	"name": "Everforest",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "everforest-light",
+			"name": "Everforest light",
+			"official": "Everforest Light",
+			"colors": {
+				"surface": "#fdf6e3",
+				"sidebar": "#f4f0d9",
+				"strong": "#3a464c",
+				"text": "#5c6a72",
+				"muted": "#627061",
+				"line": "#e6e2cc",
+				"accent": "#07805a",
+				"on-accent": "#fdf6e3",
+				"danger": "#cf2a30"
+			}
+		},
+		{
+			"slug": "everforest-dark",
+			"name": "Everforest dark",
+			"official": "Everforest Dark",
+			"colors": {
+				"surface": "#2d353b",
+				"sidebar": "#232a2e",
+				"strong": "#e4dcc6",
+				"text": "#d3c6aa",
+				"muted": "#9da9a0",
+				"line": "#3d484d",
+				"accent": "#a7c080",
+				"on-accent": "#2d353b",
+				"danger": "#e67e80"
+			}
+		}
+	]
+}

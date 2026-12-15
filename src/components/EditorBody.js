@@ -64,6 +64,7 @@ import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { mirrorDesignTokens } from './AppearanceProvider';
+import { followPaletteCss } from '../theming/paletteStyle';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
@@ -153,7 +154,10 @@ function getBlockCanvasEmotionCache( canvasDocument ) {
 function BlockCanvasStyleProvider( { children } ) {
 	const anchorRef = useRef( null );
 	const [ emotionCache, setEmotionCache ] = useState( null );
-	const { theme, resolved } = useAppearance();
+	// The document's own view: "As published" changes it, not the tool.
+	const {
+		canvas: { palette, scheme, style, interface: shell },
+	} = useAppearance();
 
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
@@ -169,16 +173,28 @@ function BlockCanvasStyleProvider( { children } ) {
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
 		if ( canvasDocument ) {
-			applyAppearance( canvasDocument, theme, resolved );
+			applyAppearance( canvasDocument, {
+				palette,
+				scheme,
+				style,
+				interface: shell,
+			} );
 		}
-	}, [ theme, resolved ] );
+	}, [ palette, scheme, style, shell ] );
 
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
 		if ( ! canvasDocument || canvasDocument === document ) {
 			return undefined;
 		}
-		return mirrorDesignTokens( document, canvasDocument );
+		const stopMirroring = mirrorDesignTokens( document, canvasDocument );
+		// Palettes made or edited since the page loaded aren't in the
+		// canvas styles.
+		const stopFollowing = followPaletteCss( canvasDocument );
+		return () => {
+			stopMirroring();
+			stopFollowing();
+		};
 	}, [] );
 
 	return (

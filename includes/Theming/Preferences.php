@@ -4,8 +4,9 @@
  *
  * Emits a pre-mount script that stamps the user's shell preferences
  * before the React hooks mount, so the first paint matches them without a
- * flash. The theme and color scheme come from user meta, so they follow
- * the user across browsers, and land on `<html>` (see Themes). Sidebar
+ * flash. The palettes and color scheme come from user meta, so they
+ * follow the user across browsers, and land on `<html>` with the site's
+ * document style (see Themes). Sidebar
  * collapse and width are per device and come from localStorage.
  *
  * Values are also exposed as `window.cortextBootstrap` so the hooks
@@ -25,11 +26,22 @@ final class Preferences {
 
 	public const META_KEY = 'cortext_appearance';
 
+	public const PALETTES_META_KEY = 'cortext_palettes';
+
+	/**
+	 * How many palettes of their own someone can keep.
+	 */
+	public const MAX_PALETTES = 24;
+
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_meta' ) );
 	}
 
 	public function register_meta(): void {
+		$palette_id = array(
+			'type'    => 'string',
+			'pattern' => '^[a-z0-9-]{1,40}$',
+		);
 		register_meta(
 			'user',
 			self::META_KEY,
@@ -41,12 +53,20 @@ final class Preferences {
 						'type'                 => 'object',
 						'context'              => array( 'edit' ),
 						'additionalProperties' => false,
+						// Palettes that are gone or for the other scheme fall
+						// back when read (Themes::user_appearance()).
 						'properties'           => array(
-							'theme'       => array(
+							'lightPalette' => $palette_id,
+							'darkPalette'  => $palette_id,
+							'interface'    => array(
 								'type' => 'string',
-								'enum' => array_keys( Themes::all() ),
+								'enum' => array_keys( Themes::interfaces() ),
 							),
-							'colorScheme' => array(
+							'style'        => array(
+								'type' => 'string',
+								'enum' => array_keys( Themes::styles() ),
+							),
+							'colorScheme'  => array(
 								'type' => 'string',
 								'enum' => Themes::COLOR_SCHEMES,
 							),
@@ -55,6 +75,52 @@ final class Preferences {
 				),
 			)
 		);
+		register_meta(
+			'user',
+			self::PALETTES_META_KEY,
+			array(
+				'type'         => 'array',
+				'single'       => true,
+				'show_in_rest' => array(
+					'schema' => array(
+						'type'     => 'array',
+						'context'  => array( 'edit' ),
+						'maxItems' => self::MAX_PALETTES,
+						'items'    => self::palette_schema(),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A palette of someone's own: an id, a name and four colors.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function palette_schema(): array {
+		$properties = array(
+			'id'   => array(
+				'type'    => 'string',
+				'pattern' => Themes::CUSTOM_ID_PATTERN,
+			),
+			'name' => array(
+				'type'      => 'string',
+				'maxLength' => 60,
+			),
+		);
+		foreach ( Themes::PALETTE_COLORS as $color ) {
+			$properties[ $color ] = array(
+				'type'    => 'string',
+				'pattern' => '^#[0-9a-fA-F]{6}$',
+			);
+		}
+		return array(
+			'type'                 => 'object',
+			'additionalProperties' => false,
+			'required'             => array_merge( array( 'id', 'name' ), Themes::PALETTE_COLORS ),
+			'properties'           => $properties,
+		);
 	}
 
 	/**
@@ -62,7 +128,14 @@ final class Preferences {
 	 */
 	public function get_bootstrap_js(): string {
 		$appearance = Themes::user_appearance( get_current_user_id() );
-		return 'window.cortextBootstrap = { appearance: ' . wp_json_encode( $appearance ) . ' };' . <<<'JS'
+		$bootstrap  = array( 'appearance' => $appearance )
+			+ Themes::client_data( get_current_user_id() )
+			+ array(
+				// What readers see: the site's document style and its look
+				// for published documents.
+				'public' => array( 'style' => SiteAppearance::style() ) + SiteAppearance::public_appearance(),
+			);
+		return 'window.cortextBootstrap = ' . wp_json_encode( $bootstrap ) . ';' . <<<'JS'
 (function () {
 	var appearance = window.cortextBootstrap.appearance;
 	var pref = appearance.colorScheme;
@@ -102,8 +175,11 @@ final class Preferences {
 		}
 	} catch ( e ) {}
 
-	document.documentElement.setAttribute( 'data-cortext-theme', appearance.theme );
-	document.documentElement.setAttribute( 'data-cortext-scheme', resolved );
+	var html = document.documentElement;
+	html.setAttribute( 'data-cortext-palette', resolved === 'dark' ? appearance.darkPalette : appearance.lightPalette );
+	html.setAttribute( 'data-cortext-scheme', resolved );
+	html.setAttribute( 'data-cortext-style', appearance.style );
+	html.setAttribute( 'data-cortext-interface', appearance.interface );
 
 	var root = document.getElementById( 'cortext-root' );
 	if ( root ) {

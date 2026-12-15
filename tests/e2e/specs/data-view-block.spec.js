@@ -2613,7 +2613,7 @@ test.describe( 'Collection view block', () => {
 			await row.hover();
 			await expect( row ).toHaveCSS(
 				'background-color',
-				'rgb(243, 243, 243)'
+				'rgb(243, 244, 244)'
 			);
 		} finally {
 			await deleteIfCreated(
@@ -5328,7 +5328,7 @@ test.describe( 'Collection view block', () => {
 			await detail.hover();
 			await expect( firstRow ).toHaveCSS(
 				'background-color',
-				'rgb(248, 248, 248)'
+				'rgb(248, 248, 249)'
 			);
 			await expect( titleCellOpenButton ).toHaveCSS( 'opacity', '1' );
 			// The row title now lives in the locked `core/post-title` block

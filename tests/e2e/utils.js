@@ -39,8 +39,9 @@ async function clearWordPressAuthCookies( context ) {
 }
 
 /**
- * Saves the admin's color scheme to their account, where the app reads it
- * on load. Reset it to 'auto' after the test so later specs start light.
+ * Saves the admin's color scheme to their account, with the default
+ * palettes, where the app reads it on load. Reset it to 'auto' after the
+ * test so later specs start light.
  *
  * @param {Object} requestUtils Playwright request utils.
  * @param {string} colorScheme  'auto', 'light' or 'dark'.
@@ -50,7 +51,13 @@ async function setColorScheme( requestUtils, colorScheme ) {
 		method: 'POST',
 		path: '/wp/v2/users/me',
 		data: {
-			meta: { cortext_appearance: { theme: 'cortext', colorScheme } },
+			meta: {
+				cortext_appearance: {
+					lightPalette: 'cortext-light',
+					darkPalette: 'cortext-dark',
+					colorScheme,
+				},
+			},
 		},
 	} );
 }

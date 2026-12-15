@@ -1,0 +1,36 @@
+{
+	"name": "Doodle",
+	"group": "cortext",
+	"palettes": [
+		{
+			"slug": "doodle-light",
+			"name": "Doodle light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f1f0f9",
+				"strong": "#1b1b1f",
+				"text": "#2a2a30",
+				"muted": "#5c5f66",
+				"line": "#e3e2ee",
+				"accent": "#6965db",
+				"on-accent": "#fff",
+				"danger": "#cc1818"
+			}
+		},
+		{
+			"slug": "doodle-dark",
+			"name": "Doodle dark",
+			"colors": {
+				"surface": "#121212",
+				"sidebar": "#232329",
+				"strong": "#f0f0f4",
+				"text": "#e3e3e8",
+				"muted": "#a1a1aa",
+				"line": "#2e2d39",
+				"accent": "#a8a5ff",
+				"on-accent": "#121212",
+				"danger": "#f86368"
+			}
+		}
+	]
+}

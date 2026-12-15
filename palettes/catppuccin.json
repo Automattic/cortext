@@ -1,0 +1,38 @@
+{
+	"name": "Catppuccin",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "catppuccin-light",
+			"name": "Catppuccin light",
+			"official": "Latte",
+			"colors": {
+				"surface": "#eff1f5",
+				"sidebar": "#e6e9ef",
+				"strong": "#4c4f69",
+				"text": "#4c4f69",
+				"muted": "#5c5f77",
+				"line": "#ccd0da",
+				"accent": "#8839ef",
+				"on-accent": "#eff1f5",
+				"danger": "#d10c38"
+			}
+		},
+		{
+			"slug": "catppuccin-dark",
+			"name": "Catppuccin dark",
+			"official": "Mocha",
+			"colors": {
+				"surface": "#1e1e2e",
+				"sidebar": "#181825",
+				"strong": "#cdd6f4",
+				"text": "#bac2de",
+				"muted": "#a6adc8",
+				"line": "#313244",
+				"accent": "#cba6f7",
+				"on-accent": "#1e1e2e",
+				"danger": "#f38ba8"
+			}
+		}
+	]
+}

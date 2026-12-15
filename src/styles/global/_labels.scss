@@ -1,0 +1,19 @@
+// Which font where, in collections. Row titles and chips are short labels
+// that are the writer's own: they take the document style's label font,
+// the body one or, in a style like Doodle, the display one. Property values
+// are content too, in the body font. Column headers and property names
+// repeat on every document and get scanned rather than read, so they stay
+// in the interface's font, also inside the canvas.
+.cortext-title-cell,
+.cortext-chip {
+	font-family: var(--cortext-label-font-family);
+}
+
+.cortext-row-detail__property-value {
+	font-family: var(--cortext-font-body);
+}
+
+.cortext-column-header-label,
+.cortext-row-detail__property-label {
+	font-family: var(--cortext-shell-font-family);
+}

@@ -1,5 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { Button } from '@wordpress/components';
+import { chevronRight } from '@wordpress/icons';
 
 export default function SidebarSection( {
 	id,
@@ -39,6 +40,9 @@ export default function SidebarSection( {
 						aria-expanded={ isExpanded }
 						aria-controls={ bodyId }
 						onClick={ onToggle }
+						icon={ chevronRight }
+						iconPosition="right"
+						iconSize={ 16 }
 					>
 						{ title }
 					</Button>

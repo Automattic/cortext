@@ -381,8 +381,8 @@ test.describe( 'Sidebar layout controls', () => {
 
 			await page.evaluate( () => {
 				document.documentElement.setAttribute(
-					'data-cortext-scheme',
-					'light'
+					'data-cortext-palette',
+					'cortext-light'
 				);
 			} );
 
@@ -416,8 +416,8 @@ test.describe( 'Sidebar layout controls', () => {
 			await page.mouse.move( 0, 0 );
 			await page.evaluate( () => {
 				document.documentElement.setAttribute(
-					'data-cortext-scheme',
-					'dark'
+					'data-cortext-palette',
+					'cortext-dark'
 				);
 			} );
 			const darkUnpressedBeforeHover =

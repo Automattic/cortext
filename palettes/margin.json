@@ -1,0 +1,36 @@
+{
+	"name": "Margin",
+	"group": "cortext",
+	"palettes": [
+		{
+			"slug": "margin-light",
+			"name": "Margin light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f9f8f7",
+				"strong": "#2c2c2b",
+				"text": "#2c2c2b",
+				"muted": "#6f6e6a",
+				"line": "#e6e5e3",
+				"accent": "#1f76cf",
+				"on-accent": "#fff",
+				"danger": "#cc1818"
+			}
+		},
+		{
+			"slug": "margin-dark",
+			"name": "Margin dark",
+			"colors": {
+				"surface": "#191919",
+				"sidebar": "#202020",
+				"strong": "#f0efed",
+				"text": "#f0efed",
+				"muted": "#ada9a3",
+				"line": "#383836",
+				"accent": "#2383e2",
+				"on-accent": "#191919",
+				"danger": "#f86368"
+			}
+		}
+	]
+}

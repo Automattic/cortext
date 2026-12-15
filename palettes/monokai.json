@@ -1,0 +1,38 @@
+{
+	"name": "Monokai",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "monokai-light",
+			"name": "Monokai light",
+			"official": "Monokai Pro Light",
+			"colors": {
+				"surface": "#faf4f2",
+				"sidebar": "#eee8e6",
+				"strong": "#29242a",
+				"text": "#29242a",
+				"muted": "#6c676a",
+				"line": "#d3cdcc",
+				"accent": "#aa6506",
+				"on-accent": "#fff",
+				"danger": "#c4295e"
+			}
+		},
+		{
+			"slug": "monokai-dark",
+			"name": "Monokai dark",
+			"official": "Monokai Pro",
+			"colors": {
+				"surface": "#2d2a2e",
+				"sidebar": "#221f22",
+				"strong": "#fcfcfa",
+				"text": "#fcfcfa",
+				"muted": "#939293",
+				"line": "#403e41",
+				"accent": "#ffd866",
+				"on-accent": "#2d2a2e",
+				"danger": "#ff6188"
+			}
+		}
+	]
+}

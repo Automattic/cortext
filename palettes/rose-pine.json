@@ -1,0 +1,38 @@
+{
+	"name": "Rosé Pine",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "rose-pine-light",
+			"name": "Rosé Pine light",
+			"official": "Rosé Pine Dawn",
+			"colors": {
+				"surface": "#faf4ed",
+				"sidebar": "#fffaf3",
+				"strong": "#575279",
+				"text": "#575279",
+				"muted": "#706c8a",
+				"line": "#dfdad9",
+				"accent": "#7c6794",
+				"on-accent": "#faf4ed",
+				"danger": "#a7586f"
+			}
+		},
+		{
+			"slug": "rose-pine-dark",
+			"name": "Rosé Pine dark",
+			"official": "Rosé Pine",
+			"colors": {
+				"surface": "#191724",
+				"sidebar": "#1f1d2e",
+				"strong": "#e0def4",
+				"text": "#e0def4",
+				"muted": "#908caa",
+				"line": "#26233a",
+				"accent": "#c4a7e7",
+				"on-accent": "#191724",
+				"danger": "#eb6f92"
+			}
+		}
+	]
+}

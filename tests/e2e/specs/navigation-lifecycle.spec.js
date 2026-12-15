@@ -776,28 +776,28 @@ test.describe( 'Navigation lifecycle', () => {
 			);
 			await expect( page.locator( '.cortext-workspace' ) ).toHaveCSS(
 				'background-color',
-				'rgb(42, 42, 42)'
+				'rgb(39, 42, 49)'
 			);
 			await expect(
 				page.locator( '.cortext-workspace__pane[data-active="true"]' )
-			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
+			).toHaveCSS( 'background-color', 'rgb(39, 42, 49)' );
 
 			const loadingSurface = await canvasSurfaceState( page );
 			expect( loadingSurface ).toEqual(
 				expect.objectContaining( {
-					activePaneBackground: 'rgb(42, 42, 42)',
+					activePaneBackground: 'rgb(39, 42, 49)',
 					hasLoadingPane: true,
 					hasSkeleton: true,
 					rootTheme: 'dark',
-					transitionSurface: '#2a2a2a',
-					workspaceBackground: 'rgb(42, 42, 42)',
+					transitionSurface: '#272a31',
+					workspaceBackground: 'rgb(39, 42, 49)',
 					workspaceKind: 'document',
 				} )
 			);
 			expect( loadingSurface.transitionBackgrounds ).toEqual( {
-				group: 'rgb(42, 42, 42)',
-				new: 'rgb(42, 42, 42)',
-				old: 'rgb(42, 42, 42)',
+				group: 'rgb(39, 42, 49)',
+				new: 'rgb(39, 42, 49)',
+				old: 'rgb(39, 42, 49)',
 			} );
 
 			releaseFirstLocator();
@@ -809,7 +809,7 @@ test.describe( 'Navigation lifecycle', () => {
 					.frameLocator( 'iframe[name="editor-canvas"]' )
 					.first()
 					.locator( 'body' )
-			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
+			).toHaveCSS( 'background-color', 'rgb(39, 42, 49)' );
 		} finally {
 			releaseFirstLocator();
 			await setColorScheme( requestUtils, 'auto' );

@@ -10,6 +10,7 @@ import { privateApis as routePrivateApis } from '@wordpress/route';
 import { SlotFillProvider } from '@wordpress/components';
 
 import AppearanceProvider from './components/AppearanceProvider';
+import AppearancePreview from './components/appearance/AppearancePreview';
 import Sidebar from './components/Sidebar';
 import EntityRoute from './router/EntityRoute';
 import CommandPalette from './components/CommandPalette';
@@ -82,6 +83,7 @@ function RootLayout() {
 												className="cortext-shell__canvas"
 												tabIndex={ -1 }
 											>
+												<AppearancePreview />
 												<EntityRoute
 													history={ router.history }
 												/>

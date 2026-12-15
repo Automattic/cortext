@@ -1,0 +1,40 @@
+{
+	"name": "Cortext",
+	"group": "cortext",
+	"palettes": [
+		{
+			"slug": "cortext-light",
+			"name": "Cortext light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f4f6fa",
+				"strong": "#181e2a",
+				"text": "#191e28",
+				"muted": "#6a707d",
+				"line": "#dde0e6",
+				"accent": "#00798d",
+				"on-accent": "#fff",
+				"selection": "rgba(0, 152, 175, 0.12)",
+				"primary": "#55e6ff",
+				"on-primary": "#0a1530",
+				"danger": "#cc1818"
+			}
+		},
+		{
+			"slug": "cortext-dark",
+			"name": "Cortext dark",
+			"colors": {
+				"surface": "#272a31",
+				"sidebar": "#272a31",
+				"strong": "#f6f8fd",
+				"text": "rgba(255, 255, 255, 0.78)",
+				"muted": "rgba(255, 255, 255, 0.5)",
+				"line": "#3a3e47",
+				"accent": "#5ad9ff",
+				"on-accent": "#0a1530",
+				"selection": "rgba(90, 217, 255, 0.12)",
+				"danger": "#f86368"
+			}
+		}
+	]
+}

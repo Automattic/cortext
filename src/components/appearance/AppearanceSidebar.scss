@@ -1,0 +1,646 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// Sidebar, top bar, a current item and a document, in a palette's colors
+// and an interface's font, corners, line width and shadow.
+.cortext-thumbnail {
+	box-sizing: border-box;
+	display: flex;
+	width: 100%;
+	aspect-ratio: 16 / 10;
+	overflow: hidden;
+	border-radius: 5px;
+	background: var(--thumb-surface);
+	box-shadow: 0 0 0 $border-width var(--cortext-chrome-border);
+	color: var(--thumb-ink);
+	font-family: var(--thumb-font);
+
+	&__sidebar {
+		display: flex;
+		flex: 0 0 28%;
+		flex-direction: column;
+		gap: 3px;
+		padding: 14% 5px 0;
+		border-inline-end: var(--thumb-border) solid color-mix(in srgb, var(--thumb-ink) 14%, transparent);
+		background: var(--thumb-sidebar);
+	}
+
+	&__item {
+		height: 4px;
+		border-radius: min(var(--thumb-radius), 2px);
+		background: color-mix(in srgb, var(--thumb-sidebar-ink) 22%, transparent);
+
+		&.is-current {
+			background: color-mix(in srgb, var(--thumb-accent) 55%, transparent);
+		}
+	}
+
+	// How the interface marks the current item.
+	&[data-current="accent"] &__item.is-current {
+		background: var(--thumb-accent);
+	}
+
+	&[data-current="bar"] &__item.is-current {
+		box-shadow: -3px 0 0 var(--thumb-accent);
+	}
+
+	&[data-current="outline"] &__item.is-current,
+	&[data-current="underline"] &__item.is-current {
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--thumb-sidebar-ink);
+	}
+
+	// A bar across the top in the sidebar's colors, for interfaces whose top
+	// bar takes them. It sits inside the thumbnail's box, so every tile keeps
+	// the same shape.
+	&__topbar {
+		display: none;
+	}
+
+	// Both sizes come from the width, since vertical padding percentages
+	// do: 7.5% of the width is 12% of the 16:10 height.
+	&[data-topbar="ink"] {
+		position: relative;
+		padding-top: 7.5%;
+
+		.cortext-thumbnail__topbar {
+			position: absolute;
+			inset: 0 0 auto;
+			display: block;
+			aspect-ratio: 100 / 7.5;
+			background: var(--thumb-sidebar);
+		}
+	}
+
+	&__main {
+		position: relative;
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 0;
+		padding: 10% 8%;
+	}
+
+	&__title {
+		font-family: var(--thumb-title-font, inherit);
+		font-size: 11px;
+		font-weight: 650;
+		line-height: 1;
+	}
+
+	&__line {
+		height: 3px;
+		border-radius: 2px;
+		background: color-mix(in srgb, var(--thumb-ink) 30%, transparent);
+
+		&.is-short {
+			width: 60%;
+		}
+	}
+
+	&__button {
+		width: 34%;
+		height: 9px;
+		margin-top: 2px;
+		border-radius: min(var(--thumb-radius), 5px);
+		background: var(--thumb-accent);
+	}
+
+	// A menu open over the document, with the interface's shadow.
+	&__menu {
+		position: absolute;
+		inset-block-end: 10%;
+		inset-inline-end: 8%;
+		width: 34%;
+		height: 26%;
+		border-radius: min(var(--thumb-radius), 6px);
+		background: var(--thumb-surface);
+		box-shadow: var(--thumb-shadow);
+	}
+}
+
+// A palette at a glance: surface with a strip of sidebar, a line of ink and
+// a dot of accent.
+.cortext-palette-swatches {
+
+	&__sidebar {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: 0;
+		width: 9px;
+		background: var(--swatch-sidebar);
+	}
+
+	&__ink {
+		position: absolute;
+		inset-block-start: 6px;
+		inset-inline: 12px 4px;
+		height: 3px;
+		border-radius: 2px;
+		background: var(--swatch-ink);
+	}
+
+	&__accent {
+		position: absolute;
+		inset-block-end: 4px;
+		inset-inline-start: 12px;
+		width: 10px;
+		height: 5px;
+		border-radius: 3px;
+		background: var(--swatch-accent);
+	}
+
+	position: relative;
+	flex: 0 0 32px;
+	height: 22px;
+	overflow: hidden;
+	border-radius: 4px;
+	background: var(--swatch-surface);
+	box-shadow: inset 0 0 0 1px var(--cortext-chrome-border);
+}
+
+// The Appearance view in the sidebar: sections 24px apart, 8px inside.
+.cortext-appearance {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-30;
+	min-height: 0;
+	padding: 0 $grid-unit-15 $grid-unit-30;
+	overflow-y: auto;
+	color: var(--cortext-text);
+
+	&__header {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		padding-top: $grid-unit-10;
+	}
+
+	&__heading {
+		margin: 0;
+		padding-inline: $grid-unit-10;
+		color: var(--cortext-text-strong);
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 1.4;
+	}
+
+	&__section {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-10;
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	// One heading level: sentence case, 12px, semibold. Labels of
+	// WordPress controls here read the same.
+	&__title,
+	.components-base-control__label,
+	.components-input-control__label {
+		margin: 0;
+		padding: 0;
+		color: var(--cortext-text-strong);
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.4;
+		text-transform: none;
+	}
+
+	&__title-row {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: $grid-unit-10;
+
+		.components-button.is-link {
+			font-size: 12px;
+		}
+	}
+
+	// Look and interface tiles, two across.
+	&__tiles {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: $grid-unit-15 $grid-unit-10;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	&__tile {
+		position: relative;
+		min-width: 0;
+	}
+
+	&__tile-label {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		cursor: pointer;
+	}
+
+	&__tile:hover .cortext-thumbnail {
+		box-shadow: 0 0 0 $border-width var(--cortext-text-muted);
+	}
+
+	&__tile.is-selected .cortext-thumbnail {
+		box-shadow: 0 0 0 2px var(--cortext-accent);
+	}
+
+	&__radio:focus-visible + &__tile-label .cortext-thumbnail {
+		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
+		outline-offset: 2px;
+	}
+
+	&__tile-name {
+		overflow: hidden;
+		color: var(--cortext-text-strong);
+		font-size: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__tile.is-selected &__tile-name {
+		font-weight: 600;
+	}
+
+	&__tile-note {
+		margin-top: -2px;
+		color: var(--cortext-text-muted);
+		font-size: 11px;
+	}
+
+	// The look's layers, right under its tiles.
+	&__layers {
+		display: flex;
+		flex-direction: column;
+		margin-top: $grid-unit-05;
+	}
+
+	&__row-thumbnail {
+		display: flex;
+		width: 36px;
+	}
+
+	// A layer changed from the look.
+	&__changed {
+		display: inline-block;
+		width: 6px;
+		height: 6px;
+		margin-inline-end: $grid-unit-05;
+		border-radius: 50%;
+		background: var(--cortext-accent);
+		vertical-align: middle;
+	}
+
+	&__option-end {
+		max-width: 45%;
+		overflow: hidden;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	// The advanced screens, under the list on Colors.
+	&__footer {
+		display: flex;
+		flex-direction: column;
+		padding-top: $grid-unit-10;
+		border-top: $border-width solid var(--cortext-chrome-border);
+	}
+
+	&__description {
+		margin: 0;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		line-height: 1.5;
+	}
+
+	&__options {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	&__option {
+		position: relative;
+		display: flex;
+		align-items: center;
+		border-radius: $radius-small;
+
+		&:hover {
+			background: var(--cortext-state-hover);
+		}
+
+		&.is-selected {
+			background: var(--cortext-state-selected);
+		}
+	}
+
+	&__option-label {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-width: 0;
+		min-height: 36px;
+		padding: $grid-unit-05 $grid-unit-10;
+		cursor: pointer;
+	}
+
+	// Visually hidden but focusable, so arrow keys move between options.
+	&__radio {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: 0;
+		opacity: 0;
+	}
+
+	&__radio:focus-visible + &__option-label {
+		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
+		outline-offset: -2px;
+		border-radius: $radius-small;
+	}
+
+	&__radio:disabled + &__option-label {
+		cursor: default;
+	}
+
+	&__option-text {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	&__option-name {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--cortext-text-strong);
+		font-size: 13px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__option-detail {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	&__specimen {
+		flex: 0 0 32px;
+		color: var(--cortext-text-strong);
+		font-size: 20px;
+		line-height: 1;
+		text-align: center;
+	}
+
+	&__check {
+		flex: 0 0 auto;
+		fill: currentcolor;
+	}
+
+	&__new.components-button {
+		align-self: flex-start;
+		color: var(--cortext-button-text);
+	}
+
+	// The overview: two groups, yours and the site's.
+	&__group {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-10;
+
+		&--site {
+			padding-top: $grid-unit-20;
+			border-top: $border-width solid var(--cortext-chrome-border);
+		}
+	}
+
+	&__summary,
+	&__summary.components-button {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		width: 100%;
+		height: auto;
+		min-height: 40px;
+		padding: $grid-unit-05 $grid-unit-10;
+		border-radius: $radius-small;
+		color: var(--cortext-text-strong);
+		text-align: start;
+	}
+
+	&__summary.components-button:hover {
+		background: var(--cortext-state-hover);
+	}
+
+	// Every row's visual takes the same width, so the labels line up. A
+	// family's two swatches share it.
+	&__summary-visual {
+		display: flex;
+		flex: 0 0 36px;
+		justify-content: center;
+		overflow: hidden;
+
+		.cortext-appearance__pair .cortext-palette-swatches {
+			flex-basis: 17px;
+		}
+	}
+
+	// A long label wraps; the value stays whole.
+	&__summary-label {
+		flex: 1 1 auto;
+		min-width: 0;
+		white-space: normal;
+	}
+
+	&__summary-value {
+		flex: 0 0 auto;
+		max-width: 60%;
+		overflow: hidden;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		text-align: end;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__pair {
+		display: flex;
+		gap: 2px;
+	}
+
+	&__published-palettes {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-15;
+		padding-inline-start: $grid-unit-30;
+	}
+}
+
+
+.cortext-palette-editor {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-20;
+
+	&__colors {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	&__color,
+	&__color-button.components-button {
+		width: 100%;
+	}
+
+	&__color-button.components-button {
+		gap: $grid-unit-10;
+		color: var(--cortext-text-strong);
+	}
+
+	&__color-label {
+		flex: 1;
+		text-align: start;
+	}
+
+	&__hex {
+		color: var(--cortext-text-muted);
+		font-family: monospace;
+	}
+
+	&__actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: $grid-unit-10;
+	}
+
+	&__spacer {
+		flex: 1;
+	}
+}
+
+// The main area's preview bar and sample page while Appearance is open.
+.cortext-appearance-preview {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: $grid-unit-15;
+	min-height: 56px;
+	padding: $grid-unit-10 $grid-unit-20;
+	border-bottom: $border-width solid var(--cortext-chrome-border);
+	background: var(--cortext-sidebar-surface);
+	color: var(--cortext-text);
+
+	&__label {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		font-weight: 500;
+		text-transform: uppercase;
+	}
+
+	.components-toggle-group-control {
+		width: auto;
+		min-width: 320px;
+	}
+
+	&__scheme {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-15;
+		margin-inline-start: auto;
+
+		.components-toggle-group-control {
+			min-width: 140px;
+		}
+	}
+
+	&__note {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	&__sample {
+		position: absolute;
+		inset: 56px 0 0;
+		z-index: 2;
+		overflow-y: auto;
+		background: var(--cortext-canvas-surface);
+	}
+}
+
+.cortext-appearance-sample {
+	max-width: 760px;
+	margin: 0 auto;
+	padding: $grid-unit-40 $grid-unit-30 $grid-unit-60;
+
+	&__content {
+		min-height: 200px;
+	}
+
+	&__table {
+		width: 100%;
+		margin-top: $grid-unit-30;
+		border-collapse: collapse;
+		color: var(--cortext-text);
+		font-size: 13px;
+
+		th,
+		td {
+			padding: $grid-unit-10 $grid-unit-15;
+			border-bottom: $border-width solid var(--cortext-canvas-border);
+			text-align: start;
+		}
+
+		th {
+			color: var(--cortext-text-muted);
+			font-size: 11px;
+			font-weight: 500;
+			text-transform: uppercase;
+		}
+	}
+}
+
+// A palette select: the label above the swatch and the field.
+.cortext-palette-select {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-05;
+
+	&__label {
+		color: var(--cortext-text-strong);
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	&__field {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+
+		.components-custom-select-control {
+			flex: 1;
+			min-width: 0;
+		}
+	}
+}
+
+// Each option of a palette select carries its swatch.
+.cortext-palette-option::before {
+	content: "";
+	flex: 0 0 20px;
+	height: 14px;
+	margin-inline-end: $grid-unit-10;
+	border-radius: 3px;
+	background: linear-gradient(90deg, var(--swatch-sidebar) 0 30%, var(--swatch-surface) 30% 75%, var(--swatch-accent) 75%);
+	box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
+}

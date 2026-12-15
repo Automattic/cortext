@@ -91,8 +91,23 @@ final class CanvasStyles {
 	 * @return array<string, mixed>
 	 */
 	private static function styles(): array {
-		$heading = array( 'color' => array( 'text' => 'var(--cortext-text-strong)' ) );
+		// Every heading takes the style's font; the first three its sizes.
+		$heading = static fn ( string $size = '' ): array => array(
+			'color'      => array( 'text' => 'var(--cortext-text-strong)' ),
+			'typography' => array_filter(
+				array(
+					'fontFamily'    => 'var(--cortext-font-display)',
+					'fontWeight'    => 'var(--cortext-heading-weight)',
+					'fontSize'      => $size,
+					'letterSpacing' => 'var(--cortext-heading-tracking)',
+					'lineHeight'    => '1.15',
+				)
+			),
+		);
 
+		// The document style's sizes and spacing. How it draws each block
+		// (quotes, code, separators, tables…) comes with the theme CSS
+		// (Themes::block_css()).
 		return array(
 			'color'      => array(
 				'background' => 'var(--cortext-canvas-surface)',
@@ -100,13 +115,18 @@ final class CanvasStyles {
 			),
 			'typography' => array(
 				'fontFamily' => 'var(--cortext-content-font-family)',
-				'lineHeight' => '1.6',
+				'fontSize'   => 'var(--cortext-body-size)',
+				'lineHeight' => 'var(--cortext-line-height)',
 			),
+			'spacing'    => array( 'blockGap' => 'var(--cortext-block-gap)' ),
 			'elements'   => array(
 				'link'    => array(
-					'color' => array( 'text' => 'var(--cortext-text-strong)' ),
+					'color' => array( 'text' => 'var(--cortext-link-color)' ),
 				),
-				'heading' => $heading,
+				'heading' => $heading(),
+				'h1'      => $heading( 'var(--cortext-h1-size)' ),
+				'h2'      => $heading( 'var(--cortext-h2-size)' ),
+				'h3'      => $heading( 'var(--cortext-h3-size)' ),
 				'button'  => array(
 					'color' => array(
 						'background' => 'var(--cortext-button-primary-surface)',

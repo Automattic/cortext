@@ -4,7 +4,7 @@ import { Button, Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
 import useAppearance from '../hooks/useAppearance';
 import { colorSchemeOptions, moonIcon, sunIcon } from './colorSchemeOptions';
 
-export default function ThemeToggle() {
+export default function ThemeToggle( { onOpenAppearance } ) {
 	const { preference, resolved, setPreference } = useAppearance();
 
 	const triggerIcon = resolved === 'dark' ? moonIcon : sunIcon;
@@ -23,21 +23,33 @@ export default function ThemeToggle() {
 				/>
 			) }
 			renderContent={ ( { onClose } ) => (
-				<MenuGroup>
-					{ colorSchemeOptions().map( ( option ) => (
+				<>
+					<MenuGroup>
+						{ colorSchemeOptions().map( ( option ) => (
+							<MenuItem
+								key={ option.value }
+								icon={ option.icon }
+								isSelected={ preference === option.value }
+								onClick={ () => {
+									setPreference( option.value );
+									onClose();
+								} }
+							>
+								{ option.label }
+							</MenuItem>
+						) ) }
+					</MenuGroup>
+					<MenuGroup>
 						<MenuItem
-							key={ option.value }
-							icon={ option.icon }
-							isSelected={ preference === option.value }
 							onClick={ () => {
-								setPreference( option.value );
 								onClose();
+								onOpenAppearance();
 							} }
 						>
-							{ option.label }
+							{ __( 'Appearance…', 'cortext' ) }
 						</MenuItem>
-					) ) }
-				</MenuGroup>
+					</MenuGroup>
+				</>
 			) }
 		/>
 	);

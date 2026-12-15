@@ -24,6 +24,7 @@ runtime_paths=(
 	readme.txt
 	LICENSE
 	includes
+	palettes
 	templates
 	build
 	seed-assets
@@ -33,10 +34,11 @@ runtime_paths=(
 
 cp -R "${runtime_paths[@]}" "$stage_dir"
 
-# Keep brand assets under assets/brand/ so the admin icon's runtime URL matches
-# the source tree. The README banner isn't used at runtime.
+# Keep brand assets under assets/brand/ and the theme fonts under assets/fonts/
+# so the admin icon's and the fonts' runtime URLs match the source tree. The
+# README banner isn't used at runtime.
 mkdir -p "$stage_dir/assets"
-cp -R assets/brand "$stage_dir/assets/"
+cp -R assets/brand assets/fonts "$stage_dir/assets/"
 rm "$stage_dir/assets/brand/banner.png"
 
 # Drop developer-only CLI tooling. includes/CLI/Dev/ holds the seeder's remote

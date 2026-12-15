@@ -60,9 +60,11 @@
 	gap: $grid-unit-10;
 	height: var(--cortext-topbar-height);
 	padding-inline: $grid-unit-20;
-	background: var(--cortext-sidebar-surface);
+	// The interface style picks the document's surface or the sidebar's
+	// ink for the top bar, and the line under it.
+	background: var(--cortext-topbar-surface);
 	color: var(--cortext-text);
-	border-bottom: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
+	border-bottom: var(--cortext-topbar-border);
 	min-height: 0;
 
 	&__lead {

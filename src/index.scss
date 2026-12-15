@@ -25,6 +25,7 @@
 @use "./styles/global/command-palette";
 @use "./styles/global/view-transitions";
 @use "./styles/global/wp-components";
+@use "./styles/global/labels";
 
 // Chip styles are admin-only here. Chip.js cannot side-effect-import its
 // own SCSS because PublicDataView reaches Chip through formatDisplay, and

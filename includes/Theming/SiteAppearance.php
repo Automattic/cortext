@@ -1,12 +1,15 @@
 <?php
 /**
- * How published Cortext pages look: the Cortext theme or the site's.
+ * The site's appearance settings: the style every document reads in, and
+ * how published documents look.
  *
- * A site setting, since visitors have no account preference. With the
- * Cortext theme, a published document drops the active theme's styles the
- * way the canvas does, keeps its settings so presets resolve, and follows
- * the visitor's light or dark preference. The rest of the site is left
- * alone either way.
+ * Both are site settings, since they change documents everyone sees. The
+ * style applies in the editor and, with the Cortext look, on published
+ * pages. Published pages either keep the active WordPress theme, or take the
+ * Cortext look: a published document then drops the active theme's styles
+ * the way the canvas does, keeps its settings so presets resolve, and shows
+ * the site's light or dark palette to match each reader. The rest of the
+ * site is left alone either way.
  *
  * @package Cortext
  */
@@ -21,28 +24,56 @@ use Cortext\PostType\Document;
 
 final class SiteAppearance {
 
-	public const OPTION = 'cortext_public_appearance';
+	public const STYLE_OPTION = 'cortext_document_style';
 
-	public const CORTEXT = 'cortext';
-
-	public const SITE = 'site';
+	public const PUBLIC_OPTION = 'cortext_public_appearance';
 
 	public function register(): void {
-		add_action( 'init', array( $this, 'register_setting' ) );
+		add_action( 'init', array( $this, 'register_settings' ) );
+		add_action( 'rest_api_init', array( $this, 'register_settings' ) );
 		add_action( 'wp', array( $this, 'maybe_apply' ) );
 	}
 
-	public function register_setting(): void {
+	public function register_settings(): void {
 		register_setting(
 			'cortext',
-			self::OPTION,
+			self::STYLE_OPTION,
 			array(
 				'type'              => 'string',
-				'default'           => self::SITE,
-				'sanitize_callback' => array( self::class, 'sanitize' ),
+				'default'           => Themes::DEFAULT_STYLE,
+				'sanitize_callback' => array( self::class, 'sanitize_style' ),
+				'show_in_rest'      => array(
+					'schema' => array( 'enum' => array_keys( Themes::styles() ) ),
+				),
+			)
+		);
+
+		$palettes = array_keys( Themes::palettes() );
+		register_setting(
+			'cortext',
+			self::PUBLIC_OPTION,
+			array(
+				'type'              => 'object',
+				'default'           => self::default_public(),
+				'sanitize_callback' => array( self::class, 'sanitize_public' ),
 				'show_in_rest'      => array(
 					'schema' => array(
-						'enum' => array( self::CORTEXT, self::SITE ),
+						'type'                 => 'object',
+						'additionalProperties' => false,
+						'properties'           => array(
+							'mode'  => array(
+								'type' => 'string',
+								'enum' => array( 'site', 'cortext' ),
+							),
+							'light' => array(
+								'type' => 'string',
+								'enum' => $palettes,
+							),
+							'dark'  => array(
+								'type' => 'string',
+								'enum' => $palettes,
+							),
+						),
 					),
 				),
 			)
@@ -50,37 +81,84 @@ final class SiteAppearance {
 	}
 
 	/**
-	 * Anything but the Cortext theme means the site's.
+	 * A style that no longer exists means the default.
 	 *
 	 * @param mixed $value Submitted value.
 	 */
-	public static function sanitize( $value ): string {
-		return self::CORTEXT === $value ? self::CORTEXT : self::SITE;
+	public static function sanitize_style( $value ): string {
+		return is_string( $value ) && isset( Themes::styles()[ $value ] ) ? $value : Themes::DEFAULT_STYLE;
 	}
 
-	public static function uses_cortext_theme(): bool {
-		return self::CORTEXT === get_option( self::OPTION, self::SITE );
+	/**
+	 * The published look, with palettes that are gone or for the wrong
+	 * scheme replaced by the defaults.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return array{mode: string, light: string, dark: string}
+	 */
+	public static function sanitize_public( $value ): array {
+		$value    = is_array( $value ) ? $value : array();
+		$palettes = Themes::palettes();
+		$pick     = static function ( string $key, string $scheme, string $fallback ) use ( $value, $palettes ): string {
+			$id = $value[ $key ] ?? '';
+			return is_string( $id ) && isset( $palettes[ $id ] ) && $scheme === $palettes[ $id ]['scheme'] ? $id : $fallback;
+		};
+		return array(
+			'mode'  => 'cortext' === ( $value['mode'] ?? '' ) ? 'cortext' : 'site',
+			'light' => $pick( 'light', 'light', Themes::DEFAULT_LIGHT ),
+			'dark'  => $pick( 'dark', 'dark', Themes::DEFAULT_DARK ),
+		);
+	}
+
+	/**
+	 * Published pages keep the site's theme until someone picks otherwise.
+	 *
+	 * @return array{mode: string, light: string, dark: string}
+	 */
+	private static function default_public(): array {
+		return array(
+			'mode'  => 'site',
+			'light' => Themes::DEFAULT_LIGHT,
+			'dark'  => Themes::DEFAULT_DARK,
+		);
+	}
+
+	public static function style(): string {
+		return self::sanitize_style( get_option( self::STYLE_OPTION, Themes::DEFAULT_STYLE ) );
+	}
+
+	/**
+	 * How published documents look.
+	 *
+	 * @return array{mode: string, light: string, dark: string}
+	 */
+	public static function public_appearance(): array {
+		return self::sanitize_public( get_option( self::PUBLIC_OPTION, self::default_public() ) );
 	}
 
 	public function maybe_apply(): void {
-		if ( ! is_singular( Document::POST_TYPE ) || ! self::uses_cortext_theme() ) {
+		if ( ! is_singular( Document::POST_TYPE ) || 'cortext' !== self::public_appearance()['mode'] ) {
 			return;
 		}
 
 		CanvasStyles::start();
 		// The canvas leaves out the Customizer's additional CSS too.
 		remove_action( 'wp_head', 'wp_custom_css_cb', 101 );
-		add_action( 'wp_enqueue_scripts', array( $this, 'add_visitor_scheme' ), 20 );
+		add_action( 'wp_enqueue_scripts', array( $this, 'add_cortext_look' ), 20 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'dequeue_theme_stylesheets' ), PHP_INT_MAX );
 		// Block stylesheets a theme registers join the queue while blocks
 		// render, after the head.
 		add_action( 'wp_footer', array( $this, 'dequeue_theme_stylesheets' ), 1 );
 	}
 
-	public function add_visitor_scheme(): void {
-		// Collection links take the theme's accent, as in the app; the admin
-		// blue they use otherwise is hard to read on the dark surface.
-		wp_add_inline_style( 'cortext-frontend', '.cortext-cell-link{color:var(--cortext-accent)}' . Themes::visitor_css() );
+	public function add_cortext_look(): void {
+		$look = self::public_appearance();
+		// Collection links take the palette's accent, as in the app; the
+		// admin blue they use otherwise is hard to read on dark surfaces.
+		wp_add_inline_style(
+			'cortext-frontend',
+			'.cortext-cell-link{color:var(--cortext-accent)}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
+		);
 	}
 
 	/**

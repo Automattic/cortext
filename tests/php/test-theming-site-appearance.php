@@ -35,7 +35,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 
 		remove_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ), PHP_INT_MAX );
 		remove_filter( 'wp_theme_json_data_user', array( CanvasStyles::class, 'user_origin' ), PHP_INT_MAX );
-		remove_action( 'wp_enqueue_scripts', array( $this->appearance, 'add_visitor_scheme' ), 20 );
+		remove_action( 'wp_enqueue_scripts', array( $this->appearance, 'add_cortext_look' ), 20 );
 		remove_action( 'wp_enqueue_scripts', array( $this->appearance, 'dequeue_theme_stylesheets' ), PHP_INT_MAX );
 		remove_action( 'wp_footer', array( $this->appearance, 'dequeue_theme_stylesheets' ), 1 );
 		if ( ! has_action( 'wp_head', 'wp_custom_css_cb' ) ) {
@@ -43,7 +43,8 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		}
 		wp_deregister_style( 'theme-style' );
 		wp_deregister_style( 'other-style' );
-		delete_option( SiteAppearance::OPTION );
+		delete_option( SiteAppearance::PUBLIC_OPTION );
+		delete_option( SiteAppearance::STYLE_OPTION );
 		parent::tear_down();
 	}
 
@@ -55,8 +56,8 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
 	}
 
-	public function test_cortext_pages_take_the_cortext_theme_when_the_site_picks_it(): void {
-		update_option( SiteAppearance::OPTION, SiteAppearance::CORTEXT );
+	public function test_cortext_pages_take_the_cortext_look_when_the_site_picks_it(): void {
+		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'cortext' ) );
 		$this->view( Document::POST_TYPE );
 
 		$this->appearance->maybe_apply();
@@ -75,7 +76,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 	}
 
 	public function test_themed_pages_drop_the_additional_css(): void {
-		update_option( SiteAppearance::OPTION, SiteAppearance::CORTEXT );
+		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'cortext' ) );
 		$this->view( Document::POST_TYPE );
 
 		$this->appearance->maybe_apply();
@@ -84,7 +85,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 	}
 
 	public function test_the_rest_of_the_site_keeps_its_theme(): void {
-		update_option( SiteAppearance::OPTION, SiteAppearance::CORTEXT );
+		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'cortext' ) );
 		$this->view( 'post' );
 
 		$this->appearance->maybe_apply();
@@ -92,9 +93,23 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
 	}
 
-	public function test_unknown_values_fall_back_to_the_site_theme(): void {
-		$this->assertSame( SiteAppearance::SITE, SiteAppearance::sanitize( 'sepia' ) );
-		$this->assertSame( SiteAppearance::CORTEXT, SiteAppearance::sanitize( 'cortext' ) );
+	public function test_published_look_drops_palettes_that_are_gone_or_for_the_wrong_scheme(): void {
+		$this->assertSame(
+			array(
+				'mode'  => 'site',
+				'light' => 'cortext-light',
+				'dark'  => 'cortext-dark',
+			),
+			SiteAppearance::sanitize_public(
+				array(
+					'mode'  => 'sepia',
+					'light' => 'dracula-dark',
+					'dark'  => 'gone',
+				)
+			)
+		);
+		$this->assertSame( 'editorial', SiteAppearance::sanitize_style( 'editorial' ) );
+		$this->assertSame( 'cortext', SiteAppearance::sanitize_style( 'gone' ) );
 	}
 
 	private function view( string $post_type ): void {

@@ -1,0 +1,46 @@
+{
+	"name": "WordPress",
+	"group": "cortext",
+	"palettes": [
+		{
+			"slug": "wordpress-light",
+			"name": "WordPress light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#1e1e1e",
+				"strong": "#1e1e1e",
+				"text": "#1e1e1e",
+				"muted": "#757575",
+				"line": "#e0e0e0",
+				"accent": "#3858e9",
+				"on-accent": "#fff",
+				"danger": "#cc1818"
+			},
+			"sidebarColors": {
+				"surface": "#1e1e1e",
+				"strong": "#fff",
+				"text": "#fff",
+				"muted": "#bcbcbc",
+				"line": "rgba(255, 255, 255, 0.1)",
+				"hover": "rgba(255, 255, 255, 0.08)",
+				"selected": "#3858e9",
+				"danger": "#f86368"
+			}
+		},
+		{
+			"slug": "wordpress-dark",
+			"name": "WordPress dark",
+			"colors": {
+				"surface": "#1e1e1e",
+				"sidebar": "#0c0c0c",
+				"strong": "#fff",
+				"text": "#e0e0e0",
+				"muted": "#949494",
+				"line": "#2f2f2f",
+				"accent": "#7b90ff",
+				"on-accent": "#1e1e1e",
+				"danger": "#f86368"
+			}
+		}
+	]
+}

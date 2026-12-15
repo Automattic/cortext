@@ -60,6 +60,7 @@ use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
+use Cortext\Rest\PaletteController;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
@@ -129,6 +130,7 @@ final class Plugin {
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
+		( new PaletteController() )->register();
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
 		( new TraitsController() )->register();

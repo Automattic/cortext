@@ -49,6 +49,7 @@ final class Test_Theming_Canvas_Styles extends BaseTestCase {
 		)->get_data();
 
 		$this->assertSame( $padding, $data['styles']['spacing']['padding'] );
+		$this->assertSame( 'var(--cortext-block-gap)', $data['styles']['spacing']['blockGap'] );
 	}
 
 	public function test_user_origin_drops_styles_and_keeps_settings(): void {
