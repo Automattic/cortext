@@ -483,7 +483,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$css = Themes::css();
 
 		// Choices become rules, shared by the styles that make them.
-		$this->assertStringContainsString( ':root[data-cortext-style="gazette"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"])::before{content:"\\2042"', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="gazette--classic"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"])::before{content:"\\2042"', $css );
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-style="console"\] \.editor-styles-wrapper \.wp-block-quote:not\(\[class\*="is-style-"\]\)::before\{content:">"/', $css );
 		// A style variation the author picked keeps its look.
 		$this->assertStringContainsString( '.wp-block-quote.is-style-plain{', $css );
@@ -525,6 +525,34 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringContainsString( '--cortext-link-decoration-style:wavy', $css );
 		// Its version on titles only draws the same rules, in one rule.
 		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]),:root[data-cortext-style="doodle--titles"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]){height:.5em;border:0;', $css );
+	}
+
+	public function test_gazette_sets_documents_as_a_newspaper(): void {
+		$css   = Themes::css();
+		$root  = ':root[data-cortext-style="gazette"] .editor-styles-wrapper ';
+		$first = 'p:is(.is-root-container>*,.cortext-public-page__body>*):first-of-type:not(:focus,[data-empty="true"])';
+
+		// A drop cap opens the document, held in its paragraph, with the
+		// first line in capitals.
+		$this->assertStringContainsString( $root . $first . '{display:flow-root}', $css );
+		$this->assertStringContainsString( $root . $first . '::first-line{text-transform:uppercase;', $css );
+		// Paragraphs indent instead of leaving a gap; the title sits over a rule.
+		$this->assertStringContainsString( $root . 'p:is(.is-root-container>*,.cortext-public-page__body>*)+p,', $css );
+		$this->assertStringContainsString( 'p:is(.is-root-container>*,.cortext-public-page__body>*)+p{margin-block-start:0;text-indent:1.2em}', $css );
+		$this->assertStringContainsString( $root . '.wp-block-post-title{padding-bottom:.25em;border-bottom:4px double', $css );
+		$this->assertStringContainsString( '--cortext-heading-leading:1.05;', $css );
+		// Other styles open as the author writes.
+		$this->assertStringNotContainsString( ':root[data-cortext-style="cortext"] .editor-styles-wrapper ' . $first, $css );
+
+		// The classic version: headlines in capitals, no capitals on the first line.
+		$classic = Themes::styles()['gazette--classic'];
+		$this->assertSame( 'gazette', $classic['base'] );
+		$this->assertStringContainsString( ':root[data-cortext-style="gazette--classic"] .editor-styles-wrapper .wp-block-post-title{padding-bottom:.3em;border-bottom:4px double var(--cortext-text-strong);text-transform:uppercase;', $css );
+		$this->assertStringNotContainsString( ':root[data-cortext-style="gazette--classic"] .editor-styles-wrapper ' . $first . '::first-line', $css );
+
+		// Published pages open the same way.
+		$public = Themes::visitor_css( 'gazette', 'cortext-light', 'cortext-dark' );
+		$this->assertStringContainsString( '.cortext-public-page__body ' . $first . '::first-letter{float:left;', $public );
 	}
 
 	public function test_published_pages_draw_blocks_in_the_sites_style(): void {
@@ -670,7 +698,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'dracula-light', $palettes['dracula-dark']['pair'] );
 		// Short hex is written out, since swatches seed new palettes.
 		$this->assertSame( '#ffffff', $palettes['cortext-light']['swatches'][0] );
-		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette', 'doodle--titles' ), array_column( $data['styles'], 'id' ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette', 'doodle--titles', 'gazette--classic' ), array_column( $data['styles'], 'id' ) );
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {

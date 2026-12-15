@@ -100,7 +100,7 @@ final class CanvasStyles {
 					'fontWeight'    => 'var(--cortext-heading-weight)',
 					'fontSize'      => $size,
 					'letterSpacing' => 'var(--cortext-heading-tracking)',
-					'lineHeight'    => '1.15',
+					'lineHeight'    => 'var(--cortext-heading-leading)',
 				)
 			),
 		);
