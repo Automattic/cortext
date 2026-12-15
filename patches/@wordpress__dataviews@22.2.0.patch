@@ -34,6 +34,19 @@ index 73e6be54a2c71445584402404f632c40e7ad29e2..1a66089621ac69a442f8f77e81ee0d03
  		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_wordpress_ui.Menu.ItemLabel, { children: label })
  	});
  }
+diff --git a/build/components/dataviews-view-config/properties-section.cjs b/build/components/dataviews-view-config/properties-section.cjs
+index 77d62744fc108005d470a94a76dedc07bc16b706..5c373df76367112d725046e759ca281d088b6b53 100644
+--- a/build/components/dataviews-view-config/properties-section.cjs
++++ b/build/components/dataviews-view-config/properties-section.cjs
+@@ -51,7 +51,7 @@ function FieldItem({ field, isVisible, onToggleVisibility }) {
+ 					width: 24
+ 				},
+ 				children: isVisible && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_wordpress_components.Icon, { icon: _wordpress_icons.check })
+-			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
++			}), field.icon && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_wordpress_components.Icon, { icon: field.icon, size: 16, className: "dataviews-view-config__field-icon" }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+ 				className: "dataviews-view-config__label",
+ 				children: field.label
+ 			})]
 diff --git a/build/field-types/index.cjs b/build/field-types/index.cjs
 index be89b0fa680bf56ee22b8a82ce8e39e596a170ef..b7b7c9d27035835419389c7783d8aa92920b974b 100644
 --- a/build/field-types/index.cjs
@@ -82,6 +95,19 @@ index dcf7f085048a63e52625504aad096f3dca19bedd..04f036811755980a9123564d1ed78d70
  		children: /* @__PURE__ */ jsx(Menu.ItemLabel, { children: label })
  	});
  }
+diff --git a/build-module/components/dataviews-view-config/properties-section.mjs b/build-module/components/dataviews-view-config/properties-section.mjs
+index daad8691369921bedc9efdb72105aac4163e865e..7ce54113e8df5cce62fe1d4806f9e021cca754aa 100644
+--- a/build-module/components/dataviews-view-config/properties-section.mjs
++++ b/build-module/components/dataviews-view-config/properties-section.mjs
+@@ -21,7 +21,7 @@ function FieldItem({ field, isVisible, onToggleVisibility }) {
+ 					width: 24
+ 				},
+ 				children: isVisible && /* @__PURE__ */ jsx(Icon, { icon: check })
+-			}), /* @__PURE__ */ jsx("span", {
++			}), field.icon && /* @__PURE__ */ jsx(Icon, { icon: field.icon, size: 16, className: "dataviews-view-config__field-icon" }), /* @__PURE__ */ jsx("span", {
+ 				className: "dataviews-view-config__label",
+ 				children: field.label
+ 			})]
 diff --git a/build-module/field-types/index.mjs b/build-module/field-types/index.mjs
 index bb70d18e47e7cfb53962c9611b0d18010b4f3c95..405990de6d7f530637c2b5532f5fd4d76a151dea 100644
 --- a/build-module/field-types/index.mjs
@@ -95,7 +121,7 @@ index bb70d18e47e7cfb53962c9611b0d18010b4f3c95..405990de6d7f530637c2b5532f5fd4d7
  			getValue,
  			setValue: field.setValue || setValueFromId(field.id),
 diff --git a/build-wp/index.js b/build-wp/index.js
-index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..d03666d40d8dac68045b00b180dc0276668e449a 100644
+index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..b1c224b1199e9c21503f5d77ed606b0c47210eea 100644
 --- a/build-wp/index.js
 +++ b/build-wp/index.js
 @@ -19448,6 +19448,7 @@ function MenuItemTrigger({
@@ -106,7 +132,15 @@ index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..d03666d40d8dac68045b00b180dc0276
        children: /* @__PURE__ */ jsx193(menu_exports.ItemLabel, { children: label })
      }
    );
-@@ -26074,6 +26075,7 @@ function AddFilterMenu({
+@@ -20708,6 +20709,7 @@ function FieldItem({
+ }) {
+   return /* @__PURE__ */ jsx198(Item5, { onClick: field.enableHiding ? onToggleVisibility : void 0, children: /* @__PURE__ */ jsxs59(Stack, { direction: "row", gap: "sm", justify: "flex-start", align: "center", children: [
+     /* @__PURE__ */ jsx198("div", { style: { height: 24, width: 24 }, children: isVisible2 && /* @__PURE__ */ jsx198(Icon2, { icon: check_default }) }),
++    field.icon && /* @__PURE__ */ jsx198(Icon2, { icon: field.icon, size: 16, className: "dataviews-view-config__field-icon" }),
+     /* @__PURE__ */ jsx198("span", { className: "dataviews-view-config__label", children: field.label })
+   ] }) });
+ }
+@@ -26074,6 +26076,7 @@ function AddFilterMenu({
                ]
              });
            },
@@ -114,7 +148,7 @@ index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..d03666d40d8dac68045b00b180dc0276
            children: /* @__PURE__ */ jsx221(menu_exports.ItemLabel, { children: filter.name })
          },
          filter.field
-@@ -26158,6 +26160,7 @@ function useFilters(fields, view) {
+@@ -26158,6 +26161,7 @@ function useFilters(fields, view) {
        filters.push({
          field: field.id,
          name: field.label,
@@ -122,7 +156,7 @@ index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..d03666d40d8dac68045b00b180dc0276
          elements: field.elements,
          getElements: field.getElements,
          hasElements: field.hasElements,
-@@ -30361,6 +30364,7 @@ function normalizeFields(fields) {
+@@ -30361,6 +30365,7 @@ function normalizeFields(fields) {
        label: field.label || field.id,
        header: field.header || field.label || field.id,
        description: field.description,

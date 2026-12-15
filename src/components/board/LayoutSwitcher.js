@@ -1,7 +1,7 @@
-import { DropdownMenu, Icon, MenuGroup, MenuItem } from '@wordpress/components';
+import { DropdownMenu, MenuGroup } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { check } from '@wordpress/icons';
 
+import MenuItemsIconChoice from '../MenuItemsIconChoice';
 import { BOARD_LAYOUT_TYPE, layoutChoices } from '../dataViewLayouts';
 
 // DataViews' layout menu only knows its own layouts, so collection views use
@@ -31,33 +31,14 @@ export default function LayoutSwitcher( { type, canUseBoard, onChange } ) {
 		>
 			{ ( { onClose } ) => (
 				<MenuGroup label={ __( 'Layout', 'cortext' ) }>
-					{ /* Each layout shows its icon, as DataViews' own layout menu
-					does; `MenuItemsChoice` only draws the picked one's check. */ }
-					{ choices.map( ( choice ) => {
-						const isSelected = choice.value === active.value;
-						return (
-							<MenuItem
-								key={ choice.value }
-								role="menuitemradio"
-								isSelected={ isSelected }
-								disabled={ choice.disabled }
-								info={ choice.info }
-								icon={ choice.icon }
-								iconPosition="left"
-								suffix={
-									isSelected ? <Icon icon={ check } /> : null
-								}
-								onClick={ () => {
-									if ( ! isSelected ) {
-										onChange( choice.value );
-									}
-									onClose();
-								} }
-							>
-								{ choice.label }
-							</MenuItem>
-						);
-					} ) }
+					<MenuItemsIconChoice
+						choices={ choices }
+						value={ active.value }
+						onSelect={ ( value ) => {
+							onChange( value );
+							onClose();
+						} }
+					/>
 				</MenuGroup>
 			) }
 		</DropdownMenu>
