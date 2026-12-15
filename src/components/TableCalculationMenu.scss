@@ -76,9 +76,7 @@
 
 		&:hover:not(:disabled, [aria-disabled="true"]),
 		&:focus:not(:disabled, [aria-disabled="true"]) {
-			background: var(--cortext-gray-100);
 			box-shadow: none;
-			color: var(--cortext-gray-900);
 			outline: none;
 		}
 

@@ -297,6 +297,7 @@
 	.components-form-token-field__input-container,
 	.components-toggle-group-control,
 	.components-menu-item__button,
+	[role="menu"] [role^="menuitem"],
 	.block-editor-block-contextual-toolbar {
 		border-radius: var(--cortext-shell-radius);
 	}
@@ -468,9 +469,36 @@
 		background: var(--cortext-field-surface);
 	}
 
-	.components-menu-item__button:not(:disabled):is(:hover, :focus-visible) {
-		background: var(--cortext-menu-highlight-surface);
-		color: var(--cortext-menu-highlight-text);
+	// tech-debt.md#td-menu-systems-and-action-descriptors: menus come from
+	// three WordPress components (the classic MenuItem, the private Menu and
+	// `@wordpress/ui`'s, which DataViews uses), each with its own sizes and
+	// highlight. Here they share them: items 8px from the sides and 4px
+	// from the menu's edge, as `@wordpress/ui` draws them, and the interface
+	// style's highlight on the item under the pointer or the keyboard.
+	// WordPress paints any focused item in its solid accent with
+	// `!important`, so only `!important` takes it back; the item a menu
+	// focuses as it opens stays plain until the keyboard moves.
+	.components-dropdown__content .components-menu-group {
+		padding: 4px;
+	}
+
+	.components-menu-item__button,
+	[role="menu"][data-dialog] [role^="menuitem"] {
+		padding-inline: 8px;
+	}
+
+	[role="menu"] [role="separator"] {
+		margin-block: 4px;
+	}
+
+	:is(.components-menu-item__button, [role="menu"] [role^="menuitem"]):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible, [data-highlighted], [data-active-item="true"]) {
+		background: var(--cortext-menu-highlight-surface) !important;
+		color: var(--cortext-menu-highlight-text) !important;
+	}
+
+	.components-menu-item__button:not(.is-destructive):focus:not(:hover, :focus-visible) {
+		background: transparent !important;
+		color: inherit !important;
 	}
 
 	.components-modal__screen-overlay {
