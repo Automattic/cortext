@@ -190,10 +190,6 @@
 		inset-inline-end: $grid-unit-05;
 	}
 
-	&__item.is-selected &__toggle.components-button {
-		color: $white;
-	}
-
 	&__no-versions {
 		margin: 0;
 		padding: 0 $grid-unit-20 $grid-unit-20;
@@ -208,13 +204,26 @@
 		width: 100%;
 		height: auto;
 		padding: $grid-unit-10;
-		border-radius: var(--cortext-shell-radius);
+		border-radius: var(--cortext-row-radius);
 		text-align: left;
 	}
 
+	&__item:not(.is-selected) &__button.components-button:hover {
+		background: var(--cortext-state-hover);
+	}
+
+	// The open version is marked like the current item in the sidebar: a
+	// tint, an outline or an underline, as the interface style says.
 	&__item.is-selected &__button.components-button {
-		background: var(--wp-admin-theme-color);
-		color: $white;
+		background: var(--cortext-row-selected-surface);
+		box-shadow: var(--cortext-row-selected-shadow);
+		color: var(--cortext-row-selected-text);
+	}
+
+	&__item.is-selected &__date {
+		font-weight: var(--cortext-selected-weight);
+		text-decoration: var(--cortext-row-selected-decoration);
+		text-underline-offset: 5px;
 	}
 
 	&__main {
@@ -242,10 +251,6 @@
 		font-size: 12px;
 	}
 
-	&__item.is-selected &__author {
-		color: rgba(255, 255, 255, 0.78);
-	}
-
 	// Current and Created, as chips at the end of the date's line.
 	&__badge {
 		flex: 0 0 auto;
@@ -258,7 +263,7 @@
 .cortext-revision-changes {
 	margin: 2px 0 $grid-unit-10 $grid-unit-15;
 	padding-inline-start: $grid-unit-10;
-	border-inline-start: 2px solid var(--wp-admin-theme-color);
+	border-inline-start: 2px solid var(--cortext-accent);
 	font-size: 12px;
 
 	&__list {
@@ -296,7 +301,7 @@
 	}
 
 	&__before {
-		color: #b32d2e;
+		color: var(--cortext-option-red-fg);
 		text-decoration: line-through;
 
 		.cortext-revision-changes__icon,

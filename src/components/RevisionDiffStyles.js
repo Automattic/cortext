@@ -33,17 +33,32 @@ const REVISION_REMOVED_FILTER_SVG = `
 </svg>
 `;
 
+// The highlights take the option palette's colors, which follow the light or
+// dark palette of the look; the fixed mixes are their fallback.
+const ADDED =
+	'var(--cortext-option-green-bg, color-mix(in srgb, currentColor 5%, #00a32a 15%))';
+const CHANGED =
+	'var(--cortext-option-yellow-bg, color-mix(in srgb, currentColor 5%, #dba617 15%))';
+const ADDED_LINE = 'var(--cortext-option-green-fg, #00a32a)';
+const REMOVED_LINE = 'var(--cortext-option-red-fg, #d63638)';
+const CHANGED_LINE = 'var(--cortext-option-yellow-fg, #dba617)';
+
 const REVISION_DIFF_STYLES = `
 	.is-revision-added {
-		box-shadow: inset 0 0 0 9999px color-mix(in srgb, currentColor 5%, #00a32a 15%), 0 0 0 4px color-mix(in srgb, currentColor 5%, #00a32a 15%);
+		box-shadow: inset 0 0 0 9999px ${ ADDED }, 0 0 0 4px ${ ADDED };
 	}
-	.is-revision-removed,
-	.revision-diff-removed {
+	/* A removed block, images included, is faded by the filter; removed
+	   words take the palette's red, which stays readable in dark looks. */
+	.is-revision-removed {
 		text-decoration: line-through;
 		filter: url(#revision-removed-filter);
 	}
+	.revision-diff-removed {
+		text-decoration: line-through;
+		color: ${ REMOVED_LINE };
+	}
 	.is-revision-modified {
-		outline: 2px solid color-mix(in srgb, currentColor 30%, #dba617 70%) !important;
+		outline: 2px solid ${ CHANGED_LINE } !important;
 		outline-offset: 2px;
 	}
 	/* Property rows sit flush against each other, where outlines would
@@ -51,22 +66,22 @@ const REVISION_DIFF_STYLES = `
 	.cortext-row-detail__property.is-revision-modified {
 		outline: none !important;
 		border-radius: 4px;
-		background: color-mix(in srgb, currentColor 5%, #dba617 15%);
+		background: ${ CHANGED };
 	}
 	.revision-diff-added {
-		background-color: color-mix(in srgb, currentColor 5%, #00a32a 15%);
+		background-color: ${ ADDED };
 		text-decoration: none;
 	}
 	.revision-diff-format-added {
-		text-decoration: underline wavy color-mix(in srgb, currentColor 30%, #00a32a 70%);
+		text-decoration: underline wavy ${ ADDED_LINE };
 		text-decoration-thickness: 2px;
 	}
 	.revision-diff-format-removed {
-		text-decoration: underline wavy color-mix(in srgb, currentColor 20%, #d63638 80%);
+		text-decoration: underline wavy ${ REMOVED_LINE };
 		text-decoration-thickness: 2px;
 	}
 	.revision-diff-format-changed {
-		text-decoration: underline wavy color-mix(in srgb, currentColor 30%, #dba617 70%);
+		text-decoration: underline wavy ${ CHANGED_LINE };
 		text-decoration-thickness: 2px;
 	}
 `;
