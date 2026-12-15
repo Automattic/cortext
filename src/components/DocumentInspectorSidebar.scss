@@ -114,9 +114,13 @@
 	width: 32px;
 	height: 32px;
 	flex: 0 0 auto;
-	border: $border-width solid var(--cortext-chrome-border);
-	border-radius: var(--cortext-shell-radius);
-	background: var(--cortext-canvas-frame-surface);
+}
+
+// An image takes a hairline at its edge, so a pale one doesn't fade into
+// the panel. Emoji draw their own shape.
+.cortext-document-inspector__icon-preview .cortext-document-icon--image {
+	outline: $border-width solid color-mix(in srgb, var(--cortext-text-strong) 12%, transparent);
+	outline-offset: -$border-width;
 }
 
 .cortext-document-inspector__featured-image-preview {
