@@ -594,22 +594,25 @@ tbody > tr > td:not(:first-child) {
 		opacity: 0;
 		pointer-events: none;
 
-		// Once it shows, it's the interface's secondary button: a tint with a
-		// fine line in Cortext, the accent's outline in WordPress, a drawn
-		// line in Doodle. Keyboard focus keeps WordPress's ring. Scoped to
-		// the interface and with the class repeated, it beats the tertiary
-		// button styles of WordPress and of the interfaces.
+		// It shows quietly with its row, its icon and label in the muted
+		// text, and becomes the interface's secondary button under the
+		// pointer: a tint with a fine line in Cortext, the accent's outline
+		// in WordPress, a drawn line in Doodle. Keyboard focus keeps
+		// WordPress's ring. Scoped to the interface and with the class
+		// repeated, it beats the tertiary button styles of WordPress and of
+		// the interfaces.
 		:root[data-cortext-interface] &.components-button.components-button {
-			background: var(--cortext-secondary-surface);
-			color: var(--cortext-secondary-text);
+			background: transparent;
+			color: var(--cortext-text-muted);
 
-			&:not(:focus-visible) {
-				box-shadow: var(--cortext-secondary-ring);
+			&:hover:not(:disabled),
+			&:focus-visible {
+				background: var(--cortext-secondary-surface);
+				color: var(--cortext-secondary-text);
 			}
 
-			&:hover:not(:disabled) {
-				background: var(--cortext-secondary-hover-surface);
-				color: var(--cortext-secondary-text);
+			&:hover:not(:disabled, :focus-visible) {
+				box-shadow: var(--cortext-secondary-ring);
 			}
 		}
 
