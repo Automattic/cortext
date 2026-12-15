@@ -337,9 +337,9 @@ describe( 'EditOptionsPopover', () => {
 			/>
 		);
 
-		expect( screen.getByText( 'stale' ) ).toHaveClass(
-			'cortext-chip--neutral'
-		);
+		expect(
+			screen.getByText( 'stale' ).closest( '.cortext-chip' )
+		).toHaveClass( 'cortext-chip--neutral' );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Remove' } ) );
 
 		expect( onPick ).toHaveBeenCalledWith( null );
@@ -358,9 +358,9 @@ describe( 'EditOptionsPopover', () => {
 		);
 
 		expect( screen.getAllByText( 'Known' ).length ).toBeGreaterThan( 0 );
-		expect( screen.getByText( 'stale' ) ).toHaveClass(
-			'cortext-chip--neutral'
-		);
+		expect(
+			screen.getByText( 'stale' ).closest( '.cortext-chip' )
+		).toHaveClass( 'cortext-chip--neutral' );
 		fireEvent.click(
 			screen.getAllByRole( 'button', { name: 'Remove' } )[ 1 ]
 		);

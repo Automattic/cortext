@@ -34,6 +34,12 @@
 		--cortext-status-check: var(--cortext-chip-bg);
 	}
 
+	&__label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
 	&__status-icon {
 		flex: none;
 	}
