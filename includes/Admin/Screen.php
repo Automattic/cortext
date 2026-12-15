@@ -340,10 +340,12 @@ final class Screen {
 		foreach ( ( new SidebarTreePreferencesController() )->resolve_stored_expanded( get_current_user_id() ) as $id ) {
 			// The app finds top-level documents in the root branch.
 			if ( get_post( $id )->post_parent ) {
+				// A single record also says whether it's in the tree, as
+				// the app asks for it.
 				$paths[] = self::DOCUMENTS_PATH . '/' . $id . '?' . http_build_query(
 					array(
 						'context' => 'edit',
-						'_fields' => self::TREE_FIELDS,
+						'_fields' => self::TREE_FIELDS . ',cortext_in_tree',
 					)
 				);
 			}

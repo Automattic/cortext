@@ -34,17 +34,18 @@ export function isInTree( record ) {
 }
 
 /**
- * UX feature flags for sidebar consumers. A document that defines a trait
- * (is a collection) appears in the workspace tree as a leaf; a row lives
- * inside its collections' data views, not in the tree at all.
+ * UX feature flags. A document that defines a trait (is a collection)
+ * appears in the workspace tree as a leaf; a row lives inside its
+ * collections' data views, not in the tree at all. A row can still hold
+ * pages, which sit under it outside the sidebar, like Notion's pages
+ * inside a database row.
  *
  * @param {Object} record Document record.
  */
 export function documentFeatures( record ) {
 	const isCollection = definesTrait( record );
-	const isRow = ! isInTree( record );
 	return {
-		hierarchy: ! isRow,
-		canCreateChild: ! isRow && ! isCollection,
+		hierarchy: isInTree( record ),
+		canCreateChild: ! isCollection,
 	};
 }
