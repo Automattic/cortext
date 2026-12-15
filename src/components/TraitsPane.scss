@@ -15,6 +15,11 @@
 		color: inherit;
 		font-weight: inherit;
 
+		// The collection's icon takes its color, where the palette has hues.
+		svg {
+			color: var(--cortext-ref-color, currentcolor);
+		}
+
 		&:hover,
 		&:focus-visible {
 			color: var(--wp-components-color-accent);

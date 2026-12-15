@@ -240,16 +240,21 @@
 	}
 
 	&__swatch-square {
-		display: block;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		width: 16px;
 		height: 16px;
 		border-radius: 3px;
-		border: 1px solid var(--cortext-chrome-border);
+		background: var(--swatch-bg);
+		box-shadow: inset 0 0 0 1px var(--cortext-chrome-border);
 
-		// Mirrors `.cortext-chip--neutral` so the picker preview matches
-		// the rendered chip when "Default" is selected.
-		&--default {
-			background: var(--cortext-gray-700);
+		&::after {
+			content: "";
+			width: 6px;
+			height: 6px;
+			border-radius: 50%;
+			background: var(--swatch-fg);
 		}
 	}
 }

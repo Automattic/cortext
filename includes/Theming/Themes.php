@@ -28,6 +28,9 @@ declare( strict_types=1 );
 
 namespace Cortext\Theming;
 
+use Cortext\OptionPalette;
+use Cortext\PostType\Document;
+
 defined( 'ABSPATH' ) || exit;
 
 final class Themes {
@@ -41,6 +44,12 @@ final class Themes {
 	public const DEFAULT_INTERFACE = 'cortext';
 
 	public const COLOR_SCHEMES = array( 'auto', 'light', 'dark' );
+
+	/**
+	 * Separates a palette's id from the accent and version picked for it.
+	 * Palette slugs can't hold it, since they never repeat a hyphen.
+	 */
+	public const VARIANT_SEPARATOR = '--';
 
 	/**
 	 * The colors someone picks for a palette of their own.
@@ -85,8 +94,6 @@ final class Themes {
 
 	private const NEWSREADER = 'Newsreader, Charter, Georgia, serif';
 
-	private const UI_ROUNDED = 'ui-rounded, ' . self::INTER_TIGHT;
-
 	private const UI_SANS = 'ui-sans-serif, ' . self::SYSTEM_FONT;
 
 	private const VIRGIL = 'Virgil, "Comic Sans MS", "Segoe Print", ' . self::SYSTEM_FONT;
@@ -102,6 +109,54 @@ final class Themes {
 	 */
 	public static function palettes(): array {
 		$palettes = array();
+		foreach ( self::palette_sources() as $slug => $source ) {
+			$palettes[ $slug ] = self::from_source( $source, $source['palette'] );
+		}
+		return $palettes;
+	}
+
+	/**
+	 * A built-in palette by id, or one of its variants: the palette's id,
+	 * then the accent and the version picked, each after `--`, as in
+	 * `cortext-dark--teal--deep`. Null for anything else.
+	 *
+	 * @param string $id Palette id.
+	 * @return array<string, mixed>|null
+	 */
+	public static function palette( string $id ): ?array {
+		$parts  = explode( self::VARIANT_SEPARATOR, $id );
+		$source = self::palette_sources()[ array_shift( $parts ) ] ?? null;
+		if ( null === $source || count( $parts ) > 2 ) {
+			return null;
+		}
+
+		$palette = $source['palette'];
+		$accent  = isset( $parts[0], $palette['accents'][ $parts[0] ] ) ? array_shift( $parts ) : null;
+		$version = isset( $parts[0], $palette['versions'][ $parts[0] ] ) ? array_shift( $parts ) : null;
+		// Anything left over isn't the palette's, or is out of order.
+		if ( array() !== $parts ) {
+			return null;
+		}
+
+		// The version first, since some repaint the accent too, as Cortext
+		// light's Gray; the accent picked wins over it.
+		if ( null !== $version ) {
+			$palette['colors'] = $palette['versions'][ $version ]['colors'] + $palette['colors'];
+		}
+		if ( null !== $accent ) {
+			$palette['colors'] = $palette['accents'][ $accent ] + $palette['colors'];
+		}
+		return self::from_source( $source, $palette );
+	}
+
+	/**
+	 * The built-in palettes as their families name them, keyed by slug,
+	 * with the family's name and group and the palette's pair.
+	 *
+	 * @return array<string, array{palette: array<string, mixed>, family: string, group: string, pair: string}>
+	 */
+	private static function palette_sources(): array {
+		$sources = array();
 		foreach ( self::families() as $family ) {
 			$schemes = array_column( $family['palettes'], 'scheme' );
 			foreach ( $family['palettes'] as $palette ) {
@@ -111,15 +166,34 @@ final class Themes {
 					? $family['palettes'][ array_search( $other, $schemes, true ) ]['slug']
 					: '';
 
-				$palettes[ $palette['slug'] ] = self::derive( $palette, $family['name'], $pair ) + array_filter(
-					array(
-						'group'    => $family['group'],
-						'official' => $palette['official'] ?? '',
-					)
+				$sources[ $palette['slug'] ] = array(
+					'palette' => $palette,
+					'family'  => $family['name'],
+					'group'   => $family['group'],
+					'pair'    => $pair,
 				);
 			}
 		}
-		return $palettes;
+		return $sources;
+	}
+
+	/**
+	 * A palette derived from its family's source, with the accents and
+	 * versions it offers.
+	 *
+	 * @param array<string, mixed> $source  Entry from palette_sources().
+	 * @param array<string, mixed> $palette Its palette, maybe with an accent or version applied.
+	 * @return array<string, mixed>
+	 */
+	private static function from_source( array $source, array $palette ): array {
+		return self::derive( $palette, $source['family'], $source['pair'] ) + array_filter(
+			array(
+				'group'    => $source['group'],
+				'official' => $palette['official'] ?? '',
+				'accents'  => $palette['accents'] ?? array(),
+				'versions' => $palette['versions'] ?? array(),
+			)
+		);
 	}
 
 	/**
@@ -138,8 +212,9 @@ final class Themes {
 		 * Each family is an array shaped like the files in Cortext's
 		 * `palettes/` folder: a `name` and a list of `palettes`, each with a
 		 * `slug`, a `name` and eight `colors`, plus optional `selection`,
-		 * `primary`, `on-primary` and `danger`, and optional `sidebarColors`.
-		 * Whether a palette is light or dark follows from its surface.
+		 * `primary`, `on-primary` and `danger`, and optional `sidebarColors`,
+		 * `accents` and `versions`. Whether a palette is light or dark follows
+		 * from its surface.
 		 *
 		 * @param array $families Families, as decoded from their JSON.
 		 */
@@ -255,6 +330,44 @@ final class Themes {
 			$clean['official'] = sanitize_text_field( $palette['official'] );
 		}
 
+		foreach ( array( 'accents', 'versions' ) as $key ) {
+			if ( isset( $palette[ $key ] ) ) {
+				$options = self::sanitize_palette_options( $key, $palette[ $key ] );
+				if ( null === $options ) {
+					return null;
+				}
+				$clean[ $key ] = $options;
+			}
+		}
+		// Six hues for collections, in order: pink, amber, green, cyan, blue,
+		// violet.
+		if ( isset( $palette['spectrum'] ) ) {
+			$spectrum = is_array( $palette['spectrum'] ) && 6 === count( $palette['spectrum'] )
+				? self::sanitize_colors( array_values( $palette['spectrum'] ), range( 0, 5 ), range( 0, 5 ) )
+				: null;
+			if ( null === $spectrum ) {
+				return null;
+			}
+			$clean['spectrum'] = array_values( $spectrum );
+		}
+		// Its colors for select chips, a background and a text color for
+		// each name a chip may take, all of them.
+		if ( isset( $palette['options'] ) ) {
+			$chips = array();
+			foreach ( OptionPalette::names() as $name ) {
+				$chip = self::sanitize_colors( $palette['options'][ $name ] ?? null, array( 'bg', 'fg' ), array( 'bg', 'fg' ) );
+				if ( null === $chip ) {
+					return null;
+				}
+				$chips[ $name ] = $chip;
+			}
+			$clean['options'] = $chips;
+		}
+		// A variant's id names an accent and a version by name alone.
+		if ( array() !== array_intersect_key( $clean['accents'] ?? array(), $clean['versions'] ?? array() ) ) {
+			return null;
+		}
+
 		if ( isset( $palette['sidebarColors'] ) ) {
 			$names   = array_merge( self::SIDEBAR_COLORS, isset( $palette['sidebarColors']['danger'] ) ? array( 'danger' ) : array() );
 			$sidebar = self::sanitize_colors( $palette['sidebarColors'], $names, array( 'surface', 'strong', 'danger' ) );
@@ -264,6 +377,46 @@ final class Themes {
 			$clean['sidebarColors'] = $sidebar;
 		}
 
+		return $clean;
+	}
+
+	/**
+	 * The accents a palette offers, each an `accent` and `on-accent` pair in
+	 * hex, or its versions, each a `label` and the colors it repaints; keyed
+	 * by a lowercase name. Null if any is off.
+	 *
+	 * @param string $key     `accents` or `versions`.
+	 * @param mixed  $options Options as decoded.
+	 * @return array<string, array<string, mixed>>|null
+	 */
+	private static function sanitize_palette_options( string $key, $options ): ?array {
+		if ( ! is_array( $options ) ) {
+			return null;
+		}
+		$clean = array();
+		foreach ( $options as $name => $option ) {
+			if ( ! is_string( $name ) || ! preg_match( '/^[a-z]+$/', $name ) || ! is_array( $option ) ) {
+				return null;
+			}
+			if ( 'accents' === $key ) {
+				$colors = self::sanitize_colors( $option, array( 'accent', 'on-accent' ), array( 'accent', 'on-accent' ) );
+				if ( null === $colors ) {
+					return null;
+				}
+				$clean[ $name ] = $colors;
+				continue;
+			}
+			$colors = is_array( $option['colors'] ?? null ) ? $option['colors'] : array();
+			$names  = array_intersect( array_merge( self::FAMILY_COLORS, self::OPTIONAL_COLORS ), array_keys( $colors ) );
+			$colors = array() === $names ? null : self::sanitize_colors( $colors, $names, array( 'surface', 'sidebar', 'strong', 'accent', 'danger' ) );
+			if ( null === $colors || ! is_string( $option['label'] ?? null ) ) {
+				return null;
+			}
+			$clean[ $name ] = array(
+				'label'  => sanitize_text_field( $option['label'] ),
+				'colors' => $colors,
+			);
+		}
 		return $clean;
 	}
 
@@ -315,7 +468,6 @@ final class Themes {
 					'h2-size'          => '1.45em',
 					'h3-size'          => '1.2em',
 					'block-gap'        => '1em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '8px',
 					'link-underline'   => 'accent',
 					'quote-style'      => 'accent',
@@ -349,7 +501,6 @@ final class Themes {
 					'h2-size'          => '1.56em',
 					'h3-size'          => '1.28em',
 					'block-gap'        => '1.5em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '5px',
 					'link-underline'   => 'text',
 					'quote-style'      => 'mark-box',
@@ -379,7 +530,6 @@ final class Themes {
 					'h2-size'          => '1.7em',
 					'h3-size'          => '1.3em',
 					'block-gap'        => '1.1em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '0',
 					'link-underline'   => 'muted',
 					'quote-style'      => 'marks',
@@ -409,7 +559,6 @@ final class Themes {
 					'h2-size'          => '1.5em',
 					'h3-size'          => '1.25em',
 					'block-gap'        => '0.6em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '4px',
 					'link-underline'   => 'muted',
 					'quote-style'      => 'bar',
@@ -439,7 +588,6 @@ final class Themes {
 					'h2-size'          => '1.6em',
 					'h3-size'          => '1.3em',
 					'block-gap'        => '1em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '10px',
 					'link-underline'   => 'wavy',
 					'quote-style'      => 'box',
@@ -469,7 +617,6 @@ final class Themes {
 					'h2-size'          => '1.3em',
 					'h3-size'          => '1.1em',
 					'block-gap'        => '1em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '0',
 					'link-underline'   => 'accent',
 					'quote-style'      => 'indent',
@@ -499,7 +646,6 @@ final class Themes {
 					'h2-size'          => '1.75em',
 					'h3-size'          => '1.25em',
 					'block-gap'        => '0.9em',
-					'code-font-family' => self::MONONOKI,
 					'image-radius'     => '0',
 					'link-underline'   => 'muted',
 					'quote-style'      => 'rule',
@@ -581,7 +727,6 @@ final class Themes {
 					'section-title-weight'    => '600',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'muted',
-					'section-title-font'      => 'shell',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'section',
 					'button-secondary'        => 'tint',
@@ -621,7 +766,6 @@ final class Themes {
 					'section-title-weight'    => '500',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'muted',
-					'section-title-font'      => 'shell',
 					'control-label'           => 'caps',
 					'panel-title'             => 'plain',
 					'button-secondary'        => 'outline-accent',
@@ -661,7 +805,6 @@ final class Themes {
 					'section-title-weight'    => '500',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'muted',
-					'section-title-font'      => 'shell',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'plain',
 					'button-secondary'        => 'ghost',
@@ -701,7 +844,6 @@ final class Themes {
 					'section-title-weight'    => '400',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'strong',
-					'section-title-font'      => 'shell',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
@@ -741,7 +883,6 @@ final class Themes {
 					'section-title-weight'    => '700',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'muted',
-					'section-title-font'      => 'shell',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
@@ -781,7 +922,6 @@ final class Themes {
 					'section-title-weight'    => '600',
 					'section-title-tracking'  => '0.14em',
 					'section-title-color'     => 'strong',
-					'section-title-font'      => 'shell',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
@@ -795,94 +935,29 @@ final class Themes {
 					'scrim'                   => 'rgba(20, 18, 15, 0.45)',
 				),
 			),
-			'compact'               => array(
-				'label'       => __( 'Compact', 'cortext' ),
-				'description' => __( 'Dense rows, an accent bar on the current item', 'cortext' ),
-				'corners'     => 'subtle',
-				'tokens'      => array(
-					'shell-font-family'       => self::SYSTEM_FONT,
-					'shell-font-size'         => '12px',
-					'title-font-family'       => self::SYSTEM_FONT,
-					'title-weight'            => '600',
-					'shell-radius'            => '3px',
-					'surface-radius'          => '4px',
-					'row-radius'              => '0',
-					'button-radius'           => '3px',
-					'topbar-height'           => '36px',
-					'row-height'              => '24px',
-					'shell-border-width'      => '1px',
-					'topbar-style'            => 'surface',
-					'topbar-divider'          => 'line',
-					'selected-style'          => 'bar',
-					'selected-weight'         => '600',
-					'selected-icon'           => 'inherit',
-					'section-title-transform' => 'uppercase',
-					'section-title-size'      => '10px',
-					'section-title-weight'    => '700',
-					'section-title-tracking'  => '0.08em',
-					'section-title-color'     => 'muted',
-					'section-title-font'      => 'shell',
-					'control-label'           => 'sentence',
-					'panel-title'             => 'section',
-					'button-secondary'        => 'tint',
-					'button-weight'           => '500',
-					'button-toggle'           => 'tint',
-					'button-shadow'           => 'none',
-					'field-style'             => 'outline',
-					'menu-highlight'          => 'accent',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 2px 6px rgba(0, 0, 0, 0.08)',
-					'modal-shadow'            => '0 0 0 1px var(--cortext-chrome-border), 0 8px 20px rgba(0, 0, 0, 0.12)',
-					'scrim'                   => 'rgba(0, 0, 0, 0.2)',
-				),
-			),
-			'rounded'               => array(
-				'label'       => __( 'Rounded', 'cortext' ),
-				'description' => __( 'Rounded type, pill buttons and current item, roomy', 'cortext' ),
-				'corners'     => 'pronounced',
-				'tokens'      => array(
-					'shell-font-family'       => self::UI_ROUNDED,
-					'shell-font-size'         => '14px',
-					'title-font-family'       => self::UI_ROUNDED,
-					'title-weight'            => '650',
-					'shell-radius'            => '10px',
-					'surface-radius'          => '18px',
-					'row-radius'              => '999px',
-					'button-radius'           => '999px',
-					'topbar-height'           => '60px',
-					'row-height'              => '36px',
-					'shell-border-width'      => '1px',
-					'topbar-style'            => 'surface',
-					'topbar-divider'          => 'none',
-					'selected-style'          => 'pill',
-					'selected-weight'         => '600',
-					'selected-icon'           => 'inherit',
-					'section-title-transform' => 'none',
-					'section-title-size'      => '13px',
-					'section-title-weight'    => '650',
-					'section-title-tracking'  => '0',
-					'section-title-color'     => 'strong',
-					'section-title-font'      => 'shell',
-					'control-label'           => 'sentence',
-					'panel-title'             => 'section',
-					'button-secondary'        => 'tint',
-					'button-weight'           => '600',
-					'button-toggle'           => 'tint',
-					'button-shadow'           => 'none',
-					'field-style'             => 'fill',
-					'menu-highlight'          => 'tint',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 12px 32px rgba(0, 0, 0, 0.12)',
-					'modal-shadow'            => '0 24px 64px rgba(0, 0, 0, 0.18)',
-					'scrim'                   => 'rgba(0, 0, 0, 0.3)',
-				),
-			),
-
 		);
 	}
 
 	/**
-	 * Option chip colors, shared by every theme. Names mirror
-	 * OptionPalette::names() and the JS `OPTION_COLOR_NAMES`; `default` has
-	 * no color and renders as the neutral chip.
+	 * A palette's own select chip colors, as the tokens option_tokens() sets
+	 * for palettes without them.
+	 *
+	 * @param array<string, array{bg: string, fg: string}> $options Chip colors by name.
+	 * @return array<string, string>
+	 */
+	private static function chip_tokens( array $options ): array {
+		$tokens = array();
+		foreach ( $options as $name => $chip ) {
+			$tokens[ "option-$name-bg" ] = $chip['bg'];
+			$tokens[ "option-$name-fg" ] = $chip['fg'];
+		}
+		return $tokens;
+	}
+
+	/**
+	 * Option chip colors for palettes without their own, such as the ones
+	 * people make. Names mirror OptionPalette::names() and the JS
+	 * `OPTION_COLOR_NAMES`; `default` is the neutral chip, a dark gray.
 	 *
 	 * @param bool $dark Dark scheme.
 	 * @return array<string, string>
@@ -890,45 +965,49 @@ final class Themes {
 	private static function option_tokens( bool $dark ): array {
 		if ( $dark ) {
 			return array(
-				'option-gray-bg'   => '#3a3a3a',
-				'option-gray-fg'   => '#b4b4b4',
-				'option-brown-bg'  => '#4a3a30',
-				'option-brown-fg'  => '#d0a58a',
-				'option-orange-bg' => '#54402c',
-				'option-orange-fg' => '#e5a366',
-				'option-yellow-bg' => '#544a2a',
-				'option-yellow-fg' => '#e0c068',
-				'option-green-bg'  => '#2b4a40',
-				'option-green-fg'  => '#7cc4a8',
-				'option-blue-bg'   => '#2a4256',
-				'option-blue-fg'   => '#82b6e0',
-				'option-purple-bg' => '#3f3456',
-				'option-purple-fg' => '#b59ae0',
-				'option-pink-bg'   => '#4f3443',
-				'option-pink-fg'   => '#e092b8',
-				'option-red-bg'    => '#553433',
-				'option-red-fg'    => '#ec8f8a',
+				'option-default-bg' => 'var(--cortext-gray-700)',
+				'option-default-fg' => 'var(--cortext-canvas-surface)',
+				'option-gray-bg'    => '#3a3a3a',
+				'option-gray-fg'    => '#b4b4b4',
+				'option-brown-bg'   => '#4a3a30',
+				'option-brown-fg'   => '#d0a58a',
+				'option-orange-bg'  => '#54402c',
+				'option-orange-fg'  => '#e5a366',
+				'option-yellow-bg'  => '#544a2a',
+				'option-yellow-fg'  => '#e0c068',
+				'option-green-bg'   => '#2b4a40',
+				'option-green-fg'   => '#7cc4a8',
+				'option-blue-bg'    => '#2a4256',
+				'option-blue-fg'    => '#82b6e0',
+				'option-purple-bg'  => '#3f3456',
+				'option-purple-fg'  => '#b59ae0',
+				'option-pink-bg'    => '#4f3443',
+				'option-pink-fg'    => '#e092b8',
+				'option-red-bg'     => '#553433',
+				'option-red-fg'     => '#ec8f8a',
 			);
 		}
 		return array(
-			'option-gray-bg'   => '#ebeced',
-			'option-gray-fg'   => '#5a5a5a',
-			'option-brown-bg'  => '#f4eee5',
-			'option-brown-fg'  => '#774f3a',
-			'option-orange-bg' => '#fbecdd',
-			'option-orange-fg' => '#a8642a',
-			'option-yellow-bg' => '#fbf3db',
-			'option-yellow-fg' => '#8a6018',
-			'option-green-bg'  => '#ddedea',
-			'option-green-fg'  => '#2a6b5b',
-			'option-blue-bg'   => '#ddebf1',
-			'option-blue-fg'   => '#2a5a82',
-			'option-purple-bg' => '#eae4f2',
-			'option-purple-fg' => '#5e4691',
-			'option-pink-bg'   => '#f4dfeb',
-			'option-pink-fg'   => '#94476c',
-			'option-red-bg'    => '#fbe4e4',
-			'option-red-fg'    => '#98403d',
+			'option-default-bg' => 'var(--cortext-gray-700)',
+			'option-default-fg' => 'var(--cortext-canvas-surface)',
+			'option-gray-bg'    => '#ebeced',
+			'option-gray-fg'    => '#5a5a5a',
+			'option-brown-bg'   => '#f4eee5',
+			'option-brown-fg'   => '#774f3a',
+			'option-orange-bg'  => '#fbecdd',
+			'option-orange-fg'  => '#a8642a',
+			'option-yellow-bg'  => '#fbf3db',
+			'option-yellow-fg'  => '#8a6018',
+			'option-green-bg'   => '#ddedea',
+			'option-green-fg'   => '#2a6b5b',
+			'option-blue-bg'    => '#ddebf1',
+			'option-blue-fg'    => '#2a5a82',
+			'option-purple-bg'  => '#eae4f2',
+			'option-purple-fg'  => '#5e4691',
+			'option-pink-bg'    => '#f4dfeb',
+			'option-pink-fg'    => '#94476c',
+			'option-red-bg'     => '#fbe4e4',
+			'option-red-fg'     => '#98403d',
 		);
 	}
 
@@ -953,7 +1032,7 @@ final class Themes {
 			'family' => $family,
 			'scheme' => $palette['scheme'],
 			'pair'   => $pair,
-			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'] ),
+			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'], $palette['options'] ?? array() ) + self::collection_tokens( $palette['spectrum'] ?? array() ),
 		);
 
 		if ( isset( $palette['sidebarColors'] ) ) {
@@ -988,11 +1067,12 @@ final class Themes {
 	/**
 	 * Tokens for a derived palette.
 	 *
-	 * @param array<string, string> $colors Named colors, as in derive().
-	 * @param bool                  $dark   Dark scheme.
+	 * @param array<string, string>                        $colors  Named colors, as in derive().
+	 * @param bool                                         $dark    Dark scheme.
+	 * @param array<string, array{bg: string, fg: string}> $options Its select chip colors, or none.
 	 * @return array<string, string>
 	 */
-	private static function tokens( array $colors, bool $dark ): array {
+	private static function tokens( array $colors, bool $dark, array $options = array() ): array {
 		$surface  = $colors['surface'];
 		$strong   = $colors['strong'];
 		$text     = $colors['text'];
@@ -1048,7 +1128,25 @@ final class Themes {
 			'row-detail-border'            => $line,
 			'row-detail-hover-surface'     => $mix( 3 ),
 			'row-detail-pressed-surface'   => $mix( 7 ),
-		) + self::danger_tokens( $danger, $strong ) + self::option_tokens( $dark );
+		) + self::danger_tokens( $danger, $strong ) + ( $options ? self::chip_tokens( $options ) : self::option_tokens( $dark ) );
+	}
+
+	/**
+	 * A collection's color for each of the palette's six hues, and the band
+	 * that shows it at the top of the collection. Palettes without hues clear
+	 * them, so those of the default palette on `:root` don't show through:
+	 * collections keep their neutral chips and have no band.
+	 *
+	 * @param array<int, string> $spectrum Six hex colors, or none.
+	 * @return array<string, string>
+	 */
+	private static function collection_tokens( array $spectrum ): array {
+		$tokens = array( 'collection-band' => array() === $spectrum ? '0px' : '4px' );
+		for ( $index = 0; $index < Document::COLLECTION_COLORS; $index++ ) {
+			// `initial` leaves a custom property unset, so readers fall back.
+			$tokens[ 'collection-' . $index ] = $spectrum[ $index ] ?? 'initial';
+		}
+		return $tokens;
 	}
 
 	/**
@@ -1187,11 +1285,12 @@ final class Themes {
 	 * @return array<string, string>
 	 */
 	public static function palettes_css( array $ids, int $user_id ): array {
-		$known = self::palettes() + self::user_palettes( $user_id );
-		$css   = array();
+		$own = self::user_palettes( $user_id );
+		$css = array();
 		foreach ( array_unique( $ids ) as $id ) {
-			if ( self::DEFAULT_LIGHT !== $id && isset( $known[ $id ] ) ) {
-				$css[ $id ] = self::palette_css( $id, $known[ $id ] );
+			$palette = $own[ $id ] ?? self::palette( $id );
+			if ( self::DEFAULT_LIGHT !== $id && null !== $palette ) {
+				$css[ $id ] = self::palette_css( $id, $palette );
 			}
 		}
 		return $css;
@@ -1258,6 +1357,19 @@ final class Themes {
 	}
 
 	/**
+	 * A palette's five swatches, written out in full since they seed new
+	 * palettes, which store `#rrggbb`: surface, sidebar, ink, accent, and the
+	 * sidebar's ink, which differs where the palette paints its sidebar apart.
+	 *
+	 * @param array<string, mixed> $palette A derived palette.
+	 * @return array<int, string>
+	 */
+	private static function swatches( array $palette ): array {
+		$tokens = $palette['tokens'];
+		return array_map( array( Color::class, 'long_hex' ), array( $tokens['canvas-surface'], $palette['sidebar']['sidebar-surface'] ?? $tokens['sidebar-surface'], $tokens['text-strong'], $tokens['accent'], $palette['sidebar']['text-strong'] ?? $tokens['text-strong'] ) );
+	}
+
+	/**
 	 * What the pickers show: each palette with its family, group, scheme,
 	 * pair, official name and five swatches (surface, sidebar, ink,
 	 * accent, and the sidebar's ink, which differs where the palette paints
@@ -1281,12 +1393,30 @@ final class Themes {
 				'pair'     => $palette['pair'],
 				'group'    => $palette['group'] ?? '',
 				'official' => $palette['official'] ?? '',
-				// Written out in full: they seed new palettes, which store
-				// `#rrggbb`.
-				'swatches' => array_map( array( Color::class, 'long_hex' ), array( $tokens['canvas-surface'], $palette['sidebar']['sidebar-surface'] ?? $tokens['sidebar-surface'], $tokens['text-strong'], $tokens['accent'], $palette['sidebar']['text-strong'] ?? $tokens['text-strong'] ) ),
+				'swatches' => self::swatches( $palette ),
 			);
 			if ( isset( $palette['colors'] ) ) {
 				$entry['colors'] = $palette['colors'];
+			}
+			// Primary buttons of their own, as Cortext light's cyan.
+			if ( $tokens['button-primary-surface'] !== $tokens['accent'] ) {
+				$entry['primary'] = Color::long_hex( $tokens['button-primary-surface'] );
+			}
+			// What a variant changes, for the picker and its swatches.
+			foreach ( $palette['accents'] ?? array() as $name => $accent ) {
+				$entry['accents'][] = array(
+					'name'  => $name,
+					'color' => Color::long_hex( $accent['accent'] ),
+				);
+			}
+			// A version may repaint any color, as Cortext light's Gray does
+			// its accent, so its swatches come from the version itself.
+			foreach ( $palette['versions'] ?? array() as $name => $version ) {
+				$entry['versions'][] = array(
+					'name'     => $name,
+					'label'    => $version['label'],
+					'swatches' => self::swatches( self::palette( $id . self::VARIANT_SEPARATOR . $name ) ),
+				);
 			}
 			$palettes[] = $entry;
 		}
@@ -1389,10 +1519,11 @@ final class Themes {
 	public static function user_appearance( int $user_id ): array {
 		$stored    = get_user_meta( $user_id, Preferences::META_KEY, true );
 		$stored    = is_array( $stored ) ? $stored : array();
-		$known     = self::palettes() + self::user_palettes( $user_id );
-		$pick      = static function ( string $key, string $scheme, string $fallback ) use ( $stored, $known ): string {
-			$id = $stored[ $key ] ?? '';
-			return is_string( $id ) && isset( $known[ $id ] ) && $scheme === $known[ $id ]['scheme'] ? $id : $fallback;
+		$own       = self::user_palettes( $user_id );
+		$pick      = static function ( string $key, string $scheme, string $fallback ) use ( $stored, $own ): string {
+			$id      = $stored[ $key ] ?? '';
+			$palette = is_string( $id ) ? ( $own[ $id ] ?? self::palette( $id ) ) : null;
+			return null !== $palette && $scheme === $palette['scheme'] ? $id : $fallback;
 		};
 		$scheme    = $stored['colorScheme'] ?? '';
 		$interface = $stored['interface'] ?? '';
@@ -1569,7 +1700,7 @@ final class Themes {
 		// What every style shares, then the choices, then the variations.
 		$base       = array(
 			$quote                                    => "margin-inline:0;border:0;padding:0;color:$strong",
-			":is($inline,$pre)"                       => 'font-family:var(--cortext-code-font-family);font-size:.88em',
+			":is($inline,$pre)"                       => 'font-family:' . self::MONONOKI . ';font-size:.88em',
 			$pre                                      => 'padding:.8em 1em;overflow:auto;border-radius:min(var(--cortext-image-radius),6px)',
 			"$pre code"                               => 'font-size:1em;padding:0;background:none;border:0',
 			'.wp-block-list ::marker'                 => "color:$muted",
@@ -1667,8 +1798,6 @@ final class Themes {
 		$selected = array(
 			'fill'      => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
 			'accent'    => array( $accent, 'var(--cortext-accent-contrast)', 'none', 'none' ),
-			'bar'       => array( 'var(--cortext-state-hover)', $strong, 'inset 3px 0 0 ' . $accent, 'none' ),
-			'pill'      => array( 'color-mix(in srgb, var(--cortext-accent) 18%, transparent)', $strong, 'none', 'none' ),
 			'underline' => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
 			'outline'   => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
 		);
@@ -1727,7 +1856,6 @@ final class Themes {
 			'selected-style',
 			'selected-icon',
 			'section-title-color',
-			'section-title-font',
 			'control-label',
 			'panel-title',
 			'button-secondary',
@@ -1748,7 +1876,6 @@ final class Themes {
 			'row-selected-icon'       => 'accent' === $tokens['selected-icon'] && 'accent' !== $tokens['selected-style'] ? $accent : 'currentcolor',
 			// Section titles in the sidebar.
 			'section-title-ink'       => 'strong' === $tokens['section-title-color'] ? $strong : 'var(--cortext-text-muted)',
-			'section-title-family'    => 'title' === $tokens['section-title-font'] ? 'var(--cortext-title-font-family)' : 'var(--cortext-shell-font-family)',
 			// WordPress's secondary buttons, fields and menus.
 			'secondary-surface'       => $button_surface,
 			'secondary-text'          => $button_text,
@@ -1763,7 +1890,6 @@ final class Themes {
 			'toggle-icon'             => $toggle_icon,
 			// Panel titles in the inspector, always in the strong ink: as the
 			// sidebar's section titles, or plain, WordPress's own.
-			'panel-title-family'      => 'plain' === $tokens['panel-title'] ? 'var(--cortext-shell-font-family)' : 'var(--cortext-section-title-family)',
 			'panel-title-size'        => 'plain' === $tokens['panel-title'] ? 'var(--cortext-shell-font-size)' : 'var(--cortext-section-title-size)',
 			'panel-title-weight'      => 'plain' === $tokens['panel-title'] ? '600' : 'var(--cortext-section-title-weight)',
 			'panel-title-transform'   => 'plain' === $tokens['panel-title'] ? 'none' : 'var(--cortext-section-title-transform)',

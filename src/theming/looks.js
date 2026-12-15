@@ -1,3 +1,8 @@
+import { VARIANT_SEPARATOR } from './variants';
+
+// A variant's palette: `cortext-light` for `cortext-light--teal--gray`.
+const familyPalette = ( id ) => id?.split( VARIANT_SEPARATOR )[ 0 ];
+
 // A look is a palette pair, an interface and a document style made to go
 // together. Only the layers are stored; the look is read back from them.
 //
@@ -10,10 +15,12 @@ export function matchLook(
 ) {
 	let best = null;
 	for ( const look of looks ) {
+		// Its family in another version or accent, as Cortext's Gray, is
+		// still the look.
 		const changed = {
 			colors:
-				look.palettes.light !== lightPalette ||
-				look.palettes.dark !== darkPalette,
+				look.palettes.light !== familyPalette( lightPalette ) ||
+				look.palettes.dark !== familyPalette( darkPalette ),
 			interface: look.interface !== shell,
 			style: look.style !== style,
 		};
@@ -62,17 +69,19 @@ export function familyMatches( family, search ) {
 	);
 }
 
-// A classic family's own names for its sides, when they say something the
-// family's name doesn't: "Latte · Mocha", but not "Gruvbox Light".
+// A classic family's own names for its sides, as "Latte" and "Mocha", when
+// either says something the family's name doesn't; then both show, even
+// one that matches it ("Alucard" and "Dracula"). Null for "Gruvbox Light"
+// and "Gruvbox Dark".
 export function officialNames( family ) {
-	return [ family.light.official, family.dark.official ]
-		.filter(
-			( name ) =>
-				name &&
-				name !== family.name &&
-				! name.startsWith( `${ family.name } ` )
-		)
-		.join( ' · ' );
+	const light = family.light.official;
+	const dark = family.dark.official;
+	const isNew = ( name, scheme ) =>
+		name &&
+		! [ family.name, `${ family.name } ${ scheme }` ].includes( name );
+	return isNew( light, 'Light' ) || isNew( dark, 'Dark' )
+		? { light, dark }
+		: null;
 }
 
 // Cortext's families first, then those of a look, in the looks' order,

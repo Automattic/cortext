@@ -48,6 +48,24 @@ final class Document {
 	public const SINGULAR_NAME_META = 'cortext_singular_name';
 
 	/**
+	 * Meta key for a collection's color: which of the palette's six hues it
+	 * takes, 0 to 5. Unset means the collection predates colors, and its id
+	 * picks one (collection_color()).
+	 */
+	public const COLLECTION_COLOR_META = 'cortext_collection_color';
+
+	/**
+	 * Option holding the hue the next new collection gets, so new
+	 * collections go through the hues in order.
+	 */
+	public const NEXT_COLLECTION_COLOR_OPTION = 'cortext_next_collection_color';
+
+	/**
+	 * How many hues a palette has for collections.
+	 */
+	public const COLLECTION_COLORS = 6;
+
+	/**
 	 * Relation updates prepared in `rest_pre_insert_crtxt_document` and
 	 * consumed in `rest_after_insert_crtxt_document`. Keyed by [row_id][field_id].
 	 *
@@ -362,6 +380,51 @@ final class Document {
 				},
 			)
 		);
+		// -1 until a hue is stored; collection_color() picks one then.
+		register_post_meta(
+			self::POST_TYPE,
+			self::COLLECTION_COLOR_META,
+			array(
+				'type'         => 'integer',
+				'single'       => true,
+				'default'      => -1,
+				'show_in_rest' => array(
+					'schema' => array(
+						'type'    => 'integer',
+						'minimum' => -1,
+						'maximum' => self::COLLECTION_COLORS - 1,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A collection's color, 0 to 5: the one stored, or, for a collection
+	 * from before colors, one its id picks.
+	 *
+	 * @param int $collection_id Collection document id.
+	 */
+	public static function collection_color( int $collection_id ): int {
+		$stored = get_post_meta( $collection_id, self::COLLECTION_COLOR_META, true );
+		return is_numeric( $stored ) && (int) $stored >= 0 && (int) $stored < self::COLLECTION_COLORS
+			? (int) $stored
+			: $collection_id % self::COLLECTION_COLORS;
+	}
+
+	/**
+	 * Gives a new collection the next color in order, unless it has one.
+	 *
+	 * @param int $collection_id Collection document id.
+	 */
+	public static function assign_collection_color( int $collection_id ): void {
+		$stored = get_post_meta( $collection_id, self::COLLECTION_COLOR_META, true );
+		if ( '' !== $stored && (int) $stored >= 0 ) {
+			return;
+		}
+		$next = (int) get_option( self::NEXT_COLLECTION_COLOR_OPTION, 0 );
+		update_post_meta( $collection_id, self::COLLECTION_COLOR_META, $next % self::COLLECTION_COLORS );
+		update_option( self::NEXT_COLLECTION_COLOR_OPTION, ( $next + 1 ) % self::COLLECTION_COLORS, false );
 	}
 
 	/**

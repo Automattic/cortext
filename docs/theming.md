@@ -42,7 +42,9 @@ tiles drawn with their own colors and interface
 document style in one save. Only the layers are stored:
 `src/theming/looks.js` reads the look back from them, and when some layer
 differs from the closest look, that look shows "Customized", the changed
-rows a dot, and "Reset to …" puts its layers back. The Colors, Interface
+rows a dot, and "Reset to …" puts its layers back. The look's family in
+another version or accent, as Cortext's Gray, is still the look. The
+Colors, Interface
 and Document style rows under the tiles open their screens. Admins also
 get "For everyone on this site": how published documents look.
 
@@ -57,16 +59,21 @@ published. "As published" changes the document only: the canvas and the
 sample document take the published style and palettes
 (`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
-Colors is one list with a search: palettes of your own under "Yours",
-then Cortext's families and the classics, with their own names for each
-side where they say something ("Latte · Mocha"). Picking a family sets its
-light and dark side at once; picking one of yours sets the side it's for.
-A pair from two families shows under "In use". Two screens sit a level
-further down: "Mix two families", with a select per side and a suggestion
-when a side was made to go with another palette, and "Your palettes",
+Colors starts with the two palettes in use, Light and Dark, each in its
+own slot, and the accent below them; the slot Cortext shows right now says
+"Now", and with the system's setting a line says so. Under them, every
+family as a large light-and-dark swatch, Cortext's and the classics, with
+a search. Picking a family sets both sides at once. A slot opens its side
+alone: every family's side, each with its versions as tiles of their own
+("Cortext Deep", "Frappé"), and palettes of your own for that side under
+"Yours". Picking one sets only that side, so mixing two families and
+picking a darker version are the same gesture; the preview shows that
+side while it's open. An accent applies to both sides; a side without it
+keeps its own (`PaletteVariantControls.js`). Either one counts as
+changing the look's colors. "Your palettes", a level further down, is
 where palettes of your own are made, edited, duplicated and deleted.
-Interface lists the interface styles as tiles drawn in the colors in use,
-those of a look first.
+Interface lists the six interface styles, one per look, as tiles drawn
+in the colors in use.
 
 The choices are saved to the user's account (the `cortext_appearance` user
 meta, through `/wp/v2/users/me`), so they follow them to any browser. A
@@ -133,6 +140,42 @@ labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
+## Select chip colors
+
+A select or status option stores the name of its color (`default`, gray,
+brown, orange, yellow, green, blue, purple, pink or red), and chips draw it
+from `--cortext-option-<name>-bg` and `-fg`. Each palette gives all ten in
+`options`, a background and a text color per name, picked from its own
+colors so Gruvbox's yellow is Gruvbox's. Text meets 4.5:1 on its
+background in every palette, which a test checks. Your own palettes have
+no `options` and take a neutral set for light or dark
+(`Themes::option_tokens()`). The colors come with the palette; the chip's
+shape comes with the document style, since chips are content readers see
+too: `chip-style` draws them filled, outlined in their text color, or in
+brackets (`Themes::chip_css()`), from the `--cortext-chip-bg` and `-fg`
+each chip carries.
+
+## Collection colors
+
+Each collection takes one of the palette's six hues (`spectrum`, in order:
+pink, amber, green, cyan, blue, violet), stored as an index in its
+`cortext_collection_color` meta so it follows the palette. Every way of
+making a collection ends in `TraitTaxonomy::ensure_mirror_term()`, which
+gives a new one the next hue in order (the `cortext_next_collection_color`
+option); a duplicate is a new collection and gets the next one too. A
+collection from before colors has none stored, and its id picks one
+(`Document::collection_color()`), so nothing needs migrating.
+
+The palette prints the hues as `--cortext-collection-0` to `5` and the
+band's height as `--cortext-collection-band`. A palette without hues clears
+them (`initial`), so the default palette's on `:root` don't show through:
+collections keep neutral chips and have no band, and there's no color to
+pick. The color shows as a band at the top of the collection
+(`CollectionColor.js`), on the chips of a relation's linked documents (the
+color of the relation's collection, `collectionColor` in each reference)
+and on the collection's icon in the Traits view. It's changed from
+"Collection color" in the inspector, or from "Color" beside the title.
+
 ## Published pages
 
 The Appearance view has a site-wide choice for published documents
@@ -154,7 +197,7 @@ way.
 - `includes/Theming/Themes.php`: the registry. Palettes come in
   families, one JSON file each in `palettes/` (see "Palette files"
   below). Cortext's own: Cortext, which every document falls back to,
-  Cortext Gray and Cortext Navy; WordPress, Margin, Doodle, Console and
+  with Gray and Navy as versions; WordPress, Margin, Doodle, Console and
   Gazette, which go with the interface and document style of the same
   name; Contrast (everything at 7:1 or more) and Ink (monochrome). Then
   classic editor themes with their official colors, adjusted where a pair
@@ -174,7 +217,7 @@ way.
   `data-cortext-interface`. They also make choices: how the top bar looks
   (the document's surface, or the sidebar's ink) and the line under it,
   how the current item in the sidebar is marked (a tint, a solid accent,
-  a bar, a pill, an outline or an underline), how section titles read,
+  an outline or an underline), how section titles read,
   how WordPress's secondary buttons, fields and menus look, how a toggle
   that's on looks (filled in the strong ink, or tinted with a ring and
   icon in the accent, since a tint alone doesn't reach 3:1), and whether
@@ -233,14 +276,29 @@ own, as WordPress light's dark one, adds `sidebarColors`: `surface`,
 `strong`, `text`, `muted`, `line`, `hover` and `selected`, and `danger`
 when the palette's red doesn't read on that surface.
 
+A palette may also offer other `accents`, each an `accent` and
+`on-accent` pair keyed by a lowercase name ("teal"), and `versions`, each
+a `label` and the colors it repaints: a deeper background (`surface`,
+`sidebar`, `line`), or a whole other take, as Cortext light's Gray, with
+its own grays, accent and button. Classics have only their official
+versions (Catppuccin's Frappé, Tokyo Night's Storm), and only Cortext,
+Margin, WordPress and Catppuccin offer accents: a classic's accent is part
+of who it is. A palette with one of them picked is a variant, with an id
+of its own: the palette's, then the accent and the version, each after
+`--`
+(`cortext-dark--teal--deep`). Everything that takes a palette id takes a
+variant's: `Themes::palette()` derives it, its CSS prints and loads like
+any palette's, and it's saved as the light or dark palette.
+
 Slugs are the family's name with `-light` or `-dark`, and names say the
 side ("Nord light"). Whether a palette is light or dark follows from its
 surface, and a family with one of each pairs them. Palette names are
 names, not translated. `palettes/cortext.json` is the default, and the
-filter below never sees it. A PHPUnit test checks every palette's
-contrast: text and muted text at 4.5:1 on the surface and the sidebar,
-the accent at 3:1, the text on the accent and on primary buttons at
-4.5:1, and the red and its hover at 4.5:1 on the surface and the sidebar.
+filter below never sees it. A PHPUnit test checks the contrast of every
+palette and every variant: text and muted text at 4.5:1 on the surface
+and the sidebar, the accent at 3:1, the text on the accent and on primary
+buttons at 4.5:1, and the red and its hover at 4.5:1 on the surface and
+the sidebar.
 
 ```json
 {

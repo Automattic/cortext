@@ -9,13 +9,19 @@ import { __ } from '@wordpress/i18n';
 import { colorSchemeOptions } from './colorSchemeOptions';
 import useAppearance from '../hooks/useAppearance';
 
-// Light, dark or match system, saved to the account.
-export default function ColorSchemeControl( { className, help } ) {
+// Light, dark or match system, saved to the account. `label` and a short
+// "System" fit it where it's the mode of a settings screen.
+export default function ColorSchemeControl( {
+	className,
+	help,
+	label = __( 'Color scheme', 'cortext' ),
+	isShort = false,
+} ) {
 	const { preference, setPreference } = useAppearance();
 	return (
 		<ToggleGroupControl
 			className={ className }
-			label={ __( 'Color scheme', 'cortext' ) }
+			label={ label }
 			help={ help }
 			value={ preference }
 			onChange={ setPreference }
@@ -27,7 +33,11 @@ export default function ColorSchemeControl( { className, help } ) {
 				<ToggleGroupControlOption
 					key={ option.value }
 					value={ option.value }
-					label={ option.label }
+					label={
+						isShort && option.value === 'auto'
+							? __( 'System', 'cortext' )
+							: option.label
+					}
 				/>
 			) ) }
 		</ToggleGroupControl>

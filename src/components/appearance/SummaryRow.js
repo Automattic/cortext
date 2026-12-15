@@ -4,18 +4,23 @@ import { chevronRight } from '@wordpress/icons';
 
 // One choice on an Appearance screen: what it is, what's picked, and a way
 // in. A dot marks a layer changed from the look. Without `onClick` it
-// only reports the choice.
+// only reports the choice. `opens` names the screen it opens, so focus
+// returns to it from there.
 export default function SummaryRow( {
 	visual,
 	label,
 	value,
 	isChanged,
+	opens,
 	onClick,
 } ) {
 	const content = (
 		<>
 			{ visual ? (
-				<span className="cortext-appearance__summary-visual">
+				<span
+					className="cortext-appearance__summary-visual"
+					aria-hidden="true"
+				>
 					{ visual }
 				</span>
 			) : null }
@@ -39,6 +44,7 @@ export default function SummaryRow( {
 	return (
 		<Button
 			className="cortext-appearance__summary"
+			data-opens={ opens }
 			onClick={ onClick }
 			__next40pxDefaultSize
 		>

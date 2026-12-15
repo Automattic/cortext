@@ -16,6 +16,90 @@
 				"accent": "#8839ef",
 				"on-accent": "#eff1f5",
 				"danger": "#d10c38"
+			},
+			"accents": {
+				"mauve": {
+					"accent": "#8839ef",
+					"on-accent": "#eff1f5"
+				},
+				"pink": {
+					"accent": "#b14196",
+					"on-accent": "#eff1f5"
+				},
+				"red": {
+					"accent": "#d20f39",
+					"on-accent": "#eff1f5"
+				},
+				"peach": {
+					"accent": "#bd4700",
+					"on-accent": "#eff1f5"
+				},
+				"yellow": {
+					"accent": "#9b6008",
+					"on-accent": "#eff1f5"
+				},
+				"green": {
+					"accent": "#207e01",
+					"on-accent": "#eff1f5"
+				},
+				"teal": {
+					"accent": "#00797f",
+					"on-accent": "#eff1f5"
+				},
+				"sapphire": {
+					"accent": "#03788b",
+					"on-accent": "#eff1f5"
+				},
+				"blue": {
+					"accent": "#1a62f1",
+					"on-accent": "#eff1f5"
+				},
+				"lavender": {
+					"accent": "#5262d4",
+					"on-accent": "#eff1f5"
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#dcdde4",
+					"fg": "#4c4f69"
+				},
+				"gray": {
+					"bg": "#e1e2e6",
+					"fg": "#53545f"
+				},
+				"brown": {
+					"bg": "#ebdfda",
+					"fg": "#6b4e40"
+				},
+				"orange": {
+					"bg": "#f8dbd0",
+					"fg": "#873c1c"
+				},
+				"yellow": {
+					"bg": "#f4e8bb",
+					"fg": "#655401"
+				},
+				"green": {
+					"bg": "#d6e8d3",
+					"fg": "#2d6422"
+				},
+				"blue": {
+					"bg": "#d6e3fa",
+					"fg": "#2c529a"
+				},
+				"purple": {
+					"bg": "#e4def7",
+					"fg": "#5e4292"
+				},
+				"pink": {
+					"bg": "#f3daea",
+					"fg": "#7d376b"
+				},
+				"red": {
+					"bg": "#f9dad9",
+					"fg": "#8e3137"
+				}
 			}
 		},
 		{
@@ -32,6 +116,128 @@
 				"accent": "#cba6f7",
 				"on-accent": "#1e1e2e",
 				"danger": "#f38ba8"
+			},
+			"accents": {
+				"mauve": {
+					"accent": "#cba6f7",
+					"on-accent": "#1e1e2e"
+				},
+				"pink": {
+					"accent": "#f5c2e7",
+					"on-accent": "#1e1e2e"
+				},
+				"red": {
+					"accent": "#f38ba8",
+					"on-accent": "#1e1e2e"
+				},
+				"peach": {
+					"accent": "#fab387",
+					"on-accent": "#1e1e2e"
+				},
+				"yellow": {
+					"accent": "#f9e2af",
+					"on-accent": "#1e1e2e"
+				},
+				"green": {
+					"accent": "#a6e3a1",
+					"on-accent": "#1e1e2e"
+				},
+				"teal": {
+					"accent": "#94e2d5",
+					"on-accent": "#1e1e2e"
+				},
+				"sapphire": {
+					"accent": "#74c7ec",
+					"on-accent": "#1e1e2e"
+				},
+				"blue": {
+					"accent": "#89b4fa",
+					"on-accent": "#1e1e2e"
+				},
+				"lavender": {
+					"accent": "#b4befe",
+					"on-accent": "#1e1e2e"
+				}
+			},
+			"versions": {
+				"frappe": {
+					"label": "Frappé",
+					"official": true,
+					"colors": {
+						"surface": "#303446",
+						"sidebar": "#292c3c",
+						"strong": "#c6d0f5",
+						"text": "#b5bfe2",
+						"muted": "#a5adce",
+						"line": "#414559",
+						"accent": "#ca9ee6",
+						"on-accent": "#303446"
+					}
+				},
+				"macchiato": {
+					"label": "Macchiato",
+					"official": true,
+					"colors": {
+						"surface": "#24273a",
+						"sidebar": "#1e2030",
+						"strong": "#cad3f5",
+						"text": "#b8c0e0",
+						"muted": "#a5adcb",
+						"line": "#363a4f",
+						"accent": "#c6a0f6",
+						"on-accent": "#24273a"
+					}
+				},
+				"crust": {
+					"label": "Crust",
+					"colors": {
+						"surface": "#11111b",
+						"sidebar": "#11111b",
+						"line": "#1e1e2e"
+					}
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#323339",
+					"fg": "#cdd6f4"
+				},
+				"gray": {
+					"bg": "#34363b",
+					"fg": "#cdd0dd"
+				},
+				"brown": {
+					"bg": "#3f332b",
+					"fg": "#e9cab5"
+				},
+				"orange": {
+					"bg": "#443126",
+					"fg": "#f6c5a8"
+				},
+				"yellow": {
+					"bg": "#3d3523",
+					"fg": "#e3cfa2"
+				},
+				"green": {
+					"bg": "#2b3b2a",
+					"fg": "#b6deb2"
+				},
+				"blue": {
+					"bg": "#2b374a",
+					"fg": "#b8d2fe"
+				},
+				"purple": {
+					"bg": "#3b3147",
+					"fg": "#ddc4fc"
+				},
+				"pink": {
+					"bg": "#492c34",
+					"fg": "#ffbccc"
+				},
+				"red": {
+					"bg": "#4a2d29",
+					"fg": "#febfb7"
+				}
 			}
 		}
 	]

@@ -16,6 +16,48 @@
 				"accent": "#268bd2",
 				"on-accent": "#01212a",
 				"danger": "#cd1e21"
+			},
+			"options": {
+				"default": {
+					"bg": "#dce4e7",
+					"fg": "#073642"
+				},
+				"gray": {
+					"bg": "#e3e8ea",
+					"fg": "#4b585c"
+				},
+				"brown": {
+					"bg": "#f1e4df",
+					"fg": "#6b4d41"
+				},
+				"orange": {
+					"bg": "#fde0d6",
+					"fg": "#893a1d"
+				},
+				"yellow": {
+					"bg": "#f9ebce",
+					"fg": "#68521f"
+				},
+				"green": {
+					"bg": "#d9eedc",
+					"fg": "#246436"
+				},
+				"blue": {
+					"bg": "#d7eafb",
+					"fg": "#215985"
+				},
+				"purple": {
+					"bg": "#e3e6fb",
+					"fg": "#4c4f84"
+				},
+				"pink": {
+					"bg": "#fcdee8",
+					"fg": "#883158"
+				},
+				"red": {
+					"bg": "#fedfdf",
+					"fg": "#8e303a"
+				}
 			}
 		},
 		{
@@ -32,6 +74,48 @@
 				"accent": "#268bd2",
 				"on-accent": "#01212a",
 				"danger": "#fa5148"
+			},
+			"options": {
+				"default": {
+					"bg": "#3c3a34",
+					"fg": "#eee8d5"
+				},
+				"gray": {
+					"bg": "#373e3f",
+					"fg": "#c4d5d6"
+				},
+				"brown": {
+					"bg": "#473933",
+					"fg": "#ebc8b9"
+				},
+				"orange": {
+					"bg": "#533328",
+					"fg": "#fec1ac"
+				},
+				"yellow": {
+					"bg": "#473b20",
+					"fg": "#eccd8b"
+				},
+				"green": {
+					"bg": "#29442e",
+					"fg": "#a2e4af"
+				},
+				"blue": {
+					"bg": "#273f54",
+					"fg": "#a9d7ff"
+				},
+				"purple": {
+					"bg": "#383a53",
+					"fg": "#c7cdfe"
+				},
+				"pink": {
+					"bg": "#51313d",
+					"fg": "#ffbbd3"
+				},
+				"red": {
+					"bg": "#543132",
+					"fg": "#febebf"
+				}
 			}
 		}
 	]
