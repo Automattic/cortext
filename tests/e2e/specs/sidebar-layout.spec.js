@@ -297,9 +297,16 @@ test.describe( 'Sidebar layout controls', () => {
 			.toBeGreaterThan( 200 );
 
 		await page.getByRole( 'button', { name: 'Color scheme' } ).click();
+		// The menu opens on the scheme in use, marked as picked.
+		const matchSystem = page.getByRole( 'menuitemradio', {
+			name: 'Match system',
+		} );
+		await expect( matchSystem ).toBeVisible();
+		await expect( matchSystem ).toHaveAttribute( 'aria-checked', 'true' );
+		await expect( matchSystem ).toBeFocused();
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Match system' } )
-		).toBeVisible();
+			page.getByRole( 'menuitemradio', { name: 'Light' } )
+		).toHaveAttribute( 'aria-checked', 'false' );
 		const themePlacement = await readThemePopoverPlacement( page );
 		expect( themePlacement ).not.toBeNull();
 		expect( themePlacement.popoverBottom ).toBeLessThanOrEqual(

@@ -131,6 +131,23 @@
 	margin-top: 16px;
 }
 
+.cortext-tour__settings {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+
+	// Six looks fit in two rows of three.
+	.cortext-appearance__tiles {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	// The ring around the picked look stands apart from the card, not
+	// from the sidebar it sits on elsewhere.
+	.cortext-appearance__tile.is-selected .cortext-thumbnail {
+		box-shadow: 0 0 0 2px var(--cortext-shell-surface), 0 0 0 4px var(--cortext-text-strong);
+	}
+}
+
 .cortext-tour__actions {
 	display: flex;
 	align-items: center;
