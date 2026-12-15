@@ -16,7 +16,6 @@ jest.mock( '@wordpress/components', () => ( {
 		'aria-current': ariaCurrent,
 		'aria-expanded': ariaExpanded,
 		children,
-		isPressed,
 		label,
 		onClick,
 	} ) => (
@@ -24,7 +23,6 @@ jest.mock( '@wordpress/components', () => ( {
 			aria-current={ ariaCurrent }
 			aria-expanded={ ariaExpanded }
 			aria-label={ label }
-			aria-pressed={ isPressed ? 'true' : 'false' }
 			onClick={ onClick }
 			type="button"
 		>
@@ -289,5 +287,22 @@ describe( 'RevisionHistoryList', () => {
 
 		fireEvent.click( toggle );
 		expect( screen.getByTestId( 'revision-changes' ) ).toBeInTheDocument();
+	} );
+
+	it( 'marks the open version as the current item, and the live one while none is open', () => {
+		const { rerender } = render( <HistoryList /> );
+		const currentItems = () =>
+			screen
+				.getAllByRole( 'button' )
+				.filter( ( button ) => button.getAttribute( 'aria-current' ) );
+
+		expect( currentItems() ).toHaveLength( 1 );
+		expect( currentItems()[ 0 ] ).toHaveTextContent( 'Current' );
+
+		setDefaults( { currentRevisionId: 10 } );
+		rerender( <HistoryList /> );
+
+		expect( currentItems() ).toHaveLength( 1 );
+		expect( currentItems()[ 0 ] ).not.toHaveTextContent( 'Current' );
 	} );
 } );

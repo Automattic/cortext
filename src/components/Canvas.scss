@@ -197,6 +197,13 @@
 		background: var(--cortext-state-hover);
 	}
 
+	// A click doesn't leave a focus line on the version, as in the sidebar;
+	// the keyboard still shows it.
+	&__button.components-button:focus:not(:focus-visible),
+	&__toggle.components-button:focus:not(:focus-visible) {
+		outline: none;
+	}
+
 	// The open version is marked like the current item in the sidebar: a
 	// tint, an outline or an underline, as the interface style says.
 	&__item.is-selected &__button.components-button {

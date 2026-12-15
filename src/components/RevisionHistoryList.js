@@ -35,7 +35,6 @@ function RevisionRow( {
 	badgeLabel,
 	children,
 	onToggleChanges,
-	isCurrent,
 	isSelected,
 	onSelect,
 	revision,
@@ -57,8 +56,9 @@ function RevisionRow( {
 			<Button
 				className="cortext-revision-history__button"
 				variant="tertiary"
-				isPressed={ isSelected }
-				aria-current={ isCurrent ? 'true' : undefined }
+				// The open version is the list's current item, marked like the
+				// current document in the sidebar, not as a pressed toggle.
+				aria-current={ isSelected ? 'true' : undefined }
 				onClick={ () => onSelect( id ) }
 			>
 				<span className="cortext-revision-history__main">
@@ -189,7 +189,6 @@ export function RevisionHistoryList( {
 					authorName={ currentAuthor }
 					badgeColor="green"
 					badgeLabel={ __( 'Current', 'cortext' ) }
-					isCurrent
 					isSelected={ ! currentRevisionId }
 					onSelect={ exitRevisions }
 					revision={ currentRow }
