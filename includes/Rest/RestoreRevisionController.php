@@ -33,8 +33,63 @@ final class RestoreRevisionController {
 
 	private const NAMESPACE = 'cortext/v1';
 
+	/**
+	 * On the revision a restore saves: the revision it restored.
+	 */
+	public const RESTORED_FROM_META = '_cortext_restored_from';
+
+	/**
+	 * On the revision holding the state a restore replaced, where Undo goes.
+	 */
+	public const BEFORE_RESTORE_META = '_cortext_before_restore';
+
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
+	}
+
+	/**
+	 * Tells History which revisions a restore made, so it can say so. The
+	 * meta keys are protected, so they reach clients only through these.
+	 */
+	public function register_rest_fields(): void {
+		foreach ( get_post_types( array( 'show_in_rest' => true ) ) as $post_type ) {
+			if ( ! post_type_supports( $post_type, 'cortext-document' ) ) {
+				continue;
+			}
+
+			register_rest_field(
+				$post_type . '-revision',
+				'cortext_restored_from',
+				array(
+					'get_callback' => static function ( array $revision ): ?int {
+						$from = (int) get_post_meta( (int) ( $revision['id'] ?? 0 ), self::RESTORED_FROM_META, true );
+						return $from > 0 ? $from : null;
+					},
+					'schema'       => array(
+						'description' => __( 'The revision this one restored, when a restore saved it.', 'cortext' ),
+						'type'        => array( 'integer', 'null' ),
+						'context'     => array( 'view', 'edit' ),
+						'readonly'    => true,
+					),
+				)
+			);
+			register_rest_field(
+				$post_type . '-revision',
+				'cortext_before_restore',
+				array(
+					'get_callback' => static function ( array $revision ): bool {
+						return (bool) get_post_meta( (int) ( $revision['id'] ?? 0 ), self::BEFORE_RESTORE_META, true );
+					},
+					'schema'       => array(
+						'description' => __( 'Whether this revision holds the state a restore replaced.', 'cortext' ),
+						'type'        => 'boolean',
+						'context'     => array( 'view', 'edit' ),
+						'readonly'    => true,
+					),
+				)
+			);
+		}
 	}
 
 	public function register_routes(): void {
@@ -201,6 +256,14 @@ final class RestoreRevisionController {
 		$restored_snapshot_id = $this->snapshot_current_state( $post_id );
 		if ( $restored_snapshot_id instanceof WP_Error ) {
 			return $restored_snapshot_id;
+		}
+
+		// History says which versions a restore made, and where it came from.
+		if ( $restored_snapshot_id > 0 ) {
+			update_metadata( 'post', $restored_snapshot_id, self::RESTORED_FROM_META, $revision_id );
+		}
+		if ( $snapshot_id > 0 ) {
+			update_metadata( 'post', $snapshot_id, self::BEFORE_RESTORE_META, 1 );
 		}
 
 		return new WP_REST_Response(

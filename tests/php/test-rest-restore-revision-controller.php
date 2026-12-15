@@ -154,6 +154,35 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( 'Current title', get_post( (int) $data['snapshot'] )->post_title );
 	}
 
+	public function test_history_learns_which_versions_a_restore_made(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id     = $this->create_page( array( 'post_title' => 'Current title' ) );
+		$revision_id = $this->create_revision( $page_id, array( 'post_title' => 'Old title' ) );
+
+		$data = $this->restore_revision( $page_id, $revision_id )->get_data();
+
+		$read = static function ( int $id ) use ( $page_id ): array {
+			$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/$page_id/revisions/$id" );
+			$request->set_param( 'context', 'edit' );
+			$request->set_param( '_fields', 'id,cortext_restored_from,cortext_before_restore' );
+			return rest_get_server()->dispatch( $request )->get_data();
+		};
+		$restored = $read( (int) $data['restoredSnapshot'] );
+		$before   = $read( (int) $data['snapshot'] );
+		$original = $read( $revision_id );
+
+		$this->assertSame( $revision_id, $restored['cortext_restored_from'] );
+		$this->assertFalse( $restored['cortext_before_restore'] );
+		$this->assertTrue( $before['cortext_before_restore'] );
+		$this->assertNull( $before['cortext_restored_from'] );
+		// The restored version itself is left as it was.
+		$this->assertNull( $original['cortext_restored_from'] );
+		$this->assertFalse( $original['cortext_before_restore'] );
+		// Nothing of it reaches the document.
+		$this->assertSame( '', get_post_meta( $page_id, RestoreRevisionController::RESTORED_FROM_META, true ) );
+	}
+
 	public function test_restores_icon_and_cover_identity(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
