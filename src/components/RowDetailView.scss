@@ -1482,8 +1482,9 @@
 		height: var(--cortext-row-detail-center-height);
 		max-width: 100%;
 		border-left-color: transparent;
-		border-radius: 6px;
-		box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+		// A dialog over the page, drawn as the interface draws modals.
+		border-radius: var(--cortext-surface-radius);
+		box-shadow: var(--cortext-modal-shadow);
 		transition-delay: 0s;
 
 		.cortext-row-detail__header {
@@ -1567,7 +1568,7 @@
 	position: absolute;
 	z-index: 19;
 	inset: 0;
-	background: rgba(0, 0, 0, 0.35);
+	background: var(--cortext-scrim);
 	opacity: 0;
 	pointer-events: none;
 	transition: opacity 280ms ease;
