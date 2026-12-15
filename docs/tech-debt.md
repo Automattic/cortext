@@ -226,13 +226,13 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 <a id="td-dataviews-action-menu-icons"></a>
 
-**DataViews' actions menu drops the actions' icons.**
+**DataViews' menus drop the icons of actions and properties.**
 
-**What.** DataViews (v22, when this was written) lists an item's actions in a `@wordpress/ui` menu with only each action's label: it ignores `action.icon`, and runs primary and other actions together with no separator. Cortext's row actions define icons (the peek modes, favorites, lock, duplicate, archive, trash), so without help the row menu would show plain text next to the sidebar's and the property menu's icons for the same actions. A label can't carry the icon (DataViews treats it as a string and trims it for buttons), and the items carry nothing to target them by, so Cortext patches the package.
+**What.** DataViews (v22, when this was written) lists an item's actions in a `@wordpress/ui` menu with only each action's label: it ignores `action.icon`, and runs primary and other actions together with no separator. Its Add filter menu lists properties by name only, and its Field API has no icon at all: it normalizes fields into a fixed shape that drops anything it doesn't know. Cortext's row actions define icons and its properties have type icons (the ones in their column headers), so without help those two menus would be plain text next to Cortext's menus with icons. A label can't carry an icon (DataViews treats it as a string and trims it for buttons), and the items carry nothing to target them by, so Cortext patches the package.
 
-**Where.** `patches/@wordpress__dataviews@22.2.0.patch` (listed under `patchedDependencies` in `pnpm-workspace.yaml`) passes each action's icon to `Menu.Item`'s `prefix` as a `Menu.PrefixIcon`, in all three of the package's builds; Cortext imports `build-wp`. The icons come out at `Menu.PrefixIcon`'s 16px, smaller than the 24px of Cortext's other menus. The row actions are in `src/components/CollectionDataViews.js`.
+**Where.** `patches/@wordpress__dataviews@22.2.0.patch` (listed under `patchedDependencies` in `pnpm-workspace.yaml`), in all three of the package's builds (Cortext imports `build-wp`): row actions pass their icon to `Menu.Item`'s `prefix` as a `Menu.PrefixIcon`; normalized fields keep an `icon`, the filters carry it, and Add filter draws it the same way. Cortext sets that `icon` on its fields through `dataViewFieldIcon()` in `src/components/fields/fieldTypes.js`, used for `dataViewFields` in `src/components/CollectionDataViews.js`. The icons come out at `Menu.PrefixIcon`'s 16px, smaller than the 24px of Cortext's other menus.
 
-**Solution.** DataViews rendering `action.icon` the same way, and a separator between primary and other actions. Then the patch goes, and every DataViews update stops needing it rebuilt.
+**Solution.** DataViews rendering `action.icon` the same way with a separator between primary and other actions, and an optional `icon` in its Field API that Add filter (and other lists of fields) show. Then the patch goes, Cortext renames the field property if upstream picks another name, and DataViews updates stop needing the patch rebuilt.
 
 ### WordPress components
 

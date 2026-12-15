@@ -167,6 +167,19 @@ const SYSTEM_FIELD_ICONS = {
 	modified_by: postAuthor,
 };
 
+// The icon a property shows wherever DataViews lists properties, as its
+// Add filter menu: a system property's own, or its type's, the same one its
+// column header shows. The title takes text's, so every item has one.
+// `icon` isn't part of DataViews' Field API; Cortext's patch to DataViews
+// reads it (tech-debt.md#td-dataviews-action-menu-icons).
+export function dataViewFieldIcon( field ) {
+	if ( hasSystemFieldIcon( field.id ) ) {
+		return SYSTEM_FIELD_ICONS[ field.id ];
+	}
+	const type = field.cortextIconType ?? field.cortextType;
+	return fieldTypeDefinition( type === 'title' ? 'text' : type )?.icon;
+}
+
 export function SystemFieldIcon( { fieldId, className = '' } ) {
 	if ( ! hasSystemFieldIcon( fieldId ) ) {
 		return null;
