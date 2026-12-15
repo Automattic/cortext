@@ -413,4 +413,95 @@ test.describe( 'Command palette search', () => {
 			);
 		}
 	} );
+
+	test( "previews a collection's rows and a row's properties", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const token = `paltable${ suffix }`;
+		const collectionTitle = `Palette shelf ${ suffix }`;
+		const fixture = {};
+
+		try {
+			fixture.collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: collectionTitle,
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			fixture.field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Author', type: 'text' },
+			} );
+			fixture.row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `${ token } row`,
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: { [ `field-${ fixture.field.id }` ]: 'Ursula' },
+				},
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `${ token } page`,
+					status: 'private',
+					content: `<!-- wp:paragraph --><p>Reading list</p><!-- /wp:paragraph --><!-- wp:cortext/data-view {"collectionId":${ fixture.collection.id }} /-->`,
+				},
+			} );
+
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await openPalette( page );
+			const search = page.getByPlaceholder( 'Search or run a command' );
+			const preview = page.locator( '.cortext-command-palette__preview' );
+
+			// A page shows the table it holds, named, with its rows.
+			await search.fill( `${ token } page` );
+			const table = preview.locator(
+				'.cortext-command-palette__preview-table'
+			);
+			await expect(
+				table.locator( '.cortext-command-palette__preview-table-title' )
+			).toHaveText( collectionTitle, { timeout: 15000 } );
+			await expect( table.getByText( `${ token } row` ) ).toBeVisible();
+			await expect( table.getByText( 'Ursula' ) ).toBeVisible();
+
+			// A row lists its properties under its title.
+			await search.fill( `${ token } row` );
+			const properties = preview.locator(
+				'.cortext-command-palette__preview-properties'
+			);
+			await expect( properties ).toContainText( 'Author', {
+				timeout: 15000,
+			} );
+			await expect( properties ).toContainText( 'Ursula' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.row && `/wp/v2/crtxt_documents/${ fixture.row.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
 } );

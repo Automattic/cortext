@@ -127,3 +127,49 @@ $palette-preview-height: min(560px, 70vh - 48px);
 	line-height: 1.5;
 	margin: 0;
 }
+
+.cortext-command-palette__preview-properties {
+	display: grid;
+	font-size: 12px;
+	gap: $grid-unit-05 $grid-unit-15;
+	grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+	line-height: 1.4;
+	margin: $grid-unit-15 0 0;
+
+	// Each pair lays out on the parent grid.
+	.cortext-command-palette__preview-property {
+		display: contents;
+	}
+
+	dt {
+		color: var(--cortext-text-muted, #757575);
+		max-width: 140px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	dd {
+		margin: 0;
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+	}
+}
+
+// Tables render in the app's document at full size; shrink them to about
+// the scale of the block previews around them.
+.cortext-command-palette__preview-table {
+	margin-block: $grid-unit-10;
+	zoom: 0.85;
+
+	.dataviews-wrapper {
+		overflow: hidden;
+	}
+}
+
+.cortext-command-palette__preview-table-title {
+	font-size: 14px;
+	font-weight: 600;
+	margin-bottom: $grid-unit-05;
+}
