@@ -414,6 +414,38 @@ describe( 'useSidebarTree', () => {
 		).toHaveLength( 0 );
 	} );
 
+	it( 'asks once for a record that reopened branches share', async () => {
+		mockTreeRequests( {
+			preferences: [ 2, 3 ],
+			records: {
+				2: makeRecord( 2, 1, 'Child' ),
+				3: makeRecord( 3, 2, 'Grandchild' ),
+			},
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useSidebarTree( { selectedId: null, selectedCollectionId: null } )
+		);
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		expect(
+			apiFetch.mock.calls.filter(
+				( [ request ] ) =>
+					parsedPath( request.path ).pathname ===
+					'/wp/v2/crtxt_documents/2'
+			)
+		).toHaveLength( 1 );
+	} );
+
 	it( 'keeps resolving until the reopened branches are back', async () => {
 		mockTreeRequests( {
 			preferences: [ 1 ],

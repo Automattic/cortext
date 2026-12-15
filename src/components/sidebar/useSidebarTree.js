@@ -604,6 +604,10 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		[ loadBranch, setExpanded ]
 	);
 
+	// Branches reopened together share ancestors. While they reopen, each
+	// record is asked for once, so the page's preload of it answers every
+	// branch that needs it; afterwards records are asked for fresh again.
+	const restoringRecordsRef = useRef( null );
 	const fetchRecord = useCallback( async ( id ) => {
 		const normalized = normalizeId( id );
 		if ( normalized < 1 ) {
@@ -613,13 +617,15 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		if ( loaded ) {
 			return loaded;
 		}
-		try {
-			return await apiFetch( {
-				path: buildSidebarTreeRecordPath( normalized ),
-			} );
-		} catch {
-			return null;
+		const restoring = restoringRecordsRef.current;
+		if ( restoring?.has( normalized ) ) {
+			return restoring.get( normalized );
 		}
+		const request = apiFetch( {
+			path: buildSidebarTreeRecordPath( normalized ),
+		} ).catch( () => null );
+		restoring?.set( normalized, request );
+		return request;
 	}, [] );
 
 	const loadBranchUntilContains = useCallback(
@@ -705,6 +711,8 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 	selectedTargetRef.current = selectedId ?? selectedCollectionId ?? null;
 	useEffect( () => {
 		let cancelled = false;
+		const restoringRecords = new Map();
+		restoringRecordsRef.current = restoringRecords;
 		setIsResolvingPreferences( true );
 		// After the root branch, so reopening finds the top-level records
 		// there instead of asking for each again.
@@ -738,6 +746,9 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 			} )
 			.catch( () => {} )
 			.finally( () => {
+				if ( restoringRecordsRef.current === restoringRecords ) {
+					restoringRecordsRef.current = null;
+				}
 				if ( ! cancelled ) {
 					setIsResolvingPreferences( false );
 				}
