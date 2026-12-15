@@ -14,8 +14,7 @@
 				"line": "#e6e5e3",
 				"accent": "#1f76cf",
 				"on-accent": "#fff",
-				"danger": "#cc1818",
-				"selection": "rgba(55, 53, 47, 0.08)"
+				"danger": "#cc1818"
 			},
 			"options": {
 				"default": {
@@ -98,8 +97,7 @@
 				"line": "#383836",
 				"accent": "#2383e2",
 				"on-accent": "#191919",
-				"danger": "#f86368",
-				"selection": "rgba(255, 255, 255, 0.055)"
+				"danger": "#f86368"
 			},
 			"options": {
 				"default": {

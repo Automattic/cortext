@@ -908,7 +908,7 @@ final class Themes {
 					'shell-border-width'      => '2px',
 					'topbar-style'            => 'surface',
 					'topbar-divider'          => 'line',
-					'selected-style'          => 'outline',
+					'selected-style'          => 'highlight',
 					'selected-weight'         => '400',
 					'selected-icon'           => 'inherit',
 					'section-title-transform' => 'none',
@@ -920,10 +920,10 @@ final class Themes {
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
 					'button-weight'           => '600',
-					'button-toggle'           => 'fill',
+					'button-toggle'           => 'tint',
 					'button-shadow'           => '2px 2px 0 var(--cortext-text-strong)',
 					'field-style'             => 'outline',
-					'menu-highlight'          => 'tint',
+					'menu-highlight'          => 'accent-tint',
 					'popover-shadow'          => '0 0 0 2px var(--cortext-text-strong), 3px 3px 0 2px var(--cortext-text-strong)',
 					'modal-shadow'            => '0 0 0 2px var(--cortext-text-strong), 6px 6px 0 2px var(--cortext-text-strong)',
 					'scrim'                   => 'color-mix(in srgb, var(--cortext-shell-surface) 70%, transparent)',
@@ -1982,6 +1982,8 @@ final class Themes {
 			'fill'      => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
 			'underline' => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
 			'outline'   => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
+			// Drawn round in the accent over its tint, as a highlighter marks it.
+			'highlight' => array( 'var(--cortext-state-selected)', $strong, "inset 0 0 0 $line $accent", 'none' ),
 		);
 		// Secondary buttons: their surface, text, outline and hover. A tint
 		// alone barely shows against the surface, so it carries a fine line;
@@ -2019,6 +2021,7 @@ final class Themes {
 			'tint'        => array( $tint, $strong ),
 			'accent'      => array( $accent, 'var(--cortext-accent-contrast)' ),
 			'accent-text' => array( 'var(--cortext-state-hover)', $accent ),
+			'accent-tint' => array( 'var(--cortext-state-selected)', $strong ),
 		);
 		$dividers = array(
 			'none'   => 'none',
