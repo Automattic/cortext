@@ -13,6 +13,8 @@ use Cortext\Editor\RevisionThrottle;
 use Cortext\PostType\Document;
 use WorDBless\BaseTestCase;
 use WP_Post;
+use WP_REST_Request;
+use WP_REST_Server;
 
 final class Test_Revision_Throttle extends BaseTestCase {
 
@@ -31,6 +33,8 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->install_in_memory_posts_query();
 		$this->throttle = new RevisionThrottle();
 		$this->throttle->register();
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		do_action( 'rest_api_init' );
 	}
 
 	protected function tearDown(): void {
@@ -38,6 +42,7 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		remove_filter( 'wp_revisions_to_keep', array( $this->throttle, 'cap_revisions' ), 10 );
 		remove_filter( 'wp_insert_post_data', array( $this->throttle, 'keep_revision_start' ), 10 );
 		remove_action( '_wp_put_post_revision', array( $this->throttle, 'settle_revision' ), 20 );
+		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this->throttle, 'keep_created_state' ), 100 );
 		$this->uninstall_in_memory_posts_query();
 		wp_set_current_user( 0 );
 		parent::tearDown();
@@ -202,6 +207,41 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertSame( array( $later, $kept ), array_keys( wp_get_post_revisions( $document ) ) );
 		$this->assertNull( get_post( $next ) );
 		$this->assertSame( '', get_post_meta( $later, RevisionThrottle::KEPT_META, true ) );
+	}
+
+	public function test_the_first_editor_save_keeps_the_state_the_document_was_created_with(): void {
+		$document = $this->create_document();
+
+		$this->save_in_editor( $document, 'Second draft' );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 2, $revisions );
+		$this->assertSame( 'Second draft', $revisions[0]->post_content );
+		$this->assertSame( 'First draft', $revisions[1]->post_content );
+		$this->assertSame( '1', (string) get_post_meta( $revisions[1]->ID, RevisionThrottle::KEPT_META, true ) );
+
+		// Later saves update the latest version and leave that one be.
+		$this->save_in_editor( $document, 'Third draft' );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 2, $revisions );
+		$this->assertSame( 'Third draft', $revisions[0]->post_content );
+		$this->assertSame( 'First draft', $revisions[1]->post_content );
+	}
+
+	public function test_saves_outside_the_editor_keep_no_created_state(): void {
+		$document = $this->create_document();
+
+		$this->save_revision( $document, 'Second draft' );
+
+		$this->assertCount( 1, wp_get_post_revisions( $document ) );
+	}
+
+	private function save_in_editor( int $document, string $content ): void {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $document );
+		$request->set_param( 'content', $content );
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 	}
 
 	private function create_document(): int {

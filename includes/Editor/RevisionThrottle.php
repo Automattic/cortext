@@ -11,7 +11,10 @@ namespace Cortext\Editor;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\PostType\Document;
 use WP_Post;
+use WP_REST_Request;
+use stdClass;
 
 /**
  * Keeps one revision per document every 10 minutes while someone edits: a
@@ -64,6 +67,41 @@ final class RevisionThrottle {
 		add_filter( 'wp_revisions_to_keep', array( $this, 'cap_revisions' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( $this, 'keep_revision_start' ), 10, 1 );
 		add_action( '_wp_put_post_revision', array( $this, 'settle_revision' ), 20, 2 );
+		// Late, after the write guards and validators have had their say.
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'keep_created_state' ), 100, 2 );
+	}
+
+	/**
+	 * Before the first edit of a document in the editor, keeps the state it
+	 * was created with as a version of its own. WordPress saves no revision
+	 * when a document is created, only when it changes, so its first version
+	 * would otherwise already hold that first edit.
+	 *
+	 * Only editor saves do this, not imports, archive cascades or other bulk
+	 * writes, which would add a version to every document they touch.
+	 *
+	 * @param stdClass|\WP_Error $prepared_post Post about to be saved.
+	 * @param WP_REST_Request    $request       The save request.
+	 * @return stdClass|\WP_Error
+	 */
+	public function keep_created_state( $prepared_post, WP_REST_Request $request ) {
+		$post_id = (int) $request['id'];
+		if ( is_wp_error( $prepared_post ) || $post_id < 1 || self::$suppress_depth > 0 ) {
+			return $prepared_post;
+		}
+		$post          = get_post( $post_id );
+		$has_revisions = (bool) wp_get_post_revisions(
+			$post_id,
+			array(
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+			)
+		);
+		if ( ! $post || 'auto-draft' === $post->post_status || $has_revisions ) {
+			return $prepared_post;
+		}
+		self::with_bypass( static fn() => wp_save_post_revision( $post_id ) );
+		return $prepared_post;
 	}
 
 	/**
