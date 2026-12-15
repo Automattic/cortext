@@ -1,17 +1,19 @@
 import apiFetch from '@wordpress/api-fetch';
 import {
 	Button,
-	Icon,
 	Navigator,
 	useNavigator,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalItemGroup as ItemGroup,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 } from '@wordpress/components';
 import { store as coreStore, useEntityProp } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { globe } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
 import ColorSchemeControl from '../ColorSchemeControl';
@@ -47,6 +49,7 @@ export function closeAppearance() {
 		isOpen: false,
 		previewTarget: 'page',
 		previewScheme: null,
+		pickedScheme: null,
 		previewPalettes: {},
 		asPublished: false,
 	} );
@@ -77,8 +80,8 @@ function savePalettes( palettes ) {
 }
 
 // How readers see published documents: the site's look for them and, with
-// the Cortext look, their document style. Saved as soon as they change;
-// only people who manage the site get these.
+// the Cortext look, its document style and palettes. Saved as soon as they
+// change, in one request; only people who manage the site change them.
 function useSiteSettings() {
 	const [ style, setStyle ] = useEntityProp(
 		'root',
@@ -92,38 +95,42 @@ function useSiteSettings() {
 	);
 	const { saveEditedEntityRecord } = useDispatch( coreStore );
 	const { createErrorNotice } = useDispatch( noticesStore );
-	const save = async () => {
-		try {
-			await saveEditedEntityRecord( 'root', 'site', undefined, {
-				throwOnError: true,
-			} );
-		} catch {
-			createErrorNotice(
-				__( 'Couldn’t save the site’s appearance.', 'cortext' ),
-				{ type: 'snackbar' }
-			);
-		}
-	};
+	if ( style === undefined || published === undefined ) {
+		return { published: undefined };
+	}
+	// A value the schema doesn't accept comes back as null.
+	const current = { ...( published ?? DEFAULT_PUBLISHED ), style };
 	return {
-		style,
-		// A value the schema doesn't accept comes back as null.
-		published:
-			published === undefined
-				? undefined
-				: published ?? DEFAULT_PUBLISHED,
-		pickStyle: ( id ) => {
-			setStyle( id );
+		published: current,
+		update: async ( { style: nextStyle, published: next } ) => {
+			if ( nextStyle ) {
+				setStyle( nextStyle );
+			}
+			if ( next ) {
+				setPublished( {
+					mode: current.mode,
+					light: current.light,
+					dark: current.dark,
+					...next,
+				} );
+			}
 			updateAppearanceState( {
-				published: { ...getAppearanceState().published, style: id },
+				published: {
+					...getAppearanceState().published,
+					...next,
+					...( nextStyle ? { style: nextStyle } : {} ),
+				},
 			} );
-			save();
-		},
-		setPublished: ( next ) => {
-			setPublished( next );
-			updateAppearanceState( {
-				published: { ...getAppearanceState().published, ...next },
-			} );
-			save();
+			try {
+				await saveEditedEntityRecord( 'root', 'site', undefined, {
+					throwOnError: true,
+				} );
+			} catch {
+				createErrorNotice(
+					__( 'Couldn’t save the site’s appearance.', 'cortext' ),
+					{ type: 'snackbar' }
+				);
+			}
 		},
 	};
 }
@@ -145,28 +152,6 @@ function StyleVisual( { id } ) {
 	);
 }
 
-// The overview's row for the site's setting.
-function SiteRows() {
-	const { published } = useSiteSettings();
-	if ( published === undefined ) {
-		return null;
-	}
-	return (
-		<ItemGroup isBordered>
-			<SummaryRow
-				path="/published"
-				visual={ <Icon icon={ globe } size={ 20 } /> }
-				label={ __( 'Published documents', 'cortext' ) }
-				value={
-					published.mode === 'cortext'
-						? __( 'Like Cortext', 'cortext' )
-						: __( 'Like your site', 'cortext' )
-				}
-			/>
-		</ItemGroup>
-	);
-}
-
 // The document style to write in, for each person, and what readers see.
 function StyleScreen( { style, setStyle, canManage } ) {
 	const { goTo } = useNavigator();
@@ -185,24 +170,84 @@ function StyleScreen( { style, setStyle, canManage } ) {
 			selected={ style }
 			onPick={ setStyle }
 			readers={ readers }
-			onChangeReaders={ canManage ? () => goTo( '/published' ) : null }
+			onChangeReaders={
+				canManage
+					? () => {
+							updateAppearanceState( { asPublished: true } );
+							goTo( '/' );
+					  }
+					: null
+			}
 		/>
 	);
 }
 
-function PublishedScreen( { palettes } ) {
-	const { style, published, pickStyle, setPublished } = useSiteSettings();
-	if ( style === undefined || published === undefined ) {
+// The colors published documents use: the same screen as yours, with the
+// built-in palettes only.
+function ReadersColorsScreen( { palettes, scheme } ) {
+	const { published, update } = useSiteSettings();
+	if ( ! published ) {
+		return null;
+	}
+	const builtIn = palettes.filter( ( palette ) => ! palette.colors );
+	const resolve = ( id ) => resolvePalette( builtIn, id );
+	return (
+		<ColorsScreen
+			forReaders
+			palettes={ builtIn }
+			lightPalette={ published.light }
+			darkPalette={ published.dark }
+			preference="auto"
+			resolved={ scheme }
+			setPalette={ ( id ) => {
+				const side = resolve( id )?.scheme;
+				if ( side ) {
+					update( { published: { [ side ]: id } } );
+				}
+			} }
+			setPalettes={ ( light, dark ) =>
+				update( { published: { light, dark } } )
+			}
+		/>
+	);
+}
+
+function ReadersStyleScreen() {
+	const { published, update } = useSiteSettings();
+	if ( ! published ) {
+		return null;
+	}
+	return (
+		<StyleSection
+			description={ __( 'How published documents read.', 'cortext' ) }
+			styles={ window.cortextBootstrap?.styles ?? [] }
+			selected={ published.style }
+			onPick={ ( id ) => update( { style: id } ) }
+		/>
+	);
+}
+
+// The Readers tab. Admins change the site's settings, once they're in;
+// everyone else may not read those, and the bootstrap tells them what
+// readers see.
+function ReadersTab( props ) {
+	const { published } = useAppearanceState();
+	if ( ! props.canManage ) {
+		return <PublishedSection { ...props } published={ published } />;
+	}
+	return <ManagedReadersTab { ...props } />;
+}
+
+function ManagedReadersTab( props ) {
+	const { published, update } = useSiteSettings();
+	if ( ! published ) {
 		return null;
 	}
 	return (
 		<PublishedSection
-			value={ published }
-			style={ style }
-			styles={ window.cortextBootstrap?.styles ?? [] }
-			palettes={ palettes }
-			onPickStyle={ pickStyle }
-			onChange={ setPublished }
+			{ ...props }
+			published={ published }
+			onChange={ update }
 		/>
 	);
 }
@@ -264,7 +309,7 @@ export default function AppearanceSidebar( { onBack } ) {
 	const interfaces = window.cortextBootstrap?.interfaces ?? [];
 	const looks = window.cortextBootstrap?.looks ?? [];
 	const currentInterface = interfaces.find( ( entry ) => entry.id === shell );
-	const { palettes } = useAppearanceState();
+	const { palettes, asPublished: forReaders } = useAppearanceState();
 	const canManage = canManageCortextSettings();
 	const [ editing, setEditing ] = useState( null );
 	const { createSuccessNotice, createErrorNotice } =
@@ -423,93 +468,138 @@ export default function AppearanceSidebar( { onBack } ) {
 						title={ __( 'Appearance', 'cortext' ) }
 						onLeave={ onBack }
 					>
+						<ToggleGroupControl
+							className="cortext-appearance__audience"
+							label={ __( 'Whose view', 'cortext' ) }
+							hideLabelFromVision
+							value={ forReaders ? 'readers' : 'you' }
+							onChange={ ( audience ) =>
+								updateAppearanceState( {
+									asPublished: audience === 'readers',
+								} )
+							}
+							isBlock
+							__next40pxDefaultSize
+							__nextHasNoMarginBottom
+						>
+							<ToggleGroupControlOption
+								value="you"
+								label={ __( 'You', 'cortext' ) }
+							/>
+							<ToggleGroupControlOption
+								value="readers"
+								label={ __( 'Readers', 'cortext' ) }
+							/>
+						</ToggleGroupControl>
 						<p className="cortext-appearance__description">
-							{ canManage
+							{ forReaders
 								? __(
-										'Only you see these, except the site settings at the end.',
+										'How people see the documents you publish. Changes apply to the whole site.',
 										'cortext'
 								  )
-								: __( 'Only you see these.', 'cortext' ) }
+								: __(
+										'How Cortext looks while you work. Only you see this.',
+										'cortext'
+								  ) }
 						</p>
-						<ColorSchemeControl
-							label={ __( 'Mode', 'cortext' ) }
-							isShort
-						/>
-						<div className="cortext-appearance__section">
-							<div className="cortext-appearance__title-row">
-								<h3 className="cortext-appearance__title">
-									{ __( 'Look', 'cortext' ) }
-								</h3>
-								{ look && isCustomized ? (
-									<Button
-										variant="link"
-										onClick={ () => setLook( look ) }
-									>
-										{ sprintf(
-											/* translators: %s: look name, like "Margin". */
-											__( 'Reset to %s', 'cortext' ),
-											look.label
-										) }
-									</Button>
-								) : null }
-							</div>
-							<LookTiles />
-							<ItemGroup isBordered isSeparated>
-								<SummaryRow
-									path="/colors"
-									visual={
-										light && dark ? (
-											<FamilySwatches
-												light={ light }
-												dark={ dark }
-											/>
-										) : null
-									}
-									label={ __( 'Colors', 'cortext' ) }
-									value={ colorsValue }
-									isChanged={ isCustomized && changed.colors }
+						{ forReaders ? (
+							<ReadersTab
+								canManage={ canManage }
+								palettes={ palettes }
+								looks={ looks }
+								mine={ {
+									light: lightPalette,
+									dark: darkPalette,
+									style,
+								} }
+								scheme={ shown.scheme }
+							/>
+						) : (
+							<>
+								<ColorSchemeControl
+									label={ __( 'Mode', 'cortext' ) }
+									isShort
 								/>
-								<SummaryRow
-									path="/interface"
-									visual={
-										<InterfaceSpecimen
-											entry={ currentInterface }
-											swatches={ shownSwatches }
-											primary={ shownPrimary }
+								<div className="cortext-appearance__section">
+									<div className="cortext-appearance__title-row">
+										<h3 className="cortext-appearance__title">
+											{ __( 'Look', 'cortext' ) }
+										</h3>
+										{ look && isCustomized ? (
+											<Button
+												variant="link"
+												onClick={ () =>
+													setLook( look )
+												}
+											>
+												{ sprintf(
+													/* translators: %s: look name, like "Margin". */
+													__(
+														'Reset to %s',
+														'cortext'
+													),
+													look.label
+												) }
+											</Button>
+										) : null }
+									</div>
+									<LookTiles />
+									<ItemGroup isBordered isSeparated>
+										<SummaryRow
+											path="/colors"
+											visual={
+												light && dark ? (
+													<FamilySwatches
+														light={ light }
+														dark={ dark }
+													/>
+												) : null
+											}
+											label={ __( 'Colors', 'cortext' ) }
+											value={ colorsValue }
+											isChanged={
+												isCustomized && changed.colors
+											}
 										/>
-									}
-									label={ __( 'Interface', 'cortext' ) }
-									value={ styleName( currentInterface ) }
-									isChanged={
-										isCustomized && changed.interface
-									}
-								/>
-								<SummaryRow
-									path="/style"
-									visual={ <StyleVisual id={ style } /> }
-									label={ __( 'Document style', 'cortext' ) }
-									value={ styleLabel( style ) }
-									isChanged={ isCustomized && changed.style }
-								/>
-							</ItemGroup>
-						</div>
-						{ canManage ? (
-							<div className="cortext-appearance__group cortext-appearance__group--site">
-								<h3 className="cortext-appearance__title">
-									{ __(
-										'For everyone on this site',
-										'cortext'
-									) }
-								</h3>
-								<p className="cortext-appearance__description">
-									{ __(
-										'How readers see the documents you publish.',
-										'cortext'
-									) }
-								</p>
-								<SiteRows />
-							</div>
-						) : null }
+										<SummaryRow
+											path="/interface"
+											visual={
+												<InterfaceSpecimen
+													entry={ currentInterface }
+													swatches={ shownSwatches }
+													primary={ shownPrimary }
+												/>
+											}
+											label={ __(
+												'Interface',
+												'cortext'
+											) }
+											value={ styleName(
+												currentInterface
+											) }
+											isChanged={
+												isCustomized &&
+												changed.interface
+											}
+										/>
+										<SummaryRow
+											path="/style"
+											visual={
+												<StyleVisual id={ style } />
+											}
+											label={ __(
+												'Document style',
+												'cortext'
+											) }
+											value={ styleLabel( style ) }
+											isChanged={
+												isCustomized && changed.style
+											}
+										/>
+									</ItemGroup>
+								</div>
+							</>
+						) }
 					</Screen>
 				</Navigator.Screen>
 				<Navigator.Screen path="/colors">
@@ -585,9 +675,19 @@ export default function AppearanceSidebar( { onBack } ) {
 						/>
 					</Screen>
 				</Navigator.Screen>
-				<Navigator.Screen path="/published">
-					<Screen title={ __( 'Published documents', 'cortext' ) }>
-						<PublishedScreen palettes={ palettes } />
+				<Navigator.Screen path="/readers/colors">
+					<Screen title={ __( 'Colors for readers', 'cortext' ) }>
+						<ReadersColorsScreen
+							palettes={ palettes }
+							scheme={ shown.scheme }
+						/>
+					</Screen>
+				</Navigator.Screen>
+				<Navigator.Screen path="/readers/style">
+					<Screen
+						title={ __( 'Document style for readers', 'cortext' ) }
+					>
+						<ReadersStyleScreen />
 					</Screen>
 				</Navigator.Screen>
 			</Navigator>

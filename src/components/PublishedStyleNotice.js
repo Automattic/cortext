@@ -37,7 +37,9 @@ export default function PublishedStyleNotice( { postId } ) {
 		},
 		[ postId ]
 	);
+	// Appearance's Readers tab does the same while it's open.
 	if (
+		store.isOpen ||
 		! isPublished ||
 		published?.mode !== 'cortext' ||
 		published.style === style ||

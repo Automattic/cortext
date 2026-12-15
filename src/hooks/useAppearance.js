@@ -27,8 +27,9 @@ function resolveScheme( preference ) {
 // that scheme's palette (a palette being edited wins), and the person's
 // document style and interface style.
 export function shownAppearance( appearance, resolved ) {
-	const { previewScheme, previewPalettes } = getAppearanceState();
-	const scheme = previewScheme ?? resolved;
+	const { previewScheme, pickedScheme, previewPalettes } =
+		getAppearanceState();
+	const scheme = previewScheme ?? pickedScheme ?? resolved;
 	return {
 		scheme,
 		palette:

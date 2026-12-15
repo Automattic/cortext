@@ -231,9 +231,12 @@ test.describe( 'Cortext shell', () => {
 						.trim()
 				)
 			).toBe( '#282a36' );
+			// The preview bar says which side shows.
 			await expect(
-				page.locator( '.cortext-appearance-preview__note' )
-			).toHaveText( 'Previewing dark while you choose' );
+				page
+					.locator( '.cortext-appearance-preview' )
+					.getByRole( 'radio', { name: 'Dark' } )
+			).toBeChecked();
 
 			await expect(
 				appearance.locator( '.cortext-appearance__description' ).first()
@@ -382,6 +385,70 @@ test.describe( 'Cortext shell', () => {
 				'gazette'
 			);
 		} finally {
+			await setColorScheme( requestUtils, 'auto' );
+		}
+	} );
+
+	test( 'picks how readers see published documents on the Readers tab', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		try {
+			await setColorScheme( requestUtils, 'light' );
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', { name: 'Color scheme' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+			const appearance = page.locator( '.cortext-appearance' );
+			const who = page.locator( '.cortext-appearance-preview__who' );
+			await expect( who ).toHaveText( /^You/ );
+
+			// The Readers tab turns the preview into readers' view.
+			await appearance.getByRole( 'radio', { name: 'Readers' } ).click();
+			await expect( who ).toHaveText( 'Readers·Cortext, light' );
+
+			// A look sets their palettes and document style in one save.
+			const saved = page.waitForResponse(
+				( response ) =>
+					response.url().includes( 'settings' ) &&
+					response.request().method() === 'POST' &&
+					response.ok()
+			);
+			await appearance
+				.getByRole( 'group', { name: 'Look for readers' } )
+				.getByText( 'Gazette', { exact: true } )
+				.click();
+			await saved;
+			await expect( who ).toHaveText( 'Readers·Gazette, light' );
+			const settings = await requestUtils.rest( {
+				path: '/wp/v2/settings',
+			} );
+			expect( settings.cortext_document_style ).toBe( 'gazette' );
+			expect( settings.cortext_public_appearance ).toMatchObject( {
+				mode: 'cortext',
+				light: 'gazette-light',
+				dark: 'gazette-dark',
+			} );
+
+			// Back on You, the preview is yours again.
+			await appearance.getByRole( 'radio', { name: 'You' } ).click();
+			await expect( who ).toHaveText( 'You·Cortext, light' );
+		} finally {
+			await requestUtils.rest( {
+				path: '/wp/v2/settings',
+				method: 'POST',
+				data: {
+					cortext_document_style: 'cortext',
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
 			await setColorScheme( requestUtils, 'auto' );
 		}
 	} );

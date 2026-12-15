@@ -1466,12 +1466,16 @@ final class Themes {
 	 * @param string $dark  Dark palette id.
 	 */
 	public static function visitor_css( string $style, string $light, string $dark ): string {
-		$palettes = self::palettes();
+		// The ids come sanitized, so each names a palette or a variant.
+		$palettes = array(
+			'light' => self::palette( $light ),
+			'dark'  => self::palette( $dark ),
+		);
 		// The design tokens point at the palette's, so they follow either side.
-		return ':root{color-scheme:light;' . self::declarations( $palettes[ $light ]['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
+		return ':root{color-scheme:light;' . self::declarations( $palettes['light']['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
 			. self::block_css( array( $style => '.cortext-public-page__body' ) )
 			. self::chip_css( array( $style => '.cortext-public-page__body' ) )
-			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes[ $dark ]['tokens'] ) . '}}';
+			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes['dark']['tokens'] ) . '}}';
 	}
 
 	/**
