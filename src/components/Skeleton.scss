@@ -152,11 +152,13 @@
 		content: "";
 		position: absolute;
 		top: 0;
-		left: -40%;
+		left: 0;
 		width: 40%;
 		height: 100%;
 		background: var(--cortext-accent);
 		border-radius: 2px;
+		// A transform, so the slide doesn't lay the page out every frame.
+		transform: translateX(-100%);
 		animation: cortext-canvas-progress-slide 1.4s ease-in-out infinite;
 	}
 }
@@ -169,8 +171,8 @@
 
 	.cortext-canvas-progress::before {
 		animation: none;
-		left: 0;
 		width: 100%;
+		transform: none;
 		opacity: 0.25;
 	}
 }
@@ -190,10 +192,11 @@
 @keyframes cortext-canvas-progress-slide {
 
 	0% {
-		left: -40%;
+		transform: translateX(-100%);
 	}
 
+	// 250% of the bar is the whole track.
 	100% {
-		left: 100%;
+		transform: translateX(250%);
 	}
 }

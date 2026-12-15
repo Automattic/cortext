@@ -143,6 +143,7 @@ final class SiteAppearance {
 		// The canvas leaves out the Customizer's additional CSS too.
 		remove_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'add_cortext_look' ), 20 );
+		add_filter( 'wp_preload_resources', array( $this, 'preload_fonts' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'dequeue_theme_stylesheets' ), PHP_INT_MAX );
 		// Block stylesheets a theme registers join the queue while blocks
 		// render, after the head.
@@ -171,6 +172,17 @@ final class SiteAppearance {
 			'cortext-frontend',
 			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
 		);
+	}
+
+	/**
+	 * Fetches the document style's fonts from the head, so the text
+	 * doesn't paint in a fallback and shift when they arrive.
+	 *
+	 * @param array<array<string, string>> $resources Preloads so far.
+	 * @return array<array<string, string>>
+	 */
+	public function preload_fonts( array $resources ): array {
+		return array_merge( $resources, Themes::look_font_preloads( self::style() ) );
 	}
 
 	/**

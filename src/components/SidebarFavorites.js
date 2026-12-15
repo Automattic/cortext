@@ -4,6 +4,7 @@ import { useEntityRecord } from '@wordpress/core-data';
 import {
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -285,7 +286,8 @@ export default function SidebarFavorites( {
 	const hasCompletedInitialLoadRef = useRef( ! isResolving );
 	const timersRef = useRef( [] );
 
-	useEffect( () => {
+	// Before paint, so the list never shows a frame behind what has loaded.
+	useLayoutEffect( () => {
 		latestFavoritesRef.current = visibleFavorites;
 		const currentKeys = new Set(
 			visibleFavorites.map( ( favorite ) => favoriteKey( favorite ) )

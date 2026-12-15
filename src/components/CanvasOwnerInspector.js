@@ -1,4 +1,8 @@
-import { createSlotFill } from '@wordpress/components';
+import {
+	createSlotFill,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalUseSlotFills as useSlotFills,
+} from '@wordpress/components';
 import { store as blockEditorStore } from '@wordpress/block-editor';
 import { useEntityRecord } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
@@ -90,7 +94,13 @@ export function useIsCanvasOwnerSelected( postType, postId ) {
 	);
 }
 
-const { Fill, Slot } = createSlotFill( 'CortextCanvasOwnerInspector' );
+const SLOT_NAME = 'CortextCanvasOwnerInspector';
+const { Fill, Slot } = createSlotFill( SLOT_NAME );
+
+// Whether the owner block has put its panels in the document tab yet.
+export function useHasCanvasOwnerInspector() {
+	return Boolean( useSlotFills( SLOT_NAME )?.length );
+}
 
 // The owner block still declares inspector panels in edit(); DocumentInspectorSidebar
 // decides which tab shows them.
