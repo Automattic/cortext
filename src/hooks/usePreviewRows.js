@@ -5,7 +5,7 @@ import { addQueryArgs } from '@wordpress/url';
 const ROWS_PATH = '/cortext/v1/rows';
 // Wait this long before asking, so arrowing through results doesn't send a
 // request for every one passed over.
-const FETCH_DELAY_MS = 80;
+export const FETCH_DELAY_MS = 80;
 // A kept answer shows at once; after this long it is also asked for again,
 // so edits made since show up.
 const FRESH_MS = 30000;

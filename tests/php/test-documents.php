@@ -560,6 +560,57 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertNotContains( $unrelated_id, $ids );
 	}
 
+	public function test_list_and_targets_carry_the_tables_a_document_shows(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'projects', 'Projects' );
+		$other_id      = $this->create_collection( 'people', 'People' );
+		wp_update_post(
+			array(
+				'ID'           => $collection_id,
+				'post_content' => '<!-- wp:cortext/data-view {"collectionId":' . $collection_id . ',"view_list":[{"slug":"default","title":"Table","view":{"type":"table"}}]} /-->',
+			)
+		);
+		$page_id  = $this->create_page(
+			array(
+				'post_title'   => 'Roadmap',
+				'post_content' => '<!-- wp:paragraph --><p>Plan</p><!-- /wp:paragraph -->'
+					. '<!-- wp:group --><div class="wp-block-group"><!-- wp:cortext/data-view {"collectionId":' . $other_id . '} /--></div><!-- /wp:group -->'
+					. '<!-- wp:cortext/data-view {"collectionId":' . $other_id . ',"view":{"type":"board"},"align":"wide"} /-->'
+					. '<!-- wp:cortext/data-view {"collectionId":' . $collection_id . '} /-->'
+					. '<!-- wp:cortext/data-view {"collectionId":' . $other_id . '} /-->',
+			)
+		);
+		$plain_id = $this->create_page( array( 'post_title' => 'Plain' ) );
+
+		// A collection's own table keeps its views with the collection; a
+		// table on another document brings the views its block keeps. Only
+		// the first two at the top level count.
+		$this->assertSame(
+			array( array( 'collectionId' => $collection_id ) ),
+			$this->documents->format_target( $collection_id, array( 'include_tables' => true ) )['tables']
+		);
+		$this->assertSame(
+			array(
+				array(
+					'collectionId' => $other_id,
+					'view'         => array( 'type' => 'board' ),
+				),
+				array( 'collectionId' => $collection_id ),
+			),
+			$this->documents->format_target( $page_id, array( 'include_tables' => true ) )['tables']
+		);
+		$this->assertArrayNotHasKey( 'tables', $this->documents->format_target( $plain_id, array( 'include_tables' => true ) ) );
+		$this->assertArrayNotHasKey( 'tables', $this->documents->format_target( $page_id ) );
+
+		$listed = array_column(
+			$this->documents->list( array( 'include_tables' => true ) )['documents'],
+			null,
+			'id'
+		);
+		$this->assertCount( 2, $listed[ $page_id ]['tables'] );
+		$this->assertArrayNotHasKey( 'tables', $listed[ $plain_id ] );
+	}
+
 	public function test_list_paginates(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		for ( $i = 0; $i < 5; $i++ ) {
