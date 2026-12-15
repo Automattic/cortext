@@ -15,8 +15,6 @@
 				"accent": "#0371e0",
 				"on-accent": "#fff",
 				"selection": "rgba(3, 113, 224, 0.12)",
-				"primary": "#55e6ff",
-				"on-primary": "#0a1530",
 				"danger": "#cc1818"
 			},
 			"spectrum": [

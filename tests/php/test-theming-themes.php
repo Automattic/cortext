@@ -570,14 +570,17 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 	public function test_a_palette_may_name_its_selection_and_primary_buttons(): void {
 		$light = Themes::palettes()['cortext-light']['tokens'];
-		$nord  = Themes::palettes()['nord-light']['tokens'];
+		$navy  = Themes::palette( 'cortext-light--navy' )['tokens'];
+		$teal  = Themes::palette( 'cortext-light--teal' )['tokens'];
 
 		$this->assertSame( 'rgba(3, 113, 224, 0.12)', $light['state-selected'] );
-		$this->assertSame( '#55e6ff', $light['button-primary-surface'] );
-		$this->assertSame( '#0a1530', $light['button-primary-text'] );
-		// Without a primary pair, primary buttons take the accent.
-		$this->assertSame( $nord['accent'], $nord['button-primary-surface'] );
-		$this->assertSame( $nord['accent-contrast'], $nord['button-primary-text'] );
+		$this->assertSame( '#0a1530', $navy['button-primary-surface'] );
+		$this->assertSame( '#55e6ff', $navy['button-primary-text'] );
+		// Without a primary pair, primary buttons take the accent, the one
+		// the person picks too.
+		$this->assertSame( $light['accent'], $light['button-primary-surface'] );
+		$this->assertSame( $light['accent-contrast'], $light['button-primary-text'] );
+		$this->assertSame( '#0a8282', $teal['button-primary-surface'] );
 	}
 
 	public function test_interface_styles_set_the_shell_and_default_without_attributes(): void {
