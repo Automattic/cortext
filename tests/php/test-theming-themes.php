@@ -468,14 +468,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 		update_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION, 'editorial' );
 		$user_id = $this->create_user();
 
-		// Until they pick one, the one readers see.
-		$this->assertSame( 'editorial', Themes::user_appearance( $user_id )['style'] );
+		// Until they pick one, Cortext's, whatever readers see.
+		$this->assertSame( 'cortext', Themes::user_appearance( $user_id )['style'] );
 
 		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gazette' ) );
 		$this->assertSame( 'gazette', Themes::user_appearance( $user_id )['style'] );
 
 		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gone' ) );
-		$this->assertSame( 'editorial', Themes::user_appearance( $user_id )['style'] );
+		$this->assertSame( 'cortext', Themes::user_appearance( $user_id )['style'] );
 		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
 	}
 
@@ -641,6 +641,20 @@ final class Test_Theming_Themes extends BaseTestCase {
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {
+		// What the site picks for readers doesn't reach people who write.
+		update_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION, 'editorial' );
+		update_option(
+			\Cortext\Theming\SiteAppearance::PUBLIC_OPTION,
+			array(
+				'mode'  => 'cortext',
+				'light' => 'solarized-light',
+				'dark'  => 'solarized-dark',
+			)
+		);
+		$appearance = Themes::user_appearance( $this->create_user() );
+		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
+		delete_option( \Cortext\Theming\SiteAppearance::PUBLIC_OPTION );
+
 		$this->assertSame(
 			array(
 				'lightPalette' => 'cortext-light',
@@ -650,7 +664,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 				'colorScheme'  => 'auto',
 				'stored'       => false,
 			),
-			Themes::user_appearance( $this->create_user() )
+			$appearance
 		);
 	}
 

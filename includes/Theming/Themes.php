@@ -1661,9 +1661,9 @@ final class Themes {
 			'lightPalette' => $pick( 'lightPalette', 'light', self::DEFAULT_LIGHT ),
 			'darkPalette'  => $pick( 'darkPalette', 'dark', self::DEFAULT_DARK ),
 			'interface'    => is_string( $interface ) && isset( self::interfaces()[ $interface ] ) ? $interface : self::DEFAULT_INTERFACE,
-			// The document style to write in. Until someone picks one, the
-			// one published documents use.
-			'style'        => is_string( $style ) && isset( self::styles()[ $style ] ) ? $style : SiteAppearance::style(),
+			// The document style to write in. Each person picks their own;
+			// the site's is for readers.
+			'style'        => is_string( $style ) && isset( self::styles()[ $style ] ) ? $style : self::DEFAULT_STYLE,
 			'colorScheme'  => in_array( $scheme, self::COLOR_SCHEMES, true ) ? $scheme : 'auto',
 			'stored'       => array() !== $stored,
 		);
