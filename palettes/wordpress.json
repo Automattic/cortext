@@ -107,6 +107,7 @@
 				"line": "#2f2f2f",
 				"accent": "#7b90ff",
 				"on-accent": "#1e1e1e",
+				"selection": "rgba(255, 255, 255, 0.1)",
 				"danger": "#f86368"
 			},
 			"accents": {
