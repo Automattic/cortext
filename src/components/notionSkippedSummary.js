@@ -114,6 +114,90 @@ function viewTypeLabel( type ) {
 }
 
 /**
+ * The line for a view that lost a way of grouping Cortext doesn't have.
+ *
+ * @param {string} name View name, as the line names it.
+ * @param {string} way  Notion's `group_by`, like `week`.
+ * @return {string} The line.
+ */
+function groupingLine( name, way ) {
+	switch ( way ) {
+		case 'week':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group by week yet.',
+					'cortext'
+				),
+				name
+			);
+		case 'month':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group by month yet.',
+					'cortext'
+				),
+				name
+			);
+		case 'year':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group by year yet.',
+					'cortext'
+				),
+				name
+			);
+		case 'relative':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group by relative date yet.',
+					'cortext'
+				),
+				name
+			);
+		case 'range':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group numbers in ranges yet.',
+					'cortext'
+				),
+				name
+			);
+		case 'group':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group statuses by group yet.',
+					'cortext'
+				),
+				name
+			);
+		case 'alphabet_prefix':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext doesn’t group text by first letter yet.',
+					'cortext'
+				),
+				name
+			);
+		default:
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s was imported without its groups: Cortext can’t group that way yet.',
+					'cortext'
+				),
+				name
+			);
+	}
+}
+
+/**
  * One line for a note about a Notion view.
  *
  * @param {string} reason Why the note was made.
@@ -133,15 +217,19 @@ function viewNoteLine( reason, name, detail ) {
 				name,
 				viewTypeLabel( detail )
 			);
-		case 'view_group':
-			return sprintf(
-				/* translators: %s: view name */
-				__(
-					'%s was imported without its groups: Cortext can’t group by that property.',
-					'cortext'
-				),
-				name
-			);
+		case 'view_group': {
+			if ( ! detail ) {
+				return sprintf(
+					/* translators: %s: view name */
+					__(
+						'%s was imported without its groups: Cortext can’t group by that property.',
+						'cortext'
+					),
+					name
+				);
+			}
+			return groupingLine( name, detail );
+		}
 		case 'view_column_order':
 			return sprintf(
 				/* translators: %s: view name */

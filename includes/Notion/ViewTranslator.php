@@ -50,9 +50,9 @@ final class ViewTranslator {
 	/**
 	 * Notion groupings a data view can do, by Notion property type: the
 	 * ways of grouping that put each value in a group of its own. An empty
-	 * list takes any; Notion's other ways, like dates by month or numbers
-	 * by range, gather several values in one group. See
-	 * tech-debt.md#td-dataviews-group-by-buckets.
+	 * list takes any; Notion's other ways, like dates by week, month, year
+	 * or relative to today, or numbers by range, gather several values in
+	 * one group. See tech-debt.md#td-dataviews-group-by-buckets.
 	 */
 	private const GROUPINGS = array(
 		'select'       => array(),
@@ -62,6 +62,7 @@ final class ViewTranslator {
 		'url'          => array( 'exact' ),
 		'email'        => array( 'exact' ),
 		'phone_number' => array( 'exact' ),
+		'number'       => array( 'unique' ),
 		'date'         => array( 'day' ),
 	);
 
@@ -230,14 +231,16 @@ final class ViewTranslator {
 					'direction' => 'descending' === ( $group_by['sort']['type'] ?? '' ) ? 'desc' : 'asc',
 				);
 			} else {
-				$note( 'view_group' );
+				// Which way of grouping didn't come in, when Cortext can group
+				// by the property but not that way.
+				$note( 'view_group', null !== $ways ? (string) ( $group_by['group_by'] ?? '' ) : '' );
 			}
 		}
 		if ( null !== $board && 'descending' === ( $config['group_by']['sort']['type'] ?? '' ) ) {
 			// Cortext's columns follow the order of the property's options.
 			$note( 'view_column_order' );
 		}
-		if ( is_array( $config['sub_group_by'] ?? null ) && ( null !== $result['groupBy'] || null !== $board ) ) {
+		if ( is_array( $config['sub_group_by'] ?? null ) ) {
 			$note( 'view_subgroup' );
 		}
 
