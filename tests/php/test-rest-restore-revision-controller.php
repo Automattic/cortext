@@ -715,7 +715,12 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		list( $row_id, $relation_id, $target_collection_id ) = $this->create_relation_fixture();
 		$old_target = $this->create_row( $target_collection_id );
-		wp_update_post( array( 'ID' => $old_target, 'post_title' => 'Old target' ) );
+		wp_update_post(
+			array(
+				'ID'         => $old_target,
+				'post_title' => 'Old target',
+			)
+		);
 		update_post_meta( $row_id, Relations::meta_key( $relation_id ), $this->create_row( $target_collection_id ) );
 
 		$revision_id = $this->create_revision( $row_id );
