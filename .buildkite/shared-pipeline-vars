@@ -23,8 +23,14 @@ SKIP_WINDOWS=''
 case "${BUILDKITE_PULL_REQUEST:-false}" in
   ''|*[!0-9]*) ;;
   *)
-    if [ "${BUILDKITE_SOURCE:-}" = webhook ] && [ -z "${BUILDKITE_TAG:-}" ]; then
-      if pr_changed_files --all-match \
+    # Fetch once for both jobs. FETCH_HEAD also works without a tracking ref.
+    # Keep --all so check_changed_files rejects ambiguous merge bases and both jobs run.
+    if [ "${BUILDKITE_SOURCE:-}" = webhook ] && [ -z "${BUILDKITE_TAG:-}" ] &&
+       [ -n "${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-}" ] &&
+       git fetch --quiet --no-tags -- origin "refs/heads/$BUILDKITE_PULL_REQUEST_BASE_BRANCH" &&
+       pr_base=$(git merge-base --all FETCH_HEAD HEAD) &&
+       check_changed_files --base "$pr_base"; then
+      if check_changed_files --base "$pr_base" --all-match \
         'README.md' 'CONTRIBUTING.md' 'SECURITY.md' 'apps/desktop/README.md' \
         'docs/*' 'tests/*' '.github/*' 'playground/*' 'assets/wordpress-org/*' \
         'apps/desktop/tests/*' 'apps/desktop/scripts/*.test.mjs' 'apps/desktop/playwright.config.js' \
@@ -34,8 +40,7 @@ case "${BUILDKITE_PULL_REQUEST:-false}" in
         'scripts/update-readme-changelog.mjs' 'scripts/wp-env-seed.mjs'; then
         SKIP_DESKTOP='No change to what the desktop app builds or packages'
       fi
-      if pr_changed_files &&
-         [ "$(pr_changed_files --stdout --any-match '.buildkite/*')" = false ]; then
+      if git diff --quiet --no-renames "$pr_base" HEAD -- .buildkite/; then
         SKIP_WINDOWS='No change to the Buildkite setup'
       fi
     fi
