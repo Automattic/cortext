@@ -862,6 +862,10 @@
 		position: relative;
 		min-width: 0;
 		color: var(--cortext-row-detail-text);
+		// Relations and numbers draw in the strongest gray; here they take
+		// the values' softer text too.
+		--cortext-gray-900: var(--cortext-row-detail-text);
+		--cortext-text-strong: var(--cortext-row-detail-text);
 
 		.components-base-control,
 		.components-base-control__field,
