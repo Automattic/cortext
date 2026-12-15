@@ -268,6 +268,8 @@ export default function Sidebar( {
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
+	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
+		useState( false );
 	const {
 		isFavorite,
 		toggle: toggleFavorite,
@@ -303,6 +305,7 @@ export default function Sidebar( {
 			onToggleCollapsed?.();
 		}
 		let previewUri = routeUri;
+		setIsAppearanceFromSettings( isSettingsMode );
 		if ( isSettingsMode ) {
 			previewUri = settingsReturnUri ?? '';
 			setSettingsReturnUri( null );
@@ -324,6 +327,14 @@ export default function Sidebar( {
 		routeUri,
 		settingsReturnUri,
 	] );
+	// Back from Appearance goes where it was opened from. Settings opens
+	// again over the page that was previewed, its own way back.
+	const leaveAppearance = useCallback( () => {
+		closeAppearance();
+		if ( isAppearanceFromSettings ) {
+			openSettings();
+		}
+	}, [ isAppearanceFromSettings, openSettings ] );
 	// Back returns to where the first lifecycle view was opened from, even
 	// after switching from Trash to Archived or the other way around.
 	const openLifecycle = useCallback(
@@ -469,11 +480,11 @@ export default function Sidebar( {
 		}
 	}, [ collapsed, isAppearanceOpen ] );
 
-	// Escape leaves Appearance, Settings, Trash or Archived, the views that
-	// take over the sidebar.
+	// Escape goes back from Appearance, Settings, Trash or Archived, the
+	// views that take over the sidebar.
 	let closeOverlayMode = null;
 	if ( isAppearanceOpen ) {
-		closeOverlayMode = closeAppearance;
+		closeOverlayMode = leaveAppearance;
 	} else if ( isSettingsMode ) {
 		closeOverlayMode = closeSettings;
 	} else if ( lifecycleState ) {
@@ -1245,7 +1256,7 @@ export default function Sidebar( {
 					{ ...( isAppearanceOpen ? {} : { inert: '' } ) }
 				>
 					{ isAppearanceOpen && (
-						<AppearanceSidebar onBack={ closeAppearance } />
+						<AppearanceSidebar onBack={ leaveAppearance } />
 					) }
 				</div>
 				<div
