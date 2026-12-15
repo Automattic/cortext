@@ -34,8 +34,8 @@
  *       Properties phase, once every collection of the job exists:
  *       creates the properties that read other collections, like
  *       relations.
- *       Views phase, once every property exists: shows each collection
- *       the way the first view of its Notion database does.
+ *       Views phase, once every property exists: brings each Notion
+ *       database's views into its collection as named views.
  *       Rows phase: pulls one page of rows from Notion and writes them.
  *       Relations phase, once every row exists: links rows to the rows
  *       their Notion relations point to.
@@ -1260,12 +1260,12 @@ final class NotionController {
 	}
 
 	/**
-	 * Views phase of a tick: shows each collection the way the first view
-	 * of its Notion database does, now that every property exists, and
-	 * notes the database's other views, which don't come in. Asks Notion
-	 * for the database's views, then for each of them, within the time
-	 * budget; the views of a data source this import doesn't bring in are
-	 * passed over.
+	 * Views phase of a tick: brings each Notion database's views into its
+	 * collection as named views, now that every property exists, and notes
+	 * the dashboards, which don't come in. Asks Notion for the database's
+	 * views, then for each of them, within the time budget, and brings them
+	 * in once every one is read; the views of a data source this import
+	 * doesn't bring in are passed over.
 	 *
 	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
@@ -1277,17 +1277,26 @@ final class NotionController {
 		$deadline = $this->tick_deadline();
 		$worked   = false;
 
-		foreach ( $job['sources'] as list( $data_source_id, $collection_id, $updating ) ) {
+		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
 			$data_source_id = (string) $data_source_id;
 			$schema         = (array) ( $state['schemas'][ $data_source_id ] ?? array() );
 			$database_id    = (string) ( $schema['parent']['database_id'] ?? '' );
 			$progress       = $state['views'][ (string) $collection_id ] ?? array(
-				'ids'     => array(),
-				'listed'  => false,
-				'cursor'  => null,
-				'applied' => false,
-				'done'    => '' === $database_id,
+				'ids'      => array(),
+				'listed'   => false,
+				'complete' => true,
+				'cursor'   => null,
+				'read'     => array(),
+				'done'     => '' === $database_id,
 			);
+			$add_notes      = static function ( array $notes ) use ( &$job, $collection_id ): void {
+				foreach ( $notes as $note ) {
+					$job['notes'][] = array(
+						'collection_id' => (int) $collection_id,
+						'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					) + $note;
+				}
+			};
 
 			while ( ! $progress['done'] ) {
 				if ( $worked && microtime( true ) >= $deadline ) {
@@ -1298,7 +1307,7 @@ final class NotionController {
 				}
 
 				$response = $progress['listed']
-					? $notion->view( (string) $progress['ids'][0] )
+					? $notion->view( (string) $progress['ids'][ count( $progress['read'] ) ] )
 					: $notion->views( $database_id, $progress['cursor'] );
 				$worked   = true;
 				if ( is_wp_error( $response ) && self::is_transient( $response ) ) {
@@ -1309,41 +1318,51 @@ final class NotionController {
 					return $response;
 				}
 
-				// Any other error keeps the default view, or leaves the view
-				// out: a view is never worth stopping the rows for.
+				// Any other error keeps the views as they are, or leaves that
+				// view out: a view is never worth stopping the rows for.
 				if ( ! $progress['listed'] ) {
-					$results            = is_wp_error( $response ) ? array() : (array) ( $response['results'] ?? array() );
-					$progress['ids']    = array_merge( $progress['ids'], array_column( $results, 'id' ) );
-					$progress['cursor'] = ! is_wp_error( $response ) && ! empty( $response['has_more'] ) ? ( $response['next_cursor'] ?? null ) : null;
-					$progress['listed'] = null === $progress['cursor'];
+					$results              = is_wp_error( $response ) ? array() : (array) ( $response['results'] ?? array() );
+					$progress['ids']      = array_merge( $progress['ids'], array_column( $results, 'id' ) );
+					$progress['complete'] = $progress['complete'] && ! is_wp_error( $response );
+					$progress['cursor']   = ! is_wp_error( $response ) && ! empty( $response['has_more'] ) ? ( $response['next_cursor'] ?? null ) : null;
+					$progress['listed']   = null === $progress['cursor'];
 				} else {
-					array_shift( $progress['ids'] );
-					$notes = array();
-					if ( is_wp_error( $response ) ) {
-						$notes[] = array(
-							'property' => '',
-							'type'     => '',
-							'reason'   => 'view_unreadable',
+					$view_data_source   = is_wp_error( $response ) ? null : (string) ( $response['data_source_id'] ?? '' );
+					$progress['read'][] = $view_data_source === $data_source_id ? $response : null;
+					if ( null === $view_data_source ) {
+						$add_notes(
+							array(
+								array(
+									'property' => '',
+									'type'     => '',
+									'reason'   => 'view_unreadable',
+								),
+							)
 						);
-					} elseif ( ! $progress['applied'] && (string) ( $response['data_source_id'] ?? '' ) === $data_source_id ) {
-						$notes               = $importer->apply_view( (int) $collection_id, $response, $schema, (bool) $updating );
-						$progress['applied'] = true;
-					} elseif ( in_array( (string) ( $response['data_source_id'] ?? '' ), array( '', $data_source_id ), true ) ) {
+					} elseif ( '' === $view_data_source ) {
 						// A dashboard shows no data source of its own.
-						$notes[] = array(
-							'property' => (string) ( $response['name'] ?? '' ),
-							'type'     => (string) ( $response['type'] ?? '' ),
-							'reason'   => 'view_not_imported',
+						$add_notes(
+							array(
+								array(
+									'property' => (string) ( $response['name'] ?? '' ),
+									'type'     => (string) ( $response['type'] ?? '' ),
+									'reason'   => 'view_not_imported',
+								),
+							)
 						);
-					}
-					foreach ( $notes as $note ) {
-						$job['notes'][] = array(
-							'collection_id' => (int) $collection_id,
-							'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
-						) + $note;
 					}
 				}
-				$progress['done'] = $progress['listed'] && array() === $progress['ids'];
+				// A list Notion didn't give whole leaves the views as they are,
+				// so there's nothing to read.
+				$progress['done'] = $progress['listed'] && ( ! $progress['complete'] || count( $progress['read'] ) === count( $progress['ids'] ) );
+				if ( $progress['done'] ) {
+					if ( $progress['complete'] ) {
+						$add_notes( $importer->apply_views( (int) $collection_id, array_values( array_filter( $progress['read'] ) ), $progress['ids'], $schema ) );
+					}
+					// Not needed once the views are in.
+					$progress['ids']  = array();
+					$progress['read'] = array();
+				}
 			}
 			$state['views'][ (string) $collection_id ] = $progress;
 		}
@@ -3078,9 +3097,11 @@ final class NotionController {
 	 *            the properties phase to find out what each formula
 	 *            returns.
 	 *   - views: for each collection the views phase started on, by id,
-	 *            the view `ids` still to fetch, whether they're all
-	 *            `listed` or the `cursor` to list the rest from, whether a
-	 *            view was `applied` and whether the source is `done`.
+	 *            the `ids` of every view Notion listed, whether they're
+	 *            all `listed` or the `cursor` to list the rest from,
+	 *            whether the list came `complete`, the views `read` so far
+	 *            (null for one that couldn't be read or shows another data
+	 *            source) and whether the source is `done`.
 	 *   - links: rows' relation values waiting to be written, as
 	 *            `{ row_id, field_id, page_ids, more, cursor, owner }`, where
 	 *            `more` is the Notion property id while Notion still has

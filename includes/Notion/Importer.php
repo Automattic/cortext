@@ -61,6 +61,7 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\DataView;
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
@@ -136,10 +137,19 @@ final class Importer {
 	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
 
 	/**
-	 * Hash of the view settings an import last wrote on a collection, to
-	 * tell whether they were changed in Cortext since.
+	 * Hash of the single view a collection was made with, or that an import
+	 * wrote on it before named views, to tell whether it was changed in
+	 * Cortext since.
 	 */
 	public const META_COLLECTION_VIEW_HASH = '_cortext_source_view_hash';
+
+	/**
+	 * The Notion views a collection holds, each `{ id, slug, hash }`: the
+	 * Notion view id, the slug of the named view it became and the hash of
+	 * that view as an import last wrote it, to tell whether it was changed
+	 * in Cortext since.
+	 */
+	public const META_COLLECTION_VIEWS = '_cortext_source_views';
 
 	/**
 	 * Keys of a data view an import of a Notion view sets.
@@ -1293,55 +1303,173 @@ final class Importer {
 	}
 
 	/**
-	 * Shows a collection the way its Notion view does, as far as a data
-	 * view can (see `ViewTranslator`). An import of a collection imported
-	 * before only does so when its view still has the settings an import
-	 * wrote; a view changed in Cortext, or a collection imported before
-	 * imports brought views in, is left as it is.
+	 * Brings a Notion database's views into its collection as named views,
+	 * in Notion's order, as far as a data view can (see `ViewTranslator`).
 	 *
-	 * @param int   $collection_id Collection document ID.
-	 * @param array $view          Full `/views/{id}` payload.
-	 * @param array $schema        The collection's Notion data source.
-	 * @param bool  $updating      Whether an earlier import made the
-	 *                             collection.
+	 * An import of a collection imported before updates each view it brought
+	 * in that nobody changed in Cortext since, title included, takes out the
+	 * ones Notion no longer has and adds the ones Notion added. A view changed
+	 * in Cortext stays as it is, one deleted there stays deleted, and views
+	 * made in Cortext are left alone. When a collection's single view from
+	 * before named views was changed in Cortext, or came in before imports
+	 * brought views in, it stands for Notion's first view.
+	 *
+	 * @param int      $collection_id Collection document ID.
+	 * @param array[]  $views         Full `/views/{id}` payloads of the
+	 *                                collection's data source, in Notion's
+	 *                                order.
+	 * @param string[] $listed_ids    Every view Notion listed for the
+	 *                                database, read or not, so a view that
+	 *                                couldn't be read isn't taken for one
+	 *                                Notion deleted.
+	 * @param array    $schema        The collection's Notion data source.
 	 * @return array[] What didn't come across, as import notes.
 	 */
-	public function apply_view( int $collection_id, array $view, array $schema, bool $updating ): array {
-		$blocks = parse_blocks( (string) get_post_field( 'post_content', $collection_id ) );
-		$index  = null;
-		foreach ( $blocks as $i => $block ) {
-			if ( DataView::BLOCK_NAME === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id ) {
-				$index = $i;
-				break;
+	public function apply_views( int $collection_id, array $views, array $listed_ids, array $schema ): array {
+		$sources = get_post_meta( $collection_id, self::META_COLLECTION_VIEWS, true );
+		$sources = is_string( $sources ) ? json_decode( $sources, true ) : null;
+		$config  = ViewConfig::for_collection( $collection_id );
+		$entries = $config['view_list'];
+		$first   = ! is_array( $sources );
+		if ( $first ) {
+			$sources = array();
+			if ( ! $this->holds_only_imported_view( $collection_id ) ) {
+				if ( array() !== $views ) {
+					$sources[] = array(
+						'id'   => (string) ( $views[0]['id'] ?? '' ),
+						'slug' => $entries[0]['slug'],
+						'hash' => '',
+					);
+				}
+			} else {
+				// The view the collection was made with, or the one an import
+				// wrote before named views, gives way to Notion's.
+				$entries = array();
 			}
 		}
-		if ( null === $index ) {
-			return array();
-		}
 
-		$current = is_array( $blocks[ $index ]['attrs']['view'] ?? null ) ? $blocks[ $index ]['attrs']['view'] : DataView::default_view();
-		if ( $updating && get_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, true ) !== self::view_hash( $current ) ) {
-			return array();
-		}
+		$by_id = array_column( $sources, null, 'id' );
+		// A view deleted in Cortext keeps its slug, so a new one doesn't take
+		// it and get mistaken for it.
+		$slugs = array_merge( array_column( $entries, 'slug' ), array_column( $sources, 'slug' ) );
+		$next  = array();
+		$notes = array();
+		foreach ( $views as $view ) {
+			$id     = (string) ( $view['id'] ?? '' );
+			$title  = (string) ( $view['name'] ?? '' );
+			$source = $by_id[ $id ] ?? null;
+			unset( $by_id[ $id ] );
+			$index = null === $source ? false : array_search( $source['slug'], array_column( $entries, 'slug' ), true );
+			if ( null !== $source && ( false === $index || self::view_entry_hash( $entries[ $index ] ) !== $source['hash'] ) ) {
+				// Deleted or changed in Cortext.
+				$next[] = $source;
+				continue;
+			}
 
-		$translated = $this->translate_view( $collection_id, $view, $schema );
-		$next       = self::with_view_settings( $current, $translated['view'] );
-		if ( $next !== $current ) {
-			$blocks[ $index ]['attrs']['view'] = self::view_for_json( $next );
-			$saved                             = ( new Documents() )->save(
-				array(
-					'id'      => $collection_id,
-					// `wp_update_post` expects slashed content.
-					'content' => wp_slash( serialize_blocks( $blocks ) ),
-				)
+			$translated = $this->translate_view( $collection_id, $view, $schema );
+			$notes      = array_merge( $notes, $translated['notes'] );
+			if ( false !== $index ) {
+				$entries[ $index ]['title'] = $title;
+				$entries[ $index ]['view']  = self::with_view_settings( $entries[ $index ]['view'], $translated['view'] );
+				// Hashed again once saved.
+				unset( $source['hash'] );
+				$next[] = $source;
+				continue;
+			}
+			$slug      = self::view_slug( $title, $slugs );
+			$slugs[]   = $slug;
+			$entries[] = array(
+				'slug'  => $slug,
+				'title' => $title,
+				'view'  => self::with_view_settings( DataView::default_view(), $translated['view'] ),
 			);
+			$next[]    = array(
+				'id'   => $id,
+				'slug' => $slug,
+			);
+		}
+
+		// Views Notion no longer has go too, unless they changed in Cortext.
+		foreach ( $by_id as $id => $source ) {
+			if ( in_array( (string) $id, $listed_ids, true ) ) {
+				// Listed but not read this time.
+				$next[] = $source;
+				continue;
+			}
+			$index = array_search( $source['slug'], array_column( $entries, 'slug' ), true );
+			if ( false !== $index && count( $entries ) > 1 && self::view_entry_hash( $entries[ $index ] ) === $source['hash'] ) {
+				array_splice( $entries, $index, 1 );
+			}
+		}
+		// With nothing read, a collection with no record yet keeps going
+		// without one, so its view can still stand for Notion's first.
+		if ( array() === $entries || ( $first && array() === $next ) ) {
+			return $notes;
+		}
+
+		$normalized = ViewConfig::normalize( array( 'view_list' => $entries ) + $config, false );
+		if ( $normalized !== $config ) {
+			$saved = ViewConfig::save( $collection_id, $normalized );
 			if ( $saved instanceof WP_Error ) {
 				return array();
 			}
 		}
-		update_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( $next ) );
 
-		return $translated['notes'];
+		// Each view's hash is taken as saved, so a later import can tell
+		// whether it changed in Cortext since.
+		$saved_entries = array_column( $normalized['view_list'], null, 'slug' );
+		foreach ( $next as $i => $source ) {
+			if ( ! isset( $source['hash'] ) ) {
+				$next[ $i ]['hash'] = isset( $saved_entries[ $source['slug'] ] ) ? self::view_entry_hash( $saved_entries[ $source['slug'] ] ) : '';
+			}
+		}
+		update_post_meta( $collection_id, self::META_COLLECTION_VIEWS, wp_slash( (string) wp_json_encode( $next ) ) );
+
+		return $notes;
+	}
+
+	/**
+	 * Whether a collection with no record of the Notion views it holds still
+	 * shows only the view it was made with, or the single view an import
+	 * wrote before named views, unchanged.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private function holds_only_imported_view( int $collection_id ): bool {
+		if ( null !== ViewConfig::saved( $collection_id ) ) {
+			return false;
+		}
+		$current = ViewConfig::owner_block_view( $collection_id ) ?? DataView::default_view();
+		return get_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, true ) === self::view_hash( $current );
+	}
+
+	/**
+	 * Slug of a view brought in from Notion: its name, made unique.
+	 *
+	 * @param string   $title Notion view name.
+	 * @param string[] $taken Slugs the collection's views have.
+	 */
+	private static function view_slug( string $title, array $taken ): string {
+		// Characters slugs don't keep, like emoji, come out of
+		// `sanitize_title()` as escapes; the rest of the name stays.
+		$base = sanitize_key( trim( (string) preg_replace( '/(%[0-9a-f]{2})+/i', '-', sanitize_title( $title ) ), '-' ) );
+		$base = (string) preg_replace( '/-+/', '-', $base );
+		$base = '' === $base ? 'view' : $base;
+		$slug = $base;
+		$i    = 1;
+		while ( in_array( $slug, $taken, true ) ) {
+			$slug = $base . '-' . ( ++$i );
+		}
+		return $slug;
+	}
+
+	/**
+	 * Hash of a named view's title and the settings an import sets.
+	 *
+	 * @param array $entry `{ slug, title, view }`.
+	 */
+	private static function view_entry_hash( array $entry ): string {
+		return md5( $entry['title'] . '|' . self::view_hash( $entry['view'] ) );
 	}
 
 	/**
@@ -2878,7 +3006,7 @@ final class Importer {
 
 	/**
 	 * Markup with each collection view a Notion page shows, which comes in
-	 * bare, showing the columns of the collection's own view, such as
+	 * bare, showing the columns of the collection's own first view, such as
 	 * Created where Notion had it. Added after the body's hash, so a view
 	 * changed in Cortext doesn't count as a change in Notion.
 	 *
@@ -2889,17 +3017,18 @@ final class Importer {
 			'#<!-- wp:cortext/data-view \{"collectionId":(\d+)\} /-->#',
 			static function ( array $found ): string {
 				$collection_id = (int) $found[1];
-				foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
-					if ( DataView::BLOCK_NAME === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id && isset( $block['attrs']['view'] ) ) {
-						return '<!-- wp:cortext/data-view ' . serialize_block_attributes(
-							array(
-								'collectionId' => $collection_id,
-								'view'         => self::view_for_json( $block['attrs']['view'] ),
-							)
-						) . ' /-->';
-					}
+				$view          = null !== ViewConfig::saved( $collection_id )
+					? ViewConfig::for_collection( $collection_id )['view_list'][0]['view']
+					: ViewConfig::owner_block_view( $collection_id );
+				if ( null === $view ) {
+					return $found[0];
 				}
-				return $found[0];
+				return '<!-- wp:cortext/data-view ' . serialize_block_attributes(
+					array(
+						'collectionId' => $collection_id,
+						'view'         => self::view_for_json( $view ),
+					)
+				) . ' /-->';
 			},
 			$markup
 		);

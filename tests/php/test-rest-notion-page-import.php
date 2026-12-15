@@ -11,6 +11,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
@@ -289,20 +290,9 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		);
 		$this->run_import();
 
-		$collection = $this->collection();
-		$blocks     = parse_blocks( (string) get_post_field( 'post_content', $collection ) );
-		foreach ( $blocks as &$block ) {
-			if ( 'cortext/data-view' === $block['blockName'] ) {
-				$block['attrs']['view']['fields'] = array( 'title' );
-			}
-		}
-		unset( $block );
-		wp_update_post(
-			array(
-				'ID'           => $collection,
-				'post_content' => wp_slash( serialize_blocks( $blocks ) ),
-			)
-		);
+		$config                                   = ViewConfig::saved( $this->collection() );
+		$config['view_list'][0]['view']['fields'] = array( 'title' );
+		ViewConfig::save( $this->collection(), $config );
 		$mine = $this->content( self::HANDBOOK ) . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
 		wp_update_post(
 			array(

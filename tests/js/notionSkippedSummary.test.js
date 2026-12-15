@@ -46,7 +46,11 @@ describe( 'notesSummary', () => {
 					detail: 'Owners, Created time',
 				},
 				{ property: 'All tasks', reason: 'view_filter' },
-				{ property: 'Timeline', reason: 'view_not_imported' },
+				{
+					property: 'Overview',
+					type: 'dashboard',
+					reason: 'view_not_imported',
+				},
 				{ property: '', reason: 'view_unreadable' },
 			] )
 		).toEqual( [
@@ -57,7 +61,7 @@ describe( 'notesSummary', () => {
 			'“Gallery” shows each row’s cover on its cards, instead of the image Notion shows.',
 			'“All tasks” was imported without sorting by Owners, Created time.',
 			'“All tasks” was imported without its filter, so it shows every row: Cortext can’t filter the same way yet.',
-			'“Timeline” wasn’t imported: Cortext imports the first view of each database.',
+			'“Overview” is a dashboard, which Cortext doesn’t have yet, so it wasn’t imported.',
 			'A view wasn’t imported: Notion didn’t let Cortext read it.',
 		] );
 	} );
@@ -67,8 +71,9 @@ describe( 'notesSummary', () => {
 			notesSummary(
 				[
 					{
-						property: 'Timeline',
+						property: 'Overview',
 						collection: 'Tasks',
+						type: 'dashboard',
 						reason: 'view_not_imported',
 					},
 					{
@@ -80,55 +85,20 @@ describe( 'notesSummary', () => {
 				true
 			)
 		).toEqual( [
-			'“Timeline” in Tasks wasn’t imported: Cortext imports the first view of each database.',
+			'“Overview” in Tasks is a dashboard, which Cortext doesn’t have yet, so it wasn’t imported.',
 			'A view of Tasks wasn’t imported: Notion didn’t let Cortext read it.',
 		] );
 	} );
 
-	it( 'gives the views a database left out one line', () => {
-		const notes = [
-			{
-				property: 'Board',
-				reason: 'view_not_imported',
-				collection: 'Tasks',
-				collection_id: 1,
-			},
-			{
-				property: 'Calendar',
-				reason: 'view_not_imported',
-				collection: 'Tasks',
-				collection_id: 1,
-			},
-			{
-				property: 'Gallery',
-				reason: 'view_not_imported',
-				collection: 'Tasks',
-				collection_id: 1,
-			},
-			{
-				property: 'Map',
-				reason: 'view_not_imported',
-				collection: 'Projects',
-				collection_id: 2,
-			},
-		];
-
-		expect( notesSummary( notes, true ) ).toEqual( [
-			'3 other views of Tasks weren’t imported: Cortext imports the first view of each database.',
-			'“Map” in Projects wasn’t imported: Cortext imports the first view of each database.',
-		] );
-	} );
-
-	it( 'counts the left-out views without naming the collection of a single import', () => {
-		const notes = [ 'Board', 'Calendar' ].map( ( property ) => ( {
-			property,
-			reason: 'view_not_imported',
-			collection: 'Tasks',
-			collection_id: 1,
-		} ) );
-
-		expect( notesSummary( notes ) ).toEqual( [
-			'2 other views weren’t imported: Cortext imports the first view of each database.',
-		] );
+	it( 'says plainly that a view an earlier import left out wasn’t imported', () => {
+		expect(
+			notesSummary( [
+				{
+					property: 'Board',
+					type: 'board',
+					reason: 'view_not_imported',
+				},
+			] )
+		).toEqual( [ '“Board” wasn’t imported.' ] );
 	} );
 } );
