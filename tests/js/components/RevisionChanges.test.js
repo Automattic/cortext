@@ -52,9 +52,10 @@ jest.mock( '../../../src/utils/place', () => ( {
 	placeCoordsKey: ( id ) => `${ id }-coords`,
 } ) );
 
-jest.mock( '../../../src/hooks/revisionProperties', () => ( {
-	carriesRevisionMeta: ( revision ) =>
-		revision?.cortext_carries_meta !== false,
+// The real carriesRevisionMeta, without the editor stores its module reads.
+jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
+jest.mock( '../../../src/lock-unlock', () => ( {
+	unlock: ( value ) => value,
 } ) );
 
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
@@ -63,14 +64,10 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	revisionFeaturedMedia: ( revision ) => revision?.featured_media ?? 0,
 	revisionIconChanged: ( current, previous ) =>
 		Boolean( current && previous ) &&
-		current.cortext_carries_meta !== false &&
-		previous.cortext_carries_meta !== false &&
 		( current.meta?.cortext_document_icon ?? '' ) !==
 			( previous.meta?.cortext_document_icon ?? '' ),
 	revisionFeaturedMediaChanged: ( current, previous ) =>
 		Boolean( current && previous ) &&
-		current.cortext_carries_meta !== false &&
-		previous.cortext_carries_meta !== false &&
 		( current.featured_media ?? 0 ) !== ( previous.featured_media ?? 0 ),
 	useRevisionedDocumentIdentity: () => ( {
 		currentRevision: mockRevisions.current,
@@ -196,16 +193,12 @@ describe( 'RevisionChanges', () => {
 		expect( screen.getByText( 'No changes to show.' ) ).toBeInTheDocument();
 	} );
 
-	it( 'lists nothing it stored against a version before it saved without it', () => {
+	// The icon and cover helpers check the same flag; useRevisions.test.js
+	// covers them.
+	it( 'lists no properties against a version saved before they were kept', () => {
 		mockRevisions = {
 			previous: makeRevision( { cortext_carries_meta: false } ),
-			current: makeRevision( {
-				featured_media: 45,
-				meta: {
-					'field-1': 'Planning',
-					cortext_document_icon: 'emoji:🧳',
-				},
-			} ),
+			current: makeRevision( { meta: { 'field-1': 'Planning' } } ),
 		};
 
 		render( <RevisionChanges postId={ 7 } postType="crtxt_document" /> );
