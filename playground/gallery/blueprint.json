@@ -18,16 +18,6 @@
 	"login": true,
 	"steps": [
 		{
-			"step": "installTheme",
-			"themeData": {
-				"resource": "wordpress.org/themes",
-				"slug": "twentytwentyfive"
-			},
-			"options": {
-				"activate": true
-			}
-		},
-		{
 			"step": "installPlugin",
 			"pluginData": {
 				"resource": "bundled",
