@@ -43,6 +43,7 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		remove_filter( 'wp_insert_post_data', array( $this->throttle, 'keep_revision_start' ), 10 );
 		remove_action( '_wp_put_post_revision', array( $this->throttle, 'settle_revision' ), 20 );
 		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this->throttle, 'keep_created_state' ), 100 );
+		remove_action( 'rest_after_insert_' . Document::POST_TYPE, array( $this->throttle, 'keep_new_document' ), 10 );
 		$this->uninstall_in_memory_posts_query();
 		wp_set_current_user( 0 );
 		parent::tearDown();
@@ -226,6 +227,30 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$revisions = array_values( wp_get_post_revisions( $document ) );
 		$this->assertCount( 2, $revisions );
 		$this->assertSame( 'Third draft', $revisions[0]->post_content );
+		$this->assertSame( 'First draft', $revisions[1]->post_content );
+	}
+
+	public function test_a_document_made_in_the_app_is_its_first_version_right_away(): void {
+		wp_set_current_user( $this->create_editor() );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'title', 'Notes' );
+		$request->set_param( 'content', 'First draft' );
+		$request->set_param( 'status', 'private' );
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$document = (int) $response->get_data()['id'];
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 1, $revisions );
+		$this->assertSame( 'First draft', $revisions[0]->post_content );
+
+		// The first edit starts a version of its own, and no second copy of
+		// the created state.
+		$this->save_in_editor( $document, 'Second draft' );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 2, $revisions );
+		$this->assertSame( 'Second draft', $revisions[0]->post_content );
 		$this->assertSame( 'First draft', $revisions[1]->post_content );
 	}
 

@@ -69,13 +69,29 @@ final class RevisionThrottle {
 		add_action( '_wp_put_post_revision', array( $this, 'settle_revision' ), 20, 2 );
 		// Late, after the write guards and validators have had their say.
 		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'keep_created_state' ), 100, 2 );
+		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( $this, 'keep_new_document' ), 10, 3 );
 	}
 
 	/**
-	 * Before the first edit of a document in the editor, keeps the state it
-	 * was created with as a version of its own. WordPress saves no revision
-	 * when a document is created, only when it changes, so its first version
-	 * would otherwise already hold that first edit.
+	 * Saves a document made in the app as its first version right away, with
+	 * the properties it was made with, so History has it before any edit.
+	 * WordPress saves no revision when a post is created.
+	 *
+	 * @param WP_Post         $post     Document just saved.
+	 * @param WP_REST_Request $request  The request that saved it.
+	 * @param bool            $creating Whether it was just created.
+	 */
+	public function keep_new_document( WP_Post $post, WP_REST_Request $request, bool $creating ): void {
+		if ( $creating && 'auto-draft' !== $post->post_status ) {
+			self::with_bypass( static fn() => wp_save_post_revision( $post->ID ) );
+		}
+	}
+
+	/**
+	 * Before the first edit in the editor of a document made outside the app,
+	 * by an import or the seed, keeps the state it was created with as a
+	 * version of its own. Its first version would otherwise already hold that
+	 * first edit.
 	 *
 	 * Only editor saves do this, not imports, archive cascades or other bulk
 	 * writes, which would add a version to every document they touch.

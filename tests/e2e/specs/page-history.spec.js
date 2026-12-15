@@ -305,13 +305,14 @@ async function deleteRowWithHistory( requestUtils, fixture ) {
 }
 
 /**
- * Opens a document and selects its oldest revision.
+ * Opens a document and selects the version before the current one: the
+ * older of the two its fixture saved, after the one it was created as.
  *
  * @param {Object} admin      Playwright admin helper.
  * @param {Object} page       Playwright page.
  * @param {number} documentId Document to open.
  */
-async function openOldestRevision( admin, page, documentId ) {
+async function openEarlierRevision( admin, page, documentId ) {
 	await admin.visitAdminPage(
 		'admin.php',
 		`page=cortext&p=/${ documentId }`
@@ -331,10 +332,7 @@ async function openOldestRevision( admin, page, documentId ) {
 	await expect( panel ).toBeVisible();
 	await selectRevision(
 		page,
-		panel
-			.locator( '.cortext-revision-history__button' )
-			.filter( { hasNotText: 'Current' } )
-			.last()
+		panel.locator( '.cortext-revision-history__button' ).nth( 1 )
 	);
 
 	const header = page.locator( '.cortext-revisions-header' );
@@ -652,7 +650,7 @@ test.describe( 'Visual revision history', () => {
 
 		try {
 			fixture = await createRowWithHistory( requestUtils );
-			const header = await openOldestRevision(
+			const header = await openEarlierRevision(
 				admin,
 				page,
 				fixture.row.id
@@ -690,21 +688,22 @@ test.describe( 'Visual revision history', () => {
 
 		try {
 			fixture = await createRowWithHistory( requestUtils );
-			// Strip the marker so the oldest revision reads like one stored
+			// Strip the marker so the earlier revision reads like one stored
 			// before metadata was revisioned.
 			const revisions = await requestUtils.rest( {
 				path: `/wp/v2/crtxt_documents/${ fixture.row.id }/revisions`,
 				params: { context: 'edit', _fields: 'id' },
 			} );
-			const oldestId = Math.min(
-				...revisions.map( ( revision ) => revision.id )
-			);
+			// Newest first: the current one, then the earlier one.
+			const earlierId = revisions
+				.map( ( revision ) => revision.id )
+				.sort( ( a, b ) => b - a )[ 1 ];
 			runWpCli( [
 				'eval',
-				`delete_metadata( 'post', ${ oldestId }, '_cortext_revision_meta' );`,
+				`delete_metadata( 'post', ${ earlierId }, '_cortext_revision_meta' );`,
 			] );
 
-			const header = await openOldestRevision(
+			const header = await openEarlierRevision(
 				admin,
 				page,
 				fixture.row.id
