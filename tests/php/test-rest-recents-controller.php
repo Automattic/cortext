@@ -112,6 +112,19 @@ final class Test_Rest_Recents_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_recents_carry_the_tables_they_show(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'projects', 'Projects' );
+		$page_id       = $this->create_page(
+			array( 'post_content' => '<!-- wp:cortext/data-view {"collectionId":' . $collection_id . '} /-->' )
+		);
+		$this->touch_recent( $page_id );
+
+		$recents = $this->get_recents()->get_data()['recents'];
+
+		$this->assertSame( array( array( 'collectionId' => $collection_id ) ), $recents[0]['tables'] );
+	}
+
 	public function test_recents_are_stored_per_user(): void {
 		$user_a = $this->create_user( 'administrator' );
 		$user_b = $this->create_user( 'administrator' );

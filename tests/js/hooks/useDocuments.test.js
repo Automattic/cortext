@@ -53,6 +53,18 @@ it( 'passes search and paging to the endpoint', async () => {
 	expect( call.path ).toContain( 'per_page=5' );
 } );
 
+it( 'asks for the tables each document shows when told to', async () => {
+	const { result } = renderHook( () =>
+		useDocuments( { search: 'books', includeTables: true } )
+	);
+
+	await waitFor( () => expect( result.current.hasResolved ).toBe( true ) );
+
+	expect( apiFetch.mock.calls[ 0 ][ 0 ].path ).toContain(
+		'include_tables=1'
+	);
+} );
+
 it( 'refetches when the search term changes', async () => {
 	apiFetch.mockResolvedValue( { documents: [], total: 0 } );
 

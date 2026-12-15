@@ -18,7 +18,6 @@ jest.mock( '@wordpress/core-data', () => ( {
 const mockRegistry = {
 	select: () => ( {
 		hasEntityRecord: ( ...args ) => mockHasEntityRecord( ...args ),
-		getEntityRecord: ( ...args ) => mockDocumentRecord( ...args ).record,
 	} ),
 	resolveSelect: () => ( {
 		getEntityRecords: ( ...args ) => mockGetEntityRecords( ...args ),
@@ -99,6 +98,7 @@ jest.mock( '../../../src/components/CommandPalettePreviewData', () => ( {
 
 const mockPreloadPreviewRows = jest.fn();
 jest.mock( '../../../src/hooks/usePreviewRows', () => ( {
+	FETCH_DELAY_MS: 80,
 	preloadPreviewRows: ( args ) => mockPreloadPreviewRows( args ),
 } ) );
 
@@ -232,18 +232,16 @@ describe( 'previewSegments', () => {
 } );
 
 describe( 'previewRowsRequests', () => {
-	it( "asks for a row's properties and the tables in its content", () => {
-		mockParse.mockReturnValue( [
-			block( 'core/paragraph' ),
-			table( 77 ),
-			table( 9 ),
-		] );
-
+	it( "asks for a row's properties and the tables the list says it shows", () => {
 		expect(
-			previewRowsRequests(
-				{ id: 77, collection: { id: 4 } },
-				'<!-- content -->'
-			)
+			previewRowsRequests( {
+				id: 77,
+				collection: { id: 4 },
+				tables: [
+					{ collectionId: 77 },
+					{ collectionId: 9, view: { type: 'board' } },
+				],
+			} )
 		).toEqual( [
 			{ properties: [ 4, 77 ] },
 			{ table: 77, view: null },
@@ -251,11 +249,8 @@ describe( 'previewRowsRequests', () => {
 		] );
 	} );
 
-	it( 'asks only for properties while the content is not in', () => {
-		expect(
-			previewRowsRequests( { id: 77, collection: { id: 4 } }, null )
-		).toEqual( [ { properties: [ 4, 77 ] } ] );
-		expect( previewRowsRequests( { id: 42 }, null ) ).toEqual( [] );
+	it( 'asks for nothing for a page without tables', () => {
+		expect( previewRowsRequests( { id: 42 } ) ).toEqual( [] );
 	} );
 } );
 
@@ -413,6 +408,57 @@ describe( 'CommandPalettePreview', () => {
 		expect( mockPreloadPreviewRows ).toHaveBeenCalledWith( {
 			properties: [ 9, 77 ],
 		} );
+	} );
+
+	it( "asks for the highlighted result's tables without waiting for its content", async () => {
+		await renderPreview( {
+			...PAGE_DOC,
+			tables: [ { collectionId: 42 } ],
+		} );
+		expect( mockPreloadPreviewRows ).not.toHaveBeenCalled();
+
+		act( () => {
+			jest.advanceTimersByTime( 80 );
+		} );
+		expect( mockPreloadPreviewRows ).toHaveBeenCalledWith( {
+			table: 42,
+			view: null,
+		} );
+	} );
+
+	it( 'asks for nothing ahead while the highlight keeps moving', async () => {
+		const row = ( id ) => ( {
+			id,
+			title: `Row ${ id }`,
+			path: `row-${ id }`,
+			collection: { id: 9, title: 'Projects', path: 'projects-9' },
+		} );
+		const documents = [ row( 1 ), row( 2 ), row( 3 ), row( 4 ) ];
+
+		const { rerender } = await renderPreview( documents[ 0 ], documents );
+		for ( const doc of documents.slice( 1, 3 ) ) {
+			act( () => {
+				jest.advanceTimersByTime( 50 );
+			} );
+			await act( async () => {
+				rerender(
+					<CommandPalettePreview
+						doc={ doc }
+						documents={ documents }
+					/>
+				);
+			} );
+		}
+		act( () => {
+			jest.advanceTimersByTime( 300 );
+		} );
+
+		// Only the highlighted row's properties, and the next one's from
+		// where the highlight stopped.
+		const asked = mockPreloadPreviewRows.mock.calls.map(
+			( [ args ] ) => args.properties[ 1 ]
+		);
+		expect( asked ).toEqual( [ 3, 4 ] );
 	} );
 
 	it( 'asks for nothing ahead from the last result', async () => {

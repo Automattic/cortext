@@ -27,6 +27,7 @@ import apiFetch from '@wordpress/api-fetch';
  * @property {string}                    [excerpt]    Short plain-text excerpt.
  * @property {string}                    [icon]       Icon JSON blob (pages only).
  * @property {CortextDocumentCollection} [collection] Most specific live collection the user can read (rows only; absent when none is readable).
+ * @property {Object[]}                  [tables]     Up to two tables the document shows at its top level, each with its `collectionId` and, for another collection's table, the views its block keeps (with `includeTables` only).
  */
 
 const DEFAULT_PER_PAGE = 20;
@@ -39,11 +40,13 @@ function readNumber( value, fallback ) {
 /**
  * Fetches Cortext documents from the shared document endpoint.
  *
- * @param {Object} [options]
- * @param {string} [options.search]  Free-text search string.
- * @param {string} [options.status]  Lifecycle status filter.
- * @param {number} [options.page]    1-based page number.
- * @param {number} [options.perPage] Page size, clamped server-side to 100.
+ * @param {Object}  [options]
+ * @param {string}  [options.search]        Free-text search string.
+ * @param {string}  [options.status]        Lifecycle status filter.
+ * @param {number}  [options.page]          1-based page number.
+ * @param {number}  [options.perPage]       Page size, clamped server-side to 100.
+ * @param {boolean} [options.includeTables] Include the tables each document
+ *                                          shows, for previews.
  *
  * @return {{
  *   documents: CortextDocument[],
@@ -60,6 +63,7 @@ export default function useDocuments( options = {} ) {
 		status = '',
 		page = 1,
 		perPage = DEFAULT_PER_PAGE,
+		includeTables = false,
 	} = options;
 
 	const [ state, setState ] = useState( {
@@ -90,9 +94,12 @@ export default function useDocuments( options = {} ) {
 		if ( perPage !== DEFAULT_PER_PAGE ) {
 			params.set( 'per_page', String( perPage ) );
 		}
+		if ( includeTables ) {
+			params.set( 'include_tables', '1' );
+		}
 		const qs = params.toString();
 		return qs ? `?${ qs }` : '';
-	}, [ search, status, page, perPage ] );
+	}, [ search, status, page, perPage, includeTables ] );
 
 	useEffect( () => {
 		const requestId = ++requestIdRef.current;
