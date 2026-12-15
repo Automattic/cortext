@@ -7,7 +7,7 @@
  * `invalidateResolution` deep-match on these args, so the shape must stay
  * stable.
  */
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
@@ -56,6 +56,7 @@ import {
 	useRevisionedProperties,
 	useRevisionControls,
 	useRevisions,
+	useSettledRevisions,
 } from '../../../src/hooks/useRevisions';
 import { revisionRecordQuery } from '../../../src/hooks/revisionProperties';
 
@@ -545,5 +546,32 @@ describe( 'useRevisionControls', () => {
 		expect(
 			notices.createSuccessNotice.mock.calls[ 0 ][ 1 ].actions
 		).toEqual( [] );
+	} );
+} );
+
+describe( 'useSettledRevisions', () => {
+	it( 'brings the latest version up to date as History opens, and reloads the list when one was saved', async () => {
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEntityRecord: () => ( { modified: '2026-12-15T22:00:00' } ),
+			} ) )
+		);
+		const invalidateResolutionForStoreSelector = jest.fn();
+		useDispatch.mockReturnValue( { invalidateResolutionForStoreSelector } );
+		apiFetch.mockResolvedValue( { saved: true } );
+
+		const { result } = renderHook( () =>
+			useSettledRevisions( 'crtxt_document', 7 )
+		);
+
+		expect( result.current ).toBe( false );
+		await waitFor( () => expect( result.current ).toBe( true ) );
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/7/settle-revisions',
+			method: 'POST',
+		} );
+		expect( invalidateResolutionForStoreSelector ).toHaveBeenCalledWith(
+			'getRevisions'
+		);
 	} );
 } );

@@ -59,6 +59,46 @@ final class RestoreRevisionController {
 				),
 			)
 		);
+		// History asks for this as it opens and after each save while open,
+		// so the version it marks Current matches the document.
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/(?P<id>\d+)/settle-revisions',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'settle' ),
+					'permission_callback' => array( $this, 'can_settle' ),
+					'args'                => array(
+						'id' => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+					),
+				),
+			)
+		);
+	}
+
+	public function can_settle( WP_REST_Request $request ): bool|WP_Error {
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post instanceof WP_Post || ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return current_user_can( 'edit_post', $id );
+	}
+
+	public function settle( WP_REST_Request $request ): WP_REST_Response {
+		return new WP_REST_Response(
+			array( 'saved' => RevisionThrottle::settle( (int) $request->get_param( 'id' ) ) )
+		);
 	}
 
 	public function can_restore( WP_REST_Request $request ): bool|WP_Error {

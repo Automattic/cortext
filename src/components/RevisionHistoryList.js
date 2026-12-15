@@ -7,7 +7,11 @@ import { chevronDown, chevronUp } from '@wordpress/icons';
 import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import Chip from './fields/Chip';
 import RevisionChanges from './RevisionChanges';
-import { useRevisionAuthor, useRevisions } from '../hooks/useRevisions';
+import {
+	useRevisionAuthor,
+	useRevisions,
+	useSettledRevisions,
+} from '../hooks/useRevisions';
 import {
 	fullRevisionDate,
 	revisionDay,
@@ -159,6 +163,9 @@ export function RevisionHistoryList( {
 		postType,
 		postId
 	);
+	// Until the latest version matches the document, the list waits, so no
+	// one opens a version that is about to be replaced.
+	const hasSettled = useSettledRevisions( postType, postId );
 
 	const editedInfo = useDocumentEditedInfo( postId );
 	// Whether the open version lists what it changed. It stays as set while
@@ -179,14 +186,14 @@ export function RevisionHistoryList( {
 	if ( hasResolved ) {
 		loadedPostIdRef.current = postId;
 	}
-	const hasLoaded = loadedPostIdRef.current === postId;
+	const hasLoaded = loadedPostIdRef.current === postId && hasSettled;
 	const isEmpty = hasLoaded && ! error && data.length === 0;
 	const isFirstLoad =
-		isLoading && ! hasResolved && loadedPostIdRef.current !== postId;
+		! hasSettled ||
+		( isLoading && ! hasResolved && loadedPostIdRef.current !== postId );
 
-	// The latest version always matches the document: saves within 10 minutes
-	// of it update it rather than add one.
-	const rows = data.map( ( revision, index ) => {
+	// The latest version matches the document, so it is the current one.
+	const rows = ( hasSettled ? data : [] ).map( ( revision, index ) => {
 		const id = revisionId( revision, revisionKey );
 		const isSelected = id === currentRevisionId;
 		// The Created chip already says what the first version is; there's

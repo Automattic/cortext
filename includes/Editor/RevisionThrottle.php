@@ -12,14 +12,16 @@ namespace Cortext\Editor;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentLastEditor;
 use WP_Post;
 use WP_REST_Request;
 use stdClass;
 
 /**
- * Keeps one revision per document every 10 minutes while someone edits: a
- * save inside that window replaces the latest revision instead of adding one,
- * so the latest revision always matches the document, as WordPress expects.
+ * Keeps one revision per document every 10 minutes while someone edits: saves
+ * inside that window add none, so they stay as cheap as before. History calls
+ * settle() to bring the latest revision up to date with the document, so the
+ * one it marks Current matches it, as WordPress expects.
  */
 final class RevisionThrottle {
 
@@ -62,6 +64,14 @@ final class RevisionThrottle {
 	 */
 	private static array $replacing = array();
 
+	/**
+	 * Whether settle() is saving, so a revision in the window is replaced
+	 * rather than skipped.
+	 *
+	 * @var bool
+	 */
+	private static bool $settling = false;
+
 	public function register(): void {
 		add_filter( 'wp_save_post_revision_post_has_changed', array( $this, 'throttle_revision' ), 10, 3 );
 		add_filter( 'wp_revisions_to_keep', array( $this, 'cap_revisions' ), 10, 2 );
@@ -76,7 +86,7 @@ final class RevisionThrottle {
 	 * Saves a document made in the app as its first version right away, with
 	 * the properties it was made with, so History has it before any edit.
 	 * WordPress saves no revision when a post is created. Like any version,
-	 * it takes in its maker's edits for the next 10 minutes.
+	 * settle() updates it with its maker's edits for the next 10 minutes.
 	 *
 	 * @param WP_Post         $post     Document just saved.
 	 * @param WP_REST_Request $request  The request that saved it.
@@ -160,9 +170,32 @@ final class RevisionThrottle {
 	}
 
 	/**
-	 * Lets a changed document save a revision, and decides whether it replaces
-	 * the latest one: it does when that one started less than 10 minutes ago,
-	 * was saved by the same person, and isn't kept.
+	 * Brings the latest revision of a document up to date with it: replaces
+	 * that revision when it still takes in edits, or saves a new one. Costs a
+	 * revision save only when the document changed since.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return bool Whether a revision was saved.
+	 */
+	public static function settle( int $post_id ): bool {
+		// The revision is credited to who last edited the document, which
+		// may be someone else than who opened History.
+		$user_id = get_current_user_id();
+		wp_set_current_user( self::last_editor( $post_id ) );
+		self::$settling = true;
+		try {
+			return (bool) wp_save_post_revision( $post_id );
+		} finally {
+			self::$settling = false;
+			wp_set_current_user( $user_id );
+		}
+	}
+
+	/**
+	 * Decides what a save does with revisions. Inside 10 minutes of the
+	 * latest one, by the same person, and when that one isn't kept, a save
+	 * adds none, and settle() replaces it instead. Otherwise a changed
+	 * document gets a new revision.
 	 *
 	 * @param bool    $post_has_changed Whether WordPress detected content changes.
 	 * @param WP_Post $last_revision    The most recent prior revision.
@@ -186,20 +219,34 @@ final class RevisionThrottle {
 
 		$started = strtotime( $last_revision->post_date_gmt . ' UTC' );
 		if (
-			false !== $started &&
-			( time() - $started ) < self::MIN_INTERVAL_SECONDS &&
-			get_current_user_id() === (int) $last_revision->post_author &&
-			! get_post_meta( $last_revision->ID, self::KEPT_META, true )
+			false === $started ||
+			( time() - $started ) >= self::MIN_INTERVAL_SECONDS ||
+			self::last_editor( $post->ID ) !== (int) $last_revision->post_author ||
+			get_post_meta( $last_revision->ID, self::KEPT_META, true )
 		) {
-			self::$replacing[ $post->ID ] = $last_revision;
+			return true;
 		}
-
+		if ( ! self::$settling ) {
+			return false;
+		}
+		self::$replacing[ $post->ID ] = $last_revision;
 		return true;
 	}
 
 	/**
+	 * Who last edited a document.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	private static function last_editor( int $post_id ): int {
+		$editor = (int) get_post_meta( $post_id, DocumentLastEditor::META_KEY, true );
+		return $editor > 0 ? $editor : get_current_user_id();
+	}
+
+	/**
 	 * A revision that replaces another keeps its start, so the 10 minutes run
-	 * from the first save in them, and History knows the one saved at creation.
+	 * from the first save in them, and History knows the one saved at
+	 * creation.
 	 *
 	 * @param array $data Post data about to be inserted.
 	 * @return array

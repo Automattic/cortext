@@ -7,6 +7,7 @@ const mockSelectRevision = jest.fn();
 const mockUseRevisionControls = jest.fn();
 const mockUseRevisions = jest.fn();
 let mockEditedInfo = null;
+let mockHasSettled = true;
 
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
@@ -73,6 +74,7 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	} ),
 	useRevisionControls: ( ...args ) => mockUseRevisionControls( ...args ),
 	useRevisions: ( ...args ) => mockUseRevisions( ...args ),
+	useSettledRevisions: () => mockHasSettled,
 } ) );
 
 import { RevisionHistoryList } from '../../../src/components/RevisionHistoryList';
@@ -87,6 +89,7 @@ function revision( id, date, author, modified = date ) {
 }
 
 function setDefaults( overrides = {} ) {
+	mockHasSettled = true;
 	mockEditedInfo = {
 		edited: { by: 'Ada', iso: '2026-07-14T11:55:00.000Z' },
 		created: {
@@ -161,6 +164,15 @@ describe( 'RevisionHistoryList', () => {
 		rerender( <HistoryList /> );
 
 		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'waits for the latest version to match the document before listing any', () => {
+		mockHasSettled = false;
+
+		render( <HistoryList /> );
+
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Current' ) ).toBeNull();
 	} );
 
 	it( 'shows a spinner while the first list loads', () => {

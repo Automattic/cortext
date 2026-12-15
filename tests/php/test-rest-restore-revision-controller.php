@@ -275,6 +275,25 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
+	public function test_settling_saves_the_document_as_its_latest_revision_for_editors_only(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$page_id = $this->create_page( array( 'post_content' => 'Settled body' ) );
+		$settle  = static fn() => rest_do_request(
+			new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $page_id . '/settle-revisions' )
+		);
+
+		$response = $settle();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $response->get_data()['saved'] );
+		$revisions = array_values( wp_get_post_revisions( $page_id ) );
+		$this->assertCount( 1, $revisions );
+		$this->assertSame( 'Settled body', $revisions[0]->post_content );
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$this->assertSame( 403, $settle()->get_status() );
+	}
+
 	public function test_rejects_restore_when_another_user_holds_post_lock(): void {
 		require_once ABSPATH . 'wp-admin/includes/post.php';
 

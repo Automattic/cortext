@@ -6,7 +6,13 @@ import {
 	useSelect,
 } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useCallback, useMemo, useRef, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
@@ -297,6 +303,61 @@ function registerRevisionSelectors() {
 }
 
 registerRevisionSelectors();
+
+/**
+ * Brings a document's latest version up to date with it while History is
+ * open: as it opens and after each save. Saves within 10 minutes of the
+ * latest version add none, so without this the one marked Current could
+ * trail the document.
+ *
+ * @param {string} postType Document post type.
+ * @param {number} postId   Document ID.
+ * @return {boolean} Whether the document's versions were brought up to date
+ *                   since History opened on it.
+ */
+export function useSettledRevisions( postType, postId ) {
+	const modified = useSelect(
+		( select ) =>
+			postId
+				? select( coreStore ).getEntityRecord(
+						'postType',
+						postType,
+						postId
+				  )?.modified
+				: undefined,
+		[ postType, postId ]
+	);
+	const { invalidateResolutionForStoreSelector } = useDispatch( coreStore );
+	const [ settledPostId, setSettledPostId ] = useState( null );
+
+	useEffect( () => {
+		if ( ! postId || ! modified ) {
+			return;
+		}
+		let isCurrent = true;
+		apiFetch( {
+			path: `/cortext/v1/documents/${ postId }/settle-revisions`,
+			method: 'POST',
+		} )
+			.then( ( response ) => {
+				if ( response?.saved ) {
+					invalidateResolutionForStoreSelector( 'getRevisions' );
+				}
+			} )
+			// Someone who can't edit the document reads its versions as they are.
+			.catch( () => {} )
+			.finally( () => {
+				if ( isCurrent ) {
+					setSettledPostId( postId );
+				}
+			} );
+		return () => {
+			isCurrent = false;
+		};
+	}, [ invalidateResolutionForStoreSelector, modified, postId ] );
+
+	return settledPostId === postId;
+}
 
 export function useRevisions( postType, postId ) {
 	const revisionState = useSelect(

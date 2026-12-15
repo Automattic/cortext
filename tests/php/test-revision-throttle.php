@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Editor\RevisionThrottle;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentLastEditor;
 use WorDBless\BaseTestCase;
 use WP_Post;
 use WP_REST_Request;
@@ -159,18 +160,43 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertFalse( $throttle->throttle_revision( false, $this->make_revision( 601 ), $post ) );
 	}
 
-	public function test_a_save_within_ten_minutes_replaces_the_latest_revision_and_keeps_its_start(): void {
+	public function test_a_save_within_ten_minutes_adds_no_revision(): void {
+		$document = $this->create_document();
+		$first    = $this->save_revision( $document, 'Second draft' );
+
+		$this->assertSame( $first, $this->save_revision( $document, 'Third draft' ) );
+		$this->assertCount( 1, wp_get_post_revisions( $document ) );
+		$this->assertSame( 'Second draft', get_post( $first )->post_content );
+	}
+
+	public function test_settling_replaces_the_latest_revision_with_the_document_and_keeps_its_start(): void {
 		$document = $this->create_document();
 		$first    = $this->save_revision( $document, 'Second draft' );
 		$start    = get_post( $first )->post_date_gmt;
+		$this->save_revision( $document, 'Third draft' );
 
-		$second = $this->save_revision( $document, 'Third draft' );
+		$this->assertTrue( RevisionThrottle::settle( $document ) );
 
-		$revisions = wp_get_post_revisions( $document );
-		$this->assertSame( array( $second ), array_keys( $revisions ) );
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 1, $revisions );
 		$this->assertNull( get_post( $first ) );
-		$this->assertStringContainsString( 'Third draft', $revisions[ $second ]->post_content );
-		$this->assertSame( $start, $revisions[ $second ]->post_date_gmt );
+		$this->assertSame( 'Third draft', $revisions[0]->post_content );
+		$this->assertSame( $start, $revisions[0]->post_date_gmt );
+	}
+
+	public function test_settling_credits_the_revision_to_who_last_edited(): void {
+		$document = $this->create_document();
+		$editor   = get_current_user_id();
+		$this->save_revision( $document, 'Second draft' );
+		update_post_meta( $document, DocumentLastEditor::META_KEY, $editor );
+		$this->save_revision( $document, 'Third draft' );
+		wp_set_current_user( $this->create_editor() );
+
+		RevisionThrottle::settle( $document );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 1, $revisions );
+		$this->assertSame( $editor, (int) $revisions[0]->post_author );
 	}
 
 	public function test_a_save_after_ten_minutes_adds_a_revision(): void {
@@ -200,13 +226,17 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		);
 		$this->assertSame( '1', (string) get_post_meta( $kept, RevisionThrottle::KEPT_META, true ) );
 
-		$next  = $this->save_revision( $document, 'Edited after the restore' );
-		$later = $this->save_revision( $document, 'Edited again' );
+		$next = $this->save_revision( $document, 'Edited after the restore' );
+		$this->save_revision( $document, 'Edited again' );
+		RevisionThrottle::settle( $document );
 
-		// The kept one stays; the save after it starts a revision the next
-		// one replaces.
-		$this->assertSame( array( $later, $kept ), array_keys( wp_get_post_revisions( $document ) ) );
-		$this->assertNull( get_post( $next ) );
+		// The kept one stays; the save after it starts a revision that
+		// settling replaces.
+		$revisions = wp_get_post_revisions( $document );
+		$later     = (int) array_key_first( $revisions );
+		$this->assertSame( array( $later, $kept ), array_keys( $revisions ) );
+		$this->assertNotSame( $next, $later );
+		$this->assertSame( 'Edited again', $revisions[ $later ]->post_content );
 		$this->assertSame( '', get_post_meta( $later, RevisionThrottle::KEPT_META, true ) );
 	}
 
@@ -221,8 +251,9 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertSame( 'First draft', $revisions[1]->post_content );
 		$this->assertSame( '1', (string) get_post_meta( $revisions[1]->ID, RevisionThrottle::KEPT_META, true ) );
 
-		// Later saves update the latest version and leave that one be.
+		// Later saves go into the latest version and leave that one be.
 		$this->save_in_editor( $document, 'Third draft' );
+		RevisionThrottle::settle( $document );
 
 		$revisions = array_values( wp_get_post_revisions( $document ) );
 		$this->assertCount( 2, $revisions );
@@ -244,8 +275,10 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertCount( 1, $revisions );
 		$this->assertSame( 'First draft', $revisions[0]->post_content );
 
-		// Editing it right away updates that version rather than adding one.
+		// Editing it right away goes into that version rather than a new one.
 		$this->save_in_editor( $document, 'Second draft' );
+		$this->assertCount( 1, wp_get_post_revisions( $document ) );
+		RevisionThrottle::settle( $document );
 
 		$revisions = array_values( wp_get_post_revisions( $document ) );
 		$this->assertCount( 1, $revisions );
