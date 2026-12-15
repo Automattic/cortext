@@ -18,6 +18,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Template;
+use Cortext\Rest\RestoreRevisionController;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -1066,9 +1067,9 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			),
 			array( 'Connect catalog records' )
 		);
-		$task  = $this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Connect catalog records' );
-		$notes = 'Keep books, albums, projects, and people linked in a way someone can follow.';
-		$keys  = array(
+		$task     = $this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Connect catalog records' );
+		$notes    = 'Keep books, albums, projects, and people linked in a way someone can follow.';
+		$keys     = array(
 			'status' => 'field-' . $this->field_id_by_title( $tasks_id, 'Status' ),
 			'effort' => 'field-' . $this->field_id_by_title( $tasks_id, 'Effort' ),
 			'notes'  => 'field-' . $this->field_id_by_title( $tasks_id, 'Notes' ),
@@ -1086,25 +1087,30 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->invoke_seeder_method( 'seed_history_examples', array( 'tasks' => $tasks_id ) );
 
-		$revisions = wp_get_post_revisions( $task );
-		$this->assertCount( $before + 3, $revisions );
+		$revisions = wp_get_post_revisions( $task, array( 'order' => 'ASC' ) );
+		$this->assertCount( $before + 4, $revisions );
 		$first = array_values(
 			array_filter(
 				$revisions,
 				static fn( $revision ) => str_contains( $revision->post_content, 'authors and artists' )
 			)
 		);
-		$this->assertCount( 1, $first );
+		// The first version, and the one restored from it.
+		$this->assertCount( 2, $first );
 		// An earlier version keeps the values it had. Its date moves back with
 		// a direct query, which WorDBless has no database to run.
 		$this->assertSame( 'Todo', get_post_meta( $first[0]->ID, $keys['status'], true ) );
+		// The restore is marked the way a real one is.
+		$this->assertSame( $first[0]->ID, (int) get_post_meta( $first[1]->ID, RestoreRevisionController::RESTORED_FROM_META, true ) );
+		$seeded = array_slice( array_values( $revisions ), $before );
+		$this->assertSame( 1, (int) get_post_meta( $seeded[1]->ID, RestoreRevisionController::BEFORE_RESTORE_META, true ) );
 		// The task itself ends as it was.
 		$this->assertSame( 'Doing', get_post_meta( $task, $keys['status'], true ) );
 		$this->assertSame( $notes, get_post_meta( $task, $keys['notes'], true ) );
 		$this->assertStringContainsString( $notes, get_post_field( 'post_content', $task ) );
 
 		$this->invoke_seeder_method( 'seed_history_examples', array( 'tasks' => $tasks_id ) );
-		$this->assertCount( $before + 3, wp_get_post_revisions( $task ) );
+		$this->assertCount( $before + 4, wp_get_post_revisions( $task ) );
 	}
 
 	public function test_seed_field_defaults_leaves_a_removed_default_alone(): void {

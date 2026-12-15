@@ -36,6 +36,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template;
 use Cortext\Relations;
+use Cortext\Rest\RestoreRevisionController;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
@@ -6675,7 +6676,8 @@ final class SeedDummyCollections {
 
 	/**
 	 * Gives one task a few earlier versions, so History has something to show:
-	 * its status, effort, notes and text change over the past days.
+	 * its status, effort, notes and text change over the past days, and one
+	 * day it was restored to its first version.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
@@ -6714,15 +6716,26 @@ final class SeedDummyCollections {
 			'content' => str_replace( $current['notes'], $notes, $content ),
 			'days'    => $days,
 		);
+		$first    = $earlier( 'Link books and albums to their authors and artists.', 'Todo', 3, 5 );
 		$versions = array(
-			$earlier( 'Link books and albums to their authors and artists.', 'Todo', 3, 5 ),
+			$first,
 			$earlier( 'Link books, albums, and projects to the people behind them.', 'Doing', 5, 2 ),
+			// Restored from the first version, as RestoreRevisionController
+			// marks it.
+			array_merge(
+				$first,
+				array(
+					'days'     => 1,
+					'restores' => 0,
+				)
+			),
 			$current,
 		);
 
 		global $wpdb;
 		$known = wp_get_post_revisions( $task_id, array( 'fields' => 'ids' ) );
-		foreach ( $versions as $version ) {
+		$saved = array();
+		foreach ( $versions as $index => $version ) {
 			foreach ( $keys as $name => $key ) {
 				update_post_meta( $task_id, $key, $version[ $name ] );
 			}
@@ -6742,6 +6755,12 @@ final class SeedDummyCollections {
 			$added  = array_diff( $ids, $known );
 			$known  = $ids;
 			$latest = $added ? max( $added ) : 0;
+
+			$saved[ $index ] = $latest;
+			if ( $latest && isset( $version['restores'] ) ) {
+				update_metadata( 'post', $latest, RestoreRevisionController::RESTORED_FROM_META, $saved[ $version['restores'] ] );
+				update_metadata( 'post', $saved[ $index - 1 ], RestoreRevisionController::BEFORE_RESTORE_META, 1 );
+			}
 			if ( $latest && $version['days'] > 0 ) {
 				$date = gmdate( 'Y-m-d H:i:s', time() - $version['days'] * DAY_IN_SECONDS );
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Backdates a seeded revision; no API sets a revision's date.
