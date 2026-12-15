@@ -443,28 +443,29 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 
 		const promise = fetchBranchPage( key, page )
 			.then( ( result ) => {
-				let nextBranch;
-				setBranches( ( previous ) => {
-					const previousBranch = previous.get( key ) ?? EMPTY_BRANCH;
-					nextBranch = {
-						records: append
-							? mergeRecords(
-									previousBranch.records,
-									result.records
-							  )
-							: result.records,
-						page,
-						total: result.total,
-						totalPages: result.totalPages,
-						isLoading: false,
-						hasResolved: true,
-						error: null,
-					};
-					const next = new Map( previous );
-					next.set( key, nextBranch );
-					branchesRef.current = next;
-					return next;
-				} );
+				const previousBranch =
+					branchesRef.current.get( key ) ?? EMPTY_BRANCH;
+				const nextBranch = {
+					records: append
+						? mergeRecords( previousBranch.records, result.records )
+						: result.records,
+					page,
+					total: result.total,
+					totalPages: result.totalPages,
+					isLoading: false,
+					hasResolved: true,
+					error: null,
+				};
+				// The ref takes the branch now, not when React gets to the
+				// update: what runs next (reopening saved branches, say)
+				// reads it, and would ask for it again.
+				branchesRef.current = new Map( branchesRef.current ).set(
+					key,
+					nextBranch
+				);
+				setBranches( ( previous ) =>
+					new Map( previous ).set( key, nextBranch )
+				);
 				return nextBranch;
 			} )
 			.catch( ( error ) => {
@@ -701,8 +702,13 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 	useEffect( () => {
 		let cancelled = false;
 		setIsResolvingPreferences( true );
-		apiFetch( { path: SIDEBAR_TREE_PREFERENCES_PATH } )
-			.then( ( response ) => {
+		// After the root branch, so reopening finds the top-level records
+		// there instead of asking for each again.
+		Promise.all( [
+			apiFetch( { path: SIDEBAR_TREE_PREFERENCES_PATH } ),
+			loadBranch( ROOT_PARENT_ID ),
+		] )
+			.then( ( [ response ] ) => {
 				if ( cancelled ) {
 					return;
 				}

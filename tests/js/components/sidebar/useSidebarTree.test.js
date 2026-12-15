@@ -351,6 +351,47 @@ describe( 'useSidebarTree', () => {
 		expect( result.current.expandedIds.has( 1 ) ).toBe( true );
 	} );
 
+	it( 'reopens saved branches without asking for the root again', async () => {
+		mockTreeRequests( {
+			preferences: [ 1 ],
+			records: { 1: makeRecord( 1 ) },
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 1,
+					totalPages: 1,
+				},
+				'1:1': {
+					records: [ makeRecord( 2, 1, 'Child' ) ],
+					total: 1,
+					totalPages: 1,
+				},
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useSidebarTree( {
+				selectedId: null,
+				selectedCollectionId: null,
+			} )
+		);
+
+		await waitFor( () =>
+			expect( result.current.isResolvingPages ).toBe( false )
+		);
+		const paths = apiFetch.mock.calls.map( ( [ request ] ) =>
+			parsedPath( request.path )
+		);
+		expect(
+			paths.filter( ( url ) => url.searchParams.get( 'parent' ) === '0' )
+		).toHaveLength( 1 );
+		expect(
+			paths.filter( ( url ) =>
+				/^\/wp\/v2\/crtxt_documents\/\d+$/.test( url.pathname )
+			)
+		).toHaveLength( 0 );
+	} );
+
 	it( 'keeps resolving until the reopened branches are back', async () => {
 		mockTreeRequests( {
 			preferences: [ 1 ],
