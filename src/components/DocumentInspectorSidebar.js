@@ -61,7 +61,7 @@ import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
-import { RevisionHistoryList } from './RevisionHistoryPanel';
+import { RevisionHistoryList } from './RevisionHistoryList';
 import {
 	BLOCK_INSPECTOR,
 	DOCUMENT_INSPECTOR,

@@ -1,5 +1,5 @@
 /**
- * Tests for `src/components/RevisionHistoryPanel.js`.
+ * Tests for `src/components/RevisionHistoryList.js`.
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
@@ -84,7 +84,7 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	useRevisions: ( ...args ) => mockUseRevisions( ...args ),
 } ) );
 
-import { RevisionHistoryList } from '../../../src/components/RevisionHistoryPanel';
+import { RevisionHistoryList } from '../../../src/components/RevisionHistoryList';
 
 function revision( id, date, author ) {
 	return { id, date, author };

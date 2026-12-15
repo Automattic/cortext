@@ -171,7 +171,7 @@ jest.mock(
 	'../../../src/components/DocumentIdentityControls',
 	() => () => null
 );
-jest.mock( '../../../src/components/RevisionHistoryPanel', () => ( {
+jest.mock( '../../../src/components/RevisionHistoryList', () => ( {
 	RevisionHistoryList: () => <div data-testid="history-list" />,
 } ) );
 jest.mock( '../../../src/components/Skeleton', () => ( {

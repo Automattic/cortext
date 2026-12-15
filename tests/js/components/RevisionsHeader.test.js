@@ -14,7 +14,7 @@ const mockDisableComplementaryArea = jest.fn();
 let mockRestoreChanges = [];
 let mockActiveArea = 'cortext/revision-history';
 
-jest.mock( '../../../src/components/RevisionRestoreChanges', () => ( {
+jest.mock( '../../../src/components/useRestoreChanges', () => ( {
 	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {

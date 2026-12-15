@@ -1,5 +1,5 @@
 /**
- * Tests for `src/components/RevisionRestoreChanges.js`.
+ * Tests for `src/components/useRestoreChanges.js`.
  *
  * The hook compares the row's current values with the selected revision's,
  * which is what a restore overwrites. The Restore confirmation lists them.
@@ -56,7 +56,7 @@ jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 		mockUseDocumentPropertiesContext( ...args ),
 } ) );
 
-import { useRestoreChanges } from '../../../src/components/RevisionRestoreChanges';
+import { useRestoreChanges } from '../../../src/components/useRestoreChanges';
 import {
 	isBlank,
 	metaValues,
