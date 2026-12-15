@@ -1,3 +1,4 @@
+import { decodeEntities } from '@wordpress/html-entities';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
@@ -16,8 +17,10 @@ export function documentTitle( record ) {
 	if ( typeof title === 'string' ) {
 		return title.trim() || __( '(untitled)', 'cortext' );
 	}
+	// The rendered title comes through `the_title`, which turns quotes and
+	// "6x4" into entities.
 	return (
-		title?.rendered?.trim() ||
+		decodeEntities( title?.rendered ?? '' ).trim() ||
 		title?.raw?.trim() ||
 		__( '(untitled)', 'cortext' )
 	);

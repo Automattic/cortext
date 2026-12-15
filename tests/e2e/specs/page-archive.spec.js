@@ -10,7 +10,9 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
-const SUFFIX = Date.now().toString( 36 ).slice( -4 );
+const { uniqueSuffix } = require( '../utils' );
+
+const SUFFIX = uniqueSuffix();
 const PARENT_TITLE = `E2E Archive Parent ${ SUFFIX }`;
 const CHILD_TITLE = `E2E Archive Child ${ SUFFIX }`;
 const COLLECTION_TITLE = `E2E Archive Books ${ SUFFIX }`;
@@ -20,14 +22,14 @@ async function deleteIfCreated( requestUtils, path ) {
 	if ( ! path ) {
 		return;
 	}
-	try {
-		await requestUtils.rest( {
-			method: 'DELETE',
-			path,
-			params: { force: true },
-		} );
-	} catch {
-		// Best-effort cleanup; the test may have already deleted it.
+	// An archived document goes to Trash before it can be deleted. Left
+	// archived, it would fill the Archived view of the next run.
+	for ( const params of [ {}, { force: true } ] ) {
+		try {
+			await requestUtils.rest( { method: 'DELETE', path, params } );
+		} catch {
+			// Best-effort cleanup; the test may have already deleted it.
+		}
 	}
 }
 
