@@ -26,11 +26,13 @@ them (see "Published pages" below).
 
 The Appearance view takes over the sidebar, from Settings or from the
 color scheme menu in the sidebar footer. It isn't a route: the main area
-keeps showing the document you were on, as the preview, with a bar to
-switch to a sample document that has something of everything a palette
-or style touches (`src/components/appearance/SamplePage.js`), and to
-preview light or dark. When the scheme previewed isn't the one Cortext is
-in, the bar says so. Leaving puts back what's saved. The state they share
+keeps showing the document you were on, framed, as the preview. The bar
+over it (`AppearancePreview.js`) switches to a sample document that has
+something of everything a palette or style touches
+(`src/components/appearance/SamplePage.js`), says whose view it is ("You"
+or "Readers") in which style, and previews light or dark without
+changing the mode (`pickedScheme`; picking a mode drops it). On a
+published document it links to the page. Leaving puts back what's saved. The state they share
 lives in `src/theming/appearanceStore.js`, outside React, so the canvas
 and sample iframes can follow it.
 
@@ -45,18 +47,18 @@ differs from the closest look, that look shows "Customized", the changed
 rows a dot, and "Reset to …" puts its layers back. The look's family in
 another version or accent, as Cortext's Gray, is still the look. The
 Colors, Interface
-and Document style rows under the tiles open their screens. Admins also
-get "For everyone on this site": how published documents look.
+and Document style rows under the tiles open their screens. All of that
+is the You tab; the Readers tab is how published documents look (see
+"Published pages" below).
 
 The document style is saved with the rest of the person's appearance
 (`style` in `cortext_appearance`); until they pick one, it's Cortext,
 whatever published documents use. Since what you write in can differ from what
-readers see, the Document style screen names the published one, the
-preview bar has "As published" when published documents have the Cortext
-look, and a published document whose readers see another style says so
-over the canvas (`PublishedStyleNotice.js`), with a way to show it as
-published. "As published" changes the document only: the canvas and the
-sample document take the published style and palettes
+readers see, the Document style screen names the published one, and a
+published document whose readers see another style says so over the
+canvas (`PublishedStyleNotice.js`), with a way to show it as published.
+That, and Appearance's Readers tab, change the document only: the canvas
+and the sample document take the published style and palettes
 (`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
 Colors is one screen. A line says what's in use ("Cortext in light and
@@ -75,8 +77,8 @@ with only theirs, and using one turns Mix on.
 
 Whatever you rest on previews in the whole app (`peek.js`): a palette in
 the mode Cortext is in, one of its accents or versions, or the palette a
-sun or a moon would use on its side, with "Previewing dark while you
-choose" in the preview bar when that's the other side. It waits for the
+sun or a moon would use on its side, and the preview bar's light and
+dark switch shows that side when it's the other one. It waits for the
 pointer to rest (300 ms), previews at once with the focus, moves straight
 to the next thing without flashing back, and goes back to what's in use
 when you leave, whether you picked or not.
@@ -237,11 +239,19 @@ never stores) and on the collection's icon in the Traits view. It's changed from
 
 ## Published pages
 
-The Appearance view has a site-wide choice for published documents
-(`cortext_public_appearance`): look like Cortext (the default), with a
-document style (`cortext_document_style`) and a light and a dark palette,
-or like the rest of the site, in its WordPress theme, which the screen
-names and shows (`getCurrentTheme()`), since Cortext has no say in it. With Cortext,
+Appearance's Readers tab (`PublishedSection.js`) holds the site-wide
+choice for published documents (`cortext_public_appearance`): the Cortext
+look (the default), with a document style (`cortext_document_style`) and
+a light and a dark palette, or the rest of the site's WordPress theme,
+which Cortext has no say in. Admins pick the Cortext look as they pick
+theirs, by look, colors or document style, or copy their own with "Use
+mine"; palettes take any of a built-in palette's accents and versions
+(`SiteAppearance::sanitize_public()` checks them with `Themes::palette()`),
+and palettes of your own stay yours. Everyone else sees the same picture
+without the controls. Opening the tab switches the preview to readers'
+view; with the WordPress theme, it loads the page you're on itself, as
+WordPress shows it to you, published or not. The desktop app has no
+public pages, so it has no Readers tab, as it has no publish button. With Cortext,
 `includes/Theming/SiteAppearance.php` applies the same `CanvasStyles` as
 the canvas for that request, drops the stylesheets the theme enqueues from
 its own folder and the Customizer's additional CSS, and prints the site's

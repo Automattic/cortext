@@ -157,6 +157,54 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->assertSame( 'cortext', SiteAppearance::sanitize_style( 'gone' ) );
 	}
 
+	public function test_published_look_takes_an_accent_and_a_version_of_a_palette(): void {
+		$this->assertSame(
+			array(
+				'mode'  => 'cortext',
+				'light' => 'cortext-light--teal',
+				'dark'  => 'cortext-dark--teal--deep',
+			),
+			SiteAppearance::sanitize_public(
+				array(
+					'mode'  => 'cortext',
+					'light' => 'cortext-light--teal',
+					'dark'  => 'cortext-dark--teal--deep',
+				)
+			)
+		);
+
+		// An accent the palette doesn't have, or a dark variant for light,
+		// falls back to the default.
+		$this->assertSame(
+			array(
+				'mode'  => 'cortext',
+				'light' => 'cortext-light',
+				'dark'  => 'cortext-dark',
+			),
+			SiteAppearance::sanitize_public(
+				array(
+					'mode'  => 'cortext',
+					'light' => 'cortext-dark--teal',
+					'dark'  => 'cortext-dark--nope',
+				)
+			)
+		);
+
+		update_option(
+			SiteAppearance::PUBLIC_OPTION,
+			array(
+				'mode'  => 'cortext',
+				'light' => 'cortext-light--teal',
+				'dark'  => 'cortext-dark--teal--deep',
+			)
+		);
+		$css = $this->published_css();
+
+		// Readers get the accent in light and the deep background in dark.
+		$this->assertStringContainsString( '--cortext-accent:#0a8282', $css );
+		$this->assertMatchesRegularExpression( '/prefers-color-scheme: dark\)\{:root\{[^}]*--cortext-canvas-surface:#131416/', $css );
+	}
+
 	private function view( string $post_type ): void {
 		$post_id = wp_insert_post(
 			array(

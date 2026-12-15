@@ -4,11 +4,30 @@ import { check } from '@wordpress/icons';
 
 import VersionToggle from './VersionToggle';
 
-// The document style to write in, for each person: fonts and headings.
-// Readers see the one published documents use, which the notice names. A
-// style with versions, as Doodle's handwriting on titles only, offers them
-// under it once picked.
+// A style at a glance, for a row: "Aa" in its display font and weight.
+export function StyleVisual( { id } ) {
+	const style = ( window.cortextBootstrap?.styles ?? [] ).find(
+		( entry ) => entry.id === id
+	);
+	return (
+		<span
+			className="cortext-appearance__specimen"
+			style={ {
+				fontFamily: style?.fontDisplay,
+				fontWeight: style?.weight,
+			} }
+		>
+			Aa
+		</span>
+	);
+}
+
+// A document style: fonts and headings. Each person writes in their own;
+// readers see the one published documents use, which the notice names when
+// there's one. A style with versions, as Doodle's handwriting on titles
+// only, offers them under it once picked.
 export default function StyleSection( {
+	description = __( 'How documents read while you write.', 'cortext' ),
 	styles,
 	selected,
 	onPick,
@@ -20,9 +39,7 @@ export default function StyleSection( {
 			<legend className="screen-reader-text">
 				{ __( 'Document style', 'cortext' ) }
 			</legend>
-			<p className="cortext-appearance__description">
-				{ __( 'How documents read while you write.', 'cortext' ) }
-			</p>
+			<p className="cortext-appearance__description">{ description }</p>
 			<div className="cortext-appearance__options">
 				{ styles
 					.filter( ( style ) => ! style.base )
@@ -92,14 +109,16 @@ export default function StyleSection( {
 						);
 					} ) }
 			</div>
-			<Notice status="info" isDismissible={ false }>
-				{ readers }{ ' ' }
-				{ onChangeReaders ? (
-					<Button variant="link" onClick={ onChangeReaders }>
-						{ __( 'Change', 'cortext' ) }
-					</Button>
-				) : null }
-			</Notice>
+			{ readers ? (
+				<Notice status="info" isDismissible={ false }>
+					{ readers }{ ' ' }
+					{ onChangeReaders ? (
+						<Button variant="link" onClick={ onChangeReaders }>
+							{ __( 'Change', 'cortext' ) }
+						</Button>
+					) : null }
+				</Notice>
+			) : null }
 		</fieldset>
 	);
 }

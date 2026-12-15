@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from '@wordpress/element';
 import {
 	findPalette,
 	getAppearanceState,
+	updateAppearanceState,
 	useAppearanceState,
 } from '../theming/appearanceStore';
 import { hasPaletteCss, loadPaletteCss } from '../theming/paletteStyle';
@@ -27,8 +28,9 @@ function resolveScheme( preference ) {
 // that scheme's palette (a palette being edited wins), and the person's
 // document style and interface style.
 export function shownAppearance( appearance, resolved ) {
-	const { previewScheme, previewPalettes } = getAppearanceState();
-	const scheme = previewScheme ?? resolved;
+	const { previewScheme, pickedScheme, previewPalettes } =
+		getAppearanceState();
+	const scheme = previewScheme ?? pickedScheme ?? resolved;
 	return {
 		scheme,
 		palette:
@@ -212,9 +214,11 @@ export default function useAppearance() {
 		save( next ).catch( noop );
 	}, [] );
 
+	// A new mode shows at once, over the side the preview bar picked.
 	const setPreference = useCallback(
 		( value ) => {
 			if ( VALUES.includes( value ) ) {
+				updateAppearanceState( { pickedScheme: null } );
 				update( { ...appearance, colorScheme: value } );
 			}
 		},

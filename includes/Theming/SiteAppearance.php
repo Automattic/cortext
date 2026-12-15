@@ -47,7 +47,6 @@ final class SiteAppearance {
 			)
 		);
 
-		$palettes = array_keys( Themes::palettes() );
 		register_setting(
 			'cortext',
 			self::PUBLIC_OPTION,
@@ -64,14 +63,11 @@ final class SiteAppearance {
 								'type' => 'string',
 								'enum' => array( 'site', 'cortext' ),
 							),
-							'light' => array(
-								'type' => 'string',
-								'enum' => $palettes,
-							),
-							'dark'  => array(
-								'type' => 'string',
-								'enum' => $palettes,
-							),
+							// A palette or one of its variants, as
+							// `cortext-dark--teal`, which sanitize_public()
+							// checks.
+							'light' => array( 'type' => 'string' ),
+							'dark'  => array( 'type' => 'string' ),
 						),
 					),
 				),
@@ -90,17 +86,18 @@ final class SiteAppearance {
 
 	/**
 	 * The published look, with palettes that are gone or for the wrong
-	 * scheme replaced by the defaults.
+	 * scheme replaced by the defaults. Built-in palettes only, with any of
+	 * their accents and versions; palettes of your own stay yours.
 	 *
 	 * @param mixed $value Submitted value.
 	 * @return array{mode: string, light: string, dark: string}
 	 */
 	public static function sanitize_public( $value ): array {
-		$value    = is_array( $value ) ? $value : array();
-		$palettes = Themes::palettes();
-		$pick     = static function ( string $key, string $scheme, string $fallback ) use ( $value, $palettes ): string {
-			$id = $value[ $key ] ?? '';
-			return is_string( $id ) && isset( $palettes[ $id ] ) && $scheme === $palettes[ $id ]['scheme'] ? $id : $fallback;
+		$value = is_array( $value ) ? $value : array();
+		$pick  = static function ( string $key, string $scheme, string $fallback ) use ( $value ): string {
+			$id      = $value[ $key ] ?? '';
+			$palette = is_string( $id ) ? Themes::palette( $id ) : null;
+			return null !== $palette && $scheme === $palette['scheme'] ? $id : $fallback;
 		};
 		return array(
 			'mode'  => 'site' === ( $value['mode'] ?? '' ) ? 'site' : 'cortext',

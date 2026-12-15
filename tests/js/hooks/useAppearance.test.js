@@ -61,6 +61,7 @@ beforeEach( () => {
 	updateAppearanceState( {
 		palettes: PALETTES,
 		previewScheme: null,
+		pickedScheme: null,
 		previewPalettes: {},
 		paletteCss: {},
 		asPublished: false,
@@ -141,6 +142,25 @@ it( 'shows a previewed scheme without saving it', () => {
 	expect( html().cortextPalette ).toBe( 'cortext-dark' );
 	expect( result.current.preference ).toBe( 'light' );
 	expect( apiFetch ).not.toHaveBeenCalled();
+} );
+
+it( 'shows the side the preview bar picks until the mode changes', () => {
+	const { result } = renderHook( () => useAppearance() );
+
+	act( () => updateAppearanceState( { pickedScheme: 'dark' } ) );
+	expect( html().cortextScheme ).toBe( 'dark' );
+	expect( result.current.preference ).toBe( 'light' );
+
+	// A side someone works on wins over the picked one.
+	act( () => updateAppearanceState( { previewScheme: 'light' } ) );
+	expect( html().cortextScheme ).toBe( 'light' );
+	act( () => updateAppearanceState( { previewScheme: null } ) );
+	expect( html().cortextScheme ).toBe( 'dark' );
+
+	// Picking a mode shows it at once.
+	act( () => result.current.setPreference( 'light' ) );
+	expect( getAppearanceState().pickedScheme ).toBeNull();
+	expect( html().cortextScheme ).toBe( 'light' );
 } );
 
 it( 'ignores palettes and schemes it does not know', () => {
