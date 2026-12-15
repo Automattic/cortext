@@ -170,7 +170,9 @@ the editor adds after the title block (`src/blocks/dateline.js`) and
 published pages in the Cortext look add on the server
 (`SiteAppearance::add_dateline()`), in the site's date format; the other
 styles hide it. They reach the document's own paragraphs only,
-not those in groups, columns or collection views. Gazette uses all of them.
+not those in groups, columns or collection views. Gazette opens with a
+drop cap and sets its title over a rule; its Classic version also indents
+paragraphs.
 
 In collections, a style's `label-font` picks the font of row titles,
 chips, property values and a view's cells: the body font, or the display
@@ -212,8 +214,8 @@ base's block rules and still counts as the look's style; it's named
 `src/theming/looks.js`). Doodle's Titles version keeps Virgil for titles
 and quotes and sets the text in Inter Tight. Gazette's Classic version
 (`versionsLabel` "Headlines", default "Modern") sets the title in
-capitals over its rule and leaves the first line as it is, so the
-capitals don't pile up.
+capitals over its rule, indents paragraphs with no gap between them, and
+leaves the first line as it is, so the capitals don't pile up.
 
 ## Select chip colors
 

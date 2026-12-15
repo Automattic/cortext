@@ -536,9 +536,10 @@ final class Test_Theming_Themes extends BaseTestCase {
 		// first line in capitals.
 		$this->assertStringContainsString( $root . $first . '{display:flow-root}', $css );
 		$this->assertStringContainsString( $root . $first . '::first-line{text-transform:uppercase;', $css );
-		// Paragraphs indent instead of leaving a gap; the title sits over a rule.
-		$this->assertStringContainsString( $root . 'p:is(.is-root-container>*,.cortext-public-page__body>*)+p,', $css );
-		$this->assertStringContainsString( 'p:is(.is-root-container>*,.cortext-public-page__body>*)+p{margin-block-start:0;text-indent:1.2em}', $css );
+		// The title sits over a rule; paragraphs keep their gap, and only
+		// the classic version indents them instead.
+		$this->assertStringNotContainsString( $root . 'p:is(.is-root-container>*,.cortext-public-page__body>*)+p', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="gazette--classic"] .editor-styles-wrapper p:is(.is-root-container>*,.cortext-public-page__body>*)+p{margin-block-start:0;text-indent:1.2em}', $css );
 		$this->assertStringContainsString( $root . '.wp-block-post-title{padding-bottom:.25em;border-bottom:4px double', $css );
 		$this->assertStringContainsString( '--cortext-heading-leading:1.05;', $css );
 		// The document's date sits under the title; other styles hide it.

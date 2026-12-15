@@ -725,7 +725,7 @@ final class Themes {
 					'caption-style'    => 'label',
 					'dropcap-style'    => 'display',
 					'opening'          => 'lead-in',
-					'paragraph-style'  => 'indent',
+					'paragraph-style'  => 'gap',
 					'headline-style'   => 'rule',
 					'dateline'         => 'date',
 					'button-block'     => 'outline',
@@ -757,7 +757,8 @@ final class Themes {
 		);
 
 		// Gazette's classic headlines: the title in capitals, smaller, as
-		// an old front page sets them. The first line of text stays as it
+		// an old front page sets them, and paragraphs indented with no gap
+		// between them, as print does. The first line of text stays as it
 		// is, so the capitals don't pile up. A version of Gazette.
 		$styles['gazette']['versionsLabel']   = __( 'Headlines', 'cortext' );
 		$styles['gazette']['versionsDefault'] = __( 'Modern', 'cortext' );
@@ -769,8 +770,9 @@ final class Themes {
 			'tokens'      => array_merge(
 				$styles['gazette']['tokens'],
 				array(
-					'opening'        => 'drop-cap',
-					'headline-style' => 'rule-caps',
+					'opening'         => 'drop-cap',
+					'paragraph-style' => 'indent',
+					'headline-style'  => 'rule-caps',
 				)
 			),
 		);
