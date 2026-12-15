@@ -8,6 +8,9 @@ jest.mock( '@wordpress/block-editor', () => ( {
 		usePrivateStyleOverride: ( args ) => mockStyleOverride( args ),
 	},
 } ) );
+jest.mock( '@wordpress/components', () => ( {
+	VisuallyHidden: ( { children } ) => <div>{ children }</div>,
+} ) );
 jest.mock( '@wordpress/data', () => ( {
 	useSelect: ( callback ) => callback( () => mockEditor ),
 } ) );
@@ -47,6 +50,12 @@ describe( 'RevisionDiffStyles', () => {
 
 		act( () => jest.advanceTimersByTime( 50 ) );
 		expect( diffCss() ).toContain( '.is-revision-added' );
+		// Format changes use <mark>, which browsers paint yellow otherwise.
+		expect( diffCss() ).toContain( 'mark.revision-diff-format-changed' );
+		// The descriptions the diff marks point to, for screen readers.
+		expect(
+			document.getElementById( 'revision-diff-removed-desc' )
+		).toHaveTextContent( 'Removed' );
 	} );
 
 	it( 'highlights nothing when there is no revision before to compare', () => {
@@ -59,5 +68,8 @@ describe( 'RevisionDiffStyles', () => {
 		act( () => jest.advanceTimersByTime( 50 ) );
 
 		expect( diffCss() ).toBe( '' );
+		expect(
+			document.getElementById( 'revision-diff-removed-desc' )
+		).toBeNull();
 	} );
 } );

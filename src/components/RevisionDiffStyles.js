@@ -1,4 +1,5 @@
 import { privateApis as blockEditorPrivateApis } from '@wordpress/block-editor';
+import { VisuallyHidden } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { useEffect, useState } from '@wordpress/element';
@@ -72,6 +73,15 @@ const REVISION_DIFF_STYLES = `
 		background-color: ${ ADDED };
 		text-decoration: none;
 	}
+	/* Reset the browser's <mark> highlight, as core's canvas does, so only
+	   the wavy line marks a format change. */
+	mark.revision-diff-format-added,
+	mark.revision-diff-format-removed,
+	mark.revision-diff-format-changed {
+		background: transparent;
+		color: inherit;
+		padding: 0;
+	}
 	.revision-diff-format-added {
 		text-decoration: underline wavy ${ ADDED_LINE };
 		text-decoration-thickness: 2px;
@@ -86,36 +96,51 @@ const REVISION_DIFF_STYLES = `
 	}
 `;
 
+// Hidden descriptions the diff marks point to, as core's revisions canvas
+// renders them; a screen reader announces them with each mark.
+const DIFF_DESCRIPTION_IDS = {
+	removed: 'revision-diff-removed-desc',
+	added: 'revision-diff-added-desc',
+	formatAdded: 'revision-diff-format-added-desc',
+	formatRemoved: 'revision-diff-format-removed-desc',
+	formatChanged: 'revision-diff-format-changed-desc',
+};
+
 const DIFF_FORMAT_TYPES = [
 	{
 		name: 'revision/diff-removed',
 		title: __( 'Removed', 'cortext' ),
 		tagName: 'del',
 		className: 'revision-diff-removed',
+		description: DIFF_DESCRIPTION_IDS.removed,
 	},
 	{
 		name: 'revision/diff-added',
 		title: __( 'Added', 'cortext' ),
 		tagName: 'ins',
 		className: 'revision-diff-added',
+		description: DIFF_DESCRIPTION_IDS.added,
 	},
 	{
 		name: 'revision/diff-format-added',
 		title: __( 'Format added', 'cortext' ),
-		tagName: 'span',
+		tagName: 'mark',
 		className: 'revision-diff-format-added',
+		description: DIFF_DESCRIPTION_IDS.formatAdded,
 	},
 	{
 		name: 'revision/diff-format-removed',
 		title: __( 'Format removed', 'cortext' ),
-		tagName: 'span',
+		tagName: 'mark',
 		className: 'revision-diff-format-removed',
+		description: DIFF_DESCRIPTION_IDS.formatRemoved,
 	},
 	{
 		name: 'revision/diff-format-changed',
 		title: __( 'Format changed', 'cortext' ),
-		tagName: 'span',
+		tagName: 'mark',
 		className: 'revision-diff-format-changed',
+		description: DIFF_DESCRIPTION_IDS.formatChanged,
 	},
 ];
 
@@ -124,10 +149,10 @@ function registerDiffFormatTypes() {
 	if ( ! richText?.registerFormatType ) {
 		return;
 	}
-	DIFF_FORMAT_TYPES.forEach( ( formatType ) => {
+	DIFF_FORMAT_TYPES.forEach( ( { description, ...formatType } ) => {
 		richText.registerFormatType( formatType.name, {
 			...formatType,
-			attributes: { title: 'title' },
+			attributes: { 'aria-describedby': 'aria-describedby' },
 			edit: () => null,
 		} );
 	} );
@@ -199,5 +224,13 @@ export default function RevisionDiffStyles() {
 		__unstableType: 'svgs',
 	} );
 
-	return null;
+	return showDiff ? (
+		<VisuallyHidden>
+			{ DIFF_FORMAT_TYPES.map( ( { name, title, description } ) => (
+				<span key={ name } id={ description }>
+					{ title }
+				</span>
+			) ) }
+		</VisuallyHidden>
+	) : null;
 }

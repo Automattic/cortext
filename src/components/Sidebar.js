@@ -214,8 +214,8 @@ export default function Sidebar( {
 			invalidateResolution,
 			afterDocumentIdentityChange
 		);
-		// A restored revision can move a document between parents. Refresh every
-		// loaded lazy-tree branch so both its old and new locations stay accurate.
+		// A restored version can change the title and icon a document shows in
+		// the tree. Refresh every loaded lazy-tree branch so they stay accurate.
 		refreshLoadedBranches();
 	}, [ invalidateResolution, refreshLoadedBranches ] );
 	useDocumentRecordInvalidation( refreshDocumentLists );

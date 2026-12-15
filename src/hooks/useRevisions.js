@@ -120,7 +120,7 @@ function useRevisionRecord( { postId, postType, revisionId, revisionKey } ) {
 				'postType',
 				postType,
 				postId,
-				revisionQuery( revisionKey, 'desc' )
+				revisionQuery( revisionKey )
 			);
 			return (
 				revisions?.find(
@@ -157,17 +157,9 @@ export function useRevisionedDocumentIdentity( {
 			currentRevisionId,
 		revisionKey,
 	} );
-	const previousRevisionRecord = useRevisionRecord( {
-		postId,
-		postType,
-		revisionId:
-			revisionIdentifier( previousRevision, revisionKey ) ??
-			previousRevision?.id,
-		revisionKey,
-	} );
 	const effectiveCurrentRevision = currentRevisionRecord ?? currentRevision;
-	const effectivePreviousRevision =
-		previousRevisionRecord ?? previousRevision;
+	// The list already holds everything the previous revision is read for.
+	const effectivePreviousRevision = previousRevision;
 	const identityRevision =
 		isRevisionsMode && isShowingRevisionDiff
 			? revisionIdentityRecord(
@@ -242,12 +234,12 @@ export function useRevisionedProperties( { postId, postType } = {} ) {
 	}, [ isRevisionsMode, isShowingRevisionDiff, previousRevision, revision ] );
 }
 
-export function revisionQuery( revisionKey = 'id', order = 'desc' ) {
+export function revisionQuery( revisionKey = 'id' ) {
 	return {
 		per_page: -1,
 		context: 'edit',
 		orderby: 'date',
-		order,
+		order: 'desc',
 		_fields: [
 			...new Set( [ ...BASE_REVISION_FIELDS, revisionKey ] ),
 		].join(),
@@ -275,7 +267,7 @@ function getEditorRevisionRecord( select, state, order ) {
 		'postType',
 		postType,
 		postId,
-		revisionQuery( revisionKey, 'desc' )
+		revisionQuery( revisionKey )
 	);
 	if ( ! revisions ) {
 		return null;
@@ -323,7 +315,7 @@ function registerRevisionSelectors() {
 
 registerRevisionSelectors();
 
-export function useRevisions( postType, postId, { order = 'desc' } = {} ) {
+export function useRevisions( postType, postId ) {
 	const revisionState = useSelect(
 		( select ) => {
 			if ( ! postType || ! postId ) {
@@ -333,14 +325,13 @@ export function useRevisions( postType, postId, { order = 'desc' } = {} ) {
 					hasResolved: true,
 					error: null,
 					revisionKey: 'id',
-					query: revisionQuery( 'id', order ),
 				};
 			}
 
 			const core = select( coreStore );
 			const entityConfig = core.getEntityConfig( 'postType', postType );
 			const revisionKey = entityConfig?.revisionKey || 'id';
-			const query = revisionQuery( revisionKey, order );
+			const query = revisionQuery( revisionKey );
 			const args = [ 'postType', postType, postId, query ];
 			const data = core.getRevisions( ...args );
 			const isLoading = core.isResolving( 'getRevisions', args );
@@ -355,7 +346,9 @@ export function useRevisions( postType, postId, { order = 'desc' } = {} ) {
 			const error =
 				resolutionError ??
 				( hasResolved && data === null
-					? new Error( __( 'Could not load revisions.', 'cortext' ) )
+					? new Error(
+							__( "Couldn't load the versions.", 'cortext' )
+					  )
 					: null );
 
 			return {
@@ -364,25 +357,11 @@ export function useRevisions( postType, postId, { order = 'desc' } = {} ) {
 				hasResolved,
 				error,
 				revisionKey,
-				query,
 			};
 		},
-		[ order, postId, postType ]
+		[ postId, postType ]
 	);
-	const { invalidateResolution } = useDispatch( coreStore );
-	const refresh = useCallback( () => {
-		if ( ! postType || ! postId ) {
-			return;
-		}
-		invalidateResolution( 'getRevisions', [
-			'postType',
-			postType,
-			postId,
-			revisionState.query,
-		] );
-	}, [ invalidateResolution, postId, postType, revisionState.query ] );
-
-	return { ...revisionState, refresh };
+	return revisionState;
 }
 
 export function useRevisionAuthor( authorId ) {
@@ -420,7 +399,6 @@ export function useRevisionControls( {
 		isSaving,
 		isPostLocked,
 		revisionKey,
-		revisionsUrl,
 	} = useSelect(
 		( select ) => {
 			const editor = unlock( select( editorStore ) );
@@ -461,14 +439,9 @@ export function useRevisionControls( {
 				isSaving: store.isSavingPost?.() ?? false,
 				isPostLocked: store.isPostLocked?.() ?? false,
 				revisionKey: entityConfig?.revisionKey || 'id',
-				revisionsUrl:
-					postId &&
-					typeof entityConfig?.getRevisionsUrl === 'function'
-						? entityConfig.getRevisionsUrl( postId )
-						: null,
 			};
 		},
-		[ postId, postType ]
+		[ postType ]
 	);
 	// Restoring writes server-side and resets the editor, so block it while the
 	// editor has unsaved edits (would be silently discarded) or a save is in
@@ -591,7 +564,7 @@ export function useRevisionControls( {
 			} catch ( error ) {
 				createErrorNotice(
 					error?.message ??
-						__( 'Could not restore revision.', 'cortext' ),
+						__( "Couldn't restore this version.", 'cortext' ),
 					{
 						id: 'cortext-revision-restore-error',
 						type: 'snackbar',
@@ -633,7 +606,6 @@ export function useRevisionControls( {
 		canRestore,
 		isRestoring,
 		revisionKey,
-		revisionsUrl,
 		selectRevision,
 		exitRevisions,
 		toggleDiff,

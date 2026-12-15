@@ -19,8 +19,7 @@ final class RevisionMetaFormat {
 	public const META_KEY = '_cortext_revision_meta';
 
 	/**
-	 * Bumped when the set of revisioned keys changes, so a restore can tell
-	 * which generation of metadata a revision was written with.
+	 * The marker's value. A restore only checks that the marker is there.
 	 */
 	public const VERSION = 1;
 

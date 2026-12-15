@@ -95,7 +95,7 @@ describe( 'revisionQuery', () => {
 		);
 	} );
 
-	it( 'adds the entity revision key once and honors the order argument', () => {
+	it( 'adds the entity revision key once', () => {
 		const idFields = revisionQuery( 'id' )._fields.split( ',' );
 		expect( idFields.filter( ( field ) => field === 'id' ) ).toHaveLength(
 			1
@@ -103,8 +103,6 @@ describe( 'revisionQuery', () => {
 
 		const customFields = revisionQuery( 'custom_key' )._fields.split( ',' );
 		expect( customFields ).toContain( 'custom_key' );
-
-		expect( revisionQuery( 'id', 'asc' ).order ).toBe( 'asc' );
 	} );
 
 	it( 'builds a single-revision query with document identity fields', () => {
@@ -227,7 +225,7 @@ describe( 'useRevisions', () => {
 		const { result } = renderHook( () => useRevisions( 'page', 7 ) );
 
 		expect( result.current.error ).toEqual(
-			new Error( 'Could not load revisions.' )
+			new Error( "Couldn't load the versions." )
 		);
 		expect( result.current.data ).toEqual( [] );
 	} );
@@ -242,23 +240,13 @@ describe( 'useRevisions', () => {
 		expect( result.current.data ).toEqual( [] );
 	} );
 
-	it( 'uses core-data caching and refreshes through its resolution lifecycle', () => {
+	it( 'reads the revisions from core-data', () => {
 		const revisions = [ { id: 20 }, { id: 10 } ];
-		const invalidateResolution = jest.fn();
 		mockRevisionEntity( { data: revisions } );
-		useDispatch.mockReturnValue( { invalidateResolution } );
 
 		const { result } = renderHook( () => useRevisions( 'page', 7 ) );
+
 		expect( result.current.data ).toBe( revisions );
-
-		act( () => result.current.refresh() );
-
-		expect( invalidateResolution ).toHaveBeenCalledWith( 'getRevisions', [
-			'postType',
-			'page',
-			7,
-			result.current.query,
-		] );
 	} );
 } );
 

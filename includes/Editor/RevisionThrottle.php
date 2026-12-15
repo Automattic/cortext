@@ -81,19 +81,7 @@ final class RevisionThrottle {
 	}
 
 	private static function is_bypassed(): bool {
-		if ( self::$bypass_depth > 0 ) {
-			return true;
-		}
-
-		/**
-		 * Filters whether Cortext revision throttling should be bypassed.
-		 *
-		 * Used by restore flows that must preserve the state immediately before
-		 * applying an older revision.
-		 *
-		 * @param bool $bypass Whether to bypass throttling.
-		 */
-		return (bool) apply_filters( 'cortext_bypass_revision_throttle', false );
+		return self::$bypass_depth > 0;
 	}
 
 	/**

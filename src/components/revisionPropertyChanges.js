@@ -1,3 +1,5 @@
+import { personGuestsKey } from '../utils/person';
+
 // Compares the property values two revisions stored.
 
 export function metaValues( meta, key ) {
@@ -30,20 +32,37 @@ export function isBlank( values ) {
 // Mirrors `FieldTypeRegistry::is_computed()` on the server.
 const COMPUTED_FIELD_TYPES = new Set( [ 'rollup', 'formula', 'unique_id' ] );
 
-// Properties whose stored value differs between two meta maps.
+// Whether a property's value differs between two meta maps under one key.
+function keyChanged( beforeMeta, afterMeta, key ) {
+	const before = metaValues( beforeMeta, key );
+	const after = metaValues( afterMeta, key );
+	return (
+		! valuesEqual( before, after ) &&
+		! ( isBlank( before ) && isBlank( after ) )
+	);
+}
+
+// Properties whose stored value differs between two meta maps. A person
+// property also changes when only its guests do, which live under their own
+// key.
 export function changedProperties( fields, beforeMeta, afterMeta ) {
 	return fields
 		.filter(
 			( field ) => ! COMPUTED_FIELD_TYPES.has( field?.cortextFieldType )
 		)
+		.filter(
+			( field ) =>
+				keyChanged( beforeMeta, afterMeta, field.id ) ||
+				( 'person' === field.cortextFieldType &&
+					keyChanged(
+						beforeMeta,
+						afterMeta,
+						personGuestsKey( field.id )
+					) )
+		)
 		.map( ( field ) => ( {
 			field,
 			before: metaValues( beforeMeta, field.id ),
 			after: metaValues( afterMeta, field.id ),
-		} ) )
-		.filter(
-			( { before, after } ) =>
-				! valuesEqual( before, after ) &&
-				! ( isBlank( before ) && isBlank( after ) )
-		);
+		} ) );
 }

@@ -256,7 +256,7 @@ export function RevisionHistoryList( {
 			{ error ? (
 				<p className="cortext-revision-history__error" role="alert">
 					{ error?.message ??
-						__( 'Could not load revisions.', 'cortext' ) }
+						__( "Couldn't load the versions.", 'cortext' ) }
 				</p>
 			) : null }
 			<ul
