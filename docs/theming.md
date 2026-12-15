@@ -180,7 +180,11 @@ one, as in Cortext and Doodle. They're short labels that are the writer's
 own, so only running text takes the body font: Cortext reads in Inter and
 sets titles, properties and views in Inter Tight. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
-the interface's font, in the canvas too (`_labels.scss`).
+the interface's font, in the canvas too (`_labels.scss`). Their size is the
+style's `data-size`, the same in a table's rows and a document's
+properties, names and values alike, so a value looks the same in both:
+13px in most styles, larger where the font reads small, as Gazette's
+serif or Doodle's handwriting. Chips and linked documents grow with it.
 
 An interface sets the height of buttons, fields and selects too
 (`control-height`): 32px in Cortext, as its sidebar's rows, and in Margin,
