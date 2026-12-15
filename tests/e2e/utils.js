@@ -62,8 +62,23 @@ async function setColorScheme( requestUtils, colorScheme ) {
 	} );
 }
 
+/**
+ * A short suffix that keeps fixture titles apart between runs. Letters only:
+ * WordPress shows "6x64" in a title as "6×64", so a suffix with digits can
+ * stop matching the title it was put in.
+ *
+ * @return {string} Four lowercase letters.
+ */
+function uniqueSuffix() {
+	return Date.now()
+		.toString( 36 )
+		.slice( -4 )
+		.replace( /\d/g, ( digit ) => 'abcdefghij'[ digit ] );
+}
+
 module.exports = {
 	clearWordPressAuthCookies,
 	setColorScheme,
+	uniqueSuffix,
 	withExpectedConsoleError,
 };
