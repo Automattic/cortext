@@ -7,6 +7,7 @@ let mockSplat = '';
 let mockSearch = {};
 let mockResolution = null;
 let mockTemplateRecord = { record: null, hasResolved: false };
+let mockDocumentRecord = null;
 // Hooks hand back stable values, as the real ones do, so effects keyed on
 // them don't re-run on every render.
 const mockNavigate = jest.fn();
@@ -24,6 +25,7 @@ jest.mock( '@tanstack/react-router', () => ( {
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {
+	store: 'core',
 	useEntityRecords: () => mockPages,
 	useEntityRecord: ( _kind, _name, id ) =>
 		id ? mockTemplateRecord : { record: null, hasResolved: false },
@@ -31,6 +33,11 @@ jest.mock( '@wordpress/core-data', () => ( {
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => mockCoreDispatch,
+	useSelect: ( mapSelect ) =>
+		mapSelect( () => ( {
+			getEntityRecord: ( _kind, _name, id ) =>
+				mockDocumentRecord?.id === id ? mockDocumentRecord : undefined,
+		} ) ),
 } ) );
 
 jest.mock( '../../../src/router/useResolveEntity', () => ( {
@@ -38,9 +45,12 @@ jest.mock( '../../../src/router/useResolveEntity', () => ( {
 	useResolveDocument: () => mockResolution,
 } ) );
 
+const mockCanvasProps = jest.fn();
 jest.mock( '../../../src/components/Canvas', () => ( {
 	__esModule: true,
-	default: function MockCanvas( { postId, postType, onDisplayedPost } ) {
+	default: function MockCanvas( props ) {
+		const { postId, postType, onDisplayedPost } = props;
+		mockCanvasProps( props );
 		const { useEffect } = jest.requireActual( '@wordpress/element' );
 		useEffect( () => {
 			onDisplayedPost( postId, postType );
@@ -135,6 +145,8 @@ describe( 'EntityRoute', () => {
 		mockSplat = '';
 		mockSearch = {};
 		mockTemplateRecord = { record: null, hasResolved: false };
+		mockDocumentRecord = null;
+		mockCanvasProps.mockClear();
 		mockRecents.touchRecent.mockClear();
 		mockTopBar.mockClear();
 		mockResolution = {
@@ -278,6 +290,69 @@ describe( 'EntityRoute', () => {
 
 		expect( lastTopBarProps().paintedDocumentId ).toBe( 100 );
 		expect( lastTopBarProps().paintedOpenedFromCollectionId ).toBe( 2 );
+	} );
+
+	it( "gives a full-page row the editor record's formula values, not the resolver's", async () => {
+		const lastRow = () => mockCanvasProps.mock.calls.at( -1 )[ 0 ].row;
+		mockSplat = 'weekly-sync-251';
+		mockSearch = { collection: 2, collectionRow: 251 };
+		mockResolution = {
+			...resolved( 251 ),
+			entity: {
+				id: 251,
+				cortext_hydrated_meta: { 'field-8': 'Tue, Jun 9th' },
+			},
+			traitIds: [ 2 ],
+		};
+		holdTransitions = false;
+		const { rerender } = render( <EntityRoute /> );
+		await screen.findByTestId( 'canvas' );
+		expect( lastRow().cortext_hydrated_meta ).toEqual( {
+			'field-8': 'Tue, Jun 9th',
+		} );
+
+		// Saving a property updates the editor's record with the values the
+		// server computed; the resolver's copy stays as it was read.
+		mockDocumentRecord = {
+			id: 251,
+			cortext_hydrated_meta: { 'field-8': 'Thu, Jun 11th' },
+		};
+		rerender( <EntityRoute /> );
+
+		await waitFor( () =>
+			expect( lastRow().cortext_hydrated_meta ).toEqual( {
+				'field-8': 'Thu, Jun 11th',
+			} )
+		);
+		expect( lastRow().id ).toBe( 251 );
+	} );
+
+	it( "keeps a revisited row's fresh formula values over the editor's cached record", async () => {
+		const lastRow = () => mockCanvasProps.mock.calls.at( -1 )[ 0 ].row;
+		// The record was cached on an earlier visit; something else changed
+		// the row's computed values since.
+		mockDocumentRecord = {
+			id: 251,
+			cortext_hydrated_meta: { 'field-8': 'Tue, Jun 9th' },
+		};
+		mockSplat = 'weekly-sync-251';
+		mockSearch = { collection: 2, collectionRow: 251 };
+		mockResolution = {
+			...resolved( 251 ),
+			entity: {
+				id: 251,
+				cortext_hydrated_meta: { 'field-8': 'Fri, Jun 12th' },
+			},
+			traitIds: [ 2 ],
+		};
+		holdTransitions = false;
+		const { rerender } = render( <EntityRoute /> );
+		await screen.findByTestId( 'canvas' );
+		rerender( <EntityRoute /> );
+
+		expect( lastRow().cortext_hydrated_meta ).toEqual( {
+			'field-8': 'Fri, Jun 12th',
+		} );
 	} );
 
 	it( 'stops the Trash pane as soon as the URL leaves Trash', () => {
