@@ -48,6 +48,7 @@ import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
+import GroupSettings from './GroupSettings';
 import LayoutSwitcher from './board/LayoutSwitcher';
 import {
 	isBoardGroupField,
@@ -257,6 +258,9 @@ export default function CollectionDataViews( {
 	}, [] );
 	const onChangeLayoutType = useCallback( ( type ) => {
 		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
+	}, [] );
+	const onChangeGroupBy = useCallback( ( groupBy ) => {
+		onChangeViewRef.current( { ...viewRef.current, groupBy } );
 	}, [] );
 	const onChangeBoardSettings = useCallback(
 		( settings ) =>
@@ -2505,6 +2509,19 @@ export default function CollectionDataViews( {
 											}
 											viewControls={
 												<>
+													{ isBoardLayout ? null : (
+														<GroupSettings
+															fields={
+																availableFields
+															}
+															groupBy={
+																view?.groupBy
+															}
+															onChange={
+																onChangeGroupBy
+															}
+														/>
+													) }
 													{ isBoardLayout ? (
 														<BoardSettings
 															fields={
