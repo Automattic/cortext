@@ -47,6 +47,18 @@ function propertyMeta( meta ) {
 }
 
 /**
+ * Whether a revision was saved while Cortext kept its metadata: property
+ * values, the icon and the cover. Older revisions hold none of them, and REST
+ * reports what's missing as empty values.
+ *
+ * @param {?Object} revision Revision record.
+ * @return {boolean} False for a revision saved before metadata was kept.
+ */
+export function carriesRevisionMeta( revision ) {
+	return revision?.cortext_carries_meta !== false;
+}
+
+/**
  * The property values a revision stored: its fields, place coordinates and
  * guests, plus its relations, files and people formatted for display. Null for revisions
  * saved before properties were kept, which hold no values to show (a restore
@@ -56,7 +68,7 @@ function propertyMeta( meta ) {
  * @return {?Object} `{ meta, hydratedMeta }`, or null.
  */
 export function revisionPropertyValues( revision ) {
-	if ( ! revision || revision.cortext_carries_meta === false ) {
+	if ( ! revision || ! carriesRevisionMeta( revision ) ) {
 		return null;
 	}
 	return {

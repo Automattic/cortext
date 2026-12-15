@@ -4,7 +4,7 @@ import {
 	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useState } from '@wordpress/element';
+import { createInterpolateElement, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { cog, seen, unseen } from '@wordpress/icons';
 import { store as interfaceStore } from '@wordpress/interface';
@@ -14,7 +14,7 @@ import {
 	READ_ONLY_FROZEN,
 	READ_ONLY_TRASHED,
 } from '../documents/readOnly';
-import { displayValues, useRestoreChanges } from './RevisionRestoreChanges';
+import { useRestoreChanges } from './RevisionRestoreChanges';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 import {
@@ -24,6 +24,34 @@ import {
 } from './editorPanelConstants';
 
 const RESTORE_SUMMARY_LIMIT = 3;
+
+function valueOrEmpty( value ) {
+	return value === '' || value === null || value === undefined
+		? __( 'Empty', 'cortext' )
+		: value;
+}
+
+// One property a restore changes: its value now and after, or only that it
+// changes, as `propertyChange()` describes it.
+function RestoreChange( { change } ) {
+	const label = <span>{ change.field.label }</span>;
+	if ( change.note ) {
+		return createInterpolateElement(
+			/* translators: "<label />" is the property name, "<note />" says it changes. */
+			__( '<label />: <note />', 'cortext' ),
+			{ label, note: <span>{ change.note }</span> }
+		);
+	}
+	return createInterpolateElement(
+		/* translators: "<label />" is the property name, "<before />" its value now, "<after />" its value after restoring. */
+		__( '<label />: <before /> → <after />', 'cortext' ),
+		{
+			label,
+			before: <span>{ valueOrEmpty( change.before ) }</span>,
+			after: <span>{ valueOrEmpty( change.after ) }</span>,
+		}
+	);
+}
 
 // What the restore will overwrite, named where the decision is made: a few
 // properties with their values now and after, and how many more.
@@ -38,18 +66,12 @@ function RestoreSummary( { changes } ) {
 	return (
 		<span className="cortext-revisions-header__restore-summary">
 			<span>{ __( 'This will change:', 'cortext' ) }</span>
-			{ shown.map( ( { field, before, after } ) => (
+			{ shown.map( ( change ) => (
 				<span
-					key={ field.id }
+					key={ change.field.id }
 					className="cortext-revisions-header__restore-change"
 				>
-					{ sprintf(
-						/* translators: 1: property name, 2: value now, 3: value after restoring. */
-						__( '%1$s: %2$s → %3$s', 'cortext' ),
-						field.label,
-						displayValues( before, field ),
-						displayValues( after, field )
-					) }
+					<RestoreChange change={ change } />
 				</span>
 			) ) }
 			{ more > 0 ? (

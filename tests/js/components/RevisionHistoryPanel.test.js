@@ -8,7 +8,6 @@ const mockSelectRevision = jest.fn();
 const mockUseEntityRecord = jest.fn();
 const mockUseRevisionControls = jest.fn();
 const mockUseRevisions = jest.fn();
-const mockUseSelect = jest.fn();
 let mockEditedInfo = null;
 
 jest.mock( '@wordpress/components', () => ( {
@@ -46,20 +45,13 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: ( ...args ) => mockUseEntityRecord( ...args ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	__esModule: true,
-	useSelect: ( ...args ) => mockUseSelect( ...args ),
-} ) );
-
 jest.mock( '@wordpress/date', () => ( {
 	__esModule: true,
-	dateI18n: ( format, value ) => value.toISOString(),
 	getDate: ( value ) => new Date( value ?? '2026-07-14T12:00:00.000Z' ),
 	getSettings: () => ( {
 		formats: { datetime: 'full', datetimeAbbreviated: 'short' },
 		timezone: { string: 'UTC', offset: 0 },
 	} ),
-	humanTimeDiff: () => 'recently',
 } ) );
 
 jest.mock( '@wordpress/i18n', () => ( {

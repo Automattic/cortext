@@ -81,10 +81,7 @@ import {
 import { unlock } from '../lock-unlock';
 import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
-import {
-	useRevisionControls,
-	useRevisionedDocumentIdentity,
-} from '../hooks/useRevisions';
+import { useRevisionControls } from '../hooks/useRevisions';
 import {
 	archiveDocument,
 	freezeDocument,
@@ -173,6 +170,7 @@ function InspectorTabsHeader( { tabs } ) {
 export function InspectorComplementaryArea( {
 	children,
 	className,
+	closeLabel = __( 'Close document details', 'cortext' ),
 	identifier,
 	isActiveByDefault,
 	tabs,
@@ -198,7 +196,7 @@ export function InspectorComplementaryArea( {
 			scope={ INSPECTOR_SCOPE }
 			identifier={ identifier }
 			title={ title }
-			closeLabel={ __( 'Close document details', 'cortext' ) }
+			closeLabel={ closeLabel }
 			isPinnable={ false }
 			isActiveByDefault={ isActiveByDefault }
 			className={ [ 'editor-sidebar__panel', className ]
@@ -233,11 +231,7 @@ function InspectorToolGroup( { label, children } ) {
 
 function DocumentIconInspectorControls( { postId, postType } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
-	const { iconMeta } = useRevisionedDocumentIdentity( {
-		postId,
-		postType,
-		meta,
-	} );
+	const iconMeta = meta?.cortext_document_icon ?? '';
 	const { coverIndex, hasCoverBlock, iconBlockId } = useSelect(
 		( select ) => {
 			const blocks = select( blockEditorStore ).getBlocks();
@@ -316,19 +310,17 @@ function DocumentIconInspectorControls( { postId, postType } ) {
 		saveEditedEntityRecord,
 	] );
 
-	const iconPreview = iconMeta ? (
-		<span
-			className="cortext-document-inspector__icon-preview"
-			aria-hidden="true"
-		>
-			<DocumentIcon icon={ iconMeta } size={ 24 } />
-		</span>
-	) : null;
-
 	return (
 		<InspectorToolGroup label={ __( 'Icon', 'cortext' ) }>
 			<div className="cortext-document-inspector__control-row">
-				{ iconPreview }
+				{ iconMeta ? (
+					<span
+						className="cortext-document-inspector__icon-preview"
+						aria-hidden="true"
+					>
+						<DocumentIcon icon={ iconMeta } size={ 24 } />
+					</span>
+				) : null }
 				<DocumentIdentityControls
 					postId={ postId }
 					postType={ postType }
@@ -363,46 +355,6 @@ function DocumentIconInspectorControls( { postId, postType } ) {
 	);
 }
 
-function CoverPreview( { mediaId } ) {
-	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
-		'root',
-		'media',
-		mediaId
-	);
-	const src =
-		media?.media_details?.sizes?.thumbnail?.source_url ??
-		media?.media_details?.sizes?.medium?.source_url ??
-		media?.source_url ??
-		null;
-	const showMediaSkeleton = useDelayedFlag(
-		isResolvingMedia && ! src,
-		120,
-		SKELETON_MIN_VISIBLE_MS
-	);
-	let featuredImagePreview = (
-		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
-	);
-	if ( isResolvingMedia && ! src ) {
-		featuredImagePreview = showMediaSkeleton ? (
-			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
-		) : null;
-	} else if ( src ) {
-		featuredImagePreview = (
-			<img
-				src={ src }
-				alt={ media?.alt_text ?? '' }
-				loading="lazy"
-				decoding="async"
-			/>
-		);
-	}
-	return (
-		<div className="cortext-document-inspector__featured-image-preview">
-			{ featuredImagePreview }
-		</div>
-	);
-}
-
 function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	const [ featuredId, setFeaturedId ] = useEntityProp(
 		'postType',
@@ -410,11 +362,11 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		'featured_media',
 		postId
 	);
-	const { featuredId: displayFeaturedId } = useRevisionedDocumentIdentity( {
-		postId,
-		postType,
-		featuredId,
-	} );
+	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
+		'root',
+		'media',
+		featuredId || 0
+	);
 	const coverBlockId = useSelect(
 		( select ) =>
 			select( blockEditorStore )
@@ -488,19 +440,47 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		setFeaturedId,
 	] );
 
-	const coverPreview =
-		displayFeaturedId > 0 ? (
-			<CoverPreview mediaId={ displayFeaturedId } />
+	const src =
+		media?.media_details?.sizes?.thumbnail?.source_url ??
+		media?.media_details?.sizes?.medium?.source_url ??
+		media?.source_url ??
+		null;
+	const showMediaSkeleton = useDelayedFlag(
+		isResolvingMedia && ! src,
+		120,
+		SKELETON_MIN_VISIBLE_MS
+	);
+	let featuredImagePreview = (
+		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
+	);
+	if ( isResolvingMedia && ! src ) {
+		featuredImagePreview = showMediaSkeleton ? (
+			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
 		) : null;
+	} else if ( src ) {
+		featuredImagePreview = (
+			<img
+				src={ src }
+				alt={ media?.alt_text ?? '' }
+				loading="lazy"
+				decoding="async"
+			/>
+		);
+	}
+
 	return (
 		<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
-			{ coverPreview }
+			{ featuredId > 0 ? (
+				<div className="cortext-document-inspector__featured-image-preview">
+					{ featuredImagePreview }
+				</div>
+			) : null }
 			<div className="cortext-document-inspector__control-row">
 				<MediaUploadCheck>
 					<MediaPicker
 						allowedTypes={ [ 'image' ] }
 						postId={ postId }
-						value={ displayFeaturedId }
+						value={ featuredId }
 						onSelect={ setFeaturedImage }
 						render={ ( { open } ) => (
 							<Button
@@ -510,14 +490,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 								disabled={ isSaving }
 								__next40pxDefaultSize
 							>
-								{ displayFeaturedId > 0
+								{ featuredId > 0
 									? __( 'Change', 'cortext' )
 									: __( 'Add', 'cortext' ) }
 							</Button>
 						) }
 					/>
 				</MediaUploadCheck>
-				{ displayFeaturedId > 0 ? (
+				{ featuredId > 0 ? (
 					<Button
 						variant="tertiary"
 						isDestructive
@@ -896,10 +876,9 @@ export default function DocumentInspectorSidebar( {
 	const isTemplate = postType === TEMPLATE_POST_TYPE;
 	// Templates have no history.
 	const hasHistory = hasRevisionControls && ! isTemplate;
-	let documentTabLabel = __( 'Document', 'cortext' );
-	if ( isTemplate ) {
-		documentTabLabel = __( 'Template', 'cortext' );
-	}
+	const documentTabLabel = isTemplate
+		? __( 'Template', 'cortext' )
+		: __( 'Document', 'cortext' );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
 		( select ) => select( editorStore ).isPostLocked?.() ?? false,
@@ -917,25 +896,6 @@ export default function DocumentInspectorSidebar( {
 		isReadOnlyDocument: readOnlyState !== null,
 		isDimmed: isLastingReadOnly,
 	};
-	let documentTabContent = (
-		<DocumentInspectorContent
-			postId={ postId }
-			postType={ postType }
-			isCollection={ isCollection }
-			{ ...lockProps }
-		/>
-	);
-	if ( isTemplate ) {
-		documentTabContent = (
-			<TemplateInspectorPanel
-				// One template's busy state or error never carries over to the
-				// next one opened in this editor.
-				key={ postId }
-				templateId={ postId }
-				isLocked={ isReadOnly }
-			/>
-		);
-	}
 	const activeArea = useSelect(
 		( select ) => getActiveInspectorArea( select ),
 		[]
@@ -1022,12 +982,28 @@ export default function DocumentInspectorSidebar( {
 				isActiveByDefault
 				tabs={ tabs }
 			>
-				{ documentTabContent }
+				{ isTemplate ? (
+					<TemplateInspectorPanel
+						// One template's busy state or error never carries
+						// over to the next one opened in this editor.
+						key={ postId }
+						templateId={ postId }
+						isLocked={ isReadOnly }
+					/>
+				) : (
+					<DocumentInspectorContent
+						postId={ postId }
+						postType={ postType }
+						isCollection={ isCollection }
+						{ ...lockProps }
+					/>
+				) }
 			</InspectorComplementaryArea>
 			{ hasHistory && (
 				<InspectorComplementaryArea
 					identifier={ REVISION_HISTORY_PANEL }
 					title={ __( 'History', 'cortext' ) }
+					closeLabel={ __( 'Close history', 'cortext' ) }
 					tabs={ historyTabs }
 					className="cortext-revision-history"
 				>

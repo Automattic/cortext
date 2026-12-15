@@ -15,7 +15,6 @@ let mockRestoreChanges = [];
 let mockActiveArea = 'cortext/revision-history';
 
 jest.mock( '../../../src/components/RevisionRestoreChanges', () => ( {
-	displayValues: ( values ) => values.join( ', ' ),
 	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
@@ -226,7 +225,7 @@ describe( 'RevisionsHeader', () => {
 		);
 	} );
 
-	it( 'closes the sidebar from either of its tabs', () => {
+	it( 'closes the sidebar while the document details show', () => {
 		mockActiveArea = 'cortext/document-inspector';
 		renderHeader();
 		fireEvent.click( screen.getByLabelText( 'Hide sidebar' ) );
@@ -236,17 +235,28 @@ describe( 'RevisionsHeader', () => {
 	} );
 
 	it( 'says what a restore will change before it happens', () => {
-		mockRestoreChanges = [ 'a', 'b', 'c', 'd' ].map( ( id ) => ( {
-			field: { id, label: `Field ${ id }` },
-			before: [ 'now' ],
-			after: [ 'then' ],
-		} ) );
+		const field = ( id ) => ( { id, label: `Field ${ id }` } );
+		mockRestoreChanges = [
+			{ field: field( 'a' ), before: 'now', after: 'then' },
+			{ field: field( 'b' ), note: 'Changed' },
+			{ field: field( 'c' ), before: '', after: 'then' },
+			{ field: field( 'd' ), before: 'now', after: 'then' },
+		];
 		renderHeader();
 
 		fireEvent.click( screen.getByText( 'Restore' ) );
 
-		expect( screen.getByText( 'Field a: now → then' ) ).toBeInTheDocument();
-		expect( screen.queryByText( 'Field d: now → then' ) ).toBeNull();
+		const lines = Array.from(
+			document.querySelectorAll(
+				'.cortext-revisions-header__restore-change'
+			),
+			( line ) => line.textContent
+		);
+		expect( lines ).toEqual( [
+			'Field a: now → then',
+			'Field b: Changed',
+			'Field c: Empty → then',
+		] );
 		expect(
 			screen.getByText( 'And 1 more property.' )
 		).toBeInTheDocument();

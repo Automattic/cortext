@@ -162,20 +162,8 @@
 
 .cortext-revision-history {
 
-	&__header {
-		padding: $grid-unit-15 $grid-unit-20;
-		border-bottom: $border-width solid var(--cortext-chrome-border);
-	}
-
-	&__header-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: $grid-unit-10;
-	}
-
 	&__loading,
-	&__empty {
+	&__error {
 		padding: $grid-unit-20;
 		color: var(--cortext-text-muted);
 	}
@@ -205,7 +193,7 @@
 		color: $white;
 	}
 
-	&__created {
+	&__no-versions {
 		margin: 0;
 		padding: 0 $grid-unit-20 $grid-unit-20;
 		color: var(--cortext-text-muted);

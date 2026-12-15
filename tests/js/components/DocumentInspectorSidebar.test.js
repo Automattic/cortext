@@ -231,10 +231,6 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 		exitRevisions: jest.fn(),
 		selectRevision: jest.fn(),
 	} ),
-	useRevisionedDocumentIdentity: ( { featuredId, meta } ) => ( {
-		featuredId,
-		iconMeta: meta?.cortext_document_icon ?? '',
-	} ),
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';

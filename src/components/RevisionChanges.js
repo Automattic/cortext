@@ -7,6 +7,7 @@ import DocumentIcon from './DocumentIcon';
 import { formatDisplay } from './EditableCell';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
 import { changedProperties } from './revisionPropertyChanges';
+import { carriesRevisionMeta } from '../hooks/revisionProperties';
 import { rowDetailDisplayFieldType, usesHydratedValue } from './rowDetailUtils';
 import {
 	revisionFeaturedMedia,
@@ -29,6 +30,26 @@ function propertyDisplay( field, meta ) {
 			coords: meta?.[ placeCoordsKey( field.id ) ],
 		}
 	);
+}
+
+/**
+ * A property's change, ready to show: its value before and after, or only
+ * that it changed for relations, files and people, whose stored IDs mean
+ * nothing to a reader.
+ *
+ * @param {Object}  field      Property field.
+ * @param {?Object} beforeMeta Meta holding the earlier value.
+ * @param {?Object} afterMeta  Meta holding the later value.
+ * @return {Object} `{ before, after }` or `{ note }`.
+ */
+export function propertyChange( field, beforeMeta, afterMeta ) {
+	if ( usesHydratedValue( field ) ) {
+		return { note: __( 'Changed', 'cortext' ) };
+	}
+	return {
+		before: propertyDisplay( field, beforeMeta ),
+		after: propertyDisplay( field, afterMeta ),
+	};
 }
 
 /**
@@ -71,26 +92,16 @@ export function revisionChangeLines( { current, previous, fields } ) {
 			after: revisionFeaturedMedia( current, 0 ),
 		} );
 	}
-	// A revision saved before properties were kept says nothing about them.
-	if ( current?.cortext_carries_meta !== false ) {
+	// A revision saved before properties were kept, on either side, says
+	// nothing about them.
+	if ( carriesRevisionMeta( current ) && carriesRevisionMeta( previous ) ) {
 		changedProperties( fields, previous?.meta, current?.meta ).forEach(
-			( { field } ) => {
-				// Relations, files and people only kept IDs then.
-				if ( usesHydratedValue( field ) ) {
-					lines.push( {
-						key: field.id,
-						label: field.label,
-						note: __( 'Changed', 'cortext' ),
-					} );
-					return;
-				}
+			( { field } ) =>
 				lines.push( {
 					key: field.id,
 					label: field.label,
-					before: propertyDisplay( field, previous?.meta ),
-					after: propertyDisplay( field, current?.meta ),
-				} );
-			}
+					...propertyChange( field, previous?.meta, current?.meta ),
+				} )
 		);
 	}
 	return lines;

@@ -168,6 +168,21 @@ describe( 'revision identity helpers', () => {
 		).toBe( true );
 	} );
 
+	it( 'compares no identity with a revision saved before it was kept', () => {
+		const older = {
+			cortext_carries_meta: false,
+			featured_media: 0,
+			meta: { cortext_document_icon: '' },
+		};
+		const newer = {
+			featured_media: 45,
+			meta: { cortext_document_icon: 'emoji:🧳' },
+		};
+
+		expect( revisionIconChanged( newer, older ) ).toBe( false );
+		expect( revisionFeaturedMediaChanged( newer, older ) ).toBe( false );
+	} );
+
 	it( 'uses the previous identity for removed diff blocks', () => {
 		const current = { id: 20, featured_media: 0 };
 		const previous = { id: 10, featured_media: 45 };

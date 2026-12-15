@@ -37,16 +37,26 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	useRevisionControls: ( ...args ) => mockUseRevisionControls( ...args ),
 } ) );
 
+jest.mock( '../../../src/hooks/revisionProperties', () => ( {
+	carriesRevisionMeta: ( revision ) =>
+		revision?.cortext_carries_meta !== false,
+} ) );
+
+// The values as the History list shows them.
+jest.mock( '../../../src/components/RevisionChanges', () => ( {
+	propertyChange: ( field, beforeMeta, afterMeta ) => ( {
+		before: `shown ${ beforeMeta?.[ field.id ] }`,
+		after: `shown ${ afterMeta?.[ field.id ] }`,
+	} ),
+} ) );
+
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 	__esModule: true,
 	useDocumentPropertiesContext: ( ...args ) =>
 		mockUseDocumentPropertiesContext( ...args ),
 } ) );
 
-import {
-	displayValues,
-	useRestoreChanges,
-} from '../../../src/components/RevisionRestoreChanges';
+import { useRestoreChanges } from '../../../src/components/RevisionRestoreChanges';
 import {
 	isBlank,
 	metaValues,
@@ -82,10 +92,11 @@ describe( 'useRestoreChanges', () => {
 
 		const { result } = renderHook( () => useRestoreChanges() );
 
-		// The row's value goes, the revision's value comes back. Unchanged
-		// and computed properties stay out.
+		// The row's value goes, the revision's value comes back, both shown
+		// as the History list shows them. Unchanged and computed properties
+		// stay out.
 		expect( result.current.changes ).toEqual( [
-			{ field: FIELDS[ 0 ], before: [ 'Done' ], after: [ 'Todo' ] },
+			{ field: FIELDS[ 0 ], before: 'shown Done', after: 'shown Todo' },
 		] );
 	} );
 
@@ -153,16 +164,5 @@ describe( 'revision value helpers', () => {
 		expect( isBlank( [ false ] ) ).toBe( true );
 		expect( isBlank( [ 'a' ] ) ).toBe( false );
 		expect( isBlank( [ 3 ] ) ).toBe( false );
-	} );
-
-	it( 'formats empty, list, and checkbox values', () => {
-		expect( displayValues( [], {} ) ).toBe( 'Empty' );
-		expect( displayValues( [ 'a', 'b' ], {} ) ).toBe( 'a, b' );
-		expect(
-			displayValues( [ '1' ], { cortextFieldType: 'checkbox' } )
-		).toBe( 'Yes' );
-		expect(
-			displayValues( [ '' ], { cortextFieldType: 'checkbox' } )
-		).toBe( 'No' );
 	} );
 } );

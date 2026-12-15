@@ -52,16 +52,25 @@ jest.mock( '../../../src/utils/place', () => ( {
 	placeCoordsKey: ( id ) => `${ id }-coords`,
 } ) );
 
+jest.mock( '../../../src/hooks/revisionProperties', () => ( {
+	carriesRevisionMeta: ( revision ) =>
+		revision?.cortext_carries_meta !== false,
+} ) );
+
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	revisionMetaValue: ( revision, key, fallback ) =>
 		revision?.meta?.[ key ] ?? fallback,
 	revisionFeaturedMedia: ( revision ) => revision?.featured_media ?? 0,
 	revisionIconChanged: ( current, previous ) =>
 		Boolean( current && previous ) &&
+		current.cortext_carries_meta !== false &&
+		previous.cortext_carries_meta !== false &&
 		( current.meta?.cortext_document_icon ?? '' ) !==
 			( previous.meta?.cortext_document_icon ?? '' ),
 	revisionFeaturedMediaChanged: ( current, previous ) =>
 		Boolean( current && previous ) &&
+		current.cortext_carries_meta !== false &&
+		previous.cortext_carries_meta !== false &&
 		( current.featured_media ?? 0 ) !== ( previous.featured_media ?? 0 ),
 	useRevisionedDocumentIdentity: () => ( {
 		currentRevision: mockRevisions.current,
@@ -180,6 +189,23 @@ describe( 'RevisionChanges', () => {
 		mockRevisions = {
 			previous: makeRevision( { meta: { 'field-1': 'Idea' } } ),
 			current: makeRevision( { cortext_carries_meta: false } ),
+		};
+
+		render( <RevisionChanges postId={ 7 } postType="crtxt_document" /> );
+
+		expect( screen.getByText( 'No changes to show.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'lists nothing it stored against a version before it saved without it', () => {
+		mockRevisions = {
+			previous: makeRevision( { cortext_carries_meta: false } ),
+			current: makeRevision( {
+				featured_media: 45,
+				meta: {
+					'field-1': 'Planning',
+					cortext_document_icon: 'emoji:🧳',
+				},
+			} ),
 		};
 
 		render( <RevisionChanges postId={ 7 } postType="crtxt_document" /> );

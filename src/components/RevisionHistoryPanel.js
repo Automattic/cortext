@@ -175,7 +175,7 @@ export function RevisionHistoryList( {
 				</div>
 			) : null }
 			{ error ? (
-				<p className="cortext-revision-history__empty" role="alert">
+				<p className="cortext-revision-history__error" role="alert">
 					{ error?.message ??
 						__( 'Could not load revisions.', 'cortext' ) }
 				</p>
@@ -240,7 +240,7 @@ export function RevisionHistoryList( {
 					: null }
 			</ul>
 			{ isEmpty ? (
-				<p className="cortext-revision-history__created">
+				<p className="cortext-revision-history__no-versions">
 					{ __( 'No earlier versions yet.', 'cortext' ) }
 				</p>
 			) : null }

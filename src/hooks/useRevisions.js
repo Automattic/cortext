@@ -17,6 +17,7 @@ import { notifyDocumentRecordChanged } from './documentRecordInvalidation';
 import { notifyCollectionRowsChanged } from './rowInvalidation';
 import {
 	BASE_REVISION_FIELDS,
+	carriesRevisionMeta,
 	revisionIdentifier,
 	revisionPropertyValues,
 	revisionRecordQuery,
@@ -48,8 +49,18 @@ export function revisionFeaturedMedia( revision, fallback = 0 ) {
 	return Number( value ) || 0;
 }
 
+// Whether two revisions can be compared on their metadata: both exist and
+// both kept it.
+function canCompareMeta( currentRevision, previousRevision ) {
+	return (
+		Boolean( currentRevision && previousRevision ) &&
+		carriesRevisionMeta( currentRevision ) &&
+		carriesRevisionMeta( previousRevision )
+	);
+}
+
 export function revisionIconChanged( currentRevision, previousRevision ) {
-	if ( ! currentRevision || ! previousRevision ) {
+	if ( ! canCompareMeta( currentRevision, previousRevision ) ) {
 		return false;
 	}
 	return (
@@ -62,7 +73,7 @@ export function revisionFeaturedMediaChanged(
 	currentRevision,
 	previousRevision
 ) {
-	if ( ! currentRevision || ! previousRevision ) {
+	if ( ! canCompareMeta( currentRevision, previousRevision ) ) {
 		return false;
 	}
 	return (
