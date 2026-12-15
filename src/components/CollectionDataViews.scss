@@ -588,31 +588,31 @@ tbody > tr > td:not(:first-child) {
 		min-height: 28px;
 		padding: 0 $grid-unit-10;
 		border: $border-width solid transparent;
-		color: var(--cortext-gray-700);
 		font-size: 12px;
 		line-height: 1;
 		box-sizing: border-box;
 		opacity: 0;
 		pointer-events: none;
 
-		// Once it shows, it's the interface's secondary button: a tint in
-		// Cortext, the accent's outline in WordPress, a drawn line in Doodle.
-		// The class twice beats WordPress's own hover color.
-		&.components-button:hover:not(:disabled),
-		&.components-button:focus-visible {
-			background: var(--cortext-secondary-surface);
-			color: var(--cortext-secondary-text);
+		// Once it shows, it's outlined in the accent with the interface's
+		// line, in every look, and takes a tint of it under the pointer.
+		// Keyboard focus keeps WordPress's ring. Scoped to the interface and
+		// with the class repeated, it beats the tertiary button styles of
+		// WordPress and of the interfaces.
+		:root[data-cortext-interface] &.components-button.components-button {
+			background: transparent;
+			color: var(--cortext-accent);
+
+			&:not(:focus-visible) {
+				box-shadow: inset 0 0 0 var(--cortext-shell-border-width, 1px) var(--cortext-accent);
+			}
+
+			&:hover:not(:disabled) {
+				background: color-mix(in srgb, var(--cortext-accent) 10%, transparent);
+				color: var(--cortext-accent);
+			}
 		}
 
-		&.components-button:hover:not(:disabled, :focus-visible) {
-			box-shadow: var(--cortext-secondary-ring);
-		}
-
-		// The Button ring comes from `:focus`, so a pointer click leaves the
-		// open row outlined. Reserve the ring for keyboard focus.
-		&:focus:not(:focus-visible) {
-			box-shadow: none;
-		}
 	}
 }
 
