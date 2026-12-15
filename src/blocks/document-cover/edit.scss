@@ -32,25 +32,27 @@
 		opacity: 0;
 		transition: opacity 0.12s ease;
 
-		// Cortext chrome over the cover image: opaque shell surface so the
-		// buttons stay readable on dark covers, with Cortext color tokens
-		// instead of WP's heavier secondary-button styling. The Cortext
-		// tokens are scoped to `.cortext-root`, which doesn't extend into
-		// the editor iframe, so each var gets a plain fallback.
+		// The buttons sit on the cover image, so their surface is solid in
+		// every look. Most looks draw secondary buttons outlined or with a
+		// see-through tint, and the image would show through the text.
+		// Setting the secondary tokens here keeps each look's ring and text
+		// color but with a solid fill.
+		--cortext-secondary-surface: var(--cortext-shell-surface);
+		--cortext-secondary-hover-surface: color-mix(in srgb, var(--cortext-text-strong) 8%, var(--cortext-shell-surface));
+
+		// The WordPress interface style keeps WordPress's secondary buttons,
+		// which don't read those tokens.
 		/* stylelint-disable no-descending-specificity */
 		.components-button {
-			background: var(--cortext-shell-surface, #fff);
-			color: var(--cortext-button-text, #1e1e1e);
-			box-shadow: 0 0 0 var(--cortext-shell-border-width, 1px) var(--cortext-chrome-border, rgba(0, 0, 0, 0.12));
+			background: var(--cortext-secondary-surface);
+			color: var(--cortext-button-text);
+			box-shadow: 0 0 0 var(--cortext-shell-border-width) var(--cortext-chrome-border);
 
-			// Opaque hover fallback: the default Cortext hover surface is a
-			// translucent wash, which works fine on the shell but lets the
-			// cover image bleed through here and tank the text contrast.
 			&:hover:not(:disabled),
 			&:focus:not(:disabled) {
-				background: var(--cortext-button-hover-surface, #ebeae6);
-				color: var(--cortext-button-text, #1e1e1e);
-				box-shadow: 0 0 0 var(--cortext-shell-border-width, 1px) var(--cortext-chrome-border, rgba(0, 0, 0, 0.12));
+				background: var(--cortext-secondary-hover-surface);
+				color: var(--cortext-button-text);
+				box-shadow: 0 0 0 var(--cortext-shell-border-width) var(--cortext-chrome-border);
 			}
 		}
 
