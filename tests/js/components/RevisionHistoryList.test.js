@@ -379,4 +379,36 @@ describe( 'RevisionHistoryList', () => {
 		).toHaveLength( 1 );
 		expect( within( latest ).getByText( 'Author 3' ) ).toBeInTheDocument();
 	} );
+
+	it( 'says which versions a restore made, and where it came from', () => {
+		mockUseRevisions.mockReturnValue( {
+			...mockUseRevisions(),
+			data: [
+				{
+					...revision( 12, '2026-07-14T11:30:00.000Z', 3 ),
+					cortext_restored_from: 10,
+				},
+				{
+					...revision( 11, '2026-07-14T11:29:00.000Z', 3 ),
+					cortext_before_restore: true,
+				},
+				revision( 10, '2026-07-13T11:00:00.000Z', 2 ),
+				{
+					...revision( 9, '2026-07-12T11:00:00.000Z', 2 ),
+					cortext_restored_from: 4,
+				},
+			],
+		} );
+
+		render( <HistoryList /> );
+
+		expect(
+			screen.getByText( /^Restored from Jul 13/ )
+		).toBeInTheDocument();
+		expect( screen.getByText( 'Before the restore' ) ).toBeInTheDocument();
+		// The version it came from has been pruned since.
+		expect(
+			screen.getByText( 'Restored from an earlier version' )
+		).toBeInTheDocument();
+	} );
 } );

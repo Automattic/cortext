@@ -542,6 +542,10 @@ test.describe( 'Visual revision history', () => {
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( OLD_BODY );
+			// History says which versions the restore made.
+			await expect(
+				panel.locator( '.cortext-revision-history__note' )
+			).toContainText( [ /^Restored from /, 'Before the restore' ] );
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).not.toContainText( CURRENT_BODY );
