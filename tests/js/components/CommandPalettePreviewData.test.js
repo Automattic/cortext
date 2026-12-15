@@ -230,6 +230,27 @@ describe( 'PreviewProperties', () => {
 		expect( screen.queryByText( 'Tags' ) ).toBeNull();
 	} );
 
+	it( 'shows relations as the chips the document shows them in', async () => {
+		const body = rowsBody( {
+			fields: [ { id: 5, label: 'Author', type: 'relation' } ],
+		} );
+		body.rows[ 0 ].meta = {
+			'field-5': [ { id: 12, title: { raw: 'Toni Morrison' } } ],
+		};
+		mockApiFetch.mockResolvedValue( body );
+
+		const { container } = await renderAndFetch(
+			<PreviewProperties collectionId={ 9 } rowId={ 77 } />
+		);
+
+		expect(
+			container.querySelector( '.cortext-relation-edit__toggle-ref' )
+		).toHaveTextContent( 'Toni Morrison' );
+		expect(
+			container.querySelector( '[data-cortext-field-type="relation"]' )
+		).not.toBeNull();
+	} );
+
 	it( 'lists at most six', async () => {
 		const fields = Array.from( { length: 8 }, ( _, index ) => ( {
 			id: index + 1,

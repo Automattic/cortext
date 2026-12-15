@@ -11,6 +11,8 @@ import usePreviewRows from '../hooks/usePreviewRows';
 import { stateFromBody } from '../hooks/usePublicRows';
 import { getActiveView, normalizeViewConfig } from './collectionViewConfig';
 import { ReadOnlyDataView, normalizePublicView } from './PublicDataView';
+import { FieldTypeIcon } from './fields/fieldTypes';
+import { RelationChips } from './relations/RelationEditor';
 import { SkeletonLine } from './Skeleton';
 
 const PREVIEW_ROWS = 8;
@@ -45,6 +47,12 @@ export function blockView( attributes ) {
 			},
 			{ legacyView: attributes.view }
 		)
+	);
+}
+
+function relatedDocuments( value ) {
+	return ( Array.isArray( value ) ? value : [ value ] ).filter(
+		( ref ) => ref?.id
 	);
 }
 
@@ -167,19 +175,39 @@ export function PreviewProperties( { collectionId, rowId } ) {
 		return null;
 	}
 
+	// The same rows the document shows its properties in, read only.
 	return (
-		<dl className="cortext-command-palette__preview-properties">
+		<div className="cortext-row-detail cortext-command-palette__preview-properties">
 			{ shown.map( ( field ) => (
-				<div
-					key={ field.id }
-					className="cortext-command-palette__preview-property"
-				>
-					<dt>{ field.label }</dt>
-					<dd>
-						<field.render item={ row } field={ field } />
-					</dd>
+				<div key={ field.id } className="cortext-row-detail__property">
+					<div className="cortext-row-detail__property-label">
+						<span className="cortext-row-detail__property-label-icon-slot">
+							<FieldTypeIcon
+								type={ field.cortextFieldType }
+								className="cortext-row-detail__property-type-icon"
+							/>
+						</span>
+						<span className="cortext-row-detail__property-label-content">
+							<span className="cortext-row-detail__property-label-text">
+								{ field.label }
+							</span>
+						</span>
+					</div>
+					<div className="cortext-row-detail__property-value">
+						<div className="cortext-row-detail__readonly">
+							{ field.cortextFieldType === 'relation' ? (
+								<RelationChips
+									refs={ relatedDocuments(
+										row.meta?.[ field.id ]
+									) }
+								/>
+							) : (
+								<field.render item={ row } field={ field } />
+							) }
+						</div>
+					</div>
 				</div>
 			) ) }
-		</dl>
+		</div>
 	);
 }
