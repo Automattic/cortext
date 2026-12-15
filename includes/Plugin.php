@@ -62,6 +62,7 @@ use Cortext\Rest\RecentsController;
 use Cortext\Rest\RestoreRevisionController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
+use Cortext\Rest\PaletteController;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
@@ -70,6 +71,7 @@ use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
+use Cortext\Theming\SiteAppearance;
 
 final class Plugin {
 
@@ -132,6 +134,7 @@ final class Plugin {
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
+		( new PaletteController() )->register();
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
 		( new TraitsController() )->register();
@@ -150,6 +153,7 @@ final class Plugin {
 		( new Callout() )->register();
 		( new CortextMedia() )->register();
 		( new Preferences() )->register();
+		( new SiteAppearance() )->register();
 		( new Abilities() )->register();
 		( new WriteAbilities() )->register();
 	}

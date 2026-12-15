@@ -14,6 +14,7 @@ const mockLockEditors = jest.fn( () => mockUnlockEditors );
 const mockSetFavorites = jest.fn();
 const mockCreateErrorNotice = jest.fn();
 const mockSetHome = jest.fn();
+let mockHome = null;
 
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockInspector: () => null,
@@ -35,10 +36,24 @@ jest.mock( '@wordpress/components', () => {
 	Tabs.TabPanel = ( { children } ) => <div>{ children }</div>;
 
 	return {
-		Button: ( { children, className, disabled, label, onClick } ) => (
+		// Like WordPress's: a disabled button that stays accessible is
+		// aria-disabled instead.
+		Button: ( {
+			accessibleWhenDisabled,
+			children,
+			className,
+			disabled,
+			isPressed,
+			label,
+			onClick,
+		} ) => (
 			<button
 				className={ className }
-				disabled={ disabled }
+				disabled={ disabled && ! accessibleWhenDisabled }
+				aria-disabled={
+					disabled && accessibleWhenDisabled ? true : undefined
+				}
+				aria-pressed={ isPressed }
 				onClick={ onClick }
 				aria-label={ label }
 			>
@@ -212,7 +227,7 @@ jest.mock( '../../../src/hooks/useFavorites', () => ( {
 } ) );
 jest.mock( '../../../src/hooks/useWorkspaceHome', () => ( {
 	useWorkspaceHome: () => ( {
-		home: null,
+		home: mockHome,
 		setHome: mockSetHome,
 		isUpdating: false,
 	} ),
@@ -260,6 +275,19 @@ describe( 'PageActionsPanel', () => {
 		mockSetFavorites.mockReset();
 		mockSetHome.mockReset();
 		mockCreateErrorNotice.mockReset();
+		mockHome = null;
+	} );
+
+	it( 'keeps Home pressed and focusable on the home document', () => {
+		mockHome = { id: 7 };
+		render( <PageActionsPanel postId={ 7 } /> );
+
+		const home = screen.getByRole( 'button', {
+			name: 'This is your home document',
+		} );
+		expect( home ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( home ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( home ).not.toHaveAttribute( 'disabled' );
 	} );
 
 	it( 'removes the trashed page and its cascade from Favorites', async () => {

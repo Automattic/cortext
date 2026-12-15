@@ -103,7 +103,7 @@ final class NotionController {
 	private const CONTENT_TICK_SECONDS = 8;
 
 	/**
-	 * Rows read to find out what each formula returns.
+	 * Rows read to find out what each formula or rollup returns.
 	 */
 	private const FORMULA_SAMPLE_SIZE = 25;
 
@@ -667,9 +667,9 @@ final class NotionController {
 				$context[] = $data_source_id;
 			}
 
-			// The rows a formula's type is read from, as the properties
-			// phase reads them.
-			if ( in_array( 'formula', array_column( (array) ( $schema['properties'] ?? array() ), 'type' ), true ) ) {
+			// The rows a formula's or rollup's type is read from, as the
+			// properties phase reads them.
+			if ( self::has_calculated_properties( $schema ) ) {
 				$sample = $notion->query( $data_source_id, self::FORMULA_SAMPLE_SIZE );
 				if ( is_wp_error( $sample ) && ! $this->is_unreachable( $sample ) ) {
 					return $sample;
@@ -1145,13 +1145,14 @@ final class NotionController {
 	/**
 	 * Properties phase of a tick: once every collection of the job exists,
 	 * creates the properties that read another collection or another of
-	 * these properties: relations, formulas, then rollups, which can read
-	 * both. Then puts each collection's properties in Notion's order. What
-	 * can't come in goes to the report, with why.
+	 * these properties: relations, rollups, formulas, which can read both,
+	 * then the rollups that read a formula. Then puts each collection's
+	 * properties in Notion's order. What can't come in goes to the report,
+	 * with why.
 	 *
-	 * Notion's schema doesn't say what a formula returns, and some can only
-	 * come in as their values, so it first reads some rows of each data
-	 * source with formulas, within the time budget.
+	 * Notion's schema doesn't say what a formula or rollup returns, and some
+	 * can only come in as their values, so it first reads some rows of each
+	 * data source with formulas or rollups, within the time budget.
 	 *
 	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
@@ -1164,7 +1165,7 @@ final class NotionController {
 		$worked   = false;
 
 		foreach ( $state['schemas'] as $data_source_id => $schema ) {
-			if ( isset( $state['samples'][ $data_source_id ] ) || ! in_array( 'formula', array_column( (array) ( $schema['properties'] ?? array() ), 'type' ), true ) ) {
+			if ( isset( $state['samples'][ $data_source_id ] ) || ! self::has_calculated_properties( $schema ) ) {
 				continue;
 			}
 			if ( $worked && microtime( true ) >= $deadline ) {
@@ -1190,17 +1191,23 @@ final class NotionController {
 			);
 		}
 
-		// Formulas can read each other, and rollups read through relations
-		// and may read formulas, so they come last.
+		// Rollups read through relations, and formulas can read rollups and
+		// each other. A rollup can read a formula too, so one that does
+		// waits for the formulas.
 		$notes = $importer->create_relations( $sources, $this->linkable_collections( $importer, $sources ) );
 		if ( is_wp_error( $notes ) ) {
 			return $notes;
 		}
-		$formula_notes = $importer->create_formulas( $sources, $state['samples'] ?? array() );
-		if ( is_wp_error( $formula_notes ) ) {
-			return $formula_notes;
+		$samples = $state['samples'] ?? array();
+		foreach ( array( 'rollups', 'formulas', 'rollups_after' ) as $step ) {
+			$step_notes = 'formulas' === $step
+				? $importer->create_formulas( $sources, $samples )
+				: $importer->create_rollups( $sources, $samples, 'rollups_after' === $step );
+			if ( is_wp_error( $step_notes ) ) {
+				return $step_notes;
+			}
+			$notes = array_merge_recursive( $notes, $step_notes );
 		}
-		$notes = array_merge_recursive( $notes, $formula_notes, $importer->create_rollups( $sources ) );
 
 		$report = new Report( $job['skipped'] );
 		$titles = array();
@@ -2639,6 +2646,16 @@ final class NotionController {
 	}
 
 	/**
+	 * Whether a Notion schema has formulas or rollups, whose rows are read
+	 * for the type of their values.
+	 *
+	 * @param array $schema Notion data source.
+	 */
+	private static function has_calculated_properties( array $schema ): bool {
+		return array() !== array_intersect( array( 'formula', 'rollup' ), array_column( (array) ( $schema['properties'] ?? array() ), 'type' ) );
+	}
+
+	/**
 	 * Records a property the properties phase couldn't bring in, or brought
 	 * in as values.
 	 *
@@ -2653,8 +2670,9 @@ final class NotionController {
 	 * @return string The reason it was recorded under.
 	 */
 	private function report_property_note( Report $report, int|string $key, array $note, Importer $importer, Source $notion, array &$titles ): string {
-		// Formulas came in as their values; the rest didn't come in.
-		$reason = 'formula' === $note['type'] ? Report::VALUES_ONLY : Report::PROPERTY_NOT_IMPORTED;
+		// Formulas and rollups came in as their values; relations didn't
+		// come in.
+		$reason = 'relation' === $note['type'] ? Report::PROPERTY_NOT_IMPORTED : Report::VALUES_ONLY;
 		$cause  = $note['reason'];
 		$detail = (string) ( $note['detail'] ?? '' );
 		if ( isset( $note['target'] ) ) {

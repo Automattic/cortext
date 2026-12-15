@@ -174,6 +174,80 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published page takes the Cortext theme when the site picks it', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		let collection;
+
+		try {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
+			const suffix = Date.now().toString( 36 );
+			( { collection } = await createPublishedCollection(
+				requestUtils,
+				`Themed public collection ${ suffix }`
+			) );
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Themed public page ${ suffix }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( collection.id ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.emulateMedia( { colorScheme: 'dark' } );
+			await page.goto( `/cortext/${ createdPage.slug }/` );
+			await expect( page.locator( 'body' ) ).toHaveCSS(
+				'background-color',
+				'rgb(39, 42, 49)'
+			);
+			// Collection views follow too, not just the page around them.
+			await expect(
+				page.locator( '.dataviews-wrapper' ).first()
+			).toHaveCSS( 'background-color', 'rgb(39, 42, 49)' );
+
+			await page.emulateMedia( { colorScheme: 'light' } );
+			await expect( page.locator( 'body' ) ).toHaveCSS(
+				'background-color',
+				'rgb(255, 255, 255)'
+			);
+		} finally {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'site',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				collection && `/wp/v2/crtxt_documents/${ collection.id }`
+			);
+		}
+	} );
+
 	test( 'published page hides the WordPress admin bar for logged-in visitors', async ( {
 		page,
 		requestUtils,

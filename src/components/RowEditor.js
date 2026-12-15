@@ -30,7 +30,7 @@ import { getPeekEditorKind } from './peek/editorKinds';
 
 const ROW_DETAIL_EDITOR_CSS = `
 	body {
-		background: #fff;
+		background: var(--cortext-canvas-surface);
 	}
 
 	.editor-styles-wrapper {

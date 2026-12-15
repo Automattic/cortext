@@ -1,0 +1,121 @@
+{
+	"name": "Nord",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "nord-light",
+			"name": "Nord light",
+			"colors": {
+				"surface": "#eceff4",
+				"sidebar": "#e5e9f0",
+				"strong": "#2e3440",
+				"text": "#3b4252",
+				"muted": "#4c566a",
+				"line": "#d8dee9",
+				"accent": "#5578a3",
+				"on-accent": "#fff",
+				"danger": "#a74c56"
+			},
+			"options": {
+				"default": {
+					"bg": "#d8dbe2",
+					"fg": "#2e3440"
+				},
+				"gray": {
+					"bg": "#dee0e4",
+					"fg": "#505560"
+				},
+				"brown": {
+					"bg": "#e9ddd8",
+					"fg": "#6b4d41"
+				},
+				"orange": {
+					"bg": "#eedcd6",
+					"fg": "#75483a"
+				},
+				"yellow": {
+					"bg": "#f3e6ce",
+					"fg": "#66522a"
+				},
+				"green": {
+					"bg": "#dbe3d5",
+					"fg": "#495d37"
+				},
+				"blue": {
+					"bg": "#d6e2ee",
+					"fg": "#395877"
+				},
+				"purple": {
+					"bg": "#e3dcf3",
+					"fg": "#5e4784"
+				},
+				"pink": {
+					"bg": "#e9dbe6",
+					"fg": "#6a4864"
+				},
+				"red": {
+					"bg": "#f2d9da",
+					"fg": "#7c4146"
+				}
+			}
+		},
+		{
+			"slug": "nord-dark",
+			"name": "Nord dark",
+			"official": "Nord",
+			"colors": {
+				"surface": "#2e3440",
+				"sidebar": "#2e3440",
+				"strong": "#eceff4",
+				"text": "#d8dee9",
+				"muted": "#8f9db8",
+				"line": "#3b4252",
+				"accent": "#88c0d0",
+				"on-accent": "#2e3440",
+				"danger": "#e17f87"
+			},
+			"options": {
+				"default": {
+					"bg": "#47494d",
+					"fg": "#eceff4"
+				},
+				"gray": {
+					"bg": "#494c51",
+					"fg": "#cbd1dd"
+				},
+				"brown": {
+					"bg": "#574842",
+					"fg": "#ecc8ba"
+				},
+				"orange": {
+					"bg": "#5c463f",
+					"fg": "#f8c3b3"
+				},
+				"yellow": {
+					"bg": "#544a38",
+					"fg": "#e5cea2"
+				},
+				"green": {
+					"bg": "#464f3d",
+					"fg": "#c3daaf"
+				},
+				"blue": {
+					"bg": "#3e4d5c",
+					"fg": "#b1d5f9"
+				},
+				"purple": {
+					"bg": "#504563",
+					"fg": "#d9c6ff"
+				},
+				"pink": {
+					"bg": "#564553",
+					"fg": "#ebc2e3"
+				},
+				"red": {
+					"bg": "#604344",
+					"fg": "#ffbdc1"
+				}
+			}
+		}
+	]
+}

@@ -4,7 +4,7 @@ Tags: knowledge-base, collections, custom-post-types, block-editor, publishing
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.6.0
+Stable tag: 0.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,6 +59,10 @@ Source code and build tooling live at https://github.com/Automattic/cortext. The
 
 Your content stays in WordPress as posts and post meta. Deactivating Cortext, or deleting the plugin, does not remove it, and you can still see and export it with the normal WordPress tools.
 
+= Which fonts does Cortext bundle? =
+
+Cortext's interface and document styles use Inter and Inter Tight (by Rasmus Andersson), Newsreader, Virgil (by Ellinor Rapp), mononoki (by Matthias Tellen) and Manrope (by Mikhail Sharanda), bundled in `assets/fonts/` so nothing loads from a font service. All six are under the SIL Open Font License 1.1; the license texts sit next to the files.
+
 = How do I report a bug or send feedback? =
 
 Cortext is in beta and feedback helps. Open an issue at https://github.com/Automattic/cortext/issues. For a security problem, follow the security policy in that repository instead.
@@ -80,6 +84,88 @@ OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/pol
 1. A collection of books, with relations to their authors and publishers.
 
 == Changelog ==
+
+= 0.7.0 =
+Enhancements:
+
+**Canvas**
+
+* Add templates for documents and collection rows. ([#392](https://github.com/Automattic/cortext/pull/392))
+* Create a subpage from inside a page with /page. ([#759](https://github.com/Automattic/cortext/pull/759))
+* Mention a document by pasting its link. ([#825](https://github.com/Automattic/cortext/pull/825))
+* Offer Embed only for links WordPress can embed. ([#828](https://github.com/Automattic/cortext/pull/828))
+
+**Collections**
+
+* Sort Relations by the title of their first chip. ([#757](https://github.com/Automattic/cortext/pull/757))
+* Add named views to collections. ([#800](https://github.com/Automattic/cortext/pull/800))
+* Keep the open view per person instead of saving it. ([#819](https://github.com/Automattic/cortext/pull/819))
+* Turn collection views into tabs. ([#820](https://github.com/Automattic/cortext/pull/820))
+
+**Shell**
+
+* Keep the peek in the address. ([#812](https://github.com/Automattic/cortext/pull/812))
+
+**Performance**
+
+* Check the property index without queries and stop failed rebuilds from looping. ([#792](https://github.com/Automattic/cortext/pull/792))
+
+**Other**
+
+* Fill a row's blocks with its properties. ([#599](https://github.com/Automattic/cortext/pull/599))
+* Show a row's properties inside its text. ([#607](https://github.com/Automattic/cortext/pull/607))
+* Show property references like the properties panel. ([#615](https://github.com/Automattic/cortext/pull/615))
+* Duplicate and delete templates. ([#646](https://github.com/Automattic/cortext/pull/646))
+* Manage templates from a list. ([#648](https://github.com/Automattic/cortext/pull/648))
+* Start New from a default template. ([#653](https://github.com/Automattic/cortext/pull/653))
+* Take templates out of experiments. ([#655](https://github.com/Automattic/cortext/pull/655))
+* Point to templates from the tour and the Traits view. ([#661](https://github.com/Automattic/cortext/pull/661))
+* Add more formula functions and operators. ([#758](https://github.com/Automattic/cortext/pull/758))
+* Load a published collection one page at a time. ([#761](https://github.com/Automattic/cortext/pull/761))
+* Read multi-select and files properties as lists in formulas. ([#780](https://github.com/Automattic/cortext/pull/780))
+* Read linked documents in formulas. ([#781](https://github.com/Automattic/cortext/pull/781))
+* Stop the editor header guards from re-running on every keystroke. ([#787](https://github.com/Automattic/cortext/pull/787))
+* Page the document list in the database. ([#789](https://github.com/Automattic/cortext/pull/789))
+* Update the property index in one batch after relation changes. ([#790](https://github.com/Automattic/cortext/pull/790))
+* Refer to a row's properties from its templates. ([#803](https://github.com/Automattic/cortext/pull/803))
+* Open templates full screen, with block settings. ([#807](https://github.com/Automattic/cortext/pull/807))
+* Connect template blocks to their collection's properties. ([#813](https://github.com/Automattic/cortext/pull/813))
+* Open a collection's templates in the peek. ([#822](https://github.com/Automattic/cortext/pull/822))
+* Show every view of a published collection as tabs. ([#824](https://github.com/Automattic/cortext/pull/824))
+* Show pasted links as mentions with the page title. ([#826](https://github.com/Automattic/cortext/pull/826))
+* Count checked boxes in rollups. ([#831](https://github.com/Automattic/cortext/pull/831))
+* Import rollups Cortext can't calculate as their values. ([#832](https://github.com/Automattic/cortext/pull/832))
+* Let formulas read rollups that give one value. ([#833](https://github.com/Automattic/cortext/pull/833))
+* Let rollups read the related documents' titles. ([#839](https://github.com/Automattic/cortext/pull/839))
+
+Bug fixes:
+
+**Canvas**
+
+* Keep typing after a mention at the end of a paragraph. ([#811](https://github.com/Automattic/cortext/pull/811))
+
+**Collections**
+
+* Keep quick picks and show save errors in cell editors. ([#784](https://github.com/Automattic/cortext/pull/784))
+* Keep collection views readable when a page, calculation or refresh goes wrong. ([#788](https://github.com/Automattic/cortext/pull/788))
+* Leave out formulas that read a relation when duplicating a collection. ([#799](https://github.com/Automattic/cortext/pull/799))
+
+**Shell**
+
+* Ask to restore the collection or parent first when it's still in Trash. ([#798](https://github.com/Automattic/cortext/pull/798))
+* Show current property values in the command palette preview. ([#805](https://github.com/Automattic/cortext/pull/805))
+
+**Desktop**
+
+* Stop the desktop app's loading page from failing at launch. ([#772](https://github.com/Automattic/cortext/pull/772))
+
+**Other**
+
+* Ignore the Enter that accepts an IME conversion in inline editors. ([#783](https://github.com/Automattic/cortext/pull/783))
+* Use the glossary's words across the interface. ([#785](https://github.com/Automattic/cortext/pull/785))
+* Make document actions work the same everywhere. ([#786](https://github.com/Automattic/cortext/pull/786))
+* Keep every open document locked while a row is open in a peek. ([#793](https://github.com/Automattic/cortext/pull/793))
+* Keep relations whose Notion property id has a backslash. ([#834](https://github.com/Automattic/cortext/pull/834))
 
 = 0.6.0 =
 Enhancements:

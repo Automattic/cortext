@@ -132,6 +132,9 @@ importers:
       '@wordpress/route':
         specifier: ^0.26.0
         version: 0.26.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/theme':
+        specifier: ^5.1.0
+        version: 5.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/ui':
         specifier: ^0.28.0
         version: 0.28.0(@date-fns/tz@1.5.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

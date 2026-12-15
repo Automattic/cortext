@@ -133,8 +133,8 @@ test.describe( 'Guided tour', () => {
 		).toHaveCount( 0 );
 
 		await welcome.getByRole( 'radio', { name: 'Dark' } ).click();
-		await expect( page.locator( '#cortext-root' ) ).toHaveAttribute(
-			'data-theme',
+		await expect( page.locator( 'html' ) ).toHaveAttribute(
+			'data-cortext-scheme',
 			'dark'
 		);
 

@@ -1,0 +1,136 @@
+{
+	"name": "Tokyo Night",
+	"group": "classic",
+	"palettes": [
+		{
+			"slug": "tokyo-night-light",
+			"name": "Tokyo Night light",
+			"official": "Tokyo Night Day",
+			"colors": {
+				"surface": "#e1e2e7",
+				"sidebar": "#d0d5e3",
+				"strong": "#1f2a5c",
+				"text": "#2e56b4",
+				"muted": "#495896",
+				"line": "#c4c8da",
+				"accent": "#0660ca",
+				"on-accent": "#e1e2e7",
+				"danger": "#bb003a"
+			},
+			"options": {
+				"default": {
+					"bg": "#cccfd6",
+					"fg": "#1f2a5c"
+				},
+				"gray": {
+					"bg": "#dcdee2",
+					"fg": "#525560"
+				},
+				"brown": {
+					"bg": "#e6dcd4",
+					"fg": "#68503b"
+				},
+				"orange": {
+					"bg": "#eddacd",
+					"fg": "#784823"
+				},
+				"yellow": {
+					"bg": "#f6e5cf",
+					"fg": "#6a502b"
+				},
+				"green": {
+					"bg": "#d9e1d3",
+					"fg": "#4a5c36"
+				},
+				"blue": {
+					"bg": "#d0dff6",
+					"fg": "#245498"
+				},
+				"purple": {
+					"bg": "#e1d9f3",
+					"fg": "#604190"
+				},
+				"pink": {
+					"bg": "#f4d5d8",
+					"fg": "#8d3043"
+				},
+				"red": {
+					"bg": "#f5d6cf",
+					"fg": "#8e3420"
+				}
+			}
+		},
+		{
+			"slug": "tokyo-night-dark",
+			"name": "Tokyo Night dark",
+			"official": "Tokyo Night",
+			"colors": {
+				"surface": "#1a1b26",
+				"sidebar": "#16161e",
+				"strong": "#c0caf5",
+				"text": "#a9b1d6",
+				"muted": "#7b82aa",
+				"line": "#292e42",
+				"accent": "#7aa2f7",
+				"on-accent": "#1a1b26",
+				"danger": "#f7768e"
+			},
+			"versionsKind": "style",
+			"versionsDefault": "Night",
+			"versions": {
+				"storm": {
+					"label": "Storm",
+					"official": true,
+					"colors": {
+						"surface": "#24283b",
+						"sidebar": "#1f2335",
+						"line": "#292e42",
+						"muted": "#868eb7"
+					}
+				}
+			},
+			"options": {
+				"default": {
+					"bg": "#2e2f35",
+					"fg": "#c0caf5"
+				},
+				"gray": {
+					"bg": "#313237",
+					"fg": "#ced0dd"
+				},
+				"brown": {
+					"bg": "#3b2f27",
+					"fg": "#e9cab5"
+				},
+				"orange": {
+					"bg": "#452b1c",
+					"fg": "#ffc29f"
+				},
+				"yellow": {
+					"bg": "#3d2f1d",
+					"fg": "#edcb9d"
+				},
+				"green": {
+					"bg": "#2a371d",
+					"fg": "#bdde9c"
+				},
+				"blue": {
+					"bg": "#263249",
+					"fg": "#bbd1fe"
+				},
+				"purple": {
+					"bg": "#352d46",
+					"fg": "#d8c6fe"
+				},
+				"pink": {
+					"bg": "#48272c",
+					"fg": "#ffbdc5"
+				},
+				"red": {
+					"bg": "#482822",
+					"fg": "#fec0b4"
+				}
+			}
+		}
+	]
+}

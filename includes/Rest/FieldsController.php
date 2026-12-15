@@ -47,6 +47,10 @@ final class FieldsController {
 		'not_empty',
 		'percent_empty',
 		'percent_not_empty',
+		'checked',
+		'unchecked',
+		'percent_checked',
+		'percent_unchecked',
 		'sum',
 		'avg',
 		'median',
@@ -71,6 +75,13 @@ final class FieldsController {
 		'earliest',
 		'latest',
 		'date_range',
+	);
+
+	private const ROLLUP_CHECKBOX_AGGREGATORS = array(
+		'checked',
+		'unchecked',
+		'percent_checked',
+		'percent_unchecked',
 	);
 
 	/**
@@ -184,7 +195,8 @@ final class FieldsController {
 							'required' => false,
 						),
 						'rollup_target_field_id'   => array(
-							'type'     => 'integer',
+							// A field id, or `title` for the related documents' titles.
+							'type'     => array( 'integer', 'string' ),
 							'required' => false,
 						),
 						'rollup_aggregator'        => array(
@@ -271,7 +283,8 @@ final class FieldsController {
 							'required' => true,
 						),
 						'rollup_target_field_id'   => array(
-							'type'     => 'integer',
+							// A field id, or `title` for the related documents' titles.
+							'type'     => array( 'integer', 'string' ),
 							'required' => false,
 						),
 						'rollup_aggregator'        => array(
@@ -712,10 +725,35 @@ final class FieldsController {
 	}
 
 	/**
+	 * A rollup's target as a request sends it: a field id, or the titles.
+	 *
+	 * @param mixed $raw Request value.
+	 */
+	private static function rollup_target_param( mixed $raw ): int|string {
+		return Field::ROLLUP_TITLE_TARGET === $raw ? Field::ROLLUP_TITLE_TARGET : (int) $raw;
+	}
+
+	/**
+	 * A rollup's settings and the snapshot of what it reads, as stored.
+	 *
+	 * @param int $field_id Rollup field post ID.
+	 * @return array<string,string|null> Values keyed by meta key, null when unset.
+	 */
+	private static function rollup_meta( int $field_id ): array {
+		$meta = array();
+		foreach ( array_merge( array( 'rollup_relation_field_id', 'rollup_target_field_id', 'rollup_aggregator', 'rollup_invalid', 'rollup_target_type' ), array_values( self::ROLLUP_TARGET_META_MAP ) ) as $key ) {
+			$meta[ $key ] = metadata_exists( 'post', $field_id, $key ) ? (string) get_post_meta( $field_id, $key, true ) : null;
+		}
+		return $meta;
+	}
+
+	/**
 	 * Reconfigures an existing rollup: which relation it follows, which field
 	 * of the related collection it reads, and how it aggregates. Runs the same
 	 * checks as creating one, then rebuilds the rollup's copy of its target
-	 * and clears any flag left by an earlier change to that target.
+	 * and clears any flag left by an earlier change to that target. Formulas
+	 * that read it are compiled again, and a change one of them can't follow
+	 * is turned down.
 	 *
 	 * @param WP_REST_Request $request Request carrying the rollup settings.
 	 */
@@ -730,11 +768,12 @@ final class FieldsController {
 		}
 
 		$relation_field_id = (int) $request->get_param( 'rollup_relation_field_id' );
-		$target_field_id   = (int) $request->get_param( 'rollup_target_field_id' );
+		$target_field_id   = self::rollup_target_param( $request->get_param( 'rollup_target_field_id' ) );
 		$aggregator        = (string) $request->get_param( 'rollup_aggregator' );
+		$collection_id     = $this->collection_id_for_field( $field_id );
 
 		$validation = $this->validate_rollup_config(
-			$this->collection_id_for_field( $field_id ),
+			$collection_id,
 			$relation_field_id,
 			$target_field_id,
 			$aggregator
@@ -743,9 +782,13 @@ final class FieldsController {
 			return $validation;
 		}
 
+		$previous = self::rollup_meta( $field_id );
 		update_post_meta( $field_id, 'rollup_relation_field_id', (string) $relation_field_id );
 		update_post_meta( $field_id, 'rollup_aggregator', $aggregator );
-		if ( $target_field_id > 0 ) {
+		if ( Field::ROLLUP_TITLE_TARGET === $target_field_id ) {
+			delete_post_meta( $field_id, 'rollup_target_field_id' );
+			$this->write_rollup_target_snapshot( $field_id, array( 'rollup_target_type' => Field::ROLLUP_TITLE_TARGET ) );
+		} elseif ( $target_field_id > 0 ) {
 			update_post_meta( $field_id, 'rollup_target_field_id', (string) $target_field_id );
 			$this->write_rollup_target_snapshot( $field_id, $this->rollup_target_meta( $target_field_id ) );
 		} else {
@@ -753,6 +796,26 @@ final class FieldsController {
 			$this->write_rollup_target_snapshot( $field_id, array() );
 		}
 		delete_post_meta( $field_id, 'rollup_invalid' );
+
+		// Formulas that read the rollup take the type it gives now, or keep
+		// it from changing into something they can't read.
+		$dependent_compiled = $this->compile_dependent_formulas_or_error( $collection_id, $field_id, array() );
+		if ( is_wp_error( $dependent_compiled ) ) {
+			foreach ( $previous as $key => $value ) {
+				if ( null === $value ) {
+					delete_post_meta( $field_id, $key );
+				} else {
+					update_post_meta( $field_id, $key, wp_slash( $value ) );
+				}
+			}
+			return $dependent_compiled;
+		}
+		foreach ( $dependent_compiled as $dependent_field_id => $dependent ) {
+			FormulaCompiler::persist( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
+		}
+		if ( array() !== $dependent_compiled ) {
+			FormulaMaterializer::recompute_collection( $collection_id );
+		}
 
 		return new WP_REST_Response(
 			array(
@@ -1451,7 +1514,7 @@ final class FieldsController {
 		?string $insert_after_id = null
 	): WP_REST_Response|WP_Error {
 		$relation_field_id = (int) $request->get_param( 'rollup_relation_field_id' );
-		$target_field_id   = (int) $request->get_param( 'rollup_target_field_id' );
+		$target_field_id   = self::rollup_target_param( $request->get_param( 'rollup_target_field_id' ) );
 		$aggregator        = (string) $request->get_param( 'rollup_aggregator' );
 		if ( '' === $aggregator ) {
 			$aggregator = 'count';
@@ -1472,7 +1535,9 @@ final class FieldsController {
 			'rollup_relation_field_id' => (string) $relation_field_id,
 			'rollup_aggregator'        => $aggregator,
 		);
-		if ( $target_field_id > 0 ) {
+		if ( Field::ROLLUP_TITLE_TARGET === $target_field_id ) {
+			$meta['rollup_target_type'] = Field::ROLLUP_TITLE_TARGET;
+		} elseif ( $target_field_id > 0 ) {
 			$meta['rollup_target_field_id'] = (string) $target_field_id;
 			$meta                           = array_merge( $meta, $this->rollup_target_meta( $target_field_id ) );
 		}
@@ -1549,13 +1614,15 @@ final class FieldsController {
 	}
 
 	/**
-	 * Recompiles every formula that depends on a changed formula, using the
-	 * pending compiled metadata in memory so we can reject the edit before
-	 * persisting stale downstream formulas.
+	 * Recompiles every formula that depends on a changed formula or rollup,
+	 * using the pending compiled metadata in memory so we can reject the edit
+	 * before persisting stale downstream formulas.
 	 *
 	 * @param int   $collection_id Collection post ID.
-	 * @param int   $root_field_id Formula field post ID being edited.
-	 * @param array $root_compiled Pending compiled metadata for the edited formula.
+	 * @param int   $root_field_id Formula or rollup field post ID being edited.
+	 * @param array $root_compiled Pending compiled metadata for an edited
+	 *                             formula; empty for a rollup, whose new
+	 *                             settings are already stored.
 	 * @return array<int,array{expression:string,compiled:array<string,mixed>}>|WP_Error
 	 */
 	private function compile_dependent_formulas_or_error( int $collection_id, int $root_field_id, array $root_compiled ): array|WP_Error {
@@ -1603,10 +1670,11 @@ final class FieldsController {
 	}
 
 	/**
-	 * Finds formulas that transitively depend on a formula, dependency-first.
+	 * Finds formulas that transitively depend on a formula or rollup,
+	 * dependency-first.
 	 *
 	 * @param int $collection_id Collection post ID.
-	 * @param int $root_field_id Formula field post ID that changed.
+	 * @param int $root_field_id Formula or rollup field post ID that changed.
 	 * @return int[]
 	 */
 	private function dependent_formula_ids_in_order( int $collection_id, int $root_field_id ): array {
@@ -1763,7 +1831,7 @@ final class FieldsController {
 		$valid      = $this->validate_rollup_config(
 			$this->collection_id_for_field( $rollup_id ),
 			(int) get_post_meta( $rollup_id, 'rollup_relation_field_id', true ),
-			(int) get_post_meta( $rollup_id, 'rollup_target_field_id', true ),
+			Field::rollup_target( $rollup_id ),
 			'' === $aggregator ? 'count' : $aggregator
 		);
 
@@ -1782,7 +1850,7 @@ final class FieldsController {
 	private function validate_rollup_config(
 		int $collection_id,
 		int $relation_field_id,
-		int $target_field_id,
+		int|string $target_field_id,
 		string $aggregator
 	): bool|WP_Error {
 		if ( ! in_array( $aggregator, self::ROLLUP_AGGREGATORS, true ) ) {
@@ -1809,6 +1877,9 @@ final class FieldsController {
 			);
 		}
 
+		if ( Field::ROLLUP_TITLE_TARGET === $target_field_id ) {
+			return self::rollup_target_error( $aggregator, Field::ROLLUP_TITLE_TARGET ) ?? true;
+		}
 		if ( 'count' === $aggregator && $target_field_id < 1 ) {
 			return true;
 		}
@@ -1875,6 +1946,13 @@ final class FieldsController {
 			return new WP_Error(
 				'cortext_rollup_target_must_be_date',
 				__( 'Date rollups need a date property.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+		if ( in_array( $aggregator, self::ROLLUP_CHECKBOX_AGGREGATORS, true ) && 'checkbox' !== $target_type ) {
+			return new WP_Error(
+				'cortext_rollup_target_must_be_checkbox',
+				__( 'Checkbox rollups need a checkbox property.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}

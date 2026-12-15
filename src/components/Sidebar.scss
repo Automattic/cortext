@@ -62,6 +62,8 @@
 
 	&__brand-text {
 		min-width: 0;
+		font-family: var(--cortext-title-font-family);
+		font-weight: var(--cortext-title-weight);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -73,21 +75,26 @@
 		flex-direction: column;
 		align-items: center;
 		gap: $grid-unit-05;
-		padding: 0 $grid-unit-20 $grid-unit-10;
+		// A little room under the header, so a taller search doesn't touch it.
+		padding: $grid-unit-05 $grid-unit-20 $grid-unit-10;
 	}
 
 	&__quick-action.components-button {
 		width: 100%;
 		min-width: 0;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		padding: 0 $grid-unit-10;
 		justify-content: flex-start;
 		gap: $grid-unit-05;
 		color: var(--cortext-text-muted);
+		font-weight: 400;
 		text-align: start;
 	}
 
+	// The search is a field, so it takes the interface's control height,
+	// not its rows'.
 	&__quick-action--search.components-button {
+		height: var(--cortext-control-height, var(--cortext-row-height));
 		border: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
 		background: var(--cortext-control-surface);
 		box-shadow: inset 0 1px 0 var(--cortext-control-highlight);
@@ -111,7 +118,9 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		display: grid;
-		overflow: hidden;
+		// Clip, not hidden: focusing something mid-slide would scroll the
+		// views sideways and leave them shifted.
+		overflow: clip;
 	}
 
 	&__view {
@@ -124,6 +133,7 @@
 	}
 
 	&__view--settings,
+	&__view--appearance,
 	&__view--lifecycle {
 		transform: translateX(100%);
 		opacity: 0;
@@ -131,6 +141,7 @@
 	}
 
 	&__views[data-mode="settings"],
+	&__views[data-mode="appearance"],
 	&__views[data-mode="trash"],
 	&__views[data-mode="archived"] {
 
@@ -142,6 +153,7 @@
 	}
 
 	&__views[data-mode="settings"] .cortext-sidebar__view--settings,
+	&__views[data-mode="appearance"] .cortext-sidebar__view--appearance,
 	&__views[data-mode="trash"] .cortext-sidebar__view--lifecycle,
 	&__views[data-mode="archived"] .cortext-sidebar__view--lifecycle {
 		transform: translateX(0);
@@ -160,8 +172,23 @@
 		align-items: stretch;
 	}
 
-	&__settings-title {
-		width: 100%;
+	// A view's header: the way back beside its title, as in Global Styles.
+	&__screen-header {
+		min-height: $grid-unit-50;
+		padding: $grid-unit-10 $grid-unit-05 0;
+	}
+
+	// In the interface's title font, as the brand and the views' titles.
+	&__screen-title {
+		margin: 0;
+		overflow: hidden;
+		color: var(--cortext-text-strong);
+		font-family: var(--cortext-title-font-family);
+		font-size: 15px;
+		font-weight: var(--cortext-title-weight);
+		line-height: 1.4;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	&__quick-action-label {
@@ -214,20 +241,37 @@
 	&__section-title-button.components-button {
 		width: 100%;
 		min-width: 0;
-		height: $grid-unit-30;
+		height: auto;
+		min-height: $grid-unit-30;
 		padding: 0 $grid-unit-05;
 		justify-content: flex-start;
-		font-size: 11px;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.5px;
-		color: var(--cortext-text-muted);
+		font-family: var(--cortext-shell-font-family);
+		font-size: var(--cortext-section-title-size);
+		font-weight: var(--cortext-section-title-weight);
+		text-transform: var(--cortext-section-title-transform);
+		letter-spacing: var(--cortext-section-title-tracking);
+		color: var(--cortext-section-title-ink);
 		text-align: start;
 
 		&:hover:not(:disabled),
 		&:focus:not(:disabled) {
 			background: var(--cortext-state-hover);
 			color: var(--cortext-text-strong);
+		}
+
+		// A folded section shows its chevron, so it doesn't read as empty;
+		// an open one shows it on hover and focus.
+		svg {
+			flex: 0 0 auto;
+			transition: transform 160ms ease, opacity 160ms ease;
+		}
+
+		&[aria-expanded="true"] svg {
+			transform: rotate(90deg);
+		}
+
+		&[aria-expanded="true"]:not(:hover, :focus-visible) svg {
+			opacity: 0;
 		}
 	}
 
@@ -299,7 +343,7 @@
 
 	&__home-button.components-button {
 		width: 100%;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		justify-content: flex-start;
 		gap: $grid-unit-05;
 	}
@@ -363,11 +407,12 @@
 
 	/* stylelint-disable-next-line no-descending-specificity */
 	&__section-title {
-		font-size: 11px;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.5px;
-		color: var(--cortext-text-muted);
+		font-family: var(--cortext-shell-font-family);
+		font-size: var(--cortext-section-title-size);
+		font-weight: var(--cortext-section-title-weight);
+		text-transform: var(--cortext-section-title-transform);
+		letter-spacing: var(--cortext-section-title-tracking);
+		color: var(--cortext-section-title-ink);
 		margin: $grid-unit-15 0 $grid-unit-05 0;
 		padding: 0 $grid-unit-05;
 	}
@@ -418,12 +463,12 @@
 		gap: $grid-unit-05;
 		// Pin to the compact-size height of the title button and rename
 		// input so swapping between them doesn't bump the row.
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		// The row wrapper sets `--cortext-depth`. Multiply by the grid step
 		// here so the SCSS variable stays the single source of truth and
 		// nested rows line up with their parents.
 		padding-inline-start: calc(var(--cortext-depth, 0) * #{$grid-unit-20});
-		border-radius: var(--cortext-shell-radius);
+		border-radius: var(--cortext-row-radius);
 		cursor: grab;
 		user-select: none;
 
@@ -438,15 +483,23 @@
 			background: var(--cortext-state-hover);
 		}
 
+		// How the current item is marked comes from the interface style: a
+		// tint, an outline or an underline.
 		&.is-selected {
-			background: var(--cortext-state-selected);
-			// Hairline top-edge highlight on the row gives the active page a
-			// soft "lift" without reading as a border.
-			box-shadow: inset 0 1px 0 var(--cortext-state-selected-highlight);
+			background: var(--cortext-row-selected-surface);
+			box-shadow: var(--cortext-row-selected-shadow);
 
 			/* stylelint-disable-next-line no-descending-specificity */
+			// Its color is set with the other title states in _shell-root.scss.
 			.cortext-sidebar__title.components-button {
-				font-weight: 500;
+				font-weight: var(--cortext-selected-weight);
+				text-decoration: var(--cortext-row-selected-decoration);
+				text-underline-offset: 5px;
+			}
+
+			/* stylelint-disable-next-line no-descending-specificity */
+			.cortext-sidebar__icon {
+				color: var(--cortext-row-selected-icon);
 			}
 		}
 
@@ -484,7 +537,7 @@
 	&__favorite-title {
 		flex: 1 1 auto;
 		min-width: 0;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		padding: 0 $grid-unit-05;
 		border: 0;
 		background: transparent;
@@ -524,10 +577,12 @@
 
 		// One icon, rotated 90 degrees to mark expansion. Animating a
 		// rotation reads cleaner than swapping right/down icons on click.
+		/* stylelint-disable-next-line no-descending-specificity */
 		svg {
 			transition: transform 160ms ease;
 		}
 
+		/* stylelint-disable-next-line no-descending-specificity */
 		&.is-expanded svg {
 			transform: rotate(90deg);
 		}
@@ -565,10 +620,16 @@
 		}
 	}
 
+	// Rows are plain text, like the favorites: WordPress sets its buttons
+	// in its emphasis weight. Only the current row changes (`.is-selected`).
+	// The name sits as far from its icon as a favorite's does, without the
+	// button's own padding on that side.
 	/* stylelint-disable-next-line no-descending-specificity */
 	&__title.components-button {
 		flex: 1 1 auto;
 		min-width: 0;
+		padding-inline-start: $grid-unit-05;
+		font-weight: 400;
 		justify-content: flex-start;
 		text-align: start;
 		overflow: hidden;
@@ -576,8 +637,10 @@
 		white-space: nowrap;
 	}
 
+	// Lined up with the favorites' icons.
 	&__recent-icon {
 		flex: 0 0 $grid-unit-30;
+		margin-inline-start: $grid-unit-15;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -590,6 +653,8 @@
 		will-change: transform, opacity;
 	}
 
+	// The current row's icon may take the accent; see `.is-selected` above.
+	/* stylelint-disable-next-line no-descending-specificity */
 	&__icon {
 		flex: 0 0 auto;
 		display: inline-flex;
@@ -611,9 +676,11 @@
 		}
 	}
 
+	// Lined up with Home's icon and the section titles above it.
 	&__favorite-icon {
 		flex: 0 0 auto;
 		display: inline-flex;
+		margin-inline-start: $grid-unit-15;
 		align-items: center;
 		justify-content: center;
 		width: $grid-unit-30;
@@ -624,7 +691,7 @@
 	&__rename {
 		flex: 1 1 auto;
 		min-width: 0;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 
 		// TextControl mounts BaseControl > field > InputBase > container >
 		// input, and each level can carry default padding/margin that
@@ -637,17 +704,17 @@
 		.components-input-control__container {
 			box-sizing: border-box;
 			margin: 0;
-			height: $grid-unit-40;
-			min-height: $grid-unit-40;
-			max-height: $grid-unit-40;
+			height: var(--cortext-row-height);
+			min-height: var(--cortext-row-height);
+			max-height: var(--cortext-row-height);
 		}
 
 		.components-input-control__input,
 		input {
 			box-sizing: border-box;
-			height: $grid-unit-40;
-			min-height: $grid-unit-40;
-			max-height: $grid-unit-40;
+			height: var(--cortext-row-height);
+			min-height: var(--cortext-row-height);
+			max-height: var(--cortext-row-height);
 			padding-block: 0;
 		}
 	}
@@ -859,4 +926,16 @@
 body.cortext-sidebar-resizing {
 	cursor: col-resize;
 	user-select: none;
+}
+
+// Chevrons turn and sections and branches fold with a short movement; with
+// reduced motion, they change at once.
+@media (prefers-reduced-motion: reduce) {
+
+	.cortext-sidebar .cortext-sidebar__chevron svg,
+	.cortext-sidebar .cortext-sidebar__section-title-button.components-button svg,
+	.cortext-sidebar .cortext-sidebar__section-body-wrapper,
+	.cortext-sidebar .cortext-sidebar__children-wrapper {
+		transition: none;
+	}
 }

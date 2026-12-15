@@ -1,0 +1,17 @@
+// Which font where, in collections. Row titles, chips, property values and
+// a view's cells are short and the writer's own: they take the document
+// style's label font, the body one or, as in Cortext and Doodle, the
+// display one, so only running text takes the body font. Column headers
+// and property names repeat on every document and get scanned rather than
+// read, so they stay in the interface's font, also inside the canvas.
+.cortext-title-cell,
+.cortext-chip,
+.cortext-row-detail__property-value,
+.cortext-data-view-shell {
+	font-family: var(--cortext-label-font-family);
+}
+
+.cortext-column-header-label,
+.cortext-row-detail__property-label {
+	font-family: var(--cortext-shell-font-family);
+}

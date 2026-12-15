@@ -119,6 +119,10 @@ jest.mock( '../../../src/components/DocumentPublishToggle', () =>
 );
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
 jest.mock( '../../../src/components/RevisionsHeader', () => () => null );
+jest.mock( '../../../src/components/PublishedStyleNotice', () => () => null );
+jest.mock( '../../../src/components/CollectionColor', () => ( {
+	CollectionBand: () => null,
+} ) );
 jest.mock( '../../../src/components/PostLockControls', () => ( {
 	PostLockFailureNotice: () => null,
 	PostLockModal: () => null,

@@ -20,7 +20,7 @@ import {
 	useSettings,
 } from '@wordpress/block-editor';
 import { createBlock, parse } from '@wordpress/blocks';
-import { Button, Disabled } from '@wordpress/components';
+import { Button, Disabled, Dropdown } from '@wordpress/components';
 import {
 	store as coreStore,
 	useEntityBlockEditor,
@@ -42,6 +42,7 @@ import {
 
 import projectIframeRectToParent from './projectIframeRectToParent';
 import AddFirstTraitAction from './AddFirstTraitAction';
+import { CollectionColorControl } from './CollectionColor';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import { CanvasReadyProvider } from './CanvasReadyContext';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
@@ -66,6 +67,15 @@ import {
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
+import { mirrorDesignTokens } from './AppearanceProvider';
+import {
+	collectionColorOf,
+	collectionColorStyle,
+} from '../documents/collectionColor';
+import { definesTrait } from '../documents/capabilities';
+import useCollectionHues from '../hooks/useCollectionHues';
+import { followPaletteCss } from '../theming/paletteStyle';
+import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -148,9 +158,16 @@ function getBlockCanvasEmotionCache( canvasDocument ) {
 // tech-debt.md#td-block-canvas-style-runtime-bridge: DataViews bundles its own
 // Emotion instance. Point its cache at the BlockCanvas iframe before mounting
 // the canvas children. Core's StyleProvider already registers the document.
+// It also stamps the theme on the iframe's `<html>` and mirrors the design
+// tokens the app's root ThemeProvider sets, so the canvas follows the theme
+// and scheme.
 function BlockCanvasStyleProvider( { children } ) {
 	const anchorRef = useRef( null );
 	const [ emotionCache, setEmotionCache ] = useState( null );
+	// The document's own view: "As published" changes it, not the tool.
+	const {
+		canvas: { palette, scheme, style, interface: shell },
+	} = useAppearance();
 
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
@@ -161,6 +178,33 @@ function BlockCanvasStyleProvider( { children } ) {
 		const cache = getBlockCanvasEmotionCache( canvasDocument );
 		setEmotionCache( cache );
 		return undefined;
+	}, [] );
+
+	useLayoutEffect( () => {
+		const canvasDocument = anchorRef.current?.ownerDocument;
+		if ( canvasDocument ) {
+			applyAppearance( canvasDocument, {
+				palette,
+				scheme,
+				style,
+				interface: shell,
+			} );
+		}
+	}, [ palette, scheme, style, shell ] );
+
+	useLayoutEffect( () => {
+		const canvasDocument = anchorRef.current?.ownerDocument;
+		if ( ! canvasDocument || canvasDocument === document ) {
+			return undefined;
+		}
+		const stopMirroring = mirrorDesignTokens( document, canvasDocument );
+		// Palettes made or edited since the page loaded aren't in the
+		// canvas styles.
+		const stopFollowing = followPaletteCss( canvasDocument );
+		return () => {
+			stopMirroring();
+			stopFollowing();
+		};
 	}, [] );
 
 	return (
@@ -806,12 +850,25 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 	const actionsRef = useRef( null );
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
 	const iconMeta = meta?.cortext_document_icon ?? '';
-	const { hasIcon, hasCover, isReadOnlyDocument, selectedBlockName } =
-		useSelect( ( select ) => {
+	const {
+		hasIcon,
+		hasCover,
+		isCollection,
+		isReadOnlyDocument,
+		selectedBlockName,
+	} = useSelect(
+		( select ) => {
 			const store = select( blockEditorStore );
 			const blocks = store.getBlocks();
 			const selectedClientId = store.getSelectedBlockClientId();
 			return {
+				isCollection: definesTrait(
+					select( 'core' ).getEditedEntityRecord(
+						'postType',
+						postType,
+						postId
+					)
+				),
 				hasCover: blocks.some(
 					( block ) => block.name === DOCUMENT_COVER_BLOCK
 				),
@@ -824,7 +881,11 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 					? store.getBlockName( selectedClientId )
 					: null,
 			};
-		}, [] );
+		},
+		[ postId, postType ]
+	);
+	const hues = useCollectionHues();
+	const collectionColor = meta?.cortext_collection_color;
 	const { insertBlocks } = useDispatch( blockEditorStore );
 	const { editEntityRecord, saveEditedEntityRecord } = useDispatch( 'core' );
 
@@ -965,6 +1026,35 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 					/>
 				</MediaUploadCheck>
 			) }
+			{ isCollection && hues.length && ! isLocked ? (
+				<Dropdown
+					className="cortext-collection-color"
+					contentClassName="cortext-collection-color__popover"
+					popoverProps={ { placement: 'bottom-start' } }
+					renderToggle={ ( { isOpen, onToggle } ) => (
+						<Button
+							className="cortext-canvas__identity-action"
+							variant="tertiary"
+							aria-expanded={ isOpen }
+							onClick={ onToggle }
+						>
+							<span
+								className="cortext-collection-color__swatch"
+								style={ collectionColorStyle(
+									collectionColorOf( postId, collectionColor )
+								) }
+							/>
+							{ __( 'Color', 'cortext' ) }
+						</Button>
+					) }
+					renderContent={ () => (
+						<CollectionColorControl
+							postId={ postId }
+							postType={ postType }
+						/>
+					) }
+				/>
+			) : null }
 			<AddFirstTraitAction
 				postId={ postId }
 				postType={ postType }

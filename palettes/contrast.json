@@ -1,0 +1,120 @@
+{
+	"name": "Contrast",
+	"group": "cortext",
+	"palettes": [
+		{
+			"slug": "contrast-light",
+			"name": "Contrast light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f2f2f2",
+				"strong": "#000",
+				"text": "#000",
+				"muted": "#404040",
+				"line": "#595959",
+				"accent": "#0039b3",
+				"on-accent": "#fff",
+				"danger": "#a00000"
+			},
+			"options": {
+				"default": {
+					"bg": "#ebebeb",
+					"fg": "#000000"
+				},
+				"gray": {
+					"bg": "#f0f0f0",
+					"fg": "#555555"
+				},
+				"brown": {
+					"bg": "#f5efeb",
+					"fg": "#615248"
+				},
+				"orange": {
+					"bg": "#fcede5",
+					"fg": "#704b37"
+				},
+				"yellow": {
+					"bg": "#fcf5dd",
+					"fg": "#60552d"
+				},
+				"green": {
+					"bg": "#e8f4ea",
+					"fg": "#3f5e45"
+				},
+				"blue": {
+					"bg": "#e7f1fc",
+					"fg": "#3e5873"
+				},
+				"purple": {
+					"bg": "#f2eefb",
+					"fg": "#5a4e6f"
+				},
+				"pink": {
+					"bg": "#faebf2",
+					"fg": "#6d4959"
+				},
+				"red": {
+					"bg": "#feebe8",
+					"fg": "#73433c"
+				}
+			}
+		},
+		{
+			"slug": "contrast-dark",
+			"name": "Contrast dark",
+			"colors": {
+				"surface": "#000",
+				"sidebar": "#0f0f0f",
+				"strong": "#fff",
+				"text": "#fff",
+				"muted": "#c4c4c4",
+				"line": "#a3a3a3",
+				"accent": "#ffd60a",
+				"on-accent": "#000",
+				"danger": "#ff9a9a"
+			},
+			"options": {
+				"default": {
+					"bg": "#292929",
+					"fg": "#ffffff"
+				},
+				"gray": {
+					"bg": "#292929",
+					"fg": "#dedede"
+				},
+				"brown": {
+					"bg": "#3c220f",
+					"fg": "#fed4b9"
+				},
+				"orange": {
+					"bg": "#3c2111",
+					"fg": "#ffd4bc"
+				},
+				"yellow": {
+					"bg": "#312807",
+					"fg": "#ecdeaa"
+				},
+				"green": {
+					"bg": "#15301b",
+					"fg": "#beecc6"
+				},
+				"blue": {
+					"bg": "#142a41",
+					"fg": "#c6e1ff"
+				},
+				"purple": {
+					"bg": "#2d233e",
+					"fg": "#e3d6fe"
+				},
+				"pink": {
+					"bg": "#3b1e2c",
+					"fg": "#fecee4"
+				},
+				"red": {
+					"bg": "#3e1e1e",
+					"fg": "#edc6c5"
+				}
+			}
+		}
+	]
+}

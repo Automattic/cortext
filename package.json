@@ -1,6 +1,6 @@
 {
 	"name": "cortext",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"description": "Knowledge base inside WordPress.",
 	"engines": {
 		"node": "^24.15",
@@ -18,6 +18,7 @@
 		"deploy:wporg": "./scripts/deploy-wporg.sh",
 		"i18n:pot": "wp i18n make-pot . languages/cortext.pot --slug=cortext --domain=cortext --include=cortext.php,includes,src --exclude=.context,apps,artifacts,build,dist,node_modules,vendor,wordpress",
 		"release:notes": "node scripts/release-notes.mjs",
+		"generate:wp-colors": "node scripts/generate-wp-color-overrides.mjs",
 		"format": "wp-scripts format",
 		"format:check": "prettier --check '**/*.{js,jsx,json,ts,tsx,yml,yaml}' --config .prettierrc.js --ignore-path .prettierignore",
 		"lint:js": "wp-scripts lint-js src",
@@ -91,6 +92,7 @@
 		"@wordpress/private-apis": "^3.2.0",
 		"@wordpress/rich-text": "^8.2.0",
 		"@wordpress/route": "^0.26.0",
+		"@wordpress/theme": "^5.1.0",
 		"@wordpress/ui": "^0.28.0",
 		"@wordpress/url": "^5.2.0",
 		"cmdk": "^1.1.1",

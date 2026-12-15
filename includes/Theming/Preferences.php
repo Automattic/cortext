@@ -2,13 +2,15 @@
 /**
  * Shell preferences bootstrap.
  *
- * Emits a pre-mount script that reads the user's shell preferences
- * (color scheme, sidebar collapse + width) from localStorage and stamps
- * the resolved values onto `#cortext-root`, so the first paint matches
- * the user's preference without a flash before the React hooks mount.
+ * Emits a script for the head that stamps the user's shell preferences
+ * before the body paints, so the first paint matches them without a
+ * flash. The palettes and color scheme come from user meta, so they
+ * follow the user across browsers, and land on `<html>` with their
+ * document style (see Themes). Sidebar
+ * collapse and width are per device and come from localStorage.
  *
  * Values are also exposed as `window.cortextBootstrap` so the hooks
- * (`useColorScheme`, `useSidebarLayout`) can seed without re-reading
+ * (`useAppearance`, `useSidebarLayout`) can seed without re-reading
  * storage.
  *
  * @package Cortext
@@ -22,21 +24,138 @@ defined( 'ABSPATH' ) || exit;
 
 final class Preferences {
 
+	public const META_KEY = 'cortext_appearance';
+
+	public const PALETTES_META_KEY = 'cortext_palettes';
+
+	/**
+	 * How many palettes of their own someone can keep.
+	 */
+	public const MAX_PALETTES = 24;
+
 	public function register(): void {
-		// Nothing to hook globally; Screen.php pulls the script and attaches
-		// it to the shell handle via wp_add_inline_script.
+		add_action( 'init', array( $this, 'register_meta' ) );
+	}
+
+	public function register_meta(): void {
+		$palette_id = array(
+			'type'    => 'string',
+			'pattern' => '^[a-z0-9-]{1,40}$',
+		);
+		register_meta(
+			'user',
+			self::META_KEY,
+			array(
+				'type'         => 'object',
+				'single'       => true,
+				'show_in_rest' => array(
+					'schema' => array(
+						'type'                 => 'object',
+						'context'              => array( 'edit' ),
+						'additionalProperties' => false,
+						// Palettes that are gone or for the other scheme fall
+						// back when read (Themes::user_appearance()).
+						'properties'           => array(
+							'lightPalette' => $palette_id,
+							'darkPalette'  => $palette_id,
+							'interface'    => array(
+								'type' => 'string',
+								'enum' => array_keys( Themes::interfaces() ),
+							),
+							'style'        => array(
+								'type' => 'string',
+								'enum' => array_keys( Themes::styles() ),
+							),
+							'colorScheme'  => array(
+								'type' => 'string',
+								'enum' => Themes::COLOR_SCHEMES,
+							),
+						),
+					),
+				),
+			)
+		);
+		register_meta(
+			'user',
+			self::PALETTES_META_KEY,
+			array(
+				'type'         => 'array',
+				'single'       => true,
+				'show_in_rest' => array(
+					'schema' => array(
+						'type'     => 'array',
+						'context'  => array( 'edit' ),
+						'maxItems' => self::MAX_PALETTES,
+						'items'    => self::palette_schema(),
+					),
+				),
+			)
+		);
 	}
 
 	/**
-	 * JS that runs before the React bundle mounts.
+	 * A palette of someone's own: an id, a name and four colors.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function palette_schema(): array {
+		$properties = array(
+			'id'     => array(
+				'type'    => 'string',
+				'pattern' => Themes::CUSTOM_ID_PATTERN,
+			),
+			'name'   => array(
+				'type'      => 'string',
+				'maxLength' => 60,
+			),
+			// The mode it's for. Without it, the background decides.
+			'scheme' => array(
+				'type' => 'string',
+				'enum' => array( 'light', 'dark' ),
+			),
+		);
+		foreach ( Themes::PALETTE_COLORS as $color ) {
+			$properties[ $color ] = array(
+				'type'    => 'string',
+				'pattern' => '^#[0-9a-fA-F]{6}$',
+			);
+		}
+		return array(
+			'type'                 => 'object',
+			'additionalProperties' => false,
+			'required'             => array_merge( array( 'id', 'name' ), Themes::PALETTE_COLORS ),
+			'properties'           => $properties,
+		);
+	}
+
+	/**
+	 * JS that runs in the head, before the body paints.
 	 */
 	public function get_bootstrap_js(): string {
-		return <<<'JS'
+		$appearance = Themes::user_appearance( get_current_user_id() );
+		$bootstrap  = array( 'appearance' => $appearance )
+			+ Themes::client_data( get_current_user_id() )
+			+ array(
+				// What readers see: the site's document style and its look
+				// for published documents.
+				'public' => array( 'style' => SiteAppearance::style() ) + SiteAppearance::public_appearance(),
+			);
+		return 'window.cortextBootstrap = ' . wp_json_encode( $bootstrap ) . ';' . <<<'JS'
 (function () {
-	var pref = 'auto';
-	try {
-		pref = window.localStorage.getItem( 'cortext.colorScheme' ) || 'auto';
-	} catch ( e ) {}
+	var appearance = window.cortextBootstrap.appearance;
+	var pref = appearance.colorScheme;
+	// Before the scheme moved to the account it lived in this browser.
+	// Until the account has one, keep showing it; useAppearance saves it.
+	if ( ! appearance.stored ) {
+		try {
+			var legacy = window.localStorage.getItem( 'cortext.colorScheme' );
+			if ( legacy === 'light' || legacy === 'dark' || legacy === 'auto' ) {
+				pref = legacy;
+				appearance.colorScheme = legacy;
+				appearance.legacy = true;
+			}
+		} catch ( e ) {}
+	}
 	var resolved = pref;
 	if ( pref === 'auto' ) {
 		resolved = window.matchMedia && window.matchMedia( '(prefers-color-scheme: dark)' ).matches ? 'dark' : 'light';
@@ -61,28 +180,13 @@ final class Preferences {
 		}
 	} catch ( e ) {}
 
-	var root = document.getElementById( 'cortext-root' );
-	if ( root ) {
-		root.setAttribute( 'data-theme', resolved );
-		root.setAttribute( 'data-sidebar-collapsed', sidebarCollapsed ? 'true' : 'false' );
-		root.style.setProperty( '--cortext-sidebar-width', sidebarWidth + 'px' );
-	}
-	if ( document.body ) {
-		document.body.setAttribute( 'data-cortext-theme', resolved );
-	}
-	// Keep the fallback color on html too. View-transition pseudos cannot
-	// read vars scoped to #cortext-root, and the JS hook writes the same var.
-	if ( document.documentElement ) {
-		document.documentElement.style.setProperty(
-			'--cortext-canvas-frame-surface-root',
-			resolved === 'dark' ? '#2a2a2a' : '#ffffff'
-		);
-	}
+	var html = document.documentElement;
+	html.setAttribute( 'data-cortext-palette', resolved === 'dark' ? appearance.darkPalette : appearance.lightPalette );
+	html.setAttribute( 'data-cortext-scheme', resolved );
+	html.setAttribute( 'data-cortext-style', appearance.style );
+	html.setAttribute( 'data-cortext-interface', appearance.interface );
 
-	window.cortextBootstrap = {
-		colorScheme: pref,
-		sidebar: { collapsed: sidebarCollapsed, width: sidebarWidth },
-	};
+	window.cortextBootstrap.sidebar = { collapsed: sidebarCollapsed, width: sidebarWidth };
 })();
 JS;
 	}

@@ -1034,7 +1034,8 @@ final class Documents {
 	/**
 	 * Formats a document into the `{id,title,path,icon,singular_name}` summary
 	 * the shell renders as breadcrumb segments, trait headers and the Traits
-	 * view. `icon` and `singular_name` are left out when the document has none.
+	 * view, with its `color`. `icon` and `singular_name` are left out when the
+	 * document has none.
 	 *
 	 * @param WP_Post $collection Document post, usually a collection.
 	 * @return array<string,mixed>
@@ -1044,6 +1045,7 @@ final class Documents {
 			'id'    => (int) $collection->ID,
 			'title' => $this->post_title( $collection ),
 			'path'  => $this->path_for( $collection ),
+			'color' => Document::collection_color( (int) $collection->ID ),
 		);
 		$icon    = (string) get_post_meta( $collection->ID, DocumentIdentity::META_KEY, true );
 		if ( '' !== $icon ) {

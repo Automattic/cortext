@@ -1,142 +1,52 @@
-@use "@wordpress/base-styles/colors" as colors;
 @use "@wordpress/base-styles/variables" as variables;
 @use "tokens-row-detail";
 
-// Cortext shell tokens (v1).
-// These CSS custom properties are the Cortext shell-theme API. They describe
-// Cortext-owned UI roles, while their defaults start from WordPress editor
-// primitives where that keeps the shell aligned with wp-admin. Gutenberg
-// content/theme tokens stay inside the editor iframe and published frontend.
+// Cortext tokens. These CSS custom properties describe Cortext-owned UI
+// roles; their defaults start from WordPress editor primitives where that
+// keeps the app aligned with wp-admin.
 
-// At `:root` so the tokens reach inside the block-editor iframe (which has
-// its own document, no `.cortext-root` ancestor) and inside `Popover`
-// portals (which mount on body, also outside `.cortext-root`). Our CSS
-// only enqueues in cortext-owned contexts, so the global tokens don't leak.
+// Color tokens (surfaces, text, accent, state overlays, option chips) come
+// from the theme registry in `includes/Theming/Themes.php`, printed inline
+// next to this stylesheet. They live on `:root` so the block-editor iframe
+// and `Popover` portals on body resolve them too. Below are only the tokens
+// derived from them and the layout values, which no theme changes.
+
 :root {
 	--cortext-scrollbar-size: 8px;
 	--cortext-scrollbar-track: transparent;
-	--cortext-scrollbar-thumb: rgba(0, 0, 0, 0.12);
-	--cortext-scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
 
-	// Cortext-owned product accent. WordPress blue stays available through
-	// WP component variables, but shell chrome should not inherit it as the
-	// default brand color. Lives at `:root` so popovers and the editor
-	// iframe (both outside `.cortext-root`) can still resolve it; that's
-	// also why focus rings inside Cortext popovers can drop the
-	// `var(--wp-admin-theme-color, ...)` fallback they used to need.
-	--cortext-accent: #0a1530;
-	--cortext-accent-contrast: #5ad9ff;
+	// The theme sets gray-100 to gray-800; gray-900 is the strong text.
+	--cortext-gray-900: var(--cortext-text-strong);
 
-	// Destructive signal. Same value as WP's destructive red so the visual
-	// stays familiar; the `-strong` variant is for hover/active states.
-	// Lives at `:root` so popover-mounted destructive items can reach it.
-	--cortext-danger: #cc1818;
-	--cortext-danger-strong: #b32d2e;
-
-	// Option chip palette. Backgrounds are muted tints; foregrounds are a
-	// matching hue dark enough to read, with the louder families softened
-	// toward the blue/green baseline. Names mirror
-	// `Cortext\OptionPalette::names()` and the JS `OPTION_COLOR_NAMES`
-	// constant. Lives on `:root` (not `.cortext-root`) so popover portals
-	// can resolve the variables. `default` is intentionally absent: the
-	// neutral chip renders without a color and inherits `cortext-chip--neutral`.
-	--cortext-option-gray-bg: #ebeced;
-	--cortext-option-gray-fg: #5a5a5a;
-	--cortext-option-brown-bg: #f4eee5;
-	--cortext-option-brown-fg: #774f3a;
-	--cortext-option-orange-bg: #fbecdd;
-	--cortext-option-orange-fg: #a8642a;
-	--cortext-option-yellow-bg: #fbf3db;
-	--cortext-option-yellow-fg: #8a6018;
-	--cortext-option-green-bg: #ddedea;
-	--cortext-option-green-fg: #2a6b5b;
-	--cortext-option-blue-bg: #ddebf1;
-	--cortext-option-blue-fg: #2a5a82;
-	--cortext-option-purple-bg: #eae4f2;
-	--cortext-option-purple-fg: #5e4691;
-	--cortext-option-pink-bg: #f4dfeb;
-	--cortext-option-pink-fg: #94476c;
-	--cortext-option-red-bg: #fbe4e4;
-	--cortext-option-red-fg: #98403d;
-}
-
-// Note: option chips intentionally don't have a dark-mode variant yet.
-// The shell can switch to dark theme but the canvas (where the table
-// rows live) is still painted with the light surface, so dark chips
-// would float on a light canvas and look out of place. Once the canvas
-// gets a real dark theme, mirror the palette under
-// `body[data-cortext-theme="dark"]` so popover portals re-skin too.
-
-// Light text, border and frame values. The shell uses them in light mode;
-// the editor inspector uses them in both modes because it keeps Gutenberg's
-// light styling while the shell is dark.
-@mixin light-content-tokens {
-	--cortext-canvas-frame-surface: #{colors.$white};
-	--cortext-chrome-border: #{colors.$gray-200};
-	--cortext-text: #{colors.$gray-900};
-	--cortext-text-muted: #{colors.$gray-700};
-	--cortext-text-strong: #{colors.$gray-900};
-}
-
-.cortext-root {
-
-	// Shell surfaces
-	--cortext-shell-surface: #{colors.$white};
-	// Warm off-white for the sidebar (and topbar, which inherits this) so
-	// it reads as chrome rather than canvas. Hover and selected ride on top
-	// as alpha overlays so the same tokens read in both themes and over any
-	// future surface (canvas, popovers, nested shells).
-	--cortext-sidebar-surface: #f7f6f3;
-	// Interaction-state overlays. Apply on top of any chrome surface so the
-	// same tokens read in light, dark, and over future surfaces (canvas,
-	// popovers, nested shells) without per-context calibration.
-	// Light-mode alphas run a touch higher than dark's because black overlays
-	// on a near-white surface read more subtly than white overlays on a dark
-	// surface at the same alpha (perceptually).
-	--cortext-state-hover: rgba(0, 0, 0, 0.07);
-	--cortext-state-hover-strong: rgba(0, 0, 0, 0.09);
-	--cortext-state-selected: rgba(0, 0, 0, 0.09);
-	--cortext-state-selected-hover: rgba(0, 0, 0, 0.14);
-	// Hairline top-edge highlight on the active row to suggest a soft "lift".
-	--cortext-state-selected-highlight: rgba(255, 255, 255, 0.6);
-	// Light canvas behind the editor iframe and full-page tables.
-	--cortext-canvas-surface: #{colors.$white};
-	--cortext-canvas-border: #{colors.$gray-200};
-	// DataViews table density heights. The skeleton uses these so the loading
-	// table holds the same space as the real rows.
-	--cortext-data-view-row-height-compact: #{variables.$grid-unit-50};
-	--cortext-data-view-row-height-balanced: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-15};
-	--cortext-data-view-row-height-comfortable: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-20};
-
-	@include light-content-tokens;
-	--cortext-shadow-color: rgba(0, 0, 0, 0.12);
-
-	// Shell buttons. These map onto @wordpress/components buttons only inside
-	// Cortext-owned chrome, not globally in wp-admin or inside the iframe.
-	// Button text sits a tier below body text (gray-700 vs gray-900 in light;
-	// 78% vs 100% white in dark via dark-mode override) so hover/pressed can
-	// climb to --cortext-text-strong and the icon visibly responds.
+	// Buttons in Cortext-owned chrome, and button blocks in the canvas.
+	// `--cortext-button-text` and the primary button's colors come from the
+	// palette.
 	--cortext-button-surface: transparent;
-	--cortext-button-text: #{colors.$gray-700};
 	--cortext-button-hover-surface: var(--cortext-state-hover);
 	--cortext-button-pressed-surface: var(--cortext-state-selected);
-	--cortext-button-primary-surface: var(--cortext-accent);
-	--cortext-button-primary-hover-surface: color-mix(in srgb, var(--cortext-accent) 88%, var(--cortext-accent-contrast));
-	--cortext-button-primary-text: var(--cortext-accent-contrast);
+
+	// Writing font in the canvas and on Cortext-styled pages: the theme's
+	// body font (`--cortext-font-display` sets headings).
+	--cortext-content-font-family: var(--cortext-font-body);
 
 	// Compact chrome controls.
 	--cortext-control-surface: var(--cortext-shell-surface);
 	--cortext-control-hover-surface: var(--cortext-shell-surface);
 	--cortext-control-highlight: var(--cortext-state-selected-highlight);
 	--cortext-keycap-surface: var(--cortext-sidebar-surface);
+}
 
-	// Foundation values. Defaults come from WordPress base-styles; keeping
-	// them behind Cortext names lets the shell diverge later without making
-	// Gutenberg's token names the Cortext theme API.
-	--cortext-shell-font-family: inherit;
-	--cortext-shell-font-size: #{variables.$font-size-medium};
-	--cortext-shell-radius: #{variables.$radius-small};
-	--cortext-shell-border-width: #{variables.$border-width};
+.cortext-root {
+
+	// DataViews table density heights. The skeleton uses these so the loading
+	// table holds the same space as the real rows.
+	--cortext-data-view-row-height-compact: #{variables.$grid-unit-50};
+	--cortext-data-view-row-height-balanced: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-15};
+	--cortext-data-view-row-height-comfortable: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-20};
+
+	// The shell's font, font size, corners, line width, shadows, top bar
+	// and row heights come from the interface style
+	// (includes/Theming/Themes.php).
 
 	// Sidebar widths. Min/max also live in useSidebarLayout and in
 	// Theming\Preferences; keep the three in sync.
@@ -144,39 +54,4 @@
 	--cortext-sidebar-width-rail: 56px;
 	--cortext-sidebar-width-min: 220px;
 	--cortext-sidebar-width-max: 480px;
-
-	// Sidebar header and canvas top bar both use this so the two columns
-	// share the same top edge and the bar doesn't change size between
-	// pages and collections.
-	--cortext-topbar-height: 48px;
-
-	&[data-theme="dark"] {
-		--cortext-shell-surface: #2a2a2a;
-		--cortext-sidebar-surface: #2a2a2a;
-		// Alphas run a touch stronger than Linear's defaults because the
-		// surface stays at #2a2a2a (not pushed toward true black), so the
-		// overlays need more weight to register.
-		--cortext-state-hover: rgba(255, 255, 255, 0.05);
-		--cortext-state-hover-strong: rgba(255, 255, 255, 0.075);
-		--cortext-state-selected: rgba(255, 255, 255, 0.09);
-		--cortext-state-selected-hover: rgba(255, 255, 255, 0.14);
-		--cortext-state-selected-highlight: rgba(255, 255, 255, 0.06);
-		--cortext-canvas-frame-surface: #2a2a2a;
-		--cortext-chrome-border: #3e3e3e;
-		--cortext-text: rgba(255, 255, 255, 0.78);
-		--cortext-text-muted: rgba(255, 255, 255, 0.5);
-		--cortext-text-strong: #fff;
-		// Sit a tier below body text so hover/pressed (→ #fff) actually shows.
-		// 0.78 → 1.0 was too narrow on small icons; 0.6 → 1.0 reads.
-		--cortext-button-text: rgba(255, 255, 255, 0.6);
-		--cortext-shadow-color: rgba(0, 0, 0, 0.4);
-		--cortext-scrollbar-thumb: rgba(255, 255, 255, 0.16);
-		--cortext-scrollbar-thumb-hover: rgba(255, 255, 255, 0.32);
-
-		// The inspector stays light, so shell tokens read there must too.
-		.interface-interface-skeleton__sidebar {
-
-			@include light-content-tokens;
-		}
-	}
 }

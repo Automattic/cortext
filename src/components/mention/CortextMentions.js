@@ -45,6 +45,7 @@ const SNAPSHOT_ICON_ATTRIBUTES = [
 	'data-crtxt-icon-wp',
 	'data-crtxt-icon-color',
 	'data-crtxt-icon-hydrated-for',
+	'data-crtxt-collection-color',
 ];
 const SNAPSHOT_ICON_STYLE_PROPERTIES = [
 	'--cortext-mention-icon-image',

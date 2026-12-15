@@ -129,6 +129,13 @@ export function rowDetailDisplayFieldType( field ) {
 	) {
 		return 'rollup-date-range';
 	}
+	// A rollup that gives one number or date shows like one, in its format.
+	if (
+		type === 'rollup' &&
+		[ 'number', 'date', 'datetime' ].includes( field.type )
+	) {
+		return field.type;
+	}
 	return type;
 }
 

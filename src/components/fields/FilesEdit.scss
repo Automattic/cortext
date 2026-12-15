@@ -65,8 +65,8 @@
 	padding: 0;
 	border: 0;
 	border-radius: 50%;
-	background: $gray-900;
-	color: $white;
+	background: var(--cortext-gray-900);
+	color: var(--cortext-canvas-surface);
 	font-size: 12px;
 	line-height: 1;
 	cursor: pointer;

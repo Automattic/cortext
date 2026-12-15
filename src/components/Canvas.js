@@ -66,6 +66,7 @@ import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
+import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
 import DocumentInspectorSidebar, {
@@ -84,6 +85,7 @@ import {
 	rememberRowDocumentContext,
 	rowDocumentContextForEditorPost,
 } from '../router/rowContextCache';
+import { CollectionBand } from './CollectionColor';
 
 function InserterToggle( { disabled = false } ) {
 	const isOpen = useSelect(
@@ -696,6 +698,12 @@ export function CanvasEditor( {
 					.join( ' ' ) }
 				content={
 					<>
+						{ isCollection ? (
+							<CollectionBand
+								postId={ post.id }
+								postType={ post.type ?? postType }
+							/>
+						) : null }
 						{ isTemplate ? (
 							<TemplateBar collection={ template.collection } />
 						) : (
@@ -708,6 +716,7 @@ export function CanvasEditor( {
 							isRetrying={ postLock.isAcquiring }
 							onRetry={ postLock.retry }
 						/>
+						<PublishedStyleNotice postId={ post.id } />
 						<VisualCanvas
 							featuredMedia={ post.featured_media }
 							isTemplate={ isTemplate }

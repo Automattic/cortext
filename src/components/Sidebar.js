@@ -74,6 +74,13 @@ import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
 import SidebarSection from './SidebarSection';
 import SidebarSettingsNav from './SidebarSettingsNav';
+import AppearanceSidebar, {
+	closeAppearance,
+} from './appearance/AppearanceSidebar';
+import {
+	updateAppearanceState,
+	useAppearanceState,
+} from '../theming/appearanceStore';
 import { SidebarListSkeleton } from './Skeleton';
 import computeCascadeRoots from './computeCascadeRoots';
 import LifecycleSidebar from './lifecycle/LifecycleSidebar';
@@ -255,8 +262,13 @@ export default function Sidebar( {
 	const lifecycleState =
 		[ TRASH, ARCHIVED ].find( ( state ) => state.isUri( routeUri ) ) ??
 		null;
+	// Appearance takes over the sidebar without changing the route, so the
+	// main area keeps showing the page you were on as its preview.
+	const { isOpen: isAppearanceOpen } = useAppearanceState();
 	let sidebarMode = 'main';
-	if ( isSettingsMode ) {
+	if ( isAppearanceOpen ) {
+		sidebarMode = 'appearance';
+	} else if ( isSettingsMode ) {
 		sidebarMode = 'settings';
 	} else if ( lifecycleState ) {
 		sidebarMode = lifecycleState.name;
@@ -300,6 +312,34 @@ export default function Sidebar( {
 		}
 		navigate( { to: '/' } );
 	}, [ navigate, settingsReturnUri ] );
+	// From Settings, the main area goes back to where you were, so it can
+	// show that page as the preview.
+	const openAppearance = useCallback( () => {
+		if ( collapsed ) {
+			onToggleCollapsed?.();
+		}
+		let previewUri = routeUri;
+		if ( isSettingsMode ) {
+			previewUri = settingsReturnUri ?? '';
+			setSettingsReturnUri( null );
+			navigate(
+				previewUri
+					? { to: '/$', params: { _splat: previewUri } }
+					: { to: '/' }
+			);
+		}
+		updateAppearanceState( {
+			isOpen: true,
+			previewTarget: previewUri ? 'page' : 'sample',
+		} );
+	}, [
+		collapsed,
+		isSettingsMode,
+		navigate,
+		onToggleCollapsed,
+		routeUri,
+		settingsReturnUri,
+	] );
 	// Back returns to where the first lifecycle view was opened from, even
 	// after switching from Trash to Archived or the other way around.
 	const openLifecycle = useCallback(
@@ -437,10 +477,20 @@ export default function Sidebar( {
 			  )
 			: __( 'Trash', 'cortext' );
 
-	// Escape leaves Settings, Trash or Archived, the views that take over the
-	// sidebar.
+	// Appearance has no rail: folding the sidebar leaves it. Every pick is
+	// already saved, so only the preview goes.
+	useEffect( () => {
+		if ( collapsed && isAppearanceOpen ) {
+			closeAppearance();
+		}
+	}, [ collapsed, isAppearanceOpen ] );
+
+	// Escape leaves Appearance, Settings, Trash or Archived, the views that
+	// take over the sidebar.
 	let closeOverlayMode = null;
-	if ( isSettingsMode ) {
+	if ( isAppearanceOpen ) {
+		closeOverlayMode = closeAppearance;
+	} else if ( isSettingsMode ) {
 		closeOverlayMode = closeSettings;
 	} else if ( lifecycleState ) {
 		closeOverlayMode = closeLifecycle;
@@ -460,7 +510,12 @@ export default function Sidebar( {
 				target instanceof window.HTMLElement ? target : null;
 			if (
 				targetElement?.isContentEditable ||
-				targetElement?.closest( 'input, textarea, select' )
+				// Fields you type in keep Escape; choices like radios don't.
+				targetElement?.closest(
+					'input:not([type="radio"]):not([type="checkbox"]), textarea, select'
+				) ||
+				// A popover or dialog open over the view closes on its own.
+				targetElement?.closest( '.components-popover, [role="dialog"]' )
 			) {
 				return;
 			}
@@ -1175,7 +1230,7 @@ export default function Sidebar( {
 							>
 								<Icon icon={ cog } size={ 20 } />
 							</Button>
-							<ThemeToggle />
+							<ThemeToggle onOpenAppearance={ openAppearance } />
 							{ wordpressAffordances ? (
 								<Button
 									className="cortext-sidebar__back"
@@ -1197,7 +1252,17 @@ export default function Sidebar( {
 					<SidebarSettingsNav
 						collapsed={ collapsed }
 						onBack={ closeSettings }
+						onOpenAppearance={ openAppearance }
 					/>
+				</div>
+				<div
+					className="cortext-sidebar__view cortext-sidebar__view--appearance"
+					aria-hidden={ ! isAppearanceOpen }
+					{ ...( isAppearanceOpen ? {} : { inert: '' } ) }
+				>
+					{ isAppearanceOpen && (
+						<AppearanceSidebar onBack={ closeAppearance } />
+					) }
 				</div>
 				<div
 					className="cortext-sidebar__view cortext-sidebar__view--lifecycle"

@@ -52,6 +52,8 @@ function parseArgs() {
 		version: '',
 		strict: false,
 		full: false,
+		since: '',
+		until: 'HEAD',
 	};
 
 	for ( let i = 0; i < args.length; i++ ) {
@@ -69,6 +71,16 @@ function parseArgs() {
 		}
 		if ( arg === '--version' && next ) {
 			options.version = next;
+			i++;
+			continue;
+		}
+		if ( arg === '--since' && next ) {
+			options.since = next;
+			i++;
+			continue;
+		}
+		if ( arg === '--until' && next ) {
+			options.until = next;
 			i++;
 			continue;
 		}
@@ -90,8 +102,8 @@ function parseArgs() {
 	return options;
 }
 
-function ghJson( args ) {
-	const result = spawnSync( 'gh', args, {
+function run( command, args ) {
+	const result = spawnSync( command, args, {
 		encoding: 'utf8',
 		maxBuffer: 1024 * 1024 * 16,
 		stdio: [ 'ignore', 'pipe', 'pipe' ],
@@ -102,11 +114,15 @@ function ghJson( args ) {
 	}
 	if ( result.status !== 0 ) {
 		throw new Error(
-			result.stderr.trim() || `gh ${ args.join( ' ' ) } failed.`
+			result.stderr.trim() || `${ command } ${ args.join( ' ' ) } failed.`
 		);
 	}
 
-	return JSON.parse( result.stdout || '[]' );
+	return result.stdout;
+}
+
+function ghJson( args ) {
+	return JSON.parse( run( 'gh', args ) || '[]' );
 }
 
 function normalizeTitle( title ) {
@@ -303,6 +319,172 @@ export function buildReleaseNotes( pullRequests, options ) {
 	return notes;
 }
 
+export function parsePullRequestNumber( subject ) {
+	const match = subject.match( /\(#(\d+)\)$/ );
+	return match ? Number( match[ 1 ] ) : null;
+}
+
+// A stacked PR merged into its parent's branch ships inside the parent's
+// squash commit, so main has no commit that names it.
+export function findAbsorbedPullRequestNumbers(
+	rangeNumbers,
+	mergedPullRequests
+) {
+	const found = new Set( rangeNumbers );
+	let parents = mergedPullRequests.filter( ( pr ) => found.has( pr.number ) );
+
+	while ( parents.length ) {
+		const children = mergedPullRequests.filter(
+			( child ) =>
+				! found.has( child.number ) &&
+				parents.some(
+					( parent ) =>
+						child.baseRefName === parent.headRefName &&
+						child.mergedAt <= parent.mergedAt
+				)
+		);
+		children.forEach( ( child ) => found.add( child.number ) );
+		parents = children;
+	}
+
+	return [ ...found ].filter(
+		( number ) => ! rangeNumbers.includes( number )
+	);
+}
+
+function parseVersion( title ) {
+	const match = title?.match( /^(\d+)\.(\d+)\.(\d+)$/ );
+	return match ? match.slice( 1 ).map( Number ) : null;
+}
+
+function isLaterVersion( title, than ) {
+	const version = parseVersion( title );
+	const other = parseVersion( than );
+	if ( ! version || ! other ) {
+		return false;
+	}
+	const index = version.findIndex( ( part, i ) => part !== other[ i ] );
+	return index !== -1 && version[ index ] > other[ index ];
+}
+
+export function findMissingMilestonePullRequests( pullRequests, milestone ) {
+	// A patch release cut from main carries PRs already planned for the next
+	// release; their notes stay with that milestone.
+	const isPatch = parseVersion( milestone )?.[ 2 ] > 0;
+
+	return pullRequests
+		.filter(
+			( pr ) =>
+				! getLabelNames( pr ).includes( 'release: skip' ) &&
+				! isBotPullRequest( pr ) &&
+				pr.milestone?.title !== milestone &&
+				! (
+					isPatch && isLaterVersion( pr.milestone?.title, milestone )
+				)
+		)
+		.sort( ( a, b ) => a.number - b.number );
+}
+
+export function formatMissingMilestoneError( pullRequests, options ) {
+	const lines = pullRequests.map( ( pr ) => {
+		const milestone = pr.milestone
+			? `milestone ${ pr.milestone.title }`
+			: 'no milestone';
+		return `- #${ pr.number } ${ pr.title } (@${ pr.user?.login }, ${ milestone })`;
+	} );
+
+	return [
+		`Pull requests merged since ${ options.since } are missing the ${ options.milestone } milestone:`,
+		...lines,
+		'',
+		`Add the ${ options.milestone } milestone or the "release: skip" label to each, then run Prepare release again.`,
+	].join( '\n' );
+}
+
+function getRangePullRequestNumbers( owner, repoName, options ) {
+	const commits = run( 'git', [
+		'log',
+		'--first-parent',
+		'--format=%H%x09%s',
+		`${ options.since }..${ options.until }`,
+	] )
+		.split( '\n' )
+		.filter( Boolean )
+		.map( ( line ) => line.split( '\t' ) );
+
+	const numbers = new Set();
+	for ( const [ sha, subject ] of commits ) {
+		const number = parsePullRequestNumber( subject );
+		if ( number ) {
+			numbers.add( number );
+			continue;
+		}
+		ghJson( [
+			'api',
+			`repos/${ owner }/${ repoName }/commits/${ sha }/pulls`,
+		] )
+			.filter( ( pr ) => pr.merged_at )
+			.forEach( ( pr ) => numbers.add( pr.number ) );
+	}
+
+	const listMerged = ( search ) =>
+		ghJson( [
+			'pr',
+			'list',
+			'--repo',
+			`${ owner }/${ repoName }`,
+			'--state',
+			'merged',
+			'--search',
+			search,
+			'--limit',
+			'1000',
+			'--json',
+			'number,baseRefName,headRefName,mergedAt',
+		] );
+	const since = run( 'git', [
+		'log',
+		'-1',
+		'--format=%cI',
+		options.since,
+	] ).trim();
+	// The PRs in range only need their branches, and they all merged after the
+	// previous tag. A stacked PR may have merged into its parent's branch
+	// before that, so those are listed without a date.
+	const mergedPullRequests = [
+		...listMerged( `merged:>=${ since }` ),
+		...listMerged( '-base:main' ),
+	];
+	const rangeNumbers = [ ...numbers ];
+
+	return [
+		...rangeNumbers,
+		...findAbsorbedPullRequestNumbers( rangeNumbers, mergedPullRequests ),
+	];
+}
+
+function checkReleaseMilestone( owner, repoName, options, pullRequests ) {
+	const inMilestone = new Set( pullRequests.map( ( pr ) => pr.number ) );
+	const outside = getRangePullRequestNumbers( owner, repoName, options )
+		.filter( ( number ) => ! inMilestone.has( number ) )
+		.map( ( number ) =>
+			ghJson( [
+				'api',
+				`repos/${ owner }/${ repoName }/issues/${ number }`,
+			] )
+		)
+		// A subject can end in an issue number rather than a PR's.
+		.filter( ( item ) => item.pull_request?.merged_at );
+	const missing = findMissingMilestonePullRequests(
+		outside,
+		options.milestone
+	);
+
+	if ( missing.length ) {
+		throw new Error( formatMissingMilestoneError( missing, options ) );
+	}
+}
+
 async function main() {
 	const options = parseArgs();
 	const [ owner, repoName ] = options.repo.split( '/' );
@@ -344,6 +526,10 @@ async function main() {
 	const pullRequests = items
 		.filter( ( item ) => item.pull_request?.merged_at )
 		.sort( ( a, b ) => a.number - b.number );
+
+	if ( options.since ) {
+		checkReleaseMilestone( owner, repoName, options, pullRequests );
+	}
 
 	process.stdout.write( buildReleaseNotes( pullRequests, options ) );
 }

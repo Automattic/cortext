@@ -605,7 +605,7 @@ describe( 'mention icons', () => {
 		await hydrateMentionIcons( document );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree',
+			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-wp' ) ).toBe(
 			'chartBar'
@@ -623,6 +623,38 @@ describe( 'mention icons', () => {
 			'33'
 		);
 		anchor.remove();
+	} );
+
+	it( 'tints a mention with the color of its collection', async () => {
+		apiFetch.mockResolvedValue( {
+			id: 34,
+			cortext_in_tree: false,
+			cortext_linked_color: 3,
+		} );
+		const row = document.createElement( 'a' );
+		row.className = 'cortext-mention';
+		row.setAttribute( 'data-crtxt-mention', '34' );
+		document.body.appendChild( row );
+
+		await hydrateMentionIcons( document );
+
+		expect( row.getAttribute( 'data-crtxt-collection-color' ) ).toBe( '3' );
+		row.remove();
+	} );
+
+	it( 'leaves a mention of a page in no collection untinted', async () => {
+		apiFetch.mockResolvedValue( { id: 35, cortext_linked_color: null } );
+		const page = document.createElement( 'a' );
+		page.className = 'cortext-mention';
+		page.setAttribute( 'data-crtxt-mention', '35' );
+		document.body.appendChild( page );
+
+		await hydrateMentionIcons( document );
+
+		expect( page.hasAttribute( 'data-crtxt-collection-color' ) ).toBe(
+			false
+		);
+		page.remove();
 	} );
 
 	it( 'restores a wp icon after the editor resets its visual snapshot', async () => {
@@ -798,7 +830,7 @@ describe( 'mention icons', () => {
 		} );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree',
+			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-color' ) ).toBe(
 			'purple'
@@ -916,7 +948,7 @@ describe( 'mention snapshot rewrite helper', () => {
 
 	it( 'updates old title and href snapshots', () => {
 		const result = rewriteMentionSnapshots(
-			'<span>See <a class="cortext-mention" data-crtxt-mention="2" data-crtxt-path="old-2" data-crtxt-icon-emoji="O" style="--cortext-mention-icon-color: #111;" href="/old">Old</a></span>',
+			'<span>See <a class="cortext-mention" data-crtxt-mention="2" data-crtxt-path="old-2" data-crtxt-icon-emoji="O" data-crtxt-collection-color="3" style="--cortext-mention-icon-color: #111;" href="/old">Old</a></span>',
 			new Map( [
 				[
 					2,
@@ -933,6 +965,7 @@ describe( 'mention snapshot rewrite helper', () => {
 		expect( result.changed ).toBe( true );
 		expect( result.html ).toContain( 'data-crtxt-mention="2"' );
 		expect( result.html ).not.toContain( 'data-crtxt-icon' );
+		expect( result.html ).not.toContain( 'data-crtxt-collection-color' );
 		expect( result.html ).not.toContain( 'data-crtxt-path' );
 		expect( result.html ).not.toContain( 'style=' );
 		expect( result.html ).toContain( 'href="/fresh-2"' );

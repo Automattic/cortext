@@ -8,12 +8,12 @@
 	align-items: center;
 	gap: $grid-unit-10;
 	padding: $grid-unit-10 $grid-unit-30;
-	background: $gray-100;
-	color: $gray-900;
+	background: var(--cortext-gray-100);
+	color: var(--cortext-gray-900);
 
 	svg {
 		flex: none;
-		fill: $gray-700;
+		fill: var(--cortext-gray-700);
 	}
 
 	&__message {
