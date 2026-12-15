@@ -261,9 +261,18 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 // While the document mounts, stretch the loading area so the placeholder
 // can occupy the same space as the incoming content.
 .cortext-canvas__loading--document {
+	position: relative;
 	align-items: stretch;
 	justify-content: flex-start;
 	overflow: auto;
+
+	// Over the placeholder, so it doesn't push it down when it shows.
+	> .cortext-canvas-progress {
+		position: absolute;
+		top: 0;
+		left: 0;
+		z-index: 1;
+	}
 }
 
 .cortext-canvas__empty-title {
