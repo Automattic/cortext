@@ -228,11 +228,11 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews' actions menu drops the actions' icons.**
 
-**What.** DataViews (v22, when this was written) lists an item's actions in a `@wordpress/ui` menu with only each action's label: it ignores `action.icon`, and runs primary and other actions together with no separator. Cortext's row actions define icons (the peek modes, favorites, lock, duplicate, archive, trash), so the row menu shows plain text next to the sidebar's and the property menu's icons for the same actions. A label can't carry the icon (DataViews treats it as a string and trims it for buttons), and the items carry nothing to target them by.
+**What.** DataViews (v22, when this was written) lists an item's actions in a `@wordpress/ui` menu with only each action's label: it ignores `action.icon`, and runs primary and other actions together with no separator. Cortext's row actions define icons (the peek modes, favorites, lock, duplicate, archive, trash), so without help the row menu would show plain text next to the sidebar's and the property menu's icons for the same actions. A label can't carry the icon (DataViews treats it as a string and trims it for buttons), and the items carry nothing to target them by, so Cortext patches the package.
 
-**Where.** The row actions in `src/components/CollectionDataViews.js`.
+**Where.** `patches/@wordpress__dataviews@22.2.0.patch` (listed under `patchedDependencies` in `pnpm-workspace.yaml`) passes each action's icon to `Menu.Item`'s `prefix` as a `Menu.PrefixIcon`, in all three of the package's builds; Cortext imports `build-wp`. The icons come out at `Menu.PrefixIcon`'s 16px, smaller than the 24px of Cortext's other menus. The row actions are in `src/components/CollectionDataViews.js`.
 
-**Solution.** DataViews rendering `action.icon` with `Menu.PrefixIcon`, and a separator between primary and other actions. The row menu then matches the others with no Cortext code; until then it stays text only.
+**Solution.** DataViews rendering `action.icon` the same way, and a separator between primary and other actions. Then the patch goes, and every DataViews update stops needing it rebuilt.
 
 ### WordPress components
 

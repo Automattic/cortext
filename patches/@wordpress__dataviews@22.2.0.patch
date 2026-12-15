@@ -1,0 +1,36 @@
+diff --git a/build/components/dataviews-item-actions/index.cjs b/build/components/dataviews-item-actions/index.cjs
+index 73e6be54a2c71445584402404f632c40e7ad29e2..1a66089621ac69a442f8f77e81ee0d03fcc7277a 100644
+--- a/build/components/dataviews-item-actions/index.cjs
++++ b/build/components/dataviews-item-actions/index.cjs
+@@ -56,6 +56,7 @@ function MenuItemTrigger({ action, onClick, items }) {
+ 		disabled: action.disabled,
+ 		onClick,
+ 		"aria-haspopup": "RenderModal" in action ? "dialog" : void 0,
++		prefix: action.icon ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_wordpress_ui.Menu.PrefixIcon, { icon: action.icon }) : void 0,
+ 		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_wordpress_ui.Menu.ItemLabel, { children: label })
+ 	});
+ }
+diff --git a/build-module/components/dataviews-item-actions/index.mjs b/build-module/components/dataviews-item-actions/index.mjs
+index dcf7f085048a63e52625504aad096f3dca19bedd..04f036811755980a9123564d1ed78d7065084110 100644
+--- a/build-module/components/dataviews-item-actions/index.mjs
++++ b/build-module/components/dataviews-item-actions/index.mjs
+@@ -27,6 +27,7 @@ function MenuItemTrigger({ action, onClick, items }) {
+ 		disabled: action.disabled,
+ 		onClick,
+ 		"aria-haspopup": "RenderModal" in action ? "dialog" : void 0,
++		prefix: action.icon ? /* @__PURE__ */ jsx(Menu.PrefixIcon, { icon: action.icon }) : void 0,
+ 		children: /* @__PURE__ */ jsx(Menu.ItemLabel, { children: label })
+ 	});
+ }
+diff --git a/build-wp/index.js b/build-wp/index.js
+index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..b92b103cab9a25ee06278c26787428725cb7b364 100644
+--- a/build-wp/index.js
++++ b/build-wp/index.js
+@@ -19448,6 +19448,7 @@ function MenuItemTrigger({
+       disabled: action.disabled,
+       onClick,
+       "aria-haspopup": "RenderModal" in action ? "dialog" : void 0,
++      prefix: action.icon ? /* @__PURE__ */ jsx193(menu_exports.PrefixIcon, { icon: action.icon }) : void 0,
+       children: /* @__PURE__ */ jsx193(menu_exports.ItemLabel, { children: label })
+     }
+   );
