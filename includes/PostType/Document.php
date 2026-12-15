@@ -109,7 +109,25 @@ final class Document {
 		// cleans foreign data-view blocks on render; this catch ensures a
 		// transient autosave that fires before the cleanup never persists.
 		add_filter( 'wp_insert_post_data', array( $this, 'strip_foreign_root_data_views' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( $this, 'pin_draft_date' ), 9 );
 		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
+	}
+
+	/**
+	 * Keeps a draft's date as the day it was made. WordPress leaves a
+	 * draft's date unset until it's published and moves it to "now" on
+	 * every save, so a new document's "Created" and its dateline would read
+	 * as its last edit until its first rename made it private. Setting it
+	 * once stops that, as if the author had picked the date.
+	 *
+	 * @param array<string,mixed> $data Slashed post data about to be inserted.
+	 * @return array<string,mixed>
+	 */
+	public function pin_draft_date( array $data ): array {
+		if ( self::POST_TYPE === ( $data['post_type'] ?? '' ) && '0000-00-00 00:00:00' === ( $data['post_date_gmt'] ?? '' ) ) {
+			$data['post_date_gmt'] = get_gmt_from_date( $data['post_date'] );
+		}
+		return $data;
 	}
 
 	/**
