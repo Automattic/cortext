@@ -1,5 +1,10 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
+import {
+	store as coreStore,
+	useEntityRecord,
+	useEntityRecords,
+} from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 import {
 	lazy,
@@ -361,6 +366,51 @@ export default function EntityRoute( { history } ) {
 			...rowFieldsState.allDetailFields,
 		];
 	}, [ rowParentCollectionId, rowFieldsState?.allDetailFields ] );
+	// The resolver reads the row on each visit, while the editor's record of
+	// the same document is cached across visits but follows every save. The
+	// row takes the record's formula and rollup values once a save has
+	// replaced them since the row was read.
+	const resolvedRowId = rowParentCollectionId
+		? documentResolution.entity?.id ?? 0
+		: 0;
+	const recordHydratedMeta = useSelect(
+		( select ) =>
+			resolvedRowId
+				? select( coreStore ).getEntityRecord(
+						'postType',
+						POST_TYPE,
+						resolvedRowId
+				  )?.cortext_hydrated_meta
+				: undefined,
+		[ resolvedRowId ]
+	);
+	const resolvedRowHydratedMetaRef = useRef( {
+		entity: null,
+		recordHydratedMeta: undefined,
+	} );
+	if (
+		resolvedRowHydratedMetaRef.current.entity !== documentResolution.entity
+	) {
+		resolvedRowHydratedMetaRef.current = {
+			entity: documentResolution.entity,
+			recordHydratedMeta,
+		};
+	}
+	const savedHydratedMeta =
+		recordHydratedMeta !==
+		resolvedRowHydratedMetaRef.current.recordHydratedMeta
+			? recordHydratedMeta
+			: undefined;
+	const resolvedRow = useMemo(
+		() =>
+			savedHydratedMeta
+				? {
+						...documentResolution.entity,
+						cortext_hydrated_meta: savedHydratedMeta,
+				  }
+				: documentResolution.entity,
+		[ documentResolution.entity, savedHydratedMeta ]
+	);
 	// The resolver hands back the previous document for one render after the
 	// target changes. Describing it then would cache that row without the
 	// collection it was opened from, since the hint belongs to the new target.
@@ -376,12 +426,13 @@ export default function EntityRoute( { history } ) {
 				fields: rowFields,
 				allFields: rowAllFields,
 				detailLayoutEntries: rowFieldsState.detailLayoutEntries,
-				row: documentResolution.entity,
+				row: resolvedRow,
 				isResolving: rowFieldsState.isResolving,
 			} ),
 		[
 			target.id,
 			documentResolution.entity,
+			resolvedRow,
 			rowFieldsState.isResolving,
 			rowAllFields,
 			rowFields,
