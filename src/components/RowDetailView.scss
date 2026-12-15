@@ -931,7 +931,7 @@
 
 	&__property-error {
 		margin-top: 2px;
-		color: $alert-red;
+		color: var(--cortext-danger);
 		font-size: 11px;
 		line-height: 1.3;
 	}

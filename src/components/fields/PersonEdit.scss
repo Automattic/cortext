@@ -29,11 +29,11 @@
 		flex: none;
 		border: 0;
 		background: none;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		cursor: pointer;
 
 		&:hover {
-			color: $gray-900;
+			color: var(--cortext-gray-900);
 		}
 	}
 
@@ -45,6 +45,6 @@
 
 	&__empty {
 		margin: 0;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 }

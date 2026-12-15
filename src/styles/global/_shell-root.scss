@@ -286,7 +286,7 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 }
 
 .cortext-canvas__empty-error {
-	color: $alert-red;
+	color: var(--cortext-danger);
 	text-align: center;
 	margin-top: $grid-unit-15;
 }
