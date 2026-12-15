@@ -694,9 +694,9 @@
 		text-align: start;
 		text-decoration: none;
 
+		// Its icon and name show the focus together, a ring round both.
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
-			outline-offset: 1px;
+			outline: none;
 		}
 
 		&:hover:not(:disabled) {
@@ -704,6 +704,12 @@
 			box-shadow: none;
 			color: var(--cortext-row-detail-text);
 		}
+	}
+
+	&__property-label:has(&__property-label-button:focus-visible) {
+		border-radius: 4px;
+		outline: 2px solid var(--cortext-accent);
+		outline-offset: 0;
 	}
 
 	// The row marks the hover. The interfaces tint a tertiary button on
