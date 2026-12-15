@@ -1,11 +1,14 @@
 import { Notice } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import useAppearance from '../hooks/useAppearance';
-import { updateAppearanceState } from '../theming/appearanceStore';
+import {
+	getAppearanceState,
+	updateAppearanceState,
+} from '../theming/appearanceStore';
 import { styleLabel } from '../theming/looks';
 
 // Documents whose notice was dismissed, for this session.
@@ -24,6 +27,16 @@ export default function PublishedStyleNotice( { postId } ) {
 		[]
 	);
 	const { published, asPublished } = store;
+	// Showing a document as published ends with it, so the next one opens
+	// in your own style, where this notice may not show to turn it off.
+	useEffect(
+		() => () => {
+			if ( getAppearanceState().asPublished ) {
+				updateAppearanceState( { asPublished: false } );
+			}
+		},
+		[ postId ]
+	);
 	if (
 		! isPublished ||
 		published?.mode !== 'cortext' ||
