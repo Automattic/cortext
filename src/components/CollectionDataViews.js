@@ -2583,6 +2583,7 @@ export default function CollectionDataViews( {
 									{ isTableLayout && (
 										<ColumnHeaderActions
 											collectionId={ collectionId }
+											fields={ availableFields }
 											view={ view }
 											onChangeView={ onChangeView }
 											onFieldOptionsSaved={

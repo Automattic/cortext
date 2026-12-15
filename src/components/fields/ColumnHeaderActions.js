@@ -1,5 +1,5 @@
 /* global MutationObserver */
-import { __ } from '@wordpress/i18n';
+import { __, isRTL } from '@wordpress/i18n';
 import { Button, Dropdown, Icon } from '@wordpress/components';
 import {
 	createPortal,
@@ -18,6 +18,8 @@ import {
 	chevronRight,
 	math,
 	plus,
+	tableColumnAfter,
+	tableColumnBefore,
 	unseen,
 } from '@wordpress/icons';
 
@@ -48,6 +50,7 @@ import { withColumnCalculation } from '../tableCalculations';
 // MutationObserver re-syncs portals after DataViews rewrites the header.
 export default function ColumnHeaderActions( {
 	collectionId,
+	fields,
 	view,
 	onChangeView,
 	onFieldOptionsSaved,
@@ -138,6 +141,7 @@ export default function ColumnHeaderActions( {
 						<FieldActions
 							recordId={ target.recordId }
 							collectionId={ collectionId }
+							fields={ fields }
 							view={ view }
 							onChangeView={ onChangeView }
 							onFieldOptionsSaved={ onFieldOptionsSaved }
@@ -168,6 +172,7 @@ export default function ColumnHeaderActions( {
 function FieldActions( {
 	recordId,
 	collectionId,
+	fields,
 	view,
 	onChangeView,
 	onFieldOptionsSaved,
@@ -290,6 +295,51 @@ function FieldActions( {
 	const canMoveLeft = movableIndex > 0;
 	const canMoveRight =
 		movableIndex >= 0 && movableIndex < movableFields.length - 1;
+
+	// Insert left/right offers the properties this view hides, picked the way
+	// DataViews' own column menu does: no title, no media, nothing that can't
+	// be hidden.
+	const hiddenFields = useMemo( () => {
+		const fieldList = Array.isArray( fields ) ? fields : [];
+		return fieldList
+			.filter(
+				( candidate ) =>
+					candidate.id !== TITLE_FIELD_ID &&
+					candidate.id !== GHOST_FIELD_ID &&
+					candidate.type !== 'media' &&
+					candidate.enableHiding !== false &&
+					! visibleFields.includes( candidate.id )
+			)
+			.sort( ( a, b ) => a.label.localeCompare( b.label ) );
+	}, [ fields, visibleFields ] );
+
+	const dispatchInsert = useCallback(
+		( fieldId, side ) => {
+			const knownIds = new Set(
+				( Array.isArray( fields ) ? fields : [] ).map( ( f ) => f.id )
+			);
+			const columns = visibleFields.filter( ( id ) =>
+				knownIds.has( id )
+			);
+			const index = columns.indexOf( dataViewId );
+			if ( index < 0 ) {
+				return;
+			}
+			// Left and right are on screen, so they flip in right-to-left
+			// languages.
+			const after = ( side === 'right' ) !== isRTL();
+			const at = after ? index + 1 : index;
+			onChangeView( {
+				...view,
+				fields: [
+					...columns.slice( 0, at ),
+					fieldId,
+					...columns.slice( at ),
+				],
+			} );
+		},
+		[ dataViewId, fields, onChangeView, view, visibleFields ]
+	);
 
 	const dispatchSort = useCallback(
 		( direction ) => {
@@ -421,6 +471,49 @@ function FieldActions( {
 							{ __( 'Move right', 'cortext' ) }
 						</Menu.ItemLabel>
 					</Menu.Item>
+					{ hiddenFields.length > 0
+						? [
+								[
+									'left',
+									tableColumnBefore,
+									__( 'Insert left', 'cortext' ),
+								],
+								[
+									'right',
+									tableColumnAfter,
+									__( 'Insert right', 'cortext' ),
+								],
+						  ].map( ( [ side, icon, insertLabel ] ) => (
+								<Menu.SubmenuRoot key={ side }>
+									<Menu.SubmenuTrigger
+										prefix={
+											<Menu.PrefixIcon icon={ icon } />
+										}
+									>
+										<Menu.ItemLabel>
+											{ insertLabel }
+										</Menu.ItemLabel>
+									</Menu.SubmenuTrigger>
+									<Menu.Popup>
+										{ hiddenFields.map( ( hiddenField ) => (
+											<Menu.Item
+												key={ hiddenField.id }
+												onClick={ () =>
+													dispatchInsert(
+														hiddenField.id,
+														side
+													)
+												}
+											>
+												<Menu.ItemLabel>
+													{ hiddenField.label }
+												</Menu.ItemLabel>
+											</Menu.Item>
+										) ) }
+									</Menu.Popup>
+								</Menu.SubmenuRoot>
+						  ) )
+						: null }
 				</Menu.Group>
 			</>
 		),
@@ -429,8 +522,10 @@ function FieldActions( {
 			canMoveRight,
 			canSort,
 			dispatchHide,
+			dispatchInsert,
 			dispatchMove,
 			dispatchSort,
+			hiddenFields,
 			isSorted,
 			openCalculation,
 			openCalculationFromKeyboard,
