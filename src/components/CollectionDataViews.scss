@@ -1459,14 +1459,12 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 
 		// Links fill the value, so the pencil is the visible way to edit.
-		// Its background matches the hover fill to mask text it overlaps.
+		// The value fades out under it, whatever the background.
 		.cortext-editable-cell__edit-indicator {
 			position: absolute;
 			top: 50%;
 			right: $grid-unit-05;
 			display: block;
-			border-radius: 2px;
-			background: var(--cortext-gray-100);
 			color: var(--cortext-gray-700);
 			opacity: 0;
 			transform: translateY(-50%);
@@ -1479,6 +1477,11 @@ tr:has(.cortext-title-cell--is-opening)
 		.cortext-editable-cell__shell:focus-visible .cortext-editable-cell__edit-indicator {
 			color: var(--cortext-gray-900);
 			opacity: 1;
+		}
+
+		.cortext-editable-cell__shell:hover .cortext-editable-cell__content,
+		.cortext-editable-cell__shell:focus-visible .cortext-editable-cell__content {
+			mask-image: linear-gradient(to left, transparent $grid-unit-30, #000 $grid-unit-50);
 		}
 
 		tfoot.cortext-table-calculations {
