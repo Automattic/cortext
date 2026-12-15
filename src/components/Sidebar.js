@@ -989,6 +989,7 @@ export default function Sidebar( {
 														<>
 															<MenuGroup>
 																<MenuItem
+																	iconPosition="left"
 																	icon={
 																		page
 																	}
@@ -1007,6 +1008,7 @@ export default function Sidebar( {
 																		template
 																	) => (
 																		<MenuItem
+																			iconPosition="left"
 																			key={
 																				template.id
 																			}
@@ -1036,6 +1038,7 @@ export default function Sidebar( {
 																	)
 																) }
 																<MenuItem
+																	iconPosition="left"
 																	icon={
 																		layout
 																	}
@@ -1053,6 +1056,7 @@ export default function Sidebar( {
 																	) }
 																</MenuItem>
 																<MenuItem
+																	iconPosition="left"
 																	icon={ cog }
 																	onClick={ () => {
 																		setIsManagingTemplates(
@@ -1069,6 +1073,7 @@ export default function Sidebar( {
 															</MenuGroup>
 															<MenuGroup>
 																<MenuItem
+																	iconPosition="left"
 																	icon={
 																		collectionIcon
 																	}

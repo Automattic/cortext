@@ -14,6 +14,7 @@ import {
 	home as homeIcon,
 	lock,
 	moreVertical,
+	page,
 	pencil,
 	plus,
 	starEmpty,
@@ -395,7 +396,8 @@ export default function DocumentRow( {
 										{ hasTemplateActions ? (
 											<>
 												<MenuItem
-													icon="admin-page"
+													iconPosition="left"
+													icon={ page }
 													onClick={ () => {
 														onCreateBlankChild(
 															recordId
@@ -411,8 +413,9 @@ export default function DocumentRow( {
 												{ pageTemplates.map(
 													( template ) => (
 														<MenuItem
+															iconPosition="left"
 															key={ template.id }
-															icon="admin-page"
+															icon={ page }
 															onClick={ () => {
 																onCreateChildFromTemplate?.(
 																	recordId,
@@ -439,6 +442,7 @@ export default function DocumentRow( {
 											</>
 										) : null }
 										<MenuItem
+											iconPosition="left"
 											icon={ collectionIcon }
 											onClick={ () => {
 												onCreateChildCollection?.(
@@ -456,6 +460,7 @@ export default function DocumentRow( {
 								) }
 								<MenuGroup>
 									<MenuItem
+										iconPosition="left"
 										icon={
 											rowIsFavorite
 												? starFilled
@@ -478,6 +483,7 @@ export default function DocumentRow( {
 											  ) }
 									</MenuItem>
 									<MenuItem
+										iconPosition="left"
 										icon={ homeIcon }
 										disabled={ rowIsHome || isHomeUpdating }
 										onClick={ () => {
@@ -490,6 +496,7 @@ export default function DocumentRow( {
 											: __( 'Set as home', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										iconPosition="left"
 										icon={ pencil }
 										disabled={ isFrozen }
 										onClick={ () => {
@@ -500,6 +507,7 @@ export default function DocumentRow( {
 										{ __( 'Rename', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										iconPosition="left"
 										icon={ isFrozen ? unlock : lock }
 										onClick={ () => {
 											( isFrozen ? unfreeze : freeze )(
@@ -513,6 +521,7 @@ export default function DocumentRow( {
 											: __( 'Lock', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										iconPosition="left"
 										icon={ copy }
 										onClick={ () => {
 											duplicate( record ).catch(
@@ -524,6 +533,7 @@ export default function DocumentRow( {
 										{ __( 'Duplicate', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										iconPosition="left"
 										icon={ archiveIcon }
 										onClick={ () => {
 											archive( record ).catch( () => {} );
@@ -533,6 +543,7 @@ export default function DocumentRow( {
 										{ __( 'Archive', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										iconPosition="left"
 										icon={ trashIcon }
 										isDestructive
 										onClick={ () => {

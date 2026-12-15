@@ -205,6 +205,7 @@ export default function DataViewNewRowButton( {
 				<>
 					<MenuGroup>
 						<MenuItem
+							iconPosition="left"
 							icon={ plus }
 							onClick={ () => {
 								createRow();
@@ -215,6 +216,7 @@ export default function DataViewNewRowButton( {
 						</MenuItem>
 						{ templates.map( ( template ) => (
 							<MenuItem
+								iconPosition="left"
 								key={ template.id }
 								icon={ page }
 								onClick={ () => {
@@ -233,6 +235,7 @@ export default function DataViewNewRowButton( {
 					</MenuGroup>
 					<MenuGroup>
 						<MenuItem
+							iconPosition="left"
 							icon={ layout }
 							onClick={ () => {
 								createRowTemplate();
@@ -242,6 +245,7 @@ export default function DataViewNewRowButton( {
 							{ __( 'New template', 'cortext' ) }
 						</MenuItem>
 						<MenuItem
+							iconPosition="left"
 							icon={ cog }
 							onClick={ () => {
 								setIsManagingTemplates( true );

@@ -189,6 +189,7 @@ export default function OptionMenu( {
 			</div>
 			<MenuGroup>
 				<MenuItem
+					iconPosition="left"
 					icon={ trash }
 					isDestructive
 					onClick={ () => {
