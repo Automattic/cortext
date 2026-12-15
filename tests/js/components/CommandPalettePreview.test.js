@@ -18,6 +18,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 const mockRegistry = {
 	select: () => ( {
 		hasEntityRecord: ( ...args ) => mockHasEntityRecord( ...args ),
+		getEntityRecord: ( ...args ) => mockDocumentRecord( ...args ).record,
 	} ),
 	resolveSelect: () => ( {
 		getEntityRecords: ( ...args ) => mockGetEntityRecords( ...args ),
@@ -86,9 +87,23 @@ jest.mock( '../../../src/components/CommandPalettePreviewData', () => ( {
 		mockPreviewProperties( props );
 		return <div data-testid="preview-properties" />;
 	},
+	blockView: ( attributes ) => ( { from: attributes.collectionId } ),
+	previewPropertiesArgs: ( collectionId, rowId ) => ( {
+		properties: [ collectionId, rowId ],
+	} ),
+	previewTableArgs: ( collectionId, view ) => ( {
+		table: collectionId,
+		view,
+	} ),
+} ) );
+
+const mockPreloadPreviewRows = jest.fn();
+jest.mock( '../../../src/hooks/usePreviewRows', () => ( {
+	preloadPreviewRows: ( args ) => mockPreloadPreviewRows( args ),
 } ) );
 
 import CommandPalettePreview, {
+	previewRowsRequests,
 	previewSegments,
 	stripPreviewBlocks,
 } from '../../../src/components/CommandPalettePreview';
@@ -143,6 +158,7 @@ beforeEach( () => {
 	mockSnapshots.mockReturnValue( new Map() );
 	mockPreviewTable.mockReset();
 	mockPreviewProperties.mockReset();
+	mockPreloadPreviewRows.mockReset();
 } );
 
 afterEach( () => {
@@ -212,6 +228,34 @@ describe( 'previewSegments', () => {
 
 	it( 'skips a table that names no collection', () => {
 		expect( previewSegments( [ table( 0 ) ] ) ).toEqual( [] );
+	} );
+} );
+
+describe( 'previewRowsRequests', () => {
+	it( "asks for a row's properties and the tables in its content", () => {
+		mockParse.mockReturnValue( [
+			block( 'core/paragraph' ),
+			table( 77 ),
+			table( 9 ),
+		] );
+
+		expect(
+			previewRowsRequests(
+				{ id: 77, collection: { id: 4 } },
+				'<!-- content -->'
+			)
+		).toEqual( [
+			{ properties: [ 4, 77 ] },
+			{ table: 77, view: null },
+			{ table: 9, view: { from: 9 } },
+		] );
+	} );
+
+	it( 'asks only for properties while the content is not in', () => {
+		expect(
+			previewRowsRequests( { id: 77, collection: { id: 4 } }, null )
+		).toEqual( [ { properties: [ 4, 77 ] } ] );
+		expect( previewRowsRequests( { id: 42 }, null ) ).toEqual( [] );
 	} );
 } );
 
@@ -347,6 +391,37 @@ describe( 'CommandPalettePreview', () => {
 			collectionId: 9,
 			rowId: 77,
 		} );
+	} );
+
+	it( "asks for the next result's rows once the highlight settles", async () => {
+		const next = {
+			id: 77,
+			title: 'Ship the thing',
+			path: 'ship-the-thing-77',
+			collection: { id: 9, title: 'Projects', path: 'projects-9' },
+		};
+
+		await renderPreview( PAGE_DOC, [ PAGE_DOC, next ] );
+		act( () => {
+			jest.advanceTimersByTime( 299 );
+		} );
+		expect( mockPreloadPreviewRows ).not.toHaveBeenCalled();
+
+		act( () => {
+			jest.advanceTimersByTime( 1 );
+		} );
+		expect( mockPreloadPreviewRows ).toHaveBeenCalledWith( {
+			properties: [ 9, 77 ],
+		} );
+	} );
+
+	it( 'asks for nothing ahead from the last result', async () => {
+		await renderPreview( PAGE_DOC, [ PAGE_DOC ] );
+		act( () => {
+			jest.advanceTimersByTime( 1000 );
+		} );
+
+		expect( mockPreloadPreviewRows ).not.toHaveBeenCalled();
 	} );
 
 	it( "doesn't list properties for a page", async () => {

@@ -29,6 +29,14 @@ function remember( path, answer ) {
 	}
 }
 
+function rowsPath( args ) {
+	return addQueryArgs( ROWS_PATH, { context: 'edit', ...args } );
+}
+
+function isFresh( answer ) {
+	return Boolean( answer ) && Date.now() - answer.at < FRESH_MS;
+}
+
 function request( path ) {
 	if ( ! pending.has( path ) ) {
 		pending.set(
@@ -57,13 +65,7 @@ function request( path ) {
  * @return {{body: ?Object, error: ?unknown}} The endpoint's answer.
  */
 export default function usePreviewRows( args ) {
-	const path = useMemo(
-		() =>
-			args
-				? addQueryArgs( ROWS_PATH, { context: 'edit', ...args } )
-				: null,
-		[ args ]
-	);
+	const path = useMemo( () => ( args ? rowsPath( args ) : null ), [ args ] );
 	const [ state, setState ] = useState( () => ( {
 		path,
 		answer: answers.get( path ) ?? null,
@@ -75,7 +77,7 @@ export default function usePreviewRows( args ) {
 		}
 		const known = answers.get( path );
 		setState( { path, answer: known ?? null } );
-		if ( known && Date.now() - known.at < FRESH_MS ) {
+		if ( isFresh( known ) ) {
 			return undefined;
 		}
 
@@ -87,7 +89,8 @@ export default function usePreviewRows( args ) {
 						setState( { path, answer } );
 					}
 				} ),
-			known ? 0 : FETCH_DELAY_MS
+			// Something already asked; no point waiting.
+			known || pending.has( path ) ? 0 : FETCH_DELAY_MS
 		);
 		return () => {
 			cancelled = true;
@@ -99,4 +102,17 @@ export default function usePreviewRows( args ) {
 	const answer =
 		state.path === path ? state.answer : answers.get( path ) ?? null;
 	return { body: answer?.body ?? null, error: answer?.error ?? null };
+}
+
+/**
+ * Asks for rows a preview is likely to show next, so they are kept by the
+ * time it does. Rows kept and still fresh aren't asked for again.
+ *
+ * @param {Object} args Rows endpoint arguments.
+ */
+export function preloadPreviewRows( args ) {
+	const path = rowsPath( args );
+	if ( ! isFresh( answers.get( path ) ) ) {
+		request( path );
+	}
 }
