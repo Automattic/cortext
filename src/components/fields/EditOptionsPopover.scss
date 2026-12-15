@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-edit-options-popover {
@@ -18,12 +17,12 @@
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.5px;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 
 	&__empty {
 		margin: 0;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		font-style: italic;
 	}
 
@@ -40,7 +39,7 @@
 		border-radius: 2px;
 
 		&:hover {
-			background: $gray-100;
+			background: var(--cortext-gray-100);
 		}
 	}
 
@@ -53,7 +52,7 @@
 		cursor: grab;
 		background: transparent;
 		border: 0;
-		color: $gray-600;
+		color: var(--cortext-gray-600);
 		padding: 0;
 		flex-shrink: 0;
 
@@ -102,15 +101,15 @@
 		align-items: center;
 		gap: $grid-unit-05;
 		padding: $grid-unit-05;
-		border: 1px solid $gray-300;
+		border: 1px solid var(--cortext-gray-300);
 		border-radius: 2px;
-		background: $white;
+		background: var(--cortext-canvas-surface);
 		min-height: $grid-unit-30;
 		cursor: text;
 
 		&:focus-within {
-			border-color: $gray-400;
-			box-shadow: inset 0 0 0 1px $gray-400;
+			border-color: var(--cortext-gray-400);
+			box-shadow: inset 0 0 0 1px var(--cortext-gray-400);
 		}
 	}
 
@@ -154,7 +153,7 @@
 		}
 
 		&::placeholder {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 		}
 	}
 
@@ -162,11 +161,11 @@
 		flex-wrap: nowrap;
 		min-height: $grid-unit-30;
 		padding: 0 $grid-unit-10;
-		border-color: $gray-300;
+		border-color: var(--cortext-gray-300);
 		border-radius: 4px;
 
 		&:focus-within {
-			border-color: $gray-400;
+			border-color: var(--cortext-gray-400);
 			box-shadow: none;
 		}
 	}
@@ -186,7 +185,7 @@
 	}
 
 	&__create-label {
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 
 	// The group picker under "Create" for a Status.
@@ -200,10 +199,10 @@
 		border-radius: 2px;
 		font-size: 11px;
 		font-weight: 600;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 
 		&.is-drop-target {
-			background: $gray-100;
+			background: var(--cortext-gray-100);
 		}
 
 		&:not(:first-child) {
@@ -245,12 +244,12 @@
 		width: 16px;
 		height: 16px;
 		border-radius: 3px;
-		border: 1px solid rgba(0, 0, 0, 0.08);
+		border: 1px solid var(--cortext-chrome-border);
 
 		// Mirrors `.cortext-chip--neutral` so the picker preview matches
 		// the rendered chip when "Default" is selected.
 		&--default {
-			background: $gray-700;
+			background: var(--cortext-gray-700);
 		}
 	}
 }

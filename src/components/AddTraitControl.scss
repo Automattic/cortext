@@ -31,7 +31,7 @@
 
 .cortext-add-trait__help {
 	margin: 0 4px 8px;
-	color: var(--wp--preset--color--contrast-2, #757575);
+	color: var(--cortext-row-detail-muted);
 	font-size: 12px;
 	line-height: 1.4;
 }
@@ -67,11 +67,11 @@
 
 .cortext-add-trait__empty {
 	margin: 8px;
-	color: var(--wp--preset--color--contrast-2, #757575);
+	color: var(--cortext-row-detail-muted);
 }
 
 .cortext-add-trait__error {
 	margin: 4px 0 0;
-	color: var(--wp--preset--color--vivid-red, #cc1818);
+	color: var(--cortext-danger);
 	font-size: 12px;
 }

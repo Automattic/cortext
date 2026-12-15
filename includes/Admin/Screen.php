@@ -20,7 +20,9 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Rest\TourController;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
+use Cortext\Theming\CanvasStyles;
 use Cortext\Theming\Preferences;
+use Cortext\Theming\Themes;
 
 final class Screen {
 
@@ -105,10 +107,25 @@ final class Screen {
 			remove_action( 'wp_print_footer_scripts', 'wp_auth_check_html', $priority );
 		}
 
-		$settings = get_block_editor_settings(
-			array(),
-			new \WP_Block_Editor_Context( array( 'name' => 'core/edit-post' ) )
+		$settings = CanvasStyles::apply(
+			static fn () => get_block_editor_settings(
+				array(),
+				new \WP_Block_Editor_Context( array( 'name' => 'core/edit-post' ) )
+			)
 		);
+
+		// The theme's editor stylesheets and the Customizer's additional CSS
+		// style the site's look; the canvas takes the Cortext theme's
+		// instead. Global styles (already without the theme's styles) stay.
+		if ( isset( $settings['styles'] ) && is_array( $settings['styles'] ) ) {
+			$settings['styles'] = array_values(
+				array_filter(
+					$settings['styles'],
+					static fn ( $style ) => ! empty( $style['isGlobalStyles'] )
+						|| ! in_array( $style['__unstableType'] ?? '', array( 'theme', 'user' ), true )
+				)
+			);
+		}
 
 		if ( false !== $priority ) {
 			add_action( 'wp_print_footer_scripts', 'wp_auth_check_html', $priority );
@@ -164,9 +181,9 @@ final class Screen {
 			'before'
 		);
 
-		// Shell color-scheme pre-mount script: stamps `data-theme` on
-		// `#cortext-root` before React mounts so the first paint matches
-		// the user's preference without a flash.
+		// Pre-mount script: stamps the theme and color scheme on `<html>`
+		// before React mounts so the first paint matches the user's
+		// preference without a flash.
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
 			( new Preferences() )->get_bootstrap_js(),
@@ -229,6 +246,9 @@ final class Screen {
 			}
 		}
 
+		// The canvas paints with the Cortext theme's tokens.
+		$editor_settings['styles'][] = array( 'css' => Themes::css() );
+
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
 			'window.cortextEditorSettings = ' . wp_json_encode( $editor_settings ) . ';',
@@ -248,6 +268,7 @@ final class Screen {
 				array(),
 				$asset['version']
 			);
+			wp_add_inline_style( self::SCRIPT_HANDLE, Themes::css() );
 		}
 	}
 

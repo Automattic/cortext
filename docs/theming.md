@@ -3,37 +3,85 @@
 These are implementation notes for the current beta, not a stable
 public API.
 
-Cortext has two visual surfaces:
-
-- The shell: sidebar, toolbar, buttons, empty states, and collection views.
-- Content: published pages and the block editor canvas.
-
-The shell is Cortext UI. Published content belongs to the active WordPress
-theme. Cortext should not push shell colors into public pages or into the
-editor iframe.
+The Cortext theme paints everything you work in: the shell, the
+WordPress components in it (popovers, dropdowns, modals, the inspector),
+the block editor canvas, collection views and row detail. Published pages
+belong to the active WordPress theme.
 
 ## Current behavior
 
-Cortext has light, dark, and system color modes for the shell. The
-preference is stored locally in the browser for now.
+Cortext has light, dark, and system color modes. The choice is saved to
+the user's account (the `cortext_appearance` user meta, through
+`/wp/v2/users/me`), so it follows them to any browser. A scheme picked
+before it moved to the account is read from the browser once and saved.
 
-Collection views stay on a light surface even when the shell is dark. That
-is a practical choice: DataViews and several WordPress controls still
-assume a light admin canvas. Row detail is treated the same way; it is a
-canvas-adjacent surface and stays light in both shell modes.
+## WordPress components
+
+`AppearanceProvider` (`src/components/AppearanceProvider.js`) wraps the app
+in a root `ThemeProvider` from `@wordpress/theme`, seeded with the shell
+surface and the admin accent read back from the theme CSS. As a root
+provider it writes the WordPress design tokens (`--wpds-*`) and the older
+`--wp-components-color-*` variables on `<html>`, so components portaled
+to body follow too. `body` takes the accent from `<html>` too, so the admin
+color scheme's own accent doesn't reach the modals mounted there.
+
+Most of WordPress's interface still paints fixed neutral colors: `#1e1e1e`
+text, white surfaces, `#e0e0e0` borders, in the inspector, the inserter,
+the command palette and wp-admin's form fields.
+`scripts/generate-wp-color-overrides.mjs` reads those stylesheets and
+writes `src/styles/global/_wp-colors.generated.scss` (bundled in
+`index.css`) and `_wp-editor-colors.generated.scss` (in the editor chunk),
+which repeat each such rule with the palette token in its place. They're
+scoped with `:where(.cortext-fullscreen)`, so they beat WordPress's rule by
+loading after it without outranking Cortext's own. Colors that are only a
+`var()` fallback are left alone: on Cortext's screen those variables are
+set from the palette, so the more WordPress moves to its design tokens, the
+less there is to generate.
+
+Sites can run a newer WordPress, or Gutenberg, than the minimum Cortext
+supports, so the script takes the latest Gutenberg too and keeps the rules
+of both; a selector one of them doesn't have matches nothing there. Run
+`npm run generate:wp-colors -- <WordPress folder> <Gutenberg folder>`
+before each release and when the minimum WordPress version changes; the
+script says where to get each. `src/styles/global/_wp-components.scss`
+covers what a token swap can't, like the interface style's shapes and
+shadows.
+
+## Canvas
+
+The canvas keeps the active theme's settings (palette, font sizes, content
+and wide widths) so presets in the content resolve as they do on the site,
+and drops its styles, the user's Site Editor styles and the theme's editor
+stylesheets. `includes/Theming/CanvasStyles.php` puts theme.json styles
+that point at the tokens in their place (background, text, links,
+headings, buttons). The iframe gets the same `<html>` attributes as the
+app, and the variables the app's ThemeProvider writes are mirrored into
+it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
 ## Tokens
 
-Shell colors are controlled by CSS custom properties:
+A theme is a set of color tokens with a light and a dark variant. The color
+scheme is a separate choice, so every theme follows it. Cortext ships one
+theme, `cortext`.
 
-- `src/styles/_tokens.scss`: shell chrome tokens. Live on `:root` for the
-  accent/danger/option palette (so popovers and the editor iframe can
-  resolve them) and on `.cortext-root` for surfaces, text, borders and
-  state overlays (so dark mode can override via
-  `.cortext-root[data-theme="dark"]`).
-- `src/styles/_tokens-row-detail.scss`: row-detail tokens. Scoped to
-  `.cortext-row-detail`. Light-only by design;
-  see "current behavior" above.
+- `includes/Theming/Themes.php`: the theme registry. Each theme lists its
+  color tokens (surfaces, text, borders, state overlays, accent, option
+  chips) for the light variant and the ones that change in dark. They are
+  printed inline as `--cortext-*` custom properties keyed off two
+  attributes on `<html>`: `data-cortext-theme` (the theme id) and
+  `data-cortext-scheme` (`light` or `dark`, already resolved). With no
+  attributes, the default theme's light values apply, which is what
+  published pages see.
+- `src/styles/_tokens.scss`: tokens derived from the theme (button and
+  control surfaces, the canvas font) and layout values (widths, radius,
+  font size), which no theme changes. Use `--cortext-gray-*` instead of
+  the base-styles `$gray-*` so a color follows the scheme.
+- `src/styles/_tokens-row-detail.scss`: row-detail layout tokens. Its
+  colors (`--cortext-row-detail-*`) come from the theme.
+
+The pre-mount script in `includes/Theming/Preferences.php` stamps both
+attributes before React mounts, so the first paint has the right colors.
+`useAppearance` takes over after mount.
 
 The tokens are useful for local experiments, but they are not a public
 theme API yet. If shell theming becomes public later, the contract should
@@ -69,13 +117,12 @@ editor-owned or needs to track the editor's chrome.
 
 `var(--cortext-danger)` is the Cortext-owned destructive red, with
 `var(--cortext-danger-strong)` for hover/active states. Same value as
-WordPress's destructive red so the visual stays familiar. Both live on
-`:root` so popover-mounted destructive items can resolve them.
+WordPress's destructive red so the visual stays familiar. Both come from
+the theme.
 
 ## Where this leaves us
 
-The shell reads from a coherent token contract, with light and dark as
-the two visible modes. The structure leaves room for named variants
-(`[data-cortext-variant="..."]`) and a font-family toggle to land later
-without touching every shell-owned selector again. Those remain future
-work.
+The app reads from a theme registry, with light and dark as the two
+schemes of the one Cortext theme. More themes, a font-family toggle and
+an accent picker can land later without touching every shell-owned
+selector again.

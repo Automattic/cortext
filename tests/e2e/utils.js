@@ -38,4 +38,25 @@ async function clearWordPressAuthCookies( context ) {
 	}
 }
 
-module.exports = { clearWordPressAuthCookies, withExpectedConsoleError };
+/**
+ * Saves the admin's color scheme to their account, where the app reads it
+ * on load. Reset it to 'auto' after the test so later specs start light.
+ *
+ * @param {Object} requestUtils Playwright request utils.
+ * @param {string} colorScheme  'auto', 'light' or 'dark'.
+ */
+async function setColorScheme( requestUtils, colorScheme ) {
+	await requestUtils.rest( {
+		method: 'POST',
+		path: '/wp/v2/users/me',
+		data: {
+			meta: { cortext_appearance: { theme: 'cortext', colorScheme } },
+		},
+	} );
+}
+
+module.exports = {
+	clearWordPressAuthCookies,
+	setColorScheme,
+	withExpectedConsoleError,
+};

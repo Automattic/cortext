@@ -1,0 +1,56 @@
+// WordPress components follow the Cortext theme through AppearanceProvider's
+// root ThemeProvider, which sets both the design tokens (`--wpds-*`) and the
+// older `--wp-components-color-*` variables. A few components and editor
+// surfaces paint a fixed `#fff`; those are overridden here on the app's
+// body, which also holds the popovers, dropdowns and modals portaled there.
+
+.cortext-fullscreen {
+
+	// Block popovers (the inserter between blocks, the block toolbar, drop
+	// zones) are see-through, as WordPress draws them.
+	.components-popover:not(.block-editor-block-popover) > .components-popover__content,
+	.components-popover__header,
+	.components-modal__frame,
+	.components-panel,
+	.components-placeholder.components-placeholder {
+		background: var(--cortext-shell-surface);
+		color: var(--cortext-text-strong);
+	}
+
+	.components-popover__arrow::before {
+		background: var(--cortext-shell-surface);
+	}
+
+	// Editor chrome: the inspector, its tabs and panels, the block toolbar
+	// and the inserter.
+	.interface-interface-skeleton__sidebar,
+	.interface-interface-skeleton__secondary-sidebar,
+	.interface-complementary-area,
+	.interface-complementary-area-header,
+	.block-editor-tabbed-sidebar,
+	.block-editor-tabbed-sidebar__close-button,
+	.block-editor-block-contextual-toolbar,
+	.block-editor-inserter__search,
+	.block-editor-url-input__suggestion,
+	.block-editor-block-inspector__no-blocks,
+	.block-editor-block-inspector__no-block-tools {
+		background: var(--cortext-shell-surface);
+		color: var(--cortext-text-strong);
+	}
+
+	.components-panel__body,
+	.components-panel__header,
+	.interface-complementary-area-header {
+		border-color: var(--cortext-chrome-border);
+	}
+
+	.components-panel__body-toggle.components-button {
+		color: var(--cortext-text-strong);
+	}
+
+	.components-form-toggle:not(.is-checked) .components-form-toggle__track,
+	.components-checkbox-control__input[type="checkbox"]:not(:checked),
+	.components-radio-control__input[type="radio"]:not(:checked) {
+		background: var(--cortext-shell-surface);
+	}
+}

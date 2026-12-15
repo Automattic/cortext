@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // "Change type" popover. The action commits immediately because row values
@@ -17,7 +16,7 @@
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.5px;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 
 	&__grid {
@@ -31,12 +30,12 @@
 		align-items: center;
 		gap: $grid-unit-10;
 		padding: $grid-unit-10;
-		border: $border-width solid $gray-200;
+		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 4px;
 		background: transparent;
 		text-align: start;
 		font-size: 13px;
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		cursor: pointer;
 		transition: background-color 0.1s ease, border-color 0.1s ease;
 
@@ -51,13 +50,13 @@
 		}
 
 		&:hover:not(:disabled) {
-			background: $gray-100;
-			border-color: $gray-700;
+			background: var(--cortext-gray-100);
+			border-color: var(--cortext-gray-700);
 		}
 	}
 
 	&__type-icon {
 		flex: 0 0 auto;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 }

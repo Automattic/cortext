@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // Format MenuItem dresses up like a submenu trigger: chevron on the
@@ -46,7 +45,7 @@
 		flex: 0 0 auto;
 		width: $grid-unit-30;
 		height: $grid-unit-30;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 }
 
@@ -63,13 +62,13 @@
 		}
 
 		.cortext-column-header-type-icon {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 			transform: translateY(1px);
 		}
 
 		.cortext-column-header-sort-indicator {
 			flex: 0 0 auto;
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 		}
 	}
 }

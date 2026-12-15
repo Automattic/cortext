@@ -16,6 +16,18 @@ body.cortext-fullscreen {
 	}
 }
 
+// The admin color scheme sets WordPress's accent again on `body`, so the
+// modals and popovers mounted there would take its blue. Keep the one
+// AppearanceProvider sets on `<html>`.
+html body.cortext-fullscreen {
+	--wp-admin-theme-color: inherit;
+	--wp-admin-theme-color--rgb: inherit;
+	--wp-admin-theme-color-darker-10: inherit;
+	--wp-admin-theme-color-darker-10--rgb: inherit;
+	--wp-admin-theme-color-darker-20: inherit;
+	--wp-admin-theme-color-darker-20--rgb: inherit;
+}
+
 // WordPress's session overlay (#wp-auth-check-wrap) follows the heartbeat,
 // which this screen runs often for the post lock. During navigation a
 // heartbeat can briefly read the session as stale and open the overlay for a

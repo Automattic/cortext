@@ -7,11 +7,11 @@ import {
 import { __ } from '@wordpress/i18n';
 
 import { colorSchemeOptions } from '../components/colorSchemeOptions';
-import useColorScheme from '../hooks/useColorScheme';
+import useAppearance from '../hooks/useAppearance';
 
 // Settings worth picking before the first look around.
 export default function TourSettings() {
-	const { preference, setPreference } = useColorScheme();
+	const { preference, setPreference } = useAppearance();
 	return (
 		<ToggleGroupControl
 			className="cortext-tour__settings"

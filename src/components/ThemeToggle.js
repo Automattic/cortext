@@ -1,11 +1,11 @@
 import { __ } from '@wordpress/i18n';
 import { Button, Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
 
-import useColorScheme from '../hooks/useColorScheme';
+import useAppearance from '../hooks/useAppearance';
 import { colorSchemeOptions, moonIcon, sunIcon } from './colorSchemeOptions';
 
 export default function ThemeToggle() {
-	const { preference, resolved, setPreference } = useColorScheme();
+	const { preference, resolved, setPreference } = useAppearance();
 
 	const triggerIcon = resolved === 'dark' ? moonIcon : sunIcon;
 

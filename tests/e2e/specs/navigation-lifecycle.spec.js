@@ -4,6 +4,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { setColorScheme } = require( '../utils' );
+
 const SUFFIX = Date.now().toString( 36 ).slice( -4 );
 const FIRST_PAGE_TITLE = `E2E Lifecycle Page A ${ SUFFIX }`;
 const SECOND_PAGE_TITLE = `E2E Lifecycle Page B ${ SUFFIX }`;
@@ -228,9 +230,9 @@ async function canvasSurfaceState( page ) {
 				activePane?.querySelector( '.cortext-canvas-skeleton' )
 			),
 			rootTheme:
-				document
-					.getElementById( 'cortext-root' )
-					?.getAttribute( 'data-theme' ) || '',
+				document.documentElement.getAttribute(
+					'data-cortext-scheme'
+				) || '',
 			transitionBackgrounds: {
 				group: window.getComputedStyle(
 					root,
@@ -724,7 +726,7 @@ test.describe( 'Navigation lifecycle', () => {
 		}
 	} );
 
-	test( 'loads a dark-mode document on the light canvas', async ( {
+	test( 'loads a dark-mode document on the dark canvas', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -742,9 +744,7 @@ test.describe( 'Navigation lifecycle', () => {
 				},
 			} );
 
-			await page.addInitScript( () => {
-				window.localStorage.setItem( 'cortext.colorScheme', 'dark' );
-			} );
+			await setColorScheme( requestUtils, 'dark' );
 
 			const firstLocatorGate = new Promise( ( resolve ) => {
 				releaseFirstLocator = resolve;
@@ -770,40 +770,49 @@ test.describe( 'Navigation lifecycle', () => {
 			);
 			await firstLocatorRequest;
 
-			await expect( page.locator( '#cortext-root' ) ).toHaveAttribute(
-				'data-theme',
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-scheme',
 				'dark'
 			);
 			await expect( page.locator( '.cortext-workspace' ) ).toHaveCSS(
 				'background-color',
-				'rgb(255, 255, 255)'
+				'rgb(42, 42, 42)'
 			);
 			await expect(
 				page.locator( '.cortext-workspace__pane[data-active="true"]' )
-			).toHaveCSS( 'background-color', 'rgb(255, 255, 255)' );
+			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
 
 			const loadingSurface = await canvasSurfaceState( page );
 			expect( loadingSurface ).toEqual(
 				expect.objectContaining( {
-					activePaneBackground: 'rgb(255, 255, 255)',
+					activePaneBackground: 'rgb(42, 42, 42)',
 					hasLoadingPane: true,
 					hasSkeleton: true,
 					rootTheme: 'dark',
-					transitionSurface: '#fff',
-					workspaceBackground: 'rgb(255, 255, 255)',
+					transitionSurface: '#2a2a2a',
+					workspaceBackground: 'rgb(42, 42, 42)',
 					workspaceKind: 'document',
 				} )
 			);
 			expect( loadingSurface.transitionBackgrounds ).toEqual( {
-				group: 'rgb(255, 255, 255)',
-				new: 'rgb(255, 255, 255)',
-				old: 'rgb(255, 255, 255)',
+				group: 'rgb(42, 42, 42)',
+				new: 'rgb(42, 42, 42)',
+				old: 'rgb(42, 42, 42)',
 			} );
 
 			releaseFirstLocator();
 			await waitForEditorPost( page, fixture.firstPage.id );
+
+			// The canvas iframe follows the scheme too.
+			await expect(
+				page
+					.frameLocator( 'iframe[name="editor-canvas"]' )
+					.first()
+					.locator( 'body' )
+			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
 		} finally {
 			releaseFirstLocator();
+			await setColorScheme( requestUtils, 'auto' );
 			await deleteIfCreated(
 				requestUtils,
 				fixture.firstPage &&

@@ -63,6 +63,8 @@ import {
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
+import { mirrorDesignTokens } from './AppearanceProvider';
+import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -145,9 +147,13 @@ function getBlockCanvasEmotionCache( canvasDocument ) {
 // tech-debt.md#td-block-canvas-style-runtime-bridge: DataViews bundles its own
 // Emotion instance. Point its cache at the BlockCanvas iframe before mounting
 // the canvas children. Core's StyleProvider already registers the document.
+// It also stamps the theme on the iframe's `<html>` and mirrors the design
+// tokens the app's root ThemeProvider sets, so the canvas follows the theme
+// and scheme.
 function BlockCanvasStyleProvider( { children } ) {
 	const anchorRef = useRef( null );
 	const [ emotionCache, setEmotionCache ] = useState( null );
+	const { theme, resolved } = useAppearance();
 
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
@@ -158,6 +164,21 @@ function BlockCanvasStyleProvider( { children } ) {
 		const cache = getBlockCanvasEmotionCache( canvasDocument );
 		setEmotionCache( cache );
 		return undefined;
+	}, [] );
+
+	useLayoutEffect( () => {
+		const canvasDocument = anchorRef.current?.ownerDocument;
+		if ( canvasDocument ) {
+			applyAppearance( canvasDocument, theme, resolved );
+		}
+	}, [ theme, resolved ] );
+
+	useLayoutEffect( () => {
+		const canvasDocument = anchorRef.current?.ownerDocument;
+		if ( ! canvasDocument || canvasDocument === document ) {
+			return undefined;
+		}
+		return mirrorDesignTokens( document, canvasDocument );
 	}, [] );
 
 	return (

@@ -1,9 +1,8 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 $title-cell-icon-size: $grid-unit-20;
-$table-row-hover-background: #f8f8f8;
-$table-cell-hover-background: $gray-100;
+$table-row-hover-background: var(--cortext-surface-hover);
+$table-cell-hover-background: var(--cortext-gray-100);
 
 .cortext-collection-pane {
 	position: relative;
@@ -177,7 +176,7 @@ th.dataviews-view-table__checkbox-column [role="checkbox"] {
 .dataviews-view-table
 thead > tr > th.dataviews-view-table__checkbox-column {
 	cursor: default;
-	background-color: $white;
+	background-color: var(--cortext-canvas-surface);
 }
 
 .cortext-data-view
@@ -260,7 +259,7 @@ th.dataviews-view-table__checkbox-column > [aria-hidden="true"]
 	position: sticky !important;
 	right: 0 !important;
 	z-index: 3;
-	background-color: #fff;
+	background-color: var(--cortext-canvas-surface);
 
 	> .dataviews-view-table-header {
 		display: none;
@@ -278,14 +277,14 @@ td.dataviews-view-table__actions-column {
 	position: sticky;
 	right: 0;
 	z-index: 2;
-	background-color: $white;
+	background-color: var(--cortext-canvas-surface);
 
 	&::before {
 		position: absolute;
 		inset-block: 0;
 		inset-inline-start: 0;
 		width: $border-width;
-		background: $gray-100;
+		background: var(--cortext-gray-100);
 		content: "";
 		pointer-events: none;
 	}
@@ -320,7 +319,7 @@ th:has(.cortext-column-header-marker)
 .cortext-data-view
 .dataviews-view-table
 thead > tr > th:not(.dataviews-view-table__checkbox-column):hover {
-	background-color: $gray-100;
+	background-color: var(--cortext-gray-100);
 }
 
 // DataViews' :has(...) overrides only narrow the th padding-left on
@@ -415,7 +414,7 @@ tbody > tr > td:not(:first-child) {
 
 		&:hover,
 		&:focus-visible {
-			background: $gray-100;
+			background: var(--cortext-gray-100);
 			outline: none;
 		}
 
@@ -589,7 +588,7 @@ tbody > tr > td:not(:first-child) {
 		min-height: 28px;
 		padding: 0 $grid-unit-10;
 		border: $border-width solid transparent;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		font-size: 12px;
 		line-height: 1;
 		box-sizing: border-box;
@@ -598,8 +597,8 @@ tbody > tr > td:not(:first-child) {
 
 		&:hover,
 		&:focus-visible {
-			border-color: $gray-300;
-			color: $gray-900;
+			border-color: var(--cortext-gray-300);
+			color: var(--cortext-gray-900);
 		}
 
 		// The Button ring comes from `:focus`, so a pointer click leaves the
@@ -612,7 +611,7 @@ tbody > tr > td:not(:first-child) {
 
 .cortext-title-cell:focus-within,
 .cortext-title-cell--with-open-action:hover {
-	background: $gray-100;
+	background: var(--cortext-gray-100);
 }
 
 .cortext-title-cell:focus-within,
@@ -694,12 +693,12 @@ tr:has(.cortext-title-cell--is-opening),
 tbody
 tr:has(.cortext-title-cell--is-opening)
 .dataviews-view-table__actions-column--sticky {
-	background-color: #f8f8f8;
+	background-color: var(--cortext-surface-hover);
 	transition: background-color 80ms ease-out;
 }
 
 .cortext-cell-readonly {
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-title-cell .cortext-cell-readonly {
@@ -747,7 +746,7 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-edit__toggle-chevron {
 	flex: 0 0 auto;
 	margin-left: $grid-unit-05;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-relation-ref,
@@ -761,8 +760,8 @@ tr:has(.cortext-title-cell--is-opening)
 	min-width: 0;
 	height: $grid-unit-30;
 	border-radius: $grid-unit-30;
-	background: $gray-100;
-	color: $gray-900;
+	background: var(--cortext-gray-100);
+	color: var(--cortext-gray-900);
 	font-size: $default-font-size;
 	line-height: 1;
 	white-space: nowrap;
@@ -779,7 +778,7 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-ref-more {
 	display: none;
 	flex: 0 0 auto;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-relation-ref {
@@ -788,9 +787,9 @@ tr:has(.cortext-title-cell--is-opening)
 
 	&:hover,
 	&:focus {
-		background: $gray-200;
+		background: var(--cortext-gray-200);
 		box-shadow: none;
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		outline: 0;
 		text-decoration: none;
 	}
@@ -805,7 +804,7 @@ tr:has(.cortext-title-cell--is-opening)
 	flex: 0 0 auto;
 	width: 14px;
 	height: 14px;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-relation-ref__title {
@@ -821,9 +820,9 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-ref--archived,
 .cortext-relation-edit__toggle-ref--archived,
 .cortext-relation-edit__selected-pill--archived {
-	border: 1px dashed $gray-600;
+	border: 1px dashed var(--cortext-gray-600);
 	background: transparent;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-relation-edit-popover .components-popover__content {
@@ -847,7 +846,7 @@ tr:has(.cortext-title-cell--is-opening)
 		min-width: 0;
 		height: $grid-unit-40;
 		padding: 0 $grid-unit-10;
-		border: $border-width solid $gray-200;
+		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 4px;
 		background: transparent;
 		font-size: 13px;
@@ -855,7 +854,7 @@ tr:has(.cortext-title-cell--is-opening)
 		width: 100%;
 
 		&:focus {
-			border-color: $gray-700;
+			border-color: var(--cortext-gray-700);
 			box-shadow: none;
 			outline: 0;
 		}
@@ -865,13 +864,13 @@ tr:has(.cortext-title-cell--is-opening)
 		padding: $grid-unit-05;
 
 		& + & {
-			border-top: $border-width solid $gray-200;
+			border-top: $border-width solid var(--cortext-gray-200);
 		}
 	}
 
 	&__section-label {
 		margin: $grid-unit-05 $grid-unit-05 $grid-unit-05;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		font-size: 11px;
 		font-weight: 600;
 		letter-spacing: 0.5px;
@@ -918,13 +917,13 @@ tr:has(.cortext-title-cell--is-opening)
 		border: 0;
 		border-radius: 4px;
 		background: transparent;
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		text-align: start;
 		cursor: pointer;
 
 		&:hover,
 		&:focus-visible {
-			background: $gray-100;
+			background: var(--cortext-gray-100);
 		}
 
 		&:focus-visible {
@@ -940,7 +939,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 	&__row-icon {
 		flex: 0 0 auto;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 
 	&__row-title {
@@ -963,11 +962,11 @@ tr:has(.cortext-title-cell--is-opening)
 		border-radius: $grid-unit-30;
 		background: transparent;
 		box-shadow: none;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 
 		&:hover:not(:disabled),
 		&:focus:not(:disabled) {
-			background: $gray-200;
+			background: var(--cortext-gray-200);
 			box-shadow: none;
 		}
 	}
@@ -980,7 +979,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 	&__empty {
 		padding: $grid-unit-10;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		font-size: 13px;
 	}
 
@@ -992,7 +991,7 @@ tr:has(.cortext-title-cell--is-opening)
 }
 
 .cortext-cell-check {
-	color: $gray-900;
+	color: var(--cortext-gray-900);
 }
 
 // "Show as" cell visuals for number fields. Bar/ring share a value
@@ -1004,7 +1003,7 @@ tr:has(.cortext-title-cell--is-opening)
 	align-items: center;
 	gap: $grid-unit-10;
 	width: 100%;
-	color: var(--wp-admin-theme-color, $gray-900);
+	color: var(--wp-admin-theme-color, var(--cortext-gray-900));
 
 	&__track {
 		flex: 1 1 auto;
@@ -1012,7 +1011,7 @@ tr:has(.cortext-title-cell--is-opening)
 		max-width: 120px;
 		height: 6px;
 		border-radius: 999px;
-		background: $gray-200;
+		background: var(--cortext-gray-200);
 		overflow: hidden;
 	}
 
@@ -1024,7 +1023,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 	&__label {
 		flex: 0 0 auto;
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		font-variant-numeric: tabular-nums;
 	}
 }
@@ -1033,7 +1032,7 @@ tr:has(.cortext-title-cell--is-opening)
 	display: inline-flex;
 	align-items: center;
 	gap: $grid-unit-10;
-	color: var(--wp-admin-theme-color, $gray-900);
+	color: var(--wp-admin-theme-color, var(--cortext-gray-900));
 
 	&__svg {
 		width: 18px;
@@ -1042,7 +1041,7 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 
 	&__track {
-		stroke: $gray-200;
+		stroke: var(--cortext-gray-200);
 	}
 
 	&__fill {
@@ -1050,7 +1049,7 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 
 	&__label {
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		font-variant-numeric: tabular-nums;
 	}
 }
@@ -1091,15 +1090,15 @@ tr:has(.cortext-title-cell--is-opening)
 }
 
 .cortext-select-edit__placeholder {
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-collection-view-surface {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	background: var(--cortext-canvas-frame-surface, #{$white});
-	color: var(--cortext-text, #{$gray-900});
+	background: var(--cortext-canvas-frame-surface);
+	color: var(--cortext-text);
 
 	&__notice.components-notice {
 		flex: 0 0 auto;
@@ -1178,7 +1177,7 @@ tr:has(.cortext-title-cell--is-opening)
 		border-radius: var(--cortext-shell-radius, #{$radius-small});
 		background: transparent;
 		box-shadow: none;
-		color: var(--cortext-button-text, #{$gray-700});
+		color: var(--cortext-button-text);
 		font-size: 13px;
 		font-weight: 400;
 		white-space: nowrap;
@@ -1191,7 +1190,7 @@ tr:has(.cortext-title-cell--is-opening)
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled) {
 			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
-			color: var(--cortext-text-strong, #{$gray-900});
+			color: var(--cortext-text-strong);
 		}
 	}
 
@@ -1212,14 +1211,14 @@ tr:has(.cortext-title-cell--is-opening)
 			box-shadow:
 				inset 0 1px 0
 				var(--cortext-state-selected-highlight, rgba(255, 255, 255, 0.6));
-			color: var(--cortext-text-strong, #{$gray-900});
+			color: var(--cortext-text-strong);
 			font-weight: 500;
 		}
 
 		&.is-dragging {
 			position: relative;
 			z-index: 1;
-			background: var(--cortext-canvas-surface, #{$white});
+			background: var(--cortext-canvas-surface);
 			box-shadow: $elevation-small;
 			cursor: grabbing;
 		}
@@ -1245,7 +1244,7 @@ tr:has(.cortext-title-cell--is-opening)
 		border-radius: var(--cortext-shell-radius, #{$radius-small});
 		background: transparent;
 		box-shadow: none;
-		color: var(--cortext-button-text, #{$gray-700});
+		color: var(--cortext-button-text);
 		justify-content: center;
 
 		&:focus:not(:focus-visible) {
@@ -1257,7 +1256,7 @@ tr:has(.cortext-title-cell--is-opening)
 		&:focus-visible:not(:disabled),
 		&.is-pressed {
 			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
-			color: var(--cortext-text-strong, #{$gray-900});
+			color: var(--cortext-text-strong);
 		}
 	}
 }
@@ -1286,13 +1285,13 @@ tr:has(.cortext-title-cell--is-opening)
 	height: $grid-unit-50;
 	gap: $grid-unit-10;
 	border-radius: var(--cortext-shell-radius, #{$radius-small});
-	box-shadow: inset 0 0 0 1px var(--cortext-canvas-border, #{$gray-200});
-	color: var(--cortext-button-text, #{$gray-700});
+	box-shadow: inset 0 0 0 1px var(--cortext-canvas-border);
+	color: var(--cortext-button-text);
 
 	&:hover:not(:disabled, [aria-disabled="true"]),
 	&:focus-visible {
 		background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
-		color: var(--cortext-text-strong, #{$gray-900});
+		color: var(--cortext-text-strong);
 	}
 
 	&[aria-disabled="true"] {
@@ -1303,12 +1302,12 @@ tr:has(.cortext-title-cell--is-opening)
 
 .cortext-collection-view-new__hint {
 	margin: 0;
-	color: var(--cortext-text-muted, #{$gray-700});
+	color: var(--cortext-text-muted);
 	font-size: 12px;
 }
 
 .cortext-rollup-invalid {
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 	font-style: italic;
 
 	&--action {
@@ -1338,13 +1337,7 @@ tr:has(.cortext-title-cell--is-opening)
 	flex-direction: column;
 	height: 100%;
 	min-height: 0;
-	background: $white;
-	// The shell paints a light surface even in dark mode, so the dark-theme
-	// scrollbar thumb (near-white, set on `.cortext-root[data-theme="dark"]`)
-	// disappears against it. Pin the scrollbar tokens to their light values
-	// here so the horizontal scrollbar on wide tables is visible.
-	--cortext-scrollbar-thumb: rgba(0, 0, 0, 0.12);
-	--cortext-scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
+	background: var(--cortext-canvas-surface);
 
 	> .cortext-data-view {
 		flex: 1 1 auto;
@@ -1438,8 +1431,8 @@ tr:has(.cortext-title-cell--is-opening)
 			right: $grid-unit-05;
 			display: block;
 			border-radius: 2px;
-			background: $gray-100;
-			color: $gray-700;
+			background: var(--cortext-gray-100);
+			color: var(--cortext-gray-700);
 			opacity: 0;
 			transform: translateY(-50%);
 			transition:
@@ -1449,7 +1442,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 		.cortext-editable-cell__shell:hover .cortext-editable-cell__edit-indicator,
 		.cortext-editable-cell__shell:focus-visible .cortext-editable-cell__edit-indicator {
-			color: $gray-900;
+			color: var(--cortext-gray-900);
 			opacity: 1;
 		}
 
@@ -1457,10 +1450,10 @@ tr:has(.cortext-title-cell--is-opening)
 			/* stylelint-disable-next-line no-descending-specificity */
 			td {
 				padding: 0;
-				border-top: $border-width solid $gray-200;
+				border-top: $border-width solid var(--cortext-gray-200);
 				border-bottom: 0;
-				background: $white;
-				color: $gray-700;
+				background: var(--cortext-canvas-surface);
+				color: var(--cortext-gray-700);
 				vertical-align: middle;
 			}
 
@@ -1489,7 +1482,7 @@ tr:has(.cortext-title-cell--is-opening)
 		// state too so the affordance covers the full row height.
 		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
 		tbody > tr > td:has(.cortext-editable-cell__shell:not(.cortext-editable-cell__shell--readonly)):hover {
-			background: $gray-100;
+			background: var(--cortext-gray-100);
 		}
 
 		// Repeat the fallbacks for the block-editor iframe, which does not
@@ -1535,7 +1528,7 @@ tr:has(.cortext-title-cell--is-opening)
 		justify-content: flex-start;
 		min-width: 0;
 		width: 100%;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		text-decoration: none;
 
 		.cortext-data-view__new-row-controls--footer & {
@@ -1544,8 +1537,8 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 
 		&:hover:not(:disabled) {
-			background: $gray-100;
-			color: $gray-900;
+			background: var(--cortext-gray-100);
+			color: var(--cortext-gray-900);
 		}
 	}
 
@@ -1554,12 +1547,12 @@ tr:has(.cortext-title-cell--is-opening)
 		justify-content: center;
 		width: $grid-unit-40;
 		min-width: $grid-unit-40;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		text-decoration: none;
 
 		&:hover:not(:disabled) {
-			background: $gray-100;
-			color: $gray-900;
+			background: var(--cortext-gray-100);
+			color: var(--cortext-gray-900);
 		}
 	}
 
@@ -1568,7 +1561,7 @@ tr:has(.cortext-title-cell--is-opening)
 		align-content: center;
 		min-height: 180px;
 		padding: $grid-unit-30;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		text-align: center;
 	}
 
@@ -1577,7 +1570,7 @@ tr:has(.cortext-title-cell--is-opening)
 		align-content: center;
 		min-height: 160px;
 		padding: $grid-unit-30;
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		text-align: center;
 
 		p {
