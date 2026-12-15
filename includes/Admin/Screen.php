@@ -87,15 +87,17 @@ final class Screen {
 	/**
 	 * Starts fetching the look's fonts from the head, so the app's first
 	 * paint already has them instead of swapping them in and shifting.
-	 * Core prints preloads on `wp_head` only.
+	 * Printed here rather than through `wp_preload_resources`, whose other
+	 * callbacks are written for the front end.
 	 */
 	public function render_font_preloads(): void {
 		$appearance = Themes::user_appearance( get_current_user_id() );
-		add_filter(
-			'wp_preload_resources',
-			static fn( array $resources ): array => array_merge( $resources, Themes::look_font_preloads( $appearance['style'], $appearance['interface'] ) )
-		);
-		wp_preload_resources();
+		foreach ( Themes::look_font_preloads( $appearance['style'], $appearance['interface'] ) as $font ) {
+			printf(
+				'<link rel="preload" href="%s" as="font" type="font/woff2" crossorigin="anonymous" />' . "\n",
+				esc_url( $font['href'] )
+			);
+		}
 	}
 
 	public function icon_url(): string {
@@ -304,17 +306,20 @@ final class Screen {
 	 * `buildSidebarTreeRecordPath()` in
 	 * `src/components/sidebar/useSidebarTree.js`), with the branches the
 	 * user left open, and the collections Favorites labels its items with
-	 * (`COLLECTION_QUERY` in `src/collections.js`). A path that drifts from
+	 * (`COLLECTION_QUERY` in `src/collections.js`, behind the post types
+	 * core-data reads first). A path that drifts from
 	 * those only loses its head start.
 	 *
 	 * @return string[]
 	 */
 	public static function preload_paths(): array {
-		$paths    = array(
+		$paths = array(
 			'/cortext/v1/favorites',
 			'/cortext/v1/recents',
 			'/cortext/v1/workspace-home',
 			'/cortext/v1/sidebar-tree-preferences',
+			// core-data reads the post types before any list of documents.
+			'/wp/v2/types?context=view',
 			self::tree_branch_path( 0 ),
 			self::DOCUMENTS_PATH . '?' . http_build_query(
 				array(
@@ -326,14 +331,16 @@ final class Screen {
 				)
 			),
 		);
-		$expanded = get_user_meta( get_current_user_id(), SidebarTreePreferencesController::META_KEY, true );
-		foreach ( is_array( $expanded ) ? array_map( 'intval', $expanded ) : array() as $id ) {
-			$paths[] = self::DOCUMENTS_PATH . '/' . $id . '?' . http_build_query(
-				array(
-					'context' => 'edit',
-					'_fields' => self::TREE_FIELDS,
-				)
-			);
+		foreach ( ( new SidebarTreePreferencesController() )->resolve_stored_expanded( get_current_user_id() ) as $id ) {
+			// The app finds top-level documents in the root branch.
+			if ( get_post( $id )->post_parent ) {
+				$paths[] = self::DOCUMENTS_PATH . '/' . $id . '?' . http_build_query(
+					array(
+						'context' => 'edit',
+						'_fields' => self::TREE_FIELDS,
+					)
+				);
+			}
 			$paths[] = self::tree_branch_path( $id );
 		}
 		return $paths;

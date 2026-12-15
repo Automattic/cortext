@@ -21,7 +21,7 @@ use WP_REST_Response;
 final class SidebarTreePreferencesController {
 
 	private const NAMESPACE = 'cortext/v1';
-	public const META_KEY   = 'cortext_sidebar_expanded_documents';
+	private const META_KEY  = 'cortext_sidebar_expanded_documents';
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
@@ -90,7 +90,14 @@ final class SidebarTreePreferencesController {
 		);
 	}
 
-	private function resolve_stored_expanded( int $user_id ): array {
+	/**
+	 * The documents a user left open in the sidebar tree that are still in
+	 * it, dropping the rest from the saved list.
+	 *
+	 * @param int $user_id User to read.
+	 * @return int[]
+	 */
+	public function resolve_stored_expanded( int $user_id ): array {
 		$raw = get_user_meta( $user_id, self::META_KEY, true );
 		if ( ! is_array( $raw ) ) {
 			return array();

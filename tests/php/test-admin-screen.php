@@ -11,7 +11,6 @@ namespace Cortext\Tests;
 
 use Cortext\Admin\Screen;
 use Cortext\PostType\Document;
-use Cortext\Rest\SidebarTreePreferencesController;
 use WorDBless\BaseTestCase;
 
 final class Test_Admin_Screen extends BaseTestCase {
@@ -80,7 +79,7 @@ final class Test_Admin_Screen extends BaseTestCase {
 	public function test_preloads_what_the_sidebar_asks_for_as_it_mounts(): void {
 		$paths = Screen::preload_paths();
 
-		foreach ( array( '/cortext/v1/favorites', '/cortext/v1/recents', '/cortext/v1/workspace-home', '/cortext/v1/sidebar-tree-preferences' ) as $path ) {
+		foreach ( array( '/cortext/v1/favorites', '/cortext/v1/recents', '/cortext/v1/workspace-home', '/cortext/v1/sidebar-tree-preferences', '/wp/v2/types?context=view' ) as $path ) {
 			$this->assertContains( $path, $paths );
 		}
 		// The same query as buildSidebarTreeBranchPath( 0 ) in useSidebarTree.js.
@@ -112,24 +111,14 @@ final class Test_Admin_Screen extends BaseTestCase {
 		);
 	}
 
-	public function test_preloads_the_branches_the_user_left_open(): void {
-		$user_id = wp_insert_user(
-			array(
-				'user_login' => 'open-branches',
-				'user_pass'  => 'password',
-				'role'       => 'editor',
-			)
-		);
-		wp_set_current_user( $user_id );
-		update_user_meta( $user_id, SidebarTreePreferencesController::META_KEY, array( 5, 9 ) );
+	public function test_prints_the_look_fonts_as_preloads(): void {
+		ob_start();
+		( new Screen() )->render_font_preloads();
+		$markup = (string) ob_get_clean();
 
-		$paths = Screen::preload_paths();
-
-		foreach ( array( 5, 9 ) as $id ) {
-			$this->assertContains( '/wp/v2/crtxt_documents/' . $id . '?context=edit&_fields=id%2Ctype%2Cparent%2Cmenu_order%2Cstatus%2Cslug%2Ctitle%2Cmeta%2Ccortext_defines_trait%2Ccortext_has_tree_children%2Ccortext_frozen', $paths );
-			$this->assertContains( (string) $id, array_column( array_map( array( $this, 'query_of' ), $paths ), 'parent' ) );
-		}
-		wp_set_current_user( 0 );
+		$this->assertStringContainsString( 'assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin="anonymous" />', $markup );
+		$this->assertStringContainsString( 'assets/fonts/inter-tight-latin-wght-normal.woff2"', $markup );
+		$this->assertSame( 2, substr_count( $markup, '<link rel="preload"' ) );
 	}
 
 	/**

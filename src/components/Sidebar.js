@@ -32,6 +32,9 @@ import {
 
 import './Sidebar.scss';
 
+// The longest the sections wait for each other before showing.
+const SECTIONS_WAIT_MS = 1000;
+
 // Sidebar toggle: panel outline with a vertical accent on
 // the left side. Same icon for both states; the aria-label tells the
 // user what the toggle will do.
@@ -100,6 +103,7 @@ import useDelayedFlag, {
 } from '../hooks/useDelayedFlag';
 import { useFavorites } from '../hooks/useFavorites';
 import { useRecents } from '../hooks/useRecents';
+import useHoldUntil from '../hooks/useHoldUntil';
 import useSidebarSections from '../hooks/useSidebarSections';
 import useArchivedDocuments from '../hooks/useArchivedDocuments';
 import useTrashedDocuments from '../hooks/useTrashedDocuments';
@@ -214,16 +218,12 @@ export default function Sidebar( {
 	const { isResolving: isResolvingRecents } = useRecents();
 	// Recents, Favorites and Documents fill in from separate requests, and
 	// each one that lands pushes the sections under it down. Hold them
-	// until all three are in, then show them together, once.
-	const hasLoadedSectionsRef = useRef( false );
-	if (
-		! isResolvingRecents &&
-		! isResolvingFavorites &&
-		! isResolvingPages
-	) {
-		hasLoadedSectionsRef.current = true;
-	}
-	const areSectionsLoading = ! hasLoadedSectionsRef.current;
+	// until all three are in, then show them together, once; past the cap,
+	// each shows its own loading state instead.
+	const areSectionsLoading = useHoldUntil(
+		! isResolvingRecents && ! isResolvingFavorites && ! isResolvingPages,
+		SECTIONS_WAIT_MS
+	);
 	const showPagesSkeleton = useDelayedFlag(
 		isResolvingPages && pages.length === 0,
 		120,

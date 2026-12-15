@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Admin\Screen;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Rest\SidebarTreePreferencesController;
@@ -136,6 +137,26 @@ final class Test_Rest_Sidebar_Tree_Preferences_Controller extends BaseTestCase {
 		$request = new WP_REST_Request( 'PUT', '/cortext/v1/sidebar-tree-preferences' );
 		$request->set_param( 'expanded', $expanded );
 		return rest_do_request( $request );
+	}
+
+	public function test_the_app_screen_preloads_the_branches_left_open(): void {
+		$top    = $this->create_document( 'Top' );
+		$nested = $this->create_document( 'Nested', array( 'post_parent' => $top ) );
+		update_user_meta( $this->admin_id, self::META_KEY, array( $top, $nested, 999999 ) );
+
+		$paths = Screen::preload_paths();
+
+		$parents = array();
+		foreach ( $paths as $path ) {
+			wp_parse_str( (string) wp_parse_url( $path, PHP_URL_QUERY ), $query );
+			$parents[] = $query['parent'] ?? null;
+		}
+		$this->assertContains( (string) $top, $parents );
+		$this->assertContains( (string) $nested, $parents );
+		$this->assertNotContains( '999999', $parents );
+		// The app finds a top-level document in the root branch, not by itself.
+		$records = preg_grep( '#^/wp/v2/crtxt_documents/\d+\?#', $paths );
+		$this->assertSame( array( '/wp/v2/crtxt_documents/' . $nested ), array_values( array_map( static fn( $path ) => strtok( $path, '?' ), $records ) ) );
 	}
 
 	private function create_document( string $title, array $args = array() ): int {

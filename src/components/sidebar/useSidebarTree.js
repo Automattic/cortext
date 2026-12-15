@@ -699,6 +699,10 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		loadBranch( ROOT_PARENT_ID );
 	}, [ loadBranch ] );
 
+	// Read once the open branches are back, so the first reveal finds the
+	// open document there instead of asking for it.
+	const selectedTargetRef = useRef( null );
+	selectedTargetRef.current = selectedId ?? selectedCollectionId ?? null;
 	useEffect( () => {
 		let cancelled = false;
 		setIsResolvingPreferences( true );
@@ -716,15 +720,21 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				const restored = new Set( ids );
 				expandedIdsRef.current = restored;
 				setExpandedIds( restored );
-				// Still resolving until the open branches are back too, so
-				// the sidebar can show the tree whole instead of growing.
+				// Still resolving until the open branches, and then the way
+				// down to the open document, are back too, so the sidebar
+				// can show the tree whole instead of growing.
 				return Promise.allSettled(
 					ids.map( ( id ) =>
 						revealRecordPath( id, { persist: false } ).then( () =>
 							loadBranch( id )
 						)
 					)
-				);
+				).then( () => {
+					const targetId = selectedTargetRef.current;
+					return targetId === null || cancelled
+						? undefined
+						: revealRecordPath( targetId, { persist: true } );
+				} );
 			} )
 			.catch( () => {} )
 			.finally( () => {
@@ -739,11 +749,17 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 
 	useEffect( () => {
 		const targetId = selectedId ?? selectedCollectionId ?? null;
-		if ( targetId === null ) {
+		// The restore above reveals the document open on load.
+		if ( targetId === null || isResolvingPreferences ) {
 			return;
 		}
 		revealRecordPath( targetId, { persist: true } );
-	}, [ selectedId, selectedCollectionId, revealRecordPath ] );
+	}, [
+		selectedId,
+		selectedCollectionId,
+		isResolvingPreferences,
+		revealRecordPath,
+	] );
 
 	useEffect( () => {
 		const handleTreeChange = ( event ) => {
