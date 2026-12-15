@@ -162,7 +162,9 @@
 	}
 
 	// Buttons, fields and selects take the interface's height: Cortext's
-	// match its sidebar's rows, WordPress keeps wp-admin's 40px. Icon-only
+	// match its sidebar's rows, WordPress keeps wp-admin's 40px. That
+	// includes `@wordpress/ui`'s select, found by its combobox, so it lines
+	// up with the option groups beside it in a view's options. Icon-only
 	// buttons, color swatches and the inserter's block tiles keep their own
 	// size. Fields double their class: WordPress sizes them with styles it
 	// adds at runtime, after this sheet, at the same specificity.
@@ -170,7 +172,8 @@
 	.components-text-control__input,
 	.components-select-control__input.components-select-control__input,
 	.components-input-control__input.components-input-control__input,
-	.components-toggle-group-control {
+	.components-toggle-group-control,
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
 		height: var(--cortext-control-height, 40px);
 		min-height: var(--cortext-control-height, 40px);
 	}
