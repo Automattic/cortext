@@ -209,9 +209,10 @@ final class RowsController {
 						),
 						// A view whose sort, grouping and filters apply, so a
 						// caller paints a collection in one request: the slug
-						// of one of the collection's saved views (an unknown
-						// slug picks the first, and the response carries the
-						// view), or a view's `sort`, `groupBy` and `filters`.
+						// of one of the collection's saved views (`*`, which no
+						// slug can be, or an unknown slug picks the first, and
+						// the response carries the view), or a view's `sort`,
+						// `groupBy` and `filters`.
 						'view'         => array(
 							'type'    => array( 'string', 'object' ),
 							'default' => '',
@@ -580,8 +581,7 @@ final class RowsController {
 
 	/**
 	 * Swaps in the sort, grouping and filters of a view, as the editor would
-	 * send them. A sort or grouping the server can't run is left out, as on
-	 * published pages.
+	 * send them. A sort or grouping the server can't run is left out.
 	 *
 	 * @param WP_REST_Request $request       Full request object.
 	 * @param int             $collection_id Collection post ID.

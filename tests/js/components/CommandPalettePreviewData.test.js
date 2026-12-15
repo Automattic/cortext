@@ -24,8 +24,12 @@ import {
 	PreviewProperties,
 	PreviewTable,
 	blockView,
+	previewTableArgs,
 } from '../../../src/components/CommandPalettePreviewData';
-import { forgetPreviewRows } from '../../../src/hooks/usePreviewRows';
+import {
+	forgetPreviewRows,
+	preloadPreviewRows,
+} from '../../../src/hooks/usePreviewRows';
 
 const FIELDS = [
 	{ id: 1, label: 'Status', type: 'text' },
@@ -145,6 +149,14 @@ describe( 'PreviewTable', () => {
 		expect( screen.queryByText( 'Projects' ) ).toBeNull();
 	} );
 
+	it( "asks for the collection's first view when this browser remembers none", async () => {
+		await renderAndFetch( <PreviewTable collectionId={ 9 } /> );
+
+		expect( requestedPaths() ).toEqual( [
+			'/cortext/v1/rows?context=edit&trait=9&per_page=8&view=*',
+		] );
+	} );
+
 	it( 'sends the order and filters of a view kept in a block, and names the collection', async () => {
 		await renderAndFetch(
 			<PreviewTable
@@ -190,6 +202,24 @@ describe( 'PreviewTable', () => {
 			jest.advanceTimersByTime( 0 );
 		} );
 		expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'shows preloaded rows without asking again', async () => {
+		await act( async () => {
+			preloadPreviewRows( previewTableArgs( 9, null ) );
+		} );
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+
+		await act( async () => {
+			render( <PreviewTable collectionId={ 9 } /> );
+		} );
+
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( screen.getByTestId( 'rows' ) ).toBeInTheDocument();
+
+		// Preloading what is kept and fresh asks for nothing.
+		preloadPreviewRows( previewTableArgs( 9, null ) );
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'shares one request between two tables of a collection', async () => {

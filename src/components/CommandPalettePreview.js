@@ -16,7 +16,14 @@ import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { collectionHint, documentTitle, listIconForRecord } from '../documents';
-import { PreviewProperties, PreviewTable } from './CommandPalettePreviewData';
+import { preloadPreviewRows } from '../hooks/usePreviewRows';
+import {
+	PreviewProperties,
+	PreviewTable,
+	blockView,
+	previewPropertiesArgs,
+	previewTableArgs,
+} from './CommandPalettePreviewData';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -52,6 +59,9 @@ const PREVIEW_RECORD_QUERY = {
 // The search and recents endpoints list documents in these statuses.
 const PREFETCH_STATUSES = [ 'draft', 'private', 'publish' ];
 const PREFETCH_IDLE_TIMEOUT_MS = 500;
+// How long the highlight stays on a result before the next one's rows are
+// asked for, so arrowing quickly past results asks for nothing.
+const PRELOAD_SETTLE_MS = 300;
 
 // The preview header and its properties list replace these blocks.
 const EXCLUDED_PREVIEW_BLOCKS = [
@@ -172,6 +182,88 @@ export function previewSegments( blocks ) {
 }
 
 /**
+ * The top-level blocks a document's preview goes through.
+ *
+ * @param {string} content Saved content.
+ * @return {Object[]} Blocks.
+ */
+function previewBlocks( content ) {
+	return stripPreviewBlocks( parse( content ) ).slice(
+		0,
+		MAX_PREVIEW_BLOCKS
+	);
+}
+
+/**
+ * The rows a document's preview asks for: its properties, when it is a row,
+ * and the tables its content holds.
+ *
+ * @param {Object}  doc     Listed document.
+ * @param {?string} content Saved content, when it is loaded.
+ * @return {Object[]} Rows endpoint arguments.
+ */
+export function previewRowsRequests( doc, content ) {
+	const requests = [];
+	if ( doc.collection?.id > 0 ) {
+		requests.push( previewPropertiesArgs( doc.collection.id, doc.id ) );
+	}
+	if ( typeof content === 'string' ) {
+		for ( const segment of previewSegments( previewBlocks( content ) ) ) {
+			if ( segment.type === 'table' ) {
+				requests.push(
+					previewTableArgs(
+						segment.collectionId,
+						segment.collectionId === doc.id
+							? null
+							: blockView( segment.attributes )
+					)
+				);
+			}
+		}
+	}
+	return requests;
+}
+
+/**
+ * Once the highlight settles, asks for the rows of the result after it, so
+ * moving down shows them at once. Its content comes from the prefetch; a
+ * result whose content isn't in yet gets only its properties.
+ *
+ * @param {?Object}  doc           Highlighted document.
+ * @param {Object[]} documents     Documents the palette lists.
+ * @param {boolean}  isEditorReady Whether blocks can be read.
+ */
+function usePreloadNextPreview( doc, documents, isEditorReady ) {
+	const registry = useRegistry();
+
+	useEffect( () => {
+		const index = doc
+			? documents.findIndex( ( listed ) => listed.id === doc.id )
+			: -1;
+		const next = index >= 0 ? documents[ index + 1 ] : null;
+		if ( ! next || ! isEditorReady ) {
+			return undefined;
+		}
+
+		const timer = window.setTimeout( () => {
+			const args = [
+				'postType',
+				POST_TYPE,
+				next.id,
+				PREVIEW_RECORD_QUERY,
+			];
+			const { getEntityRecord, hasEntityRecord } =
+				registry.select( coreStore );
+			const content = hasEntityRecord( ...args )
+				? getEntityRecord( ...args )?.content?.raw
+				: null;
+			previewRowsRequests( next, content ).forEach( preloadPreviewRows );
+		}, PRELOAD_SETTLE_MS );
+		return () => window.clearTimeout( timer );
+	}, [ doc, documents, isEditorReady, registry ] );
+}
+
+/**
  * Loads the preview fields of the listed documents in one request once the
  * browser is idle, so moving the highlight paints without waiting. Documents
  * the store already has are skipped.
@@ -269,14 +361,7 @@ function PreviewSkeleton() {
 function PreviewBody( { content, postId, editorModule } ) {
 	const { getEditorSettings } = editorModule;
 	const registry = useRegistry();
-	const parsed = useMemo(
-		() =>
-			stripPreviewBlocks( parse( content ) ).slice(
-				0,
-				MAX_PREVIEW_BLOCKS
-			),
-		[ content ]
-	);
+	const parsed = useMemo( () => previewBlocks( content ), [ content ] );
 	// The saved text of a property reference can be out of date, for example
 	// after a change from a table. Show the row's current values, as the
 	// editor does. Rows without references load nothing more.
@@ -360,6 +445,7 @@ export default function CommandPalettePreview( {
 	const docId = doc?.id ?? 0;
 	const { module: editorModule, error: editorError } = useEditorModule();
 	usePrefetchPreviews( documents );
+	usePreloadNextPreview( doc, documents, Boolean( editorModule ) );
 	const contentRef = useStampPreviewFrame();
 	// The shell lists carry only a few fields, so fetch the preview fields when
 	// a document is highlighted. Core-data skips the request when the store

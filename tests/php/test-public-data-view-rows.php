@@ -260,6 +260,38 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( 'default', $response->get_data()['view']['slug'] );
 	}
 
+	public function test_rows_endpoint_opens_the_first_view_when_asked_for_any(): void {
+		ViewConfig::save(
+			$this->collection_id,
+			ViewConfig::normalize(
+				array(
+					'view_list' => array(
+						array(
+							'slug'  => 'view-2',
+							'title' => 'Board',
+							'view'  => array( 'type' => 'grid' ),
+						),
+						array(
+							'slug'  => 'default',
+							'title' => 'Table',
+							'view'  => array( 'type' => 'table' ),
+						),
+					),
+				),
+				false
+			)
+		);
+
+		$response = $this->query_rows(
+			array(
+				'context' => 'view',
+				'view'    => '*',
+			)
+		);
+
+		$this->assertSame( 'view-2', $response->get_data()['view']['slug'] );
+	}
+
 	public function test_rows_endpoint_applies_a_view_it_is_sent_leaving_out_an_order_it_cannot_run(): void {
 		list( $response, $seen ) = $this->query_rows_seeing_order(
 			array(

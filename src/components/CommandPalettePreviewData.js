@@ -18,6 +18,9 @@ import { SkeletonLine } from './Skeleton';
 
 const PREVIEW_ROWS = 8;
 const MAX_PREVIEW_PROPERTIES = 6;
+// Asks the rows endpoint for a collection's first view; no saved view can
+// have this slug, while `default` may have been moved down the tabs.
+const FIRST_VIEW = '*';
 const SKELETON_ROW_WIDTHS = [ '100%', '86%', '94%' ];
 
 function noop() {}
@@ -57,6 +60,41 @@ function relatedDocuments( value ) {
 	);
 }
 
+/**
+ * What the rows endpoint is asked for to show a table.
+ *
+ * @param {number}  collectionId Collection document ID.
+ * @param {?Object} view         A view kept in a block, or null for the
+ *                               collection's own view.
+ * @return {Object} Rows endpoint arguments.
+ */
+export function previewTableArgs( collectionId, view ) {
+	return {
+		trait: collectionId,
+		per_page: PREVIEW_ROWS,
+		// The server applies the order and filters, and sends a saved view
+		// along, so the rows come in one request.
+		view: view
+			? {
+					sort: view.sort ?? null,
+					groupBy: view.groupBy ?? null,
+					filters: view.filters ?? [],
+			  }
+			: rememberedViewSlug( collectionId ) ?? FIRST_VIEW,
+	};
+}
+
+/**
+ * What the rows endpoint is asked for to show a row's properties.
+ *
+ * @param {number} collectionId The row's collection.
+ * @param {number} rowId        Row document ID.
+ * @return {Object} Rows endpoint arguments.
+ */
+export function previewPropertiesArgs( collectionId, rowId ) {
+	return { trait: collectionId, include: [ rowId ] };
+}
+
 function TableSkeleton() {
 	return (
 		<div className="cortext-command-palette__preview-skeleton">
@@ -85,19 +123,7 @@ export function PreviewTable( { collectionId, attributes } ) {
 		[ attributes ]
 	);
 	const args = useMemo(
-		() => ( {
-			trait: collectionId,
-			per_page: PREVIEW_ROWS,
-			// The server applies the order and filters, and sends a saved
-			// view along, so the rows come in one request.
-			view: view
-				? {
-						sort: view.sort ?? null,
-						groupBy: view.groupBy ?? null,
-						filters: view.filters ?? [],
-				  }
-				: rememberedViewSlug( collectionId ) ?? 'default',
-		} ),
+		() => previewTableArgs( collectionId, view ),
 		[ collectionId, view ]
 	);
 	const { body, error } = usePreviewRows( args );
@@ -152,7 +178,7 @@ export function PreviewTable( { collectionId, attributes } ) {
  */
 export function PreviewProperties( { collectionId, rowId } ) {
 	const args = useMemo(
-		() => ( { trait: collectionId, include: [ rowId ] } ),
+		() => previewPropertiesArgs( collectionId, rowId ),
 		[ collectionId, rowId ]
 	);
 	const { body } = usePreviewRows( args );
