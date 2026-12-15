@@ -259,11 +259,12 @@ final class RestoreRevisionController {
 		}
 
 		// History says which versions a restore made, and where it came from.
+		// A restore that changed nothing saves no version, and marks none.
 		if ( $restored_snapshot_id > 0 ) {
 			update_metadata( 'post', $restored_snapshot_id, self::RESTORED_FROM_META, $revision_id );
-		}
-		if ( $snapshot_id > 0 ) {
-			update_metadata( 'post', $snapshot_id, self::BEFORE_RESTORE_META, 1 );
+			if ( $snapshot_id > 0 ) {
+				update_metadata( 'post', $snapshot_id, self::BEFORE_RESTORE_META, 1 );
+			}
 		}
 
 		return new WP_REST_Response(

@@ -183,6 +183,27 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( '', get_post_meta( $page_id, RestoreRevisionController::RESTORED_FROM_META, true ) );
 	}
 
+	public function test_a_restore_that_changes_nothing_marks_no_version(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id     = $this->create_page( array( 'post_title' => 'Current title' ) );
+		$revision_id = $this->create_revision( $page_id, array( 'post_title' => 'Current title' ) );
+		$latest_id   = (int) RevisionThrottle::with_bypass(
+			static fn() => wp_save_post_revision( $page_id )
+		);
+		// Nothing to save on either side of the restore; WorDBless doesn't
+		// compare revisions on its own.
+		add_filter( 'wp_save_post_revision_post_has_changed', '__return_false', PHP_INT_MAX );
+
+		$data = $this->restore_revision( $page_id, $revision_id )->get_data();
+		remove_filter( 'wp_save_post_revision_post_has_changed', '__return_false', PHP_INT_MAX );
+
+		$this->assertSame( 0, (int) $data['restoredSnapshot'] );
+		// The version it would undo to is the one saved before, left unmarked.
+		$this->assertSame( $latest_id, (int) $data['snapshot'] );
+		$this->assertSame( '', get_metadata( 'post', $latest_id, RestoreRevisionController::BEFORE_RESTORE_META, true ) );
+	}
+
 	public function test_restores_icon_and_cover_identity(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
