@@ -146,8 +146,8 @@ app, and the variables the app's ThemeProvider writes are mirrored into
 it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
 Document styles also set the canvas's sizes and spacing through those
-theme.json styles (body size, line height, heading sizes and tracking,
-the gap between blocks, link colors), and draw blocks their own way:
+theme.json styles (body size, line height, heading sizes, tracking and
+leading, the gap between blocks, link colors), and draw blocks their own way:
 quotes, code, lists, separators, tables, captions, the drop cap and
 buttons. `Themes::block_css()` turns each style's choices into rules under
 `.editor-styles-wrapper` in the canvas and under
@@ -155,6 +155,24 @@ buttons. `Themes::block_css()` turns each style's choices into rules under
 same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
 block's own color and typography settings win over both.
+
+A style can also set the document as print does, without the author
+asking: `opening` gives the document's first paragraph a drop cap
+(`drop-cap`), or a drop cap and its first line in capitals (`lead-in`),
+held in the paragraph so a one-line one doesn't push into the next and,
+as WordPress's own, off while that paragraph is edited.
+`paragraph-style: indent` indents paragraphs that follow one another
+instead of leaving a gap, and `headline-style` sets the title over a double
+rule (`rule`), in smaller capitals too (`rule-caps`), with headings
+balanced over their lines. `dateline: date` shows the document's date
+under its title, small and in capitals: a `<time class="cortext-dateline">`
+the editor adds after the title block (`src/blocks/dateline.js`) and
+published pages in the Cortext look add on the server
+(`SiteAppearance::add_dateline()`), in the site's date format; the other
+styles hide it. They reach the document's own paragraphs only,
+not those in groups, columns or collection views. Gazette opens with a
+drop cap and sets its title over a rule; its Classic version also indents
+paragraphs.
 
 In collections, a style's `label-font` picks the font of row titles,
 chips, property values and a view's cells: the body font, or the display
@@ -177,7 +195,10 @@ inserter between blocks takes the same corners.
 
 Interfaces come in versions the same way: Doodle's `Handwriting` picks
 between hand-lettered titles only (the interface itself) and `Everything`
-(`doodle--everything`, Virgil in menus, buttons and labels too). A view's
+(`doodle--everything`, Virgil in menus, buttons and labels too). Gazette's
+`Type` picks between Newsreader everywhere (`Serif`) and `Sans`
+(`gazette--sans`): Inter Tight in menus, buttons and labels, which read
+better small, with titles still in Newsreader. A view's
 title in the main pane and a sidebar screen's take the interface's title
 font, as the brand does. Menus, listboxes and popovers that open in the
 canvas, as a property's menu or a collection's filters, are the tool too:
@@ -191,7 +212,10 @@ versions in line under the base when it's picked. A version shares the
 base's block rules and still counts as the look's style; it's named
 "Doodle · Titles" wherever a style's name shows (`styleName()` in
 `src/theming/looks.js`). Doodle's Titles version keeps Virgil for titles
-and quotes and sets the text in Inter Tight.
+and quotes and sets the text in Inter Tight. Gazette's Classic version
+(`versionsLabel` "Headlines", default "Modern") sets the title in
+capitals over its rule, indents paragraphs with no gap between them, and
+leaves the first line as it is, so the capitals don't pile up.
 
 ## Select chip colors
 

@@ -499,6 +499,7 @@ final class Themes {
 					'label-font'       => 'display',
 					'heading-weight'   => '600',
 					'heading-tracking' => '-0.015em',
+					'heading-leading'  => '1.15',
 					'body-size'        => '16px',
 					'line-height'      => '1.6',
 					'h1-size'          => '2em',
@@ -515,6 +516,10 @@ final class Themes {
 					'table-style'      => 'rules',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -532,6 +537,7 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '500',
 					'heading-tracking' => '-0.02rem',
+					'heading-leading'  => '1.15',
 					'body-size'        => '18px',
 					'line-height'      => '1.6',
 					'h1-size'          => '1.94em',
@@ -548,6 +554,10 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -561,6 +571,7 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '500',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '16px',
 					'line-height'      => '1.65',
 					'h1-size'          => '2.6em',
@@ -577,6 +588,10 @@ final class Themes {
 					'table-style'      => 'rules',
 					'caption-style'    => 'italic',
 					'dropcap-style'    => 'display',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'fill',
 				),
@@ -590,6 +605,7 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '600',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '16px',
 					'line-height'      => '1.5',
 					'h1-size'          => '1.875em',
@@ -606,6 +622,10 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -619,6 +639,7 @@ final class Themes {
 					'label-font'       => 'display',
 					'heading-weight'   => '400',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '17px',
 					'line-height'      => '1.5',
 					'h1-size'          => '2.2em',
@@ -635,6 +656,10 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'display',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'drawn',
 				),
@@ -648,6 +673,7 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '700',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '15px',
 					'line-height'      => '1.65',
 					'h1-size'          => '1.6em',
@@ -664,19 +690,24 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'bracket',
 				),
 			),
 			'gazette'           => array(
 				'label'       => __( 'Gazette', 'cortext' ),
-				'description' => __( 'Newsreader throughout, heavy headlines', 'cortext' ),
+				'description' => __( 'Newsreader throughout, heavy headlines, a drop cap to open', 'cortext' ),
 				'tokens'      => array(
 					'font-body'        => self::NEWSREADER,
 					'font-display'     => self::NEWSREADER,
 					'label-font'       => 'body',
 					'heading-weight'   => '800',
 					'heading-tracking' => '-0.02em',
+					'heading-leading'  => '1.05',
 					'body-size'        => '17px',
 					'line-height'      => '1.55',
 					'h1-size'          => '2.8em',
@@ -693,6 +724,10 @@ final class Themes {
 					'table-style'      => 'rules',
 					'caption-style'    => 'label',
 					'dropcap-style'    => 'display',
+					'opening'          => 'lead-in',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'rule',
+					'dateline'         => 'date',
 					'button-block'     => 'outline',
 					'chip-style'       => 'outline',
 				),
@@ -717,6 +752,27 @@ final class Themes {
 					'label-font'  => 'body',
 					'body-size'   => '16px',
 					'line-height' => '1.6',
+				)
+			),
+		);
+
+		// Gazette's classic headlines: the title in capitals, smaller, as
+		// an old front page sets them, and paragraphs indented with no gap
+		// between them, as print does. The first line of text stays as it
+		// is, so the capitals don't pile up. A version of Gazette.
+		$styles['gazette']['versionsLabel']   = __( 'Headlines', 'cortext' );
+		$styles['gazette']['versionsDefault'] = __( 'Modern', 'cortext' );
+		$styles['gazette--classic']           = array(
+			'label'       => __( 'Gazette', 'cortext' ),
+			'description' => __( 'Headlines in capitals, a drop cap to open', 'cortext' ),
+			'base'        => 'gazette',
+			'version'     => __( 'Classic', 'cortext' ),
+			'tokens'      => array_merge(
+				$styles['gazette']['tokens'],
+				array(
+					'opening'         => 'drop-cap',
+					'paragraph-style' => 'indent',
+					'headline-style'  => 'rule-caps',
 				)
 			),
 		);
@@ -1026,6 +1082,25 @@ final class Themes {
 			'base'        => 'doodle',
 			'version'     => __( 'Everything', 'cortext' ),
 			'tokens'      => array_merge( $interfaces['doodle']['tokens'], array( 'shell-font-family' => self::VIRGIL ) ),
+		);
+
+		// Gazette with a sans for menus, buttons and labels, which read
+		// better small; titles stay in Newsreader. A version of Gazette.
+		$interfaces['gazette']['versionsLabel']   = __( 'Type', 'cortext' );
+		$interfaces['gazette']['versionsDefault'] = __( 'Serif', 'cortext' );
+		$interfaces['gazette--sans']              = array(
+			'label'       => __( 'Gazette', 'cortext' ),
+			'description' => __( 'Ruled lines, serif titles, sans everywhere else', 'cortext' ),
+			'corners'     => $interfaces['gazette']['corners'],
+			'base'        => 'gazette',
+			'version'     => __( 'Sans', 'cortext' ),
+			'tokens'      => array_merge(
+				$interfaces['gazette']['tokens'],
+				array(
+					'shell-font-family' => self::INTER_TIGHT,
+					'shell-font-size'   => '13.5px',
+				)
+			),
 		);
 		return $interfaces;
 	}
@@ -1741,7 +1816,7 @@ final class Themes {
 	 * Which of a document style's tokens are choices about blocks, drawn as
 	 * rules by block_css(), rather than values.
 	 */
-	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'button-block', 'chip-style' );
+	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
 
 	/**
 	 * A document style's values as tokens: its choices about blocks stay
@@ -1794,7 +1869,16 @@ final class Themes {
 		$pre    = '.wp-block-code';
 		$inline = ':not(pre)>code:not(.dataviews-wrapper *)';
 		$cell   = '.wp-block-table :is(th,td)';
-		$wave   = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8'%3E%3Cpath d='M0 4q6-6 12 0t12 0' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E\") repeat-x center/auto 100%";
+		// The document's own paragraphs, in the canvas and on the published
+		// page, not those in groups, columns or collection views.
+		$top_p = 'p:is(.is-root-container>*,.cortext-public-page__body>*)';
+		// The first, but not while it's empty: its placeholder isn't text.
+		$first = "$top_p:first-of-type:not(:focus,[data-empty=\"true\"])";
+		// The drop cap's shape, and how a style that draws it in its
+		// display font sizes and colors it.
+		$drop_cap = 'float:left;font-size:3.3em;line-height:.85;margin:.06em .1em 0 0;font-weight:var(--cortext-heading-weight)';
+		$display  = "font-family:var(--cortext-font-display);color:$accent;font-size:3.8em";
+		$wave     = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8'%3E%3Cpath d='M0 4q6-6 12 0t12 0' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E\") repeat-x center/auto 100%";
 
 		// Choice => value => array( selector under the scope => declarations ).
 		$rules = array(
@@ -1869,7 +1953,48 @@ final class Themes {
 				'label'   => array( '.wp-element-caption' => 'text-transform:uppercase;letter-spacing:.1em;font-size:.72em;font-weight:600' ),
 			),
 			'dropcap-style'   => array(
-				'display' => array( '.has-drop-cap:not(:focus)::first-letter' => "font-family:var(--cortext-font-display);color:$accent;font-size:3.8em" ),
+				'display' => array( '.has-drop-cap:not(:focus)::first-letter' => $display ),
+			),
+			// The document opens with a drop cap without the author asking,
+			// held in its paragraph so a one-line one doesn't push into the
+			// next. With `lead-in`, its first line in capitals too, which
+			// shrinks the line, so the letter makes up for it. Off while
+			// the paragraph is edited, as WordPress does its own.
+			'opening'         => array(
+				'drop-cap' => array(
+					$first                 => 'display:flow-root',
+					"$first::first-letter" => "$drop_cap;$display",
+				),
+				'lead-in'  => array(
+					$first                 => 'display:flow-root',
+					"$first::first-letter" => "$drop_cap;$display;font-size:calc(3.8em / .82);letter-spacing:0",
+					"$first::first-line"   => 'text-transform:uppercase;font-size:.82em;letter-spacing:.06em;font-weight:600',
+				),
+			),
+			// Paragraphs that follow one another indent their first line
+			// instead of leaving a gap, as print does.
+			'paragraph-style' => array(
+				'indent' => array( "$top_p+p" => 'margin-block-start:0;text-indent:1.2em' ),
+			),
+			// The title over a double rule, in capitals and smaller with
+			// `rule-caps`, and headings balanced over their lines.
+			'headline-style'  => array(
+				'rule'      => array(
+					'.wp-block-post-title' => "padding-bottom:.25em;border-bottom:4px double $strong",
+					':is(.wp-block-post-title,.wp-block-heading)' => 'text-wrap:balance',
+				),
+				'rule-caps' => array(
+					'.wp-block-post-title' => "padding-bottom:.3em;border-bottom:4px double $strong;text-transform:uppercase;letter-spacing:.02em;font-size:1.8em;line-height:1.1",
+					':is(.wp-block-post-title,.wp-block-heading)' => 'text-wrap:balance',
+				),
+			),
+			// The document's date under its title, small and spaced. The
+			// title gives up its margin so the date sits close under it.
+			'dateline'        => array(
+				'date' => array(
+					'.cortext-dateline' => "display:block;margin-block:.55em 1.6em;font-size:.72em;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:$muted",
+					'.wp-block-post-title:has(+.cortext-dateline)' => 'margin-block-end:0',
+				),
 			),
 			'button-block'    => array(
 				'outline' => array( ':not(.is-style-fill)>.wp-block-button__link' => "background:transparent;color:$strong;border-color:$strong" ),
@@ -1880,6 +2005,8 @@ final class Themes {
 		$base       = array(
 			// Room under the document's title before its first block.
 			'.wp-block-post-title'                    => 'margin-block-end:.75em',
+			// The dateline is there for the styles that show it.
+			'.cortext-dateline'                       => 'display:none',
 			$quote                                    => "margin-inline:0;border:0;padding:0;color:$strong",
 			":is($inline,$pre)"                       => 'font-family:' . self::MONONOKI . ';font-size:.88em',
 			$pre                                      => 'padding:.8em 1em;overflow:auto;border-radius:min(var(--cortext-image-radius),6px)',
@@ -1891,7 +2018,7 @@ final class Themes {
 			'.wp-block-table th'                      => "color:$strong;font-weight:600",
 			'.wp-element-caption'                     => "margin-top:.5em;font-size:.85em;color:$muted",
 			'.wp-block-image img'                     => 'border-radius:var(--cortext-image-radius)',
-			'.has-drop-cap:not(:focus)::first-letter' => 'float:left;font-size:3.3em;line-height:.85;margin:.06em .1em 0 0;font-weight:var(--cortext-heading-weight)',
+			'.has-drop-cap:not(:focus)::first-letter' => $drop_cap,
 			'.wp-block-button__link'                  => 'display:inline-block;padding:.55em 1.2em;font-weight:600;text-decoration:none;border:2px solid var(--cortext-button-primary-surface);background:var(--cortext-button-primary-surface);color:var(--cortext-button-primary-text);border-radius:min(var(--cortext-image-radius),6px)',
 			// Links are always underlined, so they never rely on color.
 			'a:where(:not(.wp-element-button,.wp-block-button__link)):not(.dataviews-wrapper *)' => 'text-decoration:underline;text-decoration-color:var(--cortext-link-decoration);text-decoration-style:var(--cortext-link-decoration-style);text-decoration-thickness:1px;text-underline-offset:.18em',

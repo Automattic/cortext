@@ -41,6 +41,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		remove_action( 'wp_footer', array( $this->appearance, 'dequeue_theme_stylesheets' ), 1 );
 		remove_filter( 'body_class', array( $this->appearance, 'add_body_class' ) );
 		remove_filter( 'wp_preload_resources', array( $this->appearance, 'preload_fonts' ) );
+		remove_filter( 'render_block_core/post-title', array( $this->appearance, 'add_dateline' ) );
 		if ( ! has_action( 'wp_head', 'wp_custom_css_cb' ) ) {
 			add_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		}
@@ -49,6 +50,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		wp_deregister_style( 'cortext-frontend' );
 		delete_option( SiteAppearance::PUBLIC_OPTION );
 		delete_option( SiteAppearance::STYLE_OPTION );
+		delete_option( 'date_format' );
 		parent::tear_down();
 	}
 
@@ -70,6 +72,24 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 
 		$hrefs = array_column( apply_filters( 'wp_preload_resources', array() ), 'href' );
 		$this->assertSame( array( CORTEXT_URL . 'assets/fonts/inter-tight-latin-wght-normal.woff2', CORTEXT_URL . 'assets/fonts/newsreader-latin-wght-normal.woff2' ), $hrefs );
+	}
+
+	public function test_published_titles_carry_the_documents_date(): void {
+		// WorDBless starts without WordPress's default options.
+		update_option( 'date_format', 'F j, Y' );
+		$post_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_title'  => 'News',
+				'post_status' => 'publish',
+				'post_date'   => '2026-12-15 10:00:00',
+			)
+		);
+		$title   = new \WP_Block( array( 'blockName' => 'core/post-title' ), array( 'postId' => $post_id ) );
+
+		$html = $this->appearance->add_dateline( '<h1 class="wp-block-post-title">News</h1>', array(), $title );
+
+		$this->assertStringEndsWith( '<time class="cortext-dateline" datetime="2026-12-15T10:00:00+00:00">December 15, 2026</time>', $html );
 	}
 
 	public function test_cortext_pages_keep_the_site_theme_when_the_site_picks_it(): void {
