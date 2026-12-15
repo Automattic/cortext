@@ -9,7 +9,7 @@
 > [!WARNING]
 > Cortext is an early beta. Try it somewhere low-stakes first, and don't make it the only home for important work yet.
 
-Cortext is a knowledge base that lives in WordPress. You write nested documents in the block editor, keep structured records in collections with typed properties, link them with relations and rollups, and see them as a table, grid, list or board. Anything you write can go public through your site's theme.
+Cortext is a knowledge base that lives in WordPress. You write nested documents in the block editor, keep structured records in collections with typed properties, link them with relations and rollups, and see them as a table, grid, list or board. Anything you write can go public, in Cortext's look or your site's theme.
 
 ## Why WordPress
 
@@ -18,7 +18,7 @@ Your knowledge should outlive the tool you write it in. WordPress already does t
 ## Try it
 
 -   **In your browser:** the Playground badges above open a seeded workspace, either the latest release or the newest build of `main`. Nothing to install.
--   **On your site:** in wp-admin, go to Plugins, then Add New, search for "Cortext", install and activate it. Cortext needs WordPress 7.2+ and PHP 8.1+. A block theme is recommended for published pages, but not required.
+-   **On your site:** in wp-admin, go to Plugins, then Add New, search for "Cortext", install and activate it. Cortext needs WordPress 7.2+ and PHP 8.1+.
 -   **On your Mac:** download the desktop app from [GitHub Releases](https://github.com/Automattic/cortext/releases/latest). It bundles its own WordPress, so there's no server to set up. Apple Silicon only for now.
 
 Coming from Notion? Cortext imports your pages and databases, either through Notion's API or from an export file.
@@ -37,7 +37,7 @@ Coming from Notion? Cortext imports your pages and databases, either through Not
 -   [Vision and principles](docs/vision.md): what drives the design.
 -   [Architecture](docs/architecture.md): how the pieces fit, with links to the data model, the shell, blocks and the Notion importer.
 -   [Agents and automation](docs/architecture/abilities-and-cli.md): abilities, WP-CLI commands, and the REST API.
--   [Theming](docs/theming.md): the workspace theme and its tokens.
+-   [Theming](docs/theming.md): looks, palettes, interface and document styles, and how published documents look.
 -   [Decisions](docs/decisions.md) and [desktop decisions](docs/desktop-decisions.md): why things are the way they are.
 
 ### Maintaining

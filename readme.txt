@@ -24,7 +24,8 @@ Cortext is a beta knowledge base workspace for WordPress. It gives you documents
 * Give one document several traits, so it shows up in several collections without copies.
 * Embed collection views in documents.
 * Import your pages and databases from Notion, through its API or from an export file.
-* Publish documents with your active WordPress theme.
+* Make it yours: pick a look, light or dark, a palette (or make your own) and the style you write in.
+* Publish documents in Cortext's look or with your active WordPress theme.
 
 Behind the scenes, Cortext stores documents, collection definitions, fields, and collection rows as WordPress posts and post meta. You can still inspect the raw data with normal WordPress tools.
 

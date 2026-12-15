@@ -26,4 +26,4 @@ Cortext is not an AI-first knowledge base, and that is deliberate. If Cortext ke
 
 Cortext is WordPress under the hood, but the workspace UI is built for maintaining a knowledge base rather than doing ordinary wp-admin chores. wp-admin stays available for operators who want it; everyone else works in a dedicated shell.
 
-The workspace UI can be themed, but the API is intentionally small. Themes can adjust colors and basic visual details; they cannot move the sidebar, reshape DataViews, or replace the inspector. Content pages keep the full WordPress block-theme API, so the workspace can feel like Cortext while published pages still feel like the site. See [Theming](theming.md) for the current contract notes.
+The workspace can be themed, but the API is intentionally small. Palettes and styles change colors, fonts, corners and spacing; they cannot move the sidebar, reshape DataViews, or replace the inspector. Published documents take the Cortext look by default, and a site that wants them to feel like the rest of its pages hands them to its WordPress theme. See [Theming](theming.md) for the current contract notes.
