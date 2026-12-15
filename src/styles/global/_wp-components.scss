@@ -116,6 +116,20 @@
 	/* stylelint-disable-next-line plugin-wpds/no-setting-wpds-custom-properties */
 	--wpds-color-background-surface-neutral-strong: var(--cortext-shell-surface) !important;
 
+	// The lines inside menus and panels take the palette's border color:
+	// the separators of WordPress's newer menus, as a property's menu, and
+	// the outline of item lists, as the properties in a view's options,
+	// which WordPress draws in a fixed translucent black that a dark
+	// surface swallows.
+	[role="menu"] [role="separator"] {
+		background-color: var(--cortext-chrome-border);
+	}
+
+	.components-item-group,
+	.components-item-group > * + * {
+		border-color: var(--cortext-chrome-border);
+	}
+
 	// A destructive icon or text button darkens to a fixed red on hover,
 	// nearly black on a dark surface: it takes the palette's stronger red,
 	// lighter in dark schemes. Its class twice, to outweigh WordPress's
@@ -303,6 +317,17 @@
 	// too. Block popovers (the inserter between blocks, drop zones) have
 	// none, as in WordPress.
 	.components-popover:not(.block-editor-block-popover) > .components-popover__content {
+		box-shadow: var(--cortext-popover-shadow);
+	}
+
+	// WordPress's newer menus, as a row's actions and a collection's
+	// filters, and a property's menu, take the popovers' outline, shadow
+	// and corners. Their class names are generated, so an open menu is
+	// found by its role; the border stays, see-through, so it keeps its
+	// size.
+	[role="menu"][data-open] {
+		border-color: transparent;
+		border-radius: var(--cortext-surface-radius);
 		box-shadow: var(--cortext-popover-shadow);
 	}
 
