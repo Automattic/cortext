@@ -103,30 +103,13 @@ function useRevisionRecord( { postId, postType, revisionId, revisionKey } ) {
 			}
 
 			const core = select( coreStore );
-			const query = revisionRecordQuery( revisionKey );
-			if ( typeof core.getRevision === 'function' ) {
-				return (
-					core.getRevision(
-						'postType',
-						postType,
-						postId,
-						revisionId,
-						query
-					) ?? null
-				);
-			}
-
-			const revisions = core.getRevisions?.(
-				'postType',
-				postType,
-				postId,
-				revisionQuery( revisionKey )
-			);
 			return (
-				revisions?.find(
-					( revision ) =>
-						revisionIdentifier( revision, revisionKey ) ===
-						revisionId
+				core.getRevision(
+					'postType',
+					postType,
+					postId,
+					revisionId,
+					revisionRecordQuery( revisionKey )
 				) ?? null
 			);
 		},
@@ -335,11 +318,12 @@ export function useRevisions( postType, postId ) {
 			const args = [ 'postType', postType, postId, query ];
 			const data = core.getRevisions( ...args );
 			const isLoading = core.isResolving( 'getRevisions', args );
-			const hasResolved =
-				core.hasFinishedResolution?.( 'getRevisions', args ) ??
-				( ! isLoading && Array.isArray( data ) );
+			const hasResolved = core.hasFinishedResolution(
+				'getRevisions',
+				args
+			);
 			const resolutionError =
-				core.getResolutionError?.( 'getRevisions', args ) ?? null;
+				core.getResolutionError( 'getRevisions', args ) ?? null;
 			// Core-data deliberately swallows getRevisions API failures. A
 			// finished resolution with no collection is therefore the only signal
 			// that the request failed; a successful empty response is stored as [].
@@ -388,7 +372,6 @@ export function useRevisionControls( {
 } = {} ) {
 	const [ isRestoring, setIsRestoring ] = useState( false );
 	const {
-		isAvailable,
 		isRevisionsMode,
 		isShowingRevisionDiff,
 		currentRevisionId,
@@ -406,38 +389,16 @@ export function useRevisionControls( {
 			const entityConfig = postType
 				? select( coreStore ).getEntityConfig( 'postType', postType )
 				: null;
-			const hasControls =
-				typeof editor.getCurrentRevisionId === 'function' &&
-				typeof editor.isRevisionsMode === 'function';
-			const currentId =
-				typeof editor.getCurrentRevisionId === 'function'
-					? editor.getCurrentRevisionId()
-					: null;
 			return {
-				isAvailable:
-					hasControls &&
-					typeof editor.getCurrentRevision === 'function',
-				isRevisionsMode:
-					typeof editor.isRevisionsMode === 'function'
-						? editor.isRevisionsMode()
-						: Boolean( currentId ),
-				isShowingRevisionDiff:
-					typeof editor.isShowingRevisionDiff === 'function'
-						? editor.isShowingRevisionDiff()
-						: false,
-				currentRevisionId: currentId,
-				currentRevision:
-					typeof editor.getCurrentRevision === 'function'
-						? editor.getCurrentRevision()
-						: null,
-				previousRevision:
-					typeof editor.getPreviousRevision === 'function'
-						? editor.getPreviousRevision()
-						: null,
+				isRevisionsMode: editor.isRevisionsMode(),
+				isShowingRevisionDiff: editor.isShowingRevisionDiff(),
+				currentRevisionId: editor.getCurrentRevisionId(),
+				currentRevision: editor.getCurrentRevision(),
+				previousRevision: editor.getPreviousRevision(),
 				readOnlyState: selectCurrentPostReadOnlyState( select ),
-				isDirty: store.isEditedPostDirty?.() ?? false,
-				isSaving: store.isSavingPost?.() ?? false,
-				isPostLocked: store.isPostLocked?.() ?? false,
+				isDirty: store.isEditedPostDirty(),
+				isSaving: store.isSavingPost(),
+				isPostLocked: store.isPostLocked(),
 				revisionKey: entityConfig?.revisionKey || 'id',
 			};
 		},
@@ -464,16 +425,16 @@ export function useRevisionControls( {
 		useDispatch( noticesStore );
 	const selectRevision = useCallback(
 		( revisionId ) => {
-			setCurrentRevisionId?.( revisionId );
+			setCurrentRevisionId( revisionId );
 		},
 		[ setCurrentRevisionId ]
 	);
 	const exitRevisions = useCallback( () => {
-		setCurrentRevisionId?.( null );
+		setCurrentRevisionId( null );
 	}, [ setCurrentRevisionId ] );
 	const toggleDiff = useCallback(
 		( nextValue = ! isShowingRevisionDiff ) => {
-			setShowRevisionDiff?.( nextValue );
+			setShowRevisionDiff( nextValue );
 		},
 		[ isShowingRevisionDiff, setShowRevisionDiff ]
 	);
@@ -493,7 +454,7 @@ export function useRevisionControls( {
 					data: { revision_id: revisionId },
 				} );
 				if ( response?.post ) {
-					clearEntityRecordEdits?.( 'postType', postType, postId );
+					clearEntityRecordEdits( 'postType', postType, postId );
 					receiveEntityRecords(
 						'postType',
 						postType,
@@ -518,7 +479,7 @@ export function useRevisionControls( {
 				// More than one list is cached: the history panel's, and the
 				// one core's `useEntityProp` reads while a revision is on screen.
 				invalidateResolutionForStoreSelector( 'getRevisions' );
-				setCurrentRevisionId?.( null );
+				setCurrentRevisionId( null );
 				const restoredDate =
 					revisionId === currentRevisionId
 						? currentRevision?.date ?? currentRevision?.modified
@@ -593,7 +554,6 @@ export function useRevisionControls( {
 	restoreRevisionRef.current = restoreRevision;
 
 	return {
-		isAvailable,
 		isRevisionsMode,
 		isShowingRevisionDiff,
 		currentRevisionId,

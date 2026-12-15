@@ -7,7 +7,7 @@ import { __ } from '@wordpress/i18n';
 
 import { unlock } from '../lock-unlock';
 
-const { usePrivateStyleOverride = () => {} } = blockEditorPrivateApis
+const { usePrivateStyleOverride } = blockEditorPrivateApis
 	? unlock( blockEditorPrivateApis )
 	: {};
 

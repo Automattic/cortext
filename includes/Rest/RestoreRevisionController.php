@@ -247,10 +247,6 @@ final class RestoreRevisionController {
 	}
 
 	private function snapshot_current_state( int $post_id ): int|WP_Error {
-		if ( ! function_exists( 'wp_save_post_revision' ) ) {
-			return 0;
-		}
-
 		$snapshot_id = RevisionThrottle::with_bypass(
 			static fn() => wp_save_post_revision( $post_id )
 		);

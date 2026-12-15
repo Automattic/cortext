@@ -121,7 +121,6 @@ function setDefaults( overrides = {} ) {
 	mockUseRevisionControls.mockReturnValue( {
 		currentRevisionId: null,
 		exitRevisions: mockExitRevisions,
-		isAvailable: true,
 		selectRevision: mockSelectRevision,
 		...overrides,
 	} );

@@ -139,8 +139,7 @@ function DocumentActions( {
 		( select ) => getActiveInspectorArea( select ),
 		[]
 	);
-	const { isAvailable: hasRevisionControls, isRevisionsMode } =
-		useRevisionControls( { postId, postType } );
+	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
 	// Templates have no history.
 	const isHistoryLeftOpen =
 		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
@@ -237,7 +236,6 @@ function DocumentActions( {
 						size="compact"
 						label={ __( 'History', 'cortext' ) }
 						isPressed={ isHistoryOpen }
-						disabled={ ! hasRevisionControls }
 						onClick={ () =>
 							isHistoryOpen
 								? disableComplementaryArea( INSPECTOR_SCOPE )

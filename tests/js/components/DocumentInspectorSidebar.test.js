@@ -240,7 +240,6 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	useRevisionControls: () => ( {
-		isAvailable: true,
 		isRevisionsMode: mockIsRevisionsMode,
 		currentRevisionId: mockIsRevisionsMode ? 11 : null,
 		exitRevisions: jest.fn(),

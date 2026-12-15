@@ -271,6 +271,7 @@ describe( 'useRevisionControls', () => {
 				revisionKey: 'id',
 				getRevisionsUrl: () => '/wp/v2/pages/7/revisions',
 			} ),
+			getRevision: () => null,
 		};
 		const notices = {
 			createErrorNotice: jest.fn(),

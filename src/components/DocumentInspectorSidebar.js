@@ -877,7 +877,6 @@ export default function DocumentInspectorSidebar( {
 	);
 	const isCollection = definesTrait( currentRecord );
 	const {
-		isAvailable: hasRevisionControls,
 		isRevisionsMode,
 		currentRevisionId,
 		exitRevisions,
@@ -885,7 +884,7 @@ export default function DocumentInspectorSidebar( {
 	} = useRevisionControls( { postId, postType } );
 	const isTemplate = postType === TEMPLATE_POST_TYPE;
 	// Templates have no history.
-	const hasHistory = hasRevisionControls && ! isTemplate;
+	const hasHistory = ! isTemplate;
 	const documentTabLabel = isTemplate
 		? __( 'Template', 'cortext' )
 		: __( 'Document', 'cortext' );

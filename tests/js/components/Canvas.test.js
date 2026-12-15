@@ -81,7 +81,6 @@ jest.mock( '../../../src/hooks/useDelayedFlag', () => jest.fn() );
 jest.mock( '../../../src/hooks/usePostLock', () => jest.fn() );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	useRevisionControls: () => ( {
-		isAvailable: false,
 		isRevisionsMode: false,
 	} ),
 } ) );
