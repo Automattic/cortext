@@ -224,6 +224,16 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables.
 
+<a id="td-dataviews-action-menu-icons"></a>
+
+**DataViews' actions menu drops the actions' icons.**
+
+**What.** DataViews (v22, when this was written) lists an item's actions in a `@wordpress/ui` menu with only each action's label: it ignores `action.icon`, and runs primary and other actions together with no separator. Cortext's row actions define icons (the peek modes, favorites, lock, duplicate, archive, trash), so the row menu shows plain text next to the sidebar's and the property menu's icons for the same actions. A label can't carry the icon (DataViews treats it as a string and trims it for buttons), and the items carry nothing to target them by.
+
+**Where.** The row actions in `src/components/CollectionDataViews.js`.
+
+**Solution.** DataViews rendering `action.icon` with `Menu.PrefixIcon`, and a separator between primary and other actions. The row menu then matches the others with no Cortext code; until then it stays text only.
+
 ### WordPress components
 
 <a id="td-checkboxcontrol-hide-label"></a>
@@ -663,6 +673,16 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 **Where.** `Document::build_data_view_block_markup()` and `Document::seed_data_view_block()` in `includes/PostType/Document.php` (seeded when a document becomes a collection, via `includes/Taxonomy/TraitTaxonomy.php`), `src/components/CanvasOwnerInspector.js`, owner-block handling in `src/components/EditorBody.js`, `src/blocks/data-view/edit.js`, `src/components/DocumentInspectorSidebar.js`, and the owner rules in `src/styles/global/_shell-root.scss`.
 
 **Solution.** Build a single internal body-owner contract: a Cortext primitive that takes a post and a block name, locks the body to that block, owns inserter/chrome/inspector policy, and keeps public serialization predictable. Then the post-insert seed, backfill, editor fallback, SlotFill routing, and owner CSS shrink or disappear, independently of whether upstream ever lands a dynamic block-template hook.
+
+<a id="td-menu-systems-and-action-descriptors"></a>
+
+**Menus come from three components, and each action is defined once per menu.**
+
+**What.** Cortext's menus are drawn by three WordPress components: the classic `DropdownMenu` and `MenuItem` (the sidebar, view tabs, new-row menus), the private `Menu` in `@wordpress/components` (a property's menu), and `@wordpress/ui`'s `Menu` (DataViews' row actions and filters). Each has its own sizes, icon placement and highlight, which CSS evens out by role and class names that aren't a public API. The same document actions (favorite, lock, duplicate, archive, trash) are also written three times, in the sidebar, the row actions and the inspector, each with its own label and icon. Their icons don't match (the sidebar's archive is a box, the row's a folder). The next change to a menu should start here.
+
+**Where.** The shared menu rules in `src/styles/global/_wp-components.scss`; the actions in `src/components/sidebar/DocumentRow.js`, `src/components/CollectionDataViews.js` and `src/components/DocumentInspectorSidebar.js`.
+
+**Solution.** One descriptor per document action (label, icon, when it applies, what it does) that the three surfaces read, and Cortext's own menus on `@wordpress/ui`'s `Menu`, the one DataViews uses. The CSS then has one component to style, and an action reads the same wherever it shows. Check first which workarounds in [td-wp-menu-popover-limitations](#td-wp-menu-popover-limitations) the newer menu removes or adds.
 
 ### Field management UX
 
