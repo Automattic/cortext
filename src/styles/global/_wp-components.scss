@@ -469,6 +469,23 @@
 		background: var(--cortext-field-surface);
 	}
 
+	// Controls inside WordPress's panels, as a view's options and a filter,
+	// take the fields' border too: the option groups (density, sort
+	// direction, items per page) and `@wordpress/ui`'s select, which would
+	// otherwise keep WordPress's fixed grays and, in dark palettes, a
+	// bluish background. The select's classes are generated, so its frame
+	// is found by the combobox inside it.
+	.components-toggle-group-control,
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
+		border-color: var(--cortext-field-border-color);
+		border-width: var(--cortext-field-border-sides);
+	}
+
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
+		border-radius: var(--cortext-field-radius);
+		background: var(--cortext-field-surface);
+	}
+
 	// tech-debt.md#td-menu-systems-and-action-descriptors: menus come from
 	// three WordPress components (the classic MenuItem, the private Menu and
 	// `@wordpress/ui`'s, which DataViews uses), each with its own sizes and
