@@ -10,11 +10,20 @@
 // in grayscale, popovers on the body included: without it, macOS draws
 // Inter Tight and the system font heavier than their weight. Until the
 // browser reaches the shell, the body shows, in the shell's surface and
-// not wp-admin's light gray.
+// not wp-admin's light gray. Text breaks so no line ends with a word on its
+// own, and headings that wrap split into even lines.
 body.cortext-fullscreen {
 	background: var(--cortext-shell-surface);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
+	text-wrap: pretty;
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		text-wrap: balance;
+	}
 
 	#wpadminbar,
 	#adminmenumain,
