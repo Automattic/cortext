@@ -4463,7 +4463,7 @@ final class SeedDummyCollections {
 									)
 								),
 								sprintf(
-									'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+									"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
 									sprintf(
 										esc_html( 'Any other link becomes a chip with the page title and the site icon, like %s. Those never count as backlinks.' ),
 										$this->link_mention_anchor(
@@ -4855,7 +4855,7 @@ final class SeedDummyCollections {
 			$child_id = $this->seed_page_tree( $child, (int) $page_id );
 			if ( $links_children ) {
 				$child_links .= sprintf(
-					'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+					"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
 					$this->mention_anchor( $child_id, (string) $child['title'] )
 				);
 			}
@@ -5378,20 +5378,31 @@ final class SeedDummyCollections {
 		);
 	}
 
+	/**
+	 * Escapes text the way the editor saves it: `&`, `<` and `>` only, so a
+	 * seeded block reads as unchanged after its first save in the editor.
+	 *
+	 * @param string $text Plain text.
+	 */
+	private function block_text( string $text ): string {
+		return str_replace( array( '&#039;', '&quot;' ), array( "'", '"' ), esc_html( $text ) );
+	}
+
 	private function heading( string $text, int $level = 2 ): string {
 		$level = max( 1, min( 6, $level ) );
 
 		return sprintf(
-			'<!-- wp:heading {"level":%1$d} --><h%1$d class="wp-block-heading">%2$s</h%1$d><!-- /wp:heading -->',
+			"<!-- wp:heading%1\$s -->\n<h%2\$d class=\"wp-block-heading\">%3\$s</h%2\$d>\n<!-- /wp:heading -->",
+			2 === $level ? '' : sprintf( ' {"level":%d}', $level ),
 			$level,
-			esc_html( $text )
+			$this->block_text( $text )
 		);
 	}
 
 	private function paragraph( string $text ): string {
 		return sprintf(
-			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
-			esc_html( $text )
+			"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
+			$this->block_text( $text )
 		);
 	}
 
@@ -5404,17 +5415,20 @@ final class SeedDummyCollections {
 	private function list_block( array $items, bool $ordered = false ): string {
 		$tag      = $ordered ? 'ol' : 'ul';
 		$attrs    = $ordered ? ' {"ordered":true}' : '';
-		$children = '';
+		$children = array();
 
 		foreach ( $items as $item ) {
-			$children .= sprintf( '<li>%s</li>', esc_html( $item ) );
+			$children[] = sprintf(
+				"<!-- wp:list-item -->\n<li>%s</li>\n<!-- /wp:list-item -->",
+				$this->block_text( $item )
+			);
 		}
 
 		return sprintf(
-			'<!-- wp:list%1$s --><%2$s class="wp-block-list">%3$s</%2$s><!-- /wp:list -->',
+			"<!-- wp:list%1\$s -->\n<%2\$s class=\"wp-block-list\">%3\$s</%2\$s>\n<!-- /wp:list -->",
 			$attrs,
 			$tag,
-			$children
+			implode( "\n\n", $children )
 		);
 	}
 
@@ -5425,23 +5439,23 @@ final class SeedDummyCollections {
 	 * @param array<string,bool> $items Whether each item is ticked, keyed by its text.
 	 */
 	private function to_do_list( array $items ): string {
-		$children = '';
+		$children = array();
 
 		foreach ( $items as $text => $checked ) {
-			$children .= sprintf(
-				'<!-- wp:list-item {"checked":%1$s} --><li>%2$s</li><!-- /wp:list-item -->',
+			$children[] = sprintf(
+				"<!-- wp:list-item {\"checked\":%1\$s} -->\n<li>%2\$s</li>\n<!-- /wp:list-item -->",
 				$checked ? 'true' : 'false',
-				esc_html( (string) $text )
+				$this->block_text( (string) $text )
 			);
 		}
 
-		return '<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' . $children . '</ul><!-- /wp:list -->';
+		return "<!-- wp:list {\"toDo\":true} -->\n<ul class=\"wp-block-list\">" . implode( "\n\n", $children ) . "</ul>\n<!-- /wp:list -->";
 	}
 
 	private function quote_block( string $text ): string {
 		return sprintf(
-			'<!-- wp:quote --><blockquote class="wp-block-quote"><p>%s</p></blockquote><!-- /wp:quote -->',
-			esc_html( $text )
+			"<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\"><!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph --></blockquote>\n<!-- /wp:quote -->",
+			$this->block_text( $text )
 		);
 	}
 
@@ -5549,8 +5563,8 @@ final class SeedDummyCollections {
 		}
 
 		return sprintf(
-			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
-			vsprintf( esc_html( $text ), $mentions )
+			"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
+			vsprintf( $this->block_text( $text ), $mentions )
 		);
 	}
 
@@ -5574,8 +5588,8 @@ final class SeedDummyCollections {
 			: 'the team';
 
 		return sprintf(
-			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
-			sprintf( esc_html( $text ), $mention )
+			"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
+			sprintf( $this->block_text( $text ), $mention )
 		);
 	}
 
