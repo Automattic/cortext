@@ -15,6 +15,7 @@ use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Editor\PropertyBindings;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
@@ -53,6 +54,7 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
+	private const SEEDED_HISTORY_META       = '_cortext_seeded_history';
 	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
@@ -276,6 +278,7 @@ final class SeedDummyCollections {
 		$this->seed_templates( $collection_ids );
 		$this->seed_page_traits( $collection_ids );
 		$this->seed_lifecycle_examples();
+		$this->seed_history_examples( $collection_ids );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
 
@@ -6605,6 +6608,96 @@ final class SeedDummyCollections {
 			update_post_meta( $note_id, self::SEEDED_ONCE_META, '1' );
 			$this->log( "Locked 'How we write UI copy'." );
 		}
+	}
+
+	/**
+	 * Gives one task a few earlier versions, so History has something to show:
+	 * its status, effort, notes and text change over the past days.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_history_examples( array $collection_ids ): void {
+		$title   = 'Connect catalog records';
+		$task_id = $this->entry_id_by_title( 'tasks', $title );
+		if ( $task_id < 1 || get_post_meta( $task_id, self::SEEDED_HISTORY_META, true ) ) {
+			return;
+		}
+		$fields = $this->attached_fields_by_title( (int) ( $collection_ids['tasks'] ?? 0 ) );
+		if ( ! isset( $fields['Status'], $fields['Effort'], $fields['Notes'] ) ) {
+			return;
+		}
+
+		// Versions keep the property values WordPress knows to save with them,
+		// and fields made earlier in this run aren't registered yet.
+		( new Document() )->register_field_meta();
+
+		$keys     = array(
+			'status' => 'field-' . $fields['Status'],
+			'effort' => 'field-' . $fields['Effort'],
+			'notes'  => 'field-' . $fields['Notes'],
+		);
+		$content  = (string) get_post_field( 'post_content', $task_id );
+		$current  = array(
+			'status'  => get_post_meta( $task_id, $keys['status'], true ),
+			'effort'  => get_post_meta( $task_id, $keys['effort'], true ),
+			'notes'   => (string) get_post_meta( $task_id, $keys['notes'], true ),
+			'content' => $content,
+			'days'    => 0,
+		);
+		$earlier  = static fn( string $notes, string $status, int $effort, int $days ): array => array(
+			'status'  => $status,
+			'effort'  => $effort,
+			'notes'   => $notes,
+			'content' => str_replace( $current['notes'], $notes, $content ),
+			'days'    => $days,
+		);
+		$versions = array(
+			$earlier( 'Link books and albums to their authors and artists.', 'Todo', 3, 5 ),
+			$earlier( 'Link books, albums, and projects to the people behind them.', 'Doing', 5, 2 ),
+			$current,
+		);
+
+		global $wpdb;
+		$known = wp_get_post_revisions( $task_id, array( 'fields' => 'ids' ) );
+		foreach ( $versions as $version ) {
+			foreach ( $keys as $name => $key ) {
+				update_post_meta( $task_id, $key, $version[ $name ] );
+			}
+			RevisionThrottle::with_bypass(
+				static fn() => wp_update_post(
+					wp_slash(
+						array(
+							'ID'           => $task_id,
+							'post_content' => $version['content'],
+						)
+					)
+				)
+			);
+			// The version this save added, found by its ID rather than by date
+			// order, which ties for versions saved in the same second.
+			$ids    = wp_get_post_revisions( $task_id, array( 'fields' => 'ids' ) );
+			$added  = array_diff( $ids, $known );
+			$known  = $ids;
+			$latest = $added ? max( $added ) : 0;
+			if ( $latest && $version['days'] > 0 ) {
+				$date = gmdate( 'Y-m-d H:i:s', time() - $version['days'] * DAY_IN_SECONDS );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Backdates a seeded revision; no API sets a revision's date.
+				$wpdb->update(
+					$wpdb->posts,
+					array(
+						'post_date'         => get_date_from_gmt( $date ),
+						'post_date_gmt'     => $date,
+						'post_modified'     => get_date_from_gmt( $date ),
+						'post_modified_gmt' => $date,
+					),
+					array( 'ID' => $latest )
+				);
+				clean_post_cache( $latest );
+			}
+		}
+
+		update_post_meta( $task_id, self::SEEDED_HISTORY_META, '1' );
+		$this->log( "Gave '{$title}' a few earlier versions." );
 	}
 
 	/**
