@@ -133,6 +133,13 @@ final class Importer {
 	/** The source's edit time the row's body was fetched at. */
 	public const META_ROW_CONTENT_TIME = '_cortext_source_content_time';
 
+	/**
+	 * Set on a row whose body holds pages or databases, so its body is
+	 * fetched again on every import: editing what's inside doesn't change
+	 * the row's own edit time.
+	 */
+	public const META_ROW_HOLDS_DOCUMENTS = '_cortext_source_holds_documents';
+
 	/** Hash of the body last brought in from the source. */
 	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
 
@@ -336,7 +343,7 @@ final class Importer {
 	 * again starts over.
 	 *
 	 * @param string $data_source_id Notion data source id.
-	 * @param int    $root_id        Page a page import started from, or 0.
+	 * @param int    $root_id        Page a page import started from, or the row it sits in, or 0.
 	 */
 	public function find_collection( string $data_source_id, int $root_id = 0 ): int {
 		return $this->pick_copy(
@@ -414,7 +421,7 @@ final class Importer {
 	 * importing again starts over.
 	 *
 	 * @param int[] $ids     Copies, newest first.
-	 * @param int   $root_id Page the import started from, or 0.
+	 * @param int   $root_id Page the import started from, or the row it sits in, or 0.
 	 * @return int The copy, or 0.
 	 */
 	private function pick_copy( array $ids, int $root_id ): int {
@@ -1661,7 +1668,7 @@ final class Importer {
 	 * See `pick_copy` for which one when there are several.
 	 *
 	 * @param string $notion_id Notion page id.
-	 * @param int    $root_id   Page the import started from, or 0.
+	 * @param int    $root_id   Page the import started from, or the row it sits in, or 0.
 	 */
 	public function find_page( string $notion_id, int $root_id = 0 ): int {
 		return $this->pick_copy(
@@ -1802,7 +1809,7 @@ final class Importer {
 	 *
 	 * @param int    $document_id Document ID.
 	 * @param string $run_id      Id of the run.
-	 * @param int    $root_id     Page the import started from.
+	 * @param int    $root_id     Page the import started from, or the row it sits in.
 	 */
 	public function stamp( int $document_id, string $run_id, int $root_id ): void {
 		if ( ! $this->belongs_to_run( $document_id, $root_id, $run_id ) ) {
@@ -1817,7 +1824,7 @@ final class Importer {
 	 * was itself seen by the run, so the run went through all of that page.
 	 *
 	 * @param int    $document_id Document ID.
-	 * @param int    $root_id     Page the import started from.
+	 * @param int    $root_id     Page the import started from, or the row it sits in.
 	 * @param string $run_id      Id of the run.
 	 */
 	private function belongs_to_run( int $document_id, int $root_id, string $run_id ): bool {
@@ -2247,8 +2254,10 @@ final class Importer {
 					'counted' => $is_new || $changed || $rejoined,
 				);
 			}
-			if ( $edited_in_notion ) {
+			if ( $edited_in_notion || get_post_meta( (int) $row_id, self::META_ROW_HOLDS_DOCUMENTS, true ) ) {
 				$result['content'][] = $row_id;
+			}
+			if ( $edited_in_notion ) {
 				// Any other icon or a cover is a download, brought in with the
 				// content.
 				if ( ( null !== $icon && '' === $emoji ) || null !== $cover ) {
@@ -2892,6 +2901,20 @@ final class Importer {
 			return 0;
 		}
 
+		return $this->trash_missing_under( $root_id, $run_id );
+	}
+
+	/**
+	 * Walks down from `$root_id`, sending to Trash what the import of
+	 * `$root_id` answers for but run `$run_id` didn't see. The root is the
+	 * page an import started from, or a row, which answers for the pages and
+	 * collections inside it: the page sweep never reaches what's under a row.
+	 *
+	 * @param int    $root_id What the import started from, or the row.
+	 * @param string $run_id  Id of the run.
+	 * @return int How many documents went to Trash.
+	 */
+	public function trash_missing_under( int $root_id, string $run_id ): int {
 		$trashed = 0;
 		$parents = array( $root_id );
 		while ( array() !== $parents ) {

@@ -64,6 +64,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private const MISSING_SOURCE_ID = 'ds-missing';
 
 	/**
+	 * A page inside a row.
+	 */
+	private const CHILD_PAGE_ID = '00000000-0000-0000-9999-000000000001';
+
+	/**
 	 * Prefix of data sources with no rows; any id with it works.
 	 */
 	private const EMPTY_SOURCE_PREFIX = 'ds-empty-';
@@ -544,8 +549,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				),
 				Report::UNSUPPORTED_BLOCK    => array(
 					'count'     => 1,
-					'kinds'     => array( 'child_page' => 1 ),
-					'documents' => array( $row => array( 'kinds' => array( 'child_page' => 1 ) ) ),
+					'kinds'     => array( 'unsupported' => 1 ),
+					'documents' => array( $row => array( 'kinds' => array( 'unsupported' => 1 ) ) ),
 				),
 			),
 			$this->job_report( $started['job_id'] )
@@ -553,7 +558,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame(
 			array(
 				'count' => 1,
-				'kinds' => array( 'child_page' => 1 ),
+				'kinds' => array( 'unsupported' => 1 ),
 			),
 			( (array) $done['skipped'] )[ Report::UNSUPPORTED_BLOCK ],
 			'Tick responses carry counts only; the documents are listed in the recent imports.'
@@ -704,6 +709,37 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertCount( 1, $kept );
 		$this->assertSame( '2026-12-01 10:00:00', reset( $kept )->post_modified_gmt );
+	}
+
+	public function test_a_page_inside_a_row_comes_in_under_it(): void {
+		$this->query_pages = 1;
+		$this->bodies      = array(
+			self::row_page_id( 1, 1 ) => array(
+				array(
+					'id'           => self::CHILD_PAGE_ID,
+					'type'         => 'child_page',
+					'has_children' => true,
+					'child_page'   => array( 'title' => 'Sub page' ),
+				),
+			),
+			self::CHILD_PAGE_ID       => array(
+				array(
+					'id'           => 'p-inside',
+					'type'         => 'paragraph',
+					'has_children' => false,
+					'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => 'Inside' ) ) ),
+				),
+			),
+		);
+
+		$done = $this->import_all();
+
+		$row  = $this->row_id( self::row_page_id( 1, 1 ) );
+		$page = ( new Importer() )->find_page( self::CHILD_PAGE_ID );
+		$this->assertSame( $row, (int) get_post_field( 'post_parent', $page ) );
+		$this->assertStringContainsString( '<p>Inside</p>', wp_unslash( (string) get_post_field( 'post_content', $page ) ) );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $page . '"', $this->row_content( self::row_page_id( 1, 1 ) ) );
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_BLOCK, (array) $done['skipped'] );
 	}
 
 	public function test_a_row_without_a_notion_creation_time_is_created_now(): void {
@@ -4959,10 +4995,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			return array(
 				'results'     => array(
 					array(
-						'id'           => 'child-page',
-						'type'         => 'child_page',
-						'has_children' => true,
-						'child_page'   => array( 'title' => 'Sub page' ),
+						'id'           => 'unsupported-1',
+						'type'         => 'unsupported',
+						'has_children' => false,
+						'unsupported'  => array(),
 					),
 					$paragraph( 'p-bye', 'Bye' ),
 					array(
@@ -5297,7 +5333,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		return '<!-- wp:paragraph --><p>Hello</p><!-- /wp:paragraph -->'
 			. '<!-- wp:details --><details class="wp-block-details"><summary>More</summary><!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph --></details><!-- /wp:details -->'
-			. '<!-- wp:paragraph --><p>Sub page</p><!-- /wp:paragraph -->'
 			. '<!-- wp:paragraph --><p>Bye</p><!-- /wp:paragraph -->'
 			. '<!-- wp:paragraph --><p>Synced</p><!-- /wp:paragraph -->'
 			. '<!-- wp:paragraph --><p><a class="cortext-mention" data-crtxt-mention="' . $mentioned . '" href="' . esc_url( (string) get_permalink( $mentioned ) ) . '">Row 1.2</a></p><!-- /wp:paragraph -->';

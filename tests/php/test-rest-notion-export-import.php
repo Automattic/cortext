@@ -49,6 +49,7 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 	private const BETA        = 'a2000000-0000-4000-8000-000000000012';
 	private const WRITE_DOCS  = 'a2000000-0000-4000-8000-000000000021';
 	private const REVIEW      = 'a2000000-0000-4000-8000-000000000022';
+	private const DOCS_NOTES  = 'a2000000-0000-4000-8000-000000000023';
 	private const BOARD       = 'a2000000-0000-4000-8000-000000000031';
 	private const TASKS_VIEW  = 'a2000000-0000-4000-8000-000000000032';
 	private const OTHER_VIEW  = 'a2000000-0000-4000-8000-000000000033';
@@ -497,6 +498,26 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( array( 'Alpha', 'Beta', 'Gamma' ), $this->row_titles( $this->collection( 'Projects' ) ) );
 		$this->assertSame( array( 'Write docs', 'Review' ), $this->row_titles( $this->collection( 'Tasks' ) ) );
 		$this->assertSame( 'Draft the guide.', wp_strip_all_tags( $this->content( self::WRITE_DOCS ) ) );
+	}
+
+	public function test_a_page_inside_a_row_comes_in_under_it(): void {
+		$files = $this->workspace();
+		$row   = 'Workspace/Tasks/Write docs ' . self::hex( self::WRITE_DOCS ) . '.html';
+		// Notion keeps a row's pages in a folder named after the row.
+		$files[ $row ] = str_replace(
+			'Draft the guide.</p>',
+			'Draft the guide.</p>' . self::page_link( self::DOCS_NOTES, 'Write%20docs/Notes', 'Notes' ),
+			$files[ $row ]
+		);
+		$files[ 'Workspace/Tasks/Write docs/Notes ' . self::hex( self::DOCS_NOTES ) . '.html' ] = self::page( self::DOCS_NOTES, 'Notes', '', '<p>Outline first.</p>' );
+
+		$job = $this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertSame( 'done', $job['status'] );
+		$notes = $this->document( self::DOCS_NOTES );
+		$this->assertSame( $this->document( self::WRITE_DOCS ), (int) get_post_field( 'post_parent', $notes ) );
+		$this->assertSame( 'Outline first.', wp_strip_all_tags( $this->content( self::DOCS_NOTES ) ) );
+		$this->assertStringContainsString( $this->mention( $notes ), $this->content( self::WRITE_DOCS ) );
 	}
 
 	public function test_a_database_on_its_own_page_is_mentioned_and_one_in_the_page_shows_there(): void {
