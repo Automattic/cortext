@@ -334,7 +334,10 @@
 
 	// Its versions: one control per side, its label after the side's sun or
 	// moon.
+	// The stack it's drawn with fills the row, so its padding has to stay
+	// inside that width or it sticks out of the card.
 	&__variants {
+		box-sizing: border-box;
 		padding: 0 $grid-unit-10 $grid-unit-10;
 	}
 
