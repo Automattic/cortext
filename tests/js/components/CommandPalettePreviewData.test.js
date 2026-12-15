@@ -149,6 +149,14 @@ describe( 'PreviewTable', () => {
 		expect( screen.queryByText( 'Projects' ) ).toBeNull();
 	} );
 
+	it( "asks for the collection's first view when this browser remembers none", async () => {
+		await renderAndFetch( <PreviewTable collectionId={ 9 } /> );
+
+		expect( requestedPaths() ).toEqual( [
+			'/cortext/v1/rows?context=edit&trait=9&per_page=8&view=*',
+		] );
+	} );
+
 	it( 'sends the order and filters of a view kept in a block, and names the collection', async () => {
 		await renderAndFetch(
 			<PreviewTable

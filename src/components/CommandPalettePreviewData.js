@@ -18,6 +18,9 @@ import { SkeletonLine } from './Skeleton';
 
 const PREVIEW_ROWS = 8;
 const MAX_PREVIEW_PROPERTIES = 6;
+// Asks the rows endpoint for a collection's first view; no saved view can
+// have this slug, while `default` may have been moved down the tabs.
+const FIRST_VIEW = '*';
 const SKELETON_ROW_WIDTHS = [ '100%', '86%', '94%' ];
 
 function noop() {}
@@ -77,7 +80,7 @@ export function previewTableArgs( collectionId, view ) {
 					groupBy: view.groupBy ?? null,
 					filters: view.filters ?? [],
 			  }
-			: rememberedViewSlug( collectionId ) ?? 'default',
+			: rememberedViewSlug( collectionId ) ?? FIRST_VIEW,
 	};
 }
 
