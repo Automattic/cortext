@@ -40,6 +40,13 @@ final class Test_Theming_Themes extends BaseTestCase {
 		);
 	}
 
+	public function test_visitor_css_darkens_collection_views_too(): void {
+		$css = Themes::visitor_css();
+
+		$this->assertStringStartsWith( '@media (prefers-color-scheme: dark)', $css );
+		$this->assertStringContainsString( '--wpds-color-background-surface-neutral-strong:var(--cortext-canvas-surface);', $css );
+	}
+
 	public function test_dark_variants_only_override_light_tokens(): void {
 		foreach ( Themes::all() as $id => $theme ) {
 			$this->assertSame(

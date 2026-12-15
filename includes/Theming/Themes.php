@@ -178,8 +178,41 @@ final class Themes {
 		foreach ( self::all() as $id => $theme ) {
 			$theme_selector = ':root[data-cortext-theme="' . $id . '"]';
 			$light_selector = self::DEFAULT_THEME === $id ? ':root,' . $theme_selector : $theme_selector;
-			$css           .= $light_selector . '{color-scheme:light;' . self::declarations( $theme['variants']['light'] ) . '}';
+			$css           .= $light_selector . '{' . self::declarations( $theme['variants']['light'] ) . '}';
+			$css           .= $theme_selector . '{color-scheme:light}';
 			$css           .= $theme_selector . '[data-cortext-scheme="dark"]{color-scheme:dark;' . self::declarations( $theme['variants']['dark'] ) . '}';
+		}
+		return $css;
+	}
+
+	/**
+	 * CSS that puts the default theme's dark variant behind the visitor's
+	 * own light or dark preference, for public pages, which have no user
+	 * choice to stamp.
+	 */
+	public static function visitor_css(): string {
+		$dark = self::all()[ self::DEFAULT_THEME ]['variants']['dark'];
+		return '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $dark ) . self::design_token_declarations() . '}}';
+	}
+
+	/**
+	 * The WordPress design tokens published collection views read, pointed
+	 * at the theme. The app gets them from ThemeProvider; a public page has
+	 * no React root to host one, and the defaults are light.
+	 */
+	private static function design_token_declarations(): string {
+		$map = array(
+			'background-surface-neutral'        => 'canvas-surface',
+			'background-surface-neutral-strong' => 'canvas-surface',
+			'foreground-content-neutral'        => 'text',
+			'foreground-content-neutral-weak'   => 'text-muted',
+			'foreground-interactive-neutral'    => 'text',
+			'stroke-surface-neutral'            => 'canvas-border',
+			'stroke-surface-neutral-weak'       => 'canvas-border',
+		);
+		$css = '';
+		foreach ( $map as $wpds => $token ) {
+			$css .= '--wpds-color-' . $wpds . ':var(--cortext-' . $token . ');';
 		}
 		return $css;
 	}

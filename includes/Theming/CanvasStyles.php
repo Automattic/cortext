@@ -31,17 +31,28 @@ final class CanvasStyles {
 	 * @return T
 	 */
 	public static function apply( callable $callback ) {
-		add_filter( 'wp_theme_json_data_theme', array( self::class, 'theme_origin' ), PHP_INT_MAX );
-		add_filter( 'wp_theme_json_data_user', array( self::class, 'user_origin' ), PHP_INT_MAX );
-		wp_clean_theme_json_cache();
-
+		self::start();
 		try {
 			return $callback();
 		} finally {
-			remove_filter( 'wp_theme_json_data_theme', array( self::class, 'theme_origin' ), PHP_INT_MAX );
-			remove_filter( 'wp_theme_json_data_user', array( self::class, 'user_origin' ), PHP_INT_MAX );
-			wp_clean_theme_json_cache();
+			self::stop();
 		}
+	}
+
+	/**
+	 * Leaves the theme's and the user's styles out from here on, for a whole
+	 * request (a Cortext page that takes the Cortext theme).
+	 */
+	public static function start(): void {
+		add_filter( 'wp_theme_json_data_theme', array( self::class, 'theme_origin' ), PHP_INT_MAX );
+		add_filter( 'wp_theme_json_data_user', array( self::class, 'user_origin' ), PHP_INT_MAX );
+		wp_clean_theme_json_cache();
+	}
+
+	private static function stop(): void {
+		remove_filter( 'wp_theme_json_data_theme', array( self::class, 'theme_origin' ), PHP_INT_MAX );
+		remove_filter( 'wp_theme_json_data_user', array( self::class, 'user_origin' ), PHP_INT_MAX );
+		wp_clean_theme_json_cache();
 	}
 
 	/**

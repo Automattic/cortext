@@ -6,7 +6,8 @@ public API.
 The Cortext theme paints everything you work in: the shell, the
 WordPress components in it (popovers, dropdowns, modals, the inspector),
 the block editor canvas, collection views and row detail. Published pages
-belong to the active WordPress theme.
+take the active WordPress theme unless the site picks the Cortext theme
+for them (see "Published pages" below).
 
 ## Current behavior
 
@@ -57,6 +58,20 @@ that point at the tokens in their place (background, text, links,
 headings, buttons). The iframe gets the same `<html>` attributes as the
 app, and the variables the app's ThemeProvider writes are mirrored into
 it (`mirrorDesignTokens`), so collection views in the canvas follow too.
+
+## Published pages
+
+A site setting decides how published documents look
+(`cortext_public_appearance`, `site` by default, set through
+`/wp/v2/settings`): like the rest of the site, or like Cortext. With
+Cortext, `includes/Theming/SiteAppearance.php` applies the same
+`CanvasStyles` as the canvas for that request, drops the stylesheets the
+theme enqueues from its own folder and the Customizer's additional CSS, and
+adds the dark variant behind the visitor's `prefers-color-scheme`, since
+visitors have no account choice. That dark variant also points the
+WordPress design tokens collection views read (`--wpds-color-*`) at the
+theme, since there's no ThemeProvider there. Only published documents
+change; the rest of the site keeps its theme either way.
 
 ## Tokens
 
