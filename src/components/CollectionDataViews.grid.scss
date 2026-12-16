@@ -208,8 +208,10 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		order: 1;
 		box-sizing: border-box;
 		width: 100%;
-		gap: $grid-unit-20 !important;
-		padding: $grid-unit-10 $grid-unit-20 0;
+		// As close together as on a board's card: each value already sits
+		// in a chip's height.
+		gap: $grid-unit-05 !important;
+		padding: $grid-unit-05 $grid-unit-20 0;
 		background: $grid-card-content-background;
 	}
 
@@ -327,15 +329,6 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		width: 100%;
 		padding: $grid-unit-10 $grid-unit-20 0;
 		background: $grid-card-content-background;
-	}
-
-	.dataviews-view-grid
-	.dataviews-view-grid__card
-	:is(
-		.dataviews-view-grid__fields,
-		.dataviews-view-grid__badge-fields
-	):last-child {
-		padding-bottom: $grid-unit-20;
 	}
 
 	.dataviews-view-grid__card > .dataviews-view-grid__title-actions + * {
