@@ -811,10 +811,14 @@ tr:has(.cortext-title-cell--is-opening)
 	min-width: 0;
 	height: max(#{$grid-unit-30}, 1.75em);
 	border-radius: $grid-unit-30;
-	background: var(--cortext-gray-100);
-	// The palette's text color, as the rest of the row: a link to another
-	// document shouldn't read louder than the row's own title.
-	color: var(--cortext-text, var(--cortext-gray-900));
+	// Tinted with the linked document's collection color over the page,
+	// so it sits as close to the row as a select's chip does; gray where
+	// the page has no Cortext palette, since the variable is then unset.
+	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 22%, var(--cortext-canvas-surface, var(--cortext-gray-100)));
+	// The text of whatever it sits in, a table's row or a document's
+	// properties: a link to another document doesn't read louder than the
+	// values around it.
+	color: inherit;
 	font-size: var(--cortext-data-size, #{$default-font-size});
 	line-height: 1;
 	white-space: nowrap;
@@ -837,10 +841,6 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-ref {
 	gap: $grid-unit-05;
 	text-decoration: none;
-	// Tinted with the linked document's collection color over the page,
-	// so it sits as close to the row as a select's chip does; gray where
-	// the page has no Cortext palette, since the variable is then unset.
-	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 22%, var(--cortext-canvas-surface, var(--cortext-gray-100)));
 
 	&:hover,
 	&:focus {
