@@ -75,13 +75,12 @@ dark", and `versionsDefault` names the side's own form ("Mocha").
 and a moon. Palettes of your own, made for one side, are always listed
 with only theirs, and using one turns Mix on.
 
-Whatever you rest on previews in the whole app (`peek.js`): a palette in
-the mode Cortext is in, one of its accents or versions, or the palette a
-sun or a moon would use on its side, and the preview bar's light and
-dark switch shows that side when it's the other one. It waits for the
-pointer to rest (300 ms), previews at once with the focus, moves straight
-to the next thing without flashing back, and goes back to what's in use
-when you leave, whether you picked or not.
+Nothing previews on hover: picking applies at once. While you use the
+controls of a side, a version or a sun or moon, pressing one or reaching
+it with the keyboard, the app shows that side, so picking a dark palette
+while the app is light shows it and tabbing through them shows what each
+one changes (`peek.js`); the preview bar's light and dark switch shows the
+other side too. Leaving goes back to the side the mode shows.
 
 With Mode set to Light or Dark only that side ever shows, so Colors
 leaves out Mix and the other side's versions and palettes of your own,
