@@ -198,6 +198,10 @@
 			white-space: normal;
 		}
 
+		.cortext-title-cell {
+			gap: $grid-unit-10;
+		}
+
 		&:focus-visible {
 			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
 			outline-offset: -2px;
@@ -213,6 +217,13 @@
 
 	&__card-field {
 		min-width: 0;
+
+		// A checkbox lines up with the values above it, as in a grid.
+		.cortext-cell-checkbox {
+			justify-content: flex-start;
+			min-height: $grid-unit-30;
+			padding-block: 0;
+		}
 	}
 
 	// The column is already the hover gray of the footer New, so the

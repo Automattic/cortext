@@ -309,6 +309,14 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		white-space: normal;
 	}
 
+	// A checkbox lines up with the values above it, as in a list, rather
+	// than in the middle of the card as in a table's column.
+	.dataviews-view-grid__field-value .cortext-cell-checkbox {
+		justify-content: flex-start;
+		min-height: $grid-unit-30;
+		padding-block: 0;
+	}
+
 	.dataviews-view-grid .dataviews-view-grid__badge-fields {
 		order: 1;
 		display: flex;
