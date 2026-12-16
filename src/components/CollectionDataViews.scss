@@ -1211,6 +1211,16 @@ tr:has(.cortext-title-cell--is-opening)
 		display: flex;
 	}
 
+	// A view being renamed: its tab turns into a field of the same size.
+	&__rename {
+		width: 180px;
+
+		// The bar hides what overflows it, so draw the focus ring inside.
+		.components-text-control__input[type="text"]:focus {
+			outline-offset: -1px;
+		}
+	}
+
 	// Copies of every tab, laid out but never shown, to measure which fit.
 	&__measure {
 		position: absolute;

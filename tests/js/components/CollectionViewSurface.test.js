@@ -86,7 +86,9 @@ describe( 'CollectionViewSurface', () => {
 			screen.getByRole( 'button', { name: 'New view' } )
 		).toBeInTheDocument();
 		await act( async () => fireEvent.click( tab( 'Peek' ) ) );
-		expect( screen.getByLabelText( 'Name' ) ).toHaveValue( 'Peek' );
+		expect(
+			screen.getByRole( 'menuitem', { name: 'Rename' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'hides the view list controls when read only but still switches views', () => {
@@ -96,7 +98,9 @@ describe( 'CollectionViewSurface', () => {
 			screen.queryByRole( 'button', { name: 'New view' } )
 		).not.toBeInTheDocument();
 		fireEvent.click( tab( 'Peek' ) );
-		expect( screen.queryByLabelText( 'Name' ) ).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Rename' } )
+		).not.toBeInTheDocument();
 
 		fireEvent.click( tab( 'Focus' ) );
 

@@ -112,18 +112,43 @@ describe( 'CollectionViewTabs', () => {
 		expect( onSelect ).toHaveBeenLastCalledWith( 'default' );
 	} );
 
-	it( 'opens the menu of the open view and renames it', async () => {
+	it( 'renames the open view in place of its tab', async () => {
 		const { onRename } = renderTabs();
 
 		await settle( () => fireEvent.click( tab( 'Peek' ) ) );
-		const name = screen.getByLabelText( 'Name' );
+		await settle( () =>
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Rename' } )
+			)
+		);
+		const name = screen.getByLabelText( 'View name' );
 		expect( name ).toHaveValue( 'Peek' );
+		expect( name ).toHaveFocus();
 
 		fireEvent.change( name, { target: { value: 'Overview' } } );
 		fireEvent.keyDown( name, { key: 'Enter' } );
 
 		expect( onRename ).toHaveBeenCalledWith( 'Overview' );
-		expect( screen.queryByLabelText( 'Name' ) ).not.toBeInTheDocument();
+		expect(
+			screen.queryByLabelText( 'View name' )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps the old name on Escape', async () => {
+		const { onRename } = renderTabs();
+
+		await settle( () => fireEvent.click( tab( 'Peek' ) ) );
+		await settle( () =>
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Rename' } )
+			)
+		);
+		const name = screen.getByLabelText( 'View name' );
+		fireEvent.change( name, { target: { value: 'Overview' } } );
+		fireEvent.keyDown( name, { key: 'Escape' } );
+
+		expect( onRename ).not.toHaveBeenCalled();
+		expect( tab( 'Peek' ) ).toHaveFocus();
 	} );
 
 	it( 'selects a view and opens its menu on right click', async () => {
@@ -132,7 +157,9 @@ describe( 'CollectionViewTabs', () => {
 		await settle( () => fireEvent.contextMenu( tab( 'Focus' ) ) );
 
 		expect( onSelect ).toHaveBeenCalledWith( 'view-1' );
-		expect( screen.getByLabelText( 'Name' ) ).toHaveValue( 'Focus' );
+		expect(
+			screen.getByRole( 'menuitem', { name: 'Rename' } )
+		).toBeInTheDocument();
 		fireEvent.click(
 			screen.getByRole( 'menuitem', { name: 'Move left' } )
 		);
@@ -146,7 +173,9 @@ describe( 'CollectionViewTabs', () => {
 			fireEvent.keyDown( tab( 'Peek' ), { key: 'F10', shiftKey: true } )
 		);
 
-		expect( screen.getByLabelText( 'Name' ) ).toHaveValue( 'Peek' );
+		expect(
+			screen.getByRole( 'menuitem', { name: 'Rename' } )
+		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'menuitem', { name: 'Move left' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );
@@ -223,6 +252,8 @@ describe( 'CollectionViewTabs', () => {
 		await settle( () => fireEvent.contextMenu( tab( 'Focus' ) ) );
 		fireEvent.click( tab( 'Peek' ) );
 
-		expect( screen.queryByLabelText( 'Name' ) ).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Rename' } )
+		).not.toBeInTheDocument();
 	} );
 } );
