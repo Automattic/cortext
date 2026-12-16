@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../../styles/shadows" as shadow;
 
 // Board cards share the grid card's surface, border and hover lift so both
 // layouts read as the same kind of card.
@@ -85,15 +86,15 @@
 		&:focus-within {
 			border-color: var(--cortext-gray-400);
 			box-shadow:
-				0 2px 8px rgba(0, 0, 0, 0.08),
-				0 0 0 1px rgba(0, 0, 0, 0.03);
+				0 2px 8px shadow.tint(66%),
+				0 0 0 1px shadow.tint(25%);
 		}
 
 		&:has(.cortext-title-cell--is-open),
 		&:has(.cortext-title-cell--is-opening) {
 			border-color: var(--cortext-accent);
 			box-shadow:
-				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 2px 8px shadow.tint(66%),
 				0 0 0 1px var(--cortext-accent);
 		}
 
@@ -106,8 +107,8 @@
 		&.is-overlay {
 			cursor: grabbing;
 			box-shadow:
-				0 8px 24px rgba(0, 0, 0, 0.16),
-				0 0 0 1px rgba(0, 0, 0, 0.04);
+				0 8px 24px shadow.tint(100%),
+				0 0 0 1px shadow.tint(33%);
 			transform: rotate(1.5deg);
 		}
 	}
