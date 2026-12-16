@@ -77,6 +77,7 @@ use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\Runtime\UsageStats;
 use WP_Error;
 use WP_REST_Request;
@@ -1511,8 +1512,11 @@ final class NotionController {
 		while ( true ) {
 			if ( null === $state['page'] ) {
 				if ( array() === $state['pages'] ) {
-					if ( 'page' === $job['kind'] && $job['updating'] && $job['complete'] ) {
+					// Rows holding documents come back to this phase, but
+					// the tree only needs sweeping the first time.
+					if ( 'page' === $job['kind'] && $job['updating'] && $job['complete'] && empty( $state['swept'] ) ) {
 						$job['trashed'] += $importer->trash_missing_pages( (int) $job['document_id'], $job_id );
+						$state['swept']  = true;
 					}
 					$job['phase'] = array() === $job['sources'] ? 'content' : self::next_after_collections( $state );
 					break;
@@ -1542,6 +1546,8 @@ final class NotionController {
 					'info'     => isset( $item[3] ),
 					'lookups'  => null,
 					'found'    => array(),
+					// The row a page inside a row answers to.
+					'owner'    => $item[5] ?? null,
 				);
 			}
 
@@ -1616,72 +1622,14 @@ final class NotionController {
 				break;
 			}
 
-			if ( null === $page['lookups'] ) {
-				$page['lookups'] = array();
-				foreach ( $page['blocks'] as $block ) {
-					if ( 'child_database' === $block['type'] ) {
-						$page['lookups'][] = array( 'databases', (string) $block['id'] );
-					}
-				}
+			$looked = $this->look_up_databases( $notion, $page, $deadline, $worked );
+			if ( is_wp_error( $looked ) ) {
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
+				return $looked;
 			}
-
-			while ( array() !== $page['lookups'] ) {
-				if ( $worked && microtime( true ) >= $deadline ) {
-					break 2;
-				}
-				list( $kind, $id ) = $page['lookups'][0];
-				$response          = self::look_up( $notion, $kind, $id );
-				$worked            = true;
-				$is_view           = in_array( $kind, array( 'view_list', 'views' ), true );
-				// A view is never worth stopping the page for: only a
-				// transient error is retried.
-				if ( is_wp_error( $response ) && ( $is_view ? self::is_transient( $response ) : ! $this->is_unreachable( $response ) ) ) {
-					$this->save_content_state( $job_id, $state );
-					$this->save_job( $job_id, $job );
-					return $response;
-				}
-				array_shift( $page['lookups'] );
-				// A database the integration can't open, such as a linked
-				// view of one it can't see, keeps its title on the page.
-				if ( is_wp_error( $response ) ) {
-					continue;
-				}
-				if ( 'databases' === $kind ) {
-					$sources = array();
-					foreach ( (array) ( $response['data_sources'] ?? array() ) as $source ) {
-						if ( isset( $source['id'] ) ) {
-							$sources[]         = (string) $source['id'];
-							$page['lookups'][] = array( 'data_sources', (string) $source['id'] );
-						}
-					}
-					$page['found'][ $id ] = array(
-						'is_inline'    => ! empty( $response['is_inline'] ),
-						'data_sources' => $sources,
-						'icon'         => is_array( $response['icon'] ?? null ) ? $response['icon'] : null,
-						'cover'        => is_array( $response['cover'] ?? null ) ? $response['cover'] : null,
-						'view'         => null,
-					);
-				} elseif ( 'view_list' === $kind ) {
-					$first = (string) ( $response['results'][0]['id'] ?? '' );
-					if ( '' !== $first ) {
-						$page['lookups'][] = array( 'views', $first );
-					}
-				} elseif ( 'views' === $kind ) {
-					$database_id = (string) ( $response['parent']['database_id'] ?? '' );
-					if ( isset( $page['found'][ $database_id ] ) ) {
-						$page['found'][ $database_id ]['view'] = array_intersect_key( $response, array_flip( array( 'name', 'type', 'data_source_id', 'filter', 'sorts', 'configuration' ) ) );
-					}
-				} else {
-					$page['found'][ $id ] = $response;
-					// A database linked inline shows a data source another
-					// database keeps, through a view of its own: its first.
-					$owner = (string) ( $response['parent']['database_id'] ?? '' );
-					foreach ( $page['found'] as $database_id => $database ) {
-						if ( ! empty( $database['is_inline'] ) && $database_id !== $owner && in_array( $id, (array) ( $database['data_sources'] ?? array() ), true ) ) {
-							$page['lookups'][] = array( 'view_list', (string) $database_id );
-						}
-					}
-				}
+			if ( ! $looked ) {
+				break;
 			}
 
 			$tree = $this->block_tree( $page, (string) $page['root'] );
@@ -1707,6 +1655,89 @@ final class NotionController {
 	}
 
 	/**
+	 * Asks Notion about the databases in a page or row: each one's data
+	 * sources, and the first view of one linked inline, which
+	 * `place_children()` reads from `$page['found']`.
+	 *
+	 * @param Source $notion   Where the content comes from.
+	 * @param array  $page     Page state with its fetched blocks; keeps the
+	 *                         lookups left and what they found.
+	 * @param float  $deadline When the tick's time is up.
+	 * @param bool   $worked   Whether the tick did something yet.
+	 * @return bool|WP_Error Whether every lookup is done, or the error to
+	 *                       retry the tick with.
+	 */
+	private function look_up_databases( Source $notion, array &$page, float $deadline, bool &$worked ): bool|WP_Error {
+		if ( null === ( $page['lookups'] ?? null ) ) {
+			$page['lookups'] = array();
+			$page['found']   = array();
+			foreach ( $page['blocks'] as $block ) {
+				if ( 'child_database' === $block['type'] ) {
+					$page['lookups'][] = array( 'databases', (string) $block['id'] );
+				}
+			}
+		}
+
+		while ( array() !== $page['lookups'] ) {
+			if ( $worked && microtime( true ) >= $deadline ) {
+				return false;
+			}
+			list( $kind, $id ) = $page['lookups'][0];
+			$response          = self::look_up( $notion, $kind, $id );
+			$worked            = true;
+			$is_view           = in_array( $kind, array( 'view_list', 'views' ), true );
+			// A view is never worth stopping the page for: only a
+			// transient error is retried.
+			if ( is_wp_error( $response ) && ( $is_view ? self::is_transient( $response ) : ! $this->is_unreachable( $response ) ) ) {
+				return $response;
+			}
+			array_shift( $page['lookups'] );
+			// A database the integration can't open, such as a linked
+			// view of one it can't see, keeps its title on the page.
+			if ( is_wp_error( $response ) ) {
+				continue;
+			}
+			if ( 'databases' === $kind ) {
+				$sources = array();
+				foreach ( (array) ( $response['data_sources'] ?? array() ) as $source ) {
+					if ( isset( $source['id'] ) ) {
+						$sources[]         = (string) $source['id'];
+						$page['lookups'][] = array( 'data_sources', (string) $source['id'] );
+					}
+				}
+				$page['found'][ $id ] = array(
+					'is_inline'    => ! empty( $response['is_inline'] ),
+					'data_sources' => $sources,
+					'icon'         => is_array( $response['icon'] ?? null ) ? $response['icon'] : null,
+					'cover'        => is_array( $response['cover'] ?? null ) ? $response['cover'] : null,
+					'view'         => null,
+				);
+			} elseif ( 'view_list' === $kind ) {
+				$first = (string) ( $response['results'][0]['id'] ?? '' );
+				if ( '' !== $first ) {
+					$page['lookups'][] = array( 'views', $first );
+				}
+			} elseif ( 'views' === $kind ) {
+				$database_id = (string) ( $response['parent']['database_id'] ?? '' );
+				if ( isset( $page['found'][ $database_id ] ) ) {
+					$page['found'][ $database_id ]['view'] = array_intersect_key( $response, array_flip( array( 'name', 'type', 'data_source_id', 'filter', 'sorts', 'configuration' ) ) );
+				}
+			} else {
+				$page['found'][ $id ] = $response;
+				// A database linked inline shows a data source another
+				// database keeps, through a view of its own: its first.
+				$owner = (string) ( $response['parent']['database_id'] ?? '' );
+				foreach ( $page['found'] as $database_id => $database ) {
+					if ( ! empty( $database['is_inline'] ) && $database_id !== $owner && in_array( $id, (array) ( $database['data_sources'] ?? array() ), true ) ) {
+						$page['lookups'][] = array( 'view_list', (string) $database_id );
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * Creates the documents nested in a page, walking its block tree in
 	 * page order, and marks each child page and database block with what
 	 * it became, so the page's content can link to them. When the page was
@@ -1724,12 +1755,15 @@ final class NotionController {
 	 */
 	private function place_children( array &$blocks, array $page, array &$state, array &$job, Importer $importer, string $run_id ): void {
 		$parent_id = (int) $page['row_id'];
+		// What the import answers for here: the page it started from, or
+		// the row the page sits in.
+		$owner = (int) ( $page['owner'] ?? $job['document_id'] );
 		foreach ( $blocks as &$block ) {
 			$type = (string) $block['type'];
 
 			if ( 'child_page' === $type ) {
 				$title       = (string) ( $block['child_page']['title'] ?? '' );
-				$document_id = $job['updating'] ? $importer->find_page( (string) $block['id'], (int) $job['document_id'] ) : 0;
+				$document_id = $job['updating'] ? $importer->find_page( (string) $block['id'], $owner ) : 0;
 				if ( $document_id > 0 ) {
 					$block['child_page']['cortext_document'] = $document_id;
 					if ( ! $this->can_follow_notion( $document_id ) ) {
@@ -1748,8 +1782,10 @@ final class NotionController {
 					$block['child_page']['cortext_document'] = $document_id;
 					++$job['created'];
 				}
-				$importer->stamp( $document_id, $run_id, (int) $job['document_id'] );
-				$state['pages'][] = array( 'page', (string) $block['id'], $document_id );
+				$importer->stamp( $document_id, $run_id, $owner );
+				$state['pages'][] = isset( $page['owner'] )
+					? array( 'page', (string) $block['id'], $document_id, null, '', $owner )
+					: array( 'page', (string) $block['id'], $document_id );
 				++$job['processed'];
 				continue;
 			}
@@ -1772,7 +1808,7 @@ final class NotionController {
 						$block['child_database']['cortext_data_source'] = $data_source_id;
 						continue;
 					}
-					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, (int) $job['document_id'] ) : 0;
+					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, $owner ) : 0;
 					if ( $existing > 0 && ! $this->can_follow_notion( $existing ) ) {
 						$collections[] = $existing;
 						continue;
@@ -1793,7 +1829,7 @@ final class NotionController {
 					// This run writes its rows; a newer import of the
 					// collection takes them over.
 					$importer->begin_run( $collection_id, $run_id );
-					$importer->stamp( $collection_id, $run_id, (int) $job['document_id'] );
+					$importer->stamp( $collection_id, $run_id, $owner );
 					$job['skipped']                      = $report->to_array();
 					$collections[]                       = $collection_id;
 					$job['sources'][]                    = array( $data_source_id, $collection_id, $existing > 0 );
@@ -1935,8 +1971,9 @@ final class NotionController {
 					$notes   = array();
 					$links   = array();
 					$skipped = $importer->import_content( $row_id, $blocks, $notes, $links );
-					foreach ( $notes as $note ) {
-						$job['notes'][] = array( 'collection' => (string) get_post_field( 'post_title', (int) $note['collection_id'] ) ) + $note;
+					self::add_view_notes( $job, $notes );
+					if ( ! in_array( $row_id, $state['partial'] ?? array(), true ) ) {
+						$this->sweep_row( $importer, $job, $job_id, $row_id );
 					}
 					$this->finish_content( $job_id, $job, $state, $row_id, $skipped, $links );
 					delete_option( self::blocks_option( $job_id, $row_id ) );
@@ -1990,17 +2027,71 @@ final class NotionController {
 			}
 
 			$row_id = (int) $state['page']['row_id'];
+			$tree   = null;
+			// A row with pages or databases inside places them under it, as
+			// a page does, and the pages phase brings their content in
+			// before the row's, which then links to them.
+			$holds   = empty( $state['page']['unreachable'] ) && self::holds_documents( $state['page']['blocks'] );
+			$is_row  = ! DocumentPlacement::is_in_tree( $row_id );
+			$is_full = empty( $state['page']['unreachable'] ) && empty( $state['page']['partial'] );
+			// A row that no longer holds anything goes back to being fetched
+			// only when it changes, unless part of it couldn't be read.
+			if ( ! $holds && $is_row && $is_full ) {
+				delete_post_meta( $row_id, Importer::META_ROW_HOLDS_DOCUMENTS );
+			}
+			if ( $holds ) {
+				// What's inside belongs to the row, which a later import
+				// sweeps from.
+				$state['page']['owner'] = $row_id;
+
+				$looked = $this->look_up_databases( $notion, $state['page'], $deadline, $worked );
+				if ( is_wp_error( $looked ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $looked;
+				}
+				if ( ! $looked ) {
+					break;
+				}
+				$tree    = $this->block_tree( $state['page'], (string) $state['page']['root'] );
+				$queued  = array( count( $state['pages'] ), count( $job['sources'] ) );
+				$partial = ! empty( $state['page']['partial'] );
+				$this->place_children( $tree, $state['page'], $state, $job, $importer, $job_id );
+				// Only pages and collections of the row's own are fetched
+				// on every import; a linked view of a database kept
+				// elsewhere isn't inside the row.
+				if ( $is_row && self::owns_documents( $tree ) ) {
+					update_post_meta( $row_id, Importer::META_ROW_HOLDS_DOCUMENTS, '1' );
+				} elseif ( $is_row && $is_full ) {
+					delete_post_meta( $row_id, Importer::META_ROW_HOLDS_DOCUMENTS );
+				}
+				if ( array( count( $state['pages'] ), count( $job['sources'] ) ) !== $queued ) {
+					$this->save_page_blocks( $job_id, $row_id, $tree );
+					if ( $partial ) {
+						$state['partial'][] = $row_id;
+					}
+					$state['page'] = null;
+					$job['phase']  = 'pages';
+					break;
+				}
+			}
+
 			// A page Notion didn't answer for keeps the body it has.
-			$notes   = null;
+			$notes   = array();
 			$links   = array();
 			$skipped = empty( $state['page']['unreachable'] )
 				? $importer->import_content(
 					$row_id,
-					$this->block_tree( $state['page'], (string) $state['page']['root'] ),
+					$tree ?? $this->block_tree( $state['page'], (string) $state['page']['root'] ),
 					$notes,
 					$links
 				)
 				: array();
+			// Only a row's marked tree shows views, which can leave notes.
+			self::add_view_notes( $job, $notes );
+			if ( empty( $state['page']['unreachable'] ) && empty( $state['page']['partial'] ) ) {
+				$this->sweep_row( $importer, $job, $job_id, $row_id );
+			}
 			$this->finish_content( $job_id, $job, $state, $row_id, $skipped, $links );
 		}
 
@@ -2225,6 +2316,9 @@ final class NotionController {
 					if ( $parent_id === $page['root'] ) {
 						$page['unreachable'] = true;
 					}
+					// What's under this block can't be told apart from what
+					// Notion deleted, so nothing under the page is swept.
+					$page['partial'] = true;
 					if ( 'pages' === $job['phase'] ) {
 						// A child page under this block can't be seen, so
 						// it can't be told apart from one Notion deleted.
@@ -2351,6 +2445,67 @@ final class NotionController {
 			return array( 'callout', 'icon' );
 		}
 		return array();
+	}
+
+	/**
+	 * Takes out what Notion deleted from inside a row imported before, once
+	 * its content is in. Pages are swept from the top of the import.
+	 *
+	 * @param Importer $importer Importer.
+	 * @param array    $job      Job state; counts what went to Trash.
+	 * @param string   $job_id   Job identifier, the run.
+	 * @param int      $row_id   Document whose content was just written.
+	 */
+	private function sweep_row( Importer $importer, array &$job, string $job_id, int $row_id ): void {
+		if ( $job['updating'] && $job['complete'] && ! DocumentPlacement::is_in_tree( $row_id ) ) {
+			$job['trashed'] += $importer->trash_missing_under( $row_id, $job_id );
+		}
+	}
+
+	/**
+	 * Adds the notes the views in a document's content left, naming the
+	 * collection each one shows.
+	 *
+	 * @param array   $job   Job state.
+	 * @param array[] $notes Notes from `Importer::import_content()`.
+	 */
+	private static function add_view_notes( array &$job, array $notes ): void {
+		foreach ( $notes as $note ) {
+			$job['notes'][] = array( 'collection' => (string) get_post_field( 'post_title', (int) $note['collection_id'] ) ) + $note;
+		}
+	}
+
+	/**
+	 * Whether a marked block tree holds pages or collections the import
+	 * placed under the document, at any depth.
+	 *
+	 * @param array[] $blocks Block tree marked by `place_children()`.
+	 */
+	private static function owns_documents( array $blocks ): bool {
+		foreach ( $blocks as $block ) {
+			if (
+				! empty( $block['child_page']['cortext_document'] )
+				|| ! empty( $block['child_database']['cortext_collections'] )
+				|| self::owns_documents( (array) ( $block['children'] ?? array() ) )
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether fetched blocks hold a page or database of their own.
+	 *
+	 * @param array[] $blocks Fetched blocks, nested ones included.
+	 */
+	private static function holds_documents( array $blocks ): bool {
+		foreach ( $blocks as $block ) {
+			if ( in_array( $block['type'] ?? '', array( 'child_page', 'child_database' ), true ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

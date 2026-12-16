@@ -109,6 +109,8 @@ export default function DocumentRow( {
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
+	// The sidebar doesn't list what's under a row, so it adds nothing there.
+	const canAddInside = features.hierarchy && features.canCreateChild;
 
 	const recordId = record.id;
 	const hasLoadedChildren = features.hierarchy && childNodes.length > 0;
@@ -349,7 +351,7 @@ export default function DocumentRow( {
 
 					<FrozenBadge frozen={ record.cortext_frozen } />
 
-					{ features.canCreateChild && (
+					{ canAddInside && (
 						<Button
 							className="cortext-sidebar__add-child"
 							icon={ plus }
@@ -399,7 +401,7 @@ export default function DocumentRow( {
 						) }
 						renderContent={ ( { onClose } ) => (
 							<>
-								{ features.canCreateChild && (
+								{ canAddInside && (
 									<MenuGroup>
 										{ hasTemplateActions ? (
 											<>

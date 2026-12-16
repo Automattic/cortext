@@ -1,6 +1,6 @@
 # Editor Blocks
 
-Cortext runs Gutenberg with a short, explicit block list. `ALLOWED_BLOCK_TYPES` in `src/components/initEditor.js` owns the list, and `getEditorSettings()` passes it to every `EditorProvider` (Canvas and RowEditor) as `allowedBlockTypes`. Documents that can't have children (rows, collections, and anything open in RowEditor) get the list without `cortext/page`.
+Cortext runs Gutenberg with a short, explicit block list. `ALLOWED_BLOCK_TYPES` in `src/components/initEditor.js` owns the list, and `getEditorSettings()` passes it to every `EditorProvider` (Canvas and RowEditor) as `allowedBlockTypes`. Collections, which can't have children, and anything open in RowEditor (the peek), where a new page would open in place of the document, get the list without `cortext/page`.
 
 ## Why allowlist, not denylist
 

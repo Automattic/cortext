@@ -5,6 +5,7 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 import useSidebarTree, {
 	buildSidebarTreeBranchPath,
+	buildSidebarTreeRecordPath,
 	overlaySidebarTreeRecord,
 	ROOT_PARENT_ID,
 	SIDEBAR_TREE_PREFERENCES_PATH,
@@ -130,6 +131,17 @@ describe( 'buildSidebarTreeBranchPath', () => {
 			_fields:
 				'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen',
 		} );
+	} );
+} );
+
+describe( 'buildSidebarTreeRecordPath', () => {
+	it( 'asks one record whether it is in the tree, as the page preloads it', () => {
+		const url = parsedPath( buildSidebarTreeRecordPath( 7 ) );
+
+		expect( url.pathname ).toBe( '/wp/v2/crtxt_documents/7' );
+		expect( url.searchParams.get( '_fields' ) ).toBe(
+			'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,cortext_in_tree'
+		);
 	} );
 } );
 
@@ -676,6 +688,55 @@ describe( 'useSidebarTree', () => {
 				result.current.tree.map( ( node ) => node.page.id )
 			).toEqual( [ 1, 2 ] )
 		);
+	} );
+
+	it( 'leaves the tree alone for a page under a row', async () => {
+		mockTreeRequests( {
+			records: {
+				3: { ...makeRecord( 3 ), cortext_in_tree: false },
+				5: makeRecord( 5, 3 ),
+			},
+			branches: {
+				'0:1': {
+					records: [ makeRecord( 1 ) ],
+					total: 2,
+					totalPages: 2,
+				},
+				'0:2': {
+					records: [ makeRecord( 2 ) ],
+					total: 2,
+					totalPages: 2,
+				},
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useSidebarTree( {
+				selectedId: 5,
+				selectedCollectionId: null,
+			} )
+		);
+
+		await waitFor( () =>
+			expect(
+				apiFetch.mock.calls.some( ( [ request ] ) =>
+					/\/crtxt_documents\/3\b/.test( request.path )
+				)
+			).toBe( true )
+		);
+		await act( async () => {} );
+
+		expect( result.current.tree.map( ( node ) => node.page.id ) ).toEqual( [
+			1,
+		] );
+		expect(
+			apiFetch.mock.calls.some(
+				( [ request ] ) =>
+					parsedPath( request.path ).searchParams.get( 'page' ) ===
+					'2'
+			)
+		).toBe( false );
+		expect( result.current.expandedIds.has( 3 ) ).toBe( false );
 	} );
 
 	it( 'derives selected tree fields from core-data across stale branch refetches', async () => {

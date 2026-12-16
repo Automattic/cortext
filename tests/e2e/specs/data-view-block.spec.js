@@ -270,10 +270,14 @@ async function getParentDataViewAttributes( page ) {
 	} );
 }
 
-function viewMenuName( page ) {
-	return page
+// Picks Rename in the open view's menu and returns the field that takes the
+// tab's place.
+async function startViewRename( page, canvas ) {
+	await page
 		.locator( '.cortext-collection-view-actions' )
-		.getByLabel( 'Name' );
+		.getByRole( 'menuitem', { name: 'Rename' } )
+		.click();
+	return canvas.getByLabel( 'View name' );
 }
 
 function firstNamedView( attributes ) {
@@ -988,12 +992,13 @@ test.describe( 'Collection view block', () => {
 				columnHeaderLabel( canvas, 'Author' )
 			).not.toBeVisible();
 
-			// The open view's tab opens its menu, with its name first.
+			// The open view's tab opens its menu, and Rename edits the tab.
 			await canvas
 				.getByRole( 'tab', { name: 'Titles', exact: true } )
 				.click();
-			await viewMenuName( page ).fill( 'Short list' );
-			await viewMenuName( page ).press( 'Enter' );
+			const viewName = await startViewRename( page, canvas );
+			await viewName.fill( 'Short list' );
+			await viewName.press( 'Enter' );
 			await expect(
 				canvas.getByRole( 'tab', {
 					name: 'Short list',
@@ -1284,7 +1289,8 @@ test.describe( 'Collection view block', () => {
 			await canvas
 				.getByRole( 'tab', { name: 'Full titles', exact: true } )
 				.click();
-			await viewMenuName( page ).fill( 'Short full list' );
+			const viewName = await startViewRename( page, canvas );
+			await viewName.fill( 'Short full list' );
 			await page.keyboard.press( 'Tab' );
 			await expect(
 				canvas.getByRole( 'tab', {
@@ -1773,6 +1779,7 @@ test.describe( 'Collection view block', () => {
 			await authorHeader
 				.locator( '.cortext-column-header-trigger' )
 				.dispatchEvent( 'click' );
+			await page.getByRole( 'menuitem', { name: 'Column' } ).hover();
 			await page.getByRole( 'menuitem', { name: 'Insert left' } ).hover();
 			await page
 				.getByRole( 'menuitem', { name: 'Created', exact: true } )

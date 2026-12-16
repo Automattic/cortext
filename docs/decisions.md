@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-15: A row can hold pages
+
+**Decision.** Pages can sit under a row, through `post_parent`, as they sit under a page. `/page` in a row opened as a full page creates one, like creating a page from the link picker or a collection from a data view block in a row already did. The sidebar doesn't list them: it never lists rows, so it neither opens up to a page under one nor offers to add pages inside a row from Favorites or Recents. The breadcrumb climbs from the page to the row and on to its collection. A row still has no parent.
+
+**Why.** Notion pages and databases often live inside a database row, like meeting notes under a meeting ([#665](https://github.com/Automattic/cortext/issues/665)). Placing them under the row keeps them with it: trash and archive follow `post_parent`.
+
+**Trade-off.** A page under a row is reached from the link in the row, search or the command palette, not the sidebar. The peek leaves `/page` out, since the new page opens in place of the document.
+
+**Revisit when.** Rows show in the sidebar, or people lose track of pages under rows.
+
 ## 2026-12-09: The peek lives in the address
 
 **Decision.** The peek is part of the address: `?page=cortext&p=/<page>&peek=side:<uri>`, or `center:` for a centered peek, where `<uri>` is the document's full-screen address. `src/router/peekSearch.js` reads and writes it. The parameter can repeat, one per peek in the order they stack; only the last one opens for now. Opening and closing a peek add a history step, while switching modes and moving to the previous or next row replace it. Navigating to another page drops `peek` unless the side peek is pinned, and the pin itself stays out of the address. On a reload or a link, the peek is rebuilt: it uses the page's table when that table holds the document, then the page itself when it's one of the document's collections, then the document's first collection. A document that's gone, in the Trash or out of reach leaves the page without a peek.
