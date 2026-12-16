@@ -402,7 +402,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 
 .cortext-row-drag-preview--grid-card {
 	display: block;
-	border-radius: var(--wpds-border-radius-md);
+	border-radius: var(--cortext-card-radius, 6px);
 	background: transparent;
 	box-shadow: 0 8px 24px shadow.tint(100%);
 }
@@ -417,7 +417,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	height: 100%;
 	min-width: 0;
 	border: $border-width solid var(--cortext-gray-200);
-	border-radius: var(--wpds-border-radius-md);
+	border-radius: var(--cortext-card-radius, 6px);
 	background: var(--cortext-canvas-surface);
 	isolation: isolate;
 	overflow: hidden;
@@ -429,8 +429,8 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	width: 100%;
 	aspect-ratio: 1 / 1;
 	border-radius:
-		var(--wpds-border-radius-md)
-		var(--wpds-border-radius-md) 0 0;
+		var(--cortext-card-radius, 6px)
+		var(--cortext-card-radius, 6px) 0 0;
 	background-color: var(--wpds-color-background-surface-neutral-strong);
 	overflow: hidden;
 }

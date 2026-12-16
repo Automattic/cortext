@@ -61,7 +61,7 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		min-height: var(--cortext-grid-card-height, 220px);
 		padding: $grid-unit-20;
 		border: $border-width solid var(--cortext-gray-200);
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: var(--cortext-canvas-surface);
 		color: var(--cortext-gray-700);
 		text-align: center;
@@ -140,7 +140,7 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		overflow: hidden;
 		padding: 0;
 		border: $border-width solid var(--cortext-gray-200);
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: $grid-card-background;
 		transition:
 			background-color 120ms ease,

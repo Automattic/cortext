@@ -32,7 +32,7 @@
 		box-sizing: border-box;
 		min-width: 0;
 		padding: $grid-unit-10;
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: var(--cortext-gray-100);
 		transition: box-shadow 120ms ease;
 
@@ -72,7 +72,7 @@
 		min-width: 0;
 		overflow: hidden;
 		border: $border-width solid var(--cortext-gray-200);
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: var(--cortext-canvas-surface);
 		transition:
 			border-color 120ms ease,
