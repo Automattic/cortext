@@ -95,12 +95,15 @@ export default function FieldActionsMenu( {
 	const closeTimerRef = useRef( null );
 	const optionsAnchorRef = useRef( null );
 	const popupRef = useRef( null );
-	const isStartingRenameRef = useRef( false );
+	const keepFocusOnCloseRef = useRef( false );
 	const duplicate = useDuplicateField( collectionId );
 	const remove = useDeleteField( collectionId );
 	const updateFormula = useUpdateFormulaExpression( collectionId );
 	const { fields } = useCollectionFieldsContext();
 	const isSchemaFrozen = useIsSchemaFrozen();
+	// Title and the built-in properties have no record to rename or delete,
+	// so their menu only has view actions.
+	const showPropertyActions = ! isSchemaFrozen && Boolean( recordId );
 	const mappedField = useMappedField( recordId );
 	const activeField = useMemo( () => {
 		const source = mappedField ?? field ?? null;
@@ -252,6 +255,7 @@ export default function FieldActionsMenu( {
 	const onMenuOpenChange = useCallback(
 		( nextOpen, details ) => {
 			if ( nextOpen ) {
+				keepFocusOnCloseRef.current = false;
 				setIsMenuOpen( true );
 				return;
 			}
@@ -328,6 +332,10 @@ export default function FieldActionsMenu( {
 		fieldType,
 		scheduleClose,
 		cancelClose,
+		// For an item that opens something which takes focus itself.
+		keepFocusOnClose: () => {
+			keepFocusOnCloseRef.current = true;
+		},
 	};
 
 	if ( isRenaming ) {
@@ -342,7 +350,6 @@ export default function FieldActionsMenu( {
 					recordId={ recordId }
 					initialTitle={ label }
 					onDone={ () => {
-						isStartingRenameRef.current = false;
 						setIsRenaming( false );
 					} }
 				/>
@@ -352,14 +359,16 @@ export default function FieldActionsMenu( {
 
 	// A frozen collection's field menu only offers view actions. Without any,
 	// show the plain label instead of an empty menu.
-	if ( isSchemaFrozen && ! renderViewGroups ) {
+	if ( ! showPropertyActions && ! renderViewGroups ) {
 		return <span className={ className }>{ triggerContent ?? label }</span>;
 	}
 
 	return (
 		<span className={ className } ref={ optionsAnchorRef }>
 			<Menu.Root
-				key={ `field-actions-${ recordId }-${ fieldType }` }
+				key={ `field-actions-${
+					recordId ?? field?.id
+				}-${ fieldType }` }
 				open={ isMenuOpen }
 				onOpenChange={ onMenuOpenChange }
 				modal={ false }
@@ -386,14 +395,19 @@ export default function FieldActionsMenu( {
 				) : null }
 				<Menu.Popup
 					ref={ popupRef }
-					style={ { minWidth: '240px' } }
+					style={ {
+						minWidth: '240px',
+						// `@wordpress/ui` caps menus at 480px; a custom property's
+						// menu runs past that, which would hide Delete below a scroll.
+						maxHeight: 'min(var(--available-height), 60dvh)',
+					} }
 					// tech-debt.md#td-wp-menu-popover-limitations: take focus back to
 					// the trigger only from the menu itself. Items that open a
 					// popover or the Delete dialog move focus there, and taking it
-					// back would close it. Rename's input takes focus only after
-					// the menu decides, so it is flagged.
+					// back would close it. Rename's input and Add filter's panel take
+					// focus only after the menu decides, so they are flagged.
 					finalFocus={ () => {
-						if ( isStartingRenameRef.current ) {
+						if ( keepFocusOnCloseRef.current ) {
 							return false;
 						}
 						const active =
@@ -406,7 +420,7 @@ export default function FieldActionsMenu( {
 					} }
 				>
 					{ /* Every item carries an icon, so labels line up across a group. */ }
-					{ ! isSchemaFrozen && (
+					{ showPropertyActions && (
 						<>
 							<Menu.Group>
 								<Menu.Item
@@ -414,7 +428,7 @@ export default function FieldActionsMenu( {
 										<Menu.PrefixIcon icon={ pencil } />
 									}
 									onClick={ () => {
-										isStartingRenameRef.current = true;
+										keepFocusOnCloseRef.current = true;
 										setIsRenaming( true );
 									} }
 								>
@@ -522,11 +536,11 @@ export default function FieldActionsMenu( {
 					) }
 					{ renderViewGroups ? (
 						<>
-							{ ! isSchemaFrozen && <Menu.Separator /> }
+							{ showPropertyActions && <Menu.Separator /> }
 							{ renderViewGroups( menuContext ) }
 						</>
 					) : null }
-					{ ! isSchemaFrozen && (
+					{ showPropertyActions && (
 						<>
 							<Menu.Separator />
 							<Menu.Group>

@@ -10,12 +10,14 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
+import { DataViewsContext } from '@wordpress/dataviews/wp';
 import {
 	arrowDown,
 	arrowLeft,
 	arrowRight,
 	arrowUp,
 	chevronRight,
+	funnel,
 	math,
 	plus,
 	tableColumnAfter,
@@ -27,7 +29,7 @@ import './ColumnHeaderActions.scss';
 
 import AddFieldPopover from './AddFieldPopover';
 import FieldActionsMenu from './FieldActionsMenu';
-import { FieldTypeIcon } from './fieldTypes';
+import { FieldTypeIcon, SystemFieldIcon } from './fieldTypes';
 import { RowMutationContext } from '../EditableCell';
 import { useMappedField } from '../CollectionFieldsContext';
 import { useIsSchemaFrozen } from '../collectionFieldsContextObject';
@@ -37,11 +39,13 @@ import { withColumnCalculation } from '../tableCalculations';
 
 // Projects Cortext controls into DataViews' table header:
 //
-// - `[data-cortext-field-marker="<recordId>"]` marks custom fields. We hide
-//   DataViews' trigger (see `tech-debt.md#td-dataviews-header-extension-slots`) and portal in one menu with
-//   Sort / Move / Hide plus Rename / Duplicate / Delete. The marker is only
-//   the anchor; the real button is a sibling so the column drag handle can
-//   still forward clicks to it.
+// - `[data-cortext-field-marker]` marks every column: a custom property with
+//   its record ID, Title and the built-in properties with their column ID.
+//   We hide DataViews' trigger (see
+//   `tech-debt.md#td-dataviews-header-extension-slots`) and portal in one menu
+//   with the view actions, plus Rename / Duplicate / Delete for custom
+//   properties. The marker is only the anchor; the real button is a sibling
+//   so the column drag handle can still forward clicks to it.
 // - `th.dataviews-view-table__actions-column` — `+` button in the
 //   row-actions column header that opens the same `AddFieldPopover`
 //   as the toolbar Add field trigger. See `tech-debt.md#td-dataviews-actions-column-piggyback`.
@@ -84,18 +88,29 @@ export default function ColumnHeaderActions( {
 					if ( ! th || next.some( ( target ) => target.th === th ) ) {
 						return;
 					}
-					const recordId = Number(
-						marker.getAttribute( 'data-cortext-field-marker' )
+					// Custom properties mark their header with the record ID;
+					// Title and the built-in properties with their column ID.
+					const value = marker.getAttribute(
+						'data-cortext-field-marker'
 					);
-					if ( ! Number.isFinite( recordId ) || recordId <= 0 ) {
-						return;
+					const recordId = Number( value );
+					if ( Number.isFinite( recordId ) && recordId > 0 ) {
+						next.push( {
+							key: `field-${ recordId }`,
+							kind: 'field',
+							recordId,
+							columnId: `field-${ recordId }`,
+							th,
+						} );
+					} else if ( value ) {
+						next.push( {
+							key: `column-${ value }`,
+							kind: 'field',
+							recordId: null,
+							columnId: value,
+							th,
+						} );
 					}
-					next.push( {
-						key: `field-${ recordId }`,
-						kind: 'field',
-						recordId,
-						th,
-					} );
 				} );
 			// The add-field button lives in DataViews' actions column header.
 			// Row actions keep that column rendered, so we no longer need a
@@ -140,6 +155,7 @@ export default function ColumnHeaderActions( {
 					return createPortal(
 						<FieldActions
 							recordId={ target.recordId }
+							columnId={ target.columnId }
 							collectionId={ collectionId }
 							fields={ fields }
 							view={ view }
@@ -171,6 +187,7 @@ export default function ColumnHeaderActions( {
 
 function FieldActions( {
 	recordId,
+	columnId,
 	collectionId,
 	fields,
 	view,
@@ -192,16 +209,60 @@ function FieldActions( {
 	// arrives. See the tech-debt note in `useCollectionFields`.
 	const mappedField = useMappedField( recordId );
 	const { formatOverrides } = useContext( RowMutationContext );
-	const dataViewId = `field-${ recordId }`;
+	const dataViewId = columnId;
 	const formatOverride = formatOverrides?.[ dataViewId ];
 	const effectiveField = useMemo( () => {
+		// Title and the built-in properties have no record: read them from
+		// the view's fields.
+		if ( ! recordId ) {
+			return (
+				( Array.isArray( fields ) ? fields : [] ).find(
+					( candidate ) => candidate.id === dataViewId
+				) ?? null
+			);
+		}
 		if ( ! mappedField || formatOverride === undefined ) {
 			return mappedField;
 		}
 		return { ...mappedField, cortextFormat: formatOverride };
-	}, [ formatOverride, mappedField ] );
+	}, [ dataViewId, fields, formatOverride, mappedField, recordId ] );
 	const fieldType = effectiveField?.cortextType;
 	const canSort = effectiveField?.enableSorting !== false;
+	const canHide = effectiveField?.enableHiding !== false;
+	// Title always stays the first column.
+	const isTitle = dataViewId === TITLE_FIELD_ID;
+
+	// Add filter does what DataViews' own column menu does: add an empty
+	// filter for this column and open its panel. That state lives in
+	// DataViews, so read it from its context.
+	const dataViews = useContext( DataViewsContext );
+	const dataViewsField = dataViews.fields?.find(
+		( candidate ) => candidate.id === dataViewId
+	);
+	const canAddFilter =
+		Boolean( dataViewsField ) &&
+		! ( dataViews.view?.filters ?? [] ).some(
+			( filter ) => filter.field === dataViewId
+		) &&
+		Boolean( dataViewsField.hasElements || dataViewsField.Edit ) &&
+		dataViewsField.filterBy !== false &&
+		! dataViewsField.filterBy?.isPrimary;
+	const dispatchAddFilter = useCallback( () => {
+		dataViews.setOpenedFilter( dataViewId );
+		dataViews.setIsShowingFilter( true );
+		dataViews.onChangeView( {
+			...dataViews.view,
+			page: 1,
+			filters: [
+				...( dataViews.view?.filters ?? [] ),
+				{
+					field: dataViewId,
+					value: undefined,
+					operator: dataViewsField?.filterBy?.operators?.[ 0 ],
+				},
+			],
+		} );
+	}, [ dataViewId, dataViews, dataViewsField ] );
 
 	// Match the field-format submenu: leave a small grace window while the
 	// pointer crosses the gap between the row and the flyout.
@@ -265,7 +326,7 @@ function FieldActions( {
 		closeCalculation();
 	}, [ closeCalculation ] );
 
-	const label = effectiveField?.label || `#${ recordId }`;
+	const label = effectiveField?.label || dataViewId;
 	const calculationField = useMemo(
 		() => ( {
 			id: dataViewId,
@@ -385,7 +446,7 @@ function FieldActions( {
 	}, [ onChangeView, view, dataViewId, visibleFields ] );
 
 	const renderViewGroups = useCallback(
-		( { Menu, closeMenu, closeFormat } ) => (
+		( { Menu, closeMenu, closeFormat, keepFocusOnClose } ) => (
 			<>
 				{ canSort ? (
 					<>
@@ -417,6 +478,19 @@ function FieldActions( {
 					</>
 				) : null }
 				<Menu.Group>
+					{ canAddFilter ? (
+						<Menu.Item
+							prefix={ <Menu.PrefixIcon icon={ funnel } /> }
+							onClick={ () => {
+								keepFocusOnClose();
+								dispatchAddFilter();
+							} }
+						>
+							<Menu.ItemLabel>
+								{ __( 'Add filter', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.Item>
+					) : null }
 					<Menu.Item
 						ref={ calculationItemRef }
 						closeOnClick={ false }
@@ -439,38 +513,48 @@ function FieldActions( {
 							{ __( 'Calculate', 'cortext' ) }
 						</Menu.ItemLabel>
 					</Menu.Item>
-					<Menu.Item
-						prefix={ <Menu.PrefixIcon icon={ unseen } /> }
-						onClick={ () => {
-							dispatchHide();
-							closeMenu();
-						} }
-					>
-						<Menu.ItemLabel>
-							{ __( 'Hide in view', 'cortext' ) }
-						</Menu.ItemLabel>
-					</Menu.Item>
+					{ canHide ? (
+						<Menu.Item
+							prefix={ <Menu.PrefixIcon icon={ unseen } /> }
+							onClick={ () => {
+								dispatchHide();
+								closeMenu();
+							} }
+						>
+							<Menu.ItemLabel>
+								{ __( 'Hide in view', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.Item>
+					) : null }
 				</Menu.Group>
 				<Menu.Separator />
 				<Menu.Group>
-					<Menu.Item
-						prefix={ <Menu.PrefixIcon icon={ arrowLeft } /> }
-						disabled={ ! canMoveLeft }
-						onClick={ () => dispatchMove( -1 ) }
-					>
-						<Menu.ItemLabel>
-							{ __( 'Move left', 'cortext' ) }
-						</Menu.ItemLabel>
-					</Menu.Item>
-					<Menu.Item
-						prefix={ <Menu.PrefixIcon icon={ arrowRight } /> }
-						disabled={ ! canMoveRight }
-						onClick={ () => dispatchMove( 1 ) }
-					>
-						<Menu.ItemLabel>
-							{ __( 'Move right', 'cortext' ) }
-						</Menu.ItemLabel>
-					</Menu.Item>
+					{ ! isTitle ? (
+						<>
+							<Menu.Item
+								prefix={
+									<Menu.PrefixIcon icon={ arrowLeft } />
+								}
+								disabled={ ! canMoveLeft }
+								onClick={ () => dispatchMove( -1 ) }
+							>
+								<Menu.ItemLabel>
+									{ __( 'Move left', 'cortext' ) }
+								</Menu.ItemLabel>
+							</Menu.Item>
+							<Menu.Item
+								prefix={
+									<Menu.PrefixIcon icon={ arrowRight } />
+								}
+								disabled={ ! canMoveRight }
+								onClick={ () => dispatchMove( 1 ) }
+							>
+								<Menu.ItemLabel>
+									{ __( 'Move right', 'cortext' ) }
+								</Menu.ItemLabel>
+							</Menu.Item>
+						</>
+					) : null }
 					{ hiddenFields.length > 0
 						? [
 								[
@@ -483,50 +567,66 @@ function FieldActions( {
 									tableColumnAfter,
 									__( 'Insert right', 'cortext' ),
 								],
-						  ].map( ( [ side, icon, insertLabel ] ) => (
-								<Menu.SubmenuRoot key={ side }>
-									<Menu.SubmenuTrigger
-										prefix={
-											<Menu.PrefixIcon icon={ icon } />
-										}
-									>
-										<Menu.ItemLabel>
-											{ insertLabel }
-										</Menu.ItemLabel>
-									</Menu.SubmenuTrigger>
-									<Menu.Popup>
-										{ hiddenFields.map( ( hiddenField ) => (
-											<Menu.Item
-												key={ hiddenField.id }
-												onClick={ () =>
-													dispatchInsert(
-														hiddenField.id,
-														side
-													)
-												}
-											>
-												<Menu.ItemLabel>
-													{ hiddenField.label }
-												</Menu.ItemLabel>
-											</Menu.Item>
-										) ) }
-									</Menu.Popup>
-								</Menu.SubmenuRoot>
-						  ) )
+						  ]
+								// Anything inserted before Title lands after it.
+								.filter(
+									( [ side ] ) =>
+										! isTitle || side === 'right'
+								)
+								.map( ( [ side, icon, insertLabel ] ) => (
+									<Menu.SubmenuRoot key={ side }>
+										<Menu.SubmenuTrigger
+											prefix={
+												<Menu.PrefixIcon
+													icon={ icon }
+												/>
+											}
+										>
+											<Menu.ItemLabel>
+												{ insertLabel }
+											</Menu.ItemLabel>
+										</Menu.SubmenuTrigger>
+										<Menu.Popup>
+											{ hiddenFields.map(
+												( hiddenField ) => (
+													<Menu.Item
+														key={ hiddenField.id }
+														onClick={ () =>
+															dispatchInsert(
+																hiddenField.id,
+																side
+															)
+														}
+													>
+														<Menu.ItemLabel>
+															{
+																hiddenField.label
+															}
+														</Menu.ItemLabel>
+													</Menu.Item>
+												)
+											) }
+										</Menu.Popup>
+									</Menu.SubmenuRoot>
+								) )
 						: null }
 				</Menu.Group>
 			</>
 		),
 		[
+			canAddFilter,
+			canHide,
 			canMoveLeft,
 			canMoveRight,
 			canSort,
+			dispatchAddFilter,
 			dispatchHide,
 			dispatchInsert,
 			dispatchMove,
 			dispatchSort,
 			hiddenFields,
 			isSorted,
+			isTitle,
 			openCalculation,
 			openCalculationFromKeyboard,
 			scheduleClose,
@@ -549,12 +649,19 @@ function FieldActions( {
 				}
 				triggerContent={
 					<span className="cortext-column-header-content">
-						<FieldTypeIcon
-							type={
-								effectiveField?.cortextIconType ?? fieldType
-							}
-							className="cortext-column-header-type-icon"
-						/>
+						{ recordId ? (
+							<FieldTypeIcon
+								type={
+									effectiveField?.cortextIconType ?? fieldType
+								}
+								className="cortext-column-header-type-icon"
+							/>
+						) : (
+							<SystemFieldIcon
+								fieldId={ dataViewId }
+								className="cortext-column-header-type-icon cortext-column-header-system-icon"
+							/>
+						) }
 						<span className="cortext-column-header-label">
 							{ label }
 						</span>

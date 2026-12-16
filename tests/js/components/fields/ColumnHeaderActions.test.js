@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DataViewsContext } from '@wordpress/dataviews/wp';
 
 const mockDeleteFieldRun = jest.fn();
 const mockDuplicateFieldRun = jest.fn();
@@ -149,6 +150,19 @@ jest.mock( '@wordpress/core-data', () => ( {
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { saveEntityRecord: mockSaveEntityRecord } ),
 } ) );
+
+jest.mock( '@wordpress/dataviews/wp', () => {
+	const { createContext } = require( '@wordpress/element' );
+	return {
+		DataViewsContext: createContext( {
+			fields: [],
+			view: {},
+			onChangeView: () => {},
+			setOpenedFilter: () => {},
+			setIsShowingFilter: () => {},
+		} ),
+	};
+} );
 
 jest.mock( '@wordpress/ui', () => {
 	const {
@@ -1084,5 +1098,138 @@ describe( 'ColumnHeaderActions', () => {
 			...view,
 			fields: [ 'title', 'field-77', 'created', 'field-78' ],
 		} );
+	} );
+
+	it( 'adds an empty filter for the column and opens its panel', async () => {
+		const dataViews = {
+			fields: [
+				{
+					id: 'field-77',
+					Edit: () => null,
+					filterBy: { operators: [ 'is', 'isNot' ] },
+				},
+			],
+			view: { type: 'table', filters: [] },
+			onChangeView: jest.fn(),
+			setOpenedFilter: jest.fn(),
+			setIsShowingFilter: jest.fn(),
+		};
+		render(
+			<DataViewsContext.Provider value={ dataViews }>
+				<Harness
+					collectionId={ 5 }
+					recordId={ 77 }
+					view={ { fields: [ 'title', 'field-77' ] } }
+				/>
+			</DataViewsContext.Provider>
+		);
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Add filter' } )
+		);
+
+		expect( dataViews.setOpenedFilter ).toHaveBeenCalledWith( 'field-77' );
+		expect( dataViews.setIsShowingFilter ).toHaveBeenCalledWith( true );
+		expect( dataViews.onChangeView ).toHaveBeenCalledWith( {
+			type: 'table',
+			page: 1,
+			filters: [
+				{ field: 'field-77', value: undefined, operator: 'is' },
+			],
+		} );
+	} );
+
+	it( 'leaves Add filter out when the column already has a filter', async () => {
+		render(
+			<DataViewsContext.Provider
+				value={ {
+					fields: [
+						{
+							id: 'field-77',
+							Edit: () => null,
+							filterBy: { operators: [ 'is' ] },
+						},
+					],
+					view: {
+						filters: [ { field: 'field-77', operator: 'is' } ],
+					},
+					onChangeView: jest.fn(),
+					setOpenedFilter: jest.fn(),
+					setIsShowingFilter: jest.fn(),
+				} }
+			>
+				<Harness
+					collectionId={ 5 }
+					recordId={ 77 }
+					view={ { fields: [ 'title', 'field-77' ] } }
+				/>
+			</DataViewsContext.Provider>
+		);
+
+		expect(
+			await screen.findByRole( 'button', { name: 'Calculate' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Add filter' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'gives built-in columns a menu with view actions only', async () => {
+		const fields = [
+			{ id: 'title', label: 'Title', enableHiding: false },
+			{ id: 'created_at', label: 'Created' },
+			{ id: 'modified_at', label: 'Last edited' },
+		];
+		const view = { fields: [ 'title', 'created_at' ] };
+		const { unmount } = render(
+			<Harness
+				collectionId={ 5 }
+				recordId="created_at"
+				fields={ fields }
+				view={ view }
+			/>
+		);
+
+		expect(
+			await screen.findByRole( 'menuitemradio', {
+				name: 'Sort ascending',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Hide in view' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Move left' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Rename' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Delete…' } )
+		).not.toBeInTheDocument();
+		unmount();
+
+		// Title can't be hidden or moved, and anything inserted next to it
+		// goes on its right.
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId="title"
+				fields={ fields }
+				view={ view }
+			/>
+		);
+		expect(
+			await screen.findByRole( 'menuitem', { name: 'Insert right' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Insert left' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Hide in view' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move right' } )
+		).not.toBeInTheDocument();
 	} );
 } );

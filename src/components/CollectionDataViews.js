@@ -2529,6 +2529,25 @@ export default function CollectionDataViews( {
 												</>
 											}
 										/>
+										{ /* Inside DataViews so the column menu can open its filter panel. */ }
+										{ isTableLayout && (
+											<ColumnHeaderActions
+												collectionId={ collectionId }
+												fields={ availableFields }
+												view={ view }
+												onChangeView={ onChangeView }
+												onFieldOptionsSaved={
+													updateFieldOptions
+												}
+												onFieldFormatSaved={
+													updateFieldFormat
+												}
+												onFieldCreated={
+													requestRevealCreatedField
+												}
+												onRowsChanged={ refresh }
+											/>
+										) }
 									</DataViews>
 									{ isGridLayout && (
 										<GridNewRowPortal
@@ -2578,24 +2597,6 @@ export default function CollectionDataViews( {
 											view={ view }
 											fields={ availableFields }
 											onChangeView={ onChangeView }
-										/>
-									) }
-									{ isTableLayout && (
-										<ColumnHeaderActions
-											collectionId={ collectionId }
-											fields={ availableFields }
-											view={ view }
-											onChangeView={ onChangeView }
-											onFieldOptionsSaved={
-												updateFieldOptions
-											}
-											onFieldFormatSaved={
-												updateFieldFormat
-											}
-											onFieldCreated={
-												requestRevealCreatedField
-											}
-											onRowsChanged={ refresh }
 										/>
 									) }
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just

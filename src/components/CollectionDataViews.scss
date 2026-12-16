@@ -301,11 +301,10 @@ th.dataviews-view-table__actions-column {
 	z-index: 3;
 }
 
-// Custom field columns carry a marker that `ColumnHeaderActions`
-// portals our trigger into. We hide DataViews' built-in trigger on
-// those <th>s and replace it with a single combined dropdown (Sort /
-// Move / Hide / Rename / Duplicate / Delete). Title and system fields
-// don't have a marker, so their built-in triggers stay visible.
+// Every column carries a marker that `ColumnHeaderActions` portals our
+// trigger into. We hide DataViews' built-in trigger on those <th>s and
+// replace it with Cortext's menu (view actions, plus Rename / Duplicate /
+// Delete for custom properties).
 // `tech-debt.md#td-dataviews-header-extension-slots` covers the upstream
 // gap that forces this takeover.
 .dataviews-view-table
