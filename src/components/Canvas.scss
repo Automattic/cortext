@@ -236,8 +236,9 @@
 		text-align: left;
 	}
 
-	// Room for the chevron, so a chip on the same row stays clear of it.
-	&__item.has-toggle &__button.components-button {
+	// Every row keeps room for the chevron the open one shows, so chips line
+	// up and don't move when a version opens.
+	&__button.components-button {
 		padding-inline-end: $grid-unit-40;
 	}
 

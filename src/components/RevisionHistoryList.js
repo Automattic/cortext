@@ -60,7 +60,6 @@ function RevisionRow( {
 			className={ [
 				'cortext-revision-history__item',
 				isSelected ? 'is-selected' : '',
-				onToggleChanges ? 'has-toggle' : '',
 			]
 				.filter( Boolean )
 				.join( ' ' ) }
