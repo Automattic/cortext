@@ -199,10 +199,26 @@ $grid-card-inset: $grid-unit-30;
 		font-weight: var(--cortext-heading-weight, 600);
 		color: var(--cortext-gray-900);
 
+		// Titles wrap on a card, as on a board, where the table cuts them
+		// to one line. The icon stays by the first line.
+		white-space: normal;
+		overflow: visible;
+
 		// A step above the values, so the title leads the card.
 		.cortext-title-cell {
+			align-items: flex-start;
 			gap: $grid-unit-10;
 			font-size: 1.15em;
+		}
+
+		.cortext-title-cell__icon {
+			height: 1.4em;
+		}
+
+		.cortext-cell-readonly {
+			white-space: normal;
+			overflow-wrap: anywhere;
+			text-wrap: pretty;
 		}
 	}
 
