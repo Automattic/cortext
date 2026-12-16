@@ -1666,6 +1666,71 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'keeps a popover opened from a column menu open', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Column menu popover test page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await canvas
+				.getByRole( 'columnheader', { name: /Author/ } )
+				.locator( '.cortext-column-header-trigger' )
+				.dispatchEvent( 'click' );
+			await page
+				.getByRole( 'menuitem', { name: 'Property settings…' } )
+				.click();
+
+			// The menu closes without pulling focus back to the column header,
+			// which would close the popover it just opened.
+			const settings = page.locator( '.cortext-field-settings-popover' );
+			await expect( settings ).toBeVisible();
+			// Focus used to come back a frame after the menu closed.
+			await page.waitForTimeout( 500 );
+			await expect( settings ).toBeVisible();
+			await expect( settings.locator( ':focus' ) ).toHaveCount( 1 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'keeps grid cards and the New card aligned without overlap', async ( {
 		admin,
 		page,

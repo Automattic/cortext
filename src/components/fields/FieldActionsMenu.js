@@ -94,6 +94,7 @@ export default function FieldActionsMenu( {
 	const formatItemRef = useRef( null );
 	const closeTimerRef = useRef( null );
 	const optionsAnchorRef = useRef( null );
+	const popupRef = useRef( null );
 	const isStartingRenameRef = useRef( false );
 	const duplicate = useDuplicateField( collectionId );
 	const remove = useDeleteField( collectionId );
@@ -384,11 +385,25 @@ export default function FieldActionsMenu( {
 					/>
 				) : null }
 				<Menu.Popup
+					ref={ popupRef }
 					style={ { minWidth: '240px' } }
-					// tech-debt.md#td-wp-menu-popover-limitations: the rename input
-					// takes focus and commits on blur, so focus must not go back to
-					// the trigger after Rename.
-					finalFocus={ () => ! isStartingRenameRef.current }
+					// tech-debt.md#td-wp-menu-popover-limitations: take focus back to
+					// the trigger only from the menu itself. Items that open a
+					// popover or the Delete dialog move focus there, and taking it
+					// back would close it. Rename's input takes focus only after
+					// the menu decides, so it is flagged.
+					finalFocus={ () => {
+						if ( isStartingRenameRef.current ) {
+							return false;
+						}
+						const active =
+							popupRef.current?.ownerDocument.activeElement;
+						return (
+							! active ||
+							active === document.body ||
+							Boolean( active.closest( '[role="menu"]' ) )
+						);
+					} }
 				>
 					{ /* Every item carries an icon, so labels line up across a group. */ }
 					{ ! isSchemaFrozen && (

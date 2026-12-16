@@ -188,7 +188,9 @@ jest.mock( '@wordpress/ui', () => {
 			Root: passThrough,
 			Trigger: ( { children } ) =>
 				createElement( 'button', null, children ),
-			Popup: passThrough,
+			Popup: forwardRef( ( { children }, ref ) =>
+				createElement( 'div', { ref }, children )
+			),
 			Group: passThrough,
 			Item,
 			ItemLabel: ( { children } ) =>
