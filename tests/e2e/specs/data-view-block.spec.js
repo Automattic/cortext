@@ -710,7 +710,9 @@ test.describe( 'Collection view block', () => {
 			);
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
-			await expect( canvas.getByText( 'Title' ) ).toBeVisible();
+			await expect(
+				canvas.getByRole( 'columnheader', { name: /Title/ } )
+			).toBeVisible();
 			await expect( canvas.getByText( 'Author' ) ).toBeVisible();
 			await expect(
 				canvas.getByText( 'The Left Hand of Darkness' )
@@ -1787,6 +1789,100 @@ test.describe( 'Collection view block', () => {
 			expect( labels.indexOf( 'created' ) ).toBe(
 				labels.indexOf( 'author' ) - 1
 			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'gives every column the same menu, with Add filter', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Column menu test page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const menu = page.locator(
+				'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+			);
+			const titleHeader = canvas.getByRole( 'columnheader', {
+				name: /Title/,
+			} );
+			await expect( titleHeader ).toBeVisible();
+			// DataViews' own trigger is hidden; Cortext's takes its place.
+			await expect(
+				titleHeader.locator(
+					'.dataviews-view-table-header-button:not(.cortext-column-header-trigger)'
+				)
+			).toBeHidden();
+
+			await titleHeader
+				.locator( '.cortext-column-header-trigger' )
+				.dispatchEvent( 'click' );
+			await expect(
+				menu.getByRole( 'menuitem', { name: 'Add filter' } )
+			).toBeVisible();
+			await expect(
+				menu.getByRole( 'menuitem', { name: 'Rename' } )
+			).toHaveCount( 0 );
+			await expect(
+				menu.getByRole( 'menuitem', { name: 'Hide in view' } )
+			).toHaveCount( 0 );
+			await page.keyboard.press( 'Escape' );
+			await expect( menu ).toHaveCount( 0 );
+
+			await canvas
+				.getByRole( 'columnheader', { name: /Author/ } )
+				.locator( '.cortext-column-header-trigger' )
+				.dispatchEvent( 'click' );
+			await menu.getByRole( 'menuitem', { name: 'Add filter' } ).click();
+
+			await expect( menu ).toHaveCount( 0 );
+			await expect(
+				canvas.locator( '.dataviews-filters__summary-chip', {
+					hasText: 'Author',
+				} )
+			).toBeVisible();
+			// The filter's panel opens, ready for a value.
+			await expect(
+				page.locator( '.dataviews-filters__user-input-widget' )
+			).toBeVisible();
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -8382,11 +8478,12 @@ test.describe( 'Collection view block', () => {
 			await expect( tagsHeader ).toBeVisible();
 			await expectColumnRevealed( tagsHeader );
 
+			// Title keeps exactly one Cortext menu after a new column appears.
 			await expect(
 				canvas
 					.getByRole( 'columnheader', { name: 'Title' } )
 					.locator( '.cortext-column-header-trigger' )
-			).toHaveCount( 0 );
+			).toHaveCount( 1 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

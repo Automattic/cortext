@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { DataViewsContext } from '@wordpress/dataviews/wp';
 
 const mockDeleteFieldRun = jest.fn();
 const mockDuplicateFieldRun = jest.fn();
@@ -149,6 +150,24 @@ jest.mock( '@wordpress/core-data', () => ( {
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { saveEntityRecord: mockSaveEntityRecord } ),
 } ) );
+
+jest.mock( '@wordpress/i18n', () => ( {
+	...jest.requireActual( '@wordpress/i18n' ),
+	isRTL: jest.fn( () => false ),
+} ) );
+
+jest.mock( '@wordpress/dataviews/wp', () => {
+	const { createContext } = require( '@wordpress/element' );
+	return {
+		DataViewsContext: createContext( {
+			fields: [],
+			view: {},
+			onChangeView: () => {},
+			setOpenedFilter: () => {},
+			setIsShowingFilter: () => {},
+		} ),
+	};
+} );
 
 jest.mock( '@wordpress/ui', () => {
 	const {
@@ -333,6 +352,7 @@ function Harness( {
 describe( 'ColumnHeaderActions', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+		require( '@wordpress/i18n' ).isRTL.mockReturnValue( false );
 		mockDuplicateFieldRun.mockResolvedValue( { id: 88, type: 'text' } );
 		mockSaveEntityRecord.mockResolvedValue( { id: 77 } );
 		mockUpdateFieldOptionsRun.mockResolvedValue( { options: [] } );
@@ -1080,6 +1100,177 @@ describe( 'ColumnHeaderActions', () => {
 		} );
 
 		fireEvent.click( insertRight );
+		expect( onChangeView ).toHaveBeenLastCalledWith( {
+			...view,
+			fields: [ 'title', 'field-77', 'created', 'field-78' ],
+		} );
+	} );
+
+	it( 'adds an empty filter for the column and opens its panel', async () => {
+		const dataViews = {
+			fields: [
+				{
+					id: 'field-77',
+					Edit: () => null,
+					filterBy: { operators: [ 'is', 'isNot' ] },
+				},
+			],
+			view: { type: 'table', filters: [] },
+			onChangeView: jest.fn(),
+			setOpenedFilter: jest.fn(),
+			setIsShowingFilter: jest.fn(),
+		};
+		render(
+			<DataViewsContext.Provider value={ dataViews }>
+				<Harness
+					collectionId={ 5 }
+					recordId={ 77 }
+					view={ { fields: [ 'title', 'field-77' ] } }
+				/>
+			</DataViewsContext.Provider>
+		);
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Add filter' } )
+		);
+
+		expect( dataViews.setOpenedFilter ).toHaveBeenCalledWith( 'field-77' );
+		expect( dataViews.setIsShowingFilter ).toHaveBeenCalledWith( true );
+		expect( dataViews.onChangeView ).toHaveBeenCalledWith( {
+			type: 'table',
+			page: 1,
+			filters: [
+				{ field: 'field-77', value: undefined, operator: 'is' },
+			],
+		} );
+	} );
+
+	it( 'leaves Add filter out when the column already has a filter', async () => {
+		render(
+			<DataViewsContext.Provider
+				value={ {
+					fields: [
+						{
+							id: 'field-77',
+							Edit: () => null,
+							filterBy: { operators: [ 'is' ] },
+						},
+					],
+					view: {
+						filters: [ { field: 'field-77', operator: 'is' } ],
+					},
+					onChangeView: jest.fn(),
+					setOpenedFilter: jest.fn(),
+					setIsShowingFilter: jest.fn(),
+				} }
+			>
+				<Harness
+					collectionId={ 5 }
+					recordId={ 77 }
+					view={ { fields: [ 'title', 'field-77' ] } }
+				/>
+			</DataViewsContext.Provider>
+		);
+
+		expect(
+			await screen.findByRole( 'button', { name: 'Calculate' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Add filter' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'gives built-in columns a menu with view actions only', async () => {
+		const fields = [
+			{ id: 'title', label: 'Title', enableHiding: false },
+			{ id: 'created_at', label: 'Created' },
+			{ id: 'modified_at', label: 'Last edited' },
+		];
+		const view = { fields: [ 'title', 'created_at' ] };
+		const { unmount } = render(
+			<Harness
+				collectionId={ 5 }
+				recordId="created_at"
+				fields={ fields }
+				view={ view }
+			/>
+		);
+
+		expect(
+			await screen.findByRole( 'menuitemradio', {
+				name: 'Sort ascending',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Hide in view' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Move left' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Rename' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Delete…' } )
+		).not.toBeInTheDocument();
+		unmount();
+
+		// Title moves like any column but can't be hidden.
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId="title"
+				fields={ fields }
+				view={ view }
+			/>
+		);
+		expect(
+			await screen.findByRole( 'menuitem', { name: 'Insert left' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'menuitem', { name: 'Insert right' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Move right' } )
+		).toBeEnabled();
+		expect(
+			screen.queryByRole( 'button', { name: 'Hide in view' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'flips Move and Insert in right-to-left languages', async () => {
+		const { isRTL } = require( '@wordpress/i18n' );
+		isRTL.mockReturnValue( true );
+		const onChangeView = jest.fn();
+		const view = { fields: [ 'title', 'field-77', 'field-78' ] };
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId={ 77 }
+				view={ view }
+				onChangeView={ onChangeView }
+				fields={ [
+					{ id: 'title', label: 'Title' },
+					{ id: 'field-77', label: 'Score' },
+					{ id: 'field-78', label: 'Notes' },
+					{ id: 'created', label: 'Created' },
+				] }
+			/>
+		);
+
+		// On screen, left is later in the order.
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Move left' } )
+		);
+		expect( onChangeView ).toHaveBeenLastCalledWith( {
+			...view,
+			fields: [ 'title', 'field-78', 'field-77' ],
+		} );
+
+		const [ insertLeft ] = screen.getAllByRole( 'button', {
+			name: 'Created',
+		} );
+		fireEvent.click( insertLeft );
 		expect( onChangeView ).toHaveBeenLastCalledWith( {
 			...view,
 			fields: [ 'title', 'field-77', 'created', 'field-78' ],
