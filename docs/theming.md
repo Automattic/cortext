@@ -75,11 +75,12 @@ dark", and `versionsDefault` names the side's own form ("Mocha").
 and a moon. Palettes of your own, made for one side, are always listed
 with only theirs, and using one turns Mix on.
 
-Nothing previews on hover: picking applies at once. While the keyboard
-is on the controls of a side, a version or a sun or moon, the app shows
-that side, so tabbing through them shows what each one changes
-(`peek.js`); the preview bar's light and dark switch shows the other side
-too. Leaving goes back to the side the mode shows.
+Nothing previews on hover: picking applies at once. While you use the
+controls of a side, a version or a sun or moon, pressing one or reaching
+it with the keyboard, the app shows that side, so picking a dark palette
+while the app is light shows it and tabbing through them shows what each
+one changes (`peek.js`); the preview bar's light and dark switch shows the
+other side too. Leaving goes back to the side the mode shows.
 
 With Mode set to Light or Dark only that side ever shows, so Colors
 leaves out Mix and the other side's versions and palettes of your own,
