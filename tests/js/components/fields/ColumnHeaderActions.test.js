@@ -150,33 +150,56 @@ jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { saveEntityRecord: mockSaveEntityRecord } ),
 } ) );
 
-jest.mock( '../../../../src/lock-unlock', () => {
-	const { createElement, forwardRef } = require( '@wordpress/element' );
-	const Menu = ( { children } ) => createElement( 'div', null, children );
-	Menu.Group = ( { children } ) => createElement( 'div', null, children );
-	Menu.Item = forwardRef( ( { children, onClick }, ref ) =>
-		createElement( 'button', { ref, onClick }, children )
+jest.mock( '@wordpress/ui', () => {
+	const {
+		createContext,
+		createElement,
+		forwardRef,
+		useContext,
+	} = require( '@wordpress/element' );
+	const RadioGroupContext = createContext( {} );
+	const passThrough = ( { children } ) =>
+		createElement( 'div', null, children );
+	const Item = forwardRef( ( { children, disabled, onClick }, ref ) =>
+		createElement( 'button', { ref, disabled, onClick }, children )
 	);
-	Menu.Item.displayName = 'MenuItem';
-	Menu.ItemLabel = ( { children } ) =>
-		createElement( 'span', null, children );
-	Menu.Popover = ( { children } ) => createElement( 'div', null, children );
-	Menu.RadioItem = ( { checked, children, onChange } ) =>
+	Item.displayName = 'MenuItem';
+	const RadioGroup = ( { children, onValueChange, value } ) =>
 		createElement(
+			RadioGroupContext.Provider,
+			{ value: { onValueChange, value } },
+			children
+		);
+	const RadioItem = ( { children, value } ) => {
+		const group = useContext( RadioGroupContext );
+		return createElement(
 			'button',
 			{
-				'aria-checked': checked ? 'true' : 'false',
-				onClick: onChange,
+				'aria-checked': group.value === value ? 'true' : 'false',
+				onClick: () => group.onValueChange?.( value ),
 				role: 'menuitemradio',
 			},
 			children
 		);
-	Menu.Separator = () => createElement( 'hr' );
-	Menu.TriggerButton = ( { children } ) =>
-		createElement( 'button', null, children );
+	};
 
 	return {
-		unlock: () => ( { Menu } ),
+		Menu: {
+			Root: passThrough,
+			Trigger: ( { children } ) =>
+				createElement( 'button', null, children ),
+			Popup: forwardRef( ( { children }, ref ) =>
+				createElement( 'div', { ref }, children )
+			),
+			Group: passThrough,
+			Item,
+			ItemLabel: ( { children } ) =>
+				createElement( 'span', null, children ),
+			PrefixIcon: () => null,
+			RadioGroup,
+			RadioItem,
+			Separator: () => createElement( 'hr' ),
+		},
 	};
 } );
 
