@@ -1168,9 +1168,11 @@ tr:has(.cortext-title-cell--is-opening)
 	justify-content: flex-start;
 }
 
+// The search fills the room between the view tabs and the view controls,
+// so it sits against the controls rather than in the middle.
 .cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > .dataviews__search {
 	order: 10;
-	margin-inline-start: auto;
+	justify-content: flex-end;
 }
 
 .cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > :not(.dataviews__search, .cortext-collection-view-toolbar) {
