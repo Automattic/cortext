@@ -592,10 +592,6 @@
 		border-radius: 4px;
 		box-sizing: border-box;
 
-		&:hover {
-			background: var(--cortext-row-detail-hover-surface);
-		}
-
 		&.is-dragging {
 			opacity: 0;
 		}
@@ -622,6 +618,19 @@
 			height: 16px;
 			margin-top: 7px;
 		}
+	}
+
+	// Only the part under the pointer lights up, the name or the value, so
+	// it's clear what a click there acts on: the property, or its data.
+	// What can't be edited doesn't light up at all.
+	&__property--editable &__property-label,
+	&__property--editable &__property-value {
+		border-radius: 4px;
+	}
+
+	&__property--editable &__property-label:hover,
+	&__property--editable &__property-value:hover {
+		background: var(--cortext-row-detail-hover-surface);
 	}
 
 	&__property-label {
