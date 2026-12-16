@@ -11,7 +11,7 @@ let mockDocumentRecord = null;
 // Hooks hand back stable values, as the real ones do, so effects keyed on
 // them don't re-run on every render.
 const mockNavigate = jest.fn();
-const mockPages = { records: [], isResolving: false };
+const mockPages = { records: [], isResolving: false, hasResolved: true };
 const mockCoreDispatch = { invalidateResolution: jest.fn() };
 const mockRecents = { touchRecent: jest.fn() };
 const mockHome = { home: null, isResolving: false };
@@ -107,6 +107,7 @@ jest.mock(
 );
 jest.mock( '../../../src/components/CortextSnackbars', () => () => null );
 jest.mock( '../../../src/components/ExperimentsPane', () => () => null );
+jest.mock( '../../../src/components/UsageStatsPane', () => () => null );
 jest.mock( '../../../src/components/ImportPane', () => () => null );
 const mockLifecycleView = jest.fn( () => null );
 jest.mock(
@@ -127,7 +128,11 @@ function lastLifecycleViewActive( name ) {
 	);
 	return calls[ calls.length - 1 ][ 0 ].isActive;
 }
-jest.mock( '../../../src/router/EmptyState', () => () => null );
+const mockEmptyStateProps = jest.fn();
+jest.mock( '../../../src/router/EmptyState', () => ( props ) => {
+	mockEmptyStateProps( props );
+	return null;
+} );
 
 const resolved = ( id ) => ( {
 	entity: { id },
@@ -143,6 +148,7 @@ describe( 'EntityRoute', () => {
 
 	beforeEach( () => {
 		mockSplat = '';
+		mockPages.hasResolved = true;
 		mockSearch = {};
 		mockTemplateRecord = { record: null, hasResolved: false };
 		mockDocumentRecord = null;
@@ -176,6 +182,22 @@ describe( 'EntityRoute', () => {
 
 	afterEach( () => {
 		delete document.startViewTransition;
+	} );
+
+	it( 'says nothing about the workspace before the documents list has loaded', () => {
+		mockPages.hasResolved = false;
+		const { rerender } = render( <EntityRoute /> );
+		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith( {
+			isWorkspaceEmpty: false,
+			isFindingHome: true,
+		} );
+
+		mockPages.hasResolved = true;
+		rerender( <EntityRoute /> );
+		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith( {
+			isWorkspaceEmpty: true,
+			isFindingHome: false,
+		} );
 	} );
 
 	it( 'opens a template in the canvas at its own address, out of Recents', async () => {

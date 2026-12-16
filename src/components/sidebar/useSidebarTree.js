@@ -248,6 +248,9 @@ function collectDescendantIds( parentId, branches ) {
 	return descendants;
 }
 
+// The page preloads the first page of the root and open branches, and the
+// open documents, from Screen::preload_paths(): change the query there too,
+// or the sidebar waits for it again.
 export function buildSidebarTreeBranchPath( parentId, page = 1 ) {
 	return addQueryArgs( DOCUMENTS_PATH, {
 		context: 'edit',
@@ -440,28 +443,29 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 
 		const promise = fetchBranchPage( key, page )
 			.then( ( result ) => {
-				let nextBranch;
-				setBranches( ( previous ) => {
-					const previousBranch = previous.get( key ) ?? EMPTY_BRANCH;
-					nextBranch = {
-						records: append
-							? mergeRecords(
-									previousBranch.records,
-									result.records
-							  )
-							: result.records,
-						page,
-						total: result.total,
-						totalPages: result.totalPages,
-						isLoading: false,
-						hasResolved: true,
-						error: null,
-					};
-					const next = new Map( previous );
-					next.set( key, nextBranch );
-					branchesRef.current = next;
-					return next;
-				} );
+				const previousBranch =
+					branchesRef.current.get( key ) ?? EMPTY_BRANCH;
+				const nextBranch = {
+					records: append
+						? mergeRecords( previousBranch.records, result.records )
+						: result.records,
+					page,
+					total: result.total,
+					totalPages: result.totalPages,
+					isLoading: false,
+					hasResolved: true,
+					error: null,
+				};
+				// The ref takes the branch now, not when React gets to the
+				// update: what runs next (reopening saved branches, say)
+				// reads it, and would ask for it again.
+				branchesRef.current = new Map( branchesRef.current ).set(
+					key,
+					nextBranch
+				);
+				setBranches( ( previous ) =>
+					new Map( previous ).set( key, nextBranch )
+				);
 				return nextBranch;
 			} )
 			.catch( ( error ) => {
@@ -600,6 +604,10 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		[ loadBranch, setExpanded ]
 	);
 
+	// Branches reopened together share ancestors. While they reopen, each
+	// record is asked for once, so the page's preload of it answers every
+	// branch that needs it; afterwards records are asked for fresh again.
+	const restoringRecordsRef = useRef( null );
 	const fetchRecord = useCallback( async ( id ) => {
 		const normalized = normalizeId( id );
 		if ( normalized < 1 ) {
@@ -609,13 +617,15 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		if ( loaded ) {
 			return loaded;
 		}
-		try {
-			return await apiFetch( {
-				path: buildSidebarTreeRecordPath( normalized ),
-			} );
-		} catch {
-			return null;
+		const restoring = restoringRecordsRef.current;
+		if ( restoring?.has( normalized ) ) {
+			return restoring.get( normalized );
 		}
+		const request = apiFetch( {
+			path: buildSidebarTreeRecordPath( normalized ),
+		} ).catch( () => null );
+		restoring?.set( normalized, request );
+		return request;
 	}, [] );
 
 	const loadBranchUntilContains = useCallback(
@@ -695,11 +705,22 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		loadBranch( ROOT_PARENT_ID );
 	}, [ loadBranch ] );
 
+	// Read once the open branches are back, so the first reveal finds the
+	// open document there instead of asking for it.
+	const selectedTargetRef = useRef( null );
+	selectedTargetRef.current = selectedId ?? selectedCollectionId ?? null;
 	useEffect( () => {
 		let cancelled = false;
+		const restoringRecords = new Map();
+		restoringRecordsRef.current = restoringRecords;
 		setIsResolvingPreferences( true );
-		apiFetch( { path: SIDEBAR_TREE_PREFERENCES_PATH } )
-			.then( ( response ) => {
+		// After the root branch, so reopening finds the top-level records
+		// there instead of asking for each again.
+		Promise.all( [
+			apiFetch( { path: SIDEBAR_TREE_PREFERENCES_PATH } ),
+			loadBranch( ROOT_PARENT_ID ),
+		] )
+			.then( ( [ response ] ) => {
 				if ( cancelled ) {
 					return;
 				}
@@ -707,14 +728,27 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				const restored = new Set( ids );
 				expandedIdsRef.current = restored;
 				setExpandedIds( restored );
-				ids.forEach( ( id ) => {
-					revealRecordPath( id, { persist: false } ).then( () =>
-						loadBranch( id )
-					);
+				// Still resolving until the open branches, and then the way
+				// down to the open document, are back too, so the sidebar
+				// can show the tree whole instead of growing.
+				return Promise.allSettled(
+					ids.map( ( id ) =>
+						revealRecordPath( id, { persist: false } ).then( () =>
+							loadBranch( id )
+						)
+					)
+				).then( () => {
+					const targetId = selectedTargetRef.current;
+					return targetId === null || cancelled
+						? undefined
+						: revealRecordPath( targetId, { persist: true } );
 				} );
 			} )
 			.catch( () => {} )
 			.finally( () => {
+				if ( restoringRecordsRef.current === restoringRecords ) {
+					restoringRecordsRef.current = null;
+				}
 				if ( ! cancelled ) {
 					setIsResolvingPreferences( false );
 				}
@@ -726,11 +760,17 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 
 	useEffect( () => {
 		const targetId = selectedId ?? selectedCollectionId ?? null;
-		if ( targetId === null ) {
+		// The restore above reveals the document open on load.
+		if ( targetId === null || isResolvingPreferences ) {
 			return;
 		}
 		revealRecordPath( targetId, { persist: true } );
-	}, [ selectedId, selectedCollectionId, revealRecordPath ] );
+	}, [
+		selectedId,
+		selectedCollectionId,
+		isResolvingPreferences,
+		revealRecordPath,
+	] );
 
 	useEffect( () => {
 		const handleTreeChange = ( event ) => {

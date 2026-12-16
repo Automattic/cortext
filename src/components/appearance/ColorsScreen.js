@@ -47,6 +47,15 @@ export function accentName( palette ) {
 		: '';
 }
 
+// What a row says for a light and a dark palette: "Cortext · Cyan", the
+// family and its accent when it has a name, or "Mixed" for two families.
+export function colorsLabel( light, dark ) {
+	const isFamily = light && dark && light.pair === ( dark.base ?? dark.id );
+	return isFamily
+		? [ light.family, accentName( light ) ].filter( Boolean ).join( ' · ' )
+		: __( 'Mixed', 'cortext' );
+}
+
 // A palette at a glance, for lists: each side's surface with a band of its
 // sidebar and a dot of its accent, light then dark for a family.
 function ListSwatch( { sides } ) {
@@ -381,8 +390,11 @@ function MixRow( {
 // Colors, on one screen: what's in use, each side's version, the accent
 // when both sides share a family, and every palette. A palette sets light
 // and dark at once; "Mix light and dark" picks each side apart, which
-// palettes of your own, made for one side, need.
+// palettes of your own, made for one side, need. For readers, the colors
+// published documents use, from the built-in palettes only, with no way to
+// make one.
 export default function ColorsScreen( {
+	forReaders = false,
 	palettes,
 	lightPalette,
 	darkPalette,
@@ -445,7 +457,9 @@ export default function ColorsScreen( {
 			  );
 	}
 	let now = '';
-	if ( fixed === 'light' ) {
+	if ( forReaders ) {
+		now = __( 'Each reader’s device picks light or dark.', 'cortext' );
+	} else if ( fixed === 'light' ) {
 		now = __(
 			'Only light shows now; set Mode to System or Dark to change dark too.',
 			'cortext'
@@ -663,19 +677,21 @@ export default function ColorsScreen( {
 						__nextHasNoMarginBottom
 					/>
 				) }
-				<Group title={ __( 'Yours', 'cortext' ) }>
-					<Item className="cortext-appearance__new-row">
-						<Button
-							variant="tertiary"
-							icon={ plus }
-							onClick={ onNew }
-							__next40pxDefaultSize
-						>
-							{ __( 'New palette', 'cortext' ) }
-						</Button>
-					</Item>
-					{ found.yours.map( ownRow ) }
-				</Group>
+				{ forReaders ? null : (
+					<Group title={ __( 'Yours', 'cortext' ) }>
+						<Item className="cortext-appearance__new-row">
+							<Button
+								variant="tertiary"
+								icon={ plus }
+								onClick={ onNew }
+								__next40pxDefaultSize
+							>
+								{ __( 'New palette', 'cortext' ) }
+							</Button>
+						</Item>
+						{ found.yours.map( ownRow ) }
+					</Group>
+				) }
 				{ count ? (
 					GROUPS()
 						.filter( ( [ group ] ) => group !== 'yours' )

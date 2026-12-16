@@ -147,6 +147,13 @@
 		color: var(--cortext-menu-highlight-text);
 	}
 
+	// WordPress paints the current item's category in white, for its own
+	// solid highlight; on a tint it vanishes. It takes the highlight's text,
+	// softened, whatever the interface draws the highlight with.
+	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) .commands-command-menu__item-category {
+		color: color-mix(in srgb, var(--cortext-menu-highlight-text) 70%, transparent);
+	}
+
 	// Buttons, fields and selects take the interface's height: Cortext's
 	// match its sidebar's rows, WordPress keeps wp-admin's 40px. Icon-only
 	// buttons, color swatches and the inserter's block tiles keep their own
@@ -201,11 +208,22 @@
 		}
 	}
 
+	// DataViews selects rows with the newer checkbox of `@wordpress/ui`,
+	// whose corners stop at 2px whatever the corner preset. It takes the
+	// interface's shape too.
+	span[role="checkbox"]:is([data-checked], [data-unchecked], [data-indeterminate]) {
+		border-radius: var(--cortext-checkbox-radius, 2px);
+
+		&:not(:focus) {
+			box-shadow: var(--cortext-checkbox-shadow, none);
+		}
+	}
+
 	// WordPress draws a checkbox's check, a toggle's knob and a radio's dot
 	// in white, which a light accent, as dark palettes have, washes out.
 	// They take the ink the palette sets to read on its accent instead.
 	.components-checkbox-control:not(:has(:disabled)) svg:is(.components-checkbox-control__checked, .components-checkbox-control__indeterminate) {
-		fill: var(--wp-components-color-accent-inverted);
+		color: var(--wp-components-color-accent-inverted);
 	}
 
 	.components-form-toggle.is-checked:not(.is-disabled) .components-form-toggle__thumb {

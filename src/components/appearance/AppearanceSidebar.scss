@@ -138,46 +138,6 @@
 	}
 }
 
-// A palette at a glance: surface with a strip of sidebar, a line of ink and
-// a dot of accent.
-.cortext-palette-swatches {
-
-	&__sidebar {
-		position: absolute;
-		inset-block: 0;
-		inset-inline-start: 0;
-		width: 9px;
-		background: var(--swatch-sidebar);
-	}
-
-	&__ink {
-		position: absolute;
-		inset-block-start: 6px;
-		inset-inline: 12px 4px;
-		height: 3px;
-		border-radius: 2px;
-		background: var(--swatch-ink);
-	}
-
-	&__accent {
-		position: absolute;
-		inset-block-end: 4px;
-		inset-inline-start: 12px;
-		width: 10px;
-		height: 5px;
-		border-radius: 3px;
-		background: var(--swatch-accent);
-	}
-
-	position: relative;
-	flex: 0 0 32px;
-	height: 22px;
-	overflow: hidden;
-	border-radius: 4px;
-	background: var(--swatch-surface);
-	box-shadow: inset 0 0 0 1px var(--cortext-chrome-border);
-}
-
 // The Appearance view in the sidebar: sections 24px apart, 8px inside.
 .cortext-appearance {
 	display: flex;
@@ -366,23 +326,38 @@
 	// A palette in use opens its accent and its versions under its name.
 	// The accents are WordPress's palette at 24px, so seven fit a line;
 	// palettes with more take two.
+	// Groups sit twice as far apart as a label from its control, so each
+	// reads as one. The last one keeps the card's own margin.
 	&__family-accent {
-		padding: 0 $grid-unit-10 $grid-unit-10;
+		padding: 0 $grid-unit-10 $grid-unit-20;
 
 		@include swatches.small-swatches;
+
+		// Seven at 24px fill the card's width with 6px between them.
+		.components-circular-option-picker__swatches {
+			gap: 6px;
+		}
 	}
 
 	// Its versions: one control per side, its label after the side's sun or
 	// moon.
+	// The stack it's drawn with fills the row, so its padding has to stay
+	// inside that width or it sticks out of the card.
 	&__variants {
-		padding: 0 $grid-unit-10 $grid-unit-10;
+		box-sizing: border-box;
+		padding: 0 $grid-unit-10 $grid-unit-20;
+	}
+
+	&__family-accent:last-child,
+	&__variants:last-child {
+		padding-bottom: $grid-unit-10;
 	}
 
 	&__variant-label {
 		display: flex;
 		align-items: center;
 		gap: $grid-unit-05;
-		margin-bottom: $grid-unit-05;
+		margin-bottom: $grid-unit-10;
 		color: var(--cortext-text-strong);
 		font-size: 12px;
 		font-weight: 600;
@@ -622,18 +597,6 @@
 		fill: currentcolor;
 	}
 
-	// The overview: two groups, yours and the site's.
-	&__group {
-		display: flex;
-		flex-direction: column;
-		gap: $grid-unit-10;
-
-		&--site {
-			padding-top: $grid-unit-20;
-			border-top: $border-width solid var(--cortext-chrome-border);
-		}
-	}
-
 	// Rows that open a screen: `Item`s, as in Global Styles.
 	&__summary.components-item {
 		color: var(--cortext-text-strong);
@@ -676,21 +639,52 @@
 		}
 	}
 
-	// The site's theme, as it presents itself, for "Like your site".
+	// The tiles for how published documents look: the Cortext look, light
+	// and dark side by side, and the site's theme as it presents itself.
+	// Each fills a tile and takes its ring as a thumbnail does.
+	&__pair-thumbnail,
 	&__theme-shot {
-		display: block;
+		box-sizing: border-box;
+		display: grid;
+		grid-template-columns: 1fr 1fr;
 		width: 100%;
-		max-width: 200px;
-		margin-inline-start: $grid-unit-30;
-		border-radius: $radius-small;
+		aspect-ratio: 16 / 10;
+		overflow: hidden;
+		border-radius: 5px;
+		background: var(--cortext-canvas-surface);
 		box-shadow: 0 0 0 $border-width var(--cortext-chrome-border);
+		object-fit: cover;
+		object-position: top;
 	}
 
-	&__published-palettes {
+	&__pair-thumbnail .cortext-thumbnail {
+		height: 100%;
+		aspect-ratio: auto;
+		border-radius: 0;
+	}
+
+	// The pair takes the ring, not each side.
+	&__tile &__pair-thumbnail .cortext-thumbnail {
+		box-shadow: none;
+	}
+
+	// What readers see, for people who can't change it: the picture an
+	// admin picks from, larger, named under it.
+	&__readers-card {
 		display: flex;
 		flex-direction: column;
-		gap: $grid-unit-15;
-		padding-inline-start: $grid-unit-30;
+		gap: $grid-unit-10;
+		margin: 0;
+
+		figcaption {
+			color: var(--cortext-text-strong);
+			font-weight: 600;
+		}
+	}
+
+	&__tile.is-selected &__pair-thumbnail,
+	&__tile.is-selected &__theme-shot {
+		box-shadow: 0 0 0 2px var(--cortext-sidebar-surface), 0 0 0 4px var(--cortext-text-strong);
 	}
 }
 
@@ -744,56 +738,186 @@
 	}
 }
 
-// The main area's preview bar and sample page while Appearance is open.
-// The preview bar has a set height, which the sample document, beside it
-// in the canvas, starts under.
+// The main area's preview while Appearance is open: a bar over the page,
+// which sits in a frame under it, so it reads as a preview and not as the
+// page you work on. The sample document and the theme notice cover the
+// page inside the same frame.
 .cortext-shell__canvas {
-	--cortext-preview-bar-height: 56px;
+	--cortext-preview-bar-height: 52px;
+	--cortext-preview-inset: #{$grid-unit-20};
+	--cortext-preview-radius: 10px;
+}
+
+.cortext-shell__canvas:has(.cortext-appearance-preview) {
+	background: var(--cortext-sidebar-surface);
+
+	> .cortext-topbar,
+	> .cortext-workspace {
+		margin-inline: var(--cortext-preview-inset);
+		border-inline: $border-width solid var(--cortext-chrome-border);
+	}
+
+	> .cortext-topbar {
+		margin-top: $grid-unit-15;
+		border-top: $border-width solid var(--cortext-chrome-border);
+		border-radius: var(--cortext-preview-radius) var(--cortext-preview-radius) 0 0;
+	}
 }
 
 .cortext-appearance-preview {
-	display: flex;
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
 	flex: 0 0 auto;
 	align-items: center;
 	gap: $grid-unit-15;
 	box-sizing: border-box;
 	height: var(--cortext-preview-bar-height);
-	padding: 0 $grid-unit-20;
-	border-bottom: $border-width solid var(--cortext-chrome-border);
+	padding: 0 var(--cortext-preview-inset);
 	background: var(--cortext-sidebar-surface);
 	color: var(--cortext-text);
 
-	&__label {
-		color: var(--cortext-text-muted);
-		font-size: 12px;
-		font-weight: 500;
-		text-transform: uppercase;
+	&__start,
+	&__end {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-width: 0;
+	}
+
+	&__end {
+		justify-content: flex-end;
 	}
 
 	.components-toggle-group-control {
 		width: auto;
-		min-width: 320px;
 	}
 
-	&__note {
-		display: flex;
+	.components-toggle-group-control button {
+		white-space: nowrap;
+	}
+
+	&__scheme {
+		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		margin-inline-start: auto;
-		color: var(--cortext-text-muted);
-		font-size: 12px;
+	}
 
-		svg {
-			fill: currentcolor;
+	// Whose view it is: a quiet pill for yours, the accent for readers', so
+	// the switch to their view can't go unnoticed.
+	&__who {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		box-sizing: border-box;
+		height: 30px;
+		margin: 0;
+		padding: 0 $grid-unit-15 0 $grid-unit-10;
+		border: $border-width solid var(--cortext-chrome-border);
+		border-radius: 999px;
+		background: var(--cortext-canvas-surface);
+		font-size: 12.5px;
+		white-space: nowrap;
+
+		strong {
+			font-weight: 600;
+		}
+
+		> span[aria-hidden] {
+			color: var(--cortext-text-muted);
 		}
 	}
 
-	&__sample {
+	&__dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--cortext-text-muted);
+	}
+
+	&.is-for-readers &__who {
+		border-color: var(--cortext-accent);
+		background: var(--cortext-accent);
+		color: var(--cortext-accent-contrast);
+
+		> span[aria-hidden] {
+			color: inherit;
+			opacity: 0.7;
+		}
+	}
+
+	&.is-for-readers &__dot {
+		background: currentcolor;
+	}
+
+	svg {
+		fill: currentcolor;
+	}
+
+	&__stage {
 		position: absolute;
-		inset: var(--cortext-preview-bar-height) 0 0;
+		inset: calc(var(--cortext-preview-bar-height) + #{$grid-unit-15}) var(--cortext-preview-inset) 0;
 		z-index: 2;
 		overflow-y: auto;
+		border: $border-width solid var(--cortext-chrome-border);
+		border-bottom: 0;
+		border-radius: var(--cortext-preview-radius) var(--cortext-preview-radius) 0 0;
 		background: var(--cortext-canvas-surface);
+	}
+
+	&__site {
+		display: block;
+		width: 100%;
+		height: 100%;
+		border: 0;
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+
+		&.is-ready {
+			background: #fff;
+			opacity: 1;
+			transition: opacity 150ms ease-out;
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+
+			&.is-ready {
+				transition: none;
+			}
+		}
+	}
+
+	&__loading {
+		position: absolute;
+		inset: 50% auto auto 50%;
+		margin: 0;
+		transform: translate(-50%, -50%);
+	}
+
+	&__theme {
+		max-width: 440px;
+		margin: 12vh auto 0;
+		padding: 0 $grid-unit-30;
+		text-align: center;
+
+		img {
+			display: block;
+			width: 100%;
+			margin-bottom: $grid-unit-30;
+			border: $border-width solid var(--cortext-chrome-border);
+			border-radius: var(--cortext-preview-radius);
+		}
+
+		h2 {
+			margin: 0 0 $grid-unit-10;
+			color: var(--cortext-text-strong);
+			font-size: 16px;
+		}
+
+		p {
+			margin: 0 0 $grid-unit-20;
+			color: var(--cortext-text-muted);
+		}
 	}
 }
 
@@ -827,41 +951,6 @@
 			text-transform: uppercase;
 		}
 	}
-}
-
-// A palette select: the label above the swatch and the field.
-.cortext-palette-select {
-	display: flex;
-	flex-direction: column;
-	gap: $grid-unit-05;
-
-	&__label {
-		color: var(--cortext-text-strong);
-		font-size: 12px;
-		font-weight: 600;
-	}
-
-	&__field {
-		display: flex;
-		align-items: center;
-		gap: $grid-unit-10;
-
-		.components-custom-select-control {
-			flex: 1;
-			min-width: 0;
-		}
-	}
-}
-
-// Each option of a palette select carries its swatch.
-.cortext-palette-option::before {
-	content: "";
-	flex: 0 0 20px;
-	height: 14px;
-	margin-inline-end: $grid-unit-10;
-	border-radius: 3px;
-	background: linear-gradient(90deg, var(--swatch-sidebar) 0 30%, var(--swatch-surface) 30% 75%, var(--swatch-accent) 75%);
-	box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
 }
 
 // Focus moved for a click: no ring until a key is pressed.

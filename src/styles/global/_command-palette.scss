@@ -127,3 +127,47 @@ $palette-preview-height: min(560px, 70vh - 48px);
 	line-height: 1.5;
 	margin: 0;
 }
+
+.cortext-command-palette__preview-properties.cortext-row-detail {
+	background: transparent;
+	display: flex;
+	flex-direction: column;
+	margin-top: $grid-unit-15;
+	// The size of the block previews around them.
+	zoom: 0.85;
+
+	// The rows leave room for editing, and nothing is edited here. Every
+	// row takes the same height, so rows with and without chips keep one
+	// rhythm.
+	.cortext-row-detail__property {
+		align-items: center;
+		min-height: 32px;
+		padding-block: 0;
+	}
+
+	.cortext-row-detail__property-label {
+		min-height: 0;
+	}
+
+	.cortext-row-detail__readonly {
+		min-height: 0;
+		padding-block: 1px;
+	}
+}
+
+// Tables render in the app's document at full size; shrink them to about
+// the scale of the block previews around them.
+.cortext-command-palette__preview-table {
+	margin-block: $grid-unit-10;
+	zoom: 0.85;
+
+	.dataviews-wrapper {
+		overflow: hidden;
+	}
+}
+
+.cortext-command-palette__preview-table-title {
+	font-size: 14px;
+	font-weight: 600;
+	margin-bottom: $grid-unit-05;
+}

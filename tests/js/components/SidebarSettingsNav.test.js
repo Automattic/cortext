@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 let mockRouteUri = 'settings/import';
 let mockCanManageSettings = true;
+let mockCanChangeUsageStats = true;
 let mockPublicWebAffordances = true;
 const mockNavigate = jest.fn();
 
@@ -34,6 +35,7 @@ jest.mock( '@wordpress/i18n', () => ( {
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
+	chartBar: 'chart-bar',
 	chevronLeft: 'chevron-left',
 	chevronRight: 'chevron-right',
 	globe: 'globe',
@@ -42,6 +44,7 @@ jest.mock( '@wordpress/icons', () => ( {
 } ) );
 
 jest.mock( '../../../src/settings', () => ( {
+	canChangeUsageStats: () => mockCanChangeUsageStats,
 	canManageCortextSettings: () => mockCanManageSettings,
 	isPublicWebAffordancesEnabled: () => mockPublicWebAffordances,
 } ) );
@@ -52,6 +55,7 @@ beforeEach( () => {
 	mockNavigate.mockReset();
 	mockRouteUri = 'settings/import';
 	mockCanManageSettings = true;
+	mockCanChangeUsageStats = true;
 	mockPublicWebAffordances = true;
 } );
 
@@ -114,6 +118,28 @@ describe( 'SidebarSettingsNav', () => {
 
 		expect(
 			screen.queryByRole( 'button', { name: 'Experiments' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'only shows Usage statistics when the choice can be changed', () => {
+		const { rerender } = render(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Usage statistics' } )
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'settings/usage-statistics' },
+		} );
+
+		mockCanChangeUsageStats = false;
+		rerender(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Usage statistics' } )
 		).not.toBeInTheDocument();
 	} );
 

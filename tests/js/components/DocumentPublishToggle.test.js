@@ -49,6 +49,11 @@ jest.mock( '../../../src/settings', () => ( {
 	isPublicWebAffordancesEnabled: () => true,
 } ) );
 
+const mockCountFeature = jest.fn();
+jest.mock( '../../../src/usageStats', () => ( {
+	countFeature: ( ...args ) => mockCountFeature( ...args ),
+} ) );
+
 jest.mock( '../../../src/hooks/useCollectionDependentPages', () => ( {
 	__esModule: true,
 	default: () => ( {
@@ -204,6 +209,7 @@ describe( 'DocumentPublishToggle', () => {
 			status: 'publish',
 		} );
 		expect( editorDispatch.savePost ).toHaveBeenCalledTimes( 1 );
+		expect( mockCountFeature ).toHaveBeenCalledWith( 'publish' );
 	} );
 
 	it( 'does not publish any referenced collection when one is archived', async () => {
@@ -291,7 +297,7 @@ describe( 'DocumentPublishToggle', () => {
 		expect( editorDispatch.savePost ).not.toHaveBeenCalled();
 	} );
 
-	it( 'hides publishing for an unpublished row (lives only in its collections)', () => {
+	it( 'offers publishing for a row (lives only in its collections)', () => {
 		record = {
 			id: 7,
 			cortext_defines_trait: false,
@@ -299,40 +305,11 @@ describe( 'DocumentPublishToggle', () => {
 			crtxt_trait: [ 12 ],
 		};
 		editorState.status = 'private';
-
-		const { container } = render( <DocumentPublishToggle postId={ 7 } /> );
-
-		expect( screen.queryByRole( 'button' ) ).toBeNull();
-		expect( container.firstChild ).toBeNull();
-	} );
-
-	it( 'keeps publishing for a page in the tree that carries a trait', () => {
-		record = {
-			id: 7,
-			cortext_defines_trait: false,
-			cortext_in_tree: true,
-			crtxt_trait: [ 12 ],
-		};
-		editorState.status = 'private';
-
-		render( <DocumentPublishToggle postId={ 7 } /> );
-
-		expect( screen.getByRole( 'button' ) ).toBeTruthy();
-	} );
-
-	it( 'keeps the unpublish control for an already-public row', () => {
-		record = {
-			id: 7,
-			cortext_defines_trait: false,
-			cortext_in_tree: false,
-			crtxt_trait: [ 12 ],
-		};
-		editorState.status = 'publish';
 
 		render( <DocumentPublishToggle postId={ 7 } /> );
 
 		expect(
-			screen.getByRole( 'button', { name: 'Unpublish' } )
+			screen.getByRole( 'button', { name: 'Publish' } )
 		).toBeTruthy();
 	} );
 

@@ -134,6 +134,10 @@ td.dataviews-view-table__actions-column,
 .cortext-data-view
 .dataviews-view-table
 tr
+th.dataviews-view-table__actions-column,
+.cortext-data-view
+.dataviews-view-table
+tr
 td.cortext-table-calculations__selection-spacer {
 	box-sizing: border-box;
 	width: 44px;
@@ -588,24 +592,41 @@ tbody > tr > td:not(:first-child) {
 		min-height: 28px;
 		padding: 0 $grid-unit-10;
 		border: $border-width solid transparent;
-		color: var(--cortext-gray-700);
 		font-size: 12px;
 		line-height: 1;
 		box-sizing: border-box;
 		opacity: 0;
 		pointer-events: none;
 
-		&:hover,
-		&:focus-visible {
-			border-color: var(--cortext-gray-300);
-			color: var(--cortext-gray-900);
+		// It shows quietly with its row, its icon and label in the muted
+		// text, and becomes the interface's secondary button under the
+		// pointer: a tint with a fine line in Cortext, the accent's outline
+		// in WordPress, a drawn line in Doodle. Keyboard focus keeps
+		// WordPress's ring. Scoped to the interface and with the class
+		// repeated, it beats the tertiary button styles of WordPress and of
+		// the interfaces.
+		:root[data-cortext-interface] &.components-button.components-button {
+			background: transparent;
+			color: var(--cortext-text-muted);
+
+			&:hover:not(:disabled),
+			&:focus-visible {
+				background: var(--cortext-secondary-surface);
+				color: var(--cortext-secondary-text);
+			}
+
+			&:hover:not(:disabled, :focus-visible) {
+				box-shadow: var(--cortext-secondary-ring);
+			}
+
+			// Closing the row's panel hands focus back here. WordPress rings
+			// any focus; only the keyboard's should show, so a panel closed
+			// with the pointer doesn't leave a ring behind.
+			&:focus:not(:focus-visible) {
+				outline: none;
+			}
 		}
 
-		// The Button ring comes from `:focus`, so a pointer click leaves the
-		// open row outlined. Reserve the ring for keyboard focus.
-		&:focus:not(:focus-visible) {
-			box-shadow: none;
-		}
 	}
 }
 
@@ -724,8 +745,11 @@ tr:has(.cortext-title-cell--is-opening)
 	background-color: color-mix(in srgb, var(--wpds-color-background-interactive-brand-weak-active) var(--cortext-selected-row-strength), var(--cortext-canvas-surface));
 }
 
-.cortext-cell-readonly {
-	color: var(--cortext-gray-700);
+// A table's data reads in the palette's text color, whatever DataViews
+// gives it: titles, numbers and text, values that can't be edited, and
+// linked documents alike. The column headers keep their own.
+.cortext-data-view .dataviews-view-table tbody {
+	color: var(--cortext-text);
 }
 
 .cortext-title-cell .cortext-cell-readonly {
@@ -785,11 +809,17 @@ tr:has(.cortext-title-cell--is-opening)
 	box-sizing: border-box;
 	max-width: 100%;
 	min-width: 0;
-	height: $grid-unit-30;
+	height: max(#{$grid-unit-30}, 1.75em);
 	border-radius: $grid-unit-30;
-	background: var(--cortext-gray-100);
-	color: var(--cortext-gray-900);
-	font-size: $default-font-size;
+	// Tinted with the linked document's collection color over the page,
+	// so it sits as close to the row as a select's chip does; gray where
+	// the page has no Cortext palette, since the variable is then unset.
+	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 22%, var(--cortext-canvas-surface, var(--cortext-gray-100)));
+	// The text of whatever it sits in, a table's row or a document's
+	// properties: a link to another document doesn't read louder than the
+	// values around it.
+	color: inherit;
+	font-size: var(--cortext-data-size, #{$default-font-size});
 	line-height: 1;
 	white-space: nowrap;
 }
@@ -811,15 +841,12 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-ref {
 	gap: $grid-unit-05;
 	text-decoration: none;
-	// Tinted with the linked document's collection color; gray where the
-	// page has no Cortext palette, since the variable is then unset.
-	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 18%, var(--cortext-gray-100));
 
 	&:hover,
 	&:focus {
-		background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-200)) 28%, var(--cortext-gray-200));
+		background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-200)) 32%, var(--cortext-canvas-surface, var(--cortext-gray-200)));
 		box-shadow: none;
-		color: var(--cortext-gray-900);
+		color: var(--cortext-text-strong, var(--cortext-gray-900));
 		outline: 0;
 		text-decoration: none;
 	}

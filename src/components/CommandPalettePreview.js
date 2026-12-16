@@ -16,6 +16,14 @@ import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { collectionHint, documentTitle, listIconForRecord } from '../documents';
+import { FETCH_DELAY_MS, preloadPreviewRows } from '../hooks/usePreviewRows';
+import {
+	PreviewProperties,
+	PreviewTable,
+	blockView,
+	previewPropertiesArgs,
+	previewTableArgs,
+} from './CommandPalettePreviewData';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -34,6 +42,11 @@ const PREVIEW_ICON_SIZE = 24;
 const PREVIEW_VIEWPORT_WIDTH = 640;
 // Show only enough blocks to identify the document.
 const MAX_PREVIEW_BLOCKS = 40;
+// The pane shows little more than this, and every stretch of text is an
+// iframe of its own.
+const MAX_PREVIEW_TABLES = 2;
+const MAX_PREVIEW_SEGMENTS = 3;
+const DATA_VIEW_BLOCK = 'cortext/data-view';
 const SKELETON_DELAY_MS = 120;
 const SKELETON_LINE_WIDTHS = [ '92%', '84%', '96%', '61%', '88%', '73%' ];
 const EMPTY_BLOCKS = [];
@@ -46,15 +59,16 @@ const PREVIEW_RECORD_QUERY = {
 // The search and recents endpoints list documents in these statuses.
 const PREFETCH_STATUSES = [ 'draft', 'private', 'publish' ];
 const PREFETCH_IDLE_TIMEOUT_MS = 500;
+// How long the highlight stays on a result before the next one's rows are
+// asked for, so arrowing quickly past results asks for nothing.
+const PRELOAD_SETTLE_MS = 300;
 
-// The preview header replaces these blocks. Exclude the data view to avoid
-// mounting the collection UI.
+// The preview header and its properties list replace these blocks.
 const EXCLUDED_PREVIEW_BLOCKS = [
 	'core/post-title',
 	'cortext/document-cover',
 	'cortext/document-icon',
 	'cortext/document-properties',
-	'cortext/data-view',
 ];
 
 let editorModulePromise = null;
@@ -101,22 +115,140 @@ function useEditorModule() {
 
 /**
  * Removes blocks that should not appear in the preview, including nested
- * blocks.
+ * blocks. A table nested in another block goes too: only tables at the top
+ * show, as their own stretch of the preview.
  *
  * @param {Object[]} blocks Parsed blocks.
+ * @param {boolean}  nested Whether these blocks sit inside another block.
  * @return {Object[]} Filtered blocks.
  */
-export function stripPreviewBlocks( blocks ) {
+export function stripPreviewBlocks( blocks, nested = false ) {
 	return blocks
-		.filter( ( block ) => ! EXCLUDED_PREVIEW_BLOCKS.includes( block.name ) )
+		.filter(
+			( block ) =>
+				! EXCLUDED_PREVIEW_BLOCKS.includes( block.name ) &&
+				! ( nested && block.name === DATA_VIEW_BLOCK )
+		)
 		.map( ( block ) =>
 			block.innerBlocks?.length
 				? {
 						...block,
-						innerBlocks: stripPreviewBlocks( block.innerBlocks ),
+						innerBlocks: stripPreviewBlocks(
+							block.innerBlocks,
+							true
+						),
 				  }
 				: block
 		);
+}
+
+/**
+ * Splits the blocks into what the preview shows in turn: stretches of
+ * blocks, and the tables between them.
+ *
+ * @param {Object[]} blocks Filtered top-level blocks.
+ * @return {Object[]} `{ type: 'blocks', blocks }` and
+ *                    `{ type: 'table', collectionId, attributes }` entries.
+ */
+export function previewSegments( blocks ) {
+	const segments = [];
+	let tables = 0;
+	for ( const block of blocks ) {
+		const last = segments[ segments.length - 1 ];
+		if ( block.name === DATA_VIEW_BLOCK ) {
+			const collectionId = Number( block.attributes?.collectionId ) || 0;
+			if ( ! collectionId || tables === MAX_PREVIEW_TABLES ) {
+				continue;
+			}
+			if ( segments.length === MAX_PREVIEW_SEGMENTS ) {
+				break;
+			}
+			tables++;
+			segments.push( {
+				type: 'table',
+				collectionId,
+				attributes: block.attributes,
+			} );
+		} else if ( last?.type === 'blocks' ) {
+			last.blocks.push( block );
+		} else {
+			if ( segments.length === MAX_PREVIEW_SEGMENTS ) {
+				break;
+			}
+			segments.push( { type: 'blocks', blocks: [ block ] } );
+		}
+	}
+	return segments;
+}
+
+/**
+ * The rows a document's preview asks for: its properties, when it is a row,
+ * and the tables the list says it shows. The list counts the first two
+ * top-level tables; a page whose second table falls past the stretches the
+ * preview shows asks for rows it won't show.
+ *
+ * @param {Object} doc Listed document.
+ * @return {Object[]} Rows endpoint arguments.
+ */
+export function previewRowsRequests( doc ) {
+	const requests = [];
+	if ( doc.collection?.id > 0 ) {
+		requests.push( previewPropertiesArgs( doc.collection.id, doc.id ) );
+	}
+	for ( const attributes of doc.tables ?? [] ) {
+		const collectionId = Number( attributes.collectionId );
+		requests.push(
+			previewTableArgs(
+				collectionId,
+				collectionId === doc.id ? null : blockView( attributes )
+			)
+		);
+	}
+	return requests;
+}
+
+/**
+ * Asks for the highlighted document's rows as the highlight lands, without
+ * waiting for its content to say which tables it shows.
+ *
+ * @param {?Object} doc Highlighted document.
+ */
+function usePreloadHighlightedPreview( doc ) {
+	useEffect( () => {
+		if ( ! doc ) {
+			return undefined;
+		}
+		const timer = window.setTimeout(
+			() => previewRowsRequests( doc ).forEach( preloadPreviewRows ),
+			FETCH_DELAY_MS
+		);
+		return () => window.clearTimeout( timer );
+	}, [ doc ] );
+}
+
+/**
+ * Once the highlight settles, asks for the rows of the result after it, so
+ * moving down shows them at once.
+ *
+ * @param {?Object}  doc       Highlighted document.
+ * @param {Object[]} documents Documents the palette lists.
+ */
+function usePreloadNextPreview( doc, documents ) {
+	useEffect( () => {
+		const index = doc
+			? documents.findIndex( ( listed ) => listed.id === doc.id )
+			: -1;
+		const next = index >= 0 ? documents[ index + 1 ] : null;
+		if ( ! next ) {
+			return undefined;
+		}
+
+		const timer = window.setTimeout(
+			() => previewRowsRequests( next ).forEach( preloadPreviewRows ),
+			PRELOAD_SETTLE_MS
+		);
+		return () => window.clearTimeout( timer );
+	}, [ doc, documents ] );
 }
 
 /**
@@ -259,23 +391,41 @@ function PreviewBody( { content, postId, editorModule } ) {
 		() => ( { ...getEditorSettings(), isPreviewMode: true } ),
 		[ getEditorSettings ]
 	);
+	const segments = useMemo( () => previewSegments( blocks ), [ blocks ] );
 
-	if ( blocks.length === 0 ) {
+	if ( segments.length === 0 ) {
 		return null;
 	}
 
 	// Pass the document context through the preview iframe for post-aware
-	// blocks.
+	// blocks. Tables render out here, in the app's own document.
 	return (
 		<ExperimentalBlockEditorProvider
 			value={ EMPTY_BLOCKS }
 			settings={ settings }
 		>
 			<BlockContextProvider value={ { postId, postType: POST_TYPE } }>
-				<BlockPreview
-					blocks={ blocks }
-					viewportWidth={ PREVIEW_VIEWPORT_WIDTH }
-				/>
+				{ segments.map( ( segment, index ) =>
+					segment.type === 'table' ? (
+						<PreviewTable
+							key={ index }
+							collectionId={ segment.collectionId }
+							// A collection's own table keeps its views with
+							// the collection, not in the block.
+							attributes={
+								segment.collectionId === postId
+									? null
+									: segment.attributes
+							}
+						/>
+					) : (
+						<BlockPreview
+							key={ index }
+							blocks={ segment.blocks }
+							viewportWidth={ PREVIEW_VIEWPORT_WIDTH }
+						/>
+					)
+				) }
 			</BlockContextProvider>
 		</ExperimentalBlockEditorProvider>
 	);
@@ -290,6 +440,8 @@ export default function CommandPalettePreview( {
 	const docId = doc?.id ?? 0;
 	const { module: editorModule, error: editorError } = useEditorModule();
 	usePrefetchPreviews( documents );
+	usePreloadHighlightedPreview( doc );
+	usePreloadNextPreview( doc, documents );
 	const contentRef = useStampPreviewFrame();
 	// The shell lists carry only a few fields, so fetch the preview fields when
 	// a document is highlighted. Core-data skips the request when the store
@@ -343,6 +495,13 @@ export default function CommandPalettePreview( {
 					{ hint && <span>{ hint }</span> }
 					{ edited && <span>{ edited }</span> }
 				</div>
+			) }
+			{ /* Asked for alongside the content, not after it. */ }
+			{ doc.collection?.id > 0 && (
+				<PreviewProperties
+					collectionId={ doc.collection.id }
+					rowId={ doc.id }
+				/>
 			) }
 			<div
 				ref={ contentRef }

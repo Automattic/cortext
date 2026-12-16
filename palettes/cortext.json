@@ -14,9 +14,6 @@
 				"line": "#dde0e6",
 				"accent": "#0371e0",
 				"on-accent": "#fff",
-				"selection": "rgba(3, 113, 224, 0.12)",
-				"primary": "#55e6ff",
-				"on-primary": "#0a1530",
 				"danger": "#cc1818"
 			},
 			"spectrum": [
@@ -145,7 +142,6 @@
 				"line": "#3a3e47",
 				"accent": "#5ad9ff",
 				"on-accent": "#0a1530",
-				"selection": "rgba(90, 217, 255, 0.12)",
 				"danger": "#f86368"
 			},
 			"spectrum": [

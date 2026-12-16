@@ -50,7 +50,7 @@ Not yet. Cortext is ready to try, but still early. Use it somewhere low-stakes b
 
 = Does Cortext connect to external services? =
 
-Only when you ask it to. Everyday use stays inside WordPress with no external calls. The exceptions are the optional Notion import and looking up a place on OpenStreetMap; the External services section below covers what each sends and when.
+Only when you ask it to. Everyday use stays inside WordPress with no external calls. The exceptions are the optional Notion import, looking up a place on OpenStreetMap, and anonymous usage statistics, which stay off unless an administrator turns them on; the External services section below covers what each sends and when.
 
 = Where is the source for the built JavaScript and CSS? =
 
@@ -70,7 +70,7 @@ Cortext is in beta and feedback helps. Open an issue at https://github.com/Autom
 
 == External services ==
 
-Cortext runs inside your WordPress install. It reaches two external services, each only when you ask: the optional Notion import, and OpenStreetMap's place search.
+Cortext runs inside your WordPress install. It reaches three external services, each only when you ask: the optional Notion import, OpenStreetMap's place search, and anonymous usage statistics.
 
 The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import, or upload a Notion export file; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress. To match the people in that content to users of your site, the import also reads their email addresses when the integration can see them; people with no account here are kept by name, with their email when Notion shares it. Files and images in the imported content are copied into your media library from wherever Notion keeps them, and icons from Notion's own set are downloaded from Notion. An export file is read on your site; importing one reaches out only for those icons and for files the export links to instead of holding.
 
@@ -79,6 +79,10 @@ Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58a
 Place search finds where a place is for a Place property. It runs only when you type a place in a Place property and press Enter. Your browser then sends the text you typed and your site's language to OpenStreetMap's Nominatim service at nominatim.openstreetmap.org, which returns matching places. Like any request from a browser, it also shows Nominatim your IP address and your site's address. The name and coordinates of the one you pick are saved on your site. Links on places open openstreetmap.org.
 
 OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/policies/nominatim/) and the OpenStreetMap Foundation's Privacy Policy (https://osmfoundation.org/wiki/Privacy_Policy) cover that traffic.
+
+Usage statistics show which parts of Cortext get used. They are off until a site administrator turns them on, from the welcome step of the tour or from Settings, Usage statistics. Once they are on, opening Cortext (once a day), using a feature such as a board view or a template (once a day per feature), finishing a tour step and finishing an import each add 1 to a plain total in WordPress.com's stats service at pixel.wp.com. Each count says only what it counts: the Cortext version, the feature, the tour step, or the import source and whether it worked; the daily counts also say whether they come from the plugin or the desktop app, and once a week, roughly how many documents there are. It carries no ID and none of your content, titles or names. Like any request, it shows the service an IP address: your browser sends the daily count, and your site sends the rest. Defining `CORTEXT_USAGE_SHARING` as `false` in wp-config.php keeps them off and hides the setting. The full list is at https://github.com/Automattic/cortext/blob/main/docs/using-cortext.md#usage-statistics.
+
+WordPress.com's Terms of Service (https://wordpress.com/tos/) and Automattic's Privacy Policy (https://automattic.com/privacy/) cover that traffic.
 
 == Screenshots ==
 

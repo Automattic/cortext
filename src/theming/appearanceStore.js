@@ -10,12 +10,15 @@ import { resolvePalette } from './variants';
 //   'sample' (the sample page) while it's open.
 // - `previewScheme`: 'light' or 'dark' while someone works on that section,
 //   so a dark palette shows even when Cortext is light. Null otherwise.
+// - `pickedScheme`: the side the preview bar's light and dark switch shows,
+//   whatever the mode. Null follows the mode. A side someone works on wins.
 // - `previewPalettes`: palettes shown in place of the saved ones, by
 //   scheme, while someone edits a palette of their own.
 // - `published`: how readers see published documents: `mode` (`site` or
 //   `cortext`), and with the Cortext look its `style`, `light` and `dark`.
 // - `asPublished`: the document shows as readers see it, in the published
-//   style and palettes, while the tool around it stays as it is.
+//   style and palettes, while the tool around it stays as it is. Appearance's
+//   Readers tab turns it on.
 // - `palettes`: every palette someone can pick, their own included.
 // - `paletteCss`: CSS for palettes the page didn't print, by id: fetched
 //   when they show, or made or edited since the page loaded.
@@ -24,6 +27,7 @@ let state = {
 	isOpen: false,
 	previewTarget: 'page',
 	previewScheme: null,
+	pickedScheme: null,
 	previewPalettes: {},
 	published: window.cortextBootstrap?.public ?? { mode: 'site' },
 	asPublished: false,

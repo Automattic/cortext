@@ -65,6 +65,7 @@ use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
+use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -113,8 +114,8 @@ final class Plugin {
 		( new RevisionThrottle() )->register();
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
-		( new DocumentPropertiesBlock() )->register();
 		$property_text = new PropertyText();
+		( new DocumentPropertiesBlock( $property_text ) )->register();
 		( new PropertyBindings( $property_text ) )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
@@ -133,6 +134,7 @@ final class Plugin {
 		( new PaletteController() )->register();
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
+		( new UsageStatsController() )->register();
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();

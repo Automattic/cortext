@@ -49,7 +49,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Mention a document by its link.** Paste a document's address from your browser and pick Mention in the "Paste as" menu, on an empty line or inside text. It becomes a mention, and the document lists yours in its backlinks.
 - **Show a link with its title.** Paste a link to any other page and pick Mention to show it as a chip with the page's title and the site's icon. Click it to open the page in a new tab.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. Pages that can be embedded, like a YouTube video, also offer Embed. You can also insert the "Bookmark" block and paste the link there.
-- **Publish.** Publish a document to show it on your public site. Published documents take Cortext's look by default; a site admin can switch them to the site's WordPress theme in Appearance.
+- **Publish.** Publish a document to show it on your public site. Published documents take Cortext's look by default; a site admin can change that look, or hand them to the site's WordPress theme, on Appearance's Readers tab. A published document in a collection shows its properties under its title, as they look in the editor. Empty and hidden properties are left out.
 
 ## Getting around
 
@@ -89,3 +89,29 @@ The Mac app runs Cortext on its own copy of WordPress, so there's nothing to set
 Cortext stores everything as WordPress posts and post meta. You can inspect it from the normal WordPress admin and export it the usual way. Deactivating Cortext, or deleting the plugin, leaves your content in place.
 
 For the technical shape of the data, contributors can read the [data model notes](architecture/data-model.md).
+
+## Usage statistics
+
+Cortext can count how it gets used, as plain totals in WordPress.com's stats service. Each count adds 1 to a total; it carries no ID, so nothing tells one site from another, and none of your content, titles or names.
+
+- **The desktop app** shares them unless you turn them off.
+- **The WordPress plugin** shares nothing until a site administrator turns them on.
+- **WordPress Playground demos** never share them.
+
+Change it from the welcome step of the tour or from **Settings → Usage statistics**. Only administrators see the setting, and it covers the whole site. Defining `CORTEXT_USAGE_SHARING` as `true` or `false` in `wp-config.php` fixes the choice and hides the setting.
+
+These are all the counts, each split between the desktop app and the plugin where it says so:
+
+| Count | When | Split by |
+|---|---|---|
+| `cortext-first` | The first time Cortext opens with sharing on | Desktop app or plugin |
+| `cortext-active` | The first time Cortext opens each day | Desktop app or plugin |
+| `cortext-week2` | Once, if Cortext opens again 7 to 13 days after the first time | Desktop app or plugin |
+| `cortext-month2` | Once, if Cortext opens again 28 to 34 days after the first time | Desktop app or plugin |
+| `cortext-docs` | The first time Cortext opens each week | How many documents there are: none, 1 to 9, 10 to 99, 100 to 999, or 1000 and more |
+| `cortext-version` | The first time Cortext opens each day | Cortext version |
+| `cortext-tour` | Someone finishes a tour step, or turns the tour off | Step |
+| `cortext-import` | A Notion import finishes | Notion API or export, done or error |
+| `cortext-feature` | The first time each day someone uses a feature | Table, board, grid or list view; a template; adding a trait; a mention or link mention; a property in text; publishing; a new formula or relation property; loading the demo content |
+
+Every count goes through one class, [`UsageStats`](../includes/Runtime/UsageStats.php), which only sends these counters.

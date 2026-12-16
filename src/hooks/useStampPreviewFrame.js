@@ -4,25 +4,35 @@ import { mirrorDesignTokens } from '../components/AppearanceProvider';
 import { followPaletteCss } from '../theming/paletteStyle';
 import useAppearance, { applyAppearance } from './useAppearance';
 
-// Block previews render in an iframe of their own; give it what the canvas
+const NO_DOCUMENTS = [];
+
+// Block previews render in iframes of their own; give them what the canvas
 // iframe gets: the stamp, the design tokens and palettes made this session.
-// Returns a ref for the element the preview's iframe renders in.
+// Returns a ref for the element the previews' iframes render in.
 export default function useStampPreviewFrame() {
 	const {
 		canvas: { palette, scheme, style, interface: shell },
 	} = useAppearance();
 	const [ container, setContainer ] = useState( null );
-	const [ frameDocument, setFrameDocument ] = useState( null );
+	const [ frameDocuments, setFrameDocuments ] = useState( NO_DOCUMENTS );
 
 	useEffect( () => {
 		if ( ! container ) {
 			return undefined;
 		}
+		let current = NO_DOCUMENTS;
 		const find = () => {
-			const frame = container.querySelector( 'iframe' );
-			const doc = frame?.contentDocument;
-			if ( doc?.documentElement && doc.head ) {
-				setFrameDocument( doc );
+			const found = Array.from(
+				container.querySelectorAll( 'iframe' ),
+				( frame ) => frame.contentDocument
+			).filter( ( doc ) => doc?.documentElement && doc.head );
+			// Most changes in the pane are inside the documents already found.
+			if (
+				found.length !== current.length ||
+				found.some( ( doc, index ) => doc !== current[ index ] )
+			) {
+				current = found;
+				setFrameDocuments( found );
 			}
 		};
 		find();
@@ -36,27 +46,23 @@ export default function useStampPreviewFrame() {
 	}, [ container ] );
 
 	useEffect( () => {
-		if ( ! frameDocument ) {
-			return undefined;
-		}
-		const stopMirroring = mirrorDesignTokens( document, frameDocument );
-		const stopFollowing = followPaletteCss( frameDocument );
-		return () => {
-			stopMirroring();
-			stopFollowing();
-		};
-	}, [ frameDocument ] );
+		const stops = frameDocuments.flatMap( ( frameDocument ) => [
+			mirrorDesignTokens( document, frameDocument ),
+			followPaletteCss( frameDocument ),
+		] );
+		return () => stops.forEach( ( stop ) => stop() );
+	}, [ frameDocuments ] );
 
 	useEffect( () => {
-		if ( frameDocument ) {
+		frameDocuments.forEach( ( frameDocument ) =>
 			applyAppearance( frameDocument, {
 				palette,
 				scheme,
 				style,
 				interface: shell,
-			} );
-		}
-	}, [ frameDocument, palette, scheme, style, shell ] );
+			} )
+		);
+	}, [ frameDocuments, palette, scheme, style, shell ] );
 
 	return setContainer;
 }

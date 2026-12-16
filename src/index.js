@@ -7,12 +7,14 @@ import './components/dataViewsFieldTerms';
 
 import { router, RouterProvider } from './router';
 import { parseRawNonceError } from './utils/parseRawNonceError';
+import { sendVisitCount } from './settings';
 
 const root = document.getElementById( 'cortext-root' );
 if ( root ) {
 	apiFetch.use( parseRawNonceError );
 	window.cortextRouter = router;
 	createRoot( root ).render( <RouterProvider router={ router } /> );
+	sendVisitCount();
 
 	// Warm the editor chunk in the background once the shell has painted.
 	// Both Canvas and RowEditor resolve to the same `editor` chunk, so one

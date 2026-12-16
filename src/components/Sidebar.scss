@@ -335,6 +335,10 @@
 		min-height: 0;
 		overflow-y: auto;
 		padding: 0 $grid-unit-15 $grid-unit-15;
+
+		&.is-loading {
+			visibility: hidden;
+		}
 	}
 
 	&__home {

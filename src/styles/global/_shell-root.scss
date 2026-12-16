@@ -10,11 +10,20 @@
 // in grayscale, popovers on the body included: without it, macOS draws
 // Inter Tight and the system font heavier than their weight. Until the
 // browser reaches the shell, the body shows, in the shell's surface and
-// not wp-admin's light gray.
+// not wp-admin's light gray. Text breaks so no line ends with a word on its
+// own, and headings that wrap split into even lines.
 body.cortext-fullscreen {
 	background: var(--cortext-shell-surface);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
+	text-wrap: pretty;
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		text-wrap: balance;
+	}
 
 	#wpadminbar,
 	#adminmenumain,
@@ -261,9 +270,18 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 // While the document mounts, stretch the loading area so the placeholder
 // can occupy the same space as the incoming content.
 .cortext-canvas__loading--document {
+	position: relative;
 	align-items: stretch;
 	justify-content: flex-start;
 	overflow: auto;
+
+	// Over the placeholder, so it doesn't push it down when it shows.
+	> .cortext-canvas-progress {
+		position: absolute;
+		top: 0;
+		left: 0;
+		z-index: 1;
+	}
 }
 
 .cortext-canvas__empty-title {

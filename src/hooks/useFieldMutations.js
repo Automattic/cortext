@@ -3,6 +3,7 @@ import { select, useDispatch } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
 
 import { elementsFromOptions } from './optionElements';
+import { countFeature } from '../usageStats';
 
 // Field mutation hooks. Each hook returns `{ run, isBusy, error }`. UI
 // callers always pass numeric record IDs; conversion from DataViews row
@@ -59,6 +60,9 @@ export function useCreateField( collectionId ) {
 					data,
 				} );
 				invalidate( collectionId );
+				if ( type === 'formula' || type === 'relation' ) {
+					countFeature( type );
+				}
 				return result;
 			} catch ( apiError ) {
 				setError( apiError );

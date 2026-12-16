@@ -524,7 +524,7 @@ describe( 'formatDisplay', () => {
 				{ value: 'open', label: 'Open', color: 'blue' },
 			];
 			renderDisplay( 'open', 'select', { elements } );
-			const chip = screen.getByText( 'Open' );
+			const chip = screen.getByText( 'Open' ).closest( '.cortext-chip' );
 			expect( chip ).toHaveClass( 'cortext-chip--blue' );
 			expect( chip ).not.toHaveClass( 'cortext-chip--neutral' );
 		} );
@@ -539,7 +539,7 @@ describe( 'formatDisplay', () => {
 					{ value: 'open', label: 'Open', color: '#000000' },
 				],
 			} );
-			const chip = screen.getByText( 'Open' );
+			const chip = screen.getByText( 'Open' ).closest( '.cortext-chip' );
 			expect( chip.className ).toMatch( /cortext-chip--/ );
 			expect( chip ).not.toHaveClass( 'cortext-chip--neutral' );
 		} );
@@ -547,7 +547,7 @@ describe( 'formatDisplay', () => {
 		it( 'derives a stable palette color when the option has no stored color', () => {
 			const elements = [ { value: 'open', label: 'Open' } ];
 			renderDisplay( 'open', 'select', { elements } );
-			const chip = screen.getByText( 'Open' );
+			const chip = screen.getByText( 'Open' ).closest( '.cortext-chip' );
 			// Hash-based fallback in `resolveDisplayColor` — assert the
 			// chip lands on a palette modifier (any of them) so legacy
 			// options without `color` still render colored.
@@ -560,16 +560,16 @@ describe( 'formatDisplay', () => {
 				{ value: 'open', label: 'Open', color: 'default' },
 			];
 			renderDisplay( 'open', 'select', { elements } );
-			expect( screen.getByText( 'Open' ) ).toHaveClass(
-				'cortext-chip--neutral'
-			);
+			expect(
+				screen.getByText( 'Open' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip--neutral' );
 		} );
 
 		it( 'renders a chip labeled with the raw value when not in elements', () => {
 			renderDisplay( 'orphan', 'select', { elements: [] } );
-			expect( screen.getByText( 'orphan' ) ).toHaveClass(
-				'cortext-chip'
-			);
+			expect(
+				screen.getByText( 'orphan' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
 		} );
 	} );
 
@@ -658,11 +658,16 @@ describe( 'formatDisplay', () => {
 				{ value: 'b', label: 'B', color: '#ddebf1' },
 			];
 			renderDisplay( [ 'a', 'b' ], 'multiselect', { elements } );
-			expect( screen.getByText( 'A' ) ).toHaveClass( 'cortext-chip' );
-			expect( screen.getByText( 'B' ) ).toHaveClass( 'cortext-chip' );
+			expect(
+				screen.getByText( 'A' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
+			expect(
+				screen.getByText( 'B' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
 			expect(
 				screen
 					.getByText( 'A' )
+					.closest( '.cortext-chip' )
 					.style.getPropertyValue( '--cortext-chip-bg' )
 			).not.toBe( '' );
 		} );
@@ -680,19 +685,23 @@ describe( 'formatDisplay', () => {
 				{ value: 'Record', label: 'Record' },
 			];
 			renderDisplay( 'CD, LP, Record', 'multiselect', { elements } );
-			expect( screen.getByText( 'CD' ) ).toHaveClass( 'cortext-chip' );
-			expect( screen.getByText( 'LP' ) ).toHaveClass( 'cortext-chip' );
-			expect( screen.getByText( 'Record' ) ).toHaveClass(
-				'cortext-chip'
-			);
+			expect(
+				screen.getByText( 'CD' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
+			expect(
+				screen.getByText( 'LP' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
+			expect(
+				screen.getByText( 'Record' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
 		} );
 
 		it( 'preserves a known option that contains commas', () => {
 			const elements = [ { value: 'ACME, Inc.', label: 'ACME, Inc.' } ];
 			renderDisplay( 'ACME, Inc.', 'multiselect', { elements } );
-			expect( screen.getByText( 'ACME, Inc.' ) ).toHaveClass(
-				'cortext-chip'
-			);
+			expect(
+				screen.getByText( 'ACME, Inc.' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
 		} );
 	} );
 
@@ -700,7 +709,9 @@ describe( 'formatDisplay', () => {
 		it( 'renders the first split-token when the value is not a known option', () => {
 			const elements = [ { value: 'CD', label: 'CD' } ];
 			renderDisplay( 'CD, LP, Record', 'select', { elements } );
-			expect( screen.getByText( 'CD' ) ).toHaveClass( 'cortext-chip' );
+			expect(
+				screen.getByText( 'CD' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
 			expect( screen.queryByText( 'LP' ) ).toBeNull();
 		} );
 	} );
@@ -745,7 +756,9 @@ describe( 'EditableCell option overrides', () => {
 			</RowMutationContext.Provider>
 		);
 
-		expect( screen.getByText( 'High' ) ).toHaveClass( 'cortext-chip--red' );
+		expect(
+			screen.getByText( 'High' ).closest( '.cortext-chip' )
+		).toHaveClass( 'cortext-chip--red' );
 	} );
 
 	function renderUrlCell() {

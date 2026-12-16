@@ -1,0 +1,207 @@
+// The media library modal (`wp.media`) follows the palette. WordPress
+// paints it with fixed colors in `media-views.css`, white surfaces and
+// light grays with no variables to set, so its surfaces, text, lines and
+// fields are repeated here with the palette's tokens. The accent already
+// comes from `--wp-admin-theme-color`, which follows the palette.
+
+.cortext-fullscreen .media-modal {
+
+	// Surfaces.
+	.media-modal-content,
+	.media-frame-content,
+	.media-frame-toolbar .media-toolbar,
+	.attachments-browser .media-toolbar,
+	.media-router .active,
+	.media-router .media-menu-item.active:last-child,
+	.embed-url,
+	.upload-errors .upload-error {
+		background: var(--cortext-shell-surface);
+	}
+
+	.media-modal-content {
+		color: var(--cortext-text);
+	}
+
+	.media-sidebar,
+	.media-menu,
+	.image-details .column-settings {
+		background: var(--cortext-sidebar-surface);
+	}
+
+	// Text.
+	h1,
+	h2,
+	h3,
+	.media-router .active,
+	.media-router .active:hover,
+	.media-menu .active:hover,
+	.media-frame .search,
+	.media-uploader-status .upload-count,
+	.uploader-inline .has-upload-message .upload-instructions,
+	.attachment-info .filename,
+	.image-details .column-settings h2 {
+		color: var(--cortext-text-strong);
+	}
+
+	.media-modal-close,
+	.compat-item label span,
+	.image-details .media-embed h2,
+	.attachments-browser .instructions,
+	.media-uploader-status .upload-details,
+	.uploader-inline .close::before,
+	.attachment-info,
+	.image-details .advanced-toggle,
+	.media-embed .setting-group .name,
+	.imgedit-group-top h2 .button-link {
+		color: var(--cortext-text-muted);
+	}
+
+	.media-menu .media-menu-item:hover {
+		background: var(--cortext-state-hover);
+	}
+
+	// Lines.
+	.media-toolbar,
+	.media-frame-toolbar .media-toolbar,
+	.media-sidebar,
+	.media-menu,
+	.media-menu .separator,
+	.media-router .active,
+	.media-router .media-menu-item.active:last-child,
+	.media-frame-content,
+	.media-selection .button-link,
+	.attachment-info,
+	.image-details .column-settings,
+	.image-details .column-settings h2 {
+		border-color: var(--cortext-chrome-border);
+	}
+
+	// The primary button, as Select, takes the palette's: WordPress writes
+	// white on the accent, which a light accent, as dark palettes have,
+	// washes out.
+	.button-primary,
+	.button-primary:focus {
+		background: var(--cortext-button-primary-surface);
+		border-color: var(--cortext-button-primary-surface);
+		color: var(--cortext-button-primary-text);
+	}
+
+	.button-primary:hover,
+	.button-primary:active {
+		background: var(--cortext-button-primary-hover-surface);
+		border-color: var(--cortext-button-primary-hover-surface);
+		color: var(--cortext-button-primary-text);
+	}
+
+	.button-primary:focus {
+		box-shadow:
+			0 0 0 var(--wp-admin-border-width-focus, 1.5px) var(--cortext-button-primary-surface),
+			inset 0 0 0 1px var(--cortext-shell-surface);
+	}
+
+	// WordPress greys out a disabled primary button, as Select before
+	// anything is picked, in fixed light grays with `!important`.
+	.button-primary:disabled,
+	.button-primary[disabled],
+	.button-primary.disabled {
+		background: var(--cortext-gray-100) !important;
+		border-color: var(--cortext-gray-100) !important;
+		color: var(--cortext-text-muted) !important;
+	}
+
+	.media-selection::after {
+		background-image: linear-gradient(to left, var(--cortext-shell-surface), transparent);
+	}
+
+	// Fields.
+	.media-frame input[type="text"],
+	.media-frame input[type="password"],
+	.media-frame input[type="date"],
+	.media-frame input[type="email"],
+	.media-frame input[type="number"],
+	.media-frame input[type="search"],
+	.media-frame input[type="url"],
+	.media-frame textarea,
+	.media-frame select {
+		background-color: var(--cortext-control-surface);
+		border-color: var(--cortext-chrome-border);
+		color: var(--cortext-text-strong);
+	}
+
+	// The rule above outweighs WordPress's focus border; it's set again.
+	.media-frame input:focus,
+	.media-frame textarea:focus,
+	.media-frame select:focus {
+		border-color: var(--wp-admin-theme-color, #3858e9);
+	}
+
+	.media-frame input:disabled,
+	.media-frame textarea:disabled,
+	.media-frame input[readonly],
+	.media-frame textarea[readonly] {
+		background-color: var(--cortext-gray-100);
+		border-color: var(--cortext-chrome-border);
+		color: var(--cortext-text-muted);
+	}
+
+	.media-frame ::placeholder {
+		color: var(--cortext-text-muted);
+	}
+
+	// The grid. A tile's frame and its selection rings keep the gap
+	// between the image and the accent in the surface's color.
+	.attachment {
+		color: var(--cortext-text);
+	}
+
+	.attachment-preview,
+	.attachment .check {
+		background-color: var(--cortext-gray-100);
+	}
+
+	.more-loaded .attachment:not(.found-media),
+	.media-progress-bar {
+		background: var(--cortext-gray-200);
+	}
+
+	.attachment .filename,
+	.attachment:not(:has(.filename))::after {
+		background: color-mix(in srgb, var(--cortext-shell-surface) 80%, transparent);
+		color: var(--cortext-text-strong);
+	}
+
+	.attachment-close {
+		background-color: var(--cortext-shell-surface);
+	}
+
+	.selected.attachment {
+		box-shadow:
+			inset 0 0 0 5px var(--cortext-shell-surface),
+			inset 0 0 0 7px var(--cortext-chrome-border);
+	}
+
+	.attachment.details {
+		box-shadow:
+			inset 0 0 0 3px var(--cortext-shell-surface),
+			inset 0 0 0 7px var(--wp-admin-theme-color-darker-20, #183ad6);
+	}
+
+	.attachment .check {
+		box-shadow: 0 0 0 1px var(--cortext-shell-surface), 0 0 0 2px var(--cortext-chrome-border);
+	}
+
+	.attachment.details .check,
+	.attachment.selected .check:focus,
+	.media-frame.mode-grid .attachment.selected .check {
+		background-color: var(--wp-admin-theme-color, #3858e9);
+		box-shadow:
+			0 0 0 1px var(--cortext-shell-surface),
+			0 0 0 2px var(--wp-admin-theme-color, #3858e9);
+	}
+
+	.media-selection .attachment.details {
+		box-shadow:
+			0 0 0 1px var(--cortext-shell-surface),
+			0 0 0 3px var(--wp-admin-theme-color, #3858e9);
+	}
+}

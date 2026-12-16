@@ -27,6 +27,7 @@ import useCollectionRowsByIds from '../../hooks/useCollectionRowsByIds';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { useRecents } from '../../hooks/useRecents';
 import { useCreateRowDocument } from '../rowDocumentCreation';
+import { collectionColorStyle } from '../../documents/collectionColor';
 import {
 	archivedRelationLabel,
 	isArchivedRelationRef,
@@ -52,6 +53,43 @@ function archivedTooltip( ref ) {
 	return isArchivedRelationRef( ref )
 		? __( 'Archived', 'cortext' )
 		: undefined;
+}
+
+/**
+ * The documents a relation points to, as the chips a property shows them
+ * in.
+ *
+ * @param {Object}   props
+ * @param {Object[]} props.refs Related documents.
+ */
+export function RelationChips( { refs } ) {
+	return (
+		<span className="cortext-relation-edit__toggle-refs">
+			{ refs.map( ( ref ) => (
+				<span
+					key={ ref.id }
+					className={ refClassName(
+						'cortext-relation-edit__toggle-ref',
+						ref
+					) }
+					style={ collectionColorStyle( ref.collectionColor ) }
+					title={ archivedTooltip( ref ) }
+				>
+					<Icon
+						className="cortext-relation-ref__icon"
+						icon={
+							isArchivedRelationRef( ref )
+								? archiveIcon
+								: arrowUpRight
+						}
+					/>
+					<span className="cortext-relation-ref__title">
+						{ relationTitle( ref ) }
+					</span>
+				</span>
+			) ) }
+		</span>
+	);
 }
 
 function mergeRowsById( previous, incoming ) {
@@ -323,30 +361,7 @@ export default function RelationEditor( {
 					}
 				>
 					{ selectedRefs.length ? (
-						<span className="cortext-relation-edit__toggle-refs">
-							{ selectedRefs.map( ( ref ) => (
-								<span
-									key={ ref.id }
-									className={ refClassName(
-										'cortext-relation-edit__toggle-ref',
-										ref
-									) }
-									title={ archivedTooltip( ref ) }
-								>
-									<Icon
-										className="cortext-relation-ref__icon"
-										icon={
-											isArchivedRelationRef( ref )
-												? archiveIcon
-												: arrowUpRight
-										}
-									/>
-									<span className="cortext-relation-ref__title">
-										{ relationTitle( ref ) }
-									</span>
-								</span>
-							) ) }
-						</span>
+						<RelationChips refs={ selectedRefs } />
 					) : (
 						<span className="cortext-relation-edit__toggle-placeholder">
 							{ __( 'Select…', 'cortext' ) }
@@ -400,6 +415,9 @@ export default function RelationEditor( {
 										className={ refClassName(
 											'cortext-relation-edit__selected-pill',
 											ref
+										) }
+										style={ collectionColorStyle(
+											ref.collectionColor
 										) }
 										title={ archivedTooltip( ref ) }
 									>

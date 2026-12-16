@@ -2,6 +2,8 @@ import apiFetch from '@wordpress/api-fetch';
 import { useCallback, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
+import { countFeature } from '../usageStats';
+
 /**
  * Seeds the optional sample content via REST and reloads once it lands.
  *
@@ -29,6 +31,7 @@ export default function useSeedSampleContent() {
 				path: '/cortext/v1/sample-content/seed',
 				method: 'POST',
 			} );
+			countFeature( 'sample-content' );
 			window.location.reload();
 		} catch ( err ) {
 			setError(

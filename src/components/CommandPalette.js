@@ -255,6 +255,8 @@ function DocumentResultsRegistration( {
 	const { documents, hasResolved, error } = useDocuments( {
 		search,
 		perPage: 10,
+		// The preview asks for their rows before their content arrives.
+		includeTables: true,
 	} );
 	const hasFreshDocuments = hasResolved && ! error;
 	// `useDocuments` keeps the previous documents while a refresh is in

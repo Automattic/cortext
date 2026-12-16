@@ -15,6 +15,8 @@ const COLLECTION_FIELDS = [
 	'crtxt_trait',
 ];
 
+// The page preloads this list (Screen::preload_paths()): change the query
+// there too, or Favorites waits for it again.
 export const COLLECTION_QUERY = {
 	per_page: 100,
 	context: 'edit',

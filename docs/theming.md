@@ -26,11 +26,13 @@ them (see "Published pages" below).
 
 The Appearance view takes over the sidebar, from Settings or from the
 color scheme menu in the sidebar footer. It isn't a route: the main area
-keeps showing the document you were on, as the preview, with a bar to
-switch to a sample document that has something of everything a palette
-or style touches (`src/components/appearance/SamplePage.js`), and to
-preview light or dark. When the scheme previewed isn't the one Cortext is
-in, the bar says so. Leaving puts back what's saved. The state they share
+keeps showing the document you were on, framed, as the preview. The bar
+over it (`AppearancePreview.js`) switches to a sample document that has
+something of everything a palette or style touches
+(`src/components/appearance/SamplePage.js`), says whose view it is ("You"
+or "Readers") in which style, and previews light or dark without
+changing the mode (`pickedScheme`; picking a mode drops it). On a
+published document it links to the page. Leaving puts back what's saved. The state they share
 lives in `src/theming/appearanceStore.js`, outside React, so the canvas
 and sample iframes can follow it.
 
@@ -45,18 +47,18 @@ differs from the closest look, that look shows "Customized", the changed
 rows a dot, and "Reset to …" puts its layers back. The look's family in
 another version or accent, as Cortext's Gray, is still the look. The
 Colors, Interface
-and Document style rows under the tiles open their screens. Admins also
-get "For everyone on this site": how published documents look.
+and Document style rows under the tiles open their screens. All of that
+is the You tab; the Readers tab is how published documents look (see
+"Published pages" below).
 
 The document style is saved with the rest of the person's appearance
 (`style` in `cortext_appearance`); until they pick one, it's Cortext,
 whatever published documents use. Since what you write in can differ from what
-readers see, the Document style screen names the published one, the
-preview bar has "As published" when published documents have the Cortext
-look, and a published document whose readers see another style says so
-over the canvas (`PublishedStyleNotice.js`), with a way to show it as
-published. "As published" changes the document only: the canvas and the
-sample document take the published style and palettes
+readers see, the Document style screen names the published one, and a
+published document whose readers see another style says so over the
+canvas (`PublishedStyleNotice.js`), with a way to show it as published.
+That, and Appearance's Readers tab, change the document only: the canvas
+and the sample document take the published style and palettes
 (`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
 Colors is one screen. A line says what's in use ("Cortext in light and
@@ -73,13 +75,12 @@ dark", and `versionsDefault` names the side's own form ("Mocha").
 and a moon. Palettes of your own, made for one side, are always listed
 with only theirs, and using one turns Mix on.
 
-Whatever you rest on previews in the whole app (`peek.js`): a palette in
-the mode Cortext is in, one of its accents or versions, or the palette a
-sun or a moon would use on its side, with "Previewing dark while you
-choose" in the preview bar when that's the other side. It waits for the
-pointer to rest (300 ms), previews at once with the focus, moves straight
-to the next thing without flashing back, and goes back to what's in use
-when you leave, whether you picked or not.
+Nothing previews on hover: picking applies at once. While you use the
+controls of a side, a version or a sun or moon, pressing one or reaching
+it with the keyboard, the app shows that side, so picking a dark palette
+while the app is light shows it and tabbing through them shows what each
+one changes (`peek.js`); the preview bar's light and dark switch shows the
+other side too. Leaving goes back to the side the mode shows.
 
 With Mode set to Light or Dark only that side ever shows, so Colors
 leaves out Mix and the other side's versions and palettes of your own,
@@ -144,8 +145,8 @@ app, and the variables the app's ThemeProvider writes are mirrored into
 it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
 Document styles also set the canvas's sizes and spacing through those
-theme.json styles (body size, line height, heading sizes and tracking,
-the gap between blocks, link colors), and draw blocks their own way:
+theme.json styles (body size, line height, heading sizes, tracking and
+leading, the gap between blocks, link colors), and draw blocks their own way:
 quotes, code, lists, separators, tables, captions, the drop cap and
 buttons. `Themes::block_css()` turns each style's choices into rules under
 `.editor-styles-wrapper` in the canvas and under
@@ -154,13 +155,35 @@ same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
 block's own color and typography settings win over both.
 
+A style can also set the document as print does, without the author
+asking: `opening` gives the document's first paragraph a drop cap
+(`drop-cap`), or a drop cap and its first line in capitals (`lead-in`),
+held in the paragraph so a one-line one doesn't push into the next and,
+as WordPress's own, off while that paragraph is edited.
+`paragraph-style: indent` indents paragraphs that follow one another
+instead of leaving a gap, and `headline-style` sets the title over a double
+rule (`rule`), in smaller capitals too (`rule-caps`), with headings
+balanced over their lines. `dateline: date` shows the document's date
+under its title, small and in capitals: a `<time class="cortext-dateline">`
+the editor adds after the title block (`src/blocks/dateline.js`) and
+published pages in the Cortext look add on the server
+(`SiteAppearance::add_dateline()`), in the site's date format; the other
+styles hide it. They reach the document's own paragraphs only,
+not those in groups, columns or collection views. Gazette opens with a
+drop cap and sets its title over a rule; its Classic version also indents
+paragraphs.
+
 In collections, a style's `label-font` picks the font of row titles,
 chips, property values and a view's cells: the body font, or the display
 one, as in Cortext and Doodle. They're short labels that are the writer's
 own, so only running text takes the body font: Cortext reads in Inter and
 sets titles, properties and views in Inter Tight. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
-the interface's font, in the canvas too (`_labels.scss`).
+the interface's font, in the canvas too (`_labels.scss`). Their size is the
+style's `data-size`, the same in a table's rows and a document's
+properties, names and values alike, so a value looks the same in both:
+13px in most styles, larger where the font reads small, as Gazette's
+serif or Doodle's handwriting. Chips and linked documents grow with it.
 
 An interface sets the height of buttons, fields and selects too
 (`control-height`): 32px in Cortext, as its sidebar's rows, and in Margin,
@@ -175,7 +198,10 @@ inserter between blocks takes the same corners.
 
 Interfaces come in versions the same way: Doodle's `Handwriting` picks
 between hand-lettered titles only (the interface itself) and `Everything`
-(`doodle--everything`, Virgil in menus, buttons and labels too). A view's
+(`doodle--everything`, Virgil in menus, buttons and labels too). Gazette's
+`Type` picks between Newsreader everywhere (`Serif`) and `Sans`
+(`gazette--sans`): Inter Tight in menus, buttons and labels, which read
+better small, with titles still in Newsreader. A view's
 title in the main pane and a sidebar screen's take the interface's title
 font, as the brand does. Menus, listboxes and popovers that open in the
 canvas, as a property's menu or a collection's filters, are the tool too:
@@ -189,7 +215,10 @@ versions in line under the base when it's picked. A version shares the
 base's block rules and still counts as the look's style; it's named
 "Doodle · Titles" wherever a style's name shows (`styleName()` in
 `src/theming/looks.js`). Doodle's Titles version keeps Virgil for titles
-and quotes and sets the text in Inter Tight.
+and quotes and sets the text in Inter Tight. Gazette's Classic version
+(`versionsLabel` "Headlines", default "Modern") sets the title in
+capitals over its rule, indents paragraphs with no gap between them, and
+leaves the first line as it is, so the capitals don't pile up.
 
 ## Select chip colors
 
@@ -237,11 +266,19 @@ never stores) and on the collection's icon in the Traits view. It's changed from
 
 ## Published pages
 
-The Appearance view has a site-wide choice for published documents
-(`cortext_public_appearance`): look like Cortext (the default), with a
-document style (`cortext_document_style`) and a light and a dark palette,
-or like the rest of the site, in its WordPress theme, which the screen
-names and shows (`getCurrentTheme()`), since Cortext has no say in it. With Cortext,
+Appearance's Readers tab (`PublishedSection.js`) holds the site-wide
+choice for published documents (`cortext_public_appearance`): the Cortext
+look (the default), with a document style (`cortext_document_style`) and
+a light and a dark palette, or the rest of the site's WordPress theme,
+which Cortext has no say in. Admins pick the Cortext look as they pick
+theirs, by look, colors or document style, or copy their own with "Use
+mine"; palettes take any of a built-in palette's accents and versions
+(`SiteAppearance::sanitize_public()` checks them with `Themes::palette()`),
+and palettes of your own stay yours. Everyone else sees the same picture
+without the controls. Opening the tab switches the preview to readers'
+view; with the WordPress theme, it loads the page you're on itself, as
+WordPress shows it to you, published or not. The desktop app has no
+public pages, so it has no Readers tab, as it has no publish button. With Cortext,
 `includes/Theming/SiteAppearance.php` applies the same `CanvasStyles` as
 the canvas for that request, drops the stylesheets the theme enqueues from
 its own folder and the Customizer's additional CSS, and prints the site's
@@ -265,7 +302,9 @@ way.
   Catppuccin, Gruvbox, Everforest, Rosé Pine, Flexoki and Monokai. Styles
   set `--cortext-font-body`, `--cortext-font-display` and
   `--cortext-heading-weight`; Inter, Inter Tight, Newsreader, Virgil,
-  mononoki and Manrope ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  mononoki and Manrope ship in `assets/fonts/`; the app and published
+  pages preload the upright files of the look's fonts, so text doesn't
+  paint in a fallback first and shift when they arrive. Tokens are printed inline as `--cortext-*` custom
   properties keyed off `<html>` attributes: `data-cortext-palette` (the
   palette for the scheme shown), `data-cortext-scheme` and
   `data-cortext-style`. With no attributes, the default palette and style

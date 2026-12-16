@@ -32,6 +32,12 @@ function rememberSlug( collectionId, slug ) {
 	}
 }
 
+// The view this browser last showed for a collection, if it remembers one.
+export function rememberedViewSlug( collectionId ) {
+	const remembered = readRememberedSlugs()[ collectionId ];
+	return typeof remembered === 'string' ? remembered : null;
+}
+
 // The address of the current page, opened on the given view.
 export function viewUrl( slug ) {
 	const url = new URL( window.location.href );
@@ -59,8 +65,7 @@ function initialSlug( collectionId, followsUrl ) {
 	if ( fromUrl ) {
 		return fromUrl;
 	}
-	const remembered = readRememberedSlugs()[ collectionId ];
-	return typeof remembered === 'string' ? remembered : null;
+	return rememberedViewSlug( collectionId );
 }
 
 // Which view is on screen. It belongs to the person looking, so it is never

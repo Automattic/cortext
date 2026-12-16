@@ -109,6 +109,24 @@ final class Themes {
 	private const MANROPE = 'Manrope, ' . self::SYSTEM_FONT;
 
 	/**
+	 * The bundled font files: family, style, weights and file name, in
+	 * `assets/fonts/`.
+	 */
+	private const FONT_FILES = array(
+		array( 'Inter', 'normal', '100 900', 'inter-latin-wght-normal' ),
+		array( 'Inter', 'italic', '100 900', 'inter-latin-wght-italic' ),
+		array( 'Inter Tight', 'normal', '100 900', 'inter-tight-latin-wght-normal' ),
+		array( 'Inter Tight', 'italic', '100 900', 'inter-tight-latin-wght-italic' ),
+		array( 'Newsreader', 'normal', '200 800', 'newsreader-latin-wght-normal' ),
+		array( 'Newsreader', 'italic', '200 800', 'newsreader-latin-wght-italic' ),
+		array( 'Manrope', 'normal', '200 800', 'manrope-latin-wght-normal' ),
+		array( 'Virgil', 'normal', '400', 'virgil-latin-400-normal' ),
+		array( 'mononoki', 'normal', '400', 'mononoki-latin-400-normal' ),
+		array( 'mononoki', 'normal', '700', 'mononoki-latin-700-normal' ),
+		array( 'mononoki', 'italic', '400', 'mononoki-latin-400-italic' ),
+	);
+
+	/**
 	 * Every built-in palette, keyed by id, with its tokens.
 	 *
 	 * @return array<string, array{label: string, family: string, scheme: string, pair: string, tokens: array<string, string>, sidebar?: array<string, string>}>
@@ -481,7 +499,9 @@ final class Themes {
 					'label-font'       => 'display',
 					'heading-weight'   => '600',
 					'heading-tracking' => '-0.015em',
+					'heading-leading'  => '1.15',
 					'body-size'        => '16px',
+					'data-size'        => '13px',
 					'line-height'      => '1.6',
 					'h1-size'          => '2em',
 					'h2-size'          => '1.45em',
@@ -497,6 +517,10 @@ final class Themes {
 					'table-style'      => 'rules',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -514,7 +538,9 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '500',
 					'heading-tracking' => '-0.02rem',
+					'heading-leading'  => '1.15',
 					'body-size'        => '18px',
+					'data-size'        => '13px',
 					'line-height'      => '1.6',
 					'h1-size'          => '1.94em',
 					'h2-size'          => '1.56em',
@@ -530,6 +556,10 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -543,7 +573,9 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '500',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '16px',
+					'data-size'        => '13px',
 					'line-height'      => '1.65',
 					'h1-size'          => '2.6em',
 					'h2-size'          => '1.7em',
@@ -559,6 +591,10 @@ final class Themes {
 					'table-style'      => 'rules',
 					'caption-style'    => 'italic',
 					'dropcap-style'    => 'display',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'fill',
 				),
@@ -572,7 +608,9 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '600',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '16px',
+					'data-size'        => '13px',
 					'line-height'      => '1.5',
 					'h1-size'          => '1.875em',
 					'h2-size'          => '1.5em',
@@ -588,6 +626,10 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -601,7 +643,9 @@ final class Themes {
 					'label-font'       => 'display',
 					'heading-weight'   => '400',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '17px',
+					'data-size'        => '15px',
 					'line-height'      => '1.5',
 					'h1-size'          => '2.2em',
 					'h2-size'          => '1.6em',
@@ -617,6 +661,10 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'display',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'drawn',
 				),
@@ -630,7 +678,9 @@ final class Themes {
 					'label-font'       => 'body',
 					'heading-weight'   => '700',
 					'heading-tracking' => '0',
+					'heading-leading'  => '1.15',
 					'body-size'        => '15px',
+					'data-size'        => '13px',
 					'line-height'      => '1.65',
 					'h1-size'          => '1.6em',
 					'h2-size'          => '1.3em',
@@ -646,20 +696,26 @@ final class Themes {
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
+					'opening'          => 'plain',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'bracket',
 				),
 			),
 			'gazette'           => array(
 				'label'       => __( 'Gazette', 'cortext' ),
-				'description' => __( 'Newsreader throughout, heavy headlines', 'cortext' ),
+				'description' => __( 'Newsreader throughout, heavy headlines, a drop cap to open', 'cortext' ),
 				'tokens'      => array(
 					'font-body'        => self::NEWSREADER,
 					'font-display'     => self::NEWSREADER,
 					'label-font'       => 'body',
 					'heading-weight'   => '800',
 					'heading-tracking' => '-0.02em',
+					'heading-leading'  => '1.05',
 					'body-size'        => '17px',
+					'data-size'        => '14px',
 					'line-height'      => '1.55',
 					'h1-size'          => '2.8em',
 					'h2-size'          => '1.75em',
@@ -675,6 +731,10 @@ final class Themes {
 					'table-style'      => 'rules',
 					'caption-style'    => 'label',
 					'dropcap-style'    => 'display',
+					'opening'          => 'lead-in',
+					'paragraph-style'  => 'gap',
+					'headline-style'   => 'rule',
+					'dateline'         => 'date',
 					'button-block'     => 'outline',
 					'chip-style'       => 'outline',
 				),
@@ -697,8 +757,30 @@ final class Themes {
 				array(
 					'font-body'   => self::INTER_TIGHT,
 					'label-font'  => 'body',
+					'data-size'   => '13px',
 					'body-size'   => '16px',
 					'line-height' => '1.6',
+				)
+			),
+		);
+
+		// Gazette's classic headlines: the title in capitals, smaller, as
+		// an old front page sets them, and paragraphs indented with no gap
+		// between them, as print does. The first line of text stays as it
+		// is, so the capitals don't pile up. A version of Gazette.
+		$styles['gazette']['versionsLabel']   = __( 'Headlines', 'cortext' );
+		$styles['gazette']['versionsDefault'] = __( 'Modern', 'cortext' );
+		$styles['gazette--classic']           = array(
+			'label'       => __( 'Gazette', 'cortext' ),
+			'description' => __( 'Headlines in capitals, a drop cap to open', 'cortext' ),
+			'base'        => 'gazette',
+			'version'     => __( 'Classic', 'cortext' ),
+			'tokens'      => array_merge(
+				$styles['gazette']['tokens'],
+				array(
+					'opening'         => 'drop-cap',
+					'paragraph-style' => 'indent',
+					'headline-style'  => 'rule-caps',
 				)
 			),
 		);
@@ -725,7 +807,7 @@ final class Themes {
 			'style'       => $style,
 		);
 		return array(
-			'cortext'   => $look( __( 'Cortext', 'cortext' ), __( 'The default: quiet, with cyan for the main action', 'cortext' ), 'cortext', 'cortext' ),
+			'cortext'   => $look( __( 'Cortext', 'cortext' ), __( 'The default: quiet grays and one blue', 'cortext' ), 'cortext', 'cortext' ),
 			'wordpress' => $look( __( 'WordPress', 'cortext' ), __( 'Feels like the rest of wp-admin', 'cortext' ), 'wordpress', 'wordpress' ),
 			'margin'    => $look( __( 'Margin', 'cortext' ), __( 'A calm notes app: warm grays, soft corners', 'cortext' ), 'margin', 'margin' ),
 			'doodle'    => $look( __( 'Doodle', 'cortext' ), __( 'A whiteboard: drawn lines and handwriting', 'cortext' ), 'doodle', 'doodle' ),
@@ -890,7 +972,7 @@ final class Themes {
 					'shell-border-width'      => '2px',
 					'topbar-style'            => 'surface',
 					'topbar-divider'          => 'line',
-					'selected-style'          => 'outline',
+					'selected-style'          => 'outline-accent',
 					'selected-weight'         => '400',
 					'selected-icon'           => 'inherit',
 					'section-title-transform' => 'none',
@@ -902,7 +984,7 @@ final class Themes {
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
 					'button-weight'           => '600',
-					'button-toggle'           => 'fill',
+					'button-toggle'           => 'tint',
 					'button-shadow'           => '2px 2px 0 var(--cortext-text-strong)',
 					'field-style'             => 'outline',
 					'menu-highlight'          => 'tint',
@@ -1008,6 +1090,25 @@ final class Themes {
 			'base'        => 'doodle',
 			'version'     => __( 'Everything', 'cortext' ),
 			'tokens'      => array_merge( $interfaces['doodle']['tokens'], array( 'shell-font-family' => self::VIRGIL ) ),
+		);
+
+		// Gazette with a sans for menus, buttons and labels, which read
+		// better small; titles stay in Newsreader. A version of Gazette.
+		$interfaces['gazette']['versionsLabel']   = __( 'Type', 'cortext' );
+		$interfaces['gazette']['versionsDefault'] = __( 'Serif', 'cortext' );
+		$interfaces['gazette--sans']              = array(
+			'label'       => __( 'Gazette', 'cortext' ),
+			'description' => __( 'Ruled lines, serif titles, sans everywhere else', 'cortext' ),
+			'corners'     => $interfaces['gazette']['corners'],
+			'base'        => 'gazette',
+			'version'     => __( 'Sans', 'cortext' ),
+			'tokens'      => array_merge(
+				$interfaces['gazette']['tokens'],
+				array(
+					'shell-font-family' => self::INTER_TIGHT,
+					'shell-font-size'   => '13.5px',
+				)
+			),
 		);
 		return $interfaces;
 	}
@@ -1201,7 +1302,8 @@ final class Themes {
 			'surface-open'                 => $mix( 5 ),
 			'scrollbar-thumb'              => $dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
 			'scrollbar-thumb-hover'        => $dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(0, 0, 0, 0.28)',
-			'row-detail-text'              => "color-mix(in srgb, $text 85%, $surface)",
+			// A document's properties read as its collection's table does.
+			'row-detail-text'              => $text,
 			'row-detail-muted'             => $muted,
 			'row-detail-border'            => $line,
 			'row-detail-hover-surface'     => $mix( 3 ),
@@ -1466,12 +1568,16 @@ final class Themes {
 	 * @param string $dark  Dark palette id.
 	 */
 	public static function visitor_css( string $style, string $light, string $dark ): string {
-		$palettes = self::palettes();
+		// The ids come sanitized, so each names a palette or a variant.
+		$palettes = array(
+			'light' => self::palette( $light ),
+			'dark'  => self::palette( $dark ),
+		);
 		// The design tokens point at the palette's, so they follow either side.
-		return ':root{color-scheme:light;' . self::declarations( $palettes[ $light ]['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
+		return ':root{color-scheme:light;' . self::declarations( $palettes['light']['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
 			. self::block_css( array( $style => '.cortext-public-page__body' ) )
 			. self::chip_css( array( $style => '.cortext-public-page__body' ) )
-			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes[ $dark ]['tokens'] ) . '}}';
+			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes['dark']['tokens'] ) . '}}';
 	}
 
 	/**
@@ -1602,29 +1708,60 @@ final class Themes {
 	 * it; browsers fetch a file only when a theme puts it to use.
 	 */
 	private static function font_faces(): string {
-		$css   = '';
-		$fonts = array(
-			'Inter'       => array( 'inter', '100 900' ),
-			'Inter Tight' => array( 'inter-tight', '100 900' ),
-			'Newsreader'  => array( 'newsreader', '200 800' ),
-		);
-		foreach ( $fonts as $family => list( $file, $weights ) ) {
-			foreach ( array( 'normal', 'italic' ) as $style ) {
-				$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weights . ';font-display:swap;src:url(' . CORTEXT_URL . 'assets/fonts/' . $file . '-latin-wght-' . $style . '.woff2) format("woff2")}';
-			}
-		}
-		// Fonts in one style, one file each.
-		$faces = array(
-			array( 'Manrope', 'normal', '200 800', 'manrope-latin-wght-normal' ),
-			array( 'Virgil', 'normal', 400, 'virgil-latin-400-normal' ),
-			array( 'mononoki', 'normal', 400, 'mononoki-latin-400-normal' ),
-			array( 'mononoki', 'normal', 700, 'mononoki-latin-700-normal' ),
-			array( 'mononoki', 'italic', 400, 'mononoki-latin-400-italic' ),
-		);
-		foreach ( $faces as list( $family, $style, $weight, $file ) ) {
-			$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weight . ';font-display:swap;src:url(' . CORTEXT_URL . 'assets/fonts/' . $file . '.woff2) format("woff2")}';
+		$css = '';
+		foreach ( self::FONT_FILES as list( $family, $style, $weight, $file ) ) {
+			$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weight . ';font-display:swap;src:url(' . self::font_url( $file ) . ') format("woff2")}';
 		}
 		return $css;
+	}
+
+	/**
+	 * Preloads for the upright files of the fonts that lead some font
+	 * stacks, in the shape `wp_preload_resources` takes. Browsers fetch a
+	 * font only once text in it is laid out, so without these the page
+	 * paints in the fallback first and shifts when the font arrives.
+	 *
+	 * @param array<string> $stacks CSS font stacks.
+	 * @return array<array{href: string, as: string, type: string, crossorigin: string}>
+	 */
+	private static function font_preloads( array $stacks ): array {
+		$families = array_map(
+			static fn( string $stack ): string => trim( explode( ',', $stack )[0], ' "' ),
+			$stacks
+		);
+		$preloads = array();
+		foreach ( self::FONT_FILES as list( $family, $style, , $file ) ) {
+			if ( 'normal' === $style && in_array( $family, $families, true ) ) {
+				$preloads[] = array(
+					'href'        => self::font_url( $file ),
+					'as'          => 'font',
+					'type'        => 'font/woff2',
+					'crossorigin' => 'anonymous',
+				);
+			}
+		}
+		return $preloads;
+	}
+
+	/**
+	 * Preloads for the fonts a document style and an interface style read.
+	 *
+	 * @param string $style        Document style id.
+	 * @param string $interface_id Interface style id, or '' for none.
+	 * @return array<array{href: string, as: string, type: string, crossorigin: string}>
+	 */
+	public static function look_font_preloads( string $style, string $interface_id = '' ): array {
+		$tokens = self::styles()[ $style ]['tokens'];
+		$stacks = array( $tokens['font-body'], $tokens['font-display'] );
+		if ( '' !== $interface_id ) {
+			$tokens = self::interfaces()[ $interface_id ]['tokens'];
+			array_push( $stacks, $tokens['shell-font-family'], $tokens['title-font-family'] );
+		}
+		return self::font_preloads( $stacks );
+	}
+
+	private static function font_url( string $file ): string {
+		return CORTEXT_URL . 'assets/fonts/' . $file . '.woff2';
 	}
 
 	/**
@@ -1688,7 +1825,7 @@ final class Themes {
 	 * Which of a document style's tokens are choices about blocks, drawn as
 	 * rules by block_css(), rather than values.
 	 */
-	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'button-block', 'chip-style' );
+	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
 
 	/**
 	 * A document style's values as tokens: its choices about blocks stay
@@ -1741,7 +1878,16 @@ final class Themes {
 		$pre    = '.wp-block-code';
 		$inline = ':not(pre)>code:not(.dataviews-wrapper *)';
 		$cell   = '.wp-block-table :is(th,td)';
-		$wave   = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8'%3E%3Cpath d='M0 4q6-6 12 0t12 0' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E\") repeat-x center/auto 100%";
+		// The document's own paragraphs, in the canvas and on the published
+		// page, not those in groups, columns or collection views.
+		$top_p = 'p:is(.is-root-container>*,.cortext-public-page__body>*)';
+		// The first, but not while it's empty: its placeholder isn't text.
+		$first = "$top_p:first-of-type:not(:focus,[data-empty=\"true\"])";
+		// The drop cap's shape, and how a style that draws it in its
+		// display font sizes and colors it.
+		$drop_cap = 'float:left;font-size:3.3em;line-height:.85;margin:.06em .1em 0 0;font-weight:var(--cortext-heading-weight)';
+		$display  = "font-family:var(--cortext-font-display);color:$accent;font-size:3.8em";
+		$wave     = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8'%3E%3Cpath d='M0 4q6-6 12 0t12 0' fill='none' stroke='black' stroke-width='1.5'/%3E%3C/svg%3E\") repeat-x center/auto 100%";
 
 		// Choice => value => array( selector under the scope => declarations ).
 		$rules = array(
@@ -1816,7 +1962,48 @@ final class Themes {
 				'label'   => array( '.wp-element-caption' => 'text-transform:uppercase;letter-spacing:.1em;font-size:.72em;font-weight:600' ),
 			),
 			'dropcap-style'   => array(
-				'display' => array( '.has-drop-cap:not(:focus)::first-letter' => "font-family:var(--cortext-font-display);color:$accent;font-size:3.8em" ),
+				'display' => array( '.has-drop-cap:not(:focus)::first-letter' => $display ),
+			),
+			// The document opens with a drop cap without the author asking,
+			// held in its paragraph so a one-line one doesn't push into the
+			// next. With `lead-in`, its first line in capitals too, which
+			// shrinks the line, so the letter makes up for it. Off while
+			// the paragraph is edited, as WordPress does its own.
+			'opening'         => array(
+				'drop-cap' => array(
+					$first                 => 'display:flow-root',
+					"$first::first-letter" => "$drop_cap;$display",
+				),
+				'lead-in'  => array(
+					$first                 => 'display:flow-root',
+					"$first::first-letter" => "$drop_cap;$display;font-size:calc(3.8em / .82);letter-spacing:0",
+					"$first::first-line"   => 'text-transform:uppercase;font-size:.82em;letter-spacing:.06em;font-weight:600',
+				),
+			),
+			// Paragraphs that follow one another indent their first line
+			// instead of leaving a gap, as print does.
+			'paragraph-style' => array(
+				'indent' => array( "$top_p+p" => 'margin-block-start:0;text-indent:1.2em' ),
+			),
+			// The title over a double rule, in capitals and smaller with
+			// `rule-caps`, and headings balanced over their lines.
+			'headline-style'  => array(
+				'rule'      => array(
+					'.wp-block-post-title' => "padding-bottom:.25em;border-bottom:4px double $strong",
+					':is(.wp-block-post-title,.wp-block-heading)' => 'text-wrap:balance',
+				),
+				'rule-caps' => array(
+					'.wp-block-post-title' => "padding-bottom:.3em;border-bottom:4px double $strong;text-transform:uppercase;letter-spacing:.02em;font-size:1.8em;line-height:1.1",
+					':is(.wp-block-post-title,.wp-block-heading)' => 'text-wrap:balance',
+				),
+			),
+			// The document's date under its title, small and spaced. The
+			// title gives up its margin so the date sits close under it.
+			'dateline'        => array(
+				'date' => array(
+					'.cortext-dateline' => "display:block;margin-block:.55em 1.6em;font-size:.72em;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:$muted",
+					'.wp-block-post-title:has(+.cortext-dateline)' => 'margin-block-end:0',
+				),
 			),
 			'button-block'    => array(
 				'outline' => array( ':not(.is-style-fill)>.wp-block-button__link' => "background:transparent;color:$strong;border-color:$strong" ),
@@ -1827,6 +2014,8 @@ final class Themes {
 		$base       = array(
 			// Room under the document's title before its first block.
 			'.wp-block-post-title'                    => 'margin-block-end:.75em',
+			// The dateline is there for the styles that show it.
+			'.cortext-dateline'                       => 'display:none',
 			$quote                                    => "margin-inline:0;border:0;padding:0;color:$strong",
 			":is($inline,$pre)"                       => 'font-family:' . self::MONONOKI . ';font-size:.88em',
 			$pre                                      => 'padding:.8em 1em;overflow:auto;border-radius:min(var(--cortext-image-radius),6px)',
@@ -1838,7 +2027,7 @@ final class Themes {
 			'.wp-block-table th'                      => "color:$strong;font-weight:600",
 			'.wp-element-caption'                     => "margin-top:.5em;font-size:.85em;color:$muted",
 			'.wp-block-image img'                     => 'border-radius:var(--cortext-image-radius)',
-			'.has-drop-cap:not(:focus)::first-letter' => 'float:left;font-size:3.3em;line-height:.85;margin:.06em .1em 0 0;font-weight:var(--cortext-heading-weight)',
+			'.has-drop-cap:not(:focus)::first-letter' => $drop_cap,
 			'.wp-block-button__link'                  => 'display:inline-block;padding:.55em 1.2em;font-weight:600;text-decoration:none;border:2px solid var(--cortext-button-primary-surface);background:var(--cortext-button-primary-surface);color:var(--cortext-button-primary-text);border-radius:min(var(--cortext-image-radius),6px)',
 			// Links are always underlined, so they never rely on color.
 			'a:where(:not(.wp-element-button,.wp-block-button__link)):not(.dataviews-wrapper *)' => 'text-decoration:underline;text-decoration-color:var(--cortext-link-decoration);text-decoration-style:var(--cortext-link-decoration-style);text-decoration-thickness:1px;text-underline-offset:.18em',
@@ -1884,30 +2073,54 @@ final class Themes {
 	}
 
 	/**
-	 * How each document style draws select chips under its scopes, in their
-	 * colors (`--cortext-chip-bg` and `-fg`, set on each chip): filled, the
-	 * default, filled and drawn round in a faint line of the chip's text
-	 * color, outlined in that color, or in brackets.
+	 * How each document style draws chips under its scopes: filled, the
+	 * default, filled and drawn round in a faint line, outlined, or in
+	 * brackets. Select chips draw the line in their text color
+	 * (`--cortext-chip-fg`); linked documents, whose text is the row's, in
+	 * their collection's color (`--cortext-ref-color`), so both kinds take
+	 * the same shape.
 	 *
 	 * @param array<string, string> $scopes Style id => selector chips sit under.
 	 */
 	private static function chip_css( array $scopes ): string {
+		$refs   = '.cortext-relation-ref,.cortext-relation-edit__toggle-ref,.cortext-relation-edit__selected-pill';
+		$line   = 'var(--cortext-ref-color,currentcolor)';
 		$shapes = array(
-			'drawn'   => array( '.cortext-chip' => 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)' ),
-			'outline' => array( '.cortext-chip' => 'background:transparent;box-shadow:inset 0 0 0 1px currentcolor' ),
+			'drawn'   => array(
+				'.cortext-chip' => 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)',
+				$refs           => "box-shadow:inset 0 0 0 1px color-mix(in srgb,$line 45%,transparent)",
+			),
+			'outline' => array(
+				'.cortext-chip' => 'background:transparent;box-shadow:inset 0 0 0 1px currentcolor',
+				$refs           => "background:transparent;box-shadow:inset 0 0 0 1px $line",
+			),
 			'bracket' => array(
-				'.cortext-chip'         => 'background:transparent;padding-inline:0;border-radius:0',
-				'.cortext-chip::before' => 'content:"["',
-				'.cortext-chip::after'  => 'content:"]"',
+				'.cortext-chip'                 => 'background:transparent;padding-inline:0;border-radius:0',
+				'.cortext-chip::before'         => 'content:"["',
+				'.cortext-chip::after'          => 'content:"]"',
+				$refs                           => 'background:transparent;padding-inline:0;border-radius:0',
+				self::each( $refs, '::before' ) => 'content:"["',
+				self::each( $refs, '::after' )  => 'content:"]"',
 			),
 		);
 		$css    = '';
 		foreach ( self::styles() as $id => $style ) {
 			foreach ( isset( $scopes[ $id ] ) ? $shapes[ $style['tokens']['chip-style'] ] ?? array() : array() as $selector => $declarations ) {
-				$css .= $scopes[ $id ] . ' ' . $selector . '{' . $declarations . '}';
+				$css .= self::each( $selector, '', $scopes[ $id ] . ' ' ) . '{' . $declarations . '}';
 			}
 		}
 		return $css;
+	}
+
+	/**
+	 * A selector list with a prefix and a suffix on each of its selectors.
+	 *
+	 * @param string $selectors Comma-separated selectors.
+	 * @param string $suffix    Appended to each, as a pseudo-element.
+	 * @param string $prefix    Prepended to each, as a scope.
+	 */
+	private static function each( string $selectors, string $suffix, string $prefix = '' ): string {
+		return implode( ',', array_map( static fn ( string $selector ): string => $prefix . $selector . $suffix, explode( ',', $selectors ) ) );
 	}
 
 	/**
@@ -1926,9 +2139,11 @@ final class Themes {
 		$tint   = 'color-mix(in srgb, var(--cortext-text-strong) 8%, transparent)';
 
 		$selected = array(
-			'fill'      => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
-			'underline' => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
-			'outline'   => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
+			'fill'           => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
+			'underline'      => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
+			'outline'        => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
+			// Drawn round in the accent, with nothing behind it.
+			'outline-accent' => array( 'transparent', $strong, "inset 0 0 0 $line $accent", 'none' ),
 		);
 		// Secondary buttons: their surface, text, outline and hover. A tint
 		// alone barely shows against the surface, so it carries a fine line;

@@ -1,10 +1,13 @@
 import {
+	canChangeUsageStats,
 	canManageCortextSettings,
 	getCortextFeatures,
 	getCortextExperiments,
 	isExperimentEnabled,
 	isPublicWebAffordancesEnabled,
 	isWordPressAffordancesEnabled,
+	getUsageStats,
+	sendVisitCount,
 } from '../../src/settings';
 
 describe( 'settings', () => {
@@ -82,5 +85,46 @@ describe( 'settings', () => {
 		};
 
 		expect( canManageCortextSettings() ).toBe( true );
+	} );
+
+	it( 'keeps usage statistics off and unchangeable without settings', () => {
+		expect( getUsageStats() ).toEqual( { enabled: false, locked: false } );
+		expect( canChangeUsageStats() ).toBe( false );
+	} );
+
+	it( 'lets admins change usage statistics unless the site locked them', () => {
+		window.cortextSettings = {
+			capabilities: { manageOptions: true },
+			usageStats: { enabled: true, locked: false },
+		};
+		expect( getUsageStats() ).toEqual( { enabled: true, locked: false } );
+		expect( canChangeUsageStats() ).toBe( true );
+
+		window.cortextSettings.usageStats.locked = true;
+		expect( canChangeUsageStats() ).toBe( false );
+	} );
+
+	it( 'loads the visit pixel the server handed over, once there is one', () => {
+		const images = [];
+		const OriginalImage = window.Image;
+		window.Image = function () {
+			images.push( this );
+		};
+
+		sendVisitCount();
+		window.cortextSettings = {
+			usageStats: {
+				visitUrl:
+					'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_cortext-active=plugin',
+			},
+		};
+		sendVisitCount();
+		window.Image = OriginalImage;
+
+		expect( images ).toHaveLength( 1 );
+		expect( images[ 0 ].referrerPolicy ).toBe( 'no-referrer' );
+		expect( images[ 0 ].src ).toMatch(
+			/^https:\/\/pixel\.wp\.com\/g\.gif\?v=wpcom-no-pv&x_cortext-active=plugin&rand=0\.\d+/
+		);
 	} );
 } );

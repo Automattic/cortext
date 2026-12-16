@@ -12,9 +12,10 @@ import { useCallback, useState } from '@wordpress/element';
 
 import PublishToggle from './PublishToggle';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
-import { definesTrait, isInTree } from '../documents/capabilities';
+import { definesTrait } from '../documents/capabilities';
 import { getReadOnlyState } from '../documents/readOnly';
 import { isPublicWebAffordancesEnabled } from '../settings';
+import { countFeature } from '../usageStats';
 
 const CASCADE_PUBLISH_ERROR_NOTICE_ID = 'cortext-document-publish-error';
 
@@ -43,36 +44,27 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 	const { saveEntityRecord } = useDispatch( coreStore );
 	const { createErrorNotice, removeNotice } = useDispatch( noticesStore );
 
-	const {
-		status,
-		link,
-		title,
-		isSaving,
-		isLocked,
-		blocks,
-		isCollection,
-		inTree,
-	} = useSelect(
-		( select ) => {
-			const editor = select( editorStore );
-			const record = select( coreStore ).getEntityRecord(
-				'postType',
-				'crtxt_document',
-				postId
-			);
-			return {
-				status: editor.getEditedPostAttribute( 'status' ),
-				link: editor.getEditedPostAttribute( 'link' ),
-				title: editor.getEditedPostAttribute( 'title' ),
-				isSaving: editor.isSavingPost(),
-				isLocked: editor.isPostLocked?.() ?? false,
-				blocks: select( blockEditorStore ).getBlocks(),
-				isCollection: definesTrait( record ),
-				inTree: isInTree( record ),
-			};
-		},
-		[ postId ]
-	);
+	const { status, link, title, isSaving, isLocked, blocks, isCollection } =
+		useSelect(
+			( select ) => {
+				const editor = select( editorStore );
+				const record = select( coreStore ).getEntityRecord(
+					'postType',
+					'crtxt_document',
+					postId
+				);
+				return {
+					status: editor.getEditedPostAttribute( 'status' ),
+					link: editor.getEditedPostAttribute( 'link' ),
+					title: editor.getEditedPostAttribute( 'title' ),
+					isSaving: editor.isSavingPost(),
+					isLocked: editor.isPostLocked?.() ?? false,
+					blocks: select( blockEditorStore ).getBlocks(),
+					isCollection: definesTrait( record ),
+				};
+			},
+			[ postId ]
+		);
 
 	const isPublic = status === 'publish';
 	const isDisabled =
@@ -82,11 +74,6 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 	// term (`cortext_defines_trait`), true even for a collection with no custom
 	// fields, so the dependency check keys off that, not a field count.
 	const isReferenceable = isCollection;
-	// A row (lives only in its collections) has no public properties render
-	// yet, so publishing one strands a page with no fields. Hide the publish
-	// affordance for a not-yet-public row. A row that is already public keeps
-	// the control so it can still be unpublished.
-	const isRow = ! inTree && ! isCollection;
 
 	const [ isConfirming, setIsConfirming ] = useState( false );
 	const { isLoading, dependentPages, error } = useCollectionDependentPages(
@@ -180,6 +167,9 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		}
 		editPost( { status: isPublic ? 'private' : 'publish' } );
 		savePost();
+		if ( ! isPublic ) {
+			countFeature( 'publish' );
+		}
 	}, [
 		editPost,
 		savePost,
@@ -198,11 +188,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		togglePublishStatus();
 	}, [ togglePublishStatus ] );
 
-	if (
-		! publicWebAffordances ||
-		status === 'draft' ||
-		( isRow && ! isPublic )
-	) {
+	if ( ! publicWebAffordances || status === 'draft' ) {
 		return null;
 	}
 
