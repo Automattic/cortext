@@ -1025,6 +1025,8 @@
 		color: var(--cortext-row-detail-muted);
 	}
 
+	// A property that can't be edited keeps its value in the text color,
+	// as every other value; only its name and cursor say it's read-only.
 	&__property--readonly {
 		color: var(--cortext-row-detail-layout-affordance-color);
 		cursor: default;
@@ -1032,8 +1034,15 @@
 		.cortext-row-detail__property-label,
 		.cortext-row-detail__property-value,
 		.cortext-row-detail__readonly {
-			color: inherit;
 			cursor: inherit;
+		}
+
+		.cortext-row-detail__property-label {
+			color: inherit;
+		}
+
+		.cortext-row-detail__property-value {
+			color: var(--cortext-row-detail-text);
 		}
 	}
 

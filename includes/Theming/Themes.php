@@ -1302,7 +1302,8 @@ final class Themes {
 			'surface-open'                 => $mix( 5 ),
 			'scrollbar-thumb'              => $dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
 			'scrollbar-thumb-hover'        => $dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(0, 0, 0, 0.28)',
-			'row-detail-text'              => "color-mix(in srgb, $text 85%, $surface)",
+			// A document's properties read as its collection's table does.
+			'row-detail-text'              => $text,
 			'row-detail-muted'             => $muted,
 			'row-detail-border'            => $line,
 			'row-detail-hover-surface'     => $mix( 3 ),
