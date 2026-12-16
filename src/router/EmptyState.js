@@ -10,9 +10,17 @@ import { SETTINGS_IMPORT_URI } from './useResolveEntity';
 // it becomes the onboarding surface that offers sample content. The CTA is
 // driven purely by `isWorkspaceEmpty`, so it disappears on its own once the
 // first document exists; there is no persisted "onboarding done" flag.
-export default function EmptyState( { isWorkspaceEmpty = false } ) {
+export default function EmptyState( {
+	isWorkspaceEmpty = false,
+	isFindingHome = false,
+} ) {
 	const { seed, isSeeding, error } = useSeedSampleContent();
 	const navigate = useNavigate();
+
+	// On the way to a document: nothing to say yet.
+	if ( isFindingHome ) {
+		return <div className="cortext-canvas__empty" />;
+	}
 
 	if ( ! isWorkspaceEmpty ) {
 		return (

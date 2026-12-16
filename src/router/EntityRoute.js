@@ -193,7 +193,7 @@ export default function EntityRoute( { history } ) {
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
 	const { registerActiveEditor } = useActiveEditor();
-	const { records: pages, isResolving: isResolvingPages } = useEntityRecords(
+	const { records: pages, hasResolved: hasResolvedPages } = useEntityRecords(
 		'postType',
 		POST_TYPE,
 		ACTIVE_PAGES_QUERY
@@ -201,8 +201,23 @@ export default function EntityRoute( { history } ) {
 
 	// `pages` spans every non-row document (pages and collections), so an empty
 	// list once resolved means a fresh install with nothing created yet. That is
-	// the only state where the empty pane offers to seed sample content.
-	const isWorkspaceEmpty = ! isResolvingPages && ( pages?.length ?? 0 ) === 0;
+	// the only state where the empty pane offers to seed sample content. Before
+	// the first request starts the list is empty and nothing is resolving yet,
+	// so only a resolved list counts.
+	const isWorkspaceEmpty = hasResolvedPages && ( pages?.length ?? 0 ) === 0;
+	// Where an address with no document goes: the workspace's home, or else
+	// the first document in the tree. Until that's known, or while the move
+	// there is on its way, the empty pane stays blank instead of saying
+	// there's nothing to edit.
+	const hasFoundHome = ! isResolvingHome && hasResolvedPages;
+	const homePath = useMemo( () => {
+		if ( home?.path ) {
+			return home.path;
+		}
+		const fallback = firstDocumentInTree( pages ?? [] );
+		return fallback ? computeDocumentUri( fallback ) : null;
+	}, [ home, pages ] );
+	const isFindingHome = ! hasFoundHome || Boolean( homePath );
 
 	const [ state, rawDispatch ] = useReducer( reducer, target, init );
 	const {
@@ -460,30 +475,16 @@ export default function EntityRoute( { history } ) {
 		if ( target.kind !== 'empty' ) {
 			return;
 		}
-		if ( isResolvingHome || isResolvingPages ) {
-			return;
-		}
-
-		const fallback = firstDocumentInTree( pages ?? [] );
-		const path =
-			home?.path ?? ( fallback ? computeDocumentUri( fallback ) : null );
-		if ( ! path ) {
+		if ( ! hasFoundHome || ! homePath ) {
 			return;
 		}
 
 		navigate( {
 			to: '/$',
-			params: { _splat: path },
+			params: { _splat: homePath },
 			replace: true,
 		} );
-	}, [
-		target.kind,
-		home,
-		isResolvingHome,
-		pages,
-		isResolvingPages,
-		navigate,
-	] );
+	}, [ target.kind, hasFoundHome, homePath, navigate ] );
 
 	useEffect( () => {
 		if ( target.kind !== 'redirect' ) {
@@ -775,7 +776,10 @@ export default function EntityRoute( { history } ) {
 					</WorkspacePane>
 				) ) }
 				<WorkspacePane active={ active.kind === 'empty' }>
-					<EmptyState isWorkspaceEmpty={ isWorkspaceEmpty } />
+					<EmptyState
+						isWorkspaceEmpty={ isWorkspaceEmpty }
+						isFindingHome={ isFindingHome }
+					/>
 				</WorkspacePane>
 				<WorkspacePane
 					active={ active.kind === 'document-not-found' }
