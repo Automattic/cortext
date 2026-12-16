@@ -26,6 +26,7 @@ use Cortext\Documents;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\Import\Origin;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -39,15 +40,21 @@ use WP_REST_Request;
 
 final class Importer {
 
-	public const META_COLLECTION = 'cortext_scf_post_type';
-	public const META_FIELD      = 'cortext_scf_field_key';
-	public const META_ROW        = 'cortext_scf_post_id';
+	/** Source name for `Origin`. */
+	public const SOURCE = 'scf';
+
+	/**
+	 * What the `Origin` id of each kind of item starts with: the post type
+	 * for a collection, the field key or taxonomy for a property, and the
+	 * post ID for a row.
+	 */
+	public const POST_TYPE_ID_PREFIX = 'post_type:';
+	public const FIELD_ID_PREFIX     = 'field:';
+	public const TAXONOMY_KEY_PREFIX = 'taxonomy:';
+	public const POST_ID_PREFIX      = 'post:';
 
 	/** Hash of what the last import wrote on a row. */
-	public const META_ROW_HASH = '_cortext_scf_hash';
-
-	/** Prefix of the field key a taxonomy property carries. */
-	public const TAXONOMY_KEY_PREFIX = 'taxonomy:';
+	public const META_ROW_HASH = '_cortext_source_row_hash';
 
 	/** Statuses of the posts that come in. */
 	public const POST_STATUSES = array( 'publish', 'future', 'draft', 'pending', 'private' );
@@ -227,20 +234,7 @@ final class Importer {
 	 * @param string $post_type Post type.
 	 */
 	public function find_collection( string $post_type ): int {
-		$ids = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array( 'publish', 'private', 'draft' ),
-				'meta_key'       => self::META_COLLECTION, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value'     => $post_type, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-				'fields'         => 'ids',
-				'posts_per_page' => 1,
-				'orderby'        => 'ID',
-				'order'          => 'DESC',
-				'no_found_rows'  => true,
-			)
-		);
-		return (int) ( $ids[0] ?? 0 );
+		return Origin::find_document( self::SOURCE, self::POST_TYPE_ID_PREFIX . $post_type );
 	}
 
 	// -----------------------------------------------------------------
@@ -267,8 +261,7 @@ final class Importer {
 				array(
 					'title'  => wp_slash( $label ),
 					'status' => 'private',
-					'meta'   => array(
-						self::META_COLLECTION        => $post_type,
+					'meta'   => Origin::meta( self::SOURCE, self::POST_TYPE_ID_PREFIX . $post_type ) + array(
 						Document::SINGULAR_NAME_META => $singular,
 					),
 				)
@@ -299,7 +292,7 @@ final class Importer {
 				'title'       => (string) ( $field['label'] ?? $field['name'] ?? '' ),
 				'type'        => $cortext_type,
 				'description' => (string) ( $field['instructions'] ?? '' ),
-				'meta'        => array( self::META_FIELD => $key ),
+				'meta'        => Origin::meta( self::SOURCE, self::FIELD_ID_PREFIX . $key ),
 			);
 			if ( in_array( $cortext_type, array( 'select', 'multiselect' ), true ) && 'taxonomy' !== $type ) {
 				$payload['options'] = self::options( array_values( (array) ( $field['choices'] ?? array() ) ) );
@@ -321,7 +314,7 @@ final class Importer {
 					'title'   => $taxonomy_label,
 					'type'    => 'multiselect',
 					'options' => self::options( $this->source->terms( $taxonomy ) ),
-					'meta'    => array( self::META_FIELD => $key ),
+					'meta'    => Origin::meta( self::SOURCE, $key ),
 				)
 			);
 			if ( $field_id instanceof WP_Error ) {
@@ -417,11 +410,11 @@ final class Importer {
 					return $response->as_error();
 				}
 				$field_id = (int) ( $response->get_data()['id'] ?? 0 );
-				update_post_meta( $field_id, self::META_FIELD, $key );
+				Origin::record( $field_id, self::SOURCE, self::FIELD_ID_PREFIX . $key );
 				$made[ $key ] = $field_id;
 				if ( null !== $reverse ) {
 					$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
-					update_post_meta( $reverse_id, self::META_FIELD, (string) $reverse['key'] );
+					Origin::record( $reverse_id, self::SOURCE, self::FIELD_ID_PREFIX . $reverse['key'] );
 					$made[ (string) $reverse['key'] ] = $reverse_id;
 				}
 			}
@@ -470,9 +463,9 @@ final class Importer {
 	public function field_map( int $collection_id ): array {
 		$map = array();
 		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
-			$key = (string) get_post_meta( $field_id, self::META_FIELD, true );
-			if ( '' !== $key ) {
-				$map[ $key ] = (int) $field_id;
+			$id = Origin::id_in( (int) $field_id, self::SOURCE );
+			if ( '' !== $id ) {
+				$map[ self::without_prefix( $id, self::FIELD_ID_PREFIX ) ] = (int) $field_id;
 			}
 		}
 		return $map;
@@ -558,8 +551,7 @@ final class Importer {
 						'author'   => (int) $post->post_author,
 						'date_gmt' => self::date_gmt( $post ),
 						'content'  => wp_slash( DocumentIdentity::with_identity_blocks( $post->post_content, false, $thumbnail > 0 ) ),
-						'meta'     => array(
-							self::META_ROW              => (string) $post_id,
+						'meta'     => Origin::meta( self::SOURCE, self::POST_ID_PREFIX . $post_id ) + array(
 							RunLedger::META_EDITED_TIME => self::rfc3339( $post->post_modified_gmt ),
 						),
 					)
@@ -730,10 +722,10 @@ final class Importer {
 	}
 
 	/**
-	 * Keeps the records of which rows each run saw, by source post ID.
+	 * Keeps the records of which rows each run saw, by their `Origin` id.
 	 */
 	public function ledger(): RunLedger {
-		return new RunLedger( self::META_ROW );
+		return new RunLedger( Origin::META_ID );
 	}
 
 	/**
@@ -744,7 +736,15 @@ final class Importer {
 	 * @return array<int,int>
 	 */
 	private function rows_by_post_id( int $collection_id, array $post_ids ): array {
-		return $collection_id < 1 ? array() : $this->ledger()->rows_by_source_id( $collection_id, array_map( 'strval', $post_ids ) );
+		if ( $collection_id < 1 ) {
+			return array();
+		}
+		$ids  = array_map( static fn( $post_id ): string => self::POST_ID_PREFIX . $post_id, $post_ids );
+		$rows = array();
+		foreach ( $this->ledger()->rows_by_source_id( $collection_id, $ids ) as $id => $row_id ) {
+			$rows[ (int) self::without_prefix( (string) $id, self::POST_ID_PREFIX ) ] = $row_id;
+		}
+		return $rows;
 	}
 
 	/**
@@ -758,11 +758,21 @@ final class Importer {
 	 */
 	private static function writes_relation( int $field_id, array $together ): bool {
 		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
-		if ( '' === (string) get_post_meta( $reverse_id, self::META_FIELD, true ) ) {
+		if ( '' === Origin::id_in( $reverse_id, self::SOURCE ) ) {
 			return true;
 		}
-		$target = (string) get_post_meta( (int) get_post_meta( $field_id, 'related_collection_id', true ), self::META_COLLECTION, true );
+		$target = self::without_prefix( Origin::id_in( (int) get_post_meta( $field_id, 'related_collection_id', true ), self::SOURCE ), self::POST_TYPE_ID_PREFIX );
 		return ! in_array( $target, $together, true ) || $reverse_id > $field_id;
+	}
+
+	/**
+	 * An `Origin` id without the prefix of its kind.
+	 *
+	 * @param string $id     `Origin` id.
+	 * @param string $prefix Prefix of its kind.
+	 */
+	private static function without_prefix( string $id, string $prefix ): string {
+		return str_starts_with( $id, $prefix ) ? substr( $id, strlen( $prefix ) ) : $id;
 	}
 
 	/**
