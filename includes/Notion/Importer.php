@@ -928,7 +928,7 @@ final class Importer {
 			'type'     => 'formula',
 			'reason'   => 'formula_static',
 			'detail'   => null === $formula['expression']
-				? __( 'It reads a Notion property Cortext doesn’t have.', 'cortext' )
+				? __( 'It reads a property Cortext formulas can’t read.', 'cortext' )
 				: (string) ( $formula['error'] ?? '' ),
 		);
 	}

@@ -22,12 +22,13 @@ final class Test_Notion_Formula_Translator extends BaseTestCase {
 		$this->translator = new FormulaTranslator(
 			array(
 				'properties' => array(
-					'Task "main"' => array( 'type' => 'title' ),
-					'Budget (€)'  => array( 'type' => 'number' ),
-					'Made'        => array( 'type' => 'created_time' ),
-					'Changed by'  => array( 'type' => 'last_edited_by' ),
-					'Created'     => array( 'type' => 'rich_text' ),
-					'Due'         => array( 'type' => 'date' ),
+					'Task "main"'   => array( 'type' => 'title' ),
+					'Budget (€)'    => array( 'type' => 'number' ),
+					'Made'          => array( 'type' => 'created_time' ),
+					'Último cambio' => array( 'type' => 'last_edited_time' ),
+					'Changed by'    => array( 'type' => 'last_edited_by' ),
+					'Created'       => array( 'type' => 'rich_text' ),
+					'Due'           => array( 'type' => 'date' ),
 				),
 			)
 		);
@@ -54,6 +55,25 @@ final class Test_Notion_Formula_Translator extends BaseTestCase {
 		);
 	}
 
+	public function test_created_and_edited_times_read_cortexts_built_ins(): void {
+		$this->assertSame(
+			'dateBetween(prop("Last edited"), prop("Created"), "days")',
+			$this->translator->translate( 'dateBetween(prop("Último cambio"), prop("Made"), "days")' )
+		);
+	}
+
+	public function test_a_time_property_named_like_another_built_in_reads_its_own(): void {
+		$translator = new FormulaTranslator(
+			array(
+				'properties' => array(
+					'Last edited' => array( 'type' => 'created_time' ),
+				),
+			)
+		);
+
+		$this->assertSame( 'prop("Created")', $translator->translate( 'prop("Last edited")' ) );
+	}
+
 	/**
 	 * Expressions that compile in Cortext but would calculate something
 	 * else keep Notion's values instead.
@@ -68,7 +88,6 @@ final class Test_Notion_Formula_Translator extends BaseTestCase {
 
 	public static function untranslated_expressions(): array {
 		return array(
-			'created time'          => array( 'dateBetween(now(), prop("Made"), "days")' ),
 			'edited by'             => array( 'prop("Changed by")' ),
 			'named like a built-in' => array( 'prop("Created") + "!"' ),
 			'linked built-in name'  => array( 'prop("Tasks").map(current.prop("Created by"))' ),
