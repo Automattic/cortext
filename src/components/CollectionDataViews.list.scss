@@ -531,18 +531,6 @@ $list-row-open-background: var(--cortext-surface-open);
 		height: $grid-unit-30;
 	}
 
-	.dataviews-view-list .cortext-relation-ref,
-	.dataviews-view-list .cortext-relation-ref-more,
-	.dataviews-view-list .cortext-chip {
-		box-shadow: none;
-	}
-
-	.dataviews-view-list .cortext-chip--neutral {
-		background-color: var(--cortext-gray-100);
-		box-shadow: none;
-		color: var(--cortext-gray-700);
-	}
-
 	.dataviews-view-list__field-value
 	.cortext-multiselect-edit__toggle
 	.cortext-chips {
