@@ -111,8 +111,8 @@ function TemplateSaveBridge( { collectionId, rowId, ...props } ) {
 }
 
 export const DOCUMENT_PEEK_EDITOR_KIND = {
-	// Rows can't hold pages, and a page open in a peek would have to leave
-	// the peek to open its new subpage, so /page stays out.
+	// A new subpage opens in place of the document, which would have to
+	// leave the peek, so /page stays out.
 	editorSettings: { canCreateChild: false },
 	hasMentions: true,
 	showIdentityActions: true,

@@ -111,6 +111,46 @@ final class Test_Admin_Screen extends BaseTestCase {
 		);
 	}
 
+	public function test_preloads_an_expanded_page_under_another_as_the_sidebar_fetches_it(): void {
+		$user   = wp_insert_user(
+			array(
+				'user_login' => 'expander',
+				'user_pass'  => 'secret',
+				'role'       => 'administrator',
+			)
+		);
+		$parent = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Parent',
+				'post_author' => $user,
+			)
+		);
+		$child  = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Child',
+				'post_parent' => $parent,
+				'post_author' => $user,
+			)
+		);
+		wp_set_current_user( $user );
+		update_user_meta( $user, 'cortext_sidebar_expanded_documents', array( $child ) );
+
+		// The same path as buildSidebarTreeRecordPath( id ) in useSidebarTree.js.
+		$this->assertContains(
+			'/wp/v2/crtxt_documents/' . $child . '?' . http_build_query(
+				array(
+					'context' => 'edit',
+					'_fields' => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,cortext_in_tree',
+				)
+			),
+			Screen::preload_paths()
+		);
+	}
+
 	public function test_prints_the_look_fonts_as_preloads(): void {
 		ob_start();
 		( new Screen() )->render_font_preloads();

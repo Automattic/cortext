@@ -12,6 +12,7 @@ import {
 } from '@wordpress/element';
 
 import { DOCUMENT_POST_TYPE } from '../../collections';
+import { isInTree } from '../../documents/capabilities';
 import { SIDEBAR_TREE_CHANGED_EVENT } from '../../hooks/sidebarTreeInvalidation';
 
 export const ROOT_PARENT_ID = 0;
@@ -266,10 +267,13 @@ export function buildSidebarTreeBranchPath( parentId, page = 1 ) {
 	} );
 }
 
+// A single record also says whether it's in the tree, since a page can sit
+// under a row, which the sidebar doesn't list. Branches only hold documents
+// in the tree, and their fields match what the page preloads.
 export function buildSidebarTreeRecordPath( id ) {
 	return addQueryArgs( `${ DOCUMENTS_PATH }/${ normalizeId( id ) }`, {
 		context: 'edit',
-		_fields: TREE_FIELDS.join( ',' ),
+		_fields: [ ...TREE_FIELDS, 'cortext_in_tree' ].join( ',' ),
 	} );
 }
 
@@ -660,6 +664,11 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 			const chain = [];
 			const seen = new Set();
 			while ( cursor && ! seen.has( cursor.id ) ) {
+				// A page under a row sits outside the sidebar, which never
+				// lists the row, so there's nothing to open up to it.
+				if ( ! isInTree( cursor ) ) {
+					return;
+				}
 				seen.add( cursor.id );
 				chain.unshift( cursor );
 				const parentId = normalizeId( cursor.parent );

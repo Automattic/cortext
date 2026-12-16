@@ -9,7 +9,8 @@
  * so anything without the mark, collections included, is in the tree.
  *
  * Moving a document between the two is not supported yet, so a document
- * outside the tree has no parent.
+ * outside the tree has no parent. It can still be one: pages sit under a row
+ * through `post_parent`, outside the sidebar, which doesn't list rows.
  *
  * @package Cortext
  */

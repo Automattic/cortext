@@ -275,6 +275,7 @@ final class SeedDummyCollections {
 		$this->nest_collections_under_pages( $collection_ids );
 		$this->seed_templates( $collection_ids );
 		$this->seed_page_traits( $collection_ids );
+		$this->seed_row_subpages();
 		$this->seed_lifecycle_examples();
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
@@ -4869,6 +4870,54 @@ final class SeedDummyCollections {
 		}
 
 		return (int) $page_id;
+	}
+
+	/**
+	 * Puts a page under a meeting note, as `/page` in a row does, with a link
+	 * to it at the end of the note.
+	 */
+	private function seed_row_subpages(): void {
+		$row_id = $this->entry_id_by_title( 'notes', 'Public beta kickoff' );
+		if ( $row_id < 1 ) {
+			return;
+		}
+
+		$title   = 'Beta launch checklist';
+		$page_id = $this->seed_page_tree(
+			array(
+				'title'   => $title,
+				'icon'    => '🚀',
+				'content' => $this->page_content(
+					array(
+						$this->paragraph( 'Everything the kickoff agreed has to be ready on day one.' ),
+						$this->to_do_list(
+							array(
+								'Sample workspace connected and seeded.' => true,
+								'Welcome page rewritten.' => false,
+								'First review on the calendar.' => false,
+							)
+						),
+					)
+				),
+			),
+			$row_id
+		);
+
+		$content = (string) get_post_field( 'post_content', $row_id, 'raw' );
+		if ( str_contains( $content, 'data-crtxt-mention="' . $page_id . '"' ) ) {
+			return;
+		}
+		wp_update_post(
+			array(
+				'ID'           => $row_id,
+				'post_content' => wp_slash(
+					$content . sprintf(
+						'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+						$this->mention_anchor( $page_id, $title )
+					)
+				),
+			)
+		);
 	}
 
 	/**
