@@ -335,7 +335,7 @@ export default function DocumentRow( {
 								requestFromActivation( event, record.id );
 								onSelect( record );
 							} }
-							isPressed={ rowIsSelected }
+							aria-current={ rowIsSelected ? 'page' : undefined }
 						>
 							{ title }
 						</Button>

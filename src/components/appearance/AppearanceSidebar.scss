@@ -442,12 +442,14 @@
 		font-size: 11.5px;
 	}
 
-	// The tint covers the whole row, its accents and versions included. A
-	// soft one whatever the interface: a solid accent, as WordPress's, would
+	// The palette in use is marked as the sidebar's current item is, over
+	// the whole row, its accents and versions included. That mark stays
+	// soft in every interface; a solid one, as WordPress's toggles, would
 	// hide the accent in use and the controls on it.
 	&__choice.is-selected {
 		border-radius: $radius-small;
-		background: color-mix(in srgb, var(--cortext-accent) 14%, transparent);
+		background: var(--cortext-row-selected-surface);
+		box-shadow: var(--cortext-row-selected-shadow);
 	}
 
 	&__radio:focus-visible + &__choice-label {
