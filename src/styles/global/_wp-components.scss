@@ -116,6 +116,24 @@
 	/* stylelint-disable-next-line plugin-wpds/no-setting-wpds-custom-properties */
 	--wpds-color-background-surface-neutral-strong: var(--cortext-shell-surface) !important;
 
+	// WordPress's text reads its color from tokens ThemeProvider derives
+	// from the background alone, a neutral that misses the palette's ink:
+	// Solarized's deep teal came out near-black. Its text and secondary
+	// text take the palette's instead; disabled, inverted and status colors
+	// stay derived. The sidebar and the top bar, with an ink of their own,
+	// take theirs.
+	&,
+	:is(.cortext-sidebar, .cortext-topbar) {
+		/* stylelint-disable plugin-wpds/no-setting-wpds-custom-properties */
+		--wpds-color-foreground-content-neutral: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-interactive-neutral: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-interactive-neutral-active: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-interactive-neutral-weak-active: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-content-neutral-weak: var(--cortext-text-muted) !important;
+		--wpds-color-foreground-interactive-neutral-weak: var(--cortext-text-muted) !important;
+		/* stylelint-enable plugin-wpds/no-setting-wpds-custom-properties */
+	}
+
 	// The lines inside menus and panels take the palette's border color:
 	// the separators of WordPress's newer menus, as a property's menu, and
 	// the outline of item lists, as the properties in a view's options,
