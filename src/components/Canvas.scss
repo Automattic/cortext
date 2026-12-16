@@ -222,6 +222,8 @@
 		font-size: 12px;
 	}
 
+	// Regular weight, as rows elsewhere, so the author and the chips read
+	// like the ones in tables and properties rather than as button text.
 	&__button.components-button {
 		display: flex;
 		align-items: center;
@@ -230,6 +232,7 @@
 		padding: $grid-unit-10;
 		border-radius: var(--cortext-row-radius);
 		color: inherit;
+		font-weight: 400;
 		text-align: left;
 	}
 
