@@ -169,7 +169,9 @@
 	}
 
 	// Buttons, fields and selects take the interface's height: Cortext's
-	// match its sidebar's rows, WordPress keeps wp-admin's 40px. Icon-only
+	// match its sidebar's rows, WordPress keeps wp-admin's 40px. That
+	// includes `@wordpress/ui`'s select, found by its combobox, so it lines
+	// up with the option groups beside it in a view's options. Icon-only
 	// buttons, color swatches and the inserter's block tiles keep their own
 	// size. Fields double their class: WordPress sizes them with styles it
 	// adds at runtime, after this sheet, at the same specificity.
@@ -177,13 +179,21 @@
 	.components-text-control__input,
 	.components-select-control__input.components-select-control__input,
 	.components-input-control__input.components-input-control__input,
-	.components-toggle-group-control {
+	.components-toggle-group-control,
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
 		height: var(--cortext-control-height, 40px);
 		min-height: var(--cortext-control-height, 40px);
 	}
 
 	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option, .block-editor-block-types-list__item) {
 		padding-block: 0;
+	}
+
+	// An option group's icon options, as a view's sort direction, keep
+	// WordPress's 40px size and spill out of a shorter group, so their icon
+	// sits low: they fill the group instead.
+	.components-toggle-group-control [role="radio"] {
+		height: 100%;
 	}
 
 	// List rows, as the sidebar's screens' and a view's properties, are as
@@ -484,6 +494,23 @@
 	.components-input-control__container,
 	.components-text-control__input,
 	.components-textarea-control__input {
+		background: var(--cortext-field-surface);
+	}
+
+	// Controls inside WordPress's panels, as a view's options and a filter,
+	// take the fields' border too: the option groups (density, sort
+	// direction, items per page) and `@wordpress/ui`'s select, which would
+	// otherwise keep WordPress's fixed grays and, in dark palettes, a
+	// bluish background. The select's classes are generated, so its frame
+	// is found by the combobox inside it.
+	.components-toggle-group-control,
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
+		border-color: var(--cortext-field-border-color);
+		border-width: var(--cortext-field-border-sides);
+	}
+
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
+		border-radius: var(--cortext-field-radius);
 		background: var(--cortext-field-surface);
 	}
 
