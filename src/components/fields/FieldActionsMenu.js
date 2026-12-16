@@ -395,12 +395,7 @@ export default function FieldActionsMenu( {
 				) : null }
 				<Menu.Popup
 					ref={ popupRef }
-					style={ {
-						minWidth: '240px',
-						// `@wordpress/ui` caps menus at 480px; a custom property's
-						// menu runs past that, which would hide Delete below a scroll.
-						maxHeight: 'min(var(--available-height), 60dvh)',
-					} }
+					style={ { minWidth: '240px' } }
 					// tech-debt.md#td-wp-menu-popover-limitations: take focus back to
 					// the trigger only from the menu itself. Items that open a
 					// popover or the Delete dialog move focus there, and taking it

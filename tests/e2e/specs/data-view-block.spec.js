@@ -1773,6 +1773,7 @@ test.describe( 'Collection view block', () => {
 			await authorHeader
 				.locator( '.cortext-column-header-trigger' )
 				.dispatchEvent( 'click' );
+			await page.getByRole( 'menuitem', { name: 'Column' } ).hover();
 			await page.getByRole( 'menuitem', { name: 'Insert left' } ).hover();
 			await page
 				.getByRole( 'menuitem', { name: 'Created', exact: true } )

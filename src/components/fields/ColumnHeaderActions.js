@@ -17,6 +17,7 @@ import {
 	arrowRight,
 	arrowUp,
 	chevronRight,
+	column,
 	funnel,
 	math,
 	plus,
@@ -499,70 +500,92 @@ function FieldActions( {
 							</Menu.ItemLabel>
 						</Menu.Item>
 					) : null }
-				</Menu.Group>
-				<Menu.Separator />
-				<Menu.Group>
-					<Menu.Item
-						prefix={ <Menu.PrefixIcon icon={ arrowLeft } /> }
-						disabled={ ! canMoveLeft }
-						onClick={ () => dispatchMove( leftStep ) }
-					>
-						<Menu.ItemLabel>
-							{ __( 'Move left', 'cortext' ) }
-						</Menu.ItemLabel>
-					</Menu.Item>
-					<Menu.Item
-						prefix={ <Menu.PrefixIcon icon={ arrowRight } /> }
-						disabled={ ! canMoveRight }
-						onClick={ () => dispatchMove( -leftStep ) }
-					>
-						<Menu.ItemLabel>
-							{ __( 'Move right', 'cortext' ) }
-						</Menu.ItemLabel>
-					</Menu.Item>
-					{ hiddenFields.length > 0
-						? [
-								[
-									'left',
-									tableColumnBefore,
-									__( 'Insert left', 'cortext' ),
-								],
-								[
-									'right',
-									tableColumnAfter,
-									__( 'Insert right', 'cortext' ),
-								],
-						  ].map( ( [ side, icon, insertLabel ] ) => (
-								<Menu.SubmenuRoot key={ side }>
-									<Menu.SubmenuTrigger
-										prefix={
-											<Menu.PrefixIcon icon={ icon } />
-										}
-									>
-										<Menu.ItemLabel>
-											{ insertLabel }
-										</Menu.ItemLabel>
-									</Menu.SubmenuTrigger>
-									<Menu.Popup>
-										{ hiddenFields.map( ( hiddenField ) => (
-											<Menu.Item
-												key={ hiddenField.id }
-												onClick={ () =>
-													dispatchInsert(
-														hiddenField.id,
-														side
-													)
+					{ /* Moving and inserting are rare, so they share one submenu
+					   and keep the menu short enough not to scroll. */ }
+					<Menu.SubmenuRoot>
+						<Menu.SubmenuTrigger
+							prefix={ <Menu.PrefixIcon icon={ column } /> }
+						>
+							<Menu.ItemLabel>
+								{ __( 'Column', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.SubmenuTrigger>
+						<Menu.Popup>
+							<Menu.Item
+								prefix={
+									<Menu.PrefixIcon icon={ arrowLeft } />
+								}
+								disabled={ ! canMoveLeft }
+								onClick={ () => dispatchMove( leftStep ) }
+							>
+								<Menu.ItemLabel>
+									{ __( 'Move left', 'cortext' ) }
+								</Menu.ItemLabel>
+							</Menu.Item>
+							<Menu.Item
+								prefix={
+									<Menu.PrefixIcon icon={ arrowRight } />
+								}
+								disabled={ ! canMoveRight }
+								onClick={ () => dispatchMove( -leftStep ) }
+							>
+								<Menu.ItemLabel>
+									{ __( 'Move right', 'cortext' ) }
+								</Menu.ItemLabel>
+							</Menu.Item>
+							{ hiddenFields.length > 0
+								? [
+										[
+											'left',
+											tableColumnBefore,
+											__( 'Insert left', 'cortext' ),
+										],
+										[
+											'right',
+											tableColumnAfter,
+											__( 'Insert right', 'cortext' ),
+										],
+								  ].map( ( [ side, icon, insertLabel ] ) => (
+										<Menu.SubmenuRoot key={ side }>
+											<Menu.SubmenuTrigger
+												prefix={
+													<Menu.PrefixIcon
+														icon={ icon }
+													/>
 												}
 											>
 												<Menu.ItemLabel>
-													{ hiddenField.label }
+													{ insertLabel }
 												</Menu.ItemLabel>
-											</Menu.Item>
-										) ) }
-									</Menu.Popup>
-								</Menu.SubmenuRoot>
-						  ) )
-						: null }
+											</Menu.SubmenuTrigger>
+											<Menu.Popup>
+												{ hiddenFields.map(
+													( hiddenField ) => (
+														<Menu.Item
+															key={
+																hiddenField.id
+															}
+															onClick={ () =>
+																dispatchInsert(
+																	hiddenField.id,
+																	side
+																)
+															}
+														>
+															<Menu.ItemLabel>
+																{
+																	hiddenField.label
+																}
+															</Menu.ItemLabel>
+														</Menu.Item>
+													)
+												) }
+											</Menu.Popup>
+										</Menu.SubmenuRoot>
+								  ) )
+								: null }
+						</Menu.Popup>
+					</Menu.SubmenuRoot>
 				</Menu.Group>
 			</>
 		),
