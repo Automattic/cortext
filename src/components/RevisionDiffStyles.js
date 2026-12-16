@@ -1,8 +1,11 @@
-import { privateApis as blockEditorPrivateApis } from '@wordpress/block-editor';
+import {
+	privateApis as blockEditorPrivateApis,
+	store as blockEditorStore,
+} from '@wordpress/block-editor';
 import { VisuallyHidden } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useEffect, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 import { unlock } from '../lock-unlock';
@@ -170,6 +173,10 @@ function unregisterDiffFormatTypes() {
 
 let formatRegistrations = 0;
 
+// How long the highlights wait for a picked version's blocks before showing
+// on the ones on screen.
+const SWAP_WAIT_MS = 400;
+
 // The editor package adds the `is-revision-*` classes to changed blocks through
 // its own `editor.BlockListBlock` filter. This component adds the rest: the
 // inline diff format types and the styles those classes target.
@@ -191,30 +198,53 @@ export default function RevisionDiffStyles() {
 	// that one loads), the editor marks the whole document as added. That
 	// says nothing, and switching to and from such a revision flashes the
 	// page green, so the highlights only show when there is a comparison.
-	const hasComparison = useSelect( ( select ) => {
+	const { hasComparison, revisionId } = useSelect( ( select ) => {
 		const editor = unlock( select( editorStore ) );
-		return Boolean(
-			editor.isShowingRevisionDiff?.() && editor.getPreviousRevision?.()
-		);
+		return {
+			hasComparison: Boolean(
+				editor.isShowingRevisionDiff?.() &&
+					editor.getPreviousRevision?.()
+			),
+			revisionId: editor.getCurrentRevisionId?.() ?? null,
+		};
 	}, [] );
-	// The editor swaps the previewed blocks a frame after the selection
-	// changes, so turning the highlights on right away would paint the old
-	// blocks' marks for that frame. They turn off at once.
+	const blocks = useSelect(
+		( select ) => select( blockEditorStore ).getBlocks(),
+		[]
+	);
+	// The canvas swaps in the next version's blocks a little after it's
+	// picked, and until then shows the last one's, marks included: a version
+	// with nothing before it has every block marked added. So the highlights
+	// turn off when another version is picked and come back once its blocks
+	// are on screen, or after a moment if they never change.
+	const blocksAtSwitchRef = useRef( blocks );
 	const [ showDiff, setShowDiff ] = useState( false );
+	useEffect( () => {
+		blocksAtSwitchRef.current = blocks;
+		setShowDiff( false );
+		// Only the version picked matters here; the blocks are read as they
+		// are at that moment.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ revisionId ] );
 	useEffect( () => {
 		if ( ! hasComparison ) {
 			setShowDiff( false );
 			return undefined;
 		}
-		let second;
-		const first = window.requestAnimationFrame( () => {
-			second = window.requestAnimationFrame( () => setShowDiff( true ) );
-		} );
-		return () => {
-			window.cancelAnimationFrame( first );
-			window.cancelAnimationFrame( second );
+		let frame;
+		const show = () => {
+			frame = window.requestAnimationFrame( () => setShowDiff( true ) );
 		};
-	}, [ hasComparison ] );
+		if ( blocks !== blocksAtSwitchRef.current ) {
+			show();
+			return () => window.cancelAnimationFrame( frame );
+		}
+		const timeout = window.setTimeout( show, SWAP_WAIT_MS );
+		return () => {
+			window.clearTimeout( timeout );
+			window.cancelAnimationFrame( frame );
+		};
+	}, [ blocks, hasComparison, revisionId ] );
 
 	usePrivateStyleOverride( {
 		css: showDiff ? REVISION_DIFF_STYLES : '',
