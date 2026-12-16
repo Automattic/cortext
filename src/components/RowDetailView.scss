@@ -706,9 +706,11 @@
 		}
 	}
 
+	// As thick as WordPress's own focus rings (1.5px on dense screens), so it
+	// matches the value's field next to it.
 	&__property-label:has(&__property-label-button:focus-visible) {
 		border-radius: 4px;
-		outline: 2px solid var(--cortext-accent);
+		outline: var(--wp-admin-border-width-focus, 2px) solid var(--cortext-accent);
 		outline-offset: 0;
 	}
 
