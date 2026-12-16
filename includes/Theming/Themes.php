@@ -923,7 +923,7 @@ final class Themes {
 					'button-toggle'           => 'tint',
 					'button-shadow'           => '2px 2px 0 var(--cortext-text-strong)',
 					'field-style'             => 'outline',
-					'menu-highlight'          => 'accent-tint',
+					'menu-highlight'          => 'tint',
 					'popover-shadow'          => '0 0 0 2px var(--cortext-text-strong), 3px 3px 0 2px var(--cortext-text-strong)',
 					'modal-shadow'            => '0 0 0 2px var(--cortext-text-strong), 6px 6px 0 2px var(--cortext-text-strong)',
 					'scrim'                   => 'color-mix(in srgb, var(--cortext-shell-surface) 70%, transparent)',
@@ -2021,7 +2021,6 @@ final class Themes {
 			'tint'        => array( $tint, $strong ),
 			'accent'      => array( $accent, 'var(--cortext-accent-contrast)' ),
 			'accent-text' => array( 'var(--cortext-state-hover)', $accent ),
-			'accent-tint' => array( 'var(--cortext-state-selected)', $strong ),
 		);
 		$dividers = array(
 			'none'   => 'none',
