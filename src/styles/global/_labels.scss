@@ -15,3 +15,23 @@
 .cortext-row-detail__property-label {
 	font-family: var(--cortext-shell-font-family);
 }
+
+// A table's rows read at the document style's data size, as a document's
+// properties do. Its headers, toolbar and menus are the tool's.
+.dataviews-view-table tbody {
+	font-size: var(--cortext-data-size, 13px);
+}
+
+// Data text is centered by its capitals, not by the font's box: fonts that
+// leave more room under their letters than over them, as Newsreader and
+// Virgil, otherwise sit high in a row or a chip. The padding gives back the
+// room descenders and accents need, which the ellipsis's clip would cut.
+@supports (text-box: trim-both cap alphabetic) {
+
+	.dataviews-view-table tbody .cortext-editable-cell__display,
+	.cortext-relation-ref__title,
+	.cortext-chip__label {
+		text-box: trim-both cap alphabetic;
+		padding-block: 0.35em;
+	}
+}

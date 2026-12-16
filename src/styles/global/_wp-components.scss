@@ -116,6 +116,38 @@
 	/* stylelint-disable-next-line plugin-wpds/no-setting-wpds-custom-properties */
 	--wpds-color-background-surface-neutral-strong: var(--cortext-shell-surface) !important;
 
+	// WordPress's text reads its color from tokens ThemeProvider derives
+	// from the background alone, a neutral that misses the palette's ink:
+	// Solarized's deep teal came out near-black. Its text and secondary
+	// text take the palette's instead; disabled, inverted and status colors
+	// stay derived. The sidebar and the top bar, with an ink of their own,
+	// take theirs.
+	&,
+	:is(.cortext-sidebar, .cortext-topbar) {
+		/* stylelint-disable plugin-wpds/no-setting-wpds-custom-properties */
+		--wpds-color-foreground-content-neutral: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-interactive-neutral: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-interactive-neutral-active: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-interactive-neutral-weak-active: var(--cortext-text-strong) !important;
+		--wpds-color-foreground-content-neutral-weak: var(--cortext-text-muted) !important;
+		--wpds-color-foreground-interactive-neutral-weak: var(--cortext-text-muted) !important;
+		/* stylelint-enable plugin-wpds/no-setting-wpds-custom-properties */
+	}
+
+	// The lines inside menus and panels take the palette's border color:
+	// the separators of WordPress's newer menus, as a property's menu, and
+	// the outline of item lists, as the properties in a view's options,
+	// which WordPress draws in a fixed translucent black that a dark
+	// surface swallows.
+	[role="menu"] [role="separator"] {
+		background-color: var(--cortext-chrome-border);
+	}
+
+	.components-item-group,
+	.components-item-group > * + * {
+		border-color: var(--cortext-chrome-border);
+	}
+
 	// A destructive icon or text button darkens to a fixed red on hover,
 	// nearly black on a dark surface: it takes the palette's stronger red,
 	// lighter in dark schemes. Its class twice, to outweigh WordPress's
@@ -147,8 +179,17 @@
 		color: var(--cortext-menu-highlight-text);
 	}
 
+	// WordPress paints the current item's category in white, for its own
+	// solid highlight; on a tint it vanishes. It takes the highlight's text,
+	// softened, whatever the interface draws the highlight with.
+	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) .commands-command-menu__item-category {
+		color: color-mix(in srgb, var(--cortext-menu-highlight-text) 70%, transparent);
+	}
+
 	// Buttons, fields and selects take the interface's height: Cortext's
-	// match its sidebar's rows, WordPress keeps wp-admin's 40px. Icon-only
+	// match its sidebar's rows, WordPress keeps wp-admin's 40px. That
+	// includes `@wordpress/ui`'s select, found by its combobox, so it lines
+	// up with the option groups beside it in a view's options. Icon-only
 	// buttons, color swatches and the inserter's block tiles keep their own
 	// size. Fields double their class: WordPress sizes them with styles it
 	// adds at runtime, after this sheet, at the same specificity.
@@ -156,13 +197,21 @@
 	.components-text-control__input,
 	.components-select-control__input.components-select-control__input,
 	.components-input-control__input.components-input-control__input,
-	.components-toggle-group-control {
+	.components-toggle-group-control,
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
 		height: var(--cortext-control-height, 40px);
 		min-height: var(--cortext-control-height, 40px);
 	}
 
 	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option, .block-editor-block-types-list__item) {
 		padding-block: 0;
+	}
+
+	// An option group's icon options, as a view's sort direction, keep
+	// WordPress's 40px size and spill out of a shorter group, so their icon
+	// sits low: they fill the group instead.
+	.components-toggle-group-control [role="radio"] {
+		height: 100%;
 	}
 
 	// List rows, as the sidebar's screens' and a view's properties, are as
@@ -294,6 +343,7 @@
 	.components-form-token-field__input-container,
 	.components-toggle-group-control,
 	.components-menu-item__button,
+	[role="menu"] [role^="menuitem"],
 	.block-editor-block-contextual-toolbar {
 		border-radius: var(--cortext-shell-radius);
 	}
@@ -310,11 +360,46 @@
 		border-radius: var(--cortext-surface-radius);
 	}
 
-	// Popovers and modals take the style's shadows. The toolbar variant
-	// keeps its own border, and block popovers (the inserter between
-	// blocks, drop zones) have none, as in WordPress.
-	.components-popover:not(.is-alternate, .block-editor-block-popover) > .components-popover__content {
+	// Popovers and modals take the style's shadows, the menus of a toolbar
+	// too. Block popovers (the inserter between blocks, drop zones) have
+	// none, as in WordPress.
+	.components-popover:not(.block-editor-block-popover) > .components-popover__content {
 		box-shadow: var(--cortext-popover-shadow);
+	}
+
+	// WordPress's newer menus, as a row's actions and a collection's
+	// filters, and a property's menu, take the popovers' outline, shadow
+	// and corners. Their class names are generated, so an open menu is
+	// found by its role; the border stays, see-through, so it keeps its
+	// size.
+	[role="menu"][data-open] {
+		border-color: transparent;
+		border-radius: var(--cortext-surface-radius);
+		box-shadow: var(--cortext-popover-shadow);
+	}
+
+	// A toolbar's menus part their groups as other menus do, not with
+	// WordPress's dark line.
+	.components-dropdown__content.is-alternate .components-menu-group + .components-menu-group {
+		border-color: var(--cortext-chrome-border);
+	}
+
+	// The block toolbar floating over a block, and the button to its
+	// parent above it, take the popovers' outline and shadow in place of
+	// WordPress's dark border. The border stays, see-through, so the
+	// toolbar keeps its size and place. Groups part with the interface's
+	// border color, as in the toolbar fixed to the top.
+	.block-editor-block-list__block-popover {
+
+		.block-editor-block-contextual-toolbar,
+		.block-editor-block-parent-selector__button {
+			border-color: transparent;
+			box-shadow: var(--cortext-popover-shadow);
+		}
+
+		.block-editor-block-toolbar :is(.components-toolbar-group, .components-toolbar) {
+			border-right-color: var(--cortext-chrome-border);
+		}
 	}
 
 	.components-modal__frame {
@@ -430,9 +515,52 @@
 		background: var(--cortext-field-surface);
 	}
 
-	.components-menu-item__button:not(:disabled):is(:hover, :focus-visible) {
-		background: var(--cortext-menu-highlight-surface);
-		color: var(--cortext-menu-highlight-text);
+	// Controls inside WordPress's panels, as a view's options and a filter,
+	// take the fields' border too: the option groups (density, sort
+	// direction, items per page) and `@wordpress/ui`'s select, which would
+	// otherwise keep WordPress's fixed grays and, in dark palettes, a
+	// bluish background. The select's classes are generated, so its frame
+	// is found by the combobox inside it.
+	.components-toggle-group-control,
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
+		border-color: var(--cortext-field-border-color);
+		border-width: var(--cortext-field-border-sides);
+	}
+
+	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
+		border-radius: var(--cortext-field-radius);
+		background: var(--cortext-field-surface);
+	}
+
+	// tech-debt.md#td-menu-systems-and-action-descriptors: menus come from
+	// two WordPress components (the classic MenuItem and `@wordpress/ui`'s
+	// Menu, which DataViews and a property's menu use), each with its own
+	// sizes and highlight. Here they share them: items 8px from the sides and 4px
+	// from the menu's edge, as `@wordpress/ui` draws them, and the interface
+	// style's highlight on the item under the pointer or the keyboard.
+	// WordPress paints any focused item in its solid accent with
+	// `!important`, so only `!important` takes it back; the item a menu
+	// focuses as it opens stays plain until the keyboard moves.
+	.components-dropdown__content .components-menu-group {
+		padding: 4px;
+	}
+
+	.components-menu-item__button {
+		padding-inline: 8px;
+	}
+
+	[role="menu"] [role="separator"] {
+		margin-block: 4px;
+	}
+
+	:is(.components-menu-item__button, [role="menu"] [role^="menuitem"]):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible, [data-highlighted]) {
+		background: var(--cortext-menu-highlight-surface) !important;
+		color: var(--cortext-menu-highlight-text) !important;
+	}
+
+	.components-menu-item__button:not(.is-destructive):focus:not(:hover, :focus-visible) {
+		background: transparent !important;
+		color: inherit !important;
 	}
 
 	.components-modal__screen-overlay {

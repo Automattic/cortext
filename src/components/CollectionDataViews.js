@@ -55,6 +55,7 @@ import {
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
 import { postRowReorder } from './rowsManualOrder';
+import { countFeature } from '../usageStats';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -78,6 +79,7 @@ import { nextViewAfterRowCreated } from './dataViewCreation';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import TableCalculationsFooter from './TableCalculationsFooter';
 import ColumnHeaderActions from './fields/ColumnHeaderActions';
+import { dataViewFieldIcon } from './fields/fieldTypes';
 import {
 	GHOST_FIELD_ID,
 	MANUAL_SORT_ID,
@@ -287,6 +289,12 @@ export default function CollectionDataViews( {
 		{ forceClient: view?.type === BOARD_LAYOUT_TYPE }
 	);
 
+	useEffect( () => {
+		if ( view?.type ) {
+			countFeature( view.type );
+		}
+	}, [ view?.type ] );
+
 	const isTableLayout = view?.type === 'table';
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
@@ -311,7 +319,14 @@ export default function CollectionDataViews( {
 			} );
 		}
 	}, [ lastValidPage ] );
-	const dataViewFields = availableFields;
+	const dataViewFields = useMemo(
+		() =>
+			availableFields.map( ( field ) => ( {
+				...field,
+				icon: dataViewFieldIcon( field ),
+			} ) ),
+		[ availableFields ]
+	);
 	const isRowsLoadingShell = ! rowsResolved && data.length === 0;
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton
@@ -2514,6 +2529,25 @@ export default function CollectionDataViews( {
 												</>
 											}
 										/>
+										{ /* Inside DataViews so the column menu can open its filter panel. */ }
+										{ isTableLayout && (
+											<ColumnHeaderActions
+												collectionId={ collectionId }
+												fields={ availableFields }
+												view={ view }
+												onChangeView={ onChangeView }
+												onFieldOptionsSaved={
+													updateFieldOptions
+												}
+												onFieldFormatSaved={
+													updateFieldFormat
+												}
+												onFieldCreated={
+													requestRevealCreatedField
+												}
+												onRowsChanged={ refresh }
+											/>
+										) }
 									</DataViews>
 									{ isGridLayout && (
 										<GridNewRowPortal
@@ -2563,23 +2597,6 @@ export default function CollectionDataViews( {
 											view={ view }
 											fields={ availableFields }
 											onChangeView={ onChangeView }
-										/>
-									) }
-									{ isTableLayout && (
-										<ColumnHeaderActions
-											collectionId={ collectionId }
-											view={ view }
-											onChangeView={ onChangeView }
-											onFieldOptionsSaved={
-												updateFieldOptions
-											}
-											onFieldFormatSaved={
-												updateFieldFormat
-											}
-											onFieldCreated={
-												requestRevealCreatedField
-											}
-											onRowsChanged={ refresh }
 										/>
 									) }
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just

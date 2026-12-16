@@ -94,7 +94,6 @@ const {
 	getEditorBodyMutationPermissions,
 	isEditorPostReadyForHeaderRepair,
 	listenToCanvasKeydown,
-	rectsOverlap,
 	scheduleDocumentSurfaceFocus,
 	useEditorBodyStyles,
 	waitForImageReady,
@@ -274,32 +273,6 @@ describe( 'scheduleDocumentSurfaceFocus', () => {
 
 		expect( state.completeSurfaceFocus ).not.toHaveBeenCalled();
 		expect( state.selectBlock ).toHaveBeenCalledTimes( 1 );
-	} );
-} );
-
-describe( 'rectsOverlap', () => {
-	const toolbarRect = { left: 100, top: 100, right: 200, bottom: 150 };
-
-	it( 'detects an intersection with positive area', () => {
-		expect(
-			rectsOverlap( toolbarRect, {
-				left: 150,
-				top: 125,
-				right: 250,
-				bottom: 175,
-			} )
-		).toBe( true );
-	} );
-
-	it( 'does not treat touching edges as overlap', () => {
-		expect(
-			rectsOverlap( toolbarRect, {
-				left: 200,
-				top: 100,
-				right: 250,
-				bottom: 150,
-			} )
-		).toBe( false );
 	} );
 } );
 

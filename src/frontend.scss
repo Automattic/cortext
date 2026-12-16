@@ -49,8 +49,9 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 .cortext-public-page__content {
+	--cortext-public-page-gutter: 2rem;
 	margin: 0 auto;
-	padding: 2rem 2rem 4rem;
+	padding: var(--cortext-public-page-gutter) var(--cortext-public-page-gutter) 4rem;
 }
 
 // The page title is the core/post-title block at the top of the content
@@ -70,8 +71,16 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		max-width: var(--wp--style--global--wide-size);
 	}
 
+	// Full-width blocks reach the window's edges, past the page's gutter.
 	> .alignfull {
 		max-width: none;
+		margin-inline: calc(-1 * var(--cortext-public-page-gutter));
+	}
+
+	// The cover opens the page, so it also reaches the top edge, as in the
+	// editor.
+	> .cortext-document-cover-block:first-child {
+		margin-block-start: calc(-1 * var(--cortext-public-page-gutter));
 	}
 }
 

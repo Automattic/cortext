@@ -1,11 +1,12 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
-// Property values are the writer's own, so they scale with the document
-// style's text, a step under it; their names keep the interface's size.
+// Properties read at the document style's data size, as its tables do,
+// names and values alike, so a value looks the same in its collection's
+// table and in the document.
 .cortext-row-detail {
 	z-index: 2;
-	font-size: calc(var(--cortext-body-size, 16px) * 0.875);
+	font-size: var(--cortext-data-size, #{$default-font-size});
 	line-height: 1.4;
 	min-width: 0;
 	min-height: 0;
@@ -632,10 +633,8 @@
 		overflow: visible;
 		color: var(--cortext-row-detail-layout-affordance-color);
 		cursor: default;
-		// Property names are the tool's, so they take the interface's text
-		// size, not the document's: they stay a step under the values,
-		// which scale with the document style.
-		font-size: var(--cortext-shell-font-size, 13px);
+		// The size of their values, whatever the interface's text size.
+		font-size: var(--cortext-data-size, #{$default-font-size});
 		font-weight: 400;
 		line-height: 1.3;
 	}
@@ -694,9 +693,9 @@
 		text-align: start;
 		text-decoration: none;
 
+		// Its icon and name show the focus together, a ring round both.
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
-			outline-offset: 1px;
+			outline: none;
 		}
 
 		&:hover:not(:disabled) {
@@ -704,6 +703,29 @@
 			box-shadow: none;
 			color: var(--cortext-row-detail-text);
 		}
+	}
+
+	// As thick as WordPress's own focus rings (1.5px on dense screens), so it
+	// matches the value's field next to it.
+	&__property-label:has(&__property-label-button:focus-visible) {
+		border-radius: 4px;
+		outline: var(--wp-admin-border-width-focus, 2px) solid var(--cortext-accent);
+		outline-offset: 0;
+	}
+
+	// The row marks the hover. The interfaces tint a tertiary button on
+	// hover too, which drew a second box round the name or the value
+	// alone; scoped to the interface and with the class repeated, these
+	// win over it.
+	:root[data-cortext-interface] &__property-label-button.components-button.components-button:hover:not(:disabled) {
+		background: transparent;
+		color: var(--cortext-row-detail-text);
+	}
+
+	// The same for the buttons that hold a value, as a relation's picker:
+	// the row is enough, without a second box round the value.
+	:root[data-cortext-interface] &__property-value .components-button.is-tertiary.components-button:hover:not(:disabled) {
+		background: transparent;
 	}
 
 	&__property-label-content {
@@ -856,7 +878,8 @@
 		}
 
 		&:has(.cortext-row-detail__property-editable-text:focus)::after,
-		&:has(.cortext-row-detail__property-trigger:focus-visible)::after {
+		&:has(.cortext-row-detail__property-trigger:focus-visible)::after,
+		&:has(.cortext-relation-edit__toggle:focus-visible)::after {
 			content: "";
 			position: absolute;
 			inset: 0 -6px;
@@ -1023,6 +1046,8 @@
 		color: var(--cortext-row-detail-muted);
 	}
 
+	// A property that can't be edited keeps its value in the text color,
+	// as every other value; only its name and cursor say it's read-only.
 	&__property--readonly {
 		color: var(--cortext-row-detail-layout-affordance-color);
 		cursor: default;
@@ -1030,8 +1055,15 @@
 		.cortext-row-detail__property-label,
 		.cortext-row-detail__property-value,
 		.cortext-row-detail__readonly {
-			color: inherit;
 			cursor: inherit;
+		}
+
+		.cortext-row-detail__property-label {
+			color: inherit;
+		}
+
+		.cortext-row-detail__property-value {
+			color: var(--cortext-row-detail-text);
 		}
 	}
 
@@ -1617,8 +1649,7 @@ body.cortext-row-detail-sidebar-resizing .cortext-row-detail-sidebar-shell {
 }
 
 // Chips and linked documents among the properties, and the buttons that
-// hold them, take the values' size and weight; in tables they keep their
-// fixed size.
+// hold them, take the values' size and weight.
 .cortext-row-detail__property-value :is(.components-button, .cortext-chip, [class*="cortext-relation-"]) {
 	font-size: inherit;
 	font-weight: inherit;

@@ -48,6 +48,15 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 			),
 			$settings['tour']
 		);
+		$this->assertSame(
+			array(
+				'enabled'       => false,
+				'locked'        => false,
+				'visitUrl'      => null,
+				'featuresToday' => array(),
+			),
+			$settings['usageStats']
+		);
 	}
 
 	private function create_user( string $role ): int {

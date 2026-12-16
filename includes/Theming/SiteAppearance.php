@@ -140,6 +140,7 @@ final class SiteAppearance {
 
 		CanvasStyles::start();
 		add_filter( 'body_class', array( $this, 'add_body_class' ) );
+		add_filter( 'render_block_core/post-title', array( $this, 'add_dateline' ), 10, 3 );
 		// The canvas leaves out the Customizer's additional CSS too.
 		remove_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'add_cortext_look' ), 20 );
@@ -160,6 +161,26 @@ final class SiteAppearance {
 	public function add_body_class( array $classes ): array {
 		$classes[] = 'cortext-public-page--cortext-look';
 		return $classes;
+	}
+
+	/**
+	 * Puts the document's date under its title, as the editor does
+	 * (`src/blocks/dateline.js`). The document style shows it or not.
+	 *
+	 * @param string    $block_content The title's HTML.
+	 * @param array     $block         The parsed block.
+	 * @param \WP_Block $instance      The block, with its context.
+	 */
+	public function add_dateline( string $block_content, array $block, \WP_Block $instance ): string {
+		$post_id = (int) ( $instance->context['postId'] ?? get_the_ID() );
+		if ( '' === $block_content || ! $post_id ) {
+			return $block_content;
+		}
+		return $block_content . sprintf(
+			'<time class="cortext-dateline" datetime="%s">%s</time>',
+			esc_attr( (string) get_the_date( 'c', $post_id ) ),
+			esc_html( (string) get_the_date( '', $post_id ) )
+		);
 	}
 
 	public function add_cortext_look(): void {

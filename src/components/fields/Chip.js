@@ -78,7 +78,7 @@ export default function Chip( { label, color, group, statusIcon, onRemove } ) {
 		return (
 			<span className="cortext-chip cortext-chip--neutral">
 				{ icon }
-				{ label }
+				<span className="cortext-chip__label">{ label }</span>
 				{ onRemove ? <RemoveButton onRemove={ onRemove } /> : null }
 			</span>
 		);
@@ -95,7 +95,7 @@ export default function Chip( { label, color, group, statusIcon, onRemove } ) {
 				} }
 			>
 				{ icon }
-				{ label }
+				<span className="cortext-chip__label">{ label }</span>
 				{ onRemove ? (
 					<RemoveButton
 						onRemove={ onRemove }
@@ -115,7 +115,7 @@ export default function Chip( { label, color, group, statusIcon, onRemove } ) {
 	return (
 		<span className="cortext-chip" style={ style }>
 			{ icon }
-			{ label }
+			<span className="cortext-chip__label">{ label }</span>
 			{ onRemove ? (
 				<RemoveButton onRemove={ onRemove } foreground={ foreground } />
 			) : null }

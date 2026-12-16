@@ -295,6 +295,7 @@ function setAutoDownload( enabled ) {
 }
 
 module.exports = {
+	isReleaseBuild,
 	scheduleUpdateCheck,
 	checkForUpdatesInteractive,
 	getUpdaterState,

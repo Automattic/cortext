@@ -49,6 +49,11 @@ jest.mock( '../../../src/settings', () => ( {
 	isPublicWebAffordancesEnabled: () => true,
 } ) );
 
+const mockCountFeature = jest.fn();
+jest.mock( '../../../src/usageStats', () => ( {
+	countFeature: ( ...args ) => mockCountFeature( ...args ),
+} ) );
+
 jest.mock( '../../../src/hooks/useCollectionDependentPages', () => ( {
 	__esModule: true,
 	default: () => ( {
@@ -204,6 +209,7 @@ describe( 'DocumentPublishToggle', () => {
 			status: 'publish',
 		} );
 		expect( editorDispatch.savePost ).toHaveBeenCalledTimes( 1 );
+		expect( mockCountFeature ).toHaveBeenCalledWith( 'publish' );
 	} );
 
 	it( 'does not publish any referenced collection when one is archived', async () => {

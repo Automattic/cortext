@@ -326,23 +326,38 @@
 	// A palette in use opens its accent and its versions under its name.
 	// The accents are WordPress's palette at 24px, so seven fit a line;
 	// palettes with more take two.
+	// Groups sit twice as far apart as a label from its control, so each
+	// reads as one. The last one keeps the card's own margin.
 	&__family-accent {
-		padding: 0 $grid-unit-10 $grid-unit-10;
+		padding: 0 $grid-unit-10 $grid-unit-20;
 
 		@include swatches.small-swatches;
+
+		// Seven at 24px fill the card's width with 6px between them.
+		.components-circular-option-picker__swatches {
+			gap: 6px;
+		}
 	}
 
 	// Its versions: one control per side, its label after the side's sun or
 	// moon.
+	// The stack it's drawn with fills the row, so its padding has to stay
+	// inside that width or it sticks out of the card.
 	&__variants {
-		padding: 0 $grid-unit-10 $grid-unit-10;
+		box-sizing: border-box;
+		padding: 0 $grid-unit-10 $grid-unit-20;
+	}
+
+	&__family-accent:last-child,
+	&__variants:last-child {
+		padding-bottom: $grid-unit-10;
 	}
 
 	&__variant-label {
 		display: flex;
 		align-items: center;
 		gap: $grid-unit-05;
-		margin-bottom: $grid-unit-05;
+		margin-bottom: $grid-unit-10;
 		color: var(--cortext-text-strong);
 		font-size: 12px;
 		font-weight: 600;

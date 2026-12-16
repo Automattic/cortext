@@ -9,6 +9,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import { COLLECTION_ICON } from '../../documents/icons';
 import { propertyKey, SYSTEM_PROPERTY_KEYS } from '../../utils/propertyText';
+import { countFeature } from '../../usageStats';
 import DocumentIcon from '../DocumentIcon';
 import { FieldTypeIcon, SystemFieldIcon } from '../fields/fieldTypes';
 import { selectRowPropertyFields } from '../../utils/rowPropertyFields';
@@ -391,7 +392,12 @@ export const mentionCompleter = {
 	name: MENTION_COMPLETER_NAME,
 	triggerPrefix: '@',
 	useItems: useMentionItems,
-	getOptionCompletion: getMentionCompletion,
+	getOptionCompletion: ( option ) => {
+		countFeature(
+			option?.kind === 'property' ? 'property-in-text' : 'mention'
+		);
+		return getMentionCompletion( option );
+	},
 };
 
 // Cortext uses `@` for properties and for document and person mentions. Remove the other `@`

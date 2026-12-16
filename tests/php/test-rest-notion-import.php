@@ -33,6 +33,7 @@ use Cortext\Relations;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\RowsController;
+use Cortext\Runtime\UsageStats;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -416,6 +417,39 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$request->set_param( 'job_id', $started['job_id'] );
 		rest_do_request( $request );
 		$this->assertCount( 1, ReportStore::all(), 'Finishing the job keeps its report.' );
+	}
+
+	public function test_a_finished_import_is_counted_once_when_sharing_is_on(): void {
+		( new UsageStats() )->set_enabled( true );
+		$pixels  = array();
+		$capture = static function ( $pre, $args, $url ) use ( &$pixels ) {
+			if ( str_starts_with( (string) $url, 'https://pixel.wp.com/' ) ) {
+				$pixels[] = $url;
+				return array(
+					'headers'  => array(),
+					'body'     => '',
+					'response' => array(
+						'code'    => 200,
+						'message' => 'OK',
+					),
+				);
+			}
+			return $pre;
+		};
+		add_filter( 'pre_http_request', $capture, 5, 3 );
+
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+
+		remove_filter( 'pre_http_request', $capture, 5 );
+		delete_option( UsageStats::SHARING_OPTION );
+		$this->assertSame(
+			array( 'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_cortext-import=notion-done' ),
+			$pixels
+		);
 	}
 
 	public function test_a_row_that_fails_to_save_is_reported_on_the_collection(): void {
@@ -3475,12 +3509,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				),
 				array(
 					'cause'  => 'formula_static',
-					'label'  => 'Age',
-					'detail' => 'It reads a Notion property Cortext doesn\'t have.',
+					'label'  => 'Maker',
+					'detail' => 'It reads a property Cortext formulas can\'t read.',
 				),
 			),
 			$this->property_causes( $started['job_id'], $tasks, Report::VALUES_ONLY ),
-			'An import doesn\'t keep when a page was made, so Age keeps its values. Each says why.'
+			'Formulas don\'t read people, so Maker keeps its values. Each says why.'
+		);
+		$this->assertSame(
+			'dateBetween(now(), prop("Created"), "days")',
+			get_post_meta( $this->field_named( $tasks, 'Age' ), 'expression', true ),
+			'The import keeps when a page was made, so Age reads Created.'
 		);
 		$this->assertNotContains(
 			'formula',
@@ -3489,7 +3528,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertSame( 'formula', get_post_meta( $this->field_named( $tasks, 'Late' ), 'type', true ), 'A formula reading one kept as values still comes in.' );
 		$this->assertSame(
-			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Hours', 'Owners', 'Stage', 'Key' ),
+			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Maker', 'Made by', 'Hours', 'Owners', 'Stage', 'Key' ),
 			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $tasks ) )
 		);
 
@@ -4776,6 +4815,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'id'           => 'md',
 							'type'         => 'created_time',
 							'created_time' => array(),
+						),
+						'Maker'     => self::formula_property( 'mk', 'prop("Made by")' ),
+						'Made by'   => array(
+							'id'         => 'mb',
+							'type'       => 'created_by',
+							'created_by' => array(),
 						),
 						'Hours'     => array(
 							'id'     => 'hr',

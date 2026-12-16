@@ -32,3 +32,8 @@ unset(
 	$cortext_desktop_runtime_origin,
 	$cortext_desktop_runtime_origin_match
 );
+
+// Set by the app for dev runs, branch builds and tests, which aren't installs.
+if ( '1' === getenv( 'CORTEXT_DESKTOP_NO_USAGE_STATS' ) && ! defined( 'CORTEXT_USAGE_SHARING' ) ) {
+	define( 'CORTEXT_USAGE_SHARING', false );
+}

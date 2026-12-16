@@ -6,6 +6,10 @@ jest.mock( '../../../src/lock-unlock', () => ( {
 	unlock: ( value ) => value,
 } ) );
 jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
+const mockCountFeature = jest.fn();
+jest.mock( '../../../src/usageStats', () => ( {
+	countFeature: ( ...args ) => mockCountFeature( ...args ),
+} ) );
 jest.mock( '../../../src/utils/rowPropertyFields', () => ( {
 	selectRowPropertyFields: jest.fn( () => null ),
 	selectRowPropertyState: jest.fn( () => null ),
@@ -263,6 +267,24 @@ describe( 'mention completer', () => {
 		expect( matchesWordStart( 'Author', 'thor' ) ).toBe( false );
 		expect( matchesWordStart( 'Brief (Draft)', 'dra' ) ).toBe( true );
 		expect( matchesWordStart( 'C++ notes', 'c++' ) ).toBe( true );
+	} );
+
+	it( 'counts a property in text apart from a mention', () => {
+		mentionCompleter.getOptionCompletion( {
+			kind: 'property',
+			key: 'title',
+			label: 'Title',
+		} );
+		mentionCompleter.getOptionCompletion( {
+			kind: 'document',
+			id: 7,
+			title: 'Notes',
+		} );
+
+		expect( mockCountFeature.mock.calls ).toEqual( [
+			[ 'property-in-text' ],
+			[ 'mention' ],
+		] );
 	} );
 
 	it( 'reads its items itself, properties first', () => {

@@ -75,13 +75,12 @@ dark", and `versionsDefault` names the side's own form ("Mocha").
 and a moon. Palettes of your own, made for one side, are always listed
 with only theirs, and using one turns Mix on.
 
-Whatever you rest on previews in the whole app (`peek.js`): a palette in
-the mode Cortext is in, one of its accents or versions, or the palette a
-sun or a moon would use on its side, and the preview bar's light and
-dark switch shows that side when it's the other one. It waits for the
-pointer to rest (300 ms), previews at once with the focus, moves straight
-to the next thing without flashing back, and goes back to what's in use
-when you leave, whether you picked or not.
+Nothing previews on hover: picking applies at once. While you use the
+controls of a side, a version or a sun or moon, pressing one or reaching
+it with the keyboard, the app shows that side, so picking a dark palette
+while the app is light shows it and tabbing through them shows what each
+one changes (`peek.js`); the preview bar's light and dark switch shows the
+other side too. Leaving goes back to the side the mode shows.
 
 With Mode set to Light or Dark only that side ever shows, so Colors
 leaves out Mix and the other side's versions and palettes of your own,
@@ -146,8 +145,8 @@ app, and the variables the app's ThemeProvider writes are mirrored into
 it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
 Document styles also set the canvas's sizes and spacing through those
-theme.json styles (body size, line height, heading sizes and tracking,
-the gap between blocks, link colors), and draw blocks their own way:
+theme.json styles (body size, line height, heading sizes, tracking and
+leading, the gap between blocks, link colors), and draw blocks their own way:
 quotes, code, lists, separators, tables, captions, the drop cap and
 buttons. `Themes::block_css()` turns each style's choices into rules under
 `.editor-styles-wrapper` in the canvas and under
@@ -156,13 +155,35 @@ same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
 block's own color and typography settings win over both.
 
+A style can also set the document as print does, without the author
+asking: `opening` gives the document's first paragraph a drop cap
+(`drop-cap`), or a drop cap and its first line in capitals (`lead-in`),
+held in the paragraph so a one-line one doesn't push into the next and,
+as WordPress's own, off while that paragraph is edited.
+`paragraph-style: indent` indents paragraphs that follow one another
+instead of leaving a gap, and `headline-style` sets the title over a double
+rule (`rule`), in smaller capitals too (`rule-caps`), with headings
+balanced over their lines. `dateline: date` shows the document's date
+under its title, small and in capitals: a `<time class="cortext-dateline">`
+the editor adds after the title block (`src/blocks/dateline.js`) and
+published pages in the Cortext look add on the server
+(`SiteAppearance::add_dateline()`), in the site's date format; the other
+styles hide it. They reach the document's own paragraphs only,
+not those in groups, columns or collection views. Gazette opens with a
+drop cap and sets its title over a rule; its Classic version also indents
+paragraphs.
+
 In collections, a style's `label-font` picks the font of row titles,
 chips, property values and a view's cells: the body font, or the display
 one, as in Cortext and Doodle. They're short labels that are the writer's
 own, so only running text takes the body font: Cortext reads in Inter and
 sets titles, properties and views in Inter Tight. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
-the interface's font, in the canvas too (`_labels.scss`).
+the interface's font, in the canvas too (`_labels.scss`). Their size is the
+style's `data-size`, the same in a table's rows and a document's
+properties, names and values alike, so a value looks the same in both:
+13px in most styles, larger where the font reads small, as Gazette's
+serif or Doodle's handwriting. Chips and linked documents grow with it.
 
 An interface sets the height of buttons, fields and selects too
 (`control-height`): 32px in Cortext, as its sidebar's rows, and in Margin,
@@ -177,7 +198,10 @@ inserter between blocks takes the same corners.
 
 Interfaces come in versions the same way: Doodle's `Handwriting` picks
 between hand-lettered titles only (the interface itself) and `Everything`
-(`doodle--everything`, Virgil in menus, buttons and labels too). A view's
+(`doodle--everything`, Virgil in menus, buttons and labels too). Gazette's
+`Type` picks between Newsreader everywhere (`Serif`) and `Sans`
+(`gazette--sans`): Inter Tight in menus, buttons and labels, which read
+better small, with titles still in Newsreader. A view's
 title in the main pane and a sidebar screen's take the interface's title
 font, as the brand does. Menus, listboxes and popovers that open in the
 canvas, as a property's menu or a collection's filters, are the tool too:
@@ -191,7 +215,10 @@ versions in line under the base when it's picked. A version shares the
 base's block rules and still counts as the look's style; it's named
 "Doodle · Titles" wherever a style's name shows (`styleName()` in
 `src/theming/looks.js`). Doodle's Titles version keeps Virgil for titles
-and quotes and sets the text in Inter Tight.
+and quotes and sets the text in Inter Tight. Gazette's Classic version
+(`versionsLabel` "Headlines", default "Modern") sets the title in
+capitals over its rule, indents paragraphs with no gap between them, and
+leaves the first line as it is, so the capitals don't pile up.
 
 ## Select chip colors
 

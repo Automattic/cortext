@@ -234,16 +234,16 @@ $list-row-open-background: var(--cortext-surface-open);
 		align-items: center;
 	}
 
-	// Titles read as the table's do, in its weight and text color, so a
-	// list doesn't stand out bolder and brighter than the document around
-	// it. A hovered or selected row still brings them up.
+	// Titles read as the table's do, in its weight and the palette's text
+	// color, so a list doesn't stand out bolder and brighter than the
+	// document around it. A hovered or selected row still brings them up.
 	.dataviews-view-list .dataviews-title-field {
 		flex: 1 1 auto;
 		min-width: 0;
 		min-height: $grid-unit-30;
 		line-height: 1.4;
 		font-weight: 400;
-		color: var(--wpds-color-foreground-content-neutral-weak);
+		color: var(--cortext-text);
 	}
 
 	.dataviews-view-list__item-actions {

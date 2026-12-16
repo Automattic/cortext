@@ -189,9 +189,16 @@ function HeaderLabel( { children } ) {
 	return <span className="cortext-column-header-label">{ children }</span>;
 }
 
+// The marker lets `ColumnHeaderActions` replace DataViews' column menu with
+// Cortext's (tech-debt.md#td-dataviews-header-extension-slots).
 function SystemHeaderLabel( { fieldId, children } ) {
 	return (
 		<span className="cortext-column-header-content">
+			<span
+				className="cortext-column-header-marker"
+				data-cortext-field-marker={ fieldId }
+				aria-hidden="true"
+			/>
 			<SystemFieldIcon
 				fieldId={ fieldId }
 				className="cortext-column-header-type-icon cortext-column-header-system-icon"
