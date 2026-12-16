@@ -199,6 +199,9 @@ jest.mock( '@wordpress/ui', () => {
 			RadioGroup,
 			RadioItem,
 			Separator: () => createElement( 'hr' ),
+			SubmenuRoot: passThrough,
+			SubmenuTrigger: ( { children } ) =>
+				createElement( 'button', { role: 'menuitem' }, children ),
 		},
 	};
 } );
@@ -286,6 +289,7 @@ import { useCollectionFieldsContext } from '../../../../src/components/Collectio
 
 function Harness( {
 	collectionId,
+	fields,
 	onChangeView = jest.fn(),
 	recordId,
 	view,
@@ -315,6 +319,7 @@ function Harness( {
 			</table>
 			<ColumnHeaderActions
 				collectionId={ collectionId }
+				fields={ fields }
 				view={ view ?? { fields: [] } }
 				onChangeView={ onChangeView }
 				onFieldCreated={ onFieldCreated }
@@ -1036,5 +1041,48 @@ describe( 'ColumnHeaderActions', () => {
 			style: 'comma',
 		} );
 		expect( onRowsChanged ).toHaveBeenCalled();
+	} );
+
+	it( 'inserts a hidden property beside the column', async () => {
+		const onChangeView = jest.fn();
+		const view = { fields: [ 'title', 'field-77', 'field-78' ] };
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId={ 77 }
+				view={ view }
+				onChangeView={ onChangeView }
+				fields={ [
+					{ id: 'title', label: 'Title' },
+					{ id: 'field-77', label: 'Score' },
+					{ id: 'field-78', label: 'Notes' },
+					{ id: 'created', label: 'Created' },
+					{ id: 'id', label: 'ID', enableHiding: false },
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByRole( 'menuitem', { name: 'Insert left' } )
+		).toBeInTheDocument();
+		// Only properties the view hides and that can be shown are offered.
+		expect(
+			screen.queryByRole( 'button', { name: 'ID' } )
+		).not.toBeInTheDocument();
+
+		const [ insertLeft, insertRight ] = screen.getAllByRole( 'button', {
+			name: 'Created',
+		} );
+		fireEvent.click( insertLeft );
+		expect( onChangeView ).toHaveBeenLastCalledWith( {
+			...view,
+			fields: [ 'title', 'created', 'field-77', 'field-78' ],
+		} );
+
+		fireEvent.click( insertRight );
+		expect( onChangeView ).toHaveBeenLastCalledWith( {
+			...view,
+			fields: [ 'title', 'field-77', 'created', 'field-78' ],
+		} );
 	} );
 } );

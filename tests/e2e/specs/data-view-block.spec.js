@@ -1731,6 +1731,83 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'inserts a hidden property beside a column from its menu', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Insert column test page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const headers = canvas.locator( '.cortext-data-view thead th' );
+			const authorHeader = canvas.getByRole( 'columnheader', {
+				name: /Author/,
+			} );
+			await expect( authorHeader ).toBeVisible();
+			await expect(
+				canvas.getByRole( 'columnheader', { name: /^Created$/ } )
+			).toHaveCount( 0 );
+
+			await authorHeader
+				.locator( '.cortext-column-header-trigger' )
+				.dispatchEvent( 'click' );
+			await page.getByRole( 'menuitem', { name: 'Insert left' } ).hover();
+			await page
+				.getByRole( 'menuitem', { name: 'Created', exact: true } )
+				.click();
+
+			await expect(
+				page.locator(
+					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+				)
+			).toHaveCount( 0 );
+			const labels = ( await headers.allInnerTexts() )
+				.map( ( text ) => text.trim().toLowerCase() )
+				.filter( Boolean );
+			expect( labels.indexOf( 'created' ) ).toBe(
+				labels.indexOf( 'author' ) - 1
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'keeps grid cards and the New card aligned without overlap', async ( {
 		admin,
 		page,
