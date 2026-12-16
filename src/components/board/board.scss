@@ -212,7 +212,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: $grid-unit-05;
-		padding: $grid-unit-05 $grid-unit-10 $grid-unit-15;
+		// The title's inset: values reach past it by their box's padding,
+		// as in a grid, so their text lines up with the title's icon.
+		padding: $grid-unit-05 $grid-unit-15 $grid-unit-15;
 	}
 
 	&__card-field {

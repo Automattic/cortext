@@ -254,9 +254,13 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		max-width: 100%;
 	}
 
+	// The value's box reaches past the card's edge by its own padding, so
+	// its text lines up with the title's icon and the checkboxes, and the
+	// focus ring still has room around it.
 	.dataviews-view-grid__field-value .cortext-editable-cell > :first-child {
 		box-sizing: border-box;
-		width: 100%;
+		width: calc(100% + #{$grid-unit-05});
+		margin-inline-start: -$grid-unit-05;
 		min-height: $grid-unit-30;
 		padding: 0 $grid-unit-30 0 $grid-unit-05;
 		border-radius: 4px;
