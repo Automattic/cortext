@@ -10,7 +10,7 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Why.** Notion pages and databases often live inside a database row, like meeting notes under a meeting ([#665](https://github.com/Automattic/cortext/issues/665)). Placing them under the row keeps them with it: trash and archive follow `post_parent`.
 
-**Trade-off.** A page under a row is reached from the link in the row, search or the command palette, not the sidebar. The peek leaves `/page` out, since the new page opens in place of the document.
+**Trade-off.** A page under a row is reached from the link in the row, search or the command palette, not the sidebar. In the peek, `/page` opens the new page in the peek, in place of the document, as a new history step, so Back goes back to it.
 
 **Revisit when.** Rows show in the sidebar, or people lose track of pages under rows.
 
