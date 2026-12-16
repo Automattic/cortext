@@ -104,6 +104,7 @@ final class SeedDummyCollections {
 
 	private bool $seed_full_dataset = false;
 	private bool $fetch_real_images = false;
+	private bool $for_onboarding    = false;
 	private array $messages         = array();
 
 	private ?SeedImageFetcher $image_fetcher = null;
@@ -115,7 +116,8 @@ final class SeedDummyCollections {
 	 * @return array<int,array{level:string,message:string}>
 	 */
 	public function seed_sample_content(): array {
-		$this->messages = array();
+		$this->messages       = array();
+		$this->for_onboarding = true;
 		$this->__invoke( array(), array() );
 
 		return $this->messages;
@@ -278,6 +280,7 @@ final class SeedDummyCollections {
 		$this->seed_lifecycle_examples();
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
+		$this->seed_scf_examples();
 
 		$this->success( 'Seeding complete.' );
 	}
@@ -6580,6 +6583,261 @@ final class SeedDummyCollections {
 		);
 		update_post_meta( $page_id, self::SEEDED_ONCE_META, '1' );
 		$this->log( "Added 'Modeling guide' to 'notes'." );
+	}
+
+	/**
+	 * Secure Custom Fields content to import from the Import screen, when
+	 * SCF is active: Sample books and Sample authors post types, a Sample
+	 * genres taxonomy, a field of each kind the import handles or reports,
+	 * a draft, and a two-way relationship. Only from the command line: the
+	 * sample content someone adds from the app stays inside Cortext, rather
+	 * than adding post types to their SCF.
+	 *
+	 * The post types and taxonomy are saved in SCF, which registers them on
+	 * later requests. Skipped when they're registered already.
+	 */
+	private function seed_scf_examples(): void {
+		if ( $this->for_onboarding || ! function_exists( 'acf_import_field_group' ) || post_type_exists( 'sample_book' ) ) {
+			return;
+		}
+
+		$post_types = array(
+			'sample_book'   => array( 'Sample books', 'Sample book', array( 'title', 'editor', 'thumbnail' ) ),
+			'sample_author' => array( 'Sample authors', 'Sample author', array( 'title', 'editor' ) ),
+		);
+		foreach ( $post_types as $name => list( $plural, $singular, $supports ) ) {
+			$args = array(
+				'public'       => true,
+				'show_in_rest' => true,
+				'supports'     => $supports,
+			);
+			acf_import_post_type(
+				array(
+					'key'       => "post_type_{$name}",
+					'title'     => $plural,
+					'post_type' => $name,
+					'labels'    => array(
+						'name'          => $plural,
+						'singular_name' => $singular,
+					),
+					'active'    => true,
+				) + $args
+			);
+			// SCF registers it from the next request on.
+			register_post_type( $name, array( 'label' => $plural ) + $args );
+		}
+		$taxonomy = array(
+			'public'       => true,
+			'show_in_rest' => true,
+		);
+		acf_import_taxonomy(
+			array(
+				'key'         => 'taxonomy_sample_genre',
+				'title'       => 'Sample genres',
+				'taxonomy'    => 'sample_genre',
+				'object_type' => array( 'sample_book' ),
+				'labels'      => array(
+					'name'          => 'Sample genres',
+					'singular_name' => 'Sample genre',
+				),
+				'active'      => true,
+			) + $taxonomy
+		);
+		register_taxonomy( 'sample_genre', 'sample_book', array( 'label' => 'Sample genres' ) + $taxonomy );
+
+		$location = static fn( string $post_type ): array => array(
+			array(
+				array(
+					'param'    => 'post_type',
+					'operator' => '==',
+					'value'    => $post_type,
+				),
+			),
+		);
+		$field    = static fn( string $name, string $label, string $type, array $extra = array() ): array => array(
+			'key'   => "field_sample_{$name}",
+			'name'  => $name,
+			'label' => $label,
+			'type'  => $type,
+		) + $extra;
+
+		acf_import_field_group(
+			array(
+				'key'      => 'group_sample_author',
+				'title'    => 'Sample author details',
+				'location' => $location( 'sample_author' ),
+				'fields'   => array(
+					$field( 'country', 'Country', 'text' ),
+					$field( 'born', 'Born', 'date_picker', array( 'return_format' => 'Y-m-d' ) ),
+					$field(
+						'books',
+						'Books',
+						'relationship',
+						array(
+							'post_type'            => array( 'sample_book' ),
+							'bidirectional'        => 1,
+							'bidirectional_target' => array( 'field_sample_author' ),
+						)
+					),
+				),
+			)
+		);
+		acf_import_field_group(
+			array(
+				'key'      => 'group_sample_book',
+				'title'    => 'Sample book details',
+				'location' => $location( 'sample_book' ),
+				'fields'   => array(
+					$field( 'subtitle', 'Subtitle', 'text', array( 'instructions' => 'Shown under the title' ) ),
+					$field( 'blurb', 'Blurb', 'textarea' ),
+					$field( 'pages', 'Pages', 'number' ),
+					$field(
+						'rating',
+						'Rating',
+						'range',
+						array(
+							'min' => 0,
+							'max' => 5,
+						)
+					),
+					$field(
+						'format',
+						'Format',
+						'select',
+						array(
+							'choices' => array(
+								'hc' => 'Hardcover',
+								'pb' => 'Paperback',
+								'eb' => 'Ebook',
+							),
+						)
+					),
+					$field(
+						'moods',
+						'Moods',
+						'checkbox',
+						array(
+							'choices' => array(
+								'dark'  => 'Dark',
+								'funny' => 'Funny',
+								'cozy'  => 'Cozy',
+							),
+						)
+					),
+					$field( 'read', 'Read', 'true_false' ),
+					$field( 'published', 'Published', 'date_picker' ),
+					$field( 'launch', 'Launch event', 'date_time_picker' ),
+					$field( 'website', 'Website', 'url' ),
+					$field( 'contact', 'Contact', 'email' ),
+					$field( 'cover_color', 'Cover color', 'color_picker' ),
+					$field( 'setting', 'Setting', 'google_map' ),
+					$field(
+						'author',
+						'Author',
+						'post_object',
+						array(
+							'post_type'            => array( 'sample_author' ),
+							'multiple'             => 1,
+							'bidirectional'        => 1,
+							'bidirectional_target' => array( 'field_sample_books' ),
+						)
+					),
+					$field( 'owner', 'Owner', 'user' ),
+					$field(
+						'edition',
+						'Edition',
+						'group',
+						array(
+							'sub_fields' => array(
+								$field( 'publisher', 'Publisher', 'text' ),
+								$field( 'year', 'Year', 'number' ),
+							),
+						)
+					),
+					$field( 'quotes', 'Quotes', 'repeater', array( 'sub_fields' => array( $field( 'quote', 'Quote', 'text' ) ) ) ),
+				),
+			)
+		);
+
+		$authors = array();
+		foreach ( array(
+			'Ursula K. Le Guin' => array( 'USA', '19291021' ),
+			'Stanisław Lem'     => array( 'Poland', '19210912' ),
+		) as $name => list( $country, $born ) ) {
+			$author_id = (int) wp_insert_post(
+				array(
+					'post_type'   => 'sample_author',
+					'post_title'  => $name,
+					'post_status' => 'publish',
+				)
+			);
+			update_field( 'country', $country, $author_id );
+			update_field( 'born', $born, $author_id );
+			$authors[] = $author_id;
+		}
+
+		$genres = array();
+		foreach ( array( 'Science fiction', 'Fantasy' ) as $genre ) {
+			$term = wp_insert_term( $genre, 'sample_genre' );
+			if ( is_array( $term ) ) {
+				$genres[] = (int) $term['term_id'];
+			}
+		}
+
+		// Title, subtitle, author, genres, blurb, pages, format, moods, read,
+		// published, launch, status.
+		$books = array(
+			array( 'The Dispossessed', 'An ambiguous utopia', 0, array( 0 ), 'Anarres and Urras.', 387, 'pb', array( 'dark' ), true, '19740501', '2026-12-10 18:30:00', 'publish' ),
+			array( 'A Wizard of Earthsea', '', 0, array( 1 ), "First line.\nSecond line.", 205, 'hc', array( 'cozy', 'dark' ), false, '19681101', '', 'publish' ),
+			array( 'Solaris', 'Draft edition', 1, array( 0 ), 'The ocean thinks.', 204, 'eb', array(), true, '19610601', '', 'draft' ),
+		);
+		foreach ( $books as $i => $book ) {
+			$book_id = (int) wp_insert_post(
+				array(
+					'post_type'    => 'sample_book',
+					'post_title'   => $book[0],
+					'post_status'  => $book[11],
+					'post_content' => '<!-- wp:paragraph --><p>' . esc_html( "Notes on {$book[0]}." ) . '</p><!-- /wp:paragraph -->',
+				)
+			);
+			wp_set_object_terms( $book_id, array_values( array_intersect_key( $genres, array_flip( $book[3] ) ) ), 'sample_genre' );
+			update_field( 'subtitle', $book[1], $book_id );
+			update_field( 'blurb', $book[4], $book_id );
+			update_field( 'pages', $book[5], $book_id );
+			update_field( 'rating', 4, $book_id );
+			update_field( 'format', $book[6], $book_id );
+			update_field( 'moods', $book[7], $book_id );
+			update_field( 'read', $book[8], $book_id );
+			update_field( 'published', $book[9], $book_id );
+			if ( '' !== $book[10] ) {
+				update_field( 'launch', $book[10], $book_id );
+			}
+			update_field( 'website', 'https://example.com/' . sanitize_title( $book[0] ), $book_id );
+			update_field( 'contact', 'editor@example.com', $book_id );
+			update_field( 'cover_color', '#aa3366', $book_id );
+			update_field(
+				'setting',
+				array(
+					'address' => 'Kraków, Poland',
+					'lat'     => 50.06,
+					'lng'     => 19.94,
+				),
+				$book_id
+			);
+			update_field( 'author', array( $authors[ $book[2] ] ), $book_id );
+			update_field( 'owner', get_current_user_id(), $book_id );
+			update_field(
+				'edition',
+				array(
+					'publisher' => 'Harper',
+					'year'      => 1974 + $i,
+				),
+				$book_id
+			);
+			update_field( 'quotes', array( array( 'quote' => "A line from {$book[0]}." ) ), $book_id );
+		}
+
+		$this->log( 'Added Secure Custom Fields sample books and authors to import from the Import screen.' );
 	}
 
 	/**

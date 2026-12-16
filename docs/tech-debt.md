@@ -706,6 +706,28 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Solution.** Add a relation-aware schema copy step. It should clone and remap the forward and reverse fields together, or skip every dependent field, including rollups that point at skipped relations. The duplicate should never carry references back to the source collection's fields. Once that exists, the sidebar notice can name the exact skipped field types instead of treating them all as generic missing columns.
 
+### Imports
+
+<a id="td-scf-user-as-text"></a>
+
+**SCF user fields come in as text.**
+
+**What.** An SCF `user` field comes in as a text property with the users' names. Cortext has a Person property now, which would keep who it is and link to them.
+
+**Where.** `Cortext\SCF\Importer::TYPES` and the `user` case in `Importer::cell_value()`.
+
+**Solution.** Map `user` to a Person property holding the same site users, and turn earlier text properties into Person properties on the next import.
+
+<a id="td-scf-nested-fields"></a>
+
+**SCF repeaters and flexible content don't come in.**
+
+**What.** Repeater and flexible content fields hold rows of subfields, and Cortext has no property for nested values. An import reports them as `unsupported_property` and leaves them out.
+
+**Where.** `Cortext\SCF\Importer::prepare_collection()`.
+
+**Solution.** Bring each into a child collection with a relation back to the document, one collection per flexible content layout.
+
 ### Testing infrastructure
 
 <a id="td-wordbless-row-coverage"></a>
