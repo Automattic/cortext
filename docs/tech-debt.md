@@ -663,13 +663,13 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 <a id="td-menu-systems-and-action-descriptors"></a>
 
-**Menus come from three components, and each action is defined once per menu.**
+**Menus come from two components, and each action is defined once per menu.**
 
-**What.** Cortext's menus are drawn by three WordPress components: the classic `DropdownMenu` and `MenuItem` (the sidebar, view tabs, new-row menus), the private `Menu` in `@wordpress/components` (a property's menu), and `@wordpress/ui`'s `Menu` (DataViews' row actions and filters). Each has its own sizes, icon placement and highlight, which CSS evens out by role and class names that aren't a public API. The same document actions (favorite, lock, duplicate, archive, trash) are also written three times, in the sidebar, the row actions and the inspector, each with its own label and icon. Their icons don't match (the sidebar's archive is a box, the row's a folder). The private `Menu` is deprecated in WordPress 7.2 and goes away in 7.3, so a property's menu has to move off it before then. The next change to a menu should start here.
+**What.** Cortext's menus are drawn by two WordPress components: the classic `DropdownMenu` and `MenuItem` (the sidebar, view tabs, new-row menus) and `@wordpress/ui`'s `Menu` (DataViews' row actions and filters, and every column's menu). Each has its own sizes, icon placement and highlight, which CSS evens out by role and class names that aren't a public API. The same document actions (favorite, lock, duplicate, archive, trash) are also written three times, in the sidebar, the row actions and the inspector, each with its own label and icon. Their icons don't match (the sidebar's archive is a box, the row's a folder). The next change to a menu should start here.
 
 **Where.** The shared menu rules in `src/styles/global/_wp-components.scss`; the actions in `src/components/sidebar/DocumentRow.js`, `src/components/CollectionDataViews.js` and `src/components/DocumentInspectorSidebar.js`.
 
-**Solution.** One descriptor per document action (label, icon, when it applies, what it does) that the three surfaces read, and Cortext's own menus on `@wordpress/ui`'s `Menu`, the one DataViews uses. The CSS then has one component to style, and an action reads the same wherever it shows. Check first which workarounds in [td-wp-menu-popover-limitations](#td-wp-menu-popover-limitations) the newer menu removes or adds.
+**Solution.** One descriptor per document action (label, icon, when it applies, what it does) that the three surfaces read. Moving the classic menus to `@wordpress/ui`'s `Menu` too would leave one component to style, but WordPress still tells plugins to keep `DropdownMenu` while that package is experimental, so that waits until `DropdownMenu` is deprecated or `@wordpress/ui` is stable. [td-wp-menu-popover-limitations](#td-wp-menu-popover-limitations) lists what the move costs.
 
 ### Field management UX
 
