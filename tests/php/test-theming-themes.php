@@ -576,6 +576,15 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringContainsString( '.cortext-public-page__body .cortext-chip{background:transparent;', $public );
 	}
 
+	public function test_document_styles_shape_linked_documents_as_their_select_chips(): void {
+		$css     = Themes::css();
+		$gazette = ':root[data-cortext-style="gazette"] ';
+		// Each chip kind takes the scope, not just the first in the list.
+		$this->assertStringContainsString( $gazette . '.cortext-relation-ref,' . $gazette . '.cortext-relation-edit__toggle-ref,' . $gazette . '.cortext-relation-edit__selected-pill{background:transparent;box-shadow:inset 0 0 0 1px var(--cortext-ref-color,currentcolor)}', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="console"] .cortext-relation-ref::before', $css );
+		$this->assertStringNotContainsString( ':root[data-cortext-style="cortext"] .cortext-relation-ref', $css );
+	}
+
 	public function test_a_palette_colors_its_select_chips(): void {
 		$nord = Themes::palettes()['nord-light']['tokens'];
 		$this->assertSame( '#d6e2ee', $nord['option-blue-bg'] );

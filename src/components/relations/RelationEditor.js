@@ -27,6 +27,7 @@ import useCollectionRowsByIds from '../../hooks/useCollectionRowsByIds';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { useRecents } from '../../hooks/useRecents';
 import { useCreateRowDocument } from '../rowDocumentCreation';
+import { collectionColorStyle } from '../../documents/collectionColor';
 import {
 	archivedRelationLabel,
 	isArchivedRelationRef,
@@ -71,6 +72,7 @@ export function RelationChips( { refs } ) {
 						'cortext-relation-edit__toggle-ref',
 						ref
 					) }
+					style={ collectionColorStyle( ref.collectionColor ) }
 					title={ archivedTooltip( ref ) }
 				>
 					<Icon
@@ -413,6 +415,9 @@ export default function RelationEditor( {
 										className={ refClassName(
 											'cortext-relation-edit__selected-pill',
 											ref
+										) }
+										style={ collectionColorStyle(
+											ref.collectionColor
 										) }
 										title={ archivedTooltip( ref ) }
 									>

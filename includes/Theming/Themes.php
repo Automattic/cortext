@@ -2073,30 +2073,54 @@ final class Themes {
 	}
 
 	/**
-	 * How each document style draws select chips under its scopes, in their
-	 * colors (`--cortext-chip-bg` and `-fg`, set on each chip): filled, the
-	 * default, filled and drawn round in a faint line of the chip's text
-	 * color, outlined in that color, or in brackets.
+	 * How each document style draws chips under its scopes: filled, the
+	 * default, filled and drawn round in a faint line, outlined, or in
+	 * brackets. Select chips draw the line in their text color
+	 * (`--cortext-chip-fg`); linked documents, whose text is the row's, in
+	 * their collection's color (`--cortext-ref-color`), so both kinds take
+	 * the same shape.
 	 *
 	 * @param array<string, string> $scopes Style id => selector chips sit under.
 	 */
 	private static function chip_css( array $scopes ): string {
+		$refs   = '.cortext-relation-ref,.cortext-relation-edit__toggle-ref,.cortext-relation-edit__selected-pill';
+		$line   = 'var(--cortext-ref-color,currentcolor)';
 		$shapes = array(
-			'drawn'   => array( '.cortext-chip' => 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)' ),
-			'outline' => array( '.cortext-chip' => 'background:transparent;box-shadow:inset 0 0 0 1px currentcolor' ),
+			'drawn'   => array(
+				'.cortext-chip' => 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)',
+				$refs           => "box-shadow:inset 0 0 0 1px color-mix(in srgb,$line 45%,transparent)",
+			),
+			'outline' => array(
+				'.cortext-chip' => 'background:transparent;box-shadow:inset 0 0 0 1px currentcolor',
+				$refs           => "background:transparent;box-shadow:inset 0 0 0 1px $line",
+			),
 			'bracket' => array(
-				'.cortext-chip'         => 'background:transparent;padding-inline:0;border-radius:0',
-				'.cortext-chip::before' => 'content:"["',
-				'.cortext-chip::after'  => 'content:"]"',
+				'.cortext-chip'                 => 'background:transparent;padding-inline:0;border-radius:0',
+				'.cortext-chip::before'         => 'content:"["',
+				'.cortext-chip::after'          => 'content:"]"',
+				$refs                           => 'background:transparent;padding-inline:0;border-radius:0',
+				self::each( $refs, '::before' ) => 'content:"["',
+				self::each( $refs, '::after' )  => 'content:"]"',
 			),
 		);
 		$css    = '';
 		foreach ( self::styles() as $id => $style ) {
 			foreach ( isset( $scopes[ $id ] ) ? $shapes[ $style['tokens']['chip-style'] ] ?? array() : array() as $selector => $declarations ) {
-				$css .= $scopes[ $id ] . ' ' . $selector . '{' . $declarations . '}';
+				$css .= self::each( $selector, '', $scopes[ $id ] . ' ' ) . '{' . $declarations . '}';
 			}
 		}
 		return $css;
+	}
+
+	/**
+	 * A selector list with a prefix and a suffix on each of its selectors.
+	 *
+	 * @param string $selectors Comma-separated selectors.
+	 * @param string $suffix    Appended to each, as a pseudo-element.
+	 * @param string $prefix    Prepended to each, as a scope.
+	 */
+	private static function each( string $selectors, string $suffix, string $prefix = '' ): string {
+		return implode( ',', array_map( static fn ( string $selector ): string => $prefix . $selector . $suffix, explode( ',', $selectors ) ) );
 	}
 
 	/**
