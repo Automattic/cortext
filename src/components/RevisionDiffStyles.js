@@ -1,7 +1,4 @@
-import {
-	privateApis as blockEditorPrivateApis,
-	store as blockEditorStore,
-} from '@wordpress/block-editor';
+import { privateApis as blockEditorPrivateApis } from '@wordpress/block-editor';
 import { VisuallyHidden } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
@@ -173,19 +170,24 @@ function unregisterDiffFormatTypes() {
 
 let formatRegistrations = 0;
 
-// How long the highlights wait for a picked version's blocks before showing
-// on the ones on screen.
+// How long the highlights wait for a picked version's marks before showing on
+// the ones on screen.
 const SWAP_WAIT_MS = 400;
 
-// Whether the canvas has painted these blocks. It renders them a little
-// after the store holds them.
-function areOnScreen( blocks ) {
+// The diff marks the canvas paints, block by block. The canvas keeps its
+// blocks across versions and repaints their marks a little after a version
+// is picked, so a change here is the sign the new ones are on screen.
+function paintedMarks() {
 	const canvas =
 		document.querySelector( 'iframe[name="editor-canvas"]' )
 			?.contentDocument ?? document;
-	return blocks.every( ( block ) =>
-		canvas.querySelector( `[data-block="${ block.clientId }"]` )
-	);
+	return Array.from(
+		canvas.querySelectorAll( '[data-block]' ),
+		( block ) =>
+			block.className.match(
+				/is-revision-(added|removed|modified)/
+			)?.[ 1 ] ?? ''
+	).join();
 }
 
 // The editor package adds the `is-revision-*` classes to changed blocks through
@@ -219,24 +221,15 @@ export default function RevisionDiffStyles() {
 			revisionId: editor.getCurrentRevisionId?.() ?? null,
 		};
 	}, [] );
-	const blocks = useSelect(
-		( select ) => select( blockEditorStore ).getBlocks(),
-		[]
-	);
-	// The canvas swaps in the next version's blocks a little after it's
-	// picked, and paints them a little after that; until then it shows the
-	// last one's, marks included: a version with nothing before it has every
-	// block marked added. So the highlights turn off when another version is
-	// picked and come back once its blocks are painted, or after a moment if
-	// they never change.
-	const blocksAtSwitchRef = useRef( blocks );
+	// Until then the canvas shows the last version's marks: one with nothing
+	// before it has every block marked added. So the highlights turn off when
+	// another version is picked and come back once its marks are painted, or
+	// after a moment if they don't change.
+	const marksAtSwitchRef = useRef( '' );
 	const [ showDiff, setShowDiff ] = useState( false );
 	useEffect( () => {
-		blocksAtSwitchRef.current = blocks;
+		marksAtSwitchRef.current = paintedMarks();
 		setShowDiff( false );
-		// Only the version picked matters here; the blocks are read as they
-		// are at that moment.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ revisionId ] );
 	useEffect( () => {
 		if ( ! hasComparison ) {
@@ -248,23 +241,20 @@ export default function RevisionDiffStyles() {
 			() => setShowDiff( true ),
 			SWAP_WAIT_MS
 		);
-		const waitForBlocks = () => {
-			if (
-				blocks !== blocksAtSwitchRef.current &&
-				areOnScreen( blocks )
-			) {
+		const waitForMarks = () => {
+			if ( paintedMarks() !== marksAtSwitchRef.current ) {
 				window.clearTimeout( giveUp );
 				setShowDiff( true );
 				return;
 			}
-			frame = window.requestAnimationFrame( waitForBlocks );
+			frame = window.requestAnimationFrame( waitForMarks );
 		};
-		frame = window.requestAnimationFrame( waitForBlocks );
+		frame = window.requestAnimationFrame( waitForMarks );
 		return () => {
 			window.clearTimeout( giveUp );
 			window.cancelAnimationFrame( frame );
 		};
-	}, [ blocks, hasComparison, revisionId ] );
+	}, [ hasComparison, revisionId ] );
 
 	usePrivateStyleOverride( {
 		css: showDiff ? REVISION_DIFF_STYLES : '',
