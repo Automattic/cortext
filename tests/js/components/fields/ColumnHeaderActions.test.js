@@ -151,6 +151,11 @@ jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { saveEntityRecord: mockSaveEntityRecord } ),
 } ) );
 
+jest.mock( '@wordpress/i18n', () => ( {
+	...jest.requireActual( '@wordpress/i18n' ),
+	isRTL: jest.fn( () => false ),
+} ) );
+
 jest.mock( '@wordpress/dataviews/wp', () => {
 	const { createContext } = require( '@wordpress/element' );
 	return {
@@ -347,6 +352,7 @@ function Harness( {
 describe( 'ColumnHeaderActions', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+		require( '@wordpress/i18n' ).isRTL.mockReturnValue( false );
 		mockDuplicateFieldRun.mockResolvedValue( { id: 88, type: 'text' } );
 		mockSaveEntityRecord.mockResolvedValue( { id: 77 } );
 		mockUpdateFieldOptionsRun.mockResolvedValue( { options: [] } );
@@ -1209,8 +1215,7 @@ describe( 'ColumnHeaderActions', () => {
 		).not.toBeInTheDocument();
 		unmount();
 
-		// Title can't be hidden or moved, and anything inserted next to it
-		// goes on its right.
+		// Title moves like any column but can't be hidden.
 		render(
 			<Harness
 				collectionId={ 5 }
@@ -1220,16 +1225,55 @@ describe( 'ColumnHeaderActions', () => {
 			/>
 		);
 		expect(
-			await screen.findByRole( 'menuitem', { name: 'Insert right' } )
+			await screen.findByRole( 'menuitem', { name: 'Insert left' } )
 		).toBeInTheDocument();
 		expect(
-			screen.queryByRole( 'menuitem', { name: 'Insert left' } )
-		).not.toBeInTheDocument();
+			screen.getByRole( 'menuitem', { name: 'Insert right' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Move right' } )
+		).toBeEnabled();
 		expect(
 			screen.queryByRole( 'button', { name: 'Hide in view' } )
 		).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'button', { name: 'Move right' } )
-		).not.toBeInTheDocument();
+	} );
+
+	it( 'flips Move and Insert in right-to-left languages', async () => {
+		const { isRTL } = require( '@wordpress/i18n' );
+		isRTL.mockReturnValue( true );
+		const onChangeView = jest.fn();
+		const view = { fields: [ 'title', 'field-77', 'field-78' ] };
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId={ 77 }
+				view={ view }
+				onChangeView={ onChangeView }
+				fields={ [
+					{ id: 'title', label: 'Title' },
+					{ id: 'field-77', label: 'Score' },
+					{ id: 'field-78', label: 'Notes' },
+					{ id: 'created', label: 'Created' },
+				] }
+			/>
+		);
+
+		// On screen, left is later in the order.
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Move left' } )
+		);
+		expect( onChangeView ).toHaveBeenLastCalledWith( {
+			...view,
+			fields: [ 'title', 'field-78', 'field-77' ],
+		} );
+
+		const [ insertLeft ] = screen.getAllByRole( 'button', {
+			name: 'Created',
+		} );
+		fireEvent.click( insertLeft );
+		expect( onChangeView ).toHaveBeenLastCalledWith( {
+			...view,
+			fields: [ 'title', 'field-77', 'created', 'field-78' ],
+		} );
 	} );
 } );

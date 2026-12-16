@@ -229,8 +229,6 @@ function FieldActions( {
 	const fieldType = effectiveField?.cortextType;
 	const canSort = effectiveField?.enableSorting !== false;
 	const canHide = effectiveField?.enableHiding !== false;
-	// Title always stays the first column.
-	const isTitle = dataViewId === TITLE_FIELD_ID;
 
 	// Add filter does what DataViews' own column menu does: add an empty
 	// filter for this column and open its panel. That state lives in
@@ -343,19 +341,24 @@ function FieldActions( {
 	const sortDirection = view?.sort?.direction ?? null;
 	const isSorted = sortField === dataViewId;
 
-	// Move only touches data fields. Title stays pinned, and the legacy
-	// ghost id is ignored if an older saved view still has it.
-	const movableFields = useMemo(
-		() =>
-			visibleFields.filter(
-				( id ) => id !== TITLE_FIELD_ID && id !== GHOST_FIELD_ID
-			),
-		[ visibleFields ]
-	);
-	const movableIndex = movableFields.indexOf( dataViewId );
-	const canMoveLeft = movableIndex > 0;
-	const canMoveRight =
-		movableIndex >= 0 && movableIndex < movableFields.length - 1;
+	// The table's columns in order: the view's fields that still exist, so a
+	// stale id (like the legacy ghost column) doesn't count. Title moves like
+	// any other column.
+	const columns = useMemo( () => {
+		const knownIds = new Set(
+			( Array.isArray( fields ) ? fields : [] ).map( ( f ) => f.id )
+		);
+		return visibleFields.filter( ( id ) => knownIds.has( id ) );
+	}, [ fields, visibleFields ] );
+	const columnIndex = columns.indexOf( dataViewId );
+	// Left and right are on screen, so they flip in right-to-left languages.
+	const leftStep = isRTL() ? 1 : -1;
+	const canMoveTo = ( step ) =>
+		columnIndex >= 0 &&
+		columnIndex + step >= 0 &&
+		columnIndex + step < columns.length;
+	const canMoveLeft = canMoveTo( leftStep );
+	const canMoveRight = canMoveTo( -leftStep );
 
 	// Insert left/right offers the properties this view hides, picked the way
 	// DataViews' own column menu does: no title, no media, nothing that can't
@@ -376,20 +379,11 @@ function FieldActions( {
 
 	const dispatchInsert = useCallback(
 		( fieldId, side ) => {
-			const knownIds = new Set(
-				( Array.isArray( fields ) ? fields : [] ).map( ( f ) => f.id )
-			);
-			const columns = visibleFields.filter( ( id ) =>
-				knownIds.has( id )
-			);
-			const index = columns.indexOf( dataViewId );
-			if ( index < 0 ) {
+			if ( columnIndex < 0 ) {
 				return;
 			}
-			// Left and right are on screen, so they flip in right-to-left
-			// languages.
 			const after = ( side === 'right' ) !== isRTL();
-			const at = after ? index + 1 : index;
+			const at = after ? columnIndex + 1 : columnIndex;
 			onChangeView( {
 				...view,
 				fields: [
@@ -399,7 +393,7 @@ function FieldActions( {
 				],
 			} );
 		},
-		[ dataViewId, fields, onChangeView, view, visibleFields ]
+		[ columnIndex, columns, onChangeView, view ]
 	);
 
 	const dispatchSort = useCallback(
@@ -413,31 +407,17 @@ function FieldActions( {
 	);
 
 	const dispatchMove = useCallback(
-		( delta ) => {
-			const order = movableFields.slice();
-			const from = order.indexOf( dataViewId );
-			if ( from < 0 ) {
+		( step ) => {
+			const to = columnIndex + step;
+			if ( columnIndex < 0 || to < 0 || to >= columns.length ) {
 				return;
 			}
-			const to = from + delta;
-			if ( to < 0 || to >= order.length ) {
-				return;
-			}
-			order.splice( from, 1 );
+			const order = columns.slice();
+			order.splice( columnIndex, 1 );
 			order.splice( to, 0, dataViewId );
-			// Put title back first. Preserve the legacy ghost id for now;
-			// CollectionDataViews strips it on the next normalization pass.
-			const ordered = [];
-			if ( visibleFields.includes( TITLE_FIELD_ID ) ) {
-				ordered.push( TITLE_FIELD_ID );
-			}
-			ordered.push( ...order );
-			if ( visibleFields.includes( GHOST_FIELD_ID ) ) {
-				ordered.push( GHOST_FIELD_ID );
-			}
-			onChangeView( { ...view, fields: ordered } );
+			onChangeView( { ...view, fields: order } );
 		},
-		[ onChangeView, view, dataViewId, movableFields, visibleFields ]
+		[ columnIndex, columns, dataViewId, onChangeView, view ]
 	);
 
 	const dispatchHide = useCallback( () => {
@@ -446,36 +426,32 @@ function FieldActions( {
 	}, [ onChangeView, view, dataViewId, visibleFields ] );
 
 	const renderViewGroups = useCallback(
-		( { Menu, closeMenu, closeFormat, keepFocusOnClose } ) => (
+		( { Menu, closeFormat, keepFocusOnClose } ) => (
 			<>
 				{ canSort ? (
-					<>
-						<Menu.RadioGroup
-							value={ isSorted ? sortDirection : null }
-							onValueChange={ dispatchSort }
+					<Menu.RadioGroup
+						value={ isSorted ? sortDirection : null }
+						onValueChange={ dispatchSort }
+					>
+						<Menu.RadioItem
+							value="asc"
+							closeOnClick
+							prefix={ <Menu.PrefixIcon icon={ arrowUp } /> }
 						>
-							<Menu.RadioItem
-								value="asc"
-								closeOnClick
-								prefix={ <Menu.PrefixIcon icon={ arrowUp } /> }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Sort ascending', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.RadioItem>
-							<Menu.RadioItem
-								value="desc"
-								closeOnClick
-								prefix={
-									<Menu.PrefixIcon icon={ arrowDown } />
-								}
-							>
-								<Menu.ItemLabel>
-									{ __( 'Sort descending', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.RadioItem>
-						</Menu.RadioGroup>
-					</>
+							<Menu.ItemLabel>
+								{ __( 'Sort ascending', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.RadioItem>
+						<Menu.RadioItem
+							value="desc"
+							closeOnClick
+							prefix={ <Menu.PrefixIcon icon={ arrowDown } /> }
+						>
+							<Menu.ItemLabel>
+								{ __( 'Sort descending', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.RadioItem>
+					</Menu.RadioGroup>
 				) : null }
 				<Menu.Group>
 					{ canAddFilter ? (
@@ -516,10 +492,7 @@ function FieldActions( {
 					{ canHide ? (
 						<Menu.Item
 							prefix={ <Menu.PrefixIcon icon={ unseen } /> }
-							onClick={ () => {
-								dispatchHide();
-								closeMenu();
-							} }
+							onClick={ dispatchHide }
 						>
 							<Menu.ItemLabel>
 								{ __( 'Hide in view', 'cortext' ) }
@@ -529,32 +502,24 @@ function FieldActions( {
 				</Menu.Group>
 				<Menu.Separator />
 				<Menu.Group>
-					{ ! isTitle ? (
-						<>
-							<Menu.Item
-								prefix={
-									<Menu.PrefixIcon icon={ arrowLeft } />
-								}
-								disabled={ ! canMoveLeft }
-								onClick={ () => dispatchMove( -1 ) }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Move left', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.Item>
-							<Menu.Item
-								prefix={
-									<Menu.PrefixIcon icon={ arrowRight } />
-								}
-								disabled={ ! canMoveRight }
-								onClick={ () => dispatchMove( 1 ) }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Move right', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.Item>
-						</>
-					) : null }
+					<Menu.Item
+						prefix={ <Menu.PrefixIcon icon={ arrowLeft } /> }
+						disabled={ ! canMoveLeft }
+						onClick={ () => dispatchMove( leftStep ) }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Move left', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
+					<Menu.Item
+						prefix={ <Menu.PrefixIcon icon={ arrowRight } /> }
+						disabled={ ! canMoveRight }
+						onClick={ () => dispatchMove( -leftStep ) }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Move right', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
 					{ hiddenFields.length > 0
 						? [
 								[
@@ -567,48 +532,36 @@ function FieldActions( {
 									tableColumnAfter,
 									__( 'Insert right', 'cortext' ),
 								],
-						  ]
-								// Anything inserted before Title lands after it.
-								.filter(
-									( [ side ] ) =>
-										! isTitle || side === 'right'
-								)
-								.map( ( [ side, icon, insertLabel ] ) => (
-									<Menu.SubmenuRoot key={ side }>
-										<Menu.SubmenuTrigger
-											prefix={
-												<Menu.PrefixIcon
-													icon={ icon }
-												/>
-											}
-										>
-											<Menu.ItemLabel>
-												{ insertLabel }
-											</Menu.ItemLabel>
-										</Menu.SubmenuTrigger>
-										<Menu.Popup>
-											{ hiddenFields.map(
-												( hiddenField ) => (
-													<Menu.Item
-														key={ hiddenField.id }
-														onClick={ () =>
-															dispatchInsert(
-																hiddenField.id,
-																side
-															)
-														}
-													>
-														<Menu.ItemLabel>
-															{
-																hiddenField.label
-															}
-														</Menu.ItemLabel>
-													</Menu.Item>
-												)
-											) }
-										</Menu.Popup>
-									</Menu.SubmenuRoot>
-								) )
+						  ].map( ( [ side, icon, insertLabel ] ) => (
+								<Menu.SubmenuRoot key={ side }>
+									<Menu.SubmenuTrigger
+										prefix={
+											<Menu.PrefixIcon icon={ icon } />
+										}
+									>
+										<Menu.ItemLabel>
+											{ insertLabel }
+										</Menu.ItemLabel>
+									</Menu.SubmenuTrigger>
+									<Menu.Popup>
+										{ hiddenFields.map( ( hiddenField ) => (
+											<Menu.Item
+												key={ hiddenField.id }
+												onClick={ () =>
+													dispatchInsert(
+														hiddenField.id,
+														side
+													)
+												}
+											>
+												<Menu.ItemLabel>
+													{ hiddenField.label }
+												</Menu.ItemLabel>
+											</Menu.Item>
+										) ) }
+									</Menu.Popup>
+								</Menu.SubmenuRoot>
+						  ) )
 						: null }
 				</Menu.Group>
 			</>
@@ -626,7 +579,7 @@ function FieldActions( {
 			dispatchSort,
 			hiddenFields,
 			isSorted,
-			isTitle,
+			leftStep,
 			openCalculation,
 			openCalculationFromKeyboard,
 			scheduleClose,
