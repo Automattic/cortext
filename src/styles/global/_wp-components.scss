@@ -334,14 +334,7 @@
 	// parent above it, take the popovers' outline and shadow in place of
 	// WordPress's dark border. The border stays, see-through, so the
 	// toolbar keeps its size and place. Groups part with the interface's
-	// border color, as in the toolbar fixed to the top. Shadows hardly
-	// show on a dark canvas, so there the border color is stronger, on the
-	// toolbar and its menus: the interface's tokens are declared again on
-	// them to take it.
-	&[data-cortext-scheme="dark"] :is(.block-editor-block-list__block-popover, .components-popover.is-alternate) {
-		--cortext-chrome-border: var(--cortext-gray-600);
-	}
-
+	// border color, as in the toolbar fixed to the top.
 	.block-editor-block-list__block-popover {
 
 		.block-editor-block-contextual-toolbar,

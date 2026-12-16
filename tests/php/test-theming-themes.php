@@ -426,6 +426,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'rgba(85, 120, 163, 0.21)', $tokens['state-selected-hover'] );
 	}
 
+	public function test_popovers_outline_in_a_lighter_gray_in_dark_schemes(): void {
+		$light = Themes::palettes()['cortext-light']['tokens'];
+		$dark  = Themes::palettes()['cortext-dark']['tokens'];
+
+		$this->assertSame( $light['chrome-border'], $light['popover-border'] );
+		$this->assertSame( $dark['gray-600'], $dark['popover-border'] );
+	}
+
 	public function test_only_palettes_with_their_own_sidebar_restyle_it(): void {
 		$css = implode( '', Themes::palettes_css( array( 'wordpress-light', 'nord-light' ), 0 ) );
 
@@ -629,7 +637,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_interface_styles_set_the_shell_and_default_without_attributes(): void {
 		$css = Themes::css();
 
-		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"],:root[data-cortext-interface="cortext"] :is(.cortext-sidebar,.cortext-topbar,.block-editor-block-list__block-popover,.components-popover.is-alternate){--cortext-shell-font-family:', $css );
+		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"],:root[data-cortext-interface="cortext"] :is(.cortext-sidebar,.cortext-topbar){--cortext-shell-font-family:', $css );
 		// A choice becomes what it draws.
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="gazette"\][^{]*\{[^}]*--cortext-row-selected-decoration:underline 2px var\(--cortext-accent\);/', $css );
 		$this->assertStringNotContainsString( '--cortext-selected-style:', $css );
