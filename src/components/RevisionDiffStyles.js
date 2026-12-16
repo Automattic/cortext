@@ -177,6 +177,17 @@ let formatRegistrations = 0;
 // on the ones on screen.
 const SWAP_WAIT_MS = 400;
 
+// Whether the canvas has painted these blocks. It renders them a little
+// after the store holds them.
+function areOnScreen( blocks ) {
+	const canvas =
+		document.querySelector( 'iframe[name="editor-canvas"]' )
+			?.contentDocument ?? document;
+	return blocks.every( ( block ) =>
+		canvas.querySelector( `[data-block="${ block.clientId }"]` )
+	);
+}
+
 // The editor package adds the `is-revision-*` classes to changed blocks through
 // its own `editor.BlockListBlock` filter. This component adds the rest: the
 // inline diff format types and the styles those classes target.
@@ -213,10 +224,11 @@ export default function RevisionDiffStyles() {
 		[]
 	);
 	// The canvas swaps in the next version's blocks a little after it's
-	// picked, and until then shows the last one's, marks included: a version
-	// with nothing before it has every block marked added. So the highlights
-	// turn off when another version is picked and come back once its blocks
-	// are on screen, or after a moment if they never change.
+	// picked, and paints them a little after that; until then it shows the
+	// last one's, marks included: a version with nothing before it has every
+	// block marked added. So the highlights turn off when another version is
+	// picked and come back once its blocks are painted, or after a moment if
+	// they never change.
 	const blocksAtSwitchRef = useRef( blocks );
 	const [ showDiff, setShowDiff ] = useState( false );
 	useEffect( () => {
@@ -232,16 +244,24 @@ export default function RevisionDiffStyles() {
 			return undefined;
 		}
 		let frame;
-		const show = () => {
-			frame = window.requestAnimationFrame( () => setShowDiff( true ) );
+		const giveUp = window.setTimeout(
+			() => setShowDiff( true ),
+			SWAP_WAIT_MS
+		);
+		const waitForBlocks = () => {
+			if (
+				blocks !== blocksAtSwitchRef.current &&
+				areOnScreen( blocks )
+			) {
+				window.clearTimeout( giveUp );
+				setShowDiff( true );
+				return;
+			}
+			frame = window.requestAnimationFrame( waitForBlocks );
 		};
-		if ( blocks !== blocksAtSwitchRef.current ) {
-			show();
-			return () => window.cancelAnimationFrame( frame );
-		}
-		const timeout = window.setTimeout( show, SWAP_WAIT_MS );
+		frame = window.requestAnimationFrame( waitForBlocks );
 		return () => {
-			window.clearTimeout( timeout );
+			window.clearTimeout( giveUp );
 			window.cancelAnimationFrame( frame );
 		};
 	}, [ blocks, hasComparison, revisionId ] );

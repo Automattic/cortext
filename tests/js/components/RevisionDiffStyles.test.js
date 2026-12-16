@@ -35,6 +35,19 @@ function diffCss() {
 		.at( -1 )[ 0 ].css;
 }
 
+// Paints blocks in the canvas, which renders them after the store has them.
+function paint( ...clientIds ) {
+	let canvas = document.getElementById( 'canvas' );
+	if ( ! canvas ) {
+		canvas = document.createElement( 'div' );
+		canvas.id = 'canvas';
+		document.body.append( canvas );
+	}
+	canvas.innerHTML = clientIds
+		.map( ( clientId ) => `<div data-block="${ clientId }"></div>` )
+		.join( '' );
+}
+
 function preview( revisionId, previous = { id: 10 } ) {
 	mockEditor = {
 		isShowingRevisionDiff: () => true,
@@ -54,15 +67,20 @@ describe( 'RevisionDiffStyles', () => {
 		jest.useRealTimers();
 	} );
 
-	it( 'highlights changes once the picked version’s blocks are on screen', () => {
+	it( 'highlights changes once the picked version’s blocks are painted', () => {
 		preview( 20 );
 		const { rerender } = render( <RevisionDiffStyles /> );
 		// The canvas still shows the blocks it had.
 		act( () => jest.advanceTimersByTime( 50 ) );
 		expect( diffCss() ).toBe( '' );
 
+		// The store has the version's blocks before the canvas paints them.
 		mockBlocks = [ { clientId: 'version-20' } ];
 		rerender( <RevisionDiffStyles /> );
+		act( () => jest.advanceTimersByTime( 50 ) );
+		expect( diffCss() ).toBe( '' );
+
+		act( () => paint( 'version-20' ) );
 		act( () => jest.advanceTimersByTime( 50 ) );
 
 		expect( diffCss() ).toContain( '.is-revision-added' );
@@ -88,6 +106,7 @@ describe( 'RevisionDiffStyles', () => {
 
 		mockBlocks = [ { clientId: 'version-30' } ];
 		rerender( <RevisionDiffStyles /> );
+		act( () => paint( 'version-30' ) );
 		act( () => jest.advanceTimersByTime( 50 ) );
 		expect( diffCss() ).toContain( '.is-revision-added' );
 	} );
