@@ -614,6 +614,13 @@ tbody > tr > td:not(:first-child) {
 			&:hover:not(:disabled, :focus-visible) {
 				box-shadow: var(--cortext-secondary-ring);
 			}
+
+			// Closing the row's panel hands focus back here. WordPress rings
+			// any focus; only the keyboard's should show, so a panel closed
+			// with the pointer doesn't leave a ring behind.
+			&:focus:not(:focus-visible) {
+				outline: none;
+			}
 		}
 
 	}
