@@ -23,12 +23,14 @@ A tick stops the job with an error when one of its collections was archived or m
 
 ## Mapping
 
+Each collection, property and document records where it came from with `Cortext\Import\Origin`: `scf` as its source and the id shown in parentheses below. The source doesn't name the site, since an import only reads the site it runs on.
+
 | SCF | Cortext |
 | --- | --- |
-| Post type with field groups | Collection (`cortext_scf_post_type`) |
-| Field | Property (`cortext_scf_field_key`, the stable `field_…` key) |
-| Taxonomy of the post type | Multi-select with the term names |
-| Post | Document (`cortext_scf_post_id`). Its block content goes in as its body, after the header blocks. The featured image becomes the cover. Its author and creation date come along, and its last edit becomes the document's Last edited |
+| Post type with field groups | Collection (`post_type:<name>`) |
+| Field | Property (`field:<key>`, with SCF's stable `field_…` key) |
+| Taxonomy of the post type | Multi-select with the term names (`taxonomy:<name>`) |
+| Post | Document (`post:<ID>`). Its block content goes in as its body, after the header blocks. The featured image becomes the cover. Its author and creation date come along, and its last edit becomes the document's Last edited |
 | `publish`, `private` post | `private` document |
 | `draft`, `pending`, `future` post | `draft` document, with the post's date |
 
@@ -68,4 +70,4 @@ Field groups on options pages, users, terms, comments or blocks aren't read. Fie
 
 ## Importing again
 
-Importing a post type again finds its collection, properties and documents by the SCF ids they keep. It adds properties for new fields, adds documents for new posts and updates the ones whose post changed. A hash of what it wrote (`_cortext_scf_hash`) tells whether a document needs writing again. Documents whose post is gone are taken out as described above. The summary says what changed, ending in "Updated from Secure Custom Fields".
+Importing a post type again finds its collection, properties and documents by their `Origin` ids. It adds properties for new fields, adds documents for new posts and updates the ones whose post changed. A hash of what it wrote (`_cortext_source_row_hash`) tells whether a document needs writing again. Documents whose post is gone are taken out as described above. The summary says what changed, ending in "Updated from Secure Custom Fields".

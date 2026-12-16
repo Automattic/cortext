@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Import\Origin;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\FieldValues\PlaceValue;
@@ -112,6 +113,23 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 			),
 			$data['post_types']
 		);
+	}
+
+	public function test_where_things_came_from_is_kept_under_keys_any_source_shares(): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$book                      = $this->book( 'Dune' );
+
+		$this->import( array( 'book' ) );
+
+		$collection = $this->collection( 'book' );
+		$property   = $this->property( 'book', 'field_subtitle' );
+		$row        = $this->row_of( $book );
+		$this->assertSame( 'post_type:book', Origin::id_in( $collection, Importer::SOURCE ) );
+		$this->assertSame( 'field:field_subtitle', Origin::id_in( $property, Importer::SOURCE ) );
+		$this->assertSame( "post:{$book}", Origin::id_in( $row, Importer::SOURCE ) );
+		foreach ( array( $collection, $property, $row ) as $id ) {
+			$this->assertSame( array(), preg_grep( '/scf/', array_keys( get_post_meta( $id ) ) ) );
+		}
 	}
 
 	public function test_start_refuses_users_who_cannot_edit_posts(): void {
@@ -294,7 +312,7 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 		$this->assertSame( $image, (int) get_post_thumbnail_id( $row ) );
 		$this->assertSame( 1, $started['created'] );
 		$this->assertSame( 'Books', get_post_field( 'post_title', $started['document_id'] ) );
-		$this->assertSame( 'book', get_post_meta( $started['document_id'], Importer::META_COLLECTION, true ) );
+		$this->assertSame( 'post_type:book', Origin::id_in( $started['document_id'], Importer::SOURCE ) );
 	}
 
 	public function test_the_collection_takes_the_singular_name_of_the_post_type(): void {
@@ -689,8 +707,8 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 			array(
 				'post_type'      => Document::POST_TYPE,
 				'post_status'    => 'any',
-				'meta_key'       => Importer::META_ROW, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value'     => (string) $post_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				'meta_key'       => Origin::META_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value'     => Importer::POST_ID_PREFIX . $post_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 				'fields'         => 'ids',
 				'posts_per_page' => -1,
 			)
