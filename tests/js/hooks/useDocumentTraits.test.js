@@ -69,7 +69,8 @@ describe( 'useDocumentTraits', () => {
 		);
 		const { result } = renderHook( () => useDocumentTraits( 4242 ) );
 
-		// The headers keep their trait, though nothing is actionable yet.
+		// The headers keep their trait from the first render, though nothing
+		// is actionable yet.
 		expect( result.current.collections ).toEqual( [
 			{ id: 3, title: 'Books' },
 		] );

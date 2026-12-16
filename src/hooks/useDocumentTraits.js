@@ -40,14 +40,14 @@ function fetchTraits( documentId, fresh ) {
 // ids so callers get collection ids and labels in a single round trip, and so a
 // write to the same endpoint can refresh the exact shape it just wrote.
 export default function useDocumentTraits( documentId ) {
-	const [ state, setState ] = useState( {
+	const [ state, setState ] = useState( () => ( {
 		documentId: documentId ?? null,
-		collections: [],
+		collections: lastLoaded.get( documentId ) ?? [],
 		isResolving: Boolean( documentId ),
 		isInitialLoad: Boolean( documentId ),
 		hasResolved: ! documentId,
 		error: null,
-	} );
+	} ) );
 	const requestIdRef = useRef( 0 );
 	// The document whose memberships have already loaded or failed once. Until
 	// then a request is the first load, not a refresh.
