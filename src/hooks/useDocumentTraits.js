@@ -7,6 +7,12 @@ import { useDocumentTraitsInvalidation } from './documentTraitsInvalidation';
 // opening the same document share one. A refresh always asks again.
 const inFlight = new Map();
 
+// The memberships each document last loaded with. A block mounting again for
+// the same document, as the properties block does each time History opens
+// another version, shows them while it asks again, so its trait headers don't
+// blink out. They aren't actionable until that request answers.
+const lastLoaded = new Map();
+
 function fetchTraits( documentId, fresh ) {
 	if ( fresh ) {
 		return apiFetch( {
@@ -65,11 +71,14 @@ export default function useDocumentTraits( documentId ) {
 			// Memberships are actionable: keeping the previous response visible
 			// during a refresh lets a just-removed collection continue accepting
 			// edits. Clear them until this request establishes the current set.
+			const isInitialLoad = settledDocumentIdRef.current !== documentId;
 			setState( {
 				documentId,
-				collections: [],
+				collections: isInitialLoad
+					? lastLoaded.get( documentId ) ?? []
+					: [],
 				isResolving: true,
-				isInitialLoad: settledDocumentIdRef.current !== documentId,
+				isInitialLoad,
 				hasResolved: false,
 				error: null,
 			} );
@@ -79,11 +88,13 @@ export default function useDocumentTraits( documentId ) {
 						return;
 					}
 					settledDocumentIdRef.current = documentId;
+					const collections = Array.isArray( data?.collections )
+						? data.collections
+						: [];
+					lastLoaded.set( documentId, collections );
 					setState( {
 						documentId,
-						collections: Array.isArray( data?.collections )
-							? data.collections
-							: [],
+						collections,
 						isResolving: false,
 						isInitialLoad: false,
 						hasResolved: true,
@@ -119,6 +130,7 @@ export default function useDocumentTraits( documentId ) {
 		( collections ) => {
 			requestIdRef.current += 1;
 			settledDocumentIdRef.current = documentId;
+			lastLoaded.set( documentId, collections );
 			setState( {
 				documentId,
 				collections,
@@ -138,7 +150,9 @@ export default function useDocumentTraits( documentId ) {
 		: false;
 	const hasResolved = isCurrentDocument && state.hasResolved;
 	return {
-		collections: isCurrentDocument ? state.collections : [],
+		collections: isCurrentDocument
+			? state.collections
+			: lastLoaded.get( documentId ) ?? [],
 		isResolving,
 		// A request for a document that has not answered yet. A refresh after a
 		// membership change is not one.
