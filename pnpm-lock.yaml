@@ -20,6 +20,9 @@ overrides:
   tmp: 0.2.7
   websocket-driver: 0.8.2
 
+patchedDependencies:
+  '@wordpress/dataviews@22.2.0': f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d
+
 importers:
 
   .:
@@ -80,7 +83,7 @@ importers:
         version: 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/dataviews':
         specifier: ^22.1.0
-        version: 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/date':
         specifier: ^6.2.0
         version: 6.3.0
@@ -11648,7 +11651,7 @@ snapshots:
       '@wordpress/components': 45.1.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/compose': 9.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/date': 6.3.0
       '@wordpress/deprecated': 5.3.0
       '@wordpress/dom': 5.3.0
@@ -12001,7 +12004,7 @@ snapshots:
       redux: 5.0.1
       rememo: 4.0.2
 
-  '@wordpress/dataviews@22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@wordpress/dataviews@22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@ariakit/react': 0.4.44(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@base-ui/react': 1.9.0(@date-fns/tz@1.5.0)(date-fns@4.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -12123,7 +12126,7 @@ snapshots:
       '@wordpress/compose': 9.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/core-data': 9.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/date': 6.3.0
       '@wordpress/deprecated': 5.3.0
       '@wordpress/dom': 5.3.0
@@ -12280,7 +12283,7 @@ snapshots:
       '@wordpress/compose': 9.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/core-data': 9.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/date': 6.3.0
       '@wordpress/element': 10.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/global-styles-engine': 2.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -12453,7 +12456,7 @@ snapshots:
       '@wordpress/compose': 9.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/core-data': 9.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/element': 10.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/i18n': 7.3.0
       '@wordpress/icons': 21.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -12482,7 +12485,7 @@ snapshots:
       '@wordpress/compose': 9.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/core-data': 9.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/element': 10.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/i18n': 7.3.0
       '@wordpress/icons': 21.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -12506,7 +12509,7 @@ snapshots:
       '@wordpress/components': 45.1.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/core-data': 9.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/deprecated': 5.3.0
       '@wordpress/element': 10.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/html-entities': 5.3.0
@@ -13021,7 +13024,7 @@ snapshots:
     dependencies:
       '@wordpress/core-data': 9.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/data': 11.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@wordpress/dataviews': 22.2.0(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/dataviews': 22.2.0(patch_hash=f60c93432eb84dedc13be65ef30dcd19ff94517046b0871b7bb9cf670d73850d)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/element': 10.3.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/preferences': 5.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/private-apis': 3.3.0

@@ -20,3 +20,5 @@ overrides:
     tmp: 0.2.7
     # Keeps webpack-dev-server's sockjs off the vulnerable 0.7.x.
     websocket-driver: 0.8.2
+patchedDependencies:
+    '@wordpress/dataviews@22.2.0': patches/@wordpress__dataviews@22.2.0.patch

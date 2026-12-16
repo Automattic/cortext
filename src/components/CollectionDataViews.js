@@ -79,6 +79,7 @@ import { nextViewAfterRowCreated } from './dataViewCreation';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import TableCalculationsFooter from './TableCalculationsFooter';
 import ColumnHeaderActions from './fields/ColumnHeaderActions';
+import { dataViewFieldIcon } from './fields/fieldTypes';
 import {
 	GHOST_FIELD_ID,
 	MANUAL_SORT_ID,
@@ -318,7 +319,14 @@ export default function CollectionDataViews( {
 			} );
 		}
 	}, [ lastValidPage ] );
-	const dataViewFields = availableFields;
+	const dataViewFields = useMemo(
+		() =>
+			availableFields.map( ( field ) => ( {
+				...field,
+				icon: dataViewFieldIcon( field ),
+			} ) ),
+		[ availableFields ]
+	);
 	const isRowsLoadingShell = ! rowsResolved && data.length === 0;
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton

@@ -224,6 +224,16 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables.
 
+<a id="td-dataviews-action-menu-icons"></a>
+
+**DataViews' menus drop the icons of actions and properties.**
+
+**What.** DataViews (v22, when this was written) lists an item's actions in a `@wordpress/ui` menu with only each action's label: it ignores `action.icon`, and runs primary and other actions together with no separator. Its Add filter menu and View options (the properties list and the Sort by select) show properties by name only, and its Field API has no icon at all: it normalizes fields into a fixed shape that drops anything it doesn't know. Cortext's row actions define icons and its properties have type icons (the ones in their column headers), so without help those two menus would be plain text next to Cortext's menus with icons. A label can't carry an icon (DataViews treats it as a string and trims it for buttons), and the items carry nothing to target them by, so Cortext patches the package.
+
+**Where.** `patches/@wordpress__dataviews@22.2.0.patch` (listed under `patchedDependencies` in `pnpm-workspace.yaml`), in all three of the package's builds (Cortext imports `build-wp`): row actions pass their icon to `Menu.Item`'s `prefix` as a `Menu.PrefixIcon`; normalized fields keep an `icon`, the filters carry it, and Add filter draws it the same way, as do the properties list and the Sort by select in View options (the select's items get it inside their label, since `@wordpress/ui`'s select items have no icon slot). Cortext sets that `icon` on its fields through `dataViewFieldIcon()` in `src/components/fields/fieldTypes.js`, used for `dataViewFields` in `src/components/CollectionDataViews.js`. The icons come out at `Menu.PrefixIcon`'s 16px, smaller than the 24px of Cortext's other menus.
+
+**Solution.** DataViews rendering `action.icon` the same way with a separator between primary and other actions, and an optional `icon` in its Field API that Add filter (and other lists of fields) show. Then the patch goes, Cortext renames the field property if upstream picks another name, and DataViews updates stop needing the patch rebuilt.
+
 ### WordPress components
 
 <a id="td-checkboxcontrol-hide-label"></a>
@@ -651,6 +661,16 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 **Where.** `Document::build_data_view_block_markup()` and `Document::seed_data_view_block()` in `includes/PostType/Document.php` (seeded when a document becomes a collection, via `includes/Taxonomy/TraitTaxonomy.php`), `src/components/CanvasOwnerInspector.js`, owner-block handling in `src/components/EditorBody.js`, `src/blocks/data-view/edit.js`, `src/components/DocumentInspectorSidebar.js`, and the owner rules in `src/styles/global/_shell-root.scss`.
 
 **Solution.** Build a single internal body-owner contract: a Cortext primitive that takes a post and a block name, locks the body to that block, owns inserter/chrome/inspector policy, and keeps public serialization predictable. Then the post-insert seed, backfill, editor fallback, SlotFill routing, and owner CSS shrink or disappear, independently of whether upstream ever lands a dynamic block-template hook.
+
+<a id="td-menu-systems-and-action-descriptors"></a>
+
+**Menus come from three components, and each action is defined once per menu.**
+
+**What.** Cortext's menus are drawn by three WordPress components: the classic `DropdownMenu` and `MenuItem` (the sidebar, view tabs, new-row menus), the private `Menu` in `@wordpress/components` (a property's menu), and `@wordpress/ui`'s `Menu` (DataViews' row actions and filters). Each has its own sizes, icon placement and highlight, which CSS evens out by role and class names that aren't a public API. The same document actions (favorite, lock, duplicate, archive, trash) are also written three times, in the sidebar, the row actions and the inspector, each with its own label and icon. Their icons don't match (the sidebar's archive is a box, the row's a folder). The private `Menu` is deprecated in WordPress 7.2 and goes away in 7.3, so a property's menu has to move off it before then. The next change to a menu should start here.
+
+**Where.** The shared menu rules in `src/styles/global/_wp-components.scss`; the actions in `src/components/sidebar/DocumentRow.js`, `src/components/CollectionDataViews.js` and `src/components/DocumentInspectorSidebar.js`.
+
+**Solution.** One descriptor per document action (label, icon, when it applies, what it does) that the three surfaces read, and Cortext's own menus on `@wordpress/ui`'s `Menu`, the one DataViews uses. The CSS then has one component to style, and an action reads the same wherever it shows. Check first which workarounds in [td-wp-menu-popover-limitations](#td-wp-menu-popover-limitations) the newer menu removes or adds.
 
 ### Field management UX
 

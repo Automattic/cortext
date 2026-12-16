@@ -14,6 +14,7 @@ import {
 	home as homeIcon,
 	lock,
 	moreVertical,
+	page,
 	pencil,
 	plus,
 	starEmpty,
@@ -395,7 +396,7 @@ export default function DocumentRow( {
 										{ hasTemplateActions ? (
 											<>
 												<MenuItem
-													icon="admin-page"
+													icon={ page }
 													onClick={ () => {
 														onCreateBlankChild(
 															recordId
@@ -412,7 +413,7 @@ export default function DocumentRow( {
 													( template ) => (
 														<MenuItem
 															key={ template.id }
-															icon="admin-page"
+															icon={ page }
 															onClick={ () => {
 																onCreateChildFromTemplate?.(
 																	recordId,
