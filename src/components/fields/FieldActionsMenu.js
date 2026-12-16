@@ -391,10 +391,8 @@ export default function FieldActionsMenu( {
 					finalFocus={ () => ! isStartingRenameRef.current }
 				>
 					{ /* Every item carries an icon, so labels line up across a group. */ }
-					{ renderViewGroups?.( menuContext ) }
 					{ ! isSchemaFrozen && (
 						<>
-							{ renderViewGroups ? <Menu.Separator /> : null }
 							<Menu.Group>
 								<Menu.Item
 									prefix={
@@ -505,6 +503,16 @@ export default function FieldActionsMenu( {
 									</Menu.ItemLabel>
 								</Menu.Item>
 							</Menu.Group>
+						</>
+					) }
+					{ renderViewGroups ? (
+						<>
+							{ ! isSchemaFrozen && <Menu.Separator /> }
+							{ renderViewGroups( menuContext ) }
+						</>
+					) : null }
+					{ ! isSchemaFrozen && (
+						<>
 							<Menu.Separator />
 							<Menu.Group>
 								<Menu.Item

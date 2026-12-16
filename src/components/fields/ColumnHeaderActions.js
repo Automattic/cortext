@@ -364,7 +364,6 @@ function FieldActions( {
 								</Menu.ItemLabel>
 							</Menu.RadioItem>
 						</Menu.RadioGroup>
-						<Menu.Separator />
 					</>
 				) : null }
 				<Menu.Group>
@@ -390,6 +389,17 @@ function FieldActions( {
 							{ __( 'Calculate', 'cortext' ) }
 						</Menu.ItemLabel>
 					</Menu.Item>
+					<Menu.Item
+						prefix={ <Menu.PrefixIcon icon={ unseen } /> }
+						onClick={ () => {
+							dispatchHide();
+							closeMenu();
+						} }
+					>
+						<Menu.ItemLabel>
+							{ __( 'Hide in view', 'cortext' ) }
+						</Menu.ItemLabel>
+					</Menu.Item>
 				</Menu.Group>
 				<Menu.Separator />
 				<Menu.Group>
@@ -409,17 +419,6 @@ function FieldActions( {
 					>
 						<Menu.ItemLabel>
 							{ __( 'Move right', 'cortext' ) }
-						</Menu.ItemLabel>
-					</Menu.Item>
-					<Menu.Item
-						prefix={ <Menu.PrefixIcon icon={ unseen } /> }
-						onClick={ () => {
-							dispatchHide();
-							closeMenu();
-						} }
-					>
-						<Menu.ItemLabel>
-							{ __( 'Hide in view', 'cortext' ) }
 						</Menu.ItemLabel>
 					</Menu.Item>
 				</Menu.Group>
