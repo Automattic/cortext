@@ -42,6 +42,8 @@ final class Test_Revision_Throttle extends BaseTestCase {
 
 	protected function tearDown(): void {
 		remove_filter( 'wp_save_post_revision_post_has_changed', array( $this->throttle, 'throttle_revision' ), 10 );
+		remove_filter( 'wp_save_post_revision_post_has_changed', array( $this->throttle, 'meta_changed' ), 10 );
+		add_filter( 'wp_save_post_revision_post_has_changed', 'wp_check_revisioned_meta_fields_have_changed', 10, 3 );
 		remove_filter( 'wp_revisions_to_keep', array( $this->throttle, 'cap_revisions' ), 10 );
 		remove_filter( 'wp_insert_post_data', array( $this->throttle, 'keep_revision_start' ), 10 );
 		remove_action( '_wp_put_post_revision', array( $this->throttle, 'settle_revision' ), 20 );
@@ -354,6 +356,17 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		// The admin's own filters are as they were.
 		$this->assertSame( $admin, get_current_user_id() );
 		$this->assertFalse( has_filter( 'content_save_pre', 'wp_filter_post_kses' ) );
+	}
+
+	public function test_a_document_without_an_icon_reads_as_unchanged_since_its_latest_revision(): void {
+		$document = $this->create_document();
+		$first    = $this->save_revision( $document, 'Second draft' );
+		$this->start_revision_ago( $first, 601 );
+
+		// The icon is registered with a default, which core's check would
+		// read for the document and not for the revision.
+		$this->assertFalse( RevisionThrottle::settle( $document ) );
+		$this->assertCount( 1, wp_get_post_revisions( $document ) );
 	}
 
 	public function test_saves_outside_the_editor_keep_no_created_state(): void {

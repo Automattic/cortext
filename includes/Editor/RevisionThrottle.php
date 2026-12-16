@@ -74,6 +74,11 @@ final class RevisionThrottle {
 	private static bool $settling = false;
 
 	public function register(): void {
+		// Core's check reads a registered meta key's default when a document
+		// has no row for it, and compares that to the revision, which has no
+		// default: a document without an icon would always read as changed.
+		remove_filter( 'wp_save_post_revision_post_has_changed', 'wp_check_revisioned_meta_fields_have_changed' );
+		add_filter( 'wp_save_post_revision_post_has_changed', array( $this, 'meta_changed' ), 10, 3 );
 		add_filter( 'wp_save_post_revision_post_has_changed', array( $this, 'throttle_revision' ), 10, 3 );
 		add_filter( 'wp_revisions_to_keep', array( $this, 'cap_revisions' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( $this, 'keep_revision_start' ), 10, 1 );
@@ -218,6 +223,31 @@ final class RevisionThrottle {
 			wp_set_current_user( $user_id );
 			kses_init();
 		}
+	}
+
+	/**
+	 * Whether a revisioned meta value differs between a post and its latest
+	 * revision. As core's check, except that a key a document has no row for
+	 * counts as empty rather than as its registered default.
+	 *
+	 * @param bool    $post_has_changed Whether WordPress detected changes so far.
+	 * @param WP_Post $last_revision    The most recent prior revision.
+	 * @param WP_Post $post             The post being saved.
+	 */
+	public function meta_changed( bool $post_has_changed, WP_Post $last_revision, WP_Post $post ): bool {
+		if ( ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
+			return wp_check_revisioned_meta_fields_have_changed( $post_has_changed, $last_revision, $post );
+		}
+		if ( $post_has_changed ) {
+			return true;
+		}
+		foreach ( wp_post_revision_meta_keys( $post->post_type ) as $meta_key ) {
+			$values = metadata_exists( 'post', $post->ID, $meta_key ) ? get_post_meta( $post->ID, $meta_key, false ) : array();
+			if ( get_post_meta( $last_revision->ID, $meta_key, false ) !== $values ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
