@@ -879,7 +879,8 @@
 		}
 
 		&:has(.cortext-row-detail__property-editable-text:focus)::after,
-		&:has(.cortext-row-detail__property-trigger:focus-visible)::after {
+		&:has(.cortext-row-detail__property-trigger:focus-visible)::after,
+		&:has(.cortext-relation-edit__toggle:focus-visible)::after {
 			content: "";
 			position: absolute;
 			inset: 0 -6px;
