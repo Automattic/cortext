@@ -349,6 +349,18 @@ describe( 'useRevisionControls', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
+	it( 'reads the versions only while one is previewed, since every open document uses these controls', () => {
+		const getRevisions = jest.fn( () => [ { id: 20 } ] );
+		mockEditorStores( { coreSelect: { getRevisions } } );
+
+		const { result } = renderHook( () =>
+			useRevisionControls( { postId: 7, postType: 'page' } )
+		);
+
+		expect( getRevisions ).not.toHaveBeenCalled();
+		expect( result.current.isCurrentVersion ).toBe( false );
+	} );
+
 	it( 'blocks restoring the latest version, which matches the document', async () => {
 		mockEditorStores( {
 			editor: {
@@ -573,5 +585,23 @@ describe( 'useSettledRevisions', () => {
 		expect( invalidateResolutionForStoreSelector ).toHaveBeenCalledWith(
 			'getRevisions'
 		);
+	} );
+
+	it( 'leaves the list alone when the latest version already matched', async () => {
+		useSelect.mockImplementation( ( callback ) =>
+			callback( () => ( {
+				getEntityRecord: () => ( { modified: '2026-12-15T22:00:00' } ),
+			} ) )
+		);
+		const invalidateResolutionForStoreSelector = jest.fn();
+		useDispatch.mockReturnValue( { invalidateResolutionForStoreSelector } );
+		apiFetch.mockResolvedValue( { saved: false } );
+
+		const { result } = renderHook( () =>
+			useSettledRevisions( 'crtxt_document', 7 )
+		);
+
+		await waitFor( () => expect( result.current ).toBe( true ) );
+		expect( invalidateResolutionForStoreSelector ).not.toHaveBeenCalled();
 	} );
 } );

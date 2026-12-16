@@ -34,6 +34,8 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->install_in_memory_posts_query();
 		$this->throttle = new RevisionThrottle();
 		$this->throttle->register();
+		$this->last_editor = new DocumentLastEditor();
+		$this->last_editor->register();
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		do_action( 'rest_api_init' );
 	}
@@ -43,14 +45,18 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		remove_filter( 'wp_revisions_to_keep', array( $this->throttle, 'cap_revisions' ), 10 );
 		remove_filter( 'wp_insert_post_data', array( $this->throttle, 'keep_revision_start' ), 10 );
 		remove_action( '_wp_put_post_revision', array( $this->throttle, 'settle_revision' ), 20 );
-		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this->throttle, 'keep_created_state' ), 100 );
-		remove_action( 'rest_after_insert_' . Document::POST_TYPE, array( $this->throttle, 'keep_new_document' ), 10 );
+		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this->throttle, 'before_editor_save' ), 100 );
+		remove_action( 'rest_after_insert_' . Document::POST_TYPE, array( $this->throttle, 'keep_new_document' ), 100 );
+		remove_action( 'save_post_' . Document::POST_TYPE, array( $this->last_editor, 'record' ) );
+		remove_action( 'rest_api_init', array( $this->last_editor, 'register_rest_field' ) );
 		$this->uninstall_in_memory_posts_query();
 		wp_set_current_user( 0 );
 		parent::tearDown();
 	}
 
 	private RevisionThrottle $throttle;
+
+	private DocumentLastEditor $last_editor;
 
 	private function make_post( string $post_type ): WP_Post {
 		return new WP_Post(
@@ -285,12 +291,138 @@ final class Test_Revision_Throttle extends BaseTestCase {
 		$this->assertSame( 'Second draft', $revisions[0]->post_content );
 	}
 
+	public function test_a_document_made_in_the_app_keeps_values_written_after_it_was_inserted(): void {
+		// Relations, files and people are written on `rest_after_insert_*`,
+		// after the document exists.
+		register_post_meta(
+			Document::POST_TYPE,
+			'cortext_late_value',
+			array(
+				'single'            => true,
+				'type'              => 'string',
+				'revisions_enabled' => true,
+			)
+		);
+		$write = static fn( WP_Post $post ) => update_post_meta( $post->ID, 'cortext_late_value', 'Written late' );
+		add_action( 'rest_after_insert_' . Document::POST_TYPE, $write, 20 );
+		wp_set_current_user( $this->create_editor() );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'title', 'Notes' );
+		$request->set_param( 'status', 'private' );
+		$document = (int) rest_get_server()->dispatch( $request )->get_data()['id'];
+		remove_action( 'rest_after_insert_' . Document::POST_TYPE, $write, 20 );
+		unregister_post_meta( Document::POST_TYPE, 'cortext_late_value' );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 1, $revisions );
+		$this->assertSame( 'Written late', get_metadata( 'post', $revisions[0]->ID, 'cortext_late_value', true ) );
+	}
+
+	public function test_settling_for_someone_without_unfiltered_html_keeps_the_documents_content(): void {
+		$admin  = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => 'administrator',
+			)
+		);
+		$author = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => 'author',
+			)
+		);
+		wp_set_current_user( $admin );
+		// No quotes: the test database keeps a revision's content slashed.
+		$content  = '<iframe>Embed</iframe>';
+		$document = (int) wp_insert_post(
+			array(
+				'post_type'    => Document::POST_TYPE,
+				'post_status'  => 'private',
+				'post_title'   => 'Embed',
+				'post_content' => $content,
+			)
+		);
+		update_post_meta( $document, DocumentLastEditor::META_KEY, $author );
+
+		RevisionThrottle::settle( $document );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertSame( $content, $revisions[0]->post_content );
+		$this->assertSame( $author, (int) $revisions[0]->post_author );
+		// The admin's own filters are as they were.
+		$this->assertSame( $admin, get_current_user_id() );
+		$this->assertFalse( has_filter( 'content_save_pre', 'wp_filter_post_kses' ) );
+	}
+
 	public function test_saves_outside_the_editor_keep_no_created_state(): void {
 		$document = $this->create_document();
 
 		$this->save_revision( $document, 'Second draft' );
 
 		$this->assertCount( 1, wp_get_post_revisions( $document ) );
+	}
+
+	public function test_settling_after_ten_minutes_adds_a_revision(): void {
+		$document = $this->create_document();
+		$first    = $this->save_revision( $document, 'Second draft' );
+		$this->start_revision_ago( $first, 601 );
+		// A save the window would have skipped, had it still been open.
+		$this->throttle_off( fn() => $this->save_revision( $document, 'Third draft' ) );
+
+		$this->assertTrue( RevisionThrottle::settle( $document ) );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 2, $revisions );
+		$this->assertSame( 'Third draft', $revisions[0]->post_content );
+		$this->assertSame( $first, $revisions[1]->ID );
+	}
+
+	public function test_settling_a_document_with_no_revision_keeps_its_original_state(): void {
+		$document = $this->create_document();
+
+		RevisionThrottle::settle( $document );
+		$this->save_in_editor( $document, 'Second draft' );
+		RevisionThrottle::settle( $document );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertCount( 2, $revisions );
+		$this->assertSame( 'Second draft', $revisions[0]->post_content );
+		$this->assertSame( 'First draft', $revisions[1]->post_content );
+		$this->assertSame( '1', (string) get_post_meta( $revisions[1]->ID, RevisionThrottle::KEPT_META, true ) );
+	}
+
+	public function test_someone_elses_save_settles_the_edits_no_version_holds_yet_under_their_name(): void {
+		$document = $this->create_document();
+		$author   = get_current_user_id();
+		$this->save_in_editor( $document, 'Second draft' );
+		$this->save_in_editor( $document, 'Third draft' );
+
+		wp_set_current_user( $this->create_editor() );
+		$this->save_in_editor( $document, 'Fourth draft' );
+
+		$revisions = array_values( wp_get_post_revisions( $document ) );
+		$this->assertSame( 'Fourth draft', $revisions[0]->post_content );
+		$this->assertSame( get_current_user_id(), (int) $revisions[0]->post_author );
+		$this->assertSame( 'Third draft', $revisions[1]->post_content );
+		$this->assertSame( $author, (int) $revisions[1]->post_author );
+	}
+
+	/**
+	 * Runs a save with the throttle's decision forced to "skip", as inside the
+	 * 10 minutes, whatever the latest revision's age.
+	 *
+	 * @param callable $save The save.
+	 */
+	private function throttle_off( callable $save ): void {
+		$skip = static fn() => false;
+		add_filter( 'wp_save_post_revision_post_has_changed', $skip, PHP_INT_MAX );
+		try {
+			$save();
+		} finally {
+			remove_filter( 'wp_save_post_revision_post_has_changed', $skip, PHP_INT_MAX );
+		}
 	}
 
 	private function save_in_editor( int $document, string $content ): void {

@@ -453,14 +453,17 @@ export function useRevisionControls( {
 				? core.getEntityConfig( 'postType', postType )
 				: null;
 			const key = entityConfig?.revisionKey || 'id';
-			const latest = postId
-				? core.getRevisions(
-						'postType',
-						postType,
-						postId,
-						revisionQuery( key )
-				  )?.[ 0 ]
-				: null;
+			// Only a previewed version can be the latest one, and the list is
+			// worth fetching only then: every open document uses these controls.
+			const latest =
+				postId && editor.getCurrentRevisionId()
+					? core.getRevisions(
+							'postType',
+							postType,
+							postId,
+							revisionQuery( key )
+					  )?.[ 0 ]
+					: null;
 			return {
 				isRevisionsMode: editor.isRevisionsMode(),
 				isShowingRevisionDiff: editor.isShowingRevisionDiff(),

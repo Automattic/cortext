@@ -16,6 +16,7 @@ use Cortext\PostType\DocumentLastEditor;
 use WP_Post;
 use WP_REST_Request;
 use stdClass;
+use WP_Error;
 
 /**
  * Keeps one revision per document every 10 minutes while someone edits: saves
@@ -78,8 +79,9 @@ final class RevisionThrottle {
 		add_filter( 'wp_insert_post_data', array( $this, 'keep_revision_start' ), 10, 1 );
 		add_action( '_wp_put_post_revision', array( $this, 'settle_revision' ), 20, 2 );
 		// Late, after the write guards and validators have had their say.
-		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'keep_created_state' ), 100, 2 );
-		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( $this, 'keep_new_document' ), 10, 3 );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'before_editor_save' ), 100, 2 );
+		// After the document's relations, files and people are written.
+		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( $this, 'keep_new_document' ), 100, 3 );
 	}
 
 	/**
@@ -93,42 +95,56 @@ final class RevisionThrottle {
 	 * @param bool            $creating Whether it was just created.
 	 */
 	public function keep_new_document( WP_Post $post, WP_REST_Request $request, bool $creating ): void {
-		if ( $creating && 'auto-draft' !== $post->post_status ) {
+		if ( $creating ) {
 			wp_save_post_revision( $post->ID );
 		}
 	}
 
 	/**
-	 * Before the first edit in the editor of a document made outside the app,
-	 * by an import or the seed, keeps the state it was created with as a
-	 * version of its own. Its first version would otherwise already hold that
-	 * first edit.
+	 * Before an editor save, makes sure a version holds what the save is about
+	 * to change, when none does yet:
+	 *
+	 * - A document made outside the app, by an import or the seed, has no
+	 *   version: its original state is kept as one, so the first edit never
+	 *   overwrites it.
+	 * - When someone else saves over edits no version holds yet, those edits
+	 *   are settled first, so each person's changes stay under their name.
 	 *
 	 * Only editor saves do this, not imports, archive cascades or other bulk
 	 * writes, which would add a version to every document they touch.
 	 *
-	 * @param stdClass|\WP_Error $prepared_post Post about to be saved.
-	 * @param WP_REST_Request    $request       The save request.
-	 * @return stdClass|\WP_Error
+	 * @param stdClass|WP_Error $prepared_post Post about to be saved.
+	 * @param WP_REST_Request   $request       The save request.
+	 * @return stdClass|WP_Error
 	 */
-	public function keep_created_state( $prepared_post, WP_REST_Request $request ) {
+	public function before_editor_save( $prepared_post, WP_REST_Request $request ) {
 		$post_id = (int) $request['id'];
 		if ( is_wp_error( $prepared_post ) || $post_id < 1 || self::$suppress_depth > 0 ) {
 			return $prepared_post;
 		}
-		$post          = get_post( $post_id );
-		$has_revisions = (bool) wp_get_post_revisions(
+		$latest = self::latest_revision( $post_id );
+		if ( ! $latest || get_current_user_id() !== (int) $latest->post_author ) {
+			self::settle( $post_id );
+		}
+		return $prepared_post;
+	}
+
+	/**
+	 * The latest revision of a document, if it has any.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	private static function latest_revision( int $post_id ): ?WP_Post {
+		$revisions = wp_get_post_revisions(
 			$post_id,
 			array(
-				'fields'         => 'ids',
-				'posts_per_page' => 1,
+				'posts_per_page'         => 1,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
 			)
 		);
-		if ( ! $post || 'auto-draft' === $post->post_status || $has_revisions ) {
-			return $prepared_post;
-		}
-		self::with_bypass( static fn() => wp_save_post_revision( $post_id ) );
-		return $prepared_post;
+		$latest    = reset( $revisions );
+		return $latest instanceof WP_Post ? $latest : null;
 	}
 
 	/**
@@ -172,22 +188,35 @@ final class RevisionThrottle {
 	/**
 	 * Brings the latest revision of a document up to date with it: replaces
 	 * that revision when it still takes in edits, or saves a new one. Costs a
-	 * revision save only when the document changed since.
+	 * revision save only when the document changed since. A document with no
+	 * revision yet, made outside the app, gets its original state kept.
+	 *
+	 * The revision is credited to who last edited the document, which may be
+	 * someone else than who asked. Its content is the document's, already
+	 * filtered when saved, so it isn't filtered again for that person.
 	 *
 	 * @param int $post_id Document ID.
 	 * @return bool Whether a revision was saved.
 	 */
 	public static function settle( int $post_id ): bool {
-		// The revision is credited to who last edited the document, which
-		// may be someone else than who opened History.
+		$post = get_post( $post_id );
+		if ( ! $post ) {
+			return false;
+		}
+		$save    = self::latest_revision( $post_id )
+			? static fn() => wp_save_post_revision( $post_id )
+			: static fn() => self::with_bypass( static fn() => wp_save_post_revision( $post_id ) );
 		$user_id = get_current_user_id();
-		wp_set_current_user( self::last_editor( $post_id ) );
+		$editor  = DocumentLastEditor::user_id( $post );
+		wp_set_current_user( get_userdata( $editor ) ? $editor : $user_id );
+		kses_remove_filters();
 		self::$settling = true;
 		try {
-			return (bool) wp_save_post_revision( $post_id );
+			return (bool) $save();
 		} finally {
 			self::$settling = false;
 			wp_set_current_user( $user_id );
+			kses_init();
 		}
 	}
 
@@ -221,7 +250,7 @@ final class RevisionThrottle {
 		if (
 			false === $started ||
 			( time() - $started ) >= self::MIN_INTERVAL_SECONDS ||
-			self::last_editor( $post->ID ) !== (int) $last_revision->post_author ||
+			DocumentLastEditor::user_id( $post ) !== (int) $last_revision->post_author ||
 			get_post_meta( $last_revision->ID, self::KEPT_META, true )
 		) {
 			return true;
@@ -231,16 +260,6 @@ final class RevisionThrottle {
 		}
 		self::$replacing[ $post->ID ] = $last_revision;
 		return true;
-	}
-
-	/**
-	 * Who last edited a document.
-	 *
-	 * @param int $post_id Document ID.
-	 */
-	private static function last_editor( int $post_id ): int {
-		$editor = (int) get_post_meta( $post_id, DocumentLastEditor::META_KEY, true );
-		return $editor > 0 ? $editor : get_current_user_id();
 	}
 
 	/**
