@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -13,6 +13,7 @@ const {
 	installShellProtocol,
 	loadShellPage,
 	registerShellScheme,
+	renderShellPage,
 } = require( '../lib/shell-protocol' );
 
 test( 'registers only the required shell scheme privileges', () => {
@@ -66,7 +67,7 @@ test( 'serves only the loading and error pages with the shell CSP', async () => 
 			assert.equal( await response.text(), expected );
 			assert.equal(
 				response.headers.get( 'content-security-policy' ),
-				"default-src 'none'; style-src 'unsafe-inline'"
+				"default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 			);
 			assert.equal(
 				response.headers.get( 'x-content-type-options' ),
@@ -84,6 +85,78 @@ test( 'serves only the loading and error pages with the shell CSP', async () => 
 		}
 	} finally {
 		rmSync( tempRoot, { recursive: true, force: true } );
+	}
+} );
+
+test( 'fills a page with this launch’s values, escaped', async () => {
+	const tempRoot = mkdtempSync(
+		path.join( os.tmpdir(), 'cortext-shell-protocol-' )
+	);
+	const loadingPage = path.join( tempRoot, 'loading.html' );
+	const errorPage = path.join( tempRoot, 'error.html' );
+	writeFileSync( loadingPage, '<p style="color: {{text}}">{{status}}</p>' );
+	writeFileSync( errorPage, '<p>{{status}}</p>' );
+	let handler;
+	let status = 'Setting up';
+
+	try {
+		installShellProtocol(
+			{
+				protocol: {
+					handle( scheme, installedHandler ) {
+						handler = installedHandler;
+					},
+				},
+			},
+			{
+				loadingPage,
+				errorPage,
+				pageValues: () => ( { status, text: '#fff' } ),
+			}
+		);
+
+		let response = await handler( { url: LOADING_URL } );
+		assert.equal(
+			await response.text(),
+			'<p style="color: #fff">Setting up</p>'
+		);
+
+		status = 'Updating';
+		response = await handler( { url: ERROR_URL } );
+		assert.equal( await response.text(), '<p>Updating</p>' );
+	} finally {
+		rmSync( tempRoot, { recursive: true, force: true } );
+	}
+} );
+
+test( 'escapes values and empties slots it has no value for', () => {
+	assert.equal(
+		renderShellPage( '<p>{{status}}</p><p>{{note}}</p>', {
+			status: '<b>"Tom" & Jerry\'s</b>',
+		} ),
+		'<p>&lt;b&gt;&quot;Tom&quot; &amp; Jerry&#39;s&lt;/b&gt;</p><p></p>'
+	);
+} );
+
+test( 'fills every slot of the real loading and error pages', () => {
+	const { launchMessage, shellColors } = require( '../lib/shell-appearance' );
+	const values = {
+		colorScheme: 'light',
+		...shellColors( undefined, 'light' ),
+		...launchMessage( 'setup' ),
+		icon: 'data:image/png;base64,AAAA',
+	};
+
+	for ( const page of [ 'loading.html', 'error.html' ] ) {
+		const html = renderShellPage(
+			readFileSync(
+				path.join( import.meta.dirname, '..', page ),
+				'utf8'
+			),
+			values
+		);
+		assert.doesNotMatch( html, /\{\{/, page );
+		assert.match( html, /background: #ffffff;/, page );
 	}
 } );
 

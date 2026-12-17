@@ -63,6 +63,7 @@ function loadMain(
 			BrowserWindow,
 			dialog: { showErrorBox },
 			Menu,
+			nativeTheme: { shouldUseDarkColors: false },
 			protocol: {
 				registerSchemesAsPrivileged: () => {},
 			},
@@ -108,6 +109,7 @@ function loadMain(
 		},
 		'./lib/site-refresh': {
 			ensureSiteFromSnapshot,
+			pendingSiteWork: () => null,
 			refreshSiteIfOutdated,
 			recoverInterruptedSwap: () => {},
 		},
