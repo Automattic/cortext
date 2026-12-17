@@ -191,7 +191,7 @@ final class SiteAppearance {
 		// heavier for readers than for its writer.
 		wp_add_inline_style(
 			'cortext-frontend',
-			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
+			'.cortext-cell-link{color:var(--cortext-accent-text)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
 		);
 	}
 

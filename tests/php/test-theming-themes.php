@@ -398,6 +398,10 @@ final class Test_Theming_Themes extends BaseTestCase {
 				'gray-700'        => array( $tokens['gray-700'], $tokens['canvas-surface'], 4.5 ),
 				'gray-600'        => array( $tokens['gray-600'], $tokens['canvas-surface'], 3.0 ),
 				'accent'          => array( $tokens['accent'], $tokens['canvas-surface'], 3.0 ),
+				// The accent where it's text, as links, and text selected.
+				'accent text'     => array( $tokens['accent-text'], $tokens['canvas-surface'], 4.5 ),
+				'selected text'   => array( $tokens['text-strong'], Color::over( $tokens['text-selection'], $tokens['canvas-surface'] ), 4.5 ),
+				'code in accent'  => array( $tokens['code-accent-text'], Color::over( Color::rgba( $tokens['accent'], 0.12 ), $tokens['canvas-surface'] ), 4.5 ),
 				'on-accent'       => array( $tokens['accent-contrast'], $tokens['accent'], 4.5 ),
 				'on-primary'      => array( $tokens['button-primary-text'], $tokens['button-primary-surface'], 4.5 ),
 				'sidebar'         => array( $sidebar['text-muted'], $sidebar['sidebar-surface'], 4.5 ),
@@ -502,6 +506,35 @@ final class Test_Theming_Themes extends BaseTestCase {
 		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gone' ) );
 		$this->assertSame( 'cortext', Themes::user_appearance( $user_id )['style'] );
 		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
+	}
+
+	public function test_styles_that_link_in_the_accent_draw_details_in_it(): void {
+		$css = Themes::css();
+
+		// One rule per detail, scoped to the two styles and no other.
+		$details = array(
+			':not(pre)>code:not(.dataviews-wrapper *)' => '{background:color-mix(in srgb,var(--cortext-accent) 12%,transparent);color:var(--cortext-code-accent-text)}',
+			':is(ul,ol).wp-block-list>li::marker'      => '{color:var(--cortext-accent-text)}',
+		);
+		foreach ( $details as $selector => $declarations ) {
+			$rule = ':root[data-cortext-style="cortext"] .editor-styles-wrapper ' . $selector . ',:root[data-cortext-style="console"] .editor-styles-wrapper ' . $selector . $declarations;
+			$this->assertStringContainsString( $rule, $css );
+		}
+		$this->assertStringContainsString( '.wp-block-separator:not([class*="is-style-"]){border-top-color:var(--cortext-accent)}', $css );
+		$this->assertDoesNotMatchRegularExpression( '/data-cortext-style="gazette"\] \.editor-styles-wrapper [^{]*\{[^}]*cortext-code-accent-text/', $css );
+		// Published pages in a style that draws them.
+		$this->assertStringContainsString( '.cortext-public-page__body :is(ul,ol).wp-block-list>li::marker{color:var(--cortext-accent-text)}', Themes::visitor_css( 'console', 'console-light', 'console-dark' ) );
+	}
+
+	public function test_the_accent_as_text_reads_where_the_accent_alone_falls_short(): void {
+		$solarized = Themes::palettes()['solarized-light']['tokens'];
+		$cortext   = Themes::palettes()['cortext-light']['tokens'];
+
+		// Solarized's blue reads at 3.4:1, so its links take some of the ink.
+		$this->assertNotSame( $solarized['accent'], $solarized['accent-text'] );
+		$this->assertGreaterThanOrEqual( 4.5, Color::contrast( $solarized['accent-text'], $solarized['canvas-surface'] ) );
+		// Cortext's already reads and stays as it is.
+		$this->assertSame( $cortext['accent'], $cortext['accent-text'] );
 	}
 
 	public function test_document_styles_draw_blocks_their_own_way(): void {

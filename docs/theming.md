@@ -153,7 +153,9 @@ buttons. `Themes::block_css()` turns each style's choices into rules under
 `.cortext-public-page__body` on published pages; styles that make the
 same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
-block's own color and typography settings win over both.
+block's own color and typography settings win over both. Styles that
+write their links in the accent, Cortext and Console, draw inline code,
+list markers and separators in it too (`accent-details`).
 
 A style can also set the document as print does, without the author
 asking: `opening` gives the document's first paragraph a drop cap
@@ -403,9 +405,10 @@ surface, and a family with one of each pairs them. Palette names are
 names, not translated. `palettes/cortext.json` is the default, and the
 filter below never sees it. A PHPUnit test checks the contrast of every
 palette and every variant: text and muted text at 4.5:1 on the surface
-and the sidebar, the accent at 3:1, the text on the accent and on primary
-buttons at 4.5:1, and the red and its hover at 4.5:1 on the surface and
-the sidebar.
+and the sidebar, the accent at 3:1, the accent as text, on the surface
+and on inline code's tint, at 4.5:1, the strong ink on the selection tint at 4.5:1,
+the text on the accent and on primary buttons at 4.5:1, and the red and its
+hover at 4.5:1 on the surface and the sidebar.
 
 ```json
 {
@@ -466,6 +469,9 @@ these tokens rather than a gray of its own:
   `--cortext-surface-selected` laid on the surface for table rows.
 - Keyboard focus: `outline: var(--cortext-focus-ring)`, or a ring of
   `--cortext-focus-width` in the accent where an outline would be clipped.
+- Selected text turns to the strong ink on `--cortext-text-selection`, a
+  tint of the accent lighter where the ink would stop reading on it; the
+  caret and native controls, such as checkboxes, take the accent.
 - Short transitions (hover, highlight, a control appearing) take
   `--cortext-transition-fast`.
 
@@ -497,7 +503,9 @@ conventions:
 - The link color of collection cells on published pages that keep the
   site's theme, where the theme decides it.
 
-If you add a new piece of Cortext UI, default to `--cortext-accent`. Only
+If you add a new piece of Cortext UI, default to `--cortext-accent`, and to
+`--cortext-accent-text` where it's text: the accent pulled toward the ink
+until it reads at 4.5:1, as the accent alone only promises 3:1. Only
 fall back to `--wp-admin-theme-color` when the surface is genuinely
 editor-owned or needs to track the editor's chrome.
 
