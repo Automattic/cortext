@@ -139,7 +139,7 @@ jest.mock( '../../../src/templates', () => ( {
 	sortMenuTemplates: jest.requireActual(
 		'../../../src/templates/menuTemplates'
 	).sortMenuTemplates,
-	useReorderTemplates: () => mockReorderTemplates,
+	reorderTemplates: ( ...args ) => mockReorderTemplates( ...args ),
 	useTemplates: jest.fn(),
 } ) );
 

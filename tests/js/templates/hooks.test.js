@@ -23,7 +23,6 @@ import { useDispatch } from '@wordpress/data';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
 import {
 	useInstantiateTemplate,
-	useReorderTemplates,
 	useTemplates,
 } from '../../../src/templates/hooks';
 
@@ -136,31 +135,6 @@ describe( 'useInstantiateTemplate', () => {
 		} );
 		expect( invalidateResolution ).toHaveBeenCalledTimes(
 			afterDocumentTrash.length
-		);
-	} );
-} );
-
-describe( 'useReorderTemplates', () => {
-	it( 'saves only the templates whose place changed', async () => {
-		const saveEntityRecord = jest.fn().mockResolvedValue( {} );
-		useDispatch.mockReturnValue( { saveEntityRecord } );
-
-		const { result } = renderHook( () => useReorderTemplates() );
-
-		await act( async () => {
-			await result.current( [
-				{ id: 3, menu_order: 0 },
-				{ id: 1, menu_order: 0 },
-				{ id: 2, menu_order: 2 },
-			] );
-		} );
-
-		expect( saveEntityRecord ).toHaveBeenCalledTimes( 1 );
-		expect( saveEntityRecord ).toHaveBeenCalledWith(
-			'postType',
-			'crtxt_template',
-			{ id: 1, menu_order: 1 },
-			{ throwOnError: true }
 		);
 	} );
 } );

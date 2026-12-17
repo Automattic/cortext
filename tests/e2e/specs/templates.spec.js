@@ -553,6 +553,21 @@ test.describe( 'Templates', () => {
 					.map( ( title ) => `Create from “${ title }”` )
 			);
 
+			const editDates = async () =>
+				Object.fromEntries(
+					(
+						await requestUtils.rest( {
+							path: '/wp/v2/crtxt_templates',
+							params: {
+								include: fixture.templateIds.join( ',' ),
+								status: 'private,draft,publish',
+								context: 'edit',
+							},
+						} )
+					).map( ( record ) => [ record.id, record.modified_gmt ] )
+				);
+			const datesBefore = await editDates();
+
 			// Drag Alpha, last, above Gamma, first.
 			const alpha = page
 				.locator( '.cortext-sortable-template' )
@@ -649,6 +664,9 @@ test.describe( 'Templates', () => {
 			await expect
 				.poll( storedOrder )
 				.toEqual( { [ betaId ]: 0, [ alphaId ]: 1, [ gammaId ]: 2 } );
+
+			// Moving templates isn't editing them.
+			expect( await editDates() ).toEqual( datesBefore );
 		} finally {
 			for ( const id of fixture.templateIds ) {
 				await deleteIfCreated(

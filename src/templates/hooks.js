@@ -5,6 +5,7 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import {
 	instantiateTemplate,
+	templatesQuery,
 	TEMPLATE_META_COLLECTION_ID,
 	TEMPLATE_META_FIELD_VALUES,
 	TEMPLATE_META_KIND,
@@ -17,17 +18,6 @@ import {
 import { traitLabel } from '../documents/traits';
 
 const EMPTY = [];
-
-// What menus, lists and counts read. The body stays out: opening a template
-// loads it in full.
-const LIST_FIELDS = [
-	'id',
-	'title',
-	'meta',
-	'modified_gmt',
-	'cortext_is_default',
-	'menu_order',
-];
 
 function toTemplate( record ) {
 	const meta = record.meta ?? {};
@@ -56,17 +46,7 @@ function toTemplate( record ) {
  */
 export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 	const query = useMemo(
-		// No `context` here: core-data already asks for `edit`, and leaving it
-		// out stores the list with the records the editor opens.
-		() => ( {
-			status: [ 'private', 'draft', 'publish' ],
-			per_page: -1,
-			orderby: 'menu_order',
-			order: 'asc',
-			_fields: LIST_FIELDS,
-			...( kind ? { cortext_kind: kind } : {} ),
-			...( collectionId ? { cortext_collection: collectionId } : {} ),
-		} ),
+		() => templatesQuery( kind, collectionId ),
 		[ kind, collectionId ]
 	);
 	const { records, hasResolved } = useEntityRecords(
@@ -99,36 +79,6 @@ export function useInstantiateTemplate() {
 			return created;
 		},
 		[ invalidateResolution ]
-	);
-}
-
-/**
- * Saves a new order for the New menus. Only templates whose place changed are
- * saved.
- *
- * @return {Function} Called with the templates in their new order.
- */
-export function useReorderTemplates() {
-	const { saveEntityRecord } = useDispatch( 'core' );
-	return useCallback(
-		( ordered ) =>
-			Promise.all(
-				ordered
-					.map( ( template, index ) => ( { template, index } ) )
-					.filter(
-						( { template, index } ) =>
-							( template.menu_order ?? 0 ) !== index
-					)
-					.map( ( { template, index } ) =>
-						saveEntityRecord(
-							'postType',
-							TEMPLATE_POST_TYPE,
-							{ id: template.id, menu_order: index },
-							{ throwOnError: true }
-						)
-					)
-			),
-		[ saveEntityRecord ]
 	);
 }
 

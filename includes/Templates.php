@@ -192,6 +192,68 @@ final class Templates {
 	}
 
 	/**
+	 * Saves the order of the New menus: each template's `menu_order` becomes
+	 * its place in `$ids`. Moving a template isn't editing it, so its edit
+	 * date stays.
+	 *
+	 * @param int[] $ids Template ids in their new order.
+	 * @return array<int, int>|WP_Error Each template's place, by id.
+	 */
+	public function reorder( array $ids ) {
+		$ids   = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		$posts = array();
+		foreach ( $ids as $id ) {
+			$post = $this->get_template_post( $id );
+			if ( $post instanceof WP_Error ) {
+				return $post;
+			}
+			if ( ! current_user_can( 'edit_post', $id ) ) {
+				return new WP_Error(
+					'cortext_template_forbidden',
+					__( "You can't change the order of these templates.", 'cortext' ),
+					array( 'status' => 403 )
+				);
+			}
+			$posts[] = $post;
+		}
+
+		// Runs before anything that stores the post, so the old dates are
+		// what gets saved.
+		$keep_dates = static function ( array $data, array $postarr ) use ( $ids ): array {
+			$id = (int) ( $postarr['ID'] ?? 0 );
+			if ( in_array( $id, $ids, true ) ) {
+				$post                      = get_post( $id );
+				$data['post_modified']     = $post->post_modified;
+				$data['post_modified_gmt'] = $post->post_modified_gmt;
+			}
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $keep_dates, 1, 2 );
+
+		$order = array();
+		foreach ( $posts as $index => $post ) {
+			$order[ (int) $post->ID ] = $index;
+			if ( (int) $post->menu_order === $index ) {
+				continue;
+			}
+			$saved = wp_update_post(
+				array(
+					'ID'         => (int) $post->ID,
+					'menu_order' => $index,
+				),
+				true
+			);
+			if ( $saved instanceof WP_Error ) {
+				remove_filter( 'wp_insert_post_data', $keep_dates, 1 );
+				return $saved;
+			}
+		}
+
+		remove_filter( 'wp_insert_post_data', $keep_dates, 1 );
+		return $order;
+	}
+
+	/**
 	 * Copies a template's title, content and defaults into a new template.
 	 * Defaults for properties the collection no longer has are left out.
 	 *

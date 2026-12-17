@@ -908,15 +908,37 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertTrue( $response->get_data()[ TemplatePostType::IS_DEFAULT_REST_FIELD ] );
 	}
 
-	public function test_wp_v2_saves_the_menu_order(): void {
+	public function test_reorder_saves_the_menu_order_and_keeps_the_edit_date(): void {
+		$user_id = $this->create_user( 'administrator' );
+		$first   = $this->create_template_as( $user_id, 'Project brief' );
+		$second  = $this->create_template_as( $user_id, 'Decision record' );
+		$this->set_modified( $first, '2020-01-01 00:00:00' );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $second, $first ) ) );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $second ) );
+		$this->assertSame( 1, (int) get_post_field( 'menu_order', $first ) );
+		$this->assertSame( '2020-01-01 00:00:00', get_post_field( 'post_modified', $first ) );
+	}
+
+	public function test_reorder_refuses_what_isnt_a_template(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $collection_id ) ) );
+
+		$this->assertSame( 404, $response->get_status() );
+	}
+
+	public function test_reorder_needs_rights_to_edit_each_template(): void {
 		$template_id = $this->create_template_as( $this->create_user( 'administrator' ), 'Project brief' );
+		wp_set_current_user( $this->create_user( 'author' ) );
 
-		$saved = $this->request( 'POST', '/wp/v2/crtxt_templates/' . $template_id, array( 'menu_order' => 3 ) );
-		$this->assertSame( 200, $saved->get_status(), wp_json_encode( $saved->get_data() ) );
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $template_id ) ) );
 
-		$read = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) );
-		$this->assertSame( 3, $read->get_data()['menu_order'] );
-		$this->assertSame( 3, get_post_field( 'menu_order', $template_id ) );
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $template_id ) );
 	}
 
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {
@@ -1046,6 +1068,17 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
 		return $field_id;
+	}
+
+	private function set_modified( int $id, string $date ): void {
+		$force = static function ( array $data ) use ( $date ): array {
+			$data['post_modified']     = $date;
+			$data['post_modified_gmt'] = $date;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $force, 1 );
+		wp_update_post( array( 'ID' => $id ) );
+		remove_filter( 'wp_insert_post_data', $force, 1 );
 	}
 
 	private function create_template_as( int $user_id, string $title ): int {

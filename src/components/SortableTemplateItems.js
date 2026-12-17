@@ -14,11 +14,11 @@ import {
 	verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { Button } from '@wordpress/components';
-import { useMemo, useState } from '@wordpress/element';
+import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { dragHandle } from '@wordpress/icons';
 
-import { useReorderTemplates } from '../templates';
+import { reorderTemplates } from '../templates';
 
 import './SortableTemplateItems.scss';
 
@@ -84,9 +84,9 @@ export default function SortableTemplateItems( {
 	renderItem,
 	onError,
 } ) {
-	const reorderTemplates = useReorderTemplates();
-	// The order being saved, so the list doesn't jump back meanwhile.
+	// The order being saved shows until the reloaded templates bring it.
 	const [ pendingIds, setPendingIds ] = useState( null );
+	useEffect( () => setPendingIds( null ), [ templates ] );
 	const items = useMemo( () => {
 		if ( ! pendingIds ) {
 			return templates;
@@ -114,13 +114,10 @@ export default function SortableTemplateItems( {
 			ids.indexOf( over.id )
 		);
 		setPendingIds( next.map( ( template ) => template.id ) );
-		reorderTemplates( next )
-			.catch( () =>
-				onError(
-					__( "Couldn't save the templates' order.", 'cortext' )
-				)
-			)
-			.finally( () => setPendingIds( null ) );
+		reorderTemplates( next ).catch( () => {
+			setPendingIds( null );
+			onError( __( "Couldn't save the templates' order.", 'cortext' ) );
+		} );
 	};
 
 	return (

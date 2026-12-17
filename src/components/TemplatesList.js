@@ -29,9 +29,9 @@ import {
 	TEMPLATE_KIND_ROW,
 	deleteTemplate,
 	duplicateTemplate,
+	reorderTemplates,
 	setTemplateDefault,
 	sortMenuTemplates,
-	useReorderTemplates,
 	useTemplates,
 } from '../templates';
 
@@ -146,8 +146,9 @@ export default function TemplatesList( {
 	const defaultTemplate = templates.find(
 		( template ) => template.is_default
 	);
-	// The templates in the order the New menus list them. While a drop saves,
-	// the list shows the order it asked for.
+	// The templates in the order the New menus list them. After a drop, the
+	// list shows the order it asked for until the reloaded templates bring it;
+	// if saving fails, the drag puts the old order back.
 	const [ pendingOrder, setPendingOrder ] = useState( null );
 	const isSavingOrderRef = useRef( false );
 	const ordered = useMemo(
@@ -159,19 +160,14 @@ export default function TemplatesList( {
 			setPendingOrder( null );
 		}
 	}, [ templates ] );
-	const reorderTemplates = useReorderTemplates();
-	const saveOrder = useCallback(
-		async ( next ) => {
-			isSavingOrderRef.current = true;
-			try {
-				await reorderTemplates( next );
-			} finally {
-				isSavingOrderRef.current = false;
-				setPendingOrder( null );
-			}
-		},
-		[ reorderTemplates ]
-	);
+	const saveOrder = useCallback( async ( next ) => {
+		isSavingOrderRef.current = true;
+		try {
+			await reorderTemplates( next );
+		} finally {
+			isSavingOrderRef.current = false;
+		}
+	}, [] );
 	const wrapperRef = useRef( null );
 	const { fields } = useCollectionFields( isRow ? collectionId : null );
 	const [ actionError, setError ] = useState( null );

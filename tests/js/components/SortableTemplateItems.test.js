@@ -14,7 +14,7 @@ jest.mock( '@dnd-kit/core', () => ( {
 const mockReorderTemplates = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
-	useReorderTemplates: () => mockReorderTemplates,
+	reorderTemplates: ( ...args ) => mockReorderTemplates( ...args ),
 } ) );
 
 import SortableTemplateItems from '../../../src/components/SortableTemplateItems';
