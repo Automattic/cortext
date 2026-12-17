@@ -1,8 +1,8 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/shadows" as shadow;
 
-// Like a board card's, the handle sits at the start of the item and shows on
-// hover or focus. The items make room for it, so they read as one group.
+// Like a property in the row detail, the handle shows on hover or focus in
+// the margin before the item's icon, so the items keep the menu's alignment.
 .cortext-sortable-template {
 	position: relative;
 
@@ -14,22 +14,16 @@
 	}
 }
 
-// The interfaces set menu item padding under `:root[data-cortext-interface]`,
-// so the room for the handle needs that scope too.
-:root[data-cortext-interface]
-.cortext-sortable-template
-.components-menu-item__button.components-button {
-	padding-inline-start: $grid-unit-30;
-}
-
+// The margin is the menu group's padding plus the item's, 12px in all.
 .cortext-sortable-template__handle.components-button {
 	position: absolute;
 	inset-block-start: 50%;
-	inset-inline-start: $grid-unit-05;
-	width: $grid-unit-20;
-	min-width: $grid-unit-20;
+	inset-inline-start: -$grid-unit-05;
+	width: $grid-unit-15;
+	min-width: $grid-unit-15;
 	height: $grid-unit-30;
 	padding: 0;
+	justify-content: center;
 	transform: translateY(-50%);
 	color: var(--cortext-gray-700);
 	cursor: grab;
@@ -37,6 +31,10 @@
 	transition: opacity 120ms ease;
 	// Touch drags start on the handle, so a swipe on the rest still scrolls.
 	touch-action: none;
+
+	svg {
+		flex: none;
+	}
 
 	// Without hover the handle has to show on its own.
 	@media (hover: none) {

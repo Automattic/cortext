@@ -201,6 +201,7 @@ export default function DataViewNewRowButton( {
 		<MenuItem
 			key={ template.id }
 			icon={ page }
+			iconPosition="left"
 			onClick={ () => {
 				createRow( template );
 				onClose();
@@ -247,6 +248,7 @@ export default function DataViewNewRowButton( {
 					<MenuGroup>
 						<MenuItem
 							icon={ plus }
+							iconPosition="left"
 							onClick={ () => {
 								createRow();
 								onClose();
@@ -268,6 +270,7 @@ export default function DataViewNewRowButton( {
 					<MenuGroup>
 						<MenuItem
 							icon={ layout }
+							iconPosition="left"
 							onClick={ () => {
 								createRowTemplate();
 								onClose();
@@ -277,6 +280,7 @@ export default function DataViewNewRowButton( {
 						</MenuItem>
 						<MenuItem
 							icon={ cog }
+							iconPosition="left"
 							onClick={ () => {
 								setIsManagingTemplates( true );
 								onClose();
