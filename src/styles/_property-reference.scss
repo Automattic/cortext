@@ -1,6 +1,5 @@
 // What an inline property reference shows, in the editor and on the public
 // page: values drawn like the properties panel, sized to the text around them.
-@use "@wordpress/base-styles/colors" as *;
 
 // Option palette names, quoted so they read as names rather than colors.
 $option-colors: "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red";

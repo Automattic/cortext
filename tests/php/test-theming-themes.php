@@ -253,8 +253,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		foreach ( $palettes as $id => $palette ) {
 			$keys = array_keys( $palette['tokens'] );
 			$this->assertSame( array(), array_values( array_diff( $expected, $keys ) ), "$id misses tokens." );
-			// Only the components accent is optional; Cortext's palettes skip it.
-			$this->assertSame( array(), array_values( array_diff( $keys, $expected, array( 'components-accent' ) ) ), "$id adds unknown tokens." );
+			$this->assertSame( array(), array_values( array_diff( $keys, $expected ) ), "$id adds unknown tokens." );
 		}
 	}
 

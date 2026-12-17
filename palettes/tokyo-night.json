@@ -80,7 +80,6 @@
 			"versions": {
 				"storm": {
 					"label": "Storm",
-					"official": true,
 					"colors": {
 						"surface": "#24283b",
 						"sidebar": "#1f2335",

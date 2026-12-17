@@ -22,7 +22,7 @@
 	gap: $grid-unit-05;
 	min-height: 28px;
 	padding-inline: var(--cortext-row-detail-field-inset);
-	color: var(--cortext-row-detail-text, #1e1e1e);
+	color: var(--cortext-row-detail-text);
 	font-size: 13px;
 	font-weight: 600;
 }
@@ -49,11 +49,11 @@
 	// Keep the chevron muted so the collection reads first.
 	> svg {
 		flex: 0 0 auto;
-		fill: var(--cortext-row-detail-muted, #757575);
+		fill: var(--cortext-row-detail-muted);
 	}
 
 	&:is(:hover:not(:disabled), :focus-visible) {
-		background: var(--cortext-row-detail-hover-surface, #f7f6f3);
+		background: var(--cortext-row-detail-hover-surface);
 		color: inherit;
 	}
 }
@@ -67,7 +67,7 @@
 
 .cortext-property-group__source {
 	flex-shrink: 0;
-	color: var(--cortext-row-detail-muted, #757575);
+	color: var(--cortext-row-detail-muted);
 	font-size: 12px;
 	font-style: italic;
 	font-weight: 400;
@@ -77,8 +77,8 @@
 .cortext-property-group__count {
 	padding: 1px 6px;
 	border-radius: 8px;
-	background: var(--cortext-row-detail-pressed-surface, #ebeae6);
-	color: var(--cortext-row-detail-muted, #757575);
+	background: var(--cortext-row-detail-pressed-surface);
+	color: var(--cortext-row-detail-muted);
 	font-size: 11px;
 	font-weight: 400;
 }
@@ -90,7 +90,7 @@
 }
 
 .cortext-property-group__menu.components-button.has-icon.is-small {
-	color: var(--cortext-row-detail-muted, #757575);
+	color: var(--cortext-row-detail-muted);
 	opacity: 0;
 
 	&[aria-expanded="true"],

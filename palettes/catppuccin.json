@@ -164,7 +164,6 @@
 			"versions": {
 				"frappe": {
 					"label": "Frappé",
-					"official": true,
 					"colors": {
 						"surface": "#303446",
 						"sidebar": "#292c3c",
@@ -178,7 +177,6 @@
 				},
 				"macchiato": {
 					"label": "Macchiato",
-					"official": true,
 					"colors": {
 						"surface": "#24273a",
 						"sidebar": "#1e2030",

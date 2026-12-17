@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // Hide wp-admin chrome on the Cortext screen. The React shell is
@@ -425,16 +424,16 @@ body:has(.cortext-canvas__identity-actions:hover) .cortext-canvas__identity-acti
 .cortext-canvas__identity-actions .cortext-canvas__identity-action.components-button {
 	background: transparent;
 	box-shadow: none;
-	color: var(--cortext-button-text, #1e1e1e);
+	color: var(--cortext-button-text);
 }
 
 .cortext-canvas__identity-actions .cortext-canvas__identity-action.components-button:not(.is-primary):hover:not(:disabled),
 .cortext-canvas__identity-actions .cortext-canvas__identity-action.components-button:not(.is-primary):focus:not(:disabled),
 .cortext-canvas__identity-actions .cortext-canvas__identity-action.components-button:not(.is-primary):focus-visible {
-	background: var(--cortext-button-hover-surface, rgba(0, 0, 0, 0.06));
-	background-color: var(--cortext-button-hover-surface, rgba(0, 0, 0, 0.06));
+	background: var(--cortext-button-hover-surface);
+	background-color: var(--cortext-button-hover-surface);
 	box-shadow: none;
-	color: var(--cortext-button-text, #1e1e1e);
+	color: var(--cortext-button-text);
 }
 /* stylelint-enable no-descending-specificity */
 

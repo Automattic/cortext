@@ -1277,7 +1277,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled) {
-			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			background: var(--cortext-state-hover);
 			color: var(--cortext-text-strong);
 		}
 	}
@@ -1345,7 +1345,7 @@ tr:has(.cortext-title-cell--is-opening)
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled),
 		&.is-pressed {
-			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			background: var(--cortext-state-hover);
 			color: var(--cortext-text-strong);
 		}
 	}
@@ -1380,7 +1380,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 	&:hover:not(:disabled, [aria-disabled="true"]),
 	&:focus-visible {
-		background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+		background: var(--cortext-state-hover);
 		color: var(--cortext-text-strong);
 	}
 
@@ -1455,7 +1455,7 @@ tr:has(.cortext-title-cell--is-opening)
 		inset: 0;
 		z-index: 1;
 		overflow: hidden;
-		background: var(--cortext-canvas-surface, #fff);
+		background: var(--cortext-canvas-surface);
 		pointer-events: none;
 	}
 
