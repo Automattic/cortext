@@ -514,6 +514,7 @@ final class Themes {
 					'code-style'       => 'tint',
 					'list-marker'      => 'disc',
 					'separator-style'  => 'line',
+					'accent-details'   => 'on',
 					'table-style'      => 'rules',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -553,6 +554,7 @@ final class Themes {
 					'code-style'       => 'outline',
 					'list-marker'      => 'bullet',
 					'separator-style'  => 'line',
+					'accent-details'   => 'off',
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -588,6 +590,7 @@ final class Themes {
 					'code-style'       => 'tint',
 					'list-marker'      => 'dash',
 					'separator-style'  => 'short',
+					'accent-details'   => 'off',
 					'table-style'      => 'rules',
 					'caption-style'    => 'italic',
 					'dropcap-style'    => 'display',
@@ -623,6 +626,7 @@ final class Themes {
 					'code-style'       => 'tint',
 					'list-marker'      => 'disc',
 					'separator-style'  => 'line',
+					'accent-details'   => 'off',
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -658,6 +662,7 @@ final class Themes {
 					'code-style'       => 'outline',
 					'list-marker'      => 'display',
 					'separator-style'  => 'wavy',
+					'accent-details'   => 'off',
 					'table-style'      => 'grid',
 					'caption-style'    => 'display',
 					'dropcap-style'    => 'plain',
@@ -693,6 +698,7 @@ final class Themes {
 					'code-style'       => 'outline',
 					'list-marker'      => 'dash',
 					'separator-style'  => 'dashed',
+					'accent-details'   => 'on',
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -728,6 +734,7 @@ final class Themes {
 					'code-style'       => 'plain',
 					'list-marker'      => 'disc',
 					'separator-style'  => 'asterism',
+					'accent-details'   => 'off',
 					'table-style'      => 'rules',
 					'caption-style'    => 'label',
 					'dropcap-style'    => 'display',
@@ -1302,10 +1309,30 @@ final class Themes {
 			return $mix( $percent );
 		};
 		$outline  = $readable( 48, 3 );
+		// The accent as text, as links: taking some of the ink until it reads
+		// at 4.5:1 on what it sits on, where the accent alone is a little light.
+		$accent_text = static function ( string $ground ) use ( $colors, $strong ): string {
+			$color   = $colors['accent'];
+			$percent = 0;
+			while ( $percent < 100 && Color::contrast( $color, $ground ) < 4.5 ) {
+				$color = Color::mix( $strong, $colors['accent'], ++$percent );
+			}
+			return $color;
+		};
+		// Selected text, in the strong ink on the accent's tint, lighter
+		// where the ink would no longer read on it.
+		$alpha = 0.3;
+		while ( $alpha > 0.1 && Color::contrast( $strong, Color::over( Color::rgba( $colors['accent'], $alpha ), $surface ) ) < 4.5 ) {
+			$alpha -= 0.02;
+		}
 
 		return array(
 			'accent'                       => $colors['accent'],
 			'accent-contrast'              => $colors['on-accent'],
+			'accent-text'                  => $accent_text( $surface ),
+			// Inline code in the accent sits on a tint of it.
+			'code-accent-text'             => $accent_text( Color::over( Color::rgba( $colors['accent'], self::CODE_TINT / 100 ), $surface ) ),
+			'text-selection'               => Color::rgba( $colors['accent'], round( $alpha, 2 ) ),
 			'button-primary-surface'       => $primary,
 			'button-primary-hover-surface' => Color::mix( $on, $primary, 12 ),
 			'button-primary-text'          => $on,
@@ -1865,10 +1892,16 @@ final class Themes {
 	}
 
 	/**
+	 * How much of the accent tints inline code in the styles that draw it
+	 * in the accent, in percent.
+	 */
+	private const CODE_TINT = 12;
+
+	/**
 	 * Which of a document style's tokens are choices about blocks, drawn as
 	 * rules by block_css(), rather than values.
 	 */
-	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
+	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'accent-details', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
 
 	/**
 	 * A document style's values as tokens: its choices about blocks stay
@@ -1883,7 +1916,7 @@ final class Themes {
 		// with the underline in the accent (`muted`), wavy in the accent
 		// (`wavy`) or in the text color too (`text`).
 		$links = array(
-			'accent' => array( 'var(--cortext-accent)', 'currentcolor', 'solid' ),
+			'accent' => array( 'var(--cortext-accent-text)', 'currentcolor', 'solid' ),
 			'muted'  => array( 'var(--cortext-text-strong)', 'var(--cortext-accent)', 'solid' ),
 			'wavy'   => array( 'var(--cortext-text-strong)', 'var(--cortext-accent)', 'wavy' ),
 			'text'   => array( 'var(--cortext-text-strong)', 'currentcolor', 'solid' ),
@@ -1990,6 +2023,16 @@ final class Themes {
 				'asterism' => array(
 					$hr           => "height:auto;text-align:center;color:$muted;line-height:1",
 					"$hr::before" => 'content:"\\2042";font-size:1.4em',
+				),
+			),
+			// Inline code, list markers and separators in the accent, for
+			// styles that already write their links in it.
+			'accent-details'  => array(
+				'on' => array(
+					$inline                               => 'background:color-mix(in srgb,' . $accent . ' ' . self::CODE_TINT . '%,transparent);color:var(--cortext-code-accent-text)',
+					$hr                                   => "border-top-color:$accent",
+					// Numbers are text, so markers take the accent that reads.
+					':is(ul,ol).wp-block-list>li::marker' => 'color:var(--cortext-accent-text)',
 				),
 			),
 			'table-style'     => array(
@@ -2194,7 +2237,7 @@ final class Themes {
 		$secondary = array(
 			'tint'           => array( $mix( 6 ), $strong, 'inset 0 0 0 1px var(--cortext-chrome-border)', $mix( 10 ) ),
 			'outline'        => array( 'transparent', $strong, "inset 0 0 0 $line $strong", $mix( 8 ) ),
-			'outline-accent' => array( 'transparent', $accent, "inset 0 0 0 $line $accent", $mix( 8 ) ),
+			'outline-accent' => array( 'transparent', 'var(--cortext-accent-text)', "inset 0 0 0 $line $accent", $mix( 8 ) ),
 			'outline-soft'   => array( 'transparent', $strong, 'inset 0 0 0 1px ' . $mix( 16 ), $mix( 8 ) ),
 		);
 		// A destructive one keeps its role's shape: drawn outlines turn red,
@@ -2223,7 +2266,7 @@ final class Themes {
 			// The palette's selection tint, as the sidebar's current item.
 			'tint'        => array( 'var(--cortext-state-selected)', $strong ),
 			'accent'      => array( $accent, 'var(--cortext-accent-contrast)' ),
-			'accent-text' => array( 'var(--cortext-state-hover)', $accent ),
+			'accent-text' => array( 'var(--cortext-state-hover)', 'var(--cortext-accent-text)' ),
 		);
 		$dividers = array(
 			'none'   => 'none',

@@ -517,3 +517,15 @@ body.cortext-hide-parent-block-toolbar
 .block-editor-block-popover {
 	display: none;
 }
+
+// Selected text, the caret and native controls such as checkboxes take the
+// palette's accent, in the app and in the canvas.
+:where(.cortext-fullscreen, .block-editor-iframe__body) {
+	caret-color: var(--cortext-accent);
+	accent-color: var(--cortext-accent);
+
+	::selection {
+		background: var(--cortext-text-selection);
+		color: var(--cortext-text-strong);
+	}
+}

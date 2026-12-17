@@ -42,18 +42,18 @@
 	}
 
 	&__reference-toggle.components-button {
-		color: var(--cortext-accent);
+		color: var(--cortext-accent-text);
 	}
 
 	&__reference-toggle.components-button.is-pressed {
 		background: color-mix(in srgb, var(--cortext-accent) 6%, var(--cortext-shell-surface));
 		border-color: var(--cortext-accent);
-		color: var(--cortext-accent);
+		color: var(--cortext-accent-text);
 	}
 
 	&__reference-toggle.components-button.is-pressed:hover:not(:disabled) {
 		background: color-mix(in srgb, var(--cortext-accent) 11%, var(--cortext-shell-surface));
-		color: var(--cortext-accent);
+		color: var(--cortext-accent-text);
 	}
 
 	&__input {
