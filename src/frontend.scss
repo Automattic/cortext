@@ -69,6 +69,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	margin-block: 2rem 1.5rem;
 }
 
+// In the Cortext look, a title under the icon or cover sits the style's
+// block gap below it, as in the canvas.
+.cortext-public-page--cortext-look .cortext-public-page__body > .wp-block-post-title:not(:first-child) {
+	margin-block-start: var(--wp--style--block-gap);
+}
+
 .cortext-public-page__body {
 
 	> * {
