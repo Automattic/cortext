@@ -41,6 +41,13 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	.wp-block-cortext-data-view {
 		font-family: var(--cortext-label-font-family);
 	}
+
+	// Column headers as the editor draws them: its full-size column menu
+	// buttons, in the interface's button weight.
+	.wp-block-cortext-data-view .dataviews-view-table-header-button {
+		height: 36px;
+		font-weight: var(--cortext-button-weight);
+	}
 }
 
 // In the Cortext look the page reads as the canvas does: the style's

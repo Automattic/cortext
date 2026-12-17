@@ -757,13 +757,6 @@ tr:has(.cortext-title-cell--is-opening)
 	background-color: var(--cortext-surface-selected);
 }
 
-// A table's data reads in the palette's text color, whatever DataViews
-// gives it: titles, numbers and text, values that can't be edited, and
-// linked documents alike. The column headers keep their own.
-.cortext-data-view .dataviews-view-table tbody {
-	color: var(--cortext-text);
-}
-
 .cortext-title-cell .cortext-cell-readonly {
 	display: block;
 	min-width: 0;

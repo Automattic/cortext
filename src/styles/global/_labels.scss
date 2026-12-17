@@ -26,6 +26,14 @@
 	font-size: var(--cortext-data-size, 13px);
 }
 
+// A table's data reads in the palette's text color, whatever DataViews
+// gives it: titles, numbers and text, values that can't be edited, and
+// linked documents alike, in the app as on a published page. The column
+// headers keep their own.
+:is(.cortext-data-view, .wp-block-cortext-data-view) .dataviews-view-table tbody {
+	color: var(--cortext-text);
+}
+
 // Data text is centered by its capitals, not by the font's box: fonts that
 // leave more room under their letters than over them, as Newsreader and
 // Virgil, otherwise sit high in a row or a chip. The padding gives back the
