@@ -53,14 +53,14 @@ final class Test_Admin_Screen extends BaseTestCase {
 		$this->assertStringStartsWith( 'wp-admin ', $classes );
 	}
 
-	public function test_render_favicon_outputs_product_icon_link(): void {
+	public function test_render_favicon_follows_the_browser_scheme(): void {
 		ob_start();
 		( new Screen() )->render_favicon();
 		$markup = (string) ob_get_clean();
 
-		$this->assertStringContainsString( 'rel="icon"', $markup );
-		$this->assertStringContainsString( 'href="' . CORTEXT_URL . 'assets/brand/icon-light.png"', $markup );
-		$this->assertStringContainsString( 'type="image/png"', $markup );
+		$this->assertSame( 2, substr_count( $markup, 'rel="icon"' ) );
+		$this->assertStringContainsString( 'href="' . CORTEXT_URL . 'assets/brand/icon-light.png" sizes="256x256" type="image/png" />', $markup );
+		$this->assertStringContainsString( 'href="' . CORTEXT_URL . 'assets/brand/icon-dark.png" sizes="256x256" type="image/png" media="(prefers-color-scheme: dark)"', $markup );
 	}
 
 	public function test_editor_canvas_assets_leave_out_the_session_check(): void {
