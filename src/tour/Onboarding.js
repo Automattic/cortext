@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import BrandMark from '../components/BrandMark';
-import UsageStatsToggle from '../components/UsageStatsToggle';
+import UsageStatsToggle, {
+	useSaveUsageStats,
+} from '../components/UsageStatsToggle';
 import {
 	canChangeUsageStats,
 	getUsageStats,
@@ -68,6 +70,17 @@ export default function Onboarding( { onFinish } ) {
 		__unstableOnClose: keepOpen,
 	} );
 	const { id, title, body, Content, note } = pages[ index ];
+	const saveUsageStats = useSaveUsageStats();
+
+	// Getting started from the statistics step keeps what the box shows, so the
+	// site counts as decided even when nobody touched it. Leaving the setup for
+	// later saves nothing.
+	const getStarted = () => {
+		if ( id === 'stats' ) {
+			saveUsageStats( getUsageStats().enabled );
+		}
+		onFinish();
+	};
 
 	// Each step redraws the page, buttons included, so the keyboard goes to
 	// the new title instead of falling out of the dialog.
@@ -150,7 +163,9 @@ export default function Onboarding( { onFinish } ) {
 						<Button
 							variant="primary"
 							onClick={
-								isLast ? onFinish : () => setIndex( index + 1 )
+								isLast
+									? getStarted
+									: () => setIndex( index + 1 )
 							}
 						>
 							{ isLast

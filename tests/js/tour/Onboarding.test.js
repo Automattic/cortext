@@ -7,9 +7,12 @@ jest.mock( '../../../src/tour/TourSettings', () => ( {
 	default: () => <p>Pick a look</p>,
 } ) );
 
+const mockSaveUsageStats = jest.fn();
+
 jest.mock( '../../../src/components/UsageStatsToggle', () => ( {
 	__esModule: true,
 	default: () => <p>Share usage statistics</p>,
+	useSaveUsageStats: () => mockSaveUsageStats,
 } ) );
 
 function settings( { manageOptions = true, decided = false } = {} ) {
@@ -21,6 +24,7 @@ function settings( { manageOptions = true, decided = false } = {} ) {
 
 afterEach( () => {
 	delete window.cortextSettings;
+	mockSaveUsageStats.mockClear();
 } );
 
 it( 'goes from the look to usage statistics, and back', () => {
@@ -56,6 +60,8 @@ it( 'goes from the look to usage statistics, and back', () => {
 	fireEvent.click( screen.getByRole( 'button', { name: 'Continue' } ) );
 	fireEvent.click( screen.getByRole( 'button', { name: 'Get started' } ) );
 	expect( onFinish ).toHaveBeenCalledTimes( 1 );
+	// What the box showed counts as the site's choice.
+	expect( mockSaveUsageStats ).toHaveBeenCalledWith( false );
 } );
 
 it( 'leaves usage statistics out for whoever can’t or needn’t choose', () => {
@@ -94,4 +100,5 @@ it( 'can be left for later from any step', () => {
 	fireEvent.click( screen.getByRole( 'button', { name: 'Continue' } ) );
 	fireEvent.click( screen.getByRole( 'button', { name: 'Set up later' } ) );
 	expect( onFinish ).toHaveBeenCalledTimes( 1 );
+	expect( mockSaveUsageStats ).not.toHaveBeenCalled();
 } );

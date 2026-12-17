@@ -174,9 +174,10 @@ function useShownStep( tour, context ) {
 				if ( ! sameAs( current ) ) {
 					show( { step, anchor } );
 				}
-			} else if ( sameAs( pendingRef.current ) ) {
+			} else if ( step.onboarding || sameAs( pendingRef.current ) ) {
 				// A new step waits until its target stays put for two checks,
-				// so it doesn't show over a page that is still loading.
+				// so it doesn't show over a page that is still loading. The
+				// onboarding covers the page, so it shows at once.
 				pendingRef.current = NOTHING;
 				show( { step, anchor } );
 			} else {
