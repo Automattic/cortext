@@ -8,6 +8,11 @@
 	fill: var(--cortext-brand-mark-surface, var(--cortext-sidebar-surface));
 }
 
+// Small marks set `--cortext-brand-mark-weight` (in units of the 1024 box) to
+// thicken the lines, which read too thin at sidebar size.
 .cortext-brand-mark__lines {
 	fill: var(--cortext-accent);
+	stroke: var(--cortext-accent);
+	stroke-width: var(--cortext-brand-mark-weight, 0);
+	stroke-linejoin: round;
 }
