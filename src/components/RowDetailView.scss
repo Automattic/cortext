@@ -628,6 +628,13 @@
 		border-radius: 4px;
 	}
 
+	// The name's highlight leaves room around its icon and text; the
+	// negative margin keeps them where they were.
+	&__property-label {
+		margin-inline: -$grid-unit-05;
+		padding-inline: $grid-unit-05;
+	}
+
 	&__property--editable &__property-label:hover,
 	&__property--editable &__property-value:hover {
 		background: var(--cortext-row-detail-hover-surface);
