@@ -187,7 +187,8 @@ export default function DataViewNewRowButton( {
 			className={ primaryClassName }
 			variant={ variant }
 			size={ isToolbar ? 'compact' : undefined }
-			icon={ plus }
+			// Like Notion's, the view bar's New reads as a word.
+			icon={ isToolbar ? undefined : plus }
 			onClick={ () =>
 				createRow( defaultTemplate, { fallbackToBlank: true } )
 			}

@@ -1605,16 +1605,11 @@ tr:has(.cortext-title-cell--is-opening)
 		padding: $grid-unit-05 $grid-unit-10;
 	}
 
-	// The view bar's New: a primary button and its menu toggle, joined.
+	// The view bar's New: a primary button and its menu toggle joined into
+	// one, split by a hairline in the button's own text color.
 	&__toolbar-new-controls {
 		display: inline-flex;
 		flex-shrink: 0;
-		gap: 1px;
-	}
-
-	&__toolbar-new.components-button {
-		border-start-end-radius: 0;
-		border-end-end-radius: 0;
 	}
 
 	&__toolbar-new-menu.components-button {
@@ -1622,8 +1617,7 @@ tr:has(.cortext-title-cell--is-opening)
 		width: $grid-unit-30;
 		min-width: $grid-unit-30;
 		padding-inline: 0;
-		border-start-start-radius: 0;
-		border-end-start-radius: 0;
+		border-inline-start: 1px solid color-mix(in srgb, currentcolor 25%, transparent);
 	}
 
 	&__new-row-controls {
@@ -1847,4 +1841,20 @@ tr:has(.cortext-title-cell--is-opening)
 		padding-left: 0;
 		padding-right: 0;
 	}
+}
+
+// The interfaces round buttons under `:root[data-cortext-interface]`, so the
+// joined edges of the view bar's New need that scope to stay square.
+:root[data-cortext-interface]
+.cortext-data-view__toolbar-new-controls
+.cortext-data-view__toolbar-new.components-button.is-primary {
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+}
+
+:root[data-cortext-interface]
+.cortext-data-view__toolbar-new-controls
+.cortext-data-view__toolbar-new-menu.components-button.is-primary {
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
 }
