@@ -29,7 +29,7 @@ let state = {
 	previewScheme: null,
 	pickedScheme: null,
 	previewPalettes: {},
-	published: window.cortextBootstrap?.public ?? { mode: 'site' },
+	published: window.cortextBootstrap?.public ?? { mode: 'cortext' },
 	asPublished: false,
 	palettes: window.cortextBootstrap?.palettes ?? [],
 	paletteCss: {},

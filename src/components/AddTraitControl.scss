@@ -20,7 +20,7 @@
 	height: 28px;
 	margin-inline-start: -($grid-unit-30 + $grid-unit-05);
 	padding-inline: $grid-unit-05 $grid-unit-10;
-	color: var(--cortext-row-detail-muted, #757575);
+	color: var(--cortext-row-detail-muted);
 	font-size: var(--cortext-shell-font-size, 13px);
 	font-weight: 400;
 	gap: 6px;
@@ -31,8 +31,8 @@
 	}
 
 	&:is(:hover, :focus-visible):not(:disabled) {
-		background: var(--cortext-row-detail-hover-surface, #f7f6f3);
-		color: var(--cortext-row-detail-text, #1e1e1e);
+		background: var(--cortext-row-detail-hover-surface);
+		color: var(--cortext-row-detail-text);
 	}
 }
 

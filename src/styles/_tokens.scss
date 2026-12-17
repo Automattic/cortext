@@ -52,10 +52,8 @@
 	// and row heights come from the interface style
 	// (includes/Theming/Themes.php).
 
-	// Sidebar widths. Min/max also live in useSidebarLayout and in
-	// Theming\Preferences; keep the three in sync.
+	// Sidebar widths. Dragging keeps it between 220px and 480px, limits
+	// that live in useSidebarLayout and Theming\Preferences.
 	--cortext-sidebar-width: 280px;
 	--cortext-sidebar-width-rail: 56px;
-	--cortext-sidebar-width-min: 220px;
-	--cortext-sidebar-width-max: 480px;
 }

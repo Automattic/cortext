@@ -43,7 +43,7 @@
 	}
 
 	&:focus-visible {
-		outline: 2px solid var(--cortext-accent, #3858e9);
+		outline: 2px solid var(--cortext-accent);
 		outline-offset: -2px;
 	}
 }

@@ -288,7 +288,7 @@ final class Themes {
 	 */
 	private static function sanitize_family( $family, array &$taken ): ?array {
 		if ( ! is_array( $family ) || ! is_string( $family['name'] ?? null ) || ! is_array( $family['palettes'] ?? null ) ) {
-			_doing_it_wrong( __METHOD__, esc_html__( 'A palette family needs a name and a list of palettes.', 'cortext' ), '0.7.0' );
+			_doing_it_wrong( __METHOD__, esc_html__( 'A palette family needs a name and a list of palettes.', 'cortext' ), '0.8.0' );
 			return null;
 		}
 
@@ -300,7 +300,7 @@ final class Themes {
 					__METHOD__,
 					/* translators: %s: palette family name. */
 					esc_html( sprintf( __( 'A palette in the %s family is invalid or reuses a slug, so it was left out.', 'cortext' ), $family['name'] ) ),
-					'0.7.0'
+					'0.8.0'
 				);
 				continue;
 			}
@@ -1306,8 +1306,6 @@ final class Themes {
 		return array(
 			'accent'                       => $colors['accent'],
 			'accent-contrast'              => $colors['on-accent'],
-			// WordPress components take the palette's accent too.
-			'components-accent'            => $colors['accent'],
 			'button-primary-surface'       => $primary,
 			'button-primary-hover-surface' => Color::mix( $on, $primary, 12 ),
 			'button-primary-text'          => $on,

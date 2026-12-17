@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-icon-library {
@@ -24,7 +23,7 @@
 		width: 24px;
 		height: 24px;
 		border-radius: 50%;
-		border: 1px solid var(--cortext-chrome-border, rgba(0, 0, 0, 0.18));
+		border: 1px solid var(--cortext-chrome-border);
 		background: var(--swatch);
 		cursor: pointer;
 		padding: 0;
@@ -39,7 +38,7 @@
 		&.is-active {
 			box-shadow:
 				inset 0 0 0 2px var(--cortext-shell-surface),
-				0 0 0 2px var(--cortext-accent, #3858e9);
+				0 0 0 2px var(--cortext-accent);
 		}
 
 		// `default` swatch (currentColor) is hard to see as a fill, so
@@ -47,14 +46,14 @@
 		// small "no" diagonal line to communicate "no color selected".
 		&[style*="currentColor"] {
 			background: transparent;
-			border-color: var(--cortext-text, #1e1e1e);
+			border-color: var(--cortext-text);
 
 			&::after {
 				content: "";
 				position: absolute;
 				inset: 0;
 				border-radius: 50%;
-				background: linear-gradient(45deg, transparent 47%, var(--cortext-text, #1e1e1e) 47% 53%, transparent 53%);
+				background: linear-gradient(45deg, transparent 47%, var(--cortext-text) 47% 53%, transparent 53%);
 			}
 		}
 	}
@@ -79,11 +78,11 @@
 		background: transparent;
 		cursor: pointer;
 		border-radius: var(--cortext-shell-radius, 4px);
-		color: var(--cortext-text, #1e1e1e);
+		color: var(--cortext-text);
 
 		&:hover,
 		&:focus {
-			background: var(--cortext-button-hover-surface, rgba(0, 0, 0, 0.06));
+			background: var(--cortext-button-hover-surface);
 			outline: none;
 		}
 	}
@@ -91,7 +90,7 @@
 	&__empty {
 		grid-column: 1 / -1;
 		text-align: center;
-		color: var(--cortext-text-muted, #757575);
+		color: var(--cortext-text-muted);
 		font-size: 12px;
 		margin: $grid-unit-10 0;
 	}

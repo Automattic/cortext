@@ -68,7 +68,7 @@ classics, with a search. Picking one sets both sides at once. The palette
 in use opens what it offers under its name, in line: its accents, when
 it's used on both sides (an accent applies to both; a side without it
 keeps its own, `PaletteVariantControls.js`), then its versions, one choice
-per side, named for what they change: the family's `versionsKind` (`background`,
+per side, named for what they change: the side's `versionsKind` (`background`,
 `contrast`, `flavor` or `style`) gives "Dark background" or "Flavor in
 dark", and `versionsDefault` names the side's own form ("Mocha").
 "Mix light and dark" picks each side apart instead: every row gets a sun
@@ -294,7 +294,8 @@ way.
 - `includes/Theming/Themes.php`: the registry. Palettes come in
   families, one JSON file each in `palettes/` (see "Palette files"
   below). Cortext's own: Cortext, which every document falls back to,
-  with Gray and Navy as versions; WordPress, Margin, Doodle, Console and
+  with Gray and Navy as versions in light and Deep, Black and Navy in
+  dark; WordPress, Margin, Doodle, Console and
   Gazette, which go with the interface and document style of the same
   name; Contrast (everything at 7:1 or more) and Ink (monochrome). Then
   classic editor themes with their official colors, adjusted where a pair
@@ -344,8 +345,8 @@ way.
 - `includes/Theming/Color.php`: the color math, including whether a
   surface reads as light (OKLCH lightness of at least 0.6).
 - `src/styles/_tokens.scss`: tokens derived from the palette (button and
-  control surfaces, the canvas font) and layout values (widths, radius,
-  font size), which no palette changes. Use `--cortext-gray-*` instead of
+  control surfaces, the canvas font) and layout values (sidebar widths,
+  table row heights), which no palette changes. Use `--cortext-gray-*` instead of
   the base-styles `$gray-*` so a color follows the palette.
 - `src/styles/_tokens-row-detail.scss`: row-detail layout tokens. Its
   colors (`--cortext-row-detail-*`) come from the palette.
@@ -384,10 +385,10 @@ A palette may also offer other `accents`, each an `accent` and
 `on-accent` pair keyed by a lowercase name ("teal"), and `versions`, each
 a `label` and the colors it repaints: a deeper background (`surface`,
 `sidebar`, `line`), or a whole other take, as Cortext light's Gray, with
-its own grays, accent and button. Classics have only their official
-versions (Catppuccin's Frappé, Tokyo Night's Storm), and only Cortext,
-Margin, WordPress and Catppuccin offer accents: a classic's accent is part
-of who it is. A palette with one of them picked is a variant, with an id
+its own grays, accent and button. Classics have their official versions
+(Catppuccin's Frappé, Tokyo Night's Storm), and Catppuccin dark a deeper
+Crust too. Only Cortext, Margin, WordPress, Doodle and Catppuccin offer
+accents: a classic's accent is part of who it is. A palette with one of them picked is a variant, with an id
 of its own: the palette's, then the accent and the version, each after
 `--`
 (`cortext-dark--teal--deep`). Everything that takes a palette id takes a
@@ -395,7 +396,9 @@ variant's: `Themes::palette()` derives it, its CSS prints and loads like
 any palette's, and it's saved as the light or dark palette.
 
 Slugs are the family's name with `-light` or `-dark`, and names say the
-side ("Nord light"). Whether a palette is light or dark follows from its
+side ("Nord light"). A family's `group`, `cortext` or `classic`, sorts it in
+Colors, and a classic's side can name the flavor its makers call it
+(`official`, as Catppuccin's "Mocha"). Whether a palette is light or dark follows from its
 surface, and a family with one of each pairs them. Palette names are
 names, not translated. `palettes/cortext.json` is the default, and the
 filter below never sees it. A PHPUnit test checks the contrast of every
@@ -433,7 +436,8 @@ about to show: `useAppearance` keeps showing the palette before until it
 arrives, so nothing flashes the default colors, and picking a family asks
 for both its sides at once. Fetched CSS joins the CSS of palettes being
 edited in `paletteCss` (`src/theming/paletteStyle.js`). Published pages
-print `css()` and, with the Cortext look, the site's two palettes.
+print `public_css()`, the defaults on `:root`, and, with the Cortext look,
+the site's two palettes.
 
 The script in `includes/Theming/Preferences.php` runs in the head and
 stamps the attributes before the body paints, so the first paint has the

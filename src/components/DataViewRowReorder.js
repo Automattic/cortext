@@ -1509,7 +1509,6 @@ function linearRowGaps( renderedRows, activeRow ) {
 				width: Math.round( right - left ),
 				height: Math.max( 8, Math.round( bottom - top ) ),
 			},
-			lineOffset: Math.round( lineTop - top ),
 		} );
 	}
 
@@ -1543,7 +1542,6 @@ function RowGapDropZone( { gap, activeDrop } ) {
 				( isActive ? ' is-active' : '' )
 			}
 			style={ {
-				'--cortext-row-drop-line-top': `${ gap.lineOffset }px`,
 				position: 'fixed',
 				top: `${ gap.rect.top }px`,
 				left: `${ gap.rect.left }px`,

@@ -8,13 +8,13 @@
 	line-height: 1.5;
 
 	dt {
-		color: var(--cortext-text-muted, #757575);
+		color: var(--cortext-text-muted);
 		font-size: 12px;
 	}
 
 	dd {
 		margin: 0 0 8px;
-		color: var(--cortext-text, #1e1e1e);
+		color: var(--cortext-text);
 
 		&:last-child {
 			margin-bottom: 0;

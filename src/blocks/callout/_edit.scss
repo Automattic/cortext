@@ -26,7 +26,7 @@ $callout-icon-size: 24px;
 	border-radius: 4px;
 
 	&:hover:not(:disabled) {
-		background: var(--cortext-button-hover-surface, rgba(0, 0, 0, 0.06));
+		background: var(--cortext-button-hover-surface);
 	}
 }
 
