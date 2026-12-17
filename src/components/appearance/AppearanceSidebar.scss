@@ -1,142 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../../styles/swatches";
-
-// Sidebar, top bar, a current item and a document, in a palette's colors
-// and an interface's font, corners, line width and shadow.
-.cortext-thumbnail {
-	box-sizing: border-box;
-	display: flex;
-	width: 100%;
-	aspect-ratio: 16 / 10;
-	overflow: hidden;
-	border-radius: 5px;
-	background: var(--thumb-surface);
-	box-shadow: 0 0 0 $border-width var(--cortext-chrome-border);
-	color: var(--thumb-ink);
-	font-family: var(--thumb-font);
-
-	&__sidebar {
-		display: flex;
-		flex: 0 0 28%;
-		flex-direction: column;
-		gap: 3px;
-		padding: 14% 5px 0;
-		border-inline-end: var(--thumb-border) solid color-mix(in srgb, var(--thumb-ink) 14%, transparent);
-		background: var(--thumb-sidebar);
-	}
-
-	&__item {
-		height: 4px;
-		border-radius: min(var(--thumb-radius), 2px);
-		background: color-mix(in srgb, var(--thumb-sidebar-ink) 22%, transparent);
-
-		&.is-current {
-			background: color-mix(in srgb, var(--thumb-accent) 55%, transparent);
-		}
-	}
-
-	// How the interface marks the current item.
-	&[data-current="accent"] &__item.is-current {
-		background: var(--thumb-accent);
-	}
-
-	&[data-current="bar"] &__item.is-current {
-		box-shadow: -3px 0 0 var(--thumb-accent);
-	}
-
-	&[data-current="outline"] &__item.is-current,
-	&[data-current="underline"] &__item.is-current {
-		background: transparent;
-		box-shadow: inset 0 0 0 1px var(--thumb-sidebar-ink);
-	}
-
-	// A bar across the top in the sidebar's colors, for interfaces whose top
-	// bar takes them. It sits inside the thumbnail's box, so every tile keeps
-	// the same shape.
-	&__topbar {
-		display: none;
-	}
-
-	// Both sizes come from the width, since vertical padding percentages
-	// do: 7.5% of the width is 12% of the 16:10 height.
-	&[data-topbar="ink"] {
-		position: relative;
-		padding-top: 7.5%;
-
-		.cortext-thumbnail__topbar {
-			position: absolute;
-			inset: 0 0 auto;
-			display: block;
-			aspect-ratio: 100 / 7.5;
-			background: var(--thumb-sidebar);
-		}
-	}
-
-	&__main {
-		position: relative;
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 0;
-		padding: 10% 8%;
-	}
-
-	&__title {
-		font-family: var(--thumb-title-font, inherit);
-		font-size: 11px;
-		font-weight: 650;
-		line-height: 1;
-	}
-
-	&__line {
-		height: 3px;
-		border-radius: 2px;
-		background: color-mix(in srgb, var(--thumb-ink) 30%, transparent);
-
-		&.is-short {
-			width: 60%;
-		}
-	}
-
-	&__buttons {
-		display: flex;
-		gap: 4px;
-		margin-top: 2px;
-	}
-
-	// The buttons as the interface draws them: the secondary filled with a
-	// tint, outlined in the ink, softly or in the accent, or bare.
-	&__button {
-		width: 30%;
-		height: 9px;
-		border-radius: min(var(--thumb-radius), 5px);
-		background: var(--thumb-primary);
-		box-shadow: var(--thumb-button-shadow, 0 0 transparent);
-
-		&.is-secondary {
-			background: transparent;
-			box-shadow: inset 0 0 0 var(--thumb-border, 1px) var(--thumb-ink), var(--thumb-button-shadow, 0 0 transparent);
-		}
-	}
-
-	&[data-secondary="tint"] &__button.is-secondary {
-		background: color-mix(in srgb, var(--thumb-ink) 12%, var(--thumb-surface));
-		box-shadow: var(--thumb-button-shadow, 0 0 transparent);
-	}
-
-	&[data-secondary="outline-soft"] &__button.is-secondary {
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thumb-ink) 30%, transparent), var(--thumb-button-shadow, 0 0 transparent);
-	}
-
-	&[data-secondary="outline-accent"] &__button.is-secondary {
-		box-shadow: inset 0 0 0 1px var(--thumb-accent), var(--thumb-button-shadow, 0 0 transparent);
-	}
-
-	&[data-secondary="ghost"] &__button.is-secondary {
-		box-shadow: none;
-	}
-}
+@use "./tiles";
 
 // The Appearance view in the sidebar: sections 24px apart, 8px inside.
 .cortext-appearance {
@@ -206,28 +70,6 @@
 		}
 	}
 
-	// Look and interface tiles, two across.
-	&__tiles {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: $grid-unit-15 $grid-unit-10;
-		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-
-	&__tile {
-		position: relative;
-		min-width: 0;
-	}
-
-	&__tile-label {
-		display: flex;
-		flex-direction: column;
-		gap: $grid-unit-05;
-		cursor: pointer;
-	}
-
 	// The tile's thumbnail at a third of its size, drawn full size and
 	// scaled, so its text and lines keep their proportions.
 	&__row-thumbnail {
@@ -244,39 +86,6 @@
 			transform: scale(calc(1 / 3));
 			transform-origin: top left;
 		}
-	}
-
-	&__tile:hover .cortext-thumbnail {
-		box-shadow: 0 0 0 $border-width var(--cortext-text-muted);
-	}
-
-	// The one way a picked swatch or tile is marked: a ring in the strong
-	// ink, apart from it.
-	&__tile.is-selected .cortext-thumbnail {
-		box-shadow: 0 0 0 2px var(--cortext-sidebar-surface), 0 0 0 4px var(--cortext-text-strong);
-	}
-
-	&__radio:focus-visible + &__tile-label .cortext-thumbnail {
-		outline: var(--cortext-focus-ring);
-		outline-offset: 5px;
-	}
-
-	&__tile-name {
-		overflow: hidden;
-		color: var(--cortext-text-strong);
-		font-size: 12px;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	&__tile.is-selected &__tile-name {
-		font-weight: 600;
-	}
-
-	&__tile-note {
-		margin-top: -2px;
-		color: var(--cortext-text-muted);
-		font-size: 11px;
 	}
 
 	// A layer changed from the look.
@@ -551,15 +360,6 @@
 		min-height: 36px;
 		padding: $grid-unit-05 $grid-unit-10;
 		cursor: pointer;
-	}
-
-	// Visually hidden but focusable, so arrow keys move between options.
-	&__radio {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: 0;
-		opacity: 0;
 	}
 
 	&__radio:focus-visible + &__option-label {

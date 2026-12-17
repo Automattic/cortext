@@ -49,6 +49,18 @@ if ( wpMentionAnchors.length ) {
 	} );
 }
 
+// The readers' picker, where the site turns it on (SiteAppearance).
+const readerAppearance = document.getElementById( 'cortext-reader-appearance' );
+if ( readerAppearance && window.cortextReaderAppearance ) {
+	import(
+		/* webpackChunkName: "reader-appearance" */ './components/ReaderAppearance'
+	).then( ( { default: ReaderAppearance } ) => {
+		createRoot( readerAppearance ).render(
+			<ReaderAppearance data={ window.cortextReaderAppearance } />
+		);
+	} );
+}
+
 document.querySelectorAll( '[data-cortext-data-view]' ).forEach( ( el ) => {
 	const script = el.querySelector( '.cortext-dv-init' );
 	if ( ! script ) {

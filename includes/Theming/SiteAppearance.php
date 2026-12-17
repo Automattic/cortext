@@ -8,7 +8,8 @@
  * Cortext look: a published document then drops the active theme's styles
  * the way the canvas does, keeps its settings so presets resolve, and shows
  * the site's light or dark palette to match each reader. The rest of the
- * site is left alone either way.
+ * site is left alone either way. A filter can let readers pick another
+ * look, and light or dark, for themselves.
  *
  * @package Cortext
  */
@@ -19,13 +20,24 @@ namespace Cortext\Theming;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
 
 final class SiteAppearance {
 
+	private bool $has_reader_controls = false;
+
 	public const STYLE_OPTION = 'cortext_document_style';
 
 	public const PUBLIC_OPTION = 'cortext_public_appearance';
+
+	public const READER_CONTROLS_FILTER = 'cortext_reader_appearance_controls';
+
+	/**
+	 * Where a reader's pick is kept, in their browser only, so pages stay
+	 * the same for every reader and can be cached.
+	 */
+	public const READER_STORAGE_KEY = 'cortext.readerAppearance';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_settings' ) );
@@ -149,6 +161,47 @@ final class SiteAppearance {
 		// Block stylesheets a theme registers join the queue while blocks
 		// render, after the head.
 		add_action( 'wp_footer', array( $this, 'dequeue_theme_stylesheets' ), 1 );
+
+		$post = get_queried_object();
+		/**
+		 * Filters whether readers of a published document can pick its look
+		 * and light or dark, for themselves. Off by default; it only
+		 * applies to documents in the Cortext look.
+		 *
+		 * @param bool     $enabled Whether readers get the picker.
+		 * @param \WP_Post $post    The published document.
+		 */
+		if ( $post instanceof \WP_Post && apply_filters( self::READER_CONTROLS_FILTER, false, $post ) ) {
+			$this->has_reader_controls = true;
+			add_action( 'wp_head', array( $this, 'print_reader_appearance' ), 1 );
+			add_action( 'wp_enqueue_scripts', array( Assets::class, 'enqueue_frontend_runtime' ) );
+			add_action( 'wp_footer', array( $this, 'print_reader_controls' ) );
+		}
+	}
+
+	/**
+	 * Stamps the reader's pick on `<html>` before the page paints, as the
+	 * app does for the person writing (Preferences), and leaves what the
+	 * picker needs on `window.cortextReaderAppearance`. The page's own look
+	 * is the fallback for a reader who hasn't picked.
+	 */
+	public function print_reader_appearance(): void {
+		$look = self::public_appearance();
+		wp_print_inline_script_tag(
+			'window.cortextReaderAppearance=' . wp_json_encode( Themes::reader_data( self::style(), $look['light'], $look['dark'] ) ) . ';'
+			. '(function(a,d){var p={};try{p=JSON.parse(localStorage.getItem(' . wp_json_encode( self::READER_STORAGE_KEY ) . '))||{}}catch(e){}'
+			. 'var l=a.looks.filter(function(x){return x.id===p.look})[0]||a.site,'
+			. 's=p.scheme==="light"||p.scheme==="dark"?p.scheme:window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";'
+			. 'd.setAttribute("data-cortext-scheme",s);d.setAttribute("data-cortext-palette",l.palettes[s]);d.setAttribute("data-cortext-style",l.style)'
+			. '})(window.cortextReaderAppearance,document.documentElement);'
+		);
+	}
+
+	/**
+	 * Where the picker mounts (`src/frontend.js`).
+	 */
+	public function print_reader_controls(): void {
+		echo '<div id="cortext-reader-appearance" class="cortext-reader-appearance"></div>';
 	}
 
 	/**
@@ -185,13 +238,16 @@ final class SiteAppearance {
 
 	public function add_cortext_look(): void {
 		$look = self::public_appearance();
+		$css  = $this->has_reader_controls
+			? Themes::reader_css( self::style(), $look['light'], $look['dark'] )
+			: Themes::visitor_css( self::style(), $look['light'], $look['dark'] );
 		// Collection links take the palette's accent, as in the app; the
 		// admin blue they use otherwise is hard to read on dark surfaces.
 		// The text is smoothed as in the editor, so macOS doesn't draw it
 		// heavier for readers than for its writer.
 		wp_add_inline_style(
 			'cortext-frontend',
-			'.cortext-cell-link{color:var(--cortext-accent-text)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
+			'.cortext-cell-link{color:var(--cortext-accent-text)}.cortext-public-page--cortext-look{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . $css
 		);
 	}
 
