@@ -624,6 +624,30 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringNotContainsString( 'data-cortext-style', $css );
 	}
 
+	public function test_readers_switch_looks_without_losing_the_sites(): void {
+		$css = Themes::reader_css( 'gazette', 'gazette-light', 'gazette-dark' );
+
+		// The site's palettes stay on `:root`; the default one only answers
+		// to its id.
+		$this->assertStringStartsWith( ':root{color-scheme:light;', $css );
+		$this->assertStringNotContainsString( ':root,:root[data-cortext-palette', $css );
+		$this->assertStringContainsString( ':root[data-cortext-palette="cortext-light"]{color-scheme:light;', $css );
+		// Only the styles readers can reach.
+		$this->assertStringContainsString( ':root:is(:not([data-cortext-style]),[data-cortext-style="gazette"]) .cortext-public-page__body', $css );
+		$this->assertStringNotContainsString( 'data-cortext-style="editorial"', $css );
+	}
+
+	public function test_the_readers_picker_knows_the_sites_look(): void {
+		$data = Themes::reader_data( 'cortext', 'cortext-light', 'cortext-dark' );
+		$this->assertSame( 'cortext', $data['site']['id'] );
+		$this->assertSame( array_keys( Themes::looks() ), array_column( $data['looks'], 'id' ) );
+		$this->assertArrayHasKey( 'swatches', $data['palettes']['gazette-dark'] );
+		$this->assertStringStartsWith( 'Virgil', $data['fonts']['doodle'] );
+
+		// A mix that isn't one of the looks gets a tile of its own.
+		$this->assertSame( 'site', Themes::reader_data( 'editorial', 'nord-light', 'nord-dark' )['site']['id'] );
+	}
+
 	public function test_document_styles_shape_select_chips(): void {
 		$css = Themes::css();
 		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-chip{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)}', $css );

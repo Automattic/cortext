@@ -42,6 +42,11 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		remove_filter( 'body_class', array( $this->appearance, 'add_body_class' ) );
 		remove_filter( 'wp_preload_resources', array( $this->appearance, 'preload_fonts' ) );
 		remove_filter( 'render_block_core/post-title', array( $this->appearance, 'add_dateline' ) );
+		remove_all_filters( SiteAppearance::READER_CONTROLS_FILTER );
+		remove_action( 'wp_head', array( $this->appearance, 'print_reader_appearance' ), 1 );
+		remove_action( 'wp_enqueue_scripts', array( Assets::class, 'enqueue_frontend_runtime' ) );
+		remove_action( 'wp_footer', array( $this->appearance, 'print_reader_controls' ) );
+		wp_deregister_script( 'cortext-frontend' );
 		if ( ! has_action( 'wp_head', 'wp_custom_css_cb' ) ) {
 			add_action( 'wp_head', 'wp_custom_css_cb', 101 );
 		}
@@ -156,6 +161,55 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->assertStringContainsString( '.cortext-public-page__body .wp-block-quote', $css );
 		$this->assertStringNotContainsString( 'data-cortext-', $css );
 		$this->assertStringNotContainsString( '.editor-styles-wrapper', $css );
+	}
+
+	public function test_readers_get_no_picker_unless_the_site_turns_it_on(): void {
+		$css = $this->published_css();
+
+		$this->assertStringNotContainsString( 'data-cortext-', $css );
+		$this->assertFalse( has_action( 'wp_head', array( $this->appearance, 'print_reader_appearance' ) ) );
+		$this->assertFalse( has_action( 'wp_enqueue_scripts', array( Assets::class, 'enqueue_frontend_runtime' ) ) );
+	}
+
+	public function test_the_picker_is_turned_on_for_one_document(): void {
+		$seen = null;
+		add_filter(
+			SiteAppearance::READER_CONTROLS_FILTER,
+			static function ( bool $enabled, \WP_Post $post ) use ( &$seen ): bool {
+				$seen = $post;
+				return true;
+			},
+			10,
+			2
+		);
+
+		$css = $this->published_css();
+
+		$this->assertSame( get_queried_object_id(), $seen->ID );
+		$this->assertTrue( wp_script_is( 'cortext-frontend', 'enqueued' ) );
+		// Every look's palettes and styles hang off `<html>`, and the site's
+		// style also applies before anything is stamped.
+		$this->assertStringContainsString( ':root[data-cortext-palette="gazette-dark"]{color-scheme:dark;', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-public-page__body .wp-block-quote', $css );
+		$this->assertStringContainsString( ':root:is(:not([data-cortext-style]),[data-cortext-style="cortext"]){', $css );
+
+		ob_start();
+		$this->appearance->print_reader_appearance();
+		$this->appearance->print_reader_controls();
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( 'window.cortextReaderAppearance={', $html );
+		$this->assertStringContainsString( '"' . SiteAppearance::READER_STORAGE_KEY . '"', $html );
+		$this->assertStringContainsString( 'id="cortext-reader-appearance"', $html );
+	}
+
+	public function test_the_picker_stays_off_on_pages_in_the_site_theme(): void {
+		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'site' ) );
+		add_filter( SiteAppearance::READER_CONTROLS_FILTER, '__return_true' );
+
+		$this->view( Document::POST_TYPE );
+		$this->appearance->maybe_apply();
+
+		$this->assertFalse( has_action( 'wp_head', array( $this->appearance, 'print_reader_appearance' ) ) );
 	}
 
 	/**

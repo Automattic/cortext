@@ -248,6 +248,95 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'readers pick a look and dark for themselves where the site lets them', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+
+		try {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
+			// The e2e mu-plugin turns the picker on for this slug.
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E reader appearance ${ Date.now().toString(
+						36
+					) }`,
+					status: 'publish',
+					content:
+						'<!-- wp:paragraph --><p>Read it your way.</p><!-- /wp:paragraph -->',
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.emulateMedia( { colorScheme: 'light' } );
+			await page.goto( `/cortext/${ createdPage.slug }/` );
+			const body = page.locator( 'body' );
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(255, 255, 255)'
+			);
+
+			await page.getByRole( 'button', { name: 'Appearance' } ).click();
+			await page.getByRole( 'radio', { name: 'Dark' } ).click();
+			// Cortext dark.
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(39, 42, 49)'
+			);
+
+			await page.getByRole( 'radio', { name: 'Gazette' } ).check();
+			// Gazette dark, in its own style.
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(26, 24, 20)'
+			);
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-style',
+				'gazette'
+			);
+
+			// The pick holds on the next visit, from the first paint.
+			await page.reload();
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-palette',
+				'gazette-dark'
+			);
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(26, 24, 20)'
+			);
+		} finally {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'site',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
 	test( 'published page hides the WordPress admin bar for logged-in visitors', async ( {
 		page,
 		requestUtils,

@@ -1638,16 +1638,144 @@ final class Themes {
 	 * @param string $dark  Dark palette id.
 	 */
 	public static function visitor_css( string $style, string $light, string $dark ): string {
-		// The ids come sanitized, so each names a palette or a variant.
-		$palettes = array(
-			'light' => self::palette( $light ),
-			'dark'  => self::palette( $dark ),
-		);
-		// The design tokens point at the palette's, so they follow either side.
-		return ':root{color-scheme:light;' . self::declarations( $palettes['light']['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
+		return self::visitor_palettes_css( $light, $dark )
+			. ':root{' . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . '}'
 			. self::block_css( array( $style => '.cortext-public-page__body' ) )
-			. self::chip_css( array( $style => '.cortext-public-page__body' ) )
-			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes['dark']['tokens'] ) . '}}';
+			. self::chip_css( array( $style => '.cortext-public-page__body' ) );
+	}
+
+	/**
+	 * CSS for a published page whose readers pick its look: the site's
+	 * look as visitor_css() draws it, and every look's palettes and style
+	 * keyed off `<html>` as in the app, so stamping a reader's pick there
+	 * switches the page. The site's style also applies while nothing is
+	 * stamped, as without JavaScript.
+	 *
+	 * @param string $style Style id.
+	 * @param string $light Light palette id.
+	 * @param string $dark  Dark palette id.
+	 */
+	public static function reader_css( string $style, string $light, string $dark ): string {
+		$css    = self::visitor_palettes_css( $light, $dark );
+		$scopes = array();
+		foreach ( self::reader_styles( $style ) as $id ) {
+			$root          = $style === $id
+				? ':root:is(:not([data-cortext-style]),[data-cortext-style="' . $id . '"])'
+				: ':root[data-cortext-style="' . $id . '"]';
+			$css          .= $root . '{' . self::declarations( self::style_tokens( self::styles()[ $id ]['tokens'] ) ) . '}';
+			$scopes[ $id ] = $root . ' .cortext-public-page__body';
+		}
+		$css .= self::block_css( $scopes ) . self::chip_css( $scopes );
+		// Not palette_css(): it also puts the default palette on `:root`,
+		// over the site's.
+		foreach ( self::reader_palettes( $light, $dark ) as $id ) {
+			$palette = self::palette( $id );
+			$css    .= ':root[data-cortext-palette="' . $id . '"]{color-scheme:' . $palette['scheme'] . ';' . self::declarations( $palette['tokens'] ) . '}';
+		}
+		return $css;
+	}
+
+	/**
+	 * What the readers' picker needs: the site's look, each look, and the
+	 * swatches and fonts their tiles are drawn with. The site's look takes
+	 * the id of the look it matches, or `site`.
+	 *
+	 * @param string $style Style id.
+	 * @param string $light Light palette id.
+	 * @param string $dark  Dark palette id.
+	 * @return array{site: array<string, mixed>, looks: array<int, array<string, mixed>>, palettes: array<string, array<string, mixed>>, fonts: array<string, string>}
+	 */
+	public static function reader_data( string $style, string $light, string $dark ): array {
+		$site  = array(
+			'id'       => 'site',
+			'label'    => __( 'This site', 'cortext' ),
+			'palettes' => array(
+				'light' => $light,
+				'dark'  => $dark,
+			),
+			'style'    => $style,
+		);
+		$looks = array();
+		foreach ( self::looks() as $id => $look ) {
+			if ( $look['palettes'] === $site['palettes'] && $look['style'] === $style ) {
+				$site['id'] = $id;
+			}
+			$looks[] = array(
+				'id'       => $id,
+				'label'    => $look['label'],
+				'palettes' => $look['palettes'],
+				'style'    => $look['style'],
+			);
+		}
+		$palettes = array();
+		foreach ( self::reader_palettes( $light, $dark ) as $id ) {
+			$palettes[ $id ] = self::palette_preview( self::palette( $id ) );
+		}
+		$fonts = array();
+		foreach ( self::reader_styles( $style ) as $id ) {
+			$fonts[ $id ] = self::styles()[ $id ]['tokens']['font-display'];
+		}
+		return array(
+			'site'     => $site,
+			'looks'    => $looks,
+			'palettes' => $palettes,
+			'fonts'    => $fonts,
+		);
+	}
+
+	/**
+	 * The site's light palette on `:root`, its dark one behind the reader's
+	 * device preference, and the design tokens, which point at the
+	 * palette's so they follow either side. The ids come sanitized, so each
+	 * names a palette or a variant.
+	 *
+	 * @param string $light Light palette id.
+	 * @param string $dark  Dark palette id.
+	 */
+	private static function visitor_palettes_css( string $light, string $dark ): string {
+		return ':root{color-scheme:light;' . self::declarations( self::palette( $light )['tokens'] ) . self::design_token_declarations() . '}'
+			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( self::palette( $dark )['tokens'] ) . '}}';
+	}
+
+	/**
+	 * The styles readers can switch between: the site's and the looks'.
+	 *
+	 * @param string $style The site's style id.
+	 * @return array<string>
+	 */
+	private static function reader_styles( string $style ): array {
+		return array_values( array_unique( array_merge( array( $style ), array_column( self::looks(), 'style' ) ) ) );
+	}
+
+	/**
+	 * The palettes readers can switch between: the site's and the looks'.
+	 *
+	 * @param string $light The site's light palette id.
+	 * @param string $dark  The site's dark palette id.
+	 * @return array<string>
+	 */
+	private static function reader_palettes( string $light, string $dark ): array {
+		$ids = array( $light, $dark );
+		foreach ( self::looks() as $look ) {
+			array_push( $ids, $look['palettes']['light'], $look['palettes']['dark'] );
+		}
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * How a palette's tile is drawn: its swatches, and its primary button
+	 * where it has one of its own, as Cortext light's cyan.
+	 *
+	 * @param array<string, mixed> $palette A derived palette.
+	 * @return array{swatches: array<int, string>, primary?: string}
+	 */
+	private static function palette_preview( array $palette ): array {
+		$preview = array( 'swatches' => self::swatches( $palette ) );
+		$tokens  = $palette['tokens'];
+		if ( $tokens['button-primary-surface'] !== $tokens['accent'] ) {
+			$preview['primary'] = Color::long_hex( $tokens['button-primary-surface'] );
+		}
+		return $preview;
 	}
 
 	/**
@@ -1678,8 +1806,7 @@ final class Themes {
 	public static function client_data( int $user_id ): array {
 		$palettes = array();
 		foreach ( self::palettes() + self::user_palettes( $user_id ) as $id => $palette ) {
-			$tokens = $palette['tokens'];
-			$entry  = array(
+			$entry = array(
 				'id'       => $id,
 				'label'    => $palette['label'],
 				'family'   => $palette['family'],
@@ -1687,14 +1814,9 @@ final class Themes {
 				'pair'     => $palette['pair'],
 				'group'    => $palette['group'] ?? '',
 				'official' => $palette['official'] ?? '',
-				'swatches' => self::swatches( $palette ),
-			);
+			) + self::palette_preview( $palette );
 			if ( isset( $palette['colors'] ) ) {
 				$entry['colors'] = $palette['colors'];
-			}
-			// Primary buttons of their own, as Cortext light's cyan.
-			if ( $tokens['button-primary-surface'] !== $tokens['accent'] ) {
-				$entry['primary'] = Color::long_hex( $tokens['button-primary-surface'] );
 			}
 			// What a variant changes, for the picker and its swatches.
 			foreach ( $palette['accents'] ?? array() as $name => $accent ) {

@@ -291,6 +291,24 @@ palette also points the WordPress design tokens collection views read
 published documents change; the rest of the site keeps its theme either
 way.
 
+### Readers' picker
+
+The `cortext_reader_appearance_controls` filter (`false` by default, given
+the published document) lets readers of a document in the Cortext look pick
+light or dark and one of the looks for themselves. There is no setting for it on purpose: it's for pages that
+show off the looks, not something every site needs. The page then prints
+`Themes::reader_css()`: the site's look as above, plus every look's palettes
+and styles keyed off `<html>` as in the app. A head script stamps the
+reader's pick, kept in their browser (`cortext.readerAppearance` in
+localStorage), before the page paints, so pages stay the same for every
+reader and can be cached. The picker (`src/components/ReaderAppearance.js`)
+is the app's scheme toggle (`ColorSchemeToggle`) and look tiles
+(`TileGroup`, `AppearanceThumbnail`) in a corner button, with each tile
+showing its style's font, since the interface around documents doesn't
+reach readers. Turning it on loads the frontend runtime on the page
+(React and WordPress components), which pages with a collection view load
+anyway, and about 9 KB of compressed CSS.
+
 ## Tokens
 
 - `includes/Theming/Themes.php`: the registry. Palettes come in
