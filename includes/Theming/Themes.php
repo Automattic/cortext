@@ -62,10 +62,11 @@ final class Themes {
 
 	/**
 	 * Colors a palette of a family may add: the tint behind the selected
-	 * sidebar item, a pair for primary buttons other than the accent, and
+	 * sidebar item, a color for selections other than its accent
+	 * (`highlight`), a pair for primary buttons other than the accent, and
 	 * its red for destructive actions and errors.
 	 */
-	private const OPTIONAL_COLORS = array( 'selection', 'primary', 'on-primary', 'danger' );
+	private const OPTIONAL_COLORS = array( 'selection', 'highlight', 'primary', 'on-primary', 'danger' );
 
 	/**
 	 * The red for destructive actions and errors where a palette names none,
@@ -169,6 +170,11 @@ final class Themes {
 		}
 		if ( null !== $accent ) {
 			$palette['colors'] = $palette['accents'][ $accent ] + $palette['colors'];
+		}
+		// The highlight goes with the palette's own accent: another one
+		// tints selections in its own color.
+		if ( $palette['colors']['accent'] !== $source['palette']['colors']['accent'] ) {
+			unset( $palette['colors']['highlight'] );
 		}
 		return self::from_source( $source, $palette );
 	}
@@ -338,7 +344,7 @@ final class Themes {
 
 		$colors   = self::sanitize_colors( $palette['colors'] ?? null, self::FAMILY_COLORS, array( 'surface', 'strong', 'accent' ) );
 		$optional = array_intersect_key( (array) ( $palette['colors'] ?? array() ), array_flip( self::OPTIONAL_COLORS ) );
-		$extra    = self::sanitize_colors( $optional, array_keys( $optional ), array( 'primary', 'on-primary', 'danger' ) );
+		$extra    = self::sanitize_colors( $optional, array_keys( $optional ), array( 'highlight', 'primary', 'on-primary', 'danger' ) );
 		// The primary pair comes whole or not at all.
 		if ( null === $colors || null === $extra || isset( $extra['primary'] ) !== isset( $extra['on-primary'] ) ) {
 			return null;
@@ -1287,13 +1293,16 @@ final class Themes {
 	 * @return array<string, string>
 	 */
 	private static function tokens( array $colors, bool $dark, array $options = array() ): array {
+		// Selections take the accent's tint, or the palette's highlight, a
+		// lighter color that needs a little more of it to show.
 		$surface  = $colors['surface'];
 		$strong   = $colors['strong'];
 		$text     = $colors['text'];
 		$muted    = $colors['muted'];
 		$line     = $colors['line'];
 		$hover    = $dark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)';
-		$selected = $colors['selection'] ?? Color::rgba( $colors['accent'], $dark ? 0.18 : 0.14 );
+		$tint     = $colors['highlight'] ?? $colors['accent'];
+		$selected = $colors['selection'] ?? Color::rgba( $tint, isset( $colors['highlight'] ) ? 0.22 : ( $dark ? 0.18 : 0.14 ) );
 		$primary  = $colors['primary'] ?? $colors['accent'];
 		$on       = $colors['on-primary'] ?? $colors['on-accent'];
 		$danger   = $colors['danger'] ?? self::DANGER[ $dark ? 'dark' : 'light' ];
@@ -1322,7 +1331,7 @@ final class Themes {
 		// Selected text, in the strong ink on the accent's tint, lighter
 		// where the ink would no longer read on it.
 		$alpha = 0.3;
-		while ( $alpha > 0.1 && Color::contrast( $strong, Color::over( Color::rgba( $colors['accent'], $alpha ), $surface ) ) < 4.5 ) {
+		while ( $alpha > 0.1 && Color::contrast( $strong, Color::over( Color::rgba( $tint, $alpha ), $surface ) ) < 4.5 ) {
 			$alpha -= 0.02;
 		}
 
@@ -1332,7 +1341,7 @@ final class Themes {
 			'accent-text'                  => $accent_text( $surface ),
 			// Inline code in the accent sits on a tint of it.
 			'code-accent-text'             => $accent_text( Color::over( Color::rgba( $colors['accent'], self::CODE_TINT / 100 ), $surface ) ),
-			'text-selection'               => Color::rgba( $colors['accent'], round( $alpha, 2 ) ),
+			'text-selection'               => Color::rgba( $tint, round( $alpha, 2 ) ),
 			'button-primary-surface'       => $primary,
 			'button-primary-hover-surface' => Color::mix( $on, $primary, 12 ),
 			'button-primary-text'          => $on,
@@ -1371,6 +1380,8 @@ final class Themes {
 			'surface-hover'                => Color::over( $hover, $surface ),
 			'surface-hover-strong'         => Color::over( Color::scale_alpha( $hover, 1.4 ), $surface ),
 			'surface-selected'             => Color::over( Color::scale_alpha( $selected, 0.5 ), $surface ),
+			// The lines around selected rows, in the color they're filled with.
+			'surface-selected-line'        => Color::mix( $tint, Color::over( $line, $surface ), 35 ),
 			'surface-open'                 => $mix( 5 ),
 			'scrollbar-thumb'              => $dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
 			'scrollbar-thumb-hover'        => $dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(0, 0, 0, 0.28)',

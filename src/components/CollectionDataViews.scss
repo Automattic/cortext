@@ -746,7 +746,7 @@ tr:has(.cortext-title-cell--is-opening)
 // and rows scroll under it.
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,
 .cortext-data-view .dataviews-view-table tbody tr.is-selected + tr {
-	border-top-color: color-mix(in srgb, var(--cortext-accent) 35%, var(--cortext-chrome-border));
+	border-top-color: var(--cortext-surface-selected-line);
 }
 
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,

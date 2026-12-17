@@ -372,7 +372,9 @@ with a `slug`, a `name` and eight `colors`: `surface`, `sidebar`,
 `strong` (headings), `text`, `muted`, `line`, `accent` and `on-accent`.
 Colors are hex or `rgba()`; `surface`, `strong` and `accent` must be hex,
 since the grays and overlays are mixed from them. A palette may add
-`selection`, the tint behind the selected sidebar item, and a `primary`
+`selection`, the tint behind the selected sidebar item, `highlight`, a
+color its selections take instead of the accent (Cortext light's cyan,
+dropped when another accent or a version's own accent is picked), and a `primary`
 and `on-primary` pair for the chrome's primary buttons (sidebar, top bar,
 the document's identity actions and the tour), its brand mark; primary
 buttons elsewhere, as in dialogs and popovers, take the accent. That pair
