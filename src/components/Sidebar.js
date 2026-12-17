@@ -850,9 +850,12 @@ export default function Sidebar( {
 							) }
 						</Button>
 						<Button
-							className="cortext-sidebar__quick-action cortext-sidebar__quick-action--traits"
+							className={
+								'cortext-sidebar__quick-action cortext-sidebar__quick-action--traits' +
+								( isTraitsActive ? ' is-current' : '' )
+							}
 							label={ __( 'Traits', 'cortext' ) }
-							isPressed={ isTraitsActive }
+							aria-current={ isTraitsActive ? 'page' : undefined }
 							onClick={ openTraits }
 						>
 							<Icon icon={ tag } size={ 16 } />
