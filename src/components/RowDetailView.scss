@@ -592,6 +592,10 @@
 		border-radius: 4px;
 		box-sizing: border-box;
 
+		&:hover {
+			background: var(--cortext-row-detail-hover-surface);
+		}
+
 		&.is-dragging {
 			opacity: 0;
 		}
@@ -620,9 +624,10 @@
 		}
 	}
 
-	// Only the part under the pointer lights up, the name or the value, so
-	// it's clear what a click there acts on: the property, or its data.
-	// What can't be edited doesn't light up at all.
+	// As in a collection's table: the row lights up under the pointer, and
+	// the part of it under the pointer, the name or the value, takes a
+	// stronger box over its whole column, so it's clear what a click there
+	// acts on: the property, or its data. What can't be edited doesn't.
 	&__property--editable &__property-label,
 	&__property--editable &__property-value {
 		border-radius: 4px;
@@ -637,7 +642,7 @@
 
 	&__property--editable &__property-label:hover,
 	&__property--editable &__property-value:hover {
-		background: var(--cortext-row-detail-hover-surface);
+		background: var(--cortext-gray-100);
 	}
 
 	&__property-label {
