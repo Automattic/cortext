@@ -1,0 +1,7 @@
+// A share of the palette's shadow color, which is stronger in dark palettes
+// (0.4 black against 0.12 in light ones) so a card's lift still shows on a
+// dark surface. Pages without a Cortext palette get the light one.
+@function tint($share) {
+
+	@return color-mix(in srgb, var(--cortext-shadow-color, rgba(0, 0, 0, 0.12)) $share, transparent);
+}

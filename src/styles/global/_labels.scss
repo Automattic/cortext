@@ -16,9 +16,13 @@
 	font-family: var(--cortext-shell-font-family);
 }
 
-// A table's rows read at the document style's data size, as a document's
-// properties do. Its headers, toolbar and menus are the tool's.
-.dataviews-view-table tbody {
+// A view's rows, cards and their values read at the document style's data
+// size, as a document's properties do, in a table as in a grid, a list or
+// a board. Its headers, toolbar and menus are the tool's.
+// DataViews sets its own sizes on titles and fields, hence the scope.
+.dataviews-view-table tbody,
+.cortext-board__card,
+.cortext-data-view :is(.dataviews-view-grid, .dataviews-view-list) :is(.dataviews-title-field, .dataviews-view-grid__fields, .dataviews-view-list__fields) {
 	font-size: var(--cortext-data-size, 13px);
 }
 

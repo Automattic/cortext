@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../../styles/shadows" as shadow;
 
 // Board cards share the grid card's surface, border and hover lift so both
 // layouts read as the same kind of card.
@@ -31,7 +32,7 @@
 		box-sizing: border-box;
 		min-width: 0;
 		padding: $grid-unit-10;
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: var(--cortext-gray-100);
 		transition: box-shadow 120ms ease;
 
@@ -71,7 +72,7 @@
 		min-width: 0;
 		overflow: hidden;
 		border: $border-width solid var(--cortext-gray-200);
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: var(--cortext-canvas-surface);
 		transition:
 			border-color 120ms ease,
@@ -85,15 +86,15 @@
 		&:focus-within {
 			border-color: var(--cortext-gray-400);
 			box-shadow:
-				0 2px 8px rgba(0, 0, 0, 0.08),
-				0 0 0 1px rgba(0, 0, 0, 0.03);
+				0 2px 8px shadow.tint(66%),
+				0 0 0 1px shadow.tint(25%);
 		}
 
 		&:has(.cortext-title-cell--is-open),
 		&:has(.cortext-title-cell--is-opening) {
 			border-color: var(--cortext-accent);
 			box-shadow:
-				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 2px 8px shadow.tint(66%),
 				0 0 0 1px var(--cortext-accent);
 		}
 
@@ -106,8 +107,8 @@
 		&.is-overlay {
 			cursor: grabbing;
 			box-shadow:
-				0 8px 24px rgba(0, 0, 0, 0.16),
-				0 0 0 1px rgba(0, 0, 0, 0.04);
+				0 8px 24px shadow.tint(100%),
+				0 0 0 1px shadow.tint(33%);
 			transform: rotate(1.5deg);
 		}
 	}
@@ -197,6 +198,10 @@
 			white-space: normal;
 		}
 
+		.cortext-title-cell {
+			gap: $grid-unit-10;
+		}
+
 		&:focus-visible {
 			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
 			outline-offset: -2px;
@@ -207,11 +212,20 @@
 		display: flex;
 		flex-direction: column;
 		gap: $grid-unit-05;
-		padding: $grid-unit-05 $grid-unit-10 $grid-unit-15;
+		// The title's inset: values reach past it by their box's padding,
+		// as in a grid, so their text lines up with the title's icon.
+		padding: $grid-unit-05 $grid-unit-15 $grid-unit-15;
 	}
 
 	&__card-field {
 		min-width: 0;
+
+		// A checkbox lines up with the values above it, as in a grid.
+		.cortext-cell-checkbox {
+			justify-content: flex-start;
+			min-height: $grid-unit-30;
+			padding-block: 0;
+		}
 	}
 
 	// The column is already the hover gray of the footer New, so the
