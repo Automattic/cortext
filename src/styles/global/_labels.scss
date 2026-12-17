@@ -7,12 +7,14 @@
 .cortext-title-cell,
 .cortext-chip,
 .cortext-row-detail__property-value,
+.cortext-document-properties__value,
 .cortext-data-view-shell {
 	font-family: var(--cortext-label-font-family);
 }
 
 .cortext-column-header-label,
-.cortext-row-detail__property-label {
+.cortext-row-detail__property-label,
+.cortext-document-properties__label {
 	font-family: var(--cortext-shell-font-family);
 }
 
@@ -24,6 +26,14 @@
 .cortext-board__card,
 .cortext-data-view :is(.dataviews-view-grid, .dataviews-view-list) :is(.dataviews-title-field, .dataviews-view-grid__fields, .dataviews-view-list__fields) {
 	font-size: var(--cortext-data-size, 13px);
+}
+
+// A table's data reads in the palette's text color, whatever DataViews
+// gives it: titles, numbers and text, values that can't be edited, and
+// linked documents alike, in the app as on a published page. The column
+// headers keep their own.
+:is(.cortext-data-view, .wp-block-cortext-data-view) .dataviews-view-table tbody {
+	color: var(--cortext-text);
 }
 
 // Data text is centered by its capitals, not by the font's box: fonts that

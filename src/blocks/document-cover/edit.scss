@@ -67,16 +67,3 @@
 		opacity: 1;
 	}
 }
-
-// Cover overlap: when the icon sits right after the cover, pull
-// the block itself up so the title follows the visual icon position
-// instead of leaving a reserved blank row below the cover.
-/* stylelint-disable no-descending-specificity */
-.cortext-document-cover-block + .cortext-document-icon-block,
-[data-type="cortext/document-cover"] + [data-type="cortext/document-icon"] {
-	position: relative;
-	z-index: 1;
-	margin-block-start: -28px;
-	margin-block-end: 0;
-}
-/* stylelint-enable no-descending-specificity */
