@@ -33,6 +33,20 @@ async function signIn( browser, baseURL, user ) {
 		baseURL,
 		storageState: signedOut,
 	} );
+	// The shared site holds the sample content, which changes the welcome's
+	// copy and holds back the first document's tip. These tests walk a
+	// workspace without it.
+	await context.route(
+		/\/wp-admin\/admin\.php\?page=cortext/,
+		async ( route ) => {
+			const response = await route.fetch();
+			const body = ( await response.text() ).replace(
+				'"sampleContent":true',
+				'"sampleContent":false'
+			);
+			await route.fulfill( { response, body } );
+		}
+	);
 	const page = await context.newPage();
 	await page.goto( '/wp-login.php' );
 	await page.locator( '#user_login' ).fill( user.username );
