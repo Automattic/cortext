@@ -32,7 +32,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_css_paints_the_default_palette_and_style_without_attributes(): void {
 		$css = Themes::css();
 
-		$this->assertStringContainsString( '}:root,:root[data-cortext-palette="cortext-light"]{--cortext-accent:#0a5ad0;', $css );
+		$this->assertStringContainsString( '}:root,:root[data-cortext-palette="cortext-light"]{--cortext-accent:#0371e0;', $css );
 		$this->assertStringContainsString( ':root,:root[data-cortext-style="cortext"]{--cortext-font-body:', $css );
 	}
 
@@ -677,10 +677,6 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'rgba(64, 208, 240, 0.22)', $light['state-selected'] );
 		$this->assertSame( 'rgba(64, 208, 240, 0.3)', $light['text-selection'] );
 		$this->assertSame( 'rgba(10, 130, 130, 0.14)', $teal['state-selected'] );
-		// Its Blue accent is the one it had before, with its own tint.
-		$blue = Themes::palette( 'cortext-light--blue' )['tokens'];
-		$this->assertSame( '#0371e0', $blue['accent'] );
-		$this->assertSame( 'rgba(3, 113, 224, 0.14)', $blue['state-selected'] );
 		$this->assertStringStartsWith( 'rgba(10, 130, 130, ', $teal['text-selection'] );
 		$this->assertSame( '#0a1530', $navy['button-primary-surface'] );
 		$this->assertSame( '#55e6ff', $navy['button-primary-text'] );

@@ -324,9 +324,8 @@
 	}
 
 	// A palette in use opens its accent and its versions under its name.
-	// The accents are WordPress's palette at 22px, so eight fit the card's
-	// 215px line, a palette's own accent and seven more; Catppuccin's take
-	// two.
+	// The accents are WordPress's palette at 24px, so seven fit a line;
+	// palettes with more take two.
 	// Groups sit twice as far apart as a label from its control, so each
 	// reads as one. The last one keeps the card's own margin.
 	&__family-accent {
@@ -334,20 +333,9 @@
 
 		@include swatches.small-swatches;
 
-		.components-circular-option-picker__option-wrapper,
-		.components-circular-option-picker__option.components-button {
-			width: 22px;
-			height: 22px;
-		}
-
-		// The check WordPress draws at 24px, at the swatch's size.
-		.components-circular-option-picker__option-wrapper > svg {
-			width: 22px;
-			height: 22px;
-		}
-
+		// Seven at 24px fill the card's width with 6px between them.
 		.components-circular-option-picker__swatches {
-			gap: 5px;
+			gap: 6px;
 		}
 	}
 
