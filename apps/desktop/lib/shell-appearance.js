@@ -69,25 +69,18 @@ function shellColors( remembered, scheme ) {
 	};
 }
 
-// Folds what the app showed into what desktop remembers. The page knows the
-// preference it loaded with, which a pick made since then doesn't change. A
-// scheme that differs from that preference was picked since: one that differs
-// from the system's is a fixed pick, and one that matches it shows the same
-// as following the system, so that is what gets remembered.
-function rememberShown( remembered, shown, systemDark ) {
+// Folds what the app showed into what desktop remembers: the scheme it is set
+// to, and the colors of the scheme on screen. The page's preference stays
+// current as the person picks; its scheme can be a preview of the other one,
+// which only says which colors were read.
+function rememberShown( remembered, shown ) {
 	if ( shown?.scheme !== 'light' && shown?.scheme !== 'dark' ) {
 		return remembered;
 	}
-	const system = systemScheme( systemDark );
-	let preference = PREFERENCES.includes( shown.preference )
-		? shown.preference
-		: 'auto';
-	const expected = preference === 'auto' ? system : preference;
-	if ( shown.scheme !== expected ) {
-		preference = shown.scheme === system ? 'auto' : shown.scheme;
-	}
 	return {
-		preference,
+		preference: PREFERENCES.includes( shown.preference )
+			? shown.preference
+			: 'auto',
 		colors: {
 			...remembered?.colors,
 			[ shown.scheme ]: {
@@ -98,16 +91,16 @@ function rememberShown( remembered, shown, systemDark ) {
 	};
 }
 
-// What the loading page says. A plain launch only shows the logo; setting up
-// the site the first time, or again after an update, takes longer and says so.
-function launchMessage( { hasSite, siteVersion, appVersion } ) {
-	if ( ! hasSite ) {
+// What the loading page says, for the site work this launch does first (see
+// pendingSiteWork). A plain launch only shows the logo.
+function launchMessage( work ) {
+	if ( work === 'setup' ) {
 		return {
 			status: 'Setting up your workspace…',
 			note: 'The first launch takes a little longer while Cortext unpacks.',
 		};
 	}
-	if ( siteVersion !== appVersion ) {
+	if ( work === 'update' ) {
 		return {
 			status: 'Updating Cortext…',
 			note: 'This takes a little longer right after an update.',

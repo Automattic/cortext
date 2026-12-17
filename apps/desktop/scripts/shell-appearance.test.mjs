@@ -57,28 +57,24 @@ test( 'keeps only colors it can put in a stylesheet', () => {
 } );
 
 test( 'remembers the colors of the scheme the app showed', () => {
-	const remembered = rememberShown(
-		undefined,
-		{ scheme: 'dark', preference: 'auto', ...gazetteDark },
-		true
-	);
+	const remembered = rememberShown( undefined, {
+		scheme: 'dark',
+		preference: 'auto',
+		...gazetteDark,
+	} );
 
 	assert.deepEqual( remembered, {
 		preference: 'auto',
 		colors: { dark: gazetteDark },
 	} );
 	assert.deepEqual(
-		rememberShown(
-			remembered,
-			{
-				scheme: 'light',
-				preference: 'auto',
-				background: '#fff',
-				text: '#000',
-				muted: '#666',
-			},
-			false
-		).colors,
+		rememberShown( remembered, {
+			scheme: 'light',
+			preference: 'auto',
+			background: '#fff',
+			text: '#000',
+			muted: '#666',
+		} ).colors,
 		{
 			dark: gazetteDark,
 			light: { background: '#fff', text: '#000', muted: '#666' },
@@ -86,59 +82,34 @@ test( 'remembers the colors of the scheme the app showed', () => {
 	);
 } );
 
-test( 'works out a scheme picked since the page loaded', () => {
-	const shown = ( scheme, preference ) => ( { scheme, preference } );
-
-	// Picked dark while the system is light.
+test( 'keeps the preference the page has, even while it previews the other scheme', () => {
+	// Following the system, with Appearance previewing dark.
 	assert.equal(
-		rememberShown( undefined, shown( 'dark', 'auto' ), false ).preference,
-		'dark'
-	);
-	// Went back to following a dark system.
-	assert.equal(
-		rememberShown( undefined, shown( 'dark', 'light' ), true ).preference,
+		rememberShown( undefined, { scheme: 'dark', preference: 'auto' } )
+			.preference,
 		'auto'
 	);
-	// Still on the light pick, whatever the system shows.
 	assert.equal(
-		rememberShown( undefined, shown( 'light', 'light' ), true ).preference,
-		'light'
+		rememberShown( undefined, { scheme: 'light', preference: 'dark' } )
+			.preference,
+		'dark'
+	);
+	assert.equal(
+		rememberShown( undefined, { scheme: 'light', preference: 'sepia' } )
+			.preference,
+		'auto'
 	);
 } );
 
 test( 'leaves what it knew when the page shows no scheme', () => {
 	const remembered = { preference: 'dark', colors: {} };
 
-	assert.equal( rememberShown( remembered, null, false ), remembered );
-	assert.equal(
-		rememberShown( remembered, { scheme: undefined }, false ),
-		remembered
-	);
+	assert.equal( rememberShown( remembered, null ), remembered );
+	assert.equal( rememberShown( remembered, { scheme: undefined } ), remembered );
 } );
 
-test( 'only explains the wait when the site is being set up', () => {
-	assert.match(
-		launchMessage( {
-			hasSite: false,
-			siteVersion: null,
-			appVersion: '0.8.0',
-		} ).status,
-		/Setting up/
-	);
-	assert.match(
-		launchMessage( {
-			hasSite: true,
-			siteVersion: '0.7.0',
-			appVersion: '0.8.0',
-		} ).status,
-		/Updating/
-	);
-	assert.deepEqual(
-		launchMessage( {
-			hasSite: true,
-			siteVersion: '0.8.0',
-			appVersion: '0.8.0',
-		} ),
-		{ status: '', note: '' }
-	);
+test( 'only explains the wait when the site is set up or updated', () => {
+	assert.match( launchMessage( 'setup' ).status, /Setting up/ );
+	assert.match( launchMessage( 'update' ).status, /Updating/ );
+	assert.deepEqual( launchMessage( null ), { status: '', note: '' } );
 } );

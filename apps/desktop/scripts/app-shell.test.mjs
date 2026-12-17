@@ -109,7 +109,7 @@ function loadMain(
 		},
 		'./lib/site-refresh': {
 			ensureSiteFromSnapshot,
-			readMarker: () => null,
+			pendingSiteWork: () => null,
 			refreshSiteIfOutdated,
 			recoverInterruptedSwap: () => {},
 		},

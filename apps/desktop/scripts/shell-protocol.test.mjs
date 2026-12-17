@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -136,6 +136,25 @@ test( 'escapes values and empties slots it has no value for', () => {
 		} ),
 		'<p>&lt;b&gt;&quot;Tom&quot; &amp; Jerry&#39;s&lt;/b&gt;</p><p></p>'
 	);
+} );
+
+test( 'fills every slot of the real loading and error pages', () => {
+	const { launchMessage, shellColors } = require( '../lib/shell-appearance' );
+	const values = {
+		colorScheme: 'light',
+		...shellColors( undefined, 'light' ),
+		...launchMessage( 'setup' ),
+		icon: 'data:image/png;base64,AAAA',
+	};
+
+	for ( const page of [ 'loading.html', 'error.html' ] ) {
+		const html = renderShellPage(
+			readFileSync( path.join( import.meta.dirname, '..', page ), 'utf8' ),
+			values
+		);
+		assert.doesNotMatch( html, /\{\{/, page );
+		assert.match( html, /background: #ffffff;/, page );
+	}
 } );
 
 test( 'logs a shell page that fails to load instead of throwing', async ( t ) => {

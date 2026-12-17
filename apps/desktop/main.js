@@ -60,7 +60,7 @@ const {
 } = require( './lib/auto-update' );
 const {
 	ensureSiteFromSnapshot,
-	readMarker,
+	pendingSiteWork,
 	refreshSiteIfOutdated,
 	recoverInterruptedSwap,
 } = require( './lib/site-refresh' );
@@ -143,7 +143,12 @@ function quitAfterRuntimeStops() {
 	if ( appQuitPromise ) {
 		return appQuitPromise;
 	}
-	appQuitPromise = stopRuntimeBeforeQuit()
+	// Reads the look while PHP stops: the page is still there until the app
+	// quits, and the read doesn't need PHP.
+	appQuitPromise = Promise.all( [
+		stopRuntimeBeforeQuit(),
+		rememberAppearance( mainWindow ),
+	] )
 		.then( () => {
 			allowQuit = true;
 			app.quit();
@@ -339,15 +344,14 @@ function iconDataUrl( scheme ) {
 // Remembers the scheme and colors the app shows, for the next launch's
 // loading page. Shell pages have nothing to read and leave it as it was.
 async function rememberAppearance( win ) {
+	if ( ! win ) {
+		return;
+	}
 	try {
 		const shown = await win.webContents.executeJavaScript( READ_SHOWN );
 		settings.set(
 			'appearance',
-			rememberShown(
-				settings.get( 'appearance' ),
-				shown,
-				nativeTheme.shouldUseDarkColors
-			)
+			rememberShown( settings.get( 'appearance' ), shown )
 		);
 	} catch ( error ) {
 		console.error( '[cortext-desktop] failed to read the look:', error );
@@ -368,7 +372,6 @@ function createWindow( runtimeSession ) {
 		),
 	} );
 	win.on( 'close', ( event ) => {
-		void rememberAppearance( win );
 		// electron-updater closes all windows before it emits before-quit. Allow
 		// the windows to close; before-quit will wait for PHP.
 		if ( allowQuit || updaterQuitRequested ) {
@@ -455,11 +458,14 @@ async function startDesktop() {
 		}
 
 		const siteRoot = getSiteRoot();
-		launch = launchMessage( {
-			hasSite: fs.existsSync( path.join( siteRoot, 'wordpress' ) ),
-			siteVersion: readMarker( siteRoot ),
-			appVersion: app.getVersion(),
-		} );
+		recoverInterruptedSwap( siteRoot );
+		launch = launchMessage(
+			pendingSiteWork( {
+				snapshotZip: SNAPSHOT_ZIP,
+				siteRoot,
+				version: app.getVersion(),
+			} )
+		);
 
 		refreshMenu();
 		win = createWindow( runtimeSession );
@@ -476,7 +482,6 @@ async function startDesktop() {
 			return;
 		}
 
-		recoverInterruptedSwap( siteRoot );
 		const hadExistingSite = fs.existsSync(
 			path.join( siteRoot, 'wordpress' )
 		);

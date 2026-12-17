@@ -41,8 +41,8 @@ function renderShellPage( template, values = {} ) {
 	);
 }
 
-// `pageValues` returns what the pages show for this launch, asked on every
-// request since it can change between the loading page and the error page.
+// `pageValues` returns what the pages show for this launch. It's asked on every
+// request, so an error page uses the look read since the loading page.
 function installShellProtocol(
 	runtimeSession,
 	{ loadingPage, errorPage, pageValues = () => ( {} ) }
