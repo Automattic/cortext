@@ -1060,6 +1060,17 @@ test.describe( 'Public page rendering', () => {
 				params: { context: 'edit' },
 			} );
 
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
 			await clearWordPressAuthCookies( page.context() );
 			const response = await page.goto( link );
 			expect( response?.status() ).toBe( 200 );
@@ -1076,7 +1087,34 @@ test.describe( 'Public page rendering', () => {
 			await expect( items.nth( 0 ) ).toContainText( 'Ursula K. Le Guin' );
 			await expect( items.nth( 1 ) ).toContainText( 'Year' );
 			await expect( items.nth( 1 ) ).toContainText( '1968' );
+
+			// In the Cortext look, names and values read at the style's data
+			// size, as the editor's properties do.
+			const sizes = await items.nth( 0 ).evaluate( ( item ) => ( {
+				data: getComputedStyle( document.documentElement )
+					.getPropertyValue( '--cortext-data-size' )
+					.trim(),
+				label: getComputedStyle(
+					item.querySelector( '.cortext-document-properties__label' )
+				).fontSize,
+				value: getComputedStyle(
+					item.querySelector( '.cortext-document-properties__value' )
+				).fontSize,
+			} ) );
+			expect( sizes.label ).toBe( sizes.data );
+			expect( sizes.value ).toBe( sizes.data );
 		} finally {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'site',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
 			await deleteIfCreated(
 				requestUtils,
 				row && `/wp/v2/crtxt_documents/${ row.id }`

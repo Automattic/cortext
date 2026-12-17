@@ -7,12 +7,14 @@
 .cortext-title-cell,
 .cortext-chip,
 .cortext-row-detail__property-value,
+.cortext-document-properties__value,
 .cortext-data-view-shell {
 	font-family: var(--cortext-label-font-family);
 }
 
 .cortext-column-header-label,
-.cortext-row-detail__property-label {
+.cortext-row-detail__property-label,
+.cortext-document-properties__label {
 	font-family: var(--cortext-shell-font-family);
 }
 

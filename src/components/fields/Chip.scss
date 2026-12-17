@@ -4,11 +4,10 @@
 // Its colors come inline as `--cortext-chip-bg` and `--cortext-chip-fg`
 // when an option color is present; the neutral modifier covers options
 // without one. The document style may draw it outlined or in brackets
-// instead (`Themes::chip_css()`).
-.cortext-chip {
+// instead (`Themes::chip_css()`). The shape is a mixin too, for chips that
+// other rules draw smaller, as inline property references do.
+@mixin shape {
 	display: inline-flex;
-	background-color: var(--cortext-chip-bg);
-	color: var(--cortext-chip-fg);
 	align-items: center;
 	box-sizing: border-box;
 	gap: 4px;
@@ -23,6 +22,13 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.cortext-chip {
+
+	@include shape;
+	background-color: var(--cortext-chip-bg);
+	color: var(--cortext-chip-fg);
 
 	// `default` is the palette's neutral chip.
 	&--neutral {
