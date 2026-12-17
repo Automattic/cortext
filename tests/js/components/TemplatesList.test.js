@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
@@ -6,6 +12,8 @@ jest.mock( '@wordpress/i18n', () => ( {
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
+	arrowDown: 'arrowDown',
+	arrowUp: 'arrowUp',
 	copy: 'copy',
 	pencil: 'pencil',
 	plus: 'plus',
@@ -106,12 +114,17 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 	};
 } );
 
+const mockReorderTemplates = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	TEMPLATE_KIND_ROW: 'row',
 	deleteTemplate: jest.fn(),
 	duplicateTemplate: jest.fn(),
 	setTemplateDefault: jest.fn(),
+	sortMenuTemplates: jest.requireActual(
+		'../../../src/templates/menuTemplates'
+	).sortMenuTemplates,
+	useReorderTemplates: () => mockReorderTemplates,
 	useTemplates: jest.fn(),
 } ) );
 
@@ -161,6 +174,7 @@ function renderList( props = {} ) {
 }
 
 beforeEach( () => {
+	mockReorderTemplates.mockReset();
 	deleteTemplate.mockReset();
 	duplicateTemplate.mockReset();
 	setTemplateDefault.mockReset();
@@ -358,5 +372,40 @@ describe( 'TemplatesList', () => {
 
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 1, 1, true );
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 2, 2, false );
+	} );
+
+	it( 'moves a template up or down in the New menus', async () => {
+		useTemplates.mockReturnValue( {
+			templates: [
+				{ id: 1, title: 'One', menu_order: 0 },
+				{ id: 2, title: 'Two', menu_order: 1 },
+				{ id: 3, title: 'Three', menu_order: 2 },
+				{ id: 4, title: 'Default', is_default: true },
+			],
+			isResolving: false,
+		} );
+		mockReorderTemplates.mockResolvedValue( [] );
+		renderList();
+
+		// The default leads every menu, so it doesn't move.
+		expect(
+			screen.queryByRole( 'button', { name: 'Move up 4' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move up 1' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move down 3' } )
+		).not.toBeInTheDocument();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Move up 3' } ) );
+
+		await waitFor( () =>
+			expect( mockReorderTemplates ).toHaveBeenCalledWith( [
+				expect.objectContaining( { id: 1 } ),
+				expect.objectContaining( { id: 3 } ),
+				expect.objectContaining( { id: 2 } ),
+			] )
+		);
 	} );
 } );

@@ -28,11 +28,6 @@ final class Templates {
 	public const KIND_PAGE = 'page';
 	public const KIND_ROW  = 'row';
 
-	// Each user's last use of each template, which orders the New menus.
-	// Keeps only the most recent entries.
-	public const LAST_USED_META_KEY = 'cortext_template_last_used';
-	private const LAST_USED_LIMIT   = 50;
-
 	private const TEMPLATE_HEADER_BLOCKS = array(
 		'core/post-title',
 		'cortext/document-cover',
@@ -236,42 +231,11 @@ final class Templates {
 		}
 		$meta = $this->template_meta( $template );
 
-		$document = self::KIND_ROW === $meta['kind']
-			? $this->instantiate_row( $template, $meta, $args )
-			: $this->instantiate_page( $template, $args );
-		if ( ! is_wp_error( $document ) ) {
-			$this->record_use( $id );
+		if ( self::KIND_ROW === $meta['kind'] ) {
+			return $this->instantiate_row( $template, $meta, $args );
 		}
-		return $document;
-	}
 
-	/**
-	 * When the current user last created a document from a template.
-	 *
-	 * @param int $id Template id.
-	 * @return int|null Unix time, or null if they never used it.
-	 */
-	public static function last_used( int $id ): ?int {
-		return self::last_used_times( get_current_user_id() )[ $id ] ?? null;
-	}
-
-	/**
-	 * A user's last use of each template.
-	 *
-	 * @param int $user_id User whose uses to read.
-	 * @return array<int, int> Unix time by template id.
-	 */
-	private static function last_used_times( int $user_id ): array {
-		$raw = get_user_meta( $user_id, self::LAST_USED_META_KEY, true );
-		return is_array( $raw ) ? array_map( 'intval', $raw ) : array();
-	}
-
-	private function record_use( int $id ): void {
-		$user_id      = get_current_user_id();
-		$times        = self::last_used_times( $user_id );
-		$times[ $id ] = time();
-		arsort( $times );
-		update_user_meta( $user_id, self::LAST_USED_META_KEY, array_slice( $times, 0, self::LAST_USED_LIMIT, true ) );
+		return $this->instantiate_page( $template, $args );
 	}
 
 	public function format_template( WP_Post $template ): array {

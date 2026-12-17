@@ -1061,6 +1061,21 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// The view bar's New opens the row it makes: it lands away from the
+	// button, at the end of the table or in a board column.
+	const toolbarNewRow = (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created );
+				requestOpenRow( created );
+			} }
+			presentation="toolbar"
+		/>
+	);
+
 	const openRowActionContext = useMemo(
 		() => ( {
 			enabled:
@@ -2465,6 +2480,7 @@ export default function CollectionDataViews( {
 										<DataViewsChrome
 											footer={ dataViewsFooter }
 											header={ header }
+											newButton={ toolbarNewRow }
 											layoutSwitcher={
 												<LayoutSwitcher
 													type={ view?.type }

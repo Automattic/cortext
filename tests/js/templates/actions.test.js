@@ -137,6 +137,5 @@ describe( 'template actions', () => {
 			method: 'POST',
 			data: { parent: 2 },
 		} );
-		expectListsRefreshed();
 	} );
 } );

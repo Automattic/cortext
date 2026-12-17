@@ -77,7 +77,5 @@ export async function instantiateTemplate( id, data = {} ) {
 		data,
 	} );
 	countFeature( 'template' );
-	// The New menus order templates by the user's last use.
-	refreshTemplateLists();
 	return response?.document ?? null;
 }

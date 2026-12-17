@@ -1,35 +1,50 @@
 import { menuTemplates } from '../../../src/templates/menuTemplates';
 
-function template( id, { isDefault = false, lastUsed = null, modified } ) {
-	return { id, is_default: isDefault, last_used: lastUsed, modified };
+function template( id, { isDefault = false, menuOrder = 0, modified } ) {
+	return { id, is_default: isDefault, menu_order: menuOrder, modified };
 }
 
 describe( 'menuTemplates', () => {
-	it( 'lists the default, then the last used, then the last edited', () => {
-		const templates = [
-			template( 1, { modified: '2026-12-10T10:00:00' } ),
-			template( 2, { lastUsed: 100, modified: '2026-12-01T10:00:00' } ),
-			template( 3, { modified: '2026-12-11T10:00:00' } ),
-			template( 4, { lastUsed: 200, modified: '2026-12-02T10:00:00' } ),
-			template( 5, {
-				isDefault: true,
-				modified: '2026-11-01T10:00:00',
-			} ),
-		];
+	const templates = [
+		template( 1, { menuOrder: 2, modified: '2026-12-10T10:00:00' } ),
+		template( 2, { menuOrder: 1, modified: '2026-12-01T10:00:00' } ),
+		template( 3, { menuOrder: 3, modified: '2026-12-11T10:00:00' } ),
+		template( 4, {
+			isDefault: true,
+			menuOrder: 4,
+			modified: '2026-11-01T10:00:00',
+		} ),
+	];
 
+	it( 'lists the default, then the set order', () => {
 		const { shown, hasMore } = menuTemplates( templates );
 
-		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 5, 4 ] );
+		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 4, 2, 1, 3 ] );
+		expect( hasMore ).toBe( false );
+	} );
+
+	it( 'cuts the list at the limit', () => {
+		const { shown, hasMore } = menuTemplates( templates, { limit: 2 } );
+
+		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 4, 2 ] );
 		expect( hasMore ).toBe( true );
 	} );
 
-	it( 'falls back to the last edited when nothing was used', () => {
-		const { shown, hasMore } = menuTemplates( [
+	it( 'puts the newest edit first among templates nobody placed', () => {
+		const { shown } = menuTemplates( [
 			template( 1, { modified: '2026-12-01T10:00:00' } ),
 			template( 2, { modified: '2026-12-03T10:00:00' } ),
 		] );
 
 		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 2, 1 ] );
-		expect( hasMore ).toBe( false );
+	} );
+
+	it( 'puts the newest template first when edits tie', () => {
+		const { shown } = menuTemplates( [
+			template( 1, { modified: '2026-12-01T10:00:00' } ),
+			template( 2, { modified: '2026-12-01T10:00:00' } ),
+		] );
+
+		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 2, 1 ] );
 	} );
 } );

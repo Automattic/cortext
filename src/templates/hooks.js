@@ -26,7 +26,7 @@ const LIST_FIELDS = [
 	'meta',
 	'modified_gmt',
 	'cortext_is_default',
-	'cortext_last_used',
+	'menu_order',
 ];
 
 function toTemplate( record ) {
@@ -39,12 +39,13 @@ function toTemplate( record ) {
 		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
 		is_default: Boolean( record.cortext_is_default ),
 		modified: record.modified_gmt,
-		last_used: record.cortext_last_used ?? null,
+		menu_order: record.menu_order ?? 0,
 	};
 }
 
 /**
- * Templates of a kind and, for rows, of a collection, newest edit first.
+ * Templates of a kind and, for rows, of a collection. `menuTemplates` puts
+ * them in menu order.
  *
  * @param {Object}  options
  * @param {string}  options.kind         Template kind, page or row.
@@ -60,8 +61,8 @@ export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 		() => ( {
 			status: [ 'private', 'draft', 'publish' ],
 			per_page: -1,
-			orderby: 'modified',
-			order: 'desc',
+			orderby: 'menu_order',
+			order: 'asc',
 			_fields: LIST_FIELDS,
 			...( kind ? { cortext_kind: kind } : {} ),
 			...( collectionId ? { cortext_collection: collectionId } : {} ),
@@ -98,6 +99,37 @@ export function useInstantiateTemplate() {
 			return created;
 		},
 		[ invalidateResolution ]
+	);
+}
+
+/**
+ * Saves a new order for the New menus. Only templates whose place changed are
+ * saved.
+ *
+ * @return {Function} Called with the templates in their new order, the
+ *                    default left out.
+ */
+export function useReorderTemplates() {
+	const { saveEntityRecord } = useDispatch( 'core' );
+	return useCallback(
+		( ordered ) =>
+			Promise.all(
+				ordered
+					.map( ( template, index ) => ( { template, index } ) )
+					.filter(
+						( { template, index } ) =>
+							( template.menu_order ?? 0 ) !== index
+					)
+					.map( ( { template, index } ) =>
+						saveEntityRecord(
+							'postType',
+							TEMPLATE_POST_TYPE,
+							{ id: template.id, menu_order: index },
+							{ throwOnError: true }
+						)
+					)
+			),
+		[ saveEntityRecord ]
 	);
 }
 

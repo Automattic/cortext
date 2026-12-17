@@ -23,6 +23,7 @@ import { useDispatch } from '@wordpress/data';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
 import {
 	useInstantiateTemplate,
+	useReorderTemplates,
 	useTemplates,
 } from '../../../src/templates/hooks';
 
@@ -50,7 +51,7 @@ describe( 'useTemplates', () => {
 					'meta',
 					'modified_gmt',
 					'cortext_is_default',
-					'cortext_last_used',
+					'menu_order',
 				],
 			} ),
 			{ enabled: true }
@@ -75,7 +76,7 @@ describe( 'useTemplates', () => {
 					title: { raw: 'Weekly sync' },
 					modified_gmt: '2026-12-01T10:00:00',
 					cortext_is_default: true,
-					cortext_last_used: 1765000000,
+					menu_order: 3,
 					meta: {
 						cortext_template_kind: 'row',
 						cortext_template_collection_id: 7,
@@ -100,7 +101,7 @@ describe( 'useTemplates', () => {
 					field_values: { 'field-1': 'Open' },
 					is_default: true,
 					modified: '2026-12-01T10:00:00',
-					last_used: 1765000000,
+					menu_order: 3,
 				},
 			],
 		} );
@@ -135,6 +136,31 @@ describe( 'useInstantiateTemplate', () => {
 		} );
 		expect( invalidateResolution ).toHaveBeenCalledTimes(
 			afterDocumentTrash.length
+		);
+	} );
+} );
+
+describe( 'useReorderTemplates', () => {
+	it( 'saves only the templates whose place changed', async () => {
+		const saveEntityRecord = jest.fn().mockResolvedValue( {} );
+		useDispatch.mockReturnValue( { saveEntityRecord } );
+
+		const { result } = renderHook( () => useReorderTemplates() );
+
+		await act( async () => {
+			await result.current( [
+				{ id: 3, menu_order: 0 },
+				{ id: 1, menu_order: 0 },
+				{ id: 2, menu_order: 2 },
+			] );
+		} );
+
+		expect( saveEntityRecord ).toHaveBeenCalledTimes( 1 );
+		expect( saveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_template',
+			{ id: 1, menu_order: 1 },
+			{ throwOnError: true }
 		);
 	} );
 } );

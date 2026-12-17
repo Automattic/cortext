@@ -11,9 +11,16 @@ import {
 } from '@wordpress/components';
 import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { humanTimeDiff } from '@wordpress/date';
-import { useMemo, useState } from '@wordpress/element';
+import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { copy, pencil, plus, trash } from '@wordpress/icons';
+import {
+	arrowDown,
+	arrowUp,
+	copy,
+	pencil,
+	plus,
+	trash,
+} from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
@@ -23,6 +30,8 @@ import {
 	deleteTemplate,
 	duplicateTemplate,
 	setTemplateDefault,
+	sortMenuTemplates,
+	useReorderTemplates,
 	useTemplates,
 } from '../templates';
 
@@ -137,6 +146,21 @@ export default function TemplatesList( {
 	const defaultTemplate = templates.find(
 		( template ) => template.is_default
 	);
+	// The templates under the default, in the order the New menus list them.
+	const ordered = useMemo(
+		() =>
+			sortMenuTemplates( templates ).filter(
+				( template ) => ! template.is_default
+			),
+		[ templates ]
+	);
+	// The default, and the blank document, are -1: they lead the menus.
+	const placeOf = useCallback(
+		( item ) =>
+			ordered.findIndex( ( template ) => template.id === item.id ),
+		[ ordered ]
+	);
+	const reorderTemplates = useReorderTemplates();
 	const { fields } = useCollectionFields( isRow ? collectionId : null );
 	const [ actionError, setError ] = useState( null );
 	const error = actionError ?? createError;
@@ -151,7 +175,7 @@ export default function TemplatesList( {
 		search: '',
 		fields: isRow ? [ 'defaults', 'modified' ] : [ 'modified' ],
 		titleField: 'title',
-		sort: { field: 'title', direction: 'asc' },
+		sort: { field: 'order', direction: 'asc' },
 		filters: [],
 		layout: TABLE_LAYOUT,
 	} ) );
@@ -217,8 +241,15 @@ export default function TemplatesList( {
 				getValue: ( { item } ) => item.modified ?? '',
 				render: ( { item } ) => editedAgo( item ),
 			},
+			{
+				id: 'order',
+				label: __( 'Menu order', 'cortext' ),
+				enableGlobalSearch: false,
+				// The default leads every New menu.
+				getValue: ( { item } ) => placeOf( item ),
+			},
 		],
-		[ fieldLabels, onEdit, onUse ]
+		[ fieldLabels, onEdit, onUse, placeOf ]
 	);
 
 	const actions = useMemo( () => {
@@ -230,6 +261,20 @@ export default function TemplatesList( {
 			} catch {
 				setError(
 					__( "Couldn't change the default template.", 'cortext' )
+				);
+			}
+		};
+		const move = async ( item, offset ) => {
+			const from = placeOf( item );
+			const next = [ ...ordered ];
+			next.splice( from, 1 );
+			next.splice( from + offset, 0, item );
+			setError( null );
+			try {
+				await reorderTemplates( next );
+			} catch {
+				setError(
+					__( "Couldn't save the templates' order.", 'cortext' )
 				);
 			}
 		};
@@ -270,6 +315,23 @@ export default function TemplatesList( {
 				label: __( 'Stop using as default', 'cortext' ),
 				isEligible: ( item ) => isTemplate( item ) && item.is_default,
 				callback: ( [ item ] ) => changeDefault( item.id, false ),
+			},
+			{
+				id: 'move-up',
+				label: __( 'Move up', 'cortext' ),
+				icon: arrowUp,
+				isEligible: ( item ) => placeOf( item ) > 0,
+				callback: ( [ item ] ) => move( item, -1 ),
+			},
+			{
+				id: 'move-down',
+				label: __( 'Move down', 'cortext' ),
+				icon: arrowDown,
+				isEligible: ( item ) => {
+					const place = placeOf( item );
+					return place >= 0 && place < ordered.length - 1;
+				},
+				callback: ( [ item ] ) => move( item, 1 ),
 			},
 			{
 				id: 'duplicate',
@@ -314,7 +376,7 @@ export default function TemplatesList( {
 				),
 			},
 		];
-	}, [ defaultTemplate, onEdit, onUse ] );
+	}, [ defaultTemplate, onEdit, onUse, ordered, placeOf, reorderTemplates ] );
 
 	const { data, paginationInfo } = useMemo( () => {
 		const filtered = filterSortAndPaginate( templates, view, viewFields );

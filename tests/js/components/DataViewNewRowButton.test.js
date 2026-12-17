@@ -14,7 +14,6 @@ jest.mock( '@wordpress/icons', () => ( {
 	chevronDown: 'chevronDown',
 	cog: 'cog',
 	layout: 'layout',
-	moreHorizontal: 'moreHorizontal',
 	page: 'page',
 	plus: 'plus',
 } ) );
@@ -30,11 +29,13 @@ jest.mock( '@wordpress/components', () => {
 			onClick,
 			disabled,
 			isBusy,
+			variant,
 		} ) => (
 			<button
 				type="button"
 				aria-label={ label }
 				className={ className }
+				data-variant={ variant }
 				onClick={ onClick }
 				disabled={ disabled || isBusy }
 			>
@@ -84,16 +85,16 @@ jest.mock( '../../../src/templates', () => ( {
 jest.mock( '../../../src/components/TemplatesManagerModal', () => ( props ) => (
 	<div data-testid="templates-manager">
 		{ props.kind } { props.collectionId }
-		{ props.onUse ? (
-			<button
-				type="button"
-				onClick={ () => props.onUse( { id: 13, title: 'Delta' } ) }
-			>
-				Use Delta
-			</button>
-		) : null }
 	</div>
 ) );
+
+// Dragging has its own tests. Here the menu only needs the items, in order.
+jest.mock(
+	'../../../src/components/SortableTemplateItems',
+	() =>
+		( { templates, renderItem } ) =>
+			templates.map( renderItem )
+);
 
 import DataViewNewRowButton from '../../../src/components/DataViewNewRowButton';
 import {
@@ -385,21 +386,15 @@ describe( 'DataViewNewRowButton templates', () => {
 		);
 	} );
 
-	it( 'lists two templates after Blank and finds the rest under More templates', async () => {
+	it( 'lists every template, the default first, then in menu order', () => {
 		useTemplates.mockReturnValue( {
 			templates: [
-				{ id: 10, title: 'Alpha', modified: '2026-12-04T10:00:00' },
-				{ id: 11, title: 'Beta', modified: '2026-12-01T10:00:00' },
-				{
-					id: 12,
-					title: 'Gamma',
-					modified: '2026-12-02T10:00:00',
-					last_used: 100,
-				},
-				{ id: 13, title: 'Delta', modified: '2026-12-03T10:00:00' },
+				{ id: 10, title: 'Alpha', menu_order: 2 },
+				{ id: 11, title: 'Beta', menu_order: 0 },
+				{ id: 12, title: 'Gamma', menu_order: 1 },
+				{ id: 13, title: 'Delta', menu_order: 3, is_default: true },
 			],
 		} );
-		instantiateTemplate.mockResolvedValueOnce( { id: 100 } );
 		renderButton();
 
 		fireEvent.click(
@@ -407,39 +402,35 @@ describe( 'DataViewNewRowButton templates', () => {
 				name: 'Choose how to create a document',
 			} )
 		);
+
 		expect(
 			screen
 				.getAllByRole( 'menuitem' )
 				.map( ( item ) => item.textContent )
 				.filter( ( text ) => text.startsWith( 'Create from' ) )
-		).toEqual( [ 'Create from “Gamma”', 'Create from “Alpha”' ] );
-		fireEvent.click(
-			screen.getByRole( 'menuitem', { name: 'More templates…' } )
-		);
-		fireEvent.click( screen.getByRole( 'button', { name: 'Use Delta' } ) );
-
-		await waitFor( () =>
-			expect( instantiateTemplate ).toHaveBeenCalledWith( 13, {
-				field_values: {},
-			} )
-		);
-	} );
-
-	it( 'leaves out More templates when every template fits', () => {
-		useTemplates.mockReturnValue( {
-			templates: [ { id: 10, title: 'Alpha' } ],
-		} );
-		renderButton();
-
-		fireEvent.click(
-			screen.getByRole( 'button', {
-				name: 'Choose how to create a document',
-			} )
-		);
-
+		).toEqual( [
+			'Create from “Delta”',
+			'Create from “Beta”',
+			'Create from “Gamma”',
+			'Create from “Alpha”',
+		] );
 		expect(
 			screen.queryByRole( 'menuitem', { name: 'More templates…' } )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'makes the view bar New a primary split button', () => {
+		const { container } = renderButton( { presentation: 'toolbar' } );
+
+		expect(
+			container.querySelector( '.cortext-data-view__toolbar-new' )
+		).toHaveAttribute( 'data-variant', 'primary' );
+		expect(
+			container.querySelector( '.cortext-data-view__toolbar-new-menu' )
+		).toHaveAttribute( 'data-variant', 'primary' );
+		expect(
+			container.querySelector( '.cortext-data-view__new-row' )
+		).toBeNull();
 	} );
 
 	it( 'creates from the default template with New', async () => {

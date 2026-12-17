@@ -8066,8 +8066,7 @@ final class SeedDummyCollections {
 					$this->list_block( array( 'It works for the people in the goal', 'The docs explain it' ) ),
 				),
 			),
-			// Tasks has more templates than its New menu lists, so the menu
-			// shows More templates.
+			// Tasks has enough templates to reorder in its New menu.
 			array(
 				'kind'    => Templates::KIND_ROW,
 				'slug'    => 'tasks',
@@ -8152,13 +8151,15 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Seeds the templates in `template_specs()`. Skips a template that already
-	 * exists, matched by kind, collection and title.
+	 * Seeds the templates in `template_specs()`, in the New menus in the order
+	 * listed. Skips a template that already exists, matched by kind,
+	 * collection and title.
 	 *
 	 * @param array<string,int> $collection_ids Seeded collections by slug.
 	 */
 	private function seed_templates( array $collection_ids ): void {
 		$created = 0;
+		$orders  = array();
 		foreach ( $this->template_specs() as $spec ) {
 			$collection_id = 0;
 			if ( Templates::KIND_ROW === $spec['kind'] ) {
@@ -8167,6 +8168,8 @@ final class SeedDummyCollections {
 					continue;
 				}
 			}
+			$menu_key            = $spec['kind'] . ':' . $collection_id;
+			$orders[ $menu_key ] = ( $orders[ $menu_key ] ?? -1 ) + 1;
 			if ( $this->find_template( $spec['kind'], $collection_id, $spec['title'] ) > 0 ) {
 				continue;
 			}
@@ -8177,6 +8180,7 @@ final class SeedDummyCollections {
 						'post_type'    => Template::POST_TYPE,
 						'post_status'  => 'private',
 						'post_title'   => $spec['title'],
+						'menu_order'   => $orders[ $menu_key ],
 						'post_content' => $this->with_property_bindings(
 							$this->with_property_references( $this->page_content( $spec['content'] ), $collection_id ),
 							$collection_id

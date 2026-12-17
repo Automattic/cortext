@@ -207,6 +207,7 @@ test.describe( 'Property references', () => {
 			);
 			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
 			await canvas
+				.locator( '.cortext-data-view__toolbar-new-controls' )
 				.getByRole( 'button', {
 					name: 'Choose how to create a document',
 				} )

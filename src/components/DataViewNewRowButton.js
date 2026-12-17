@@ -7,14 +7,7 @@ import {
 } from '@wordpress/components';
 import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import {
-	chevronDown,
-	cog,
-	layout,
-	moreHorizontal,
-	page,
-	plus,
-} from '@wordpress/icons';
+import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
 
 import {
 	instantiateTemplate,
@@ -26,6 +19,7 @@ import {
 } from '../templates';
 import { useCreateRowDocument } from './rowDocumentCreation';
 
+import SortableTemplateItems from './SortableTemplateItems';
 import TemplatesManagerModal from './TemplatesManagerModal';
 
 // Only scalar `is` filters can be copied without changing their meaning.
@@ -71,8 +65,7 @@ export default function DataViewNewRowButton( {
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	// Manage opens the list to edit templates; More opens it to create from one.
-	const [ templatesModal, setTemplatesModal ] = useState( null );
+	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
@@ -86,8 +79,13 @@ export default function DataViewNewRowButton( {
 		() => templates.find( ( template ) => template.is_default ) ?? null,
 		[ templates ]
 	);
-	const { shown: shownTemplates, hasMore: hasMoreTemplates } = useMemo(
-		() => menuTemplates( templates ),
+	// Every template is listed, the default first. The rest can be dragged
+	// into a new order.
+	const otherTemplates = useMemo(
+		() =>
+			menuTemplates( templates ).shown.filter(
+				( template ) => ! template.is_default
+			),
 		[ templates ]
 	);
 
@@ -169,20 +167,26 @@ export default function DataViewNewRowButton( {
 		}
 	}, [ collectionId, createTemplate ] );
 
-	const primaryClassName =
-		'cortext-data-view__new-row' +
-		( presentation === 'grid-card'
-			? ' cortext-data-view__new-row-card'
-			: '' ) +
-		( presentation === 'list-row'
-			? ' cortext-data-view__new-row-list'
-			: '' ) +
-		( presentation === 'board-column' ? ' cortext-board__new-row' : '' );
+	// The view bar's New is the collection's main action, a primary split
+	// button. The ones in the table, board and grid stay quiet.
+	const isToolbar = presentation === 'toolbar';
+	const primaryClassName = isToolbar
+		? 'cortext-data-view__toolbar-new'
+		: 'cortext-data-view__new-row' +
+		  ( presentation === 'grid-card'
+				? ' cortext-data-view__new-row-card'
+				: '' ) +
+		  ( presentation === 'list-row'
+				? ' cortext-data-view__new-row-list'
+				: '' ) +
+		  ( presentation === 'board-column' ? ' cortext-board__new-row' : '' );
+	const variant = isToolbar ? 'primary' : 'tertiary';
 
 	const primaryButton = (
 		<Button
 			className={ primaryClassName }
-			variant="tertiary"
+			variant={ variant }
+			size={ isToolbar ? 'compact' : undefined }
 			icon={ plus }
 			onClick={ () =>
 				createRow( defaultTemplate, { fallbackToBlank: true } )
@@ -193,13 +197,36 @@ export default function DataViewNewRowButton( {
 			{ __( 'New', 'cortext' ) }
 		</Button>
 	);
+	const renderTemplateItem = ( template, onClose ) => (
+		<MenuItem
+			key={ template.id }
+			icon={ page }
+			onClick={ () => {
+				createRow( template );
+				onClose();
+			} }
+		>
+			{ sprintf(
+				/* translators: %s: template title. */
+				__( 'Create from “%s”', 'cortext' ),
+				template.title || __( 'Untitled template', 'cortext' )
+			) }
+		</MenuItem>
+	);
 	const optionsMenu = (
 		<Dropdown
-			popoverProps={ { placement: 'bottom-start' } }
+			popoverProps={ {
+				placement: isToolbar ? 'bottom-end' : 'bottom-start',
+			} }
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
-					className="cortext-data-view__new-row-template-menu"
-					variant="tertiary"
+					className={
+						isToolbar
+							? 'cortext-data-view__toolbar-new-menu'
+							: 'cortext-data-view__new-row-template-menu'
+					}
+					variant={ variant }
+					size={ isToolbar ? 'compact' : undefined }
 					icon={ chevronDown }
 					onClick={ onToggle }
 					label={ __( 'Choose how to create a document', 'cortext' ) }
@@ -210,7 +237,8 @@ export default function DataViewNewRowButton( {
 						areTemplatesResolving ||
 						! collectionId
 					}
-					isPressed={ isOpen }
+					// A pressed primary button loses its fill.
+					isPressed={ ! isToolbar && isOpen }
 					aria-expanded={ isOpen }
 				/>
 			) }
@@ -226,34 +254,16 @@ export default function DataViewNewRowButton( {
 						>
 							{ __( 'Blank document', 'cortext' ) }
 						</MenuItem>
-						{ shownTemplates.map( ( template ) => (
-							<MenuItem
-								key={ template.id }
-								icon={ page }
-								onClick={ () => {
-									createRow( template );
-									onClose();
-								} }
-							>
-								{ sprintf(
-									/* translators: %s: template title. */
-									__( 'Create from “%s”', 'cortext' ),
-									template.title ||
-										__( 'Untitled template', 'cortext' )
-								) }
-							</MenuItem>
-						) ) }
-						{ hasMoreTemplates ? (
-							<MenuItem
-								icon={ moreHorizontal }
-								onClick={ () => {
-									setTemplatesModal( 'use' );
-									onClose();
-								} }
-							>
-								{ __( 'More templates…', 'cortext' ) }
-							</MenuItem>
-						) : null }
+						{ defaultTemplate
+							? renderTemplateItem( defaultTemplate, onClose )
+							: null }
+						<SortableTemplateItems
+							templates={ otherTemplates }
+							renderItem={ ( template ) =>
+								renderTemplateItem( template, onClose )
+							}
+							onError={ setError }
+						/>
 					</MenuGroup>
 					<MenuGroup>
 						<MenuItem
@@ -268,7 +278,7 @@ export default function DataViewNewRowButton( {
 						<MenuItem
 							icon={ cog }
 							onClick={ () => {
-								setTemplatesModal( 'manage' );
+								setIsManagingTemplates( true );
 								onClose();
 							} }
 						>
@@ -279,11 +289,12 @@ export default function DataViewNewRowButton( {
 			) }
 		/>
 	);
-	const controlsClassName =
-		'cortext-data-view__new-row-controls' +
-		( presentation === 'footer'
-			? ' cortext-data-view__new-row-controls--footer'
-			: '' );
+	const controlsClassName = isToolbar
+		? 'cortext-data-view__toolbar-new-controls'
+		: 'cortext-data-view__new-row-controls' +
+		  ( presentation === 'footer'
+				? ' cortext-data-view__new-row-controls--footer'
+				: '' );
 	const controls = (
 		<div className={ controlsClassName }>
 			{ primaryButton }
@@ -299,12 +310,11 @@ export default function DataViewNewRowButton( {
 			{ error }
 		</Notice>
 	) : null;
-	const templatesManager = templatesModal ? (
+	const templatesManager = isManagingTemplates ? (
 		<TemplatesManagerModal
 			kind={ TEMPLATE_KIND_ROW }
 			collectionId={ collectionId }
-			onClose={ () => setTemplatesModal( null ) }
-			onUse={ templatesModal === 'use' ? createRow : null }
+			onClose={ () => setIsManagingTemplates( false ) }
 		/>
 	) : null;
 
