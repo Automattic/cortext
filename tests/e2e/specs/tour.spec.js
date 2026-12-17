@@ -10,7 +10,6 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const INTRO = [ 'welcome' ];
 const CONTEXTUAL = [
-	'look',
 	'create-document',
 	'collection',
 	'properties',
@@ -119,25 +118,16 @@ test.describe( 'Guided tour', () => {
 		}
 	} );
 
-	test( 'welcomes a first visit with a look and a mode', async () => {
+	test( 'sets up a first visit with a look and a mode', async () => {
 		await openApp( page, String( seededPage.id ) );
 
 		const welcome = step( page, 'Welcome to Cortext' );
 		await expect( welcome ).toBeVisible();
 		await expect( welcome ).toContainText( 'First, make it yours' );
-
-		// It takes the document's place and leaves the sidebar in view.
-		const sidebar = await page.locator( '.cortext-sidebar' ).boundingBox();
-		const welcomeBox = await welcome.boundingBox();
-		expect( welcomeBox.x ).toBeGreaterThanOrEqual(
-			sidebar.x + sidebar.width - 1
-		);
 		await expect( welcome ).toBeFocused();
-		await expect(
-			welcome.getByRole( 'button', { name: 'Close this tip' } )
-		).toHaveCount( 0 );
-		// Only admins choose usage statistics for the site.
-		await expect( welcome.getByRole( 'checkbox' ) ).toHaveCount( 0 );
+		// Only admins choose usage statistics for the site, so an editor's
+		// setup is a single step.
+		await expect( welcome ).not.toContainText( 'Step 1 of' );
 
 		await welcome.getByRole( 'radio', { name: 'Dark' } ).click();
 		await expect( page.locator( 'html' ) ).toHaveAttribute(
@@ -168,7 +158,8 @@ test.describe( 'Guided tour', () => {
 		).toBeChecked();
 		await expect( welcome ).toBeVisible();
 
-		await welcome.getByRole( 'button', { name: 'Continue' } ).click();
+		await welcome.getByRole( 'button', { name: 'Get started' } ).click();
+		await expect( welcome ).toBeHidden();
 		const create = step( page, 'Your first document' );
 		await expect( create ).toBeVisible();
 
@@ -209,7 +200,7 @@ test.describe( 'Guided tour', () => {
 		await openApp( page );
 		await saveTour( page, {
 			off: false,
-			done: [ 'welcome', 'look' ],
+			done: [ 'welcome' ],
 		} );
 		await openApp( page, String( seededPage.id ) );
 
@@ -282,19 +273,30 @@ test.describe( 'Guided tour', () => {
 		await expect( traits ).toBeHidden();
 	} );
 
+	test( 'leaves the setup for later and keeps the tips', async () => {
+		await openApp( page, String( seededPage.id ) );
+
+		const welcome = step( page, 'Welcome to Cortext' );
+		await welcome.getByRole( 'button', { name: 'Set up later' } ).click();
+		await expect( welcome ).toBeHidden();
+		await expect( step( page, 'Your first document' ) ).toBeVisible();
+	} );
+
 	test( 'skips the tour for good, in this browser and any other', async ( {
 		browser,
 		baseURL,
 	} ) => {
+		await openApp( page );
+		await saveTour( page, { off: false, done: [ 'welcome' ] } );
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome to Cortext' );
+		const create = step( page, 'Your first document' );
 		const saved = page.waitForResponse(
 			( response ) =>
 				response.url().includes( 'cortext/v1/tour' ) && response.ok()
 		);
-		await welcome.getByRole( 'button', { name: 'Skip the tour' } ).click();
-		await expect( welcome ).toBeHidden();
+		await create.getByRole( 'button', { name: 'Skip the tour' } ).click();
+		await expect( create ).toBeHidden();
 		await saved;
 		await expect( page.getByTestId( 'snackbar' ) ).toContainText(
 			'Tour skipped'
@@ -304,7 +306,7 @@ test.describe( 'Guided tour', () => {
 		await expect( page.locator( '.cortext-sidebar' ) ).toBeVisible( {
 			timeout: 15000,
 		} );
-		await expect( welcome ).toBeHidden();
+		await expect( create ).toBeHidden();
 
 		const other = await signIn( browser, baseURL, user );
 		try {
@@ -313,7 +315,7 @@ test.describe( 'Guided tour', () => {
 				other.page.locator( '.cortext-sidebar' )
 			).toBeVisible( { timeout: 15000 } );
 			await expect(
-				step( other.page, 'Welcome to Cortext' )
+				step( other.page, 'Your first document' )
 			).toBeHidden();
 		} finally {
 			await other.context.close();
@@ -322,7 +324,7 @@ test.describe( 'Guided tour', () => {
 
 	test( 'starts over from the command palette', async () => {
 		await openApp( page );
-		await saveTour( page, { off: true, done: [ 'welcome', 'look' ] } );
+		await saveTour( page, { off: true, done: [ 'welcome' ] } );
 		await openApp( page, String( seededPage.id ) );
 
 		const welcome = step( page, 'Welcome to Cortext' );
@@ -380,7 +382,7 @@ test.describe( 'Guided tour', () => {
 
 	test( 'gets out of the way when you click into the document', async () => {
 		await openApp( page );
-		await saveTour( page, { off: false, done: [ 'welcome', 'look' ] } );
+		await saveTour( page, { off: false, done: [ 'welcome' ] } );
 		await openApp( page, String( seededPage.id ) );
 
 		const create = step( page, 'Your first document' );

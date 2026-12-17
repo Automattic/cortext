@@ -50,25 +50,6 @@ describe( 'EmptyState', () => {
 		} );
 	} );
 
-	it( 'asks about usage statistics before the choice, while nobody has', () => {
-		window.cortextSettings = {
-			capabilities: { manageOptions: true },
-			usageStats: { enabled: false, locked: false, decided: false },
-		};
-		const { unmount } = render( <EmptyState isWorkspaceEmpty /> );
-		expect(
-			screen.getByRole( 'checkbox', {
-				name: 'Share anonymous usage statistics',
-			} )
-		).toBeVisible();
-		unmount();
-
-		window.cortextSettings.usageStats.decided = true;
-		render( <EmptyState isWorkspaceEmpty /> );
-		expect( screen.queryByRole( 'checkbox' ) ).toBeNull();
-		delete window.cortextSettings;
-	} );
-
 	it( 'opens a new blank document', async () => {
 		mockCreate.mockResolvedValue( { id: 12, slug: 'untitled' } );
 		render( <EmptyState isWorkspaceEmpty /> );

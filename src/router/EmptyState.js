@@ -3,14 +3,8 @@ import { __ } from '@wordpress/i18n';
 import { download, Icon, page, table } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
-import UsageStatsToggle from '../components/UsageStatsToggle';
 import { useCreateDocument } from '../documents/actions';
-import {
-	notifyProductEvent,
-	WORKSPACE_STARTED_EVENT,
-} from '../hooks/productEvents';
 import useSeedSampleContent from '../hooks/useSeedSampleContent';
-import { canChangeUsageStats, getUsageStats } from '../settings';
 import { computeDocumentUri, SETTINGS_IMPORT_URI } from './useResolveEntity';
 
 // Two empty-state faces share one pane. With content present, this is the
@@ -103,10 +97,7 @@ export default function EmptyState( {
 						className={ `cortext-canvas__empty-choice is-${ choice.id }` }
 						aria-busy={ choice.isBusy || undefined }
 						disabled={ isWorking }
-						onClick={ () => {
-							notifyProductEvent( WORKSPACE_STARTED_EVENT );
-							choice.onClick();
-						} }
+						onClick={ choice.onClick }
 					>
 						<span className="cortext-canvas__empty-choice-icon">
 							<Icon icon={ choice.icon } />
@@ -115,12 +106,6 @@ export default function EmptyState( {
 					</button>
 				) ) }
 			</div>
-			{ /* Asked before the choice, so the first steps count when it's on. */ }
-			{ canChangeUsageStats() && ! getUsageStats().decided && (
-				<div className="cortext-canvas__empty-usage-stats">
-					<UsageStatsToggle />
-				</div>
-			) }
 			{ shownError && (
 				<p className="cortext-canvas__empty-error" role="alert">
 					{ shownError }

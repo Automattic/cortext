@@ -1,14 +1,12 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { displayShortcut } from '@wordpress/keycodes';
 
-import TourSettings, { WelcomeSettings } from './TourSettings';
 import { DOCUMENT_TRAITS_CHANGED_EVENT } from '../hooks/documentTraitsInvalidation';
 import { hasSampleContent } from '../settings';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
 	DOCUMENT_CREATED_EVENT,
 	DOCUMENT_OPENED_EVENT,
-	WORKSPACE_STARTED_EVENT,
 } from '../hooks/productEvents';
 
 const FEEDBACK_URL = 'https://github.com/Automattic/cortext';
@@ -27,51 +25,18 @@ function isLiveDocument( { screen, lifecycle, isCollection }, collection ) {
 // belongs (`when`), what it points at (`anchor`, a selector in the shell or
 // in the editor canvas; none centers the step) and which event finishes it
 // without pressing Next (`completeOn`). Intro steps run in order from the
-// first visit; the rest wait for their screen. A `cover` step takes the place
-// of what it points at, and `settings` adds controls worth picking before
-// going further. The
+// first visit; the rest wait for their screen. The `onboarding` step is the
+// first visit's setup, and `settings` adds controls worth picking before going
+// further. The
 // `last` step waits until every step that isn't `optional` is done: not
 // everyone opens Traits, Trash or Import.
 const STEPS = [
 	{
 		id: 'welcome',
 		intro: true,
-		cover: true,
-		// An empty workspace asks how to start first; picking one finishes
-		// the welcome, and the look waits for something to show it on.
-		when: ( { screen } ) => screen !== 'empty',
-		completeOn: WORKSPACE_STARTED_EVENT,
-		alsoCompletes: [ 'look' ],
-		anchor: [ { selector: '.cortext-shell__canvas' } ],
-		title: () => __( 'Welcome to Cortext', 'cortext' ),
-		body: () =>
-			hasSampleContent()
-				? __(
-						'Everything you write and track, in one place. Pick a look, then poke around the demo content. Move its pages to Trash when you’re done with it.',
-						'cortext'
-				  )
-				: __(
-						'Everything you write and track, in one place. First, make it yours.',
-						'cortext'
-				  ),
-		settings: WelcomeSettings,
-		nextLabel: () => __( 'Continue', 'cortext' ),
-	},
-	{
-		id: 'look',
-		optional: true,
-		// On a document with something in it: a blank one made in this visit
-		// would show the look on nothing.
-		when: ( { screen, lifecycle, createdHere, settled } ) =>
-			screen === 'document' && ! lifecycle && ! createdHere && settled,
-		title: () => __( 'Make it yours', 'cortext' ),
-		body: () =>
-			__(
-				'Pick a look and a mode. Everything behind this card changes as you click, and Appearance in the sidebar has the rest.',
-				'cortext'
-			),
-		settings: TourSettings,
-		nextLabel: () => __( 'Looks good', 'cortext' ),
+		// The first visit's setup over the whole window; see Onboarding.
+		onboarding: true,
+		when: () => true,
 	},
 	{
 		id: 'create-document',

@@ -341,16 +341,6 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	}
 }
 
-.cortext-canvas__empty-usage-stats {
-	width: min(572px, 100%);
-	margin-top: $grid-unit-50;
-	padding-top: $grid-unit-30;
-	border-top: 1px solid var(--cortext-chrome-border);
-	color: var(--cortext-text);
-	text-align: left;
-	text-wrap: pretty;
-}
-
 .cortext-canvas__empty-choice-icon {
 	display: inline-flex;
 	align-items: center;

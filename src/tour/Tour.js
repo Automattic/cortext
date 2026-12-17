@@ -22,11 +22,10 @@ import { POST_TYPE } from '../components/page-queries';
 import { definesTrait } from '../documents/capabilities';
 import isEditableTarget from '../hooks/isEditableTarget';
 import { parseTarget } from '../router/entityRouteReducer';
-import { DOCUMENT_CREATED_EVENT } from '../hooks/productEvents';
-import BrandMark from '../components/BrandMark';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import { resolveAnchor, sameRect } from './anchors';
 import STEPS from './steps';
+import Onboarding from './Onboarding';
 import TourCard, { TOUR_BODY_ID, TOUR_TITLE_ID } from './TourCard';
 import { useTour } from './TourContext';
 import { eligibleSteps, pickStep, previousIntroStep } from './tourState';
@@ -106,16 +105,6 @@ function useTourContext() {
 		return () => window.clearTimeout( timer );
 	}, [ navigations ] );
 
-	// A document made in this page load is still blank, so steps that want
-	// something to show wait for the next visit.
-	const [ createdHere, setCreatedHere ] = useState( false );
-	useEffect( () => {
-		const onCreated = () => setCreatedHere( true );
-		window.addEventListener( DOCUMENT_CREATED_EVENT, onCreated );
-		return () =>
-			window.removeEventListener( DOCUMENT_CREATED_EVENT, onCreated );
-	}, [] );
-
 	// Trash and Archived show their documents too, at `trash/<id>`.
 	const lifecycle =
 		target.fromLifecycle ??
@@ -129,7 +118,6 @@ function useTourContext() {
 		isCollection,
 		navigations,
 		settled,
-		createdHere,
 	};
 }
 
@@ -281,32 +269,6 @@ function CenteredStep( { takeFocus, onClose, children } ) {
 	);
 }
 
-// A step that takes the place of what it points at, as a screen of its own.
-function CoverStep( { rect, takeFocus, onClose, children } ) {
-	const [ ref, dialogProps ] = useDialog( {
-		focusOnMount: takeFocus,
-		onClose,
-		__unstableOnClose: keepOpen,
-	} );
-	return (
-		<div
-			ref={ ref }
-			className="cortext-tour__cover"
-			style={ {
-				left: rect.left,
-				top: rect.top,
-				width: rect.right - rect.left,
-				height: rect.bottom - rect.top,
-			} }
-			{ ...dialogLabels }
-			{ ...dialogProps }
-		>
-			<BrandMark className="cortext-tour__logo" />
-			{ children }
-		</div>
-	);
-}
-
 function ShownStep( { step, anchor, onHide } ) {
 	const { tour, complete, reopen, skip } = useTour();
 	const { createNotice } = useDispatch( noticesStore );
@@ -328,8 +290,7 @@ function ShownStep( { step, anchor, onHide } ) {
 	}, [ step, takeFocus ] );
 
 	const previous = previousIntroStep( STEPS, tour, step );
-	const onNext = () =>
-		[ step.id, ...( step.alsoCompletes ?? [] ) ].forEach( complete );
+	const onNext = () => complete( step.id );
 	const onSkip = () => {
 		skip();
 		createNotice(
@@ -368,10 +329,7 @@ function ShownStep( { step, anchor, onHide } ) {
 	// tour until the next screen.
 	useEffect( () => {
 		const onPointerDown = ( event ) => {
-			if (
-				cardRef.current?.contains( event.target ) ||
-				event.target.closest?.( '.cortext-tour__cover' )
-			) {
+			if ( cardRef.current?.contains( event.target ) ) {
 				return;
 			}
 			const lit = anchorRef.current?.elements ?? [];
@@ -441,7 +399,7 @@ function ShownStep( { step, anchor, onHide } ) {
 				step={ step }
 				onNext={ onNext }
 				onBack={ previous ? () => reopen( previous.id ) : undefined }
-				onClose={ step.cover ? undefined : onNext }
+				onClose={ onNext }
 				onSkip={ onSkip }
 			/>
 		</div>
@@ -452,14 +410,6 @@ function ShownStep( { step, anchor, onHide } ) {
 			<CenteredStep takeFocus={ takeFocus } onClose={ onNext }>
 				{ card }
 			</CenteredStep>
-		);
-	}
-
-	if ( step.cover ) {
-		return (
-			<CoverStep rect={ rect } takeFocus={ takeFocus } onClose={ onNext }>
-				{ card }
-			</CoverStep>
 		);
 	}
 
@@ -590,16 +540,10 @@ function TourSpotlight( { stepId, rect } ) {
 }
 
 function PendingTour() {
-	const { tour } = useTour();
+	const { tour, complete } = useTour();
 	const [ hiddenAt, setHiddenAt ] = useState( null );
-	const {
-		screen,
-		lifecycle,
-		isCollection,
-		navigations,
-		settled,
-		createdHere,
-	} = useTourContext();
+	const { screen, lifecycle, isCollection, navigations, settled } =
+		useTourContext();
 	const context = useMemo(
 		() => ( {
 			screen,
@@ -607,18 +551,9 @@ function PendingTour() {
 			isCollection,
 			navigations,
 			settled,
-			createdHere,
 			hiddenAt,
 		} ),
-		[
-			screen,
-			lifecycle,
-			isCollection,
-			navigations,
-			settled,
-			createdHere,
-			hiddenAt,
-		]
+		[ screen, lifecycle, isCollection, navigations, settled, hiddenAt ]
 	);
 	const { step, anchor } = useShownStep( tour, context );
 	const hide = useMemo(
@@ -626,12 +561,17 @@ function PendingTour() {
 		[ navigations ]
 	);
 
+	if ( step?.onboarding ) {
+		return (
+			<div className="cortext-tour">
+				<Onboarding onFinish={ () => complete( step.id ) } />
+			</div>
+		);
+	}
+
 	return (
 		<div className="cortext-tour">
-			<TourSpotlight
-				stepId={ step?.cover ? undefined : step?.id }
-				rect={ anchor?.rect }
-			/>
+			<TourSpotlight stepId={ step?.id } rect={ anchor?.rect } />
 			{ step && (
 				<ShownStep
 					key={ step.id }
