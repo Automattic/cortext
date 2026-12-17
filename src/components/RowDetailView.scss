@@ -624,6 +624,27 @@
 		}
 	}
 
+	// As in a collection's table: the row lights up under the pointer, and
+	// the part of it under the pointer, the name or the value, takes a
+	// stronger box over its whole column, so it's clear what a click there
+	// acts on: the property, or its data. What can't be edited doesn't.
+	&__property--editable &__property-label,
+	&__property--editable &__property-value {
+		border-radius: 4px;
+	}
+
+	// The name's highlight leaves room around its icon and text; the
+	// negative margin keeps them where they were.
+	&__property-label {
+		margin-inline: -$grid-unit-05;
+		padding-inline: $grid-unit-05;
+	}
+
+	&__property--editable &__property-label:hover,
+	&__property--editable &__property-value:hover {
+		background: var(--cortext-gray-100);
+	}
+
 	&__property-label {
 		display: flex;
 		align-items: center;
