@@ -29,6 +29,7 @@ use Cortext\Mention\Mention;
 use Cortext\MetaJson;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\SampleContent;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
@@ -4784,7 +4785,7 @@ final class SeedDummyCollections {
 			$this->log( "Page '{$node['title']}' already exists (ID {$page_id})." );
 
 			$page            = get_post( $page_id );
-			$content_version = (string) get_post_meta( $page_id, '_cortext_seed_content_version', true );
+			$content_version = (string) get_post_meta( $page_id, SampleContent::PAGE_META, true );
 			$needs_update    = $page && (
 				(string) $page->post_title !== (string) $node['title'] ||
 				(int) $page->post_parent !== $parent_id ||
@@ -4839,7 +4840,7 @@ final class SeedDummyCollections {
 		}
 
 		if ( isset( $node['content'] ) ) {
-			update_post_meta( $page_id, '_cortext_seed_content_version', self::PAGE_CONTENT_VERSION );
+			update_post_meta( $page_id, SampleContent::PAGE_META, self::PAGE_CONTENT_VERSION );
 		}
 		$this->archive_seeded_descendant_if_needed(
 			(int) $page_id,
@@ -4950,7 +4951,7 @@ final class SeedDummyCollections {
 				'numberposts' => 1,
 				'fields'      => 'ids',
 				// phpcs:ignore WordPress.DB.SlowDBQuery
-				'meta_key'    => '_cortext_seed_content_version',
+				'meta_key'    => SampleContent::PAGE_META,
 			)
 		);
 		return $ids ? (int) $ids[0] : 0;

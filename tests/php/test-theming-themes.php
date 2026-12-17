@@ -450,6 +450,21 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '#f0f0f0', $palettes['wordpress-light']['swatches'][4] );
 	}
 
+	public function test_the_mark_draws_its_lines_in_the_accent_only_where_it_reads(): void {
+		// WordPress's blue and purple fall under 3:1 on its dark sidebar, so
+		// the mark there takes the sidebar's ink; on the white app they read.
+		foreach ( array( 'wordpress-light', 'wordpress-light--ectoplasm' ) as $id ) {
+			$palette = Themes::palette( $id );
+			$this->assertSame( '#f0f0f0', $palette['sidebar']['brand-mark-lines'], $id );
+			$this->assertSame( $palette['tokens']['accent'], $palette['tokens']['brand-mark-lines'], $id );
+		}
+		// Midnight's red reads on it.
+		$this->assertSame( '#d34037', Themes::palette( 'wordpress-light--midnight' )['sidebar']['brand-mark-lines'] );
+		// Without a sidebar of its own, the accent has to read on both.
+		$nord = Themes::palette( 'nord-light' )['tokens'];
+		$this->assertSame( $nord['accent'], $nord['brand-mark-lines'] );
+	}
+
 	public function test_every_look_names_a_family_an_interface_and_a_style(): void {
 		$palettes   = Themes::palettes();
 		$interfaces = Themes::interfaces();
