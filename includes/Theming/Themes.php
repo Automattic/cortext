@@ -1238,9 +1238,37 @@ final class Themes {
 			if ( isset( $ink['danger'] ) ) {
 				$derived['sidebar'] += self::danger_tokens( $ink['danger'], $ink['strong'] );
 			}
+			$derived['sidebar']['brand-mark-lines'] = self::brand_mark_lines( $palette['colors']['accent'], array( $ink['surface'] ), $ink['strong'] );
 		}
 
+		// Without colors of its own, the sidebar takes the root's, so the
+		// mark's lines have to read there too. Its color may be an overlay.
+		$colors   = $palette['colors'];
+		$surfaces = array( $colors['surface'] );
+		if ( ! isset( $palette['sidebarColors'] ) ) {
+			$surfaces[] = Color::over( $colors['sidebar'], $colors['surface'] );
+		}
+		$derived['tokens']['brand-mark-lines'] = self::brand_mark_lines( $colors['accent'], $surfaces, $colors['strong'] );
+
 		return $derived;
+	}
+
+	/**
+	 * The color of the mark's lines: the accent where it reads as a graphic
+	 * (3:1) on every surface the mark sits on, the strong ink where it
+	 * doesn't.
+	 *
+	 * @param string             $accent   Accent color.
+	 * @param array<int, string> $surfaces Surfaces the mark sits on.
+	 * @param string             $ink      Strong ink on those surfaces.
+	 */
+	private static function brand_mark_lines( string $accent, array $surfaces, string $ink ): string {
+		foreach ( $surfaces as $surface ) {
+			if ( Color::contrast( $accent, $surface ) < 3 ) {
+				return $ink;
+			}
+		}
+		return $accent;
 	}
 
 	/**
