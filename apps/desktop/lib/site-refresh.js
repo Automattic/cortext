@@ -211,12 +211,9 @@ async function ensureSiteFromSnapshot( { snapshotZip, siteRoot, version } ) {
 	}
 }
 
-// Refresh the extracted site's code from the bundled snapshot when this app is
-// newer than the marker. Keep the user's database, uploads, and wp-config.
-// Returns true when it replaces the code.
 // What this launch has to do to the site before PHP starts: 'setup' when there
 // is none yet, 'update' when the bundled snapshot is newer than the site, or
-// null. Run it after recoverInterruptedSwap().
+// null. An interrupted swap still to be restored reads as 'setup'.
 function pendingSiteWork( { snapshotZip, siteRoot, version } ) {
 	if ( ! fs.existsSync( path.join( siteRoot, 'wordpress', 'index.php' ) ) ) {
 		return 'setup';
@@ -243,13 +240,14 @@ function pendingSiteWork( { snapshotZip, siteRoot, version } ) {
 	return 'update';
 }
 
+// Refresh the extracted site's code from the bundled snapshot when this app is
+// newer than the marker. Keep the user's database, uploads, and wp-config.
+// Returns true when it replaces the code.
 async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
 	recoverInterruptedSwap( siteRoot );
 
 	// With no site yet, first-run extraction writes the marker.
-	if (
-		pendingSiteWork( { snapshotZip, siteRoot, version } ) !== 'update'
-	) {
+	if ( pendingSiteWork( { snapshotZip, siteRoot, version } ) !== 'update' ) {
 		return false;
 	}
 

@@ -105,7 +105,10 @@ test( 'leaves what it knew when the page shows no scheme', () => {
 	const remembered = { preference: 'dark', colors: {} };
 
 	assert.equal( rememberShown( remembered, null ), remembered );
-	assert.equal( rememberShown( remembered, { scheme: undefined } ), remembered );
+	assert.equal(
+		rememberShown( remembered, { scheme: undefined } ),
+		remembered
+	);
 } );
 
 test( 'only explains the wait when the site is set up or updated', () => {

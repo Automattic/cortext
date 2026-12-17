@@ -149,7 +149,10 @@ test( 'fills every slot of the real loading and error pages', () => {
 
 	for ( const page of [ 'loading.html', 'error.html' ] ) {
 		const html = renderShellPage(
-			readFileSync( path.join( import.meta.dirname, '..', page ), 'utf8' ),
+			readFileSync(
+				path.join( import.meta.dirname, '..', page ),
+				'utf8'
+			),
 			values
 		);
 		assert.doesNotMatch( html, /\{\{/, page );
