@@ -89,6 +89,8 @@ describe( 'revisionQuery', () => {
 				'meta',
 				'featured_media',
 				'cortext_carries_meta',
+				'cortext_restored_from',
+				'cortext_before_restore',
 				'title.raw',
 				'excerpt.raw',
 				'content.raw',
@@ -110,7 +112,7 @@ describe( 'revisionQuery', () => {
 		expect( revisionRecordQuery( 'custom_key' ) ).toEqual( {
 			context: 'edit',
 			_fields:
-				'id,date,modified,author,meta,featured_media,cortext_carries_meta,title.raw,excerpt.raw,content.raw,cortext_hydrated_meta,custom_key',
+				'id,date,modified,author,meta,featured_media,cortext_carries_meta,cortext_restored_from,cortext_before_restore,title.raw,excerpt.raw,content.raw,cortext_hydrated_meta,custom_key',
 		} );
 	} );
 } );

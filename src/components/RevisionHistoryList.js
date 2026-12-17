@@ -16,6 +16,7 @@ import {
 	fullRevisionDate,
 	revisionDay,
 	revisionTime,
+	shortRevisionDate,
 } from '../utils/revisionDate';
 
 // A revision saved this soon after the document was created stands for its
@@ -47,6 +48,7 @@ function RevisionRow( {
 	children,
 	onToggleChanges,
 	isSelected,
+	note,
 	onSelect,
 	revision,
 	revisionKey,
@@ -102,6 +104,11 @@ function RevisionRow( {
 						</span>
 					) : null }
 				</span>
+				{ note ? (
+					<span className="cortext-revision-history__note">
+						{ note }
+					</span>
+				) : null }
 			</Button>
 			{ onToggleChanges ? (
 				<Button
@@ -134,6 +141,29 @@ function isCreationRevision( revision, created ) {
 				getDate( created.iso ).getTime()
 		) < CREATION_REVISION_MS
 	);
+}
+
+// What a restore left on a version: where it came from, or that it holds what
+// the restore replaced. A restored version that has since been pruned is
+// named without its date.
+function restoreNote( revision, revisions, revisionKey ) {
+	const fromId = revision?.cortext_restored_from;
+	if ( fromId ) {
+		const from = revisions.find(
+			( candidate ) => revisionId( candidate, revisionKey ) === fromId
+		);
+		const date = savedAt( from );
+		return date
+			? sprintf(
+					/* translators: %s: when the restored version was saved, e.g. "Dec 13, 2:11 PM". */
+					__( 'Restored from %s', 'cortext' ),
+					shortRevisionDate( date )
+			  )
+			: __( 'Restored from an earlier version', 'cortext' );
+	}
+	return revision?.cortext_before_restore
+		? __( 'Before the restore', 'cortext' )
+		: null;
 }
 
 // Versions under the day they were saved, newest first, so each row only
@@ -214,6 +244,7 @@ export function RevisionHistoryList( {
 				<RevisionRow
 					key={ id }
 					badges={ badges }
+					note={ restoreNote( revision, data, revisionKey ) }
 					revision={ revision }
 					revisionKey={ revisionKey }
 					isSelected={ isSelected }
