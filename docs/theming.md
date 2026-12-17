@@ -449,6 +449,26 @@ theme API yet. If shell theming becomes public later, the contract should
 stay small: colors, basic radius, and maybe accent choices. Layout
 changes should stay out of scope.
 
+## Hover, selection and focus
+
+Each gesture looks the same wherever it happens, so new UI should take
+these tokens rather than a gray of its own:
+
+- Hover: `--cortext-state-hover`, a veil of the scheme's ink that reads on
+  any surface, as in the sidebar. Rows, cells and properties take it laid
+  on the surface (`--cortext-surface-hover`, and `--cortext-surface-hover-strong`
+  for the cell or value under the pointer inside a hovered row), since sticky
+  columns need an opaque color.
+- The highlighted item of a menu or a popover's list:
+  `--cortext-menu-highlight-surface` and `-text`, which the interface style
+  sets, the palette's selection tint in most of them.
+- Selected: `--cortext-state-selected`, the accent's tint, or
+  `--cortext-surface-selected` laid on the surface for table rows.
+- Keyboard focus: `outline: var(--cortext-focus-ring)`, or a ring of
+  `--cortext-focus-width` in the accent where an outline would be clipped.
+- Short transitions (hover, highlight, a control appearing) take
+  `--cortext-transition-fast`.
+
 ## Cortext-owned vs editor-owned accents
 
 `var(--cortext-accent)` is the brand color for Cortext-rendered UI:
@@ -469,6 +489,13 @@ conventions:
   blocks in the canvas.
 - `FieldFormatPopover.js` default-color swatch: same semantic as the
   bar/ring above; "default" maps to the editor's accent.
+- WordPress's own surfaces Cortext restyles, the media library
+  (`_wp-media.scss`) and the inserter between blocks (`_wp-components.scss`),
+  and the panes that bridge WordPress's components accent
+  (`--wp-components-color-accent`). On Cortext's screen the ThemeProvider
+  sets that accent from the palette, so they follow it anyway.
+- The link color of collection cells on published pages that keep the
+  site's theme, where the theme decides it.
 
 If you add a new piece of Cortext UI, default to `--cortext-accent`. Only
 fall back to `--wp-admin-theme-color` when the surface is genuinely

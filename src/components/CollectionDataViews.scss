@@ -3,7 +3,9 @@
 
 $title-cell-icon-size: $grid-unit-20;
 $table-row-hover-background: var(--cortext-surface-hover);
-$table-cell-hover-background: var(--cortext-gray-100);
+// A veil over whatever the row paints, its hover or its selection, drawn as
+// an inset shadow: DataViews draws the row lines as background images.
+$table-cell-hover-veil: inset 0 0 0 100vmax var(--cortext-state-hover);
 
 .cortext-collection-pane {
 	position: relative;
@@ -196,7 +198,7 @@ thead > tr > th.dataviews-view-table__checkbox-column {
 ) {
 	opacity: 0;
 	pointer-events: none;
-	transition: opacity 80ms ease-out;
+	transition: opacity var(--cortext-transition-fast) ease-out;
 }
 
 .cortext-data-view
@@ -323,7 +325,7 @@ th:has(.cortext-column-header-marker)
 .cortext-data-view
 .dataviews-view-table
 thead > tr > th:not(.dataviews-view-table__checkbox-column):hover {
-	background-color: var(--cortext-gray-100);
+	background-color: var(--cortext-surface-hover);
 }
 
 // DataViews' :has(...) overrides only narrow the th padding-left on
@@ -349,7 +351,7 @@ tr:is(:hover, .is-hovered):not(.is-selected) > td.dataviews-view-table__actions-
 .dataviews-view-table
 tbody
 tr:is(:hover, .is-hovered) > td:hover {
-	background-color: $table-cell-hover-background;
+	box-shadow: $table-cell-hover-veil;
 }
 
 .cortext-data-view
@@ -416,9 +418,10 @@ tbody > tr > td:not(:first-child) {
 		min-width: 0;
 		overflow: hidden;
 
+		// The cell around it draws the hover, so the two read as one.
 		&:hover,
 		&:focus-visible {
-			background: var(--cortext-gray-100);
+			background: transparent;
 			outline: none;
 		}
 
@@ -649,9 +652,10 @@ tbody > tr > td:not(:first-child) {
 	}
 }
 
-.cortext-title-cell:focus-within,
-.cortext-title-cell--with-open-action:hover {
-	background: var(--cortext-gray-100);
+// The title cell's own veil, for keyboard focus; under the pointer the cell
+// around it takes one already.
+.cortext-title-cell:focus-within:not(:hover) {
+	box-shadow: $table-cell-hover-veil;
 }
 
 .cortext-title-cell:focus-within,
@@ -734,34 +738,22 @@ tbody
 tr:has(.cortext-title-cell--is-opening)
 .dataviews-view-table__actions-column--sticky {
 	background-color: var(--cortext-surface-hover);
-	transition: background-color 80ms ease-out;
+	transition: background-color var(--cortext-transition-fast) ease-out;
 }
 
-// Selected rows take the color WordPress derives from the accent, toned
-// down into the canvas in light schemes: some accents, as Console's green,
-// come out loud there. Dark schemes keep it whole, already faint on a dark
-// surface. The sticky actions column takes it too, opaque so rows scroll
-// under it.
-:root {
-	--cortext-selected-row-strength: 45%;
-	--cortext-selected-row-line-strength: 35%;
-}
-
-:root[data-cortext-scheme="dark"] {
-	--cortext-selected-row-strength: 100%;
-	--cortext-selected-row-line-strength: 70%;
-}
-
+// Selected rows take the palette's selection tint, as the sidebar's current
+// item does, laid on the canvas so the sticky actions column stays opaque
+// and rows scroll under it.
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,
 .cortext-data-view .dataviews-view-table tbody tr.is-selected + tr {
-	border-top-color: color-mix(in srgb, var(--wpds-color-stroke-surface-brand) var(--cortext-selected-row-line-strength), var(--cortext-chrome-border));
+	border-top-color: color-mix(in srgb, var(--cortext-accent) 35%, var(--cortext-chrome-border));
 }
 
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,
 .cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover,
 .cortext-data-view .dataviews-view-table tbody tr.is-selected .dataviews-view-table__actions-column--sticky,
 .cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover .dataviews-view-table__actions-column--sticky {
-	background-color: color-mix(in srgb, var(--wpds-color-background-interactive-brand-weak-active) var(--cortext-selected-row-strength), var(--cortext-canvas-surface));
+	background-color: var(--cortext-surface-selected);
 }
 
 // A table's data reads in the palette's text color, whatever DataViews
@@ -1003,7 +995,7 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
+			outline: var(--cortext-focus-ring);
 			outline-offset: -1px;
 		}
 
@@ -1416,7 +1408,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 		&:focus-visible {
 			outline: none;
-			box-shadow: 0 0 0 var(--wp-admin-border-width-focus) var(--wp-admin-theme-color);
+			box-shadow: 0 0 0 var(--cortext-focus-width) var(--cortext-accent);
 		}
 	}
 }
@@ -1527,8 +1519,8 @@ tr:has(.cortext-title-cell--is-opening)
 			opacity: 0;
 			transform: translateY(-50%);
 			transition:
-				color 120ms ease,
-				opacity 120ms ease;
+				color var(--cortext-transition-fast) ease,
+				opacity var(--cortext-transition-fast) ease;
 		}
 
 		.cortext-editable-cell__shell:hover .cortext-editable-cell__edit-indicator,
@@ -1578,7 +1570,7 @@ tr:has(.cortext-title-cell--is-opening)
 		// state too so the affordance covers the full row height.
 		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
 		tbody > tr > td:has(.cortext-editable-cell__shell:not(.cortext-editable-cell__shell--readonly)):hover {
-			background: var(--cortext-gray-100);
+			box-shadow: $table-cell-hover-veil;
 		}
 
 		// Repeat the fallbacks for the block-editor iframe, which does not
@@ -1633,7 +1625,7 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 
 		&:hover:not(:disabled) {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-button-hover-surface);
 			color: var(--cortext-gray-900);
 		}
 	}
@@ -1647,7 +1639,7 @@ tr:has(.cortext-title-cell--is-opening)
 		text-decoration: none;
 
 		&:hover:not(:disabled) {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-button-hover-surface);
 			color: var(--cortext-gray-900);
 		}
 	}

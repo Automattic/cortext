@@ -33,8 +33,8 @@ tbody > tr > td.cortext-row-reorder-cell {
 
 body.cortext-row-dragging .cortext-row-reorder-target {
 	transition:
-		transform 120ms ease,
-		opacity 120ms ease;
+		transform var(--cortext-transition-fast) ease,
+		opacity var(--cortext-transition-fast) ease;
 	will-change: transform;
 }
 
@@ -52,8 +52,8 @@ body.cortext-row-dragging
 .dataviews-view-list
 [role="row"].cortext-row-reorder-target {
 	transition:
-		transform 120ms ease,
-		opacity 120ms ease;
+		transform var(--cortext-transition-fast) ease,
+		opacity var(--cortext-transition-fast) ease;
 }
 
 // Hide the source placeholder, including collapsed table borders, while the
@@ -94,7 +94,7 @@ body.cortext-row-dragging
 
 .cortext-row-drag-handle:focus-visible {
 	opacity: 1;
-	outline: 2px solid var(--cortext-accent);
+	outline: var(--cortext-focus-ring);
 	outline-offset: 1px;
 }
 

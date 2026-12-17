@@ -39,11 +39,12 @@
 	cursor: pointer;
 
 	&:hover {
-		background: var(--cortext-gray-100);
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
 	}
 
 	&:focus-visible {
-		outline: 2px solid var(--cortext-accent);
+		outline: var(--cortext-focus-ring);
 		outline-offset: -2px;
 	}
 }

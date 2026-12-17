@@ -31,7 +31,7 @@
 	}
 
 	&:is(:hover, :focus-visible):not(:disabled) {
-		background: var(--cortext-row-detail-hover-surface);
+		background: var(--cortext-surface-hover);
 		color: var(--cortext-row-detail-text);
 	}
 }
