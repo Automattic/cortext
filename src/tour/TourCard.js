@@ -6,9 +6,8 @@ export const TOUR_TITLE_ID = 'cortext-tour-title';
 export const TOUR_BODY_ID = 'cortext-tour-body';
 
 // What a step says and the ways out of it.
-export default function TourCard( { step, onNext, onBack, onClose, onSkip } ) {
+export default function TourCard( { step, onNext, onClose, onSkip } ) {
 	const link = step.link?.();
-	const Settings = step.settings;
 	return (
 		<div className="cortext-tour__card">
 			<div className="cortext-tour__header">
@@ -26,11 +25,6 @@ export default function TourCard( { step, onNext, onBack, onClose, onSkip } ) {
 			<p id={ TOUR_BODY_ID } className="cortext-tour__body">
 				{ step.body() }
 			</p>
-			{ Settings && (
-				<div className="cortext-tour__settings-wrapper">
-					<Settings />
-				</div>
-			) }
 			{ link && (
 				<p className="cortext-tour__link">
 					<ExternalLink href={ link.href }>
@@ -46,20 +40,9 @@ export default function TourCard( { step, onNext, onBack, onClose, onSkip } ) {
 				>
 					{ __( 'Skip the tour', 'cortext' ) }
 				</Button>
-				<div className="cortext-tour__nav">
-					{ onBack && (
-						<Button
-							variant="tertiary"
-							size="compact"
-							onClick={ onBack }
-						>
-							{ __( 'Back', 'cortext' ) }
-						</Button>
-					) }
-					<Button variant="primary" size="compact" onClick={ onNext }>
-						{ step.nextLabel?.() ?? __( 'Next', 'cortext' ) }
-					</Button>
-				</div>
+				<Button variant="primary" size="compact" onClick={ onNext }>
+					{ step.nextLabel?.() ?? __( 'Next', 'cortext' ) }
+				</Button>
 			</div>
 		</div>
 	);

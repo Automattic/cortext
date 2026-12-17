@@ -395,6 +395,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 			$pairs   = array(
 				'text'            => array( $tokens['text'], $tokens['canvas-surface'], 4.5 ),
 				'muted'           => array( $tokens['text-muted'], $tokens['canvas-surface'], 4.5 ),
+				// Grays the interface sets text and control outlines in.
+				'gray-700'        => array( $tokens['gray-700'], $tokens['canvas-surface'], 4.5 ),
+				'gray-600'        => array( $tokens['gray-600'], $tokens['canvas-surface'], 3.0 ),
 				'accent'          => array( $tokens['accent'], $tokens['canvas-surface'], 3.0 ),
 				'on-accent'       => array( $tokens['accent-contrast'], $tokens['accent'], 4.5 ),
 				'on-primary'      => array( $tokens['button-primary-text'], $tokens['button-primary-surface'], 4.5 ),
@@ -426,6 +429,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'rgba(85, 120, 163, 0.21)', $tokens['state-selected-hover'] );
 	}
 
+	public function test_popovers_outline_in_a_lighter_gray_in_dark_schemes(): void {
+		$light = Themes::palettes()['cortext-light']['tokens'];
+		$dark  = Themes::palettes()['cortext-dark']['tokens'];
+
+		$this->assertSame( $light['chrome-border'], $light['popover-border'] );
+		$this->assertSame( $dark['gray-600'], $dark['popover-border'] );
+	}
+
 	public function test_only_palettes_with_their_own_sidebar_restyle_it(): void {
 		$css = implode( '', Themes::palettes_css( array( 'wordpress-light', 'nord-light' ), 0 ) );
 
@@ -437,6 +448,21 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '#1e1e1e', $palettes['wordpress-light']['swatches'][1] );
 		// And the light ink drawn on it.
 		$this->assertSame( '#f0f0f0', $palettes['wordpress-light']['swatches'][4] );
+	}
+
+	public function test_the_mark_draws_its_lines_in_the_accent_only_where_it_reads(): void {
+		// WordPress's blue and purple fall under 3:1 on its dark sidebar, so
+		// the mark there takes the sidebar's ink; on the white app they read.
+		foreach ( array( 'wordpress-light', 'wordpress-light--ectoplasm' ) as $id ) {
+			$palette = Themes::palette( $id );
+			$this->assertSame( '#f0f0f0', $palette['sidebar']['brand-mark-lines'], $id );
+			$this->assertSame( $palette['tokens']['accent'], $palette['tokens']['brand-mark-lines'], $id );
+		}
+		// Midnight's red reads on it.
+		$this->assertSame( '#d34037', Themes::palette( 'wordpress-light--midnight' )['sidebar']['brand-mark-lines'] );
+		// Without a sidebar of its own, the accent has to read on both.
+		$nord = Themes::palette( 'nord-light' )['tokens'];
+		$this->assertSame( $nord['accent'], $nord['brand-mark-lines'] );
 	}
 
 	public function test_every_look_names_a_family_an_interface_and_a_style(): void {

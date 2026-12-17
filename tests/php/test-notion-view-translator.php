@@ -500,22 +500,6 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 				),
 				'group',
 			),
-			'a date by week'           => array(
-				array(
-					'type'        => 'date',
-					'property_id' => 'du',
-					'group_by'    => 'week',
-				),
-				'week',
-			),
-			'a date by month'          => array(
-				array(
-					'type'        => 'date',
-					'property_id' => 'du',
-					'group_by'    => 'month',
-				),
-				'month',
-			),
 			'a date relative to today' => array(
 				array(
 					'type'        => 'date',
@@ -523,17 +507,6 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 					'group_by'    => 'relative',
 				),
 				'relative',
-			),
-			'numbers by range'         => array(
-				array(
-					'type'        => 'number',
-					'property_id' => 'hr',
-					'group_by'    => 'range',
-					'range_start' => 0,
-					'range_end'   => 1000,
-					'range_size'  => 10,
-				),
-				'range',
 			),
 			'text by its first letter' => array(
 				array(
@@ -547,6 +520,63 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Groupings that gather values in buckets keep them on the view.
+	 *
+	 * @dataProvider bucket_groupings
+	 *
+	 * @param array $group_by Notion `group_by`.
+	 * @param array $bucket   What the view's `groupBy` keeps of it.
+	 */
+	public function test_a_grouping_in_buckets_comes_in( array $group_by, array $bucket ): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Grouped',
+				'type'          => 'table',
+				'configuration' => array(
+					'type'     => 'table',
+					'group_by' => $group_by + array(
+						'sort' => array( 'type' => 'descending' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'desc', $result['view']['groupBy']['direction'] );
+		$this->assertSame( $bucket, array_diff_key( $result['view']['groupBy'], array_flip( array( 'field', 'direction' ) ) ) );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public static function bucket_groupings(): array {
+		$date = array(
+			'type'        => 'date',
+			'property_id' => 'du',
+		);
+		return array(
+			'a date by day'    => array( $date + array( 'group_by' => 'day' ), array( 'granularity' => 'day' ) ),
+			'a date by week'   => array( $date + array( 'group_by' => 'week' ), array( 'granularity' => 'week' ) ),
+			'a date by month'  => array( $date + array( 'group_by' => 'month' ), array( 'granularity' => 'month' ) ),
+			'a date by year'   => array( $date + array( 'group_by' => 'year' ), array( 'granularity' => 'year' ) ),
+			'numbers by range' => array(
+				array(
+					'type'        => 'number',
+					'property_id' => 'hr',
+					'group_by'    => 'range',
+					'range_start' => 0,
+					'range_end'   => 1000,
+					'range_size'  => 10,
+				),
+				array(
+					'range' => array(
+						'start' => 0.0,
+						'end'   => 1000.0,
+						'size'  => 10.0,
+					),
+				),
+			),
+		);
+	}
+
 	public function test_a_subgrouping_under_a_grouping_cortext_cant_do_is_noted_too(): void {
 		$result = $this->translate(
 			array(
@@ -556,7 +586,7 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 					'group_by'     => array(
 						'type'        => 'date',
 						'property_id' => 'du',
-						'group_by'    => 'week',
+						'group_by'    => 'relative',
 					),
 					'sub_group_by' => array( 'property_id' => 'dn' ),
 				),

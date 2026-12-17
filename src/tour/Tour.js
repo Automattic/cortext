@@ -25,9 +25,10 @@ import { parseTarget } from '../router/entityRouteReducer';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import { resolveAnchor, sameRect } from './anchors';
 import STEPS from './steps';
+import Onboarding from './Onboarding';
 import TourCard, { TOUR_BODY_ID, TOUR_TITLE_ID } from './TourCard';
 import { useTour } from './TourContext';
-import { eligibleSteps, pickStep, previousIntroStep } from './tourState';
+import { eligibleSteps, pickStep } from './tourState';
 
 import './tour.scss';
 
@@ -173,9 +174,10 @@ function useShownStep( tour, context ) {
 				if ( ! sameAs( current ) ) {
 					show( { step, anchor } );
 				}
-			} else if ( sameAs( pendingRef.current ) ) {
+			} else if ( step.onboarding || sameAs( pendingRef.current ) ) {
 				// A new step waits until its target stays put for two checks,
-				// so it doesn't show over a page that is still loading.
+				// so it doesn't show over a page that is still loading. The
+				// onboarding covers the page, so it shows at once.
 				pendingRef.current = NOTHING;
 				show( { step, anchor } );
 			} else {
@@ -249,6 +251,7 @@ function useShownStep( tour, context ) {
 	return shown;
 }
 
+// A step that points at nothing: a card in the middle of the window.
 function CenteredStep( { takeFocus, onClose, children } ) {
 	const [ ref, dialogProps ] = useDialog( {
 		focusOnMount: takeFocus,
@@ -268,7 +271,7 @@ function CenteredStep( { takeFocus, onClose, children } ) {
 }
 
 function ShownStep( { step, anchor, onHide } ) {
-	const { tour, complete, reopen, skip } = useTour();
+	const { complete, skip } = useTour();
 	const { createNotice } = useDispatch( noticesStore );
 	const cardRef = useRef( null );
 	const anchorRef = useRef( anchor );
@@ -287,7 +290,6 @@ function ShownStep( { step, anchor, onHide } ) {
 		}
 	}, [ step, takeFocus ] );
 
-	const previous = previousIntroStep( STEPS, tour, step );
 	const onNext = () => complete( step.id );
 	const onSkip = () => {
 		skip();
@@ -301,8 +303,7 @@ function ShownStep( { step, anchor, onHide } ) {
 		);
 	};
 
-	// With the keyboard on the step, the arrow keys move like Back and Next.
-	const previousId = previous?.id;
+	// With the keyboard on the step, the right arrow key moves on like Next.
 	useEffect( () => {
 		const onKeyDown = ( event ) => {
 			const dialog = cardRef.current?.closest( '[role="dialog"]' );
@@ -314,13 +315,11 @@ function ShownStep( { step, anchor, onHide } ) {
 			}
 			if ( event.key === 'ArrowRight' ) {
 				complete( step.id );
-			} else if ( event.key === 'ArrowLeft' && previousId ) {
-				reopen( previousId );
 			}
 		};
 		document.addEventListener( 'keydown', onKeyDown );
 		return () => document.removeEventListener( 'keydown', onKeyDown );
-	}, [ step, previousId, complete, reopen ] );
+	}, [ step, complete ] );
 
 	// Clicking what the step points at counts as having done it, and the next
 	// step can follow on the same screen. A click anywhere else hides the
@@ -396,7 +395,6 @@ function ShownStep( { step, anchor, onHide } ) {
 			<TourCard
 				step={ step }
 				onNext={ onNext }
-				onBack={ previous ? () => reopen( previous.id ) : undefined }
 				onClose={ onNext }
 				onSkip={ onSkip }
 			/>
@@ -538,7 +536,7 @@ function TourSpotlight( { stepId, rect } ) {
 }
 
 function PendingTour() {
-	const { tour } = useTour();
+	const { tour, complete } = useTour();
 	const [ hiddenAt, setHiddenAt ] = useState( null );
 	const { screen, lifecycle, isCollection, navigations, settled } =
 		useTourContext();
@@ -558,6 +556,14 @@ function PendingTour() {
 		() => () => setHiddenAt( navigations ),
 		[ navigations ]
 	);
+
+	if ( step?.onboarding ) {
+		return (
+			<div className="cortext-tour">
+				<Onboarding onFinish={ () => complete( step.id ) } />
+			</div>
+		);
+	}
 
 	return (
 		<div className="cortext-tour">

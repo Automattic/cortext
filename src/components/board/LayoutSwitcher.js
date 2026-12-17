@@ -1,10 +1,7 @@
-import {
-	DropdownMenu,
-	MenuGroup,
-	MenuItemsChoice,
-} from '@wordpress/components';
+import { DropdownMenu, MenuGroup } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
+import MenuItemsIconChoice from '../MenuItemsIconChoice';
 import { BOARD_LAYOUT_TYPE, layoutChoices } from '../dataViewLayouts';
 
 // DataViews' layout menu only knows its own layouts, so collection views use
@@ -34,7 +31,7 @@ export default function LayoutSwitcher( { type, canUseBoard, onChange } ) {
 		>
 			{ ( { onClose } ) => (
 				<MenuGroup label={ __( 'Layout', 'cortext' ) }>
-					<MenuItemsChoice
+					<MenuItemsIconChoice
 						choices={ choices }
 						value={ active.value }
 						onSelect={ ( value ) => {

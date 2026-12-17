@@ -1,6 +1,7 @@
 /**
- * E2E coverage for the Page block: typing `/page` in a page creates a child
- * page, leaves a mention of it where the block was, and opens it.
+ * E2E coverage for the Page block: typing `/page` in a page or a row creates
+ * a child page, leaves a mention of it where the block was, and opens it, in
+ * the peek when that's where it was typed.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -231,7 +232,89 @@ test.describe( 'Page block', () => {
 		}
 	} );
 
-	test( 'is not offered in a collection row', async ( {
+	test( 'opens the new page in the peek it was created in', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let collection;
+		let row;
+		let childId;
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Peek Page Collection',
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Peek Page Row',
+					status: 'private',
+					cortext_trait: collection.id,
+				},
+			} );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ collection.id }&peek=side:${ row.id }`
+			);
+			// The page's editor canvas comes first, the peek's second.
+			const peekCanvas = page
+				.locator( 'iframe[name="editor-canvas"]' )
+				.nth( 1 )
+				.contentFrame();
+			await peekCanvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click( { timeout: 15_000 } );
+			await page.keyboard.type( '/page' );
+			await expect(
+				peekCanvas.getByRole( 'option', { name: 'Page', exact: true } )
+			).toBeVisible();
+			await page.keyboard.press( 'Enter' );
+
+			const peekOf = () =>
+				new URL( page.url() ).searchParams.getAll( 'peek' );
+			await expect
+				.poll( () => peekOf().join( ' ' ) )
+				.not.toMatch( new RegExp( `[-:]${ row.id }$` ) );
+			childId = Number( peekOf()[ 0 ].match( /(\d+)$/ )[ 1 ] );
+			const child = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ childId }`,
+				params: { context: 'edit' },
+			} );
+			expect( child.parent ).toBe( row.id );
+			expect( peekOf() ).toEqual( [ expect.stringMatching( /^side:/ ) ] );
+			// It opens ready to be named, as on a full page.
+			await expect(
+				page
+					.locator( 'iframe[name="editor-canvas"]' )
+					.nth( 1 )
+					.contentFrame()
+					.locator( '[data-type="core/post-title"]' )
+			).toBeFocused();
+			await expect
+				.poll( () => savedContent( requestUtils, row.id ) )
+				.toContain( `data-crtxt-mention="${ childId }"` );
+
+			// Back goes to the row, still in the peek.
+			await page.goBack();
+			await expect
+				.poll( () => peekOf().join( ' ' ) )
+				.toMatch( new RegExp( `^side:(.+-)?${ row.id }$` ) );
+		} finally {
+			await deleteIfCreated( requestUtils, childId );
+			await deleteIfCreated( requestUtils, row?.id );
+			await deleteIfCreated( requestUtils, collection?.id );
+		}
+	} );
+
+	test( 'creates a page under a collection row, which goes to Trash with it', async ( {
 		admin,
 		editor,
 		page,
@@ -239,6 +322,7 @@ test.describe( 'Page block', () => {
 	} ) => {
 		let collection;
 		let row;
+		let childId;
 		try {
 			collection = await requestUtils.rest( {
 				method: 'POST',
@@ -260,26 +344,42 @@ test.describe( 'Page block', () => {
 			} );
 			await openDocument( { admin, page }, row.id );
 
-			// Rows can't have child pages, so the slash menu leaves Page out.
-			await editor.canvas
-				.locator( '[data-type="core/paragraph"]' )
-				.last()
-				.click();
-			await page.keyboard.type( '/call' );
+			childId = await insertPage( { editor, page }, row.id );
+			const child = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ childId }`,
+				params: { context: 'edit' },
+			} );
+			expect( child.parent ).toBe( row.id );
+			expect( child.cortext_in_tree ).toBe( true );
+			await expect
+				.poll( () => savedContent( requestUtils, row.id ) )
+				.toContain( `data-crtxt-mention="${ childId }"` );
+
+			// The breadcrumb leads back through the row to its collection.
+			await waitForDocument( page, childId );
+			const breadcrumb = page.getByRole( 'navigation', {
+				name: 'Breadcrumb',
+			} );
 			await expect(
-				editor.canvas.getByRole( 'option', { name: 'Callout' } ).first()
+				breadcrumb.getByText( 'E2E Child Page Row', { exact: true } )
 			).toBeVisible();
-			for ( let i = 0; i < 4; i++ ) {
-				await page.keyboard.press( 'Backspace' );
-			}
-			await page.keyboard.type( 'page' );
 			await expect(
-				editor.canvas.getByRole( 'option', {
-					name: 'Page',
+				breadcrumb.getByText( 'E2E Child Page Collection', {
 					exact: true,
 				} )
-			).toHaveCount( 0 );
+			).toBeVisible();
+
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ row.id }`,
+			} );
+			const trashed = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ childId }`,
+				params: { context: 'edit' },
+			} );
+			expect( trashed.status ).toBe( 'trash' );
 		} finally {
+			await deleteIfCreated( requestUtils, childId );
 			await deleteIfCreated( requestUtils, row?.id );
 			await deleteIfCreated( requestUtils, collection?.id );
 		}

@@ -6,6 +6,7 @@ import {
 	dataViewsLayoutType,
 	normalizeLayoutType,
 } from './dataViewLayouts';
+import { restoreGroupBucket, viewWithGroupBucket } from '../utils/groupBuckets';
 
 // tech-debt.md#td-dataviews-view-state-shape: DataViews only carries the active layout shape. Cortext keeps
 // per-layout buckets and hydrates the active shape before rendering.
@@ -282,12 +283,14 @@ function withActiveLayout( view, type, layoutByType, fieldsByType, options ) {
 
 export function adaptViewForDataViews( view = {}, options = {} ) {
 	const type = normalizeLayoutType( view?.type );
-	return withActiveLayout(
-		view,
-		type,
-		layoutByTypeFromView( view ),
-		fieldsByTypeFromView( view ),
-		options
+	return viewWithGroupBucket(
+		withActiveLayout(
+			view,
+			type,
+			layoutByTypeFromView( view ),
+			fieldsByTypeFromView( view ),
+			options
+		)
 	);
 }
 
@@ -385,6 +388,12 @@ function mergeViewChange( previousView, nextView, nextType ) {
 		layoutByType,
 	};
 
+	if ( Object.prototype.hasOwnProperty.call( nextView ?? {}, 'groupBy' ) ) {
+		next.groupBy = restoreGroupBucket(
+			previousView?.groupBy,
+			next.groupBy
+		);
+	}
 	if ( next.titleField === TITLE_FIELD_ID ) {
 		delete next.titleField;
 	}

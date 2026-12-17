@@ -15,6 +15,10 @@ import { useCreateDocument } from '../../documents/actions';
 import { documentUri } from '../../documents/uri';
 import { getMentionHtml } from '../../components/mention/options';
 import { useSurfaceFocusIntent } from '../../components/SurfaceFocusContext';
+import {
+	useDocumentPeekActions,
+	useOpenDocumentId,
+} from '../../components/DocumentPeekProvider';
 
 export default function PageEdit( { clientId } ) {
 	const blockProps = useBlockProps();
@@ -28,6 +32,8 @@ export default function PageEdit( { clientId } ) {
 	const { createErrorNotice } = useDispatch( noticesStore );
 	const navigate = useNavigate();
 	const { requestForDocument } = useSurfaceFocusIntent();
+	const { openDocument } = useDocumentPeekActions();
+	const peekDocumentId = useOpenDocumentId();
 	const startedRef = useRef( false );
 
 	useEffect( () => {
@@ -69,9 +75,19 @@ export default function PageEdit( { clientId } ) {
 						} ),
 					} )
 				);
-				// Canvas saves this page before it switches to the new one, so
-				// the link is kept. The new page opens with its title focused.
+				// The document is saved before it switches to the new one, so
+				// the link is kept. The new page opens with its title focused:
+				// in the peek, in place of the document, as the peek's
+				// previous and next do, or on its own.
 				requestForDocument( created.id );
+				if ( peekDocumentId === parentId ) {
+					openDocument( {
+						id: created.id,
+						slug: created.slug,
+						postType: created.type,
+					} );
+					return;
+				}
 				navigate( {
 					to: '/$',
 					params: { _splat: documentUri( created ) },
@@ -95,6 +111,8 @@ export default function PageEdit( { clientId } ) {
 		create,
 		createErrorNotice,
 		navigate,
+		openDocument,
+		peekDocumentId,
 		registry,
 		removeBlock,
 		replaceBlocks,

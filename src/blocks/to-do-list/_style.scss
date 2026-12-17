@@ -4,7 +4,7 @@
 // item's start gutter, where the bullet would be. In a numbered list the
 // number keeps that spot and the checkbox moves in, between it and the text.
 
-$check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+$check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
 
 @mixin checkbox {
 	position: absolute;
@@ -23,7 +23,16 @@ $check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBo
 
 @mixin checkbox-checked {
 	border-color: var(--cortext-accent);
-	background: var(--cortext-accent) $check center / 80% no-repeat;
+	background: var(--cortext-accent);
+}
+
+// The check, in the ink the palette sets to read on its accent: white on a
+// dark accent, dark on a light one.
+@mixin check {
+	content: "";
+	background: var(--cortext-accent-contrast);
+	mask: $check center / 80% no-repeat;
+	pointer-events: none;
 }
 
 @mixin done-text {
@@ -51,6 +60,14 @@ li.cortext-to-do {
 		@include checkbox-checked;
 	}
 
+	&.is-checked::after {
+
+		@include checkbox;
+		@include check;
+		border-color: transparent;
+		box-shadow: none;
+	}
+
 	&.is-checked > .rich-text {
 
 		@include done-text;
@@ -69,6 +86,14 @@ li.cortext-to-do {
 
 		@include checkbox-checked;
 	}
+
+	// Over the whole box, its border included.
+	&:checked::before {
+
+		@include check;
+		position: absolute;
+		inset: -1.5px;
+	}
 }
 
 .cortext-to-do.is-checked > .cortext-to-do__text {
@@ -83,6 +108,7 @@ ol > li.cortext-to-do {
 }
 
 ol > .block-editor-block-list__block.cortext-to-do::before,
+ol > .block-editor-block-list__block.cortext-to-do::after,
 ol > li.cortext-to-do > .cortext-to-do__checkbox {
 	inset-inline-start: 0.25em;
 }

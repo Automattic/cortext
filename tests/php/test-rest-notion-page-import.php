@@ -21,6 +21,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\FieldsController;
@@ -49,6 +50,10 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	private const LINKED_VIEW = 21;
 	private const ROW_1       = 30;
 	private const ROW_2       = 31;
+	private const ROW_NOTES   = 32;
+	private const QUOTE       = 33;
+	private const QUOTES      = 22;
+	private const QUOTES_DS   = 41;
 	private const DATA_SOURCE = 40;
 
 	private const COVER_URL = 'https://images.example.test/photo-1234';
@@ -345,6 +350,218 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		// A person Notion can't name is left out.
 		$this->assertSame( array( 'Ada', 'Grace' ), array_column( \Cortext\FieldValues\PersonGuests::read( $row, $people ), 'name' ) );
 		$this->assertStringContainsString( '<p>Worth a read.</p>', $this->content( self::ROW_1 ) );
+	}
+
+	public function test_pages_and_databases_inside_a_row_come_in_under_it(): void {
+		$this->linked                          = true;
+		$this->child_pages[ self::ROW_1 ]      = array( self::ROW_NOTES );
+		$this->extra_blocks[ self::ROW_1 ]     = array(
+			array(
+				'id'             => self::id( self::LINKED_VIEW ),
+				'type'           => 'child_database',
+				'has_children'   => false,
+				'child_database' => array( 'title' => 'Shared list' ),
+			),
+		);
+		$this->extra_blocks[ self::ROW_NOTES ] = array( $this->paragraph( array( $this->text( 'Chapter one.' ) ) ) );
+
+		$job = $this->run_import();
+
+		$row   = $this->document( self::ROW_1 );
+		$notes = $this->document( self::ROW_NOTES );
+		$this->assertSame( $row, (int) get_post_field( 'post_parent', $notes ), 'The page sits under its row.' );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $notes ) );
+		$this->assertStringContainsString( '<p>Chapter one.</p>', $this->content( self::ROW_NOTES ) );
+		$this->assertStringContainsString( $this->mention( $notes ), $this->content( self::ROW_1 ), 'The row links to it where it sat.' );
+		$this->assertCount( 1, $this->data_views( self::ROW_1 ), 'The database in the row shows as a view.' );
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_BLOCK, (array) $job['skipped'] );
+	}
+
+	public function test_a_database_inside_a_row_comes_in_under_it_with_its_rows(): void {
+		$quotes                            = array(
+			'id'             => self::id( self::QUOTES ),
+			'type'           => 'child_database',
+			'has_children'   => false,
+			'child_database' => array( 'title' => 'Quotes' ),
+		);
+		$this->extra_blocks[ self::ROW_1 ] = array( $quotes );
+
+		$job = $this->run_import();
+
+		$this->assertSame( 'done', $job['status'] );
+		$row        = $this->document( self::ROW_1 );
+		$collection = $this->collection_for( self::QUOTES_DS );
+		$this->assertSame( $row, (int) get_post_field( 'post_parent', $collection ) );
+		$this->assertContains( $collection, ( new Documents() )->membership_ids( $this->document( self::QUOTE ) ) );
+		$this->assertSame( array( $collection ), array_column( $this->data_views( self::ROW_1 ), 'collectionId' ) );
+
+		// Imported again, it's the same collection.
+		$this->plain[ self::ROW_1 ] = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+		$this->assertSame( $collection, $this->collection_for( self::QUOTES_DS ) );
+	}
+
+	public function test_a_view_in_a_row_notes_what_it_cant_bring(): void {
+		$this->linked                      = true;
+		$this->extra_blocks[ self::ROW_1 ] = array(
+			array(
+				'id'             => self::id( self::LINKED_VIEW ),
+				'type'           => 'child_database',
+				'has_children'   => false,
+				'child_database' => array( 'title' => 'Shared list' ),
+			),
+		);
+		$this->views[ self::LINKED_VIEW ]  = array(
+			array(
+				'id'     => 'view-linked-1',
+				'name'   => 'Either',
+				'type'   => 'table',
+				'filter' => array(
+					'or' => array(
+						array(
+							'property'  => 'abc',
+							'rich_text' => array( 'equals' => 'Ada' ),
+						),
+						array(
+							'property'  => 'title',
+							'rich_text' => array( 'equals' => 'Dune' ),
+						),
+					),
+				),
+			),
+		);
+
+		$job = $this->run_import();
+
+		// One from the handbook's copy of the view, one from the row's.
+		$this->assertCount( 2, array_filter( $job['notes'], static fn( array $note ): bool => 'Either' === $note['property'] ) );
+	}
+
+	public function test_a_block_notion_wont_show_in_a_row_keeps_the_pages_under_it(): void {
+		$this->child_pages[ self::ROW_1 ] = array( self::ROW_NOTES );
+		$this->run_import();
+		$notes = $this->document( self::ROW_NOTES );
+
+		// The page went into a toggle Notion no longer lets the import read,
+		// beside one it still can, so the row goes back for its pages.
+		$this->child_pages[ self::ROW_1 ]  = array( self::NEW_PAGE );
+		$this->extra_blocks[ self::ROW_1 ] = array(
+			array(
+				'id'           => 'toggle-hidden',
+				'type'         => 'toggle',
+				'has_children' => true,
+				'toggle'       => array( 'rich_text' => array( $this->text( 'Hidden' ) ) ),
+			),
+		);
+		$this->not_found[]                 = '/blocks/toggle-hidden/children';
+		$this->plain[ self::ROW_1 ]        = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+
+		$this->assertSame( 'private', get_post_status( $notes ) );
+		$this->assertSame( $this->document( self::ROW_1 ), (int) get_post_field( 'post_parent', $this->document( self::NEW_PAGE ) ) );
+	}
+
+	public function test_a_page_inside_an_unchanged_row_follows_notion(): void {
+		$this->child_pages[ self::ROW_1 ]      = array( self::ROW_NOTES );
+		$this->extra_blocks[ self::ROW_NOTES ] = array( $this->paragraph( array( $this->text( 'Chapter one.' ) ) ) );
+		$this->run_import();
+
+		// Only the page inside the row changed in Notion.
+		$this->extra_blocks[ self::ROW_NOTES ] = array( $this->paragraph( array( $this->text( 'Chapter two.' ) ) ) );
+		$this->plain[ self::ROW_NOTES ]        = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+
+		$this->assertStringContainsString( '<p>Chapter two.</p>', $this->content( self::ROW_NOTES ) );
+	}
+
+	public function test_a_page_notion_took_out_of_a_page_inside_a_row_goes_to_trash(): void {
+		$this->child_pages[ self::ROW_1 ]     = array( self::ROW_NOTES );
+		$this->child_pages[ self::ROW_NOTES ] = array( self::NEW_PAGE );
+		$this->run_import();
+		$deeper = $this->document( self::NEW_PAGE );
+		$this->assertSame( $this->document( self::ROW_NOTES ), (int) get_post_field( 'post_parent', $deeper ) );
+
+		$this->child_pages[ self::ROW_NOTES ] = array();
+		$this->plain[ self::ROW_NOTES ]       = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+
+		$this->assertSame( 'trash', get_post_status( $deeper ) );
+		$this->assertSame( 'private', get_post_status( $this->document( self::ROW_NOTES ) ) );
+	}
+
+	public function test_a_row_is_fetched_again_only_while_it_holds_pages(): void {
+		$row_children = '#/blocks/' . self::id( self::ROW_1 ) . '/children#';
+
+		$this->child_pages[ self::ROW_1 ] = array( self::ROW_NOTES );
+		$this->run_import();
+		$this->requests = array();
+		$this->run_import();
+		$this->assertNotEmpty( preg_grep( $row_children, $this->requests ), 'An unchanged row holding a page is fetched again.' );
+
+		$this->child_pages[ self::ROW_1 ] = array();
+		$this->plain[ self::ROW_1 ]       = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+		$this->requests = array();
+		$this->run_import();
+		$this->assertEmpty( preg_grep( $row_children, $this->requests ), 'Once it holds nothing, it is fetched only when it changes.' );
+	}
+
+	public function test_a_row_with_only_a_linked_view_is_fetched_only_when_it_changes(): void {
+		$this->linked                      = true;
+		$this->extra_blocks[ self::ROW_1 ] = array(
+			array(
+				'id'             => self::id( self::LINKED_VIEW ),
+				'type'           => 'child_database',
+				'has_children'   => false,
+				'child_database' => array( 'title' => 'Shared list' ),
+			),
+		);
+		$this->run_import();
+		$this->requests = array();
+		$this->run_import();
+
+		$this->assertEmpty( preg_grep( '#/blocks/' . self::id( self::ROW_1 ) . '/children#', $this->requests ) );
+	}
+
+	public function test_a_page_inside_a_row_left_in_trash_stays_there(): void {
+		$this->child_pages[ self::ROW_1 ] = array( self::ROW_NOTES );
+		$this->run_import();
+		$notes = $this->document( self::ROW_NOTES );
+		wp_trash_post( $notes );
+
+		$this->plain[ self::ROW_1 ] = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+
+		$this->assertSame( array( $notes ), $this->documents( self::ROW_NOTES ) );
+		$this->assertSame( 'trash', get_post_status( $notes ) );
+	}
+
+	public function test_a_page_notion_took_out_of_a_row_goes_to_trash_and_one_added_in_cortext_stays(): void {
+		$this->child_pages[ self::ROW_1 ] = array( self::ROW_NOTES );
+		$this->run_import();
+		$row   = $this->document( self::ROW_1 );
+		$notes = $this->document( self::ROW_NOTES );
+		$own   = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'My notes',
+				'post_parent' => $row,
+			)
+		);
+
+		// Imported again unchanged: the page is found, not copied.
+		$this->plain[ self::ROW_1 ] = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+		$this->assertSame( array( $notes ), $this->documents( self::ROW_NOTES ) );
+		$this->assertSame( 'private', get_post_status( $notes ) );
+
+		$this->child_pages[ self::ROW_1 ] = array();
+		$this->plain[ self::ROW_1 ]       = '2026-12-03T09:00:00.000Z';
+		$this->run_import();
+
+		$this->assertSame( 'trash', get_post_status( $notes ) );
+		$this->assertSame( 'private', get_post_status( $own ), 'A page made in Cortext stays.' );
 	}
 
 	public function test_relations_between_databases_on_the_page_come_in_once_they_all_exist(): void {
@@ -1485,6 +1702,51 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			);
 		}
 
+		// A database of its own inside the first Reading list row.
+		if ( '/databases/' . self::id( self::QUOTES ) === $path ) {
+			return $this->json_response(
+				array(
+					'object'       => 'database',
+					'id'           => self::id( self::QUOTES ),
+					'is_inline'    => true,
+					'data_sources' => array(
+						array(
+							'id'   => self::id( self::QUOTES_DS ),
+							'name' => 'Quotes',
+						),
+					),
+				)
+			);
+		}
+		if ( '/data_sources/' . self::id( self::QUOTES_DS ) === $path ) {
+			return $this->json_response(
+				array(
+					'id'         => self::id( self::QUOTES_DS ),
+					'title'      => array( array( 'plain_text' => 'Quotes' ) ),
+					'parent'     => array(
+						'type'        => 'database_id',
+						'database_id' => self::id( self::QUOTES ),
+					),
+					'properties' => array(
+						'Quote' => array(
+							'id'    => 'title',
+							'type'  => 'title',
+							'title' => array(),
+						),
+					),
+				)
+			);
+		}
+		if ( '/data_sources/' . self::id( self::QUOTES_DS ) . '/query' === $path ) {
+			return $this->json_response(
+				array(
+					'results'     => array( $this->page_object( self::QUOTE ) ),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
+			);
+		}
+
 		return $this->error_response( 404, 'object_not_found' );
 	}
 
@@ -1505,6 +1767,8 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			self::NEW_PAGE    => 'New in Notion',
 			self::ROW_1       => 'Shape Up',
 			self::ROW_2       => 'Working in Public',
+			self::ROW_NOTES   => 'Reading notes',
+			self::QUOTE       => 'Appetite for distraction',
 		);
 		$parents = array(
 			self::ONBOARDING  => self::HANDBOOK,
@@ -1513,6 +1777,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			self::CODE_REVIEW => self::ENGINEERING,
 			self::HOTFIX      => self::CODE_REVIEW,
 			self::POLICIES_2  => self::ONBOARDING,
+			self::ROW_NOTES   => self::ROW_1,
 		);
 
 		if ( isset( $this->in_block[ $number ] ) ) {
@@ -1837,6 +2102,17 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	private function document( int $number ): int {
 		$ids = $this->documents( $number );
 		$this->assertCount( 1, $ids, "Expected one document from fixture {$number}." );
+		return $ids[0];
+	}
+
+	private function collection_for( int $data_source ): int {
+		$ids = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( self::id( $data_source ) === get_post_meta( (int) $post->ID, Importer::META_COLLECTION_DS_ID, true ) ) {
+				$ids[] = (int) $post->ID;
+			}
+		}
+		$this->assertCount( 1, $ids, "Expected one collection from data source {$data_source}." );
 		return $ids[0];
 	}
 

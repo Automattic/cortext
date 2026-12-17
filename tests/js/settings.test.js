@@ -7,6 +7,7 @@ import {
 	isPublicWebAffordancesEnabled,
 	isWordPressAffordancesEnabled,
 	getUsageStats,
+	hasSampleContent,
 	sendVisitCount,
 } from '../../src/settings';
 
@@ -88,20 +89,34 @@ describe( 'settings', () => {
 	} );
 
 	it( 'keeps usage statistics off and unchangeable without settings', () => {
-		expect( getUsageStats() ).toEqual( { enabled: false, locked: false } );
+		expect( getUsageStats() ).toEqual( {
+			enabled: false,
+			locked: false,
+			decided: false,
+		} );
 		expect( canChangeUsageStats() ).toBe( false );
 	} );
 
 	it( 'lets admins change usage statistics unless the site locked them', () => {
 		window.cortextSettings = {
 			capabilities: { manageOptions: true },
-			usageStats: { enabled: true, locked: false },
+			usageStats: { enabled: true, locked: false, decided: true },
 		};
-		expect( getUsageStats() ).toEqual( { enabled: true, locked: false } );
+		expect( getUsageStats() ).toEqual( {
+			enabled: true,
+			locked: false,
+			decided: true,
+		} );
 		expect( canChangeUsageStats() ).toBe( true );
 
 		window.cortextSettings.usageStats.locked = true;
 		expect( canChangeUsageStats() ).toBe( false );
+	} );
+
+	it( 'knows when the workspace holds sample content', () => {
+		expect( hasSampleContent() ).toBe( false );
+		window.cortextSettings = { sampleContent: true };
+		expect( hasSampleContent() ).toBe( true );
 	} );
 
 	it( 'loads the visit pixel the server handed over, once there is one', () => {

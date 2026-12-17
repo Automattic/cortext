@@ -23,6 +23,7 @@ import {
 	cog,
 	home as homeIcon,
 	layout,
+	moreHorizontal,
 	page,
 	plus,
 	search,
@@ -121,6 +122,7 @@ import {
 } from '../documents';
 import { setHomeDocument } from '../documents/actions';
 import {
+	menuTemplates,
 	refreshTemplateLists,
 	TEMPLATE_KIND_PAGE,
 	useCreateTemplate,
@@ -132,6 +134,7 @@ import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow from './sidebar/DocumentRow';
 import { isWordPressAffordancesEnabled } from '../settings';
+import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
@@ -247,7 +250,6 @@ export default function Sidebar( {
 	const { isSelected: isRowSelected, selectRecord: onRowSelect } =
 		useDocumentSelection( { selectedId, selectedCollectionId } );
 	const adminUrl = window.cortextSettings?.adminUrl ?? '/wp-admin/';
-	const brandIconUrl = window.cortextSettings?.iconUrl ?? '';
 	const wordpressAffordances = isWordPressAffordancesEnabled();
 	const commandPaletteShortcut = displayShortcut.primary( 'k' );
 	const brandLabel = __( 'Cortext', 'cortext' );
@@ -280,7 +282,9 @@ export default function Sidebar( {
 	const [ duplicateNotice, setDuplicateNotice ] = useState( null );
 	const [ createError, setCreateError ] = useState( null );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
+	// `{ use: false }` lists the templates to edit them. `{ use: true, input }`
+	// lists them to create a document from one, with `input` such as a parent.
+	const [ templatesModal, setTemplatesModal ] = useState( null );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
@@ -671,6 +675,8 @@ export default function Sidebar( {
 	);
 	// The quick New buttons start from the default page template, if any.
 	// The menus keep a blank option next to the templates.
+	const { shown: shownPageTemplates, hasMore: hasMorePageTemplates } =
+		useMemo( () => menuTemplates( pageTemplates ), [ pageTemplates ] );
 	const defaultPageTemplate = useMemo(
 		() => pageTemplates.find( ( template ) => template.is_default ) ?? null,
 		[ pageTemplates ]
@@ -756,7 +762,14 @@ export default function Sidebar( {
 		onAutoRenameConsumed: () => setAutoRenameId( null ),
 		onCreateChild: createDefaultChildPage,
 		onCreateBlankChild: createChildPage,
-		pageTemplates,
+		pageTemplates: shownPageTemplates,
+		onChooseChildTemplate: hasMorePageTemplates
+			? ( parentId ) =>
+					setTemplatesModal( {
+						use: true,
+						input: { parent: parentId },
+					} )
+			: null,
 		onCreateChildFromTemplate: ( parentId, template ) =>
 			createFromTemplateAndOpen( template, {
 				parent: parentId,
@@ -779,17 +792,7 @@ export default function Sidebar( {
 							className="cortext-sidebar__brand-mark"
 							aria-hidden="true"
 						>
-							{ brandIconUrl ? (
-								<img
-									className="cortext-sidebar__brand-image"
-									src={ brandIconUrl }
-									alt=""
-								/>
-							) : (
-								<span className="cortext-sidebar__brand-initial">
-									C
-								</span>
-							) }
+							<BrandMark className="cortext-sidebar__brand-image" />
 						</span>
 						<span className="cortext-sidebar__brand-text">
 							{ brandLabel }
@@ -850,9 +853,12 @@ export default function Sidebar( {
 							) }
 						</Button>
 						<Button
-							className="cortext-sidebar__quick-action cortext-sidebar__quick-action--traits"
+							className={
+								'cortext-sidebar__quick-action cortext-sidebar__quick-action--traits' +
+								( isTraitsActive ? ' is-current' : '' )
+							}
 							label={ __( 'Traits', 'cortext' ) }
-							isPressed={ isTraitsActive }
+							aria-current={ isTraitsActive ? 'page' : undefined }
 							onClick={ openTraits }
 						>
 							<Icon icon={ tag } size={ 16 } />
@@ -1022,7 +1028,7 @@ export default function Sidebar( {
 																		'cortext'
 																	) }
 																</MenuItem>
-																{ pageTemplates.map(
+																{ shownPageTemplates.map(
 																	(
 																		template
 																	) => (
@@ -1055,6 +1061,27 @@ export default function Sidebar( {
 																		</MenuItem>
 																	)
 																) }
+																{ hasMorePageTemplates ? (
+																	<MenuItem
+																		icon={
+																			moreHorizontal
+																		}
+																		onClick={ () => {
+																			setTemplatesModal(
+																				{
+																					use: true,
+																					input: {},
+																				}
+																			);
+																			onClose();
+																		} }
+																	>
+																		{ __(
+																			'More templates…',
+																			'cortext'
+																		) }
+																	</MenuItem>
+																) : null }
 																<MenuItem
 																	icon={
 																		layout
@@ -1075,8 +1102,10 @@ export default function Sidebar( {
 																<MenuItem
 																	icon={ cog }
 																	onClick={ () => {
-																		setIsManagingTemplates(
-																			true
+																		setTemplatesModal(
+																			{
+																				use: false,
+																			}
 																		);
 																		onClose();
 																	} }
@@ -1302,10 +1331,19 @@ export default function Sidebar( {
 					onToggleCollapsed={ onToggleCollapsed }
 				/>
 			) }
-			{ isManagingTemplates ? (
+			{ templatesModal ? (
 				<TemplatesManagerModal
 					kind={ TEMPLATE_KIND_PAGE }
-					onClose={ () => setIsManagingTemplates( false ) }
+					onClose={ () => setTemplatesModal( null ) }
+					onUse={
+						templatesModal.use
+							? ( template ) =>
+									createFromTemplateAndOpen(
+										template,
+										templatesModal.input
+									)
+							: null
+					}
 				/>
 			) : null }
 		</aside>

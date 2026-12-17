@@ -14,7 +14,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
-**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A **view** saves a layout under a name, together with its visible properties, sort, and filters, so you can keep several and switch between them. A search is only for the moment and isn't saved.
+**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A table, grid or list can also group its documents by a property from the Group button in the view's toolbar: dates by day, week, month or year, and numbers by each value or in ranges. A **view** saves a layout under a name, together with its visible properties, grouping, sort, and filters, so you can keep several and switch between them. A search is only for the moment and isn't saved.
 
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
 
@@ -43,7 +43,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Make a trait a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other trait. Every document with this trait gets that one too, including the ones that have it already. A trait that comes this way shows as "inherited from Author" and comes off only after the trait that brings it.
 - **See every trait.** Open the Traits view from the sidebar to list the traits in your workspace, with how many documents have each one. Open a trait to go to its collection.
 - **Make a to-do list.** Type `[]` and a space at the start of a line, or insert "To-do list". Click a checkbox or press Cmd+Enter (Ctrl+Enter on Windows) to tick it. Press Tab to nest an item. "Transform" in the list's block menu turns it back into a plain list. Published pages show which items are ticked.
-- **Add a subpage.** Type `/page` in a page to create a page inside it. A link to it stays where you typed, and the new page opens so you can name it. Deleting the link keeps the page. Rows and collections can't hold pages.
+- **Add a subpage.** Type `/page` in a page or a row to create a page inside it. A link to it stays where you typed, and the new page opens so you can name it, in the peek when you typed it there; Back takes you to where you were. Deleting the link keeps the page. Collections can't hold pages, and pages inside a row don't show in the sidebar.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Make something stand out.** Type `/callout` (or pick Note, Tip, or Warning) to add a tinted box with an icon. Change the icon and color from the toolbar, and put any blocks inside it.
 - **Mention a document by its link.** Paste a document's address from your browser and pick Mention in the "Paste as" menu, on an empty line or inside text. It becomes a mention, and the document lists yours in its backlinks.
@@ -59,7 +59,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
 - **Appearance.** Open Appearance from Settings, or from the sun or moon at the bottom of the sidebar, to pick a look, light or dark, and the colors, interface and document style you like. Your choices follow you to any browser, and nobody else sees them.
-- **The tour.** New workspaces start with a short tour. Skip it, or run "Take the tour" from the command palette later. An empty workspace offers sample content to play with.
+- **The tour.** A first visit starts with a short setup to pick a look, then a few tips as you go. Leave the setup for later or skip the tips, and run "Take the tour" from the command palette to see them again. An empty workspace offers three ways to start: demo content, a Notion import or a blank document.
 
 ## Archive, Lock and Trash
 
@@ -98,7 +98,7 @@ Cortext can count how it gets used, as plain totals in WordPress.com's stats ser
 - **The WordPress plugin** shares nothing until a site administrator turns them on.
 - **WordPress Playground demos** never share them.
 
-Change it from the welcome step of the tour or from **Settings → Usage statistics**. Only administrators see the setting, and it covers the whole site. Defining `CORTEXT_USAGE_SHARING` as `true` or `false` in `wp-config.php` fixes the choice and hides the setting.
+Change it from the setup of a first visit, which asks until someone chooses, or from **Settings → Usage statistics**. Only administrators see the setting, and it covers the whole site. Defining `CORTEXT_USAGE_SHARING` as `true` or `false` in `wp-config.php` fixes the choice and hides the setting.
 
 These are all the counts, each split between the desktop app and the plugin where it says so:
 

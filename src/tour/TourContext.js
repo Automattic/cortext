@@ -11,7 +11,7 @@ import {
 
 import { getTourProgress } from '../settings';
 import STEPS from './steps';
-import { completeStep, EMPTY_TOUR, reopenStep } from './tourState';
+import { completeStep, EMPTY_TOUR } from './tourState';
 
 const noop = () => {};
 
@@ -19,7 +19,6 @@ const TourContext = createContext( {
 	tour: { ...EMPTY_TOUR, off: true },
 	round: 0,
 	complete: noop,
-	reopen: noop,
 	skip: noop,
 	restart: noop,
 } );
@@ -62,10 +61,6 @@ export function TourProvider( { children } ) {
 		( id ) => update( ( current ) => completeStep( current, id ) ),
 		[ update ]
 	);
-	const reopen = useCallback(
-		( id ) => update( ( current ) => reopenStep( current, id ) ),
-		[ update ]
-	);
 	const skip = useCallback(
 		() => update( ( current ) => ( { ...current, off: true } ) ),
 		[ update ]
@@ -98,8 +93,8 @@ export function TourProvider( { children } ) {
 	}, [ tour, complete ] );
 
 	const value = useMemo(
-		() => ( { tour, round, complete, reopen, skip, restart } ),
-		[ tour, round, complete, reopen, skip, restart ]
+		() => ( { tour, round, complete, skip, restart } ),
+		[ tour, round, complete, skip, restart ]
 	);
 
 	return (

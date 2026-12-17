@@ -6,7 +6,9 @@ import {
 import { __ } from '@wordpress/i18n';
 import { group } from '@wordpress/icons';
 
+import MenuItemsIconChoice from '../MenuItemsIconChoice';
 import { BOARD_STATUS_COLUMNS } from '../dataViewAdapter';
+import { dataViewFieldIcon } from '../fields/fieldTypes';
 import { isBoardGroupField, isStatusField } from './boardColumns';
 
 // Picks the property the board groups by and, for a Status, whether columns
@@ -35,10 +37,11 @@ export default function BoardSettings( {
 			{ ( { onClose } ) => (
 				<>
 					<MenuGroup label={ __( 'Group by', 'cortext' ) }>
-						<MenuItemsChoice
+						<MenuItemsIconChoice
 							choices={ groupFields.map( ( field ) => ( {
 								value: field.id,
 								label: field.label,
+								icon: dataViewFieldIcon( field ),
 							} ) ) }
 							value={ groupField.id }
 							onSelect={ ( groupFieldId ) => {

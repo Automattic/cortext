@@ -281,7 +281,6 @@ $list-row-open-background: var(--cortext-surface-open);
 		width: 100%;
 		margin-top: $grid-unit-05;
 		color: var(--cortext-gray-700);
-		font-size: 12px;
 	}
 
 	.dataviews-view-list__field {
@@ -529,18 +528,6 @@ $list-row-open-background: var(--cortext-surface-open);
 		min-width: 0;
 		max-width: 100%;
 		height: $grid-unit-30;
-	}
-
-	.dataviews-view-list .cortext-relation-ref,
-	.dataviews-view-list .cortext-relation-ref-more,
-	.dataviews-view-list .cortext-chip {
-		box-shadow: none;
-	}
-
-	.dataviews-view-list .cortext-chip--neutral {
-		background-color: var(--cortext-gray-100);
-		box-shadow: none;
-		color: var(--cortext-gray-700);
 	}
 
 	.dataviews-view-list__field-value

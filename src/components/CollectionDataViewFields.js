@@ -152,8 +152,17 @@ export const TITLE_FIELD = {
 	id: TITLE_FIELD_ID,
 	type: 'text',
 	label: TITLE_LABEL,
+	// The marker lets `ColumnHeaderActions` replace DataViews' column menu
+	// with Cortext's (tech-debt.md#td-dataviews-header-extension-slots).
 	header: (
-		<span className="cortext-column-header-label">{ TITLE_LABEL }</span>
+		<span className="cortext-column-header-label">
+			<span
+				className="cortext-column-header-marker"
+				data-cortext-field-marker={ TITLE_FIELD_ID }
+				aria-hidden="true"
+			/>
+			{ TITLE_LABEL }
+		</span>
 	),
 	// Prefer `title.raw` over `title.rendered` so sort comparisons use
 	// the unfiltered string (the_title encodes `&` as `&#038;`, which

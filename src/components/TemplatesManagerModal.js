@@ -15,25 +15,30 @@ import {
 	useCreateTemplate,
 	useOpenTemplate,
 	useOpenTemplatesList,
+	useTemplatesTitles,
 } from '../templates';
 
 /**
  * The templates list in a modal, over the screen it was opened from. Opening
- * a template, starting one or going full screen closes it.
+ * a template, starting one, using one or going full screen closes it.
  *
- * @param {Object}   props
- * @param {string}   props.kind         Template kind, page or row.
- * @param {?number}  props.collectionId Collection, for row templates.
- * @param {Function} props.onClose      Closes the list.
+ * @param {Object}    props
+ * @param {string}    props.kind         Template kind, page or row.
+ * @param {?number}   props.collectionId Collection, for row templates.
+ * @param {Function}  props.onClose      Closes the list.
+ * @param {?Function} props.onUse        Creates a document from a template;
+ *                                       the list offers it when set.
  */
 export default function TemplatesManagerModal( {
 	kind,
 	collectionId = null,
 	onClose,
+	onUse = null,
 } ) {
 	const openTemplate = useOpenTemplate();
 	const openTemplatesList = useOpenTemplatesList();
 	const createTemplate = useCreateTemplate();
+	const titles = useTemplatesTitles( collectionId );
 	const [ error, setError ] = useState( null );
 	const [ isCreating, setIsCreating ] = useState( false );
 
@@ -60,7 +65,7 @@ export default function TemplatesManagerModal( {
 		<ShellStyleProvider>
 			<Modal
 				className="cortext-templates-manager"
-				title={ __( 'Templates', 'cortext' ) }
+				title={ onUse ? titles.pick : titles.manage }
 				onRequestClose={ onClose }
 				size="large"
 				headerActions={
@@ -75,15 +80,18 @@ export default function TemplatesManagerModal( {
 						>
 							{ __( 'New template', 'cortext' ) }
 						</Button>
-						<Button
-							icon={ ROW_DETAIL_MODE_ICONS.full }
-							size="compact"
-							label={ ROW_DETAIL_MODE_LABELS.full }
-							onClick={ () => {
-								onClose();
-								openTemplatesList( collectionId );
-							} }
-						/>
+						{ /* The full-screen list only edits templates. */ }
+						{ onUse ? null : (
+							<Button
+								icon={ ROW_DETAIL_MODE_ICONS.full }
+								size="compact"
+								label={ ROW_DETAIL_MODE_LABELS.full }
+								onClick={ () => {
+									onClose();
+									openTemplatesList( collectionId );
+								} }
+							/>
+						) }
 					</>
 				}
 			>
@@ -91,6 +99,14 @@ export default function TemplatesManagerModal( {
 					kind={ kind }
 					collectionId={ collectionId }
 					onEdit={ edit }
+					onUse={
+						onUse
+							? ( template ) => {
+									onClose();
+									onUse( template );
+							  }
+							: null
+					}
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

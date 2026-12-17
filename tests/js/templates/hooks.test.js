@@ -14,7 +14,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 
 jest.mock( '@wordpress/data', () => ( {
 	__esModule: true,
-	dispatch: jest.fn(),
+	dispatch: jest.fn( () => ( { receiveEntityRecords: jest.fn() } ) ),
 	useDispatch: jest.fn(),
 } ) );
 
@@ -50,6 +50,7 @@ describe( 'useTemplates', () => {
 					'meta',
 					'modified_gmt',
 					'cortext_is_default',
+					'cortext_last_used',
 				],
 			} ),
 			{ enabled: true }
@@ -74,6 +75,7 @@ describe( 'useTemplates', () => {
 					title: { raw: 'Weekly sync' },
 					modified_gmt: '2026-12-01T10:00:00',
 					cortext_is_default: true,
+					cortext_last_used: 1765000000,
 					meta: {
 						cortext_template_kind: 'row',
 						cortext_template_collection_id: 7,
@@ -98,6 +100,7 @@ describe( 'useTemplates', () => {
 					field_values: { 'field-1': 'Open' },
 					is_default: true,
 					modified: '2026-12-01T10:00:00',
+					last_used: 1765000000,
 				},
 			],
 		} );

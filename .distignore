@@ -33,6 +33,7 @@
 /package.json
 /pnpm-lock.yaml
 /pnpm-workspace.yaml
+/patches
 /composer.lock
 
 # Local dev environment (wp-env) and its generated auto-login helpers

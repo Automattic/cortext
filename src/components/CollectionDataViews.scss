@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/shadows" as shadow;
 
 $title-cell-icon-size: $grid-unit-20;
 $table-row-hover-background: var(--cortext-surface-hover);
@@ -301,11 +302,10 @@ th.dataviews-view-table__actions-column {
 	z-index: 3;
 }
 
-// Custom field columns carry a marker that `ColumnHeaderActions`
-// portals our trigger into. We hide DataViews' built-in trigger on
-// those <th>s and replace it with a single combined dropdown (Sort /
-// Move / Hide / Rename / Duplicate / Delete). Title and system fields
-// don't have a marker, so their built-in triggers stay visible.
+// Every column carries a marker that `ColumnHeaderActions` portals our
+// trigger into. We hide DataViews' built-in trigger on those <th>s and
+// replace it with Cortext's menu (view actions, plus Rename / Duplicate /
+// Delete for custom properties).
 // `tech-debt.md#td-dataviews-header-extension-slots` covers the upstream
 // gap that forces this takeover.
 .dataviews-view-table
@@ -495,6 +495,25 @@ tbody > tr > td:not(:first-child) {
 		// explicitly so select / date triggers don't snap to label width.
 		.components-dropdown {
 			width: 100%;
+		}
+	}
+
+	// A text being edited stays where it was read: in the cell's font,
+	// size and inset, framed by one ring in the accent rather than a
+	// field's border with WordPress's focus ring drawn outside it. Scoped
+	// to the root, it beats the interfaces' own field styles.
+	:root &__overlay .components-text-control__input.components-text-control__input {
+
+		&,
+		&:focus {
+			padding: 0 $grid-unit-05;
+			border-color: transparent;
+			border-radius: 2px;
+			background: transparent;
+			box-shadow: inset 0 0 0 1px var(--cortext-accent);
+			color: inherit;
+			font: inherit;
+			outline: none;
 		}
 	}
 
@@ -1169,9 +1188,11 @@ tr:has(.cortext-title-cell--is-opening)
 	justify-content: flex-start;
 }
 
+// The search fills the room between the view tabs and the view controls,
+// so it sits against the controls rather than in the middle.
 .cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > .dataviews__search {
 	order: 10;
-	margin-inline-start: auto;
+	justify-content: flex-end;
 }
 
 .cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > :not(.dataviews__search, .cortext-collection-view-toolbar) {
@@ -1210,6 +1231,16 @@ tr:has(.cortext-title-cell--is-opening)
 		flex: 0 1 auto;
 		min-width: $grid-unit-40;
 		display: flex;
+	}
+
+	// A view being renamed: its tab turns into a field of the same size.
+	&__rename {
+		width: 180px;
+
+		// The bar hides what overflows it, so draw the focus ring inside.
+		.components-text-control__input[type="text"]:focus {
+			outline-offset: -1px;
+		}
 	}
 
 	// Copies of every tab, laid out but never shown, to measure which fit.
@@ -1278,7 +1309,7 @@ tr:has(.cortext-title-cell--is-opening)
 			position: relative;
 			z-index: 1;
 			background: var(--cortext-canvas-surface);
-			box-shadow: $elevation-small;
+			box-shadow: 0 2px 8px shadow.tint(100%);
 			cursor: grabbing;
 		}
 	}

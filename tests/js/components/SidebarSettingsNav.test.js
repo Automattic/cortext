@@ -75,7 +75,7 @@ describe( 'SidebarSettingsNav', () => {
 		);
 
 		const importButton = screen.getByRole( 'button', { name: 'Import' } );
-		expect( importButton ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( importButton ).toHaveAttribute( 'aria-current', 'page' );
 
 		fireEvent.click( importButton );
 
@@ -167,9 +167,9 @@ describe( 'SidebarSettingsNav', () => {
 
 		expect(
 			screen.getByRole( 'button', { name: 'Import' } )
-		).toHaveAttribute( 'aria-pressed', 'false' );
+		).not.toHaveAttribute( 'aria-current' );
 		expect(
 			screen.getByRole( 'button', { name: 'Published' } )
-		).toHaveAttribute( 'aria-pressed', 'true' );
+		).toHaveAttribute( 'aria-current', 'page' );
 	} );
 } );

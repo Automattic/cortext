@@ -24,31 +24,35 @@ function setEnabled( enabled ) {
 	listeners.forEach( ( listener ) => listener() );
 }
 
-export default function UsageStatsToggle() {
-	const enabled = useSyncExternalStore(
-		subscribe,
-		() => getUsageStats().enabled
-	);
+// Saves the choice for the site, and puts the box back if the save fails.
+export function useSaveUsageStats() {
 	const { createErrorNotice } = useDispatch( noticesStore );
-
-	if ( ! canChangeUsageStats() ) {
-		return null;
-	}
-
-	const onChange = ( next ) => {
-		setEnabled( next );
+	return ( enabled ) => {
+		setEnabled( enabled );
 		apiFetch( {
 			path: '/cortext/v1/usage-stats',
 			method: 'PUT',
-			data: { enabled: next },
+			data: { enabled },
 		} ).catch( () => {
-			setEnabled( ! next );
+			setEnabled( ! enabled );
 			createErrorNotice( __( "Couldn't save that change.", 'cortext' ), {
 				id: 'cortext-usage-stats-failed',
 				type: 'snackbar',
 			} );
 		} );
 	};
+}
+
+export default function UsageStatsToggle() {
+	const enabled = useSyncExternalStore(
+		subscribe,
+		() => getUsageStats().enabled
+	);
+	const save = useSaveUsageStats();
+
+	if ( ! canChangeUsageStats() ) {
+		return null;
+	}
 
 	return (
 		<CheckboxControl
@@ -66,7 +70,7 @@ export default function UsageStatsToggle() {
 				</>
 			}
 			checked={ enabled }
-			onChange={ onChange }
+			onChange={ save }
 			__nextHasNoMarginBottom
 		/>
 	);

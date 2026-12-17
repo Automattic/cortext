@@ -13,7 +13,9 @@ import {
 	copy,
 	home as homeIcon,
 	lock,
+	moreHorizontal,
 	moreVertical,
+	page,
 	pencil,
 	plus,
 	starEmpty,
@@ -58,6 +60,7 @@ import { isComposingEvent } from '../../utils/keyboard';
  * @param {Function}                          [props.onCreateBlankChild]        Called with the parent id to create a blank child page.
  * @param {Array}                             [props.pageTemplates]             Page templates available for child creation.
  * @param {Function}                          [props.onCreateChildFromTemplate] Called with parent id and template.
+ * @param {?Function}                         [props.onChooseChildTemplate]     Called with the parent id to pick from every page template, when `pageTemplates` leaves some out.
  * @param {Function}                          [props.onCreateChildCollection]   Called with the parent id to create a child collection.
  * @param {Function|boolean}                  props.isFavorite                  Favorite predicate or flag.
  * @param {boolean}                           [props.isFavoriteDisabled]        Disable favorite toggling.
@@ -85,6 +88,7 @@ export default function DocumentRow( {
 	onCreateBlankChild,
 	pageTemplates = [],
 	onCreateChildFromTemplate,
+	onChooseChildTemplate = null,
 	onCreateChildCollection,
 	isFavorite,
 	isFavoriteDisabled = false,
@@ -100,6 +104,8 @@ export default function DocumentRow( {
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
+	// The sidebar doesn't list what's under a row, so it adds nothing there.
+	const canAddInside = features.hierarchy && features.canCreateChild;
 
 	const recordId = record.id;
 	const hasLoadedChildren = features.hierarchy && childNodes.length > 0;
@@ -332,7 +338,7 @@ export default function DocumentRow( {
 								requestFromActivation( event, record.id );
 								onSelect( record );
 							} }
-							isPressed={ rowIsSelected }
+							aria-current={ rowIsSelected ? 'page' : undefined }
 						>
 							{ title }
 						</Button>
@@ -340,7 +346,7 @@ export default function DocumentRow( {
 
 					<FrozenBadge frozen={ record.cortext_frozen } />
 
-					{ features.canCreateChild && (
+					{ canAddInside && (
 						<Button
 							className="cortext-sidebar__add-child"
 							icon={ plus }
@@ -390,12 +396,12 @@ export default function DocumentRow( {
 						) }
 						renderContent={ ( { onClose } ) => (
 							<>
-								{ features.canCreateChild && (
+								{ canAddInside && (
 									<MenuGroup>
 										{ hasTemplateActions ? (
 											<>
 												<MenuItem
-													icon="admin-page"
+													icon={ page }
 													onClick={ () => {
 														onCreateBlankChild(
 															recordId
@@ -412,7 +418,7 @@ export default function DocumentRow( {
 													( template ) => (
 														<MenuItem
 															key={ template.id }
-															icon="admin-page"
+															icon={ page }
 															onClick={ () => {
 																onCreateChildFromTemplate?.(
 																	recordId,
@@ -436,6 +442,22 @@ export default function DocumentRow( {
 														</MenuItem>
 													)
 												) }
+												{ onChooseChildTemplate ? (
+													<MenuItem
+														icon={ moreHorizontal }
+														onClick={ () => {
+															onChooseChildTemplate(
+																recordId
+															);
+															onClose();
+														} }
+													>
+														{ __(
+															'More templates…',
+															'cortext'
+														) }
+													</MenuItem>
+												) : null }
 											</>
 										) : null }
 										<MenuItem
@@ -609,6 +631,7 @@ export default function DocumentRow( {
 								onCreateChildFromTemplate={
 									onCreateChildFromTemplate
 								}
+								onChooseChildTemplate={ onChooseChildTemplate }
 								onCreateChildCollection={
 									onCreateChildCollection
 								}

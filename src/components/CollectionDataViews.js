@@ -48,6 +48,7 @@ import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
+import GroupSettings from './GroupSettings';
 import LayoutSwitcher from './board/LayoutSwitcher';
 import {
 	isBoardGroupField,
@@ -79,6 +80,7 @@ import { nextViewAfterRowCreated } from './dataViewCreation';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import TableCalculationsFooter from './TableCalculationsFooter';
 import ColumnHeaderActions from './fields/ColumnHeaderActions';
+import { dataViewFieldIcon } from './fields/fieldTypes';
 import {
 	GHOST_FIELD_ID,
 	MANUAL_SORT_ID,
@@ -144,6 +146,10 @@ import {
 	isCollectionTrulyEmpty,
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
+import {
+	GROUP_BUCKET_PREFIX,
+	withGroupBucketField,
+} from '../utils/groupBuckets';
 
 // A board has no pages, so its view options leave out the page size.
 const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
@@ -226,9 +232,16 @@ export default function CollectionDataViews( {
 	// stay untouched.
 	const knownFieldIdsRef = useRef( null );
 
+	// A view grouped by buckets, like dates by month, groups by a field of
+	// its own, sortable here so rows sorted on the client keep its groups
+	// in order, and not in DataViews' sort menu.
 	const availableFields = useMemo(
-		() => collectionViewFields( fields ),
-		[ fields ]
+		() =>
+			withGroupBucketField(
+				collectionViewFields( fields ),
+				view?.groupBy
+			),
+		[ fields, view?.groupBy ]
 	);
 	const dataViewsView = useMemo(
 		() => adaptViewForDataViews( view ),
@@ -245,6 +258,9 @@ export default function CollectionDataViews( {
 	}, [] );
 	const onChangeLayoutType = useCallback( ( type ) => {
 		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
+	}, [] );
+	const onChangeGroupBy = useCallback( ( groupBy ) => {
+		onChangeViewRef.current( { ...viewRef.current, groupBy } );
 	}, [] );
 	const onChangeBoardSettings = useCallback(
 		( settings ) =>
@@ -318,7 +334,17 @@ export default function CollectionDataViews( {
 			} );
 		}
 	}, [ lastValidPage ] );
-	const dataViewFields = availableFields;
+	const dataViewFields = useMemo(
+		() =>
+			availableFields.map( ( field ) => ( {
+				...field,
+				icon: dataViewFieldIcon( field ),
+				...( field.id.startsWith( GROUP_BUCKET_PREFIX )
+					? { enableSorting: false }
+					: {} ),
+			} ) ),
+		[ availableFields ]
+	);
 	const isRowsLoadingShell = ! rowsResolved && data.length === 0;
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton
@@ -2483,6 +2509,19 @@ export default function CollectionDataViews( {
 											}
 											viewControls={
 												<>
+													{ isBoardLayout ? null : (
+														<GroupSettings
+															fields={
+																availableFields
+															}
+															groupBy={
+																view?.groupBy
+															}
+															onChange={
+																onChangeGroupBy
+															}
+														/>
+													) }
 													{ isBoardLayout ? (
 														<BoardSettings
 															fields={
@@ -2521,6 +2560,25 @@ export default function CollectionDataViews( {
 												</>
 											}
 										/>
+										{ /* Inside DataViews so the column menu can open its filter panel. */ }
+										{ isTableLayout && (
+											<ColumnHeaderActions
+												collectionId={ collectionId }
+												fields={ availableFields }
+												view={ view }
+												onChangeView={ onChangeView }
+												onFieldOptionsSaved={
+													updateFieldOptions
+												}
+												onFieldFormatSaved={
+													updateFieldFormat
+												}
+												onFieldCreated={
+													requestRevealCreatedField
+												}
+												onRowsChanged={ refresh }
+											/>
+										) }
 									</DataViews>
 									{ isGridLayout && (
 										<GridNewRowPortal
@@ -2570,23 +2628,6 @@ export default function CollectionDataViews( {
 											view={ view }
 											fields={ availableFields }
 											onChangeView={ onChangeView }
-										/>
-									) }
-									{ isTableLayout && (
-										<ColumnHeaderActions
-											collectionId={ collectionId }
-											view={ view }
-											onChangeView={ onChangeView }
-											onFieldOptionsSaved={
-												updateFieldOptions
-											}
-											onFieldFormatSaved={
-												updateFieldFormat
-											}
-											onFieldCreated={
-												requestRevealCreatedField
-											}
-											onRowsChanged={ refresh }
 										/>
 									) }
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just

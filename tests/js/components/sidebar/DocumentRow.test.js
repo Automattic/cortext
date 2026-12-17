@@ -306,6 +306,19 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		);
 	} );
 
+	it( 'offers More templates when the menu leaves some out', () => {
+		const { container, props } = renderRow( {
+			onCreateBlankChild: jest.fn(),
+			pageTemplates: [ { id: 9, title: 'Brief' } ],
+			onChooseChildTemplate: jest.fn(),
+		} );
+		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'More templates…' } )
+		);
+		expect( props.onChooseChildTemplate ).toHaveBeenCalledWith( 1 );
+	} );
+
 	it( 'hides template actions when the experiment is disabled', () => {
 		const { container } = renderRow( {
 			pageTemplates: [ { id: 9, title: 'Brief' } ],

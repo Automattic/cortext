@@ -474,7 +474,7 @@ test.describe( 'Sidebar layout controls', () => {
 				'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " cortext-sidebar__row ")][1]'
 			);
 
-			await expect( title ).toHaveClass( /is-pressed/ );
+			await expect( title ).toHaveAttribute( 'aria-current', 'page' );
 			await expect( selectedRow ).toHaveClass( /is-selected/ );
 
 			const titleBeforeHover = await readButtonChromeState( title );

@@ -129,8 +129,8 @@ export const ALLOWED_BLOCK_TYPES = [
 	'cortext/page',
 ];
 
-// Blocks that create a child document. Documents that can't have children
-// (rows and collections) leave them out of the list.
+// Blocks that create a child document. Collections, which can't have
+// children, and templates leave them out of the list.
 const CHILD_DOCUMENT_BLOCK_TYPES = [ 'cortext/page' ];
 
 // EditorProvider treats a new settings object as a settings change and

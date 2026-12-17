@@ -1,7 +1,7 @@
 import ColorSchemeControl from '../components/ColorSchemeControl';
 import LookTiles from '../components/appearance/LookTiles';
 
-// Settings worth picking before the first look around.
+// A look and a mode; the looks preview themselves.
 export default function TourSettings() {
 	return (
 		<div className="cortext-tour__settings">

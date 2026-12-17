@@ -7,10 +7,18 @@ import {
 } from '@wordpress/components';
 import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
+import {
+	chevronDown,
+	cog,
+	layout,
+	moreHorizontal,
+	page,
+	plus,
+} from '@wordpress/icons';
 
 import {
 	instantiateTemplate,
+	menuTemplates,
 	refreshTemplateLists,
 	TEMPLATE_KIND_ROW,
 	useCreateTemplate,
@@ -63,7 +71,8 @@ export default function DataViewNewRowButton( {
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
+	// Manage opens the list to edit templates; More opens it to create from one.
+	const [ templatesModal, setTemplatesModal ] = useState( null );
 	const [ error, setError ] = useState( null );
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
@@ -75,6 +84,10 @@ export default function DataViewNewRowButton( {
 	// menu keeps a blank option next to the templates.
 	const defaultTemplate = useMemo(
 		() => templates.find( ( template ) => template.is_default ) ?? null,
+		[ templates ]
+	);
+	const { shown: shownTemplates, hasMore: hasMoreTemplates } = useMemo(
+		() => menuTemplates( templates ),
 		[ templates ]
 	);
 
@@ -213,7 +226,7 @@ export default function DataViewNewRowButton( {
 						>
 							{ __( 'Blank document', 'cortext' ) }
 						</MenuItem>
-						{ templates.map( ( template ) => (
+						{ shownTemplates.map( ( template ) => (
 							<MenuItem
 								key={ template.id }
 								icon={ page }
@@ -230,6 +243,17 @@ export default function DataViewNewRowButton( {
 								) }
 							</MenuItem>
 						) ) }
+						{ hasMoreTemplates ? (
+							<MenuItem
+								icon={ moreHorizontal }
+								onClick={ () => {
+									setTemplatesModal( 'use' );
+									onClose();
+								} }
+							>
+								{ __( 'More templates…', 'cortext' ) }
+							</MenuItem>
+						) : null }
 					</MenuGroup>
 					<MenuGroup>
 						<MenuItem
@@ -244,7 +268,7 @@ export default function DataViewNewRowButton( {
 						<MenuItem
 							icon={ cog }
 							onClick={ () => {
-								setIsManagingTemplates( true );
+								setTemplatesModal( 'manage' );
 								onClose();
 							} }
 						>
@@ -275,11 +299,12 @@ export default function DataViewNewRowButton( {
 			{ error }
 		</Notice>
 	) : null;
-	const templatesManager = isManagingTemplates ? (
+	const templatesManager = templatesModal ? (
 		<TemplatesManagerModal
 			kind={ TEMPLATE_KIND_ROW }
 			collectionId={ collectionId }
-			onClose={ () => setIsManagingTemplates( false ) }
+			onClose={ () => setTemplatesModal( null ) }
+			onUse={ templatesModal === 'use' ? createRow : null }
 		/>
 	) : null;
 

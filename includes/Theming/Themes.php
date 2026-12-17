@@ -862,8 +862,8 @@ final class Themes {
 					'button-shadow'           => 'none',
 					'field-style'             => 'outline',
 					'menu-highlight'          => 'tint',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.08)',
-					'modal-shadow'            => '0 0 0 1px var(--cortext-chrome-border), 0 16px 48px rgba(0, 0, 0, 0.16)',
+					'popover-shadow'          => '0 0 0 1px var(--cortext-popover-border), 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.08)',
+					'modal-shadow'            => '0 0 0 1px var(--cortext-popover-border), 0 16px 48px rgba(0, 0, 0, 0.16)',
 					'scrim'                   => 'rgba(0, 0, 0, 0.3)',
 				),
 			),
@@ -904,7 +904,7 @@ final class Themes {
 					'button-shadow'           => 'none',
 					'field-style'             => 'outline',
 					'menu-highlight'          => 'accent-text',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 3px 8px rgba(0, 0, 0, 0.1)',
+					'popover-shadow'          => '0 0 0 1px var(--cortext-popover-border), 0 3px 8px rgba(0, 0, 0, 0.1)',
 					'modal-shadow'            => '0 5px 15px rgba(0, 0, 0, 0.08), 0 15px 27px rgba(0, 0, 0, 0.07), 0 30px 36px rgba(0, 0, 0, 0.04), 0 50px 43px rgba(0, 0, 0, 0.02)',
 					'scrim'                   => 'rgba(0, 0, 0, 0.35)',
 				),
@@ -946,8 +946,8 @@ final class Themes {
 					'button-shadow'           => 'none',
 					'field-style'             => 'fill',
 					'menu-highlight'          => 'tint',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)',
-					'modal-shadow'            => '0 0 0 1px var(--cortext-chrome-border), 0 5px 10px rgba(15, 15, 15, 0.1), 0 15px 40px rgba(15, 15, 15, 0.2)',
+					'popover-shadow'          => '0 0 0 1px var(--cortext-popover-border), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)',
+					'modal-shadow'            => '0 0 0 1px var(--cortext-popover-border), 0 5px 10px rgba(15, 15, 15, 0.1), 0 15px 40px rgba(15, 15, 15, 0.2)',
 					'scrim'                   => 'rgba(15, 15, 15, 0.6)',
 				),
 			),
@@ -1238,9 +1238,37 @@ final class Themes {
 			if ( isset( $ink['danger'] ) ) {
 				$derived['sidebar'] += self::danger_tokens( $ink['danger'], $ink['strong'] );
 			}
+			$derived['sidebar']['brand-mark-lines'] = self::brand_mark_lines( $palette['colors']['accent'], array( $ink['surface'] ), $ink['strong'] );
 		}
 
+		// Without colors of its own, the sidebar takes the root's, so the
+		// mark's lines have to read there too. Its color may be an overlay.
+		$colors   = $palette['colors'];
+		$surfaces = array( $colors['surface'] );
+		if ( ! isset( $palette['sidebarColors'] ) ) {
+			$surfaces[] = Color::over( $colors['sidebar'], $colors['surface'] );
+		}
+		$derived['tokens']['brand-mark-lines'] = self::brand_mark_lines( $colors['accent'], $surfaces, $colors['strong'] );
+
 		return $derived;
+	}
+
+	/**
+	 * The color of the mark's lines: the accent where it reads as a graphic
+	 * (3:1) on every surface the mark sits on, the strong ink where it
+	 * doesn't.
+	 *
+	 * @param string             $accent   Accent color.
+	 * @param array<int, string> $surfaces Surfaces the mark sits on.
+	 * @param string             $ink      Strong ink on those surfaces.
+	 */
+	private static function brand_mark_lines( string $accent, array $surfaces, string $ink ): string {
+		foreach ( $surfaces as $surface ) {
+			if ( Color::contrast( $accent, $surface ) < 3 ) {
+				return $ink;
+			}
+		}
+		return $accent;
 	}
 
 	/**
@@ -1264,6 +1292,16 @@ final class Themes {
 		$danger   = $colors['danger'] ?? self::DANGER[ $dark ? 'dark' : 'light' ];
 
 		$mix = static fn ( int $percent ): string => Color::mix( $strong, $surface, $percent );
+		// A gray that carries text or a control's outline takes more of the
+		// ink until it reads as those must on the surface, 4.5:1 and 3:1,
+		// where the ink sits close to it, as in Rosé Pine light.
+		$readable = static function ( int $percent, float $minimum ) use ( $mix, $surface ): string {
+			while ( $percent < 100 && Color::contrast( $mix( $percent ), $surface ) < $minimum ) {
+				++$percent;
+			}
+			return $mix( $percent );
+		};
+		$outline  = $readable( 48, 3 );
 
 		return array(
 			'accent'                       => $colors['accent'],
@@ -1279,6 +1317,9 @@ final class Themes {
 			'canvas-border'                => $line,
 			'canvas-frame-surface'         => $surface,
 			'chrome-border'                => $line,
+			// The outline of popovers and modals: the border color, or a
+			// lighter gray in dark schemes, where shadows hardly show.
+			'popover-border'               => $dark ? $outline : $line,
 			'text'                         => $text,
 			'text-muted'                   => $muted,
 			'text-strong'                  => $strong,
@@ -1295,8 +1336,8 @@ final class Themes {
 			'gray-200'                     => $mix( 14 ),
 			'gray-300'                     => $mix( 15 ),
 			'gray-400'                     => $mix( 23 ),
-			'gray-600'                     => $mix( 48 ),
-			'gray-700'                     => $mix( 61 ),
+			'gray-600'                     => $outline,
+			'gray-700'                     => $readable( 61, 4.5 ),
 			'gray-800'                     => $mix( 92 ),
 			'surface-hover'                => $mix( 3 ),
 			'surface-open'                 => $mix( 5 ),

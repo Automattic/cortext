@@ -25,6 +25,7 @@ final class Template {
 	public const META_IS_DEFAULT = '_cortext_template_default';
 
 	public const IS_DEFAULT_REST_FIELD = 'cortext_is_default';
+	public const LAST_USED_REST_FIELD  = 'cortext_last_used';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -44,6 +45,19 @@ final class Template {
 				'schema'       => array(
 					'description' => __( 'Whether New starts from this template.', 'cortext' ),
 					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
+			self::LAST_USED_REST_FIELD,
+			array(
+				'get_callback' => static fn( array $record ): ?int => Templates::last_used( (int) $record['id'] ),
+				'schema'       => array(
+					'description' => __( 'When the current user last created a document from this template, as a Unix time.', 'cortext' ),
+					'type'        => array( 'integer', 'null' ),
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),

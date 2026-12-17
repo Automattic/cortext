@@ -53,14 +53,14 @@ final class Test_Admin_Screen extends BaseTestCase {
 		$this->assertStringStartsWith( 'wp-admin ', $classes );
 	}
 
-	public function test_render_favicon_outputs_product_icon_link(): void {
+	public function test_render_favicon_follows_the_browser_scheme(): void {
 		ob_start();
 		( new Screen() )->render_favicon();
 		$markup = (string) ob_get_clean();
 
-		$this->assertStringContainsString( 'rel="icon"', $markup );
-		$this->assertStringContainsString( 'href="' . CORTEXT_URL . 'assets/brand/icon-light.png"', $markup );
-		$this->assertStringContainsString( 'type="image/png"', $markup );
+		$this->assertSame( 2, substr_count( $markup, 'rel="icon"' ) );
+		$this->assertStringContainsString( 'href="' . CORTEXT_URL . 'assets/brand/icon-light.png" sizes="256x256" type="image/png" />', $markup );
+		$this->assertStringContainsString( 'href="' . CORTEXT_URL . 'assets/brand/icon-dark.png" sizes="256x256" type="image/png" media="(prefers-color-scheme: dark)"', $markup );
 	}
 
 	public function test_editor_canvas_assets_leave_out_the_session_check(): void {
@@ -108,6 +108,46 @@ final class Test_Admin_Screen extends BaseTestCase {
 				'_fields'             => 'id,parent,slug,title,meta,cortext_defines_trait,crtxt_trait',
 			),
 			array_map( array( $this, 'query_of' ), $paths )
+		);
+	}
+
+	public function test_preloads_an_expanded_page_under_another_as_the_sidebar_fetches_it(): void {
+		$user   = wp_insert_user(
+			array(
+				'user_login' => 'expander',
+				'user_pass'  => 'secret',
+				'role'       => 'administrator',
+			)
+		);
+		$parent = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Parent',
+				'post_author' => $user,
+			)
+		);
+		$child  = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Child',
+				'post_parent' => $parent,
+				'post_author' => $user,
+			)
+		);
+		wp_set_current_user( $user );
+		update_user_meta( $user, 'cortext_sidebar_expanded_documents', array( $child ) );
+
+		// The same path as buildSidebarTreeRecordPath( id ) in useSidebarTree.js.
+		$this->assertContains(
+			'/wp/v2/crtxt_documents/' . $child . '?' . http_build_query(
+				array(
+					'context' => 'edit',
+					'_fields' => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,cortext_in_tree',
+				)
+			),
+			Screen::preload_paths()
 		);
 	}
 

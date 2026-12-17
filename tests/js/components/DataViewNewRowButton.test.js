@@ -14,6 +14,7 @@ jest.mock( '@wordpress/icons', () => ( {
 	chevronDown: 'chevronDown',
 	cog: 'cog',
 	layout: 'layout',
+	moreHorizontal: 'moreHorizontal',
 	page: 'page',
 	plus: 'plus',
 } ) );
@@ -72,6 +73,8 @@ const mockCreateTemplate = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	instantiateTemplate: jest.fn(),
+	menuTemplates: jest.requireActual( '../../../src/templates/menuTemplates' )
+		.menuTemplates,
 	refreshTemplateLists: jest.fn(),
 	TEMPLATE_KIND_ROW: 'row',
 	useCreateTemplate: () => mockCreateTemplate,
@@ -81,6 +84,14 @@ jest.mock( '../../../src/templates', () => ( {
 jest.mock( '../../../src/components/TemplatesManagerModal', () => ( props ) => (
 	<div data-testid="templates-manager">
 		{ props.kind } { props.collectionId }
+		{ props.onUse ? (
+			<button
+				type="button"
+				onClick={ () => props.onUse( { id: 13, title: 'Delta' } ) }
+			>
+				Use Delta
+			</button>
+		) : null }
 	</div>
 ) );
 
@@ -372,6 +383,63 @@ describe( 'DataViewNewRowButton templates', () => {
 		expect( screen.getByTestId( 'templates-manager' ) ).toHaveTextContent(
 			'row 7'
 		);
+	} );
+
+	it( 'lists two templates after Blank and finds the rest under More templates', async () => {
+		useTemplates.mockReturnValue( {
+			templates: [
+				{ id: 10, title: 'Alpha', modified: '2026-12-04T10:00:00' },
+				{ id: 11, title: 'Beta', modified: '2026-12-01T10:00:00' },
+				{
+					id: 12,
+					title: 'Gamma',
+					modified: '2026-12-02T10:00:00',
+					last_used: 100,
+				},
+				{ id: 13, title: 'Delta', modified: '2026-12-03T10:00:00' },
+			],
+		} );
+		instantiateTemplate.mockResolvedValueOnce( { id: 100 } );
+		renderButton();
+
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+		expect(
+			screen
+				.getAllByRole( 'menuitem' )
+				.map( ( item ) => item.textContent )
+				.filter( ( text ) => text.startsWith( 'Create from' ) )
+		).toEqual( [ 'Create from “Gamma”', 'Create from “Alpha”' ] );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'More templates…' } )
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Use Delta' } ) );
+
+		await waitFor( () =>
+			expect( instantiateTemplate ).toHaveBeenCalledWith( 13, {
+				field_values: {},
+			} )
+		);
+	} );
+
+	it( 'leaves out More templates when every template fits', () => {
+		useTemplates.mockReturnValue( {
+			templates: [ { id: 10, title: 'Alpha' } ],
+		} );
+		renderButton();
+
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'More templates…' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'creates from the default template with New', async () => {

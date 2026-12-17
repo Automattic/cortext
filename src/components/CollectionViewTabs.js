@@ -32,10 +32,12 @@ import {
 	chevronDown,
 	copy,
 	link,
+	pencil,
 	plus,
 	trash,
 } from '@wordpress/icons';
 
+import { isComposingEvent } from '../utils/keyboard';
 import {
 	BOARD_LAYOUT_TYPE,
 	layoutChoices,
@@ -83,19 +85,17 @@ export function fitTabs( slugs, widths, available, activeSlug, moreWidth ) {
 }
 
 function ViewMenu( {
-	entry,
 	canCopyLink,
 	canMoveLeft,
 	canMoveRight,
 	canDelete,
-	onRename,
+	onStartRename,
 	onDuplicate,
 	onCopyLink,
 	onMove,
 	onDelete,
 	onClose,
 } ) {
-	const [ title, setTitle ] = useState( entry.title );
 	const run = ( action ) => () => {
 		action();
 		onClose();
@@ -103,22 +103,10 @@ function ViewMenu( {
 
 	return (
 		<div className="cortext-collection-view-actions">
-			<TextControl
-				label={ __( 'Name', 'cortext' ) }
-				value={ title }
-				onChange={ setTitle }
-				onFocus={ ( event ) => event.target.select() }
-				onBlur={ () => onRename( title ) }
-				onKeyDown={ ( event ) => {
-					if ( event.key === 'Enter' ) {
-						onRename( title );
-						onClose();
-					}
-				} }
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-			/>
 			<MenuGroup>
+				<MenuItem icon={ pencil } onClick={ run( onStartRename ) }>
+					{ __( 'Rename', 'cortext' ) }
+				</MenuItem>
 				<MenuItem icon={ copy } onClick={ run( onDuplicate ) }>
 					{ __( 'Duplicate', 'cortext' ) }
 				</MenuItem>
@@ -226,11 +214,67 @@ function NewViewForm( { canUseBoard, onCreate, onDuplicate, onClose } ) {
 	);
 }
 
+// Renames a view in place of its tab, like a document in the sidebar: Enter or
+// leaving the field saves, Escape keeps the old name.
+function ViewTabRename( { entry, onDone } ) {
+	const [ title, setTitle ] = useState( entry.title );
+	const wrapperRef = useRef( null );
+	const isDoneRef = useRef( false );
+
+	useEffect( () => {
+		const input = wrapperRef.current?.querySelector( 'input' );
+		input?.focus();
+		input?.select();
+	}, [] );
+
+	const finish = ( nextTitle ) => {
+		if ( isDoneRef.current ) {
+			return;
+		}
+		isDoneRef.current = true;
+		onDone( nextTitle );
+	};
+
+	return (
+		<div
+			ref={ wrapperRef }
+			className="cortext-collection-view-bar__tab-wrapper cortext-collection-view-bar__rename"
+		>
+			<TextControl
+				label={ __( 'View name', 'cortext' ) }
+				hideLabelFromVision
+				size="compact"
+				value={ title }
+				onChange={ setTitle }
+				onBlur={ () => finish( title ) }
+				onKeyDown={ ( event ) => {
+					// Keep the tab bar's arrow keys and dragging out of the field.
+					event.stopPropagation();
+					if ( isComposingEvent( event ) ) {
+						return;
+					}
+					if ( event.key === 'Enter' ) {
+						event.preventDefault();
+						finish( title );
+					} else if ( event.key === 'Escape' ) {
+						event.preventDefault();
+						finish( null );
+					}
+				} }
+				onPointerDown={ ( event ) => event.stopPropagation() }
+				__nextHasNoMarginBottom
+			/>
+		</div>
+	);
+}
+
 function ViewTab( {
 	entry,
 	isActive,
 	isMenuOpen,
 	isReadOnly,
+	isRenaming,
+	onRenameDone,
 	setTabRef,
 	onClick,
 	onContextMenu,
@@ -247,6 +291,10 @@ function ViewTab( {
 		},
 		[ entry.slug, setNodeRef, setTabRef ]
 	);
+
+	if ( isRenaming ) {
+		return <ViewTabRename entry={ entry } onDone={ onRenameDone } />;
+	}
 
 	return (
 		<Dropdown
@@ -313,6 +361,7 @@ export default function CollectionViewTabs( {
 	onCopyLink,
 } ) {
 	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
+	const [ renamingSlug, setRenamingSlug ] = useState( null );
 	const barRef = useRef( null );
 	const measureRef = useRef( null );
 	const tabRefs = useRef( new Map() );
@@ -478,14 +527,28 @@ export default function CollectionViewTabs( {
 	};
 
 	const activeEntry = viewList[ activeIndex ] ?? viewList[ 0 ];
+	const finishRename = ( slug, title ) => {
+		setRenamingSlug( null );
+		const entry = viewList.find( ( candidate ) => candidate.slug === slug );
+		if ( title !== null && title.trim() && title.trim() !== entry?.title ) {
+			onRename( title );
+		}
+		// The tab comes back in place of the field; give it the focus.
+		focusSlugRef.current = slug;
+	};
+	useEffect( () => {
+		if ( renamingSlug === null && focusSlugRef.current === activeSlug ) {
+			focusSlugRef.current = null;
+			tabRefs.current.get( activeSlug )?.focus();
+		}
+	}, [ renamingSlug, activeSlug ] );
 	const renderMenu = ( { onClose } ) => (
 		<ViewMenu
-			entry={ activeEntry }
 			canCopyLink={ canCopyLink }
 			canMoveLeft={ activeIndex > 0 }
 			canMoveRight={ activeIndex < slugs.length - 1 }
 			canDelete={ slugs.length > 1 }
-			onRename={ onRename }
+			onStartRename={ () => setRenamingSlug( activeEntry.slug ) }
 			onDuplicate={ onDuplicate }
 			onCopyLink={ onCopyLink }
 			onMove={ ( direction ) =>
@@ -553,6 +616,10 @@ export default function CollectionViewTabs( {
 									isActive={ entry.slug === activeSlug }
 									isMenuOpen={ isMenuOpen }
 									isReadOnly={ isReadOnly }
+									isRenaming={ entry.slug === renamingSlug }
+									onRenameDone={ ( title ) =>
+										finishRename( entry.slug, title )
+									}
 									setTabRef={ setTabRef }
 									onClick={ onTabClick }
 									onContextMenu={ onTabContextMenu }

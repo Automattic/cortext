@@ -48,6 +48,105 @@
 	animation: cortext-tour-fade 0.2s ease-out;
 }
 
+.cortext-onboarding {
+	--cortext-brand-mark-surface: var(--cortext-shell-surface);
+
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	overflow-y: auto;
+	padding: 48px 24px;
+	pointer-events: auto;
+	background: var(--cortext-shell-surface);
+	color: var(--cortext-text);
+	outline: none;
+	animation: cortext-tour-fade 0.2s ease-out;
+
+	// Core controls take the shell's colors, as they do in the tour's cards.
+	--wp-components-color-background: var(--cortext-shell-surface);
+	--wp-components-color-foreground: var(--cortext-text-strong);
+	--wp-components-color-gray-100: var(--cortext-state-selected);
+	--wp-components-color-gray-300: var(--cortext-chrome-border);
+	--wp-components-color-gray-400: var(--cortext-text-muted);
+	--wp-components-color-gray-700: var(--cortext-text-muted);
+}
+
+// Centered while it fits, scrolling from the top once it doesn't.
+.cortext-onboarding__page {
+	width: min(560px, 100%);
+	margin: auto 0;
+	font-size: 13px;
+	line-height: 1.5;
+	text-align: center;
+	text-wrap: pretty;
+	animation: cortext-tour-fade 0.2s ease-out;
+}
+
+.cortext-onboarding__mark {
+	width: 80px;
+	height: 80px;
+	margin: 0 auto 24px;
+}
+
+.cortext-onboarding__progress {
+	margin: 0 0 8px;
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+	letter-spacing: 0.02em;
+}
+
+.cortext-onboarding__title {
+	margin: 0;
+	outline: none;
+	color: var(--cortext-text-strong);
+	font-size: 28px;
+	font-weight: 600;
+	line-height: 1.25;
+	text-wrap: balance;
+}
+
+.cortext-onboarding__body {
+	margin: 8px 0 0;
+	color: var(--cortext-text-muted);
+	font-size: 15px;
+	text-wrap: balance;
+}
+
+.cortext-onboarding__content {
+	margin-top: 32px;
+	text-align: left;
+}
+
+.cortext-onboarding__note {
+	margin: 16px 0 0;
+	color: var(--cortext-text-muted);
+}
+
+.cortext-onboarding__actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 32px;
+}
+
+.cortext-onboarding__nav {
+	display: flex;
+	gap: 8px;
+}
+
+.cortext-onboarding .cortext-onboarding__later.components-button {
+	color: var(--cortext-text-muted);
+	text-decoration: none;
+
+	&:hover {
+		color: var(--cortext-text);
+		text-decoration: underline;
+	}
+}
+
 .cortext-tour__popover {
 	pointer-events: auto;
 
@@ -127,10 +226,6 @@
 	}
 }
 
-.cortext-tour__settings-wrapper {
-	margin-top: 16px;
-}
-
 .cortext-tour__settings {
 	display: flex;
 	flex-direction: column;
@@ -154,11 +249,6 @@
 	justify-content: space-between;
 	gap: 12px;
 	margin-top: 16px;
-}
-
-.cortext-tour__nav {
-	display: flex;
-	gap: 8px;
 }
 
 .cortext-tour__card .cortext-tour__skip.components-button {
@@ -211,7 +301,9 @@
 		transition: none;
 	}
 
-	.cortext-tour__centered {
+	.cortext-tour__centered,
+	.cortext-onboarding,
+	.cortext-onboarding__page {
 		animation: none;
 	}
 }

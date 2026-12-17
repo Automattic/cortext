@@ -22,6 +22,7 @@ import {
 	TEMPLATE_KIND_ROW,
 	useCreateTemplate,
 	useOpenTemplate,
+	useTemplatesTitles,
 } from '../templates';
 
 /**
@@ -36,6 +37,7 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 	const kind = collectionId ? TEMPLATE_KIND_ROW : TEMPLATE_KIND_PAGE;
 	const openTemplate = useOpenTemplate();
 	const createTemplate = useCreateTemplate();
+	const titles = useTemplatesTitles( collectionId );
 	const [ error, setError ] = useState( null );
 	const [ isCreating, setIsCreating ] = useState( false );
 	const { record: collection } = useEntityRecord(
@@ -82,9 +84,7 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 		>
 			<HStack alignment="topLeft" justify="space-between">
 				<VStack spacing={ 1 }>
-					<Heading level={ 2 }>
-						{ __( 'Templates', 'cortext' ) }
-					</Heading>
+					<Heading level={ 2 }>{ titles.manage }</Heading>
 					<Text className="cortext-templates-pane__description">
 						{ description }
 					</Text>

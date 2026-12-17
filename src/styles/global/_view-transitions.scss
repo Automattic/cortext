@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../shadows" as shadow;
 
 // Keep the root out of the transition so the sidebar and topbar stay live.
 // The pseudos hang off :root and read the canvas surface from there.
@@ -153,7 +154,7 @@
 ::view-transition-group(cortext-row-detail-surface) {
 	z-index: 4;
 	border-radius: 6px;
-	box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+	box-shadow: 0 18px 48px shadow.tint(100%), 0 6px 16px shadow.tint(80%);
 	animation-duration: 280ms;
 	animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
 }
