@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/shadows" as shadow;
 
 $title-cell-icon-size: $grid-unit-20;
 $table-row-hover-background: var(--cortext-surface-hover);
@@ -1308,7 +1309,7 @@ tr:has(.cortext-title-cell--is-opening)
 			position: relative;
 			z-index: 1;
 			background: var(--cortext-canvas-surface);
-			box-shadow: $elevation-small;
+			box-shadow: 0 2px 8px shadow.tint(100%);
 			cursor: grabbing;
 		}
 	}
