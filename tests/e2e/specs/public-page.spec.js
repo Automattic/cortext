@@ -289,7 +289,12 @@ test.describe( 'Public page rendering', () => {
 				'rgb(255, 255, 255)'
 			);
 
-			await page.getByRole( 'button', { name: 'Appearance' } ).click();
+			// Open from the start on a wide screen, with a word on the rest.
+			const toggle = page.getByRole( 'button', { name: 'Appearance' } );
+			await expect( toggle ).toHaveAttribute( 'aria-expanded', 'true' );
+			await expect(
+				page.getByRole( 'link', { name: 'Get Cortext' } )
+			).toBeVisible();
 			await page.getByRole( 'radio', { name: 'Dark' } ).click();
 			// Cortext dark.
 			await expect( body ).toHaveCSS(
@@ -318,6 +323,14 @@ test.describe( 'Public page rendering', () => {
 				'background-color',
 				'rgb(26, 24, 20)'
 			);
+
+			// Closed, it stays closed.
+			await toggle.click();
+			await expect(
+				page.getByRole( 'region', { name: 'Appearance' } )
+			).toBeHidden();
+			await page.reload();
+			await expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
 		} finally {
 			await requestUtils.rest( {
 				method: 'POST',

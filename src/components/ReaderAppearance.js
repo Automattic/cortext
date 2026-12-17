@@ -1,5 +1,5 @@
-import { Button, Dropdown } from '@wordpress/components';
-import { useEffect, useState } from '@wordpress/element';
+import { Button } from '@wordpress/components';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { styles } from '@wordpress/icons';
 
@@ -28,6 +28,8 @@ function savePick( pick ) {
 }
 
 const darkQuery = '(prefers-color-scheme: dark)';
+// WordPress's medium breakpoint, as wp-admin's.
+const wideQuery = '(min-width: 782px)';
 
 function useSystemScheme() {
 	const [ scheme, setScheme ] = useState( () =>
@@ -44,7 +46,8 @@ function useSystemScheme() {
 }
 
 // The picker readers of a published document get when the site turns it
-// on (SiteAppearance): light or dark, and a look, kept in their browser.
+// on (SiteAppearance): light or dark, and a look, kept in their browser,
+// with a word on what else Cortext has.
 // It's the app's own scheme control and look tiles, without the account.
 // Each tile shows the look's style font, since the interface around
 // documents doesn't reach readers.
@@ -57,6 +60,13 @@ export default function ReaderAppearance( { data } ) {
 		: 'auto';
 	const scheme = preference === 'auto' ? system : preference;
 	const look = looks.find( ( entry ) => entry.id === pick.look ) ?? site;
+	// Open from the start where there's room for it, until the reader
+	// closes it; clicking the page leaves it open.
+	const [ isOpen, setOpen ] = useState(
+		() => ! pick.closed && window.matchMedia( wideQuery ).matches
+	);
+	const toggleRef = useRef();
+	const panelRef = useRef();
 
 	useEffect( () => {
 		applyAppearance( document, {
@@ -70,6 +80,11 @@ export default function ReaderAppearance( { data } ) {
 		const merged = { ...pick, ...next };
 		setPick( merged );
 		savePick( merged );
+	};
+
+	const open = () => {
+		setOpen( true );
+		update( { closed: undefined } );
 	};
 
 	// The site's look leads when it isn't one of the looks.
@@ -92,23 +107,36 @@ export default function ReaderAppearance( { data } ) {
 		}
 	);
 
+	const close = () => {
+		setOpen( false );
+		update( { closed: true } );
+		toggleRef.current?.focus();
+	};
+
+	// Escape closes it from anywhere inside.
+	useEffect( () => {
+		const panel = panelRef.current;
+		if ( ! panel ) {
+			return undefined;
+		}
+		const onKeyDown = ( event ) => {
+			if ( event.key === 'Escape' ) {
+				close();
+			}
+		};
+		panel.addEventListener( 'keydown', onKeyDown );
+		return () => panel.removeEventListener( 'keydown', onKeyDown );
+	} );
+
 	return (
-		<Dropdown
-			className="cortext-reader-appearance__dropdown"
-			contentClassName="cortext-reader-appearance__popover"
-			popoverProps={ { placement: 'top-end' } }
-			renderToggle={ ( { isOpen, onToggle } ) => (
-				<Button
-					className="cortext-reader-appearance__toggle"
-					icon={ styles }
-					onClick={ onToggle }
-					aria-expanded={ isOpen }
+		<>
+			{ isOpen ? (
+				<section
+					id="cortext-reader-appearance-panel"
+					className="cortext-appearance cortext-reader-appearance__panel"
+					aria-label={ __( 'Appearance', 'cortext' ) }
+					ref={ panelRef }
 				>
-					{ __( 'Appearance', 'cortext' ) }
-				</Button>
-			) }
-			renderContent={ () => (
-				<div className="cortext-appearance cortext-reader-appearance__panel">
 					<ColorSchemeToggle
 						label={ __( 'Mode', 'cortext' ) }
 						isShort
@@ -137,15 +165,36 @@ export default function ReaderAppearance( { data } ) {
 								} )
 							}
 						/>
+						<p className="cortext-appearance__description">
+							{ __(
+								'Only you see this, on this device.',
+								'cortext'
+							) }
+						</p>
 					</div>
-					<p className="cortext-appearance__description">
+					<p className="cortext-reader-appearance__more">
 						{ __(
-							'Only you see this, on this device.',
+							'Cortext has more where these came from: dozens of palettes, each with its accents and versions, document styles, and palettes of your own.',
 							'cortext'
-						) }
+						) }{ ' ' }
+						<a href="https://cortext.digital/">
+							{ __( 'Get Cortext', 'cortext' ) }
+						</a>
 					</p>
-				</div>
-			) }
-		/>
+				</section>
+			) : null }
+			<Button
+				ref={ toggleRef }
+				className="cortext-reader-appearance__toggle"
+				icon={ styles }
+				onClick={ () => ( isOpen ? close() : open() ) }
+				aria-expanded={ isOpen }
+				aria-controls={
+					isOpen ? 'cortext-reader-appearance-panel' : undefined
+				}
+			>
+				{ __( 'Appearance', 'cortext' ) }
+			</Button>
+		</>
 	);
 }

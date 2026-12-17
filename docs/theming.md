@@ -303,9 +303,11 @@ reader's pick, kept in their browser (`cortext.readerAppearance` in
 localStorage), before the page paints, so pages stay the same for every
 reader and can be cached. The picker (`src/components/ReaderAppearance.js`)
 is the app's scheme toggle (`ColorSchemeToggle`) and look tiles
-(`TileGroup`, `AppearanceThumbnail`) in a corner button, with each tile
+(`TileGroup`, `AppearanceThumbnail`) over a corner button, with each tile
 showing its style's font, since the interface around documents doesn't
-reach readers. Turning it on loads the frontend runtime on the page
+reach readers, and a word on the rest of what Cortext offers. It starts
+open on wide screens and stays open while the reader uses the page, until
+they close it; then it stays closed on their next visits. Turning it on loads the frontend runtime on the page
 (React and WordPress components), which pages with a collection view load
 anyway, and about 9 KB of compressed CSS.
 
