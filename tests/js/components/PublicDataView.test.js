@@ -554,7 +554,7 @@ describe( 'PublicDataView', () => {
 		).toBeNull();
 	} );
 
-	it( 'renders public relation fields as plain text instead of editor chips', () => {
+	it( 'renders public relation fields as chips that link nowhere without a public page', () => {
 		mockDataViews.mockImplementation( renderVisibleFieldCells );
 		usePublicRows.mockReturnValue( {
 			data: [
@@ -610,9 +610,10 @@ describe( 'PublicDataView', () => {
 				},
 			} )
 		).toBe( 'Octavia Butler' );
+		// No link to the editor, nor to a page readers can't open.
 		expect( author.closest( 'a' ) ).toBeNull();
 		expect( author.closest( '.cortext-chip' ) ).toBeNull();
-		expect( author.closest( '.cortext-relation-ref' ) ).toBeNull();
+		expect( author.closest( '.cortext-relation-ref' ) ).not.toBeNull();
 	} );
 
 	it( 'drops unsupported saved public relation sort before rendering DataViews', () => {

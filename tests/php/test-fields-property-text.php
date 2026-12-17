@@ -417,6 +417,39 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		$this->assertStringNotContainsString( 'Herbert', $this->render_properties_block( $row_id ) );
 	}
 
+	public function test_properties_block_links_related_documents_readers_can_open(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_authors( 'publish' );
+		$frank                 = (int) get_post_meta( $row_id, "field-{$field_id}", false )[0];
+		wp_update_post(
+			array(
+				'ID'          => $frank,
+				'post_status' => 'publish',
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$html = $this->render_properties_block( $row_id );
+
+		$this->assertStringContainsString( '<a class="cortext-property__relation" href="' . esc_url( get_permalink( $frank ) ) . '">Frank Herbert</a>', $html );
+		// Brian's page is private, so his chip leads nowhere.
+		$this->assertStringContainsString( '<span class="cortext-property__relation">Brian Herbert</span>', $html );
+	}
+
+	public function test_saved_snapshots_never_link_related_documents(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_authors( 'publish' );
+		foreach ( get_post_meta( $row_id, "field-{$field_id}", false ) as $author_id ) {
+			wp_update_post(
+				array(
+					'ID'          => (int) $author_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+
+		// Snapshots are saved into documents, where a page's address goes stale.
+		$this->assertStringNotContainsString( '<a ', $this->property_text()->snapshot_for_row( $row_id, (string) $field_id )['html'] );
+	}
+
 	public function test_properties_block_prints_a_row_outside_the_tree(): void {
 		$collection_id = $this->create_collection( 'Books' );
 		$field_id      = $this->add_field( $collection_id, 'Author', 'text' );
