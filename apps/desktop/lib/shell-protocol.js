@@ -4,7 +4,8 @@ const SHELL_SCHEME = 'cortext-shell';
 const LOADING_URL = `${ SHELL_SCHEME }://app/loading`;
 const ERROR_URL = `${ SHELL_SCHEME }://app/error`;
 const RESPONSE_HEADERS = {
-	'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+	'Content-Security-Policy':
+		"default-src 'none'; style-src 'unsafe-inline'; img-src data:",
 	'Content-Type': 'text/html; charset=utf-8',
 	'X-Content-Type-Options': 'nosniff',
 };
@@ -21,15 +22,39 @@ function registerShellScheme( protocol ) {
 	] );
 }
 
-function installShellProtocol( runtimeSession, { loadingPage, errorPage } ) {
+const HTML_ESCAPES = {
+	'&': '&amp;',
+	'<': '&lt;',
+	'>': '&gt;',
+	'"': '&quot;',
+	"'": '&#39;',
+};
+
+// Fills a page's `{{name}}` slots. Each value is escaped, and a slot with no
+// value is left empty.
+function renderShellPage( template, values = {} ) {
+	return template.replace( /\{\{(\w+)\}\}/g, ( match, name ) =>
+		String( values[ name ] ?? '' ).replace(
+			/[&<>"']/g,
+			( character ) => HTML_ESCAPES[ character ]
+		)
+	);
+}
+
+// `pageValues` returns what the pages show for this launch, asked on every
+// request since it can change between the loading page and the error page.
+function installShellProtocol(
+	runtimeSession,
+	{ loadingPage, errorPage, pageValues = () => ( {} ) }
+) {
 	const pages = new Map( [
-		[ LOADING_URL, fs.readFileSync( loadingPage ) ],
-		[ ERROR_URL, fs.readFileSync( errorPage ) ],
+		[ LOADING_URL, fs.readFileSync( loadingPage, 'utf8' ) ],
+		[ ERROR_URL, fs.readFileSync( errorPage, 'utf8' ) ],
 	] );
 
 	runtimeSession.protocol.handle( SHELL_SCHEME, ( request ) => {
-		const body = pages.get( request.url );
-		if ( ! body ) {
+		const template = pages.get( request.url );
+		if ( template === undefined ) {
 			return new Response( 'Not found', {
 				status: 404,
 				headers: {
@@ -38,7 +63,7 @@ function installShellProtocol( runtimeSession, { loadingPage, errorPage } ) {
 				},
 			} );
 		}
-		return new Response( body, {
+		return new Response( renderShellPage( template, pageValues() ), {
 			status: 200,
 			headers: RESPONSE_HEADERS,
 		} );
@@ -61,4 +86,5 @@ module.exports = {
 	installShellProtocol,
 	loadShellPage,
 	registerShellScheme,
+	renderShellPage,
 };

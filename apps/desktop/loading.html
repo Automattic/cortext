@@ -9,8 +9,9 @@
 				margin: 0;
 				padding: 0;
 				height: 100%;
-				background: #1d1d1d;
-				color: #f4f4f4;
+				color-scheme: {{colorScheme}};
+				background: {{background}};
+				color: {{text}};
 				font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 				display: flex;
 				align-items: center;
@@ -18,16 +19,29 @@
 			}
 			.wrap {
 				text-align: center;
+				max-width: 420px;
+				padding: 24px;
+				text-wrap: balance;
 			}
-			h1 {
-				font-weight: 500;
-				font-size: 22px;
-				margin: 0 0 8px;
+			.logo {
+				display: block;
+				width: 72px;
+				height: 72px;
+				margin: 0 auto 24px;
 			}
-			p {
-				color: #9c9c9c;
-				margin: 0;
+			.status {
+				margin: 0 0 16px;
+				font-size: 14px;
+			}
+			.note {
+				opacity: 0.75;
+				margin: 16px 0 0;
 				font-size: 13px;
+				line-height: 1.5;
+			}
+			.status:empty,
+			.note:empty {
+				display: none;
 			}
 			.dot {
 				display: inline-block;
@@ -35,7 +49,7 @@
 				height: 8px;
 				margin: 0 3px;
 				border-radius: 50%;
-				background: #5a5a5a;
+				background: {{muted}};
 				animation: pulse 1.2s infinite ease-in-out;
 			}
 			.dot:nth-child(2) {
@@ -54,17 +68,23 @@
 					opacity: 1;
 				}
 			}
+			@media (prefers-reduced-motion: reduce) {
+				.dot {
+					animation: none;
+				}
+			}
 		</style>
 	</head>
 	<body>
 		<div class="wrap">
-			<h1>Starting Cortext</h1>
-			<p>Preparing your local workspace.</p>
-			<div style="margin-top: 24px;">
+			<img class="logo" src="{{icon}}" alt="Cortext" />
+			<p class="status">{{status}}</p>
+			<div>
 				<span class="dot"></span>
 				<span class="dot"></span>
 				<span class="dot"></span>
 			</div>
+			<p class="note">{{note}}</p>
 		</div>
 	</body>
 </html>

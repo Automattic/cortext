@@ -10,6 +10,7 @@ const {
 	BrowserWindow,
 	dialog,
 	Menu,
+	nativeTheme,
 	protocol,
 	session,
 	shell,
@@ -42,6 +43,13 @@ const {
 	loadShellPage,
 	registerShellScheme,
 } = require( './lib/shell-protocol' );
+const {
+	READ_SHOWN,
+	launchMessage,
+	rememberShown,
+	shellColors,
+	shellScheme,
+} = require( './lib/shell-appearance' );
 const { secureWebPreferences } = require( './lib/web-preferences' );
 const {
 	scheduleUpdateCheck,
@@ -52,6 +60,7 @@ const {
 } = require( './lib/auto-update' );
 const {
 	ensureSiteFromSnapshot,
+	readMarker,
 	refreshSiteIfOutdated,
 	recoverInterruptedSwap,
 } = require( './lib/site-refresh' );
@@ -63,6 +72,12 @@ const settings = require( './lib/settings' );
 const RESOURCES_DIR = app.isPackaged ? process.resourcesPath : __dirname;
 const SNAPSHOT_ZIP = path.join( RESOURCES_DIR, 'snapshot.zip' );
 const APP_ICON = path.join( __dirname, 'assets/icon.png' );
+// The loading page shows the app icon on light backgrounds, and the outlined
+// mark of the app's sidebar on dark ones, where the app icon fades out.
+const LOADING_ICONS = {
+	light: APP_ICON,
+	dark: path.join( __dirname, 'assets/loading-icon.png' ),
+};
 const LOADING_PAGE = path.resolve( __dirname, 'loading.html' );
 const ERROR_PAGE = path.resolve( __dirname, 'error.html' );
 const RUNTIME_SESSION_PARTITION = 'persist:cortext';
@@ -89,6 +104,8 @@ let allowQuit = false;
 let updaterQuitRequested = false;
 let runtimeStopPromise = null;
 let appQuitPromise = null;
+// What the loading page says this launch; see `launchMessage`.
+let launch = { status: '', note: '' };
 
 function getSiteRoot() {
 	return path.join( app.getPath( 'userData' ), 'site' );
@@ -286,13 +303,64 @@ function configureTrustedWindow( win, runtimeOrigin ) {
 	} );
 }
 
+// The loading and error pages take the scheme and colors the app last showed.
+function shellAppearance() {
+	const remembered = settings.get( 'appearance' );
+	const colorScheme = shellScheme(
+		remembered,
+		nativeTheme.shouldUseDarkColors
+	);
+	return { colorScheme, ...shellColors( remembered, colorScheme ) };
+}
+
+function shellPageValues() {
+	const appearance = shellAppearance();
+	return {
+		...appearance,
+		...launch,
+		icon: iconDataUrl( appearance.colorScheme ),
+	};
+}
+
+const iconDataUrls = {};
+function iconDataUrl( scheme ) {
+	if ( iconDataUrls[ scheme ] === undefined ) {
+		try {
+			iconDataUrls[ scheme ] = `data:image/png;base64,${ fs
+				.readFileSync( LOADING_ICONS[ scheme ] )
+				.toString( 'base64' ) }`;
+		} catch {
+			iconDataUrls[ scheme ] = '';
+		}
+	}
+	return iconDataUrls[ scheme ];
+}
+
+// Remembers the scheme and colors the app shows, for the next launch's
+// loading page. Shell pages have nothing to read and leave it as it was.
+async function rememberAppearance( win ) {
+	try {
+		const shown = await win.webContents.executeJavaScript( READ_SHOWN );
+		settings.set(
+			'appearance',
+			rememberShown(
+				settings.get( 'appearance' ),
+				shown,
+				nativeTheme.shouldUseDarkColors
+			)
+		);
+	} catch ( error ) {
+		console.error( '[cortext-desktop] failed to read the look:', error );
+	}
+}
+
 function createWindow( runtimeSession ) {
 	const win = new BrowserWindow( {
 		width: 1280,
 		height: 800,
 		title: 'Cortext',
 		icon: APP_ICON,
-		backgroundColor: '#1d1d1d',
+		backgroundColor: shellAppearance().background,
 		webPreferences: secureWebPreferences(
 			{},
 			runtimeSession,
@@ -300,6 +368,7 @@ function createWindow( runtimeSession ) {
 		),
 	} );
 	win.on( 'close', ( event ) => {
+		void rememberAppearance( win );
 		// electron-updater closes all windows before it emits before-quit. Allow
 		// the windows to close; before-quit will wait for PHP.
 		if ( allowQuit || updaterQuitRequested ) {
@@ -348,6 +417,7 @@ async function loadSite( win, runtimeOrigin ) {
 			return;
 		}
 	}
+	void rememberAppearance( win );
 	if ( ! app.isPackaged && process.env.CORTEXT_DEVTOOLS !== '0' ) {
 		win.webContents.openDevTools( { mode: 'detach' } );
 	}
@@ -373,6 +443,7 @@ async function startDesktop() {
 		installShellProtocol( runtimeSession, {
 			loadingPage: LOADING_PAGE,
 			errorPage: ERROR_PAGE,
+			pageValues: shellPageValues,
 		} );
 
 		if (
@@ -382,6 +453,13 @@ async function startDesktop() {
 		) {
 			app.dock.setIcon( APP_ICON );
 		}
+
+		const siteRoot = getSiteRoot();
+		launch = launchMessage( {
+			hasSite: fs.existsSync( path.join( siteRoot, 'wordpress' ) ),
+			siteVersion: readMarker( siteRoot ),
+			appVersion: app.getVersion(),
+		} );
 
 		refreshMenu();
 		win = createWindow( runtimeSession );
@@ -398,7 +476,6 @@ async function startDesktop() {
 			return;
 		}
 
-		const siteRoot = getSiteRoot();
 		recoverInterruptedSwap( siteRoot );
 		const hadExistingSite = fs.existsSync(
 			path.join( siteRoot, 'wordpress' )
