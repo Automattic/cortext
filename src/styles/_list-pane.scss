@@ -1,5 +1,32 @@
 @use "@wordpress/base-styles/variables" as *;
 
+// The collection table styles are global and size every column at a fixed
+// width for a scrolling grid. A list fills its width instead, so columns share
+// the room and only explicit layout widths stay fixed.
+@mixin full-width-table {
+
+	.dataviews-view-table {
+		table-layout: auto;
+		width: 100%;
+	}
+
+	.dataviews-view-table th,
+	.dataviews-view-table td,
+	.dataviews-view-table col[class^="dataviews-view-table__col-"] {
+		width: auto;
+	}
+
+	// The grid's actions column has no end padding. A list gives it back the
+	// room DataViews leaves, so the row buttons line up with the toolbar above
+	// and their focus ring isn't clipped at the table's edge.
+	.dataviews-view-table tr td.dataviews-view-table__actions-column,
+	.dataviews-view-table tr th.dataviews-view-table__actions-column {
+		min-width: 0;
+		max-width: none;
+		padding-inline-end: var(--wpds-dimension-padding-2xl);
+	}
+}
+
 // A main-pane list view: a heading over a DataViews table on the canvas
 // surface, with titles that open the document. Include it in the pane's root
 // block so `&__title` and friends take the pane's own class.
@@ -26,19 +53,8 @@
 		color: var(--cortext-list-pane-text-muted);
 	}
 
-	// The collection table styles are global and size every column at a fixed
-	// width for a scrolling grid. A list pane fills its width instead, so
-	// columns share the room and only explicit layout widths stay fixed.
-	.dataviews-view-table {
-		table-layout: auto;
-		width: 100%;
-	}
 
-	.dataviews-view-table th,
-	.dataviews-view-table td,
-	.dataviews-view-table col[class^="dataviews-view-table__col-"] {
-		width: auto;
-	}
+	@include full-width-table;
 
 	.dataviews-wrapper {
 		background: var(--cortext-list-pane-surface);

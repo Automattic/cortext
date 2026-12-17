@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from '@wordpress/element';
-import { useEntityRecords } from '@wordpress/core-data';
+import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
+import { __, sprintf } from '@wordpress/i18n';
 
 import {
 	instantiateTemplate,
@@ -13,6 +14,7 @@ import {
 	afterDocumentTrash,
 	applyInvalidationPack,
 } from '../documents/invalidation';
+import { traitLabel } from '../documents/traits';
 
 const EMPTY = [];
 
@@ -24,6 +26,7 @@ const LIST_FIELDS = [
 	'meta',
 	'modified_gmt',
 	'cortext_is_default',
+	'cortext_last_used',
 ];
 
 function toTemplate( record ) {
@@ -36,6 +39,7 @@ function toTemplate( record ) {
 		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
 		is_default: Boolean( record.cortext_is_default ),
 		modified: record.modified_gmt,
+		last_used: record.cortext_last_used ?? null,
 	};
 }
 
@@ -95,4 +99,51 @@ export function useInstantiateTemplate() {
 		},
 		[ invalidateResolution ]
 	);
+}
+
+/**
+ * Titles for a templates list, naming what its templates create: pages from
+ * the sidebar, or the documents of one collection ("Task templates").
+ *
+ * @param {?number} collectionId Collection, for row templates.
+ * @return {{manage: string, pick: string}} The list's title, and the title
+ *                                          when picking a template from it.
+ */
+export function useTemplatesTitles( collectionId = null ) {
+	const { record: collection } = useEntityRecord(
+		'postType',
+		'crtxt_document',
+		collectionId ?? 0,
+		{ enabled: Boolean( collectionId ) }
+	);
+	if ( ! collectionId ) {
+		return {
+			manage: __( 'Page templates', 'cortext' ),
+			pick: __( 'New page from a template', 'cortext' ),
+		};
+	}
+	const name = collection
+		? traitLabel(
+				collection.meta?.cortext_singular_name,
+				collection.title?.raw ?? ''
+		  )
+		: '';
+	if ( ! name ) {
+		return {
+			manage: __( 'Templates', 'cortext' ),
+			pick: __( 'New document from a template', 'cortext' ),
+		};
+	}
+	return {
+		manage: sprintf(
+			/* translators: %s: what a collection's documents are called, like "Task". */
+			__( '%s templates', 'cortext' ),
+			name
+		),
+		pick: sprintf(
+			/* translators: %s: what a collection's documents are called, like "Task". */
+			__( 'New %s from a template', 'cortext' ),
+			name
+		),
+	};
 }

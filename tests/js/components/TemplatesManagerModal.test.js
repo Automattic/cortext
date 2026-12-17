@@ -34,6 +34,11 @@ jest.mock( '../../../src/components/TemplatesList', () => ( props ) => (
 		<button type="button" onClick={ () => props.onEdit( 5 ) }>
 			Edit 5
 		</button>
+		{ props.onUse ? (
+			<button type="button" onClick={ () => props.onUse( { id: 5 } ) }>
+				Use 5
+			</button>
+		) : null }
 		{ props.error ? <div role="alert">{ props.error }</div> : null }
 	</div>
 ) );
@@ -45,17 +50,22 @@ jest.mock( '../../../src/templates', () => ( {
 	useCreateTemplate: () => mockCreateTemplate,
 	useOpenTemplate: () => mockOpenTemplate,
 	useOpenTemplatesList: () => mockOpenTemplatesList,
+	useTemplatesTitles: () => ( {
+		manage: 'Task templates',
+		pick: 'New Task from a template',
+	} ),
 } ) );
 
 import TemplatesManagerModal from '../../../src/components/TemplatesManagerModal';
 
-function renderModal() {
+function renderModal( props = {} ) {
 	const onClose = jest.fn();
 	render(
 		<TemplatesManagerModal
 			kind="row"
 			collectionId={ 7 }
 			onClose={ onClose }
+			{ ...props }
 		/>
 	);
 	return onClose;
@@ -77,6 +87,35 @@ describe( 'TemplatesManagerModal', () => {
 		expect( mockOpenTemplate ).toHaveBeenCalledWith( 5, {
 			collectionId: 7,
 		} );
+	} );
+
+	it( 'says what the templates are for', () => {
+		renderModal();
+
+		expect(
+			screen.getByRole( 'dialog', { name: 'Task templates' } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'closes and creates from the picked template', () => {
+		const onUse = jest.fn();
+		const onClose = renderModal( { onUse } );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Use 5' } ) );
+
+		expect( onClose ).toHaveBeenCalled();
+		expect( onUse ).toHaveBeenCalledWith( { id: 5 } );
+	} );
+
+	it( 'titles the picker and leaves out full screen', () => {
+		renderModal( { onUse: jest.fn() } );
+
+		expect(
+			screen.getByRole( 'dialog', { name: 'New Task from a template' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Full screen' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'starts a template in its collection and closes', async () => {

@@ -1,3 +1,5 @@
+@use "../styles/list-pane";
+
 // The list keeps one size from the spinner to the loaded table, so it
 // doesn't grow and jump once the templates arrive. It opens like the center
 // peek, with the peek's keyframes from RowDetailView.scss.
@@ -14,4 +16,6 @@
 	.components-modal__content {
 		padding-top: 0;
 	}
+
+	@include list-pane.full-width-table;
 }

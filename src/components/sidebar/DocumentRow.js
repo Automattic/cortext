@@ -13,6 +13,7 @@ import {
 	copy,
 	home as homeIcon,
 	lock,
+	moreHorizontal,
 	moreVertical,
 	page,
 	pencil,
@@ -59,6 +60,7 @@ import { isComposingEvent } from '../../utils/keyboard';
  * @param {Function}                          [props.onCreateBlankChild]        Called with the parent id to create a blank child page.
  * @param {Array}                             [props.pageTemplates]             Page templates available for child creation.
  * @param {Function}                          [props.onCreateChildFromTemplate] Called with parent id and template.
+ * @param {?Function}                         [props.onChooseChildTemplate]     Called with the parent id to pick from every page template, when `pageTemplates` leaves some out.
  * @param {Function}                          [props.onCreateChildCollection]   Called with the parent id to create a child collection.
  * @param {Function|boolean}                  props.isFavorite                  Favorite predicate or flag.
  * @param {boolean}                           [props.isFavoriteDisabled]        Disable favorite toggling.
@@ -86,6 +88,7 @@ export default function DocumentRow( {
 	onCreateBlankChild,
 	pageTemplates = [],
 	onCreateChildFromTemplate,
+	onChooseChildTemplate = null,
 	onCreateChildCollection,
 	isFavorite,
 	isFavoriteDisabled = false,
@@ -439,6 +442,22 @@ export default function DocumentRow( {
 														</MenuItem>
 													)
 												) }
+												{ onChooseChildTemplate ? (
+													<MenuItem
+														icon={ moreHorizontal }
+														onClick={ () => {
+															onChooseChildTemplate(
+																recordId
+															);
+															onClose();
+														} }
+													>
+														{ __(
+															'More templates…',
+															'cortext'
+														) }
+													</MenuItem>
+												) : null }
 											</>
 										) : null }
 										<MenuItem
@@ -612,6 +631,7 @@ export default function DocumentRow( {
 								onCreateChildFromTemplate={
 									onCreateChildFromTemplate
 								}
+								onChooseChildTemplate={ onChooseChildTemplate }
 								onCreateChildCollection={
 									onCreateChildCollection
 								}
