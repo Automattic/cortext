@@ -386,7 +386,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		);
 	} );
 
-	it( 'lists every template, the default first, then in menu order', () => {
+	it( 'lists every template in menu order, then the blank document', () => {
 		useTemplates.mockReturnValue( {
 			templates: [
 				{ id: 10, title: 'Alpha', menu_order: 2 },
@@ -409,11 +409,17 @@ describe( 'DataViewNewRowButton templates', () => {
 				.map( ( item ) => item.textContent )
 				.filter( ( text ) => text.startsWith( 'Create from' ) )
 		).toEqual( [
-			'Create from “Delta”',
 			'Create from “Beta”',
 			'Create from “Gamma”',
 			'Create from “Alpha”',
+			'Create from “Delta”',
 		] );
+		expect(
+			screen
+				.getAllByRole( 'menuitem' )
+				.map( ( item ) => item.textContent )
+				.slice( 4, 5 )
+		).toEqual( [ 'Blank document' ] );
 		expect(
 			screen.queryByRole( 'menuitem', { name: 'More templates…' } )
 		).not.toBeInTheDocument();

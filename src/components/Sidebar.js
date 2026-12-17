@@ -1019,20 +1019,6 @@ export default function Sidebar( {
 													} ) => (
 														<>
 															<MenuGroup>
-																<MenuItem
-																	icon={
-																		page
-																	}
-																	onClick={ () => {
-																		createRootPage();
-																		onClose();
-																	} }
-																>
-																	{ __(
-																		'Blank document',
-																		'cortext'
-																	) }
-																</MenuItem>
 																{ shownPageTemplates.map(
 																	(
 																		template
@@ -1087,6 +1073,20 @@ export default function Sidebar( {
 																		) }
 																	</MenuItem>
 																) : null }
+																<MenuItem
+																	icon={
+																		page
+																	}
+																	onClick={ () => {
+																		createRootPage();
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'Blank document',
+																		'cortext'
+																	) }
+																</MenuItem>
 																<MenuItem
 																	icon={
 																		layout

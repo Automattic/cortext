@@ -1,14 +1,11 @@
 // How many templates the sidebar's New menus list before "More templates…".
-// The blank document always comes first, so they show three ways to start.
+// With the blank document, they show three ways to start.
 export const MENU_TEMPLATES_LIMIT = 2;
 
-// The default first, then the order set by dragging. Templates nobody placed
-// yet share `menu_order` 0, so the newest edit leads among them, then the
-// newest template.
+// The order set by dragging; the default moves like any other. Templates
+// nobody placed yet share `menu_order` 0, so the newest edit leads among
+// them, then the newest template.
 function byMenuOrder( a, b ) {
-	if ( a.is_default !== b.is_default ) {
-		return a.is_default ? -1 : 1;
-	}
 	if ( ( a.menu_order ?? 0 ) !== ( b.menu_order ?? 0 ) ) {
 		return ( a.menu_order ?? 0 ) - ( b.menu_order ?? 0 );
 	}
@@ -21,7 +18,7 @@ function byMenuOrder( a, b ) {
  * Templates in the order the New menus list them.
  *
  * @param {Array} templates Templates from `useTemplates`.
- * @return {Array} The default first, then the rest in their set order.
+ * @return {Array} The templates in their set order.
  */
 export function sortMenuTemplates( templates ) {
 	return [ ...templates ].sort( byMenuOrder );

@@ -79,13 +79,10 @@ export default function DataViewNewRowButton( {
 		() => templates.find( ( template ) => template.is_default ) ?? null,
 		[ templates ]
 	);
-	// Every template is listed, the default first. The rest can be dragged
-	// into a new order.
-	const otherTemplates = useMemo(
-		() =>
-			menuTemplates( templates ).shown.filter(
-				( template ) => ! template.is_default
-			),
+	// Every template is listed in the order set by dragging them, the
+	// default included. The blank document stays last.
+	const orderedTemplates = useMemo(
+		() => menuTemplates( templates ).shown,
 		[ templates ]
 	);
 
@@ -248,8 +245,15 @@ export default function DataViewNewRowButton( {
 			renderContent={ ( { onClose } ) => (
 				<>
 					<MenuGroup>
+						<SortableTemplateItems
+							templates={ orderedTemplates }
+							renderItem={ ( template ) =>
+								renderTemplateItem( template, onClose )
+							}
+							onError={ setError }
+						/>
 						<MenuItem
-							icon={ plus }
+							icon={ page }
 							iconPosition="left"
 							onClick={ () => {
 								createRow();
@@ -258,16 +262,6 @@ export default function DataViewNewRowButton( {
 						>
 							{ __( 'Blank document', 'cortext' ) }
 						</MenuItem>
-						{ defaultTemplate
-							? renderTemplateItem( defaultTemplate, onClose )
-							: null }
-						<SortableTemplateItems
-							templates={ otherTemplates }
-							renderItem={ ( template ) =>
-								renderTemplateItem( template, onClose )
-							}
-							onError={ setError }
-						/>
 					</MenuGroup>
 					<MenuGroup>
 						<MenuItem

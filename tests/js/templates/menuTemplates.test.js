@@ -16,17 +16,17 @@ describe( 'menuTemplates', () => {
 		} ),
 	];
 
-	it( 'lists the default, then the set order', () => {
+	it( 'lists the templates in their set order, the default included', () => {
 		const { shown, hasMore } = menuTemplates( templates );
 
-		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 4, 2, 1, 3 ] );
+		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 2, 1, 3, 4 ] );
 		expect( hasMore ).toBe( false );
 	} );
 
 	it( 'cuts the list at the limit', () => {
 		const { shown, hasMore } = menuTemplates( templates, { limit: 2 } );
 
-		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 4, 2 ] );
+		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 2, 1 ] );
 		expect( hasMore ).toBe( true );
 	} );
 

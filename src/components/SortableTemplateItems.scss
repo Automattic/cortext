@@ -49,7 +49,7 @@
 	}
 
 	.cortext-sortable-template:hover &,
-	.cortext-sortable-template:focus-within &,
+	.cortext-sortable-template:has(:focus-visible) &,
 	.cortext-sortable-template.is-dragging & {
 		opacity: 1;
 	}

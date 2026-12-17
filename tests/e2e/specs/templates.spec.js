@@ -227,7 +227,7 @@ test.describe( 'Templates', () => {
 				.click();
 			await page
 				.locator( '.cortext-templates-manager' )
-				.getByRole( 'button', { name: templateTitle } )
+				.getByRole( 'button', { name: templateTitle, exact: true } )
 				.click();
 			const peek = page.locator( '.cortext-row-detail' );
 			await expect(
@@ -319,7 +319,7 @@ test.describe( 'Templates', () => {
 			await expect(
 				page
 					.locator( '.cortext-templates-pane' )
-					.getByRole( 'button', { name: templateTitle } )
+					.getByRole( 'button', { name: templateTitle, exact: true } )
 			).toBeVisible();
 
 			// A document created from it gets both.
@@ -579,6 +579,22 @@ test.describe( 'Templates', () => {
 			await page.mouse.up();
 
 			const [ alphaId, betaId, gammaId ] = fixture.templateIds;
+			const storedOrder = async () => {
+				const records = await requestUtils.rest( {
+					path: '/wp/v2/crtxt_templates',
+					params: {
+						include: fixture.templateIds.join( ',' ),
+						status: 'private,draft,publish',
+						context: 'edit',
+					},
+				} );
+				return Object.fromEntries(
+					records.map( ( record ) => [
+						record.id,
+						record.menu_order,
+					] )
+				);
+			};
 			await expect
 				.poll( async () => {
 					const records = await requestUtils.rest( {
@@ -605,6 +621,34 @@ test.describe( 'Templates', () => {
 					( title ) => `Create from “${ title }”`
 				)
 			);
+
+			// Manage templates lists them in the same order, and dragging
+			// there moves Beta, last, to the top.
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			const rows = page.locator( '.cortext-templates-manager tbody tr' );
+			await expect( rows ).toHaveCount( 4 );
+			await expect( rows.nth( 3 ) ).toContainText( 'Blank document' );
+			const listHandle = await rows
+				.nth( 2 )
+				.locator( '.cortext-row-drag-handle' )
+				.boundingBox();
+			const firstRow = await rows.nth( 0 ).boundingBox();
+			await page.mouse.move(
+				listHandle.x + listHandle.width / 2,
+				listHandle.y + listHandle.height / 2
+			);
+			await page.mouse.down();
+			await page.mouse.move(
+				listHandle.x + listHandle.width / 2,
+				firstRow.y + 4,
+				{ steps: 12 }
+			);
+			await page.mouse.up();
+			await expect
+				.poll( storedOrder )
+				.toEqual( { [ betaId ]: 0, [ alphaId ]: 1, [ gammaId ]: 2 } );
 		} finally {
 			for ( const id of fixture.templateIds ) {
 				await deleteIfCreated(

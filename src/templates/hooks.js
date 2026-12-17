@@ -106,8 +106,7 @@ export function useInstantiateTemplate() {
  * Saves a new order for the New menus. Only templates whose place changed are
  * saved.
  *
- * @return {Function} Called with the templates in their new order, the
- *                    default left out.
+ * @return {Function} Called with the templates in their new order.
  */
 export function useReorderTemplates() {
 	const { saveEntityRecord } = useDispatch( 'core' );

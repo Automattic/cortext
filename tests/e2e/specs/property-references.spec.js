@@ -217,7 +217,7 @@ test.describe( 'Property references', () => {
 				.click();
 			await page
 				.locator( '.cortext-templates-manager' )
-				.getByRole( 'button', { name: templateTitle } )
+				.getByRole( 'button', { name: templateTitle, exact: true } )
 				.click();
 			// A collection's template opens in the peek.
 			const peek = page.locator( '.cortext-row-detail' );

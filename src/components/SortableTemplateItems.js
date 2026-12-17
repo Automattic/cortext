@@ -75,8 +75,7 @@ function SortableTemplateItem( { template, children } ) {
  * is saved on the templates, so every New menu follows it.
  *
  * @param {Object}   props
- * @param {Array}    props.templates  Templates in menu order, the default
- *                                    left out: it always comes first.
+ * @param {Array}    props.templates  Templates in menu order.
  * @param {Function} props.renderItem Renders a template's menu item.
  * @param {Function} props.onError    Called with a message when a save fails.
  */

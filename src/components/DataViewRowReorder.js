@@ -4,6 +4,7 @@ import {
 } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
 import {
+	createPortal,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -1589,6 +1590,9 @@ function RowItemDropZone( { row } ) {
 	);
 }
 
+// `onReorder` saves the new order for lists that aren't a collection's rows,
+// like the templates list; it gets the items in their new order.
+// `failedMessage` replaces the notice shown when saving fails.
 export default function DataViewRowReorder( {
 	wrapperRef,
 	view,
@@ -1598,6 +1602,8 @@ export default function DataViewRowReorder( {
 	data,
 	mutateRows,
 	onReordered,
+	onReorder,
+	failedMessage,
 } ) {
 	const [ activeRow, setActiveRow ] = useState( null );
 	const renderedRows = useRenderedRows(
@@ -1743,18 +1749,26 @@ export default function DataViewRowReorder( {
 	// non-manual sort to make the move visible) restores that sort too.
 	const performReorder = useCallback(
 		async ( request ) => {
-			if ( ! collectionId || ! request || isPostingRef.current ) {
+			if (
+				( ! collectionId && ! onReorder ) ||
+				! request ||
+				isPostingRef.current
+			) {
 				return;
 			}
 			isPostingRef.current = true;
 			setIsPosting( true );
 			try {
-				await postRowReorder(
-					collectionId,
-					request.rowId,
-					request,
-					request.currentSort ?? null
-				);
+				if ( onReorder ) {
+					await onReorder( request.nextData );
+				} else {
+					await postRowReorder(
+						collectionId,
+						request.rowId,
+						request,
+						request.currentSort ?? null
+					);
+				}
 				await request.visualSettled;
 				if ( request.refreshAfterSortClear ) {
 					pendingRefreshAfterSortClearRef.current = true;
@@ -1774,7 +1788,8 @@ export default function DataViewRowReorder( {
 					} );
 				}
 				createErrorNotice(
-					__( "Couldn't move the document.", 'cortext' ),
+					failedMessage ??
+						__( "Couldn't move the document.", 'cortext' ),
 					{
 						id: ROW_REORDER_NOTICE_ID,
 						type: 'snackbar',
@@ -1785,7 +1800,13 @@ export default function DataViewRowReorder( {
 				setIsPosting( false );
 			}
 		},
-		[ collectionId, createErrorNotice, flushRefreshAfterSortClear ]
+		[
+			collectionId,
+			createErrorNotice,
+			failedMessage,
+			flushRefreshAfterSortClear,
+			onReorder,
+		]
 	);
 
 	const onDragStart = useCallback(
@@ -1879,6 +1900,7 @@ export default function DataViewRowReorder( {
 				performReorder( {
 					...request,
 					previousData,
+					nextData,
 					visualSettled,
 					...( clearSort
 						? {
@@ -2191,19 +2213,27 @@ export default function DataViewRowReorder( {
 					disabled={ isPosting || isDropAnimating }
 				/>
 			) ) }
-			{ rowGaps.map( ( gap ) => (
-				<RowGapDropZone
-					key={ `gap:${ gap.index }` }
-					gap={ gap }
-					activeDrop={ activeDrop }
-				/>
-			) ) }
-			{ rowItems.map( ( row ) => (
-				<RowItemDropZone
-					key={ `row-item:${ row.rowId }` }
-					row={ row }
-				/>
-			) ) }
+			{ /* The drop zones are placed against the viewport. Rendering them
+			   in the body keeps a transformed ancestor, like a modal, from
+			   shifting them. */ }
+			{ createPortal(
+				<>
+					{ rowGaps.map( ( gap ) => (
+						<RowGapDropZone
+							key={ `gap:${ gap.index }` }
+							gap={ gap }
+							activeDrop={ activeDrop }
+						/>
+					) ) }
+					{ rowItems.map( ( row ) => (
+						<RowItemDropZone
+							key={ `row-item:${ row.rowId }` }
+							row={ row }
+						/>
+					) ) }
+				</>,
+				getReorderBody()
+			) }
 			<DragOverlay
 				dropAnimation={ animateRowDrop }
 				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }

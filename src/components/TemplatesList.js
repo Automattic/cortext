@@ -11,19 +11,19 @@ import {
 } from '@wordpress/components';
 import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { humanTimeDiff } from '@wordpress/date';
-import { useCallback, useMemo, useState } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
 import {
-	arrowDown,
-	arrowUp,
-	copy,
-	pencil,
-	plus,
-	trash,
-} from '@wordpress/icons';
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+import { copy, pencil, plus, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
+import DataViewRowReorder from './DataViewRowReorder';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
 	TEMPLATE_KIND_ROW,
@@ -42,8 +42,8 @@ function templateTitle( template ) {
 	return template.title || __( 'Untitled template', 'cortext' );
 }
 
-// The blank document leads the list. It can't be edited or removed, and it is
-// the default while no template is.
+// The blank document ends the list, as in the New menus. It can't be edited,
+// moved or removed, and it is the default while no template is.
 const BLANK_ID = 'blank';
 
 function blankDocument( templates ) {
@@ -146,21 +146,33 @@ export default function TemplatesList( {
 	const defaultTemplate = templates.find(
 		( template ) => template.is_default
 	);
-	// The templates under the default, in the order the New menus list them.
+	// The templates in the order the New menus list them. While a drop saves,
+	// the list shows the order it asked for.
+	const [ pendingOrder, setPendingOrder ] = useState( null );
+	const isSavingOrderRef = useRef( false );
 	const ordered = useMemo(
-		() =>
-			sortMenuTemplates( templates ).filter(
-				( template ) => ! template.is_default
-			),
-		[ templates ]
+		() => pendingOrder ?? sortMenuTemplates( templates ),
+		[ pendingOrder, templates ]
 	);
-	// The default, and the blank document, are -1: they lead the menus.
-	const placeOf = useCallback(
-		( item ) =>
-			ordered.findIndex( ( template ) => template.id === item.id ),
-		[ ordered ]
-	);
+	useEffect( () => {
+		if ( ! isSavingOrderRef.current ) {
+			setPendingOrder( null );
+		}
+	}, [ templates ] );
 	const reorderTemplates = useReorderTemplates();
+	const saveOrder = useCallback(
+		async ( next ) => {
+			isSavingOrderRef.current = true;
+			try {
+				await reorderTemplates( next );
+			} finally {
+				isSavingOrderRef.current = false;
+				setPendingOrder( null );
+			}
+		},
+		[ reorderTemplates ]
+	);
+	const wrapperRef = useRef( null );
 	const { fields } = useCollectionFields( isRow ? collectionId : null );
 	const [ actionError, setError ] = useState( null );
 	const error = actionError ?? createError;
@@ -175,7 +187,6 @@ export default function TemplatesList( {
 		search: '',
 		fields: isRow ? [ 'defaults', 'modified' ] : [ 'modified' ],
 		titleField: 'title',
-		sort: { field: 'order', direction: 'asc' },
 		filters: [],
 		layout: TABLE_LAYOUT,
 	} ) );
@@ -194,6 +205,7 @@ export default function TemplatesList( {
 				id: 'title',
 				label: __( 'Template', 'cortext' ),
 				enableHiding: false,
+				enableSorting: false,
 				enableGlobalSearch: true,
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
@@ -238,18 +250,12 @@ export default function TemplatesList( {
 			{
 				id: 'modified',
 				label: __( 'Last edited', 'cortext' ),
+				enableSorting: false,
 				getValue: ( { item } ) => item.modified ?? '',
 				render: ( { item } ) => editedAgo( item ),
 			},
-			{
-				id: 'order',
-				label: __( 'Menu order', 'cortext' ),
-				enableGlobalSearch: false,
-				// The default leads every New menu.
-				getValue: ( { item } ) => placeOf( item ),
-			},
 		],
-		[ fieldLabels, onEdit, onUse, placeOf ]
+		[ fieldLabels, onEdit, onUse ]
 	);
 
 	const actions = useMemo( () => {
@@ -261,20 +267,6 @@ export default function TemplatesList( {
 			} catch {
 				setError(
 					__( "Couldn't change the default template.", 'cortext' )
-				);
-			}
-		};
-		const move = async ( item, offset ) => {
-			const from = placeOf( item );
-			const next = [ ...ordered ];
-			next.splice( from, 1 );
-			next.splice( from + offset, 0, item );
-			setError( null );
-			try {
-				await reorderTemplates( next );
-			} catch {
-				setError(
-					__( "Couldn't save the templates' order.", 'cortext' )
 				);
 			}
 		};
@@ -315,23 +307,6 @@ export default function TemplatesList( {
 				label: __( 'Stop using as default', 'cortext' ),
 				isEligible: ( item ) => isTemplate( item ) && item.is_default,
 				callback: ( [ item ] ) => changeDefault( item.id, false ),
-			},
-			{
-				id: 'move-up',
-				label: __( 'Move up', 'cortext' ),
-				icon: arrowUp,
-				isEligible: ( item ) => placeOf( item ) > 0,
-				callback: ( [ item ] ) => move( item, -1 ),
-			},
-			{
-				id: 'move-down',
-				label: __( 'Move down', 'cortext' ),
-				icon: arrowDown,
-				isEligible: ( item ) => {
-					const place = placeOf( item );
-					return place >= 0 && place < ordered.length - 1;
-				},
-				callback: ( [ item ] ) => move( item, 1 ),
 			},
 			{
 				id: 'duplicate',
@@ -376,15 +351,24 @@ export default function TemplatesList( {
 				),
 			},
 		];
-	}, [ defaultTemplate, onEdit, onUse, ordered, placeOf, reorderTemplates ] );
+	}, [ defaultTemplate, onEdit, onUse ] );
 
-	const { data, paginationInfo } = useMemo( () => {
-		const filtered = filterSortAndPaginate( templates, view, viewFields );
+	// The rows go in menu order, so the list has no sorting; the blank
+	// document closes the last page.
+	const { shown, data, paginationInfo } = useMemo( () => {
+		const filtered = filterSortAndPaginate( ordered, view, viewFields );
 		const blank = blankDocument( templates );
-		return view.page === 1 && matchesSearch( blank, view.search )
-			? { ...filtered, data: [ blank, ...filtered.data ] }
-			: filtered;
-	}, [ templates, view, viewFields ] );
+		const isLastPage =
+			view.page >= ( filtered.paginationInfo.totalPages || 1 );
+		return {
+			shown: filtered.data,
+			data:
+				isLastPage && matchesSearch( blank, view.search )
+					? [ ...filtered.data, blank ]
+					: filtered.data,
+			paginationInfo: filtered.paginationInfo,
+		};
+	}, [ ordered, templates, view, viewFields ] );
 
 	return (
 		<>
@@ -398,21 +382,36 @@ export default function TemplatesList( {
 					<Spinner />
 				</div>
 			) : (
-				<DataViews
-					data={ data }
-					fields={ viewFields }
-					view={ view }
-					onChangeView={ setView }
-					actions={ actions }
-					paginationInfo={ paginationInfo }
-					defaultLayouts={ DEFAULT_LAYOUTS }
-					getItemId={ ( item ) => `${ item.id }` }
-					empty={
-						<Text variant="muted">
-							{ __( 'No templates match.', 'cortext' ) }
-						</Text>
-					}
-				/>
+				<div ref={ wrapperRef } className="cortext-templates-list">
+					<DataViews
+						data={ data }
+						fields={ viewFields }
+						view={ view }
+						onChangeView={ setView }
+						actions={ actions }
+						paginationInfo={ paginationInfo }
+						defaultLayouts={ DEFAULT_LAYOUTS }
+						getItemId={ ( item ) => `${ item.id }` }
+						empty={
+							<Text variant="muted">
+								{ __( 'No templates match.', 'cortext' ) }
+							</Text>
+						}
+					/>
+					<DataViewRowReorder
+						wrapperRef={ wrapperRef }
+						view={ view }
+						onChangeView={ setView }
+						rows={ shown }
+						data={ ordered }
+						mutateRows={ setPendingOrder }
+						onReorder={ saveOrder }
+						failedMessage={ __(
+							"Couldn't move the template.",
+							'cortext'
+						) }
+					/>
+				</div>
 			) }
 		</>
 	);

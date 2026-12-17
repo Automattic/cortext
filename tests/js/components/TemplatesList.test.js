@@ -12,8 +12,6 @@ jest.mock( '@wordpress/i18n', () => ( {
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
-	arrowDown: 'arrowDown',
-	arrowUp: 'arrowUp',
 	copy: 'copy',
 	pencil: 'pencil',
 	plus: 'plus',
@@ -113,6 +111,23 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 		},
 	};
 } );
+
+// Dragging rows has its own tests; this one moves the last listed template
+// to the top, as a drop would.
+jest.mock( '../../../src/components/DataViewRowReorder', () => ( props ) => (
+	<button
+		type="button"
+		onClick={ () => {
+			const last = props.rows[ props.rows.length - 1 ];
+			props.onReorder( [
+				last,
+				...props.data.filter( ( item ) => item !== last ),
+			] );
+		} }
+	>
+		{ `Drag ${ props.rows.map( ( row ) => row.id ).join( ',' ) }` }
+	</button>
+) );
 
 const mockReorderTemplates = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
@@ -293,7 +308,7 @@ describe( 'TemplatesList', () => {
 		);
 	} );
 
-	it( 'lists the blank document first, as the default when no template is', () => {
+	it( 'lists the blank document last, as the default when no template is', () => {
 		useTemplates.mockReturnValue( { templates: [], isResolving: false } );
 		renderList();
 
@@ -374,37 +389,32 @@ describe( 'TemplatesList', () => {
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 2, 2, false );
 	} );
 
-	it( 'moves a template up or down in the New menus', async () => {
+	it( 'lists the templates in menu order and saves a drop', async () => {
 		useTemplates.mockReturnValue( {
 			templates: [
-				{ id: 1, title: 'One', menu_order: 0 },
-				{ id: 2, title: 'Two', menu_order: 1 },
-				{ id: 3, title: 'Three', menu_order: 2 },
-				{ id: 4, title: 'Default', is_default: true },
+				{ id: 1, title: 'One', menu_order: 1 },
+				{ id: 2, title: 'Two', menu_order: 2, is_default: true },
+				{ id: 3, title: 'Three', menu_order: 0 },
 			],
 			isResolving: false,
 		} );
 		mockReorderTemplates.mockResolvedValue( [] );
 		renderList();
 
-		// The default leads every menu, so it doesn't move.
+		// The default moves like any template; the blank document stays
+		// last and can't be dragged.
 		expect(
-			screen.queryByRole( 'button', { name: 'Move up 4' } )
-		).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'button', { name: 'Move up 1' } )
-		).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'button', { name: 'Move down 3' } )
-		).not.toBeInTheDocument();
-
-		fireEvent.click( screen.getByRole( 'button', { name: 'Move up 3' } ) );
+			screen
+				.getAllByTestId( /^row-/ )
+				.map( ( row ) => row.dataset.testid )
+		).toEqual( [ 'row-3', 'row-1', 'row-2', 'row-blank' ] );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Drag 3,1,2' } ) );
 
 		await waitFor( () =>
 			expect( mockReorderTemplates ).toHaveBeenCalledWith( [
-				expect.objectContaining( { id: 1 } ),
-				expect.objectContaining( { id: 3 } ),
 				expect.objectContaining( { id: 2 } ),
+				expect.objectContaining( { id: 3 } ),
+				expect.objectContaining( { id: 1 } ),
 			] )
 		);
 	} );
