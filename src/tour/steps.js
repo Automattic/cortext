@@ -120,7 +120,7 @@ const STEPS = [
 		when: ( context ) => isLiveDocument( context, true ),
 		anchor: [
 			{
-				selector: '.cortext-data-view__new-row-template-menu',
+				selector: '.cortext-data-view__toolbar-new-menu',
 				canvas: true,
 			},
 		],

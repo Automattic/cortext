@@ -16,6 +16,7 @@ export function DataViewsChrome( {
 	viewControls = null,
 	layoutSwitcher,
 	layout = <DataViews.Layout />,
+	newButton = null,
 } ) {
 	return (
 		<>
@@ -44,6 +45,7 @@ export function DataViewsChrome( {
 					{ viewControls }
 					{ layoutSwitcher }
 					<DataViews.ViewConfig />
+					{ newButton }
 				</HStack>
 			</HStack>
 			<DataViews.FiltersToggled className="dataviews-filters__container" />

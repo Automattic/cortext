@@ -22,3 +22,17 @@
 	font-size: 11px;
 	line-height: 18px;
 }
+
+// Room for the drag handle before each template's name, as in a
+// collection's table.
+.cortext-templates-list {
+	--cortext-row-drag-handle-size: 24px;
+	--cortext-row-drag-content-gap: 6px;
+	--cortext-row-drag-content-offset: calc(var(--cortext-row-drag-handle-size) + var(--cortext-row-drag-content-gap));
+
+	// The blank document has no handle but lines up with the templates.
+	.dataviews-view-table tbody > tr > td.cortext-row-reorder-cell,
+	.dataviews-view-table tbody > tr:not(.cortext-row-reorder-target) > td:first-child {
+		padding-inline-start: var(--cortext-row-drag-content-offset);
+	}
+}

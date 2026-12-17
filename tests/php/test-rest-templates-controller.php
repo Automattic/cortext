@@ -22,6 +22,7 @@ use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
 use WorDBless\BaseTestCase;
+use WorDBless\Posts as WorDBlessPosts;
 use WP_REST_Request;
 use WP_REST_Server;
 
@@ -51,6 +52,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_term_store();
+		add_filter( 'wordbless_wpdb_update', array( $this, 'update_post_columns_in_memory' ), 10, 4 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new TemplatesController() )->register();
@@ -908,52 +910,40 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertTrue( $response->get_data()[ TemplatePostType::IS_DEFAULT_REST_FIELD ] );
 	}
 
-	public function test_instantiate_records_when_the_user_last_used_the_template(): void {
-		$user_id     = $this->create_user( 'administrator' );
-		$other_id    = $this->create_user( 'administrator' );
-		$template_id = $this->create_template_as( $user_id, 'Project brief' );
-		$unused_id   = $this->create_template_as( $user_id, 'Decision record' );
+	public function test_reorder_saves_the_menu_order_and_keeps_the_edit_date(): void {
+		$user_id = $this->create_user( 'administrator' );
+		$first   = $this->create_template_as( $user_id, 'Project brief' );
+		$second  = $this->create_template_as( $user_id, 'Decision record' );
+		$this->set_modified( $first, '2020-01-01 00:00:00' );
 
-		$before = time();
-		$this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $second, $first ) ) );
 
-		$used = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) );
-		$this->assertGreaterThanOrEqual( $before, $used->get_data()[ TemplatePostType::LAST_USED_REST_FIELD ] );
-		$unused = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $unused_id, array( 'context' => 'edit' ) );
-		$this->assertNull( $unused->get_data()[ TemplatePostType::LAST_USED_REST_FIELD ] );
-
-		wp_set_current_user( $other_id );
-		$theirs = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) );
-		$this->assertNull( $theirs->get_data()[ TemplatePostType::LAST_USED_REST_FIELD ] );
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $second ) );
+		$this->assertSame( 1, (int) get_post_field( 'menu_order', $first ) );
+		$this->assertSame( '2020-01-01 00:00:00', get_post_field( 'post_modified', $first ) );
 	}
 
-	public function test_failed_instantiate_is_not_a_use(): void {
-		$user_id     = $this->create_user( 'administrator' );
-		$template_id = $this->create_template_as( $user_id, 'Project brief' );
+	public function test_reorder_refuses_what_isnt_a_template(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
 
-		$response = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate', array( 'parent' => 999999 ) );
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $collection_id ) ) );
 
-		$this->assertGreaterThanOrEqual( 400, $response->get_status() );
-		$this->assertSame( '', get_user_meta( $user_id, Templates::LAST_USED_META_KEY, true ) );
+		$this->assertSame( 404, $response->get_status() );
 	}
 
-	public function test_keeps_only_the_most_recent_uses(): void {
-		$user_id     = $this->create_user( 'administrator' );
-		$template_id = $this->create_template_as( $user_id, 'Project brief' );
-		// 50 older uses of other templates, the oldest at id 1000.
-		$old = array();
-		for ( $i = 0; $i < 50; $i++ ) {
-			$old[ 1000 + $i ] = 1000 + $i;
-		}
-		update_user_meta( $user_id, Templates::LAST_USED_META_KEY, $old );
+	public function test_reorder_needs_rights_to_edit_each_template(): void {
+		$admin_id = $this->create_user( 'administrator' );
+		$first    = $this->create_template_as( $admin_id, 'Project brief' );
+		$second   = $this->create_template_as( $admin_id, 'Decision record' );
+		wp_set_current_user( $this->create_user( 'author' ) );
 
-		$this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $second, $first ) ) );
 
-		$times = get_user_meta( $user_id, Templates::LAST_USED_META_KEY, true );
-		$this->assertCount( 50, $times );
-		$this->assertArrayHasKey( $template_id, $times );
-		$this->assertArrayNotHasKey( 1000, $times );
-		$this->assertArrayHasKey( 1001, $times );
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $first ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $second ) );
 	}
 
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {
@@ -1083,6 +1073,40 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
 		return $field_id;
+	}
+
+	/**
+	 * WorDBless keeps posts in memory and ignores `$wpdb->update` on the posts
+	 * table, so the templates' order, written straight to its column, is
+	 * applied to the stored post here. Core's own post saves stay as they are.
+	 *
+	 * @param int|false $result Rows changed.
+	 * @param string    $table  Table.
+	 * @param array     $data   Columns to write.
+	 * @param array     $where  Which row.
+	 * @return int|false Rows changed.
+	 */
+	public function update_post_columns_in_memory( $result, string $table, array $data, array $where ) {
+		global $wpdb;
+		$posts = WorDBlessPosts::init()->posts;
+		$id    = (int) ( $where['ID'] ?? 0 );
+		if ( $wpdb->posts !== $table || array( 'menu_order' ) !== array_keys( $data ) || ! isset( $posts[ $id ] ) ) {
+			return $result;
+		}
+		$posts[ $id ]->menu_order = (int) $data['menu_order'];
+		wp_cache_delete( $id, 'posts' );
+		return 1;
+	}
+
+	private function set_modified( int $id, string $date ): void {
+		$force = static function ( array $data ) use ( $date ): array {
+			$data['post_modified']     = $date;
+			$data['post_modified_gmt'] = $date;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $force, 1 );
+		wp_update_post( array( 'ID' => $id ) );
+		remove_filter( 'wp_insert_post_data', $force, 1 );
 	}
 
 	private function create_template_as( int $user_id, string $title ): int {

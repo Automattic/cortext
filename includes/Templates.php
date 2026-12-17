@@ -28,11 +28,6 @@ final class Templates {
 	public const KIND_PAGE = 'page';
 	public const KIND_ROW  = 'row';
 
-	// Each user's last use of each template, which orders the New menus.
-	// Keeps only the most recent entries.
-	public const LAST_USED_META_KEY = 'cortext_template_last_used';
-	private const LAST_USED_LIMIT   = 50;
-
 	private const TEMPLATE_HEADER_BLOCKS = array(
 		'core/post-title',
 		'cortext/document-cover',
@@ -197,6 +192,56 @@ final class Templates {
 	}
 
 	/**
+	 * Saves the order of the New menus: each template's `menu_order` becomes
+	 * its place in `$ids`. Moving a template isn't editing it, so its edit
+	 * date stays.
+	 *
+	 * @param int[] $ids Template ids in their new order.
+	 * @return array<int, int>|WP_Error Each template's place, by id.
+	 */
+	public function reorder( array $ids ) {
+		$ids   = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		$posts = array();
+		foreach ( $ids as $id ) {
+			$post = $this->get_template_post( $id );
+			if ( $post instanceof WP_Error ) {
+				return $post;
+			}
+			if ( ! current_user_can( 'edit_post', $id ) ) {
+				return new WP_Error(
+					'cortext_template_forbidden',
+					__( "You can't change the order of these templates.", 'cortext' ),
+					array( 'status' => 403 )
+				);
+			}
+			$posts[] = $post;
+		}
+
+		// Only the column changes: saving the whole post would move its edit
+		// date and could write back a title or content being saved meanwhile.
+		global $wpdb;
+		$order = array();
+		foreach ( $posts as $index => $post ) {
+			$order[ (int) $post->ID ] = $index;
+			if ( (int) $post->menu_order === $index ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$saved = $wpdb->update( $wpdb->posts, array( 'menu_order' => $index ), array( 'ID' => (int) $post->ID ) );
+			clean_post_cache( (int) $post->ID );
+			if ( false === $saved ) {
+				return new WP_Error(
+					'cortext_template_order_failed',
+					__( "Couldn't save the templates' order.", 'cortext' ),
+					array( 'status' => 500 )
+				);
+			}
+		}
+
+		return $order;
+	}
+
+	/**
 	 * Copies a template's title, content and defaults into a new template.
 	 * Defaults for properties the collection no longer has are left out.
 	 *
@@ -236,42 +281,11 @@ final class Templates {
 		}
 		$meta = $this->template_meta( $template );
 
-		$document = self::KIND_ROW === $meta['kind']
-			? $this->instantiate_row( $template, $meta, $args )
-			: $this->instantiate_page( $template, $args );
-		if ( ! is_wp_error( $document ) ) {
-			$this->record_use( $id );
+		if ( self::KIND_ROW === $meta['kind'] ) {
+			return $this->instantiate_row( $template, $meta, $args );
 		}
-		return $document;
-	}
 
-	/**
-	 * When the current user last created a document from a template.
-	 *
-	 * @param int $id Template id.
-	 * @return int|null Unix time, or null if they never used it.
-	 */
-	public static function last_used( int $id ): ?int {
-		return self::last_used_times( get_current_user_id() )[ $id ] ?? null;
-	}
-
-	/**
-	 * A user's last use of each template.
-	 *
-	 * @param int $user_id User whose uses to read.
-	 * @return array<int, int> Unix time by template id.
-	 */
-	private static function last_used_times( int $user_id ): array {
-		$raw = get_user_meta( $user_id, self::LAST_USED_META_KEY, true );
-		return is_array( $raw ) ? array_map( 'intval', $raw ) : array();
-	}
-
-	private function record_use( int $id ): void {
-		$user_id      = get_current_user_id();
-		$times        = self::last_used_times( $user_id );
-		$times[ $id ] = time();
-		arsort( $times );
-		update_user_meta( $user_id, self::LAST_USED_META_KEY, array_slice( $times, 0, self::LAST_USED_LIMIT, true ) );
+		return $this->instantiate_page( $template, $args );
 	}
 
 	public function format_template( WP_Post $template ): array {

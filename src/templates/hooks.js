@@ -5,6 +5,7 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import {
 	instantiateTemplate,
+	templatesQuery,
 	TEMPLATE_META_COLLECTION_ID,
 	TEMPLATE_META_FIELD_VALUES,
 	TEMPLATE_META_KIND,
@@ -18,17 +19,6 @@ import { traitLabel } from '../documents/traits';
 
 const EMPTY = [];
 
-// What menus, lists and counts read. The body stays out: opening a template
-// loads it in full.
-const LIST_FIELDS = [
-	'id',
-	'title',
-	'meta',
-	'modified_gmt',
-	'cortext_is_default',
-	'cortext_last_used',
-];
-
 function toTemplate( record ) {
 	const meta = record.meta ?? {};
 	return {
@@ -39,12 +29,13 @@ function toTemplate( record ) {
 		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
 		is_default: Boolean( record.cortext_is_default ),
 		modified: record.modified_gmt,
-		last_used: record.cortext_last_used ?? null,
+		menu_order: record.menu_order ?? 0,
 	};
 }
 
 /**
- * Templates of a kind and, for rows, of a collection, newest edit first.
+ * Templates of a kind and, for rows, of a collection. `menuTemplates` puts
+ * them in menu order.
  *
  * @param {Object}  options
  * @param {string}  options.kind         Template kind, page or row.
@@ -55,17 +46,7 @@ function toTemplate( record ) {
  */
 export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 	const query = useMemo(
-		// No `context` here: core-data already asks for `edit`, and leaving it
-		// out stores the list with the records the editor opens.
-		() => ( {
-			status: [ 'private', 'draft', 'publish' ],
-			per_page: -1,
-			orderby: 'modified',
-			order: 'desc',
-			_fields: LIST_FIELDS,
-			...( kind ? { cortext_kind: kind } : {} ),
-			...( collectionId ? { cortext_collection: collectionId } : {} ),
-		} ),
+		() => templatesQuery( kind, collectionId ),
 		[ kind, collectionId ]
 	);
 	const { records, hasResolved } = useEntityRecords(
