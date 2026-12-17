@@ -249,23 +249,43 @@ function useShownStep( tour, context ) {
 	return shown;
 }
 
-// A step that points at nothing: a card in the middle of the window, or a
-// screen of its own that covers the app.
-function CenteredStep( { takeFocus, fullscreen, onClose, children } ) {
+// A step that points at nothing: a card in the middle of the window.
+function CenteredStep( { takeFocus, onClose, children } ) {
 	const [ ref, dialogProps ] = useDialog( {
 		focusOnMount: takeFocus,
 		onClose,
 		__unstableOnClose: keepOpen,
 	} );
-	const iconUrl = fullscreen && getIconUrl();
 	return (
 		<div
 			ref={ ref }
-			className={
-				fullscreen
-					? 'cortext-tour__fullscreen'
-					: 'cortext-tour__centered'
-			}
+			className="cortext-tour__centered"
+			{ ...dialogLabels }
+			{ ...dialogProps }
+		>
+			{ children }
+		</div>
+	);
+}
+
+// A step that takes the place of what it points at, as a screen of its own.
+function CoverStep( { rect, takeFocus, onClose, children } ) {
+	const [ ref, dialogProps ] = useDialog( {
+		focusOnMount: takeFocus,
+		onClose,
+		__unstableOnClose: keepOpen,
+	} );
+	const iconUrl = getIconUrl();
+	return (
+		<div
+			ref={ ref }
+			className="cortext-tour__cover"
+			style={ {
+				left: rect.left,
+				top: rect.top,
+				width: rect.right - rect.left,
+				height: rect.bottom - rect.top,
+			} }
 			{ ...dialogLabels }
 			{ ...dialogProps }
 		>
@@ -337,10 +357,9 @@ function ShownStep( { step, anchor, onHide } ) {
 	// tour until the next screen.
 	useEffect( () => {
 		const onPointerDown = ( event ) => {
-			// A step that covers the app has nothing outside it to click.
 			if (
-				step.fullscreen ||
-				cardRef.current?.contains( event.target )
+				cardRef.current?.contains( event.target ) ||
+				event.target.closest?.( '.cortext-tour__cover' )
 			) {
 				return;
 			}
@@ -411,7 +430,7 @@ function ShownStep( { step, anchor, onHide } ) {
 				step={ step }
 				onNext={ onNext }
 				onBack={ previous ? () => reopen( previous.id ) : undefined }
-				onClose={ step.fullscreen ? undefined : onNext }
+				onClose={ step.cover ? undefined : onNext }
 				onSkip={ onSkip }
 			/>
 		</div>
@@ -419,13 +438,17 @@ function ShownStep( { step, anchor, onHide } ) {
 
 	if ( ! rect ) {
 		return (
-			<CenteredStep
-				takeFocus={ takeFocus }
-				fullscreen={ step.fullscreen }
-				onClose={ onNext }
-			>
+			<CenteredStep takeFocus={ takeFocus } onClose={ onNext }>
 				{ card }
 			</CenteredStep>
+		);
+	}
+
+	if ( step.cover ) {
+		return (
+			<CoverStep rect={ rect } takeFocus={ takeFocus } onClose={ onNext }>
+				{ card }
+			</CoverStep>
 		);
 	}
 
@@ -580,7 +603,7 @@ function PendingTour() {
 	return (
 		<div className="cortext-tour">
 			<TourSpotlight
-				stepId={ step?.fullscreen ? undefined : step?.id }
+				stepId={ step?.cover ? undefined : step?.id }
 				rect={ anchor?.rect }
 			/>
 			{ step && (

@@ -124,6 +124,13 @@ test.describe( 'Guided tour', () => {
 		const welcome = step( page, 'Welcome to Cortext' );
 		await expect( welcome ).toBeVisible();
 		await expect( welcome ).toContainText( 'First, make it yours' );
+
+		// It takes the document's place and leaves the sidebar in view.
+		const sidebar = await page.locator( '.cortext-sidebar' ).boundingBox();
+		const welcomeBox = await welcome.boundingBox();
+		expect( welcomeBox.x ).toBeGreaterThanOrEqual(
+			sidebar.x + sidebar.width - 1
+		);
 		await expect( welcome ).toBeFocused();
 		await expect(
 			welcome.getByRole( 'button', { name: 'Close this tip' } )

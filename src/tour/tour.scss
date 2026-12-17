@@ -48,9 +48,10 @@
 	animation: cortext-tour-fade 0.2s ease-out;
 }
 
-.cortext-tour__fullscreen {
+// Placed over what the step points at, so the rest of the app stays in view.
+.cortext-tour__cover {
 	position: fixed;
-	inset: 0;
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -68,11 +69,12 @@
 	}
 
 	> :last-child {
+		width: min(560px, 100%);
 		margin-bottom: auto;
 	}
 
 	.cortext-tour__card {
-		width: min(560px, calc(100vw - 48px));
+		width: 100%;
 		padding: 0;
 	}
 
@@ -284,7 +286,7 @@
 	}
 
 	.cortext-tour__centered,
-	.cortext-tour__fullscreen {
+	.cortext-tour__cover {
 		animation: none;
 	}
 }

@@ -26,16 +26,18 @@ function isLiveDocument( { screen, lifecycle, isCollection }, collection ) {
 // belongs (`when`), what it points at (`anchor`, a selector in the shell or
 // in the editor canvas; none centers the step) and which event finishes it
 // without pressing Next (`completeOn`). Intro steps run in order from the
-// first visit; the rest wait for their screen. A `fullscreen` step covers the
-// app, and `settings` adds controls worth picking before going further. The
+// first visit; the rest wait for their screen. A `cover` step takes the place
+// of what it points at, and `settings` adds controls worth picking before
+// going further. The
 // `last` step waits until every step that isn't `optional` is done: not
 // everyone opens Traits, Trash or Import.
 const STEPS = [
 	{
 		id: 'welcome',
 		intro: true,
-		fullscreen: true,
+		cover: true,
 		when: () => true,
+		anchor: [ { selector: '.cortext-shell__canvas' } ],
 		title: () => __( 'Welcome to Cortext', 'cortext' ),
 		body: () =>
 			hasSampleContent()
