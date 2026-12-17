@@ -32,7 +32,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_css_paints_the_default_palette_and_style_without_attributes(): void {
 		$css = Themes::css();
 
-		$this->assertStringContainsString( '}:root,:root[data-cortext-palette="cortext-light"]{--cortext-accent:#0b3d91;', $css );
+		$this->assertStringContainsString( '}:root,:root[data-cortext-palette="cortext-light"]{--cortext-accent:#0a5ad0;', $css );
 		$this->assertStringContainsString( ':root,:root[data-cortext-style="cortext"]{--cortext-font-body:', $css );
 	}
 
