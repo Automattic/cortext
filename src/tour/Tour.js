@@ -22,6 +22,7 @@ import { POST_TYPE } from '../components/page-queries';
 import { definesTrait } from '../documents/capabilities';
 import isEditableTarget from '../hooks/isEditableTarget';
 import { parseTarget } from '../router/entityRouteReducer';
+import { DOCUMENT_CREATED_EVENT } from '../hooks/productEvents';
 import { getIconUrl, isPublicWebAffordancesEnabled } from '../settings';
 import { resolveAnchor, sameRect } from './anchors';
 import STEPS from './steps';
@@ -104,6 +105,16 @@ function useTourContext() {
 		return () => window.clearTimeout( timer );
 	}, [ navigations ] );
 
+	// A document made in this page load is still blank, so steps that want
+	// something to show wait for the next visit.
+	const [ createdHere, setCreatedHere ] = useState( false );
+	useEffect( () => {
+		const onCreated = () => setCreatedHere( true );
+		window.addEventListener( DOCUMENT_CREATED_EVENT, onCreated );
+		return () =>
+			window.removeEventListener( DOCUMENT_CREATED_EVENT, onCreated );
+	}, [] );
+
 	// Trash and Archived show their documents too, at `trash/<id>`.
 	const lifecycle =
 		target.fromLifecycle ??
@@ -117,6 +128,7 @@ function useTourContext() {
 		isCollection,
 		navigations,
 		settled,
+		createdHere,
 	};
 }
 
@@ -318,7 +330,8 @@ function ShownStep( { step, anchor, onHide } ) {
 	}, [ step, takeFocus ] );
 
 	const previous = previousIntroStep( STEPS, tour, step );
-	const onNext = () => complete( step.id );
+	const onNext = () =>
+		[ step.id, ...( step.alsoCompletes ?? [] ) ].forEach( complete );
 	const onSkip = () => {
 		skip();
 		createNotice(
@@ -581,8 +594,14 @@ function TourSpotlight( { stepId, rect } ) {
 function PendingTour() {
 	const { tour } = useTour();
 	const [ hiddenAt, setHiddenAt ] = useState( null );
-	const { screen, lifecycle, isCollection, navigations, settled } =
-		useTourContext();
+	const {
+		screen,
+		lifecycle,
+		isCollection,
+		navigations,
+		settled,
+		createdHere,
+	} = useTourContext();
 	const context = useMemo(
 		() => ( {
 			screen,
@@ -590,9 +609,18 @@ function PendingTour() {
 			isCollection,
 			navigations,
 			settled,
+			createdHere,
 			hiddenAt,
 		} ),
-		[ screen, lifecycle, isCollection, navigations, settled, hiddenAt ]
+		[
+			screen,
+			lifecycle,
+			isCollection,
+			navigations,
+			settled,
+			createdHere,
+			hiddenAt,
+		]
 	);
 	const { step, anchor } = useShownStep( tour, context );
 	const hide = useMemo(

@@ -10,6 +10,7 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const INTRO = [ 'welcome' ];
 const CONTEXTUAL = [
+	'look',
 	'create-document',
 	'collection',
 	'properties',
@@ -208,7 +209,7 @@ test.describe( 'Guided tour', () => {
 		await openApp( page );
 		await saveTour( page, {
 			off: false,
-			done: [ 'welcome' ],
+			done: [ 'welcome', 'look' ],
 		} );
 		await openApp( page, String( seededPage.id ) );
 
@@ -321,7 +322,7 @@ test.describe( 'Guided tour', () => {
 
 	test( 'starts over from the command palette', async () => {
 		await openApp( page );
-		await saveTour( page, { off: true, done: [ 'welcome' ] } );
+		await saveTour( page, { off: true, done: [ 'welcome', 'look' ] } );
 		await openApp( page, String( seededPage.id ) );
 
 		const welcome = step( page, 'Welcome to Cortext' );
@@ -379,7 +380,7 @@ test.describe( 'Guided tour', () => {
 
 	test( 'gets out of the way when you click into the document', async () => {
 		await openApp( page );
-		await saveTour( page, { off: false, done: [ 'welcome' ] } );
+		await saveTour( page, { off: false, done: [ 'welcome', 'look' ] } );
 		await openApp( page, String( seededPage.id ) );
 
 		const create = step( page, 'Your first document' );

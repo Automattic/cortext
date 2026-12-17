@@ -3,10 +3,19 @@ import LookTiles from '../components/appearance/LookTiles';
 import UsageStatsToggle from '../components/UsageStatsToggle';
 import { canChangeUsageStats, getUsageStats } from '../settings';
 
-// Settings worth picking before the first look around. Usage statistics are
-// one choice for the whole site, so the welcome only asks while nobody has
-// made it.
+// A look and a mode, picked with the app in view behind them.
 export default function TourSettings() {
+	return (
+		<div className="cortext-tour__settings">
+			<ColorSchemeControl />
+			<LookTiles />
+		</div>
+	);
+}
+
+// The welcome adds usage statistics, one choice for the whole site, which it
+// only asks while nobody has made it.
+export function WelcomeSettings() {
 	return (
 		<div className="cortext-tour__settings">
 			<ColorSchemeControl />
