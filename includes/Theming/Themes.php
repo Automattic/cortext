@@ -1264,6 +1264,16 @@ final class Themes {
 		$danger   = $colors['danger'] ?? self::DANGER[ $dark ? 'dark' : 'light' ];
 
 		$mix = static fn ( int $percent ): string => Color::mix( $strong, $surface, $percent );
+		// A gray that carries text or a control's outline takes more of the
+		// ink until it reads as those must on the surface, 4.5:1 and 3:1,
+		// where the ink sits close to it, as in Rosé Pine light.
+		$readable = static function ( int $percent, float $minimum ) use ( $mix, $surface ): string {
+			while ( $percent < 100 && Color::contrast( $mix( $percent ), $surface ) < $minimum ) {
+				++$percent;
+			}
+			return $mix( $percent );
+		};
+		$outline  = $readable( 48, 3 );
 
 		return array(
 			'accent'                       => $colors['accent'],
@@ -1281,7 +1291,7 @@ final class Themes {
 			'chrome-border'                => $line,
 			// The outline of popovers and modals: the border color, or a
 			// lighter gray in dark schemes, where shadows hardly show.
-			'popover-border'               => $dark ? $mix( 48 ) : $line,
+			'popover-border'               => $dark ? $outline : $line,
 			'text'                         => $text,
 			'text-muted'                   => $muted,
 			'text-strong'                  => $strong,
@@ -1298,8 +1308,8 @@ final class Themes {
 			'gray-200'                     => $mix( 14 ),
 			'gray-300'                     => $mix( 15 ),
 			'gray-400'                     => $mix( 23 ),
-			'gray-600'                     => $mix( 48 ),
-			'gray-700'                     => $mix( 61 ),
+			'gray-600'                     => $outline,
+			'gray-700'                     => $readable( 61, 4.5 ),
 			'gray-800'                     => $mix( 92 ),
 			'surface-hover'                => $mix( 3 ),
 			'surface-open'                 => $mix( 5 ),

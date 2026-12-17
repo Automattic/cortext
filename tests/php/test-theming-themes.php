@@ -395,6 +395,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 			$pairs   = array(
 				'text'            => array( $tokens['text'], $tokens['canvas-surface'], 4.5 ),
 				'muted'           => array( $tokens['text-muted'], $tokens['canvas-surface'], 4.5 ),
+				// Grays the interface sets text and control outlines in.
+				'gray-700'        => array( $tokens['gray-700'], $tokens['canvas-surface'], 4.5 ),
+				'gray-600'        => array( $tokens['gray-600'], $tokens['canvas-surface'], 3.0 ),
 				'accent'          => array( $tokens['accent'], $tokens['canvas-surface'], 3.0 ),
 				'on-accent'       => array( $tokens['accent-contrast'], $tokens['accent'], 4.5 ),
 				'on-primary'      => array( $tokens['button-primary-text'], $tokens['button-primary-surface'], 4.5 ),
