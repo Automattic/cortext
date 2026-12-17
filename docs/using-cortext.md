@@ -14,7 +14,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
-**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A **view** saves a layout under a name, together with its visible properties, sort, and filters, so you can keep several and switch between them. A search is only for the moment and isn't saved.
+**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A table, grid or list can also group its documents by a property from the Group button in the view's toolbar: dates by day, week, month or year, and numbers by each value or in ranges. A **view** saves a layout under a name, together with its visible properties, grouping, sort, and filters, so you can keep several and switch between them. A search is only for the moment and isn't saved.
 
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
 
