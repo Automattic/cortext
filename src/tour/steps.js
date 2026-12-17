@@ -24,12 +24,10 @@ function isLiveDocument( { screen, lifecycle, isCollection }, collection ) {
 // The tour, in the order steps take priority. Each step says where it
 // belongs (`when`), what it points at (`anchor`, a selector in the shell or
 // in the editor canvas; none centers the step) and which event finishes it
-// without pressing Next (`completeOn`). Intro steps run in order from the
-// first visit; the rest wait for their screen. The `onboarding` step is the
-// first visit's setup, and `settings` adds controls worth picking before going
-// further. The
-// `last` step waits until every step that isn't `optional` is done: not
-// everyone opens Traits, Trash or Import.
+// without pressing Next (`completeOn`). The `onboarding` step is the first
+// visit's setup and comes first; the rest wait for their screen. The `last`
+// step waits until every step that isn't `optional` is done: not everyone
+// opens Traits, Trash or Import.
 const STEPS = [
 	{
 		id: 'welcome',

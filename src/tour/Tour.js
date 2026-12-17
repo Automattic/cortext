@@ -28,7 +28,7 @@ import STEPS from './steps';
 import Onboarding from './Onboarding';
 import TourCard, { TOUR_BODY_ID, TOUR_TITLE_ID } from './TourCard';
 import { useTour } from './TourContext';
-import { eligibleSteps, pickStep, previousIntroStep } from './tourState';
+import { eligibleSteps, pickStep } from './tourState';
 
 import './tour.scss';
 
@@ -270,7 +270,7 @@ function CenteredStep( { takeFocus, onClose, children } ) {
 }
 
 function ShownStep( { step, anchor, onHide } ) {
-	const { tour, complete, reopen, skip } = useTour();
+	const { complete, skip } = useTour();
 	const { createNotice } = useDispatch( noticesStore );
 	const cardRef = useRef( null );
 	const anchorRef = useRef( anchor );
@@ -289,7 +289,6 @@ function ShownStep( { step, anchor, onHide } ) {
 		}
 	}, [ step, takeFocus ] );
 
-	const previous = previousIntroStep( STEPS, tour, step );
 	const onNext = () => complete( step.id );
 	const onSkip = () => {
 		skip();
@@ -303,8 +302,7 @@ function ShownStep( { step, anchor, onHide } ) {
 		);
 	};
 
-	// With the keyboard on the step, the arrow keys move like Back and Next.
-	const previousId = previous?.id;
+	// With the keyboard on the step, the right arrow key moves on like Next.
 	useEffect( () => {
 		const onKeyDown = ( event ) => {
 			const dialog = cardRef.current?.closest( '[role="dialog"]' );
@@ -316,13 +314,11 @@ function ShownStep( { step, anchor, onHide } ) {
 			}
 			if ( event.key === 'ArrowRight' ) {
 				complete( step.id );
-			} else if ( event.key === 'ArrowLeft' && previousId ) {
-				reopen( previousId );
 			}
 		};
 		document.addEventListener( 'keydown', onKeyDown );
 		return () => document.removeEventListener( 'keydown', onKeyDown );
-	}, [ step, previousId, complete, reopen ] );
+	}, [ step, complete ] );
 
 	// Clicking what the step points at counts as having done it, and the next
 	// step can follow on the same screen. A click anywhere else hides the
@@ -398,7 +394,6 @@ function ShownStep( { step, anchor, onHide } ) {
 			<TourCard
 				step={ step }
 				onNext={ onNext }
-				onBack={ previous ? () => reopen( previous.id ) : undefined }
 				onClose={ onNext }
 				onSkip={ onSkip }
 			/>

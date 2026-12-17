@@ -17,9 +17,9 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
-use Cortext\CLI\SeedDummyCollections;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
+use Cortext\SampleContent;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
 use Cortext\Runtime\UsageStats;
@@ -113,7 +113,6 @@ final class Screen {
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
-		$tour  = ( new TourController() )->get_state( get_current_user_id() );
 		return array(
 			'adminUrl'      => admin_url(),
 			'capabilities'  => array(
@@ -122,9 +121,8 @@ final class Screen {
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
 			'menuSlug'      => self::MENU_SLUG,
-			// Only the tour reads it, so with the tour off it skips the query.
-			'sampleContent' => ! $tour['off'] && SeedDummyCollections::has_sample_content(),
-			'tour'          => $tour,
+			'sampleContent' => SampleContent::exists(),
+			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),
 			'usageStats'    => $usage->to_client_settings() + array(
 				'visitUrl'      => $usage->visit_url(),
 				'featuresToday' => $usage->features_counted_today(),

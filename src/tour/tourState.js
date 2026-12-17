@@ -58,26 +58,8 @@ export function eligibleSteps( steps, tour, context ) {
 	);
 }
 
-// The intro step to go back to: the closest earlier intro step that is done.
-export function previousIntroStep( steps, tour, step ) {
-	if ( ! step?.intro ) {
-		return null;
-	}
-	const earlier = steps.slice( 0, steps.indexOf( step ) ).reverse();
-	return (
-		earlier.find(
-			( candidate ) =>
-				candidate.intro && tour.done.includes( candidate.id )
-		) ?? null
-	);
-}
-
 export function completeStep( tour, id ) {
 	return tour.done.includes( id )
 		? tour
 		: { ...tour, done: [ ...tour.done, id ] };
-}
-
-export function reopenStep( tour, id ) {
-	return { ...tour, done: tour.done.filter( ( done ) => done !== id ) };
 }

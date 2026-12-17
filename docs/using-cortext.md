@@ -59,7 +59,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
 - **Appearance.** Open Appearance from Settings, or from the sun or moon at the bottom of the sidebar, to pick a look, light or dark, and the colors, interface and document style you like. Your choices follow you to any browser, and nobody else sees them.
-- **The tour.** New workspaces start with a short tour. Skip it, or run "Take the tour" from the command palette later. An empty workspace offers sample content to play with.
+- **The tour.** A first visit starts with a short setup to pick a look, then a few tips as you go. Leave the setup for later or skip the tips, and run "Take the tour" from the command palette to see them again. An empty workspace offers three ways to start: demo content, a Notion import or a blank document.
 
 ## Archive, Lock and Trash
 
@@ -98,7 +98,7 @@ Cortext can count how it gets used, as plain totals in WordPress.com's stats ser
 - **The WordPress plugin** shares nothing until a site administrator turns them on.
 - **WordPress Playground demos** never share them.
 
-Change it from the welcome step of the tour or from **Settings → Usage statistics**. Only administrators see the setting, and it covers the whole site. Defining `CORTEXT_USAGE_SHARING` as `true` or `false` in `wp-config.php` fixes the choice and hides the setting.
+Change it from the setup of a first visit, which asks until someone chooses, or from **Settings → Usage statistics**. Only administrators see the setting, and it covers the whole site. Defining `CORTEXT_USAGE_SHARING` as `true` or `false` in `wp-config.php` fixes the choice and hides the setting.
 
 These are all the counts, each split between the desktop app and the plugin where it says so:
 

@@ -99,6 +99,7 @@
 
 .cortext-onboarding__title {
 	margin: 0;
+	outline: none;
 	color: var(--cortext-text-strong);
 	font-size: 28px;
 	font-weight: 600;
@@ -225,10 +226,6 @@
 	}
 }
 
-.cortext-tour__settings-wrapper {
-	margin-top: 16px;
-}
-
 .cortext-tour__settings {
 	display: flex;
 	flex-direction: column;
@@ -252,11 +249,6 @@
 	justify-content: space-between;
 	gap: 12px;
 	margin-top: 16px;
-}
-
-.cortext-tour__nav {
-	display: flex;
-	gap: 8px;
 }
 
 .cortext-tour__card .cortext-tour__skip.components-button {

@@ -78,8 +78,15 @@ final class UsageStats {
 		if ( $this->is_locked() ) {
 			return (bool) constant( self::CONSTANT );
 		}
-		$stored = get_option( self::SHARING_OPTION );
-		return in_array( $stored, array( 'on', 'off' ), true ) ? 'on' === $stored : ( new Features() )->is_desktop();
+		return $this->has_saved_choice() ? 'on' === get_option( self::SHARING_OPTION ) : ( new Features() )->is_desktop();
+	}
+
+	/**
+	 * Whether someone saved a choice for the site, rather than it following
+	 * the default.
+	 */
+	private function has_saved_choice(): bool {
+		return in_array( get_option( self::SHARING_OPTION ), array( 'on', 'off' ), true );
 	}
 
 	/**
@@ -264,7 +271,7 @@ final class UsageStats {
 		return array(
 			'enabled' => $this->is_enabled(),
 			'locked'  => $this->is_locked(),
-			'decided' => in_array( get_option( self::SHARING_OPTION ), array( 'on', 'off' ), true ),
+			'decided' => $this->has_saved_choice(),
 		);
 	}
 }

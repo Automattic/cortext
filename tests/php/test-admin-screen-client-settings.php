@@ -10,8 +10,8 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Admin\Screen;
-use Cortext\CLI\SeedDummyCollections;
 use Cortext\PostType\Document;
+use Cortext\SampleContent;
 use Cortext\Runtime\Experiments;
 use WorDBless\BaseTestCase;
 
@@ -70,33 +70,30 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 		);
 	}
 
-	public function test_the_tour_learns_about_sample_pages_while_it_is_on(): void {
-		$user_id = $this->create_user( 'administrator' );
-		wp_set_current_user( $user_id );
-		$page_id = wp_insert_post(
+	public function test_the_app_learns_whether_sample_pages_are_left(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$own_page = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_title'  => 'My notes',
+				'post_status' => 'private',
+			)
+		);
+		$this->assertFalse( ( new Screen() )->client_settings()['sampleContent'] );
+
+		$sample_page = wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
 				'post_title'  => 'Welcome to Cortext',
 				'post_status' => 'private',
 			)
 		);
-		update_post_meta( $page_id, SeedDummyCollections::PAGE_CONTENT_VERSION_META, 'v1' );
-
+		update_post_meta( $sample_page, SampleContent::PAGE_META, 'v1' );
 		$this->assertTrue( ( new Screen() )->client_settings()['sampleContent'] );
 
-		update_user_meta(
-			$user_id,
-			'cortext_tour',
-			array(
-				'off'  => true,
-				'done' => array(),
-			)
-		);
+		wp_trash_post( $sample_page );
 		$this->assertFalse( ( new Screen() )->client_settings()['sampleContent'] );
-
-		wp_trash_post( $page_id );
-		delete_user_meta( $user_id, 'cortext_tour' );
-		$this->assertFalse( ( new Screen() )->client_settings()['sampleContent'] );
+		$this->assertGreaterThan( 0, $own_page );
 	}
 
 	private function create_user( string $role ): int {

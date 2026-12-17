@@ -41,10 +41,17 @@ it( 'goes from the look to usage statistics, and back', () => {
 	expect(
 		screen.getByRole( 'dialog', { name: 'Help make Cortext better' } )
 	).toBeVisible();
+	// The keyboard stays in the dialog, on the new step's title.
+	expect(
+		screen.getByRole( 'heading', { name: 'Help make Cortext better' } )
+	).toHaveFocus();
 	expect( screen.getByText( 'Share usage statistics' ) ).toBeVisible();
 
 	fireEvent.click( screen.getByRole( 'button', { name: 'Back' } ) );
 	expect( screen.getByText( 'Pick a look' ) ).toBeVisible();
+	expect(
+		screen.getByRole( 'heading', { name: 'Welcome to Cortext' } )
+	).toHaveFocus();
 
 	fireEvent.click( screen.getByRole( 'button', { name: 'Continue' } ) );
 	fireEvent.click( screen.getByRole( 'button', { name: 'Get started' } ) );

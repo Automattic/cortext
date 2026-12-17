@@ -3,7 +3,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalUseDialog as useDialog,
 } from '@wordpress/compose';
-import { useEffect, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import BrandMark from '../components/BrandMark';
@@ -69,6 +69,18 @@ export default function Onboarding( { onFinish } ) {
 	} );
 	const { id, title, body, Content, note } = pages[ index ];
 
+	// Each step redraws the page, buttons included, so the keyboard goes to
+	// the new title instead of falling out of the dialog.
+	const titleRef = useRef();
+	const firstStep = useRef( true );
+	useEffect( () => {
+		if ( firstStep.current ) {
+			firstStep.current = false;
+			return;
+		}
+		titleRef.current?.focus();
+	}, [ index ] );
+
 	// The app waits behind the setup: nothing there takes the keyboard, even
 	// when the editor loads after it opens.
 	useEffect( () => {
@@ -105,7 +117,12 @@ export default function Onboarding( { onFinish } ) {
 						) }
 					</p>
 				) }
-				<h1 id={ TITLE_ID } className="cortext-onboarding__title">
+				<h1
+					ref={ titleRef }
+					id={ TITLE_ID }
+					className="cortext-onboarding__title"
+					tabIndex={ -1 }
+				>
 					{ title }
 				</h1>
 				<p className="cortext-onboarding__body">{ body }</p>
