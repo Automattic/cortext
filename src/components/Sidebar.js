@@ -131,7 +131,7 @@ import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow from './sidebar/DocumentRow';
-import { getBrandMark, isWordPressAffordancesEnabled } from '../settings';
+import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
@@ -248,7 +248,6 @@ export default function Sidebar( {
 	const { isSelected: isRowSelected, selectRecord: onRowSelect } =
 		useDocumentSelection( { selectedId, selectedCollectionId } );
 	const adminUrl = window.cortextSettings?.adminUrl ?? '/wp-admin/';
-	const hasBrandMark = Boolean( getBrandMark() );
 	const wordpressAffordances = isWordPressAffordancesEnabled();
 	const commandPaletteShortcut = displayShortcut.primary( 'k' );
 	const brandLabel = __( 'Cortext', 'cortext' );
@@ -780,13 +779,7 @@ export default function Sidebar( {
 							className="cortext-sidebar__brand-mark"
 							aria-hidden="true"
 						>
-							{ hasBrandMark ? (
-								<BrandMark className="cortext-sidebar__brand-image" />
-							) : (
-								<span className="cortext-sidebar__brand-initial">
-									C
-								</span>
-							) }
+							<BrandMark className="cortext-sidebar__brand-image" />
 						</span>
 						<span className="cortext-sidebar__brand-text">
 							{ brandLabel }

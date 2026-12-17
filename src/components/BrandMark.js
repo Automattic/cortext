@@ -1,24 +1,27 @@
-import { getBrandMark } from '../settings';
+import { BRAND_MARK_FILL, BRAND_MARK_LINES } from './brandMarkPaths';
 
 import './BrandMark.scss';
 
 // The Cortext icon in the colors of the look on screen: the fill takes the
 // surface behind it and the lines take the accent.
 export default function BrandMark( { className } ) {
-	const mark = getBrandMark();
-	if ( ! mark ) {
-		return null;
-	}
 	return (
-		<span
+		<svg
 			className={ `cortext-brand-mark ${ className ?? '' }` }
-			style={ {
-				'--cortext-brand-mark-fill': `url(${ mark.fill })`,
-				'--cortext-brand-mark-lines': `url(${ mark.lines })`,
-			} }
+			viewBox="0 0 1024 1024"
+			aria-hidden="true"
+			focusable="false"
 		>
-			<span className="cortext-brand-mark__fill" />
-			<span className="cortext-brand-mark__lines" />
-		</span>
+			<g transform="translate(0 1024) scale(1 -1)">
+				<path
+					className="cortext-brand-mark__fill"
+					d={ BRAND_MARK_FILL }
+				/>
+				<path
+					className="cortext-brand-mark__lines"
+					d={ BRAND_MARK_LINES }
+				/>
+			</g>
+		</svg>
 	);
 }
