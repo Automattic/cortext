@@ -21,6 +21,7 @@ import PublicBoard from './board/PublicBoard';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
+import { withGroupBucketField } from '../utils/groupBuckets';
 
 const DEFAULT_PUBLIC_VIEW = {
 	type: 'table',
@@ -346,6 +347,12 @@ export function ReadOnlyDataView( {
 			} ),
 		[ reconciledView ]
 	);
+	// A view grouped by buckets, like dates by month, groups by a field of
+	// its own.
+	const viewFields = useMemo(
+		() => withGroupBucketField( fields, reconciledView.groupBy ),
+		[ fields, reconciledView.groupBy ]
+	);
 	const { data: dataFiltered, paginationInfo } = useMemo(
 		() =>
 			isServerPaginated
@@ -353,9 +360,15 @@ export function ReadOnlyDataView( {
 				: filterSortAndPaginateWithGroups(
 						data,
 						{ ...dataViewsView, sort: null },
-						fields
+						viewFields
 				  ),
-		[ isServerPaginated, data, serverPaginationInfo, dataViewsView, fields ]
+		[
+			isServerPaginated,
+			data,
+			serverPaginationInfo,
+			dataViewsView,
+			viewFields,
+		]
 	);
 
 	// A board whose grouping property is gone shows its cards as the grid
@@ -380,7 +393,7 @@ export function ReadOnlyDataView( {
 	return (
 		<DataViews
 			data={ dataFiltered }
-			fields={ fields }
+			fields={ viewFields }
 			view={ dataViewsView }
 			onChangeView={ onChangeView }
 			paginationInfo={ paginationInfo }

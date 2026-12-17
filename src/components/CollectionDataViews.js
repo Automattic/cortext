@@ -145,6 +145,10 @@ import {
 	isCollectionTrulyEmpty,
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
+import {
+	GROUP_BUCKET_PREFIX,
+	withGroupBucketField,
+} from '../utils/groupBuckets';
 
 // A board has no pages, so its view options leave out the page size.
 const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
@@ -227,9 +231,16 @@ export default function CollectionDataViews( {
 	// stay untouched.
 	const knownFieldIdsRef = useRef( null );
 
+	// A view grouped by buckets, like dates by month, groups by a field of
+	// its own, sortable here so rows sorted on the client keep its groups
+	// in order, and not in DataViews' sort menu.
 	const availableFields = useMemo(
-		() => collectionViewFields( fields ),
-		[ fields ]
+		() =>
+			withGroupBucketField(
+				collectionViewFields( fields ),
+				view?.groupBy
+			),
+		[ fields, view?.groupBy ]
 	);
 	const dataViewsView = useMemo(
 		() => adaptViewForDataViews( view ),
@@ -324,6 +335,9 @@ export default function CollectionDataViews( {
 			availableFields.map( ( field ) => ( {
 				...field,
 				icon: dataViewFieldIcon( field ),
+				...( field.id.startsWith( GROUP_BUCKET_PREFIX )
+					? { enableSorting: false }
+					: {} ),
 			} ) ),
 		[ availableFields ]
 	);
