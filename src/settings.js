@@ -55,8 +55,10 @@ export function hasSampleContent() {
 	return getSettings()?.sampleContent === true;
 }
 
-export function getIconUrl() {
-	return getSettings()?.iconUrl ?? '';
+// The Cortext icon as two masks, its fill and its lines.
+export function getBrandMark() {
+	const mark = getSettings()?.brandMark;
+	return mark?.fill && mark?.lines ? mark : null;
 }
 
 export function getUsageStats() {

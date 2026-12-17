@@ -36,6 +36,12 @@ final class Screen {
 	private const SCRIPT_HANDLE = 'cortext-shell';
 	private const BODY_CLASS    = 'cortext-fullscreen';
 	private const ICON_PATH     = 'assets/brand/icon-light.png';
+	// The icon's fill and lines as masks, so the app paints them in its own
+	// colors.
+	private const MARK_PATHS = array(
+		'fill'  => 'assets/brand/mark-fill.png',
+		'lines' => 'assets/brand/mark-lines.png',
+	);
 
 	// What the sidebar tree asks for (preload_paths()).
 	private const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
@@ -109,7 +115,7 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,brandMark:array{fill:string,lines:string},menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
@@ -121,7 +127,10 @@ final class Screen {
 			),
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
-			'iconUrl'       => $this->icon_url(),
+			'brandMark'     => array_map(
+				static fn ( string $path ): string => CORTEXT_URL . $path,
+				self::MARK_PATHS
+			),
 			'menuSlug'      => self::MENU_SLUG,
 			// Only the tour reads it, so with the tour off it skips the query.
 			'sampleContent' => ! $tour['off'] && SeedDummyCollections::has_sample_content(),

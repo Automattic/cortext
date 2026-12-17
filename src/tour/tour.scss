@@ -50,6 +50,8 @@
 
 // Placed over what the step points at, so the rest of the app stays in view.
 .cortext-tour__cover {
+	--cortext-brand-mark-surface: var(--cortext-shell-surface);
+
 	position: fixed;
 	box-sizing: border-box;
 	display: flex;

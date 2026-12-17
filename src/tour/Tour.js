@@ -23,7 +23,8 @@ import { definesTrait } from '../documents/capabilities';
 import isEditableTarget from '../hooks/isEditableTarget';
 import { parseTarget } from '../router/entityRouteReducer';
 import { DOCUMENT_CREATED_EVENT } from '../hooks/productEvents';
-import { getIconUrl, isPublicWebAffordancesEnabled } from '../settings';
+import BrandMark from '../components/BrandMark';
+import { isPublicWebAffordancesEnabled } from '../settings';
 import { resolveAnchor, sameRect } from './anchors';
 import STEPS from './steps';
 import TourCard, { TOUR_BODY_ID, TOUR_TITLE_ID } from './TourCard';
@@ -287,7 +288,6 @@ function CoverStep( { rect, takeFocus, onClose, children } ) {
 		onClose,
 		__unstableOnClose: keepOpen,
 	} );
-	const iconUrl = getIconUrl();
 	return (
 		<div
 			ref={ ref }
@@ -301,9 +301,7 @@ function CoverStep( { rect, takeFocus, onClose, children } ) {
 			{ ...dialogLabels }
 			{ ...dialogProps }
 		>
-			{ iconUrl && (
-				<img className="cortext-tour__logo" src={ iconUrl } alt="" />
-			) }
+			<BrandMark className="cortext-tour__logo" />
 			{ children }
 		</div>
 	);

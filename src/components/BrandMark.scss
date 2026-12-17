@@ -1,0 +1,25 @@
+.cortext-brand-mark {
+	position: relative;
+	display: block;
+}
+
+.cortext-brand-mark__fill,
+.cortext-brand-mark__lines {
+	position: absolute;
+	inset: 0;
+	mask-position: center;
+	mask-repeat: no-repeat;
+	mask-size: contain;
+}
+
+// The fill matches what the mark sits on; set `--cortext-brand-mark-surface`
+// where that isn't the sidebar.
+.cortext-brand-mark__fill {
+	background: var(--cortext-brand-mark-surface, var(--cortext-sidebar-surface));
+	mask-image: var(--cortext-brand-mark-fill);
+}
+
+.cortext-brand-mark__lines {
+	background: var(--cortext-accent);
+	mask-image: var(--cortext-brand-mark-lines);
+}
