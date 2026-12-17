@@ -10,7 +10,15 @@ import {
 	__unstableMotion as motion,
 	Button,
 } from '@wordpress/components';
-import { closeSmall, cog, pencil, plus, seen, unseen } from '@wordpress/icons';
+import {
+	backup,
+	closeSmall,
+	cog,
+	pencil,
+	plus,
+	seen,
+	unseen,
+} from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -62,7 +70,6 @@ import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
-import DocumentEditedInfo from './DocumentEditedInfo';
 import DocumentInspectorSidebar, {
 	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
@@ -70,6 +77,10 @@ import DocumentInspectorSidebar, {
 	getActiveInspectorArea,
 	isInspectorArea,
 } from './DocumentInspectorSidebar';
+import { REVISION_HISTORY_PANEL } from './editorPanelConstants';
+import RevisionsHeader from './RevisionsHeader';
+import { useRevisionControls } from '../hooks/useRevisions';
+import { unlock } from '../lock-unlock';
 import {
 	makeRowDocumentContext,
 	rememberRowDocumentContext,
@@ -115,6 +126,7 @@ function DocumentActions( {
 	canInsertBlocks = true,
 	isActive,
 	postId,
+	postType,
 	topBarActions,
 	hasProperties,
 	arePropertiesVisible,
@@ -124,13 +136,19 @@ function DocumentActions( {
 } ) {
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
-	const isInspectorOpen = useSelect(
-		( select ) => isInspectorArea( getActiveInspectorArea( select ) ),
+	const activeArea = useSelect(
+		( select ) => getActiveInspectorArea( select ),
 		[]
 	);
-	// Pages and rows both open the document tab first: page metadata for pages,
-	// row properties for rows. Block details stay in the second tab.
-	const defaultInspector = DOCUMENT_INSPECTOR;
+	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	// Templates have no history.
+	const isHistoryLeftOpen =
+		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
+	useEffect( () => {
+		if ( isHistoryLeftOpen ) {
+			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+		}
+	}, [ enableComplementaryArea, isHistoryLeftOpen ] );
 
 	// Canvas stays mounted across route changes (preservePaint keeps the
 	// editor iframe warm). Suppress the Fill when this page isn't the active
@@ -140,16 +158,32 @@ function DocumentActions( {
 		return null;
 	}
 
+	if ( isRevisionsMode ) {
+		return (
+			<TopBarActionsFill>
+				<RevisionsHeader
+					isReadOnly={ disabled }
+					postId={ postId }
+					postType={ postType }
+				/>
+			</TopBarActionsFill>
+		);
+	}
+
+	// Pages and rows both open the document tab first: page metadata for pages,
+	// row properties for rows. Block details stay in the second tab.
+	const defaultInspector = DOCUMENT_INSPECTOR;
+	const isInspectorOpen = isInspectorArea( activeArea );
+	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
+
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
-				{ ! isTemplate && (
-					<DocumentEditedInfo postId={ postId } size="compact" />
-				) }
 				{ /* Adding blocks, publishing, and the properties layout don't
-				apply to a trashed or archived document, so only Settings stays.
-				A locked document keeps Publish to show whether it's public, but
-				can't take new blocks or a new properties layout. */ }
+				apply to a trashed or archived document, so only History and
+				the details button stay. A locked document keeps Publish to
+				show whether it's public, but can't take new blocks or a new
+				properties layout. */ }
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
 					<InserterToggle disabled={ disabled } />
 				) : null }
@@ -195,6 +229,24 @@ function DocumentActions( {
 						) }
 					</>
 				) : null }
+				{ /* Templates have no history. */ }
+				{ ! isTemplate && (
+					<Button
+						className="cortext-document-actions__history"
+						icon={ backup }
+						size="compact"
+						label={ __( 'History', 'cortext' ) }
+						isPressed={ isHistoryOpen }
+						onClick={ () =>
+							isHistoryOpen
+								? disableComplementaryArea( INSPECTOR_SCOPE )
+								: enableComplementaryArea(
+										INSPECTOR_SCOPE,
+										REVISION_HISTORY_PANEL
+								  )
+						}
+					/>
+				) }
 				<Button
 					className="cortext-document-actions__settings"
 					icon={ cog }
@@ -462,7 +514,10 @@ export function CanvasEditor( {
 	const isCanvasLocked =
 		isFrozen && isCollection ? isFrozenEditorBusy : isReadOnly;
 	const areActionsLocked = isFrozen ? isFrozenEditorBusy : isReadOnly;
-	const { resetPost, setIsInserterOpened } = useDispatch( editorStore );
+	const editorDispatch = useDispatch( editorStore );
+	const { resetPost, setIsInserterOpened } = editorDispatch;
+	const { setCurrentRevisionId } = unlock( editorDispatch );
+	const setCurrentRevisionIdRef = useRef( setCurrentRevisionId );
 	const discard = useCallback( () => resetPost(), [ resetPost ] );
 	const lastNotifiedBacklinkSaveRef = useRef( null );
 
@@ -476,6 +531,14 @@ export function CanvasEditor( {
 		} );
 		return () => onApi?.( null );
 	}, [ discard, editorPostType, flushNow, onApi, post.id ] );
+
+	useEffect( () => {
+		setCurrentRevisionIdRef.current = setCurrentRevisionId;
+	}, [ setCurrentRevisionId ] );
+
+	useEffect( () => {
+		setCurrentRevisionIdRef.current?.( null );
+	}, [ post.id ] );
 
 	useEffect( () => {
 		if (
@@ -617,6 +680,7 @@ export function CanvasEditor( {
 				canInsertBlocks={ ! isCollection }
 				isActive={ isActive }
 				postId={ post.id }
+				postType={ post.type ?? postType }
 				topBarActions={ topBarActions }
 				hasProperties={ hasProperties }
 				arePropertiesVisible={ arePropertiesVisible }

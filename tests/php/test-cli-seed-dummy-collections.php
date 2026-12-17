@@ -1056,6 +1056,57 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertFalse( DocumentFreeze::is_frozen( $note ) );
 	}
 
+	public function test_seed_history_examples_give_a_task_earlier_versions_once(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Effort' => 'number',
+				'Notes'  => 'text',
+			),
+			array( 'Connect catalog records' )
+		);
+		$task  = $this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Connect catalog records' );
+		$notes = 'Keep books, albums, projects, and people linked in a way someone can follow.';
+		$keys  = array(
+			'status' => 'field-' . $this->field_id_by_title( $tasks_id, 'Status' ),
+			'effort' => 'field-' . $this->field_id_by_title( $tasks_id, 'Effort' ),
+			'notes'  => 'field-' . $this->field_id_by_title( $tasks_id, 'Notes' ),
+		);
+		update_post_meta( $task, $keys['status'], 'Doing' );
+		update_post_meta( $task, $keys['effort'], 8 );
+		update_post_meta( $task, $keys['notes'], $notes );
+		wp_update_post(
+			array(
+				'ID'           => $task,
+				'post_content' => "<!-- wp:paragraph --><p>$notes</p><!-- /wp:paragraph -->",
+			)
+		);
+		$before = count( wp_get_post_revisions( $task ) );
+
+		$this->invoke_seeder_method( 'seed_history_examples', array( 'tasks' => $tasks_id ) );
+
+		$revisions = wp_get_post_revisions( $task );
+		$this->assertCount( $before + 3, $revisions );
+		$first = array_values(
+			array_filter(
+				$revisions,
+				static fn( $revision ) => str_contains( $revision->post_content, 'authors and artists' )
+			)
+		);
+		$this->assertCount( 1, $first );
+		// An earlier version keeps the values it had. Its date moves back with
+		// a direct query, which WorDBless has no database to run.
+		$this->assertSame( 'Todo', get_post_meta( $first[0]->ID, $keys['status'], true ) );
+		// The task itself ends as it was.
+		$this->assertSame( 'Doing', get_post_meta( $task, $keys['status'], true ) );
+		$this->assertSame( $notes, get_post_meta( $task, $keys['notes'], true ) );
+		$this->assertStringContainsString( $notes, get_post_field( 'post_content', $task ) );
+
+		$this->invoke_seeder_method( 'seed_history_examples', array( 'tasks' => $tasks_id ) );
+		$this->assertCount( $before + 3, wp_get_post_revisions( $task ) );
+	}
+
 	public function test_seed_field_defaults_leaves_a_removed_default_alone(): void {
 		$tasks_id = $this->seed_fixture_collection(
 			'tasks',

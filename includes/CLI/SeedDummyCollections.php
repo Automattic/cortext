@@ -15,6 +15,7 @@ use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Editor\PropertyBindings;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
@@ -54,6 +55,7 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
+	private const SEEDED_HISTORY_META       = '_cortext_seeded_history';
 	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
@@ -278,6 +280,7 @@ final class SeedDummyCollections {
 		$this->seed_page_traits( $collection_ids );
 		$this->seed_row_subpages();
 		$this->seed_lifecycle_examples();
+		$this->seed_history_examples( $collection_ids );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
 
@@ -4462,7 +4465,7 @@ final class SeedDummyCollections {
 									)
 								),
 								sprintf(
-									'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+									"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
 									sprintf(
 										esc_html( 'Any other link becomes a chip with the page title and the site icon, like %s. Those never count as backlinks.' ),
 										$this->link_mention_anchor(
@@ -4854,7 +4857,7 @@ final class SeedDummyCollections {
 			$child_id = $this->seed_page_tree( $child, (int) $page_id );
 			if ( $links_children ) {
 				$child_links .= sprintf(
-					'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+					"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
 					$this->mention_anchor( $child_id, (string) $child['title'] )
 				);
 			}
@@ -5425,20 +5428,31 @@ final class SeedDummyCollections {
 		);
 	}
 
+	/**
+	 * Escapes text the way the editor saves it: `&`, `<` and `>` only, so a
+	 * seeded block reads as unchanged after its first save in the editor.
+	 *
+	 * @param string $text Plain text.
+	 */
+	private function block_text( string $text ): string {
+		return str_replace( array( '&#039;', '&quot;' ), array( "'", '"' ), esc_html( $text ) );
+	}
+
 	private function heading( string $text, int $level = 2 ): string {
 		$level = max( 1, min( 6, $level ) );
 
 		return sprintf(
-			'<!-- wp:heading {"level":%1$d} --><h%1$d class="wp-block-heading">%2$s</h%1$d><!-- /wp:heading -->',
+			"<!-- wp:heading%1\$s -->\n<h%2\$d class=\"wp-block-heading\">%3\$s</h%2\$d>\n<!-- /wp:heading -->",
+			2 === $level ? '' : sprintf( ' {"level":%d}', $level ),
 			$level,
-			esc_html( $text )
+			$this->block_text( $text )
 		);
 	}
 
 	private function paragraph( string $text ): string {
 		return sprintf(
-			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
-			esc_html( $text )
+			"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
+			$this->block_text( $text )
 		);
 	}
 
@@ -5451,17 +5465,20 @@ final class SeedDummyCollections {
 	private function list_block( array $items, bool $ordered = false ): string {
 		$tag      = $ordered ? 'ol' : 'ul';
 		$attrs    = $ordered ? ' {"ordered":true}' : '';
-		$children = '';
+		$children = array();
 
 		foreach ( $items as $item ) {
-			$children .= sprintf( '<li>%s</li>', esc_html( $item ) );
+			$children[] = sprintf(
+				"<!-- wp:list-item -->\n<li>%s</li>\n<!-- /wp:list-item -->",
+				$this->block_text( $item )
+			);
 		}
 
 		return sprintf(
-			'<!-- wp:list%1$s --><%2$s class="wp-block-list">%3$s</%2$s><!-- /wp:list -->',
+			"<!-- wp:list%1\$s -->\n<%2\$s class=\"wp-block-list\">%3\$s</%2\$s>\n<!-- /wp:list -->",
 			$attrs,
 			$tag,
-			$children
+			implode( "\n\n", $children )
 		);
 	}
 
@@ -5472,23 +5489,23 @@ final class SeedDummyCollections {
 	 * @param array<string,bool> $items Whether each item is ticked, keyed by its text.
 	 */
 	private function to_do_list( array $items ): string {
-		$children = '';
+		$children = array();
 
 		foreach ( $items as $text => $checked ) {
-			$children .= sprintf(
-				'<!-- wp:list-item {"checked":%1$s} --><li>%2$s</li><!-- /wp:list-item -->',
+			$children[] = sprintf(
+				"<!-- wp:list-item {\"checked\":%1\$s} -->\n<li>%2\$s</li>\n<!-- /wp:list-item -->",
 				$checked ? 'true' : 'false',
-				esc_html( (string) $text )
+				$this->block_text( (string) $text )
 			);
 		}
 
-		return '<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' . $children . '</ul><!-- /wp:list -->';
+		return "<!-- wp:list {\"toDo\":true} -->\n<ul class=\"wp-block-list\">" . implode( "\n\n", $children ) . "</ul>\n<!-- /wp:list -->";
 	}
 
 	private function quote_block( string $text ): string {
 		return sprintf(
-			'<!-- wp:quote --><blockquote class="wp-block-quote"><p>%s</p></blockquote><!-- /wp:quote -->',
-			esc_html( $text )
+			"<!-- wp:quote -->\n<blockquote class=\"wp-block-quote\"><!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph --></blockquote>\n<!-- /wp:quote -->",
+			$this->block_text( $text )
 		);
 	}
 
@@ -5596,8 +5613,8 @@ final class SeedDummyCollections {
 		}
 
 		return sprintf(
-			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
-			vsprintf( esc_html( $text ), $mentions )
+			"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
+			vsprintf( $this->block_text( $text ), $mentions )
 		);
 	}
 
@@ -5621,8 +5638,8 @@ final class SeedDummyCollections {
 			: 'the team';
 
 		return sprintf(
-			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
-			sprintf( esc_html( $text ), $mention )
+			"<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->",
+			sprintf( $this->block_text( $text ), $mention )
 		);
 	}
 
@@ -6690,6 +6707,96 @@ final class SeedDummyCollections {
 			update_post_meta( $note_id, self::SEEDED_ONCE_META, '1' );
 			$this->log( "Locked 'How we write UI copy'." );
 		}
+	}
+
+	/**
+	 * Gives one task a few earlier versions, so History has something to show:
+	 * its status, effort, notes and text change over the past days.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_history_examples( array $collection_ids ): void {
+		$title   = 'Connect catalog records';
+		$task_id = $this->entry_id_by_title( 'tasks', $title );
+		if ( $task_id < 1 || get_post_meta( $task_id, self::SEEDED_HISTORY_META, true ) ) {
+			return;
+		}
+		$fields = $this->attached_fields_by_title( (int) ( $collection_ids['tasks'] ?? 0 ) );
+		if ( ! isset( $fields['Status'], $fields['Effort'], $fields['Notes'] ) ) {
+			return;
+		}
+
+		// Versions keep the property values WordPress knows to save with them,
+		// and fields made earlier in this run aren't registered yet.
+		( new Document() )->register_field_meta();
+
+		$keys     = array(
+			'status' => 'field-' . $fields['Status'],
+			'effort' => 'field-' . $fields['Effort'],
+			'notes'  => 'field-' . $fields['Notes'],
+		);
+		$content  = (string) get_post_field( 'post_content', $task_id );
+		$current  = array(
+			'status'  => get_post_meta( $task_id, $keys['status'], true ),
+			'effort'  => get_post_meta( $task_id, $keys['effort'], true ),
+			'notes'   => (string) get_post_meta( $task_id, $keys['notes'], true ),
+			'content' => $content,
+			'days'    => 0,
+		);
+		$earlier  = static fn( string $notes, string $status, int $effort, int $days ): array => array(
+			'status'  => $status,
+			'effort'  => $effort,
+			'notes'   => $notes,
+			'content' => str_replace( $current['notes'], $notes, $content ),
+			'days'    => $days,
+		);
+		$versions = array(
+			$earlier( 'Link books and albums to their authors and artists.', 'Todo', 3, 5 ),
+			$earlier( 'Link books, albums, and projects to the people behind them.', 'Doing', 5, 2 ),
+			$current,
+		);
+
+		global $wpdb;
+		$known = wp_get_post_revisions( $task_id, array( 'fields' => 'ids' ) );
+		foreach ( $versions as $version ) {
+			foreach ( $keys as $name => $key ) {
+				update_post_meta( $task_id, $key, $version[ $name ] );
+			}
+			RevisionThrottle::with_bypass(
+				static fn() => wp_update_post(
+					wp_slash(
+						array(
+							'ID'           => $task_id,
+							'post_content' => $version['content'],
+						)
+					)
+				)
+			);
+			// The version this save added, found by its ID rather than by date
+			// order, which ties for versions saved in the same second.
+			$ids    = wp_get_post_revisions( $task_id, array( 'fields' => 'ids' ) );
+			$added  = array_diff( $ids, $known );
+			$known  = $ids;
+			$latest = $added ? max( $added ) : 0;
+			if ( $latest && $version['days'] > 0 ) {
+				$date = gmdate( 'Y-m-d H:i:s', time() - $version['days'] * DAY_IN_SECONDS );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Backdates a seeded revision; no API sets a revision's date.
+				$wpdb->update(
+					$wpdb->posts,
+					array(
+						'post_date'         => get_date_from_gmt( $date ),
+						'post_date_gmt'     => $date,
+						'post_modified'     => get_date_from_gmt( $date ),
+						'post_modified_gmt' => $date,
+					),
+					array( 'ID' => $latest )
+				);
+				clean_post_cache( $latest );
+			}
+		}
+
+		update_post_meta( $task_id, self::SEEDED_HISTORY_META, '1' );
+		$this->log( "Gave '{$title}' a few earlier versions." );
 	}
 
 	/**

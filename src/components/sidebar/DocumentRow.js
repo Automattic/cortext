@@ -8,6 +8,7 @@ import {
 } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import {
+	backup,
 	box as archiveIcon,
 	chevronRight,
 	copy,
@@ -23,11 +24,17 @@ import {
 	trash as trashIcon,
 	unlock,
 } from '@wordpress/icons';
+import { useDispatch } from '@wordpress/data';
+import { store as interfaceStore } from '@wordpress/interface';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
+import {
+	INSPECTOR_SCOPE,
+	REVISION_HISTORY_PANEL,
+} from '../editorPanelConstants';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
 
@@ -104,6 +111,7 @@ export default function DocumentRow( {
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
+	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	// The sidebar doesn't list what's under a row, so it adds nothing there.
 	const canAddInside = features.hierarchy && features.canCreateChild;
 
@@ -544,6 +552,19 @@ export default function DocumentRow( {
 										} }
 									>
 										{ __( 'Duplicate', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon={ backup }
+										onClick={ () => {
+											onSelect( record );
+											enableComplementaryArea(
+												INSPECTOR_SCOPE,
+												REVISION_HISTORY_PANEL
+											);
+											onClose();
+										} }
+									>
+										{ __( 'History', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
 										icon={ archiveIcon }

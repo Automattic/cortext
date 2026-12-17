@@ -1,7 +1,6 @@
 import { useSelect } from '@wordpress/data';
 
-// The interface scope the document inspector lives in.
-export const INSPECTOR_SCOPE = 'cortext';
+import { INSPECTOR_SCOPE } from '../components/editorPanelConstants';
 
 /**
  * Whether the document inspector shows once the editor mounts: it opens by
