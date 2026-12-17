@@ -216,6 +216,7 @@ export default function DataViewNewRowButton( {
 	);
 	const optionsMenu = (
 		<Dropdown
+			contentClassName="cortext-new-row-menu"
 			popoverProps={ {
 				placement: isToolbar ? 'bottom-end' : 'bottom-start',
 			} }
