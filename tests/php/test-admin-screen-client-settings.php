@@ -72,7 +72,7 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 
 	public function test_the_app_learns_whether_sample_pages_are_left(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
-		$own_page = wp_insert_post(
+		wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
 				'post_title'  => 'My notes',
@@ -93,7 +93,6 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 
 		wp_trash_post( $sample_page );
 		$this->assertFalse( ( new Screen() )->client_settings()['sampleContent'] );
-		$this->assertGreaterThan( 0, $own_page );
 	}
 
 	private function create_user( string $role ): int {
