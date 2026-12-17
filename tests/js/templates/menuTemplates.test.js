@@ -30,18 +30,9 @@ describe( 'menuTemplates', () => {
 		expect( hasMore ).toBe( true );
 	} );
 
-	it( 'puts the newest edit first among templates nobody placed', () => {
+	it( 'puts the newest template first among equal places, whatever was edited', () => {
 		const { shown } = menuTemplates( [
-			template( 1, { modified: '2026-12-01T10:00:00' } ),
-			template( 2, { modified: '2026-12-03T10:00:00' } ),
-		] );
-
-		expect( shown.map( ( { id } ) => id ) ).toEqual( [ 2, 1 ] );
-	} );
-
-	it( 'puts the newest template first when edits tie', () => {
-		const { shown } = menuTemplates( [
-			template( 1, { modified: '2026-12-01T10:00:00' } ),
+			template( 1, { modified: '2026-12-03T10:00:00' } ),
 			template( 2, { modified: '2026-12-01T10:00:00' } ),
 		] );
 

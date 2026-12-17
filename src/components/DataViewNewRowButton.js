@@ -5,9 +5,11 @@ import {
 	MenuItem,
 	Notice,
 } from '@wordpress/components';
+import { useDispatch } from '@wordpress/data';
 import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
+import { store as noticesStore } from '@wordpress/notices';
 
 import {
 	instantiateTemplate,
@@ -66,7 +68,21 @@ export default function DataViewNewRowButton( {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
-	const [ error, setError ] = useState( null );
+	const isToolbar = presentation === 'toolbar';
+	// In the view bar a notice would land among the view controls, so errors
+	// show as a snackbar there.
+	const [ notice, setNotice ] = useState( null );
+	const { createErrorNotice } = useDispatch( noticesStore );
+	const setError = useCallback(
+		( message ) => {
+			if ( isToolbar && message ) {
+				createErrorNotice( message, { type: 'snackbar' } );
+				return;
+			}
+			setNotice( message );
+		},
+		[ isToolbar, createErrorNotice ]
+	);
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
 		collectionId,
@@ -144,6 +160,7 @@ export default function DataViewNewRowButton( {
 			presetMeta,
 			onCreated,
 			createRowDocument,
+			setError,
 		]
 	);
 
@@ -162,11 +179,10 @@ export default function DataViewNewRowButton( {
 		} finally {
 			setIsCreatingTemplate( false );
 		}
-	}, [ collectionId, createTemplate ] );
+	}, [ collectionId, createTemplate, setError ] );
 
 	// The view bar's New is the collection's main action, a primary split
 	// button. The ones in the table, board and grid stay quiet.
-	const isToolbar = presentation === 'toolbar';
 	const primaryClassName = isToolbar
 		? 'cortext-data-view__toolbar-new'
 		: 'cortext-data-view__new-row' +
@@ -301,13 +317,13 @@ export default function DataViewNewRowButton( {
 			{ optionsMenu }
 		</div>
 	);
-	const notice = error ? (
+	const errorNotice = notice ? (
 		<Notice
 			status="error"
 			isDismissible
-			onRemove={ () => setError( null ) }
+			onRemove={ () => setNotice( null ) }
 		>
-			{ error }
+			{ notice }
 		</Notice>
 	) : null;
 	const templatesManager = isManagingTemplates ? (
@@ -322,7 +338,7 @@ export default function DataViewNewRowButton( {
 		return (
 			<div className="cortext-data-view__new-row-card-wrapper">
 				{ controls }
-				{ notice }
+				{ errorNotice }
 				{ templatesManager }
 			</div>
 		);
@@ -331,7 +347,7 @@ export default function DataViewNewRowButton( {
 	return (
 		<>
 			{ controls }
-			{ notice }
+			{ errorNotice }
 			{ templatesManager }
 		</>
 	);

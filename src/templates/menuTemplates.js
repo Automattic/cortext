@@ -2,16 +2,11 @@
 // With the blank document, they show three ways to start.
 export const MENU_TEMPLATES_LIMIT = 2;
 
-// The order set by dragging; the default moves like any other. Templates
-// nobody placed yet share `menu_order` 0, so the newest edit leads among
-// them, then the newest template.
+// The order set by dragging; the default moves like any other. A new
+// template starts at `menu_order` 0, so among equal places the newest
+// template leads, and editing one never moves it.
 function byMenuOrder( a, b ) {
-	if ( ( a.menu_order ?? 0 ) !== ( b.menu_order ?? 0 ) ) {
-		return ( a.menu_order ?? 0 ) - ( b.menu_order ?? 0 );
-	}
-	return (
-		( b.modified ?? '' ).localeCompare( a.modified ?? '' ) || b.id - a.id
-	);
+	return ( a.menu_order ?? 0 ) - ( b.menu_order ?? 0 ) || b.id - a.id;
 }
 
 /**

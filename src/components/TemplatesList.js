@@ -402,6 +402,7 @@ export default function TemplatesList( {
 						data={ ordered }
 						mutateRows={ setPendingOrder }
 						onReorder={ saveOrder }
+						overlayInBody
 						failedMessage={ __(
 							"Couldn't move the template.",
 							'cortext'

@@ -5,6 +5,12 @@ jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
 	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 
+const mockCreateErrorNotice = jest.fn();
+jest.mock( '@wordpress/data', () => ( {
+	useDispatch: () => ( { createErrorNotice: mockCreateErrorNotice } ),
+} ) );
+jest.mock( '@wordpress/notices', () => ( { store: 'core/notices' } ) );
+
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
 	sprintf: ( template, value ) => template.replace( '%s', value ),
@@ -367,6 +373,30 @@ describe( 'DataViewNewRowButton templates', () => {
 		expect(
 			await screen.findByText( "Couldn't create the template." )
 		).toBeInTheDocument();
+	} );
+
+	it( 'shows errors in the view bar as a snackbar', async () => {
+		mockCreateTemplate.mockRejectedValueOnce(
+			new Error( "Couldn't create the template." )
+		);
+
+		renderButton( { presentation: 'toolbar' } );
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'New template' } )
+		);
+
+		await waitFor( () =>
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				"Couldn't create the template.",
+				{ type: 'snackbar' }
+			)
+		);
+		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'opens the template list from Manage templates', () => {

@@ -611,22 +611,7 @@ test.describe( 'Templates', () => {
 				);
 			};
 			await expect
-				.poll( async () => {
-					const records = await requestUtils.rest( {
-						path: '/wp/v2/crtxt_templates',
-						params: {
-							include: fixture.templateIds.join( ',' ),
-							status: 'private,draft,publish',
-							context: 'edit',
-						},
-					} );
-					return Object.fromEntries(
-						records.map( ( record ) => [
-							record.id,
-							record.menu_order,
-						] )
-					);
-				} )
+				.poll( storedOrder )
 				.toEqual( { [ alphaId ]: 0, [ gammaId ]: 1, [ betaId ]: 2 } );
 
 			// The order holds after a reload.
@@ -678,6 +663,82 @@ test.describe( 'Templates', () => {
 				requestUtils,
 				fixture.collectionId &&
 					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+		}
+	} );
+
+	test( 'opens the document the view bar’s New creates', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+
+		try {
+			const collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Toolbar New ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.collectionId = collection.id;
+			const field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collectionId }/fields`,
+				data: { title: 'Status', type: 'text' },
+			} );
+			fixture.fieldId = field.id;
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.collectionId }`,
+				params: { context: 'edit' },
+			} );
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ saved.slug }-${ fixture.collectionId }`
+				) }`
+			);
+			// The peek brings its own editor frame; the collection's is first.
+			const canvas = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.first();
+
+			await canvas
+				.locator( '.cortext-data-view__toolbar-new-controls' )
+				.getByRole( 'button', { name: 'New', exact: true } )
+				.click();
+
+			// The new document opens; its title in the table isn't put in
+			// edit mode behind it.
+			await expect( page.locator( '.cortext-row-detail' ) ).toBeVisible();
+			await expect(
+				canvas.locator( '.dataviews-view-table tbody tr' )
+			).toHaveCount( 1 );
+			await expect(
+				canvas.locator( '.cortext-editable-cell--editing' )
+			).toHaveCount( 0 );
+		} finally {
+			const rows = fixture.collectionId
+				? await requestUtils.rest( {
+						path: '/cortext/v1/rows',
+						params: { trait: fixture.collectionId, per_page: 100 },
+				  } )
+				: { rows: [] };
+			for ( const row of rows.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collectionId &&
+					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.fieldId && `/wp/v2/crtxt_fields/${ fixture.fieldId }`
 			);
 		}
 	} );

@@ -1593,6 +1593,9 @@ function RowItemDropZone( { row } ) {
 // `onReorder` saves the new order for lists that aren't a collection's rows,
 // like the templates list; it gets the items in their new order.
 // `failedMessage` replaces the notice shown when saving fails.
+// `overlayInBody` draws the drag preview in the body, for a list inside a
+// modal, whose transform would shift it. A collection's preview stays put, so
+// the styles scoped to the collection reach it.
 export default function DataViewRowReorder( {
 	wrapperRef,
 	view,
@@ -1604,6 +1607,7 @@ export default function DataViewRowReorder( {
 	onReordered,
 	onReorder,
 	failedMessage,
+	overlayInBody = false,
 } ) {
 	const [ activeRow, setActiveRow ] = useState( null );
 	const renderedRows = useRenderedRows(
@@ -2193,6 +2197,15 @@ export default function DataViewRowReorder( {
 		? gridRowItems( renderedRows, activeRow )
 		: [];
 
+	const dragOverlay = (
+		<DragOverlay
+			dropAnimation={ animateRowDrop }
+			zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
+		>
+			{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
+		</DragOverlay>
+	);
+
 	return (
 		<DndContext
 			sensors={ sensors }
@@ -2234,12 +2247,9 @@ export default function DataViewRowReorder( {
 				</>,
 				getReorderBody()
 			) }
-			<DragOverlay
-				dropAnimation={ animateRowDrop }
-				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
-			>
-				{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
-			</DragOverlay>
+			{ overlayInBody
+				? createPortal( dragOverlay, getReorderBody() )
+				: dragOverlay }
 			{ pendingRequest ? (
 				<ConfirmDialog
 					onConfirm={ onConfirmManualSort }

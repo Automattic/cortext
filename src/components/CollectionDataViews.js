@@ -928,8 +928,9 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// `editTitle: false` leaves the title alone, for a row that opens instead.
 	const onCreated = useCallback(
-		( created ) => {
+		( created, { editTitle = true } = {} ) => {
 			// In an unconstrained view, rows append to the stored order, so the
 			// new row belongs on the last page. Search, filters, and explicit
 			// sorts make that guess unsafe; refresh in place instead.
@@ -950,7 +951,9 @@ export default function CollectionDataViews( {
 					id: created.id,
 					collectionId,
 				} );
-				setEditRequest( { rowId: created.id, fieldId: 'title' } );
+				if ( editTitle ) {
+					setEditRequest( { rowId: created.id, fieldId: 'title' } );
+				}
 			}
 		},
 		[
@@ -1069,7 +1072,7 @@ export default function CollectionDataViews( {
 			view={ view }
 			fields={ fields }
 			onCreated={ ( created ) => {
-				onCreated( created );
+				onCreated( created, { editTitle: false } );
 				requestOpenRow( created );
 			} }
 			presentation="toolbar"
