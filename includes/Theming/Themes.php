@@ -2273,6 +2273,21 @@ final class Themes {
 			'line'   => "$line solid var(--cortext-chrome-border)",
 			'double' => "calc($line * 4) double $strong",
 		);
+		// An option group, as the mode switch: in WordPress's own box; with
+		// no frame and the option picked underlined in the strong ink, where
+		// fields are underlined; or with the option picked filled in the
+		// strong ink, as the interface fills a toggle that's on.
+		$groups = array(
+			'box'       => array(
+				'var(--wp-components-color-background, var(--wpds-color-background-surface-neutral-strong, #fff))',
+				'var(--wp-components-color-gray-100, var(--wpds-color-background-surface-neutral, #fcfcfc))',
+				'1px solid var(--wp-components-color-gray-700, var(--wpds-color-foreground-content-neutral-weak, #707070))',
+				'none',
+				'var(--wp-components-color-foreground, var(--wpds-color-foreground-content-neutral, #1e1e1e))',
+			),
+			'underline' => array( 'transparent', 'transparent', '0 solid transparent', "inset 0 -2px 0 $strong", $strong ),
+			'fill'      => array( 'transparent', $strong, "1px solid $strong", 'none', 'var(--cortext-on-strong)' ),
+		);
 
 		list( $row_surface, $row_text, $row_shadow, $row_decoration )                    = $selected[ $tokens['selected-style'] ];
 		list( $button_surface, $button_text, $button_ring, $button_hover )               = $secondary[ $tokens['button-secondary'] ];
@@ -2280,6 +2295,8 @@ final class Themes {
 		list( $label_size, $label_transform )                              = $labels[ $tokens['control-label'] ];
 		list( $field_surface, $field_border, $field_sides, $field_radius ) = $fields[ $tokens['field-style'] ];
 		list( $menu_surface, $menu_text )                                  = $menu[ $tokens['menu-highlight'] ];
+		$group_style = 'underline' === $tokens['field-style'] ? 'underline' : ( 'fill' === $tokens['button-toggle'] ? 'fill' : 'box' );
+		list( $group_surface, $pick_surface, $pick_border, $pick_ring, $pick_text ) = $groups[ $group_style ];
 
 		// These go into one `box-shadow` list, where a `none` would void the
 		// whole declaration, so no shadow is a transparent one.
@@ -2339,6 +2356,11 @@ final class Themes {
 			'field-radius'            => $field_radius,
 			'menu-highlight-surface'  => $menu_surface,
 			'menu-highlight-text'     => $menu_text,
+			'group-surface'           => $group_surface,
+			'group-pick-surface'      => $pick_surface,
+			'group-pick-border'       => $pick_border,
+			'group-pick-ring'         => $pick_ring,
+			'group-pick-text'         => $pick_text,
 		);
 	}
 
