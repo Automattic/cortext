@@ -394,12 +394,14 @@
 		padding: 0;
 	}
 
+	// A row is as tall as the sidebar's, with a little room round its
+	// swatch; names with a description below grow past it.
 	&__choice-label {
 		display: flex;
 		align-items: center;
 		gap: $grid-unit-10;
 		min-width: 0;
-		min-height: 40px;
+		min-height: var(--cortext-row-height);
 		padding: $grid-unit-05 $grid-unit-10;
 		border-radius: $radius-small;
 		color: var(--cortext-text-strong);
@@ -419,8 +421,14 @@
 		font-weight: 500;
 	}
 
+	// The label carries the row's height and padding; the list's own,
+	// which keeps other lists as dense as the sidebar, would double it.
 	&__choice {
 		position: relative;
+
+		:root[data-cortext-interface] &.components-item.components-item {
+			padding-block: 0;
+		}
 	}
 
 	&__choice-text {
