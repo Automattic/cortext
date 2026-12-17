@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/shadows" as shadow;
 
 .cortext-column-drag-handle {
 	position: absolute;
@@ -59,7 +60,7 @@ body.cortext-column-resizing {
 	background: var(--cortext-canvas-surface);
 	border: $border-width solid var(--cortext-gray-200);
 	border-radius: 2px;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+	box-shadow: 0 2px 8px shadow.tint(100%);
 	font-size: 13px;
 	max-width: 240px;
 	overflow: hidden;
