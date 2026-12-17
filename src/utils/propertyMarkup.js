@@ -5,7 +5,8 @@
 //
 // The public page builds the same markup in `PropertyText::format_markup()`. Both
 // sides run `tests/fixtures/property-markup.json`, so a change to one side
-// needs the same change on the other.
+// needs the same change on the other. Only a row's published page links
+// related documents (`link_relations` there); the editor never does.
 import { escapeAttribute, escapeHTML } from '@wordpress/escape-html';
 import { decodeEntities } from '@wordpress/html-entities';
 import { __ } from '@wordpress/i18n';

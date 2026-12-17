@@ -18,6 +18,7 @@ import {
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
 import { peopleFromValue } from '../components/fields/PersonChips';
+import RelationRefChips from '../components/relations/RelationRefChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
@@ -63,8 +64,19 @@ const TITLE_FIELD = {
 	enableSorting: false,
 	filterBy: publicFilterByForType( 'text' ),
 	getValue: ( { item } ) => textValue( item?.title?.rendered ),
-	render: ( { item } ) => item?.title?.rendered ?? '',
+	// A row readers can open links to its page.
+	render: ( { item } ) =>
+		item?.link ? (
+			<a className="cortext-public-row-link" href={ item.link }>
+				{ item?.title?.rendered ?? '' }
+			</a>
+		) : (
+			item?.title?.rendered ?? ''
+		),
 };
+
+// Where a related document's chip leads: its page, when readers can open it.
+const publicRowLink = ( ref ) => ref?.link ?? '';
 
 const COVER_FIELD = {
 	id: 'cover',
@@ -371,6 +383,12 @@ function mapPublicField( fieldDef ) {
 				...base,
 				type: 'text',
 				filterBy: false,
+				render: ( { item } ) => (
+					<RelationRefChips
+						value={ item?.meta?.[ id ] ?? [] }
+						hrefFor={ publicRowLink }
+					/>
+				),
 			};
 		case 'files':
 		case 'person':

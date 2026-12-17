@@ -551,6 +551,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 		// Collection views in the canvas keep their own tables and links.
 		$this->assertStringNotContainsString( '.editor-styles-wrapper :is(th,td){', $css );
 		$this->assertStringContainsString( ':not(.dataviews-wrapper *){text-decoration:underline', $css );
+		// Chips and row titles in published collection views draw their own.
+		$this->assertStringContainsString( '.cortext-relation-ref,.cortext-public-row-link)):not(.dataviews-wrapper *)', $css );
 	}
 
 	public function test_labels_in_collections_take_the_styles_label_font(): void {
