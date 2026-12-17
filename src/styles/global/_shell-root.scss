@@ -95,7 +95,7 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	display: grid;
 	grid-template-columns: var(--cortext-shell-sidebar-track-width) minmax(0, 1fr);
 	height: 100vh;
-	transition: grid-template-columns 160ms ease;
+	transition: grid-template-columns var(--cortext-transition-fast) ease;
 }
 
 // Skip the transition while the drag/keyboard nudge is live so the grid
@@ -394,9 +394,9 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 		padding: 0 $grid-unit-10;
 		line-height: 20px;
 		transition:
-			opacity 0.12s ease,
-			background-color 0.12s ease,
-			box-shadow 0.12s ease;
+			opacity var(--cortext-transition-fast) ease,
+			background-color var(--cortext-transition-fast) ease,
+			box-shadow var(--cortext-transition-fast) ease;
 
 		&:hover,
 		&:focus-visible {

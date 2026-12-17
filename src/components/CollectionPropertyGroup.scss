@@ -53,7 +53,7 @@
 	}
 
 	&:is(:hover:not(:disabled), :focus-visible) {
-		background: var(--cortext-row-detail-hover-surface);
+		background: var(--cortext-surface-hover);
 		color: inherit;
 	}
 }
@@ -77,7 +77,7 @@
 .cortext-property-group__count {
 	padding: 1px 6px;
 	border-radius: 8px;
-	background: var(--cortext-row-detail-pressed-surface);
+	background: var(--cortext-surface-hover-strong);
 	color: var(--cortext-row-detail-muted);
 	font-size: 11px;
 	font-weight: 400;

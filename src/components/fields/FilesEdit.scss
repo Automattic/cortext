@@ -42,7 +42,7 @@
 	touch-action: none;
 
 	&:focus-visible {
-		outline: var(--wp-admin-border-width-focus) solid var(--wp-admin-theme-color);
+		outline: var(--cortext-focus-ring);
 		outline-offset: 2px;
 	}
 
@@ -84,7 +84,7 @@
 	}
 
 	&:focus-visible {
-		outline: var(--wp-admin-border-width-focus) solid var(--wp-admin-theme-color);
+		outline: var(--cortext-focus-ring);
 		outline-offset: 1px;
 	}
 }

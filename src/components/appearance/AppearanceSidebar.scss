@@ -257,7 +257,7 @@
 	}
 
 	&__radio:focus-visible + &__tile-label .cortext-thumbnail {
-		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
+		outline: var(--cortext-focus-ring);
 		outline-offset: 5px;
 	}
 
@@ -453,7 +453,7 @@
 	}
 
 	&__radio:focus-visible + &__choice-label {
-		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
+		outline: var(--cortext-focus-ring);
 		outline-offset: -2px;
 	}
 
@@ -555,7 +555,7 @@
 	}
 
 	&__radio:focus-visible + &__option-label {
-		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
+		outline: var(--cortext-focus-ring);
 		outline-offset: -2px;
 		border-radius: $radius-small;
 	}
@@ -878,7 +878,7 @@
 		&.is-ready {
 			background: #fff;
 			opacity: 1;
-			transition: opacity 150ms ease-out;
+			transition: opacity var(--cortext-transition-fast) ease-out;
 		}
 
 		@media (prefers-reduced-motion: reduce) {

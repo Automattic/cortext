@@ -82,7 +82,7 @@
 		outline: none;
 
 		&:focus-visible {
-			box-shadow: 0 0 0 var(--wp-admin-border-width-focus) var(--cortext-accent);
+			box-shadow: 0 0 0 var(--cortext-focus-width) var(--cortext-accent);
 			border-radius: $radius-small;
 		}
 	}

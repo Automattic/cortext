@@ -35,12 +35,12 @@
 		font-size: 11px;
 		line-height: 1.4;
 		color: var(--cortext-text-muted);
-		transition: opacity 120ms ease;
+		transition: opacity var(--cortext-transition-fast) ease;
 	}
 
 	&:hover:not(:disabled) {
-		background: var(--cortext-gray-100);
-		color: var(--cortext-gray-900);
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
 	}
 
 	&.is-empty:hover::before,

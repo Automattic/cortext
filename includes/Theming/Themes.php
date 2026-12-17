@@ -1337,7 +1337,13 @@ final class Themes {
 			'gray-600'                     => $outline,
 			'gray-700'                     => $readable( 61, 4.5 ),
 			'gray-800'                     => $mix( 92 ),
-			'surface-hover'                => $mix( 3 ),
+			// The hover and selected overlays laid on the surface, for rows,
+			// cells and properties, which need an opaque color: sticky
+			// columns hide what scrolls under them. Selected rows take half
+			// the selection tint, since many can be selected at once.
+			'surface-hover'                => Color::over( $hover, $surface ),
+			'surface-hover-strong'         => Color::over( Color::scale_alpha( $hover, 1.4 ), $surface ),
+			'surface-selected'             => Color::over( Color::scale_alpha( $selected, 0.5 ), $surface ),
 			'surface-open'                 => $mix( 5 ),
 			'scrollbar-thumb'              => $dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
 			'scrollbar-thumb-hover'        => $dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(0, 0, 0, 0.28)',
@@ -1345,8 +1351,6 @@ final class Themes {
 			'row-detail-text'              => $text,
 			'row-detail-muted'             => $muted,
 			'row-detail-border'            => $line,
-			'row-detail-hover-surface'     => $mix( 3 ),
-			'row-detail-pressed-surface'   => $mix( 7 ),
 		) + self::danger_tokens( $danger, $strong ) + ( $options ? self::chip_tokens( $options ) : self::option_tokens( $dark ) );
 	}
 
@@ -2175,7 +2179,6 @@ final class Themes {
 		$line   = 'var(--cortext-shell-border-width)';
 		$strong = 'var(--cortext-text-strong)';
 		$accent = 'var(--cortext-accent)';
-		$tint   = 'color-mix(in srgb, var(--cortext-text-strong) 8%, transparent)';
 
 		$selected = array(
 			'fill'           => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
@@ -2217,7 +2220,8 @@ final class Themes {
 			'underline' => array( 'transparent', 'var(--cortext-gray-600)', "0 0 $line", '0' ),
 		);
 		$menu     = array(
-			'tint'        => array( $tint, $strong ),
+			// The palette's selection tint, as the sidebar's current item.
+			'tint'        => array( 'var(--cortext-state-selected)', $strong ),
 			'accent'      => array( $accent, 'var(--cortext-accent-contrast)' ),
 			'accent-text' => array( 'var(--cortext-state-hover)', $accent ),
 		);

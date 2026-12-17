@@ -29,7 +29,7 @@
 		align-items: flex-start;
 		gap: $grid-unit-05;
 		opacity: 0;
-		transition: opacity 0.12s ease;
+		transition: opacity var(--cortext-transition-fast) ease;
 
 		// The buttons sit on the cover image, so their surface is solid in
 		// every look. Most looks draw secondary buttons outlined or with a

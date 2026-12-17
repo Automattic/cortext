@@ -37,7 +37,7 @@
 		font-size: 13px;
 		color: var(--cortext-gray-900);
 		cursor: pointer;
-		transition: background-color 0.1s ease, border-color 0.1s ease;
+		transition: background-color var(--cortext-transition-fast) ease, border-color var(--cortext-transition-fast) ease;
 
 		&:disabled {
 			cursor: not-allowed;
@@ -45,12 +45,13 @@
 		}
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
+			outline: var(--cortext-focus-ring);
 			outline-offset: -1px;
 		}
 
 		&:hover:not(:disabled) {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
 			border-color: var(--cortext-gray-700);
 		}
 	}

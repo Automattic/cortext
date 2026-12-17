@@ -21,7 +21,7 @@
 ::-webkit-scrollbar-thumb {
 	background-color: var(--cortext-scrollbar-thumb);
 	border-radius: 999px;
-	transition: background-color 120ms ease;
+	transition: background-color var(--cortext-transition-fast) ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
