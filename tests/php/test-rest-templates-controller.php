@@ -22,6 +22,7 @@ use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
 use WorDBless\BaseTestCase;
+use WorDBless\Posts as WorDBlessPosts;
 use WP_REST_Request;
 use WP_REST_Server;
 
@@ -51,6 +52,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_term_store();
+		add_filter( 'wordbless_wpdb_update', array( $this, 'update_post_columns_in_memory' ), 10, 4 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new TemplatesController() )->register();
@@ -932,13 +934,16 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 	}
 
 	public function test_reorder_needs_rights_to_edit_each_template(): void {
-		$template_id = $this->create_template_as( $this->create_user( 'administrator' ), 'Project brief' );
+		$admin_id = $this->create_user( 'administrator' );
+		$first    = $this->create_template_as( $admin_id, 'Project brief' );
+		$second   = $this->create_template_as( $admin_id, 'Decision record' );
 		wp_set_current_user( $this->create_user( 'author' ) );
 
-		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $template_id ) ) );
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $second, $first ) ) );
 
 		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( 0, (int) get_post_field( 'menu_order', $template_id ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $first ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $second ) );
 	}
 
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {
@@ -1068,6 +1073,29 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
 		return $field_id;
+	}
+
+	/**
+	 * WorDBless keeps posts in memory and ignores `$wpdb->update` on the posts
+	 * table, so the templates' order, written straight to its column, is
+	 * applied to the stored post here. Core's own post saves stay as they are.
+	 *
+	 * @param int|false $result Rows changed.
+	 * @param string    $table  Table.
+	 * @param array     $data   Columns to write.
+	 * @param array     $where  Which row.
+	 * @return int|false Rows changed.
+	 */
+	public function update_post_columns_in_memory( $result, string $table, array $data, array $where ) {
+		global $wpdb;
+		$posts = WorDBlessPosts::init()->posts;
+		$id    = (int) ( $where['ID'] ?? 0 );
+		if ( $wpdb->posts !== $table || array( 'menu_order' ) !== array_keys( $data ) || ! isset( $posts[ $id ] ) ) {
+			return $result;
+		}
+		$posts[ $id ]->menu_order = (int) $data['menu_order'];
+		wp_cache_delete( $id, 'posts' );
+		return 1;
 	}
 
 	private function set_modified( int $id, string $date ): void {

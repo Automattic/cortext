@@ -217,39 +217,27 @@ final class Templates {
 			$posts[] = $post;
 		}
 
-		// Runs before anything that stores the post, so the old dates are
-		// what gets saved.
-		$keep_dates = static function ( array $data, array $postarr ) use ( $ids ): array {
-			$id = (int) ( $postarr['ID'] ?? 0 );
-			if ( in_array( $id, $ids, true ) ) {
-				$post                      = get_post( $id );
-				$data['post_modified']     = $post->post_modified;
-				$data['post_modified_gmt'] = $post->post_modified_gmt;
-			}
-			return $data;
-		};
-		add_filter( 'wp_insert_post_data', $keep_dates, 1, 2 );
-
+		// Only the column changes: saving the whole post would move its edit
+		// date and could write back a title or content being saved meanwhile.
+		global $wpdb;
 		$order = array();
 		foreach ( $posts as $index => $post ) {
 			$order[ (int) $post->ID ] = $index;
 			if ( (int) $post->menu_order === $index ) {
 				continue;
 			}
-			$saved = wp_update_post(
-				array(
-					'ID'         => (int) $post->ID,
-					'menu_order' => $index,
-				),
-				true
-			);
-			if ( $saved instanceof WP_Error ) {
-				remove_filter( 'wp_insert_post_data', $keep_dates, 1 );
-				return $saved;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$saved = $wpdb->update( $wpdb->posts, array( 'menu_order' => $index ), array( 'ID' => (int) $post->ID ) );
+			clean_post_cache( (int) $post->ID );
+			if ( false === $saved ) {
+				return new WP_Error(
+					'cortext_template_order_failed',
+					__( "Couldn't save the templates' order.", 'cortext' ),
+					array( 'status' => 500 )
+				);
 			}
 		}
 
-		remove_filter( 'wp_insert_post_data', $keep_dates, 1 );
 		return $order;
 	}
 
