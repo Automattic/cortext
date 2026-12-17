@@ -2,8 +2,8 @@ import { __, sprintf } from '@wordpress/i18n';
 import { displayShortcut } from '@wordpress/keycodes';
 
 import TourSettings from './TourSettings';
-import UsageStatsToggle from '../components/UsageStatsToggle';
 import { DOCUMENT_TRAITS_CHANGED_EVENT } from '../hooks/documentTraitsInvalidation';
+import { hasSampleContent } from '../settings';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
 	DOCUMENT_CREATED_EVENT,
@@ -26,56 +26,35 @@ function isLiveDocument( { screen, lifecycle, isCollection }, collection ) {
 // belongs (`when`), what it points at (`anchor`, a selector in the shell or
 // in the editor canvas; none centers the step) and which event finishes it
 // without pressing Next (`completeOn`). Intro steps run in order from the
-// first visit; the rest wait for their screen. `settings` adds controls
-// worth picking before going further. The `last` step waits until every step
-// that isn't `optional` is done: not everyone has an empty workspace or opens
-// Import.
+// first visit; the rest wait for their screen. A `fullscreen` step covers the
+// app, and `settings` adds controls worth picking before going further. The
+// `last` step waits until every step that isn't `optional` is done: not
+// everyone opens Traits, Trash or Import.
 const STEPS = [
 	{
 		id: 'welcome',
 		intro: true,
+		fullscreen: true,
 		when: () => true,
-		title: () => __( 'Welcome aboard!', 'cortext' ),
+		title: () => __( 'Welcome to Cortext', 'cortext' ),
 		body: () =>
-			__(
-				'Everything you write and track, in one place. Fair warning, we’re still in beta: play with test content first, and shout when something feels off.',
-				'cortext'
-			),
-		link: feedbackLink,
-		settings: UsageStatsToggle,
-		nextLabel: () => __( 'Let’s go', 'cortext' ),
-	},
-	{
-		id: 'look',
-		intro: true,
-		when: () => true,
-		title: () => __( 'Make it yours', 'cortext' ),
-		body: () =>
-			__(
-				'Pick a look and a mode. Everything behind this card changes as you click, and Appearance in the sidebar has the rest.',
-				'cortext'
-			),
+			hasSampleContent()
+				? __(
+						'Everything you write and track, in one place. Pick a look, then poke around the demo content. Move its pages to Trash when you’re done with it.',
+						'cortext'
+				  )
+				: __(
+						'Everything you write and track, in one place. First, make it yours.',
+						'cortext'
+				  ),
 		settings: TourSettings,
-		nextLabel: () => __( 'Looks good', 'cortext' ),
-	},
-	{
-		id: 'demo-content',
-		optional: true,
-		intro: true,
-		when: ( { screen } ) => screen === 'empty',
-		anchor: [ { selector: '.cortext-canvas__empty-actions' } ],
-		title: () => __( 'Empty in here!', 'cortext' ),
-		body: () =>
-			__(
-				'Fill it with demo content to see Cortext in action, bring your stuff from Notion, or start fresh.',
-				'cortext'
-			),
-		nextLabel: () => __( 'Start fresh', 'cortext' ),
+		nextLabel: () => __( 'Continue', 'cortext' ),
 	},
 	{
 		id: 'create-document',
-		intro: true,
-		when: () => true,
+		optional: true,
+		when: ( context ) =>
+			isLiveDocument( context, false ) && ! hasSampleContent(),
 		anchor: [ { selector: '.cortext-sidebar__split-action-primary' } ],
 		placement: 'right-start',
 		completeOn: DOCUMENT_CREATED_EVENT,
@@ -207,6 +186,7 @@ const STEPS = [
 	},
 	{
 		id: 'traits',
+		optional: true,
 		when: ( { screen } ) => screen === 'traits',
 		anchor: [ { selector: '.cortext-traits-pane h2' } ],
 		title: () => __( 'Your traits, all lined up', 'cortext' ),

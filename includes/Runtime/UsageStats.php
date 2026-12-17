@@ -256,12 +256,15 @@ final class UsageStats {
 	/**
 	 * Returns the settings consumed by the React shell.
 	 *
-	 * @return array{enabled:bool,locked:bool}
+	 * `decided` says whether someone already saved a choice for the site.
+	 *
+	 * @return array{enabled:bool,locked:bool,decided:bool}
 	 */
 	public function to_client_settings(): array {
 		return array(
 			'enabled' => $this->is_enabled(),
 			'locked'  => $this->is_locked(),
+			'decided' => in_array( get_option( self::SHARING_OPTION ), array( 'on', 'off' ), true ),
 		);
 	}
 }

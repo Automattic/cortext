@@ -8,14 +8,9 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
-const INTRO = [
-	'welcome',
-	'look',
-	'demo-content',
-	'create-document',
-	'wrap-up',
-];
+const INTRO = [ 'welcome' ];
 const CONTEXTUAL = [
+	'create-document',
 	'collection',
 	'properties',
 	'relation',
@@ -123,27 +118,20 @@ test.describe( 'Guided tour', () => {
 		}
 	} );
 
-	test( 'welcomes a first visit, then offers a look and a mode', async () => {
+	test( 'welcomes a first visit with a look and a mode', async () => {
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome aboard!' );
+		const welcome = step( page, 'Welcome to Cortext' );
 		await expect( welcome ).toBeVisible();
-		await expect( welcome ).toContainText( 'still in beta' );
-		await expect( welcome ).toContainText( 'play with test content first' );
-		await expect(
-			welcome.getByRole( 'link', { name: /Share feedback on GitHub/ } )
-		).toBeVisible();
+		await expect( welcome ).toContainText( 'First, make it yours' );
 		await expect( welcome ).toBeFocused();
-		await expect( welcome.getByRole( 'radio' ) ).toHaveCount( 0 );
 		await expect(
-			page.getByRole( 'button', { name: 'Got it' } )
+			welcome.getByRole( 'button', { name: 'Close this tip' } )
 		).toHaveCount( 0 );
+		// Only admins choose usage statistics for the site.
+		await expect( welcome.getByRole( 'checkbox' ) ).toHaveCount( 0 );
 
-		await welcome.getByRole( 'button', { name: 'Let’s go' } ).click();
-		const look = step( page, 'Make it yours' );
-		await expect( look ).toBeVisible();
-
-		await look.getByRole( 'radio', { name: 'Dark' } ).click();
+		await welcome.getByRole( 'radio', { name: 'Dark' } ).click();
 		await expect( page.locator( 'html' ) ).toHaveAttribute(
 			'data-cortext-scheme',
 			'dark'
@@ -152,14 +140,14 @@ test.describe( 'Guided tour', () => {
 		// The arrow keys pick a color scheme while it has the focus.
 		await page.keyboard.press( 'ArrowLeft' );
 		await expect(
-			look.getByRole( 'radio', { name: 'Light' } )
+			welcome.getByRole( 'radio', { name: 'Light' } )
 		).toBeChecked();
-		await expect( look ).toBeVisible();
+		await expect( welcome ).toBeVisible();
 
 		await expect(
-			look.getByRole( 'radio', { name: 'Cortext' } )
+			welcome.getByRole( 'radio', { name: 'Cortext' } )
 		).toBeChecked();
-		await look.getByText( 'Console', { exact: true } ).click();
+		await welcome.getByText( 'Console', { exact: true } ).click();
 		await expect( page.locator( 'html' ) ).toHaveAttribute(
 			'data-cortext-interface',
 			'console'
@@ -168,18 +156,12 @@ test.describe( 'Guided tour', () => {
 		// And move between looks.
 		await page.keyboard.press( 'ArrowRight' );
 		await expect(
-			look.getByRole( 'radio', { name: 'Gazette' } )
+			welcome.getByRole( 'radio', { name: 'Gazette' } )
 		).toBeChecked();
-		await expect( look ).toBeVisible();
+		await expect( welcome ).toBeVisible();
 
-		await look.getByRole( 'button', { name: 'Looks good' } ).click();
+		await welcome.getByRole( 'button', { name: 'Continue' } ).click();
 		const create = step( page, 'Your first document' );
-		await expect( create ).toBeVisible();
-
-		await page.keyboard.press( 'ArrowLeft' );
-		await expect( look ).toBeVisible();
-		await look.getByRole( 'button', { name: 'Close this tip' } ).focus();
-		await page.keyboard.press( 'ArrowRight' );
 		await expect( create ).toBeVisible();
 
 		await page.keyboard.press( 'Escape' );
@@ -219,7 +201,7 @@ test.describe( 'Guided tour', () => {
 		await openApp( page );
 		await saveTour( page, {
 			off: false,
-			done: [ 'welcome', 'look', 'demo-content' ],
+			done: [ 'welcome' ],
 		} );
 		await openApp( page, String( seededPage.id ) );
 
@@ -298,7 +280,7 @@ test.describe( 'Guided tour', () => {
 	} ) => {
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome aboard!' );
+		const welcome = step( page, 'Welcome to Cortext' );
 		const saved = page.waitForResponse(
 			( response ) =>
 				response.url().includes( 'cortext/v1/tour' ) && response.ok()
@@ -322,7 +304,9 @@ test.describe( 'Guided tour', () => {
 			await expect(
 				other.page.locator( '.cortext-sidebar' )
 			).toBeVisible( { timeout: 15000 } );
-			await expect( step( other.page, 'Welcome aboard!' ) ).toBeHidden();
+			await expect(
+				step( other.page, 'Welcome to Cortext' )
+			).toBeHidden();
 		} finally {
 			await other.context.close();
 		}
@@ -333,7 +317,7 @@ test.describe( 'Guided tour', () => {
 		await saveTour( page, { off: true, done: [ 'welcome' ] } );
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome aboard!' );
+		const welcome = step( page, 'Welcome to Cortext' );
 		await expect( page.locator( '.cortext-sidebar' ) ).toBeVisible( {
 			timeout: 15000,
 		} );
@@ -350,25 +334,31 @@ test.describe( 'Guided tour', () => {
 	} );
 
 	test( 'starts over on the screen where a step was hidden', async () => {
-		await openApp( page, String( seededPage.id ) );
+		await openApp( page );
+		await saveTour( page, {
+			off: false,
+			done: allBut( 'traits', 'import' ),
+		} );
+		await openApp( page, 'traits' );
 
-		const welcome = step( page, 'Welcome aboard!' );
-		await expect( welcome ).toBeVisible();
+		const traits = step( page, 'Your traits, all lined up' );
+		await expect( traits ).toBeVisible();
 
 		// Opening the palette from the sidebar is a click outside the step,
 		// which hides it for this screen.
 		await page.locator( '.cortext-sidebar__quick-action--search' ).click();
-		await expect( welcome ).toBeHidden();
+		await expect( traits ).toBeHidden();
 		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
 
-		await expect( welcome ).toBeVisible();
+		await expect( step( page, 'Welcome to Cortext' ) ).toBeVisible();
 	} );
 
 	test( 'ends with how to see it again once the rest are done', async () => {
 		await openApp( page );
 		await saveTour( page, {
 			off: false,
-			done: allBut( 'wrap-up', 'demo-content', 'import' ),
+			// Not everyone opens Traits or Import.
+			done: allBut( 'wrap-up', 'traits', 'import' ),
 		} );
 		await openApp( page, String( seededPage.id ) );
 
@@ -381,10 +371,12 @@ test.describe( 'Guided tour', () => {
 	} );
 
 	test( 'gets out of the way when you click into the document', async () => {
+		await openApp( page );
+		await saveTour( page, { off: false, done: [ 'welcome' ] } );
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome aboard!' );
-		await expect( welcome ).toBeVisible();
+		const create = step( page, 'Your first document' );
+		await expect( create ).toBeVisible();
 
 		// The click lands in the editor canvas, inside its own iframe.
 		await page
@@ -393,6 +385,6 @@ test.describe( 'Guided tour', () => {
 			.locator( '[data-type="core/post-title"]' )
 			.click();
 
-		await expect( welcome ).toBeHidden();
+		await expect( create ).toBeHidden();
 	} );
 } );

@@ -48,6 +48,78 @@
 	animation: cortext-tour-fade 0.2s ease-out;
 }
 
+.cortext-tour__fullscreen {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	overflow-y: auto;
+	padding: 48px 24px;
+	pointer-events: auto;
+	background: var(--cortext-shell-surface);
+	outline: none;
+	animation: cortext-tour-fade 0.2s ease-out;
+
+	// Center the content while it fits, and scroll from the top once it
+	// doesn't.
+	> :first-child {
+		margin-top: auto;
+	}
+
+	> :last-child {
+		margin-bottom: auto;
+	}
+
+	.cortext-tour__card {
+		width: min(560px, calc(100vw - 48px));
+		padding: 0;
+	}
+
+	.cortext-tour__header {
+		justify-content: center;
+	}
+
+	.cortext-tour__title {
+		font-size: 28px;
+		line-height: 1.25;
+		text-align: center;
+	}
+
+	.cortext-tour__body {
+		margin-top: 8px;
+		color: var(--cortext-text-muted);
+		font-size: 15px;
+		text-align: center;
+		text-wrap: balance;
+	}
+
+	.cortext-tour__settings-wrapper {
+		margin-top: 32px;
+	}
+
+	.cortext-tour__settings {
+		gap: 24px;
+	}
+
+	.cortext-tour__actions {
+		margin-top: 32px;
+	}
+}
+
+.cortext-tour__logo {
+	display: block;
+	width: 48px;
+	height: 48px;
+	margin-bottom: 20px;
+}
+
+.cortext-tour__usage-stats {
+	padding-top: 24px;
+	border-top: 1px solid var(--cortext-chrome-border);
+	text-wrap: pretty;
+}
+
 .cortext-tour__popover {
 	pointer-events: auto;
 
@@ -211,7 +283,8 @@
 		transition: none;
 	}
 
-	.cortext-tour__centered {
+	.cortext-tour__centered,
+	.cortext-tour__fullscreen {
 		animation: none;
 	}
 }

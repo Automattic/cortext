@@ -1,26 +1,85 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import EmptyState from '../../../src/router/EmptyState';
 
+const mockNavigate = jest.fn();
+const mockSeed = jest.fn();
+const mockCreate = jest.fn();
+
 jest.mock( '@tanstack/react-router', () => ( {
-	useNavigate: () => jest.fn(),
+	useNavigate: () => mockNavigate,
 } ) );
 
 jest.mock( '../../../src/hooks/useSeedSampleContent', () => ( {
 	__esModule: true,
-	default: () => ( { seed: jest.fn(), isSeeding: false, error: null } ),
+	default: () => ( { seed: mockSeed, isSeeding: false, error: null } ),
+} ) );
+
+jest.mock( '../../../src/documents/actions', () => ( {
+	useCreateDocument: () => mockCreate,
 } ) );
 
 describe( 'EmptyState', () => {
 	it( 'stays blank while it finds where to go', () => {
 		render( <EmptyState isWorkspaceEmpty isFindingHome /> );
-		expect( screen.queryByText( 'Your workspace is empty' ) ).toBeNull();
+		expect(
+			screen.queryByText( 'How would you like to start?' )
+		).toBeNull();
 		expect( screen.queryByText( 'Choose something to edit.' ) ).toBeNull();
 	} );
 
-	it( 'offers demo content in an empty workspace', () => {
+	it( 'offers three ways to start in an empty workspace', () => {
 		render( <EmptyState isWorkspaceEmpty /> );
-		expect( screen.getByText( 'Your workspace is empty' ) ).toBeVisible();
+		expect(
+			screen.getByRole( 'heading', {
+				name: 'How would you like to start?',
+			} )
+		).toBeVisible();
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Explore a demo' } )
+		);
+		expect( mockSeed ).toHaveBeenCalledTimes( 1 );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Bring your Notion' } )
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'settings/import' },
+		} );
+	} );
+
+	it( 'opens a new blank document', async () => {
+		mockCreate.mockResolvedValue( { id: 12, slug: 'untitled' } );
+		render( <EmptyState isWorkspaceEmpty /> );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		);
+
+		await waitFor( () =>
+			expect( mockNavigate ).toHaveBeenLastCalledWith( {
+				to: '/$',
+				params: { _splat: expect.stringMatching( /12$/ ) },
+			} )
+		);
+	} );
+
+	it( 'says so when the blank document fails', async () => {
+		mockCreate.mockRejectedValue( new Error( 'Nope' ) );
+		render( <EmptyState isWorkspaceEmpty /> );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		);
+
+		expect( await screen.findByRole( 'alert' ) ).toHaveTextContent(
+			'Nope'
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		).toBeEnabled();
 	} );
 
 	it( 'asks to pick a document when there is nowhere to go', () => {

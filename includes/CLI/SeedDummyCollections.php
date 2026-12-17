@@ -63,6 +63,11 @@ final class SeedDummyCollections {
 	);
 
 	/**
+	 * Marks a page the seeder wrote, with the version of its content.
+	 */
+	public const PAGE_CONTENT_VERSION_META = '_cortext_seed_content_version';
+
+	/**
 	 * A flag drawn as an `svg` icon, the shape imported Notion icons take.
 	 */
 	private const FLAG_ICON = array(
@@ -107,6 +112,23 @@ final class SeedDummyCollections {
 	private array $messages         = array();
 
 	private ?SeedImageFetcher $image_fetcher = null;
+
+	/**
+	 * Whether the workspace holds sample pages that haven't been trashed.
+	 */
+	public static function has_sample_content(): bool {
+		$ids = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => self::SEED_LOOKUP_POST_STATUSES,
+				'numberposts' => 1,
+				'fields'      => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_key'    => self::PAGE_CONTENT_VERSION_META,
+			)
+		);
+		return array() !== $ids;
+	}
 
 	/**
 	 * Runs the compact offline sample seed and returns log messages for
@@ -4783,7 +4805,7 @@ final class SeedDummyCollections {
 			$this->log( "Page '{$node['title']}' already exists (ID {$page_id})." );
 
 			$page            = get_post( $page_id );
-			$content_version = (string) get_post_meta( $page_id, '_cortext_seed_content_version', true );
+			$content_version = (string) get_post_meta( $page_id, self::PAGE_CONTENT_VERSION_META, true );
 			$needs_update    = $page && (
 				(string) $page->post_title !== (string) $node['title'] ||
 				(int) $page->post_parent !== $parent_id ||
@@ -4838,7 +4860,7 @@ final class SeedDummyCollections {
 		}
 
 		if ( isset( $node['content'] ) ) {
-			update_post_meta( $page_id, '_cortext_seed_content_version', self::PAGE_CONTENT_VERSION );
+			update_post_meta( $page_id, self::PAGE_CONTENT_VERSION_META, self::PAGE_CONTENT_VERSION );
 		}
 		$this->archive_seeded_descendant_if_needed(
 			(int) $page_id,
@@ -4901,7 +4923,7 @@ final class SeedDummyCollections {
 				'numberposts' => 1,
 				'fields'      => 'ids',
 				// phpcs:ignore WordPress.DB.SlowDBQuery
-				'meta_key'    => '_cortext_seed_content_version',
+				'meta_key'    => self::PAGE_CONTENT_VERSION_META,
 			)
 		);
 		return $ids ? (int) $ids[0] : 0;

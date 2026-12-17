@@ -15,13 +15,15 @@ export default function TourCard( { step, onNext, onBack, onClose, onSkip } ) {
 				<h2 id={ TOUR_TITLE_ID } className="cortext-tour__title">
 					{ step.title() }
 				</h2>
-				<Button
-					className="cortext-tour__close"
-					size="small"
-					icon={ close }
-					label={ __( 'Close this tip', 'cortext' ) }
-					onClick={ onClose }
-				/>
+				{ onClose && (
+					<Button
+						className="cortext-tour__close"
+						size="small"
+						icon={ close }
+						label={ __( 'Close this tip', 'cortext' ) }
+						onClick={ onClose }
+					/>
+				) }
 			</div>
 			<p id={ TOUR_BODY_ID } className="cortext-tour__body">
 				{ step.body() }

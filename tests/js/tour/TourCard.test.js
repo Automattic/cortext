@@ -44,6 +44,14 @@ it( 'leaves Back out when there is no earlier step', () => {
 	expect( screen.queryByRole( 'button', { name: 'Back' } ) ).toBeNull();
 } );
 
+it( 'leaves the close button out of a step that covers the app', () => {
+	renderCard( { onClose: undefined } );
+
+	expect(
+		screen.queryByRole( 'button', { name: 'Close this tip' } )
+	).toBeNull();
+} );
+
 it( 'uses the step’s own label and link when it has them', () => {
 	renderCard( {
 		step: {

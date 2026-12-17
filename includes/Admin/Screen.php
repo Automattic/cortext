@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\CLI\SeedDummyCollections;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
 use Cortext\Runtime\Features;
@@ -108,21 +109,24 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,visitUrl:string|null,featuresToday:string[]}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
+		$tour  = ( new TourController() )->get_state( get_current_user_id() );
 		return array(
-			'adminUrl'     => admin_url(),
-			'capabilities' => array(
+			'adminUrl'      => admin_url(),
+			'capabilities'  => array(
 				'manageOptions' => current_user_can( 'manage_options' ),
 			),
-			'experiments'  => ( new Experiments() )->to_client_settings(),
-			'features'     => ( new Features() )->to_client_settings(),
-			'iconUrl'      => $this->icon_url(),
-			'menuSlug'     => self::MENU_SLUG,
-			'tour'         => ( new TourController() )->get_state( get_current_user_id() ),
-			'usageStats'   => $usage->to_client_settings() + array(
+			'experiments'   => ( new Experiments() )->to_client_settings(),
+			'features'      => ( new Features() )->to_client_settings(),
+			'iconUrl'       => $this->icon_url(),
+			'menuSlug'      => self::MENU_SLUG,
+			// Only the tour reads it, so with the tour off it skips the query.
+			'sampleContent' => ! $tour['off'] && SeedDummyCollections::has_sample_content(),
+			'tour'          => $tour,
+			'usageStats'    => $usage->to_client_settings() + array(
 				'visitUrl'      => $usage->visit_url(),
 				'featuresToday' => $usage->features_counted_today(),
 			),
