@@ -5,9 +5,8 @@
  * core block styles come from wp-block-library, enqueued separately.
  *
  * Cover and icon styles for the PHP-rendered document-identity markup live
- * in the "Document identity" section below, scoped to the persisted classes
- * the render callbacks emit. The editor styles the same classes from its
- * block edit partials.
+ * in the "Document identity" section below and in the icon block's shared
+ * partial, scoped to the persisted classes the render callbacks emit.
  */
 @use "sass:meta";
 @use "@wordpress/base-styles/variables" as *;
@@ -15,6 +14,7 @@
 @use "./blocks/to-do-list/style" as to-do-list;
 @use "./blocks/callout/style" as callout;
 @use "./blocks/bookmark/style" as bookmark;
+@use "./blocks/document-icon/style" as document-icon;
 @use "./components/mention/person-mention";
 @use "./components/mention/link-mention";
 @use "./styles/property-reference";
@@ -230,8 +230,10 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 
 // -- Document identity: cover and icon (PHP-rendered markup) -------------
 // The cover/icon render callbacks emit these persisted classes on the public
-// page. The editor styles the same classes from its block edit partials; the
-// front end doesn't load those bundles, so the layout rules live here too.
+// page. The icon block's layout is shared with the editor
+// (blocks/document-icon/_style.scss); the editor styles the cover from its
+// block edit partial, which the front end doesn't load, so its rules live
+// here too.
 
 .cortext-document-cover-block {
 	position: relative;
@@ -245,25 +247,6 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		height: 100%;
 		object-fit: cover;
 	}
-}
-
-.cortext-document-icon-block {
-	display: flex;
-	align-items: flex-end;
-	justify-content: flex-start;
-	max-width: var(--wp--style--global--content-size, 840px);
-	width: 100%;
-	margin: $grid-unit-10 auto;
-	padding: 0 $grid-unit-20;
-}
-
-// Pull the icon up over the cover when one immediately follows the other,
-// mirroring the editor overlap.
-.cortext-document-cover-block + .cortext-document-icon-block {
-	position: relative;
-	z-index: 1;
-	margin-block-start: -28px;
-	margin-block-end: 0;
 }
 
 .cortext-document-icon {
@@ -283,7 +266,6 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 			"Noto Color Emoji",
 			"Twemoji Mozilla",
 			sans-serif;
-		font-size: 48px;
 	}
 
 	&--image {

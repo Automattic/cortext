@@ -1,16 +1,9 @@
 @use "@wordpress/base-styles/variables" as *;
 
-// Page icon: use a normal content-column row for stable placement and a
-// generous hover target, but replace Gutenberg's full-row selected outline
-// with a tight outline around the icon button itself.
+// Page icon: the block's layout is shared with the public page (_style.scss).
+// Here it gets a generous hover target, and Gutenberg's full-row selected
+// outline gives way to a tight outline around the icon button itself.
 .cortext-document-icon-block {
-	display: flex;
-	align-items: flex-end;
-	justify-content: flex-start;
-	max-width: var(--wp--style--global--content-size, 840px);
-	width: 100%;
-	margin: $grid-unit-10 auto;
-	padding: 0 $grid-unit-20;
 
 	// The trigger is only an emoji or thumbnail; framing it like a button
 	// (border + shadow) reads as visual noise next to the cover. Keep the

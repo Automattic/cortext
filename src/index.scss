@@ -40,6 +40,7 @@
 // cover loses its `height: clamp(...)` constraint inside the iframe and
 // the image renders at its intrinsic height.
 @use "./blocks/document-cover/edit" as document-cover;
+@use "./blocks/document-icon/style" as document-icon-style;
 @use "./blocks/document-icon/edit" as document-icon;
 
 // The to-do list checkbox lives in the canvas iframe, so it needs the same
