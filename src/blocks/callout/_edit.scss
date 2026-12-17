@@ -17,8 +17,11 @@ $callout-icon-size: 24px;
 	line-height: 1;
 }
 
-// The icon is a picker trigger, framed like the document icon.
+// The icon is a picker trigger, framed like the document icon. A block box,
+// so the dropdown around it adds no line box and the icon stays as tall as
+// on the published page.
 .wp-block-cortext-callout__icon-button.components-button {
+	display: flex;
 	width: $callout-icon-size;
 	min-width: 0;
 	height: $callout-icon-size;
