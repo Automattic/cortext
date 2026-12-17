@@ -603,3 +603,51 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	margin: 0;
 	overflow-wrap: anywhere;
 }
+
+// A row's page beside the published page, as the app's peek.
+.cortext-public-peek {
+	position: fixed;
+	inset-block: 0;
+	inset-inline-end: 0;
+	z-index: 99;
+	box-sizing: border-box;
+	width: min(720px, 100vw - #{$grid-unit-60});
+	overflow-y: auto;
+	// The site's theme draws pages that keep it, from its `base` color where
+	// it has one; the Cortext look, its own.
+	background: var(--wp--preset--color--base, #fff);
+	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), -12px 0 40px rgba(0, 0, 0, 0.12);
+	outline: 0;
+
+	.cortext-public-page--cortext-look & {
+		background: var(--cortext-canvas-surface);
+		box-shadow: 0 0 0 1px var(--cortext-canvas-border), -12px 0 40px rgba(0, 0, 0, 0.12);
+		color: var(--cortext-text);
+	}
+
+	@media (max-width: 600px) {
+		width: 100vw;
+	}
+
+	&__bar {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: flex;
+		gap: $grid-unit-05;
+		padding: $grid-unit-10 $grid-unit-15;
+		background: inherit;
+	}
+
+	&__loading {
+		display: flex;
+		justify-content: center;
+		padding: $grid-unit-60;
+	}
+
+	// The gutter full-width blocks and the cover reach past, as on the page.
+	&__body {
+		--cortext-public-page-gutter: #{$grid-unit-50};
+		padding: 0 var(--cortext-public-page-gutter) $grid-unit-60;
+	}
+}

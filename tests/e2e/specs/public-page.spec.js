@@ -1088,6 +1088,141 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published rows open beside the page for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { rows: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			Object.assign(
+				fixture,
+				await createPublishedCollection(
+					requestUtils,
+					`Peek collection ${ suffix }`
+				)
+			);
+			for ( const [ title, status ] of [
+				[ `Peek published ${ suffix }`, 'publish' ],
+				[ `Peek private ${ suffix }`, 'private' ],
+			] ) {
+				fixture.rows.push(
+					await requestUtils.rest( {
+						method: 'POST',
+						path: '/wp/v2/crtxt_documents',
+						data: {
+							title,
+							status,
+							cortext_trait: fixture.collection.id,
+							content:
+								'<!-- wp:paragraph --><p>Opened in the peek.</p><!-- /wp:paragraph -->',
+						},
+					} )
+				);
+			}
+			// The private row relates to the published one, so its chip opens it.
+			fixture.relation = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'See also',
+					type: 'relation',
+					related_collection_id: fixture.collection.id,
+				},
+			} );
+			const relationKey = `field-${ fixture.relation.id }`;
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ fixture.rows[ 1 ].id }`,
+				data: { meta: { [ relationKey ]: [ fixture.rows[ 0 ].id ] } },
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Peek page ${ suffix }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [ 'title', relationKey ],
+					} ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( `/cortext/${ fixture.page.slug }/` );
+
+			// Only the row whose page is public links.
+			const link = page.locator( 'a.cortext-public-row-link', {
+				hasText: `Peek published ${ suffix }`,
+			} );
+			await expect( link ).toBeVisible();
+			await expect(
+				page.getByRole( 'link', { name: `Peek private ${ suffix }` } )
+			).toHaveCount( 0 );
+
+			await link.click();
+			const peek = page.getByRole( 'complementary', {
+				name: `Peek published ${ suffix }`,
+			} );
+			await expect(
+				peek.getByText( 'Opened in the peek.' )
+			).toBeVisible();
+			// The page stays where it was.
+			await expect( page ).toHaveURL( new RegExp( fixture.page.slug ) );
+			await expect(
+				peek.getByRole( 'link', { name: 'Open as page' } )
+			).toHaveAttribute( 'href', fixture.rows[ 0 ].link );
+
+			await page.keyboard.press( 'Escape' );
+			await expect( peek ).toHaveCount( 0 );
+			await expect( link ).toBeFocused();
+
+			// A related document's chip opens it in the peek too.
+			await page
+				.locator( 'a.cortext-relation-ref', {
+					hasText: `Peek published ${ suffix }`,
+				} )
+				.click();
+			await expect(
+				peek.getByText( 'Opened in the peek.' )
+			).toBeVisible();
+			await peek.getByRole( 'button', { name: 'Close' } ).click();
+			await expect( peek ).toHaveCount( 0 );
+
+			// A modified click opens the page itself, as any link.
+			const [ tab ] = await Promise.all( [
+				page.context().waitForEvent( 'page' ),
+				link.click( { modifiers: [ 'ControlOrMeta' ] } ),
+			] );
+			await expect( tab ).toHaveURL( fixture.rows[ 0 ].link );
+			await tab.close();
+			await expect( peek ).toHaveCount( 0 );
+		} finally {
+			for ( const row of fixture.rows ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of [ fixture.field, fixture.relation ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					field && `/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'private page returns 404 for anonymous visitors', async ( {
 		page,
 		requestUtils,
