@@ -86,13 +86,39 @@ export default function useDropLanding( { getTarget } = {} ) {
 			DROP_WATCHDOG_TIMEOUT
 		);
 
-		// The item waits out of sight while its copy flies to it.
+		// The item waits out of sight while its copy flies to it. What holds
+		// the focus in it stays rendered, only unseen: a hidden element loses
+		// the focus, and a popover the item is in would close.
 		const source = args.active?.node;
 		if ( source ) {
-			const visibility = source.style.visibility;
-			source.style.visibility = 'hidden';
+			const focused = source.ownerDocument.activeElement;
+			const keepFocus =
+				focused && source.contains( focused ) ? focused : null;
+			const hidden = [
+				[ source, { visibility: 'hidden' } ],
+				keepFocus && [
+					keepFocus,
+					{ visibility: 'visible', opacity: 0 },
+				],
+			].filter( Boolean );
+			const saved = hidden.map( ( [ el, style ] ) => [
+				el,
+				Object.fromEntries(
+					Object.keys( style ).map( ( key ) => [
+						key,
+						el.style[ key ],
+					] )
+				),
+			] );
+			hidden.forEach( ( [ el, style ] ) =>
+				Object.assign( el.style, style )
+			);
 			pending.reveal = () => {
-				source.style.visibility = visibility;
+				saved
+					.reverse()
+					.forEach( ( [ el, style ] ) =>
+						Object.assign( el.style, style )
+					);
 			};
 		}
 
