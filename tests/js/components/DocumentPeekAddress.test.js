@@ -700,6 +700,37 @@ describe( 'a peek opened over another', () => {
 		expect( address() ).toBe( '/projects-7?peek=side:launch-plan-838' );
 	} );
 
+	it( 'keeps the way back when it opens after a request, as a new template does', async () => {
+		renderApp( '/projects-7' );
+		await settle();
+		const back = { label: 'Templates', onBack: jest.fn() };
+
+		// Outside a click (and outside act, which would batch it), the
+		// address can land before the state.
+		global.IS_REACT_ACT_ENVIRONMENT = false;
+		try {
+			harness.actions.openDocument( {
+				id: 318,
+				postType: 'crtxt_template',
+				collectionId: 8,
+				preferredMode: 'modal',
+				over: true,
+				back,
+			} );
+			await waitFor( () =>
+				expect( address() ).toBe(
+					'/projects-7?peek=center:templates/318'
+				)
+			);
+			await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
+		} finally {
+			global.IS_REACT_ACT_ENVIRONMENT = true;
+		}
+
+		expect( address() ).toBe( '/projects-7?peek=center:templates/318' );
+		expect( harness.state.peek.back ).toBe( back );
+	} );
+
 	it( 'saves, closes and goes back to the list it came from', async () => {
 		renderApp( '/projects-7' );
 		await settle();

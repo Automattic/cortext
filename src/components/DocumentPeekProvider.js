@@ -126,6 +126,10 @@ export function DocumentPeekProvider( { children } ) {
 	const [ peek, setPeek ] = useState( null );
 	const peekRef = useRef( peek );
 	peekRef.current = peek;
+	// The address of the peek the last transition set. A transition that
+	// isn't part of a click can see its address arrive before its state;
+	// this tells the address reader the two already agree.
+	const appliedKeyRef = useRef( '' );
 
 	// A peek in the address that still has to find its document:
 	// null | { uri, mode, kind }
@@ -315,7 +319,9 @@ export function DocumentPeekProvider( { children } ) {
 				const under = write
 					? lastPeek( urlPeeksRef.current.slice( 0, -1 ) )
 					: null;
-				setPeek( under ? knownPeek( under ) : null );
+				const nextPeek = under ? knownPeek( under ) : null;
+				appliedKeyRef.current = openPeekKey( nextPeek );
+				setPeek( nextPeek );
 				setIsPinned( false );
 				if ( write ) {
 					writePeekAddress( null, {
@@ -325,6 +331,7 @@ export function DocumentPeekProvider( { children } ) {
 				}
 				transition.after?.();
 			} else if ( transition.type === 'restore' ) {
+				appliedKeyRef.current = '';
 				setPeek( null );
 				setIsPinned( false );
 				setRestoring( transition.restoring );
@@ -342,6 +349,7 @@ export function DocumentPeekProvider( { children } ) {
 				// Reopening what's already open doesn't add a step.
 				const isSame =
 					openPeekKey( peekRef.current ) === openPeekKey( nextPeek );
+				appliedKeyRef.current = openPeekKey( nextPeek );
 				setPeek( nextPeek );
 				setIsPinned( ( current ) =>
 					transition.preservePin ? current : false
@@ -353,6 +361,12 @@ export function DocumentPeekProvider( { children } ) {
 					} );
 				}
 			} else if ( transition.type === 'mode' ) {
+				appliedKeyRef.current = openPeekKey(
+					peekRef.current && {
+						...peekRef.current,
+						mode: transition.mode,
+					}
+				);
 				setPeek( ( current ) =>
 					current ? { ...current, mode: transition.mode } : current
 				);
@@ -363,6 +377,7 @@ export function DocumentPeekProvider( { children } ) {
 					);
 				}
 			} else if ( transition.type === 'full' ) {
+				appliedKeyRef.current = '';
 				setIsPinned( false );
 				if ( peekRef.current ) {
 					exitToFull();
@@ -645,7 +660,10 @@ export function DocumentPeekProvider( { children } ) {
 	// undo the write.
 	useEffect( () => {
 		const current = peekRef.current;
-		if ( urlKey === openPeekKey( current ) ) {
+		if (
+			urlKey === openPeekKey( current ) ||
+			urlKey === appliedKeyRef.current
+		) {
 			if ( ! urlPeek ) {
 				setRestoring( null );
 			}

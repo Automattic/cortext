@@ -517,7 +517,34 @@ test.describe( 'Templates', () => {
 				( await ( await instantiated ).json() ).document.id
 			);
 			await expect( manager ).toBeHidden();
+
+			// A template started from the list leads back to it too.
+			await menuToggle.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			await manager
+				.getByRole( 'button', { name: 'New template' } )
+				.click();
+			await expect( templateBar ).toBeVisible();
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=${ rowPeek }&peek=center%3Atemplates%2F\\d+` )
+			);
+			fixture.newTemplateId = Number(
+				new URL( page.url() ).searchParams
+					.getAll( 'peek' )
+					.at( -1 )
+					.split( '/' )
+					.at( -1 )
+			);
+			await peek.getByRole( 'button', { name: 'Templates' } ).click();
+			await expect( manager ).toBeVisible();
 		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.newTemplateId &&
+					`/wp/v2/crtxt_templates/${ fixture.newTemplateId }`
+			);
 			for ( const id of fixture.rowIds ?? [] ) {
 				await deleteIfCreated(
 					requestUtils,
