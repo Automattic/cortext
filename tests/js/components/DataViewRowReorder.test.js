@@ -747,6 +747,111 @@ describe( 'DataViewRowReorder', () => {
 		expect( preview.textContent ).not.toMatch( /^0|0$/ );
 	} );
 
+	it( 'keeps the row\u2019s columns and padding in the table preview', async () => {
+		// The checkbox draws a pixel after the row's edge, and the field cells
+		// set their own padding. The preview has to keep both, or its content
+		// sits to one side of the row's.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr>
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td style="padding-inline-start: 30px; padding-inline-end: 8px"><span>Title</span></td>
+							<td style="padding-inline-start: 0px; padding-inline-end: 8px"><span>Status</span></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 600,
+				height: 40,
+				right: 610,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 600,
+			height: 40,
+			right: 610,
+			bottom: 40,
+		} );
+		[
+			[ 11, 32 ],
+			[ 43, 300 ],
+			[ 343, 200 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const previewCells = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelectorAll( '.cortext-row-drag-preview__cell' );
+			expect( previewCells[ 0 ] ).toHaveClass(
+				'cortext-row-drag-preview__cell--spacer'
+			);
+			expect( previewCells[ 0 ] ).not.toHaveClass(
+				'cortext-row-drag-preview__cell--primary'
+			);
+			expect( previewCells[ 0 ] ).toHaveStyle( { flex: '0 0 1px' } );
+			expect( previewCells[ 2 ] ).toHaveTextContent( 'Title' );
+			expect( previewCells[ 2 ] ).toHaveStyle( {
+				paddingInlineStart: '30px',
+				paddingInlineEnd: '8px',
+			} );
+			expect( previewCells[ 3 ] ).toHaveTextContent( 'Status' );
+			expect( previewCells[ 3 ] ).toHaveStyle( {
+				paddingInlineStart: '0px',
+				paddingInlineEnd: '8px',
+			} );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
+	} );
+
 	it( 'keeps a title cut by a narrow table in the preview', async () => {
 		// With the inspector open, the visible part of the table can be
 		// narrower than the title column, which runs under the sticky actions.
@@ -1535,8 +1640,8 @@ describe( 'DataViewRowReorder', () => {
 
 			expect( mutateRows ).not.toHaveBeenCalled();
 			expect( canStartDrag() ).toEqual( [ false, false ] );
-			// Changing `disabled` restyles every handle in the table on release.
-			// The lock leaves the handles as they are.
+			// The lock leaves the handles as they are: changing `disabled`
+			// would restyle every handle in the table on release.
 			expect(
 				useDraggable.mock.calls
 					.slice( -rows.length )
@@ -1777,6 +1882,14 @@ describe( 'DataViewRowReorder', () => {
 				} );
 
 				// Back to where row 1 sits, in step with the rows closing its gap.
+				// Nothing is saved, so a new drag may start meanwhile.
+				expect(
+					useSensor.mock.calls
+						.slice( -2 )
+						.map( ( [ Sensor, options ] ) =>
+							Sensor.activators[ 0 ].handler( {}, options, {} )
+						)
+				).toEqual( [ true, true ] );
 				expect( animationSteps ).toHaveLength( 1 );
 				expect( animationSteps[ 0 ].options ).toMatchObject( {
 					duration: 120,

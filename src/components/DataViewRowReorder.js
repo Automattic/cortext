@@ -76,10 +76,10 @@ const ROW_SELECTORS = {
 	grid: '.dataviews-view-grid__row__gridcell.dataviews-view-grid__card:not(.dataviews-view-grid__placeholder)',
 };
 
-// A drop that is still landing must not let a new drag start. Disabling every
-// handle for it re-rendered them all and restyled the whole table on release,
-// which held the preview in place for about 50 ms before it moved. The
-// sensors check `isLocked` when a drag would start instead, so nothing renders.
+// A drop that changes the order must not let a new drag start while its
+// preview lands. The sensors check `isLocked` when a drag would start, so
+// locking doesn't re-render the handles (changing their `disabled` restyles
+// the whole table).
 function lockableSensor( Sensor ) {
 	class LockableSensor extends Sensor {}
 	LockableSensor.activators = Sensor.activators.map( ( activator ) => ( {
@@ -440,19 +440,6 @@ function trailingSpacerWidth( cursor, edge, isRtl ) {
 	return isRtl ? cursor - edge : edge - cursor;
 }
 
-// Field cells set their own inline padding (Cortext's editable cells differ
-// from the density defaults). Copy it so the preview's content sits where the
-// row's does, and the swap from preview to row doesn't shift it.
-function inlinePadding( cell ) {
-	const style = (
-		cell.ownerDocument?.defaultView ?? window
-	).getComputedStyle( cell );
-	return {
-		start: style.paddingInlineStart,
-		end: style.paddingInlineEnd,
-	};
-}
-
 function interleavePreviewCells(
 	visibleCells,
 	leadingEdge,
@@ -486,7 +473,6 @@ function interleavePreviewCells(
 			isPrimary,
 			isCheckbox: info.isCheckbox,
 			isActions: info.isActions,
-			...( info.isField ? { padding: inlinePadding( info.cell ) } : {} ),
 		} );
 		cursor = cursorAfterCell( cursor, left, right, isRtl );
 	}
@@ -564,9 +550,7 @@ function rowPreviewSignature( cells ) {
 				? `${ cell.text }:${
 						cell.source?.querySelectorAll( 'img' ).length ?? 0
 				  }`
-				: `${ cell.text }:${ cell.width ?? '' }:${
-						cell.padding?.start ?? ''
-				  }:${ cell.padding?.end ?? '' }`
+				: `${ cell.text }:${ cell.width ?? '' }`
 		)
 		.join( '\u0000' );
 }
@@ -735,9 +719,15 @@ function appendPlainPreviewContent( node, cells ) {
 		if ( cell.width ) {
 			cellElement.style.flex = `0 0 ${ cell.width }px`;
 		}
-		if ( cell.padding ) {
-			cellElement.style.paddingInlineStart = cell.padding.start;
-			cellElement.style.paddingInlineEnd = cell.padding.end;
+		if ( cell.source && ! cell.isCheckbox && ! cell.isActions ) {
+			// Field cells set their own inline padding (Cortext's editable
+			// cells differ from the density defaults). Copy it so the content
+			// sits where the row's does, and the swap to the row doesn't shift it.
+			const style = (
+				cell.source.ownerDocument?.defaultView ?? window
+			).getComputedStyle( cell.source );
+			cellElement.style.paddingInlineStart = style.paddingInlineStart;
+			cellElement.style.paddingInlineEnd = style.paddingInlineEnd;
 		}
 		if ( cell.source && ! cell.isActions ) {
 			for ( const child of Array.from( cell.source.childNodes ) ) {
@@ -1736,7 +1726,7 @@ export default function DataViewRowReorder( {
 
 	const pendingDropAnimationRef = useRef( null );
 	const isDropLanding = useCallback(
-		() => pendingDropAnimationRef.current !== null,
+		() => pendingDropAnimationRef.current?.locksDrags === true,
 		[]
 	);
 	const sensors = useSensors(
@@ -1966,9 +1956,15 @@ export default function DataViewRowReorder( {
 	// Slides the preview to `animateTo` and calls `land` once it's there, so the
 	// row shows up under it, then fades the preview's lifted look. `land` gets a
 	// promise that resolves when the preview is gone. Without motion, `land`
-	// runs right away.
+	// runs right away. With `locksDrags`, no new drag starts until the preview
+	// is gone.
 	const landDrop = useCallback(
-		( rowId, animateTo, land, duration = ROW_DROP_MOVE_DURATION ) => {
+		(
+			rowId,
+			animateTo,
+			land,
+			{ duration = ROW_DROP_MOVE_DURATION, locksDrags = true } = {}
+		) => {
 			const ownerWindow =
 				wrapperRef.current?.ownerDocument?.defaultView ?? window;
 			const reduceMotion = ownerWindow.matchMedia?.(
@@ -1994,6 +1990,7 @@ export default function DataViewRowReorder( {
 				layout: viewRef.current?.type ?? 'table',
 				targetRect: animateTo,
 				duration,
+				locksDrags,
 				animations: new Set(),
 				committed: false,
 				settled: false,
@@ -2050,7 +2047,9 @@ export default function DataViewRowReorder( {
 				row?.rowId,
 				row?.rect,
 				() => clearDragState( { withoutTransition: true } ),
-				ROW_DROP_RETURN_DURATION
+				// Nothing is saved, so a new drag may start right away; it
+				// lands this one first.
+				{ duration: ROW_DROP_RETURN_DURATION, locksDrags: false }
 			);
 		},
 		[ clearDragState, landDrop ]
