@@ -198,6 +198,42 @@ export function computeDropTarget( draggedId, overId, zone, pages ) {
 }
 
 /**
+ * The places a document can be moved into, in tree order: the top level,
+ * then each document that can hold it, by the rules a drop inside follows.
+ * Its current parent is left out, since it's already there.
+ *
+ * @param {number}   documentId      Document being moved.
+ * @param {Array}    pages           Flat page list.
+ * @param {Function} canHoldChildren Whether a document takes drops inside it.
+ * @return {Array<{id: number, record: ?Object, ancestors: Array}>} `id` 0 is
+ *         the top level; `ancestors` run from the top level down.
+ */
+export function moveDestinations( documentId, pages, canHoldChildren ) {
+	const moving = pages.find( ( p ) => p.id === documentId );
+	if ( ! moving ) {
+		return [];
+	}
+	const currentParent = moving.parent || 0;
+	const places = [];
+	if ( currentParent !== 0 ) {
+		places.push( { id: 0, record: null, ancestors: [] } );
+	}
+	const walk = ( nodes, ancestors ) =>
+		nodes.forEach( ( { page, children } ) => {
+			if (
+				page.id !== currentParent &&
+				canHoldChildren( page ) &&
+				dropDestination( documentId, page.id, 'inside', pages )
+			) {
+				places.push( { id: page.id, record: page, ancestors } );
+			}
+			walk( children, [ ...ancestors, page ] );
+		} );
+	walk( buildTree( pages ), [] );
+	return places;
+}
+
+/**
  * Compute the menu_order for a new child appended under `parentId`.
  * Used by the "Add child page" action.
  *

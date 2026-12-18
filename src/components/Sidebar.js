@@ -133,6 +133,7 @@ import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
+import MoveDocumentModal from './sidebar/MoveDocumentModal';
 import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
@@ -287,6 +288,7 @@ export default function Sidebar( {
 	// `{ use: false }` lists the templates to edit them. `{ use: true, input }`
 	// lists them to create a document from one, with `input` such as a parent.
 	const [ templatesModal, setTemplatesModal ] = useState( null );
+	const [ movingRecord, setMovingRecord ] = useState( null );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
@@ -438,6 +440,7 @@ export default function Sidebar( {
 		draggedPage,
 		draggedDepth,
 		activeDrop,
+		moveDocumentInto,
 		handlers,
 	} = useSidebarDnd( {
 		pages,
@@ -777,6 +780,7 @@ export default function Sidebar( {
 		isHome: isRowHome,
 		onSetHome: onSetRowHome,
 		isHomeUpdating,
+		onMoveTo: setMovingRecord,
 		autoRenameId,
 		onAutoRenameConsumed: () => setAutoRenameId( null ),
 		onCreateChild: createDefaultChildPage,
@@ -1357,6 +1361,16 @@ export default function Sidebar( {
 					onToggleCollapsed={ onToggleCollapsed }
 				/>
 			) }
+			{ movingRecord ? (
+				<MoveDocumentModal
+					record={ movingRecord }
+					records={ pages }
+					onMove={ ( parentId ) =>
+						moveDocumentInto( movingRecord.id, parentId )
+					}
+					onClose={ () => setMovingRecord( null ) }
+				/>
+			) : null }
 			{ templatesModal ? (
 				<TemplatesManagerModal
 					kind={ TEMPLATE_KIND_PAGE }
