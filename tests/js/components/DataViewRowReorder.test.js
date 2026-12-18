@@ -737,6 +737,190 @@ describe( 'DataViewRowReorder', () => {
 		expect( preview.textContent ).not.toMatch( /^0|0$/ );
 	} );
 
+	it( 'keeps a title cut by a narrow table in the preview', async () => {
+		// With the inspector open, the visible part of the table can be
+		// narrower than the title column, which runs under the sticky actions.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr>
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td><span>Title</span></td>
+							<td><span>Status</span></td>
+							<td class="dataviews-view-table__actions-column dataviews-view-table__actions-column--sticky"><button type="button">0</button></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 390,
+				height: 40,
+				right: 400,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 1000,
+			height: 40,
+			right: 1010,
+			bottom: 40,
+		} );
+		[
+			[ 10, 32 ],
+			[ 42, 358 ],
+			[ 400, 220 ],
+			[ 356, 44 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const primary = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelector( '.cortext-row-drag-preview__cell--primary' );
+			expect( primary ).toHaveTextContent( 'Title' );
+			// Cut where the actions chrome begins, as the row is.
+			expect( primary ).toHaveStyle( { flex: '0 0 310px' } );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
+	} );
+
+	it( 'keeps a title cut by a narrow right-to-left table in the preview', async () => {
+		// With the inspector open, the visible part of the table can be
+		// narrower than the title column, which runs under the sticky actions.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr style="direction: rtl">
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td><span>Title</span></td>
+							<td><span>Status</span></td>
+							<td class="dataviews-view-table__actions-column dataviews-view-table__actions-column--sticky"><button type="button">0</button></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 390,
+				height: 40,
+				right: 400,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 1000,
+			height: 40,
+			right: 1010,
+			bottom: 40,
+		} );
+		[
+			[ 368, 32 ],
+			[ 10, 358 ],
+			[ -210, 220 ],
+			[ 10, 44 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const primary = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelector( '.cortext-row-drag-preview__cell--primary' );
+			expect( primary ).toHaveTextContent( 'Title' );
+			// Cut where the actions chrome begins on the left, as the row is.
+			expect( primary ).toHaveStyle( { flex: '0 0 310px' } );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
+	} );
+
 	it( 'builds the table preview in RTL inline order', async () => {
 		const wrapper = document.createElement( 'div' );
 		wrapper.innerHTML = `
