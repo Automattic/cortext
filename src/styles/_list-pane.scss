@@ -16,6 +16,12 @@
 		width: auto;
 	}
 
+	// A row with a line under its name is taller. Its other cells, drag
+	// handle and menu sit in its middle, as in a collection's table.
+	.dataviews-view-table tbody td {
+		vertical-align: middle;
+	}
+
 	// The grid's actions column has no end padding. A list gives it back the
 	// room DataViews leaves, so the row buttons line up with the toolbar above
 	// and their focus ring isn't clipped at the table's edge.

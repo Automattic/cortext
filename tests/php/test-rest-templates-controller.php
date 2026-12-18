@@ -1005,6 +1005,39 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 0, $post_writes );
 	}
 
+	public function test_wp_v2_shows_how_a_template_starts(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Bug report',
+				// As the editor saves it: a blank line between blocks.
+				'content' => "<!-- wp:heading -->\n<h2>Steps to reproduce</h2>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>What did you <strong>do</strong>?</p>\n<!-- /wp:paragraph -->",
+			)
+		);
+		$empty_id    = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Blank',
+			)
+		);
+
+		$response = $this->request(
+			'GET',
+			'/wp/v2/crtxt_templates',
+			array(
+				'context' => 'edit',
+				'status'  => array( 'private', 'draft', 'publish' ),
+				'_fields' => 'id,' . TemplatePostType::EXCERPT_REST_FIELD,
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$excerpts = array_column( $response->get_data(), TemplatePostType::EXCERPT_REST_FIELD, 'id' );
+		$this->assertSame( 'Steps to reproduce What did you do?', $excerpts[ $template_id ] );
+		$this->assertSame( '', $excerpts[ $empty_id ] );
+	}
+
 	private function request( string $method, string $path, array $params = array() ) {
 		$request = new WP_REST_Request( $method, $path );
 		foreach ( $params as $key => $value ) {

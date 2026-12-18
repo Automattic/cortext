@@ -28,6 +28,7 @@ function toTemplate( record ) {
 		collection_id: Number( meta[ TEMPLATE_META_COLLECTION_ID ] ) || null,
 		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
 		is_default: Boolean( record.cortext_is_default ),
+		excerpt: record.cortext_excerpt ?? '',
 		modified: record.modified_gmt,
 		menu_order: record.menu_order ?? 0,
 	};

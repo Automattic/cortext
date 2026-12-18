@@ -22,9 +22,13 @@ import { __, sprintf } from '@wordpress/i18n';
 import { addCard, copy, pencil, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
+// The start's inline tokens are drawn as the editor draws them.
+import './mention/mention.scss';
 
 import Badge from './Badge';
 import DataViewRowReorder from './DataViewRowReorder';
+import { hydrateMentionIcons } from './mention/hydrateIcons';
+import { templateReferencesCss } from '../templates/editorStyles';
 import RowAction from './RowAction';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
@@ -38,6 +42,10 @@ import {
 } from '../templates';
 
 const TABLE_LAYOUT = { density: 'compact' };
+// A template's property references read as in its editor.
+const EXCERPT_REFERENCES_CSS = templateReferencesCss(
+	'.cortext-templates-list__excerpt'
+);
 const DEFAULT_LAYOUTS = { table: { layout: TABLE_LAYOUT } };
 
 function templateTitle( template ) {
@@ -223,26 +231,42 @@ export default function TemplatesList( {
 				enableGlobalSearch: true,
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
+					// Like a collection's title cell with Open: the text, then
+					// the actions, centered on the row. Use comes last, so it
+					// lines up on the blank document too.
 					<span className="cortext-templates-list__name">
-						{ item.isBlank ? (
-							<span className="cortext-templates-list__blank">
-								{ templateTitle( item ) }
+						<span className="cortext-templates-list__text">
+							<span className="cortext-templates-list__heading">
+								{ item.isBlank ? (
+									<span className="cortext-templates-list__blank">
+										{ templateTitle( item ) }
+									</span>
+								) : (
+									<Button
+										className="cortext-templates-list__title"
+										variant="link"
+										onClick={ () => onEdit( item.id ) }
+									>
+										{ templateTitle( item ) }
+									</Button>
+								) }
+								{ item.is_default ? (
+									<Badge>
+										{ __( 'Default', 'cortext' ) }
+									</Badge>
+								) : null }
 							</span>
-						) : (
-							<Button
-								className="cortext-templates-list__title"
-								variant="link"
-								onClick={ () => onEdit( item.id ) }
-							>
-								{ templateTitle( item ) }
-							</Button>
-						) }
-						{ item.is_default ? (
-							<Badge>{ __( 'Default', 'cortext' ) }</Badge>
-						) : null }
-						{ /* At the end of the name, like Open in a
-						collection's table. Use comes last, so it lines up on
-						the blank document too. */ }
+							{ item.excerpt ? (
+								<span
+									className="cortext-templates-list__excerpt"
+									// Markup the server cleaned, keeping
+									// only the inline tokens.
+									dangerouslySetInnerHTML={ {
+										__html: item.excerpt,
+									} }
+								/>
+							) : null }
+						</span>
 						<span className="cortext-templates-list__row-actions">
 							{ item.isBlank ? null : (
 								<RowAction
@@ -394,6 +418,12 @@ export default function TemplatesList( {
 		};
 	}, [ ordered, templates, view, viewFields ] );
 
+	// A collection's mention in a template's start shows its icon, as on
+	// published pages.
+	useEffect( () => {
+		hydrateMentionIcons( wrapperRef.current );
+	}, [ data ] );
+
 	return (
 		<>
 			{ error ? (
@@ -407,6 +437,7 @@ export default function TemplatesList( {
 				</div>
 			) : (
 				<div ref={ wrapperRef } className="cortext-templates-list">
+					<style>{ EXCERPT_REFERENCES_CSS }</style>
 					<DataViews
 						data={ data }
 						fields={ viewFields }

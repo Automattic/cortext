@@ -17,6 +17,7 @@ import {
 	PublicDataViewErrorBoundary,
 	PublicDataViewErrorFallback,
 } from './components/PublicDataView';
+import { hydrateMentionIcons } from './components/mention/hydrateIcons';
 
 // The document-icon block's `wp` variant emits an empty marker because
 // @wordpress/icons is JS-only. Render the glyph into each marker; the color
@@ -41,17 +42,6 @@ function hydrateDocumentIcons( container ) {
 				<DocumentIconWp name={ name } size={ 44 } />
 			);
 		} );
-	} );
-}
-
-function hydrateMentionIcons( container ) {
-	if ( ! container.querySelector( '.cortext-mention[data-crtxt-icon-wp]' ) ) {
-		return;
-	}
-	import(
-		/* webpackChunkName: "mention-icon-wp" */ './components/mention/icon'
-	).then( ( { hydrateMentionWpIconMasks } ) => {
-		hydrateMentionWpIconMasks( container );
 	} );
 }
 

@@ -26,6 +26,8 @@ use Cortext\Documents\DocumentDuplicator;
 use Cortext\Documents\MembershipReconciler;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Frontend\MentionRenderer;
+use Cortext\Frontend\PropertyRenderer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
@@ -1255,6 +1257,29 @@ final class Documents {
 	}
 
 	/**
+	 * How many words an excerpt keeps.
+	 */
+	private const EXCERPT_WORDS = 30;
+
+	/**
+	 * The saved markup a template's start keeps: links and spans, which carry
+	 * its inline tokens (mentions of documents and people, property
+	 * references) and inline formats like underline. Everything else reads
+	 * as plain text.
+	 */
+	private const EXCERPT_TAGS = array(
+		'a'    => array(
+			'class'  => true,
+			'data-*' => true,
+		),
+		'span' => array(
+			'class'  => true,
+			'style'  => true,
+			'data-*' => true,
+		),
+	);
+
+	/**
 	 * Builds a short, plain-text excerpt for search results. Prefers the
 	 * explicit `post_excerpt` when set; falls back to a trimmed version of
 	 * `post_content` with blocks stripped.
@@ -1277,7 +1302,71 @@ final class Documents {
 		$rendered = preg_replace( '/\s+/', ' ', $rendered ?? '' );
 		$rendered = trim( (string) $rendered );
 
-		return wp_trim_words( $rendered, 30, '…' );
+		return wp_trim_words( $rendered, self::EXCERPT_WORDS, '…' );
+	}
+
+	/**
+	 * How a template starts, with its inline tokens kept so a list can draw
+	 * them as its editor does: mentions with their documents' and people's
+	 * current names, and property references, its blanks, with their
+	 * properties' current names. Links become spans, since the start is for
+	 * reading and chips are styled by class. Safe to print as HTML.
+	 *
+	 * @param WP_Post $post Template post.
+	 */
+	public static function build_template_excerpt( WP_Post $post ): string {
+		$content = (string) $post->post_content;
+		if ( '' === trim( $content ) ) {
+			return '';
+		}
+
+		// Clean what was saved first, then draw the tokens: the renderers'
+		// markup is escaped, and keeps the styles their icons are drawn with.
+		$html = wp_kses( excerpt_remove_blocks( $content ), self::EXCERPT_TAGS );
+		$html = ( new MentionRenderer() )->refresh_mentions( $html );
+		$html = ( new PropertyRenderer() )->with_names( $html );
+
+		$links = new \WP_HTML_Tag_Processor( $html );
+		while ( $links->next_tag( 'a' ) ) {
+			foreach ( array( 'href', 'target', 'rel' ) as $attribute ) {
+				$links->remove_attribute( $attribute );
+			}
+		}
+		$html = (string) preg_replace( array( '#<a\b#i', '#</a>#i' ), array( '<span', '</span>' ), $links->get_updated_html() );
+		$html = trim( (string) preg_replace( '/\s+/', ' ', $html ) );
+
+		return self::trim_html_words( $html, self::EXCERPT_WORDS );
+	}
+
+	/**
+	 * Keeps the first words of `$html`, counting only its text, and closes
+	 * the tags a cut leaves open, like `wp_trim_words()` for markup.
+	 *
+	 * @param string $html  Markup with whitespace already collapsed.
+	 * @param int    $limit Words to keep.
+	 */
+	private static function trim_html_words( string $html, int $limit ): string {
+		$kept  = '';
+		$words = 0;
+		foreach ( preg_split( '/(<[^>]*>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY ) as $part ) {
+			if ( str_starts_with( $part, '<' ) ) {
+				$kept .= $part;
+				continue;
+			}
+			foreach ( preg_split( '/(\s+)/', $part, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY ) as $piece ) {
+				if ( '' !== trim( $piece ) ) {
+					if ( $words === $limit ) {
+						// A token that would open with no words left would
+						// draw as an empty chip, so it goes.
+						$kept = (string) preg_replace( '#(?:<span\b[^>]*>)+$#', '', rtrim( $kept ) );
+						return force_balance_tags( rtrim( $kept ) ) . '…';
+					}
+					++$words;
+				}
+				$kept .= $piece;
+			}
+		}
+		return $kept;
 	}
 
 	/**
