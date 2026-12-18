@@ -8,7 +8,6 @@ import {
 import {
 	useCallback,
 	useEffect,
-	useId,
 	useMemo,
 	useRef,
 	useState,
@@ -23,6 +22,9 @@ import {
 } from '@wordpress/icons';
 
 import { isComposingEvent } from '../../utils/keyboard';
+import ValueDescription, {
+	useValueDescriptionId,
+} from '../fields/ValueDescription';
 import useCollectionRows from '../../hooks/useCollectionRows';
 import useCollectionRowsByIds from '../../hooks/useCollectionRowsByIds';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
@@ -56,6 +58,26 @@ function archivedTooltip( ref ) {
 		: undefined;
 }
 
+// A related document's title. Screen readers also hear when it's archived,
+// which the chip only shows with its icon and colors.
+function RefTitle( { refRecord, className } ) {
+	if ( ! isArchivedRelationRef( refRecord ) ) {
+		return (
+			<span className={ className }>{ relationTitle( refRecord ) }</span>
+		);
+	}
+	return (
+		<>
+			<span className={ className } aria-hidden="true">
+				{ relationTitle( refRecord ) }
+			</span>
+			<VisuallyHidden as="span">
+				{ archivedRelationLabel( relationTitle( refRecord ) ) }
+			</VisuallyHidden>
+		</>
+	);
+}
+
 /**
  * The documents a relation points to, as the chips a property shows them
  * in.
@@ -84,9 +106,10 @@ export function RelationChips( { refs } ) {
 								: arrowUpRight
 						}
 					/>
-					<span className="cortext-relation-ref__title">
-						{ relationTitle( ref ) }
-					</span>
+					<RefTitle
+						refRecord={ ref }
+						className="cortext-relation-ref__title"
+					/>
 				</span>
 			) ) }
 		</span>
@@ -115,7 +138,7 @@ export default function RelationEditor( {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ createError, setCreateError ] = useState( '' );
 	const searchRef = useRef( null );
-	const archivedDescriptionId = useId();
+	const valueId = useValueDescriptionId();
 	const createRowDocument = useCreateRowDocument();
 	const { touchRecent } = useRecents();
 	const savedIds = useMemo( () => relationIds( value ), [ value ] );
@@ -209,8 +232,6 @@ export default function RelationEditor( {
 			return fromValue || { id };
 		} );
 	}, [ selectedIds, currentRefs, byIdRows, accumulatedRows ] );
-
-	const archivedSelectedRefs = selectedRefs.filter( isArchivedRelationRef );
 
 	const unselectedRows = accumulatedRows.filter(
 		( row ) => ! selectedIds.includes( row.id )
@@ -355,35 +376,22 @@ export default function RelationEditor( {
 					onClick={ onToggle }
 					aria-expanded={ isOpen }
 					aria-label={ label }
-					aria-describedby={
-						archivedSelectedRefs.length
-							? archivedDescriptionId
-							: undefined
-					}
+					aria-describedby={ valueId }
 				>
-					{ selectedRefs.length ? (
-						<RelationChips refs={ selectedRefs } />
-					) : (
-						<span className="cortext-relation-edit__toggle-placeholder">
-							{ __( 'Select…', 'cortext' ) }
-						</span>
-					) }
+					<ValueDescription id={ valueId }>
+						{ selectedRefs.length ? (
+							<RelationChips refs={ selectedRefs } />
+						) : (
+							<span className="cortext-relation-edit__toggle-placeholder">
+								{ __( 'Select…', 'cortext' ) }
+							</span>
+						) }
+					</ValueDescription>
 					<Icon
 						icon={ chevronDown }
 						size={ 16 }
 						className="cortext-relation-edit__toggle-chevron"
 					/>
-					{ archivedSelectedRefs.length ? (
-						<VisuallyHidden as="span" id={ archivedDescriptionId }>
-							{ archivedSelectedRefs
-								.map( ( ref ) =>
-									archivedRelationLabel(
-										relationTitle( ref )
-									)
-								)
-								.join( ', ' ) }
-						</VisuallyHidden>
-					) : null }
 				</Button>
 			) }
 			renderContent={ ( { onClose } ) => (
@@ -417,6 +425,9 @@ export default function RelationEditor( {
 									return;
 								}
 								if ( unselectedRows.length > 0 ) {
+									// A second Enter shouldn't link the next
+									// match too.
+									setSearch( '' );
 									if (
 										await toggle( unselectedRows[ 0 ].id )
 									) {
@@ -448,25 +459,10 @@ export default function RelationEditor( {
 										) }
 										title={ archivedTooltip( ref ) }
 									>
-										{ isArchivedRelationRef( ref ) ? (
-											<>
-												<span
-													className="cortext-relation-edit__selected-title"
-													aria-hidden="true"
-												>
-													{ relationTitle( ref ) }
-												</span>
-												<VisuallyHidden as="span">
-													{ archivedRelationLabel(
-														relationTitle( ref )
-													) }
-												</VisuallyHidden>
-											</>
-										) : (
-											<span className="cortext-relation-edit__selected-title">
-												{ relationTitle( ref ) }
-											</span>
-										) }
+										<RefTitle
+											refRecord={ ref }
+											className="cortext-relation-edit__selected-title"
+										/>
 										<Button
 											className="cortext-relation-edit__remove"
 											icon={ closeSmall }

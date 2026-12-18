@@ -39,6 +39,9 @@ import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
 import PlaceEditor from './fields/PlaceEditor';
+import ValueDescription, {
+	useValueDescriptionId,
+} from './fields/ValueDescription';
 import { parseNumberPropertyValue } from './rowDetailUtils';
 import {
 	isPlaceValue,
@@ -622,9 +625,9 @@ export function formatDisplay( value, type, options = {} ) {
 // cleanly. JSX content (chips, links, icons) carries its own truncation/wrap
 // rules and renders directly: `white-space: nowrap` above `flex-wrap: wrap`
 // chips made multiselect cells overflow into adjacent columns.
-function CellContent( { children } ) {
+function CellContent( { children, id } ) {
 	return (
-		<span className="cortext-editable-cell__content">
+		<span id={ id } className="cortext-editable-cell__content">
 			{ typeof children === 'string' ? (
 				<span className="cortext-editable-cell__display">
 					{ children }
@@ -646,6 +649,7 @@ function isNestedLink( event ) {
 }
 
 function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
+	const valueId = useValueDescriptionId();
 	const activateFromNestedInteractive = ( event ) => {
 		if ( disabled || isNestedLink( event ) ) {
 			return;
@@ -698,9 +702,12 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 					  }
 			}
 			aria-label={ ariaLabel }
+			aria-describedby={
+				! disabled && children !== '' ? valueId : undefined
+			}
 			aria-hidden={ disabled }
 		>
-			<CellContent>{ children }</CellContent>
+			<CellContent id={ valueId }>{ children }</CellContent>
 			{ ! disabled && (
 				<Icon
 					className="cortext-editable-cell__edit-indicator"
@@ -890,6 +897,7 @@ export function SelectEditor( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
+	const valueId = useValueDescriptionId();
 	const items = useMemo( () => elements ?? [], [ elements ] );
 	const labelFor = useMemo( () => {
 		const map = new Map( items.map( ( e ) => [ e.value, e.label ] ) );
@@ -936,8 +944,11 @@ export function SelectEditor( {
 				{ ...( onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {} ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ triggerContent }
+				<ValueDescription id={ valueId }>
+					{ triggerContent }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
@@ -982,6 +993,7 @@ export function DateEditor( {
 	contentClassName = 'cortext-editable-cell__date',
 	closeOnCommit = true,
 } ) {
+	const valueId = useValueDescriptionId();
 	return (
 		<Dropdown
 			defaultOpen={ defaultOpen }
@@ -996,10 +1008,13 @@ export function DateEditor( {
 					onClick={ onToggle }
 					aria-expanded={ isOpen }
 					aria-label={ label }
+					aria-describedby={ valueId }
 				>
-					{ value
-						? formatDisplay( value, type, { format } )
-						: emptyLabel }
+					<ValueDescription id={ valueId }>
+						{ value
+							? formatDisplay( value, type, { format } )
+							: emptyLabel }
+					</ValueDescription>
 				</Button>
 			) }
 			renderContent={ ( { onClose } ) => (

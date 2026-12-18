@@ -335,7 +335,7 @@ describe( 'RelationEditor', () => {
 		);
 		expect(
 			screen.getByRole( 'button', { name: 'Assignee' } )
-		).toHaveAccessibleDescription( 'Ada Lovelace (archived)' );
+		).toHaveAccessibleDescription( 'Ada Lovelace (archived) Alan Turing' );
 		await flushPopoverEffects();
 	} );
 

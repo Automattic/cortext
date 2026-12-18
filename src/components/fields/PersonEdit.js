@@ -6,6 +6,7 @@ import './PersonEdit.scss';
 
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { isComposingEvent } from '../../utils/keyboard';
+import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 import { PEOPLE_PER_PAGE, searchPeople } from '../mention/peopleDirectory';
 import PersonChips, {
 	PersonChip,
@@ -37,6 +38,7 @@ export default function PersonEdit( {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
 	const [ current, setCurrent ] = useState( () => peopleFromValue( value ) );
+	const valueId = useValueDescriptionId();
 	const [ search, setSearch ] = useState( '' );
 	// `null` until the first search answers. `resultsFor` is the term the
 	// results answer, so "Add" only shows once that very term found nobody.
@@ -136,16 +138,19 @@ export default function PersonEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ current.length > 0 ? (
-					<PersonChips people={ current } />
-				) : (
-					<span className="cortext-select-edit__placeholder">
-						{ single
-							? __( 'Add a person…', 'cortext' )
-							: __( 'Add people…', 'cortext' ) }
-					</span>
-				) }
+				<ValueDescription id={ valueId }>
+					{ current.length > 0 ? (
+						<PersonChips people={ current } />
+					) : (
+						<span className="cortext-select-edit__placeholder">
+							{ single
+								? __( 'Add a person…', 'cortext' )
+								: __( 'Add people…', 'cortext' ) }
+						</span>
+					) }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
