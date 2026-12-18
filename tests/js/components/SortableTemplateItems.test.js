@@ -2,12 +2,12 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 
 // jsdom has no layout for dnd-kit to measure, so the tests drop straight
 // through the context's handler.
-let mockDragEnd;
+let mockDnd;
 jest.mock( '@dnd-kit/core', () => ( {
 	...jest.requireActual( '@dnd-kit/core' ),
-	DndContext: ( { children, onDragEnd } ) => {
-		mockDragEnd = onDragEnd;
-		return children;
+	DndContext: ( props ) => {
+		mockDnd = props;
+		return props.children;
 	},
 } ) );
 
@@ -42,7 +42,10 @@ function renderItems( onError = jest.fn() ) {
 
 function drop( activeId, overId ) {
 	act( () => {
-		mockDragEnd( { active: { id: activeId }, over: { id: overId } } );
+		mockDnd.onDragEnd( {
+			active: { id: activeId },
+			over: { id: overId },
+		} );
 	} );
 }
 
@@ -101,5 +104,32 @@ describe( 'SortableTemplateItems', () => {
 				"Couldn't save the templates' order."
 			)
 		);
+	} );
+
+	it( 'names the templates it announces while one is dragged', () => {
+		renderItems();
+		const { announcements } = mockDnd.accessibility;
+
+		expect( announcements.onDragStart( { active: { id: 3 } } ) ).toBe(
+			'Picked up Three.'
+		);
+		expect(
+			announcements.onDragEnd( {
+				active: { id: 3 },
+				over: { id: 1 },
+			} )
+		).toBe( 'Three was dropped over One.' );
+	} );
+
+	it( 'leaves the order alone when a drag is cancelled', () => {
+		renderItems();
+
+		act( () => mockDnd.onDragStart( { active: { id: 1 } } ) );
+		act( () => mockDnd.onDragCancel() );
+
+		expect( mockReorderTemplates ).not.toHaveBeenCalled();
+		expect(
+			screen.getAllByTestId( 'item' ).map( ( item ) => item.textContent )
+		).toEqual( [ 'One', 'Two', 'Three' ] );
 	} );
 } );
