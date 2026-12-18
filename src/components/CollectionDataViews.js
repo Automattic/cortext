@@ -5,6 +5,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
+import { useMergeRefs } from '@wordpress/compose';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useDispatch } from '@wordpress/data';
 import {
@@ -44,7 +45,11 @@ import {
 	useOpenDocumentId,
 } from './DocumentPeekProvider';
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
-import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
+import {
+	CELL_SELECTOR,
+	NESTED_LINK_SELECTOR,
+	RowMutationContext,
+} from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
@@ -57,6 +62,8 @@ import {
 import { placeRow } from './board/boardMoves';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
+import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
+import { getReadOnlyState } from '../documents/readOnly';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -359,6 +366,13 @@ export default function CollectionDataViews( {
 	const showLoadingShell = isShellLoading || holdLoadingShell;
 
 	const tableWrapperRef = useRef( null );
+	const claimEditingKeysRef = useClaimEditingKeys( {
+		escapeWithin: CELL_SELECTOR,
+	} );
+	const dataViewRef = useMergeRefs( [
+		tableWrapperRef,
+		claimEditingKeysRef,
+	] );
 	const surfaceFocusRequestRef = useRef( surfaceFocusRequest );
 	surfaceFocusRequestRef.current = surfaceFocusRequest;
 	const claimedSurfaceFocusTokenRef = useRef( null );
@@ -672,17 +686,19 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// Returns whether there was a cell to move to.
 	const requestNext = useCallback(
 		( rowId, fieldId, direction ) => {
-			if ( ! dataFiltered.length || ! editableVisibleFields.length ) {
-				return;
+			const rows = dataFilteredInRenderOrder;
+			if ( ! rows.length || ! editableVisibleFields.length ) {
+				return false;
 			}
 			const fieldIdx = editableVisibleFields.findIndex(
 				( f ) => f.id === fieldId
 			);
-			const rowIdx = dataFiltered.findIndex( ( r ) => r.id === rowId );
+			const rowIdx = rows.findIndex( ( r ) => r.id === rowId );
 			if ( fieldIdx < 0 || rowIdx < 0 ) {
-				return;
+				return false;
 			}
 
 			let nextField = fieldIdx + direction;
@@ -694,18 +710,27 @@ export default function CollectionDataViews( {
 				nextField = editableVisibleFields.length - 1;
 				nextRow -= 1;
 			}
-			if ( nextRow < 0 || nextRow >= dataFiltered.length ) {
+			// Locked, archived and trashed rows have no editable cells.
+			while (
+				nextRow >= 0 &&
+				nextRow < rows.length &&
+				getReadOnlyState( rows[ nextRow ] ) !== null
+			) {
+				nextRow += direction;
+			}
+			if ( nextRow < 0 || nextRow >= rows.length ) {
 				// Off the table edge; stop. Pagination crossings are out of
 				// scope for v1.
-				return;
+				return false;
 			}
 
 			setEditRequest( {
-				rowId: dataFiltered[ nextRow ].id,
+				rowId: rows[ nextRow ].id,
 				fieldId: editableVisibleFields[ nextField ].id,
 			} );
+			return true;
 		},
-		[ dataFiltered, editableVisibleFields ]
+		[ dataFilteredInRenderOrder, editableVisibleFields ]
 	);
 
 	// Inline field saves still in flight, registered with the active editor so
@@ -903,7 +928,9 @@ export default function CollectionDataViews( {
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
-			requestNext,
+			// Board cards leave empty values out, so Tab from a card's value
+			// could aim at a cell that isn't there.
+			requestNext: isBoardLayout ? undefined : requestNext,
 			optionOverrides,
 			updateFieldOptions,
 			formatOverrides,
@@ -2372,7 +2399,7 @@ export default function CollectionDataViews( {
 					>
 						<div
 							className="cortext-data-view"
-							ref={ tableWrapperRef }
+							ref={ dataViewRef }
 							onPointerDownCapture={
 								handleDataViewPointerDownCapture
 							}

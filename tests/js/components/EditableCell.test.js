@@ -13,6 +13,10 @@ import {
 } from '../../../src/components/EditableCell';
 
 const mockOpenDocument = jest.fn();
+const mockSpeak = jest.fn();
+jest.mock( '@wordpress/a11y', () => ( {
+	speak: ( ...args ) => mockSpeak( ...args ),
+} ) );
 jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
 	...jest.requireActual( '../../../src/components/DocumentPeekProvider' ),
 	useDocumentPeekActions: () => ( {
@@ -1254,6 +1258,154 @@ describe( 'EditableCell text editor', () => {
 			fireEvent.keyDown( input, { key: 'Enter' } );
 		} );
 		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', '日本語' );
+	} );
+
+	function renderTextCell(
+		saveRowField = jest.fn().mockResolvedValue( {} )
+	) {
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true } }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: 'Ada' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		return saveRowField;
+	}
+
+	it( 'puts focus back on the cell when Escape cancels the edit', () => {
+		mockSpeak.mockClear();
+		const saveRowField = renderTextCell();
+		const shell = screen.getByRole( 'button', { name: 'Name' } );
+		shell.focus();
+		fireEvent.keyDown( shell, { key: 'Enter' } );
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Editing Name.' );
+
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		input.focus();
+		fireEvent.change( input, { target: { value: 'Grace' } } );
+		fireEvent.keyDown( input, { key: 'Escape' } );
+
+		expect( saveRowField ).not.toHaveBeenCalled();
+		expect( screen.getByRole( 'button', { name: 'Name' } ) ).toHaveFocus();
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Edit cancelled.' );
+	} );
+
+	it( 'puts focus back on the cell once Enter saves', async () => {
+		mockSpeak.mockClear();
+		const saveRowField = renderTextCell();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		input.focus();
+		fireEvent.change( input, { target: { value: 'Grace' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', 'Grace' );
+		expect( screen.getByRole( 'button', { name: 'Name' } ) ).toHaveFocus();
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Name saved.' );
+	} );
+
+	it( 'leaves focus alone when the editor closes because focus moved elsewhere', async () => {
+		render(
+			<>
+				<button type="button">Elsewhere</button>
+				<RowMutationContext.Provider
+					value={ {
+						saveRowField: jest.fn().mockResolvedValue( {} ),
+						canEditCells: true,
+					} }
+				>
+					<EditableCell
+						item={ { id: 1, meta: { name: 'Ada' } } }
+						fieldId="name"
+						fieldType="text"
+						label="Name"
+					/>
+				</RowMutationContext.Provider>
+			</>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		const elsewhere = screen.getByRole( 'button', { name: 'Elsewhere' } );
+		// Leaving the input saves it and closes the editor.
+		await act( async () => {
+			elsewhere.focus();
+		} );
+		expect( input ).not.toBeInTheDocument();
+
+		expect( elsewhere ).toHaveFocus();
+	} );
+
+	it( 'marks the input as handling Tab, which saves and opens the next cell', () => {
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField: jest.fn().mockResolvedValue( {} ),
+					canEditCells: true,
+					requestNext: jest.fn(),
+				} }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: 'Ada' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		expect(
+			screen.getByRole( 'textbox', { name: 'Name' } )
+		).toHaveAttribute( 'data-cortext-handles-tab' );
+	} );
+} );
+
+describe( 'EditableCell checkbox', () => {
+	function renderCheckbox( requestNext ) {
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField: jest.fn().mockResolvedValue( {} ),
+					canEditCells: true,
+					requestNext,
+				} }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { done: false } } }
+					fieldId="done"
+					fieldType="checkbox"
+					label="Done"
+				/>
+			</RowMutationContext.Provider>
+		);
+		return screen.getByRole( 'checkbox', { name: 'Done' } );
+	}
+
+	it( 'opens the next cell on Tab', () => {
+		const requestNext = jest.fn( () => true );
+		const checkbox = renderCheckbox( requestNext );
+		const event = fireEvent.keyDown( checkbox, { key: 'Tab' } );
+		expect( requestNext ).toHaveBeenCalledWith( 1, 'done', 1 );
+		// fireEvent returns false when the default was prevented.
+		expect( event ).toBe( false );
+	} );
+
+	it( 'lets Tab move on at the edge of the table', () => {
+		const requestNext = jest.fn( () => false );
+		const checkbox = renderCheckbox( requestNext );
+		const event = fireEvent.keyDown( checkbox, {
+			key: 'Tab',
+			shiftKey: true,
+		} );
+		expect( requestNext ).toHaveBeenCalledWith( 1, 'done', -1 );
+		expect( event ).toBe( true );
 	} );
 } );
 

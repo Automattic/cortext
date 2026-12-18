@@ -1,4 +1,5 @@
-import { __ } from '@wordpress/i18n';
+import { speak } from '@wordpress/a11y';
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	Button,
 	CheckboxControl,
@@ -46,6 +47,7 @@ import {
 	placeText,
 } from '../utils/place';
 import { isComposingEvent } from '../utils/keyboard';
+import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -125,6 +127,30 @@ const NESTED_DISPLAY_INTERACTIVE_SELECTOR =
 // Links inside a cell (URL, phone, relation chips) handle their own clicks
 // and Enter, so they navigate instead of opening the editor.
 export const NESTED_LINK_SELECTOR = 'a[href]';
+// Everything a cell renders in a collection, editable or not.
+export const CELL_SELECTOR = '.cortext-editable-cell, .cortext-cell-checkbox';
+
+// Whether focus went nowhere when an editor closed: to a document's body,
+// or to the cell itself. A click on something that takes focus keeps it
+// there; a click on empty space counts as focus going nowhere.
+function isFocusLostFrom( cell ) {
+	const doc = cell.ownerDocument;
+	const active = doc.activeElement;
+	if ( active && active !== doc.body && ! cell.contains( active ) ) {
+		return false;
+	}
+	// In the editor canvas, popovers render in the parent document.
+	const frame = doc.defaultView?.frameElement;
+	if ( ! frame ) {
+		return true;
+	}
+	const parentActive = frame.ownerDocument.activeElement;
+	return (
+		! parentActive ||
+		parentActive === frame.ownerDocument.body ||
+		parentActive === frame
+	);
+}
 
 // Clamp decimals to a sane range; Intl.NumberFormat throws above 100.
 function clampDecimals( decimals ) {
@@ -765,6 +791,9 @@ function TextLikeEditor( {
 		}
 	};
 
+	// The editor's Tab handler opens the next cell.
+	const tabProps = onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {};
+
 	if ( type === 'number' ) {
 		if ( compact ) {
 			return (
@@ -777,6 +806,7 @@ function TextLikeEditor( {
 					onChange={ ( event ) => setLocal( event.target.value ) }
 					onBlur={ commit }
 					onKeyDown={ handleKeyDown }
+					{ ...tabProps }
 					aria-label={ label }
 				/>
 			);
@@ -793,6 +823,7 @@ function TextLikeEditor( {
 				onChange={ ( next ) => setLocal( next ?? '' ) }
 				onBlur={ commit }
 				onKeyDown={ handleKeyDown }
+				{ ...tabProps }
 				spinControls="none"
 				label={ label }
 				hideLabelFromVision
@@ -809,6 +840,7 @@ function TextLikeEditor( {
 				onChange={ ( event ) => setLocal( event.target.value ) }
 				onBlur={ commit }
 				onKeyDown={ handleKeyDown }
+				{ ...tabProps }
 				type={ inputTypeFor( type ) }
 				aria-label={ label }
 			/>
@@ -822,6 +854,7 @@ function TextLikeEditor( {
 			onChange={ setLocal }
 			onBlur={ commit }
 			onKeyDown={ handleKeyDown }
+			{ ...tabProps }
 			type={ inputTypeFor( type ) }
 			label={ label }
 			hideLabelFromVision
@@ -900,6 +933,7 @@ export function SelectEditor( {
 				className={ triggerClassName }
 				onClick={ () => setIsOpen( true ) }
 				onKeyDown={ handleTriggerKeyDown }
+				{ ...( onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {} ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
 			>
@@ -910,7 +944,9 @@ export function SelectEditor( {
 					anchor={ anchor }
 					placement="bottom-start"
 					onClose={ close }
-					focusOnMount="firstElement"
+					// The search field, not the current value's remove button,
+					// so Enter can't clear the value by accident.
+					focusOnMount="firstInputElement"
 				>
 					<EditOptionsPopover
 						recordId={ recordId }
@@ -950,6 +986,9 @@ export function DateEditor( {
 		<Dropdown
 			defaultOpen={ defaultOpen }
 			onToggle={ ( willOpen ) => ! willOpen && onCancel?.() }
+			// The calendar focuses the chosen day itself. "firstElement"
+			// would move focus to the end date toggle right after.
+			focusOnMount
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
 					variant="tertiary"
@@ -1053,6 +1092,13 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek;
 	const locale = siteLocale();
 	const is12Hour = format?.hour12 ?? true;
+	// Opening the picker focuses the chosen day, or today. Turning the end
+	// date on or off later swaps the calendar but leaves focus on the
+	// toggle.
+	const isOpeningRef = useRef( true );
+	useEffect( () => {
+		isOpeningRef.current = false;
+	}, [] );
 
 	const commit = ( from, to, keepOpen = true ) =>
 		onCommit(
@@ -1153,6 +1199,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 						weekStartsOn={ weekStartsOn }
 						locale={ locale }
 						aria-label={ label }
+						autoFocus={ isOpeningRef.current } // eslint-disable-line jsx-a11y/no-autofocus
 					/>
 				) : (
 					<Calendar
@@ -1163,6 +1210,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 						weekStartsOn={ weekStartsOn }
 						locale={ locale }
 						aria-label={ label }
+						autoFocus={ isOpeningRef.current } // eslint-disable-line jsx-a11y/no-autofocus
 					/>
 				) }
 			</div>
@@ -1326,6 +1374,36 @@ export default function EditableCell( {
 		clearEditRequest,
 	] );
 
+	// Tells screen readers when editing starts, and puts focus back on the
+	// cell when its editor closes and focus went nowhere, so the keyboard
+	// carries on from the cell.
+	const wasEditingRef = useRef( false );
+	useEffect( () => {
+		if ( isEditing ) {
+			wasEditingRef.current = true;
+			speak(
+				/* translators: %s: property name, like "Status". */
+				sprintf( __( 'Editing %s.', 'cortext' ), label )
+			);
+			return;
+		}
+		if ( ! wasEditingRef.current ) {
+			return;
+		}
+		wasEditingRef.current = false;
+		const cell = cellRef.current;
+		const shell = cell?.querySelector( '.cortext-editable-cell__shell' );
+		if ( shell && isFocusLostFrom( cell ) ) {
+			// Focus that left for a popover is in the parent document, and
+			// keys follow the focused window.
+			const view = shell.ownerDocument.defaultView;
+			if ( view?.frameElement ) {
+				view.focus();
+			}
+			shell.focus( { preventScroll: true } );
+		}
+	}, [ isEditing, label ] );
+
 	const canEdit = canEditCells && saveRowField;
 
 	// A read-only row in an editable view keeps the editable cell's box, so
@@ -1369,6 +1447,11 @@ export default function EditableCell( {
 		setError( null );
 	};
 
+	const cancelEditor = () => {
+		closeEditor();
+		speak( __( 'Edit cancelled.', 'cortext' ) );
+	};
+
 	// Saves without closing the editor and shows a failure in the cell.
 	// Editors that save on each pick (multiselect, relation) call this
 	// directly: `value` lags behind their picks while saves are in flight,
@@ -1382,6 +1465,8 @@ export default function EditableCell( {
 		try {
 			await saveRowField( rowId, fieldId, next );
 			setError( null );
+			/* translators: %s: property name, like "Status". */
+			speak( sprintf( __( '%s saved.', 'cortext' ), label ) );
 			return true;
 		} catch ( err ) {
 			if ( session === editorSessionRef.current ) {
@@ -1421,10 +1506,13 @@ export default function EditableCell( {
 	// Checkbox: direct toggle, no click-to-edit step. The ref + onKeyDown
 	// on the wrapper give Tab navigation a place to focus into and out of.
 	if ( fieldType === 'checkbox' ) {
+		// At the table's edge there is no next cell, so Tab moves on as usual.
 		const handleCheckboxKeyDown = ( event ) => {
-			if ( event.key === 'Tab' && requestNext ) {
+			if (
+				event.key === 'Tab' &&
+				requestNext?.( rowId, fieldId, event.shiftKey ? -1 : 1 )
+			) {
 				event.preventDefault();
-				requestNext( rowId, fieldId, event.shiftKey ? -1 : 1 );
 			}
 		};
 		return (
@@ -1490,9 +1578,7 @@ export default function EditableCell( {
 				<FilesEdit
 					rowId={ rowId }
 					value={ value }
-					onSave={ ( nextIds ) =>
-						saveRowField?.( rowId, fieldId, nextIds )
-					}
+					onSave={ save }
 					onCancel={ closeEditor }
 					label={ label }
 				/>
@@ -1503,9 +1589,7 @@ export default function EditableCell( {
 					rowId={ rowId }
 					value={ value }
 					single={ format?.person_single === true }
-					onSave={ ( nextIds ) =>
-						saveRowField?.( rowId, fieldId, nextIds )
-					}
+					onSave={ save }
 					onCancel={ closeEditor }
 					label={ label }
 				/>
@@ -1563,7 +1647,7 @@ export default function EditableCell( {
 					value={ value ?? '' }
 					type={ fieldType === 'title' ? 'text' : fieldType }
 					onCommit={ commit }
-					onCancel={ closeEditor }
+					onCancel={ cancelEditor }
 					onError={ setError }
 					onTab={ ( direction ) =>
 						requestNext?.( rowId, fieldId, direction )

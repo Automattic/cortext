@@ -128,7 +128,7 @@ export default function MultiselectEdit( {
 					anchor={ anchor }
 					placement="bottom-start"
 					onClose={ close }
-					focusOnMount="firstElement"
+					focusOnMount="firstInputElement"
 				>
 					<EditOptionsPopover
 						recordId={ recordId }
