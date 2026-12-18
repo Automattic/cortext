@@ -10,8 +10,10 @@
  * autosave.
  */
 
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, CheckboxControl } from '@wordpress/components';
+import { useMergeRefs } from '@wordpress/compose';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
@@ -64,6 +66,7 @@ import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
+import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import { saveRowDocumentField } from './rowDocumentMutations';
 import { isComposingEvent } from '../utils/keyboard';
 import { useActiveEditor } from './ActiveEditorContext';
@@ -360,6 +363,8 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 		value === null || value === undefined ? '' : String( value );
 	const [ draft, setDraft ] = useState( textValue );
 	const [ isFocused, setIsFocused ] = useState( false );
+	// The value when the field took focus, which Escape goes back to.
+	const focusValueRef = useRef( textValue );
 	const controlRef = useRef( null );
 	const resizeControl = useCallback( () => {
 		const control = controlRef.current;
@@ -433,10 +438,23 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 				setDraft( next );
 				onChange( next );
 			} }
-			onFocus={ () => setIsFocused( true ) }
+			onFocus={ () => {
+				focusValueRef.current = draft;
+				setIsFocused( true );
+			} }
 			onKeyDown={ ( event ) => {
-				if ( event.key === 'Enter' && ! isComposingEvent( event ) ) {
+				if ( isComposingEvent( event ) ) {
+					return;
+				}
+				if ( event.key === 'Enter' ) {
 					event.preventDefault();
+				} else if (
+					event.key === 'Escape' &&
+					draft !== focusValueRef.current
+				) {
+					setDraft( focusValueRef.current );
+					onChange( focusValueRef.current );
+					speak( __( 'Edit cancelled.', 'cortext' ) );
 				}
 			} }
 		/>
@@ -449,6 +467,8 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 	const inputRef = useRef( null );
 	const committedTextRef = useRef( textValue );
 	const committedValueRef = useRef( value ?? null );
+	// The value when the field took focus, which Escape goes back to.
+	const focusValueRef = useRef( value ?? null );
 	const [ draft, setDraft ] = useState( textValue );
 	const [ isFocused, setIsFocused ] = useState( false );
 	const formattedDisplay = useMemo( () => {
@@ -578,10 +598,29 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 			onMouseDown={ handleInputInteractionStart }
 			onPointerDown={ handleInputInteractionStart }
 			onFocus={ ( event ) => {
+				focusValueRef.current = committedValueRef.current;
 				// The resting value may include formatting (for example
 				// thousands separators). Swap the DOM value immediately so
 				// keyboard input after focus edits the raw number.
 				showRawInputValue( event.currentTarget );
+			} }
+			onKeyDown={ ( event ) => {
+				if ( event.key !== 'Escape' || isComposingEvent( event ) ) {
+					return;
+				}
+				const focusValue = focusValueRef.current;
+				const focusText =
+					focusValue === null ? '' : String( focusValue );
+				if ( draft === focusText ) {
+					return;
+				}
+				setDraft( focusText );
+				if ( ! Object.is( committedValueRef.current, focusValue ) ) {
+					onChange( focusValue );
+					committedValueRef.current = focusValue;
+					committedTextRef.current = focusText;
+				}
+				speak( __( 'Edit cancelled.', 'cortext' ) );
 			} }
 		/>
 	);
@@ -1161,6 +1200,9 @@ export default function RowProperties( {
 		setSuppressedDropAnimationFieldId,
 	] = useState( null );
 	const propertiesRef = useRef( null );
+	// Escape on a property never sends focus to the canvas.
+	const claimEditingKeysRef = useClaimEditingKeys();
+	const rowsRef = useMergeRefs( [ propertiesRef, claimEditingKeysRef ] );
 	const isMountedRef = useRef( true );
 	const pendingSavesRef = useRef( new Map() );
 	const inFlightSavesRef = useRef( new Set() );
@@ -1366,6 +1408,15 @@ export default function RowProperties( {
 					fieldSaveVersionsRef.current.get( fieldId ) ===
 					entry.version;
 				if ( isLatestSave ) {
+					if ( entry.announceLabel ) {
+						speak(
+							sprintf(
+								/* translators: %s: property name, like "Status". */
+								__( '%s saved.', 'cortext' ),
+								entry.announceLabel
+							)
+						);
+					}
 					applyCommittedFieldValue( fieldId, entry, updated );
 					setFieldErrors( ( current ) =>
 						withoutKey( current, fieldId )
@@ -1434,6 +1485,9 @@ export default function RowProperties( {
 				value,
 				version,
 				hasHydratedValue: usesHydratedValue( field ?? { id: fieldId } ),
+				// Values picked from a menu are announced once saved. Typed
+				// ones save as they're typed, which would be too chatty.
+				announceLabel: debounce ? null : field?.label,
 			} );
 			clearSaveTimer( fieldId );
 
@@ -1754,6 +1808,7 @@ export default function RowProperties( {
 							debounce: shouldDebouncePropertySave(
 								options.field ?? { id: fieldId }
 							),
+							field: options.field,
 						} );
 					}
 				);
@@ -1929,7 +1984,7 @@ export default function RowProperties( {
 
 	const rows = (
 		<div
-			ref={ propertiesRef }
+			ref={ rowsRef }
 			className="cortext-row-detail__properties cortext-row-detail__properties--rows"
 			aria-label={ fieldCountLabel }
 			aria-disabled={ saveLockedForRender || undefined }

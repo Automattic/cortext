@@ -22,6 +22,7 @@ import {
 	plus,
 } from '@wordpress/icons';
 
+import { isComposingEvent } from '../../utils/keyboard';
 import useCollectionRows from '../../hooks/useCollectionRows';
 import useCollectionRowsByIds from '../../hooks/useCollectionRowsByIds';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
@@ -399,6 +400,32 @@ export default function RelationEditor( {
 							onChange={ ( event ) =>
 								setSearch( event.target.value )
 							}
+							onKeyDown={ async ( event ) => {
+								// Enter takes the first match, or creates
+								// what was typed when nothing matches.
+								if (
+									event.key !== 'Enter' ||
+									isComposingEvent( event ) ||
+									! search.trim()
+								) {
+									return;
+								}
+								event.preventDefault();
+								// Results for an earlier search would pick
+								// the wrong document.
+								if ( ! isSearchSettled || isLoading ) {
+									return;
+								}
+								if ( unselectedRows.length > 0 ) {
+									if (
+										await toggle( unselectedRows[ 0 ].id )
+									) {
+										onClose();
+									}
+								} else if ( canCreate ) {
+									createRelatedRow( onClose );
+								}
+							} }
 							placeholder={ __( 'Search or create…', 'cortext' ) }
 							aria-label={ __( 'Search', 'cortext' ) }
 						/>

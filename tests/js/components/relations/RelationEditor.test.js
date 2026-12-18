@@ -486,6 +486,69 @@ describe( 'RelationEditor', () => {
 		await flushPopoverEffects();
 	} );
 
+	function renderPicker( onSave ) {
+		render(
+			<RelationEditor
+				value={ [] }
+				relation={ { targetCollectionId: 9, multiple: true } }
+				onSave={ onSave }
+				onCancel={ jest.fn() }
+				label="Assignee"
+			/>
+		);
+		const search = screen.getByLabelText( 'Search' );
+		return ( text ) => {
+			fireEvent.change( search, { target: { value: text } } );
+			fireEvent.keyDown( search, { key: 'Enter' } );
+		};
+	}
+
+	it( 'links the first match on Enter', async () => {
+		mockRowsResponse( {
+			data: [
+				{ id: 22, title: { raw: 'Ada Lovelace' } },
+				{ id: 33, title: { raw: 'Ada Byron' } },
+			],
+		} );
+		const onSave = jest.fn().mockResolvedValue( true );
+		renderPicker( onSave )( 'Ada' );
+
+		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 22 ] ) );
+		await flushPopoverEffects();
+	} );
+
+	it( 'creates what was typed on Enter when nothing matches', async () => {
+		mockRowsResponse( { collection: { title: { raw: 'People' } } } );
+		mockCreateRowDocument.mockResolvedValue( {
+			id: 44,
+			title: { raw: 'New Ada' },
+		} );
+		const onSave = jest.fn().mockResolvedValue( true );
+		renderPicker( onSave )( 'New Ada' );
+
+		await waitFor( () =>
+			expect( mockCreateRowDocument ).toHaveBeenCalledWith( {
+				title: 'New Ada',
+				collectionId: 9,
+			} )
+		);
+		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 44 ] ) );
+		await flushPopoverEffects();
+	} );
+
+	it( 'ignores Enter until the search has caught up', async () => {
+		useDebouncedValue.mockImplementation( () => '' );
+		mockRowsResponse( {
+			data: [ { id: 22, title: { raw: 'Ada Lovelace' } } ],
+		} );
+		const onSave = jest.fn().mockResolvedValue( true );
+		renderPicker( onSave )( 'Grace' );
+
+		await flushPopoverEffects();
+		expect( onSave ).not.toHaveBeenCalled();
+		expect( mockCreateRowDocument ).not.toHaveBeenCalled();
+	} );
+
 	it( 'keeps the picker open and shows the error when row creation fails', async () => {
 		const refreshTargetRows = jest.fn();
 		mockRowsResponse( { refresh: refreshTargetRows } );

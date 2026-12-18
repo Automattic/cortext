@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import './PersonEdit.scss';
 
 import useDebouncedValue from '../../hooks/useDebouncedValue';
+import { isComposingEvent } from '../../utils/keyboard';
 import { PEOPLE_PER_PAGE, searchPeople } from '../mention/peopleDirectory';
 import PersonChips, {
 	PersonChip,
@@ -70,13 +71,6 @@ export default function PersonEdit( {
 			stale = true;
 		};
 	}, [ isOpen, debouncedSearch, rowId, perPage ] );
-
-	// The search box takes the focus, even when chosen people come first.
-	useEffect( () => {
-		if ( isOpen && anchor ) {
-			searchRef.current?.focus();
-		}
-	}, [ isOpen, anchor ] );
 
 	const save = ( next ) => {
 		currentRef.current = next;
@@ -158,7 +152,8 @@ export default function PersonEdit( {
 					anchor={ anchor }
 					placement="bottom-start"
 					onClose={ close }
-					focusOnMount={ false }
+					// The search box, even when chosen people come first.
+					focusOnMount="firstInputElement"
 				>
 					<div className="cortext-person-edit">
 						{ current.length > 0 ? (
@@ -192,6 +187,32 @@ export default function PersonEdit( {
 							placeholder={ __( 'Search people', 'cortext' ) }
 							value={ search }
 							onChange={ setSearch }
+							onKeyDown={ ( event ) => {
+								// Enter takes the first match, or adds a guest
+								// when nobody matches.
+								if (
+									event.key !== 'Enter' ||
+									isComposingEvent( event ) ||
+									! guestName
+								) {
+									return;
+								}
+								event.preventDefault();
+								// Results for an earlier search would pick
+								// the wrong person.
+								if ( resultsFor !== search ) {
+									return;
+								}
+								if ( suggestions.length > 0 ) {
+									add( suggestions[ 0 ] );
+								} else if ( canAddGuest ) {
+									add( {
+										id: 0,
+										guest: true,
+										name: guestName,
+									} );
+								}
+							} }
 						/>
 						{ suggestions.length > 0 ? (
 							<ul
