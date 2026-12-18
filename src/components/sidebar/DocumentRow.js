@@ -6,7 +6,7 @@ import {
 	MenuItem,
 	TextControl,
 } from '@wordpress/components';
-import { useEffect, useRef, useState } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	box as archiveIcon,
 	chevronRight,
@@ -30,6 +30,40 @@ import FrozenBadge from '../FrozenBadge';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
+
+/**
+ * The copy of a sidebar row that follows the pointer or the keyboard while
+ * the row is dragged: the row's icon and title at the row's width and depth.
+ *
+ * @param {Object}  props
+ * @param {Object}  props.record  Raw document record.
+ * @param {number}  props.depth   Nesting depth of the dragged row.
+ * @param {Object=} props.copyRef Takes the copy's row, so a drop can move its
+ *                                content to the depth it lands at.
+ */
+export function DocumentRowDragCopy( { record, depth, copyRef } ) {
+	const { title, icon } = useDocumentRecord( record );
+	return (
+		<div className="cortext-drag-lift cortext-sidebar__drag-lift">
+			<div
+				ref={ copyRef }
+				className="cortext-sidebar__row cortext-sidebar__drag-copy"
+				style={ { '--cortext-depth': depth } }
+			>
+				<span
+					className="cortext-sidebar__chevron cortext-sidebar__chevron--placeholder"
+					aria-hidden="true"
+				/>
+				<span className="cortext-sidebar__icon" aria-hidden="true">
+					{ icon }
+				</span>
+				<span className="cortext-sidebar__drag-copy-title">
+					{ title }
+				</span>
+			</div>
+		</div>
+	);
+}
 
 /**
  * Sidebar row shared by pages and collections. The document layer tells it
@@ -211,14 +245,20 @@ export default function DocumentRow( {
 
 	// Drag source. The existing DnD hook still expects page:/collection:
 	// prefixes, so keep that id shape while the row itself stays shared.
-	const {
-		attributes,
-		listeners,
-		setNodeRef: setDragRef,
-	} = useDraggable( {
-		id: `${ features.hierarchy ? 'page' : 'collection' }:${ recordId }`,
-		data: { pageId: recordId },
-	} );
+	// Only a key pressed on the row itself picks it up, not one on its
+	// buttons or its menu.
+	const { attributes, listeners, setNodeRef, setActivatorNodeRef } =
+		useDraggable( {
+			id: `${ features.hierarchy ? 'page' : 'collection' }:${ recordId }`,
+			data: { pageId: recordId },
+		} );
+	const setDragRef = useCallback(
+		( node ) => {
+			setNodeRef( node );
+			setActivatorNodeRef( node );
+		},
+		[ setNodeRef, setActivatorNodeRef ]
+	);
 
 	// Hierarchical rows accept before/inside/after drops. Leaves only accept
 	// before/after, matching what the REST guard allows.
@@ -243,7 +283,7 @@ export default function DocumentRow( {
 		rowClasses.push( 'is-selected' );
 	}
 	if ( isBeingDragged ) {
-		rowClasses.push( 'is-dragging' );
+		rowClasses.push( 'is-dragging', 'cortext-drop-placeholder' );
 	}
 	if ( isDropTarget ) {
 		rowClasses.push( `is-drop-${ activeDrop.zone }` );

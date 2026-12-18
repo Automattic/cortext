@@ -10,6 +10,7 @@ import {
 	firstDocumentInTree,
 	isDescendantOf,
 	computeDropTarget,
+	dropDestination,
 	nextChildOrder,
 } from '../../src/components/document-tree';
 
@@ -178,6 +179,58 @@ describe( 'computeDropTarget', () => {
 			expect.arrayContaining( [ 1, 2 ] )
 		);
 		expect( updates.every( ( u ) => u.id !== 3 ) ).toBe( true );
+	} );
+} );
+
+describe( 'dropDestination', () => {
+	const pages = [
+		makePage( 1, 0, 0 ),
+		makePage( 2, 1, 0 ),
+		makePage( 3, 1, 1 ),
+		makePage( 4, 0, 1 ),
+	];
+
+	it( 'gives the parent and slot among the other children', () => {
+		expect( dropDestination( 4, 3, 'before', pages ) ).toMatchObject( {
+			parent: 1,
+			index: 1,
+		} );
+		expect( dropDestination( 4, 3, 'after', pages ) ).toMatchObject( {
+			parent: 1,
+			index: 2,
+		} );
+		expect( dropDestination( 4, 1, 'inside', pages ) ).toMatchObject( {
+			parent: 1,
+			index: 2,
+		} );
+	} );
+
+	it( 'takes the top level as inside 0', () => {
+		expect( dropDestination( 3, 0, 'inside', pages ) ).toMatchObject( {
+			parent: 0,
+			index: 2,
+		} );
+	} );
+
+	it( 'leaves out the document itself, its descendants and unknown places', () => {
+		expect( dropDestination( 1, 1, 'inside', pages ) ).toBeNull();
+		expect( dropDestination( 1, 2, 'after', pages ) ).toBeNull();
+		expect( dropDestination( 1, 99, 'before', pages ) ).toBeNull();
+		expect( dropDestination( 1, 99, 'inside', pages ) ).toBeNull();
+	} );
+} );
+
+describe( 'computeDropTarget at the top level', () => {
+	it( 'moves a child to the end of the top level', () => {
+		const pages = [
+			makePage( 1, 0, 0 ),
+			makePage( 2, 1, 0 ),
+			makePage( 3 ),
+		];
+		expect( computeDropTarget( 2, 0, 'inside', pages ) ).toEqual( [
+			{ id: 2, parent: 0, menu_order: 2 },
+			{ id: 3, menu_order: 1 },
+		] );
 	} );
 } );
 

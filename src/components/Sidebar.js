@@ -69,7 +69,7 @@ const sidebarToggleIcon = (
 	</svg>
 );
 
-import { DndContext, DragOverlay, pointerWithin } from '@dnd-kit/core';
+import { DndContext, DragOverlay } from '@dnd-kit/core';
 
 import { openCommandPalette } from './CommandPalette';
 import { collectionIcon } from './cortextIcons';
@@ -111,7 +111,6 @@ import useTrashedDocuments from '../hooks/useTrashedDocuments';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	DocumentsProvider,
-	documentTitle,
 	favoriteIdentForRecord,
 	favoriteKey,
 	favoriteKeyForRecord,
@@ -133,7 +132,7 @@ import {
 import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
-import DocumentRow from './sidebar/DocumentRow';
+import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
@@ -206,7 +205,9 @@ export default function Sidebar( {
 		toggleExpand,
 		expand,
 		loadBranch,
+		loadWholeBranch,
 		loadMore,
+		moveRecords,
 		refreshBranch,
 		getBranch,
 	} = useSidebarTree( {
@@ -427,16 +428,29 @@ export default function Sidebar( {
 	// the DnD hook has to resolve before any `useCallback` that lists them as
 	// deps. Otherwise their `const` bindings sit in the temporal dead zone
 	// when the callback's dep array is evaluated and React throws on render.
-	const { sensors, draggedId, draggedPage, activeDrop, handlers } =
-		useSidebarDnd( {
-			pages,
-			expandedIds,
-			expand,
-			loadBranch,
-			refreshBranch,
-			getBranch,
-			saveEntityRecord,
-		} );
+	const {
+		sensors,
+		accessibility: treeDragAccessibility,
+		collisionDetection: treeCollisionDetection,
+		dropAnimation: treeDropAnimation,
+		copyRef: treeDragCopyRef,
+		draggedId,
+		draggedPage,
+		draggedDepth,
+		activeDrop,
+		handlers,
+	} = useSidebarDnd( {
+		pages,
+		expandedIds,
+		expand,
+		loadBranch,
+		loadWholeBranch,
+		moveRecords,
+		refreshBranch,
+		getBranch,
+		saveEntityRecord,
+		createErrorNotice,
+	} );
 
 	const [ autoRenameId, setAutoRenameId ] = useState( null );
 	const archivedFooterRef = useRef( null );
@@ -961,7 +975,10 @@ export default function Sidebar( {
 
 								<DndContext
 									sensors={ sensors }
-									collisionDetection={ pointerWithin }
+									accessibility={ treeDragAccessibility }
+									collisionDetection={
+										treeCollisionDetection
+									}
 									onDragStart={ handlers.handleDragStart }
 									onDragOver={ handlers.handleDragOver }
 									onDragEnd={ handlers.handleDragEnd }
@@ -1216,11 +1233,15 @@ export default function Sidebar( {
 										</ul>
 									</SidebarSection>
 
-									<DragOverlay>
+									<DragOverlay
+										dropAnimation={ treeDropAnimation }
+									>
 										{ draggedPage ? (
-											<div className="cortext-sidebar__drag-preview">
-												{ documentTitle( draggedPage ) }
-											</div>
+											<DocumentRowDragCopy
+												record={ draggedPage }
+												depth={ draggedDepth }
+												copyRef={ treeDragCopyRef }
+											/>
 										) : null }
 									</DragOverlay>
 								</DndContext>
