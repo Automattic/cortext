@@ -201,7 +201,6 @@ export default function TemplatesList( {
 		search: '',
 		fields: isRow ? [ 'defaults', 'modified' ] : [ 'modified' ],
 		titleField: 'title',
-		descriptionField: 'excerpt',
 		filters: [],
 		layout: TABLE_LAYOUT,
 	} ) );
@@ -224,26 +223,37 @@ export default function TemplatesList( {
 				enableGlobalSearch: true,
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
+					// Like a collection's title cell with Open: the text, then
+					// the actions, centered on the row. Use comes last, so it
+					// lines up on the blank document too.
 					<span className="cortext-templates-list__name">
-						{ item.isBlank ? (
-							<span className="cortext-templates-list__blank">
-								{ templateTitle( item ) }
+						<span className="cortext-templates-list__text">
+							<span className="cortext-templates-list__heading">
+								{ item.isBlank ? (
+									<span className="cortext-templates-list__blank">
+										{ templateTitle( item ) }
+									</span>
+								) : (
+									<Button
+										className="cortext-templates-list__title"
+										variant="link"
+										onClick={ () => onEdit( item.id ) }
+									>
+										{ templateTitle( item ) }
+									</Button>
+								) }
+								{ item.is_default ? (
+									<Badge>
+										{ __( 'Default', 'cortext' ) }
+									</Badge>
+								) : null }
 							</span>
-						) : (
-							<Button
-								className="cortext-templates-list__title"
-								variant="link"
-								onClick={ () => onEdit( item.id ) }
-							>
-								{ templateTitle( item ) }
-							</Button>
-						) }
-						{ item.is_default ? (
-							<Badge>{ __( 'Default', 'cortext' ) }</Badge>
-						) : null }
-						{ /* At the end of the name, like Open in a
-						collection's table. Use comes last, so it lines up on
-						the blank document too. */ }
+							{ item.excerpt ? (
+								<span className="cortext-templates-list__excerpt">
+									{ item.excerpt }
+								</span>
+							) : null }
+						</span>
 						<span className="cortext-templates-list__row-actions">
 							{ item.isBlank ? null : (
 								<RowAction
@@ -272,20 +282,6 @@ export default function TemplatesList( {
 						</span>
 					</span>
 				),
-			},
-			{
-				// How the template starts, under its name.
-				id: 'excerpt',
-				label: __( 'Starts with', 'cortext' ),
-				enableHiding: false,
-				enableSorting: false,
-				getValue: ( { item } ) => item.excerpt ?? '',
-				render: ( { item } ) =>
-					item.excerpt ? (
-						<span className="cortext-templates-list__excerpt">
-							{ item.excerpt }
-						</span>
-					) : null,
 			},
 			{
 				id: 'defaults',

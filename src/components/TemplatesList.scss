@@ -9,24 +9,42 @@
 }
 
 .cortext-templates-list__name {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 8px;
 	width: 100%;
 }
 
+.cortext-templates-list__text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.cortext-templates-list__heading {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
 .cortext-templates-list__row-actions {
 	display: inline-flex;
 	gap: 4px;
-	margin-inline-start: auto;
 }
 
+// One line, cut short. It wraps rather than staying on one line, so a long
+// start doesn't widen the column, and shows only its first line.
 .cortext-templates-list__excerpt {
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-line-clamp: 1;
 	-webkit-box-orient: vertical;
+	color: var(--cortext-text-muted);
 	font-size: 12px;
+	font-weight: 400;
+	white-space: normal;
 }
 
 // Room for the drag handle before each template's name, as in a
