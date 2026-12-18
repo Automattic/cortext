@@ -212,7 +212,23 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 }
 
 .cortext-row-drag-preview__cell--primary {
+	position: relative;
 	flex: 1 1 220px;
+}
+
+.cortext-row-drag-preview__grip {
+	position: absolute;
+	top: 50%;
+	inset-inline-start: 0;
+	width: var(--cortext-row-drag-handle-size);
+	height: var(--cortext-row-drag-handle-size);
+	color: var(--cortext-gray-700);
+	transform: translateY(-50%);
+
+	svg {
+		display: block;
+		fill: currentcolor;
+	}
 }
 
 .cortext-row-drag-preview__cell--checkbox,

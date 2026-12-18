@@ -523,6 +523,23 @@ function removeClonedIds( node ) {
 	} );
 }
 
+// The handle is what the pointer holds while dragging, so a table row's
+// preview keeps a picture of it where the handle was.
+function replaceHandleWithGrip( node ) {
+	const handle = node.querySelector( '.cortext-row-drag-handle' );
+	if ( ! handle ) {
+		return;
+	}
+	const grip = node.ownerDocument.createElement( 'span' );
+	grip.className = 'cortext-row-drag-preview__grip';
+	grip.setAttribute( 'aria-hidden', 'true' );
+	const icon = handle.querySelector( 'svg' );
+	if ( icon ) {
+		grip.appendChild( icon.cloneNode( true ) );
+	}
+	handle.replaceWith( grip );
+}
+
 function removePreviewChrome( node ) {
 	node.querySelectorAll( '.cortext-row-drag-handle' ).forEach( ( child ) => {
 		child.remove();
@@ -659,6 +676,7 @@ function appendPlainPreviewContent( node, cells ) {
 			for ( const child of Array.from( cell.source.childNodes ) ) {
 				cellElement.appendChild( child.cloneNode( true ) );
 			}
+			replaceHandleWithGrip( cellElement );
 			removePreviewChrome( cellElement );
 			removePreviewInteractivity( cellElement );
 			removeClonedIds( cellElement );
