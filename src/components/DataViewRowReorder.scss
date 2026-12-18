@@ -501,6 +501,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 // preview (rendered in the body) is outside of.
 .cortext-row-drag-preview--grid-card {
 	border-radius: var(--cortext-card-radius, 6px);
+	rotate: drop-placeholder.$card-tilt;
 	line-height: var(--wpds-typography-line-height-sm);
 
 	&::after {

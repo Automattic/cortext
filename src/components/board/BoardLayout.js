@@ -494,7 +494,8 @@ export default function BoardLayout( {
 					),
 					waitForAnimation(
 						lifted?.animate(
-							[ { rotate: '1.5deg' }, { rotate: '0deg' } ],
+							// From the tilt the stylesheet gives it.
+							[ { rotate: '0deg' } ],
 							options
 						)
 					),

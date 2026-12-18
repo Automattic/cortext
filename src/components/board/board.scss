@@ -159,7 +159,7 @@
 	&__overlay {
 		position: relative;
 		border-radius: var(--cortext-card-radius, 6px);
-		rotate: 1.5deg;
+		rotate: drop-placeholder.$card-tilt;
 
 		&::after {
 			content: "";

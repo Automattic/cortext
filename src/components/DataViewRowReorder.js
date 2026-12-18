@@ -2142,20 +2142,36 @@ export default function DataViewRowReorder( {
 					pending.targetRect.top -
 					currentRect.top,
 			};
+			const moveOptions = {
+				duration: pending.duration,
+				easing: DROP_EASING,
+				fill: 'forwards',
+			};
 			const moveAnimation = node.animate(
 				[
 					{ transform: dropTransform( initialTransform ) },
 					{ transform: dropTransform( finalTransform ) },
 				],
-				{
-					duration: pending.duration,
-					easing: DROP_EASING,
-					fill: 'forwards',
-				}
+				moveOptions
 			);
 			pending.animations.add( moveAnimation );
-			await waitForAnimation( moveAnimation );
+			// A grid card is tilted while it's lifted; it lands level, from
+			// the tilt the stylesheet gives it.
+			const straightenAnimation =
+				pending.layout === 'grid'
+					? node
+							.querySelector( '.cortext-row-drag-preview' )
+							?.animate( [ { rotate: '0deg' } ], moveOptions )
+					: null;
+			if ( straightenAnimation ) {
+				pending.animations.add( straightenAnimation );
+			}
+			await Promise.all( [
+				waitForAnimation( moveAnimation ),
+				waitForAnimation( straightenAnimation ),
+			] );
 			pending.animations.delete( moveAnimation );
+			pending.animations.delete( straightenAnimation );
 			if ( pending.settled ) {
 				return;
 			}

@@ -2028,13 +2028,19 @@ describe( 'DataViewRowReorder', () => {
 				transform: { x: 0, y: 0, scaleX: 1, scaleY: 1 },
 			} );
 
-			expect( animationSteps ).toHaveLength( 1 );
+			// The card moves and straightens from its tilt at once.
+			expect( animationSteps ).toHaveLength( 2 );
+			expect( animationSteps[ 1 ].target ).toBe( preview );
+			expect( animationSteps[ 1 ].keyframes ).toEqual( [
+				{ rotate: '0deg' },
+			] );
 			expect( animationSteps[ 0 ].keyframes[ 1 ].transform ).toBe(
 				'translate3d(0px, 240px, 0) scaleX(1) scaleY(1)'
 			);
 
 			await act( async () => {
 				animationSteps[ 0 ].resolve();
+				animationSteps[ 1 ].resolve();
 				await Promise.resolve();
 			} );
 			await waitFor( () =>
@@ -2049,7 +2055,7 @@ describe( 'DataViewRowReorder', () => {
 			rerender( { rows: nextData, data: nextData } );
 			for (
 				let attempt = 0;
-				attempt < 6 && animationSteps.length < 2;
+				attempt < 6 && animationSteps.length < 3;
 				attempt++
 			) {
 				await act( async () => {
@@ -2058,8 +2064,8 @@ describe( 'DataViewRowReorder', () => {
 				} );
 			}
 
-			await waitFor( () => expect( animationSteps ).toHaveLength( 2 ) );
-			expect( animationSteps[ 1 ].keyframes ).toEqual( [
+			await waitFor( () => expect( animationSteps ).toHaveLength( 3 ) );
+			expect( animationSteps[ 2 ].keyframes ).toEqual( [
 				{
 					transform: 'translate3d(0px, 240px, 0) scaleX(1) scaleY(1)',
 				},
@@ -2067,23 +2073,23 @@ describe( 'DataViewRowReorder', () => {
 					transform: 'translate3d(0px, 320px, 0) scaleX(1) scaleY(1)',
 				},
 			] );
-			expect( animationSteps[ 1 ].options ).toMatchObject( {
+			expect( animationSteps[ 2 ].options ).toMatchObject( {
 				duration: 60,
 				fill: 'forwards',
 			} );
 
 			await act( async () => {
-				animationSteps[ 1 ].resolve();
+				animationSteps[ 2 ].resolve();
 				await Promise.resolve();
 			} );
-			await waitFor( () => expect( animationSteps ).toHaveLength( 3 ) );
-			expect( animationSteps[ 2 ].target ).toBe( preview );
-			expect( animationSteps[ 2 ].options ).toMatchObject( {
+			await waitFor( () => expect( animationSteps ).toHaveLength( 4 ) );
+			expect( animationSteps[ 3 ].target ).toBe( preview );
+			expect( animationSteps[ 3 ].options ).toMatchObject( {
 				pseudoElement: '::after',
 			} );
 
 			await act( async () => {
-				animationSteps[ 2 ].resolve();
+				animationSteps[ 3 ].resolve();
 				await animationPromise;
 			} );
 			await waitFor( () =>
