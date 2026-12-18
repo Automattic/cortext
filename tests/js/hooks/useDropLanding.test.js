@@ -1,0 +1,108 @@
+/**
+ * Tests for `src/hooks/useDropLanding.js`.
+ */
+import { act, renderHook } from '@testing-library/react';
+
+import useDropLanding from '../../../src/hooks/useDropLanding';
+
+function deferred() {
+	let resolve;
+	const promise = new Promise( ( done ) => {
+		resolve = done;
+	} );
+	return { promise, resolve };
+}
+
+describe( 'useDropLanding', () => {
+	const originalAnimate = window.Element.prototype.animate;
+	const originalMatchMedia = window.matchMedia;
+	let steps;
+
+	beforeEach( () => {
+		steps = [];
+		window.matchMedia = () => ( { matches: false } );
+		window.Element.prototype.animate = jest.fn( function ( keyframes ) {
+			const completion = deferred();
+			steps.push( { target: this, keyframes, ...completion } );
+			return { finished: completion.promise, cancel: jest.fn() };
+		} );
+	} );
+
+	afterEach( () => {
+		window.matchMedia = originalMatchMedia;
+		if ( originalAnimate ) {
+			window.Element.prototype.animate = originalAnimate;
+		} else {
+			delete window.Element.prototype.animate;
+		}
+	} );
+
+	it( 'lands at once without motion', () => {
+		window.matchMedia = () => ( { matches: true } );
+		const { result } = renderHook( () => useDropLanding() );
+		const onLand = jest.fn();
+
+		act( () => result.current.prepareLanding( onLand ) );
+
+		expect( onLand ).toHaveBeenCalledTimes( 1 );
+		expect( window.Element.prototype.animate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'slides the copy onto the item, then shows the item and fades the lift', async () => {
+		const { result } = renderHook( () => useDropLanding() );
+		const onLand = jest.fn();
+		const overlay = document.createElement( 'div' );
+		const lift = document.createElement( 'div' );
+		lift.className = 'cortext-drag-lift';
+		overlay.appendChild( lift );
+		overlay.getBoundingClientRect = () => ( { left: 50, top: 100 } );
+		const item = document.createElement( 'div' );
+		item.getBoundingClientRect = () => ( { left: 10, top: 40 } );
+		document.body.append( overlay, item );
+
+		act( () => result.current.prepareLanding( onLand ) );
+		let landing;
+		act( () => {
+			landing = result.current.dropAnimation( {
+				active: { node: item },
+				dragOverlay: { node: overlay },
+				transform: { x: 5, y: 5 },
+			} );
+		} );
+
+		// The item waits out of sight while the copy moves onto it and
+		// straightens.
+		expect( item.style.visibility ).toBe( 'hidden' );
+		expect( steps[ 0 ].target ).toBe( overlay );
+		expect( steps[ 0 ].keyframes[ 1 ].transform ).toBe(
+			'translate3d(-35px, -55px, 0) scaleX(1) scaleY(1)'
+		);
+		expect( steps[ 1 ].target ).toBe( lift );
+		expect( steps[ 1 ].keyframes ).toEqual( [ { rotate: '0deg' } ] );
+		expect( onLand ).not.toHaveBeenCalled();
+
+		await act( async () => {
+			steps[ 0 ].resolve();
+			steps[ 1 ].resolve();
+			await Promise.resolve();
+		} );
+		await act( async () => {
+			await new Promise( ( done ) => setTimeout( done, 120 ) );
+		} );
+
+		expect( onLand ).toHaveBeenCalledTimes( 1 );
+		expect( item.style.visibility ).toBe( '' );
+		expect( steps[ 2 ].target ).toBe( lift );
+		expect( steps[ 2 ].keyframes ).toEqual( [
+			{ opacity: 1 },
+			{ opacity: 0 },
+		] );
+
+		await act( async () => {
+			steps[ 2 ].resolve();
+			await landing;
+		} );
+		overlay.remove();
+		item.remove();
+	} );
+} );
