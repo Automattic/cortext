@@ -233,15 +233,15 @@ function previewDensity( rowElement, view ) {
 function measureRowCells( allCells ) {
 	return allCells.map( ( cell ) => {
 		const isCheckbox = isCheckboxTableCell( cell );
+		const cellRect = cell.getBoundingClientRect();
 		// The checkbox draws in the table's edge gutter, in a box wider than
 		// its own cell, so the preview takes the box's room.
-		const measured =
-			isCheckbox && cell.firstElementChild
-				? cell.firstElementChild
-				: cell;
+		const boxRect = isCheckbox
+			? cell.firstElementChild?.getBoundingClientRect()
+			: null;
 		return {
 			cell,
-			rect: measured.getBoundingClientRect(),
+			rect: boxRect?.width > cellRect.width ? boxRect : cellRect,
 			isCheckbox,
 			isKnownActions: isActionsTableCell( cell ),
 		};
