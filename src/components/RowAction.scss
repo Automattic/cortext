@@ -42,11 +42,10 @@
 	}
 }
 
-// It shows with its row: under the pointer, with keyboard focus in its cell
-// or card, and always on touch screens, which have no pointer to hover with.
+// It shows with its row: under the pointer, with keyboard focus in its cell,
+// and always on touch screens, which have no pointer to hover with.
 .dataviews-view-table tbody tr:hover .cortext-row-action.components-button,
-.dataviews-view-table tbody td:focus-within .cortext-row-action.components-button,
-.dataviews-view-grid__card:is(:hover, :focus-within) .cortext-row-action.components-button {
+.dataviews-view-table tbody td:focus-within .cortext-row-action.components-button {
 	opacity: 1;
 	pointer-events: auto;
 }

@@ -652,8 +652,7 @@ tr:has(.cortext-title-cell--is-opening)
 }
 
 // Open shows with its row (RowAction), and also while the row it opens is
-// open or opening, and with focus in the title outside a table.
-.cortext-title-cell:focus-within .cortext-title-cell__open.components-button,
+// open or opening.
 .cortext-data-view
 .dataviews-view-table
 tbody
