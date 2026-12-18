@@ -117,9 +117,12 @@
 		flex-wrap: nowrap;
 	}
 
+	// Chips give way before the count does: a long title is cut with an
+	// ellipsis, and the count after it always shows whole.
 	.cortext-relation-ref,
 	.cortext-relation-edit__toggle-ref {
-		flex: 0 0 auto;
+		flex: 0 1 auto;
+		min-width: 3em;
 	}
 
 	.cortext-relation-ref:nth-of-type(n + 3) {
