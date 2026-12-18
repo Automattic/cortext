@@ -166,26 +166,47 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	border-radius: 6px;
 }
 
-// The preview gets the source row's measured width. Use inset shadows for the
+// The preview gets the source row's measured size. Use inset shadows for the
 // accent and outline; real borders, or an outer outline shadow, make it look
 // wider than the source row.
+
+// What makes the preview look lifted (accent, outline, shadow) sits in
+// `::after`, above the content. The drop fades only that layer once the row
+// is in place underneath, so the text never dims. The content clips in its own
+// element, which keeps the outer shadow from being clipped.
 .cortext-row-drag-preview {
 	--cortext-row-drag-handle-size: 24px;
 	--cortext-row-drag-content-gap: 6px;
 	--cortext-row-drag-content-offset: calc(var(--cortext-row-drag-handle-size) + var(--cortext-row-drag-content-gap));
 
-	display: flex;
-	align-items: stretch;
+	position: relative;
+	box-sizing: border-box;
 	max-width: calc(100vw - 48px);
-	background: var(--cortext-canvas-surface);
-	box-shadow:
-		inset 3px 0 0 var(--cortext-accent),
-		inset 0 0 0 $border-width var(--cortext-gray-200),
-		0 2px 8px shadow.tint(100%);
 	border-radius: 2px;
 	font-size: 13px;
 	line-height: 1.4;
 	pointer-events: none;
+
+	&::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		box-shadow:
+			inset 3px 0 0 var(--cortext-accent),
+			inset 0 0 0 $border-width var(--cortext-gray-200),
+			0 2px 8px shadow.tint(100%);
+		pointer-events: none;
+	}
+}
+
+.cortext-row-drag-preview__content {
+	display: flex;
+	align-items: stretch;
+	box-sizing: border-box;
+	height: 100%;
+	border-radius: inherit;
+	background: var(--cortext-canvas-surface);
 	overflow: hidden;
 }
 
@@ -290,12 +311,17 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 }
 
 .cortext-row-drag-preview--list-row {
-	display: block;
 	border-radius: 4px;
-	background: var(--cortext-canvas-surface);
-	box-shadow:
-		0 0 0 $border-width var(--cortext-gray-200),
-		0 8px 24px shadow.tint(100%);
+
+	&::after {
+		box-shadow:
+			0 0 0 $border-width var(--cortext-gray-200),
+			0 8px 24px shadow.tint(100%);
+	}
+
+	.cortext-row-drag-preview__content {
+		display: block;
+	}
 }
 
 .cortext-row-drag-preview__list-row {
@@ -381,13 +407,20 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	align-items: center;
 }
 
+// Matches the list's title (CollectionDataViews.list.scss) as it looks under
+// the pointer, so the placed row reads the same when it replaces the preview.
 .cortext-row-drag-preview__list-row .dataviews-title-field {
 	flex: 1 1 auto;
 	min-width: 0;
 	min-height: $grid-unit-30;
-	line-height: $grid-unit-30;
-	font-weight: 500;
+	line-height: 1.4;
+	font-weight: 400;
 	color: var(--cortext-gray-900);
+}
+
+.cortext-row-drag-preview__list-row .dataviews-title-field .cortext-title-cell {
+	gap: $grid-unit-10;
+	min-height: $grid-unit-30;
 }
 
 .cortext-row-drag-preview__list-row .dataviews-view-list__fields {
@@ -439,11 +472,20 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	flex: 0 0 auto;
 }
 
+// The live card takes its line height from `.dataviews-wrapper`, which the
+// preview (rendered in the body) is outside of.
 .cortext-row-drag-preview--grid-card {
-	display: block;
 	border-radius: var(--cortext-card-radius, 6px);
-	background: transparent;
-	box-shadow: 0 8px 24px shadow.tint(100%);
+	line-height: var(--wpds-typography-line-height-sm);
+
+	&::after {
+		box-shadow: 0 8px 24px shadow.tint(100%);
+	}
+
+	.cortext-row-drag-preview__content {
+		display: block;
+		background: transparent;
+	}
 }
 
 .cortext-row-drag-preview__grid-card {
@@ -501,40 +543,45 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	background: var(--cortext-surface-hover);
 }
 
+// Matches the card's title row in CollectionDataViews.grid.scss.
 .cortext-row-drag-preview__grid-card .dataviews-view-grid__title-actions {
-	display: flex;
-	align-items: center;
-	gap: $grid-unit-10;
+	display: block;
+	box-sizing: border-box;
 	min-width: 0;
-	padding: $grid-unit-10 $grid-unit-20 $grid-unit-05;
+	min-height: $grid-unit-50;
+	padding: $grid-unit-15 $grid-unit-50 0 $grid-unit-30;
 	background: var(--cortext-surface-hover);
 }
 
+// DataViews' title field rule, scoped under `.dataviews-view-grid`.
+.cortext-row-drag-preview__grid-card .dataviews-view-grid__title-field {
+	min-height: var(--wpds-dimension-size-sm);
+	align-content: center;
+}
+
+.cortext-row-drag-preview__grid-card .dataviews-view-grid__title-field .cortext-title-cell {
+	align-items: flex-start;
+	gap: $grid-unit-10;
+}
+
+// The values' insets and gaps match CollectionDataViews.grid.scss.
 .cortext-row-drag-preview__grid-card > .dataviews-view-grid__title-actions + * > :not(.dataviews-view-grid__badge-fields, .dataviews-view-grid__fields) {
-	padding-right: $grid-unit-20;
-	padding-left: $grid-unit-20;
+	padding-right: $grid-unit-30;
+	padding-left: $grid-unit-30;
 }
 
 .cortext-row-drag-preview__grid-card .dataviews-view-grid__fields {
 	display: flex;
 	flex-direction: column;
-	gap: $grid-unit-20 !important;
-	padding: $grid-unit-10 $grid-unit-20 0;
+	gap: $grid-unit-05 !important;
+	padding: $grid-unit-05 $grid-unit-30 0;
 }
 
 .cortext-row-drag-preview__grid-card .dataviews-view-grid__badge-fields {
 	display: flex;
 	flex-flow: row wrap;
 	gap: $grid-unit-10 !important;
-	padding: $grid-unit-10 $grid-unit-20 0;
-}
-
-.cortext-row-drag-preview__grid-card
-:is(
-	.dataviews-view-grid__fields,
-	.dataviews-view-grid__badge-fields
-):last-child {
-	padding-bottom: $grid-unit-20;
+	padding: $grid-unit-10 $grid-unit-30 0;
 }
 
 .cortext-row-drag-preview__grid-card .cortext-relation-ref,

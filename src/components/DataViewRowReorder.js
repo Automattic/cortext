@@ -38,7 +38,7 @@ const MANUAL_SORT_ID = 'manual';
 const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
 const ROW_DROP_MOVE_DURATION = 80;
 const ROW_DROP_CORRECTION_DURATION = 60;
-const ROW_DROP_FADE_DURATION = 40;
+const ROW_DROP_SETTLE_DURATION = 100;
 const ROW_DROP_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 const ROW_DROP_START_TIMEOUT = 100;
 const ROW_DROP_WATCHDOG_TIMEOUT = 500;
@@ -72,6 +72,24 @@ const ROW_SELECTORS = {
 	list: DATA_VIEW_LIST_ROW_SELECTOR,
 	grid: '.dataviews-view-grid__row__gridcell.dataviews-view-grid__card:not(.dataviews-view-grid__placeholder)',
 };
+
+// A drop that is still landing must not let a new drag start. Disabling every
+// handle for it re-rendered them all and restyled the whole table on release,
+// which held the preview in place for about 50 ms before it moved. The
+// sensors check `isLocked` when a drag would start instead, so nothing renders.
+function lockableSensor( Sensor ) {
+	class LockableSensor extends Sensor {}
+	LockableSensor.activators = Sensor.activators.map( ( activator ) => ( {
+		...activator,
+		handler: ( event, options, context ) =>
+			! options.isLocked?.() &&
+			activator.handler( event, options, context ),
+	} ) );
+	return LockableSensor;
+}
+
+const LockablePointerSensor = lockableSensor( PointerSensor );
+const LockableKeyboardSensor = lockableSensor( KeyboardSensor );
 
 function rowLabel( row ) {
 	const title = row?.title;
@@ -405,36 +423,54 @@ function selectVisibleCells(
 }
 
 function gapBeforeCell( cursor, left, right, isRtl ) {
-	if ( cursor === null ) {
-		return 0;
-	}
 	return isRtl ? cursor - right : left - cursor;
 }
 
 function cursorAfterCell( cursor, left, right, isRtl ) {
-	if ( cursor === null ) {
-		return isRtl ? left : right;
-	}
 	return isRtl ? Math.min( cursor, left ) : Math.max( cursor, right );
 }
 
 function trailingSpacerWidth( cursor, edge, isRtl ) {
-	if ( cursor === null || edge === null ) {
+	if ( edge === null ) {
 		return 0;
 	}
 	return isRtl ? cursor - edge : edge - cursor;
 }
 
-function interleavePreviewCells( visibleCells, trailingSpacerEdge, direction ) {
+// Field cells set their own inline padding (Cortext's editable cells differ
+// from the density defaults). Copy it so the preview's content sits where the
+// row's does, and the swap from preview to row doesn't shift it.
+function inlinePadding( cell ) {
+	const style = (
+		cell.ownerDocument?.defaultView ?? window
+	).getComputedStyle( cell );
+	return {
+		start: style.paddingInlineStart,
+		end: style.paddingInlineEnd,
+	};
+}
+
+function interleavePreviewCells(
+	visibleCells,
+	leadingEdge,
+	trailingSpacerEdge,
+	direction
+) {
 	const isRtl = direction === 'rtl';
 	const previewCells = [];
-	let cursor = null;
+	// Start at the preview's own edge, so a gap before the first cell keeps
+	// every cell where it is in the row.
+	let cursor = leadingEdge;
 	let primaryAssigned = false;
 	for ( const info of visibleCells ) {
 		const { left, right, width } = info.clipped;
 		const gap = gapBeforeCell( cursor, left, right, isRtl );
 		if ( gap > 0 ) {
-			previewCells.push( { width: gap, isSpacer: true } );
+			previewCells.push( {
+				width: gap,
+				isSpacer: true,
+				isPrimary: false,
+			} );
 		}
 		const isPrimary = info.isField && ! primaryAssigned;
 		if ( isPrimary ) {
@@ -447,6 +483,7 @@ function interleavePreviewCells( visibleCells, trailingSpacerEdge, direction ) {
 			isPrimary,
 			isCheckbox: info.isCheckbox,
 			isActions: info.isActions,
+			...( info.isField ? { padding: inlinePadding( info.cell ) } : {} ),
 		} );
 		cursor = cursorAfterCell( cursor, left, right, isRtl );
 	}
@@ -493,8 +530,12 @@ function rowPreviewCells( rowElement, layout, row, view, direction ) {
 		expectedFieldCount,
 		direction
 	);
+	const previewRect = renderedRowRect( rowElement, layout );
 	const previewCells = interleavePreviewCells(
 		visible,
+		direction === 'rtl'
+			? previewRect.left + previewRect.width
+			: previewRect.left,
 		bounds.trailingSpacerEdge,
 		direction
 	);
@@ -520,7 +561,9 @@ function rowPreviewSignature( cells ) {
 				? `${ cell.text }:${
 						cell.source?.querySelectorAll( 'img' ).length ?? 0
 				  }`
-				: cell.text
+				: `${ cell.text }:${ cell.width ?? '' }:${
+						cell.padding?.start ?? ''
+				  }:${ cell.padding?.end ?? '' }`
 		)
 		.join( '\u0000' );
 }
@@ -689,6 +732,10 @@ function appendPlainPreviewContent( node, cells ) {
 		if ( cell.width ) {
 			cellElement.style.flex = `0 0 ${ cell.width }px`;
 		}
+		if ( cell.padding ) {
+			cellElement.style.paddingInlineStart = cell.padding.start;
+			cellElement.style.paddingInlineEnd = cell.padding.end;
+		}
 		if ( cell.source && ! cell.isActions ) {
 			for ( const child of Array.from( cell.source.childNodes ) ) {
 				cellElement.appendChild( child.cloneNode( true ) );
@@ -711,7 +758,7 @@ function appendPlainPreviewContent( node, cells ) {
 }
 
 function RowDragPreview( { row } ) {
-	const previewRef = useRef( null );
+	const contentRef = useRef( null );
 	// The table row can be much wider than the visible block because DataViews
 	// keeps scrolled-out cells in the DOM. Use the measured viewport width when
 	// we have it, then fall back to the generated cells.
@@ -723,10 +770,9 @@ function RowDragPreview( { row } ) {
 	const density = row.previewDensity ?? 'balanced';
 	const isGridCard = row.previewLayout === 'grid';
 	const isListRow = row.previewLayout === 'list';
-	const usesSourceShape = isGridCard || isListRow;
 
 	useLayoutEffect( () => {
-		const node = previewRef.current;
+		const node = contentRef.current;
 		if ( ! node ) {
 			return;
 		}
@@ -738,9 +784,11 @@ function RowDragPreview( { row } ) {
 		appendPlainPreviewContent( node, cells );
 	}, [ row ] );
 
+	// The preview takes the row's measured height so that, once it lands, it
+	// covers the placed row exactly. Its shadow and edge live in `::after`,
+	// outside the clipped content, so the drop can fade them on their own.
 	return (
 		<div
-			ref={ previewRef }
 			dir={ row.previewDirection }
 			className={
 				`cortext-row-drag-preview cortext-row-drag-preview--${ density }` +
@@ -749,12 +797,17 @@ function RowDragPreview( { row } ) {
 			}
 			style={ {
 				width: `${ width }px`,
-				...( usesSourceShape && row.previewHeight
+				...( row.previewHeight
 					? { height: `${ row.previewHeight }px` }
 					: {} ),
 			} }
 			aria-label={ row.label }
-		/>
+		>
+			<div
+				ref={ contentRef }
+				className="cortext-row-drag-preview__content"
+			/>
+		</div>
 	);
 }
 
@@ -797,8 +850,7 @@ function findRenderedRows( wrapper, view, rows ) {
 				previewCells,
 				previewSignature: rowPreviewSignature( previewCells ),
 				previewWidth: rowPreviewWidth( el, layout, rect ),
-				previewHeight:
-					layout === 'grid' || layout === 'list' ? rect.height : null,
+				previewHeight: rect.height,
 				previewLayout: layout,
 				previewDirection,
 				previewDensity: previewDensity( el, view ),
@@ -863,6 +915,13 @@ function useRenderedRows( wrapperRef, view, rows, isDragging ) {
 				const next = findRenderedRows( wrapper, view, rows );
 				const nextRows = next.map( ( item ) => item.el );
 				const nextCells = next.map( ( item ) => item.handleEl );
+				// The handle cell's class adds the handle's room, which widens its
+				// column. Measure again once it applies, or the preview keeps the
+				// narrower column and its later cells sit to one side of the row's.
+				const decoratesNewCells = nextCells.some(
+					( el ) =>
+						! el.classList.contains( 'cortext-row-reorder-cell' )
+				);
 				for ( const el of decoratedRowsRef.current ) {
 					if ( ! nextRows.includes( el ) ) {
 						el.classList.remove( 'cortext-row-reorder-target' );
@@ -883,6 +942,9 @@ function useRenderedRows( wrapperRef, view, rows, isDragging ) {
 				decoratedCellsRef.current = nextCells;
 				if ( ! sameRowItems( next, renderedRowsRef.current ) ) {
 					setRenderedRows( next );
+				}
+				if ( decoratesNewCells ) {
+					sync();
 				}
 			} );
 		};
@@ -1665,17 +1727,23 @@ export default function DataViewRowReorder( {
 	const [ visualDrop, setVisualDrop ] = useState( null );
 	const [ pendingRequest, setPendingRequest ] = useState( null );
 	const [ isPosting, setIsPosting ] = useState( false );
-	const [ isDropAnimating, setIsDropAnimating ] = useState( false );
 	const isPostingRef = useRef( false );
 	const { createErrorNotice } = useDispatch( noticesStore );
 	useRowDisplacement( renderedRows, visualRow, visualDrop, view );
 
+	const pendingDropAnimationRef = useRef( null );
+	const isDropLanding = useCallback(
+		() => pendingDropAnimationRef.current !== null,
+		[]
+	);
 	const sensors = useSensors(
-		useSensor( PointerSensor, {
+		useSensor( LockablePointerSensor, {
 			activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
+			isLocked: isDropLanding,
 		} ),
-		useSensor( KeyboardSensor, {
+		useSensor( LockableKeyboardSensor, {
 			coordinateGetter: gridKeyboardCoordinates,
+			isLocked: isDropLanding,
 		} )
 	);
 
@@ -1687,7 +1755,6 @@ export default function DataViewRowReorder( {
 	dataRef.current = data;
 	const mutateRowsRef = useRef( mutateRows );
 	mutateRowsRef.current = mutateRows;
-	const pendingDropAnimationRef = useRef( null );
 	const pendingRefreshAfterSortClearRef = useRef( false );
 	const hoverSuppressionTimeoutRef = useRef( null );
 	const noTransitionFrameRef = useRef( null );
@@ -2002,7 +2069,6 @@ export default function DataViewRowReorder( {
 				resolveVisual();
 				if ( pendingDropAnimationRef.current === pending ) {
 					pendingDropAnimationRef.current = null;
-					setIsDropAnimating( false );
 				}
 			};
 			pending.forceFinish = () => {
@@ -2016,7 +2082,6 @@ export default function DataViewRowReorder( {
 			};
 
 			pendingDropAnimationRef.current = pending;
-			setIsDropAnimating( true );
 			// dnd-kit starts this animation from a layout effect. If it never fires,
 			// the timeout still commits the reorder.
 			pending.fallbackTimer = ownerWindow.setTimeout( () => {
@@ -2132,17 +2197,22 @@ export default function DataViewRowReorder( {
 				}
 			}
 
-			const fadeAnimation = node.animate(
-				[ { opacity: 1 }, { opacity: 0 } ],
-				{
-					duration: ROW_DROP_FADE_DURATION,
-					easing: 'linear',
+			// The placed row is under the preview now, at the same size. Fade only
+			// the lifted look (the preview's `::after`); the content stays opaque,
+			// so removing the overlay afterwards changes nothing on screen.
+			const settleAnimation = node
+				.querySelector( '.cortext-row-drag-preview' )
+				?.animate( [ { opacity: 1 }, { opacity: 0 } ], {
+					duration: ROW_DROP_SETTLE_DURATION,
+					easing: ROW_DROP_EASING,
 					fill: 'forwards',
-				}
-			);
-			pending.animations.add( fadeAnimation );
-			await waitForAnimation( fadeAnimation );
-			pending.animations.delete( fadeAnimation );
+					pseudoElement: '::after',
+				} );
+			if ( settleAnimation ) {
+				pending.animations.add( settleAnimation );
+				await waitForAnimation( settleAnimation );
+				pending.animations.delete( settleAnimation );
+			}
 			pending.settleNow();
 		} catch {
 			pending.forceFinish();
@@ -2265,7 +2335,7 @@ export default function DataViewRowReorder( {
 					keyboardFocusable={ view?.type !== 'list' }
 					activateFromRow={ usesGridItems( view ) }
 					renderHandle={ ! usesGridItems( view ) }
-					disabled={ isPosting || isDropAnimating }
+					disabled={ isPosting }
 				/>
 			) ) }
 			{ /* The drop zones are placed against the viewport. Rendering them

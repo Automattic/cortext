@@ -562,6 +562,11 @@ async function dragRenderedRow(
 
 	await source.waitFor( { state: 'attached' } );
 	const sourceBox = await source.boundingBox();
+	// Measured before the drag hides the source row.
+	const sourceRowBox =
+		layout === 'table'
+			? await source.locator( 'xpath=ancestor::tr[1]' ).boundingBox()
+			: null;
 	const targetBox = await target.boundingBox();
 	expect( sourceBox ).toBeTruthy();
 	expect( targetBox ).toBeTruthy();
@@ -591,6 +596,14 @@ async function dragRenderedRow(
 	await expect( preview ).toContainText( sourceTitle );
 	if ( expectedPreviewText ) {
 		await expect( preview ).toContainText( expectedPreviewText );
+	}
+	if ( layout === 'table' ) {
+		// The preview lands on the placed row and is swapped for it, so it has
+		// to be the row's height.
+		const previewBox = await preview.boundingBox();
+		expect(
+			Math.abs( previewBox.height - sourceRowBox.height )
+		).toBeLessThan( 1 );
 	}
 	if ( layout === 'grid' ) {
 		await expect( preview.locator( 'img' ).first() ).toBeVisible();
