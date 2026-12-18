@@ -122,6 +122,7 @@ import {
 } from '../documents';
 import { setHomeDocument } from '../documents/actions';
 import {
+	MENU_TEMPLATES_LIMIT,
 	menuTemplates,
 	refreshTemplateLists,
 	TEMPLATE_KIND_PAGE,
@@ -676,7 +677,11 @@ export default function Sidebar( {
 	// The quick New buttons start from the default page template, if any.
 	// The menus keep a blank option next to the templates.
 	const { shown: shownPageTemplates, hasMore: hasMorePageTemplates } =
-		useMemo( () => menuTemplates( pageTemplates ), [ pageTemplates ] );
+		useMemo(
+			() =>
+				menuTemplates( pageTemplates, { limit: MENU_TEMPLATES_LIMIT } ),
+			[ pageTemplates ]
+		);
 	const defaultPageTemplate = useMemo(
 		() => pageTemplates.find( ( template ) => template.is_default ) ?? null,
 		[ pageTemplates ]
@@ -1014,20 +1019,6 @@ export default function Sidebar( {
 													} ) => (
 														<>
 															<MenuGroup>
-																<MenuItem
-																	icon={
-																		page
-																	}
-																	onClick={ () => {
-																		createRootPage();
-																		onClose();
-																	} }
-																>
-																	{ __(
-																		'Blank document',
-																		'cortext'
-																	) }
-																</MenuItem>
 																{ shownPageTemplates.map(
 																	(
 																		template
@@ -1082,6 +1073,20 @@ export default function Sidebar( {
 																		) }
 																	</MenuItem>
 																) : null }
+																<MenuItem
+																	icon={
+																		page
+																	}
+																	onClick={ () => {
+																		createRootPage();
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'Blank document',
+																		'cortext'
+																	) }
+																</MenuItem>
 																<MenuItem
 																	icon={
 																		layout

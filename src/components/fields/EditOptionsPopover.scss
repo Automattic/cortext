@@ -39,7 +39,8 @@
 		border-radius: 2px;
 
 		&:hover {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
 		}
 	}
 
@@ -81,7 +82,7 @@
 		text-align: start;
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent, #3858e9);
+			outline: var(--cortext-focus-ring);
 			outline-offset: 1px;
 			border-radius: 2px;
 		}

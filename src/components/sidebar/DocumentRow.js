@@ -400,20 +400,6 @@ export default function DocumentRow( {
 									<MenuGroup>
 										{ hasTemplateActions ? (
 											<>
-												<MenuItem
-													icon={ page }
-													onClick={ () => {
-														onCreateBlankChild(
-															recordId
-														);
-														onClose();
-													} }
-												>
-													{ __(
-														'Add blank document',
-														'cortext'
-													) }
-												</MenuItem>
 												{ pageTemplates.map(
 													( template ) => (
 														<MenuItem
@@ -458,6 +444,20 @@ export default function DocumentRow( {
 														) }
 													</MenuItem>
 												) : null }
+												<MenuItem
+													icon={ page }
+													onClick={ () => {
+														onCreateBlankChild(
+															recordId
+														);
+														onClose();
+													} }
+												>
+													{ __(
+														'Add blank document',
+														'cortext'
+													) }
+												</MenuItem>
 											</>
 										) : null }
 										<MenuItem

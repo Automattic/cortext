@@ -1959,7 +1959,9 @@ test.describe( 'Collection view block', () => {
 				canvas.locator( '.dataviews-view-grid__card' )
 			).toHaveCount( 3 );
 			await expect(
-				canvas.getByRole( 'button', { name: 'New', exact: true } )
+				canvas
+					.locator( '.cortext-data-view__new-row-card-wrapper' )
+					.getByRole( 'button', { name: 'New', exact: true } )
 			).toBeVisible();
 
 			const getGridMetrics = () =>
@@ -4068,7 +4070,9 @@ test.describe( 'Collection view block', () => {
 
 			await expect( canvas.getByText( 'No results' ) ).toBeVisible();
 			await expect(
-				canvas.getByRole( 'button', { name: 'New', exact: true } )
+				canvas
+					.locator( '.cortext-data-view__footer' )
+					.getByRole( 'button', { name: 'New', exact: true } )
 			).toBeVisible();
 
 			// The placeholder creates the collection document immediately and
@@ -4397,6 +4401,7 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			await canvas
+				.locator( '.cortext-data-view__footer' )
 				.getByRole( 'button', { name: 'New', exact: true } )
 				.click();
 
@@ -5415,9 +5420,18 @@ test.describe( 'Collection view block', () => {
 			} );
 			await expect( detail ).toBeVisible();
 			await detail.hover();
+			// The open row keeps the palette's hover surface.
+			const hoverSurface = await firstRow.evaluate( ( row ) => {
+				const probe = row.ownerDocument.createElement( 'div' );
+				probe.style.backgroundColor = 'var(--cortext-surface-hover)';
+				row.ownerDocument.body.append( probe );
+				const color = getComputedStyle( probe ).backgroundColor;
+				probe.remove();
+				return color;
+			} );
 			await expect( firstRow ).toHaveCSS(
 				'background-color',
-				'rgb(248, 248, 249)'
+				hoverSurface
 			);
 			await expect( titleCellOpenButton ).toHaveCSS( 'opacity', '1' );
 			// The row title now lives in the locked `core/post-title` block

@@ -248,6 +248,108 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'readers pick a look and dark for themselves where the site lets them', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+
+		try {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
+			// The e2e mu-plugin turns the picker on for this slug.
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E reader appearance ${ Date.now().toString(
+						36
+					) }`,
+					status: 'publish',
+					content:
+						'<!-- wp:paragraph --><p>Read it your way.</p><!-- /wp:paragraph -->',
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.emulateMedia( { colorScheme: 'light' } );
+			await page.goto( `/cortext/${ createdPage.slug }/` );
+			const body = page.locator( 'body' );
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(255, 255, 255)'
+			);
+
+			// Open from the start on a wide screen, with a word on the rest.
+			const toggle = page.getByRole( 'button', { name: 'Appearance' } );
+			await expect( toggle ).toHaveAttribute( 'aria-expanded', 'true' );
+			await expect(
+				page.getByRole( 'link', { name: 'Get Cortext' } )
+			).toBeVisible();
+			await page.getByRole( 'radio', { name: 'Dark' } ).click();
+			// Cortext dark.
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(39, 42, 49)'
+			);
+
+			await page.getByRole( 'radio', { name: 'Gazette' } ).check();
+			// Gazette dark, in its own style.
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(26, 24, 20)'
+			);
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-style',
+				'gazette'
+			);
+
+			// The pick holds on the next visit, from the first paint.
+			await page.reload();
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-palette',
+				'gazette-dark'
+			);
+			await expect( body ).toHaveCSS(
+				'background-color',
+				'rgb(26, 24, 20)'
+			);
+
+			// Closed, it stays closed.
+			await toggle.click();
+			await expect(
+				page.getByRole( 'region', { name: 'Appearance' } )
+			).toBeHidden();
+			await page.reload();
+			await expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
+		} finally {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'site',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
 	test( 'published page hides the WordPress admin bar for logged-in visitors', async ( {
 		page,
 		requestUtils,
@@ -958,6 +1060,17 @@ test.describe( 'Public page rendering', () => {
 				params: { context: 'edit' },
 			} );
 
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
 			await clearWordPressAuthCookies( page.context() );
 			const response = await page.goto( link );
 			expect( response?.status() ).toBe( 200 );
@@ -974,7 +1087,34 @@ test.describe( 'Public page rendering', () => {
 			await expect( items.nth( 0 ) ).toContainText( 'Ursula K. Le Guin' );
 			await expect( items.nth( 1 ) ).toContainText( 'Year' );
 			await expect( items.nth( 1 ) ).toContainText( '1968' );
+
+			// In the Cortext look, names and values read at the style's data
+			// size, as the editor's properties do.
+			const sizes = await items.nth( 0 ).evaluate( ( item ) => ( {
+				data: getComputedStyle( document.documentElement )
+					.getPropertyValue( '--cortext-data-size' )
+					.trim(),
+				label: getComputedStyle(
+					item.querySelector( '.cortext-document-properties__label' )
+				).fontSize,
+				value: getComputedStyle(
+					item.querySelector( '.cortext-document-properties__value' )
+				).fontSize,
+			} ) );
+			expect( sizes.label ).toBe( sizes.data );
+			expect( sizes.value ).toBe( sizes.data );
 		} finally {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/settings',
+				data: {
+					cortext_public_appearance: {
+						mode: 'site',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
+			} );
 			await deleteIfCreated(
 				requestUtils,
 				row && `/wp/v2/crtxt_documents/${ row.id }`
@@ -982,6 +1122,141 @@ test.describe( 'Public page rendering', () => {
 			await deleteIfCreated(
 				requestUtils,
 				collection && `/wp/v2/crtxt_documents/${ collection.id }`
+			);
+		}
+	} );
+
+	test( 'published rows open beside the page for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { rows: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			Object.assign(
+				fixture,
+				await createPublishedCollection(
+					requestUtils,
+					`Peek collection ${ suffix }`
+				)
+			);
+			for ( const [ title, status ] of [
+				[ `Peek published ${ suffix }`, 'publish' ],
+				[ `Peek private ${ suffix }`, 'private' ],
+			] ) {
+				fixture.rows.push(
+					await requestUtils.rest( {
+						method: 'POST',
+						path: '/wp/v2/crtxt_documents',
+						data: {
+							title,
+							status,
+							cortext_trait: fixture.collection.id,
+							content:
+								'<!-- wp:paragraph --><p>Opened in the peek.</p><!-- /wp:paragraph -->',
+						},
+					} )
+				);
+			}
+			// The private row relates to the published one, so its chip opens it.
+			fixture.relation = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'See also',
+					type: 'relation',
+					related_collection_id: fixture.collection.id,
+				},
+			} );
+			const relationKey = `field-${ fixture.relation.id }`;
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ fixture.rows[ 1 ].id }`,
+				data: { meta: { [ relationKey ]: [ fixture.rows[ 0 ].id ] } },
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Peek page ${ suffix }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [ 'title', relationKey ],
+					} ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( `/cortext/${ fixture.page.slug }/` );
+
+			// Only the row whose page is public links.
+			const link = page.locator( 'a.cortext-public-row-link', {
+				hasText: `Peek published ${ suffix }`,
+			} );
+			await expect( link ).toBeVisible();
+			await expect(
+				page.getByRole( 'link', { name: `Peek private ${ suffix }` } )
+			).toHaveCount( 0 );
+
+			await link.click();
+			const peek = page.getByRole( 'complementary', {
+				name: `Peek published ${ suffix }`,
+			} );
+			await expect(
+				peek.getByText( 'Opened in the peek.' )
+			).toBeVisible();
+			// The page stays where it was.
+			await expect( page ).toHaveURL( new RegExp( fixture.page.slug ) );
+			await expect(
+				peek.getByRole( 'link', { name: 'Open as page' } )
+			).toHaveAttribute( 'href', fixture.rows[ 0 ].link );
+
+			await page.keyboard.press( 'Escape' );
+			await expect( peek ).toHaveCount( 0 );
+			await expect( link ).toBeFocused();
+
+			// A related document's chip opens it in the peek too.
+			await page
+				.locator( 'a.cortext-relation-ref', {
+					hasText: `Peek published ${ suffix }`,
+				} )
+				.click();
+			await expect(
+				peek.getByText( 'Opened in the peek.' )
+			).toBeVisible();
+			await peek.getByRole( 'button', { name: 'Close' } ).click();
+			await expect( peek ).toHaveCount( 0 );
+
+			// A modified click opens the page itself, as any link.
+			const [ tab ] = await Promise.all( [
+				page.context().waitForEvent( 'page' ),
+				link.click( { modifiers: [ 'ControlOrMeta' ] } ),
+			] );
+			await expect( tab ).toHaveURL( fixture.rows[ 0 ].link );
+			await tab.close();
+			await expect( peek ).toHaveCount( 0 );
+		} finally {
+			for ( const row of fixture.rows ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of [ fixture.field, fixture.relation ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					field && `/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
 			);
 		}
 	} );

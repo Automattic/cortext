@@ -375,6 +375,22 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		}
 	}
 
+	public function test_public_rows_link_only_to_pages_readers_can_open(): void {
+		$rows  = $this->query_rows( array( 'context' => 'view' ) )->get_data()['rows'] ?? array();
+		$links = array_column( $rows, 'link', 'id' );
+		$this->assertCount( 3, $rows );
+		$this->assertSame( get_permalink( $rows[0]['id'] ), $links[ $rows[0]['id'] ] );
+
+		wp_update_post(
+			array(
+				'ID'          => $rows[0]['id'],
+				'post_status' => 'private',
+			)
+		);
+		$links = array_column( $this->query_rows( array( 'context' => 'view' ) )->get_data()['rows'], 'link', 'id' );
+		$this->assertSame( '', $links[ $rows[0]['id'] ] );
+	}
+
 	public function test_render_embeds_the_first_page_for_logged_out_visitors(): void {
 		$init = $this->render_init(
 			array(

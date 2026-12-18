@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 @use "./styles/tokens";
 
@@ -28,10 +27,8 @@
 @use "./styles/global/wp-media";
 @use "./styles/global/labels";
 
-// Chip styles are admin-only here. Chip.js cannot side-effect-import its
-// own SCSS because PublicDataView reaches Chip through formatDisplay, and
-// that would leak the admin (dark neutral tag) styles into frontend.css
-// where the lighter pill in frontend.scss should win.
+// Chips look the same here and on published pages, which load this file
+// from frontend.scss.
 @use "./components/fields/Chip";
 
 // Block editor styles for the document-cover, document-icon and bookmark
@@ -41,6 +38,7 @@
 // cover loses its `height: clamp(...)` constraint inside the iframe and
 // the image renders at its intrinsic height.
 @use "./blocks/document-cover/edit" as document-cover;
+@use "./blocks/document-icon/style" as document-icon-style;
 @use "./blocks/document-icon/edit" as document-icon;
 
 // The to-do list checkbox lives in the canvas iframe, so it needs the same

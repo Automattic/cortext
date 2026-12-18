@@ -288,7 +288,7 @@ final class Themes {
 	 */
 	private static function sanitize_family( $family, array &$taken ): ?array {
 		if ( ! is_array( $family ) || ! is_string( $family['name'] ?? null ) || ! is_array( $family['palettes'] ?? null ) ) {
-			_doing_it_wrong( __METHOD__, esc_html__( 'A palette family needs a name and a list of palettes.', 'cortext' ), '0.7.0' );
+			_doing_it_wrong( __METHOD__, esc_html__( 'A palette family needs a name and a list of palettes.', 'cortext' ), '0.8.0' );
 			return null;
 		}
 
@@ -300,7 +300,7 @@ final class Themes {
 					__METHOD__,
 					/* translators: %s: palette family name. */
 					esc_html( sprintf( __( 'A palette in the %s family is invalid or reuses a slug, so it was left out.', 'cortext' ), $family['name'] ) ),
-					'0.7.0'
+					'0.8.0'
 				);
 				continue;
 			}
@@ -514,6 +514,7 @@ final class Themes {
 					'code-style'       => 'tint',
 					'list-marker'      => 'disc',
 					'separator-style'  => 'line',
+					'accent-details'   => 'on',
 					'table-style'      => 'rules',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -553,6 +554,7 @@ final class Themes {
 					'code-style'       => 'outline',
 					'list-marker'      => 'bullet',
 					'separator-style'  => 'line',
+					'accent-details'   => 'off',
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -588,6 +590,7 @@ final class Themes {
 					'code-style'       => 'tint',
 					'list-marker'      => 'dash',
 					'separator-style'  => 'short',
+					'accent-details'   => 'off',
 					'table-style'      => 'rules',
 					'caption-style'    => 'italic',
 					'dropcap-style'    => 'display',
@@ -623,6 +626,7 @@ final class Themes {
 					'code-style'       => 'tint',
 					'list-marker'      => 'disc',
 					'separator-style'  => 'line',
+					'accent-details'   => 'off',
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -658,6 +662,7 @@ final class Themes {
 					'code-style'       => 'outline',
 					'list-marker'      => 'display',
 					'separator-style'  => 'wavy',
+					'accent-details'   => 'off',
 					'table-style'      => 'grid',
 					'caption-style'    => 'display',
 					'dropcap-style'    => 'plain',
@@ -693,6 +698,7 @@ final class Themes {
 					'code-style'       => 'outline',
 					'list-marker'      => 'dash',
 					'separator-style'  => 'dashed',
+					'accent-details'   => 'on',
 					'table-style'      => 'grid',
 					'caption-style'    => 'muted',
 					'dropcap-style'    => 'plain',
@@ -728,6 +734,7 @@ final class Themes {
 					'code-style'       => 'plain',
 					'list-marker'      => 'disc',
 					'separator-style'  => 'asterism',
+					'accent-details'   => 'off',
 					'table-style'      => 'rules',
 					'caption-style'    => 'label',
 					'dropcap-style'    => 'display',
@@ -1302,12 +1309,30 @@ final class Themes {
 			return $mix( $percent );
 		};
 		$outline  = $readable( 48, 3 );
+		// The accent as text, as links: taking some of the ink until it reads
+		// at 4.5:1 on what it sits on, where the accent alone is a little light.
+		$accent_text = static function ( string $ground ) use ( $colors, $strong ): string {
+			$color   = $colors['accent'];
+			$percent = 0;
+			while ( $percent < 100 && Color::contrast( $color, $ground ) < 4.5 ) {
+				$color = Color::mix( $strong, $colors['accent'], ++$percent );
+			}
+			return $color;
+		};
+		// Selected text, in the strong ink on the accent's tint, lighter
+		// where the ink would no longer read on it.
+		$alpha = 0.3;
+		while ( $alpha > 0.1 && Color::contrast( $strong, Color::over( Color::rgba( $colors['accent'], $alpha ), $surface ) ) < 4.5 ) {
+			$alpha -= 0.02;
+		}
 
 		return array(
 			'accent'                       => $colors['accent'],
 			'accent-contrast'              => $colors['on-accent'],
-			// WordPress components take the palette's accent too.
-			'components-accent'            => $colors['accent'],
+			'accent-text'                  => $accent_text( $surface ),
+			// Inline code in the accent sits on a tint of it.
+			'code-accent-text'             => $accent_text( Color::over( Color::rgba( $colors['accent'], self::CODE_TINT / 100 ), $surface ) ),
+			'text-selection'               => Color::rgba( $colors['accent'], round( $alpha, 2 ) ),
 			'button-primary-surface'       => $primary,
 			'button-primary-hover-surface' => Color::mix( $on, $primary, 12 ),
 			'button-primary-text'          => $on,
@@ -1339,7 +1364,13 @@ final class Themes {
 			'gray-600'                     => $outline,
 			'gray-700'                     => $readable( 61, 4.5 ),
 			'gray-800'                     => $mix( 92 ),
-			'surface-hover'                => $mix( 3 ),
+			// The hover and selected overlays laid on the surface, for rows,
+			// cells and properties, which need an opaque color: sticky
+			// columns hide what scrolls under them. Selected rows take half
+			// the selection tint, since many can be selected at once.
+			'surface-hover'                => Color::over( $hover, $surface ),
+			'surface-hover-strong'         => Color::over( Color::scale_alpha( $hover, 1.4 ), $surface ),
+			'surface-selected'             => Color::over( Color::scale_alpha( $selected, 0.5 ), $surface ),
 			'surface-open'                 => $mix( 5 ),
 			'scrollbar-thumb'              => $dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
 			'scrollbar-thumb-hover'        => $dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(0, 0, 0, 0.28)',
@@ -1347,8 +1378,6 @@ final class Themes {
 			'row-detail-text'              => $text,
 			'row-detail-muted'             => $muted,
 			'row-detail-border'            => $line,
-			'row-detail-hover-surface'     => $mix( 3 ),
-			'row-detail-pressed-surface'   => $mix( 7 ),
 		) + self::danger_tokens( $danger, $strong ) + ( $options ? self::chip_tokens( $options ) : self::option_tokens( $dark ) );
 	}
 
@@ -1609,16 +1638,144 @@ final class Themes {
 	 * @param string $dark  Dark palette id.
 	 */
 	public static function visitor_css( string $style, string $light, string $dark ): string {
-		// The ids come sanitized, so each names a palette or a variant.
-		$palettes = array(
-			'light' => self::palette( $light ),
-			'dark'  => self::palette( $dark ),
-		);
-		// The design tokens point at the palette's, so they follow either side.
-		return ':root{color-scheme:light;' . self::declarations( $palettes['light']['tokens'] ) . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . self::design_token_declarations() . '}'
+		return self::visitor_palettes_css( $light, $dark )
+			. ':root{' . self::declarations( self::style_tokens( self::styles()[ $style ]['tokens'] ) ) . '}'
 			. self::block_css( array( $style => '.cortext-public-page__body' ) )
-			. self::chip_css( array( $style => '.cortext-public-page__body' ) )
-			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( $palettes['dark']['tokens'] ) . '}}';
+			. self::chip_css( array( $style => '.cortext-public-page__body' ) );
+	}
+
+	/**
+	 * CSS for a published page whose readers pick its look: the site's
+	 * look as visitor_css() draws it, and every look's palettes and style
+	 * keyed off `<html>` as in the app, so stamping a reader's pick there
+	 * switches the page. The site's style also applies while nothing is
+	 * stamped, as without JavaScript.
+	 *
+	 * @param string $style Style id.
+	 * @param string $light Light palette id.
+	 * @param string $dark  Dark palette id.
+	 */
+	public static function reader_css( string $style, string $light, string $dark ): string {
+		$css    = self::visitor_palettes_css( $light, $dark );
+		$scopes = array();
+		foreach ( self::reader_styles( $style ) as $id ) {
+			$root          = $style === $id
+				? ':root:is(:not([data-cortext-style]),[data-cortext-style="' . $id . '"])'
+				: ':root[data-cortext-style="' . $id . '"]';
+			$css          .= $root . '{' . self::declarations( self::style_tokens( self::styles()[ $id ]['tokens'] ) ) . '}';
+			$scopes[ $id ] = $root . ' .cortext-public-page__body';
+		}
+		$css .= self::block_css( $scopes ) . self::chip_css( $scopes );
+		// Not palette_css(): it also puts the default palette on `:root`,
+		// over the site's.
+		foreach ( self::reader_palettes( $light, $dark ) as $id ) {
+			$palette = self::palette( $id );
+			$css    .= ':root[data-cortext-palette="' . $id . '"]{color-scheme:' . $palette['scheme'] . ';' . self::declarations( $palette['tokens'] ) . '}';
+		}
+		return $css;
+	}
+
+	/**
+	 * What the readers' picker needs: the site's look, each look, and the
+	 * swatches and fonts their tiles are drawn with. The site's look takes
+	 * the id of the look it matches, or `site`.
+	 *
+	 * @param string $style Style id.
+	 * @param string $light Light palette id.
+	 * @param string $dark  Dark palette id.
+	 * @return array{site: array<string, mixed>, looks: array<int, array<string, mixed>>, palettes: array<string, array<string, mixed>>, fonts: array<string, string>}
+	 */
+	public static function reader_data( string $style, string $light, string $dark ): array {
+		$site  = array(
+			'id'       => 'site',
+			'label'    => __( 'This site', 'cortext' ),
+			'palettes' => array(
+				'light' => $light,
+				'dark'  => $dark,
+			),
+			'style'    => $style,
+		);
+		$looks = array();
+		foreach ( self::looks() as $id => $look ) {
+			if ( $look['palettes'] === $site['palettes'] && $look['style'] === $style ) {
+				$site['id'] = $id;
+			}
+			$looks[] = array(
+				'id'       => $id,
+				'label'    => $look['label'],
+				'palettes' => $look['palettes'],
+				'style'    => $look['style'],
+			);
+		}
+		$palettes = array();
+		foreach ( self::reader_palettes( $light, $dark ) as $id ) {
+			$palettes[ $id ] = self::palette_preview( self::palette( $id ) );
+		}
+		$fonts = array();
+		foreach ( self::reader_styles( $style ) as $id ) {
+			$fonts[ $id ] = self::styles()[ $id ]['tokens']['font-display'];
+		}
+		return array(
+			'site'     => $site,
+			'looks'    => $looks,
+			'palettes' => $palettes,
+			'fonts'    => $fonts,
+		);
+	}
+
+	/**
+	 * The site's light palette on `:root`, its dark one behind the reader's
+	 * device preference, and the design tokens, which point at the
+	 * palette's so they follow either side. The ids come sanitized, so each
+	 * names a palette or a variant.
+	 *
+	 * @param string $light Light palette id.
+	 * @param string $dark  Dark palette id.
+	 */
+	private static function visitor_palettes_css( string $light, string $dark ): string {
+		return ':root{color-scheme:light;' . self::declarations( self::palette( $light )['tokens'] ) . self::design_token_declarations() . '}'
+			. '@media (prefers-color-scheme: dark){:root{color-scheme:dark;' . self::declarations( self::palette( $dark )['tokens'] ) . '}}';
+	}
+
+	/**
+	 * The styles readers can switch between: the site's and the looks'.
+	 *
+	 * @param string $style The site's style id.
+	 * @return array<string>
+	 */
+	private static function reader_styles( string $style ): array {
+		return array_values( array_unique( array_merge( array( $style ), array_column( self::looks(), 'style' ) ) ) );
+	}
+
+	/**
+	 * The palettes readers can switch between: the site's and the looks'.
+	 *
+	 * @param string $light The site's light palette id.
+	 * @param string $dark  The site's dark palette id.
+	 * @return array<string>
+	 */
+	private static function reader_palettes( string $light, string $dark ): array {
+		$ids = array( $light, $dark );
+		foreach ( self::looks() as $look ) {
+			array_push( $ids, $look['palettes']['light'], $look['palettes']['dark'] );
+		}
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * How a palette's tile is drawn: its swatches, and its primary button
+	 * where it has one of its own, as Cortext light's cyan.
+	 *
+	 * @param array<string, mixed> $palette A derived palette.
+	 * @return array{swatches: array<int, string>, primary?: string}
+	 */
+	private static function palette_preview( array $palette ): array {
+		$preview = array( 'swatches' => self::swatches( $palette ) );
+		$tokens  = $palette['tokens'];
+		if ( $tokens['button-primary-surface'] !== $tokens['accent'] ) {
+			$preview['primary'] = Color::long_hex( $tokens['button-primary-surface'] );
+		}
+		return $preview;
 	}
 
 	/**
@@ -1649,8 +1806,7 @@ final class Themes {
 	public static function client_data( int $user_id ): array {
 		$palettes = array();
 		foreach ( self::palettes() + self::user_palettes( $user_id ) as $id => $palette ) {
-			$tokens = $palette['tokens'];
-			$entry  = array(
+			$entry = array(
 				'id'       => $id,
 				'label'    => $palette['label'],
 				'family'   => $palette['family'],
@@ -1658,14 +1814,9 @@ final class Themes {
 				'pair'     => $palette['pair'],
 				'group'    => $palette['group'] ?? '',
 				'official' => $palette['official'] ?? '',
-				'swatches' => self::swatches( $palette ),
-			);
+			) + self::palette_preview( $palette );
 			if ( isset( $palette['colors'] ) ) {
 				$entry['colors'] = $palette['colors'];
-			}
-			// Primary buttons of their own, as Cortext light's cyan.
-			if ( $tokens['button-primary-surface'] !== $tokens['accent'] ) {
-				$entry['primary'] = Color::long_hex( $tokens['button-primary-surface'] );
 			}
 			// What a variant changes, for the picker and its swatches.
 			foreach ( $palette['accents'] ?? array() as $name => $accent ) {
@@ -1863,10 +2014,16 @@ final class Themes {
 	}
 
 	/**
+	 * How much of the accent tints inline code in the styles that draw it
+	 * in the accent, in percent.
+	 */
+	private const CODE_TINT = 12;
+
+	/**
 	 * Which of a document style's tokens are choices about blocks, drawn as
 	 * rules by block_css(), rather than values.
 	 */
-	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
+	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'accent-details', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
 
 	/**
 	 * A document style's values as tokens: its choices about blocks stay
@@ -1881,7 +2038,7 @@ final class Themes {
 		// with the underline in the accent (`muted`), wavy in the accent
 		// (`wavy`) or in the text color too (`text`).
 		$links = array(
-			'accent' => array( 'var(--cortext-accent)', 'currentcolor', 'solid' ),
+			'accent' => array( 'var(--cortext-accent-text)', 'currentcolor', 'solid' ),
 			'muted'  => array( 'var(--cortext-text-strong)', 'var(--cortext-accent)', 'solid' ),
 			'wavy'   => array( 'var(--cortext-text-strong)', 'var(--cortext-accent)', 'wavy' ),
 			'text'   => array( 'var(--cortext-text-strong)', 'currentcolor', 'solid' ),
@@ -1990,6 +2147,16 @@ final class Themes {
 					"$hr::before" => 'content:"\\2042";font-size:1.4em',
 				),
 			),
+			// Inline code, list markers and separators in the accent, for
+			// styles that already write their links in it.
+			'accent-details'  => array(
+				'on' => array(
+					$inline                               => 'background:color-mix(in srgb,' . $accent . ' ' . self::CODE_TINT . '%,transparent);color:var(--cortext-code-accent-text)',
+					$hr                                   => "border-top-color:$accent",
+					// Numbers are text, so markers take the accent that reads.
+					':is(ul,ol).wp-block-list>li::marker' => 'color:var(--cortext-accent-text)',
+				),
+			),
 			'table-style'     => array(
 				'rules' => array(
 					$cell                => "border:0;border-bottom:1px solid $line;padding-inline:0 1em",
@@ -2071,7 +2238,8 @@ final class Themes {
 			'.has-drop-cap:not(:focus)::first-letter' => $drop_cap,
 			'.wp-block-button__link'                  => 'display:inline-block;padding:.55em 1.2em;font-weight:600;text-decoration:none;border:2px solid var(--cortext-button-primary-surface);background:var(--cortext-button-primary-surface);color:var(--cortext-button-primary-text);border-radius:min(var(--cortext-image-radius),6px)',
 			// Links are always underlined, so they never rely on color.
-			'a:where(:not(.wp-element-button,.wp-block-button__link)):not(.dataviews-wrapper *)' => 'text-decoration:underline;text-decoration-color:var(--cortext-link-decoration);text-decoration-style:var(--cortext-link-decoration-style);text-decoration-thickness:1px;text-underline-offset:.18em',
+			// Chips and the titles of rows in collection views draw their own.
+			'a:where(:not(.wp-element-button,.wp-block-button__link,.cortext-property__relation,.cortext-relation-ref,.cortext-public-row-link)):not(.dataviews-wrapper *)' => 'text-decoration:underline;text-decoration-color:var(--cortext-link-decoration);text-decoration-style:var(--cortext-link-decoration-style);text-decoration-thickness:1px;text-underline-offset:.18em',
 		);
 		$variations = array(
 			'.wp-block-quote.is-style-plain'              => 'border:0;padding:0;margin-inline:0;text-align:inherit;font-style:normal;color:var(--cortext-text)',
@@ -2177,7 +2345,6 @@ final class Themes {
 		$line   = 'var(--cortext-shell-border-width)';
 		$strong = 'var(--cortext-text-strong)';
 		$accent = 'var(--cortext-accent)';
-		$tint   = 'color-mix(in srgb, var(--cortext-text-strong) 8%, transparent)';
 
 		$selected = array(
 			'fill'           => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
@@ -2193,7 +2360,7 @@ final class Themes {
 		$secondary = array(
 			'tint'           => array( $mix( 6 ), $strong, 'inset 0 0 0 1px var(--cortext-chrome-border)', $mix( 10 ) ),
 			'outline'        => array( 'transparent', $strong, "inset 0 0 0 $line $strong", $mix( 8 ) ),
-			'outline-accent' => array( 'transparent', $accent, "inset 0 0 0 $line $accent", $mix( 8 ) ),
+			'outline-accent' => array( 'transparent', 'var(--cortext-accent-text)', "inset 0 0 0 $line $accent", $mix( 8 ) ),
 			'outline-soft'   => array( 'transparent', $strong, 'inset 0 0 0 1px ' . $mix( 16 ), $mix( 8 ) ),
 		);
 		// A destructive one keeps its role's shape: drawn outlines turn red,
@@ -2219,14 +2386,30 @@ final class Themes {
 			'underline' => array( 'transparent', 'var(--cortext-gray-600)', "0 0 $line", '0' ),
 		);
 		$menu     = array(
-			'tint'        => array( $tint, $strong ),
+			// The palette's selection tint, as the sidebar's current item.
+			'tint'        => array( 'var(--cortext-state-selected)', $strong ),
 			'accent'      => array( $accent, 'var(--cortext-accent-contrast)' ),
-			'accent-text' => array( 'var(--cortext-state-hover)', $accent ),
+			'accent-text' => array( 'var(--cortext-state-hover)', 'var(--cortext-accent-text)' ),
 		);
 		$dividers = array(
 			'none'   => 'none',
 			'line'   => "$line solid var(--cortext-chrome-border)",
 			'double' => "calc($line * 4) double $strong",
+		);
+		// An option group, as the mode switch: in WordPress's own box; with
+		// no frame and the option picked underlined in the strong ink, where
+		// fields are underlined; or with the option picked filled in the
+		// strong ink, as the interface fills a toggle that's on.
+		$groups = array(
+			'box'       => array(
+				'var(--wp-components-color-background, var(--wpds-color-background-surface-neutral-strong, #fff))',
+				'var(--wp-components-color-gray-100, var(--wpds-color-background-surface-neutral, #fcfcfc))',
+				'1px solid var(--wp-components-color-gray-700, var(--wpds-color-foreground-content-neutral-weak, #707070))',
+				'none',
+				'var(--wp-components-color-foreground, var(--wpds-color-foreground-content-neutral, #1e1e1e))',
+			),
+			'underline' => array( 'transparent', 'transparent', '0 solid transparent', "inset 0 -2px 0 $strong", $strong ),
+			'fill'      => array( 'transparent', $strong, "1px solid $strong", 'none', 'var(--cortext-on-strong)' ),
 		);
 
 		list( $row_surface, $row_text, $row_shadow, $row_decoration )                    = $selected[ $tokens['selected-style'] ];
@@ -2235,6 +2418,8 @@ final class Themes {
 		list( $label_size, $label_transform )                              = $labels[ $tokens['control-label'] ];
 		list( $field_surface, $field_border, $field_sides, $field_radius ) = $fields[ $tokens['field-style'] ];
 		list( $menu_surface, $menu_text )                                  = $menu[ $tokens['menu-highlight'] ];
+		$group_style = 'underline' === $tokens['field-style'] ? 'underline' : ( 'fill' === $tokens['button-toggle'] ? 'fill' : 'box' );
+		list( $group_surface, $pick_surface, $pick_border, $pick_ring, $pick_text ) = $groups[ $group_style ];
 
 		// These go into one `box-shadow` list, where a `none` would void the
 		// whole declaration, so no shadow is a transparent one.
@@ -2294,6 +2479,11 @@ final class Themes {
 			'field-radius'            => $field_radius,
 			'menu-highlight-surface'  => $menu_surface,
 			'menu-highlight-text'     => $menu_text,
+			'group-surface'           => $group_surface,
+			'group-pick-surface'      => $pick_surface,
+			'group-pick-border'       => $pick_border,
+			'group-pick-ring'         => $pick_ring,
+			'group-pick-text'         => $pick_text,
 		);
 	}
 

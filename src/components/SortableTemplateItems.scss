@@ -1,0 +1,64 @@
+@use "@wordpress/base-styles/variables" as *;
+@use "../styles/shadows" as shadow;
+
+// Every item in the New menu starts a little further in, so a template's
+// handle fits before its icon, inside the item, and the menu stays aligned.
+// The interfaces set menu item padding under `:root[data-cortext-interface]`,
+// so this needs that scope too.
+:root[data-cortext-interface]
+.cortext-new-row-menu
+.components-menu-item__button.components-button {
+	padding-inline-start: $grid-unit-30;
+}
+
+.cortext-sortable-template {
+	position: relative;
+
+	&.is-dragging {
+		z-index: 1;
+		border-radius: $radius-small;
+		background: var(--cortext-shell-surface);
+		box-shadow: 0 2px 8px shadow.tint(100%);
+	}
+}
+
+.cortext-sortable-template__handle.components-button {
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-start: $grid-unit-05;
+	width: $grid-unit-20;
+	min-width: $grid-unit-20;
+	height: $grid-unit-30;
+	padding: 0;
+	justify-content: center;
+	transform: translateY(-50%);
+	color: var(--cortext-gray-700);
+	cursor: grab;
+	opacity: 0;
+	transition: opacity 120ms ease;
+	// Touch drags start on the handle, so a swipe on the rest still scrolls.
+	touch-action: none;
+
+	svg {
+		flex: none;
+	}
+
+	// Without hover the handle has to show on its own.
+	@media (hover: none) {
+		opacity: 1;
+	}
+
+	.cortext-sortable-template:hover &,
+	.cortext-sortable-template:has(:focus-visible) &,
+	.cortext-sortable-template.is-dragging & {
+		opacity: 1;
+	}
+
+	.cortext-sortable-template.is-dragging & {
+		cursor: grabbing;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+}

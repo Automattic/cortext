@@ -213,9 +213,11 @@ test.describe( 'Templates', () => {
 				) }`
 			);
 			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
-			const menuToggle = canvas.getByRole( 'button', {
-				name: 'Choose how to create a document',
-			} );
+			const menuToggle = canvas
+				.locator( '.cortext-data-view__toolbar-new-controls' )
+				.getByRole( 'button', {
+					name: 'Choose how to create a document',
+				} );
 
 			// The list opens a collection's template in the peek, centered
 			// where the list was, with its own address.
@@ -225,7 +227,7 @@ test.describe( 'Templates', () => {
 				.click();
 			await page
 				.locator( '.cortext-templates-manager' )
-				.getByRole( 'button', { name: templateTitle } )
+				.getByRole( 'button', { name: templateTitle, exact: true } )
 				.click();
 			const peek = page.locator( '.cortext-row-detail' );
 			await expect(
@@ -317,7 +319,7 @@ test.describe( 'Templates', () => {
 			await expect(
 				page
 					.locator( '.cortext-templates-pane' )
-					.getByRole( 'button', { name: templateTitle } )
+					.getByRole( 'button', { name: templateTitle, exact: true } )
 			).toBeVisible();
 
 			// A document created from it gets both.
@@ -468,6 +470,265 @@ test.describe( 'Templates', () => {
 				await deleteIfCreated(
 					requestUtils,
 					id && `/wp/v2/crtxt_templates/${ id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collectionId &&
+					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.fieldId && `/wp/v2/crtxt_fields/${ fixture.fieldId }`
+			);
+		}
+	} );
+
+	test( 'reorders templates by dragging them in the view bar’s New menu', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { templateIds: [] };
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const titles = [ 'Alpha', 'Beta', 'Gamma' ].map(
+			( name ) => `${ name } ${ suffix }`
+		);
+
+		try {
+			const collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Template Order ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.collectionId = collection.id;
+			// A document becomes a collection with its first property.
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collectionId }/fields`,
+				data: { title: 'Status', type: 'text' },
+			} );
+			for ( const title of titles ) {
+				const created = await requestUtils.rest( {
+					method: 'POST',
+					path: '/cortext/v1/templates',
+					data: {
+						kind: 'row',
+						collection_id: fixture.collectionId,
+						title,
+					},
+				} );
+				fixture.templateIds.push( created.template.id );
+			}
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.collectionId }`,
+				params: { context: 'edit' },
+			} );
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ saved.slug }-${ fixture.collectionId }`
+				) }`
+			);
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const toolbarNew = canvas.locator(
+				'.cortext-data-view__toolbar-new-controls'
+			);
+			const menuOrder = async () => {
+				await toolbarNew
+					.getByRole( 'button', {
+						name: 'Choose how to create a document',
+					} )
+					.click();
+				const items = page.locator( '.cortext-sortable-template' );
+				await expect( items ).toHaveCount( 3 );
+				return items.allTextContents();
+			};
+
+			// Templates nobody placed yet list the newest first.
+			expect( await menuOrder() ).toEqual(
+				[ ...titles ]
+					.reverse()
+					.map( ( title ) => `Create from “${ title }”` )
+			);
+
+			const editDates = async () =>
+				Object.fromEntries(
+					(
+						await requestUtils.rest( {
+							path: '/wp/v2/crtxt_templates',
+							params: {
+								include: fixture.templateIds.join( ',' ),
+								status: 'private,draft,publish',
+								context: 'edit',
+							},
+						} )
+					).map( ( record ) => [ record.id, record.modified_gmt ] )
+				);
+			const datesBefore = await editDates();
+
+			// Drag Alpha, last, above Gamma, first.
+			const alpha = page
+				.locator( '.cortext-sortable-template' )
+				.filter( { hasText: titles[ 0 ] } );
+			const gamma = page
+				.locator( '.cortext-sortable-template' )
+				.filter( { hasText: titles[ 2 ] } );
+			await alpha.hover();
+			const handle = alpha.getByRole( 'button', {
+				name: `Move “${ titles[ 0 ] }”`,
+			} );
+			const from = await handle.boundingBox();
+			const to = await gamma.boundingBox();
+			await page.mouse.move(
+				from.x + from.width / 2,
+				from.y + from.height / 2
+			);
+			await page.mouse.down();
+			await page.mouse.move(
+				from.x + from.width / 2,
+				to.y + to.height / 4,
+				{ steps: 12 }
+			);
+			await page.mouse.up();
+
+			const [ alphaId, betaId, gammaId ] = fixture.templateIds;
+			const storedOrder = async () => {
+				const records = await requestUtils.rest( {
+					path: '/wp/v2/crtxt_templates',
+					params: {
+						include: fixture.templateIds.join( ',' ),
+						status: 'private,draft,publish',
+						context: 'edit',
+					},
+				} );
+				return Object.fromEntries(
+					records.map( ( record ) => [
+						record.id,
+						record.menu_order,
+					] )
+				);
+			};
+			await expect
+				.poll( storedOrder )
+				.toEqual( { [ alphaId ]: 0, [ gammaId ]: 1, [ betaId ]: 2 } );
+
+			// The order holds after a reload.
+			await page.reload();
+			expect( await menuOrder() ).toEqual(
+				[ titles[ 0 ], titles[ 2 ], titles[ 1 ] ].map(
+					( title ) => `Create from “${ title }”`
+				)
+			);
+
+			// Manage templates lists them in the same order, and dragging
+			// there moves Beta, last, to the top.
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			const rows = page.locator( '.cortext-templates-manager tbody tr' );
+			await expect( rows ).toHaveCount( 4 );
+			await expect( rows.nth( 3 ) ).toContainText( 'Blank document' );
+			const listHandle = await rows
+				.nth( 2 )
+				.locator( '.cortext-row-drag-handle' )
+				.boundingBox();
+			const firstRow = await rows.nth( 0 ).boundingBox();
+			await page.mouse.move(
+				listHandle.x + listHandle.width / 2,
+				listHandle.y + listHandle.height / 2
+			);
+			await page.mouse.down();
+			await page.mouse.move(
+				listHandle.x + listHandle.width / 2,
+				firstRow.y + 4,
+				{ steps: 12 }
+			);
+			await page.mouse.up();
+			await expect
+				.poll( storedOrder )
+				.toEqual( { [ betaId ]: 0, [ alphaId ]: 1, [ gammaId ]: 2 } );
+
+			// Moving templates isn't editing them.
+			expect( await editDates() ).toEqual( datesBefore );
+		} finally {
+			for ( const id of fixture.templateIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_templates/${ id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collectionId &&
+					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+		}
+	} );
+
+	test( 'opens the document the view bar’s New creates', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+
+		try {
+			const collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Toolbar New ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.collectionId = collection.id;
+			const field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collectionId }/fields`,
+				data: { title: 'Status', type: 'text' },
+			} );
+			fixture.fieldId = field.id;
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.collectionId }`,
+				params: { context: 'edit' },
+			} );
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ saved.slug }-${ fixture.collectionId }`
+				) }`
+			);
+			// The peek brings its own editor frame; the collection's is first.
+			const canvas = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.first();
+
+			await canvas
+				.locator( '.cortext-data-view__toolbar-new-controls' )
+				.getByRole( 'button', { name: 'New', exact: true } )
+				.click();
+
+			// The new document opens; its title in the table isn't put in
+			// edit mode behind it.
+			await expect( page.locator( '.cortext-row-detail' ) ).toBeVisible();
+			await expect(
+				canvas.locator( '.dataviews-view-table tbody tr' )
+			).toHaveCount( 1 );
+			await expect(
+				canvas.locator( '.cortext-editable-cell--editing' )
+			).toHaveCount( 0 );
+		} finally {
+			const rows = fixture.collectionId
+				? await requestUtils.rest( {
+						path: '/cortext/v1/rows',
+						params: { trait: fixture.collectionId, per_page: 100 },
+				  } )
+				: { rows: [] };
+			for ( const row of rows.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
 				);
 			}
 			await deleteIfCreated(

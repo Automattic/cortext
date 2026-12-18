@@ -1,0 +1,104 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// The readers' picker on a published page: a button in the corner with
+// the scheme and the looks over it, in the page's own colors.
+.cortext-reader-appearance {
+	position: fixed;
+	inset-block-end: $grid-unit-20;
+	inset-inline-end: $grid-unit-20;
+	z-index: 100;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: $grid-unit-10;
+
+	// Before the picker mounts, nothing shows.
+	&:empty {
+		display: none;
+	}
+
+	&__toggle.components-button {
+		gap: $grid-unit-05;
+		height: 40px;
+		padding-inline: $grid-unit-15 $grid-unit-20;
+		border-radius: 999px;
+		background: var(--cortext-canvas-surface);
+		box-shadow: 0 0 0 1px var(--cortext-canvas-border), 0 4px 16px rgba(0, 0, 0, 0.12);
+		color: var(--cortext-text-strong);
+		font-family: var(--cortext-label-font-family, inherit);
+
+		&:hover {
+			color: var(--cortext-accent-text, var(--cortext-accent));
+		}
+	}
+}
+
+.cortext-reader-appearance__panel {
+	--wp-components-color-background: var(--cortext-canvas-surface);
+	--wp-components-color-foreground: var(--cortext-text-strong);
+	--wp-components-color-gray-700: var(--cortext-text-muted);
+	--wp-components-color-accent: var(--cortext-accent);
+
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-20;
+	width: 320px;
+	max-width: calc(100vw - #{$grid-unit-40});
+	max-height: calc(100vh - 100px);
+	overflow-y: auto;
+	padding: $grid-unit-20;
+	border-radius: 10px;
+	background: var(--cortext-canvas-surface);
+	box-shadow: 0 0 0 1px var(--cortext-canvas-border), 0 12px 32px rgba(0, 0, 0, 0.18);
+	color: var(--cortext-text);
+
+	// Three across, as in the tour's welcome.
+	.cortext-appearance__tiles {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	// The ring around the picked look stands apart from the popover.
+	.cortext-appearance__tile.is-selected .cortext-thumbnail {
+		box-shadow: 0 0 0 2px var(--cortext-canvas-surface), 0 0 0 4px var(--cortext-text-strong);
+	}
+
+	.cortext-appearance__section {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-10;
+	}
+
+	.cortext-appearance__title,
+	.components-base-control__label {
+		margin: 0;
+		color: var(--cortext-text-strong);
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.4;
+		text-transform: none;
+	}
+
+	.cortext-appearance__description {
+		margin: 0;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		line-height: 1.5;
+	}
+
+	// What else Cortext has, apart from the picks.
+	.cortext-reader-appearance__more {
+		margin: 0;
+		padding-top: $grid-unit-15;
+		border-top: 1px solid var(--cortext-canvas-border);
+		color: var(--cortext-text);
+		font-size: 12px;
+		line-height: 1.5;
+		text-wrap: pretty;
+
+		a {
+			color: var(--cortext-accent-text, var(--cortext-accent));
+			font-weight: 600;
+		}
+	}
+}

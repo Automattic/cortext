@@ -207,6 +207,7 @@ test.describe( 'Property references', () => {
 			);
 			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
 			await canvas
+				.locator( '.cortext-data-view__toolbar-new-controls' )
 				.getByRole( 'button', {
 					name: 'Choose how to create a document',
 				} )
@@ -216,7 +217,7 @@ test.describe( 'Property references', () => {
 				.click();
 			await page
 				.locator( '.cortext-templates-manager' )
-				.getByRole( 'button', { name: templateTitle } )
+				.getByRole( 'button', { name: templateTitle, exact: true } )
 				.click();
 			// A collection's template opens in the peek.
 			const peek = page.locator( '.cortext-row-detail' );

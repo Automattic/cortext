@@ -527,6 +527,22 @@
 		border-width: var(--cortext-field-border-sides);
 	}
 
+	// The option picked in a group, drawn as the interface draws fields
+	// and toggles: boxed, underlined, or filled in the strong ink.
+	.components-toggle-group-control {
+		background: var(--cortext-group-surface);
+	}
+
+	.components-toggle-group-control::before {
+		border: var(--cortext-group-pick-border);
+		background: var(--cortext-group-pick-surface);
+		box-shadow: var(--cortext-group-pick-ring);
+	}
+
+	.components-toggle-group-control .components-toggle-group-control-option-base[aria-checked="true"] {
+		color: var(--cortext-group-pick-text);
+	}
+
 	[class*="__trigger-wrapper"]:has(> button[role="combobox"]) {
 		border-radius: var(--cortext-field-radius);
 		background: var(--cortext-field-surface);

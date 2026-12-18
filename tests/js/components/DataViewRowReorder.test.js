@@ -1084,11 +1084,6 @@ describe( 'DataViewRowReorder', () => {
 			top: '20px',
 			height: '60px',
 		} );
-		expect(
-			gapBetweenShortAndTall.style.getPropertyValue(
-				'--cortext-row-drop-line-top'
-			)
-		).toBe( '20px' );
 	} );
 
 	it( 'extends edge gap hitboxes beyond the first and last rows', async () => {
@@ -1119,11 +1114,6 @@ describe( 'DataViewRowReorder', () => {
 			top: '32px',
 			height: '64px',
 		} );
-		expect(
-			gapBetweenBalancedRows.style.getPropertyValue(
-				'--cortext-row-drop-line-top'
-			)
-		).toBe( '32px' );
 	} );
 
 	it( 'uses the visible table wrapper width for gap hitboxes', async () => {

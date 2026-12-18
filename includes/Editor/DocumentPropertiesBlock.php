@@ -87,7 +87,7 @@ final class DocumentPropertiesBlock {
 		foreach ( ( new Documents() )->find_visible_traits_for_document( $row ) as $collection ) {
 			$items = '';
 			foreach ( Document::detail_layout_visible_field_ids( (int) $collection->ID ) as $field_id ) {
-				$value = $this->property_text->markup_for_row( (int) $row->ID, (string) $field_id );
+				$value = $this->property_text->markup_for_row( (int) $row->ID, (string) $field_id, true );
 				if ( '' === $value ) {
 					continue;
 				}

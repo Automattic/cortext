@@ -7,6 +7,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 
 const mockCore = {
 	deleteEntityRecord: jest.fn(),
+	invalidateResolution: jest.fn(),
 	receiveEntityRecords: jest.fn(),
 	saveEntityRecord: jest.fn(),
 };
@@ -26,6 +27,7 @@ import {
 	deleteTemplate,
 	duplicateTemplate,
 	instantiateTemplate,
+	reorderTemplates,
 	saveTemplateFieldValues,
 	setTemplateDefault,
 } from '../../../src/templates/actions';
@@ -137,6 +139,33 @@ describe( 'template actions', () => {
 			method: 'POST',
 			data: { parent: 2 },
 		} );
-		expectListsRefreshed();
+	} );
+
+	it( 'saves the order of a menu and reloads only that menu', async () => {
+		apiFetch.mockResolvedValueOnce( { order: { 3: 0, 1: 1 } } );
+
+		await reorderTemplates( [
+			{ id: 3, kind: 'row', collection_id: 7 },
+			{ id: 1, kind: 'row', collection_id: 7 },
+		] );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/templates/order',
+			method: 'POST',
+			data: { ids: [ 3, 1 ] },
+		} );
+		expect( mockCore.invalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecords',
+			[
+				'postType',
+				'crtxt_template',
+				expect.objectContaining( {
+					cortext_kind: 'row',
+					cortext_collection: 7,
+				} ),
+			]
+		);
+		// The lists aren't emptied while they reload.
+		expect( mockCore.receiveEntityRecords ).not.toHaveBeenCalled();
 	} );
 } );

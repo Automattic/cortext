@@ -1,10 +1,9 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // Shared loading placeholders; see src/components/Skeleton.js.
 .cortext-skeleton {
 	display: block;
-	background: var(--cortext-state-hover-strong, rgba(0, 0, 0, 0.09));
+	background: var(--cortext-state-hover-strong);
 	border-radius: 4px;
 	animation: cortext-skeleton-pulse 1.4s ease-in-out infinite;
 }
@@ -70,7 +69,7 @@
 		// .cortext-root. Keep fallbacks here so rows do not collapse to the
 		// 12px cell height in the block.
 		height: var(--cortext-data-view-row-height-balanced, #{$grid-unit-50 + 2 * $grid-unit-15});
-		border-bottom: $border-width solid var(--cortext-canvas-border, #e0e0e0);
+		border-bottom: $border-width solid var(--cortext-canvas-border);
 	}
 
 	&--compact &__row {
@@ -110,9 +109,9 @@
 		gap: $grid-unit-15;
 		min-height: 168px;
 		padding: $grid-unit-20;
-		border: $border-width solid var(--cortext-canvas-border, #e0e0e0);
+		border: $border-width solid var(--cortext-canvas-border);
 		border-radius: 6px;
-		background: var(--cortext-canvas-surface, #fff);
+		background: var(--cortext-canvas-surface);
 	}
 
 	&__card-title {

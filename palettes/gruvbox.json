@@ -22,7 +22,6 @@
 			"versions": {
 				"soft": {
 					"label": "Soft",
-					"official": true,
 					"colors": {
 						"surface": "#f2e5bc",
 						"sidebar": "#ebdbb2",
@@ -32,7 +31,6 @@
 				},
 				"hard": {
 					"label": "Hard",
-					"official": true,
 					"colors": {
 						"surface": "#f9f5d7",
 						"sidebar": "#f2e5bc",
@@ -103,7 +101,6 @@
 			"versions": {
 				"soft": {
 					"label": "Soft",
-					"official": true,
 					"colors": {
 						"surface": "#32302f",
 						"sidebar": "#282828",
@@ -113,7 +110,6 @@
 				},
 				"hard": {
 					"label": "Hard",
-					"official": true,
 					"colors": {
 						"surface": "#1d2021",
 						"sidebar": "#141617",

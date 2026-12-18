@@ -1,3 +1,4 @@
+import { render, screen } from '@testing-library/react';
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { filterSortAndPaginateWithGroups } from '../../../src/components/groupedFilters';
@@ -246,5 +247,49 @@ describe( 'buildPublicFields', () => {
 				color: '#f0c36d',
 			} )
 		);
+	} );
+
+	it( 'links titles and related documents only where readers can open them', () => {
+		const fields = buildPublicFields( [
+			{ id: 22, label: 'Milestone', type: 'relation', options: null },
+		] );
+		const title = fields.find( ( field ) => field.id === 'title' );
+		const milestone = fields.find( ( field ) => field.id === 'field-22' );
+		const item = {
+			id: 1,
+			title: { rendered: 'Sub-items' },
+			link: 'https://example.com/cortext/sub-items/',
+			meta: {
+				'field-22': [
+					{
+						id: 7,
+						title: { raw: '0.9' },
+						link: 'https://example.com/cortext/0-9/',
+					},
+					{ id: 8, title: { raw: '1.0' }, link: '' },
+				],
+			},
+		};
+
+		render(
+			<>
+				{ title.render( { item } ) }
+				{ milestone.render( { item } ) }
+			</>
+		);
+
+		expect(
+			screen.getByRole( 'link', { name: 'Sub-items' } )
+		).toHaveAttribute( 'href', 'https://example.com/cortext/sub-items/' );
+		expect( screen.getByRole( 'link', { name: '0.9' } ) ).toHaveAttribute(
+			'href',
+			'https://example.com/cortext/0-9/'
+		);
+		expect( screen.queryByRole( 'link', { name: '1.0' } ) ).toBeNull();
+		expect( screen.getByText( '1.0' ) ).toBeInTheDocument();
+		// Rows without a page stay plain text.
+		expect(
+			title.render( { item: { title: { rendered: 'Draft' } } } )
+		).toBe( 'Draft' );
 	} );
 } );

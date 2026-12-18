@@ -24,6 +24,36 @@
 				"#478ee6",
 				"#c56ebe"
 			],
+			"versionsKind": "flavor",
+			"versionsDefault": "Green",
+			"versions": {
+				"amber": {
+					"label": "Amber",
+					"colors": {
+						"surface": "#f8f4ea",
+						"sidebar": "#efe8d8",
+						"strong": "#1c1508",
+						"text": "#3a2e17",
+						"muted": "#6e5c3a",
+						"line": "#e2d8c2",
+						"accent": "#a15c00",
+						"on-accent": "#fff"
+					}
+				},
+				"black": {
+					"label": "Black",
+					"colors": {
+						"surface": "#f7f7f5",
+						"sidebar": "#ededea",
+						"strong": "#0a0a0a",
+						"text": "#1e1e1e",
+						"muted": "#5c5c5c",
+						"line": "#dcdcd8",
+						"accent": "#1e1e1e",
+						"on-accent": "#fff"
+					}
+				}
+			},
 			"options": {
 				"default": {
 					"bg": "#e0e3e0",

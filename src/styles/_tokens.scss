@@ -35,6 +35,13 @@
 	--cortext-control-highlight: var(--cortext-state-selected-highlight);
 	--cortext-keycap-surface: var(--cortext-sidebar-surface);
 
+	// Keyboard focus, the same everywhere: a ring in the accent.
+	--cortext-focus-width: 2px;
+	--cortext-focus-ring: var(--cortext-focus-width) solid var(--cortext-accent);
+
+	// How long a hover, a highlight or a reveal takes to settle.
+	--cortext-transition-fast: 120ms;
+
 	// Cards in a collection's grid and board, and a board's columns, round
 	// their corners as the document style rounds its images.
 	--cortext-card-radius: var(--cortext-image-radius, 6px);
@@ -52,10 +59,8 @@
 	// and row heights come from the interface style
 	// (includes/Theming/Themes.php).
 
-	// Sidebar widths. Min/max also live in useSidebarLayout and in
-	// Theming\Preferences; keep the three in sync.
+	// Sidebar widths. Dragging keeps it between 220px and 480px, limits
+	// that live in useSidebarLayout and Theming\Preferences.
 	--cortext-sidebar-width: 280px;
 	--cortext-sidebar-width-rail: 56px;
-	--cortext-sidebar-width-min: 220px;
-	--cortext-sidebar-width-max: 480px;
 }

@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // Page cover: full-width banner image with hover-revealed controls. The
@@ -30,7 +29,7 @@
 		align-items: flex-start;
 		gap: $grid-unit-05;
 		opacity: 0;
-		transition: opacity 0.12s ease;
+		transition: opacity var(--cortext-transition-fast) ease;
 
 		// The buttons sit on the cover image, so their surface is solid in
 		// every look. Most looks draw secondary buttons outlined or with a
@@ -68,16 +67,3 @@
 		opacity: 1;
 	}
 }
-
-// Cover overlap: when the icon sits right after the cover, pull
-// the block itself up so the title follows the visual icon position
-// instead of leaving a reserved blank row below the cover.
-/* stylelint-disable no-descending-specificity */
-.cortext-document-cover-block + .cortext-document-icon-block,
-[data-type="cortext/document-cover"] + [data-type="cortext/document-icon"] {
-	position: relative;
-	z-index: 1;
-	margin-block-start: -28px;
-	margin-block-end: 0;
-}
-/* stylelint-enable no-descending-specificity */

@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-document-icon {
@@ -45,7 +44,7 @@
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		transition: opacity 80ms ease-out;
+		transition: opacity var(--cortext-transition-fast) ease-out;
 	}
 
 	// Reserve the image slot immediately. The swatch stays transparent during
@@ -58,7 +57,7 @@
 	}
 
 	&--image-loading-visible {
-		background: var(--cortext-state-hover-strong, rgba(0, 0, 0, 0.09));
+		background: var(--cortext-state-hover-strong);
 		animation: cortext-skeleton-pulse 1.4s ease-in-out infinite;
 	}
 }

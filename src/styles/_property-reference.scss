@@ -1,6 +1,5 @@
 // What an inline property reference shows, in the editor and on the public
 // page: values drawn like the properties panel, sized to the text around them.
-@use "@wordpress/base-styles/colors" as *;
 
 // Option palette names, quoted so they read as names rather than colors.
 $option-colors: "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red";
@@ -39,6 +38,7 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 	&__relation {
 		background: var(--cortext-gray-100);
 		color: var(--cortext-gray-900);
+		text-decoration: none;
 
 		&::before {
 			content: "";
@@ -51,6 +51,13 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 			-webkit-mask: $relation-arrow center / contain no-repeat;
 			mask: $relation-arrow center / contain no-repeat;
 		}
+	}
+
+	// Documents readers can open link to their page.
+	a#{&}__relation:hover,
+	a#{&}__relation:focus-visible {
+		background: var(--cortext-gray-200);
+		color: var(--cortext-text-strong, var(--cortext-gray-900));
 	}
 
 	&__check {

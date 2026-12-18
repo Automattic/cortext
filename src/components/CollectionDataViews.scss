@@ -1,9 +1,12 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/shadows" as shadow;
+@use "./relations/relation-refs";
 
 $title-cell-icon-size: $grid-unit-20;
 $table-row-hover-background: var(--cortext-surface-hover);
-$table-cell-hover-background: var(--cortext-gray-100);
+// A veil over whatever the row paints, its hover or its selection, drawn as
+// an inset shadow: DataViews draws the row lines as background images.
+$table-cell-hover-veil: inset 0 0 0 100vmax var(--cortext-state-hover);
 
 .cortext-collection-pane {
 	position: relative;
@@ -196,7 +199,7 @@ thead > tr > th.dataviews-view-table__checkbox-column {
 ) {
 	opacity: 0;
 	pointer-events: none;
-	transition: opacity 80ms ease-out;
+	transition: opacity var(--cortext-transition-fast) ease-out;
 }
 
 .cortext-data-view
@@ -323,7 +326,7 @@ th:has(.cortext-column-header-marker)
 .cortext-data-view
 .dataviews-view-table
 thead > tr > th:not(.dataviews-view-table__checkbox-column):hover {
-	background-color: var(--cortext-gray-100);
+	background-color: var(--cortext-surface-hover);
 }
 
 // DataViews' :has(...) overrides only narrow the th padding-left on
@@ -349,7 +352,7 @@ tr:is(:hover, .is-hovered):not(.is-selected) > td.dataviews-view-table__actions-
 .dataviews-view-table
 tbody
 tr:is(:hover, .is-hovered) > td:hover {
-	background-color: $table-cell-hover-background;
+	box-shadow: $table-cell-hover-veil;
 }
 
 .cortext-data-view
@@ -416,9 +419,10 @@ tbody > tr > td:not(:first-child) {
 		min-width: 0;
 		overflow: hidden;
 
+		// The cell around it draws the hover, so the two read as one.
 		&:hover,
 		&:focus-visible {
-			background: var(--cortext-gray-100);
+			background: transparent;
 			outline: none;
 		}
 
@@ -649,9 +653,10 @@ tbody > tr > td:not(:first-child) {
 	}
 }
 
-.cortext-title-cell:focus-within,
-.cortext-title-cell--with-open-action:hover {
-	background: var(--cortext-gray-100);
+// The title cell's own veil, for keyboard focus; under the pointer the cell
+// around it takes one already.
+.cortext-title-cell:focus-within:not(:hover) {
+	box-shadow: $table-cell-hover-veil;
 }
 
 .cortext-title-cell:focus-within,
@@ -734,41 +739,22 @@ tbody
 tr:has(.cortext-title-cell--is-opening)
 .dataviews-view-table__actions-column--sticky {
 	background-color: var(--cortext-surface-hover);
-	transition: background-color 80ms ease-out;
+	transition: background-color var(--cortext-transition-fast) ease-out;
 }
 
-// Selected rows take the color WordPress derives from the accent, toned
-// down into the canvas in light schemes: some accents, as Console's green,
-// come out loud there. Dark schemes keep it whole, already faint on a dark
-// surface. The sticky actions column takes it too, opaque so rows scroll
-// under it.
-:root {
-	--cortext-selected-row-strength: 45%;
-	--cortext-selected-row-line-strength: 35%;
-}
-
-:root[data-cortext-scheme="dark"] {
-	--cortext-selected-row-strength: 100%;
-	--cortext-selected-row-line-strength: 70%;
-}
-
+// Selected rows take the palette's selection tint, as the sidebar's current
+// item does, laid on the canvas so the sticky actions column stays opaque
+// and rows scroll under it.
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,
 .cortext-data-view .dataviews-view-table tbody tr.is-selected + tr {
-	border-top-color: color-mix(in srgb, var(--wpds-color-stroke-surface-brand) var(--cortext-selected-row-line-strength), var(--cortext-chrome-border));
+	border-top-color: color-mix(in srgb, var(--cortext-accent) 35%, var(--cortext-chrome-border));
 }
 
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,
 .cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover,
 .cortext-data-view .dataviews-view-table tbody tr.is-selected .dataviews-view-table__actions-column--sticky,
 .cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover .dataviews-view-table__actions-column--sticky {
-	background-color: color-mix(in srgb, var(--wpds-color-background-interactive-brand-weak-active) var(--cortext-selected-row-strength), var(--cortext-canvas-surface));
-}
-
-// A table's data reads in the palette's text color, whatever DataViews
-// gives it: titles, numbers and text, values that can't be edited, and
-// linked documents alike. The column headers keep their own.
-.cortext-data-view .dataviews-view-table tbody {
-	color: var(--cortext-text);
+	background-color: var(--cortext-surface-selected);
 }
 
 .cortext-title-cell .cortext-cell-readonly {
@@ -787,7 +773,7 @@ tr:has(.cortext-title-cell--is-opening)
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	vertical-align: middle;
-	color: var(--cortext-accent);
+	color: var(--cortext-accent-text);
 	text-decoration: underline;
 	text-underline-offset: 2px;
 
@@ -795,110 +781,6 @@ tr:has(.cortext-title-cell--is-opening)
 	&:focus {
 		text-decoration: none;
 	}
-}
-
-.cortext-relation-refs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: $grid-unit-05;
-	width: 100%;
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-}
-
-.cortext-relation-edit__toggle-refs,
-.cortext-relation-edit__toggle-placeholder {
-	flex: 1 1 auto;
-	min-width: 0;
-}
-
-.cortext-relation-edit__toggle-chevron {
-	flex: 0 0 auto;
-	margin-left: $grid-unit-05;
-	color: var(--cortext-gray-700);
-}
-
-.cortext-relation-ref,
-.cortext-relation-ref-more,
-.cortext-relation-edit__toggle-ref,
-.cortext-relation-edit__selected-pill {
-	display: inline-flex;
-	align-items: center;
-	box-sizing: border-box;
-	max-width: 100%;
-	min-width: 0;
-	height: max(#{$grid-unit-30}, 1.75em);
-	border-radius: $grid-unit-30;
-	// Tinted with the linked document's collection color over the page,
-	// so it sits as close to the row as a select's chip does; gray where
-	// the page has no Cortext palette, since the variable is then unset.
-	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 22%, var(--cortext-canvas-surface, var(--cortext-gray-100)));
-	// The text of whatever it sits in, a table's row or a document's
-	// properties: a link to another document doesn't read louder than the
-	// values around it.
-	color: inherit;
-	font-size: var(--cortext-data-size, #{$default-font-size});
-	line-height: 1;
-	white-space: nowrap;
-}
-
-.cortext-relation-ref,
-.cortext-relation-ref-more,
-.cortext-relation-edit__toggle-ref {
-	padding: 0 $grid-unit-10;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.cortext-relation-ref-more {
-	display: none;
-	flex: 0 0 auto;
-	color: var(--cortext-gray-700);
-}
-
-.cortext-relation-ref {
-	gap: $grid-unit-05;
-	text-decoration: none;
-
-	&:hover,
-	&:focus {
-		background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-200)) 32%, var(--cortext-canvas-surface, var(--cortext-gray-200)));
-		box-shadow: none;
-		color: var(--cortext-text-strong, var(--cortext-gray-900));
-		outline: 0;
-		text-decoration: none;
-	}
-
-	&:focus-visible {
-		outline: 0;
-		box-shadow: inset 0 0 0 2px var(--cortext-accent);
-	}
-}
-
-.cortext-relation-ref__icon {
-	flex: 0 0 auto;
-	width: 14px;
-	height: 14px;
-	color: var(--cortext-ref-color, var(--cortext-gray-700));
-}
-
-.cortext-relation-ref__title {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-// Archived targets keep their chip but drop the fill and switch to a dashed
-// outline, so the state does not rely on color alone. The archive icon and
-// the "Archived" label carry the rest.
-.cortext-relation-ref--archived,
-.cortext-relation-edit__toggle-ref--archived,
-.cortext-relation-edit__selected-pill--archived {
-	border: 1px dashed var(--cortext-gray-600);
-	background: transparent;
-	color: var(--cortext-gray-700);
 }
 
 .cortext-relation-edit-popover .components-popover__content {
@@ -1003,7 +885,7 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
+			outline: var(--cortext-focus-ring);
 			outline-offset: -1px;
 		}
 
@@ -1277,7 +1159,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled) {
-			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			background: var(--cortext-state-hover);
 			color: var(--cortext-text-strong);
 		}
 	}
@@ -1345,7 +1227,7 @@ tr:has(.cortext-title-cell--is-opening)
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled),
 		&.is-pressed {
-			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			background: var(--cortext-state-hover);
 			color: var(--cortext-text-strong);
 		}
 	}
@@ -1380,7 +1262,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 	&:hover:not(:disabled, [aria-disabled="true"]),
 	&:focus-visible {
-		background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+		background: var(--cortext-state-hover);
 		color: var(--cortext-text-strong);
 	}
 
@@ -1416,7 +1298,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 		&:focus-visible {
 			outline: none;
-			box-shadow: 0 0 0 var(--wp-admin-border-width-focus) var(--wp-admin-theme-color);
+			box-shadow: 0 0 0 var(--cortext-focus-width) var(--cortext-accent);
 		}
 	}
 }
@@ -1455,7 +1337,7 @@ tr:has(.cortext-title-cell--is-opening)
 		inset: 0;
 		z-index: 1;
 		overflow: hidden;
-		background: var(--cortext-canvas-surface, #fff);
+		background: var(--cortext-canvas-surface);
 		pointer-events: none;
 	}
 
@@ -1527,8 +1409,8 @@ tr:has(.cortext-title-cell--is-opening)
 			opacity: 0;
 			transform: translateY(-50%);
 			transition:
-				color 120ms ease,
-				opacity 120ms ease;
+				color var(--cortext-transition-fast) ease,
+				opacity var(--cortext-transition-fast) ease;
 		}
 
 		.cortext-editable-cell__shell:hover .cortext-editable-cell__edit-indicator,
@@ -1578,7 +1460,7 @@ tr:has(.cortext-title-cell--is-opening)
 		// state too so the affordance covers the full row height.
 		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
 		tbody > tr > td:has(.cortext-editable-cell__shell:not(.cortext-editable-cell__shell--readonly)):hover {
-			background: var(--cortext-gray-100);
+			box-shadow: $table-cell-hover-veil;
 		}
 
 		// Repeat the fallbacks for the block-editor iframe, which does not
@@ -1603,6 +1485,21 @@ tr:has(.cortext-title-cell--is-opening)
 	&__footer {
 		flex: 0 0 auto;
 		padding: $grid-unit-05 $grid-unit-10;
+	}
+
+	// The view bar's New: a primary button and its menu toggle joined into
+	// one, split by a hairline in the button's own text color.
+	&__toolbar-new-controls {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	&__toolbar-new-menu.components-button {
+		justify-content: center;
+		width: $grid-unit-30;
+		min-width: $grid-unit-30;
+		padding-inline: 0;
+		border-inline-start: 1px solid color-mix(in srgb, currentcolor 25%, transparent);
 	}
 
 	&__new-row-controls {
@@ -1633,7 +1530,7 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 
 		&:hover:not(:disabled) {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-button-hover-surface);
 			color: var(--cortext-gray-900);
 		}
 	}
@@ -1647,7 +1544,7 @@ tr:has(.cortext-title-cell--is-opening)
 		text-decoration: none;
 
 		&:hover:not(:disabled) {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-button-hover-surface);
 			color: var(--cortext-gray-900);
 		}
 	}
@@ -1826,4 +1723,20 @@ tr:has(.cortext-title-cell--is-opening)
 		padding-left: 0;
 		padding-right: 0;
 	}
+}
+
+// The interfaces round buttons under `:root[data-cortext-interface]`, so the
+// joined edges of the view bar's New need that scope to stay square.
+:root[data-cortext-interface]
+.cortext-data-view__toolbar-new-controls
+.cortext-data-view__toolbar-new.components-button.is-primary {
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+}
+
+:root[data-cortext-interface]
+.cortext-data-view__toolbar-new-controls
+.cortext-data-view__toolbar-new-menu.components-button.is-primary {
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
 }
