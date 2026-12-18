@@ -1,5 +1,6 @@
 import {
 	canDropInColumn,
+	cardPlacement,
 	neighborsForDrop,
 	nextValueForMove,
 	placeRow,
@@ -259,5 +260,93 @@ describe( 'valueForNewRow', () => {
 		expect(
 			valueForNewRow( { field: tags, column: noValue } )
 		).toBeUndefined();
+	} );
+} );
+
+describe( 'cardPlacement', () => {
+	const a = { id: 1 };
+	const b = { id: 2 };
+	const c = { id: 3 };
+	const d = { id: 4 };
+	const todo = {
+		id: 'todo',
+		kind: 'option',
+		value: 'Todo',
+		rows: [ a, b, c ],
+	};
+	const done = { id: 'done', kind: 'option', value: 'Done', rows: [ d ] };
+	const rows = [ a, b, c, d ];
+	const dragging = ( row ) => ( { row, column: todo } );
+
+	it( 'keeps the card in its own place with no landing', () => {
+		expect(
+			cardPlacement( { activeCard: dragging( b ), landing: null, rows } )
+		).toEqual( { columnId: 'todo', index: 1 } );
+	} );
+
+	it( 'keeps the card in its own place when the drop would not move it', () => {
+		expect(
+			cardPlacement( {
+				activeCard: dragging( b ),
+				landing: { column: todo, index: 2 },
+				rows,
+				canPlaceByHand: true,
+			} )
+		).toEqual( { columnId: 'todo', index: 1 } );
+	} );
+
+	it( 'counts the place among the other cards when placed by hand', () => {
+		expect(
+			cardPlacement( {
+				activeCard: dragging( a ),
+				landing: { column: todo, index: 3 },
+				rows,
+				canPlaceByHand: true,
+			} )
+		).toEqual( { columnId: 'todo', index: 2 } );
+		expect(
+			cardPlacement( {
+				activeCard: dragging( a ),
+				landing: { column: done, index: 0 },
+				rows,
+				canPlaceByHand: true,
+			} )
+		).toEqual( { columnId: 'done', index: 0 } );
+	} );
+
+	it( 'keeps the view’s order on a sorted board', () => {
+		expect(
+			cardPlacement( {
+				activeCard: dragging( c ),
+				landing: { column: done, index: 0 },
+				rows,
+				canPlaceByHand: false,
+			} )
+		).toEqual( { columnId: 'done', index: 0 } );
+		expect(
+			cardPlacement( {
+				activeCard: dragging( b ),
+				landing: { column: todo, index: 0 },
+				rows,
+				canPlaceByHand: false,
+			} )
+		).toEqual( { columnId: 'todo', index: 1 } );
+	} );
+
+	it( 'keeps the card in its own place over a column that takes no cards', () => {
+		const unknown = {
+			id: 'gone',
+			kind: 'unknown',
+			value: 'Gone',
+			rows: [],
+		};
+		expect(
+			cardPlacement( {
+				activeCard: dragging( c ),
+				landing: { column: unknown, index: 0 },
+				rows,
+				canPlaceByHand: true,
+			} )
+		).toEqual( { columnId: 'todo', index: 2 } );
 	} );
 } );
