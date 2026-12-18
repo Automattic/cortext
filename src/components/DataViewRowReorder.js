@@ -1653,6 +1653,30 @@ function RowGapDropZone( { gap, activeDrop } ) {
 	);
 }
 
+// A dotted outline where the dragged row will land: the gap the other rows
+// open, or the row's own place while nothing moves. It follows the gap with
+// the rows' transition, and the preview covers it when it lands.
+function RowDropPlaceholder( { rect, isGrid } ) {
+	return (
+		<div
+			className={
+				'cortext-row-drop-placeholder' +
+				( isGrid ? ' cortext-row-drop-placeholder--card' : '' )
+			}
+			style={ {
+				position: 'fixed',
+				top: `${ rect.top }px`,
+				left: `${ rect.left }px`,
+				width: `${ rect.width }px`,
+				height: `${ rect.height }px`,
+				// Under the preview, which shares its stacking context.
+				zIndex: ROW_DRAG_OVERLAY_Z_INDEX - 1,
+			} }
+			aria-hidden="true"
+		/>
+	);
+}
+
 function gridRowItems( renderedRows, activeRow ) {
 	const activeId = Number( activeRow?.rowId );
 	return renderedRows.filter( ( row ) => row.rowId !== activeId );
@@ -2342,13 +2366,26 @@ export default function DataViewRowReorder( {
 		? gridRowItems( renderedRows, activeRow )
 		: [];
 
+	const placeholderRect = activeRow
+		? dropTargetRect( renderedRows, activeRow, visualDrop, view ) ??
+		  activeRow.rect
+		: null;
+
 	const dragOverlay = (
-		<DragOverlay
-			dropAnimation={ animateRowDrop }
-			zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
-		>
-			{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
-		</DragOverlay>
+		<>
+			{ placeholderRect ? (
+				<RowDropPlaceholder
+					rect={ placeholderRect }
+					isGrid={ usesGridItems( view ) }
+				/>
+			) : null }
+			<DragOverlay
+				dropAnimation={ animateRowDrop }
+				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
+			>
+				{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
+			</DragOverlay>
+		</>
 	);
 
 	return (

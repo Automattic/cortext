@@ -160,10 +160,34 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	content: none;
 }
 
+// Cards show where they land with the placeholder below, like rows.
 .cortext-row-drop-indicator--card::before {
-	inset: 0;
-	border: 2px solid var(--cortext-accent);
-	border-radius: 6px;
+	content: none;
+}
+
+.cortext-row-drop-placeholder {
+	pointer-events: none;
+	transition:
+		top var(--cortext-transition-fast) ease,
+		left var(--cortext-transition-fast) ease;
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 3px 0;
+		box-sizing: border-box;
+		border: 1.5px dashed color-mix(in srgb, var(--cortext-accent) 55%, transparent);
+		border-radius: 4px;
+	}
+
+	&--card::before {
+		inset: 0;
+		border-radius: var(--cortext-card-radius, 6px);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
 }
 
 // The preview gets the source row's measured size. Use inset shadows for the
