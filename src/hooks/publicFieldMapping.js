@@ -387,6 +387,7 @@ function mapPublicField( fieldDef ) {
 					<RelationRefChips
 						value={ item?.meta?.[ id ] ?? [] }
 						hrefFor={ publicRowLink }
+						expandable
 					/>
 				),
 			};

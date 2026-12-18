@@ -133,3 +133,35 @@
 		display: inline-flex;
 	}
 }
+
+// On published views the count is a button that opens the whole list, since
+// there's no cell editor there to show the documents it stands for.
+.cortext-relation-refs > .components-dropdown {
+	display: inline-flex;
+	flex: 0 0 auto;
+}
+
+button.cortext-relation-ref-more {
+	border: 0;
+	font-family: inherit;
+	cursor: pointer;
+
+	&:hover,
+	&[aria-expanded="true"] {
+		color: inherit;
+	}
+
+	&:focus-visible {
+		outline: var(--cortext-focus-ring);
+		outline-offset: 1px;
+	}
+}
+
+.cortext-relation-refs--all {
+	flex-direction: column;
+	align-items: flex-start;
+	width: auto;
+	max-width: 20rem;
+	padding: $grid-unit-10;
+	overflow: visible;
+}
