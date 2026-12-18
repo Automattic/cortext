@@ -217,6 +217,7 @@ thead > tr > th.dataviews-view-table__checkbox-column {
 	pointer-events: auto;
 }
 
+// tech-debt.md#td-dataviews-table-layout-overrides
 // DataViews opens every row with an empty cell, the table's edge padding,
 // which fades the columns that scroll out under it. The selection checkbox
 // draws over that cell instead of taking a column of its own, so the table
@@ -270,6 +271,7 @@ tr
 	padding-inline-start: $grid-unit-10;
 }
 
+// tech-debt.md#td-dataviews-table-layout-overrides
 // The actions column has one line at its edge, Cortext's. DataViews draws
 // another inside it while columns continue under it.
 .cortext-data-view
