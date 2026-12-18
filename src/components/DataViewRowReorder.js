@@ -345,17 +345,26 @@ function clipRectToContainer( rect, containerRect ) {
 // the container, keeping the original row order. Skips off-screen cells,
 // zero-width cells, and any non-utility cell that runs past the content
 // bounds (the reserved sticky actions slot lives there), so the preview
-// stops at the chrome instead of bleeding into it.
+// stops at the chrome instead of bleeding into it. The first field is the
+// exception: a narrow table can cut even the title at the chrome, and the
+// preview keeps its visible part, as the row does.
 function selectVisibleCells(
 	measuredCells,
 	bounds,
 	containerRect,
-	expectedFieldCount
+	expectedFieldCount,
+	direction
 ) {
+	const isRtl = direction === 'rtl';
 	const fieldLimit = expectedFieldCount ?? Infinity;
 	const content = { left: bounds.contentLeft, right: bounds.contentRight };
-	const overlapsContent = ( rect ) =>
-		rect.right > content.left && rect.left < content.right;
+	const fitsContent = ( rect ) =>
+		rect.left >= content.left && rect.right <= content.right;
+	// Starts inside the content bounds and runs past their end.
+	const startsInContent = ( rect ) =>
+		isRtl
+			? rect.right <= content.right && rect.right > content.left
+			: rect.left >= content.left && rect.left < content.right;
 	const visible = [];
 	let fieldCellsSeen = 0;
 	for ( const info of measuredCells ) {
@@ -365,13 +374,13 @@ function selectVisibleCells(
 		}
 		const isField =
 			! isCheckbox && ! isKnownActions && fieldCellsSeen < fieldLimit;
-		// Fields and unknown trailing cells (fields beyond `view.fields`) stop
-		// at the reserved content zone, so they don't crowd the actions
-		// chrome. A field the zone cuts keeps its visible part, as the row
-		// does: in a narrow table the title can be the only one, and dropping
-		// it left the preview empty.
+		// Drop fields that overflow the reserved content zone and also drop
+		// unknown trailing cells (fields beyond `view.fields`) so they don't
+		// crowd the actions chrome.
 		const isUtility = isCheckbox || isKnownActions;
-		if ( ! isUtility && ! overlapsContent( rect ) ) {
+		const isCutFirstField =
+			isField && fieldCellsSeen === 0 && startsInContent( rect );
+		if ( ! isUtility && ! fitsContent( rect ) && ! isCutFirstField ) {
 			continue;
 		}
 		if ( isField ) {
@@ -481,7 +490,8 @@ function rowPreviewCells( rowElement, layout, row, view, direction ) {
 		measuredCells,
 		bounds,
 		containerRect,
-		expectedFieldCount
+		expectedFieldCount,
+		direction
 	);
 	const previewCells = interleavePreviewCells(
 		visible,
