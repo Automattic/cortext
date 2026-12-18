@@ -48,6 +48,41 @@ describe( 'useDropLanding', () => {
 		expect( window.Element.prototype.animate ).not.toHaveBeenCalled();
 	} );
 
+	it( 'keeps what holds the focus in the item rendered while the copy lands', async () => {
+		const { result } = renderHook( () => useDropLanding() );
+		const overlay = document.createElement( 'div' );
+		overlay.getBoundingClientRect = () => ( { left: 0, top: 0 } );
+		const item = document.createElement( 'div' );
+		item.getBoundingClientRect = () => ( { left: 0, top: 0 } );
+		const handle = document.createElement( 'button' );
+		item.appendChild( handle );
+		document.body.append( overlay, item );
+		handle.focus();
+
+		act( () => result.current.prepareLanding( jest.fn() ) );
+		act( () => {
+			result.current.dropAnimation( {
+				active: { node: item },
+				dragOverlay: { node: overlay },
+			} );
+		} );
+
+		expect( item.style.visibility ).toBe( 'hidden' );
+		expect( handle.style.visibility ).toBe( 'visible' );
+		expect( handle.style.opacity ).toBe( '0' );
+
+		await act( async () => {
+			steps.forEach( ( step ) => step.resolve() );
+			await new Promise( ( done ) => setTimeout( done, 120 ) );
+		} );
+
+		expect( item.style.visibility ).toBe( '' );
+		expect( handle.style.visibility ).toBe( '' );
+		expect( handle.style.opacity ).toBe( '' );
+		overlay.remove();
+		item.remove();
+	} );
+
 	it( 'slides the copy onto the item, then shows the item and fades the lift', async () => {
 		const { result } = renderHook( () => useDropLanding() );
 		const onLand = jest.fn();

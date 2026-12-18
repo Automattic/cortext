@@ -44,6 +44,14 @@
 		visibility: hidden;
 	}
 
+	// The handle a drag started from keeps the focus, unseen, also while the
+	// item hides for the landing: a hidden one would lose it, and a popover
+	// the list is in would close.
+	> :focus-within {
+		visibility: visible;
+		opacity: 0;
+	}
+
 	&--card {
 
 		@include drop-placeholder.outline(0, var(--cortext-card-radius, 6px));
