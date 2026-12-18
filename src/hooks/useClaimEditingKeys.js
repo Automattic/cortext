@@ -4,7 +4,7 @@
 import { useRefEffect } from '@wordpress/compose';
 
 // Marks an element whose own handler moves focus on Tab, like a cell editor
-// that saves and opens the next cell.
+// that saves and moves on to the next value.
 export const HANDLES_TAB_ATTRIBUTE = 'data-cortext-handles-tab';
 
 /**

@@ -51,6 +51,7 @@ import {
 } from '../utils/place';
 import { isComposingEvent } from '../utils/keyboard';
 import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
+import { focusAdjacentValue } from '../hooks/useTabBetweenValues';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -63,13 +64,9 @@ export const RowMutationContext = createContext( {
 	canEditCells: true,
 	layoutType: 'table',
 	// `{ rowId, fieldId }` of the cell that should pop into edit mode.
-	// Set by the parent when a new row is created (open the title) or
-	// when Tab navigation hops between cells.
+	// Set by the parent when a new row is created, to open its title.
 	editRequest: null,
 	clearEditRequest: () => {},
-	// Asks the parent to set editRequest to the next/prev editable cell.
-	// `direction` is 1 for Tab, -1 for Shift+Tab.
-	requestNext: () => {},
 	optionOverrides: {},
 	updateFieldOptions: () => {},
 	formatOverrides: {},
@@ -77,6 +74,7 @@ export const RowMutationContext = createContext( {
 	refreshRows: () => {},
 } );
 
+const HANDLES_TAB_PROPS = { [ HANDLES_TAB_ATTRIBUTE ]: '' };
 const TEXT_INPUT_TYPES = new Set( [
 	'text',
 	'email',
@@ -739,7 +737,6 @@ function TextLikeEditor( {
 	onCommit,
 	onCancel,
 	onError,
-	onTab,
 	shouldAutoFocus,
 	label,
 	compact = false,
@@ -754,16 +751,13 @@ function TextLikeEditor( {
 		}
 	}, [ shouldAutoFocus ] );
 
-	// `commit` returns something truthy (or a promise of it) only when the
-	// value persisted, so the keyboard handler can chase Tab to the next
-	// cell once the current one saved. A number that doesn't parse stays
-	// in the input with an error instead of saving, which would empty the
-	// stored value.
-	const commit = () => {
+	// A number that doesn't parse stays in the input with an error instead
+	// of saving, which would empty the stored value.
+	const commit = ( options ) => {
 		// An untouched number goes through as stored: one that prints in
 		// exponent form, like 1e-7, wouldn't parse as typed text.
 		if ( type !== 'number' || local === value ) {
-			return onCommit( local );
+			return onCommit( local, options );
 		}
 		const parsed = parseNumberPropertyValue( String( local ).trim() );
 		if ( ! parsed.valid || ! parsed.complete ) {
@@ -773,33 +767,29 @@ function TextLikeEditor( {
 					'cortext'
 				)
 			);
-			return false;
+			return;
 		}
-		return onCommit( parsed.value );
+		return onCommit( parsed.value, options );
 	};
 
-	const handleKeyDown = async ( event ) => {
+	const handleKeyDown = ( event ) => {
 		if ( isComposingEvent( event ) ) {
 			return;
 		}
 		if ( event.key === 'Enter' ) {
 			event.preventDefault();
-			await commit();
+			commit();
 		} else if ( event.key === 'Escape' ) {
 			event.preventDefault();
 			onCancel();
-		} else if ( event.key === 'Tab' && onTab ) {
+		} else if ( event.key === 'Tab' ) {
 			event.preventDefault();
 			const direction = event.shiftKey ? -1 : 1;
-			const ok = await commit();
-			if ( ok ) {
-				onTab( direction );
-			}
+			commit( {
+				moveFocus: ( cell ) => focusAdjacentValue( cell, direction ),
+			} );
 		}
 	};
-
-	// The editor's Tab handler opens the next cell.
-	const tabProps = onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {};
 
 	if ( type === 'number' ) {
 		if ( compact ) {
@@ -811,9 +801,9 @@ function TextLikeEditor( {
 					inputMode="decimal"
 					value={ local ?? '' }
 					onChange={ ( event ) => setLocal( event.target.value ) }
-					onBlur={ commit }
+					onBlur={ () => commit() }
 					onKeyDown={ handleKeyDown }
-					{ ...tabProps }
+					{ ...HANDLES_TAB_PROPS }
 					aria-label={ label }
 				/>
 			);
@@ -828,9 +818,9 @@ function TextLikeEditor( {
 				ref={ inputRef }
 				value={ local ?? '' }
 				onChange={ ( next ) => setLocal( next ?? '' ) }
-				onBlur={ commit }
+				onBlur={ () => commit() }
 				onKeyDown={ handleKeyDown }
-				{ ...tabProps }
+				{ ...HANDLES_TAB_PROPS }
 				spinControls="none"
 				label={ label }
 				hideLabelFromVision
@@ -845,9 +835,9 @@ function TextLikeEditor( {
 				className="cortext-editable-cell__compact-input"
 				value={ local ?? '' }
 				onChange={ ( event ) => setLocal( event.target.value ) }
-				onBlur={ commit }
+				onBlur={ () => commit() }
 				onKeyDown={ handleKeyDown }
-				{ ...tabProps }
+				{ ...HANDLES_TAB_PROPS }
 				type={ inputTypeFor( type ) }
 				aria-label={ label }
 			/>
@@ -859,9 +849,9 @@ function TextLikeEditor( {
 			ref={ inputRef }
 			value={ local ?? '' }
 			onChange={ setLocal }
-			onBlur={ commit }
+			onBlur={ () => commit() }
 			onKeyDown={ handleKeyDown }
-			{ ...tabProps }
+			{ ...HANDLES_TAB_PROPS }
 			type={ inputTypeFor( type ) }
 			label={ label }
 			hideLabelFromVision
@@ -941,7 +931,7 @@ export function SelectEditor( {
 				className={ triggerClassName }
 				onClick={ () => setIsOpen( true ) }
 				onKeyDown={ handleTriggerKeyDown }
-				{ ...( onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {} ) }
+				{ ...( onTab ? HANDLES_TAB_PROPS : {} ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
 				aria-describedby={ valueId }
@@ -1271,7 +1261,6 @@ export default function EditableCell( {
 		canEditCells,
 		editRequest,
 		clearEditRequest,
-		requestNext,
 		layoutType,
 		optionOverrides,
 		updateFieldOptions,
@@ -1351,10 +1340,8 @@ export default function EditableCell( {
 	} );
 	const isListLayout = layoutType === 'list';
 
-	// Open this cell when the parent targets it via editRequest (new-row
-	// title auto-open, Tab navigation, etc.), then clear the request so
-	// subsequent renders don't reopen. Checkbox has no edit/display state
-	// distinction; "opening" it just means focusing the underlying input.
+	// Open this cell when the parent targets it via editRequest (a new row's
+	// title), then clear the request so later renders don't repeat it.
 	useEffect( () => {
 		const targeted =
 			rowId &&
@@ -1366,13 +1353,7 @@ export default function EditableCell( {
 		if ( ! targeted ) {
 			return;
 		}
-		if ( fieldType === 'checkbox' ) {
-			const input = checkboxRef.current?.querySelector(
-				'input[type="checkbox"]'
-			);
-			input?.focus();
-			clearEditRequest?.();
-		} else if ( ! isEditing ) {
+		if ( ! isEditing ) {
 			setError( null );
 			setIsEditing( true );
 			clearEditRequest?.();
@@ -1385,7 +1366,6 @@ export default function EditableCell( {
 		readOnly,
 		canEditCells,
 		saveRowField,
-		fieldType,
 		clearEditRequest,
 	] );
 
@@ -1393,6 +1373,9 @@ export default function EditableCell( {
 	// cell when its editor closes and focus went nowhere, so the keyboard
 	// carries on from the cell.
 	const wasEditingRef = useRef( false );
+	// Where focus goes instead of the cell once its editor closes. Gets the
+	// cell and returns whether it moved focus.
+	const moveFocusRef = useRef( null );
 	useEffect( () => {
 		if ( isEditing ) {
 			wasEditingRef.current = true;
@@ -1406,6 +1389,8 @@ export default function EditableCell( {
 			return;
 		}
 		wasEditingRef.current = false;
+		const moveFocus = moveFocusRef.current;
+		moveFocusRef.current = null;
 		const cell = cellRef.current;
 		const shell = cell?.querySelector( '.cortext-editable-cell__shell' );
 		if ( shell && isFocusLostFrom( cell ) ) {
@@ -1415,7 +1400,9 @@ export default function EditableCell( {
 			if ( view?.frameElement ) {
 				view.focus();
 			}
-			shell.focus( { preventScroll: true } );
+			if ( ! moveFocus?.( cell ) ) {
+				shell.focus( { preventScroll: true } );
+			}
 		}
 	}, [ isEditing, label ] );
 
@@ -1497,7 +1484,11 @@ export default function EditableCell( {
 
 	// `keepOpen` lets an editor save without closing, like a date range
 	// that sets its start and then its end.
-	const commit = async ( next, { keepOpen = false } = {} ) => {
+	// `moveFocus` runs once the editor closes; see `moveFocusRef`.
+	const commit = async (
+		next,
+		{ keepOpen = false, moveFocus = null } = {}
+	) => {
 		// Skip the round-trip when nothing changed.
 		const equal = Array.isArray( next )
 			? Array.isArray( value ) &&
@@ -1507,36 +1498,23 @@ export default function EditableCell( {
 			  ( next === '' && ( value === null || value === undefined ) );
 		if ( equal ) {
 			if ( ! keepOpen ) {
+				moveFocusRef.current = moveFocus;
 				closeEditor();
 			}
 			return true;
 		}
 		const didSave = await save( next );
 		if ( didSave && ! keepOpen ) {
+			moveFocusRef.current = moveFocus;
 			closeEditor();
 		}
 		return didSave;
 	};
 
-	// Checkbox: direct toggle, no click-to-edit step. The ref + onKeyDown
-	// on the wrapper give Tab navigation a place to focus into and out of.
+	// Checkbox: direct toggle, no click-to-edit step.
 	if ( fieldType === 'checkbox' ) {
-		// At the table's edge there is no next cell, so Tab moves on as usual.
-		const handleCheckboxKeyDown = ( event ) => {
-			if (
-				event.key === 'Tab' &&
-				requestNext?.( rowId, fieldId, event.shiftKey ? -1 : 1 )
-			) {
-				event.preventDefault();
-			}
-		};
 		return (
-			// eslint-disable-next-line jsx-a11y/no-static-element-interactions
-			<div
-				ref={ checkboxRef }
-				onKeyDown={ handleCheckboxKeyDown }
-				className="cortext-cell-checkbox"
-			>
+			<div ref={ checkboxRef } className="cortext-cell-checkbox">
 				<CheckboxControl
 					checked={ Boolean( value ) }
 					onChange={ ( next ) => commit( next ) }
@@ -1625,9 +1603,11 @@ export default function EditableCell( {
 					onRowsChanged={ refreshRows }
 					onRequestClose={ closeEditor }
 					onCancel={ closeEditor }
-					onTab={ ( direction ) =>
-						requestNext?.( rowId, fieldId, direction )
-					}
+					onTab={ ( direction ) => {
+						moveFocusRef.current = ( cell ) =>
+							focusAdjacentValue( cell, direction );
+						closeEditor();
+					} }
 					label={ label }
 					popoverVariant={ isListLayout ? 'compact' : 'default' }
 				/>
@@ -1664,9 +1644,6 @@ export default function EditableCell( {
 					onCommit={ commit }
 					onCancel={ cancelEditor }
 					onError={ setError }
-					onTab={ ( direction ) =>
-						requestNext?.( rowId, fieldId, direction )
-					}
 					shouldAutoFocus
 					label={ label }
 					compact={ isListLayout }
