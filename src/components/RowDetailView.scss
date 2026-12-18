@@ -1,5 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/shadows" as shadow;
+@use "../styles/drop-placeholder";
 
 // Properties read at the document style's data size, as its tables do,
 // names and values alike, so a value looks the same in its collection's
@@ -596,9 +597,8 @@
 			background: var(--cortext-surface-hover);
 		}
 
-		&.is-dragging {
-			opacity: 0;
-		}
+		// The dragged property's place shows the drop outline
+		// (`.cortext-drop-placeholder`, dropLanding.scss).
 
 		&.is-collapsed-for-hidden-drop {
 			display: none;
@@ -978,15 +978,20 @@
 			background-color var(--cortext-transition-fast) ease,
 			border-color var(--cortext-transition-fast) ease;
 
+		// With a property over it, it's where that property will land, so
+		// it takes the drop outline every landing place has.
 		&.is-over {
-			border-color: var(--cortext-row-detail-muted);
-			background: var(--cortext-surface-hover-strong);
+			position: relative;
+			border-color: transparent;
+
+			@include drop-placeholder.outline(-$border-width, $radius-small);
 		}
 	}
 
+	// Lifted by `.cortext-drag-lift` (dropLanding.scss), which draws its
+	// outline and shadow.
 	&__property-drag-overlay {
 		background: var(--cortext-canvas-surface);
-		box-shadow: inset 0 0 0 $border-width var(--cortext-row-detail-border);
 		color: var(--cortext-row-detail-text);
 		pointer-events: none;
 

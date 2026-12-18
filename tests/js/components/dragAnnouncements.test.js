@@ -31,4 +31,20 @@ describe( 'dragAnnouncements', () => {
 			'Moving was cancelled. Alpha was put back.'
 		);
 	} );
+
+	it( 'treats its own place, or a place with no name, as no place to go', () => {
+		const unnamed = { id: 'gap', data: {} };
+		expect(
+			announcements.onDragOver( { active: alpha, over: alpha } )
+		).toBeUndefined();
+		expect(
+			announcements.onDragEnd( { active: alpha, over: alpha } )
+		).toBe( 'Alpha was put back.' );
+		expect(
+			announcements.onDragOver( { active: alpha, over: unnamed } )
+		).toBe( 'Alpha is not over a place it can go.' );
+		expect(
+			announcements.onDragEnd( { active: alpha, over: unnamed } )
+		).toBe( 'Alpha was put back.' );
+	} );
 } );

@@ -1780,7 +1780,7 @@ describe( 'RowProperties', () => {
 
 		expect(
 			container.querySelector(
-				'.cortext-row-detail__property.is-dragging'
+				'.cortext-row-detail__property.cortext-drop-placeholder'
 			)
 		).not.toBeInTheDocument();
 		expect(
@@ -1942,11 +1942,8 @@ describe( 'RowProperties', () => {
 		expect( hiddenRow.style.transform ).toBe( '' );
 		expect(
 			useSortable.mock.calls
-				.find(
-					( [ options ] ) =>
-						options.id === 'field-7' &&
-						typeof options.animateLayoutChanges === 'function'
-				)?.[ 0 ]
+				.filter( ( [ options ] ) => options.id === 'field-7' )
+				.at( -1 )[ 0 ]
 				.animateLayoutChanges()
 		).toBe( false );
 	} );
