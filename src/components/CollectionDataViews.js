@@ -64,6 +64,7 @@ import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import useTabBetweenValues from '../hooks/useTabBetweenValues';
+import useCellGrid from '../hooks/useCellGrid';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -370,10 +371,12 @@ export default function CollectionDataViews( {
 		escapeWithin: CELL_SELECTOR,
 	} );
 	const tabBetweenValuesRef = useTabBetweenValues();
+	const cellGridRef = useCellGrid( isTableLayout );
 	const dataViewRef = useMergeRefs( [
 		tableWrapperRef,
 		claimEditingKeysRef,
 		tabBetweenValuesRef,
+		cellGridRef,
 	] );
 	const surfaceFocusRequestRef = useRef( surfaceFocusRequest );
 	surfaceFocusRequestRef.current = surfaceFocusRequest;

@@ -52,6 +52,7 @@ import {
 import { isComposingEvent } from '../utils/keyboard';
 import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
 import { focusAdjacentValue } from '../hooks/useTabBetweenValues';
+import { focusCellBelow } from '../hooks/useCellGrid';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -646,7 +647,46 @@ function isNestedLink( event ) {
 	);
 }
 
-function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
+// What typing on a table cell can start editing, as in a spreadsheet: any
+// text, or a digit for a number. Other cells open with Enter or F2.
+function typeToEditKind( fieldType, layoutType ) {
+	if ( layoutType !== 'table' ) {
+		return null;
+	}
+	if ( fieldType === 'number' ) {
+		return 'number';
+	}
+	return TEXT_INPUT_TYPES.has( fieldType ) || fieldType === 'title'
+		? 'text'
+		: null;
+}
+
+// Whether a key press types a character that starts editing a cell.
+function isTypingKey( event, kind ) {
+	if (
+		! kind ||
+		event.key.length !== 1 ||
+		event.key === ' ' ||
+		event.ctrlKey ||
+		event.metaKey ||
+		event.altKey ||
+		isComposingEvent( event )
+	) {
+		return false;
+	}
+	// A number input drops a lone "-" or "." set before the rest of the
+	// number, so a number starts on a digit.
+	return kind === 'text' || /\d/.test( event.key );
+}
+
+function CellShell( {
+	children,
+	onActivate,
+	ariaLabel,
+	className,
+	disabled,
+	typeToEdit = null,
+} ) {
 	const valueId = useValueDescriptionId();
 	const activateFromNestedInteractive = ( event ) => {
 		if ( disabled || isNestedLink( event ) ) {
@@ -673,7 +713,7 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 			tabIndex={ disabled ? -1 : 0 }
 			className={ className }
 			onClickCapture={ activateFromNestedInteractive }
-			onClick={ disabled ? undefined : onActivate }
+			onClick={ disabled ? undefined : () => onActivate() }
 			onKeyDownCapture={
 				disabled
 					? undefined
@@ -693,9 +733,16 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 							) {
 								return;
 							}
-							if ( event.key === 'Enter' || event.key === ' ' ) {
+							if (
+								event.key === 'Enter' ||
+								event.key === ' ' ||
+								event.key === 'F2'
+							) {
 								event.preventDefault();
 								onActivate();
+							} else if ( isTypingKey( event, typeToEdit ) ) {
+								event.preventDefault();
+								onActivate( event.key );
 							}
 					  }
 			}
@@ -738,17 +785,31 @@ function TextLikeEditor( {
 	onCancel,
 	onError,
 	shouldAutoFocus,
+	initialText,
 	label,
 	compact = false,
 } ) {
-	const [ local, setLocal ] = useState( value ?? '' );
+	// Typing on the cell starts the edit with what was typed.
+	const [ local, setLocal ] = useState( initialText ?? value ?? '' );
 	const inputRef = useRef( null );
 
 	useEffect( () => {
-		if ( shouldAutoFocus && inputRef.current ) {
-			inputRef.current.focus?.();
-			inputRef.current.select?.();
+		const input = inputRef.current;
+		if ( ! shouldAutoFocus || ! input ) {
+			return;
 		}
+		input.focus?.();
+		if ( initialText === undefined ) {
+			input.select?.();
+			return;
+		}
+		// Keep typing after the first character. Number inputs have no
+		// caret to place.
+		try {
+			input.setSelectionRange?.( input.value.length, input.value.length );
+		} catch {}
+		// Only the first focus counts; `initialText` doesn't change.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ shouldAutoFocus ] );
 
 	// A number that doesn't parse stays in the input with an error instead
@@ -778,7 +839,8 @@ function TextLikeEditor( {
 		}
 		if ( event.key === 'Enter' ) {
 			event.preventDefault();
-			commit();
+			// In a table, Enter saves and moves to the row below.
+			commit( { moveFocus: focusCellBelow } );
 		} else if ( event.key === 'Escape' ) {
 			event.preventDefault();
 			onCancel();
@@ -1376,6 +1438,8 @@ export default function EditableCell( {
 	// Where focus goes instead of the cell once its editor closes. Gets the
 	// cell and returns whether it moved focus.
 	const moveFocusRef = useRef( null );
+	// What was typed on the cell to start editing it.
+	const initialTextRef = useRef( undefined );
 	useEffect( () => {
 		if ( isEditing ) {
 			wasEditingRef.current = true;
@@ -1389,6 +1453,7 @@ export default function EditableCell( {
 			return;
 		}
 		wasEditingRef.current = false;
+		initialTextRef.current = undefined;
 		const moveFocus = moveFocusRef.current;
 		moveFocusRef.current = null;
 		const cell = cellRef.current;
@@ -1437,7 +1502,8 @@ export default function EditableCell( {
 		return <span className="cortext-cell-readonly">{ display }</span>;
 	}
 
-	const openEditor = () => {
+	const openEditor = ( initialText ) => {
+		initialTextRef.current = initialText;
 		setError( null );
 		setIsEditing( true );
 	};
@@ -1645,6 +1711,7 @@ export default function EditableCell( {
 					onCancel={ cancelEditor }
 					onError={ setError }
 					shouldAutoFocus
+					initialText={ initialTextRef.current }
 					label={ label }
 					compact={ isListLayout }
 				/>
@@ -1672,6 +1739,7 @@ export default function EditableCell( {
 				className={ shellClassName }
 				disabled={ isEditing }
 				onActivate={ openEditor }
+				typeToEdit={ typeToEditKind( fieldType, layoutType ) }
 			>
 				{ display }
 			</CellShell>
