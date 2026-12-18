@@ -4,6 +4,7 @@ import { getSettings, setSettings } from '@wordpress/date';
 
 import {
 	DateEditor,
+	SelectEditor,
 	dateOnlyValue,
 	default as EditableCell,
 	formatDateValue,
@@ -1278,6 +1279,13 @@ describe( 'EditableCell text editor', () => {
 		return saveRowField;
 	}
 
+	it( 'describes the cell with its value, so screen readers read both', () => {
+		renderTextCell();
+		expect(
+			screen.getByRole( 'button', { name: 'Name' } )
+		).toHaveAccessibleDescription( 'Ada' );
+	} );
+
 	it( 'puts focus back on the cell when Escape cancels the edit', () => {
 		mockSpeak.mockClear();
 		const saveRowField = renderTextCell();
@@ -1364,6 +1372,23 @@ describe( 'EditableCell text editor', () => {
 		expect(
 			screen.getByRole( 'textbox', { name: 'Name' } )
 		).toHaveAttribute( 'data-cortext-handles-tab' );
+	} );
+} );
+
+describe( 'SelectEditor', () => {
+	it( 'describes its button with the chosen option', () => {
+		render(
+			<SelectEditor
+				value="done"
+				elements={ [ { value: 'done', label: 'Done' } ] }
+				onCommit={ jest.fn() }
+				label="Status"
+				defaultOpen={ false }
+			/>
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Status' } )
+		).toHaveAccessibleDescription( 'Done' );
 	} );
 } );
 

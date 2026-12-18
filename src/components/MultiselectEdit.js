@@ -10,6 +10,9 @@ import {
 
 import Chip from './fields/Chip';
 import EditOptionsPopover from './fields/EditOptionsPopover';
+import ValueDescription, {
+	useValueDescriptionId,
+} from './fields/ValueDescription';
 
 // Multiselect cell editor: a button trigger that shows the selected
 // chips, plus a controlled `Popover` hosting the unified
@@ -42,6 +45,7 @@ export default function MultiselectEdit( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
+	const valueId = useValueDescriptionId();
 	const items = useMemo( () => elements ?? [], [ elements ] );
 	const [ current, setCurrent ] = useState( () =>
 		Array.isArray( value ) ? value : []
@@ -120,8 +124,11 @@ export default function MultiselectEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ triggerContent }
+				<ValueDescription id={ valueId }>
+					{ triggerContent }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
