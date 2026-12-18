@@ -1726,31 +1726,6 @@ tr:has(.cortext-title-cell--is-opening)
 	z-index: 10;
 }
 
-// Embedded blocks are width-constrained by the editor canvas. Letting relation
-// chips wrap in offscreen columns makes the entire row taller, which makes the
-// visible columns feel padded and cramped. Keep relation cells to one line in
-// block mode; the full collection view can still wrap chips.
-.wp-block-cortext-data-view {
-
-	.cortext-relation-refs,
-	.cortext-relation-edit__toggle-refs {
-		flex-wrap: nowrap;
-	}
-
-	.cortext-relation-ref,
-	.cortext-relation-edit__toggle-ref {
-		flex: 0 0 auto;
-	}
-
-	.cortext-relation-ref:nth-of-type(n + 3) {
-		display: none;
-	}
-
-	.cortext-relation-ref-more {
-		display: inline-flex;
-	}
-}
-
 // tech-debt.md#td-dataviews-column-interactions: The resizer and dnd-kit
 // drag handle are portaled into each
 // `<th>` rendered by `@wordpress/dataviews`, so the th needs a position anchor.
