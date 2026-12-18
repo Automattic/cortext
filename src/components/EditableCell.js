@@ -51,6 +51,7 @@ import {
 } from '../utils/place';
 import { isComposingEvent } from '../utils/keyboard';
 import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
+import { cellInAdjacentRow, focusCell } from '../hooks/useCellGrid';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -648,6 +649,38 @@ function isNestedLink( event ) {
 	);
 }
 
+// What typing on a table cell can start editing, as in a spreadsheet: any
+// text, or a digit for a number. Other cells open with Enter or F2.
+function typeToEditKind( fieldType, layoutType ) {
+	if ( layoutType !== 'table' ) {
+		return null;
+	}
+	if ( fieldType === 'number' ) {
+		return 'number';
+	}
+	return TEXT_INPUT_TYPES.has( fieldType ) || fieldType === 'title'
+		? 'text'
+		: null;
+}
+
+// Whether a key press types a character that starts editing a cell.
+function isTypingKey( event, kind ) {
+	if (
+		! kind ||
+		event.key.length !== 1 ||
+		event.key === ' ' ||
+		event.ctrlKey ||
+		event.metaKey ||
+		event.altKey ||
+		isComposingEvent( event )
+	) {
+		return false;
+	}
+	// A number input drops a lone "-" or "." set before the rest of the
+	// number, so a number starts on a digit.
+	return kind === 'text' || /\d/.test( event.key );
+}
+
 function CellShell( {
 	children,
 	onActivate,
@@ -655,6 +688,7 @@ function CellShell( {
 	ariaLabel,
 	className,
 	disabled,
+	typeToEdit = null,
 } ) {
 	const valueId = useValueDescriptionId();
 	const activateFromNestedInteractive = ( event ) => {
@@ -682,7 +716,7 @@ function CellShell( {
 			tabIndex={ disabled ? -1 : 0 }
 			className={ className }
 			onClickCapture={ activateFromNestedInteractive }
-			onClick={ disabled ? undefined : onActivate }
+			onClick={ disabled ? undefined : () => onActivate() }
 			onKeyDownCapture={
 				disabled
 					? undefined
@@ -702,7 +736,11 @@ function CellShell( {
 							) {
 								return;
 							}
-							if ( event.key === 'Enter' || event.key === ' ' ) {
+							if (
+								event.key === 'Enter' ||
+								event.key === ' ' ||
+								event.key === 'F2'
+							) {
 								event.preventDefault();
 								onActivate();
 							} else if (
@@ -715,6 +753,9 @@ function CellShell( {
 								onTab?.( event.shiftKey ? -1 : 1 )
 							) {
 								event.preventDefault();
+							} else if ( isTypingKey( event, typeToEdit ) ) {
+								event.preventDefault();
+								onActivate( event.key );
 							}
 					  }
 			}
@@ -758,17 +799,31 @@ function TextLikeEditor( {
 	onError,
 	onTab,
 	shouldAutoFocus,
+	initialText,
 	label,
 	compact = false,
 } ) {
-	const [ local, setLocal ] = useState( value ?? '' );
+	// Typing on the cell starts the edit with what was typed.
+	const [ local, setLocal ] = useState( initialText ?? value ?? '' );
 	const inputRef = useRef( null );
 
 	useEffect( () => {
-		if ( shouldAutoFocus && inputRef.current ) {
-			inputRef.current.focus?.();
-			inputRef.current.select?.();
+		const input = inputRef.current;
+		if ( ! shouldAutoFocus || ! input ) {
+			return;
 		}
+		input.focus?.();
+		if ( initialText === undefined ) {
+			input.select?.();
+			return;
+		}
+		// Keep typing after the first character. Number inputs have no
+		// caret to place.
+		try {
+			input.setSelectionRange?.( input.value.length, input.value.length );
+		} catch {}
+		// Only the first focus counts; `initialText` doesn't change.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ shouldAutoFocus ] );
 
 	// `commit` returns something truthy (or a promise of it) only when the
@@ -776,11 +831,11 @@ function TextLikeEditor( {
 	// cell once the current one saved. A number that doesn't parse stays
 	// in the input with an error instead of saving, which would empty the
 	// stored value.
-	const commit = () => {
+	const commit = ( options ) => {
 		// An untouched number goes through as stored: one that prints in
 		// exponent form, like 1e-7, wouldn't parse as typed text.
 		if ( type !== 'number' || local === value ) {
-			return onCommit( local );
+			return onCommit( local, options );
 		}
 		const parsed = parseNumberPropertyValue( String( local ).trim() );
 		if ( ! parsed.valid || ! parsed.complete ) {
@@ -792,7 +847,7 @@ function TextLikeEditor( {
 			);
 			return false;
 		}
-		return onCommit( parsed.value );
+		return onCommit( parsed.value, options );
 	};
 
 	const handleKeyDown = async ( event ) => {
@@ -801,7 +856,8 @@ function TextLikeEditor( {
 		}
 		if ( event.key === 'Enter' ) {
 			event.preventDefault();
-			await commit();
+			// In a table, Enter saves and moves to the row below.
+			await commit( { moveDown: true } );
 		} else if ( event.key === 'Escape' ) {
 			event.preventDefault();
 			onCancel();
@@ -828,7 +884,7 @@ function TextLikeEditor( {
 					inputMode="decimal"
 					value={ local ?? '' }
 					onChange={ ( event ) => setLocal( event.target.value ) }
-					onBlur={ commit }
+					onBlur={ () => commit() }
 					onKeyDown={ handleKeyDown }
 					{ ...tabProps }
 					aria-label={ label }
@@ -845,7 +901,7 @@ function TextLikeEditor( {
 				ref={ inputRef }
 				value={ local ?? '' }
 				onChange={ ( next ) => setLocal( next ?? '' ) }
-				onBlur={ commit }
+				onBlur={ () => commit() }
 				onKeyDown={ handleKeyDown }
 				{ ...tabProps }
 				spinControls="none"
@@ -862,7 +918,7 @@ function TextLikeEditor( {
 				className="cortext-editable-cell__compact-input"
 				value={ local ?? '' }
 				onChange={ ( event ) => setLocal( event.target.value ) }
-				onBlur={ commit }
+				onBlur={ () => commit() }
 				onKeyDown={ handleKeyDown }
 				{ ...tabProps }
 				type={ inputTypeFor( type ) }
@@ -876,7 +932,7 @@ function TextLikeEditor( {
 			ref={ inputRef }
 			value={ local ?? '' }
 			onChange={ setLocal }
-			onBlur={ commit }
+			onBlur={ () => commit() }
 			onKeyDown={ handleKeyDown }
 			{ ...tabProps }
 			type={ inputTypeFor( type ) }
@@ -1424,6 +1480,11 @@ export default function EditableCell( {
 	// cell when its editor closes and focus went nowhere, so the keyboard
 	// carries on from the cell.
 	const wasEditingRef = useRef( false );
+	// What was typed on the cell to start editing it.
+	const initialTextRef = useRef( undefined );
+	// Set when Enter saved the edit, so focus moves to the row below, as in
+	// a spreadsheet.
+	const moveDownRef = useRef( false );
 	useEffect( () => {
 		if ( isEditing ) {
 			wasEditingRef.current = true;
@@ -1437,15 +1498,25 @@ export default function EditableCell( {
 			return;
 		}
 		wasEditingRef.current = false;
+		initialTextRef.current = undefined;
+		const moveDown = moveDownRef.current;
+		moveDownRef.current = false;
 		const cell = cellRef.current;
 		const shell = cell?.querySelector( '.cortext-editable-cell__shell' );
-		if ( shell && isFocusLostFrom( cell ) ) {
-			// Focus that left for a popover is in the parent document, and
-			// keys follow the focused window.
-			const view = shell.ownerDocument.defaultView;
-			if ( view?.frameElement ) {
-				view.focus();
-			}
+		if ( ! shell || ! isFocusLostFrom( cell ) ) {
+			return;
+		}
+		// Focus that left for a popover is in the parent document, and
+		// keys follow the focused window.
+		const view = shell.ownerDocument.defaultView;
+		if ( view?.frameElement ) {
+			view.focus();
+		}
+		const below = moveDown && cell.closest( 'td' );
+		const cellBelow = below ? cellInAdjacentRow( below, 1 ) : null;
+		if ( cellBelow ) {
+			focusCell( cellBelow );
+		} else {
 			shell.focus( { preventScroll: true } );
 		}
 	}, [ isEditing, label ] );
@@ -1481,7 +1552,8 @@ export default function EditableCell( {
 		return <span className="cortext-cell-readonly">{ display }</span>;
 	}
 
-	const openEditor = () => {
+	const openEditor = ( initialText ) => {
+		initialTextRef.current = initialText;
 		setError( null );
 		setIsEditing( true );
 	};
@@ -1528,7 +1600,12 @@ export default function EditableCell( {
 
 	// `keepOpen` lets an editor save without closing, like a date range
 	// that sets its start and then its end.
-	const commit = async ( next, { keepOpen = false } = {} ) => {
+	// `moveDown` sends focus to the row below once the editor closes.
+	const commit = async (
+		next,
+		{ keepOpen = false, moveDown = false } = {}
+	) => {
+		moveDownRef.current = moveDown;
 		// Skip the round-trip when nothing changed.
 		const equal = Array.isArray( next )
 			? Array.isArray( value ) &&
@@ -1545,6 +1622,9 @@ export default function EditableCell( {
 		const didSave = await save( next );
 		if ( didSave && ! keepOpen ) {
 			closeEditor();
+		} else {
+			// The editor stays open, and closing it later won't move on.
+			moveDownRef.current = false;
 		}
 		return didSave;
 	};
@@ -1699,6 +1779,7 @@ export default function EditableCell( {
 						requestNext?.( rowId, fieldId, direction )
 					}
 					shouldAutoFocus
+					initialText={ initialTextRef.current }
 					label={ label }
 					compact={ isListLayout }
 				/>
@@ -1735,6 +1816,7 @@ export default function EditableCell( {
 						? false
 						: requestNext?.( rowId, fieldId, direction )
 				}
+				typeToEdit={ typeToEditKind( fieldType, layoutType ) }
 			>
 				{ display }
 			</CellShell>
