@@ -12,6 +12,8 @@ import {
 import { starFilled } from '@wordpress/icons';
 import {
 	DndContext,
+	DragOverlay,
+	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
 	useSensor,
@@ -20,6 +22,7 @@ import {
 import {
 	SortableContext,
 	arrayMove,
+	sortableKeyboardCoordinates,
 	useSortable,
 	verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
@@ -38,6 +41,9 @@ import useDelayedFlag, {
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { whenViewTransitionsSettled } from '../hooks/viewTransition';
+import useDropLanding from '../hooks/useDropLanding';
+import dragAnnouncements from './dragAnnouncements';
+import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from './dropLanding';
 
 const FAVORITE_ADD_ANIMATION_MS = 220;
 const FAVORITE_REMOVE_ANIMATION_MS = 150;
@@ -134,13 +140,12 @@ function mergeDisplayFavorites( currentDisplay, nextFavorites, removingKeys ) {
 	return merged;
 }
 
-function SortableFavoriteRow( { item, isDisabled, onSelect, onRemove } ) {
-	const { requestFromActivation } = useSurfaceFocusIntent();
-	// Favorites wire shape only carries id/title/path/icon. Capability checks
-	// need `meta.cortext_fields` / `crtxt_trait`, so we load the document
-	// record at render time when the sidebar lists did not already supply
-	// one. Pages and collections come pre-loaded from the sidebar tree;
-	// rows fall through to a per-item fetch (cached after the first load).
+// Favorites wire shape only carries id/title/path/icon. Capability checks
+// need `meta.cortext_fields` / `crtxt_trait`, so the document record loads at
+// render time when the sidebar lists did not already supply one. Pages and
+// collections come pre-loaded from the sidebar tree; rows fall through to a
+// per-item fetch (cached after the first load).
+function useFavoriteIcon( item ) {
 	const { record: fetched } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
@@ -148,10 +153,36 @@ function SortableFavoriteRow( { item, isDisabled, onSelect, onRemove } ) {
 	);
 	const record = item.record ?? fetched;
 	const merged = record ? { ...item, ...record } : item;
-	const { listIcon } = useDocumentRecord( merged );
+	return useDocumentRecord( merged ).listIcon;
+}
+
+// The copy of a favorite that follows the pointer or the keyboard.
+function FavoriteDragCopy( { item } ) {
+	const listIcon = useFavoriteIcon( item );
+	return (
+		<div className="cortext-drag-lift cortext-sidebar__drag-lift">
+			<div className="cortext-sidebar__row cortext-sidebar__drag-copy">
+				<span
+					className="cortext-sidebar__favorite-icon"
+					aria-hidden="true"
+				>
+					{ listIcon?.() }
+				</span>
+				<span className="cortext-sidebar__favorite-title">
+					{ item.title }
+				</span>
+			</div>
+		</div>
+	);
+}
+
+function SortableFavoriteRow( { item, isDisabled, onSelect, onRemove } ) {
+	const { requestFromActivation } = useSurfaceFocusIntent();
+	const listIcon = useFavoriteIcon( item );
 	const {
 		attributes,
 		listeners,
+		setActivatorNodeRef,
 		setNodeRef,
 		transform,
 		transition,
@@ -159,23 +190,29 @@ function SortableFavoriteRow( { item, isDisabled, onSelect, onRemove } ) {
 	} = useSortable( { id: item.sortableId } );
 	const rowRef = useRef( null );
 	const wasDraggingRef = useRef( false );
+	// Only a key pressed on the row itself picks it up: Enter or Space on
+	// its title or star still does what that button does.
 	const setRowRef = useCallback(
 		( node ) => {
 			rowRef.current = node;
 			setNodeRef( node );
+			setActivatorNodeRef( node );
 		},
-		[ setNodeRef ]
+		[ setNodeRef, setActivatorNodeRef ]
 	);
 	const rowClasses = [ 'cortext-sidebar__row' ];
 	if ( isDragging ) {
-		rowClasses.push( 'is-dragging' );
+		rowClasses.push( 'is-dragging', 'cortext-drop-placeholder' );
 	}
 
+	// A drag started on the title leaves it focused, which would keep the
+	// row painted. A keyboard drag keeps the focus on the row itself.
 	useEffect( () => {
 		if ( wasDraggingRef.current && ! isDragging ) {
 			const activeElement = rowRef.current?.ownerDocument?.activeElement;
 			if (
 				activeElement &&
+				activeElement !== rowRef.current &&
 				rowRef.current?.contains( activeElement ) &&
 				typeof activeElement.blur === 'function'
 			) {
@@ -371,8 +408,27 @@ export default function SidebarFavorites( {
 		[ items ]
 	);
 	const sensors = useSensors(
-		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } )
+		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } ),
+		useSensor( KeyboardSensor, {
+			coordinateGetter: sortableKeyboardCoordinates,
+		} )
 	);
+	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding();
+	const [ activeKey, setActiveKey ] = useState( null );
+	const activeItem = activeKey
+		? items.find( ( item ) => item.sortableId === activeKey )
+		: null;
+	// Favorites by name, for screen readers.
+	const accessibility = useMemo( () => {
+		const titles = new Map(
+			items.map( ( item ) => [ item.sortableId, item.title ] )
+		);
+		return {
+			announcements: dragAnnouncements( ( item ) =>
+				titles.get( item.id )
+			),
+		};
+	}, [ items ] );
 
 	useEffect( () => {
 		return () => {
@@ -381,19 +437,32 @@ export default function SidebarFavorites( {
 		};
 	}, [] );
 
+	const handleDragStart = ( { active } ) => {
+		finishLanding();
+		setActiveKey( String( active.id ) );
+	};
+
 	const handleDragEnd = ( { active, over } ) => {
-		if ( isDisabled ) {
-			return;
-		}
-		const activeId = String( active.id );
-		const next = moveFavorite(
-			favorites,
-			activeId,
-			over ? String( over.id ) : null
-		);
+		setActiveKey( null );
+		const next = isDisabled
+			? favorites
+			: moveFavorite(
+					favorites,
+					String( active.id ),
+					over ? String( over.id ) : null
+			  );
+		prepareLanding( null, {
+			duration:
+				next === favorites ? DROP_RETURN_DURATION : DROP_MOVE_DURATION,
+		} );
 		if ( next !== favorites ) {
 			onReorder( next );
 		}
+	};
+
+	const handleDragCancel = () => {
+		setActiveKey( null );
+		prepareLanding( null, { duration: DROP_RETURN_DURATION } );
 	};
 
 	const requestRemove = ( item ) => {
@@ -431,8 +500,11 @@ export default function SidebarFavorites( {
 			{ items.length > 0 ? (
 				<DndContext
 					sensors={ sensors }
+					accessibility={ accessibility }
 					collisionDetection={ closestCenter }
+					onDragStart={ handleDragStart }
 					onDragEnd={ handleDragEnd }
+					onDragCancel={ handleDragCancel }
 				>
 					<SortableContext
 						items={ sortableIds }
@@ -458,6 +530,11 @@ export default function SidebarFavorites( {
 							) ) }
 						</ul>
 					</SortableContext>
+					<DragOverlay dropAnimation={ dropAnimation }>
+						{ activeItem ? (
+							<FavoriteDragCopy item={ activeItem } />
+						) : null }
+					</DragOverlay>
 				</DndContext>
 			) : null }
 		</div>

@@ -4,6 +4,7 @@ import { store as coreStore } from '@wordpress/core-data';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 import useSidebarTree, {
+	applyRecordMoves,
 	buildSidebarTreeBranchPath,
 	buildSidebarTreeRecordPath,
 	overlaySidebarTreeRecord,
@@ -226,6 +227,85 @@ describe( 'overlaySidebarTreeRecord', () => {
 				slug: 'page-1',
 			} )
 		).toBe( branches );
+	} );
+} );
+
+describe( 'applyRecordMoves', () => {
+	function branch( records, extra = {} ) {
+		return {
+			records,
+			page: 1,
+			total: records.length,
+			totalPages: 1,
+			isLoading: false,
+			hasResolved: true,
+			error: null,
+			...extra,
+		};
+	}
+	const ids = ( branches, key ) =>
+		branches.get( key ).records.map( ( record ) => record.id );
+
+	it( 'moves a record into another loaded branch, in order', () => {
+		const branches = new Map( [
+			[ 0, branch( [ makeRecord( 1 ), makeRecord( 2 ) ] ) ],
+			[ 1, branch( [ makeRecord( 3, 1 ), makeRecord( 4, 1 ) ] ) ],
+		] );
+		const next = applyRecordMoves( branches, [
+			{ id: 2, parent: 1, menu_order: 1 },
+			{ id: 3, menu_order: 0 },
+			{ id: 4, menu_order: 2 },
+		] );
+
+		expect( ids( next, 0 ) ).toEqual( [ 1 ] );
+		expect( ids( next, 1 ) ).toEqual( [ 3, 2, 4 ] );
+		expect( next.get( 1 ).records[ 1 ] ).toMatchObject( {
+			id: 2,
+			parent: 1,
+			menu_order: 1,
+		} );
+		// The snapshots stay as they were.
+		expect( ids( branches, 0 ) ).toEqual( [ 1, 2 ] );
+	} );
+
+	it( 'reorders a record among its siblings', () => {
+		const branches = new Map( [
+			[
+				0,
+				branch( [ makeRecord( 1 ), makeRecord( 2 ), makeRecord( 3 ) ] ),
+			],
+		] );
+		const next = applyRecordMoves( branches, [
+			{ id: 3, parent: 0, menu_order: 0 },
+			{ id: 1, menu_order: 1 },
+			{ id: 2, menu_order: 2 },
+		] );
+
+		expect( ids( next, 0 ) ).toEqual( [ 3, 1, 2 ] );
+	} );
+
+	it( 'takes a record out of its place when its new branch has not loaded', () => {
+		const branches = new Map( [
+			[ 0, branch( [ makeRecord( 1 ), makeRecord( 2 ) ] ) ],
+		] );
+		const next = applyRecordMoves( branches, [ { id: 2, parent: 1 } ] );
+
+		expect( ids( next, 0 ) ).toEqual( [ 1 ] );
+		expect( next.has( 1 ) ).toBe( false );
+	} );
+
+	it( 'starts the branch of a parent known to have no children', () => {
+		const branches = new Map( [
+			[ 0, branch( [ makeRecord( 1 ), makeRecord( 2 ) ] ) ],
+		] );
+		const next = applyRecordMoves(
+			branches,
+			[ { id: 2, parent: 1, menu_order: 0 } ],
+			[ 1 ]
+		);
+
+		expect( ids( next, 1 ) ).toEqual( [ 2 ] );
+		expect( next.get( 1 ).hasResolved ).toBe( true );
 	} );
 } );
 
