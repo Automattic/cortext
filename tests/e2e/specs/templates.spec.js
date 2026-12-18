@@ -472,8 +472,21 @@ test.describe( 'Templates', () => {
 			);
 
 			// Templates goes back to the list, and the row is under it again.
+			// The list shows the template's new start.
+			await peek
+				.frameLocator( 'iframe' )
+				.first()
+				.locator(
+					'.block-editor-default-block-appender__content, p[data-empty="true"]'
+				)
+				.first()
+				.click();
+			await page.keyboard.type( 'Stack trace and environment' );
 			await peek.getByRole( 'button', { name: 'Templates' } ).click();
 			await expect( manager ).toBeVisible();
+			await expect(
+				manager.locator( '.cortext-templates-list__excerpt' )
+			).toHaveText( 'Stack trace and environment' );
 			await expect( page ).toHaveURL(
 				new RegExp( `peek=${ rowPeek }$` )
 			);

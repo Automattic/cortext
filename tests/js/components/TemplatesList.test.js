@@ -228,7 +228,7 @@ describe( 'TemplatesList', () => {
 		);
 	} );
 
-	it( 'shows how each template starts, under its name', () => {
+	it( 'shows how a template starts, and nothing for an empty one', () => {
 		renderList();
 
 		expect( screen.getByTestId( 'row-1' ) ).toHaveTextContent(
