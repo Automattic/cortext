@@ -37,6 +37,9 @@ const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
 const MANUAL_SORT_ID = 'manual';
 const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
 const ROW_DROP_MOVE_DURATION = 80;
+// A preview going back to its row lands with the rows that close its gap,
+// which slide back over `--cortext-transition-fast` (DataViewRowReorder.scss).
+const ROW_DROP_RETURN_DURATION = 120;
 const ROW_DROP_CORRECTION_DURATION = 60;
 const ROW_DROP_SETTLE_DURATION = 100;
 const ROW_DROP_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
@@ -1960,6 +1963,99 @@ export default function DataViewRowReorder( {
 		[ clearVisualState, getReorderBody ]
 	);
 
+	// Slides the preview to `animateTo` and calls `land` once it's there, so the
+	// row shows up under it, then fades the preview's lifted look. `land` gets a
+	// promise that resolves when the preview is gone. Without motion, `land`
+	// runs right away.
+	const landDrop = useCallback(
+		( rowId, animateTo, land, duration = ROW_DROP_MOVE_DURATION ) => {
+			const ownerWindow =
+				wrapperRef.current?.ownerDocument?.defaultView ?? window;
+			const reduceMotion = ownerWindow.matchMedia?.(
+				'(prefers-reduced-motion: reduce)'
+			)?.matches;
+			const canAnimate =
+				animateTo &&
+				! reduceMotion &&
+				typeof ownerWindow.Element?.prototype?.animate === 'function';
+
+			if ( ! canAnimate ) {
+				land();
+				return;
+			}
+
+			pendingDropAnimationRef.current?.forceFinish();
+			let resolveVisual;
+			const visualSettled = new Promise( ( resolve ) => {
+				resolveVisual = resolve;
+			} );
+			const pending = {
+				rowId: Number( rowId ),
+				layout: viewRef.current?.type ?? 'table',
+				targetRect: animateTo,
+				duration,
+				animations: new Set(),
+				committed: false,
+				settled: false,
+				started: false,
+			};
+			pending.commitNow = () => {
+				if ( pending.committed ) {
+					return;
+				}
+				pending.committed = true;
+				land( visualSettled, pending );
+			};
+			pending.settleNow = () => {
+				if ( pending.settled ) {
+					return;
+				}
+				ownerWindow.clearTimeout( pending.fallbackTimer );
+				pending.settled = true;
+				resolveVisual();
+				if ( pendingDropAnimationRef.current === pending ) {
+					pendingDropAnimationRef.current = null;
+				}
+			};
+			pending.forceFinish = () => {
+				ownerWindow.clearTimeout( pending.fallbackTimer );
+				for ( const animation of pending.animations ) {
+					animation.cancel();
+				}
+				pending.animations.clear();
+				pending.commitNow();
+				pending.settleNow();
+			};
+
+			pendingDropAnimationRef.current = pending;
+			// dnd-kit starts this animation from a layout effect. If it never fires,
+			// the timeout still lands the drop.
+			pending.fallbackTimer = ownerWindow.setTimeout( () => {
+				if ( ! pending.started ) {
+					pending.forceFinish();
+				}
+			}, ROW_DROP_START_TIMEOUT );
+		},
+		[ wrapperRef ]
+	);
+
+	// A drop that leaves the order as it was (released over its own slot,
+	// outside the rows, or cancelled) takes the preview back to the row.
+	const returnDrop = useCallback(
+		( row ) => {
+			// Close any gap the neighbors opened, so the slot is free again.
+			setActiveDrop( null );
+			setVisualDrop( null );
+			landDrop(
+				row?.rowId,
+				row?.rect,
+				() => clearDragState( { withoutTransition: true } ),
+				ROW_DROP_RETURN_DURATION
+			);
+		},
+		[ clearDragState, landDrop ]
+	);
+
 	// DataViews may replace the card while rechunking, leaving dnd-kit with a
 	// detached node. Keep the gap open until the overlay lands.
 	const commitReorder = useCallback(
@@ -1978,8 +2074,7 @@ export default function DataViewRowReorder( {
 				return;
 			}
 
-			let pending = null;
-			const applyReorder = ( visualSettled ) => {
+			const applyReorder = ( visualSettled, pending ) => {
 				// The collection may refresh while the card is dropping, so build the
 				// optimistic order from the latest data.
 				const previousData = dataRef.current;
@@ -2024,73 +2119,9 @@ export default function DataViewRowReorder( {
 				} );
 			};
 
-			const ownerWindow =
-				wrapperRef.current?.ownerDocument?.defaultView ?? window;
-			const reduceMotion = ownerWindow.matchMedia?.(
-				'(prefers-reduced-motion: reduce)'
-			)?.matches;
-			const canAnimate =
-				animateTo &&
-				! reduceMotion &&
-				typeof ownerWindow.Element?.prototype?.animate === 'function';
-
-			if ( ! canAnimate ) {
-				applyReorder();
-				return;
-			}
-
-			pendingDropAnimationRef.current?.forceFinish();
-			let resolveVisual;
-			const visualSettled = new Promise( ( resolve ) => {
-				resolveVisual = resolve;
-			} );
-			pending = {
-				rowId: Number( request.rowId ),
-				layout: viewRef.current?.type ?? 'table',
-				targetRect: animateTo,
-				animations: new Set(),
-				committed: false,
-				settled: false,
-				started: false,
-			};
-			pending.commitNow = () => {
-				if ( pending.committed ) {
-					return;
-				}
-				pending.committed = true;
-				applyReorder( visualSettled );
-			};
-			pending.settleNow = () => {
-				if ( pending.settled ) {
-					return;
-				}
-				ownerWindow.clearTimeout( pending.fallbackTimer );
-				pending.settled = true;
-				resolveVisual();
-				if ( pendingDropAnimationRef.current === pending ) {
-					pendingDropAnimationRef.current = null;
-				}
-			};
-			pending.forceFinish = () => {
-				ownerWindow.clearTimeout( pending.fallbackTimer );
-				for ( const animation of pending.animations ) {
-					animation.cancel();
-				}
-				pending.animations.clear();
-				pending.commitNow();
-				pending.settleNow();
-			};
-
-			pendingDropAnimationRef.current = pending;
-			// dnd-kit starts this animation from a layout effect. If it never fires,
-			// the timeout still commits the reorder.
-			pending.fallbackTimer = ownerWindow.setTimeout( () => {
-				if ( ! pending.started ) {
-					pending.forceFinish();
-				}
-			}, ROW_DROP_START_TIMEOUT );
+			landDrop( request.rowId, animateTo, applyReorder );
 		},
-		[ clearDragState, performReorder, wrapperRef ]
+		[ clearDragState, landDrop, performReorder ]
 	);
 
 	const animateRowDrop = useCallback( async ( args ) => {
@@ -2132,7 +2163,7 @@ export default function DataViewRowReorder( {
 					{ transform: dropTransform( finalTransform ) },
 				],
 				{
-					duration: ROW_DROP_MOVE_DURATION,
+					duration: pending.duration,
 					easing: ROW_DROP_EASING,
 					fill: 'forwards',
 				}
@@ -2230,7 +2261,7 @@ export default function DataViewRowReorder( {
 				drop
 			);
 			if ( ! reorder ) {
-				clearDragState( { withoutTransition: true } );
+				returnDrop( draggedRow );
 				return;
 			}
 
@@ -2262,12 +2293,15 @@ export default function DataViewRowReorder( {
 				clearSort: false,
 			} );
 		},
-		[ clearDragState, commitReorder, renderedRows ]
+		[ clearDragState, commitReorder, renderedRows, returnDrop ]
 	);
 
-	const onDragCancel = useCallback( () => {
-		clearDragState();
-	}, [ clearDragState ] );
+	const onDragCancel = useCallback(
+		( event ) => {
+			returnDrop( event?.active?.data?.current );
+		},
+		[ returnDrop ]
+	);
 
 	const onConfirmManualSort = useCallback( () => {
 		const request = pendingRequest;

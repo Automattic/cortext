@@ -1697,6 +1697,127 @@ describe( 'DataViewRowReorder', () => {
 		}
 	} );
 
+	it.each( [
+		[
+			'it is dropped over its own slot',
+			( draggableData ) =>
+				mockDndProps.onDragEnd( {
+					active: { data: { current: draggableData } },
+					over: { data: { current: gapDrop( 0, 1, null ) } },
+				} ),
+		],
+		[
+			'it is dropped outside the rows',
+			( draggableData ) =>
+				mockDndProps.onDragEnd( {
+					active: { data: { current: draggableData } },
+					over: null,
+				} ),
+		],
+		[
+			'the drag is cancelled',
+			( draggableData ) =>
+				mockDndProps.onDragCancel( {
+					active: { data: { current: draggableData } },
+				} ),
+		],
+	] )(
+		'takes the preview back to its row when %s',
+		async ( _label, release ) => {
+			const originalAnimate = window.Element.prototype.animate;
+			const animationSteps = [];
+			let overlay = null;
+			window.Element.prototype.animate = jest.fn(
+				function ( keyframes, options ) {
+					const completion = deferred();
+					const animation = {
+						finished: completion.promise,
+						cancel: jest.fn( completion.resolve ),
+					};
+					animationSteps.push( {
+						...completion,
+						keyframes,
+						options,
+						target: this,
+					} );
+					return animation;
+				}
+			);
+
+			try {
+				const { mutateRows } = await renderReorder();
+				const draggableData = draggableDataFor( 1 );
+				act( () => {
+					mockDndProps.onDragStart( {
+						active: { data: { current: draggableData } },
+					} );
+				} );
+				act( () => release( draggableData ) );
+
+				overlay = document.createElement( 'div' );
+				const preview = document.createElement( 'div' );
+				preview.className = 'cortext-row-drag-preview';
+				overlay.appendChild( preview );
+				overlay.getBoundingClientRect = () => ( {
+					left: 90,
+					top: 30,
+					width: 320,
+					height: 40,
+					right: 410,
+					bottom: 70,
+				} );
+				document.body.appendChild( overlay );
+				const animationPromise = mockDragOverlayProps.dropAnimation( {
+					active: {
+						id: 'row:1',
+						data: { current: draggableData },
+					},
+					dragOverlay: { node: overlay },
+					transform: { x: 80, y: 30, scaleX: 1, scaleY: 1 },
+				} );
+
+				// Back to where row 1 sits, in step with the rows closing its gap.
+				expect( animationSteps ).toHaveLength( 1 );
+				expect( animationSteps[ 0 ].options ).toMatchObject( {
+					duration: 120,
+				} );
+				expect( animationSteps[ 0 ].keyframes[ 1 ].transform ).toBe(
+					'translate3d(0px, 0px, 0) scaleX(1) scaleY(1)'
+				);
+				expect( document.body ).toHaveClass( 'cortext-row-dragging' );
+
+				await act( async () => {
+					animationSteps[ 0 ].resolve();
+					await Promise.resolve();
+				} );
+				await waitFor( () =>
+					expect( animationSteps ).toHaveLength( 2 )
+				);
+				expect( document.body ).not.toHaveClass(
+					'cortext-row-dragging'
+				);
+				expect( animationSteps[ 1 ].target ).toBe( preview );
+				expect( animationSteps[ 1 ].options ).toMatchObject( {
+					pseudoElement: '::after',
+				} );
+
+				await act( async () => {
+					animationSteps[ 1 ].resolve();
+					await animationPromise;
+				} );
+				expect( mutateRows ).not.toHaveBeenCalled();
+				expect( mockApiFetch ).not.toHaveBeenCalled();
+			} finally {
+				overlay?.remove();
+				if ( originalAnimate ) {
+					window.Element.prototype.animate = originalAnimate;
+				} else {
+					delete window.Element.prototype.animate;
+				}
+			}
+		}
+	);
+
 	it( 'corrects the overlay after a grid reorder changes row geometry', async () => {
 		const originalAnimate = window.Element.prototype.animate;
 		const originalRequestAnimationFrame = window.requestAnimationFrame;
