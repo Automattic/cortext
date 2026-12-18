@@ -231,12 +231,21 @@ function previewDensity( rowElement, view ) {
 }
 
 function measureRowCells( allCells ) {
-	return allCells.map( ( cell ) => ( {
-		cell,
-		rect: cell.getBoundingClientRect(),
-		isCheckbox: isCheckboxTableCell( cell ),
-		isKnownActions: isActionsTableCell( cell ),
-	} ) );
+	return allCells.map( ( cell ) => {
+		const isCheckbox = isCheckboxTableCell( cell );
+		// The checkbox draws in the table's edge gutter, in a box wider than
+		// its own cell, so the preview takes the box's room.
+		const measured =
+			isCheckbox && cell.firstElementChild
+				? cell.firstElementChild
+				: cell;
+		return {
+			cell,
+			rect: measured.getBoundingClientRect(),
+			isCheckbox,
+			isKnownActions: isActionsTableCell( cell ),
+		};
+	} );
 }
 
 function elementDirection( element ) {
