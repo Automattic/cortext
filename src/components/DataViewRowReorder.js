@@ -231,12 +231,21 @@ function previewDensity( rowElement, view ) {
 }
 
 function measureRowCells( allCells ) {
-	return allCells.map( ( cell ) => ( {
-		cell,
-		rect: cell.getBoundingClientRect(),
-		isCheckbox: isCheckboxTableCell( cell ),
-		isKnownActions: isActionsTableCell( cell ),
-	} ) );
+	return allCells.map( ( cell ) => {
+		const isCheckbox = isCheckboxTableCell( cell );
+		const cellRect = cell.getBoundingClientRect();
+		// The checkbox draws in the table's edge gutter, in a box wider than
+		// its own cell, so the preview takes the box's room.
+		const boxRect = isCheckbox
+			? cell.firstElementChild?.getBoundingClientRect()
+			: null;
+		return {
+			cell,
+			rect: boxRect?.width > cellRect.width ? boxRect : cellRect,
+			isCheckbox,
+			isKnownActions: isActionsTableCell( cell ),
+		};
+	} );
 }
 
 function elementDirection( element ) {
@@ -514,6 +523,23 @@ function removeClonedIds( node ) {
 	} );
 }
 
+// The handle is what the pointer holds while dragging, so a table row's
+// preview keeps a picture of it where the handle was.
+function replaceHandleWithGrip( node ) {
+	const handle = node.querySelector( '.cortext-row-drag-handle' );
+	if ( ! handle ) {
+		return;
+	}
+	const grip = node.ownerDocument.createElement( 'span' );
+	grip.className = 'cortext-row-drag-preview__grip';
+	grip.setAttribute( 'aria-hidden', 'true' );
+	const icon = handle.querySelector( 'svg' );
+	if ( icon ) {
+		grip.appendChild( icon.cloneNode( true ) );
+	}
+	handle.replaceWith( grip );
+}
+
 function removePreviewChrome( node ) {
 	node.querySelectorAll( '.cortext-row-drag-handle' ).forEach( ( child ) => {
 		child.remove();
@@ -650,6 +676,7 @@ function appendPlainPreviewContent( node, cells ) {
 			for ( const child of Array.from( cell.source.childNodes ) ) {
 				cellElement.appendChild( child.cloneNode( true ) );
 			}
+			replaceHandleWithGrip( cellElement );
 			removePreviewChrome( cellElement );
 			removePreviewInteractivity( cellElement );
 			removeClonedIds( cellElement );

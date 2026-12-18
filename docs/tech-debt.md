@@ -96,9 +96,11 @@ The second is a footer row for column summaries and table-level bulk actions. Th
 
 **What.** DataViews ships `table-layout: auto; width: 100%` plus per-cell padding rules. Cortext flips to `table-layout: fixed; width: max-content` with explicit per-cell widths so adding or removing a field doesn't reflow every other column. The actions-column header override keeps the add-field button pinned beside the row kebabs. The table sizes to its content and scrolls horizontally on overflow. Depends on DataViews' class names and selector specificity staying put.
 
-**Where.** `src/components/CollectionDataViews.scss`, around the `.dataviews-view-table` block.
+DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as a table cell with its own `col`, that is the table's edge padding and fades the columns scrolling out under it. Cortext keeps a 44px column for the row checkbox, so the two made a double gutter. The checkbox now draws over DataViews' cell: its own column is 1px wide (a column with no width takes the 1% DataViews gives every `col`), its content is positioned over the cell before it, and the `col` rules carry `[class]` to outrank DataViews'. DataViews also draws a line inside the actions column while columns continue under it; Cortext hides it, since it draws its own at the column's edge. A DataViews release that renames or reshapes that cell brings the gutter or the line back.
 
-**Solution.** A `tableLayout` (or similar) prop on DataViews so consumers can pick between "auto with redistribution" and "fixed with content-sized columns", plus per-field `width` hints so columns can be pinned without overriding DataViews CSS.
+**Where.** `src/components/CollectionDataViews.scss`, around the `.dataviews-view-table` block, and the checkbox and actions-column rules tagged with this entry.
+
+**Solution.** A `tableLayout` (or similar) prop on DataViews so consumers can pick between "auto with redistribution" and "fixed with content-sized columns", plus per-field `width` hints so columns can be pinned without overriding DataViews CSS, and a way to size or turn off the table's edge padding so a consumer's own first column can be the gutter.
 
 <a id="td-dataviews-query-capability-contract"></a>
 

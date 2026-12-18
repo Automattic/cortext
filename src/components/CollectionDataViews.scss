@@ -217,6 +217,100 @@ thead > tr > th.dataviews-view-table__checkbox-column {
 	pointer-events: auto;
 }
 
+// tech-debt.md#td-dataviews-table-layout-overrides
+// DataViews opens every row with an empty cell, the table's edge padding,
+// which fades the columns that scroll out under it. The selection checkbox
+// draws over that cell instead of taking a column of its own, so the table
+// has one gutter before a row's handle and title. Its own column stays a
+// pixel wide, since a column with no width takes a share of the table's.
+// `[class]` outranks the 1% DataViews gives every column.
+.cortext-data-view .dataviews-view-table colgroup col.dataviews-view-table__col-scroll-fade[class] {
+	width: 44px;
+}
+
+.cortext-data-view .dataviews-view-table tr::before {
+	width: 44px;
+	min-width: 44px;
+	max-width: 44px;
+}
+
+.cortext-data-view .dataviews-view-table colgroup col.dataviews-view-table__col-checkbox[class] {
+	width: 1px;
+}
+
+.cortext-data-view
+.dataviews-view-table
+tr
+:is(
+	td.dataviews-view-table__checkbox-column,
+	th.dataviews-view-table__checkbox-column,
+	td.cortext-table-calculations__selection-spacer
+) {
+	position: relative;
+	width: 1px;
+	min-width: 0;
+	max-width: 1px;
+	padding: 0;
+	overflow: visible;
+}
+
+.cortext-data-view
+.dataviews-view-table
+tr
+:is(td, th).dataviews-view-table__checkbox-column > div {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 0;
+	// Over DataViews' cell, which is sticky and takes the row's highlight.
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	width: 44px;
+	min-width: 44px;
+	padding-inline-start: $grid-unit-10;
+}
+
+// Under the pointer, the highlight a cell takes goes to the checkbox's box
+// over the gutter, not to its pixel-wide column.
+.cortext-data-view
+.dataviews-view-table
+tbody
+tr:is(:hover, .is-hovered) > td.dataviews-view-table__checkbox-column:hover {
+	box-shadow: none;
+
+	> div {
+		box-shadow: $table-cell-hover-veil;
+	}
+}
+
+// DataViews sets a row's actions, and the header over them, at the end of
+// the cell. The column is only as wide as a kebab's room, so both sit in its
+// middle. The row's are in a flex box with its alignment inline, so the
+// button centers itself.
+.cortext-data-view
+.dataviews-view-table
+td.dataviews-view-table__actions-column
+.dataviews-item-actions > .components-button {
+	margin-inline: auto;
+}
+
+.cortext-data-view
+.dataviews-view-table
+tr
+th.dataviews-view-table__actions-column {
+	text-align: center;
+}
+
+// tech-debt.md#td-dataviews-table-layout-overrides
+// The actions column has one line at its edge, Cortext's. DataViews draws
+// another inside it while columns continue under it.
+.cortext-data-view
+.dataviews-view-table
+:is(td, th).dataviews-view-table__actions-column::after {
+	content: none;
+}
+
 // tech-debt.md#td-dataviews-selection-page-local: DataViews' header toolbar
 // only sees the current page. The footer controls act on the whole selection.
 .cortext-data-view
@@ -335,11 +429,13 @@ thead > tr > th:not(.dataviews-view-table__checkbox-column):hover {
 // our `table-layout: fixed` (above) sets the column to `max(th, td)`
 // of `width + padding`, so a td with full padding-left forces the
 // whole column wider than the th. Mirror the th's padding-left on the
-// tds so column widths follow the header.
-.cortext-data-view .dataviews-view-table tbody > tr > td:not(:first-child) {
+// tds so column widths follow the header. The cell with the row's drag
+// handle keeps its own, which makes room for the handle.
+.cortext-data-view .dataviews-view-table tbody > tr > td:not(:first-child, .cortext-row-reorder-cell) {
 	padding-left: 4px;
 }
 
+.cortext-data-view .dataviews-view-table tbody tr:is(:hover, .is-hovered):not(.is-selected)::before,
 .cortext-data-view .dataviews-view-table tbody tr:is(:hover, .is-hovered):not(.is-selected) > td,
 .cortext-data-view
 .dataviews-view-table
@@ -357,7 +453,7 @@ tr:is(:hover, .is-hovered) > td:hover {
 
 .cortext-data-view
 .dataviews-view-table.has-compact-density
-tbody > tr > td:not(:first-child) {
+tbody > tr > td:not(:first-child, .cortext-row-reorder-cell) {
 	padding-left: 0;
 }
 

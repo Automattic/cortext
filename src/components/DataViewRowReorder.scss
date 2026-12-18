@@ -20,6 +20,31 @@ tbody > tr > td.cortext-row-reorder-cell {
 	padding-inline-start: var(--cortext-row-drag-content-offset);
 }
 
+// Under the pointer or with keyboard focus, the cell's highlight starts
+// after the handle: the handle moves the row, so it stays in the row's
+// highlight with the checkbox.
+.cortext-data-view
+.dataviews-view-table
+tbody
+tr.cortext-row-reorder-target:is(:hover, .is-hovered) > td.cortext-row-reorder-cell:hover,
+.cortext-data-view
+.dataviews-view-table
+tbody
+tr.cortext-row-reorder-target > td.cortext-row-reorder-cell:has(.cortext-editable-cell__shell:focus-visible) {
+	isolation: isolate;
+	box-shadow: none;
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		inset-inline-start: calc(var(--cortext-row-drag-content-offset) - #{$grid-unit-05});
+		z-index: -1;
+		background: var(--cortext-state-hover);
+		pointer-events: none;
+	}
+}
+
 // Row reorder transitions are off at rest. The drop freeze applies transforms
 // after dnd-kit ends the drag; if a row still has a computed transition in that
 // paint, the placed row animates from its old position. Keep the base rule at
@@ -77,19 +102,17 @@ body.cortext-row-dragging
 	border: 0;
 	border-radius: 2px;
 	background-color: transparent;
-	background-image:
-		radial-gradient(circle at 6px 7px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 12px 7px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 6px 12px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 12px 12px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 6px 17px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 12px 17px, currentcolor 1px, transparent 1.5px);
 	color: var(--cortext-gray-700);
 	cursor: grab;
 	opacity: 0.55;
 	transform: translateY(-50%);
 	z-index: 2;
 	touch-action: none;
+}
+
+.cortext-row-drag-handle svg {
+	display: block;
+	fill: currentcolor;
 }
 
 .cortext-row-drag-handle:focus-visible {
@@ -189,7 +212,23 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 }
 
 .cortext-row-drag-preview__cell--primary {
+	position: relative;
 	flex: 1 1 220px;
+}
+
+.cortext-row-drag-preview__grip {
+	position: absolute;
+	top: 50%;
+	inset-inline-start: 0;
+	width: var(--cortext-row-drag-handle-size);
+	height: var(--cortext-row-drag-handle-size);
+	color: var(--cortext-gray-700);
+	transform: translateY(-50%);
+
+	svg {
+		display: block;
+		fill: currentcolor;
+	}
 }
 
 .cortext-row-drag-preview__cell--checkbox,
