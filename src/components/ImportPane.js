@@ -18,6 +18,7 @@ import {
 import { chevronLeft, plugins, upload } from '@wordpress/icons';
 
 import './ImportPane.scss';
+import Badge from './Badge';
 import ImportHistory from './ImportHistory';
 import NotionPicker from './NotionPicker';
 import NotionExportUpload from './NotionExportUpload';
@@ -429,9 +430,7 @@ function ImportSources( { isConnected, onPick } ) {
 		<section className="cortext-import-pane__section">
 			<HStack justify="flex-start" expanded={ false } spacing={ 2 }>
 				<Heading level={ 3 }>{ __( 'Notion', 'cortext' ) }</Heading>
-				<span className="cortext-import-pane__badge">
-					{ __( 'Beta', 'cortext' ) }
-				</span>
+				<Badge>{ __( 'Beta', 'cortext' ) }</Badge>
 			</HStack>
 			<ul className="cortext-import-sources">
 				{ SOURCES.map( ( source ) => (

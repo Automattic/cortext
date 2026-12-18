@@ -56,25 +56,6 @@
 		color: var(--cortext-pane-text-muted);
 	}
 
-	&__badge {
-		padding: 0 $grid-unit-10;
-		border-radius: $radius-full;
-		background: var(--cortext-pane-surface);
-		color: var(--cortext-pane-text);
-		font-size: $helptext-font-size;
-		font-weight: 500;
-		line-height: 20px;
-	}
-
-	&__badge.is-error {
-		background: color-mix(in srgb, var(--cortext-pane-error) 15%, transparent);
-		color: var(--cortext-pane-error);
-	}
-
-	&__badge.is-done {
-		background: color-mix(in srgb, var(--cortext-option-green-fg) 18%, transparent);
-	}
-
 	&__note {
 		font-size: $helptext-font-size;
 	}

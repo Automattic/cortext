@@ -23,6 +23,7 @@ import { addCard, copy, pencil, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
+import Badge from './Badge';
 import DataViewRowReorder from './DataViewRowReorder';
 import RowAction from './RowAction';
 import useCollectionFields from '../hooks/useCollectionFields';
@@ -237,9 +238,7 @@ export default function TemplatesList( {
 							</Button>
 						) }
 						{ item.is_default ? (
-							<span className="cortext-templates-list__default">
-								{ __( 'Default', 'cortext' ) }
-							</span>
+							<Badge>{ __( 'Default', 'cortext' ) }</Badge>
 						) : null }
 						{ /* At the end of the name, like Open in a
 						collection's table. Use comes last, so it lines up on
