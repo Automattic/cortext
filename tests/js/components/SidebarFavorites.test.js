@@ -473,3 +473,42 @@ describe( 'SidebarFavorites helpers', () => {
 		blurSpy.mockRestore();
 	} );
 } );
+
+describe( 'SidebarFavorites keyboard moves', () => {
+	const pages = [ 1, 2 ].map( ( id ) => ( {
+		id,
+		slug: `page-${ id }`,
+		title: { rendered: `Page ${ id }`, raw: `Page ${ id }` },
+	} ) );
+
+	it( 'picks a favorite up with the keyboard, leaving its outline in place', async () => {
+		const { container } = renderFavorites( {
+			favorites: [ { id: 1 }, { id: 2 } ],
+			pages,
+		} );
+		const row = container.querySelector(
+			'[data-favorite-key="favorite:1"] .cortext-sidebar__row'
+		);
+
+		await act( async () => {
+			row.focus();
+			fireEvent.keyDown( row, { code: 'Space', key: ' ' } );
+			// The drag listens for its next keys once it has started.
+			await new Promise( ( resolve ) => setTimeout( resolve ) );
+		} );
+
+		expect( row ).toHaveClass( 'cortext-drop-placeholder' );
+		expect(
+			container.querySelector(
+				'.cortext-drag-lift .cortext-sidebar__drag-copy'
+			)
+		).toHaveTextContent( 'Page 1' );
+
+		await act( async () => {
+			fireEvent.keyDown( row, { code: 'Escape', key: 'Escape' } );
+			await new Promise( ( resolve ) => setTimeout( resolve, 200 ) );
+		} );
+
+		expect( row ).not.toHaveClass( 'cortext-drop-placeholder' );
+	} );
+} );
