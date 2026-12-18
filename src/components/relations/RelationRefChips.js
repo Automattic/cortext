@@ -79,6 +79,11 @@ export default function RelationRefChips( { value, hrefFor, onOpen } ) {
 			{ overflowCount > 0 ? (
 				<span
 					className="cortext-relation-ref-more"
+					// The ones the count stands for, where they're hidden.
+					title={ populated
+						.slice( 2 )
+						.map( relationTitle )
+						.join( ', ' ) }
 					aria-label={ sprintf(
 						/* translators: %d: number of hidden relation references */
 						_n(
