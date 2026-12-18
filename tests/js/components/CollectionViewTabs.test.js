@@ -1,6 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from '@wordpress/element';
 
+// jsdom has no layout for dnd-kit to measure, so the drag tests call the
+// context's handlers.
+let mockDnd;
+jest.mock( '@dnd-kit/core', () => {
+	const actual = jest.requireActual( '@dnd-kit/core' );
+	return {
+		...actual,
+		DndContext: ( props ) => {
+			mockDnd = props;
+			return <actual.DndContext { ...props } />;
+		},
+	};
+} );
+
 import CollectionViewTabs, {
 	fitTabs,
 } from '../../../src/components/CollectionViewTabs';
@@ -255,5 +269,60 @@ describe( 'CollectionViewTabs', () => {
 		expect(
 			screen.queryByRole( 'menuitem', { name: 'Rename' } )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'names the views it announces while one is dragged', () => {
+		renderTabs();
+		const { announcements } = mockDnd.accessibility;
+
+		expect(
+			announcements.onDragStart( { active: { id: 'view-1' } } )
+		).toBe( 'Picked up Focus.' );
+		expect(
+			announcements.onDragOver( {
+				active: { id: 'view-1' },
+				over: { id: 'view-2' },
+			} )
+		).toBe( 'Focus is over Later.' );
+	} );
+
+	it( 'moves a dropped view without opening the menu', async () => {
+		jest.useFakeTimers();
+		const { onMove } = renderTabs();
+
+		await settle( () =>
+			mockDnd.onDragStart( { active: { id: 'default' } } )
+		);
+		await settle( () =>
+			mockDnd.onDragEnd( {
+				active: { id: 'default' },
+				over: { id: 'view-2' },
+			} )
+		);
+		// The click that ends the drag lands on the tab.
+		await settle( () => fireEvent.click( tab( 'Peek' ) ) );
+
+		expect( onMove ).toHaveBeenCalledWith( 'default', 2 );
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Rename' } )
+		).not.toBeInTheDocument();
+
+		await settle( () => jest.runOnlyPendingTimers() );
+		await settle( () => fireEvent.click( tab( 'Peek' ) ) );
+		expect(
+			screen.getByRole( 'menuitem', { name: 'Rename' } )
+		).toBeInTheDocument();
+		jest.useRealTimers();
+	} );
+
+	it( 'leaves the order alone when a drag is cancelled', async () => {
+		const { onMove } = renderTabs();
+
+		await settle( () =>
+			mockDnd.onDragStart( { active: { id: 'view-1' } } )
+		);
+		await settle( () => mockDnd.onDragCancel() );
+
+		expect( onMove ).not.toHaveBeenCalled();
 	} );
 } );

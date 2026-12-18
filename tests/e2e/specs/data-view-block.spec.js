@@ -1438,8 +1438,25 @@ test.describe( 'Collection view block', () => {
 				return stored.view_list.map( ( view ) => view.title );
 			};
 
-			await dragTab( 2, 0, () => page.mouse.up() );
+			await dragTab( 2, 0, async () => {
+				// The tab's place shows the drop outline under its lifted
+				// copy, at full strength.
+				const place = canvas.locator(
+					'.cortext-collection-view-bar__tab.cortext-drop-placeholder'
+				);
+				await expect( place ).toHaveCount( 1 );
+				await expect( place ).toHaveCSS( 'opacity', '1' );
+				await expect(
+					canvas.locator(
+						'.cortext-collection-view-bar__tab-copy.cortext-drag-lift'
+					)
+				).toHaveText( 'Three' );
+				await page.mouse.up();
+			} );
 			await expect( tabs ).toHaveText( [ 'Three', 'One', 'Two' ] );
+			await expect(
+				canvas.locator( '.cortext-drop-placeholder' )
+			).toHaveCount( 0 );
 			// The view on screen stays the one that was, now second.
 			await expect( tabs.nth( 1 ) ).toHaveAttribute(
 				'aria-selected',
@@ -1454,6 +1471,24 @@ test.describe( 'Collection view block', () => {
 			await page.mouse.up();
 			await expect( tabs ).toHaveText( [ 'Three', 'One', 'Two' ] );
 			expect( await storedTitles() ).toEqual( [ 'Three', 'One', 'Two' ] );
+
+			// Without a mouse, the open view's menu moves it.
+			await tabs.nth( 1 ).focus();
+			await page.keyboard.press( 'Shift+F10' );
+			const moveRight = page.getByRole( 'menuitem', {
+				name: 'Move right',
+			} );
+			await expect( moveRight ).toBeVisible();
+			await moveRight.focus();
+			await page.keyboard.press( 'Enter' );
+			await expect( tabs ).toHaveText( [ 'Three', 'Two', 'One' ] );
+			await expect( tabs.nth( 2 ) ).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
+			await expect
+				.poll( storedTitles, { timeout: 15_000 } )
+				.toEqual( [ 'Three', 'Two', 'One' ] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -6417,8 +6452,37 @@ test.describe( 'Collection view block', () => {
 			await page.mouse.move( to.x + to.width - 2, to.y + to.height / 2, {
 				steps: 5,
 			} );
+			// The file's place shows the drop outline under its lifted copy.
+			await expect(
+				editor.locator(
+					'.cortext-files-edit__item.cortext-drop-placeholder--card'
+				)
+			).toHaveCount( 1 );
+			await expect(
+				page.locator( '.cortext-files-edit__drag-copy' )
+			).toHaveCount( 1 );
 			await page.mouse.up();
 			await expect.poll( savedIds ).toEqual( [ third.id, first.id ] );
+
+			// Without a mouse: Space picks the tile up, an arrow moves it and
+			// Space drops it, with the popover still open. Each key waits
+			// for what the screen reader hears.
+			const thirdHandle = editor.getByRole( 'button', {
+				name: `Reorder files-third-${ suffix }.png`,
+			} );
+			await thirdHandle.focus();
+			await page.keyboard.press( 'Space' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
+			).toBeAttached();
+			await page.keyboard.press( 'ArrowRight' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
+			).toBeAttached();
+			await page.keyboard.press( 'Space' );
+			await expect.poll( savedIds ).toEqual( [ first.id, third.id ] );
+			await expect( editor ).toBeVisible();
+			await expect( thirdHandle ).toBeFocused();
 
 			await page.keyboard.press( 'Escape' );
 			await page.reload();

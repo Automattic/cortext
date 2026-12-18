@@ -832,6 +832,56 @@ test.describe( 'Templates', () => {
 				)
 			);
 
+			// Without a mouse: the handle picks Gamma up, an arrow moves it
+			// above Alpha, and Space drops it. Escape cancels a move and
+			// leaves the menu open. Each key waits for what the screen
+			// reader hears.
+			const gammaHandle = page.getByRole( 'button', {
+				name: `Move “${ titles[ 2 ] }”`,
+			} );
+			const items = page.locator( '.cortext-sortable-template' );
+			await gammaHandle.focus();
+			await page.keyboard.press( 'Space' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
+			).toBeAttached();
+			await page.keyboard.press( 'ArrowUp' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
+			).toBeAttached();
+			await page.keyboard.press( 'Escape' );
+			await expect( items ).toHaveCount( 3 );
+			await expect( items ).toHaveText(
+				[ titles[ 0 ], titles[ 2 ], titles[ 1 ] ].map(
+					( title ) => `Create from “${ title }”`
+				)
+			);
+			await expect( gammaHandle ).toBeFocused();
+
+			await page.keyboard.press( 'Space' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
+			).toBeAttached();
+			await page.keyboard.press( 'ArrowUp' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
+			).toBeAttached();
+			// The template's place shows the drop outline under its copy.
+			await expect(
+				page.locator(
+					'.cortext-sortable-template.cortext-drop-placeholder'
+				)
+			).toHaveCount( 1 );
+			await page.keyboard.press( 'Space' );
+			await expect( items ).toHaveText(
+				[ titles[ 2 ], titles[ 0 ], titles[ 1 ] ].map(
+					( title ) => `Create from “${ title }”`
+				)
+			);
+			await expect
+				.poll( storedOrder )
+				.toEqual( { [ gammaId ]: 0, [ alphaId ]: 1, [ betaId ]: 2 } );
+
 			// Manage templates lists them in the same order, and dragging
 			// there moves Beta, last, to the top.
 			await page
@@ -858,7 +908,7 @@ test.describe( 'Templates', () => {
 			await page.mouse.up();
 			await expect
 				.poll( storedOrder )
-				.toEqual( { [ betaId ]: 0, [ alphaId ]: 1, [ gammaId ]: 2 } );
+				.toEqual( { [ betaId ]: 0, [ gammaId ]: 1, [ alphaId ]: 2 } );
 
 			// Moving templates isn't editing them.
 			expect( await editDates() ).toEqual( datesBefore );

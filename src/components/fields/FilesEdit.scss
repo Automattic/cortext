@@ -29,6 +29,25 @@
 	margin: 0;
 }
 
+// A dragged file's place shows the drop outline
+// (`.cortext-drop-placeholder--card`), and its copy is lifted and tilted by
+// `.cortext-drag-lift--card` (dropLanding.scss). Both take the tile's
+// corners: a thumbnail's, or a file name's pill.
+.cortext-files-edit__item,
+.cortext-files-edit__drag-copy {
+	--cortext-card-radius: #{$radius-small};
+
+	&:has(.cortext-files__file) {
+		--cortext-card-radius: #{$grid-unit-30};
+	}
+}
+
+.cortext-files-edit__drag-copy {
+	display: flex;
+	cursor: grabbing;
+	pointer-events: none;
+}
+
 .cortext-files-edit__handle {
 	display: flex;
 	min-width: 0;
@@ -45,6 +64,10 @@
 		outline: var(--cortext-focus-ring);
 		outline-offset: 2px;
 	}
+}
+
+.cortext-files-edit__handle,
+.cortext-files-edit__drag-copy {
 
 	.cortext-files__thumbnail {
 		width: $grid-unit-60;
