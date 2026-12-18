@@ -271,6 +271,37 @@ tr
 	padding-inline-start: $grid-unit-10;
 }
 
+// Under the pointer, the highlight a cell takes goes to the checkbox's box
+// over the gutter, not to its pixel-wide column.
+.cortext-data-view
+.dataviews-view-table
+tbody
+tr:is(:hover, .is-hovered) > td.dataviews-view-table__checkbox-column:hover {
+	box-shadow: none;
+
+	> div {
+		box-shadow: $table-cell-hover-veil;
+	}
+}
+
+// DataViews sets a row's actions, and the header over them, at the end of
+// the cell. The column is only as wide as a kebab's room, so both sit in its
+// middle. The row's are in a flex box with its alignment inline, so the
+// button centers itself.
+.cortext-data-view
+.dataviews-view-table
+td.dataviews-view-table__actions-column
+.dataviews-item-actions > .components-button {
+	margin-inline: auto;
+}
+
+.cortext-data-view
+.dataviews-view-table
+tr
+th.dataviews-view-table__actions-column {
+	text-align: center;
+}
+
 // tech-debt.md#td-dataviews-table-layout-overrides
 // The actions column has one line at its edge, Cortext's. DataViews draws
 // another inside it while columns continue under it.
