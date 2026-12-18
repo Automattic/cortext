@@ -144,13 +144,17 @@ jest.mock( '@wordpress/icons', () => ( {
 } ) );
 
 const mockDragEnd = { current: null };
+const mockDnd = { current: null };
 
 jest.mock( '@dnd-kit/core', () => ( {
 	__esModule: true,
-	DndContext: ( { children, onDragEnd } ) => {
-		mockDragEnd.current = onDragEnd;
-		return children;
+	DndContext: ( props ) => {
+		mockDnd.current = props;
+		mockDragEnd.current = props.onDragEnd;
+		return props.children;
 	},
+	DragOverlay: ( { children } ) => children ?? null,
+	KeyboardSensor: jest.fn(),
 	PointerSensor: jest.fn(),
 	closestCenter: jest.fn(),
 	useSensor: jest.fn( () => ( {} ) ),
@@ -173,6 +177,7 @@ jest.mock( '@dnd-kit/sortable', () => ( {
 		transform: null,
 		transition: undefined,
 	} ) ),
+	sortableKeyboardCoordinates: jest.fn(),
 	verticalListSortingStrategy: {},
 } ) );
 
@@ -610,6 +615,44 @@ describe( 'EditOptionsPopover', () => {
 				undefined
 			)
 		);
+	} );
+
+	it( 'names the options and groups it announces while one is dragged', () => {
+		renderStatus();
+		const { announcements } = mockDnd.current.accessibility;
+
+		expect( announcements.onDragStart( { active: { id: 'new' } } ) ).toBe(
+			'Picked up Not started.'
+		);
+		expect(
+			announcements.onDragOver( {
+				active: { id: 'new' },
+				over: { id: 'group:done' },
+			} )
+		).toBe( 'Not started is over Done.' );
+	} );
+
+	it( 'lifts a copy of the dragged option over the popover', async () => {
+		renderStatus();
+		const copy = () =>
+			document.body.querySelector(
+				'.cortext-edit-options-popover__drag-copy'
+			);
+
+		await act( async () => {
+			mockDnd.current.onDragStart( { active: { id: 'new' } } );
+		} );
+		// Drawn in the body, out of the popover's transform.
+		expect( copy() ).toHaveTextContent( 'Not started' );
+		expect( copy().closest( '.cortext-edit-options-popover' ) ).toBeNull();
+		expect( copy() ).toHaveAttribute( 'aria-hidden', 'true' );
+
+		await act( async () => {
+			mockDnd.current.onDragCancel();
+		} );
+
+		expect( copy() ).toBeNull();
+		expect( mockUpdateRun ).not.toHaveBeenCalled();
 	} );
 
 	it( 'drops an option on a group title, even an empty group', async () => {

@@ -171,8 +171,20 @@
 		}
 	}
 
-	&--compact &__row {
+	&--compact &__row,
+	&__drag-copy.is-compact &__row {
 		padding: 1px;
+	}
+
+	// A dragged option's copy, drawn over the popover and lifted by
+	// `.cortext-drag-lift` (dropLanding.scss), which draws its outline and
+	// shadow. Its place in the list shows the drop outline
+	// (`.cortext-drop-placeholder`).
+	&__drag-copy.cortext-drag-lift {
+		border-radius: 2px;
+		background: var(--cortext-shell-surface);
+		cursor: grabbing;
+		pointer-events: none;
 	}
 
 	&__create {

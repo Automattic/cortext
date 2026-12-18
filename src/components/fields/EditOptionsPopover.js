@@ -21,6 +21,7 @@ import {
 import { dragHandle, moreHorizontal } from '@wordpress/icons';
 import {
 	DndContext,
+	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
 	useSensor,
@@ -29,6 +30,7 @@ import {
 import {
 	SortableContext,
 	arrayMove,
+	sortableKeyboardCoordinates,
 	useSortable,
 	verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
@@ -47,7 +49,11 @@ import {
 	useFlushFieldRecord,
 	useUpdateFieldOptions,
 } from '../../hooks/useFieldMutations';
+import useSortableDrop from '../../hooks/useSortableDrop';
 import { isComposingEvent } from '../../utils/keyboard';
+import PopoverDragOverlay, {
+	popoverDragListeners,
+} from '../PopoverDragOverlay';
 
 // Inlined to avoid pulling `@dnd-kit/utilities` into our explicit deps; it
 // only ships `CSS.Transform.toString({x, y, scaleX, scaleY})`.
@@ -95,8 +101,14 @@ function SortableOptionRow( {
 	onIconChange,
 	onDelete,
 } ) {
-	const { attributes, listeners, setNodeRef, transform, transition } =
-		useSortable( { id: option.value, disabled: isLocked } );
+	const {
+		attributes,
+		listeners,
+		setNodeRef,
+		transform,
+		transition,
+		isDragging,
+	} = useSortable( { id: option.value, disabled: isLocked } );
 	const moreRef = useRef( null );
 	const style = {
 		transform: transformToString( transform ),
@@ -113,7 +125,8 @@ function SortableOptionRow( {
 			style={ style }
 			className={
 				'cortext-edit-options-popover__row' +
-				( isSelected ? ' is-selected' : '' )
+				( isSelected ? ' is-selected' : '' ) +
+				( isDragging ? ' cortext-drop-placeholder' : '' )
 			}
 		>
 			{ ! isLocked && (
@@ -122,7 +135,7 @@ function SortableOptionRow( {
 					className="cortext-edit-options-popover__handle"
 					aria-label={ __( 'Reorder option', 'cortext' ) }
 					{ ...attributes }
-					{ ...listeners }
+					{ ...popoverDragListeners( listeners, isDragging ) }
 				>
 					<Icon icon={ dragHandle } size={ 18 } />
 				</button>
@@ -183,6 +196,58 @@ function SortableOptionRow( {
 					/>
 				</Popover>
 			) : null }
+		</div>
+	);
+}
+
+// The lifted copy of a dragged option. The option stays in the list as the
+// place it will land on.
+function OptionRowCopy( { option, isPickable, isSelected, isCompact } ) {
+	const chip = (
+		<Chip
+			label={ option.label }
+			color={
+				isOptionColorName( option.color ) ? option.color : undefined
+			}
+			group={ option.group }
+			statusIcon={ option.icon }
+		/>
+	);
+	return (
+		<div
+			className={
+				'cortext-drag-lift cortext-edit-options-popover__drag-copy' +
+				( isCompact ? ' is-compact' : '' )
+			}
+			aria-hidden="true"
+			inert=""
+		>
+			<div
+				className={
+					'cortext-edit-options-popover__row' +
+					( isSelected ? ' is-selected' : '' )
+				}
+			>
+				<span className="cortext-edit-options-popover__handle">
+					<Icon icon={ dragHandle } size={ 18 } />
+				</span>
+				<span
+					className={
+						isPickable
+							? 'cortext-edit-options-popover__pick'
+							: 'cortext-edit-options-popover__row-chip'
+					}
+				>
+					{ chip }
+				</span>
+				<Button
+					icon={ moreHorizontal }
+					size="small"
+					className="cortext-edit-options-popover__more"
+					label={ __( 'Edit option', 'cortext' ) }
+					tabIndex={ -1 }
+				/>
+			</div>
 		</div>
 	);
 }
@@ -270,8 +335,13 @@ export default function EditOptionsPopover( {
 		};
 	}, [ flush, recordId ] );
 
+	// The keyboard moves an option past group titles too, so it can join
+	// another group, even an empty one.
 	const sensors = useSensors(
-		useSensor( PointerSensor, { activationConstraint: { distance: 4 } } )
+		useSensor( PointerSensor, { activationConstraint: { distance: 4 } } ),
+		useSensor( KeyboardSensor, {
+			coordinateGetter: sortableKeyboardCoordinates,
+		} )
 	);
 
 	const isPickMode = typeof onPick === 'function';
@@ -423,11 +493,16 @@ export default function EditOptionsPopover( {
 		return created;
 	};
 
-	const handleDragEnd = ( event ) => {
-		const { active, over } = event;
-		if ( ! over || active.id === over.id ) {
-			return;
-		}
+	// Options and group titles by name, for screen readers.
+	const labels = useMemo(
+		() =>
+			new Map( [
+				...options.map( ( o ) => [ o.value, o.label ] ),
+				...groups.map( ( g ) => [ GROUP_DROP_PREFIX + g.id, g.label ] ),
+			] ),
+		[ groups, options ]
+	);
+	const moveOption = ( { active, over } ) => {
 		const from = options.findIndex( ( o ) => o.value === active.id );
 		if ( from < 0 ) {
 			return;
@@ -472,6 +547,13 @@ export default function EditOptionsPopover( {
 		}
 		commit( moved );
 	};
+
+	const {
+		draggedId: draggedValue,
+		dropAnimation,
+		...drag
+	} = useSortableDrop( { labels, onMove: moveOption } );
+	const draggedOption = options.find( ( o ) => o.value === draggedValue );
 
 	const handleDeleteRequest = ( option ) => {
 		setOpenMenuValue( null );
@@ -695,7 +777,7 @@ export default function EditOptionsPopover( {
 				<DndContext
 					sensors={ sensors }
 					collisionDetection={ closestCenter }
-					onDragEnd={ handleDragEnd }
+					{ ...drag }
 				>
 					<SortableContext
 						items={ sortableIds }
@@ -775,6 +857,18 @@ export default function EditOptionsPopover( {
 							] ) }
 						</div>
 					</SortableContext>
+					<PopoverDragOverlay dropAnimation={ dropAnimation }>
+						{ draggedOption ? (
+							<OptionRowCopy
+								option={ draggedOption }
+								isPickable={ isPickMode }
+								isSelected={ selectedValues.has(
+									draggedOption.value
+								) }
+								isCompact={ isCompact }
+							/>
+						) : null }
+					</PopoverDragOverlay>
 				</DndContext>
 			) }
 			{ canCreate ? (
