@@ -19,7 +19,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { copy, pencil, plus, trash } from '@wordpress/icons';
+import { addCard, copy, pencil, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
@@ -240,6 +240,41 @@ export default function TemplatesList( {
 								{ __( 'Default', 'cortext' ) }
 							</span>
 						) : null }
+						{ /* Like Open in a collection's table: at the end of
+						the name, with its row. Use comes last, so it lines
+						up on the blank document too. */ }
+						<span className="cortext-templates-list__row-actions">
+							{ item.isBlank ? null : (
+								<Button
+									className="cortext-title-cell__open"
+									icon={ pencil }
+									label={ sprintf(
+										/* translators: %s: template title. */
+										__( 'Edit “%s”', 'cortext' ),
+										templateTitle( item )
+									) }
+									size="small"
+									variant="tertiary"
+									onClick={ () => onEdit( item.id ) }
+								>
+									{ __( 'Edit', 'cortext' ) }
+								</Button>
+							) }
+							<Button
+								className="cortext-title-cell__open"
+								icon={ addCard }
+								label={ sprintf(
+									/* translators: %s: template title. */
+									__( 'Use “%s”', 'cortext' ),
+									templateTitle( item )
+								) }
+								size="small"
+								variant="tertiary"
+								onClick={ () => createFromItem( item ) }
+							>
+								{ __( 'Use', 'cortext' ) }
+							</Button>
+						</span>
 					</span>
 				),
 			},
@@ -263,7 +298,7 @@ export default function TemplatesList( {
 				render: ( { item } ) => editedAgo( item ),
 			},
 		],
-		[ fieldLabels, onEdit ]
+		[ createFromItem, fieldLabels, onEdit ]
 	);
 
 	const actions = useMemo( () => {
@@ -279,21 +314,6 @@ export default function TemplatesList( {
 			}
 		};
 		return [
-			{
-				id: 'use',
-				// Worded like the New menus' “Create from …” items.
-				label: ( [ item ] ) =>
-					item.isBlank
-						? __( 'Create blank document', 'cortext' )
-						: sprintf(
-								/* translators: %s: template title. */
-								__( 'Create from “%s”', 'cortext' ),
-								templateTitle( item )
-						  ),
-				icon: plus,
-				isPrimary: true,
-				callback: ( [ item ] ) => createFromItem( item ),
-			},
 			{
 				id: 'edit',
 				label: __( 'Edit', 'cortext' ),
@@ -361,7 +381,7 @@ export default function TemplatesList( {
 				),
 			},
 		];
-	}, [ defaultTemplate, onEdit, createFromItem ] );
+	}, [ defaultTemplate, onEdit ] );
 
 	// The rows go in menu order, so the list has no sorting; the blank
 	// document closes the last page.

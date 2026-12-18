@@ -505,11 +505,13 @@ test.describe( 'Templates', () => {
 					`templates/${ fixture.templateId }/instantiate`
 				)
 			);
-			await manager
-				.getByRole( 'row', { name: new RegExp( templateTitle ) } )
-				.getByRole( 'button', {
-					name: `Create from “${ templateTitle }”`,
-				} )
+			// Use shows with its row, under the pointer.
+			const templateRow = manager.getByRole( 'row', {
+				name: new RegExp( templateTitle ),
+			} );
+			await templateRow.hover();
+			await templateRow
+				.getByRole( 'button', { name: `Use “${ templateTitle }”` } )
 				.click();
 			fixture.rowIds.push(
 				( await ( await instantiated ).json() ).document.id

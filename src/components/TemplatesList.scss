@@ -9,9 +9,32 @@
 }
 
 .cortext-templates-list__name {
-	display: inline-flex;
+	display: flex;
 	align-items: center;
 	gap: 8px;
+	width: 100%;
+}
+
+// Use and Edit look like Open in a collection's table and, like it, show
+// with their row: under the pointer, with keyboard focus, and always on
+// touch screens.
+.cortext-templates-list__row-actions {
+	display: inline-flex;
+	gap: 4px;
+	margin-inline-start: auto;
+}
+
+.cortext-templates-list .dataviews-view-table tbody tr:is(:hover, :focus-within) .cortext-title-cell__open.components-button {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+@media (hover: none) {
+
+	.cortext-templates-list .cortext-title-cell__open.components-button {
+		opacity: 1;
+		pointer-events: auto;
+	}
 }
 
 .cortext-templates-list__default {
@@ -30,6 +53,14 @@
 	--cortext-row-drag-content-gap: 6px;
 	--cortext-row-drag-content-offset: calc(var(--cortext-row-drag-handle-size) + var(--cortext-row-drag-content-gap));
 
+	// DataViews lets the name's wrappers shrink to the text, so Use and Edit
+	// would follow it. Fill the cell, as a collection's table does, to keep
+	// them at its end.
+	.dataviews-view-table tbody .dataviews-view-table__primary-column-content,
+	.dataviews-view-table tbody .dataviews-title-field {
+		width: 100%;
+	}
+
 	// The blank document has no handle but lines up with the templates.
 	.dataviews-view-table tbody > tr > td.cortext-row-reorder-cell,
 	.dataviews-view-table tbody > tr:not(.cortext-row-reorder-target) > td:first-child {
@@ -37,21 +68,3 @@
 	}
 }
 
-// Creating from a template is what the list is for, so it shows on every
-// row, not only the hovered one. A long name is cut short; the full name is
-// right beside it.
-.cortext-templates-list .dataviews-view-table .dataviews-item-actions .components-button:not(.dataviews-all-actions-button) {
-	display: block;
-	max-width: 18em;
-	overflow: hidden;
-	opacity: 1;
-	line-height: 32px;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-// A row without a menu, like the blank document's, keeps its button in line
-// with the others.
-.cortext-templates-list .dataviews-view-table .dataviews-item-actions:not(:has(.dataviews-all-actions-button)) {
-	padding-inline-end: 32px;
-}

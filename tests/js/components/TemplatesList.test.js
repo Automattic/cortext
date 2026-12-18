@@ -36,7 +36,12 @@ jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
 	Button: ( { children, label, onClick, disabled } ) => (
-		<button type="button" onClick={ onClick } disabled={ disabled }>
+		<button
+			type="button"
+			aria-label={ label }
+			onClick={ onClick }
+			disabled={ disabled }
+		>
 			{ children ?? label }
 		</button>
 	),
@@ -226,24 +231,32 @@ describe( 'TemplatesList', () => {
 		const { onEdit } = renderList();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Edit “Untitled template”' } )
+		);
 		fireEvent.click( screen.getByRole( 'button', { name: 'Edit 2' } ) );
 
 		expect( onEdit ).toHaveBeenNthCalledWith( 1, 1 );
 		expect( onEdit ).toHaveBeenNthCalledWith( 2, 2 );
+		expect( onEdit ).toHaveBeenNthCalledWith( 3, 2 );
+		// The blank document has nothing to edit.
+		expect(
+			screen.queryByRole( 'button', { name: 'Edit “Blank document”' } )
+		).not.toBeInTheDocument();
 	} );
 
-	it( 'creates from a template or a blank document, in any list', async () => {
+	it( 'creates from a template or a blank document with Use', async () => {
 		const { onEdit, onUse } = renderList();
 
 		await act( async () =>
 			fireEvent.click(
-				screen.getByRole( 'button', { name: 'Create from “Brief” 1' } )
+				screen.getByRole( 'button', { name: 'Use “Brief”' } )
 			)
 		);
 		await act( async () =>
 			fireEvent.click(
 				screen.getByRole( 'button', {
-					name: 'Create blank document blank',
+					name: 'Use “Blank document”',
 				} )
 			)
 		);
@@ -358,7 +371,7 @@ describe( 'TemplatesList', () => {
 		renderList( { onUse } );
 		const create = () =>
 			fireEvent.click(
-				screen.getByRole( 'button', { name: 'Create from “Brief” 1' } )
+				screen.getByRole( 'button', { name: 'Use “Brief”' } )
 			);
 
 		create();
