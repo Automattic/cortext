@@ -7827,11 +7827,15 @@ test.describe( 'Collection view block', () => {
 				const spanRect = span.getBoundingClientRect();
 				const styles = window.getComputedStyle( span );
 				const buttonStyles = window.getComputedStyle( el );
-				const ringWidth =
-					parseFloat( buttonStyles.outlineWidth ) +
-					parseFloat( buttonStyles.outlineOffset );
-				// Any ancestor that clips overflow must leave room for the
-				// whole focus outline around the button.
+				const outlineWidth = parseFloat( buttonStyles.outlineWidth );
+				// How far the ring reaches past the button: nothing when it
+				// is drawn inside it.
+				const ringWidth = Math.max(
+					0,
+					outlineWidth + parseFloat( buttonStyles.outlineOffset )
+				);
+				// Any ancestor that clips overflow must leave room for
+				// whatever of the focus outline reaches past the button.
 				const clippedRingEdges = [];
 				for (
 					let ancestor = el.parentElement;
@@ -7858,7 +7862,7 @@ test.describe( 'Collection view block', () => {
 					}
 				}
 				return {
-					ringWidth,
+					outlineWidth,
 					clippedRingEdges,
 					buttonLeft: buttonRect.left,
 					buttonRight: buttonRect.right,
@@ -7871,7 +7875,7 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			const epsilon = 0.5;
-			expect( headerState.ringWidth ).toBeGreaterThan( 0 );
+			expect( headerState.outlineWidth ).toBeGreaterThan( 0 );
 			expect( headerState.clippedRingEdges ).toEqual( [] );
 			expect( headerState.spanOverflow ).toBe( 'hidden' );
 			expect( headerState.spanTextOverflow ).toBe( 'ellipsis' );

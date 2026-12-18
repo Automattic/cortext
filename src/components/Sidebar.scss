@@ -726,6 +726,14 @@
 		}
 	}
 
+	// The actions button comes inside a dropdown's wrapper. As a flex box
+	// the wrapper is as tall as the button, so the row centers it like the
+	// add button beside it.
+	&__row > .components-dropdown {
+		display: flex;
+		flex: 0 0 auto;
+	}
+
 	&__favorite-toggle,
 	&__menu,
 	&__add-child {

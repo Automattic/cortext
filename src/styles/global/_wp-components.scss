@@ -619,3 +619,10 @@
 		}
 	}
 }
+
+// WordPress draws a button's focus ring outside it, where the sidebar's
+// sections, a collection's view tabs and a table's column headers clip it.
+// There the ring goes inside the button, so it shows whole.
+:is(.cortext-sidebar, .cortext-collection-view-bar__tabs, .dataviews-view-table thead) .components-button:not(.is-primary):focus:not(:active) {
+	outline-offset: calc(-1 * var(--cortext-focus-width));
+}
