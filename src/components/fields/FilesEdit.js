@@ -21,6 +21,7 @@ import {
 import './FilesEdit.scss';
 
 import MediaPicker from '../MediaPicker';
+import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 import FilesPreview, {
 	FileTile,
 	fileFromAttachment,
@@ -103,6 +104,7 @@ export default function FilesEdit( {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
 	const [ current, setCurrent ] = useState( () => filesFromValue( value ) );
+	const valueId = useValueDescriptionId();
 	const currentRef = useRef( current );
 	const addButtonRef = useRef( null );
 
@@ -162,14 +164,17 @@ export default function FilesEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ current.length > 0 ? (
-					<FilesPreview files={ current } />
-				) : (
-					<span className="cortext-select-edit__placeholder">
-						{ __( 'Add files…', 'cortext' ) }
-					</span>
-				) }
+				<ValueDescription id={ valueId }>
+					{ current.length > 0 ? (
+						<FilesPreview files={ current } />
+					) : (
+						<span className="cortext-select-edit__placeholder">
+							{ __( 'Add files…', 'cortext' ) }
+						</span>
+					) }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover

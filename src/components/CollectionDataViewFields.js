@@ -8,7 +8,7 @@ import {
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
-import EditableCell from './EditableCell';
+import EditableCell, { RowMutationContext } from './EditableCell';
 import DocumentIcon from './DocumentIcon';
 import FrozenBadge from './FrozenBadge';
 import RowAction from './RowAction';
@@ -98,6 +98,35 @@ function TitleCell( { item } ) {
 	const stopPropagation = useCallback( ( event ) => {
 		event.stopPropagation();
 	}, [] );
+	const { requestNext } = useContext( RowMutationContext );
+	// Tab goes on to the row's next value, and Shift+Tab back to the title,
+	// the same way Tab moves between values.
+	const handleOpenKeyDown = useCallback(
+		( event ) => {
+			if (
+				event.key !== 'Tab' ||
+				event.ctrlKey ||
+				event.metaKey ||
+				event.altKey
+			) {
+				return;
+			}
+			if ( event.shiftKey ) {
+				const title = event.currentTarget
+					.closest( '.cortext-title-cell' )
+					?.querySelector( '.cortext-editable-cell__shell' );
+				if ( title ) {
+					event.preventDefault();
+					title.focus();
+				}
+				return;
+			}
+			if ( requestNext?.( item?.id, 'title', 1 ) ) {
+				event.preventDefault();
+			}
+		},
+		[ item?.id, requestNext ]
+	);
 
 	return (
 		<div
@@ -136,6 +165,7 @@ function TitleCell( { item } ) {
 					icon={ icon }
 					label={ __( 'Open', 'cortext' ) }
 					onClick={ openRow }
+					onKeyDown={ handleOpenKeyDown }
 					onMouseDown={ stopPropagation }
 					onPointerDown={ handleOpenPointerDown }
 				>

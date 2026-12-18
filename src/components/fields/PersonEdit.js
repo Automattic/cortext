@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import './PersonEdit.scss';
 
 import useDebouncedValue from '../../hooks/useDebouncedValue';
+import { isComposingEvent } from '../../utils/keyboard';
+import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 import { PEOPLE_PER_PAGE, searchPeople } from '../mention/peopleDirectory';
 import PersonChips, {
 	PersonChip,
@@ -36,6 +38,7 @@ export default function PersonEdit( {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
 	const [ current, setCurrent ] = useState( () => peopleFromValue( value ) );
+	const valueId = useValueDescriptionId();
 	const [ search, setSearch ] = useState( '' );
 	// `null` until the first search answers. `resultsFor` is the term the
 	// results answer, so "Add" only shows once that very term found nobody.
@@ -70,13 +73,6 @@ export default function PersonEdit( {
 			stale = true;
 		};
 	}, [ isOpen, debouncedSearch, rowId, perPage ] );
-
-	// The search box takes the focus, even when chosen people come first.
-	useEffect( () => {
-		if ( isOpen && anchor ) {
-			searchRef.current?.focus();
-		}
-	}, [ isOpen, anchor ] );
 
 	const save = ( next ) => {
 		currentRef.current = next;
@@ -142,23 +138,27 @@ export default function PersonEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ current.length > 0 ? (
-					<PersonChips people={ current } />
-				) : (
-					<span className="cortext-select-edit__placeholder">
-						{ single
-							? __( 'Add a person…', 'cortext' )
-							: __( 'Add people…', 'cortext' ) }
-					</span>
-				) }
+				<ValueDescription id={ valueId }>
+					{ current.length > 0 ? (
+						<PersonChips people={ current } />
+					) : (
+						<span className="cortext-select-edit__placeholder">
+							{ single
+								? __( 'Add a person…', 'cortext' )
+								: __( 'Add people…', 'cortext' ) }
+						</span>
+					) }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
 					anchor={ anchor }
 					placement="bottom-start"
 					onClose={ close }
-					focusOnMount={ false }
+					// The search box, even when chosen people come first.
+					focusOnMount="firstInputElement"
 				>
 					<div className="cortext-person-edit">
 						{ current.length > 0 ? (
@@ -192,6 +192,32 @@ export default function PersonEdit( {
 							placeholder={ __( 'Search people', 'cortext' ) }
 							value={ search }
 							onChange={ setSearch }
+							onKeyDown={ ( event ) => {
+								// Enter takes the first match, or adds a guest
+								// when nobody matches.
+								if (
+									event.key !== 'Enter' ||
+									isComposingEvent( event ) ||
+									! guestName
+								) {
+									return;
+								}
+								event.preventDefault();
+								// Results for an earlier search would pick
+								// the wrong person.
+								if ( resultsFor !== search ) {
+									return;
+								}
+								if ( suggestions.length > 0 ) {
+									add( suggestions[ 0 ] );
+								} else if ( canAddGuest ) {
+									add( {
+										id: 0,
+										guest: true,
+										name: guestName,
+									} );
+								}
+							} }
 						/>
 						{ suggestions.length > 0 ? (
 							<ul

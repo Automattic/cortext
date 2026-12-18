@@ -1,4 +1,5 @@
-import { __ } from '@wordpress/i18n';
+import { speak } from '@wordpress/a11y';
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	Button,
 	CheckboxControl,
@@ -38,6 +39,9 @@ import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
 import PlaceEditor from './fields/PlaceEditor';
+import ValueDescription, {
+	useValueDescriptionId,
+} from './fields/ValueDescription';
 import { parseNumberPropertyValue } from './rowDetailUtils';
 import {
 	isPlaceValue,
@@ -46,6 +50,7 @@ import {
 	placeText,
 } from '../utils/place';
 import { isComposingEvent } from '../utils/keyboard';
+import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -125,6 +130,30 @@ const NESTED_DISPLAY_INTERACTIVE_SELECTOR =
 // Links inside a cell (URL, phone, relation chips) handle their own clicks
 // and Enter, so they navigate instead of opening the editor.
 export const NESTED_LINK_SELECTOR = 'a[href]';
+// Everything a cell renders in a collection, editable or not.
+export const CELL_SELECTOR = '.cortext-editable-cell, .cortext-cell-checkbox';
+
+// Whether focus went nowhere when an editor closed: to a document's body,
+// or to the cell itself. A click on something that takes focus keeps it
+// there; a click on empty space counts as focus going nowhere.
+function isFocusLostFrom( cell ) {
+	const doc = cell.ownerDocument;
+	const active = doc.activeElement;
+	if ( active && active !== doc.body && ! cell.contains( active ) ) {
+		return false;
+	}
+	// In the editor canvas, popovers render in the parent document.
+	const frame = doc.defaultView?.frameElement;
+	if ( ! frame ) {
+		return true;
+	}
+	const parentActive = frame.ownerDocument.activeElement;
+	return (
+		! parentActive ||
+		parentActive === frame.ownerDocument.body ||
+		parentActive === frame
+	);
+}
 
 // Clamp decimals to a sane range; Intl.NumberFormat throws above 100.
 function clampDecimals( decimals ) {
@@ -596,9 +625,9 @@ export function formatDisplay( value, type, options = {} ) {
 // cleanly. JSX content (chips, links, icons) carries its own truncation/wrap
 // rules and renders directly: `white-space: nowrap` above `flex-wrap: wrap`
 // chips made multiselect cells overflow into adjacent columns.
-function CellContent( { children } ) {
+function CellContent( { children, id } ) {
 	return (
-		<span className="cortext-editable-cell__content">
+		<span id={ id } className="cortext-editable-cell__content">
 			{ typeof children === 'string' ? (
 				<span className="cortext-editable-cell__display">
 					{ children }
@@ -619,7 +648,15 @@ function isNestedLink( event ) {
 	);
 }
 
-function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
+function CellShell( {
+	children,
+	onActivate,
+	onTab,
+	ariaLabel,
+	className,
+	disabled,
+} ) {
+	const valueId = useValueDescriptionId();
 	const activateFromNestedInteractive = ( event ) => {
 		if ( disabled || isNestedLink( event ) ) {
 			return;
@@ -668,13 +705,26 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 							if ( event.key === 'Enter' || event.key === ' ' ) {
 								event.preventDefault();
 								onActivate();
+							} else if (
+								event.key === 'Tab' &&
+								! event.ctrlKey &&
+								! event.metaKey &&
+								! event.altKey &&
+								// At the table's edge there is no next value,
+								// so Tab moves on as usual.
+								onTab?.( event.shiftKey ? -1 : 1 )
+							) {
+								event.preventDefault();
 							}
 					  }
 			}
 			aria-label={ ariaLabel }
+			aria-describedby={
+				! disabled && children !== '' ? valueId : undefined
+			}
 			aria-hidden={ disabled }
 		>
-			<CellContent>{ children }</CellContent>
+			<CellContent id={ valueId }>{ children }</CellContent>
 			{ ! disabled && (
 				<Icon
 					className="cortext-editable-cell__edit-indicator"
@@ -765,6 +815,9 @@ function TextLikeEditor( {
 		}
 	};
 
+	// The editor's Tab handler opens the next cell.
+	const tabProps = onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {};
+
 	if ( type === 'number' ) {
 		if ( compact ) {
 			return (
@@ -777,6 +830,7 @@ function TextLikeEditor( {
 					onChange={ ( event ) => setLocal( event.target.value ) }
 					onBlur={ commit }
 					onKeyDown={ handleKeyDown }
+					{ ...tabProps }
 					aria-label={ label }
 				/>
 			);
@@ -793,6 +847,7 @@ function TextLikeEditor( {
 				onChange={ ( next ) => setLocal( next ?? '' ) }
 				onBlur={ commit }
 				onKeyDown={ handleKeyDown }
+				{ ...tabProps }
 				spinControls="none"
 				label={ label }
 				hideLabelFromVision
@@ -809,6 +864,7 @@ function TextLikeEditor( {
 				onChange={ ( event ) => setLocal( event.target.value ) }
 				onBlur={ commit }
 				onKeyDown={ handleKeyDown }
+				{ ...tabProps }
 				type={ inputTypeFor( type ) }
 				aria-label={ label }
 			/>
@@ -822,6 +878,7 @@ function TextLikeEditor( {
 			onChange={ setLocal }
 			onBlur={ commit }
 			onKeyDown={ handleKeyDown }
+			{ ...tabProps }
 			type={ inputTypeFor( type ) }
 			label={ label }
 			hideLabelFromVision
@@ -857,6 +914,7 @@ export function SelectEditor( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
+	const valueId = useValueDescriptionId();
 	const items = useMemo( () => elements ?? [], [ elements ] );
 	const labelFor = useMemo( () => {
 		const map = new Map( items.map( ( e ) => [ e.value, e.label ] ) );
@@ -900,17 +958,23 @@ export function SelectEditor( {
 				className={ triggerClassName }
 				onClick={ () => setIsOpen( true ) }
 				onKeyDown={ handleTriggerKeyDown }
+				{ ...( onTab ? { [ HANDLES_TAB_ATTRIBUTE ]: '' } : {} ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ triggerContent }
+				<ValueDescription id={ valueId }>
+					{ triggerContent }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
 					anchor={ anchor }
 					placement="bottom-start"
 					onClose={ close }
-					focusOnMount="firstElement"
+					// The search field, not the current value's remove button,
+					// so Enter can't clear the value by accident.
+					focusOnMount="firstInputElement"
 				>
 					<EditOptionsPopover
 						recordId={ recordId }
@@ -946,10 +1010,14 @@ export function DateEditor( {
 	contentClassName = 'cortext-editable-cell__date',
 	closeOnCommit = true,
 } ) {
+	const valueId = useValueDescriptionId();
 	return (
 		<Dropdown
 			defaultOpen={ defaultOpen }
 			onToggle={ ( willOpen ) => ! willOpen && onCancel?.() }
+			// The calendar focuses the chosen day itself. "firstElement"
+			// would move focus to the end date toggle right after.
+			focusOnMount
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
 					variant="tertiary"
@@ -957,10 +1025,13 @@ export function DateEditor( {
 					onClick={ onToggle }
 					aria-expanded={ isOpen }
 					aria-label={ label }
+					aria-describedby={ valueId }
 				>
-					{ value
-						? formatDisplay( value, type, { format } )
-						: emptyLabel }
+					<ValueDescription id={ valueId }>
+						{ value
+							? formatDisplay( value, type, { format } )
+							: emptyLabel }
+					</ValueDescription>
 				</Button>
 			) }
 			renderContent={ ( { onClose } ) => (
@@ -1053,6 +1124,13 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek;
 	const locale = siteLocale();
 	const is12Hour = format?.hour12 ?? true;
+	// Opening the picker focuses the chosen day, or today. Turning the end
+	// date on or off later swaps the calendar but leaves focus on the
+	// toggle.
+	const isOpeningRef = useRef( true );
+	useEffect( () => {
+		isOpeningRef.current = false;
+	}, [] );
 
 	const commit = ( from, to, keepOpen = true ) =>
 		onCommit(
@@ -1153,6 +1231,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 						weekStartsOn={ weekStartsOn }
 						locale={ locale }
 						aria-label={ label }
+						autoFocus={ isOpeningRef.current } // eslint-disable-line jsx-a11y/no-autofocus
 					/>
 				) : (
 					<Calendar
@@ -1163,6 +1242,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 						weekStartsOn={ weekStartsOn }
 						locale={ locale }
 						aria-label={ label }
+						autoFocus={ isOpeningRef.current } // eslint-disable-line jsx-a11y/no-autofocus
 					/>
 				) }
 			</div>
@@ -1288,10 +1368,10 @@ export default function EditableCell( {
 	} );
 	const isListLayout = layoutType === 'list';
 
-	// Open this cell when the parent targets it via editRequest (new-row
-	// title auto-open, Tab navigation, etc.), then clear the request so
-	// subsequent renders don't reopen. Checkbox has no edit/display state
-	// distinction; "opening" it just means focusing the underlying input.
+	// Open this cell when the parent targets it via editRequest (a new row's
+	// title), or only focus it (Tab from the cell before), then clear the
+	// request so later renders don't repeat it. A checkbox has no editor, so
+	// either way it just takes focus.
 	useEffect( () => {
 		const targeted =
 			rowId &&
@@ -1309,6 +1389,20 @@ export default function EditableCell( {
 			);
 			input?.focus();
 			clearEditRequest?.();
+		} else if ( editRequest.focusOnly ) {
+			// Coming back with Shift+Tab, the title's Open button comes first.
+			const open =
+				editRequest.direction < 0 &&
+				cellRef.current
+					?.closest( '.cortext-title-cell' )
+					?.querySelector( '.cortext-title-cell__open' );
+			(
+				open ||
+				cellRef.current?.querySelector(
+					'.cortext-editable-cell__shell'
+				)
+			)?.focus();
+			clearEditRequest?.();
 		} else if ( ! isEditing ) {
 			setError( null );
 			setIsEditing( true );
@@ -1325,6 +1419,36 @@ export default function EditableCell( {
 		fieldType,
 		clearEditRequest,
 	] );
+
+	// Tells screen readers when editing starts, and puts focus back on the
+	// cell when its editor closes and focus went nowhere, so the keyboard
+	// carries on from the cell.
+	const wasEditingRef = useRef( false );
+	useEffect( () => {
+		if ( isEditing ) {
+			wasEditingRef.current = true;
+			speak(
+				/* translators: %s: property name, like "Status". */
+				sprintf( __( 'Editing %s.', 'cortext' ), label )
+			);
+			return;
+		}
+		if ( ! wasEditingRef.current ) {
+			return;
+		}
+		wasEditingRef.current = false;
+		const cell = cellRef.current;
+		const shell = cell?.querySelector( '.cortext-editable-cell__shell' );
+		if ( shell && isFocusLostFrom( cell ) ) {
+			// Focus that left for a popover is in the parent document, and
+			// keys follow the focused window.
+			const view = shell.ownerDocument.defaultView;
+			if ( view?.frameElement ) {
+				view.focus();
+			}
+			shell.focus( { preventScroll: true } );
+		}
+	}, [ isEditing, label ] );
 
 	const canEdit = canEditCells && saveRowField;
 
@@ -1369,6 +1493,11 @@ export default function EditableCell( {
 		setError( null );
 	};
 
+	const cancelEditor = () => {
+		closeEditor();
+		speak( __( 'Edit cancelled.', 'cortext' ) );
+	};
+
 	// Saves without closing the editor and shows a failure in the cell.
 	// Editors that save on each pick (multiselect, relation) call this
 	// directly: `value` lags behind their picks while saves are in flight,
@@ -1382,6 +1511,8 @@ export default function EditableCell( {
 		try {
 			await saveRowField( rowId, fieldId, next );
 			setError( null );
+			/* translators: %s: property name, like "Status". */
+			speak( sprintf( __( '%s saved.', 'cortext' ), label ) );
 			return true;
 		} catch ( err ) {
 			if ( session === editorSessionRef.current ) {
@@ -1421,10 +1552,13 @@ export default function EditableCell( {
 	// Checkbox: direct toggle, no click-to-edit step. The ref + onKeyDown
 	// on the wrapper give Tab navigation a place to focus into and out of.
 	if ( fieldType === 'checkbox' ) {
+		// At the table's edge there is no next cell, so Tab moves on as usual.
 		const handleCheckboxKeyDown = ( event ) => {
-			if ( event.key === 'Tab' && requestNext ) {
+			if (
+				event.key === 'Tab' &&
+				requestNext?.( rowId, fieldId, event.shiftKey ? -1 : 1 )
+			) {
 				event.preventDefault();
-				requestNext( rowId, fieldId, event.shiftKey ? -1 : 1 );
 			}
 		};
 		return (
@@ -1490,9 +1624,7 @@ export default function EditableCell( {
 				<FilesEdit
 					rowId={ rowId }
 					value={ value }
-					onSave={ ( nextIds ) =>
-						saveRowField?.( rowId, fieldId, nextIds )
-					}
+					onSave={ save }
 					onCancel={ closeEditor }
 					label={ label }
 				/>
@@ -1503,9 +1635,7 @@ export default function EditableCell( {
 					rowId={ rowId }
 					value={ value }
 					single={ format?.person_single === true }
-					onSave={ ( nextIds ) =>
-						saveRowField?.( rowId, fieldId, nextIds )
-					}
+					onSave={ save }
 					onCancel={ closeEditor }
 					label={ label }
 				/>
@@ -1563,7 +1693,7 @@ export default function EditableCell( {
 					value={ value ?? '' }
 					type={ fieldType === 'title' ? 'text' : fieldType }
 					onCommit={ commit }
-					onCancel={ closeEditor }
+					onCancel={ cancelEditor }
 					onError={ setError }
 					onTab={ ( direction ) =>
 						requestNext?.( rowId, fieldId, direction )
@@ -1596,6 +1726,15 @@ export default function EditableCell( {
 				className={ shellClassName }
 				disabled={ isEditing }
 				onActivate={ openEditor }
+				onTab={ ( direction ) =>
+					// The title's Open button comes next in its cell.
+					direction === 1 &&
+					cellRef.current
+						?.closest( '.cortext-title-cell' )
+						?.querySelector( '.cortext-title-cell__open' )
+						? false
+						: requestNext?.( rowId, fieldId, direction )
+				}
 			>
 				{ display }
 			</CellShell>
