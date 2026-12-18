@@ -567,6 +567,56 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertSame( 'See Launch plan by Frank Herbert.', Documents::build_excerpt( get_post( $row_id ) ) );
 		// A template's properties are placeholders: they keep their names.
 		$this->assertSame( 'See Launch plan by Author.', Documents::build_excerpt( get_post( $template_id ) ) );
+
+		// The HTML excerpt keeps the tokens, so a list can draw them as chips.
+		$html = Documents::build_excerpt_html( get_post( $template_id ) );
+		$this->assertStringContainsString( '>Launch plan</span>', $html );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $target_id . '"', $html );
+		$this->assertStringNotContainsString( '<a', $html );
+		$this->assertStringContainsString( 'data-crtxt-property="' . $field_id . '"', $html );
+		$this->assertSame( 'See Launch plan by Author.', wp_strip_all_tags( $html ) );
+	}
+
+	public function test_html_excerpt_keeps_only_tokens_and_trims_by_words(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$target_id = $this->create_page( array( 'post_title' => 'Launch plan' ) );
+		$page_id   = $this->create_page(
+			array(
+				'post_content' => sprintf(
+					"<!-- wp:paragraph -->\n<p><strong>Bold</strong> <script>alert(1)</script><em>words</em> <a data-crtxt-mention=\"%d\" class=\"cortext-mention\">x</a> %s</p>\n<!-- /wp:paragraph -->",
+					$target_id,
+					implode( ' ', array_fill( 0, 40, 'more' ) )
+				),
+			)
+		);
+
+		$html = Documents::build_excerpt_html( get_post( $page_id ) );
+
+		$this->assertStringNotContainsString( '<strong', $html );
+		$this->assertStringNotContainsString( '<em', $html );
+		$this->assertStringNotContainsString( '<script', $html );
+		$this->assertStringContainsString( '>Launch plan</span>', $html );
+		$this->assertStringEndsWith( '…', $html );
+		// 30 words: Bold, words, the mention's two and 26 of the rest.
+		$this->assertSame( 30, str_word_count( wp_strip_all_tags( rtrim( $html, '…' ) ) ) );
+	}
+
+	public function test_html_excerpt_closes_a_token_it_cuts(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$target_id = $this->create_page( array( 'post_title' => implode( ' ', array_fill( 0, 40, 'long' ) ) ) );
+		$page_id   = $this->create_page(
+			array(
+				'post_content' => sprintf(
+					"<!-- wp:paragraph -->\n<p><a data-crtxt-mention=\"%d\" class=\"cortext-mention\">x</a></p>\n<!-- /wp:paragraph -->",
+					$target_id
+				),
+			)
+		);
+
+		$html = Documents::build_excerpt_html( get_post( $page_id ) );
+
+		$this->assertStringEndsWith( '</span>…', $html );
+		$this->assertSame( 30, substr_count( wp_strip_all_tags( $html ), 'long' ) );
 	}
 
 	public function test_list_returns_pages_and_rows_mixed(): void {

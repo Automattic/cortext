@@ -1257,9 +1257,27 @@ final class Documents {
 	}
 
 	/**
-	 * Builds a short, plain-text excerpt for search results and template
-	 * lists. Prefers the explicit `post_excerpt` when set; falls back to a
-	 * trimmed version of `post_content` with blocks stripped.
+	 * How many words an excerpt keeps.
+	 */
+	private const EXCERPT_WORDS = 30;
+
+	/**
+	 * The markup an excerpt keeps: the spans of its inline tokens (mentions
+	 * of documents and people, property references and the chips inside
+	 * their values). Everything else reads as plain text.
+	 */
+	private const EXCERPT_TAGS = array(
+		'span' => array(
+			'class'  => true,
+			'style'  => true,
+			'data-*' => true,
+		),
+	);
+
+	/**
+	 * Builds a short, plain-text excerpt for search results. Prefers the
+	 * explicit `post_excerpt` when set; falls back to a trimmed version of
+	 * `post_content` with blocks stripped.
 	 *
 	 * @param WP_Post $post Document or template post to summarise.
 	 */
@@ -1269,25 +1287,79 @@ final class Documents {
 			return wp_strip_all_tags( $explicit );
 		}
 
+		$text = wp_strip_all_tags( self::excerpt_source( $post ) );
+		$text = trim( (string) preg_replace( '/\s+/', ' ', $text ) );
+
+		return wp_trim_words( $text, self::EXCERPT_WORDS, '…' );
+	}
+
+	/**
+	 * The same excerpt with its inline tokens kept, so a list can draw them
+	 * as chips, the way the editor does. Safe to print as HTML. Links become
+	 * spans: an excerpt is for reading, and chips are styled by class.
+	 *
+	 * @param WP_Post $post Document or template post to summarise.
+	 */
+	public static function build_excerpt_html( WP_Post $post ): string {
+		$explicit = trim( (string) $post->post_excerpt );
+		if ( '' !== $explicit ) {
+			return esc_html( wp_strip_all_tags( $explicit ) );
+		}
+
+		$html = (string) preg_replace( array( '#<a\b#i', '#</a>#i' ), array( '<span', '</span>' ), self::excerpt_source( $post ) );
+		$html = wp_kses( $html, self::EXCERPT_TAGS );
+		$html = trim( (string) preg_replace( '/\s+/', ' ', $html ) );
+
+		return self::trim_html_words( $html, self::EXCERPT_WORDS );
+	}
+
+	/**
+	 * A post's content with its blocks stripped and its inline tokens as they
+	 * read now: mentions with their documents' and people's current names
+	 * and, in a document, properties with its current values. A template's
+	 * properties are placeholders and keep their names.
+	 *
+	 * @param WP_Post $post Document or template post.
+	 */
+	private static function excerpt_source( WP_Post $post ): string {
 		$content = (string) $post->post_content;
 		if ( '' === trim( $content ) ) {
 			return '';
 		}
 
-		$rendered = excerpt_remove_blocks( $content );
-		// Inline tokens read as they do now: mentions with their documents'
-		// and people's current names and, in a document, properties with its
-		// current values. A template's properties are placeholders and keep
-		// their names.
-		$rendered = ( new MentionRenderer() )->refresh_mentions( $rendered );
+		$rendered = ( new MentionRenderer() )->refresh_mentions( excerpt_remove_blocks( $content ) );
 		if ( Document::POST_TYPE === $post->post_type ) {
 			$rendered = ( new PropertyRenderer() )->with_row_snapshots( $rendered, $post->ID );
 		}
-		$rendered = wp_strip_all_tags( $rendered );
-		$rendered = preg_replace( '/\s+/', ' ', $rendered ?? '' );
-		$rendered = trim( (string) $rendered );
+		return $rendered;
+	}
 
-		return wp_trim_words( $rendered, 30, '…' );
+	/**
+	 * Keeps the first words of `$html`, counting only its text, and closes
+	 * the tags a cut leaves open, like `wp_trim_words()` for markup.
+	 *
+	 * @param string $html  Markup with whitespace already collapsed.
+	 * @param int    $limit Words to keep.
+	 */
+	private static function trim_html_words( string $html, int $limit ): string {
+		$kept  = '';
+		$words = 0;
+		foreach ( preg_split( '/(<[^>]*>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY ) as $part ) {
+			if ( str_starts_with( $part, '<' ) ) {
+				$kept .= $part;
+				continue;
+			}
+			foreach ( preg_split( '/(\s+)/', $part, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY ) as $piece ) {
+				if ( '' !== trim( $piece ) ) {
+					if ( $words === $limit ) {
+						return force_balance_tags( rtrim( $kept ) ) . '…';
+					}
+					++$words;
+				}
+				$kept .= $piece;
+			}
+		}
+		return $kept;
 	}
 
 	/**

@@ -165,7 +165,8 @@ const templates = [
 	{
 		id: 1,
 		title: 'Brief',
-		excerpt: 'Goals Audience Timeline',
+		excerpt:
+			'Goals for <span class="cortext-mention" data-crtxt-mention="9">Launch plan</span>',
 		field_values: {
 			'field-9': 'Modernist',
 			'field-10': '',
@@ -232,8 +233,12 @@ describe( 'TemplatesList', () => {
 		renderList();
 
 		expect( screen.getByTestId( 'row-1' ) ).toHaveTextContent(
-			'Goals Audience Timeline'
+			'Goals for Launch plan'
 		);
+		// Its tokens come as chips, as in the editor.
+		expect(
+			screen.getByTestId( 'row-1' ).querySelector( '.cortext-mention' )
+		).toHaveTextContent( 'Launch plan' );
 		expect(
 			screen
 				.getByTestId( 'row-2' )

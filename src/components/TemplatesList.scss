@@ -45,6 +45,9 @@
 	font-size: 12px;
 	font-weight: 400;
 	white-space: normal;
+	// Its tokens and links are for reading here; the name opens the
+	// template.
+	pointer-events: none;
 }
 
 // Room for the drag handle before each template's name, as in a

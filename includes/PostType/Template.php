@@ -55,9 +55,9 @@ final class Template {
 			self::POST_TYPE,
 			self::EXCERPT_REST_FIELD,
 			array(
-				'get_callback' => static fn( array $record ): string => Documents::build_excerpt( get_post( (int) $record['id'] ) ),
+				'get_callback' => static fn( array $record ): string => Documents::build_excerpt_html( get_post( (int) $record['id'] ) ),
 				'schema'       => array(
-					'description' => __( 'How the template starts, in plain text.', 'cortext' ),
+					'description' => __( 'How the template starts: its text, with its inline tokens as HTML.', 'cortext' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,

@@ -12,6 +12,7 @@ import {
 import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { humanTimeDiff } from '@wordpress/date';
 import {
+	RawHTML,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -22,6 +23,8 @@ import { __, sprintf } from '@wordpress/i18n';
 import { addCard, copy, pencil, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
+// The start's inline tokens are drawn as the editor draws them.
+import './mention/mention.scss';
 
 import Badge from './Badge';
 import DataViewRowReorder from './DataViewRowReorder';
@@ -250,7 +253,10 @@ export default function TemplatesList( {
 							</span>
 							{ item.excerpt ? (
 								<span className="cortext-templates-list__excerpt">
-									{ item.excerpt }
+									{ /* Markup the server cleaned, keeping
+									only the inline tokens and links. One
+									wrapper, so they stay in the line. */ }
+									<RawHTML>{ item.excerpt }</RawHTML>
 								</span>
 							) : null }
 						</span>
