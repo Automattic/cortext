@@ -195,7 +195,9 @@ final class MentionRenderer {
 			);
 		}
 
-		$title = get_the_title( $post );
+		// The title as the editor shows it: `get_the_title()` would prefix a
+		// private document with "Private:".
+		$title = (string) $post->post_title;
 		if ( '' === trim( $title ) ) {
 			$title = __( '(untitled)', 'cortext' );
 		}

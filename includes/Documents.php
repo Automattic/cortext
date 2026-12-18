@@ -26,6 +26,8 @@ use Cortext\Documents\DocumentDuplicator;
 use Cortext\Documents\MembershipReconciler;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Frontend\MentionRenderer;
+use Cortext\Frontend\PropertyRenderer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
@@ -1273,6 +1275,14 @@ final class Documents {
 		}
 
 		$rendered = excerpt_remove_blocks( $content );
+		// Inline tokens read as they do now: mentions with their documents'
+		// and people's current names and, in a document, properties with its
+		// current values. A template's properties are placeholders and keep
+		// their names.
+		$rendered = ( new MentionRenderer() )->refresh_mentions( $rendered );
+		if ( Document::POST_TYPE === $post->post_type ) {
+			$rendered = ( new PropertyRenderer() )->with_row_snapshots( $rendered, $post->ID );
+		}
 		$rendered = wp_strip_all_tags( $rendered );
 		$rendered = preg_replace( '/\s+/', ' ', $rendered ?? '' );
 		$rendered = trim( (string) $rendered );

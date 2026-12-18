@@ -15,6 +15,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -525,6 +526,47 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertStringContainsString( 'quick brown fox', $document['excerpt'] );
 		$this->assertStringNotContainsString( '<p>', $document['excerpt'] );
 		$this->assertStringNotContainsString( 'wp:paragraph', $document['excerpt'] );
+	}
+
+	public function test_excerpt_reads_inline_tokens_as_they_are_now(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$target_id     = $this->create_page( array( 'post_title' => 'Launch plan' ) );
+		$collection_id = $this->create_page( array( 'post_title' => 'Books' ) );
+		$field_id      = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Author',
+				'meta_input'  => array( 'type' => 'text' ),
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+		// Saved while the page was "Old plan" and the row had no author.
+		$tokens = sprintf(
+			"<!-- wp:paragraph -->\n<p>See <a data-crtxt-mention=\"%d\" class=\"cortext-mention\">Old plan</a> by <span class=\"cortext-property\" data-crtxt-property=\"%d\" data-crtxt-empty=\"true\">Author</span>.</p>\n<!-- /wp:paragraph -->",
+			$target_id,
+			$field_id
+		);
+		$row_id = $this->create_page(
+			array(
+				'post_title'   => 'Dune',
+				'post_content' => $tokens,
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		update_post_meta( $row_id, "field-{$field_id}", 'Frank Herbert' );
+		$template_id = (int) wp_insert_post(
+			array(
+				'post_type'    => TemplatePostType::POST_TYPE,
+				'post_status'  => 'private',
+				'post_title'   => 'Review',
+				'post_content' => $tokens,
+			)
+		);
+
+		$this->assertSame( 'See Launch plan by Frank Herbert.', Documents::build_excerpt( get_post( $row_id ) ) );
+		// A template's properties are placeholders: they keep their names.
+		$this->assertSame( 'See Launch plan by Author.', Documents::build_excerpt( get_post( $template_id ) ) );
 	}
 
 	public function test_list_returns_pages_and_rows_mixed(): void {
