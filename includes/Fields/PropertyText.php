@@ -140,14 +140,19 @@ final class PropertyText {
 
 	/**
 	 * A property's current name: its field's title, or a system property's
-	 * name.
+	 * name. Empty when the key isn't a property, so another post's title
+	 * never shows as one.
 	 *
 	 * @param string $key Field post ID, or one of `SYSTEM_KEYS`.
 	 */
 	public static function name_for( string $key ): string {
-		return in_array( $key, self::SYSTEM_KEYS, true )
-			? self::system_label( $key )
-			: (string) get_post_field( 'post_title', (int) $key );
+		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
+			return self::system_label( $key );
+		}
+		$field_id = (int) $key;
+		return $field_id > 0 && Field::POST_TYPE === get_post_type( $field_id )
+			? (string) get_post_field( 'post_title', $field_id )
+			: '';
 	}
 
 	/**

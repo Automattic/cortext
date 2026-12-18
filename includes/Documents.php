@@ -526,7 +526,7 @@ final class Documents {
 		);
 
 		if ( ! empty( $opts['include_excerpt'] ) ) {
-			$document['excerpt'] = self::build_excerpt( $post );
+			$document['excerpt'] = $this->build_excerpt( $post );
 		}
 
 		if ( ! empty( $opts['include_tables'] ) ) {
@@ -1286,7 +1286,7 @@ final class Documents {
 	 *
 	 * @param WP_Post $post Document post to summarise.
 	 */
-	public static function build_excerpt( WP_Post $post ): string {
+	private function build_excerpt( WP_Post $post ): string {
 		$explicit = trim( (string) $post->post_excerpt );
 		if ( '' !== $explicit ) {
 			return wp_strip_all_tags( $explicit );

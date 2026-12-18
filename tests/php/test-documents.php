@@ -558,6 +558,23 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertStringNotContainsString( 'href', $html );
 	}
 
+	public function test_template_excerpt_names_only_real_properties(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$secret_id   = $this->create_page( array( 'post_title' => 'Secret plan' ) );
+		$template_id = $this->create_template(
+			sprintf(
+				'<p><span class="cortext-property" data-crtxt-property="%d" data-crtxt-empty="true">Saved</span> <span class="cortext-property" data-crtxt-property="nope" data-crtxt-empty="true">Other</span></p>',
+				$secret_id
+			)
+		);
+
+		$html = Documents::build_template_excerpt( get_post( $template_id ) );
+
+		// A key that isn't a property keeps what was saved, never another
+		// post's title.
+		$this->assertSame( 'Saved Other', wp_strip_all_tags( $html ) );
+	}
+
 	public function test_template_excerpt_keeps_only_spans_and_trims_by_words(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$target_id   = $this->create_page( array( 'post_title' => 'Launch plan' ) );
