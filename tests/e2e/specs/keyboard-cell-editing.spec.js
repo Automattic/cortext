@@ -215,6 +215,54 @@ test.describe( 'Editing values from the keyboard', () => {
 				.toBe( 'Final' );
 		} );
 
+		test( 'Tab saves and moves to the next value without opening it', async ( {
+			page,
+			requestUtils,
+		} ) => {
+			await cell( 'Title' ).focus();
+			await page.keyboard.press( 'Enter' );
+			const titleInput = canvas.getByRole( 'textbox', { name: 'Title' } );
+			await expect( titleInput ).toBeFocused();
+			// End doesn't move the caret on macOS, so place it directly.
+			await titleInput.evaluate( ( field ) =>
+				field.setSelectionRange(
+					field.value.length,
+					field.value.length
+				)
+			);
+			await page.keyboard.type( ' now' );
+			await page.keyboard.press( 'Tab' );
+
+			await expect( cell( 'Notes' ) ).toBeFocused();
+			await expect(
+				canvas.locator( '.cortext-editable-cell--editing' )
+			).toHaveCount( 0 );
+			await expect
+				.poll( async () => {
+					const row = await requestUtils.rest( {
+						path: `/wp/v2/crtxt_documents/${ fixture.row.id }`,
+						params: { context: 'edit' },
+					} );
+					return row.title.raw;
+				} )
+				.toBe( `${ ROW_TITLE } now` );
+
+			// From a value that isn't being edited, Tab moves on too, and
+			// the title's Open button is a stop of its own.
+			await page.keyboard.press( 'Tab' );
+			await expect( cell( 'Status' ) ).toBeFocused();
+			await page.keyboard.press( 'Shift+Tab' );
+			await page.keyboard.press( 'Shift+Tab' );
+			await expect(
+				canvas
+					.locator( '.dataviews-view-table tbody tr', {
+						hasText: ROW_TITLE,
+					} )
+					.getByRole( 'button', { name: 'Open', exact: true } )
+			).toBeFocused();
+			await expectCanvasStopUnfocused( page );
+		} );
+
 		test( 'Status: opens on the search, picks, and Escape stays on the cell', async ( {
 			page,
 			requestUtils,
@@ -321,16 +369,7 @@ test.describe( 'Editing values from the keyboard', () => {
 
 			// The row above is locked, so Shift+Tab lands on the last value of
 			// the row before it.
-			await expect(
-				page.getByRole( 'searchbox', { name: 'Search' } )
-			).toBeFocused();
-			await expect(
-				canvas
-					.locator( '.dataviews-view-table tbody tr', {
-						hasText: ROW_TITLE,
-					} )
-					.locator( '.cortext-editable-cell--editing' )
-			).toHaveCount( 1 );
+			await expect( cell( 'Project' ) ).toBeFocused();
 		} );
 
 		test( 'a locked row has no cells to tab into', async ( {

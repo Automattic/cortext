@@ -686,7 +686,8 @@ export default function CollectionDataViews( {
 		]
 	);
 
-	// Returns whether there was a cell to move to.
+	// Moves focus to the next or previous editable value. Returns whether
+	// there was one to move to.
 	const requestNext = useCallback(
 		( rowId, fieldId, direction ) => {
 			const rows = dataFilteredInRenderOrder;
@@ -724,9 +725,13 @@ export default function CollectionDataViews( {
 				return false;
 			}
 
+			// Tab moves to the next value without opening it, as in a
+			// spreadsheet; Enter, F2 or typing opens it.
 			setEditRequest( {
 				rowId: rows[ nextRow ].id,
 				fieldId: editableVisibleFields[ nextField ].id,
+				focusOnly: true,
+				direction,
 			} );
 			return true;
 		},

@@ -648,7 +648,14 @@ function isNestedLink( event ) {
 	);
 }
 
-function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
+function CellShell( {
+	children,
+	onActivate,
+	onTab,
+	ariaLabel,
+	className,
+	disabled,
+} ) {
 	const valueId = useValueDescriptionId();
 	const activateFromNestedInteractive = ( event ) => {
 		if ( disabled || isNestedLink( event ) ) {
@@ -698,6 +705,16 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 							if ( event.key === 'Enter' || event.key === ' ' ) {
 								event.preventDefault();
 								onActivate();
+							} else if (
+								event.key === 'Tab' &&
+								! event.ctrlKey &&
+								! event.metaKey &&
+								! event.altKey &&
+								// At the table's edge there is no next value,
+								// so Tab moves on as usual.
+								onTab?.( event.shiftKey ? -1 : 1 )
+							) {
+								event.preventDefault();
 							}
 					  }
 			}
@@ -1351,10 +1368,10 @@ export default function EditableCell( {
 	} );
 	const isListLayout = layoutType === 'list';
 
-	// Open this cell when the parent targets it via editRequest (new-row
-	// title auto-open, Tab navigation, etc.), then clear the request so
-	// subsequent renders don't reopen. Checkbox has no edit/display state
-	// distinction; "opening" it just means focusing the underlying input.
+	// Open this cell when the parent targets it via editRequest (a new row's
+	// title), or only focus it (Tab from the cell before), then clear the
+	// request so later renders don't repeat it. A checkbox has no editor, so
+	// either way it just takes focus.
 	useEffect( () => {
 		const targeted =
 			rowId &&
@@ -1371,6 +1388,20 @@ export default function EditableCell( {
 				'input[type="checkbox"]'
 			);
 			input?.focus();
+			clearEditRequest?.();
+		} else if ( editRequest.focusOnly ) {
+			// Coming back with Shift+Tab, the title's Open button comes first.
+			const open =
+				editRequest.direction < 0 &&
+				cellRef.current
+					?.closest( '.cortext-title-cell' )
+					?.querySelector( '.cortext-title-cell__open' );
+			(
+				open ||
+				cellRef.current?.querySelector(
+					'.cortext-editable-cell__shell'
+				)
+			)?.focus();
 			clearEditRequest?.();
 		} else if ( ! isEditing ) {
 			setError( null );
@@ -1695,6 +1726,15 @@ export default function EditableCell( {
 				className={ shellClassName }
 				disabled={ isEditing }
 				onActivate={ openEditor }
+				onTab={ ( direction ) =>
+					// The title's Open button comes next in its cell.
+					direction === 1 &&
+					cellRef.current
+						?.closest( '.cortext-title-cell' )
+						?.querySelector( '.cortext-title-cell__open' )
+						? false
+						: requestNext?.( rowId, fieldId, direction )
+				}
 			>
 				{ display }
 			</CellShell>

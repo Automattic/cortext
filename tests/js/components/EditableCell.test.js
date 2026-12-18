@@ -1392,6 +1392,59 @@ describe( 'SelectEditor', () => {
 	} );
 } );
 
+describe( 'EditableCell focus requests', () => {
+	it( 'takes focus without opening when Tab moves to it', () => {
+		const clearEditRequest = jest.fn();
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField: jest.fn().mockResolvedValue( {} ),
+					canEditCells: true,
+					editRequest: { rowId: 1, fieldId: 'name', focusOnly: true },
+					clearEditRequest,
+				} }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: 'Ada' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		expect( screen.getByRole( 'button', { name: 'Name' } ) ).toHaveFocus();
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Name' } )
+		).not.toBeInTheDocument();
+		expect( clearEditRequest ).toHaveBeenCalled();
+	} );
+
+	it( 'moves on with Tab from a value that is not being edited', () => {
+		const requestNext = jest.fn( () => true );
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField: jest.fn().mockResolvedValue( {} ),
+					canEditCells: true,
+					requestNext,
+				} }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: 'Ada' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		const shell = screen.getByRole( 'button', { name: 'Name' } );
+		expect(
+			fireEvent.keyDown( shell, { key: 'Tab', shiftKey: true } )
+		).toBe( false );
+		expect( requestNext ).toHaveBeenCalledWith( 1, 'name', -1 );
+	} );
+} );
+
 describe( 'EditableCell checkbox', () => {
 	function renderCheckbox( requestNext ) {
 		render(
