@@ -28,6 +28,7 @@ import './mention/mention.scss';
 
 import Badge from './Badge';
 import DataViewRowReorder from './DataViewRowReorder';
+import { templateReferencesCss } from '../templates/editorStyles';
 import RowAction from './RowAction';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
@@ -41,6 +42,10 @@ import {
 } from '../templates';
 
 const TABLE_LAYOUT = { density: 'compact' };
+// A template's property references read as in its editor.
+const EXCERPT_REFERENCES_CSS = templateReferencesCss(
+	'.cortext-templates-list__excerpt'
+);
 const DEFAULT_LAYOUTS = { table: { layout: TABLE_LAYOUT } };
 
 function templateTitle( template ) {
@@ -424,6 +429,7 @@ export default function TemplatesList( {
 				</div>
 			) : (
 				<div ref={ wrapperRef } className="cortext-templates-list">
+					<style>{ EXCERPT_REFERENCES_CSS }</style>
 					<DataViews
 						data={ data }
 						fields={ viewFields }
