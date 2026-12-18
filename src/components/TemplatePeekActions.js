@@ -26,10 +26,12 @@ export default function TemplatePeekActions( { template, collectionId } ) {
 		useTemplateActions( template.id, {
 			onDuplicated: useCallback(
 				( copied ) =>
+					// In the original's place, over whatever it was over.
 					openDocument( {
 						id: copied.id,
 						postType: TEMPLATE_POST_TYPE,
 						collectionId,
+						over: true,
 					} ),
 				[ collectionId, openDocument ]
 			),

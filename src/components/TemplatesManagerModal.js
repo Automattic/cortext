@@ -26,14 +26,22 @@ import {
  * @param {string}    props.kind         Template kind, page or row.
  * @param {?number}   props.collectionId Collection, for row templates.
  * @param {Function}  props.onClose      Closes the list.
- * @param {?Function} props.onUse        Creates a document from a template;
- *                                       the list offers it when set.
+ * @param {Function}  props.onUse        Creates a document from a template,
+ *                                       or a blank one for null. The list
+ *                                       stays open, saying so, if it throws.
+ * @param {boolean}   props.isPicking    Whether the list is there to pick a
+ *                                       template rather than manage them.
+ * @param {?Function} props.onReopen     Opens the list again. A collection's
+ *                                       template opened from it offers to
+ *                                       go back to it.
  */
 export default function TemplatesManagerModal( {
 	kind,
 	collectionId = null,
 	onClose,
-	onUse = null,
+	onUse,
+	isPicking = false,
+	onReopen = null,
 } ) {
 	const openTemplate = useOpenTemplate();
 	const openTemplatesList = useOpenTemplatesList();
@@ -42,15 +50,18 @@ export default function TemplatesManagerModal( {
 	const [ error, setError ] = useState( null );
 	const [ isCreating, setIsCreating ] = useState( false );
 
+	const back = onReopen
+		? { label: __( 'Templates', 'cortext' ), onBack: onReopen }
+		: null;
 	const edit = ( templateId ) => {
 		onClose();
-		openTemplate( templateId, { collectionId } );
+		openTemplate( templateId, { collectionId, back } );
 	};
 	const create = async () => {
 		setError( null );
 		setIsCreating( true );
 		try {
-			await createTemplate( { kind, collectionId } );
+			await createTemplate( { kind, collectionId, back } );
 			onClose();
 		} catch ( caught ) {
 			setError(
@@ -60,12 +71,24 @@ export default function TemplatesManagerModal( {
 			setIsCreating( false );
 		}
 	};
+	const use = async ( template ) => {
+		setError( null );
+		try {
+			await onUse( template );
+			onClose();
+		} catch ( caught ) {
+			setError(
+				caught?.message ??
+					__( "Couldn't create a document.", 'cortext' )
+			);
+		}
+	};
 
 	return (
 		<ShellStyleProvider>
 			<Modal
 				className="cortext-templates-manager"
-				title={ onUse ? titles.pick : titles.manage }
+				title={ isPicking ? titles.pick : titles.manage }
 				onRequestClose={ onClose }
 				size="large"
 				headerActions={
@@ -81,7 +104,7 @@ export default function TemplatesManagerModal( {
 							{ __( 'New template', 'cortext' ) }
 						</Button>
 						{ /* The full-screen list only edits templates. */ }
-						{ onUse ? null : (
+						{ isPicking ? null : (
 							<Button
 								icon={ ROW_DETAIL_MODE_ICONS.full }
 								size="compact"
@@ -99,14 +122,8 @@ export default function TemplatesManagerModal( {
 					kind={ kind }
 					collectionId={ collectionId }
 					onEdit={ edit }
-					onUse={
-						onUse
-							? ( template ) => {
-									onClose();
-									onUse( template );
-							  }
-							: null
-					}
+					onUse={ use }
+					isPicking={ isPicking }
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

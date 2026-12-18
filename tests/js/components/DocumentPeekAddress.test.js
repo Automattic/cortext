@@ -560,3 +560,178 @@ describe( 'the peek in the address', () => {
 		);
 	} );
 } );
+
+describe( 'a peek opened over another', () => {
+	async function openTemplateOver( extra = {} ) {
+		await act( async () => {
+			harness.actions.openDocument( {
+				id: 318,
+				postType: 'crtxt_template',
+				collectionId: 8,
+				preferredMode: 'modal',
+				over: true,
+				...extra,
+			} );
+		} );
+		await settle();
+	}
+
+	it( 'opens in its own mode and goes back to the peek under it on close', async () => {
+		const table = makeSource( 7 );
+		renderApp( '/projects-7', { tables: [ table ] } );
+		await settle();
+		await openSide( 838, { source: table } );
+
+		await openTemplateOver();
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 318,
+			mode: 'modal',
+		} );
+		expect( address() ).toBe(
+			'/projects-7?peek=side:launch-plan-838&peek=center:templates/318'
+		);
+
+		await act( async () => {
+			await harness.actions.closeDocument();
+		} );
+		await settle();
+		expect( address() ).toBe( '/projects-7?peek=side:launch-plan-838' );
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 838,
+			mode: 'side',
+			source: table,
+		} );
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'goes back to the peek under it on Back', async () => {
+		renderApp( '/projects-7' );
+		await settle();
+		await openSide();
+		await openTemplateOver();
+
+		await act( async () => {
+			router.history.back();
+		} );
+		await settle();
+
+		expect( address() ).toBe( '/projects-7?peek=side:launch-plan-838' );
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 838,
+			mode: 'side',
+		} );
+	} );
+
+	it( 'takes the place of a peek of its own kind, keeping the way back', async () => {
+		renderApp( '/projects-7' );
+		await settle();
+		await openSide();
+		const back = { label: 'Templates', onBack: jest.fn() };
+		await openTemplateOver( { back } );
+
+		await act( async () => {
+			harness.actions.openDocument( {
+				id: 319,
+				postType: 'crtxt_template',
+				collectionId: 8,
+				preferredMode: 'modal',
+				over: true,
+			} );
+		} );
+		await settle();
+
+		expect( address() ).toBe(
+			'/projects-7?peek=side:launch-plan-838&peek=center:templates/319'
+		);
+		expect( harness.state.peek.back ).toBe( back );
+	} );
+
+	it( 'opens the peek under one that is gone', async () => {
+		renderApp(
+			'/projects-7?peek=side:launch-plan-838&peek=center:templates/999'
+		);
+
+		await waitFor( () =>
+			expect( address() ).toBe( '/projects-7?peek=side:launch-plan-838' )
+		);
+		await waitFor( () =>
+			expect( harness.state.peek ).toMatchObject( { docId: 838 } )
+		);
+	} );
+
+	it( 'keeps the mode of a peek of its own kind it replaces', async () => {
+		renderApp( '/tasks-8?peek=side:templates/318' );
+		await waitFor( () => expect( harness?.state.peek ).toBeTruthy() );
+
+		await act( async () => {
+			harness.actions.openDocument( {
+				id: 319,
+				postType: 'crtxt_template',
+				collectionId: 8,
+				over: true,
+			} );
+		} );
+		await settle();
+
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 319,
+			mode: 'side',
+		} );
+		expect( address() ).toBe( '/tasks-8?peek=side:templates/319' );
+	} );
+
+	it( 'opens the peek under it from the address after a reload', async () => {
+		renderApp(
+			'/projects-7?peek=side:launch-plan-838&peek=center:templates/318'
+		);
+		await waitFor( () =>
+			expect( harness?.state.peek ).toMatchObject( { docId: 318 } )
+		);
+
+		await act( async () => {
+			await harness.actions.closeDocument();
+		} );
+		await waitFor( () =>
+			expect( harness.state.peek ).toMatchObject( {
+				docId: 838,
+				mode: 'side',
+			} )
+		);
+		expect( address() ).toBe( '/projects-7?peek=side:launch-plan-838' );
+	} );
+
+	it( 'saves, closes and goes back to the list it came from', async () => {
+		renderApp( '/projects-7' );
+		await settle();
+		await openSide();
+		const onBack = jest.fn();
+		await openTemplateOver( {
+			back: { label: 'Templates', onBack },
+		} );
+		const flush = jest
+			.fn()
+			.mockResolvedValueOnce( false )
+			.mockResolvedValue( true );
+		act( () => {
+			harness.surface.setDetailApi( {
+				flush,
+				discard: jest.fn(),
+				hasPendingEdits: () => true,
+			} );
+		} );
+
+		await act( async () => {
+			await harness.surface.goBack();
+		} );
+		expect( onBack ).not.toHaveBeenCalled();
+		expect( harness.state.peek ).toMatchObject( { docId: 318 } );
+
+		await act( async () => {
+			await harness.surface.retryPendingTransition();
+		} );
+		await settle();
+		expect( onBack ).toHaveBeenCalledTimes( 1 );
+		expect( harness.state.peek ).toMatchObject( { docId: 838 } );
+		expect( address() ).toBe( '/projects-7?peek=side:launch-plan-838' );
+	} );
+} );

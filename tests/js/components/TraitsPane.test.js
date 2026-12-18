@@ -80,19 +80,33 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	default: ( { icon } ) => <span data-testid="document-icon">{ icon }</span>,
 } ) );
 
+const mockCreateFromTemplateAndOpen = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	TEMPLATE_KIND_ROW: 'row',
+	useCreateFromTemplateAndOpen: () => mockCreateFromTemplateAndOpen,
 	useTemplates: jest.fn(),
 } ) );
 
 jest.mock( '../../../src/components/TemplatesManagerModal', () => ( {
 	__esModule: true,
-	default: ( { kind, collectionId, onClose } ) => (
+	default: ( { kind, collectionId, onClose, onUse, onReopen } ) => (
 		<div data-testid="row-templates">
 			{ kind } { collectionId }
 			<button type="button" onClick={ onClose }>
 				Close templates
+			</button>
+			<button type="button" onClick={ () => onUse( { id: 5 } ) }>
+				Use 5
+			</button>
+			<button
+				type="button"
+				onClick={ () => {
+					onClose();
+					onReopen();
+				} }
+			>
+				Edit and go back
 			</button>
 		</div>
 	),
@@ -237,6 +251,24 @@ describe( 'TraitsPane', () => {
 
 		fireEvent.click( screen.getByText( 'Close templates' ) );
 		expect( screen.queryByTestId( 'row-templates' ) ).toBeNull();
+	} );
+
+	it( 'creates a document from a collection’s template and reopens its list', async () => {
+		await renderPane();
+		fireEvent.click(
+			within( screen.getByTestId( '13-templates' ) ).getByRole( 'button' )
+		);
+
+		fireEvent.click( screen.getByText( 'Use 5' ) );
+		expect( mockCreateFromTemplateAndOpen ).toHaveBeenCalledWith(
+			{ id: 5 },
+			{ collectionId: 13 }
+		);
+
+		fireEvent.click( screen.getByText( 'Edit and go back' ) );
+		expect( screen.getByTestId( 'row-templates' ) ).toHaveTextContent(
+			'row 13'
+		);
 	} );
 
 	it( 'names a trait by its singular name, with the collection title beside it', async () => {

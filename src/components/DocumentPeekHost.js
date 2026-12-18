@@ -34,6 +34,7 @@ export default function DocumentPeekHost() {
 		discardPendingTransition,
 		togglePin,
 		dismissDocument,
+		goBack,
 	} = useDocumentPeekSurface();
 
 	const params = useParams( { strict: false } );
@@ -143,6 +144,7 @@ export default function DocumentPeekHost() {
 						<RowDetailView
 							actions={ actions }
 							allFields={ allFields }
+							back={ peek.back }
 							banner={ banner }
 							canGoNext={ canGoNext }
 							canGoPrevious={ canGoPrevious }
@@ -155,6 +157,7 @@ export default function DocumentPeekHost() {
 								kindMutationContext ?? mutationContext
 							}
 							onApi={ setDetailApi }
+							onBack={ goBack }
 							onClose={ closeDocument }
 							onDiscardPending={ discardPendingTransition }
 							onModeChange={ requestMode }

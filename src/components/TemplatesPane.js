@@ -20,6 +20,7 @@ import TemplatesList from './TemplatesList';
 import {
 	TEMPLATE_KIND_PAGE,
 	TEMPLATE_KIND_ROW,
+	useCreateFromTemplateAndOpen,
 	useCreateTemplate,
 	useOpenTemplate,
 	useTemplatesTitles,
@@ -36,6 +37,7 @@ import {
 export default function TemplatesPane( { collectionId = null, isActive } ) {
 	const kind = collectionId ? TEMPLATE_KIND_ROW : TEMPLATE_KIND_PAGE;
 	const openTemplate = useOpenTemplate();
+	const createFromTemplateAndOpen = useCreateFromTemplateAndOpen();
 	const createTemplate = useCreateTemplate();
 	const titles = useTemplatesTitles( collectionId );
 	const [ error, setError ] = useState( null );
@@ -108,6 +110,22 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 					onEdit={ ( templateId ) =>
 						openTemplate( templateId, { collectionId } )
 					}
+					onUse={ async ( template ) => {
+						setError( null );
+						try {
+							await createFromTemplateAndOpen( template, {
+								collectionId,
+							} );
+						} catch ( caught ) {
+							setError(
+								caught?.message ??
+									__(
+										"Couldn't create a document.",
+										'cortext'
+									)
+							);
+						}
+					} }
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

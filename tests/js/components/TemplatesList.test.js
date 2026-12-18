@@ -95,7 +95,11 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 												: action.callback( [ item ] )
 										}
 									>
-										{ `${ action.label } ${ item.id }` }
+										{ `${
+											typeof action.label === 'function'
+												? action.label( [ item ] )
+												: action.label
+										} ${ item.id }` }
 									</button>
 								) ) }
 						</div>
@@ -175,6 +179,7 @@ const templates = [
 function renderList( props = {} ) {
 	const handlers = {
 		onEdit: jest.fn(),
+		onUse: jest.fn(),
 		onDismissError: jest.fn(),
 	};
 	render(
@@ -227,13 +232,18 @@ describe( 'TemplatesList', () => {
 		expect( onEdit ).toHaveBeenNthCalledWith( 2, 2 );
 	} );
 
-	it( 'creates from a template with its title or Use template when picking one', () => {
-		const onUse = jest.fn();
-		const { onEdit } = renderList( { onUse } );
+	it( 'creates from a template with its title or Create from when picking one', async () => {
+		const { onEdit, onUse } = renderList( { isPicking: true } );
 
-		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Use template 2' } )
+		await act( async () =>
+			fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) )
+		);
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Create from “Untitled template” 2',
+				} )
+			)
 		);
 
 		expect( onUse ).toHaveBeenNthCalledWith( 1, templates[ 0 ] );
@@ -244,11 +254,28 @@ describe( 'TemplatesList', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'offers Use template only when picking one', () => {
-		renderList();
+	it( 'offers to create from a template when managing them too', async () => {
+		const { onEdit, onUse } = renderList();
 
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Create from “Brief” 1' } )
+			)
+		);
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Create blank document blank',
+				} )
+			)
+		);
+
+		expect( onUse ).toHaveBeenNthCalledWith( 1, templates[ 0 ] );
+		expect( onUse ).toHaveBeenNthCalledWith( 2, null );
+		expect( onEdit ).not.toHaveBeenCalled();
+		// Only picking creates from the blank document's title.
 		expect(
-			screen.queryByRole( 'button', { name: 'Use template 1' } )
+			screen.queryByRole( 'button', { name: 'Blank document' } )
 		).not.toBeInTheDocument();
 	} );
 
@@ -345,15 +372,36 @@ describe( 'TemplatesList', () => {
 		expect( setTemplateDefault ).toHaveBeenCalledWith( 2, false );
 	} );
 
-	it( 'creates a blank document when picking the blank one', () => {
-		const onUse = jest.fn();
-		renderList( { onUse } );
-
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Blank document' } )
+	it( 'creates one document per click while the first is on its way', async () => {
+		let finish;
+		const onUse = jest.fn(
+			() => new Promise( ( resolve ) => ( finish = resolve ) )
 		);
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Use template blank' } )
+		renderList( { onUse, isPicking: true } );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		expect( onUse ).toHaveBeenCalledTimes( 1 );
+
+		await act( async () => finish() );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		expect( onUse ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'creates a blank document when picking the blank one', async () => {
+		const { onUse } = renderList( { isPicking: true } );
+
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Blank document' } )
+			)
+		);
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Create blank document blank',
+				} )
+			)
 		);
 
 		expect( onUse ).toHaveBeenNthCalledWith( 1, null );

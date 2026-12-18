@@ -331,6 +331,8 @@ export default function DataViewNewRowButton( {
 			kind={ TEMPLATE_KIND_ROW }
 			collectionId={ collectionId }
 			onClose={ () => setIsManagingTemplates( false ) }
+			onUse={ createRow }
+			onReopen={ () => setIsManagingTemplates( true ) }
 		/>
 	) : null;
 
