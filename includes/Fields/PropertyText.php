@@ -118,15 +118,13 @@ final class PropertyText {
 	 * @return array{html: string, empty: bool}|null
 	 */
 	public function snapshot_for_row( int $row_id, string $key ): ?array {
-		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
-			$label = self::system_label( $key );
-		} else {
+		if ( ! in_array( $key, self::SYSTEM_KEYS, true ) ) {
 			$values = $this->typed_values( $row_id );
 			if ( null === $values || null === $this->field_value( $values, $key ) ) {
 				return null;
 			}
-			$label = (string) get_post_field( 'post_title', (int) $key );
 		}
+		$label = self::name_for( $key );
 
 		$html = $this->markup_for_row( $row_id, $key );
 		return '' === $html
@@ -138,6 +136,18 @@ final class PropertyText {
 				'html'  => $html,
 				'empty' => false,
 			);
+	}
+
+	/**
+	 * A property's current name: its field's title, or a system property's
+	 * name.
+	 *
+	 * @param string $key Field post ID, or one of `SYSTEM_KEYS`.
+	 */
+	public static function name_for( string $key ): string {
+		return in_array( $key, self::SYSTEM_KEYS, true )
+			? self::system_label( $key )
+			: (string) get_post_field( 'post_title', (int) $key );
 	}
 
 	/**

@@ -75,6 +75,32 @@ final class PropertyRenderer {
 	}
 
 	/**
+	 * Writes each reference's current property name, as a template's editor
+	 * shows its blanks. A reference to a property that's gone keeps its
+	 * saved text.
+	 *
+	 * @param string $content Saved template content.
+	 */
+	public function with_names( string $content ): string {
+		return $this->replace_references(
+			$content,
+			static function ( string $key, string $reference ): string {
+				$name = PropertyText::name_for( $key );
+				if ( '' === $name ) {
+					return $reference;
+				}
+				return sprintf(
+					'<span class="cortext-property" %1$s="%2$s" %3$s="true">%4$s</span>',
+					self::ATTRIBUTE,
+					esc_attr( $key ),
+					self::EMPTY_ATTRIBUTE,
+					esc_html( $name )
+				);
+			}
+		);
+	}
+
+	/**
 	 * Replaces each property reference in `$content` with what `$replace`
 	 * returns for its key and its full markup.
 	 *

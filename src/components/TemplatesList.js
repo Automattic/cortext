@@ -12,7 +12,6 @@ import {
 import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { humanTimeDiff } from '@wordpress/date';
 import {
-	RawHTML,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -28,6 +27,7 @@ import './mention/mention.scss';
 
 import Badge from './Badge';
 import DataViewRowReorder from './DataViewRowReorder';
+import { hydrateMentionIcons } from './mention/hydrateIcons';
 import { templateReferencesCss } from '../templates/editorStyles';
 import RowAction from './RowAction';
 import useCollectionFields from '../hooks/useCollectionFields';
@@ -257,12 +257,14 @@ export default function TemplatesList( {
 								) : null }
 							</span>
 							{ item.excerpt ? (
-								<span className="cortext-templates-list__excerpt">
-									{ /* Markup the server cleaned, keeping
-									only the inline tokens and links. One
-									wrapper, so they stay in the line. */ }
-									<RawHTML>{ item.excerpt }</RawHTML>
-								</span>
+								<span
+									className="cortext-templates-list__excerpt"
+									// Markup the server cleaned, keeping
+									// only the inline tokens.
+									dangerouslySetInnerHTML={ {
+										__html: item.excerpt,
+									} }
+								/>
 							) : null }
 						</span>
 						<span className="cortext-templates-list__row-actions">
@@ -415,6 +417,12 @@ export default function TemplatesList( {
 			paginationInfo: filtered.paginationInfo,
 		};
 	}, [ ordered, templates, view, viewFields ] );
+
+	// A collection's mention in a template's start shows its icon, as on
+	// published pages.
+	useEffect( () => {
+		hydrateMentionIcons( wrapperRef.current );
+	}, [ data ] );
 
 	return (
 		<>

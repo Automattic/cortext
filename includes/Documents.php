@@ -1262,11 +1262,16 @@ final class Documents {
 	private const EXCERPT_WORDS = 30;
 
 	/**
-	 * The markup an excerpt keeps: the spans of its inline tokens (mentions
-	 * of documents and people, property references and the chips inside
-	 * their values). Everything else reads as plain text.
+	 * The saved markup a template's start keeps: links and spans, which carry
+	 * its inline tokens (mentions of documents and people, property
+	 * references) and inline formats like underline. Everything else reads
+	 * as plain text.
 	 */
 	private const EXCERPT_TAGS = array(
+		'a'    => array(
+			'class'  => true,
+			'data-*' => true,
+		),
 		'span' => array(
 			'class'  => true,
 			'style'  => true,
@@ -1279,7 +1284,7 @@ final class Documents {
 	 * explicit `post_excerpt` when set; falls back to a trimmed version of
 	 * `post_content` with blocks stripped.
 	 *
-	 * @param WP_Post $post Document or template post to summarise.
+	 * @param WP_Post $post Document post to summarise.
 	 */
 	public static function build_excerpt( WP_Post $post ): string {
 		$explicit = trim( (string) $post->post_excerpt );
@@ -1287,51 +1292,50 @@ final class Documents {
 			return wp_strip_all_tags( $explicit );
 		}
 
-		$text = wp_strip_all_tags( self::excerpt_source( $post ) );
-		$text = trim( (string) preg_replace( '/\s+/', ' ', $text ) );
-
-		return wp_trim_words( $text, self::EXCERPT_WORDS, '…' );
-	}
-
-	/**
-	 * The same excerpt with its inline tokens kept, so a list can draw them
-	 * as chips, the way the editor does. Safe to print as HTML. Links become
-	 * spans: an excerpt is for reading, and chips are styled by class.
-	 *
-	 * @param WP_Post $post Document or template post to summarise.
-	 */
-	public static function build_excerpt_html( WP_Post $post ): string {
-		$explicit = trim( (string) $post->post_excerpt );
-		if ( '' !== $explicit ) {
-			return esc_html( wp_strip_all_tags( $explicit ) );
-		}
-
-		$html = (string) preg_replace( array( '#<a\b#i', '#</a>#i' ), array( '<span', '</span>' ), self::excerpt_source( $post ) );
-		$html = wp_kses( $html, self::EXCERPT_TAGS );
-		$html = trim( (string) preg_replace( '/\s+/', ' ', $html ) );
-
-		return self::trim_html_words( $html, self::EXCERPT_WORDS );
-	}
-
-	/**
-	 * A post's content with its blocks stripped and its inline tokens as they
-	 * read now: mentions with their documents' and people's current names
-	 * and, in a document, properties with its current values. A template's
-	 * properties are placeholders and keep their names.
-	 *
-	 * @param WP_Post $post Document or template post.
-	 */
-	private static function excerpt_source( WP_Post $post ): string {
 		$content = (string) $post->post_content;
 		if ( '' === trim( $content ) ) {
 			return '';
 		}
 
-		$rendered = ( new MentionRenderer() )->refresh_mentions( excerpt_remove_blocks( $content ) );
-		if ( Document::POST_TYPE === $post->post_type ) {
-			$rendered = ( new PropertyRenderer() )->with_row_snapshots( $rendered, $post->ID );
+		$rendered = excerpt_remove_blocks( $content );
+		$rendered = wp_strip_all_tags( $rendered );
+		$rendered = preg_replace( '/\s+/', ' ', $rendered ?? '' );
+		$rendered = trim( (string) $rendered );
+
+		return wp_trim_words( $rendered, self::EXCERPT_WORDS, '…' );
+	}
+
+	/**
+	 * How a template starts, with its inline tokens kept so a list can draw
+	 * them as its editor does: mentions with their documents' and people's
+	 * current names, and property references, its blanks, with their
+	 * properties' current names. Links become spans, since the start is for
+	 * reading and chips are styled by class. Safe to print as HTML.
+	 *
+	 * @param WP_Post $post Template post.
+	 */
+	public static function build_template_excerpt( WP_Post $post ): string {
+		$content = (string) $post->post_content;
+		if ( '' === trim( $content ) ) {
+			return '';
 		}
-		return $rendered;
+
+		// Clean what was saved first, then draw the tokens: the renderers'
+		// markup is escaped, and keeps the styles their icons are drawn with.
+		$html = wp_kses( excerpt_remove_blocks( $content ), self::EXCERPT_TAGS );
+		$html = ( new MentionRenderer() )->refresh_mentions( $html );
+		$html = ( new PropertyRenderer() )->with_names( $html );
+
+		$links = new \WP_HTML_Tag_Processor( $html );
+		while ( $links->next_tag( 'a' ) ) {
+			foreach ( array( 'href', 'target', 'rel' ) as $attribute ) {
+				$links->remove_attribute( $attribute );
+			}
+		}
+		$html = (string) preg_replace( array( '#<a\b#i', '#</a>#i' ), array( '<span', '</span>' ), $links->get_updated_html() );
+		$html = trim( (string) preg_replace( '/\s+/', ' ', $html ) );
+
+		return self::trim_html_words( $html, self::EXCERPT_WORDS );
 	}
 
 	/**
@@ -1352,6 +1356,9 @@ final class Documents {
 			foreach ( preg_split( '/(\s+)/', $part, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY ) as $piece ) {
 				if ( '' !== trim( $piece ) ) {
 					if ( $words === $limit ) {
+						// A token that would open with no words left would
+						// draw as an empty chip, so it goes.
+						$kept = (string) preg_replace( '#(?:<span\b[^>]*>)+$#', '', rtrim( $kept ) );
 						return force_balance_tags( rtrim( $kept ) ) . '…';
 					}
 					++$words;

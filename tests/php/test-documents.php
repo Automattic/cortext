@@ -528,95 +528,91 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertStringNotContainsString( 'wp:paragraph', $document['excerpt'] );
 	}
 
-	public function test_excerpt_reads_inline_tokens_as_they_are_now(): void {
+	public function test_template_excerpt_reads_inline_tokens_as_they_are_now(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
-		$target_id     = $this->create_page( array( 'post_title' => 'Launch plan' ) );
-		$collection_id = $this->create_page( array( 'post_title' => 'Books' ) );
-		$field_id      = (int) wp_insert_post(
+		$target_id = $this->create_page( array( 'post_title' => 'Launch plan' ) );
+		$field_id  = (int) wp_insert_post(
 			array(
 				'post_type'   => Field::POST_TYPE,
 				'post_status' => 'private',
-				'post_title'  => 'Author',
+				'post_title'  => 'Writer',
 				'meta_input'  => array( 'type' => 'text' ),
 			)
 		);
-		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
-		// Saved while the page was "Old plan" and the row had no author.
-		$tokens = sprintf(
-			"<!-- wp:paragraph -->\n<p>See <a data-crtxt-mention=\"%d\" class=\"cortext-mention\">Old plan</a> by <span class=\"cortext-property\" data-crtxt-property=\"%d\" data-crtxt-empty=\"true\">Author</span>.</p>\n<!-- /wp:paragraph -->",
-			$target_id,
-			$field_id
-		);
-		$row_id = $this->create_page(
-			array(
-				'post_title'   => 'Dune',
-				'post_content' => $tokens,
-			)
-		);
-		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
-		update_post_meta( $row_id, "field-{$field_id}", 'Frank Herbert' );
-		$template_id = (int) wp_insert_post(
-			array(
-				'post_type'    => TemplatePostType::POST_TYPE,
-				'post_status'  => 'private',
-				'post_title'   => 'Review',
-				'post_content' => $tokens,
+		// Saved while the page was "Old plan" and the property was "Author".
+		$template_id = $this->create_template(
+			sprintf(
+				"<!-- wp:paragraph -->\n<p>See <a data-crtxt-mention=\"%d\" class=\"cortext-mention\" href=\"old\">Old plan</a> by <span class=\"cortext-property\" data-crtxt-property=\"%d\" data-crtxt-empty=\"true\">Author</span>.</p>\n<!-- /wp:paragraph -->",
+				$target_id,
+				$field_id
 			)
 		);
 
-		$this->assertSame( 'See Launch plan by Frank Herbert.', Documents::build_excerpt( get_post( $row_id ) ) );
-		// A template's properties are placeholders: they keep their names.
-		$this->assertSame( 'See Launch plan by Author.', Documents::build_excerpt( get_post( $template_id ) ) );
+		$html = Documents::build_template_excerpt( get_post( $template_id ) );
 
-		// The HTML excerpt keeps the tokens, so a list can draw them as chips.
-		$html = Documents::build_excerpt_html( get_post( $template_id ) );
-		$this->assertStringContainsString( '>Launch plan</span>', $html );
+		$this->assertSame( 'See Launch plan by Writer.', wp_strip_all_tags( $html ) );
+		// The tokens stay, as spans, so the list draws them as chips.
 		$this->assertStringContainsString( 'data-crtxt-mention="' . $target_id . '"', $html );
-		$this->assertStringNotContainsString( '<a', $html );
 		$this->assertStringContainsString( 'data-crtxt-property="' . $field_id . '"', $html );
-		$this->assertSame( 'See Launch plan by Author.', wp_strip_all_tags( $html ) );
+		$this->assertStringNotContainsString( '<a', $html );
+		$this->assertStringNotContainsString( 'href', $html );
 	}
 
-	public function test_html_excerpt_keeps_only_tokens_and_trims_by_words(): void {
+	public function test_template_excerpt_keeps_only_spans_and_trims_by_words(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
-		$target_id = $this->create_page( array( 'post_title' => 'Launch plan' ) );
-		$page_id   = $this->create_page(
-			array(
-				'post_content' => sprintf(
-					"<!-- wp:paragraph -->\n<p><strong>Bold</strong> <script>alert(1)</script><em>words</em> <a data-crtxt-mention=\"%d\" class=\"cortext-mention\">x</a> %s</p>\n<!-- /wp:paragraph -->",
-					$target_id,
-					implode( ' ', array_fill( 0, 40, 'more' ) )
-				),
+		$target_id   = $this->create_page( array( 'post_title' => 'Launch plan' ) );
+		$template_id = $this->create_template(
+			sprintf(
+				"<!-- wp:paragraph -->\n<p><strong>Bold</strong> <script>alert(1)</script><em>words</em> <a data-crtxt-mention=\"%d\" class=\"cortext-mention\">x</a> %s</p>\n<!-- /wp:paragraph -->",
+				$target_id,
+				implode( ' ', array_fill( 0, 40, 'more' ) )
 			)
 		);
 
-		$html = Documents::build_excerpt_html( get_post( $page_id ) );
+		$html = Documents::build_template_excerpt( get_post( $template_id ) );
 
 		$this->assertStringNotContainsString( '<strong', $html );
 		$this->assertStringNotContainsString( '<em', $html );
-		$this->assertStringNotContainsString( '<script', $html );
+		$this->assertStringNotContainsString( 'alert', $html );
 		$this->assertStringContainsString( '>Launch plan</span>', $html );
 		$this->assertStringEndsWith( '…', $html );
 		// 30 words: Bold, words, the mention's two and 26 of the rest.
 		$this->assertSame( 30, str_word_count( wp_strip_all_tags( rtrim( $html, '…' ) ) ) );
 	}
 
-	public function test_html_excerpt_closes_a_token_it_cuts(): void {
+	public function test_template_excerpt_closes_a_token_it_cuts_and_drops_one_it_would_open_empty(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
-		$target_id = $this->create_page( array( 'post_title' => implode( ' ', array_fill( 0, 40, 'long' ) ) ) );
-		$page_id   = $this->create_page(
-			array(
-				'post_content' => sprintf(
-					"<!-- wp:paragraph -->\n<p><a data-crtxt-mention=\"%d\" class=\"cortext-mention\">x</a></p>\n<!-- /wp:paragraph -->",
-					$target_id
-				),
+		$long_id  = $this->create_page( array( 'post_title' => implode( ' ', array_fill( 0, 40, 'long' ) ) ) );
+		$short_id = $this->create_page( array( 'post_title' => 'Launch plan' ) );
+		$mention  = '<a data-crtxt-mention="%d" class="cortext-mention">x</a>';
+
+		$cut = Documents::build_template_excerpt( get_post( $this->create_template( '<p>' . sprintf( $mention, $long_id ) . '</p>' ) ) );
+		$this->assertStringEndsWith( '</span>…', $cut );
+		$this->assertSame( 30, substr_count( wp_strip_all_tags( $cut ), 'long' ) );
+
+		$after = Documents::build_template_excerpt(
+			get_post( $this->create_template( '<p>' . implode( ' ', array_fill( 0, 30, 'word' ) ) . ' ' . sprintf( $mention, $short_id ) . '</p>' ) )
+		);
+		$this->assertStringEndsWith( 'word…', $after );
+		$this->assertStringNotContainsString( 'cortext-mention', $after );
+	}
+
+	public function test_template_excerpt_keeps_the_svg_icons_mentions_draw(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$target_id = $this->create_page( array( 'post_title' => 'Launch plan' ) );
+		update_post_meta( $target_id, DocumentIdentity::META_KEY, '{"type":"svg","viewBox":"0 0 20 20","paths":[{"d":"M1 1h2v2z"}]}' );
+		// A saved style can't bring its own image; the mention's icon can.
+		$template_id = $this->create_template(
+			sprintf(
+				'<p><span style="background: url(&quot;data:image/svg+xml,%%3Csvg%%3E&quot;)">Saved</span> <a data-crtxt-mention="%d" class="cortext-mention">x</a></p>',
+				$target_id
 			)
 		);
 
-		$html = Documents::build_excerpt_html( get_post( $page_id ) );
+		$html = Documents::build_template_excerpt( get_post( $template_id ) );
 
-		$this->assertStringEndsWith( '</span>…', $html );
-		$this->assertSame( 30, substr_count( wp_strip_all_tags( $html ), 'long' ) );
+		$this->assertSame( 1, substr_count( $html, 'data:image/svg+xml' ) );
+		$this->assertStringContainsString( '--cortext-mention-icon-mask', $html );
 	}
 
 	public function test_list_returns_pages_and_rows_mixed(): void {
@@ -1613,6 +1609,17 @@ final class Test_Documents extends BaseTestCase {
 				'user_login' => uniqid( 'cortext_', false ),
 				'user_pass'  => 'password',
 				'role'       => $role,
+			)
+		);
+	}
+
+	private function create_template( string $content ): int {
+		return (int) wp_insert_post(
+			array(
+				'post_type'    => TemplatePostType::POST_TYPE,
+				'post_status'  => 'private',
+				'post_title'   => 'Template',
+				'post_content' => $content,
 			)
 		);
 	}

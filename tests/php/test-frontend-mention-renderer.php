@@ -257,8 +257,8 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 			array(
 				'post_type'   => Document::POST_TYPE,
 				'post_status' => 'private',
-				'post_title'  => 'Launch plan',
-				'post_name'   => 'launch-plan',
+				'post_title'  => "Don't panic",
+				'post_name'   => 'dont-panic',
 			)
 		);
 		wp_set_current_user( $this->create_user( 'administrator' ) );
@@ -269,7 +269,8 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 
 		$rendered = $this->renderer->refresh_mentions( $html );
 
-		$this->assertStringContainsString( '>Launch plan</a>', $rendered );
+		// Without the prefix, through the same filters, so the quote curls.
+		$this->assertStringContainsString( '>Don&#8217;t panic</a>', $rendered );
 		$this->assertStringNotContainsString( 'Private', $rendered );
 	}
 
