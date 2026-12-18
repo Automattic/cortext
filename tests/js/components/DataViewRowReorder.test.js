@@ -1036,6 +1036,36 @@ describe( 'DataViewRowReorder', () => {
 		}
 	} );
 
+	it( 'outlines where a dragged row will land', async () => {
+		await renderReorder();
+		const placeholder = () =>
+			document.querySelector( '.cortext-row-drop-placeholder' );
+		expect( placeholder() ).toBeNull();
+
+		act( () => {
+			mockDndProps.onDragStart( {
+				active: { data: { current: draggableDataFor( 1 ) } },
+			} );
+		} );
+		// Before the row moves, its own place is where it would land.
+		expect( placeholder() ).toHaveStyle( { top: '0px', height: '40px' } );
+
+		dragOver( gapDrop( 3, null, 3 ), 1 );
+		await waitFor( () =>
+			expect( placeholder() ).toHaveStyle( { top: '80px' } )
+		);
+		expect( placeholder() ).not.toHaveClass(
+			'cortext-row-drop-placeholder--card'
+		);
+
+		act( () => {
+			mockDndProps.onDragCancel( {
+				active: { data: { current: draggableDataFor( 1 ) } },
+			} );
+		} );
+		expect( placeholder() ).toBeNull();
+	} );
+
 	it( 'builds the table preview in RTL inline order', async () => {
 		const wrapper = document.createElement( 'div' );
 		wrapper.innerHTML = `

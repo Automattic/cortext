@@ -314,6 +314,25 @@ describe( 'cardPlacement', () => {
 		).toEqual( { columnId: 'done', index: 0 } );
 	} );
 
+	it( 'counts a multi-select copy in the target column', () => {
+		const tagged = {
+			id: 'tagged',
+			kind: 'option',
+			value: 'Tagged',
+			rows: [ d, a, c ],
+		};
+		// `a` also shows in "Tagged"; dropping its "Todo" copy below `c`
+		// there leaves the other copy where it is.
+		expect(
+			cardPlacement( {
+				activeCard: dragging( a ),
+				landing: { column: tagged, index: 3 },
+				rows,
+				canPlaceByHand: true,
+			} )
+		).toEqual( { columnId: 'tagged', index: 3 } );
+	} );
+
 	it( 'keeps the view’s order on a sorted board', () => {
 		expect(
 			cardPlacement( {

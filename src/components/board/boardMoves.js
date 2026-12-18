@@ -107,15 +107,15 @@ export function cardPlacement( {
 		) {
 			return own;
 		}
-		const currentIndex = to.rows.findIndex(
-			( item ) => item.id === row.id
-		);
+		// Only the dragged card is hidden. A multi-select row's copy in
+		// another column stays, so it still counts there.
+		if ( to.id !== from.id ) {
+			return { columnId: to.id, index: landing.index };
+		}
 		return {
 			columnId: to.id,
 			index:
-				currentIndex !== -1 && landing.index > currentIndex
-					? landing.index - 1
-					: landing.index,
+				landing.index > own.index ? landing.index - 1 : landing.index,
 		};
 	}
 	if ( to.id === from.id ) {

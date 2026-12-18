@@ -1626,7 +1626,7 @@ function RowGapDropZone( { gap, activeDrop } ) {
 	);
 }
 
-// A dotted outline where the dragged row will land: the gap the other rows
+// A dashed outline where the dragged row will land: the gap the other rows
 // open, or the row's own place while nothing moves. It follows the gap with
 // the rows' transition, and the preview covers it when it lands.
 function RowDropPlaceholder( { rect, isGrid } ) {
@@ -1656,7 +1656,7 @@ function gridRowItems( renderedRows, activeRow ) {
 }
 
 function RowItemDropZone( { row } ) {
-	const { setNodeRef, isOver } = useDroppable( {
+	const { setNodeRef } = useDroppable( {
 		id: `row-item:${ row.rowId }`,
 		data: {
 			type: ROW_DROP_ITEM,
@@ -1664,14 +1664,11 @@ function RowItemDropZone( { row } ) {
 		},
 	} );
 
+	// Only a drop target: the placeholder shows where the card will land.
 	return (
 		<div
 			ref={ setNodeRef }
-			className={
-				'cortext-row-drop-indicator ' +
-				'cortext-row-drop-indicator--card' +
-				( isOver ? ' is-active' : '' )
-			}
+			className="cortext-row-drop-indicator cortext-row-drop-indicator--card"
 			style={ {
 				position: 'fixed',
 				top: `${ row.rect.top }px`,

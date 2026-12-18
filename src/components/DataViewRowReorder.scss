@@ -1,5 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/shadows" as shadow;
+@use "../styles/drop-placeholder";
 
 .cortext-data-view {
 	--cortext-row-drag-handle-size: 24px;
@@ -160,29 +161,17 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	content: none;
 }
 
-// Cards show where they land with the placeholder below, like rows.
-.cortext-row-drop-indicator--card::before {
-	content: none;
-}
-
 .cortext-row-drop-placeholder {
 	pointer-events: none;
 	transition:
 		top var(--cortext-transition-fast) ease,
 		left var(--cortext-transition-fast) ease;
 
-	&::before {
-		content: "";
-		position: absolute;
-		inset: 3px 0;
-		box-sizing: border-box;
-		border: 1.5px dashed color-mix(in srgb, var(--cortext-accent) 55%, transparent);
-		border-radius: 4px;
-	}
+	@include drop-placeholder.outline(3px 0);
 
-	&--card::before {
-		inset: 0;
-		border-radius: var(--cortext-card-radius, 6px);
+	&--card {
+
+		@include drop-placeholder.outline(0, var(--cortext-card-radius, 6px));
 	}
 
 	@media (prefers-reduced-motion: reduce) {

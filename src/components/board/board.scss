@@ -1,5 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../../styles/shadows" as shadow;
+@use "../../styles/drop-placeholder";
 
 // Board cards share the grid card's surface, border and hover lift so both
 // layouts read as the same kind of card.
@@ -172,10 +173,13 @@
 		}
 	}
 
-	// Takes the row placeholder's dotted outline (DataViewRowReorder.scss).
+	// Holds the dragged card's place, the way rows mark theirs.
 	&__drop-placeholder {
 		position: relative;
 		flex: 0 0 auto;
+		pointer-events: none;
+
+		@include drop-placeholder.outline(0, var(--cortext-card-radius, 6px));
 	}
 
 	&__card-media {

@@ -1,0 +1,13 @@
+// The dashed outline that marks where a dragged row or board card will land.
+// The element that takes it has to be positioned.
+@mixin outline($inset: 0, $radius: 4px) {
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset: $inset;
+		box-sizing: border-box;
+		border: 1.5px dashed color-mix(in srgb, var(--cortext-accent) 55%, transparent);
+		border-radius: $radius;
+	}
+}
