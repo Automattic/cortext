@@ -1,3 +1,4 @@
+import { getClientRect } from '@dnd-kit/core';
 import { useCallback, useRef } from '@wordpress/element';
 
 import {
@@ -98,7 +99,7 @@ export default function useDropLanding( { getTarget } = {} ) {
 		const lifted = node.querySelector( '.cortext-drag-lift' );
 		const target = getTargetRef.current
 			? getTargetRef.current( args )
-			: source?.getBoundingClientRect();
+			: source && getClientRect( source, { ignoreTransform: true } );
 		if ( target ) {
 			const transform = args.transform ?? {};
 			const current = node.getBoundingClientRect();

@@ -105,4 +105,35 @@ describe( 'useDropLanding', () => {
 		overlay.remove();
 		item.remove();
 	} );
+
+	it( 'lands on the place the item keeps, not where it is sliding through', () => {
+		const { result } = renderHook( () => useDropLanding() );
+		const box = { width: 100, height: 20 };
+		const overlay = document.createElement( 'div' );
+		overlay.getBoundingClientRect = () => ( {
+			...box,
+			left: 50,
+			top: 100,
+		} );
+		// The item is still shifted 30px down while it slides home.
+		const item = document.createElement( 'div' );
+		item.style.transform = 'matrix(1, 0, 0, 1, 0, 30)';
+		item.style.transformOrigin = '0px 0px';
+		item.getBoundingClientRect = () => ( { ...box, left: 10, top: 70 } );
+		document.body.append( overlay, item );
+
+		act( () => result.current.prepareLanding( jest.fn() ) );
+		act( () => {
+			result.current.dropAnimation( {
+				active: { node: item },
+				dragOverlay: { node: overlay },
+			} );
+		} );
+
+		expect( steps[ 0 ].keyframes[ 1 ].transform ).toBe(
+			'translate3d(-40px, -60px, 0) scaleX(1) scaleY(1)'
+		);
+		overlay.remove();
+		item.remove();
+	} );
 } );
