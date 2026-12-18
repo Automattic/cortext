@@ -7,6 +7,7 @@ import './Breadcrumbs.scss';
 
 import useBreadcrumbSegments from '../hooks/useBreadcrumbSegments';
 import { useFrozenDetails } from '../documents/readOnlyStore';
+import Badge from './Badge';
 import FrozenBadge from './FrozenBadge';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import DocumentIcon from './DocumentIcon';
@@ -184,11 +185,11 @@ export default function Breadcrumbs( {
 													otherCollectionsLabel
 												}
 											>
-												<span className="cortext-breadcrumbs__count">
+												<Badge variant="counter">
 													{ `+${
 														collections.length - 1
 													}` }
-												</span>
+												</Badge>
 												<Icon
 													icon={ chevronDown }
 													size={ 16 }

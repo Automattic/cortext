@@ -12,6 +12,7 @@ import {
 import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
+import Badge from './Badge';
 import ImportPreview from './ImportPreview';
 import { listIconForRecord } from '../documents';
 import { computeDocumentUri } from '../router/useResolveEntity';
@@ -514,23 +515,23 @@ function PickerRow( {
 						</Text>
 					) }
 					{ isRunning && (
-						<span className="cortext-import-pane__badge">
+						<Badge>
 							{ job.status === 'queued'
 								? __( 'Waiting…', 'cortext' )
 								: __( 'Importing…', 'cortext' ) }
-						</span>
+						</Badge>
 					) }
 					{ isFailed && (
-						<span className="cortext-import-pane__badge is-error">
+						<Badge variant="error">
 							{ documentId
 								? __( 'Couldn’t update', 'cortext' )
 								: __( 'Couldn’t import', 'cortext' ) }
-						</span>
+						</Badge>
 					) }
 					{ ! isRunning && ! isFailed && documentId && (
-						<span className="cortext-import-pane__badge is-done">
+						<Badge variant="done">
 							{ __( 'Imported', 'cortext' ) }
-						</span>
+						</Badge>
 					) }
 					{ documentId && ! isRunning && (
 						<Button

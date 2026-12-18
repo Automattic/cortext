@@ -14,6 +14,7 @@ import { useNavigate } from '@tanstack/react-router';
 
 import './LifecycleView.scss';
 
+import Badge from '../Badge';
 import { SidebarListSkeleton } from '../Skeleton';
 import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../page-queries';
 import useLifecycleList, { EMPTY_COUNTS } from './useLifecycleList';
@@ -69,13 +70,13 @@ function LifecycleItem( {
 				<span className="cortext-lifecycle__item-title">
 					<span>{ title }</span>
 					{ counts.total > 0 && (
-						<span className="cortext-lifecycle__badge">
+						<Badge variant="counter">
 							{ sprintf(
 								/* translators: %d: number of nested documents restored with this one */
 								__( '+%d', 'cortext' ),
 								counts.total
 							) }
-						</span>
+						</Badge>
 					) }
 				</span>
 				{ match ? (

@@ -23,6 +23,7 @@ import { copy, pencil, plus, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
+import Badge from './Badge';
 import DataViewRowReorder from './DataViewRowReorder';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
@@ -224,9 +225,7 @@ export default function TemplatesList( {
 							</Button>
 						) }
 						{ item.is_default ? (
-							<span className="cortext-templates-list__default">
-								{ __( 'Default', 'cortext' ) }
-							</span>
+							<Badge>{ __( 'Default', 'cortext' ) }</Badge>
 						) : null }
 					</span>
 				),
