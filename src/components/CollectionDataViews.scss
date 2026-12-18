@@ -703,49 +703,9 @@ tbody > tr > td:not(:first-child, .cortext-row-reorder-cell) {
 		}
 	}
 
+	// Its look and when it shows come from RowAction.
 	&__open.components-button {
 		justify-self: end;
-		width: auto;
-		min-width: 0;
-		height: 28px;
-		min-height: 28px;
-		padding: 0 $grid-unit-10;
-		border: $border-width solid transparent;
-		font-size: 12px;
-		line-height: 1;
-		box-sizing: border-box;
-		opacity: 0;
-		pointer-events: none;
-
-		// It shows quietly with its row, its icon and label in the muted
-		// text, and becomes the interface's secondary button under the
-		// pointer: a tint with a fine line in Cortext, the accent's outline
-		// in WordPress, a drawn line in Doodle. Keyboard focus keeps
-		// WordPress's ring. Scoped to the interface and with the class
-		// repeated, it beats the tertiary button styles of WordPress and of
-		// the interfaces.
-		:root[data-cortext-interface] &.components-button.components-button {
-			background: transparent;
-			color: var(--cortext-text-muted);
-
-			&:hover:not(:disabled),
-			&:focus-visible {
-				background: var(--cortext-secondary-surface);
-				color: var(--cortext-secondary-text);
-			}
-
-			&:hover:not(:disabled, :focus-visible) {
-				box-shadow: var(--cortext-secondary-ring);
-			}
-
-			// Closing the row's panel hands focus back here. WordPress rings
-			// any focus; only the keyboard's should show, so a panel closed
-			// with the pointer doesn't leave a ring behind.
-			&:focus:not(:focus-visible) {
-				outline: none;
-			}
-		}
-
 	}
 }
 
@@ -787,12 +747,8 @@ tr:has(.cortext-title-cell--is-opening)
 	grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
-.cortext-title-cell:focus-within .cortext-title-cell__open.components-button,
-.cortext-data-view
-.dataviews-view-table
-tbody
-tr:hover
-.cortext-title-cell__open.components-button,
+// Open shows with its row (RowAction), and also while the row it opens is
+// open or opening.
 .cortext-data-view
 .dataviews-view-table
 tbody

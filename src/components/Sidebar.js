@@ -1340,15 +1340,13 @@ export default function Sidebar( {
 				<TemplatesManagerModal
 					kind={ TEMPLATE_KIND_PAGE }
 					onClose={ () => setTemplatesModal( null ) }
-					onUse={
-						templatesModal.use
-							? ( template ) =>
-									createFromTemplateAndOpen(
-										template,
-										templatesModal.input
-									)
-							: null
+					onUse={ ( template ) =>
+						createFromTemplateAndOpen(
+							template,
+							templatesModal.input
+						)
 					}
+					isPicking={ templatesModal.use }
 				/>
 			) : null }
 		</aside>

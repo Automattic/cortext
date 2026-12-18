@@ -9,9 +9,16 @@
 }
 
 .cortext-templates-list__name {
-	display: inline-flex;
+	display: flex;
 	align-items: center;
 	gap: 8px;
+	width: 100%;
+}
+
+.cortext-templates-list__row-actions {
+	display: inline-flex;
+	gap: 4px;
+	margin-inline-start: auto;
 }
 
 .cortext-templates-list__default {

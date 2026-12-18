@@ -19,11 +19,12 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { copy, pencil, plus, trash } from '@wordpress/icons';
+import { addCard, copy, pencil, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
 import DataViewRowReorder from './DataViewRowReorder';
+import RowAction from './RowAction';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
 	TEMPLATE_KIND_ROW,
@@ -119,25 +120,24 @@ function DeleteTemplateModal( { items, closeModal, onDelete } ) {
 
 /**
  * Lists the templates of one kind (and, for rows, one collection) with ways
- * to edit, duplicate and delete them. The modal and the templates page both
- * show it.
+ * to create a document from them, edit, duplicate and delete them. The modal
+ * and the templates page both show it.
  *
- * @param {Object}    props
- * @param {string}    props.kind           Template kind, page or row.
- * @param {?number}   props.collectionId   Collection, for row templates.
- * @param {Function}  props.onEdit         Called with a template id to open it.
- * @param {?Function} props.onUse          Called with a template to create a
- *                                         document from it, or with null for a
- *                                         blank one. Clicking a title does
- *                                         this instead of opening it.
- * @param {?string}   props.error          A failed create, from the caller.
- * @param {Function}  props.onDismissError Clears `error`.
+ * @param {Object}   props
+ * @param {string}   props.kind           Template kind, page or row.
+ * @param {?number}  props.collectionId   Collection, for row templates.
+ * @param {Function} props.onEdit         Called with a template id to open it.
+ * @param {Function} props.onUse          Called with a template to create a
+ *                                        document from it, or with null for a
+ *                                        blank one.
+ * @param {?string}  props.error          A failed create, from the caller.
+ * @param {Function} props.onDismissError Clears `error`.
  */
 export default function TemplatesList( {
 	kind,
 	collectionId = null,
 	onEdit,
-	onUse = null,
+	onUse,
 	error: createError = null,
 	onDismissError,
 } ) {
@@ -169,6 +169,23 @@ export default function TemplatesList( {
 		}
 	}, [] );
 	const wrapperRef = useRef( null );
+	// One document per click: a second click while the first is being
+	// created does nothing.
+	const isUsingRef = useRef( false );
+	const createFromItem = useCallback(
+		async ( item ) => {
+			if ( isUsingRef.current ) {
+				return;
+			}
+			isUsingRef.current = true;
+			try {
+				await onUse( item.isBlank ? null : item );
+			} finally {
+				isUsingRef.current = false;
+			}
+		},
+		[ onUse ]
+	);
 	const { fields } = useCollectionFields( isRow ? collectionId : null );
 	const [ actionError, setError ] = useState( null );
 	const error = actionError ?? createError;
@@ -206,7 +223,7 @@ export default function TemplatesList( {
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
 					<span className="cortext-templates-list__name">
-						{ item.isBlank && ! onUse ? (
+						{ item.isBlank ? (
 							<span className="cortext-templates-list__blank">
 								{ templateTitle( item ) }
 							</span>
@@ -214,11 +231,7 @@ export default function TemplatesList( {
 							<Button
 								className="cortext-templates-list__title"
 								variant="link"
-								onClick={ () =>
-									onUse
-										? onUse( item.isBlank ? null : item )
-										: onEdit( item.id )
-								}
+								onClick={ () => onEdit( item.id ) }
 							>
 								{ templateTitle( item ) }
 							</Button>
@@ -228,6 +241,35 @@ export default function TemplatesList( {
 								{ __( 'Default', 'cortext' ) }
 							</span>
 						) : null }
+						{ /* At the end of the name, like Open in a
+						collection's table. Use comes last, so it lines up on
+						the blank document too. */ }
+						<span className="cortext-templates-list__row-actions">
+							{ item.isBlank ? null : (
+								<RowAction
+									icon={ pencil }
+									label={ sprintf(
+										/* translators: %s: template title. */
+										__( 'Edit “%s”', 'cortext' ),
+										templateTitle( item )
+									) }
+									onClick={ () => onEdit( item.id ) }
+								>
+									{ __( 'Edit', 'cortext' ) }
+								</RowAction>
+							) }
+							<RowAction
+								icon={ addCard }
+								label={ sprintf(
+									/* translators: %s: template title. */
+									__( 'Use “%s”', 'cortext' ),
+									templateTitle( item )
+								) }
+								onClick={ () => createFromItem( item ) }
+							>
+								{ __( 'Use', 'cortext' ) }
+							</RowAction>
+						</span>
 					</span>
 				),
 			},
@@ -251,7 +293,7 @@ export default function TemplatesList( {
 				render: ( { item } ) => editedAgo( item ),
 			},
 		],
-		[ fieldLabels, onEdit, onUse ]
+		[ createFromItem, fieldLabels, onEdit ]
 	);
 
 	const actions = useMemo( () => {
@@ -266,20 +308,7 @@ export default function TemplatesList( {
 				);
 			}
 		};
-		const use = onUse
-			? [
-					{
-						id: 'use',
-						label: __( 'Use template', 'cortext' ),
-						icon: plus,
-						isPrimary: true,
-						callback: ( [ item ] ) =>
-							onUse( item.isBlank ? null : item ),
-					},
-			  ]
-			: [];
 		return [
-			...use,
 			{
 				id: 'edit',
 				label: __( 'Edit', 'cortext' ),
@@ -347,7 +376,7 @@ export default function TemplatesList( {
 				),
 			},
 		];
-	}, [ defaultTemplate, onEdit, onUse ] );
+	}, [ defaultTemplate, onEdit ] );
 
 	// The rows go in menu order, so the list has no sorting; the blank
 	// document closes the last page.

@@ -56,6 +56,14 @@ export function withoutPeeks( search ) {
 	return withPeeks( search, [] );
 }
 
+// Drops the last peek, so the one under it opens again.
+export function withoutLastPeek( search ) {
+	return withPeeks(
+		search,
+		parsePeekParam( search?.[ PEEK_SEARCH_PARAM ] ).slice( 0, -1 )
+	);
+}
+
 // TanStack writes arrays as JSON. Write each peek as its own `peek=` value
 // instead, which TanStack's parser already reads back as an array.
 export function stringifySearch( search ) {

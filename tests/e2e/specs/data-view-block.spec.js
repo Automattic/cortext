@@ -2411,7 +2411,7 @@ test.describe( 'Collection view block', () => {
 	test.describe( 'selection controls without hover', () => {
 		test.use( { hasTouch: true } );
 
-		test( 'keeps table and grid checkboxes visible and usable', async ( {
+		test( 'keeps table and grid checkboxes, and Open, visible and usable', async ( {
 			admin,
 			page,
 			requestUtils,
@@ -2491,7 +2491,14 @@ test.describe( 'Collection view block', () => {
 						.first(),
 				];
 
-				for ( const control of selectionControls ) {
+				// Open has no hover to show it either.
+				const rowControls = [
+					...selectionControls,
+					tableView
+						.locator( 'tbody .cortext-title-cell__open' )
+						.first(),
+				];
+				for ( const control of rowControls ) {
 					await expect( control ).toHaveCSS( 'opacity', '1' );
 					await expect( control ).toHaveCSS(
 						'pointer-events',

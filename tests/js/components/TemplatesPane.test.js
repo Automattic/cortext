@@ -37,9 +37,11 @@ jest.mock( '../../../src/components/TemplatesList', () =>
 
 const mockOpenTemplate = jest.fn();
 const mockCreateTemplate = jest.fn();
+const mockCreateFromTemplateAndOpen = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	TEMPLATE_KIND_PAGE: 'page',
 	TEMPLATE_KIND_ROW: 'row',
+	useCreateFromTemplateAndOpen: () => mockCreateFromTemplateAndOpen,
 	useCreateTemplate: () => mockCreateTemplate,
 	useOpenTemplate: () => mockOpenTemplate,
 	useTemplatesTitles: ( collectionId ) => ( {
@@ -103,6 +105,26 @@ describe( 'TemplatesPane', () => {
 			fireEvent.click(
 				screen.getByRole( 'button', { name: 'New template' } )
 			)
+		);
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'Nope' );
+	} );
+	it( 'creates a document from a template, or says why it could not', async () => {
+		mockCreateFromTemplateAndOpen
+			.mockResolvedValueOnce( { id: 12 } )
+			.mockRejectedValueOnce( new Error( 'Nope' ) );
+		render( <TemplatesPane collectionId={ 210 } isActive /> );
+
+		await act( async () =>
+			TemplatesList.mock.calls.at( -1 )[ 0 ].onUse( { id: 5 } )
+		);
+		expect( mockCreateFromTemplateAndOpen ).toHaveBeenCalledWith(
+			{ id: 5 },
+			{ collectionId: 210 }
+		);
+		expect( screen.queryByRole( 'alert' ) ).toBeNull();
+
+		await act( async () =>
+			TemplatesList.mock.calls.at( -1 )[ 0 ].onUse( null )
 		);
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'Nope' );
 	} );
