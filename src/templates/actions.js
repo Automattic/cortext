@@ -15,6 +15,7 @@ const LIST_FIELDS = [
 	'meta',
 	'modified_gmt',
 	'cortext_is_default',
+	'cortext_excerpt',
 	'menu_order',
 ];
 

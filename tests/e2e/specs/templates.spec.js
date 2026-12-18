@@ -225,6 +225,12 @@ test.describe( 'Templates', () => {
 			await page
 				.getByRole( 'menuitem', { name: 'Manage templates…' } )
 				.click();
+			// The list shows how the template starts, under its name.
+			await expect(
+				page
+					.locator( '.cortext-templates-manager' )
+					.locator( '.cortext-templates-list__excerpt' )
+			).toHaveText( 'Steps to reproduce' );
 			await page
 				.locator( '.cortext-templates-manager' )
 				.getByRole( 'button', { name: templateTitle, exact: true } )

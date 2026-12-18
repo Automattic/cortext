@@ -165,6 +165,7 @@ const templates = [
 	{
 		id: 1,
 		title: 'Brief',
+		excerpt: 'Goals Audience Timeline',
 		field_values: {
 			'field-9': 'Modernist',
 			'field-10': '',
@@ -225,6 +226,19 @@ describe( 'TemplatesList', () => {
 		expect( screen.getByTestId( 'row-2' ) ).toHaveTextContent(
 			'Untitled template'
 		);
+	} );
+
+	it( 'shows how each template starts, under its name', () => {
+		renderList();
+
+		expect( screen.getByTestId( 'row-1' ) ).toHaveTextContent(
+			'Goals Audience Timeline'
+		);
+		expect(
+			screen
+				.getByTestId( 'row-2' )
+				.querySelector( '.cortext-templates-list__excerpt' )
+		).toBeNull();
 	} );
 
 	it( 'opens a template from its title and from Edit', () => {

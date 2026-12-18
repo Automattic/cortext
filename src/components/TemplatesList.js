@@ -201,6 +201,7 @@ export default function TemplatesList( {
 		search: '',
 		fields: isRow ? [ 'defaults', 'modified' ] : [ 'modified' ],
 		titleField: 'title',
+		descriptionField: 'excerpt',
 		filters: [],
 		layout: TABLE_LAYOUT,
 	} ) );
@@ -271,6 +272,20 @@ export default function TemplatesList( {
 						</span>
 					</span>
 				),
+			},
+			{
+				// How the template starts, under its name.
+				id: 'excerpt',
+				label: __( 'Starts with', 'cortext' ),
+				enableHiding: false,
+				enableSorting: false,
+				getValue: ( { item } ) => item.excerpt ?? '',
+				render: ( { item } ) =>
+					item.excerpt ? (
+						<span className="cortext-templates-list__excerpt">
+							{ item.excerpt }
+						</span>
+					) : null,
 			},
 			{
 				id: 'defaults',

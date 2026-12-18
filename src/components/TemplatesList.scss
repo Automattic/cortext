@@ -21,6 +21,15 @@
 	margin-inline-start: auto;
 }
 
+.cortext-templates-list__excerpt {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-line-clamp: 1;
+	-webkit-box-orient: vertical;
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+}
+
 // Room for the drag handle before each template's name, as in a
 // collection's table.
 .cortext-templates-list {
