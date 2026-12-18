@@ -20,6 +20,26 @@ tbody > tr > td.cortext-row-reorder-cell {
 	padding-inline-start: var(--cortext-row-drag-content-offset);
 }
 
+// Under the pointer, the cell's highlight starts after the handle: the handle
+// moves the row, so it stays in the row's highlight with the checkbox.
+.cortext-data-view
+.dataviews-view-table
+tbody
+tr.cortext-row-reorder-target:is(:hover, .is-hovered) > td.cortext-row-reorder-cell:hover {
+	isolation: isolate;
+	box-shadow: none;
+
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		inset-inline-start: calc(var(--cortext-row-drag-content-offset) - #{$grid-unit-05});
+		z-index: -1;
+		background: var(--cortext-state-hover);
+		pointer-events: none;
+	}
+}
+
 // Row reorder transitions are off at rest. The drop freeze applies transforms
 // after dnd-kit ends the drag; if a row still has a computed transition in that
 // paint, the placed row animates from its old position. Keep the base rule at
