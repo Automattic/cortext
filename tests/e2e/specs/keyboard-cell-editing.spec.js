@@ -182,7 +182,7 @@ test.describe( 'Editing values from the keyboard', () => {
 			await expect( cell( 'Notes' ) ).toBeVisible();
 		} );
 
-		test( 'text: Escape cancels and Enter saves, both back on the cell', async ( {
+		test( 'text: Escape cancels back on the cell, and Enter saves', async ( {
 			page,
 			requestUtils,
 		} ) => {
@@ -202,7 +202,8 @@ test.describe( 'Editing values from the keyboard', () => {
 			await page.keyboard.type( 'Final' );
 			await page.keyboard.press( 'Enter' );
 
-			await expect( cell( 'Notes' ) ).toBeFocused();
+			// Enter saves and moves to the row below, as in a spreadsheet.
+			await expect( cell( 'Notes', 'Locked row' ) ).toBeFocused();
 			await expect( cell( 'Notes' ) ).toHaveText( 'Final' );
 			await expect
 				.poll( () =>
@@ -370,6 +371,45 @@ test.describe( 'Editing values from the keyboard', () => {
 			// The row above is locked, so Shift+Tab lands on the last value of
 			// the row before it.
 			await expect( cell( 'Project' ) ).toBeFocused();
+		} );
+
+		test( 'arrow keys move between cells', async ( { page } ) => {
+			await expect( canvas.getByRole( 'grid' ) ).toBeVisible();
+			await cell( 'Notes' ).focus();
+
+			await page.keyboard.press( 'ArrowRight' );
+			await expect( cell( 'Status' ) ).toBeFocused();
+			await page.keyboard.press( 'ArrowDown' );
+			await expect( cell( 'Status', 'Locked row' ) ).toBeFocused();
+			await page.keyboard.press( 'ArrowUp' );
+			await expect( cell( 'Status' ) ).toBeFocused();
+			await page.keyboard.press( 'ArrowLeft' );
+			await expect( cell( 'Notes' ) ).toBeFocused();
+			await expectCanvasStopUnfocused( page );
+		} );
+
+		test( 'typing starts an edit, and Enter saves and moves down', async ( {
+			page,
+			requestUtils,
+		} ) => {
+			await cell( 'Notes' ).focus();
+			await page.keyboard.type( 'Typed over' );
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Notes' } )
+			).toHaveValue( 'Typed over' );
+			await page.keyboard.press( 'Enter' );
+
+			await expect( cell( 'Notes', 'Locked row' ) ).toBeFocused();
+			await expect( cell( 'Notes' ) ).toHaveText( 'Typed over' );
+			await expect
+				.poll( () =>
+					savedMeta(
+						requestUtils,
+						fixture.row.id,
+						fixture.keys.notes
+					)
+				)
+				.toBe( 'Typed over' );
 		} );
 
 		test( 'a locked row has no cells to tab into', async ( {

@@ -4858,7 +4858,7 @@ test.describe( 'Collection view block', () => {
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 			const editing = canvas.locator( '.cortext-editable-cell--editing' );
 			await canvas
-				.getByRole( 'cell' )
+				.getByRole( 'gridcell' )
 				.getByRole( 'button', { name: 'Publisher', exact: true } )
 				.click();
 			await expect( editing ).toHaveCount( 1 );

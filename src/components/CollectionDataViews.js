@@ -64,6 +64,7 @@ import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import { getReadOnlyState } from '../documents/readOnly';
+import useCellGrid from '../hooks/useCellGrid';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -369,9 +370,11 @@ export default function CollectionDataViews( {
 	const claimEditingKeysRef = useClaimEditingKeys( {
 		escapeWithin: CELL_SELECTOR,
 	} );
+	const cellGridRef = useCellGrid( isTableLayout );
 	const dataViewRef = useMergeRefs( [
 		tableWrapperRef,
 		claimEditingKeysRef,
+		cellGridRef,
 	] );
 	const surfaceFocusRequestRef = useRef( surfaceFocusRequest );
 	surfaceFocusRequestRef.current = surfaceFocusRequest;
