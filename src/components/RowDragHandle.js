@@ -5,6 +5,7 @@ import {
 	useMemo,
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import { Icon, dragHandle } from '@wordpress/icons';
 import { useDraggable } from '@dnd-kit/core';
 
 import { INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR } from './dataViewItemLookup';
@@ -278,7 +279,9 @@ export default function RowDragHandle( {
 			tabIndex={ ! disabled && keyboardFocusable ? 0 : -1 }
 			aria-disabled={ disabled }
 			{ ...guardedListeners }
-		/>,
+		>
+			<Icon icon={ dragHandle } />
+		</span>,
 		row.handleEl
 	);
 }

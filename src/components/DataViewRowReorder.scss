@@ -102,19 +102,17 @@ body.cortext-row-dragging
 	border: 0;
 	border-radius: 2px;
 	background-color: transparent;
-	background-image:
-		radial-gradient(circle at 6px 7px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 12px 7px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 6px 12px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 12px 12px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 6px 17px, currentcolor 1px, transparent 1.5px),
-		radial-gradient(circle at 12px 17px, currentcolor 1px, transparent 1.5px);
 	color: var(--cortext-gray-700);
 	cursor: grab;
 	opacity: 0.55;
 	transform: translateY(-50%);
 	z-index: 2;
 	touch-action: none;
+}
+
+.cortext-row-drag-handle svg {
+	display: block;
+	fill: currentcolor;
 }
 
 .cortext-row-drag-handle:focus-visible {
