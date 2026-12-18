@@ -154,25 +154,6 @@
 		}
 	}
 
-	// The dragged copy. Its lift (the tilt and the shadow in `::after`) is
-	// what the drop straightens and fades once the card is in place.
-	&__overlay {
-		position: relative;
-		border-radius: var(--cortext-card-radius, 6px);
-		rotate: drop-placeholder.$card-tilt;
-
-		&::after {
-			content: "";
-			position: absolute;
-			inset: 0;
-			border-radius: inherit;
-			box-shadow:
-				0 8px 24px shadow.tint(100%),
-				0 0 0 1px shadow.tint(33%);
-			pointer-events: none;
-		}
-	}
-
 	// Holds the dragged card's place, the way rows mark theirs.
 	&__drop-placeholder {
 		position: relative;

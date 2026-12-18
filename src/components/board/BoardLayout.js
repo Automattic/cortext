@@ -33,17 +33,12 @@ import { boardColumns, resolveBoardGroupField } from './boardColumns';
 import { boardKeyboardCoordinates } from './boardKeyboard';
 import { valueMatchesFilters } from '../groupedFilters';
 import {
-	DROP_EASING,
 	DROP_MOVE_DURATION,
 	DROP_RETURN_DURATION,
-	DROP_SETTLE_DURATION,
-	DROP_START_TIMEOUT,
-	DROP_WATCHDOG_TIMEOUT,
 	canAnimateDrop,
-	dropTransform,
-	nextAnimationFrame,
-	waitForAnimation,
 } from '../dropLanding';
+import useDropLanding from '../../hooks/useDropLanding';
+import dragAnnouncements from '../dragAnnouncements';
 import {
 	canDropInColumn,
 	cardPlacement,
@@ -98,7 +93,7 @@ function DraggableCard( {
 	// A hidden card has no box to drop on.
 	const { setNodeRef: setDropNodeRef } = useDroppable( {
 		id: `drop:${ id }`,
-		data: { column, index },
+		data: { column, index, row },
 		disabled: ! canDrop || isHidden,
 	} );
 	const setNodeRef = useCallback(
@@ -332,7 +327,6 @@ export default function BoardLayout( {
 	const boardRef = useRef( null );
 	const placeholderRef = useRef( null );
 	const positionsRef = useRef( null );
-	const pendingDropRef = useRef( null );
 	const refocusRef = useRef( null );
 	const landingRef = useRef( null );
 	const updateLanding = useCallback( ( next ) => {
@@ -410,129 +404,76 @@ export default function BoardLayout( {
 		}
 	} );
 
+	// Cards and columns by name, for screen readers.
+	const accessibility = useMemo( () => {
+		const titleOf = ( row ) =>
+			fieldsById.get( TITLE_FIELD_ID )?.getValue?.( { item: row } ) ||
+			__( '(untitled)', 'cortext' );
+		return {
+			announcements: dragAnnouncements( ( item ) => {
+				if ( item.id === PLACEHOLDER_DROP_ID ) {
+					return landingRef.current?.column.label;
+				}
+				const { row, column } = item.data?.current ?? {};
+				return row ? titleOf( row ) : column?.label;
+			} ),
+		};
+	}, [ fieldsById ] );
+
+	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding( {
+		getTarget: () => placeholderRef.current?.getBoundingClientRect(),
+	} );
+
 	// Lands the drop: the card leaves the drag, and `move` saves it. With
-	// motion, the dragged card first slides onto the placeholder; the drag
-	// library calls `animateCardDrop` for that, or the drop lands on its own.
+	// motion, the dragged card first slides onto the placeholder.
 	const startLanding = useCallback(
 		( move, duration, columnId ) => {
-			const ownerWindow =
-				boardRef.current?.ownerDocument?.defaultView ?? window;
-			const pending = { duration, landed: false };
-			pending.land = () => {
-				if ( pending.landed ) {
-					return;
+			const card = activeCardRef.current;
+			prepareLanding(
+				() => {
+					const node = card?.nodeRef?.current;
+					if ( node ) {
+						draggedCardBoxes.delete( node );
+					}
+					setActiveCard( null );
+					updateLanding( null );
+					move?.();
+					if ( card?.fromKeyboard ) {
+						refocusRef.current = {
+							rowId: card.row.id,
+							columnId: columnId ?? card.column.id,
+						};
+					}
+				},
+				{
+					duration,
+					ownerWindow:
+						boardRef.current?.ownerDocument?.defaultView ?? window,
 				}
-				pending.landed = true;
-				ownerWindow.clearTimeout( pending.timer );
-				if ( pendingDropRef.current === pending ) {
-					pendingDropRef.current = null;
-				}
-				const card = activeCardRef.current;
-				const node = card?.nodeRef?.current;
-				if ( node ) {
-					draggedCardBoxes.delete( node );
-				}
-				setActiveCard( null );
-				updateLanding( null );
-				move?.();
-				if ( card?.fromKeyboard ) {
-					refocusRef.current = {
-						rowId: card.row.id,
-						columnId: columnId ?? card.column.id,
-					};
-				}
-			};
-			if ( ! canAnimateDrop( ownerWindow ) ) {
-				pending.land();
-				return;
-			}
-			pendingDropRef.current = pending;
-			pending.timer = ownerWindow.setTimeout(
-				pending.land,
-				DROP_START_TIMEOUT
 			);
 		},
-		[ updateLanding ]
+		[ prepareLanding, updateLanding ]
 	);
 
-	const animateCardDrop = useCallback(
-		async ( { dragOverlay, transform = {} } ) => {
-			const pending = pendingDropRef.current;
-			const node = dragOverlay?.node;
-			if ( ! pending || ! node?.isConnected ) {
-				return;
+	const onDragStart = useCallback(
+		( { active, activatorEvent } ) => {
+			// A new drag lands the last drop at once.
+			finishLanding();
+			refocusRef.current = null;
+			positionsRef.current = cardPositions( boardRef.current );
+			const node = active.data.current?.nodeRef?.current;
+			const box = node ? getClientRect( node ) : null;
+			if ( box ) {
+				draggedCardBoxes.set( node, box );
 			}
-			const ownerWindow = node.ownerDocument.defaultView ?? window;
-			ownerWindow.clearTimeout( pending.timer );
-			pending.timer = ownerWindow.setTimeout(
-				pending.land,
-				DROP_WATCHDOG_TIMEOUT
-			);
-			const lifted = node.querySelector( '.cortext-board__overlay' );
-			const target = placeholderRef.current?.getBoundingClientRect();
-			if ( target ) {
-				const current = node.getBoundingClientRect();
-				const options = {
-					duration: pending.duration,
-					easing: DROP_EASING,
-					fill: 'forwards',
-				};
-				const landed = {
-					...transform,
-					x: ( transform.x ?? 0 ) + target.left - current.left,
-					y: ( transform.y ?? 0 ) + target.top - current.top,
-				};
-				await Promise.all( [
-					waitForAnimation(
-						node.animate(
-							[
-								{ transform: dropTransform( transform ) },
-								{ transform: dropTransform( landed ) },
-							],
-							options
-						)
-					),
-					waitForAnimation(
-						lifted?.animate(
-							// From the tilt the stylesheet gives it.
-							[ { rotate: '0deg' } ],
-							options
-						)
-					),
-				] );
-			}
-			// The card sits under the dragged one now. Fade only its lifted
-			// look, so nothing changes when the drag goes away.
-			pending.land();
-			await nextAnimationFrame( ownerWindow );
-			await waitForAnimation(
-				lifted?.animate( [ { opacity: 1 }, { opacity: 0 } ], {
-					duration: DROP_SETTLE_DURATION,
-					easing: DROP_EASING,
-					fill: 'forwards',
-					pseudoElement: '::after',
-				} )
-			);
+			setActiveCard( {
+				...active.data.current,
+				height: box?.height,
+				fromKeyboard: activatorEvent?.type === 'keydown',
+			} );
 		},
-		[]
+		[ finishLanding ]
 	);
-
-	const onDragStart = useCallback( ( { active, activatorEvent } ) => {
-		// A new drag lands the last drop at once.
-		pendingDropRef.current?.land();
-		refocusRef.current = null;
-		positionsRef.current = cardPositions( boardRef.current );
-		const node = active.data.current?.nodeRef?.current;
-		const box = node ? getClientRect( node ) : null;
-		if ( box ) {
-			draggedCardBoxes.set( node, box );
-		}
-		setActiveCard( {
-			...active.data.current,
-			height: box?.height,
-			fromKeyboard: activatorEvent?.type === 'keydown',
-		} );
-	}, [] );
 	const onDragMove = useCallback(
 		( { active, over } ) => {
 			if ( over?.id !== PLACEHOLDER_DROP_ID ) {
@@ -630,6 +571,7 @@ export default function BoardLayout( {
 	return (
 		<DndContext
 			sensors={ sensors }
+			accessibility={ accessibility }
 			collisionDetection={ boardCollisionDetection }
 			measuring={ MEASURING }
 			onDragStart={ onDragStart }
@@ -707,9 +649,9 @@ export default function BoardLayout( {
 					<div className="cortext-board__empty">{ empty }</div>
 				) : null }
 			</div>
-			<DragOverlay dropAnimation={ animateCardDrop }>
+			<DragOverlay dropAnimation={ dropAnimation }>
 				{ activeCard ? (
-					<div className="cortext-board__overlay">
+					<div className="cortext-drag-lift cortext-drag-lift--card">
 						<BoardCard
 							item={ activeCard.row }
 							isOverlay
