@@ -243,6 +243,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 // -- Document identity: cover and icon (PHP-rendered markup) -------------
+// tech-debt.md#td-published-styles-second-copy
 // The cover/icon render callbacks emit these persisted classes on the public
 // page. The icon block's layout is shared with the editor
 // (blocks/document-icon/_style.scss); the editor styles the cover from its
@@ -472,6 +473,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 // -- Document properties (PHP-rendered markup) ----------------------------
+// tech-debt.md#td-published-styles-second-copy
 // Drawn like the editor's properties panel: one group per trait, headed by
 // the collection's icon and name, then a label column with each property's
 // type icon and a value column. Values use the same chips and links as

@@ -521,6 +521,16 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** Render the header from the document's data instead of from stored blocks: canvas chrome above `BlockCanvas` in the editor, and the template on the public page. Then strip the header blocks from stored content. Until then, any new writer of the icon or cover meta has to write the matching block too.
 
+<a id="td-published-styles-second-copy"></a>
+
+**Published pages style some pieces a second time.**
+
+**What.** A published page loads `frontend.css`, not the editor's bundles, so whatever the editor styles in a file the front end doesn't import gets written again in `src/frontend.scss`. Callouts, bookmarks, to-do lists, chips, the document icon block and person and link mentions share one partial with the editor. Document mentions, the cover, the icon's own sizes and the links in a view's cells are still two copies. Document properties go further: the page renders them in PHP with its own markup and classes, while the editor draws them with the row detail's React components, so the published rules restate the editor's sizes, fonts and spacing by hand. The published table's header height is set the same way, since the editor's header is a different button. Nothing ties the copies together, so a change to one side drifts until someone compares the two.
+
+**Where.** `src/frontend.scss` (the mention, document identity, cell and document properties sections), against `src/components/mention/mention.scss`, `src/blocks/document-cover/edit.scss`, `src/components/DocumentIcon.scss`, `src/components/CollectionDataViews.scss` and `src/components/RowDetailView.scss`; the properties markup in `includes/Editor/DocumentPropertiesBlock.php`.
+
+**Solution.** Move each remaining piece to a partial keyed on the classes both sides render, as `src/blocks/document-icon/_style.scss` does, and give published properties the row detail's classes so one set of rules draws both. A check that renders a document in the canvas and on its page and compares computed styles would catch the next drift.
+
 ### Editor and workspace UX
 
 <a id="td-block-canvas-style-runtime-bridge"></a>
