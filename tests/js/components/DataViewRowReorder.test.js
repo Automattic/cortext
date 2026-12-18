@@ -706,7 +706,7 @@ describe( 'DataViewRowReorder', () => {
 		);
 
 		expect( preview ).toHaveStyle( { width: '712px' } );
-		expect( previewCells ).toHaveLength( 8 );
+		expect( previewCells ).toHaveLength( 9 );
 		expect( previewCells[ 0 ] ).toHaveClass(
 			'cortext-row-drag-preview__cell--checkbox'
 		);
@@ -721,20 +721,116 @@ describe( 'DataViewRowReorder', () => {
 		expect( previewCells[ 1 ] ).toHaveTextContent( 'Title' );
 		expect( previewCells[ 5 ] ).toHaveStyle( { flex: '0 0 134px' } );
 		expect( previewCells[ 5 ] ).toHaveTextContent( 'Notes' );
-		expect( previewCells[ 6 ] ).toHaveClass(
+		// The row shows the start of the next field before the actions
+		// chrome, so the preview keeps that part and cuts it where the chrome
+		// begins.
+		expect( previewCells[ 6 ] ).toHaveTextContent( 'Rock' );
+		expect( previewCells[ 6 ] ).toHaveStyle( { flex: '0 0 2px' } );
+		expect( previewCells[ 7 ] ).toHaveClass(
 			'cortext-row-drag-preview__cell--spacer'
 		);
-		expect( previewCells[ 6 ] ).toHaveStyle( { flex: '0 0 10px' } );
-		expect( previewCells[ 7 ] ).toHaveClass(
+		expect( previewCells[ 7 ] ).toHaveStyle( { flex: '0 0 8px' } );
+		expect( previewCells[ 8 ] ).toHaveClass(
 			'cortext-row-drag-preview__cell--actions'
 		);
-		expect( previewCells[ 7 ] ).toHaveStyle( { flex: '0 0 40px' } );
-		expect( previewCells[ 7 ] ).toBeEmptyDOMElement();
+		expect( previewCells[ 8 ] ).toHaveStyle( { flex: '0 0 40px' } );
+		expect( previewCells[ 8 ] ).toBeEmptyDOMElement();
 		expect( preview.querySelector( 'button' ) ).not.toBeInTheDocument();
 		expect( preview.textContent ).toContain( 'Notes' );
 		expect( preview.textContent ).not.toContain( 'Hidden description' );
-		expect( preview.textContent ).not.toContain( 'Rock' );
 		expect( preview.textContent ).not.toMatch( /^0|0$/ );
+	} );
+
+	it( 'keeps a title cut by a narrow table in the preview', async () => {
+		// With the inspector open, the visible part of the table can be
+		// narrower than the title column, which runs under the sticky actions.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr>
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td><span>Title</span></td>
+							<td><span>Status</span></td>
+							<td class="dataviews-view-table__actions-column dataviews-view-table__actions-column--sticky"><button type="button">0</button></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 390,
+				height: 40,
+				right: 400,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 1000,
+			height: 40,
+			right: 1010,
+			bottom: 40,
+		} );
+		[
+			[ 10, 32 ],
+			[ 42, 358 ],
+			[ 400, 220 ],
+			[ 356, 44 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const primary = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelector( '.cortext-row-drag-preview__cell--primary' );
+			expect( primary ).toHaveTextContent( 'Title' );
+			// Cut where the actions chrome begins, as the row is.
+			expect( primary ).toHaveStyle( { flex: '0 0 310px' } );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
 	} );
 
 	it( 'builds the table preview in RTL inline order', async () => {

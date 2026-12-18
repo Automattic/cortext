@@ -353,8 +353,9 @@ function selectVisibleCells(
 	expectedFieldCount
 ) {
 	const fieldLimit = expectedFieldCount ?? Infinity;
-	const fitsContent = ( rect ) =>
-		rect.left >= bounds.contentLeft && rect.right <= bounds.contentRight;
+	const content = { left: bounds.contentLeft, right: bounds.contentRight };
+	const overlapsContent = ( rect ) =>
+		rect.right > content.left && rect.left < content.right;
 	const visible = [];
 	let fieldCellsSeen = 0;
 	for ( const info of measuredCells ) {
@@ -364,16 +365,22 @@ function selectVisibleCells(
 		}
 		const isField =
 			! isCheckbox && ! isKnownActions && fieldCellsSeen < fieldLimit;
-		// Drop fields that overflow the reserved content zone and also drop
-		// unknown trailing cells (fields beyond `view.fields`) so they don't
-		// crowd the actions chrome.
-		if ( ! isCheckbox && ! isKnownActions && ! fitsContent( rect ) ) {
+		// Fields and unknown trailing cells (fields beyond `view.fields`) stop
+		// at the reserved content zone, so they don't crowd the actions
+		// chrome. A field the zone cuts keeps its visible part, as the row
+		// does: in a narrow table the title can be the only one, and dropping
+		// it left the preview empty.
+		const isUtility = isCheckbox || isKnownActions;
+		if ( ! isUtility && ! overlapsContent( rect ) ) {
 			continue;
 		}
 		if ( isField ) {
 			fieldCellsSeen += 1;
 		}
-		const clipped = clipRectToContainer( rect, containerRect );
+		const clipped = clipRectToContainer(
+			rect,
+			isUtility ? containerRect : content
+		);
 		if ( clipped.width <= 0 ) {
 			continue;
 		}
