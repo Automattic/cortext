@@ -123,7 +123,6 @@ export default function TemplatesManagerModal( {
 					collectionId={ collectionId }
 					onEdit={ edit }
 					onUse={ use }
-					isPicking={ isPicking }
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

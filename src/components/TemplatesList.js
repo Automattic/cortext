@@ -129,9 +129,6 @@ function DeleteTemplateModal( { items, closeModal, onDelete } ) {
  * @param {Function} props.onUse          Called with a template to create a
  *                                        document from it, or with null for a
  *                                        blank one.
- * @param {boolean}  props.isPicking      Whether the list is there to pick a
- *                                        template: clicking a title creates a
- *                                        document instead of opening it.
  * @param {?string}  props.error          A failed create, from the caller.
  * @param {Function} props.onDismissError Clears `error`.
  */
@@ -140,7 +137,6 @@ export default function TemplatesList( {
 	collectionId = null,
 	onEdit,
 	onUse,
-	isPicking = false,
 	error: createError = null,
 	onDismissError,
 } ) {
@@ -226,7 +222,7 @@ export default function TemplatesList( {
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
 					<span className="cortext-templates-list__name">
-						{ item.isBlank && ! isPicking ? (
+						{ item.isBlank ? (
 							<span className="cortext-templates-list__blank">
 								{ templateTitle( item ) }
 							</span>
@@ -234,11 +230,7 @@ export default function TemplatesList( {
 							<Button
 								className="cortext-templates-list__title"
 								variant="link"
-								onClick={ () =>
-									isPicking
-										? createFromItem( item )
-										: onEdit( item.id )
-								}
+								onClick={ () => onEdit( item.id ) }
 							>
 								{ templateTitle( item ) }
 							</Button>
@@ -271,7 +263,7 @@ export default function TemplatesList( {
 				render: ( { item } ) => editedAgo( item ),
 			},
 		],
-		[ fieldLabels, isPicking, onEdit, createFromItem ]
+		[ fieldLabels, onEdit ]
 	);
 
 	const actions = useMemo( () => {

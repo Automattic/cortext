@@ -36,3 +36,22 @@
 		padding-inline-start: var(--cortext-row-drag-content-offset);
 	}
 }
+
+// Creating from a template is what the list is for, so it shows on every
+// row, not only the hovered one. A long name is cut short; the full name is
+// right beside it.
+.cortext-templates-list .dataviews-view-table .dataviews-item-actions .components-button:not(.dataviews-all-actions-button) {
+	display: block;
+	max-width: 18em;
+	overflow: hidden;
+	opacity: 1;
+	line-height: 32px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+// A row without a menu, like the blank document's, keeps its button in line
+// with the others.
+.cortext-templates-list .dataviews-view-table .dataviews-item-actions:not(:has(.dataviews-all-actions-button)) {
+	padding-inline-end: 32px;
+}

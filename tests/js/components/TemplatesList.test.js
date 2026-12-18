@@ -232,29 +232,7 @@ describe( 'TemplatesList', () => {
 		expect( onEdit ).toHaveBeenNthCalledWith( 2, 2 );
 	} );
 
-	it( 'creates from a template with its title or Create from when picking one', async () => {
-		const { onEdit, onUse } = renderList( { isPicking: true } );
-
-		await act( async () =>
-			fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) )
-		);
-		await act( async () =>
-			fireEvent.click(
-				screen.getByRole( 'button', {
-					name: 'Create from “Untitled template” 2',
-				} )
-			)
-		);
-
-		expect( onUse ).toHaveBeenNthCalledWith( 1, templates[ 0 ] );
-		expect( onUse ).toHaveBeenNthCalledWith( 2, templates[ 1 ] );
-		expect( onEdit ).not.toHaveBeenCalled();
-		expect(
-			screen.getByRole( 'button', { name: 'Edit 1' } )
-		).toBeInTheDocument();
-	} );
-
-	it( 'offers to create from a template when managing them too', async () => {
+	it( 'creates from a template or a blank document, in any list', async () => {
 		const { onEdit, onUse } = renderList();
 
 		await act( async () =>
@@ -273,7 +251,7 @@ describe( 'TemplatesList', () => {
 		expect( onUse ).toHaveBeenNthCalledWith( 1, templates[ 0 ] );
 		expect( onUse ).toHaveBeenNthCalledWith( 2, null );
 		expect( onEdit ).not.toHaveBeenCalled();
-		// Only picking creates from the blank document's title.
+		// The blank document has nothing to open.
 		expect(
 			screen.queryByRole( 'button', { name: 'Blank document' } )
 		).not.toBeInTheDocument();
@@ -377,35 +355,19 @@ describe( 'TemplatesList', () => {
 		const onUse = jest.fn(
 			() => new Promise( ( resolve ) => ( finish = resolve ) )
 		);
-		renderList( { onUse, isPicking: true } );
+		renderList( { onUse } );
+		const create = () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Create from “Brief” 1' } )
+			);
 
-		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
-		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		create();
+		create();
 		expect( onUse ).toHaveBeenCalledTimes( 1 );
 
 		await act( async () => finish() );
-		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		create();
 		expect( onUse ).toHaveBeenCalledTimes( 2 );
-	} );
-
-	it( 'creates a blank document when picking the blank one', async () => {
-		const { onUse } = renderList( { isPicking: true } );
-
-		await act( async () =>
-			fireEvent.click(
-				screen.getByRole( 'button', { name: 'Blank document' } )
-			)
-		);
-		await act( async () =>
-			fireEvent.click(
-				screen.getByRole( 'button', {
-					name: 'Create blank document blank',
-				} )
-			)
-		);
-
-		expect( onUse ).toHaveBeenNthCalledWith( 1, null );
-		expect( onUse ).toHaveBeenNthCalledWith( 2, null );
 	} );
 
 	it( 'marks the default template and offers to switch it', async () => {
