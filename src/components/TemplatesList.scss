@@ -15,26 +15,10 @@
 	width: 100%;
 }
 
-// Use and Edit look like Open in a collection's table and, like it, show
-// with their row: under the pointer, with keyboard focus, and always on
-// touch screens.
 .cortext-templates-list__row-actions {
 	display: inline-flex;
 	gap: 4px;
 	margin-inline-start: auto;
-}
-
-.cortext-templates-list .dataviews-view-table tbody tr:is(:hover, :focus-within) .cortext-title-cell__open.components-button {
-	opacity: 1;
-	pointer-events: auto;
-}
-
-@media (hover: none) {
-
-	.cortext-templates-list .cortext-title-cell__open.components-button {
-		opacity: 1;
-		pointer-events: auto;
-	}
 }
 
 .cortext-templates-list__default {
@@ -52,14 +36,6 @@
 	--cortext-row-drag-handle-size: 24px;
 	--cortext-row-drag-content-gap: 6px;
 	--cortext-row-drag-content-offset: calc(var(--cortext-row-drag-handle-size) + var(--cortext-row-drag-content-gap));
-
-	// DataViews lets the name's wrappers shrink to the text, so Use and Edit
-	// would follow it. Fill the cell, as a collection's table does, to keep
-	// them at its end.
-	.dataviews-view-table tbody .dataviews-view-table__primary-column-content,
-	.dataviews-view-table tbody .dataviews-title-field {
-		width: 100%;
-	}
 
 	// The blank document has no handle but lines up with the templates.
 	.dataviews-view-table tbody > tr > td.cortext-row-reorder-cell,

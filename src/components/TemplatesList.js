@@ -24,6 +24,7 @@ import { addCard, copy, pencil, trash } from '@wordpress/icons';
 import './TemplatesList.scss';
 
 import DataViewRowReorder from './DataViewRowReorder';
+import RowAction from './RowAction';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
 	TEMPLATE_KIND_ROW,
@@ -240,40 +241,34 @@ export default function TemplatesList( {
 								{ __( 'Default', 'cortext' ) }
 							</span>
 						) : null }
-						{ /* Like Open in a collection's table: at the end of
-						the name, with its row. Use comes last, so it lines
-						up on the blank document too. */ }
+						{ /* At the end of the name, like Open in a
+						collection's table. Use comes last, so it lines up on
+						the blank document too. */ }
 						<span className="cortext-templates-list__row-actions">
 							{ item.isBlank ? null : (
-								<Button
-									className="cortext-title-cell__open"
+								<RowAction
 									icon={ pencil }
 									label={ sprintf(
 										/* translators: %s: template title. */
 										__( 'Edit “%s”', 'cortext' ),
 										templateTitle( item )
 									) }
-									size="small"
-									variant="tertiary"
 									onClick={ () => onEdit( item.id ) }
 								>
 									{ __( 'Edit', 'cortext' ) }
-								</Button>
+								</RowAction>
 							) }
-							<Button
-								className="cortext-title-cell__open"
+							<RowAction
 								icon={ addCard }
 								label={ sprintf(
 									/* translators: %s: template title. */
 									__( 'Use “%s”', 'cortext' ),
 									templateTitle( item )
 								) }
-								size="small"
-								variant="tertiary"
 								onClick={ () => createFromItem( item ) }
 							>
 								{ __( 'Use', 'cortext' ) }
-							</Button>
+							</RowAction>
 						</span>
 					</span>
 				),
