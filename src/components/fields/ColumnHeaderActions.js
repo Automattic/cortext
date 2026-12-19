@@ -30,7 +30,11 @@ import './ColumnHeaderActions.scss';
 
 import AddFieldPopover from './AddFieldPopover';
 import FieldActionsMenu from './FieldActionsMenu';
-import { FieldTypeIcon, SystemFieldIcon } from './fieldTypes';
+import {
+	dataViewFieldIcon,
+	FieldTypeIcon,
+	SystemFieldIcon,
+} from './fieldTypes';
 import { RowMutationContext } from '../EditableCell';
 import { useMappedField } from '../CollectionFieldsContext';
 import { useIsSchemaFrozen } from '../collectionFieldsContextObject';
@@ -564,6 +568,13 @@ function FieldActions( {
 														<Menu.Item
 															key={
 																hiddenField.id
+															}
+															prefix={
+																<Menu.PrefixIcon
+																	icon={ dataViewFieldIcon(
+																		hiddenField
+																	) }
+																/>
 															}
 															onClick={ () =>
 																dispatchInsert(
