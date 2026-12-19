@@ -1076,7 +1076,10 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 	}, [ postId, postType ] );
 
 	useLayoutEffect( () => {
-		if ( isReadOnlyDocument ) {
+		// Until the editor holds this document, the block list is still the
+		// previous document's. Removing a block from it edits that document,
+		// and autosave then saves it without the block.
+		if ( ! isEditorPostReady || isReadOnlyDocument ) {
 			return;
 		}
 
@@ -1130,6 +1133,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		collectionBodyClientIds,
 		hasOwner,
 		hasTitle,
+		isEditorPostReady,
 		isLocked,
 		isReadOnlyDocument,
 		lockedCollectionBodyClientIds,
@@ -1159,6 +1163,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 
 	useLayoutEffect( () => {
 		if (
+			! isEditorPostReady ||
 			isReadOnlyDocument ||
 			ownerBlockName ||
 			! shouldSeedEmptyBodyBlock ||
@@ -1188,6 +1193,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		hasTitle,
 		iconMeta,
 		insertBlocks,
+		isEditorPostReady,
 		isReadOnlyDocument,
 		ownerBlockName,
 		shouldSeedEmptyBodyBlock,
