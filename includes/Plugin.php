@@ -19,6 +19,7 @@ use Cortext\Block\Callout;
 use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
 use Cortext\Documents\KindOfBackfill;
+use Cortext\Editor\BlockLossRevision;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
@@ -112,6 +113,7 @@ final class Plugin {
 		$trash_cascade->register();
 
 		( new RevisionThrottle() )->register();
+		( new BlockLossRevision() )->register();
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
 		$property_text = new PropertyText();
