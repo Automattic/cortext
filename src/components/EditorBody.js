@@ -1044,6 +1044,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 	);
 	const {
 		insertBlocks,
+		__unstableMarkNextChangeAsNotPersistent,
 		moveBlocksToPosition,
 		removeBlock,
 		hideInsertionPoint,
@@ -1161,11 +1162,25 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		shouldHideHeaderInsertionPoint,
 	] );
 
+	// Row scaffolding belongs in the editor until the first real edit.
+	const insertInitialBlock = useCallback(
+		( block, index ) => {
+			if ( isRow ) {
+				__unstableMarkNextChangeAsNotPersistent( {
+					history: 'ignore',
+				} );
+			}
+			insertBlocks( block, index, undefined, false );
+		},
+		[ isRow, insertBlocks, __unstableMarkNextChangeAsNotPersistent ]
+	);
+
 	useLayoutEffect( () => {
 		if (
 			! isEditorPostReady ||
 			isReadOnlyDocument ||
 			ownerBlockName ||
+			! propertiesContextStable ||
 			! shouldSeedEmptyBodyBlock ||
 			duplicateHeaderIds.length > 0 ||
 			( featuredId > 0 && ! hasCover ) ||
@@ -1176,11 +1191,9 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			return;
 		}
 
-		insertBlocks(
+		insertInitialBlock(
 			createBlock( 'core/paragraph' ),
-			emptyBodyInsertionIndex,
-			undefined,
-			false
+			emptyBodyInsertionIndex
 		);
 	}, [
 		duplicateHeaderIds.length,
@@ -1192,10 +1205,11 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		isRow,
 		hasTitle,
 		iconMeta,
-		insertBlocks,
+		insertInitialBlock,
 		isEditorPostReady,
 		isReadOnlyDocument,
 		ownerBlockName,
+		propertiesContextStable,
 		shouldSeedEmptyBodyBlock,
 	] );
 
@@ -1215,7 +1229,12 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		// post before EditorProvider hydrates it into core/editor. Header blocks
 		// inserted during that gap are overwritten, so wait for the store to
 		// identify the target post.
-		if ( ! isEditorPostReady || isReadOnlyDocument || isLocked ) {
+		if (
+			! isEditorPostReady ||
+			! propertiesContextStable ||
+			isReadOnlyDocument ||
+			isLocked
+		) {
 			return;
 		}
 
@@ -1237,14 +1256,12 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		startTyping();
 
 		if ( needsCover ) {
-			insertBlocks(
+			insertInitialBlock(
 				createBlock( DOCUMENT_COVER_BLOCK, {
 					align: 'full',
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				0,
-				undefined,
-				false
+				0
 			);
 		}
 		if ( needsIcon ) {
@@ -1254,25 +1271,21 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			} else if ( featuredId > 0 ) {
 				iconIndex = 1;
 			}
-			insertBlocks(
+			insertInitialBlock(
 				createBlock( DOCUMENT_ICON_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				iconIndex,
-				undefined,
-				false
+				iconIndex
 			);
 		}
 		const computedTitleIndex =
 			( featuredId > 0 ? 1 : 0 ) + ( iconMeta ? 1 : 0 );
 		if ( needsTitle ) {
-			insertBlocks(
+			insertInitialBlock(
 				createBlock( POST_TITLE_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				computedTitleIndex,
-				undefined,
-				false
+				computedTitleIndex
 			);
 		}
 		if ( needsProperties ) {
@@ -1285,13 +1298,11 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			const anchorTitleIndex = needsTitle
 				? computedTitleIndex
 				: titleIndex + ( needsCover ? 1 : 0 ) + ( needsIcon ? 1 : 0 );
-			insertBlocks(
+			insertInitialBlock(
 				createBlock( DOCUMENT_PROPERTIES_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				anchorTitleIndex + 1,
-				undefined,
-				false
+				anchorTitleIndex + 1
 			);
 		}
 		if ( needsOwner ) {
@@ -1324,11 +1335,13 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		hasTitle,
 		iconMeta,
 		insertBlocks,
+		insertInitialBlock,
 		isEditorPostReady,
 		isLocked,
 		isReadOnlyDocument,
 		ownerBlockName,
 		postId,
+		propertiesContextStable,
 		record,
 		startTyping,
 		stopTyping,
