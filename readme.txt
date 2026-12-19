@@ -4,7 +4,7 @@ Tags: knowledge-base, collections, custom-post-types, block-editor, publishing
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.7.0
+Stable tag: 0.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -89,6 +89,132 @@ WordPress.com's Terms of Service (https://wordpress.com/tos/) and Automattic's P
 1. A collection of books, with relations to their authors and publishers.
 
 == Changelog ==
+
+= 0.8.0 =
+Enhancements:
+
+**Canvas**
+
+* Add pages with /page in the peek. ([#929](https://github.com/Automattic/cortext/pull/929))
+
+**Collections**
+
+* Insert a hidden property beside a column from its menu. ([#904](https://github.com/Automattic/cortext/pull/904))
+* Give every column the same menu, with Add filter. ([#909](https://github.com/Automattic/cortext/pull/909))
+* Pick how a table, grid or list groups its rows. ([#915](https://github.com/Automattic/cortext/pull/915))
+* Group Move and Insert so a column's menu fits on a laptop screen. ([#922](https://github.com/Automattic/cortext/pull/922))
+* Rename a view in place of its tab, like a column or a document. ([#924](https://github.com/Automattic/cortext/pull/924))
+* Light up only the property name or value under the pointer. ([#932](https://github.com/Automattic/cortext/pull/932))
+
+**Shell**
+
+* Preview tables and row properties. ([#868](https://github.com/Automattic/cortext/pull/868))
+* Wrap UI text without leaving a word alone on its last line. ([#883](https://github.com/Automattic/cortext/pull/883))
+* Show the document's icon in the inspector without a frame. ([#894](https://github.com/Automattic/cortext/pull/894))
+
+**Publishing**
+
+* Show a document's properties on its public page. ([#878](https://github.com/Automattic/cortext/pull/878))
+
+**Other**
+
+* Add anonymous usage counters, off by default in the plugin. ([#843](https://github.com/Automattic/cortext/pull/843))
+* Keep the New menus to three templates. ([#845](https://github.com/Automattic/cortext/pull/845))
+* Bring in every view of a Notion database. ([#847](https://github.com/Automattic/cortext/pull/847))
+* Theme the whole app in light or dark, and keep the choice with the account. ([#850](https://github.com/Automattic/cortext/pull/850))
+* Let the site show published documents in the Cortext theme. ([#851](https://github.com/Automattic/cortext/pull/851))
+* Pick a look, with palettes, an interface style and a document style. ([#852](https://github.com/Automattic/cortext/pull/852))
+* Pick each mode's palette and an accent, and give each collection a color. ([#853](https://github.com/Automattic/cortext/pull/853))
+* Rebuild Appearance like Global Styles, with palettes of your own. ([#854](https://github.com/Automattic/cortext/pull/854))
+* Carry the looks through every control, color and font of the app. ([#855](https://github.com/Automattic/cortext/pull/855))
+* Publish documents in the Cortext look by default. ([#856](https://github.com/Automattic/cortext/pull/856))
+* Print only the theme CSS published documents use. ([#861](https://github.com/Automattic/cortext/pull/861))
+* Give the block toolbar the interface style's outline and shadow. ([#862](https://github.com/Automattic/cortext/pull/862))
+* Pick a look and a mode in the tour. ([#863](https://github.com/Automattic/cortext/pull/863))
+* Count which features get used, the workspace size and a return in the second month. ([#865](https://github.com/Automattic/cortext/pull/865))
+* Outline popovers and modals in a lighter gray in dark mode. ([#871](https://github.com/Automattic/cortext/pull/871))
+* Show whose view the preview is and pick the published look on a Readers tab. ([#873](https://github.com/Automattic/cortext/pull/873))
+* Keep the app still while it loads. ([#874](https://github.com/Automattic/cortext/pull/874))
+* Give WordPress's newer menus the look's outline, shadow and corners. ([#875](https://github.com/Automattic/cortext/pull/875))
+* Preload the next result's tables and properties. ([#876](https://github.com/Automattic/cortext/pull/876))
+* Give every menu the same sizes and highlight, and icons on actions and filters. ([#879](https://github.com/Automattic/cortext/pull/879))
+* Ask for a result's tables before its content loads. ([#880](https://github.com/Automattic/cortext/pull/880))
+* Add amber and white phosphors to Console. ([#886](https://github.com/Automattic/cortext/pull/886))
+* Paint Cortext light's main buttons in its accent. ([#887](https://github.com/Automattic/cortext/pull/887))
+* Size a document's properties like its table, per document style. ([#888](https://github.com/Automattic/cortext/pull/888))
+* Set Gazette documents like a newspaper. ([#889](https://github.com/Automattic/cortext/pull/889))
+* Give the controls in view and filter panels the look's fields. ([#890](https://github.com/Automattic/cortext/pull/890))
+* Write WordPress's components in the palette's ink. ([#891](https://github.com/Automattic/cortext/pull/891))
+* Use the accent in Doodle and Margin as Cortext does. ([#896](https://github.com/Automattic/cortext/pull/896))
+* Quiet relation chips down to the rest of the row. ([#903](https://github.com/Automattic/cortext/pull/903))
+* Keep formulas that read when a page was created or edited. ([#911](https://github.com/Automattic/cortext/pull/911))
+* Add pages inside a row with /page. ([#912](https://github.com/Automattic/cortext/pull/912))
+* Bring in the pages and databases inside a row. ([#913](https://github.com/Automattic/cortext/pull/913))
+* Group dates by day, week, month or year, and numbers by range. ([#914](https://github.com/Automattic/cortext/pull/914))
+* Set up a first visit and offer three ways to start. ([#935](https://github.com/Automattic/cortext/pull/935))
+* Open the loading screen in the app's own look. ([#936](https://github.com/Automattic/cortext/pull/936))
+* Give hover, selection and focus one look across the app. ([#940](https://github.com/Automattic/cortext/pull/940))
+* Write links and selected text in the accent where they read. ([#942](https://github.com/Automattic/cortext/pull/942))
+* Make the collection's New a primary button and let templates be reordered. ([#943](https://github.com/Automattic/cortext/pull/943))
+* Give Console light the Amber and Black flavors Console dark has. ([#947](https://github.com/Automattic/cortext/pull/947))
+* Let readers pick a look and light or dark for themselves. ([#948](https://github.com/Automattic/cortext/pull/948))
+* Link rows and related documents to their pages. ([#949](https://github.com/Automattic/cortext/pull/949))
+* Open rows beside the page, as in the app's peek. ([#950](https://github.com/Automattic/cortext/pull/950))
+* Open a collection's templates over the row, with a way back to the list. ([#957](https://github.com/Automattic/cortext/pull/957))
+* Show how each template starts in the templates list. ([#961](https://github.com/Automattic/cortext/pull/961))
+
+Bug fixes:
+
+**Collections**
+
+* Show new formula values on a full-page document after editing a property. ([#846](https://github.com/Automattic/cortext/pull/846))
+* Fade cell values out under the edit pencil. ([#859](https://github.com/Automattic/cortext/pull/859))
+* Keep a new document's creation date while it's a draft. ([#885](https://github.com/Automattic/cortext/pull/885))
+* Move the property menu off a component WordPress 7.3 removes. ([#898](https://github.com/Automattic/cortext/pull/898))
+* Keep the add-property button inside the table. ([#902](https://github.com/Automattic/cortext/pull/902))
+* Ring a row's Open button only for the keyboard. ([#905](https://github.com/Automattic/cortext/pull/905))
+* Keep the search next to the view controls. ([#930](https://github.com/Automattic/cortext/pull/930))
+* Edit a table cell's text in place, with one focus ring. ([#933](https://github.com/Automattic/cortext/pull/933))
+* Show the row drag handle and close the gap at the table's left edge. ([#953](https://github.com/Automattic/cortext/pull/953))
+* Drop a dragged row in one move, without the jolt at the end. ([#956](https://github.com/Automattic/cortext/pull/956))
+* Keep the title in a dragged row's preview when the table is narrow. ([#960](https://github.com/Automattic/cortext/pull/960))
+
+**Shell**
+
+* Show document titles with quotes and × as text. ([#867](https://github.com/Automattic/cortext/pull/867))
+* Stop Home from saying the workspace is empty while it loads. ([#908](https://github.com/Automattic/cortext/pull/908))
+
+**Publishing**
+
+* Keep the Publish button steady through autosaves. ([#836](https://github.com/Automattic/cortext/pull/836))
+* Let the cover reach the window's edges. ([#921](https://github.com/Automattic/cortext/pull/921))
+* Show a relation's first chips and a count that opens the rest. ([#954](https://github.com/Automattic/cortext/pull/954))
+
+**Other**
+
+* Let the site's theme style the blocks of published documents. ([#842](https://github.com/Automattic/cortext/pull/842))
+* Keep link preview images from being cropped. ([#844](https://github.com/Automattic/cortext/pull/844))
+* Keep groupings by number, and say which grouping didn't come in. ([#848](https://github.com/Automattic/cortext/pull/848))
+* Start everyone on the Cortext look, apart from what the site picks for readers. ([#860](https://github.com/Automattic/cortext/pull/860))
+* Go back to Settings when Appearance was opened there. ([#864](https://github.com/Automattic/cortext/pull/864))
+* Keep the cover's buttons readable on light covers. ([#877](https://github.com/Automattic/cortext/pull/877))
+* Give every checkbox the interface's shape and the palette's ink. ([#884](https://github.com/Automattic/cortext/pull/884))
+* Mark the current item in WordPress dark with a neutral gray. ([#892](https://github.com/Automattic/cortext/pull/892))
+* Draw a row's Open button like the interface's other buttons. ([#893](https://github.com/Automattic/cortext/pull/893))
+* Stop a property's name and value from drawing their own hover boxes. ([#895](https://github.com/Automattic/cortext/pull/895))
+* Follow the palette in the media library. ([#897](https://github.com/Automattic/cortext/pull/897))
+* Keep the versions of the option in use inside its card in Appearance. ([#899](https://github.com/Automattic/cortext/pull/899))
+* Show a collection's data in the palette's text color. ([#900](https://github.com/Automattic/cortext/pull/900))
+* Keep the command palette's category readable on the current item. ([#901](https://github.com/Automattic/cortext/pull/901))
+* Stop the canvas from flashing lighter as a document loads in dark mode. ([#907](https://github.com/Automattic/cortext/pull/907))
+* Make grids, lists and boards follow the look as tables do. ([#923](https://github.com/Automattic/cortext/pull/923))
+* Mark the current page as current, not pressed, in the sidebar and Settings. ([#934](https://github.com/Automattic/cortext/pull/934))
+* Draw to-do checks, template blanks and shadows in the palette's colors. ([#937](https://github.com/Automattic/cortext/pull/937))
+* Keep gray text and field outlines readable in every palette. ([#938](https://github.com/Automattic/cortext/pull/938))
+* Draw option groups as the interface draws its fields and toggles. ([#944](https://github.com/Automattic/cortext/pull/944))
+* Fit the palette list in Appearance to the interface's row height. ([#946](https://github.com/Automattic/cortext/pull/946))
+* Match the editor's title spacing, icon, properties and collection views. ([#952](https://github.com/Automattic/cortext/pull/952))
+* Show focus rings whole in the sidebar and column headers. ([#955](https://github.com/Automattic/cortext/pull/955))
 
 = 0.7.0 =
 Enhancements:
