@@ -9,18 +9,47 @@
 }
 
 .cortext-templates-list__name {
-	display: inline-flex;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	// Room for a name and its start next to Edit and Use, which keep their
+	// place while hidden. The table would otherwise give it the least.
+	min-width: 24rem;
+}
+
+.cortext-templates-list__text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.cortext-templates-list__heading {
+	display: flex;
 	align-items: center;
 	gap: 8px;
 }
 
-.cortext-templates-list__default {
-	padding: 0 6px;
-	border-radius: 2px;
-	background: var(--cortext-gray-100);
-	color: var(--cortext-gray-900);
-	font-size: 11px;
-	line-height: 18px;
+.cortext-templates-list__row-actions {
+	display: inline-flex;
+	gap: 4px;
+}
+
+// One line, cut short. It wraps rather than staying on one line, so a long
+// start doesn't widen the column, and shows only its first line.
+.cortext-templates-list__excerpt {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-line-clamp: 1;
+	-webkit-box-orient: vertical;
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+	font-weight: 400;
+	white-space: normal;
+	// Its tokens are for reading here; the name opens the template.
+	pointer-events: none;
 }
 
 // Room for the drag handle before each template's name, as in a

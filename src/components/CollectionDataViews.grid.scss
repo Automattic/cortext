@@ -7,16 +7,6 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 // How far a card's title and values sit from its sides.
 $grid-card-inset: $grid-unit-30;
 
-.cortext-data-view
-.dataviews-view-grid__card:hover
-.cortext-title-cell__open.components-button,
-.cortext-data-view
-.dataviews-view-grid__card:focus-within
-.cortext-title-cell__open.components-button {
-	opacity: 1;
-	pointer-events: auto;
-}
-
 .cortext-data-view {
 	// tech-debt.md#td-dataviews-grid-card-composition: DataViews has no card
 	// composition slots, so these rules reshape its current grid DOM.

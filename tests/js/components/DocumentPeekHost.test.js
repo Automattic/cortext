@@ -122,4 +122,28 @@ describe( 'DocumentPeekHost', () => {
 			} )
 		);
 	} );
+	it( 'offers the way back to the list a peek was opened from', async () => {
+		const onBack = jest.fn();
+		renderHost();
+
+		await act( async () => {
+			capturedActions.openDocument( {
+				id: 99,
+				postType: 'crtxt_document',
+				collectionId: 44,
+				preferredMode: 'modal',
+				back: { label: 'Templates', onBack },
+			} );
+		} );
+
+		const props = mockRowDetailView.mock.lastCall[ 0 ];
+		expect( props.back ).toEqual( { label: 'Templates', onBack } );
+
+		await act( async () => {
+			await props.onBack();
+		} );
+
+		expect( onBack ).toHaveBeenCalledTimes( 1 );
+		expect( screen.queryByTestId( 'row-detail-view' ) ).toBeNull();
+	} );
 } );

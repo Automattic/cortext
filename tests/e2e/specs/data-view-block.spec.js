@@ -562,6 +562,11 @@ async function dragRenderedRow(
 
 	await source.waitFor( { state: 'attached' } );
 	const sourceBox = await source.boundingBox();
+	// Measured before the drag hides the source row.
+	const sourceRowBox =
+		layout === 'table'
+			? await source.locator( 'xpath=ancestor::tr[1]' ).boundingBox()
+			: null;
 	const targetBox = await target.boundingBox();
 	expect( sourceBox ).toBeTruthy();
 	expect( targetBox ).toBeTruthy();
@@ -591,6 +596,14 @@ async function dragRenderedRow(
 	await expect( preview ).toContainText( sourceTitle );
 	if ( expectedPreviewText ) {
 		await expect( preview ).toContainText( expectedPreviewText );
+	}
+	if ( layout === 'table' ) {
+		// The preview lands on the placed row and is swapped for it, so it has
+		// to be the row's height.
+		const previewBox = await preview.boundingBox();
+		expect(
+			Math.abs( previewBox.height - sourceRowBox.height )
+		).toBeLessThan( 1 );
 	}
 	if ( layout === 'grid' ) {
 		await expect( preview.locator( 'img' ).first() ).toBeVisible();
@@ -1522,6 +1535,121 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'keeps an embedded collection view after visiting another collection', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.otherCollection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `E2E Shelves ${ suffix }`, status: 'private' },
+			} );
+			fixture.otherField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.otherCollection.id }/fields`,
+				data: { title: 'Room', type: 'text' },
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Reading plan ${ suffix }`,
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const sidebar = page.locator( '.cortext-sidebar' );
+			const waitForEditorPost = ( postId ) =>
+				page.waitForFunction(
+					( id ) =>
+						window.wp?.data
+							?.select( 'core/editor' )
+							?.getCurrentPostId?.() === id,
+					postId,
+					{ timeout: 15_000 }
+				);
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+			await expect(
+				dataViewTableRow( canvas, 'The Left Hand of Darkness' )
+			).toBeVisible( { timeout: 15_000 } );
+
+			await sidebar
+				.getByRole( 'button', {
+					name: fixture.otherCollection.title.rendered,
+					exact: true,
+				} )
+				.click();
+			await waitForEditorPost( fixture.otherCollection.id );
+
+			await sidebar
+				.getByRole( 'button', {
+					name: fixture.page.title.rendered,
+					exact: true,
+				} )
+				.click();
+			await waitForEditorPost( fixture.page.id );
+			await expect(
+				dataViewTableRow( canvas, 'The Left Hand of Darkness' )
+			).toBeVisible();
+
+			// Let any pending autosave finish before reading the saved page.
+			await page.waitForFunction( () => {
+				const editor = window.wp.data.select( 'core/editor' );
+				return ! editor.isEditedPostDirty() && ! editor.isSavingPost();
+			} );
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+				params: { context: 'edit' },
+			} );
+			expect( saved.content.raw ).toContain(
+				`"collectionId":${ fixture.collection.id }`
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.otherField &&
+					`/wp/v2/crtxt_fields/${ fixture.otherField.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.otherCollection &&
+					`/wp/v2/crtxt_documents/${ fixture.otherCollection.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'paints a property menu above the parent block toolbar', async ( {
 		admin,
 		page,
@@ -2411,7 +2539,7 @@ test.describe( 'Collection view block', () => {
 	test.describe( 'selection controls without hover', () => {
 		test.use( { hasTouch: true } );
 
-		test( 'keeps table and grid checkboxes visible and usable', async ( {
+		test( 'keeps table and grid checkboxes, and Open, visible and usable', async ( {
 			admin,
 			page,
 			requestUtils,
@@ -2491,7 +2619,14 @@ test.describe( 'Collection view block', () => {
 						.first(),
 				];
 
-				for ( const control of selectionControls ) {
+				// Open has no hover to show it either.
+				const rowControls = [
+					...selectionControls,
+					tableView
+						.locator( 'tbody .cortext-title-cell__open' )
+						.first(),
+				];
+				for ( const control of rowControls ) {
 					await expect( control ).toHaveCSS( 'opacity', '1' );
 					await expect( control ).toHaveCSS(
 						'pointer-events',
@@ -7827,11 +7962,15 @@ test.describe( 'Collection view block', () => {
 				const spanRect = span.getBoundingClientRect();
 				const styles = window.getComputedStyle( span );
 				const buttonStyles = window.getComputedStyle( el );
-				const ringWidth =
-					parseFloat( buttonStyles.outlineWidth ) +
-					parseFloat( buttonStyles.outlineOffset );
-				// Any ancestor that clips overflow must leave room for the
-				// whole focus outline around the button.
+				const outlineWidth = parseFloat( buttonStyles.outlineWidth );
+				// How far the ring reaches past the button: nothing when it
+				// is drawn inside it.
+				const ringWidth = Math.max(
+					0,
+					outlineWidth + parseFloat( buttonStyles.outlineOffset )
+				);
+				// Any ancestor that clips overflow must leave room for
+				// whatever of the focus outline reaches past the button.
 				const clippedRingEdges = [];
 				for (
 					let ancestor = el.parentElement;
@@ -7858,7 +7997,7 @@ test.describe( 'Collection view block', () => {
 					}
 				}
 				return {
-					ringWidth,
+					outlineWidth,
 					clippedRingEdges,
 					buttonLeft: buttonRect.left,
 					buttonRight: buttonRect.right,
@@ -7871,7 +8010,7 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			const epsilon = 0.5;
-			expect( headerState.ringWidth ).toBeGreaterThan( 0 );
+			expect( headerState.outlineWidth ).toBeGreaterThan( 0 );
 			expect( headerState.clippedRingEdges ).toEqual( [] );
 			expect( headerState.spanOverflow ).toBe( 'hidden' );
 			expect( headerState.spanTextOverflow ).toBe( 'ellipsis' );

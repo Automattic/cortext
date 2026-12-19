@@ -195,7 +195,10 @@ final class MentionRenderer {
 			);
 		}
 
-		$title = get_the_title( $post );
+		// `get_the_title()` without its "Private:" and "Protected:"
+		// prefixes, which the editor doesn't show: the same `the_title`
+		// filters, so quotes still curl.
+		$title = (string) apply_filters( 'the_title', $post->post_title, $post->ID );
 		if ( '' === trim( $title ) ) {
 			$title = __( '(untitled)', 'cortext' );
 		}

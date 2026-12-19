@@ -20,6 +20,7 @@ import {
 	parsePeekParam,
 	setPinnedPeekCarry,
 	withPeeks,
+	withoutLastPeek,
 	withoutPeeks,
 } from '../router/peekSearch';
 import { parseTarget } from '../router/entityRouteReducer';
@@ -109,18 +110,26 @@ export function DocumentPeekProvider( { children } ) {
 	const params = useParams( { strict: false } );
 	const pageUriRef = useRef( '' );
 	pageUriRef.current = params?._splat ?? '';
-	const urlPeek = lastPeek( parsePeekParam( search?.[ PEEK_SEARCH_PARAM ] ) );
+	const urlPeeks = parsePeekParam( search?.[ PEEK_SEARCH_PARAM ] );
+	const urlPeeksRef = useRef( urlPeeks );
+	urlPeeksRef.current = urlPeeks;
+	const urlPeek = lastPeek( urlPeeks );
 	const urlKey = peekKey( urlPeek );
 	const urlKeyRef = useRef( urlKey );
 	urlKeyRef.current = urlKey;
 
-	// peek: null | { docId, slug, postType, collectionId, mode, source, adoptableCollectionIds }
+	// peek: null | { docId, slug, postType, collectionId, mode, source, back, adoptableCollectionIds }
 	// source is the table behind the peek: { collectionId, getRowList, refresh, onModeChange }
+	// back, on a peek opened from a list, leads back to it: { label, onBack }.
 	// adoptableCollectionIds, on a peek opened from the address, lists the
 	// collections whose table can take it over once the table mounts.
 	const [ peek, setPeek ] = useState( null );
 	const peekRef = useRef( peek );
 	peekRef.current = peek;
+	// The address of the peek the last transition set. A transition that
+	// isn't part of a click can see its address arrive before its state;
+	// this tells the address reader the two already agree.
+	const appliedKeyRef = useRef( '' );
 
 	// A peek in the address that still has to find its document:
 	// null | { uri, mode, kind }
@@ -143,6 +152,37 @@ export function DocumentPeekProvider( { children } ) {
 	// Every mounted table, so a peek rebuilt from the address can use the
 	// page's table for its properties and previous/next.
 	const sourcesRef = useRef( new Set() );
+	const findSource = useCallback( ( collectionId ) => {
+		for ( const source of sourcesRef.current ) {
+			if ( String( source.collectionId ) === String( collectionId ) ) {
+				return source;
+			}
+		}
+		return null;
+	}, [] );
+
+	// Reopens a peek this session already opened at that address, with the
+	// table behind it if it's still on the page.
+	const knownPeek = useCallback(
+		( { uri, mode } ) => {
+			const known = contextByUriRef.current.get( uri );
+			if ( ! known ) {
+				return null;
+			}
+			const usesSource =
+				known.collectionId && getPeekKind( known.postType ).usesSource;
+			return {
+				...known,
+				mode,
+				source: usesSource ? findSource( known.collectionId ) : null,
+				// The table may mount after the peek reopens.
+				adoptableCollectionIds: usesSource
+					? [ Number( known.collectionId ) ]
+					: [],
+			};
+		},
+		[ findSource ]
+	);
 
 	// The pin lives in memory. Closing the peek or opening it full-page clears
 	// it, but row-to-row moves keep it so a pinned peek stays put.
@@ -233,16 +273,29 @@ export function DocumentPeekProvider( { children } ) {
 	);
 
 	// Transitions that come from the address (Back, Forward, a reload) only
-	// update the peek; the rest write the address too.
+	// update the peek; the rest write the address too. The address can stack
+	// peeks, and only the last one opens. `stack` says what happens to the
+	// ones already there:
+	// - reset: the peek replaces them all.
+	// - push: the peek goes over them.
+	// - top: the peek replaces the last one.
+	// - pop: the last one goes, and the one under it opens again.
 	const writePeekAddress = useCallback(
-		( nextPeek, { replace = false } = {} ) => {
+		( nextPeek, { replace = false, stack = 'reset' } = {} ) => {
 			const uri = nextPeek ? getPeekAddress( nextPeek ) : null;
 			navigate( {
-				search: ( current ) =>
-					withPeeks(
-						current,
-						uri ? [ { mode: nextPeek.mode, uri } ] : []
-					),
+				search: ( current ) => {
+					const peeks =
+						stack === 'reset'
+							? []
+							: parsePeekParam( current?.[ PEEK_SEARCH_PARAM ] );
+					const kept =
+						stack === 'push' ? peeks : peeks.slice( 0, -1 );
+					return withPeeks( current, [
+						...kept,
+						...( uri ? [ { mode: nextPeek.mode, uri } ] : [] ),
+					] );
+				},
 				replace,
 			} );
 		},
@@ -261,12 +314,24 @@ export function DocumentPeekProvider( { children } ) {
 			const write = ! transition.fromUrl;
 
 			if ( transition.type === 'close' ) {
-				setPeek( null );
+				// A peek stacked over another gives way to it. One this
+				// session hasn't opened yet comes back through the address.
+				const under = write
+					? lastPeek( urlPeeksRef.current.slice( 0, -1 ) )
+					: null;
+				const nextPeek = under ? knownPeek( under ) : null;
+				appliedKeyRef.current = openPeekKey( nextPeek );
+				setPeek( nextPeek );
 				setIsPinned( false );
 				if ( write ) {
-					writePeekAddress( null, { replace: transition.replace } );
+					writePeekAddress( null, {
+						replace: transition.replace,
+						stack: 'pop',
+					} );
 				}
+				transition.after?.();
 			} else if ( transition.type === 'restore' ) {
+				appliedKeyRef.current = '';
 				setPeek( null );
 				setIsPinned( false );
 				setRestoring( transition.restoring );
@@ -284,6 +349,7 @@ export function DocumentPeekProvider( { children } ) {
 				// Reopening what's already open doesn't add a step.
 				const isSame =
 					openPeekKey( peekRef.current ) === openPeekKey( nextPeek );
+				appliedKeyRef.current = openPeekKey( nextPeek );
 				setPeek( nextPeek );
 				setIsPinned( ( current ) =>
 					transition.preservePin ? current : false
@@ -291,19 +357,27 @@ export function DocumentPeekProvider( { children } ) {
 				if ( write ) {
 					writePeekAddress( nextPeek, {
 						replace: transition.replace || isSame,
+						stack: transition.stack,
 					} );
 				}
 			} else if ( transition.type === 'mode' ) {
+				appliedKeyRef.current = openPeekKey(
+					peekRef.current && {
+						...peekRef.current,
+						mode: transition.mode,
+					}
+				);
 				setPeek( ( current ) =>
 					current ? { ...current, mode: transition.mode } : current
 				);
 				if ( write && peekRef.current ) {
 					writePeekAddress(
 						{ ...peekRef.current, mode: transition.mode },
-						{ replace: true }
+						{ replace: true, stack: 'top' }
 					);
 				}
 			} else if ( transition.type === 'full' ) {
+				appliedKeyRef.current = '';
 				setIsPinned( false );
 				if ( peekRef.current ) {
 					exitToFull();
@@ -320,6 +394,7 @@ export function DocumentPeekProvider( { children } ) {
 		[
 			cancelPendingFullExit,
 			exitToFull,
+			knownPeek,
 			navigate,
 			saveModeNow,
 			writePeekAddress,
@@ -391,6 +466,8 @@ export function DocumentPeekProvider( { children } ) {
 			collectionId = null,
 			preferredMode = null,
 			source = null,
+			over = false,
+			back = null,
 		} ) => {
 			if ( ! id ) {
 				return;
@@ -398,10 +475,16 @@ export function DocumentPeekProvider( { children } ) {
 			notifyProductEvent( DOCUMENT_OPENED_EVENT );
 			const current = peekRef.current;
 			const currentMode = current?.mode;
+			// Over a peek of another kind, the new one stacks, so closing it
+			// goes back there. Over one of its own kind it takes its place.
+			const isOpen = Boolean( current && ! current.isExiting );
+			const stacks = over && isOpen && current.postType !== postType;
 			// If a side/modal peek is already open, reuse its mode. Caller
 			// preference only matters for the first open; without one, the
-			// kind's own default applies.
-			const isSticky = currentMode === 'side' || currentMode === 'modal';
+			// kind's own default applies. A stacked peek takes its own mode.
+			const isSticky =
+				! stacks &&
+				( currentMode === 'side' || currentMode === 'modal' );
 			const nextMode = isSticky
 				? currentMode
 				: normalizeRowDetailMode(
@@ -419,9 +502,17 @@ export function DocumentPeekProvider( { children } ) {
 				return;
 			}
 
+			let stack = 'reset';
+			if ( stacks ) {
+				stack = 'push';
+			} else if ( over && isOpen ) {
+				stack = 'top';
+			}
+
 			runTransition( {
 				type: 'peek',
 				preservePin,
+				stack,
 				peek: {
 					docId: id,
 					slug,
@@ -429,6 +520,8 @@ export function DocumentPeekProvider( { children } ) {
 					collectionId,
 					mode: nextMode,
 					source,
+					// Taking the place of its own kind keeps the way back.
+					back: stack === 'top' ? back ?? current.back : back,
 				},
 			} );
 		},
@@ -437,6 +530,16 @@ export function DocumentPeekProvider( { children } ) {
 
 	const closeDocument = useCallback(
 		() => runTransition( { type: 'close' } ),
+		[ runTransition ]
+	);
+
+	// Closes the peek and goes back to the list it was opened from.
+	const goBack = useCallback(
+		() =>
+			runTransition( {
+				type: 'close',
+				after: peekRef.current?.back?.onBack,
+			} ),
 		[ runTransition ]
 	);
 
@@ -500,6 +603,7 @@ export function DocumentPeekProvider( { children } ) {
 				type: 'peek',
 				preservePin: true,
 				replace: true,
+				stack: 'top',
 				peek: {
 					...current,
 					docId: nextRow.id,
@@ -524,15 +628,6 @@ export function DocumentPeekProvider( { children } ) {
 
 	const togglePin = useCallback( () => {
 		setIsPinned( ( current ) => ! current );
-	}, [] );
-
-	const findSource = useCallback( ( collectionId ) => {
-		for ( const source of sourcesRef.current ) {
-			if ( String( source.collectionId ) === String( collectionId ) ) {
-				return source;
-			}
-		}
-		return null;
 	}, [] );
 
 	// A table holding a rebuilt peek's document takes it over: the peek shows
@@ -565,7 +660,10 @@ export function DocumentPeekProvider( { children } ) {
 	// undo the write.
 	useEffect( () => {
 		const current = peekRef.current;
-		if ( urlKey === openPeekKey( current ) ) {
+		if (
+			urlKey === openPeekKey( current ) ||
+			urlKey === appliedKeyRef.current
+		) {
 			if ( ! urlPeek ) {
 				setRestoring( null );
 			}
@@ -592,28 +690,16 @@ export function DocumentPeekProvider( { children } ) {
 		}
 		const kind = getPeekKindForUri( urlPeek.uri );
 		if ( ! kind ) {
-			navigate( { search: withoutPeeks, replace: true } );
+			navigate( { search: withoutLastPeek, replace: true } );
 			return;
 		}
-		const known = contextByUriRef.current.get( urlPeek.uri );
+		const known = knownPeek( urlPeek );
 		if ( known ) {
-			const usesSource =
-				known.collectionId && getPeekKind( known.postType ).usesSource;
 			runTransition( {
 				type: 'peek',
 				fromUrl: true,
 				urlKey,
-				peek: {
-					...known,
-					mode: urlPeek.mode,
-					source: usesSource
-						? findSource( known.collectionId )
-						: null,
-					// The table may mount after the peek reopens.
-					adoptableCollectionIds: usesSource
-						? [ Number( known.collectionId ) ]
-						: [],
-				},
+				peek: known,
 			} );
 			return;
 		}
@@ -667,15 +753,17 @@ export function DocumentPeekProvider( { children } ) {
 				peek: nextPeek,
 				fromUrl: isCanonical,
 				replace: true,
+				stack: 'top',
 			} );
 		},
 		[ applyTransition ]
 	);
 
-	// A document that's gone or out of reach leaves the page without a peek.
+	// A document that's gone or out of reach leaves the page without its
+	// peek, back to the one under it if there is one.
 	const onRestoreMissing = useCallback( () => {
 		setRestoring( null );
-		navigate( { search: withoutPeeks, replace: true } );
+		navigate( { search: withoutLastPeek, replace: true } );
 	}, [ navigate ] );
 
 	const actions = useMemo(
@@ -697,9 +785,11 @@ export function DocumentPeekProvider( { children } ) {
 			discardPendingTransition,
 			togglePin,
 			dismissDocument,
+			goBack,
 		} ),
 		[
 			dismissDocument,
+			goBack,
 			saveError,
 			setDetailApi,
 			goToAdjacentDocument,

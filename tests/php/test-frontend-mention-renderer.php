@@ -252,6 +252,28 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$this->assertStringNotContainsString( 'Secret title', $rendered );
 	}
 
+	public function test_readable_private_target_shows_its_plain_title(): void {
+		$target = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => "Don't panic",
+				'post_name'   => 'dont-panic',
+			)
+		);
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$html = sprintf(
+			'<p><a class="cortext-mention" data-crtxt-mention="%d" href="old">Snapshot</a></p>',
+			$target
+		);
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		// Without the prefix, through the same filters, so the quote curls.
+		$this->assertStringContainsString( '>Don&#8217;t panic</a>', $rendered );
+		$this->assertStringNotContainsString( 'Private', $rendered );
+	}
+
 	public function test_logged_out_visitors_see_published_targets(): void {
 		$target = $this->create_document( 'Public title' );
 		wp_set_current_user( 0 );

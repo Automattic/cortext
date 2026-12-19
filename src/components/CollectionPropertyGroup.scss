@@ -74,15 +74,6 @@
 	opacity: 0.8;
 }
 
-.cortext-property-group__count {
-	padding: 1px 6px;
-	border-radius: 8px;
-	background: var(--cortext-surface-hover-strong);
-	color: var(--cortext-row-detail-muted);
-	font-size: 11px;
-	font-weight: 400;
-}
-
 // The actions button only shows on hover or focus, so a quiet list of traits
 // does not grow a column of dots.
 .cortext-property-group__actions {

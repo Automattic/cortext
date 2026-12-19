@@ -113,16 +113,4 @@
 			background: var(--cortext-button-hover-surface);
 		}
 	}
-
-	&__count {
-		display: inline-flex;
-		align-items: center;
-		height: 16px;
-		padding: 0 5px;
-		border-radius: 8px;
-		background: var(--cortext-button-hover-surface);
-		font-size: 11px;
-		line-height: 16px;
-		font-variant-numeric: tabular-nums;
-	}
 }

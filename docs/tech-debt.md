@@ -96,9 +96,11 @@ The second is a footer row for column summaries and table-level bulk actions. Th
 
 **What.** DataViews ships `table-layout: auto; width: 100%` plus per-cell padding rules. Cortext flips to `table-layout: fixed; width: max-content` with explicit per-cell widths so adding or removing a field doesn't reflow every other column. The actions-column header override keeps the add-field button pinned beside the row kebabs. The table sizes to its content and scrolls horizontally on overflow. Depends on DataViews' class names and selector specificity staying put.
 
-**Where.** `src/components/CollectionDataViews.scss`, around the `.dataviews-view-table` block.
+DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as a table cell with its own `col`, that is the table's edge padding and fades the columns scrolling out under it. Cortext keeps a 44px column for the row checkbox, so the two made a double gutter. The checkbox now draws over DataViews' cell: its own column is 1px wide (a column with no width takes the 1% DataViews gives every `col`), its content is positioned over the cell before it, and the `col` rules carry `[class]` to outrank DataViews'. DataViews also draws a line inside the actions column while columns continue under it; Cortext hides it, since it draws its own at the column's edge. A DataViews release that renames or reshapes that cell brings the gutter or the line back.
 
-**Solution.** A `tableLayout` (or similar) prop on DataViews so consumers can pick between "auto with redistribution" and "fixed with content-sized columns", plus per-field `width` hints so columns can be pinned without overriding DataViews CSS.
+**Where.** `src/components/CollectionDataViews.scss`, around the `.dataviews-view-table` block, and the checkbox and actions-column rules tagged with this entry.
+
+**Solution.** A `tableLayout` (or similar) prop on DataViews so consumers can pick between "auto with redistribution" and "fixed with content-sized columns", plus per-field `width` hints so columns can be pinned without overriding DataViews CSS, and a way to size or turn off the table's edge padding so a consumer's own first column can be the gutter.
 
 <a id="td-dataviews-query-capability-contract"></a>
 
@@ -367,7 +369,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **What.** Page-to-page navigation rebuilds the editor provider inside the same workspace pane. A normal View Transition cross-fade can expose the empty editor frame while Gutenberg, cover media, and the editor iframe catch up. Cortext keeps the old `cortext-canvas` snapshot above the new one until the new editor says it has painted, then fades the old snapshot away. Import and Published also need a plain opacity fade, because Chrome's default `plus-lighter` blend washes two light panes toward white. That leaves Cortext with a `data-cortext-view-transition` mode on `:root`, custom `::view-transition-*` CSS, a long-running hold animation, and promise plumbing around `startViewTransition()` because the browser update callback may run after `withViewTransition()` has already returned.
 
-`Canvas` can receive the target record before `EditorProvider` has switched `core/editor` to that post. Header repairs made during that gap update the outgoing editor and disappear when hydration finishes. `EnsureHeaderBlocks` therefore checks the current editor post ID before inserting anything. Surface focus waits for a full paint for a related reason: selection updates can stay batched past a single animation frame.
+`Canvas` can receive the target record before `EditorProvider` has switched `core/editor` to that post. Header repairs made during that gap update the outgoing editor and disappear when hydration finishes. `EnsureHeaderBlocks` therefore checks the current editor post ID before inserting, removing or relocking anything; removing a block in that gap edits the outgoing document, which then autosaves without it. Surface focus waits for a full paint for a related reason: selection updates can stay batched past a single animation frame.
 
 **Where.** `withViewTransition` in `src/hooks/viewTransition.js`, the `hold-old-canvas`, `reveal-old-canvas`, and `pane-crossfade` rules in `src/styles/global/_view-transitions.scss`, pane switching in `src/router/EntityRoute.js`, document switching in `src/components/Canvas.js`, opening a peek full screen in `src/components/DocumentPeekProvider.js` (the peek joins the route's transition through `joinNextViewTransition` and holds like the old canvas), editor readiness in `src/components/EditorBody.js`, and the navigation lifecycle coverage in `tests/e2e/specs/navigation-lifecycle.spec.js`.
 
@@ -520,6 +522,16 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 **Where.** `includes/PostType/DocumentIdentity.php`, the header repair in `src/components/EditorBody.js`, and each writer that sets the icon or cover meta.
 
 **Solution.** Render the header from the document's data instead of from stored blocks: canvas chrome above `BlockCanvas` in the editor, and the template on the public page. Then strip the header blocks from stored content. Until then, any new writer of the icon or cover meta has to write the matching block too.
+
+<a id="td-published-styles-second-copy"></a>
+
+**Published pages style some pieces a second time.**
+
+**What.** A published page loads `frontend.css`, not the editor's bundles, so whatever the editor styles in a file the front end doesn't import gets written again in `src/frontend.scss`. Callouts, bookmarks, to-do lists, chips, the document icon block and person and link mentions share one partial with the editor. Document mentions, the cover, the icon's own sizes and the links in a view's cells are still two copies. Document properties go further: the page renders them in PHP with its own markup and classes, while the editor draws them with the row detail's React components, so the published rules restate the editor's sizes, fonts and spacing by hand. The published table's header height is set the same way, since the editor's header is a different button. Nothing ties the copies together, so a change to one side drifts until someone compares the two.
+
+**Where.** `src/frontend.scss` (the mention, document identity, cell and document properties sections), against `src/components/mention/mention.scss`, `src/blocks/document-cover/edit.scss`, `src/components/DocumentIcon.scss`, `src/components/CollectionDataViews.scss` and `src/components/RowDetailView.scss`; the properties markup in `includes/Editor/DocumentPropertiesBlock.php`.
+
+**Solution.** Move each remaining piece to a partial keyed on the classes both sides render, as `src/blocks/document-icon/_style.scss` does, and give published properties the row detail's classes so one set of rules draws both. A check that renders a document in the canvas and on its page and compares computed styles would catch the next drift.
 
 ### Editor and workspace UX
 

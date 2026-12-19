@@ -243,6 +243,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 // -- Document identity: cover and icon (PHP-rendered markup) -------------
+// tech-debt.md#td-published-styles-second-copy
 // The cover/icon render callbacks emit these persisted classes on the public
 // page. The icon block's layout is shared with the editor
 // (blocks/document-icon/_style.scss); the editor styles the cover from its
@@ -405,6 +406,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 			align-items: flex-start;
 			max-height: 4.5em;
 			overflow: hidden;
+
+			// Chips are taller than a line of text, so a cell of them is cut
+			// after two whole rows instead of through the third.
+			&:has(> .cortext-chips) {
+				max-height: calc(2 * max(#{$grid-unit-30}, 1.75em) + #{$grid-unit-05});
+			}
 		}
 	}
 
@@ -466,6 +473,7 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 // -- Document properties (PHP-rendered markup) ----------------------------
+// tech-debt.md#td-published-styles-second-copy
 // Drawn like the editor's properties panel: one group per trait, headed by
 // the collection's icon and name, then a label column with each property's
 // type icon and a value column. Values use the same chips and links as

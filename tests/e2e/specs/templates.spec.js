@@ -225,6 +225,12 @@ test.describe( 'Templates', () => {
 			await page
 				.getByRole( 'menuitem', { name: 'Manage templates…' } )
 				.click();
+			// The list shows how the template starts, under its name.
+			await expect(
+				page
+					.locator( '.cortext-templates-manager' )
+					.locator( '.cortext-templates-list__excerpt' )
+			).toHaveText( 'Steps to reproduce' );
 			await page
 				.locator( '.cortext-templates-manager' )
 				.getByRole( 'button', { name: templateTitle, exact: true } )
@@ -377,6 +383,210 @@ test.describe( 'Templates', () => {
 			}
 		}
 	} );
+	test( 'opens a template from the list over the row in the peek, with a way back to the list', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const templateTitle = `E2E Over Template ${ suffix }`;
+		const fixture = {};
+
+		try {
+			const collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Over Rows ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.collectionId = collection.id;
+			// A property makes it a collection, which a row template needs.
+			fixture.fieldId = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ collection.id }/fields`,
+					data: { title: 'Status', type: 'text' },
+				} )
+			).id;
+			fixture.templateId = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: '/cortext/v1/templates',
+					data: {
+						kind: 'row',
+						collection_id: collection.id,
+						title: templateTitle,
+					},
+				} )
+			).template.id;
+			const row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Over Row ${ suffix }`,
+					status: 'private',
+					cortext_trait: collection.id,
+				},
+			} );
+			fixture.rowIds = [ row.id ];
+			const rowPeek = `side%3A${ row.slug }-${ row.id }`;
+			const templatePeek = `center%3Atemplates%2F${ fixture.templateId }`;
+
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ collection.id }`
+				) }&peek=${ encodeURIComponent(
+					`side:${ row.slug }-${ row.id }`
+				) }`
+			);
+			const peek = page.locator( '.cortext-row-detail' );
+			const templateBar = peek.locator( '.cortext-template-bar' );
+			await expect( peek ).toBeVisible();
+			// The page's canvas; the peek has its own.
+			const canvas = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.first();
+			// The table's New, which the side peek leaves in sight.
+			const menuToggle = canvas
+				.locator( '.cortext-data-view__new-row-controls' )
+				.getByRole( 'button', {
+					name: 'Choose how to create a document',
+				} );
+			const manager = page.locator( '.cortext-templates-manager' );
+			const openFromList = async () => {
+				await manager
+					.getByRole( 'button', { name: templateTitle, exact: true } )
+					.click();
+				await expect( templateBar ).toBeVisible();
+			};
+
+			// From the list, the template opens centered over the row.
+			await menuToggle.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			await openFromList();
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=${ rowPeek }&peek=${ templatePeek }` )
+			);
+
+			// Templates goes back to the list, and the row is under it again.
+			// The list shows the template's new start.
+			await peek
+				.frameLocator( 'iframe' )
+				.first()
+				.locator(
+					'.block-editor-default-block-appender__content, p[data-empty="true"]'
+				)
+				.first()
+				.click();
+			await page.keyboard.type( 'Stack trace and environment' );
+			await peek.getByRole( 'button', { name: 'Templates' } ).click();
+			await expect( manager ).toBeVisible();
+			await expect(
+				manager.locator( '.cortext-templates-list__excerpt' )
+			).toHaveText( 'Stack trace and environment' );
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=${ rowPeek }$` )
+			);
+
+			// Close goes back to the row.
+			await openFromList();
+			await peek.getByRole( 'button', { name: 'Close' } ).click();
+			await expect( manager ).toBeHidden();
+			await expect( templateBar ).toBeHidden();
+			await expect( peek ).toBeVisible();
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=${ rowPeek }$` )
+			);
+
+			// So does the browser's Back.
+			await menuToggle.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			await openFromList();
+			await page.goBack();
+			await expect( templateBar ).toBeHidden();
+			await expect( peek ).toBeVisible();
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=${ rowPeek }$` )
+			);
+
+			// The list that manages templates creates documents from them too.
+			await menuToggle.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			const instantiated = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes(
+					`templates/${ fixture.templateId }/instantiate`
+				)
+			);
+			// Use shows with its row, under the pointer.
+			const templateRow = manager.getByRole( 'row', {
+				name: new RegExp( templateTitle ),
+			} );
+			await templateRow.hover();
+			await templateRow
+				.getByRole( 'button', { name: `Use “${ templateTitle }”` } )
+				.click();
+			fixture.rowIds.push(
+				( await ( await instantiated ).json() ).document.id
+			);
+			await expect( manager ).toBeHidden();
+
+			// A template started from the list leads back to it too.
+			await menuToggle.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			await manager
+				.getByRole( 'button', { name: 'New template' } )
+				.click();
+			await expect( templateBar ).toBeVisible();
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=${ rowPeek }&peek=center%3Atemplates%2F\\d+` )
+			);
+			fixture.newTemplateId = Number(
+				new URL( page.url() ).searchParams
+					.getAll( 'peek' )
+					.at( -1 )
+					.split( '/' )
+					.at( -1 )
+			);
+			await peek.getByRole( 'button', { name: 'Templates' } ).click();
+			await expect( manager ).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.newTemplateId &&
+					`/wp/v2/crtxt_templates/${ fixture.newTemplateId }`
+			);
+			for ( const id of fixture.rowIds ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.templateId &&
+					`/wp/v2/crtxt_templates/${ fixture.templateId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collectionId &&
+					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.fieldId && `/wp/v2/crtxt_fields/${ fixture.fieldId }`
+			);
+		}
+	} );
+
 	test( 'duplicates and deletes a template from the peek', async ( {
 		page,
 		requestUtils,

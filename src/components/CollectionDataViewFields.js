@@ -1,4 +1,3 @@
-import { Button } from '@wordpress/components';
 import {
 	createContext,
 	useCallback,
@@ -12,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 import EditableCell from './EditableCell';
 import DocumentIcon from './DocumentIcon';
 import FrozenBadge from './FrozenBadge';
+import RowAction from './RowAction';
 import { ROW_DETAIL_MODE_ICONS } from './rowDetailUtils';
 import { COVER_FIELD_ID, TITLE_FIELD_ID } from './dataViewColumns';
 import { dataViewsFilterByForType } from '../hooks/fieldMapping';
@@ -131,18 +131,16 @@ function TitleCell( { item } ) {
 				<FrozenBadge frozen={ item.cortext_frozen } />
 			) : null }
 			{ canOpenRow && showInlineOpen ? (
-				<Button
+				<RowAction
 					className="cortext-title-cell__open"
 					icon={ icon }
 					label={ __( 'Open', 'cortext' ) }
-					size="small"
-					variant="tertiary"
 					onClick={ openRow }
 					onMouseDown={ stopPropagation }
 					onPointerDown={ handleOpenPointerDown }
 				>
 					{ __( 'Open', 'cortext' ) }
-				</Button>
+				</RowAction>
 			) : null }
 		</div>
 	);

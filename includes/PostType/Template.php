@@ -11,6 +11,7 @@ namespace Cortext\PostType;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\Templates;
 
 final class Template {
@@ -25,6 +26,7 @@ final class Template {
 	public const META_IS_DEFAULT = '_cortext_template_default';
 
 	public const IS_DEFAULT_REST_FIELD = 'cortext_is_default';
+	public const EXCERPT_REST_FIELD    = 'cortext_excerpt';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -44,6 +46,19 @@ final class Template {
 				'schema'       => array(
 					'description' => __( 'Whether New starts from this template.', 'cortext' ),
 					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
+			self::EXCERPT_REST_FIELD,
+			array(
+				'get_callback' => static fn( array $record ): string => Documents::build_template_excerpt( get_post( (int) $record['id'] ) ),
+				'schema'       => array(
+					'description' => __( 'How the template starts: its text, with its inline tokens as HTML.', 'cortext' ),
+					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),

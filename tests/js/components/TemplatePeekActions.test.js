@@ -74,6 +74,7 @@ describe( 'TemplatePeekActions', () => {
 			id: 400,
 			postType: 'crtxt_template',
 			collectionId: 7,
+			over: true,
 		} );
 	} );
 

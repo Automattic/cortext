@@ -18,7 +18,11 @@ import './TraitsPane.scss';
 import { listIconForRecord } from '../documents';
 import { traitLabel } from '../documents/traits';
 import useTraits from '../hooks/useTraits';
-import { TEMPLATE_KIND_ROW, useTemplates } from '../templates';
+import {
+	TEMPLATE_KIND_ROW,
+	useCreateFromTemplateAndOpen,
+	useTemplates,
+} from '../templates';
 import TemplatesManagerModal from './TemplatesManagerModal';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -173,6 +177,7 @@ export default function TraitsPane( { isActive } ) {
 		enabled: isActive,
 	} );
 	const [ managingTemplatesOf, setManagingTemplatesOf ] = useState( null );
+	const createFromTemplateAndOpen = useCreateFromTemplateAndOpen();
 
 	const openPath = useCallback(
 		( path ) => {
@@ -376,6 +381,14 @@ export default function TraitsPane( { isActive } ) {
 					kind={ TEMPLATE_KIND_ROW }
 					collectionId={ managingTemplatesOf }
 					onClose={ () => setManagingTemplatesOf( null ) }
+					onUse={ ( template ) =>
+						createFromTemplateAndOpen( template, {
+							collectionId: managingTemplatesOf,
+						} )
+					}
+					onReopen={ () =>
+						setManagingTemplatesOf( managingTemplatesOf )
+					}
 				/>
 			) : null }
 		</VStack>

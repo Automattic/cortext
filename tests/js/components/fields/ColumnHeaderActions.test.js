@@ -179,8 +179,8 @@ jest.mock( '@wordpress/ui', () => {
 	const RadioGroupContext = createContext( {} );
 	const passThrough = ( { children } ) =>
 		createElement( 'div', null, children );
-	const Item = forwardRef( ( { children, disabled, onClick }, ref ) =>
-		createElement( 'button', { ref, disabled, onClick }, children )
+	const Item = forwardRef( ( { children, disabled, onClick, prefix }, ref ) =>
+		createElement( 'button', { ref, disabled, onClick }, prefix, children )
 	);
 	Item.displayName = 'MenuItem';
 	const RadioGroup = ( { children, onValueChange, value } ) =>
@@ -214,7 +214,8 @@ jest.mock( '@wordpress/ui', () => {
 			Item,
 			ItemLabel: ( { children } ) =>
 				createElement( 'span', null, children ),
-			PrefixIcon: () => null,
+			PrefixIcon: ( { icon } ) =>
+				createElement( 'span', { 'data-prefix-icon': true }, icon ),
 			RadioGroup,
 			RadioItem,
 			Separator: () => createElement( 'hr' ),
@@ -1077,6 +1078,7 @@ describe( 'ColumnHeaderActions', () => {
 					{ id: 'field-77', label: 'Score' },
 					{ id: 'field-78', label: 'Notes' },
 					{ id: 'created', label: 'Created' },
+					{ id: 'field-79', label: 'Budget', cortextType: 'number' },
 					{ id: 'id', label: 'ID', enableHiding: false },
 				] }
 			/>
@@ -1084,6 +1086,11 @@ describe( 'ColumnHeaderActions', () => {
 
 		expect(
 			await screen.findByRole( 'menuitem', { name: 'Insert left' } )
+		).toBeInTheDocument();
+		// Each property shows its type's icon, as in its column header.
+		const [ budget ] = screen.getAllByRole( 'button', { name: 'Budget' } );
+		expect(
+			budget.querySelector( '[data-prefix-icon] svg' )
 		).toBeInTheDocument();
 		// Only properties the view hides and that can be shown are offered.
 		expect(
