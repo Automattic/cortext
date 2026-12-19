@@ -1535,6 +1535,121 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'keeps an embedded collection view after visiting another collection', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.otherCollection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `E2E Shelves ${ suffix }`, status: 'private' },
+			} );
+			fixture.otherField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.otherCollection.id }/fields`,
+				data: { title: 'Room', type: 'text' },
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Reading plan ${ suffix }`,
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const sidebar = page.locator( '.cortext-sidebar' );
+			const waitForEditorPost = ( postId ) =>
+				page.waitForFunction(
+					( id ) =>
+						window.wp?.data
+							?.select( 'core/editor' )
+							?.getCurrentPostId?.() === id,
+					postId,
+					{ timeout: 15_000 }
+				);
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+			await expect(
+				dataViewTableRow( canvas, 'The Left Hand of Darkness' )
+			).toBeVisible( { timeout: 15_000 } );
+
+			await sidebar
+				.getByRole( 'button', {
+					name: fixture.otherCollection.title.rendered,
+					exact: true,
+				} )
+				.click();
+			await waitForEditorPost( fixture.otherCollection.id );
+
+			await sidebar
+				.getByRole( 'button', {
+					name: fixture.page.title.rendered,
+					exact: true,
+				} )
+				.click();
+			await waitForEditorPost( fixture.page.id );
+			await expect(
+				dataViewTableRow( canvas, 'The Left Hand of Darkness' )
+			).toBeVisible();
+
+			// Let any pending autosave finish before reading the saved page.
+			await page.waitForFunction( () => {
+				const editor = window.wp.data.select( 'core/editor' );
+				return ! editor.isEditedPostDirty() && ! editor.isSavingPost();
+			} );
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+				params: { context: 'edit' },
+			} );
+			expect( saved.content.raw ).toContain(
+				`"collectionId":${ fixture.collection.id }`
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.otherField &&
+					`/wp/v2/crtxt_fields/${ fixture.otherField.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.otherCollection &&
+					`/wp/v2/crtxt_documents/${ fixture.otherCollection.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'paints a property menu above the parent block toolbar', async ( {
 		admin,
 		page,
