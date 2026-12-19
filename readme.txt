@@ -215,6 +215,7 @@ Bug fixes:
 * Fit the palette list in Appearance to the interface's row height. ([#946](https://github.com/Automattic/cortext/pull/946))
 * Match the editor's title spacing, icon, properties and collection views. ([#952](https://github.com/Automattic/cortext/pull/952))
 * Show focus rings whole in the sidebar and column headers. ([#955](https://github.com/Automattic/cortext/pull/955))
+* Keep a page's collection view after visiting another collection. ([#974](https://github.com/Automattic/cortext/pull/974))
 
 = 0.7.0 =
 Enhancements:
