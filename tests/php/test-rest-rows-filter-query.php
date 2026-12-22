@@ -156,7 +156,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertFalse( is_wp_error( $empty ) );
 		$this->assertSame( '', trim( $empty['join'] ) );
 		$this->assertStringContainsString( 'NOT EXISTS (SELECT 1', $empty['where'] );
-		$this->assertStringContainsString( "OR EXISTS (SELECT 1", $empty['where'] );
+		$this->assertStringContainsString( 'OR EXISTS (SELECT 1', $empty['where'] );
 		$this->assertStringContainsString( "meta_value = ''", $empty['where'] );
 		$this->assertSame( 2, substr_count( $empty['where'], "meta_key = '{$field_key}'" ) );
 		$this->assertSame( 2, substr_count( $empty['where'], 'post_id = ' . $GLOBALS['wpdb']->posts . '.ID' ) );
@@ -173,6 +173,44 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 		$this->assertFalse( is_wp_error( $not_empty ) );
 		$this->assertStringContainsString( "meta_value != ''", $not_empty['where'] );
+	}
+
+	public function test_or_groups_left_join_so_documents_without_meta_can_match(): void {
+		$collection_id = $this->create_collection_with_slug( 'Or', 'rows-or-empty' );
+		$a             = 'field-' . $this->create_collection_field( $collection_id, 'A', 'text' );
+		$b             = 'field-' . $this->create_collection_field( $collection_id, 'B', 'text' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+		$compile       = static fn( string $relation ) => $query->compile_filters(
+			array(
+				array(
+					'relation' => $relation,
+					'filters'  => array(
+						array(
+							'field'    => $a,
+							'operator' => 'isEmpty',
+						),
+						array(
+							'field'    => $b,
+							'operator' => 'is',
+							'value'    => 'x',
+						),
+					),
+				),
+			),
+			$field_schema,
+			$collection_id
+		);
+
+		// "A is empty" needs no join, so under OR the join for B mustn't
+		// drop documents that have no meta at all.
+		$or = $compile( 'OR' );
+		$this->assertStringContainsString( 'LEFT JOIN', $or['join'] );
+		$this->assertStringNotContainsString( 'INNER JOIN', $or['join'] );
+
+		// Under AND, B has to match anyway, so the join stays INNER.
+		$and = $compile( 'AND' );
+		$this->assertStringContainsString( 'INNER JOIN', $and['join'] );
 	}
 
 	public function test_title_filter_compiles_against_post_title(): void {

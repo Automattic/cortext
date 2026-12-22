@@ -34,6 +34,35 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	private const STARTS_AFTER = 'STARTS_AFTER';
 
 	/**
+	 * Under an OR, a branch that needs no join, such as "is empty", can match
+	 * a document that has no row for the other branches' joins. Core makes
+	 * every join LEFT only when one already is, so do it for any OR too.
+	 *
+	 * @return array{join:string,where:string}
+	 */
+	protected function get_sql_clauses() {
+		$sql = parent::get_sql_clauses();
+		if ( self::has_or( $this->queries ) ) {
+			$sql['join'] = str_replace( 'INNER JOIN', 'LEFT JOIN', $sql['join'] );
+		}
+		return $sql;
+	}
+
+	private static function has_or( array $query ): bool {
+		$children = array_filter( $query, 'is_array' );
+		// Core names the relation of a single clause OR; it joins nothing.
+		if ( count( $children ) > 1 && 'OR' === strtoupper( (string) ( $query['relation'] ?? '' ) ) ) {
+			return true;
+		}
+		foreach ( $children as $child ) {
+			if ( self::has_or( $child ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Generates SQL for one first-order clause.
 	 *
 	 * @param array  $clause       Query clause passed by reference.
