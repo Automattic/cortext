@@ -13,6 +13,8 @@ use Cortext\Frontend\PublicAuthor;
 use Cortext\PostType\Document;
 use WorDBless\BaseTestCase;
 use WP_Query;
+use WP_REST_Request;
+use WP_User_Query;
 
 final class Test_Frontend_Public_Author extends BaseTestCase {
 
@@ -34,12 +36,14 @@ final class Test_Frontend_Public_Author extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		foreach ( array( 'the_author', 'get_the_author_user_url', 'request' ) as $hook ) {
+		foreach ( array( 'the_author', 'get_the_author_user_url', 'request', 'rest_user_query', 'rest_request_before_callbacks', 'users_pre_query', 'get_usernumposts' ) as $hook ) {
 			remove_all_filters( $hook );
 		}
 		foreach ( $this->previous_globals as $name => $value ) {
 			$GLOBALS[ $name ] = $value;
 		}
+		$GLOBALS['wp_rest_server'] = null;
+		wp_set_current_user( 0 );
 		set_current_screen( 'front' );
 		parent::tear_down();
 	}
@@ -77,16 +81,82 @@ final class Test_Frontend_Public_Author extends BaseTestCase {
 		$this->assertSame( $in_admin, apply_filters( 'request', $in_admin ) );
 	}
 
-	private function start_feed_item( string $post_type ): void {
+	public function test_visitors_list_only_users_who_published_something_else(): void {
+		$listed = null;
+		add_filter(
+			'users_pre_query',
+			static function ( $users, WP_User_Query $query ) use ( &$listed ): array {
+				$listed             = $query->get( 'has_published_posts' );
+				$query->total_users = 0;
+				return array();
+			},
+			10,
+			2
+		);
+		$list = static function ( array $params = array() ) use ( &$listed ): ?array {
+			$request = new WP_REST_Request( 'GET', '/wp/v2/users' );
+			$request->set_query_params( $params );
+			rest_do_request( $request );
+			return $listed;
+		};
+
+		$this->assertContains( 'post', $list() );
+		$this->assertNotContains( Document::POST_TYPE, $list() );
+		// Asking for document authors finds nobody, instead of everybody.
+		$this->assertSame( array( '' ), $list( array( 'has_published_posts' => array( Document::POST_TYPE ) ) ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->assertContains( Document::POST_TYPE, $list() );
+	}
+
+	public function test_visitors_read_a_user_only_when_they_published_something_else(): void {
+		$document_author = $this->create_user( 'author' );
+		$blogger         = $this->create_user( 'author' );
+		// WorDBless can't count posts. Both published a document, and one of them a post.
+		add_filter(
+			'get_usernumposts',
+			static fn( $count, $user_id, $post_types ): int => (int) in_array( Document::POST_TYPE, $post_types, true )
+				+ (int) ( (int) $user_id === $blogger && in_array( 'post', $post_types, true ) ),
+			10,
+			3
+		);
+		$status = static fn( int $user_id ): int => rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/users/{$user_id}" ) )->get_status();
+
+		$this->assertSame( 401, $status( $document_author ) );
+		$this->assertSame( 200, $status( $blogger ) );
+		$this->assertSame( 404, $status( 999999 ) );
+
+		$subscriber = $this->create_user( 'subscriber' );
+		wp_set_current_user( $subscriber );
+		$this->assertSame( 403, $status( $document_author ) );
+		$this->assertSame( 200, $status( $subscriber ) );
+
+		// Someone who manages users reads them all, without editing posts.
+		get_userdata( $subscriber )->add_cap( 'list_users' );
+		wp_set_current_user( 0 );
+		wp_set_current_user( $subscriber );
+		$this->assertSame( 200, $status( $document_author ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->assertSame( 200, $status( $document_author ) );
+	}
+
+	private function create_user( string $role ): int {
 		$user_id = wp_insert_user(
 			array(
 				'user_login'   => 'ada-' . wp_generate_uuid4(),
 				'user_pass'    => 'password',
 				'display_name' => 'Ada Writer',
 				'user_url'     => 'https://ada.example',
+				'role'         => $role,
 			)
 		);
 		$this->assertIsInt( $user_id );
+		return $user_id;
+	}
+
+	private function start_feed_item( string $post_type ): void {
+		$user_id = $this->create_user( 'author' );
 		$post_id = wp_insert_post(
 			array(
 				'post_type'   => $post_type,
