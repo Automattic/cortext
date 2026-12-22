@@ -74,6 +74,19 @@ export function originalPath( record, ancestorById ) {
 	);
 }
 
+/**
+ * Whether the document's collection or parent is nested in it, so it comes
+ * back with the document instead of being where the document goes back to.
+ *
+ * @param {Object} record      Trashed or archived document.
+ * @param {Array}  descendants Documents that come back with it.
+ * @return {boolean} True when the document holds its own collection or parent.
+ */
+export function holdsItsContainer( record, descendants ) {
+	const containerId = record.collection?.id ?? record.parent;
+	return descendants.some( ( { id } ) => id === containerId );
+}
+
 function daysUntilPurge( record ) {
 	if ( ! record.purge_at ) {
 		return null;

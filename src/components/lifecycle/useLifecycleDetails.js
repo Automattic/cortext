@@ -3,12 +3,16 @@ import { useEntityRecords } from '@wordpress/core-data';
 
 import computeCascadeRoots from '../computeCascadeRoots';
 import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../page-queries';
-import { originalPath, useLifecycleByName } from './lifecycleItems';
+import {
+	holdsItsContainer,
+	originalPath,
+	useLifecycleByName,
+} from './lifecycleItems';
 
 /**
  * What a lifecycle view knows about one of its documents: its listing record,
- * how many nested documents come back with it, the documents it hung from,
- * and who sent it there.
+ * how many nested documents come back with it, the documents it hung from
+ * (none when they come back with it), and who sent it there.
  *
  * @param {Object} state  Lifecycle state from `lifecycleStates`.
  * @param {number} postId Document id.
@@ -40,14 +44,16 @@ export default function useLifecycleDetails( state, postId ) {
 				ancestorById.set( document.id, document );
 			}
 		} );
+		const descendants =
+			computeCascadeRoots( listed, markerKeys ).descendantsById.get(
+				postId
+			) ?? [];
 		return {
 			record,
-			nestedCount:
-				computeCascadeRoots(
-					listed,
-					markerKeys
-				).descendantCountById.get( postId )?.total ?? 0,
-			path: originalPath( record, ancestorById ),
+			nestedCount: descendants.length,
+			path: holdsItsContainer( record, descendants )
+				? []
+				: originalPath( record, ancestorById ),
 		};
 	}, [ activePages, documents, markerKeys, postId ] );
 
