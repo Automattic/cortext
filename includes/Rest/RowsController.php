@@ -352,7 +352,7 @@ final class RowsController {
 		}
 
 		$field_ids    = Document::collection_field_ids( $collection->ID );
-		$row_query    = new RowsFilterQuery();
+		$row_query    = new RowsFilterQuery( ! $is_edit );
 		$field_schema = $row_query->field_schema_for( $collection_id );
 		$public_keys  = null;
 		if ( ! $is_edit ) {

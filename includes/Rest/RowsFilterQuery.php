@@ -15,6 +15,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\Relations;
 use WP_Error;
 
 final class RowsFilterQuery {
@@ -31,6 +32,13 @@ final class RowsFilterQuery {
 	 * @var array<int,array<string,array{id:int,key:string,type:string,sortable:bool,filterable:bool,operators:string[],system?:bool}>>
 	 */
 	private array $schema_cache = array();
+
+	/**
+	 * Creates a query for the editor, or for a public read.
+	 *
+	 * @param bool $public_view Whether relations sort by the rows visitors see.
+	 */
+	public function __construct( private bool $public_view = false ) {}
 
 	/**
 	 * Builds a row-query field schema for one collection.
@@ -365,7 +373,7 @@ final class RowsFilterQuery {
 
 	/**
 	 * Subquery for the title of a row's first relation chip: the earliest
-	 * stored target that isn't in the trash, which is the chip shown first.
+	 * stored target the reader sees, which is the chip shown first.
 	 * Untitled targets use the `#id` label the chip shows. LOWER() keeps the
 	 * order case-insensitive on SQLite, which drops a column's NOCASE
 	 * collation once the column is inside an expression.
@@ -375,12 +383,16 @@ final class RowsFilterQuery {
 	private function relation_title_sql( string $field_key ): string {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$hidden       = Relations::hidden_target_statuses( $this->public_view );
+		$placeholders = implode( ', ', array_fill( 0, count( $hidden ), '%s' ) );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		return $wpdb->prepare(
-			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
-			$field_key
+			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status NOT IN ({$placeholders}) ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
+			$field_key,
+			...$hidden
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 	}
 
 	/**
