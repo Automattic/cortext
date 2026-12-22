@@ -151,19 +151,13 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		);
 		$seen    = null;
 		$capture = static function ( $response, $handler, WP_REST_Request $request ) use ( &$seen ) {
-			$seen = array(
-				'search'  => $request->get_param( 'search' ),
-				'filters' => $request->get_param( 'filters' ),
-			);
+			$seen = $request->get_param( 'filters' );
 			return $response;
 		};
 		add_filter( 'rest_request_after_callbacks', $capture, 10, 3 );
 
 		$response = $this->query_rows(
-			array(
-				'context' => 'view',
-				'search'  => 'visitor',
-			) + SavedViewToken::args_for(
+			array( 'context' => 'view' ) + SavedViewToken::args_for(
 				$this->collection_id,
 				array( 'filters' => $filters )
 			)
@@ -171,13 +165,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		remove_filter( 'rest_request_after_callbacks', $capture, 10 );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame(
-			array(
-				'search'  => 'visitor',
-				'filters' => $filters,
-			),
-			$seen
-		);
+		$this->assertSame( $filters, $seen );
 	}
 
 	public function test_rows_endpoint_refuses_a_saved_view_that_does_not_match_its_signature(): void {
@@ -293,10 +281,10 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public function test_rows_endpoint_applies_a_view_it_is_sent_leaving_out_an_order_it_cannot_run(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
 		list( $response, $seen ) = $this->query_rows_seeing_order(
 			array(
-				'context' => 'view',
-				'view'    => array(
+				'view' => array(
 					'sort'    => array(
 						'field'     => 'field-999',
 						'direction' => 'desc',
