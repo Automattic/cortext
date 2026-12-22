@@ -1065,6 +1065,7 @@ function EnsureHeaderBlocks( {
 	);
 	const {
 		insertBlocks,
+		__unstableMarkNextChangeAsNotPersistent,
 		moveBlocksToPosition,
 		removeBlock,
 		hideInsertionPoint,
@@ -1072,6 +1073,15 @@ function EnsureHeaderBlocks( {
 		startTyping,
 		stopTyping,
 	} = useDispatch( blockEditorStore );
+	// Blocks added by the app aren't an edit: opening a document to read it
+	// mustn't save it. They're saved with the person's first edit.
+	const insertAutomaticBlock = useCallback(
+		( block, index ) => {
+			__unstableMarkNextChangeAsNotPersistent();
+			insertBlocks( block, index, undefined, false );
+		},
+		[ __unstableMarkNextChangeAsNotPersistent, insertBlocks ]
+	);
 	const { canMaintainBodyStructure, canRepairUnlockedStructure } =
 		getEditorBodyMutationPermissions( {
 			isLocked,
@@ -1201,11 +1211,9 @@ function EnsureHeaderBlocks( {
 			return;
 		}
 
-		insertBlocks(
+		insertAutomaticBlock(
 			createBlock( 'core/paragraph' ),
-			emptyBodyInsertionIndex,
-			undefined,
-			false
+			emptyBodyInsertionIndex
 		);
 	}, [
 		canMaintainBodyStructure,
@@ -1218,7 +1226,7 @@ function EnsureHeaderBlocks( {
 		isRow,
 		hasTitle,
 		iconMeta,
-		insertBlocks,
+		insertAutomaticBlock,
 		isEditorPostReady,
 		ownerBlockName,
 		shouldSeedEmptyBodyBlock,
@@ -1262,14 +1270,12 @@ function EnsureHeaderBlocks( {
 		startTyping();
 
 		if ( needsCover ) {
-			insertBlocks(
+			insertAutomaticBlock(
 				createBlock( DOCUMENT_COVER_BLOCK, {
 					align: 'full',
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				0,
-				undefined,
-				false
+				0
 			);
 		}
 		if ( needsIcon ) {
@@ -1279,25 +1285,21 @@ function EnsureHeaderBlocks( {
 			} else if ( featuredId > 0 ) {
 				iconIndex = 1;
 			}
-			insertBlocks(
+			insertAutomaticBlock(
 				createBlock( DOCUMENT_ICON_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				iconIndex,
-				undefined,
-				false
+				iconIndex
 			);
 		}
 		const computedTitleIndex =
 			( featuredId > 0 ? 1 : 0 ) + ( iconMeta ? 1 : 0 );
 		if ( needsTitle ) {
-			insertBlocks(
+			insertAutomaticBlock(
 				createBlock( POST_TITLE_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				computedTitleIndex,
-				undefined,
-				false
+				computedTitleIndex
 			);
 		}
 		if ( needsProperties ) {
@@ -1310,13 +1312,11 @@ function EnsureHeaderBlocks( {
 			const anchorTitleIndex = needsTitle
 				? computedTitleIndex
 				: titleIndex + ( needsCover ? 1 : 0 ) + ( needsIcon ? 1 : 0 );
-			insertBlocks(
+			insertAutomaticBlock(
 				createBlock( DOCUMENT_PROPERTIES_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				anchorTitleIndex + 1,
-				undefined,
-				false
+				anchorTitleIndex + 1
 			);
 		}
 		if ( needsOwner ) {
@@ -1326,11 +1326,8 @@ function EnsureHeaderBlocks( {
 				record,
 				postId
 			);
-			insertBlocks(
-				createBlock( ownerBlockName, ownerAttributes ?? {} ),
-				undefined,
-				undefined,
-				false
+			insertAutomaticBlock(
+				createBlock( ownerBlockName, ownerAttributes ?? {} )
 			);
 		}
 
@@ -1349,7 +1346,7 @@ function EnsureHeaderBlocks( {
 		isRow,
 		hasTitle,
 		iconMeta,
-		insertBlocks,
+		insertAutomaticBlock,
 		isEditorPostReady,
 		ownerBlockName,
 		postId,
