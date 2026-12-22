@@ -1,5 +1,6 @@
 // Timings and helpers shared by the drops that land a dragged preview on its
-// place: rows in a table, list or grid, and cards on a board. The preview
+// place: rows in a table, list or grid, and everything that lands through
+// `useDropLanding` (board cards, row properties and the other lists). The preview
 // slides to the place, the item shows up under it, then only the preview's
 // lifted look fades.
 

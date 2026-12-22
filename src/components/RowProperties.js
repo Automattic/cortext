@@ -40,6 +40,7 @@ import {
 } from '@dnd-kit/core';
 import {
 	SortableContext,
+	defaultAnimateLayoutChanges,
 	sortableKeyboardCoordinates,
 	useSortable,
 	verticalListSortingStrategy,
@@ -81,6 +82,9 @@ import {
 	valueForField,
 } from './rowDetailUtils';
 import RelationEditor from './relations/RelationEditor';
+import useDropLanding from '../hooks/useDropLanding';
+import dragAnnouncements from './dragAnnouncements';
+import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from './dropLanding';
 import { withRelationTargetStatuses } from './relations/relationUtils';
 import {
 	isPlaceValue,
@@ -843,6 +847,12 @@ function transformToString( transform ) {
 	return `translate3d(${ x }px, ${ y }px, 0) scaleX(${ scaleX }) scaleY(${ scaleY })`;
 }
 
+// The dropped property waits hidden while its copy lands on its place, so it
+// goes there at once instead of sliding under the copy.
+function animateUnlessDropped( args ) {
+	return args.wasDragging ? false : defaultAnimateLayoutChanges( args );
+}
+
 function skipSortableLayoutAnimation() {
 	return false;
 }
@@ -1031,7 +1041,9 @@ function RowProperty( {
 					? ' cortext-row-detail__property--layout-editing'
 					: '' ) +
 				( isVisibleInLayout ? '' : ' is-hidden' ) +
-				( isDragging ? ' is-dragging' : '' ) +
+				// Not `is-dragging`: the block editor fades anything with that
+				// class in the canvas to 10%.
+				( isDragging ? ' cortext-drop-placeholder' : '' ) +
 				( isCollapsedForHiddenDrop
 					? ' is-collapsed-for-hidden-drop'
 					: '' ) +
@@ -1118,7 +1130,7 @@ function SortableRowProperty( props ) {
 		id: props.field.id,
 		animateLayoutChanges: shouldSuppressDropAnimation
 			? skipSortableLayoutAnimation
-			: undefined,
+			: animateUnlessDropped,
 	} );
 	const shouldDisableHiddenDropMotion =
 		props.isDroppingIntoEmptyHiddenDrop || props.isCollapsedForHiddenDrop;
@@ -1199,6 +1211,7 @@ export default function RowProperties( {
 		setSuppressedDropAnimationFieldId,
 	] = useState( null );
 	const propertiesRef = useRef( null );
+	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding();
 	const isMountedRef = useRef( true );
 	const pendingSavesRef = useRef( new Map() );
 	const inFlightSavesRef = useRef( new Set() );
@@ -1803,28 +1816,45 @@ export default function RowProperties( {
 		},
 		[ queueFieldSave ]
 	);
+	// Properties by name, for screen readers.
+	const accessibility = useMemo( () => {
+		const labels = new Map(
+			propertyFields.map( ( field ) => [ field.id, field.label ] )
+		);
+		return {
+			announcements: dragAnnouncements( ( item ) =>
+				item.id === HIDDEN_PROPERTIES_DROP_TARGET
+					? __( 'Hidden properties', 'cortext' )
+					: labels.get( item.id )
+			),
+		};
+	}, [ propertyFields ] );
 	const canReorderLayout =
 		typeof onLayoutReorder === 'function' && propertyFields.length > 1;
-	const handleDragStart = useCallback( ( event ) => {
-		const activeFieldId = event.active?.id ?? null;
-		const activeProperty = findPropertyElement(
-			propertiesRef.current,
-			activeFieldId
-		);
-		setActiveLayoutFieldId( activeFieldId );
-		setActiveLayoutOverId( null );
-		setSuppressedDropAnimationFieldId( null );
-		setActiveLayoutOverlayWidth(
-			measuredElementWidth( activeProperty ) ??
-				event.active?.rect?.current?.initial?.width ??
-				measuredElementWidth( propertiesRef.current )
-		);
-		setActiveLayoutPlaceholderHeight(
-			measuredElementHeight( activeProperty ) ??
-				event.active?.rect?.current?.initial?.height ??
-				null
-		);
-	}, [] );
+	const handleDragStart = useCallback(
+		( event ) => {
+			finishLanding();
+			const activeFieldId = event.active?.id ?? null;
+			const activeProperty = findPropertyElement(
+				propertiesRef.current,
+				activeFieldId
+			);
+			setActiveLayoutFieldId( activeFieldId );
+			setActiveLayoutOverId( null );
+			setSuppressedDropAnimationFieldId( null );
+			setActiveLayoutOverlayWidth(
+				measuredElementWidth( activeProperty ) ??
+					event.active?.rect?.current?.initial?.width ??
+					measuredElementWidth( propertiesRef.current )
+			);
+			setActiveLayoutPlaceholderHeight(
+				measuredElementHeight( activeProperty ) ??
+					event.active?.rect?.current?.initial?.height ??
+					null
+			);
+		},
+		[ finishLanding ]
+	);
 	const handleDragOver = useCallback( ( event ) => {
 		setActiveLayoutOverId( event.over?.id ?? null );
 	}, [] );
@@ -1856,21 +1886,40 @@ export default function RowProperties( {
 				droppedIntoEmptyHidden ? active?.id ?? null : null
 			);
 			blurActiveLayoutChip( propertiesRef.current );
+			const ownerWindow =
+				propertiesRef.current?.ownerDocument?.defaultView ?? window;
 			if ( ! over || active.id === over.id ) {
+				prepareLanding( null, {
+					duration: DROP_RETURN_DURATION,
+					ownerWindow,
+				} );
 				return;
+			}
+			// A property dropped into the empty hidden group lands as it
+			// leaves the list, with no slide.
+			if ( ! droppedIntoEmptyHidden ) {
+				prepareLanding( null, {
+					duration: DROP_MOVE_DURATION,
+					ownerWindow,
+				} );
 			}
 			onLayoutReorder?.( active.id, over.id );
 		},
-		[ isLayoutEditing, onLayoutReorder, propertyFields ]
+		[ isLayoutEditing, onLayoutReorder, prepareLanding, propertyFields ]
 	);
 	const handleDragCancel = useCallback( () => {
+		prepareLanding( null, {
+			duration: DROP_RETURN_DURATION,
+			ownerWindow:
+				propertiesRef.current?.ownerDocument?.defaultView ?? window,
+		} );
 		setActiveLayoutFieldId( null );
 		setActiveLayoutOverId( null );
 		setActiveLayoutOverlayWidth( null );
 		setActiveLayoutPlaceholderHeight( null );
 		setSuppressedDropAnimationFieldId( null );
 		blurActiveLayoutChip( propertiesRef.current );
-	}, [] );
+	}, [ prepareLanding ] );
 
 	const updateHydratedField = useCallback(
 		async ( field, next ) => {
@@ -2012,6 +2061,7 @@ export default function RowProperties( {
 	return (
 		<DndContext
 			sensors={ sensors }
+			accessibility={ accessibility }
 			collisionDetection={ rowPropertiesCollisionDetection }
 			onDragCancel={ handleDragCancel }
 			onDragEnd={ handleDragEnd }
@@ -2024,16 +2074,20 @@ export default function RowProperties( {
 			>
 				{ rows }
 			</SortableContext>
-			<DragOverlay dropAnimation={ null }>
-				<RowPropertyDragOverlay
-					data={ data }
-					field={ activeLayoutField }
-					formatOverrides={ formatOverrides }
-					localFormatOverrides={ localFormatOverrides }
-					localOptionOverrides={ localOptionOverrides }
-					optionOverrides={ optionOverrides }
-					width={ activeLayoutOverlayWidth }
-				/>
+			<DragOverlay dropAnimation={ dropAnimation }>
+				{ activeLayoutField ? (
+					<div className="cortext-drag-lift">
+						<RowPropertyDragOverlay
+							data={ data }
+							field={ activeLayoutField }
+							formatOverrides={ formatOverrides }
+							localFormatOverrides={ localFormatOverrides }
+							localOptionOverrides={ localOptionOverrides }
+							optionOverrides={ optionOverrides }
+							width={ activeLayoutOverlayWidth }
+						/>
+					</div>
+				) : null }
 			</DragOverlay>
 		</DndContext>
 	);
