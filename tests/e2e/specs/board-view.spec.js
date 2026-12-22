@@ -390,9 +390,11 @@ test.describe( 'Board view', () => {
 			groupField: fixture.statusKey,
 		} );
 		const todo = canvas.getByRole( 'region', { name: 'Todo' } );
-		const done = canvas.getByRole( 'region', { name: 'Done' } );
+		// A column in full view: near its edge the board scrolls on its own,
+		// which would move the column from under the pointer.
+		const doing = canvas.getByRole( 'region', { name: 'Doing' } );
 		const from = await todo.locator( '.cortext-board__card' ).boundingBox();
-		const to = await done.boundingBox();
+		const to = await doing.boundingBox();
 
 		await page.mouse.move( from.x + from.width / 2, from.y + 12 );
 		await page.mouse.down();
@@ -404,7 +406,7 @@ test.describe( 'Board view', () => {
 		// The card leaves its column, and the outline marks its place in the
 		// column it would land in.
 		await expect(
-			done.locator( '.cortext-board__drop-placeholder' )
+			doing.locator( '.cortext-board__drop-placeholder' )
 		).toHaveCount( 1 );
 		await expect(
 			todo.locator( '.cortext-board__drop-placeholder' )
@@ -739,9 +741,14 @@ test.describe( 'Board view', () => {
 				saves.push( `end ${ first.id }` );
 			}
 		} );
+		// The first save waits until the test has seen the second one wait.
+		let releaseFirstSave;
+		const firstSaveReleased = new Promise( ( resolve ) => {
+			releaseFirstSave = resolve;
+		} );
 		await page.route( savePath( first ), async ( route ) => {
 			if ( [ 'POST', 'PUT' ].includes( route.request().method() ) ) {
-				await new Promise( ( resolve ) => setTimeout( resolve, 4000 ) );
+				await firstSaveReleased;
 			}
 			await route.continue();
 		} );
@@ -766,6 +773,7 @@ test.describe( 'Board view', () => {
 			3
 		);
 		expect( saves ).toEqual( [ `start ${ first.id }` ] );
+		releaseFirstSave();
 		await expect
 			.poll( () => rowMeta( requestUtils, second.id, fixture.statusKey ) )
 			.toBe( 'Done' );
