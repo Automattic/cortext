@@ -26,6 +26,11 @@ final class Test_Rest_Notion_Paste extends BaseTestCase {
 
 	private const LINKED_PAGE = 'c1000000-0000-4000-8000-000000000001';
 
+	/**
+	 * Where a pasted block shows an uploaded file until it's copied.
+	 */
+	private const FILE = 'https://www.notion.so/image/attachment%3A388b3af3%3Aphoto.png?table=block&id=i&cache=v2';
+
 	private int $document_id;
 
 	public function set_up(): void {
@@ -77,7 +82,7 @@ final class Test_Rest_Notion_Paste extends BaseTestCase {
 		$this->assertStringContainsString( '<!-- wp:cortext/callout {"icon":{"type":"emoji","value":"👋"}', $response->get_data()['markup'] );
 	}
 
-	public function test_copies_uploaded_images_into_the_media_library(): void {
+	public function test_doesnt_wait_for_the_files(): void {
 		$response = $this->paste(
 			$this->clipboard(
 				array(
@@ -86,37 +91,58 @@ final class Test_Rest_Notion_Paste extends BaseTestCase {
 			)
 		);
 
-		$this->assertCount( 1, $this->file_downloads );
-		$this->assertStringStartsWith( 'https://www.notion.so/image/attachment%3A388b3af3%3Aphoto.png?table=block&id=i', $this->file_downloads[0] );
-		$attachments = get_posts(
-			array(
-				'post_type'   => 'attachment',
-				'post_status' => 'inherit',
-				'fields'      => 'ids',
-			)
-		);
-		$this->assertCount( 1, $attachments );
-		$this->assertSame( 'photo.png', wp_basename( (string) get_attached_file( $attachments[0] ) ) );
-		$this->assertStringContainsString( 'class="wp-image-' . $attachments[0] . '"', $response->get_data()['markup'] );
+		$this->assertSame( array(), $this->file_downloads );
+		$this->assertStringContainsString( '<img src="' . esc_url( self::FILE ) . '"', $response->get_data()['markup'] );
 	}
 
-	public function test_leaves_files_on_notions_address_once_time_runs_out(): void {
-		add_filter( 'cortext_notion_paste_files_seconds', '__return_zero' );
+	public function test_copies_a_pasted_file_into_the_media_library_once(): void {
+		$first  = $this->copy_file( self::FILE );
+		$second = $this->copy_file( self::FILE );
 
-		$response = $this->paste(
-			$this->clipboard(
-				array(
-					'a' => $this->record( 'a', 'image', array( 'source' => array( array( 'attachment:f1:first.png' ) ) ) ),
-					'b' => $this->record( 'b', 'image', array( 'source' => array( array( 'attachment:f2:second.png' ) ) ) ),
-				)
-			)
+		$this->assertSame( 200, $first->get_status() );
+		$this->assertSame( array( self::FILE ), $this->file_downloads );
+		$file = $first->get_data();
+		$this->assertSame( $file, $second->get_data() );
+		$this->assertSame( 'photo.png', wp_basename( (string) get_attached_file( $file['id'] ) ) );
+		$this->assertSame( wp_get_attachment_url( $file['id'] ), $file['url'] );
+	}
+
+	public function test_says_when_a_file_couldnt_be_copied(): void {
+		$this->expired_files = array( 'attachment%3A388b3af3%3Aphoto.png' );
+
+		$response = $this->copy_file( self::FILE );
+
+		$this->assertSame( 502, $response->get_status() );
+	}
+
+	/**
+	 * The route downloads what it's given, so it only takes a paste's files.
+	 *
+	 * @dataProvider other_addresses
+	 *
+	 * @param string $url Address a paste doesn't leave.
+	 */
+	public function test_copies_nothing_but_pasted_files( string $url ): void {
+		$response = $this->copy_file( $url );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( array(), $this->file_downloads );
+	}
+
+	public static function other_addresses(): array {
+		$query = '?table=block&id=i&cache=v2';
+		return array(
+			'another site'          => array( 'https://images.test/image/attachment%3Aa%3Ab.png' . $query ),
+			'Notion in another URL' => array( 'https://images.test/?u=https://www.notion.so/image/attachment%3Aa%3Ab.png' . $query ),
+			'an address inside it'  => array( 'https://www.notion.so/image/' . rawurlencode( 'http://localhost/secret' ) . $query ),
+			'another Notion page'   => array( 'https://www.notion.so/profile' ),
 		);
-		remove_filter( 'cortext_notion_paste_files_seconds', '__return_zero' );
+	}
 
-		$this->assertCount( 1, $this->file_downloads );
-		$markup = $response->get_data()['markup'];
-		$this->assertStringContainsString( 'class="wp-image-', $markup );
-		$this->assertStringContainsString( 'https://www.notion.so/image/attachment%3Af2%3Asecond.png', $markup );
+	public function test_copying_a_file_needs_a_document_the_user_can_edit(): void {
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$this->assertSame( 403, $this->copy_file( self::FILE )->get_status() );
 	}
 
 	public function test_links_mentions_of_imported_pages_to_their_documents(): void {
@@ -149,18 +175,14 @@ final class Test_Rest_Notion_Paste extends BaseTestCase {
 		$this->assertStringContainsString( 'data-crtxt-mention="' . $linked . '"', $response->get_data()['markup'] );
 	}
 
-	public function test_fetches_callout_icons_after_time_runs_out(): void {
-		add_filter( 'cortext_notion_paste_files_seconds', '__return_zero' );
-
+	public function test_fetches_callout_icons(): void {
 		$response = $this->paste(
 			$this->clipboard(
 				array(
-					'a' => $this->record( 'a', 'image', array( 'source' => array( array( 'attachment:f1:first.png' ) ) ) ),
 					'c' => $this->record( 'c', 'callout', array( 'title' => array( array( 'Tip' ) ) ), array( 'page_icon' => '/icons/question-mark_blue.svg' ) ),
 				)
 			)
 		);
-		remove_filter( 'cortext_notion_paste_files_seconds', '__return_zero' );
 
 		$this->assertCount( 1, $this->icon_downloads );
 		$this->assertStringContainsString( '"icon":{"type":"svg"', $response->get_data()['markup'] );
@@ -205,6 +227,13 @@ final class Test_Rest_Notion_Paste extends BaseTestCase {
 		$response = $this->paste( $this->clipboard( array( 'p' => $this->record( 'p', 'text' ) ) ) );
 
 		$this->assertSame( 403, $response->get_status() );
+	}
+
+	private function copy_file( string $url ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/paste/file' );
+		$request->set_param( 'url', $url );
+		$request->set_param( 'document_id', $this->document_id );
+		return rest_do_request( $request );
 	}
 
 	private function paste( string $blocks ): WP_REST_Response {

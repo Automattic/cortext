@@ -104,6 +104,16 @@ export const DEFAULT_HEADER_BLOCK_NAMES = new Set( [
 	POST_TITLE_BLOCK,
 	DOCUMENT_PROPERTIES_BLOCK,
 ] );
+
+// Where a document's body starts among its root blocks: after its header.
+function getBodyStart( blocks ) {
+	return (
+		blocks.findLastIndex( ( { name } ) =>
+			DEFAULT_HEADER_BLOCK_NAMES.has( name )
+		) + 1
+	);
+}
+
 const PROTECTED_HEADER_LOCK = { move: true, remove: true };
 const COLLECTION_LEGACY_BLOCK_LOCK = { move: true, remove: true, edit: true };
 const CANVAS_READY_IMAGE_TIMEOUT = 8000;
@@ -2250,7 +2260,15 @@ export default function EditorBody( {
 					<BlockCanvasStyleProvider>
 						<RevisionDiffStyles />
 						{ ! isReadOnly && <PasteAsMenu /> }
-						{ ! isReadOnly && <NotionPaste postId={ postId } /> }
+						{ ! isReadOnly && isActive && (
+							<NotionPaste
+								key={ postId }
+								postId={ postId }
+								getBodyStart={
+									ownerBlockName ? null : getBodyStart
+								}
+							/>
+						) }
 						{ showIdentityActions ? (
 							<DocumentIdentityActions
 								isLocked={ isReadOnly }

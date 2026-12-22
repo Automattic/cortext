@@ -19,14 +19,102 @@ export function getNotionBlocks( clipboardData ) {
 }
 
 /**
- * Whether a paste lands where blocks go: rich text, or a selection of
- * blocks. Fields such as property inputs keep their own paste.
+ * Whether the copied blocks are a single line of text, which a title can
+ * take as its own.
  *
- * @param {?EventTarget} target Where the paste happened.
- * @return {boolean} True for editable content.
+ * @param {string} blocks Notion's records of the copied blocks.
+ * @return {boolean} True for one text block with nothing inside.
  */
-export function isBlockPasteTarget( target ) {
-	return !! target?.isContentEditable;
+export function isLineOfText( blocks ) {
+	try {
+		const [ entry, ...others ] = JSON.parse( blocks ).blocks;
+		const { value } = entry.blockSubtree.block[ entry.blockId ];
+		const record = value.value ?? value;
+		return (
+			! others.length &&
+			! record.content?.length &&
+			[ 'text', 'header', 'sub_header', 'sub_sub_header' ].includes(
+				record.type
+			)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Where a paste of blocks goes: `cursor` for core to place it, `start` or
+ * `end` of the document's body, or null for a paste that isn't the
+ * document's, as in a field or a dialog.
+ *
+ * @param {Element} target              Where the paste happened.
+ * @param {string}  blocks              Notion's records of the copied blocks.
+ * @param {Object}  editor              The editor at the time.
+ * @param {boolean} editor.isInCanvas   Whether the target is in the canvas.
+ * @param {boolean} editor.hasSelection Whether a block is selected.
+ * @return {?string} The place.
+ */
+export function getPastePlace( target, blocks, { isInCanvas, hasSelection } ) {
+	if (
+		target.closest( '[data-type="core/post-title"]' ) &&
+		! isLineOfText( blocks )
+	) {
+		return 'start';
+	}
+	if ( isInCanvas && ( target.isContentEditable || hasSelection ) ) {
+		return 'cursor';
+	}
+	return hasSelection ||
+		target.isContentEditable ||
+		target.closest( 'input, textarea, select, [role="dialog"]' )
+		? null
+		: 'end';
+}
+
+/**
+ * The attribute each block that shows a file keeps its address in. A pasted
+ * image can be turned into a cover or a media and text block.
+ */
+export const FILE_ATTRIBUTES = {
+	'core/image': 'url',
+	'core/video': 'src',
+	'core/audio': 'src',
+	'core/file': 'href',
+	'core/cover': 'url',
+	'core/media-text': 'mediaUrl',
+};
+
+/**
+ * Whether an address is the one a paste leaves for a file Notion hosts,
+ * until the file is copied. Matches `ClipboardBlocks::file_at()` on the
+ * server.
+ *
+ * @param {?string} url Address in a block.
+ * @return {boolean} True while the file is only in Notion.
+ */
+export function isNotionFile( url ) {
+	return /^https:\/\/www\.notion\.so\/(image|signed)\/[^/?#]+\?table=block&id=[^&#]+&cache=v2$/.test(
+		url ?? ''
+	);
+}
+
+/**
+ * The attributes that point a block at its file's copy, as an import
+ * writes them.
+ *
+ * @param {string} name     Block name.
+ * @param {Object} file     Copy in the media library.
+ * @param {number} file.id  Attachment ID.
+ * @param {string} file.url Address.
+ * @return {Object} Block attributes.
+ */
+export function getCopyAttributes( name, { id, url } ) {
+	return {
+		[ name === 'core/media-text' ? 'mediaId' : 'id' ]: id,
+		[ FILE_ATTRIBUTES[ name ] ]: url,
+		...( name === 'core/image' && { sizeSlug: 'full' } ),
+		...( name === 'core/file' && { textLinkHref: url } ),
+	};
 }
 
 /**

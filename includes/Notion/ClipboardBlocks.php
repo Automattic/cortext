@@ -363,36 +363,71 @@ final class ClipboardBlocks {
 	}
 
 	/**
-	 * A Notion file object for a record's source. A file uploaded to
-	 * Notion is named `attachment:<id>:<name>`, or, for older uploads,
-	 * given by its address in Notion's private storage. Only Notion can
-	 * read either; it serves the file of a public page at an address made
-	 * from the source and the block.
+	 * A Notion file object for a record's source: a file uploaded to
+	 * Notion, or one linked from elsewhere.
 	 *
 	 * @param string $source Record source.
 	 * @param array  $record The record the file belongs to.
 	 */
 	private function file_object( string $source, array $record ): array {
-		$hosted = str_starts_with( $source, 'attachment:' )
-			|| preg_match( '#^https://[^/]+\.amazonaws\.com/(?:secure\.notion-static\.com|prod-files-secure)/#i', $source );
-		if ( ! $hosted ) {
+		if ( ! self::is_upload( $source ) ) {
 			return array(
 				'type'     => 'external',
 				'external' => array( 'url' => $source ),
 			);
 		}
 		$route = 'image' === ( $record['type'] ?? '' ) || 'callout' === ( $record['type'] ?? '' ) ? 'image' : 'signed';
-		$name  = str_starts_with( $source, 'attachment:' )
-			? (string) substr( (string) strrchr( $source, ':' ), 1 )
-			: rawurldecode( wp_basename( (string) wp_parse_url( $source, PHP_URL_PATH ) ) );
+		return self::uploaded_file(
+			'https://www.notion.so/' . $route . '/' . rawurlencode( $source )
+				. '?table=block&id=' . rawurlencode( (string) ( $record['id'] ?? '' ) ) . '&cache=v2',
+			$source
+		);
+	}
+
+	/**
+	 * Whether a source is a file uploaded to Notion. Those are named
+	 * `attachment:<id>:<name>`, or, for older uploads, given by their
+	 * address in Notion's private storage. Only Notion can read either; it
+	 * serves the file of a public page at an address made from the source
+	 * and the block.
+	 *
+	 * @param string $source Record source.
+	 */
+	private static function is_upload( string $source ): bool {
+		return str_starts_with( $source, 'attachment:' )
+			|| 1 === preg_match( '#^https://[^/]+\.amazonaws\.com/(?:secure\.notion-static\.com|prod-files-secure)/#i', $source );
+	}
+
+	/**
+	 * The file object of an uploaded file.
+	 *
+	 * @param string $url    Where Notion serves it.
+	 * @param string $source Record source.
+	 */
+	private static function uploaded_file( string $url, string $source ): array {
 		return array(
 			'type' => 'file',
 			'file' => array(
-				'url'  => 'https://www.notion.so/' . $route . '/' . rawurlencode( $source )
-					. '?table=block&id=' . rawurlencode( (string) ( $record['id'] ?? '' ) ) . '&cache=v2',
-				'name' => $name,
+				'url'  => $url,
+				'name' => str_starts_with( $source, 'attachment:' )
+					? (string) substr( (string) strrchr( $source, ':' ), 1 )
+					: rawurldecode( wp_basename( (string) wp_parse_url( $source, PHP_URL_PATH ) ) ),
 			),
 		);
+	}
+
+	/**
+	 * The file object for the address a pasted block shows an uploaded file
+	 * at, or null for any other address.
+	 *
+	 * @param string $url Address in the document.
+	 */
+	public static function file_at( string $url ): ?array {
+		if ( ! preg_match( '#^https://www\.notion\.so/(?:image|signed)/([^/?\#]+)\?table=block&id=[^&\#]+&cache=v2$#D', $url, $matches ) ) {
+			return null;
+		}
+		$source = rawurldecode( $matches[1] );
+		return self::is_upload( $source ) ? self::uploaded_file( $url, $source ) : null;
 	}
 
 	/**
