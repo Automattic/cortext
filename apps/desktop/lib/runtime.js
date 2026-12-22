@@ -137,24 +137,22 @@ function configureObjectCacheDropIn( wordpressDir, appDir ) {
 	}
 }
 
-function configureDesktopUpdateLock( wordpressDir, appDir ) {
-	const sourcePath = path.join(
-		appDir,
-		'runtime/mu-plugins/cortext-update-lock.php'
-	);
+function configureDesktopMuPlugins( wordpressDir, appDir ) {
 	const muPluginsDir = path.join( wordpressDir, 'wp-content/mu-plugins' );
-
-	if ( ! fs.existsSync( sourcePath ) ) {
-		throw new Error(
-			`Desktop update lock mu-plugin not found at ${ sourcePath }.`
-		);
-	}
-
 	fs.mkdirSync( muPluginsDir, { recursive: true } );
-	fs.copyFileSync(
-		sourcePath,
-		path.join( muPluginsDir, 'cortext-update-lock.php' )
-	);
+
+	for ( const file of [
+		'cortext-update-lock.php',
+		'cortext-site-upgrade.php',
+	] ) {
+		const sourcePath = path.join( appDir, 'runtime/mu-plugins', file );
+		if ( ! fs.existsSync( sourcePath ) ) {
+			throw new Error(
+				`Desktop mu-plugin not found at ${ sourcePath }.`
+			);
+		}
+		fs.copyFileSync( sourcePath, path.join( muPluginsDir, file ) );
+	}
 }
 
 function configureRuntimeRouter( wordpressDir, appDir ) {
@@ -1186,7 +1184,7 @@ function startRuntime( {
 	configureObjectCacheDropIn( wordpressDir, appDir );
 	configureRuntimeRouter( wordpressDir, appDir );
 	const bootstrapPath = configureRuntimeBootstrap( wordpressDir, appDir );
-	configureDesktopUpdateLock( wordpressDir, appDir );
+	configureDesktopMuPlugins( wordpressDir, appDir );
 
 	handle.ready = launchRuntime( handle, {
 		appDir,

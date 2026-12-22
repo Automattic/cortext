@@ -925,3 +925,173 @@ test( 'reloads, preserves preferences, and exits with its window', async () => {
 		}
 	}
 } );
+
+test( 'saves a merged CRDT document through the bundled SQLite site', async () => {
+	const app = await launchDesktopApp();
+
+	try {
+		const window = await waitForCortextShell( app );
+		const result = await window.evaluate( async () => {
+			const apiFetch = window.wp?.apiFetch;
+			if ( typeof apiFetch !== 'function' ) {
+				throw new Error( 'WordPress apiFetch is unavailable.' );
+			}
+
+			const hash = async ( value ) => {
+				const bytes = new TextEncoder().encode( value );
+				const digest = await crypto.subtle.digest( 'SHA-256', bytes );
+				return Array.from( new Uint8Array( digest ) )
+					.map( ( byte ) => byte.toString( 16 ).padStart( 2, '0' ) )
+					.join( '' );
+			};
+
+			const created = await apiFetch( {
+				path: '/wp/v2/crtxt_documents',
+				method: 'POST',
+				data: {
+					title: 'SQLite CRDT integration',
+					status: 'private',
+					content:
+						'<!-- wp:paragraph --><p>Before SQLite merge</p><!-- /wp:paragraph -->',
+				},
+			} );
+			const previousDoc = JSON.stringify( {
+				document: 'QkVGT1JF',
+				updateId: 1,
+			} );
+			const mergedDoc = JSON.stringify( {
+				document: 'QUZURVI=',
+				updateId: 2,
+			} );
+
+			await apiFetch( {
+				path: `/wp/v2/crtxt_documents/${ created.id }`,
+				method: 'POST',
+				data: { meta: { _crdt_document: previousDoc } },
+			} );
+			const captured = await apiFetch( {
+				path: `/wp/v2/crtxt_documents/${ created.id }?context=edit`,
+			} );
+			const previousContent = captured.content.raw;
+			const mergedContent = previousContent.replace(
+				'Before SQLite merge',
+				'After SQLite merge'
+			);
+			if ( mergedContent === previousContent ) {
+				throw new Error(
+					'The SQLite fixture content was not created.'
+				);
+			}
+
+			const saved = await apiFetch( {
+				path: '/cortext/v1/sync/crdt',
+				method: 'POST',
+				data: {
+					uuid: captured.meta.cortext_uuid,
+					doc: mergedDoc,
+					content: mergedContent,
+					expected_doc_hash: await hash( previousDoc ),
+					expected_content_hashes: [ await hash( previousContent ) ],
+				},
+			} );
+			const persisted = await apiFetch( {
+				path: `/wp/v2/crtxt_documents/${ created.id }?context=edit`,
+			} );
+
+			return {
+				createdId: created.id,
+				savedId: saved.post_id,
+				content: persisted.content.raw,
+				doc: persisted.meta._crdt_document,
+				mergedContent,
+				mergedDoc,
+			};
+		} );
+
+		expect( result.savedId ).toBe( result.createdId );
+		expect( result.content ).toBe( result.mergedContent );
+		expect( result.doc ).toBe( result.mergedDoc );
+	} finally {
+		await app.close();
+	}
+} );
+
+test( 'acknowledges a new revision through the bundled SQLite site', async () => {
+	const app = await launchDesktopApp();
+
+	try {
+		const window = await waitForCortextShell( app );
+		const result = await window.evaluate( async () => {
+			const apiFetch = window.wp?.apiFetch;
+			if ( typeof apiFetch !== 'function' ) {
+				throw new Error( 'WordPress apiFetch is unavailable.' );
+			}
+
+			const created = await apiFetch( {
+				path: '/wp/v2/crtxt_documents',
+				method: 'POST',
+				data: {
+					title: 'SQLite revision acknowledgement',
+					status: 'private',
+				},
+			} );
+			const document = await apiFetch( {
+				path: `/wp/v2/crtxt_documents/${ created.id }?context=edit`,
+			} );
+			const revision = 'a'.repeat( 64 );
+			const request = {
+				path: '/cortext/v1/sync/revisions/ack',
+				method: 'POST',
+				data: {
+					revisions: [
+						{
+							uuid: document.meta.cortext_uuid,
+							type: 'document',
+							expected_base_rev: '',
+							accepted_rev: revision,
+						},
+					],
+				},
+			};
+
+			const first = await apiFetch( request );
+			const retry = await apiFetch( request );
+			const captured = await apiFetch( {
+				path: '/cortext/v1/sync/snapshots/capture',
+				method: 'POST',
+			} );
+			const snapshot = await apiFetch( {
+				path: `/cortext/v1/sync/snapshots/${ captured.snapshot_id }`,
+			} );
+			const persisted = snapshot.payload.entities.documents.find(
+				( entry ) => entry.uuid === document.meta.cortext_uuid
+			);
+
+			return {
+				first,
+				retry,
+				baseRevision: persisted?.base_rev,
+				revision,
+				uuid: document.meta.cortext_uuid,
+			};
+		} );
+
+		expect( result.first.acknowledged ).toEqual( [
+			{
+				uuid: result.uuid,
+				type: 'document',
+				rev: result.revision,
+			},
+		] );
+		expect( result.first.stale ).toEqual( [] );
+		expect( result.first.errors ).toEqual( [] );
+		expect( result.retry.acknowledged ).toEqual(
+			result.first.acknowledged
+		);
+		expect( result.retry.stale ).toEqual( [] );
+		expect( result.retry.errors ).toEqual( [] );
+		expect( result.baseRevision ).toBe( result.revision );
+	} finally {
+		await app.close();
+	}
+} );

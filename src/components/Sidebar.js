@@ -90,6 +90,7 @@ import computeCascadeRoots from './computeCascadeRoots';
 import LifecycleSidebar from './lifecycle/LifecycleSidebar';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 import ThemeToggle from './ThemeToggle';
+import SyncPanel from './SyncPanel';
 import {
 	computeDocumentUri,
 	isSettingsUri,
@@ -1318,6 +1319,7 @@ export default function Sidebar( {
 							>
 								<Icon icon={ cog } size={ 20 } />
 							</Button>
+							<SyncPanel />
 							<ThemeToggle onOpenAppearance={ openAppearance } />
 							{ wordpressAffordances ? (
 								<Button

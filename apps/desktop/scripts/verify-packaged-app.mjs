@@ -60,6 +60,7 @@ export const REQUIRED_RESOURCES = Object.freeze( [
 	'runtime/router.php',
 	'runtime/bootstrap.php',
 	'runtime/mu-plugins/cortext-update-lock.php',
+	'runtime/mu-plugins/cortext-site-upgrade.php',
 ] );
 
 async function requireDirectory( directoryPath, label ) {

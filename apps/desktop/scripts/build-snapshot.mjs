@@ -37,6 +37,16 @@ const SQLITE_PLUGIN_URL =
 const WP_CLI_PHAR_URL =
 	'https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar';
 
+// The Gutenberg plugin carries the experimental real-time collaboration engine
+// (the `_crdt_document` CRDT layer the desktop sync merges). 23.4.0 is the first
+// release with the dedicated `wp-sync/v1/save` endpoint. Pinned for reproducible
+// builds; bundling can be turned off with CORTEXT_DESKTOP_RTC=0.
+const GUTENBERG_VERSION = '23.4.0';
+const GUTENBERG_PLUGIN_URL = `https://downloads.wordpress.org/plugin/gutenberg.${ GUTENBERG_VERSION }.zip`;
+const BUNDLE_GUTENBERG = ! [ '0', 'false', 'no', 'off' ].includes(
+	String( process.env.CORTEXT_DESKTOP_RTC || '' ).toLowerCase()
+);
+
 const PLUGIN_INCLUDES = [
 	'cortext.php',
 	'readme.txt',
@@ -184,6 +194,23 @@ cpSync(
 	resolve( SITE_DIR, 'wp-content/db.php' )
 );
 
+if ( BUNDLE_GUTENBERG ) {
+	console.log(
+		`[snapshot] Installing Gutenberg ${ GUTENBERG_VERSION } (real-time collaboration)`
+	);
+	const gutenbergZipPath = resolve(
+		CACHE_DIR,
+		`gutenberg-${ GUTENBERG_VERSION }.zip`
+	);
+	await ensureCachedDownload( GUTENBERG_PLUGIN_URL, gutenbergZipPath );
+	unzipQuiet( gutenbergZipPath, pluginsDir );
+	if ( ! existsSync( resolve( pluginsDir, 'gutenberg/gutenberg.php' ) ) ) {
+		throw new Error(
+			'Gutenberg plugin extraction failed: gutenberg/gutenberg.php not found'
+		);
+	}
+}
+
 console.log( '[snapshot] Installing Cortext plugin' );
 cpSync( STAGED_PLUGIN, resolve( pluginsDir, 'cortext' ), { recursive: true } );
 
@@ -263,6 +290,16 @@ wpCli( [
 
 console.log( '[snapshot] Activating Cortext' );
 wpCli( [ 'plugin', 'activate', 'cortext' ] );
+
+if ( BUNDLE_GUTENBERG ) {
+	console.log(
+		'[snapshot] Activating Gutenberg and enabling real-time collaboration'
+	);
+	wpCli( [ 'plugin', 'activate', 'gutenberg' ] );
+	// The setting defaults to on once the code is present; set it explicitly so
+	// the bundled desktop produces CRDT documents the sync can merge.
+	wpCli( [ 'option', 'update', 'wp_collaboration_enabled', '1' ] );
+}
 
 console.log( '[snapshot] Seeding sample content' );
 for ( const seedCommand of snapshotSeedCommands() ) {

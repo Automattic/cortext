@@ -9,9 +9,11 @@ const {
 	app,
 	BrowserWindow,
 	dialog,
+	ipcMain,
 	Menu,
 	nativeTheme,
 	protocol,
+	safeStorage,
 	session,
 	shell,
 } = require( 'electron' );
@@ -66,6 +68,12 @@ const {
 } = require( './lib/site-refresh' );
 const { buildAppMenu } = require( './lib/menu' );
 const settings = require( './lib/settings' );
+const { runManualSync } = require( './lib/sync-runner' );
+const {
+	createCredentialsStore,
+	isCompletePairing,
+} = require( './lib/credentials' );
+const { createSingleFlight } = require( './lib/single-flight' );
 
 // Bundled resources (the snapshot and the PHP runtime) sit next to the app in
 // dev and under `process.resourcesPath` once packaged into the .app.
@@ -78,6 +86,7 @@ const LOADING_ICONS = {
 	light: APP_ICON,
 	dark: path.join( __dirname, 'assets/loading-icon.png' ),
 };
+const PRELOAD = path.join( __dirname, 'preload.js' );
 const LOADING_PAGE = path.resolve( __dirname, 'loading.html' );
 const ERROR_PAGE = path.resolve( __dirname, 'error.html' );
 const RUNTIME_SESSION_PARTITION = 'persist:cortext';
@@ -98,6 +107,7 @@ if ( ! hasSingleInstanceLock ) {
 }
 
 let runtimeHandle = null;
+let runtimeAuthToken = null;
 let removeRuntimeAuthHeader = null;
 let mainWindow = null;
 let quitting = false;
@@ -107,6 +117,106 @@ let runtimeStopPromise = null;
 let appQuitPromise = null;
 // What the loading page says this launch; see `launchMessage`.
 let launch = { status: '', note: '' };
+let credentials = null;
+
+function getCredentials() {
+	if ( ! credentials ) {
+		credentials = createCredentialsStore( {
+			filePath: path.join(
+				app.getPath( 'userData' ),
+				'cortext-sync.json'
+			),
+			encryptor: {
+				encryptString: ( value ) => safeStorage.encryptString( value ),
+				decryptString: ( buffer ) =>
+					safeStorage.decryptString( buffer ),
+			},
+		} );
+	}
+	return credentials;
+}
+
+function serializeBlocksInRenderer( sender, blocks ) {
+	const input = JSON.stringify( blocks );
+	return sender.executeJavaScript(
+		`(() => {
+			const serialize = globalThis.wp?.blocks?.__unstableSerializeAndClean;
+			if ( typeof serialize !== 'function' ) {
+				throw new Error( 'WordPress block serialization is unavailable.' );
+			}
+			return serialize( ${ input } );
+		})()`
+	);
+}
+
+const runSyncSingleFlight = createSingleFlight( async ( sender ) => {
+	if ( ! runtimeHandle ) {
+		throw new Error( 'Cortext runtime is not running.' );
+	}
+
+	const pairing = getCredentials().load();
+	if ( ! isCompletePairing( pairing ) ) {
+		throw new Error( 'Connect a remote Cortext site before syncing.' );
+	}
+
+	await runtimeHandle.ready;
+	return runManualSync( {
+		localUrl: runtimeHandle.origin,
+		localHeaders: { [ RUNTIME_AUTH_HEADER ]: runtimeAuthToken },
+		remoteUrl: pairing.remoteUrl,
+		remoteCredentials: {
+			username: pairing.username,
+			applicationPassword: pairing.applicationPassword,
+		},
+		serializeBlocks: ( blocks ) =>
+			serializeBlocksInRenderer( sender, blocks ),
+	} );
+} );
+
+// Only Cortext's own pages may reach the sync bridge. Embedded content runs in
+// other origins, and the loading and error pages never need it.
+function trustedSyncHandler( handler ) {
+	return ( event, ...args ) => {
+		if (
+			! runtimeHandle?.origin ||
+			! isTrustedRuntimeFrame(
+				event.senderFrame,
+				runtimeHandle.origin,
+				[]
+			)
+		) {
+			throw new Error(
+				'Blocked IPC request from an untrusted renderer.'
+			);
+		}
+		return handler( event, ...args );
+	};
+}
+
+ipcMain.handle(
+	'cortext-sync:get-pairing',
+	trustedSyncHandler( () => getCredentials().publicView() )
+);
+
+ipcMain.handle(
+	'cortext-sync:save-pairing',
+	trustedSyncHandler( ( event, pairing ) =>
+		getCredentials().save( pairing || {} )
+	)
+);
+
+ipcMain.handle(
+	'cortext-sync:clear-pairing',
+	trustedSyncHandler( () => {
+		getCredentials().clear();
+		return getCredentials().publicView();
+	} )
+);
+
+ipcMain.handle(
+	'cortext-sync:run',
+	trustedSyncHandler( ( event ) => runSyncSingleFlight( event.sender ) )
+);
 
 function getSiteRoot() {
 	return path.join( app.getPath( 'userData' ), 'site' );
@@ -372,11 +482,12 @@ function createWindow( runtimeSession ) {
 		title: 'Cortext',
 		icon: APP_ICON,
 		backgroundColor: shellAppearance().background,
-		webPreferences: secureWebPreferences(
-			{},
-			runtimeSession,
-			! app.isPackaged
-		),
+		webPreferences: {
+			...secureWebPreferences( {}, runtimeSession, ! app.isPackaged ),
+			// The sync bridge. Child windows never get it: secureWebPreferences
+			// strips inherited preloads.
+			preload: PRELOAD,
+		},
 	} );
 	win.on( 'close', ( event ) => {
 		// electron-updater closes all windows before it emits before-quit. Allow
@@ -446,6 +557,7 @@ async function startDesktop() {
 	let win = null;
 	try {
 		const authToken = crypto.randomBytes( 32 ).toString( 'hex' );
+		runtimeAuthToken = authToken;
 		const runtimeSession = session.fromPartition(
 			RUNTIME_SESSION_PARTITION,
 			{ cache: false }

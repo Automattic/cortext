@@ -153,6 +153,33 @@ Install the local Caddy binary with `npm --prefix apps/desktop run
 runtime:caddy`. `php-fpm` itself still needs to come from `PATH` or
 `CORTEXT_PHP_FPM_BIN`.
 
+## Sync with a remote site
+
+The sync button in the sidebar pairs the app with one Cortext site on the web
+and copies changes both ways. Pairing needs the site's HTTPS address, a
+username, and an Application Password for a user who can manage the site
+options. The password is encrypted with the system keychain and never goes back
+to the page.
+
+A sync captures both sites first, then applies each one to the other:
+
+- Documents, collections, properties, row values, media, deletions and
+  restores travel by a sync ID, so local post IDs never cross between sites.
+- A media file is copied only when the other site lacks it or holds different
+  bytes. Files over 25 MB are not copied.
+- When a document changed on one side only, that version wins. When it changed
+  on both, the version edited last stays in place and the other one is kept as
+  a private conflict copy.
+- Formula values are recomputed on each site, so only the formula travels.
+- ID properties keep the number a row got where it was created. Rows created
+  on both sites between two syncs can end up with the same number, and each
+  site's counter moves past every number it receives, so numbering can skip.
+- Properties and collections that changed on both sides are left as they are on
+  each site and reported, since a copy of a schema would break its rows.
+
+`CORTEXT_DESKTOP_RTC=0` builds the snapshot without the bundled Gutenberg
+plugin and its real-time collaboration engine.
+
 ## Package it
 
 Build a macOS DMG. Local builds are unsigned unless you set up a signing environment; release builds are signed and notarized on Buildkite (see [Releasing](#releasing)).
@@ -165,10 +192,10 @@ npm --prefix apps/desktop run dist
 
 `dist` runs electron-builder using the `build` block in `package.json`. It
 writes an arm64 `.dmg` to `apps/desktop/dist/` and bundles `snapshot.zip`,
-`runtime/bin/php`, and the desktop update-lock mu-plugin, so build the snapshot
-and PHP binary first. `CORTEXT_DESKTOP_DISTRIBUTION=1` keeps the autologin and
-update-lock mu-plugins in the snapshot, but drops the timing and runtime-probe
-helpers used for development and benchmarks.
+`runtime/bin/php`, and the desktop runtime mu-plugins, so build the snapshot and
+PHP binary first. `CORTEXT_DESKTOP_DISTRIBUTION=1` keeps the autologin,
+site-upgrade, and update-lock mu-plugins in the snapshot, but drops the timing
+and runtime-probe helpers used for development and benchmarks.
 
 An unsigned DMG gets blocked by macOS on first launch. Open it once from
 System Settings > Privacy & Security > "Open Anyway", or run
@@ -266,6 +293,8 @@ and canvas rendering.
 - `mu-plugins/cortext-update-lock.php`: disables WordPress core, plugin,
   theme, and file-editor updates in desktop. The runtime copies it into the
   extracted site on every launch, so older local sites get the same lock.
+- `mu-plugins/cortext-site-upgrade.php`: activates the app-managed plugins and
+  enables Gutenberg collaboration, which sync needs to merge content.
 - `mu-plugins/cortext-timing.php`: emits the local `Server-Timing` value
   used by the desktop runtime benchmark.
 - `mu-plugins/cortext-runtime-probe.php`: reports the `php -S` runtime's

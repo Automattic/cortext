@@ -42,6 +42,8 @@ function loadMain(
 		BrowserWindow = class {},
 		ensureSiteFromSnapshot = async () => {},
 		installRuntimeAuthHeader = () => () => {},
+		ipcHandlers = new Map(),
+		isTrustedRuntimeFrame = () => true,
 		Menu = {},
 		refreshSiteIfOutdated = async () => {},
 		runtimeSession = {
@@ -62,11 +64,16 @@ function loadMain(
 			app,
 			BrowserWindow,
 			dialog: { showErrorBox },
+			ipcMain: {
+				handle: ( channel, handler ) =>
+					ipcHandlers.set( channel, handler ),
+			},
 			Menu,
 			nativeTheme: { shouldUseDarkColors: false },
 			protocol: {
 				registerSchemesAsPrivileged: () => {},
 			},
+			safeStorage: {},
 			session: {
 				fromPartition: () => runtimeSession,
 			},
@@ -89,7 +96,7 @@ function loadMain(
 				}
 			},
 			installRuntimeAuthHeader,
-			isTrustedRuntimeFrame: () => true,
+			isTrustedRuntimeFrame,
 		},
 		'./lib/session-permissions': {
 			installSessionPermissions: () => {},
@@ -761,4 +768,81 @@ test( 'a site load replaced by a reload never shows the error page', async () =>
 		'cortext-shell://app/loading',
 		'http://127.0.0.1:9403/wp-admin/admin.php?page=cortext',
 	] );
+} );
+
+test( 'the sync bridge answers only Cortext pages', async () => {
+	const ipcHandlers = new Map();
+	const { isTrustedRuntimeFrame } = require( '../lib/runtime-session' );
+	let preload = null;
+
+	class FakeWindow extends EventEmitter {
+		constructor( options ) {
+			super();
+			preload = options.webPreferences.preload;
+			this.webContents = new EventEmitter();
+			Object.assign( this.webContents, {
+				openDevTools: () => {},
+				setWindowOpenHandler: () => {},
+			} );
+		}
+
+		loadURL() {
+			return Promise.resolve();
+		}
+
+		setTitle() {}
+	}
+
+	const app = new EventEmitter();
+	Object.assign( app, {
+		isPackaged: false,
+		name: 'Cortext',
+		getPath: ( name ) => `/tmp/cortext-${ name }`,
+		getVersion: () => '1.0.0',
+		quit: () => {},
+		whenReady: () => Promise.resolve(),
+	} );
+
+	loadMain( app, () => Promise.resolve(), undefined, {
+		BrowserWindow: FakeWindow,
+		ipcHandlers,
+		isTrustedRuntimeFrame,
+		Menu: { setApplicationMenu: () => {} },
+	} );
+	const getPairing = ipcHandlers.get( 'cortext-sync:get-pairing' );
+	const cortextPage = {
+		senderFrame: {
+			origin: 'http://127.0.0.1:9403',
+			url: 'http://127.0.0.1:9403/wp-admin/admin.php?page=cortext',
+		},
+	};
+
+	// Nothing answers before the runtime has an origin to compare against.
+	assert.throws( () => getPairing( cortextPage ), /untrusted renderer/ );
+	for ( let attempt = 0; attempt < 10; attempt++ ) {
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	}
+
+	assert.match( preload, /preload\.js$/ );
+	assert.equal( typeof getPairing( cortextPage ).hasPassword, 'boolean' );
+	assert.throws(
+		() =>
+			getPairing( {
+				senderFrame: {
+					origin: 'https://embed.example',
+					url: 'https://embed.example/player',
+				},
+			} ),
+		/untrusted renderer/
+	);
+	assert.throws(
+		() =>
+			getPairing( {
+				senderFrame: {
+					origin: 'null',
+					url: 'cortext-shell://app/loading',
+				},
+			} ),
+		/untrusted renderer/
+	);
 } );
