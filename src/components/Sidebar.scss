@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/drop-placeholder";
 
 .cortext-sidebar {
 	position: relative;
@@ -510,16 +511,22 @@
 			}
 		}
 
-		&.is-dragging {
-			opacity: 0.4;
+		// The dragged row's place shows the drop outline
+		// (`.cortext-drop-placeholder`, dropLanding.scss) on no background.
+		&.is-dragging.cortext-drop-placeholder {
+			background: transparent;
+			box-shadow: none;
 		}
 
-		// Drop indicators: 2px lines above/below, tinted background for inside.
+		// Drop indicators: a 2px line above or below, starting where the
+		// document's icon would sit at the depth it lands at, and the drop
+		// outline around a row it would go inside.
 		&.is-drop-before::before,
 		&.is-drop-after::after {
 			content: "";
 			position: absolute;
-			inset-inline: 0;
+			inset-inline-start: calc(var(--cortext-depth, 0) * #{$grid-unit-20} + #{$grid-unit-30 + $grid-unit-05});
+			inset-inline-end: 0;
 			height: 2px;
 			background: var(--cortext-accent);
 			pointer-events: none;
@@ -534,10 +541,32 @@
 		}
 
 		&.is-drop-inside {
-			background: var(--cortext-state-selected);
-			outline: var(--cortext-shell-border-width) dashed var(--cortext-accent);
-			outline-offset: -1px;
+
+			@include drop-placeholder.outline(0, var(--cortext-row-radius));
 		}
+	}
+
+	// The dragged copy of a row. The surface sits under the row, so the
+	// row's hover tint still shows on it and nothing shows through.
+	&__drag-lift.cortext-drag-lift {
+		border-radius: var(--cortext-row-radius);
+		background: var(--cortext-sidebar-surface);
+	}
+
+	&__drag-copy {
+		cursor: grabbing;
+	}
+
+	&__drag-copy-title,
+	&__drag-copy &__favorite-title {
+		flex: 1 1 auto;
+		min-width: 0;
+		padding-inline-start: $grid-unit-05;
+		color: var(--cortext-text-strong);
+		line-height: var(--cortext-row-height);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	/* stylelint-disable no-descending-specificity */
@@ -786,20 +815,6 @@
 			bottom: 0;
 			height: 25%;
 		}
-	}
-
-	&__drag-preview {
-		padding: $grid-unit-05 $grid-unit-15;
-		background: var(--cortext-sidebar-surface);
-		color: var(--cortext-text);
-		border: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
-		border-radius: var(--cortext-shell-radius);
-		box-shadow: 0 2px 8px var(--cortext-shadow-color);
-		font-size: var(--cortext-shell-font-size);
-		max-width: 260px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
 	&__row-error {

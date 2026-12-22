@@ -173,6 +173,80 @@ export function overlaySidebarTreeRecord( branches, recordId, fields ) {
 	return nextBranches ?? branches;
 }
 
+/**
+ * Moves loaded records to the parent and order a move gives them, so the
+ * tree shows the move before it's saved. A record whose new parent's branch
+ * hasn't loaded leaves its place and shows up once that branch loads, unless
+ * the parent is in `emptyParents`: one known to have no children, whose
+ * branch starts with this record alone.
+ *
+ * @param {Map}      branches       Branch state by parent id.
+ * @param {Array}    updates        `{ id, parent?, menu_order? }` per record.
+ * @param {number[]} [emptyParents] Parents known to have no children.
+ * @return {Map} The branches after the move.
+ */
+export function applyRecordMoves( branches, updates, emptyParents = [] ) {
+	const byId = new Map(
+		updates.map( ( update ) => [ normalizeId( update.id ), update ] )
+	);
+	const next = new Map( branches );
+	const reordered = new Set();
+	const leaving = [];
+	branches.forEach( ( branch, key ) => {
+		if ( ! branch.records.some( ( record ) => byId.has( record.id ) ) ) {
+			return;
+		}
+		const records = [];
+		branch.records.forEach( ( record ) => {
+			const update = byId.get( record.id );
+			if ( ! update ) {
+				records.push( record );
+				return;
+			}
+			const moved = { ...record };
+			if ( update.parent !== undefined ) {
+				moved.parent = update.parent;
+			}
+			if ( update.menu_order !== undefined ) {
+				moved.menu_order = update.menu_order;
+				reordered.add( key );
+			}
+			if ( parentKey( moved.parent ) === key ) {
+				records.push( moved );
+			} else {
+				leaving.push( moved );
+			}
+		} );
+		next.set( key, { ...branch, records } );
+	} );
+
+	leaving.forEach( ( record ) => {
+		const key = parentKey( record.parent );
+		let branch = next.get( key );
+		if ( ! branch?.hasResolved ) {
+			if ( ! emptyParents.includes( key ) ) {
+				return;
+			}
+			branch = { ...EMPTY_BRANCH, page: 1, hasResolved: true };
+		}
+		next.set( key, { ...branch, records: [ ...branch.records, record ] } );
+		reordered.add( key );
+	} );
+
+	reordered.forEach( ( key ) => {
+		const branch = next.get( key );
+		if ( branch ) {
+			next.set( key, {
+				...branch,
+				records: [ ...branch.records ].sort(
+					( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 )
+				),
+			} );
+		}
+	} );
+	return next;
+}
+
 function branchHasMore( branch ) {
 	return Boolean(
 		branch?.hasResolved &&
@@ -522,6 +596,28 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		[ loadBranch ]
 	);
 
+	const loadWholeBranch = useCallback(
+		async ( parentId ) => {
+			let branch = await loadBranch( parentId );
+			while ( branchHasMore( branch ) && ! branch.error ) {
+				branch = await loadBranch( parentId, { append: true } );
+			}
+			return branch;
+		},
+		[ loadBranch ]
+	);
+
+	const moveRecords = useCallback( ( updates, emptyParents ) => {
+		branchesRef.current = applyRecordMoves(
+			branchesRef.current,
+			updates,
+			emptyParents
+		);
+		setBranches( ( previous ) =>
+			applyRecordMoves( previous, updates, emptyParents )
+		);
+	}, [] );
+
 	const refreshLoadedBranches = useCallback( () => {
 		const parentIds = [ ...branchesRef.current.keys() ];
 		return Promise.allSettled(
@@ -822,7 +918,9 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		toggleExpand,
 		expand,
 		loadBranch,
+		loadWholeBranch,
 		loadMore,
+		moveRecords,
 		refreshBranch,
 		refreshLoadedBranches,
 		getBranch,

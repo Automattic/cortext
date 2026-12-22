@@ -244,6 +244,124 @@ test.describe( 'Sidebar favorites', () => {
 		}
 	} );
 
+	test( 'moves a favorite by dragging a lifted copy, and with the keyboard', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const created = [];
+		const titles = [ 'First', 'Second', 'Third' ].map(
+			( name ) => `${ PAGE_TITLE } ${ name }`
+		);
+
+		try {
+			for ( const title of titles ) {
+				created.push(
+					await requestUtils.rest( {
+						method: 'POST',
+						path: '/wp/v2/crtxt_documents',
+						data: { title, status: 'private' },
+					} )
+				);
+			}
+			const keys = created.map( ( doc ) => `favorite:${ doc.id }` );
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: '/cortext/v1/favorites',
+				data: {
+					favorites: created.map( ( doc ) => ( { id: doc.id } ) ),
+				},
+			} );
+
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await expect.poll( () => favoriteTitles( page ) ).toEqual( titles );
+
+			const rowFor = ( key ) =>
+				page.locator(
+					`.cortext-sidebar__favorite-row[data-favorite-key="${ key }"] .cortext-sidebar__row`
+				);
+			const from = await rowFor( keys[ 2 ] ).boundingBox();
+			const to = await rowFor( keys[ 0 ] ).boundingBox();
+			await page.mouse.move( from.x + 12, from.y + from.height / 2 );
+			await page.mouse.down();
+			await page.mouse.move( from.x + 18, from.y + from.height / 2, {
+				steps: 4,
+			} );
+			await page.mouse.move( to.x + 12, to.y + to.height / 2, {
+				steps: 12,
+			} );
+			// A lifted copy follows the pointer while the favorite's place
+			// shows the drop outline.
+			await expect(
+				page.locator(
+					'.cortext-sidebar__favorites .cortext-drag-lift .cortext-sidebar__drag-copy'
+				)
+			).toContainText( titles[ 2 ] );
+			await expect( rowFor( keys[ 2 ] ) ).toHaveClass(
+				/cortext-drop-placeholder/
+			);
+			await page.mouse.up();
+
+			await expectStoredFavorites( requestUtils, [
+				keys[ 2 ],
+				keys[ 0 ],
+				keys[ 1 ],
+			] );
+			await expect
+				.poll( () => favoriteTitles( page ) )
+				.toEqual( [ titles[ 2 ], titles[ 0 ], titles[ 1 ] ] );
+			await expect(
+				page.locator( '.cortext-sidebar__favorites .cortext-drag-lift' )
+			).toHaveCount( 0 );
+
+			// Each key waits for what the screen reader hears.
+			const heard = ( text ) =>
+				expect(
+					page.getByRole( 'status' ).filter( { hasText: text } )
+				).toBeAttached();
+			await rowFor( keys[ 2 ] ).focus();
+			await page.keyboard.press( 'Space' );
+			await heard( `Picked up ${ titles[ 2 ] }.` );
+			await page.keyboard.press( 'ArrowDown' );
+			await heard( `is over ${ titles[ 0 ] }.` );
+			await page.keyboard.press( 'ArrowDown' );
+			await heard( `is over ${ titles[ 1 ] }.` );
+			await page.keyboard.press( 'Space' );
+
+			await expectStoredFavorites( requestUtils, [
+				keys[ 0 ],
+				keys[ 1 ],
+				keys[ 2 ],
+			] );
+			await expect.poll( () => favoriteTitles( page ) ).toEqual( titles );
+			// The moved favorite keeps the focus.
+			await expect( rowFor( keys[ 2 ] ) ).toBeFocused();
+
+			// Enter on a favorite's title opens it rather than picking the
+			// row up.
+			const firstTitle = rowFor( keys[ 0 ] ).locator(
+				'.cortext-sidebar__favorite-title'
+			);
+			await firstTitle.focus();
+			await page.keyboard.press( 'Enter' );
+			await expect( page ).toHaveURL(
+				new RegExp( `${ created[ 0 ].id }` )
+			);
+			await expect(
+				page.locator(
+					'.cortext-sidebar__favorites .cortext-drop-placeholder'
+				)
+			).toHaveCount( 0 );
+		} finally {
+			for ( const doc of created ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
 	test( 'favorite title click keeps the hover background stable', async ( {
 		admin,
 		page,

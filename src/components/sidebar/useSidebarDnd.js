@@ -1,3 +1,4 @@
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	useState,
 	useMemo,
@@ -8,16 +9,31 @@ import {
 import {
 	PointerSensor,
 	KeyboardSensor,
+	closestCenter,
+	pointerWithin,
 	useSensor,
 	useSensors,
 } from '@dnd-kit/core';
 
-import { computeDropTarget, isDescendantOf } from '../document-tree';
+import {
+	collectAncestorIds,
+	computeDropTarget,
+	dropDestination,
+} from '../document-tree';
 import { POST_TYPE } from '../page-queries';
+import { documentTitle } from '../../documents';
+import useDropLanding from '../../hooks/useDropLanding';
+import dragAnnouncements from '../dragAnnouncements';
+import {
+	DROP_EASING,
+	DROP_MOVE_DURATION,
+	DROP_RETURN_DURATION,
+} from '../dropLanding';
 
 const AUTO_EXPAND_DELAY = 700;
+const MOVE_NOTICE_ID = 'cortext-document-move-error';
 
-function parseDropId( id ) {
+export function parseDropId( id ) {
 	if ( typeof id !== 'string' ) {
 		return null;
 	}
@@ -30,41 +46,193 @@ function parseDropId( id ) {
 }
 
 /**
+ * The place a drop over a row's zone stands for. Below an open row with
+ * children, the next place is above its first child, so `after` lands there
+ * rather than after the whole branch.
+ *
+ * @param {?Object}     drop        `{ zone, targetId }` from the drop zone.
+ * @param {number}      draggedId   Document being moved.
+ * @param {Array}       records     Loaded tree records.
+ * @param {Set<number>} expandedIds Open rows.
+ * @return {?Object} `{ zone, targetId }` of the place, or null.
+ */
+export function resolveDrop( drop, draggedId, records, expandedIds ) {
+	if ( drop?.zone !== 'after' || ! expandedIds?.has( drop.targetId ) ) {
+		return drop ?? null;
+	}
+	const firstChild = records
+		.filter(
+			( record ) =>
+				( record.parent || 0 ) === drop.targetId &&
+				record.id !== draggedId
+		)
+		.sort( ( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 ) )[ 0 ];
+	return firstChild ? { zone: 'before', targetId: firstChild.id } : drop;
+}
+
+/**
+ * How deep a dropped document sits: its new parent's depth plus one.
+ *
+ * @param {Object} drop    `{ zone, targetId }`.
+ * @param {Array}  records Loaded tree records.
+ * @return {number} Depth, 0 at the top level.
+ */
+export function dropDepth( drop, records ) {
+	if ( ! drop.targetId ) {
+		return 0;
+	}
+	const depth = collectAncestorIds( drop.targetId, records ).length;
+	return drop.zone === 'inside' ? depth + 1 : depth;
+}
+
+/**
+ * The places a keyboard drag steps through, top to bottom: every drop zone
+ * on screen that leads somewhere the document can go, once per place.
+ *
+ * @param {Array}  containers Enabled droppable containers.
+ * @param {Map}    rects      Measured droppable rects by id.
+ * @param {Object} tree       `{ draggedId, records, expandedIds }`.
+ * @return {Array<{id: string, center: number}>} Places in reading order.
+ */
+export function keyboardPlaces( containers, rects, tree ) {
+	const places = [];
+	containers.forEach( ( container ) => {
+		const rect = rects.get( container.id );
+		const drop = resolveDrop(
+			parseDropId( container.id ),
+			tree.draggedId,
+			tree.records,
+			tree.expandedIds
+		);
+		if ( ! rect?.height || ! drop ) {
+			return;
+		}
+		const destination = dropDestination(
+			tree.draggedId,
+			drop.targetId,
+			drop.zone,
+			tree.records
+		);
+		if ( ! destination ) {
+			return;
+		}
+		places.push( {
+			id: container.id,
+			key: `${ destination.parent }:${ destination.index }`,
+			center: rect.top + rect.height / 2,
+		} );
+	} );
+	places.sort( ( a, b ) => a.center - b.center );
+	return places.filter(
+		( place, index ) => index === 0 || places[ index - 1 ].key !== place.key
+	);
+}
+
+// Arrow keys move the dragged copy from place to place in the tree.
+function treeKeyboardCoordinates( event, { context }, tree ) {
+	if ( event.code !== 'ArrowDown' && event.code !== 'ArrowUp' ) {
+		return undefined;
+	}
+	event.preventDefault();
+	const { collisionRect, droppableContainers, droppableRects } = context;
+	if ( ! collisionRect ) {
+		return undefined;
+	}
+	const center = collisionRect.top + collisionRect.height / 2;
+	const places = keyboardPlaces(
+		droppableContainers.getEnabled(),
+		droppableRects,
+		tree
+	);
+	const next =
+		event.code === 'ArrowDown'
+			? places.find( ( place ) => place.center > center + 0.5 )
+			: places.findLast( ( place ) => place.center < center - 0.5 );
+	if ( ! next ) {
+		return undefined;
+	}
+	return {
+		x: collisionRect.left,
+		y: next.center - collisionRect.height / 2,
+	};
+}
+
+// The pointer picks the zone under it. A keyboard drag has no pointer, so it
+// takes the zone its copy is centered on.
+export function treeCollisionDetection( args ) {
+	return args.pointerCoordinates
+		? pointerWithin( args )
+		: closestCenter( args );
+}
+
+function focusDocumentRow( id ) {
+	document
+		.querySelector(
+			`#cortext-sidebar [data-cortext-document-id="${ id }"] > .cortext-sidebar__row-wrapper > .cortext-sidebar__row`
+		)
+		?.focus();
+}
+
+/**
  * Drag-and-drop state for the sidebar tree: sensors, DnD-kit handlers,
- * auto-expand while hovering an `inside` drop zone, and the drag state the
- * component renders.
+ * auto-expand while hovering an `inside` drop zone, the landing of the
+ * dragged copy, and the move itself.
  *
  * Dragging works on any node in the tree, pages and nested collections
  * alike. They share one ordered list here; each move hits the same
- * `crtxt_document` REST endpoint.
+ * `crtxt_document` REST endpoint. A move shows in the tree before it's
+ * saved; if the save fails, the document goes back to its place.
  *
  * @param {Object}   args
- * @param {Array}    args.pages            Loaded `crtxt_document` records (every non-row document: pages and collections).
- * @param {Set}      args.expandedIds      Currently expanded node ids (from `useSidebarTree`).
- * @param {Function} args.expand           Expand callback from `useSidebarTree`.
- * @param {Function} args.loadBranch       Loads a lazy tree branch.
- * @param {Function} args.refreshBranch    Refreshes a loaded lazy tree branch.
- * @param {Function} args.getBranch        Reads a lazy tree branch state.
- * @param {Function} args.saveEntityRecord core-data dispatcher used to persist moves.
+ * @param {Array}    args.pages             Loaded `crtxt_document` records (every non-row document: pages and collections).
+ * @param {Set}      args.expandedIds       Currently expanded node ids (from `useSidebarTree`).
+ * @param {Function} args.expand            Expand callback from `useSidebarTree`.
+ * @param {Function} args.loadBranch        Loads a lazy tree branch.
+ * @param {Function} args.loadWholeBranch   Loads every page of a lazy tree branch.
+ * @param {Function} args.moveRecords       Moves loaded records in the tree.
+ * @param {Function} args.refreshBranch     Refreshes a loaded lazy tree branch.
+ * @param {Function} args.getBranch         Reads a lazy tree branch state.
+ * @param {Function} args.saveEntityRecord  core-data dispatcher used to persist moves.
+ * @param {Function} args.createErrorNotice Notices dispatcher for a failed move.
  */
 export default function useSidebarDnd( {
 	pages,
 	expandedIds,
 	expand,
 	loadBranch,
+	loadWholeBranch,
+	moveRecords,
 	refreshBranch,
 	getBranch,
 	saveEntityRecord,
+	createErrorNotice,
 } ) {
-	const sensors = useSensors(
-		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } ),
-		useSensor( KeyboardSensor )
-	);
-
 	const [ draggedId, setDraggedId ] = useState( null );
 	const [ activeDrop, setActiveDrop ] = useState( null );
 	const autoExpandTimerRef = useRef( null );
-	const recordsRef = useRef( [] );
+	const recordsRef = useRef( pages );
+	const treeRef = useRef( {} );
+	const keyboardDragRef = useRef( false );
+	const copyRef = useRef( null );
+	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding();
+
+	// `pages` already lists every document in the tree: in the unified model
+	// pages and collections share one post type and one query
+	// (`cortext_in_tree`).
+	useEffect( () => {
+		recordsRef.current = pages;
+	}, [ pages ] );
+	treeRef.current = { draggedId, records: pages, expandedIds };
+
+	const coordinateGetter = useCallback(
+		( event, args ) =>
+			treeKeyboardCoordinates( event, args, treeRef.current ),
+		[]
+	);
+	const sensors = useSensors(
+		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } ),
+		useSensor( KeyboardSensor, { coordinateGetter } )
+	);
 
 	const clearAutoExpandTimer = useCallback( () => {
 		if ( autoExpandTimerRef.current ) {
@@ -73,172 +241,349 @@ export default function useSidebarDnd( {
 		}
 	}, [] );
 
-	// `pages` already lists every document in the tree: in the unified model pages
-	// and collections share one post type and one query (`cortext_in_tree`).
-	// The separate collections list is a subset of it, so merging the two would
-	// list every collection twice and corrupt the sibling order math in
-	// `computeDropTarget`.
-	const treeRecords = useMemo( () => pages, [ pages ] );
+	const saveMove = useCallback(
+		async ( updates, records ) => {
+			const before = updates.map( ( { id } ) =>
+				records.find( ( r ) => r.id === id )
+			);
+			let saved = true;
+			try {
+				// A move can touch both post types, so save each record
+				// through the endpoint that owns it.
+				await Promise.all(
+					updates.map( ( u ) => {
+						const record = records.find( ( r ) => r.id === u.id );
+						return saveEntityRecord(
+							'postType',
+							record?.type ?? POST_TYPE,
+							u,
+							{ throwOnError: true }
+						);
+					} )
+				);
+			} catch {
+				saved = false;
+				moveRecords(
+					updates.map( ( { id }, index ) => ( {
+						id,
+						parent: Number( before[ index ]?.parent || 0 ),
+						menu_order: before[ index ]?.menu_order || 0,
+					} ) )
+				);
+				createErrorNotice?.(
+					__(
+						"Couldn't move the document, so it's back where it was.",
+						'cortext'
+					),
+					{ id: MOVE_NOTICE_ID, type: 'snackbar' }
+				);
+			}
+			const sourceParent = Number( before[ 0 ]?.parent || 0 );
+			refreshBranch?.( sourceParent );
+			if ( updates[ 0 ].parent !== sourceParent ) {
+				refreshBranch?.( updates[ 0 ].parent );
+			}
+			return saved;
+		},
+		[ saveEntityRecord, moveRecords, refreshBranch, createErrorNotice ]
+	);
 
-	useEffect( () => {
-		recordsRef.current = treeRecords;
-	}, [ treeRecords ] );
+	/**
+	 * Moves a document before, after or inside another, or to the top level
+	 * (`inside` 0). When the new place has loaded, the tree shows the move
+	 * at once; otherwise the document stays put until the place loads.
+	 *
+	 * @param {number} activeId Document to move.
+	 * @param {Object} drop     `{ zone, targetId }`.
+	 * @return {?Object} Null when it can't move there; otherwise `{ shown }`,
+	 *                   whether the tree shows it already, and `saved`, a
+	 *                   promise of whether it saved.
+	 */
+	const moveDocument = useCallback(
+		( activeId, { zone, targetId } ) => {
+			const records = recordsRef.current;
+			const active = records.find( ( r ) => r.id === activeId );
+			const target = records.find( ( r ) => r.id === targetId );
+			if ( ! active || ( targetId && ! target ) ) {
+				return null;
+			}
+			const destinationParent =
+				zone === 'inside' ? targetId : Number( target.parent || 0 );
+			const branch = getBranch?.( destinationParent );
+			const isComplete =
+				branch?.hasResolved && branch.page >= branch.totalPages;
+			const isKnownEmpty =
+				zone === 'inside' &&
+				! branch?.hasResolved &&
+				target?.cortext_has_tree_children === false;
 
-	const handleDragStart = useCallback( ( { active } ) => {
-		const id = active?.data?.current?.pageId ?? null;
-		setDraggedId( id );
-	}, [] );
+			const finish = ( updates, saving ) => {
+				if ( zone === 'inside' && targetId ) {
+					expand( targetId );
+				}
+				return saving.then( ( saved ) => saved && updates );
+			};
+
+			if ( isComplete || isKnownEmpty ) {
+				const updates = computeDropTarget(
+					activeId,
+					targetId,
+					zone,
+					records
+				);
+				if ( ! updates ) {
+					return null;
+				}
+				moveRecords(
+					updates,
+					isKnownEmpty ? [ destinationParent ] : undefined
+				);
+				return {
+					shown: true,
+					saved: finish( updates, saveMove( updates, records ) ),
+				};
+			}
+
+			// Its siblings before and after it have to be known to keep
+			// their order, so it only goes inside a branch that isn't whole.
+			if ( zone !== 'inside' ) {
+				return null;
+			}
+			if ( ! dropDestination( activeId, targetId, zone, records ) ) {
+				return null;
+			}
+			// It stays in its place until the new one has loaded, then moves
+			// like into a whole branch.
+			const saved = loadWholeBranch( destinationParent ).then(
+				( loaded ) => {
+					const byId = new Map();
+					[ ...records, ...( loaded?.records ?? [] ) ].forEach(
+						( record ) => byId.set( record.id, record )
+					);
+					const merged = [ ...byId.values() ];
+					const updates =
+						loaded?.hasResolved && ! loaded.error
+							? computeDropTarget(
+									activeId,
+									targetId,
+									zone,
+									merged
+							  )
+							: null;
+					if ( ! updates ) {
+						createErrorNotice?.(
+							__(
+								"Couldn't move the document, so it's back where it was.",
+								'cortext'
+							),
+							{ id: MOVE_NOTICE_ID, type: 'snackbar' }
+						);
+						return false;
+					}
+					moveRecords( updates );
+					return finish( updates, saveMove( updates, merged ) );
+				}
+			);
+			return { shown: false, saved };
+		},
+		[
+			createErrorNotice,
+			expand,
+			getBranch,
+			loadWholeBranch,
+			moveRecords,
+			saveMove,
+		]
+	);
+
+	const handleDragStart = useCallback(
+		( { active, activatorEvent } ) => {
+			finishLanding();
+			keyboardDragRef.current =
+				activatorEvent?.type?.startsWith( 'key' ) ?? false;
+			const id = active?.data?.current?.pageId ?? null;
+			setDraggedId( id );
+		},
+		[ finishLanding ]
+	);
 
 	const handleDragOver = useCallback(
 		( { over } ) => {
-			const parsed = over ? parseDropId( over.id ) : null;
-			// Collections are leaves, so only page moves can create cycles.
-			const draggedIsPage =
-				treeRecords.find( ( r ) => r.id === draggedId )?.type ===
-				POST_TYPE;
+			const drop = resolveDrop(
+				over ? parseDropId( over.id ) : null,
+				draggedId,
+				pages,
+				expandedIds
+			);
+			clearAutoExpandTimer();
 			if (
-				parsed &&
-				draggedId &&
-				( parsed.targetId === draggedId ||
-					// Use `treeRecords`, not `pages`, so the walk follows
-					// `post_parent` through nested collections too. Otherwise
-					// dropping a page near one of its descendant collections
-					// could pass the guard.
-					( draggedIsPage &&
-						isDescendantOf(
-							parsed.targetId,
-							draggedId,
-							treeRecords
-						) ) )
+				! drop ||
+				! draggedId ||
+				! dropDestination( draggedId, drop.targetId, drop.zone, pages )
 			) {
 				setActiveDrop( null );
-				clearAutoExpandTimer();
 				return;
 			}
-			setActiveDrop( parsed );
+			setActiveDrop( drop );
 
-			// Expand a collapsed parent after the pointer rests inside it.
-			clearAutoExpandTimer();
-			if ( parsed?.zone === 'inside' ) {
-				const target = pages.find( ( p ) => p.id === parsed.targetId );
-				if ( target && ! expandedIds.has( parsed.targetId ) ) {
-					autoExpandTimerRef.current = setTimeout( () => {
-						expand( parsed.targetId );
-					}, AUTO_EXPAND_DELAY );
+			// Load what's inside a row as soon as the drag is over it, so a
+			// drop there can show in place; open it once the pointer rests.
+			if (
+				drop.zone === 'inside' &&
+				! expandedIds.has( drop.targetId )
+			) {
+				const target = pages.find( ( r ) => r.id === drop.targetId );
+				if (
+					target?.cortext_has_tree_children !== false &&
+					! getBranch?.( drop.targetId )?.hasResolved
+				) {
+					loadBranch?.( drop.targetId );
 				}
+				autoExpandTimerRef.current = setTimeout( () => {
+					expand( drop.targetId );
+				}, AUTO_EXPAND_DELAY );
 			}
 		},
 		[
 			draggedId,
 			pages,
-			treeRecords,
 			expandedIds,
 			expand,
+			getBranch,
+			loadBranch,
 			clearAutoExpandTimer,
 		]
 	);
 
 	const handleDragEnd = useCallback(
-		async ( { over } ) => {
-			const parsed = over ? parseDropId( over.id ) : null;
+		( { over } ) => {
 			const activeId = draggedId;
+			const drop = resolveDrop(
+				over ? parseDropId( over.id ) : null,
+				activeId,
+				recordsRef.current,
+				expandedIds
+			);
 			setDraggedId( null );
 			setActiveDrop( null );
 			clearAutoExpandTimer();
 
-			if ( ! parsed || ! activeId ) {
-				return;
+			const isKeyboard = keyboardDragRef.current;
+			const move =
+				drop && activeId ? moveDocument( activeId, drop ) : null;
+			if ( move && ! move.shown && isKeyboard ) {
+				move.saved.then( () => focusDocumentRow( activeId ) );
 			}
-
-			let records = recordsRef.current;
-			const target = records.find( ( r ) => r.id === parsed.targetId );
-			const active = records.find( ( r ) => r.id === activeId );
-			if ( ! target || ! active ) {
-				return;
-			}
-			const destinationParent =
-				parsed.zone === 'inside'
-					? parsed.targetId
-					: Number( target.parent || 0 );
-			let destinationBranch = getBranch?.( destinationParent );
-			if (
-				parsed.zone === 'inside' &&
-				! destinationBranch?.hasResolved
-			) {
-				destinationBranch = await loadBranch?.( destinationParent );
-				// `recordsRef` only catches up to the loaded children on the
-				// next render, so merge them in from the returned branch.
-				// Without them `computeDropTarget` treats the parent as empty
-				// and drops the row at `menu_order` 0 instead of appending it.
-				const byId = new Map();
-				[
-					...recordsRef.current,
-					...( destinationBranch?.records ?? [] ),
-				].forEach( ( record ) => byId.set( record.id, record ) );
-				records = [ ...byId.values() ];
-			}
-			if (
-				! destinationBranch?.hasResolved ||
-				destinationBranch.page < destinationBranch.totalPages
-			) {
-				return;
-			}
-
-			const updates = computeDropTarget(
-				activeId,
-				parsed.targetId,
-				parsed.zone,
-				records
-			);
-			if ( ! updates ) {
-				return;
-			}
-
-			// A move can touch both post types, so save each record through
-			// the endpoint that owns it.
-			await Promise.all(
-				updates.map( ( u ) => {
-					const record = records.find( ( r ) => r.id === u.id );
-					return saveEntityRecord(
-						'postType',
-						record?.type ?? POST_TYPE,
-						u
+			if ( move?.shown ) {
+				// The copy's content moves to the new depth as it lands.
+				const copy = copyRef.current;
+				if ( copy ) {
+					copy.style.transition = `padding-inline-start ${ DROP_MOVE_DURATION }ms ${ DROP_EASING }`;
+					copy.style.setProperty(
+						'--cortext-depth',
+						String( dropDepth( drop, recordsRef.current ) )
 					);
-				} )
-			);
-
-			if ( parsed.zone === 'inside' ) {
-				expand( parsed.targetId );
+				}
 			}
-			refreshBranch?.( Number( active.parent || 0 ) );
-			refreshBranch?.( destinationParent );
+			prepareLanding(
+				isKeyboard ? () => focusDocumentRow( activeId ) : null,
+				{
+					// A move into a place still loading lands the copy home
+					// first; the document moves once the place has loaded.
+					duration: move?.shown
+						? DROP_MOVE_DURATION
+						: DROP_RETURN_DURATION,
+				}
+			);
 		},
 		[
 			draggedId,
-			saveEntityRecord,
-			expand,
-			loadBranch,
-			refreshBranch,
-			getBranch,
+			expandedIds,
+			moveDocument,
+			prepareLanding,
 			clearAutoExpandTimer,
 		]
 	);
 
 	const handleDragCancel = useCallback( () => {
+		const activeId = draggedId;
 		setDraggedId( null );
 		setActiveDrop( null );
 		clearAutoExpandTimer();
-	}, [ clearAutoExpandTimer ] );
+		prepareLanding(
+			keyboardDragRef.current ? () => focusDocumentRow( activeId ) : null,
+			{ duration: DROP_RETURN_DURATION }
+		);
+	}, [ draggedId, clearAutoExpandTimer, prepareLanding ] );
+
+	// Documents and places by name, for screen readers.
+	const accessibility = useMemo( () => {
+		const titleOf = ( id ) =>
+			documentTitle( pages.find( ( page ) => page.id === id ) );
+		return {
+			announcements: dragAnnouncements( ( item ) => {
+				const drop = parseDropId( item.id );
+				if ( ! drop ) {
+					return titleOf( item.data?.current?.pageId );
+				}
+				const draggedPageId = treeRef.current.draggedId;
+				const place = resolveDrop(
+					drop,
+					draggedPageId,
+					pages,
+					expandedIds
+				);
+				// A place it can't go has no name, so it is heard as none.
+				if (
+					! place ||
+					! dropDestination(
+						draggedPageId,
+						place.targetId,
+						place.zone,
+						pages
+					)
+				) {
+					return '';
+				}
+				const title = titleOf( place.targetId );
+				if ( place.zone === 'before' ) {
+					return sprintf(
+						/* translators: %s: document title */
+						__( 'the place before %s', 'cortext' ),
+						title
+					);
+				}
+				if ( place.zone === 'after' ) {
+					return sprintf(
+						/* translators: %s: document title */
+						__( 'the place after %s', 'cortext' ),
+						title
+					);
+				}
+				/* translators: %s: document title */
+				return sprintf( __( 'the place inside %s', 'cortext' ), title );
+			} ),
+		};
+	}, [ pages, expandedIds ] );
 
 	const draggedPage = draggedId
 		? pages.find( ( p ) => p.id === draggedId )
 		: null;
+	const draggedDepth = draggedId
+		? collectAncestorIds( draggedId, pages ).length
+		: 0;
 
 	return {
 		sensors,
+		accessibility,
+		collisionDetection: treeCollisionDetection,
+		dropAnimation,
+		copyRef,
 		draggedId,
 		draggedPage,
+		draggedDepth,
 		activeDrop,
+		moveDocument,
 		handlers: {
 			handleDragStart,
 			handleDragOver,
