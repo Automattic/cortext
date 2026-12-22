@@ -1375,7 +1375,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 /* stylelint-disable-next-line no-descending-specificity */
 .cortext-data-view {
-	position: relative; // anchor for the column drop indicator
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	width: 100%;

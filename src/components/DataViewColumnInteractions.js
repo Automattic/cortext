@@ -1,8 +1,10 @@
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	createPortal,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
@@ -10,14 +12,20 @@ import {
 	DndContext,
 	DragOverlay,
 	PointerSensor,
-	pointerWithin,
 	useDraggable,
-	useDroppable,
 	useSensor,
 	useSensors,
 } from '@dnd-kit/core';
 
 import './DataViewColumnInteractions.scss';
+
+import useDropLanding from '../hooks/useDropLanding';
+import dragAnnouncements from './dragAnnouncements';
+import {
+	DROP_MOVE_DURATION,
+	DROP_RETURN_DURATION,
+	DROP_WATCHDOG_TIMEOUT,
+} from './dropLanding';
 
 import {
 	GHOST_FIELD_ID,
@@ -52,20 +60,26 @@ function fieldTypeFor( fieldId, fieldsById ) {
 	return fieldsById.get( fieldId )?.type;
 }
 
+// The header cells of `view.fields`, in the order they're rendered.
+function fieldHeaderElements( table ) {
+	if ( ! table ) {
+		return [];
+	}
+	return Array.from( table.querySelectorAll( HEADER_CELLS_SELECTOR ) ).filter(
+		( th ) =>
+			! SKIP_HEADER_CLASSES.some( ( cls ) =>
+				th.classList.contains( cls )
+			)
+	);
+}
+
 function findHeaderCells( wrapper, view, fieldsById ) {
 	const table = wrapper?.querySelector( TABLE_SELECTOR );
 	if ( ! table ) {
 		return [];
 	}
 	const fields = Array.isArray( view?.fields ) ? view.fields : [];
-	const cells = Array.from(
-		table.querySelectorAll( HEADER_CELLS_SELECTOR )
-	).filter(
-		( th ) =>
-			! SKIP_HEADER_CLASSES.some( ( cls ) =>
-				th.classList.contains( cls )
-			)
-	);
+	const cells = fieldHeaderElements( table );
 	return fields
 		.map( ( fieldId, index ) => {
 			const el = cells[ index ];
@@ -79,7 +93,7 @@ function findHeaderCells( wrapper, view, fieldsById ) {
 				return null;
 			}
 			// Prefer the field's own label over the cell's textContent
-			// for the drag preview. Custom field columns render their
+			// for the handle's name and the announcements. Custom field columns render their
 			// label asynchronously (via `useEntityRecord`), so the cell
 			// can briefly contain only the fallback `field-<id>` text.
 			const fieldLabel = fieldsById.get( fieldId )?.label;
@@ -138,7 +152,7 @@ function useHeaderCells( wrapperRef, view, fields ) {
 	return cells;
 }
 
-function getColumnBodyCells( headerEl ) {
+function getColumnBodyCells( headerEl, section = 'tbody' ) {
 	const tableEl = headerEl.closest( TABLE_SELECTOR );
 	const headerSiblings = headerEl.parentElement
 		? Array.from( headerEl.parentElement.children )
@@ -149,7 +163,7 @@ function getColumnBodyCells( headerEl ) {
 	}
 	return Array.from(
 		tableEl.querySelectorAll(
-			`tbody > tr > *:nth-child(${ colIndex + 1 })`
+			`${ section } > tr > *:nth-child(${ colIndex + 1 })`
 		)
 	);
 }
@@ -339,61 +353,196 @@ function getColumnStyleWidth( headerEl ) {
 	return rect.width;
 }
 
-function captureColumnDragLayout( cells, wrapper ) {
-	if ( ! wrapper || cells.length === 0 ) {
+// A column drag: every movable column with its cells, header first, and its
+// box measured from the table's left edge where the drag started. The drag's
+// pointer position counts what the table scrolled since then, so the two
+// match while the table scrolls sideways.
+function captureColumnDrag( cells, fromIndex ) {
+	const table = cells[ 0 ]?.el.closest( TABLE_SELECTOR );
+	if ( ! table ) {
 		return null;
 	}
-	const wrapperRect = wrapper.getBoundingClientRect();
-	const headRect = cells[ 0 ].el.getBoundingClientRect();
-
+	const tableLeft = table.getBoundingClientRect().left;
+	const columns = cells.map( ( cell ) => {
+		const rect = cell.el.getBoundingClientRect();
+		return {
+			index: cell.index,
+			el: cell.el,
+			// The calculations footer lines its cells up with the header's,
+			// so they move with the column too.
+			cells: [
+				cell.el,
+				...getColumnBodyCells( cell.el ),
+				...getColumnBodyCells( cell.el, 'tfoot' ),
+			],
+			left: rect.left - tableLeft,
+			width: rect.width,
+			box: rect,
+		};
+	} );
+	const source = columns.find( ( column ) => column.index === fromIndex );
+	if ( ! source ) {
+		return null;
+	}
+	// Measured with the headers, in the same layout, for the dragged copy.
+	source.rowBoxes = getColumnBodyCells( source.el ).map( ( el ) => ( {
+		el,
+		rect: el.getBoundingClientRect(),
+	} ) );
 	return {
-		wrapperLeft: wrapperRect.left,
-		top: headRect.top - wrapperRect.top,
-		height: headRect.height,
-		rects: cells.map( ( cell ) => {
-			const rect = cell.el.getBoundingClientRect();
-			return {
-				index: cell.index,
-				left: rect.left,
-				right: rect.right,
-				width: rect.width,
-			};
-		} ),
+		table,
+		tableLeft,
+		fromIndex,
+		targetIndex: fromIndex,
+		columns,
+		source,
+		clientX: null,
 	};
 }
 
-function computeTargetIndex( layout, clientX ) {
-	if ( ! layout ) {
-		return null;
+// The index the dragged column would take in `view.fields`: it goes after
+// every other column whose middle the pointer has passed.
+function targetIndexAt( drag, clientX ) {
+	const x = clientX - drag.tableLeft;
+	const others = drag.columns.filter( ( column ) => column !== drag.source );
+	const passed = others.filter(
+		( column ) => column.left + column.width / 2 < x
+	).length;
+	if ( others.length === 0 ) {
+		return drag.fromIndex;
 	}
-	for ( let i = 0; i < layout.rects.length; i += 1 ) {
-		const rect = layout.rects[ i ];
-		if ( clientX < rect.left + rect.width / 2 ) {
-			return rect.index;
+	// Indexes count the dragged column out, as `withColumnOrder` does.
+	const toIndex = ( index ) => ( index > drag.fromIndex ? index - 1 : index );
+	return passed < others.length
+		? toIndex( others[ passed ].index )
+		: toIndex( others[ others.length - 1 ].index ) + 1;
+}
+
+// How far a column slides while the dragged one would land at `targetIndex`:
+// the dragged column moves to that place, and the columns it passes make room
+// on its old side.
+function columnShift( drag, column, targetIndex ) {
+	const { fromIndex, source } = drag;
+	const start = Math.min( fromIndex, targetIndex );
+	const end = Math.max( fromIndex, targetIndex );
+	if ( column === source ) {
+		const passed = drag.columns
+			.filter(
+				( other ) =>
+					other !== source &&
+					other.index >= start &&
+					other.index <= end
+			)
+			.reduce( ( sum, other ) => sum + other.width, 0 );
+		return targetIndex > fromIndex ? passed : -passed;
+	}
+	if ( column.index < start || column.index > end ) {
+		return 0;
+	}
+	return targetIndex > fromIndex ? -source.width : source.width;
+}
+
+function showColumnOrder( drag, targetIndex ) {
+	drag.targetIndex = targetIndex;
+	for ( const column of drag.columns ) {
+		const shift = columnShift( drag, column, targetIndex );
+		const transform = shift ? `translateX(${ shift }px)` : '';
+		for ( const el of column.cells ) {
+			el.classList.add( 'cortext-column-reorder-preview' );
+			el.style.transform = transform;
 		}
 	}
-	return layout.rects[ layout.rects.length - 1 ]?.index ?? null;
 }
 
-function computeDropIndicator( layout, targetIndex, fromIndex ) {
-	if ( ! layout || targetIndex === null ) {
-		return null;
+// The dragged column keeps its place in the table as a dashed outline from
+// its header to its last row, with its content hidden.
+function markDragSource( drag ) {
+	for ( const el of drag.source.cells ) {
+		el.classList.add( 'cortext-column-drag-source' );
 	}
-	const targetRect = layout.rects.find(
-		( rect ) => rect.index === targetIndex
-	);
-	if ( ! targetRect ) {
-		return null;
-	}
-	const targetEdge =
-		targetIndex > fromIndex ? targetRect.right : targetRect.left;
+	sizeDragSource( drag );
+}
 
+// The header can stick to the top while the rows scroll under it, so the
+// outline is measured again whenever the table moves.
+function sizeDragSource( drag ) {
+	const { cells, el } = drag.source;
+	const top = el.getBoundingClientRect().top;
+	const bottom = cells[ cells.length - 1 ].getBoundingClientRect().bottom;
+	const height = Math.max( el.offsetHeight, bottom - top );
+	el.style.setProperty( '--cortext-column-drop-height', `${ height }px` );
+}
+
+function unmarkDragSource( drag ) {
+	for ( const el of drag.source.cells ) {
+		el.classList.remove( 'cortext-column-drag-source' );
+	}
+	drag.source.el.style.removeProperty( '--cortext-column-drop-height' );
+}
+
+// Puts every cell back where the table renders it, at once.
+function clearColumnDrag( drag ) {
+	unmarkDragSource( drag );
+	for ( const column of drag.columns ) {
+		for ( const el of column.cells ) {
+			el.classList.remove( 'cortext-column-reorder-preview' );
+			el.style.transform = '';
+		}
+	}
+}
+
+// Where the dragged header sits once it lands at `targetIndex`, on screen.
+function columnSlotRect( drag, targetIndex ) {
+	const { source } = drag;
+	const tableLeft = drag.table.getBoundingClientRect().left;
+	const { top, height } = source.el.getBoundingClientRect();
 	return {
-		left: targetEdge - layout.wrapperLeft,
-		top: layout.top,
-		height: layout.height,
-		targetIndex,
+		left:
+			tableLeft + source.left + columnShift( drag, source, targetIndex ),
+		top,
+		width: source.width,
+		height,
 	};
+}
+
+// Calls `onRendered` once the table shows the header cells in `expected`
+// order. The check runs from a mutation observer, before the browser paints
+// the new order, so the cells can drop their slide in the same frame. If the
+// order never shows up, it gives up after the watchdog. Returns a function
+// that stops waiting and calls `onRendered` right away.
+function whenColumnOrderRenders( wrapper, expected, onRendered ) {
+	const ownerWindow = wrapper.ownerDocument.defaultView ?? window;
+	let done = false;
+	let observer = null;
+	let timer = null;
+	const finish = () => {
+		if ( done ) {
+			return;
+		}
+		done = true;
+		observer?.disconnect();
+		ownerWindow.clearTimeout( timer );
+		onRendered();
+	};
+	const check = () => {
+		const rendered = fieldHeaderElements(
+			wrapper.querySelector( TABLE_SELECTOR )
+		);
+		if ( expected.every( ( el, index ) => rendered[ index ] === el ) ) {
+			finish();
+		}
+	};
+	observer = new ownerWindow.MutationObserver( check );
+	observer.observe( wrapper, { childList: true, subtree: true } );
+	timer = ownerWindow.setTimeout( finish, DROP_WATCHDOG_TIMEOUT );
+	return finish;
+}
+
+function movedElements( elements, fromIndex, toIndex ) {
+	const next = elements.slice();
+	const [ moved ] = next.splice( fromIndex, 1 );
+	next.splice( toIndex, 0, moved );
+	return next;
 }
 
 function getDragClientX( event ) {
@@ -420,59 +569,110 @@ function suppressNextClick() {
 	}, 0 );
 }
 
-function clearColumnDragPreview( cells ) {
-	for ( const cell of cells ) {
-		cell.el.style.transform = '';
-		cell.el.classList.remove(
-			'cortext-column-reorder-preview',
-			'cortext-column-drag-source'
-		);
+// A cell copied for the dragged copy, without what ties it to the table: ids,
+// the drag and resize handles, the drag marks, and the marker the header
+// actions find their headers by (it would mount a second menu in the copy).
+function copyCell( cell ) {
+	const copy = cell.cloneNode( true );
+	copy.querySelectorAll(
+		'.cortext-column-drag-handle, .cortext-column-resizer'
+	).forEach( ( el ) => el.remove() );
+	for ( const el of [ copy, ...copy.querySelectorAll( '[id]' ) ] ) {
+		el.removeAttribute( 'id' );
 	}
+	copy.querySelectorAll( '[data-cortext-field-marker]' ).forEach( ( el ) =>
+		el.removeAttribute( 'data-cortext-field-marker' )
+	);
+	copy.classList.remove(
+		'cortext-column-drag-source',
+		'cortext-column-reorder-preview'
+	);
+	copy.style.transform = '';
+	return copy;
 }
 
-function applyColumnDragPreview( cells, layout, fromIndex, targetIndex ) {
-	if (
-		! layout ||
-		typeof fromIndex !== 'number' ||
-		typeof targetIndex !== 'number'
-	) {
-		clearColumnDragPreview( cells );
-		return;
-	}
+// The dragged copy: the column as it shows on screen, its header and the rows
+// in view, copied into a table with the same classes, so the table's styles
+// dress it as they dress the column and the copy lands on it without a shift.
+// The drag measures the header only, so the rows hang below it. Empty cells
+// around each copied cell keep the first- and last-column rules of the
+// original.
+function ColumnDragCopy( { headerEl, headerBox, rowBoxes = [], onShown } ) {
+	const ref = useRef( null );
 
-	const sourceRect = layout.rects.find(
-		( rect ) => rect.index === fromIndex
+	useLayoutEffect( () => {
+		const host = ref.current;
+		if ( ! host || ! headerEl ) {
+			return;
+		}
+		const ownerDocument = host.ownerDocument;
+		const create = ( tag ) => ownerDocument.createElement( tag );
+		const spacer = ( tag ) => {
+			const cell = create( tag );
+			cell.hidden = true;
+			return cell;
+		};
+		const copyRow = ( cell, tag, height ) => {
+			const row = create( 'tr' );
+			row.className = cell.parentElement?.className ?? '';
+			row.style.height = `${ height }px`;
+			if ( cell.previousElementSibling ) {
+				row.appendChild( spacer( tag ) );
+			}
+			row.appendChild( copyCell( cell ) );
+			if ( cell.nextElementSibling ) {
+				row.appendChild( spacer( tag ) );
+			}
+			return row;
+		};
+
+		const table = create( 'table' );
+		table.className = headerEl.closest( TABLE_SELECTOR )?.className ?? '';
+		const header = headerBox ?? headerEl.getBoundingClientRect();
+		const thead = create( 'thead' );
+		thead.appendChild( copyRow( headerEl, 'th', header.height ) );
+		table.appendChild( thead );
+
+		// Only the rows on screen below the header: a row the sticky header
+		// covers leaves its visible part as a gap, so the rest line up.
+		const viewBottom =
+			headerEl.ownerDocument.defaultView?.innerHeight ?? Infinity;
+		const tbody = create( 'tbody' );
+		let top = header.bottom;
+		const addGap = ( height ) => {
+			const gap = create( 'tr' );
+			gap.style.height = `${ height }px`;
+			tbody.appendChild( gap );
+		};
+		for ( const { el: cell, rect } of rowBoxes ) {
+			if ( rect.bottom <= top ) {
+				continue;
+			}
+			if ( rect.top >= viewBottom ) {
+				break;
+			}
+			if ( rect.top < top ) {
+				addGap( rect.bottom - top );
+			} else {
+				if ( rect.top > top ) {
+					addGap( rect.top - top );
+				}
+				tbody.appendChild( copyRow( cell, 'td', rect.height ) );
+			}
+			top = rect.bottom;
+		}
+		table.appendChild( tbody );
+		host.replaceChildren( table );
+		onShown?.();
+	}, [ headerEl, headerBox, rowBoxes, onShown ] );
+
+	return (
+		<div
+			ref={ ref }
+			className="cortext-drag-lift cortext-column-drag-copy"
+			aria-hidden="true"
+		/>
 	);
-	if ( ! sourceRect ) {
-		clearColumnDragPreview( cells );
-		return;
-	}
-
-	const sourceWidth = sourceRect.width;
-	const start = Math.min( fromIndex, targetIndex );
-	const end = Math.max( fromIndex, targetIndex );
-	const direction = targetIndex > fromIndex ? -1 : 1;
-
-	for ( const cell of cells ) {
-		cell.el.classList.add( 'cortext-column-reorder-preview' );
-		if ( cell.index === fromIndex ) {
-			cell.el.classList.add( 'cortext-column-drag-source' );
-		} else {
-			cell.el.classList.remove( 'cortext-column-drag-source' );
-		}
-		if (
-			fromIndex !== targetIndex &&
-			cell.index >= start &&
-			cell.index <= end &&
-			cell.index !== fromIndex
-		) {
-			cell.el.style.transform = `translateX(${
-				direction * sourceWidth
-			}px)`;
-		} else {
-			cell.el.style.transform = '';
-		}
-	}
 }
 
 function ColumnDragHandle( { cell } ) {
@@ -495,19 +695,12 @@ function ColumnDragHandle( { cell } ) {
 			tabIndex: -1,
 		},
 	} );
-	const { setNodeRef: setDroppableNodeRef } = useDroppable( {
-		id: `column:${ cell.fieldId }`,
-		data,
-	} );
 
-	const setHandleRef = useCallback(
-		( node ) => {
-			setDraggableNodeRef( node );
-			setDroppableNodeRef( node );
-			setActivatorNodeRef( node );
-		},
-		[ setActivatorNodeRef, setDraggableNodeRef, setDroppableNodeRef ]
-	);
+	// The header cell is what's dragged, so the copy takes
+	// its full width; the handle, which leaves the resizer free, starts it.
+	useLayoutEffect( () => {
+		setDraggableNodeRef( cell.el );
+	}, [ cell.el, setDraggableNodeRef ] );
 
 	const onClick = useCallback(
 		( event ) => {
@@ -532,7 +725,7 @@ function ColumnDragHandle( { cell } ) {
 	return (
 		<button
 			type="button"
-			ref={ setHandleRef }
+			ref={ setActivatorNodeRef }
 			className="cortext-column-drag-handle"
 			aria-label={ cell.label }
 			{ ...attributes }
@@ -694,7 +887,6 @@ export default function DataViewColumnInteractions( {
 	onChangeView,
 } ) {
 	const cells = useHeaderCells( wrapperRef, view, fields );
-	const [ dropTarget, setDropTarget ] = useState( null );
 	const [ activeColumn, setActiveColumn ] = useState( null );
 	const sensors = useSensors(
 		useSensor( PointerSensor, {
@@ -715,108 +907,268 @@ export default function DataViewColumnInteractions( {
 	onChangeViewRef.current = onChangeView;
 	const cellsRef = useRef( cells );
 	cellsRef.current = cells;
-	const dropTargetRef = useRef( dropTarget );
-	dropTargetRef.current = dropTarget;
-	const dragLayoutRef = useRef( null );
+	const dragRef = useRef( null );
+	// The box the dropped copy slides to.
+	const landingRef = useRef( null );
+	// Stops waiting for a saved order to render, and lets the cells go.
+	const stopWaitingRef = useRef( null );
 	const dragBodyRef = useRef( null );
 	const getDragBody = useCallback( () => {
 		const body = wrapperRef.current?.ownerDocument?.body ?? document.body;
 		dragBodyRef.current = body;
 		return body;
 	}, [ wrapperRef ] );
+	const getOwnerWindow = useCallback(
+		() => wrapperRef.current?.ownerDocument?.defaultView ?? window,
+		[ wrapperRef ]
+	);
 
-	const updateDropTarget = useCallback( ( event ) => {
-		const clientX = getDragClientX( event );
-		if ( clientX === null ) {
-			setDropTarget( null );
-			return null;
-		}
+	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding( {
+		getTarget: () => landingRef.current,
+	} );
 
-		const layout = dragLayoutRef.current;
-		const nextTargetIndex = computeTargetIndex( layout, clientX );
-		const indicator = computeDropIndicator(
-			layout,
-			nextTargetIndex,
-			event.active.data.current?.index
+	// Columns by name, for screen readers.
+	// Columns by name and place, for screen readers. The place comes from
+	// where the column would land, which is what a drop applies.
+	const announcedIndexRef = useRef( null );
+	const accessibility = useMemo( () => {
+		const generic = dragAnnouncements(
+			( item ) => item.data?.current?.label
 		);
-		applyColumnDragPreview(
-			cellsRef.current,
-			layout,
-			event.active.data.current?.index,
-			nextTargetIndex
-		);
-		setDropTarget( indicator );
-		return indicator;
+		const label = ( active ) => active.data?.current?.label ?? '';
+		const count = () => viewRef.current?.fields?.length ?? 0;
+		return {
+			announcements: {
+				onDragStart: ( event ) => {
+					announcedIndexRef.current = dragRef.current?.fromIndex;
+					return generic.onDragStart( event );
+				},
+				onDragOver: () => undefined,
+				onDragMove: ( { active } ) => {
+					const targetIndex = dragRef.current?.targetIndex;
+					if (
+						targetIndex === undefined ||
+						targetIndex === announcedIndexRef.current
+					) {
+						return undefined;
+					}
+					announcedIndexRef.current = targetIndex;
+					return sprintf(
+						/* translators: 1: column name, 2: position, 3: number of columns */
+						__(
+							'%1$s would go to position %2$d of %3$d.',
+							'cortext'
+						),
+						label( active ),
+						targetIndex + 1,
+						count()
+					);
+				},
+				onDragEnd: ( { active } ) => {
+					const drag = dragRef.current;
+					if ( ! drag || drag.targetIndex === drag.fromIndex ) {
+						return generic.onDragEnd( { active, over: null } );
+					}
+					return sprintf(
+						/* translators: 1: column name, 2: position, 3: number of columns */
+						__(
+							'%1$s was moved to position %2$d of %3$d.',
+							'cortext'
+						),
+						label( active ),
+						drag.targetIndex + 1,
+						count()
+					);
+				},
+				onDragCancel: generic.onDragCancel,
+			},
+		};
 	}, [] );
+
+	const followPointer = useCallback( ( clientX ) => {
+		const drag = dragRef.current;
+		if ( ! drag || drag.dropped ) {
+			return;
+		}
+		if ( typeof clientX === 'number' ) {
+			drag.clientX = clientX;
+		}
+		if ( drag.clientX === null ) {
+			return;
+		}
+		const targetIndex = targetIndexAt( drag, drag.clientX );
+		if ( targetIndex !== drag.targetIndex ) {
+			showColumnOrder( drag, targetIndex );
+		}
+	}, [] );
+
+	// Marks the dragged column once its copy is on screen, so the header
+	// never shows empty without the copy over it.
+	const onCopyShown = useCallback( () => {
+		const drag = dragRef.current;
+		if ( drag && ! drag.dropped ) {
+			markDragSource( drag );
+		}
+	}, [] );
+
+	const endDrag = useCallback(
+		( drag ) => {
+			getDragBody().classList.remove( 'cortext-column-dragging' );
+			setActiveColumn( null );
+			if ( ! drag ) {
+				return;
+			}
+			drag.dropped = true;
+			drag.table.ownerDocument.removeEventListener(
+				'scroll',
+				drag.onScroll,
+				true
+			);
+		},
+		[ getDragBody ]
+	);
+
+	// The dragged column goes back to its place, and the columns it passed
+	// slide back with it.
+	const returnColumn = useCallback(
+		( drag ) => {
+			showColumnOrder( drag, drag.fromIndex );
+			landingRef.current = columnSlotRect( drag, drag.fromIndex );
+			prepareLanding( () => clearColumnDrag( drag ), {
+				duration: DROP_RETURN_DURATION,
+				ownerWindow: getOwnerWindow(),
+			} );
+		},
+		[ getOwnerWindow, prepareLanding ]
+	);
 
 	const onDragStart = useCallback(
 		( event ) => {
-			clearColumnDragPreview( cellsRef.current );
-			dragLayoutRef.current = captureColumnDragLayout(
+			finishLanding();
+			stopWaitingRef.current?.();
+			const drag = captureColumnDrag(
 				cellsRef.current,
-				wrapperRef.current
+				event.active.data.current?.index
 			);
+			dragRef.current = drag;
+			if ( drag ) {
+				// A table that scrolls moves the outline's bottom edge. The
+				// landing place follows from the drag's next move.
+				drag.onScroll = () => sizeDragSource( drag );
+				drag.table.ownerDocument.addEventListener(
+					'scroll',
+					drag.onScroll,
+					{ capture: true, passive: true }
+				);
+			}
 			getDragBody().classList.add( 'cortext-column-dragging' );
-			setActiveColumn( event.active.data.current ?? null );
+			setActiveColumn(
+				drag
+					? {
+							...event.active.data.current,
+							el: drag.source.el,
+							box: drag.source.box,
+							rowBoxes: drag.source.rowBoxes,
+					  }
+					: null
+			);
 		},
-		[ getDragBody, wrapperRef ]
+		[ finishLanding, getDragBody ]
 	);
 
 	const onDragMove = useCallback(
 		( event ) => {
-			updateDropTarget( event );
+			followPointer( getDragClientX( event ) );
 		},
-		[ updateDropTarget ]
+		[ followPointer ]
 	);
 
 	const onDragEnd = useCallback(
 		( event ) => {
-			const finalDropTarget =
-				updateDropTarget( event ) ?? dropTargetRef.current;
-			const fromIndex = event.active.data.current?.index;
-
-			getDragBody().classList.remove( 'cortext-column-dragging' );
-			clearColumnDragPreview( cellsRef.current );
-			dragLayoutRef.current = null;
-			setDropTarget( null );
-			setActiveColumn( null );
+			followPointer( getDragClientX( event ) );
+			const drag = dragRef.current;
+			endDrag( drag );
 			suppressNextClick();
-
-			if (
-				typeof fromIndex !== 'number' ||
-				! finalDropTarget ||
-				finalDropTarget.targetIndex === fromIndex
-			) {
+			if ( ! drag ) {
+				return;
+			}
+			const { fromIndex, targetIndex } = drag;
+			if ( targetIndex === fromIndex ) {
+				returnColumn( drag );
 				return;
 			}
 
-			onChangeViewRef.current(
-				withColumnOrder(
-					viewRef.current,
-					fromIndex,
-					finalDropTarget.targetIndex
-				)
+			// The cells stay where the drag put them until the table renders
+			// the saved order, which puts them in the same places.
+			landingRef.current = columnSlotRect( drag, targetIndex );
+			prepareLanding(
+				() => {
+					unmarkDragSource( drag );
+					const wrapper = wrapperRef.current;
+					if ( ! wrapper ) {
+						clearColumnDrag( drag );
+						return;
+					}
+					const stop = whenColumnOrderRenders(
+						wrapper,
+						movedElements(
+							fieldHeaderElements( drag.table ),
+							fromIndex,
+							targetIndex
+						),
+						() => {
+							clearColumnDrag( drag );
+							if ( stopWaitingRef.current === stop ) {
+								stopWaitingRef.current = null;
+							}
+						}
+					);
+					stopWaitingRef.current = stop;
+					onChangeViewRef.current(
+						withColumnOrder(
+							viewRef.current,
+							fromIndex,
+							targetIndex
+						)
+					);
+				},
+				{ duration: DROP_MOVE_DURATION, ownerWindow: getOwnerWindow() }
 			);
 		},
-		[ getDragBody, updateDropTarget ]
+		[
+			endDrag,
+			followPointer,
+			getOwnerWindow,
+			prepareLanding,
+			returnColumn,
+			wrapperRef,
+		]
 	);
 
 	const onDragCancel = useCallback( () => {
-		getDragBody().classList.remove( 'cortext-column-dragging' );
-		clearColumnDragPreview( cellsRef.current );
-		dragLayoutRef.current = null;
-		setDropTarget( null );
-		setActiveColumn( null );
-	}, [ getDragBody ] );
+		const drag = dragRef.current;
+		endDrag( drag );
+		if ( drag ) {
+			returnColumn( drag );
+		}
+	}, [ endDrag, returnColumn ] );
 
 	useEffect( () => {
 		return () => {
+			stopWaitingRef.current?.();
 			( dragBodyRef.current ?? document.body ).classList.remove(
 				'cortext-column-dragging',
 				'cortext-column-resizing'
 			);
-			clearColumnDragPreview( cellsRef.current );
-			dragLayoutRef.current = null;
+			const drag = dragRef.current;
+			if ( drag ) {
+				drag.table.ownerDocument.removeEventListener(
+					'scroll',
+					drag.onScroll,
+					true
+				);
+				clearColumnDrag( drag );
+			}
 		};
 	}, [] );
 
@@ -827,7 +1179,7 @@ export default function DataViewColumnInteractions( {
 	return (
 		<DndContext
 			sensors={ sensors }
-			collisionDetection={ pointerWithin }
+			accessibility={ accessibility }
 			onDragStart={ onDragStart }
 			onDragMove={ onDragMove }
 			onDragEnd={ onDragEnd }
@@ -850,22 +1202,14 @@ export default function DataViewColumnInteractions( {
 					cell.fieldId
 				)
 			) }
-			{ dropTarget && (
-				<div
-					className="cortext-column-drop-indicator"
-					style={ {
-						left: `${ dropTarget.left }px`,
-						top: `${ dropTarget.top }px`,
-						height: `${ dropTarget.height }px`,
-					} }
-					aria-hidden="true"
-				/>
-			) }
-			<DragOverlay>
+			<DragOverlay dropAnimation={ dropAnimation }>
 				{ activeColumn ? (
-					<div className="cortext-column-drag-preview">
-						{ activeColumn.label }
-					</div>
+					<ColumnDragCopy
+						headerEl={ activeColumn.el }
+						headerBox={ activeColumn.box }
+						rowBoxes={ activeColumn.rowBoxes }
+						onShown={ onCopyShown }
+					/>
 				) : null }
 			</DragOverlay>
 		</DndContext>

@@ -1,5 +1,4 @@
-@use "@wordpress/base-styles/variables" as *;
-@use "../styles/shadows" as shadow;
+@use "../styles/drop-placeholder";
 
 .cortext-column-drag-handle {
 	position: absolute;
@@ -46,34 +45,45 @@ body.cortext-column-resizing {
 	user-select: none;
 }
 
-.cortext-column-drop-indicator {
-	position: absolute;
-	width: 2px;
-	background: var(--cortext-accent);
-	pointer-events: none;
-	z-index: 3;
-	transform: translateX(-1px);
-}
-
-.cortext-column-drag-preview {
-	padding: $grid-unit-05 $grid-unit-15;
-	background: var(--cortext-canvas-surface);
-	border: $border-width solid var(--cortext-gray-200);
-	border-radius: 2px;
-	box-shadow: 0 2px 8px shadow.tint(100%);
-	font-size: 13px;
-	max-width: 240px;
+// The dragged copy of a column: a one-column table as wide as the overlay,
+// which holds the header; the rows in view hang below it.
+.cortext-column-drag-copy {
 	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	background: var(--cortext-canvas-surface);
+
+	> table {
+		width: 100%;
+	}
+
+	// The fade cells at the ends of the table's rows would take room here.
+	.dataviews-view-table tr::before,
+	.dataviews-view-table tr::after {
+		display: none;
+	}
 }
 
 .cortext-column-reorder-preview {
 	transition: transform var(--cortext-transition-fast) ease;
 }
 
-.cortext-column-drag-source {
-	opacity: 0.45;
+// The dragged column's place: its cells keep their room with the content
+// hidden, and its header draws one dashed outline down to the last row.
+.cortext-column-drag-source > * {
+	visibility: hidden;
+}
+
+.cortext-data-view .dataviews-view-table thead > tr > th.cortext-column-drag-source {
+
+	@include drop-placeholder.outline(0, 4px);
+
+	&::before {
+		bottom: auto;
+		height: var(--cortext-column-drop-height, 100%);
+		// The header hides while its copy lands on it; the outline stays.
+		visibility: visible;
+		z-index: 2;
+		pointer-events: none;
+	}
 }
 
 body.cortext-column-dragging {
