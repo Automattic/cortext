@@ -388,7 +388,9 @@ final class Screen {
 	public function add_body_class( string $classes ): string {
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 		if ( $screen && self::HOOK_SUFFIX === $screen->id ) {
-			$classes .= ' ' . self::BODY_CLASS;
+			// Core adds `wp-embed-responsive` only on its own block editor screens. The
+			// canvas copies it from here, and embeds with an aspect ratio have no height without it.
+			$classes .= ' ' . self::BODY_CLASS . ' wp-embed-responsive';
 		}
 		return $classes;
 	}
