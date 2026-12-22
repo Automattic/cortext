@@ -219,7 +219,19 @@ describe( 'createDropGhost', () => {
 			ghost.place( { rootClientId: 'missing', index: 0, order: [] } )
 		).toBe( false );
 		expect( ghostIn( doc ) ).toBe( null );
-		expect( doc.head.querySelector( 'style' ) ).toBe( null );
+		expect( doc.head.querySelector( 'style' ).textContent ).not.toContain(
+			'#block-moved{'
+		);
+	} );
+
+	it( 'keeps the blocks undimmed in their place while there’s no spot', () => {
+		const doc = canvas();
+		createDropGhost( doc, [ 'moved' ] ).rest();
+
+		expect( ghostIn( doc ) ).toBe( null );
+		expect( doc.head.querySelector( 'style' ).textContent ).toContain(
+			'[data-block="moved"]{opacity:1!important'
+		);
 	} );
 
 	it( 'leaves the canvas as it was once removed', () => {
@@ -240,15 +252,28 @@ describe( 'createDropGhost', () => {
 	describe( 'motion', () => {
 		const originalMatchMedia = window.matchMedia;
 		const originalAnimate = window.Element.prototype.animate;
+		const originalRect = window.Element.prototype.getBoundingClientRect;
 		afterEach( () => {
 			window.matchMedia = originalMatchMedia;
 			window.Element.prototype.animate = originalAnimate;
+			window.Element.prototype.getBoundingClientRect = originalRect;
 		} );
 
 		const placeWith = ( reduce ) => {
 			window.matchMedia = () => ( { matches: reduce } );
 			window.Element.prototype.animate = jest.fn();
 			const doc = canvas();
+			// Each block or copy 10px under the one before.
+			window.Element.prototype.getBoundingClientRect = function () {
+				const top =
+					10 *
+					Array.from(
+						doc.querySelectorAll(
+							`[data-block], .${ DROP_GHOST_CLASS }`
+						)
+					).indexOf( this );
+				return { left: 0, width: 10, top, bottom: top + 10 };
+			};
 			createDropGhost( doc, [ 'moved' ] ).place( {
 				rootClientId: '',
 				index: 0,
@@ -257,8 +282,18 @@ describe( 'createDropGhost', () => {
 			return window.Element.prototype.animate;
 		};
 
-		it( 'fades the copy in', () => {
-			expect( placeWith( false ) ).toHaveBeenCalledTimes( 1 );
+		it( 'slides the copy from the block’s place, never see-through', () => {
+			const { calls, contexts } = placeWith( false ).mock;
+			const [ keyframes ] =
+				calls[ contexts.indexOf( ghostIn( document ) ) ];
+
+			// The block was the sixth, and the copy is the first.
+			expect( keyframes[ 0 ].transform ).toBe( 'translate(0px, 50px)' );
+			calls.forEach( ( [ frames ] ) =>
+				frames.forEach( ( frame ) =>
+					expect( frame ).not.toHaveProperty( 'opacity' )
+				)
+			);
 		} );
 
 		it( 'shows it at once when motion is reduced', () => {

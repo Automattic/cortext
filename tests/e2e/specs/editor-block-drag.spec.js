@@ -84,6 +84,47 @@ async function undo( page, pageUtils ) {
 	await pageUtils.pressKeys( 'primary+z' );
 }
 
+// Notes, right before each paint, how many times a text shows and how solid. A
+// ResizeObserver runs once everything else in the frame has: animation frames
+// alone would also see states nobody gets to see.
+async function watchFrames( page, text ) {
+	await page.evaluate( ( watched ) => {
+		const { contentDocument } = document.querySelector(
+			'iframe[name="editor-canvas"]'
+		);
+		const { getComputedStyle } = contentDocument.defaultView;
+		const opacityOf = ( element ) => {
+			if ( getComputedStyle( element ).visibility === 'hidden' ) {
+				return 0;
+			}
+			let opacity = 1;
+			for ( let node = element; node; node = node.parentElement ) {
+				const style = getComputedStyle( node );
+				opacity *= style.display === 'none' ? 0 : style.opacity;
+			}
+			return opacity;
+		};
+		const probe = document.createElement( 'div' );
+		probe.style.cssText = 'position:fixed;top:0;height:1px;width:1px';
+		document.body.append( probe );
+		window.paintedFrames = [];
+		new window.ResizeObserver( () => {
+			window.paintedFrames.push(
+				Array.from( contentDocument.querySelectorAll( 'p' ) )
+					.filter( ( { textContent } ) => textContent === watched )
+					.map( opacityOf )
+					.filter( Boolean )
+					.join()
+			);
+		} ).observe( probe );
+		const tick = () => {
+			probe.style.width = probe.style.width === '1px' ? '2px' : '1px';
+			window.requestAnimationFrame( tick );
+		};
+		tick();
+	}, text );
+}
+
 test.describe( 'Dragging blocks in the canvas', () => {
 	let doc;
 
@@ -138,6 +179,24 @@ test.describe( 'Dragging blocks in the canvas', () => {
 
 		await undo( page, pageUtils );
 		await expect.poll( () => documentText( page ) ).toBe( BEFORE );
+	} );
+
+	test( 'shows the block solid and only once in every frame, from grabbing it to dropping it', async ( {
+		page,
+	} ) => {
+		await page.emulateMedia( { reducedMotion: 'no-preference' } );
+		await watchFrames( page, 'Drag one' );
+		await grabHandle( page, 'Drag one' );
+		await dragOver( page, block( page, 'Stay first' ), 0.8 );
+		await expect( dropCopy( page ) ).toBeVisible();
+		await dragOver( page, block( page, 'Left B' ), 0.2 );
+		await page.mouse.up();
+		await expect.poll( () => documentText( page ) ).not.toBe( BEFORE );
+		await page.waitForTimeout( 300 );
+
+		const frames = await page.evaluate( () => window.paintedFrames );
+		expect( frames.length ).toBeGreaterThan( 30 );
+		expect( frames.filter( ( frame ) => frame !== '1' ) ).toEqual( [] );
 	} );
 
 	test( 'keeps the copy still over an empty last line, which the drop replaces', async ( {

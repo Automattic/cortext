@@ -10,7 +10,6 @@ import {
 } from '../components/dropLanding';
 
 export const DROP_GHOST_CLASS = 'cortext-drop-ghost';
-const STYLE_ID = 'cortext-drop-ghost-styles';
 // Media that would load again if copied: players, embeds and frames.
 const MEDIA = 'iframe, video, audio, object, embed';
 const STATE_CLASSES = [
@@ -30,6 +29,7 @@ html {
 }
 .${ DROP_GHOST_CLASS } {
 	position: relative;
+	z-index: 1;
 	pointer-events: none;
 	outline: 1.5px dashed color-mix(in srgb, var(--cortext-accent, #3858e9) 55%, transparent);
 	outline-offset: 4px;
@@ -157,53 +157,30 @@ function layoutOf( doc, rootClientId ) {
 		: block.querySelector( '.block-editor-block-list__layout' );
 }
 
-// Slides the blocks around the copy from where they were to where the change
-// leaves them, instead of jumping there.
-function slideBlocks( layouts, change ) {
-	const blocks = new Set(
-		layouts.flatMap( ( layout ) =>
-			layout
-				? Array.from(
-						layout.querySelectorAll( ':scope > [data-block]' )
-				  )
-				: []
-		)
+// Keeps a dragged block as it was, in its place, until the copy takes over. The
+// editor dims it as soon as the drag starts, or lifts it off the page when it's
+// dragged by itself, and either would show as a flicker.
+function restRule( doc, clientId ) {
+	const block = `[data-block="${ clientId }"]`;
+	return (
+		`${ block }{opacity:1!important;visibility:visible!important}` +
+		`${ block }:not(#block-${ clientId }){transform:none!important;transition:none!important;top:0!important;left:0!important;box-shadow:none!important}`
 	);
-	const placeOf = ( element ) => {
-		const { left, top } = element.getBoundingClientRect();
-		return { left, top };
-	};
-	const before = new Map(
-		Array.from( blocks, ( block ) => [ block, placeOf( block ) ] )
-	);
-	change();
-	const moves = new Map();
-	blocks.forEach( ( block ) => {
-		const { left, top } = placeOf( block );
-		moves.set( block, {
-			x: before.get( block ).left - left,
-			y: before.get( block ).top - top,
-		} );
-	} );
-	moves.forEach( ( { x, y }, block ) => {
-		// A block inside another one that slides already moves with it.
-		const outer = moves.get(
-			Array.from( blocks ).find(
-				( other ) => other !== block && other.contains( block )
-			)
-		) ?? { x: 0, y: 0 };
-		const by = { x: x - outer.x, y: y - outer.y };
-		if ( Math.abs( by.x ) < 1 && Math.abs( by.y ) < 1 ) {
-			return;
+}
+
+function surfaceBehind( element ) {
+	const { defaultView } = element.ownerDocument;
+	for ( let node = element; node; node = node.parentElement ) {
+		const { backgroundColor } = defaultView.getComputedStyle( node );
+		if (
+			backgroundColor &&
+			backgroundColor !== 'transparent' &&
+			! /^rgba\(.*, 0\)$/.test( backgroundColor )
+		) {
+			return { backgroundColor };
 		}
-		block.animate(
-			[
-				{ transform: `translate(${ by.x }px, ${ by.y }px)` },
-				{ transform: 'none' },
-			],
-			{ duration: DROP_RETURN_DURATION, easing: DROP_EASING }
-		);
-	} );
+	}
+	return {};
 }
 
 /**
@@ -211,16 +188,20 @@ function slideBlocks( layouts, change ) {
  *
  * @param {Document} doc       The canvas document.
  * @param {string[]} clientIds The dragged blocks, in order.
- * @return {?Object} `place( spot )`, `conceal()` and `remove()`, or null when
- *                   none of the blocks is in the canvas.
+ * @return {?Object} What the copy can do, or null when none of the blocks is
+ *                   in the canvas.
  */
 export function createDropGhost( doc, clientIds ) {
-	const copies = clientIds
-		.map( ( id ) => copyBlock( doc, id ) )
-		.filter( Boolean );
-	if ( ! copies.length ) {
+	// By block, the copy of each.
+	const copies = new Map(
+		clientIds
+			.map( ( id ) => [ id, copyBlock( doc, id ) ] )
+			.filter( ( [ , copy ] ) => copy )
+	);
+	if ( ! copies.size ) {
 		return null;
 	}
+	const { defaultView } = doc;
 	const ghost = doc.createElement( 'div' );
 	ghost.className = DROP_GHOST_CLASS;
 	// Only a picture of where the blocks go: assistive technology reads the
@@ -229,13 +210,13 @@ export function createDropGhost( doc, clientIds ) {
 	ghost.inert = true;
 	const content = doc.createElement( 'div' );
 	content.className = `${ DROP_GHOST_CLASS }__content`;
-	content.append( ...copies );
+	content.append( ...copies.values() );
 	ghost.appendChild( content );
 	// In a row the copy takes the share of the space its block had, so the
 	// others keep their width.
 	const source = doc.getElementById( `block-${ clientIds[ 0 ] }` );
 	if ( source && isInRow( source ) ) {
-		ghost.style.flex = doc.defaultView.getComputedStyle( source ).flex;
+		ghost.style.flex = defaultView.getComputedStyle( source ).flex;
 	}
 
 	// The copy can take less room than what it hides: a very tall block, or an
@@ -248,7 +229,7 @@ export function createDropGhost( doc, clientIds ) {
 			doc.querySelectorAll( '.block-editor-block-list__layout' ),
 			( layout ) => [
 				layout,
-				doc.defaultView.getComputedStyle( layout ).height,
+				defaultView.getComputedStyle( layout ).height,
 			]
 		)
 	);
@@ -262,26 +243,154 @@ export function createDropGhost( doc, clientIds ) {
 
 	// A stylesheet survives the editor redrawing the blocks; a class or an
 	// inline style on them wouldn't.
-	const hideBlocks = ( ids, parent ) => {
-		let style = doc.getElementById( STYLE_ID );
-		if ( ! style ) {
-			style = doc.createElement( 'style' );
-			style.id = STYLE_ID;
+	const style = doc.createElement( 'style' );
+	const applyStyles = ( ...rules ) => {
+		style.textContent = GHOST_CSS + rules.join( '' );
+		if ( ! style.isConnected ) {
 			doc.head.appendChild( style );
 		}
-		style.textContent =
-			GHOST_CSS +
-			holdHeights( parent ) +
-			ids.map( ( id ) => hideRule( doc, id ) ).join( '' );
+	};
+	const hideBlocks = ( ids, parent ) =>
+		applyStyles(
+			holdHeights( parent ),
+			...ids.map( ( id ) => hideRule( doc, id ) )
+		);
+
+	const dragged = clientIds
+		.map( ( id ) => `[data-block="${ id }"]` )
+		.join( ',' );
+	const slides = new Set();
+	// Where everything shows now, by block: the copy stands for the dragged
+	// blocks while it's there, and they stand for it before that.
+	const whereAll = () => {
+		const places = new Map();
+		const add = ( key, element ) => {
+			const { left, top, bottom, width } =
+				element.getBoundingClientRect();
+			// The editor's stand-in for a block dragged by itself has no box.
+			if ( width ) {
+				places.set( key, { element, left, top, bottom } );
+			}
+		};
+		doc.querySelectorAll( '.is-root-container [data-block]' ).forEach(
+			( element ) => {
+				// What's inside a dragged block is hidden with it, and comes
+				// back with it.
+				if (
+					! ghost.isConnected ||
+					! element.parentElement.closest( dragged )
+				) {
+					add( element.dataset.block, element );
+				}
+			}
+		);
+		if ( ghost.isConnected ) {
+			copies.forEach( ( copy, id ) => add( id, copy ) );
+			add( ghost, ghost );
+		} else if ( places.has( clientIds[ 0 ] ) ) {
+			places.set( ghost, places.get( clientIds[ 0 ] ) );
+		}
+		return places;
+	};
+	// Slides everything in view from where it showed to where it is now, so
+	// nothing jumps, blinks or shows twice.
+	const slideFrom = ( before ) => {
+		// What's still sliding would measure off its place.
+		slides.forEach( ( slide ) => slide?.cancel() );
+		slides.clear();
+		const isCopyShown = ghost.isConnected;
+		const moves = new Map();
+		const isInView = ( { top, bottom } ) =>
+			bottom > 0 && top < defaultView.innerHeight;
+		whereAll().forEach( ( place, key ) => {
+			const { element } = place;
+			const from = before.get( key );
+			const isDragged = copies.has( key );
+			// The copy moves as one, and hides the blocks meanwhile.
+			if ( ! from || ( isDragged && isCopyShown ) ) {
+				return;
+			}
+			if ( key === ghost && ! isCopyShown ) {
+				return;
+			}
+			// A block inside another one that slides already moves with it.
+			const outer = moves.get(
+				element.parentElement.closest( '[data-block]' )
+			) ?? { x: 0, y: 0 };
+			const x = from.left - place.left;
+			const y = from.top - place.top;
+			const by = { x: x - outer.x, y: y - outer.y };
+			if (
+				( Math.abs( by.x ) < 1 && Math.abs( by.y ) < 1 ) ||
+				Math.abs( y ) > defaultView.innerHeight ||
+				! ( isInView( from ) || isInView( place ) )
+			) {
+				moves.set( element, outer );
+				return;
+			}
+			moves.set( element, { x, y } );
+			// What's dragged passes over the rest.
+			const over =
+				isDragged || key === ghost
+					? { zIndex: 1, ...surfaceBehind( element.parentElement ) }
+					: {};
+			slides.add(
+				element.animate(
+					[
+						{
+							transform: `translate(${ by.x }px, ${ by.y }px)`,
+							...over,
+						},
+						{ transform: 'none', ...over },
+					],
+					{ duration: DROP_RETURN_DURATION, easing: DROP_EASING }
+				)
+			);
+		} );
+	};
+	const slide = ( change ) => {
+		if ( ! canAnimateDrop( defaultView ) ) {
+			change();
+			return;
+		}
+		const before = whereAll();
+		change();
+		slideFrom( before );
 	};
 
-	// Takes the copy out and shows the blocks in their place again.
-	const remove = () => {
+	const rest = () => {
 		ghost.remove();
-		doc.getElementById( STYLE_ID )?.remove();
+		applyStyles( ...clientIds.map( ( id ) => restRule( doc, id ) ) );
 	};
 
 	return {
+		/**
+		 * Shows the blocks in their place, as they were before the drag.
+		 */
+		rest() {
+			if ( ghost.isConnected ) {
+				slide( rest );
+			} else {
+				rest();
+			}
+		},
+
+		/**
+		 * Gives way to the blocks, about to move where the copy is.
+		 *
+		 * @return {Function} Call it once they moved. A long block takes more
+		 *                    room than its copy: this slides what's around it.
+		 */
+		land() {
+			const before = whereAll();
+			rest();
+			return () => {
+				if ( canAnimateDrop( defaultView ) ) {
+					slideFrom( before );
+				}
+			};
+		},
+
 		/**
 		 * Stops showing the copy, but leaves everything around it still.
 		 */
@@ -313,7 +422,7 @@ export function createDropGhost( doc, clientIds ) {
 				! layout ||
 				( reference && reference.parentNode !== layout )
 			) {
-				remove();
+				rest();
 				return false;
 			}
 			ghost.style.visibility = '';
@@ -334,21 +443,13 @@ export function createDropGhost( doc, clientIds ) {
 				);
 				layout.insertBefore( ghost, reference ?? null );
 				if ( isAboveView ) {
-					doc.defaultView.scrollBy( {
+					defaultView.scrollBy( {
 						top: neighbour.getBoundingClientRect().top - top,
 						behavior: 'instant',
 					} );
 				}
 			};
-			if ( canAnimateDrop( doc.defaultView ) ) {
-				slideBlocks( [ ghost.parentNode, layout ], change );
-				ghost.animate( [ { opacity: 0 }, { opacity: 1 } ], {
-					duration: DROP_RETURN_DURATION,
-					easing: DROP_EASING,
-				} );
-			} else {
-				change();
-			}
+			slide( change );
 			ghost.classList.toggle(
 				'is-capped',
 				content.scrollHeight > content.clientHeight
@@ -356,6 +457,12 @@ export function createDropGhost( doc, clientIds ) {
 			return true;
 		},
 
-		remove,
+		/**
+		 * Leaves the canvas as it was before the drag.
+		 */
+		remove() {
+			ghost.remove();
+			style.remove();
+		},
 	};
 }

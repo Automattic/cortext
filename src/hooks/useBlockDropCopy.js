@@ -84,11 +84,15 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 					COPY_SHOWN_ATTRIBUTE,
 					isShown
 				);
-			const hide = () => {
+			const rest = () => {
 				shownKey = null;
-				ghost.remove();
-				show( false );
+				ghost.rest();
 			};
+			// The blocks give way to the copy in one frame, so they stay as
+			// they were until there's a target, and the line never shows
+			// before it.
+			rest();
+			show( true );
 
 			const follow = () => {
 				request = defaultView.requestAnimationFrame( follow );
@@ -98,7 +102,8 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 						shownKey !== null &&
 						Date.now() - leftAt > LEAVE_DELAY_MS
 					) {
-						hide();
+						rest();
+						show( true );
 					}
 					return;
 				}
@@ -113,8 +118,8 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 					if ( shownKey ) {
 						shownKey = CONCEALED;
 						ghost.conceal();
-						show( false );
 					}
+					show( false );
 					return;
 				}
 				const key = `${ spot.rootClientId }:${ spot.index }:${ spot.replacedClientId }`;
@@ -124,14 +129,24 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 				}
 			};
 
-			stop = () => {
-				stop = null;
+			const unfollow = () => {
 				defaultView.cancelAnimationFrame( request );
 				documents.forEach( ( doc ) => {
 					doc.removeEventListener( 'dragend', stopDrag, true );
 					doc.removeEventListener( 'drop', stopDrag, true );
 				} );
-				hide();
+				show( false );
+			};
+			stop = ( { isNow } = {} ) => {
+				stop = null;
+				unfollow();
+				if ( isNow ) {
+					ghost.remove();
+					return;
+				}
+				// The editor still has to redraw the blocks without the look
+				// of a drag.
+				defaultView.requestAnimationFrame( ghost.remove );
 			};
 			// In the capture phase, before the editor's own drop handler moves
 			// anything, so it redraws a canvas without the copy in it.
@@ -140,9 +155,15 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 				// them again after a move, unless the user is typing.
 				if ( type === 'drop' && shownKey ) {
 					startTyping();
-					defaultView.requestAnimationFrame( () => stopTyping() );
+					const slideRest = ghost.land();
+					defaultView.requestAnimationFrame( () => {
+						slideRest();
+						stopTyping();
+					} );
+				} else {
+					rest();
 				}
-				stop?.();
+				unfollow();
 				// A drag from the toolbar or the block tree ends outside the
 				// iframe, so the canvas never hears that it was cancelled and
 				// would show its line again.
@@ -176,7 +197,7 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 
 		return () => {
 			unsubscribe();
-			stop?.();
+			stop?.( { isNow: true } );
 		};
 	}, [ registry, canvasRef ] );
 }
