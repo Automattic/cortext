@@ -3,6 +3,7 @@ import { useReducedMotion, useRefEffect } from '@wordpress/compose';
 import { useDispatch, useRegistry } from '@wordpress/data';
 
 import { findCanvasFrame } from '../components/canvasFrame';
+import { createDropGhost } from './canvasDropGhost';
 
 // tech-debt.md#td-list-view-drop-preview: the block tree keeps its drop
 // target to itself, so this reads the preview row it paints for the drop
@@ -171,9 +172,10 @@ export function placeTreeDrop( target, selectors ) {
 }
 
 /**
- * While a block is dragged in the tree, draws the canvas's insertion line
- * where it would land and scrolls the canvas there, so the canvas follows
- * the drag instead of only the tree.
+ * While a block is dragged in the tree, shows it in the canvas where it would
+ * land (a copy of its content, while the block hides in its place) and
+ * scrolls the canvas there, so the canvas follows the drag instead of only the
+ * tree. Where the copy can't go, the canvas's insertion line marks the spot.
  *
  * @return {Function} Ref for the element that holds the block tree.
  */
@@ -188,30 +190,53 @@ export default function useCanvasDropPreview() {
 			const { ownerDocument } = tree;
 			let frame = null;
 			let shownKey = null;
+			let isLineShown = false;
+			let ghost;
+			let isGhostPlaced = false;
 			let lastScrollAt = 0;
+
+			const showLine = ( spot ) => {
+				isLineShown = true;
+				showInsertionPoint( spot.rootClientId, spot.index, {
+					__unstableWithInserter: false,
+					operation: 'insert',
+				} );
+			};
+			const hideLine = () => {
+				if ( isLineShown ) {
+					isLineShown = false;
+					hideInsertionPoint();
+				}
+			};
+
+			// Where the drop shows in the canvas: the copy's top, the line's
+			// edge of the anchor block, or the top of the document for a
+			// first block at the root.
+			const spotY = ( win, { anchorClientId, edge } ) => {
+				if ( isGhostPlaced ) {
+					return ghost.element.getBoundingClientRect().top;
+				}
+				if ( ! anchorClientId ) {
+					return -win.scrollY;
+				}
+				return win.document
+					.getElementById( `block-${ anchorClientId }` )
+					?.getBoundingClientRect()[ edge ];
+			};
 
 			// Called every frame of the drag: List View selects the dragged
 			// block as the drag starts, and the editor then scrolls the
 			// canvas back to it, so one scroll per target isn't enough.
 			// Between scrolls, give a smooth scroll time to finish.
-			const reveal = ( { anchorClientId, edge } ) => {
+			const reveal = ( spot ) => {
 				const win = findCanvasFrame( tree )?.contentWindow;
-				if ( ! win ) {
+				const y = win && spotY( win, spot );
+				if ( y === undefined ) {
 					return;
 				}
-				// The line sits on this edge of the anchor block, or at the top
-				// of the document for a first block at the root.
-				const element = anchorClientId
-					? win.document.getElementById( `block-${ anchorClientId }` )
-					: null;
-				if ( anchorClientId && ! element ) {
-					return;
-				}
-				const rect = element?.getBoundingClientRect();
-				const lineY = rect ? rect[ edge ] : -win.scrollY;
 				const now = Date.now();
 				if (
-					( lineY >= 0 && lineY <= win.innerHeight ) ||
+					( y >= 0 && y <= win.innerHeight * 0.8 ) ||
 					now - lastScrollAt < SCROLL_PAUSE_MS
 				) {
 					return;
@@ -219,33 +244,53 @@ export default function useCanvasDropPreview() {
 				lastScrollAt = now;
 				// The iframe's own window, so the admin page around it stays.
 				win.scrollTo( {
-					top: win.scrollY + lineY - win.innerHeight / 3,
+					top: win.scrollY + y - win.innerHeight / 3,
 					behavior: isReducedMotion ? 'auto' : 'smooth',
 				} );
 			};
 
 			const update = () => {
+				const select = registry.select( blockEditorStore );
+				// Once List View has told the store which blocks move, which
+				// can take a frame or two after the drag starts.
+				if ( ghost === undefined ) {
+					const doc = findCanvasFrame( tree )?.contentDocument;
+					const ids = select.getDraggedBlockClientIds();
+					if ( ! doc || ! ids.length ) {
+						return;
+					}
+					ghost = createDropGhost( doc, ids );
+				}
 				const spot = placeTreeDrop(
 					readTreeDropTarget(
 						tree,
 						ownerDocument.querySelector( PREVIEW_ROW )
 					),
-					registry.select( blockEditorStore )
+					select
 				);
 				if ( ! spot ) {
 					if ( shownKey !== null ) {
 						shownKey = null;
-						hideInsertionPoint();
+						hideLine();
+						ghost?.remove();
+						isGhostPlaced = false;
 					}
 					return;
 				}
 				const key = `${ spot.rootClientId }:${ spot.index }`;
 				if ( key !== shownKey ) {
 					shownKey = key;
-					showInsertionPoint( spot.rootClientId, spot.index, {
-						__unstableWithInserter: false,
-						operation: 'insert',
-					} );
+					isGhostPlaced =
+						!! ghost &&
+						ghost.place(
+							spot,
+							select.getBlockOrder( spot.rootClientId )
+						);
+					if ( isGhostPlaced ) {
+						hideLine();
+					} else {
+						showLine( spot );
+					}
 				}
 				reveal( spot );
 			};
@@ -258,22 +303,26 @@ export default function useCanvasDropPreview() {
 					ownerDocument.defaultView.requestAnimationFrame( follow );
 			};
 			const stop = () => {
-				ownerDocument.removeEventListener( 'dragend', stop );
-				ownerDocument.removeEventListener( 'drop', stop );
+				ownerDocument.removeEventListener( 'dragend', stop, true );
+				ownerDocument.removeEventListener( 'drop', stop, true );
 				if ( frame !== null ) {
 					ownerDocument.defaultView.cancelAnimationFrame( frame );
 					frame = null;
 				}
-				if ( shownKey !== null ) {
-					shownKey = null;
-					hideInsertionPoint();
-				}
+				// Runs in the capture phase, before List View's own drop
+				// handler moves anything, so the editor redraws a canvas
+				// without the copy in it.
+				ghost?.remove();
+				ghost = undefined;
+				isGhostPlaced = false;
+				shownKey = null;
+				hideLine();
 				lastScrollAt = 0;
 			};
 			const onDragStart = () => {
 				stop();
-				ownerDocument.addEventListener( 'dragend', stop );
-				ownerDocument.addEventListener( 'drop', stop );
+				ownerDocument.addEventListener( 'dragend', stop, true );
+				ownerDocument.addEventListener( 'drop', stop, true );
 				frame =
 					ownerDocument.defaultView.requestAnimationFrame( follow );
 			};

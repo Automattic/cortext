@@ -411,11 +411,11 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **List View keeps its drop target to itself.**
 
-**What.** Dragging a block in List View shows where it lands only in the tree. The target lives in local state inside `useListViewDropZone`, so the canvas can't draw its insertion line or scroll to the spot. Cortext reads the preview row List View paints for the drop (`.block-editor-list-view-drop-indicator--preview`), works out the parent and position from its `aria-level` and the rows around it, checks them against the block editor store, and calls `showInsertionPoint`. The check only trusts a spot when the row right above the preview is the block before it (or inside it) or the parent itself, which rules out the rows List View leaves out of its rendered window; a collapsed parent takes the block at the end, as List View does. This depends on List View's markup and on copying that one rule: if either changes, the line stops showing or drifts, and the e2e test fails.
+**What.** Dragging a block in List View shows where it lands only in the tree. The target lives in local state inside `useListViewDropZone`, so the canvas can't show the block there or scroll to the spot. Cortext reads the preview row List View paints for the drop (`.block-editor-list-view-drop-indicator--preview`), works out the parent and position from its `aria-level` and the rows around it, checks them against the block editor store, and shows a copy of the dragged blocks there (or the insertion line, where the copy can't go). The check only trusts a spot when the row right above the preview is the block before it (or inside it) or the parent itself, which rules out the rows List View leaves out of its rendered window; a collapsed parent takes the block at the end, as List View does. This depends on List View's markup and on copying that one rule: if either changes, the copy stops showing or drifts, and the e2e test fails.
 
 **Where.** `readTreeDropTarget()`, `placeTreeDrop()` and `useCanvasDropPreview()` in `src/hooks/useCanvasDropPreview.js`, used by `CortextListViewSidebar` in `src/components/CortextListViewSidebar.js`.
 
-**Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target, so every editor's canvas follows a List View drag. Then delete the hook and use the plain `ListView`.
+**Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target. Then delete `readTreeDropTarget()` and `placeTreeDrop()`, and place the copy (`src/hooks/canvasDropGhost.js`) at the store's insertion point.
 
 ### Other libraries
 
