@@ -365,12 +365,28 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	color: var(--cortext-gray-900);
 }
 
+// Takes focus after Retry, so keyboard users stay on the view.
+.cortext-public-data-view:focus {
+	outline: none;
+}
+
 .cortext-public-data-view-error {
+	margin-bottom: $grid-unit-20;
 	padding: $grid-unit-20;
 	border: $border-width solid var(--cortext-gray-200);
 	border-radius: 4px;
 	color: var(--cortext-gray-700);
 	background: var(--cortext-canvas-surface);
+}
+
+.cortext-public-data-view-error__retry {
+	padding: 0;
+	border: 0;
+	color: inherit;
+	background: none;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
 }
 
 // DataView block layout on the public side.

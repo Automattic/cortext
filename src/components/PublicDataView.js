@@ -1,4 +1,10 @@
-import { Component, useState, useMemo, useCallback } from '@wordpress/element';
+import {
+	Component,
+	useState,
+	useMemo,
+	useCallback,
+	useRef,
+} from '@wordpress/element';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { __ } from '@wordpress/i18n';
 
@@ -252,7 +258,10 @@ export default function PublicDataView( {
 		fields: fieldDefs,
 		paginationInfo,
 		isLoading,
+		error,
+		retry,
 	} = usePublicRows( rowsInit, safeView.page );
+	const viewRef = useRef();
 
 	const onChangeView = useCallback( ( next ) => {
 		setView( ( current ) =>
@@ -265,17 +274,44 @@ export default function PublicDataView( {
 		);
 	}, [] );
 
+	// The Retry button goes away once clicked, so focus moves to the view.
+	const onRetry = () => {
+		viewRef.current?.focus();
+		retry();
+	};
+
 	return (
-		<ReadOnlyDataView
-			view={ safeView }
-			fieldDefs={ fieldDefs }
-			data={ data }
-			paginationInfo={ paginationInfo }
-			// The server already searched, filtered and cut the page.
-			isServerPaginated={ rowsInit?.mode === 'pages' }
-			isLoading={ isLoading }
-			onChangeView={ onChangeView }
-		/>
+		<div
+			ref={ viewRef }
+			className="cortext-public-data-view"
+			tabIndex={ -1 }
+		>
+			{ /* Mounted from the start, so screen readers announce the error. */ }
+			<div role="status">
+				{ error && (
+					<div className="cortext-public-data-view-error">
+						{ __( "Couldn't load documents.", 'cortext' ) }{ ' ' }
+						<button
+							type="button"
+							className="cortext-public-data-view-error__retry"
+							onClick={ onRetry }
+						>
+							{ __( 'Retry', 'cortext' ) }
+						</button>
+					</div>
+				) }
+			</div>
+			<ReadOnlyDataView
+				view={ safeView }
+				fieldDefs={ fieldDefs }
+				data={ data }
+				paginationInfo={ paginationInfo }
+				// The server already searched, filtered and cut the page.
+				isServerPaginated={ rowsInit?.mode === 'pages' }
+				isLoading={ isLoading }
+				onChangeView={ onChangeView }
+			/>
+		</div>
 	);
 }
 

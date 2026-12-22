@@ -112,6 +112,8 @@ final class FieldValueReadQuery {
 			);
 		}
 
+		global $wpdb;
+
 		$posts = get_posts(
 			array(
 				'post_type'        => $plan['post_type'],
@@ -122,6 +124,9 @@ final class FieldValueReadQuery {
 				'suppress_filters' => false,
 			)
 		);
+		if ( '' !== $wpdb->last_error ) {
+			return null;
+		}
 
 		return array(
 			'posts'      => array_values(
@@ -790,7 +795,8 @@ final class FieldValueReadQuery {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Reads through the field-value index; build_plan prepares the WHERE/JOIN pieces.
 		$ids = $wpdb->get_col( $id_sql );
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		if ( ! is_array( $ids ) && '' !== $wpdb->last_error ) {
+		// get_col() returns an empty list when the query fails.
+		if ( '' !== $wpdb->last_error ) {
 			return null;
 		}
 

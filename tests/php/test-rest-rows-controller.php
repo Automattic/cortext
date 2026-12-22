@@ -1798,6 +1798,99 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $group_request ) );
 	}
 
+	public function test_failed_rows_query_returns_an_error_instead_of_no_rows(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_collection_fixture( 'rows-query-error', 'text' );
+		$this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$fail = static function ( $posts ) {
+			$GLOBALS['wpdb']->last_error = 'Query execution was interrupted';
+			return array();
+		};
+
+		add_filter( 'posts_results', $fail );
+		try {
+			$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+		} finally {
+			remove_filter( 'posts_results', $fail );
+			$GLOBALS['wpdb']->last_error = '';
+		}
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
+		$this->assertSame( 200, $this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_status() );
+	}
+
+	public function test_a_failed_later_page_isnt_hidden_by_the_count_that_follows(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_collection_fixture( 'rows-query-error-page', 'text' );
+		$this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		// Only the page fails, and reads as an empty page with nothing found,
+		// as it does on a real database. The count that follows works.
+		$fail = static function ( $posts, $query ) {
+			if ( 2 === (int) $query->get( 'paged' ) ) {
+				$GLOBALS['wpdb']->last_error = 'Query execution was interrupted';
+				$query->found_posts          = 0;
+				return array();
+			}
+			return $posts;
+		};
+		// A real database clears the last error on every query; the test
+		// database doesn't.
+		$clear = static function ( $results ) {
+			$GLOBALS['wpdb']->last_error = '';
+			return $results;
+		};
+
+		add_filter( 'wordbless_wpdb_query_results', $clear );
+		add_filter( 'the_posts', $fail, 10, 2 );
+		try {
+			$response = $this->query_rows(
+				array(
+					'trait' => $fixture['collection_id'],
+					'page'  => 2,
+				)
+			);
+		} finally {
+			remove_filter( 'wordbless_wpdb_query_results', $clear );
+			remove_filter( 'the_posts', $fail );
+			$GLOBALS['wpdb']->last_error = '';
+		}
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
+	}
+
+	public function test_failed_calculations_return_an_error_instead_of_empty_totals(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_collection_fixture( 'rows-query-error-totals', 'number' );
+		$this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		// The totals read every row at once; only that query fails.
+		$fail = static function ( $posts, $query ) {
+			if ( -1 === (int) $query->get( 'posts_per_page' ) ) {
+				$GLOBALS['wpdb']->last_error = 'Query execution was interrupted';
+				return array();
+			}
+			return $posts;
+		};
+
+		add_filter( 'posts_results', $fail, 10, 2 );
+		try {
+			$response = $this->query_rows(
+				array(
+					'trait'        => $fixture['collection_id'],
+					'context'      => 'edit',
+					'calculations' => array( "field-{$fixture['field_id']}" => 'sum' ),
+				)
+			);
+		} finally {
+			remove_filter( 'posts_results', $fail );
+			$GLOBALS['wpdb']->last_error = '';
+		}
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
+	}
+
 	public function test_view_context_serves_stored_formula_values(): void {
 		$fixture    = $this->create_collection_fixture( 'formula-view', 'number', 'publish' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
