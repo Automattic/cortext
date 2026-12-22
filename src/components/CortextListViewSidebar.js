@@ -32,6 +32,7 @@ import {
 import { __ } from '@wordpress/i18n';
 import { ESCAPE } from '@wordpress/keycodes';
 
+import useCanvasDropPreview from '../hooks/useCanvasDropPreview';
 import { unlock } from '../lock-unlock';
 import { DEFAULT_HEADER_BLOCK_NAMES } from './EditorBody';
 
@@ -112,6 +113,7 @@ export default function CortextListViewSidebar( { isLocked = false } ) {
 	const tabListRef = useRef();
 	const bodyTree = useBodyTree();
 	const [ tab, setTab ] = useState( LIST_VIEW );
+	const treeRef = useCanvasDropPreview();
 
 	// Like Gutenberg's overview: opening it moves focus in, and closing it
 	// from inside hands focus back to the button that opens it.
@@ -149,7 +151,10 @@ export default function CortextListViewSidebar( { isLocked = false } ) {
 						title: __( 'List View', 'cortext' ),
 						panel: (
 							<div className="editor-list-view-sidebar__list-view-container">
-								<div className="editor-list-view-sidebar__list-view-panel-content">
+								<div
+									className="editor-list-view-sidebar__list-view-panel-content"
+									ref={ treeRef }
+								>
 									<Disabled isDisabled={ isLocked }>
 										<ListView blocks={ bodyTree } />
 									</Disabled>
