@@ -7,6 +7,7 @@ import { __, sprintf } from '@wordpress/i18n';
 
 import './FolderConflictNotice.scss';
 
+import { DOCUMENT_POST_TYPE } from '../collections';
 import { reloadDocument } from './useFolderChanges';
 
 /**
@@ -21,8 +22,11 @@ import { reloadDocument } from './useFolderChanges';
 export default function FolderConflictNotice( { postId, record } ) {
 	const [ isBusy, setIsBusy ] = useState( false );
 	const [ error, setError ] = useState( null );
-	const { clearEntityRecordEdits, receiveEntityRecords } =
-		useDispatch( coreStore );
+	const {
+		clearEntityRecordEdits,
+		receiveEntityRecords,
+		saveEditedEntityRecord,
+	} = useDispatch( coreStore );
 
 	const file = record?.cortext_file;
 	if ( ! file?.conflict ) {
@@ -33,6 +37,14 @@ export default function FolderConflictNotice( { postId, record } ) {
 		setIsBusy( true );
 		setError( null );
 		try {
+			if ( side === 'cortext' ) {
+				// Unsaved edits are part of this version: save them first.
+				await saveEditedEntityRecord(
+					'postType',
+					DOCUMENT_POST_TYPE,
+					postId
+				);
+			}
 			await apiFetch( {
 				path: `/cortext/v1/folder/resolve/${ postId }`,
 				method: 'POST',

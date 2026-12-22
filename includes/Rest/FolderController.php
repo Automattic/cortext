@@ -12,6 +12,8 @@
  * - `POST   /cortext/v1/folder/changes`       Reads the files at `paths`; says which
  *                                              `documents` they changed.
  * - `POST   /cortext/v1/folder/sync`          Reads every file and catches up.
+ * - `POST   /cortext/v1/folder/hold/<id>`     Puts a document with unsaved edits in
+ *                                              conflict with its changed file.
  * - `POST   /cortext/v1/folder/resolve/<id>`  Keeps the `file` or `cortext` side.
  *
  * @package Cortext
@@ -96,6 +98,15 @@ final class FolderController {
 				'methods'             => 'POST',
 				'callback'            => array( $this, 'sync' ),
 				'permission_callback' => array( $this, 'can_manage' ),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/folder/hold/(?P<id>\d+)',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'hold' ),
+				'permission_callback' => array( $this, 'can_edit_document' ),
 			)
 		);
 		register_rest_route(
@@ -204,6 +215,19 @@ final class FolderController {
 			) + $this->state(),
 			200
 		);
+	}
+
+	/**
+	 * Marks a document as in conflict with its file because the editor has
+	 * unsaved edits the file's latest change doesn't have.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function hold( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
+		return new WP_REST_Response( array( 'status' => ( new FolderSync() )->hold( (int) $request['id'] ) ), 200 );
 	}
 
 	public function resolve( WP_REST_Request $request ): WP_REST_Response|WP_Error {

@@ -1,5 +1,5 @@
 import apiFetch from '@wordpress/api-fetch';
-import { useDispatch } from '@wordpress/data';
+import { useDispatch, useRegistry } from '@wordpress/data';
 import { useEffect, useRef } from '@wordpress/element';
 import { store as coreStore } from '@wordpress/core-data';
 
@@ -42,10 +42,43 @@ export async function reloadDocument( id, { clear, receive } ) {
 }
 
 /**
+ * What to do with a document whose file changed: load the file's version
+ * when nothing is being edited, or hold the file when there are unsaved
+ * edits, so they aren't dropped and the person picks a side.
+ *
+ * @param {number}   id               Document id.
+ * @param {Object}   options
+ * @param {boolean}  options.hasEdits Whether the editor has unsaved edits.
+ * @param {Function} options.clear    `clearEntityRecordEdits`.
+ * @param {Function} options.receive  `receiveEntityRecords`.
+ * @return {Promise<string>} `reloaded` or `held`.
+ */
+export async function applyFileChange( id, { hasEdits, clear, receive } ) {
+	if ( ! hasEdits ) {
+		await reloadDocument( id, { clear, receive } );
+		return 'reloaded';
+	}
+	try {
+		await apiFetch( {
+			path: `/cortext/v1/folder/hold/${ id }`,
+			method: 'POST',
+		} );
+	} catch {
+		// Without the hold the edits are still kept; the notice just won't
+		// show until the next change.
+	}
+	// The record loads again so the notice shows; the edits stay on top.
+	await reloadDocument( id, { clear: () => {}, receive } );
+	return 'held';
+}
+
+/**
  * Brings the app up to date with what the documents folder changed: each
- * changed document loads again, and every list that may show it refreshes.
+ * changed document loads again, unless it has unsaved edits, and every
+ * list that may show it refreshes.
  */
 export default function useFolderChanges() {
+	const registry = useRegistry();
 	const { clearEntityRecordEdits, receiveEntityRecords } =
 		useDispatch( coreStore );
 	// Every event lists all conflicts; only new ones need loading again.
@@ -71,7 +104,14 @@ export default function useFolderChanges() {
 			knownConflicts.current = new Set( current );
 			await Promise.all( [
 				...ids.map( ( id ) =>
-					reloadDocument( id, {
+					applyFileChange( id, {
+						hasEdits: registry
+							.select( coreStore )
+							.hasEditsForEntityRecord(
+								'postType',
+								DOCUMENT_POST_TYPE,
+								id
+							),
 						clear: clearEntityRecordEdits,
 						receive: receiveEntityRecords,
 					} )
@@ -92,5 +132,5 @@ export default function useFolderChanges() {
 		window.addEventListener( FOLDER_CHANGED_EVENT, onChanged );
 		return () =>
 			window.removeEventListener( FOLDER_CHANGED_EVENT, onChanged );
-	}, [ clearEntityRecordEdits, receiveEntityRecords ] );
+	}, [ registry, clearEntityRecordEdits, receiveEntityRecords ] );
 }

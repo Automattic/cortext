@@ -44,6 +44,9 @@ final class FolderSync {
 	/** On a document: fingerprint of its Markdown when they last agreed. */
 	public const DB_HASH = '_cortext_file_db_hash';
 
+	/** On a page that stands for a folder and has no file of its own. */
+	public const FOLDER_ONLY = '_cortext_file_folder';
+
 	/** On a document: fingerprint of the file that conflicts with it. */
 	public const CONFLICT = '_cortext_file_conflict';
 
@@ -113,6 +116,11 @@ final class FolderSync {
 			return $this->write_trashed( $document_id, $old );
 		}
 
+		if ( ! $force && '' !== $old && '' !== (string) get_post_meta( $document_id, self::CONFLICT, true ) ) {
+			// The file waits until someone picks a side.
+			return $this->note( $old, 'conflict' );
+		}
+
 		$path = $this->paths->path( $post );
 		if ( '' !== $old && $old !== $path ) {
 			if ( ! $force && $this->edited_outside( $document_id, $old ) ) {
@@ -124,6 +132,13 @@ final class FolderSync {
 
 		$markdown = $this->markdown( $post, $path );
 		$current  = Folder::read( $path );
+		if ( null === $current && '' !== (string) get_post_meta( $document_id, self::FOLDER_ONLY, true ) ) {
+			if ( sha1( $markdown ) === (string) get_post_meta( $document_id, self::DB_HASH, true ) ) {
+				// Still only a folder: no file to add.
+				return $this->note( $path, 'unchanged' );
+			}
+			delete_post_meta( $document_id, self::FOLDER_ONLY );
+		}
 		// A file Cortext never agreed with, like one already in a folder just
 		// chosen, isn't overwritten either: there's no telling which is newer.
 		$known = '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true );
@@ -183,7 +198,7 @@ final class FolderSync {
 		// Documents for new files first, then collections' properties, then
 		// everything else, so names resolve.
 		$targets = array();
-		foreach ( $this->creation_order( $files ) as $path ) {
+		foreach ( self::creation_order( $files ) as $path ) {
 			$targets[ $path ] = $this->target( $path, $files[ $path ] );
 		}
 		// A path that's gone while another file in the batch is its document
@@ -317,7 +332,7 @@ final class FolderSync {
 		// being queued yet.
 		( new Folder() )->watch();
 		if ( $fresh ) {
-			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT ) as $key ) {
+			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::FOLDER_ONLY ) as $key ) {
 				delete_post_meta_by_key( $key );
 			}
 		}
@@ -437,6 +452,10 @@ final class FolderSync {
 				continue;
 			}
 			$path = $this->paths->stored( $id );
+			if ( '' !== (string) get_post_meta( $id, self::FOLDER_ONLY, true ) && is_dir( Folder::absolute( FolderPaths::stem( $path ) ) ) ) {
+				// A folder's page: the folder is its file.
+				continue;
+			}
 			if ( '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $this->edited_inside( get_post( $id ), $path ) || '' === (string) get_post_meta( $id, self::DB_HASH, true ) ) {
 				return new WP_Error(
 					'cortext_folder_behind',
@@ -485,6 +504,23 @@ final class FolderSync {
 			return $this->write( $document_id, true );
 		}
 		return $this->ingest( array( $path ), true )[ $path ] ?? 'failed';
+	}
+
+	/**
+	 * Holds a document's file while someone has unsaved edits to it that
+	 * the file's latest change doesn't have: the document is in conflict,
+	 * so saving the edits doesn't touch the file, until someone picks a
+	 * side with `resolve()`.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return string What happened.
+	 */
+	public function hold( int $document_id ): string {
+		$path = $this->paths->stored( $document_id );
+		if ( '' === $path ) {
+			return 'skipped';
+		}
+		return $this->conflict( $document_id, $path, (string) Folder::read( $path ) );
 	}
 
 	/**
@@ -728,20 +764,22 @@ final class FolderSync {
 	}
 
 	/**
-	 * New files ordered so what they need exists first: collections, then
-	 * by depth.
+	 * New files ordered so what they need exists first: by depth, and
+	 * collections first at each depth.
 	 *
 	 * @param array<string,string> $files Contents by path.
 	 * @return string[]
 	 */
-	private function creation_order( array $files ): array {
+	public static function creation_order( array $files ): array {
 		$paths = array_keys( $files );
 		usort(
 			$paths,
 			static function ( string $a, string $b ) use ( $files ): int {
 				$a_collection = str_contains( $files[ $a ], "\n" . Schema::KEY . ':' );
 				$b_collection = str_contains( $files[ $b ], "\n" . Schema::KEY . ':' );
-				return array( ! $a_collection, substr_count( $a, '/' ), $a ) <=> array( ! $b_collection, substr_count( $b, '/' ), $b );
+				// Outer files first, so a folder's own page exists before what's
+				// in it; a collection's rows are always deeper than it.
+				return array( substr_count( $a, '/' ), ! $a_collection, $a ) <=> array( substr_count( $b, '/' ), ! $b_collection, $b );
 			}
 		);
 		return $paths;
@@ -1120,6 +1158,13 @@ final class FolderSync {
 		}
 
 		$this->apply_author( $id, $parsed['author'] );
+		if ( array() !== $parsed['unresolved'] ) {
+			$this->note(
+				$path . '#properties',
+				/* translators: %s: property names. */
+				sprintf( 'skipped: couldn\'t find what %s links to, so it stayed as it was', implode( ', ', $parsed['unresolved'] ) )
+			);
+		}
 
 		$archived = Documents::STATUS_ARCHIVED === get_post_status( $id );
 		if ( $parsed['archived'] !== $archived ) {
@@ -1257,7 +1302,48 @@ final class FolderSync {
 	 */
 	private function owner( string $path ): int {
 		$dir = FolderPaths::dir( $path );
-		return '' === $dir ? 0 : $this->paths->document( $dir . '.md' );
+		if ( '' === $dir ) {
+			return 0;
+		}
+		$owner = $this->paths->document( $dir . '.md' );
+		return $owner > 0 ? $owner : $this->folder_page( $dir );
+	}
+
+	/**
+	 * The page standing for a folder that has no file of its own, as in a
+	 * folder of notes from elsewhere (`Projects/Ideas.md` without
+	 * `Projects.md`). It's made, with the folders around it, so the notes
+	 * keep their place, and it gets a file only once it holds something
+	 * besides its title: the folder stays as the person had it.
+	 *
+	 * @param string $dir Folder, relative to the root.
+	 * @return int Page ID, or 0.
+	 */
+	private function folder_page( string $dir ): int {
+		if ( null !== Folder::read( $dir . '.md' ) ) {
+			// Its file is there but not read yet; it becomes the page.
+			return 0;
+		}
+		$parent  = FolderPaths::dir( $dir );
+		$created = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'status' => 'private',
+				'title'  => basename( $dir ),
+				'parent' => '' === $parent ? 0 : $this->owner( $dir ),
+			)
+		);
+		if ( is_wp_error( $created ) ) {
+			$this->note( $dir . '/', 'failed: ' . $created->get_error_message() );
+			return 0;
+		}
+		$id = (int) $created['id'];
+		$this->paths->store( $id, $dir . '.md' );
+		update_post_meta( $id, self::FOLDER_ONLY, '1' );
+		update_post_meta( $id, self::DB_HASH, sha1( $this->markdown( get_post( $id ), $dir . '.md' ) ) );
+		$this->note( $dir . '/', 'created' );
+		return $id;
 	}
 
 	/**

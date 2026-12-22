@@ -37,7 +37,7 @@ Body as Markdown. [A mention](../Authors/Frank%20Herbert.md) links to the other 
 -   **Front matter:** the document's UUID (`id`), title, creation date, author, icon, cover, `published`, `draft`, `archived` and `frozen` when set, its collections by title, and each property by name. A name that clashes gets the collection's title in parentheses. Calculated properties and unticked checkboxes aren't written.
 -   **A collection also writes:** its singular name, the collections it's a kind of, its detail layout, and `properties`, one JSON record per line with names instead of IDs and the field's UUID, so a property renamed in the file keeps its values.
 -   **Body:** each block is written as Markdown only when reading it back gives the same block. Anything else, like a collection view or columns, is kept whole in a `block` fence. IDs inside fences become UUIDs.
--   **Values:** relations are written as titles and found again within the related collection. Images are written as URLs.
+-   **Values:** a relation is written as a link to the related row's file (`Author: "[Jane Austen](../Authors/Jane%20Austen.md)"`). Reading it back, the link is followed first, then the title, and a wiki link (`[[Jane Austen]]`) works too. When an entry finds nothing, the relation keeps what it had and the sync log says so. Wiki links in the body stay as typed. Images are written as URLs.
 
 ## Access
 
@@ -45,7 +45,7 @@ Files don't carry Cortext's access: anything that can read the folder, like a sy
 
 -   It holds only the documents its owner can read. A document they lose access to loses its file.
 -   Changes from files are applied as the owner, through the same REST routes as the app, so they can only do what the owner can do there.
--   What comes from files is filtered like an author's post, without `unfiltered_html`, even for an administrator: a file can come from anywhere, and a script in it would otherwise run in Cortext.
+-   What comes from files is filtered like an author's post, without `unfiltered_html`, even for an administrator: a file can come from anywhere, and a script in it would otherwise run in Cortext. This is on purpose, and it means HTML only an administrator may save, like a script in a Custom HTML block, is filtered out when its file is read back. On multisite a super admin's files aren't filtered.
 -   Choosing a different folder, or the same folder for someone else, starts over. Files already in it are matched to documents by `id`. One that differs from the document is a conflict, and the rest become new documents.
 -   `rebuild` only throws away the documents the owner can read. Other people's documents stay.
 -   The front matter keeps whether a document is published or a draft, and its author by login. A new author only applies when the owner may edit other people's documents.
@@ -57,12 +57,13 @@ Each document keeps two fingerprints from the last time it agreed with its file:
 -   **Cortext to files:** every change to a document, its meta, traits or a property queues its file, and the queue is written when the request ends. Moves and renames move the file and the folder of what it holds, and the files that link to them are written again.
 -   **Files to Cortext:** the desktop app watches the folder and posts changed paths to `POST /cortext/v1/folder/changes`. On launch it catches up with `POST /cortext/v1/folder/sync`. Changes go through the same REST routes as the app, so relations, formulas, the field index and the trash behave as usual.
 -   **New and missing files:** a new file becomes a document (a row when it names the collection whose folder it's in), and only an `id` line is added to it. A file that's gone sends its document to the trash.
--   **Open editor:** the app reloads a document whose file changed while it's open, so autosave doesn't write the old version back.
+-   **Folders without a file:** in a folder of notes from elsewhere, a subfolder with no file of its own (`Projects/` without `Projects.md`) becomes a page holding its notes, so they keep their place. The page gets a file only once it holds something besides its title.
+-   **Open editor:** a document whose file changed loads the file's version when it has no unsaved edits. With unsaved edits, they stay, and the document goes into conflict (`POST /cortext/v1/folder/hold/<id>`): saving them doesn't touch the file until someone picks "Use the file" or "Keep this version", which saves the edits first. This follows what [Whitman](https://github.com/bacoords/whitman) and [Mark Bricks](https://github.com/t-hamano/mark-bricks) do. A save already on its way when the file changes can still land before the app hears of it.
 
 ## Not yet
 
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
 -   The order of rows in a collection's manual sort, favorites and the workspace home aren't written.
--   Relations are written by title. A title that matches no row, or more than one in the collection, drops that link when the file is read back.
--   HTML only an administrator may save, like a script in a Custom HTML block, is filtered out when its file is read back. On multisite a super admin's files aren't filtered.
+-   Front matter keys Cortext doesn't know (like Obsidian's `tags`) are dropped the next time Cortext writes the file.
+-   A folder's page stays when its folder is deleted outside Cortext.
 -   `rebuild` refuses while a document has something its file doesn't (a conflict, a change not written, no file) unless forced, and leaves the trash alone.

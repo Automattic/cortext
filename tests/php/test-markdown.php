@@ -13,6 +13,7 @@ namespace Cortext\Tests;
 use Cortext\Markdown\Blocks;
 use Cortext\Markdown\BlocksToMarkdown;
 use Cortext\Markdown\FolderPaths;
+use Cortext\Markdown\FolderSync;
 use Cortext\Markdown\FrontMatter;
 use Cortext\Markdown\Links;
 use Cortext\Markdown\MarkdownToBlocks;
@@ -91,6 +92,33 @@ HTML;
 
 		$this->assertSame( "- A\n\n* [x] B\n\n- C\n\n1) D\n\n1. E\n", $markdown );
 		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
+	public function test_wiki_links_stay_as_typed(): void {
+		$content = '<!-- wp:paragraph --><p>See [[Launch plan]] and [x] here.</p><!-- /wp:paragraph -->';
+
+		$markdown = ( new BlocksToMarkdown() )->convert( $content );
+
+		$this->assertSame( "See [[Launch plan]] and \\[x\\] here.\n", $markdown );
+		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
+	public function test_relation_entries_read_as_links_or_titles(): void {
+		$this->assertSame(
+			array(
+				'text' => 'Los Ángeles [x] Azules',
+				'href' => '../Musicians/Los%20A.md',
+			),
+			Links::parse_link( '[Los Ángeles \\[x\\] Azules](../Musicians/Los%20A.md)' )
+		);
+		$this->assertSame(
+			array(
+				'text' => 'Dune',
+				'href' => '',
+			),
+			Links::parse_link( '[[Dune|the book]]' )
+		);
+		$this->assertNull( Links::parse_link( 'Dune' ) );
 	}
 
 	public function test_markdown_written_by_hand_becomes_blocks(): void {
@@ -196,6 +224,21 @@ HTML;
 
 		$this->assertSame( 'Authors/Jane Austen.md', Links::resolve( 'Books', '../Authors/Jane Austen.md' ) );
 		$this->assertNull( Links::resolve( '', '../outside.md' ) );
+	}
+
+	public function test_outer_files_are_read_first(): void {
+		$files = array(
+			'Vault/Projects/Ideas/Rocket.md' => 'Ideas',
+			'Books/Dune.md'                  => "---\ntitle: Dune\n---\n",
+			'Books.md'                       => "---\ntitle: Books\nproperties:\n  - {}\n---\n",
+			'Authors.md'                     => "---\ntitle: Authors\n---\n",
+			'Vault/Projects.md'              => 'Projects',
+		);
+
+		$this->assertSame(
+			array( 'Books.md', 'Authors.md', 'Books/Dune.md', 'Vault/Projects.md', 'Vault/Projects/Ideas/Rocket.md' ),
+			FolderSync::creation_order( $files )
+		);
 	}
 
 	public function test_file_names_are_safe_everywhere(): void {
