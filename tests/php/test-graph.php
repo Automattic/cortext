@@ -68,7 +68,6 @@ final class Test_Graph extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		remove_all_filters( 'cortext_experiments' );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -385,7 +384,7 @@ final class Test_Graph extends BaseTestCase {
 				),
 			)
 		);
-		$this->register_route( true );
+		$this->register_route();
 
 		$properties = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$row}/properties" ) )->get_data();
 
@@ -414,7 +413,7 @@ final class Test_Graph extends BaseTestCase {
 		$row        = $this->create_row( $collection, 'Write tests' );
 		$this->create_property( $collection, 'Notes', 'text', $row, 'Soon' );
 		$this->create_property( $collection, 'Owner', 'relation', $row, '' );
-		$this->register_route( true );
+		$this->register_route();
 
 		$response = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$row}/properties" ) );
 
@@ -423,7 +422,7 @@ final class Test_Graph extends BaseTestCase {
 
 	public function test_a_card_needs_a_readable_document(): void {
 		$private = $this->create_document( 'Private', 'private', get_current_user_id() );
-		$this->register_route( true );
+		$this->register_route();
 		wp_set_current_user( $this->create_user( 'author' ) );
 
 		$response = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$private}/properties" ) );
@@ -431,19 +430,11 @@ final class Test_Graph extends BaseTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
-	public function test_route_needs_the_experiment(): void {
-		$this->register_route( false );
-
-		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/graph' ) );
-
-		$this->assertSame( 404, $response->get_status() );
-	}
-
 	public function test_route_returns_the_graph(): void {
 		$a = $this->create_document( 'A' );
 		$b = $this->create_document( 'B' );
 		$this->link( GraphEdges::TYPE_MENTION, $a, $b );
-		$this->register_route( true );
+		$this->register_route();
 
 		$request = new WP_REST_Request( 'GET', '/cortext/v1/graph' );
 		$request->set_param( 'center', $a );
@@ -454,7 +445,7 @@ final class Test_Graph extends BaseTestCase {
 	}
 
 	public function test_route_refuses_people_without_workspace_access(): void {
-		$this->register_route( true );
+		$this->register_route();
 		wp_set_current_user( $this->create_user( 'subscriber' ) );
 
 		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/graph' ) );
@@ -463,7 +454,7 @@ final class Test_Graph extends BaseTestCase {
 	}
 
 	public function test_route_returns_404_for_an_unknown_center(): void {
-		$this->register_route( true );
+		$this->register_route();
 
 		$request = new WP_REST_Request( 'GET', '/cortext/v1/graph' );
 		$request->set_param( 'center', 99999 );
@@ -474,7 +465,7 @@ final class Test_Graph extends BaseTestCase {
 
 	public function test_route_hides_an_unreadable_center(): void {
 		$center = $this->create_document( 'Private', 'private', get_current_user_id() );
-		$this->register_route( true );
+		$this->register_route();
 		wp_set_current_user( $this->create_user( 'author' ) );
 
 		$request = new WP_REST_Request( 'GET', '/cortext/v1/graph' );
@@ -532,19 +523,7 @@ final class Test_Graph extends BaseTestCase {
 		};
 	}
 
-	private function register_route( bool $enabled ): void {
-		add_filter(
-			'cortext_experiments',
-			static fn( array $experiments ): array => array_merge(
-				$experiments,
-				array(
-					array(
-						'id'      => Graph::EXPERIMENT_ID,
-						'default' => $enabled,
-					),
-				)
-			)
-		);
+	private function register_route(): void {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new GraphController( $this->graph() ) )->register();
 		do_action( 'rest_api_init' );

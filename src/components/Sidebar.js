@@ -141,10 +141,7 @@ import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
 import MoveDocumentModal from './sidebar/MoveDocumentModal';
-import {
-	isExperimentEnabled,
-	isWordPressAffordancesEnabled,
-} from '../settings';
+import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
@@ -271,7 +268,6 @@ export default function Sidebar( {
 	const openTraits = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
 	}, [ navigate ] );
-	const hasGraph = isExperimentEnabled( 'graph' );
 	const isGraphActive =
 		routeUri === GRAPH_URI || routeUri?.startsWith( `${ GRAPH_URI }/` );
 	const openGraph = useCallback( () => {
@@ -916,19 +912,17 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
-						{ hasGraph ? (
-							<Button
-								className="cortext-sidebar__quick-action cortext-sidebar__quick-action--graph"
-								label={ __( 'Graph', 'cortext' ) }
-								isPressed={ isGraphActive }
-								onClick={ openGraph }
-							>
-								<Icon icon={ share } size={ 16 } />
-								{ ! collapsed && (
-									<span>{ __( 'Graph', 'cortext' ) }</span>
-								) }
-							</Button>
-						) : null }
+						<Button
+							className="cortext-sidebar__quick-action cortext-sidebar__quick-action--graph"
+							label={ __( 'Graph', 'cortext' ) }
+							isPressed={ isGraphActive }
+							onClick={ openGraph }
+						>
+							<Icon icon={ share } size={ 16 } />
+							{ ! collapsed && (
+								<span>{ __( 'Graph', 'cortext' ) }</span>
+							) }
+						</Button>
 					</div>
 					{ ! collapsed && (
 						<DocumentsProvider { ...documentsHandlers }>

@@ -45,7 +45,7 @@ The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and th
 - Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups and type changes.
 - Per-user state: `/favorites`, `/recents`, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
 - People: `/people`, for Person properties and mentions.
-- Graph: `/graph`, the links between documents for the Graph view, and `/graph/<id>/properties`, the few properties a document's card shows (behind the `graph` experiment).
+- Graph: `/graph`, the links between documents for the Graph view, and `/graph/<id>/properties`, the few properties a document's card shows.
 - Imports: `/notion/…` and `/imports`; see [importing from Notion](importing-from-notion.md).
 - Site settings: `/experiments`, and `/sample-content/seed` for the sample workspace.
 

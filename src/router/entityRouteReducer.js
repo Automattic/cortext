@@ -31,7 +31,7 @@ const STATIC_PANES = new Set( [
 ] );
 
 export function parseTarget( splat, options = {} ) {
-	const { publicWebAffordances = true, graph = true } = options;
+	const { publicWebAffordances = true } = options;
 	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
 	}
@@ -43,9 +43,6 @@ export function parseTarget( splat, options = {} ) {
 	}
 	// `graph/<id>` opens the graph on that document.
 	if ( splat === GRAPH_URI || splat.startsWith( `${ GRAPH_URI }/` ) ) {
-		if ( ! graph ) {
-			return { kind: 'empty', tail: '' };
-		}
 		const focusId = Number( parseSplatUri( splat ).tail ) || null;
 		return { kind: 'graph', tail: '', focusId };
 	}

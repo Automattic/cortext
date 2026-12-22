@@ -2,8 +2,6 @@ import { __ } from '@wordpress/i18n';
 import { lazy, Suspense, useState } from '@wordpress/element';
 import { PanelBody } from '@wordpress/components';
 
-import { isExperimentEnabled } from '../../settings';
-
 // The map pulls in a layout library, so it loads when the panel first opens.
 const LocalGraph = lazy( () =>
 	import( /* webpackChunkName: "graph" */ './LocalGraph' )
@@ -14,7 +12,7 @@ const LocalGraph = lazy( () =>
 export default function GraphPanel( { documentId } ) {
 	const [ isOpen, setIsOpen ] = useState( false );
 
-	if ( ! documentId || ! isExperimentEnabled( 'graph' ) ) {
+	if ( ! documentId ) {
 		return null;
 	}
 

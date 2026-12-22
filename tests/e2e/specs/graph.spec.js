@@ -13,14 +13,6 @@ const HUB_TITLE = `E2E Graph Hub ${ SUFFIX }`;
 const MENTIONED_TITLE = `E2E Graph Mentioned ${ SUFFIX }`;
 const SUBPAGE_TITLE = `E2E Graph Subpage ${ SUFFIX }`;
 
-async function setGraphExperiment( requestUtils, enabled ) {
-	await requestUtils.rest( {
-		method: 'PUT',
-		path: '/cortext/v1/experiments',
-		data: { enabled: { graph: enabled } },
-	} );
-}
-
 async function deleteIfCreated( requestUtils, id ) {
 	try {
 		await requestUtils.rest( {
@@ -45,14 +37,6 @@ function edgeKeys( graph ) {
 
 test.describe( 'Graph', () => {
 	const created = [];
-
-	test.beforeAll( async ( { requestUtils } ) => {
-		await setGraphExperiment( requestUtils, true );
-	} );
-
-	test.afterAll( async ( { requestUtils } ) => {
-		await setGraphExperiment( requestUtils, false );
-	} );
 
 	test.afterEach( async ( { requestUtils } ) => {
 		for ( const id of created.splice( 0 ).reverse() ) {
@@ -267,5 +251,34 @@ test.describe( 'Graph', () => {
 		).not.toBeEmpty();
 		await page.keyboard.press( 'Enter' );
 		await expect( page ).toHaveURL( /peek=/ );
+
+		// With the inspector's map open, dropping a relation asks for the
+		// links again.
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ task.id }`
+		);
+		// The map is a canvas, so check the links it was answered with.
+		const linksAnswered = ( count ) =>
+			page.waitForResponse(
+				async ( response ) =>
+					/cortext\/v1\/graph\?/.test(
+						decodeURIComponent( response.url() )
+					) && ( await response.json() ).edges.length === count
+			);
+		await Promise.all( [
+			linksAnswered( 1 ),
+			inspector
+				.getByRole( 'button', { name: 'Graph', exact: true } )
+				.click(),
+		] );
+		await page
+			.frameLocator( '[name="editor-canvas"]' )
+			.locator( '.cortext-relation-edit__toggle' )
+			.click();
+		await Promise.all( [
+			linksAnswered( 0 ),
+			page.getByRole( 'button', { name: 'Remove relation' } ).click(),
+		] );
 	} );
 } );

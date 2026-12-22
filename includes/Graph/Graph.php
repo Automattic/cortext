@@ -14,12 +14,9 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
-use Cortext\Runtime\Experiments;
 use WP_Post;
 
 final class Graph {
-
-	public const EXPERIMENT_ID = 'graph';
 
 	public const LIMIT     = 1000;
 	public const MAX_DEPTH = 2;
@@ -53,10 +50,6 @@ final class Graph {
 	 * @var array<int,bool>
 	 */
 	private array $visible_fields = array();
-
-	public static function is_enabled(): bool {
-		return ( new Experiments() )->is_enabled( self::EXPERIMENT_ID );
-	}
 
 	public function __construct( ?GraphEdges $edges = null, ?Documents $documents = null ) {
 		$this->edges     = $edges ?? new GraphEdges();

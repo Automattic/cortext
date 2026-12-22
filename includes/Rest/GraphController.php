@@ -36,10 +36,6 @@ final class GraphController {
 	}
 
 	public function register_routes(): void {
-		if ( ! Graph::is_enabled() ) {
-			return;
-		}
-
 		register_rest_route(
 			self::NAMESPACE,
 			'/graph',

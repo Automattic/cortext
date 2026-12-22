@@ -58,6 +58,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. The highlighted result shows a preview.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
+- **Graph.** Graph, in the sidebar, maps your documents and how they link: mentions, relations and subpages. Click one to peek at it. The Graph panel in a document's details shows only the documents around it.
 - **Appearance.** Open Appearance from Settings, or from the sun or moon at the bottom of the sidebar, to pick a look, light or dark, and the colors, interface and document style you like. Your choices follow you to any browser, and nobody else sees them.
 - **The tour.** A first visit starts with a short setup to pick a look, then a few tips as you go. Leave the setup for later or skip the tips, and run "Take the tour" from the command palette to see them again. An empty workspace offers three ways to start: demo content, a Notion import or a blank document.
 
