@@ -184,6 +184,15 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		);
 		$status_request = new WP_REST_Request( 'POST', '/cortext/v1/sync/media/status' );
 		$status_request->set_body_params( array( 'media' => array() ) );
+		$seed_request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt/seed' );
+		$seed_request->set_body_params(
+			array(
+				'uuid'                  => wp_generate_uuid4(),
+				'doc'                   => '{"document":"AQ==","updateId":0}',
+				'expected_doc_hash'     => str_repeat( '0', 64 ),
+				'expected_content_hash' => str_repeat( '0', 64 ),
+			)
+		);
 		$requests = array(
 			new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ),
 			$status_request,
@@ -193,6 +202,7 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/' . wp_generate_uuid4() . '/apply' ),
 			$ack_request,
 			$crdt_request,
+			$seed_request,
 		);
 		foreach ( $requests as $request ) {
 			$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
@@ -2010,6 +2020,73 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$surviving = array_values( array_filter( $created, static fn( string $id ): bool => null !== $store->get( $id ) ) );
 		$this->assertSame( array_slice( $created, 2 ), $surviving );
 		$this->assertNotContains( $created[0], $surviving );
+	}
+
+	public function test_seed_crdt_stores_the_state_without_touching_the_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$content = '<!-- wp:paragraph --><p>Shared</p><!-- /wp:paragraph -->';
+		$doc_id  = $this->create_document(
+			array(
+				'post_title'   => 'Seeded',
+				'post_content' => $content,
+			)
+		);
+		$uuid    = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$blob    = (string) wp_json_encode(
+			array(
+				'document' => 'AQIDBA==',
+				'updateId' => 0,
+			)
+		);
+		$rev     = 'a' . str_repeat( '0', 63 );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, $rev );
+		$seed = function ( string $expected_doc, string $expected_content ) use ( $uuid, $blob ): int {
+			$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt/seed' );
+			$request->set_body_params(
+				array(
+					'uuid'                  => $uuid,
+					'doc'                   => $blob,
+					'expected_doc_hash'     => hash( 'sha256', $expected_doc ),
+					'expected_content_hash' => hash( 'sha256', $expected_content ),
+				)
+			);
+			return rest_get_server()->dispatch( $request )->get_status();
+		};
+
+		// The content changed since the snapshot.
+		$this->assertSame( 409, $seed( '', 'Old content' ) );
+		$this->assertSame( '', get_post_meta( $doc_id, '_crdt_document', true ) );
+
+		$this->assertSame( 200, $seed( '', $content ) );
+		$this->assertSame( $blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( $content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $rev, get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+
+		// A state saved since the snapshot is never replaced.
+		$this->assertSame( 409, $seed( '', $content ) );
+	}
+
+	public function test_seed_crdt_refuses_content_that_cannot_merge(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$content = '<!-- wp:html --><p>Raw</p><!-- /wp:html -->';
+		$doc_id  = $this->create_document( array( 'post_content' => $content ) );
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt/seed' );
+		$request->set_body_params(
+			array(
+				'uuid'                  => (string) get_post_meta( $doc_id, Identity::META_KEY, true ),
+				'doc'                   => (string) wp_json_encode(
+					array(
+						'document' => 'AQIDBA==',
+						'updateId' => 0,
+					)
+				),
+				'expected_doc_hash'     => hash( 'sha256', '' ),
+				'expected_content_hash' => hash( 'sha256', $content ),
+			)
+		);
+
+		$this->assertSame( 409, rest_get_server()->dispatch( $request )->get_status() );
+		$this->assertSame( '', get_post_meta( $doc_id, '_crdt_document', true ) );
 	}
 
 	public function test_save_crdt_writes_merged_blob_by_uuid(): void {

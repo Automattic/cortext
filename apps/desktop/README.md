@@ -167,9 +167,13 @@ A sync captures both sites first, then applies each one to the other:
   restores travel by a sync ID, so local post IDs never cross between sites.
 - A media file is copied only when the other site lacks it or holds different
   bytes. Files over 25 MB are not copied.
-- When a document changed on one side only, that version wins. When it changed
-  on both, the version edited last stays in place and the other one is kept as
-  a private conflict copy.
+- When a document changed on one side only, that version wins. When its
+  content changed on both, the edits merge, the way two people editing at once
+  in the editor do. This works once both sites share the document's editing
+  history, which the first sync after the document lands sets up, and only for
+  blocks with no site-specific IDs (text, headings, lists, tables and the like).
+  Any other change on both sides keeps the version edited last in place and the
+  other one as a private conflict copy.
 - Formula values are recomputed on each site, so only the formula travels.
 - ID properties keep the number a row got where it was created. Rows created
   on both sites between two syncs can end up with the same number, and each

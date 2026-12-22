@@ -220,6 +220,34 @@ final class SyncController {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/sync/crdt/seed',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'seed_crdt' ),
+				'permission_callback' => array( $this, 'can_sync' ),
+				'args'                => array(
+					'uuid'                  => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'doc'                   => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'expected_doc_hash'     => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'expected_content_hash' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/sync/revisions/ack',
 			array(
 				'methods'             => 'POST',
@@ -682,6 +710,95 @@ final class SyncController {
 			}
 
 			if ( ! $this->commit_post_transaction( $post_id, $transaction ) ) {
+				return $this->abort_crdt_transaction( $post_id, $transaction, $this->crdt_store_error() );
+			}
+		} catch ( \Throwable $throwable ) {
+			unset( $throwable );
+			return $this->abort_crdt_transaction( $post_id, $transaction, $this->crdt_store_error() );
+		}
+
+		return new WP_REST_Response(
+			array(
+				'uuid'    => $uuid,
+				'post_id' => $post_id,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Gives a document the CRDT state the other site holds, so later edits on
+	 * both sites descend from one history and can merge.
+	 *
+	 * Only the persisted state changes: post content, revisions and live
+	 * editors are left alone. The other site's author, dates, terms and meta in
+	 * that state are harmless, because Gutenberg replaces every field that
+	 * differs from the stored post when it loads the state.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function seed_crdt( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$uuid                  = Identity::sanitize_uuid( (string) $request->get_param( 'uuid' ) );
+		$doc                   = (string) $request->get_param( 'doc' );
+		$expected_doc_hash     = strtolower( (string) $request->get_param( 'expected_doc_hash' ) );
+		$expected_content_hash = strtolower( (string) $request->get_param( 'expected_content_hash' ) );
+		if (
+			'' === $uuid ||
+			! SnapshotValidator::is_valid_crdt( $doc ) ||
+			! $this->is_valid_crdt_precondition( $expected_doc_hash, $expected_content_hash )
+		) {
+			return new WP_Error(
+				'cortext_sync_invalid_crdt',
+				__( 'The CRDT save request is incomplete or invalid.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$post_id = $this->post_id_for_uuid( $uuid );
+		if ( $post_id < 1 ) {
+			return new WP_Error(
+				'cortext_sync_crdt_not_found',
+				__( 'No local document matches that UUID.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return new WP_Error(
+				'cortext_sync_crdt_forbidden',
+				__( 'You cannot update that document.', 'cortext' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		$transaction = $this->begin_post_transaction( $post_id, $this->crdt_transaction_error() );
+		if ( $transaction instanceof WP_Error ) {
+			return $transaction;
+		}
+
+		try {
+			$state = $this->lock_crdt_state( $post_id );
+			if ( $state instanceof WP_Error ) {
+				return $this->abort_crdt_transaction( $post_id, $transaction, $state );
+			}
+			// An empty expected hash stands for a document without CRDT state.
+			$previous_doc = $state['docs'][0] ?? '';
+			if (
+				count( $state['docs'] ) > 1 ||
+				! hash_equals( $expected_doc_hash, hash( 'sha256', $previous_doc ) ) ||
+				! hash_equals( $expected_content_hash, hash( 'sha256', $state['content'] ) ) ||
+				! $this->is_portable_crdt_content( $state['content'] )
+			) {
+				return $this->abort_crdt_transaction( $post_id, $transaction, $this->crdt_changed_error() );
+			}
+
+			wp_cache_delete( $post_id, 'post_meta' );
+			$stored = update_post_meta( $post_id, '_crdt_document', wp_slash( $doc ) );
+			if (
+				( false === $stored && $this->meta_values( $post_id, '_crdt_document' ) !== array( $doc ) ) ||
+				! $this->crdt_state_matches( $post_id, $state['content'], $doc ) ||
+				! $this->commit_post_transaction( $post_id, $transaction )
+			) {
 				return $this->abort_crdt_transaction( $post_id, $transaction, $this->crdt_store_error() );
 			}
 		} catch ( \Throwable $throwable ) {

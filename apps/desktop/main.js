@@ -149,6 +149,19 @@ function serializeBlocksInRenderer( sender, blocks ) {
 	);
 }
 
+function normalizeContentInRenderer( sender, content ) {
+	const input = JSON.stringify( content );
+	return sender.executeJavaScript(
+		`(() => {
+			const blocks = globalThis.wp?.blocks;
+			if ( typeof blocks?.parse !== 'function' ) {
+				throw new Error( 'WordPress block parsing is unavailable.' );
+			}
+			return blocks.__unstableSerializeAndClean( blocks.parse( ${ input } ) );
+		})()`
+	);
+}
+
 const runSyncSingleFlight = createSingleFlight( async ( sender ) => {
 	if ( ! runtimeHandle ) {
 		throw new Error( 'Cortext runtime is not running.' );
@@ -170,6 +183,8 @@ const runSyncSingleFlight = createSingleFlight( async ( sender ) => {
 		},
 		serializeBlocks: ( blocks ) =>
 			serializeBlocksInRenderer( sender, blocks ),
+		normalizeContent: ( content ) =>
+			normalizeContentInRenderer( sender, content ),
 	} );
 } );
 

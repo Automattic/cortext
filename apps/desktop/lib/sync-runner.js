@@ -7,6 +7,7 @@ const {
 	mergeCrdtBlobs,
 	docFromBlob,
 	blobWithContent,
+	blobWithRecordFrom,
 } = require( './crdt-merge' );
 const { normalizeRemoteUrl } = require( './remote-url' );
 
@@ -306,6 +307,21 @@ async function saveCrdt(
 			uuid,
 			doc,
 			content,
+			expected_doc_hash: sha256( expectedDoc ),
+			expected_content_hash: sha256( expectedContent ),
+		},
+		timeoutMs: target.timeoutMs,
+	} );
+}
+
+async function seedCrdt( target, { uuid, doc, expectedDoc, expectedContent } ) {
+	return requestJson( target.baseUrl, '/cortext/v1/sync/crdt/seed', {
+		method: 'POST',
+		credentials: target.credentials,
+		headers: target.headers,
+		body: {
+			uuid,
+			doc,
 			expected_doc_hash: sha256( expectedDoc ),
 			expected_content_hash: sha256( expectedContent ),
 		},
@@ -822,13 +838,6 @@ function sharedTypeBindingsMatch( first, second ) {
 	return true;
 }
 
-function documentRootWithoutContent( record ) {
-	const root = record.toJSON();
-	delete root.blocks;
-	delete root.content;
-	return root;
-}
-
 function inspectCrdtBlob( blob, origins = [] ) {
 	try {
 		const siteLocations = normalizedSiteLocations( origins );
@@ -862,31 +871,17 @@ function inspectCrdtBlob( blob, origins = [] ) {
 			blocks: blockJson,
 			containerId,
 			typeBindings: typeBindingGraph( blocks ),
-			root: documentRootWithoutContent( record ),
 		};
 	} catch {
 		return null;
 	}
 }
 
-function sameWrappedCrdtDocument( firstBlob, secondBlob ) {
-	try {
-		const firstDocument = JSON.parse( firstBlob )?.document;
-		const secondDocument = JSON.parse( secondBlob )?.document;
-		return (
-			typeof firstDocument === 'string' &&
-			firstDocument === secondDocument
-		);
-	} catch {
-		return false;
-	}
-}
-
 // A safe merge must operate on the same integrated Y.Array. Merely sharing
 // some Yjs client clocks is insufficient because either peer may have replaced
-// `document.blocks` independently. Non-content record properties must also be
-// identical: the desktop only merges block content and cannot translate local
-// author, media, taxonomy, or meta IDs.
+// `document.blocks` independently. Other record fields (author, dates, terms,
+// meta) hold site-local IDs and may differ: each site saves the merged blocks
+// with its own values for them.
 function buildCrdtMerge( remoteBlob, localBlob, siteOrigins = [] ) {
 	if ( ! remoteBlob || ! localBlob ) {
 		return null;
@@ -898,8 +893,7 @@ function buildCrdtMerge( remoteBlob, localBlob, siteOrigins = [] ) {
 		! remote ||
 		! local ||
 		! isDeepStrictEqual( remote.containerId, local.containerId ) ||
-		! sharedTypeBindingsMatch( remote.typeBindings, local.typeBindings ) ||
-		! isDeepStrictEqual( remote.root, local.root )
+		! sharedTypeBindingsMatch( remote.typeBindings, local.typeBindings )
 	) {
 		return null;
 	}
@@ -914,11 +908,7 @@ function buildCrdtMerge( remoteBlob, localBlob, siteOrigins = [] ) {
 				merged.typeBindings,
 				remote.typeBindings
 			) ||
-			! sharedTypeBindingsMatch(
-				merged.typeBindings,
-				local.typeBindings
-			) ||
-			! isDeepStrictEqual( merged.root, remote.root )
+			! sharedTypeBindingsMatch( merged.typeBindings, local.typeBindings )
 		) {
 			return null;
 		}
@@ -949,13 +939,9 @@ function mergeableCrdtUuids( remotePayload, localPayload, siteOrigins = [] ) {
 			if ( ! localDocument ) {
 				return false;
 			}
-			if (
-				remoteDocument.content === localDocument.content &&
-				sameWrappedCrdtDocument(
-					remoteDocument.crdt,
-					localDocument.crdt
-				)
-			) {
+			// Equal content leaves nothing to merge. The states may still differ
+			// in site-local fields, which never travel.
+			if ( remoteDocument.content === localDocument.content ) {
 				return false;
 			}
 			return Boolean(
@@ -1035,6 +1021,20 @@ async function serializeCrdtBlocks( options, blocks ) {
 	return content;
 }
 
+// Whether a CRDT state's blocks are the document's content. Content written by
+// PHP (header blocks, imports) has the same blocks without the editor's line
+// breaks, so content is compared after the editor normalizes it too.
+async function blocksMatchContent( options, blocks, content ) {
+	const serialized = await serializeCrdtBlocks( options, blocks );
+	if ( serialized === content ) {
+		return true;
+	}
+	if ( typeof options.normalizeContent !== 'function' ) {
+		return false;
+	}
+	return serialized === ( await options.normalizeContent( content ) );
+}
+
 // The post content and persisted CRDT can drift after an out-of-band edit. A
 // stale blob is never allowed to replace the canonical content captured in the
 // snapshot.
@@ -1055,14 +1055,11 @@ async function currentCrdtUuids(
 			continue;
 		}
 
-		const [ remoteContent, localContent ] = await Promise.all( [
-			serializeCrdtBlocks( options, remoteCrdt.blocks ),
-			serializeCrdtBlocks( options, localCrdt.blocks ),
+		const [ remoteCurrent, localCurrent ] = await Promise.all( [
+			blocksMatchContent( options, remoteCrdt.blocks, remote.content ),
+			blocksMatchContent( options, localCrdt.blocks, local.content ),
 		] );
-		if (
-			remoteContent === remote.content &&
-			localContent === local.content
-		) {
+		if ( remoteCurrent && localCurrent ) {
 			current.push( uuid );
 		}
 	}
@@ -1191,6 +1188,121 @@ function planCrdtMerges( {
 	return plans;
 }
 
+// Gives both sites one CRDT history per document, so the next edits on both
+// sides merge instead of becoming conflict copies. A site gets the other's
+// state when it has none, or when both states were started independently and
+// the content already matches. Then both sites pick the history a Yjs merge of
+// the two would keep. Gutenberg replaces the other site's
+// author, dates, terms and meta with the stored post's when it loads the
+// state, and an independent state keeps the receiving site's own values here.
+function planCrdtSeeds( {
+	remotePayload,
+	localPayload,
+	skipUuids = new Set(),
+	siteOrigins = [],
+} ) {
+	const documents = ( payload ) =>
+		new Map(
+			( payload?.entities?.documents || [] )
+				.filter( ( document ) => document?.uuid )
+				.map( ( document ) => [ document.uuid, document ] )
+		);
+	const sites = {
+		remote: documents( remotePayload ),
+		local: documents( localPayload ),
+	};
+	const seeds = [];
+	const uuids = new Set( [ ...sites.remote.keys(), ...sites.local.keys() ] );
+	for ( const uuid of uuids ) {
+		if ( skipUuids.has( uuid ) ) {
+			continue;
+		}
+		const remote = sites.remote.get( uuid );
+		const local = sites.local.get( uuid );
+		if ( remote?.crdt && remote.crdt === local?.crdt ) {
+			continue;
+		}
+		const remoteState = remote?.crdt
+			? inspectCrdtBlob( remote.crdt, siteOrigins )
+			: null;
+		const localState = local?.crdt
+			? inspectCrdtBlob( local.crdt, siteOrigins )
+			: null;
+
+		// New on one site: the other site's copy arrives with this content.
+		if ( remoteState && ! local ) {
+			seeds.push( {
+				uuid,
+				target: 'local',
+				doc: remote.crdt,
+				expectedDoc: '',
+				expectedContent: remote.content,
+				sourceBlocks: remoteState.blocks,
+			} );
+			continue;
+		}
+		if ( localState && ! remote ) {
+			seeds.push( {
+				uuid,
+				target: 'remote',
+				doc: local.crdt,
+				expectedDoc: '',
+				expectedContent: local.content,
+				sourceBlocks: localState.blocks,
+			} );
+			continue;
+		}
+		if ( ! remote || ! local || remote.content !== local.content ) {
+			continue;
+		}
+
+		let source = null;
+		if ( remoteState && ! local.crdt ) {
+			source = 'remote';
+		} else if ( localState && ! remote.crdt ) {
+			source = 'local';
+		} else if (
+			remoteState &&
+			localState &&
+			! isDeepStrictEqual(
+				remoteState.containerId,
+				localState.containerId
+			)
+		) {
+			// Keep the history a merge of both states keeps, so updates of the
+			// other one still stored in a collaboration room can't undo the seed.
+			const winner = inspectCrdtBlob(
+				mergeCrdtBlobs( [ remote.crdt, local.crdt ] ),
+				siteOrigins
+			);
+			if ( ! winner ) {
+				continue;
+			}
+			source = isDeepStrictEqual(
+				winner.containerId,
+				remoteState.containerId
+			)
+				? 'remote'
+				: 'local';
+		}
+		if ( ! source ) {
+			continue;
+		}
+		const from = source === 'remote' ? remote : local;
+		const to = source === 'remote' ? local : remote;
+		seeds.push( {
+			uuid,
+			target: source === 'remote' ? 'local' : 'remote',
+			doc: to.crdt ? blobWithRecordFrom( from.crdt, to.crdt ) : from.crdt,
+			expectedDoc: to.crdt || '',
+			expectedContent: to.content,
+			sourceBlocks: ( source === 'remote' ? remoteState : localState )
+				.blocks,
+		} );
+	}
+	return seeds;
+}
+
 async function runManualSync( options = {} ) {
 	const remoteUrl = String( options.remoteUrl || '' ).trim();
 	if ( ! remoteUrl ) {
@@ -1267,12 +1379,23 @@ async function runManualSync( options = {} ) {
 		siteOrigins,
 	} ) ) {
 		const content = await serializeCrdtBlocks( options, blocks );
+		const remoteDocument = documentByUuid( remoteSnapshot.payload, uuid );
+		const localDocument = documentByUuid( localSnapshot.payload, uuid );
+		// Each site keeps its own author, dates, terms and meta next to the
+		// merged blocks, so live editors never receive the other site's IDs.
 		preparedMerges.push( {
 			uuid,
-			doc: blobWithContent( doc, content ),
+			remoteDoc: blobWithContent(
+				blobWithRecordFrom( doc, remoteDocument.crdt ),
+				content
+			),
+			localDoc: blobWithContent(
+				blobWithRecordFrom( doc, localDocument.crdt ),
+				content
+			),
 			content,
-			remoteDocument: documentByUuid( remoteSnapshot.payload, uuid ),
-			localDocument: documentByUuid( localSnapshot.payload, uuid ),
+			remoteDocument,
+			localDocument,
 		} );
 	}
 
@@ -1328,7 +1451,8 @@ async function runManualSync( options = {} ) {
 	if ( canMergeCrdt ) {
 		for ( const {
 			uuid,
-			doc,
+			remoteDoc,
+			localDoc,
 			content,
 			remoteDocument,
 			localDocument,
@@ -1337,7 +1461,7 @@ async function runManualSync( options = {} ) {
 				await saveCrdt(
 					remote,
 					uuid,
-					doc,
+					remoteDoc,
 					content,
 					remoteDocument.crdt,
 					remoteDocument.content
@@ -1345,7 +1469,7 @@ async function runManualSync( options = {} ) {
 				await saveCrdt(
 					local,
 					uuid,
-					doc,
+					localDoc,
 					content,
 					localDocument.crdt,
 					localDocument.content
@@ -1357,6 +1481,36 @@ async function runManualSync( options = {} ) {
 					label: documentLabel( remoteDocument, localDocument, uuid ),
 					error,
 				} );
+			}
+		}
+	}
+	let crdtSeeds = 0;
+	if ( canMergeCrdt ) {
+		const targets = { local, remote };
+		for ( const seed of planCrdtSeeds( {
+			remotePayload: remoteSnapshot.payload,
+			localPayload: localSnapshot.payload,
+			skipUuids: new Set( [ ...crdtMergedUuids, ...blockedUuids ] ),
+			siteOrigins,
+		} ) ) {
+			try {
+				// A state whose blocks no longer match its content would
+				// become stale history on both sites, so it waits until the
+				// editor repairs it.
+				if (
+					! ( await blocksMatchContent(
+						options,
+						seed.sourceBlocks,
+						seed.expectedContent
+					) )
+				) {
+					continue;
+				}
+				await seedCrdt( targets[ seed.target ], seed );
+				crdtSeeds += 1;
+			} catch {
+				// A seed only prepares a later merge. The document stays
+				// correct without it, and the next sync tries again.
 			}
 		}
 	}
@@ -1403,6 +1557,7 @@ async function runManualSync( options = {} ) {
 		remote_apply: remoteApply,
 		crdt_merges: crdtMerges,
 		crdt_merged_uuids: crdtMergedUuids,
+		crdt_seeds: crdtSeeds,
 		local_revision_ack: localRevisionAck,
 		remote_revision_ack: remoteRevisionAck,
 	};
@@ -1412,6 +1567,7 @@ module.exports = {
 	runManualSync,
 	acknowledgeRevisions,
 	planCrdtMerges,
+	planCrdtSeeds,
 	mergeableCrdtUuids,
 	contentOnlyCrdtUuids,
 	manifestSupportsCrdt,

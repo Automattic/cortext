@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 
-import { Y, docFromBlob } from '../lib/crdt-merge.js';
+import { Y, blobWithRecordFrom, docFromBlob } from '../lib/crdt-merge.js';
 import {
 	runManualSync,
 	acknowledgeRevisions,
 	planCrdtMerges,
+	planCrdtSeeds,
 	mergeableCrdtUuids,
 	contentOnlyCrdtUuids,
 	manifestSupportsCrdt,
@@ -533,6 +534,92 @@ test( 'runManualSync keeps syncing when one media file fails to copy', async () 
 		calls.filter( ( url ) => url.endsWith( '/apply' ) ).length,
 		2
 	);
+} );
+
+test( 'runManualSync seeds the CRDT state of a document new to one site', async () => {
+	const blob = serializeDoc( baseDocWithBlock() );
+	const calls = [];
+	const original = globalThis.fetch;
+	globalThis.fetch = async ( url, options = {} ) => {
+		calls.push( { url, options } );
+		const site = url.startsWith( 'http://127.0.0.1' ) ? 'local' : 'remote';
+		if ( url.endsWith( '/sync/manifest' ) ) {
+			return jsonResponse( {
+				capabilities: [ 'snapshots', 'revision-ack', 'crdt-cas' ],
+			} );
+		}
+		if ( url.endsWith( '/sync/snapshots/capture' ) ) {
+			return jsonResponse( { snapshot_id: site } );
+		}
+		if ( url.endsWith( '/sync/snapshots' ) ) {
+			return jsonResponse( { snapshot_id: 'stored' } );
+		}
+		if ( url.endsWith( '/apply' ) ) {
+			return jsonResponse( { result: {} } );
+		}
+		if ( url.endsWith( '/sync/crdt/seed' ) ) {
+			return jsonResponse( { uuid: 'u1', post_id: 5 } );
+		}
+		if ( url.endsWith( '/sync/revisions/ack' ) ) {
+			return jsonResponse( { acknowledged: [], stale: [], errors: [] } );
+		}
+		return jsonResponse( {
+			payload: {
+				entities: {
+					fields: [],
+					documents:
+						site === 'remote'
+							? [
+									{
+										uuid: 'u1',
+										content: '<p>A</p>',
+										crdt: blob,
+									},
+							  ]
+							: [],
+				},
+			},
+		} );
+	};
+
+	const sync = ( serialized ) =>
+		runManualSync( {
+			localUrl: 'http://127.0.0.1:9402',
+			remoteUrl: 'https://cloud.example',
+			remoteCredentials: {
+				username: 'editor',
+				applicationPassword: 'secret',
+			},
+			serializeBlocks: async () => serialized,
+			// Content PHP wrote has the same blocks without line breaks.
+			normalizeContent: async ( content ) =>
+				content === '<p>A</p>' ? '<p>\nA\n</p>' : content,
+		} );
+	let result;
+	let stale;
+	try {
+		// The state's blocks no longer match the content: no seed.
+		stale = await sync( '<p>Older</p>' );
+		assert.equal(
+			calls.filter( ( { url } ) => url.endsWith( '/sync/crdt/seed' ) )
+				.length,
+			0
+		);
+		result = await sync( '<p>\nA\n</p>' );
+	} finally {
+		globalThis.fetch = original;
+	}
+	assert.equal( stale.crdt_seeds, 0 );
+
+	const seed = calls.find( ( { url } ) => url.endsWith( '/sync/crdt/seed' ) );
+	assert.ok( seed.url.startsWith( 'http://127.0.0.1:9402' ) );
+	assert.deepEqual( JSON.parse( seed.options.body ), {
+		uuid: 'u1',
+		doc: blob,
+		expected_doc_hash: sha256( '' ),
+		expected_content_hash: sha256( '<p>A</p>' ),
+	} );
+	assert.equal( result.crdt_seeds, 1 );
 } );
 
 test( 'runManualSync acknowledges a newly propagated revision after both applies', async () => {
@@ -1425,15 +1512,171 @@ test( 'planCrdtMerges keeps public external links and document fragments portabl
 	);
 } );
 
-test( 'planCrdtMerges rejects differences outside blocks and content', () => {
-	const base = baseDocWithBlock();
-	base.getMap( 'document' ).set( 'status', 'draft' );
-	const baseUpdate = Y.encodeStateAsUpdateV2( base );
+test( 'planCrdtMerges merges blocks even when site-local fields differ', () => {
+	const baseUpdate = Y.encodeStateAsUpdateV2( baseDocWithBlock() );
 	const remote = branchWithBlock( baseUpdate, 'core/paragraph' );
 	const local = branchWithBlock( baseUpdate, 'core/heading' );
-	remote.getMap( 'document' ).set( 'status', 'publish' );
+	// Each site stores its own author ID and term IDs.
+	remote.getMap( 'document' ).set( 'author', 7 );
+	local.getMap( 'document' ).set( 'author', 1 );
 
-	assert.deepEqual( planForDocs( remote, local ), [] );
+	const plans = planForDocs( remote, local );
+
+	assert.equal( plans.length, 1 );
+	assert.deepEqual( plans[ 0 ].blocks.map( ( block ) => block.name ).sort(), [
+		'core/heading',
+		'core/paragraph',
+	] );
+} );
+
+test( "blobWithRecordFrom keeps merged blocks with one site's own fields", () => {
+	const baseUpdate = Y.encodeStateAsUpdateV2( baseDocWithBlock() );
+	const remote = branchWithBlock( baseUpdate, 'core/paragraph' );
+	const local = branchWithBlock( baseUpdate, 'core/heading' );
+	remote.getMap( 'document' ).set( 'author', 7 );
+	remote.getMap( 'document' ).get( 'meta' ).set( 'field-12', 'Remote value' );
+	local.getMap( 'document' ).set( 'author', 1 );
+	local.getMap( 'document' ).get( 'meta' ).set( 'field-30', 'Local value' );
+	const [ plan ] = planForDocs( remote, local );
+
+	const forLocal = docFromBlob(
+		blobWithRecordFrom( plan.doc, serializeDoc( local ) )
+	).getMap( 'document' );
+
+	assert.equal( forLocal.get( 'author' ), 1 );
+	assert.deepEqual( forLocal.get( 'meta' ).toJSON(), {
+		'field-30': 'Local value',
+	} );
+	assert.deepEqual(
+		forLocal
+			.get( 'blocks' )
+			.toJSON()
+			.map( ( block ) => block.name )
+			.sort(),
+		[ 'core/heading', 'core/paragraph' ]
+	);
+} );
+
+function seedPayload( documents ) {
+	return { entities: { documents } };
+}
+
+test( 'planCrdtSeeds gives a new document the state it was created with', () => {
+	const blob = serializeDoc( baseDocWithBlock() );
+	const seeds = planCrdtSeeds( {
+		remotePayload: seedPayload( [
+			{ uuid: 'u1', content: '<p>A</p>', crdt: blob },
+		] ),
+		localPayload: seedPayload( [] ),
+	} );
+
+	assert.deepEqual( seeds, [
+		{
+			uuid: 'u1',
+			target: 'local',
+			doc: blob,
+			expectedDoc: '',
+			expectedContent: '<p>A</p>',
+			sourceBlocks: [],
+		},
+	] );
+} );
+
+test( 'planCrdtSeeds fills in a missing state when the content matches', () => {
+	const blob = serializeDoc( baseDocWithBlock() );
+	const seeds = planCrdtSeeds( {
+		remotePayload: seedPayload( [ { uuid: 'u1', content: 'same' } ] ),
+		localPayload: seedPayload( [
+			{ uuid: 'u1', content: 'same', crdt: blob },
+		] ),
+	} );
+
+	assert.equal( seeds.length, 1 );
+	assert.equal( seeds[ 0 ].target, 'remote' );
+	assert.equal( seeds[ 0 ].expectedDoc, '' );
+} );
+
+test( 'planCrdtSeeds picks the same history for two independent states', () => {
+	const remoteDoc = baseDocWithBlock();
+	const localDoc = baseDocWithBlock();
+	remoteDoc.getMap( 'document' ).set( 'author', 7 );
+	const remote = {
+		uuid: 'u1',
+		content: 'same',
+		crdt: serializeDoc( remoteDoc ),
+	};
+	const local = {
+		uuid: 'u1',
+		content: 'same',
+		crdt: serializeDoc( localDoc ),
+	};
+
+	const forward = planCrdtSeeds( {
+		remotePayload: seedPayload( [ remote ] ),
+		localPayload: seedPayload( [ local ] ),
+	} );
+	// The other site runs the same plan with the roles swapped.
+	const backward = planCrdtSeeds( {
+		remotePayload: seedPayload( [ local ] ),
+		localPayload: seedPayload( [ remote ] ),
+	} );
+
+	assert.equal( forward.length, 1 );
+	assert.equal( backward.length, 1 );
+	assert.notEqual( forward[ 0 ].target, backward[ 0 ].target );
+	// The kept history is the one Yjs keeps when both states meet, so a
+	// collaboration room replaying the other one can't undo the seed.
+	const merged = docFromBlob(
+		JSON.stringify( {
+			document: Buffer.from(
+				Y.mergeUpdatesV2( [
+					Y.encodeStateAsUpdateV2( remoteDoc ),
+					Y.encodeStateAsUpdateV2( localDoc ),
+				] )
+			).toString( 'base64' ),
+			updateId: 0,
+		} )
+	);
+	const kept = merged.getMap( 'document' ).get( 'blocks' );
+	const seededBlocks = docFromBlob( forward[ 0 ].doc )
+		.getMap( 'document' )
+		.get( 'blocks' );
+	assert.deepEqual( seededBlocks._item.id, kept._item.id );
+	const seeded = docFromBlob( forward[ 0 ].doc ).getMap( 'document' );
+	const target = forward[ 0 ].target === 'local' ? localDoc : remoteDoc;
+	// The receiving site keeps its own author.
+	assert.equal(
+		seeded.get( 'author' ),
+		target.getMap( 'document' ).get( 'author' )
+	);
+	assert.equal(
+		forward[ 0 ].expectedDoc,
+		( forward[ 0 ].target === 'local' ? local : remote ).crdt
+	);
+} );
+
+test( 'planCrdtSeeds leaves shared, diverging and merged documents alone', () => {
+	const baseUpdate = Y.encodeStateAsUpdateV2( baseDocWithBlock() );
+	const shared = serializeDoc(
+		branchWithBlock( baseUpdate, 'core/paragraph' )
+	);
+	const other = serializeDoc( baseDocWithBlock() );
+
+	const seeds = planCrdtSeeds( {
+		remotePayload: seedPayload( [
+			{ uuid: 'shared', content: 'same', crdt: shared },
+			{ uuid: 'diverged', content: 'remote', crdt: other },
+			{ uuid: 'merged', content: 'same' },
+		] ),
+		localPayload: seedPayload( [
+			{ uuid: 'shared', content: 'same', crdt: shared },
+			{ uuid: 'diverged', content: 'local' },
+			{ uuid: 'merged', content: 'same', crdt: other },
+		] ),
+		skipUuids: new Set( [ 'merged' ] ),
+	} );
+
+	assert.deepEqual( seeds, [] );
 } );
 
 test( 'planCrdtMerges accepts only version 1 documents with known roots', () => {
@@ -2423,21 +2666,65 @@ test( 'mergeableCrdtUuids returns only portable shared-base documents', () => {
 			{
 				entities: {
 					documents: [
-						{ uuid: 'safe', crdt: serializeDoc( remoteSafe ) },
-						{ uuid: 'unsafe', crdt: serializeDoc( remoteUnsafe ) },
+						{
+							uuid: 'safe',
+							content: 'remote',
+							crdt: serializeDoc( remoteSafe ),
+						},
+						{
+							uuid: 'unsafe',
+							content: 'remote',
+							crdt: serializeDoc( remoteUnsafe ),
+						},
 					],
 				},
 			},
 			{
 				entities: {
 					documents: [
-						{ uuid: 'safe', crdt: serializeDoc( localSafe ) },
-						{ uuid: 'unsafe', crdt: serializeDoc( localUnsafe ) },
+						{
+							uuid: 'safe',
+							content: 'local',
+							crdt: serializeDoc( localSafe ),
+						},
+						{
+							uuid: 'unsafe',
+							content: 'local',
+							crdt: serializeDoc( localUnsafe ),
+						},
 					],
 				},
 			}
 		),
 		[ 'safe' ]
+	);
+} );
+
+test( 'mergeableCrdtUuids skips documents whose content already matches', () => {
+	const shared = Y.encodeStateAsUpdateV2(
+		branchWithBlock(
+			Y.encodeStateAsUpdateV2( baseDocWithBlock() ),
+			'core/paragraph'
+		)
+	);
+	const remote = new Y.Doc();
+	const local = new Y.Doc();
+	Y.applyUpdateV2( remote, shared );
+	Y.applyUpdateV2( local, shared );
+	// Each site's editor wrote its own author into the shared history.
+	remote.getMap( 'document' ).set( 'author', 7 );
+	local.getMap( 'document' ).set( 'author', 1 );
+
+	assert.deepEqual(
+		mergeableCrdtUuids(
+			seedPayload( [
+				{ uuid: 'u1', content: 'same', crdt: serializeDoc( remote ) },
+			] ),
+			seedPayload( [
+				{ uuid: 'u1', content: 'same', crdt: serializeDoc( local ) },
+			] )
+		),
+		[]
 	);
 } );
 

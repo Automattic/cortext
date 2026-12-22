@@ -82,6 +82,64 @@ function blobWithContent( blob, content ) {
 	return encodeUpdate( Y.encodeStateAsUpdateV2( doc ) );
 }
 
+// Copies a value out of one Y.Doc as a fresh value for another.
+function cloneYValue( value ) {
+	if ( value instanceof Y.Text ) {
+		return new Y.Text( value.toString() );
+	}
+	if ( value instanceof Y.Map ) {
+		const map = new Y.Map();
+		for ( const [ key, entry ] of value.entries() ) {
+			map.set( key, cloneYValue( entry ) );
+		}
+		return map;
+	}
+	if ( value instanceof Y.Array ) {
+		const array = new Y.Array();
+		array.insert( 0, value.toArray().map( cloneYValue ) );
+		return array;
+	}
+	return value;
+}
+
+function plainValue( value ) {
+	return value instanceof Y.AbstractType ? value.toJSON() : value;
+}
+
+// Keeps the blocks and content of `blob` and takes every other record field
+// (author, dates, terms, meta, title) from `siteBlob`. Those fields hold
+// site-local IDs. Live editors apply whatever a published state carries, so
+// each site must receive its own values next to the merged blocks.
+function blobWithRecordFrom( blob, siteBlob ) {
+	const doc = docFromBlob( blob );
+	const record = doc.getMap( 'document' );
+	const siteRecord = docFromBlob( siteBlob ).getMap( 'document' );
+	const keys = new Set( [ ...record.keys(), ...siteRecord.keys() ] );
+	keys.delete( 'blocks' );
+	keys.delete( 'content' );
+
+	let changed = false;
+	doc.transact( () => {
+		for ( const key of keys ) {
+			const siteValue = siteRecord.get( key );
+			if (
+				JSON.stringify( plainValue( record.get( key ) ) ) ===
+				JSON.stringify( plainValue( siteValue ) )
+			) {
+				continue;
+			}
+			changed = true;
+			if ( siteValue === undefined ) {
+				record.delete( key );
+			} else {
+				record.set( key, cloneYValue( siteValue ) );
+			}
+		}
+	} );
+
+	return changed ? encodeUpdate( Y.encodeStateAsUpdateV2( doc ) ) : blob;
+}
+
 // Re-export our single Yjs instance so callers never import a second copy
 // (yjs/yjs#438: two instances break constructor checks).
 module.exports = {
@@ -89,6 +147,7 @@ module.exports = {
 	mergeCrdtBlobs,
 	docFromBlob,
 	blobWithContent,
+	blobWithRecordFrom,
 	decodeBlob,
 	encodeUpdate,
 };
