@@ -24,7 +24,6 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
-	useRef,
 	useState,
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
@@ -61,13 +60,15 @@ import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import useHoldUntil from '../hooks/useHoldUntil';
+import useInspectorScope, {
+	getInspectorScope,
+} from '../hooks/useInspectorScope';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import { RevisionHistoryList } from './RevisionHistoryList';
 import {
 	BLOCK_INSPECTOR,
 	DOCUMENT_INSPECTOR,
-	INSPECTOR_SCOPE,
 	REVISION_HISTORY_PANEL,
 	isInspectorArea,
 } from './editorPanelConstants';
@@ -99,14 +100,13 @@ const { Tabs } = unlock( componentsPrivateApis );
 export {
 	BLOCK_INSPECTOR,
 	DOCUMENT_INSPECTOR,
-	INSPECTOR_SCOPE,
 	isInspectorArea,
 } from './editorPanelConstants';
 
 export function getActiveInspectorArea( select ) {
 	try {
 		return select( interfaceStore ).getActiveComplementaryArea(
-			INSPECTOR_SCOPE
+			getInspectorScope( select )
 		);
 	} catch {
 		return null;
@@ -114,41 +114,8 @@ export function getActiveInspectorArea( select ) {
 }
 
 export function InspectorSidebarSlot( props ) {
-	return <ComplementaryArea.Slot scope={ INSPECTOR_SCOPE } { ...props } />;
-}
-
-function useRestoreDefaultInspectorAfterSmallMount( {
-	activeArea,
-	identifier,
-	isActiveByDefault,
-	isSmall,
-} ) {
-	const shouldOpenWhenNotSmall = useRef( false );
-	const { enableComplementaryArea } = useDispatch( interfaceStore );
-
-	useEffect( () => {
-		if ( isSmall && activeArea === undefined && isActiveByDefault ) {
-			shouldOpenWhenNotSmall.current = true;
-			return;
-		}
-
-		if (
-			shouldOpenWhenNotSmall.current &&
-			! isSmall &&
-			( activeArea === undefined || activeArea === null )
-		) {
-			shouldOpenWhenNotSmall.current = false;
-			enableComplementaryArea( INSPECTOR_SCOPE, identifier );
-		} else if ( shouldOpenWhenNotSmall.current && activeArea ) {
-			shouldOpenWhenNotSmall.current = false;
-		}
-	}, [
-		activeArea,
-		enableComplementaryArea,
-		identifier,
-		isActiveByDefault,
-		isSmall,
-	] );
+	const scope = useInspectorScope();
+	return <ComplementaryArea.Slot scope={ scope } { ...props } />;
 }
 
 function InspectorTabsHeader( { tabs } ) {
@@ -170,7 +137,7 @@ function InspectorTabsHeader( { tabs } ) {
 	);
 }
 
-export function InspectorComplementaryArea( {
+function InspectorComplementaryArea( {
 	children,
 	className,
 	closeLabel = __( 'Close document details', 'cortext' ),
@@ -180,23 +147,13 @@ export function InspectorComplementaryArea( {
 	title,
 } ) {
 	const tabsContextValue = useContext( Tabs.Context );
-	const { activeArea, isSmall } = useSelect(
-		( select ) => ( {
-			activeArea: getActiveInspectorArea( select ),
-			isSmall: select( 'core/viewport' ).isViewportMatch( '< medium' ),
-		} ),
-		[]
-	);
-	useRestoreDefaultInspectorAfterSmallMount( {
-		activeArea,
-		identifier,
-		isActiveByDefault,
-		isSmall,
-	} );
+	const scope = useInspectorScope();
 
 	return (
 		<ComplementaryArea
-			scope={ INSPECTOR_SCOPE }
+			// It remembers whether to reopen after a resize; each scope starts afresh.
+			key={ scope }
+			scope={ scope }
 			identifier={ identifier }
 			title={ title }
 			closeLabel={ closeLabel }
@@ -960,31 +917,32 @@ export default function DocumentInspectorSidebar( {
 	) {
 		selectedTabId = activeArea;
 	}
+	const scope = useInspectorScope();
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+			enableComplementaryArea( scope, DOCUMENT_INSPECTOR );
 		}
-	}, [ activeArea, enableComplementaryArea, showBlockTab ] );
+	}, [ activeArea, enableComplementaryArea, scope, showBlockTab ] );
 	// An open revision is read in History, where each version lists what it
 	// changed, so the document panels make way for it.
 	const isDocumentAreaHidden =
 		isRevisionsMode && hasHistory && activeArea === DOCUMENT_INSPECTOR;
 	useEffect( () => {
 		if ( isDocumentAreaHidden ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, REVISION_HISTORY_PANEL );
+			enableComplementaryArea( scope, REVISION_HISTORY_PANEL );
 		}
-	}, [ enableComplementaryArea, isDocumentAreaHidden ] );
+	}, [ enableComplementaryArea, isDocumentAreaHidden, scope ] );
 	const selectTab = useCallback(
 		( nextTabId ) => {
 			if (
 				isInspectorArea( nextTabId ) ||
 				nextTabId === REVISION_HISTORY_PANEL
 			) {
-				enableComplementaryArea( INSPECTOR_SCOPE, nextTabId );
+				enableComplementaryArea( scope, nextTabId );
 			}
 		},
-		[ enableComplementaryArea ]
+		[ enableComplementaryArea, scope ]
 	);
 
 	// History is a sidebar of its own, with just its list.

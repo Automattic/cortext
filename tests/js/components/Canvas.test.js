@@ -147,7 +147,6 @@ jest.mock( '../../../src/components/DocumentInspectorSidebar', () => ( {
 	__esModule: true,
 	default: jest.fn( () => null ),
 	DOCUMENT_INSPECTOR: 'cortext/document-inspector',
-	INSPECTOR_SCOPE: 'cortext',
 	InspectorSidebarSlot: () => null,
 	getActiveInspectorArea: jest.fn(),
 	isInspectorArea: jest.fn(),

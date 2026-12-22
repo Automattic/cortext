@@ -44,6 +44,7 @@ import { useEditorsLocked } from './ActiveEditorContext';
 import useAutosave from '../hooks/useAutosave';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import useInspectorExpected from '../hooks/useInspectorExpected';
+import useInspectorScope from '../hooks/useInspectorScope';
 import useMediaQuery from '../hooks/useMediaQuery';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
@@ -79,7 +80,6 @@ import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
 import DocumentInspectorSidebar, {
-	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
 	DOCUMENT_INSPECTOR,
 	getActiveInspectorArea,
@@ -194,6 +194,7 @@ function DocumentActions( {
 } ) {
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
+	const inspectorScope = useInspectorScope();
 	const activeArea = useSelect(
 		( select ) => getActiveInspectorArea( select ),
 		[]
@@ -204,9 +205,9 @@ function DocumentActions( {
 		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
 	useEffect( () => {
 		if ( isHistoryLeftOpen ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+			enableComplementaryArea( inspectorScope, DOCUMENT_INSPECTOR );
 		}
-	}, [ enableComplementaryArea, isHistoryLeftOpen ] );
+	}, [ enableComplementaryArea, inspectorScope, isHistoryLeftOpen ] );
 
 	// Canvas stays mounted across route changes (preservePaint keeps the
 	// editor iframe warm). Suppress the Fill when this page isn't the active
@@ -298,9 +299,9 @@ function DocumentActions( {
 						isPressed={ isHistoryOpen }
 						onClick={ () =>
 							isHistoryOpen
-								? disableComplementaryArea( INSPECTOR_SCOPE )
+								? disableComplementaryArea( inspectorScope )
 								: enableComplementaryArea(
-										INSPECTOR_SCOPE,
+										inspectorScope,
 										REVISION_HISTORY_PANEL
 								  )
 						}
@@ -318,9 +319,9 @@ function DocumentActions( {
 					isPressed={ isInspectorOpen }
 					onClick={ () =>
 						isInspectorOpen
-							? disableComplementaryArea( INSPECTOR_SCOPE )
+							? disableComplementaryArea( inspectorScope )
 							: enableComplementaryArea(
-									INSPECTOR_SCOPE,
+									inspectorScope,
 									defaultInspector
 							  )
 					}

@@ -8,12 +8,10 @@ import {
 import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
-let mockIsSmall;
 let mockEntityProps = {};
 let mockIsRevisionsMode = false;
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
-const mockDisableComplementaryArea = jest.fn();
 const mockFlushActiveEditor = jest.fn();
 const mockUnlockEditors = jest.fn();
 const mockLockEditors = jest.fn( () => mockUnlockEditors );
@@ -109,7 +107,6 @@ jest.mock( '@wordpress/core-data', () => ( {
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
 		createErrorNotice: mockCreateErrorNotice,
-		disableComplementaryArea: mockDisableComplementaryArea,
 		editEntityRecord: mockEditEntityRecord,
 		enableComplementaryArea: mockEnableComplementaryArea,
 	} ),
@@ -117,7 +114,7 @@ jest.mock( '@wordpress/data', () => ( {
 		callback( ( store ) => {
 			if ( store === 'core/viewport' ) {
 				return {
-					isViewportMatch: () => mockIsSmall,
+					isViewportMatch: () => false,
 				};
 			}
 			return {
@@ -258,20 +255,14 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 import apiFetch from '@wordpress/api-fetch';
 import DocumentInspectorSidebar, {
 	CollectionSingularNameControl,
-	DOCUMENT_INSPECTOR,
 	DocumentInspectorContent,
-	InspectorComplementaryArea,
 	InspectorFrame,
 	PageActionsPanel,
 } from '../../../src/components/DocumentInspectorSidebar';
-import { REVISION_HISTORY_PANEL } from '../../../src/components/editorPanelConstants';
-
-const defaultProps = {
-	identifier: DOCUMENT_INSPECTOR,
-	isActiveByDefault: true,
-	tabs: [ { id: DOCUMENT_INSPECTOR, label: 'Document' } ],
-	title: 'Document',
-};
+import {
+	DOCUMENT_INSPECTOR,
+	REVISION_HISTORY_PANEL,
+} from '../../../src/components/editorPanelConstants';
 
 describe( 'PageActionsPanel', () => {
 	beforeEach( () => {
@@ -529,56 +520,6 @@ describe( 'InspectorFrame', () => {
 		);
 
 		expect( mounts ).toHaveBeenCalledTimes( 1 );
-	} );
-} );
-
-describe( 'InspectorComplementaryArea', () => {
-	beforeEach( () => {
-		mockActiveArea = undefined;
-		mockIsSmall = false;
-		mockEnableComplementaryArea.mockReset();
-		mockEnableComplementaryArea.mockImplementation(
-			( _scope, identifier ) => {
-				mockActiveArea = identifier;
-			}
-		);
-		mockDisableComplementaryArea.mockReset();
-		mockDisableComplementaryArea.mockImplementation( () => {
-			mockActiveArea = null;
-		} );
-	} );
-
-	it( 'opens by default after an initially small viewport widens', () => {
-		mockIsSmall = true;
-		const { rerender } = render(
-			<InspectorComplementaryArea { ...defaultProps } />
-		);
-		mockEnableComplementaryArea.mockClear();
-
-		mockActiveArea = null;
-		mockIsSmall = false;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-
-		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
-			'cortext',
-			DOCUMENT_INSPECTOR
-		);
-	} );
-
-	it( 'does not reopen after the user opened and closed it', () => {
-		mockIsSmall = true;
-		const { rerender } = render(
-			<InspectorComplementaryArea { ...defaultProps } />
-		);
-
-		mockActiveArea = DOCUMENT_INSPECTOR;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-		mockActiveArea = null;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-		mockIsSmall = false;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-
-		expect( mockEnableComplementaryArea ).not.toHaveBeenCalled();
 	} );
 } );
 

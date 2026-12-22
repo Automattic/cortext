@@ -56,6 +56,7 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: ( callback ) =>
 		callback( () => ( {
 			getActiveComplementaryArea: () => mockActiveArea,
+			isViewportMatch: () => false,
 		} ) ),
 } ) );
 
