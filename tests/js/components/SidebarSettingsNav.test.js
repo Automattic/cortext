@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 let mockRouteUri = 'settings/import';
 let mockCanManageSettings = true;
+let mockCanChangeAiTools = true;
 let mockCanChangeUsageStats = true;
 const mockNavigate = jest.fn();
 
@@ -37,6 +38,7 @@ jest.mock( '@wordpress/icons', () => ( {
 	chartBar: 'chart-bar',
 	chevronLeft: 'chevron-left',
 	chevronRight: 'chevron-right',
+	connection: 'connection',
 	globe: 'globe',
 	mapMarker: 'map-marker',
 	plugins: 'plugins',
@@ -44,6 +46,7 @@ jest.mock( '@wordpress/icons', () => ( {
 } ) );
 
 jest.mock( '../../../src/settings', () => ( {
+	canChangeAiTools: () => mockCanChangeAiTools,
 	canChangeUsageStats: () => mockCanChangeUsageStats,
 	canManageCortextSettings: () => mockCanManageSettings,
 } ) );
@@ -54,6 +57,7 @@ beforeEach( () => {
 	mockNavigate.mockReset();
 	mockRouteUri = 'settings/import';
 	mockCanManageSettings = true;
+	mockCanChangeAiTools = true;
 	mockCanChangeUsageStats = true;
 } );
 
@@ -98,6 +102,28 @@ describe( 'SidebarSettingsNav', () => {
 
 		expect(
 			screen.queryByRole( 'button', { name: 'Experiments' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'only shows Connected apps when they can be changed', () => {
+		const { rerender } = render(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Connected apps' } )
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'settings/ai-tools' },
+		} );
+
+		mockCanChangeAiTools = false;
+		rerender(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Connected apps' } )
 		).not.toBeInTheDocument();
 	} );
 

@@ -39,6 +39,16 @@ Moving a document to Trash or restoring it takes several calls when thousands go
 
 Every ability needs `publish_posts` (`Document::CAPABILITY`), and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
 
+### AI apps over MCP
+
+`includes/Abilities/AiTools.php` adds abilities to the server that the [MCP Adapter](https://github.com/WordPress/mcp-adapter) plugin sets up for the whole site, through its `mcp_adapter_default_server_config` filter. Cortext works the same without the plugin.
+
+- Only the four read abilities are offered, each as its own tool, and only once an administrator turns them on in **Settings → Connected apps**. The choice is the option `cortext_ai_tools_enabled`; without it, they're off. The page gets how to connect and what else is on the connection from `/ai-tools`.
+- The rules apply to every MCP server on the site, not just this one, since any plugin can add Cortext's abilities to a server of its own. While the adapter answers a tool, a resource or a prompt, `wp_pre_execute_ability` refuses every Cortext ability that makes changes, and the ones that read too while they're off.
+- If it's turned off while an answer is being prepared, an answer that read something from Cortext is replaced with an error.
+- Outside those answers nothing changes: the app uses all its abilities, and `/wp-abilities/v1` still runs them for anyone with permission. An application password gives access to the whole REST API, which the switch doesn't cover.
+- A new ability isn't offered until it's added to the list in `AiTools`.
+
 ## WP-CLI
 
 | Command | What it does |
@@ -61,6 +71,6 @@ The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and th
 - People: `/people`, for Person properties and mentions.
 - Graph: `/graph`, the links between documents for the Graph view, and `/graph/<id>/properties`, the few properties a document's card shows.
 - Imports: `/notion/…` and `/imports`; see [importing from Notion](importing-from-notion.md).
-- Site settings: `/experiments`, and `/sample-content/seed` for the sample workspace.
+- Site settings: `/experiments`, `/ai-tools`, and `/sample-content/seed` for the sample workspace.
 
 The controllers live in `includes/Rest/`.

@@ -114,6 +114,14 @@ Open Settings, then Import, and pick how to bring your Notion content in:
 
 Settings, then Experiments, lists features that aren't ready for everyone yet. Site admins can turn them on for the whole site. An experiment can change or go away between releases.
 
+## Connected apps
+
+AI apps like Claude Code can connect to Cortext to find and read your documents. **Settings → Connected apps** has one switch for all of them, off until a site administrator turns it on. While it's off, no app can read anything with Cortext's tools, and an answer that was on its way is held back. What an app had already read stays in its own conversation.
+
+Apps connect through WordPress's [MCP Adapter](https://wordpress.org/plugins/mcp-adapter/) plugin, version 0.6.0 or newer. Once it's installed and active, the same page shows the address to add to the app, which is the same for everyone. Everyone connects with their own account and an [application password](https://wordpress.org/documentation/article/application-passwords/), and the app can only read what that person can read. Cortext's tools never make changes.
+
+The connection belongs to the whole site, so other plugins can offer things on it too, and the switch doesn't change those. "Also on this connection" lists them and marks the ones that can make changes.
+
 ## The desktop app
 
 The Mac app runs Cortext on its own copy of WordPress, so there's nothing to set up. Your workspace lives in `~/Library/Application Support/cortext-desktop/site/`. The app checks for updates on launch and every few hours, and asks before restarting to apply one. Keep it in Applications, since updates need that.

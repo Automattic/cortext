@@ -1,0 +1,89 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-ai-tools-pane {
+	text-wrap: pretty;
+
+	> * {
+		flex: none;
+	}
+
+	h2 {
+		font-size: 24px;
+		font-weight: 600;
+		line-height: 1.3;
+	}
+
+	h3 {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 1.4;
+	}
+
+	&__switch {
+		box-sizing: border-box;
+		padding: $grid-unit-20;
+		border: $border-width solid var(--cortext-experiments-border);
+		border-radius: $radius-large;
+		background: var(--cortext-experiments-row-surface);
+
+		// The muted gray is too light on this background.
+		--cortext-experiments-text-muted: color-mix(in srgb, var(--cortext-gray-900) 35%, var(--cortext-gray-700));
+		--wp-components-color-gray-700: var(--cortext-experiments-text-muted);
+
+		.components-toggle-control__label {
+			font-weight: 500;
+		}
+
+		.components-base-control__help {
+			margin-bottom: 0;
+			color: var(--cortext-experiments-text-muted);
+		}
+	}
+
+	&__copy {
+		display: flex;
+		align-items: flex-start;
+		gap: $grid-unit-10;
+
+		.components-base-control {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+
+		// Lines up with the field, below its label.
+		.components-button {
+			flex: none;
+			margin-top: $grid-unit-30;
+		}
+	}
+
+	&__others {
+		margin: 0;
+		padding: 0;
+		border: $border-width solid var(--cortext-experiments-border);
+		border-radius: $radius-large;
+		list-style: none;
+
+		li {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: $grid-unit-20;
+			margin: 0;
+			padding: $grid-unit-15 $grid-unit-20;
+
+			+ li {
+				border-top: $border-width solid var(--cortext-experiments-border);
+			}
+		}
+
+		code {
+			display: block;
+			padding: 0;
+			background: none;
+			color: var(--cortext-experiments-text-muted);
+			font-size: $helptext-font-size;
+			overflow-wrap: anywhere;
+		}
+	}
+}
