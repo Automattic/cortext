@@ -31,10 +31,8 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
-import {
-	INSPECTOR_SCOPE,
-	REVISION_HISTORY_PANEL,
-} from '../editorPanelConstants';
+import { REVISION_HISTORY_PANEL } from '../editorPanelConstants';
+import useInspectorScope from '../../hooks/useInspectorScope';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
 
@@ -145,6 +143,7 @@ export default function DocumentRow( {
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
+	const inspectorScope = useInspectorScope();
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	// The sidebar doesn't list what's under a row, so it adds nothing there.
 	const canAddInside = features.hierarchy && features.canCreateChild;
@@ -598,7 +597,7 @@ export default function DocumentRow( {
 										onClick={ () => {
 											onSelect( record );
 											enableComplementaryArea(
-												INSPECTOR_SCOPE,
+												inspectorScope,
 												REVISION_HISTORY_PANEL
 											);
 											onClose();

@@ -46,6 +46,7 @@ import { useCreateCollectionDocument } from '../../documents';
 import { toDataViewId } from '../../hooks/fieldIds';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import useCollectionViews from '../../hooks/useCollectionViews';
+import useInspectorScope from '../../hooks/useInspectorScope';
 import {
 	CollectionFieldsProvider,
 	useCollectionFieldsContext,
@@ -162,6 +163,7 @@ function CollectionToolbarControl( {
 	const { collection, isResolving, isSchemaFrozen } =
 		useCollectionFieldsContext();
 	const { hasBlockInspector } = useEditorSurface();
+	const inspectorScope = useInspectorScope();
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 
 	const isCollectionValid = ! isResolving && collectionId && collection;
@@ -227,7 +229,7 @@ function CollectionToolbarControl( {
 					label={ __( 'View settings', 'cortext' ) }
 					onClick={ () =>
 						enableComplementaryArea(
-							'cortext',
+							inspectorScope,
 							isOwner
 								? 'cortext/document-inspector'
 								: 'cortext/block-inspector'
