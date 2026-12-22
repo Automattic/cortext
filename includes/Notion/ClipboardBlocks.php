@@ -246,8 +246,7 @@ final class ClipboardBlocks {
 					array(
 						'rich_text' => $text,
 						'icon'      => $this->icon( (string) ( $format['page_icon'] ?? '' ), $record ),
-						// Notion draws a callout gray unless told otherwise.
-						'color'     => (string) ( $format['block_color'] ?? 'gray_background' ),
+						'color'     => $color,
 					),
 				);
 

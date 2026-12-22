@@ -60,10 +60,11 @@ final class Test_Notion_Clipboard_Blocks extends BaseTestCase {
 		$this->assertStringContainsString( '<p>More inside.</p>', $markup );
 	}
 
-	public function test_a_callout_without_a_color_is_gray_as_in_notion(): void {
+	public function test_a_callout_without_a_color_has_none(): void {
 		$markup = $this->paste( array( 'c' ), array( $this->record( 'c', 'callout', array( 'title' => array( array( 'Hi' ) ) ) ) ) );
 
-		$this->assertStringContainsString( '"backgroundColor":"gray-tint"', $markup );
+		$this->assertStringContainsString( 'wp:cortext/callout', $markup );
+		$this->assertStringNotContainsString( 'backgroundColor', $markup );
 	}
 
 	public function test_a_callout_names_notions_own_icon(): void {
