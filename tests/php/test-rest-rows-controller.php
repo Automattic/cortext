@@ -2187,6 +2187,67 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 60.0, (float) $rows[ $fixture['source_row_id'] ]['meta'][ $key ] );
 	}
 
+	/**
+	 * @dataProvider hidden_formula_targets
+	 *
+	 * A private row of a published collection shows, as rows are private by
+	 * default. A row whose status relations hide doesn't, and nothing shows
+	 * from a collection the visitor can't read.
+	 *
+	 * @param string $status            Status of the linked row visitors don't see.
+	 * @param string $collection_status Status of the collection both linked rows belong to.
+	 */
+	public function test_public_formulas_list_only_the_related_titles_visitors_see( string $status, string $collection_status ): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'titles-target', 'text', $collection_status );
+		$source      = $this->create_collection_fixture( 'titles-source', 'text', 'publish' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$formula_id  = $this->create_formula_field( $source['collection_id'], 'Linked', 'prop("Relation").join(", ")' );
+		$key         = "field-{$formula_id}";
+		$row_id      = $this->create_row_for_collection( $source['collection_id'], 'Project' );
+		$shown       = $this->create_row_fixture( $target['collection_id'], 'Shown', 'private' );
+		$hidden      = $this->create_row_fixture( $target['collection_id'], 'Hidden', $status );
+		if ( 'future' === $status ) {
+			wp_update_post(
+				array(
+					'ID'            => $hidden,
+					'post_status'   => 'future',
+					'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ),
+					'edit_date'     => true,
+				)
+			);
+		}
+		$this->assertSame( $status, get_post_status( $hidden ) );
+		foreach ( array( $shown, $hidden ) as $linked ) {
+			add_post_meta( $row_id, "field-{$relation_id}", (string) $linked );
+		}
+		FormulaMaterializer::recompute_row( $source['collection_id'], $row_id );
+		$this->assertSame( 'Shown, Hidden', get_post_meta( $row_id, $key, true ) );
+
+		$page_id = $this->create_page_showing( $source['collection_id'], array( 'fields' => array( 'title', $key ) ) );
+		wp_set_current_user( 0 );
+		$expected = 'publish' === $collection_status ? 'Shown' : '';
+		$rows     = array_column( $this->query_public_rows( $source['collection_id'], $page_id )->get_data()['rows'], null, 'id' );
+		$this->assertSame( $expected, (string) $rows[ $row_id ]['meta'][ $key ] );
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) )['fields'];
+		$this->assertSame( $expected, (string) $values[ $formula_id ] );
+	}
+
+	public static function hidden_formula_targets(): array {
+		return array(
+			'unreadable collection' => array( 'private', 'private' ),
+			'pending'               => array( 'pending', 'publish' ),
+			'scheduled'             => array( 'future', 'publish' ),
+		);
+	}
+
 	public function test_typed_values_for_row_in_view_context_calculates_formulas_without_storing_them(): void {
 		$fixture    = $this->create_collection_fixture( 'typed-formula-view', 'number', 'publish' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
