@@ -28,6 +28,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Media\CortextMedia;
 use Cortext\Mention\Mention;
 use Cortext\MetaJson;
+use Cortext\Notifications\Inbox;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\SampleContent;
@@ -46,6 +47,12 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY      = 'cortext_favorites';
+
+	// The teammate who mentions you in the sample Inbox. Only the CLI seed
+	// creates this account: the sample content people load from the app
+	// must never add users to their site.
+	private const COLLEAGUE_LOGIN = 'cortext-sample-colleague';
+	private const COLLEAGUE_NAME  = 'Lena Park';
 
 	// Marks a binding key that names a property instead of its ID, until the
 	// template knows its collection.
@@ -108,6 +115,7 @@ final class SeedDummyCollections {
 
 	private bool $seed_full_dataset = false;
 	private bool $fetch_real_images = false;
+	private bool $sample_content    = false;
 	private array $messages         = array();
 
 	private ?SeedImageFetcher $image_fetcher = null;
@@ -119,7 +127,8 @@ final class SeedDummyCollections {
 	 * @return array<int,array{level:string,message:string}>
 	 */
 	public function seed_sample_content(): array {
-		$this->messages = array();
+		$this->messages       = array();
+		$this->sample_content = true;
 		$this->__invoke( array(), array() );
 
 		return $this->messages;
@@ -140,7 +149,7 @@ final class SeedDummyCollections {
 	 * ## OPTIONS
 	 *
 	 * [--reset]
-	 * : Delete all Cortext data, workspace home preferences, and sidebar favorites before seeding.
+	 * : Delete all Cortext data, workspace home preferences, sidebar favorites, and Inbox notifications before seeding.
 	 * Prompts for confirmation unless --force is also passed.
 	 *
 	 * [--force]
@@ -230,7 +239,7 @@ final class SeedDummyCollections {
 
 		if ( self::get_flag_value( $assoc_args, 'reset', false ) ) {
 			$this->confirm(
-				'This will delete all Cortext collections, fields, entries, pages, workspace home preferences, and sidebar favorites. Continue?',
+				'This will delete all Cortext collections, fields, entries, pages, workspace home preferences, sidebar favorites, and Inbox notifications. Continue?',
 				array( 'yes' => self::get_flag_value( $assoc_args, 'force', false ) )
 			);
 			$this->reset();
@@ -284,6 +293,7 @@ final class SeedDummyCollections {
 		$this->seed_history_examples( $collection_ids );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
+		$this->seed_inbox_example( $seed_user_id );
 
 		$this->success( 'Seeding complete.' );
 	}
@@ -5063,6 +5073,52 @@ final class SeedDummyCollections {
 		return $this->preference_target_exists( $id ) && Documents::STATUS_ARCHIVED !== get_post_status( $id );
 	}
 
+	/**
+	 * Gives the seed user one unread mention in their Inbox, from a
+	 * teammate. Skipped for the sample content loaded from the app, which
+	 * must not create accounts.
+	 *
+	 * @param int $user_id Seed user ID.
+	 */
+	private function seed_inbox_example( int $user_id ): void {
+		if ( $this->sample_content ) {
+			return;
+		}
+		$document_id = $this->find_seeded_page_id( 'Public beta plan' );
+		if ( $document_id < 1 ) {
+			return;
+		}
+
+		$colleague = get_user_by( 'login', self::COLLEAGUE_LOGIN );
+		if ( ! $colleague ) {
+			$colleague_id = wp_insert_user(
+				array(
+					'user_login'   => self::COLLEAGUE_LOGIN,
+					'user_pass'    => wp_generate_password( 24 ),
+					'user_email'   => self::COLLEAGUE_LOGIN . '@example.com',
+					'display_name' => self::COLLEAGUE_NAME,
+					'role'         => 'editor',
+				)
+			);
+			if ( is_wp_error( $colleague_id ) ) {
+				$this->warning( 'Could not create the sample teammate: ' . $colleague_id->get_error_message() );
+				return;
+			}
+		} else {
+			$colleague_id = (int) $colleague->ID;
+		}
+
+		foreach ( get_user_meta( $user_id, Inbox::META_KEY, false ) as $notification ) {
+			if ( is_array( $notification ) && ( $notification['document_id'] ?? 0 ) === $document_id && ( $notification['actor_id'] ?? 0 ) === $colleague_id ) {
+				$this->log( 'Inbox example already exists. Skipping.' );
+				return;
+			}
+		}
+
+		( new Inbox() )->add( $user_id, Inbox::TYPE_MENTION, $document_id, $colleague_id );
+		$this->log( sprintf( 'Seeded a mention from %s in your Inbox.', self::COLLEAGUE_NAME ) );
+	}
+
 	private function find_seeded_page_id( string $title ): int {
 		$pages = get_posts(
 			array(
@@ -8589,6 +8645,10 @@ final class SeedDummyCollections {
 
 		if ( delete_metadata( 'user', 0, self::FAVORITES_META_KEY, '', true ) ) {
 			$this->log( 'Deleted sidebar favorites.' );
+		}
+
+		if ( delete_metadata( 'user', 0, Inbox::META_KEY, '', true ) ) {
+			$this->log( 'Deleted Inbox notifications.' );
 		}
 
 		$this->success( 'Reset complete.' );
