@@ -575,6 +575,7 @@ final class ArchiveCascade {
 			);
 		}
 
+		$loop            = $this->cascade->restore_loop( $post_id );
 		$candidates      = $this->restore_candidates_for_root( $post_id );
 		$restoring_ids   = array_values( array_unique( array_merge( array( $post_id ), $candidates ) ) );
 		$container_error = $this->container_error_for_documents( $restoring_ids, $restoring_ids );
@@ -596,6 +597,12 @@ final class ArchiveCascade {
 				__( 'Couldn\'t unarchive the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
+		}
+
+		foreach ( $loop as $held_id ) {
+			if ( Documents::STATUS_ARCHIVED === get_post_status( $held_id ) ) {
+				$this->restore_previous_status( $held_id );
+			}
 		}
 
 		$restored = array( $post_id );
@@ -623,13 +630,14 @@ final class ArchiveCascade {
 	 * Returns the descendants an Unarchive request would restore. Rows that
 	 * belong to several collections come back when any of them is restored,
 	 * even when another collection's cascade archived them or moved them to
-	 * Trash.
+	 * Trash. Documents that wait for each other come back together (see
+	 * `DocumentCascade::restore_loop()`).
 	 *
 	 * @param int $root_id Root document ID.
-	 * @return int[] Descendant IDs, excluding the root.
+	 * @return int[] Document IDs, excluding the root.
 	 */
 	public function restore_candidates_for_root( int $root_id ): array {
-		$candidates = $this->cascade->descendants_for_root( $root_id, null, true );
+		$candidates = $this->cascade->restore_candidates_for_root( $root_id );
 		$trash      = new TrashCascade();
 		foreach ( array_merge( array( $root_id ), $candidates ) as $document_id ) {
 			$candidates = array_merge( $candidates, $trash->rows_trashed_with_collection( $document_id ) );

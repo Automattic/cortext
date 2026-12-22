@@ -27,6 +27,14 @@ use WP_Post;
 final class DocumentCascade {
 
 	/**
+	 * Documents whose cascade is running, by ID. They can still have an active
+	 * status, so a row that contains its own collection would come up again.
+	 *
+	 * @var array<int,true>
+	 */
+	private array $moving = array();
+
+	/**
 	 * Creates a cascade for one target status.
 	 *
 	 * @param string[] $active_statuses       Statuses eligible for the cascade.
@@ -42,7 +50,8 @@ final class DocumentCascade {
 	) {}
 
 	/**
-	 * Moves a document's active children and rows to the target status.
+	 * Moves a document's active children and rows to the target status. Skips
+	 * the ones already on their way there, further up the same cascade.
 	 *
 	 * @param int           $post_id    Document whose children and rows should move.
 	 * @param callable      $transition Moves each child or row.
@@ -54,20 +63,36 @@ final class DocumentCascade {
 			return;
 		}
 
-		foreach ( $this->active_child_ids( $post_id ) as $child_id ) {
-			update_post_meta( $child_id, $this->parent_marker_meta, $post_id );
-			$transition( $child_id );
-		}
-
-		if ( Document::is_collection( $post_id ) ) {
-			foreach ( $this->active_row_ids( $post_id ) as $row_id ) {
-				if ( null !== $keep_row && $keep_row( $row_id, $post_id ) ) {
+		$this->moving[ $post_id ] = true;
+		try {
+			foreach ( $this->active_child_ids( $post_id ) as $child_id ) {
+				if ( isset( $this->moving[ $child_id ] ) ) {
 					continue;
 				}
-				update_post_meta( $row_id, $this->collection_marker_meta, $post_id );
-				$transition( $row_id );
+				update_post_meta( $child_id, $this->parent_marker_meta, $post_id );
+				$transition( $child_id );
 			}
+
+			if ( Document::is_collection( $post_id ) ) {
+				foreach ( $this->active_row_ids( $post_id ) as $row_id ) {
+					if (
+						isset( $this->moving[ $row_id ] )
+						|| ( null !== $keep_row && $keep_row( $row_id, $post_id ) )
+					) {
+						continue;
+					}
+					update_post_meta( $row_id, $this->collection_marker_meta, $post_id );
+					$transition( $row_id );
+				}
+			}
+		} finally {
+			unset( $this->moving[ $post_id ] );
 		}
+	}
+
+	/** Whether a cascade is running, so the next document moves because of it. */
+	public function is_running(): bool {
+		return array() !== $this->moving;
 	}
 
 	/**
@@ -206,6 +231,85 @@ final class DocumentCascade {
 		}
 
 		return $collected;
+	}
+
+	/**
+	 * Finds what restoring a document brings back: the rows and children any
+	 * cascade moved, and the documents of `restore_loop()` with theirs.
+	 *
+	 * @param int $root_id Root document ID.
+	 * @return int[] Document IDs, excluding the root.
+	 */
+	public function restore_candidates_for_root( int $root_id ): array {
+		$candidates = $this->descendants_for_root( $root_id, null, true );
+		foreach ( $this->restore_loop( $root_id ) as $held_id ) {
+			$candidates = array_merge( $candidates, array( $held_id ), $this->descendants_for_root( $held_id, null, true ) );
+		}
+
+		return array_values( array_diff( array_unique( $candidates ), array( $root_id ) ) );
+	}
+
+	/**
+	 * Documents in the target status that wait for this one to be restored
+	 * while it waits for them, like a row and its only collection when the
+	 * collection is inside the row. None can come back first, so they come
+	 * back together.
+	 *
+	 * @param int $post_id Document about to be restored.
+	 * @return int[] Ordered so each one's parent or collection comes before it,
+	 *               starting from the restored document. Empty without a loop.
+	 */
+	public function restore_loop( int $post_id ): array {
+		$held_by = array();
+		$queue   = array( $post_id );
+		while ( array() !== $queue ) {
+			$current = array_shift( $queue );
+			foreach ( $this->holding_containers( $current ) as $container_id ) {
+				if ( $container_id === $post_id ) {
+					$loop = array();
+					while ( $current !== $post_id ) {
+						$loop[]  = $current;
+						$current = $held_by[ $current ];
+					}
+					return $loop;
+				}
+				if ( ! isset( $held_by[ $container_id ] ) ) {
+					$held_by[ $container_id ] = $current;
+					$queue[]                  = $container_id;
+				}
+			}
+		}
+
+		return array();
+	}
+
+	/**
+	 * What keeps a document from being restored on its own: its parent in the
+	 * target status or, outside the tree and with no live collection, its
+	 * collections in that status.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return int[]
+	 */
+	public function holding_containers( int $post_id ): array {
+		if ( DocumentPlacement::is_in_tree( $post_id ) ) {
+			$parent_id = (int) wp_get_post_parent_id( $post_id );
+			return $parent_id > 0 && get_post_status( $parent_id ) === $this->target_status
+				? array( $parent_id )
+				: array();
+		}
+
+		$holding = array();
+		foreach ( self::other_memberships( $post_id, 0 ) as $collection_id ) {
+			$status = (string) get_post_status( $collection_id );
+			if ( Documents::is_live_status( $status ) ) {
+				return array();
+			}
+			if ( $status === $this->target_status ) {
+				$holding[] = $collection_id;
+			}
+		}
+		return $holding;
 	}
 
 	/**

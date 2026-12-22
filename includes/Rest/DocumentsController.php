@@ -988,9 +988,12 @@ final class DocumentsController {
 					!== (string) get_post_meta( $post_id, '_wp_trash_meta_status', true )
 			)
 		);
-		$container_error      = $this->archive_cascade->container_error_for_documents(
+		// Documents that wait for each other can't be asked to unarchive first
+		// one that is in Trash with them.
+		$loop            = $this->cascade->restore_loop( $id );
+		$container_error = $this->archive_cascade->container_error_for_documents(
 			$restoring_active_ids,
-			$restoring_active_ids
+			array() === $loop ? $restoring_active_ids : array_merge( $restoring_active_ids, $loop, array( $id ) )
 		);
 		if ( $container_error instanceof WP_Error ) {
 			return $container_error;
@@ -1011,6 +1014,10 @@ final class DocumentsController {
 				__( 'Couldn\'t restore the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
+		}
+
+		foreach ( $loop as $held_id ) {
+			wp_untrash_post( $held_id );
 		}
 
 		$revived = array();
@@ -1141,7 +1148,10 @@ final class DocumentsController {
 			wp_delete_post( $descendant_id, true );
 		}
 
-		return (bool) wp_delete_post( $root_id, true );
+		// A descendant can take the root with it: a collection deletes the row
+		// it's in when that row has no other collection.
+		wp_delete_post( $root_id, true );
+		return null === get_post( $root_id );
 	}
 
 	/**

@@ -161,6 +161,13 @@ final class TrashCascade {
 
 		update_post_meta( $post_id, self::TRASHED_BY_USER_META, get_current_user_id() );
 
+		// Markers left by a cascade that never finished would tie this document
+		// to one that comes along with it, and Trash would list neither.
+		if ( ! $this->cascade->is_running() ) {
+			delete_post_meta( $post_id, self::PARENT_MARKER_META );
+			delete_post_meta( $post_id, self::COLLECTION_MARKER_META );
+		}
+
 		// A row stays live while another live collection still exposes it.
 		// Retired memberships remain attached for restore, but do not count as
 		// a home: retiring the last live collection must not leave a live row
@@ -204,41 +211,34 @@ final class TrashCascade {
 	 * Rejects restoring a document that would come back nowhere: a page whose
 	 * parent is in Trash, or a document outside the tree with no live
 	 * collection and at least one of them in Trash. Once the parent or the
-	 * collection is back, the document can be restored too.
+	 * collection is back, the document can be restored too. When they wait for
+	 * this same document in turn, they come back with it instead (see
+	 * `restore_loop()`).
 	 *
 	 * @param int $post_id Document about to be restored.
 	 */
 	public function restore_container_error( int $post_id ): ?WP_Error {
-		if ( DocumentPlacement::is_in_tree( $post_id ) ) {
-			$parent_id = (int) wp_get_post_parent_id( $post_id );
-			if ( $parent_id < 1 || Documents::STATUS_TRASH !== get_post_status( $parent_id ) ) {
-				return null;
-			}
-
-			return new WP_Error(
-				'cortext_document_trashed_container',
-				__( 'Couldn\'t restore this document. Restore its parent first.', 'cortext' ),
-				array( 'status' => 409 )
-			);
-		}
-
-		$has_trashed_collection = false;
-		foreach ( DocumentCascade::other_memberships( $post_id, 0 ) as $collection_id ) {
-			$collection_status = (string) get_post_status( $collection_id );
-			if ( Documents::is_live_status( $collection_status ) ) {
-				return null;
-			}
-			$has_trashed_collection = $has_trashed_collection || Documents::STATUS_TRASH === $collection_status;
-		}
-		if ( ! $has_trashed_collection ) {
+		if ( array() === $this->cascade->holding_containers( $post_id ) || array() !== $this->restore_loop( $post_id ) ) {
 			return null;
 		}
 
 		return new WP_Error(
 			'cortext_document_trashed_container',
-			__( 'Couldn\'t restore this document. Restore its collection first.', 'cortext' ),
+			DocumentPlacement::is_in_tree( $post_id )
+				? __( 'Couldn\'t restore this document. Restore its parent first.', 'cortext' )
+				: __( 'Couldn\'t restore this document. Restore its collection first.', 'cortext' ),
 			array( 'status' => 409 )
 		);
+	}
+
+	/**
+	 * Trashed documents that have to come back together with this one.
+	 *
+	 * @param int $post_id Document about to be restored.
+	 * @return int[]
+	 */
+	public function restore_loop( int $post_id ): array {
+		return $this->cascade->restore_loop( $post_id );
 	}
 
 	/**
@@ -328,9 +328,13 @@ final class TrashCascade {
 					&& in_array( get_post_status( $row_id ), self::ACTIVE_STATUSES, true )
 					&& ! DocumentCascade::has_other_live_membership( $row_id, $post_id )
 				) {
-					update_post_meta( $row_id, self::COLLECTION_MARKER_META, $post_id );
 					wp_trash_post( $row_id );
+					update_post_meta( $row_id, self::COLLECTION_MARKER_META, $post_id );
 				}
+				continue;
+			}
+			if ( wp_get_post_parent_id( $post_id ) === $row_id ) {
+				$this->delete_after( $row_id, $post_id );
 				continue;
 			}
 			wp_delete_post( $row_id, true );
@@ -345,6 +349,24 @@ final class TrashCascade {
 			$post_id,
 			$post instanceof WP_Post ? $post : null
 		);
+	}
+
+	/**
+	 * Deletes a row once the collection inside it is gone. WordPress moves a
+	 * deleted document's children to its parent, so with the row gone first,
+	 * the collection's other children would end up under a missing document.
+	 *
+	 * @param int $row_id        Row to delete.
+	 * @param int $collection_id Collection being deleted, a child of the row.
+	 */
+	private function delete_after( int $row_id, int $collection_id ): void {
+		$delete_row = static function ( int $deleted_id ) use ( &$delete_row, $row_id, $collection_id ): void {
+			if ( $deleted_id === $collection_id ) {
+				remove_action( 'after_delete_post', $delete_row );
+				wp_delete_post( $row_id, true );
+			}
+		};
+		add_action( 'after_delete_post', $delete_row );
 	}
 
 	/**
@@ -372,13 +394,14 @@ final class TrashCascade {
 	 * permanent-delete walk, this includes shared rows marked by any collection
 	 * cascade: restoring one of their memberships makes them live again even
 	 * when a different collection caused the original trash transition. Rows
-	 * archived with a collection that becomes live again come back too.
+	 * archived with a collection that becomes live again come back too, and so
+	 * do the documents of `restore_loop()` with everything they bring.
 	 *
 	 * @param int $root_id Root document id to walk from.
 	 * @return int[] Candidate ids (root excluded), no guaranteed order.
 	 */
 	public function restore_candidates_for_root( int $root_id ): array {
-		$candidates = $this->cascade->descendants_for_root( $root_id, null, true );
+		$candidates = $this->cascade->restore_candidates_for_root( $root_id );
 		$archive    = new ArchiveCascade();
 		foreach ( array_merge( array( $root_id ), $candidates ) as $document_id ) {
 			// A collection that returns to Archive leaves its archived rows there.
