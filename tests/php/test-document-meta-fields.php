@@ -337,8 +337,9 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 
 	public function test_visitors_read_only_what_a_documents_public_page_shows(): void {
 		$row     = $this->ids['row_a'];
-		$types   = array( 'text', 'relation', 'rollup', 'formula' );
-		$visible = array( 'field-' . $this->ids['a_number'], 'field-' . $this->ids['a_checkbox'], 'field-' . $this->ids['a_datetime'], 'field-' . $this->ids['a_multi'] );
+		$types   = array( 'text', 'rollup', 'formula' );
+		$related = 'field-' . $this->ids['a_relation'];
+		$visible = array( 'field-' . $this->ids['a_number'], 'field-' . $this->ids['a_checkbox'], 'field-' . $this->ids['a_datetime'], 'field-' . $this->ids['a_multi'], $related );
 		$hidden  = array_map( fn( string $type ): string => 'field-' . $this->ids[ "a_{$type}" ], $types );
 		update_post_meta(
 			$this->ids['collection_a'],
@@ -395,6 +396,9 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 					$this->assertArrayNotHasKey( $key, $data, $route );
 				}
 			}
+			// Relations come as the rows they show, not as stored IDs.
+			$this->assertSame( array( $this->ids['row_b'] ), array_column( $reads['one document']['cortext_hydrated_meta'][ $related ], 'id' ) );
+			$this->assertArrayNotHasKey( $related, $reads['one document']['meta'] );
 			$this->assertSame( 42, (int) $reads['one document']['meta'][ 'field-' . $this->ids['a_number'] ] );
 		}
 
