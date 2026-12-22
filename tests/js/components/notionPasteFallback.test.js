@@ -48,7 +48,18 @@ describe( 'linkOmittedBlocks', () => {
 			'Clubs',
 		] );
 		expect( added[ 0 ][ 1 ][ 0 ][ 1 ] ).toMatch(
-			/^https:\/\/app\.notion\.com\/[0-9a-f]{32}\?pvs=21$/
+			/^https:\/\/www\.notion\.so\/[0-9a-f]{32}$/
+		);
+	} );
+
+	it( 'links a database a drag skipped, which the HTML lacks', () => {
+		const { records, links, missing } = linkOmittedBlocks(
+			'{"blocks":[{"blockId":"d4e48c40-9da4","skipped":true}]}',
+			'<p>Around it</p>'
+		);
+		expect( [ links, missing ] ).toEqual( [ 1, 0 ] );
+		expect( records ).toContain(
+			'[["Notion database",[["a","https://www.notion.so/d4e48c409da4"]]]]'
 		);
 	} );
 

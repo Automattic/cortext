@@ -16,6 +16,50 @@ export const NOTION_BLOCKS_TYPE = 'text/_notion-blocks-v3-production';
 export const NOTION_TEXT_SELECTION_TYPE = 'text/_notion-multi-text-production';
 
 /**
+ * Where Notion keeps the cells selected in a database's table: rows of
+ * `[ runs, row ]`, without the names of the columns. There's no HTML then.
+ */
+export const NOTION_CELLS_TYPE = 'text/_notion-table';
+
+/**
+ * The records of a selection made by dragging. It holds nothing of the
+ * databases it goes over, not even in the HTML, but its tree names them: they
+ * are the ends of it without a record. Each gets an entry in its place among
+ * the blocks, marked as `skipped`.
+ *
+ * @param {Object}  selection                What Notion copied.
+ * @param {?Object} selection.blockSelection The records.
+ * @param {?Object} selection.tree           The selected blocks, by id.
+ * @return {?Object} The records.
+ */
+function withSkippedBlocks( { blockSelection, tree } ) {
+	if ( ! blockSelection || ! tree ) {
+		return blockSelection;
+	}
+	const blocks = [ ...blockSelection.blocks ];
+	const known = new Set(
+		blocks.flatMap( ( { blockId, blockSubtree } ) => [
+			blockId,
+			...Object.keys( blockSubtree?.block ?? {} ),
+		] )
+	);
+	let end = 0;
+	const visit = ( { value, children = [] } ) => {
+		const index = blocks.findIndex(
+			( { blockId } ) => blockId === value.id
+		);
+		if ( index >= 0 ) {
+			end = index + 1;
+		} else if ( ! children.length && ! known.has( value.id ) ) {
+			blocks.splice( end++, 0, { blockId: value.id, skipped: true } );
+		}
+		children.forEach( visit );
+	};
+	visit( tree );
+	return { ...blockSelection, blocks };
+}
+
+/**
  * Notion's records of the copied blocks, or null for any other paste,
  * including a few words from one line of Notion, which is only text.
  *
@@ -28,12 +72,99 @@ export function getNotionBlocks( clipboardData ) {
 		return blocks;
 	}
 	try {
-		const { blockSelection } = JSON.parse(
-			clipboardData.getData( NOTION_TEXT_SELECTION_TYPE )
+		const records = withSkippedBlocks(
+			JSON.parse( clipboardData.getData( NOTION_TEXT_SELECTION_TYPE ) )
 		);
-		return blockSelection ? JSON.stringify( blockSelection ) : null;
+		return records ? JSON.stringify( records ) : null;
 	} catch {
 		return null;
+	}
+}
+
+/**
+ * The records of a table with the cells copied from a database, or null for
+ * any other paste. A single cell is left to paste as text.
+ *
+ * @param {?DataTransfer} clipboardData The paste's clipboard.
+ * @return {?string} The records, as JSON.
+ */
+export function getNotionCells( clipboardData ) {
+	try {
+		const rows = JSON.parse( clipboardData.getData( NOTION_CELLS_TYPE ) );
+		if ( rows.flat().length < 2 ) {
+			return null;
+		}
+		const lines = clipboardData
+			.getData( 'text/plain' )
+			.split( '\n' )
+			.map( ( line ) => line.split( '\t' ) );
+		const hasText =
+			lines.length === rows.length &&
+			rows.every( ( row, at ) => row.length === lines[ at ].length );
+		// People and pages are only ids in a cell; the plain text has their
+		// names.
+		const toRuns = ( runs, text ) =>
+			hasText &&
+			runs?.some( ( [ , marks ] ) =>
+				marks?.some( ( [ mark ] ) => mark === 'u' || mark === 'p' )
+			)
+				? [ [ text ] ]
+				: runs ?? [];
+
+		const block = {};
+		const add = ( id, record ) => {
+			block[ id ] = { value: { id, alive: true, ...record } };
+			return id;
+		};
+		const content = rows.map( ( row, at ) =>
+			add( `row-${ at }`, {
+				type: 'table_row',
+				properties: Object.fromEntries(
+					row.map( ( [ runs ], column ) => [
+						`column-${ column }`,
+						toRuns( runs, lines[ at ]?.[ column ] ),
+					] )
+				),
+			} )
+		);
+		const width = Math.max( ...rows.map( ( row ) => row.length ) );
+		const blockId = add( 'table', {
+			type: 'table',
+			format: {
+				table_block_column_order: Array.from(
+					{ length: width },
+					( _, column ) => `column-${ column }`
+				),
+			},
+			content,
+		} );
+		return JSON.stringify( {
+			blocks: [ { blockId, blockSubtree: { __version__: 3, block } } ],
+		} );
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Whether the copy has rows of a database. Notion copies them as pages, so
+ * only their titles are pasted.
+ *
+ * @param {string} blocks Notion's records of the copied blocks.
+ * @return {boolean} True when any of the blocks is a row.
+ */
+export function hasDatabaseRows( blocks ) {
+	try {
+		return JSON.parse( blocks ).blocks.some(
+			( { blockId, blockSubtree } ) => {
+				const { value } = blockSubtree?.block?.[ blockId ] ?? {};
+				const { type, parent_table: parent } =
+					value?.value ?? value ?? {};
+				return type === 'page' && parent === 'collection';
+			}
+		);
+	} catch {
+		return false;
 	}
 }
 

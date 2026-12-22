@@ -104,6 +104,8 @@ async function pasteIntoNewDocument(
 		content = '',
 		type = 'core/paragraph',
 		dragged = false,
+		tree,
+		cells,
 	}
 ) {
 	const doc = await requestUtils.rest( {
@@ -124,17 +126,27 @@ async function pasteIntoNewDocument(
 			( element, clipboard ) => {
 				const view = element.ownerDocument.defaultView;
 				const data = new view.DataTransfer();
-				data.setData(
-					clipboard.dragged
-						? 'text/_notion-multi-text-production'
-						: 'text/_notion-blocks-v3-production',
-					JSON.stringify(
+				if ( clipboard.cells ) {
+					data.setData(
+						'text/_notion-table',
+						JSON.stringify( clipboard.cells )
+					);
+				} else {
+					data.setData(
 						clipboard.dragged
-							? { blockSelection: clipboard.records }
-							: clipboard.records
-					)
-				);
-				data.setData( 'text/html', clipboard.html );
+							? 'text/_notion-multi-text-production'
+							: 'text/_notion-blocks-v3-production',
+						JSON.stringify(
+							clipboard.dragged
+								? {
+										blockSelection: clipboard.records,
+										tree: clipboard.tree,
+								  }
+								: clipboard.records
+						)
+					);
+					data.setData( 'text/html', clipboard.html );
+				}
 				data.setData( 'text/plain', clipboard.text );
 				// The browser fires it on the text that has the cursor.
 				const { anchorNode } = view.getSelection();
@@ -153,7 +165,7 @@ async function pasteIntoNewDocument(
 					} )
 				);
 			},
-			{ records, html, text, type, dragged }
+			{ records, html, text, type, dragged, tree, cells }
 		);
 	// The editor listens a moment after it shows.
 	await expect.poll( paste ).toBe( true );
@@ -277,11 +289,11 @@ test.describe( 'pasting from Notion', () => {
 			for ( const name of [ 'Courses', 'To-do’s', 'Clubs' ] ) {
 				await expect(
 					editor.canvas.getByRole( 'link', { name } )
-				).toHaveAttribute( 'href', /app\.notion\.com/ );
+				).toHaveAttribute( 'href', /www\.notion\.so/ );
 			}
 			await expect(
 				page.locator( '.components-snackbar', {
-					hasText: 'Notion leaves databases',
+					hasText: 'Databases were pasted as links',
 				} )
 			).toBeVisible();
 		} finally {
@@ -316,7 +328,7 @@ test.describe( 'pasting from Notion', () => {
 			);
 			await expect(
 				page.locator( '.components-snackbar', {
-					hasText: 'there was nothing to paste',
+					hasText: 'There was nothing to paste',
 				} )
 			).toBeVisible();
 		} finally {
@@ -345,6 +357,139 @@ test.describe( 'pasting from Notion', () => {
 					( await readBody( page ) ).map( ( { name } ) => name )
 				)
 				.toEqual( [ 'cortext/callout', 'core/list', 'core/details' ] );
+		} finally {
+			await deleteDocument( requestUtils, doc );
+		}
+	} );
+
+	test( 'links the databases a drag skipped, in their place', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const node = ( id, children = [] ) => ( { value: { id }, children } );
+		let doc;
+		try {
+			doc = await pasteIntoNewDocument(
+				{ admin, editor, requestUtils },
+				{
+					records: CLIPBOARD,
+					html: '<p>&lt;aside&gt;</p>',
+					dragged: true,
+					tree: node( 'page', [
+						node( 'tip' ),
+						node( 'd4e48c40-9da4-4a08-be3d-9611ea0eb4a5' ),
+						node( 'laptop' ),
+						node( 'faq' ),
+					] ),
+				}
+			);
+			await expect
+				.poll( async () =>
+					( await readBody( page ) ).map( ( { name } ) => name )
+				)
+				.toEqual( [
+					'cortext/callout',
+					'core/paragraph',
+					'core/list',
+					'core/details',
+				] );
+			await expect(
+				editor.canvas.getByRole( 'link', { name: 'Notion database' } )
+			).toHaveAttribute(
+				'href',
+				'https://www.notion.so/d4e48c409da44a08be3d9611ea0eb4a5'
+			);
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'duplicate it into your own Notion first',
+				} )
+			).toBeVisible();
+		} finally {
+			await deleteDocument( requestUtils, doc );
+		}
+	} );
+
+	test( 'makes a table of cells copied from a database', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const row = ( ...texts ) =>
+			texts.map( ( text ) => [
+				[ [ text ] ],
+				{ table: 'block', id: text, spaceId: 'space' },
+			] );
+		let doc;
+		try {
+			doc = await pasteIntoNewDocument(
+				{ admin, editor, requestUtils },
+				{
+					cells: [
+						row( 'Kate Lewis', 'Marketing' ),
+						row( 'Ashley Graham', 'Design' ),
+					],
+					text: 'Kate Lewis\tMarketing\nAshley Graham\tDesign',
+				}
+			);
+			const table = editor.canvas.locator( '[data-type="core/table"]' );
+			await expect( table.locator( 'tr' ) ).toHaveCount( 2 );
+			await expect( table.locator( 'td' ) ).toHaveText( [
+				'Kate Lewis',
+				'Marketing',
+				'Ashley Graham',
+				'Design',
+			] );
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'The table has no column names',
+				} )
+			).toBeVisible();
+		} finally {
+			await deleteDocument( requestUtils, doc );
+		}
+	} );
+
+	test( "says when only the rows' titles were pasted", async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const row = record( 'row', 'page', {
+			title: [ [ 'Kate Lewis' ] ],
+			JjHz: [ [ 'Marketing' ] ],
+		} );
+		row.value.parent_table = 'collection';
+		let doc;
+		try {
+			doc = await pasteIntoNewDocument(
+				{ admin, editor, requestUtils },
+				{
+					records: {
+						blocks: [
+							{
+								blockId: 'row',
+								blockSubtree: {
+									__version__: 3,
+									block: { row },
+								},
+							},
+						],
+					},
+					html: '<h1>Kate Lewis</h1>',
+				}
+			);
+			await expect(
+				editor.canvas.getByText( 'Kate Lewis' )
+			).toBeVisible();
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Only the titles of the rows were pasted',
+				} )
+			).toBeVisible();
 		} finally {
 			await deleteDocument( requestUtils, doc );
 		}

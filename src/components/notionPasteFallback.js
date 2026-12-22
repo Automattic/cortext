@@ -1,7 +1,9 @@
 // What a paste from Notion does about the blocks Notion leaves out of the
 // copy. It only names them: a database, or a whole column list holding one.
-// Its HTML still has something of each, so nothing is lost without a trace.
+// Its HTML still has something of each, except in a selection made by dragging,
+// where databases have only their place, so nothing is lost without a trace.
 import { createBlock, pasteHandler, serialize } from '@wordpress/blocks';
+import { __ } from '@wordpress/i18n';
 
 // The Notion page or database an address ends in, without dashes.
 function getNotionId( href ) {
@@ -18,7 +20,9 @@ function parse( html ) {
 
 /**
  * Stands a link to Notion in for each database left out of the copy. The
- * HTML links to it by the id the records name it with.
+ * HTML links to it by the id the records name it with, and what a drag
+ * skipped is always a database. The address is built from the id, since the
+ * one Notion copies from a public page doesn't open.
  *
  * @param {string} blocks Notion's records of the copied blocks.
  * @param {string} html   Notion's HTML for them.
@@ -32,32 +36,34 @@ export function linkOmittedBlocks( blocks, html ) {
 	} catch {
 		return { records: blocks, links: 0, missing: 0 };
 	}
-	const urls = new Map();
+	const titles = new Map();
 	parse( html )
 		.querySelectorAll( 'a[href]' )
 		.forEach( ( link ) => {
 			const id = getNotionId( link.getAttribute( 'href' ) );
-			if ( id && ! urls.has( id ) ) {
-				urls.set( id, link );
+			if ( id && ! titles.has( id ) ) {
+				titles.set( id, link.textContent );
 			}
 		} );
 
 	let links = 0;
 	let missing = 0;
-	const toLink = ( id ) => {
-		const link = urls.get( id.replaceAll( '-', '' ) );
-		if ( ! link ) {
+	const toLink = ( id, skipped = false ) => {
+		const notionId = id.replaceAll( '-', '' );
+		if ( ! skipped && ! titles.has( notionId ) ) {
 			missing++;
 			return null;
 		}
 		links++;
-		const url = link.getAttribute( 'href' );
+		const url = `https://www.notion.so/${ notionId }`;
+		const title =
+			titles.get( notionId ) || __( 'Notion database', 'cortext' );
 		return {
 			value: {
 				id,
 				type: 'text',
 				properties: {
-					title: [ [ link.textContent || url, [ [ 'a', url ] ] ] ],
+					title: [ [ title, [ [ 'a', url ] ] ] ],
 				},
 			},
 		};
@@ -65,7 +71,7 @@ export function linkOmittedBlocks( blocks, html ) {
 
 	( data?.blocks ?? [] ).forEach( ( entry ) => {
 		if ( ! entry.blockSubtree ) {
-			const record = toLink( entry.blockId );
+			const record = toLink( entry.blockId, entry.skipped );
 			if ( record ) {
 				entry.blockSubtree = {
 					__version__: 3,

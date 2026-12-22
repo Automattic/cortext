@@ -25,7 +25,9 @@ import { getPastedLink } from '../blocks/bookmark/pasteAs';
 import {
 	createPasteEvent,
 	getNotionBlocks,
+	getNotionCells,
 	getPastePlace,
+	hasDatabaseRows,
 } from './notionClipboard';
 import {
 	convertNotionHtml,
@@ -102,17 +104,33 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 			insertBlocks( toBlocks( content ), index, rootClientId );
 		}
 
-		function warn( message ) {
+		function warn( message, options ) {
 			createWarningNotice( message, {
 				id: PENDING_NOTICE_ID,
 				type: 'snackbar',
+				...options,
 			} );
 		}
 
-		function warnNothingCopied() {
+		// Says what Notion left out of the copy and how to get it. It's a
+		// few sentences, so it stays until it's dismissed.
+		function warnLeftOut( ...messages ) {
 			warn(
+				[
+					...messages,
+					__(
+						"To get everything, import the page from Settings > Import. If it isn't yours, duplicate it into your own Notion first.",
+						'cortext'
+					),
+				].join( ' ' ),
+				{ explicitDismiss: true }
+			);
+		}
+
+		function warnNothingCopied() {
+			warnLeftOut(
 				__(
-					'Notion left this out of the copy, so there was nothing to paste. Import the page to get its databases.',
+					'There was nothing to paste. Notion leaves databases out of a copy, except for cells selected in a table.',
 					'cortext'
 				)
 			);
@@ -120,7 +138,8 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 
 		function onPaste( event ) {
 			const { target, clipboardData } = event;
-			const blocks = getNotionBlocks( clipboardData );
+			const cells = getNotionCells( clipboardData );
+			const blocks = cells ?? getNotionBlocks( clipboardData );
 			const place =
 				blocks &&
 				getPastePlace( target, blocks, {
@@ -173,7 +192,8 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 				const html = isBlank( markup )
 					? convertNotionHtml( original.html )
 					: markup;
-				if ( isBlank( html ) ) {
+				// Cells have no HTML to fall back on, only their text.
+				if ( isBlank( html ) && ! cells ) {
 					warnNothingCopied();
 					return;
 				}
@@ -190,13 +210,32 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 				} else {
 					pasteInBody( place, content );
 				}
-				if ( links || missing ) {
-					warn(
+				const leftOut = [
+					cells &&
+						html &&
 						__(
-							'Notion leaves databases and some columns out of a copy. They were pasted as links or plain text; import the page to get them whole.',
+							"The table has no column names, since Notion doesn't copy them.",
 							'cortext'
-						)
-					);
+						),
+					links > 0 &&
+						! missing &&
+						__(
+							'Databases were pasted as links, since Notion leaves their rows out of a copy.',
+							'cortext'
+						),
+					missing > 0 &&
+						__(
+							'Notion left databases or columns out of the copy, so the rest was pasted with simpler formatting.',
+							'cortext'
+						),
+					hasDatabaseRows( blocks ) &&
+						__(
+							'Only the titles of the rows were pasted, without their properties.',
+							'cortext'
+						),
+				].filter( Boolean );
+				if ( leftOut.length ) {
+					warnLeftOut( ...leftOut );
 				}
 			} );
 		}
