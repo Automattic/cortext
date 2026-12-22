@@ -2584,7 +2584,14 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 3, $meta[ "field-{$fixture['count_field_id']}" ] );
 	}
 
-	public function test_public_reads_leave_draft_and_archived_targets_out_of_relations_and_rollups(): void {
+	/**
+	 * Visitors get only the related rows that are ready to show.
+	 *
+	 * @dataProvider unpublished_statuses
+	 *
+	 * @param string $status Status of one of the related rows.
+	 */
+	public function test_public_reads_leave_unpublished_and_archived_targets_out_of_relations_and_rollups( string $status ): void {
 		( new ArchiveCascade() )->register_status();
 		$editor_id = $this->create_user( 'editor' );
 		wp_set_current_user( $editor_id );
@@ -2609,8 +2616,8 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 				'rollup_aggregator'        => 'show_original',
 			)
 		);
-		$draft_id  = $fixture['trashed_target_id'];
-		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $draft_id );
+		$hidden_id = $fixture['trashed_target_id'];
+		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $hidden_id );
 		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $fixture['archived_target_id'] );
 		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $fixture['active_target_id'] );
 		foreach ( array( $source, $target ) as $collection_id ) {
@@ -2623,10 +2630,13 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		}
 		wp_update_post(
 			array(
-				'ID'          => $draft_id,
-				'post_status' => 'draft',
+				'ID'            => $hidden_id,
+				'post_status'   => $status,
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ),
+				'edit_date'     => true,
 			)
 		);
+		$this->assertSame( $status, get_post_status( $hidden_id ) );
 
 		( new ArchiveCascade() )->archive( $fixture['archived_target_id'] );
 
@@ -2653,6 +2663,14 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		wp_set_current_user( $editor_id );
 		$this->assertCount( 3, $this->relation_refs_for_source_row( $fixture ) );
 		$this->assertSame( array( 3, 60.0 ), $this->rollup_values_for_source_row( $fixture ) );
+	}
+
+	public static function unpublished_statuses(): array {
+		return array(
+			'draft'     => array( 'draft' ),
+			'pending'   => array( 'pending' ),
+			'scheduled' => array( 'future' ),
+		);
 	}
 
 	/**

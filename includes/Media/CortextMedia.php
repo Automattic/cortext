@@ -16,7 +16,8 @@
  *     which survives core's `query-attachments` whitelist.
  *
  * It also keeps these files out of the public media endpoint: a file shows
- * where a published page shows it, not in a list of its own.
+ * where a published page shows it, not in a list of its own. Covers can still
+ * be read there, without who uploaded them.
  *
  * @package Cortext
  */
@@ -33,6 +34,7 @@ use WP_Error;
 use WP_Post;
 use WP_REST_Attachments_Controller;
 use WP_REST_Request;
+use WP_REST_Response;
 
 final class CortextMedia {
 
@@ -47,6 +49,7 @@ final class CortextMedia {
 		add_filter( 'rest_attachment_query', array( $this, 'scope_inserter_query' ), 10, 2 );
 		add_filter( 'rest_attachment_query', array( $this, 'leave_out_of_public_lists' ) );
 		add_filter( 'rest_request_before_callbacks', array( $this, 'refuse_public_reads' ), 10, 3 );
+		add_filter( 'rest_prepare_attachment', array( $this, 'leave_out_uploader' ), 10, 2 );
 		add_filter( 'rest_attachment_collection_params', array( $this, 'expose_param' ) );
 	}
 
@@ -270,6 +273,25 @@ final class CortextMedia {
 		}
 
 		return new WP_Error( 'rest_post_invalid_id', __( 'Invalid post ID.', 'cortext' ), array( 'status' => 404 ) );
+	}
+
+	/**
+	 * Leaves who uploaded a Cortext file out of its response, for people who
+	 * can't edit posts.
+	 *
+	 * @param WP_REST_Response $response   Response for the attachment.
+	 * @param WP_Post          $attachment The attachment.
+	 */
+	public function leave_out_uploader( WP_REST_Response $response, WP_Post $attachment ): WP_REST_Response {
+		if ( current_user_can( 'edit_posts' ) || ! has_term( self::TERM, self::TAXONOMY, $attachment ) ) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+		unset( $data['author'] );
+		$response->set_data( $data );
+		$response->remove_link( 'author' );
+		return $response;
 	}
 
 	/**

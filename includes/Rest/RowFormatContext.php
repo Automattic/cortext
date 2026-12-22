@@ -56,7 +56,7 @@ final class RowFormatContext {
 
 	/**
 	 * Whether the values are for a public read. Relations and rollups then
-	 * leave out draft and archived rows, like the public row list does.
+	 * leave out the rows the public row list does.
 	 *
 	 * @var bool
 	 */

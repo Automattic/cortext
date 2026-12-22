@@ -86,14 +86,15 @@ final class Relations {
 
 	/**
 	 * Statuses whose rows a relation doesn't show. Visitors don't see the
-	 * draft and archived ones either, as in public row lists.
+	 * draft, pending, scheduled and archived ones either, as in public row
+	 * lists.
 	 *
 	 * @param bool $public_view Whether it's for a public read.
 	 * @return string[]
 	 */
 	public static function hidden_target_statuses( bool $public_view ): array {
 		return $public_view
-			? array( Documents::STATUS_TRASH, 'draft', Documents::STATUS_ARCHIVED )
+			? array( Documents::STATUS_TRASH, 'draft', 'pending', 'future', Documents::STATUS_ARCHIVED )
 			: array( Documents::STATUS_TRASH );
 	}
 

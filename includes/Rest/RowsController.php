@@ -1630,9 +1630,9 @@ final class RowsController {
 	}
 
 	/**
-	 * Filters trashed targets out of raw relation IDs, and drafts and archived
-	 * rows too in a public read. Callers can prime the post cache first, before this method
-	 * starts calling `get_post`.
+	 * Filters trashed targets out of raw relation IDs, and in a public read the
+	 * rows visitors don't see too. Callers can prime the post cache first,
+	 * before this method starts calling `get_post`.
 	 *
 	 * @param int[]                 $raw_ids Raw target IDs from `Relations::relation_values`.
 	 * @param RowFormatContext|null $ctx     Optional formatting context.
