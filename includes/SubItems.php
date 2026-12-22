@@ -318,7 +318,8 @@ final class SubItems {
 	/**
 	 * SQL condition that keeps a collection listing to what sits under some
 	 * parents: the sub-items of each document, or the top level for 0.
-	 * Listings that don't name any return every document.
+	 * Listings that don't name any return every document. A parent whose status
+	 * the listing does not show has no sub-items in it.
 	 *
 	 * The top level holds every document without a listed parent: one with no
 	 * parent, or with a parent whose status the listing does not show.
@@ -331,29 +332,27 @@ final class SubItems {
 	public static function level_where( string $posts, int $parent_field_id, array $parent_ids, array $statuses ): string {
 		global $wpdb;
 
-		$meta_key     = Relations::meta_key( $parent_field_id );
-		$document_ids = array_filter( $parent_ids );
-		$conditions   = array();
+		$document_ids        = array_filter( $parent_ids );
+		$conditions          = array();
+		$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
+		$listed_parent       = "SELECT 1 FROM {$wpdb->postmeta} AS sub_item_link INNER JOIN {$wpdb->posts} AS sub_item_parent ON sub_item_parent.ID = sub_item_link.meta_value WHERE sub_item_link.post_id = {$posts}.ID AND sub_item_link.meta_key = %s AND sub_item_parent.post_status IN ( {$status_placeholders} )";
+		$values              = array_merge( array( Relations::meta_key( $parent_field_id ) ), array_values( $statuses ) );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names and the caller's alias; values go through prepare().
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- Table names and the caller's alias; values go through prepare().
 		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per value.
 		if ( count( $document_ids ) > 0 ) {
 			$id_placeholders = implode( ', ', array_fill( 0, count( $document_ids ), '%s' ) );
 			$conditions[]    = $wpdb->prepare(
-				"EXISTS ( SELECT 1 FROM {$wpdb->postmeta} AS sub_item_link WHERE sub_item_link.post_id = {$posts}.ID AND sub_item_link.meta_key = %s AND sub_item_link.meta_value IN ( {$id_placeholders} ) )",
-				array_merge( array( $meta_key ), array_map( 'strval', array_values( $document_ids ) ) )
+				"EXISTS ( {$listed_parent} AND sub_item_link.meta_value IN ( {$id_placeholders} ) )",
+				array_merge( $values, array_map( 'strval', array_values( $document_ids ) ) )
 			);
 		}
 
 		if ( in_array( 0, $parent_ids, true ) ) {
-			$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
-			$conditions[]        = $wpdb->prepare(
-				"NOT EXISTS ( SELECT 1 FROM {$wpdb->postmeta} AS sub_item_link INNER JOIN {$wpdb->posts} AS sub_item_parent ON sub_item_parent.ID = sub_item_link.meta_value WHERE sub_item_link.post_id = {$posts}.ID AND sub_item_link.meta_key = %s AND sub_item_parent.post_status IN ( {$status_placeholders} ) )",
-				array_merge( array( $meta_key ), array_values( $statuses ) )
-			);
+			$conditions[] = $wpdb->prepare( "NOT EXISTS ( {$listed_parent} )", $values );
 		}
 		// phpcs:enable WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
 
 		return '( ' . implode( ' OR ', $conditions ) . ' )';
 	}

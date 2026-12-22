@@ -401,7 +401,8 @@ final class Test_Sub_Items extends BaseTestCase {
 		$sql = SubItems::level_where( 'p', 12, array( 7, 9 ), array( 'private' ) );
 
 		$this->assertStringStartsWith( '( EXISTS ( SELECT 1 FROM', $sql );
-		$this->assertStringContainsString( "sub_item_link.post_id = p.ID AND sub_item_link.meta_key = 'field-12' AND sub_item_link.meta_value IN ( '7', '9' )", $sql );
+		// Naming a parent the listing does not show finds nothing.
+		$this->assertStringContainsString( "sub_item_link.post_id = p.ID AND sub_item_link.meta_key = 'field-12' AND sub_item_parent.post_status IN ( 'private' ) AND sub_item_link.meta_value IN ( '7', '9' )", $sql );
 	}
 
 	public function test_the_top_level_can_be_listed_together_with_sub_items(): void {

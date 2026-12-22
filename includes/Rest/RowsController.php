@@ -387,6 +387,9 @@ final class RowsController {
 			$field_schema = PublicViewFields::shown_schema( $field_schema, $public_keys );
 		}
 
+		// How documents nest is one more thing only some views show.
+		$shows_hierarchy = null === $public_keys || isset( $public_keys[ PublicViewFields::SUB_ITEMS ] );
+
 		$requested_fields    = $request->get_param( 'fields' );
 		$formatted_field_ids = is_array( $requested_fields )
 			? $this->filter_requested_field_ids( $requested_fields, $field_ids )
@@ -428,7 +431,7 @@ final class RowsController {
 				'rows'       => array(),
 				'total'      => 0,
 				'totalPages' => 0,
-				'collection' => $this->collection_definition( $collection ),
+				'collection' => $this->collection_definition( $collection, $shows_hierarchy ),
 				'fields'     => $fields,
 			);
 			if ( null !== $collection_view ) {
@@ -500,7 +503,7 @@ final class RowsController {
 		// request names. Lookups by ID return the rows asked for, wherever
 		// they sit.
 		$has_include     = array_key_exists( 'include', $query_params );
-		$parent_ids      = $has_include ? array() : (array) $request->get_param( 'parent' );
+		$parent_ids      = $has_include || ! $shows_hierarchy ? array() : (array) $request->get_param( 'parent' );
 		$parent_field_id = count( $parent_ids ) === 0 ? 0 : SubItems::parent_field_id( $collection_id );
 		$level           = $parent_field_id > 0
 			? array(
@@ -679,13 +682,15 @@ final class RowsController {
 			FormulaMaterializer::recompute_posts( $collection_id, $posts );
 		}
 
-		$hierarchy         = SubItems::hierarchy_for_rows(
-			array_map( static fn( WP_Post $post ): int => (int) $post->ID, $posts ),
-			$collection_id,
-			$row_statuses
-		);
-		$ctx->parent_ids   = $hierarchy['parents'];
-		$ctx->child_counts = $hierarchy['child_counts'];
+		if ( $shows_hierarchy ) {
+			$hierarchy         = SubItems::hierarchy_for_rows(
+				array_map( static fn( WP_Post $post ): int => (int) $post->ID, $posts ),
+				$collection_id,
+				$row_statuses
+			);
+			$ctx->parent_ids   = $hierarchy['parents'];
+			$ctx->child_counts = $hierarchy['child_counts'];
+		}
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of
@@ -703,7 +708,7 @@ final class RowsController {
 			'rows'       => $rows,
 			'total'      => $total,
 			'totalPages' => $total_pages,
-			'collection' => $this->collection_definition( $collection ),
+			'collection' => $this->collection_definition( $collection, $shows_hierarchy ),
 			'fields'     => $fields,
 		);
 		if ( null !== $collection_view ) {
@@ -2487,6 +2492,10 @@ final class RowsController {
 				$hidden[ $key ] = true;
 			}
 		}
+		if ( ! isset( $public_keys[ PublicViewFields::SUB_ITEMS ] ) ) {
+			$hidden['parent']      = true;
+			$hidden['child_count'] = true;
+		}
 		if ( ! isset( $public_keys['cover'] ) ) {
 			$hidden['cover']          = true;
 			$hidden['featured_media'] = true;
@@ -3206,10 +3215,11 @@ final class RowsController {
 	 * `detail_layout` is the order and visibility of the properties a row
 	 * shows on its page.
 	 *
-	 * @param WP_Post $collection Collection post.
+	 * @param WP_Post $collection      Collection post.
+	 * @param bool    $shows_hierarchy Whether to name the properties sub-items use.
 	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null}
 	 */
-	private function collection_definition( WP_Post $collection ): array {
+	private function collection_definition( WP_Post $collection, bool $shows_hierarchy ): array {
 		$manual_order = new RowsManualOrder();
 		return array(
 			'id'                  => $collection->ID,
@@ -3221,7 +3231,7 @@ final class RowsController {
 			'detail_layout'       => Document::sanitize_detail_layout(
 				get_post_meta( $collection->ID, 'cortext_detail_layout', true )
 			),
-			'sub_items'           => SubItems::definition( $collection->ID ),
+			'sub_items'           => $shows_hierarchy ? SubItems::definition( $collection->ID ) : null,
 		);
 	}
 

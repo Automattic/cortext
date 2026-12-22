@@ -626,6 +626,14 @@ test.describe( 'rows endpoint server query', () => {
 				parent: 0,
 				child_count: 1,
 			} );
+			// The parent in Trash has no sub-items to list.
+			expect(
+				rowIds(
+					await queryRows( requestUtils, collection.id, {
+						parent: rows.bravo.id,
+					} )
+				)
+			).toEqual( [] );
 		} finally {
 			if ( fixture ) {
 				for ( const row of Object.values( fixture.rows ) ) {
