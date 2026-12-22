@@ -223,6 +223,44 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		return $method->invoke( $query, 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'publish' ), $group );
 	}
 
+	public function test_a_failed_index_read_falls_back_instead_of_reading_as_no_rows(): void {
+		global $wpdb;
+		$plan = $this->plan(
+			array(
+				'field'     => 'field-103',
+				'direction' => 'desc',
+			),
+			array(
+				'field'     => 'field-102',
+				'direction' => 'asc',
+			)
+		);
+		$this->assertIsArray( $plan );
+		// The count works, then the database fails the page of IDs, which
+		// get_col() returns as an empty list.
+		$answer = static function ( $results, string $sql ) use ( $wpdb ) {
+			if ( str_starts_with( $sql, 'SELECT COUNT(DISTINCT p.ID)' ) ) {
+				return array( (object) array( 'total' => '3' ) );
+			}
+			if ( str_starts_with( $sql, 'SELECT DISTINCT p.ID' ) ) {
+				$wpdb->last_error = 'Query execution was interrupted';
+			}
+			return $results;
+		};
+		$method = new \ReflectionMethod( FieldValueReadQuery::class, 'run_plan_ids' );
+		$method->setAccessible( true );
+
+		add_filter( 'wordbless_wpdb_query_results', $answer, 10, 2 );
+		try {
+			$result = $method->invoke( new FieldValueReadQuery(), $plan, 1, 25 );
+		} finally {
+			remove_filter( 'wordbless_wpdb_query_results', $answer );
+			$wpdb->last_error = '';
+		}
+
+		$this->assertNull( $result, 'A failure sends the read to the postmeta query, which reports it.' );
+	}
+
 	public function test_rejects_custom_text_sorts_that_need_full_values(): void {
 		$query  = new FieldValueReadQuery();
 		$schema = $this->field_schema();

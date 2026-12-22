@@ -646,14 +646,14 @@ describe( 'PublicDataView', () => {
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.sort ).toBeNull();
 	} );
 
-	it( 'says the documents could not load and retries on request', () => {
+	it( 'says the documents could not load above the rows and retries on request', () => {
 		const retry = jest.fn();
 		usePublicRows.mockReturnValue( {
-			data: [],
+			data: [ { id: 1 } ],
 			fields: [],
-			paginationInfo: { totalItems: 0, totalPages: 0 },
+			paginationInfo: { totalItems: 2, totalPages: 2 },
 			isLoading: false,
-			hasError: true,
+			error: new Error( 'Rows request failed with 500' ),
 			retry,
 		} );
 
@@ -662,9 +662,28 @@ describe( 'PublicDataView', () => {
 		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
 			"Couldn't load documents."
 		);
-		expect( mockDataViews ).not.toHaveBeenCalled();
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].data ).toEqual( [
+			{ id: 1 },
+		] );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
 		expect( retry ).toHaveBeenCalledTimes( 1 );
+		// The button goes away once the rows load, so the view keeps focus.
+		expect( screen.getByRole( 'status' ).parentElement ).toHaveFocus();
+	} );
+
+	it( 'keeps an empty status area mounted while nothing failed', () => {
+		usePublicRows.mockReturnValue( {
+			data: [],
+			fields: [],
+			paginationInfo: { totalItems: 0, totalPages: 0 },
+			isLoading: false,
+			error: null,
+			retry: jest.fn(),
+		} );
+
+		renderPublicDataView( { type: 'table' }, { mode: 'pages' } );
+
+		expect( screen.getByRole( 'status' ) ).toBeEmptyDOMElement();
 	} );
 
 	it( 'shows a local fallback when a public DataView render throws', () => {

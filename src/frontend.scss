@@ -365,7 +365,13 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	color: var(--cortext-gray-900);
 }
 
+// Takes focus after Retry, so keyboard users stay on the view.
+.cortext-public-data-view:focus {
+	outline: none;
+}
+
 .cortext-public-data-view-error {
+	margin-bottom: $grid-unit-20;
 	padding: $grid-unit-20;
 	border: $border-width solid var(--cortext-gray-200);
 	border-radius: 4px;

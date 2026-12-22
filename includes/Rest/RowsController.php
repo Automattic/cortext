@@ -499,6 +499,9 @@ final class RowsController {
 					$where_sql,
 					$filter_sql['join']
 				);
+				if ( is_wp_error( $response['calculations'] ) ) {
+					return $response['calculations'];
+				}
 			}
 
 			return new WP_REST_Response( $response, 200 );
@@ -595,6 +598,9 @@ final class RowsController {
 				$where_sql,
 				$filter_sql['join']
 			);
+			if ( is_wp_error( $response['calculations'] ) ) {
+				return $response['calculations'];
+			}
 		}
 
 		return $this->with_public_cache_headers( new WP_REST_Response( $response, 200 ), $request );
@@ -842,8 +848,9 @@ final class RowsController {
 			$request->get_param( 'group' )
 		);
 
-		$wpdb->last_error = '';
-		$query            = $scope->run( $query_args );
+		// Each query clears the last error, so check after every one.
+		$query  = $scope->run( $query_args );
+		$failed = '' !== $wpdb->last_error;
 
 		// WP_Query skips the count when the page is empty, so a page past the
 		// end reports 0 rows in total. Count on the first page instead, as
@@ -860,17 +867,22 @@ final class RowsController {
 			);
 			$query->found_posts   = $count_query->found_posts;
 			$query->max_num_pages = $count_query->max_num_pages;
+			$failed               = $failed || '' !== $wpdb->last_error;
 		}
 
-		if ( '' !== $wpdb->last_error ) {
-			return new WP_Error(
-				'cortext_rows_query_failed',
-				__( "Couldn't load these documents.", 'cortext' ),
-				array( 'status' => 500 )
-			);
-		}
+		return $failed ? self::rows_query_failed() : $query;
+	}
 
-		return $query;
+	/**
+	 * The error for a rows query the database failed, so a failure doesn't
+	 * read as an empty collection.
+	 */
+	private static function rows_query_failed(): WP_Error {
+		return new WP_Error(
+			'cortext_rows_query_failed',
+			__( "Couldn't load these documents.", 'cortext' ),
+			array( 'status' => 500 )
+		);
 	}
 
 	/**
@@ -935,7 +947,7 @@ final class RowsController {
 		array $field_schema,
 		string $where_sql,
 		string $join_sql
-	): array {
+	): array|WP_Error {
 		$posts = $this->query_posts_for_calculations(
 			$request,
 			$collection_id,
@@ -945,6 +957,9 @@ final class RowsController {
 			$where_sql,
 			$join_sql
 		);
+		if ( is_wp_error( $posts ) ) {
+			return $posts;
+		}
 
 		return $this->calculate_rows( $posts, $calculation_requests, $field_schema );
 	}
@@ -969,7 +984,9 @@ final class RowsController {
 		array $field_schema,
 		string $where_sql,
 		string $join_sql
-	): array {
+	): array|WP_Error {
+		global $wpdb;
+
 		$scope = new RowsQueryScope(
 			$row_query,
 			$field_schema,
@@ -982,6 +999,9 @@ final class RowsController {
 		$query = $scope->run(
 			$this->build_calculation_query_args( $request, $collection_id, $row_statuses )
 		);
+		if ( '' !== $wpdb->last_error ) {
+			return self::rows_query_failed();
+		}
 
 		return array_values(
 			array_filter(
