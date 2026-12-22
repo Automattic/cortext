@@ -122,6 +122,7 @@ import {
 } from './dataViewSelection';
 import { useCollectionFieldsContext } from './CollectionFieldsContext';
 import { toDataViewId, toRecordId } from '../hooks/fieldIds';
+import { warnBeforeLeaving } from '../utils/leaveWarning';
 import useCollectionRows from '../hooks/useCollectionRows';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
@@ -802,6 +803,9 @@ export default function CollectionDataViews( {
 			}
 			mutateRows( nextData );
 			pendingBoardMoves.current += 1;
+			// A move waits for the ones before it, here in the page: closing
+			// it meanwhile would lose the move.
+			const saved = warnBeforeLeaving();
 
 			const save = async () => {
 				try {
@@ -847,6 +851,7 @@ export default function CollectionDataViews( {
 				}
 			};
 			const settle = () => {
+				saved();
 				pendingBoardMoves.current -= 1;
 				scheduleRowSaveRefresh();
 			};
