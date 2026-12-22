@@ -11,6 +11,8 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Formula\LiveValues;
+
 /**
  * Holds field metadata for one `get_rows()` call. The controller passes this
  * object through the formatter instead of keeping cache state on itself.
@@ -76,4 +78,12 @@ final class RowFormatContext {
 	 * @var array<int, int>
 	 */
 	public array $child_counts = array();
+
+	/**
+	 * Calculates volatile formulas for public reads, which don't store them.
+	 * Null for the editor, whose reads store fresh values first.
+	 *
+	 * @var LiveValues|null
+	 */
+	public ?LiveValues $live_formulas = null;
 }

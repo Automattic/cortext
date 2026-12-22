@@ -34,6 +34,7 @@ use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Mention\People;
+use Cortext\Formula\LiveValues;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -572,8 +573,9 @@ final class RowsController {
 		$ctx                 = new RowFormatContext();
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
-		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
-		$ctx->public_view    = ! $ctx->guest_emails;
+		$ctx->guest_emails   = $is_edit;
+		$ctx->public_view    = ! $is_edit;
+		$ctx->live_formulas  = $is_edit ? null : new LiveValues();
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
@@ -1744,11 +1746,18 @@ final class RowsController {
 	/**
 	 * A row's value for a rollup, as the row shows it to the current user.
 	 *
-	 * @param int $row_id   Row post ID.
-	 * @param int $field_id Rollup field post ID.
+	 * @param int  $row_id      Row post ID.
+	 * @param int  $field_id    Rollup field post ID.
+	 * @param bool $public_view Whether it's for a public read, which leaves
+	 *                          out draft and archived rows.
 	 */
-	public function rollup_value( int $row_id, int $field_id ): mixed {
-		return $this->compute_rollup_value( $row_id, $field_id );
+	public function rollup_value( int $row_id, int $field_id, bool $public_view = false ): mixed {
+		$ctx = null;
+		if ( $public_view ) {
+			$ctx              = new RowFormatContext();
+			$ctx->public_view = true;
+		}
+		return $this->compute_rollup_value( $row_id, $field_id, $ctx );
 	}
 
 	private function compute_rollup_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): mixed {
@@ -2219,11 +2228,15 @@ final class RowsController {
 
 		// Hydrate relation and rollup values for every collection the row belongs
 		// to, de-duplicated, so a multi-collection row's detail shows values for
-		// all of its groups instead of only the source collection.
+		// all of its groups instead of only the source collection. Editor reads
+		// refresh formula values first; other reads calculate them on the fly,
+		// so reads don't write.
 		$field_ids = array();
 		if ( $include_hydrated ) {
 			foreach ( $collections as $collection ) {
-				FormulaMaterializer::recompute_row( (int) $collection->ID, $post->ID );
+				if ( 'edit' === $context ) {
+					FormulaMaterializer::recompute_row( (int) $collection->ID, $post->ID );
+				}
 				$collection_field_ids = $shown_only
 					? Document::detail_layout_visible_field_ids( $collection->ID )
 					: Document::collection_field_ids( $collection->ID );
@@ -2258,12 +2271,7 @@ final class RowsController {
 				} elseif ( 'person' === $field_type ) {
 					$hydrated[ $key ] = $this->format_person_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'formula' === $field_type ) {
-					$hydrated[ $key ] = $this->format_typed_value(
-						$post->ID,
-						$field_id,
-						$this->formula_result_type_for( $field_id ),
-						false
-					);
+					$hydrated[ $key ] = $this->format_formula_value( $post, $field_id, $ctx );
 				} else {
 					$hydrated[ $key ] = $this->format_typed_value(
 						$post->ID,
@@ -2365,12 +2373,7 @@ final class RowsController {
 			} elseif ( 'person' === $field_type ) {
 				$meta[ $key ] = $this->format_person_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'formula' === $field_type ) {
-				$meta[ $key ] = $this->format_typed_value(
-					$post->ID,
-					$field_id,
-					$this->formula_result_type_for( $field_id ),
-					false
-				);
+				$meta[ $key ] = $this->format_formula_value( $post, $field_id, $ctx );
 			} else {
 				$meta[ $key ] = $this->format_typed_value(
 					$post->ID,
@@ -2619,6 +2622,9 @@ final class RowsController {
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
 		$ctx->public_view    = ! $ctx->guest_emails;
+		if ( $ctx->public_view ) {
+			$ctx->live_formulas ??= new LiveValues();
+		}
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );
@@ -2767,6 +2773,33 @@ final class RowsController {
 		}
 
 		return $stored;
+	}
+
+	/**
+	 * A row's formula value as the response shows it. Public reads calculate
+	 * volatile formulas instead of showing the stored value.
+	 *
+	 * @param WP_Post               $post     Row post.
+	 * @param int                   $field_id Formula field ID.
+	 * @param RowFormatContext|null $ctx      Formatting context.
+	 * @return mixed
+	 */
+	private function format_formula_value( WP_Post $post, int $field_id, ?RowFormatContext $ctx ) {
+		$type = $this->formula_result_type_for( $field_id );
+		if ( null === $ctx?->live_formulas || ! LiveValues::is_volatile( $field_id ) ) {
+			return $this->format_typed_value( $post->ID, $field_id, $type, false );
+		}
+
+		$value = $ctx->live_formulas->value( $post, $field_id );
+		if ( 'date' === $type || 'datetime' === $type ) {
+			$parts = DateValue::parse( $value, $type );
+			return null === $parts ? '' : DateValue::join( $parts['start'], $parts['end'] );
+		}
+		return match ( $type ) {
+			'number' => is_numeric( $value ) ? (float) $value : null,
+			'checkbox' => null !== $value && '' !== $value && Relations::is_truthy( $value ),
+			default => null === $value ? '' : (string) $value,
+		};
 	}
 
 	private function formula_result_type_for( int $field_id ): string {

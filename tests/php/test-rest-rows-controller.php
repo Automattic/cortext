@@ -1915,7 +1915,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
 	}
 
-	public function test_view_context_serves_stored_formula_values(): void {
+	public function test_view_context_calculates_formulas_without_storing_them(): void {
 		$fixture    = $this->create_collection_fixture( 'formula-view', 'number', 'publish' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
 		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
@@ -1933,19 +1933,164 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		wp_set_current_user( 0 );
 		$view = $this->query_rows(
-			$params + array(
+			array(
+				'trait'   => $fixture['collection_id'],
 				'context' => 'view',
 				'source'  => PublicViewFields::source_token( $page_id ),
 			)
 		);
 		$this->assertSame( 200, $view->get_status() );
-		$this->assertSame( -999.0, (float) $view->get_data()['rows'][0]['meta'][ $key ] );
+		$this->assertSame( 0.0, $view->get_data()['rows'][0]['meta'][ $key ] );
 		$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
 
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$edit = $this->query_rows( $params );
 		$this->assertSame( 200, $edit->get_status() );
 		$this->assertNotSame( '-999', get_post_meta( $row_id, $key, true ) );
+	}
+
+	public function test_wp_v2_view_context_calculates_formulas_without_storing_them(): void {
+		$fixture    = $this->create_collection_fixture( 'wpv2-formula-view', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		$key        = "field-{$formula_id}";
+		update_post_meta( $row_id, $key, '-999' );
+
+		wp_set_current_user( 0 );
+		$single = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$row_id}" ) );
+		$this->assertSame( 200, $single->get_status() );
+		$this->assertSame( 0.0, $single->get_data()['cortext_hydrated_meta'][ $key ] );
+
+		$list = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$list->set_param( 'include', array( $row_id ) );
+		$records = rest_do_request( $list )->get_data();
+		$this->assertSame( array( $row_id ), array_column( $records, 'id' ) );
+		$this->assertSame( 0.0, $records[0]['cortext_hydrated_meta'][ $key ] );
+
+		$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->get_document_record( $row_id, 'cortext_hydrated_meta' );
+		$this->assertNotSame( '-999', get_post_meta( $row_id, $key, true ) );
+	}
+
+	public function test_public_reads_never_show_a_stored_formula_value_from_a_private_rollup(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'private-invoices', 'number' );
+		$source      = $this->create_collection_fixture( 'public-projects', 'text', 'publish' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$this->add_field_to_collection(
+			$source['collection_id'],
+			'rollup',
+			array(
+				'rollup_relation_field_id' => (string) $relation_id,
+				'rollup_target_field_id'   => (string) $target['field_id'],
+				'rollup_aggregator'        => 'sum',
+				'rollup_target_type'       => 'number',
+			)
+		);
+		$formula_id = $this->create_formula_field( $source['collection_id'], 'Invoiced', 'prop("Rollup") + 0' );
+		$key        = "field-{$formula_id}";
+		$row_id     = $this->create_row_for_collection( $source['collection_id'], 'Launch' );
+		$invoice_id = $this->create_row_fixture( $target['collection_id'], 'Invoice', 'private', array( "field-{$target['field_id']}" => '999' ) );
+		add_post_meta( $row_id, "field-{$relation_id}", (string) $invoice_id );
+		FormulaMaterializer::recompute_row( $source['collection_id'], $row_id );
+		$this->assertSame( 999.0, (float) get_post_meta( $row_id, $key, true ), 'An editor stores the private sum.' );
+
+		$page_id = $this->create_page_showing( $source['collection_id'], array( 'fields' => array( $key ) ) );
+
+		$rows   = $this->query_public_rows( $source['collection_id'], $page_id );
+		$single = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$row_id}" ) );
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) );
+
+		// A visitor can't list the invoices, so the rollup reads none, as the
+		// rollup column shows it to them.
+		$this->assertSame( 0.0, $single->get_data()['cortext_hydrated_meta'][ $key ] );
+		$this->assertSame( 0.0, $rows->get_data()['rows'][0]['meta'][ $key ] );
+		$this->assertSame( 0.0, $values['fields'][ $formula_id ] );
+		$this->assertSame( 999.0, (float) get_post_meta( $row_id, $key, true ) );
+	}
+
+	public function test_public_rows_calculate_a_formula_over_a_private_rollup_as_the_visitor(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture    = $this->create_relation_rollup_fixture( 'payroll' ); // Sum rollup: 10 + 20 + 30, target private.
+		$source     = $fixture['source_collection_id'];
+		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
+		wp_update_post( array( 'ID' => $fixture['sum_field_id'], 'post_title' => 'Salary sum' ) );
+		foreach ( array( $source, $fixture['source_row_id'] ) as $post_id ) {
+			wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
+		}
+		$formula_id = $this->create_formula_field( $source, 'Doubled', 'prop("Salary sum") * 2' );
+		$key        = "field-{$formula_id}";
+		$this->assertSame( 120.0, (float) $this->source_row_meta( $fixture )[ $key ] ); // The editor's read stores 120.
+
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array( $key ) ) );
+		$rows    = array_column( $this->query_public_rows( $source, $page_id )->get_data()['rows'], null, 'id' );
+		$this->assertSame( 0.0, (float) $rows[ $fixture['source_row_id'] ]['meta'][ $key ] );
+
+		$document = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$fixture['source_row_id']}" ) );
+		$this->assertSame( 200, $document->get_status() );
+		$this->assertSame( 120.0, (float) get_post_meta( $fixture['source_row_id'], $key, true ) ); // Public reads don't store.
+	}
+
+	public function test_public_rows_calculate_a_formula_over_a_rollup_without_draft_targets(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_relation_rollup_fixture( 'draftsum' );
+		$source  = $fixture['source_collection_id'];
+		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
+		wp_update_post( array( 'ID' => $fixture['sum_field_id'], 'post_title' => 'Total' ) );
+		foreach ( array( $source, $target ) as $collection_id ) {
+			wp_update_post( array( 'ID' => $collection_id, 'post_status' => 'publish' ) );
+		}
+		wp_update_post( array( 'ID' => $fixture['trashed_target_id'], 'post_status' => 'draft' ) );
+		$formula_id = $this->create_formula_field( $source, 'Doubled', 'prop("Total") * 2' );
+		$key        = "field-{$formula_id}";
+		$this->assertSame( 120.0, (float) $this->source_row_meta( $fixture )[ $key ] );
+
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array( $key ) ) );
+		$rows    = array_column( $this->query_public_rows( $source, $page_id )->get_data()['rows'], null, 'id' );
+		$this->assertSame( 60.0, (float) $rows[ $fixture['source_row_id'] ]['meta'][ $key ] );
+	}
+
+	public function test_typed_values_for_row_in_view_context_calculates_formulas_without_storing_them(): void {
+		$fixture    = $this->create_collection_fixture( 'typed-formula-view', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		update_post_meta( $row_id, "field-{$formula_id}", '-999' );
+
+		wp_set_current_user( 0 );
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) );
+
+		$this->assertSame( 0.0, $values['fields'][ $formula_id ] );
+		$this->assertSame( '-999', get_post_meta( $row_id, "field-{$formula_id}", true ) );
+	}
+
+	public function test_wp_v2_edit_context_without_permission_does_not_recompute_formulas(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture    = $this->create_collection_fixture( 'wpv2-formula-forbidden', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		$key        = "field-{$formula_id}";
+		update_post_meta( $row_id, $key, '-999' );
+
+		foreach ( array( 0, $this->create_user( 'subscriber' ), $this->create_user( 'author' ) ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$row_id}" );
+			$request->set_param( 'context', 'edit' );
+			$response = rest_do_request( $request );
+
+			$this->assertContains( $response->get_status(), array( 401, 403 ) );
+			$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
+		}
 	}
 
 	public function test_formulas_read_created_by_and_last_edited_by(): void {
