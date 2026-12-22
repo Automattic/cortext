@@ -2508,6 +2508,96 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertEquals( 19, Materializer::formula_value( get_post( $project ), $days ), 'A latest date reads as a date.' );
 	}
 
+	public function test_recalculating_a_collection_stores_each_value_and_loads_rows_together(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'recompute' );
+		$paid    = $this->create_member_row( $fixture['target'], 'Paid invoice', '2026-12-01 10:00:00' );
+		$gone    = $this->create_member_row( $fixture['target'], 'Trashed invoice', '2026-12-01 10:00:00' );
+		$skipped = $this->create_member_row( $fixture['target'], 'Invoice no formula reads', '2026-12-01 10:00:00' );
+		update_post_meta( $paid, "field-{$fixture['amount']}", 50 );
+		update_post_meta( $gone, "field-{$fixture['amount']}", 1000 );
+		wp_trash_post( $gone );
+		$unused  = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                 => 'Unused invoices',
+				'type'                  => 'relation',
+				'related_collection_id' => $fixture['target'],
+			)
+		)->get_data()['id'];
+		$formula = function ( string $title, string $expression ) use ( $fixture ): int {
+			return (int) $this->create_field(
+				$fixture['source'],
+				array(
+					'title'      => $title,
+					'type'       => 'formula',
+					'expression' => $expression,
+				)
+			)->get_data()['id'];
+		};
+		$sum     = $formula( 'Invoiced', 'prop("Invoices").map(current.prop("Amount")).sum()' );
+		$rolled  = $formula( 'Rolled up', 'prop("Total") + 0' );
+
+		// More rows than a chunk holds, so the rows load in two chunks.
+		$projects = array();
+		foreach ( range( 1, 502 ) as $index ) {
+			$project = $this->create_member_row( $fixture['source'], "Project {$index}", '2026-12-01 10:00:00' );
+			// A trashed invoice and one that no longer exists read as nothing.
+			Relations::set_relation_values( $project, $fixture['relation'], array( $paid, $gone, 999999 ), true );
+			Relations::set_relation_values( $project, $unused, array( $skipped ), true );
+			update_post_meta( $project, "field-{$sum}", '-1' );
+			update_post_meta( $project, "field-{$rolled}", '-1' );
+			$projects[] = $project;
+		}
+		// The first row also links to the last one, which the second chunk
+		// loads again after the first chunk drops it.
+		$last = end( $projects );
+		update_post_meta( $last, "field-{$fixture['amount']}", 7 );
+		Relations::set_relation_values( $projects[0], $fixture['relation'], array( $paid, $gone, 999999, $last ), true );
+
+		// The test database answers SQL through this filter.
+		$queries = array();
+		$capture = static function ( $results, $query ) use ( &$queries ) {
+			$queries[] = (string) $query;
+			return $results;
+		};
+		wp_cache_flush();
+		add_filter( 'wordbless_wpdb_query_results', $capture, 10, 2 );
+		Materializer::recompute_collection( $fixture['source'] );
+		remove_filter( 'wordbless_wpdb_query_results', $capture );
+		$this->assertFalse( wp_cache_get( $projects[1], 'post_meta' ), 'Rows leave the cache once stored.' );
+
+		$this->assertEquals( 57, get_post_meta( $projects[0], "field-{$sum}", true ), 'A link into the next chunk reads its document.' );
+		foreach ( array_slice( $projects, 1 ) as $project ) {
+			$this->assertEquals( 50, get_post_meta( $project, "field-{$sum}", true ), 'A stale value is stored again.' );
+			$this->assertEquals( 50, get_post_meta( $project, "field-{$rolled}", true ) );
+		}
+		$this->assertEquals( 50, Materializer::formula_value( get_post( $last ), $sum ), 'Each row stores what it reads on its own.' );
+
+		// Each chunk's meta loads in one query, and so does the meta of the
+		// documents its formulas read. The last row loads again with its
+		// chunk after the first chunk dropped it.
+		$meta_query = static fn( array $ids ): string => 'SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (' . implode( ',', $ids ) . ') ORDER BY meta_id ASC';
+		$this->assertContains( $meta_query( array_slice( $projects, 0, 500 ) ), $queries );
+		$this->assertContains( $meta_query( array_slice( $projects, 500 ) ), $queries );
+		$this->assertContains( $meta_query( array( $paid, $gone, 999999, $last ) ), $queries );
+		$this->assertContains( $meta_query( array( $paid, $gone, 999999 ) ), $queries );
+		// No row reads its meta on its own. The test database neither counts
+		// queries nor keeps the posts it loads in batches, so this checks
+		// the meta queries themselves.
+		foreach ( $projects as $project ) {
+			$this->assertNotContains( $meta_query( array( $project ) ), $queries );
+		}
+		// A relation no formula reads loads nothing.
+		$this->assertSame( array(), preg_grep( "/\\b{$skipped}\\b/", $queries ) );
+
+		// A persistent cache is shared with other requests, so rows stay.
+		wp_using_ext_object_cache( true );
+		Materializer::recompute_collection( $fixture['source'] );
+		wp_using_ext_object_cache( false );
+		$this->assertNotFalse( wp_cache_get( $projects[1], 'post_meta' ) );
+	}
+
 	public function test_formula_reads_the_documents_a_relation_links_to(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$fixture = $this->rollup_fixture( 'formula' );

@@ -776,6 +776,8 @@ This is fine while collections are small and formulas are few. It becomes the wr
 
 Archived rows remain part of these collection-wide passes because relations and rollups still include their values. As an archive grows, formula edits and volatile sort or filter requests therefore spend more time updating rows that regular collection views do not show.
 
+A collection-wide pass loads its rows and the documents they link to in chunks of 500 before calculating them. If someone edits one of those documents while its chunk is being calculated, the pass can store a value calculated from what the document held before the edit, over the time a chunk takes rather than the time one row takes. The next read or save calculates it again.
+
 **Where.** `includes/Formula/Materializer.php`, formula refresh calls in `includes/PostType/Document.php`, `includes/Rest/RowsController.php`, and `includes/Rest/FieldsController.php`, plus formula indexing in `includes/FieldValues/FieldValueIndex.php`.
 
 **Solution.** For non-volatile formulas, keep materialized row meta as the source of truth and make refresh narrower. Row writes should recompute only formulas that depend on the changed field, in dependency order. Formula create/update can mark affected rows dirty and process them in batches instead of blocking the request on the whole collection.
