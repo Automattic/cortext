@@ -1,0 +1,263 @@
+/**
+ * E2E coverage for dragging blocks in the canvas: a copy of them shows where
+ * they will land, and the document only changes on drop.
+ */
+
+const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
+
+function paragraph( text ) {
+	return `<!-- wp:paragraph --><p>${ text }</p><!-- /wp:paragraph -->`;
+}
+
+const CONTENT = [
+	paragraph( 'Stay first' ),
+	`<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column">${ paragraph(
+		'Left A'
+	) }${ paragraph(
+		'Left B'
+	) }</div><!-- /wp:column --></div><!-- /wp:columns -->`,
+	paragraph( 'Drag one' ),
+	paragraph( 'Drag two' ),
+	paragraph( 'Stay last' ),
+].join( '\n\n' );
+
+function canvas( page ) {
+	return page.frameLocator( 'iframe[name="editor-canvas"]' );
+}
+
+function dropCopy( page ) {
+	return canvas( page ).locator( '.cortext-drop-ghost' );
+}
+
+function block( page, text ) {
+	return canvas( page ).locator( '[data-type="core/paragraph"]', {
+		hasText: text,
+	} );
+}
+
+// The document's paragraphs, nested ones inside brackets.
+function documentText( page ) {
+	return page.evaluate( () => {
+		const walk = ( blocks ) =>
+			blocks
+				.filter(
+					( { name, innerBlocks } ) =>
+						name === 'core/paragraph' || innerBlocks.length
+				)
+				.map( ( { attributes, innerBlocks } ) =>
+					innerBlocks.length
+						? `[${ walk( innerBlocks ) }]`
+						: String( attributes.content )
+				)
+				.join( ', ' );
+		return walk( window.wp.data.select( 'core/block-editor' ).getBlocks() );
+	} );
+}
+
+const BEFORE = 'Stay first, [[Left A, Left B]], Drag one, Drag two, Stay last';
+
+// Moves the held pointer over a block, at `ratio` of its height. A still
+// pointer keeps sending dragover in a real browser, and not here.
+async function dragOver( page, target, ratio ) {
+	const { x, y, height } = await target.boundingBox();
+	await page.mouse.move( x + 100, y + height * ratio, { steps: 10 } );
+	for ( let i = 0; i < 20; i++ ) {
+		await page.waitForTimeout( 50 );
+		await page.mouse.move( x + 100, y + height * ratio );
+	}
+}
+
+async function grabHandle( page, text ) {
+	await block( page, text ).click();
+	const handle = page.getByRole( 'button', { name: 'Drag', exact: true } );
+	const { x, y, width, height } = await handle.boundingBox();
+	await page.mouse.move( x + width / 2, y + height / 2 );
+	await page.mouse.down();
+	// Give the browser a moment to take the press as the start of a drag.
+	await page.waitForTimeout( 100 );
+}
+
+// Pressed within some 100ms of a drop, sooner than anyone would, the editor uses
+// up the undo step without moving the blocks back.
+async function undo( page, pageUtils ) {
+	await page.waitForTimeout( 300 );
+	await pageUtils.pressKeys( 'primary+z' );
+}
+
+test.describe( 'Dragging blocks in the canvas', () => {
+	let doc;
+
+	test.beforeEach( async ( { admin, page, requestUtils } ) => {
+		doc = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { title: 'E2E Drag', status: 'private', content: CONTENT },
+		} );
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ doc.id }`
+		);
+		await expect( block( page, 'Drag one' ) ).toBeVisible();
+	} );
+
+	test.afterEach( async ( { requestUtils } ) => {
+		await requestUtils.rest( {
+			method: 'DELETE',
+			path: `/wp/v2/crtxt_documents/${ doc.id }`,
+			params: { force: true },
+		} );
+	} );
+
+	test( 'shows a block where it will land, and one undo takes the move back', async ( {
+		page,
+		pageUtils,
+	} ) => {
+		await grabHandle( page, 'Drag one' );
+		await dragOver( page, block( page, 'Left B' ), 0.2 );
+
+		const copy = dropCopy( page );
+		await expect( copy ).toContainText( 'Drag one' );
+		await expect(
+			copy.locator( 'xpath=preceding-sibling::*[1]' )
+		).toHaveText( 'Left A' );
+		// The copy is the only mark, and nothing changed yet.
+		await expect(
+			page.locator(
+				'.block-editor-block-list__insertion-point-indicator'
+			)
+		).toBeHidden();
+		expect( await documentText( page ) ).toBe( BEFORE );
+
+		await page.mouse.up();
+		await expect
+			.poll( () => documentText( page ) )
+			.toBe(
+				'Stay first, [[Left A, Drag one, Left B]], Drag two, Stay last'
+			);
+		await expect( copy ).toHaveCount( 0 );
+
+		await undo( page, pageUtils );
+		await expect.poll( () => documentText( page ) ).toBe( BEFORE );
+	} );
+
+	test( 'keeps the copy still over an empty last line, which the drop replaces', async ( {
+		page,
+	} ) => {
+		await page.evaluate( () =>
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.insertBlock(
+					window.wp.blocks.createBlock( 'core/paragraph' ),
+					undefined,
+					'',
+					false
+				)
+		);
+		await grabHandle( page, 'Drag one' );
+		const line = canvas( page )
+			.locator( '[data-type="core/paragraph"]' )
+			.last();
+		const { x, y, height } = await line.boundingBox();
+		await dragOver( page, line, 0.5 );
+
+		await expect( dropCopy( page ) ).toBeVisible();
+		await dropCopy( page ).evaluate( ( copy ) => {
+			copy.ownerDocument.defaultView.copyRemovals = 0;
+			new copy.ownerDocument.defaultView.MutationObserver(
+				( records ) => {
+					copy.ownerDocument.defaultView.copyRemovals +=
+						records.filter( ( { removedNodes } ) =>
+							Array.from( removedNodes ).includes( copy )
+						).length;
+				}
+			).observe( copy.parentNode, { childList: true } );
+		} );
+		for ( let i = 0; i < 24; i++ ) {
+			await page.waitForTimeout( 50 );
+			await page.mouse.move( x + 100, y + height / 2 );
+		}
+		expect(
+			await dropCopy( page ).evaluate(
+				( copy ) => copy.ownerDocument.defaultView.copyRemovals
+			)
+		).toBe( 0 );
+
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
+	} );
+
+	test( 'puts everything back when the drag is cancelled', async ( {
+		page,
+	} ) => {
+		await grabHandle( page, 'Drag one' );
+		await dragOver( page, block( page, 'Stay first' ), 0.8 );
+		await expect( dropCopy( page ) ).toBeVisible();
+
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
+
+		await expect( dropCopy( page ) ).toHaveCount( 0 );
+		await expect( block( page, 'Drag one' ) ).toBeVisible();
+		await expect(
+			page.locator(
+				'.block-editor-block-list__insertion-point-indicator'
+			)
+		).toHaveCount( 0 );
+		expect( await documentText( page ) ).toBe( BEFORE );
+	} );
+
+	test( 'shows several blocks grabbed in the canvas together', async ( {
+		page,
+	} ) => {
+		await page.evaluate( () => {
+			const { getBlocks } = window.wp.data.select( 'core/block-editor' );
+			const ids = getBlocks()
+				.filter( ( { attributes } ) =>
+					String( attributes.content ?? '' ).startsWith( 'Drag' )
+				)
+				.map( ( { clientId } ) => clientId );
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.multiSelect( ids[ 0 ], ids[ 1 ] );
+		} );
+		await block( page, 'Drag one' ).hover();
+		await page.mouse.down();
+		await page.waitForTimeout( 100 );
+		await dragOver( page, block( page, 'Stay first' ), 0.8 );
+
+		await expect( dropCopy( page ) ).toContainText( 'Drag one' );
+		await expect( dropCopy( page ) ).toContainText( 'Drag two' );
+
+		await page.mouse.up();
+		await expect
+			.poll( () => documentText( page ) )
+			.toBe(
+				'Stay first, Drag one, Drag two, [[Left A, Left B]], Stay last'
+			);
+	} );
+
+	test( 'lands a block dropped on the title right under it, in one undo step', async ( {
+		page,
+		pageUtils,
+	} ) => {
+		await grabHandle( page, 'Drag one' );
+		await dragOver(
+			page,
+			canvas( page ).locator( '[data-type="core/post-title"]' ),
+			0.2
+		);
+		await expect(
+			dropCopy( page ).locator( 'xpath=following-sibling::*[1]' )
+		).toHaveText( 'Stay first' );
+
+		await page.mouse.up();
+		await expect
+			.poll( () => documentText( page ) )
+			.toBe(
+				'Drag one, Stay first, [[Left A, Left B]], Drag two, Stay last'
+			);
+
+		await undo( page, pageUtils );
+		await expect.poll( () => documentText( page ) ).toBe( BEFORE );
+	} );
+} );

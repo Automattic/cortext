@@ -3,7 +3,7 @@ import { useReducedMotion, useRefEffect } from '@wordpress/compose';
 import { useDispatch, useRegistry } from '@wordpress/data';
 
 import { findCanvasFrame } from '../components/canvasFrame';
-import { createDropGhost } from './canvasDropGhost';
+import { DROP_GHOST_CLASS } from './canvasDropGhost';
 
 // tech-debt.md#td-list-view-drop-preview: the block tree keeps its drop
 // target to itself, so this reads the preview row it paints for the drop
@@ -172,10 +172,9 @@ export function placeTreeDrop( target, selectors ) {
 }
 
 /**
- * While a block is dragged in the tree, shows it in the canvas where it would
- * land (a copy of its content, while the block hides in its place) and
- * scrolls the canvas there, so the canvas follows the drag instead of only the
- * tree. Where the copy can't go, the canvas's insertion line marks the spot.
+ * While a block is dragged in the tree, tells the editor where it would land,
+ * so the canvas shows it there (see `useBlockDropCopy`), and scrolls the
+ * canvas to the spot.
  *
  * @return {Function} Ref for the element that holds the block tree.
  */
@@ -190,21 +189,11 @@ export default function useCanvasDropPreview() {
 			const { ownerDocument } = tree;
 			let frame = null;
 			let shownKey = null;
-			let isLineShown = false;
-			let ghost;
-			let isGhostPlaced = false;
 			let lastScrollAt = 0;
 
-			const showLine = ( spot ) => {
-				isLineShown = true;
-				showInsertionPoint( spot.rootClientId, spot.index, {
-					__unstableWithInserter: false,
-					operation: 'insert',
-				} );
-			};
-			const hideLine = () => {
-				if ( isLineShown ) {
-					isLineShown = false;
+			const hide = () => {
+				if ( shownKey !== null ) {
+					shownKey = null;
 					hideInsertionPoint();
 				}
 			};
@@ -213,8 +202,11 @@ export default function useCanvasDropPreview() {
 			// edge of the anchor block, or the top of the document for a
 			// first block at the root.
 			const spotY = ( win, { anchorClientId, edge } ) => {
-				if ( isGhostPlaced ) {
-					return ghost.element.getBoundingClientRect().top;
+				const copy = win.document.querySelector(
+					`.${ DROP_GHOST_CLASS }`
+				);
+				if ( copy ) {
+					return copy.getBoundingClientRect().top;
 				}
 				if ( ! anchorClientId ) {
 					return -win.scrollY;
@@ -250,47 +242,24 @@ export default function useCanvasDropPreview() {
 			};
 
 			const update = () => {
-				const select = registry.select( blockEditorStore );
-				// Once List View has told the store which blocks move, which
-				// can take a frame or two after the drag starts.
-				if ( ghost === undefined ) {
-					const doc = findCanvasFrame( tree )?.contentDocument;
-					const ids = select.getDraggedBlockClientIds();
-					if ( ! doc || ! ids.length ) {
-						return;
-					}
-					ghost = createDropGhost( doc, ids );
-				}
 				const spot = placeTreeDrop(
 					readTreeDropTarget(
 						tree,
 						ownerDocument.querySelector( PREVIEW_ROW )
 					),
-					select
+					registry.select( blockEditorStore )
 				);
 				if ( ! spot ) {
-					if ( shownKey !== null ) {
-						shownKey = null;
-						hideLine();
-						ghost?.remove();
-						isGhostPlaced = false;
-					}
+					hide();
 					return;
 				}
 				const key = `${ spot.rootClientId }:${ spot.index }`;
 				if ( key !== shownKey ) {
 					shownKey = key;
-					isGhostPlaced =
-						!! ghost &&
-						ghost.place(
-							spot,
-							select.getBlockOrder( spot.rootClientId )
-						);
-					if ( isGhostPlaced ) {
-						hideLine();
-					} else {
-						showLine( spot );
-					}
+					showInsertionPoint( spot.rootClientId, spot.index, {
+						__unstableWithInserter: false,
+						operation: 'insert',
+					} );
 				}
 				reveal( spot );
 			};
@@ -309,14 +278,7 @@ export default function useCanvasDropPreview() {
 					ownerDocument.defaultView.cancelAnimationFrame( frame );
 					frame = null;
 				}
-				// Runs in the capture phase, before List View's own drop
-				// handler moves anything, so the editor redraws a canvas
-				// without the copy in it.
-				ghost?.remove();
-				ghost = undefined;
-				isGhostPlaced = false;
-				shownKey = null;
-				hideLine();
+				hide();
 				lastScrollAt = 0;
 			};
 			const onDragStart = () => {

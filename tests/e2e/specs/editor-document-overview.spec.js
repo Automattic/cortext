@@ -292,7 +292,7 @@ test.describe( 'Document overview', () => {
 			page.locator(
 				'.block-editor-block-list__insertion-point-indicator'
 			)
-		).toHaveCount( 0 );
+		).toBeHidden();
 
 		await page.mouse.up();
 		// The block lands where its copy was, and the copy goes away.

@@ -25,7 +25,7 @@ function canvas() {
 					<div class="block-list-appender"></div>
 				</div>
 			</div>
-			<p id="block-moved" data-block="moved" class="block-editor-block-list__block is-selected is-dragging" contenteditable="true" tabindex="0">Moved <strong id="inner">text</strong></p>
+			<p id="block-moved" data-block="moved" class="block-editor-block-list__block is-selected is-dragging" contenteditable="true" tabindex="0" draggable="true">Moved <strong id="inner">text</strong></p>
 		</div>`;
 	return document;
 }
@@ -45,6 +45,7 @@ describe( 'cloneBlockForGhost', () => {
 		expect( copy.id ).toBe( '' );
 		expect( copy.hasAttribute( 'contenteditable' ) ).toBe( false );
 		expect( copy.hasAttribute( 'tabindex' ) ).toBe( false );
+		expect( copy.hasAttribute( 'draggable' ) ).toBe( false );
 		expect( copy.classList.contains( 'is-selected' ) ).toBe( false );
 		expect( copy.classList.contains( 'is-dragging' ) ).toBe( false );
 	} );
@@ -107,12 +108,11 @@ describe( 'createDropGhost', () => {
 		const ghost = createDropGhost( doc, [ 'moved' ] );
 
 		expect(
-			ghost.place( { rootClientId: '', index: 1 }, [
-				'first',
-				'columns',
-				'group',
-				'moved',
-			] )
+			ghost.place( {
+				rootClientId: '',
+				index: 1,
+				order: [ 'first', 'columns', 'group', 'moved' ],
+			} )
 		).toBe( true );
 
 		const copy = ghostIn( doc );
@@ -126,19 +126,61 @@ describe( 'createDropGhost', () => {
 	it( 'hides the dragged blocks with a stylesheet while the copy shows', () => {
 		const doc = canvas();
 		const ghost = createDropGhost( doc, [ 'moved' ] );
-		ghost.place( { rootClientId: '', index: 0 }, [ 'first', 'moved' ] );
+		ghost.place( {
+			rootClientId: '',
+			index: 0,
+			order: [ 'first', 'moved' ],
+		} );
 
 		const styles = doc.head.querySelector( 'style' ).textContent;
-		expect( styles ).toContain( '#block-moved{display:none!important}' );
+		expect( styles ).toContain( '#block-moved{' );
 		expect( styles ).not.toContain( '#block-first' );
+	} );
+
+	it( 'hides an empty paragraph the drop replaces', () => {
+		const doc = canvas();
+		createDropGhost( doc, [ 'moved' ] ).place( {
+			rootClientId: '',
+			index: 0,
+			order: [ 'first', 'moved' ],
+			replacedClientId: 'first',
+		} );
+
+		expect( doc.head.querySelector( 'style' ).textContent ).toContain(
+			'#block-first{'
+		);
+	} );
+
+	it( 'copies a block that floats under the pointer as it was before the drag', () => {
+		const doc = canvas();
+		// The editor's own drag: the block loses its id to an empty stand-in
+		// that keeps its styles.
+		const block = doc.getElementById( 'block-moved' );
+		const standIn = block.cloneNode();
+		standIn.style.display = 'none';
+		block.id = 'null';
+		block.style.transform = 'scale(0.5)';
+		block.after( standIn );
+
+		createDropGhost( doc, [ 'moved' ] ).place( {
+			rootClientId: '',
+			index: 0,
+			order: [ 'first', 'moved' ],
+		} );
+
+		const copy = ghostIn( doc ).querySelector( 'p' );
+		expect( copy.textContent ).toBe( 'Moved text' );
+		expect( copy.style.transform ).toBe( '' );
+		expect( copy.style.display ).toBe( '' );
 	} );
 
 	it( 'lands inside a block that holds its children in its own wrapper', () => {
 		const doc = canvas();
-		createDropGhost( doc, [ 'moved' ] ).place(
-			{ rootClientId: 'columns', index: 1 },
-			[ 'column' ]
-		);
+		createDropGhost( doc, [ 'moved' ] ).place( {
+			rootClientId: 'columns',
+			index: 1,
+			order: [ 'column' ],
+		} );
 
 		expect( ghostIn( doc ).parentElement.id ).toBe( 'block-columns' );
 		expect( ghostIn( doc ).previousElementSibling.id ).toBe(
@@ -148,10 +190,11 @@ describe( 'createDropGhost', () => {
 
 	it( 'goes before the appender at the end of a nested list', () => {
 		const doc = canvas();
-		createDropGhost( doc, [ 'moved' ] ).place(
-			{ rootClientId: 'group', index: 1 },
-			[ 'inside' ]
-		);
+		createDropGhost( doc, [ 'moved' ] ).place( {
+			rootClientId: 'group',
+			index: 1,
+			order: [ 'inside' ],
+		} );
 
 		expect( ghostIn( doc ).previousElementSibling.id ).toBe(
 			'block-inside'
@@ -166,11 +209,15 @@ describe( 'createDropGhost', () => {
 	it( 'shows nothing, and the blocks again, when the spot isn’t in the canvas', () => {
 		const doc = canvas();
 		const ghost = createDropGhost( doc, [ 'moved' ] );
-		ghost.place( { rootClientId: '', index: 0 }, [ 'first', 'moved' ] );
+		ghost.place( {
+			rootClientId: '',
+			index: 0,
+			order: [ 'first', 'moved' ],
+		} );
 
-		expect( ghost.place( { rootClientId: 'missing', index: 0 }, [] ) ).toBe(
-			false
-		);
+		expect(
+			ghost.place( { rootClientId: 'missing', index: 0, order: [] } )
+		).toBe( false );
 		expect( ghostIn( doc ) ).toBe( null );
 		expect( doc.head.querySelector( 'style' ) ).toBe( null );
 	} );
@@ -179,7 +226,11 @@ describe( 'createDropGhost', () => {
 		const doc = canvas();
 		const before = doc.body.innerHTML;
 		const ghost = createDropGhost( doc, [ 'moved' ] );
-		ghost.place( { rootClientId: '', index: 0 }, [ 'first', 'moved' ] );
+		ghost.place( {
+			rootClientId: '',
+			index: 0,
+			order: [ 'first', 'moved' ],
+		} );
 		ghost.remove();
 
 		expect( doc.body.innerHTML ).toBe( before );
@@ -198,14 +249,15 @@ describe( 'createDropGhost', () => {
 			window.matchMedia = () => ( { matches: reduce } );
 			window.Element.prototype.animate = jest.fn();
 			const doc = canvas();
-			createDropGhost( doc, [ 'moved' ] ).place(
-				{ rootClientId: '', index: 0 },
-				[ 'first', 'moved' ]
-			);
+			createDropGhost( doc, [ 'moved' ] ).place( {
+				rootClientId: '',
+				index: 0,
+				order: [ 'first', 'moved' ],
+			} );
 			return window.Element.prototype.animate;
 		};
 
-		it( 'grows the copy in', () => {
+		it( 'fades the copy in', () => {
 			expect( placeWith( false ) ).toHaveBeenCalledTimes( 1 );
 		} );
 
