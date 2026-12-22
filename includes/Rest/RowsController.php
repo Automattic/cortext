@@ -533,6 +533,7 @@ final class RowsController {
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = ! $ctx->guest_emails;
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
@@ -1520,7 +1521,7 @@ final class RowsController {
 		}
 
 		$refs = array();
-		foreach ( $this->visible_relation_values_from_ids( $raw_ids ) as $target_id ) {
+		foreach ( $this->visible_relation_values_from_ids( $raw_ids, $ctx ) as $target_id ) {
 			$target = get_post( $target_id );
 			if ( ! $target instanceof WP_Post ) {
 				continue;
@@ -1629,17 +1630,20 @@ final class RowsController {
 	}
 
 	/**
-	 * Filters trashed targets out of raw relation IDs. Callers can prime the
-	 * post cache first, before this method starts calling `get_post`.
+	 * Filters trashed targets out of raw relation IDs, and drafts too in a
+	 * public read. Callers can prime the post cache first, before this method
+	 * starts calling `get_post`.
 	 *
-	 * @param int[] $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param int[]                 $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param RowFormatContext|null $ctx     Optional formatting context.
 	 * @return int[]
 	 */
-	private function visible_relation_values_from_ids( array $raw_ids ): array {
-		$ids = array();
+	private function visible_relation_values_from_ids( array $raw_ids, ?RowFormatContext $ctx = null ): array {
+		$hidden = null !== $ctx && $ctx->public_view ? array( 'trash', 'draft' ) : array( 'trash' );
+		$ids    = array();
 		foreach ( $raw_ids as $target_id ) {
 			$target = get_post( $target_id );
-			if ( $target instanceof WP_Post && 'trash' !== $target->post_status ) {
+			if ( $target instanceof WP_Post && ! in_array( $target->post_status, $hidden, true ) ) {
 				$ids[] = $target_id;
 			}
 		}
@@ -1677,7 +1681,7 @@ final class RowsController {
 			_prime_post_caches( $raw_ids, false, true );
 		}
 
-		$related_ids = $this->visible_relation_values_from_ids( $raw_ids );
+		$related_ids = $this->visible_relation_values_from_ids( $raw_ids, $ctx );
 		if ( 'count' === $aggregator ) {
 			return count( $related_ids );
 		}
@@ -2497,6 +2501,7 @@ final class RowsController {
 
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = ! $ctx->guest_emails;
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );
