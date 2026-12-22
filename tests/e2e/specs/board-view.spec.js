@@ -741,9 +741,14 @@ test.describe( 'Board view', () => {
 				saves.push( `end ${ first.id }` );
 			}
 		} );
+		// The first save waits until the test has seen the second one wait.
+		let releaseFirstSave;
+		const firstSaveReleased = new Promise( ( resolve ) => {
+			releaseFirstSave = resolve;
+		} );
 		await page.route( savePath( first ), async ( route ) => {
 			if ( [ 'POST', 'PUT' ].includes( route.request().method() ) ) {
-				await new Promise( ( resolve ) => setTimeout( resolve, 4000 ) );
+				await firstSaveReleased;
 			}
 			await route.continue();
 		} );
@@ -768,6 +773,7 @@ test.describe( 'Board view', () => {
 			3
 		);
 		expect( saves ).toEqual( [ `start ${ first.id }` ] );
+		releaseFirstSave();
 		await expect
 			.poll( () => rowMeta( requestUtils, second.id, fixture.statusKey ) )
 			.toBe( 'Done' );
