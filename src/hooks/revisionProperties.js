@@ -11,6 +11,8 @@ export const BASE_REVISION_FIELDS = [
 	'meta',
 	'featured_media',
 	'cortext_carries_meta',
+	'cortext_restored_from',
+	'cortext_before_restore',
 	'title.raw',
 	'excerpt.raw',
 	'content.raw',

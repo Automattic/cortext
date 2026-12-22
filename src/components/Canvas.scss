@@ -225,7 +225,9 @@
 	// like the ones in tables and properties rather than as button text.
 	&__button.components-button {
 		display: flex;
-		align-items: center;
+		align-items: stretch;
+		flex-direction: column;
+		gap: 2px;
 		width: 100%;
 		height: auto;
 		padding: $grid-unit-10;
@@ -305,6 +307,12 @@
 	&__separator,
 	&__author {
 		color: var(--cortext-text-muted);
+	}
+
+	// What a restore left on the version, under its time.
+	&__note {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
 	}
 
 	// Current and Created, as chips at the end of the row.
