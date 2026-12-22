@@ -70,6 +70,7 @@ use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
+use Cortext\Sync\Identity as SyncIdentity;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
@@ -99,6 +100,7 @@ final class Plugin {
 		( new Field() )->register();
 		( new TemplatePostType() )->register();
 		( new FieldValueIndex() )->register();
+		( new SyncIdentity() )->register();
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
