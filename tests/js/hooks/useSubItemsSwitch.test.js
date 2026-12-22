@@ -123,6 +123,26 @@ describe( 'the sub-items switches', () => {
 		expect( notifyCollectionRowsChanged ).toHaveBeenCalledWith( 7 );
 	} );
 
+	it( 'stay enabled while they save, and ignore more clicks', async () => {
+		let finishSaving;
+		apiFetch.mockImplementation(
+			() =>
+				new Promise( ( resolve ) => {
+					finishSaving = resolve;
+				} )
+		);
+		const [ inView ] = renderBoth();
+
+		fireEvent.click( inView );
+		expect( inView ).toBeEnabled();
+		fireEvent.click( inView );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+
+		mockServer = { id: 7, cortext_sub_items: SETTINGS };
+		await act( async () => finishSaving() );
+		expect( inView ).toBeChecked();
+	} );
+
 	it( 'go back when the server refuses', async () => {
 		apiFetch.mockRejectedValue( { message: 'Locked.' } );
 		const [ inView, inDetails ] = renderBoth();

@@ -6,15 +6,13 @@ import useSubItemsSwitch from '../hooks/useSubItemsSwitch';
 // The switch in a table's View options. People who can't change the
 // collection don't get it.
 export function SubItemsViewOption( { collectionId } ) {
-	const { isOn, canEdit, isSaving, setIsOn } =
-		useSubItemsSwitch( collectionId );
+	const { isOn, canEdit, setIsOn } = useSubItemsSwitch( collectionId );
 	return canEdit ? (
 		<ToggleControl
 			__nextHasNoMarginBottom
 			label={ __( 'Sub-items', 'cortext' ) }
 			help={ __( 'Applies to the whole collection.', 'cortext' ) }
 			checked={ isOn }
-			disabled={ isSaving }
 			onChange={ setIsOn }
 		/>
 	) : null;
@@ -22,8 +20,7 @@ export function SubItemsViewOption( { collectionId } ) {
 
 // The same switch, in the collection's details.
 export default function SubItemsPanel( { collectionId } ) {
-	const { isOn, canEdit, isSaving, setIsOn } =
-		useSubItemsSwitch( collectionId );
+	const { isOn, canEdit, setIsOn } = useSubItemsSwitch( collectionId );
 	return (
 		<PanelBody title={ __( 'Sub-items', 'cortext' ) } initialOpen={ false }>
 			<ToggleControl
@@ -41,7 +38,7 @@ export default function SubItemsPanel( { collectionId } ) {
 						  )
 				}
 				checked={ isOn }
-				disabled={ ! canEdit || isSaving }
+				disabled={ ! canEdit }
 				onChange={ setIsOn }
 			/>
 		</PanelBody>

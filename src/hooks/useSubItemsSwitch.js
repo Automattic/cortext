@@ -1,7 +1,7 @@
 import apiFetch from '@wordpress/api-fetch';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
-import { useCallback, useState } from '@wordpress/element';
+import { useCallback, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
@@ -32,7 +32,7 @@ export function selectSubItemsSettings( select, collectionId ) {
  * the collection's record, so they all show the same.
  *
  * @param {number} collectionId Collection to switch.
- * @return {{isOn:boolean,canEdit:boolean,isSaving:boolean,setIsOn:Function}} Switch state.
+ * @return {{isOn:boolean,canEdit:boolean,setIsOn:Function}} Switch state.
  */
 export default function useSubItemsSwitch( collectionId ) {
 	const registry = useRegistry();
@@ -50,9 +50,16 @@ export default function useSubItemsSwitch( collectionId ) {
 	);
 	// What was asked for, until the collection's record says it.
 	const [ pending, setPending ] = useState( null );
+	const isSavingRef = useRef( false );
 
+	// Ignores a click while the last one saves. The switch isn't disabled
+	// meanwhile: that would take its focus away and close View options.
 	const setIsOn = useCallback(
 		async ( enabled ) => {
+			if ( isSavingRef.current ) {
+				return;
+			}
+			isSavingRef.current = true;
 			setPending( enabled );
 			try {
 				await apiFetch( {
@@ -81,6 +88,7 @@ export default function useSubItemsSwitch( collectionId ) {
 					{ id: 'cortext-sub-items-switch', type: 'snackbar' }
 				);
 			} finally {
+				isSavingRef.current = false;
 				setPending( null );
 			}
 		},
@@ -96,7 +104,6 @@ export default function useSubItemsSwitch( collectionId ) {
 	return {
 		isOn: pending ?? isSavedOn,
 		canEdit,
-		isSaving: pending !== null,
 		setIsOn,
 	};
 }

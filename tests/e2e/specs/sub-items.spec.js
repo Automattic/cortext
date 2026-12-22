@@ -352,4 +352,77 @@ test.describe( 'Sub-items in a table', () => {
 			}
 		}
 	} );
+
+	test( 'keeps View options open, with focus on the switch, while it changes', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const documentsPath = '/wp/v2/crtxt_documents';
+		let collection;
+		let row;
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: 'E2E Sub-items panel',
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: 'Launch',
+					status: 'private',
+					cortext_trait: collection.id,
+				},
+			} );
+
+			await openCollection( { admin, page }, collection.id );
+			await editor.canvas
+				.getByRole( 'button', { name: 'View options' } )
+				.click();
+			const panel = page.locator( '.dataviews-view-config' );
+			const toggle = panel.getByRole( 'checkbox', { name: 'Sub-items' } );
+
+			for ( const [ key, state ] of [
+				[ 'click', 'on' ],
+				[ 'Space', 'off' ],
+				[ 'Space', 'on' ],
+			] ) {
+				// The table reads its rows again after the switch saves.
+				const rowsRead = page.waitForResponse( ( response ) =>
+					decodeURIComponent( response.url() ).includes(
+						'/cortext/v1/rows'
+					)
+				);
+				if ( key === 'click' ) {
+					await toggle.click();
+				} else {
+					await page.keyboard.press( key );
+				}
+				await rowsRead;
+				await expect(
+					page
+						.locator( '.components-snackbar' )
+						.filter( { hasText: `Sub-items turned ${ state }.` } )
+				).toBeVisible();
+				await expect( toggle ).toBeFocused();
+				await expect( toggle ).toBeChecked( {
+					checked: state === 'on',
+				} );
+			}
+		} finally {
+			for ( const { id } of [ row, collection ].filter( Boolean ) ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ id }`
+				);
+			}
+		}
+	} );
 } );
