@@ -238,6 +238,16 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Solution.** DataViews rendering `action.icon` the same way with a separator between primary and other actions, and an optional `icon` in its Field API that Add filter (and other lists of fields) show. Then the patch goes, Cortext renames the field property if upstream picks another name, and DataViews updates stop needing the patch rebuilt.
 
+<a id="td-dataviews-view-options-slot"></a>
+
+**DataViews' View options take no extra controls.**
+
+**What.** `DataViews.ViewConfig` renders a fixed list: sort, density, items per page and properties. It calls all of it Appearance. Cortext adds a Sub-items switch before them, which isn't about looks, so the pnpm patch lets the component take a `title` for the heading and `children` to render first.
+
+**Where.** `patches/@wordpress__dataviews@22.2.0.patch`, three lines in `build-wp` only (the build Cortext imports), and `viewOptions` in `src/components/CollectionDataViewChrome.js`.
+
+**Solution.** A slot and a title in `DataViews.ViewConfig` upstream. Then these lines leave the patch.
+
 ### WordPress components
 
 <a id="td-checkboxcontrol-hide-label"></a>

@@ -1,6 +1,7 @@
 /**
  * E2E coverage for sub-items in a collection's table: they show under their
- * parent when its row is opened, and a new one is added from a row's menu.
+ * parent when its row is opened, a new one is added from a row's menu, and
+ * the two switches turn them on and off without losing anything.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -218,6 +219,135 @@ test.describe( 'Sub-items in a table', () => {
 				await deleteIfCreated(
 					requestUtils,
 					`/wp/v2/crtxt_documents/${ collection.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'turns on and off from View options and the details, keeping the properties', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const documentsPath = '/wp/v2/crtxt_documents';
+		let collection;
+		const rows = [];
+		const read = ( id ) =>
+			requestUtils.rest( {
+				path: `${ documentsPath }/${ id }`,
+				params: { context: 'edit' },
+			} );
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: 'E2E Sub-items switches',
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			for ( const title of [ 'Launch', 'Press kit' ] ) {
+				rows.push(
+					await requestUtils.rest( {
+						method: 'POST',
+						path: documentsPath,
+						data: {
+							title,
+							status: 'private',
+							cortext_trait: collection.id,
+						},
+					} )
+				);
+			}
+			const [ launch, pressKit ] = rows;
+
+			await openCollection( { admin, page }, collection.id );
+			const table = editor.canvas.locator( '.dataviews-view-table' );
+			const titles = table.locator(
+				'tbody .cortext-title-cell .cortext-editable-cell'
+			);
+			const column = ( name ) =>
+				editor.canvas.getByRole( 'columnheader', { name } );
+			await expect( titles ).toHaveText( [ 'Launch', 'Press kit' ] );
+
+			const details = page.locator(
+				'.cortext-document-actions__settings'
+			);
+			if ( ( await details.getAttribute( 'aria-pressed' ) ) !== 'true' ) {
+				await details.click();
+			}
+			await page
+				.locator( '.components-panel__body-toggle' )
+				.filter( { hasText: 'Sub-items' } )
+				.click();
+			const inDetails = page.getByRole( 'checkbox', {
+				name: 'Documents can have sub-items',
+			} );
+			await expect( inDetails ).not.toBeChecked();
+
+			// On from View options: one click, and the details follow.
+			const viewOptions = editor.canvas.getByRole( 'button', {
+				name: 'View options',
+			} );
+			await viewOptions.click();
+			const inView = page
+				.locator( '.dataviews-view-config' )
+				.getByRole( 'checkbox', { name: 'Sub-items' } );
+			await expect(
+				page
+					.locator( '.dataviews-view-config' )
+					.getByRole( 'heading', { name: 'Settings' } )
+			).toBeVisible();
+			await inView.click();
+			await expect( inDetails ).toBeChecked();
+			await expect( inView ).toBeChecked();
+			await expect( column( /Parent/ ) ).toBeVisible();
+			await expect( column( /Sub-items/ ) ).toHaveCount( 0 );
+			await viewOptions.click();
+
+			const { cortext_sub_items: first } = await read( collection.id );
+			expect( first.enabled ).toBe( true );
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `${ documentsPath }/${ pressKit.id }`,
+				data: { meta: { [ first.parent_field ]: [ launch.id ] } },
+			} );
+			await openCollection( { admin, page }, collection.id );
+			await expect( titles ).toHaveText( [ 'Launch' ] );
+
+			// Off from the details: every document lists again, and the
+			// property and its value stay.
+			await page
+				.locator( '.components-panel__body-toggle' )
+				.filter( { hasText: 'Sub-items' } )
+				.click();
+			await inDetails.click();
+			await expect( titles ).toHaveText( [ 'Launch', 'Press kit' ] );
+			await expect( column( /Parent/ ) ).toBeVisible();
+			await viewOptions.click();
+			await expect( inView ).not.toBeChecked();
+			expect( ( await read( collection.id ) ).cortext_sub_items ).toEqual(
+				{ ...first, enabled: false }
+			);
+			expect(
+				( await read( pressKit.id ) ).meta[ first.parent_field ]
+			).toEqual( [ launch.id ] );
+
+			// On again: the same properties, so the nesting is back.
+			await inView.click();
+			await expect( titles ).toHaveText( [ 'Launch' ] );
+			await expect( inDetails ).toBeChecked();
+			expect( ( await read( collection.id ) ).cortext_sub_items ).toEqual(
+				first
+			);
+			await expect( column( /Parent/ ) ).toHaveCount( 1 );
+		} finally {
+			for ( const { id } of rows.concat( collection ?? [] ) ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ id }`
 				);
 			}
 		}

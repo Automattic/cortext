@@ -173,6 +173,7 @@ jest.mock( '../../../src/components/BacklinksPanel', () => () => null );
 jest.mock( '../../../src/components/KindOfPanel', () => () => (
 	<div data-testid="kind-of-panel" />
 ) );
+jest.mock( '../../../src/components/SubItemsSwitch', () => () => null );
 jest.mock( '../../../src/components/TraitsInspectorPanel', () => () => (
 	<div data-testid="traits-panel" />
 ) );
