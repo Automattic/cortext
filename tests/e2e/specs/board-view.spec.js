@@ -852,6 +852,66 @@ test.describe( 'Board view', () => {
 		);
 	} );
 
+	test( 'asks before leaving while a move waits to be saved', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const [ first, second ] = fixture.rows;
+		let releaseFirstSave;
+		const firstSaveReleased = new Promise( ( resolve ) => {
+			releaseFirstSave = resolve;
+		} );
+		await page.route(
+			new RegExp( `crtxt_documents/${ first.id }(\\?|$)` ),
+			async ( route ) => {
+				if ( [ 'POST', 'PUT' ].includes( route.request().method() ) ) {
+					await firstSaveReleased;
+				}
+				await route.continue();
+			}
+		);
+		const review = canvas.getByRole( 'region', { name: 'Review' } );
+		for ( const title of [ 'Draft the brief', 'Build the board' ] ) {
+			await dragCard(
+				page,
+				canvas.locator( '.cortext-board__card', { hasText: title } ),
+				review
+			);
+		}
+		await expect( review.locator( '.cortext-board__card' ) ).toHaveCount(
+			3
+		);
+
+		// The second move waits for the first, so closing the page asks.
+		const warning = page.waitForEvent( 'dialog' );
+		await page.close( { runBeforeUnload: true } );
+		const dialog = await warning;
+		expect( dialog.type() ).toBe( 'beforeunload' );
+		await dialog.dismiss();
+
+		releaseFirstSave();
+		await expect
+			.poll( () => rowMeta( requestUtils, second.id, fixture.statusKey ) )
+			.toBe( 'Review' );
+
+		// With both saved, it closes without asking.
+		await expect
+			.poll( () =>
+				page.evaluate( () => {
+					const event = new window.Event( 'beforeunload', {
+						cancelable: true,
+					} );
+					window.dispatchEvent( event );
+					return event.defaultPrevented;
+				} )
+			)
+			.toBe( false );
+	} );
+
 	test( 'drops a card in the gap between two cards', async ( {
 		admin,
 		page,
