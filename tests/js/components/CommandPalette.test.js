@@ -6,6 +6,7 @@ const mockOpen = jest.fn();
 const mockNavigate = jest.fn();
 const mockParentRegistry = { parent: true };
 const mockUseDocuments = jest.fn();
+const mockSetInboxOpen = jest.fn();
 let mockRecents = [];
 let mockIsPaletteOpen = false;
 
@@ -47,6 +48,10 @@ jest.mock( '../../../src/hooks/useWorkspaceHomePath', () => ( {
 		homePath: 'page/home-1',
 		isResolvingHomePath: false,
 	} ),
+} ) );
+
+jest.mock( '../../../src/hooks/useInbox', () => ( {
+	useInbox: () => ( { setIsOpen: mockSetInboxOpen } ),
 } ) );
 
 jest.mock( '../../../src/hooks/useRecents', () => ( {
@@ -205,6 +210,22 @@ describe( 'CommandPalette recents', () => {
 		expect( close ).toHaveBeenCalled();
 		jest.runOnlyPendingTimers();
 		expect( focus ).toHaveBeenCalledWith( { preventScroll: true } );
+	} );
+} );
+
+describe( 'CommandPalette Inbox', () => {
+	it( 'opens the Inbox after closing the palette', () => {
+		const close = jest.fn();
+
+		render( <CommandPalette canvasRef={ { current: null } } /> );
+
+		const command = mockUseCommand.mock.calls
+			.map( ( [ registered ] ) => registered )
+			.find( ( registered ) => registered.name === 'cortext/inbox' );
+		command.callback( { close } );
+
+		expect( close ).toHaveBeenCalled();
+		expect( mockSetInboxOpen ).toHaveBeenCalledWith( true );
 	} );
 } );
 

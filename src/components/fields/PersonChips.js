@@ -28,7 +28,7 @@ export function initials( name ) {
 		.toLocaleUpperCase();
 }
 
-function Avatar( { person } ) {
+export function Avatar( { person } ) {
 	if ( person.avatar ) {
 		return (
 			<img

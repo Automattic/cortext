@@ -1,0 +1,131 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-inbox__badge {
+	flex: 0 0 auto;
+	min-width: $grid-unit-20;
+	height: $grid-unit-20;
+	margin-inline-start: auto;
+	padding: 0 $grid-unit-05;
+	border-radius: $grid-unit-10;
+	background: var(--cortext-accent);
+	color: var(--wp-components-color-accent-inverted, #fff);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	line-height: $grid-unit-20;
+	text-align: center;
+}
+
+// Icons only: the count sits on the icon's corner.
+.cortext-sidebar[data-collapsed="true"] .cortext-sidebar__quick-action--inbox {
+	position: relative;
+
+	.cortext-inbox__badge {
+		position: absolute;
+		top: 0;
+		inset-inline-end: 0;
+		min-width: $grid-unit-10 + $grid-unit-05;
+		height: $grid-unit-10 + $grid-unit-05;
+		padding: 0;
+		font-size: 0;
+	}
+}
+
+.cortext-inbox {
+	width: 320px;
+	max-height: min(480px, 70vh);
+	display: flex;
+	flex-direction: column;
+}
+
+.cortext-inbox__header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: $grid-unit-10;
+	padding: $grid-unit-15 $grid-unit-15 $grid-unit-10 $grid-unit-20;
+}
+
+.cortext-inbox__title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.cortext-inbox__list {
+	margin: 0;
+	padding: 0 $grid-unit-05 $grid-unit-05;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.cortext-inbox__item {
+	margin: 0;
+}
+
+.cortext-inbox__open.components-button {
+	width: 100%;
+	height: auto;
+	padding: $grid-unit-10 $grid-unit-15;
+	align-items: flex-start;
+	gap: $grid-unit-10;
+	color: var(--cortext-text-muted);
+	text-align: start;
+	white-space: normal;
+
+	.cortext-person-chip__avatar {
+		width: $grid-unit-30;
+		height: $grid-unit-30;
+	}
+
+	&:hover:not(:disabled),
+	&:focus:not(:disabled) {
+		background: var(--cortext-state-hover);
+	}
+}
+
+.cortext-inbox__item.is-unread .cortext-inbox__open.components-button {
+	color: var(--cortext-text-strong);
+}
+
+.cortext-inbox__text {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.cortext-inbox__message {
+	overflow-wrap: anywhere;
+}
+
+.cortext-inbox__time {
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+}
+
+.cortext-inbox__dot {
+	flex: 0 0 auto;
+	width: $grid-unit-10;
+	height: $grid-unit-10;
+	margin-top: $grid-unit-10;
+	border-radius: 50%;
+	background: var(--cortext-accent);
+}
+
+.cortext-inbox__empty {
+	margin: 0;
+	padding: $grid-unit-10 $grid-unit-20 $grid-unit-20;
+	color: var(--cortext-text-muted);
+
+	p {
+		margin: 0;
+	}
+}
+
+.cortext-inbox__empty-title {
+	margin-bottom: $grid-unit-05;
+	color: var(--cortext-text-strong);
+	font-weight: 600;
+}

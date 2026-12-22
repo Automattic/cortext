@@ -13,7 +13,7 @@ import {
 } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon, tag, tip } from '@wordpress/icons';
+import { home as homeIcon, inbox, tag, tip } from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -28,6 +28,7 @@ import CortextCommandMenu, {
 } from './CortextCommandMenu';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
+import { useInbox } from '../hooks/useInbox';
 import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
 import {
@@ -140,6 +141,30 @@ function TraitsCommandRegistration() {
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tag,
 		callback: goToTraits,
+	} );
+	return null;
+}
+
+function InboxCommandRegistration() {
+	const { setIsOpen } = useInbox();
+	const openInbox = useCallback(
+		( { close } ) => {
+			close();
+			setIsOpen( true );
+		},
+		[ setIsOpen ]
+	);
+
+	useCommand( {
+		name: 'cortext/inbox',
+		label: __( 'Open Inbox', 'cortext' ),
+		keywords: [
+			__( 'notifications', 'cortext' ),
+			__( 'mentions', 'cortext' ),
+		],
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: inbox,
+		callback: openInbox,
 	} );
 	return null;
 }
@@ -450,6 +475,7 @@ function CommandPaletteContents( {
 				isResolvingHomePath={ isResolvingHomePath }
 			/>
 			<TraitsCommandRegistration />
+			<InboxCommandRegistration />
 			<TourCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration

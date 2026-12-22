@@ -79,7 +79,7 @@ final class Test_Admin_Screen extends BaseTestCase {
 	public function test_preloads_what_the_sidebar_asks_for_as_it_mounts(): void {
 		$paths = Screen::preload_paths();
 
-		foreach ( array( '/cortext/v1/favorites', '/cortext/v1/recents', '/cortext/v1/workspace-home', '/cortext/v1/sidebar-tree-preferences', '/wp/v2/types?context=view' ) as $path ) {
+		foreach ( array( '/cortext/v1/favorites', '/cortext/v1/recents', '/cortext/v1/notifications', '/cortext/v1/workspace-home', '/cortext/v1/sidebar-tree-preferences', '/wp/v2/types?context=view' ) as $path ) {
 			$this->assertContains( $path, $paths );
 		}
 		// The same query as buildSidebarTreeBranchPath( 0 ) in useSidebarTree.js.
