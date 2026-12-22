@@ -1,11 +1,11 @@
 @use "@wordpress/base-styles/variables" as *;
 
 // Phones, in the app and in the editor canvas, which loads this too. The
-// attribute carries the window's width: a media query in the canvas would
+// attribute carries the window's size: a media query in the canvas would
 // measure the canvas, which is narrow in a side peek on any screen.
 @media (pointer: coarse) {
 
-	:root[data-cortext-narrow] {
+	:root[data-cortext-phone] {
 
 		// Safari on iPhone zooms into a field with smaller text when it takes
 		// focus, and stays there. Cortext and WordPress set their own sizes all

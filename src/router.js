@@ -54,7 +54,7 @@ function RootLayout() {
 	// For touch styles shared with the canvas, which gets the same attribute.
 	useLayoutEffect( () => {
 		document.documentElement.toggleAttribute(
-			'data-cortext-narrow',
+			'data-cortext-phone',
 			isDrawer
 		);
 	}, [ isDrawer ] );
