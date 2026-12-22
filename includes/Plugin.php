@@ -34,6 +34,7 @@ use Cortext\Frontend\Assets;
 use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\PropertyRenderer;
+use Cortext\Frontend\PublicAuthor;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Graph\Graph;
@@ -149,6 +150,7 @@ final class Plugin {
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();
 		( new AdminBar() )->register();
+		( new PublicAuthor() )->register();
 		( new MentionRenderer() )->register();
 		( new PropertyRenderer( $property_text ) )->register();
 		( new ToDoListRenderer() )->register();
