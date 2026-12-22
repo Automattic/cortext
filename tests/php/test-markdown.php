@@ -47,7 +47,8 @@ HTML;
 		$this->assertSame( array(), $writer->stats['fenced'] );
 		$this->assertStringContainsString( '- [x] Done', $markdown );
 		$this->assertStringContainsString( '### Notes', $markdown );
-		$this->assertSame( Blocks::normalize( self::BODY ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+		// Reading back also notes the longer fence the code needed.
+		$this->assertTrue( Blocks::same( self::BODY, ( new MarkdownToBlocks() )->convert( $markdown ) ) );
 	}
 
 	public function test_blocks_without_a_markdown_form_are_fenced_whole(): void {
@@ -91,7 +92,18 @@ HTML;
 		$markdown = ( new BlocksToMarkdown() )->convert( $content );
 
 		$this->assertSame( "- A\n\n* [x] B\n\n- C\n\n1. D\n\n1) E\n", $markdown );
-		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+		$this->assertTrue( Blocks::same( $content, ( new MarkdownToBlocks() )->convert( $markdown ) ) );
+	}
+
+	public function test_blocks_keep_the_markdown_style_they_were_written_in(): void {
+		$markdown = "* One\n* _Two_ and __three__\n\n~~~php\necho 1;\n~~~\n\nTitle\n=====\n";
+
+		$blocks = ( new MarkdownToBlocks() )->convert( $markdown );
+
+		$this->assertStringContainsString( '"markdownStyle":{"em":"_","marker":"*","strong":"__"}', $blocks );
+		$this->assertStringContainsString( '"markdownStyle":{"fence":"~~~","info":"php"}', $blocks );
+		$this->assertStringContainsString( '"markdownStyle":{"heading":"setext"}', $blocks );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $blocks ) );
 	}
 
 	public function test_wiki_links_stay_as_typed(): void {

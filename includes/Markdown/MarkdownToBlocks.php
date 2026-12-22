@@ -20,6 +20,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Html\HtmlToBlocks;
 use League\CommonMark\Environment\Environment;
+use League\CommonMark\Event\DocumentParsedEvent;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\Strikethrough\StrikethroughExtension;
 use League\CommonMark\Extension\Table\TableExtension;
@@ -145,6 +146,7 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new StrikethroughExtension() );
 			$environment->addExtension( new TableExtension() );
 			$environment->addExtension( new TaskListExtension() );
+			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
 			$this->converter = new MarkdownConverter( $environment );
 		}
 

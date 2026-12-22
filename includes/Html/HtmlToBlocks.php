@@ -91,6 +91,14 @@ final class HtmlToBlocks {
 	private const DROPPED = array( 'svg', 'input' );
 
 	/**
+	 * Markdown style the inline content converted since the last reset was
+	 * written in, like `_` for emphasis.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $inline_style = array();
+
+	/**
 	 * GitHub alert types as callout icon and background, after the
 	 * callout's own presets where there's one.
 	 */
@@ -151,8 +159,24 @@ final class HtmlToBlocks {
 	 * @return array[]
 	 */
 	private function paragraphs( array $nodes ): array {
-		$html = $this->inline( $nodes );
-		return '' === $html ? array() : array( Markup::block( 'core/paragraph', array(), '<p>' . $html . '</p>' ) );
+		$this->inline_style = array();
+		$html               = $this->inline( $nodes );
+		return '' === $html ? array() : array( $this->styled( Markup::block( 'core/paragraph', array(), '<p>' . $html . '</p>' ), $this->inline_style ) );
+	}
+
+	/**
+	 * A block with the Markdown style it was written in, when there's any
+	 * (see `Cortext\Markdown\SourceStyle`).
+	 *
+	 * @param array                $block Block.
+	 * @param array<string,string> $style Style.
+	 */
+	private function styled( array $block, array $style ): array {
+		if ( array() !== $style ) {
+			ksort( $style );
+			$block['attrs']['markdownStyle'] = $style;
+		}
+		return $block;
 	}
 
 	/**
@@ -172,8 +196,13 @@ final class HtmlToBlocks {
 			case 'h4':
 			case 'h5':
 			case 'h6':
-				$html = $this->inline( $node['children'] );
-				return '' === $html ? array() : array( $this->heading( $html, (int) substr( $node['tag'], 1 ) ) );
+				$this->inline_style = array();
+				$html               = $this->inline( $node['children'] );
+				$style              = $this->inline_style;
+				if ( '' !== HtmlTree::attribute( $node, 'data-md-setext' ) ) {
+					$style['heading'] = 'setext';
+				}
+				return '' === $html ? array() : array( $this->styled( $this->heading( $html, (int) substr( $node['tag'], 1 ) ), $style ) );
 
 			case 'ul':
 			case 'ol':
@@ -330,11 +359,16 @@ final class HtmlToBlocks {
 		$items   = array_filter( HtmlTree::elements( $node ), static fn( array $child ): bool => 'li' === $child['tag'] );
 		$to_do   = array() !== array_filter( $items, array( $this, 'is_task_item' ) );
 
-		$out        = array();
-		$list_items = array();
+		// Items' emphasis belongs to this list; a nested list keeps its own.
+		$outer              = $this->inline_style;
+		$this->inline_style = array();
+		$styles             = array();
+		$out                = array();
+		$list_items         = array();
 		foreach ( $items as $item ) {
 			list( $list_items[], $lifted ) = $this->list_item( $item );
 			++$number;
+			$styles = array_merge( $styles, $this->inline_style );
 
 			if ( array() !== $lifted ) {
 				$out[]      = $this->list_block( $list_items, $ordered, $start, $to_do );
@@ -347,7 +381,13 @@ final class HtmlToBlocks {
 		if ( array() !== $list_items ) {
 			$out[] = $this->list_block( $list_items, $ordered, $start, $to_do );
 		}
-		return $out;
+
+		$marker = HtmlTree::attribute( $node, 'data-md-marker' );
+		if ( '' !== $marker ) {
+			$styles['marker'] = $marker;
+		}
+		$this->inline_style = $outer;
+		return array_map( fn( array $block ): array => 'core/list' === $block['blockName'] ? $this->styled( $block, $styles ) : $block, $out );
 	}
 
 	/**
@@ -445,10 +485,20 @@ final class HtmlToBlocks {
 	 * @param array $pre `pre` element.
 	 */
 	private function code( array $pre ): array {
-		return Markup::block(
-			'core/code',
-			array(),
-			'<pre class="wp-block-code"><code>' . Markup::code( $this->escape( rtrim( HtmlTree::text( $pre ), "\n" ) ) ) . '</code></pre>'
+		$code  = $this->find( $pre, 'code' ) ?? $pre;
+		$style = array_filter(
+			array(
+				'fence' => HtmlTree::attribute( $code, 'data-md-fence' ),
+				'info'  => HtmlTree::attribute( $code, 'data-md-info' ),
+			)
+		);
+		return $this->styled(
+			Markup::block(
+				'core/code',
+				array(),
+				'<pre class="wp-block-code"><code>' . Markup::code( $this->escape( rtrim( HtmlTree::text( $pre ), "\n" ) ) ) . '</code></pre>'
+			),
+			$style
 		);
 	}
 
@@ -600,7 +650,11 @@ final class HtmlToBlocks {
 
 		$inner = fn(): string => implode( '', array_map( array( $this, 'inline_node' ), $node['children'] ) );
 		if ( isset( self::FORMATS[ $node['tag'] ] ) ) {
-			$tag = self::FORMATS[ $node['tag'] ];
+			$tag   = self::FORMATS[ $node['tag'] ];
+			$delim = HtmlTree::attribute( $node, 'data-md-delim' );
+			if ( '' !== $delim ) {
+				$this->inline_style[ 'em' === $tag ? 'em' : 'strong' ] = $delim;
+			}
 			return "<{$tag}>" . $inner() . "</{$tag}>";
 		}
 

@@ -38,7 +38,8 @@ final class Blocks {
 	/**
 	 * Whether two bodies hold the same blocks. A mention's address doesn't
 	 * count: it's worked out from the document it mentions when shown. Nor
-	 * does an apostrophe written as an entity, or a space before `/>`.
+	 * does an apostrophe written as an entity, a space before `/>`, or the
+	 * Markdown style a block was written in.
 	 *
 	 * @param string $a Serialized blocks.
 	 * @param string $b Serialized blocks.
@@ -54,10 +55,24 @@ final class Blocks {
 	 * @param string $content Serialized blocks.
 	 */
 	private static function comparable( string $content ): string {
-		$content = (string) preg_replace( Links::MENTION_HREF, '$1', self::normalize( $content ) );
+		$content = implode( "\n\n", array_map( 'serialize_block', array_map( array( self::class, 'without_style' ), self::parse( $content ) ) ) );
+		$content = (string) preg_replace( Links::MENTION_HREF, '$1', $content );
 		// HTML filtering writes `<hr />` where the editor writes `<hr/>`.
 		$content = (string) preg_replace( '#\s+/>#', '/>', $content );
 		return str_replace( array( '&#039;', '&#39;', '&apos;' ), "'", $content );
+	}
+
+	/**
+	 * A block and its inner blocks without the Markdown style they were
+	 * written in, which is form, not content.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 * @return array<string,mixed>
+	 */
+	private static function without_style( array $block ): array {
+		unset( $block['attrs'][ SourceStyle::ATTRIBUTE ] );
+		$block['innerBlocks'] = array_map( array( self::class, 'without_style' ), $block['innerBlocks'] );
+		return $block;
 	}
 
 	/**

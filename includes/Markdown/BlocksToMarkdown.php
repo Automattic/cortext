@@ -40,15 +40,30 @@ final class BlocksToMarkdown {
 	private MarkdownToBlocks $reader;
 
 	/**
-	 * Whether the top-level list being written uses the other markers.
+	 * Marker the top-level list being written must not use, because the
+	 * list before it did and they'd read back as one list.
 	 *
-	 * @var bool
+	 * @var string
 	 */
-	private bool $alternate = false;
+	private string $avoid = '';
+
+	/**
+	 * Markdown style of the block being written (see `SourceStyle`).
+	 *
+	 * @var array<string,string>
+	 */
+	private array $style = array();
+
+	/**
+	 * Marker the last list written used, like `-` or `)`.
+	 *
+	 * @var string
+	 */
+	private string $last_marker = '';
 
 	/**
 	 * The last top-level block when it was a list written as Markdown: its
-	 * kind and whether it used the other markers (`bullet:1`), or null.
+	 * kind and the marker it used (`bullet:-`), or null.
 	 * Only a list of the same kind right after it would merge with it.
 	 *
 	 * @var string|null
@@ -106,14 +121,14 @@ final class BlocksToMarkdown {
 		$name = $block['blockName'] ?? 'freeform';
 		// Two lists in a row with the same markers read back as one list, so
 		// a list after a list switches markers (`*` for `-`, `1)` for `1.`).
-		$kind            = 'core/list' === $name ? ( empty( $block['attrs']['ordered'] ) ? 'bullet' : 'ordered' ) : '';
-		$alternate       = '' !== $kind && $kind . ':0' === $this->previous_list;
-		$this->alternate = $alternate;
-		$markdown        = $this->block( $block );
-		$this->alternate = false;
+		$kind              = 'core/list' === $name ? ( empty( $block['attrs']['ordered'] ) ? 'bullet' : 'ordered' ) : '';
+		$this->avoid       = '' !== $kind && null !== $this->previous_list && str_starts_with( $this->previous_list, $kind . ':' ) ? substr( $this->previous_list, strlen( $kind ) + 1 ) : '';
+		$this->last_marker = '';
+		$markdown          = $this->block( $block );
+		$this->avoid       = '';
 		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
 			$this->stats['markdown'][ $name ] = ( $this->stats['markdown'][ $name ] ?? 0 ) + 1;
-			$this->previous_list              = '' === $kind ? null : $kind . ':' . ( $alternate ? '1' : '0' );
+			$this->previous_list              = '' === $kind ? null : $kind . ':' . $this->last_marker;
 			return $markdown;
 		}
 		$this->previous_list = null;
@@ -128,8 +143,10 @@ final class BlocksToMarkdown {
 	 * @param array<string,mixed> $block Parsed block.
 	 */
 	private function block( array $block ): ?string {
-		$attrs = $block['attrs'] ?? array();
-		$html  = $block['innerHTML'] ?? '';
+		$attrs       = $block['attrs'] ?? array();
+		$html        = $block['innerHTML'] ?? '';
+		$this->style = (array) ( $attrs[ SourceStyle::ATTRIBUTE ] ?? array() );
+		unset( $attrs[ SourceStyle::ATTRIBUTE ] );
 
 		switch ( $block['blockName'] ?? null ) {
 			case 'core/paragraph':
@@ -141,6 +158,9 @@ final class BlocksToMarkdown {
 				$inline = $this->element_inline( $html, 'h' . $level );
 				if ( null === $inline || array() !== array_diff_key( $attrs, array( 'level' => true ) ) || str_contains( $inline, "\n" ) ) {
 					return null;
+				}
+				if ( 'setext' === ( $this->style['heading'] ?? '' ) && $level <= 2 && '' !== $inline ) {
+					return $inline . "\n" . str_repeat( 1 === $level ? '=' : '-', max( 3, mb_strlen( $inline ) ) );
 				}
 				return str_repeat( '#', $level ) . ' ' . $inline;
 
@@ -158,9 +178,10 @@ final class BlocksToMarkdown {
 				if ( array() !== $attrs ) {
 					return null;
 				}
-				$root = HtmlTree::parse_fragment( $html );
-				$code = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'code' === $node['tag'] );
-				return null === $code ? null : $this->fence( HtmlTree::text( $code ), '' );
+				$root  = HtmlTree::parse_fragment( $html );
+				$code  = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'code' === $node['tag'] );
+				$fence = (string) ( $this->style['fence'] ?? '```' );
+				return null === $code ? null : $this->fence( HtmlTree::text( $code ), (string) ( $this->style['info'] ?? '' ), $fence[0], strlen( $fence ) );
 
 			case 'core/separator':
 				return array() === $attrs ? '---' : null;
@@ -205,13 +226,35 @@ final class BlocksToMarkdown {
 	 * @param array<string,mixed> $block `core/list` block.
 	 */
 	private function list( array $block ): ?string {
-		// Only the top-level list switches markers; nested ones keep theirs.
-		$alternate       = $this->alternate;
-		$this->alternate = false;
-		$attrs           = $block['attrs'] ?? array();
-		$ordered         = ! empty( $attrs['ordered'] );
-		$to_do           = ! empty( $attrs['toDo'] );
-		$start           = (int) ( $attrs['start'] ?? 1 );
+		// Only the top-level list avoids a marker; nested ones keep theirs.
+		$avoid       = $this->avoid;
+		$this->avoid = '';
+		$attrs       = $block['attrs'] ?? array();
+		$outer       = $this->style;
+		$this->style = (array) ( $attrs[ SourceStyle::ATTRIBUTE ] ?? array() );
+		unset( $attrs[ SourceStyle::ATTRIBUTE ] );
+		$ordered = ! empty( $attrs['ordered'] );
+		$own     = (string) ( $this->style['marker'] ?? ( $ordered ? '.' : '-' ) );
+		if ( $own === $avoid ) {
+			$own = $ordered ? ( '.' === $own ? ')' : '.' ) : ( '-' === $own ? '*' : '-' );
+		}
+		$this->last_marker = $own;
+		$markdown          = $this->list_lines( $block, $attrs, $ordered, $own );
+		$this->style       = $outer;
+		return $markdown;
+	}
+
+	/**
+	 * The lines of a list with a marker.
+	 *
+	 * @param array<string,mixed> $block   `core/list` block.
+	 * @param array<string,mixed> $attrs   Its attributes, without style.
+	 * @param bool                $ordered Whether it's numbered.
+	 * @param string              $own     Bullet, or a number's delimiter.
+	 */
+	private function list_lines( array $block, array $attrs, bool $ordered, string $own ): ?string {
+		$to_do = ! empty( $attrs['toDo'] );
+		$start = (int) ( $attrs['start'] ?? 1 );
 		if ( array() !== array_diff_key( $attrs, array_flip( array( 'ordered', 'toDo', 'start' ) ) ) ) {
 			return null;
 		}
@@ -223,13 +266,13 @@ final class BlocksToMarkdown {
 				return null;
 			}
 
-			$own    = $item['innerContent'][0] ?? '';
-			$inline = $this->element_inline( $own . '</li>', 'li' );
+			$opening = $item['innerContent'][0] ?? '';
+			$inline  = $this->element_inline( $opening . '</li>', 'li' );
 			if ( null === $inline || str_contains( $inline, "\n" ) ) {
 				return null;
 			}
 
-			$marker = $ordered ? ( $number++ ) . ( $alternate ? ')' : '.' ) : ( $alternate ? '*' : '-' );
+			$marker = $ordered ? ( $number++ ) . $own : $own;
 			if ( $to_do ) {
 				$marker .= ! empty( $item['attrs']['checked'] ) ? ' [x]' : ' [ ]';
 			}
@@ -298,7 +341,13 @@ final class BlocksToMarkdown {
 
 		if ( isset( self::MARKS[ $tag ] ) ) {
 			$inner = $this->inline( $node['children'] );
-			return null === $inner || '' === trim( $inner ) ? null : self::MARKS[ $tag ] . $inner . self::MARKS[ $tag ];
+			$mark  = self::MARKS[ $tag ];
+			if ( '*' === $mark && '_' === ( $this->style['em'] ?? '' ) ) {
+				$mark = '_';
+			} elseif ( '**' === $mark && '__' === ( $this->style['strong'] ?? '' ) ) {
+				$mark = '__';
+			}
+			return null === $inner || '' === trim( $inner ) ? null : $mark . $inner . $mark;
 		}
 
 		if ( in_array( $tag, self::HTML_FORMATS, true ) ) {
@@ -347,15 +396,17 @@ final class BlocksToMarkdown {
 	}
 
 	/**
-	 * A fenced code block holding text, with a fence longer than any run
-	 * of backticks in it.
+	 * A fenced code block holding text, with a fence of the given character
+	 * and at least the given length, longer than any run of it in the text.
 	 *
-	 * @param string $text Text.
-	 * @param string $info Info string.
+	 * @param string $text   Text.
+	 * @param string $info   Info string.
+	 * @param string $char   Fence character, `` ` `` or `~`.
+	 * @param int    $length Shortest fence.
 	 */
-	private function fence( string $text, string $info ): string {
-		preg_match_all( '/^`{3,}/m', $text, $runs );
-		$fence = str_repeat( '`', max( array( 3, ...array_map( static fn( string $run ): int => strlen( $run ) + 1, $runs[0] ) ) ) );
+	private function fence( string $text, string $info, string $char = '`', int $length = 3 ): string {
+		preg_match_all( '/^' . preg_quote( $char, '/' ) . '{3,}/m', $text, $runs );
+		$fence = str_repeat( $char, max( array( $length, ...array_map( static fn( string $run ): int => strlen( $run ) + 1, $runs[0] ) ) ) );
 		return $fence . $info . "\n" . $text . "\n" . $fence;
 	}
 
