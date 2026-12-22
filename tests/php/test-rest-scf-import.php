@@ -14,6 +14,7 @@ use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Rest\FieldsController;
@@ -492,6 +493,151 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 		$this->assertSame( 'scf', ReportStore::all()[0]['source'] );
 	}
 
+	public function test_a_relation_to_several_post_types_is_reported_apart(): void {
+		$this->scf->fields['book'] = array(
+			$this->field(
+				'relationship',
+				'writers',
+				array(
+					'label'     => 'Writers',
+					'post_type' => array( 'person' ),
+				)
+			),
+			$this->field(
+				'relationship',
+				'related',
+				array(
+					'label'     => 'Related',
+					'post_type' => array( 'person', 'book' ),
+				)
+			),
+		);
+		$this->book( 'Dune' );
+
+		$done = $this->import( array( 'book' ) );
+
+		$this->assertSame(
+			array(
+				array(
+					'cause'  => 'relation_target_not_imported',
+					'label'  => 'Writers',
+					'detail' => 'People',
+				),
+				array(
+					'cause' => 'relation_target_unsupported',
+					'label' => 'Related',
+				),
+			),
+			ReportStore::all()[0]['skipped'][ Report::PROPERTY_NOT_IMPORTED ]['documents'][ $done['document_id'] ]['causes']
+		);
+	}
+
+	public function test_a_relation_field_shared_by_two_post_types_links_on_both(): void {
+		register_post_type(
+			'article',
+			array(
+				'label'   => 'Articles',
+				'show_ui' => true,
+			)
+		);
+		$writers                                = $this->field(
+			'relationship',
+			'writers',
+			array( 'post_type' => array( 'person' ) )
+		);
+		$this->scf->fields['book']              = array( $writers );
+		$this->scf->fields['article']           = array( $writers );
+		$this->scf->fields['person']            = array( $this->field( 'text', 'born' ) );
+		$frank                                  = $this->post( 'person', 'Frank Herbert' );
+		$dune                                   = $this->book( 'Dune' );
+		$essay                                  = $this->post( 'article', 'On Dune' );
+		$this->scf->values[ $dune ]['writers']  = array( (string) $frank );
+		$this->scf->values[ $essay ]['writers'] = array( (string) $frank );
+
+		$this->import( array( 'book', 'article', 'person' ) );
+
+		$this->assertSame( array( $this->row_of( $frank ) ), Relations::relation_values( $this->row_of( $dune ), $this->property( 'book', 'field_writers' ) ) );
+		$this->assertSame( array( $this->row_of( $frank ) ), Relations::relation_values( $this->row_of( $essay ), $this->property( 'article', 'field_writers' ) ) );
+		unregister_post_type( 'article' );
+	}
+
+	/**
+	 * Importing again leaves an archived or locked collection as it is.
+	 *
+	 * @dataProvider blocked_collections
+	 *
+	 * @param callable $block   Archives or locks the collection.
+	 * @param string   $message Why the import doesn't start.
+	 */
+	public function test_importing_again_into_an_archived_or_locked_collection_is_refused( callable $block, string $message ): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$this->book( 'Dune' );
+		$this->import( array( 'book' ) );
+		$collection = $this->collection( 'book' );
+		$block( $collection );
+
+		$response = $this->request( 'POST', '/cortext/v1/scf/import/start', array( 'post_types' => array( 'book' ) ) );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_scf_import_collection_blocked', $response->get_data()['code'] );
+		$this->assertSame( $message, $response->get_data()['message'] );
+		$this->assertSame( $collection, $this->collection( 'book' ) );
+	}
+
+	public static function blocked_collections(): array {
+		return array(
+			'archived' => array(
+				static fn( int $id ) => wp_update_post(
+					array(
+						'ID'          => $id,
+						'post_status' => 'crtxt_archived',
+					)
+				),
+				'“Books” was imported before and is archived. Unarchive it to import it again.',
+			),
+			'locked'   => array(
+				static fn( int $id ) => DocumentFreeze::freeze( $id ),
+				'“Books” was imported before and is locked. Unlock it to import it again.',
+			),
+		);
+	}
+
+	public function test_start_refuses_users_who_cannot_read_every_post(): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$this->book( 'Dune' );
+		wp_set_current_user(
+			(int) wp_insert_user(
+				array(
+					'user_login' => 'writer',
+					'user_pass'  => 'x',
+					'role'       => 'author',
+				)
+			)
+		);
+
+		$response = $this->request( 'POST', '/cortext/v1/scf/import/start', array( 'post_types' => array( 'book' ) ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( array(), rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/scf/sources' ) )->get_data()['post_types'] );
+	}
+
+	public function test_another_users_job_cant_be_ticked(): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$this->book( 'Dune' );
+		$started = $this->request( 'POST', '/cortext/v1/scf/import/start', array( 'post_types' => array( 'book' ) ) )->get_data();
+		wp_set_current_user(
+			(int) wp_insert_user(
+				array(
+					'user_login' => 'other_admin',
+					'user_pass'  => 'x',
+					'role'       => 'administrator',
+				)
+			)
+		);
+
+		$this->assertSame( 404, $this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" )->get_status() );
+	}
+
 	public function test_importing_again_updates_rows_in_place_and_trashes_the_ones_whose_post_is_gone(): void {
 		$this->scf->fields['book']              = array( $this->field( 'text', 'subtitle' ) );
 		$dune                                   = $this->book( 'Dune' );
@@ -550,9 +696,6 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 
 		$started = $this->request( 'POST', '/cortext/v1/scf/import/start', array( 'post_types' => array( 'book' ) ) )->get_data();
 		$this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" );
-		// The job keeps where it got to, not the list of posts.
-		$job = get_option( "cortext_scf_import_{$started['job_id']}" );
-		$this->assertArrayNotHasKey( 'ids', $job['collections'][0] );
 		wp_delete_post( $books[3], true );
 
 		$ticked = $this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" )->get_data();

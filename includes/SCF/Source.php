@@ -98,8 +98,9 @@ class Source {
 	 * @return string[]
 	 */
 	public function post_terms( int $post_id, string $taxonomy ): array {
-		$terms = wp_get_object_terms( $post_id, $taxonomy, array( 'fields' => 'names' ) );
-		return is_array( $terms ) ? array_values( array_map( 'strval', $terms ) ) : array();
+		// Reads the term cache the import primes for each batch.
+		$terms = get_the_terms( $post_id, $taxonomy );
+		return is_array( $terms ) ? array_values( wp_list_pluck( $terms, 'name' ) ) : array();
 	}
 
 	/**

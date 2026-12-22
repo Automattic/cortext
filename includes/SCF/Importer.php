@@ -357,8 +357,9 @@ final class Importer {
 	/**
 	 * Creates a relation pair for every post_object and relationship field
 	 * that points at a single post type imported in the same run. A two-way
-	 * SCF relationship pairs with its field on the other side. Anything
-	 * else goes to the report.
+	 * SCF relationship pairs with its field on the other side. A field
+	 * group shown on several post types gives each of their collections a
+	 * property of its own. Anything else goes to the report.
 	 *
 	 * @param array<string,int> $collections Collection IDs by post type.
 	 * @param Report            $report      Collects the relations that
@@ -366,21 +367,26 @@ final class Importer {
 	 * @return true|WP_Error
 	 */
 	public function create_relations( array $collections, Report $report ): bool|WP_Error {
+		// What's in place already, by collection and field key.
 		$made = array();
 		foreach ( $collections as $collection_id ) {
-			$made += $this->field_map( $collection_id );
+			$made[ $collection_id ] = $this->field_map( $collection_id );
 		}
 
 		foreach ( $collections as $post_type => $collection_id ) {
 			foreach ( $this->fields_for( $post_type ) as $field ) {
 				$type = (string) ( $field['type'] ?? '' );
 				$key  = (string) ( $field['key'] ?? '' );
-				if ( ! in_array( $type, self::RELATION_TYPES, true ) || isset( $made[ $key ] ) ) {
+				if ( ! in_array( $type, self::RELATION_TYPES, true ) || isset( $made[ $collection_id ][ $key ] ) ) {
 					continue;
 				}
 				$targets = array_values( array_filter( (array) ( $field['post_type'] ?? array() ) ) );
-				$target  = 1 === count( $targets ) ? (string) $targets[0] : '';
-				if ( '' === $target || ! isset( $collections[ $target ] ) ) {
+				if ( 1 !== count( $targets ) ) {
+					$report->add( Report::PROPERTY_NOT_IMPORTED, $type, $collection_id, 1, (string) ( $field['label'] ?? '' ), 'relation_target_unsupported' );
+					continue;
+				}
+				$target = (string) $targets[0];
+				if ( ! isset( $collections[ $target ] ) ) {
 					$report->add(
 						Report::PROPERTY_NOT_IMPORTED,
 						$type,
@@ -388,12 +394,17 @@ final class Importer {
 						1,
 						(string) ( $field['label'] ?? '' ),
 						'relation_target_not_imported',
-						implode( ', ', $targets )
+						(string) ( get_post_type_object( $target )->label ?? $target )
 					);
 					continue;
 				}
 
 				$reverse = $this->reverse_field( $field, $target );
+				// The other side pairs with one property only: a second
+				// collection sharing the field gets a reverse of its own.
+				if ( null !== $reverse && isset( $made[ $collections[ $target ] ][ (string) $reverse['key'] ] ) ) {
+					$reverse = null;
+				}
 				$request = new WP_REST_Request( 'POST', "/cortext/v1/collections/{$collection_id}/fields" );
 				$request->set_body_params(
 					array(
@@ -411,11 +422,11 @@ final class Importer {
 				}
 				$field_id = (int) ( $response->get_data()['id'] ?? 0 );
 				Origin::record( $field_id, self::SOURCE, self::FIELD_ID_PREFIX . $key );
-				$made[ $key ] = $field_id;
+				$made[ $collection_id ][ $key ] = $field_id;
 				if ( null !== $reverse ) {
 					$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
 					Origin::record( $reverse_id, self::SOURCE, self::FIELD_ID_PREFIX . $reverse['key'] );
-					$made[ (string) $reverse['key'] ] = $reverse_id;
+					$made[ $collections[ $target ] ][ (string) $reverse['key'] ] = $reverse_id;
 				}
 			}
 		}
@@ -501,6 +512,8 @@ final class Importer {
 		$map       = $this->field_map( $collection_id );
 		$fields    = $this->fields_for( $post_type );
 		$existing  = $this->rows_by_post_id( $collection_id, $post_ids );
+		// The batch's posts, meta and terms in one go rather than per post.
+		_prime_post_caches( $post_ids, true, true );
 
 		foreach ( $post_ids as $post_id ) {
 			$post = get_post( $post_id );

@@ -206,17 +206,28 @@ export default function ImportPane() {
 				status: 'queued',
 			} );
 			const refreshHistory = () => setHistoryKey( ( n ) => n + 1 );
+			let started = false;
 			const run = () => {
 				update( key, { status: 'running' } );
 				return importPostTypes(
 					postTypes,
-					( progress ) => update( key, progressOf( progress ) ),
+					( progress ) => {
+						// The collections exist from the start, so they show
+						// even if the import stops partway.
+						if ( ! started && progress.document_id ) {
+							started = true;
+							refreshSidebar();
+						}
+						update( key, progressOf( progress ) );
+					},
 					refreshHistory
 				)
 					.then( () => {
 						refreshSidebar();
 						refreshHistory();
-						getSCFSources().then( setSCF );
+						getSCFSources()
+							.then( setSCF )
+							.catch( () => {} );
 					} )
 					.catch( ( err ) =>
 						update( key, {

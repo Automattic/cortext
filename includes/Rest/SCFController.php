@@ -180,6 +180,12 @@ final class SCFController {
 			if ( ! $this->can_read_all( $post_type ) ) {
 				return new WP_Error( 'cortext_scf_forbidden', __( 'You can’t read every post of that post type.', 'cortext' ), array( 'status' => 403 ) );
 			}
+			// Checked for every post type before anything is written.
+			$existing = $importable[ $post_type ]['document_id'];
+			$refused  = $existing > 0 ? $this->jobs->refuse_update( $existing, false ) : null;
+			if ( null !== $refused ) {
+				return $refused;
+			}
 		}
 
 		$job_id      = $this->jobs->new_id();

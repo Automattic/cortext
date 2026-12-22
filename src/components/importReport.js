@@ -395,6 +395,21 @@ function propertyCause( cause, name, detail ) {
 							'cortext'
 						),
 				  };
+		case 'relation_target_unsupported':
+			return {
+				text: sprintf(
+					/* translators: %s: property name */
+					__(
+						'%s wasn’t imported: it can link to more than one post type, and a relation property links to one collection.',
+						'cortext'
+					),
+					name
+				),
+				action: __(
+					'Add a relation property by hand to the collection it should link to.',
+					'cortext'
+				),
+			};
 		case 'relation_target_unavailable':
 			return {
 				text: sprintf(
