@@ -56,8 +56,9 @@ const mockRecords = {
 	'postType:3': { id: 3, title: { raw: 'Library' } },
 	'postType:4': { id: 4, title: { raw: 'Tasks' } },
 };
+let mockIsRow = true;
 jest.mock( '../../../src/utils/rowPropertyFields', () => ( {
-	selectRowPropertyFields: () => mockFields,
+	selectRowPropertyFields: () => ( mockIsRow ? mockFields : [] ),
 } ) );
 jest.mock( '../../../src/utils/propertyText', () => ( {
 	SYSTEM_PROPERTY_KEYS: [
@@ -118,6 +119,7 @@ async function flushSearch() {
 
 describe( 'useMentionItems', () => {
 	beforeEach( () => {
+		mockIsRow = true;
 		jest.useFakeTimers();
 		fetchCortextLinkSuggestions.mockReset();
 		searchPeople.mockReset();
@@ -247,14 +249,33 @@ describe( 'useMentionItems', () => {
 		expect( keysOf( result ).slice( -1 ) ).toEqual( [ 'document-3' ] );
 	} );
 
-	it( 'shows nothing until the first results without properties to show', async () => {
+	it( 'shows nothing until the first results in a document without properties', async () => {
+		mockIsRow = false;
+		fetchCortextLinkSuggestions.mockResolvedValue( [
+			{ id: 3, title: 'Zebra notes', url: '/zebra' },
+		] );
+
+		const { result } = renderHook( () => useMentionItems( '' ) );
+
+		expect( keysOf( result ) ).toEqual( [] );
+		await flushSearch();
+		expect( keysOf( result ) ).toEqual( [ 'document-3' ] );
+	} );
+
+	it( 'keeps the loading rows in a row when typing filters out its properties before the first results', async () => {
 		fetchCortextLinkSuggestions.mockResolvedValue( [
 			{ id: 3, title: 'Zebra notes', url: '/zebra' },
 		] );
 
 		const { result } = renderHook( () => useMentionItems( 'zeb' ) );
 
-		expect( keysOf( result ) ).toEqual( [] );
+		expect( keysOf( result ) ).toEqual( [
+			'loading-documents',
+			'loading-people',
+		] );
+		expect( renderToString( result.current[ 0 ][ 0 ].label ) ).toContain(
+			'is-opening'
+		);
 		await flushSearch();
 		expect( keysOf( result ) ).toEqual( [ 'document-3' ] );
 	} );

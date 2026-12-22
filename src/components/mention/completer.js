@@ -235,7 +235,7 @@ function usePropertyItems( search ) {
 		};
 	}, [] );
 
-	return useMemo(
+	const properties = useMemo(
 		() =>
 			fields
 				.filter( ( field ) => matchesWordStart( field.label, search ) )
@@ -261,6 +261,7 @@ function usePropertyItems( search ) {
 				} ),
 		[ fields, record, search ]
 	);
+	return { properties, hasProperties: fields.length > 0 };
 }
 
 function PersonAvatar( { person } ) {
@@ -398,13 +399,14 @@ function useSearchItems( filterValue ) {
 // A row's own properties come first, then documents, then people, each group
 // under its own heading once there's more than one.
 //
-// The first search shows loading rows under the row's properties, or nothing
-// when there are none, so the menu opens once, whole, and Enter still starts a
-// new line meanwhile. Later searches keep the last results until the new ones
-// land; loading rows only stand in when the text filtered all of them out, so
-// the menu doesn't close and open again.
+// In a row, the first search shows loading rows, under the properties while
+// any match what's typed. In a document without properties it shows nothing,
+// so the menu opens once, whole, and Enter still starts a new line meanwhile.
+// Later searches keep the last results until the new ones land; loading rows
+// only stand in when the text filtered all of them out, so the menu doesn't
+// close and open again.
 export function useMentionItems( filterValue ) {
-	const properties = usePropertyItems( filterValue );
+	const { properties, hasProperties } = usePropertyItems( filterValue );
 	const { documentItems, personItems, isSearching, hasSearched, hadResults } =
 		useSearchItems( filterValue );
 	const hasOptions =
@@ -413,7 +415,7 @@ export function useMentionItems( filterValue ) {
 		personItems.length > 0;
 	const showLoading =
 		isSearching &&
-		( hasSearched ? ! hasOptions && hadResults : hasOptions );
+		( hasSearched ? ! hasOptions && hadResults : hasProperties );
 	const documentsLoading = showLoading && ! documentItems.length;
 	const peopleLoading = showLoading && ! personItems.length;
 	return [
