@@ -225,6 +225,189 @@ final class Test_Shared_Row_Trash extends BaseTestCase {
 	}
 
 	/**
+	 * Ways to delete Tasks and the documents trashed with it for good.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public static function deletions(): array {
+		return array(
+			'permanent delete'        => array( 'permanent-delete' ),
+			'empty trash'             => array( 'empty-trash' ),
+			'one by one, Tasks first' => array( 'outer-first' ),
+			'one by one, Tasks last'  => array( 'inner-first' ),
+		);
+	}
+
+	/**
+	 * A live row is moved to Trash as a page, not deleted with its collections.
+	 *
+	 * @dataProvider deletions
+	 *
+	 * @param string $deletion How the collections are deleted.
+	 */
+	public function test_stranded_row_goes_to_trash_and_comes_back_as_a_page( string $deletion ): void {
+		$tree      = $this->create_stranded_tree();
+		$shared_id = $tree[3];
+		$started   = time();
+
+		$this->delete_for_good( $tree, $deletion );
+
+		foreach ( array( $tree[0], $tree[1], $tree[2] ) as $id ) {
+			$this->assertNull( get_post( $id ) );
+		}
+		$this->assert_trashed( $shared_id );
+		$this->assertGreaterThanOrEqual( $started, (int) get_post_meta( $shared_id, '_wp_trash_meta_time', true ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_id, TrashCascade::COLLECTION_MARKER_META, true ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_id, TrashCascade::OUTLIVES_COLLECTIONS_META, true ) );
+
+		$this->assertSame( 200, $this->request_on( $shared_id, 'restore' )->get_status() );
+		$this->assert_live( $shared_id );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $shared_id ) );
+	}
+
+	/** The row's values and the definition of its property are both kept. */
+	public function test_stranded_row_keeps_its_property_values(): void {
+		$tree     = $this->create_stranded_tree();
+		$field_id = Document::collection_field_ids( $tree[0] )[0];
+		update_post_meta( $tree[3], "field-{$field_id}", 'High' );
+
+		$this->request_on( $tree[0], 'permanent-delete' );
+		$this->request_on( $tree[3], 'restore' );
+
+		$this->assert_live( $tree[3] );
+		$this->assertSame( 'High', get_post_meta( $tree[3], "field-{$field_id}", true ) );
+		$this->assertSame( Field::POST_TYPE, get_post_type( $field_id ) );
+	}
+
+	/** Restoring the collection that is left brings the row back into it. */
+	public function test_stranded_row_returns_to_the_collection_that_is_left(): void {
+		$tree = $this->create_stranded_tree();
+		wp_delete_post( $tree[2] );
+		$this->assert_trashed( $tree[3] );
+
+		$this->assertSame( 200, $this->request_on( $tree[0], 'restore' )->get_status() );
+
+		$this->assert_live( $tree[0], $tree[1], $tree[3] );
+		$this->assertFalse( DocumentPlacement::is_in_tree( $tree[3] ) );
+		$this->assertSame( array( $tree[0] ), ( new Documents() )->membership_ids( $tree[3] ) );
+
+		// Thrown away with its collection later, it's deleted like any row.
+		$this->trash( $tree[0] );
+		$this->request_on( $tree[0], 'permanent-delete' );
+		$this->assertNull( get_post( $tree[3] ) );
+	}
+
+	/** An archived row goes to Trash too, and comes back archived. */
+	public function test_stranded_archived_row_comes_back_archived(): void {
+		$tree = $this->create_stranded_tree();
+		wp_update_post(
+			array(
+				'ID'          => $tree[3],
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$this->request_on( $tree[0], 'permanent-delete' );
+		$this->assert_trashed( $tree[3] );
+
+		$this->assertSame( 200, $this->request_on( $tree[3], 'restore' )->get_status() );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $tree[3] ) );
+		$this->assertSame( 200, $this->request_on( $tree[3], 'unarchive' )->get_status() );
+		$this->assert_live( $tree[3] );
+	}
+
+	/**
+	 * Without permission to delete the row, it stays live, as a page.
+	 *
+	 * @dataProvider deletions
+	 *
+	 * @param string $deletion How the collections are deleted.
+	 */
+	public function test_stranded_row_of_someone_else_stays_live( string $deletion ): void {
+		$tree      = $this->create_stranded_tree();
+		$author_id = $this->create_user( 'author' );
+		foreach ( array_slice( $tree, 0, 3 ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_author' => $author_id,
+				)
+			);
+		}
+		wp_set_current_user( $author_id );
+		$this->assertFalse( current_user_can( 'delete_post', $tree[3] ) );
+
+		$this->delete_for_good( $tree, $deletion );
+
+		$this->assertNull( get_post( $tree[0] ) );
+		$this->assert_live( $tree[3] );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $tree[3] ) );
+	}
+
+	/** The scheduled cleanup has no user, so it always uses Trash. */
+	public function test_stranded_row_goes_to_trash_when_nobody_is_logged_in(): void {
+		$tree = $this->create_stranded_tree();
+		wp_set_current_user( 0 );
+
+		$this->delete_for_good( $tree, 'outer-first' );
+
+		$this->assert_trashed( $tree[3] );
+	}
+
+	/** Force-deleting a live collection still deletes the rows only in it. */
+	public function test_force_deleting_a_live_collection_deletes_its_live_rows(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id );
+
+		wp_delete_post( $collection_id, true );
+
+		$this->assertNull( get_post( $row_id ) );
+	}
+
+	/**
+	 * Tasks, Holder and Notes in Trash with Shared still live.
+	 *
+	 * @return int[] Their ids, in that order.
+	 */
+	private function create_stranded_tree(): array {
+		$tree = $this->create_tree( false );
+		$this->trash( $tree[0] );
+		wp_update_post(
+			array(
+				'ID'          => $tree[3],
+				'post_status' => 'private',
+			)
+		);
+		foreach ( array( TrashCascade::COLLECTION_MARKER_META, TrashCascade::TRASHED_BY_USER_META, '_wp_trash_meta_status', '_wp_trash_meta_time' ) as $key ) {
+			delete_post_meta( $tree[3], $key );
+		}
+		$this->assert_live( $tree[3] );
+		return $tree;
+	}
+
+	/**
+	 * Deletes what is in Trash. The scheduled cleanup and WP-CLI delete one
+	 * document at a time, in any order.
+	 *
+	 * @param int[]  $tree     Ids of Tasks, Holder, Notes and Shared.
+	 * @param string $deletion One of the `deletions()` values.
+	 */
+	private function delete_for_good( array $tree, string $deletion ): void {
+		if ( 'permanent-delete' === $deletion ) {
+			$this->request_on( $tree[0], $deletion );
+			return;
+		}
+		if ( 'empty-trash' === $deletion ) {
+			rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/empty-trash' ) );
+			return;
+		}
+		$ids = array_slice( $tree, 0, 3 );
+		foreach ( 'outer-first' === $deletion ? $ids : array_reverse( $ids ) as $id ) {
+			wp_delete_post( $id );
+		}
+	}
+
+	/**
 	 * Creates Tasks, Holder, Notes and Shared.
 	 *
 	 * @param bool $shared_first Whether Tasks takes Shared before Holder.

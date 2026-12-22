@@ -59,6 +59,13 @@ final class TrashCascade {
 	 */
 	public const TRASHED_BY_USER_META = '_cortext_trashed_by_user';
 
+	/**
+	 * Marks a row that was live when one of its trashed collections was deleted
+	 * for good. It stays in Trash for its own 30 days, even if the rest of its
+	 * collections are deleted before that.
+	 */
+	public const OUTLIVES_COLLECTIONS_META = '_cortext_outlives_collections';
+
 	private const ACTIVE_STATUSES = array( 'publish', 'private', 'draft', 'pending', 'future', 'auto-draft', Documents::STATUS_ARCHIVED );
 
 	private DocumentCascade $cascade;
@@ -190,6 +197,7 @@ final class TrashCascade {
 	 */
 	public function on_restore( int $post_id ): void {
 		delete_post_meta( $post_id, self::TRASHED_BY_USER_META );
+		delete_post_meta( $post_id, self::OUTLIVES_COLLECTIONS_META );
 
 		$this->cascade->restore(
 			$post_id,
@@ -252,7 +260,9 @@ final class TrashCascade {
 	}
 
 	/**
-	 * On permanent delete, removes the rows of the collection. The page
+	 * On permanent delete, removes the rows of the collection. A row that is
+	 * still live when its collection is deleted from Trash was never thrown
+	 * away, so it goes to Trash instead (see `keep_row()`). The page
 	 * subtree is handled leaves-first by `DocumentsController` via
 	 * `descendants_for_root`, so the post_parent cascade is intentionally
 	 * skipped here; WordPress's hierarchical reparenting would otherwise move
@@ -287,16 +297,21 @@ final class TrashCascade {
 			)
 		);
 
+		$is_from_trash = Documents::STATUS_TRASH === get_post_status( $post_id );
+
 		foreach ( $rows as $row_id ) {
-			// Keep pages in the tree and rows that still belong to another
-			// collection. This hook runs before `TraitTaxonomy::sync_term_on_delete`
-			// removes the collection's term, so a shared row still reports both
-			// memberships here; deleting the term later drops only this membership
-			// and leaves the document alive in its other collections. Rows
-			// exclusive to this collection are deleted with it.
+			// Keep pages in the tree, rows that outlive a collection deleted
+			// from Trash, and rows that still belong to another collection. This
+			// hook runs before `TraitTaxonomy::sync_term_on_delete` removes the
+			// collection's term, so a shared row still reports both memberships
+			// here; deleting the term later drops only this membership and leaves
+			// the document alive in its other collections. The rest of the rows
+			// are deleted with the collection.
 			$other_collection_ids = DocumentCascade::other_memberships( $row_id, $post_id );
 			$is_in_tree           = DocumentPlacement::is_in_tree( $row_id );
-			if ( $is_in_tree || count( $other_collection_ids ) > 0 ) {
+			$outlives             = ( $is_from_trash && Documents::STATUS_TRASH !== get_post_status( $row_id ) )
+				|| '' !== (string) get_post_meta( $row_id, self::OUTLIVES_COLLECTIONS_META, true );
+			if ( $is_in_tree || $outlives || count( $other_collection_ids ) > 0 ) {
 				// The document survives, so its delete hook will not detach the
 				// reverse pointers belonging exclusively to fields in the deleted
 				// collection.
@@ -318,18 +333,8 @@ final class TrashCascade {
 					Relations::remove_deleted_row_references( $row_id, $detached_field_ids );
 				}
 
-				// A direct force-delete can remove the row's last live collection
-				// without first running the collection trash cascade. Preserve the
-				// row for its retired memberships, but keep it out of the live set
-				// until one of those collections is restored. A page keeps its own
-				// place in the tree.
-				if (
-					! $is_in_tree
-					&& in_array( get_post_status( $row_id ), self::ACTIVE_STATUSES, true )
-					&& ! DocumentCascade::has_other_live_membership( $row_id, $post_id )
-				) {
-					wp_trash_post( $row_id );
-					update_post_meta( $row_id, self::COLLECTION_MARKER_META, $post_id );
+				if ( ! $is_in_tree ) {
+					$this->keep_row( $row_id, $post_id, $is_from_trash, array() === $other_collection_ids );
 				}
 				continue;
 			}
@@ -349,6 +354,47 @@ final class TrashCascade {
 			$post_id,
 			$post instanceof WP_Post ? $post : null
 		);
+	}
+
+	/**
+	 * Keeps a row whose collection is being deleted. With no live collection
+	 * left it goes to Trash, out of the live set, until one of its collections
+	 * is restored. With no collection left at all it becomes a page, so
+	 * restoring it puts it back in the sidebar.
+	 *
+	 * @param int  $row_id        Row to keep.
+	 * @param int  $collection_id Collection being deleted.
+	 * @param bool $is_from_trash Whether the collection was in Trash.
+	 * @param bool $is_last       Whether the row has no other collection.
+	 */
+	private function keep_row( int $row_id, int $collection_id, bool $is_from_trash, bool $is_last ): void {
+		if ( $is_last ) {
+			DocumentPlacement::place_in_tree( $row_id );
+			delete_post_meta( $row_id, self::COLLECTION_MARKER_META );
+			delete_post_meta( $row_id, self::OUTLIVES_COLLECTIONS_META );
+		}
+
+		if (
+			! in_array( get_post_status( $row_id ), self::ACTIVE_STATUSES, true )
+			|| DocumentCascade::has_other_live_membership( $row_id, $collection_id )
+		) {
+			return;
+		}
+
+		// Whoever deletes the collection may not be allowed to delete the row,
+		// which then stays live. The scheduled cleanup and WP-CLI have no user.
+		if ( $is_from_trash && is_user_logged_in() && ! current_user_can( 'delete_post', $row_id ) ) {
+			return;
+		}
+
+		wp_trash_post( $row_id );
+		if ( $is_last ) {
+			return;
+		}
+		update_post_meta( $row_id, self::COLLECTION_MARKER_META, $collection_id );
+		if ( $is_from_trash ) {
+			update_post_meta( $row_id, self::OUTLIVES_COLLECTIONS_META, '1' );
+		}
 	}
 
 	/**
