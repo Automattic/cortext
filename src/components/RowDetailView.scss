@@ -914,6 +914,27 @@
 		min-width: 0;
 	}
 
+	// A previewed revision's earlier value, crossed out before the value it
+	// changed to.
+	&__revision-change {
+		display: flex;
+		align-items: baseline;
+		gap: $grid-unit-10;
+
+		> :last-child {
+			flex: 1 1 0;
+			min-width: 0;
+		}
+	}
+
+	&__revision-previous {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	&__property-error {
 		margin-top: 2px;
 		color: var(--cortext-danger);

@@ -15,6 +15,10 @@ import { parseDocumentIcon } from '../components/DocumentIcon';
 import { propertyKey, propertyText } from '../utils/propertyText';
 import { selectRowPropertyFields } from '../utils/rowPropertyFields';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
+import {
+	selectRevisionPropertyValues,
+	withRevisionPropertyValues,
+} from '../hooks/revisionProperties';
 
 export const PROPERTY_BINDINGS_SOURCE = 'cortext/property';
 
@@ -60,12 +64,20 @@ export const propertyBindingsSource = {
 		// A template has no values of its own: each row fills in its own, so
 		// text shows the property's name as a blank, and links stay empty.
 		const isTemplate = context?.postType === TEMPLATE_POST_TYPE;
+		// A previewed revision shows the property values it stored.
 		const record = isTemplate
 			? null
-			: select( coreStore ).getEditedEntityRecord(
-					'postType',
-					context?.postType,
-					context?.postId
+			: withRevisionPropertyValues(
+					select( coreStore ).getEditedEntityRecord(
+						'postType',
+						context?.postType,
+						context?.postId
+					),
+					selectRevisionPropertyValues(
+						select,
+						context?.postType,
+						context?.postId
+					)
 			  );
 		const values = {};
 		for ( const [ attribute, binding ] of Object.entries( bindings ) ) {

@@ -67,6 +67,8 @@ import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import { saveRowDocumentField } from './rowDocumentMutations';
 import { isComposingEvent } from '../utils/keyboard';
 import { useActiveEditor } from './ActiveEditorContext';
+import { changedProperties } from './revisionPropertyChanges';
+import { useRevisionProperties } from './RevisionPropertiesContext';
 import {
 	isRowDetailFieldEditable,
 	isValidNumberDraft,
@@ -907,6 +909,14 @@ function RowProperty( {
 	updateHydratedField,
 } ) {
 	const relation = relationConfigForField( field );
+	const revisionProperties = useRevisionProperties();
+	const isRevisionModified =
+		Boolean( revisionProperties?.previousMeta ) &&
+		changedProperties(
+			[ field ],
+			revisionProperties.previousMeta,
+			revisionProperties.meta
+		).length > 0;
 	const editContext = { collectionId, rowId };
 	const isEditable =
 		! isSaveLocked && isRowDetailFieldEditable( field, editContext );
@@ -951,6 +961,22 @@ function RowProperty( {
 				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
+		);
+	}
+	// With changes shown, a property that changed since the revision before
+	// also shows what it held then, crossed out like removed text. Relations,
+	// files and people only kept IDs then, so they keep just the outline.
+	let previousDisplay = null;
+	if ( isRevisionModified && ! usesHydratedValue( field ) ) {
+		const previousMeta = revisionProperties.previousMeta;
+		previousDisplay = formatDisplay(
+			previousMeta[ field.id ] ?? null,
+			displayType,
+			{
+				elements,
+				format,
+				coords: previousMeta[ placeCoordsKey( field.id ) ],
+			}
 		);
 	}
 	let propertyValue = (
@@ -1008,7 +1034,8 @@ function RowProperty( {
 				( isDragging ? ' is-dragging' : '' ) +
 				( isCollapsedForHiddenDrop
 					? ' is-collapsed-for-hidden-drop'
-					: '' )
+					: '' ) +
+				( isRevisionModified ? ' is-revision-modified' : '' )
 			}
 		>
 			<div className="cortext-row-detail__property-label">
@@ -1036,7 +1063,18 @@ function RowProperty( {
 			</div>
 			<div className="cortext-row-detail__property-value">
 				<div className="cortext-row-detail__property-value-content">
-					{ propertyValue }
+					{ previousDisplay !== null ? (
+						<div className="cortext-row-detail__revision-change">
+							<del className="cortext-row-detail__revision-previous revision-diff-removed">
+								{ previousDisplay === ''
+									? __( 'Empty', 'cortext' )
+									: previousDisplay }
+							</del>
+							{ propertyValue }
+						</div>
+					) : (
+						propertyValue
+					) }
 					{ saveError ? (
 						<div
 							className="cortext-row-detail__property-error"
@@ -1243,6 +1281,7 @@ export default function RowProperties( {
 		[ fields ]
 	);
 
+	const revisionProperties = useRevisionProperties();
 	const { title, meta, hydratedMeta } = useSelect(
 		( select ) => ( {
 			title: select( editorStore ).getEditedPostAttribute( 'title' ),
@@ -1710,12 +1749,14 @@ export default function RowProperties( {
 				...( row?.meta ?? {} ),
 				...committedMeta,
 				...localMeta,
+				...revisionProperties?.meta,
 			},
 			hydratedMeta: withRelationTargetStatuses(
 				{
 					...( storeHydratedMeta ?? {} ),
 					...fallbackHydratedMeta,
 					...committedHydratedMeta,
+					...revisionProperties?.hydratedMeta,
 				},
 				relationTargetStatuses
 			),
@@ -1731,6 +1772,7 @@ export default function RowProperties( {
 		localTitle,
 		meta,
 		relationTargetStatuses,
+		revisionProperties,
 		row,
 		rowId,
 		title,

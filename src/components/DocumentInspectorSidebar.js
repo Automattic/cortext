@@ -53,13 +53,24 @@ import BacklinksPanel from './BacklinksPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
+import {
+	DocumentEditedDetails,
+	useDocumentEditedInfo,
+} from './DocumentEditedInfo';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
-import { INSPECTOR_SCOPE } from '../hooks/useInspectorExpected';
 import useHoldUntil from '../hooks/useHoldUntil';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
+import { RevisionHistoryList } from './RevisionHistoryList';
+import {
+	BLOCK_INSPECTOR,
+	DOCUMENT_INSPECTOR,
+	INSPECTOR_SCOPE,
+	REVISION_HISTORY_PANEL,
+	isInspectorArea,
+} from './editorPanelConstants';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -72,6 +83,7 @@ import {
 import { unlock } from '../lock-unlock';
 import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
+import { useRevisionControls } from '../hooks/useRevisions';
 import {
 	archiveDocument,
 	freezeDocument,
@@ -84,13 +96,12 @@ import { CollectionColorControl } from './CollectionColor';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
-export { INSPECTOR_SCOPE };
-export const DOCUMENT_INSPECTOR = 'cortext/document-inspector';
-export const BLOCK_INSPECTOR = 'cortext/block-inspector';
-
-export function isInspectorArea( area ) {
-	return area === DOCUMENT_INSPECTOR || area === BLOCK_INSPECTOR;
-}
+export {
+	BLOCK_INSPECTOR,
+	DOCUMENT_INSPECTOR,
+	INSPECTOR_SCOPE,
+	isInspectorArea,
+} from './editorPanelConstants';
 
 export function getActiveInspectorArea( select ) {
 	try {
@@ -161,6 +172,8 @@ function InspectorTabsHeader( { tabs } ) {
 
 export function InspectorComplementaryArea( {
 	children,
+	className,
+	closeLabel = __( 'Close document details', 'cortext' ),
 	identifier,
 	isActiveByDefault,
 	tabs,
@@ -186,10 +199,12 @@ export function InspectorComplementaryArea( {
 			scope={ INSPECTOR_SCOPE }
 			identifier={ identifier }
 			title={ title }
-			closeLabel={ __( 'Close document details', 'cortext' ) }
+			closeLabel={ closeLabel }
 			isPinnable={ false }
 			isActiveByDefault={ isActiveByDefault }
-			className="editor-sidebar__panel"
+			className={ [ 'editor-sidebar__panel', className ]
+				.filter( Boolean )
+				.join( ' ' ) }
 			headerClassName="editor-sidebar__panel-tabs"
 			header={
 				<Tabs.Context.Provider value={ tabsContextValue }>
@@ -775,6 +790,7 @@ export function DocumentInspectorContent( {
 	isReadOnlyDocument,
 	isDimmed,
 } ) {
+	const editedInfo = useDocumentEditedInfo( postId );
 	// The data view in the canvas brings a collection's own panels a moment
 	// after this mounts; the panels under them wait, so they don't get
 	// pushed down.
@@ -785,6 +801,11 @@ export function DocumentInspectorContent( {
 	);
 	return (
 		<div className="cortext-document-inspector">
+			{ editedInfo ? (
+				<div className="cortext-document-inspector__dates">
+					<DocumentEditedDetails info={ editedInfo } />
+				</div>
+			) : null }
 			{ ! isReadOnlyDocument && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<PageIdentityInspectorPanel
@@ -878,7 +899,11 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
+	const { isRevisionsMode, currentRevisionId, selectRevision } =
+		useRevisionControls( { postId, postType } );
 	const isTemplate = postType === TEMPLATE_POST_TYPE;
+	// Templates have no history.
+	const hasHistory = ! isTemplate;
 	const documentTabLabel = isTemplate
 		? __( 'Template', 'cortext' )
 		: __( 'Document', 'cortext' );
@@ -909,6 +934,9 @@ export default function DocumentInspectorSidebar( {
 	const isCanvasOwnerSelected = useIsCanvasOwnerSelected( postType, postId );
 	const showBlockTab = useSelect(
 		( select ) => {
+			if ( isRevisionsMode ) {
+				return false;
+			}
 			const store = select( blockEditorStore );
 			const clientId = store.getSelectedBlockClientId();
 			if ( ! clientId ) {
@@ -921,28 +949,48 @@ export default function DocumentInspectorSidebar( {
 				store.getBlockName( clientId ) !== 'cortext/document-properties'
 			);
 		},
-		[ isCanvasOwnerSelected ]
+		[ isCanvasOwnerSelected, isRevisionsMode ]
 	);
-	const selectedTabId =
+	let selectedTabId = DOCUMENT_INSPECTOR;
+	if ( hasHistory && activeArea === REVISION_HISTORY_PANEL ) {
+		selectedTabId = REVISION_HISTORY_PANEL;
+	} else if (
 		isInspectorArea( activeArea ) &&
 		( showBlockTab || activeArea !== BLOCK_INSPECTOR )
-			? activeArea
-			: DOCUMENT_INSPECTOR;
+	) {
+		selectedTabId = activeArea;
+	}
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
 			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
 		}
 	}, [ activeArea, enableComplementaryArea, showBlockTab ] );
+	// An open revision is read in History, where each version lists what it
+	// changed, so the document panels make way for it.
+	const isDocumentAreaHidden =
+		isRevisionsMode && hasHistory && activeArea === DOCUMENT_INSPECTOR;
+	useEffect( () => {
+		if ( isDocumentAreaHidden ) {
+			enableComplementaryArea( INSPECTOR_SCOPE, REVISION_HISTORY_PANEL );
+		}
+	}, [ enableComplementaryArea, isDocumentAreaHidden ] );
 	const selectTab = useCallback(
 		( nextTabId ) => {
-			if ( isInspectorArea( nextTabId ) ) {
+			if (
+				isInspectorArea( nextTabId ) ||
+				nextTabId === REVISION_HISTORY_PANEL
+			) {
 				enableComplementaryArea( INSPECTOR_SCOPE, nextTabId );
 			}
 		},
 		[ enableComplementaryArea ]
 	);
 
+	// History is a sidebar of its own, with just its list.
+	const historyTabs = [
+		{ id: REVISION_HISTORY_PANEL, label: __( 'History', 'cortext' ) },
+	];
 	const tabs = showBlockTab
 		? [
 				{ id: DOCUMENT_INSPECTOR, label: documentTabLabel },
@@ -979,6 +1027,22 @@ export default function DocumentInspectorSidebar( {
 					/>
 				) }
 			</InspectorComplementaryArea>
+			{ hasHistory && (
+				<InspectorComplementaryArea
+					identifier={ REVISION_HISTORY_PANEL }
+					title={ __( 'History', 'cortext' ) }
+					closeLabel={ __( 'Close history', 'cortext' ) }
+					tabs={ historyTabs }
+					className="cortext-revision-history"
+				>
+					<RevisionHistoryList
+						currentRevisionId={ currentRevisionId }
+						postId={ postId }
+						postType={ postType }
+						selectRevision={ selectRevision }
+					/>
+				</InspectorComplementaryArea>
+			) }
 			{ showBlockTab && (
 				<InspectorComplementaryArea
 					identifier={ BLOCK_INSPECTOR }

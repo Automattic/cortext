@@ -19,6 +19,10 @@ import {
 	PROPERTY_MISSING_ATTRIBUTE,
 } from './constants';
 import { propertySnapshot } from './propertySnapshot';
+import {
+	selectRevisionPropertyValues,
+	withRevisionPropertyValues,
+} from '../../hooks/revisionProperties';
 import { retainCaretOutsideNonEditable } from './caret';
 import { retainMentionIconHydrator } from './icon';
 import {
@@ -522,7 +526,12 @@ export function rewritePropertySnapshots( html, snapshots ) {
 // `missing` snapshot. When a collection is left out because this user can't
 // read it, an unknown property may just live there, so those references stay
 // as they are rather than being struck out for everyone.
-export function selectRowPropertySnapshots( select, blocks, postId ) {
+export function selectRowPropertySnapshots(
+	select,
+	blocks,
+	postId,
+	revisionValues = null
+) {
 	const snapshots = new Map();
 	const keys = collectEditorMentionIds( collectBlocks( blocks ) ).properties;
 	if ( keys.length === 0 ) {
@@ -533,10 +542,13 @@ export function selectRowPropertySnapshots( select, blocks, postId ) {
 		return snapshots;
 	}
 	const { fields, isPartial } = state;
-	const record = select( coreStore ).getEditedEntityRecord(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		postId
+	const record = withRevisionPropertyValues(
+		select( coreStore ).getEditedEntityRecord(
+			'postType',
+			DOCUMENT_POST_TYPE,
+			postId
+		),
+		revisionValues
 	);
 	keys.forEach( ( key ) => {
 		const field = fields.find( ( entry ) => propertyKey( entry ) === key );
@@ -551,16 +563,20 @@ export function selectRowPropertySnapshots( select, blocks, postId ) {
 
 const NO_SNAPSHOTS = new Map();
 
-// Snapshots for the row open in the editor. A template's references stay the
-// blanks they were inserted as: each row made from it fills in its own.
+// Snapshots for the row open in the editor, with a previewed revision's
+// values while one is shown. A template's references stay the blanks they
+// were inserted as: each row made from it fills in its own.
 export function selectPropertySnapshots( select ) {
-	if ( select( editorStore ).getCurrentPostType() === TEMPLATE_POST_TYPE ) {
+	const editor = select( editorStore );
+	if ( editor.getCurrentPostType() === TEMPLATE_POST_TYPE ) {
 		return NO_SNAPSHOTS;
 	}
+	const postId = editor.getCurrentPostId();
 	return selectRowPropertySnapshots(
 		select,
 		select( blockEditorStore ).getBlocks(),
-		select( editorStore ).getCurrentPostId()
+		postId,
+		selectRevisionPropertyValues( select, DOCUMENT_POST_TYPE, postId )
 	);
 }
 

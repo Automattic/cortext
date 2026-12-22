@@ -61,6 +61,10 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Appearance.** Open Appearance from Settings, or from the sun or moon at the bottom of the sidebar, to pick a look, light or dark, and the colors, interface and document style you like. Your choices follow you to any browser, and nobody else sees them.
 - **The tour.** A first visit starts with a short setup to pick a look, then a few tips as you go. Leave the setup for later or skip the tips, and run "Take the tour" from the command palette to see them again. An empty workspace offers three ways to start: demo content, a Notion import or a blank document.
 
+## History
+
+Cortext keeps versions of each document, starting when it's created. While you edit, the newest version takes in your changes for 10 minutes, then the next one starts, so the newest always matches the document; History marks it Current. A version a restore brought back stays as it is, and so does how an imported document first looked: the next edit starts a version of its own. The clock in the top bar opens History, and so does History in a document's menu in the sidebar. Pick a version to see the document as it was, properties included, with what changed highlighted; under it, the list says which title, icon, cover and properties that version changed. Restore brings it back at once and keeps the version you replaced: Undo, in the notice that follows, returns to it, and so can History later. A trashed, archived or locked document has to be editable again before you restore a version. When a document was created and last edited, and by whom, shows at the top of its details.
+
 ## Archive, Lock and Trash
 
 - **Archive** a document when you're done with it but want to keep it. It becomes read only and leaves the sidebar and search, and so do the documents inside it. Find it again in the Archived view, at the bottom of the sidebar, and choose "Unarchive" to bring it back.
