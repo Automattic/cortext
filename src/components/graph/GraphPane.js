@@ -25,9 +25,11 @@ import { DOCUMENT_POST_TYPE } from '../../collections';
 import { useDocumentPeekActions } from '../DocumentPeekProvider';
 import { GRAPH_URI } from '../../router/useResolveEntity';
 import GraphCanvas from './GraphCanvas';
+import GraphLegend from './GraphLegend';
 import {
 	buildGroups,
 	groupColor,
+	groupIds,
 	searchMatches,
 	subtitlesOf,
 	visibleGraph,
@@ -87,14 +89,33 @@ export default function GraphPane( {
 	const [ showLinkCounts, setShowLinkCounts ] = useState( false );
 	const [ showRelationNames, setShowRelationNames ] = useState( true );
 	const [ showIcons, setShowIcons ] = useState( true );
+	const [ showProperties, setShowProperties ] = useState( true );
 	const subtitles = useMemo(
 		() => subtitlesOf( graph, { linkCounts: showLinkCounts } ),
 		[ graph, showLinkCounts ]
 	);
-	const { matches, lit: highlightIds } = useMemo(
+	const { matches, lit: found } = useMemo(
 		() => searchMatches( graph, search ),
 		[ graph, search ]
 	);
+	const [ showLegend, setShowLegend ] = useState( true );
+	const [ pressedGroup, setPressedGroup ] = useState( null );
+	const [ pointedGroup, setPointedGroup ] = useState( null );
+	const legendGroups = useMemo(
+		() => groups.filter( ( group ) => ! hiddenGroups.has( group.key ) ),
+		[ groups, hiddenGroups ]
+	);
+	const litGroup =
+		showLegend &&
+		legendGroups.find(
+			( group ) => group.key === ( pointedGroup ?? pressedGroup )
+		)?.key;
+	// A color pointed at in the legend wins over the search, and the search
+	// over a color pressed earlier.
+	const highlightIds = useMemo( () => {
+		const fromGroup = litGroup ? groupIds( graph, litGroup ) : null;
+		return pointedGroup ? fromGroup : found ?? fromGroup;
+	}, [ graph, litGroup, pointedGroup, found ] );
 
 	const toggleGroup = ( key, checked ) =>
 		setHiddenGroups( ( current ) => {
@@ -195,6 +216,7 @@ export default function GraphPane( {
 				subtitles={ subtitles }
 				relationNames={ showRelationNames }
 				showIcons={ showIcons }
+				showProperties={ showProperties }
 				showControls
 				onOpen={ peek }
 				label={ __( 'Graph of linked documents', 'cortext' ) }
@@ -459,6 +481,16 @@ export default function GraphPane( {
 									/>
 									<CheckboxControl
 										__nextHasNoMarginBottom
+										label={ __( 'Properties', 'cortext' ) }
+										help={ __(
+											'Show the first properties of the document you point at.',
+											'cortext'
+										) }
+										checked={ showProperties }
+										onChange={ setShowProperties }
+									/>
+									<CheckboxControl
+										__nextHasNoMarginBottom
 										label={ __(
 											'Relation names',
 											'cortext'
@@ -480,24 +512,47 @@ export default function GraphPane( {
 										checked={ showLinkCounts }
 										onChange={ setShowLinkCounts }
 									/>
+									<CheckboxControl
+										__nextHasNoMarginBottom
+										label={ __( 'Color key', 'cortext' ) }
+										help={ __(
+											'List the color of each collection on the map.',
+											'cortext'
+										) }
+										checked={ showLegend }
+										onChange={ setShowLegend }
+									/>
 								</VStack>
 							</VStack>
 						) }
 					/>
 				</div>
 
-				{ fullGraph.truncated ? (
-					<Text variant="muted" className="cortext-graph-pane__note">
-						{ sprintf(
-							/* translators: %d: number of documents shown. */
-							__(
-								'Showing the %d most linked documents.',
-								'cortext'
-							),
-							fullGraph.nodes.length
-						) }
-					</Text>
-				) : null }
+				<div className="cortext-graph-pane__corner">
+					{ showLegend && legendGroups.length > 1 ? (
+						<GraphLegend
+							groups={ legendGroups }
+							pressed={ pressedGroup }
+							onPress={ setPressedGroup }
+							onPoint={ setPointedGroup }
+						/>
+					) : null }
+					{ fullGraph.truncated ? (
+						<Text
+							variant="muted"
+							className="cortext-graph-pane__note"
+						>
+							{ sprintf(
+								/* translators: %d: number of documents shown. */
+								__(
+									'Showing the %d most linked documents.',
+									'cortext'
+								),
+								fullGraph.nodes.length
+							) }
+						</Text>
+					) : null }
+				</div>
 			</div>
 		</VStack>
 	);

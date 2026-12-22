@@ -2,6 +2,7 @@ import {
 	OUTSIDE,
 	buildGroups,
 	groupColor,
+	groupIds,
 	relationName,
 	searchMatches,
 	subtitlesOf,
@@ -75,6 +76,13 @@ describe( 'groupColor', () => {
 	it( 'reads the hue of a collection, and gray outside', () => {
 		expect( groupColor( 0 ) ).toBe( 'var(--cortext-collection-0)' );
 		expect( groupColor( null ) ).toBe( 'var(--cortext-option-gray-fg)' );
+	} );
+} );
+
+describe( 'groupIds', () => {
+	it( 'takes the documents of a collection, or the ones outside', () => {
+		expect( groupIds( graph, 10 ) ).toEqual( new Set( [ 1, 2 ] ) );
+		expect( groupIds( graph, OUTSIDE ) ).toEqual( new Set( [ 4 ] ) );
 	} );
 } );
 

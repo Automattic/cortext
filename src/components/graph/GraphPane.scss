@@ -1,4 +1,5 @@
 @use "../../styles/list-pane";
+@use "@wordpress/base-styles/breakpoints" as *;
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
@@ -84,10 +85,22 @@
 		}
 	}
 
-	&__note {
+	// The color key and the note about a cut map, over the map's corner. The
+	// gaps between them let the pointer through to the map.
+	&__corner {
 		position: absolute;
 		bottom: $grid-unit-15;
 		left: $grid-unit-15;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: $grid-unit-10;
+		pointer-events: none;
+
+		> * {
+			pointer-events: auto;
+		}
 	}
 
 	&__filter-menu {
@@ -153,6 +166,44 @@
 	.cortext-graph-canvas {
 		flex: 1 1 auto;
 		min-height: 0;
+	}
+}
+
+.cortext-graph-legend {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	max-width: 200px;
+	padding: $grid-unit-05;
+	border: 1px solid var(--cortext-list-pane-border);
+	border-radius: $radius-small;
+	background: var(--cortext-list-pane-surface);
+
+	// On a phone the key would cover the map; Filters lists the colors too.
+	@media (max-width: #{$break-mobile}) {
+		display: none;
+	}
+
+	&__groups {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		width: 100%;
+		max-height: 240px;
+		overflow-y: auto;
+	}
+
+	&__group.components-button {
+		flex-shrink: 0;
+		gap: $grid-unit-10;
+		max-width: 100%;
+		font-weight: 400;
+	}
+
+	&__name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 }
 

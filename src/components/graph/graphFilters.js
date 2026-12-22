@@ -116,6 +116,15 @@ export function searchMatches( graph, search ) {
 	return { matches, lit };
 }
 
+// The documents of a group, to light when its color is pointed at.
+export function groupIds( graph, key ) {
+	return new Set(
+		graph.nodes
+			.filter( ( node ) => groupOf( node ) === key )
+			.map( ( node ) => node.id )
+	);
+}
+
 // The line under a document's title on its hover card: its collection and,
 // when asked for, how many links it has on the map. By id, apart from the
 // documents, so changing it doesn't lay the map out again.

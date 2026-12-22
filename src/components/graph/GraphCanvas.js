@@ -12,6 +12,7 @@ import {
 	forceY,
 } from 'd3-force';
 
+import { useKeptAnswer } from '../../hooks/useKeptAnswer';
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
 import { relationName } from './graphFilters';
 import { drawIcon, parseNodeIcon } from './graphIcons';
@@ -57,6 +58,11 @@ const TITLE_HEIGHT = 15;
 const SUBTITLE_FONT =
 	'11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const SUBTITLE_HEIGHT = 14;
+// The lines of properties under it.
+const PROPERTY_HEIGHT = 16;
+const PROPERTIES_GAP = 5;
+const PROPERTY_COLUMN_GAP = 8;
+const PROPERTY_LABEL_MAX_CHARS = 24;
 // A relation's name sits this far along its line from the document in
 // focus, and needs this much more line than its own width.
 const RELATION_AT = 0.65;
@@ -175,10 +181,8 @@ function readColors( element ) {
 	};
 }
 
-function truncate( title ) {
-	return title.length > LABEL_MAX_CHARS
-		? `${ title.slice( 0, LABEL_MAX_CHARS - 1 ) }…`
-		: title;
+function truncate( text, max = LABEL_MAX_CHARS ) {
+	return text.length > max ? `${ text.slice( 0, max - 1 ) }…` : text;
 }
 
 // The view that puts `node` in the middle at zoom `k`.
@@ -260,6 +264,7 @@ export default function GraphCanvas( {
 	showControls = false,
 	relationNames = false,
 	showIcons = true,
+	showProperties = true,
 	onOpen,
 	label,
 } ) {
@@ -270,7 +275,8 @@ export default function GraphCanvas( {
 	onOpenRef.current = onOpen;
 	const instanceId = useInstanceId( GraphCanvas, 'cortext-graph-canvas' );
 	// What the keyboard is on, read out to screen readers.
-	const [ announcement, setAnnouncement ] = useState( '' );
+	const [ announcement, setAnnouncement ] = useState( null );
+	const [ cardId, setCardId ] = useState( null );
 
 	// Everything the drawing reads. Kept out of React state so a frame never
 	// waits on a render.
@@ -370,6 +376,10 @@ export default function GraphCanvas( {
 			const ratio = window.devicePixelRatio || 1;
 			const colors = scene.colors;
 			const activeId = lit.activeId;
+			if ( activeId !== scene.reportedId ) {
+				scene.reportedId = activeId;
+				setCardId( activeId );
+			}
 
 			context.setTransform( ratio, 0, 0, ratio, 0, 0 );
 			context.clearRect( 0, 0, width, height );
@@ -681,6 +691,42 @@ export default function GraphCanvas( {
 						);
 						context.font = FONT;
 					}
+					// Its properties open the card further once they arrive.
+					const properties =
+						pill && scene.properties?.id === node.id
+							? scene.properties
+							: null;
+					const opened = properties
+						? ease( properties, 'shown', 1 )
+						: 0;
+					if ( properties ) {
+						context.font = SUBTITLE_FONT;
+						properties.labelWidth ??= Math.max(
+							...properties.lines.map(
+								( { label: name } ) =>
+									context.measureText( name ).width
+							)
+						);
+						properties.width ??=
+							properties.labelWidth +
+							PROPERTY_COLUMN_GAP +
+							Math.max(
+								...properties.lines.map(
+									( { value } ) =>
+										context.measureText( value ).width
+								)
+							);
+						cardWidth = Math.max(
+							cardWidth,
+							lerp( cardWidth, properties.width, opened )
+						);
+						context.font = FONT;
+					}
+					const propertiesHeight = properties
+						? opened *
+						  ( PROPERTIES_GAP +
+								properties.lines.length * PROPERTY_HEIGHT )
+						: 0;
 					const box = {
 						left: sx - cardWidth / 2 - TITLE_GAP,
 						right: sx + cardWidth / 2 + TITLE_GAP,
@@ -689,6 +735,7 @@ export default function GraphCanvas( {
 							sy +
 							TITLE_HEIGHT +
 							( subtitle ? SUBTITLE_HEIGHT : 0 ) +
+							propertiesHeight +
 							TITLE_GAP / 2,
 					};
 					const overlaps = placed.some(
@@ -756,6 +803,31 @@ export default function GraphCanvas( {
 						context.font = SUBTITLE_FONT;
 						context.globalAlpha = alpha * 0.65;
 						context.fillText( subtitle, sx, sy + TITLE_HEIGHT );
+						context.font = FONT;
+					}
+					if ( properties ) {
+						context.font = SUBTITLE_FONT;
+						context.textAlign = 'left';
+						const left = sx - properties.width / 2;
+						const top =
+							sy +
+							TITLE_HEIGHT +
+							( subtitle ? SUBTITLE_HEIGHT : 0 ) +
+							PROPERTIES_GAP;
+						properties.lines.forEach( ( line, index ) => {
+							const lineY = top + index * PROPERTY_HEIGHT;
+							context.globalAlpha = alpha * opened * 0.65;
+							context.fillText( line.label, left, lineY );
+							context.globalAlpha = alpha * opened;
+							context.fillText(
+								line.value,
+								left +
+									properties.labelWidth +
+									PROPERTY_COLUMN_GAP,
+								lineY
+							);
+						} );
+						context.textAlign = 'center';
 						context.font = FONT;
 					}
 				} );
@@ -1143,11 +1215,12 @@ export default function GraphCanvas( {
 				scene.moveTo( centerOn( node, k, scene.size ) );
 			}
 			scene.draw();
-			setAnnouncement(
-				[ node.title, scene.subtitles.get( node.id ) ]
+			setAnnouncement( {
+				id: node.id,
+				text: [ node.title, scene.subtitles.get( node.id ) ]
 					.filter( Boolean )
-					.join( '. ' )
-			);
+					.join( '. ' ),
+			} );
 		};
 		const ARROWS = {
 			ArrowUp: [ 0, -1 ],
@@ -1203,7 +1276,7 @@ export default function GraphCanvas( {
 			} else if ( event.key === 'Escape' && current ) {
 				scene.keyId = null;
 				scene.draw();
-				setAnnouncement( '' );
+				setAnnouncement( null );
 			}
 		};
 		// Leaving the map keeps the keyboard's place for coming back.
@@ -1473,6 +1546,32 @@ export default function GraphCanvas( {
 		scene.draw();
 	}, [ showIcons ] );
 
+	// The card of the document in focus lists a few of its properties, asked
+	// for when it gets there.
+	const cardNode = nodes.find( ( node ) => node.id === cardId );
+	const { body: properties } = useKeptAnswer(
+		showProperties && cardNode?.collection
+			? `/cortext/v1/graph/${ cardId }/properties`
+			: null
+	);
+	useEffect( () => {
+		const scene = sceneRef.current;
+		// A newer answer for the same card doesn't open it again.
+		const shown =
+			scene.properties?.id === cardId ? scene.properties.shown : 0;
+		scene.properties = properties?.length
+			? {
+					id: cardId,
+					shown,
+					lines: properties.map( ( line ) => ( {
+						label: truncate( line.label, PROPERTY_LABEL_MAX_CHARS ),
+						value: truncate( line.value ),
+					} ) ),
+			  }
+			: null;
+		scene.draw();
+	}, [ cardId, properties ] );
+
 	const zoomFromCenter = ( factor ) => {
 		const { size } = sceneRef.current;
 		sceneRef.current.zoomBy(
@@ -1502,7 +1601,21 @@ export default function GraphCanvas( {
 					'cortext'
 				) }
 			</VisuallyHidden>
-			<VisuallyHidden aria-live="polite">{ announcement }</VisuallyHidden>
+			{ /* The properties arrive later, in an element of their own so
+			   the title isn't read again. */ }
+			<VisuallyHidden aria-live="polite">
+				<p>{ announcement?.text }</p>
+				<p>
+					{ properties && announcement?.id === cardId
+						? properties
+								.map(
+									( line ) =>
+										`${ line.label }: ${ line.value }`
+								)
+								.join( '. ' )
+						: '' }
+				</p>
+			</VisuallyHidden>
 			{ showControls ? (
 				<div className="cortext-graph-canvas__controls">
 					<Button
