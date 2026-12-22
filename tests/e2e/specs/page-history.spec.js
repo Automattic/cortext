@@ -94,6 +94,9 @@ function documentContent( text ) {
 		'<!-- wp:cortext/document-cover {"lock":{"move":true,"remove":true}} /-->',
 		'<!-- wp:cortext/document-icon {"lock":{"move":true,"remove":true}} /-->',
 		'<!-- wp:post-title {"level":1,"lock":{"move":true,"remove":true}} /-->',
+		// The editor adds this block to rows that lack it and saves them, which
+		// puts one more version in History.
+		'<!-- wp:cortext/document-properties {"lock":{"move":true,"remove":true}} /-->',
 		paragraph( text ),
 	].join( '' );
 }
