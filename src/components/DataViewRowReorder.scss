@@ -1,5 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/shadows" as shadow;
+@use "../styles/drop-placeholder";
 
 .cortext-data-view {
 	--cortext-row-drag-handle-size: 24px;
@@ -160,10 +161,22 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	content: none;
 }
 
-.cortext-row-drop-indicator--card::before {
-	inset: 0;
-	border: 2px solid var(--cortext-accent);
-	border-radius: 6px;
+.cortext-row-drop-placeholder {
+	pointer-events: none;
+	transition:
+		top var(--cortext-transition-fast) ease,
+		left var(--cortext-transition-fast) ease;
+
+	@include drop-placeholder.outline(3px 0);
+
+	&--card {
+
+		@include drop-placeholder.outline(0, var(--cortext-card-radius, 6px));
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
 }
 
 // The preview gets the source row's measured size. Use inset shadows for the
@@ -488,6 +501,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 // preview (rendered in the body) is outside of.
 .cortext-row-drag-preview--grid-card {
 	border-radius: var(--cortext-card-radius, 6px);
+	rotate: drop-placeholder.$card-tilt;
 	line-height: var(--wpds-typography-line-height-sm);
 
 	&::after {

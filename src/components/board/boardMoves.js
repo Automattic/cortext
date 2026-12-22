@@ -80,6 +80,57 @@ export function neighborsForDrop( columnRows, rowId, index ) {
 	};
 }
 
+// Where the dragged card would end up: the column, and its index among the
+// column's other cards. With no landing, or one that leaves the card where it
+// is, that is the card's own place. On a sorted board the card keeps its
+// place in the view's order, so its index comes from `rows`.
+export function cardPlacement( {
+	activeCard,
+	landing,
+	rows,
+	canPlaceByHand,
+	elements,
+} ) {
+	const { row, column: from } = activeCard;
+	const own = {
+		columnId: from.id,
+		index: from.rows.findIndex( ( item ) => item.id === row.id ),
+	};
+	const to = landing?.column;
+	if ( ! to || ! canDropInColumn( to, elements ) ) {
+		return own;
+	}
+	if ( canPlaceByHand ) {
+		if (
+			to.id === from.id &&
+			! neighborsForDrop( to.rows, row.id, landing.index )
+		) {
+			return own;
+		}
+		// Only the dragged card is hidden. A multi-select row's copy in
+		// another column stays, so it still counts there.
+		if ( to.id !== from.id ) {
+			return { columnId: to.id, index: landing.index };
+		}
+		return {
+			columnId: to.id,
+			index:
+				landing.index > own.index ? landing.index - 1 : landing.index,
+		};
+	}
+	if ( to.id === from.id ) {
+		return own;
+	}
+	const order = new Map( rows.map( ( item, index ) => [ item.id, index ] ) );
+	const rank = order.get( row.id );
+	return {
+		columnId: to.id,
+		index: to.rows.filter(
+			( item ) => item.id !== row.id && order.get( item.id ) < rank
+		).length,
+	};
+}
+
 // Moves a row next to its new neighbors in a list of rows, the way the
 // reorder endpoint moves it in the collection's manual order.
 export function placeRow(

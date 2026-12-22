@@ -1,5 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 @use "../../styles/shadows" as shadow;
+@use "../../styles/drop-placeholder";
 
 // Board cards share the grid card's surface, border and hover lift so both
 // layouts read as the same kind of card.
@@ -98,18 +99,14 @@
 				0 0 0 1px var(--cortext-accent);
 		}
 
-		// The card stays in its column as a faded placeholder while its copy
-		// follows the pointer.
+		// While its copy follows the pointer, the card leaves its column; the
+		// placeholder holds its place instead.
 		&.is-dragging {
-			opacity: 0.4;
+			display: none;
 		}
 
 		&.is-overlay {
 			cursor: grabbing;
-			box-shadow:
-				0 8px 24px shadow.tint(100%),
-				0 0 0 1px shadow.tint(33%);
-			transform: rotate(1.5deg);
 		}
 	}
 
@@ -157,11 +154,32 @@
 		}
 	}
 
-	&__drop-indicator {
-		height: 2px;
-		margin: -$grid-unit-05 0;
-		border-radius: 1px;
-		background: var(--cortext-accent);
+	// The dragged copy. Its lift (the tilt and the shadow in `::after`) is
+	// what the drop straightens and fades once the card is in place.
+	&__overlay {
+		position: relative;
+		border-radius: var(--cortext-card-radius, 6px);
+		rotate: drop-placeholder.$card-tilt;
+
+		&::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+			border-radius: inherit;
+			box-shadow:
+				0 8px 24px shadow.tint(100%),
+				0 0 0 1px shadow.tint(33%);
+			pointer-events: none;
+		}
+	}
+
+	// Holds the dragged card's place, the way rows mark theirs.
+	&__drop-placeholder {
+		position: relative;
+		flex: 0 0 auto;
+		pointer-events: none;
+
+		@include drop-placeholder.outline(0, var(--cortext-card-radius, 6px));
 	}
 
 	&__card-media {
