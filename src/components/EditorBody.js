@@ -168,6 +168,15 @@ function BlockCanvasTheme() {
 		}
 	}, [ palette, scheme, style, shell ] );
 
+	// The window's width, which media queries in the canvas can't see.
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	useLayoutEffect( () => {
+		anchorRef.current?.ownerDocument.documentElement.toggleAttribute(
+			'data-cortext-narrow',
+			isNarrow
+		);
+	}, [ isNarrow ] );
+
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
 		if ( ! canvasDocument || canvasDocument === document ) {

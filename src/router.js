@@ -5,7 +5,7 @@
 // URLs are canonical: `/wp-admin/admin.php?page=cortext&p=/<app-path>`. The
 // router emits those hrefs on navigation and parses them back on load.
 
-import { useEffect, useRef } from '@wordpress/element';
+import { useEffect, useLayoutEffect, useRef } from '@wordpress/element';
 import { privateApis as routePrivateApis } from '@wordpress/route';
 import { SlotFillProvider } from '@wordpress/components';
 
@@ -50,6 +50,14 @@ function RootLayout() {
 	const drawer = useSidebarDrawer( canvasRef );
 	const { isDrawer, toggle: toggleDrawer } = drawer;
 	const toggleSidebar = isDrawer ? toggleDrawer : toggleCollapsed;
+
+	// For touch styles shared with the canvas, which gets the same attribute.
+	useLayoutEffect( () => {
+		document.documentElement.toggleAttribute(
+			'data-cortext-narrow',
+			isDrawer
+		);
+	}, [ isDrawer ] );
 
 	useEffect( () => {
 		const onKeyDown = ( event ) => {
