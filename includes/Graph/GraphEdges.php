@@ -63,10 +63,11 @@ class GraphEdges {
 
 	/**
 	 * Relation property values, from the row that holds the value to the row
-	 * it points at. A two-way relation shows up once from each side.
+	 * it points at, with the relation field. A two-way relation shows up once
+	 * from each side, each with its own field.
 	 *
 	 * @param int[]|null $ids Documents the links must touch, or null for all.
-	 * @return array<int,array{0:int,1:int}>
+	 * @return array<int,array{0:int,1:int,2:int}>
 	 */
 	public function relations( ?array $ids ): array {
 		global $wpdb;
@@ -95,7 +96,7 @@ class GraphEdges {
 				$field_ids
 			)
 		);
-		$sql  = "SELECT post_id AS source, meta_value AS target FROM {$wpdb->postmeta} WHERE meta_key IN ({$keys})";
+		$sql  = "SELECT post_id AS source, meta_value AS target, meta_key AS field FROM {$wpdb->postmeta} WHERE meta_key IN ({$keys})";
 		if ( null !== $ids ) {
 			$list = self::id_list( $ids );
 			$sql .= " AND ( post_id IN ({$list}) OR meta_value IN ('" . str_replace( ',', "','", $list ) . "') )";
@@ -103,6 +104,34 @@ class GraphEdges {
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Keys are escaped, ids cast to int; one read for the whole graph.
 		return self::pairs( $wpdb->get_results( $sql, ARRAY_A ) );
+	}
+
+	/**
+	 * The collections each relation field belongs to. Revisions carry copies
+	 * of `cortext_fields`, so only documents count.
+	 *
+	 * @param int[] $field_ids Relation field ids.
+	 * @return array<int,int[]> Collection ids keyed by field id.
+	 */
+	public function field_collections( array $field_ids ): array {
+		global $wpdb;
+
+		$list = str_replace( ',', "','", self::id_list( $field_ids ) );
+		$sql  = $wpdb->prepare(
+			"SELECT meta.meta_value AS field, meta.post_id AS collection
+			FROM {$wpdb->postmeta} meta
+			INNER JOIN {$wpdb->posts} posts ON posts.ID = meta.post_id
+			WHERE meta.meta_key = %s AND posts.post_type = %s",
+			'cortext_fields',
+			Document::POST_TYPE
+		) . " AND meta.meta_value IN ('{$list}')";
+
+		$collections = array();
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery -- Ids are cast to int; one read for every relation field.
+		foreach ( (array) $wpdb->get_results( $sql, ARRAY_A ) as $row ) {
+			$collections[ (int) $row['field'] ][] = (int) $row['collection'];
+		}
+		return $collections;
 	}
 
 	/**
@@ -139,19 +168,26 @@ class GraphEdges {
 	}
 
 	/**
-	 * Id pairs from query rows, without self-links.
+	 * Id pairs from query rows, without self-links. Rows with a `field`
+	 * column (a relation meta key) add the field id as a third item.
 	 *
 	 * @param mixed $rows Rows with `source` and `target` columns.
-	 * @return array<int,array{0:int,1:int}>
+	 * @return array<int,array{0:int,1:int,2?:int}>
 	 */
 	private static function pairs( mixed $rows ): array {
 		$pairs = array();
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
 			$source = (int) ( $row['source'] ?? 0 );
 			$target = (int) ( $row['target'] ?? 0 );
-			if ( $source > 0 && $target > 0 && $source !== $target ) {
-				$pairs[] = array( $source, $target );
+			if ( $source <= 0 || $target <= 0 || $source === $target ) {
+				continue;
 			}
+			$pair = array( $source, $target );
+			if ( isset( $row['field'] ) ) {
+				// The meta key is `field-<id>` (Relations::meta_key()).
+				$pair[] = (int) substr( (string) $row['field'], strlen( 'field-' ) );
+			}
+			$pairs[] = $pair;
 		}
 		return $pairs;
 	}

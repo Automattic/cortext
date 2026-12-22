@@ -171,6 +171,8 @@ test.describe( 'Graph', () => {
 		const taskGraph = await around( task.id );
 		expect( edgeKeys( taskGraph ) ).toHaveLength( 1 );
 		expect( taskGraph.edges[ 0 ].type ).toBe( 'relation' );
+		// It's named from the task's side by its field.
+		expect( taskGraph.edges[ 0 ].names[ task.id ] ).toEqual( [ 'Owner' ] );
 		expect( taskGraph.nodes.map( ( node ) => node.id ).sort() ).toEqual(
 			[ task.id, person.id ].sort()
 		);

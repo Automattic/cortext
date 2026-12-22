@@ -2,6 +2,7 @@ import {
 	OUTSIDE,
 	buildGroups,
 	groupColor,
+	relationName,
 	searchMatches,
 	subtitlesOf,
 	visibleGraph,
@@ -135,5 +136,26 @@ describe( 'subtitlesOf', () => {
 		expect( [
 			...subtitlesOf( sample, { linkCounts: true } ).values(),
 		] ).toEqual( [ 'Tasks · 2 links', 'Collection · 1 link', '1 link' ] );
+	} );
+} );
+
+describe( 'relationName', () => {
+	const edge = {
+		source: 1,
+		target: 2,
+		type: 'relation',
+		names: { 1: [ 'Books', 'Featured' ], 2: [ 'Publisher' ] },
+	};
+
+	it( 'reads the relation from the document in focus', () => {
+		expect( relationName( edge, 1 ) ).toBe( 'Books, Featured' );
+		expect( relationName( edge, 2 ) ).toBe( 'Publisher' );
+	} );
+
+	it( 'falls back to the other side, or nothing', () => {
+		expect( relationName( { names: { 2: [ 'Publisher' ] } }, 1 ) ).toBe(
+			'Publisher'
+		);
+		expect( relationName( { type: 'mention' }, 1 ) ).toBe( '' );
 	} );
 } );

@@ -71,6 +71,7 @@ export default function LocalGraph( { documentId } ) {
 				subtitles={ subtitles }
 				edges={ graph.edges }
 				centerId={ documentId }
+				relationNames
 				onOpen={ ( node ) =>
 					node.id === documentId
 						? null

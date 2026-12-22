@@ -38,6 +38,13 @@ final class Test_Graph extends BaseTestCase {
 	 */
 	private array $links = array();
 
+	/**
+	 * Collections each relation field belongs to, for the stand-in.
+	 *
+	 * @var array<int,int[]>
+	 */
+	private array $field_collections = array();
+
 	public function set_up(): void {
 		parent::set_up();
 
@@ -104,6 +111,44 @@ final class Test_Graph extends BaseTestCase {
 		$this->assertSame( 'A', $node['title'] );
 		$this->assertSame( 'page', $node['kind'] );
 		$this->assertNull( $node['collection'] );
+	}
+
+	public function test_names_a_relation_from_each_side(): void {
+		$publisher = $this->create_document( 'Penguin Classics' );
+		$book      = $this->create_document( 'Emma' );
+		$books     = $this->create_field( 'Books' );
+		$owner     = $this->create_field( 'Publisher' );
+		$featured  = $this->create_field( 'Featured' );
+		$this->link( GraphEdges::TYPE_RELATION, $publisher, $book, $books );
+		$this->link( GraphEdges::TYPE_RELATION, $book, $publisher, $owner );
+		$this->link( GraphEdges::TYPE_RELATION, $publisher, $book, $featured );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		// One line, named by each side's own fields.
+		$this->assertCount( 1, $graph['edges'] );
+		$this->assertSame(
+			array(
+				$publisher => array( 'Books', 'Featured' ),
+				$book      => array( 'Publisher' ),
+			),
+			$graph['edges'][0]['names']
+		);
+	}
+
+	public function test_leaves_out_relations_of_collections_the_viewer_cannot_read(): void {
+		$publisher = $this->create_document( 'Penguin Classics' );
+		$book      = $this->create_document( 'Emma' );
+		$hidden    = $this->create_document( 'Contracts', 'private', get_current_user_id() );
+		$books     = $this->create_field( 'Books' );
+		$contract  = $this->create_field( 'Contract', $hidden );
+		$this->link( GraphEdges::TYPE_RELATION, $publisher, $book, $books );
+		$this->link( GraphEdges::TYPE_RELATION, $book, $publisher, $contract );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		$this->assertSame( array( $publisher => array( 'Books' ) ), $graph['edges'][0]['names'] );
 	}
 
 	public function test_rows_carry_their_collection(): void {
@@ -322,13 +367,18 @@ final class Test_Graph extends BaseTestCase {
 	 * way the SQL filters them.
 	 */
 	private function edges(): GraphEdges {
-		return new class( $this->links ) extends GraphEdges {
+		return new class( $this->links, $this->field_collections ) extends GraphEdges {
 			/**
 			 * Keeps the links to answer with.
 			 *
-			 * @param array<string,array<int,array{0:int,1:int}>> $links Links by type.
+			 * @param array<string,array<int,array{0:int,1:int}>> $links       Links by type.
+			 * @param array<int,int[]>                            $collections Collections by relation field.
 			 */
-			public function __construct( private array $links ) {}
+			public function __construct( private array $links, private array $collections ) {}
+
+			public function field_collections( array $field_ids ): array {
+				return array_intersect_key( $this->collections, array_flip( $field_ids ) );
+			}
 
 			public function mentions( ?array $ids ): array {
 				return $this->touching( GraphEdges::TYPE_MENTION, $ids );
@@ -374,8 +424,23 @@ final class Test_Graph extends BaseTestCase {
 		do_action( 'rest_api_init' );
 	}
 
-	private function link( string $type, int $source, int $target ): void {
-		$this->links[ $type ][] = array( $source, $target );
+	private function link( string $type, int $source, int $target, int $field = 0 ): void {
+		if ( GraphEdges::TYPE_RELATION === $type && 0 === $field ) {
+			$field = $this->create_field( 'Related' );
+		}
+		$this->links[ $type ][] = $field ? array( $source, $target, $field ) : array( $source, $target );
+	}
+
+	private function create_field( string $title, int $collection = 0 ): int {
+		$field                             = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => $title,
+			)
+		);
+		$this->field_collections[ $field ] = array( $collection ? $collection : $this->create_document( 'Collection' ) );
+		return $field;
 	}
 
 	/**
