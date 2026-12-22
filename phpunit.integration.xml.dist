@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.6/phpunit.xsd"
+	bootstrap="tests/integration/bootstrap.php"
+	colors="true"
+	beStrictAboutTestsThatDoNotTestAnything="true"
+	failOnWarning="true"
+	failOnRisky="true"
+	backupGlobals="false"
+>
+	<testsuites>
+		<testsuite name="cortext-integration">
+			<directory prefix="test-" suffix=".php">tests/integration</directory>
+		</testsuite>
+	</testsuites>
+</phpunit>

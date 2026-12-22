@@ -1,14 +1,14 @@
 <?php
 /**
- * Reads wiki links (`[[Note]]`, `[[Note|text]]`, `[[Folder/Note#Part]]`)
+ * Reads wiki links (`[[Plan]]`, `[[Plan|text]]`, `[[Folder/Plan#Part]]`)
  * in a Markdown file as mentions.
  *
- * A wiki link names a note by its file name, the way Obsidian and other
+ * A wiki link names a document by its file name, the way Obsidian and other
  * Markdown editors do. One that finds its document becomes a link the
  * mention step picks up (see `Links::mentions()`), and its block remembers
  * the link as typed in `markdownStyle`, so the file gets it back as typed.
  * One that finds nothing stays as text, and the app can offer to create
- * the note.
+ * the document.
  *
  * The idea comes from Whitman (https://github.com/bacoords/whitman); no
  * code is taken from it.
@@ -36,12 +36,12 @@ final class WikiLinks {
 	 * Wiki links resolve with the given function, which takes the target as
 	 * typed and returns a document ID, or 0.
 	 *
-	 * @param callable(string):int $resolve Finds a note by name.
+	 * @param callable(string):int $resolve Finds a document by name.
 	 */
 	public function __construct( private $resolve ) {}
 
 	/**
-	 * Turns the wiki links of a parsed document that find a note into
+	 * Turns the wiki links of a parsed document that find a document into
 	 * links to it.
 	 *
 	 * @param DocumentParsedEvent $event Parsed document.
@@ -59,7 +59,7 @@ final class WikiLinks {
 	}
 
 	/**
-	 * Splits a text node around the wiki links in it that find a note.
+	 * Splits a text node around the wiki links in it that find a document.
 	 *
 	 * @param Text $text Text node.
 	 */

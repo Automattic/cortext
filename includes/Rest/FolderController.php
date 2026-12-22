@@ -44,7 +44,7 @@ final class FolderController {
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
-		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( self::class, 'check_revision' ), 1, 2 );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( self::class, 'check_revision' ), PHP_INT_MAX, 2 );
 	}
 
 	/**
@@ -202,10 +202,12 @@ final class FolderController {
 	public function choose( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$path = untrailingslashit( (string) $request['path'] );
 		if ( '' === $path || ! path_is_absolute( $path ) || ! wp_mkdir_p( $path ) || ! wp_is_writable( $path ) ) {
-			return new WP_Error( 'cortext_folder_unwritable', __( 'Cortext can\'t write to that folder. Pick another one.', 'cortext' ), array( 'status' => 400 ) );
+			return self::unwritable();
 		}
 		$fresh = Folder::root() !== $path || Folder::owner() !== get_current_user_id();
-		Folder::choose( $path, get_current_user_id() );
+		if ( ! Folder::choose( $path, get_current_user_id() ) ) {
+			return self::unwritable();
+		}
 		( new Experiments() )->update( array( Folder::EXPERIMENT => true ) );
 
 		$log = ( new FolderSync() )->start( $fresh );
@@ -213,8 +215,7 @@ final class FolderController {
 	}
 
 	public function stop(): WP_REST_Response {
-		delete_option( Folder::OPTION );
-		delete_option( Folder::OWNER_OPTION );
+		Folder::stop();
 		return new WP_REST_Response( $this->state(), 200 );
 	}
 
@@ -274,12 +275,13 @@ final class FolderController {
 	/**
 	 * The folder, whether it's on, and the conflicts.
 	 *
-	 * @return array{path:string,enabled:bool,conflicts:array}
+	 * @return array{path:string,enabled:bool,missing:bool,conflicts:array}
 	 */
 	private function state(): array {
 		return array(
 			'path'      => Folder::root(),
 			'enabled'   => Folder::enabled(),
+			'missing'   => Folder::enabled() && ! Folder::is_there(),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);
 	}
@@ -296,6 +298,10 @@ final class FolderController {
 			$counts[ $status ] = ( $counts[ $status ] ?? 0 ) + 1;
 		}
 		return $counts;
+	}
+
+	private static function unwritable(): WP_Error {
+		return new WP_Error( 'cortext_folder_unwritable', __( 'Cortext can\'t write to that folder. Pick another one.', 'cortext' ), array( 'status' => 400 ) );
 	}
 
 	private static function not_enabled(): WP_Error {

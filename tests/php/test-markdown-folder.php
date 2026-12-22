@@ -29,7 +29,7 @@ final class Test_Markdown_Folder extends BaseTestCase {
 		parent::set_up();
 		$this->root = sys_get_temp_dir() . '/cortext-folder-' . wp_generate_password( 8, false );
 		mkdir( $this->root );
-		update_option( Folder::OPTION, $this->root );
+		Folder::choose( $this->root, 1 );
 	}
 
 	public function tear_down(): void {
@@ -37,29 +37,29 @@ final class Test_Markdown_Folder extends BaseTestCase {
 			unlink( $this->root . '/' . $file );
 		}
 		rmdir( $this->root );
-		delete_option( Folder::OPTION );
+		Folder::stop();
 		parent::tear_down();
 	}
 
 	public function test_write_replaces_the_file_and_keeps_its_permissions(): void {
-		file_put_contents( $this->root . '/Note.md', 'old' );
-		chmod( $this->root . '/Note.md', 0640 );
+		file_put_contents( $this->root . '/Plan.md', 'old' );
+		chmod( $this->root . '/Plan.md', 0640 );
 
-		$this->assertSame( 'written', Folder::write( 'Note.md', 'new', sha1( 'old' ) ) );
+		$this->assertSame( 'written', Folder::write( 'Plan.md', 'new', sha1( 'old' ) ) );
 
-		$this->assertSame( 'new', file_get_contents( $this->root . '/Note.md' ) );
-		$this->assertSame( 0640, fileperms( $this->root . '/Note.md' ) & 0777 );
-		$this->assertSame( array( 'Note.md' ), array_values( array_diff( scandir( $this->root ), array( '.', '..' ) ) ) );
+		$this->assertSame( 'new', file_get_contents( $this->root . '/Plan.md' ) );
+		$this->assertSame( 0640, fileperms( $this->root . '/Plan.md' ) & 0777 );
+		$this->assertSame( array( 'Plan.md' ), array_values( array_diff( scandir( $this->root ), array( '.', '..', Folder::ID_FILE ) ) ) );
 	}
 
 	public function test_write_leaves_a_file_that_changed_since_it_was_read(): void {
-		file_put_contents( $this->root . '/Note.md', 'edited elsewhere' );
+		file_put_contents( $this->root . '/Plan.md', 'edited elsewhere' );
 
-		$this->assertSame( 'changed', Folder::write( 'Note.md', 'from Cortext', sha1( 'what Cortext read' ) ) );
-		$this->assertSame( 'changed', Folder::write( 'Note.md', 'from Cortext', '' ) );
+		$this->assertSame( 'changed', Folder::write( 'Plan.md', 'from Cortext', sha1( 'what Cortext read' ) ) );
+		$this->assertSame( 'changed', Folder::write( 'Plan.md', 'from Cortext', '' ) );
 
-		$this->assertSame( 'edited elsewhere', file_get_contents( $this->root . '/Note.md' ) );
-		$this->assertSame( array( 'Note.md' ), array_values( array_diff( scandir( $this->root ), array( '.', '..' ) ) ) );
+		$this->assertSame( 'edited elsewhere', file_get_contents( $this->root . '/Plan.md' ) );
+		$this->assertSame( array( 'Plan.md' ), array_values( array_diff( scandir( $this->root ), array( '.', '..', Folder::ID_FILE ) ) ) );
 	}
 
 	public function test_write_makes_a_file_that_should_not_be_there_yet(): void {
@@ -80,7 +80,7 @@ final class Test_Markdown_Folder extends BaseTestCase {
 		$id = wp_insert_post(
 			array(
 				'post_type'   => 'crtxt_document',
-				'post_title'  => 'Note',
+				'post_title'  => 'Plan',
 				'post_status' => 'private',
 			)
 		);

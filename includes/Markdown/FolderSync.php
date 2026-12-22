@@ -54,6 +54,16 @@ final class FolderSync {
 	/** On a document: why its file is held, like `git` for a merge to fix. */
 	public const HELD = '_cortext_file_held';
 
+	/**
+	 * On a document a new file is being read into, until they agree:
+	 * `making` while it's made, `made` until its content is in. Tells the
+	 * next sync to finish one that was cut short.
+	 */
+	public const IMPORTING = '_cortext_file_importing';
+
+	/** On a document in the trash because its file went: where it was. */
+	private const WAS = '_cortext_file_was';
+
 	/** On a page that stands for a folder and has no file of its own. */
 	public const FOLDER_ONLY = '_cortext_file_folder';
 
@@ -128,7 +138,7 @@ final class FolderSync {
 
 		if ( ! $force && '' !== $old && '' !== (string) get_post_meta( $document_id, self::CONFLICT, true ) ) {
 			// The file waits until someone picks a side.
-			return $this->note( $old, 'conflict' );
+			return $this->report( $old, 'conflict' );
 		}
 
 		$path = $this->paths->path( $post );
@@ -145,9 +155,17 @@ final class FolderSync {
 		if ( null === $current && '' !== (string) get_post_meta( $document_id, self::FOLDER_ONLY, true ) ) {
 			if ( sha1( $markdown ) === (string) get_post_meta( $document_id, self::DB_HASH, true ) ) {
 				// Still only a folder: no file to add.
-				return $this->note( $path, 'unchanged' );
+				return $this->report( $path, 'unchanged' );
 			}
 			delete_post_meta( $document_id, self::FOLDER_ONLY );
+		}
+		if ( null === $current && Folder::exists( $path ) ) {
+			// There, but out of reach: don't write over what can't be seen.
+			return $this->report( $path, 'failed' );
+		}
+		if ( null !== $current && ! $force && $this->is_unfinished_import( $document_id, $path, $current ) ) {
+			// Its file is still to be read in.
+			return $this->report( $path, 'unchanged' );
 		}
 		// A file Cortext never agreed with, like one already in a folder just
 		// chosen, isn't overwritten either: there's no telling which is newer.
@@ -165,11 +183,11 @@ final class FolderSync {
 				return $this->conflict( $document_id, $path );
 			}
 			if ( 'written' !== $written ) {
-				return $this->note( $path, 'failed' );
+				return $this->report( $path, 'failed' );
 			}
 		}
 		$this->agree( $document_id, $output, $markdown );
-		return $this->note( $path, $current === $output ? 'unchanged' : 'written' );
+		return $this->report( $path, $current === $output ? 'unchanged' : 'written' );
 	}
 
 	/**
@@ -194,9 +212,9 @@ final class FolderSync {
 	 * @return array<string,string> What happened to each path.
 	 */
 	private function read_files( array $paths, bool $force ): array {
-		if ( ! is_dir( Folder::root() ) ) {
+		if ( ! Folder::is_there() ) {
 			// An unmounted or moved folder isn't a folder of deleted files.
-			$this->note( Folder::root(), 'missing' );
+			$this->report( Folder::root(), 'missing' );
 			return $this->log;
 		}
 		$files   = array();
@@ -207,6 +225,11 @@ final class FolderSync {
 				continue;
 			}
 			$contents = Folder::read( $path );
+			if ( null === $contents && Folder::exists( $path ) ) {
+				// There, but out of reach: not deleted.
+				$this->report( $path, 'failed: can\'t be read' );
+				continue;
+			}
 			if ( null === $contents ) {
 				$missing[] = $path;
 				continue;
@@ -231,17 +254,21 @@ final class FolderSync {
 		foreach ( $missing as $path ) {
 			$id = $this->paths->document( $path );
 			if ( $id > 0 && isset( $claimed[ $id ] ) ) {
-				$this->note( $path, 'moved' );
+				$this->report( $path, 'moved' );
 				continue;
 			}
 			$this->gone( $path );
 		}
 
-		$created = array();
 		foreach ( $targets as $path => $id ) {
+			if ( $id > 0 && 'making' === get_post_meta( $id, self::IMPORTING, true ) && $this->is_unfinished_import( $id, $path, $files[ $path ] ) ) {
+				// Cut short while it was made, before anything pointed at it:
+				// make it again.
+				Folder::paused( static fn() => wp_delete_post( $id, true ) );
+				$id = 0;
+			}
 			if ( $id <= 0 ) {
 				$targets[ $path ] = $this->create( $path, $files[ $path ] );
-				$created[ $path ] = true;
 			}
 		}
 
@@ -257,10 +284,10 @@ final class FolderSync {
 		$changed = array();
 		foreach ( $targets as $path => $id ) {
 			if ( $id <= 0 ) {
-				$this->note( $path, 'failed' );
+				$this->report( $path, 'failed' );
 				continue;
 			}
-			if ( 'apply' === $this->check( $id, $path, $files[ $path ], $force || isset( $created[ $path ] ) ) ) {
+			if ( 'apply' === $this->check( $id, $path, $files[ $path ], $force ) ) {
 				$changed[ $path ] = $id;
 			}
 		}
@@ -312,18 +339,17 @@ final class FolderSync {
 	 * @return array<string,string> What happened, by path or document.
 	 */
 	private function catch_up(): array {
-		if ( ! is_dir( Folder::root() ) ) {
+		if ( ! Folder::is_there() ) {
 			// An unmounted or moved folder isn't a folder of deleted files.
-			$this->note( Folder::root(), 'missing' );
+			$this->report( Folder::root(), 'missing' );
 			return $this->log;
 		}
 		$files = Folder::files();
 		$this->ingest( $files );
 
-		$listed = array_flip( array_map( 'strtolower', $files ) );
 		foreach ( $this->documents() as $id ) {
 			$path = $this->paths->stored( $id );
-			if ( '' !== $path && ! isset( $listed[ strtolower( $path ) ] ) && '' !== (string) get_post_meta( $id, self::FILE_HASH, true ) ) {
+			if ( '' !== $path && ! Folder::exists( $path ) && '' !== (string) get_post_meta( $id, self::FILE_HASH, true ) ) {
 				$this->gone( $path );
 				continue;
 			}
@@ -331,11 +357,8 @@ final class FolderSync {
 				$this->write( $id );
 			}
 		}
-		// Documents changed while the folder wasn't there.
-		foreach ( Folder::pending() as $id ) {
-			$this->write( $id );
-		}
-		delete_option( Folder::PENDING_OPTION );
+		// Documents whose files couldn't be written before.
+		array_map( array( Folder::class, 'queue' ), Folder::pending() );
 		Folder::flush();
 		return $this->log;
 	}
@@ -356,13 +379,13 @@ final class FolderSync {
 		// being queued yet.
 		( new Folder() )->watch();
 		if ( $fresh ) {
-			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::FOLDER_ONLY ) as $key ) {
+			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::FOLDER_ONLY, self::IMPORTING, self::WAS ) as $key ) {
 				delete_post_meta_by_key( $key );
 			}
 		}
 		$this->adopt();
 		$this->export();
-		// Files no document claimed, like a folder of notes from elsewhere,
+		// Files no document claimed, like those of a folder from elsewhere,
 		// become documents.
 		$this->ingest( array_values( array_filter( Folder::files(), fn( string $path ): bool => 0 === $this->paths->document( $path ) ) ) );
 		return $this->log;
@@ -464,7 +487,7 @@ final class FolderSync {
 	 * @param bool $force Ignore what the files don't hold.
 	 */
 	private function rebuild_blocker( bool $force ): ?WP_Error {
-		if ( ! is_dir( Folder::root() ) ) {
+		if ( ! Folder::is_there() ) {
 			return new WP_Error( 'cortext_folder_missing', __( 'The folder isn\'t there, so there\'s nothing to rebuild from.', 'cortext' ) );
 		}
 		if ( $force ) {
@@ -563,7 +586,7 @@ final class FolderSync {
 			update_post_meta( $id, self::HELD, 'git' );
 			update_post_meta( $id, self::CONFLICT, sha1( $contents ) );
 		}
-		$this->note( $path, 'held: it has Git conflict markers to fix' );
+		$this->report( $path, 'held: it has Git conflict markers to fix' );
 	}
 
 	/**
@@ -654,7 +677,7 @@ final class FolderSync {
 		delete_post_meta( $document_id, self::FILE_HASH );
 		delete_post_meta( $document_id, self::DB_HASH );
 		delete_post_meta( $document_id, self::CONFLICT );
-		return '' === $path ? 'skipped' : $this->note( $path, 'hidden' );
+		return '' === $path ? 'skipped' : $this->report( $path, 'hidden' );
 	}
 
 	/**
@@ -708,6 +731,7 @@ final class FolderSync {
 		update_post_meta( $document_id, self::DB_HASH, sha1( $markdown ) );
 		delete_post_meta( $document_id, self::CONFLICT );
 		delete_post_meta( $document_id, self::HELD );
+		delete_post_meta( $document_id, self::IMPORTING );
 	}
 
 	/**
@@ -720,7 +744,7 @@ final class FolderSync {
 	private function conflict( int $document_id, string $path, ?string $contents = null ): string {
 		$contents = $contents ?? (string) Folder::read( $path );
 		update_post_meta( $document_id, self::CONFLICT, sha1( $contents ) );
-		return $this->note( $path, 'conflict' );
+		return $this->report( $path, 'conflict' );
 	}
 
 	/**
@@ -738,7 +762,7 @@ final class FolderSync {
 		delete_post_meta( $document_id, self::FILE_HASH );
 		delete_post_meta( $document_id, self::DB_HASH );
 		delete_post_meta( $document_id, self::CONFLICT );
-		return $this->note( $path, 'trashed' );
+		return $this->report( $path, 'trashed' );
 	}
 
 	/**
@@ -808,25 +832,26 @@ final class FolderSync {
 	private function gone( string $path ): void {
 		$id = $this->paths->document( $path );
 		if ( $id <= 0 || 'trash' === get_post_status( $id ) ) {
-			$this->note( $path, 'missing' );
+			$this->report( $path, 'missing' );
 			return;
 		}
 		if ( $this->edited_inside( get_post( $id ), $path ) ) {
 			// Changed in Cortext after the file went: write it back.
 			delete_post_meta( $id, self::FILE_HASH );
 			$this->write( $id, true );
-			$this->note( $path, 'restored' );
+			$this->report( $path, 'restored' );
 			return;
 		}
-		Folder::paused(
-			function () use ( $id ): void {
-				Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id );
-			}
-		);
+		$trashed = Folder::paused( static fn() => Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id ) );
+		if ( is_wp_error( $trashed ) ) {
+			$this->report( $path, 'failed: ' . $trashed->get_error_message() );
+			return;
+		}
+		update_post_meta( $id, self::WAS, $path );
 		delete_post_meta( $id, FolderPaths::META );
 		delete_post_meta( $id, self::FILE_HASH );
 		delete_post_meta( $id, self::DB_HASH );
-		$this->note( $path, 'trashed' );
+		$this->report( $path, 'trashed' );
 	}
 
 	/**
@@ -877,7 +902,7 @@ final class FolderSync {
 				$stored = $this->paths->stored( $id );
 				// A copy of a file keeps its `id`; only one of them is the
 				// document's.
-				if ( '' === $stored || $stored === $path || null === Folder::read( $stored ) ) {
+				if ( '' === $stored || $stored === $path || ! Folder::exists( $stored ) || Folder::same_file( $stored, $path ) ) {
 					return $id;
 				}
 			}
@@ -914,21 +939,75 @@ final class FolderSync {
 			$params['cortext_collection'] = true;
 		}
 
-		$created = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents', $params );
-		if ( is_wp_error( $created ) ) {
-			$this->note( $path, 'failed: ' . $created->get_error_message() );
+		$id = $this->insert(
+			$path,
+			$params,
+			array(
+				FolderPaths::META => $path,
+				self::IMPORTING   => 'making',
+			)
+		);
+		if ( $id <= 0 ) {
 			return 0;
 		}
-		$id = (int) $created['id'];
-
-		$uuid = Identity::sanitize_uuid( $data['id'] ?? '' );
-		if ( '' !== $uuid && ! $this->uuid_taken( $uuid, $id ) ) {
-			delete_post_meta( $id, Identity::META_KEY );
-			add_post_meta( $id, Identity::META_KEY, $uuid, true );
-		}
-		$this->paths->store( $id, $path );
-		$this->note( $path, 'created' );
+		$this->adopt_uuid( $id, Identity::sanitize_uuid( $data['id'] ?? '' ) );
+		update_post_meta( $id, self::IMPORTING, 'made' );
 		return $id;
+	}
+
+	/**
+	 * Makes a document with meta it has from the start, so a sync cut short
+	 * right after knows which file it's for.
+	 *
+	 * @param string              $path   Path, for the log.
+	 * @param array<string,mixed> $params Documents route parameters.
+	 * @param array<string,mixed> $meta   Meta.
+	 * @return int The new document's ID, or 0.
+	 */
+	private function insert( string $path, array $params, array $meta ): int {
+		$with_meta = static function ( $prepared ) use ( $meta ) {
+			if ( ! is_wp_error( $prepared ) ) {
+				$prepared->meta_input = $meta;
+			}
+			return $prepared;
+		};
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $with_meta, 100 );
+		try {
+			$created = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents', $params );
+		} finally {
+			remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, $with_meta, 100 );
+		}
+		if ( is_wp_error( $created ) ) {
+			$this->report( $path, 'failed: ' . $created->get_error_message() );
+			return 0;
+		}
+		$this->report( $path, 'created' );
+		return (int) $created['id'];
+	}
+
+	/**
+	 * Whether a document is one a file was being read into, and nobody has
+	 * written in it since: it's still empty, or already holds what the file
+	 * does.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 */
+	private function is_unfinished_import( int $id, string $path, string $contents ): bool {
+		if ( '' === (string) get_post_meta( $id, self::IMPORTING, true ) ) {
+			return false;
+		}
+		$content = (string) get_post_field( 'post_content', $id );
+		$own     = array_filter(
+			Blocks::parse( $content ),
+			static fn( array $block ): bool => 'core/post-title' !== $block['blockName'] && ! str_starts_with( (string) $block['blockName'], 'cortext/document-' ) && ! ( 'cortext/data-view' === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $id )
+		);
+		if ( array() === $own ) {
+			return true;
+		}
+		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->from_markdown( $contents );
+		return Blocks::same( $content, $parsed['content'] );
 	}
 
 	/**
@@ -944,9 +1023,12 @@ final class FolderSync {
 	 */
 	private function check( int $id, string $path, string $contents, bool $force ): string {
 		$stored = $this->paths->stored( $id );
-		$moved  = $stored !== $path;
-		if ( $moved && '' !== $stored ) {
-			$this->renamed[ $id ] = $stored;
+		$moved  = $stored !== $path && ! Folder::same_file( $stored, $path );
+		// A file that went and came back under another name was renamed.
+		$was = '' === $stored ? (string) get_post_meta( $id, self::WAS, true ) : $stored;
+		delete_post_meta( $id, self::WAS );
+		if ( $moved && '' !== $was && $was !== $path ) {
+			$this->renamed[ $id ] = $was;
 		}
 
 		if ( 'trash' === get_post_status( $id ) ) {
@@ -954,7 +1036,7 @@ final class FolderSync {
 			// what was trashed along with it, at this file.
 			$restored = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/restore' );
 			if ( is_wp_error( $restored ) ) {
-				return $this->note( $path, 'failed: ' . $restored->get_error_message() );
+				return $this->report( $path, 'failed: ' . $restored->get_error_message() );
 			}
 			$this->paths->store( $id, $path );
 			return 'apply';
@@ -970,9 +1052,9 @@ final class FolderSync {
 			return $this->conflict( $id, $path, $contents );
 		}
 		if ( ! $force && ! $moved && sha1( $contents ) === (string) get_post_meta( $id, self::FILE_HASH, true ) ) {
-			return $this->note( $path, 'unchanged' );
+			return $this->report( $path, 'unchanged' );
 		}
-		if ( ! $force ) {
+		if ( ! $force && ! $this->is_unfinished_import( $id, $path, $contents ) ) {
 			// Changed in Cortext too, or never agreed with this file, like one
 			// already in a folder just chosen: there's no telling which wins.
 			// Cortext's side is judged where the file was, since links in the
@@ -1024,7 +1106,7 @@ final class FolderSync {
 				}
 				$created = Abilities::dispatch( 'POST', '/cortext/v1/collections/' . $id . '/fields', $this->with_reverse( $field['settings'] ) );
 				if ( is_wp_error( $created ) ) {
-					$this->note( $path, 'failed: ' . $name . ': ' . $created->get_error_message() );
+					$this->report( $path, 'failed: ' . $name . ': ' . $created->get_error_message() );
 					continue;
 				}
 				$field_id = (int) ( $created['id'] ?? 0 );
@@ -1054,7 +1136,7 @@ final class FolderSync {
 		$kept = array_values( array_filter( array_column( $resolved, 'id' ) ) );
 		if ( ! $complete ) {
 			// Noted apart, so the rest of the file still applies.
-			$this->note( $path . '#properties', 'skipped: a property line couldn\'t be read, so no property was deleted' );
+			$this->report( $path . '#properties', 'skipped: a property line couldn\'t be read, so no property was deleted' );
 		}
 		foreach ( Document::collection_field_ids( $id ) as $field_id ) {
 			if ( $complete && ! in_array( $field_id, $kept, true ) ) {
@@ -1221,7 +1303,7 @@ final class FolderSync {
 		}
 		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, $params );
 		if ( is_wp_error( $saved ) ) {
-			$this->note( $path, 'failed: ' . $saved->get_error_message() );
+			$this->report( $path, 'failed: ' . $saved->get_error_message() );
 			if ( $parsed['frozen'] ) {
 				Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
 			}
@@ -1230,7 +1312,7 @@ final class FolderSync {
 
 		$this->apply_author( $id, $parsed['author'] );
 		if ( array() !== $parsed['unresolved'] ) {
-			$this->note(
+			$this->report(
 				$path . '#properties',
 				/* translators: %s: property names. */
 				sprintf( 'skipped: couldn\'t find what %s links to, so it stayed as it was', implode( ', ', $parsed['unresolved'] ) )
@@ -1246,7 +1328,7 @@ final class FolderSync {
 		}
 		$this->changed[] = $id;
 		self::bump_revision( $id );
-		$this->note( $path, 'applied' );
+		$this->report( $path, 'applied' );
 	}
 
 	/**
@@ -1385,8 +1467,8 @@ final class FolderSync {
 
 	/**
 	 * The page standing for a folder that has no file of its own, as in a
-	 * folder of notes from elsewhere (`Projects/Ideas.md` without
-	 * `Projects.md`). It's made, with the folders around it, so the notes
+	 * folder from elsewhere (`Projects/Ideas.md` without
+	 * `Projects.md`). It's made, with the folders around it, so its files
 	 * keep their place, and it gets a file only once it holds something
 	 * besides its title: the folder stays as the person had it.
 	 *
@@ -1394,29 +1476,25 @@ final class FolderSync {
 	 * @return int Page ID, or 0.
 	 */
 	private function folder_page( string $dir ): int {
-		if ( null !== Folder::read( $dir . '.md' ) ) {
+		if ( Folder::exists( $dir . '.md' ) ) {
 			// Its file is there but not read yet; it becomes the page.
 			return 0;
 		}
-		$parent  = FolderPaths::dir( $dir );
-		$created = Abilities::dispatch(
-			'POST',
-			'/wp/v2/crtxt_documents',
+		$id = $this->insert(
+			$dir . '/',
 			array(
 				'status' => 'private',
 				'title'  => basename( $dir ),
-				'parent' => '' === $parent ? 0 : $this->owner( $dir ),
+				'parent' => $this->owner( $dir ),
+			),
+			array(
+				FolderPaths::META => $dir . '.md',
+				self::FOLDER_ONLY => '1',
 			)
 		);
-		if ( is_wp_error( $created ) ) {
-			$this->note( $dir . '/', 'failed: ' . $created->get_error_message() );
-			return 0;
+		if ( $id > 0 ) {
+			update_post_meta( $id, self::DB_HASH, sha1( $this->markdown( get_post( $id ), $dir . '.md' ) ) );
 		}
-		$id = (int) $created['id'];
-		$this->paths->store( $id, $dir . '.md' );
-		update_post_meta( $id, self::FOLDER_ONLY, '1' );
-		update_post_meta( $id, self::DB_HASH, sha1( $this->markdown( get_post( $id ), $dir . '.md' ) ) );
-		$this->note( $dir . '/', 'created' );
 		return $id;
 	}
 
@@ -1466,12 +1544,12 @@ final class FolderSync {
 	}
 
 	/**
-	 * Notes what happened to a path and returns it.
+	 * Logs what happened to a path and returns it.
 	 *
 	 * @param string $path   Path.
 	 * @param string $status What happened.
 	 */
-	private function note( string $path, string $status ): string {
+	private function report( string $path, string $status ): string {
 		$this->log[ $path ] = $status;
 		return $status;
 	}

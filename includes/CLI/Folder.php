@@ -41,7 +41,9 @@ final class Folder extends WP_CLI_Command {
 			WP_CLI::error( sprintf( 'Couldn\'t make the folder %s.', $path ) );
 		}
 		$fresh = MarkdownFolder::root() !== $path || MarkdownFolder::owner() !== get_current_user_id();
-		MarkdownFolder::choose( $path, get_current_user_id() );
+		if ( ! MarkdownFolder::choose( $path, get_current_user_id() ) ) {
+			WP_CLI::error( sprintf( 'Couldn\'t write in the folder %s.', $path ) );
+		}
 		( new Experiments() )->update( array( MarkdownFolder::EXPERIMENT => true ) );
 
 		$log = ( new FolderSync() )->start( $fresh );

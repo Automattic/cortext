@@ -1,6 +1,6 @@
 import { addFilter } from '@wordpress/hooks';
 
-// Blocks read from a Markdown file note how it wrote them (list marker,
+// Blocks read from a Markdown file remember how it wrote them (list marker,
 // code fence, underlined heading, underscore emphasis, a callout's alert
 // marker) in this attribute,
 // so the file is written back the same way. Registering it keeps it through

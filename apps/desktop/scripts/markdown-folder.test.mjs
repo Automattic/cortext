@@ -63,14 +63,14 @@ function setup( respond ) {
 }
 
 test( 'only visible Markdown files are watched', () => {
-	assert.equal( isWatchedPath( 'notes.md' ), true );
+	assert.equal( isWatchedPath( 'plan.md' ), true );
 	assert.equal( isWatchedPath( 'Projects/Plan.MD' ), true );
 	assert.equal( isWatchedPath( 'Projects\\Plan.md' ), true );
-	assert.equal( isWatchedPath( 'notes.txt' ), false );
+	assert.equal( isWatchedPath( 'plan.txt' ), false );
 	assert.equal( isWatchedPath( 'Projects' ), false );
-	assert.equal( isWatchedPath( '.trash/notes.md' ), false );
-	assert.equal( isWatchedPath( 'Projects/.notes.md.a1b2.tmp' ), false );
-	assert.equal( isWatchedPath( '.git/notes.md' ), false );
+	assert.equal( isWatchedPath( '.trash/plan.md' ), false );
+	assert.equal( isWatchedPath( 'Projects/.plan.md.a1b2.tmp' ), false );
+	assert.equal( isWatchedPath( '.git/plan.md' ), false );
 	assert.equal( isWatchedPath( 'a/.hidden/b.md' ), false );
 	assert.equal( isWatchedPath( '' ), false );
 } );

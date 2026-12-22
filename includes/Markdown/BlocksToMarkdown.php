@@ -86,7 +86,7 @@ final class BlocksToMarkdown {
 	 * a block with a mention is fenced.
 	 *
 	 * @param Links|null                $links Links between the folder's files.
-	 * @param callable(string):int|null $wiki  Finds the note a wiki link
+	 * @param callable(string):int|null $wiki  Finds the document a wiki link
 	 *                                         names; `$links` does by
 	 *                                         default.
 	 */
@@ -455,7 +455,7 @@ final class BlocksToMarkdown {
 	 */
 	private function escape( string $text ): string {
 		$text = (string) preg_replace( '/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text );
-		// Wiki links (`[[Note]]`) stay as typed so other editors still follow
+		// Wiki links (`[[Plan]]`) stay as typed so other editors still follow
 		// them; CommonMark reads them as plain text, and the block is checked
 		// by reading it back anyway.
 		$text = (string) preg_replace( '/\\\\\[\\\\\[([^\[\]\\\\]+)\\\\\]\\\\\](?!\\\\?[(\[])/', '[[$1]]', $text );

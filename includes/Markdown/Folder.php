@@ -43,8 +43,17 @@ final class Folder {
 	 */
 	public const OWNER_OPTION = 'cortext_markdown_folder_user';
 
-	/** Option holding documents changed while the folder wasn't there. */
+	/** Option holding documents whose files couldn't be written. */
 	public const PENDING_OPTION = 'cortext_markdown_folder_pending';
+
+	/**
+	 * Hidden file that tells the chosen folder from another one in its
+	 * place, like the empty mount point an unmounted disk leaves behind.
+	 */
+	public const ID_FILE = '.cortext';
+
+	/** Option holding the ID in that file. */
+	public const ID_OPTION = 'cortext_markdown_folder_id';
 
 	/** Where trashed documents' files go, inside the folder. */
 	public const TRASH = '.trash';
@@ -125,18 +134,70 @@ final class Folder {
 	}
 
 	/**
-	 * Chooses the folder for a person.
+	 * Chooses the folder for a person, and leaves the file in it that
+	 * recognizes it from then on.
 	 *
-	 * @param string $path    Absolute path.
+	 * @param string $path    Absolute path of a folder that exists.
 	 * @param int    $user_id Who the folder belongs to.
+	 * @return bool Whether Cortext can write in it.
 	 */
-	public static function choose( string $path, int $user_id ): void {
-		update_option( self::OPTION, untrailingslashit( $path ), false );
+	public static function choose( string $path, int $user_id ): bool {
+		$path = untrailingslashit( $path );
+		$id   = self::id_in( $path );
+		if ( '' === $id ) {
+			$id = wp_generate_uuid4();
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Local file in the person's folder.
+			if ( false === file_put_contents( $path . '/' . self::ID_FILE, $id . "\n# Cortext recognizes this folder by this file. Keep it.\n" ) ) {
+				return false;
+			}
+		}
+		update_option( self::OPTION, $path, false );
 		update_option( self::OWNER_OPTION, $user_id, false );
+		update_option( self::ID_OPTION, $id, false );
+		return true;
+	}
+
+	/** Stops keeping documents in the folder. Its files stay. */
+	public static function stop(): void {
+		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION, self::PENDING_OPTION ) as $option ) {
+			delete_option( $option );
+		}
 	}
 
 	/**
-	 * Documents changed while the folder wasn't there, to write once it is.
+	 * Whether the chosen folder is there. Another folder in its place, even
+	 * an empty one, isn't it: its files aren't deleted, only out of reach.
+	 */
+	public static function is_there(): bool {
+		$id = (string) get_option( self::ID_OPTION, '' );
+		return '' !== self::root() && '' !== $id && self::id_in( self::root() ) === $id;
+	}
+
+	/**
+	 * The ID in a folder's `ID_FILE`, or empty.
+	 *
+	 * @param string $path Absolute path.
+	 */
+	private static function id_in( string $path ): string {
+		$file = $path . '/' . self::ID_FILE;
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local file in the person's folder.
+		return is_readable( $file ) ? trim( (string) strtok( (string) file_get_contents( $file ), "\n" ) ) : '';
+	}
+
+	/**
+	 * Remembers documents whose files couldn't be written, for the next sync.
+	 *
+	 * @param int[] $ids Document IDs.
+	 */
+	public static function write_later( array $ids ): void {
+		if ( array() !== $ids ) {
+			update_option( self::PENDING_OPTION, array_values( array_unique( array_merge( self::pending(), $ids ) ) ), false );
+		}
+	}
+
+	/**
+	 * Documents whose files couldn't be written, because the folder wasn't
+	 * there or a file was out of reach.
 	 *
 	 * @return int[]
 	 */
@@ -253,17 +314,19 @@ final class Folder {
 		}
 		$ids         = array_keys( self::$queue );
 		self::$queue = array();
-		if ( ! is_dir( self::root() ) ) {
+		if ( ! self::is_there() ) {
 			// Moved or unmounted: never make the folder again from here, or the
-			// next sync would read every other file as deleted. Remember what
-			// changed for when it's back.
-			update_option( self::PENDING_OPTION, array_values( array_unique( array_merge( self::pending(), $ids ) ) ), false );
+			// next sync would read every other file as deleted.
+			self::write_later( $ids );
 			return;
 		}
-		$sync = new FolderSync();
-		foreach ( $ids as $id ) {
-			$sync->write( $id );
+		$waiting = self::pending();
+		if ( array() !== $waiting ) {
+			delete_option( self::PENDING_OPTION );
+			$ids = array_values( array_unique( array_merge( $ids, $waiting ) ) );
 		}
+		$sync = new FolderSync();
+		self::write_later( array_filter( $ids, static fn( int $id ): bool => 'failed' === $sync->write( $id ) ) );
 		// Writing can queue more: documents that link to one that moved.
 		self::flush();
 	}
@@ -339,13 +402,40 @@ final class Folder {
 	}
 
 	/**
-	 * A file's contents, or null when there's no file.
+	 * Whether there's a file at a path, readable or not.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	public static function exists( string $path ): bool {
+		return is_file( self::absolute( $path ) );
+	}
+
+	/**
+	 * Whether two paths are one file under names that only differ in their
+	 * Unicode form (`é` as one character or two), which some disks and sync services
+	 * change on their own.
+	 *
+	 * @param string $a Path in the folder.
+	 * @param string $b Path in the folder.
+	 */
+	public static function same_file( string $a, string $b ): bool {
+		if ( mb_strtolower( $a ) === mb_strtolower( $b ) || ! self::exists( $a ) || ! self::exists( $b ) ) {
+			return false;
+		}
+		$one   = stat( self::absolute( $a ) );
+		$other = stat( self::absolute( $b ) );
+		return 0 !== $one['ino'] && $one['ino'] === $other['ino'] && $one['dev'] === $other['dev'];
+	}
+
+	/**
+	 * A file's contents, or null when there's no file or it can't be read
+	 * (see `exists()`).
 	 *
 	 * @param string $path Path in the folder.
 	 */
 	public static function read( string $path ): ?string {
 		$file = self::absolute( $path );
-		if ( ! is_file( $file ) ) {
+		if ( ! is_file( $file ) || ! is_readable( $file ) ) {
 			return null;
 		}
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local file in the person's folder.
@@ -369,7 +459,7 @@ final class Folder {
 	 * @return string `written`, `changed` or `failed`.
 	 */
 	public static function write( string $path, string $contents, ?string $expected = null ): string {
-		if ( ! is_dir( self::root() ) ) {
+		if ( ! self::is_there() ) {
 			return 'failed';
 		}
 		$file = self::absolute( $path );
@@ -422,7 +512,7 @@ final class Folder {
 	 */
 	public static function move( string $from, string $to ): bool {
 		$source = self::absolute( $from );
-		if ( ! is_dir( self::root() ) ) {
+		if ( ! self::is_there() ) {
 			return false;
 		}
 		if ( ! file_exists( $source ) ) {
@@ -447,7 +537,7 @@ final class Folder {
 	 */
 	public static function delete( string $path ): void {
 		$file = self::absolute( $path );
-		if ( is_file( $file ) ) {
+		if ( self::is_there() && is_file( $file ) ) {
 			wp_delete_file( $file );
 		}
 		self::remove_empty_dirs( dirname( $path ) );
@@ -461,7 +551,7 @@ final class Folder {
 	 */
 	public static function files(): array {
 		$root = self::root();
-		if ( '' === $root || ! is_dir( $root ) ) {
+		if ( ! self::is_there() ) {
 			return array();
 		}
 		$files    = array();

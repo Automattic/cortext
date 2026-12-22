@@ -32,7 +32,7 @@ describe( 'FolderConflictNotice', () => {
 			<FolderConflictNotice
 				postId={ 12 }
 				record={ {
-					cortext_file: { path: 'Notes/Plan.md', conflict: true },
+					cortext_file: { path: 'Work/Plan.md', conflict: true },
 				} }
 			/>
 		);
@@ -51,7 +51,7 @@ describe( 'FolderConflictNotice', () => {
 				postId={ 12 }
 				record={ {
 					cortext_file: {
-						path: 'Notes/Plan.md',
+						path: 'Work/Plan.md',
 						conflict: true,
 						reason: 'git',
 					},
@@ -61,7 +61,7 @@ describe( 'FolderConflictNotice', () => {
 
 		expect( screen.getByText( /Git merge to finish/ ) ).toBeInTheDocument();
 		expect(
-			screen.getByText( /Fix it in Notes\/Plan\.md/ )
+			screen.getByText( /Fix it in Work\/Plan\.md/ )
 		).toBeInTheDocument();
 		expect(
 			screen.queryByRole( 'button', { name: 'Use the file' } )

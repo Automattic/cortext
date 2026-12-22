@@ -1,0 +1,521 @@
+<?php
+/**
+ * Integration tests for `FolderSync`: what protects people's files and
+ * documents when a file is deleted or renamed, when both sides write, when
+ * a sync is cut short, and when the folder isn't there.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests\Integration;
+
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Tests work on a real temporary folder.
+
+use Cortext\Abilities\Abilities;
+use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderPaths;
+use Cortext\Markdown\FolderSync;
+use Cortext\PostType\Document;
+use Cortext\PostType\Field;
+use Cortext\Rest\FolderController;
+use Cortext\Sync\Identity;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use WP_REST_Request;
+
+final class Test_Folder_Sync extends TestCase {
+
+	private string $root;
+
+	protected function setUp(): void {
+		parent::setUp();
+		wp_set_current_user( 1 );
+		$this->root = sys_get_temp_dir() . '/cortext-folder-' . wp_generate_password( 8, false );
+		mkdir( $this->root );
+		update_option( 'cortext_experiments', array( Folder::EXPERIMENT => true ) );
+	}
+
+	protected function tearDown(): void {
+		Folder::paused(
+			static function (): void {
+				foreach ( array( Document::POST_TYPE, Field::POST_TYPE ) as $type ) {
+					foreach ( get_posts(
+						array(
+							'post_type'   => $type,
+							'post_status' => array( 'any', 'trash', 'auto-draft' ),
+							'numberposts' => -1,
+							'fields'      => 'ids',
+						)
+					) as $id ) {
+						wp_delete_post( $id, true );
+					}
+				}
+			}
+		);
+		Folder::stop();
+		delete_option( 'cortext_experiments' );
+		foreach ( array( $this->root, $this->root . '-away' ) as $dir ) {
+			$this->remove( $dir );
+		}
+		parent::tearDown();
+	}
+
+	/*
+	 * Deleted and renamed files.
+	 */
+
+	public function test_a_deleted_file_sends_its_document_to_the_trash_not_away(): void {
+		$id = $this->page( 'Plan', 'Keep me.' );
+		$this->start();
+
+		unlink( $this->root . '/Plan.md' );
+		$this->ingest( 'Plan.md' );
+
+		$this->assertSame( 'trash', get_post_status( $id ) );
+		$this->assertStringContainsString( 'Keep me.', get_post( $id )->post_content );
+	}
+
+	public function test_a_deleted_file_comes_back_when_its_document_changed_since(): void {
+		$id = $this->page( 'Plan', 'First.' );
+		$this->start();
+
+		unlink( $this->root . '/Plan.md' );
+		Folder::paused( fn() => $this->edit( $id, 'Written in Cortext.' ) );
+		$this->ingest( 'Plan.md' );
+
+		$this->assertSame( 'private', get_post_status( $id ) );
+		$this->assertStringContainsString( 'Written in Cortext.', $this->read( 'Plan.md' ) );
+	}
+
+	public function test_a_renamed_file_keeps_its_document(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+
+		$trashed = did_action( 'trashed_post' );
+
+		rename( $this->root . '/Plan.md', $this->root . '/Roadmap.md' );
+		$this->ingest( 'Plan.md', 'Roadmap.md' );
+
+		$this->assertSame( $trashed, did_action( 'trashed_post' ), 'It must not go through the trash.' );
+		$this->assertSame( array( $id ), $this->documents() );
+		$this->assertSame( 'private', get_post_status( $id ) );
+		$this->assertSame( 'Roadmap', get_post( $id )->post_title );
+		$this->assertSame( array( 'Roadmap.md' ), Folder::files() );
+	}
+
+	public function test_a_rename_seen_in_two_goes_keeps_its_document(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+
+		rename( $this->root . '/Plan.md', $this->root . '/Roadmap.md' );
+		$this->ingest( 'Plan.md' );
+		$this->ingest( 'Roadmap.md' );
+
+		$this->assertSame( array( $id ), $this->documents() );
+		$this->assertSame( 'private', get_post_status( $id ) );
+		$this->assertSame( 'Roadmap.md', ( new FolderPaths() )->stored( $id ) );
+
+		// The next edit writes the same file, not a copy next to it.
+		$this->edit( $id, 'Edited.' );
+		$this->assertSame( array( 'Roadmap.md' ), Folder::files() );
+	}
+
+	public function test_a_renamed_folder_keeps_its_documents(): void {
+		$parent = $this->page( 'Projects', 'All of them.' );
+		$child  = $this->page( 'Rocket', 'Fast.', $parent );
+		$this->start();
+
+		rename( $this->root . '/Projects', $this->root . '/Work' );
+		rename( $this->root . '/Projects.md', $this->root . '/Work.md' );
+		$this->sync();
+
+		$this->assertSame( array( $parent, $child ), $this->documents() );
+		$this->assertSame( 'private', get_post_status( $child ) );
+		$this->assertSame( $parent, get_post( $child )->post_parent );
+		$this->assertSame( array( 'Work.md', 'Work/Rocket.md' ), Folder::files() );
+	}
+
+	public function test_a_name_in_another_unicode_form_is_the_same_file(): void {
+		$id = $this->page( "Canci\u{00F3}n", 'Body.' );
+		$this->start();
+
+		// Some disks and sync services give names back decomposed.
+		rename( $this->root . "/Canci\u{00F3}n.md", $this->root . '/temp' );
+		rename( $this->root . '/temp', $this->root . "/Cancio\u{0301}n.md" );
+		$this->sync();
+
+		$this->assertSame( array( $id ), $this->documents() );
+		$this->assertSame( 'private', get_post_status( $id ) );
+		$this->assertCount( 1, Folder::files() );
+	}
+
+	public function test_a_file_that_cannot_be_read_is_not_a_deleted_one(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+
+		chmod( $this->root . '/Plan.md', 0000 );
+		$this->ingest( 'Plan.md' );
+		$this->sync();
+		chmod( $this->root . '/Plan.md', 0600 );
+
+		$this->assertSame( 'private', get_post_status( $id ) );
+		$this->assertStringContainsString( 'Body.', $this->read( 'Plan.md' ) );
+	}
+
+	/*
+	 * Two writers.
+	 */
+
+	public function test_changes_on_both_sides_are_both_kept_until_someone_picks(): void {
+		$id = $this->page( 'Plan', 'First.' );
+		$this->start();
+
+		$this->append( 'Plan.md', 'From the file.' );
+		$this->edit( $id, 'From Cortext.' );
+		$this->ingest( 'Plan.md' );
+		$this->sync();
+
+		$this->assertStringContainsString( 'From the file.', $this->read( 'Plan.md' ) );
+		$this->assertStringContainsString( 'From Cortext.', get_post( $id )->post_content );
+		$this->assertSame( array( $id ), array_column( ( new FolderSync() )->conflicts(), 'id' ) );
+	}
+
+	public function test_picking_a_side_keeps_it(): void {
+		$file_wins    = $this->page( 'File wins', 'First.' );
+		$cortext_wins = $this->page( 'Cortext wins', 'First.' );
+		$this->start();
+		foreach ( array(
+			'File wins.md'    => $file_wins,
+			'Cortext wins.md' => $cortext_wins,
+		) as $path => $id ) {
+			$this->append( $path, 'From the file.' );
+			$this->edit( $id, 'From Cortext.' );
+		}
+
+		( new FolderSync() )->resolve( $file_wins, 'file' );
+		( new FolderSync() )->resolve( $cortext_wins, 'cortext' );
+		Folder::flush();
+
+		$this->assertStringContainsString( 'From the file.', get_post( $file_wins )->post_content );
+		$this->assertStringContainsString( 'From Cortext.', $this->read( 'Cortext wins.md' ) );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_a_file_saved_while_cortext_writes_it_is_not_overwritten(): void {
+		$id = $this->page( 'Plan', 'First.' );
+		$this->start();
+
+		// Writing names its temporary file at random right after reading the
+		// file: the moment another editor saves in this test.
+		$save = function ( string $random ) use ( &$save ): string {
+			remove_filter( 'random_password', $save );
+			$this->append( 'Plan.md', 'Saved in between.' );
+			return $random;
+		};
+		add_filter( 'random_password', $save );
+		$this->edit( $id, 'From Cortext.' );
+
+		$this->assertStringContainsString( 'Saved in between.', $this->read( 'Plan.md' ) );
+		$this->assertStringContainsString( 'From Cortext.', get_post( $id )->post_content );
+		$this->assertSame( array( $id ), array_column( ( new FolderSync() )->conflicts(), 'id' ) );
+	}
+
+	public function test_a_save_on_its_way_when_the_file_changed_is_refused(): void {
+		$id = $this->page( 'Plan', 'First.' );
+		$this->start();
+		$seen = FolderSync::revision( $id );
+
+		$this->append( 'Plan.md', 'From the file.' );
+		$this->ingest( 'Plan.md' );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $id );
+		$request->set_header( FolderController::REVISION_HEADER, (string) $seen );
+		$request->set_body_params( array( 'content' => 'Typed before the file changed.' ) );
+		$response = rest_do_request( $request );
+		Folder::flush();
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertStringContainsString( 'From the file.', get_post( $id )->post_content );
+		$this->assertStringContainsString( 'From the file.', $this->read( 'Plan.md' ) );
+	}
+
+	public function test_a_file_already_in_a_chosen_folder_is_not_overwritten(): void {
+		$id = $this->page( 'Plan', 'From Cortext.' );
+		// The document's own file, from before, with something else in it.
+		file_put_contents( $this->root . '/Plan.md', '---' . "\nid: " . get_post_meta( $id, Identity::META_KEY, true ) . "\n---\n\nFrom before.\n" );
+		$this->start();
+		$this->sync();
+
+		$this->assertStringContainsString( 'From before.', $this->read( 'Plan.md' ) );
+		$this->assertStringContainsString( 'From Cortext.', get_post( $id )->post_content );
+		$this->assertSame( array( $id ), array_column( ( new FolderSync() )->conflicts(), 'id' ) );
+	}
+
+	public function test_someone_elses_file_with_the_same_name_keeps_its_place(): void {
+		$id = $this->page( 'Plan', 'From Cortext.' );
+		file_put_contents( $this->root . '/Plan.md', "Someone else's plan.\n" );
+		$this->start();
+
+		$this->assertStringContainsString( "Someone else's plan.", $this->read( 'Plan.md' ) );
+		$this->assertStringContainsString( 'From Cortext.', $this->read( 'Plan 2.md' ) );
+		$this->assertStringContainsString( 'From Cortext.', get_post( $id )->post_content );
+	}
+
+	/*
+	 * A sync cut short.
+	 */
+
+	public function test_a_sync_cut_short_finishes_next_time(): void {
+		$ids = array();
+		foreach ( array( 'One', 'Two', 'Three' ) as $title ) {
+			$ids[] = $this->page( $title, 'First.' );
+		}
+		$this->start();
+		foreach ( array( 'One', 'Two', 'Three' ) as $title ) {
+			$this->append( $title . '.md', 'New in ' . $title . '.' );
+		}
+
+		$this->crash_on_save( 2, fn() => $this->sync() );
+		$this->sync();
+
+		$this->assertSame( $ids, $this->documents() );
+		foreach ( array( 'One', 'Two', 'Three' ) as $index => $title ) {
+			$this->assertStringContainsString( 'New in ' . $title . '.', get_post( $ids[ $index ] )->post_content );
+			$this->assertStringContainsString( 'New in ' . $title . '.', $this->read( $title . '.md' ) );
+		}
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_an_import_cut_short_leaves_no_duplicates(): void {
+		$this->start();
+		foreach ( array( 'One', 'Two', 'Three' ) as $title ) {
+			file_put_contents( $this->root . '/' . $title . '.md', 'Text of ' . $title . ".\n" );
+		}
+
+		// Each new file is saved twice: when it's created and when it's filled.
+		foreach ( array( 1, 2, 5 ) as $save ) {
+			$this->crash_on_save( $save, fn() => $this->sync() );
+		}
+		$this->sync();
+
+		$titles = array_map( static fn( int $id ): string => get_post( $id )->post_title, $this->documents() );
+		sort( $titles );
+		$this->assertSame( array( 'One', 'Three', 'Two' ), $titles );
+		$this->assertSame( array( 'One.md', 'Three.md', 'Two.md' ), Folder::files() );
+		foreach ( $this->documents() as $id ) {
+			$this->assertStringContainsString( 'Text of ' . get_post( $id )->post_title, get_post( $id )->post_content );
+		}
+	}
+
+	public function test_a_write_cut_short_is_not_a_conflict(): void {
+		$id = $this->page( 'Plan', 'First.' );
+		$this->start();
+
+		// The file is in place, but Cortext stopped before noting it.
+		$crash = static function ( $check, $object_id, $key ) {
+			if ( FolderSync::FILE_HASH === $key ) {
+				throw new RuntimeException( 'cut short' );
+			}
+			return $check;
+		};
+		add_filter( 'update_post_metadata', $crash, 10, 3 );
+		try {
+			$this->edit( $id, 'From Cortext.' );
+			$this->fail( 'The write should have been cut short.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'cut short', $e->getMessage() );
+		} finally {
+			remove_filter( 'update_post_metadata', $crash );
+		}
+		$this->assertStringContainsString( 'From Cortext.', $this->read( 'Plan.md' ) );
+		$this->sync();
+
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertStringContainsString( 'From Cortext.', get_post( $id )->post_content );
+	}
+
+	public function test_a_rebuild_cut_short_loses_nothing(): void {
+		$this->page( 'One', 'Text of One.' );
+		$this->page( 'Two', 'Text of Two.' );
+		$this->start();
+
+		$this->crash_on_save( 2, static fn() => ( new FolderSync() )->rebuild() );
+		$this->assertSame( array( 'One.md', 'Two.md' ), Folder::files() );
+		$this->sync();
+
+		$this->assertCount( 2, $this->documents() );
+		foreach ( $this->documents() as $id ) {
+			$this->assertStringContainsString( 'Text of ' . get_post( $id )->post_title, get_post( $id )->post_content );
+		}
+	}
+
+	/*
+	 * A folder that isn't there.
+	 */
+
+	public function test_a_missing_folder_trashes_nothing(): void {
+		$ids = array( $this->page( 'One', 'Text.' ), $this->page( 'Two', 'Text.' ) );
+		$this->start();
+
+		rename( $this->root, $this->root . '-away' );
+		$this->sync();
+		$this->ingest( 'One.md', 'Two.md' );
+		$rebuilt = ( new FolderSync() )->rebuild( true );
+
+		$this->assertInstanceOf( \WP_Error::class, $rebuilt );
+		$this->assertSame( $ids, $this->documents() );
+		$this->assertSame( array( 'private', 'private' ), array_map( 'get_post_status', $ids ) );
+	}
+
+	public function test_an_empty_mount_point_trashes_nothing(): void {
+		$ids = array( $this->page( 'One', 'Text.' ), $this->page( 'Two', 'Text.' ) );
+		$this->start();
+
+		// An unmounted disk often leaves its empty mount point behind.
+		rename( $this->root, $this->root . '-away' );
+		mkdir( $this->root );
+		$this->sync();
+		$this->ingest( 'One.md', 'Two.md' );
+		$this->edit( $ids[0], 'Edited while away.' );
+		$rebuilt = ( new FolderSync() )->rebuild( true );
+
+		$this->assertInstanceOf( \WP_Error::class, $rebuilt );
+		$this->assertSame( $ids, $this->documents() );
+		$this->assertSame( array( 'private', 'private' ), array_map( 'get_post_status', $ids ) );
+		$this->assertSame( array(), Folder::files() );
+	}
+
+	public function test_changes_made_while_the_folder_is_away_reach_it_when_it_is_back(): void {
+		$id = $this->page( 'Plan', 'First.' );
+		$this->start();
+
+		rename( $this->root, $this->root . '-away' );
+		$this->edit( $id, 'Written while away.' );
+		$this->assertDirectoryDoesNotExist( $this->root );
+		rename( $this->root . '-away', $this->root );
+		$this->sync();
+
+		$this->assertStringContainsString( 'Written while away.', $this->read( 'Plan.md' ) );
+		$this->assertSame( array( $id ), $this->documents() );
+	}
+
+	public function test_a_folder_emptied_on_purpose_still_trashes(): void {
+		$id = $this->page( 'Plan', 'Text.' );
+		$this->start();
+
+		unlink( $this->root . '/Plan.md' );
+		$this->sync();
+
+		$this->assertSame( 'trash', get_post_status( $id ) );
+	}
+
+	/*
+	 * Helpers.
+	 */
+
+	private function start(): void {
+		Folder::choose( $this->root, 1 );
+		( new FolderSync() )->start( true );
+		Folder::flush();
+	}
+
+	private function sync(): void {
+		( new FolderSync() )->sync();
+		Folder::flush();
+	}
+
+	private function ingest( string ...$paths ): void {
+		( new FolderSync() )->ingest( $paths );
+		Folder::flush();
+	}
+
+	/**
+	 * Runs a callback that stops, as if the app quit, on the nth document
+	 * save.
+	 *
+	 * @param int      $save     Which save stops it.
+	 * @param callable $callback What to run.
+	 */
+	private function crash_on_save( int $save, callable $callback ): void {
+		$crash = static function ( int $id, \WP_Post $post ) use ( &$save ): void {
+			if ( Document::POST_TYPE === $post->post_type && 0 === --$save ) {
+				throw new RuntimeException( 'cut short' );
+			}
+		};
+		add_action( 'wp_insert_post', $crash, 1, 2 );
+		try {
+			$callback();
+			$this->fail( 'It should have been cut short.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'cut short', $e->getMessage() );
+		} finally {
+			remove_action( 'wp_insert_post', $crash, 1 );
+		}
+		// A request that stops on an error still writes what it queued.
+		Folder::flush();
+		wp_set_current_user( 1 );
+	}
+
+	private function page( string $title, string $text, int $parent_id = 0 ): int {
+		$created = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'title'   => $title,
+				'status'  => 'private',
+				'parent'  => $parent_id,
+				'content' => self::paragraph( $text ),
+			)
+		);
+		$this->assertIsArray( $created );
+		return (int) $created['id'];
+	}
+
+	private function edit( int $id, string $text ): void {
+		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'content' => self::paragraph( $text ) ) );
+		$this->assertIsArray( $saved );
+		Folder::flush();
+	}
+
+	private static function paragraph( string $text ): string {
+		return '<!-- wp:paragraph --><p>' . $text . '</p><!-- /wp:paragraph -->';
+	}
+
+	private function read( string $path ): string {
+		return (string) file_get_contents( $this->root . '/' . $path );
+	}
+
+	private function append( string $path, string $text ): void {
+		file_put_contents( $this->root . '/' . $path, "\n" . $text . "\n", FILE_APPEND );
+	}
+
+	/**
+	 * Every document that isn't in the trash.
+	 *
+	 * @return int[]
+	 */
+	private function documents(): array {
+		return get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+				'orderby'     => 'ID',
+				'order'       => 'ASC',
+			)
+		);
+	}
+
+	private function remove( string $dir ): void {
+		if ( ! is_dir( $dir ) ) {
+			return;
+		}
+		foreach ( array_diff( scandir( $dir ), array( '.', '..' ) ) as $entry ) {
+			$path = $dir . '/' . $entry;
+			is_dir( $path ) ? $this->remove( $path ) : unlink( $path );
+		}
+		rmdir( $dir );
+	}
+}

@@ -1,6 +1,6 @@
 <?php
 /**
- * Notes how a Markdown file wrote each block, so it's written back the
+ * Marks how a Markdown file wrote each block, so it's written back the
  * same way.
  *
  * Runs on the parsed document, before it becomes HTML, and marks nodes

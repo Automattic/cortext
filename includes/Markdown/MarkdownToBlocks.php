@@ -39,7 +39,7 @@ final class MarkdownToBlocks {
 	 * links.
 	 *
 	 * @param Links|null                $links Links between the folder's files.
-	 * @param callable(string):int|null $wiki  Finds the note a wiki link
+	 * @param callable(string):int|null $wiki  Finds the document a wiki link
 	 *                                         names; `$links` does by
 	 *                                         default.
 	 */
@@ -48,7 +48,7 @@ final class MarkdownToBlocks {
 	}
 
 	/**
-	 * Finds the note a wiki link names, or null to leave wiki links as text.
+	 * Finds the document a wiki link names, or null to leave wiki links as text.
 	 *
 	 * @var callable(string):int|null
 	 */

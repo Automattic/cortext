@@ -12,6 +12,7 @@ Welcome to Cortext/Ideas.md      its subpage
 Library/Books.md                 a collection
 Library/Books/Dune.md            one of its rows
 .trash/                          files of trashed documents
+.cortext                         how Cortext recognizes the folder
 ```
 
 -   A file is named after its document's title. Subpages sit in a folder named like their page. A row outside the page tree sits in the folder of the collection its file is in, or its first one.
@@ -40,7 +41,7 @@ Body as Markdown. [A mention](../Authors/Frank%20Herbert.md) links to the other 
 -   **Alerts and details:** a GitHub alert (`> [!NOTE]`, `> [!WARNING]` and the rest) becomes a callout with that alert's icon and color, and goes back to the file as the same alert, marker as typed. `<details>` with a `<summary>` becomes a details block and goes back as HTML. The idea comes from [Mark Bricks](https://github.com/t-hamano/mark-bricks); no code is taken from it.
 -   **The writer's style:** each block remembers how its file wrote it, when that's not Cortext's own form: a list's `*`, `+` or `1)`, a `~~~` or longer code fence and its info string, an underlined heading, and `_emphasis_` or `__strong__`. It's kept in the block's `markdownStyle` attribute and used when the file is written again, so a file keeps its look. The approach follows [Mark Bricks](https://github.com/t-hamano/mark-bricks); no code is taken from it.
 -   **Editing front matter:** when Cortext writes a file that's already there, it changes the front matter line by line, the way [Mark Bricks](https://github.com/t-hamano/mark-bricks) does: entries Cortext doesn't own (like Obsidian's `tags` or `aliases`), comments and blank lines stay as they are and where they are, an entry whose value didn't change keeps its line as written, and new entries go after the last one Cortext owns.
--   **Values:** a relation is written as a link to the related row's file (`Author: "[Jane Austen](../Authors/Jane%20Austen.md)"`). Reading it back, the link is followed first, then the title, and a wiki link (`[[Jane Austen]]`) works too. When an entry finds nothing, the relation keeps what it had and the sync log says so. In the body, a wiki link (`[[Note]]`, `[[Note|text]]`, `[[Folder/Note]]`) that finds a note becomes a mention and goes back to the file as typed; a note is found by its file name, letter case not counting, or by its path from the folder, and when several files share the name, the one next to the file wins. One that finds nothing stays as text. The idea comes from [Whitman](https://github.com/bacoords/whitman). Images are written as URLs.
+-   **Values:** a relation is written as a link to the related row's file (`Author: "[Jane Austen](../Authors/Jane%20Austen.md)"`). Reading it back, the link is followed first, then the title, and a wiki link (`[[Jane Austen]]`) works too. When an entry finds nothing, the relation keeps what it had and the sync log says so. In the body, a wiki link (`[[Plan]]`, `[[Plan|text]]`, `[[Folder/Plan]]`) that finds a document becomes a mention and goes back to the file as typed; a document is found by its file name, letter case not counting, or by its path from the folder, and when several files share the name, the one next to the file wins. One that finds nothing stays as text. The idea comes from [Whitman](https://github.com/bacoords/whitman). Images are written as URLs.
 
 ## Access
 
@@ -57,16 +58,27 @@ Files don't carry Cortext's access: anything that can read the folder, like a sy
 
 Each document keeps two fingerprints from the last time it agreed with its file: the file's, and the Markdown Cortext made for it. When only one side changed, the change goes to the other one. When both did, nothing is overwritten: the document shows a notice to keep the file or this version, and `wp cortext folder conflicts` lists them.
 
+-   **A folder out of reach:** Cortext leaves a hidden `.cortext` file in the folder and only trusts a folder that has it. A disk that isn't mounted, even when its empty mount point stays behind, isn't a folder of deleted files: nothing is read, trashed or written, and changes made meanwhile are written once it's back. If that file is lost, choose the folder again.
+-   **A sync cut short:** a document and its file only count as agreeing once a change is in on both sides, and a document made for a new file knows its file from the start, so the next sync finishes what's left without duplicates.
 -   **Safe writes:** a file is written to a temporary file next to it, flushed to disk, and then takes the file's place in one step, keeping its permissions. Right before that, the file is checked again: if it changed since Cortext read it, nothing is written and the document goes into conflict.
 -   **Cortext to files:** every change to a document, its meta, traits or a property queues its file, and the queue is written when the request ends. Moves and renames move the file and the folder of what it holds, and the files that link to them are written again.
 -   **Files to Cortext:** the desktop app watches the folder and posts changed paths to `POST /cortext/v1/folder/changes`. On launch it catches up with `POST /cortext/v1/folder/sync`. Changes go through the same REST routes as the app, so relations, formulas, the field index and the trash behave as usual.
 -   **Git merges:** a file with conflict markers (`<<<<<<<` … `>>>>>>>` outside code) is held, not read: its document goes into conflict, says the file has a merge to finish, and offers only to write its own version over the file. A new file with markers waits. Once the markers are gone, the file is read as any other change. The idea comes from [Whitman](https://github.com/bacoords/whitman).
--   **New and missing files:** a new file becomes a document (a row when it names the collection whose folder it's in), and only an `id` line is added to it. A file that's gone sends its document to the trash.
--   **Folders without a file:** in a folder of notes from elsewhere, a subfolder with no file of its own (`Projects/` without `Projects.md`) becomes a page holding its notes, so they keep their place. The page gets a file only once it holds something besides its title.
+-   **New and missing files:** a new file becomes a document (a row when it names the collection whose folder it's in), and only an `id` line is added to it. A file that's gone sends its document to the trash. One that's there but can't be read is left alone, and so is its document.
+-   **Folders without a file:** in a folder from elsewhere, like an Obsidian vault, a subfolder with no file of its own (`Projects/` without `Projects.md`) becomes a page holding its documents, so they keep their place. The page gets a file only once it holds something besides its title.
 -   **Open editor:** a document whose file changed loads the file's version when it has no unsaved edits. With unsaved edits, they stay, and the document goes into conflict (`POST /cortext/v1/folder/hold/<id>`): saving them doesn't touch the file until someone picks "Use the file" or "Keep this version", which saves the edits first. This follows what [Whitman](https://github.com/bacoords/whitman) and [Mark Bricks](https://github.com/t-hamano/mark-bricks) do. Each time a file changes a document, its file revision goes up. The app sends the revision it last saw with every save (`X-Cortext-File-Revision`), and a save made before the latest change is refused with a 409 and puts the document in conflict, so a save already on its way can't overwrite the file's change.
+
+## Tests
+
+`tests/integration/` tests all this on a real database: WordPress with SQLite, like the desktop app, so it needs no server. It needs a copy of the `sqlite-database-integration` plugin:
+
+```
+CORTEXT_SQLITE_PLUGIN=/path/to/sqlite-database-integration vendor/bin/phpunit -c phpunit.integration.xml.dist
+```
 
 ## Not yet
 
+-   A change in Cortext isn't written if the app is killed right after saving it, until that document changes again. `rebuild` refuses while there's one.
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
 -   The order of rows in a collection's manual sort, favorites and the workspace home aren't written.
 -   A folder's page stays when its folder is deleted outside Cortext.

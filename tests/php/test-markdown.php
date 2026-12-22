@@ -47,7 +47,7 @@ HTML;
 		$this->assertSame( array(), $writer->stats['fenced'] );
 		$this->assertStringContainsString( '- [x] Done', $markdown );
 		$this->assertStringContainsString( '### Notes', $markdown );
-		// Reading back also notes the longer fence the code needed.
+		// Reading back also records the longer fence the code needed.
 		$this->assertTrue( Blocks::same( self::BODY, ( new MarkdownToBlocks() )->convert( $markdown ) ) );
 	}
 
@@ -120,7 +120,7 @@ HTML;
 		$this->assertSame( "> [!NOTE]\n> Read this.\n", ( new BlocksToMarkdown() )->convert( $alert ) );
 	}
 
-	public function test_wiki_links_to_notes_become_mentions_and_go_back_as_typed(): void {
+	public function test_wiki_links_to_documents_become_mentions_and_go_back_as_typed(): void {
 		$wiki     = static fn( string $name ): int => 'launch' === strtolower( $name ) ? 12 : 0;
 		$markdown = "See [[Launch]], [[launch|the plan]] and [[Missing]], not `[[code]]`.\n";
 
