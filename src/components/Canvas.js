@@ -680,15 +680,20 @@ export function CanvasEditor( {
 
 	// A collection's data view owns the whole body. Lifecycle-hidden documents
 	// are read only, so close the inserter there too before it can dispatch a
-	// block edit outside EditorBody's Disabled wrapper.
+	// block edit outside EditorBody's Disabled wrapper. Viewing a revision
+	// closes it as well: there is nothing to insert there.
 	useEffect( () => {
-		if ( ( isCollection || isLifecycleReadOnly ) && isInserterOpened ) {
+		if (
+			( isCollection || isLifecycleReadOnly || isRevisionsMode ) &&
+			isInserterOpened
+		) {
 			setIsInserterOpened( false );
 		}
 	}, [
 		isCollection,
 		isInserterOpened,
 		isLifecycleReadOnly,
+		isRevisionsMode,
 		setIsInserterOpened,
 	] );
 	// The document overview stays on read-only documents (the tree is
@@ -704,7 +709,12 @@ export function CanvasEditor( {
 
 	let secondarySidebar = null;
 	let secondarySidebarLabel;
-	if ( ! isCollection && ! isReadOnly && isInserterOpened ) {
+	if (
+		! isCollection &&
+		! isReadOnly &&
+		! isRevisionsMode &&
+		isInserterOpened
+	) {
 		secondarySidebar = <CortextInserterSidebar />;
 	} else if ( canShowOverview && isListViewOpened ) {
 		secondarySidebar = <CortextListViewSidebar isLocked={ isReadOnly } />;

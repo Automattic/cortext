@@ -665,6 +665,38 @@ describe( 'CanvasEditor', () => {
 		} );
 	} );
 
+	it( 'closes an already-open inserter while a revision shows', () => {
+		const setIsInserterOpened = jest.fn();
+		mockIsRevisionsMode = true;
+		useSelect.mockReturnValue( true );
+		useDispatch.mockReturnValue( {
+			disableComplementaryArea: jest.fn(),
+			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
+			resetPost: jest.fn(),
+			setIsInserterOpened,
+			setIsListViewOpened: jest.fn(),
+		} );
+
+		try {
+			render(
+				<CanvasEditor
+					{ ...editorProps }
+					post={ {
+						id: 7,
+						status: 'publish',
+						type: 'crtxt_document',
+					} }
+				/>
+			);
+		} finally {
+			mockIsRevisionsMode = false;
+		}
+
+		expect( setIsInserterOpened ).toHaveBeenCalledWith( false );
+		expect( CortextInserterSidebar ).not.toHaveBeenCalled();
+	} );
+
 	it( 'closes an already-open overview while a revision shows', () => {
 		const setIsListViewOpened = jest.fn();
 		mockIsRevisionsMode = true;
