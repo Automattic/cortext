@@ -1104,8 +1104,19 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( '', $clauses['join'] );
 		$this->assertStringStartsWith( 'CASE WHEN (SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, \'\' ), CONCAT( \'#\', cortext_rel_target.ID ) ) )', $clauses['orderby'] );
 		$this->assertStringContainsString( "cortext_rel_meta.meta_key = '{$field_key}'", $clauses['orderby'] );
-		$this->assertStringContainsString( "cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
+		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash') ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
 		$this->assertStringEndsWith( "LIMIT 1) DESC, {$wpdb->posts}.ID ASC", $clauses['orderby'] );
+
+		// Visitors don't see these rows, so those don't set the order.
+		$public = ( new RowsFilterQuery( true ) )->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			$sort,
+			$schema
+		);
+		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash', 'draft', 'pending', 'future', 'crtxt_archived')", $public['orderby'] );
 	}
 
 	private function create_collection_with_slug( string $title, string $slug ): int {

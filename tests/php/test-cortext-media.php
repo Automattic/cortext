@@ -130,6 +130,90 @@ final class Test_Cortext_Media extends BaseTestCase {
 		$this->assertSame( 3, $result['tagged'] );
 	}
 
+	public function test_public_media_reads_leave_out_cortext_files_except_covers(): void {
+		$document = $this->make_document();
+		$file     = $this->make_attachment( $document );
+		$cover    = $this->make_attachment( $document );
+		$other    = $this->make_attachment( 0 );
+		$this->media->tag( $file );
+		$this->media->tag( $cover );
+		update_post_meta( $document, '_thumbnail_id', $cover );
+		$this->media->register();
+		$GLOBALS['wp_rest_server'] = null;
+
+		try {
+			wp_set_current_user( 0 );
+			$this->assertSame( array( $other ), $this->listed_media() );
+			$this->assertSame( 404, $this->read_media( $file ) );
+			$this->assertSame( 200, $this->read_media( $cover ) );
+			$this->assertSame( 200, $this->read_media( $other ) );
+			$this->assertFalse( $this->names_uploader( $cover ) );
+			$this->assertTrue( $this->names_uploader( $other ) );
+
+			// A cover stops being public with its document.
+			wp_update_post(
+				array(
+					'ID'            => $document,
+					'post_password' => 'secret',
+				)
+			);
+			$this->assertSame( 404, $this->read_media( $cover ) );
+
+			wp_set_current_user( $this->make_editor() );
+			$this->assertEqualsCanonicalizing( array( $file, $cover, $other ), $this->listed_media() );
+			$this->assertSame( 200, $this->read_media( $file ) );
+			$this->assertTrue( $this->names_uploader( $cover ) );
+		} finally {
+			remove_filter( 'rest_attachment_query', array( $this->media, 'scope_inserter_query' ) );
+			remove_filter( 'rest_attachment_query', array( $this->media, 'leave_out_of_public_lists' ) );
+			remove_filter( 'rest_request_before_callbacks', array( $this->media, 'refuse_public_reads' ) );
+			remove_filter( 'rest_prepare_attachment', array( $this->media, 'leave_out_uploader' ) );
+			remove_filter( 'rest_attachment_collection_params', array( $this->media, 'expose_param' ) );
+			remove_action( 'add_attachment', array( $this->media, 'tag_if_from_cortext' ) );
+			remove_action( 'init', array( $this->media, 'register_taxonomy' ) );
+			$GLOBALS['wp_rest_server'] = null;
+			wp_set_current_user( 0 );
+		}
+	}
+
+	/**
+	 * IDs the media endpoint lists for the current user.
+	 *
+	 * @return int[]
+	 */
+	private function listed_media(): array {
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/media' ) );
+		$this->assertSame( 200, $response->get_status() );
+		return array_column( $response->get_data(), 'id' );
+	}
+
+	private function read_media( int $attachment_id ): int {
+		return rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/media/{$attachment_id}" ) )->get_status();
+	}
+
+	/**
+	 * Whether a read of the attachment has its author, as a field or a link.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 */
+	private function names_uploader( int $attachment_id ): bool {
+		$response = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/media/{$attachment_id}" ) );
+		$this->assertSame( 200, $response->get_status() );
+		return isset( $response->get_data()['author'] ) || isset( $response->get_links()['author'] );
+	}
+
+	private function make_editor(): int {
+		$user_id = wp_insert_user(
+			array(
+				'user_login' => 'editor-' . wp_generate_uuid4(),
+				'user_pass'  => 'password',
+				'role'       => 'editor',
+			)
+		);
+		$this->assertIsInt( $user_id );
+		return $user_id;
+	}
+
 	private function make_document(): int {
 		return (int) wp_insert_post(
 			array(

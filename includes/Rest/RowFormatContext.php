@@ -53,4 +53,12 @@ final class RowFormatContext {
 	 * @var bool
 	 */
 	public bool $guest_emails = false;
+
+	/**
+	 * Whether the values are for a public read. Relations and rollups then
+	 * leave out the rows the public row list does.
+	 *
+	 * @var bool
+	 */
+	public bool $public_view = false;
 }

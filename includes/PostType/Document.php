@@ -252,7 +252,8 @@ final class Document {
 	 * response would carry every collection's fields on every document. A row
 	 * keeps the writable fields of every collection it shows that
 	 * the request may see. Rollups and formulas stay out of `meta` because they
-	 * are computed and read-only, exposed in `cortext_hydrated_meta`. Pages and
+	 * are computed and read-only, exposed in `cortext_hydrated_meta`, which is
+	 * also where people who can't edit the row read its relations. Pages and
 	 * collections carry no field values.
 	 *
 	 * @param WP_Post $post    Document.
@@ -309,8 +310,9 @@ final class Document {
 	 * @param bool      $shows_own_values Whether the document's own values are
 	 *                                    readable whatever its collections'
 	 *                                    status (see `shows_own_values()`).
-	 * @param bool      $shown_only       Whether to leave out the properties each
-	 *                                    collection hides in the row detail.
+	 * @param bool      $shown_only       Whether to leave out relations and the
+	 *                                    properties each collection hides in the
+	 *                                    row detail.
 	 * @return string[]
 	 */
 	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit', bool $shows_own_values = false, bool $shown_only = false ): array {
@@ -324,7 +326,8 @@ final class Document {
 				: self::collection_field_ids( (int) $trait_post->ID );
 			foreach ( $field_ids as $field_id ) {
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
-				if ( FieldTypeRegistry::is_computed( $field_type ) ) {
+				// Stored relations include rows visitors can't see.
+				if ( FieldTypeRegistry::is_computed( $field_type ) || ( $shown_only && 'relation' === $field_type ) ) {
 					continue;
 				}
 				$keys[ 'field-' . $field_id ] = true;

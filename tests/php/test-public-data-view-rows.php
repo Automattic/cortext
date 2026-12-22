@@ -34,7 +34,8 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 
 	private int $collection_id;
 	private int $field_id;
-	private int $source_id = 0;
+	private int $source_id    = 0;
+	private int $first_row_id = 0;
 
 	public function set_up(): void {
 		parent::set_up();
@@ -79,6 +80,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			);
 			wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $this->collection_id ) ), TraitTaxonomy::TAXONOMY, false );
 			DocumentPlacement::place_outside_tree( $row_id );
+			$this->first_row_id = $this->first_row_id > 0 ? $this->first_row_id : $row_id;
 		}
 	}
 
@@ -432,6 +434,23 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( array(), $init['rows']['firstPage']['fields'] );
 	}
 
+	public function test_the_page_carries_related_titles_only_where_visitors_see_them(): void {
+		$shown  = $this->relate_first_row( 'Shown person' );
+		$hidden = $this->relate_first_row( 'Hidden person' );
+		$closed = $this->relate_first_row( 'Closed person', 'private' );
+		$draft  = $this->relate_first_row( 'Draft person', 'publish', 'draft' );
+		$fields = static fn( array ...$ids ): array => array( 'fields' => array_map( static fn( int $id ): string => "field-{$id}", array_merge( ...$ids ) ) );
+
+		$html = $this->render_html( $fields( $shown, $closed, $draft ) );
+		$this->assertStringContainsString( 'Shown person', $html );
+		$this->assertStringNotContainsString( 'Hidden person', $html );
+		$this->assertStringNotContainsString( 'Closed person', $html );
+		$this->assertStringNotContainsString( 'Draft person', $html );
+
+		// The same properties hold the title once the view shows them.
+		$this->assertStringContainsString( 'Hidden person', $this->render_html( $fields( $hidden ) ) );
+	}
+
 	public function test_a_block_outside_the_pages_content_shows_titles_when_its_view_orders_by_a_property(): void {
 		$order = array(
 			'field'     => 'field-' . $this->field_id,
@@ -571,7 +590,57 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Relates the first row to a new row of another collection.
+	 *
+	 * @param string $title             Title of the related row.
+	 * @param string $collection_status Status of its collection.
+	 * @param string $status            Status of the related row.
+	 * @return int[] The relation and a rollup of its titles.
+	 */
+	private function relate_first_row( string $title, string $collection_status = 'publish', string $status = 'publish' ): array {
+		$insert     = static fn( string $type, string $post_status, string $post_title, array $meta = array() ): int => (int) wp_insert_post(
+			array(
+				'post_type'   => $type,
+				'post_status' => $post_status,
+				'post_title'  => $post_title,
+				'meta_input'  => $meta,
+			)
+		);
+		$collection = $insert( Document::POST_TYPE, $collection_status, 'Related' );
+		$relation   = $insert(
+			Field::POST_TYPE,
+			'private',
+			'Relation',
+			array(
+				'type'                  => 'relation',
+				'related_collection_id' => (string) $collection,
+			)
+		);
+		$rollup     = $insert(
+			Field::POST_TYPE,
+			'private',
+			'Rollup',
+			array(
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => (string) $relation,
+				'rollup_target_type'       => 'title',
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		add_post_meta( $this->collection_id, 'cortext_fields', (string) $relation );
+		add_post_meta( $this->collection_id, 'cortext_fields', (string) $rollup );
+		add_post_meta( $this->first_row_id, "field-{$relation}", (string) $insert( Document::POST_TYPE, $status, $title ) );
+		return array( $relation, $rollup );
+	}
+
 	private function render_init( array $view, string $password = '' ): array {
+		$html = $this->render_html( $view, $password );
+		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
+		return json_decode( $matches[1], true )['views'][0];
+	}
+
+	private function render_html( array $view, string $password = '' ): string {
 		$attributes      = array(
 			'collectionId' => $this->collection_id,
 			'view'         => $view,
@@ -585,8 +654,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			new WP_Block( $this->parsed_block( $attributes ), array( 'postId' => $this->source_id ) )
 		);
 		unregister_block_type( DataView::BLOCK_NAME );
-		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
-		return json_decode( $matches[1], true )['views'][0];
+		return $html;
 	}
 
 	/**

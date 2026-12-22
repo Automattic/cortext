@@ -352,7 +352,7 @@ final class RowsController {
 		}
 
 		$field_ids    = Document::collection_field_ids( $collection->ID );
-		$row_query    = new RowsFilterQuery();
+		$row_query    = new RowsFilterQuery( ! $is_edit );
 		$field_schema = $row_query->field_schema_for( $collection_id );
 		$public_keys  = null;
 		if ( ! $is_edit ) {
@@ -539,6 +539,7 @@ final class RowsController {
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = ! $ctx->guest_emails;
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
@@ -1558,7 +1559,7 @@ final class RowsController {
 		}
 
 		$refs = array();
-		foreach ( $this->visible_relation_values_from_ids( $raw_ids ) as $target_id ) {
+		foreach ( $this->visible_relation_values_from_ids( $raw_ids, $ctx ) as $target_id ) {
 			$target = get_post( $target_id );
 			if ( ! $target instanceof WP_Post ) {
 				continue;
@@ -1667,17 +1668,20 @@ final class RowsController {
 	}
 
 	/**
-	 * Filters trashed targets out of raw relation IDs. Callers can prime the
-	 * post cache first, before this method starts calling `get_post`.
+	 * Filters trashed targets out of raw relation IDs, and in a public read the
+	 * rows visitors don't see too. Callers can prime the post cache first,
+	 * before this method starts calling `get_post`.
 	 *
-	 * @param int[] $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param int[]                 $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param RowFormatContext|null $ctx     Optional formatting context.
 	 * @return int[]
 	 */
-	private function visible_relation_values_from_ids( array $raw_ids ): array {
-		$ids = array();
+	private function visible_relation_values_from_ids( array $raw_ids, ?RowFormatContext $ctx = null ): array {
+		$hidden = Relations::hidden_target_statuses( $ctx->public_view ?? false );
+		$ids    = array();
 		foreach ( $raw_ids as $target_id ) {
 			$target = get_post( $target_id );
-			if ( $target instanceof WP_Post && 'trash' !== $target->post_status ) {
+			if ( $target instanceof WP_Post && ! in_array( $target->post_status, $hidden, true ) ) {
 				$ids[] = $target_id;
 			}
 		}
@@ -1715,7 +1719,7 @@ final class RowsController {
 			_prime_post_caches( $raw_ids, false, true );
 		}
 
-		$related_ids = $this->visible_relation_values_from_ids( $raw_ids );
+		$related_ids = $this->visible_relation_values_from_ids( $raw_ids, $ctx );
 		if ( 'count' === $aggregator ) {
 			return count( $related_ids );
 		}
@@ -2227,8 +2231,10 @@ final class RowsController {
 	/**
 	 * Returns a row's typed values: one entry per field of every collection
 	 * the row shows, keyed by field id, plus the system fields. They are the
-	 * values the row REST response carries to an editor, read the same way, for
-	 * server-side callers such as property bindings.
+	 * values the row REST response carries, read the same way, for server-side
+	 * callers such as property bindings. In the `view` context, people who
+	 * can't edit the row get only the fields its page shows, and none until
+	 * they enter its password.
 	 *
 	 * @param WP_Post $post    Row post.
 	 * @param string  $context `view` for public output, `edit` for editors.
@@ -2236,9 +2242,14 @@ final class RowsController {
 	 *         Null when the post is not a row the viewer can read fields of.
 	 */
 	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
+		$shown_only = Document::sends_only_shown_properties( $post, $context );
+		if ( $shown_only && post_password_required( $post ) ) {
+			return null;
+		}
+
 		$request = new WP_REST_Request( 'GET' );
 		$request->set_param( 'context', $context );
-		$data = $this->add_row_values( new WP_REST_Response( array() ), $post, $request, false )->get_data();
+		$data = $this->add_row_values( new WP_REST_Response( array() ), $post, $request, $shown_only )->get_data();
 		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
 			return null;
 		}
@@ -2253,8 +2264,8 @@ final class RowsController {
 			'system' => array(
 				'created_at'  => (string) $data['created_at'],
 				'modified_at' => (string) $data['modified_at'],
-				'created_by'  => (string) $data['created_by'],
-				'modified_by' => (string) $data['modified_by'],
+				'created_by'  => $this->display_name_for( (int) $post->post_author ),
+				'modified_by' => $this->display_name_for( DocumentLastEditor::user_id( $post ) ),
 			),
 		);
 	}
@@ -2535,6 +2546,7 @@ final class RowsController {
 
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = ! $ctx->guest_emails;
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );

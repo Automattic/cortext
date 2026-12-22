@@ -9,9 +9,12 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Documents;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Editor\PropertyBindings;
 use Cortext\Fields\PropertyText;
+use Cortext\Frontend\PropertyRenderer;
+use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
@@ -266,6 +269,68 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		} finally {
 			unregister_block_type( 'cortext-test/bound' );
 		}
+	}
+
+	public function test_references_in_the_text_show_visitors_what_the_rows_page_shows(): void {
+		( new ArchiveCascade() )->register_status();
+		$collection_id = $this->create_collection( 'Books' );
+		$shown         = $this->add_field( $collection_id, 'Author', 'text' );
+		$hidden        = $this->add_field( $collection_id, 'Internal', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+		update_post_meta( $row_id, "field-{$shown}", 'Herbert' );
+		update_post_meta( $row_id, "field-{$hidden}", 'Reprint soon' );
+		$this->hide_in_detail( $collection_id, $hidden );
+
+		$titles = array( 'Open person', 'Draft person', 'Archived person', 'Closed person' );
+		$open   = $this->create_document( 'People', 'publish' );
+		$closed = $this->create_document( 'Staff', 'private' );
+		$people = $this->add_field( $collection_id, 'People', 'relation', array( 'related_collection_id' => (string) $open ) );
+		$staff  = $this->add_field( $collection_id, 'Staff', 'relation', array( 'related_collection_id' => (string) $closed ) );
+		$names  = $this->add_field(
+			$collection_id,
+			'Names',
+			'rollup',
+			array(
+				'rollup_relation_field_id' => (string) $people,
+				'rollup_target_type'       => 'title',
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		foreach ( array( 'publish', 'draft', Documents::STATUS_ARCHIVED, 'private' ) as $index => $status ) {
+			$related = $this->create_document( $titles[ $index ], $status );
+			add_post_meta( $row_id, 'field-' . ( 'private' === $status ? $staff : $people ), (string) $related );
+		}
+
+		$renderer = new PropertyRenderer();
+		$render   = static function () use ( $renderer, $row_id, $shown, $hidden, $people, $staff, $names ): string {
+			$GLOBALS['post'] = get_post( $row_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The renderer reads the current post.
+			$content         = '';
+			foreach ( array( $shown, $hidden, $people, $staff, $names ) as $field_id ) {
+				$content .= "<span class=\"cortext-property\" data-crtxt-property=\"{$field_id}\">Saved</span>";
+			}
+			$html = $renderer->refresh_properties( $content );
+			unset( $GLOBALS['post'] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- As it was.
+			return $html;
+		};
+
+		// Whoever can edit the row reads every property.
+		$this->assertStringContainsString( 'Reprint soon', $render() );
+
+		wp_set_current_user( 0 );
+		$html = $render();
+		$this->assertStringContainsString( 'Herbert', $html );
+		$this->assertSame( 2, substr_count( $html, 'Open person' ) );
+		foreach ( array( 'Reprint soon', 'Draft person', 'Archived person', 'Closed person', 'Saved' ) as $text ) {
+			$this->assertStringNotContainsString( $text, $html );
+		}
+
+		wp_update_post(
+			array(
+				'ID'            => $row_id,
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertSame( '', ( new PropertyText() )->for_row( $row_id, (string) $shown ) );
 	}
 
 	public function test_properties_block_prints_visible_properties_in_detail_layout_order(): void {
@@ -571,6 +636,21 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 			wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
 		}
 		return $row_id;
+	}
+
+	private function hide_in_detail( int $collection_id, int $field_id ): void {
+		update_post_meta(
+			$collection_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => "field-{$field_id}",
+						'visible' => false,
+					),
+				),
+			)
+		);
 	}
 
 	private function create_user( string $role ): int {

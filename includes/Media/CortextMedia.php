@@ -15,6 +15,10 @@
  *   - the wp.media modal for covers and icons, via the taxonomy `query_var`,
  *     which survives core's `query-attachments` whitelist.
  *
+ * It also keeps these files out of the public media endpoint: a file shows
+ * where a published page shows it, not in a list of its own. Covers can still
+ * be read there, without who uploaded them.
+ *
  * @package Cortext
  */
 
@@ -26,8 +30,11 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use WP_Error;
 use WP_Post;
+use WP_REST_Attachments_Controller;
 use WP_REST_Request;
+use WP_REST_Response;
 
 final class CortextMedia {
 
@@ -40,6 +47,9 @@ final class CortextMedia {
 		add_action( 'init', array( $this, 'register_taxonomy' ) );
 		add_action( 'add_attachment', array( $this, 'tag_if_from_cortext' ) );
 		add_filter( 'rest_attachment_query', array( $this, 'scope_inserter_query' ), 10, 2 );
+		add_filter( 'rest_attachment_query', array( $this, 'leave_out_of_public_lists' ) );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'refuse_public_reads' ), 10, 3 );
+		add_filter( 'rest_prepare_attachment', array( $this, 'leave_out_uploader' ), 10, 2 );
 		add_filter( 'rest_attachment_collection_params', array( $this, 'expose_param' ) );
 	}
 
@@ -204,6 +214,105 @@ final class CortextMedia {
 
 		$args['tax_query'] = $tax_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 		return $args;
+	}
+
+	/**
+	 * Leaves Cortext media out of the attachment lists of people who can't
+	 * edit posts.
+	 *
+	 * @param array<string,mixed> $args WP_Query args built for the request.
+	 * @return array<string,mixed>
+	 */
+	public function leave_out_of_public_lists( array $args ): array {
+		if ( current_user_can( 'edit_posts' ) ) {
+			return $args;
+		}
+
+		$tax_query = array(
+			'relation' => 'AND',
+			array(
+				'taxonomy' => self::TAXONOMY,
+				'field'    => 'slug',
+				'terms'    => array( self::TERM ),
+				'operator' => 'NOT IN',
+			),
+		);
+		// An empty clause would make the query match nothing.
+		if ( ! empty( $args['tax_query'] ) ) {
+			$tax_query[] = $args['tax_query'];
+		}
+
+		$args['tax_query'] = $tax_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+		return $args;
+	}
+
+	/**
+	 * Answers a read of one Cortext attachment as if it didn't exist, for
+	 * people who can't edit posts. Covers stay readable, since REST clients
+	 * embed them through the `wp:featuredmedia` link of their document.
+	 *
+	 * @param mixed               $response Result so far; an error stops the request.
+	 * @param array<string,mixed> $handler  Route handler.
+	 * @param WP_REST_Request     $request  The REST request.
+	 */
+	public function refuse_public_reads( mixed $response, array $handler, WP_REST_Request $request ): mixed {
+		$callback = $handler['callback'] ?? null;
+		if (
+			is_wp_error( $response )
+			|| ! is_array( $callback )
+			|| ! $callback[0] instanceof WP_REST_Attachments_Controller
+			|| 'get_item' !== $callback[1]
+			|| current_user_can( 'edit_posts' )
+		) {
+			return $response;
+		}
+
+		$attachment_id = (int) $request['id'];
+		if ( ! has_term( self::TERM, self::TAXONOMY, $attachment_id ) || $this->is_public_cover( $attachment_id ) ) {
+			return $response;
+		}
+
+		return new WP_Error( 'rest_post_invalid_id', __( 'Invalid post ID.', 'cortext' ), array( 'status' => 404 ) );
+	}
+
+	/**
+	 * Leaves who uploaded a Cortext file out of its response, for people who
+	 * can't edit posts.
+	 *
+	 * @param WP_REST_Response $response   Response for the attachment.
+	 * @param WP_Post          $attachment The attachment.
+	 */
+	public function leave_out_uploader( WP_REST_Response $response, WP_Post $attachment ): WP_REST_Response {
+		if ( current_user_can( 'edit_posts' ) || ! has_term( self::TERM, self::TAXONOMY, $attachment ) ) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+		unset( $data['author'] );
+		$response->set_data( $data );
+		$response->remove_link( 'author' );
+		return $response;
+	}
+
+	/**
+	 * Whether a published post anyone can open uses the attachment as its
+	 * featured image.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 */
+	private function is_public_cover( int $attachment_id ): bool {
+		$posts = get_posts(
+			array(
+				'post_type'      => array_values( array_filter( get_post_types(), 'is_post_type_viewable' ) ),
+				'post_status'    => 'publish',
+				'has_password'   => false,
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'meta_key'       => '_thumbnail_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value'     => (string) $attachment_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			)
+		);
+		return count( $posts ) > 0;
 	}
 
 	/**
