@@ -4,6 +4,7 @@ import { getSettings, setSettings } from '@wordpress/date';
 
 import {
 	DateEditor,
+	SelectEditor,
 	dateOnlyValue,
 	default as EditableCell,
 	formatDateValue,
@@ -12,7 +13,13 @@ import {
 	RowMutationContext,
 } from '../../../src/components/EditableCell';
 
+import useTabBetweenValues from '../../../src/hooks/useTabBetweenValues';
+
 const mockOpenDocument = jest.fn();
+const mockSpeak = jest.fn();
+jest.mock( '@wordpress/a11y', () => ( {
+	speak: ( ...args ) => mockSpeak( ...args ),
+} ) );
 jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
 	...jest.requireActual( '../../../src/components/DocumentPeekProvider' ),
 	useDocumentPeekActions: () => ( {
@@ -1254,6 +1261,242 @@ describe( 'EditableCell text editor', () => {
 			fireEvent.keyDown( input, { key: 'Enter' } );
 		} );
 		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', '日本語' );
+	} );
+
+	function renderTextCell(
+		saveRowField = jest.fn().mockResolvedValue( {} )
+	) {
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true } }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: 'Ada' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		return saveRowField;
+	}
+
+	it( 'describes the cell with its value, so screen readers read both', () => {
+		renderTextCell();
+		expect(
+			screen.getByRole( 'button', { name: 'Name' } )
+		).toHaveAccessibleDescription( 'Ada' );
+	} );
+
+	it( 'puts focus back on the cell when Escape cancels the edit', () => {
+		mockSpeak.mockClear();
+		const saveRowField = renderTextCell();
+		const shell = screen.getByRole( 'button', { name: 'Name' } );
+		shell.focus();
+		fireEvent.keyDown( shell, { key: 'Enter' } );
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Editing Name.' );
+
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		input.focus();
+		fireEvent.change( input, { target: { value: 'Grace' } } );
+		fireEvent.keyDown( input, { key: 'Escape' } );
+
+		expect( saveRowField ).not.toHaveBeenCalled();
+		expect( screen.getByRole( 'button', { name: 'Name' } ) ).toHaveFocus();
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Edit cancelled.' );
+	} );
+
+	it( 'puts focus back on the cell once Enter saves', async () => {
+		mockSpeak.mockClear();
+		const saveRowField = renderTextCell();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		input.focus();
+		fireEvent.change( input, { target: { value: 'Grace' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', 'Grace' );
+		expect( screen.getByRole( 'button', { name: 'Name' } ) ).toHaveFocus();
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Name saved.' );
+	} );
+
+	it( 'leaves focus alone when the editor closes because focus moved elsewhere', async () => {
+		render(
+			<>
+				<button type="button">Elsewhere</button>
+				<RowMutationContext.Provider
+					value={ {
+						saveRowField: jest.fn().mockResolvedValue( {} ),
+						canEditCells: true,
+					} }
+				>
+					<EditableCell
+						item={ { id: 1, meta: { name: 'Ada' } } }
+						fieldId="name"
+						fieldType="text"
+						label="Name"
+					/>
+				</RowMutationContext.Provider>
+			</>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		const elsewhere = screen.getByRole( 'button', { name: 'Elsewhere' } );
+		// Leaving the input saves it and closes the editor.
+		await act( async () => {
+			elsewhere.focus();
+		} );
+		expect( input ).not.toBeInTheDocument();
+
+		expect( elsewhere ).toHaveFocus();
+	} );
+
+	function renderRow( saveRowField = jest.fn().mockResolvedValue( {} ) ) {
+		render(
+			<div className="cortext-data-view">
+				<RowMutationContext.Provider
+					value={ { saveRowField, canEditCells: true } }
+				>
+					{ [ 'First', 'Second' ].map( ( label ) => (
+						<EditableCell
+							key={ label }
+							item={ { id: 1, meta: { [ label ]: label } } }
+							fieldId={ label }
+							fieldType="text"
+							label={ label }
+						/>
+					) ) }
+				</RowMutationContext.Provider>
+			</div>
+		);
+		return saveRowField;
+	}
+
+	async function editAndTab( label, options ) {
+		fireEvent.click( screen.getByRole( 'button', { name: label } ) );
+		const input = screen.getByRole( 'textbox', { name: label } );
+		fireEvent.change( input, { target: { value: 'Changed' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Tab', ...options } );
+		} );
+	}
+
+	it( 'saves on Tab and moves to the next value without opening it', async () => {
+		const saveRowField = renderRow();
+		await editAndTab( 'First' );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'First', 'Changed' );
+		expect(
+			screen.getByRole( 'button', { name: 'Second' } )
+		).toHaveFocus();
+		expect( screen.queryByRole( 'textbox' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'saves and stays on the last value when there is no next one', async () => {
+		const saveRowField = renderRow();
+		await editAndTab( 'Second' );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'Second', 'Changed' );
+		expect(
+			screen.getByRole( 'button', { name: 'Second' } )
+		).toHaveFocus();
+	} );
+
+	it( 'stays in the editor when the save on Tab fails', async () => {
+		renderRow( jest.fn().mockRejectedValue( new Error( 'offline' ) ) );
+		await editAndTab( 'First' );
+
+		expect(
+			screen.getByRole( 'textbox', { name: 'First' } )
+		).toHaveFocus();
+	} );
+} );
+
+describe( 'SelectEditor', () => {
+	it( 'describes its button with the chosen option', () => {
+		render(
+			<SelectEditor
+				value="done"
+				elements={ [ { value: 'done', label: 'Done' } ] }
+				onCommit={ jest.fn() }
+				label="Status"
+				defaultOpen={ false }
+			/>
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Status' } )
+		).toHaveAccessibleDescription( 'Done' );
+	} );
+} );
+
+describe( 'Tab between cells', () => {
+	// The real cells, so the hook's selectors are checked against them.
+	function Row() {
+		const cell = ( type, label, item = {} ) => (
+			<EditableCell
+				item={ { id: 1, meta: { [ label ]: 'done' }, ...item } }
+				fieldId={ label }
+				fieldType={ type }
+				elements={ [ { value: 'done', label: 'Finished' } ] }
+				label={ label }
+			/>
+		);
+		return (
+			<div className="cortext-data-view" ref={ useTabBetweenValues() }>
+				<RowMutationContext.Provider
+					value={ {
+						saveRowField: jest.fn().mockResolvedValue( {} ),
+						canEditCells: true,
+					} }
+				>
+					{ cell( 'select', 'Status' ) }
+					{ cell( 'text', 'Locked', { cortext_frozen: true } ) }
+					{ cell( 'checkbox', 'Locked check', {
+						cortext_frozen: true,
+					} ) }
+					{ cell( 'checkbox', 'Done' ) }
+					{ cell( 'text', 'Notes' ) }
+				</RowMutationContext.Provider>
+			</div>
+		);
+	}
+
+	it( 'stops at each editable cell and skips locked ones', () => {
+		render( <Row /> );
+		const status = screen.getByRole( 'button', { name: 'Status' } );
+		const done = screen.getByRole( 'checkbox', { name: 'Done' } );
+		const notes = screen.getByRole( 'button', { name: 'Notes' } );
+		status.focus();
+		fireEvent.keyDown( status, { key: 'Tab' } );
+		expect( done ).toHaveFocus();
+		fireEvent.keyDown( done, { key: 'Tab' } );
+		expect( notes ).toHaveFocus();
+		fireEvent.keyDown( notes, { key: 'Tab', shiftKey: true } );
+		expect( done ).toHaveFocus();
+	} );
+
+	it( 'closes an open picker and moves on from its button', async () => {
+		render( <Row /> );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+		} );
+		expect(
+			screen.getByRole( 'button', { name: 'Finished' } )
+		).toBeInTheDocument();
+		const trigger = screen.getByRole( 'button', { name: 'Status' } );
+		await act( async () => {
+			trigger.focus();
+			fireEvent.keyDown( trigger, { key: 'Tab' } );
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Finished' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'checkbox', { name: 'Done' } )
+		).toHaveFocus();
 	} );
 } );
 

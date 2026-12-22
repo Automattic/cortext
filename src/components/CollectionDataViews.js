@@ -5,6 +5,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
+import { useMergeRefs } from '@wordpress/compose';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useDispatch } from '@wordpress/data';
 import {
@@ -44,7 +45,11 @@ import {
 	useOpenDocumentId,
 } from './DocumentPeekProvider';
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
-import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
+import {
+	CELL_SELECTOR,
+	NESTED_LINK_SELECTOR,
+	RowMutationContext,
+} from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
@@ -57,6 +62,8 @@ import {
 import { placeRow } from './board/boardMoves';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
+import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
+import useTabBetweenValues from '../hooks/useTabBetweenValues';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -359,6 +366,15 @@ export default function CollectionDataViews( {
 	const showLoadingShell = isShellLoading || holdLoadingShell;
 
 	const tableWrapperRef = useRef( null );
+	const claimEditingKeysRef = useClaimEditingKeys( {
+		escapeWithin: CELL_SELECTOR,
+	} );
+	const tabBetweenValuesRef = useTabBetweenValues();
+	const dataViewRef = useMergeRefs( [
+		tableWrapperRef,
+		claimEditingKeysRef,
+		tabBetweenValuesRef,
+	] );
 	const surfaceFocusRequestRef = useRef( surfaceFocusRequest );
 	surfaceFocusRequestRef.current = surfaceFocusRequest;
 	const claimedSurfaceFocusTokenRef = useRef( null );
@@ -372,8 +388,7 @@ export default function CollectionDataViews( {
 	}, [] );
 	// editRequest is the "open this cell for editing" channel: cells that
 	// match its `{ rowId, fieldId }` flip to edit mode and clear it. Used
-	// for both the title-cell auto-open on a fresh row and Tab-driven
-	// navigation between cells.
+	// to open the title of a fresh row.
 	const [ editRequest, setEditRequest ] = useState( null );
 	const clearEditRequest = useCallback( () => setEditRequest( null ), [] );
 	const [ optionOverrides, setOptionOverrides ] = useState( {} );
@@ -393,18 +408,6 @@ export default function CollectionDataViews( {
 			[ fieldId ]: nextFormat ?? null,
 		} ) );
 	}, [] );
-
-	// Editable, currently-visible columns in the order DataViews renders
-	// them. Drives Tab/Shift+Tab cell-to-cell navigation. See
-	// tech-debt.md#td-dataviews-inline-editing: DataViews would own this if inline editing were
-	// upstream, and this walker would go away.
-	const editableVisibleFields = useMemo( () => {
-		const order = dataViewsView?.fields ?? [];
-		const byId = new Map( availableFields.map( ( f ) => [ f.id, f ] ) );
-		return order
-			.map( ( id ) => byId.get( id ) )
-			.filter( ( f ) => f && f.editable );
-	}, [ availableFields, dataViewsView?.fields ] );
 
 	const { data: dataFiltered, paginationInfo: clientPaginationInfo } =
 		useMemo( () => {
@@ -672,42 +675,6 @@ export default function CollectionDataViews( {
 		]
 	);
 
-	const requestNext = useCallback(
-		( rowId, fieldId, direction ) => {
-			if ( ! dataFiltered.length || ! editableVisibleFields.length ) {
-				return;
-			}
-			const fieldIdx = editableVisibleFields.findIndex(
-				( f ) => f.id === fieldId
-			);
-			const rowIdx = dataFiltered.findIndex( ( r ) => r.id === rowId );
-			if ( fieldIdx < 0 || rowIdx < 0 ) {
-				return;
-			}
-
-			let nextField = fieldIdx + direction;
-			let nextRow = rowIdx;
-			if ( nextField >= editableVisibleFields.length ) {
-				nextField = 0;
-				nextRow += 1;
-			} else if ( nextField < 0 ) {
-				nextField = editableVisibleFields.length - 1;
-				nextRow -= 1;
-			}
-			if ( nextRow < 0 || nextRow >= dataFiltered.length ) {
-				// Off the table edge; stop. Pagination crossings are out of
-				// scope for v1.
-				return;
-			}
-
-			setEditRequest( {
-				rowId: dataFiltered[ nextRow ].id,
-				fieldId: editableVisibleFields[ nextField ].id,
-			} );
-		},
-		[ dataFiltered, editableVisibleFields ]
-	);
-
 	// Inline field saves still in flight, registered with the active editor so
 	// every archive or trash waits for them instead of racing them to the
 	// server, including one started from the sidebar on this collection.
@@ -903,7 +870,6 @@ export default function CollectionDataViews( {
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
-			requestNext,
 			optionOverrides,
 			updateFieldOptions,
 			formatOverrides,
@@ -919,7 +885,6 @@ export default function CollectionDataViews( {
 			isTableLayout,
 			editRequest,
 			clearEditRequest,
-			requestNext,
 			optionOverrides,
 			updateFieldOptions,
 			formatOverrides,
@@ -2372,7 +2337,7 @@ export default function CollectionDataViews( {
 					>
 						<div
 							className="cortext-data-view"
-							ref={ tableWrapperRef }
+							ref={ dataViewRef }
 							onPointerDownCapture={
 								handleDataViewPointerDownCapture
 							}

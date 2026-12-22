@@ -16,13 +16,15 @@ jest.mock( '@wordpress/components', () => {
 	} );
 	Button.displayName = 'Button';
 
-	const SearchControl = forwardRef( ( { label, value, onChange }, ref ) =>
-		createElement( 'input', {
-			ref,
-			'aria-label': label,
-			value,
-			onChange: ( event ) => onChange( event.target.value ),
-		} )
+	const SearchControl = forwardRef(
+		( { label, value, onChange, onKeyDown }, ref ) =>
+			createElement( 'input', {
+				ref,
+				'aria-label': label,
+				value,
+				onChange: ( event ) => onChange( event.target.value ),
+				onKeyDown,
+			} )
 	);
 	SearchControl.displayName = 'SearchControl';
 
@@ -161,6 +163,45 @@ describe( 'PersonEdit', () => {
 			users: [ 1 ],
 			guests: [ { name: 'Rosa Ortega' } ],
 		} );
+	} );
+
+	async function typeAndEnter( text, { waitForResults = true } = {} ) {
+		const search = screen.getByLabelText( 'Search people' );
+		await act( async () => {
+			fireEvent.change( search, { target: { value: text } } );
+		} );
+		if ( waitForResults ) {
+			await settle();
+			await settle();
+		}
+		await act( async () => {
+			fireEvent.keyDown( search, { key: 'Enter' } );
+		} );
+	}
+
+	it( 'adds the first match on Enter', async () => {
+		const onSave = await renderEdit( { value: [ ana ] } );
+		await typeAndEnter( 'B' );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [ 1, 2 ],
+			guests: [],
+		} );
+	} );
+
+	it( 'adds a guest on Enter when nobody matches', async () => {
+		const onSave = await renderEdit();
+		searchPeople.mockImplementation( async () => [] );
+		await typeAndEnter( 'Rosa Ortega' );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [],
+			guests: [ { name: 'Rosa Ortega' } ],
+		} );
+	} );
+
+	it( 'waits for the search of what is typed before Enter adds anyone', async () => {
+		const onSave = await renderEdit();
+		await typeAndEnter( 'B', { waitForResults: false } );
+		expect( onSave ).not.toHaveBeenCalled();
 	} );
 
 	it( 'keeps a guest’s email and removes guests like anyone else', async () => {
