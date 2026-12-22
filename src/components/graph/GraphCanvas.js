@@ -14,6 +14,7 @@ import {
 
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
 import { relationName } from './graphFilters';
+import { drawIcon, parseNodeIcon } from './graphIcons';
 import { closestToward } from './graphNavigation';
 
 const MIN_ZOOM = 0.1;
@@ -74,6 +75,12 @@ const HOVER_GROWTH = 0.35;
 const FLING_FRICTION = 0.92;
 // Room kept clear around each title so neighbors don't touch.
 const TITLE_GAP = 4;
+
+// A document with an icon shows it in place of its dot once the dot is drawn
+// at least this big, and next to its title otherwise.
+const ICON_NODE_PX = 12;
+const TITLE_ICON_PX = 14;
+const TITLE_ICON_GAP = 4;
 
 function easeOut( t ) {
 	return 1 - Math.pow( 1 - t, 3 );
@@ -252,6 +259,7 @@ export default function GraphCanvas( {
 	subtitles,
 	showControls = false,
 	relationNames = false,
+	showIcons = true,
 	onOpen,
 	label,
 } ) {
@@ -380,6 +388,53 @@ export default function GraphCanvas( {
 				context.lineTo( link.target.x, link.target.y );
 				context.stroke();
 			};
+			const drawIconAt = ( icon, cx, cy, size ) =>
+				drawIcon( context, icon, {
+					x: cx,
+					y: cy,
+					size,
+					color: colors.text,
+					onLoad: scene.draw,
+				} );
+			const drawNode = ( node, radius, alpha, ringed ) => {
+				context.globalAlpha = alpha;
+				const color =
+					colors.collections[ node.color ] ?? colors.outside;
+				const circle = () => {
+					context.beginPath();
+					context.arc( node.x, node.y, radius, 0, Math.PI * 2 );
+				};
+				// Close enough, a document with an icon shows it, ringed in
+				// its collection's color. Its resting size decides, so
+				// pointing at it doesn't swap the dot for the icon.
+				node.asIcon = false;
+				if (
+					scene.showIcons &&
+					node.iconData &&
+					nodeRadius( node ) * k >= ICON_NODE_PX
+				) {
+					context.fillStyle = colors.surface;
+					circle();
+					context.fill();
+					context.fillStyle = colors.text;
+					node.asIcon = drawIconAt(
+						node.iconData,
+						node.x,
+						node.y,
+						radius * ( node.iconData.type === 'image' ? 2 : 1.3 )
+					);
+				}
+				circle();
+				if ( ! node.asIcon ) {
+					context.fillStyle = color;
+					context.fill();
+				}
+				if ( ringed || node.asIcon ) {
+					context.lineWidth = 2 / k;
+					context.strokeStyle = ringed ? colors.accent : color;
+					context.stroke();
+				}
+			};
 			// Documents a filter just took away fade out where they were.
 			const leaving = scene.leaving;
 			if ( leaving ) {
@@ -387,20 +442,14 @@ export default function GraphCanvas( {
 				leaving.links.forEach( ( link ) =>
 					drawLink( link, colors.text, 0.16 * left, 1 / k )
 				);
-				leaving.nodes.forEach( ( node ) => {
-					context.globalAlpha = left;
-					context.fillStyle =
-						colors.collections[ node.color ] ?? colors.outside;
-					context.beginPath();
-					context.arc(
-						node.x,
-						node.y,
+				leaving.nodes.forEach( ( node ) =>
+					drawNode(
+						node,
 						nodeRadius( node ) * ( 0.5 + 0.5 * left ),
-						0,
-						Math.PI * 2
-					);
-					context.fill();
-				} );
+						left,
+						false
+					)
+				);
 				if ( left === 0 ) {
 					scene.leaving = null;
 				}
@@ -454,19 +503,6 @@ export default function GraphCanvas( {
 			// The titles on screen, top one first, so pointing at a title
 			// points at its document.
 			scene.titleBoxes = [];
-			const drawNode = ( node, radius, alpha, ringed ) => {
-				context.globalAlpha = alpha;
-				context.fillStyle =
-					colors.collections[ node.color ] ?? colors.outside;
-				context.beginPath();
-				context.arc( node.x, node.y, radius, 0, Math.PI * 2 );
-				context.fill();
-				if ( ringed ) {
-					context.lineWidth = 2 / k;
-					context.strokeStyle = colors.accent;
-					context.stroke();
-				}
-			};
 			// The document under the pointer grows and goes on top.
 			let frontNode = null;
 			scene.nodes.forEach( ( node ) => {
@@ -627,7 +663,16 @@ export default function GraphCanvas( {
 					const subtitle = pill
 						? scene.subtitles.get( node.id )
 						: null;
-					let cardWidth = node.titleWidth;
+					// A document whose dot isn't its icon wears it before its
+					// title.
+					const titleIcon =
+						scene.showIcons && node.iconData && ! node.asIcon
+							? node.iconData
+							: null;
+					const iconRoom = titleIcon
+						? TITLE_ICON_PX + TITLE_ICON_GAP
+						: 0;
+					let cardWidth = node.titleWidth + iconRoom;
 					if ( subtitle ) {
 						context.font = SUBTITLE_FONT;
 						cardWidth = Math.max(
@@ -688,10 +733,25 @@ export default function GraphCanvas( {
 						// A halo in the background color keeps titles
 						// readable where links cross them.
 						context.strokeStyle = colors.surface;
-						context.strokeText( text, sx, sy );
+						context.strokeText( text, sx + iconRoom / 2, sy );
 					}
 					context.fillStyle = colors.text;
-					context.fillText( text, sx, sy );
+					const textX = sx + iconRoom / 2;
+					context.fillText( text, textX, sy );
+					if ( titleIcon ) {
+						drawIconAt(
+							titleIcon,
+							textX -
+								node.titleWidth / 2 -
+								TITLE_ICON_GAP -
+								TITLE_ICON_PX / 2,
+							sy + TITLE_HEIGHT / 2 - 1,
+							TITLE_ICON_PX
+						);
+						context.font = FONT;
+						context.textAlign = 'center';
+						context.textBaseline = 'top';
+					}
 					if ( subtitle ) {
 						context.font = SUBTITLE_FONT;
 						context.globalAlpha = alpha * 0.65;
@@ -1203,6 +1263,7 @@ export default function GraphCanvas( {
 			const before = previous.get( node.id );
 			return {
 				...node,
+				iconData: parseNodeIcon( node ),
 				x: before?.x,
 				y: before?.y,
 				vx: before?.vx,
@@ -1405,6 +1466,12 @@ export default function GraphCanvas( {
 		scene.relationNames = relationNames;
 		scene.draw();
 	}, [ relationNames ] );
+
+	useEffect( () => {
+		const scene = sceneRef.current;
+		scene.showIcons = showIcons;
+		scene.draw();
+	}, [ showIcons ] );
 
 	const zoomFromCenter = ( factor ) => {
 		const { size } = sceneRef.current;
