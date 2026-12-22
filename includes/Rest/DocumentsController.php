@@ -380,7 +380,7 @@ final class DocumentsController {
 	}
 
 	/**
-	 * Checks permission to archive a document and its active descendants.
+	 * Checks permission to archive a document. What goes along with it follows.
 	 *
 	 * Archive does not delete the document, so it requires edit permission
 	 * rather than the delete permission used by Trash.

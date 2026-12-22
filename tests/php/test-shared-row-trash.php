@@ -200,13 +200,14 @@ final class Test_Shared_Row_Trash extends BaseTestCase {
 	}
 
 	/**
-	 * Archiving checks the shared row, since it is archived too.
+	 * Like Trash, archiving checks the collection itself. The shared row goes
+	 * along with its collections even when someone else added it.
 	 *
 	 * @dataProvider orders
 	 *
 	 * @param bool $shared_first Whether Tasks takes Shared before Holder.
 	 */
-	public function test_archive_needs_permission_to_edit_the_shared_row( bool $shared_first ): void {
+	public function test_archive_takes_a_shared_row_someone_else_added( bool $shared_first ): void {
 		$tree      = $this->create_tree( $shared_first );
 		$author_id = $this->create_user( 'contributor' );
 		foreach ( $tree as $id ) {
@@ -220,8 +221,14 @@ final class Test_Shared_Row_Trash extends BaseTestCase {
 		}
 		wp_set_current_user( $author_id );
 
-		$this->assertSame( 403, $this->request_on( $tree[0], 'archive' )->get_status() );
-		$this->assertSame( 'draft', get_post_status( $tree[0] ) );
+		$response = $this->request_on( $tree[0], 'archive' );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEqualsCanonicalizing( $tree, $response->get_data()['archived'] );
+
+		$this->assertSame( 200, $this->request_on( $tree[0], 'unarchive' )->get_status() );
+		foreach ( $tree as $id ) {
+			$this->assertSame( 'draft', get_post_status( $id ) );
+		}
 	}
 
 	/**
