@@ -125,6 +125,14 @@ function fetchLinkDetails( registry, url ) {
 		: Promise.resolve( null );
 }
 
+// Starts loading the site's icon, so the chip draws it with its title.
+function preloadLinkIcon( ownerDocument, details ) {
+	const icon = details?.icon ?? '';
+	if ( /^https?:\/\//i.test( icon ) && ownerDocument?.defaultView ) {
+		new ownerDocument.defaultView.Image().src = icon;
+	}
+}
+
 // Whether WordPress can embed the page: the site answers oEmbed. The embed
 // block asks for the same preview, so it reuses this response.
 async function canEmbed( registry, url ) {
@@ -160,6 +168,9 @@ export default function PasteAsMenu() {
 	const [ ownerDocument, setOwnerDocument ] = useState( null );
 	const [ menu, setMenu ] = useState( null );
 	const menuRef = useRef();
+	// Details of the links pasted outside Cortext, read while the menu is
+	// open, so picking Mention puts in the finished chip.
+	const linkDetailsRef = useRef( new Map() );
 	const registry = useRegistry();
 	const {
 		replaceBlocks,
@@ -213,14 +224,17 @@ export default function PasteAsMenu() {
 			if ( option === 'mention' ) {
 				const { clientId, start, end, target, url } = menu;
 				countFeature( target ? 'mention' : 'link-mention' );
-				// A link to another site shows itself until its title is in.
+				// A link to another site shows itself until its title is in,
+				// when its details haven't arrived yet.
+				const linkDetails = linkDetailsRef.current;
+				const hasDetails = linkDetails.has( url );
 				const html = target
 					? getMentionHtml( {
 							id: target.id,
 							title: target.title?.raw,
 							url: target.link,
 					  } )
-					: getLinkMentionHtml( url, undefined );
+					: getLinkMentionHtml( url, linkDetails.get( url ) );
 				const block = registry
 					.select( blockEditorStore )
 					.getBlock( clientId );
@@ -231,7 +245,7 @@ export default function PasteAsMenu() {
 				// length isn't its title's.
 				const caret = start + create( { html } ).text.length;
 				selectionChange( clientId, 'content', caret, caret );
-				if ( ! target ) {
+				if ( ! target && ! hasDetails ) {
 					fetchLinkDetails( registry, url ).then( ( details ) =>
 						fillLinkMention( clientId, url, details )
 					);
@@ -343,6 +357,12 @@ export default function PasteAsMenu() {
 			setMenu( { ...pasted, pasted, loading: true } );
 			if ( ! documentId ) {
 				open( null, mentionable );
+				if ( mentionable && ! linkDetailsRef.current.has( url ) ) {
+					fetchLinkDetails( registry, url ).then( ( details ) => {
+						linkDetailsRef.current.set( url, details );
+						preloadLinkIcon( ownerDocument, details );
+					} );
+				}
 				if ( ! inText && ! knownEmbed && ! workspaceLink ) {
 					canEmbed( registry, url ).then( ( embeddable ) => {
 						if ( embeddable ) {

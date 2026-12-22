@@ -266,6 +266,27 @@ function fetchMentionTargetIcon( id ) {
 	return promise;
 }
 
+// Fills the lookup above from a document the caller has already read, such
+// as a picked `@` option, so a new mention draws its icon in its first frame
+// instead of the generic one while the request runs. The record needs the
+// fields `fetchMentionTargetIcon` asks for.
+export function primeMentionTargetIcon( record ) {
+	const id = record?.id;
+	if ( ! id || mentionTargetIconCache.has( id ) ) {
+		return;
+	}
+	const icon = mentionIconForRecord( record );
+	const color = record.cortext_linked_color ?? null;
+	mentionTargetIconCache.set(
+		id,
+		fetchMentionIconImageUrl( icon ).then( ( imageUrl ) => ( {
+			icon,
+			imageUrl,
+			color,
+		} ) )
+	);
+}
+
 // What a mention shows of its target: its icon and, for a collection or a
 // row, the collection's color, which tints it as relation chips are.
 function mentionIconDomSnapshot( icon, imageUrl = '', color = null ) {
