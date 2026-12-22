@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Abilities\AiTools;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
 use Cortext\SampleContent;
@@ -112,12 +113,13 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
+	 * @return array{adminUrl:string,aiTools:bool,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
 		return array(
 			'adminUrl'      => admin_url(),
+			'aiTools'       => AiTools::is_available(),
 			'capabilities'  => array(
 				'manageOptions' => current_user_can( 'manage_options' ),
 			),

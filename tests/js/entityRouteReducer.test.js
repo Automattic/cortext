@@ -137,6 +137,13 @@ describe( 'EntityRoute reducer', () => {
 			expect( parseTarget( 'traits/foo' ).kind ).toBe( 'document' );
 		} );
 
+		it( 'opens AI tools from settings/ai-tools', () => {
+			expect( parseTarget( 'settings/ai-tools' ) ).toEqual( {
+				kind: 'ai-tools',
+				tail: '',
+			} );
+		} );
+
 		it( 'opens Usage statistics from settings/usage-statistics', () => {
 			expect( parseTarget( 'settings/usage-statistics' ) ).toEqual( {
 				kind: 'usage-stats',

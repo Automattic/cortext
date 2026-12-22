@@ -1,16 +1,25 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chartBar, globe, plugins, upload } from '@wordpress/icons';
+import {
+	brush,
+	chartBar,
+	connection,
+	globe,
+	plugins,
+	upload,
+} from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
+	SETTINGS_AI_TOOLS_URI,
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
 import {
+	canChangeAiTools,
 	canChangeUsageStats,
 	canManageCortextSettings,
 	isPublicWebAffordancesEnabled,
@@ -29,6 +38,13 @@ const NAV_ITEMS = [
 		icon: globe,
 		label: () => __( 'Published', 'cortext' ),
 		isEnabled: isPublicWebAffordancesEnabled,
+	},
+	{
+		key: 'ai-tools',
+		uri: SETTINGS_AI_TOOLS_URI,
+		icon: connection,
+		label: () => __( 'AI tools', 'cortext' ),
+		isEnabled: canChangeAiTools,
 	},
 	{
 		key: 'experiments',

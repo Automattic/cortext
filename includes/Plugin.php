@@ -12,6 +12,7 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
+use Cortext\Abilities\AiTools;
 use Cortext\Abilities\DocumentGet;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
@@ -49,6 +50,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
+use Cortext\Rest\AiToolsController;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
@@ -145,6 +147,7 @@ final class Plugin {
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
 		( new UsageStatsController() )->register();
+		( new AiToolsController() )->register();
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
@@ -165,6 +168,7 @@ final class Plugin {
 		( new Abilities() )->register();
 		( new DocumentGet() )->register();
 		( new WriteAbilities() )->register();
+		( new AiTools() )->register();
 	}
 
 	public function register_experiments( array $experiments ): array {

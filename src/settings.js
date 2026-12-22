@@ -46,6 +46,10 @@ export function canManageCortextSettings() {
 	return getSettings()?.capabilities?.manageOptions === true;
 }
 
+export function canChangeAiTools() {
+	return canManageCortextSettings() && getSettings()?.aiTools === true;
+}
+
 export function getTourProgress() {
 	return normalizeTour( getSettings()?.tour );
 }

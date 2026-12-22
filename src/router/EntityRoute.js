@@ -38,6 +38,7 @@ const GraphPane = lazy( () =>
 );
 import CanvasSkeleton from '../components/CanvasSkeleton';
 import { RowMutationContext } from '../components/EditableCell';
+import AiToolsPane from '../components/AiToolsPane';
 import ExperimentsPane from '../components/ExperimentsPane';
 import UsageStatsPane from '../components/UsageStatsPane';
 import ImportPane from '../components/ImportPane';
@@ -322,6 +323,7 @@ export default function EntityRoute( { history } ) {
 		if (
 			after.active.kind === 'traits' ||
 			after.active.kind === 'graph' ||
+			after.active.kind === 'ai-tools' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'usage-stats' ||
 			after.active.kind === 'import' ||
@@ -782,6 +784,9 @@ export default function EntityRoute( { history } ) {
 								: null
 						}
 					/>
+				</WorkspacePane>
+				<WorkspacePane active={ active.kind === 'ai-tools' }>
+					<AiToolsPane isActive={ active.kind === 'ai-tools' } />
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'experiments' }>
 					<ExperimentsPane />
