@@ -439,7 +439,7 @@ final class RowsController {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
 
-		$row_statuses = $this->row_statuses_for_request( $collection_id );
+		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
 
 		if ( 'ids' === $shape ) {
 			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
@@ -1344,10 +1344,13 @@ final class RowsController {
 		return null;
 	}
 
-	private function row_statuses_for_request( int $collection_id ): array {
+	private function row_statuses_for_request( int $collection_id, WP_REST_Request $request ): array {
 		// Rows default to private; public visibility is controlled by the
 		// published collection/page gate, not each row's internal status.
-		$statuses = array( 'draft', 'private', 'publish' );
+		// A draft row is not ready to show, so only the app lists it.
+		$statuses = 'edit' === $request['context']
+			? array( 'draft', 'private', 'publish' )
+			: array( 'private', 'publish' );
 		// A collection in Trash took its rows with it. Opening the collection
 		// from Trash still shows them, read-only like the rest of it.
 		if ( Documents::STATUS_TRASH === get_post_status( $collection_id ) ) {
