@@ -21,6 +21,7 @@ import {
 	getMentionOptionLabel,
 } from './options';
 import { PROPERTY_CLASS } from './constants';
+import { watchMentionMenu } from './menuShape';
 import { searchPeople } from './peopleDirectory';
 import { propertyPlaceholder, propertySnapshot } from './propertySnapshot';
 
@@ -34,6 +35,8 @@ const BARE_PROPERTY_LIMIT = 3;
 const PROPERTY_LIMIT = 5;
 const ICON_SIZE = 18;
 const NO_ITEMS = [];
+// Results not fetched yet for any search.
+const NOT_LOADED = { search: null, documents: NO_ITEMS, people: NO_ITEMS };
 const PLACE_QUERY = { context: 'edit', _fields: 'id,title' };
 
 function withoutAccents( value ) {
@@ -104,9 +107,22 @@ export function filterDocumentItems( filterValue, items ) {
 // One line per option: icon, name, and on the right the property's value or
 // where the document lives, faded and cut short when it doesn't fit. The first
 // option of each group carries the group's heading above it.
-function MentionOptionLabel( { icon, label, value, kind, group, isDivided } ) {
+function MentionOptionLabel( {
+	icon,
+	label,
+	value,
+	kind,
+	group,
+	isDivided,
+	isOpening,
+} ) {
 	return (
-		<span className="cortext-mention-option">
+		<span
+			className={ `cortext-mention-option${
+				isOpening ? ' is-opening' : ''
+			}` }
+			ref={ watchMentionMenu }
+		>
 			{ group ? (
 				<span
 					className={ `cortext-mention-option__group${
@@ -125,6 +141,24 @@ function MentionOptionLabel( { icon, label, value, kind, group, isDivided } ) {
 			) : null }
 		</span>
 	);
+}
+
+// While a search runs, a group with nothing to show yet holds a row saying so,
+// so a menu that's already showing something keeps every group in place. On
+// the first search the menu opens at its full height, and shrinks once if the
+// results take less room.
+function loadingItem( group, kind, isOpening ) {
+	return {
+		key: `loading-${ group }`,
+		value: null,
+		isDisabled: true,
+		labelProps: {
+			icon: <span className="cortext-mention-option__icon-space" />,
+			label: __( 'Loading…', 'cortext' ),
+			kind,
+			isOpening,
+		},
+	};
 }
 
 // A property whose name another collection of the row also uses gets its
@@ -243,8 +277,9 @@ function PersonAvatar( { person } ) {
 	);
 }
 
-// Documents and people, fetched after a pause in typing. Each list shows as
-// soon as it arrives. People already match on their name only, on the server.
+// Documents and people, fetched together after a pause in typing, so the menu
+// changes once when both arrive. Until then it keeps the results of the last
+// search. People already match on their name only, on the server.
 // Documents are filtered with what's typed now, not with the search they came
 // from: until the next search lands, older results that no longer match must
 // not stay pickable.
@@ -257,20 +292,17 @@ function useSearchItems( filterValue ) {
 		( select ) => select( editorStore ).getCurrentPostId(),
 		[]
 	);
-	const [ documents, setDocuments ] = useState( NO_ITEMS );
-	const [ people, setPeople ] = useState( NO_ITEMS );
+	const [ results, setResults ] = useState( NOT_LOADED );
 
 	useLayoutEffect( () => {
 		let canceled = false;
 		const timer = setTimeout( () => {
-			fetchMentionOptions( filterValue ).then( ( options ) => {
+			Promise.all( [
+				fetchMentionOptions( filterValue ),
+				fetchPersonOptions( filterValue, documentId ),
+			] ).then( ( [ documents, people ] ) => {
 				if ( ! canceled ) {
-					setDocuments( options );
-				}
-			} );
-			fetchPersonOptions( filterValue, documentId ).then( ( options ) => {
-				if ( ! canceled ) {
-					setPeople( options );
+					setResults( { search: filterValue, documents, people } );
 				}
 			} );
 		}, DEBOUNCE_MS );
@@ -288,7 +320,7 @@ function useSearchItems( filterValue ) {
 	const places = useSelect(
 		( select ) => {
 			const { getEntityRecord } = select( coreStore );
-			return documents.map( ( option ) => {
+			return results.documents.map( ( option ) => {
 				const id = option.cortext_in_tree
 					? option.parent
 					: option.collectionId;
@@ -303,16 +335,16 @@ function useSearchItems( filterValue ) {
 				return record?.title?.raw || record?.title?.rendered || '';
 			} );
 		},
-		[ documents ]
+		[ results.documents ]
 	);
 
 	const documentItems = useMemo( () => {
 		const matching = new Set(
-			filterDocumentItems( filterValue, documents ).map(
+			filterDocumentItems( filterValue, results.documents ).map(
 				( item ) => item.key
 			)
 		);
-		return documents
+		return results.documents
 			.map( ( option, index ) => ( {
 				...option,
 				labelProps: {
@@ -339,11 +371,11 @@ function useSearchItems( filterValue ) {
 				},
 			} ) )
 			.filter( ( option ) => matching.has( option.key ) );
-	}, [ documents, places, filterValue ] );
+	}, [ results.documents, places, filterValue ] );
 
 	const personItems = useMemo(
 		() =>
-			people.map( ( option ) => ( {
+			results.people.map( ( option ) => ( {
 				...option,
 				labelProps: {
 					icon: <PersonAvatar person={ option.value } />,
@@ -351,23 +383,67 @@ function useSearchItems( filterValue ) {
 					kind: __( 'Person:', 'cortext' ),
 				},
 			} ) ),
-		[ people ]
+		[ results.people ]
 	);
 
-	return { documentItems, personItems };
+	return {
+		documentItems,
+		personItems,
+		isSearching: results.search !== filterValue,
+		hasSearched: results.search !== null,
+		hadResults: results.documents.length > 0 || results.people.length > 0,
+	};
 }
 
 // A row's own properties come first, then documents, then people, each group
 // under its own heading once there's more than one.
+//
+// The first search shows loading rows under the row's properties, or nothing
+// when there are none, so the menu opens once, whole, and Enter still starts a
+// new line meanwhile. Later searches keep the last results until the new ones
+// land; loading rows only stand in when the text filtered all of them out, so
+// the menu doesn't close and open again.
 export function useMentionItems( filterValue ) {
 	const properties = usePropertyItems( filterValue );
-	const { documentItems, personItems } = useSearchItems( filterValue );
+	const { documentItems, personItems, isSearching, hasSearched, hadResults } =
+		useSearchItems( filterValue );
+	const hasOptions =
+		properties.length > 0 ||
+		documentItems.length > 0 ||
+		personItems.length > 0;
+	const showLoading =
+		isSearching &&
+		( hasSearched ? ! hasOptions && hadResults : hasOptions );
+	const documentsLoading = showLoading && ! documentItems.length;
+	const peopleLoading = showLoading && ! personItems.length;
 	return [
 		useMemo( () => {
 			const groups = [
 				[ __( 'Properties', 'cortext' ), properties ],
-				[ __( 'Documents', 'cortext' ), documentItems ],
-				[ __( 'People', 'cortext' ), personItems ],
+				[
+					__( 'Documents', 'cortext' ),
+					documentsLoading
+						? [
+								loadingItem(
+									'documents',
+									__( 'Documents:', 'cortext' ),
+									! hasSearched
+								),
+						  ]
+						: documentItems,
+				],
+				[
+					__( 'People', 'cortext' ),
+					peopleLoading
+						? [
+								loadingItem(
+									'people',
+									__( 'People:', 'cortext' ),
+									! hasSearched
+								),
+						  ]
+						: personItems,
+				],
 			].filter( ( [ , items ] ) => items.length > 0 );
 			const showHeadings = groups.length > 1;
 			return groups.flatMap( ( [ heading, items ], groupIndex ) =>
@@ -384,7 +460,14 @@ export function useMentionItems( filterValue ) {
 					),
 				} ) )
 			);
-		}, [ properties, documentItems, personItems ] ),
+		}, [
+			properties,
+			documentItems,
+			personItems,
+			documentsLoading,
+			peopleLoading,
+			hasSearched,
+		] ),
 	];
 }
 

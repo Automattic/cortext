@@ -200,6 +200,106 @@ describe( 'useMentionItems', () => {
 		expect( keysOf( result ) ).toEqual( [ 'document-4' ] );
 	} );
 
+	it( 'shows loading rows under the properties until documents and people arrive together', async () => {
+		let resolveDocuments;
+		fetchCortextLinkSuggestions.mockReturnValueOnce(
+			new Promise( ( resolve ) => ( resolveDocuments = resolve ) )
+		);
+		let resolvePeople;
+		searchPeople.mockReturnValueOnce(
+			new Promise( ( resolve ) => ( resolvePeople = resolve ) )
+		);
+
+		const { result } = renderHook( () => useMentionItems( '' ) );
+
+		// Before the search even starts, the menu has every group in place.
+		expect( keysOf( result ) ).toEqual( [
+			'property-12',
+			'property-20',
+			'property-21',
+			'loading-documents',
+			'loading-people',
+		] );
+		const loading = result.current[ 0 ].slice( -2 );
+		expect( loading.every( ( item ) => item.isDisabled ) ).toBe( true );
+		const documentsRow = renderToString( loading[ 0 ].label );
+		expect( documentsRow ).toContain( 'Documents' );
+		expect( documentsRow ).toContain( 'Loading…' );
+		// The first search opens the menu at its full height.
+		expect( documentsRow ).toContain( 'is-opening' );
+
+		// Documents alone don't change the menu: it waits for people.
+		await flushSearch();
+		await act( async () => {
+			resolveDocuments( [
+				{ id: 3, title: 'Authoring guide', url: '/guide' },
+			] );
+		} );
+		expect( keysOf( result ).slice( -2 ) ).toEqual( [
+			'loading-documents',
+			'loading-people',
+		] );
+
+		// A group that comes back empty leaves the menu.
+		await act( async () => {
+			resolvePeople( [] );
+		} );
+		expect( keysOf( result ).slice( -1 ) ).toEqual( [ 'document-3' ] );
+	} );
+
+	it( 'shows nothing until the first results without properties to show', async () => {
+		fetchCortextLinkSuggestions.mockResolvedValue( [
+			{ id: 3, title: 'Zebra notes', url: '/zebra' },
+		] );
+
+		const { result } = renderHook( () => useMentionItems( 'zeb' ) );
+
+		expect( keysOf( result ) ).toEqual( [] );
+		await flushSearch();
+		expect( keysOf( result ) ).toEqual( [ 'document-3' ] );
+	} );
+
+	it( 'keeps the menu open with loading rows when typing filters out every result', async () => {
+		fetchCortextLinkSuggestions.mockResolvedValueOnce( [
+			{ id: 3, title: 'Zebra notes', url: '/zebra' },
+		] );
+		// The next search never lands during this test.
+		fetchCortextLinkSuggestions.mockReturnValueOnce(
+			new Promise( () => {} )
+		);
+
+		const { result, rerender } = renderHook(
+			( { search } ) => useMentionItems( search ),
+			{ initialProps: { search: 'zeb' } }
+		);
+		await flushSearch();
+		rerender( { search: 'zebx' } );
+
+		expect( keysOf( result ) ).toEqual( [
+			'loading-documents',
+			'loading-people',
+		] );
+		// Later searches don't stretch the menu back to its full height.
+		expect(
+			renderToString( result.current[ 0 ][ 0 ].label )
+		).not.toContain( 'is-opening' );
+	} );
+
+	it( 'stays closed once nothing matches', async () => {
+		fetchCortextLinkSuggestions.mockResolvedValue( [] );
+
+		const { result, rerender } = renderHook(
+			( { search } ) => useMentionItems( search ),
+			{ initialProps: { search: 'zq' } }
+		);
+		await flushSearch();
+		expect( keysOf( result ) ).toEqual( [] );
+
+		// The next letter doesn't bring the menu back with loading rows.
+		rerender( { search: 'zqx' } );
+		expect( keysOf( result ) ).toEqual( [] );
+	} );
+
 	it( 'heads each group and says where documents live', async () => {
 		fetchCortextLinkSuggestions.mockResolvedValue( [
 			{

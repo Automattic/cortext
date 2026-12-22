@@ -166,10 +166,49 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 .components-autocomplete__result:has(.cortext-mention-option__group) {
 	position: relative;
 	margin-top: 26px;
+	scroll-margin-top: 26px;
 
 	&:has(.is-divided) {
 		margin-top: 38px;
+		scroll-margin-top: 38px;
 	}
+}
+
+// The `@` menu. Core's popover is kept as tall as the menu can get, so it picks
+// a side of the caret once, and lets clicks through; the menu inside is as tall
+// as its options, up to that height, against the edge by the caret. See
+// `menuShape.js`. Core still lowers the menu when the window has less room.
+.components-autocomplete__popover:has(.cortext-mention-option) {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	height: 360px;
+	pointer-events: none;
+
+	&[data-cortext-side="bottom"] {
+		justify-content: flex-start;
+	}
+
+	> .components-popover__content {
+		flex: 0 1 auto;
+		min-height: 0;
+		width: 320px;
+		max-width: calc(100vw - #{$grid-unit-20});
+		overflow-y: auto;
+		pointer-events: auto;
+		scroll-padding-block: $grid-unit-10;
+	}
+
+	// While the first results load, the menu takes its full height.
+	&:has(.cortext-mention-option.is-opening) > .components-popover__content {
+		flex-grow: 1;
+	}
+}
+
+.cortext-mention-option__icon-space {
+	flex: none;
+	width: 18px;
+	height: 18px;
 }
 
 .cortext-mention-option__group {
