@@ -1536,6 +1536,15 @@ tr:has(.cortext-title-cell--is-opening)
 			box-shadow: $table-cell-hover-veil;
 		}
 
+		// The arrow keys move focus from cell to cell, so the focused cell
+		// carries a ring as well as the veil.
+		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
+		tbody > tr > td:has(.cortext-cell-checkbox input:focus-visible),
+		tbody > tr > td:focus-visible {
+			outline: var(--cortext-focus-ring, 2px solid var(--wp-admin-theme-color));
+			outline-offset: -2px;
+		}
+
 		// Repeat the fallbacks for the block-editor iframe, which does not
 		// inherit the .cortext-root tokens.
 		.cortext-editable-cell__shell,

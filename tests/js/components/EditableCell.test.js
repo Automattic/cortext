@@ -1264,11 +1264,12 @@ describe( 'EditableCell text editor', () => {
 	} );
 
 	function renderTextCell(
-		saveRowField = jest.fn().mockResolvedValue( {} )
+		saveRowField = jest.fn().mockResolvedValue( {} ),
+		layoutType = 'table'
 	) {
 		render(
 			<RowMutationContext.Provider
-				value={ { saveRowField, canEditCells: true } }
+				value={ { saveRowField, canEditCells: true, layoutType } }
 			>
 				<EditableCell
 					item={ { id: 1, meta: { name: 'Ada' } } }
@@ -1351,6 +1352,118 @@ describe( 'EditableCell text editor', () => {
 		expect( input ).not.toBeInTheDocument();
 
 		expect( elsewhere ).toHaveFocus();
+	} );
+
+	it( 'opens the editor on F2', () => {
+		renderTextCell();
+		const shell = screen.getByRole( 'button', { name: 'Name' } );
+		fireEvent.keyDown( shell, { key: 'F2' } );
+		expect( screen.getByRole( 'textbox', { name: 'Name' } ) ).toHaveValue(
+			'Ada'
+		);
+	} );
+
+	it( 'starts editing with the character typed on the cell', () => {
+		renderTextCell();
+		const shell = screen.getByRole( 'button', { name: 'Name' } );
+		fireEvent.keyDown( shell, { key: 'G' } );
+		expect( screen.getByRole( 'textbox', { name: 'Name' } ) ).toHaveValue(
+			'G'
+		);
+	} );
+
+	it( 'only starts editing on typing in a table', () => {
+		renderTextCell( undefined, 'grid' );
+		fireEvent.keyDown( screen.getByRole( 'button', { name: 'Name' } ), {
+			key: 'G',
+		} );
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Name' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'starts editing a number only on a digit', () => {
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField: jest.fn().mockResolvedValue( {} ),
+					canEditCells: true,
+					layoutType: 'table',
+				} }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { pages: 5 } } }
+					fieldId="pages"
+					fieldType="number"
+					label="Pages"
+				/>
+			</RowMutationContext.Provider>
+		);
+		const shell = screen.getByRole( 'button', { name: 'Pages' } );
+		for ( const key of [ 'a', '-', '.' ] ) {
+			fireEvent.keyDown( shell, { key } );
+		}
+		expect(
+			screen.queryByRole( 'spinbutton', { name: 'Pages' } )
+		).not.toBeInTheDocument();
+		fireEvent.keyDown( shell, { key: '7' } );
+		expect(
+			screen.getByRole( 'spinbutton', { name: 'Pages' } )
+		).toHaveValue( 7 );
+	} );
+
+	it( 'moves to the cell below once Enter saves', async () => {
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField,
+					canEditCells: true,
+					layoutType: 'table',
+				} }
+			>
+				<table className="dataviews-view-table">
+					<tbody>
+						{ [ 'Ada', 'Grace' ].map( ( name, index ) => (
+							<tr key={ name }>
+								<td>
+									<EditableCell
+										item={ {
+											id: index + 1,
+											meta: { name },
+										} }
+										fieldId="name"
+										fieldType="text"
+										label={ `Name ${ index + 1 }` }
+									/>
+								</td>
+							</tr>
+						) ) }
+					</tbody>
+				</table>
+			</RowMutationContext.Provider>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name 1' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name 1' } );
+		input.focus();
+		fireEvent.change( input, { target: { value: 'Ada L.' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', 'Ada L.' );
+		expect(
+			screen.getByRole( 'button', { name: 'Name 2' } )
+		).toHaveFocus();
+	} );
+
+	it( 'leaves shortcuts with Ctrl or Cmd to the browser', () => {
+		renderTextCell();
+		const shell = screen.getByRole( 'button', { name: 'Name' } );
+		fireEvent.keyDown( shell, { key: 'c', metaKey: true } );
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Name' } )
+		).not.toBeInTheDocument();
 	} );
 
 	function renderRow( saveRowField = jest.fn().mockResolvedValue( {} ) ) {
