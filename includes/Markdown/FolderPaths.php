@@ -82,7 +82,11 @@ final class FolderPaths {
 		for ( $n = 1; ; $n++ ) {
 			$candidate = $prefix . $name . ( 1 === $n ? '' : ' ' . $n ) . '.md';
 			$owner     = $this->document( $candidate );
-			if ( 0 === $owner || (int) $post->ID === $owner ) {
+			if ( (int) $post->ID === $owner ) {
+				return $candidate;
+			}
+			// Free only when no document has it and no other file is there.
+			if ( 0 === $owner && ! file_exists( Folder::absolute( $candidate ) ) ) {
 				return $candidate;
 			}
 		}

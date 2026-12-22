@@ -63,4 +63,6 @@ Each document keeps two fingerprints from the last time it agreed with its file:
 
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
 -   The order of rows in a collection's manual sort, favorites and the workspace home aren't written.
--   Relations by title can't tell apart two documents with the same title in one collection.
+-   Relations are written by title. A title that matches no row, or more than one in the collection, drops that link when the file is read back.
+-   HTML only an administrator may save, like a script in a Custom HTML block, is filtered out when its file is read back. On multisite a super admin's files aren't filtered.
+-   `rebuild` refuses while a document has something its file doesn't (a conflict, a change not written, no file) unless forced, and leaves the trash alone.

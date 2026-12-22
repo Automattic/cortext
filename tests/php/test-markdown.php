@@ -44,7 +44,7 @@ HTML;
 		$markdown = $writer->convert( self::BODY );
 
 		$this->assertSame( array(), $writer->stats['fenced'] );
-		$this->assertStringContainsString( '- [x] Done', $markdown );
+		$this->assertStringContainsString( '* [x] Done', $markdown );
 		$this->assertStringContainsString( '### Notes', $markdown );
 		$this->assertSame( Blocks::normalize( self::BODY ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
@@ -77,6 +77,19 @@ HTML;
 		$markdown = $writer->convert( $content );
 
 		$this->assertSame( "Saved by the editor.\n\n- One\n", $markdown );
+		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
+	public function test_lists_in_a_row_stay_apart(): void {
+		$content = '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>A</li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list {"toDo":true} --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>B</li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>C</li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list {"ordered":true} --><ol class="wp-block-list"><!-- wp:list-item --><li>D</li><!-- /wp:list-item --></ol><!-- /wp:list -->'
+			. '<!-- wp:list {"ordered":true} --><ol class="wp-block-list"><!-- wp:list-item --><li>E</li><!-- /wp:list-item --></ol><!-- /wp:list -->';
+
+		$markdown = ( new BlocksToMarkdown() )->convert( $content );
+
+		$this->assertSame( "- A\n\n* [x] B\n\n- C\n\n1) D\n\n1. E\n", $markdown );
 		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
 
@@ -138,6 +151,16 @@ HTML;
 		$this->assertStringContainsString( "\nproperties:\n  - {\"name\":\"Year\",\"type\":\"number\"}\n  - {", $file );
 		$this->assertStringContainsString( "\ntraits: [\"Library\"]\n", $file );
 		$this->assertSame( array( $data, '' ), FrontMatter::split( $file ) );
+	}
+
+	public function test_a_broken_list_line_stays_in_the_list(): void {
+		list( $data ) = FrontMatter::split( "---\nproperties:\n  - {\"name\":\"A\",\"type\":\"text\"}\n  {\"name\":\"B\",\"type\":\"text\"}\n  - {\"name\":\"C\",\"type\":\"text\"}\n---\n" );
+
+		$this->assertCount( 3, $data['properties'] );
+		$this->assertSame( '{"name":"B","type":"text"}', $data['properties'][1] );
+
+		list( $data ) = FrontMatter::split( "---\ntraits:\n- Books\n- Notes\n---\n" );
+		$this->assertSame( array( 'Books', 'Notes' ), $data['traits'] );
 	}
 
 	public function test_files_without_front_matter_are_all_body(): void {

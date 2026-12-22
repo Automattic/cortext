@@ -2,7 +2,8 @@
 /**
  * Swaps post IDs in block attributes and settings for UUIDs and back.
  *
- * A collection view points at its collection by ID (`collectionId`) and
+ * A mention points at its document by ID (`data-crtxt-mention`), a
+ * collection view at its collection (`collectionId`) and
  * at properties by key (`field-12`) in its columns, sort, filters and
  * grouping; a collection's detail layout names properties the same way.
  * IDs change when documents are read back from their files, so files hold
@@ -18,6 +19,7 @@ namespace Cortext\Markdown;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Mention\Mention;
 use Cortext\Sync\Identity;
 
 final class References {
@@ -86,6 +88,27 @@ final class References {
 	}
 
 	/**
+	 * Markup with each mention's document ID swapped for its UUID, or back.
+	 *
+	 * @param string $content Serialized blocks.
+	 * @param bool   $out     Toward UUIDs.
+	 */
+	private static function mentions( string $content, bool $out ): string {
+		if ( ! str_contains( $content, Mention::ATTRIBUTE ) ) {
+			return $content;
+		}
+		$pattern = $out ? '/' . Mention::ATTRIBUTE . '="(\d+)"/' : '/' . Mention::ATTRIBUTE . '="([0-9a-f]{8}-[0-9a-f-]{27})"/';
+		return (string) preg_replace_callback(
+			$pattern,
+			static function ( array $found ) use ( $out ): string {
+				$swapped = $out ? (string) get_post_meta( (int) $found[1], Identity::META_KEY, true ) : (string) self::post( $found[1] );
+				return '' === $swapped || '0' === $swapped ? $found[0] : Mention::ATTRIBUTE . '="' . $swapped . '"';
+			},
+			$content
+		);
+	}
+
+	/**
 	 * The post with a UUID, or 0.
 	 *
 	 * @param string $uuid UUID.
@@ -103,6 +126,7 @@ final class References {
 	 * @param bool   $out     Toward UUIDs.
 	 */
 	private static function content( string $content, bool $out ): string {
+		$content = self::mentions( $content, $out );
 		if ( ! str_contains( $content, '<!-- wp:cortext/' ) ) {
 			return $content;
 		}

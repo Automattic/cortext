@@ -45,7 +45,7 @@ export default function FolderConflictNotice( { postId, record } ) {
 		} catch ( err ) {
 			setError(
 				err?.message ??
-					__( 'That didn’t work. Give it another go.', 'cortext' )
+					__( 'Couldn’t keep that version. Try again.', 'cortext' )
 			);
 		} finally {
 			setIsBusy( false );

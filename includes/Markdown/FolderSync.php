@@ -62,6 +62,14 @@ final class FolderSync {
 	private array $schemas = array();
 
 	/**
+	 * Documents whose file was renamed or moved outside Cortext in this run,
+	 * with where the file was.
+	 *
+	 * @var array<int,string>
+	 */
+	private array $renamed = array();
+
+	/**
 	 * What happened to each document or file, for reports.
 	 *
 	 * @var array<string,string>
@@ -152,7 +160,13 @@ final class FolderSync {
 	 * @return array<string,string> What happened to each path.
 	 */
 	private function read_files( array $paths, bool $force ): array {
-		$files = array();
+		if ( ! is_dir( Folder::root() ) ) {
+			// An unmounted or moved folder isn't a folder of deleted files.
+			$this->note( Folder::root(), 'missing' );
+			return $this->log;
+		}
+		$files   = array();
+		$missing = array();
 		foreach ( array_unique( $paths ) as $path ) {
 			$path = ltrim( str_replace( '\\', '/', (string) $path ), '/' );
 			if ( ! str_ends_with( strtolower( $path ), '.md' ) || $this->is_hidden( $path ) ) {
@@ -160,7 +174,7 @@ final class FolderSync {
 			}
 			$contents = Folder::read( $path );
 			if ( null === $contents ) {
-				$this->gone( $path );
+				$missing[] = $path;
 				continue;
 			}
 			$files[ $path ] = $contents;
@@ -172,9 +186,23 @@ final class FolderSync {
 		foreach ( $this->creation_order( $files ) as $path ) {
 			$targets[ $path ] = $this->target( $path, $files[ $path ] );
 		}
+		// A path that's gone while another file in the batch is its document
+		// was renamed or moved outside Cortext, not deleted.
+		$claimed = array_flip( array_filter( array_values( $targets ) ) );
+		foreach ( $missing as $path ) {
+			$id = $this->paths->document( $path );
+			if ( $id > 0 && isset( $claimed[ $id ] ) ) {
+				$this->note( $path, 'moved' );
+				continue;
+			}
+			$this->gone( $path );
+		}
+
+		$created = array();
 		foreach ( $targets as $path => $id ) {
 			if ( $id <= 0 ) {
 				$targets[ $path ] = $this->create( $path, $files[ $path ] );
+				$created[ $path ] = true;
 			}
 		}
 
@@ -193,7 +221,7 @@ final class FolderSync {
 				$this->note( $path, 'failed' );
 				continue;
 			}
-			if ( 'apply' === $this->check( $id, $path, $files[ $path ], $force ) ) {
+			if ( 'apply' === $this->check( $id, $path, $files[ $path ], $force || isset( $created[ $path ] ) ) ) {
 				$changed[ $path ] = $id;
 			}
 		}
@@ -245,6 +273,11 @@ final class FolderSync {
 	 * @return array<string,string> What happened, by path or document.
 	 */
 	private function catch_up(): array {
+		if ( ! is_dir( Folder::root() ) ) {
+			// An unmounted or moved folder isn't a folder of deleted files.
+			$this->note( Folder::root(), 'missing' );
+			return $this->log;
+		}
 		$files = Folder::files();
 		$this->ingest( $files );
 
@@ -259,6 +292,11 @@ final class FolderSync {
 				$this->write( $id );
 			}
 		}
+		// Documents changed while the folder wasn't there.
+		foreach ( Folder::pending() as $id ) {
+			$this->write( $id );
+		}
+		delete_option( Folder::PENDING_OPTION );
 		Folder::flush();
 		return $this->log;
 	}
@@ -275,6 +313,9 @@ final class FolderSync {
 	 * @return array<string,string> What happened, by path.
 	 */
 	public function start( bool $fresh ): array {
+		// The folder was off when this request began, so its changes weren't
+		// being queued yet.
+		( new Folder() )->watch();
 		if ( $fresh ) {
 			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT ) as $key ) {
 				delete_post_meta_by_key( $key );
@@ -327,18 +368,28 @@ final class FolderSync {
 	 * Throws away the documents the folder holds, those its owner can read,
 	 * with their collections' properties, and reads them all back from the
 	 * files. The proof that the files hold everything. Other people's
-	 * documents stay.
+	 * documents stay, and so does the trash, whose files aren't read back.
+	 *
+	 * Refuses when the folder isn't there, and unless forced, when a
+	 * document holds something its file doesn't: a conflict, a change not
+	 * written yet, or no file at all.
+	 *
+	 * @param bool $force Rebuild even over what the files don't hold.
 	 *
 	 * @return array<string,string> What happened, by path.
 	 */
-	public function rebuild(): array {
+	public function rebuild( bool $force = false ): array|WP_Error {
+		$unsafe = $this->as_owner( fn(): ?WP_Error => $this->rebuild_blocker( $force ) );
+		if ( null !== $unsafe ) {
+			return $unsafe;
+		}
 		$this->as_owner(
 			fn() => Folder::paused(
 				function (): void {
 					$owner = Folder::owner();
 					$ids   = array_values(
 						array_filter(
-							$this->documents( array( 'any', 'trash' ) ),
+							$this->documents(),
 							static fn( int $id ): bool => $owner <= 0 || user_can( $owner, 'read_post', $id )
 						)
 					);
@@ -366,6 +417,47 @@ final class FolderSync {
 			)
 		);
 		return $this->ingest( Folder::files() );
+	}
+
+	/**
+	 * Why rebuilding now would lose something, or null when it wouldn't.
+	 *
+	 * @param bool $force Ignore what the files don't hold.
+	 */
+	private function rebuild_blocker( bool $force ): ?WP_Error {
+		if ( ! is_dir( Folder::root() ) ) {
+			return new WP_Error( 'cortext_folder_missing', __( 'The folder isn\'t there, so there\'s nothing to rebuild from.', 'cortext' ) );
+		}
+		if ( $force ) {
+			return null;
+		}
+		$owner = Folder::owner();
+		foreach ( $this->documents() as $id ) {
+			if ( $owner > 0 && ! user_can( $owner, 'read_post', $id ) ) {
+				continue;
+			}
+			$path = $this->paths->stored( $id );
+			if ( '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $this->edited_inside( get_post( $id ), $path ) || '' === (string) get_post_meta( $id, self::DB_HASH, true ) ) {
+				return new WP_Error(
+					'cortext_folder_behind',
+					/* translators: %s: document title. */
+					sprintf( __( '"%s" has changes its file doesn\'t. Sync or resolve it first, or force the rebuild.', 'cortext' ), Names::title( $id ) )
+				);
+			}
+		}
+		// The trash stays, but its rows would lose the collections and
+		// properties a rebuild makes again.
+		$collections = array_filter( $this->documents(), array( Document::class, 'is_collection' ) );
+		foreach ( $this->documents( array( 'trash' ) ) as $id ) {
+			if ( array() !== array_intersect( ( new Documents() )->membership_ids( $id ), $collections ) ) {
+				return new WP_Error(
+					'cortext_folder_trash',
+					/* translators: %s: document title. */
+					sprintf( __( '"%s" is in the trash and belongs to a collection the rebuild makes again. Empty the trash or force the rebuild.', 'cortext' ), Names::title( $id ) )
+				);
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -559,11 +651,12 @@ final class FolderSync {
 		Folder::move( $from, $to );
 		$old_dir = FolderPaths::stem( $from );
 		$new_dir = FolderPaths::stem( $to );
-		if ( is_dir( Folder::absolute( $old_dir ) ) ) {
-			Folder::move( $old_dir, $new_dir );
+		$moved   = $this->documents_under( $old_dir );
+		// When the folder of what it holds can't move, as when another folder
+		// is in the way, each of those files moves on its own next time.
+		if ( ! is_dir( Folder::absolute( $old_dir ) ) || Folder::move( $old_dir, $new_dir ) ) {
+			$this->paths->move_folder( $old_dir, $new_dir );
 		}
-		$moved = $this->documents_under( $old_dir );
-		$this->paths->move_folder( $old_dir, $new_dir );
 
 		// Links are relative, so files that link to these, and the moved
 		// files' own links, need writing again.
@@ -741,33 +834,54 @@ final class FolderSync {
 	 * @param int    $id       Document ID.
 	 * @param string $path     Path in the folder.
 	 * @param string $contents File contents.
-	 * @param bool   $force    Apply over changes made in Cortext.
+	 * @param bool   $force    Apply over changes made in Cortext, as for a
+	 *                         file that just made its document.
 	 * @return string `apply`, `unchanged` or `conflict`.
 	 */
 	private function check( int $id, string $path, string $contents, bool $force ): string {
-		$post = get_post( $id );
-		if ( 'trash' === $post->post_status ) {
-			// Edited after it was trashed in Cortext: bring it back.
-			Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'status' => 'private' ) );
-			return 'apply';
+		$stored = $this->paths->stored( $id );
+		$moved  = $stored !== $path;
+		if ( $moved && '' !== $stored ) {
+			$this->renamed[ $id ] = $stored;
 		}
 
-		$stored = $this->paths->stored( $id );
-		if ( $stored !== $path ) {
-			// Renamed or moved outside Cortext.
+		if ( 'trash' === get_post_status( $id ) ) {
+			// Edited after it was trashed in Cortext: bring it back, with
+			// what was trashed along with it, at this file.
+			$restored = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/restore' );
+			if ( is_wp_error( $restored ) ) {
+				return $this->note( $path, 'failed: ' . $restored->get_error_message() );
+			}
 			$this->paths->store( $id, $path );
 			return 'apply';
 		}
 
-		if ( sha1( $contents ) === (string) get_post_meta( $id, self::FILE_HASH, true ) && ! $force ) {
-			return '' === (string) get_post_meta( $id, self::CONFLICT, true ) ? $this->note( $path, 'unchanged' ) : $this->note( $path, 'conflict' );
+		if ( ! $force && '' !== (string) get_post_meta( $id, self::CONFLICT, true ) ) {
+			// Waits for someone to pick a side.
+			return $this->conflict( $id, $path, $contents );
 		}
-		if ( ! $force && $this->edited_inside( $post, $path ) && $this->markdown( $post, $path ) !== $contents ) {
-			$this->conflict( $id, $path, $contents );
-			return 'conflict';
+		if ( ! $force && ! $moved && sha1( $contents ) === (string) get_post_meta( $id, self::FILE_HASH, true ) ) {
+			return $this->note( $path, 'unchanged' );
+		}
+		if ( ! $force ) {
+			// Changed in Cortext too, or never agreed with this file, like one
+			// already in a folder just chosen: there's no telling which wins.
+			// Cortext's side is judged where the file was, since links in the
+			// Markdown are relative to it.
+			$agreed = '' !== (string) get_post_meta( $id, self::DB_HASH, true );
+			$post   = get_post( $id );
+			$before = '' === $stored ? $path : $stored;
+			if ( ( ! $agreed || $this->edited_inside( $post, $before ) ) && $this->markdown( $post, $path ) !== $contents ) {
+				return $this->conflict( $id, $path, $contents );
+			}
+		}
+		if ( $moved ) {
+			$this->paths->store( $id, $path );
 		}
 		return 'apply';
 	}
+
+
 
 	/**
 	 * Applies one pass of a collection file's properties: `create` makes
@@ -782,10 +896,14 @@ final class FolderSync {
 	 */
 	private function apply_schema( int $id, string $path, string $contents, string $pass ): void {
 		list( $data ) = FrontMatter::split( $contents );
-		$records      = array_values( array_filter( (array) ( $data[ Schema::KEY ] ?? array() ), 'is_array' ) );
+		$lines        = (array) ( $data[ Schema::KEY ] ?? array() );
+		$records      = array_values( array_filter( $lines, static fn( $record ): bool => is_array( $record ) && isset( $record['name'], $record['type'] ) ) );
 		if ( array() === $records ) {
 			return;
 		}
+		// A line that doesn't read as a property, like one with a typo, says
+		// nothing about which properties to keep.
+		$complete = count( $records ) === count( $lines );
 
 		$schema = new Schema();
 		$post   = get_post( $id );
@@ -825,8 +943,12 @@ final class FolderSync {
 
 		// Properties the file no longer lists.
 		$kept = array_values( array_filter( array_column( $resolved, 'id' ) ) );
+		if ( ! $complete ) {
+			// Noted apart, so the rest of the file still applies.
+			$this->note( $path . '#properties', 'skipped: a property line couldn\'t be read, so no property was deleted' );
+		}
 		foreach ( Document::collection_field_ids( $id ) as $field_id ) {
-			if ( ! in_array( $field_id, $kept, true ) ) {
+			if ( $complete && ! in_array( $field_id, $kept, true ) ) {
 				Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_fields/' . $field_id, array( 'force' => true ) );
 			}
 		}
@@ -929,7 +1051,7 @@ final class FolderSync {
 	 * @param string $contents File contents.
 	 */
 	private function apply( int $id, string $path, string $contents ): void {
-		$reader = new DocumentMarkdown( new Links( $this->paths, $path ) );
+		$reader = new DocumentMarkdown( new Links( $this->paths, $path, $this->renamed[ $id ] ?? '' ) );
 		$parsed = $reader->from_markdown( $contents );
 
 		$now    = ( new Documents() )->membership_ids( $id );
@@ -950,7 +1072,7 @@ final class FolderSync {
 
 		$post  = get_post( $id );
 		$title = $parsed['title'] ?? self::title_from_path( $path );
-		if ( $this->paths->stored( $id ) === $path && basename( $path ) !== basename( $this->paths->path( $post ) ) && $title === $post->post_title ) {
+		if ( isset( $this->renamed[ $id ] ) && basename( $path ) !== basename( $this->paths->path( $post ) ) && $title === $post->post_title ) {
 			// Renamed outside Cortext without touching the title: the file
 			// name is the new title.
 			$title = self::title_from_path( $path );

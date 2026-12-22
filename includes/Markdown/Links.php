@@ -37,8 +37,10 @@ final class Links {
 	 *
 	 * @param FolderPaths $paths Paths of the folder's documents.
 	 * @param string      $from  Path of the file the links are in.
+	 * @param string      $was   Where that file was before it moved outside
+	 *                           Cortext: its links still point from there.
 	 */
-	public function __construct( private FolderPaths $paths, private string $from ) {}
+	public function __construct( private FolderPaths $paths, private string $from, private string $was = '' ) {}
 
 	/**
 	 * The link to a document's file from this file, or null when it has no
@@ -63,8 +65,15 @@ final class Links {
 		if ( ! self::is_relative( $href ) ) {
 			return 0;
 		}
-		$path = self::resolve( dirname( $this->from ), rawurldecode( (string) strtok( $href, '#?' ) ) );
-		return null === $path || ! str_ends_with( $path, '.md' ) ? 0 : $this->paths->document( $path );
+		$target = rawurldecode( (string) strtok( $href, '#?' ) );
+		foreach ( array_filter( array( $this->from, $this->was ) ) as $from ) {
+			$path = self::resolve( dirname( $from ), $target );
+			$id   = null === $path || ! str_ends_with( $path, '.md' ) ? 0 : $this->paths->document( $path );
+			if ( $id > 0 ) {
+				return $id;
+			}
+		}
+		return 0;
 	}
 
 	/**

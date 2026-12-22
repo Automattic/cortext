@@ -210,8 +210,10 @@ final class FolderController {
 		if ( ! Folder::enabled() ) {
 			return self::not_enabled();
 		}
+		// Anyone who can edit the document may resolve it; the folder's
+		// whereabouts and other conflicts aren't theirs to see.
 		$status = ( new FolderSync() )->resolve( (int) $request['id'], (string) $request['keep'] );
-		return new WP_REST_Response( array( 'status' => $status ) + $this->state(), 200 );
+		return new WP_REST_Response( array( 'status' => $status ), 200 );
 	}
 
 	/**

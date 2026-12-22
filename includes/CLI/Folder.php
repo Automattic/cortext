@@ -34,6 +34,9 @@ final class Folder extends WP_CLI_Command {
 	public function use( array $args ): void {
 		$this->require_available();
 		$path = untrailingslashit( (string) $args[0] );
+		if ( ! path_is_absolute( $path ) ) {
+			WP_CLI::error( 'Give the folder as an absolute path.' );
+		}
 		if ( ! wp_mkdir_p( $path ) ) {
 			WP_CLI::error( sprintf( 'Couldn\'t make the folder %s.', $path ) );
 		}
@@ -78,13 +81,17 @@ final class Folder extends WP_CLI_Command {
 	}
 
 	/**
-	 * Deletes every document and property and reads them all back from the
-	 * files.
+	 * Deletes the documents in the folder, with their collections'
+	 * properties, and reads them all back from the files.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [--yes]
 	 * : Don't ask first.
+	 *
+	 * [--force]
+	 * : Rebuild even when a document holds something its file doesn't, like
+	 * a conflict. That gets lost.
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Flags.
@@ -92,8 +99,12 @@ final class Folder extends WP_CLI_Command {
 	public function rebuild( array $args, array $assoc_args ): void {
 		unset( $args );
 		$this->require_enabled();
-		WP_CLI::confirm( 'Delete every document and property, then read them back from the folder?', $assoc_args );
-		$this->report( ( new FolderSync() )->rebuild() );
+		WP_CLI::confirm( 'Delete every document and property in the folder, then read them back from it?', $assoc_args );
+		$log = ( new FolderSync() )->rebuild( (bool) ( $assoc_args['force'] ?? false ) );
+		if ( is_wp_error( $log ) ) {
+			WP_CLI::error( $log->get_error_message() );
+		}
+		$this->report( $log );
 	}
 
 	/**

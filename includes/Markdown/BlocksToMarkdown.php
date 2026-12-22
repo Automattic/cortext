@@ -40,6 +40,22 @@ final class BlocksToMarkdown {
 	private MarkdownToBlocks $reader;
 
 	/**
+	 * Whether the top-level list being written uses the other markers.
+	 *
+	 * @var bool
+	 */
+	private bool $alternate = false;
+
+	/**
+	 * Markers of the last top-level block when it was a list written as
+	 * Markdown: true for the other ones, false for the usual, null when it
+	 * wasn't a list.
+	 *
+	 * @var bool|null
+	 */
+	private ?bool $previous_list = null;
+
+	/**
 	 * How many top-level blocks the last conversion wrote as Markdown and
 	 * how many went to `block` fences, by block name.
 	 *
@@ -71,7 +87,8 @@ final class BlocksToMarkdown {
 			'fenced'   => array(),
 		);
 
-		$parts = array();
+		$parts               = array();
+		$this->previous_list = null;
 		foreach ( Blocks::parse( $content ) as $block ) {
 			// Blocks::parse() gives canonical blocks, which is what the
 			// Markdown has to come back as.
@@ -86,12 +103,19 @@ final class BlocksToMarkdown {
 	 * @param array<string,mixed> $block Parsed block.
 	 */
 	private function top_level( array $block ): string {
-		$name     = $block['blockName'] ?? 'freeform';
-		$markdown = $this->block( $block );
+		$name = $block['blockName'] ?? 'freeform';
+		// Two lists in a row with the same markers read back as one list, so
+		// a list after a list switches markers (`*` for `-`, `1)` for `1.`).
+		$alternate       = 'core/list' === $name && false === $this->previous_list;
+		$this->alternate = $alternate;
+		$markdown        = $this->block( $block );
+		$this->alternate = false;
 		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
 			$this->stats['markdown'][ $name ] = ( $this->stats['markdown'][ $name ] ?? 0 ) + 1;
+			$this->previous_list              = 'core/list' === $name ? $alternate : null;
 			return $markdown;
 		}
+		$this->previous_list = null;
 
 		$this->stats['fenced'][ $name ] = ( $this->stats['fenced'][ $name ] ?? 0 ) + 1;
 		return $this->fence( References::out( serialize_block( $block ) ), MarkdownToBlocks::BLOCK_FENCE );
@@ -180,10 +204,13 @@ final class BlocksToMarkdown {
 	 * @param array<string,mixed> $block `core/list` block.
 	 */
 	private function list( array $block ): ?string {
-		$attrs   = $block['attrs'] ?? array();
-		$ordered = ! empty( $attrs['ordered'] );
-		$to_do   = ! empty( $attrs['toDo'] );
-		$start   = (int) ( $attrs['start'] ?? 1 );
+		// Only the top-level list switches markers; nested ones keep theirs.
+		$alternate       = $this->alternate;
+		$this->alternate = false;
+		$attrs           = $block['attrs'] ?? array();
+		$ordered         = ! empty( $attrs['ordered'] );
+		$to_do           = ! empty( $attrs['toDo'] );
+		$start           = (int) ( $attrs['start'] ?? 1 );
 		if ( array() !== array_diff_key( $attrs, array_flip( array( 'ordered', 'toDo', 'start' ) ) ) ) {
 			return null;
 		}
@@ -201,7 +228,7 @@ final class BlocksToMarkdown {
 				return null;
 			}
 
-			$marker = $ordered ? ( $number++ ) . '.' : '-';
+			$marker = $ordered ? ( $number++ ) . ( $alternate ? ')' : '.' ) : ( $alternate ? '*' : '-' );
 			if ( $to_do ) {
 				$marker .= ! empty( $item['attrs']['checked'] ) ? ' [x]' : ' [ ]';
 			}

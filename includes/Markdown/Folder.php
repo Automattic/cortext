@@ -43,6 +43,9 @@ final class Folder {
 	 */
 	public const OWNER_OPTION = 'cortext_markdown_folder_user';
 
+	/** Option holding documents changed while the folder wasn't there. */
+	public const PENDING_OPTION = 'cortext_markdown_folder_pending';
+
 	/** Where trashed documents' files go, inside the folder. */
 	public const TRASH = '.trash';
 
@@ -130,6 +133,15 @@ final class Folder {
 	public static function choose( string $path, int $user_id ): void {
 		update_option( self::OPTION, untrailingslashit( $path ), false );
 		update_option( self::OWNER_OPTION, $user_id, false );
+	}
+
+	/**
+	 * Documents changed while the folder wasn't there, to write once it is.
+	 *
+	 * @return int[]
+	 */
+	public static function pending(): array {
+		return array_map( 'intval', (array) get_option( self::PENDING_OPTION, array() ) );
 	}
 
 	/** Who the folder belongs to, or 0. */
@@ -241,7 +253,14 @@ final class Folder {
 		}
 		$ids         = array_keys( self::$queue );
 		self::$queue = array();
-		$sync        = new FolderSync();
+		if ( ! is_dir( self::root() ) ) {
+			// Moved or unmounted: never make the folder again from here, or the
+			// next sync would read every other file as deleted. Remember what
+			// changed for when it's back.
+			update_option( self::PENDING_OPTION, array_values( array_unique( array_merge( self::pending(), $ids ) ) ), false );
+			return;
+		}
+		$sync = new FolderSync();
 		foreach ( $ids as $id ) {
 			$sync->write( $id );
 		}
@@ -342,6 +361,9 @@ final class Folder {
 	 * @param string $contents Contents.
 	 */
 	public static function write( string $path, string $contents ): bool {
+		if ( ! is_dir( self::root() ) ) {
+			return false;
+		}
 		$file = self::absolute( $path );
 		if ( ! wp_mkdir_p( dirname( $file ) ) ) {
 			return false;
@@ -363,6 +385,9 @@ final class Folder {
 	 */
 	public static function move( string $from, string $to ): bool {
 		$source = self::absolute( $from );
+		if ( ! is_dir( self::root() ) ) {
+			return false;
+		}
 		if ( ! file_exists( $source ) ) {
 			return false;
 		}

@@ -1,6 +1,6 @@
 import apiFetch from '@wordpress/api-fetch';
 import { useDispatch } from '@wordpress/data';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useRef } from '@wordpress/element';
 import { store as coreStore } from '@wordpress/core-data';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
@@ -48,6 +48,8 @@ export async function reloadDocument( id, { clear, receive } ) {
 export default function useFolderChanges() {
 	const { clearEntityRecordEdits, receiveEntityRecords } =
 		useDispatch( coreStore );
+	// Every event lists all conflicts; only new ones need loading again.
+	const knownConflicts = useRef( new Set() );
 
 	useEffect( () => {
 		if ( typeof window === 'undefined' ) {
@@ -57,14 +59,30 @@ export default function useFolderChanges() {
 			const ids = ( event?.detail?.documents ?? [] )
 				.map( Number )
 				.filter( ( id ) => Number.isFinite( id ) && id > 0 );
-			await Promise.all(
-				ids.map( ( id ) =>
+			// Documents now in conflict load again too, so the banner shows,
+			// but keep their edits: nothing was decided yet.
+			const current = ( event?.detail?.conflicts ?? [] )
+				.map( ( conflict ) => Number( conflict?.id ) )
+				.filter( ( id ) => id > 0 );
+			const conflicted = current.filter(
+				( id ) =>
+					! ids.includes( id ) && ! knownConflicts.current.has( id )
+			);
+			knownConflicts.current = new Set( current );
+			await Promise.all( [
+				...ids.map( ( id ) =>
 					reloadDocument( id, {
 						clear: clearEntityRecordEdits,
 						receive: receiveEntityRecords,
 					} )
-				)
-			);
+				),
+				...conflicted.map( ( id ) =>
+					reloadDocument( id, {
+						clear: () => {},
+						receive: receiveEntityRecords,
+					} )
+				),
+			] );
 			notifySidebarTreeChanged();
 			notifyCollectionRowsChanged();
 			notifyDocumentTrashChanged();

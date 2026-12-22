@@ -71,9 +71,16 @@ final class FrontMatter {
 				continue;
 			}
 			// An item of the list the last key opened.
-			if ( null !== $list && preg_match( '/^\s+-\s+(.*)$/', $line, $item ) ) {
+			if ( null !== $list && preg_match( '/^\s*-\s+(.*)$/', $line, $item ) ) {
 				$data[ $list ]   = (array) $data[ $list ];
 				$data[ $list ][] = self::read_value( trim( $item[1] ) );
+				continue;
+			}
+			// A line that looks meant for the list but isn't an item stays in
+			// it as text, so a typo doesn't end the list unnoticed.
+			if ( null !== $list && preg_match( '/^(\s+|-)/', $line ) ) {
+				$data[ $list ]   = (array) $data[ $list ];
+				$data[ $list ][] = trim( $line );
 				continue;
 			}
 			$entry = self::entry( $line );
