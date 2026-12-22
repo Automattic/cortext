@@ -326,10 +326,43 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	z-index: 2;
 }
 
-// A related document readers can't open draws no arrow: the arrow says it
-// opens. The editor's chips keep theirs.
+// A related document readers can't open shows only its title. The editor's
+// chips keep the page icon.
 .cortext-public-page span.cortext-property__relation::before {
 	content: none;
+}
+
+// The document icon's sizes at the head of a page, scaled down for a chip.
+.cortext-property__relation .cortext-relation-icon {
+	margin-inline-end: 6px;
+	vertical-align: text-bottom;
+
+	.cortext-document-icon {
+		--cortext-document-icon-glyph-size: 22px;
+
+		width: 16px;
+		height: 16px;
+		font-size: 14px;
+	}
+}
+
+// Inline, so a long title wraps or gets cut as it does without an icon.
+.cortext-public-row-icon {
+	display: inline-flex;
+	flex: 0 0 auto;
+	margin-inline-end: 6px;
+	vertical-align: text-bottom;
+
+	// A table's cell is a flex box, so it centers on the title's first line.
+	.dataviews-view-table__cell-content-wrapper > & {
+		align-items: center;
+		height: 1lh;
+	}
+
+	// As in the app, a list row's cover takes the icon's place.
+	.dataviews-view-list__media-wrapper:has(img) + .dataviews-view-list__field-wrapper & {
+		display: none;
+	}
 }
 
 // A row readers can open, in the text's color until pointed at. Pointed
@@ -625,6 +658,11 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	.cortext-document-properties__value :is(.cortext-chip, .cortext-property__relation) {
 
 		@include chip.shape;
+	}
+
+	// The chip's own gap spaces it here.
+	.cortext-property__relation .cortext-relation-icon {
+		margin-inline-end: 0;
 	}
 }
 

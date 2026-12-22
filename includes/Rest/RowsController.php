@@ -37,6 +37,7 @@ use Cortext\Mention\People;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\Field;
 use Cortext\Relations;
@@ -585,6 +586,9 @@ final class RowsController {
 		if ( count( $related_ids ) > 0 ) {
 			_prime_post_caches( $related_ids, false, true );
 		}
+
+		// Uploaded icons, for the rows and the documents their chips name.
+		DocumentIdentity::prime_icon_images( array_merge( wp_list_pluck( $posts, 'ID' ), $related_ids ) );
 
 		// The view context serves stored formula values, so reads don't write.
 		if ( $is_edit ) {
@@ -1556,6 +1560,7 @@ final class RowsController {
 		$raw_ids = Relations::relation_values( $row_id, $field_id );
 		if ( count( $raw_ids ) > 0 ) {
 			_prime_post_caches( $raw_ids, false, true );
+			DocumentIdentity::prime_icon_images( $raw_ids );
 		}
 
 		$refs = array();
@@ -1564,7 +1569,8 @@ final class RowsController {
 			if ( ! $target instanceof WP_Post ) {
 				continue;
 			}
-			$refs[] = array(
+			$link = $this->public_link( $target );
+			$ref  = array(
 				'id'              => $target_id,
 				'slug'            => (string) $target->post_name,
 				'title'           => array(
@@ -1574,8 +1580,15 @@ final class RowsController {
 				'collectionId'    => $target_collection_id,
 				'collectionColor' => $target_color,
 				'status'          => $target->post_status,
-				'link'            => $this->public_link( $target ),
+				'link'            => $link,
 			);
+			// A public read carries icons only for documents readers can open.
+			$shows_icon = '' !== $link || ! ( $ctx->public_view ?? false );
+			$icon       = $shows_icon ? (string) get_post_meta( $target_id, DocumentIdentity::META_KEY, true ) : '';
+			if ( '' !== $icon ) {
+				$ref['icon'] = $icon;
+			}
+			$refs[] = $ref + self::icon_address( $icon );
 		}
 
 		return $refs;
@@ -2331,9 +2344,10 @@ final class RowsController {
 			}
 		}
 
+		$icon = (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
 		// Include the document icon so the row renders with its glyph in
 		// the table (and anywhere else the title gets a leading icon).
-		$meta['cortext_document_icon'] = (string) get_post_meta( $post->ID, 'cortext_document_icon', true );
+		$meta[ DocumentIdentity::META_KEY ] = $icon;
 
 		$created_by_id  = (int) $post->post_author;
 		$modified_by_id = DocumentLastEditor::user_id( $post );
@@ -2360,7 +2374,7 @@ final class RowsController {
 			'featured_media'   => $cover_id,
 			'cover'            => $this->cover_data_for_post( $post ),
 			'meta'             => $meta,
-		);
+		) + self::icon_address( $icon );
 		if ( null === $public_keys ) {
 			return $row;
 		}
@@ -2383,6 +2397,18 @@ final class RowsController {
 			$hidden['featured_media'] = true;
 		}
 		return array_diff_key( $row, $hidden );
+	}
+
+	/**
+	 * The address of an uploaded icon, which published pages can't look up,
+	 * or nothing for the other kinds.
+	 *
+	 * @param string $icon Stored icon, as JSON.
+	 * @return array{icon_url?:string}
+	 */
+	private static function icon_address( string $icon ): array {
+		$url = DocumentIdentity::icon_image_url( $icon );
+		return '' === $url ? array() : array( 'icon_url' => $url );
 	}
 
 	/**

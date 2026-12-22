@@ -2556,6 +2556,33 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_rows_and_relation_refs_carry_icons_and_the_address_of_uploaded_ones(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_relation_rollup_fixture( 'relicons' );
+		$image   = (int) wp_insert_attachment(
+			array(
+				'post_mime_type' => 'image/png',
+				'post_title'     => 'Logo',
+			),
+			'2026/12/logo.png'
+		);
+		$emoji   = '{"type":"emoji","value":"📘"}';
+		$upload  = '{"type":"image","id":' . $image . '}';
+		update_post_meta( $fixture['active_target_id'], 'cortext_document_icon', wp_slash( $emoji ) );
+		update_post_meta( $fixture['archived_target_id'], 'cortext_document_icon', wp_slash( $upload ) );
+		update_post_meta( $fixture['source_row_id'], 'cortext_document_icon', wp_slash( $upload ) );
+
+		$refs = array_column( $this->relation_refs_for_source_row( $fixture ), null, 'id' );
+
+		$this->assertSame( $emoji, $refs[ $fixture['active_target_id'] ]['icon'] );
+		$this->assertArrayNotHasKey( 'icon_url', $refs[ $fixture['active_target_id'] ] );
+		$this->assertStringEndsWith( '2026/12/logo.png', $refs[ $fixture['archived_target_id'] ]['icon_url'] );
+		$this->assertArrayNotHasKey( 'icon', $refs[ $fixture['trashed_target_id'] ] );
+
+		$rows = array_column( $this->query_rows( array( 'trait' => $fixture['source_collection_id'] ) )->get_data()['rows'], null, 'id' );
+		$this->assertStringEndsWith( '2026/12/logo.png', $rows[ $fixture['source_row_id'] ]['icon_url'] );
+	}
+
 	public function test_archiving_a_relation_target_keeps_rollup_values(): void {
 		( new ArchiveCascade() )->register_status();
 		wp_set_current_user( $this->create_user( 'editor' ) );
@@ -2779,6 +2806,65 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		wp_set_current_user( $editor_id );
 		$this->assertCount( 3, $this->relation_refs_for_source_row( $fixture ) );
 		$this->assertSame( array( 3, 60.0 ), $this->rollup_values_for_source_row( $fixture ) );
+	}
+
+	/**
+	 * Visitors get the icon of a related document only when they can open it.
+	 *
+	 * @dataProvider unopenable_statuses
+	 *
+	 * @param string $status Status of the related document.
+	 */
+	public function test_public_reads_leave_out_icons_of_related_documents_visitors_cannot_open( string $status ): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture = $this->create_relation_rollup_fixture( 'relhidicon' );
+		$source  = $fixture['source_collection_id'];
+		$related = $fixture['active_target_id'];
+		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		foreach ( array( $source, $target ) as $collection_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $collection_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		$image = (int) wp_insert_attachment(
+			array(
+				'post_mime_type' => 'image/png',
+				'post_title'     => 'Logo',
+			),
+			'2026/12/related-logo.png'
+		);
+		update_post_meta( $related, 'cortext_document_icon', wp_slash( '{"type":"image","id":' . $image . '}' ) );
+		$set_status = static fn( string $new_status ) => wp_update_post(
+			array(
+				'ID'            => $related,
+				'post_status'   => $new_status,
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + ( 'future' === $new_status ? WEEK_IN_SECONDS : -WEEK_IN_SECONDS ) ),
+				'edit_date'     => true,
+			)
+		);
+		$set_status( $status );
+		$this->assertSame( $status, get_post_status( $related ) );
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array( "field-{$fixture['relation_field_id']}" ) ) );
+		$public  = fn(): string => (string) wp_json_encode( $this->query_public_rows( $source, $page_id )->get_data()['rows'], JSON_UNESCAPED_SLASHES );
+
+		$rows = $public();
+		$this->assertStringNotContainsString( 'related-logo.png', $rows );
+		$this->assertStringNotContainsString( 'cortext_document_icon":"{', $rows );
+		$this->assertStringNotContainsString( '"icon"', $rows );
+
+		wp_set_current_user( $editor_id );
+		$this->assertArrayHasKey( 'icon_url', array_column( $this->relation_refs_for_source_row( $fixture ), null, 'id' )[ $related ] );
+
+		$set_status( 'publish' );
+		$this->assertStringContainsString( 'related-logo.png', $public() );
+	}
+
+	public static function unopenable_statuses(): array {
+		return self::unpublished_statuses() + array( 'private' => array( 'private' ) );
 	}
 
 	public static function unpublished_statuses(): array {
