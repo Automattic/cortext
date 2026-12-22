@@ -11,7 +11,8 @@
 //
 // This listens in the capture phase, ahead of core's handlers, and holds the
 // paste while the server converts it. If that fails, or Notion left blocks
-// out of the copy, what Notion put on the clipboard is pasted instead.
+// out of the copy that its HTML doesn't link to, the HTML is pasted instead
+// (see `./notionPasteFallback`).
 import apiFetch from '@wordpress/api-fetch';
 import { isUnmodifiedDefaultBlock, pasteHandler } from '@wordpress/blocks';
 import { store as blockEditorStore } from '@wordpress/block-editor';
@@ -26,6 +27,12 @@ import {
 	getNotionBlocks,
 	getPastePlace,
 } from './notionClipboard';
+import {
+	convertNotionHtml,
+	isBlank,
+	isEmptyNotionCopy,
+	linkOmittedBlocks,
+} from './notionPasteFallback';
 import useNotionFiles from './useNotionFiles';
 
 const PENDING_NOTICE_ID = 'cortext-notion-paste';
@@ -95,6 +102,22 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 			insertBlocks( toBlocks( content ), index, rootClientId );
 		}
 
+		function warn( message ) {
+			createWarningNotice( message, {
+				id: PENDING_NOTICE_ID,
+				type: 'snackbar',
+			} );
+		}
+
+		function warnNothingCopied() {
+			warn(
+				__(
+					'Notion left this out of the copy, so there was nothing to paste. Import the page to get its databases.',
+					'cortext'
+				)
+			);
+		}
+
 		function onPaste( event ) {
 			const { target, clipboardData } = event;
 			const blocks = getNotionBlocks( clipboardData );
@@ -106,6 +129,10 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 						.select( blockEditorStore )
 						.hasSelectedBlock(),
 				} );
+			if ( ! blocks && isEmptyNotionCopy( clipboardData ) ) {
+				warnNothingCopied();
+				return;
+			}
 			if ( ! place || ( place !== 'cursor' && ! getBodyStart ) ) {
 				return;
 			}
@@ -121,41 +148,57 @@ export default function NotionPaste( { postId, getBodyStart = null } ) {
 				type: 'snackbar',
 				explicitDismiss: true,
 			} );
-			apiFetch( {
-				path: '/cortext/v1/notion/paste',
-				method: 'POST',
-				data: { blocks, document_id: postId },
-			} )
-				.catch( () => ( {} ) )
-				.then( ( { markup } ) => {
-					removeNotice( PENDING_NOTICE_ID );
-					if ( isGone ) {
-						createWarningNotice(
-							__(
-								"The paste from Notion didn't finish. Paste it again.",
-								'cortext'
-							),
-							{ id: PENDING_NOTICE_ID, type: 'snackbar' }
-						);
-						return;
-					}
-					// Blocks with no Cortext counterpart and no text, like a
-					// database on its own, convert to nothing; Notion's HTML
-					// at least has their titles. The plain text stays for
-					// blocks that paste only text, like code; when it's a
-					// lone link, as for an embed or a bookmark, it's left
-					// out so the "Paste as" menu doesn't take the blocks for
-					// a pasted link.
-					const text = getPastedLink( original.text )
-						? ''
-						: original.text;
-					const content = markup ? { html: markup, text } : original;
-					if ( place === 'cursor' ) {
-						pasteAtCursor( target, content );
-					} else {
-						pasteInBody( place, content );
-					}
-				} );
+			const { records, links, missing } = linkOmittedBlocks(
+				blocks,
+				original.html
+			);
+			const conversion = missing
+				? Promise.resolve( {} )
+				: apiFetch( {
+						path: '/cortext/v1/notion/paste',
+						method: 'POST',
+						data: { blocks: records, document_id: postId },
+				  } ).catch( () => ( {} ) );
+			conversion.then( ( { markup = '' } ) => {
+				removeNotice( PENDING_NOTICE_ID );
+				if ( isGone ) {
+					warn(
+						__(
+							"The paste from Notion didn't finish. Paste it again.",
+							'cortext'
+						)
+					);
+					return;
+				}
+				const html = isBlank( markup )
+					? convertNotionHtml( original.html )
+					: markup;
+				if ( isBlank( html ) ) {
+					warnNothingCopied();
+					return;
+				}
+				// The plain text stays for blocks that paste only text, like
+				// code; when it's a lone link, as for an embed or a bookmark,
+				// it's left out so the "Paste as" menu doesn't take the
+				// blocks for a pasted link.
+				const content = {
+					html,
+					text: getPastedLink( original.text ) ? '' : original.text,
+				};
+				if ( place === 'cursor' ) {
+					pasteAtCursor( target, content );
+				} else {
+					pasteInBody( place, content );
+				}
+				if ( links || missing ) {
+					warn(
+						__(
+							'Notion leaves databases and some columns out of a copy. They were pasted as links or plain text; import the page to get them whole.',
+							'cortext'
+						)
+					);
+				}
+			} );
 		}
 
 		// With nothing focused in the canvas, the paste happens in the page

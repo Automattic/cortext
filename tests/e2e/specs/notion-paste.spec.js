@@ -9,6 +9,7 @@
  */
 
 const path = require( 'path' );
+const COPY_WITH_DATABASES = require( '../../fixtures/notion-copy-with-databases.json' );
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 function record( id, type, properties = {}, format = {}, content = [] ) {
@@ -248,6 +249,76 @@ test.describe( 'pasting from Notion', () => {
 					{ name: 'core/heading', inner: [] },
 					{ name: 'core/paragraph', inner: [] },
 				] );
+		} finally {
+			await deleteDocument( requestUtils, doc );
+		}
+	} );
+
+	test( 'pastes the databases Notion leaves out as links', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const { blocks: records, html, text } = COPY_WITH_DATABASES;
+		let doc;
+		try {
+			doc = await pasteIntoNewDocument(
+				{ admin, editor, requestUtils },
+				{ records, html, text }
+			);
+			await expect
+				.poll( async () =>
+					( await readBody( page ) ).filter(
+						( { name } ) => name === 'cortext/callout'
+					)
+				)
+				.toHaveLength( 3 );
+			for ( const name of [ 'Courses', 'To-do’s', 'Clubs' ] ) {
+				await expect(
+					editor.canvas.getByRole( 'link', { name } )
+				).toHaveAttribute( 'href', /app\.notion\.com/ );
+			}
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Notion leaves databases',
+				} )
+			).toBeVisible();
+		} finally {
+			await deleteDocument( requestUtils, doc );
+		}
+	} );
+
+	test( 'says when Notion copied nothing', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await pasteIntoNewDocument(
+				{ admin, editor, requestUtils },
+				{
+					records: {
+						blocks: [
+							{
+								blockId: 'empty',
+								blockSubtree: {
+									__version__: 3,
+									block: { empty: record( 'empty', 'text' ) },
+								},
+							},
+						],
+					},
+					html: '<!-- notionvc: 1 -->',
+				}
+			);
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'there was nothing to paste',
+				} )
+			).toBeVisible();
 		} finally {
 			await deleteDocument( requestUtils, doc );
 		}
