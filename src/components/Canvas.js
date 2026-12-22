@@ -66,6 +66,7 @@ import CortextListViewSidebar from './CortextListViewSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { PropertyBindingsFields } from '../blocks/property-bindings';
+import MissingDocuments from '../folder/MissingDocuments';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { RowMutationContext } from './EditableCell';
 import TemplateBar from './TemplateBar';
@@ -777,6 +778,7 @@ export function CanvasEditor( {
 		>
 			<CortextMentions />
 			<PropertyBindingsFields />
+			<MissingDocuments />
 			<DocumentActions
 				disabled={ isReadOnly }
 				isRetired={ isTrashed || isArchived }

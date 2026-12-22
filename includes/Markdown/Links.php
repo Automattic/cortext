@@ -30,8 +30,8 @@ final class Links {
 	/** Address a relative link stands in for, so URL cleaning keeps it. */
 	private const RELATIVE = 'https://cortext.invalid/relative/';
 
-	/** A mention's address, which `Blocks::same()` leaves out. */
-	public const MENTION_HREF = '#(<a class="' . self::MENTION_CLASS . '" data-crtxt-mention="\d+") href="[^"]*"#';
+	/** A mention, for `Blocks::same()` to compare by its document alone. */
+	public const MENTION_LINK = '#<a\b[^>]*\bdata-crtxt-mention="(\d+)"[^>]*>.*?</a>#s';
 
 	/**
 	 * Links for the file at a path in a folder.
@@ -93,13 +93,37 @@ final class Links {
 	 * @param string $target Target as typed, without `#part` or `|text`.
 	 */
 	public function wiki( string $target ): int {
-		$target = trim( $target );
-		if ( '' === $target ) {
+		$typed = trim( (string) preg_replace( '/\.md$/i', '', trim( $target ) ) );
+		// A title with characters files can't have is under its file name.
+		foreach ( array_unique( array( $typed, self::file_path( $typed ) ) ) as $path ) {
+			$id = $this->wiki_file( ltrim( $path, '/' ) . '.md' );
+			if ( $id > 0 ) {
+				return $id;
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * The path a wiki link's target would have as a file, without `.md`.
+	 *
+	 * @param string $target Target as typed.
+	 */
+	public static function file_path( string $target ): string {
+		return implode( '/', array_map( array( FolderPaths::class, 'file_name' ), array_filter( array_map( 'trim', explode( '/', $target ) ), static fn( string $part ): bool => ! in_array( $part, array( '', '.', '..' ), true ) ) ) );
+	}
+
+	/**
+	 * The document a wiki link's file name or path finds.
+	 *
+	 * @param string $file File name, or a path when it has a `/`.
+	 */
+	private function wiki_file( string $file ): int {
+		if ( '.md' === $file ) {
 			return 0;
 		}
-		$file = preg_match( '/\.md$/i', $target ) ? $target : $target . '.md';
-		if ( str_contains( $target, '/' ) ) {
-			return $this->paths->document( ltrim( $file, '/' ) );
+		if ( str_contains( $file, '/' ) ) {
+			return $this->paths->document( $file );
 		}
 		$ids = $this->paths->named( $file );
 		if ( 1 === count( $ids ) ) {
@@ -109,6 +133,31 @@ final class Links {
 		$near = $this->paths->document( ( '' === $here ? '' : $here . '/' ) . $file );
 		return in_array( $near, $ids, true ) ? $near : 0;
 	}
+
+	/**
+	 * A wiki link as typed, or with its target changed to where its
+	 * document is now when the typed one no longer finds it, as after a
+	 * rename. Null when no wiki link can name it.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $typed       Link as typed, without the brackets.
+	 */
+	public function wiki_link( int $document_id, string $typed ): ?string {
+		if ( ! preg_match( '/^([^|#]+)(.*)$/s', $typed, $parts ) ) {
+			return null;
+		}
+		if ( $this->wiki( $parts[1] ) === $document_id ) {
+			return $typed;
+		}
+		$path = FolderPaths::stem( $this->paths->stored( $document_id ) );
+		foreach ( array( basename( $path ), $path ) as $target ) {
+			if ( ! preg_match( '/[\[\]|#]/', $target ) && $this->wiki( $target ) === $document_id ) {
+				return $target . $parts[2];
+			}
+		}
+		return null;
+	}
+
 
 	/**
 	 * A Markdown link to a document's file from this file, or null when it
@@ -160,18 +209,17 @@ final class Links {
 	}
 
 	/**
-	 * The document a link element's attributes mention, or 0 when it isn't
-	 * exactly a mention as the editor saves it.
+	 * The document a link element mentions, or 0. The editor and the server
+	 * write the attributes in different orders, and any other one, like an
+	 * icon, comes from the document when the mention is shown.
 	 *
 	 * @param array<string,string> $attributes Link attributes.
 	 */
 	public static function mentioned( array $attributes ): int {
-		$id = (int) ( $attributes[ Mention::ATTRIBUTE ] ?? 0 );
-		if ( $id <= 0 || array( 'class', Mention::ATTRIBUTE, 'href' ) !== array_keys( $attributes ) || self::MENTION_CLASS !== $attributes['class'] ) {
-			return 0;
-		}
-		return $id;
+		$classes = preg_split( '/\s+/', $attributes['class'] ?? '' );
+		return in_array( self::MENTION_CLASS, $classes, true ) ? max( 0, (int) ( $attributes[ Mention::ATTRIBUTE ] ?? 0 ) ) : 0;
 	}
+
 
 	/**
 	 * HTML with links to files of the folder pointed at a placeholder

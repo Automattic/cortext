@@ -14,6 +14,7 @@ namespace Cortext\Tests\Integration;
 // phpcs:disable WordPress.WP.AlternativeFunctions -- Tests work on a real temporary folder.
 
 use Cortext\Abilities\Abilities;
+use Cortext\Documents;
 use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
@@ -61,10 +62,6 @@ final class Test_Folder_Sync extends TestCase {
 		}
 		parent::tearDown();
 	}
-
-	/*
-	 * Deleted and renamed files.
-	 */
 
 	public function test_a_deleted_file_sends_its_document_to_the_trash_not_away(): void {
 		$id = $this->page( 'Plan', 'Keep me.' );
@@ -164,10 +161,6 @@ final class Test_Folder_Sync extends TestCase {
 		$this->assertStringContainsString( 'Body.', $this->read( 'Plan.md' ) );
 	}
 
-	/*
-	 * Two writers.
-	 */
-
 	public function test_changes_on_both_sides_are_both_kept_until_someone_picks(): void {
 		$id = $this->page( 'Plan', 'First.' );
 		$this->start();
@@ -262,10 +255,6 @@ final class Test_Folder_Sync extends TestCase {
 		$this->assertStringContainsString( 'From Cortext.', get_post( $id )->post_content );
 	}
 
-	/*
-	 * A sync cut short.
-	 */
-
 	public function test_a_sync_cut_short_finishes_next_time(): void {
 		$ids = array();
 		foreach ( array( 'One', 'Two', 'Three' ) as $title ) {
@@ -350,10 +339,6 @@ final class Test_Folder_Sync extends TestCase {
 		}
 	}
 
-	/*
-	 * A folder that isn't there.
-	 */
-
 	public function test_a_missing_folder_trashes_nothing(): void {
 		$ids = array( $this->page( 'One', 'Text.' ), $this->page( 'Two', 'Text.' ) );
 		$this->start();
@@ -410,9 +395,121 @@ final class Test_Folder_Sync extends TestCase {
 		$this->assertSame( 'trash', get_post_status( $id ) );
 	}
 
-	/*
-	 * Helpers.
+	public function test_a_wiki_link_goes_back_as_typed_after_the_app_updates_it(): void {
+		$target = $this->page( 'R&D plan', 'Text.' );
+		$id     = $this->page( 'Links', 'Empty.' );
+		$this->start();
+		$this->append( 'Links.md', '- [[r&d plan|the plan]] and [[R&D plan#Goals]]' );
+		$this->ingest( 'Links.md' );
+		$this->assertSame( 2, substr_count( get_post( $id )->post_content, 'data-crtxt-mention="' . $target . '"' ) );
+
+		// Opening a document shows each mention with its current title.
+		// The editor also writes its attributes in another order.
+		$content = preg_replace( '#<a class="(cortext-mention)" (data-crtxt-mention="\d+" href="[^"]*")>[^<]*#', '<a $2 class="$1">R&amp;D plan', get_post( $id )->post_content );
+		$this->assertStringContainsString( ' class="cortext-mention">R&amp;D plan</a>', $content );
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'content' => $content . self::paragraph( 'More.' ) ) );
+		Folder::flush();
+		$this->assertStringContainsString( '- [[r&d plan|the plan]] and [[R&D plan#Goals]]', $this->read( 'Links.md' ) );
+
+		// A rename changes where the links point, not how they read.
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $target, array( 'title' => 'Research' ) );
+		Folder::flush();
+		$this->assertStringContainsString( '- [[Research|the plan]] and [[Research#Goals]]', $this->read( 'Links.md' ) );
+	}
+
+	/**
+	 * Where a missing document goes, by the link that names it.
+	 *
+	 * @dataProvider missing_documents
+	 *
+	 * @param string $target Link target.
+	 * @param string $file   File it makes.
+	 * @param string $title  Title it gets.
 	 */
+	public function test_a_missing_document_is_made_where_its_link_says( string $target, string $file, string $title ): void {
+		$work = $this->page( 'Work', 'Text.' );
+		$id   = $this->page( 'Links', 'Empty.', $work );
+		$this->start();
+		$this->append( 'Work/Links.md', 'See [[' . $target . ']].' );
+		$this->ingest( 'Work/Links.md' );
+		$this->assertSame( array( $target ), ( new FolderSync() )->missing( $id, array( $target, 'Work' ) ) );
+
+		$made = ( new FolderSync() )->make_linked( $id, $target );
+
+		$this->assertIsInt( $made );
+		$this->assertSame( $title, get_post( $made )->post_title );
+		$this->assertSame( $file, ( new FolderPaths() )->stored( $made ) );
+		$this->assertFileExists( $this->root . '/' . $file );
+		$this->assertSame( array(), ( new FolderSync() )->missing( $id, array( $target ) ) );
+		$this->assertSame( $made, ( new FolderSync() )->make_linked( $id, $target ), 'Asking twice makes one.' );
+		$this->assertStringContainsString( '[[' . $target . ']]', $this->read( 'Work/Links.md' ) );
+	}
+
+	public static function missing_documents(): array {
+		return array(
+			'next to the link'         => array( 'Nowhere', 'Work/Nowhere.md', 'Nowhere' ),
+			'in a folder that is'      => array( 'Work/Nowhere', 'Work/Nowhere.md', 'Nowhere' ),
+			'in a folder that is not'  => array( 'Ideas/Deep/Nowhere', 'Ideas/Deep/Nowhere.md', 'Nowhere' ),
+			'a name files cannot have' => array( 'What now?', 'Work/What now-.md', 'What now?' ),
+			'never out of the folder'  => array( '../../Nowhere', 'Nowhere.md', 'Nowhere' ),
+		);
+	}
+
+	public function test_a_link_in_a_row_does_not_add_a_row(): void {
+		$books = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'title'              => 'Books',
+				'status'             => 'private',
+				'cortext_collection' => true,
+			)
+		);
+		$row   = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'title'         => 'Dune',
+				'status'        => 'private',
+				'cortext_trait' => $books['id'],
+			)
+		);
+		$this->start();
+
+		$author = ( new FolderSync() )->make_linked( $row['id'], 'Herbert' );
+		$second = ( new FolderSync() )->make_linked( $row['id'], 'Books/Emma' );
+
+		$this->assertSame( 'Herbert.md', ( new FolderPaths() )->stored( $author ) );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( $author ) );
+		$this->assertSame( 'Books/Emma.md', ( new FolderPaths() )->stored( $second ) );
+		$this->assertSame( array( $books['id'] ), ( new Documents() )->membership_ids( $second ) );
+	}
+
+	public function test_only_people_who_can_create_documents_are_offered_to(): void {
+		$id = $this->page( 'Links', 'Empty.' );
+		$this->start();
+		$user = wp_insert_user(
+			array(
+				'user_login' => 'reader',
+				'user_pass'  => 'x',
+				'user_email' => 'reader@example.org',
+				'role'       => 'subscriber',
+			)
+		);
+		$ask  = static function ( string $method, array $params ) use ( $id ): int {
+			$request = new WP_REST_Request( $method, '/cortext/v1/folder/links/' . $id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+			return rest_do_request( $request )->get_status();
+		};
+
+		$this->assertSame( 200, $ask( 'GET', array( 'targets' => array( 'Nowhere' ) ) ) );
+		wp_set_current_user( $user );
+		$this->assertSame( 403, $ask( 'GET', array( 'targets' => array( 'Nowhere' ) ) ) );
+		$this->assertSame( 403, $ask( 'POST', array( 'target' => 'Nowhere' ) ) );
+		$this->assertFileDoesNotExist( $this->root . '/Nowhere.md' );
+	}
 
 	private function start(): void {
 		Folder::choose( $this->root, 1 );

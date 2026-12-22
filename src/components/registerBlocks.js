@@ -14,8 +14,9 @@ import { addFilter } from '@wordpress/hooks';
 // Register the Collections category before the `../blocks` barrel registers
 // Cortext blocks from block.json.
 import './collectionsBlockCategory';
-import '../blocks';
+// Before the blocks too: it adds an attribute to some of them.
 import '../folder/markdownStyle';
+import '../blocks';
 
 // Core exposes `core/post-title` in the inserter and block actions by default.
 // Cortext owns title placement through EnsureHeaderBlocks, so users shouldn't

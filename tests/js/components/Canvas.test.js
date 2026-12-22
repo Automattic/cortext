@@ -161,6 +161,7 @@ jest.mock( '../../../src/router/rowContextCache', () => ( {
 } ) );
 jest.mock( '../../../src/templates/useTemplateEditing', () => jest.fn() );
 jest.mock( '../../../src/components/TemplateBar', () => jest.fn( () => null ) );
+jest.mock( '../../../src/folder/MissingDocuments', () => () => null );
 
 import Canvas, {
 	AnimatedSecondarySidebar,

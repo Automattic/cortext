@@ -12,6 +12,9 @@
  * - `POST   /cortext/v1/folder/changes`       Reads the files at `paths`; says which
  *                                              `documents` they changed.
  * - `POST   /cortext/v1/folder/sync`          Reads every file and catches up.
+ * - `GET    /cortext/v1/folder/links/<id>`    Which wiki links (`targets`) in a
+ *                                              document find no document.
+ * - `POST   /cortext/v1/folder/links/<id>`    Makes the document `target` names.
  * - `POST   /cortext/v1/folder/hold/<id>`     Puts a document with unsaved edits in
  *                                              conflict with its changed file.
  * - `POST   /cortext/v1/folder/resolve/<id>`  Keeps the `file` or `cortext` side.
@@ -130,6 +133,36 @@ final class FolderController {
 		);
 		register_rest_route(
 			self::NAMESPACE,
+			'/folder/links/(?P<id>\d+)',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'missing_links' ),
+					'permission_callback' => array( $this, 'can_create_linked' ),
+					'args'                => array(
+						'targets' => array(
+							'type'     => 'array',
+							'items'    => array( 'type' => 'string' ),
+							'required' => true,
+						),
+					),
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'make_linked' ),
+					'permission_callback' => array( $this, 'can_create_linked' ),
+					'args'                => array(
+						'target' => array(
+							'type'      => 'string',
+							'required'  => true,
+							'minLength' => 1,
+						),
+					),
+				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
 			'/folder/hold/(?P<id>\d+)',
 			array(
 				'methods'             => 'POST',
@@ -193,6 +226,56 @@ final class FolderController {
 
 	public function can_edit_document( WP_REST_Request $request ): bool {
 		return current_user_can( 'edit_post', (int) $request['id'] );
+	}
+
+	/**
+	 * Creating a linked document takes editing the one the link is in and
+	 * creating documents, the same gate as `POST /wp/v2/crtxt_documents`.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function can_create_linked( WP_REST_Request $request ): bool {
+		$type = get_post_type_object( Document::POST_TYPE );
+		return $this->can_edit_document( $request ) && null !== $type && current_user_can( $type->cap->create_posts );
+	}
+
+	/**
+	 * Which wiki links in a document find no document.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function missing_links( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
+		return new WP_REST_Response( array( 'missing' => ( new FolderSync() )->missing( (int) $request['id'], array_map( 'strval', (array) $request['targets'] ) ) ), 200 );
+	}
+
+	/**
+	 * Makes the document a wiki link names.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function make_linked( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
+		$id = ( new FolderSync() )->make_linked( (int) $request['id'], (string) $request['target'] );
+		if ( is_wp_error( $id ) ) {
+			return $id;
+		}
+		if ( ! current_user_can( 'read_post', $id ) ) {
+			return new WP_Error( 'cortext_document_taken', __( 'Couldn\'t create the document: there\'s one with that name you can\'t open.', 'cortext' ), array( 'status' => 403 ) );
+		}
+		return new WP_REST_Response(
+			array(
+				'id'    => $id,
+				'title' => get_post( $id )->post_title,
+				'link'  => (string) get_permalink( $id ),
+				'path'  => ( new FolderPaths() )->stored( $id ),
+			),
+			200
+		);
 	}
 
 	public function get_folder(): WP_REST_Response {

@@ -50,7 +50,7 @@ final class BlocksToMarkdown {
 	/**
 	 * Markdown style of the block being written (see `SourceStyle`).
 	 *
-	 * @var array<string,string>
+	 * @var array<string,mixed>
 	 */
 	private array $style = array();
 
@@ -387,10 +387,9 @@ final class BlocksToMarkdown {
 
 			case 'a':
 				$mentioned = Links::mentioned( $node['attributes'] );
-				$typed     = $this->style['wiki'][ HtmlTree::text( $node ) ] ?? null;
-				if ( $mentioned > 0 && is_string( $typed ) ) {
-					// A wiki link in the file goes back as typed.
-					return '[[' . $typed . ']]';
+				$wiki_link = $mentioned > 0 ? $this->wiki_link( $mentioned ) : null;
+				if ( null !== $wiki_link ) {
+					return '[[' . $wiki_link . ']]';
 				}
 				if ( $mentioned > 0 ) {
 					$href  = null === $this->links ? null : $this->links->href( $mentioned );
@@ -407,6 +406,26 @@ final class BlocksToMarkdown {
 				return '![' . $this->escape( HtmlTree::attribute( $node, 'alt' ) ) . '](' . $this->destination( HtmlTree::attribute( $node, 'src' ) ) . ')';
 		}
 
+		return null;
+	}
+
+	/**
+	 * A mention that was a wiki link in the file, as it was typed, or null.
+	 * When the block has several to the same document, each one is used once,
+	 * in order.
+	 *
+	 * @param int $document_id Mentioned document.
+	 */
+	private function wiki_link( int $document_id ): ?string {
+		foreach ( (array) ( $this->style['wiki'] ?? array() ) as $index => $link ) {
+			if ( ! is_array( $link ) || (int) ( $link[0] ?? 0 ) !== $document_id ) {
+				continue;
+			}
+			unset( $this->style['wiki'][ $index ] );
+			// Saving a block can escape `&` in its attributes.
+			$typed = html_entity_decode( (string) ( $link[1] ?? '' ), ENT_QUOTES | ENT_HTML5 );
+			return null === $this->links ? $typed : $this->links->wiki_link( $document_id, $typed );
+		}
 		return null;
 	}
 
@@ -455,10 +474,14 @@ final class BlocksToMarkdown {
 	 */
 	private function escape( string $text ): string {
 		$text = (string) preg_replace( '/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text );
-		// Wiki links (`[[Plan]]`) stay as typed so other editors still follow
-		// them; CommonMark reads them as plain text, and the block is checked
-		// by reading it back anyway.
-		$text = (string) preg_replace( '/\\\\\[\\\\\[([^\[\]\\\\]+)\\\\\]\\\\\](?!\\\\?[(\[])/', '[[$1]]', $text );
+		// Wiki links (`[[Plan]]`) that find nothing stay as typed so other
+		// editors still follow them. Text that would find a document but
+		// isn't a mention stays escaped, or it would come back as one.
+		$text = (string) preg_replace_callback(
+			'/\\\\\[\\\\\[([^\[\]\\\\]+)\\\\\]\\\\\](?!\\\\?[(\[])/',
+			fn( array $found ): string => $this->reader->finds( (string) strtok( $found[1], '|#' ) ) ? $found[0] : '[[' . $found[1] . ']]',
+			$text
+		);
 		// Something that reads as an entity, like `&copy;`, keeps its text.
 		return (string) preg_replace( '/&(?=#?[a-zA-Z0-9]+;)/', '\\\\&', $text );
 	}

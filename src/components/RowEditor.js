@@ -27,6 +27,7 @@ import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
+import MissingDocuments from '../folder/MissingDocuments';
 import { RowMutationContext } from './EditableCell';
 import { getPeekEditorKind } from './peek/editorKinds';
 
@@ -251,6 +252,7 @@ function RowEditor( {
 		>
 			<CortextLinkSuggestions />
 			{ kind.hasMentions ? <CortextMentions /> : null }
+			<MissingDocuments />
 			{ /* tech-debt.md#td-row-detail-toolbar-isolation: row detail owns these SlotFills while
 			     peek/modal are open. */ }
 			<SlotFillProvider>

@@ -1,0 +1,39 @@
+@use "@wordpress/base-styles/colors" as *;
+
+.cortext-missing-document {
+	cursor: pointer;
+	text-decoration: underline dashed;
+	text-decoration-thickness: 0.06em;
+	text-underline-offset: 0.2em;
+}
+
+.cortext-missing-document-offer {
+
+	.components-popover__content {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		width: max-content;
+		max-width: min(420px, 90vw);
+		padding: 8px 8px 8px 12px;
+		// The popover is light whatever the shell is, and would inherit its text.
+		color: $gray-900;
+	}
+
+	&__text {
+		margin: 0;
+		text-wrap: pretty;
+	}
+
+	&__folder {
+		display: block;
+		margin-top: 2px;
+		font-size: 12px;
+		opacity: 0.75;
+		overflow-wrap: anywhere;
+	}
+
+	.components-button {
+		flex-shrink: 0;
+	}
+}

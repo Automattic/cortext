@@ -130,6 +130,11 @@ HTML;
 		$this->assertStringContainsString( '>the plan</a>', $blocks );
 		$this->assertStringContainsString( 'and [[Missing]], not <code>[[code]]</code>', $blocks );
 		$this->assertSame( $markdown, ( new BlocksToMarkdown( null, $wiki ) )->convert( $blocks ) );
+
+		// As the editor saves it: attributes in another order, current title.
+		$saved = preg_replace( '#<a class="cortext-mention" (data-crtxt-mention="12" href="[^"]*")>[^<]*#', '<a $1 class="cortext-mention">Launch day', $blocks );
+		$this->assertNotSame( $blocks, $saved );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown( null, $wiki ) )->convert( $saved ) );
 	}
 
 	public function test_wiki_links_stay_as_typed(): void {

@@ -94,7 +94,7 @@ final class HtmlToBlocks {
 	 * Markdown style the inline content converted since the last reset was
 	 * written in, like `_` for emphasis.
 	 *
-	 * @var array<string,string>
+	 * @var array<string,mixed>
 	 */
 	private array $inline_style = array();
 
@@ -168,8 +168,8 @@ final class HtmlToBlocks {
 	 * A block with the Markdown style it was written in, when there's any
 	 * (see `Cortext\Markdown\SourceStyle`).
 	 *
-	 * @param array                $block Block.
-	 * @param array<string,string> $style Style.
+	 * @param array               $block Block.
+	 * @param array<string,mixed> $style Style.
 	 */
 	private function styled( array $block, array $style ): array {
 		if ( array() !== $style ) {
@@ -373,7 +373,8 @@ final class HtmlToBlocks {
 		foreach ( $items as $item ) {
 			list( $list_items[], $lifted ) = $this->list_item( $item );
 			++$number;
-			$styles = array_replace_recursive( $styles, $this->inline_style );
+			$wiki   = array_merge( $styles['wiki'] ?? array(), $this->inline_style['wiki'] ?? array() );
+			$styles = array_merge( $styles, $this->inline_style, array() === $wiki ? array() : array( 'wiki' => $wiki ) );
 
 			if ( array() !== $lifted ) {
 				$out[]      = $this->list_block( $list_items, $ordered, $start, $to_do );
@@ -686,8 +687,9 @@ final class HtmlToBlocks {
 				$href  = esc_url( HtmlTree::attribute( $node, 'href' ) );
 				$typed = HtmlTree::attribute( $node, 'data-md-wiki' );
 				if ( '' !== $typed ) {
-					// A wiki link remembers how it was typed, by its text.
-					$this->inline_style['wiki'][ HtmlTree::text( $node ) ] = $typed;
+					// A wiki link remembers which document it's for and how it
+					// was typed. Its text won't do: it changes with the title.
+					$this->inline_style['wiki'][] = array( (int) HtmlTree::attribute( $node, 'data-md-wiki-id' ), $typed );
 				}
 				return '' === $href ? $inner() : '<a href="' . $href . '">' . $inner() . '</a>';
 

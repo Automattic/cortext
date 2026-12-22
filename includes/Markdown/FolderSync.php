@@ -607,6 +607,78 @@ final class FolderSync {
 	}
 
 	/**
+	 * The wiki link targets in a document that find no document.
+	 *
+	 * @param int      $document_id Document the links are in.
+	 * @param string[] $targets     Targets as typed, without `#part` or `|text`.
+	 * @return string[]
+	 */
+	public function missing( int $document_id, array $targets ): array {
+		$path = $this->paths->stored( $document_id );
+		if ( '' === $path || ! Folder::is_there() ) {
+			return array();
+		}
+		$links = new Links( $this->paths, $path );
+		return array_values( array_filter( $targets, static fn( string $target ): bool => '' !== trim( $target ) && 0 === $links->wiki( $target ) ) );
+	}
+
+	/**
+	 * Makes the document a wiki link names, with its file, or gives the one
+	 * it finds. A name alone goes next to the document the link is in, or at
+	 * the root when that's a row, since a file in a collection's folder is
+	 * one of its rows. A path goes in the folder it names, which is made,
+	 * with a page for it, when it isn't there.
+	 *
+	 * Runs as whoever asks, not as the folder's owner.
+	 *
+	 * @param int    $document_id Document the link is in.
+	 * @param string $target      Target as typed.
+	 * @return int|WP_Error The document's ID.
+	 */
+	public function make_linked( int $document_id, string $target ): int|WP_Error {
+		$from = $this->paths->stored( $document_id );
+		$name = trim( (string) preg_replace( '/\.md$/i', '', trim( $target ) ), " /\t\n" );
+		if ( '' === $name || '' === $from || ! Folder::is_there() ) {
+			return new WP_Error( 'cortext_folder_missing', __( 'Couldn\'t create the document: its folder isn\'t there right now.', 'cortext' ), array( 'status' => 409 ) );
+		}
+		$links = new Links( $this->paths, $from );
+		$found = $links->wiki( $name );
+		if ( $found > 0 ) {
+			return $found;
+		}
+
+		$path = Links::file_path( $name ) . '.md';
+		if ( ! str_contains( $name, '/' ) ) {
+			$dir  = FolderPaths::dir( $from );
+			$near = '' === $dir ? 0 : $this->paths->document( $dir . '.md' );
+			$path = '' === $dir || ( $near > 0 && Document::is_collection( $near ) ) ? $path : $dir . '/' . $path;
+		}
+		if ( Folder::exists( $path ) ) {
+			// Its file is there, only not read yet.
+			$this->ingest( array( $path ) );
+			$found = $this->paths->document( $path );
+			if ( $found > 0 ) {
+				return $found;
+			}
+		}
+
+		$owner   = $this->owner( $path );
+		$created = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'status' => 'private',
+				'title'  => trim( basename( $name ) ),
+			) + ( $owner > 0 && Document::is_collection( $owner ) ? array( 'cortext_trait' => $owner ) : array( 'parent' => $owner ) )
+		);
+		if ( is_wp_error( $created ) ) {
+			return $created;
+		}
+		Folder::flush();
+		return (int) $created['id'];
+	}
+
+	/**
 	 * Documents in conflict with their files.
 	 *
 	 * @return array<int,array{id:int,title:string,path:string,reason:string}>

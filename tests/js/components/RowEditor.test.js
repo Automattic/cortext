@@ -53,6 +53,7 @@ jest.mock( '../../../src/components/BacklinksPanel', () =>
 jest.mock( '../../../src/components/initEditor', () => ( {
 	getEditorSettings: () => ( {} ),
 } ) );
+jest.mock( '../../../src/folder/MissingDocuments', () => () => null );
 
 jest.mock( '../../../src/hooks/useAutosave', () =>
 	jest.fn( () => ( {

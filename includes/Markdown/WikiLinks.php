@@ -81,6 +81,7 @@ final class WikiLinks {
 			$label = '' === $label ? trim( $match[1][0] ) : $label;
 			$link  = new Link( Links::PLACEHOLDER . $id, $label );
 			$link->data->set( 'attributes/data-md-wiki', $raw );
+			$link->data->set( 'attributes/data-md-wiki-id', (string) $id );
 			$parts[] = substr( $literal, $from, $match[0][1] - $from );
 			$parts[] = $link;
 			$from    = $match[0][1] + strlen( $match[0][0] );

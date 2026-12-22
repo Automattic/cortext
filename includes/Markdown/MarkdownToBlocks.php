@@ -55,6 +55,15 @@ final class MarkdownToBlocks {
 	private $wiki;
 
 	/**
+	 * Whether a wiki link's target finds a document.
+	 *
+	 * @param string $target Target as typed.
+	 */
+	public function finds( string $target ): bool {
+		return null !== $this->wiki && ( $this->wiki )( $target ) > 0;
+	}
+
+	/**
 	 * Block markup for a Markdown body, blocks separated by a blank line.
 	 *
 	 * @param string $markdown Markdown, without front matter.

@@ -36,8 +36,8 @@ final class Blocks {
 	}
 
 	/**
-	 * Whether two bodies hold the same blocks. A mention's address doesn't
-	 * count: it's worked out from the document it mentions when shown. Nor
+	 * Whether two bodies hold the same blocks. A mention's address and text
+	 * don't count: they come from the document it mentions when shown. Nor
 	 * does an apostrophe written as an entity, a space before `/>`, or the
 	 * Markdown style a block was written in.
 	 *
@@ -56,7 +56,7 @@ final class Blocks {
 	 */
 	private static function comparable( string $content ): string {
 		$content = implode( "\n\n", array_map( 'serialize_block', array_map( array( self::class, 'without_style' ), self::parse( $content ) ) ) );
-		$content = (string) preg_replace( Links::MENTION_HREF, '$1', $content );
+		$content = (string) preg_replace( Links::MENTION_LINK, '<a data-crtxt-mention="$1"></a>', $content );
 		// HTML filtering writes `<hr />` where the editor writes `<hr/>`.
 		$content = (string) preg_replace( '#\s+/>#', '/>', $content );
 		return str_replace( array( '&#039;', '&#39;', '&apos;' ), "'", $content );
