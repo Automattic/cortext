@@ -34,6 +34,9 @@ const WP_VERSION = '7.2';
 const WP_DOWNLOAD_URL = `https://wordpress.org/wordpress-${ WP_VERSION }.zip`;
 const SQLITE_PLUGIN_URL =
 	'https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip';
+// Pinned because runtime/mcp/message.php uses the adapter's own classes.
+const MCP_ADAPTER_VERSION = '0.7.4';
+const MCP_ADAPTER_URL = `https://downloads.wordpress.org/plugin/mcp-adapter.${ MCP_ADAPTER_VERSION }.zip`;
 const WP_CLI_PHAR_URL =
 	'https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar';
 
@@ -183,6 +186,19 @@ cpSync(
 	resolve( pluginsDir, 'sqlite-database-integration/db.copy' ),
 	resolve( SITE_DIR, 'wp-content/db.php' )
 );
+
+console.log( `[snapshot] Adding MCP Adapter ${ MCP_ADAPTER_VERSION }` );
+const mcpAdapterZipPath = resolve(
+	CACHE_DIR,
+	`mcp-adapter-${ MCP_ADAPTER_VERSION }.zip`
+);
+await ensureCachedDownload( MCP_ADAPTER_URL, mcpAdapterZipPath );
+await extractZip( mcpAdapterZipPath, pluginsDir );
+if ( ! existsSync( resolve( pluginsDir, 'mcp-adapter/mcp-adapter.php' ) ) ) {
+	throw new Error(
+		'MCP Adapter extraction failed: mcp-adapter.php is missing.'
+	);
+}
 
 console.log( '[snapshot] Installing Cortext plugin' );
 cpSync( STAGED_PLUGIN, resolve( pluginsDir, 'cortext' ), { recursive: true } );

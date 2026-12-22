@@ -21,6 +21,7 @@ const RUNTIME_AUTH_HEADER = 'X-Cortext-Desktop-Token';
 const RUNTIME_AUTH_ENV = 'CORTEXT_DESKTOP_AUTH_TOKEN';
 const WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS = [ '.COM', '.EXE' ];
 const RUNTIME_HOST_ENV = 'CORTEXT_DESKTOP_RUNTIME_HOST';
+const RUNTIME_MCP_COMMAND_ENV = 'CORTEXT_DESKTOP_MCP_COMMAND';
 const RUNTIME_ORIGIN_ENV = 'CORTEXT_DESKTOP_RUNTIME_ORIGIN';
 const RUNTIME_BOOTSTRAP_ENV = 'CORTEXT_DESKTOP_RUNTIME_BOOTSTRAP';
 const EXPLORATION_OBJECT_CACHE_MARKER =
@@ -73,6 +74,29 @@ function resolveExecutable( envName, bundledPath, commandName, installHint ) {
 	throw new Error(
 		`${ commandName } was not found. ${ installHint } To use a different executable, set ${ envName } to its path.`
 	);
+}
+
+function phpExecutable( appDir ) {
+	return resolveExecutable(
+		'CORTEXT_PHP_BIN',
+		bundledRuntimeExecutable( appDir, 'php' ),
+		'php',
+		`Install PHP 8.1+ or include ${ bundledRuntimeExecutable(
+			'apps/desktop',
+			'php'
+		) } in the app bundle.`
+	);
+}
+
+// What an AI tool on this computer runs to use the site. Settings shows it.
+function mcpCommand( appDir, wordpressDir ) {
+	return [
+		phpExecutable( appDir ),
+		path.join( appDir, 'runtime/mcp/relay.php' ),
+		path.dirname( wordpressDir ),
+	]
+		.map( ( part ) => `"${ part }"` )
+		.join( ' ' );
 }
 
 function pipeProcessOutput( child, onOutput ) {
@@ -529,15 +553,7 @@ function startPhpCli(
 	runtimeEnvironment,
 	bootstrapPath
 ) {
-	const phpBin = resolveExecutable(
-		'CORTEXT_PHP_BIN',
-		bundledRuntimeExecutable( appDir, 'php' ),
-		'php',
-		`Install PHP 8.1+ or include ${ bundledRuntimeExecutable(
-			'apps/desktop',
-			'php'
-		) } in the app bundle.`
-	);
+	const phpBin = phpExecutable( appDir );
 	const routerPath = path.join( wordpressDir, 'router.php' );
 	if ( ! fs.existsSync( routerPath ) ) {
 		throw new Error(
@@ -561,6 +577,7 @@ function startPhpCli(
 	const phpEnv = {
 		...process.env,
 		...runtimeEnvironment,
+		[ RUNTIME_MCP_COMMAND_ENV ]: mcpCommand( appDir, wordpressDir ),
 	};
 	if ( process.platform === 'win32' ) {
 		delete phpEnv.CORTEXT_PHP_CLI_SERVER_WORKERS;
@@ -1246,7 +1263,9 @@ module.exports = {
 	isPortBindFailure,
 	isValidPort,
 	normalizeRuntime,
+	mcpCommand,
 	phpCliWorkerConfig,
+	phpExecutable,
 	runWindowsTaskkill,
 	startRuntime,
 	stopRuntime,

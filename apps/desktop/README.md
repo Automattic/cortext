@@ -108,9 +108,29 @@ accidental localhost clients. It does not protect against native processes
 running as the same macOS user, which can already read that user's Cortext
 data.
 
-Only one Cortext process may use a desktop profile at a time. Opening the app
-again focuses the existing window instead of starting another PHP process
+Only one Cortext window may use a desktop profile at a time. Opening the app
+again focuses the existing window instead of starting another PHP server
 against the same SQLite database.
+
+AI tools on the same computer can use the site over MCP, with Cortext open or
+closed. They don't go through the local server: the tool starts
+`runtime/mcp/relay.php` with the bundled PHP and talks to it through standard
+input and output. It only offers the Cortext tools that read. **Settings → AI
+tools** shows the command for the site that's open. To try it from a checkout,
+start the app once with an empty profile, so its site includes the MCP Adapter,
+and point an MCP client at the last command:
+
+```sh
+npm --prefix apps/desktop run snapshot
+npm --prefix apps/desktop start -- --user-data-dir=/tmp/cortext-mcp
+apps/desktop/runtime/bin/php apps/desktop/runtime/mcp/relay.php /tmp/cortext-mcp/site
+```
+
+Links to files in the answers become their place on disk, since the site has no
+address that other programs can open.
+
+Each message opens WordPress in a process of its own and closes it. While an
+app update replaces the site's files, messages wait.
 
 Desktop hides the publishing and copy-link controls. Published localhost URLs
 are also protected by the token, so they are intentionally not shareable in
@@ -165,10 +185,10 @@ npm --prefix apps/desktop run dist
 
 `dist` runs electron-builder using the `build` block in `package.json`. It
 writes an arm64 `.dmg` to `apps/desktop/dist/` and bundles `snapshot.zip`,
-`runtime/bin/php`, and the desktop update-lock mu-plugin, so build the snapshot
-and PHP binary first. `CORTEXT_DESKTOP_DISTRIBUTION=1` keeps the autologin and
-update-lock mu-plugins in the snapshot, but drops the timing and runtime-probe
-helpers used for development and benchmarks.
+`runtime/bin/php`, `runtime/mcp/`, and the desktop update-lock mu-plugin, so
+build the snapshot and PHP binary first. `CORTEXT_DESKTOP_DISTRIBUTION=1` keeps
+the autologin and update-lock mu-plugins in the snapshot, but drops the timing
+and runtime-probe helpers used for development and benchmarks.
 
 An unsigned DMG gets blocked by macOS on first launch. Open it once from
 System Settings > Privacy & Security > "Open Anyway", or run
@@ -266,6 +286,13 @@ and canvas rendering.
 - `mu-plugins/cortext-update-lock.php`: disables WordPress core, plugin,
   theme, and file-editor updates in desktop. The runtime copies it into the
   extracted site on every launch, so older local sites get the same lock.
+- `mu-plugins/cortext-mcp.php`: loads the MCP Adapter plugin, only for
+  messages from an AI tool.
+- `mcp/relay.php`: what an AI tool starts to use the site. Runs `message.php`
+  once per message.
+- `mcp/message.php`: opens WordPress and answers one message.
+- `mcp/hold.php`: makes messages wait while an app update replaces the site's
+  files.
 - `mu-plugins/cortext-timing.php`: emits the local `Server-Timing` value
   used by the desktop runtime benchmark.
 - `mu-plugins/cortext-runtime-probe.php`: reports the `php -S` runtime's
@@ -276,5 +303,6 @@ and canvas rendering.
   experiments with OPcache preloading and an APCu object cache, off unless
   you turn them on (`CORTEXT_DESKTOP_OBJECT_CACHE=apcu` for the cache).
 
-The `sqlite-database-integration` plugin and its `db.php` drop-in are
-downloaded during `npm run snapshot`, not vendored in git.
+The `sqlite-database-integration` plugin, its `db.php` drop-in and the
+`mcp-adapter` plugin are downloaded during `npm run snapshot`, not vendored in
+git.
