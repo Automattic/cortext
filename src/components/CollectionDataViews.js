@@ -5,7 +5,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { useMergeRefs } from '@wordpress/compose';
+import { useMergeRefs, useViewportMatch } from '@wordpress/compose';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useDispatch, useSelect } from '@wordpress/data';
 import {
@@ -1119,6 +1119,7 @@ export default function CollectionDataViews( {
 		/>
 	);
 
+	const isNarrow = useViewportMatch( 'medium', '<' );
 	const openRowActionContext = useMemo(
 		() => ( {
 			enabled:
@@ -1128,11 +1129,13 @@ export default function CollectionDataViews( {
 			requestOpenRow,
 			showInlineOpen: isTableLayout,
 			subItems,
+			showOpenLabel: ! isNarrow,
 		} ),
 		[
 			isBoardLayout,
 			isGridLayout,
 			isListLayout,
+			isNarrow,
 			isTableLayout,
 			openRowId,
 			requestOpenRow,
@@ -2547,6 +2550,7 @@ export default function CollectionDataViews( {
 					>
 						<div
 							className="cortext-data-view"
+							data-narrow={ isNarrow || undefined }
 							ref={ dataViewRef }
 							onPointerDownCapture={
 								handleDataViewPointerDownCapture
