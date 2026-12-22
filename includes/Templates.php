@@ -28,7 +28,7 @@ final class Templates {
 	public const KIND_PAGE = 'page';
 	public const KIND_ROW  = 'row';
 
-	private const TEMPLATE_HEADER_BLOCKS = array(
+	public const HEADER_BLOCKS = array(
 		'core/post-title',
 		'cortext/document-cover',
 		'cortext/document-icon',
@@ -655,7 +655,7 @@ final class Templates {
 		$filtered = array_values(
 			array_filter(
 				$blocks,
-				static fn( array $block ): bool => ! in_array( $block['blockName'] ?? null, self::TEMPLATE_HEADER_BLOCKS, true )
+				static fn( array $block ): bool => ! in_array( $block['blockName'] ?? null, self::HEADER_BLOCKS, true )
 			)
 		);
 

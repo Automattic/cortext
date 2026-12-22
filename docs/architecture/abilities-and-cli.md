@@ -11,6 +11,7 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/documents-query` | Finds documents, collections included, by title or content. Without a search term, returns the most recently changed first. |
 | `cortext/collections-query` | Lists collections and the ones each is a kind of. With `properties` in `fields`, also returns the properties of each one, with their keys and how they can be sorted and filtered; `where.ids` limits the list to the collections you need. |
 | `cortext/collection-documents-query` | Returns the documents in a collection with their property values, searched, filtered and sorted. |
+| `cortext/document-get` | Returns one document with its property values and its content as text. |
 | `cortext/document-create` | Creates a document, at the top level or under another one. |
 | `cortext/collection-document-create` | Creates a document in a collection, with optional property values. |
 | `cortext/document-update` | Changes a document's property values. Properties left out keep theirs. |
