@@ -13,6 +13,12 @@ echo "Cortext admin: ${cortext_url}"
 
 pnpm run env:start 2>&1 | sed "s#WordPress development site started at ${site_url}#Cortext admin: ${cortext_url}#"
 pnpm run env:seed
+# scripts/run-dev.sh skips the first visit (the look picker and the tour) for
+# the local admin, but only while it has no saved progress: "Take the tour"
+# keeps it on.
+if [ "${CORTEXT_SKIP_FIRST_VISIT:-}" = 1 ] && [ -z "$(pnpm exec wp-env run cli wp user meta get 1 cortext_tour 2>/dev/null)" ]; then
+	pnpm exec wp-env run cli wp user meta update 1 cortext_tour '{"off":true,"done":[]}' --format=json >/dev/null 2>&1 || true
+fi
 echo "Cortext admin: ${cortext_url}"
 # Wait for the watcher's first build so a fresh worktree doesn't open on a
 # missing-asset error. $$ becomes the watcher after exec; stop waiting if it

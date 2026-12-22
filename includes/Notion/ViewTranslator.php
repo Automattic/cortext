@@ -48,11 +48,12 @@ final class ViewTranslator {
 	private const BOARD_FIELD_TYPES = array( 'select', 'multiselect' );
 
 	/**
-	 * Notion groupings a data view can do, by Notion property type: the
-	 * ways of grouping that put each value in a group of its own. An empty
-	 * list takes any; Notion's other ways, like dates by week, month, year
-	 * or relative to today, or numbers by range, gather several values in
-	 * one group. See tech-debt.md#td-dataviews-group-by-buckets.
+	 * Notion groupings a data view can do, by Notion property type. An empty
+	 * list takes any. Dates by day, week, month or year and numbers by range
+	 * gather values in buckets (`granularity` and `range` on the view's
+	 * `groupBy`); Notion's other ways, like dates relative to today or text
+	 * by its first letter, don't come in. See
+	 * tech-debt.md#td-dataviews-group-by-buckets.
 	 */
 	private const GROUPINGS = array(
 		'select'       => array(),
@@ -62,8 +63,8 @@ final class ViewTranslator {
 		'url'          => array( 'exact' ),
 		'email'        => array( 'exact' ),
 		'phone_number' => array( 'exact' ),
-		'number'       => array( 'unique' ),
-		'date'         => array( 'day' ),
+		'number'       => array( 'unique', 'range' ),
+		'date'         => array( 'day', 'week', 'month', 'year' ),
 	);
 
 	/**
@@ -229,7 +230,7 @@ final class ViewTranslator {
 				$result['groupBy'] = array(
 					'field'     => $field['id'],
 					'direction' => 'descending' === ( $group_by['sort']['type'] ?? '' ) ? 'desc' : 'asc',
-				);
+				) + self::group_bucket( $group_by );
 			} else {
 				// Which way of grouping didn't come in, when Cortext can group
 				// by the property but not that way.
@@ -292,6 +293,30 @@ final class ViewTranslator {
 			'view'  => $result,
 			'notes' => $notes,
 		);
+	}
+
+	/**
+	 * The bucket a Notion grouping gathers values in, as the view's
+	 * `groupBy` keeps it: `granularity` for dates by day, week, month or year,
+	 * `range` for numbers by range. Nothing for a value per group.
+	 *
+	 * @param array $group_by Notion `group_by` configuration.
+	 */
+	private static function group_bucket( array $group_by ): array {
+		$way = (string) ( $group_by['group_by'] ?? '' );
+		if ( in_array( $way, array( 'day', 'week', 'month', 'year' ), true ) ) {
+			return array( 'granularity' => $way );
+		}
+		if ( 'range' === $way ) {
+			return array(
+				'range' => array(
+					'start' => (float) ( $group_by['range_start'] ?? 0 ),
+					'end'   => (float) ( $group_by['range_end'] ?? 1000 ),
+					'size'  => (float) ( $group_by['range_size'] ?? 100 ),
+				),
+			);
+		}
+		return array();
 	}
 
 	/**

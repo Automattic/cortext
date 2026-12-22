@@ -14,7 +14,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 
 jest.mock( '@wordpress/data', () => ( {
 	__esModule: true,
-	dispatch: jest.fn(),
+	dispatch: jest.fn( () => ( { receiveEntityRecords: jest.fn() } ) ),
 	useDispatch: jest.fn(),
 } ) );
 
@@ -50,6 +50,8 @@ describe( 'useTemplates', () => {
 					'meta',
 					'modified_gmt',
 					'cortext_is_default',
+					'cortext_excerpt',
+					'menu_order',
 				],
 			} ),
 			{ enabled: true }
@@ -65,7 +67,7 @@ describe( 'useTemplates', () => {
 		expect( options ).toEqual( { enabled: false } );
 	} );
 
-	it( 'gives each template its title, defaults and default flag', () => {
+	it( 'gives each template its title, defaults, default flag and start', () => {
 		useEntityRecords.mockReturnValue( {
 			hasResolved: true,
 			records: [
@@ -74,6 +76,8 @@ describe( 'useTemplates', () => {
 					title: { raw: 'Weekly sync' },
 					modified_gmt: '2026-12-01T10:00:00',
 					cortext_is_default: true,
+					cortext_excerpt: 'Steps to reproduce',
+					menu_order: 3,
 					meta: {
 						cortext_template_kind: 'row',
 						cortext_template_collection_id: 7,
@@ -97,7 +101,9 @@ describe( 'useTemplates', () => {
 					collection_id: 7,
 					field_values: { 'field-1': 'Open' },
 					is_default: true,
+					excerpt: 'Steps to reproduce',
 					modified: '2026-12-01T10:00:00',
+					menu_order: 3,
 				},
 			],
 		} );

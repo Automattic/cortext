@@ -5,12 +5,15 @@ import {
 	MenuItem,
 	Notice,
 } from '@wordpress/components';
+import { useDispatch } from '@wordpress/data';
 import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
+import { store as noticesStore } from '@wordpress/notices';
 
 import {
 	instantiateTemplate,
+	menuTemplates,
 	refreshTemplateLists,
 	TEMPLATE_KIND_ROW,
 	useCreateTemplate,
@@ -18,6 +21,7 @@ import {
 } from '../templates';
 import { useCreateRowDocument } from './rowDocumentCreation';
 
+import SortableTemplateItems from './SortableTemplateItems';
 import TemplatesManagerModal from './TemplatesManagerModal';
 
 // Only scalar `is` filters can be copied without changing their meaning.
@@ -64,7 +68,21 @@ export default function DataViewNewRowButton( {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
-	const [ error, setError ] = useState( null );
+	const isToolbar = presentation === 'toolbar';
+	// In the view bar a notice would land among the view controls, so errors
+	// show as a snackbar there.
+	const [ notice, setNotice ] = useState( null );
+	const { createErrorNotice } = useDispatch( noticesStore );
+	const setError = useCallback(
+		( message ) => {
+			if ( isToolbar && message ) {
+				createErrorNotice( message, { type: 'snackbar' } );
+				return;
+			}
+			setNotice( message );
+		},
+		[ isToolbar, createErrorNotice ]
+	);
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
 		collectionId,
@@ -75,6 +93,12 @@ export default function DataViewNewRowButton( {
 	// menu keeps a blank option next to the templates.
 	const defaultTemplate = useMemo(
 		() => templates.find( ( template ) => template.is_default ) ?? null,
+		[ templates ]
+	);
+	// Every template is listed in the order set by dragging them, the
+	// default included. The blank document stays last.
+	const orderedTemplates = useMemo(
+		() => menuTemplates( templates ).shown,
 		[ templates ]
 	);
 
@@ -136,6 +160,7 @@ export default function DataViewNewRowButton( {
 			presetMeta,
 			onCreated,
 			createRowDocument,
+			setError,
 		]
 	);
 
@@ -154,23 +179,29 @@ export default function DataViewNewRowButton( {
 		} finally {
 			setIsCreatingTemplate( false );
 		}
-	}, [ collectionId, createTemplate ] );
+	}, [ collectionId, createTemplate, setError ] );
 
-	const primaryClassName =
-		'cortext-data-view__new-row' +
-		( presentation === 'grid-card'
-			? ' cortext-data-view__new-row-card'
-			: '' ) +
-		( presentation === 'list-row'
-			? ' cortext-data-view__new-row-list'
-			: '' ) +
-		( presentation === 'board-column' ? ' cortext-board__new-row' : '' );
+	// The view bar's New is the collection's main action, a primary split
+	// button. The ones in the table, board and grid stay quiet.
+	const primaryClassName = isToolbar
+		? 'cortext-data-view__toolbar-new'
+		: 'cortext-data-view__new-row' +
+		  ( presentation === 'grid-card'
+				? ' cortext-data-view__new-row-card'
+				: '' ) +
+		  ( presentation === 'list-row'
+				? ' cortext-data-view__new-row-list'
+				: '' ) +
+		  ( presentation === 'board-column' ? ' cortext-board__new-row' : '' );
+	const variant = isToolbar ? 'primary' : 'tertiary';
 
 	const primaryButton = (
 		<Button
 			className={ primaryClassName }
-			variant="tertiary"
-			icon={ plus }
+			variant={ variant }
+			size={ isToolbar ? 'compact' : undefined }
+			// Like Notion's, the view bar's New reads as a word.
+			icon={ isToolbar ? undefined : plus }
 			onClick={ () =>
 				createRow( defaultTemplate, { fallbackToBlank: true } )
 			}
@@ -180,13 +211,38 @@ export default function DataViewNewRowButton( {
 			{ __( 'New', 'cortext' ) }
 		</Button>
 	);
+	const renderTemplateItem = ( template, onClose ) => (
+		<MenuItem
+			key={ template.id }
+			icon={ page }
+			iconPosition="left"
+			onClick={ () => {
+				createRow( template );
+				onClose();
+			} }
+		>
+			{ sprintf(
+				/* translators: %s: template title. */
+				__( 'Create from “%s”', 'cortext' ),
+				template.title || __( 'Untitled template', 'cortext' )
+			) }
+		</MenuItem>
+	);
 	const optionsMenu = (
 		<Dropdown
-			popoverProps={ { placement: 'bottom-start' } }
+			contentClassName="cortext-new-row-menu"
+			popoverProps={ {
+				placement: isToolbar ? 'bottom-end' : 'bottom-start',
+			} }
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
-					className="cortext-data-view__new-row-template-menu"
-					variant="tertiary"
+					className={
+						isToolbar
+							? 'cortext-data-view__toolbar-new-menu'
+							: 'cortext-data-view__new-row-template-menu'
+					}
+					variant={ variant }
+					size={ isToolbar ? 'compact' : undefined }
 					icon={ chevronDown }
 					onClick={ onToggle }
 					label={ __( 'Choose how to create a document', 'cortext' ) }
@@ -197,15 +253,24 @@ export default function DataViewNewRowButton( {
 						areTemplatesResolving ||
 						! collectionId
 					}
-					isPressed={ isOpen }
+					// A pressed primary button loses its fill.
+					isPressed={ ! isToolbar && isOpen }
 					aria-expanded={ isOpen }
 				/>
 			) }
 			renderContent={ ( { onClose } ) => (
 				<>
 					<MenuGroup>
+						<SortableTemplateItems
+							templates={ orderedTemplates }
+							renderItem={ ( template ) =>
+								renderTemplateItem( template, onClose )
+							}
+							onError={ setError }
+						/>
 						<MenuItem
-							icon={ plus }
+							icon={ page }
+							iconPosition="left"
 							onClick={ () => {
 								createRow();
 								onClose();
@@ -213,27 +278,11 @@ export default function DataViewNewRowButton( {
 						>
 							{ __( 'Blank document', 'cortext' ) }
 						</MenuItem>
-						{ templates.map( ( template ) => (
-							<MenuItem
-								key={ template.id }
-								icon={ page }
-								onClick={ () => {
-									createRow( template );
-									onClose();
-								} }
-							>
-								{ sprintf(
-									/* translators: %s: template title. */
-									__( 'Create from “%s”', 'cortext' ),
-									template.title ||
-										__( 'Untitled template', 'cortext' )
-								) }
-							</MenuItem>
-						) ) }
 					</MenuGroup>
 					<MenuGroup>
 						<MenuItem
 							icon={ layout }
+							iconPosition="left"
 							onClick={ () => {
 								createRowTemplate();
 								onClose();
@@ -243,6 +292,7 @@ export default function DataViewNewRowButton( {
 						</MenuItem>
 						<MenuItem
 							icon={ cog }
+							iconPosition="left"
 							onClick={ () => {
 								setIsManagingTemplates( true );
 								onClose();
@@ -255,24 +305,25 @@ export default function DataViewNewRowButton( {
 			) }
 		/>
 	);
-	const controlsClassName =
-		'cortext-data-view__new-row-controls' +
-		( presentation === 'footer'
-			? ' cortext-data-view__new-row-controls--footer'
-			: '' );
+	const controlsClassName = isToolbar
+		? 'cortext-data-view__toolbar-new-controls'
+		: 'cortext-data-view__new-row-controls' +
+		  ( presentation === 'footer'
+				? ' cortext-data-view__new-row-controls--footer'
+				: '' );
 	const controls = (
 		<div className={ controlsClassName }>
 			{ primaryButton }
 			{ optionsMenu }
 		</div>
 	);
-	const notice = error ? (
+	const errorNotice = notice ? (
 		<Notice
 			status="error"
 			isDismissible
-			onRemove={ () => setError( null ) }
+			onRemove={ () => setNotice( null ) }
 		>
-			{ error }
+			{ notice }
 		</Notice>
 	) : null;
 	const templatesManager = isManagingTemplates ? (
@@ -280,6 +331,8 @@ export default function DataViewNewRowButton( {
 			kind={ TEMPLATE_KIND_ROW }
 			collectionId={ collectionId }
 			onClose={ () => setIsManagingTemplates( false ) }
+			onUse={ createRow }
+			onReopen={ () => setIsManagingTemplates( true ) }
 		/>
 	) : null;
 
@@ -287,7 +340,7 @@ export default function DataViewNewRowButton( {
 		return (
 			<div className="cortext-data-view__new-row-card-wrapper">
 				{ controls }
-				{ notice }
+				{ errorNotice }
 				{ templatesManager }
 			</div>
 		);
@@ -296,7 +349,7 @@ export default function DataViewNewRowButton( {
 	return (
 		<>
 			{ controls }
-			{ notice }
+			{ errorNotice }
 			{ templatesManager }
 		</>
 	);

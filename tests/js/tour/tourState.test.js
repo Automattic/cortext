@@ -3,8 +3,6 @@ import {
 	eligibleSteps,
 	normalizeTour,
 	pickStep,
-	previousIntroStep,
-	reopenStep,
 } from '../../../src/tour/tourState';
 
 const always = () => true;
@@ -76,36 +74,12 @@ describe( 'pickStep', () => {
 	} );
 } );
 
-describe( 'previousIntroStep', () => {
-	it( 'goes back to the closest intro step that is done', () => {
-		const tour = { off: false, done: [ 'welcome' ] };
-
-		expect( previousIntroStep( steps, tour, steps[ 2 ] ) ).toBe(
-			steps[ 0 ]
-		);
-	} );
-
-	it( 'has nothing before the first step or for contextual steps', () => {
-		const tour = { off: false, done: [ 'welcome', 'look' ] };
-
-		expect( previousIntroStep( steps, fresh, steps[ 0 ] ) ).toBeNull();
-		expect( previousIntroStep( steps, tour, steps[ 3 ] ) ).toBeNull();
-	} );
-} );
-
 describe( 'progress', () => {
 	it( 'completes a step once', () => {
 		const tour = completeStep( fresh, 'welcome' );
 
 		expect( tour.done ).toEqual( [ 'welcome' ] );
 		expect( completeStep( tour, 'welcome' ) ).toBe( tour );
-	} );
-
-	it( 'reopens a step', () => {
-		expect(
-			reopenStep( { off: false, done: [ 'welcome', 'look' ] }, 'welcome' )
-				.done
-		).toEqual( [ 'look' ] );
 	} );
 
 	it( 'reads missing or malformed progress as a fresh tour', () => {

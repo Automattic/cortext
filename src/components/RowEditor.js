@@ -18,6 +18,8 @@ import { SlotFillProvider } from '@wordpress/components';
 import usePostLock from '../hooks/usePostLock';
 import { getReadOnlyState } from '../documents/readOnly';
 import { getEditorSettings } from './initEditor';
+import { documentFeatures } from '../documents/capabilities';
+import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import { useEditorsLocked } from './ActiveEditorContext';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { EditorSurfaceProvider } from './EditorSurfaceContext';
@@ -110,6 +112,9 @@ function DetailPaneContent( {
 	const [ isEditorReady, setIsEditorReady ] = useState( false );
 	const notifiedReadyKeyRef = useRef( null );
 	const handleReady = useCallback( () => setIsEditorReady( true ), [] );
+	// A page made with /page in the peek opens here with its title ready.
+	const { request: surfaceFocusRequest, consume: completeSurfaceFocus } =
+		useSurfaceFocusIntent();
 	const isPostLockSettled =
 		isLifecycleReadOnly ||
 		! postLock.isReadOnly ||
@@ -163,6 +168,9 @@ function DetailPaneContent( {
 				onReady={ handleReady }
 				onRestored={ onRestored }
 				showIdentityActions={ kind.showIdentityActions }
+				surfaceFocusRequest={ surfaceFocusRequest }
+				completeSurfaceFocus={ completeSurfaceFocus }
+				isEditorSurfaceDisplayed={ isEditorReady }
 			/>
 			<PostLockModal
 				isOpen={ ! isLifecycleReadOnly && postLock.isLocked }
@@ -234,7 +242,11 @@ function RowEditor( {
 	return (
 		<EditorProvider
 			post={ post }
-			settings={ getEditorSettings( kind.editorSettings ) }
+			settings={ getEditorSettings( {
+				canCreateChild:
+					kind.editorSettings.canCreateChild ??
+					documentFeatures( post ).canCreateChild,
+			} ) }
 			useSubRegistry
 		>
 			<CortextLinkSuggestions />

@@ -1,0 +1,20 @@
+.cortext-brand-mark {
+	display: block;
+}
+
+// The fill matches what the mark sits on; set `--cortext-brand-mark-surface`
+// where that isn't the sidebar.
+.cortext-brand-mark__fill {
+	fill: var(--cortext-brand-mark-surface, var(--cortext-sidebar-surface));
+}
+
+// The lines take the accent where it reads on the surface and the strong ink
+// where it doesn't (`--cortext-brand-mark-lines`, from the palette). Small
+// marks set `--cortext-brand-mark-weight` (in units of the 1024 box) to
+// thicken the lines, which read too thin at sidebar size.
+.cortext-brand-mark__lines {
+	fill: var(--cortext-brand-mark-lines);
+	stroke: var(--cortext-brand-mark-lines);
+	stroke-width: var(--cortext-brand-mark-weight, 0);
+	stroke-linejoin: round;
+}

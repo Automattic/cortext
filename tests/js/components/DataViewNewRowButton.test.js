@@ -5,6 +5,12 @@ jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
 	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 
+const mockCreateErrorNotice = jest.fn();
+jest.mock( '@wordpress/data', () => ( {
+	useDispatch: () => ( { createErrorNotice: mockCreateErrorNotice } ),
+} ) );
+jest.mock( '@wordpress/notices', () => ( { store: 'core/notices' } ) );
+
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
 	sprintf: ( template, value ) => template.replace( '%s', value ),
@@ -29,11 +35,13 @@ jest.mock( '@wordpress/components', () => {
 			onClick,
 			disabled,
 			isBusy,
+			variant,
 		} ) => (
 			<button
 				type="button"
 				aria-label={ label }
 				className={ className }
+				data-variant={ variant }
 				onClick={ onClick }
 				disabled={ disabled || isBusy }
 			>
@@ -72,6 +80,8 @@ const mockCreateTemplate = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	instantiateTemplate: jest.fn(),
+	menuTemplates: jest.requireActual( '../../../src/templates/menuTemplates' )
+		.menuTemplates,
 	refreshTemplateLists: jest.fn(),
 	TEMPLATE_KIND_ROW: 'row',
 	useCreateTemplate: () => mockCreateTemplate,
@@ -83,6 +93,14 @@ jest.mock( '../../../src/components/TemplatesManagerModal', () => ( props ) => (
 		{ props.kind } { props.collectionId }
 	</div>
 ) );
+
+// Dragging has its own tests. Here the menu only needs the items, in order.
+jest.mock(
+	'../../../src/components/SortableTemplateItems',
+	() =>
+		( { templates, renderItem } ) =>
+			templates.map( renderItem )
+);
 
 import DataViewNewRowButton from '../../../src/components/DataViewNewRowButton';
 import {
@@ -357,6 +375,30 @@ describe( 'DataViewNewRowButton templates', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'shows errors in the view bar as a snackbar', async () => {
+		mockCreateTemplate.mockRejectedValueOnce(
+			new Error( "Couldn't create the template." )
+		);
+
+		renderButton( { presentation: 'toolbar' } );
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'New template' } )
+		);
+
+		await waitFor( () =>
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				"Couldn't create the template.",
+				{ type: 'snackbar' }
+			)
+		);
+		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
 	it( 'opens the template list from Manage templates', () => {
 		renderButton();
 
@@ -372,6 +414,59 @@ describe( 'DataViewNewRowButton templates', () => {
 		expect( screen.getByTestId( 'templates-manager' ) ).toHaveTextContent(
 			'row 7'
 		);
+	} );
+
+	it( 'lists every template in menu order, then the blank document', () => {
+		useTemplates.mockReturnValue( {
+			templates: [
+				{ id: 10, title: 'Alpha', menu_order: 2 },
+				{ id: 11, title: 'Beta', menu_order: 0 },
+				{ id: 12, title: 'Gamma', menu_order: 1 },
+				{ id: 13, title: 'Delta', menu_order: 3, is_default: true },
+			],
+		} );
+		renderButton();
+
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+
+		expect(
+			screen
+				.getAllByRole( 'menuitem' )
+				.map( ( item ) => item.textContent )
+				.filter( ( text ) => text.startsWith( 'Create from' ) )
+		).toEqual( [
+			'Create from “Beta”',
+			'Create from “Gamma”',
+			'Create from “Alpha”',
+			'Create from “Delta”',
+		] );
+		expect(
+			screen
+				.getAllByRole( 'menuitem' )
+				.map( ( item ) => item.textContent )
+				.slice( 4, 5 )
+		).toEqual( [ 'Blank document' ] );
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'More templates…' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'makes the view bar New a primary split button', () => {
+		const { container } = renderButton( { presentation: 'toolbar' } );
+
+		expect(
+			container.querySelector( '.cortext-data-view__toolbar-new' )
+		).toHaveAttribute( 'data-variant', 'primary' );
+		expect(
+			container.querySelector( '.cortext-data-view__toolbar-new-menu' )
+		).toHaveAttribute( 'data-variant', 'primary' );
+		expect(
+			container.querySelector( '.cortext-data-view__new-row' )
+		).toBeNull();
 	} );
 
 	it( 'creates from the default template with New', async () => {

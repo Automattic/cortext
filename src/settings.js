@@ -50,11 +50,17 @@ export function getTourProgress() {
 	return normalizeTour( getSettings()?.tour );
 }
 
+// The workspace still holds pages the sample content added.
+export function hasSampleContent() {
+	return getSettings()?.sampleContent === true;
+}
+
 export function getUsageStats() {
 	const usageStats = getSettings()?.usageStats;
 	return {
 		enabled: usageStats?.enabled === true,
 		locked: usageStats?.locked === true,
+		decided: usageStats?.decided === true,
 	};
 }
 

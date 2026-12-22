@@ -1446,12 +1446,13 @@ final class RowsController {
 
 	/**
 	 * Formats resolved references for a relation field. Each reference carries
-	 * the target's post status, so clients can mark archived targets.
+	 * the target's post status, so clients can mark archived targets, and the
+	 * address of its published page, empty while readers can't open it.
 	 *
 	 * @param int                   $row_id   Row post ID.
 	 * @param int                   $field_id Relation field post ID.
 	 * @param RowFormatContext|null $ctx      Formatting context for rows responses.
-	 * @return array<int,array{id:int,slug:string,title:array{raw:string,rendered:string},collectionId:int,collectionColor:int,status:string}>
+	 * @return array<int,array{id:int,slug:string,title:array{raw:string,rendered:string},collectionId:int,collectionColor:int,status:string,link:string}>
 	 */
 	private function format_relation_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): array {
 		$relation_meta = $this->relation_field_meta_for( $field_id, $ctx );
@@ -1483,6 +1484,7 @@ final class RowsController {
 				'collectionId'    => $target_collection_id,
 				'collectionColor' => $target_color,
 				'status'          => $target->post_status,
+				'link'            => $this->public_link( $target ),
 			);
 		}
 
@@ -2220,6 +2222,7 @@ final class RowsController {
 				'rendered' => $post->post_title,
 			),
 			'status'         => $post->post_status,
+			'link'           => $this->public_link( $post ),
 			'cortext_frozen' => DocumentFreeze::details( (int) $post->ID ),
 			'created_at'     => $this->format_gmt_date( $post->post_date_gmt ),
 			'modified_at'    => $this->format_gmt_date( $post->post_modified_gmt ),
@@ -2231,6 +2234,16 @@ final class RowsController {
 			'cover'          => $this->cover_data_for_post( $post ),
 			'meta'           => $meta,
 		);
+	}
+
+	/**
+	 * The address of a row's published page, or an empty string while
+	 * readers can't open it, so public views link only rows that have one.
+	 *
+	 * @param WP_Post $post Row post object.
+	 */
+	private function public_link( WP_Post $post ): string {
+		return is_post_publicly_viewable( $post ) ? (string) get_permalink( $post ) : '';
 	}
 
 	/**

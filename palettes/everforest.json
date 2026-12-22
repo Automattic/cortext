@@ -80,7 +80,6 @@
 			"versions": {
 				"soft": {
 					"label": "Soft",
-					"official": true,
 					"colors": {
 						"surface": "#333c43",
 						"sidebar": "#293136",
@@ -90,7 +89,6 @@
 				},
 				"hard": {
 					"label": "Hard",
-					"official": true,
 					"colors": {
 						"surface": "#272e33",
 						"sidebar": "#1e2326",

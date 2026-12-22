@@ -6,19 +6,12 @@ import { followPaletteCss } from '../theming/paletteStyle';
 
 // The theme's CSS is the source of truth: read the seed colors back from
 // it so ThemeProvider derives the WordPress design tokens from the same
-// values the shell paints with, on the surface named. The accent is the
-// theme's when it sets one for components, and the admin color scheme's
-// otherwise.
+// values the shell paints with, on the surface named, accent included.
 function readSeedColors( surface ) {
 	const style = window.getComputedStyle( document.documentElement );
-	const primary =
-		style.getPropertyValue( '--cortext-components-accent' ).trim() ||
-		window
-			.getComputedStyle( document.body )
-			.getPropertyValue( '--wp-admin-theme-color' )
-			.trim();
 	return {
-		primary: primary || undefined,
+		primary:
+			style.getPropertyValue( '--cortext-accent' ).trim() || undefined,
 		background: style.getPropertyValue( surface ).trim() || undefined,
 	};
 }
@@ -32,7 +25,7 @@ function useThemeSettings( surface ) {
 	const corners =
 		( window.cortextBootstrap?.interfaces ?? [] ).find(
 			( entry ) => entry.id === shell
-		)?.corners ?? 'subtle';
+		)?.corners ?? 'moderate';
 	const [ color, setColor ] = useState( () => readSeedColors( surface ) );
 	useEffect( () => {
 		setColor( readSeedColors( surface ) );

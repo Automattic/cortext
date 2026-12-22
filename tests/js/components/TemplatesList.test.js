@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
@@ -30,7 +36,12 @@ jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
 	Button: ( { children, label, onClick, disabled } ) => (
-		<button type="button" onClick={ onClick } disabled={ disabled }>
+		<button
+			type="button"
+			aria-label={ label }
+			onClick={ onClick }
+			disabled={ disabled }
+		>
 			{ children ?? label }
 		</button>
 	),
@@ -89,7 +100,11 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 												: action.callback( [ item ] )
 										}
 									>
-										{ `${ action.label } ${ item.id }` }
+										{ `${
+											typeof action.label === 'function'
+												? action.label( [ item ] )
+												: action.label
+										} ${ item.id }` }
 									</button>
 								) ) }
 						</div>
@@ -106,12 +121,34 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 	};
 } );
 
+// Dragging rows has its own tests; this one moves the last listed template
+// to the top, as a drop would.
+jest.mock( '../../../src/components/DataViewRowReorder', () => ( props ) => (
+	<button
+		type="button"
+		onClick={ () => {
+			const last = props.rows[ props.rows.length - 1 ];
+			props.onReorder( [
+				last,
+				...props.data.filter( ( item ) => item !== last ),
+			] );
+		} }
+	>
+		{ `Drag ${ props.rows.map( ( row ) => row.id ).join( ',' ) }` }
+	</button>
+) );
+
+const mockReorderTemplates = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	TEMPLATE_KIND_ROW: 'row',
 	deleteTemplate: jest.fn(),
 	duplicateTemplate: jest.fn(),
 	setTemplateDefault: jest.fn(),
+	sortMenuTemplates: jest.requireActual(
+		'../../../src/templates/menuTemplates'
+	).sortMenuTemplates,
+	reorderTemplates: ( ...args ) => mockReorderTemplates( ...args ),
 	useTemplates: jest.fn(),
 } ) );
 
@@ -128,6 +165,8 @@ const templates = [
 	{
 		id: 1,
 		title: 'Brief',
+		excerpt:
+			'Goals for <span class="cortext-mention" data-crtxt-mention="9">Launch plan</span>',
 		field_values: {
 			'field-9': 'Modernist',
 			'field-10': '',
@@ -147,6 +186,7 @@ const templates = [
 function renderList( props = {} ) {
 	const handlers = {
 		onEdit: jest.fn(),
+		onUse: jest.fn(),
 		onDismissError: jest.fn(),
 	};
 	render(
@@ -161,6 +201,7 @@ function renderList( props = {} ) {
 }
 
 beforeEach( () => {
+	mockReorderTemplates.mockReset();
 	deleteTemplate.mockReset();
 	duplicateTemplate.mockReset();
 	setTemplateDefault.mockReset();
@@ -188,14 +229,64 @@ describe( 'TemplatesList', () => {
 		);
 	} );
 
+	it( 'shows how a template starts, and nothing for an empty one', () => {
+		renderList();
+
+		expect( screen.getByTestId( 'row-1' ) ).toHaveTextContent(
+			'Goals for Launch plan'
+		);
+		// Its tokens come as chips, as in the editor.
+		expect(
+			screen.getByTestId( 'row-1' ).querySelector( '.cortext-mention' )
+		).toHaveTextContent( 'Launch plan' );
+		expect(
+			screen
+				.getByTestId( 'row-2' )
+				.querySelector( '.cortext-templates-list__excerpt' )
+		).toBeNull();
+	} );
+
 	it( 'opens a template from its title and from Edit', () => {
 		const { onEdit } = renderList();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Edit “Untitled template”' } )
+		);
 		fireEvent.click( screen.getByRole( 'button', { name: 'Edit 2' } ) );
 
 		expect( onEdit ).toHaveBeenNthCalledWith( 1, 1 );
 		expect( onEdit ).toHaveBeenNthCalledWith( 2, 2 );
+		expect( onEdit ).toHaveBeenNthCalledWith( 3, 2 );
+		// The blank document has nothing to edit.
+		expect(
+			screen.queryByRole( 'button', { name: 'Edit “Blank document”' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'creates from a template or a blank document with Use', async () => {
+		const { onEdit, onUse } = renderList();
+
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use “Brief”' } )
+			)
+		);
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Use “Blank document”',
+				} )
+			)
+		);
+
+		expect( onUse ).toHaveBeenNthCalledWith( 1, templates[ 0 ] );
+		expect( onUse ).toHaveBeenNthCalledWith( 2, null );
+		expect( onEdit ).not.toHaveBeenCalled();
+		// The blank document has nothing to open.
+		expect(
+			screen.queryByRole( 'button', { name: 'Blank document' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'duplicates a template', async () => {
@@ -254,13 +345,61 @@ describe( 'TemplatesList', () => {
 		);
 	} );
 
-	it( 'says when there are no templates yet', () => {
+	it( 'lists the blank document last, as the default when no template is', () => {
 		useTemplates.mockReturnValue( { templates: [], isResolving: false } );
 		renderList();
 
+		expect( screen.getByTestId( 'row-blank' ) ).toHaveTextContent(
+			'Blank document'
+		);
+		expect( screen.getByTestId( 'row-blank' ) ).toHaveTextContent(
+			'Default'
+		);
+		// It can't be opened, copied or removed.
 		expect(
-			screen.getByText( 'No templates yet. Start one with New template.' )
-		).toBeInTheDocument();
+			screen.queryByRole( 'button', { name: 'Blank document' } )
+		).not.toBeInTheDocument();
+		for ( const label of [ 'Edit', 'Duplicate', 'Delete' ] ) {
+			expect(
+				screen.queryByRole( 'button', { name: `${ label } blank` } )
+			).not.toBeInTheDocument();
+		}
+	} );
+
+	it( 'makes the blank document the default again', async () => {
+		setTemplateDefault.mockResolvedValue( {} );
+		renderList();
+
+		expect( screen.getByTestId( 'row-blank' ) ).not.toHaveTextContent(
+			'Default'
+		);
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use as default blank' } )
+			);
+		} );
+
+		expect( setTemplateDefault ).toHaveBeenCalledWith( 2, false );
+	} );
+
+	it( 'creates one document per click while the first is on its way', async () => {
+		let finish;
+		const onUse = jest.fn(
+			() => new Promise( ( resolve ) => ( finish = resolve ) )
+		);
+		renderList( { onUse } );
+		const create = () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use “Brief”' } )
+			);
+
+		create();
+		create();
+		expect( onUse ).toHaveBeenCalledTimes( 1 );
+
+		await act( async () => finish() );
+		create();
+		expect( onUse ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'marks the default template and offers to switch it', async () => {
@@ -290,5 +429,35 @@ describe( 'TemplatesList', () => {
 
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 1, 1, true );
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 2, 2, false );
+	} );
+
+	it( 'lists the templates in menu order and saves a drop', async () => {
+		useTemplates.mockReturnValue( {
+			templates: [
+				{ id: 1, title: 'One', menu_order: 1 },
+				{ id: 2, title: 'Two', menu_order: 2, is_default: true },
+				{ id: 3, title: 'Three', menu_order: 0 },
+			],
+			isResolving: false,
+		} );
+		mockReorderTemplates.mockResolvedValue( [] );
+		renderList();
+
+		// The default moves like any template; the blank document stays
+		// last and can't be dragged.
+		expect(
+			screen
+				.getAllByTestId( /^row-/ )
+				.map( ( row ) => row.dataset.testid )
+		).toEqual( [ 'row-3', 'row-1', 'row-2', 'row-blank' ] );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Drag 3,1,2' } ) );
+
+		await waitFor( () =>
+			expect( mockReorderTemplates ).toHaveBeenCalledWith( [
+				expect.objectContaining( { id: 2 } ),
+				expect.objectContaining( { id: 3 } ),
+				expect.objectContaining( { id: 1 } ),
+			] )
+		);
 	} );
 } );

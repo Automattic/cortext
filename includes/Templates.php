@@ -192,6 +192,56 @@ final class Templates {
 	}
 
 	/**
+	 * Saves the order of the New menus: each template's `menu_order` becomes
+	 * its place in `$ids`. Moving a template isn't editing it, so its edit
+	 * date stays.
+	 *
+	 * @param int[] $ids Template ids in their new order.
+	 * @return array<int, int>|WP_Error Each template's place, by id.
+	 */
+	public function reorder( array $ids ) {
+		$ids   = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		$posts = array();
+		foreach ( $ids as $id ) {
+			$post = $this->get_template_post( $id );
+			if ( $post instanceof WP_Error ) {
+				return $post;
+			}
+			if ( ! current_user_can( 'edit_post', $id ) ) {
+				return new WP_Error(
+					'cortext_template_forbidden',
+					__( "You can't change the order of these templates.", 'cortext' ),
+					array( 'status' => 403 )
+				);
+			}
+			$posts[] = $post;
+		}
+
+		// Only the column changes: saving the whole post would move its edit
+		// date and could write back a title or content being saved meanwhile.
+		global $wpdb;
+		$order = array();
+		foreach ( $posts as $index => $post ) {
+			$order[ (int) $post->ID ] = $index;
+			if ( (int) $post->menu_order === $index ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$saved = $wpdb->update( $wpdb->posts, array( 'menu_order' => $index ), array( 'ID' => (int) $post->ID ) );
+			clean_post_cache( (int) $post->ID );
+			if ( false === $saved ) {
+				return new WP_Error(
+					'cortext_template_order_failed',
+					__( "Couldn't save the templates' order.", 'cortext' ),
+					array( 'status' => 500 )
+				);
+			}
+		}
+
+		return $order;
+	}
+
+	/**
 	 * Copies a template's title, content and defaults into a new template.
 	 * Defaults for properties the collection no longer has are left out.
 	 *

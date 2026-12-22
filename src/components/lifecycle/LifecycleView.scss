@@ -82,7 +82,7 @@
 		outline: none;
 
 		&:focus-visible {
-			box-shadow: 0 0 0 var(--wp-admin-border-width-focus) var(--cortext-accent);
+			box-shadow: 0 0 0 var(--cortext-focus-width) var(--cortext-accent);
 			border-radius: $radius-small;
 		}
 	}
@@ -163,19 +163,6 @@
 
 	&__item-details {
 		flex: 0 0 auto;
-	}
-
-	&__badge {
-		flex: 0 0 auto;
-		display: inline-flex;
-		align-items: center;
-		height: 16px;
-		padding: 0 6px;
-		border-radius: 999px;
-		background: var(--cortext-state-hover-strong);
-		color: var(--cortext-text-muted);
-		font-size: 10px;
-		font-weight: 600;
 	}
 
 	&__message {

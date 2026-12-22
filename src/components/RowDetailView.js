@@ -12,6 +12,7 @@ import {
 import { __, _n, sprintf } from '@wordpress/i18n';
 import {
 	chevronDown,
+	chevronLeft,
 	chevronUp,
 	closeSmall,
 	pencil,
@@ -140,6 +141,7 @@ export function ModeControl( { mode, modes, onChangeMode } ) {
 function DetailShell( {
 	actions,
 	arePropertiesVisible,
+	back,
 	banner,
 	children,
 	documentId,
@@ -149,6 +151,7 @@ function DetailShell( {
 	isPropertiesLayoutEditing,
 	kind,
 	mode,
+	onBack,
 	onClose,
 	onDiscardPending,
 	onModeChange,
@@ -181,6 +184,17 @@ function DetailShell( {
 					role="toolbar"
 					aria-label={ __( 'Detail tools', 'cortext' ) }
 				>
+					{ back ? (
+						<div className="cortext-row-detail__toolbar-group">
+							<Button
+								className="cortext-row-detail__toolbar-button"
+								icon={ chevronLeft }
+								onClick={ onBack }
+							>
+								{ back.label }
+							</Button>
+						</div>
+					) : null }
 					<div className="cortext-row-detail__toolbar-group">
 						<Button
 							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
@@ -322,6 +336,7 @@ function LoadingDetail( { onClose } ) {
 export default function RowDetailView( {
 	actions,
 	allFields,
+	back = null,
 	banner,
 	canGoNext,
 	canGoPrevious,
@@ -332,6 +347,7 @@ export default function RowDetailView( {
 	mode,
 	mutationContext,
 	onApi,
+	onBack,
 	onClose,
 	onDiscardPending,
 	onModeChange,
@@ -557,6 +573,7 @@ export default function RowDetailView( {
 			<DetailShell
 				actions={ canUseRowControls ? actions : null }
 				arePropertiesVisible={ arePropertiesVisible }
+				back={ back }
 				banner={ banner }
 				canGoNext={ canUseRowControls && canGoNext }
 				canGoPrevious={ canUseRowControls && canGoPrevious }
@@ -567,6 +584,7 @@ export default function RowDetailView( {
 				isPropertiesLayoutEditing={ isPropertiesLayoutEditing }
 				kind={ getPeekKind( postType ) }
 				mode={ normalizedMode }
+				onBack={ onBack }
 				onClose={ onClose }
 				onDiscardPending={ onDiscardPending }
 				onModeChange={ onModeChange }

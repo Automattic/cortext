@@ -20,8 +20,10 @@ import TemplatesList from './TemplatesList';
 import {
 	TEMPLATE_KIND_PAGE,
 	TEMPLATE_KIND_ROW,
+	useCreateFromTemplateAndOpen,
 	useCreateTemplate,
 	useOpenTemplate,
+	useTemplatesTitles,
 } from '../templates';
 
 /**
@@ -35,7 +37,9 @@ import {
 export default function TemplatesPane( { collectionId = null, isActive } ) {
 	const kind = collectionId ? TEMPLATE_KIND_ROW : TEMPLATE_KIND_PAGE;
 	const openTemplate = useOpenTemplate();
+	const createFromTemplateAndOpen = useCreateFromTemplateAndOpen();
 	const createTemplate = useCreateTemplate();
+	const titles = useTemplatesTitles( collectionId );
 	const [ error, setError ] = useState( null );
 	const [ isCreating, setIsCreating ] = useState( false );
 	const { record: collection } = useEntityRecord(
@@ -82,9 +86,7 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 		>
 			<HStack alignment="topLeft" justify="space-between">
 				<VStack spacing={ 1 }>
-					<Heading level={ 2 }>
-						{ __( 'Templates', 'cortext' ) }
-					</Heading>
+					<Heading level={ 2 }>{ titles.manage }</Heading>
 					<Text className="cortext-templates-pane__description">
 						{ description }
 					</Text>
@@ -108,6 +110,22 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 					onEdit={ ( templateId ) =>
 						openTemplate( templateId, { collectionId } )
 					}
+					onUse={ async ( template ) => {
+						setError( null );
+						try {
+							await createFromTemplateAndOpen( template, {
+								collectionId,
+							} );
+						} catch ( caught ) {
+							setError(
+								caught?.message ??
+									__(
+										"Couldn't create a document.",
+										'cortext'
+									)
+							);
+						}
+					} }
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

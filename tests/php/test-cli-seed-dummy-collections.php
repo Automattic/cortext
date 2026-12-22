@@ -1266,7 +1266,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 		$titles    = array_map( static fn( $post ) => $post->post_title, $templates );
 		sort( $titles );
-		$this->assertSame( array( 'Bug report', 'Decision record', 'Feature request', 'Project brief' ), $titles );
+		$this->assertSame( array( 'Bug report', 'Chore', 'Decision record', 'Feature request', 'Project brief', 'Research spike' ), $titles );
 
 		$bug = current( array_filter( $templates, static fn( $post ) => 'Bug report' === $post->post_title ) );
 		$ids = array();

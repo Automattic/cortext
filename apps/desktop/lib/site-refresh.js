@@ -211,16 +211,12 @@ async function ensureSiteFromSnapshot( { snapshotZip, siteRoot, version } ) {
 	}
 }
 
-// Refresh the extracted site's code from the bundled snapshot when this app is
-// newer than the marker. Keep the user's database, uploads, and wp-config.
-// Returns true when it replaces the code.
-async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
-	recoverInterruptedSwap( siteRoot );
-
-	const wordpressDir = path.join( siteRoot, 'wordpress' );
-	if ( ! fs.existsSync( wordpressDir ) ) {
-		// No site has been extracted yet; first-run extraction writes the marker.
-		return false;
+// What this launch has to do to the site before PHP starts: 'setup' when there
+// is none yet, 'update' when the bundled snapshot is newer than the site, or
+// null. An interrupted swap still to be restored reads as 'setup'.
+function pendingSiteWork( { snapshotZip, siteRoot, version } ) {
+	if ( ! fs.existsSync( path.join( siteRoot, 'wordpress', 'index.php' ) ) ) {
+		return 'setup';
 	}
 
 	const markerString = readMarker( siteRoot );
@@ -228,7 +224,7 @@ async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
 	const marker = parseVersion( markerString );
 	// Exact same build, including prerelease suffix: no refresh needed.
 	if ( markerString && markerString === String( version ) ) {
-		return false;
+		return null;
 	}
 	// Never downgrade. If the marker is numerically newer, the user already ran
 	// a build ahead of this bundle; replacing code under that database could
@@ -236,12 +232,26 @@ async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
 	// prereleases (0.2.0-rc.1 -> 0.2.0-rc.2) still refresh, matching the app
 	// binary swap.
 	if ( current && marker && isNewer( marker, current ) ) {
-		return false;
+		return null;
 	}
 	if ( ! fs.existsSync( snapshotZip ) ) {
+		return null;
+	}
+	return 'update';
+}
+
+// Refresh the extracted site's code from the bundled snapshot when this app is
+// newer than the marker. Keep the user's database, uploads, and wp-config.
+// Returns true when it replaces the code.
+async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
+	recoverInterruptedSwap( siteRoot );
+
+	// With no site yet, first-run extraction writes the marker.
+	if ( pendingSiteWork( { snapshotZip, siteRoot, version } ) !== 'update' ) {
 		return false;
 	}
 
+	const wordpressDir = path.join( siteRoot, 'wordpress' );
 	const stamp = `${ Date.now() }-${ process.pid }`;
 	const nextSite = path.join( siteRoot, `.next-${ stamp }` );
 	const bakDir = path.join( siteRoot, `${ BAK_PREFIX }${ stamp }` );
@@ -275,6 +285,7 @@ async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
 
 module.exports = {
 	ensureSiteFromSnapshot,
+	pendingSiteWork,
 	refreshSiteIfOutdated,
 	recoverInterruptedSwap,
 	readMarker,

@@ -1,19 +1,11 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/shadows" as shadow;
 
 $grid-card-background: var(--cortext-canvas-surface);
 $grid-card-content-background: var(--cortext-surface-hover);
 $grid-card-content-hover-background: var(--cortext-surface-open);
-
-.cortext-data-view
-.dataviews-view-grid__card:hover
-.cortext-title-cell__open.components-button,
-.cortext-data-view
-.dataviews-view-grid__card:focus-within
-.cortext-title-cell__open.components-button {
-	opacity: 1;
-	pointer-events: auto;
-}
+// How far a card's title and values sit from its sides.
+$grid-card-inset: $grid-unit-30;
 
 .cortext-data-view {
 	// tech-debt.md#td-dataviews-grid-card-composition: DataViews has no card
@@ -47,7 +39,7 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		right: $grid-unit-10;
 		z-index: 1;
 		background: color-mix(in srgb, var(--cortext-canvas-surface) 86%, transparent);
-		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+		box-shadow: 0 1px 2px shadow.tint(66%);
 	}
 
 	&__new-row-card.components-button {
@@ -60,16 +52,16 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		min-height: var(--cortext-grid-card-height, 220px);
 		padding: $grid-unit-20;
 		border: $border-width solid var(--cortext-gray-200);
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: var(--cortext-canvas-surface);
 		color: var(--cortext-gray-700);
 		text-align: center;
 		text-decoration: none;
 		transition:
-			background-color 120ms ease,
-			border-color 120ms ease,
-			box-shadow 120ms ease,
-			transform 120ms ease;
+			background-color var(--cortext-transition-fast) ease,
+			border-color var(--cortext-transition-fast) ease,
+			box-shadow var(--cortext-transition-fast) ease,
+			transform var(--cortext-transition-fast) ease;
 
 		&.has-icon.has-text {
 			justify-content: center;
@@ -82,13 +74,13 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 			background: var(--cortext-gray-100);
 			color: var(--cortext-gray-900);
 			box-shadow:
-				0 1px 2px rgba(0, 0, 0, 0.06),
-				0 0 0 1px rgba(0, 0, 0, 0.02);
+				0 1px 2px shadow.tint(50%),
+				0 0 0 1px shadow.tint(17%);
 		}
 
 		&:active:not(:disabled) {
 			transform: translateY(1px);
-			box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.03);
+			box-shadow: 0 0 0 1px shadow.tint(25%);
 		}
 	}
 
@@ -139,13 +131,13 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		overflow: hidden;
 		padding: 0;
 		border: $border-width solid var(--cortext-gray-200);
-		border-radius: 6px;
+		border-radius: var(--cortext-card-radius, 6px);
 		background: $grid-card-background;
 		transition:
-			background-color 120ms ease,
-			border-color 120ms ease,
-			box-shadow 120ms ease,
-			transform 120ms ease;
+			background-color var(--cortext-transition-fast) ease,
+			border-color var(--cortext-transition-fast) ease,
+			box-shadow var(--cortext-transition-fast) ease,
+			transform var(--cortext-transition-fast) ease;
 
 		[data-grid-card-clickable="true"] & {
 			cursor: pointer;
@@ -156,12 +148,12 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 			border-color: var(--cortext-gray-400);
 			background: $grid-card-background;
 			box-shadow:
-				0 2px 8px rgba(0, 0, 0, 0.08),
-				0 0 0 1px rgba(0, 0, 0, 0.03);
+				0 2px 8px shadow.tint(66%),
+				0 0 0 1px shadow.tint(25%);
 		}
 
 		&:active {
-			box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.03);
+			box-shadow: 0 0 0 1px shadow.tint(25%);
 		}
 
 		&:has(.cortext-title-cell--is-open),
@@ -169,7 +161,7 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 			border-color: var(--cortext-accent);
 			background: $grid-card-background;
 			box-shadow:
-				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 2px 8px shadow.tint(66%),
 				0 0 0 1px var(--cortext-accent);
 		}
 	}
@@ -183,23 +175,39 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		grid-column: 1;
 		width: 100%;
 		box-sizing: border-box;
-		min-height: $grid-unit-60;
-		padding:
-			$grid-unit-15 ($grid-unit-60 + $grid-unit-10) $grid-unit-05
-			$grid-unit-20;
+		min-height: $grid-unit-50;
+		padding: $grid-unit-15 $grid-unit-50 0 $grid-card-inset;
 		border-bottom: 0;
 		background: $grid-card-content-background;
-		transition: background-color 120ms ease;
+		transition: background-color var(--cortext-transition-fast) ease;
 	}
 
 	.dataviews-view-grid__title-field {
 		flex: 1 1 0;
 		min-width: 0;
-		font-weight: 500;
+		font-weight: var(--cortext-heading-weight, 600);
 		color: var(--cortext-gray-900);
 
+		// Titles wrap on a card, as on a board, where the table cuts them
+		// to one line. The icon stays by the first line.
+		white-space: normal;
+		overflow: visible;
+
+		// A step above the values, so the title leads the card.
 		.cortext-title-cell {
+			align-items: flex-start;
 			gap: $grid-unit-10;
+			font-size: 1.15em;
+		}
+
+		.cortext-title-cell__icon {
+			height: 1.4em;
+		}
+
+		.cortext-cell-readonly {
+			white-space: normal;
+			overflow-wrap: anywhere;
+			text-wrap: pretty;
 		}
 	}
 
@@ -207,8 +215,10 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		order: 1;
 		box-sizing: border-box;
 		width: 100%;
-		gap: $grid-unit-20 !important;
-		padding: $grid-unit-10 $grid-unit-20 0;
+		// As close together as on a board's card: each value already sits
+		// in a chip's height.
+		gap: $grid-unit-05 !important;
+		padding: $grid-unit-05 $grid-card-inset 0;
 		background: $grid-card-content-background;
 	}
 
@@ -251,17 +261,21 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		max-width: 100%;
 	}
 
+	// The value's box reaches past the card's edge by its own padding, so
+	// its text lines up with the title's icon and the checkboxes, and the
+	// focus ring still has room around it.
 	.dataviews-view-grid__field-value .cortext-editable-cell > :first-child {
 		box-sizing: border-box;
-		width: 100%;
+		width: calc(100% + #{$grid-unit-05});
+		margin-inline-start: -$grid-unit-05;
 		min-height: $grid-unit-30;
 		padding: 0 $grid-unit-30 0 $grid-unit-05;
 		border-radius: 4px;
 		box-shadow: inset 0 0 0 1px transparent;
 		position: relative;
 		transition:
-			background-color 120ms ease,
-			box-shadow 120ms ease;
+			background-color var(--cortext-transition-fast) ease,
+			box-shadow var(--cortext-transition-fast) ease;
 	}
 
 	.dataviews-view-grid__field-value .cortext-editable-cell__shell {
@@ -290,8 +304,8 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		opacity: 0;
 		transform: translateY(-50%);
 		transition:
-			color 120ms ease,
-			opacity 120ms ease;
+			color var(--cortext-transition-fast) ease,
+			opacity var(--cortext-transition-fast) ease;
 	}
 
 	.dataviews-view-grid__field-value
@@ -308,19 +322,12 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		white-space: normal;
 	}
 
-	.dataviews-view-grid .cortext-relation-ref,
-	.dataviews-view-grid .cortext-relation-ref-more,
-	.dataviews-view-grid .cortext-chip {
-		box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-		box-shadow:
-			inset 0 0 0 1px
-			color-mix(in oklch, currentcolor 20%, transparent);
-	}
-
-	.dataviews-view-grid .cortext-chip--neutral {
-		background-color: var(--cortext-gray-100);
-		box-shadow: inset 0 0 0 1px var(--cortext-gray-300);
-		color: var(--cortext-gray-700);
+	// A checkbox lines up with the values above it, as in a list, rather
+	// than in the middle of the card as in a table's column.
+	.dataviews-view-grid__field-value .cortext-cell-checkbox {
+		justify-content: flex-start;
+		min-height: $grid-unit-30;
+		padding-block: 0;
 	}
 
 	.dataviews-view-grid .dataviews-view-grid__badge-fields {
@@ -331,17 +338,8 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		gap: $grid-unit-10 !important;
 		box-sizing: border-box;
 		width: 100%;
-		padding: $grid-unit-10 $grid-unit-20 0;
+		padding: $grid-unit-10 $grid-card-inset 0;
 		background: $grid-card-content-background;
-	}
-
-	.dataviews-view-grid
-	.dataviews-view-grid__card
-	:is(
-		.dataviews-view-grid__fields,
-		.dataviews-view-grid__badge-fields
-	):last-child {
-		padding-bottom: $grid-unit-20;
 	}
 
 	.dataviews-view-grid__card > .dataviews-view-grid__title-actions + * {
@@ -356,15 +354,15 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		box-sizing: border-box;
 		padding: 0 0 $grid-unit-15;
 		background: $grid-card-content-background;
-		transition: background-color 120ms ease;
+		transition: background-color var(--cortext-transition-fast) ease;
 	}
 
 	.dataviews-view-grid__card > .dataviews-view-grid__title-actions + * > :not(
 		.dataviews-view-grid__badge-fields,
 		.dataviews-view-grid__fields
 	) {
-		padding-right: $grid-unit-20;
-		padding-left: $grid-unit-20;
+		padding-right: $grid-card-inset;
+		padding-left: $grid-card-inset;
 	}
 
 	.dataviews-view-grid__card:hover .dataviews-view-grid__title-actions,
@@ -463,7 +461,7 @@ $grid-card-content-hover-background: var(--cortext-surface-open);
 		margin: 0;
 		opacity: 0;
 		pointer-events: none;
-		transition: opacity 120ms ease;
+		transition: opacity var(--cortext-transition-fast) ease;
 	}
 
 	.dataviews-view-grid__card:hover > .dataviews-selection-checkbox,

@@ -88,8 +88,10 @@ final class Test_Usage_Stats extends BaseTestCase {
 
 		$this->assertTrue( $usage->is_enabled() );
 		$this->assertSame( 'desktop', $usage->surface() );
+		$this->assertFalse( $usage->to_client_settings()['decided'] );
 
 		$usage->set_enabled( false );
+		$this->assertTrue( $usage->to_client_settings()['decided'] );
 		$this->assertFalse( $usage->is_enabled() );
 		$this->assertNull( $usage->visit_url() );
 	}
@@ -112,6 +114,7 @@ final class Test_Usage_Stats extends BaseTestCase {
 			array(
 				'enabled' => false,
 				'locked'  => true,
+				'decided' => true,
 			),
 			$usage->to_client_settings()
 		);
@@ -402,6 +405,7 @@ final class Test_Usage_Stats extends BaseTestCase {
 			array(
 				'enabled' => true,
 				'locked'  => false,
+				'decided' => true,
 			),
 			$response->get_data()
 		);

@@ -15,6 +15,7 @@ import {
 	moreHorizontal,
 } from '@wordpress/icons';
 
+import Badge from './Badge';
 import DocumentIcon from './DocumentIcon';
 import { InheritedTraitSource, isInheritedTrait } from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
@@ -78,8 +79,8 @@ function CollectionGroupHeader( {
 				/>
 			) : null }
 			{ isCollapsed ? (
-				<span
-					className="cortext-property-group__count"
+				<Badge
+					variant="counter"
 					aria-label={ sprintf(
 						/* translators: %d: number of properties in a folded group. */
 						_n( '%d property', '%d properties', count, 'cortext' ),
@@ -87,7 +88,7 @@ function CollectionGroupHeader( {
 					) }
 				>
 					{ count }
-				</span>
+				</Badge>
 			) : null }
 		</>
 	) : null;

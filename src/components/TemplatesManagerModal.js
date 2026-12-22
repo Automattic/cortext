@@ -15,37 +15,53 @@ import {
 	useCreateTemplate,
 	useOpenTemplate,
 	useOpenTemplatesList,
+	useTemplatesTitles,
 } from '../templates';
 
 /**
  * The templates list in a modal, over the screen it was opened from. Opening
- * a template, starting one or going full screen closes it.
+ * a template, starting one, using one or going full screen closes it.
  *
- * @param {Object}   props
- * @param {string}   props.kind         Template kind, page or row.
- * @param {?number}  props.collectionId Collection, for row templates.
- * @param {Function} props.onClose      Closes the list.
+ * @param {Object}    props
+ * @param {string}    props.kind         Template kind, page or row.
+ * @param {?number}   props.collectionId Collection, for row templates.
+ * @param {Function}  props.onClose      Closes the list.
+ * @param {Function}  props.onUse        Creates a document from a template,
+ *                                       or a blank one for null. The list
+ *                                       stays open, saying so, if it throws.
+ * @param {boolean}   props.isPicking    Whether the list is there to pick a
+ *                                       template rather than manage them.
+ * @param {?Function} props.onReopen     Opens the list again. A collection's
+ *                                       template opened from it offers to
+ *                                       go back to it.
  */
 export default function TemplatesManagerModal( {
 	kind,
 	collectionId = null,
 	onClose,
+	onUse,
+	isPicking = false,
+	onReopen = null,
 } ) {
 	const openTemplate = useOpenTemplate();
 	const openTemplatesList = useOpenTemplatesList();
 	const createTemplate = useCreateTemplate();
+	const titles = useTemplatesTitles( collectionId );
 	const [ error, setError ] = useState( null );
 	const [ isCreating, setIsCreating ] = useState( false );
 
+	const back = onReopen
+		? { label: __( 'Templates', 'cortext' ), onBack: onReopen }
+		: null;
 	const edit = ( templateId ) => {
 		onClose();
-		openTemplate( templateId, { collectionId } );
+		openTemplate( templateId, { collectionId, back } );
 	};
 	const create = async () => {
 		setError( null );
 		setIsCreating( true );
 		try {
-			await createTemplate( { kind, collectionId } );
+			await createTemplate( { kind, collectionId, back } );
 			onClose();
 		} catch ( caught ) {
 			setError(
@@ -55,12 +71,24 @@ export default function TemplatesManagerModal( {
 			setIsCreating( false );
 		}
 	};
+	const use = async ( template ) => {
+		setError( null );
+		try {
+			await onUse( template );
+			onClose();
+		} catch ( caught ) {
+			setError(
+				caught?.message ??
+					__( "Couldn't create a document.", 'cortext' )
+			);
+		}
+	};
 
 	return (
 		<ShellStyleProvider>
 			<Modal
 				className="cortext-templates-manager"
-				title={ __( 'Templates', 'cortext' ) }
+				title={ isPicking ? titles.pick : titles.manage }
 				onRequestClose={ onClose }
 				size="large"
 				headerActions={
@@ -75,15 +103,18 @@ export default function TemplatesManagerModal( {
 						>
 							{ __( 'New template', 'cortext' ) }
 						</Button>
-						<Button
-							icon={ ROW_DETAIL_MODE_ICONS.full }
-							size="compact"
-							label={ ROW_DETAIL_MODE_LABELS.full }
-							onClick={ () => {
-								onClose();
-								openTemplatesList( collectionId );
-							} }
-						/>
+						{ /* The full-screen list only edits templates. */ }
+						{ isPicking ? null : (
+							<Button
+								icon={ ROW_DETAIL_MODE_ICONS.full }
+								size="compact"
+								label={ ROW_DETAIL_MODE_LABELS.full }
+								onClick={ () => {
+									onClose();
+									openTemplatesList( collectionId );
+								} }
+							/>
+						) }
 					</>
 				}
 			>
@@ -91,6 +122,7 @@ export default function TemplatesManagerModal( {
 					kind={ kind }
 					collectionId={ collectionId }
 					onEdit={ edit }
+					onUse={ use }
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

@@ -22,6 +22,7 @@ use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
 use WorDBless\BaseTestCase;
+use WorDBless\Posts as WorDBlessPosts;
 use WP_REST_Request;
 use WP_REST_Server;
 
@@ -51,6 +52,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_term_store();
+		add_filter( 'wordbless_wpdb_update', array( $this, 'update_post_columns_in_memory' ), 10, 4 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new TemplatesController() )->register();
@@ -908,6 +910,42 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertTrue( $response->get_data()[ TemplatePostType::IS_DEFAULT_REST_FIELD ] );
 	}
 
+	public function test_reorder_saves_the_menu_order_and_keeps_the_edit_date(): void {
+		$user_id = $this->create_user( 'administrator' );
+		$first   = $this->create_template_as( $user_id, 'Project brief' );
+		$second  = $this->create_template_as( $user_id, 'Decision record' );
+		$this->set_modified( $first, '2020-01-01 00:00:00' );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $second, $first ) ) );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $second ) );
+		$this->assertSame( 1, (int) get_post_field( 'menu_order', $first ) );
+		$this->assertSame( '2020-01-01 00:00:00', get_post_field( 'post_modified', $first ) );
+	}
+
+	public function test_reorder_refuses_what_isnt_a_template(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $collection_id ) ) );
+
+		$this->assertSame( 404, $response->get_status() );
+	}
+
+	public function test_reorder_needs_rights_to_edit_each_template(): void {
+		$admin_id = $this->create_user( 'administrator' );
+		$first    = $this->create_template_as( $admin_id, 'Project brief' );
+		$second   = $this->create_template_as( $admin_id, 'Decision record' );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/order', array( 'ids' => array( $second, $first ) ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $first ) );
+		$this->assertSame( 0, (int) get_post_field( 'menu_order', $second ) );
+	}
+
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );
@@ -965,6 +1003,39 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		$this->assertSame( 'todo', $response->get_data()['template']['field_values'][ 'field-' . $status_id ] );
 		$this->assertSame( 0, $post_writes );
+	}
+
+	public function test_wp_v2_shows_how_a_template_starts(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Bug report',
+				// As the editor saves it: a blank line between blocks.
+				'content' => "<!-- wp:heading -->\n<h2>Steps to reproduce</h2>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>What did you <strong>do</strong>?</p>\n<!-- /wp:paragraph -->",
+			)
+		);
+		$empty_id    = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Blank',
+			)
+		);
+
+		$response = $this->request(
+			'GET',
+			'/wp/v2/crtxt_templates',
+			array(
+				'context' => 'edit',
+				'status'  => array( 'private', 'draft', 'publish' ),
+				'_fields' => 'id,' . TemplatePostType::EXCERPT_REST_FIELD,
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$excerpts = array_column( $response->get_data(), TemplatePostType::EXCERPT_REST_FIELD, 'id' );
+		$this->assertSame( 'Steps to reproduce What did you do?', $excerpts[ $template_id ] );
+		$this->assertSame( '', $excerpts[ $empty_id ] );
 	}
 
 	private function request( string $method, string $path, array $params = array() ) {
@@ -1035,6 +1106,50 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
 		return $field_id;
+	}
+
+	/**
+	 * WorDBless keeps posts in memory and ignores `$wpdb->update` on the posts
+	 * table, so the templates' order, written straight to its column, is
+	 * applied to the stored post here. Core's own post saves stay as they are.
+	 *
+	 * @param int|false $result Rows changed.
+	 * @param string    $table  Table.
+	 * @param array     $data   Columns to write.
+	 * @param array     $where  Which row.
+	 * @return int|false Rows changed.
+	 */
+	public function update_post_columns_in_memory( $result, string $table, array $data, array $where ) {
+		global $wpdb;
+		$posts = WorDBlessPosts::init()->posts;
+		$id    = (int) ( $where['ID'] ?? 0 );
+		if ( $wpdb->posts !== $table || array( 'menu_order' ) !== array_keys( $data ) || ! isset( $posts[ $id ] ) ) {
+			return $result;
+		}
+		$posts[ $id ]->menu_order = (int) $data['menu_order'];
+		wp_cache_delete( $id, 'posts' );
+		return 1;
+	}
+
+	private function set_modified( int $id, string $date ): void {
+		$force = static function ( array $data ) use ( $date ): array {
+			$data['post_modified']     = $date;
+			$data['post_modified_gmt'] = $date;
+			return $data;
+		};
+		add_filter( 'wp_insert_post_data', $force, 1 );
+		wp_update_post( array( 'ID' => $id ) );
+		remove_filter( 'wp_insert_post_data', $force, 1 );
+	}
+
+	private function create_template_as( int $user_id, string $title ): int {
+		wp_set_current_user( $user_id );
+		return $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => $title,
+			)
+		);
 	}
 
 	private function create_template( array $args ): int {

@@ -79,7 +79,7 @@ URLs.
 Each launch creates a new 256-bit authentication token in memory. Every Cortext
 window uses one dedicated Electron session, which adds the token to requests
 for the local runtime. The session remains persistent so browser-backed product
-preferences such as theme and sidebar layout survive restarts; the token itself
+preferences such as sidebar layout survive restarts; the token itself
 is never stored in that session. Its HTTP cache is disabled, and cookies,
 service workers, and Cache API data for the runtime are cleared at launch.
 Requests that leave the runtime origin are stripped of the header and cannot

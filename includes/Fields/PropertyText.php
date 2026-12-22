@@ -89,16 +89,19 @@ final class PropertyText {
 	 * check and URLs as links. '' when the row has no such property or the
 	 * value is empty.
 	 *
-	 * @param int    $row_id Row post ID.
-	 * @param string $key    Field post ID, or one of `SYSTEM_KEYS`.
+	 * @param int    $row_id         Row post ID.
+	 * @param string $key            Field post ID, or one of `SYSTEM_KEYS`.
+	 * @param bool   $link_relations Whether related documents readers can
+	 *                               open link to their pages, as on a row's
+	 *                               published page; saved snapshots never do.
 	 */
-	public function markup_for_row( int $row_id, string $key ): string {
+	public function markup_for_row( int $row_id, string $key, bool $link_relations = false ): string {
 		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
 			return self::escape_text( $this->for_row( $row_id, $key ) );
 		}
 		$values = $this->typed_values( $row_id );
 		$entry  = null === $values ? null : $this->field_value( $values, $key );
-		return null === $entry ? '' : self::format_markup( $entry[0], $entry[1] );
+		return null === $entry ? '' : self::format_markup( $entry[0], $entry[1] + array( 'link_relations' => $link_relations ) );
 	}
 
 	/**
@@ -115,15 +118,13 @@ final class PropertyText {
 	 * @return array{html: string, empty: bool}|null
 	 */
 	public function snapshot_for_row( int $row_id, string $key ): ?array {
-		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
-			$label = self::system_label( $key );
-		} else {
+		if ( ! in_array( $key, self::SYSTEM_KEYS, true ) ) {
 			$values = $this->typed_values( $row_id );
 			if ( null === $values || null === $this->field_value( $values, $key ) ) {
 				return null;
 			}
-			$label = (string) get_post_field( 'post_title', (int) $key );
 		}
+		$label = self::name_for( $key );
 
 		$html = $this->markup_for_row( $row_id, $key );
 		return '' === $html
@@ -135,6 +136,23 @@ final class PropertyText {
 				'html'  => $html,
 				'empty' => false,
 			);
+	}
+
+	/**
+	 * A property's current name: its field's title, or a system property's
+	 * name. Empty when the key isn't a property, so another post's title
+	 * never shows as one.
+	 *
+	 * @param string $key Field post ID, or one of `SYSTEM_KEYS`.
+	 */
+	public static function name_for( string $key ): string {
+		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
+			return self::system_label( $key );
+		}
+		$field_id = (int) $key;
+		return $field_id > 0 && Field::POST_TYPE === get_post_type( $field_id )
+			? (string) get_post_field( 'post_title', $field_id )
+			: '';
 	}
 
 	/**
@@ -153,10 +171,12 @@ final class PropertyText {
 
 	/**
 	 * Builds the markup for a typed value. Mirrors `formatPropertyMarkup` in
-	 * `src/utils/propertyMarkup.js`.
+	 * `src/utils/propertyMarkup.js`, except for `link_relations`, which only
+	 * the published page asks for.
 	 *
 	 * @param mixed $value  Typed value, as found in `cortext_hydrated_meta`.
-	 * @param array $config `type` (display type), optional `format` and `elements`.
+	 * @param array $config `type` (display type), optional `format`, `elements`
+	 *                      and `link_relations`.
 	 */
 	public static function format_markup( mixed $value, array $config ): string {
 		$type = (string) ( $config['type'] ?? 'text' );
@@ -189,8 +209,13 @@ final class PropertyText {
 		if ( 'relation' === $type ) {
 			$chips = array();
 			foreach ( is_array( $value ) ? $value : array() as $ref ) {
-				$title   = is_array( $ref ) ? (string) ( $ref['title']['raw'] ?? '' ) : '';
-				$chips[] = '<span class="cortext-property__relation">' . self::escape_text( '' === $title ? __( '(untitled)', 'cortext' ) : $title ) . '</span>';
+				$title = is_array( $ref ) ? (string) ( $ref['title']['raw'] ?? '' ) : '';
+				$title = self::escape_text( '' === $title ? __( '(untitled)', 'cortext' ) : $title );
+				// A document readers can open is a link to its page.
+				$link    = ! empty( $config['link_relations'] ) && is_array( $ref ) ? (string) ( $ref['link'] ?? '' ) : '';
+				$chips[] = '' === $link
+					? '<span class="cortext-property__relation">' . $title . '</span>'
+					: '<a class="cortext-property__relation" href="' . esc_url( $link ) . '">' . $title . '</a>';
 			}
 			return implode( ' ', $chips );
 		}

@@ -48,6 +48,7 @@ import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
+import GroupSettings from './GroupSettings';
 import LayoutSwitcher from './board/LayoutSwitcher';
 import {
 	isBoardGroupField,
@@ -145,6 +146,10 @@ import {
 	isCollectionTrulyEmpty,
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
+import {
+	GROUP_BUCKET_PREFIX,
+	withGroupBucketField,
+} from '../utils/groupBuckets';
 
 // A board has no pages, so its view options leave out the page size.
 const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
@@ -227,9 +232,16 @@ export default function CollectionDataViews( {
 	// stay untouched.
 	const knownFieldIdsRef = useRef( null );
 
+	// A view grouped by buckets, like dates by month, groups by a field of
+	// its own, sortable here so rows sorted on the client keep its groups
+	// in order, and not in DataViews' sort menu.
 	const availableFields = useMemo(
-		() => collectionViewFields( fields ),
-		[ fields ]
+		() =>
+			withGroupBucketField(
+				collectionViewFields( fields ),
+				view?.groupBy
+			),
+		[ fields, view?.groupBy ]
 	);
 	const dataViewsView = useMemo(
 		() => adaptViewForDataViews( view ),
@@ -246,6 +258,9 @@ export default function CollectionDataViews( {
 	}, [] );
 	const onChangeLayoutType = useCallback( ( type ) => {
 		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
+	}, [] );
+	const onChangeGroupBy = useCallback( ( groupBy ) => {
+		onChangeViewRef.current( { ...viewRef.current, groupBy } );
 	}, [] );
 	const onChangeBoardSettings = useCallback(
 		( settings ) =>
@@ -324,6 +339,9 @@ export default function CollectionDataViews( {
 			availableFields.map( ( field ) => ( {
 				...field,
 				icon: dataViewFieldIcon( field ),
+				...( field.id.startsWith( GROUP_BUCKET_PREFIX )
+					? { enableSorting: false }
+					: {} ),
 			} ) ),
 		[ availableFields ]
 	);
@@ -910,8 +928,9 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// `editTitle: false` leaves the title alone, for a row that opens instead.
 	const onCreated = useCallback(
-		( created ) => {
+		( created, { editTitle = true } = {} ) => {
 			// In an unconstrained view, rows append to the stored order, so the
 			// new row belongs on the last page. Search, filters, and explicit
 			// sorts make that guess unsafe; refresh in place instead.
@@ -932,7 +951,9 @@ export default function CollectionDataViews( {
 					id: created.id,
 					collectionId,
 				} );
-				setEditRequest( { rowId: created.id, fieldId: 'title' } );
+				if ( editTitle ) {
+					setEditRequest( { rowId: created.id, fieldId: 'title' } );
+				}
 			}
 		},
 		[
@@ -1041,6 +1062,21 @@ export default function CollectionDataViews( {
 			savedRowDetailMode,
 			source,
 		]
+	);
+
+	// The view bar's New opens the row it makes: it lands away from the
+	// button, at the end of the table or in a board column.
+	const toolbarNewRow = (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created, { editTitle: false } );
+				requestOpenRow( created );
+			} }
+			presentation="toolbar"
+		/>
 	);
 
 	const openRowActionContext = useMemo(
@@ -2447,6 +2483,7 @@ export default function CollectionDataViews( {
 										<DataViewsChrome
 											footer={ dataViewsFooter }
 											header={ header }
+											newButton={ toolbarNewRow }
 											layoutSwitcher={
 												<LayoutSwitcher
 													type={ view?.type }
@@ -2491,6 +2528,19 @@ export default function CollectionDataViews( {
 											}
 											viewControls={
 												<>
+													{ isBoardLayout ? null : (
+														<GroupSettings
+															fields={
+																availableFields
+															}
+															groupBy={
+																view?.groupBy
+															}
+															onChange={
+																onChangeGroupBy
+															}
+														/>
+													) }
 													{ isBoardLayout ? (
 														<BoardSettings
 															fields={

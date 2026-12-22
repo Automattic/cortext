@@ -5,9 +5,8 @@
  * core block styles come from wp-block-library, enqueued separately.
  *
  * Cover and icon styles for the PHP-rendered document-identity markup live
- * in the "Document identity" section below, scoped to the persisted classes
- * the render callbacks emit. The editor styles the same classes from its
- * block edit partials.
+ * in the "Document identity" section below and in the icon block's shared
+ * partial, scoped to the persisted classes the render callbacks emit.
  */
 @use "sass:meta";
 @use "@wordpress/base-styles/variables" as *;
@@ -15,11 +14,16 @@
 @use "./blocks/to-do-list/style" as to-do-list;
 @use "./blocks/callout/style" as callout;
 @use "./blocks/bookmark/style" as bookmark;
+@use "./blocks/document-icon/style" as document-icon;
 @use "./components/mention/person-mention";
 @use "./components/mention/link-mention";
 @use "./styles/property-reference";
+@use "./components/fields/Chip" as chip;
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
 @use "./components/mention/collection-color" as mention;
+@use "./components/appearance/tiles";
+@use "./components/ReaderAppearance";
+@use "./components/relations/relation-refs";
 
 $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
@@ -37,6 +41,13 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	.wp-block-cortext-data-view {
 		font-family: var(--cortext-label-font-family);
 	}
+
+	// Column headers as the editor draws them: its full-size column menu
+	// buttons, in the interface's button weight.
+	.wp-block-cortext-data-view .dataviews-view-table-header-button {
+		height: 36px;
+		font-weight: var(--cortext-button-weight);
+	}
 }
 
 // In the Cortext look the page reads as the canvas does: the style's
@@ -46,6 +57,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 .cortext-public-page--cortext-look {
 	color: var(--cortext-text);
 	background: var(--cortext-canvas-surface);
+	accent-color: var(--cortext-accent);
+
+	::selection {
+		background: var(--cortext-text-selection);
+		color: var(--cortext-text-strong);
+	}
 }
 
 .cortext-public-page__content {
@@ -58,6 +75,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // (the template renders no separate the_title()). Give it the page-title look.
 .cortext-public-page .wp-block-post-title {
 	margin-block: 2rem 1.5rem;
+}
+
+// In the Cortext look, a title under the icon or cover sits the style's
+// block gap below it, as in the canvas.
+.cortext-public-page--cortext-look .cortext-public-page__body > .wp-block-post-title:not(:first-child) {
+	margin-block-start: var(--wp--style--block-gap);
 }
 
 .cortext-public-page__body {
@@ -150,24 +173,14 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		mask: none;
 	}
 
-	&.is-cortext-mention-selected:not([data-crtxt-icon-emoji]):not([data-crtxt-icon-image])::before {
-		background: HighlightText;
-		opacity: 0.9;
-	}
-
 	&:hover {
 		background: var(--cortext-gray-100);
 		color: inherit;
 		text-decoration: none;
 	}
 
-	&::selection {
-		background: Highlight;
-		color: HighlightText;
-	}
-
 	&:focus-visible {
-		outline: 2px solid var(--wp-admin-theme-color);
+		outline: var(--cortext-focus-ring);
 		outline-offset: 1px;
 	}
 
@@ -185,6 +198,18 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // own, take their text and tints from the theme's ink, so they read on a
 // dark theme too.
 .cortext-public-page:not(.cortext-public-page--cortext-look) {
+
+	// A selected mention takes the system's selection, as the theme's text
+	// around it does, with its icon in the selection's ink.
+	.cortext-mention::selection {
+		background: Highlight;
+		color: HighlightText;
+	}
+
+	.cortext-mention.is-cortext-mention-selected:not([data-crtxt-icon-emoji]):not([data-crtxt-icon-image])::before {
+		background: HighlightText;
+		opacity: 0.9;
+	}
 
 	.cortext-bookmark {
 		border-color: color-mix(in srgb, currentcolor 18%, transparent);
@@ -218,9 +243,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 // -- Document identity: cover and icon (PHP-rendered markup) -------------
+// tech-debt.md#td-published-styles-second-copy
 // The cover/icon render callbacks emit these persisted classes on the public
-// page. The editor styles the same classes from its block edit partials; the
-// front end doesn't load those bundles, so the layout rules live here too.
+// page. The icon block's layout is shared with the editor
+// (blocks/document-icon/_style.scss); the editor styles the cover from its
+// block edit partial, which the front end doesn't load, so its rules live
+// here too.
 
 .cortext-document-cover-block {
 	position: relative;
@@ -234,25 +262,6 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		height: 100%;
 		object-fit: cover;
 	}
-}
-
-.cortext-document-icon-block {
-	display: flex;
-	align-items: flex-end;
-	justify-content: flex-start;
-	max-width: var(--wp--style--global--content-size, 840px);
-	width: 100%;
-	margin: $grid-unit-10 auto;
-	padding: 0 $grid-unit-20;
-}
-
-// Pull the icon up over the cover when one immediately follows the other,
-// mirroring the editor overlap.
-.cortext-document-cover-block + .cortext-document-icon-block {
-	position: relative;
-	z-index: 1;
-	margin-block-start: -28px;
-	margin-block-end: 0;
 }
 
 .cortext-document-icon {
@@ -272,7 +281,6 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 			"Noto Color Emoji",
 			"Twemoji Mozilla",
 			sans-serif;
-		font-size: 48px;
 	}
 
 	&--image {
@@ -311,6 +319,31 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	color: var(--cortext-gray-700);
 }
 
+// DataViews lays a clickable veil over each list row and lifts only the
+// title above it, so linked chips need lifting too.
+.dataviews-view-list a.cortext-relation-ref {
+	position: relative;
+	z-index: 2;
+}
+
+// A related document readers can't open draws no arrow: the arrow says it
+// opens. The editor's chips keep theirs.
+.cortext-public-page span.cortext-property__relation::before {
+	content: none;
+}
+
+// A row readers can open, in the text's color until pointed at.
+.cortext-public-row-link {
+	color: inherit;
+	text-decoration: none;
+
+	&:hover,
+	&:focus-visible {
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+}
+
 .cortext-cell-link {
 	display: inline-block;
 	max-width: 100%;
@@ -330,40 +363,6 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 
 .cortext-cell-check {
 	color: var(--cortext-gray-900);
-}
-
-.cortext-chip {
-	display: inline-flex;
-	align-items: center;
-	box-sizing: border-box;
-	background-color: var(--cortext-chip-bg);
-	color: var(--cortext-chip-fg);
-	padding: 0 $grid-unit-10;
-	height: $grid-unit-30;
-	line-height: 1;
-	font-size: $default-font-size;
-	border-radius: $grid-unit-30;
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-
-	// The palette's neutral chip, as in the app.
-	&--neutral {
-		--cortext-chip-bg: var(--cortext-option-default-bg);
-		--cortext-chip-fg: var(--cortext-option-default-fg);
-	}
-}
-
-.cortext-chips {
-	display: flex;
-	flex-wrap: wrap;
-	gap: $grid-unit-05;
-	width: 100%;
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
 }
 
 .cortext-public-data-view-error {
@@ -407,6 +406,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 			align-items: flex-start;
 			max-height: 4.5em;
 			overflow: hidden;
+
+			// Chips are taller than a line of text, so a cell of them is cut
+			// after two whole rows instead of through the third.
+			&:has(> .cortext-chips) {
+				max-height: calc(2 * max(#{$grid-unit-30}, 1.75em) + #{$grid-unit-05});
+			}
 		}
 	}
 
@@ -468,11 +473,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 // -- Document properties (PHP-rendered markup) ----------------------------
+// tech-debt.md#td-published-styles-second-copy
 // Drawn like the editor's properties panel: one group per trait, headed by
 // the collection's icon and name, then a label column with each property's
 // type icon and a value column. Values use the same chips and links as
 // inline property references. Muted parts take the text color at a lower
-// opacity, so they read in the Cortext look and on any site theme.
+// opacity, so they read on any site theme.
 .cortext-document-properties {
 	margin: 0 0 1.5em;
 }
@@ -566,4 +572,88 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	min-width: 0;
 	margin: 0;
 	overflow-wrap: anywhere;
+}
+
+// In the Cortext look they read as the editor's properties do: names and
+// values at the style's data size, names in the interface's font and muted
+// color, values in the label font with the full chips of a table, the rows
+// as tall and as close together, and the block a block gap from its
+// neighbours.
+.cortext-public-page--cortext-look {
+
+	.cortext-document-properties {
+		margin-block: var(--wp--style--block-gap) 0;
+		font-size: var(--cortext-data-size);
+		line-height: 1.4;
+	}
+
+	.cortext-document-properties__list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding-bottom: $grid-unit-10;
+	}
+
+	.cortext-document-properties__item {
+		box-sizing: border-box;
+	}
+
+	.cortext-document-properties__label {
+		color: var(--cortext-row-detail-muted);
+		font-size: inherit;
+		opacity: 1;
+	}
+
+	.cortext-document-properties__value :is(.cortext-chip, .cortext-property__relation) {
+
+		@include chip.shape;
+	}
+}
+
+// A row's page beside the published page, as the app's peek.
+.cortext-public-peek {
+	position: fixed;
+	inset-block: 0;
+	inset-inline-end: 0;
+	z-index: 99;
+	box-sizing: border-box;
+	width: min(720px, 100vw - #{$grid-unit-60});
+	overflow-y: auto;
+	// The site's theme draws pages that keep it, from its `base` color where
+	// it has one; the Cortext look, its own.
+	background: var(--wp--preset--color--base, #fff);
+	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), -12px 0 40px rgba(0, 0, 0, 0.12);
+	outline: 0;
+
+	.cortext-public-page--cortext-look & {
+		background: var(--cortext-canvas-surface);
+		box-shadow: 0 0 0 1px var(--cortext-canvas-border), -12px 0 40px rgba(0, 0, 0, 0.12);
+		color: var(--cortext-text);
+	}
+
+	@media (max-width: 600px) {
+		width: 100vw;
+	}
+
+	&__bar {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: flex;
+		gap: $grid-unit-05;
+		padding: $grid-unit-10 $grid-unit-15;
+		background: inherit;
+	}
+
+	&__loading {
+		display: flex;
+		justify-content: center;
+		padding: $grid-unit-60;
+	}
+
+	// The gutter full-width blocks and the cover reach past, as on the page.
+	&__body {
+		--cortext-public-page-gutter: #{$grid-unit-50};
+		padding: 0 var(--cortext-public-page-gutter) $grid-unit-60;
+	}
 }

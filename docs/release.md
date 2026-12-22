@@ -124,6 +124,12 @@ missing a `type:*` label or has more than one.
 
 ## Cutting a release
 
+Before a non-patch release, regenerate the palette overrides for WordPress's
+own colors against the minimum WordPress version and the latest Gutenberg, and
+merge the result if it changed: `npm run generate:wp-colors -- <WordPress
+folder> <Gutenberg folder>` (see "WordPress components" in
+[theming.md](theming.md)).
+
 Releases run from the Actions tab, through the "Prepare release" workflow
 (`.github/workflows/release.yml`). It takes a `milestone`, a `prerelease` flag,
 and a `dry_run` flag. The milestone is the release version, such as `0.1.1` or

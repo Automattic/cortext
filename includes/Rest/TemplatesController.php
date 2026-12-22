@@ -43,6 +43,25 @@ final class TemplatesController {
 			)
 		);
 
+		register_rest_route(
+			self::NAMESPACE,
+			'/templates/order',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'reorder_templates' ),
+					'permission_callback' => array( $this, 'can_create' ),
+					'args'                => array(
+						'ids' => array(
+							'type'     => 'array',
+							'required' => true,
+							'items'    => array( 'type' => 'integer' ),
+						),
+					),
+				),
+			)
+		);
+
 		$id_arg = array(
 			'id' => array(
 				'type'     => 'integer',
@@ -126,6 +145,14 @@ final class TemplatesController {
 			return $template;
 		}
 		return new WP_REST_Response( array( 'template' => $template ), 200 );
+	}
+
+	public function reorder_templates( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$order = $this->templates->reorder( (array) $request->get_param( 'ids' ) );
+		if ( $order instanceof WP_Error ) {
+			return $order;
+		}
+		return new WP_REST_Response( array( 'order' => $order ), 200 );
 	}
 
 	public function instantiate_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {

@@ -253,8 +253,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		foreach ( $palettes as $id => $palette ) {
 			$keys = array_keys( $palette['tokens'] );
 			$this->assertSame( array(), array_values( array_diff( $expected, $keys ) ), "$id misses tokens." );
-			// Only the components accent is optional; Cortext's palettes skip it.
-			$this->assertSame( array(), array_values( array_diff( $keys, $expected, array( 'components-accent' ) ) ), "$id adds unknown tokens." );
+			$this->assertSame( array(), array_values( array_diff( $keys, $expected ) ), "$id adds unknown tokens." );
 		}
 	}
 
@@ -395,7 +394,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 			$pairs   = array(
 				'text'            => array( $tokens['text'], $tokens['canvas-surface'], 4.5 ),
 				'muted'           => array( $tokens['text-muted'], $tokens['canvas-surface'], 4.5 ),
+				// Grays the interface sets text and control outlines in.
+				'gray-700'        => array( $tokens['gray-700'], $tokens['canvas-surface'], 4.5 ),
+				'gray-600'        => array( $tokens['gray-600'], $tokens['canvas-surface'], 3.0 ),
 				'accent'          => array( $tokens['accent'], $tokens['canvas-surface'], 3.0 ),
+				// The accent where it's text, as links, and text selected.
+				'accent text'     => array( $tokens['accent-text'], $tokens['canvas-surface'], 4.5 ),
+				'selected text'   => array( $tokens['text-strong'], Color::over( $tokens['text-selection'], $tokens['canvas-surface'] ), 4.5 ),
+				'code in accent'  => array( $tokens['code-accent-text'], Color::over( Color::rgba( $tokens['accent'], 0.12 ), $tokens['canvas-surface'] ), 4.5 ),
 				'on-accent'       => array( $tokens['accent-contrast'], $tokens['accent'], 4.5 ),
 				'on-primary'      => array( $tokens['button-primary-text'], $tokens['button-primary-surface'], 4.5 ),
 				'sidebar'         => array( $sidebar['text-muted'], $sidebar['sidebar-surface'], 4.5 ),
@@ -447,6 +453,21 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '#f0f0f0', $palettes['wordpress-light']['swatches'][4] );
 	}
 
+	public function test_the_mark_draws_its_lines_in_the_accent_only_where_it_reads(): void {
+		// WordPress's blue and purple fall under 3:1 on its dark sidebar, so
+		// the mark there takes the sidebar's ink; on the white app they read.
+		foreach ( array( 'wordpress-light', 'wordpress-light--ectoplasm' ) as $id ) {
+			$palette = Themes::palette( $id );
+			$this->assertSame( '#f0f0f0', $palette['sidebar']['brand-mark-lines'], $id );
+			$this->assertSame( $palette['tokens']['accent'], $palette['tokens']['brand-mark-lines'], $id );
+		}
+		// Midnight's red reads on it.
+		$this->assertSame( '#d34037', Themes::palette( 'wordpress-light--midnight' )['sidebar']['brand-mark-lines'] );
+		// Without a sidebar of its own, the accent has to read on both.
+		$nord = Themes::palette( 'nord-light' )['tokens'];
+		$this->assertSame( $nord['accent'], $nord['brand-mark-lines'] );
+	}
+
 	public function test_every_look_names_a_family_an_interface_and_a_style(): void {
 		$palettes   = Themes::palettes();
 		$interfaces = Themes::interfaces();
@@ -487,6 +508,35 @@ final class Test_Theming_Themes extends BaseTestCase {
 		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
 	}
 
+	public function test_styles_that_link_in_the_accent_draw_details_in_it(): void {
+		$css = Themes::css();
+
+		// One rule per detail, scoped to the two styles and no other.
+		$details = array(
+			':not(pre)>code:not(.dataviews-wrapper *)' => '{background:color-mix(in srgb,var(--cortext-accent) 12%,transparent);color:var(--cortext-code-accent-text)}',
+			':is(ul,ol).wp-block-list>li::marker'      => '{color:var(--cortext-accent-text)}',
+		);
+		foreach ( $details as $selector => $declarations ) {
+			$rule = ':root[data-cortext-style="cortext"] .editor-styles-wrapper ' . $selector . ',:root[data-cortext-style="console"] .editor-styles-wrapper ' . $selector . $declarations;
+			$this->assertStringContainsString( $rule, $css );
+		}
+		$this->assertStringContainsString( '.wp-block-separator:not([class*="is-style-"]){border-top-color:var(--cortext-accent)}', $css );
+		$this->assertDoesNotMatchRegularExpression( '/data-cortext-style="gazette"\] \.editor-styles-wrapper [^{]*\{[^}]*cortext-code-accent-text/', $css );
+		// Published pages in a style that draws them.
+		$this->assertStringContainsString( '.cortext-public-page__body :is(ul,ol).wp-block-list>li::marker{color:var(--cortext-accent-text)}', Themes::visitor_css( 'console', 'console-light', 'console-dark' ) );
+	}
+
+	public function test_the_accent_as_text_reads_where_the_accent_alone_falls_short(): void {
+		$solarized = Themes::palettes()['solarized-light']['tokens'];
+		$cortext   = Themes::palettes()['cortext-light']['tokens'];
+
+		// Solarized's blue reads at 3.4:1, so its links take some of the ink.
+		$this->assertNotSame( $solarized['accent'], $solarized['accent-text'] );
+		$this->assertGreaterThanOrEqual( 4.5, Color::contrast( $solarized['accent-text'], $solarized['canvas-surface'] ) );
+		// Cortext's already reads and stays as it is.
+		$this->assertSame( $cortext['accent'], $cortext['accent-text'] );
+	}
+
 	public function test_document_styles_draw_blocks_their_own_way(): void {
 		$css = Themes::css();
 
@@ -501,6 +551,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 		// Collection views in the canvas keep their own tables and links.
 		$this->assertStringNotContainsString( '.editor-styles-wrapper :is(th,td){', $css );
 		$this->assertStringContainsString( ':not(.dataviews-wrapper *){text-decoration:underline', $css );
+		// Chips and row titles in published collection views draw their own.
+		$this->assertStringContainsString( '.cortext-relation-ref,.cortext-public-row-link)):not(.dataviews-wrapper *)', $css );
 	}
 
 	public function test_labels_in_collections_take_the_styles_label_font(): void {
@@ -572,6 +624,30 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$this->assertStringContainsString( '.cortext-public-page__body .wp-block-quote:not([class*="is-style-"]){padding:.7em 0;', $css );
 		$this->assertStringNotContainsString( 'data-cortext-style', $css );
+	}
+
+	public function test_readers_switch_looks_without_losing_the_sites(): void {
+		$css = Themes::reader_css( 'gazette', 'gazette-light', 'gazette-dark' );
+
+		// The site's palettes stay on `:root`; the default one only answers
+		// to its id.
+		$this->assertStringStartsWith( ':root{color-scheme:light;', $css );
+		$this->assertStringNotContainsString( ':root,:root[data-cortext-palette', $css );
+		$this->assertStringContainsString( ':root[data-cortext-palette="cortext-light"]{color-scheme:light;', $css );
+		// Only the styles readers can reach.
+		$this->assertStringContainsString( ':root:is(:not([data-cortext-style]),[data-cortext-style="gazette"]) .cortext-public-page__body', $css );
+		$this->assertStringNotContainsString( 'data-cortext-style="editorial"', $css );
+	}
+
+	public function test_the_readers_picker_knows_the_sites_look(): void {
+		$data = Themes::reader_data( 'cortext', 'cortext-light', 'cortext-dark' );
+		$this->assertSame( 'cortext', $data['site']['id'] );
+		$this->assertSame( array_keys( Themes::looks() ), array_column( $data['looks'], 'id' ) );
+		$this->assertArrayHasKey( 'swatches', $data['palettes']['gazette-dark'] );
+		$this->assertStringStartsWith( 'Virgil', $data['fonts']['doodle'] );
+
+		// A mix that isn't one of the looks gets a tile of its own.
+		$this->assertSame( 'site', Themes::reader_data( 'editorial', 'nord-light', 'nord-dark' )['site']['id'] );
 	}
 
 	public function test_document_styles_shape_select_chips(): void {

@@ -1,0 +1,42 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// Shared by the editor canvas (via index.scss) and the public page (via
+// frontend.scss), so the icon takes the same room in both.
+
+$document-icon-size: 56px;
+
+.cortext-document-icon-block {
+	display: flex;
+	align-items: flex-end;
+	justify-content: flex-start;
+	max-width: var(--wp--style--global--content-size, 840px);
+	width: 100%;
+	margin: $grid-unit-10 auto;
+	padding: 0 $grid-unit-20;
+
+	// On the page the icon is the block's own child. In the editor a button
+	// holds it, with as much padding round it (edit.scss).
+	> .cortext-document-icon {
+		width: $document-icon-size;
+		height: $document-icon-size;
+		margin: $grid-unit-05;
+	}
+
+	// The emoji's size as the editor's `DocumentIcon` draws it at 56px.
+	> .cortext-document-icon--emoji {
+		font-size: 49px;
+	}
+}
+
+// Cover overlap: when the icon sits right after the cover, pull
+// the block itself up so the title follows the visual icon position
+// instead of leaving a reserved blank row below the cover.
+/* stylelint-disable no-descending-specificity */
+.cortext-document-cover-block + .cortext-document-icon-block,
+[data-type="cortext/document-cover"] + [data-type="cortext/document-icon"] {
+	position: relative;
+	z-index: 1;
+	margin-block-start: -28px;
+	margin-block-end: 0;
+}
+/* stylelint-enable no-descending-specificity */

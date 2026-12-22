@@ -1,9 +1,11 @@
 import { useCallback, useMemo } from '@wordpress/element';
-import { useEntityRecords } from '@wordpress/core-data';
+import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
+import { __, sprintf } from '@wordpress/i18n';
 
 import {
 	instantiateTemplate,
+	templatesQuery,
 	TEMPLATE_META_COLLECTION_ID,
 	TEMPLATE_META_FIELD_VALUES,
 	TEMPLATE_META_KIND,
@@ -13,18 +15,9 @@ import {
 	afterDocumentTrash,
 	applyInvalidationPack,
 } from '../documents/invalidation';
+import { traitLabel } from '../documents/traits';
 
 const EMPTY = [];
-
-// What menus, lists and counts read. The body stays out: opening a template
-// loads it in full.
-const LIST_FIELDS = [
-	'id',
-	'title',
-	'meta',
-	'modified_gmt',
-	'cortext_is_default',
-];
 
 function toTemplate( record ) {
 	const meta = record.meta ?? {};
@@ -35,12 +28,15 @@ function toTemplate( record ) {
 		collection_id: Number( meta[ TEMPLATE_META_COLLECTION_ID ] ) || null,
 		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
 		is_default: Boolean( record.cortext_is_default ),
+		excerpt: record.cortext_excerpt ?? '',
 		modified: record.modified_gmt,
+		menu_order: record.menu_order ?? 0,
 	};
 }
 
 /**
- * Templates of a kind and, for rows, of a collection, newest edit first.
+ * Templates of a kind and, for rows, of a collection. `menuTemplates` puts
+ * them in menu order.
  *
  * @param {Object}  options
  * @param {string}  options.kind         Template kind, page or row.
@@ -51,17 +47,7 @@ function toTemplate( record ) {
  */
 export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 	const query = useMemo(
-		// No `context` here: core-data already asks for `edit`, and leaving it
-		// out stores the list with the records the editor opens.
-		() => ( {
-			status: [ 'private', 'draft', 'publish' ],
-			per_page: -1,
-			orderby: 'modified',
-			order: 'desc',
-			_fields: LIST_FIELDS,
-			...( kind ? { cortext_kind: kind } : {} ),
-			...( collectionId ? { cortext_collection: collectionId } : {} ),
-		} ),
+		() => templatesQuery( kind, collectionId ),
 		[ kind, collectionId ]
 	);
 	const { records, hasResolved } = useEntityRecords(
@@ -95,4 +81,51 @@ export function useInstantiateTemplate() {
 		},
 		[ invalidateResolution ]
 	);
+}
+
+/**
+ * Titles for a templates list, naming what its templates create: pages from
+ * the sidebar, or the documents of one collection ("Task templates").
+ *
+ * @param {?number} collectionId Collection, for row templates.
+ * @return {{manage: string, pick: string}} The list's title, and the title
+ *                                          when picking a template from it.
+ */
+export function useTemplatesTitles( collectionId = null ) {
+	const { record: collection } = useEntityRecord(
+		'postType',
+		'crtxt_document',
+		collectionId ?? 0,
+		{ enabled: Boolean( collectionId ) }
+	);
+	if ( ! collectionId ) {
+		return {
+			manage: __( 'Page templates', 'cortext' ),
+			pick: __( 'New page from a template', 'cortext' ),
+		};
+	}
+	const name = collection
+		? traitLabel(
+				collection.meta?.cortext_singular_name,
+				collection.title?.raw ?? ''
+		  )
+		: '';
+	if ( ! name ) {
+		return {
+			manage: __( 'Templates', 'cortext' ),
+			pick: __( 'New document from a template', 'cortext' ),
+		};
+	}
+	return {
+		manage: sprintf(
+			/* translators: %s: what a collection's documents are called, like "Task". */
+			__( '%s templates', 'cortext' ),
+			name
+		),
+		pick: sprintf(
+			/* translators: %s: what a collection's documents are called, like "Task". */
+			__( 'New %s from a template', 'cortext' ),
+			name
+		),
+	};
 }

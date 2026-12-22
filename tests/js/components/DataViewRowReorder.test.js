@@ -83,8 +83,16 @@ jest.mock( '@dnd-kit/core', () => {
 				props.children
 			);
 		},
-		KeyboardSensor: jest.fn(),
-		PointerSensor: jest.fn(),
+		KeyboardSensor: Object.assign( jest.fn(), {
+			activators: [
+				{ eventName: 'onKeyDown', handler: jest.fn( () => true ) },
+			],
+		} ),
+		PointerSensor: Object.assign( jest.fn(), {
+			activators: [
+				{ eventName: 'onPointerDown', handler: jest.fn( () => true ) },
+			],
+		} ),
 		closestCenter: jest.fn(),
 		defaultKeyboardCoordinateGetter: jest.fn(),
 		pointerWithin: jest.fn(),
@@ -528,9 +536,11 @@ describe( 'DataViewRowReorder', () => {
 			{ wrapper: createGridWrapper() }
 		);
 
-		expect( useSensor ).toHaveBeenCalledWith( KeyboardSensor, {
-			coordinateGetter: gridKeyboardCoordinates,
-		} );
+		const [ keyboardSensor ] = useSensor.mock.calls.find(
+			( [ , options ] ) =>
+				options.coordinateGetter === gridKeyboardCoordinates
+		);
+		expect( keyboardSensor.prototype ).toBeInstanceOf( KeyboardSensor );
 	} );
 
 	it( 'shows a row preview while dragging', async () => {
@@ -735,6 +745,295 @@ describe( 'DataViewRowReorder', () => {
 		expect( preview.textContent ).not.toContain( 'Hidden description' );
 		expect( preview.textContent ).not.toContain( 'Rock' );
 		expect( preview.textContent ).not.toMatch( /^0|0$/ );
+	} );
+
+	it( 'keeps the row\u2019s columns and padding in the table preview', async () => {
+		// The checkbox draws a pixel after the row's edge, and the field cells
+		// set their own padding. The preview has to keep both, or its content
+		// sits to one side of the row's.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr>
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td style="padding-inline-start: 30px; padding-inline-end: 8px"><span>Title</span></td>
+							<td style="padding-inline-start: 0px; padding-inline-end: 8px"><span>Status</span></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 600,
+				height: 40,
+				right: 610,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 600,
+			height: 40,
+			right: 610,
+			bottom: 40,
+		} );
+		[
+			[ 11, 32 ],
+			[ 43, 300 ],
+			[ 343, 200 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const previewCells = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelectorAll( '.cortext-row-drag-preview__cell' );
+			expect( previewCells[ 0 ] ).toHaveClass(
+				'cortext-row-drag-preview__cell--spacer'
+			);
+			expect( previewCells[ 0 ] ).not.toHaveClass(
+				'cortext-row-drag-preview__cell--primary'
+			);
+			expect( previewCells[ 0 ] ).toHaveStyle( { flex: '0 0 1px' } );
+			expect( previewCells[ 2 ] ).toHaveTextContent( 'Title' );
+			expect( previewCells[ 2 ] ).toHaveStyle( {
+				paddingInlineStart: '30px',
+				paddingInlineEnd: '8px',
+			} );
+			expect( previewCells[ 3 ] ).toHaveTextContent( 'Status' );
+			expect( previewCells[ 3 ] ).toHaveStyle( {
+				paddingInlineStart: '0px',
+				paddingInlineEnd: '8px',
+			} );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
+	} );
+
+	it( 'keeps a title cut by a narrow table in the preview', async () => {
+		// With the inspector open, the visible part of the table can be
+		// narrower than the title column, which runs under the sticky actions.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr>
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td><span>Title</span></td>
+							<td><span>Status</span></td>
+							<td class="dataviews-view-table__actions-column dataviews-view-table__actions-column--sticky"><button type="button">0</button></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 390,
+				height: 40,
+				right: 400,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 1000,
+			height: 40,
+			right: 1010,
+			bottom: 40,
+		} );
+		[
+			[ 10, 32 ],
+			[ 42, 358 ],
+			[ 400, 220 ],
+			[ 356, 44 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const primary = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelector( '.cortext-row-drag-preview__cell--primary' );
+			expect( primary ).toHaveTextContent( 'Title' );
+			// Cut where the actions chrome begins, as the row is.
+			expect( primary ).toHaveStyle( { flex: '0 0 310px' } );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
+	} );
+
+	it( 'keeps a title cut by a narrow right-to-left table in the preview', async () => {
+		// With the inspector open, the visible part of the table can be
+		// narrower than the title column, which runs under the sticky actions.
+		const wrapper = document.createElement( 'div' );
+		wrapper.innerHTML = `
+			<div class="dataviews-wrapper">
+				<table class="dataviews-view-table">
+					<tbody>
+						<tr style="direction: rtl">
+							<td class="dataviews-view-table__checkbox-column"><input type="checkbox" /></td>
+							<td><span>Title</span></td>
+							<td><span>Status</span></td>
+							<td class="dataviews-view-table__actions-column dataviews-view-table__actions-column--sticky"><button type="button">0</button></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		`;
+		wrapper.querySelector( '.dataviews-wrapper' ).getBoundingClientRect =
+			() => ( {
+				top: 0,
+				left: 10,
+				width: 390,
+				height: 40,
+				right: 400,
+				bottom: 40,
+			} );
+		const rowElement = wrapper.querySelector( 'tr' );
+		rowElement.getClientRects = () => [ {} ];
+		rowElement.getBoundingClientRect = () => ( {
+			top: 0,
+			left: 10,
+			width: 1000,
+			height: 40,
+			right: 1010,
+			bottom: 40,
+		} );
+		[
+			[ 368, 32 ],
+			[ 10, 358 ],
+			[ -210, 220 ],
+			[ 10, 44 ],
+		].forEach( ( [ left, width ], index ) => {
+			rowElement.children[ index ].getBoundingClientRect = () => ( {
+				top: 0,
+				left,
+				width,
+				height: 40,
+				right: left + width,
+				bottom: 40,
+			} );
+		} );
+		document.body.appendChild( wrapper );
+
+		const { unmount } = render(
+			<DataViewRowReorder
+				wrapperRef={ { current: wrapper } }
+				view={ {
+					type: 'table',
+					sort: null,
+					fields: [ 'title', 'status' ],
+				} }
+				onChangeView={ jest.fn() }
+				collectionId={ 7 }
+				rows={ [ rows[ 0 ] ] }
+				onReordered={ jest.fn() }
+			/>
+		);
+		try {
+			await waitFor( () =>
+				expect(
+					screen.getByTestId( 'dnd-context' )
+				).toBeInTheDocument()
+			);
+			act( () => {
+				mockDndProps.onDragStart( {
+					active: { data: { current: draggableDataFor( 1 ) } },
+				} );
+			} );
+
+			const primary = screen
+				.getByTestId( 'drag-overlay' )
+				.querySelector( '.cortext-row-drag-preview__cell--primary' );
+			expect( primary ).toHaveTextContent( 'Title' );
+			// Cut where the actions chrome begins on the left, as the row is.
+			expect( primary ).toHaveStyle( { flex: '0 0 310px' } );
+		} finally {
+			unmount();
+			wrapper.remove();
+		}
 	} );
 
 	it( 'builds the table preview in RTL inline order', async () => {
@@ -1084,11 +1383,6 @@ describe( 'DataViewRowReorder', () => {
 			top: '20px',
 			height: '60px',
 		} );
-		expect(
-			gapBetweenShortAndTall.style.getPropertyValue(
-				'--cortext-row-drop-line-top'
-			)
-		).toBe( '20px' );
 	} );
 
 	it( 'extends edge gap hitboxes beyond the first and last rows', async () => {
@@ -1119,11 +1413,6 @@ describe( 'DataViewRowReorder', () => {
 			top: '32px',
 			height: '64px',
 		} );
-		expect(
-			gapBetweenBalancedRows.style.getPropertyValue(
-				'--cortext-row-drop-line-top'
-			)
-		).toBe( '32px' );
 	} );
 
 	it( 'uses the visible table wrapper width for gap hitboxes', async () => {
@@ -1327,7 +1616,7 @@ describe( 'DataViewRowReorder', () => {
 		} );
 	} );
 
-	it( 'disables activators and handles a stale drag start', async () => {
+	it( 'locks the sensors while a drop lands and handles a stale drag start', async () => {
 		const originalAnimate = window.Element.prototype.animate;
 		const request = deferred();
 		window.Element.prototype.animate = jest.fn( () => ( {
@@ -1339,19 +1628,30 @@ describe( 'DataViewRowReorder', () => {
 		try {
 			const { mutateRows } = await renderReorder();
 
+			const canStartDrag = () =>
+				useSensor.mock.calls
+					.slice( -2 )
+					.map( ( [ Sensor, options ] ) =>
+						Sensor.activators[ 0 ].handler( {}, options, {} )
+					);
+			expect( canStartDrag() ).toEqual( [ true, true ] );
+
 			dragEnd( 1, gapDrop( 3, null, 3 ) );
 
 			expect( mutateRows ).not.toHaveBeenCalled();
+			expect( canStartDrag() ).toEqual( [ false, false ] );
+			// The lock leaves the handles as they are: changing `disabled`
+			// would restyle every handle in the table on release.
 			expect(
 				useDraggable.mock.calls
 					.slice( -rows.length )
-					.every( ( [ options ] ) => options.disabled === true )
+					.every( ( [ options ] ) => options.disabled === false )
 			).toBe( true );
 
 			const secondRow = draggableDataFor( 2 );
-			// dnd-kit should stop at the disabled activator. Invoke the callback
-			// directly to cover a drag-start event already queued before React
-			// applied that disabled state.
+			// dnd-kit should stop at the locked sensors. Invoke the callback
+			// directly to cover a drag start that was already queued before the
+			// drop locked them.
 			act( () => {
 				mockDndProps.onDragStart( {
 					active: { data: { current: secondRow } },
@@ -1359,12 +1659,20 @@ describe( 'DataViewRowReorder', () => {
 			} );
 
 			expect( mutateRows ).toHaveBeenCalledTimes( 1 );
+			expect( canStartDrag() ).toEqual( [ true, true ] );
 			expect(
 				within( screen.getByTestId( 'drag-overlay' ) ).getByText(
 					'Two'
 				)
 			).toBeInTheDocument();
 			expect( window.Element.prototype.animate ).not.toHaveBeenCalled();
+			await waitFor( () =>
+				expect(
+					useDraggable.mock.calls
+						.slice( -rows.length )
+						.every( ( [ options ] ) => options.disabled === true )
+				).toBe( true )
+			);
 
 			await act( async () => {
 				request.resolve( { reseeded: false } );
@@ -1390,20 +1698,23 @@ describe( 'DataViewRowReorder', () => {
 		const originalAnimate = window.Element.prototype.animate;
 		const animationSteps = [];
 		let overlay = null;
-		window.Element.prototype.animate = jest.fn( ( keyframes, options ) => {
-			const completion = deferred();
-			const animation = {
-				finished: completion.promise,
-				cancel: jest.fn( completion.resolve ),
-			};
-			animationSteps.push( {
-				...completion,
-				animation,
-				keyframes,
-				options,
-			} );
-			return animation;
-		} );
+		window.Element.prototype.animate = jest.fn(
+			function ( keyframes, options ) {
+				const completion = deferred();
+				const animation = {
+					finished: completion.promise,
+					cancel: jest.fn( completion.resolve ),
+				};
+				animationSteps.push( {
+					...completion,
+					animation,
+					keyframes,
+					options,
+					target: this,
+				} );
+				return animation;
+			}
+		);
 
 		try {
 			const { mutateRows, onReordered, rerender } = await renderReorder();
@@ -1413,6 +1724,9 @@ describe( 'DataViewRowReorder', () => {
 			expect( mutateRows ).not.toHaveBeenCalled();
 
 			overlay = document.createElement( 'div' );
+			const preview = document.createElement( 'div' );
+			preview.className = 'cortext-row-drag-preview';
+			overlay.appendChild( preview );
 			overlay.getBoundingClientRect = () => ( {
 				left: 90,
 				top: 30,
@@ -1458,13 +1772,17 @@ describe( 'DataViewRowReorder', () => {
 			expect(
 				mutateRows.mock.calls[ 0 ][ 0 ].map( ( row ) => row.id )
 			).toEqual( [ 2, 4, 3, 1 ] );
+			// Only the lifted look fades; the preview's content stays opaque over
+			// the placed row.
+			expect( animationSteps[ 1 ].target ).toBe( preview );
 			expect( animationSteps[ 1 ].keyframes ).toEqual( [
 				{ opacity: 1 },
 				{ opacity: 0 },
 			] );
 			expect( animationSteps[ 1 ].options ).toMatchObject( {
-				duration: 40,
+				duration: 100,
 				fill: 'forwards',
+				pseudoElement: '::after',
 			} );
 
 			await act( async () => {
@@ -1484,26 +1802,158 @@ describe( 'DataViewRowReorder', () => {
 		}
 	} );
 
+	it.each( [
+		[
+			'it is dropped over its own slot',
+			( draggableData ) =>
+				mockDndProps.onDragEnd( {
+					active: { data: { current: draggableData } },
+					over: { data: { current: gapDrop( 0, 1, null ) } },
+				} ),
+		],
+		[
+			'it is dropped outside the rows',
+			( draggableData ) =>
+				mockDndProps.onDragEnd( {
+					active: { data: { current: draggableData } },
+					over: null,
+				} ),
+		],
+		[
+			'the drag is cancelled',
+			( draggableData ) =>
+				mockDndProps.onDragCancel( {
+					active: { data: { current: draggableData } },
+				} ),
+		],
+	] )(
+		'takes the preview back to its row when %s',
+		async ( _label, release ) => {
+			const originalAnimate = window.Element.prototype.animate;
+			const animationSteps = [];
+			let overlay = null;
+			window.Element.prototype.animate = jest.fn(
+				function ( keyframes, options ) {
+					const completion = deferred();
+					const animation = {
+						finished: completion.promise,
+						cancel: jest.fn( completion.resolve ),
+					};
+					animationSteps.push( {
+						...completion,
+						keyframes,
+						options,
+						target: this,
+					} );
+					return animation;
+				}
+			);
+
+			try {
+				const { mutateRows } = await renderReorder();
+				const draggableData = draggableDataFor( 1 );
+				act( () => {
+					mockDndProps.onDragStart( {
+						active: { data: { current: draggableData } },
+					} );
+				} );
+				act( () => release( draggableData ) );
+
+				overlay = document.createElement( 'div' );
+				const preview = document.createElement( 'div' );
+				preview.className = 'cortext-row-drag-preview';
+				overlay.appendChild( preview );
+				overlay.getBoundingClientRect = () => ( {
+					left: 90,
+					top: 30,
+					width: 320,
+					height: 40,
+					right: 410,
+					bottom: 70,
+				} );
+				document.body.appendChild( overlay );
+				const animationPromise = mockDragOverlayProps.dropAnimation( {
+					active: {
+						id: 'row:1',
+						data: { current: draggableData },
+					},
+					dragOverlay: { node: overlay },
+					transform: { x: 80, y: 30, scaleX: 1, scaleY: 1 },
+				} );
+
+				// Back to where row 1 sits, in step with the rows closing its gap.
+				// Nothing is saved, so a new drag may start meanwhile.
+				expect(
+					useSensor.mock.calls
+						.slice( -2 )
+						.map( ( [ Sensor, options ] ) =>
+							Sensor.activators[ 0 ].handler( {}, options, {} )
+						)
+				).toEqual( [ true, true ] );
+				expect( animationSteps ).toHaveLength( 1 );
+				expect( animationSteps[ 0 ].options ).toMatchObject( {
+					duration: 120,
+				} );
+				expect( animationSteps[ 0 ].keyframes[ 1 ].transform ).toBe(
+					'translate3d(0px, 0px, 0) scaleX(1) scaleY(1)'
+				);
+				expect( document.body ).toHaveClass( 'cortext-row-dragging' );
+
+				await act( async () => {
+					animationSteps[ 0 ].resolve();
+					await Promise.resolve();
+				} );
+				await waitFor( () =>
+					expect( animationSteps ).toHaveLength( 2 )
+				);
+				expect( document.body ).not.toHaveClass(
+					'cortext-row-dragging'
+				);
+				expect( animationSteps[ 1 ].target ).toBe( preview );
+				expect( animationSteps[ 1 ].options ).toMatchObject( {
+					pseudoElement: '::after',
+				} );
+
+				await act( async () => {
+					animationSteps[ 1 ].resolve();
+					await animationPromise;
+				} );
+				expect( mutateRows ).not.toHaveBeenCalled();
+				expect( mockApiFetch ).not.toHaveBeenCalled();
+			} finally {
+				overlay?.remove();
+				if ( originalAnimate ) {
+					window.Element.prototype.animate = originalAnimate;
+				} else {
+					delete window.Element.prototype.animate;
+				}
+			}
+		}
+	);
+
 	it( 'corrects the overlay after a grid reorder changes row geometry', async () => {
 		const originalAnimate = window.Element.prototype.animate;
 		const originalRequestAnimationFrame = window.requestAnimationFrame;
 		const animationSteps = [];
 		const frames = [];
 		let overlay = null;
-		window.Element.prototype.animate = jest.fn( ( keyframes, options ) => {
-			const completion = deferred();
-			const animation = {
-				finished: completion.promise,
-				cancel: jest.fn( completion.resolve ),
-			};
-			animationSteps.push( {
-				...completion,
-				animation,
-				keyframes,
-				options,
-			} );
-			return animation;
-		} );
+		window.Element.prototype.animate = jest.fn(
+			function ( keyframes, options ) {
+				const completion = deferred();
+				const animation = {
+					finished: completion.promise,
+					cancel: jest.fn( completion.resolve ),
+				};
+				animationSteps.push( {
+					...completion,
+					animation,
+					keyframes,
+					options,
+					target: this,
+				} );
+				return animation;
+			}
+		);
 
 		try {
 			const rects = [
@@ -1527,6 +1977,9 @@ describe( 'DataViewRowReorder', () => {
 			expect( mutateRows ).not.toHaveBeenCalled();
 
 			overlay = document.createElement( 'div' );
+			const preview = document.createElement( 'div' );
+			preview.className = 'cortext-row-drag-preview';
+			overlay.appendChild( preview );
 			overlay.getBoundingClientRect = () => ( {
 				left: 10,
 				top: 10,
@@ -1594,10 +2047,10 @@ describe( 'DataViewRowReorder', () => {
 				await Promise.resolve();
 			} );
 			await waitFor( () => expect( animationSteps ).toHaveLength( 3 ) );
-			expect( animationSteps[ 2 ].keyframes ).toEqual( [
-				{ opacity: 1 },
-				{ opacity: 0 },
-			] );
+			expect( animationSteps[ 2 ].target ).toBe( preview );
+			expect( animationSteps[ 2 ].options ).toMatchObject( {
+				pseudoElement: '::after',
+			} );
 
 			await act( async () => {
 				animationSteps[ 2 ].resolve();

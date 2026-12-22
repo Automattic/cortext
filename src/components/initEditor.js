@@ -130,7 +130,7 @@ export const ALLOWED_BLOCK_TYPES = [
 ];
 
 // Blocks that create a child document. Collections, which can't have
-// children, and the peek leave them out of the list.
+// children, and templates leave them out of the list.
 const CHILD_DOCUMENT_BLOCK_TYPES = [ 'cortext/page' ];
 
 // EditorProvider treats a new settings object as a settings change and

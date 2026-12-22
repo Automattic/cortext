@@ -62,9 +62,12 @@ export default function SidebarSettingsNav( {
 		return (
 			<Button
 				key={ item.key }
-				className="cortext-sidebar__quick-action cortext-sidebar__settings-item"
+				className={
+					'cortext-sidebar__quick-action cortext-sidebar__settings-item' +
+					( activeUri === item.uri ? ' is-current' : '' )
+				}
 				label={ label }
-				isPressed={ activeUri === item.uri }
+				aria-current={ activeUri === item.uri ? 'page' : undefined }
 				onClick={ () =>
 					navigate( {
 						to: '/$',

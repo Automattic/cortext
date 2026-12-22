@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../../styles/shadows" as shadow;
 
 .cortext-formula-popover-host .components-popover__content {
 	max-height: calc(100vh - 48px);
@@ -41,18 +42,18 @@
 	}
 
 	&__reference-toggle.components-button {
-		color: var(--wp-admin-theme-color, #3858e9);
+		color: var(--cortext-accent-text);
 	}
 
 	&__reference-toggle.components-button.is-pressed {
-		background: color-mix(in srgb, var(--wp-admin-theme-color, #3858e9) 6%, var(--cortext-shell-surface));
-		border-color: var(--wp-admin-theme-color, #3858e9);
-		color: var(--wp-admin-theme-color, #3858e9);
+		background: color-mix(in srgb, var(--cortext-accent) 6%, var(--cortext-shell-surface));
+		border-color: var(--cortext-accent);
+		color: var(--cortext-accent-text);
 	}
 
 	&__reference-toggle.components-button.is-pressed:hover:not(:disabled) {
-		background: color-mix(in srgb, var(--wp-admin-theme-color, #3858e9) 11%, var(--cortext-shell-surface));
-		color: var(--wp-admin-theme-color, #3858e9);
+		background: color-mix(in srgb, var(--cortext-accent) 11%, var(--cortext-shell-surface));
+		color: var(--cortext-accent-text);
 	}
 
 	&__input {
@@ -61,12 +62,12 @@
 		border-radius: 4px;
 		min-height: 120px;
 		position: relative;
-		transition: border-color 0.12s ease, box-shadow 0.12s ease;
+		transition: border-color var(--cortext-transition-fast) ease, box-shadow var(--cortext-transition-fast) ease;
 	}
 
 	&__input:focus-within {
-		border-color: var(--wp-admin-theme-color, #007cba);
-		box-shadow: 0 0 0 1px var(--wp-admin-theme-color, #007cba);
+		border-color: var(--cortext-accent);
+		box-shadow: 0 0 0 1px var(--cortext-accent);
 	}
 
 	&__highlight,
@@ -170,7 +171,7 @@
 		background: var(--cortext-canvas-surface);
 		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 4px;
-		box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+		box-shadow: 0 8px 20px shadow.tint(100%);
 		display: grid;
 		left: 0;
 		margin-top: $grid-unit-05;
@@ -221,7 +222,8 @@
 
 		&.is-active,
 		&:hover {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
 		}
 	}
 

@@ -64,15 +64,6 @@ it( 'does not save a step that was already done', () => {
 	expect( apiFetch ).not.toHaveBeenCalled();
 } );
 
-it( 'reopens a step to go back to it', async () => {
-	const { result } = renderHook( () => useTour(), { wrapper } );
-
-	act( () => result.current.reopen( 'welcome' ) );
-
-	expect( result.current.tour.done ).toEqual( [] );
-	await waitFor( () => expect( lastSaved().data.done ).toEqual( [] ) );
-} );
-
 it( 'turns the tour off and starts it over', async () => {
 	const { result } = renderHook( () => useTour(), { wrapper } );
 

@@ -34,13 +34,13 @@
 		opacity: 0;
 		font-size: 11px;
 		line-height: 1.4;
-		color: var(--cortext-gray-600);
-		transition: opacity 120ms ease;
+		color: var(--cortext-text-muted);
+		transition: opacity var(--cortext-transition-fast) ease;
 	}
 
 	&:hover:not(:disabled) {
-		background: var(--cortext-gray-100);
-		color: var(--cortext-gray-900);
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
 	}
 
 	&.is-empty:hover::before,
@@ -53,7 +53,7 @@
 	flex: 0 0 auto;
 	font-size: 11px;
 	line-height: 1.4;
-	color: var(--cortext-gray-600);
+	color: var(--cortext-text-muted);
 }
 
 .cortext-table-calculation__result {

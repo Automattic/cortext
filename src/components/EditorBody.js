@@ -1103,7 +1103,10 @@ function EnsureHeaderBlocks( {
 	}, [ postId, postType ] );
 
 	useLayoutEffect( () => {
-		if ( ! canMaintainBodyStructure ) {
+		// Until the editor holds this document, the block list is still the
+		// previous document's. Removing a block from it edits that document,
+		// and autosave then saves it without the block.
+		if ( ! isEditorPostReady || ! canMaintainBodyStructure ) {
 			return;
 		}
 
@@ -1159,6 +1162,7 @@ function EnsureHeaderBlocks( {
 		collectionBodyClientIds,
 		hasOwner,
 		hasTitle,
+		isEditorPostReady,
 		lockedCollectionBodyClientIds,
 		ownerBlockName,
 		postId,
@@ -1184,6 +1188,7 @@ function EnsureHeaderBlocks( {
 
 	useLayoutEffect( () => {
 		if (
+			! isEditorPostReady ||
 			! canMaintainBodyStructure ||
 			ownerBlockName ||
 			! shouldSeedEmptyBodyBlock ||
@@ -1214,6 +1219,7 @@ function EnsureHeaderBlocks( {
 		hasTitle,
 		iconMeta,
 		insertBlocks,
+		isEditorPostReady,
 		ownerBlockName,
 		shouldSeedEmptyBodyBlock,
 	] );

@@ -19,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
+use Cortext\SampleContent;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
 use Cortext\Runtime\UsageStats;
@@ -34,7 +35,6 @@ final class Screen {
 	public const HOOK_SUFFIX    = 'toplevel_page_' . self::MENU_SLUG;
 	private const SCRIPT_HANDLE = 'cortext-shell';
 	private const BODY_CLASS    = 'cortext-fullscreen';
-	private const ICON_PATH     = 'assets/brand/icon-light.png';
 
 	// What the sidebar tree asks for (preload_paths()).
 	private const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
@@ -69,10 +69,18 @@ final class Screen {
 		echo '<div id="cortext-root" class="cortext-root"></div>';
 	}
 
+	/**
+	 * The tab follows the browser's scheme, not the look. The light icon
+	 * has no media query, so a browser that ignores media queries shows it.
+	 */
 	public function render_favicon(): void {
 		printf(
 			'<link rel="icon" href="%s" sizes="256x256" type="image/png" />' . "\n",
-			esc_url( $this->icon_url() )
+			esc_url( CORTEXT_URL . 'assets/brand/icon-light.png' )
+		);
+		printf(
+			'<link rel="icon" href="%s" sizes="256x256" type="image/png" media="(prefers-color-scheme: dark)" />' . "\n",
+			esc_url( CORTEXT_URL . 'assets/brand/icon-dark.png' )
 		);
 	}
 
@@ -101,28 +109,24 @@ final class Screen {
 		}
 	}
 
-	public function icon_url(): string {
-		return CORTEXT_URL . self::ICON_PATH;
-	}
-
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,visitUrl:string|null,featuresToday:string[]}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
 		return array(
-			'adminUrl'     => admin_url(),
-			'capabilities' => array(
+			'adminUrl'      => admin_url(),
+			'capabilities'  => array(
 				'manageOptions' => current_user_can( 'manage_options' ),
 			),
-			'experiments'  => ( new Experiments() )->to_client_settings(),
-			'features'     => ( new Features() )->to_client_settings(),
-			'iconUrl'      => $this->icon_url(),
-			'menuSlug'     => self::MENU_SLUG,
-			'tour'         => ( new TourController() )->get_state( get_current_user_id() ),
-			'usageStats'   => $usage->to_client_settings() + array(
+			'experiments'   => ( new Experiments() )->to_client_settings(),
+			'features'      => ( new Features() )->to_client_settings(),
+			'menuSlug'      => self::MENU_SLUG,
+			'sampleContent' => SampleContent::exists(),
+			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),
+			'usageStats'    => $usage->to_client_settings() + array(
 				'visitUrl'      => $usage->visit_url(),
 				'featuresToday' => $usage->features_counted_today(),
 			),

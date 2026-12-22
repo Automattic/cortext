@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import {
 	ensureSiteFromSnapshot,
+	pendingSiteWork,
 	refreshSiteIfOutdated,
 	recoverInterruptedSwap,
 	readMarker,
@@ -147,6 +148,26 @@ test( 'refresh does nothing for the same version and never downgrades', async ()
 	// The existing site is unchanged.
 	assert.equal( read( path.join( wordpressDir, 'index.php' ) ), 'CODE v2' );
 	assert.equal( readMarker( siteRoot ), '2.0.0' );
+} );
+
+test( 'says what a launch does to the site before PHP starts', () => {
+	const siteRoot = tmpDir();
+	const snapshotZip = path.join( siteRoot, 'snapshot.zip' );
+	const work = ( version ) =>
+		pendingSiteWork( { snapshotZip, siteRoot, version } );
+
+	assert.equal( work( '2.0.0' ), 'setup' );
+
+	writeSite( path.join( siteRoot, 'wordpress' ), { code: 'CODE v2' } );
+	writeMarker( siteRoot, '2.0.0' );
+	writeFile( snapshotZip, 'zip' );
+	assert.equal( work( '2.0.0' ), null );
+	assert.equal( work( '2.1.0' ), 'update' );
+	// An older build never refreshes a newer site, so there is no update.
+	assert.equal( work( '1.5.0' ), null );
+
+	fs.rmSync( snapshotZip );
+	assert.equal( work( '2.1.0' ), null );
 } );
 
 test( 'refresh waits for first-run extraction when no site exists', async () => {

@@ -34,6 +34,9 @@ jest.mock( '../../../src/components/TemplatesList', () => ( props ) => (
 		<button type="button" onClick={ () => props.onEdit( 5 ) }>
 			Edit 5
 		</button>
+		<button type="button" onClick={ () => props.onUse( { id: 5 } ) }>
+			Use 5
+		</button>
 		{ props.error ? <div role="alert">{ props.error }</div> : null }
 	</div>
 ) );
@@ -45,17 +48,23 @@ jest.mock( '../../../src/templates', () => ( {
 	useCreateTemplate: () => mockCreateTemplate,
 	useOpenTemplate: () => mockOpenTemplate,
 	useOpenTemplatesList: () => mockOpenTemplatesList,
+	useTemplatesTitles: () => ( {
+		manage: 'Task templates',
+		pick: 'New Task from a template',
+	} ),
 } ) );
 
 import TemplatesManagerModal from '../../../src/components/TemplatesManagerModal';
 
-function renderModal() {
+function renderModal( props = {} ) {
 	const onClose = jest.fn();
 	render(
 		<TemplatesManagerModal
 			kind="row"
 			collectionId={ 7 }
 			onClose={ onClose }
+			onUse={ jest.fn() }
+			{ ...props }
 		/>
 	);
 	return onClose;
@@ -76,7 +85,63 @@ describe( 'TemplatesManagerModal', () => {
 		expect( onClose ).toHaveBeenCalled();
 		expect( mockOpenTemplate ).toHaveBeenCalledWith( 5, {
 			collectionId: 7,
+			back: null,
 		} );
+	} );
+
+	it( 'lets the template lead back to the list', () => {
+		const onReopen = jest.fn();
+		renderModal( { onReopen } );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Edit 5' } ) );
+
+		expect( mockOpenTemplate ).toHaveBeenCalledWith( 5, {
+			collectionId: 7,
+			back: { label: 'Templates', onBack: onReopen },
+		} );
+	} );
+
+	it( 'says what the templates are for', () => {
+		renderModal();
+
+		expect(
+			screen.getByRole( 'dialog', { name: 'Task templates' } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'creates from the template and closes', async () => {
+		const onUse = jest.fn().mockResolvedValue( { id: 11 } );
+		const onClose = renderModal( { onUse } );
+
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Use 5' } ) );
+		} );
+
+		expect( onUse ).toHaveBeenCalledWith( { id: 5 } );
+		expect( onClose ).toHaveBeenCalled();
+	} );
+
+	it( "stays open and says so when a document can't be created", async () => {
+		const onUse = jest.fn().mockRejectedValue( new Error( 'Nope' ) );
+		const onClose = renderModal( { onUse } );
+
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Use 5' } ) );
+		} );
+
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'Nope' );
+		expect( onClose ).not.toHaveBeenCalled();
+	} );
+
+	it( 'titles the picker and leaves out full screen', () => {
+		renderModal( { isPicking: true } );
+
+		expect(
+			screen.getByRole( 'dialog', { name: 'New Task from a template' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Full screen' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'starts a template in its collection and closes', async () => {
@@ -92,6 +157,7 @@ describe( 'TemplatesManagerModal', () => {
 		expect( mockCreateTemplate ).toHaveBeenCalledWith( {
 			kind: 'row',
 			collectionId: 7,
+			back: null,
 		} );
 		expect( onClose ).toHaveBeenCalled();
 	} );

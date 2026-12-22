@@ -37,11 +37,11 @@
 		&:hover,
 		&.is-open,
 		&.is-selected {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-state-selected);
 		}
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
+			outline: var(--cortext-focus-ring);
 			outline-offset: -1px;
 		}
 	}
@@ -108,20 +108,21 @@
 		font-size: 11px;
 		color: var(--cortext-gray-900);
 		cursor: pointer;
-		transition: border-color 0.1s ease, background-color 0.1s ease;
+		transition: border-color var(--cortext-transition-fast) ease, background-color var(--cortext-transition-fast) ease;
 
 		&:hover {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
 		}
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
+			outline: var(--cortext-focus-ring);
 			outline-offset: -1px;
 		}
 
 		&.is-selected {
 			border-color: var(--cortext-accent);
-			color: var(--cortext-accent);
+			color: var(--cortext-accent-text);
 		}
 	}
 
@@ -231,16 +232,17 @@
 		cursor: pointer;
 
 		&:hover {
-			background: var(--cortext-gray-100);
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
 		}
 
 		&:focus-visible {
-			outline: 2px solid var(--cortext-accent);
+			outline: var(--cortext-focus-ring);
 			outline-offset: -1px;
 		}
 
 		&.is-selected {
-			color: var(--cortext-accent);
+			color: var(--cortext-accent-text);
 		}
 	}
 

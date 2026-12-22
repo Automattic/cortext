@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\SeedDummyCollections;
+use Cortext\SampleContent;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use WP_Error;
@@ -79,7 +80,7 @@ final class SampleContentController {
 	 */
 	private function counts(): array {
 		return array(
-			'pages'       => $this->count_seeded_documents( '_cortext_seed_content_version' ),
+			'pages'       => $this->count_seeded_documents( SampleContent::PAGE_META ),
 			'collections' => $this->count_seeded_documents( 'cortext_seed_slug' ),
 			'entries'     => $this->count_seeded_documents( '_cortext_seed_entry_content_version' ),
 		);

@@ -68,7 +68,7 @@ classics, with a search. Picking one sets both sides at once. The palette
 in use opens what it offers under its name, in line: its accents, when
 it's used on both sides (an accent applies to both; a side without it
 keeps its own, `PaletteVariantControls.js`), then its versions, one choice
-per side, named for what they change: the family's `versionsKind` (`background`,
+per side, named for what they change: the side's `versionsKind` (`background`,
 `contrast`, `flavor` or `style`) gives "Dark background" or "Flavor in
 dark", and `versionsDefault` names the side's own form ("Mocha").
 "Mix light and dark" picks each side apart instead: every row gets a sun
@@ -153,7 +153,9 @@ buttons. `Themes::block_css()` turns each style's choices into rules under
 `.cortext-public-page__body` on published pages; styles that make the
 same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
-block's own color and typography settings win over both.
+block's own color and typography settings win over both. Styles that
+write their links in the accent, Cortext and Console, draw inline code,
+list markers and separators in it too (`accent-details`).
 
 A style can also set the document as print does, without the author
 asking: `opening` gives the document's first paragraph a drop cap
@@ -289,12 +291,33 @@ palette also points the WordPress design tokens collection views read
 published documents change; the rest of the site keeps its theme either
 way.
 
+### Readers' picker
+
+The `cortext_reader_appearance_controls` filter (`false` by default, given
+the published document) lets readers of a document in the Cortext look pick
+light or dark and one of the looks for themselves. There is no setting for it on purpose: it's for pages that
+show off the looks, not something every site needs. The page then prints
+`Themes::reader_css()`: the site's look as above, plus every look's palettes
+and styles keyed off `<html>` as in the app. A head script stamps the
+reader's pick, kept in their browser (`cortext.readerAppearance` in
+localStorage), before the page paints, so pages stay the same for every
+reader and can be cached. The picker (`src/components/ReaderAppearance.js`)
+is the app's scheme toggle (`ColorSchemeToggle`) and look tiles
+(`TileGroup`, `AppearanceThumbnail`) over a corner button, with each tile
+showing its style's font, since the interface around documents doesn't
+reach readers, and a word on the rest of what Cortext offers. It starts
+open on wide screens and stays open while the reader uses the page, until
+they close it; then it stays closed on their next visits. Turning it on loads the frontend runtime on the page
+(React and WordPress components), which pages with a collection view load
+anyway, and about 9 KB of compressed CSS.
+
 ## Tokens
 
 - `includes/Theming/Themes.php`: the registry. Palettes come in
   families, one JSON file each in `palettes/` (see "Palette files"
   below). Cortext's own: Cortext, which every document falls back to,
-  with Gray and Navy as versions; WordPress, Margin, Doodle, Console and
+  with Gray and Navy as versions in light and Deep, Black and Navy in
+  dark; WordPress, Margin, Doodle, Console and
   Gazette, which go with the interface and document style of the same
   name; Contrast (everything at 7:1 or more) and Ink (monochrome). Then
   classic editor themes with their official colors, adjusted where a pair
@@ -344,8 +367,8 @@ way.
 - `includes/Theming/Color.php`: the color math, including whether a
   surface reads as light (OKLCH lightness of at least 0.6).
 - `src/styles/_tokens.scss`: tokens derived from the palette (button and
-  control surfaces, the canvas font) and layout values (widths, radius,
-  font size), which no palette changes. Use `--cortext-gray-*` instead of
+  control surfaces, the canvas font) and layout values (sidebar widths,
+  table row heights), which no palette changes. Use `--cortext-gray-*` instead of
   the base-styles `$gray-*` so a color follows the palette.
 - `src/styles/_tokens-row-detail.scss`: row-detail layout tokens. Its
   colors (`--cortext-row-detail-*`) come from the palette.
@@ -384,10 +407,10 @@ A palette may also offer other `accents`, each an `accent` and
 `on-accent` pair keyed by a lowercase name ("teal"), and `versions`, each
 a `label` and the colors it repaints: a deeper background (`surface`,
 `sidebar`, `line`), or a whole other take, as Cortext light's Gray, with
-its own grays, accent and button. Classics have only their official
-versions (Catppuccin's Frappé, Tokyo Night's Storm), and only Cortext,
-Margin, WordPress and Catppuccin offer accents: a classic's accent is part
-of who it is. A palette with one of them picked is a variant, with an id
+its own grays, accent and button. Classics have their official versions
+(Catppuccin's Frappé, Tokyo Night's Storm), and Catppuccin dark a deeper
+Crust too. Only Cortext, Margin, WordPress, Doodle and Catppuccin offer
+accents: a classic's accent is part of who it is. A palette with one of them picked is a variant, with an id
 of its own: the palette's, then the accent and the version, each after
 `--`
 (`cortext-dark--teal--deep`). Everything that takes a palette id takes a
@@ -395,14 +418,17 @@ variant's: `Themes::palette()` derives it, its CSS prints and loads like
 any palette's, and it's saved as the light or dark palette.
 
 Slugs are the family's name with `-light` or `-dark`, and names say the
-side ("Nord light"). Whether a palette is light or dark follows from its
+side ("Nord light"). A family's `group`, `cortext` or `classic`, sorts it in
+Colors, and a classic's side can name the flavor its makers call it
+(`official`, as Catppuccin's "Mocha"). Whether a palette is light or dark follows from its
 surface, and a family with one of each pairs them. Palette names are
 names, not translated. `palettes/cortext.json` is the default, and the
 filter below never sees it. A PHPUnit test checks the contrast of every
 palette and every variant: text and muted text at 4.5:1 on the surface
-and the sidebar, the accent at 3:1, the text on the accent and on primary
-buttons at 4.5:1, and the red and its hover at 4.5:1 on the surface and
-the sidebar.
+and the sidebar, the accent at 3:1, the accent as text, on the surface
+and on inline code's tint, at 4.5:1, the strong ink on the selection tint at 4.5:1,
+the text on the accent and on primary buttons at 4.5:1, and the red and its
+hover at 4.5:1 on the surface and the sidebar.
 
 ```json
 {
@@ -433,7 +459,8 @@ about to show: `useAppearance` keeps showing the palette before until it
 arrives, so nothing flashes the default colors, and picking a family asks
 for both its sides at once. Fetched CSS joins the CSS of palettes being
 edited in `paletteCss` (`src/theming/paletteStyle.js`). Published pages
-print `css()` and, with the Cortext look, the site's two palettes.
+print `public_css()`, the defaults on `:root`, and, with the Cortext look,
+the site's two palettes.
 
 The script in `includes/Theming/Preferences.php` runs in the head and
 stamps the attributes before the body paints, so the first paint has the
@@ -444,6 +471,29 @@ The tokens are useful for local experiments, but they are not a public
 theme API yet. If shell theming becomes public later, the contract should
 stay small: colors, basic radius, and maybe accent choices. Layout
 changes should stay out of scope.
+
+## Hover, selection and focus
+
+Each gesture looks the same wherever it happens, so new UI should take
+these tokens rather than a gray of its own:
+
+- Hover: `--cortext-state-hover`, a veil of the scheme's ink that reads on
+  any surface, as in the sidebar. Rows, cells and properties take it laid
+  on the surface (`--cortext-surface-hover`, and `--cortext-surface-hover-strong`
+  for the cell or value under the pointer inside a hovered row), since sticky
+  columns need an opaque color.
+- The highlighted item of a menu or a popover's list:
+  `--cortext-menu-highlight-surface` and `-text`, which the interface style
+  sets, the palette's selection tint in most of them.
+- Selected: `--cortext-state-selected`, the accent's tint, or
+  `--cortext-surface-selected` laid on the surface for table rows.
+- Keyboard focus: `outline: var(--cortext-focus-ring)`, or a ring of
+  `--cortext-focus-width` in the accent where an outline would be clipped.
+- Selected text turns to the strong ink on `--cortext-text-selection`, a
+  tint of the accent lighter where the ink would stop reading on it; the
+  caret and native controls, such as checkboxes, take the accent.
+- Short transitions (hover, highlight, a control appearing) take
+  `--cortext-transition-fast`.
 
 ## Cortext-owned vs editor-owned accents
 
@@ -465,8 +515,17 @@ conventions:
   blocks in the canvas.
 - `FieldFormatPopover.js` default-color swatch: same semantic as the
   bar/ring above; "default" maps to the editor's accent.
+- WordPress's own surfaces Cortext restyles, the media library
+  (`_wp-media.scss`) and the inserter between blocks (`_wp-components.scss`),
+  and the panes that bridge WordPress's components accent
+  (`--wp-components-color-accent`). On Cortext's screen the ThemeProvider
+  sets that accent from the palette, so they follow it anyway.
+- The link color of collection cells on published pages that keep the
+  site's theme, where the theme decides it.
 
-If you add a new piece of Cortext UI, default to `--cortext-accent`. Only
+If you add a new piece of Cortext UI, default to `--cortext-accent`, and to
+`--cortext-accent-text` where it's text: the accent pulled toward the ink
+until it reads at 4.5:1, as the accent alone only promises 3:1. Only
 fall back to `--wp-admin-theme-color` when the surface is genuinely
 editor-owned or needs to track the editor's chrome.
 

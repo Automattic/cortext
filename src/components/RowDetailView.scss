@@ -1,5 +1,5 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/shadows" as shadow;
 
 // Properties read at the document style's data size, as its tables do,
 // names and values alike, so a value looks the same in its collection's
@@ -245,7 +245,7 @@
 		}
 
 		&:hover {
-			background: var(--cortext-row-detail-hover-surface);
+			background: var(--cortext-surface-hover);
 		}
 
 		&:focus,
@@ -264,7 +264,7 @@
 	}
 
 	input.cortext-row-detail__title-input:hover {
-		background: var(--cortext-row-detail-hover-surface);
+		background: var(--cortext-surface-hover);
 	}
 
 	input.cortext-row-detail__title-input:focus,
@@ -340,19 +340,19 @@
 
 		&:hover:not(:disabled),
 		&:focus-visible:not(:disabled) {
-			background: var(--cortext-row-detail-hover-surface);
+			background: var(--cortext-surface-hover);
 			box-shadow: none;
 			color: var(--cortext-row-detail-text);
 		}
 
 		&.is-pressed {
-			background: var(--cortext-row-detail-pressed-surface);
+			background: var(--cortext-surface-hover-strong);
 			color: var(--cortext-row-detail-text);
 		}
 
 		&.is-pressed:hover:not(:disabled),
 		&.is-pressed:focus-visible:not(:disabled) {
-			background: var(--cortext-row-detail-pressed-surface);
+			background: var(--cortext-surface-hover-strong);
 			color: var(--cortext-row-detail-text);
 		}
 
@@ -455,7 +455,7 @@
 		color: var(--cortext-row-detail-text);
 
 		&:hover {
-			background: var(--cortext-row-detail-hover-surface);
+			background: var(--cortext-surface-hover);
 		}
 
 		&.is-hidden {
@@ -503,7 +503,7 @@
 		padding: 0;
 		border: 0;
 		border-radius: $grid-unit-30;
-		background: var(--cortext-row-detail-pressed-surface);
+		background: var(--cortext-surface-hover-strong);
 		box-shadow: none;
 		color: var(--cortext-row-detail-muted);
 		cursor: grab;
@@ -533,7 +533,7 @@
 	.cortext-detail-layout-editor__handle:focus-visible,
 	.cortext-detail-layout-editor__visibility.components-button:hover,
 	.cortext-detail-layout-editor__visibility.components-button:focus-visible {
-		background: var(--cortext-row-detail-pressed-surface);
+		background: var(--cortext-surface-hover-strong);
 		box-shadow: none;
 		color: var(--cortext-row-detail-text);
 	}
@@ -593,7 +593,7 @@
 		box-sizing: border-box;
 
 		&:hover {
-			background: var(--cortext-row-detail-hover-surface);
+			background: var(--cortext-surface-hover);
 		}
 
 		&.is-dragging {
@@ -622,6 +622,27 @@
 			height: 16px;
 			margin-top: 7px;
 		}
+	}
+
+	// As in a collection's table: the row lights up under the pointer, and
+	// the part of it under the pointer, the name or the value, takes a
+	// stronger box over its whole column, so it's clear what a click there
+	// acts on: the property, or its data. What can't be edited doesn't.
+	&__property--editable &__property-label,
+	&__property--editable &__property-value {
+		border-radius: 4px;
+	}
+
+	// The name's highlight leaves room around its icon and text; the
+	// negative margin keeps them where they were.
+	&__property-label {
+		margin-inline: -$grid-unit-05;
+		padding-inline: $grid-unit-05;
+	}
+
+	&__property--editable &__property-label:hover,
+	&__property--editable &__property-value:hover {
+		background: var(--cortext-surface-hover-strong);
 	}
 
 	&__property-label {
@@ -709,7 +730,7 @@
 	// matches the value's field next to it.
 	&__property-label:has(&__property-label-button:focus-visible) {
 		border-radius: 4px;
-		outline: var(--wp-admin-border-width-focus, 2px) solid var(--cortext-accent);
+		outline: var(--cortext-focus-ring);
 		outline-offset: 0;
 	}
 
@@ -740,7 +761,7 @@
 		--cortext-field-type-icon-size: 14px;
 
 		color: var(--cortext-row-detail-layout-affordance-color);
-		transition: opacity 120ms ease;
+		transition: opacity var(--cortext-transition-fast) ease;
 	}
 
 	&__property-layout-chip.components-button {
@@ -770,8 +791,8 @@
 		pointer-events: none;
 		transform: translateY(-50%);
 		transition:
-			color 120ms ease,
-			opacity 120ms ease;
+			color var(--cortext-transition-fast) ease,
+			opacity var(--cortext-transition-fast) ease;
 
 		&:hover,
 		&:focus,
@@ -975,12 +996,12 @@
 		background: color-mix(in srgb, var(--cortext-canvas-surface) 70%, transparent);
 		box-sizing: border-box;
 		transition:
-			background-color 120ms ease,
-			border-color 120ms ease;
+			background-color var(--cortext-transition-fast) ease,
+			border-color var(--cortext-transition-fast) ease;
 
 		&.is-over {
 			border-color: var(--cortext-row-detail-muted);
-			background: var(--cortext-row-detail-pressed-surface);
+			background: var(--cortext-surface-hover-strong);
 		}
 	}
 
@@ -991,7 +1012,7 @@
 		pointer-events: none;
 
 		&:hover {
-			background: var(--cortext-row-detail-hover-surface);
+			background: var(--cortext-surface-hover);
 		}
 	}
 
@@ -1444,8 +1465,8 @@
 	min-height: 0;
 	max-width: min(840px, 66vw, calc(100% - var(--cortext-shell-sidebar-track-width)));
 	background: var(--cortext-canvas-surface);
-	border-left: $border-width solid var(--cortext-row-detail-border, #e9e9e7);
-	box-shadow: -18px 0 36px rgba(0, 0, 0, 0.12);
+	border-left: $border-width solid var(--cortext-row-detail-border);
+	box-shadow: -18px 0 36px shadow.tint(100%);
 	overflow: hidden;
 	will-change: transform;
 	view-transition-name: cortext-row-detail-sidebar;
