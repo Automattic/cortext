@@ -2193,8 +2193,10 @@ final class RowsController {
 	/**
 	 * Returns a row's typed values: one entry per field of every collection
 	 * the row shows, keyed by field id, plus the system fields. They are the
-	 * values the row REST response carries to an editor, read the same way, for
-	 * server-side callers such as property bindings.
+	 * values the row REST response carries, read the same way, for server-side
+	 * callers such as property bindings. In the `view` context, people who
+	 * can't edit the row get only the fields its page shows, and none until
+	 * they enter its password.
 	 *
 	 * @param WP_Post $post    Row post.
 	 * @param string  $context `view` for public output, `edit` for editors.
@@ -2202,9 +2204,14 @@ final class RowsController {
 	 *         Null when the post is not a row the viewer can read fields of.
 	 */
 	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
+		$shown_only = Document::sends_only_shown_properties( $post, $context );
+		if ( $shown_only && post_password_required( $post ) ) {
+			return null;
+		}
+
 		$request = new WP_REST_Request( 'GET' );
 		$request->set_param( 'context', $context );
-		$data = $this->add_row_values( new WP_REST_Response( array() ), $post, $request, false )->get_data();
+		$data = $this->add_row_values( new WP_REST_Response( array() ), $post, $request, $shown_only )->get_data();
 		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
 			return null;
 		}
@@ -2219,8 +2226,8 @@ final class RowsController {
 			'system' => array(
 				'created_at'  => (string) $data['created_at'],
 				'modified_at' => (string) $data['modified_at'],
-				'created_by'  => (string) $data['created_by'],
-				'modified_by' => (string) $data['modified_by'],
+				'created_by'  => $this->display_name_for( (int) $post->post_author ),
+				'modified_by' => $this->display_name_for( DocumentLastEditor::user_id( $post ) ),
 			),
 		);
 	}

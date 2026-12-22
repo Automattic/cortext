@@ -42,9 +42,9 @@ final class PropertyText {
 	private const DEFAULT_DECIMAL_PRECISION  = 3;
 
 	/**
-	 * Typed row values, cached per row for the current request.
+	 * Typed row values, cached per reader and row for the current request.
 	 *
-	 * @var array<int,array|null>
+	 * @var array<string,array|null>
 	 */
 	private array $rows = array();
 
@@ -448,13 +448,15 @@ final class PropertyText {
 	}
 
 	private function typed_values( int $row_id ): ?array {
-		if ( ! array_key_exists( $row_id, $this->rows ) ) {
-			$post                  = get_post( $row_id );
-			$this->rows[ $row_id ] = $post instanceof WP_Post
+		// Which properties there are depends on who reads them.
+		$key = get_current_user_id() . ":{$row_id}";
+		if ( ! array_key_exists( $key, $this->rows ) ) {
+			$post               = get_post( $row_id );
+			$this->rows[ $key ] = $post instanceof WP_Post
 				? $this->rows_controller->typed_values_for_row( $post )
 				: null;
 		}
-		return $this->rows[ $row_id ];
+		return $this->rows[ $key ];
 	}
 
 	private static function rollup_config( int $field_id ): array {
