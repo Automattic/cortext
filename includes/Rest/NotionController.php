@@ -64,9 +64,8 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
-use Cortext\Import\Lock;
+use Cortext\Import\JobRunner;
 use Cortext\Import\Report;
-use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
 use Cortext\Notion\Connection;
 use Cortext\Notion\Export\Export;
@@ -78,7 +77,7 @@ use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
-use Cortext\Runtime\UsageStats;
+use Cortext\Sync\RunLedger;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -100,7 +99,8 @@ final class NotionController {
 	 * Seconds after which a tick stops starting new steps and hands back to
 	 * the client. The step under way still finishes, and the longest one is
 	 * a Notion request (15 s at most) or an icon and cover download (two of
-	 * 10 s at most), so a tick stays well under `TICK_LOCK_SECONDS`.
+	 * 10 s at most), so a tick stays well under
+	 * `JobRunner::TICK_LOCK_SECONDS`.
 	 */
 	private const CONTENT_TICK_SECONDS = 8;
 
@@ -119,19 +119,6 @@ final class NotionController {
 	 * Notion blocks that show a file, which Notion may host.
 	 */
 	private const FILE_BLOCK_TYPES = array( 'image', 'video', 'audio', 'file', 'pdf' );
-
-	/**
-	 * Seconds a tick's lock on its job holds before another tick may take
-	 * it over. Longer than any tick runs, so it only expires when a tick
-	 * died without releasing it.
-	 */
-	private const TICK_LOCK_SECONDS = 60;
-
-	/**
-	 * Seconds the client waits before trying again while another tick of
-	 * the same job is still running.
-	 */
-	private const BUSY_RETRY_SECONDS = 2;
 
 	/**
 	 * Rows Notion returns for one data source query at most. A run that
@@ -154,6 +141,23 @@ final class NotionController {
 	 * @var int|null
 	 */
 	private ?int $owner = null;
+
+	/**
+	 * Saves, loads and locks this source's jobs.
+	 *
+	 * @var JobRunner
+	 */
+	private JobRunner $jobs;
+
+	public function __construct() {
+		$this->jobs = new JobRunner(
+			self::JOB_OPTION_PREFIX,
+			'cortext_notion_import',
+			self::SOURCE_API,
+			'cortext_notion_content_tick_seconds',
+			self::CONTENT_TICK_SECONDS
+		);
+	}
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
@@ -597,11 +601,11 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function start( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		Importer::follow_notion_edit_times();
+		RunLedger::follow_edit_times();
 		try {
 			return $this->start_import( $request );
 		} finally {
-			Importer::stop_following_notion_edit_times();
+			RunLedger::stop_following_edit_times();
 		}
 	}
 
@@ -658,7 +662,7 @@ final class NotionController {
 				'schema'        => $schema,
 			);
 			if ( $is_picked ) {
-				$refused       = $existing > 0 ? $this->refuse_update( $existing, false ) : null;
+				$refused       = $existing > 0 ? $this->jobs->refuse_update( $existing, false ) : null;
 				$collections[] = array(
 					'data_source_id' => $data_source_id,
 					'title'          => $this->data_source_title( $schema ),
@@ -743,7 +747,7 @@ final class NotionController {
 			}
 			$existing = $importer->find_page( (string) ( $page['id'] ?? $page_id ) );
 			if ( $existing > 0 ) {
-				$refused = $this->refuse_update( $existing, true );
+				$refused = $this->jobs->refuse_update( $existing, true );
 				if ( null !== $refused ) {
 					return $refused;
 				}
@@ -788,7 +792,7 @@ final class NotionController {
 				}
 				$existing = $importer->find_collection( $data_source_id );
 				if ( $existing > 0 ) {
-					$refused = $this->refuse_update( $existing, false );
+					$refused = $this->jobs->refuse_update( $existing, false );
 					if ( null !== $refused ) {
 						return $refused;
 					}
@@ -866,7 +870,7 @@ final class NotionController {
 			);
 		}
 
-		$job_id = wp_generate_uuid4();
+		$job_id = $this->jobs->new_id();
 		if ( 'page' === $kind ) {
 			$importer->begin_run( (int) $document_id, $job_id );
 		}
@@ -937,11 +941,7 @@ final class NotionController {
 		$job_id = (string) $request->get_param( 'job_id' );
 		$job    = $this->load_job( $job_id );
 		if ( null === $job ) {
-			return new WP_Error(
-				'cortext_notion_import_job_not_found',
-				__( 'Import job not found.', 'cortext' ),
-				array( 'status' => 404 )
-			);
+			return $this->jobs->not_found();
 		}
 
 		$notion = $this->source( (string) ( $job['export_id'] ?? '' ) );
@@ -953,26 +953,17 @@ final class NotionController {
 		// running, for example after the connection dropped. Two ticks
 		// working from the same saved state would write the same rows or
 		// content twice, so the second one waits its turn.
-		if ( ! $this->lock_job( $job_id ) ) {
-			return new WP_Error(
-				'cortext_notion_import_busy',
-				__( 'The import is still working on the previous step.', 'cortext' ),
-				array(
-					'status'      => 429,
-					'retry_after' => self::BUSY_RETRY_SECONDS,
-				)
-			);
-		}
-
-		Importer::follow_notion_edit_times();
-		try {
-			// Read the job once holding the lock, so it includes whatever
-			// the previous tick saved.
-			return $this->run_tick( $notion, $job_id, (array) $this->load_job( $job_id ) );
-		} finally {
-			Importer::stop_following_notion_edit_times();
-			$this->unlock_job( $job_id );
-		}
+		return $this->jobs->locked(
+			$job_id,
+			function ( array $job ) use ( $notion, $job_id ) {
+				RunLedger::follow_edit_times();
+				try {
+					return $this->run_tick( $notion, $job_id, self::with_defaults( $job ) );
+				} finally {
+					RunLedger::stop_following_edit_times();
+				}
+			}
+		);
 	}
 
 	/**
@@ -1026,7 +1017,7 @@ final class NotionController {
 	 * @param array  $job    Job state.
 	 */
 	private function tick_rows( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
-		$deadline = $this->tick_deadline();
+		$deadline = $this->jobs->deadline();
 		$importer = new Importer();
 
 		while ( array() !== $job['sources'] ) {
@@ -1163,7 +1154,7 @@ final class NotionController {
 	private function tick_properties( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$importer = new Importer();
-		$deadline = $this->tick_deadline();
+		$deadline = $this->jobs->deadline();
 		$worked   = false;
 
 		foreach ( $state['schemas'] as $data_source_id => $schema ) {
@@ -1276,7 +1267,7 @@ final class NotionController {
 	private function tick_views( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$importer = new Importer();
-		$deadline = $this->tick_deadline();
+		$deadline = $this->jobs->deadline();
 		$worked   = false;
 
 		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
@@ -1409,7 +1400,7 @@ final class NotionController {
 	 */
 	private function tick_relations( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
-		$deadline = $this->tick_deadline();
+		$deadline = $this->jobs->deadline();
 		$worked   = false;
 		$importer = new Importer();
 
@@ -1505,7 +1496,7 @@ final class NotionController {
 	 */
 	private function tick_pages( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
-		$deadline = $this->tick_deadline();
+		$deadline = $this->jobs->deadline();
 		$worked   = false;
 		$importer = new Importer();
 
@@ -1940,7 +1931,7 @@ final class NotionController {
 	 */
 	private function tick_content( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
-		$deadline = $this->tick_deadline();
+		$deadline = $this->jobs->deadline();
 		$worked   = false;
 		$importer = new Importer();
 		// An export has no users to ask Notion about.
@@ -2667,19 +2658,6 @@ final class NotionController {
 	}
 
 	/**
-	 * When the current tick has to hand back to the client.
-	 */
-	private function tick_deadline(): float {
-		/**
-		 * Filters how many seconds one tick keeps fetching from Notion. It
-		 * always makes at least one request.
-		 *
-		 * @param int $seconds Time budget per tick.
-		 */
-		return microtime( true ) + (float) apply_filters( 'cortext_notion_content_tick_seconds', self::CONTENT_TICK_SECONDS );
-	}
-
-	/**
 	 * Records one page of fetched children and queues the fetches they
 	 * need: the next page of the same parent, and the children of any
 	 * block that has some.
@@ -2926,40 +2904,33 @@ final class NotionController {
 	public function finish( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$job_id = (string) $request->get_param( 'job_id' );
 		if ( null === $this->load_job( $job_id ) ) {
-			return new WP_Error(
-				'cortext_notion_import_job_not_found',
-				__( 'Import job not found.', 'cortext' ),
-				array( 'status' => 404 )
-			);
+			return $this->jobs->not_found();
 		}
 
 		// A tick still running would save the job again after it's gone.
-		if ( ! $this->lock_job( $job_id ) ) {
-			return new WP_Error(
-				'cortext_notion_import_busy',
-				__( 'The import is still working on the previous step.', 'cortext' ),
-				array(
-					'status'      => 429,
-					'retry_after' => self::BUSY_RETRY_SECONDS,
-				)
-			);
-		}
+		$finished = $this->jobs->locked(
+			$job_id,
+			function ( array $job ) use ( $request, $job_id ): bool {
+				if ( 'running' === $job['status'] ) {
+					$message        = trim( (string) $request->get_param( 'message' ) );
+					$job['status']  = 'error';
+					$job['message'] = '' === $message ? __( 'The import stopped before it finished.', 'cortext' ) : $message;
+					$this->save_job( $job_id, $job );
+				}
 
-		$job = (array) $this->load_job( $job_id );
-		if ( 'running' === $job['status'] ) {
-			$message        = trim( (string) $request->get_param( 'message' ) );
-			$job['status']  = 'error';
-			$job['message'] = '' === $message ? __( 'The import stopped before it finished.', 'cortext' ) : $message;
-			$this->save_job( $job_id, $job );
+				// A job stopped halfway can leave pages whose content never
+				// came in.
+				foreach ( $this->load_content_state( $job_id )['queue'] as $document_id ) {
+					delete_option( self::blocks_option( $job_id, (int) $document_id ) );
+				}
+				$this->jobs->delete( $job_id );
+				delete_option( self::content_option( $job_id ) );
+				return true;
+			}
+		);
+		if ( is_wp_error( $finished ) ) {
+			return $finished;
 		}
-
-		// A job stopped halfway can leave pages whose content never came in.
-		foreach ( $this->load_content_state( $job_id )['queue'] as $document_id ) {
-			delete_option( self::blocks_option( $job_id, (int) $document_id ) );
-		}
-		delete_option( self::JOB_OPTION_PREFIX . $job_id );
-		delete_option( self::content_option( $job_id ) );
-		$this->unlock_job( $job_id );
 
 		/**
 		 * TODO: Avoid zombie jobs if something goes wrong. One simple
@@ -3101,27 +3072,29 @@ final class NotionController {
 		$is_page = 'page' === $job['kind'];
 		$ids     = array_merge( array( (int) $job['document_id'] ), array_column( $job['collections'], 'document_id' ) );
 		foreach ( array_unique( $ids ) as $document_id ) {
-			$status = get_post_status( (int) $document_id );
-			if ( Documents::STATUS_ARCHIVED === $status ) {
-				return $is_page
-					? __( 'The page was archived, so the import stopped.', 'cortext' )
-					: sprintf(
-						/* translators: %s: collection title */
-						__( '%s was archived, so the import stopped.', 'cortext' ),
-						get_post_field( 'post_title', (int) $document_id )
-					);
-			}
-			if ( Documents::STATUS_TRASH === $status ) {
-				return $is_page
-					? __( 'The page was moved to Trash, so the import stopped.', 'cortext' )
-					: sprintf(
-						/* translators: %s: collection title */
-						__( '%s was moved to Trash, so the import stopped.', 'cortext' ),
-						get_post_field( 'post_title', (int) $document_id )
-					);
+			$message = $is_page ? self::hidden_page_message( (int) $document_id ) : JobRunner::hidden_collection_message( (int) $document_id );
+			if ( null !== $message ) {
+				return $message;
 			}
 		}
 
+		return null;
+	}
+
+	/**
+	 * Explains why a page import stops when a document it writes into is
+	 * archived or trashed, or returns null while it's active.
+	 *
+	 * @param int $document_id Document the import writes into.
+	 */
+	private static function hidden_page_message( int $document_id ): ?string {
+		$status = get_post_status( $document_id );
+		if ( Documents::STATUS_ARCHIVED === $status ) {
+			return __( 'The page was archived, so the import stopped.', 'cortext' );
+		}
+		if ( Documents::STATUS_TRASH === $status ) {
+			return __( 'The page was moved to Trash, so the import stopped.', 'cortext' );
+		}
 		return null;
 	}
 
@@ -3155,87 +3128,29 @@ final class NotionController {
 		return null;
 	}
 
-	/**
-	 * The error that stops an import from updating what an earlier import
-	 * of the same page or collection made, or null when it can: the user
-	 * has to be able to edit it, and it can't be archived or locked.
-	 *
-	 * @param int  $document_id Page or collection an earlier import made.
-	 * @param bool $is_page     Whether it's a page.
-	 */
-	private function refuse_update( int $document_id, bool $is_page ): ?WP_Error {
-		// An import can pick several collections, so the message names the
-		// one that stops it.
-		$title = (string) get_post_field( 'post_title', $document_id );
-		if ( ! current_user_can( 'edit_post', $document_id ) ) {
-			return new WP_Error(
-				'cortext_notion_import_forbidden',
-				$is_page
-					? __( 'This page was imported before, and you can’t edit it.', 'cortext' )
-					/* translators: %s: collection title */
-					: sprintf( __( '“%s” was imported before, and you can’t edit it.', 'cortext' ), $title ),
-				array( 'status' => rest_authorization_required_code() )
-			);
-		}
-
-		$message = null;
-		if ( Documents::STATUS_ARCHIVED === get_post_status( $document_id ) ) {
-			$message = $is_page
-				? __( 'This page was imported before and is archived. Unarchive it to import it again.', 'cortext' )
-				/* translators: %s: collection title */
-				: sprintf( __( '“%s” was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
-		} elseif ( DocumentFreeze::is_frozen( $document_id ) ) {
-			$message = $is_page
-				? __( 'This page was imported before and is locked. Unlock it to import it again.', 'cortext' )
-				/* translators: %s: collection title */
-				: sprintf( __( '“%s” was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
-		}
-
-		return null === $message ? null : new WP_Error( 'cortext_notion_import_collection_blocked', $message, array( 'status' => 409 ) );
+	private function load_job( string $job_id ): ?array {
+		$job = $this->jobs->load( $job_id );
+		return null === $job ? null : self::with_defaults( $job );
 	}
 
-	private function load_job( string $job_id ): ?array {
-		$value = get_option( self::JOB_OPTION_PREFIX . $job_id, null );
-		if ( ! is_array( $value ) ) {
-			return null;
-		}
-		// A job started by an earlier version lacks the newer keys.
-		return $value + array( 'collections' => array() );
+	/**
+	 * A job started by an earlier version lacks the newer keys.
+	 *
+	 * @param array $job Job state.
+	 */
+	private static function with_defaults( array $job ): array {
+		return $job + array( 'collections' => array() );
 	}
 
 	/**
 	 * Saves the job, and the first time it's saved stopped, adds it to the
-	 * recent imports. The job's own option goes away on `/finish`, which the
-	 * client may never send, so the report can't wait for it.
+	 * recent imports.
 	 *
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
 	private function save_job( string $job_id, array $job ): void {
-		if ( 'running' !== $job['status'] && empty( $job['reported'] ) ) {
-			ReportStore::add(
-				array(
-					'id'          => $job_id,
-					'source'      => (string) ( $job['source'] ?? self::SOURCE_API ),
-					'kind'        => (string) $job['kind'],
-					'document_id' => (int) $job['document_id'],
-					'status'      => (string) $job['status'],
-					'message'     => $job['message'] ?? null,
-					'processed'   => (int) $job['processed'],
-					'updating'    => (bool) $job['updating'],
-					'created'     => (int) $job['created'],
-					'updated'     => (int) $job['updated'],
-					'trashed'     => (int) $job['trashed'],
-					'left'        => (int) $job['left'],
-					'skipped'     => $job['skipped'],
-				)
-			);
-			( new UsageStats() )->send(
-				array( UsageStats::GROUP_IMPORT => array( (string) ( $job['source'] ?? self::SOURCE_API ) . '-' . $job['status'] ) )
-			);
-			$job['reported'] = true;
-		}
-		update_option( self::JOB_OPTION_PREFIX . $job_id, $job, false );
+		$this->jobs->save( $job_id, $job );
 	}
 
 	/**
@@ -3307,24 +3222,6 @@ final class NotionController {
 	 */
 	private function save_content_state( string $job_id, array $state ): void {
 		update_option( self::content_option( $job_id ), (string) wp_json_encode( $state ), false );
-	}
-
-	/**
-	 * Takes the job's tick lock, or returns false while another tick holds
-	 * it.
-	 *
-	 * @param string $job_id Job identifier.
-	 */
-	private function lock_job( string $job_id ): bool {
-		return Lock::take( self::lock_option( $job_id ), self::TICK_LOCK_SECONDS );
-	}
-
-	private function unlock_job( string $job_id ): void {
-		Lock::release( self::lock_option( $job_id ) );
-	}
-
-	private static function lock_option( string $job_id ): string {
-		return self::JOB_OPTION_PREFIX . $job_id . '_lock';
 	}
 
 	/**
