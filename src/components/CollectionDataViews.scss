@@ -708,6 +708,54 @@ tbody > tr > td:not(:first-child, .cortext-row-reorder-cell) {
 	}
 }
 
+// A table that nests sub-items lays the title cell out in a line: the
+// toggle (or its gap), the icon, the title, then the lock and Open. Each
+// level sits one toggle further in.
+.cortext-title-cell--nested {
+	display: flex;
+	gap: $grid-unit-05;
+	padding-inline-start: calc(var(--cortext-sub-item-depth, 0) * #{$grid-unit-30});
+
+	.cortext-editable-cell {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+}
+
+.cortext-title-cell__sub-items-toggle {
+	flex: 0 0 auto;
+
+	// One icon, turned to mark an open row, like the sidebar's tree.
+	svg {
+		transition: transform var(--cortext-transition-fast) ease;
+	}
+
+	&.is-expanded svg {
+		transform: rotate(90deg);
+	}
+
+	&.components-button {
+		width: $grid-unit-30;
+		height: $grid-unit-30;
+		min-width: 0;
+		padding: 0;
+		color: var(--cortext-text-muted);
+	}
+
+	&--placeholder {
+		display: inline-block;
+		width: $grid-unit-30;
+		height: $grid-unit-30;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+
+		svg {
+			transition: none;
+		}
+	}
+}
+
 // The title cell's own veil, for keyboard focus; under the pointer the cell
 // around it takes one already.
 .cortext-title-cell:focus-within:not(:hover) {
