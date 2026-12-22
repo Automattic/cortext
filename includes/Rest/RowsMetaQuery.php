@@ -20,6 +20,11 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	/** Clause whose `value` is a prepared WHERE predicate on the posts table. */
 	public const SQL_KEY = '__cortext_sql';
 
+	/**
+	 * Matches rows with no value for the key, or an empty one.
+	 */
+	public const IS_EMPTY = 'IS_EMPTY';
+
 	private const STARTS_WITH  = 'STARTS_WITH';
 	private const ENDS_WITH    = 'ENDS_WITH';
 	private const NOT_EQUALS   = 'NOT_EQUALS';
@@ -61,6 +66,10 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		if ( self::STARTS_AFTER === $compare ) {
 			return $this->starts_after_meta_clause_sql( $clause );
+		}
+
+		if ( self::IS_EMPTY === $compare ) {
+			return $this->empty_meta_clause_sql( $clause );
 		}
 
 		if ( in_array( $compare, array( self::NOT_EQUALS, self::NOT_CONTAINS, self::NONE_IN ), true ) ) {
@@ -134,6 +143,34 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		return array(
 			'join'  => array( $this->inner_join_for_alias( $alias ) ),
+			'where' => array( $where ),
+		);
+	}
+
+	/**
+	 * Builds an "is empty" SQL clause: no row for the key, or a row with an
+	 * empty value. Subqueries instead of a join on the post id alone, so
+	 * several filters don't multiply each document's meta rows.
+	 *
+	 * @param array $clause Filter clause.
+	 * @return array{join:string[],where:string[]}
+	 */
+	private function empty_meta_clause_sql( array $clause ): array {
+		global $wpdb;
+
+		$key   = (string) ( $clause['key'] ?? '' );
+		$alias = $this->negative_subquery_alias();
+		$match = "FROM {$this->meta_table} AS {$alias} WHERE {$alias}.{$this->meta_id_column} = {$this->primary_table}.{$this->primary_id_column} AND {$alias}.meta_key = %s";
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$where = $wpdb->prepare(
+			"( NOT EXISTS (SELECT 1 {$match}) OR EXISTS (SELECT 1 {$match} AND {$alias}.meta_value = '') )",
+			$key,
+			$key
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+		return array(
+			'join'  => array(),
 			'where' => array( $where ),
 		);
 	}

@@ -154,9 +154,12 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$collection_id
 		);
 		$this->assertFalse( is_wp_error( $empty ) );
-		$this->assertStringContainsString( 'LEFT JOIN', $empty['join'] );
-		$this->assertStringContainsString( 'IS NULL', $empty['where'] );
+		$this->assertSame( '', trim( $empty['join'] ) );
+		$this->assertStringContainsString( 'NOT EXISTS (SELECT 1', $empty['where'] );
+		$this->assertStringContainsString( "OR EXISTS (SELECT 1", $empty['where'] );
 		$this->assertStringContainsString( "meta_value = ''", $empty['where'] );
+		$this->assertSame( 2, substr_count( $empty['where'], "meta_key = '{$field_key}'" ) );
+		$this->assertSame( 2, substr_count( $empty['where'], 'post_id = ' . $GLOBALS['wpdb']->posts . '.ID' ) );
 
 		$not_empty = $query->compile_filters(
 			array(
@@ -433,6 +436,32 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 		$this->assertTrue( is_wp_error( $nested ) );
 		$this->assertSame( 'cortext_too_many_filters', $nested->get_error_code() );
+	}
+
+	public function test_empty_filters_compile_without_joins_for_every_type(): void {
+		$collection_id = $this->create_collection_with_slug( 'Empty types', 'rows-empty-types' );
+		$operators     = array(
+			'text'     => 'isEmpty',
+			'number'   => 'isEmpty',
+			'date'     => 'isEmpty',
+			'checkbox' => 'isUnchecked',
+		);
+		$filters       = array();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$type      = array_keys( $operators )[ $i % 4 ];
+			$field_id  = $this->create_collection_field( $collection_id, "{$type} {$i}", $type );
+			$filters[] = array(
+				'field'    => "field-{$field_id}",
+				'operator' => $operators[ $type ],
+			);
+		}
+		$query = new RowsFilterQuery();
+
+		$compiled = $query->compile_filters( $filters, $query->field_schema_for( $collection_id ), $collection_id );
+
+		$this->assertFalse( is_wp_error( $compiled ) );
+		$this->assertSame( '', trim( $compiled['join'] ) );
+		$this->assertSame( 25, substr_count( $compiled['where'], 'NOT EXISTS (SELECT 1' ) );
 	}
 
 	private function empty_filters( string $field_key, int $count ): array {
