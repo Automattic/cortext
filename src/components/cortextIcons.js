@@ -200,3 +200,32 @@ export const sidebarToggleIcon = (
 		/>
 	</svg>
 );
+
+// A window with a prompt, for what people use from a terminal.
+export const terminalIcon = (
+	<svg
+		xmlns="http://www.w3.org/2000/svg"
+		viewBox="0 0 24 24"
+		width="24"
+		height="24"
+		aria-hidden="true"
+		focusable="false"
+	>
+		<rect
+			x="3.75"
+			y="5.75"
+			width="16.5"
+			height="12.5"
+			rx="1.5"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+		/>
+		<path
+			d="M7.5 9.5 10 12l-2.5 2.5M12.5 14.5h4"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+		/>
+	</svg>
+);

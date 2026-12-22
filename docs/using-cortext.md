@@ -122,6 +122,8 @@ Apps connect through WordPress's [MCP Adapter](https://wordpress.org/plugins/mcp
 
 The connection belongs to the whole site, so other plugins can offer things on it too, and the switch doesn't change those. "Also on this connection" lists them and marks the ones that can make changes.
 
+In the desktop app there's nothing to install. Turn the switch on, choose the app, and the same page gives you one command to paste in Terminal, or the settings to add to an app that doesn't use commands. It works with Cortext closed too. Every app you connect can read everything in that Cortext, and none can edit it.
+
 ## The desktop app
 
 The Mac app runs Cortext on its own copy of WordPress, so there's nothing to set up. Your workspace lives in `~/Library/Application Support/cortext-desktop/site/`. The app checks for updates on launch and every few hours, and asks before restarting to apply one. Keep it in Applications, since updates need that.

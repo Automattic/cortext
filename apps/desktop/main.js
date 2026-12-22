@@ -65,6 +65,7 @@ const {
 	refreshSiteIfOutdated,
 	recoverInterruptedSwap,
 } = require( './lib/site-refresh' );
+const { holdSite } = require( './lib/site-hold' );
 const { buildAppMenu } = require( './lib/menu' );
 const { getSecretKey } = require( './lib/secret-key' );
 const settings = require( './lib/settings' );
@@ -530,6 +531,7 @@ async function startDesktop() {
 			snapshotZip: SNAPSHOT_ZIP,
 			siteRoot,
 			version: app.getVersion(),
+			holdSite: () => holdSite( { appDir: RESOURCES_DIR, siteRoot } ),
 		} );
 		if ( quitting ) {
 			return;

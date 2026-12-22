@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
+import { useCopyToClipboard } from '@wordpress/compose';
 
 import AiToolsPane from '../../../src/components/AiToolsPane';
 
@@ -8,6 +9,10 @@ jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
 	useDispatch: () => ( { createErrorNotice: mockCreateErrorNotice } ),
+} ) );
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useCopyToClipboard: jest.fn(),
 } ) );
 
 const CONNECTED = {
@@ -104,19 +109,53 @@ describe( 'AiToolsPane', () => {
 		expect( mockCreateErrorNotice ).toHaveBeenCalled();
 	} );
 
-	it( 'shows the command, and nothing from others, on desktop', async () => {
+	it( 'gives each app on this computer its way to connect', async () => {
+		const command = '"/My Apps/php" "/My Apps/relay.php" "/My Data/site"';
 		await renderPane( {
 			...CONNECTED,
 			address: null,
-			command: 'php relay.php site',
+			command,
 			others: [],
 		} );
+		const copied = () => useCopyToClipboard.mock.calls.at( -1 )[ 0 ];
 
-		expect( screen.getByLabelText( 'Connection command' ) ).toHaveValue(
-			'php relay.php site'
+		expect(
+			screen.getByRole( 'radio', { name: 'Claude Code' } )
+		).toBeChecked();
+		expect( copied() ).toBe(
+			`claude mcp add --scope user cortext -- ${ command }`
 		);
+
+		fireEvent.click( screen.getByRole( 'radio', { name: 'Another app' } ) );
+		expect(
+			screen.getByRole( 'button', { name: 'Copy settings' } )
+		).toBeVisible();
+		expect( JSON.parse( copied() ) ).toEqual( {
+			mcpServers: {
+				cortext: {
+					command: '/My Apps/php',
+					args: [ '/My Apps/relay.php', '/My Data/site' ],
+				},
+			},
+		} );
 		expect(
 			screen.queryByText( 'Also on this connection' )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'shows what it copies when asked', async () => {
+		await renderPane( {
+			...CONNECTED,
+			address: null,
+			command: '"php" "relay.php" "site"',
+			others: [],
+		} );
+		const code = screen.getByText( /^claude mcp add/ );
+		expect( code ).not.toBeVisible();
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Show command' } )
+		);
+		expect( code ).toBeVisible();
 	} );
 } );
