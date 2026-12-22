@@ -73,7 +73,7 @@ final class WriteAbilities {
 		);
 		$properties = array(
 			'type'        => 'object',
-			'description' => __( 'Property values keyed by property key (field-<id>), as listed by cortext/list-collections for each collection the document is in and the ones those are a kind of. A place also takes its coordinates as "lat,lon" under the coords_key cortext/list-collections gives it; changing the place without them clears the old ones.', 'cortext' ),
+			'description' => __( 'Property values keyed by property key (field-<id>), as cortext/collections-query returns them, when its fields include "properties", for each collection the document is in and the ones those are a kind of. A select or multiselect takes the value of an option, not its label; cortext/collection-documents-query returns them in fields. A place also takes its coordinates as "lat,lon" under the coords_key listed with it; changing the place without them clears the old ones.', 'cortext' ),
 		);
 		$parent     = array(
 			'type'        => 'integer',
@@ -106,7 +106,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/create-page',
+			'cortext/document-create',
 			__( 'Create document', 'cortext' ),
 			__( 'Creates a document, at the top level or under another document.', 'cortext' ),
 			array(
@@ -126,7 +126,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/create-row',
+			'cortext/collection-document-create',
 			__( 'Add a document to a collection', 'cortext' ),
 			__( 'Creates a document in a collection, with optional property values.', 'cortext' ),
 			array(
@@ -150,7 +150,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/update-document',
+			'cortext/document-update',
 			__( 'Change document properties', 'cortext' ),
 			__( 'Changes the property values of a document in a collection. Properties left out keep their values.', 'cortext' ),
 			$by_id( array( 'properties' => $properties ), array( 'id', 'properties' ) ),
@@ -161,7 +161,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/rename-document',
+			'cortext/document-rename',
 			__( 'Rename document', 'cortext' ),
 			__( 'Changes the title of a document.', 'cortext' ),
 			$by_id( array( 'title' => array( 'type' => 'string' ) ), array( 'id', 'title' ) ),
@@ -172,7 +172,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/move-document',
+			'cortext/document-move',
 			__( 'Move document', 'cortext' ),
 			__( 'Puts a document under another document, or at the top level. The documents inside it move with it.', 'cortext' ),
 			$by_id( array( 'parent' => $parent ), array( 'id', 'parent' ) ),
@@ -183,7 +183,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/archive-document',
+			'cortext/document-archive',
 			__( 'Archive document', 'cortext' ),
 			__( 'Archives a document and the documents inside it. Archived documents keep their content but can\'t be edited until they are unarchived.', 'cortext' ),
 			$by_id(),
@@ -194,7 +194,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/unarchive-document',
+			'cortext/document-unarchive',
 			__( 'Unarchive document', 'cortext' ),
 			__( 'Brings an archived document and the documents inside it back.', 'cortext' ),
 			$by_id(),
@@ -205,7 +205,7 @@ final class WriteAbilities {
 		);
 
 		$this->add(
-			'cortext/trash-document',
+			'cortext/document-trash',
 			__( 'Move document to Trash', 'cortext' ),
 			__( 'Moves a document and the documents inside it to Trash, where they can be restored from. It never deletes permanently.', 'cortext' ),
 			$by_id(),
@@ -558,7 +558,7 @@ final class WriteAbilities {
 
 	/**
 	 * Saves through the documents route and returns the document in the
-	 * shape `cortext/search-documents` lists it.
+	 * shape `cortext/documents-query` lists it.
 	 *
 	 * @param string              $route  Documents route, with an ID to update.
 	 * @param array<string,mixed> $params Body params.

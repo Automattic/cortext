@@ -50,8 +50,8 @@ final class Documents {
 	public const STATUS_ARCHIVED = 'crtxt_archived';
 	public const STATUS_TRASH    = 'trash';
 
-	public const DEFAULT_STATUSES  = array( 'publish', 'draft', 'private' );
-	private const DEFAULT_PER_PAGE = 20;
+	public const DEFAULT_STATUSES = array( 'publish', 'draft', 'private' );
+	public const DEFAULT_PER_PAGE = 20;
 
 	// The command palette previews at most this many tables per document.
 	private const MAX_PREVIEW_TABLES = 2;
