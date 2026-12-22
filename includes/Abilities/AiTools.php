@@ -19,17 +19,35 @@ use WP_Ability;
  * Adds Cortext's abilities to the connection that WordPress's MCP Adapter
  * plugin sets up for the whole site. Does nothing without that plugin.
  *
- * Only the abilities that read are offered. The ones that make changes stay
- * registered, since the app uses them, but the connection can't call them by
- * name either.
+ * The abilities themselves stay registered whatever the setting says, since
+ * the app uses them too. The setting only decides which ones the connection
+ * offers; a tool it doesn't offer can't be called by name either.
  */
 final class AiTools {
 
+	public const CHANGES_OPTION = 'cortext_ai_tools_changes';
+
+	/** Always offered. */
 	private const READ = array(
 		'cortext/documents-query',
 		'cortext/document-get',
 		'cortext/collections-query',
 		'cortext/collection-documents-query',
+	);
+
+	/**
+	 * Offered when the site lets AI tools make changes. Moving to Trash is left
+	 * out: no ability brings a document back, and WordPress empties the Trash
+	 * on its own after a while. Archiving can be undone.
+	 */
+	private const CHANGE = array(
+		'cortext/document-create',
+		'cortext/collection-document-create',
+		'cortext/document-update',
+		'cortext/document-rename',
+		'cortext/document-move',
+		'cortext/document-archive',
+		'cortext/document-unarchive',
 	);
 
 	/** The adapter's own tools, which find and run any public ability. */
@@ -52,9 +70,10 @@ final class AiTools {
 	}
 
 	/**
-	 * Adds one tool per ability. On the web the connection belongs to the site,
-	 * so what others offer stays. The desktop site only exists for Cortext, so
-	 * nothing else is offered there.
+	 * Adds one tool per ability, so an AI tool can ask before each kind of
+	 * change. On the web the connection belongs to the site, so what others
+	 * offer stays. The desktop site only exists for Cortext, so nothing else is
+	 * offered there.
 	 *
 	 * @param mixed $config Connection settings.
 	 * @return mixed
@@ -64,14 +83,15 @@ final class AiTools {
 			return $config;
 		}
 
+		$tools = self::can_change() ? array_merge( self::READ, self::CHANGE ) : self::READ;
 		if ( ( new Features() )->is_desktop() ) {
-			$config['tools']     = self::READ;
+			$config['tools']     = $tools;
 			$config['resources'] = array();
 			$config['prompts']   = array();
 			return $config;
 		}
 
-		$config['tools'] = array_merge( $config['tools'] ?? array(), self::READ );
+		$config['tools'] = array_merge( $config['tools'] ?? array(), $tools );
 		return $config;
 	}
 
@@ -84,6 +104,20 @@ final class AiTools {
 	public function remember_connection( $config ) {
 		self::$connection = is_array( $config ) ? $config : null;
 		return $config;
+	}
+
+	public static function can_change(): bool {
+		return 'on' === get_option( self::CHANGES_OPTION );
+	}
+
+	/**
+	 * Saves the choice as on/off: update_option() skips a `false` it can't
+	 * tell from a missing option.
+	 *
+	 * @param bool $enabled Whether AI tools can change documents.
+	 */
+	public static function set_can_change( bool $enabled ): void {
+		update_option( self::CHANGES_OPTION, $enabled ? 'on' : 'off', false );
 	}
 
 	/**
@@ -128,7 +162,7 @@ final class AiTools {
 		$abilities = array();
 		foreach ( wp_get_abilities() as $ability ) {
 			$name = $ability->get_name();
-			if ( in_array( $name, array( ...self::READ, ...self::GENERIC ), true ) ) {
+			if ( in_array( $name, array( ...self::READ, ...self::CHANGE, ...self::GENERIC ), true ) ) {
 				continue;
 			}
 			if ( in_array( $name, $offered, true ) || ( $runs_any && McpAbilityExposure::is_public( $ability ) ) ) {

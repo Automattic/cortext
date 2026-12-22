@@ -29,10 +29,11 @@ Every ability needs `edit_posts`, and checks each document on its own, the same 
 
 `includes/Abilities/AiTools.php` adds abilities to the server that the [MCP Adapter](https://github.com/WordPress/mcp-adapter) plugin sets up for the whole site, through its `mcp_adapter_default_server_config` filter. Cortext works the same without the plugin.
 
-- Only the four read abilities are offered, each as its own tool. **Settings → AI tools** shows how to connect and what else is on the connection, with data from `/ai-tools`.
-- The abilities that make changes can't be called by name either. The adapter's generic `execute-ability` tool can't reach them, because Cortext's abilities aren't marked public for MCP.
-- They stay registered for the app, and `/wp-abilities/v1` still runs them for anyone with permission.
-- A new ability isn't offered until it's added to the list in `AiTools`.
+- Each ability is its own tool, so clients can ask about each kind of change. The four read abilities are always there. The ones that make changes are there only with the `cortext_ai_tools_changes` option on, which **Settings → AI tools** controls through `/ai-tools`.
+- A tool that's off can't be called by name either. The adapter's generic `execute-ability` tool can't reach it, because Cortext's abilities aren't marked public for MCP.
+- The option only decides what the server offers. The abilities stay registered, and `/wp-abilities/v1` still runs them for anyone with permission.
+- `cortext/document-trash` is left out: no ability brings a document back, and WordPress empties the Trash on its own. Archiving can be undone.
+- A new ability isn't offered until it's added to one of the lists in `AiTools`.
 
 ## WP-CLI
 

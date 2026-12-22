@@ -12,7 +12,7 @@ Running log for desktop-specific runtime and packaging decisions. Keep the detai
 
 **Why a lock held by PHP.** Without it, a change saved between the copy of the database and the swap is lost. PHP's `flock()` is released by the system if either side stops halfway, so nothing has to clean up after a crash. Node has no equivalent, so the app runs `hold.php` for the duration. If a message takes more than ten seconds, the app gives up on the refresh and tries again on the next launch.
 
-**What it offers.** Only the Cortext tools that read. The desktop site exists for Cortext, so WordPress's own abilities would only add ways to get lost. On the web, where the connection belongs to the site, they stay.
+**What it offers.** Only Cortext's tools. The desktop site exists for Cortext, so WordPress's own abilities would only add ways to get lost. On the web, where the connection belongs to the site, they stay.
 
 **Trade-off.** Every message pays for loading WordPress: about 0.5 s of processor time with the bundled PHP on the sample site, almost all of it compiling code. In the same test an OPcache file cache brought it down to 0.13 s, for 35 MB on disk, so that's the first thing to try if it feels slow. Messages are answered one at a time, so a slow one holds up the rest, and canceling one doesn't stop it. The lock covers crashes and killed processes, not a power cut right after an update.
 

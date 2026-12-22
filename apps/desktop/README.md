@@ -115,7 +115,8 @@ against the same SQLite database.
 AI tools on the same computer can use the site over MCP, with Cortext open or
 closed. They don't go through the local server: the tool starts
 `runtime/mcp/relay.php` with the bundled PHP and talks to it through standard
-input and output. It only offers the Cortext tools that read. **Settings → AI
+input and output. It only offers Cortext's tools, and only the ones that read
+until "Let AI tools change your Cortext documents" is on. **Settings → AI
 tools** shows the command for the site that's open. To try it from a checkout,
 start the app once with an empty profile, so its site includes the MCP Adapter,
 and point an MCP client at the last command:

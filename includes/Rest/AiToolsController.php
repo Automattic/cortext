@@ -1,6 +1,6 @@
 <?php
 /**
- * REST endpoint for the AI tools page in Settings.
+ * REST endpoint for the AI tools settings.
  *
  * @package Cortext
  */
@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\AiTools;
+use WP_REST_Request;
 use WP_REST_Response;
 
 final class AiToolsController {
@@ -27,9 +28,22 @@ final class AiToolsController {
 			self::NAMESPACE,
 			'/ai-tools',
 			array(
-				'methods'             => 'GET',
-				'callback'            => array( $this, 'get_settings' ),
-				'permission_callback' => array( $this, 'can_manage' ),
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_settings' ),
+					'permission_callback' => array( $this, 'can_manage' ),
+				),
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'update' ),
+					'permission_callback' => array( $this, 'can_manage' ),
+					'args'                => array(
+						'changes' => array(
+							'type'     => 'boolean',
+							'required' => true,
+						),
+					),
+				),
 			)
 		);
 	}
@@ -43,9 +57,15 @@ final class AiToolsController {
 			array(
 				'address' => AiTools::address(),
 				'command' => AiTools::command(),
+				'changes' => AiTools::can_change(),
 				'others'  => AiTools::others(),
 			),
 			200
 		);
+	}
+
+	public function update( WP_REST_Request $request ): WP_REST_Response {
+		AiTools::set_can_change( (bool) $request->get_param( 'changes' ) );
+		return $this->get_settings();
 	}
 }

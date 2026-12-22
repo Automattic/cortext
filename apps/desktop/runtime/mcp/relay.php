@@ -134,7 +134,7 @@ while ( false !== ( $cortext_mcp_line = fgets( STDIN ) ) ) {
 				'id'      => $cortext_mcp_id,
 				'error'   => array(
 					'code'    => -32603,
-					'message' => "Couldn't get an answer from Cortext. Open the Cortext app to check that it works before trying again.",
+					'message' => "Couldn't get an answer from Cortext. Open the Cortext app to check that it works, and if you were changing something, that it wasn't already saved, before trying again.",
 				),
 			)
 		);

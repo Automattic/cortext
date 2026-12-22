@@ -86,11 +86,13 @@ Settings, then Experiments, lists features that aren't ready for everyone yet. S
 
 ## AI tools
 
-Assistants like Claude can find and read your documents through WordPress's [MCP Adapter](https://wordpress.org/plugins/mcp-adapter/) plugin. Once a site administrator installs and activates it, **Settings → AI tools** shows the address to add to the assistant. Everyone connects with their own account and an [application password](https://wordpress.org/documentation/article/application-passwords/), and the assistant can only read what that person can read. It can't change anything with Cortext's tools.
+Assistants like Claude can find and read your documents through WordPress's [MCP Adapter](https://wordpress.org/plugins/mcp-adapter/) plugin. Once a site administrator installs and activates it, **Settings → AI tools** shows the address to add to the assistant. Everyone connects with their own account and an [application password](https://wordpress.org/documentation/article/application-passwords/), and the assistant only reaches what that person can open.
 
 In the desktop app there's nothing to install: the same page shows a command to add to an assistant on that computer. It works with Cortext closed too.
 
-The connection belongs to the whole site, so other plugins can offer things on it too. "Also on this connection" lists them and marks the ones that can make changes.
+Assistants can only read until an administrator turns on "Let AI tools change your Cortext documents". Then they can also create, rename, move, archive and unarchive documents, and change their properties. They can't publish anything or move it to Trash. Each assistant decides when to ask you before making a change.
+
+The connection belongs to the whole site, so other plugins can offer things on it too. "Also on this connection" lists them and marks the ones that can make changes. The setting doesn't cover those.
 
 ## The desktop app
 

@@ -5,6 +5,7 @@ import {
 	Notice,
 	Spinner,
 	TextControl,
+	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHeading as Heading,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -13,8 +14,10 @@ import {
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
 import { useCopyToClipboard } from '@wordpress/compose';
+import { useDispatch } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { store as noticesStore } from '@wordpress/notices';
 
 import Badge from './Badge';
 
@@ -92,7 +95,7 @@ function Connection( { address, command } ) {
 							{ __( 'Create one', 'cortext' ) }
 						</ExternalLink>{ ' ' }
 						{ __(
-							'The tool can only read what that account can read.',
+							'The tool only reaches what that account can open.',
 							'cortext'
 						) }
 					</>
@@ -120,6 +123,8 @@ function Connection( { address, command } ) {
 export default function AiToolsPane( { isActive } ) {
 	const [ settings, setSettings ] = useState( null );
 	const [ hasFailed, setHasFailed ] = useState( false );
+	const [ isSaving, setIsSaving ] = useState( false );
+	const { createErrorNotice } = useDispatch( noticesStore );
 
 	// Asks again on every visit, since plugins can change in between.
 	useEffect( () => {
@@ -136,6 +141,29 @@ export default function AiToolsPane( { isActive } ) {
 		};
 	}, [ isActive ] );
 
+	const saveChanges = async ( changes ) => {
+		setIsSaving( true );
+		setSettings( { ...settings, changes } );
+		try {
+			setSettings(
+				await apiFetch( {
+					path: PATH,
+					method: 'PUT',
+					data: { changes },
+				} )
+			);
+		} catch {
+			setSettings( settings );
+			createErrorNotice( __( "Couldn't save that change.", 'cortext' ), {
+				id: 'cortext-ai-tools-failed',
+				type: 'snackbar',
+			} );
+		}
+		setIsSaving( false );
+	};
+
+	const isConnected = !! ( settings?.address || settings?.command );
+
 	return (
 		<div className="cortext-experiments-pane">
 			<VStack spacing={ 2 }>
@@ -145,7 +173,7 @@ export default function AiToolsPane( { isActive } ) {
 					variant="muted"
 				>
 					{ __(
-						'Let assistants like Claude find and read your documents. They can’t change them with Cortext’s tools.',
+						'Let assistants like Claude find and read your documents.',
 						'cortext'
 					) }
 				</Text>
@@ -162,6 +190,26 @@ export default function AiToolsPane( { isActive } ) {
 					command={ settings.command }
 				/>
 			) : null }
+			{ isConnected && ! hasFailed ? (
+				<div className="cortext-experiments-pane__toggles">
+					<div className="cortext-experiments-pane__toggle">
+						<ToggleControl
+							label={ __(
+								'Let AI tools change your Cortext documents',
+								'cortext'
+							) }
+							help={ __(
+								'With this on, they can create, rename, move and archive documents, and change their properties. They can never publish or delete them.',
+								'cortext'
+							) }
+							checked={ settings.changes }
+							disabled={ isSaving }
+							onChange={ saveChanges }
+							__nextHasNoMarginBottom
+						/>
+					</div>
+				</div>
+			) : null }
 			{ settings?.address && ! hasFailed ? (
 				<section className="cortext-experiments-pane__group">
 					<VStack spacing={ 2 }>
@@ -174,7 +222,7 @@ export default function AiToolsPane( { isActive } ) {
 						>
 							{ settings.others.length > 0
 								? __(
-										'WordPress and other plugins offer these to the same AI tools, separately from Cortext.',
+										'WordPress and other plugins offer these to the same AI tools. The setting above doesn’t cover them.',
 										'cortext'
 								  )
 								: __(

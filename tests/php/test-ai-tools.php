@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for what AI tools are offered over MCP, and the page that shows it.
+ * Tests for what AI tools are offered over MCP, and the setting that decides.
  *
  * @package Cortext
  */
@@ -47,20 +47,43 @@ final class Test_Ai_Tools extends BaseTestCase {
 		}
 		remove_all_filters( 'mcp_adapter_default_server_config' );
 		( new AiTools() )->remember_connection( null );
+		delete_option( AiTools::CHANGES_OPTION );
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
 
-	public function test_only_offers_abilities_that_read(): void {
-		$this->register_cortext_abilities();
-		$tools = $this->connect()['tools'];
+	public function test_only_offers_reading_until_the_site_allows_changes(): void {
+		$this->assertSame( array( ...self::GENERIC, ...self::READ ), $this->connect()['tools'] );
 
-		$this->assertSame( array( ...self::GENERIC, ...self::READ ), $tools );
-		foreach ( self::READ as $name ) {
-			$this->assertTrue( wp_get_ability( $name )->get_meta_item( 'annotations' )['readonly'], $name );
+		AiTools::set_can_change( true );
+		$tools = $this->connect()['tools'];
+		$this->assertSame( self::READ, array_values( array_intersect( $tools, self::READ ) ) );
+		$this->assertContains( 'cortext/document-create', $tools );
+		$this->assertContains( 'cortext/document-archive', $tools );
+		$this->assertNotContains( 'cortext/document-trash', $tools );
+
+		AiTools::set_can_change( false );
+		$this->assertSame( array( ...self::GENERIC, ...self::READ ), $this->connect()['tools'] );
+	}
+
+	public function test_every_tool_is_an_ability_and_only_the_read_ones_are_read_only(): void {
+		$this->register_cortext_abilities();
+		AiTools::set_can_change( true );
+
+		foreach ( array_diff( $this->connect()['tools'], self::GENERIC ) as $name ) {
+			$ability = wp_get_ability( $name );
+			$this->assertNotNull( $ability, $name );
+			$this->assertSame( in_array( $name, self::READ, true ), $ability->get_meta_item( 'annotations' )['readonly'], $name );
 		}
-		// The app still has the others.
+	}
+
+	public function test_the_setting_leaves_the_abilities_registered(): void {
+		$this->register_cortext_abilities();
+		AiTools::set_can_change( false );
+		$this->connect();
+
 		$this->assertTrue( wp_has_ability( 'cortext/document-create' ) );
+		$this->assertTrue( wp_has_ability( 'cortext/document-trash' ) );
 	}
 
 	/**
@@ -123,26 +146,27 @@ final class Test_Ai_Tools extends BaseTestCase {
 		$this->assertSame( array(), AiTools::others() );
 	}
 
-	public function test_admins_see_the_connection(): void {
+	public function test_admins_read_and_change_the_setting(): void {
 		$this->sign_in( 'administrator' );
-		$this->assertSame(
-			array(
-				'address' => null,
-				'command' => null,
-				'others'  => array(),
-			),
-			$this->request()->get_data()
-		);
+		$settings = $this->request( 'GET' )->get_data();
+		$this->assertNull( $settings['address'] );
+		$this->assertNull( $settings['command'] );
+		$this->assertFalse( $settings['changes'] );
+		$this->assertSame( array(), $settings['others'] );
 
 		$this->connect();
-		$this->assertStringContainsString( 'mcp/mcp-adapter-default-server', $this->request()->get_data()['address'] );
+		$this->assertTrue( $this->request( 'PUT', array( 'changes' => true ) )->get_data()['changes'] );
+		$this->assertTrue( AiTools::can_change() );
+		$this->assertStringContainsString( 'mcp/mcp-adapter-default-server', $this->request( 'GET' )->get_data()['address'] );
 	}
 
-	public function test_only_admins_see_the_connection(): void {
+	public function test_only_admins_reach_the_setting(): void {
 		foreach ( array( 'editor', 'author', 'contributor', 'subscriber' ) as $role ) {
 			$this->sign_in( $role );
-			$this->assertSame( 403, $this->request()->get_status(), $role );
+			$this->assertSame( 403, $this->request( 'GET' )->get_status(), $role );
+			$this->assertSame( 403, $this->request( 'PUT', array( 'changes' => true ) )->get_status(), $role );
 		}
+		$this->assertFalse( AiTools::can_change() );
 	}
 
 	/**
@@ -222,10 +246,18 @@ final class Test_Ai_Tools extends BaseTestCase {
 		);
 	}
 
-	private function request(): WP_REST_Response {
+	/**
+	 * Calls the settings route.
+	 *
+	 * @param string              $method HTTP method.
+	 * @param array<string,mixed> $params Body.
+	 */
+	private function request( string $method, array $params = array() ): WP_REST_Response {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new AiToolsController() )->register();
 		do_action( 'rest_api_init' );
-		return rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/ai-tools' ) );
+		$request = new WP_REST_Request( $method, '/cortext/v1/ai-tools' );
+		$request->set_body_params( $params );
+		return rest_do_request( $request );
 	}
 }

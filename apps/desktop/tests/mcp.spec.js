@@ -5,7 +5,7 @@
  * Requires `apps/desktop/snapshot.zip`, like the launch test.
  */
 const { test, expect } = require( '@playwright/test' );
-const { spawn } = require( 'node:child_process' );
+const { execFileSync, spawn } = require( 'node:child_process' );
 const { mkdtempSync, rmSync } = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
@@ -48,13 +48,17 @@ test( 'an AI tool can use the site with Cortext closed', async () => {
 		} );
 		expect( introduction.result.capabilities ).toHaveProperty( 'tools' );
 
-		const { result } = await ask( 2, 'tools/list' );
-		expect( result.tools.map( ( { name } ) => name ) ).toEqual( [
+		const toolNames = async () =>
+			( await ask( 2, 'tools/list' ) ).result.tools.map(
+				( { name } ) => name
+			);
+		const readTools = [
 			'cortext-documents-query',
 			'cortext-document-get',
 			'cortext-collections-query',
 			'cortext-collection-documents-query',
-		] );
+		];
+		expect( await toolNames() ).toEqual( readTools );
 
 		// Abilities need a user, and this one answers with the local admin.
 		const answer = await ask( 3, 'tools/call', {
@@ -66,12 +70,28 @@ test( 'an AI tool can use the site with Cortext closed', async () => {
 			JSON.parse( answer.result.content[ 0 ].text ).items.length
 		).toBeGreaterThan( 0 );
 
-		// The abilities that make changes can't be called by name either.
-		const refused = await ask( 4, 'tools/call', {
+		const create = {
 			name: 'cortext-document-create',
 			arguments: { title: 'From an AI tool' },
-		} );
-		expect( refused.error.message ).toContain( 'Tool not found' );
+		};
+		expect( await ask( 4, 'tools/call', create ) ).toHaveProperty(
+			'error'
+		);
+
+		// Same as the switch in Settings.
+		execFileSync( phpExecutable( APP_PATH ), [
+			'-r',
+			`putenv( 'CORTEXT_DESKTOP_RUNTIME_ORIGIN=http://127.0.0.1:1' );
+			require $argv[1];
+			Cortext\\Abilities\\AiTools::set_can_change( true );`,
+			path.join( siteRoot, 'wordpress/wp-load.php' ),
+		] );
+		expect( await toolNames() ).toEqual(
+			expect.arrayContaining( [ ...readTools, create.name ] )
+		);
+		const created = await ask( 5, 'tools/call', create );
+		expect( created.result.isError ).toBeFalsy();
+		expect( created.result.content[ 0 ].text ).not.toContain( '127.0.0.1' );
 	} finally {
 		relay?.kill();
 		rmSync( siteRoot, { recursive: true, force: true, maxRetries: 3 } );
