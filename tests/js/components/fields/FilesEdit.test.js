@@ -132,6 +132,23 @@ describe( 'FilesEdit', () => {
 		).toHaveFocus();
 	} );
 
+	it( 'shows the stored files again when a save fails', async () => {
+		mockPicked = [ contract ];
+		renderEditor( [ photo ], jest.fn().mockResolvedValue( false ) );
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Add files' } )
+			);
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Remove contract.pdf' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Remove photo.jpg' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'saves the new order after a drag', () => {
 		const onSave = renderEditor( [ photo, contract ] );
 
