@@ -762,7 +762,14 @@ export default function EntityRoute( { history } ) {
 				{ graph && hasOpenedGraph ? (
 					<WorkspacePane active={ active.kind === 'graph' }>
 						<Suspense fallback={ null }>
-							<GraphPane isActive={ active.kind === 'graph' } />
+							<GraphPane
+								isActive={ active.kind === 'graph' }
+								focusId={
+									state.target.kind === 'graph'
+										? state.target.focusId
+										: null
+								}
+							/>
 						</Suspense>
 					</WorkspacePane>
 				) : null }

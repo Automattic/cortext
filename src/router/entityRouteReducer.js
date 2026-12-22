@@ -41,10 +41,13 @@ export function parseTarget( splat, options = {} ) {
 	if ( splat === TRAITS_URI ) {
 		return { kind: 'traits', tail: '' };
 	}
-	if ( splat === GRAPH_URI ) {
-		return graph
-			? { kind: 'graph', tail: '' }
-			: { kind: 'empty', tail: '' };
+	// `graph/<id>` opens the graph on that document.
+	if ( splat === GRAPH_URI || splat.startsWith( `${ GRAPH_URI }/` ) ) {
+		if ( ! graph ) {
+			return { kind: 'empty', tail: '' };
+		}
+		const focusId = Number( parseSplatUri( splat ).tail ) || null;
+		return { kind: 'graph', tail: '', focusId };
 	}
 	if ( splat === SETTINGS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };

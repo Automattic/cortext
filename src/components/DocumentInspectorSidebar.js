@@ -49,6 +49,7 @@ import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
 import BacklinksPanel from './BacklinksPanel';
+import GraphPanel from './graph/GraphPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
@@ -815,6 +816,7 @@ export function DocumentInspectorContent( {
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<BacklinksPanel documentId={ postId } />
 				</InspectorFrame>
+				<GraphPanel documentId={ postId } />
 			</div>
 		</div>
 	);

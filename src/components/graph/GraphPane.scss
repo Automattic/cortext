@@ -182,3 +182,16 @@
 		background: var(--cortext-list-pane-surface, var(--cortext-canvas-surface));
 	}
 }
+
+.cortext-local-graph {
+
+	.cortext-graph-canvas {
+		height: 260px;
+		border: 1px solid var(--cortext-chrome-border);
+		border-radius: $radius-small;
+	}
+
+	&__open-all.components-button {
+		align-self: flex-start;
+	}
+}

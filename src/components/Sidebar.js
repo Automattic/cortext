@@ -272,7 +272,8 @@ export default function Sidebar( {
 		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
 	}, [ navigate ] );
 	const hasGraph = isExperimentEnabled( 'graph' );
-	const isGraphActive = routeUri === GRAPH_URI;
+	const isGraphActive =
+		routeUri === GRAPH_URI || routeUri?.startsWith( `${ GRAPH_URI }/` );
 	const openGraph = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: GRAPH_URI } } );
 	}, [ navigate ] );

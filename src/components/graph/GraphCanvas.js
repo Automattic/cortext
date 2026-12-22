@@ -247,6 +247,7 @@ export default function GraphCanvas( {
 	// Everything the drawing reads. Kept out of React state so a frame never
 	// waits on a render.
 	const sceneRef = useRef( {
+		showControls,
 		nodes: [],
 		links: [],
 		neighbors: new Map(),
@@ -884,7 +885,18 @@ export default function GraphCanvas( {
 				fitTransform( scene.nodes, scene.size.width, scene.size.height )
 			);
 		};
+		// A map without zoom buttons sits in a panel that scrolls. There the
+		// wheel scrolls the panel until the map has focus; a pinch, which
+		// comes with Ctrl, always zooms.
 		const onWheel = ( event ) => {
+			if (
+				! scene.showControls &&
+				! event.ctrlKey &&
+				! event.metaKey &&
+				canvas.ownerDocument.activeElement !== canvas
+			) {
+				return;
+			}
 			event.preventDefault();
 			const { px, py } = pointerAt( event );
 			scene.zoomBy( Math.exp( -event.deltaY * 0.002 ), px, py );
