@@ -37,6 +37,7 @@ Body as Markdown. [A mention](../Authors/Frank%20Herbert.md) links to the other 
 -   **Front matter:** the document's UUID (`id`), title, creation date, author, icon, cover, `published`, `draft`, `archived` and `frozen` when set, its collections by title, and each property by name. A name that clashes gets the collection's title in parentheses. Calculated properties and unticked checkboxes aren't written.
 -   **A collection also writes:** its singular name, the collections it's a kind of, its detail layout, and `properties`, one JSON record per line with names instead of IDs and the field's UUID, so a property renamed in the file keeps its values.
 -   **Body:** each block is written as Markdown only when reading it back gives the same block. Anything else, like a collection view or columns, is kept whole in a `block` fence. IDs inside fences become UUIDs.
+-   **Editing front matter:** when Cortext writes a file that's already there, it changes the front matter line by line, the way [Mark Bricks](https://github.com/t-hamano/mark-bricks) does: entries Cortext doesn't own (like Obsidian's `tags` or `aliases`), comments and blank lines stay as they are and where they are, an entry whose value didn't change keeps its line as written, and new entries go after the last one Cortext owns.
 -   **Values:** a relation is written as a link to the related row's file (`Author: "[Jane Austen](../Authors/Jane%20Austen.md)"`). Reading it back, the link is followed first, then the title, and a wiki link (`[[Jane Austen]]`) works too. When an entry finds nothing, the relation keeps what it had and the sync log says so. Wiki links in the body stay as typed. Images are written as URLs.
 
 ## Access
@@ -66,6 +67,5 @@ Each document keeps two fingerprints from the last time it agreed with its file:
 
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
 -   The order of rows in a collection's manual sort, favorites and the workspace home aren't written.
--   Front matter keys Cortext doesn't know (like Obsidian's `tags`) are dropped the next time Cortext writes the file.
 -   A folder's page stays when its folder is deleted outside Cortext.
 -   `rebuild` refuses while a document has something its file doesn't (a conflict, a change not written, no file) unless forced, and leaves the trash alone.

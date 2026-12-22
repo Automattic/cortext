@@ -53,11 +53,14 @@ final class DocumentMarkdown {
 	}
 
 	/**
-	 * The Markdown file for a document.
+	 * The Markdown file for a document. Given the file as it is, the
+	 * front matter is laid over it, keeping what Cortext doesn't own (see
+	 * `FrontMatter::merge()`).
 	 *
-	 * @param WP_Post $post Document.
+	 * @param WP_Post     $post    Document.
+	 * @param string|null $current The file as it is, if any.
 	 */
-	public function to_markdown( WP_Post $post ): string {
+	public function to_markdown( WP_Post $post, ?string $current = null ): string {
 		$icon     = (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
 		$cover_id = (int) get_post_thumbnail_id( $post );
 		$uuid     = ( new Identity() )->ensure_post_uuid( (int) $post->ID );
@@ -99,7 +102,12 @@ final class DocumentMarkdown {
 			$data[ Schema::KEY ] = $schema;
 		}
 
-		return FrontMatter::compose( $data, $this->writer->convert( $this->body( $post->post_content, '' !== $icon, $cover_id > 0 ) ) );
+		$body = $this->writer->convert( $this->body( $post->post_content, '' !== $icon, $cover_id > 0 ) );
+		if ( null === $current ) {
+			return FrontMatter::compose( $data, $body );
+		}
+		$owned = array_merge( self::RESERVED, array( Properties::TRAITS ), ( new Properties( $this->links ) )->names( $post, self::RESERVED ) );
+		return FrontMatter::merge( $current, $data, $owned, $body );
 	}
 
 	/**

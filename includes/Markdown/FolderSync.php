@@ -152,12 +152,14 @@ final class FolderSync {
 		// A file Cortext never agreed with, like one already in a folder just
 		// chosen, isn't overwritten either: there's no telling which is newer.
 		$known = '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true );
-		if ( null !== $current && ! $force && $current !== $markdown && ( ! $known || $this->edited_outside( $document_id, $path, $current ) ) ) {
+		// Laid over the file, so what Cortext doesn't own in it stays.
+		$output = null === $current ? $markdown : $this->markdown( $post, $path, $current );
+		if ( null !== $current && ! $force && $current !== $output && ( ! $known || $this->edited_outside( $document_id, $path, $current ) ) ) {
 			return $this->conflict( $document_id, $path, $current );
 		}
 
-		if ( $current !== $markdown ) {
-			$written = Folder::write( $path, $markdown, null === $current ? '' : sha1( $current ) );
+		if ( $current !== $output ) {
+			$written = Folder::write( $path, $output, null === $current ? '' : sha1( $current ) );
 			if ( 'changed' === $written ) {
 				// Edited outside while this was being written: read it next.
 				return $this->conflict( $document_id, $path );
@@ -166,8 +168,8 @@ final class FolderSync {
 				return $this->note( $path, 'failed' );
 			}
 		}
-		$this->agree( $document_id, $markdown, $markdown );
-		return $this->note( $path, $current === $markdown ? 'unchanged' : 'written' );
+		$this->agree( $document_id, $output, $markdown );
+		return $this->note( $path, $current === $output ? 'unchanged' : 'written' );
 	}
 
 	/**
@@ -656,13 +658,17 @@ final class FolderSync {
 	}
 
 	/**
-	 * The file Cortext would write for a document at a path.
+	 * The file Cortext would write for a document at a path, laid over
+	 * the file there when given, so what Cortext doesn't own in it stays.
+	 * Without it, the Markdown Cortext makes on its own, which is what the
+	 * fingerprint of Cortext's side is taken from.
 	 *
-	 * @param WP_Post $post Document.
-	 * @param string  $path Path in the folder.
+	 * @param WP_Post     $post    Document.
+	 * @param string      $path    Path in the folder.
+	 * @param string|null $current The file as it is, if any.
 	 */
-	public function markdown( WP_Post $post, string $path ): string {
-		return ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->to_markdown( $post );
+	public function markdown( WP_Post $post, string $path, ?string $current = null ): string {
+		return ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->to_markdown( $post, $current );
 	}
 
 	/**
@@ -974,7 +980,7 @@ final class FolderSync {
 			$agreed = '' !== (string) get_post_meta( $id, self::DB_HASH, true );
 			$post   = get_post( $id );
 			$before = '' === $stored ? $path : $stored;
-			if ( ( ! $agreed || $this->edited_inside( $post, $before ) ) && $this->markdown( $post, $path ) !== $contents ) {
+			if ( ( ! $agreed || $this->edited_inside( $post, $before ) ) && $this->markdown( $post, $path, $contents ) !== $contents ) {
 				return $this->conflict( $id, $path, $contents );
 			}
 		}

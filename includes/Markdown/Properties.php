@@ -87,6 +87,18 @@ final class Properties {
 	}
 
 	/**
+	 * Every entry name a document's properties take, with a value or not.
+	 *
+	 * @param WP_Post  $post     Document.
+	 * @param string[] $reserved Entry names already taken.
+	 * @return string[]
+	 */
+	public function names( WP_Post $post, array $reserved ): array {
+		$collections = ( new Documents() )->find_traits_for_document( $post );
+		return array_map( 'strval', array_keys( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ) ) );
+	}
+
+	/**
 	 * The collections an entry list names, and the meta to save for its
 	 * properties, by `field-<id>` key. Every settable property of those
 	 * collections is in the meta, so a property removed from the file is

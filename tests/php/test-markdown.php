@@ -191,6 +191,23 @@ HTML;
 		$this->assertSame( array( 'Books', 'Notes' ), $data['traits'] );
 	}
 
+	public function test_front_matter_keeps_what_cortext_does_not_own(): void {
+		$existing = "---\n# From Obsidian\ntags:\n  - reading\n  - fiction\ntitle:   Dune\nYear: 1965\nStatus: Reading\naliases: [Arrakis]\n---\n\nOld body.\n";
+		$data     = array(
+			'id'     => 'abc',
+			'title'  => 'Dune',
+			'Year'   => 1966,
+			'Rating' => 5,
+		);
+
+		$merged = FrontMatter::merge( $existing, $data, array( 'id', 'title', 'Year', 'Status', 'Rating' ), "New body.\n" );
+
+		$this->assertSame(
+			"---\nid: abc\n# From Obsidian\ntags:\n  - reading\n  - fiction\ntitle:   Dune\nYear: 1966\nRating: 5\naliases: [Arrakis]\n---\n\nNew body.\n",
+			$merged
+		);
+	}
+
 	public function test_files_without_front_matter_are_all_body(): void {
 		$this->assertSame( array( array(), "# Hi\n" ), FrontMatter::split( "# Hi\n" ) );
 	}

@@ -36,20 +36,130 @@ final class FrontMatter {
 
 		$lines = array( self::FENCE );
 		foreach ( $data as $key => $value ) {
-			if ( self::is_record_list( $value ) ) {
-				// A list of records gets one line per record.
-				$lines[] = self::key( (string) $key ) . ':';
-				foreach ( $value as $item ) {
-					$lines[] = '  - ' . self::json( $item );
-				}
-				continue;
-			}
-			$lines[] = self::key( (string) $key ) . ': ' . self::value( $value );
+			array_push( $lines, ...self::lines_for( (string) $key, $value ) );
 		}
 		$lines[] = self::FENCE;
 
 		return implode( "\n", $lines ) . "\n\n" . $body;
 	}
+
+	/**
+	 * The file Cortext would write, laid over the file as it is: entries
+	 * Cortext doesn't own (like another app's `tags`), comments and blank
+	 * lines stay where they are, byte for byte; an owned entry whose value
+	 * didn't change keeps its line as written; a changed one gets new lines
+	 * in its place; an owned entry Cortext no longer has goes; new ones
+	 * follow the last entry Cortext owns (`id` goes first). The body is
+	 * Cortext's.
+	 *
+	 * @param string              $existing File as it is.
+	 * @param array<string,mixed> $data     Entries Cortext writes, in order.
+	 * @param string[]            $owned    Entry names Cortext owns,
+	 *                                      whether it writes them or not.
+	 * @param string              $body     Markdown body.
+	 */
+	public static function merge( string $existing, array $data, array $owned, string $body ): string {
+		if ( ! preg_match( '/^---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)/s', (string) preg_replace( '/^\x{FEFF}/u', '', $existing ), $match ) ) {
+			return self::compose( $data, $body );
+		}
+
+		$owned = array_flip( array_merge( $owned, array_map( 'strval', array_keys( $data ) ) ) );
+		$out   = array();
+		$used  = array();
+		$last  = -1;
+		foreach ( self::items( $match[1] ) as $item ) {
+			$key = $item['key'];
+			if ( null === $key || ! isset( $owned[ $key ] ) ) {
+				$out[] = $item['lines'];
+				continue;
+			}
+			if ( ! array_key_exists( $key, $data ) || isset( $used[ $key ] ) ) {
+				continue;
+			}
+			$used[ $key ] = true;
+			$out[]        = self::same_value( $item['lines'], $key, $data[ $key ] ) ? $item['lines'] : self::lines_for( $key, $data[ $key ] );
+			$last         = count( $out ) - 1;
+		}
+
+		$new = array();
+		foreach ( $data as $key => $value ) {
+			$key = (string) $key;
+			if ( isset( $used[ $key ] ) ) {
+				continue;
+			}
+			if ( 'id' === $key ) {
+				array_unshift( $out, self::lines_for( $key, $value ) );
+				++$last;
+				continue;
+			}
+			array_push( $new, ...self::lines_for( $key, $value ) );
+		}
+		if ( array() !== $new ) {
+			array_splice( $out, $last + 1, 0, array( $new ) );
+		}
+
+		$lines = array() === $out ? array() : array_merge( ...$out );
+		if ( array() === $lines ) {
+			return $body;
+		}
+		return self::FENCE . "\n" . implode( "\n", $lines ) . "\n" . self::FENCE . "\n\n" . $body;
+	}
+
+	/**
+	 * Front matter lines in items: an entry with the lines of its list,
+	 * or a comment or blank line on its own (no key).
+	 *
+	 * @param string $front_matter Lines between the fences.
+	 * @return array<int,array{key:?string,lines:string[]}>
+	 */
+	private static function items( string $front_matter ): array {
+		$items = array();
+		foreach ( preg_split( '/\r\n|\r|\n/', $front_matter ) as $line ) {
+			$is_continuation = array() !== $items && null !== $items[ count( $items ) - 1 ]['key'] && preg_match( '/^(\s+\S|-\s)/', $line );
+			if ( $is_continuation ) {
+				$items[ count( $items ) - 1 ]['lines'][] = $line;
+				continue;
+			}
+			$entry   = '' === trim( $line ) || str_starts_with( ltrim( $line ), '#' ) ? null : self::entry( $line );
+			$items[] = array(
+				'key'   => null === $entry ? null : $entry[0],
+				'lines' => array( $line ),
+			);
+		}
+		return $items;
+	}
+
+	/**
+	 * Whether an entry's lines, as written, hold a value.
+	 *
+	 * @param string[] $lines Entry lines.
+	 * @param string   $key   Entry name.
+	 * @param mixed    $value Value.
+	 */
+	private static function same_value( array $lines, string $key, $value ): bool {
+		list( $data ) = self::split( self::FENCE . "\n" . implode( "\n", $lines ) . "\n" . self::FENCE . "\n" );
+		return array_key_exists( $key, $data ) && self::json( $data[ $key ] ) === self::json( $value );
+	}
+
+	/**
+	 * The lines for one entry: `key: value`, or one line per record for a
+	 * list of records.
+	 *
+	 * @param string $key   Entry name.
+	 * @param mixed  $value Value.
+	 * @return string[]
+	 */
+	private static function lines_for( string $key, $value ): array {
+		if ( ! self::is_record_list( $value ) ) {
+			return array( self::key( $key ) . ': ' . self::value( $value ) );
+		}
+		$lines = array( self::key( $key ) . ':' );
+		foreach ( $value as $item ) {
+			$lines[] = '  - ' . self::json( $item );
+		}
+		return $lines;
+	}
+
 
 	/**
 	 * The entries and the body of a Markdown file. A file without front
