@@ -244,11 +244,18 @@ final class ArchiveCascade {
 	}
 
 	/**
-	 * Returns an archived document to the status it held before Archive.
+	 * Returns an archived document to the status it held before Archive. Does
+	 * nothing when it's already back: a row shared by two collections of the
+	 * same cascade comes up once for each, and by the second time its previous
+	 * status is no longer stored.
 	 *
-	 * @param int $post_id Archived document ID.
+	 * @param int $post_id Document ID.
 	 */
 	private function restore_previous_status( int $post_id ): void {
+		if ( Documents::STATUS_ARCHIVED !== get_post_status( $post_id ) ) {
+			return;
+		}
+
 		wp_update_post(
 			array(
 				'ID'          => $post_id,
@@ -600,9 +607,7 @@ final class ArchiveCascade {
 		}
 
 		foreach ( $loop as $held_id ) {
-			if ( Documents::STATUS_ARCHIVED === get_post_status( $held_id ) ) {
-				$this->restore_previous_status( $held_id );
-			}
+			$this->restore_previous_status( $held_id );
 		}
 
 		$restored = array( $post_id );

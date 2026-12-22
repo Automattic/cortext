@@ -26,6 +26,7 @@ One post type, instead of one per collection, keeps the per-request boot cost fl
 
 -   **Archived** documents use the `crtxt_archived` post status. `_cortext_archive_meta_status` remembers the status to go back to, and `_cortext_archived_by_parent` / `_cortext_archived_by_collection` mark the documents that followed their parent or collection, so unarchiving the root brings exactly those back.
 -   **Trash** is WordPress's own trash, with the same follow-the-parent cascade.
+-   A row in several collections follows them only when none of them stays live. Collections that are leaving in the same cascade don't count as live.
 -   A row can end up living only in a collection that is inside that same row. The two are archived, moved to Trash, restored and deleted together, since neither could be restored before the other.
 -   A **frozen** (locked) document has `_cortext_frozen_at` and `_cortext_frozen_by_user` meta.
 

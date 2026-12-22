@@ -56,7 +56,9 @@ final class DocumentCascade {
 	 * @param int           $post_id    Document whose children and rows should move.
 	 * @param callable      $transition Moves each child or row.
 	 * @param callable|null $keep_row   Returns true for a row that should stay
-	 *                                  put, given the row and collection IDs.
+	 *                                  put, given the row and collection IDs
+	 *                                  and the documents that are leaving, as
+	 *                                  keys.
 	 */
 	public function cascade( int $post_id, callable $transition, ?callable $keep_row = null ): void {
 		if ( Document::POST_TYPE !== get_post_type( $post_id ) ) {
@@ -77,7 +79,7 @@ final class DocumentCascade {
 				foreach ( $this->active_row_ids( $post_id ) as $row_id ) {
 					if (
 						isset( $this->moving[ $row_id ] )
-						|| ( null !== $keep_row && $keep_row( $row_id, $post_id ) )
+						|| ( null !== $keep_row && $keep_row( $row_id, $post_id, $this->moving ) )
 					) {
 						continue;
 					}
@@ -100,7 +102,8 @@ final class DocumentCascade {
 	 *
 	 * @param int           $root_id  Root document ID.
 	 * @param callable|null $keep_row Returns true for a row that would stay put,
-	 *                                given the row and collection IDs.
+	 *                                given the row and collection IDs and the
+	 *                                documents that are leaving, as keys.
 	 * @return int[] Active descendant IDs, excluding the root.
 	 */
 	public function candidates_for_cascade( int $root_id, ?callable $keep_row = null ): array {
@@ -122,7 +125,7 @@ final class DocumentCascade {
 						$row_ids = array_values(
 							array_filter(
 								$row_ids,
-								static fn( int $row_id ): bool => ! $keep_row( $row_id, $current )
+								static fn( int $row_id ): bool => ! $keep_row( $row_id, $current, $seen )
 							)
 						);
 					}
@@ -391,12 +394,15 @@ final class DocumentCascade {
 	 * one that is neither archived nor in the trash. Such a row stays where it
 	 * is when `$collection_id` is archived, trashed, or deleted.
 	 *
-	 * @param int $row_id        Row document ID.
-	 * @param int $collection_id Collection being retired or deleted.
+	 * @param int             $row_id        Row document ID.
+	 * @param int             $collection_id Collection being retired or deleted.
+	 * @param array<int,true> $leaving       Documents leaving in the same
+	 *                                       cascade, by ID. They don't count,
+	 *                                       even while their status is live.
 	 */
-	public static function has_other_live_membership( int $row_id, int $collection_id ): bool {
+	public static function has_other_live_membership( int $row_id, int $collection_id, array $leaving = array() ): bool {
 		foreach ( self::other_memberships( $row_id, $collection_id ) as $other_id ) {
-			if ( Documents::is_live_status( (string) get_post_status( $other_id ) ) ) {
+			if ( ! isset( $leaving[ $other_id ] ) && Documents::is_live_status( (string) get_post_status( $other_id ) ) ) {
 				return true;
 			}
 		}

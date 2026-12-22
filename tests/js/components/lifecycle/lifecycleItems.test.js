@@ -3,7 +3,10 @@ jest.mock( '@wordpress/date', () => ( {
 	humanTimeDiff: () => '2 hours ago',
 } ) );
 
-import { deletionLabel } from '../../../../src/components/lifecycle/lifecycleItems';
+import {
+	deletionLabel,
+	holdsItsContainer,
+} from '../../../../src/components/lifecycle/lifecycleItems';
 
 const DAY_IN_MS = 86400000;
 
@@ -69,5 +72,22 @@ describe( 'deletionLabel', () => {
 
 	it( 'says nothing when the time it was trashed is unknown', () => {
 		expect( deletionLabel( {}, 'maria' ) ).toBe( '' );
+	} );
+} );
+
+describe( 'holdsItsContainer', () => {
+	it( 'is true for a row whose collection comes back with it', () => {
+		const row = { id: 1, parent: 0, collection: { id: 2 } };
+		expect( holdsItsContainer( row, [ { id: 2 } ] ) ).toBe( true );
+	} );
+
+	it( 'is true for a collection whose parent comes back with it', () => {
+		const collection = { id: 2, parent: 1 };
+		expect( holdsItsContainer( collection, [ { id: 1 } ] ) ).toBe( true );
+	} );
+
+	it( 'is false when the document goes back into its collection', () => {
+		const row = { id: 1, parent: 0, collection: { id: 2 } };
+		expect( holdsItsContainer( row, [ { id: 3 } ] ) ).toBe( false );
 	} );
 } );
