@@ -6,8 +6,19 @@ const { contextBridge, ipcRenderer } = require( 'electron' );
 contextBridge.exposeInMainWorld( 'cortextDesktop', {
 	isDesktop: true,
 	getPairing: () => ipcRenderer.invoke( 'cortext-sync:get-pairing' ),
-	savePairing: ( pairing ) =>
-		ipcRenderer.invoke( 'cortext-sync:save-pairing', pairing ),
 	clearPairing: () => ipcRenderer.invoke( 'cortext-sync:clear-pairing' ),
 	runSync: () => ipcRenderer.invoke( 'cortext-sync:run' ),
+	connect: ( remoteUrl ) =>
+		ipcRenderer.invoke( 'cortext-sync:connect', remoteUrl ),
+	saveManualPairing: ( pairing ) =>
+		ipcRenderer.invoke( 'cortext-sync:save-manual-pairing', pairing ),
+	getStatus: () => ipcRenderer.invoke( 'cortext-sync:get-status' ),
+	setAutoSync: ( enabled ) =>
+		ipcRenderer.invoke( 'cortext-sync:set-auto-sync', enabled ),
+	onSyncOutcome: ( callback ) => {
+		const listener = ( event, outcome ) => callback( outcome );
+		ipcRenderer.on( 'cortext-sync:outcome', listener );
+		return () =>
+			ipcRenderer.removeListener( 'cortext-sync:outcome', listener );
+	},
 } );

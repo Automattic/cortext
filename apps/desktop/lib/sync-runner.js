@@ -1303,7 +1303,7 @@ function planCrdtSeeds( {
 	return seeds;
 }
 
-async function runManualSync( options = {} ) {
+function syncTargets( options ) {
 	const remoteUrl = String( options.remoteUrl || '' ).trim();
 	if ( ! remoteUrl ) {
 		throw new Error( 'Missing remoteUrl for Cortext sync.' );
@@ -1312,18 +1312,78 @@ async function runManualSync( options = {} ) {
 	if ( ! localUrl ) {
 		throw new Error( 'Missing localUrl for Cortext sync.' );
 	}
-	const remoteBaseUrl = trimTrailingSlash( normalizeRemoteUrl( remoteUrl ) );
+	return {
+		local: {
+			baseUrl: trimTrailingSlash( localUrl ),
+			headers: options.localHeaders,
+			timeoutMs: options.requestTimeoutMs,
+		},
+		remote: {
+			baseUrl: trimTrailingSlash( normalizeRemoteUrl( remoteUrl ) ),
+			credentials: options.remoteCredentials || {},
+			timeoutMs: options.requestTimeoutMs,
+		},
+	};
+}
 
-	const local = {
-		baseUrl: trimTrailingSlash( localUrl ),
-		headers: options.localHeaders,
-		timeoutMs: options.requestTimeoutMs,
-	};
-	const remote = {
-		baseUrl: remoteBaseUrl,
-		credentials: options.remoteCredentials || {},
-		timeoutMs: options.requestTimeoutMs,
-	};
+// Each site's marker of when synced content last changed. Equal markers on
+// both sides since the last sync mean there is nothing to sync.
+async function readChangeMarkers( options = {} ) {
+	const { local, remote } = syncTargets( options );
+	const read = ( target ) =>
+		requestJson( target.baseUrl, '/cortext/v1/sync/changes', {
+			credentials: target.credentials,
+			headers: target.headers,
+			timeoutMs: target.timeoutMs,
+		} ).then( ( response ) => String( response?.changed_at ?? '' ) );
+	const [ localMarker, remoteMarker ] = await Promise.all( [
+		read( local ),
+		read( remote ),
+	] );
+	return { local: localMarker, remote: remoteMarker };
+}
+
+// Checks that the remote site answers as Cortext and accepts these
+// credentials for syncing, with a message people can act on when it doesn't.
+async function verifyRemote( options = {} ) {
+	const { remote } = syncTargets( {
+		localUrl: 'http://127.0.0.1',
+		...options,
+	} );
+	let manifest;
+	try {
+		manifest = await getManifest( remote );
+	} catch ( error ) {
+		if ( error?.status === 401 ) {
+			throw new Error(
+				"The site didn't accept that username and Application Password.",
+				{ cause: error }
+			);
+		}
+		if ( error?.status === 403 ) {
+			throw new Error(
+				'This account needs to be an administrator on the site to sync.',
+				{ cause: error }
+			);
+		}
+		if ( error?.status === 404 ) {
+			throw new Error(
+				"Cortext isn't active on that site. Install it there, then connect again.",
+				{ cause: error }
+			);
+		}
+		throw error;
+	}
+	if ( ! manifestSupportsRevisionAck( manifest ) ) {
+		throw new Error(
+			'Cortext is out of date on that site. Update it, then connect again.'
+		);
+	}
+	return manifest;
+}
+
+async function runManualSync( options = {} ) {
+	const { local, remote } = syncTargets( options );
 	const [ localManifest, remoteManifest ] = await Promise.all( [
 		getManifest( local ),
 		getManifest( remote ),
@@ -1565,6 +1625,8 @@ async function runManualSync( options = {} ) {
 
 module.exports = {
 	runManualSync,
+	readChangeMarkers,
+	verifyRemote,
 	acknowledgeRevisions,
 	planCrdtMerges,
 	planCrdtSeeds,

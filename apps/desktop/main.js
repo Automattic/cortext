@@ -68,7 +68,18 @@ const {
 } = require( './lib/site-refresh' );
 const { buildAppMenu } = require( './lib/menu' );
 const settings = require( './lib/settings' );
-const { runManualSync } = require( './lib/sync-runner' );
+const {
+	readChangeMarkers,
+	runManualSync,
+	verifyRemote,
+} = require( './lib/sync-runner' );
+const {
+	authorizationRequest,
+	discoverAuthorizationEndpoint,
+	parseAuthorizationRedirect,
+	siteAddress,
+} = require( './lib/remote-connect' );
+const { createAutoSync } = require( './lib/auto-sync' );
 const {
 	createCredentialsStore,
 	isCompletePairing,
@@ -162,18 +173,13 @@ function normalizeContentInRenderer( sender, content ) {
 	);
 }
 
-const runSyncSingleFlight = createSingleFlight( async ( sender ) => {
-	if ( ! runtimeHandle ) {
-		throw new Error( 'Cortext runtime is not running.' );
-	}
-
+// The two sites a sync talks to, or null when either isn't ready.
+function syncSites() {
 	const pairing = getCredentials().load();
-	if ( ! isCompletePairing( pairing ) ) {
-		throw new Error( 'Connect a remote Cortext site before syncing.' );
+	if ( ! runtimeHandle?.origin || ! isCompletePairing( pairing ) ) {
+		return null;
 	}
-
-	await runtimeHandle.ready;
-	return runManualSync( {
+	return {
 		localUrl: runtimeHandle.origin,
 		localHeaders: { [ RUNTIME_AUTH_HEADER ]: runtimeAuthToken },
 		remoteUrl: pairing.remoteUrl,
@@ -181,12 +187,154 @@ const runSyncSingleFlight = createSingleFlight( async ( sender ) => {
 			username: pairing.username,
 			applicationPassword: pairing.applicationPassword,
 		},
+	};
+}
+
+const runSyncSingleFlight = createSingleFlight( async ( sender ) => {
+	if ( ! runtimeHandle ) {
+		throw new Error( 'Cortext runtime is not running.' );
+	}
+	await runtimeHandle.ready;
+	const sites = syncSites();
+	if ( ! sites ) {
+		throw new Error( 'Connect a remote Cortext site before syncing.' );
+	}
+	return runManualSync( {
+		...sites,
 		serializeBlocks: ( blocks ) =>
 			serializeBlocksInRenderer( sender, blocks ),
 		normalizeContent: ( content ) =>
 			normalizeContentInRenderer( sender, content ),
 	} );
 } );
+
+let lastSync = null;
+
+// Remembers how the last sync went and tells the window, whoever started it.
+function reportSync( { result, error } ) {
+	lastSync = {
+		at: new Date().toISOString(),
+		result: result ?? null,
+		error: error ? String( error.message || error ) : null,
+	};
+	if ( mainWindow && ! mainWindow.isDestroyed() ) {
+		mainWindow.webContents.send( 'cortext-sync:outcome', lastSync );
+	}
+}
+
+async function runAndReportSync( sender ) {
+	try {
+		const result = await runSyncSingleFlight( sender );
+		reportSync( { result } );
+		return result;
+	} catch ( error ) {
+		reportSync( { error } );
+		throw error;
+	}
+}
+
+const autoSync = createAutoSync( {
+	isEnabled: () =>
+		settings.get( 'autoSync' ) &&
+		Boolean( mainWindow && ! mainWindow.isDestroyed() ),
+	readMarkers: () => {
+		const sites = syncSites();
+		return sites ? readChangeMarkers( sites ) : null;
+	},
+	runSync: () => runSyncSingleFlight( mainWindow.webContents ),
+	onResult: ( outcome ) => {
+		if ( outcome.error ) {
+			console.error(
+				'[cortext-desktop] automatic sync failed:',
+				outcome.error
+			);
+		}
+		reportSync( outcome );
+	},
+} );
+
+let connecting = null;
+
+// Opens the remote site's own approval screen in a separate window. Approving
+// there hands the app a new Application Password for that account.
+function approveInRemoteWindow( authorization ) {
+	return new Promise( ( resolve, reject ) => {
+		const approval = new BrowserWindow( {
+			parent: mainWindow ?? undefined,
+			modal: Boolean( mainWindow ),
+			width: 900,
+			height: 760,
+			title: 'Connect to your site',
+			webPreferences: secureWebPreferences(
+				{},
+				session.fromPartition( 'cortext-connect' ),
+				! app.isPackaged
+			),
+		} );
+		let settled = false;
+		const finish = ( outcome ) => {
+			if ( settled ) {
+				return;
+			}
+			settled = true;
+			if ( ! approval.isDestroyed() ) {
+				approval.close();
+			}
+			if ( outcome instanceof Error ) {
+				reject( outcome );
+			} else {
+				resolve( outcome );
+			}
+		};
+		const readRedirect = ( event ) => {
+			const outcome = parseAuthorizationRedirect(
+				event.url,
+				authorization.successUrl
+			);
+			if ( outcome ) {
+				// The approval URL carries the password: never request it.
+				event.preventDefault();
+				finish( outcome );
+			}
+		};
+		approval.webContents.on( 'will-redirect', readRedirect );
+		approval.webContents.on( 'will-navigate', readRedirect );
+		approval.webContents.setWindowOpenHandler( () => ( {
+			action: 'deny',
+		} ) );
+		approval.on( 'closed', () =>
+			finish( new Error( 'The connection was cancelled.' ) )
+		);
+		approval.loadURL( authorization.url ).catch( ( error ) => {
+			if ( error?.code !== 'ERR_ABORTED' ) {
+				finish( error );
+			}
+		} );
+	} );
+}
+
+async function connectRemote( input ) {
+	const siteUrl = siteAddress( input );
+	const endpoint = await discoverAuthorizationEndpoint( siteUrl );
+	const outcome = await approveInRemoteWindow(
+		authorizationRequest( endpoint, siteUrl )
+	);
+	if ( ! outcome.approved ) {
+		throw new Error( "The site didn't approve the connection." );
+	}
+	await verifyRemote( {
+		remoteUrl: siteUrl,
+		remoteCredentials: {
+			username: outcome.username,
+			applicationPassword: outcome.password,
+		},
+	} );
+	return getCredentials().save( {
+		remoteUrl: siteUrl,
+		username: outcome.username,
+		applicationPassword: outcome.password,
+	} );
+}
 
 // Only Cortext's own pages may reach the sync bridge. Embedded content runs in
 // other origins, and the loading and error pages never need it.
@@ -214,13 +362,6 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-	'cortext-sync:save-pairing',
-	trustedSyncHandler( ( event, pairing ) =>
-		getCredentials().save( pairing || {} )
-	)
-);
-
-ipcMain.handle(
 	'cortext-sync:clear-pairing',
 	trustedSyncHandler( () => {
 		getCredentials().clear();
@@ -230,7 +371,47 @@ ipcMain.handle(
 
 ipcMain.handle(
 	'cortext-sync:run',
-	trustedSyncHandler( ( event ) => runSyncSingleFlight( event.sender ) )
+	trustedSyncHandler( ( event ) => runAndReportSync( event.sender ) )
+);
+
+ipcMain.handle(
+	'cortext-sync:connect',
+	trustedSyncHandler( ( event, input ) => {
+		connecting ??= connectRemote( input ).finally( () => {
+			connecting = null;
+		} );
+		return connecting;
+	} )
+);
+
+ipcMain.handle(
+	'cortext-sync:save-manual-pairing',
+	trustedSyncHandler( async ( event, pairing ) => {
+		const remoteUrl = siteAddress( pairing?.remoteUrl );
+		const remoteCredentials = {
+			username: String( pairing?.username || '' ).trim(),
+			applicationPassword: String( pairing?.applicationPassword || '' ),
+		};
+		await verifyRemote( { remoteUrl, remoteCredentials } );
+		return getCredentials().save( { remoteUrl, ...remoteCredentials } );
+	} )
+);
+
+ipcMain.handle(
+	'cortext-sync:get-status',
+	trustedSyncHandler( () => ( {
+		autoSync: Boolean( settings.get( 'autoSync' ) ),
+		lastSync,
+	} ) )
+);
+
+ipcMain.handle(
+	'cortext-sync:set-auto-sync',
+	trustedSyncHandler( ( event, enabled ) => {
+		settings.set( 'autoSync', enabled === true );
+		refreshMenu();
+		return enabled === true;
+	} )
 );
 
 function getSiteRoot() {
@@ -316,6 +497,10 @@ function refreshMenu() {
 			onToggleAutoInstall: ( enabled ) => {
 				settings.set( 'autoInstallUpdates', enabled );
 				setAutoDownload( enabled );
+			},
+			autoSync: settings.get( 'autoSync' ),
+			onToggleAutoSync: ( enabled ) => {
+				settings.set( 'autoSync', enabled );
 			},
 			enableDevTools: ! app.isPackaged,
 		} )
@@ -700,6 +885,7 @@ async function startDesktop() {
 		} );
 		configureTrustedWindow( win, runtimeOrigin );
 		await loadSite( win, runtimeOrigin );
+		autoSync.start();
 	} catch ( err ) {
 		if ( quitting ) {
 			return;

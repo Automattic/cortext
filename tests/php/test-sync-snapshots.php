@@ -16,6 +16,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Rest\SyncController;
+use Cortext\Sync\ChangeMarker;
 use Cortext\Sync\Codec;
 use Cortext\Sync\Identity;
 use Cortext\Sync\Instance;
@@ -195,6 +196,7 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		);
 		$requests = array(
 			new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ),
+			new WP_REST_Request( 'GET', '/cortext/v1/sync/changes' ),
 			$status_request,
 			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' ),
 			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/capture' ),
@@ -2020,6 +2022,32 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$surviving = array_values( array_filter( $created, static fn( string $id ): bool => null !== $store->get( $id ) ) );
 		$this->assertSame( array_slice( $created, 2 ), $surviving );
 		$this->assertNotContains( $created[0], $surviving );
+	}
+
+	public function test_change_marker_moves_only_for_synced_changes(): void {
+		$marker = new ChangeMarker();
+		$marker->register();
+		$doc_id = $this->create_document( array( 'post_title' => 'Tracked' ) );
+		$marker->flush();
+		$after_create = ChangeMarker::current();
+		$this->assertNotSame( '', $after_create );
+
+		// Sync bookkeeping, collaboration state and edit locks don't count.
+		update_option( ChangeMarker::OPTION_KEY, 'quiet', false );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, str_repeat( 'a', 64 ) );
+		update_post_meta( $doc_id, '_crdt_document', '{"document":"AQ==","updateId":0}' );
+		update_post_meta( $doc_id, '_edit_lock', '1:1' );
+		$marker->flush();
+		$this->assertSame( 'quiet', ChangeMarker::current() );
+
+		// A property value does.
+		update_post_meta( $doc_id, 'field-12', 'New value' );
+		$marker->flush();
+		$this->assertNotSame( 'quiet', ChangeMarker::current() );
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/changes' ) );
+		$this->assertSame( ChangeMarker::current(), $response->get_data()['changed_at'] );
 	}
 
 	public function test_seed_crdt_stores_the_state_without_touching_the_document(): void {

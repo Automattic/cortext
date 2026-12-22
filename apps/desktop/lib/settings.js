@@ -6,6 +6,9 @@ const DEFAULTS = {
 	// Download updates in the background and install them after the user
 	// restarts. When off, ask before downloading and do not install on quit.
 	autoInstallUpdates: true,
+	// Sync with the paired site in the background whenever either side
+	// changed.
+	autoSync: true,
 };
 
 let cache = null;

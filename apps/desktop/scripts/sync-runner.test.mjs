@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Y, blobWithRecordFrom, docFromBlob } from '../lib/crdt-merge.js';
 import {
 	runManualSync,
+	readChangeMarkers,
 	acknowledgeRevisions,
 	planCrdtMerges,
 	planCrdtSeeds,
@@ -620,6 +621,49 @@ test( 'runManualSync seeds the CRDT state of a document new to one site', async 
 		expected_content_hash: sha256( '<p>A</p>' ),
 	} );
 	assert.equal( result.crdt_seeds, 1 );
+} );
+
+test( 'readChangeMarkers reads both sites with their own credentials', async () => {
+	const calls = [];
+	const original = globalThis.fetch;
+	globalThis.fetch = async ( url, options = {} ) => {
+		calls.push( { url, options } );
+		return jsonResponse( {
+			changed_at: url.startsWith( 'http://127.0.0.1' ) ? '1.5' : '2.5',
+		} );
+	};
+
+	try {
+		assert.deepEqual(
+			await readChangeMarkers( {
+				localUrl: 'http://127.0.0.1:9402',
+				localHeaders: { 'X-Cortext-Desktop-Token': 'local-token' },
+				remoteUrl: 'https://cloud.example',
+				remoteCredentials: {
+					username: 'editor',
+					applicationPassword: 'secret',
+				},
+			} ),
+			{ local: '1.5', remote: '2.5' }
+		);
+	} finally {
+		globalThis.fetch = original;
+	}
+
+	const local = calls.find( ( { url } ) =>
+		url.startsWith( 'http://127.0.0.1' )
+	);
+	const remote = calls.find( ( { url } ) => url.startsWith( 'https://' ) );
+	assert.ok( local.url.endsWith( '/wp-json/cortext/v1/sync/changes' ) );
+	assert.equal(
+		local.options.headers[ 'X-Cortext-Desktop-Token' ],
+		'local-token'
+	);
+	assert.equal(
+		remote.options.headers[ 'X-Cortext-Desktop-Token' ],
+		undefined
+	);
+	assert.match( remote.options.headers.Authorization, /^Basic / );
 } );
 
 test( 'runManualSync acknowledges a newly propagated revision after both applies', async () => {

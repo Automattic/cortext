@@ -156,7 +156,10 @@ runtime:caddy`. `php-fpm` itself still needs to come from `PATH` or
 ## Sync with a remote site
 
 The sync button in the sidebar pairs the app with one Cortext site on the web
-and copies changes both ways. Pairing needs the site's HTTPS address, a
+and copies changes both ways. Once paired, the app also syncs in the
+background: every minute it asks both sites whether anything changed since the
+last sync, and syncs only when something did. "Sync automatically" in the app
+menu turns that off. Pairing needs the site's HTTPS address, a
 username, and an Application Password for a user who can manage the site
 options. The password is encrypted with the system keychain and never goes back
 to the page.

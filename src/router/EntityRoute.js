@@ -36,6 +36,8 @@ import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
 import UsageStatsPane from '../components/UsageStatsPane';
 import ImportPane from '../components/ImportPane';
+import SyncPane from '../components/SyncPane';
+import { desktopBridge } from '../components/useDesktopSync';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
 import TemplatesPane from '../components/TemplatesPane';
 import TraitsPane from '../components/TraitsPane';
@@ -187,7 +189,11 @@ export default function EntityRoute( { history } ) {
 	const splat = params._splat ?? '';
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
 	const target = useMemo(
-		() => parseTarget( splat, { publicWebAffordances } ),
+		() =>
+			parseTarget( splat, {
+				publicWebAffordances,
+				desktopSync: Boolean( desktopBridge() ),
+			} ),
 		[ splat, publicWebAffordances ]
 	);
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
@@ -307,6 +313,7 @@ export default function EntityRoute( { history } ) {
 			after.active.kind === 'traits' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'usage-stats' ||
+			after.active.kind === 'sync' ||
 			after.active.kind === 'import' ||
 			after.active.kind === 'templates' ||
 			after.active.kind === 'published' ||
@@ -761,6 +768,11 @@ export default function EntityRoute( { history } ) {
 				<WorkspacePane active={ active.kind === 'import' }>
 					<ImportPane />
 				</WorkspacePane>
+				{ desktopBridge() ? (
+					<WorkspacePane active={ active.kind === 'sync' }>
+						<SyncPane />
+					</WorkspacePane>
+				) : null }
 				{ [ TRASH, ARCHIVED ].map( ( lifecycle ) => (
 					<WorkspacePane
 						key={ lifecycle.name }

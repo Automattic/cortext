@@ -2,99 +2,9 @@
  * Tests for the desktop SyncPanel pure helpers.
  */
 import {
-	buildPairingUpdate,
-	hasUnsavedPairingChanges,
-	isPairingComplete,
 	tallySyncResult,
 	describeSyncOutcome,
 } from '../../../src/components/syncOutcome';
-
-describe( 'hasUnsavedPairingChanges', () => {
-	const saved = {
-		remoteUrl: 'https://x.test',
-		username: 'editor',
-		hasPassword: true,
-	};
-
-	it( 'recognizes the public pairing returned after save', () => {
-		expect( hasUnsavedPairingChanges( saved, '', saved ) ).toBe( false );
-	} );
-
-	it( 'flags field edits and password replacements', () => {
-		expect(
-			hasUnsavedPairingChanges(
-				{ ...saved, remoteUrl: 'https://other.test' },
-				'',
-				saved
-			)
-		).toBe( true );
-		expect( hasUnsavedPairingChanges( saved, 'new-secret', saved ) ).toBe(
-			true
-		);
-	} );
-} );
-
-describe( 'buildPairingUpdate', () => {
-	it( 'omits a blank password so the saved secret is preserved', () => {
-		expect(
-			buildPairingUpdate(
-				{ remoteUrl: 'https://x.test', username: 'editor' },
-				''
-			)
-		).toEqual( { remoteUrl: 'https://x.test', username: 'editor' } );
-	} );
-
-	it( 'distinguishes replacement from an explicit clear', () => {
-		expect(
-			buildPairingUpdate( { remoteUrl: 'https://x.test' }, 'new-secret' )
-		).toMatchObject( { applicationPassword: 'new-secret' } );
-		expect(
-			buildPairingUpdate( { remoteUrl: 'https://x.test' }, '', true )
-		).toMatchObject( { clearApplicationPassword: true } );
-	} );
-} );
-
-describe( 'isPairingComplete', () => {
-	it( 'needs a URL, username, and password', () => {
-		expect( isPairingComplete( {} ) ).toBe( false );
-		expect( isPairingComplete( { remoteUrl: 'https://x.test' } ) ).toBe(
-			false
-		);
-		expect(
-			isPairingComplete( {
-				remoteUrl: 'https://x.test',
-				hasPassword: true,
-			} )
-		).toBe( false );
-		expect(
-			isPairingComplete( {
-				remoteUrl: 'https://x.test',
-				username: 'editor',
-				hasPassword: true,
-			} )
-		).toBe( true );
-	} );
-
-	it( 'accepts a freshly typed password', () => {
-		expect(
-			isPairingComplete( {
-				remoteUrl: 'https://x.test',
-				username: 'editor',
-				applicationPassword: 'abcd',
-			} )
-		).toBe( true );
-	} );
-
-	it( 'treats whitespace-only values as missing', () => {
-		expect(
-			isPairingComplete( {
-				remoteUrl: '   ',
-				username: 'editor',
-				hasPassword: true,
-			} )
-		).toBe( false );
-	} );
-} );
 
 describe( 'tallySyncResult', () => {
 	it( 'sums both apply directions', () => {

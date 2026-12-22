@@ -1,0 +1,48 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-sync-pane {
+	--cortext-sync-surface: var(--cortext-canvas-surface);
+	--cortext-sync-card-surface: #{$gray-100};
+	--cortext-sync-border: var(--cortext-canvas-border);
+	--cortext-sync-text: #{$gray-900};
+	--cortext-sync-text-muted: #{$gray-700};
+	--wp-components-color-background: var(--cortext-sync-surface);
+	--wp-components-color-foreground: var(--cortext-sync-text);
+	--wp-components-color-gray-600: #{$gray-600};
+	--wp-components-color-gray-700: var(--cortext-sync-text-muted);
+
+	/* prettier-ignore */
+	--wp-components-color-accent: var(--wp-admin-theme-color, var(--cortext-accent));
+
+	box-sizing: border-box;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	padding: $grid-unit-30 $grid-unit-40 $grid-unit-40;
+	overflow: auto;
+	color-scheme: light;
+	background: var(--cortext-sync-surface);
+	color: var(--cortext-sync-text);
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-40;
+
+	> * {
+		max-width: 560px;
+	}
+
+	&__description,
+	&__status {
+		color: var(--cortext-sync-text-muted);
+	}
+
+	&__card {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-20;
+		padding: $grid-unit-30;
+		border: $border-width solid var(--cortext-sync-border);
+		background: var(--cortext-sync-card-surface);
+	}
+}

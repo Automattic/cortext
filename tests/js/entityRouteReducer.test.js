@@ -68,6 +68,15 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
+		it( 'opens Sync from settings/sync only in the desktop app', () => {
+			expect(
+				parseTarget( 'settings/sync', { desktopSync: true } )
+			).toEqual( { kind: 'sync', tail: '' } );
+			expect( parseTarget( 'settings/sync' ) ).toEqual(
+				redirectTarget( 'settings/import' )
+			);
+		} );
+
 		it( 'opens Trash from `trash`', () => {
 			expect( parseTarget( 'trash' ) ).toEqual( {
 				kind: 'trash',

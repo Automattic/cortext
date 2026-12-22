@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
+use Cortext\Sync\ChangeMarker;
 use Cortext\Sync\Codec;
 use Cortext\Sync\Identity;
 use Cortext\Sync\Instance;
@@ -86,6 +87,16 @@ final class SyncController {
 			array(
 				'methods'             => 'GET',
 				'callback'            => array( $this, 'manifest' ),
+				'permission_callback' => array( $this, 'can_sync' ),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/sync/changes',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'changes' ),
 				'permission_callback' => array( $this, 'can_sync' ),
 			)
 		);
@@ -303,6 +314,14 @@ final class SyncController {
 		 * @param bool $available Whether an active collaboration backend is available.
 		 */
 		return (bool) apply_filters( 'cortext_sync_crdt_available', $available );
+	}
+
+	/**
+	 * Tells the desktop when synced content last changed, so an automatic
+	 * sync can be skipped when neither site changed.
+	 */
+	public function changes(): WP_REST_Response {
+		return new WP_REST_Response( array( 'changed_at' => ChangeMarker::current() ), 200 );
 	}
 
 	public function create_snapshot( WP_REST_Request $request ): WP_REST_Response|WP_Error {

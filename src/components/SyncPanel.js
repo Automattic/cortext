@@ -1,23 +1,20 @@
-import { __ } from '@wordpress/i18n';
-import { Button, Dropdown, TextControl, Spinner } from '@wordpress/components';
-import { useState, useEffect } from '@wordpress/element';
+import { useNavigate } from '@tanstack/react-router';
+import { Button, Dropdown } from '@wordpress/components';
+import { __, sprintf } from '@wordpress/i18n';
 import { cloud } from '@wordpress/icons';
 
-import {
-	isPairingComplete,
-	describeSyncOutcome,
-	buildPairingUpdate,
-	hasUnsavedPairingChanges,
-} from './syncOutcome';
+import { SETTINGS_SYNC_URI } from '../router/useResolveEntity';
+import useDesktopSync, {
+	describeLastSync,
+	desktopBridge,
+} from './useDesktopSync';
 
-// Bridge exposed by the desktop preload script. Absent on the web, where this
-// panel renders nothing.
-function bridge() {
-	return typeof window !== 'undefined' ? window.cortextDesktop : undefined;
-}
+import './SyncPanel.scss';
 
+// Quick sync from the sidebar. Connecting and the rest of the settings live
+// on the Sync screen. Only the desktop app has a bridge to sync with.
 export default function SyncPanel() {
-	if ( ! bridge() ) {
+	if ( ! desktopBridge() ) {
 		return null;
 	}
 
@@ -28,173 +25,78 @@ export default function SyncPanel() {
 				<Button
 					className="cortext-sidebar__footer-button"
 					icon={ cloud }
-					label={ __( 'Sync with remote', 'cortext' ) }
+					label={ __( 'Sync', 'cortext' ) }
 					onClick={ onToggle }
 					isPressed={ isOpen }
 					aria-expanded={ isOpen }
 				/>
 			) }
-			renderContent={ () => <SyncPanelContent /> }
+			renderContent={ ( { onClose } ) => (
+				<SyncPanelContent onClose={ onClose } />
+			) }
 		/>
 	);
 }
 
-function SyncPanelContent() {
-	const [ pairing, setPairing ] = useState( {
-		remoteUrl: '',
-		username: '',
-		hasPassword: false,
-	} );
-	const [ password, setPassword ] = useState( '' );
-	const [ savedPairing, setSavedPairing ] = useState( null );
-	const [ busy, setBusy ] = useState( false );
-	const [ message, setMessage ] = useState( '' );
+function SyncPanelContent( { onClose } ) {
+	const navigate = useNavigate();
+	const sync = useDesktopSync();
+	const openSettings = () => {
+		onClose();
+		navigate( { to: '/$', params: { _splat: SETTINGS_SYNC_URI } } );
+	};
 
-	useEffect( () => {
-		bridge()
-			?.getPairing()
-			.then( ( stored ) => {
-				if ( stored ) {
-					setPairing( stored );
-					setSavedPairing( stored );
-				}
-			} )
-			.catch( () => {} );
-	}, [] );
-
-	const hasUnsavedChanges = hasUnsavedPairingChanges(
-		pairing,
-		password,
-		savedPairing || {}
-	);
-	const canSync =
-		Boolean( savedPairing ) &&
-		! hasUnsavedChanges &&
-		isPairingComplete( pairing );
-
-	async function save() {
-		setBusy( true );
-		setMessage( '' );
-		try {
-			const view = await bridge().savePairing(
-				buildPairingUpdate( pairing, password )
-			);
-			setPairing( view );
-			setSavedPairing( view );
-			setPassword( '' );
-			setMessage( __( 'Connection saved.', 'cortext' ) );
-		} catch ( err ) {
-			setMessage(
-				err?.message ||
-					__( 'Could not save the connection.', 'cortext' )
-			);
-		} finally {
-			setBusy( false );
-		}
+	if ( sync.pairing === null ) {
+		return null;
 	}
 
-	async function clearPassword() {
-		setBusy( true );
-		setMessage( '' );
-		try {
-			const view = await bridge().savePairing(
-				buildPairingUpdate( pairing, '', true )
-			);
-			setPairing( view );
-			setSavedPairing( view );
-			setPassword( '' );
-			setMessage( __( 'Application Password cleared.', 'cortext' ) );
-		} catch ( err ) {
-			setMessage(
-				err?.message || __( 'Could not clear the password.', 'cortext' )
-			);
-		} finally {
-			setBusy( false );
-		}
+	if ( ! sync.connected ) {
+		return (
+			<div className="cortext-sync-panel">
+				<p className="cortext-sync-panel__message">
+					{ __(
+						'Connect a Cortext site on the web to keep it in step with this app.',
+						'cortext'
+					) }
+				</p>
+				<Button variant="primary" onClick={ openSettings }>
+					{ __( 'Connect a site', 'cortext' ) }
+				</Button>
+			</div>
+		);
 	}
 
-	async function syncNow() {
-		setBusy( true );
-		setMessage( '' );
-		try {
-			// Sync serializes merged blocks in this window, so every block type
-			// has to be registered first, even if no document was opened yet.
-			await import( /* webpackChunkName: "editor" */ './initEditor' );
-			const result = await bridge().runSync();
-			setMessage( describeSyncOutcome( result ) );
-		} catch ( err ) {
-			setMessage( err?.message || __( 'Sync failed.', 'cortext' ) );
-		} finally {
-			setBusy( false );
-		}
-	}
-
+	const message =
+		sync.error ||
+		describeLastSync( sync.lastSync ) ||
+		__( 'Not synced yet.', 'cortext' );
 	return (
 		<div className="cortext-sync-panel">
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={ __( 'Remote site URL', 'cortext' ) }
-				value={ pairing.remoteUrl }
-				onChange={ ( value ) =>
-					setPairing( { ...pairing, remoteUrl: value } )
-				}
-				placeholder="https://example.com"
-				disabled={ busy }
-			/>
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={ __( 'Username', 'cortext' ) }
-				value={ pairing.username }
-				onChange={ ( value ) =>
-					setPairing( { ...pairing, username: value } )
-				}
-				disabled={ busy }
-			/>
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				type="password"
-				label={
-					pairing.hasPassword
-						? __( 'Application Password (saved)', 'cortext' )
-						: __( 'Application Password', 'cortext' )
-				}
-				value={ password }
-				onChange={ setPassword }
-				disabled={ busy }
-			/>
+			<p className="cortext-sync-panel__site">
+				{ sprintf(
+					/* translators: %s: remote site address, like example.com. */
+					__( 'Connected to %s', 'cortext' ),
+					new URL( sync.pairing.remoteUrl ).host
+				) }
+			</p>
+			<p className="cortext-sync-panel__message" aria-live="polite">
+				{ message }
+			</p>
 			<div className="cortext-sync-panel__actions">
-				{ pairing.hasPassword ? (
-					<Button
-						variant="tertiary"
-						onClick={ clearPassword }
-						disabled={ busy }
-					>
-						{ __( 'Clear saved password', 'cortext' ) }
-					</Button>
-				) : null }
-				<Button variant="secondary" onClick={ save } disabled={ busy }>
-					{ __( 'Save connection', 'cortext' ) }
+				<Button variant="tertiary" onClick={ openSettings }>
+					{ __( 'Sync settings', 'cortext' ) }
 				</Button>
 				<Button
 					variant="primary"
-					onClick={ syncNow }
-					disabled={ busy || ! canSync }
+					onClick={ sync.syncNow }
+					isBusy={ sync.busy === 'sync' }
+					disabled={ Boolean( sync.busy ) }
 				>
-					{ __( 'Sync now', 'cortext' ) }
+					{ sync.busy === 'sync'
+						? __( 'Syncing…', 'cortext' )
+						: __( 'Sync now', 'cortext' ) }
 				</Button>
 			</div>
-			{ busy ? <Spinner /> : null }
-			{ hasUnsavedChanges ? (
-				<p className="cortext-sync-panel__message">
-					{ __( 'Save changes before syncing.', 'cortext' ) }
-				</p>
-			) : null }
-			{ message ? (
-				<p className="cortext-sync-panel__message">{ message }</p>
-			) : null }
 		</div>
 	);
 }

@@ -26,6 +26,8 @@ function buildAppMenu( {
 	onUpdateItem,
 	autoInstallUpdates,
 	onToggleAutoInstall,
+	autoSync = true,
+	onToggleAutoSync = () => {},
 	enableDevTools = false,
 } ) {
 	const template = [
@@ -43,6 +45,13 @@ function buildAppMenu( {
 								checked: autoInstallUpdates,
 								click: ( item ) =>
 									onToggleAutoInstall( item.checked ),
+							},
+							{
+								label: 'Sync automatically',
+								type: 'checkbox',
+								checked: autoSync,
+								click: ( item ) =>
+									onToggleAutoSync( item.checked ),
 							},
 							{ type: 'separator' },
 							{ role: 'services' },

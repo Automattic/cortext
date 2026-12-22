@@ -71,6 +71,7 @@ use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
+use Cortext\Sync\ChangeMarker as SyncChangeMarker;
 use Cortext\Sync\Identity as SyncIdentity;
 use Cortext\Sync\SnapshotStore;
 use Cortext\Sync\Tombstones as SyncTombstones;
@@ -106,6 +107,7 @@ final class Plugin {
 		( new SyncIdentity() )->register();
 		( new SnapshotStore() )->register();
 		( new SyncTombstones() )->register();
+		( new SyncChangeMarker() )->register();
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();

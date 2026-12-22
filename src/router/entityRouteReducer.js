@@ -4,6 +4,7 @@ import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
+	SETTINGS_SYNC_URI,
 	SETTINGS_URI,
 	SETTINGS_USAGE_STATS_URI,
 	TRAITS_URI,
@@ -22,6 +23,7 @@ const STATIC_PANES = new Set( [
 	'traits',
 	'experiments',
 	'usage-stats',
+	'sync',
 	'import',
 	'templates',
 	'trash',
@@ -29,7 +31,7 @@ const STATIC_PANES = new Set( [
 ] );
 
 export function parseTarget( splat, options = {} ) {
-	const { publicWebAffordances = true } = options;
+	const { publicWebAffordances = true, desktopSync = false } = options;
 	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
 	}
@@ -50,6 +52,12 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === SETTINGS_USAGE_STATS_URI ) {
 		return { kind: 'usage-stats', tail: '' };
+	}
+	if ( splat === SETTINGS_SYNC_URI ) {
+		// Only the desktop app can pair with another site.
+		return desktopSync
+			? { kind: 'sync', tail: '' }
+			: { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
 	}
 	if ( splat === SETTINGS_PUBLISHED_URI ) {
 		if ( ! publicWebAffordances ) {

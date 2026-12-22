@@ -1,15 +1,24 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chartBar, globe, plugins, upload } from '@wordpress/icons';
+import {
+	brush,
+	chartBar,
+	cloud,
+	globe,
+	plugins,
+	upload,
+} from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
+	SETTINGS_SYNC_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
+import { desktopBridge } from './useDesktopSync';
 import {
 	canChangeUsageStats,
 	canManageCortextSettings,
@@ -29,6 +38,13 @@ const NAV_ITEMS = [
 		icon: globe,
 		label: () => __( 'Published', 'cortext' ),
 		isEnabled: isPublicWebAffordancesEnabled,
+	},
+	{
+		key: 'sync',
+		uri: SETTINGS_SYNC_URI,
+		icon: cloud,
+		label: () => __( 'Sync', 'cortext' ),
+		isEnabled: () => Boolean( desktopBridge() ),
 	},
 	{
 		key: 'experiments',
