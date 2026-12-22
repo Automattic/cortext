@@ -53,8 +53,8 @@
 
 	&__segment {
 		appearance: none;
-		display: inline-flex;
-		align-items: center;
+		// Block, not flex: a flex box cuts a long title without the ellipsis.
+		display: inline-block;
 		height: 20px;
 		background: transparent;
 		border: 0;
