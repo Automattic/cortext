@@ -70,6 +70,37 @@ final class Test_Document_Linked_Color extends BaseTestCase {
 		$this->assertSame( 2, Document::linked_color( $row ) );
 	}
 
+	public function test_visitors_do_not_see_the_color_of_a_collection_they_cannot_read(): void {
+		$private = $this->create_collection( 'Clients', 2 );
+		$public  = $this->create_collection( 'Projects', 4 );
+		wp_update_post(
+			array(
+				'ID'          => $private,
+				'post_status' => 'private',
+			)
+		);
+		$in_both    = $this->create_document( 'New website' );
+		$in_private = $this->create_document( 'Acme' );
+		wp_set_object_terms(
+			$in_both,
+			array( TraitTaxonomy::term_id_for_trait( $private ), TraitTaxonomy::term_id_for_trait( $public ) ),
+			TraitTaxonomy::TAXONOMY,
+			false
+		);
+		wp_set_object_terms( $in_private, array( TraitTaxonomy::term_id_for_trait( $private ) ), TraitTaxonomy::TAXONOMY, false );
+		$mention = sprintf( '<p><a class="cortext-mention" data-crtxt-mention="%d" href="old">Acme</a></p>', $in_private );
+
+		$this->assertSame( 2, Document::linked_color( $in_both ) );
+		$this->assertStringContainsString( 'data-crtxt-collection-color="2"', ( new MentionRenderer() )->refresh_mentions( $mention ) );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 4, Document::linked_color( $in_both ) );
+		$rendered = ( new MentionRenderer() )->refresh_mentions( $mention );
+		$this->assertStringContainsString( '>Acme</a>', $rendered );
+		$this->assertStringNotContainsString( 'data-crtxt-collection-color', $rendered );
+	}
+
 	public function test_a_page_in_no_collection_shows_none(): void {
 		$this->assertNull( Document::linked_color( $this->create_document( 'Notes' ) ) );
 	}

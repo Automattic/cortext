@@ -494,7 +494,8 @@ final class Document {
 	/**
 	 * The color a document shows where it's linked from elsewhere, as in a
 	 * mention: a collection's own, or a row's collection's, the oldest one's
-	 * for a row in several. A document in no collection has none.
+	 * for a row in several. Collections the viewer can't read don't count, and
+	 * a document in no other has none.
 	 *
 	 * @param int $document_id Document id.
 	 */
@@ -509,7 +510,13 @@ final class Document {
 		$collections = array_filter(
 			array_map( static fn( \WP_Term $term ): int => TraitTaxonomy::trait_id_from_slug( $term->slug ), $terms )
 		);
-		return $collections ? self::collection_color( min( $collections ) ) : null;
+		sort( $collections );
+		foreach ( $collections as $collection_id ) {
+			if ( is_post_publicly_viewable( $collection_id ) || current_user_can( 'read_post', $collection_id ) ) {
+				return self::collection_color( $collection_id );
+			}
+		}
+		return null;
 	}
 
 	/**
