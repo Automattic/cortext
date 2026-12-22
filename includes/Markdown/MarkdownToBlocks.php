@@ -38,9 +38,21 @@ final class MarkdownToBlocks {
 	 * Links to files of `$links` become mentions; without it, they stay
 	 * links.
 	 *
-	 * @param Links|null $links Links between the folder's files.
+	 * @param Links|null                $links Links between the folder's files.
+	 * @param callable(string):int|null $wiki  Finds the note a wiki link
+	 *                                         names; `$links` does by
+	 *                                         default.
 	 */
-	public function __construct( private ?Links $links = null ) {}
+	public function __construct( private ?Links $links = null, $wiki = null ) {
+		$this->wiki = $wiki ?? ( null === $links ? null : array( $links, 'wiki' ) );
+	}
+
+	/**
+	 * Finds the note a wiki link names, or null to leave wiki links as text.
+	 *
+	 * @var callable(string):int|null
+	 */
+	private $wiki;
 
 	/**
 	 * Block markup for a Markdown body, blocks separated by a blank line.
@@ -148,6 +160,9 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new TaskListExtension() );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
+			if ( null !== $this->wiki ) {
+				$environment->addEventListener( DocumentParsedEvent::class, new WikiLinks( $this->wiki ) );
+			}
 			$this->converter = new MarkdownConverter( $environment );
 		}
 

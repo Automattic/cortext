@@ -85,10 +85,13 @@ final class BlocksToMarkdown {
 	 * Mentions are written as links to the files of `$links`; without it,
 	 * a block with a mention is fenced.
 	 *
-	 * @param Links|null $links Links between the folder's files.
+	 * @param Links|null                $links Links between the folder's files.
+	 * @param callable(string):int|null $wiki  Finds the note a wiki link
+	 *                                         names; `$links` does by
+	 *                                         default.
 	 */
-	public function __construct( private ?Links $links = null ) {
-		$this->reader = new MarkdownToBlocks( $links );
+	public function __construct( private ?Links $links = null, $wiki = null ) {
+		$this->reader = new MarkdownToBlocks( $links, $wiki );
 	}
 
 	/**
@@ -384,6 +387,11 @@ final class BlocksToMarkdown {
 
 			case 'a':
 				$mentioned = Links::mentioned( $node['attributes'] );
+				$typed     = $this->style['wiki'][ HtmlTree::text( $node ) ] ?? null;
+				if ( $mentioned > 0 && is_string( $typed ) ) {
+					// A wiki link in the file goes back as typed.
+					return '[[' . $typed . ']]';
+				}
 				if ( $mentioned > 0 ) {
 					$href  = null === $this->links ? null : $this->links->href( $mentioned );
 					$inner = null === $href ? null : $this->inline( $node['children'] );

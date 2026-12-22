@@ -65,6 +65,28 @@ final class FolderPaths {
 	}
 
 	/**
+	 * The documents whose files have a name, in any folder. Letter case
+	 * doesn't count.
+	 *
+	 * @param string $name File name, like `Dune.md`.
+	 * @return int[]
+	 */
+	public function named( string $name ): array {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by a protected meta value, kept current by every write.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND ( LOWER( m.meta_value ) = LOWER( %s ) OR LOWER( m.meta_value ) LIKE LOWER( %s ) ) AND p.post_type = %s AND p.post_status <> 'trash' ORDER BY m.post_id",
+				self::META,
+				$name,
+				'%/' . $wpdb->esc_like( $name ),
+				Document::POST_TYPE
+			)
+		);
+		return array_map( 'intval', $ids );
+	}
+
+	/**
 	 * The path a document's file should have now: its stored path while
 	 * its folder and title still match it, otherwise a new free one.
 	 *

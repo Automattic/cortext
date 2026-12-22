@@ -120,6 +120,18 @@ HTML;
 		$this->assertSame( "> [!NOTE]\n> Read this.\n", ( new BlocksToMarkdown() )->convert( $alert ) );
 	}
 
+	public function test_wiki_links_to_notes_become_mentions_and_go_back_as_typed(): void {
+		$wiki     = static fn( string $name ): int => 'launch' === strtolower( $name ) ? 12 : 0;
+		$markdown = "See [[Launch]], [[launch|the plan]] and [[Missing]], not `[[code]]`.\n";
+
+		$blocks = ( new MarkdownToBlocks( null, $wiki ) )->convert( $markdown );
+
+		$this->assertSame( 2, substr_count( $blocks, 'data-crtxt-mention="12"' ) );
+		$this->assertStringContainsString( '>the plan</a>', $blocks );
+		$this->assertStringContainsString( 'and [[Missing]], not <code>[[code]]</code>', $blocks );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown( null, $wiki ) )->convert( $blocks ) );
+	}
+
 	public function test_wiki_links_stay_as_typed(): void {
 		$content = '<!-- wp:paragraph --><p>See [[Launch plan]] and [x] here.</p><!-- /wp:paragraph -->';
 

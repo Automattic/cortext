@@ -373,7 +373,7 @@ final class HtmlToBlocks {
 		foreach ( $items as $item ) {
 			list( $list_items[], $lifted ) = $this->list_item( $item );
 			++$number;
-			$styles = array_merge( $styles, $this->inline_style );
+			$styles = array_replace_recursive( $styles, $this->inline_style );
 
 			if ( array() !== $lifted ) {
 				$out[]      = $this->list_block( $list_items, $ordered, $start, $to_do );
@@ -683,7 +683,12 @@ final class HtmlToBlocks {
 					// The permalink icon next to a heading.
 					return '';
 				}
-				$href = esc_url( HtmlTree::attribute( $node, 'href' ) );
+				$href  = esc_url( HtmlTree::attribute( $node, 'href' ) );
+				$typed = HtmlTree::attribute( $node, 'data-md-wiki' );
+				if ( '' !== $typed ) {
+					// A wiki link remembers how it was typed, by its text.
+					$this->inline_style['wiki'][ HtmlTree::text( $node ) ] = $typed;
+				}
 				return '' === $href ? $inner() : '<a href="' . $href . '">' . $inner() . '</a>';
 
 			case 'img':

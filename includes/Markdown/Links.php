@@ -25,7 +25,7 @@ final class Links {
 	private const MENTION_CLASS = 'cortext-mention';
 
 	/** Address a link to a document's file stands in for on the way to blocks. */
-	private const PLACEHOLDER = 'https://cortext.invalid/mention/';
+	public const PLACEHOLDER = 'https://cortext.invalid/mention/';
 
 	/** Address a relative link stands in for, so URL cleaning keeps it. */
 	private const RELATIVE = 'https://cortext.invalid/relative/';
@@ -82,6 +82,32 @@ final class Links {
 			}
 		}
 		return 0;
+	}
+
+	/**
+	 * The document a wiki link names, the way Markdown editors read it: a
+	 * file name, or a path from the folder's root when it has a `/`, with
+	 * letter case not counting. When several files share the name, the one
+	 * next to this file wins; otherwise it finds nothing.
+	 *
+	 * @param string $target Target as typed, without `#part` or `|text`.
+	 */
+	public function wiki( string $target ): int {
+		$target = trim( $target );
+		if ( '' === $target ) {
+			return 0;
+		}
+		$file = preg_match( '/\.md$/i', $target ) ? $target : $target . '.md';
+		if ( str_contains( $target, '/' ) ) {
+			return $this->paths->document( ltrim( $file, '/' ) );
+		}
+		$ids = $this->paths->named( $file );
+		if ( 1 === count( $ids ) ) {
+			return $ids[0];
+		}
+		$here = FolderPaths::dir( $this->from );
+		$near = $this->paths->document( ( '' === $here ? '' : $here . '/' ) . $file );
+		return in_array( $near, $ids, true ) ? $near : 0;
 	}
 
 	/**
