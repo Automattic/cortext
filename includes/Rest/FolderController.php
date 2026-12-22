@@ -173,6 +173,8 @@ final class FolderController {
 						'path'     => $path,
 						'conflict' => '' !== (string) get_post_meta( (int) $post['id'], FolderSync::CONFLICT, true ),
 						'revision' => FolderSync::revision( (int) $post['id'] ),
+						// Why it's in conflict: `git` when the file has a merge to fix.
+						'reason'   => (string) get_post_meta( (int) $post['id'], FolderSync::HELD, true ),
 					);
 				},
 				'schema'       => array(

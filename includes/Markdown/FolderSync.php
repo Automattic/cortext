@@ -51,6 +51,9 @@ final class FolderSync {
 	 */
 	public const REVISION = '_cortext_file_revision';
 
+	/** On a document: why its file is held, like `git` for a merge to fix. */
+	public const HELD = '_cortext_file_held';
+
 	/** On a page that stands for a folder and has no file of its own. */
 	public const FOLDER_ONLY = '_cortext_file_folder';
 
@@ -204,6 +207,11 @@ final class FolderSync {
 			$contents = Folder::read( $path );
 			if ( null === $contents ) {
 				$missing[] = $path;
+				continue;
+			}
+			if ( GitConflicts::has_markers( $contents ) ) {
+				// Half a merge isn't a document: hold it until it's fixed.
+				$this->hold_merge( $path, $contents );
 				continue;
 			}
 			$files[ $path ] = $contents;
@@ -539,6 +547,24 @@ final class FolderSync {
 	}
 
 	/**
+	 * Holds a file Git left with conflict markers: its document, if it has
+	 * one, goes into conflict and its file isn't written over, and a new
+	 * file isn't made into a document. Fixing the merge in the file lets it
+	 * in again.
+	 *
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 */
+	private function hold_merge( string $path, string $contents ): void {
+		$id = $this->paths->document( $path );
+		if ( $id > 0 ) {
+			update_post_meta( $id, self::HELD, 'git' );
+			update_post_meta( $id, self::CONFLICT, sha1( $contents ) );
+		}
+		$this->note( $path, 'held: it has Git conflict markers to fix' );
+	}
+
+	/**
 	 * Holds a document's file while someone has unsaved edits to it that
 	 * the file's latest change doesn't have: the document is in conflict,
 	 * so saving the edits doesn't touch the file, until someone picks a
@@ -558,7 +584,7 @@ final class FolderSync {
 	/**
 	 * Documents in conflict with their files.
 	 *
-	 * @return array<int,array{id:int,title:string,path:string}>
+	 * @return array<int,array{id:int,title:string,path:string,reason:string}>
 	 */
 	public function conflicts(): array {
 		$out = array();
@@ -572,9 +598,10 @@ final class FolderSync {
 			)
 		) as $id ) {
 			$out[] = array(
-				'id'    => (int) $id,
-				'title' => Names::title( (int) $id ),
-				'path'  => $this->paths->stored( (int) $id ),
+				'id'     => (int) $id,
+				'title'  => Names::title( (int) $id ),
+				'path'   => $this->paths->stored( (int) $id ),
+				'reason' => (string) get_post_meta( (int) $id, self::HELD, true ),
 			);
 		}
 		return $out;
@@ -674,6 +701,7 @@ final class FolderSync {
 		update_post_meta( $document_id, self::FILE_HASH, sha1( $file ) );
 		update_post_meta( $document_id, self::DB_HASH, sha1( $markdown ) );
 		delete_post_meta( $document_id, self::CONFLICT );
+		delete_post_meta( $document_id, self::HELD );
 	}
 
 	/**
@@ -926,6 +954,11 @@ final class FolderSync {
 			return 'apply';
 		}
 
+		if ( 'git' === get_post_meta( $id, self::HELD, true ) ) {
+			// The merge was fixed in the file: read it as any other change.
+			delete_post_meta( $id, self::HELD );
+			delete_post_meta( $id, self::CONFLICT );
+		}
 		if ( ! $force && '' !== (string) get_post_meta( $id, self::CONFLICT, true ) ) {
 			// Waits for someone to pick a side.
 			return $this->conflict( $id, $path, $contents );

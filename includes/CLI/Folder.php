@@ -117,7 +117,7 @@ final class Folder extends WP_CLI_Command {
 			WP_CLI::success( 'No conflicts.' );
 			return;
 		}
-		WP_CLI\Utils\format_items( 'table', $conflicts, array( 'id', 'title', 'path' ) );
+		WP_CLI\Utils\format_items( 'table', $conflicts, array( 'id', 'title', 'path', 'reason' ) );
 	}
 
 	/**

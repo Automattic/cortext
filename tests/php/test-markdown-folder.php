@@ -15,6 +15,7 @@ namespace Cortext\Tests;
 use Cortext\Markdown\BlocksToMarkdown;
 use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderSync;
+use Cortext\Markdown\GitConflicts;
 use Cortext\Markdown\MarkdownToBlocks;
 use Cortext\Rest\FolderController;
 use WorDBless\BaseTestCase;
@@ -117,5 +118,15 @@ final class Test_Markdown_Folder extends BaseTestCase {
 	public static function fixtures(): array {
 		$files = glob( __DIR__ . '/fixtures/markdown/*.md' );
 		return array_combine( array_map( 'basename', $files ), array_map( static fn( string $file ): array => array( $file ), $files ) );
+	}
+
+	public function test_git_conflict_markers_are_found_outside_code(): void {
+		$merge = "# Plan\n\n<<<<<<< HEAD\nOurs\n=======\nTheirs\n>>>>>>> branch\n";
+		$code  = "Example:\n\n```\n<<<<<<< HEAD\nx\n>>>>>>> b\n```\n";
+		$half  = "<<<<<<< not a merge, only an arrow\n";
+
+		$this->assertTrue( GitConflicts::has_markers( $merge ) );
+		$this->assertFalse( GitConflicts::has_markers( $code ) );
+		$this->assertFalse( GitConflicts::has_markers( $half ) );
 	}
 }

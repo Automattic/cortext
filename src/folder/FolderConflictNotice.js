@@ -64,39 +64,61 @@ export default function FolderConflictNotice( { postId, record } ) {
 		}
 	};
 
-	return (
-		<Notice
-			className="cortext-canvas__notice cortext-folder-conflict-notice"
-			status="warning"
-			isDismissible={ false }
-			actions={ [
+	// A file Git couldn't merge can't be read until it's fixed, so only
+	// this version can be kept.
+	const isMerge = file.reason === 'git';
+	const keepThis = {
+		label: __( 'Keep this version', 'cortext' ),
+		onClick: () => keep( 'cortext' ),
+		disabled: isBusy,
+		variant: isMerge ? 'primary' : 'secondary',
+	};
+	const actions = isMerge
+		? [ keepThis ]
+		: [
 				{
 					label: __( 'Use the file', 'cortext' ),
 					onClick: () => keep( 'file' ),
 					disabled: isBusy,
 					variant: 'primary',
 				},
-				{
-					label: __( 'Keep this version', 'cortext' ),
-					onClick: () => keep( 'cortext' ),
-					disabled: isBusy,
-					variant: 'secondary',
-				},
-			] }
+				keepThis,
+		  ];
+
+	return (
+		<Notice
+			className="cortext-canvas__notice cortext-folder-conflict-notice"
+			status="warning"
+			isDismissible={ false }
+			actions={ actions }
 		>
 			<p className="cortext-folder-conflict-notice__title">
 				{ error ??
-					__(
-						'This document changed here and in its file at the same time.',
-						'cortext'
-					) }
+					( isMerge
+						? __(
+								'Its file has a Git merge to finish, so changes in it wait here until the conflict markers are gone.',
+								'cortext'
+						  )
+						: __(
+								'This document changed here and in its file at the same time.',
+								'cortext'
+						  ) ) }
 			</p>
 			<p className="cortext-folder-conflict-notice__path">
-				{ sprintf(
-					/* translators: %s: path of the document's Markdown file in the folder. */
-					__( 'Pick the one to keep: %s', 'cortext' ),
-					file.path
-				) }
+				{ isMerge
+					? sprintf(
+							/* translators: %s: path of the document's Markdown file in the folder. */
+							__(
+								'Fix it in %s, or write this version over it.',
+								'cortext'
+							),
+							file.path
+					  )
+					: sprintf(
+							/* translators: %s: path of the document's Markdown file in the folder. */
+							__( 'Pick the one to keep: %s', 'cortext' ),
+							file.path
+					  ) }
 			</p>
 		</Notice>
 	);
