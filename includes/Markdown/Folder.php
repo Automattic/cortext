@@ -354,28 +354,65 @@ final class Folder {
 	}
 
 	/**
-	 * Writes a file through a temporary one, so it's either the old or the
-	 * new contents, never half.
+	 * Writes a file safely: the contents go to a temporary file next to it,
+	 * flushed to disk, which then takes the file's place in one step, so a
+	 * crash never leaves half a file. The file keeps its permissions.
 	 *
-	 * @param string $path     Path in the folder.
-	 * @param string $contents Contents.
+	 * With `$expected`, the file must still be what the caller read (its
+	 * fingerprint, or empty for no file) right before it's replaced; if it
+	 * changed in the meantime, nothing is written.
+	 *
+	 * @param string      $path     Path in the folder.
+	 * @param string      $contents Contents.
+	 * @param string|null $expected Fingerprint of the file as read, empty
+	 *                              when there was none, null not to check.
+	 * @return string `written`, `changed` or `failed`.
 	 */
-	public static function write( string $path, string $contents ): bool {
+	public static function write( string $path, string $contents, ?string $expected = null ): string {
 		if ( ! is_dir( self::root() ) ) {
-			return false;
+			return 'failed';
 		}
 		$file = self::absolute( $path );
 		if ( ! wp_mkdir_p( dirname( $file ) ) ) {
-			return false;
+			return 'failed';
 		}
 		$temp = dirname( $file ) . '/.' . basename( $file ) . '.' . wp_generate_password( 8, false ) . '.tmp';
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Local file in the person's folder.
-		if ( false === file_put_contents( $temp, $contents ) ) {
-			return false;
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Local file in the person's folder.
+		$handle = fopen( $temp, 'xb' );
+		if ( false === $handle ) {
+			return 'failed';
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Local file in the person's folder.
+		$ok = strlen( $contents ) === fwrite( $handle, $contents ) && fflush( $handle ) && fsync( $handle );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local file in the person's folder.
+		fclose( $handle );
+		if ( $ok && is_file( $file ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Keep the person's permissions.
+			$ok = chmod( $temp, fileperms( $file ) & 0777 );
+		}
+		if ( $ok && null !== $expected && self::fingerprint( $path ) !== $expected ) {
+			// Changed since the caller read it: theirs to look at first.
+			wp_delete_file( $temp );
+			return 'changed';
 		}
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomic replace.
-		return rename( $temp, $file );
+		if ( ! $ok || ! rename( $temp, $file ) ) {
+			wp_delete_file( $temp );
+			return 'failed';
+		}
+		return 'written';
 	}
+
+	/**
+	 * A file's fingerprint, or empty when there's no file.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	public static function fingerprint( string $path ): string {
+		$contents = self::read( $path );
+		return null === $contents ? '' : sha1( $contents );
+	}
+
 
 	/**
 	 * Moves a file, or a folder, making the folders it goes into.

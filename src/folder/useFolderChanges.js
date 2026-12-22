@@ -9,6 +9,7 @@ import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidati
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
+import { registerFileRevisionMiddleware } from './fileRevision';
 
 // The desktop app sends this when files in the documents folder changed and
 // Cortext read them in. `detail.documents` lists the documents whose content
@@ -88,6 +89,7 @@ export default function useFolderChanges() {
 		if ( typeof window === 'undefined' ) {
 			return undefined;
 		}
+		registerFileRevisionMiddleware( FOLDER_CHANGED_EVENT );
 		const onChanged = async ( event ) => {
 			const ids = ( event?.detail?.documents ?? [] )
 				.map( Number )

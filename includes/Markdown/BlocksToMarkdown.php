@@ -47,13 +47,13 @@ final class BlocksToMarkdown {
 	private bool $alternate = false;
 
 	/**
-	 * Markers of the last top-level block when it was a list written as
-	 * Markdown: true for the other ones, false for the usual, null when it
-	 * wasn't a list.
+	 * The last top-level block when it was a list written as Markdown: its
+	 * kind and whether it used the other markers (`bullet:1`), or null.
+	 * Only a list of the same kind right after it would merge with it.
 	 *
-	 * @var bool|null
+	 * @var string|null
 	 */
-	private ?bool $previous_list = null;
+	private ?string $previous_list = null;
 
 	/**
 	 * How many top-level blocks the last conversion wrote as Markdown and
@@ -106,13 +106,14 @@ final class BlocksToMarkdown {
 		$name = $block['blockName'] ?? 'freeform';
 		// Two lists in a row with the same markers read back as one list, so
 		// a list after a list switches markers (`*` for `-`, `1)` for `1.`).
-		$alternate       = 'core/list' === $name && false === $this->previous_list;
+		$kind            = 'core/list' === $name ? ( empty( $block['attrs']['ordered'] ) ? 'bullet' : 'ordered' ) : '';
+		$alternate       = '' !== $kind && $kind . ':0' === $this->previous_list;
 		$this->alternate = $alternate;
 		$markdown        = $this->block( $block );
 		$this->alternate = false;
 		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
 			$this->stats['markdown'][ $name ] = ( $this->stats['markdown'][ $name ] ?? 0 ) + 1;
-			$this->previous_list              = 'core/list' === $name ? $alternate : null;
+			$this->previous_list              = '' === $kind ? null : $kind . ':' . ( $alternate ? '1' : '0' );
 			return $markdown;
 		}
 		$this->previous_list = null;

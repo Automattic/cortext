@@ -44,6 +44,13 @@ final class FolderSync {
 	/** On a document: fingerprint of its Markdown when they last agreed. */
 	public const DB_HASH = '_cortext_file_db_hash';
 
+	/**
+	 * On a document: how many times a file changed it. The app sends the
+	 * revision it saw with each save, and a save made before the latest
+	 * change is refused (see `FolderController::check_revision()`).
+	 */
+	public const REVISION = '_cortext_file_revision';
+
 	/** On a page that stands for a folder and has no file of its own. */
 	public const FOLDER_ONLY = '_cortext_file_folder';
 
@@ -146,8 +153,15 @@ final class FolderSync {
 			return $this->conflict( $document_id, $path, $current );
 		}
 
-		if ( $current !== $markdown && ! Folder::write( $path, $markdown ) ) {
-			return $this->note( $path, 'failed' );
+		if ( $current !== $markdown ) {
+			$written = Folder::write( $path, $markdown, null === $current ? '' : sha1( $current ) );
+			if ( 'changed' === $written ) {
+				// Edited outside while this was being written: read it next.
+				return $this->conflict( $document_id, $path );
+			}
+			if ( 'written' !== $written ) {
+				return $this->note( $path, 'failed' );
+			}
 		}
 		$this->agree( $document_id, $markdown, $markdown );
 		return $this->note( $path, $current === $markdown ? 'unchanged' : 'written' );
@@ -504,6 +518,24 @@ final class FolderSync {
 			return $this->write( $document_id, true );
 		}
 		return $this->ingest( array( $path ), true )[ $path ] ?? 'failed';
+	}
+
+	/**
+	 * A document's file revision.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public static function revision( int $document_id ): int {
+		return (int) get_post_meta( $document_id, self::REVISION, true );
+	}
+
+	/**
+	 * Counts one more change a file made to a document.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	private static function bump_revision( int $document_id ): void {
+		update_post_meta( $document_id, self::REVISION, self::revision( $document_id ) + 1 );
 	}
 
 	/**
@@ -1174,6 +1206,7 @@ final class FolderSync {
 			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
 		}
 		$this->changed[] = $id;
+		self::bump_revision( $id );
 		$this->note( $path, 'applied' );
 	}
 
@@ -1197,8 +1230,10 @@ final class FolderSync {
 		$uuid         = (string) get_post_meta( $id, Identity::META_KEY, true );
 		if ( ( $data['id'] ?? '' ) !== $uuid ) {
 			// Only the `id` line is added; what the person wrote stays.
-			$contents = FrontMatter::with_entry( $contents, 'id', $uuid );
-			Folder::write( $path, $contents );
+			$with_id = FrontMatter::with_entry( $contents, 'id', $uuid );
+			if ( 'written' === Folder::write( $path, $with_id, sha1( $contents ) ) ) {
+				$contents = $with_id;
+			}
 		}
 		$this->agree( $id, $contents, $markdown );
 	}

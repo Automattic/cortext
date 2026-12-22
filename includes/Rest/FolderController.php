@@ -38,9 +38,37 @@ final class FolderController {
 
 	private const NAMESPACE = 'cortext/v1';
 
+	/** Header the app sends with a save: the file revision it last saw. */
+	public const REVISION_HEADER = 'X-Cortext-File-Revision';
+
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( self::class, 'check_revision' ), 1, 2 );
+	}
+
+	/**
+	 * Refuses a save made from a version of the document older than its
+	 * file's latest change, as when a save was already on its way when the
+	 * file changed. The document goes into conflict instead, so the edits
+	 * aren't lost and the file's change isn't overwritten.
+	 *
+	 * @param \stdClass|WP_Error $prepared Prepared post.
+	 * @param WP_REST_Request    $request  Request.
+	 * @return \stdClass|WP_Error
+	 */
+	public static function check_revision( $prepared, WP_REST_Request $request ) {
+		$seen = $request->get_header( self::REVISION_HEADER );
+		$id   = (int) $request['id'];
+		if ( is_wp_error( $prepared ) || null === $seen || $id <= 0 || ! Folder::enabled() || FolderSync::revision( $id ) === (int) $seen ) {
+			return $prepared;
+		}
+		( new FolderSync() )->hold( $id );
+		return new WP_Error(
+			'cortext_file_changed',
+			__( 'Its file changed while you were editing, so this wasn\'t saved yet. Pick which version to keep.', 'cortext' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	public function register_routes(): void {
@@ -144,6 +172,7 @@ final class FolderController {
 					return '' === $path ? null : array(
 						'path'     => $path,
 						'conflict' => '' !== (string) get_post_meta( (int) $post['id'], FolderSync::CONFLICT, true ),
+						'revision' => FolderSync::revision( (int) $post['id'] ),
 					);
 				},
 				'schema'       => array(

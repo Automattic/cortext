@@ -45,7 +45,7 @@ HTML;
 		$markdown = $writer->convert( self::BODY );
 
 		$this->assertSame( array(), $writer->stats['fenced'] );
-		$this->assertStringContainsString( '* [x] Done', $markdown );
+		$this->assertStringContainsString( '- [x] Done', $markdown );
 		$this->assertStringContainsString( '### Notes', $markdown );
 		$this->assertSame( Blocks::normalize( self::BODY ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
@@ -90,7 +90,7 @@ HTML;
 
 		$markdown = ( new BlocksToMarkdown() )->convert( $content );
 
-		$this->assertSame( "- A\n\n* [x] B\n\n- C\n\n1) D\n\n1. E\n", $markdown );
+		$this->assertSame( "- A\n\n* [x] B\n\n- C\n\n1. D\n\n1) E\n", $markdown );
 		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
 
