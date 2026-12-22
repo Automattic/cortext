@@ -432,6 +432,71 @@ test.describe( 'Board view', () => {
 		).toBe( 'Todo' );
 	} );
 
+	test( 'keeps the outline still while a card is held between two columns', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const from = await canvas
+			.getByRole( 'region', { name: 'Todo' } )
+			.locator( '.cortext-board__card' )
+			.boundingBox();
+		const doing = await canvas
+			.getByRole( 'region', { name: 'Doing' } )
+			.boundingBox();
+		const review = await canvas
+			.getByRole( 'region', { name: 'Review' } )
+			.boundingBox();
+
+		// Held near its handle, the card overlaps both columns about equally.
+		const grabX = from.x + from.width * 0.15;
+		await page.mouse.move( grabX, from.y + 12 );
+		await page.mouse.down();
+		await page.mouse.move( grabX + 10, from.y + 20, { steps: 4 } );
+		await page.mouse.move(
+			( doing.x + doing.width + review.x ) / 2,
+			doing.y + 45,
+			{ steps: 12 }
+		);
+		await expect(
+			canvas.locator( '.cortext-board__drop-placeholder' )
+		).toHaveCount( 1 );
+
+		// Once the last move is handled, the outline stays in one column.
+		const moves = await canvas
+			.locator( '.cortext-board' )
+			.evaluate( async ( board ) => {
+				const nextFrame = () =>
+					new Promise( ( resolve ) =>
+						window.requestAnimationFrame( resolve )
+					);
+				const place = () =>
+					board
+						.querySelector( '.cortext-board__drop-placeholder' )
+						?.closest( '.cortext-board__column' )?.dataset.columnId;
+				for ( let frame = 0; frame < 10; frame++ ) {
+					await nextFrame();
+				}
+				let last = place();
+				let changes = 0;
+				for ( let frame = 0; frame < 30; frame++ ) {
+					await nextFrame();
+					const current = place();
+					if ( current !== last ) {
+						changes += 1;
+						last = current;
+					}
+				}
+				return changes;
+			} );
+		expect( moves ).toBe( 0 );
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
+	} );
+
 	test( 'keeps focus on the handle after a keyboard move', async ( {
 		admin,
 		page,
