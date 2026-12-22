@@ -85,6 +85,19 @@ final class Relations {
 	}
 
 	/**
+	 * Statuses whose rows a relation doesn't show. Visitors don't see the
+	 * draft and archived ones either, as in public row lists.
+	 *
+	 * @param bool $public_view Whether it's for a public read.
+	 * @return string[]
+	 */
+	public static function hidden_target_statuses( bool $public_view ): array {
+		return $public_view
+			? array( Documents::STATUS_TRASH, 'draft', Documents::STATUS_ARCHIVED )
+			: array( Documents::STATUS_TRASH );
+	}
+
+	/**
 	 * Returns the stored row IDs for a relation field on a row.
 	 *
 	 * @param int $row_id   Row post ID.

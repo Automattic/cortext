@@ -2584,13 +2584,14 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 3, $meta[ "field-{$fixture['count_field_id']}" ] );
 	}
 
-	public function test_public_reads_leave_draft_targets_out_of_relations_and_rollups(): void {
+	public function test_public_reads_leave_draft_and_archived_targets_out_of_relations_and_rollups(): void {
+		( new ArchiveCascade() )->register_status();
 		$editor_id = $this->create_user( 'editor' );
 		wp_set_current_user( $editor_id );
 		$fixture = $this->create_relation_rollup_fixture( 'reldraft' );
 		$source  = $fixture['source_collection_id'];
 		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
-		// A rollup of the related rows' own relation, so drafts are left out one level down too.
+		// A rollup of the related rows' own relation, so the same rows are left out one level down too.
 		$peers_id  = $this->add_field_to_collection(
 			$target,
 			'relation',
@@ -2611,6 +2612,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$draft_id  = $fixture['trashed_target_id'];
 		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $draft_id );
 		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $fixture['archived_target_id'] );
+		add_post_meta( $fixture['active_target_id'], "field-{$peers_id}", (string) $fixture['active_target_id'] );
 		foreach ( array( $source, $target ) as $collection_id ) {
 			wp_update_post(
 				array(
@@ -2626,25 +2628,27 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			)
 		);
 
+		( new ArchiveCascade() )->archive( $fixture['archived_target_id'] );
+
 		$relation = "field-{$fixture['relation_field_id']}";
 		$count    = "field-{$fixture['count_field_id']}";
 		$sum      = "field-{$fixture['sum_field_id']}";
 		$nested   = "field-{$nested_id}";
-		$shown    = array( $fixture['active_target_id'], $fixture['archived_target_id'] );
+		$shown    = array( $fixture['active_target_id'] );
 
 		$page_id  = $this->create_page_showing( $source, array( 'fields' => array( $relation, $count, $sum, $nested ) ) );
 		$response = $this->query_public_rows( $source, $page_id );
 		$this->assertSame( 200, $response->get_status() );
 		$meta = array_column( $response->get_data()['rows'], null, 'id' )[ $fixture['source_row_id'] ]['meta'];
 		$this->assertSame( $shown, array_column( $meta[ $relation ], 'id' ) );
-		$this->assertSame( 2, $meta[ $count ] );
-		$this->assertSame( 30.0, $meta[ $sum ] );
-		$this->assertSame( array( $fixture['archived_target_id'] ), array_column( $meta[ $nested ], 'id' ) );
+		$this->assertSame( 1, $meta[ $count ] );
+		$this->assertSame( 10.0, $meta[ $sum ] );
+		$this->assertSame( $shown, array_column( $meta[ $nested ], 'id' ) );
 
 		// The row's own page reads its values here.
 		$values = ( new RowsController() )->typed_values_for_row( get_post( $fixture['source_row_id'] ) )['fields'];
 		$this->assertSame( $shown, array_column( $values[ $fixture['relation_field_id'] ], 'id' ) );
-		$this->assertSame( 30.0, $values[ $fixture['sum_field_id'] ] );
+		$this->assertSame( 10.0, $values[ $fixture['sum_field_id'] ] );
 
 		wp_set_current_user( $editor_id );
 		$this->assertCount( 3, $this->relation_refs_for_source_row( $fixture ) );

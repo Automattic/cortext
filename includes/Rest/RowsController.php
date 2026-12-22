@@ -1630,8 +1630,8 @@ final class RowsController {
 	}
 
 	/**
-	 * Filters trashed targets out of raw relation IDs, and drafts too in a
-	 * public read. Callers can prime the post cache first, before this method
+	 * Filters trashed targets out of raw relation IDs, and drafts and archived
+	 * rows too in a public read. Callers can prime the post cache first, before this method
 	 * starts calling `get_post`.
 	 *
 	 * @param int[]                 $raw_ids Raw target IDs from `Relations::relation_values`.
@@ -1639,7 +1639,7 @@ final class RowsController {
 	 * @return int[]
 	 */
 	private function visible_relation_values_from_ids( array $raw_ids, ?RowFormatContext $ctx = null ): array {
-		$hidden = null !== $ctx && $ctx->public_view ? array( 'trash', 'draft' ) : array( 'trash' );
+		$hidden = Relations::hidden_target_statuses( $ctx->public_view ?? false );
 		$ids    = array();
 		foreach ( $raw_ids as $target_id ) {
 			$target = get_post( $target_id );
