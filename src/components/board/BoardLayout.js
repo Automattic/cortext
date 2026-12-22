@@ -179,10 +179,16 @@ function boardCollisionDetection( args ) {
 	if ( placeholder ) {
 		return [ placeholder ];
 	}
+	// Between two columns the dragged card's overlap picks the column. The cards
+	// don't count there: they move to open the gap, so choosing by them would
+	// send the gap back and forth between the two columns.
 	const collisions =
 		pointerCollisions.length > 0
 			? pointerCollisions
-			: rectIntersection( args );
+			: rectIntersection( args ).filter(
+					( collision ) =>
+						! args.pointerCoordinates || ! isCardTarget( collision )
+			  );
 	const cards = collisions.filter( isCardTarget );
 	const columns = collisions.filter(
 		( collision ) =>
