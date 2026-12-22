@@ -21,6 +21,7 @@ import DocumentPeekHost from './components/DocumentPeekHost';
 import { DocumentPeekLayer } from './components/DocumentPeekLayer';
 import { SurfaceFocusProvider } from './components/SurfaceFocusContext';
 import { ActiveEditorProvider } from './components/ActiveEditorContext';
+import useSidebarDrawer from './hooks/useSidebarDrawer';
 import useSidebarLayout from './hooks/useSidebarLayout';
 import isEditableTarget from './hooks/isEditableTarget';
 import { FavoritesProvider } from './hooks/useFavorites';
@@ -46,6 +47,9 @@ function RootLayout() {
 	const { collapsed, width, setCollapsed, toggleCollapsed, setWidth } =
 		useSidebarLayout();
 	const canvasRef = useRef( null );
+	const drawer = useSidebarDrawer( canvasRef );
+	const { isDrawer, toggle: toggleDrawer } = drawer;
+	const toggleSidebar = isDrawer ? toggleDrawer : toggleCollapsed;
 
 	useEffect( () => {
 		const onKeyDown = ( event ) => {
@@ -56,11 +60,11 @@ function RootLayout() {
 				return;
 			}
 			event.preventDefault();
-			toggleCollapsed();
+			toggleSidebar();
 		};
 		window.addEventListener( 'keydown', onKeyDown );
 		return () => window.removeEventListener( 'keydown', onKeyDown );
-	}, [ toggleCollapsed ] );
+	}, [ toggleSidebar ] );
 
 	return (
 		<AppearanceProvider>
@@ -72,27 +76,54 @@ function RootLayout() {
 								<ActiveEditorProvider>
 									<DocumentPeekProvider>
 										<DocumentPeekHost />
-										<div className="cortext-shell">
+										<div
+											className={ `cortext-shell${
+												isDrawer
+													? ' has-sidebar-drawer'
+													: ''
+											}` }
+										>
 											<SidebarThemeProvider>
 												<Sidebar
-													collapsed={ collapsed }
+													collapsed={
+														! isDrawer && collapsed
+													}
+													drawer={ drawer }
 													width={ width }
 													onToggleCollapsed={
-														toggleCollapsed
+														toggleSidebar
 													}
 													onWidthChange={ setWidth }
 												/>
 											</SidebarThemeProvider>
+											{ /* Pointer shortcut; Escape and the toggle close it too. */ }
+											{ /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */ }
+											<div
+												className={ `cortext-sidebar-scrim${
+													drawer.isOpen
+														? ' is-visible'
+														: ''
+												}` }
+												onClick={ drawer.close }
+											/>
 											<main
 												ref={ canvasRef }
 												className="cortext-shell__canvas"
 												tabIndex={ -1 }
+												{ ...( drawer.isOpen
+													? { inert: '' }
+													: {} ) }
 											>
 												<SidebarThemeProvider>
 													<AppearancePreview />
 												</SidebarThemeProvider>
 												<EntityRoute
 													history={ router.history }
+													onOpenSidebar={
+														isDrawer
+															? drawer.open
+															: null
+													}
 												/>
 											</main>
 											<DocumentPeekLayer />

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from '@wordpress/element';
 import './WorkspaceTopBar.scss';
 
 import Breadcrumbs from './Breadcrumbs';
+import { sidebarToggleIcon } from './cortextIcons';
 
 const SLOT_NAME = 'CortextTopBarActions';
 
@@ -51,6 +52,8 @@ export const TopBarActionsFill = Fill;
 
 export default function WorkspaceTopBar( {
 	history,
+	// Set when the sidebar is a drawer, which only this bar can open.
+	onOpenSidebar = null,
 	paintedDocumentId,
 	paintedOpenedFromCollectionId,
 	paintedPostType = null,
@@ -71,6 +74,16 @@ export default function WorkspaceTopBar( {
 	return (
 		<div className="cortext-topbar">
 			<div className="cortext-topbar__lead">
+				{ onOpenSidebar ? (
+					<Button
+						className="cortext-topbar__sidebar-toggle"
+						icon={ sidebarToggleIcon }
+						label={ __( 'Open sidebar', 'cortext' ) }
+						aria-expanded={ false }
+						aria-controls="cortext-sidebar"
+						onClick={ onOpenSidebar }
+					/>
+				) : null }
 				<div className="cortext-topbar__history-nav">
 					<Button
 						className="cortext-topbar__history-button"

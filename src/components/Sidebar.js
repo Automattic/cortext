@@ -115,6 +115,8 @@ import TemplatesManagerModal from './TemplatesManagerModal';
 
 export default function Sidebar( {
 	collapsed = false,
+	// See useSidebarDrawer.
+	drawer,
 	width,
 	onToggleCollapsed,
 	onWidthChange,
@@ -210,24 +212,34 @@ export default function Sidebar( {
 	);
 	const { navigate, selectedId, selectedCollectionId, onSelect, goHome } =
 		useSidebarNavigation( { pages, homePath } );
-	const { requestFromActivation } = useSurfaceFocusIntent();
+	const { isDrawer, isOpen: isDrawerOpen, close } = drawer;
+	const { requestFromActivation, releaseOrigin } = useSurfaceFocusIntent();
+	// A document opened from the keyboard takes focus once it shows.
+	const closeDrawer = useCallback( () => {
+		if ( isDrawerOpen ) {
+			close( { returnFocus: ! releaseOrigin() } );
+		}
+	}, [ close, isDrawerOpen, releaseOrigin ] );
 	const homeDocumentId = home?.id ?? fallbackHomePage?.id ?? null;
 	const openHome = useCallback(
 		( event ) => {
 			requestFromActivation( event, homeDocumentId );
 			goHome();
+			closeDrawer();
 		},
-		[ goHome, homeDocumentId, requestFromActivation ]
+		[ closeDrawer, goHome, homeDocumentId, requestFromActivation ]
 	);
 	const isTraitsActive = routeUri === TRAITS_URI;
 	const openTraits = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
-	}, [ navigate ] );
+		closeDrawer();
+	}, [ closeDrawer, navigate ] );
 	const isGraphActive =
 		routeUri === GRAPH_URI || routeUri?.startsWith( `${ GRAPH_URI }/` );
 	const openGraph = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: GRAPH_URI } } );
-	}, [ navigate ] );
+		closeDrawer();
+	}, [ closeDrawer, navigate ] );
 	const { isSelected: isRowSelected, selectRecord: onRowSelect } =
 		useDocumentSelection( { selectedId, selectedCollectionId } );
 	const adminUrl = window.cortextSettings?.adminUrl ?? '/wp-admin/';
@@ -258,6 +270,44 @@ export default function Sidebar( {
 	const lifecycleSelectedId = lifecycleState
 		? Number( parseSplatUri( routeUri ).tail ) || null
 		: null;
+
+	const isSidebarHidden = collapsed || ( isDrawer && ! isDrawerOpen );
+	// Opening something from the drawer uncovers it. Settings, Trash and
+	// Archived list their pages in the sidebar, so it stays for those lists,
+	// even as Trash and Archived select an item on their own, and for
+	// Appearance, which moves back to the page it previews. Going back from
+	// any of them shows the main sidebar again.
+	const isSidebarList =
+		isAppearanceOpen ||
+		routeUri === SETTINGS_URI ||
+		Boolean( lifecycleState );
+	const isSidebarListRef = useRef( isSidebarList );
+	isSidebarListRef.current = isSidebarList;
+	const isGoingBackRef = useRef( false );
+	const closeDrawerRef = useRef( closeDrawer );
+	closeDrawerRef.current = closeDrawer;
+	const previousUriRef = useRef( routeUri );
+	useEffect( () => {
+		// Settings itself redirects to its first page.
+		const isRedirect = previousUriRef.current === SETTINGS_URI;
+		const isGoingBack = isGoingBackRef.current;
+		previousUriRef.current = routeUri;
+		// Going back can pass through the empty route on its way to the home.
+		if ( routeUri ) {
+			isGoingBackRef.current = false;
+		}
+		if ( ! isSidebarListRef.current && ! isRedirect && ! isGoingBack ) {
+			closeDrawerRef.current();
+		}
+	}, [ routeUri ] );
+	// Picking the document already on screen doesn't change the route.
+	const selectRow = useCallback(
+		( record ) => {
+			onRowSelect( record );
+			closeDrawer();
+		},
+		[ closeDrawer, onRowSelect ]
+	);
 
 	const [ favoritesError, setFavoritesError ] = useState( null );
 	const [ duplicateNotice, setDuplicateNotice ] = useState( null );
@@ -294,6 +344,7 @@ export default function Sidebar( {
 	}, [ isSettingsMode, navigate ] );
 	const closeOverlayView = useCallback( () => {
 		const returnUri = returnUriRef.current;
+		isGoingBackRef.current = true;
 		if ( returnUri ) {
 			navigate( { to: '/$', params: { _splat: returnUri } } );
 			return;
@@ -365,6 +416,7 @@ export default function Sidebar( {
 			// Use `isRowSelected` as the shared selected-state check. Post IDs
 			// are globally unique, so the same id cannot point at two documents.
 			if ( isRowSelected( favorite ) ) {
+				closeDrawer();
 				return false;
 			}
 			navigate( {
@@ -373,7 +425,7 @@ export default function Sidebar( {
 			} );
 			return true;
 		},
-		[ isRowSelected, navigate ]
+		[ closeDrawer, isRowSelected, navigate ]
 	);
 
 	// `draggedId` and `activeDrop` flow into the per-row callbacks below, so
@@ -451,13 +503,13 @@ export default function Sidebar( {
 			  )
 			: __( 'Trash', 'cortext' );
 
-	// Appearance has no rail: folding the sidebar leaves it. Every pick is
-	// already saved, so only the preview goes.
+	// Appearance has no rail: folding or closing the sidebar leaves it. Every
+	// pick is already saved, so only the preview goes.
 	useEffect( () => {
-		if ( collapsed && isAppearanceOpen ) {
+		if ( isSidebarHidden && isAppearanceOpen ) {
 			closeAppearance();
 		}
-	}, [ collapsed, isAppearanceOpen ] );
+	}, [ isSidebarHidden, isAppearanceOpen ] );
 
 	// Escape goes back from Appearance, Settings, Trash or Archived, the
 	// views that take over the sidebar.
@@ -466,6 +518,9 @@ export default function Sidebar( {
 		closeOverlayMode = leaveAppearance;
 	} else if ( isSettingsMode || lifecycleState ) {
 		closeOverlayMode = closeOverlayView;
+	}
+	if ( isDrawer ) {
+		closeOverlayMode = isDrawerOpen ? closeDrawer : null;
 	}
 	useEffect( () => {
 		if ( ! closeOverlayMode ) {
@@ -561,7 +616,11 @@ export default function Sidebar( {
 	const openAfterCreate = useCallback(
 		( created ) => {
 			if ( created?.id ) {
-				setAutoRenameId( created.id );
+				// The drawer closes over the new row, so there it isn't
+				// renamed in place.
+				if ( ! isDrawer ) {
+					setAutoRenameId( created.id );
+				}
 				navigate( {
 					to: '/$',
 					params: { _splat: computeDocumentUri( created ) },
@@ -569,7 +628,7 @@ export default function Sidebar( {
 			}
 			return created;
 		},
-		[ navigate ]
+		[ isDrawer, navigate ]
 	);
 	const createAndOpenWith = useCallback(
 		async ( createFn, input, fallbackMessage ) => {
@@ -710,7 +769,7 @@ export default function Sidebar( {
 		draggedId,
 		activeDrop,
 		isSelected: isRowSelected,
-		onSelect: onRowSelect,
+		onSelect: selectRow,
 		onToggleExpand: toggleExpand,
 		onLoadMore: loadMore,
 		isFavorite,
@@ -739,6 +798,15 @@ export default function Sidebar( {
 		onCreateChildCollection: createChildCollection,
 	};
 
+	let toggleLabel = __( 'Collapse sidebar', 'cortext' );
+	let drawerState;
+	if ( isDrawer ) {
+		toggleLabel = __( 'Close sidebar', 'cortext' );
+		drawerState = isDrawerOpen ? 'open' : 'closed';
+	} else if ( collapsed ) {
+		toggleLabel = __( 'Expand sidebar', 'cortext' );
+	}
+
 	// --- Render ------------------------------------------------------------
 
 	return (
@@ -746,6 +814,8 @@ export default function Sidebar( {
 			id="cortext-sidebar"
 			className="cortext-sidebar"
 			data-collapsed={ collapsed ? 'true' : 'false' }
+			data-drawer={ drawerState }
+			{ ...( isDrawer && ! isDrawerOpen ? { inert: '' } : {} ) }
 		>
 			<div className="cortext-sidebar__header">
 				{ ! collapsed && (
@@ -762,13 +832,10 @@ export default function Sidebar( {
 					</span>
 				) }
 				<Button
+					ref={ drawer.focusRef }
 					className="cortext-sidebar__collapse-toggle"
 					icon={ sidebarToggleIcon }
-					label={
-						collapsed
-							? __( 'Expand sidebar', 'cortext' )
-							: __( 'Collapse sidebar', 'cortext' )
-					}
+					label={ toggleLabel }
 					onClick={ onToggleCollapsed }
 				/>
 			</div>
@@ -889,7 +956,7 @@ export default function Sidebar( {
 										toggleSection( 'recents' )
 									}
 								>
-									<SidebarRecents />
+									<SidebarRecents onPick={ closeDrawer } />
 								</SidebarSection>
 
 								<SidebarSection
@@ -1268,6 +1335,7 @@ export default function Sidebar( {
 						collapsed={ collapsed }
 						onBack={ closeOverlayView }
 						onOpenAppearance={ openAppearance }
+						onPick={ closeDrawer }
 					/>
 				</div>
 				<div
@@ -1289,12 +1357,13 @@ export default function Sidebar( {
 							state={ lifecycleState }
 							collapsed={ collapsed }
 							onBack={ closeOverlayView }
+							onPick={ closeDrawer }
 							selectedId={ lifecycleSelectedId }
 						/>
 					) }
 				</div>
 			</div>
-			{ ! collapsed && (
+			{ ! collapsed && ! isDrawer && (
 				<SidebarResizeHandle
 					width={ width }
 					onChange={ onWidthChange }

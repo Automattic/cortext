@@ -861,6 +861,36 @@
 		}
 	}
 
+	&[data-drawer] {
+		position: absolute;
+		z-index: 30;
+		inset-block: 0;
+		inset-inline-start: 0;
+		// Leaves a strip of the document to tap and close it.
+		width: min(320px, calc(100% - #{$grid-unit-60}));
+		visibility: hidden;
+		transform: translateX(-100%);
+		transition: transform 200ms ease, visibility 0s linear 200ms;
+
+		@media (prefers-reduced-motion: reduce) {
+			transition: none;
+		}
+
+		.cortext-sidebar__quick-action-kbd {
+			display: none;
+		}
+	}
+
+	&[data-drawer="closed"]:dir(rtl) {
+		transform: translateX(100%);
+	}
+
+	&[data-drawer="open"] {
+		visibility: visible;
+		transform: none;
+		transition-delay: 0s;
+	}
+
 	// Sections aren't rendered when collapsed (see Sidebar.js); just stack
 	// the chrome.
 	&[data-collapsed="true"] {

@@ -50,6 +50,7 @@ export default function SidebarSettingsNav( {
 	collapsed,
 	onBack,
 	onOpenAppearance,
+	onPick,
 } ) {
 	const navigate = useNavigate();
 	const params = useParams( { strict: false } );
@@ -68,12 +69,13 @@ export default function SidebarSettingsNav( {
 				}
 				label={ label }
 				aria-current={ activeUri === item.uri ? 'page' : undefined }
-				onClick={ () =>
+				onClick={ () => {
 					navigate( {
 						to: '/$',
 						params: { _splat: item.uri },
-					} )
-				}
+					} );
+					onPick?.();
+				} }
 			>
 				<Icon icon={ item.icon } size={ 16 } />
 				{ ! collapsed && <span>{ label }</span> }
