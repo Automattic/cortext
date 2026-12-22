@@ -95,6 +95,7 @@
 		"@wordpress/ui": "^0.28.0",
 		"@wordpress/url": "^5.2.0",
 		"cmdk": "^1.1.1",
+		"d3-force": "^3.0.1",
 		"emoji-mart": "^5.6.0"
 	}
 }

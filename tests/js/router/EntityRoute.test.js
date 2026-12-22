@@ -82,6 +82,7 @@ jest.mock( '../../../src/components/SurfaceFocusContext', () => ( {
 
 jest.mock( '../../../src/settings', () => ( {
 	isPublicWebAffordancesEnabled: () => false,
+	isExperimentEnabled: () => false,
 } ) );
 
 jest.mock( '../../../src/components/EditableCell', () => ( {

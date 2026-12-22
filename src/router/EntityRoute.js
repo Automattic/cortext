@@ -15,6 +15,7 @@ import {
 	useMemo,
 	useReducer,
 	useRef,
+	useState,
 } from '@wordpress/element';
 
 // Lazy-loading Canvas keeps its Cortext subtree (publish toggle, page
@@ -30,6 +31,10 @@ import {
 // open an editor at some point, so we accept the cost.
 const Canvas = lazy( () =>
 	import( /* webpackChunkName: "editor" */ '../components/Canvas' )
+);
+// The graph pulls in a layout library, so it loads when first opened.
+const GraphPane = lazy( () =>
+	import( /* webpackChunkName: "graph" */ '../components/graph/GraphPane' )
 );
 import CanvasSkeleton from '../components/CanvasSkeleton';
 import { RowMutationContext } from '../components/EditableCell';
@@ -50,7 +55,10 @@ import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocu
 import WorkspaceTopBar from '../components/WorkspaceTopBar';
 import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../components/page-queries';
 import { firstDocumentInTree } from '../components/document-tree';
-import { isPublicWebAffordancesEnabled } from '../settings';
+import {
+	isExperimentEnabled,
+	isPublicWebAffordancesEnabled,
+} from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
 import {
 	whenViewTransitionsSettled,
@@ -186,9 +194,10 @@ export default function EntityRoute( { history } ) {
 	const navigate = useNavigate();
 	const splat = params._splat ?? '';
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
+	const graph = isExperimentEnabled( 'graph' );
 	const target = useMemo(
-		() => parseTarget( splat, { publicWebAffordances } ),
-		[ splat, publicWebAffordances ]
+		() => parseTarget( splat, { publicWebAffordances, graph } ),
+		[ splat, publicWebAffordances, graph ]
 	);
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
@@ -227,6 +236,13 @@ export default function EntityRoute( { history } ) {
 		displayedDocumentId,
 		displayedPostType,
 	} = state;
+	// The graph mounts the first time it opens and stays, keeping its layout.
+	const [ hasOpenedGraph, setHasOpenedGraph ] = useState( false );
+	useEffect( () => {
+		if ( active.kind === 'graph' ) {
+			setHasOpenedGraph( true );
+		}
+	}, [ active.kind ] );
 	// A template opens in the same canvas as a document, but it's loaded as
 	// it is: it has no place in the tree or collections to look up.
 	const isTemplateTarget =
@@ -305,6 +321,7 @@ export default function EntityRoute( { history } ) {
 		// Chrome's default blend from washing out the transition to white.
 		if (
 			after.active.kind === 'traits' ||
+			after.active.kind === 'graph' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'usage-stats' ||
 			after.active.kind === 'import' ||
@@ -742,6 +759,13 @@ export default function EntityRoute( { history } ) {
 				<WorkspacePane active={ active.kind === 'traits' }>
 					<TraitsPane isActive={ active.kind === 'traits' } />
 				</WorkspacePane>
+				{ graph && hasOpenedGraph ? (
+					<WorkspacePane active={ active.kind === 'graph' }>
+						<Suspense fallback={ null }>
+							<GraphPane isActive={ active.kind === 'graph' } />
+						</Suspense>
+					</WorkspacePane>
+				) : null }
 				<WorkspacePane active={ active.kind === 'templates' }>
 					<TemplatesPane
 						isActive={ active.kind === 'templates' }
