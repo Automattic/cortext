@@ -65,6 +65,7 @@ use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\PaletteController;
 use Cortext\Rest\SidebarTreePreferencesController;
+use Cortext\Rest\SyncController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
@@ -148,6 +149,7 @@ final class Plugin {
 		( new TourController() )->register();
 		( new UsageStatsController() )->register();
 		( new TraitsController() )->register();
+		( new SyncController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();

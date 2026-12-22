@@ -15,6 +15,7 @@ use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
+use Cortext\Rest\SyncController;
 use Cortext\Sync\Codec;
 use Cortext\Sync\Identity;
 use Cortext\Sync\Instance;
@@ -24,6 +25,8 @@ use Cortext\Sync\Tombstones;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_REST_Request;
+use WP_REST_Server;
 
 final class SyncStorageSpy {
 
@@ -120,6 +123,8 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_term_store();
 
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		( new SyncController() )->register_routes();
 	}
 
 	public function tear_down(): void {
@@ -143,8 +148,318 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this->identity, 'strip_uuid_from_rest_request' ), 10 );
 		remove_filter( 'rest_pre_insert_' . Field::POST_TYPE, array( $this->identity, 'strip_uuid_from_rest_request' ), 10 );
 		wp_set_current_user( 0 );
+		// The next test builds a server with every route again.
+		$GLOBALS['wp_rest_server'] = null;
 
 		parent::tear_down();
+	}
+
+	public function test_sync_routes_require_site_wide_capability(): void {
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ) );
+		$this->assertNotSame( 200, $response->get_status() );
+
+		wp_set_current_user( $this->create_user( 'contributor' ) );
+		$crdt_request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$crdt_request->set_body_params(
+			array(
+				'uuid'                  => wp_generate_uuid4(),
+				'doc'                   => '{}',
+				'content'               => '',
+				'expected_doc_hash'     => str_repeat( '0', 64 ),
+				'expected_content_hash' => str_repeat( '0', 64 ),
+			)
+		);
+		$ack_request = new WP_REST_Request( 'POST', '/cortext/v1/sync/revisions/ack' );
+		$ack_request->set_body_params(
+			array(
+				'revisions' => array(
+					$this->revision_ack_entry(
+						wp_generate_uuid4(),
+						'document',
+						str_repeat( '0', 64 ),
+						str_repeat( '1', 64 )
+					),
+				),
+			)
+		);
+		$status_request = new WP_REST_Request( 'POST', '/cortext/v1/sync/media/status' );
+		$status_request->set_body_params( array( 'media' => array() ) );
+		$requests = array(
+			new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ),
+			$status_request,
+			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' ),
+			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/capture' ),
+			new WP_REST_Request( 'GET', '/cortext/v1/sync/snapshots/' . wp_generate_uuid4() ),
+			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/' . wp_generate_uuid4() . '/apply' ),
+			$ack_request,
+			$crdt_request,
+		);
+		foreach ( $requests as $request ) {
+			$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
+		}
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ) );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( Codec::SCHEMA_VERSION, $data['protocol_version'] );
+		$this->assertMatchesRegularExpression( $this->uuid_pattern(), $data['instance_uuid'] );
+		$this->assertContains( 'snapshots', $data['capabilities'] );
+		$this->assertContains( 'revision-ack', $data['capabilities'] );
+		$this->assertNotContains( 'crdt', $data['capabilities'] );
+
+		add_filter( 'cortext_sync_crdt_available', '__return_true' );
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ) );
+		$this->assertNotContains( 'crdt', $response->get_data()['capabilities'] );
+		$this->assertContains( 'crdt-cas', $response->get_data()['capabilities'] );
+	}
+
+	public function test_save_crdt_requires_access_to_the_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$doc_id = $this->create_document( array( 'post_title' => 'Protected' ) );
+		$uuid   = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+
+		$user_id = $this->create_user( 'subscriber' );
+		$user    = get_userdata( $user_id );
+		$user->add_cap( 'manage_options' );
+		wp_set_current_user( $user_id );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			array(
+				'uuid'                  => $uuid,
+				'doc'                   => '{"document":"AQIDBA==","updateId":0}',
+				'content'               => 'Merged',
+				'expected_doc_hash'     => str_repeat( '0', 64 ),
+				'expected_content_hash' => str_repeat( '0', 64 ),
+			)
+		);
+
+		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
+		$this->assertSame( '', get_post_meta( $doc_id, '_crdt_document', true ) );
+	}
+
+	public function test_revision_ack_is_atomic_per_entity_and_idempotent(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$doc_id   = $this->create_document(
+			array(
+				'post_title'   => 'Revision source',
+				'post_content' => 'Captured edit',
+			)
+		);
+		$uuid     = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$base     = str_repeat( 'a', 64 );
+		$accepted = str_repeat( 'b', 64 );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, $base );
+
+		// The peer accepted the captured edit, while this site moved on again.
+		wp_update_post(
+			array(
+				'ID'           => $doc_id,
+				'post_content' => 'Edited again during sync',
+			)
+		);
+		$this->assertNotSame( $accepted, ( new Codec() )->revision_for_uuid( $uuid ) );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/revisions/ack' );
+		$request->set_body_params(
+			array(
+				'revisions' => array(
+					$this->revision_ack_entry( $uuid, 'document', $base, $accepted ),
+					$this->revision_ack_entry( wp_generate_uuid4(), 'field', $base, $accepted ),
+				),
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $uuid, $data['acknowledged'][0]['uuid'] ?? '' );
+		$this->assertSame( 'cortext_sync_entity_not_found', $data['errors'][0]['code'] ?? '' );
+		$this->assertSame( $accepted, get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+
+		$request->set_body_params(
+			array(
+				'revisions' => array( $this->revision_ack_entry( $uuid, 'document', $base, $accepted ) ),
+			)
+		);
+		$retry = rest_get_server()->dispatch( $request )->get_data();
+		$this->assertSame( $uuid, $retry['acknowledged'][0]['uuid'] ?? '' );
+
+		$request->set_body_params(
+			array(
+				'revisions' => array( $this->revision_ack_entry( $uuid, 'document', $base, str_repeat( 'c', 64 ) ) ),
+			)
+		);
+		$stale = rest_get_server()->dispatch( $request )->get_data();
+		$this->assertSame( $uuid, $stale['stale'][0]['uuid'] ?? '' );
+		$this->assertSame( $accepted, get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+
+		$new_field_id = $this->create_field( 'text', 'Newly propagated field' );
+		$new_uuid     = (string) get_post_meta( $new_field_id, Identity::META_KEY, true );
+		$new_revision = str_repeat( '4', 64 );
+		$this->assertSame( '', get_post_meta( $new_field_id, Codec::REV_META_KEY, true ) );
+		$request->set_body_params(
+			array(
+				'revisions' => array( $this->revision_ack_entry( $new_uuid, 'field', '', $new_revision ) ),
+			)
+		);
+		$new_ack = rest_get_server()->dispatch( $request )->get_data();
+		$this->assertSame( $new_uuid, $new_ack['acknowledged'][0]['uuid'] ?? '' );
+		$this->assertSame( $new_revision, get_post_meta( $new_field_id, Codec::REV_META_KEY, true ) );
+
+		$new_retry = rest_get_server()->dispatch( $request )->get_data();
+		$this->assertSame( $new_uuid, $new_retry['acknowledged'][0]['uuid'] ?? '' );
+		$this->assertSame( array(), $new_retry['stale'] );
+		$this->assertSame( array(), $new_retry['errors'] );
+	}
+
+	public function test_empty_revision_ack_rolls_back_if_an_insert_hook_adds_another_revision(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$field_id  = $this->create_field( 'text', 'Competing revision' );
+		$uuid      = (string) get_post_meta( $field_id, Identity::META_KEY, true );
+		$accepted  = str_repeat( '5', 64 );
+		$competing = str_repeat( '6', 64 );
+
+		$added_competing_revision = false;
+		$add_competing_revision   = static function ( int $meta_id, int $post_id, string $meta_key ) use ( &$added_competing_revision, $field_id, $competing ): void {
+			unset( $meta_id );
+			if ( $added_competing_revision || $field_id !== $post_id || Codec::REV_META_KEY !== $meta_key ) {
+				return;
+			}
+			$added_competing_revision = true;
+			add_post_meta( $post_id, $meta_key, $competing );
+		};
+		add_action( 'added_post_meta', $add_competing_revision, 20, 3 );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/revisions/ack' );
+		$request->set_body_params(
+			array(
+				'revisions' => array( $this->revision_ack_entry( $uuid, 'field', '', $accepted ) ),
+			)
+		);
+		$data = rest_get_server()->dispatch( $request )->get_data();
+		remove_action( 'added_post_meta', $add_competing_revision, 20 );
+
+		$this->assertTrue( $added_competing_revision );
+		$this->assertSame( array(), $data['acknowledged'] );
+		$this->assertSame( array(), $data['stale'] );
+		$this->assertSame( 'cortext_sync_revision_ack_failed', $data['errors'][0]['code'] ?? '' );
+		$this->assertSame( array(), get_post_meta( $field_id, Codec::REV_META_KEY, false ) );
+	}
+
+	public function test_revision_ack_checks_entry_shape_type_and_post_access(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$doc_id = $this->create_document( array( 'post_title' => 'Protected revision' ) );
+		$uuid   = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$base   = str_repeat( 'd', 64 );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, $base );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/revisions/ack' );
+		$request->set_body_params(
+			array(
+				'revisions' => array(
+					$this->revision_ack_entry( $uuid, 'media', $base, str_repeat( 'e', 64 ) ),
+					array(
+						'uuid'              => 'not-a-uuid',
+						'type'              => 'document',
+						'expected_base_rev' => 'bad',
+						'accepted_rev'      => 'bad',
+					),
+				),
+			)
+		);
+		$data = rest_get_server()->dispatch( $request )->get_data();
+		$this->assertSame(
+			array( 'cortext_sync_entity_not_found', 'cortext_sync_invalid_revision_ack' ),
+			array_column( $data['errors'], 'code' )
+		);
+		$this->assertSame( $base, get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+
+		$user_id = $this->create_user( 'subscriber' );
+		get_userdata( $user_id )->add_cap( 'manage_options' );
+		wp_set_current_user( $user_id );
+		$request->set_body_params(
+			array(
+				'revisions' => array( $this->revision_ack_entry( $uuid, 'document', $base, str_repeat( 'f', 64 ) ) ),
+			)
+		);
+		$data = rest_get_server()->dispatch( $request )->get_data();
+		$this->assertSame( 'cortext_sync_revision_ack_forbidden', $data['errors'][0]['code'] ?? '' );
+		$this->assertSame( $base, get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+	}
+
+	public function test_revision_ack_reloads_the_base_after_a_cas_race(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$doc_id   = $this->create_document( array( 'post_title' => 'Racing revision' ) );
+		$uuid     = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$base     = str_repeat( '1', 64 );
+		$accepted = str_repeat( '2', 64 );
+		$newer    = str_repeat( '3', 64 );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, $base );
+
+		$racing       = false;
+		$win_the_race = static function ( int $meta_id, int $post_id, string $meta_key ) use ( &$racing, $base, $doc_id, $newer ): void {
+			unset( $meta_id );
+			if ( $racing || $doc_id !== $post_id || Codec::REV_META_KEY !== $meta_key ) {
+				return;
+			}
+			$racing = true;
+			update_post_meta( $post_id, $meta_key, $newer );
+			wp_cache_set( $post_id, array( $meta_key => array( $base ) ), 'post_meta' );
+			$racing = false;
+		};
+		add_action( 'updated_post_meta', $win_the_race, 20, 3 );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/revisions/ack' );
+		$request->set_body_params(
+			array(
+				'revisions' => array( $this->revision_ack_entry( $uuid, 'document', $base, $accepted ) ),
+			)
+		);
+		$data = rest_get_server()->dispatch( $request )->get_data();
+		remove_action( 'updated_post_meta', $win_the_race, 20 );
+
+		$this->assertSame( $uuid, $data['stale'][0]['uuid'] ?? '' );
+		$this->assertSame( array(), $data['acknowledged'] );
+		$this->assertSame( array(), $data['errors'] );
+		$this->assertSame( $newer, get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+	}
+
+	public function test_capture_download_and_apply_snapshot_idempotently(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture = $this->create_collection_fixture();
+
+		$capture = rest_get_server()->dispatch( new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/capture' ) );
+		$this->assertSame( 201, $capture->get_status() );
+		$metadata = $capture->get_data();
+		$this->assertSame( 2, $metadata['counts']['documents'] );
+		$this->assertSame( 1, $metadata['counts']['fields'] );
+
+		$get = rest_get_server()->dispatch(
+			new WP_REST_Request( 'GET', '/cortext/v1/sync/snapshots/' . $metadata['snapshot_id'] )
+		);
+		$this->assertSame( 200, $get->get_status() );
+		$payload = $get->get_data()['payload'];
+		$this->assertSame( Codec::SCHEMA_VERSION, $payload['schema_version'] );
+		$this->assertSame( 'Build sync', $payload['entities']['documents'][1]['field_values'][ get_post_meta( $fixture['field_id'], Identity::META_KEY, true ) ][0] );
+
+		$apply = rest_get_server()->dispatch(
+			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/' . $metadata['snapshot_id'] . '/apply' )
+		);
+		$this->assertSame( 200, $apply->get_status() );
+		$accepted_types = array_column( $apply->get_data()['result']['accepted'], 'type' );
+		$this->assertContains( 'field', $accepted_types );
+		$this->assertContains( 'document', $accepted_types );
+
+		$before_counts = $this->content_counts();
+		$again         = rest_get_server()->dispatch(
+			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/' . $metadata['snapshot_id'] . '/apply' )
+		);
+		$this->assertSame( 200, $again->get_status() );
+		$this->assertSame( $before_counts, $this->content_counts() );
+		$this->assertSame( 'Build sync', get_post_meta( $fixture['row_id'], 'field-' . $fixture['field_id'], true ) );
 	}
 
 	public function test_unchanged_import_does_not_rewrite_posts_or_metadata(): void {
@@ -219,6 +534,187 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$this->assertSame( 1, $result['skipped'] );
 		$this->assertSame( 0, $post_updates );
 		$this->assertSame( $local_crdt, get_post_meta( $doc_id, '_crdt_document', true ) );
+	}
+
+	public function test_upload_snapshot_stores_payload_without_applying(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$this->create_collection_fixture();
+		$payload = ( new Codec() )->export();
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' );
+		$request->set_body_params( array( 'payload' => $payload ) );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( 2, $response->get_data()['counts']['documents'] );
+		$this->assertSame( 1, $response->get_data()['counts']['fields'] );
+	}
+
+	public function test_upload_rejects_malformed_snapshot_shapes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$valid = ( new Codec() )->export();
+		$uuid  = wp_generate_uuid4();
+
+		$cases                      = array();
+		$case                       = $valid;
+		$case['schema_version']     = 1;
+		$cases['previous schema']   = $case;
+		$case                       = $valid;
+		$case['entities']['fields'] = 'not-a-list';
+		$cases['field list']        = $case;
+
+		$case                         = $valid;
+		$case['entities']['fields'][] = array(
+			'type' => array( 'field' ),
+			'uuid' => $uuid,
+		);
+		$cases['entity type']         = $case;
+
+		$case                            = $valid;
+		$case['entities']['documents'][] = array(
+			'type'         => 'document',
+			'uuid'         => $uuid,
+			'field_values' => 'not-a-map',
+		);
+		$cases['field values']           = $case;
+
+		$case                            = $valid;
+		$case['entities']['documents'][] = array(
+			'type' => 'document',
+			'uuid' => $uuid,
+			'crdt' => '{"document":[],"updateId":0}',
+		);
+		$cases['crdt']                   = $case;
+
+		$case                            = $valid;
+		$case['entities']['documents'][] = array(
+			'type'                 => 'document',
+			'uuid'                 => $uuid,
+			'crdt_merge_available' => 'true',
+		);
+		$cases['CRDT merge marker']      = $case;
+
+		$case                        = $valid;
+		$case['entities']['media'][] = array(
+			'type'      => 'media',
+			'uuid'      => $uuid,
+			'oversized' => 'false',
+		);
+		$cases['media']              = $case;
+
+		$case                       = $valid;
+		$case['tombstones']         = array(
+			array(
+				'uuid'       => $uuid,
+				'deleted_at' => '2026-01-01T00:00:00Z',
+				'version'    => 0,
+			),
+		);
+		$cases['tombstone version'] = $case;
+
+		foreach ( $cases as $label => $payload ) {
+			$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' );
+			$request->set_body_params( array( 'payload' => $payload ) );
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 400, $response->get_status(), $label );
+			$this->assertSame( 'cortext_sync_invalid_snapshot', $response->get_data()['code'], $label );
+		}
+	}
+
+	public function test_upload_rejects_duplicate_entity_uuids_within_and_across_groups(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$valid = ( new Codec() )->export();
+		$uuid  = wp_generate_uuid4();
+
+		$field    = array(
+			'type' => 'field',
+			'uuid' => $uuid,
+		);
+		$document = array(
+			'type' => 'document',
+			'uuid' => $uuid,
+		);
+		$media    = array(
+			'type' => 'media',
+			'uuid' => strtoupper( $uuid ),
+		);
+
+		$duplicate_field                               = $valid;
+		$duplicate_field['entities']['fields']         = array( $field, $field );
+		$field_and_document                            = $valid;
+		$field_and_document['entities']['fields']      = array( $field );
+		$field_and_document['entities']['documents'][] = $document;
+		$document_and_media                            = $valid;
+		$document_and_media['entities']['documents'][] = $document;
+		$document_and_media['entities']['media'][]     = $media;
+
+		$cases = array(
+			'one group'          => array( $duplicate_field, 'entities.fields.1.uuid' ),
+			'field and document' => array( $field_and_document, 'entities.documents.0.uuid' ),
+			'document and media' => array( $document_and_media, 'entities.media.0.uuid' ),
+		);
+
+		foreach ( $cases as $label => $case ) {
+			list( $payload, $path ) = $case;
+			$request                = new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' );
+			$request->set_body_params( array( 'payload' => $payload ) );
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 400, $response->get_status(), $label );
+			$this->assertSame( 'cortext_sync_invalid_snapshot', $response->get_data()['code'], $label );
+			$this->assertSame( $path, $response->get_data()['data']['path'], $label );
+		}
+	}
+
+	public function test_upload_accepts_known_extensions_and_unknown_keys(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$payload                            = ( new Codec() )->export();
+		$document_uuid                      = wp_generate_uuid4();
+		$collection_uuid                    = wp_generate_uuid4();
+		$payload['entities']['documents'][] = array(
+			'type'                 => 'document',
+			'uuid'                 => $document_uuid,
+			'collection_uuids'     => array( $collection_uuid ),
+			'collection_orders'    => array( $collection_uuid => 3 ),
+			'conflict_for_uuid'    => wp_generate_uuid4(),
+			'conflict_source_rev'  => hash( 'sha256', 'source' ),
+			'crdt_merge_available' => true,
+			'future_entity_data'   => array( 'kept' => true ),
+		);
+		$payload['tombstones'][]            = array(
+			'uuid'       => wp_generate_uuid4(),
+			'deleted_at' => '2026-01-01T00:00:00Z',
+		);
+		$payload['resurrections']           = array(
+			array(
+				'uuid'        => wp_generate_uuid4(),
+				'restored_at' => '2026-01-02T00:00:00Z',
+				'version'     => 2,
+			),
+		);
+		$payload['future_payload_data']     = array( 'kept' => true );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' );
+		$request->set_body_params( array( 'payload' => $payload ) );
+
+		$this->assertSame( 201, rest_get_server()->dispatch( $request )->get_status() );
+	}
+
+	public function test_apply_revalidates_stored_snapshot_payload(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$payload                          = ( new Codec() )->export();
+		$payload['entities']['documents'] = 'not-a-list';
+		$stored                           = ( new SnapshotStore() )->create( $payload );
+
+		$request  = new WP_REST_Request(
+			'POST',
+			'/cortext/v1/sync/snapshots/' . $stored['snapshot_id'] . '/apply'
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'entities.documents', $response->get_data()['data']['path'] );
 	}
 
 	public function test_snapshot_store_reports_a_payload_it_could_not_store(): void {
@@ -1516,6 +2012,447 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$this->assertNotContains( $created[0], $surviving );
 	}
 
+	public function test_save_crdt_writes_merged_blob_by_uuid(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$doc_id           = $this->create_document( array( 'post_title' => 'Mergeable' ) );
+		$uuid             = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$blob             = (string) wp_json_encode(
+			array(
+				'document' => 'AQIDBA==',
+				'updateId' => 0,
+			)
+		);
+		$content          = '<!-- wp:paragraph {"metadata":{"name":"C:\\\\tmp"}} --><p>Merged</p><!-- /wp:paragraph -->';
+		$previous_blob    = (string) wp_json_encode(
+			array(
+				'document' => 'T0xE',
+				'updateId' => 0,
+			)
+		);
+		$previous_content = (string) get_post_field( 'post_content', $doc_id, 'raw' );
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+		\WorDBless\Posts::init()->posts[ $doc_id ]->post_modified = '2000-01-01 00:00:00';
+		clean_post_cache( $doc_id );
+		$updated_by_hook = false;
+		$on_post_updated = static function ( int $post_id ) use ( &$updated_by_hook, $doc_id ): void {
+			if ( $doc_id === $post_id ) {
+				$updated_by_hook = true;
+			}
+		};
+		add_action( 'post_updated', $on_post_updated, 10, 1 );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body( $uuid, $blob, $content, $previous_blob, $previous_content )
+		);
+		$response = rest_get_server()->dispatch( $request );
+		remove_action( 'post_updated', $on_post_updated, 10 );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $doc_id, $response->get_data()['post_id'] );
+		$this->assertTrue( $updated_by_hook );
+		$this->assertNotSame( '2000-01-01 00:00:00', get_post( $doc_id )->post_modified );
+		$this->assertSame( $blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( $content, (string) get_post_field( 'post_content', $doc_id ) );
+		$stored_entity = $this->find_entity( ( new Codec() )->export(), 'documents', $uuid );
+		$this->assertSame( $stored_entity['rev'], get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+		$this->assertSame( $stored_entity['rev'], $stored_entity['base_rev'] );
+		$this->assertSame(
+			array(
+				'room'   => 'postType/' . Document::POST_TYPE . ':' . $doc_id,
+				'update' => array(
+					'client_id' => SyncStorageSpy::$updates[0]['update']['client_id'],
+					'data'      => 'AQIDBA==',
+					'type'      => 'update',
+				),
+			),
+			SyncStorageSpy::$updates[0]
+		);
+
+		$missing = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$missing->set_body_params(
+			$this->crdt_request_body( wp_generate_uuid4(), $blob, $content, $blob, $content )
+		);
+		$this->assertSame( 404, rest_get_server()->dispatch( $missing )->get_status() );
+
+		$invalid_content = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$invalid_content->set_body_params(
+			array(
+				'uuid'                  => $uuid,
+				'doc'                   => $blob,
+				'content'               => array( 'not', 'content' ),
+				'expected_doc_hash'     => hash( 'sha256', $blob ),
+				'expected_content_hash' => hash( 'sha256', $content ),
+			)
+		);
+		$this->assertSame( 400, rest_get_server()->dispatch( $invalid_content )->get_status() );
+
+		$invalid_doc = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$invalid_doc->set_body_params(
+			array(
+				'uuid'                  => $uuid,
+				'doc'                   => '{"document":[],"updateId":0}',
+				'content'               => 'Corrupt',
+				'expected_doc_hash'     => hash( 'sha256', $blob ),
+				'expected_content_hash' => hash( 'sha256', $content ),
+			)
+		);
+		$this->assertSame( 400, rest_get_server()->dispatch( $invalid_doc )->get_status() );
+		$this->assertSame( $content, (string) get_post_field( 'post_content', $doc_id ) );
+	}
+
+	public function test_save_crdt_does_not_export_or_repair_unrelated_entities(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->';
+		$merged_content   = '<!-- wp:paragraph --><p>After</p><!-- /wp:paragraph -->';
+		$doc_id           = $this->create_document(
+			array(
+				'post_title'   => 'Focused revision',
+				'post_content' => $previous_content,
+			)
+		);
+		$unrelated_id     = $this->create_document( array( 'post_title' => 'Unrelated' ) );
+		$uuid             = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob    = (string) wp_json_encode( array( 'document' => 'QkVGT1JF' ) );
+		$merged_blob      = (string) wp_json_encode( array( 'document' => 'QUZURVI=' ) );
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+		delete_post_meta( $unrelated_id, Identity::META_KEY );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body( $uuid, $merged_blob, $merged_content, $previous_blob, $previous_content )
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '', get_post_meta( $unrelated_id, Identity::META_KEY, true ) );
+	}
+
+	public function test_save_crdt_rolls_back_content_rejected_by_wordpress(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->';
+		$doc_id           = $this->create_document(
+			array(
+				'post_title'   => 'Sanitized merge',
+				'post_content' => $previous_content,
+			)
+		);
+		$uuid             = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob    = (string) wp_json_encode( array( 'document' => 'QkVGT1JF' ) );
+		$merged_blob      = (string) wp_json_encode( array( 'document' => 'TUVSR0VE' ) );
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, 'previous-revision' );
+
+		$editor_id = $this->create_user( 'editor' );
+		get_userdata( $editor_id )->add_cap( 'manage_options' );
+		wp_set_current_user( $editor_id );
+		$unsafe_content = '<!-- wp:paragraph --><p>Merged<script>alert(1)</script></p><!-- /wp:paragraph -->';
+		$sanitize       = static fn( string $value ): string => wp_kses_post( $value );
+		add_filter( 'content_save_pre', $sanitize, 20 );
+		$request        = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body( $uuid, $merged_blob, $unsafe_content, $previous_blob, $previous_content )
+		);
+		$response = rest_get_server()->dispatch( $request );
+		remove_filter( 'content_save_pre', $sanitize, 20 );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_store_failed', $response->get_data()['code'] );
+		$this->assertSame( $previous_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $previous_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( 'previous-revision', get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+		$this->assertSame( array(), SyncStorageSpy::$updates );
+	}
+
+	public function test_save_crdt_rejects_non_portable_blocks_without_changes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->';
+		$doc_id           = $this->create_document(
+			array(
+				'post_title'   => 'Protected merge',
+				'post_content' => $previous_content,
+			)
+		);
+		$uuid             = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob    = (string) wp_json_encode(
+			array(
+				'document' => 'T0xE',
+				'updateId' => 1,
+			)
+		);
+		$new_blob         = (string) wp_json_encode(
+			array(
+				'document' => 'TkVX',
+				'updateId' => 2,
+			)
+		);
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+
+		$cases = array(
+			'data view'        => '<!-- wp:cortext/data-view {"collectionId":12} /-->',
+			'media'            => '<!-- wp:image {"id":34} /-->',
+			'pattern'          => '<!-- wp:pattern {"slug":"theme/example"} /-->',
+			'reusable block'   => '<!-- wp:block {"ref":56} /-->',
+			'unknown block'    => '<!-- wp:plugin/example /-->',
+			'nested data view' => '<!-- wp:group --><div class="wp-block-group"><!-- wp:cortext/data-view {"collectionId":12} /--></div><!-- /wp:group -->',
+			'group background' => '<!-- wp:group {"style":{"background":{"backgroundImage":{"url":"https://remote.example/image.jpg","id":78}}}} --><div class="wp-block-group"></div><!-- /wp:group -->',
+			'block binding'    => '<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"core/post-meta","args":{"key":"subtitle"}}}}} --><p>Bound</p><!-- /wp:paragraph -->',
+		);
+
+		foreach ( $cases as $label => $content ) {
+			$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+			$request->set_body_params(
+				$this->crdt_request_body( $uuid, $new_blob, $content, $previous_blob, $previous_content )
+			);
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 409, $response->get_status(), $label );
+			$this->assertSame( 'cortext_sync_crdt_not_portable', $response->get_data()['code'], $label );
+			$this->assertSame( $previous_content, (string) get_post_field( 'post_content', $doc_id ), $label );
+			$this->assertSame( $previous_blob, get_post_meta( $doc_id, '_crdt_document', true ), $label );
+		}
+		$this->assertSame( array(), SyncStorageSpy::$updates );
+	}
+
+	public function test_save_crdt_rejects_changes_after_capture(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$captured_content   = '<!-- wp:paragraph --><p>Captured</p><!-- /wp:paragraph -->';
+		$concurrent_content = '<!-- wp:paragraph --><p>Concurrent</p><!-- /wp:paragraph -->';
+		$doc_id             = $this->create_document(
+			array(
+				'post_title'   => 'Optimistic merge',
+				'post_content' => $captured_content,
+			)
+		);
+		$uuid               = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$captured_blob      = (string) wp_json_encode( array( 'document' => 'Q0FQVFVS' ) );
+		$concurrent_blob    = (string) wp_json_encode( array( 'document' => 'Q09OQ1VSUkVOVA==' ) );
+		$merged_blob        = (string) wp_json_encode( array( 'document' => 'TUVSR0VE' ) );
+		update_post_meta( $doc_id, '_crdt_document', $captured_blob );
+
+		wp_update_post(
+			array(
+				'ID'           => $doc_id,
+				'post_content' => wp_slash( $concurrent_content ),
+			)
+		);
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body( $uuid, $merged_blob, $captured_content, $captured_blob, $captured_content )
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_changed', $response->get_data()['code'] );
+		$this->assertSame( $concurrent_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $captured_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+
+		wp_update_post(
+			array(
+				'ID'           => $doc_id,
+				'post_content' => wp_slash( $captured_content ),
+			)
+		);
+		update_post_meta( $doc_id, '_crdt_document', $concurrent_blob );
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body( $uuid, $merged_blob, $captured_content, $captured_blob, $captured_content )
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_changed', $response->get_data()['code'] );
+		$this->assertSame( $captured_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $concurrent_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( array(), SyncStorageSpy::$updates );
+	}
+
+	public function test_save_crdt_rolls_back_hook_changes_that_break_the_pair(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content   = '<!-- wp:paragraph --><p>Captured</p><!-- /wp:paragraph -->';
+		$concurrent_content = '<!-- wp:paragraph --><p>captured</p><!-- /wp:paragraph -->';
+		$doc_id             = $this->create_document(
+			array(
+				'post_title'   => 'Racing merge',
+				'post_content' => $previous_content,
+			)
+		);
+		$uuid               = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob      = (string) wp_json_encode( array( 'document' => 'QkVGT1JF' ) );
+		$merged_blob        = (string) wp_json_encode( array( 'document' => 'QUZURVI=' ) );
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+
+		$changed = false;
+		add_action(
+			'updated_post_meta',
+			static function ( int $meta_id, int $object_id, string $meta_key ) use ( &$changed, $doc_id, $concurrent_content ): void {
+				if ( $changed || $object_id !== $doc_id || '_crdt_document' !== $meta_key ) {
+					return;
+				}
+				$changed = true;
+				wp_update_post(
+					array(
+						'ID'           => $doc_id,
+						'post_content' => wp_slash( $concurrent_content ),
+					)
+				);
+			},
+			20,
+			3
+		);
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body(
+				$uuid,
+				$merged_blob,
+				'<!-- wp:paragraph --><p>Merged</p><!-- /wp:paragraph -->',
+				$previous_blob,
+				$previous_content
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertTrue( $changed );
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_store_failed', $response->get_data()['code'] );
+		$this->assertSame( $previous_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $previous_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( array(), SyncStorageSpy::$updates );
+	}
+
+	public function test_save_crdt_verifies_the_content_and_meta_pair_before_publish(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->';
+		$merged_content   = '<!-- wp:paragraph --><p>Merged</p><!-- /wp:paragraph -->';
+		$doc_id           = $this->create_document(
+			array(
+				'post_title'   => 'Pair check',
+				'post_content' => $previous_content,
+			)
+		);
+		$uuid             = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob    = (string) wp_json_encode( array( 'document' => 'QkVGT1JF' ) );
+		$merged_blob      = (string) wp_json_encode( array( 'document' => 'TUVSR0VE' ) );
+		$concurrent_blob  = (string) wp_json_encode( array( 'document' => 'Q09OQ1VSUkVOVA==' ) );
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, 'previous-revision' );
+
+		$changed = false;
+		add_action(
+			'updated_post_meta',
+			static function ( int $meta_id, int $object_id, string $meta_key ) use ( &$changed, $doc_id, $concurrent_blob ): void {
+				if ( $changed || $object_id !== $doc_id || Codec::REV_META_KEY !== $meta_key ) {
+					return;
+				}
+				$changed = true;
+				update_post_meta( $doc_id, '_crdt_document', $concurrent_blob );
+			},
+			20,
+			3
+		);
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body( $uuid, $merged_blob, $merged_content, $previous_blob, $previous_content )
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertTrue( $changed );
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_store_failed', $response->get_data()['code'] );
+		$this->assertSame( $previous_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $previous_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( array(), SyncStorageSpy::$updates );
+	}
+
+	public function test_save_crdt_rolls_back_content_meta_and_revision_when_publish_fails(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->';
+		$doc_id           = $this->create_document(
+			array(
+				'post_title'   => 'Atomic merge',
+				'post_content' => $previous_content,
+			)
+		);
+		$uuid             = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob    = (string) wp_json_encode(
+			array(
+				'document' => 'T0xE',
+				'updateId' => 1,
+			)
+		);
+		$new_blob         = (string) wp_json_encode(
+			array(
+				'document' => 'TkVX',
+				'updateId' => 2,
+			)
+		);
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+		update_post_meta( $doc_id, Codec::REV_META_KEY, 'previous-revision' );
+		SyncStorageSpy::$fail_updates = true;
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body(
+				$uuid,
+				$new_blob,
+				'<!-- wp:paragraph --><p>After</p><!-- /wp:paragraph -->',
+				$previous_blob,
+				$previous_content
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_publish_failed', $response->get_data()['code'] );
+		$this->assertSame( $previous_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $previous_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+		$this->assertSame( 'previous-revision', get_post_meta( $doc_id, Codec::REV_META_KEY, true ) );
+	}
+
+	public function test_save_crdt_transaction_rolls_back_hook_writes_when_publish_fails(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$previous_content   = '<!-- wp:paragraph --><p>Before</p><!-- /wp:paragraph -->';
+		$concurrent_content = '<!-- wp:paragraph --><p>Concurrent</p><!-- /wp:paragraph -->';
+		$doc_id             = $this->create_document(
+			array(
+				'post_title'   => 'Rollback race',
+				'post_content' => $previous_content,
+			)
+		);
+		$uuid               = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+		$previous_blob      = (string) wp_json_encode( array( 'document' => 'QkVGT1JF' ) );
+		$merged_blob        = (string) wp_json_encode( array( 'document' => 'TUVSR0VE' ) );
+		$concurrent_blob    = (string) wp_json_encode( array( 'document' => 'Q09OQ1VSUkVOVA==' ) );
+		update_post_meta( $doc_id, '_crdt_document', $previous_blob );
+		SyncStorageSpy::$fail_updates  = true;
+		SyncStorageSpy::$before_update = static function () use ( $doc_id, $concurrent_content, $concurrent_blob ): void {
+			wp_update_post(
+				array(
+					'ID'           => $doc_id,
+					'post_content' => wp_slash( $concurrent_content ),
+				)
+			);
+			update_post_meta( $doc_id, '_crdt_document', $concurrent_blob );
+		};
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/crdt' );
+		$request->set_body_params(
+			$this->crdt_request_body(
+				$uuid,
+				$merged_blob,
+				'<!-- wp:paragraph --><p>Merged</p><!-- /wp:paragraph -->',
+				$previous_blob,
+				$previous_content
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_sync_crdt_publish_failed', $response->get_data()['code'] );
+		$this->assertSame( $previous_content, (string) get_post_field( 'post_content', $doc_id ) );
+		$this->assertSame( $previous_blob, get_post_meta( $doc_id, '_crdt_document', true ) );
+	}
+
 	public function test_import_does_not_seed_crdt_blob_into_new_document(): void {
 		$doc_id = $this->create_document( array( 'post_title' => 'Seedling' ) );
 		$uuid   = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
@@ -2030,6 +2967,76 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$again = $codec->import( $payload );
 		$this->assertTrue( $again['conflicts'][0]['reused'] );
 		$this->assertSame( array( $copy_id ), $this->posts_with_uuid( $this->conflict_copy_uuid( $uuid, $local_rev ) ) );
+	}
+
+	public function test_media_endpoints_copy_one_file_and_check_its_hash(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$attachment_id = $this->create_image_attachment( 'Pixel' );
+		$uuid          = (string) get_post_meta( $attachment_id, Identity::META_KEY, true );
+		if ( '' === $uuid ) {
+			$uuid = ( new Identity() )->ensure_post_uuid( $attachment_id ) ?? '';
+		}
+
+		$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/media/' . $uuid ) );
+		$this->assertSame( 200, $response->get_status() );
+		$media = $response->get_data()['media'];
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Checking the transferred bytes.
+		$this->assertSame( $media['sha256'], hash( 'sha256', (string) base64_decode( $media['data'], true ) ) );
+
+		// The other site doesn't have it yet.
+		update_post_meta( $attachment_id, Identity::META_KEY, wp_generate_uuid4() );
+		$tampered         = $media;
+		$tampered['data'] = base64_encode( 'not the file' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Fixture bytes.
+		$request          = new WP_REST_Request( 'POST', '/cortext/v1/sync/media' );
+		$request->set_body_params( array( 'media' => $tampered ) );
+		$rejected = rest_get_server()->dispatch( $request )->get_data()['result'];
+		$this->assertSame( 'cortext_sync_media_invalid_data', $rejected['errors'][0]['code'] ?? '' );
+		$this->assertSame( array(), $this->posts_with_uuid( $uuid ) );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/media' );
+		$request->set_body_params( array( 'media' => $media ) );
+		$applied = rest_get_server()->dispatch( $request )->get_data()['result'];
+		$this->assertSame( array(), $applied['errors'] );
+		$this->assertContains( $uuid, array_column( $applied['accepted'], 'uuid' ) );
+		$copy_id = $this->posts_with_uuid( $uuid )[0] ?? 0;
+		$this->assertSame( $media['sha256'], hash_file( 'sha256', (string) get_attached_file( $copy_id ) ) );
+	}
+
+	public function test_media_status_lists_only_files_this_site_needs(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$attachment_id = $this->create_image_attachment( 'Pixel' );
+		$held          = ( new Identity() )->ensure_post_uuid( $attachment_id ) ?? '';
+		$hash          = hash_file( 'sha256', (string) get_attached_file( $attachment_id ) );
+		$missing       = wp_generate_uuid4();
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/sync/media/status' );
+		$request->set_body_params(
+			array(
+				'media' => array(
+					array(
+						'uuid'   => $held,
+						'sha256' => $hash,
+					),
+					array(
+						'uuid'   => $missing,
+						'sha256' => $hash,
+					),
+				),
+			)
+		);
+		$this->assertSame( array( $missing ), rest_get_server()->dispatch( $request )->get_data()['needed'] );
+
+		$request->set_body_params(
+			array(
+				'media' => array(
+					array(
+						'uuid'   => $held,
+						'sha256' => str_repeat( '0', 64 ),
+					),
+				),
+			)
+		);
+		$this->assertSame( array( $held ), rest_get_server()->dispatch( $request )->get_data()['needed'] );
 	}
 
 	public function test_media_details_update_without_bytes_when_the_file_matches(): void {
@@ -2845,6 +3852,44 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 	}
 
 	/**
+	 * Builds one revision acknowledgement fixture.
+	 *
+	 * @param string $uuid Sync entity UUID.
+	 * @param string $type Wire entity type.
+	 * @param string $base Expected current merge base.
+	 * @param string $rev  Revision accepted by the peer.
+	 * @return array<string,string>
+	 */
+	private function revision_ack_entry( string $uuid, string $type, string $base, string $rev ): array {
+		return array(
+			'uuid'              => $uuid,
+			'type'              => $type,
+			'expected_base_rev' => $base,
+			'accepted_rev'      => $rev,
+		);
+	}
+
+	/**
+	 * Builds a CRDT save request with optimistic-lock preconditions.
+	 *
+	 * @param string $uuid             Document UUID.
+	 * @param string $doc              New CRDT blob.
+	 * @param string $content          New materialized content.
+	 * @param string $expected_doc     Captured site-local CRDT blob.
+	 * @param string $expected_content Captured post content.
+	 * @return array<string,mixed>
+	 */
+	private function crdt_request_body( string $uuid, string $doc, string $content, string $expected_doc, string $expected_content ): array {
+		return array(
+			'uuid'                  => $uuid,
+			'doc'                   => $doc,
+			'content'               => $content,
+			'expected_doc_hash'     => hash( 'sha256', $expected_doc ),
+			'expected_content_hash' => hash( 'sha256', $expected_content ),
+		);
+	}
+
+	/**
 	 * Hashes an entity like the production codec.
 	 *
 	 * @param array<string,mixed> $entity Entity payload.
@@ -2870,4 +3915,7 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		return $value;
 	}
 
+	private function uuid_pattern(): string {
+		return '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
+	}
 }
