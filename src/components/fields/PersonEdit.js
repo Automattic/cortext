@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import './PersonEdit.scss';
 
 import useDebouncedValue from '../../hooks/useDebouncedValue';
+import useLocalPicks from '../../hooks/useLocalPicks';
 import { isComposingEvent } from '../../utils/keyboard';
 import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 import { PEOPLE_PER_PAGE, searchPeople } from '../mention/peopleDirectory';
@@ -37,25 +38,22 @@ export default function PersonEdit( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
-	const [ current, setCurrent ] = useState( () => peopleFromValue( value ) );
+	const {
+		current,
+		currentRef,
+		save: savePicks,
+	} = useLocalPicks( value, peopleFromValue );
 	const valueId = useValueDescriptionId();
 	const [ search, setSearch ] = useState( '' );
 	// `null` until the first search answers. `resultsFor` is the term the
 	// results answer, so "Add" only shows once that very term found nobody.
 	const [ results, setResults ] = useState( null );
 	const [ resultsFor, setResultsFor ] = useState( null );
-	const currentRef = useRef( current );
 	const searchRef = useRef( null );
 	const debouncedSearch = useDebouncedValue( search, SEARCH_DEBOUNCE_MS );
 	// People already on the row are left out of the results, so ask for
 	// enough to still fill the list.
 	const perPage = Math.min( MAX_PER_PAGE, PEOPLE_PER_PAGE + current.length );
-
-	useEffect( () => {
-		const next = peopleFromValue( value );
-		currentRef.current = next;
-		setCurrent( next );
-	}, [ value ] );
 
 	useEffect( () => {
 		if ( ! isOpen ) {
@@ -74,20 +72,19 @@ export default function PersonEdit( {
 		};
 	}, [ isOpen, debouncedSearch, rowId, perPage ] );
 
-	const save = ( next ) => {
-		currentRef.current = next;
-		setCurrent( next );
-		onSave( {
-			users: next
-				.filter( ( person ) => ! person.guest )
-				.map( ( person ) => person.id ),
-			guests: next
-				.filter( ( person ) => person.guest )
-				.map( ( { name, email } ) =>
-					email ? { name, email } : { name }
-				),
-		} );
-	};
+	const save = ( next ) =>
+		savePicks( next, () =>
+			onSave( {
+				users: next
+					.filter( ( person ) => ! person.guest )
+					.map( ( person ) => person.id ),
+				guests: next
+					.filter( ( person ) => person.guest )
+					.map( ( { name, email } ) =>
+						email ? { name, email } : { name }
+					),
+			} )
+		);
 
 	const close = () => {
 		setIsOpen( false );

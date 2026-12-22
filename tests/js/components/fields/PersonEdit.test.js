@@ -135,6 +135,21 @@ describe( 'PersonEdit', () => {
 		} );
 	} );
 
+	it.each( [
+		[ 'resolves to false', () => Promise.resolve( false ) ],
+		[ 'rejects', () => Promise.reject( new Error( 'offline' ) ) ],
+	] )( 'shows who is stored again when a save %s', async ( _, onSave ) => {
+		await renderEdit( { value: [ ana ], onSave } );
+		await click( 'Bo' );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Remove Bo' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Remove Ana' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'removes a person', async () => {
 		const onSave = await renderEdit( { value: [ ana, bo ] } );
 		await click( 'Remove Ana' );
