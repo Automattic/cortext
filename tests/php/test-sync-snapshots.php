@@ -197,6 +197,7 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$requests = array(
 			new WP_REST_Request( 'GET', '/cortext/v1/sync/manifest' ),
 			new WP_REST_Request( 'GET', '/cortext/v1/sync/changes' ),
+			new WP_REST_Request( 'GET', '/cortext/v1/sync/documents/' . wp_generate_uuid4() ),
 			$status_request,
 			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots' ),
 			new WP_REST_Request( 'POST', '/cortext/v1/sync/snapshots/capture' ),
@@ -2022,6 +2023,21 @@ final class Test_Sync_Snapshots extends BaseTestCase {
 		$surviving = array_values( array_filter( $created, static fn( string $id ): bool => null !== $store->get( $id ) ) );
 		$this->assertSame( array_slice( $created, 2 ), $surviving );
 		$this->assertNotContains( $created[0], $surviving );
+	}
+
+	public function test_document_state_resolves_a_uuid_to_this_site(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$doc_id = $this->create_document( array( 'post_title' => 'Live' ) );
+		update_post_meta( $doc_id, '_crdt_document', '{"document":"AQ==","updateId":0}' );
+		$uuid = (string) get_post_meta( $doc_id, Identity::META_KEY, true );
+
+		$found = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/documents/' . $uuid ) );
+		$this->assertSame( 200, $found->get_status() );
+		$this->assertSame( $doc_id, $found->get_data()['post_id'] );
+		$this->assertSame( '{"document":"AQ==","updateId":0}', $found->get_data()['crdt'] );
+
+		$missing = rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/cortext/v1/sync/documents/' . wp_generate_uuid4() ) );
+		$this->assertSame( 404, $missing->get_status() );
 	}
 
 	public function test_change_marker_moves_only_for_synced_changes(): void {

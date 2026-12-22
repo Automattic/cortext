@@ -42,6 +42,7 @@ import './Canvas.scss';
 import { getEditorSettings } from './initEditor';
 import { useEditorsLocked } from './ActiveEditorContext';
 import useAutosave from '../hooks/useAutosave';
+import useLiveDocument from '../hooks/useLiveDocument';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import useInspectorExpected from '../hooks/useInspectorExpected';
 import useMediaQuery from '../hooks/useMediaQuery';
@@ -560,6 +561,7 @@ export function CanvasEditor( {
 	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
 		recentTarget: autosaveRecentTarget,
 	} );
+	useLiveDocument( isLifecycleReadOnly || isTemplate ? null : post.id );
 	const postLock = usePostLock( {
 		postId: post.id,
 		postType: post.type ?? postType,

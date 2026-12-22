@@ -184,6 +184,22 @@ A sync captures both sites first, then applies each one to the other:
 - Properties and collections that changed on both sides are left as they are on
   each site and reported, since a copy of a schema would break its rows.
 
+While a document is open in the app and the site has Gutenberg's
+collaboration turned on, edits also travel live: the app joins the document's
+collaboration room on both sites and passes updates across, so the site's
+editors see what you type within a few seconds and the other way round. The
+site lists the app as a collaborator named "Cortext desktop".
+
+- Only content travels live: blocks, title and excerpt. Author, dates, status,
+  collections and properties keep going through the regular sync, because they
+  hold IDs that differ between the two sites.
+- Live editing stops for a document as soon as an edit would carry anything
+  else, add a block with a site-specific ID (an image, a data view) or depend
+  on history one site lacks. The regular sync then takes over, so the document
+  never ends up half edited.
+- Documents edited before this version have older history with site-specific
+  fields in it, so they stay on the regular sync.
+
 `CORTEXT_DESKTOP_RTC=0` builds the snapshot without the bundled Gutenberg
 plugin and its real-time collaboration engine.
 

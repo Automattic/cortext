@@ -3,13 +3,8 @@ import { dispatch } from '@wordpress/data';
 import { useCallback, useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
+import { desktopBridge } from '../desktopBridge';
 import { describeSyncOutcome, tallySyncResult } from './syncOutcome';
-
-// Bridge exposed by the desktop preload script. Absent on the web, where the
-// sync screens never render.
-export function desktopBridge() {
-	return typeof window !== 'undefined' ? window.cortextDesktop : undefined;
-}
 
 // Cached records predate what a sync just wrote, so they load again.
 function refreshAfterSync( result ) {

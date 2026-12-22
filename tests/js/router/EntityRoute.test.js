@@ -109,6 +109,7 @@ jest.mock( '../../../src/components/CortextSnackbars', () => () => null );
 jest.mock( '../../../src/components/ExperimentsPane', () => () => null );
 jest.mock( '../../../src/components/UsageStatsPane', () => () => null );
 jest.mock( '../../../src/components/ImportPane', () => () => null );
+jest.mock( '../../../src/components/SyncPane', () => () => null );
 const mockLifecycleView = jest.fn( () => null );
 jest.mock(
 	'../../../src/components/lifecycle/LifecycleView',

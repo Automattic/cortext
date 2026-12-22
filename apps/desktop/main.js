@@ -69,10 +69,14 @@ const {
 const { buildAppMenu } = require( './lib/menu' );
 const settings = require( './lib/settings' );
 const {
+	isPortableBlocks,
+	liveDocumentPair,
 	readChangeMarkers,
+	requestJson,
 	runManualSync,
 	verifyRemote,
 } = require( './lib/sync-runner' );
+const { createLiveRelay } = require( './lib/live-relay' );
 const {
 	authorizationRequest,
 	discoverAuthorizationEndpoint,
@@ -253,6 +257,52 @@ const autoSync = createAutoSync( {
 	},
 } );
 
+// Live editing: one relay per document open in this window's editors.
+const liveDocuments = new Map();
+
+function stopLiveEditing( postId ) {
+	const entry = liveDocuments.get( postId );
+	liveDocuments.delete( postId );
+	entry?.relay?.stop();
+}
+
+async function startLiveEditing( postId ) {
+	const sites = syncSites();
+	if ( ! sites || ! mainWindow || mainWindow.isDestroyed() ) {
+		return;
+	}
+	const entry = { relay: null };
+	liveDocuments.set( postId, entry );
+	const siteOrigins = [ sites.localUrl, sites.remoteUrl ];
+	let pair = await liveDocumentPair( sites, postId, siteOrigins );
+	if ( ! pair?.shared ) {
+		// A sync brings the document to the other site and gives both one
+		// editing history for it.
+		await runAndReportSync( mainWindow.webContents ).catch( () => {} );
+		pair = await liveDocumentPair( sites, postId, siteOrigins );
+	}
+	if ( ! pair?.shared || liveDocuments.get( postId ) !== entry ) {
+		return;
+	}
+	entry.relay = createLiveRelay( {
+		local: pair.local,
+		remote: pair.remote,
+		localPostId: pair.localPostId,
+		remotePostId: pair.remotePostId,
+		request: requestJson,
+		isPortable: ( blocks ) => isPortableBlocks( blocks, siteOrigins ),
+		localName: new URL( sites.remoteUrl ).host,
+		remoteName: 'Cortext desktop',
+		onStop: ( reason ) => {
+			console.info( '[cortext-desktop] live editing stopped:', reason );
+			if ( liveDocuments.get( postId ) === entry ) {
+				liveDocuments.delete( postId );
+			}
+		},
+	} );
+	entry.relay.start();
+}
+
 let connecting = null;
 
 // Opens the remote site's own approval screen in a separate window. Approving
@@ -364,6 +414,9 @@ ipcMain.handle(
 ipcMain.handle(
 	'cortext-sync:clear-pairing',
 	trustedSyncHandler( () => {
+		for ( const postId of [ ...liveDocuments.keys() ] ) {
+			stopLiveEditing( postId );
+		}
 		getCredentials().clear();
 		return getCredentials().publicView();
 	} )
@@ -395,6 +448,29 @@ ipcMain.handle(
 		await verifyRemote( { remoteUrl, remoteCredentials } );
 		return getCredentials().save( { remoteUrl, ...remoteCredentials } );
 	} )
+);
+
+ipcMain.handle(
+	'cortext-live:open',
+	trustedSyncHandler( ( event, postId ) => {
+		const id = Number( postId );
+		if ( Number.isInteger( id ) && id > 0 && ! liveDocuments.has( id ) ) {
+			startLiveEditing( id ).catch( ( error ) => {
+				liveDocuments.delete( id );
+				console.error(
+					'[cortext-desktop] live editing failed:',
+					error
+				);
+			} );
+		}
+	} )
+);
+
+ipcMain.handle(
+	'cortext-live:close',
+	trustedSyncHandler( ( event, postId ) =>
+		stopLiveEditing( Number( postId ) )
+	)
 );
 
 ipcMain.handle(

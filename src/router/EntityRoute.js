@@ -37,7 +37,7 @@ import ExperimentsPane from '../components/ExperimentsPane';
 import UsageStatsPane from '../components/UsageStatsPane';
 import ImportPane from '../components/ImportPane';
 import SyncPane from '../components/SyncPane';
-import { desktopBridge } from '../components/useDesktopSync';
+import { desktopBridge } from '../desktopBridge';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
 import TemplatesPane from '../components/TemplatesPane';
 import TraitsPane from '../components/TraitsPane';

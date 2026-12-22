@@ -4,6 +4,7 @@ import { createRoot } from '@wordpress/element';
 import './index.scss';
 import './components/registerBlocks';
 import './components/dataViewsFieldTerms';
+import './documents/contentOnlyCollaboration';
 
 import { router, RouterProvider } from './router';
 import { parseRawNonceError } from './utils/parseRawNonceError';

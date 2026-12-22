@@ -18,7 +18,7 @@ import {
 	SETTINGS_SYNC_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
-import { desktopBridge } from './useDesktopSync';
+import { desktopBridge } from '../desktopBridge';
 import {
 	canChangeUsageStats,
 	canManageCortextSettings,

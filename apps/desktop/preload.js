@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld( 'cortextDesktop', {
 	saveManualPairing: ( pairing ) =>
 		ipcRenderer.invoke( 'cortext-sync:save-manual-pairing', pairing ),
 	getStatus: () => ipcRenderer.invoke( 'cortext-sync:get-status' ),
+	openLiveDocument: ( postId ) =>
+		ipcRenderer.invoke( 'cortext-live:open', postId ),
+	closeLiveDocument: ( postId ) =>
+		ipcRenderer.invoke( 'cortext-live:close', postId ),
 	setAutoSync: ( enabled ) =>
 		ipcRenderer.invoke( 'cortext-sync:set-auto-sync', enabled ),
 	onSyncOutcome: ( callback ) => {

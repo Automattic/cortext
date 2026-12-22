@@ -4,10 +4,8 @@ import { __, sprintf } from '@wordpress/i18n';
 import { cloud } from '@wordpress/icons';
 
 import { SETTINGS_SYNC_URI } from '../router/useResolveEntity';
-import useDesktopSync, {
-	describeLastSync,
-	desktopBridge,
-} from './useDesktopSync';
+import { desktopBridge } from '../desktopBridge';
+import useDesktopSync, { describeLastSync } from './useDesktopSync';
 
 import './SyncPanel.scss';
 

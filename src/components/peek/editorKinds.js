@@ -5,6 +5,7 @@ import { store as editorStore } from '@wordpress/editor';
 import { useCallback, useEffect, useRef } from '@wordpress/element';
 
 import useAutosave from '../../hooks/useAutosave';
+import useLiveDocument from '../../hooks/useLiveDocument';
 import {
 	PendingSavesScope,
 	useScopedPendingSaves,
@@ -83,8 +84,11 @@ function PeekSaveBridge( {
 }
 
 // A row also becomes a recent document of its collection, and a save may add
-// or drop links to other documents.
+// or drop links to other documents. While its pane is active, the desktop app
+// edits it live with the paired site.
 function DocumentSaveBridge( { collectionId, rowId, ...props } ) {
+	const { isActive = true, postId } = props;
+	useLiveDocument( isActive ? postId : null );
 	return (
 		<PeekSaveBridge
 			{ ...props }

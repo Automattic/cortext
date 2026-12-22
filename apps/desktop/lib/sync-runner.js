@@ -1343,6 +1343,61 @@ async function readChangeMarkers( options = {} ) {
 	return { local: localMarker, remote: remoteMarker };
 }
 
+// Finds a document on both sites for live editing, and whether both sites
+// hold one shared editing history for it. Live updates only make sense on a
+// shared history; otherwise the regular sync seeds it first.
+async function liveDocumentPair( options, localPostId, siteOrigins = [] ) {
+	const { local, remote } = syncTargets( options );
+	const record = await requestJson(
+		local.baseUrl,
+		`/wp/v2/crtxt_documents/${ encodeURIComponent(
+			localPostId
+		) }?context=edit&_fields=meta`,
+		{ headers: local.headers, timeoutMs: local.timeoutMs }
+	);
+	const uuid = record?.meta?.cortext_uuid;
+	if ( ! uuid ) {
+		return null;
+	}
+	const state = ( target ) =>
+		requestJson( target.baseUrl, `/cortext/v1/sync/documents/${ uuid }`, {
+			credentials: target.credentials,
+			headers: target.headers,
+			timeoutMs: target.timeoutMs,
+		} ).catch( () => null );
+	const [ localState, remoteState ] = await Promise.all( [
+		state( local ),
+		state( remote ),
+	] );
+	if ( ! localState || ! remoteState ) {
+		return null;
+	}
+	const localCrdt = inspectCrdtBlob( localState.crdt, siteOrigins );
+	const remoteCrdt = inspectCrdtBlob( remoteState.crdt, siteOrigins );
+	return {
+		local,
+		remote,
+		localPostId: localState.post_id,
+		remotePostId: remoteState.post_id,
+		shared: Boolean(
+			localCrdt &&
+				remoteCrdt &&
+				isDeepStrictEqual(
+					localCrdt.containerId,
+					remoteCrdt.containerId
+				)
+		),
+	};
+}
+
+// Whether blocks JSON holds no site-local IDs, so it can travel between sites.
+function isPortableBlocks( blocks, siteOrigins = [] ) {
+	return siteNeutralBlockTree(
+		blocks,
+		normalizedSiteLocations( siteOrigins )
+	);
+}
+
 // Checks that the remote site answers as Cortext and accepts these
 // credentials for syncing, with a message people can act on when it doesn't.
 async function verifyRemote( options = {} ) {
@@ -1627,6 +1682,9 @@ module.exports = {
 	runManualSync,
 	readChangeMarkers,
 	verifyRemote,
+	liveDocumentPair,
+	isPortableBlocks,
+	requestJson,
 	acknowledgeRevisions,
 	planCrdtMerges,
 	planCrdtSeeds,

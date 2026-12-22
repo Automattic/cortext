@@ -93,6 +93,16 @@ final class SyncController {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/sync/documents/(?P<uuid>[a-f0-9-]{36})',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'get_document_state' ),
+				'permission_callback' => array( $this, 'can_sync' ),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/sync/changes',
 			array(
 				'methods'             => 'GET',
@@ -314,6 +324,31 @@ final class SyncController {
 		 * @param bool $available Whether an active collaboration backend is available.
 		 */
 		return (bool) apply_filters( 'cortext_sync_crdt_available', $available );
+	}
+
+	/**
+	 * Returns a document's local ID and collaboration state by UUID. Live
+	 * editing between sites needs the local ID to find the document's
+	 * collaboration room, and both states to check they share one history.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 */
+	public function get_document_state( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$post_id = $this->post_id_for_sync_entity( Identity::sanitize_uuid( (string) $request->get_param( 'uuid' ) ), 'document' );
+		if ( $post_id < 1 || ! current_user_can( 'edit_post', $post_id ) ) {
+			return new WP_Error(
+				'cortext_sync_crdt_not_found',
+				__( 'No local document matches that UUID.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+		return new WP_REST_Response(
+			array(
+				'post_id' => $post_id,
+				'crdt'    => (string) get_post_meta( $post_id, '_crdt_document', true ),
+			),
+			200
+		);
 	}
 
 	/**
