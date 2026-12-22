@@ -155,6 +155,25 @@
 		.cortext-breadcrumbs__separator {
 			display: none;
 		}
+
+		// A version's date and buttons take the room of the name and the
+		// history buttons, and the date shortens before the rest.
+		&:has(.cortext-revisions-header) {
+
+			.cortext-breadcrumbs,
+			.cortext-topbar__history-nav {
+				display: none;
+			}
+
+			.cortext-topbar__actions {
+				flex-shrink: 1;
+			}
+
+			.cortext-topbar__actions,
+			.cortext-topbar__actions > * {
+				min-width: 0;
+			}
+		}
 	}
 
 	.cortext-document-actions {

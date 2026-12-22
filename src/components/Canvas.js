@@ -206,7 +206,18 @@ function DocumentActions( {
 	useCloseWatcher( isActive && isNarrow && !! activeArea, () =>
 		disableComplementaryArea( inspectorScope )
 	);
-	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	const { exitRevisions, isRevisionsMode } = useRevisionControls( {
+		postId,
+		postType,
+	} );
+	// A version opens from the list, so that's where closing it goes back to.
+	useCloseWatcher(
+		isActive && isNarrow && isRevisionsMode && ! activeArea,
+		() => {
+			exitRevisions();
+			enableComplementaryArea( inspectorScope, REVISION_HISTORY_PANEL );
+		}
+	);
 	// Templates have no history.
 	const isHistoryLeftOpen =
 		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
