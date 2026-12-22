@@ -8,6 +8,37 @@ import {
 import { updateSummary } from './notionUpdateSummary';
 
 /**
+ * Whether a running import shows how far its content is. Once that has
+ * started, importing a row's own pages or collection shows the same, so
+ * the line doesn't swap measures back and forth; linking documents still
+ * says so.
+ *
+ * @param {Object} job Progress kept for the item.
+ * @return {boolean} Whether to show the content's progress.
+ */
+export function showsContent( job ) {
+	return (
+		job.phase === 'content' ||
+		( Boolean( job.contentStarted ) && job.phase !== 'relations' )
+	);
+}
+
+/**
+ * Whether a running import can say how far along it is out of its total:
+ * an export's, while its documents are imported, before its content.
+ *
+ * @param {Object} job Progress kept for the item.
+ * @return {boolean} Whether to show the import against its total.
+ */
+export function countsAgainstTotal( job ) {
+	return (
+		Boolean( job.total ) &&
+		! job.contentStarted &&
+		( job.phase === 'pages' || job.phase === 'rows' )
+	);
+}
+
+/**
  * Seconds left before Notion takes requests again, counting down from the
  * wait the last tick reported, or null when there's no wait.
  *
@@ -88,7 +119,7 @@ export function ImportJobLine( { job } ) {
 					  );
 			} else if ( job.phase === 'relations' ) {
 				line = __( 'Linking documents…', 'cortext' );
-			} else if ( job.phase === 'content' ) {
+			} else if ( showsContent( job ) ) {
 				line = sprintf(
 					/* translators: 1: documents whose content is in, 2: documents whose content is being brought in */
 					_n(
@@ -100,12 +131,24 @@ export function ImportJobLine( { job } ) {
 					job.contentDone ?? 0,
 					job.contentTotal ?? 0
 				);
-			} else if ( processed ) {
+			} else if ( countsAgainstTotal( job ) ) {
 				line = sprintf(
-					/* translators: %d: documents processed */
+					/* translators: 1: documents imported so far, 2: documents the import brings in */
 					_n(
-						'Importing %d document…',
-						'Importing %d documents…',
+						'Importing %1$d of %2$d document…',
+						'Importing %1$d of %2$d documents…',
+						job.total,
+						'cortext'
+					),
+					processed,
+					job.total
+				);
+			} else if ( processed && ! job.total ) {
+				line = sprintf(
+					/* translators: %d: documents imported so far */
+					_n(
+						'Imported %d document so far…',
+						'Imported %d documents so far…',
 						processed,
 						'cortext'
 					),

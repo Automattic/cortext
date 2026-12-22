@@ -866,6 +866,15 @@ final class NotionController {
 			);
 		}
 
+		// An export knows from the start how many documents it brings in;
+		// Notion's API doesn't.
+		$total = 0;
+		if ( $notion instanceof ExportSource ) {
+			$total = 'page' === $kind
+				? $notion->documents_in( (string) ( $page['id'] ?? $page_id ) )
+				: array_sum( array_map( static fn( array $collection ): int => $notion->documents_in( $collection['data_source_id'] ), $collections ) );
+		}
+
 		$job_id = wp_generate_uuid4();
 		if ( 'page' === $kind ) {
 			$importer->begin_run( (int) $document_id, $job_id );
@@ -887,12 +896,17 @@ final class NotionController {
 				// for a page.
 				'collections'   => $collections,
 				'cursor'        => null,
-				// A page job counts its root page from the start.
-				'processed'     => 'page' === $kind ? 1 : 0,
+				// The root page, or each collection picked, counts from the
+				// start.
+				'processed'     => 'page' === $kind ? 1 : count( $collections ),
+				// Documents the import brings in, when known up front.
+				'total'         => $total,
 				// Rows Notion returned for the data source in progress, which
 				// tells when its query limit was reached.
 				'queried'       => 0,
-				'created'       => 0,
+				// Collections picked that this start made, as a new one
+				// nested in a page counts.
+				'created'       => count( array_filter( $collections, static fn( array $collection ): bool => ! $collection['updating'] ) ),
 				'updated'       => $renamed ? 1 : 0,
 				// Pages and collections counted as updated, so each counts
 				// once.
@@ -1823,9 +1837,12 @@ final class NotionController {
 						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ), $collection_id );
 						continue;
 					}
-					if ( $existing > 0 && $importer->move_under( $collection_id, $parent_id ) ) {
+					if ( $existing <= 0 ) {
+						++$job['created'];
+					} elseif ( $importer->move_under( $collection_id, $parent_id ) ) {
 						self::count_update( $job, $collection_id );
 					}
+					++$job['processed'];
 					// This run writes its rows; a newer import of the
 					// collection takes them over.
 					$importer->begin_run( $collection_id, $run_id );
@@ -3039,6 +3056,7 @@ final class NotionController {
 				'document_slug' => (string) $job['document_slug'],
 				'updating'      => (bool) $job['updating'],
 				'processed'     => (int) $job['processed'],
+				'total'         => (int) $job['total'],
 				'created'       => (int) $job['created'],
 				'updated'       => (int) $job['updated'],
 				'trashed'       => (int) $job['trashed'],
@@ -3200,7 +3218,10 @@ final class NotionController {
 			return null;
 		}
 		// A job started by an earlier version lacks the newer keys.
-		return $value + array( 'collections' => array() );
+		return $value + array(
+			'collections' => array(),
+			'total'       => 0,
+		);
 	}
 
 	/**

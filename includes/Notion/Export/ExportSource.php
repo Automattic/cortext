@@ -60,6 +60,17 @@ final class ExportSource implements Source {
 	}
 
 	/**
+	 * The documents importing a page or data source brings in, known
+	 * before the import starts because the whole export is here.
+	 *
+	 * @param string $id Page or data source id.
+	 */
+	public function documents_in( string $id ): int {
+		$database_id = $this->files->database_of_source( $id );
+		return $this->files->documents_in( '' === $database_id ? $id : $database_id );
+	}
+
+	/**
 	 * A page, or a row with its properties. A row without a page of its own
 	 * is found in its database.
 	 *

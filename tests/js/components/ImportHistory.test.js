@@ -428,6 +428,116 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
+	it( "shows how many of an export's documents are in", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'rows',
+						processed: 4,
+						total: 12,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Importing 4 of 12 documents…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
+			'aria-valuenow',
+			'33'
+		);
+	} );
+
+	it( "leaves an export's total out once its documents are in", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'views',
+						processed: 12,
+						total: 12,
+					},
+				] }
+			/>
+		);
+
+		expect( await screen.findByText( 'Importing…' ) ).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).not.toHaveAttribute(
+			'aria-valuenow'
+		);
+	} );
+
+	it( "keeps the content's progress while a row's own pages are imported", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'pages',
+						contentStarted: true,
+						processed: 35,
+						total: 35,
+						contentDone: 6,
+						contentTotal: 24,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Bringing in content: 6 of 24 documents…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
+			'aria-valuenow',
+			'25'
+		);
+	} );
+
+	it( 'counts what is in so far when the total is not known', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'pages',
+						processed: 4,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Imported 4 documents so far…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).not.toHaveAttribute(
+			'aria-valuenow'
+		);
+	} );
+
 	it( 'shows an import finished here once, open, with its notes', async () => {
 		apiFetch.mockResolvedValue( {
 			imports: [
