@@ -652,54 +652,31 @@ final class ArchiveCascade {
 	}
 
 	/**
-	 * Checks edit permission for every document an Archive request would move.
+	 * Checks permission to archive a document. Like Trash, it's checked on the
+	 * document itself: what goes along with it (its subdocuments, and the rows
+	 * that live only in this collection and aren't in the tree) follows it,
+	 * whoever added them.
 	 *
 	 * @param int $root_id Root document ID.
 	 */
 	public function current_user_can_archive( int $root_id ): bool {
-		$ids = array_merge(
-			array( $root_id ),
-			$this->cascade->candidates_for_cascade(
-				$root_id,
-				array( DocumentCascade::class, 'has_other_live_membership' )
-			)
-		);
-		foreach ( array_unique( $ids ) as $post_id ) {
-			if ( ! current_user_can( 'edit_post', $post_id ) ) {
-				return false;
-			}
-		}
-
-		return true;
+		return current_user_can( 'edit_post', $root_id );
 	}
 
 	/**
-	 * Checks edit and publication permission for every document restored by an
-	 * Unarchive request.
+	 * Checks permission to unarchive a document, on the document itself.
+	 * Only what went with it comes back, with the status it had.
 	 *
 	 * @param int $root_id Root document ID.
 	 */
 	public function current_user_can_unarchive( int $root_id ): bool {
 		$post_type = get_post_type_object( Document::POST_TYPE );
-		if ( null === $post_type ) {
+		if ( null === $post_type || ! current_user_can( 'edit_post', $root_id ) ) {
 			return false;
 		}
 
-		$ids = array_merge( array( $root_id ), $this->restore_candidates_for_root( $root_id ) );
-		foreach ( array_unique( $ids ) as $post_id ) {
-			if ( ! current_user_can( 'edit_post', $post_id ) ) {
-				return false;
-			}
-
-			if (
-				in_array( $this->restore_status_for( $post_id ), array( 'private', 'publish', 'future' ), true )
-				&& ! current_user_can( $post_type->cap->publish_posts )
-			) {
-				return false;
-			}
-		}
-
-		return true;
+		return ! in_array( $this->restore_status_for( $root_id ), array( 'private', 'publish', 'future' ), true )
+			|| current_user_can( $post_type->cap->publish_posts );
 	}
 
 	/**

@@ -719,36 +719,6 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_id ) );
 	}
 
-	public function test_core_rest_archive_checks_every_page_in_the_cascade(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
-		$parent_id = $this->create_page(
-			array(
-				'post_author' => $author_id,
-				'post_status' => 'draft',
-			)
-		);
-		$child_id  = $this->create_page(
-			array(
-				'post_author' => $other_id,
-				'post_parent' => $parent_id,
-				'post_status' => 'draft',
-			)
-		);
-		wp_set_current_user( $author_id );
-		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $parent_id );
-		$request->set_param( 'status', Documents::STATUS_ARCHIVED );
-
-		$response = rest_do_request( $request );
-
-		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( 'cortext_document_archive_forbidden', $response->get_data()['code'] );
-		$this->assertSame( 'draft', get_post_status( $parent_id ) );
-		$this->assertSame( 'draft', get_post_status( $child_id ) );
-		$this->assertSame( '', (string) get_post_meta( $parent_id, ArchiveCascade::STATUS_META, true ) );
-		$this->assertSame( '', (string) get_post_meta( $child_id, ArchiveCascade::PARENT_MARKER_META, true ) );
-	}
-
 	public function test_core_rest_rejects_archiving_a_trashed_document(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
@@ -798,81 +768,94 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
-	public function test_archive_checks_every_page_in_the_cascade(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
+	public function test_an_author_archives_their_collection_with_rows_someone_else_added(): void {
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$collection_id = $this->create_full_page_collection( 'reading-list' );
+		wp_set_current_user( $other_id );
+		$elsewhere_id = $this->create_full_page_collection( 'elsewhere' );
+
+		// Rows someone else added: only here, also in another collection, in
+		// the tree, both, and a subdocument under the first one.
+		$only_here = $this->create_row( $collection_id );
+		$shared    = $this->create_row( $collection_id );
+		wp_set_object_terms( $shared, array( TraitTaxonomy::term_id_for_trait( $elsewhere_id ) ), TraitTaxonomy::TAXONOMY, true );
+		$in_tree = $this->create_row( $collection_id );
+		DocumentPlacement::place_in_tree( $in_tree );
+		$both = $this->create_row( $collection_id );
+		wp_set_object_terms( $both, array( TraitTaxonomy::term_id_for_trait( $elsewhere_id ) ), TraitTaxonomy::TAXONOMY, true );
+		DocumentPlacement::place_in_tree( $both );
+		$nested = $this->create_page(
+			array(
+				'post_parent' => $only_here,
+				'post_status' => 'private',
+			)
+		);
+		foreach ( array( $only_here, $shared, $in_tree, $both, $nested ) as $id ) {
+			$this->assertSame( $other_id, (int) get_post_field( 'post_author', $id ) );
+		}
+
+		wp_set_current_user( $author_id );
+		$archived = $this->archive( $collection_id );
+
+		$this->assertSame( 200, $archived->get_status(), wp_json_encode( $archived->get_data() ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_id ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $only_here ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $nested ) );
+		foreach ( array( $shared, $in_tree, $both ) as $id ) {
+			$this->assertSame( 'private', get_post_status( $id ) );
+		}
+
+		$unarchived = $this->unarchive( $collection_id );
+
+		$this->assertSame( 200, $unarchived->get_status(), wp_json_encode( $unarchived->get_data() ) );
+		foreach ( array( $collection_id, $only_here, $nested, $shared, $in_tree, $both ) as $id ) {
+			$this->assertSame( 'private', get_post_status( $id ) );
+		}
+	}
+
+	public function test_an_author_archives_their_page_with_a_subpage_someone_else_added(): void {
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
 		$parent_id = $this->create_page(
 			array(
 				'post_author' => $author_id,
-				'post_status' => 'draft',
+				'post_status' => 'private',
 			)
 		);
 		$child_id  = $this->create_page(
 			array(
 				'post_author' => $other_id,
 				'post_parent' => $parent_id,
-				'post_status' => 'draft',
+				'post_status' => 'private',
 			)
 		);
 		wp_set_current_user( $author_id );
 
-		$response = $this->archive( $parent_id );
-
-		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( 'draft', get_post_status( $parent_id ) );
-		$this->assertSame( 'draft', get_post_status( $child_id ) );
-		$this->assertSame( '', (string) get_post_meta( $child_id, ArchiveCascade::PARENT_MARKER_META, true ) );
-	}
-
-	public function test_archive_checks_every_row_in_the_cascade(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
-		wp_set_current_user( $author_id );
-		$collection_id = $this->create_full_page_collection( 'mixed-owners' );
-		$row_id        = $this->create_row( $collection_id );
-		wp_update_post(
-			array(
-				'ID'          => $row_id,
-				'post_author' => $other_id,
-			)
-		);
-
-		$response = $this->archive( $collection_id );
-
-		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( 'private', get_post_status( $collection_id ) );
-		$this->assertSame( 'private', get_post_status( $row_id ) );
-		$this->assertSame( '', (string) get_post_meta( $row_id, ArchiveCascade::COLLECTION_MARKER_META, true ) );
-	}
-
-	public function test_unarchive_checks_every_page_in_the_cascade(): void {
-		$admin_id  = $this->create_user( 'administrator' );
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
-		$parent_id = $this->create_page(
-			array(
-				'post_author' => $author_id,
-				'post_status' => 'draft',
-			)
-		);
-		$child_id  = $this->create_page(
-			array(
-				'post_author' => $other_id,
-				'post_parent' => $parent_id,
-				'post_status' => 'draft',
-			)
-		);
-		wp_set_current_user( $admin_id );
-		$this->archive( $parent_id );
-		wp_set_current_user( $author_id );
-
-		$response = $this->unarchive( $parent_id );
-
-		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $parent_id ) );
+		$this->assertSame( 200, $this->archive( $parent_id )->get_status() );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $child_id ) );
-		$this->assertSame( 'draft', get_post_meta( $parent_id, ArchiveCascade::STATUS_META, true ) );
-		$this->assertSame( (string) $parent_id, (string) get_post_meta( $child_id, ArchiveCascade::PARENT_MARKER_META, true ) );
+
+		$this->assertSame( 200, $this->unarchive( $parent_id )->get_status() );
+		$this->assertSame( 'private', get_post_status( $child_id ) );
+	}
+
+	public function test_an_author_cannot_archive_or_unarchive_someone_else_s_collection(): void {
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
+		wp_set_current_user( $other_id );
+		$collection_id = $this->create_full_page_collection( 'not-mine' );
+		$row_id        = $this->create_row( $collection_id );
+
+		wp_set_current_user( $author_id );
+		$this->assertSame( 403, $this->archive( $collection_id )->get_status() );
+		$this->assertSame( 'private', get_post_status( $row_id ) );
+
+		wp_set_current_user( $other_id );
+		$this->archive( $collection_id );
+		wp_set_current_user( $author_id );
+		$this->assertSame( 403, $this->unarchive( $collection_id )->get_status() );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $row_id ) );
 	}
 
 	public function test_unarchive_requires_publish_capability_for_private_documents(): void {
@@ -1640,7 +1623,7 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_full_page_collection( 'frozen-collection' );
 		$this->freeze( $collection_id );
-		$collection    = get_post( $collection_id );
+		$collection = get_post( $collection_id );
 
 		$create = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
 		$create->set_param( 'title', 'New row' );
