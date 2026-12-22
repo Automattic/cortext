@@ -95,8 +95,8 @@ final class Test_Abilities extends BaseTestCase {
 			'cortext/collection-documents-query' => array( 'collection' => $collection_id ),
 		);
 
-		foreach ( array( 'subscriber', 'contributor' ) as $role ) {
-			wp_set_current_user( $this->create_user( $role ) );
+		foreach ( array( 'subscriber', 'contributor', 'logged out' ) as $role ) {
+			wp_set_current_user( 'logged out' === $role ? 0 : $this->create_user( $role ) );
 			foreach ( $inputs as $name => $input ) {
 				$result = wp_get_ability( $name )->execute( $input );
 				$this->assertInstanceOf( WP_Error::class, $result, "{$role} {$name}" );
@@ -128,6 +128,24 @@ final class Test_Abilities extends BaseTestCase {
 		$ids = array_column( $result['items'], 'id' );
 		$this->assertContains( $own, $ids );
 		$this->assertNotContains( $other, $ids );
+	}
+
+	public function test_search_documents_leaves_out_archived_and_trashed_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$live     = $this->create_document( 'Roadmap' );
+		$archived = $this->create_document( 'Roadmap of last year' );
+		$trashed  = $this->create_document( 'Roadmap draft' );
+		wp_update_post(
+			array(
+				'ID'          => $archived,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+		wp_trash_post( $trashed );
+
+		$result = wp_get_ability( 'cortext/documents-query' )->execute( array( 'search' => 'roadmap' ) );
+
+		$this->assertSame( array( $live ), array_column( $result['items'], 'id' ) );
 	}
 
 	public function test_list_collections_returns_properties_with_operators(): void {
@@ -344,6 +362,37 @@ final class Test_Abilities extends BaseTestCase {
 		$this->assertNotInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 1, $result['pagination']['total'] );
 		$this->assertSame( array( $row_id ), array_column( $result['items'], 'id' ) );
+	}
+
+	public function test_query_rows_refuses_a_collection_the_user_cannot_read(): void {
+		$collection_id = $this->create_collection( 'Salaries', $this->create_user( 'editor' ) );
+		$this->create_row( $collection_id, 'Ada' );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$result = wp_get_ability( 'cortext/collection-documents-query' )->execute( array( 'collection' => $collection_id ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'rest_forbidden', $result->get_error_code() );
+	}
+
+	public function test_query_rows_shows_nothing_from_a_related_collection_the_user_cannot_read(): void {
+		$author        = $this->create_user( 'author' );
+		$editor        = $this->create_user( 'editor' );
+		$related_id    = $this->create_collection( 'Salaries', $editor );
+		$target_id     = $this->create_row( $related_id, 'Ada' );
+		$collection_id = $this->create_collection( 'Team', $author );
+		$relation_id   = $this->add_field( $collection_id, 'People', 'relation' );
+		update_post_meta( $relation_id, 'related_collection_id', (string) $related_id );
+		$row_id = $this->create_row( $collection_id, 'Notes' );
+		add_post_meta( $row_id, "field-{$relation_id}", (string) $target_id );
+
+		foreach ( array( $editor, $author ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$result = wp_get_ability( 'cortext/collection-documents-query' )->execute( array( 'collection' => $collection_id ) );
+			$json   = (string) wp_json_encode( $result );
+			$this->assertStringContainsString( 'Notes', $json );
+			$this->assertSame( $editor === $user_id, str_contains( $json, 'Ada' ) );
+		}
 	}
 
 	public function test_query_rows_returns_the_route_error_for_an_unknown_filter_field(): void {

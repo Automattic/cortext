@@ -121,6 +121,7 @@ jest.mock(
 			mockTopBar( ...args )
 );
 jest.mock( '../../../src/components/CortextSnackbars', () => () => null );
+jest.mock( '../../../src/components/AiToolsPane', () => () => null );
 jest.mock( '../../../src/components/ExperimentsPane', () => () => null );
 jest.mock( '../../../src/components/UsageStatsPane', () => () => null );
 jest.mock( '../../../src/components/ImportPane', () => () => null );

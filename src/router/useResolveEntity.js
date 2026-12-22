@@ -177,6 +177,7 @@ export const SETTINGS_URI = 'settings';
 export const SETTINGS_EXPERIMENTS_URI = 'settings/experiments';
 export const SETTINGS_IMPORT_URI = 'settings/import';
 export const SETTINGS_PUBLISHED_URI = 'settings/published';
+export const SETTINGS_AI_TOOLS_URI = 'settings/ai-tools';
 export const SETTINGS_USAGE_STATS_URI = 'settings/usage-statistics';
 export const PUBLISHED_DOCUMENTS_URI = 'published';
 export const IMPORT_URI = 'import';

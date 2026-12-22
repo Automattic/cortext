@@ -2,6 +2,7 @@ import {
 	GRAPH_URI,
 	IMPORT_URI,
 	PUBLISHED_DOCUMENTS_URI,
+	SETTINGS_AI_TOOLS_URI,
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
@@ -22,6 +23,7 @@ const STATIC_PANES = new Set( [
 	'published',
 	'traits',
 	'graph',
+	'ai-tools',
 	'experiments',
 	'usage-stats',
 	'import',
@@ -51,6 +53,9 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === SETTINGS_IMPORT_URI ) {
 		return { kind: 'import', tail: '' };
+	}
+	if ( splat === SETTINGS_AI_TOOLS_URI ) {
+		return { kind: 'ai-tools', tail: '' };
 	}
 	if ( splat === SETTINGS_EXPERIMENTS_URI ) {
 		return { kind: 'experiments', tail: '' };

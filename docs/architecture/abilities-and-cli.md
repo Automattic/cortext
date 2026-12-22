@@ -37,6 +37,15 @@ The first three return the results in `items`, and how many there are in `pagina
 
 Every ability needs `publish_posts` (`Document::CAPABILITY`), and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
 
+### AI tools over MCP
+
+`includes/Abilities/AiTools.php` adds abilities to the server that the [MCP Adapter](https://github.com/WordPress/mcp-adapter) plugin sets up for the whole site, through its `mcp_adapter_default_server_config` filter. Cortext works the same without the plugin.
+
+- Only the four read abilities are offered, each as its own tool. **Settings → AI tools** shows how to connect and what else is on the connection, with data from `/ai-tools`.
+- The abilities that make changes can't be called by name either. The adapter's generic `execute-ability` tool can't reach them, because Cortext's abilities aren't marked public for MCP.
+- They stay registered for the app, and `/wp-abilities/v1` still runs them for anyone with permission.
+- A new ability isn't offered until it's added to the list in `AiTools`.
+
 ## WP-CLI
 
 | Command | What it does |
@@ -59,6 +68,6 @@ The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and th
 - People: `/people`, for Person properties and mentions.
 - Graph: `/graph`, the links between documents for the Graph view, and `/graph/<id>/properties`, the few properties a document's card shows.
 - Imports: `/notion/…` and `/imports`; see [importing from Notion](importing-from-notion.md).
-- Site settings: `/experiments`, and `/sample-content/seed` for the sample workspace.
+- Site settings: `/experiments`, `/ai-tools`, and `/sample-content/seed` for the sample workspace.
 
 The controllers live in `includes/Rest/`.

@@ -1,0 +1,55 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-ai-tools-pane {
+
+	&__copy {
+		display: flex;
+		align-items: flex-start;
+		gap: $grid-unit-10;
+
+		.components-base-control {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+
+		.components-base-control__help {
+			text-wrap: pretty;
+		}
+
+		// Lines up with the field, below its label.
+		.components-button {
+			flex: none;
+			margin-top: $grid-unit-30;
+		}
+	}
+
+	&__others {
+		margin: 0;
+		padding: 0;
+		border: $border-width solid var(--cortext-experiments-border);
+		background: var(--cortext-experiments-row-surface);
+		list-style: none;
+
+		li {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: $grid-unit-20;
+			margin: 0;
+			padding: $grid-unit-15 $grid-unit-20;
+
+			+ li {
+				border-top: $border-width solid var(--cortext-experiments-border);
+			}
+		}
+
+		code {
+			display: block;
+			padding: 0;
+			background: none;
+			color: var(--cortext-experiments-text-muted);
+			font-size: $helptext-font-size;
+			overflow-wrap: anywhere;
+		}
+	}
+}
