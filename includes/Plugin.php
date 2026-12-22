@@ -56,6 +56,7 @@ use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
+use Cortext\Rest\SCFController;
 use Cortext\Rest\NotionExportController;
 use Cortext\Rest\PeopleController;
 use Cortext\Rest\PostLocksController;
@@ -144,6 +145,7 @@ final class Plugin {
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
+		( new SCFController() )->register();
 		( new NotionExportController() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();

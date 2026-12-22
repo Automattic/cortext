@@ -157,20 +157,24 @@ export async function extractPages( onBatch ) {
 	}
 }
 
+// Where a Notion import's job lives. Other sources run their jobs the same
+// way under their own path.
+const NOTION_IMPORT_PATH = '/cortext/v1/notion/import';
+
 // POST /cortext/v1/notion/import/start — creates the Cortext collection,
 // or the document for a page.
-function startImport( source ) {
+function startImport( source, base ) {
 	return apiFetch( {
-		path: '/cortext/v1/notion/import/start',
+		path: `${ base }/start`,
 		method: 'POST',
 		data: source,
 	} );
 }
 
 // POST /cortext/v1/notion/import/{jobId}/tick — writes one batch of rows.
-function tickImport( jobId ) {
+function tickImport( jobId, base ) {
 	return apiFetch( {
-		path: `/cortext/v1/notion/import/${ encodeURIComponent( jobId ) }/tick`,
+		path: `${ base }/${ encodeURIComponent( jobId ) }/tick`,
 		method: 'POST',
 	} );
 }
@@ -179,11 +183,9 @@ function tickImport( jobId ) {
 // job record once the client is done with it. With a `message`, a job the
 // server still runs is stopped as an error first, so it shows in the
 // recent imports.
-function finishImport( jobId, message ) {
+function finishImport( jobId, message, base ) {
 	return apiFetch( {
-		path: `/cortext/v1/notion/import/${ encodeURIComponent(
-			jobId
-		) }/finish`,
+		path: `${ base }/${ encodeURIComponent( jobId ) }/finish`,
 		method: 'POST',
 		data: message ? { message } : undefined,
 	} );
@@ -192,11 +194,11 @@ function finishImport( jobId, message ) {
 // Tells the server the client gave up on a job, waiting out a tick that
 // still holds it, even one that died. Best effort: the import has failed
 // either way.
-async function abandonImport( jobId, message ) {
+async function abandonImport( jobId, message, base ) {
 	let waited = 0;
 	while ( waited <= MAX_ABANDON_WAIT_SECS ) {
 		try {
-			await finishImport( jobId, message );
+			await finishImport( jobId, message, base );
 			return;
 		} catch ( err ) {
 			if ( err?.data?.status !== 429 ) {
@@ -228,16 +230,22 @@ async function abandonImport( jobId, message ) {
  * @param {Function} onProgress Optional progress callback.
  * @param {Function} onStopped  Optional callback for when a failed job is
  *                              recorded as stopped.
+ * @param {string}   base       Path of the source's import routes.
  * @return {Promise<Object>}    Terminal job state.
  */
-export async function runImport( source, onProgress, onStopped ) {
+export async function runImport(
+	source,
+	onProgress,
+	onStopped,
+	base = NOTION_IMPORT_PATH
+) {
 	// A start Notion rate-limits stops before writing anything, so it's
 	// tried again after the wait Notion asks for. Other failures may come
 	// after collections were made, so they aren't.
 	let started;
 	while ( ! started ) {
 		try {
-			started = await startImport( source );
+			started = await startImport( source, base );
 		} catch ( err ) {
 			if ( err?.data?.status !== 429 ) {
 				throw err;
@@ -251,22 +259,22 @@ export async function runImport( source, onProgress, onStopped ) {
 	onProgress?.( started );
 
 	try {
-		return await tickUntilDone( started, onProgress );
+		return await tickUntilDone( started, onProgress, base );
 	} catch ( err ) {
-		abandonImport( started.job_id, err?.message ).then( onStopped );
+		abandonImport( started.job_id, err?.message, base ).then( onStopped );
 		throw err;
 	}
 }
 
 // The tick loop of `runImport`, from the started job to its last state.
-async function tickUntilDone( started, onProgress ) {
+async function tickUntilDone( started, onProgress, base ) {
 	let state = started;
 	let stalledTicks = 0;
 	let failedTicks = 0;
 	while ( state.has_more ) {
 		let next;
 		try {
-			next = await tickImport( state.job_id );
+			next = await tickImport( state.job_id, base );
 			failedTicks = 0;
 		} catch ( err ) {
 			const wait = retryWait( err, failedTicks );
@@ -318,7 +326,7 @@ async function tickUntilDone( started, onProgress ) {
 
 	// Best-effort cleanup: failure here doesn't change the import
 	// outcome — we still resolve with the terminal state.
-	finishImport( state.job_id ).catch( () => {} );
+	finishImport( state.job_id, undefined, base ).catch( () => {} );
 
 	return state;
 }

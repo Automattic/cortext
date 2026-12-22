@@ -61,8 +61,9 @@ export function ImportJobLine( { job } ) {
 			break;
 
 		case 'running':
-			if ( timeUntilRetry !== null && job.source === 'notion-export' ) {
-				// An export waits on this site, never on Notion.
+			if ( timeUntilRetry !== null && job.source !== 'notion' ) {
+				// Only an import through Notion's API waits on Notion; the
+				// rest wait on this site.
 				line = sprintf(
 					/* translators: %d: seconds remaining before retry */
 					__( 'Trying again in %d s…', 'cortext' ),

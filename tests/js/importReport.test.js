@@ -126,6 +126,21 @@ describe( 'documentCount', () => {
 } );
 
 describe( 'causeLines', () => {
+	it( 'says a relation to several post types can’t come in', () => {
+		expect(
+			causeLines( 'property_not_imported', {
+				causes: [
+					{ cause: 'relation_target_unsupported', label: 'Related' },
+				],
+			} )
+		).toEqual( [
+			{
+				text: '“Related” wasn’t imported: it can link to more than one post type, and a relation property links to one collection.',
+				action: 'Add a relation property by hand to the collection it should link to.',
+			},
+		] );
+	} );
+
 	it( 'says why each property wasn’t imported, and what to do', () => {
 		expect(
 			causeLines( 'property_not_imported', {

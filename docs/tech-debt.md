@@ -717,6 +717,58 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Solution.** Add a relation-aware schema copy step. It should clone and remap the forward and reverse fields together, or skip every dependent field, including rollups that point at skipped relations. The duplicate should never carry references back to the source collection's fields. Once that exists, the sidebar notice can name the exact skipped field types instead of treating them all as generic missing columns.
 
+### Imports
+
+<a id="td-scf-user-as-text"></a>
+
+**SCF user fields come in as text.**
+
+**What.** An SCF `user` field comes in as a text property with the users' names. Cortext has a Person property now, which would keep who it is and link to them.
+
+**Where.** `Cortext\SCF\Importer::TYPES` and the `user` case in `Importer::cell_value()`.
+
+**Solution.** Map `user` to a Person property holding the same site users, and turn earlier text properties into Person properties on the next import.
+
+<a id="td-scf-links-in-job"></a>
+
+**SCF relation links wait in the job option.**
+
+**What.** The rows phase queues each document's relation links in the import job, one entry per document and relation property, for the relations phase to write once every document exists. The job option is saved on every tick, so a post type with tens of thousands of posts and a few relation fields rewrites a few MB each time.
+
+**Where.** `Cortext\Rest\SCFController::tick_rows()` and `tick_relations()`, `Cortext\SCF\Importer::import_rows()`.
+
+**Solution.** Make the relations phase a second pass over the source posts with its own ID cursor, reading only the relation fields.
+
+<a id="td-scf-partial-field-groups"></a>
+
+**SCF field groups for some posts of a type don't come in.**
+
+**What.** A field group whose location rules need more than the post type (a page template, a term, a parent page) isn't imported: SCF only returns the groups that apply to the whole post type, so those fields are left out without a note in the report.
+
+**Where.** `Cortext\SCF\Source::fields()`.
+
+**Solution.** Read every group with a post type rule for the post type and bring their fields in as properties that stay empty on the rest, or list them in the report.
+
+<a id="td-scf-options-on-reimport"></a>
+
+**SCF choices added later don't become options.**
+
+**What.** A select, checkbox or taxonomy property gets its options when the import creates it. Choices and terms added in SCF afterwards still come in as values on the next import, but they aren't added to the property's options, and a property made from an SCF `taxonomy` field starts with none.
+
+**Where.** `Cortext\SCF\Importer::prepare_collection()`.
+
+**Solution.** On every import, add the choices and terms the property doesn't have yet, and seed a taxonomy field's options from its taxonomy.
+
+<a id="td-scf-nested-fields"></a>
+
+**SCF repeaters and flexible content don't come in.**
+
+**What.** Repeater and flexible content fields hold rows of subfields, and Cortext has no property for nested values. An import reports them as `unsupported_property` and leaves them out.
+
+**Where.** `Cortext\SCF\Importer::prepare_collection()`.
+
+**Solution.** Bring each into a child collection with a relation back to the document, one collection per flexible content layout.
+
 ### Testing infrastructure
 
 <a id="td-wordbless-row-coverage"></a>
