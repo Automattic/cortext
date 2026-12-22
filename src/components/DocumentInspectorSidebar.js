@@ -62,6 +62,7 @@ import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import useHoldUntil from '../hooks/useHoldUntil';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
+import SourcePanel from '../sources/SourcePanel';
 import { SkeletonBlock } from './Skeleton';
 import { RevisionHistoryList } from './RevisionHistoryList';
 import {
@@ -75,7 +76,7 @@ import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import { definesTrait } from '../documents/capabilities';
-import { READ_ONLY_FROZEN } from '../documents/readOnly';
+import { READ_ONLY_FROZEN, isSyncedRow } from '../documents/readOnly';
 import {
 	selectCurrentPostReadOnlyState,
 	useIsDocumentFrozen,
@@ -789,6 +790,7 @@ export function DocumentInspectorContent( {
 	areActionsLocked,
 	isReadOnlyDocument,
 	isDimmed,
+	record = null,
 } ) {
 	const editedInfo = useDocumentEditedInfo( postId );
 	// The data view in the canvas brings a collection's own panels a moment
@@ -799,6 +801,8 @@ export function DocumentInspectorContent( {
 		! isCollection || hasOwnerPanels,
 		OWNER_PANELS_WAIT_MS
 	);
+	// A synced row's title, icon and cover come with its source's content.
+	const showIdentity = ! isReadOnlyDocument && ! isSyncedRow( record );
 	return (
 		<div className="cortext-document-inspector">
 			{ editedInfo ? (
@@ -806,7 +810,7 @@ export function DocumentInspectorContent( {
 					<DocumentEditedDetails info={ editedInfo } />
 				</div>
 			) : null }
-			{ ! isReadOnlyDocument && (
+			{ showIdentity && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<PageIdentityInspectorPanel
 						postId={ postId }
@@ -835,6 +839,14 @@ export function DocumentInspectorContent( {
 						postType={ postType }
 					/>
 					<DocumentPropertiesActions />
+				</InspectorFrame>
+			) }
+			{ isCollection && (
+				<InspectorFrame
+					isLocked={ areActionsLocked }
+					isDimmed={ isDimmed }
+				>
+					<SourcePanel collection={ record } />
 				</InspectorFrame>
 			) }
 			{ isCollection && (
@@ -1023,6 +1035,7 @@ export default function DocumentInspectorSidebar( {
 						postId={ postId }
 						postType={ postType }
 						isCollection={ isCollection }
+						record={ currentRecord }
 						{ ...lockProps }
 					/>
 				) }

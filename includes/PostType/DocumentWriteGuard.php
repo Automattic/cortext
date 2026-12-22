@@ -17,6 +17,7 @@ namespace Cortext\PostType;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Sources\Sources;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -111,6 +112,13 @@ final class DocumentWriteGuard {
 			return $prepared_post;
 		}
 
+		if ( Sources::writes_synced_content( $request ) ) {
+			$synced_error = self::synced_error( $post );
+			if ( $synced_error instanceof WP_Error ) {
+				return $synced_error;
+			}
+		}
+
 		return self::frozen_error( $post ) ?? $prepared_post;
 	}
 
@@ -144,7 +152,26 @@ final class DocumentWriteGuard {
 			return $dispatch_result;
 		}
 
-		return self::read_only_error( $post ) ?? $dispatch_result;
+		return self::read_only_error( $post ) ?? self::synced_error( $post ) ?? $dispatch_result;
+	}
+
+	/**
+	 * Returns the error for writing the title or body of a row a source
+	 * keeps up to date, or null. Its properties added in Cortext stay
+	 * editable.
+	 *
+	 * @param WP_Post $post Document about to be written.
+	 */
+	private static function synced_error( WP_Post $post ): ?WP_Error {
+		if ( ! Sources::is_synced_row( (int) $post->ID ) ) {
+			return null;
+		}
+
+		return new WP_Error(
+			'cortext_document_synced',
+			__( 'Couldn\'t save: this document comes from its source, so its title and content change there.', 'cortext' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	/**

@@ -28,6 +28,7 @@ import {
 	plus,
 	search,
 	tag,
+	update,
 	wordpress,
 } from '@wordpress/icons';
 
@@ -141,6 +142,11 @@ import DocumentRow from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
 import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
+import {
+	useCreateSyncedCollection,
+	useSyncedCollectionSources,
+} from '../sources/api';
+import SyncedCollectionModal from '../sources/SyncedCollectionModal';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
@@ -302,6 +308,9 @@ export default function Sidebar( {
 	// `{ use: false }` lists the templates to edit them. `{ use: true, input }`
 	// lists them to create a document from one, with `input` such as a parent.
 	const [ templatesModal, setTemplatesModal ] = useState( null );
+	const [ isSyncedCollectionModalOpen, setIsSyncedCollectionModalOpen ] =
+		useState( false );
+	const syncedCollectionSources = useSyncedCollectionSources();
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
@@ -677,6 +686,22 @@ export default function Sidebar( {
 				__( "Couldn't create the collection.", 'cortext' )
 			),
 		[ createCollection, createAndOpenWith ]
+	);
+	// A synced collection already has its source's name, so it opens without
+	// the rename. The modal shows why creating it failed.
+	const createSyncedCollection = useCreateSyncedCollection();
+	const createSyncedCollectionAndOpen = useCallback(
+		async ( input ) => {
+			const created = await createSyncedCollection( input );
+			refreshBranch( created?.parent ?? ROOT_PARENT_ID );
+			if ( created?.id ) {
+				navigate( {
+					to: '/$',
+					params: { _splat: computeDocumentUri( created ) },
+				} );
+			}
+		},
+		[ createSyncedCollection, navigate, refreshBranch ]
 	);
 	const createRootPage = useCallback(
 		() => createAndOpen( {} ),
@@ -1152,6 +1177,25 @@ export default function Sidebar( {
 																		'cortext'
 																	) }
 																</MenuItem>
+																{ syncedCollectionSources.length >
+																0 ? (
+																	<MenuItem
+																		icon={
+																			update
+																		}
+																		onClick={ () => {
+																			setIsSyncedCollectionModalOpen(
+																				true
+																			);
+																			onClose();
+																		} }
+																	>
+																		{ __(
+																			'Synced collection…',
+																			'cortext'
+																		) }
+																	</MenuItem>
+																) : null }
 															</MenuGroup>
 														</>
 													) }
@@ -1345,6 +1389,13 @@ export default function Sidebar( {
 					) }
 				</div>
 			</div>
+			{ isSyncedCollectionModalOpen ? (
+				<SyncedCollectionModal
+					sources={ syncedCollectionSources }
+					onCreate={ createSyncedCollectionAndOpen }
+					onClose={ () => setIsSyncedCollectionModalOpen( false ) }
+				/>
+			) : null }
 			{ ! collapsed && (
 				<SidebarResizeHandle
 					width={ width }
