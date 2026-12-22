@@ -1,5 +1,6 @@
 import {
 	NOTION_BLOCKS_TYPE,
+	NOTION_TEXT_SELECTION_TYPE,
 	getNotionBlocks,
 	getCopyAttributes,
 	getPastePlace,
@@ -21,6 +22,22 @@ describe( 'getNotionBlocks', () => {
 				} )
 			)
 		).toBe( '{"blocks":[]}' );
+	} );
+
+	it( 'finds them in a selection made by dragging', () => {
+		expect(
+			getNotionBlocks(
+				clipboard( {
+					[ NOTION_TEXT_SELECTION_TYPE ]:
+						'{"blockSelection":{"blocks":[]},"action":"copy"}',
+				} )
+			)
+		).toBe( '{"blocks":[]}' );
+		expect(
+			getNotionBlocks(
+				clipboard( { [ NOTION_TEXT_SELECTION_TYPE ]: '{"tree":{}}' } )
+			)
+		).toBeNull();
 	} );
 
 	it( 'ignores pastes from anywhere else', () => {

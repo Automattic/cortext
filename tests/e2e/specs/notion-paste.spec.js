@@ -102,6 +102,7 @@ async function pasteIntoNewDocument(
 		title = 'E2E Notion Paste',
 		content = '',
 		type = 'core/paragraph',
+		dragged = false,
 	}
 ) {
 	const doc = await requestUtils.rest( {
@@ -123,8 +124,14 @@ async function pasteIntoNewDocument(
 				const view = element.ownerDocument.defaultView;
 				const data = new view.DataTransfer();
 				data.setData(
-					'text/_notion-blocks-v3-production',
-					JSON.stringify( clipboard.records )
+					clipboard.dragged
+						? 'text/_notion-multi-text-production'
+						: 'text/_notion-blocks-v3-production',
+					JSON.stringify(
+						clipboard.dragged
+							? { blockSelection: clipboard.records }
+							: clipboard.records
+					)
 				);
 				data.setData( 'text/html', clipboard.html );
 				data.setData( 'text/plain', clipboard.text );
@@ -145,7 +152,7 @@ async function pasteIntoNewDocument(
 					} )
 				);
 			},
-			{ records, html, text, type }
+			{ records, html, text, type, dragged }
 		);
 	// The editor listens a moment after it shows.
 	await expect.poll( paste ).toBe( true );
@@ -241,6 +248,32 @@ test.describe( 'pasting from Notion', () => {
 					{ name: 'core/heading', inner: [] },
 					{ name: 'core/paragraph', inner: [] },
 				] );
+		} finally {
+			await deleteDocument( requestUtils, doc );
+		}
+	} );
+
+	test( 'converts blocks selected by dragging over their text', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await pasteIntoNewDocument(
+				{ admin, editor, requestUtils },
+				{
+					records: CLIPBOARD,
+					html: '<p>&lt;aside&gt;</p>',
+					dragged: true,
+				}
+			);
+			await expect
+				.poll( async () =>
+					( await readBody( page ) ).map( ( { name } ) => name )
+				)
+				.toEqual( [ 'cortext/callout', 'core/list', 'core/details' ] );
 		} finally {
 			await deleteDocument( requestUtils, doc );
 		}

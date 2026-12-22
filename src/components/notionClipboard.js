@@ -9,13 +9,32 @@
 export const NOTION_BLOCKS_TYPE = 'text/_notion-blocks-v3-production';
 
 /**
- * Notion's records of the copied blocks, or null for any other paste.
+ * Where Notion keeps the records when the blocks were selected by dragging
+ * over their text. The records come inside the selection, already cut to
+ * where it starts and ends.
+ */
+export const NOTION_TEXT_SELECTION_TYPE = 'text/_notion-multi-text-production';
+
+/**
+ * Notion's records of the copied blocks, or null for any other paste,
+ * including a few words from one line of Notion, which is only text.
  *
  * @param {?DataTransfer} clipboardData The paste's clipboard.
- * @return {?string} The records, as Notion wrote them.
+ * @return {?string} The records, as JSON.
  */
 export function getNotionBlocks( clipboardData ) {
-	return clipboardData?.getData( NOTION_BLOCKS_TYPE ) || null;
+	const blocks = clipboardData?.getData( NOTION_BLOCKS_TYPE );
+	if ( blocks ) {
+		return blocks;
+	}
+	try {
+		const { blockSelection } = JSON.parse(
+			clipboardData.getData( NOTION_TEXT_SELECTION_TYPE )
+		);
+		return blockSelection ? JSON.stringify( blockSelection ) : null;
+	} catch {
+		return null;
+	}
 }
 
 /**
