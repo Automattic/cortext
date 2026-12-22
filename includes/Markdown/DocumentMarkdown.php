@@ -47,7 +47,7 @@ final class DocumentMarkdown {
 	 *
 	 * @param Links|null $links Links between the folder's files.
 	 */
-	public function __construct( ?Links $links = null ) {
+	public function __construct( private ?Links $links = null ) {
 		$this->writer = new BlocksToMarkdown( $links );
 		$this->reader = new MarkdownToBlocks( $links );
 	}
@@ -93,7 +93,7 @@ final class DocumentMarkdown {
 			$data['frozen'] = true;
 		}
 		$data  += $this->collection_settings( (int) $post->ID );
-		$data  += ( new Properties() )->entries( $post, self::RESERVED );
+		$data  += ( new Properties( $this->links ) )->entries( $post, self::RESERVED );
 		$schema = ( new Schema() )->records( $post );
 		if ( array() !== $schema ) {
 			$data[ Schema::KEY ] = $schema;
@@ -109,14 +109,15 @@ final class DocumentMarkdown {
 	 * own properties' records when it's a collection.
 	 *
 	 * @param string $markdown Markdown file.
-	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>,frozen:bool,status:string,author:string,created:string,singular:string,kind_of:int[],layout:?array}
+	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>,unresolved:string[],frozen:bool,status:string,author:string,created:string,singular:string,kind_of:int[],layout:?array}
 	 */
 	public function from_markdown( string $markdown ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
 
-		$icon  = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( self::icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
-		$cover = is_string( $data['cover'] ?? null ) ? attachment_url_to_postid( $data['cover'] ) : 0;
-		$props = ( new Properties() )->resolve( $data, self::RESERVED );
+		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( self::icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
+		$cover      = is_string( $data['cover'] ?? null ) ? attachment_url_to_postid( $data['cover'] ) : 0;
+		$properties = new Properties( $this->links );
+		$props      = $properties->resolve( $data, self::RESERVED );
 
 		return array(
 			'id'          => Identity::sanitize_uuid( $data['id'] ?? '' ),
@@ -127,6 +128,7 @@ final class DocumentMarkdown {
 			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, $cover > 0 ) ),
 			'collections' => $props['collections'],
 			'meta'        => $props['meta'],
+			'unresolved'  => $properties->unresolved,
 			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
 			'frozen'      => true === ( $data['frozen'] ?? false ),
 			'status'      => true === ( $data['published'] ?? false ) ? 'publish' : ( true === ( $data['draft'] ?? false ) ? 'draft' : 'private' ),

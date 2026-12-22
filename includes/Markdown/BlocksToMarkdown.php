@@ -375,6 +375,10 @@ final class BlocksToMarkdown {
 	 */
 	private function escape( string $text ): string {
 		$text = (string) preg_replace( '/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text );
+		// Wiki links (`[[Note]]`) stay as typed so other editors still follow
+		// them; CommonMark reads them as plain text, and the block is checked
+		// by reading it back anyway.
+		$text = (string) preg_replace( '/\\\\\[\\\\\[([^\[\]\\\\]+)\\\\\]\\\\\](?!\\\\?[(\[])/', '[[$1]]', $text );
 		// Something that reads as an entity, like `&copy;`, keeps its text.
 		return (string) preg_replace( '/&(?=#?[a-zA-Z0-9]+;)/', '\\\\&', $text );
 	}

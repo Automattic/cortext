@@ -5,8 +5,9 @@
  * `traits` lists the collections by title. Each property is an entry
  * named after it, in the collections' order, with a value people can read
  * and edit: text, numbers, true or false, dates as stored, lists for
- * multi-selects, the titles of the related documents for relations (one
- * title when the relation holds one document), and
+ * multi-selects, links to the related documents' files for relations
+ * (their titles without a folder; one value when the relation holds one
+ * document), and
  * file URLs for files. A property whose name is taken, by a front matter
  * entry or another collection's property, gets the collection's title in
  * parentheses.
@@ -33,8 +34,27 @@ use WP_Post;
 
 final class Properties {
 
+	/**
+	 * Links to the folder's files, when there's a folder: relations are
+	 * written as links to their rows' files, and read back from them.
+	 *
+	 * @param Links|null $links Links between the folder's files.
+	 */
+	public function __construct( private ?Links $links = null ) {}
+
 	/** Entry that lists the collections. */
 	public const TRAITS = 'traits';
+
+	/**
+	 * Properties the last `resolve()` left alone because a value couldn't
+	 * be found.
+	 *
+	 * @var string[]
+	 */
+	public array $unresolved = array();
+
+	/** A value that can't be read, so its meta stays as it is. */
+	private const UNRESOLVED = "\0unresolved";
 
 	/** Types stored as one meta row per value. */
 	private const LISTS = array( 'multiselect', 'files', 'relation' );
@@ -89,8 +109,13 @@ final class Properties {
 
 		$meta = array();
 		foreach ( $this->fields( array_values( $collections ), array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
-			$value                           = $entries[ $name ] ?? null;
-			$meta[ 'field-' . $field['id'] ] = $this->stored( $value, $field );
+			$value  = $entries[ $name ] ?? null;
+			$stored = $this->stored( $value, $field );
+			if ( self::UNRESOLVED === $stored ) {
+				$this->unresolved[] = $name;
+				continue;
+			}
+			$meta[ 'field-' . $field['id'] ] = $stored;
 			if ( PlaceValue::TYPE === $field['type'] ) {
 				$meta[ PlaceValue::coords_key( $field['id'] ) ] = is_array( $value ) ? PlaceValue::normalize_coords( $value['coords'] ?? '' ) : '';
 			}
@@ -156,12 +181,20 @@ final class Properties {
 		$key = Relations::meta_key( $field_id );
 
 		if ( 'relation' === $type ) {
-			$titles = array_map( array( Names::class, 'title' ), Relations::relation_values( $post_id, $field_id ) );
-			if ( array() === $titles ) {
+			$owner   = Folder::owner();
+			$targets = array_values(
+				array_filter(
+					Relations::relation_values( $post_id, $field_id ),
+					static fn( int $id ): bool => $owner <= 0 || user_can( $owner, 'read_post', $id )
+				)
+			);
+			// A link to the row's file, or its title without a folder.
+			$values = array_map( fn( int $id ): string => $this->links?->link( $id ) ?? Names::title( $id ), $targets );
+			if ( array() === $values ) {
 				return null;
 			}
-			// A relation to one document reads as its title.
-			return Relations::relation_is_multiple( $field_id ) ? $titles : $titles[0];
+			// A relation to one document reads as one value.
+			return Relations::relation_is_multiple( $field_id ) ? $values : $values[0];
 		}
 
 		if ( 'files' === $type ) {
@@ -214,7 +247,17 @@ final class Properties {
 		switch ( $field['type'] ) {
 			case 'relation':
 				$related = (int) get_post_meta( $field['id'], 'related_collection_id', true );
-				return array_values( array_filter( array_map( fn( $title ): int => $this->find_row( (string) $title, $related ), (array) $value ) ) );
+				$ids     = array();
+				foreach ( (array) $value as $entry ) {
+					$id = $this->find_target( (string) $entry, $related );
+					if ( $id <= 0 ) {
+						// One that can't be found leaves the relation as it is,
+						// so a typo or a renamed file doesn't unlink the rest.
+						return self::UNRESOLVED;
+					}
+					$ids[] = $id;
+				}
+				return $ids;
 
 			case 'files':
 				return array_values( array_filter( array_map( static fn( $url ): int => attachment_url_to_postid( (string) $url ), (array) $value ) ) );
@@ -233,6 +276,25 @@ final class Properties {
 		}
 
 		return is_scalar( $value ) ? (string) $value : null;
+	}
+
+	/**
+	 * The row a relation entry names in a collection: the document of the
+	 * file it links to, or else the only row with its title. 0 when neither
+	 * finds one.
+	 *
+	 * @param string $entry         A link, a wiki link or a title.
+	 * @param int    $collection_id Collection ID.
+	 */
+	private function find_target( string $entry, int $collection_id ): int {
+		$link = Links::parse_link( $entry );
+		if ( null !== $link && '' !== $link['href'] && null !== $this->links ) {
+			$id = $this->links->document( $link['href'] );
+			if ( $id > 0 && Relations::document_belongs_to_collection( $id, $collection_id ) ) {
+				return $id;
+			}
+		}
+		return $this->find_row( null === $link ? $entry : $link['text'], $collection_id );
 	}
 
 	/**

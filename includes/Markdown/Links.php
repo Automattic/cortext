@@ -17,6 +17,7 @@ namespace Cortext\Markdown;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Mention\Mention;
+use Cortext\PostType\Document;
 
 final class Links {
 
@@ -51,7 +52,14 @@ final class Links {
 	public function href( int $document_id ): ?string {
 		$to = $this->paths->stored( $document_id );
 		if ( '' === $to ) {
-			return null;
+			// Not written yet, as early in a first export: give it the path
+			// its file will have, so links don't depend on writing order.
+			$post = get_post( $document_id );
+			if ( ! $post instanceof \WP_Post || Document::POST_TYPE !== $post->post_type || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+				return null;
+			}
+			$to = $this->paths->path( $post );
+			$this->paths->store( $document_id, $to );
 		}
 		return implode( '/', array_map( 'rawurlencode', explode( '/', self::relative( $this->from, $to ) ) ) );
 	}
@@ -74,6 +82,45 @@ final class Links {
 			}
 		}
 		return 0;
+	}
+
+	/**
+	 * A Markdown link to a document's file from this file, or null when it
+	 * has none.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public function link( int $document_id ): ?string {
+		$href = $this->href( $document_id );
+		if ( null === $href ) {
+			return null;
+		}
+		$text = str_replace( array( '\\', '[', ']' ), array( '\\\\', '\\[', '\\]' ), Names::title( $document_id ) );
+		return '[' . $text . '](' . $href . ')';
+	}
+
+	/**
+	 * The text and address of a Markdown link (`[Dune](Books/Dune.md)`)
+	 * or a wiki link (`[[Dune]]`), or null for anything else.
+	 *
+	 * @param string $value Value.
+	 * @return array{text:string,href:string}|null
+	 */
+	public static function parse_link( string $value ): ?array {
+		$value = trim( $value );
+		if ( preg_match( '/^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]$/', $value, $wiki ) ) {
+			return array(
+				'text' => trim( $wiki[1] ),
+				'href' => '',
+			);
+		}
+		if ( ! preg_match( '/^\[((?:[^\]\\\\]|\\\\.)*)\]\(<?([^)>]*)>?\)$/', $value, $match ) ) {
+			return null;
+		}
+		return array(
+			'text' => (string) preg_replace( '/\\\\(.)/', '$1', $match[1] ),
+			'href' => trim( $match[2] ),
+		);
 	}
 
 	/**
