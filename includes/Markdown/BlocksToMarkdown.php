@@ -183,6 +183,26 @@ final class BlocksToMarkdown {
 				$fence = (string) ( $this->style['fence'] ?? '```' );
 				return null === $code ? null : $this->fence( HtmlTree::text( $code ), (string) ( $this->style['info'] ?? '' ), $fence[0], strlen( $fence ) );
 
+			case 'cortext/callout':
+				// Only a callout read from an alert goes back as one.
+				$alert = (string) ( $this->style['alert'] ?? '' );
+				if ( '' === $alert || array() === $block['innerBlocks'] ) {
+					return null;
+				}
+				$inner = $this->blocks( $block['innerBlocks'] );
+				return null === $inner ? null : '> [!' . $alert . "]\n" . $this->prefix( $inner, '> ', '>' );
+
+			case 'core/details':
+				if ( array() !== array_diff_key( $attrs, array( 'showContent' => true ) ) || ! preg_match( '#<summary>(.*)</summary>#s', (string) ( $block['innerContent'][0] ?? '' ), $summary ) ) {
+					return null;
+				}
+				$inner = $this->blocks( $block['innerBlocks'] );
+				if ( null === $inner ) {
+					return null;
+				}
+				$open = '<details' . ( empty( $attrs['showContent'] ) ? '' : ' open' ) . ">\n<summary>" . $summary[1] . "</summary>\n\n";
+				return $open . ( '' === $inner ? '' : $inner . "\n\n" ) . '</details>';
+
 			case 'core/separator':
 				return array() === $attrs ? '---' : null;
 

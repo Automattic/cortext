@@ -106,6 +106,20 @@ HTML;
 		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $blocks ) );
 	}
 
+	public function test_alerts_and_details_become_their_blocks(): void {
+		$names = static fn( string $blocks ): array => array_map( static fn( array $block ): string => (string) $block['blockName'], Blocks::parse( $blocks ) );
+
+		$alert   = ( new MarkdownToBlocks() )->convert( "> [!NOTE]\n> Read this.\n" );
+		$quote   = ( new MarkdownToBlocks() )->convert( "> [!NOTE] inline is a quote\n" );
+		$details = ( new MarkdownToBlocks() )->convert( "<details>\n<summary>More</summary>\n\nInside.\n\n</details>\n" );
+
+		$this->assertSame( array( 'cortext/callout' ), $names( $alert ) );
+		$this->assertStringContainsString( '"backgroundColor":"blue-tint","markdownStyle":{"alert":"NOTE"}', $alert );
+		$this->assertSame( array( 'core/quote' ), $names( $quote ) );
+		$this->assertSame( array( 'core/details' ), $names( $details ) );
+		$this->assertSame( "> [!NOTE]\n> Read this.\n", ( new BlocksToMarkdown() )->convert( $alert ) );
+	}
+
 	public function test_wiki_links_stay_as_typed(): void {
 		$content = '<!-- wp:paragraph --><p>See [[Launch plan]] and [x] here.</p><!-- /wp:paragraph -->';
 

@@ -147,6 +147,7 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new TableExtension() );
 			$environment->addExtension( new TaskListExtension() );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
+			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
 			$this->converter = new MarkdownConverter( $environment );
 		}
 

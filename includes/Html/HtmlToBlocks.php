@@ -209,6 +209,11 @@ final class HtmlToBlocks {
 				return $this->list( $node );
 
 			case 'blockquote':
+				$alert = HtmlTree::attribute( $node, 'data-md-alert' );
+				if ( '' !== $alert && isset( self::ALERTS[ strtolower( $alert ) ] ) ) {
+					// A Markdown alert keeps its marker as written.
+					return array( $this->styled( $this->callout( strtolower( $alert ), $node['children'] ), array( 'alert' => $alert ) ) );
+				}
 				return array(
 					Markup::block( 'core/quote', array(), '<blockquote class="wp-block-quote">', '</blockquote>', $this->blocks( $node['children'] ) ),
 				);
@@ -607,9 +612,19 @@ final class HtmlToBlocks {
 				$type = $name;
 			}
 		}
-		list( $emoji, $background ) = self::ALERTS[ $type ];
 
 		$body = array_filter( $node['children'], static fn( $child ): bool => is_string( $child ) || ! HtmlTree::has_class( $child, 'markdown-alert-title' ) );
+		return $this->callout( $type, $body );
+	}
+
+	/**
+	 * A callout for an alert type, holding the blocks of some nodes.
+	 *
+	 * @param string $type  Alert type, a key of `ALERTS`.
+	 * @param array  $nodes Body nodes.
+	 */
+	private function callout( string $type, array $nodes ): array {
+		list( $emoji, $background ) = self::ALERTS[ $type ];
 		return Markup::block(
 			'cortext/callout',
 			array(
@@ -621,9 +636,10 @@ final class HtmlToBlocks {
 			),
 			'',
 			'',
-			$this->blocks( $body )
+			$this->blocks( $nodes )
 		);
 	}
+
 
 	/**
 	 * Inline HTML for rich text: the formats the editor knows, links with
