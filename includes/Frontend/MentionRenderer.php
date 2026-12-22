@@ -16,7 +16,6 @@ use Cortext\Mention\Mention;
 use Cortext\Mention\People;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
-use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\SvgIcon;
 use Cortext\Runtime\Features;
 use WP_Post;
@@ -288,15 +287,6 @@ final class MentionRenderer {
 				array(
 					'type' => 'wp',
 					'name' => 'collection',
-				)
-			);
-		}
-
-		if ( ! DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
-			return (string) wp_json_encode(
-				array(
-					'type' => 'wp',
-					'name' => 'listItem',
 				)
 			);
 		}
