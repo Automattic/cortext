@@ -405,7 +405,8 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	align-items: center;
 	gap: $grid-unit-05;
 	max-width: var(--wp--style--global--content-size, 840px);
-	width: 100%;
+	// Less its padding, or a narrow document scrolls sideways.
+	width: calc(100% - #{$grid-unit-20 * 2});
 	margin: $grid-unit-10 auto $grid-unit-10;
 	padding: 0 $grid-unit-20;
 

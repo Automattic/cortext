@@ -60,6 +60,14 @@ function RootLayout() {
 				return;
 			}
 			event.preventDefault();
+			// The drawer would open over a peek that covers the page.
+			if (
+				document.querySelector(
+					'.cortext-row-detail-sidebar-shell--covers-page'
+				)
+			) {
+				return;
+			}
 			toggleSidebar();
 		};
 		window.addEventListener( 'keydown', onKeyDown );

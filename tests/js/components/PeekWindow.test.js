@@ -7,6 +7,12 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useViewportMatch: jest.fn( () => false ),
+} ) );
+
+import { useViewportMatch } from '@wordpress/compose';
 import PeekWindow from '../../../src/components/PeekWindow';
 
 function renderWindow( props = {} ) {
@@ -72,6 +78,20 @@ describe( 'PeekWindow', () => {
 		} );
 
 		expect( onRequestClose ).not.toHaveBeenCalled();
+	} );
+
+	it( 'behaves as a modal on a narrow screen, where a side peek covers the page', () => {
+		useViewportMatch.mockReturnValue( true );
+		const { onRequestClose, peekWindow } = renderWindow();
+
+		expect( peekWindow ).toHaveFocus();
+		expect( screen.queryByRole( 'separator' ) ).not.toBeInTheDocument();
+
+		fireEvent.keyDown( screen.getByRole( 'button', { name: 'Inside' } ), {
+			key: 'Escape',
+		} );
+		expect( onRequestClose ).toHaveBeenCalledTimes( 1 );
+		useViewportMatch.mockReturnValue( false );
 	} );
 
 	it( 'wraps focus at the edges of a center peek', () => {

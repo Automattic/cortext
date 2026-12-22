@@ -1,4 +1,8 @@
-import { useFocusOnMount, useMergeRefs } from '@wordpress/compose';
+import {
+	useFocusOnMount,
+	useMergeRefs,
+	useViewportMatch,
+} from '@wordpress/compose';
 import {
 	useCallback,
 	useEffect,
@@ -192,7 +196,8 @@ function useSideWidth() {
 // One open document, shown as a side peek or a center peek. Switching modes
 // only changes this window's box, so its content stays mounted and reflows
 // while the box animates. A center peek behaves as a modal dialog: it takes
-// focus, keeps Tab inside, and closes on Escape.
+// focus, keeps Tab inside, and closes on Escape. On a narrow screen both modes
+// cover the page, so both do.
 export default function PeekWindow( {
 	mode,
 	openedAsCenter,
@@ -202,6 +207,8 @@ export default function PeekWindow( {
 	children,
 } ) {
 	const isCenter = mode === 'modal';
+	const coversPage = useViewportMatch( 'medium', '<' );
+	const isModal = isCenter || coversPage;
 	const { width, handleProps } = useSideWidth();
 	const windowRef = useRef( null );
 	// Give focus back to whatever opened the peek. Read the opener as the
@@ -212,9 +219,9 @@ export default function PeekWindow( {
 			openerRef.current = focusedElementIn( node.ownerDocument );
 		}
 	}, [] );
-	// A center peek takes focus on the window itself, like a modal frame. Its
+	// A modal peek takes focus on the window itself, like a modal frame. Its
 	// first control can be a loading placeholder that unmounts a moment later.
-	const focusOnMountRef = useFocusOnMount( openedAsCenter );
+	const focusOnMountRef = useFocusOnMount( openedAsCenter || coversPage );
 	const ref = useMergeRefs( [
 		windowRef,
 		captureOpenerRef,
@@ -262,7 +269,7 @@ export default function PeekWindow( {
 	onRequestCloseRef.current = onRequestClose;
 	useEffect( () => {
 		const element = windowRef.current;
-		if ( ! isCenter || ! element ) {
+		if ( ! isModal || ! element ) {
 			return undefined;
 		}
 		const onKeyDown = ( event ) => {
@@ -289,9 +296,9 @@ export default function PeekWindow( {
 		};
 		element.addEventListener( 'keydown', onKeyDown );
 		return () => element.removeEventListener( 'keydown', onKeyDown );
-	}, [ isCenter ] );
+	}, [ isModal ] );
 
-	// Keep Tab inside a center peek. Focus that leaves the content lands on a
+	// Keep Tab inside a modal peek. Focus that leaves the content lands on a
 	// sentinel at either edge, which sends it to the other end. Unlike a
 	// keydown trap, this also catches Tab pressed inside the editor iframe.
 	const wrapFocus = ( toEnd ) => {
@@ -301,7 +308,7 @@ export default function PeekWindow( {
 			: tabbables[ 0 ];
 		target?.focus();
 	};
-	const showSentinels = isCenter && ! isClosing;
+	const showSentinels = isModal && ! isClosing;
 
 	const onAnimationEnd = ( event ) => {
 		if ( isClosing && event.target === event.currentTarget ) {
@@ -319,6 +326,9 @@ export default function PeekWindow( {
 					: '' ) +
 				( openedAsCenter
 					? ' cortext-row-detail-sidebar-shell--opened-center'
+					: '' ) +
+				( coversPage
+					? ' cortext-row-detail-sidebar-shell--covers-page'
 					: '' ) +
 				( isClosing
 					? ' cortext-row-detail-sidebar-shell--closing'
@@ -348,7 +358,7 @@ export default function PeekWindow( {
 					}
 				/>
 			) : null }
-			{ ! isClosing && ! isCenter ? (
+			{ ! isClosing && ! isModal ? (
 				<div
 					className="cortext-row-detail-sidebar-shell__resize-handle"
 					role="separator"

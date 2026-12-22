@@ -13,7 +13,7 @@
 import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, CheckboxControl } from '@wordpress/components';
-import { useMergeRefs } from '@wordpress/compose';
+import { useMergeRefs, useViewportMatch } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
@@ -1281,6 +1281,9 @@ export default function RowProperties( {
 		refreshRows,
 	} = useContext( RowMutationContext );
 	const saveRowDocumentField = useSaveRowDocumentField();
+	const stackedClass = useViewportMatch( 'small', '<' )
+		? ' cortext-row-detail__properties--stacked'
+		: '';
 	const [ localOptionOverrides, setLocalOptionOverrides ] = useState( {} );
 	const [ localFormatOverrides, setLocalFormatOverrides ] = useState( {} );
 	const [ activeLayoutFieldId, setActiveLayoutFieldId ] = useState( null );
@@ -2127,7 +2130,7 @@ export default function RowProperties( {
 	const rows = (
 		<div
 			ref={ rowsRef }
-			className="cortext-row-detail__properties cortext-row-detail__properties--rows"
+			className={ `cortext-row-detail__properties cortext-row-detail__properties--rows${ stackedClass }` }
 			aria-label={ fieldCountLabel }
 			aria-disabled={ saveLockedForRender || undefined }
 		>
@@ -2180,7 +2183,10 @@ export default function RowProperties( {
 			>
 				{ rows }
 			</SortableContext>
-			<DragOverlay dropAnimation={ dropAnimation }>
+			<DragOverlay
+				className={ stackedClass.trim() }
+				dropAnimation={ dropAnimation }
+			>
 				{ activeLayoutField ? (
 					<div className="cortext-drag-lift">
 						<RowPropertyDragOverlay
