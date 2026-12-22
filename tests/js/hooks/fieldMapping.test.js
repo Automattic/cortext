@@ -2,13 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { DataForm, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import {
-	dataViewsFilterByForType,
 	elementsFromOptions,
 	mapField,
-	parseFormat,
-	rollupDisplayType,
 	systemFields,
 } from '../../../src/hooks/fieldMapping';
+import {
+	dataViewsFilterByForType,
+	rollupDisplayType,
+} from '../../../src/utils/propertyFields';
 
 describe( 'elementsFromOptions', () => {
 	it( 'returns undefined for falsy input', () => {
@@ -53,36 +54,6 @@ describe( 'elementsFromOptions', () => {
 				] )
 			)
 		).toEqual( [ { value: 'a', label: 'A', color: '#ffe2dd' } ] );
-	} );
-} );
-
-describe( 'parseFormat', () => {
-	it( 'returns undefined for falsy input', () => {
-		expect( parseFormat( null ) ).toBeUndefined();
-		expect( parseFormat( '' ) ).toBeUndefined();
-	} );
-
-	it( 'returns undefined for malformed JSON', () => {
-		expect( parseFormat( '{not json' ) ).toBeUndefined();
-	} );
-
-	it( 'returns undefined for non-objects', () => {
-		expect( parseFormat( '"hello"' ) ).toBeUndefined();
-		expect( parseFormat( '[1,2]' ) ).toBeUndefined();
-	} );
-
-	it( 'parses a JSON object', () => {
-		expect( parseFormat( '{"style":"comma","decimals":2}' ) ).toEqual( {
-			style: 'comma',
-			decimals: 2,
-		} );
-	} );
-
-	it( 'accepts an already-parsed object', () => {
-		expect( parseFormat( { style: 'us', time: false } ) ).toEqual( {
-			style: 'us',
-			time: false,
-		} );
 	} );
 } );
 

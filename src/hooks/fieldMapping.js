@@ -1,159 +1,32 @@
-import { __ } from '@wordpress/i18n';
-
+// The table columns for a collection's properties: what `propertyFields`
+// says about each property, plus the cell and header DataViews draws.
 import EditableCell, {
 	formatDateValue,
 	formatDisplay,
 	formatNumberValue,
 } from '../components/EditableCell';
 import { SystemFieldIcon } from '../components/fields/fieldTypes';
-import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
 import { sortByDateRangeStart } from '../utils/dateRange';
-import { STATUS_GROUP_FILTER_ELEMENTS, STATUS_GROUPS } from './statusGroups';
+import { STATUS_GROUP_FILTER_ELEMENTS } from './statusGroups';
 import { peopleFromValue } from '../components/fields/PersonChips';
+import {
+	EDITABLE_TYPES,
+	ROLLUP_NUMERIC_AGGREGATORS,
+	ROLLUP_SCALAR_DATE_AGGREGATORS,
+	checkboxFieldValue,
+	fieldValue,
+	personElements,
+	propertyField,
+	rollupDisplayType,
+	systemPropertyFields,
+} from '../utils/propertyFields';
 
 // Re-export for existing call sites. The implementation lives in
 // `optionElements` (a leaf module with no React/component imports) so
 // it can be pulled into both UI code and Jest unit tests of
 // `useFieldMutations` without dragging `@wordpress/components` along.
 export { elementsFromOptions };
-
-// Parses stored format meta (number_format / date_format) into a plain
-// object. Same forgiving contract as `elementsFromOptions`: malformed
-// JSON, non-objects, and empty values all return `undefined` so callers
-// fall through to type-level defaults.
-export function parseFormat( raw ) {
-	if ( ! raw ) {
-		return undefined;
-	}
-	let parsed;
-	try {
-		parsed = typeof raw === 'string' ? JSON.parse( raw ) : raw;
-	} catch {
-		return undefined;
-	}
-	if ( ! parsed || typeof parsed !== 'object' || Array.isArray( parsed ) ) {
-		return undefined;
-	}
-	return parsed;
-}
-
-// Cortext field types that this client knows how to edit inline. Anything
-// outside this set (formula, rollup, …) renders read-only — see
-// `EditableCell`'s `readOnly` branch.
-export const EDITABLE_TYPES = new Set( [
-	'text',
-	'number',
-	'email',
-	'phone',
-	'url',
-	'place',
-	'select',
-	'multiselect',
-	'date',
-	'datetime',
-	'checkbox',
-	'relation',
-	'files',
-	'person',
-] );
-
-const SEARCHABLE_TYPES = new Set( [
-	'text',
-	'email',
-	'phone',
-	'url',
-	'place',
-] );
-const DATAVIEWS_TEXT_FILTER_OPERATORS = [
-	'is',
-	'isNot',
-	'contains',
-	'notContains',
-	'startsWith',
-];
-const DATAVIEWS_NUMBER_FILTER_OPERATORS = [
-	'is',
-	'greaterThan',
-	'lessThan',
-	'between',
-];
-const DATAVIEWS_DATE_FILTER_OPERATORS = [ 'on', 'before', 'after', 'between' ];
-const DATAVIEWS_DATETIME_FILTER_OPERATORS = [ 'on', 'before', 'after' ];
-const DATAVIEWS_OPTION_FILTER_OPERATORS = [ 'isAny', 'isNone' ];
-const ROLLUP_VALUE_AGGREGATORS = new Set( [ 'show_original', 'show_unique' ] );
-const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
-	'count',
-	'count_values',
-	'count_unique',
-	'empty',
-	'not_empty',
-	'percent_empty',
-	'percent_not_empty',
-	'checked',
-	'unchecked',
-	'percent_checked',
-	'percent_unchecked',
-	'sum',
-	'avg',
-	'median',
-	'min',
-	'max',
-	'range',
-] );
-const ROLLUP_SCALAR_DATE_AGGREGATORS = new Set( [ 'earliest', 'latest' ] );
-const ROLLUP_PERCENT_AGGREGATORS = new Set( [
-	'percent_empty',
-	'percent_not_empty',
-	'percent_checked',
-	'percent_unchecked',
-] );
-const FORMULA_RESULT_TYPES = new Set( [
-	'text',
-	'number',
-	'date',
-	'datetime',
-	'checkbox',
-] );
-
-function parseBooleanMeta( raw, fallback = false ) {
-	if ( raw === undefined || raw === null || raw === '' ) {
-		return fallback;
-	}
-	if ( typeof raw === 'boolean' ) {
-		return raw;
-	}
-	return [ '1', 'true', 'yes', 'on' ].includes(
-		String( raw ).trim().toLowerCase()
-	);
-}
-
-export function rollupDisplayType( meta ) {
-	const aggregator = meta?.rollup_aggregator ?? 'count';
-	if ( aggregator === 'date_range' ) {
-		return 'rollup-date-range';
-	}
-	if ( ROLLUP_VALUE_AGGREGATORS.has( aggregator ) ) {
-		const targetType = meta?.rollup_target_type ?? 'text';
-		// Titles read as text.
-		if ( targetType === 'title' ) {
-			return 'text';
-		}
-		if ( targetType === 'select' ) {
-			return 'multiselect';
-		}
-		// A list of places reads as text: one map link can't hold them all.
-		return targetType === 'place' ? 'text' : targetType;
-	}
-	if ( ! ROLLUP_SCALAR_DATE_AGGREGATORS.has( aggregator ) ) {
-		return 'number';
-	}
-	// Preserve the target field's date/datetime distinction so
-	// `formatDateValue` can take its timezone-safe `date` path on
-	// `YYYY-MM-DD` values. Defaults to `date` when unknown — that's the
-	// branch that won't shift west of UTC.
-	return meta?.rollup_target_type === 'datetime' ? 'datetime' : 'date';
-}
 
 function buildRender(
 	id,
@@ -208,19 +81,6 @@ function SystemHeaderLabel( { fieldId, children } ) {
 	);
 }
 
-function rollupTargetFormat( meta ) {
-	if ( meta?.rollup_target_type === 'number' ) {
-		return parseFormat( meta?.rollup_target_number_format );
-	}
-	if (
-		meta?.rollup_target_type === 'date' ||
-		meta?.rollup_target_type === 'datetime'
-	) {
-		return parseFormat( meta?.rollup_target_date_format );
-	}
-	return undefined;
-}
-
 function dataViewsNumberFormat( format ) {
 	if ( format?.decimals === undefined || format.decimals === null ) {
 		return undefined;
@@ -232,27 +92,6 @@ function dataViewsNumberFormat( format ) {
 function getNumberValueFormatted( format ) {
 	return ( { item, field } ) =>
 		formatNumberValue( field.getValue( { item } ), format );
-}
-
-function fieldRelationConfig( field, type, rollupTargetType ) {
-	if ( type === 'relation' ) {
-		return {
-			targetCollectionId: Number( field.meta?.related_collection_id ),
-			multiple: parseBooleanMeta( field.meta?.relation_multiple, true ),
-		};
-	}
-	if ( type === 'rollup' && rollupTargetType === 'relation' ) {
-		return {
-			targetCollectionId: Number(
-				field.meta?.rollup_target_related_collection_id
-			),
-			multiple: parseBooleanMeta(
-				field.meta?.rollup_target_relation_multiple,
-				true
-			),
-		};
-	}
-	return undefined;
 }
 
 function isEmptySortValue( value ) {
@@ -333,254 +172,54 @@ function sortRelationValues( av, bv, direction ) {
 	return direction === 'asc' ? result : -result;
 }
 
-function supportedDataViewsOperators( operators, candidates ) {
-	return candidates.filter( ( operator ) => operators.includes( operator ) );
-}
-
-export function dataViewsFilterByForType( type, operators ) {
-	let supported = [];
-	switch ( type ) {
-		case 'text':
-		case 'email':
-		case 'phone':
-		case 'url':
-		case 'place':
-			supported = supportedDataViewsOperators(
-				operators,
-				DATAVIEWS_TEXT_FILTER_OPERATORS
-			);
-			break;
-		case 'number':
-			supported = supportedDataViewsOperators(
-				operators,
-				DATAVIEWS_NUMBER_FILTER_OPERATORS
-			);
-			break;
-		case 'date':
-			supported = supportedDataViewsOperators(
-				operators,
-				DATAVIEWS_DATE_FILTER_OPERATORS
-			);
-			break;
-		case 'datetime':
-			supported = supportedDataViewsOperators(
-				operators,
-				DATAVIEWS_DATETIME_FILTER_OPERATORS
-			);
-			break;
-		case 'select':
-		case 'multiselect':
-		case 'person':
-			supported = supportedDataViewsOperators(
-				operators,
-				DATAVIEWS_OPTION_FILTER_OPERATORS
-			);
-			break;
-		default:
-			return undefined;
-	}
-	return supported.length > 0 ? { operators: supported } : undefined;
-}
-
-function fieldValue( item, id ) {
-	if ( item && Object.prototype.hasOwnProperty.call( item, id ) ) {
-		return item[ id ];
-	}
-	return item?.meta?.[ id ] ?? null;
-}
-
-function checkboxFieldValue( item, id ) {
-	return parseBooleanMeta( fieldValue( item, id ), false );
-}
-
-// The server's operators for the built-in properties. See
-// `RowsSystemFields` in `includes/Rest/RowsSystemFields.php`.
-const SYSTEM_DATE_OPERATORS = [ 'is', 'on', 'before', 'after', 'between' ];
-const SYSTEM_PERSON_OPERATORS = [ 'is', 'isNot', 'isAny', 'isNone' ];
-
-function systemDateField( id, label ) {
+// What each built-in property's column draws on top of the property.
+function withSystemChrome( property ) {
+	const { id, label } = property;
+	const render =
+		property.cortextFieldType === 'datetime'
+			? ( { item } ) => (
+					<span className="cortext-cell-readonly">
+						{ formatDateValue( item?.[ id ], 'datetime' ) }
+					</span>
+			  )
+			: ( { item } ) => (
+					<span className="cortext-cell-readonly">
+						{ property.getValueFormatted( { item } ) }
+					</span>
+			  );
 	return {
-		id,
-		label,
+		...property,
 		header: <SystemHeaderLabel fieldId={ id }>{ label }</SystemHeaderLabel>,
-		type: 'datetime',
-		cortextType: 'datetime',
-		cortextFieldType: 'datetime',
-		sortable: true,
-		filterable: true,
-		operators: SYSTEM_DATE_OPERATORS,
-		filterBy: dataViewsFilterByForType( 'datetime', SYSTEM_DATE_OPERATORS ),
-		editable: false,
-		enableSorting: true,
-		getValue: ( { item } ) => item?.[ id ] ?? null,
-		render: ( { item } ) => (
-			<span className="cortext-cell-readonly">
-				{ formatDateValue( item?.[ id ], 'datetime' ) }
-			</span>
-		),
+		render,
 	};
 }
 
-// Person values are user IDs so filters can match them. The row also
-// carries the display name, which cells show and sorting compares.
-function systemPersonField( id, label, elements ) {
-	const nameOf = ( item ) => String( item?.[ id ] ?? '' );
-	return {
-		id,
-		label,
-		header: <SystemHeaderLabel fieldId={ id }>{ label }</SystemHeaderLabel>,
-		type: 'integer',
-		cortextType: 'person',
-		cortextQueryType: 'person',
-		cortextFieldType: 'person',
-		cortextElements: elements,
-		elements,
-		sortable: true,
-		filterable: true,
-		operators: SYSTEM_PERSON_OPERATORS,
-		filterBy: dataViewsFilterByForType( 'person', SYSTEM_PERSON_OPERATORS ),
-		editable: false,
-		enableSorting: true,
-		getValue: ( { item } ) => item?.[ `${ id }_id` ] ?? null,
-		getValueFormatted: ( { item } ) => nameOf( item ),
-		sort: ( a, b, direction ) => {
-			const diff = nameOf( a ).localeCompare( nameOf( b ) );
-			return direction === 'asc' ? diff : -diff;
-		},
-		render: ( { item } ) => (
-			<span className="cortext-cell-readonly">{ nameOf( item ) }</span>
-		),
-	};
-}
-
-function personElements( people ) {
-	return ( people ?? [] ).map( ( person ) => ( {
-		value: person.id,
-		label: person.name,
-	} ) );
-}
-
-// Returns the four read-only built-in properties shown alongside each
-// collection's own: created at, last edited at, created by, last edited
-// by. The values come straight off the row payload (`format_row` in the
-// REST controller). `people` are the choices for the person filters: the
-// collection's `cortext_people` plus the current user.
-//
-// `editable: false` and no `recordId` keeps them out of the default
-// `view.fields` seed, so they start hidden and can be shown from the
-// view options' Properties list.
+// The built-in properties' columns; see `systemPropertyFields`.
 export function systemFields( people ) {
-	const elements = personElements( people );
-	return [
-		systemDateField( 'created_at', __( 'Created', 'cortext' ) ),
-		systemPersonField(
-			'created_by',
-			__( 'Created by', 'cortext' ),
-			elements
-		),
-		systemDateField( 'modified_at', __( 'Last edited', 'cortext' ) ),
-		systemPersonField(
-			'modified_by',
-			__( 'Last edited by', 'cortext' ),
-			elements
-		),
-	];
+	return systemPropertyFields( people ).map( withSystemChrome );
 }
 
 export function mapField( field, people = [] ) {
-	const id = `field-${ field.id }`;
-	// Prefer `title.raw` over `title.rendered`: the latter has the
-	// `the_title` filter applied (wptexturize, entity encoding), which
-	// turns `&` into `&#038;`. We render the label as a JSX text child
-	// (auto-escaped by React), so the entity layer is unwanted noise.
-	const label = field.title?.raw || field.title?.rendered || `#${ field.id }`;
-	const type = field.meta?.type ?? 'text';
-	const formulaMeta = field.cortext_formula ?? {};
-	let formulaResultType = null;
-	if ( type === 'formula' ) {
-		const rawFormulaResultType =
-			formulaMeta.result_type ?? field.meta?.formula_result_type;
-		formulaResultType = FORMULA_RESULT_TYPES.has( rawFormulaResultType )
-			? rawFormulaResultType
-			: 'text';
-	}
-	let queryType = type;
-	if ( type === 'formula' ) {
-		queryType = formulaResultType;
-	} else if ( type === 'unique_id' ) {
-		// IDs are stored and queried as plain numbers.
-		queryType = 'number';
-	}
-	const rollupTargetType = field.meta?.rollup_target_type;
-	const elements = elementsFromOptions(
-		type === 'rollup'
-			? field.meta?.rollup_target_options
-			: field.meta?.options
-	);
-	const optionGroups =
-		type === 'select' && field.meta?.status_groups ? STATUS_GROUPS : [];
-	const description = field.meta?.description ?? '';
-	const defaultConfig = parseDefaultConfig(
-		field.meta?.default_value,
-		type,
-		elements
-	);
-	let format;
-	if ( type === 'number' ) {
-		format = parseFormat( field.meta?.number_format );
-	} else if ( type === 'unique_id' ) {
-		format = { id_prefix: field.meta?.id_prefix ?? '' };
-	} else if ( type === 'person' ) {
-		format = { person_single: Boolean( field.meta?.person_single ) };
-	} else if ( type === 'date' || type === 'datetime' ) {
-		format = parseFormat( field.meta?.date_format );
-	} else if ( type === 'rollup' ) {
-		const aggregator = field.meta?.rollup_aggregator ?? 'count';
-		format = {
-			...( rollupTargetFormat( field.meta ) ?? {} ),
-			rollup_aggregator: aggregator,
-			rollup_target_type: rollupTargetType,
-		};
-		if ( ROLLUP_PERCENT_AGGREGATORS.has( aggregator ) ) {
-			format.style = 'percent';
-			format.decimals = format.decimals ?? 0;
-		}
-	}
-	const relation = fieldRelationConfig( field, type, rollupTargetType );
-	// The reason the server flagged this rollup, or '' when it computes.
-	const rollupInvalid =
-		type === 'rollup' ? String( field.meta?.rollup_invalid ?? '' ) : '';
-	const capabilities = field.cortext_capabilities ?? {};
-	const operators = Array.isArray( capabilities.operators )
-		? capabilities.operators
-		: [];
-	const base = {
+	const model = propertyField( field );
+	const {
 		id,
 		label,
-		description,
-		recordId: field.id,
-		cortextType: type,
-		cortextQueryType: queryType,
-		sortable: capabilities.sortable === true,
-		filterable: capabilities.filterable === true,
-		operators,
-		filterBy: dataViewsFilterByForType( queryType, operators ),
-		relatedCollectionId: relation?.targetCollectionId,
-		relationMultiple: relation?.multiple,
-		rollupAggregator: field.meta?.rollup_aggregator,
-		rollupRelationFieldId: Number( field.meta?.rollup_relation_field_id ),
-		// `title` when the rollup reads the related documents' titles.
-		rollupTargetFieldId:
-			! Number( field.meta?.rollup_target_field_id ) &&
-			field.meta?.rollup_target_type === 'title'
-				? 'title'
-				: Number( field.meta?.rollup_target_field_id ),
-		formulaExpression:
-			formulaMeta.expression ?? field.meta?.expression ?? '',
+		cortextFieldType: type,
+		cortextElements: elements,
+		cortextFormat: format,
+		cortextOptionGroups: optionGroups,
 		formulaResultType,
-		formulaDepFieldIds: Array.isArray( formulaMeta.dep_field_ids )
-			? formulaMeta.dep_field_ids.map( Number ).filter( Boolean )
-			: [],
+	} = model;
+	// The cell takes a relation's settings as one object.
+	const relation =
+		model.relatedCollectionId === undefined
+			? undefined
+			: {
+					targetCollectionId: model.relatedCollectionId,
+					multiple: model.relationMultiple,
+			  };
+	const base = {
+		...model,
 		// Header content is just an aria-hidden marker.
 		// `ColumnHeaderActions` queries the DOM for it and portals our
 		// combined-dropdown trigger into the owning <th>; DataViews'
@@ -596,7 +235,6 @@ export function mapField( field, people = [] ) {
 				/>
 			</HeaderLabel>
 		),
-		getValue: ( { item } ) => fieldValue( item, id ),
 		render: buildRender(
 			id,
 			type,
@@ -606,18 +244,6 @@ export function mapField( field, people = [] ) {
 			relation,
 			formulaResultType
 		),
-		editable: EDITABLE_TYPES.has( type ),
-		enableGlobalSearch: SEARCHABLE_TYPES.has( queryType ),
-		cortextFieldType: type,
-		// A select with option groups is a Status property: same storage,
-		// its own icon.
-		cortextIconType: optionGroups.length > 0 ? 'status' : type,
-		cortextOptionGroups: optionGroups,
-		cortextElements: elements,
-		cortextFormat: format,
-		cortextDefaultConfig: defaultConfig,
-		cortextRollupInvalid: rollupInvalid,
-		cortextRecordId: field.id,
 	};
 
 	switch ( type ) {

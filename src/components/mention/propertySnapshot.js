@@ -8,7 +8,7 @@ import { propertyText } from '../../utils/propertyText';
  * A reference that shows the property's name, faded: for an empty value, and
  * in a template, where each row fills in its own.
  *
- * @param {Object} field Field from `mapField` or `systemFields`.
+ * @param {Object} field Property from `propertyField` or `systemPropertyFields`, or a table column built on one.
  * @return {{text: string, html: string, empty: boolean}} Snapshot.
  */
 export function propertyPlaceholder( field ) {
@@ -27,7 +27,7 @@ export function propertyPlaceholder( field ) {
  * Text properties are saved HTML-encoded (`a < b` as `a &lt; b`), and the
  * preview goes in as plain text, so decode it first.
  *
- * @param {Object} field  Field from `mapField` or `systemFields`.
+ * @param {Object} field  Property from `propertyField` or `systemPropertyFields`, or a table column built on one.
  * @param {Object} record Edited row record.
  * @return {{text: string, html: string, empty: boolean}} Snapshot.
  */
