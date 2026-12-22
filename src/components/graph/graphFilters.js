@@ -64,21 +64,12 @@ export function buildGroups( graph ) {
 	return groups;
 }
 
-// The documents and links left once hidden groups are taken out. A document
-// whose every link went to a hidden one goes too, as on the full map.
-export function visibleGraph( graph, hidden ) {
-	if ( ! hidden.size ) {
-		return graph;
-	}
-	const shown = new Set(
-		graph.nodes
-			.filter( ( node ) => ! hidden.has( groupOf( node ) ) )
-			.map( ( node ) => node.id )
-	);
+// The documents in `ids` and the links between them. Links are counted
+// again, so sizes and cards match what's left.
+function keepDocuments( graph, ids ) {
 	const edges = graph.edges.filter(
-		( edge ) => shown.has( edge.source ) && shown.has( edge.target )
+		( edge ) => ids.has( edge.source ) && ids.has( edge.target )
 	);
-	// Links are counted again, so sizes and cards match what's left.
 	const degree = new Map();
 	edges.forEach( ( { source, target } ) => {
 		degree.set( source, ( degree.get( source ) ?? 0 ) + 1 );
@@ -91,6 +82,37 @@ export function visibleGraph( graph, hidden ) {
 			.map( ( node ) => ( { ...node, degree: degree.get( node.id ) } ) ),
 		edges,
 	};
+}
+
+// The documents and links left once hidden groups are taken out. A document
+// whose every link went to a hidden one goes too, as on the full map.
+export function visibleGraph( graph, hidden ) {
+	if ( ! hidden.size ) {
+		return graph;
+	}
+	return keepDocuments(
+		graph,
+		new Set(
+			graph.nodes
+				.filter( ( node ) => ! hidden.has( groupOf( node ) ) )
+				.map( ( node ) => node.id )
+		)
+	);
+}
+
+// The part of the map within `steps` links of a document.
+export function nearbyGraph( graph, id, steps ) {
+	const near = new Set( [ id ] );
+	for ( let step = 0; step < steps; step++ ) {
+		const reached = [];
+		graph.edges.forEach( ( { source, target } ) => {
+			if ( near.has( source ) !== near.has( target ) ) {
+				reached.push( source, target );
+			}
+		} );
+		reached.forEach( ( node ) => near.add( node ) );
+	}
+	return keepDocuments( graph, near );
 }
 
 // The documents whose title has `search`, by title, and the set to light:

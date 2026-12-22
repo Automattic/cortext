@@ -7,6 +7,10 @@ import {
 	SearchControl,
 	Spinner,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHStack as HStack,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHeading as Heading,
@@ -15,7 +19,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { chevronDown, chevronUp, funnel } from '@wordpress/icons';
+import { chevronDown, chevronUp, close, funnel } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
 import './GraphPane.scss';
@@ -30,10 +34,20 @@ import {
 	buildGroups,
 	groupColor,
 	groupIds,
+	groupOf,
+	nearbyGraph,
 	searchMatches,
 	subtitlesOf,
 	visibleGraph,
 } from './graphFilters';
+
+// How far from the selected document the map goes; 0 shows all of it.
+const NEARBY_STEPS = [
+	{ value: 0, label: __( 'All', 'cortext' ) },
+	{ value: 1, label: __( '1 link', 'cortext' ) },
+	{ value: 2, label: __( '2 links', 'cortext' ) },
+	{ value: 3, label: __( '3 links', 'cortext' ) },
+];
 
 const GRAPH_LINK_LABELS = {
 	mention: __( 'Mentions', 'cortext' ),
@@ -51,6 +65,7 @@ export default function GraphPane( {
 	const [ types, setTypes ] = useState( GRAPH_LINK_TYPES );
 	const [ hiddenGroups, setHiddenGroups ] = useState( () => new Set() );
 	const [ focusId, setFocusId ] = useState( null );
+	const [ nearby, setNearby ] = useState( 0 );
 	const [ search, setSearch ] = useState( '' );
 	// Bumped to bring the focused document back to the middle.
 	const [ focusKey, setFocusKey ] = useState( 0 );
@@ -73,13 +88,25 @@ export default function GraphPane( {
 		setHiddenGroups( new Set() );
 		setTypes( GRAPH_LINK_TYPES );
 		setFocusId( requestedFocusId );
+		setNearby( 0 );
 		setFocusKey( ( key ) => key + 1 );
 		navigate( { to: '/$', params: { _splat: GRAPH_URI }, replace: true } );
 	}, [ requestedFocusId, navigate ] );
 	const groups = useMemo( () => buildGroups( fullGraph ), [ fullGraph ] );
-	const graph = useMemo(
+	const filteredGraph = useMemo(
 		() => visibleGraph( fullGraph, hiddenGroups ),
 		[ fullGraph, hiddenGroups ]
+	);
+	const focused = filteredGraph.nodes.find( ( node ) => node.id === focusId );
+	// The way out of a nearby map is on the selected document's panel, so
+	// it lasts only while there's one.
+	const steps = focused ? nearby : 0;
+	const graph = useMemo(
+		() =>
+			steps
+				? nearbyGraph( filteredGraph, focusId, steps )
+				: filteredGraph,
+		[ filteredGraph, focusId, steps ]
 	);
 	// Collections hidden earlier may not be on this map, so count only the
 	// ones it has.
@@ -94,28 +121,35 @@ export default function GraphPane( {
 		() => subtitlesOf( graph, { linkCounts: showLinkCounts } ),
 		[ graph, showLinkCounts ]
 	);
+	// The search goes over every document, also from a nearby map.
 	const { matches, lit: found } = useMemo(
-		() => searchMatches( graph, search ),
-		[ graph, search ]
+		() => searchMatches( filteredGraph, search ),
+		[ filteredGraph, search ]
 	);
 	const [ showLegend, setShowLegend ] = useState( true );
 	const [ pressedGroup, setPressedGroup ] = useState( null );
 	const [ pointedGroup, setPointedGroup ] = useState( null );
-	const legendGroups = useMemo(
-		() => groups.filter( ( group ) => ! hiddenGroups.has( group.key ) ),
-		[ groups, hiddenGroups ]
-	);
+	const legendGroups = useMemo( () => {
+		const shown = new Set( graph.nodes.map( groupOf ) );
+		return groups.filter( ( group ) => shown.has( group.key ) );
+	}, [ groups, graph ] );
 	const litGroup =
 		showLegend &&
 		legendGroups.find(
 			( group ) => group.key === ( pointedGroup ?? pressedGroup )
 		)?.key;
 	// A color pointed at in the legend wins over the search, and the search
-	// over a color pressed earlier.
+	// over a color pressed earlier. A nearby map is lit whole unless a color
+	// is pressed.
 	const highlightIds = useMemo( () => {
 		const fromGroup = litGroup ? groupIds( graph, litGroup ) : null;
-		return pointedGroup ? fromGroup : found ?? fromGroup;
-	}, [ graph, litGroup, pointedGroup, found ] );
+		if ( pointedGroup ) {
+			return fromGroup;
+		}
+		return steps
+			? fromGroup ?? new Set( graph.nodes.map( ( node ) => node.id ) )
+			: found ?? fromGroup;
+	}, [ graph, litGroup, pointedGroup, found, steps ] );
 
 	const toggleGroup = ( key, checked ) =>
 		setHiddenGroups( ( current ) => {
@@ -141,19 +175,25 @@ export default function GraphPane( {
 		},
 		[ navigate ]
 	);
-	// A click on the map opens the document in a peek, so the map stays.
+	// A click on the map selects the document and opens it in a peek, so the
+	// map stays.
 	const { openDocument } = useDocumentPeekActions();
 	const peek = useCallback(
-		( node ) =>
+		( node ) => {
+			setFocusId( node.id );
 			openDocument( {
 				id: node.id,
 				postType: DOCUMENT_POST_TYPE,
 				collectionId: node.collection ?? null,
-			} ),
+			} );
+		},
 		[ openDocument ]
 	);
+	const clearSelection = () => {
+		setFocusId( null );
+		setNearby( 0 );
+	};
 
-	const focused = graph.nodes.find( ( node ) => node.id === focusId );
 	const matchIndex = matches.findIndex( ( node ) => node.id === focusId );
 
 	// Enter, or the arrows, bring each match to the middle in turn.
@@ -212,6 +252,7 @@ export default function GraphPane( {
 				edges={ graph.edges }
 				focusId={ focused ? focusId : null }
 				focusKey={ focusKey }
+				fitKey={ steps ? `${ focusId }-${ steps }` : null }
 				highlightIds={ highlightIds }
 				subtitles={ subtitles }
 				relationNames={ showRelationNames }
@@ -219,6 +260,7 @@ export default function GraphPane( {
 				showProperties={ showProperties }
 				showControls
 				onOpen={ peek }
+				onClear={ clearSelection }
 				label={ __( 'Graph of linked documents', 'cortext' ) }
 			/>
 		);
@@ -260,8 +302,8 @@ export default function GraphPane( {
 
 				<div
 					className={
-						search.trim()
-							? 'cortext-graph-pane__search is-searching'
+						search.trim() || focused
+							? 'cortext-graph-pane__search is-open'
 							: 'cortext-graph-pane__search'
 					}
 				>
@@ -272,7 +314,7 @@ export default function GraphPane( {
 						value={ search }
 						onChange={ ( value ) => {
 							setSearch( value );
-							setFocusId( null );
+							clearSelection();
 						} }
 						onKeyDown={ ( event ) => {
 							if ( event.key === 'Enter' ) {
@@ -280,7 +322,7 @@ export default function GraphPane( {
 								stepMatch( event.shiftKey ? -1 : 1 );
 							} else if ( event.key === 'Escape' && search ) {
 								setSearch( '' );
-								setFocusId( null );
+								clearSelection();
 							}
 						} }
 					/>
@@ -315,20 +357,48 @@ export default function GraphPane( {
 						</HStack>
 					) : null }
 					{ focused ? (
-						<Button
-							className="cortext-graph-pane__open"
-							variant="secondary"
-							size="compact"
-							onClick={ () => open( focused ) }
-						>
-							<span className="cortext-graph-pane__open-title">
-								{ sprintf(
-									/* translators: %s: document title. */
-									__( 'Open “%s”', 'cortext' ),
-									focused.title
-								) }
-							</span>
-						</Button>
+						<VStack spacing={ 2 }>
+							<HStack spacing={ 1 }>
+								<Button
+									className="cortext-graph-pane__open"
+									variant="secondary"
+									size="compact"
+									onClick={ () => open( focused ) }
+								>
+									<span className="cortext-graph-pane__open-title">
+										{ sprintf(
+											/* translators: %s: document title. */
+											__( 'Open “%s”', 'cortext' ),
+											focused.title
+										) }
+									</span>
+								</Button>
+								<Button
+									size="compact"
+									icon={ close }
+									label={ __( 'Clear selection', 'cortext' ) }
+									onClick={ clearSelection }
+								/>
+							</HStack>
+							<ToggleGroupControl
+								label={ __( 'Only nearby', 'cortext' ) }
+								value={ nearby }
+								onChange={ ( value ) =>
+									setNearby( Number( value ) )
+								}
+								isBlock
+								__next40pxDefaultSize
+								__nextHasNoMarginBottom
+							>
+								{ NEARBY_STEPS.map( ( { value, label } ) => (
+									<ToggleGroupControlOption
+										key={ value }
+										value={ value }
+										label={ label }
+									/>
+								) ) }
+							</ToggleGroupControl>
+						</VStack>
 					) : null }
 				</div>
 

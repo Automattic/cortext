@@ -215,6 +215,15 @@ test.describe( 'Graph', () => {
 		} );
 		await search.fill( MENTIONED_TITLE );
 		await search.press( 'Enter' );
+
+		// The map can stay around it: the hub and its subpage are two links
+		// away at most, and the rows' collections leave the color key.
+		const tasksColor = pane
+			.getByRole( 'group', { name: 'Collection colors' } )
+			.getByRole( 'button', { name: `E2E Graph Tasks ${ SUFFIX }` } );
+		await pane.getByRole( 'radio', { name: '2 links' } ).click();
+		await expect( tasksColor ).toBeHidden();
+		await pane.getByRole( 'radio', { name: 'All' } ).click();
 		await pane
 			.getByRole( 'button', {
 				name: `Open “${ MENTIONED_TITLE }”`,

@@ -49,8 +49,9 @@
 		background: var(--cortext-list-pane-surface);
 		box-shadow: $elevation-x-small;
 
-		// With a search under way the field becomes a card with the results.
-		&.is-searching {
+		// With a search under way or a document selected, the field becomes a
+		// card with what goes with it.
+		&.is-open {
 			padding: $grid-unit-10;
 			border: 1px solid var(--cortext-list-pane-border);
 		}
@@ -66,8 +67,9 @@
 
 	// A long title shortens instead of widening the card.
 	&__open.components-button {
+		flex: 1 1 auto;
 		justify-content: center;
-		max-width: 100%;
+		min-width: 0;
 	}
 
 	&__open-title {
