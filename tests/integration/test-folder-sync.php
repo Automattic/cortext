@@ -511,6 +511,353 @@ final class Test_Folder_Sync extends TestCase {
 		$this->assertFileDoesNotExist( $this->root . '/Nowhere.md' );
 	}
 
+	/**
+	 * Front matter another app wrote under a name Cortext also uses.
+	 *
+	 * @dataProvider foreign_entries
+	 *
+	 * @param string $entry Line in the file.
+	 */
+	public function test_front_matter_cortext_cannot_read_stays_as_it_was( string $entry ): void {
+		$this->start();
+		file_put_contents( $this->root . '/Post.md', "---\n" . $entry . "\n---\n\nHello.\n" );
+		$this->ingest( 'Post.md' );
+		$id = ( new FolderPaths() )->document( 'Post.md' );
+
+		$this->edit( $id, 'Edited in Cortext.' );
+
+		$this->assertStringContainsString( 'Edited in Cortext.', $this->read( 'Post.md' ) );
+		$this->assertStringContainsString( "\n" . $entry . "\n", $this->read( 'Post.md' ) );
+		$this->assertSame( $id, ( new FolderPaths() )->document( 'Post.md' ) );
+
+		// A file that keeps its lines is still in step with its document.
+		$this->append( 'Post.md', 'Edited outside.' );
+		$this->ingest( 'Post.md' );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertStringContainsString( 'Edited outside.', get_post( $id )->post_content );
+	}
+
+	public static function foreign_entries(): array {
+		return array(
+			'id'         => array( 'id: 202403011200' ),
+			'author'     => array( 'author: Jane Austen' ),
+			'created'    => array( 'created: "[[2024-03-01]]"' ),
+			'published'  => array( 'published: 2024-03-01' ),
+			'cover'      => array( 'cover: ../images/cover.jpg' ),
+			'icon'       => array( 'icon: book' ),
+			'layout'     => array( 'layout: post' ),
+			'singular'   => array( 'singular: post' ),
+			'properties' => array( 'properties: none' ),
+			'traits'     => array( 'traits: [Nowhere]' ),
+		);
+	}
+
+	public function test_a_value_set_in_cortext_replaces_one_it_could_not_read(): void {
+		$this->start();
+		file_put_contents( $this->root . '/Post.md', "---\npublished: 2024-03-01\n---\n\nHello.\n" );
+		$this->ingest( 'Post.md' );
+		$id = ( new FolderPaths() )->document( 'Post.md' );
+
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'status' => 'publish' ) );
+		Folder::flush();
+		$this->assertStringContainsString( "\npublished: true\n", $this->read( 'Post.md' ) );
+
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'status' => 'private' ) );
+		Folder::flush();
+		$this->assertStringNotContainsString( 'published', $this->read( 'Post.md' ) );
+	}
+
+	public function test_a_relation_that_finds_nothing_stays_in_the_file(): void {
+		$authors = $this->collection( 'Authors' );
+		$books   = $this->collection( 'Books' );
+		$field   = Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $books . '/fields',
+			array(
+				'title'                 => 'Author',
+				'type'                  => 'relation',
+				'related_collection_id' => $authors,
+			)
+		);
+		$this->assertIsArray( $field );
+		( new Document() )->register_field_meta();
+		$this->start();
+		wp_mkdir_p( $this->root . '/Books' );
+		file_put_contents( $this->root . '/Books/Emma.md', "---\ntraits: [Books]\nAuthor: \"[[Jane Austen]]\"\n---\n\nHello.\n" );
+		$this->ingest( 'Books/Emma.md' );
+		$id = ( new FolderPaths() )->document( 'Books/Emma.md' );
+		$this->assertSame( array( $books ), ( new Documents() )->membership_ids( $id ) );
+
+		$this->edit( $id, 'Edited in Cortext.' );
+
+		$this->assertStringContainsString( 'Edited in Cortext.', $this->read( 'Books/Emma.md' ) );
+		$this->assertStringContainsString( "\nAuthor: \"[[Jane Austen]]\"\n", $this->read( 'Books/Emma.md' ) );
+	}
+
+	public function test_a_new_document_with_a_name_others_link_to_is_no_conflict(): void {
+		$id = $this->page( 'Links', 'See [[Plan]].' );
+		$this->start();
+		$this->assertStringContainsString( 'See [[Plan]].', $this->read( 'Links.md' ) );
+
+		$this->page( 'Plan', 'Text.' );
+		Folder::flush();
+		$this->append( 'Links.md', 'Edited outside.' );
+		$this->ingest( 'Links.md' );
+
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertStringContainsString( 'Edited outside.', get_post( $id )->post_content );
+		$this->assertStringContainsString( 'data-crtxt-mention', get_post( $id )->post_content );
+
+		// Another file with the same name changes where the link would go.
+		$this->page( 'Plan', 'Another.', $this->page( 'Work', 'Text.' ) );
+		Folder::flush();
+		$this->append( 'Links.md', 'Edited again.' );
+		$this->ingest( 'Links.md' );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_a_wiki_link_typed_in_cortext_is_written_as_typed(): void {
+		$this->page( 'Plan', 'Text.' );
+		$id = $this->page( 'Links', 'Empty.' );
+		$this->start();
+
+		$this->edit( $id, 'See [[Plan]].' );
+
+		$this->assertStringContainsString( "\n\nSee [[Plan]].\n", $this->read( 'Links.md' ) );
+	}
+
+	public function test_a_merge_that_also_renamed_the_file_keeps_its_document(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+
+		rename( $this->root . '/Plan.md', $this->root . '/Roadmap.md' );
+		$this->append( 'Roadmap.md', "<<<<<<< HEAD\nOurs\n=======\nTheirs\n>>>>>>> branch" );
+		$this->ingest( 'Plan.md', 'Roadmap.md' );
+
+		$this->assertSame( 'private', get_post_status( $id ) );
+		$held = ( new FolderSync() )->conflicts();
+		$this->assertSame( array( $id, 'Roadmap.md', 'git' ), array( $held[0]['id'], $held[0]['path'], $held[0]['reason'] ) );
+		$this->sync();
+		$this->assertSame( 'private', get_post_status( $id ) );
+
+		file_put_contents( $this->root . '/Roadmap.md', preg_replace( '/^(?:<<<<<<<|=======|>>>>>>>).*\n/m', '', $this->read( 'Roadmap.md' ) ) );
+		$this->ingest( 'Roadmap.md' );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertSame( array( $id ), $this->documents() );
+		$this->assertSame( 'Roadmap', get_post( $id )->post_title );
+		$this->assertStringContainsString( 'Theirs', get_post( $id )->post_content );
+	}
+
+	public function test_a_document_trashed_while_the_folder_is_away_stays_in_the_trash(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+
+		rename( $this->root, $this->root . '-away' );
+		wp_trash_post( $id );
+		Folder::flush();
+		rename( $this->root . '-away', $this->root );
+		$this->sync();
+
+		$this->assertSame( 'trash', get_post_status( $id ) );
+		$this->assertSame( array(), Folder::files() );
+		$this->assertFileExists( $this->root . '/' . Folder::TRASH . '/Plan.md' );
+	}
+
+	public function test_a_folder_seen_before_its_page_keeps_its_place(): void {
+		$this->start();
+		mkdir( $this->root . '/Projects' );
+		file_put_contents( $this->root . '/Projects.md', "All of them.\n" );
+		file_put_contents( $this->root . '/Projects/Ideas.md', "Some.\n" );
+
+		$this->ingest( 'Projects/Ideas.md' );
+		$this->ingest( 'Projects.md' );
+
+		$parent = ( new FolderPaths() )->document( 'Projects.md' );
+		$child  = ( new FolderPaths() )->document( 'Projects/Ideas.md' );
+		$this->assertGreaterThan( 0, $parent );
+		$this->assertSame( $parent, get_post( $child )->post_parent );
+		$this->edit( $child, 'More.' );
+		$this->assertSame( array( 'Projects.md', 'Projects/Ideas.md' ), Folder::files() );
+	}
+
+	public function test_what_a_held_new_page_holds_waits_for_it(): void {
+		$this->start();
+		mkdir( $this->root . '/Projects' );
+		file_put_contents( $this->root . '/Projects.md', "<<<<<<< HEAD\nOurs\n=======\nTheirs\n>>>>>>> branch\n" );
+		file_put_contents( $this->root . '/Projects/Ideas.md', "Some.\n" );
+		$this->ingest( 'Projects/Ideas.md', 'Projects.md' );
+		$this->assertSame( array(), $this->documents() );
+
+		file_put_contents( $this->root . '/Projects.md', "Ours\n" );
+		$this->ingest( 'Projects.md' );
+
+		$child = ( new FolderPaths() )->document( 'Projects/Ideas.md' );
+		$this->assertGreaterThan( 0, $child );
+		$this->assertSame( ( new FolderPaths() )->document( 'Projects.md' ), get_post( $child )->post_parent );
+	}
+
+	public function test_a_rebuild_refuses_changes_in_a_folders_page_that_got_a_file(): void {
+		$this->start();
+		mkdir( $this->root . '/Projects' );
+		file_put_contents( $this->root . '/Projects/Ideas.md', "Some.\n" );
+		$this->ingest( 'Projects/Ideas.md' );
+		$id = ( new FolderPaths() )->document( 'Projects.md' );
+		file_put_contents( $this->root . '/Projects.md', "All of them.\n" );
+		$this->ingest( 'Projects.md' );
+		Folder::paused( fn() => $this->edit( $id, 'Only in Cortext.' ) );
+
+		$this->assertInstanceOf( \WP_Error::class, ( new FolderSync() )->rebuild() );
+		$this->assertStringContainsString( 'Only in Cortext.', get_post( $id )->post_content );
+	}
+
+	public function test_picking_a_side_that_cannot_be_kept_is_an_error(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+		( new FolderSync() )->hold( $id );
+		rename( $this->root, $this->root . '-away' );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/folder/resolve/' . $id );
+		$request->set_param( 'keep', 'cortext' );
+		$this->assertSame( 409, rest_do_request( $request )->get_status() );
+
+		rename( $this->root . '-away', $this->root );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_a_late_autosave_keeps_its_text_and_leaves_the_file_alone(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+		$this->append( 'Plan.md', 'Edited outside.' );
+		$this->ingest( 'Plan.md' );
+		$file = $this->read( 'Plan.md' );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $id . '/autosaves' );
+		$request->set_header( FolderController::REVISION_HEADER, '0' );
+		$request->set_param( 'content', self::paragraph( 'Typed late.' ) );
+		$response = rest_do_request( $request );
+		Folder::flush();
+
+		$this->assertStringContainsString( 'Typed late.', get_post( $response->get_data()['id'] )->post_content );
+		$this->assertSame( $file, $this->read( 'Plan.md' ) );
+		$this->assertSame( $id, ( new FolderSync() )->conflicts()[0]['id'] );
+	}
+
+	public function test_a_mistyped_collection_does_not_lose_the_other_edits(): void {
+		$books = $this->collection( 'Books' );
+		$field = Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $books . '/fields',
+			array(
+				'title' => 'Year',
+				'type'  => 'number',
+			)
+		);
+		$this->assertIsArray( $field );
+		( new Document() )->register_field_meta();
+		$this->start();
+		wp_mkdir_p( $this->root . '/Books' );
+		file_put_contents( $this->root . '/Books/Emma.md', "---\ntraits: [Books]\nYear: 1960\n---\n\nHello.\n" );
+		$this->ingest( 'Books/Emma.md' );
+		$id = ( new FolderPaths() )->document( 'Books/Emma.md' );
+
+		file_put_contents( $this->root . '/Books/Emma.md', str_replace( array( '[Books]', '1960' ), array( '[Boks]', '1965' ), $this->read( 'Books/Emma.md' ) ) );
+		$this->ingest( 'Books/Emma.md' );
+		$this->edit( $id, 'Edited in Cortext.' );
+
+		$this->assertSame( array( $books ), ( new Documents() )->membership_ids( $id ) );
+		$this->assertStringContainsString( "\nYear: 1965\n", $this->read( 'Books/Emma.md' ) );
+		$this->assertStringContainsString( "\ntraits: [Boks]\n", $this->read( 'Books/Emma.md' ) );
+	}
+
+	public function test_a_document_moved_into_a_held_page_waits_with_it(): void {
+		$id = $this->page( 'Plan', 'Body.' );
+		$this->start();
+		mkdir( $this->root . '/Work' );
+		rename( $this->root . '/Plan.md', $this->root . '/Work/Plan.md' );
+		file_put_contents( $this->root . '/Work.md', "<<<<<<< HEAD\nOurs\n=======\nTheirs\n>>>>>>> branch\n" );
+
+		$this->ingest( 'Plan.md', 'Work/Plan.md', 'Work.md' );
+		$this->sync();
+		$this->assertSame( array( $id ), $this->documents() );
+		$this->assertSame( 'private', get_post_status( $id ) );
+
+		// Neither an edit in Cortext moves the file back out.
+		$this->edit( $id, 'Edited while it waits.' );
+		$this->assertStringContainsString( 'Body.', $this->read( 'Work/Plan.md' ) );
+		$this->edit( $id, 'Body.' );
+
+		file_put_contents( $this->root . '/Work.md', "Ours\n" );
+		$this->ingest( 'Work.md' );
+		$this->assertSame( ( new FolderPaths() )->document( 'Work.md' ), get_post( $id )->post_parent );
+		$this->assertSame( 'Plan', get_post( $id )->post_title );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->edit( $id, 'More.' );
+		$this->assertSame( array( 'Work.md', 'Work/Plan.md' ), Folder::files() );
+		$this->assertStringContainsString( 'More.', $this->read( 'Work/Plan.md' ) );
+	}
+
+	public function test_deleting_a_pages_file_leaves_the_files_it_held(): void {
+		$parent = $this->page( 'Projects', 'All of them.' );
+		$child  = $this->page( 'Rocket', 'Fast.', $parent );
+		$this->start();
+
+		unlink( $this->root . '/Projects.md' );
+		$this->ingest( 'Projects.md' );
+		$this->sync();
+
+		$this->assertSame( array( 'Projects/Rocket.md' ), array_values( array_diff( Folder::files(), array( 'Projects.md' ) ) ) );
+		$this->assertSame( 'private', get_post_status( $child ) );
+	}
+
+	public function test_a_rebuild_refuses_a_folders_page_written_but_not_saved_to_a_file(): void {
+		$this->start();
+		mkdir( $this->root . '/Projects' );
+		file_put_contents( $this->root . '/Projects/Ideas.md', "Some.\n" );
+		$this->ingest( 'Projects/Ideas.md' );
+		$this->assertIsArray( ( new FolderSync() )->rebuild(), 'A folder with no text of its own is no reason to refuse.' );
+		Folder::flush();
+
+		$id = ( new FolderPaths() )->document( 'Projects.md' );
+		Folder::paused( fn() => $this->edit( $id, 'Only in Cortext.' ) );
+		$this->assertInstanceOf( \WP_Error::class, ( new FolderSync() )->rebuild() );
+	}
+
+	public function test_renaming_a_collection_rewrites_its_documents_wherever_they_are(): void {
+		$books = $this->collection( 'Books' );
+		$page  = $this->page( 'Emma', 'Text.' );
+		$kind  = $this->collection( 'Novels' );
+		Abilities::dispatch( 'PATCH', '/cortext/v1/documents/' . $page . '/traits', array( 'add' => array( $books ) ) );
+		Abilities::dispatch( 'PUT', '/cortext/v1/documents/' . $kind . '/kind-of', array( 'collection_ids' => array( $books ) ) );
+		$this->start();
+		$path = ( new FolderPaths() )->stored( $page );
+		$this->assertStringContainsString( 'Books', $this->read( $path ) );
+
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'title' => 'Shelf' ) );
+		Folder::flush();
+		$this->assertStringContainsString( 'Shelf', $this->read( ( new FolderPaths() )->stored( $page ) ) );
+		$this->assertStringContainsString( 'Shelf', $this->read( ( new FolderPaths() )->stored( $kind ) ) );
+
+		Folder::paused( static fn() => Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'title' => 'Library' ) ) );
+		$this->append( $path, 'Edited outside.' );
+		$this->ingest( $path );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	private function collection( string $title ): int {
+		$created = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'title'              => $title,
+				'status'             => 'private',
+				'cortext_collection' => true,
+			)
+		);
+		$this->assertIsArray( $created );
+		return (int) $created['id'];
+	}
+
 	private function start(): void {
 		Folder::choose( $this->root, 1 );
 		( new FolderSync() )->start( true );

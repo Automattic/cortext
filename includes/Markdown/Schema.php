@@ -108,6 +108,16 @@ final class Schema {
 	}
 
 	/**
+	 * The lines of a file's `properties` that read as a property.
+	 *
+	 * @param array<string,mixed> $data Front matter entries.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function read( array $data ): array {
+		return array_values( array_filter( (array) ( $data[ self::KEY ] ?? array() ), static fn( $record ): bool => is_array( $record ) && isset( $record['name'], $record['type'] ) ) );
+	}
+
+	/**
 	 * The fields route settings for each record, by property name, with the
 	 * ID of the collection's field with the record's `id`, or else its name,
 	 * or 0. Names

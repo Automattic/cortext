@@ -28,6 +28,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Runtime\Experiments;
 use Cortext\Runtime\Features;
+use Cortext\Taxonomy\TraitHierarchy;
 
 final class Folder {
 
@@ -96,6 +97,7 @@ final class Folder {
 		add_action( 'set_object_terms', array( self::class, 'queue' ) );
 		add_action( 'cortext_relation_rows_changed', array( self::class, 'queue_many' ) );
 		add_action( 'save_post_' . Field::POST_TYPE, array( self::class, 'queue_field' ) );
+		add_action( 'post_updated', array( self::class, 'queue_renamed' ), 10, 3 );
 		add_action( 'before_delete_post', array( self::class, 'forget' ) );
 		add_action( 'shutdown', array( self::class, 'flush' ) );
 	}
@@ -290,6 +292,29 @@ final class Folder {
 			foreach ( self::rows( $collection_id ) as $row_id ) {
 				self::queue( $row_id );
 			}
+		}
+	}
+
+	/**
+	 * Queues the files that name a collection whose title changed: its
+	 * rows, wherever their files are, the collections that are a kind of it
+	 * and the ones with a relation to it.
+	 *
+	 * @param int      $post_id Post ID.
+	 * @param \WP_Post $after   Post now.
+	 * @param \WP_Post $before  Post before.
+	 */
+	public static function queue_renamed( $post_id, $after, $before ): void {
+		if ( self::$paused || $after->post_title === $before->post_title || ! Document::is_collection_post( $after ) ) {
+			return;
+		}
+		global $wpdb;
+		self::queue_many( self::rows( (int) $post_id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reverse lookup of links to this collection.
+		$linked = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, 'related_collection_id' ) AND meta_value = %s", TraitHierarchy::META_KEY, (string) $post_id ) );
+		foreach ( array_map( 'intval', $linked ) as $id ) {
+			self::queue( $id );
+			self::queue_many( self::collections_with_field( $id ) );
 		}
 	}
 

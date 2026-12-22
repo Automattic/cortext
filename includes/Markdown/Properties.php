@@ -46,10 +46,10 @@ final class Properties {
 	public const TRAITS = 'traits';
 
 	/**
-	 * Properties the last `resolve()` left alone because a value couldn't
-	 * be found.
+	 * Entries `resolve()` left alone because a value couldn't be read or
+	 * found, by name.
 	 *
-	 * @var string[]
+	 * @var array<string,string>
 	 */
 	public array $unresolved = array();
 
@@ -65,9 +65,11 @@ final class Properties {
 	 *
 	 * @param WP_Post  $post     Document.
 	 * @param string[] $reserved Entry names already taken.
+	 * @param bool     $by_id    Give collections and relations as document
+	 *                           IDs, which don't change when those do.
 	 * @return array<string,mixed>
 	 */
-	public function entries( WP_Post $post, array $reserved ): array {
+	public function entries( WP_Post $post, array $reserved, bool $by_id = false ): array {
 		$collections = ( new Documents() )->find_traits_for_document( $post );
 		if ( array() === $collections ) {
 			return array();
@@ -77,8 +79,14 @@ final class Properties {
 		usort( $collections, static fn( WP_Post $a, WP_Post $b ): int => strcmp( $a->post_title, $b->post_title ) );
 
 		$entries = array( self::TRAITS => array_map( static fn( WP_Post $collection ): string => $collection->post_title, $collections ) );
+		if ( $by_id ) {
+			$entries[ self::TRAITS ] = wp_list_pluck( $collections, 'ID' );
+			sort( $entries[ self::TRAITS ] );
+		}
 		foreach ( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
-			$value = $this->value( (int) $post->ID, $field['id'], $field['type'] );
+			$value = $by_id && 'relation' === $field['type']
+				? Relations::relation_values( (int) $post->ID, $field['id'] )
+				: $this->value( (int) $post->ID, $field['id'], $field['type'] );
 			if ( null !== $value ) {
 				$entries[ $name ] = $value;
 			}
@@ -103,18 +111,27 @@ final class Properties {
 	 * properties, by `field-<id>` key. Every settable property of those
 	 * collections is in the meta, so a property removed from the file is
 	 * cleared. Relations to documents that can't be found are left out,
-	 * and so are values that can't be read.
+	 * and so are values that can't be read. When a name finds no collection,
+	 * the ones the document is in count too: it may be a typo for one of them.
 	 *
 	 * @param array<string,mixed> $entries  Front matter entries.
 	 * @param string[]            $reserved Entry names already taken.
+	 * @param int[]               $current  Collections the document is in.
 	 * @return array{collections:int[],meta:array<string,mixed>}
 	 */
-	public function resolve( array $entries, array $reserved ): array {
+	public function resolve( array $entries, array $reserved, array $current = array() ): array {
 		$collections = array();
 		foreach ( (array) ( $entries[ self::TRAITS ] ?? array() ) as $title ) {
 			$collection_id = Names::collection( (string) $title );
 			$collection    = $collection_id > 0 ? get_post( $collection_id ) : null;
 			if ( $collection instanceof WP_Post ) {
+				$collections[ $collection->ID ] = $collection;
+			} else {
+				$this->unresolved[ self::TRAITS ] = self::TRAITS;
+			}
+		}
+		if ( isset( $this->unresolved[ self::TRAITS ] ) ) {
+			foreach ( array_filter( array_map( 'get_post', $current ) ) as $collection ) {
 				$collections[ $collection->ID ] = $collection;
 			}
 		}
@@ -124,7 +141,7 @@ final class Properties {
 			$value  = $entries[ $name ] ?? null;
 			$stored = $this->stored( $value, $field );
 			if ( self::UNRESOLVED === $stored ) {
-				$this->unresolved[] = $name;
+				$this->unresolved[ $name ] = $name;
 				continue;
 			}
 			$meta[ 'field-' . $field['id'] ] = $stored;
@@ -272,13 +289,14 @@ final class Properties {
 				return $ids;
 
 			case 'files':
-				return array_values( array_filter( array_map( static fn( $url ): int => attachment_url_to_postid( (string) $url ), (array) $value ) ) );
+				$files = array_map( static fn( $url ): int => is_string( $url ) ? attachment_url_to_postid( $url ) : 0, (array) $value );
+				return in_array( 0, $files, true ) ? self::UNRESOLVED : array_values( $files );
 
 			case 'multiselect':
 				return array_values( array_map( 'strval', (array) $value ) );
 
 			case 'number':
-				return is_numeric( $value ) ? (float) $value : null;
+				return is_numeric( $value ) ? (float) $value : self::UNRESOLVED;
 
 			case 'checkbox':
 				return Relations::is_truthy( $value );
@@ -287,7 +305,7 @@ final class Properties {
 				return is_array( $value ) ? (string) ( $value['name'] ?? '' ) : (string) $value;
 		}
 
-		return is_scalar( $value ) ? (string) $value : null;
+		return is_scalar( $value ) ? (string) $value : self::UNRESOLVED;
 	}
 
 	/**

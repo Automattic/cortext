@@ -55,6 +55,15 @@ final class BlocksToMarkdown {
 	private array $style = array();
 
 	/**
+	 * Documents of the wiki links the block being written had as mentions,
+	 * by target, so reading it back tells them from text that looks like
+	 * one.
+	 *
+	 * @var array<string,int>
+	 */
+	private array $wiki_links = array();
+
+	/**
 	 * Marker the last list written used, like `-` or `)`.
 	 *
 	 * @var string
@@ -85,13 +94,10 @@ final class BlocksToMarkdown {
 	 * Mentions are written as links to the files of `$links`; without it,
 	 * a block with a mention is fenced.
 	 *
-	 * @param Links|null                $links Links between the folder's files.
-	 * @param callable(string):int|null $wiki  Finds the document a wiki link
-	 *                                         names; `$links` does by
-	 *                                         default.
+	 * @param Links|null $links Links between the folder's files.
 	 */
-	public function __construct( private ?Links $links = null, $wiki = null ) {
-		$this->reader = new MarkdownToBlocks( $links, $wiki );
+	public function __construct( private ?Links $links = null ) {
+		$this->reader = new MarkdownToBlocks( $links, fn( string $target ): int => $this->wiki_links[ $target ] ?? 0 );
 	}
 
 	/**
@@ -127,6 +133,7 @@ final class BlocksToMarkdown {
 		$kind              = 'core/list' === $name ? ( empty( $block['attrs']['ordered'] ) ? 'bullet' : 'ordered' ) : '';
 		$this->avoid       = '' !== $kind && null !== $this->previous_list && str_starts_with( $this->previous_list, $kind . ':' ) ? substr( $this->previous_list, strlen( $kind ) + 1 ) : '';
 		$this->last_marker = '';
+		$this->wiki_links  = array();
 		$markdown          = $this->block( $block );
 		$this->avoid       = '';
 		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
@@ -389,6 +396,7 @@ final class BlocksToMarkdown {
 				$mentioned = Links::mentioned( $node['attributes'] );
 				$wiki_link = $mentioned > 0 ? $this->wiki_link( $mentioned ) : null;
 				if ( null !== $wiki_link ) {
+					$this->wiki_links[ trim( (string) strtok( $wiki_link, '|#' ) ) ] = $mentioned;
 					return '[[' . $wiki_link . ']]';
 				}
 				if ( $mentioned > 0 ) {
@@ -474,12 +482,16 @@ final class BlocksToMarkdown {
 	 */
 	private function escape( string $text ): string {
 		$text = (string) preg_replace( '/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text );
-		// Wiki links (`[[Plan]]`) that find nothing stay as typed so other
-		// editors still follow them. Text that would find a document but
-		// isn't a mention stays escaped, or it would come back as one.
+		// Wiki links (`[[Plan]]`) typed as text stay as typed, so other
+		// editors follow them; one that finds a document becomes a mention
+		// when the file is next read. One with something in it that could
+		// read as formatting stays escaped.
 		$text = (string) preg_replace_callback(
-			'/\\\\\[\\\\\[([^\[\]\\\\]+)\\\\\]\\\\\](?!\\\\?[(\[])/',
-			fn( array $found ): string => $this->reader->finds( (string) strtok( $found[1], '|#' ) ) ? $found[0] : '[[' . $found[1] . ']]',
+			'/\\\\\[\\\\\[((?:[^\[\]\\\\]|\\\\[^\[\]])+)\\\\\]\\\\\](?!\\\\?[(\[])/',
+			static function ( array $found ): string {
+				$typed = (string) preg_replace( '/\\\\(\|)|(?<=[\p{L}\p{N}])\\\\(_)(?=[\p{L}\p{N}])/u', '$1$2', $found[1] );
+				return str_contains( $typed, '\\' ) ? $found[0] : '[[' . $typed . ']]';
+			},
 			$text
 		);
 		// Something that reads as an entity, like `&copy;`, keeps its text.

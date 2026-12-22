@@ -42,7 +42,8 @@ export default function FolderConflictNotice( { postId, record } ) {
 				await saveEditedEntityRecord(
 					'postType',
 					DOCUMENT_POST_TYPE,
-					postId
+					postId,
+					{ throwOnError: true }
 				);
 			}
 			await apiFetch( {
@@ -51,7 +52,9 @@ export default function FolderConflictNotice( { postId, record } ) {
 				data: { keep: side },
 			} );
 			await reloadDocument( postId, {
-				clear: clearEntityRecordEdits,
+				// Saving already cleared this version's edits; any left were
+				// typed since.
+				clear: side === 'file' ? clearEntityRecordEdits : () => {},
 				receive: receiveEntityRecords,
 			} );
 		} catch ( err ) {

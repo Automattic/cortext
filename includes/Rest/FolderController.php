@@ -54,7 +54,9 @@ final class FolderController {
 	 * Refuses a save made from a version of the document older than its
 	 * file's latest change, as when a save was already on its way when the
 	 * file changed. The document goes into conflict instead, so the edits
-	 * aren't lost and the file's change isn't overwritten.
+	 * aren't lost and the file's change isn't overwritten. An autosave
+	 * can't be refused here, since its controller ignores the error and
+	 * drops the text, so it goes through once the file is held.
 	 *
 	 * @param \stdClass|WP_Error $prepared Prepared post.
 	 * @param WP_REST_Request    $request  Request.
@@ -67,6 +69,9 @@ final class FolderController {
 			return $prepared;
 		}
 		( new FolderSync() )->hold( $id );
+		if ( str_ends_with( $request->get_route(), '/autosaves' ) ) {
+			return $prepared;
+		}
 		return new WP_Error(
 			'cortext_file_changed',
 			__( 'Its file changed while you were editing, so this wasn\'t saved yet. Pick which version to keep.', 'cortext' ),
@@ -352,6 +357,10 @@ final class FolderController {
 		// Anyone who can edit the document may resolve it; the folder's
 		// whereabouts and other conflicts aren't theirs to see.
 		$status = ( new FolderSync() )->resolve( (int) $request['id'], (string) $request['keep'] );
+		if ( ! in_array( $status, array( 'written', 'unchanged', 'applied' ), true ) ) {
+			// The app drops the other side once this one is kept.
+			return new WP_Error( 'cortext_folder_unresolved', __( 'Couldn\'t keep that version. Try again.', 'cortext' ), array( 'status' => 409 ) );
+		}
 		return new WP_REST_Response( array( 'status' => $status ), 200 );
 	}
 

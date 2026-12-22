@@ -129,20 +129,20 @@ HTML;
 		$this->assertSame( 2, substr_count( $blocks, 'data-crtxt-mention="12"' ) );
 		$this->assertStringContainsString( '>the plan</a>', $blocks );
 		$this->assertStringContainsString( 'and [[Missing]], not <code>[[code]]</code>', $blocks );
-		$this->assertSame( $markdown, ( new BlocksToMarkdown( null, $wiki ) )->convert( $blocks ) );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $blocks ) );
 
 		// As the editor saves it: attributes in another order, current title.
 		$saved = preg_replace( '#<a class="cortext-mention" (data-crtxt-mention="12" href="[^"]*")>[^<]*#', '<a $1 class="cortext-mention">Launch day', $blocks );
 		$this->assertNotSame( $blocks, $saved );
-		$this->assertSame( $markdown, ( new BlocksToMarkdown( null, $wiki ) )->convert( $saved ) );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $saved ) );
 	}
 
 	public function test_wiki_links_stay_as_typed(): void {
-		$content = '<!-- wp:paragraph --><p>See [[Launch plan]] and [x] here.</p><!-- /wp:paragraph -->';
+		$content = '<!-- wp:paragraph --><p>See [[Launch plan]], [[my_plan#Goals|the plan]], [[*a*]] and [x] here.</p><!-- /wp:paragraph -->';
 
 		$markdown = ( new BlocksToMarkdown() )->convert( $content );
 
-		$this->assertSame( "See [[Launch plan]] and \\[x\\] here.\n", $markdown );
+		$this->assertSame( 'See [[Launch plan]], [[my_plan#Goals|the plan]], \[\[\*a\*\]\] and \[x\] here.' . "\n", $markdown );
 		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
 

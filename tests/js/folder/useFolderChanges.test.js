@@ -57,7 +57,8 @@ describe( 'applyFileChange', () => {
 
 		await expect(
 			applyFileChange( 12, {
-				hasEdits: false,
+				hasEdits: () => false,
+				getBlocks: () => undefined,
 				clear,
 				receive: jest.fn(),
 			} )
@@ -73,7 +74,12 @@ describe( 'applyFileChange', () => {
 		const receive = jest.fn();
 
 		await expect(
-			applyFileChange( 12, { hasEdits: true, clear, receive } )
+			applyFileChange( 12, {
+				hasEdits: () => true,
+				getBlocks: () => undefined,
+				clear,
+				receive,
+			} )
 		).resolves.toBe( 'held' );
 
 		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
@@ -82,5 +88,75 @@ describe( 'applyFileChange', () => {
 		} );
 		expect( clear ).not.toHaveBeenCalled();
 		expect( receive ).toHaveBeenCalled();
+	} );
+
+	it( 'keeps what was typed while the file’s version loaded', async () => {
+		let isEdited = false;
+		apiFetch.mockImplementation( async () => {
+			isEdited = true;
+			return { id: 12 };
+		} );
+		const clear = jest.fn();
+
+		await expect(
+			applyFileChange( 12, {
+				hasEdits: () => isEdited,
+				getBlocks: () => undefined,
+				clear,
+				receive: jest.fn(),
+			} )
+		).resolves.toBe( 'held' );
+
+		expect( clear ).not.toHaveBeenCalled();
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/folder/hold/12',
+			method: 'POST',
+		} );
+	} );
+
+	it.each( [
+		[ 'goes on', false, [ {}, {} ] ],
+		[ 'just stopped', true, [ {} ] ],
+	] )( 'keeps typing that %s', async ( name, becomesEdit, typed ) => {
+		jest.useFakeTimers();
+		// As the editor does: typing changes the blocks at once, and only
+		// counts as an edit after a pause.
+		let blocks = typed[ 0 ];
+		let isEdited = false;
+		setTimeout( () => {
+			isEdited = becomesEdit;
+			blocks = typed[ typed.length - 1 ];
+		}, 1000 );
+		apiFetch.mockResolvedValue( { id: 12 } );
+		const clear = jest.fn();
+
+		const result = applyFileChange( 12, {
+			hasEdits: () => isEdited,
+			getBlocks: () => blocks,
+			clear,
+			receive: jest.fn(),
+		} );
+		await jest.advanceTimersByTimeAsync( 1200 );
+		jest.useRealTimers();
+
+		await expect( result ).resolves.toBe( 'held' );
+		expect( clear ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the old revision when the file can’t be held', async () => {
+		apiFetch.mockRejectedValueOnce( new Error( 'offline' ) );
+		apiFetch.mockResolvedValue( { id: 12 } );
+		const receive = jest.fn();
+
+		await expect(
+			applyFileChange( 12, {
+				hasEdits: () => true,
+				getBlocks: () => undefined,
+				clear: jest.fn(),
+				receive,
+			} )
+		).resolves.toBe( 'kept' );
+
+		expect( receive ).not.toHaveBeenCalled();
 	} );
 } );

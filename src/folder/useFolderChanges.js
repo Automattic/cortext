@@ -11,6 +11,9 @@ import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import { registerFileRevisionMiddleware } from './fileRevision';
 
+// The block editor counts typing as an edit once it stops for a second.
+const TYPING_PAUSE_MS = 1100;
+
 // The desktop app sends this when files in the documents folder changed and
 // Cortext read them in. `detail.documents` lists the documents whose content
 // changed.
@@ -26,13 +29,21 @@ export const FOLDER_CHANGED_EVENT = 'cortext-folder-changed';
  * @param {Object}   dispatchers         core-data dispatchers.
  * @param {Function} dispatchers.clear   `clearEntityRecordEdits`.
  * @param {Function} dispatchers.receive `receiveEntityRecords`.
+ * @param {Function} dispatchers.isStale Whether to leave the document alone
+ *                                       after all, asked once it's loaded.
  * @return {Promise<Object|null>} The fresh record, or null.
  */
-export async function reloadDocument( id, { clear, receive } ) {
+export async function reloadDocument(
+	id,
+	{ clear, receive, isStale = () => false }
+) {
 	try {
 		const record = await apiFetch( {
 			path: `/wp/v2/crtxt_documents/${ id }?context=edit`,
 		} );
+		if ( isStale() ) {
+			return null;
+		}
 		clear( 'postType', DOCUMENT_POST_TYPE, id );
 		receive( 'postType', DOCUMENT_POST_TYPE, [ record ], undefined, true );
 		return record;
@@ -47,17 +58,41 @@ export async function reloadDocument( id, { clear, receive } ) {
  * when nothing is being edited, or hold the file when there are unsaved
  * edits, so they aren't dropped and the person picks a side.
  *
- * @param {number}   id               Document id.
+ * @param {number}   id                Document id.
  * @param {Object}   options
- * @param {boolean}  options.hasEdits Whether the editor has unsaved edits.
- * @param {Function} options.clear    `clearEntityRecordEdits`.
- * @param {Function} options.receive  `receiveEntityRecords`.
- * @return {Promise<string>} `reloaded` or `held`.
+ * @param {Function} options.hasEdits  Whether the editor has unsaved edits now.
+ * @param {Function} options.getBlocks The blocks the editor holds now, or
+ *                                     undefined when nothing was typed.
+ * @param {Function} options.clear     `clearEntityRecordEdits`.
+ * @param {Function} options.receive   `receiveEntityRecords`.
+ * @return {Promise<string>} `reloaded`, `held`, or `kept` when the file
+ *                           couldn't be held.
  */
-export async function applyFileChange( id, { hasEdits, clear, receive } ) {
-	if ( ! hasEdits ) {
-		await reloadDocument( id, { clear, receive } );
-		return 'reloaded';
+export async function applyFileChange(
+	id,
+	{ hasEdits, getBlocks, clear, receive }
+) {
+	if ( ! hasEdits() ) {
+		const blocks = getBlocks();
+		if ( blocks ) {
+			// What's being typed doesn't count as an edit yet: give it time to.
+			await new Promise( ( resolve ) =>
+				setTimeout( resolve, TYPING_PAUSE_MS )
+			);
+		}
+		// Something typed meanwhile isn't dropped: hold instead.
+		let isEdited = false;
+		await reloadDocument( id, {
+			clear,
+			isStale: () => {
+				isEdited = hasEdits() || getBlocks() !== blocks;
+				return isEdited;
+			},
+			receive,
+		} );
+		if ( ! isEdited ) {
+			return 'reloaded';
+		}
 	}
 	try {
 		await apiFetch( {
@@ -65,8 +100,10 @@ export async function applyFileChange( id, { hasEdits, clear, receive } ) {
 			method: 'POST',
 		} );
 	} catch {
-		// Without the hold the edits are still kept; the notice just won't
-		// show until the next change.
+		// Loading the record now would bring the file's current revision, and
+		// the next save would go over the file. With the old one the server
+		// refuses that save and holds the file itself.
+		return 'kept';
 	}
 	// The record loads again so the notice shows; the edits stay on top.
 	await reloadDocument( id, { clear: () => {}, receive } );
@@ -107,13 +144,22 @@ export default function useFolderChanges() {
 			await Promise.all( [
 				...ids.map( ( id ) =>
 					applyFileChange( id, {
-						hasEdits: registry
-							.select( coreStore )
-							.hasEditsForEntityRecord(
-								'postType',
-								DOCUMENT_POST_TYPE,
-								id
-							),
+						hasEdits: () =>
+							registry
+								.select( coreStore )
+								.hasEditsForEntityRecord(
+									'postType',
+									DOCUMENT_POST_TYPE,
+									id
+								),
+						getBlocks: () =>
+							registry
+								.select( coreStore )
+								.getEntityRecordEdits(
+									'postType',
+									DOCUMENT_POST_TYPE,
+									id
+								)?.blocks,
 						clear: clearEntityRecordEdits,
 						receive: receiveEntityRecords,
 					} )

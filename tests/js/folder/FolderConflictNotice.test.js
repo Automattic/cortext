@@ -1,14 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import apiFetch from '@wordpress/api-fetch';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import FolderConflictNotice from '../../../src/folder/FolderConflictNotice';
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: () => ( {
-		clearEntityRecordEdits: jest.fn(),
-		receiveEntityRecords: jest.fn(),
-		saveEditedEntityRecord: jest.fn(),
-	} ),
-} ) );
+const mockStore = {
+	clearEntityRecordEdits: jest.fn(),
+	receiveEntityRecords: jest.fn(),
+	saveEditedEntityRecord: jest.fn(),
+};
+jest.mock( '@wordpress/data', () => ( { useDispatch: () => mockStore } ) );
 jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 // The real Notice pulls in every store; a plain one shows the same text and
@@ -27,6 +27,53 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 describe( 'FolderConflictNotice', () => {
+	const keepThisVersion = () => {
+		render(
+			<FolderConflictNotice
+				postId={ 12 }
+				record={ {
+					cortext_file: { path: 'Work/Plan.md', conflict: true },
+				} }
+			/>
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Keep this version' } )
+		);
+	};
+
+	afterEach( () => jest.resetAllMocks() );
+
+	it( 'keeps the edits, and the file, when they can’t be saved', async () => {
+		// As core-data does: a failed save only throws when asked to.
+		mockStore.saveEditedEntityRecord.mockImplementation(
+			async ( kind, name, id, options ) => {
+				if ( options?.throwOnError ) {
+					throw new Error( 'Unlock this document first.' );
+				}
+			}
+		);
+
+		keepThisVersion();
+
+		expect(
+			await screen.findByText( 'Unlock this document first.' )
+		).toBeInTheDocument();
+		expect( apiFetch ).not.toHaveBeenCalled();
+		expect( mockStore.clearEntityRecordEdits ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the edits when the file can’t be written', async () => {
+		apiFetch.mockRejectedValue( new Error( 'Couldn’t keep it.' ) );
+
+		keepThisVersion();
+
+		expect(
+			await screen.findByText( 'Couldn’t keep it.' )
+		).toBeInTheDocument();
+		expect( mockStore.clearEntityRecordEdits ).not.toHaveBeenCalled();
+		expect( mockStore.receiveEntityRecords ).not.toHaveBeenCalled();
+	} );
+
 	it( 'offers both versions for a document changed in both places', () => {
 		render(
 			<FolderConflictNotice
