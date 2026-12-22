@@ -952,4 +952,78 @@ test.describe( 'Templates', () => {
 			);
 		}
 	} );
+
+	test( 'has no history, even when History was open on a document', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		try {
+			const document = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E History Page ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.documentId = document.id;
+			const template = await requestUtils.rest( {
+				method: 'POST',
+				path: '/cortext/v1/templates',
+				data: {
+					kind: 'page',
+					title: `E2E History Template ${ suffix }`,
+					content:
+						'<!-- wp:paragraph --><p>Template body</p><!-- /wp:paragraph -->',
+				},
+			} );
+			fixture.templateId = template.template.id;
+
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=/${ fixture.documentId }`
+			);
+			const actions = page.locator( '.cortext-document-actions' );
+			await actions
+				.getByRole( 'button', { name: 'History', exact: true } )
+				.click();
+			await expect(
+				page.locator( '.cortext-revision-history' )
+			).toBeVisible();
+
+			// Navigate within the app, as a link would, so the open sidebar
+			// carries over.
+			await page.evaluate( ( templateId ) => {
+				window.history.pushState(
+					{},
+					'',
+					`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+						`/templates/${ templateId }`
+					) }`
+				);
+				window.dispatchEvent( new window.PopStateEvent( 'popstate' ) );
+			}, fixture.templateId );
+			await expect(
+				page.getByRole( 'tab', { name: 'Template' } )
+			).toBeVisible();
+			await expect(
+				actions.getByRole( 'button', { name: 'History', exact: true } )
+			).toHaveCount( 0 );
+			await expect(
+				page.locator( '.cortext-revision-history' )
+			).toHaveCount( 0 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.templateId &&
+					`/wp/v2/crtxt_templates/${ fixture.templateId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.documentId &&
+					`/wp/v2/crtxt_documents/${ fixture.documentId }`
+			);
+		}
+	} );
 } );

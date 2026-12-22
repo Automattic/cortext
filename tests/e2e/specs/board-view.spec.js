@@ -381,6 +381,94 @@ test.describe( 'Board view', () => {
 			.toBe( 'Done' );
 	} );
 
+	test( 'outlines where a card will land and puts it back on Escape', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const todo = canvas.getByRole( 'region', { name: 'Todo' } );
+		const done = canvas.getByRole( 'region', { name: 'Done' } );
+		const from = await todo.locator( '.cortext-board__card' ).boundingBox();
+		const to = await done.boundingBox();
+
+		await page.mouse.move( from.x + from.width / 2, from.y + 12 );
+		await page.mouse.down();
+		await page.mouse.move( from.x + from.width / 2 + 10, from.y + 20, {
+			steps: 4,
+		} );
+		await page.mouse.move( to.x + to.width / 2, to.y + 60, { steps: 12 } );
+
+		// The card leaves its column, and the outline marks its place in the
+		// column it would land in.
+		await expect(
+			done.locator( '.cortext-board__drop-placeholder' )
+		).toHaveCount( 1 );
+		await expect(
+			todo.locator( '.cortext-board__drop-placeholder' )
+		).toHaveCount( 0 );
+		await expect( todo.locator( '.cortext-board__card' ) ).toBeHidden();
+
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
+
+		await expect
+			.poll( () => boardColumns( canvas ) )
+			.toEqual( [
+				[ 'Todo', [ 'Draft the brief' ] ],
+				[ 'Doing', [ 'Build the board' ] ],
+				[ 'Review', [ 'Review the copy' ] ],
+				[ 'Done', [ 'Ship it' ] ],
+			] );
+		await expect( todo.locator( '.cortext-board__card' ) ).toBeVisible();
+		expect(
+			await rowMeta(
+				requestUtils,
+				fixture.rows[ 0 ].id,
+				fixture.statusKey
+			)
+		).toBe( 'Todo' );
+	} );
+
+	test( 'keeps focus on the handle after a keyboard move', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const handle = canvas
+			.getByRole( 'region', { name: 'Todo' } )
+			.locator( '.cortext-board__card-handle' );
+
+		// The keyboard sensor listens from the next tick, so each key waits.
+		await handle.focus();
+		await page.keyboard.press( 'Space' );
+		await page.waitForTimeout( 300 );
+		await page.keyboard.press( 'ArrowRight' );
+		await page.waitForTimeout( 300 );
+		await page.keyboard.press( 'Space' );
+
+		await expect(
+			canvas
+				.getByRole( 'region', { name: 'Doing' } )
+				.locator( '.cortext-board__card', {
+					hasText: 'Draft the brief',
+				} )
+		).toBeVisible();
+		await expect(
+			canvas
+				.getByRole( 'region', { name: 'Doing' } )
+				.locator( '.cortext-board__card', {
+					hasText: 'Draft the brief',
+				} )
+				.locator( '.cortext-board__card-handle' )
+		).toBeFocused();
+	} );
+
 	test( 'puts a card back when its new value fails to save', async ( {
 		admin,
 		page,

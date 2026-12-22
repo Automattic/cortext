@@ -96,3 +96,337 @@
 		margin-top: $grid-unit-30;
 	}
 }
+
+.cortext-revisions-header {
+	display: flex;
+	align-items: center;
+	gap: $grid-unit-10;
+	min-width: 0;
+
+	&__tools,
+	&__actions {
+		display: flex;
+		align-items: center;
+		flex: 0 0 auto;
+		gap: $grid-unit-05;
+	}
+
+	&__label {
+		min-width: 0;
+		max-width: 36ch;
+		overflow: hidden;
+		color: var(--cortext-text-muted);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__exit.components-button.is-secondary {
+		color: var(--cortext-button-text);
+		box-shadow: inset 0 0 0 $border-width var(--cortext-chrome-border);
+	}
+
+	&__exit.components-button.is-secondary:hover:not(:disabled),
+	&__exit.components-button.is-secondary:focus:not(:disabled) {
+		background: var(--cortext-button-hover-surface);
+		color: var(--cortext-text-strong);
+		box-shadow: inset 0 0 0 $border-width var(--cortext-chrome-border);
+	}
+
+	&__restore.components-button.is-primary {
+		background: var(--cortext-button-primary-surface);
+		box-shadow: none;
+		color: var(--cortext-button-primary-text);
+	}
+
+	// Restore stays focusable while unavailable, so its reason can be read;
+	// it then looks like a quiet button rather than a faded bright one.
+	&__restore.components-button.is-primary:is(:disabled, [aria-disabled="true"]) {
+		background: var(--cortext-secondary-surface);
+		color: var(--cortext-text-muted);
+		opacity: 1;
+	}
+
+	&__restore.components-button.is-primary:hover:not(:disabled, [aria-disabled="true"]),
+	&__restore.components-button.is-primary:focus:not(:disabled, [aria-disabled="true"]) {
+		background: var(--cortext-button-primary-hover-surface);
+		color: var(--cortext-button-primary-text);
+	}
+}
+
+.cortext-revision-history {
+
+	&__loading,
+	&__error {
+		padding: $grid-unit-20;
+		color: var(--cortext-text-muted);
+	}
+
+	&__list,
+	&__day-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	&__list {
+		padding: $grid-unit-05 $grid-unit-10 $grid-unit-10;
+	}
+
+	&__day {
+		margin: 0;
+	}
+
+	// The day a group of versions was saved; the rows under it give the time.
+	// Scoped to its group to beat the sidebar's own heading styles.
+	&__day &__day-label {
+		margin: 0;
+		padding: $grid-unit-15 $grid-unit-10 $grid-unit-05;
+		color: var(--cortext-text-muted);
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+
+	&__item {
+		position: relative;
+		margin: 0;
+		border-radius: var(--cortext-row-radius);
+	}
+
+	// The open version and what it changed read as one card, marked like
+	// the current item in the sidebar: a tint, an outline or an underline,
+	// as the interface style says.
+	&__item.is-selected {
+		background: var(--cortext-row-selected-surface);
+		box-shadow: var(--cortext-row-selected-shadow);
+		color: var(--cortext-row-selected-text);
+	}
+
+	// Opens or closes what the open version changed, at the end of its row.
+	&__toggle.components-button {
+		position: absolute;
+		color: var(--cortext-text-muted);
+		inset-block-start: 6px;
+		inset-inline-end: $grid-unit-05;
+	}
+
+	&__no-versions {
+		margin: 0;
+		padding: 0 $grid-unit-20 $grid-unit-20;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	// Regular weight, as rows elsewhere, so the author and the chips read
+	// like the ones in tables and properties rather than as button text.
+	&__button.components-button {
+		display: flex;
+		align-items: stretch;
+		flex-direction: column;
+		gap: 2px;
+		width: 100%;
+		height: auto;
+		padding: $grid-unit-10;
+		border-radius: var(--cortext-row-radius);
+		color: inherit;
+		font-weight: 400;
+		text-align: left;
+	}
+
+	// Every row keeps room for the chevron the open one shows, so chips line
+	// up and don't move when a version opens.
+	&__button.components-button {
+		padding-inline-end: $grid-unit-40;
+	}
+
+	&__item:not(.is-selected) &__button.components-button:hover {
+		background: var(--cortext-state-hover);
+	}
+
+	// The card carries the tint, so the row inside it stays clear, hovered
+	// or not.
+	&__item.is-selected &__button.components-button,
+	&__item.is-selected &__button.components-button:hover:not(:disabled) {
+		background: transparent;
+		color: inherit;
+	}
+
+	// The open version's card takes the focus line, so it wraps what the
+	// version changed too, not just its row.
+	&__item.is-selected:has(> &__button:focus-visible) {
+		outline: var(--wp-admin-border-width-focus) solid var(--wp-components-color-accent, var(--wp-admin-theme-color));
+	}
+
+	&__item.is-selected &__button.components-button:focus-visible {
+		box-shadow: none;
+		outline: none;
+	}
+
+	// A click doesn't leave a focus line on the version, as in the sidebar;
+	// the keyboard still shows it.
+	&__button.components-button:focus:not(:focus-visible),
+	&__toggle.components-button:focus:not(:focus-visible) {
+		outline: none;
+	}
+
+	&__main {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		min-width: 0;
+		gap: $grid-unit-05;
+	}
+
+	&__date,
+	&__author {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	// Versions read like documents in the sidebar: plain text, not links;
+	// only the open one stands out.
+	&__date {
+		flex: 0 0 auto;
+		color: var(--cortext-text);
+		font-weight: 500;
+	}
+
+	&__item.is-selected &__date {
+		color: var(--cortext-text-strong);
+		font-weight: var(--cortext-selected-weight);
+		text-decoration: var(--cortext-row-selected-decoration);
+		text-underline-offset: 5px;
+	}
+
+	&__separator,
+	&__author {
+		color: var(--cortext-text-muted);
+	}
+
+	// What a restore left on the version, under its time.
+	&__note {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	// Current and Created, as chips at the end of the row.
+	&__badge {
+		display: flex;
+		flex: 0 0 auto;
+		gap: $grid-unit-05;
+		margin-inline-start: auto;
+	}
+}
+
+// What the open version changed, under it in History: one line per change,
+// the earlier value crossed out before the new one.
+.cortext-revision-changes {
+	padding: 0 $grid-unit-10 $grid-unit-10;
+	font-size: 12px;
+
+	&__list {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		margin: 0;
+		padding: $grid-unit-05 0;
+		list-style: none;
+	}
+
+	&__line {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		min-width: 0;
+		margin: 0;
+	}
+
+	&__label {
+		flex: 0 0 72px;
+		overflow: hidden;
+		color: var(--cortext-text-muted);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	// Both sides give up room in proportion, so a long title cuts both.
+	&__before,
+	&__after {
+		display: inline-flex;
+		flex: 0 1 auto;
+		min-width: 0;
+		text-decoration: none;
+	}
+
+	&__before {
+		color: var(--cortext-option-red-fg);
+		text-decoration: line-through;
+
+		.cortext-revision-changes__icon,
+		.cortext-revision-changes__cover {
+			opacity: 0.45;
+			filter: grayscale(1);
+		}
+	}
+
+	&__text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__arrow {
+		flex: 0 0 auto;
+		color: var(--cortext-text-muted);
+	}
+
+	&__empty {
+		color: var(--cortext-text-muted);
+	}
+
+	&__icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		border: $border-width solid var(--cortext-chrome-border);
+		border-radius: 3px;
+	}
+
+	&__cover {
+		display: inline-flex;
+		width: 44px;
+		height: 20px;
+		overflow: hidden;
+		border: $border-width solid var(--cortext-chrome-border);
+		border-radius: 3px;
+		background: var(--cortext-canvas-frame-surface);
+
+		img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	&__more.components-button {
+		height: auto;
+		margin-bottom: $grid-unit-05;
+		font-size: 12px;
+	}
+
+	&__none {
+		margin: 0;
+		padding: 0 $grid-unit-10 $grid-unit-10;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+}

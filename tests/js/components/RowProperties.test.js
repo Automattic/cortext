@@ -196,6 +196,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { closestCenter, pointerWithin, useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { RowMutationContext } from '../../../src/components/EditableCell';
+import { RevisionPropertiesProvider } from '../../../src/components/RevisionPropertiesContext';
 import RowProperties, {
 	HIDDEN_PROPERTIES_DROP_TARGET,
 } from '../../../src/components/RowProperties';
@@ -803,6 +804,60 @@ describe( 'RowProperties', () => {
 		expect( screen.getByRole( 'textbox', { name: 'Status' } ) ).toHaveValue(
 			'Closed'
 		);
+	} );
+
+	it( 'shows the values a previewed revision stored and marks the changed ones', () => {
+		const fields = [
+			{
+				id: 'field-7',
+				label: 'Status',
+				cortextFieldType: 'text',
+				editable: true,
+			},
+			{
+				id: 'field-8',
+				label: 'Owner',
+				cortextFieldType: 'text',
+				editable: true,
+			},
+		];
+		const row = {
+			id: 99,
+			meta: { 'field-7': 'Booked', 'field-8': 'Ana' },
+		};
+		const preview = ( previousMeta ) => (
+			<RevisionPropertiesProvider
+				value={ {
+					meta: { 'field-7': 'Idea', 'field-8': 'Ana' },
+					hydratedMeta: {},
+					previousMeta,
+				} }
+			>
+				<RowProperties fields={ fields } row={ row } />
+			</RevisionPropertiesProvider>
+		);
+
+		const { container, rerender } = render( preview( null ) );
+
+		expect( screen.getByRole( 'textbox', { name: 'Status' } ) ).toHaveValue(
+			'Idea'
+		);
+		expect( container.querySelector( '.is-revision-modified' ) ).toBeNull();
+		expect( container.querySelector( 'del' ) ).toBeNull();
+
+		rerender( preview( { 'field-7': 'Planning', 'field-8': 'Ana' } ) );
+
+		const modified = container.querySelectorAll( '.is-revision-modified' );
+		expect( modified ).toHaveLength( 1 );
+		expect( modified[ 0 ] ).toHaveAttribute(
+			'data-cortext-property-id',
+			'field-7'
+		);
+		// What it held in the revision before, crossed out.
+		const previous = container.querySelectorAll( 'del' );
+		expect( previous ).toHaveLength( 1 );
+		expect( previous[ 0 ] ).toHaveTextContent( 'Planning' );
+		expect( modified[ 0 ] ).toContainElement( previous[ 0 ] );
 	} );
 
 	it( 'keeps a saved value visible while the row fallback catches up', async () => {
@@ -1780,7 +1835,7 @@ describe( 'RowProperties', () => {
 
 		expect(
 			container.querySelector(
-				'.cortext-row-detail__property.is-dragging'
+				'.cortext-row-detail__property.cortext-drop-placeholder'
 			)
 		).not.toBeInTheDocument();
 		expect(
@@ -1942,11 +1997,8 @@ describe( 'RowProperties', () => {
 		expect( hiddenRow.style.transform ).toBe( '' );
 		expect(
 			useSortable.mock.calls
-				.find(
-					( [ options ] ) =>
-						options.id === 'field-7' &&
-						typeof options.animateLayoutChanges === 'function'
-				)?.[ 0 ]
+				.filter( ( [ options ] ) => options.id === 'field-7' )
+				.at( -1 )[ 0 ]
 				.animateLayoutChanges()
 		).toBe( false );
 	} );

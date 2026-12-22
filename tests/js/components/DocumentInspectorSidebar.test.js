@@ -10,6 +10,7 @@ import { useEffect } from '@wordpress/element';
 let mockActiveArea;
 let mockIsSmall;
 let mockEntityProps = {};
+let mockIsRevisionsMode = false;
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
@@ -65,7 +66,9 @@ jest.mock( '@wordpress/components', () => {
 				{ children }
 			</button>
 		),
-		Disabled: ( { children } ) => <>{ children }</>,
+		Disabled: ( { children, isDisabled = true } ) => (
+			<div data-disabled={ String( isDisabled ) }>{ children }</div>
+		),
 		Notice: ( { children } ) => <>{ children }</>,
 		PanelBody: ( { title, children } ) => (
 			<section aria-label={ title }>{ children }</section>
@@ -122,12 +125,18 @@ jest.mock( '@wordpress/data', () => ( {
 				getEntityRecord: () => null,
 				getBlocks: () => [],
 				getSettings: () => ( {} ),
+				getCurrentPostAttribute: () => undefined,
+				isPostLocked: () => false,
+				getSelectedBlockClientId: () => null,
 			};
 		} ),
 } ) );
 
 jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
-jest.mock( '@wordpress/i18n', () => ( { __: ( value ) => value } ) );
+jest.mock( '@wordpress/i18n', () => ( {
+	__: ( value ) => value,
+	sprintf: ( text, value ) => text.replace( '%d', value ),
+} ) );
 jest.mock( '@wordpress/icons', () => ( {
 	box: 'archive',
 	home: 'home',
@@ -175,10 +184,19 @@ jest.mock( '../../../src/components/MediaPicker', () => ( {
 	default: () => null,
 } ) );
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
+jest.mock( '../../../src/components/DocumentEditedInfo', () => ( {
+	DocumentEditedDetails: ( { info } ) => (
+		<p>{ `Created by ${ info.created.by }` }</p>
+	),
+	useDocumentEditedInfo: () => ( { created: { by: 'Grace' } } ),
+} ) );
 jest.mock(
 	'../../../src/components/DocumentIdentityControls',
 	() => () => null
 );
+jest.mock( '../../../src/components/RevisionHistoryList', () => ( {
+	RevisionHistoryList: () => <div data-testid="history-list" />,
+} ) );
 jest.mock( '../../../src/components/Skeleton', () => ( {
 	SkeletonBlock: () => null,
 } ) );
@@ -228,9 +246,17 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 		lockEditors: mockLockEditors,
 	} ),
 } ) );
+jest.mock( '../../../src/hooks/useRevisions', () => ( {
+	useRevisionControls: () => ( {
+		isRevisionsMode: mockIsRevisionsMode,
+		currentRevisionId: mockIsRevisionsMode ? 11 : null,
+		exitRevisions: jest.fn(),
+		selectRevision: jest.fn(),
+	} ),
+} ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import {
+import DocumentInspectorSidebar, {
 	CollectionSingularNameControl,
 	DOCUMENT_INSPECTOR,
 	DocumentInspectorContent,
@@ -238,6 +264,7 @@ import {
 	InspectorFrame,
 	PageActionsPanel,
 } from '../../../src/components/DocumentInspectorSidebar';
+import { REVISION_HISTORY_PANEL } from '../../../src/components/editorPanelConstants';
 
 const defaultProps = {
 	identifier: DOCUMENT_INSPECTOR,
@@ -596,6 +623,12 @@ describe( 'DocumentInspectorContent', () => {
 		expect( screen.queryByTestId( 'properties-panel' ) ).toBeNull();
 	} );
 
+	it( 'says who created the document and when, above its panels', () => {
+		renderContent();
+
+		expect( screen.getByText( 'Created by Grace' ) ).toBeInTheDocument();
+	} );
+
 	it( 'holds the panels under a collection’s own until those land', () => {
 		mockHasOwnerPanels = false;
 		const { container, rerender } = renderContent( {
@@ -658,5 +691,54 @@ describe( 'DocumentInspectorContent', () => {
 			screen.queryByRole( 'region', { name: 'Identity' } )
 		).toBeNull();
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
+	} );
+} );
+
+describe( 'DocumentInspectorSidebar', () => {
+	beforeEach( () => {
+		mockActiveArea = REVISION_HISTORY_PANEL;
+		mockEnableComplementaryArea.mockClear();
+	} );
+
+	afterEach( () => {
+		mockIsRevisionsMode = false;
+	} );
+
+	it( 'shows the document panels outside a revision preview', () => {
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
+		// History is a sidebar of its own, with just its list.
+		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
+		expect(
+			screen.getAllByRole( 'button', { name: 'History' } )
+		).toHaveLength( 1 );
+	} );
+
+	it( 'keeps History on its own while a revision is open', () => {
+		mockIsRevisionsMode = true;
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
+		expect(
+			screen.getAllByRole( 'button', { name: 'History' } )
+		).toHaveLength( 1 );
+		expect( screen.queryByRole( 'button', { name: /^Revision/ } ) ).toBe(
+			null
+		);
+		expect( mockEnableComplementaryArea ).not.toHaveBeenCalled();
+	} );
+
+	it( 'turns the document panels into History when a revision opens', () => {
+		mockIsRevisionsMode = true;
+		mockActiveArea = DOCUMENT_INSPECTOR;
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
+			'cortext',
+			REVISION_HISTORY_PANEL
+		);
 	} );
 } );

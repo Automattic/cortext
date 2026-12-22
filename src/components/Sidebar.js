@@ -120,6 +120,10 @@ import {
 	useDocumentSelection,
 	useFavoriteToggle,
 } from '../documents';
+import {
+	afterDocumentIdentityChange,
+	applyInvalidationPack,
+} from '../documents/invalidation';
 import { setHomeDocument } from '../documents/actions';
 import {
 	MENU_TEMPLATES_LIMIT,
@@ -134,6 +138,7 @@ import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow from './sidebar/DocumentRow';
+import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
 import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
@@ -195,7 +200,7 @@ export default function Sidebar( {
 		setFavorites,
 		isResolving: isResolvingFavorites,
 	} = useFavorites();
-	const { saveEntityRecord } = useDispatch( 'core' );
+	const { saveEntityRecord, invalidateResolution } = useDispatch( 'core' );
 	const { createErrorNotice } = useDispatch( 'core/notices' );
 	const {
 		tree,
@@ -208,11 +213,22 @@ export default function Sidebar( {
 		loadBranch,
 		loadMore,
 		refreshBranch,
+		refreshLoadedBranches,
 		getBranch,
 	} = useSidebarTree( {
 		selectedId: routeSelectedId,
 		selectedCollectionId: routeSelectedCollectionId,
 	} );
+	const refreshDocumentLists = useCallback( () => {
+		applyInvalidationPack(
+			invalidateResolution,
+			afterDocumentIdentityChange
+		);
+		// A restored version can change the title and icon a document shows in
+		// the tree. Refresh every loaded lazy-tree branch so they stay accurate.
+		refreshLoadedBranches();
+	}, [ invalidateResolution, refreshLoadedBranches ] );
+	useDocumentRecordInvalidation( refreshDocumentLists );
 	const fallbackHomePage = tree[ 0 ]?.page ?? null;
 	const homePath =
 		home?.path ??

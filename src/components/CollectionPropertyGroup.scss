@@ -28,7 +28,9 @@
 }
 
 .cortext-property-group__label,
-.cortext-property-group__toggle.components-button {
+// WordPress pads a button with an icon and text on its own; the toggle takes
+// the label's spacing so the header doesn't move when it becomes one.
+.cortext-property-group__toggle.components-button.has-icon.has-text {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -41,10 +43,14 @@
 }
 
 .cortext-property-group__toggle.components-button {
-	// The chevron hangs in the gutter, so the collection icon and title line
-	// up with the property icons and labels below, as in an unfoldable header.
-	margin-inline-start: -($grid-unit-30 + $grid-unit-05);
+	// The chevron and its gap hang in the gutter, so the collection icon and
+	// title line up with the property icons and labels below, as in an
+	// unfoldable header.
+	margin-inline-start: -($grid-unit-30 + 6px);
+	// No border or line height of its own, which would also shift it.
+	border: 0;
 	border-radius: 4px;
+	line-height: inherit;
 
 	// Keep the chevron muted so the collection reads first.
 	> svg {
@@ -77,6 +83,9 @@
 // The actions button only shows on hover or focus, so a quiet list of traits
 // does not grow a column of dots.
 .cortext-property-group__actions {
+	// A flex box, not an inline one, so its line box doesn't make the header
+	// taller than the read-only header without it.
+	display: flex;
 	margin-inline-start: auto;
 }
 

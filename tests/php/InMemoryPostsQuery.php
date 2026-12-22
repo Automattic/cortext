@@ -228,7 +228,21 @@ trait InMemoryPostsQuery {
 			$orderby = (string) key( $orderby );
 		}
 		$orderby = is_string( $orderby ) ? $orderby : '';
-		if ( in_array( $orderby, array( 'modified', 'date' ), true ) ) {
+		if ( 'date ID' === $orderby ) {
+			// How `wp_get_post_revisions()` asks: newest first, then highest ID.
+			$direction  = strtoupper( (string) $order );
+			$candidates = array_values( $candidates );
+			usort(
+				$candidates,
+				static function ( WP_Post $a, WP_Post $b ) use ( $direction ): int {
+					$cmp = strcmp( (string) $b->post_date_gmt, (string) $a->post_date_gmt );
+					if ( 0 === $cmp ) {
+						$cmp = $b->ID - $a->ID;
+					}
+					return 'ASC' === $direction ? -$cmp : $cmp;
+				}
+			);
+		} elseif ( in_array( $orderby, array( 'modified', 'date' ), true ) ) {
 			$direction  = strtoupper( (string) $order );
 			$field      = 'modified' === $orderby ? 'post_modified_gmt' : 'post_date_gmt';
 			$candidates = array_values( $candidates );

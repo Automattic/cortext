@@ -54,6 +54,9 @@ import MediaPicker from './MediaPicker';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import afterNextPaint from '../hooks/afterNextPaint';
+import RevisionDiffStyles from './RevisionDiffStyles';
+import { unlock } from '../lock-unlock';
+import { useRevisionedDocumentIdentity } from '../hooks/useRevisions';
 import { whenViewTransitionsSettled } from '../hooks/viewTransition';
 import {
 	READ_ONLY_ARCHIVED,
@@ -363,6 +366,19 @@ export function collectCollectionBodyClientIdsToRemove(
 			! removedClientIds.has( clientId ) &&
 			! snapshotClientIds.has( clientId )
 	);
+}
+
+export function getEditorBodyMutationPermissions( {
+	isLocked = false,
+	isReadOnlyDocument = false,
+	isRevisionsMode = false,
+} ) {
+	const canMaintainBodyStructure = ! isReadOnlyDocument && ! isRevisionsMode;
+
+	return {
+		canMaintainBodyStructure,
+		canRepairUnlockedStructure: canMaintainBodyStructure && ! isLocked,
+	};
 }
 
 // The root blocks the header guard removes or relocks. The editor body keys
@@ -904,7 +920,12 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 	);
 }
 
-function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
+function EnsureHeaderBlocks( {
+	isLocked = false,
+	isRevisionsMode = false,
+	postId,
+	postType,
+} ) {
 	const collectionBodySnapshotRef = useRef( {
 		key: null,
 		initialized: false,
@@ -1052,6 +1073,12 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		startTyping,
 		stopTyping,
 	} = useDispatch( blockEditorStore );
+	const { canMaintainBodyStructure, canRepairUnlockedStructure } =
+		getEditorBodyMutationPermissions( {
+			isLocked,
+			isReadOnlyDocument,
+			isRevisionsMode,
+		} );
 	const { currentEditorPostId, storeBlockCount, editorBlockCount } =
 		useSelect(
 			( select ) => ( {
@@ -1080,7 +1107,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		// Until the editor holds this document, the block list is still the
 		// previous document's. Removing a block from it edits that document,
 		// and autosave then saves it without the block.
-		if ( ! isEditorPostReady || isReadOnlyDocument ) {
+		if ( ! isEditorPostReady || ! canMaintainBodyStructure ) {
 			return;
 		}
 
@@ -1119,7 +1146,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			} );
 		}
 
-		if ( isLocked ) {
+		if ( ! canRepairUnlockedStructure ) {
 			return;
 		}
 
@@ -1130,13 +1157,13 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			updateBlockAttributes( clientId, { lock } );
 		} );
 	}, [
+		canMaintainBodyStructure,
+		canRepairUnlockedStructure,
 		duplicateHeaderIds,
 		collectionBodyClientIds,
 		hasOwner,
 		hasTitle,
 		isEditorPostReady,
-		isLocked,
-		isReadOnlyDocument,
 		lockedCollectionBodyClientIds,
 		ownerBlockName,
 		postId,
@@ -1148,17 +1175,15 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 
 	useLayoutEffect( () => {
 		if (
-			isReadOnlyDocument ||
-			isLocked ||
+			! canRepairUnlockedStructure ||
 			! shouldHideHeaderInsertionPoint
 		) {
 			return;
 		}
 		hideInsertionPoint();
 	}, [
+		canRepairUnlockedStructure,
 		hideInsertionPoint,
-		isLocked,
-		isReadOnlyDocument,
 		shouldHideHeaderInsertionPoint,
 	] );
 
@@ -1178,7 +1203,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 	useLayoutEffect( () => {
 		if (
 			! isEditorPostReady ||
-			isReadOnlyDocument ||
+			! canMaintainBodyStructure ||
 			ownerBlockName ||
 			! propertiesContextStable ||
 			! shouldSeedEmptyBodyBlock ||
@@ -1196,6 +1221,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			emptyBodyInsertionIndex
 		);
 	}, [
+		canMaintainBodyStructure,
 		duplicateHeaderIds.length,
 		emptyBodyInsertionIndex,
 		featuredId,
@@ -1207,7 +1233,6 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		iconMeta,
 		insertInitialBlock,
 		isEditorPostReady,
-		isReadOnlyDocument,
 		ownerBlockName,
 		propertiesContextStable,
 		shouldSeedEmptyBodyBlock,
@@ -1232,8 +1257,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		if (
 			! isEditorPostReady ||
 			! propertiesContextStable ||
-			isReadOnlyDocument ||
-			isLocked
+			! canRepairUnlockedStructure
 		) {
 			return;
 		}
@@ -1325,6 +1349,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		const handle = window.requestAnimationFrame( () => stopTyping() );
 		return () => window.cancelAnimationFrame( handle );
 	}, [
+		canRepairUnlockedStructure,
 		coverIndex,
 		featuredId,
 		hasCover,
@@ -1337,8 +1362,6 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		insertBlocks,
 		insertInitialBlock,
 		isEditorPostReady,
-		isLocked,
-		isReadOnlyDocument,
 		ownerBlockName,
 		postId,
 		propertiesContextStable,
@@ -1350,8 +1373,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 
 	useLayoutEffect( () => {
 		if (
-			isReadOnlyDocument ||
-			isLocked ||
+			! canRepairUnlockedStructure ||
 			! bodyBlockBeforeTitleId ||
 			headerEndIndex < 0 ||
 			duplicateHeaderIds.length > 0 ||
@@ -1375,6 +1397,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		return () => window.cancelAnimationFrame( handle );
 	}, [
 		bodyBlockBeforeTitleId,
+		canRepairUnlockedStructure,
 		duplicateHeaderIds.length,
 		featuredId,
 		hasCover,
@@ -1384,8 +1407,6 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		hasTitle,
 		headerEndIndex,
 		iconMeta,
-		isLocked,
-		isReadOnlyDocument,
 		moveBlocksToPosition,
 		startTyping,
 		stopTyping,
@@ -1900,11 +1921,17 @@ function CanvasReadyEffect( {
 		postId
 	);
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
-	const numericFeaturedId = Number( featuredId ?? featuredMedia ) || 0;
+	const { iconMeta, featuredId: displayFeaturedId } =
+		useRevisionedDocumentIdentity( {
+			postId,
+			postType,
+			meta,
+			featuredId,
+		} );
+	const numericFeaturedId = Number( displayFeaturedId ?? featuredMedia ) || 0;
 	const needsCover = numericFeaturedId > 0;
-	const needsIcon = Boolean( meta?.cortext_document_icon );
-	const iconNeedsImage =
-		parseDocumentIcon( meta?.cortext_document_icon )?.type === 'image';
+	const needsIcon = Boolean( iconMeta );
+	const iconNeedsImage = parseDocumentIcon( iconMeta )?.type === 'image';
 	const propertiesCtx = useDocumentPropertiesContext();
 	const isPropertiesResolving = Boolean( propertiesCtx?.isResolving );
 	const needsProperties =
@@ -2139,14 +2166,23 @@ export default function EditorBody( {
 	}, [ postId ] );
 	const [ readyOwnerKey, setReadyOwnerKey ] = useState( null );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
+	const isRevisionsMode = useSelect(
+		( select ) =>
+			unlock( select( editorStore ) ).isRevisionsMode?.() ?? false,
+		[]
+	);
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
 	// A frozen collection keeps its header, schema and views, but its rows
 	// stay editable, so the canvas stays live and only the header is frozen.
 	const isFrozenCollection =
 		readOnlyState === READ_ONLY_FROZEN && Boolean( ownerBlockName );
-	const isReadOnly =
+	const isCanvasDisabled =
 		( readOnlyState !== null && ! isFrozenCollection ) || isLocked;
+	// A revision is a preview, so header repairs and surface focus treat it as
+	// read-only. The canvas skips the Disabled wrapper because the editor
+	// already renders the block list in preview mode.
+	const isReadOnly = isCanvasDisabled || isRevisionsMode;
 	const ownerKey = ownerBlockName ? `${ postType }:${ postId }` : null;
 	const ownerContentReady = ! ownerKey || readyOwnerKey === ownerKey;
 	const signalCollectionReady = useCallback(
@@ -2209,6 +2245,7 @@ export default function EditorBody( {
 			>
 				<BlockCanvas height="100%" styles={ styles }>
 					<BlockCanvasStyleProvider>
+						<RevisionDiffStyles />
 						{ ! isReadOnly && <PasteAsMenu /> }
 						{ showIdentityActions ? (
 							<DocumentIdentityActions
@@ -2219,6 +2256,7 @@ export default function EditorBody( {
 						) : null }
 						<EnsureHeaderBlocks
 							isLocked={ isReadOnly }
+							isRevisionsMode={ isRevisionsMode }
 							postId={ postId }
 							postType={ postType }
 						/>
@@ -2305,7 +2343,7 @@ export default function EditorBody( {
 			and its selection. `display: contents` leaves the canvas layout
 			to the surrounding flex containers. */ }
 			<Disabled
-				isDisabled={ isReadOnly }
+				isDisabled={ isCanvasDisabled }
 				className="cortext-canvas__locked"
 				style={ CANVAS_LOCK_STYLE }
 			>

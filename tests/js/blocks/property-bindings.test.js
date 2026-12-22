@@ -12,6 +12,10 @@ import { selectRowPropertyState } from '../../../src/utils/rowPropertyFields';
 // The real package pulls in ESM-only code Jest can't parse; the bindings
 // module only reads its store key.
 jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
+// The editor store's revision selectors are private.
+jest.mock( '../../../src/lock-unlock', () => ( {
+	unlock: ( value ) => value,
+} ) );
 jest.mock( '@wordpress/blocks', () => ( {
 	...jest.requireActual( '@wordpress/blocks' ),
 	registerBlockBindingsSource: jest.fn(),
@@ -57,6 +61,7 @@ function makeSelect(
 		otherStatus = 'publish',
 		otherCollection = 'readable',
 		otherFields = [ 12, 13 ],
+		revision = null,
 	} = {}
 ) {
 	const terms = {
@@ -84,6 +89,9 @@ function makeSelect(
 		},
 	};
 	const store = {
+		isRevisionsMode: () => Boolean( revision ),
+		getCurrentPostId: () => ROW_ID,
+		getCurrentRevision: () => revision,
 		getBlockName: ( clientId ) =>
 			clientId === BLOCK_CLIENT_ID ? 'cortext-test/bound' : null,
 		getEditedEntityRecord: ( kind, name, id ) =>
@@ -147,6 +155,42 @@ describe( 'cortext/property bindings source', () => {
 			url: 'https://example.com',
 			text: 'Ada',
 		} );
+	} );
+
+	it( 'shows the values a previewed revision stored', () => {
+		const values = propertyBindingsSource.getValues( {
+			select: makeSelect( row, {
+				revision: {
+					id: 90,
+					meta: {
+						'field-11': 'https://example.com/old',
+						'field-12': 800,
+					},
+				},
+			} ),
+			context,
+			bindings: {
+				content: { args: { key: '12' } },
+				url: { args: { key: '11' } },
+			},
+		} );
+
+		expect( values ).toEqual( {
+			content: '800',
+			url: 'https://example.com/old',
+		} );
+	} );
+
+	it( "keeps another document's values while a revision is previewed", () => {
+		const values = propertyBindingsSource.getValues( {
+			select: makeSelect( row, {
+				revision: { id: 90, meta: { 'field-12': 800 } },
+			} ),
+			context: { ...context, postId: ROW_ID + 1 },
+			bindings: { content: { args: { key: '12' } } },
+		} );
+
+		expect( values.content ).not.toBe( '800' );
 	} );
 
 	it( 'escapes values for attributes read as HTML', () => {

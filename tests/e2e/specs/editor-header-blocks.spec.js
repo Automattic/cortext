@@ -586,14 +586,18 @@ test.describe( 'editor header blocks', () => {
 				`page=cortext&p=/${ createdPage.id }`
 			);
 			await waitForEditorPost( page, createdPage.id );
+			const history = page
+				.locator( '.cortext-document-actions' )
+				.getByRole( 'button', { name: 'History', exact: true } );
+			await history.click();
+			await expect(
+				page.locator( '.cortext-revision-history__item' ).first()
+			).toContainText( 'admin' );
+			// Back to the details sidebar the next tests start from.
 			await page
 				.locator( '.cortext-document-actions' )
-				.getByRole( 'button', { name: /^(Created|Edited) / } )
+				.getByRole( 'button', { name: 'Document details' } )
 				.click();
-			await expect(
-				page.locator( '.cortext-document-edited__details' )
-			).toContainText( 'admin' );
-			await page.keyboard.press( 'Escape' );
 			await exerciseHeaderGuard( page );
 		} finally {
 			await deleteIfCreated(

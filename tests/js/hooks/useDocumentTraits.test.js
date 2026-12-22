@@ -51,6 +51,38 @@ describe( 'useDocumentTraits', () => {
 		expect( result.current.isUnknown ).toBe( false );
 	} );
 
+	it( 'shows what a document last loaded with while a new mount asks again', async () => {
+		apiFetch.mockResolvedValue( {
+			collections: [ { id: 3, title: 'Books' } ],
+		} );
+		const first = renderHook( () => useDocumentTraits( 4242 ) );
+		await waitFor( () =>
+			expect( first.result.current.isResolving ).toBe( false )
+		);
+		first.unmount();
+
+		let answer;
+		apiFetch.mockReturnValue(
+			new Promise( ( resolve ) => {
+				answer = resolve;
+			} )
+		);
+		const { result } = renderHook( () => useDocumentTraits( 4242 ) );
+
+		// The headers keep their trait from the first render, though nothing
+		// is actionable yet.
+		expect( result.current.collections ).toEqual( [
+			{ id: 3, title: 'Books' },
+		] );
+		expect( result.current.isResolving ).toBe( true );
+		expect( result.current.isUnknown ).toBe( true );
+
+		await act( async () => {
+			answer( { collections: [ { id: 3, title: 'Books' } ] } );
+		} );
+		expect( result.current.isResolving ).toBe( false );
+	} );
+
 	it( 'takes the memberships a trait write returns without refetching', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			collections: [ { id: 1, title: 'Projects' } ],

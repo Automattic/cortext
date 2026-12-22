@@ -1,6 +1,7 @@
 import {
 	Fragment,
 	useCallback,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -12,6 +13,7 @@ import {
 	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
+	getClientRect,
 	pointerWithin,
 	rectIntersection,
 	useDraggable,
@@ -31,13 +33,32 @@ import { boardColumns, resolveBoardGroupField } from './boardColumns';
 import { boardKeyboardCoordinates } from './boardKeyboard';
 import { valueMatchesFilters } from '../groupedFilters';
 import {
+	DROP_MOVE_DURATION,
+	DROP_RETURN_DURATION,
+	canAnimateDrop,
+} from '../dropLanding';
+import useDropLanding from '../../hooks/useDropLanding';
+import dragAnnouncements from '../dragAnnouncements';
+import {
 	canDropInColumn,
+	cardPlacement,
 	neighborsForDrop,
 	nextValueForMove,
 	valueForNewRow,
 } from './boardMoves';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
+const PLACEHOLDER_DROP_ID = 'board-placeholder';
+// The dragged card leaves its column while its copy follows the pointer. The
+// copy is placed and sized from the card's box, so the box from the start of
+// the drag stands in for it until the drop lands.
+const draggedCardBoxes = new WeakMap();
+const MEASURING = {
+	draggable: {
+		measure: ( node ) =>
+			draggedCardBoxes.get( node ) ?? getClientRect( node ),
+	},
+};
 
 // A card is dragged by its row and the column it sits in: a multi-select
 // row shows up in several columns, and each copy moves on its own.
@@ -53,9 +74,11 @@ function DraggableCard( {
 	index,
 	canMove,
 	canDrop,
+	isHidden,
 	...cardProps
 } ) {
 	const id = cardDragId( column, row );
+	const nodeRef = useRef( null );
 	const {
 		attributes,
 		listeners,
@@ -64,16 +87,18 @@ function DraggableCard( {
 		isDragging,
 	} = useDraggable( {
 		id,
-		data: { column, row },
+		data: { column, row, nodeRef },
 		disabled: ! canMove,
 	} );
+	// A hidden card has no box to drop on.
 	const { setNodeRef: setDropNodeRef } = useDroppable( {
 		id: `drop:${ id }`,
-		data: { column, index },
-		disabled: ! canDrop,
+		data: { column, index, row },
+		disabled: ! canDrop || isHidden,
 	} );
 	const setNodeRef = useCallback(
 		( node ) => {
+			nodeRef.current = node;
 			setDragNodeRef( node );
 			setDropNodeRef( node );
 		},
@@ -84,7 +109,7 @@ function DraggableCard( {
 		<BoardCard
 			ref={ setNodeRef }
 			item={ row }
-			isDragging={ isDragging }
+			isDragging={ isDragging || isHidden }
 			drag={
 				canMove
 					? { attributes, listeners, setActivatorNodeRef }
@@ -105,6 +130,7 @@ function BoardColumn( { column, canDrop, isDropTarget, footer, children } ) {
 	return (
 		<section
 			ref={ setNodeRef }
+			data-column-id={ column.id }
 			className={
 				'cortext-board__column' +
 				( isDropTarget ? ' is-drop-target' : '' )
@@ -118,6 +144,27 @@ function BoardColumn( { column, canDrop, isDropTarget, footer, children } ) {
 	);
 }
 
+// Holds the dragged card's place. Over it, the card keeps the place it has:
+// the cards it pushed aside would otherwise give a different one.
+function DropPlaceholder( { height, placeholderRef } ) {
+	const { setNodeRef } = useDroppable( { id: PLACEHOLDER_DROP_ID } );
+	const ref = useCallback(
+		( node ) => {
+			setNodeRef( node );
+			placeholderRef.current = node;
+		},
+		[ placeholderRef, setNodeRef ]
+	);
+	return (
+		<div
+			ref={ ref }
+			className="cortext-board__drop-placeholder"
+			style={ { height } }
+			aria-hidden="true"
+		/>
+	);
+}
+
 function isCardTarget( collision ) {
 	return String( collision.id ).startsWith( 'drop:' );
 }
@@ -126,13 +173,20 @@ function isCardTarget( collision ) {
 // for keyboard drags and for cards dropped in the gap between columns.
 function boardCollisionDetection( args ) {
 	const pointerCollisions = pointerWithin( args );
+	const placeholder = pointerCollisions.find(
+		( collision ) => collision.id === PLACEHOLDER_DROP_ID
+	);
+	if ( placeholder ) {
+		return [ placeholder ];
+	}
 	const collisions =
 		pointerCollisions.length > 0
 			? pointerCollisions
 			: rectIntersection( args );
 	const cards = collisions.filter( isCardTarget );
 	const columns = collisions.filter(
-		( collision ) => ! isCardTarget( collision )
+		( collision ) =>
+			! isCardTarget( collision ) && collision.id !== PLACEHOLDER_DROP_ID
 	);
 	if ( cards.length === 0 && columns.length > 0 ) {
 		// Between two cards, under the header or below the last card, the
@@ -169,6 +223,33 @@ function dropTarget( active, over ) {
 		}
 	}
 	return { column: target.column, index };
+}
+
+// Where each card sits in its column, to slide the cards that move while a
+// card is dragged. The dragged card is left out.
+function cardPositions( board ) {
+	const positions = new Map();
+	board
+		?.querySelectorAll( '.cortext-board__column' )
+		.forEach( ( column, columnIndex ) => {
+			column
+				.querySelectorAll(
+					'.cortext-board__cards > .cortext-board__card'
+				)
+				.forEach( ( card ) => {
+					if ( ! card.classList.contains( 'is-dragging' ) ) {
+						positions.set(
+							`${ columnIndex }:${ card.dataset.rowId }`,
+							{
+								card,
+								top: card.offsetTop,
+								left: card.offsetLeft,
+							}
+						);
+					}
+				} );
+		} );
+	return positions;
 }
 
 // The values a row created in a column starts with, or null when the
@@ -240,7 +321,13 @@ export default function BoardLayout( {
 		[ view?.fields, fieldsById ]
 	);
 	const [ activeCard, setActiveCard ] = useState( null );
+	const activeCardRef = useRef( null );
+	activeCardRef.current = activeCard;
 	const [ landing, setLanding ] = useState( null );
+	const boardRef = useRef( null );
+	const placeholderRef = useRef( null );
+	const positionsRef = useRef( null );
+	const refocusRef = useRef( null );
 	const landingRef = useRef( null );
 	const updateLanding = useCallback( ( next ) => {
 		const current = landingRef.current;
@@ -262,43 +349,187 @@ export default function BoardLayout( {
 		} )
 	);
 
-	const onDragStart = useCallback( ( { active } ) => {
-		setActiveCard( active.data.current );
-	}, [] );
+	// While a card is dragged, the cards that move to open or close a gap
+	// slide to their new place instead of jumping there.
+	useLayoutEffect( () => {
+		if ( ! activeCard ) {
+			positionsRef.current = null;
+			return;
+		}
+		const board = boardRef.current;
+		const before = positionsRef.current;
+		const after = cardPositions( board );
+		const ownerWindow = board?.ownerDocument?.defaultView ?? window;
+		if ( before && canAnimateDrop( ownerWindow ) ) {
+			for ( const [ key, { card, top, left } ] of after ) {
+				const previous = before.get( key );
+				if (
+					previous &&
+					( previous.top !== top || previous.left !== left )
+				) {
+					card.animate(
+						[
+							{
+								transform: `translate(${
+									previous.left - left
+								}px, ${ previous.top - top }px)`,
+							},
+							{ transform: 'none' },
+						],
+						{ duration: DROP_RETURN_DURATION, easing: 'ease' }
+					);
+				}
+			}
+		}
+		positionsRef.current = after;
+	} );
+
+	// The card was hidden while it was dragged, so the handle a keyboard drag
+	// started from lost focus. Give it back once the card shows again in the
+	// column it landed in; a move may take a render or two to get there.
+	useLayoutEffect( () => {
+		const refocus = refocusRef.current;
+		if ( ! refocus || activeCard ) {
+			return;
+		}
+		const column = Array.from(
+			boardRef.current?.querySelectorAll( '.cortext-board__column' ) ?? []
+		).find( ( section ) => section.dataset.columnId === refocus.columnId );
+		const handle = column?.querySelector(
+			`.cortext-board__card[data-row-id="${ refocus.rowId }"] .cortext-board__card-handle`
+		);
+		if ( handle ) {
+			refocusRef.current = null;
+			handle.focus();
+		}
+	} );
+
+	// Cards and columns by name, for screen readers.
+	const accessibility = useMemo( () => {
+		const titleOf = ( row ) =>
+			fieldsById.get( TITLE_FIELD_ID )?.getValue?.( { item: row } ) ||
+			__( '(untitled)', 'cortext' );
+		return {
+			announcements: dragAnnouncements( ( item ) => {
+				if ( item.id === PLACEHOLDER_DROP_ID ) {
+					return landingRef.current?.column.label;
+				}
+				const { row, column } = item.data?.current ?? {};
+				return row ? titleOf( row ) : column?.label;
+			} ),
+		};
+	}, [ fieldsById ] );
+
+	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding( {
+		getTarget: () => placeholderRef.current?.getBoundingClientRect(),
+	} );
+
+	// Lands the drop: the card leaves the drag, and `move` saves it. With
+	// motion, the dragged card first slides onto the placeholder.
+	const startLanding = useCallback(
+		( move, duration, columnId ) => {
+			const card = activeCardRef.current;
+			prepareLanding(
+				() => {
+					const node = card?.nodeRef?.current;
+					if ( node ) {
+						draggedCardBoxes.delete( node );
+					}
+					setActiveCard( null );
+					updateLanding( null );
+					move?.();
+					if ( card?.fromKeyboard ) {
+						refocusRef.current = {
+							rowId: card.row.id,
+							columnId: columnId ?? card.column.id,
+						};
+					}
+				},
+				{
+					duration,
+					ownerWindow:
+						boardRef.current?.ownerDocument?.defaultView ?? window,
+				}
+			);
+		},
+		[ prepareLanding, updateLanding ]
+	);
+
+	const onDragStart = useCallback(
+		( { active, activatorEvent } ) => {
+			// A new drag lands the last drop at once.
+			finishLanding();
+			refocusRef.current = null;
+			positionsRef.current = cardPositions( boardRef.current );
+			const node = active.data.current?.nodeRef?.current;
+			const box = node ? getClientRect( node ) : null;
+			if ( box ) {
+				draggedCardBoxes.set( node, box );
+			}
+			setActiveCard( {
+				...active.data.current,
+				height: box?.height,
+				fromKeyboard: activatorEvent?.type === 'keydown',
+			} );
+		},
+		[ finishLanding ]
+	);
 	const onDragMove = useCallback(
-		( { active, over } ) => updateLanding( dropTarget( active, over ) ),
+		( { active, over } ) => {
+			if ( over?.id !== PLACEHOLDER_DROP_ID ) {
+				updateLanding( dropTarget( active, over ) );
+			}
+		},
 		[ updateLanding ]
 	);
 	const onDragCancel = useCallback( () => {
-		setActiveCard( null );
 		updateLanding( null );
-	}, [ updateLanding ] );
+		startLanding( null, DROP_RETURN_DURATION );
+	}, [ startLanding, updateLanding ] );
 	const onDragEnd = useCallback(
 		( { active, over } ) => {
-			setActiveCard( null );
-			updateLanding( null );
 			const { row, column: from } = active.data.current ?? {};
-			const target = dropTarget( active, over );
-			if ( ! target ) {
-				return;
+			const target =
+				over?.id === PLACEHOLDER_DROP_ID
+					? landingRef.current
+					: dropTarget( active, over );
+			let move = null;
+			if ( target ) {
+				const { column: to, index } = target;
+				const value = nextValueForMove( {
+					field: groupField,
+					elements,
+					row,
+					from,
+					to,
+				} );
+				const position =
+					canPlaceByHand && canDropInColumn( to, elements )
+						? neighborsForDrop( to.rows, row.id, index )
+						: null;
+				if ( value !== undefined || position ) {
+					move = () =>
+						onMoveRow( row, groupField.id, value, position );
+				}
 			}
-			const { column: to, index } = target;
-			const value = nextValueForMove( {
-				field: groupField,
-				elements,
-				row,
-				from,
-				to,
-			} );
-			const position =
-				canPlaceByHand && canDropInColumn( to, elements )
-					? neighborsForDrop( to.rows, row.id, index )
-					: null;
-			if ( value !== undefined || position ) {
-				onMoveRow( row, groupField.id, value, position );
+			if ( ! move ) {
+				// Nothing changes, so the card goes back to its place.
+				updateLanding( null );
 			}
+			startLanding(
+				move,
+				move ? DROP_MOVE_DURATION : DROP_RETURN_DURATION,
+				move ? target.column.id : from.id
+			);
 		},
-		[ canPlaceByHand, elements, groupField, onMoveRow, updateLanding ]
+		[
+			canPlaceByHand,
+			elements,
+			groupField,
+			onMoveRow,
+			startLanding,
+			updateLanding,
+		]
 	);
 
 	if ( ! groupField ) {
@@ -321,6 +552,15 @@ export default function BoardLayout( {
 		return meta ? renderNewRow( meta ) : null;
 	};
 	const canMoveCards = Boolean( onMoveRow );
+	const placement = activeCard
+		? cardPlacement( {
+				activeCard,
+				landing,
+				rows,
+				canPlaceByHand,
+				elements,
+		  } )
+		: null;
 	const cardProps = {
 		titleField: fieldsById.get( TITLE_FIELD_ID ),
 		mediaField: fieldsById.get( view?.mediaField ),
@@ -331,35 +571,32 @@ export default function BoardLayout( {
 	return (
 		<DndContext
 			sensors={ sensors }
+			accessibility={ accessibility }
 			collisionDetection={ boardCollisionDetection }
+			measuring={ MEASURING }
 			onDragStart={ onDragStart }
 			onDragMove={ onDragMove }
 			onDragOver={ onDragMove }
 			onDragCancel={ onDragCancel }
 			onDragEnd={ onDragEnd }
 		>
-			<div { ...boardContainerProps( view ) }>
+			<div ref={ boardRef } { ...boardContainerProps( view ) }>
 				{ columns.map( ( column ) => {
 					const canDrop =
 						canMoveCards && canDropInColumn( column, elements );
-					// The line shows only where a drop would change the
-					// card's place.
-					const landingIndex =
-						canPlaceByHand &&
-						landing?.column.id === column.id &&
-						neighborsForDrop(
-							column.rows,
-							activeCard?.row.id,
-							landing.index
-						)
-							? landing.index
+					// The placeholder holds the dragged card's place: where it
+					// would land, or where it was.
+					const placeholderIndex =
+						placement?.columnId === column.id
+							? placement.index
 							: null;
-					const indicator = (
-						<div
-							className="cortext-board__drop-indicator"
-							aria-hidden="true"
+					const placeholder = (
+						<DropPlaceholder
+							height={ activeCard?.height }
+							placeholderRef={ placeholderRef }
 						/>
 					);
+					let shownIndex = 0;
 					return (
 						<BoardColumn
 							key={ column.id }
@@ -371,26 +608,39 @@ export default function BoardLayout( {
 							}
 							footer={ newRowFooter( column ) }
 						>
-							{ column.rows.map( ( row, index ) => (
-								<Fragment key={ row.id }>
-									{ landingIndex === index
-										? indicator
-										: null }
-									<DraggableCard
-										column={ column }
-										row={ row }
-										index={ index }
-										canMove={
-											canMoveCards &&
-											getReadOnlyState( row ) === null
-										}
-										canDrop={ canDrop }
-										{ ...cardProps }
-									/>
-								</Fragment>
-							) ) }
-							{ landingIndex === column.rows.length
-								? indicator
+							{ column.rows.map( ( row, index ) => {
+								const isHidden =
+									activeCard?.column.id === column.id &&
+									activeCard.row.id === row.id;
+								const placeholderBefore =
+									! isHidden &&
+									placeholderIndex === shownIndex;
+								if ( ! isHidden ) {
+									shownIndex += 1;
+								}
+								return (
+									<Fragment key={ row.id }>
+										{ placeholderBefore
+											? placeholder
+											: null }
+										<DraggableCard
+											column={ column }
+											row={ row }
+											index={ index }
+											isHidden={ isHidden }
+											canMove={
+												canMoveCards &&
+												getReadOnlyState( row ) === null
+											}
+											canDrop={ canDrop }
+											{ ...cardProps }
+										/>
+									</Fragment>
+								);
+							} ) }
+							{ placeholderIndex !== null &&
+							placeholderIndex >= shownIndex
+								? placeholder
 								: null }
 						</BoardColumn>
 					);
@@ -399,13 +649,15 @@ export default function BoardLayout( {
 					<div className="cortext-board__empty">{ empty }</div>
 				) : null }
 			</div>
-			<DragOverlay dropAnimation={ null }>
+			<DragOverlay dropAnimation={ dropAnimation }>
 				{ activeCard ? (
-					<BoardCard
-						item={ activeCard.row }
-						isOverlay
-						{ ...cardProps }
-					/>
+					<div className="cortext-drag-lift cortext-drag-lift--card">
+						<BoardCard
+							item={ activeCard.row }
+							isOverlay
+							{ ...cardProps }
+						/>
+					</div>
 				) : null }
 			</DragOverlay>
 		</DndContext>

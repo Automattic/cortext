@@ -29,6 +29,18 @@ import {
 import './DataViewRowReorder.scss';
 
 import RowDragHandle from './RowDragHandle';
+import {
+	DROP_EASING,
+	DROP_MOVE_DURATION,
+	DROP_RETURN_DURATION,
+	DROP_SETTLE_DURATION,
+	DROP_START_TIMEOUT,
+	DROP_WATCHDOG_TIMEOUT,
+	canAnimateDrop,
+	dropTransform,
+	nextAnimationFrame,
+	waitForAnimation,
+} from './dropLanding';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
 
@@ -36,16 +48,7 @@ const DRAG_ACTIVATION_DISTANCE = 5;
 const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
 const MANUAL_SORT_ID = 'manual';
 const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
-const ROW_DROP_MOVE_DURATION = 80;
-// A preview going back to its row lands with the rows that close its gap,
-// which slide back over `--cortext-transition-fast` (DataViewRowReorder.scss).
-const ROW_DROP_RETURN_DURATION = 120;
 const ROW_DROP_CORRECTION_DURATION = 60;
-const ROW_DROP_SETTLE_DURATION = 100;
-const ROW_DROP_EASING = 'cubic-bezier(0.2, 0, 0, 1)';
-const ROW_DROP_START_TIMEOUT = 100;
-const ROW_DROP_WATCHDOG_TIMEOUT = 500;
-const ROW_DROP_FRAME_TIMEOUT = 100;
 const ROW_DROP_REMEASURE_FRAMES = 2;
 const ROW_DISPLACED_CLASS = 'cortext-row-reorder-target--displaced';
 const ROW_ACTIVE_CLASS = 'cortext-row-reorder-target--active';
@@ -1277,36 +1280,6 @@ function dropTargetRect( renderedRows, activeRow, activeDrop, view ) {
 	};
 }
 
-function dropTransform( transform = {} ) {
-	const { x = 0, y = 0, scaleX = 1, scaleY = 1 } = transform;
-	return `translate3d(${ x }px, ${ y }px, 0) scaleX(${ scaleX }) scaleY(${ scaleY })`;
-}
-
-function waitForAnimation( animation ) {
-	return animation?.finished?.catch( () => undefined ) ?? Promise.resolve();
-}
-
-function nextAnimationFrame( ownerWindow ) {
-	return new Promise( ( resolve ) => {
-		let settled = false;
-		let timeout = null;
-		const finish = () => {
-			if ( settled ) {
-				return;
-			}
-			settled = true;
-			ownerWindow.clearTimeout( timeout );
-			resolve();
-		};
-		timeout = ownerWindow.setTimeout( finish, ROW_DROP_FRAME_TIMEOUT );
-		if ( typeof ownerWindow.requestAnimationFrame === 'function' ) {
-			ownerWindow.requestAnimationFrame( finish );
-		} else {
-			finish();
-		}
-	} );
-}
-
 function rowIds( rows ) {
 	return ( rows ?? [] )
 		.map( ( row ) => Number( row?.id ) )
@@ -1653,13 +1626,37 @@ function RowGapDropZone( { gap, activeDrop } ) {
 	);
 }
 
+// A dashed outline where the dragged row will land: the gap the other rows
+// open, or the row's own place while nothing moves. It follows the gap with
+// the rows' transition, and the preview covers it when it lands.
+function RowDropPlaceholder( { rect, isGrid } ) {
+	return (
+		<div
+			className={
+				'cortext-row-drop-placeholder' +
+				( isGrid ? ' cortext-row-drop-placeholder--card' : '' )
+			}
+			style={ {
+				position: 'fixed',
+				top: `${ rect.top }px`,
+				left: `${ rect.left }px`,
+				width: `${ rect.width }px`,
+				height: `${ rect.height }px`,
+				// Under the preview, which shares its stacking context.
+				zIndex: ROW_DRAG_OVERLAY_Z_INDEX - 1,
+			} }
+			aria-hidden="true"
+		/>
+	);
+}
+
 function gridRowItems( renderedRows, activeRow ) {
 	const activeId = Number( activeRow?.rowId );
 	return renderedRows.filter( ( row ) => row.rowId !== activeId );
 }
 
 function RowItemDropZone( { row } ) {
-	const { setNodeRef, isOver } = useDroppable( {
+	const { setNodeRef } = useDroppable( {
 		id: `row-item:${ row.rowId }`,
 		data: {
 			type: ROW_DROP_ITEM,
@@ -1667,14 +1664,11 @@ function RowItemDropZone( { row } ) {
 		},
 	} );
 
+	// Only a drop target: the placeholder shows where the card will land.
 	return (
 		<div
 			ref={ setNodeRef }
-			className={
-				'cortext-row-drop-indicator ' +
-				'cortext-row-drop-indicator--card' +
-				( isOver ? ' is-active' : '' )
-			}
+			className="cortext-row-drop-indicator cortext-row-drop-indicator--card"
 			style={ {
 				position: 'fixed',
 				top: `${ row.rect.top }px`,
@@ -1963,19 +1957,11 @@ export default function DataViewRowReorder( {
 			rowId,
 			animateTo,
 			land,
-			{ duration = ROW_DROP_MOVE_DURATION, locksDrags = true } = {}
+			{ duration = DROP_MOVE_DURATION, locksDrags = true } = {}
 		) => {
 			const ownerWindow =
 				wrapperRef.current?.ownerDocument?.defaultView ?? window;
-			const reduceMotion = ownerWindow.matchMedia?.(
-				'(prefers-reduced-motion: reduce)'
-			)?.matches;
-			const canAnimate =
-				animateTo &&
-				! reduceMotion &&
-				typeof ownerWindow.Element?.prototype?.animate === 'function';
-
-			if ( ! canAnimate ) {
+			if ( ! animateTo || ! canAnimateDrop( ownerWindow ) ) {
 				land();
 				return;
 			}
@@ -2031,7 +2017,7 @@ export default function DataViewRowReorder( {
 				if ( ! pending.started ) {
 					pending.forceFinish();
 				}
-			}, ROW_DROP_START_TIMEOUT );
+			}, DROP_START_TIMEOUT );
 		},
 		[ wrapperRef ]
 	);
@@ -2049,7 +2035,7 @@ export default function DataViewRowReorder( {
 				() => clearDragState( { withoutTransition: true } ),
 				// Nothing is saved, so a new drag may start right away; it
 				// lands this one first.
-				{ duration: ROW_DROP_RETURN_DURATION, locksDrags: false }
+				{ duration: DROP_RETURN_DURATION, locksDrags: false }
 			);
 		},
 		[ clearDragState, landDrop ]
@@ -2139,7 +2125,7 @@ export default function DataViewRowReorder( {
 		ownerWindow.clearTimeout( pending.fallbackTimer );
 		pending.fallbackTimer = ownerWindow.setTimeout(
 			pending.forceFinish,
-			ROW_DROP_WATCHDOG_TIMEOUT
+			DROP_WATCHDOG_TIMEOUT
 		);
 
 		try {
@@ -2156,20 +2142,36 @@ export default function DataViewRowReorder( {
 					pending.targetRect.top -
 					currentRect.top,
 			};
+			const moveOptions = {
+				duration: pending.duration,
+				easing: DROP_EASING,
+				fill: 'forwards',
+			};
 			const moveAnimation = node.animate(
 				[
 					{ transform: dropTransform( initialTransform ) },
 					{ transform: dropTransform( finalTransform ) },
 				],
-				{
-					duration: pending.duration,
-					easing: ROW_DROP_EASING,
-					fill: 'forwards',
-				}
+				moveOptions
 			);
 			pending.animations.add( moveAnimation );
-			await waitForAnimation( moveAnimation );
+			// A grid card is tilted while it's lifted; it lands level, from
+			// the tilt the stylesheet gives it.
+			const straightenAnimation =
+				pending.layout === 'grid'
+					? node
+							.querySelector( '.cortext-row-drag-preview' )
+							?.animate( [ { rotate: '0deg' } ], moveOptions )
+					: null;
+			if ( straightenAnimation ) {
+				pending.animations.add( straightenAnimation );
+			}
+			await Promise.all( [
+				waitForAnimation( moveAnimation ),
+				waitForAnimation( straightenAnimation ),
+			] );
 			pending.animations.delete( moveAnimation );
+			pending.animations.delete( straightenAnimation );
 			if ( pending.settled ) {
 				return;
 			}
@@ -2213,7 +2215,7 @@ export default function DataViewRowReorder( {
 						],
 						{
 							duration: ROW_DROP_CORRECTION_DURATION,
-							easing: ROW_DROP_EASING,
+							easing: DROP_EASING,
 							fill: 'forwards',
 						}
 					);
@@ -2233,8 +2235,8 @@ export default function DataViewRowReorder( {
 			const settleAnimation = node
 				.querySelector( '.cortext-row-drag-preview' )
 				?.animate( [ { opacity: 1 }, { opacity: 0 } ], {
-					duration: ROW_DROP_SETTLE_DURATION,
-					easing: ROW_DROP_EASING,
+					duration: DROP_SETTLE_DURATION,
+					easing: DROP_EASING,
 					fill: 'forwards',
 					pseudoElement: '::after',
 				} );
@@ -2342,13 +2344,26 @@ export default function DataViewRowReorder( {
 		? gridRowItems( renderedRows, activeRow )
 		: [];
 
+	const placeholderRect = activeRow
+		? dropTargetRect( renderedRows, activeRow, visualDrop, view ) ??
+		  activeRow.rect
+		: null;
+
 	const dragOverlay = (
-		<DragOverlay
-			dropAnimation={ animateRowDrop }
-			zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
-		>
-			{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
-		</DragOverlay>
+		<>
+			{ placeholderRect ? (
+				<RowDropPlaceholder
+					rect={ placeholderRect }
+					isGrid={ usesGridItems( view ) }
+				/>
+			) : null }
+			<DragOverlay
+				dropAnimation={ animateRowDrop }
+				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
+			>
+				{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
+			</DragOverlay>
+		</>
 	);
 
 	return (
