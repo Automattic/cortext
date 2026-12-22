@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Admin\Screen;
+use Cortext\Graph\CardProperties;
 use Cortext\Graph\Graph;
 use Cortext\Graph\GraphEdges;
 use Cortext\PostType\Document;
@@ -73,6 +74,25 @@ final class GraphController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/graph/(?P<center>\d+)/properties',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_properties' ),
+					'permission_callback' => array( $this, 'can_read' ),
+					'args'                => array(
+						'center' => array(
+							'description' => __( 'Document to read the properties of.', 'cortext' ),
+							'type'        => 'integer',
+							'minimum'     => 1,
+						),
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -112,5 +132,15 @@ final class GraphController {
 			: $this->graph->workspace( $types, Graph::LIMIT );
 
 		return new WP_REST_Response( $graph, 200 );
+	}
+
+	/**
+	 * The few properties a document's card shows, as text.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function get_properties( WP_REST_Request $request ): WP_REST_Response {
+		$post = get_post( (int) $request->get_param( 'center' ) );
+		return new WP_REST_Response( ( new CardProperties() )->for_document( $post ), 200 );
 	}
 }

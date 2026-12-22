@@ -13,6 +13,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Collections\ViewConfig;
+use Cortext\Fields\PropertyText;
 use Cortext\Graph\Graph;
 use Cortext\Graph\GraphEdges;
 use Cortext\PostType\Document;
@@ -359,6 +361,76 @@ final class Test_Graph extends BaseTestCase {
 		$this->assertCount( 2, $graph['edges'] );
 	}
 
+	public function test_a_card_shows_the_first_properties_of_the_first_view(): void {
+		$collection = $this->create_collection( 'Tasks' );
+		$row        = $this->create_row( $collection, 'Write tests' );
+		$notes      = $this->create_property( $collection, 'Notes', 'text', $row, 'Tom & Jerry' );
+		$hidden     = $this->create_property( $collection, 'Hidden', 'text', $row, 'Not in the view' );
+		$empty      = $this->create_property( $collection, 'Empty', 'text', $row, '' );
+		$points     = $this->create_property( $collection, 'Points', 'number', $row, '5' );
+		$status     = $this->create_property( $collection, 'Status', 'text', $row, 'Doing' );
+		$last       = $this->create_property( $collection, 'Last', 'text', $row, 'One too many' );
+		ViewConfig::save(
+			$collection,
+			array(
+				'view_list' => array(
+					array(
+						'slug' => 'board',
+						'view' => array(
+							'type'    => 'board',
+							'groupBy' => array( 'field' => "field-{$status}" ),
+							'fields'  => array( 'title', "field-{$empty}", "field-{$notes}", "field-{$points}", "field-{$last}" ),
+						),
+					),
+				),
+			)
+		);
+		$this->register_route( true );
+
+		$properties = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$row}/properties" ) )->get_data();
+
+		$this->assertSame(
+			array(
+				array(
+					'label' => 'Status',
+					'value' => 'Doing',
+				),
+				array(
+					'label' => 'Notes',
+					'value' => 'Tom & Jerry',
+				),
+				array(
+					'label' => 'Points',
+					'value' => '5',
+				),
+			),
+			$properties
+		);
+		$this->assertNotContains( PropertyText::name_for( (string) $hidden ), array_column( $properties, 'label' ) );
+	}
+
+	public function test_a_card_shows_every_property_of_a_view_that_chose_none(): void {
+		$collection = $this->create_collection( 'Tasks' );
+		$row        = $this->create_row( $collection, 'Write tests' );
+		$this->create_property( $collection, 'Notes', 'text', $row, 'Soon' );
+		$this->create_property( $collection, 'Owner', 'relation', $row, '' );
+		$this->register_route( true );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$row}/properties" ) );
+
+		$this->assertSame( array( 'Notes' ), array_column( $response->get_data(), 'label' ) );
+	}
+
+	public function test_a_card_needs_a_readable_document(): void {
+		$private = $this->create_document( 'Private', 'private', get_current_user_id() );
+		$this->register_route( true );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$private}/properties" ) );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
 	public function test_route_needs_the_experiment(): void {
 		$this->register_route( false );
 
@@ -494,6 +566,16 @@ final class Test_Graph extends BaseTestCase {
 			)
 		);
 		$this->field_collections[ $field ] = array( $collection ? $collection : $this->create_document( 'Collection' ) );
+		return $field;
+	}
+
+	private function create_property( int $collection, string $title, string $type, int $row, string $value ): int {
+		$field = $this->create_field( $title );
+		update_post_meta( $field, 'type', $type );
+		add_post_meta( $collection, 'cortext_fields', $field );
+		if ( '' !== $value ) {
+			update_post_meta( $row, "field-{$field}", $value );
+		}
 		return $field;
 	}
 

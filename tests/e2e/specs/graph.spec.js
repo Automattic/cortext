@@ -103,10 +103,13 @@ test.describe( 'Graph', () => {
 		} );
 		created.push( people.id );
 		// A field makes the page a collection a relation can point at.
-		await post( `/cortext/v1/collections/${ people.id }/fields`, {
-			title: 'Role',
-			type: 'text',
-		} );
+		const role = await post(
+			`/cortext/v1/collections/${ people.id }/fields`,
+			{
+				title: 'Role',
+				type: 'text',
+			}
+		);
 		const owner = await post(
 			`/cortext/v1/collections/${ tasks.id }/fields`,
 			{
@@ -129,6 +132,10 @@ test.describe( 'Graph', () => {
 		created.push( task.id );
 		await post( `/wp/v2/crtxt_documents/${ task.id }`, {
 			meta: { [ `field-${ owner.id }` ]: [ person.id ] },
+		} );
+
+		await post( `/wp/v2/crtxt_documents/${ person.id }`, {
+			meta: { [ `field-${ role.id }` ]: 'Engineer' },
 		} );
 
 		const around = ( center ) =>
@@ -177,6 +184,13 @@ test.describe( 'Graph', () => {
 			[ task.id, person.id ].sort()
 		);
 
+		// Its card on the map lists the collection's first properties.
+		expect(
+			await requestUtils.rest( {
+				path: `/cortext/v1/graph/${ person.id }/properties`,
+			} )
+		).toEqual( [ { label: 'Role', value: 'Engineer' } ] );
+
 		await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 		await page
 			.getByRole( 'button', { name: 'Graph', exact: true } )
@@ -187,6 +201,12 @@ test.describe( 'Graph', () => {
 			pane.getByRole( 'application', {
 				name: 'Graph of linked documents',
 			} )
+		).toBeVisible();
+
+		await expect(
+			pane
+				.getByRole( 'group', { name: 'Collection colors' } )
+				.getByRole( 'button', { name: 'Outside collections' } )
 		).toBeVisible();
 
 		// Finding a document brings it into focus; the button opens it.
