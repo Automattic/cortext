@@ -471,6 +471,9 @@ final class RowsController {
 					$search,
 					'ids'
 				);
+				if ( is_wp_error( $query ) ) {
+					return $query;
+				}
 
 				$ids         = array_map( 'intval', (array) $query->posts );
 				$total       = (int) $query->found_posts;
@@ -537,6 +540,9 @@ final class RowsController {
 				$row_statuses,
 				$search
 			);
+			if ( is_wp_error( $query ) ) {
+				return $query;
+			}
 
 			$posts       = $query->posts;
 			$total       = (int) $query->found_posts;
@@ -804,7 +810,8 @@ final class RowsController {
 	 * @param string[]        $row_statuses  Post statuses visible to this request.
 	 * @param string          $search        Raw REST search parameter.
 	 * @param string          $fields        WP_Query `fields` value ('' or 'ids').
-	 * @return WP_Query
+	 * @return WP_Query|WP_Error Error when the database fails the query, so a
+	 *                           failure doesn't read as an empty collection.
 	 */
 	private function run_rows_query_fallback(
 		WP_REST_Request $request,
@@ -816,7 +823,9 @@ final class RowsController {
 		array $row_statuses,
 		string $search,
 		string $fields = ''
-	): WP_Query {
+	): WP_Query|WP_Error {
+		global $wpdb;
+
 		$query_args = $this->build_query_args( $request, $collection_id, $row_statuses );
 		if ( '' !== $fields ) {
 			$query_args['fields'] = $fields;
@@ -833,7 +842,8 @@ final class RowsController {
 			$request->get_param( 'group' )
 		);
 
-		$query = $scope->run( $query_args );
+		$wpdb->last_error = '';
+		$query            = $scope->run( $query_args );
 
 		// WP_Query skips the count when the page is empty, so a page past the
 		// end reports 0 rows in total. Count on the first page instead, as
@@ -850,6 +860,14 @@ final class RowsController {
 			);
 			$query->found_posts   = $count_query->found_posts;
 			$query->max_num_pages = $count_query->max_num_pages;
+		}
+
+		if ( '' !== $wpdb->last_error ) {
+			return new WP_Error(
+				'cortext_rows_query_failed',
+				__( "Couldn't load these documents.", 'cortext' ),
+				array( 'status' => 500 )
+			);
 		}
 
 		return $query;

@@ -1496,6 +1496,28 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $group_request ) );
 	}
 
+	public function test_failed_rows_query_returns_an_error_instead_of_no_rows(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_collection_fixture( 'rows-query-error', 'text' );
+		$this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$fail = static function ( $posts ) {
+			$GLOBALS['wpdb']->last_error = 'Query execution was interrupted';
+			return array();
+		};
+
+		add_filter( 'posts_results', $fail );
+		try {
+			$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+		} finally {
+			remove_filter( 'posts_results', $fail );
+			$GLOBALS['wpdb']->last_error = '';
+		}
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
+		$this->assertSame( 200, $this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_status() );
+	}
+
 	public function test_view_context_serves_stored_formula_values(): void {
 		$fixture    = $this->create_collection_fixture( 'formula-view', 'number', 'publish' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );

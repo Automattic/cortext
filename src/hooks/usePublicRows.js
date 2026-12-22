@@ -84,6 +84,8 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			? stateFromBody( embeddedPage )
 			: { ...EMPTY_STATE, isLoading: Boolean( rowsInit ) }
 	);
+	const [ hasError, setHasError ] = useState( false );
+	const [ attempt, setAttempt ] = useState( 0 );
 	const skipFetchRef = useRef( embeddedPage?.page === page );
 	const requestIdRef = useRef( 0 );
 	const requestKey = mode === 'pages' ? page : mode;
@@ -103,6 +105,7 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 		const { url, query } = rowsInit;
 
 		setState( ( prev ) => ( { ...prev, isLoading: true } ) );
+		setHasError( false );
 
 		async function loadRows() {
 			try {
@@ -140,6 +143,7 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			} catch {
 				if ( isCurrent() ) {
 					setState( EMPTY_STATE );
+					setHasError( true );
 				}
 			}
 		}
@@ -151,7 +155,11 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			requestIdRef.current++;
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ rowsInit, requestKey ] );
+	}, [ rowsInit, requestKey, attempt ] );
 
-	return state;
+	return {
+		...state,
+		hasError,
+		retry: () => setAttempt( ( count ) => count + 1 ),
+	};
 }

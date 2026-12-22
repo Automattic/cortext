@@ -252,6 +252,8 @@ export default function PublicDataView( {
 		fields: fieldDefs,
 		paginationInfo,
 		isLoading,
+		hasError,
+		retry,
 	} = usePublicRows( rowsInit, safeView.page );
 
 	const onChangeView = useCallback( ( next ) => {
@@ -264,6 +266,21 @@ export default function PublicDataView( {
 			)
 		);
 	}, [] );
+
+	if ( hasError ) {
+		return (
+			<div className="cortext-public-data-view-error" role="status">
+				{ __( "Couldn't load documents.", 'cortext' ) }{ ' ' }
+				<button
+					type="button"
+					className="cortext-public-data-view-error__retry"
+					onClick={ retry }
+				>
+					{ __( 'Retry', 'cortext' ) }
+				</button>
+			</div>
+		);
+	}
 
 	return (
 		<ReadOnlyDataView

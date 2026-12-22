@@ -373,6 +373,16 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	background: var(--cortext-canvas-surface);
 }
 
+.cortext-public-data-view-error__retry {
+	padding: 0;
+	border: 0;
+	color: inherit;
+	background: none;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
 // DataView block layout on the public side.
 .wp-block-cortext-data-view {
 	overflow-x: auto;

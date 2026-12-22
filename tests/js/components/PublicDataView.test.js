@@ -646,6 +646,27 @@ describe( 'PublicDataView', () => {
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.sort ).toBeNull();
 	} );
 
+	it( 'says the documents could not load and retries on request', () => {
+		const retry = jest.fn();
+		usePublicRows.mockReturnValue( {
+			data: [],
+			fields: [],
+			paginationInfo: { totalItems: 0, totalPages: 0 },
+			isLoading: false,
+			hasError: true,
+			retry,
+		} );
+
+		renderPublicDataView( { type: 'table' }, { mode: 'pages' } );
+
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			"Couldn't load documents."
+		);
+		expect( mockDataViews ).not.toHaveBeenCalled();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
+		expect( retry ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'shows a local fallback when a public DataView render throws', () => {
 		function ThrowingDataView() {
 			throw new Error( 'DataViews failed' );

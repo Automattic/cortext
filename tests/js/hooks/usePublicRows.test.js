@@ -135,6 +135,8 @@ describe( 'usePublicRows', () => {
 			fields: fieldDefs,
 			paginationInfo: { totalItems: 2, totalPages: 2 },
 			isLoading: false,
+			hasError: false,
+			retry: expect.any( Function ),
 		} );
 	} );
 
@@ -224,9 +226,9 @@ describe( 'usePublicRows', () => {
 		expect( window.fetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'shows no rows when the request fails', async () => {
+	it( 'reports a failed request and loads again on retry', async () => {
 		window.fetch = jest.fn( () =>
-			Promise.resolve( { ok: false, status: 403 } )
+			Promise.resolve( { ok: false, status: 500 } )
 		);
 
 		const init = rowsInit();
@@ -234,6 +236,15 @@ describe( 'usePublicRows', () => {
 
 		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 		expect( result.current.data ).toEqual( [] );
+		expect( result.current.hasError ).toBe( true );
+
+		mockFetchPages();
+		act( () => result.current.retry() );
+
+		await waitFor( () =>
+			expect( result.current.data ).toEqual( [ { id: 1 } ] )
+		);
+		expect( result.current.hasError ).toBe( false );
 	} );
 } );
 
