@@ -12,6 +12,9 @@ import { promisify } from 'node:util';
 
 export const WP_VERSION = '7.2';
 const SQLITE_PLUGIN_VERSION = '3.2.1';
+// runtime/mcp/message.php uses the adapter's own classes, so check it when
+// changing this.
+const MCP_ADAPTER_VERSION = '0.7.4';
 const WP_CLI_VERSION = '3.0.1';
 export const PHP_VERSION = '8.5.14';
 export const SPC_VERSION = '2.8.5';
@@ -33,6 +36,11 @@ export const WORDPRESS = {
 export const SQLITE_PLUGIN = {
 	url: `https://downloads.wordpress.org/plugin/sqlite-database-integration.${ SQLITE_PLUGIN_VERSION }.zip`,
 	sha256: '931fb6767b8296e69eb6e681725f4b194cc7faabb9b0976150553d14277bf798',
+};
+
+export const MCP_ADAPTER = {
+	url: `https://downloads.wordpress.org/plugin/mcp-adapter.${ MCP_ADAPTER_VERSION }.zip`,
+	sha256: '60d0b724a97690823324cb2251259dfa855bfeb51edc3f97c8a4e2eefc310cc9',
 };
 
 export const WP_CLI = {
@@ -164,6 +172,7 @@ export function allDownloads() {
 	return [
 		WORDPRESS,
 		SQLITE_PLUGIN,
+		MCP_ADAPTER,
 		WP_CLI,
 		PHP_SOURCE,
 		MICRO_SOURCE,

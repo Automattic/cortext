@@ -60,6 +60,24 @@ Without the line in the feed, the updater would replace a working app on macOS
 
 **Trade-off.** On macOS 12, "Check for Updates…" says Cortext is up to date.
 
+## 2026-12-22: Connect AI tools to the desktop site through short PHP processes
+
+**Decision.** An AI tool on the same computer reaches the desktop site over MCP by starting `runtime/mcp/relay.php` with the bundled PHP. The relay stays running with the tool but never opens WordPress. For each message it runs `message.php`, which loads the site, answers through WordPress's MCP Adapter and ends. The adapter plugin ships in the snapshot, pinned to a version, and a mu-plugin loads it only in those processes. While `refreshSiteIfOutdated()` copies the data and swaps the site's folder, it holds a file lock that every message also takes.
+
+**Why not the local server.** It only runs while Cortext is open, and it rejects anything without a token that changes on every launch. Standard input and output works with the app closed and doesn't open a port.
+
+**Why one process per message.** An app update replaces the WordPress folder and copies the database. A process that stayed open would keep writing to the old copy, and the AI tool would hear that its change was saved. On Windows an open database would also stop the folder from being renamed.
+
+**Why a lock held by PHP.** Without it, a change saved between the copy of the database and the swap is lost. PHP's `flock()` is released by the system if either side stops halfway, so nothing has to clean up after a crash. Node has no equivalent, so the app runs `hold.php` for the duration. If a message takes more than ten seconds, the app gives up on the refresh and tries again on the next launch.
+
+**What it offers.** Only the Cortext tools that read. The desktop site exists for Cortext, so WordPress's own abilities would only add ways to get lost. On the web, where the connection belongs to the site, they stay.
+
+**Trade-off.** Every message pays for loading WordPress: about 0.5 s of processor time with the bundled PHP on the sample site, almost all of it compiling code. In the same test an OPcache file cache brought it down to 0.13 s, for 35 MB on disk, so that's the first thing to try if it feels slow. Messages are answered one at a time, so a slow one holds up the rest, and canceling one doesn't stop it. The lock covers crashes and killed processes, not a power cut right after an update.
+
+`message.php` also relies on `StdioServerBridge`, which the adapter offers as part of its WP-CLI command, so moving to another adapter version needs a check. Bundling WP-CLI would avoid that, but it adds almost 6 MB and keeps one process open for the whole session.
+
+**Revisit when.** WordPress includes an MCP server, or the adapter documents a way to serve standard input and output without WP-CLI.
+
 ## 2026-07-30: Harden and test the packaged Electron app
 
 **Decision.** The dedicated `persist:cortext` session denies permissions by

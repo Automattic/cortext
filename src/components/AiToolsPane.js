@@ -16,6 +16,7 @@ import { useCopyToClipboard } from '@wordpress/compose';
 import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
+import configurationFor from './aiTools/configurationFor';
 import Badge from './Badge';
 
 // Same look as the Experiments pane.
@@ -27,7 +28,7 @@ const PATH = '/cortext/v1/ai-tools';
 const adminUrl = ( path ) =>
 	`${ window.cortextSettings?.adminUrl ?? '/wp-admin/' }${ path }`;
 
-function CopyField( { label, value, help } ) {
+function CopyButton( { value, children } ) {
 	const [ copied, setCopied ] = useState( false );
 	const ref = useCopyToClipboard( value, () => setCopied( true ) );
 
@@ -40,6 +41,14 @@ function CopyField( { label, value, help } ) {
 	}, [ copied ] );
 
 	return (
+		<Button ref={ ref } variant="secondary" __next40pxDefaultSize>
+			{ copied ? __( 'Copied!', 'cortext' ) : children }
+		</Button>
+	);
+}
+
+function CopyField( { label, value, help } ) {
+	return (
 		<div className="cortext-ai-tools-pane__copy">
 			<TextControl
 				label={ label }
@@ -51,11 +60,7 @@ function CopyField( { label, value, help } ) {
 				__next40pxDefaultSize
 				__nextHasNoMarginBottom
 			/>
-			<Button ref={ ref } variant="secondary" __next40pxDefaultSize>
-				{ copied
-					? __( 'Copied!', 'cortext' )
-					: __( 'Copy', 'cortext' ) }
-			</Button>
+			<CopyButton value={ value }>{ __( 'Copy', 'cortext' ) }</CopyButton>
 		</div>
 	);
 }
@@ -63,14 +68,30 @@ function CopyField( { label, value, help } ) {
 function Connection( { address, command } ) {
 	if ( command ) {
 		return (
-			<CopyField
-				label={ __( 'Connection command', 'cortext' ) }
-				value={ command }
-				help={ __(
-					'Add it to an AI tool on this computer as a local MCP server. It works with Cortext closed too.',
-					'cortext'
-				) }
-			/>
+			<>
+				<CopyField
+					label={ __( 'Connection command', 'cortext' ) }
+					value={ command }
+					help={ __(
+						'Add it to an AI tool on this computer as a local MCP server. It works with Cortext closed too.',
+						'cortext'
+					) }
+				/>
+				<VStack spacing={ 2 } alignment="topLeft">
+					<CopyButton value={ configurationFor( command ) }>
+						{ __( 'Copy for Claude Desktop', 'cortext' ) }
+					</CopyButton>
+					<Text
+						className="cortext-experiments-pane__description"
+						variant="muted"
+					>
+						{ __(
+							'In Claude’s settings, open Developer, choose Edit Config and paste it in that file. If the file isn’t empty, add it to what’s there. Then quit Claude and open it again.',
+							'cortext'
+						) }
+					</Text>
+				</VStack>
+			</>
 		);
 	}
 	if ( address ) {

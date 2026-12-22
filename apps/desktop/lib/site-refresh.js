@@ -242,8 +242,15 @@ function pendingSiteWork( { snapshotZip, siteRoot, version } ) {
 
 // Refresh the extracted site's code from the bundled snapshot when this app is
 // newer than the marker. Keep the user's database, uploads, and wp-config.
-// Returns true when it replaces the code.
-async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
+// `holdSite` keeps other processes out of the site from the moment the data is
+// copied until the new tree is in place: what they saved in between would stay
+// in the old tree. Returns true when it replaces the code.
+async function refreshSiteIfOutdated( {
+	snapshotZip,
+	siteRoot,
+	version,
+	holdSite,
+} ) {
 	recoverInterruptedSwap( siteRoot );
 
 	// With no site yet, first-run extraction writes the marker.
@@ -257,8 +264,10 @@ async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
 	const bakDir = path.join( siteRoot, `${ BAK_PREFIX }${ stamp }` );
 
 	fs.rmSync( nextSite, { recursive: true, force: true } );
+	let releaseSite = null;
 	try {
 		await extractSnapshot( snapshotZip, nextSite );
+		releaseSite = await holdSite();
 		carryOver( wordpressDir, path.join( nextSite, 'wordpress' ) );
 
 		// Keep both directories on one volume so each rename is atomic. Back up
@@ -280,6 +289,8 @@ async function refreshSiteIfOutdated( { snapshotZip, siteRoot, version } ) {
 		fs.rmSync( nextSite, { recursive: true, force: true } );
 		console.log( '[cortext-desktop] could not refresh site:', err.message );
 		return false;
+	} finally {
+		await releaseSite?.();
 	}
 }
 

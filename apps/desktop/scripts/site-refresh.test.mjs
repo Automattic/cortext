@@ -16,6 +16,8 @@ import {
 import zipHelpers from './zip.js';
 
 const { zipDirectory } = zipHelpers;
+// Nothing else uses these sites.
+const holdSite = async () => async () => {};
 
 function tmpDir() {
 	return fs.mkdtempSync( path.join( os.tmpdir(), 'cortext-site-refresh-' ) );
@@ -85,6 +87,7 @@ test( 'refresh updates code and preserves the database, uploads, and wp-config',
 		snapshotZip,
 		siteRoot,
 		version: '2.0.0',
+		holdSite,
 	} );
 
 	assert.equal( refreshed, true );
@@ -134,6 +137,7 @@ test( 'refresh does nothing for the same version and never downgrades', async ()
 			snapshotZip,
 			siteRoot,
 			version: '2.0.0',
+			holdSite,
 		} ),
 		false
 	);
@@ -142,6 +146,7 @@ test( 'refresh does nothing for the same version and never downgrades', async ()
 			snapshotZip,
 			siteRoot,
 			version: '1.5.0',
+			holdSite,
 		} ),
 		false
 	);
@@ -181,6 +186,7 @@ test( 'refresh waits for first-run extraction when no site exists', async () => 
 			snapshotZip,
 			siteRoot,
 			version: '2.0.0',
+			holdSite,
 		} ),
 		false
 	);
@@ -439,6 +445,7 @@ test( 'refresh runs when prerelease versions share the same numeric core', async
 			snapshotZip,
 			siteRoot,
 			version: '0.2.0-rc.2',
+			holdSite,
 		} ),
 		true
 	);
@@ -558,6 +565,7 @@ test( 'refresh handles paths with spaces and non-ASCII characters', async () => 
 			snapshotZip,
 			siteRoot,
 			version: '2.0.0',
+			holdSite,
 		} ),
 		true
 	);
@@ -581,6 +589,7 @@ test( 'refresh leaves the live site intact when the snapshot is corrupt', async 
 			snapshotZip,
 			siteRoot,
 			version: '2.0.0',
+			holdSite,
 		} ),
 		false
 	);
@@ -613,6 +622,7 @@ test( 'refresh restores the live tree when the final rename fails', async () => 
 				snapshotZip,
 				siteRoot,
 				version: '2.0.0',
+				holdSite,
 			} ),
 			false
 		);
