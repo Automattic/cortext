@@ -26,6 +26,7 @@ final class PublicAuthor {
 		add_filter( 'the_author', array( $this, 'name_the_site_in_feeds' ) );
 		add_filter( 'get_the_author_user_url', array( $this, 'omit_url_in_feeds' ) );
 		add_filter( 'request', array( $this, 'ignore_author_queries' ) );
+		add_filter( 'rest_' . Document::POST_TYPE . '_query', array( $this, 'ignore_author_order' ) );
 		add_filter( 'rest_user_query', array( $this, 'list_only_other_authors' ) );
 		add_filter( 'rest_request_before_callbacks', array( $this, 'refuse_document_authors' ), 10, 3 );
 	}
@@ -49,8 +50,8 @@ final class PublicAuthor {
 	}
 
 	/**
-	 * Drops the author from front-end queries for documents, so filtering by
-	 * author doesn't tell who wrote them.
+	 * Drops the author from front-end queries for documents, so filtering or
+	 * sorting by author doesn't tell who wrote them.
 	 *
 	 * @param array<string,mixed> $query_vars Query variables of the request.
 	 * @return array<string,mixed>
@@ -58,9 +59,31 @@ final class PublicAuthor {
 	public function ignore_author_queries( array $query_vars ): array {
 		if ( ! is_admin() && in_array( Document::POST_TYPE, (array) ( $query_vars['post_type'] ?? array() ), true ) ) {
 			unset( $query_vars['author'], $query_vars['author_name'] );
+
+			// WP_Query takes `author date` or `[ 'author' => 'ASC' ]`, and decodes both.
+			$orderby = $query_vars['orderby'] ?? '';
+			$orderby = is_array( $orderby ) ? implode( ' ', array_keys( $orderby ) ) : (string) $orderby;
+			if ( str_contains( urldecode( $orderby ), 'author' ) ) {
+				unset( $query_vars['orderby'] );
+			}
 		}
 
 		return $query_vars;
+	}
+
+	/**
+	 * Sorts the documents endpoint by date when someone who can't edit posts
+	 * asks for the author's order.
+	 *
+	 * @param array<string,mixed> $args WP_Query args built for the request.
+	 * @return array<string,mixed>
+	 */
+	public function ignore_author_order( array $args ): array {
+		if ( 'author' === ( $args['orderby'] ?? '' ) && ! current_user_can( 'edit_posts' ) ) {
+			$args['orderby'] = 'date';
+		}
+
+		return $args;
 	}
 
 	/**

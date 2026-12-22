@@ -36,7 +36,7 @@ final class Test_Frontend_Public_Author extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		foreach ( array( 'the_author', 'get_the_author_user_url', 'request', 'rest_user_query', 'rest_request_before_callbacks', 'users_pre_query', 'get_usernumposts' ) as $hook ) {
+		foreach ( array( 'the_author', 'get_the_author_user_url', 'request', 'rest_' . Document::POST_TYPE . '_query', 'rest_user_query', 'rest_request_before_callbacks', 'users_pre_query', 'get_usernumposts' ) as $hook ) {
 			remove_all_filters( $hook );
 		}
 		foreach ( $this->previous_globals as $name => $value ) {
@@ -76,9 +76,28 @@ final class Test_Frontend_Public_Author extends BaseTestCase {
 		}
 		$this->assertSame( $author, apply_filters( 'request', $author ) );
 
+		$documents = array( 'post_type' => Document::POST_TYPE );
+		foreach ( array( 'author', 'author date', '%61uthor', 'post_author', array( 'author' => 'ASC' ), array( '%61uthor' => 'ASC' ) ) as $orderby ) {
+			$this->assertSame( $documents, apply_filters( 'request', $documents + array( 'orderby' => $orderby ) ) );
+		}
+		foreach ( array( 'title', array( 'title' => 'ASC' ) ) as $orderby ) {
+			$by_title = $documents + array( 'orderby' => $orderby );
+			$this->assertSame( $by_title, apply_filters( 'request', $by_title ) );
+		}
+
 		set_current_screen( 'edit-' . Document::POST_TYPE );
 		$in_admin = array( 'post_type' => Document::POST_TYPE ) + $author;
 		$this->assertSame( $in_admin, apply_filters( 'request', $in_admin ) );
+	}
+
+	public function test_the_documents_endpoint_sorts_by_author_only_for_people_who_can_edit(): void {
+		$orderby = static fn( string $by ): string => apply_filters( 'rest_' . Document::POST_TYPE . '_query', array( 'orderby' => $by ) )['orderby'];
+
+		$this->assertSame( 'date', $orderby( 'author' ) );
+		$this->assertSame( 'title', $orderby( 'title' ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->assertSame( 'author', $orderby( 'author' ) );
 	}
 
 	public function test_visitors_list_only_users_who_published_something_else(): void {
