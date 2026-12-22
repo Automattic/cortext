@@ -462,6 +462,24 @@ final class RowsController {
 			return $group_validation;
 		}
 
+		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
+
+		// Outside the editor, formulas that change over time are calculated
+		// for the reader, and filters, sorting and grouping use those values.
+		$live         = $is_edit ? null : new LiveValues();
+		$live_filters = false;
+		if ( null !== $live ) {
+			$row_query->replace_clauses_with(
+				function ( string $field_key, array $clause ) use ( $collection_id, $row_statuses, $live, &$live_filters ): ?array {
+					if ( ! $this->field_key_is_volatile_formula( $field_key ) ) {
+						return null;
+					}
+					$live_filters = true;
+					return $this->live_filter_clause( $collection_id, $row_statuses, $live, $field_key, $clause );
+				}
+			);
+		}
+
 		$filters    = $row_query->expand_status_groups( $request->get_param( 'filters' ), $field_schema );
 		$filter_sql = $row_query->compile_filters(
 			$filters,
@@ -575,45 +593,75 @@ final class RowsController {
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = $is_edit;
 		$ctx->public_view    = ! $is_edit;
-		$ctx->live_formulas  = $is_edit ? null : new LiveValues();
+		$ctx->live_formulas  = $live;
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
-		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
-			$collection_id,
-			$field_schema,
-			$filters,
-			$request->get_param( 'sort' ),
-			$search,
-			$has_include,
-			(int) $request->get_param( 'page' ),
-			(int) $request->get_param( 'per_page' ),
-			$row_statuses,
-			$request->get_param( 'group' ),
-			$level
-		);
-
-		if ( null !== $sidecar_result ) {
-			$posts       = $sidecar_result['posts'];
-			$total       = $sidecar_result['total'];
-			$total_pages = $sidecar_result['totalPages'];
-		} else {
-			$query = $this->run_rows_query_fallback(
-				$request,
-				$row_query,
-				$field_schema,
-				$where_sql,
-				$filter_sql,
-				$collection_id,
-				$row_statuses,
-				$search
-			);
-			if ( is_wp_error( $query ) ) {
-				return $query;
+		// The field-value index holds stored values only, so live filters,
+		// sorting and grouping read through the postmeta query.
+		$live_orders = null === $live ? array() : $this->live_formula_orders( $request );
+		if ( count( $live_orders ) > 0 ) {
+			$failed       = null;
+			$matching_ids = function ( mixed $sort, mixed $group ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
+				$all = clone $request;
+				$all->set_param( 'sort', $sort );
+				$all->set_param( 'group', $group );
+				$all->set_param( 'page', 1 );
+				$all->set_param( 'per_page', -1 );
+				$query = $this->run_rows_query_fallback( $all, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, 'ids' );
+				if ( is_wp_error( $query ) ) {
+					$failed = $query;
+					return array();
+				}
+				return array_map( 'intval', $query->posts );
+			};
+			$ids          = $this->ids_in_live_order( $collection_id, $live_orders, $live, $matching_ids );
+			if ( null !== $failed ) {
+				return $failed;
 			}
+			$per_page    = max( 1, (int) $request->get_param( 'per_page' ) );
+			$total       = count( $ids );
+			$total_pages = (int) ceil( $total / $per_page );
+			$page_ids    = array_slice( $ids, ( max( 1, (int) $request->get_param( 'page' ) ) - 1 ) * $per_page, $per_page );
+			_prime_post_caches( $page_ids, false, true );
+			$posts = array_map( 'get_post', $page_ids );
+		} else {
+			$sidecar_result = $live_filters ? null : ( new FieldValueReadQuery() )->query_rows(
+				$collection_id,
+				$field_schema,
+				$filters,
+				$request->get_param( 'sort' ),
+				$search,
+				$has_include,
+				(int) $request->get_param( 'page' ),
+				(int) $request->get_param( 'per_page' ),
+				$row_statuses,
+				$request->get_param( 'group' ),
+				$level
+			);
 
-			$posts       = $query->posts;
-			$total       = (int) $query->found_posts;
-			$total_pages = (int) $query->max_num_pages;
+			if ( null !== $sidecar_result ) {
+				$posts       = $sidecar_result['posts'];
+				$total       = $sidecar_result['total'];
+				$total_pages = $sidecar_result['totalPages'];
+			} else {
+				$query = $this->run_rows_query_fallback(
+					$request,
+					$row_query,
+					$field_schema,
+					$where_sql,
+					$filter_sql,
+					$collection_id,
+					$row_statuses,
+					$search
+				);
+				if ( is_wp_error( $query ) ) {
+					return $query;
+				}
+
+				$posts       = $query->posts;
+				$total       = (int) $query->found_posts;
+				$total_pages = (int) $query->max_num_pages;
+			}
 		}
 
 		// Prime related rows once before formatting. Relation chips need post
@@ -2820,6 +2868,206 @@ final class RowsController {
 		}
 
 		return $this->filters_include_volatile_formula( $request->get_param( 'filters' ) );
+	}
+
+	/**
+	 * The request's group and sort, in that order, when either is a formula
+	 * that changes over time.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return array<string,array{field:string,desc:bool,live:bool}> Keyed by param.
+	 */
+	private function live_formula_orders( WP_REST_Request $request ): array {
+		$orders = array();
+		foreach ( array( 'group', 'sort' ) as $param ) {
+			$order = $request->get_param( $param );
+			if ( is_array( $order ) && '' !== (string) ( $order['field'] ?? '' ) ) {
+				$orders[ $param ] = array(
+					'field' => (string) $order['field'],
+					'desc'  => 'desc' === ( $order['direction'] ?? 'asc' ),
+					'live'  => $this->field_key_is_volatile_formula( (string) $order['field'] ),
+				);
+			}
+		}
+		return in_array( true, array_column( $orders, 'live' ), true ) ? $orders : array();
+	}
+
+	/**
+	 * Every matching row id, ordered by the live values of the formulas the
+	 * view sorts or groups by. The query orders by the stored rest, and a
+	 * stable sort keeps that order between equal values.
+	 *
+	 * @param int        $collection_id Collection post ID.
+	 * @param array      $orders        From live_formula_orders().
+	 * @param LiveValues $live          Request memo.
+	 * @param callable   $matching_ids  fn( sort, group ): int[], in that order.
+	 * @return int[]
+	 */
+	private function ids_in_live_order( int $collection_id, array $orders, LiveValues $live, callable $matching_ids ): array {
+		$stored = array_map(
+			static fn( string $param ) => isset( $orders[ $param ] ) && ! $orders[ $param ]['live'] ? array(
+				'field'     => $orders[ $param ]['field'],
+				'direction' => $orders[ $param ]['desc'] ? 'desc' : 'asc',
+			) : null,
+			array(
+				'sort'  => 'sort',
+				'group' => 'group',
+			)
+		);
+		$ids    = $matching_ids( $stored['sort'], $stored['group'] );
+
+		// A stored grouping keeps the query's order, so its rows are numbered
+		// by run and only sorted within one.
+		$keys = array();
+		$run  = 0;
+		$prev = null;
+		$this->each_row_with_links(
+			$collection_id,
+			$ids,
+			function ( WP_Post $post ) use ( $orders, $live, &$keys, &$run, &$prev ): void {
+				$row = array();
+				foreach ( $orders as $param => $order ) {
+					if ( $order['live'] ) {
+						$row[] = $live->value( $post, $this->field_id_from_key( $order['field'] ) );
+					} elseif ( 'group' === $param ) {
+						$value = $this->stored_order_value( $post, $order['field'] );
+						$run  += null !== $prev && $value !== $prev ? 1 : 0;
+						$prev  = $value;
+						$row[] = $run;
+					}
+				}
+				$keys[ $post->ID ] = $row;
+			}
+		);
+
+		$directions = array();
+		foreach ( $orders as $param => $order ) {
+			if ( $order['live'] || 'group' === $param ) {
+				$directions[] = $order['live'] && $order['desc'];
+			}
+		}
+		usort(
+			$ids,
+			static function ( int $a, int $b ) use ( $keys, $directions ): int {
+				foreach ( $directions as $i => $desc ) {
+					$compare = self::compare_live_values( $keys[ $a ][ $i ], $keys[ $b ][ $i ], $desc );
+					if ( 0 !== $compare ) {
+						return $compare;
+					}
+				}
+				return 0;
+			}
+		);
+		return $ids;
+	}
+
+	/**
+	 * Swaps a filter on a formula that changes over time for the rows whose
+	 * live value matches it.
+	 *
+	 * @param int        $collection_id Collection post ID.
+	 * @param string[]   $row_statuses  Statuses this reader sees.
+	 * @param LiveValues $live          Request memo.
+	 * @param string     $field_key     Formula field key.
+	 * @param array      $clause        Clause compiled for the stored value.
+	 * @return array SQL clause on the row ID.
+	 */
+	private function live_filter_clause( int $collection_id, array $row_statuses, LiveValues $live, string $field_key, array $clause ): array {
+		global $wpdb;
+
+		$field_id = $this->field_id_from_key( $field_key );
+		$query    = new WP_Query(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => $row_statuses,
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'no_found_rows'  => true,
+				'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+					array(
+						'taxonomy' => TraitTaxonomy::TAXONOMY,
+						'field'    => 'term_id',
+						'terms'    => array( Relations::trait_term_id_for_collection( $collection_id ) ),
+					),
+				),
+			)
+		);
+		$matching = array();
+		$this->each_row_with_links(
+			$collection_id,
+			array_map( 'intval', $query->posts ),
+			static function ( WP_Post $post ) use ( $live, $field_id, $clause, &$matching ): void {
+				// Compared as the meta the materializer would store.
+				$value  = $live->value( $post, $field_id );
+				$values = null === $value || '' === $value ? array() : array( is_bool( $value ) ? ( $value ? '1' : '' ) : (string) $value );
+				if ( RowsMetaQuery::clause_matches( $clause, $values ) ) {
+					$matching[] = $post->ID;
+				}
+			}
+		);
+
+		return array(
+			'key'   => RowsMetaQuery::SQL_KEY,
+			'value' => count( $matching ) > 0 ? "{$wpdb->posts}.ID IN (" . implode( ',', $matching ) . ')' : '1 = 0',
+		);
+	}
+
+	/**
+	 * Calls $each with every row, loading rows in chunks with the documents
+	 * they link to and dropping them from the cache once read, so memory
+	 * stays flat however many rows there are.
+	 *
+	 * @param int                    $collection_id Collection post ID.
+	 * @param int[]                  $ids           Row IDs.
+	 * @param callable(WP_Post):void $each          Called once per row.
+	 */
+	private function each_row_with_links( int $collection_id, array $ids, callable $each ): void {
+		$links              = new RowFormatContext();
+		$links->field_types = $this->field_types_map( Document::collection_field_ids( $collection_id ) );
+		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+			_prime_post_caches( $chunk, false, true );
+			$posts = array_map( 'get_post', $chunk );
+			_prime_post_caches( $this->collect_related_row_ids( $posts, array_keys( $links->field_types ), $links ), false, true );
+			array_map( $each, $posts );
+			wp_cache_delete_multiple( $chunk, 'posts' );
+			wp_cache_delete_multiple( $chunk, 'post_meta' );
+		}
+	}
+
+	/**
+	 * The value a stored sort or grouping orders a row by.
+	 *
+	 * @param WP_Post $post      Row.
+	 * @param string  $field_key Field key.
+	 */
+	private function stored_order_value( WP_Post $post, string $field_key ): mixed {
+		$column = RowsSystemFields::ORDER_COLUMNS[ $field_key ] ?? null;
+		return match ( true ) {
+			null !== $column => $post->{$column},
+			'created_by' === $field_key => (int) $post->post_author,
+			'modified_by' === $field_key => DocumentLastEditor::user_id( $post ),
+			default => get_post_meta( $post->ID, $field_key, false ),
+		};
+	}
+
+	/**
+	 * Orders two formula values the way the stored-value sort does: empty
+	 * last in both directions, numbers by value, text without case.
+	 *
+	 * @param mixed $a    First value.
+	 * @param mixed $b    Second value.
+	 * @param bool  $desc Descending.
+	 */
+	private static function compare_live_values( mixed $a, mixed $b, bool $desc ): int {
+		$a_empty = null === $a || '' === $a;
+		$b_empty = null === $b || '' === $b;
+		if ( $a_empty || $b_empty ) {
+			return $a_empty <=> $b_empty;
+		}
+		$compare = is_string( $a ) || is_string( $b ) ? strcasecmp( (string) $a, (string) $b ) : $a <=> $b;
+		return $desc ? -$compare : $compare;
 	}
 
 	private function filters_include_volatile_formula( mixed $filters ): bool {

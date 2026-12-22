@@ -2021,12 +2021,22 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 	public function test_public_rows_calculate_a_formula_over_a_private_rollup_as_the_visitor(): void {
 		$editor_id = $this->create_user( 'editor' );
 		wp_set_current_user( $editor_id );
-		$fixture    = $this->create_relation_rollup_fixture( 'payroll' ); // Sum rollup: 10 + 20 + 30, target private.
-		$source     = $fixture['source_collection_id'];
+		$fixture = $this->create_relation_rollup_fixture( 'payroll' ); // Sum rollup: 10 + 20 + 30, target private.
+		$source  = $fixture['source_collection_id'];
 		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
-		wp_update_post( array( 'ID' => $fixture['sum_field_id'], 'post_title' => 'Salary sum' ) );
+		wp_update_post(
+			array(
+				'ID'         => $fixture['sum_field_id'],
+				'post_title' => 'Salary sum',
+			)
+		);
 		foreach ( array( $source, $fixture['source_row_id'] ) as $post_id ) {
-			wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'publish',
+				)
+			);
 		}
 		$formula_id = $this->create_formula_field( $source, 'Doubled', 'prop("Salary sum") * 2' );
 		$key        = "field-{$formula_id}";
@@ -2041,17 +2051,133 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 120.0, (float) get_post_meta( $fixture['source_row_id'], $key, true ) ); // Public reads don't store.
 	}
 
+	public function test_public_views_sort_group_and_filter_by_the_values_visitors_see(): void {
+		$fixture = $this->live_order_fixture();
+		$key     = $fixture['key'];
+		$order   = array(
+			'field'     => $key,
+			'direction' => 'desc',
+		);
+		$filter  = array(
+			array(
+				'field'    => $key,
+				'operator' => 'greaterThan',
+				'value'    => 7,
+			),
+		);
+		$page_id = $this->create_page_showing(
+			$fixture['source'],
+			array(
+				'fields'  => array( 'title', $key ),
+				'sort'    => $order,
+				'filters' => $filter,
+			)
+		);
+		$titles  = fn( array $params ): array => array_map(
+			static fn( array $row ): string => $row['title']['raw'],
+			$this->query_public_rows( $fixture['source'], $page_id, $params )->get_data()['rows']
+		);
+
+		// Stored, the draft invoice puts Beta first at 1005. Visitors don't
+		// see it, so Beta reads 5 and Alpha's 10 leads.
+		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'sort' => $order ) ) );
+		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'group' => $order ) ) );
+		$this->assertSame(
+			array( 'Beta' ),
+			$titles(
+				array(
+					'per_page' => 1,
+					'page'     => 2,
+					'sort'     => $order,
+				)
+			)
+		);
+
+		// The saved filter keeps the rows whose live value matches. The test
+		// database doesn't run WHERE, so check the query asks for Alpha alone.
+		global $wpdb;
+		$sql     = array();
+		$capture = static function ( string $request ) use ( &$sql ): string {
+			$sql[] = $request;
+			return $request;
+		};
+		add_filter( 'posts_request', $capture );
+		$titles( SavedViewToken::args_for( $fixture['source'], array( 'filters' => $filter ) ) );
+		remove_filter( 'posts_request', $capture );
+		$this->assertStringContainsString( "{$wpdb->posts}.ID IN ({$fixture['alpha']})", implode( "\n", $sql ) );
+		$this->assertSame( 1005.0, (float) get_post_meta( $fixture['beta'], $key, true ) );
+	}
+
+	/**
+	 * Two published projects whose formula sums their invoices: Beta links
+	 * one of 5 and a draft of 1000, Alpha one of 10. Stored as an editor
+	 * calculates them, and created in that order.
+	 *
+	 * @return array{source:int,key:string,alpha:int,beta:int}
+	 */
+	private function live_order_fixture(): array {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'live-invoices', 'number', 'publish' );
+		$source      = $this->create_collection_fixture( 'live-projects', 'text', 'publish' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$formula_id  = $this->create_formula_field( $source['collection_id'], 'Invoiced', 'prop("Relation").map(current.prop("Score")).sum()' );
+		$amount      = "field-{$target['field_id']}";
+		$rows        = array(
+			'beta'  => array(
+				$this->create_row_fixture( $target['collection_id'], 'Five', 'publish', array( $amount => '5' ) ),
+				$this->create_row_fixture( $target['collection_id'], 'Draft', 'draft', array( $amount => '1000' ) ),
+			),
+			'alpha' => array( $this->create_row_fixture( $target['collection_id'], 'Ten', 'publish', array( $amount => '10' ) ) ),
+		);
+		$ids         = array();
+		foreach ( $rows as $name => $invoices ) {
+			$ids[ $name ] = $this->create_row_for_collection( $source['collection_id'], ucfirst( $name ) );
+			foreach ( $invoices as $invoice ) {
+				add_post_meta( $ids[ $name ], "field-{$relation_id}", (string) $invoice );
+			}
+			FormulaMaterializer::recompute_row( $source['collection_id'], $ids[ $name ] );
+		}
+		$this->assertSame( 1005.0, (float) get_post_meta( $ids['beta'], "field-{$formula_id}", true ) );
+
+		return array(
+			'source' => $source['collection_id'],
+			'key'    => "field-{$formula_id}",
+		) + $ids;
+	}
+
 	public function test_public_rows_calculate_a_formula_over_a_rollup_without_draft_targets(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$fixture = $this->create_relation_rollup_fixture( 'draftsum' );
 		$source  = $fixture['source_collection_id'];
 		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
 		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
-		wp_update_post( array( 'ID' => $fixture['sum_field_id'], 'post_title' => 'Total' ) );
+		wp_update_post(
+			array(
+				'ID'         => $fixture['sum_field_id'],
+				'post_title' => 'Total',
+			)
+		);
 		foreach ( array( $source, $target ) as $collection_id ) {
-			wp_update_post( array( 'ID' => $collection_id, 'post_status' => 'publish' ) );
+			wp_update_post(
+				array(
+					'ID'          => $collection_id,
+					'post_status' => 'publish',
+				)
+			);
 		}
-		wp_update_post( array( 'ID' => $fixture['trashed_target_id'], 'post_status' => 'draft' ) );
+		wp_update_post(
+			array(
+				'ID'          => $fixture['trashed_target_id'],
+				'post_status' => 'draft',
+			)
+		);
 		$formula_id = $this->create_formula_field( $source, 'Doubled', 'prop("Total") * 2' );
 		$key        = "field-{$formula_id}";
 		$this->assertSame( 120.0, (float) $this->source_row_meta( $fixture )[ $key ] );

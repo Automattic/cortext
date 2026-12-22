@@ -63,6 +63,82 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	}
 
 	/**
+	 * Whether a row's meta values match a compiled property clause, the way
+	 * the clause's SQL would: text without case, numbers by value, a
+	 * negative compare when no value matches its positive one.
+	 *
+	 * @param array    $clause Clause, or a group with `relation`, from RowsFilterQuery.
+	 * @param string[] $values The row's values for the clause's key.
+	 */
+	public static function clause_matches( array $clause, array $values ): bool {
+		if ( isset( $clause['relation'] ) ) {
+			$children = array_filter( $clause, 'is_array' );
+			$matches  = array_map( static fn( array $child ): bool => self::clause_matches( $child, $values ), $children );
+			return 'OR' === strtoupper( (string) $clause['relation'] )
+				? in_array( true, $matches, true )
+				: ! in_array( false, $matches, true );
+		}
+
+		$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
+		if ( 'NOT EXISTS' === $compare ) {
+			return array() === $values;
+		}
+		if ( self::IS_EMPTY === $compare ) {
+			return array() === $values || in_array( '', array_map( 'strval', $values ), true );
+		}
+		$positive = array(
+			self::NOT_EQUALS   => '=',
+			self::NOT_CONTAINS => 'LIKE',
+			self::NONE_IN      => 'IN',
+		);
+		if ( isset( $positive[ $compare ] ) ) {
+			return ! self::clause_matches( array( 'compare' => $positive[ $compare ] ) + $clause, $values );
+		}
+
+		$as_number = str_starts_with( strtoupper( (string) ( $clause['type'] ?? '' ) ), 'DECIMAL' );
+		$target    = $clause['value'] ?? '';
+		foreach ( $values as $value ) {
+			if ( self::value_matches( $compare, (string) $value, $target, $as_number ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function value_matches( string $compare, string $value, mixed $target, bool $as_number ): bool {
+		$range = is_array( $target ) ? array_values( $target ) : array();
+		if ( $as_number ) {
+			$number = (float) $value;
+			return match ( $compare ) {
+				'=' => $number === (float) $target,
+				'!=' => $number !== (float) $target,
+				'>' => $number > (float) $target,
+				'<' => $number < (float) $target,
+				'BETWEEN' => $number >= (float) ( $range[0] ?? 0 ) && $number <= (float) ( $range[1] ?? 0 ),
+				default => false,
+			};
+		}
+
+		$text   = mb_strtolower( $value );
+		$needle = is_array( $target ) ? '' : mb_strtolower( (string) $target );
+		$start  = explode( '/', $value )[0];
+		$end    = str_contains( $value, '/' ) ? substr( $value, strrpos( $value, '/' ) + 1 ) : $value;
+		return match ( $compare ) {
+			'=' => $text === $needle,
+			'!=' => $text !== $needle,
+			'>' => $text > $needle,
+			'<' => $text < $needle,
+			'LIKE' => str_contains( $text, $needle ),
+			self::STARTS_WITH => str_starts_with( $text, $needle ),
+			self::ENDS_WITH => str_ends_with( $text, $needle ),
+			'IN' => in_array( $text, array_map( static fn( $item ): string => mb_strtolower( (string) $item ), $range ), true ),
+			self::OVERLAPS => $start <= (string) ( $range[1] ?? '' ) && $end >= (string) ( $range[0] ?? '' ),
+			self::STARTS_AFTER => $start > (string) $target,
+			default => false,
+		};
+	}
+
+	/**
 	 * Generates SQL for one first-order clause.
 	 *
 	 * @param array  $clause       Query clause passed by reference.
