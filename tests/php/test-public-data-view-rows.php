@@ -12,6 +12,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
+use Cortext\Block\PublicViewFields;
 use Cortext\Collections\ViewConfig;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
@@ -20,17 +21,20 @@ use Cortext\Rest\RowsController;
 use Cortext\Rest\SavedViewToken;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_Block;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Server;
 
 final class Test_Public_Data_View_Rows extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
 	private int $collection_id;
 	private int $field_id;
+	private int $source_id = 0;
 
 	public function set_up(): void {
 		parent::set_up();
@@ -82,6 +86,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
+		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
 
 		parent::tear_down();
 	}
@@ -157,7 +162,10 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		add_filter( 'rest_request_after_callbacks', $capture, 10, 3 );
 
 		$response = $this->query_rows(
-			array( 'context' => 'view' ) + SavedViewToken::args_for(
+			array(
+				'context' => 'view',
+				'source'  => PublicViewFields::source_token( $this->page_showing_the_field() ),
+			) + SavedViewToken::args_for(
 				$this->collection_id,
 				array( 'filters' => $filters )
 			)
@@ -216,9 +224,11 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			)
 		);
 
+		$source_id               = $this->page_showing_the_field();
 		list( $response, $seen ) = $this->query_rows_seeing_order(
 			array(
 				'context' => 'view',
+				'source'  => PublicViewFields::source_token( $source_id ),
 				'view'    => 'latest',
 			)
 		);
@@ -242,6 +252,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$response = $this->query_rows(
 			array(
 				'context' => 'view',
+				'source'  => PublicViewFields::source_token( $source_id ),
 				'view'    => 'gone',
 			)
 		);
@@ -397,6 +408,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			array(
 				'trait'    => $this->collection_id,
 				'context'  => 'view',
+				'source'   => PublicViewFields::source_token( $this->source_id ),
 				'sort'     => array(
 					'field'     => 'title',
 					'direction' => 'desc',
@@ -412,6 +424,50 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( 2, $first_page['totalPages'] );
 		$this->assertCount( 2, $first_page['rows'] );
 		$this->assertSame( $this->field_id, $first_page['fields'][0]['id'] );
+	}
+
+	public function test_render_embeds_only_the_properties_the_view_shows(): void {
+		$init = $this->render_init( array( 'fields' => array( 'title' ) ) );
+
+		$this->assertSame( array(), $init['rows']['firstPage']['fields'] );
+	}
+
+	public function test_a_block_outside_the_pages_content_shows_titles_when_its_view_orders_by_a_property(): void {
+		$order = array(
+			'field'     => 'field-' . $this->field_id,
+			'direction' => 'asc',
+		);
+		// A template's block on a page behind a password: nothing signs it.
+		$rows = $this->render_init(
+			array(
+				'sort'    => $order,
+				'groupBy' => $order,
+			),
+			'secret'
+		)['rows'];
+
+		$this->assertArrayNotHasKey( 'sort', $rows['query'] );
+		$this->assertArrayNotHasKey( 'group', $rows['query'] );
+		$this->assertSame( array(), $rows['firstPage']['fields'] );
+		$this->assertCount( 3, $rows['firstPage']['rows'] );
+	}
+
+	public function test_a_password_protected_page_signs_its_source_only_for_who_entered_the_password(): void {
+		$view = array( 'fields' => array( 'field-' . $this->field_id ) );
+
+		// Blocks around the content, as in a template, render even while the
+		// content asks for the password.
+		$this->assertSame( '', $this->render_init( $view, 'secret' )['rows']['query']['source'] );
+
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new \PasswordHash( 8, true ) )->HashPassword( 'secret' );
+		$init                                   = $this->render_init( $view, 'secret' );
+		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
+
+		// The browser sends the query as is, with no cookies.
+		$response = $this->query_rows( $init['rows']['query'] + array( 'page' => 1 ) );
+
+		$this->assertSame( array( $this->field_id ), array_column( $response->get_data()['fields'], 'id' ) );
 	}
 
 	public function test_render_signs_saved_search_and_filters_into_the_query(): void {
@@ -515,14 +571,20 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		);
 	}
 
-	private function render_init( array $view ): array {
-		$html = ( new DataView() )->render(
-			array(
-				'collectionId' => $this->collection_id,
-				'view'         => $view,
-			),
-			''
+	private function render_init( array $view, string $password = '' ): array {
+		$attributes      = array(
+			'collectionId' => $this->collection_id,
+			'view'         => $view,
 		);
+		$this->source_id = $this->create_page( $attributes, $password );
+		// The block reads only the context its `block.json` asks for.
+		( new DataView() )->register_block();
+		$html = ( new DataView() )->render(
+			$attributes,
+			'',
+			new WP_Block( $this->parsed_block( $attributes ), array( 'postId' => $this->source_id ) )
+		);
+		unregister_block_type( DataView::BLOCK_NAME );
 		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
 		return json_decode( $matches[1], true )['views'][0];
 	}
@@ -547,6 +609,45 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$response = $this->query_rows( $params );
 		remove_filter( 'rest_request_after_callbacks', $capture, 10 );
 		return array( $response, $seen );
+	}
+
+	/**
+	 * A published page whose view shows the Notes property, the source a
+	 * visitor's rows request names.
+	 */
+	private function page_showing_the_field(): int {
+		return $this->create_page(
+			array(
+				'collectionId' => $this->collection_id,
+				'view'         => array( 'fields' => array( 'field-' . $this->field_id ) ),
+			)
+		);
+	}
+
+	private function create_page( array $attributes, string $password = '' ): int {
+		// Keep the block JSON as a database would, unslashed.
+		$this->install_final_post_storage();
+		$page_id = (int) wp_insert_post(
+			array(
+				'post_type'     => Document::POST_TYPE,
+				'post_status'   => 'publish',
+				'post_password' => $password,
+				'post_title'    => 'Page',
+				'post_content'  => serialize_block( $this->parsed_block( $attributes ) ),
+			)
+		);
+		$this->uninstall_database_slashing();
+		return $page_id;
+	}
+
+	private function parsed_block( array $attributes ): array {
+		return array(
+			'blockName'    => DataView::BLOCK_NAME,
+			'attrs'        => $attributes,
+			'innerBlocks'  => array(),
+			'innerHTML'    => '',
+			'innerContent' => array(),
+		);
 	}
 
 	private function query_rows( array $params ): \WP_REST_Response {

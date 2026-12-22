@@ -20,6 +20,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\DataView;
+use Cortext\Block\PublicViewFields;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
@@ -233,6 +234,14 @@ final class RowsController {
 							'type'    => array( 'string', 'object' ),
 							'default' => '',
 						),
+						// The document showing the collection, signed, see
+						// PublicViewFields::source_token(). With `context=view`,
+						// its data-view blocks decide which properties the rows
+						// carry.
+						'source'       => array(
+							'type'    => 'string',
+							'default' => '',
+						),
 					),
 				),
 			)
@@ -246,7 +255,8 @@ final class RowsController {
 	 * plus read access to the collection. A collection's rows are readable by
 	 * whoever can read the collection.
 	 * `context=view` is the public opt-in: anyone may read rows from a
-	 * published collection.
+	 * published collection. Those rows carry only what the data-view blocks
+	 * of the `source` document show, see get_rows().
 	 *
 	 * @param WP_REST_Request $request Full request object.
 	 * @return bool|WP_Error
@@ -341,13 +351,29 @@ final class RowsController {
 			return $saved_view;
 		}
 
-		$field_ids           = Document::collection_field_ids( $collection->ID );
+		$field_ids    = Document::collection_field_ids( $collection->ID );
+		$row_query    = new RowsFilterQuery();
+		$field_schema = $row_query->field_schema_for( $collection_id );
+		$public_keys  = null;
+		if ( ! $is_edit ) {
+			// A public page shows saved views. Its rows carry the properties
+			// those views show, filter, sort or group by, and nothing else,
+			// so neither the response nor a saved filter, sort or grouping
+			// reaches any other property.
+			$public_keys  = PublicViewFields::for_source( (string) $request->get_param( 'source' ), $collection_id, $field_ids );
+			$field_ids    = array_values(
+				array_filter(
+					$field_ids,
+					static fn( int $field_id ): bool => isset( $public_keys[ "field-{$field_id}" ] )
+				)
+			);
+			$field_schema = PublicViewFields::shown_schema( $field_schema, $public_keys );
+		}
+
 		$requested_fields    = $request->get_param( 'fields' );
 		$formatted_field_ids = is_array( $requested_fields )
 			? $this->filter_requested_field_ids( $requested_fields, $field_ids )
 			: $field_ids;
-		$row_query           = new RowsFilterQuery();
-		$field_schema        = $row_query->field_schema_for( $collection_id );
 		$collection_view     = $this->apply_collection_view( $request, $collection_id, $field_schema );
 		$fields              = $this->field_definitions( $field_ids, $field_schema );
 
@@ -561,8 +587,8 @@ final class RowsController {
 		$this->prime_user_cache( $posts, $ctx );
 
 		$rows = array_map(
-			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx ) {
-				return $this->format_row( $post, $formatted_field_ids, $multi_field_ids, $ctx );
+			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx, $public_keys ) {
+				return $this->format_row( $post, $formatted_field_ids, $multi_field_ids, $ctx, $public_keys );
 			},
 			$posts
 		);
@@ -1999,7 +2025,8 @@ final class RowsController {
 	/**
 	 * Adds hydrated relation values and rollups to the normal row REST
 	 * response. Row detail views fetch with `useEntityRecord`, so this
-	 * keeps them aligned with `/cortext/v1/rows`.
+	 * keeps them aligned with `/cortext/v1/rows`. Whoever can't edit the
+	 * document gets only what its public page shows.
 	 *
 	 * @param WP_REST_Response $response The prepared response object.
 	 * @param WP_Post          $post     The post being prepared.
@@ -2015,13 +2042,34 @@ final class RowsController {
 			return $response;
 		}
 
+		$context    = $request instanceof WP_REST_Request ? (string) $request->get_param( 'context' ) : 'edit';
+		$shown_only = Document::sends_only_shown_properties( $post, $context );
+		// The public page keeps a password-protected row's properties behind
+		// the password, with the rest of its content.
+		if ( $shown_only && '' !== $post->post_password ) {
+			return $response;
+		}
+		return $this->add_row_values( $response, $post, $request, $shown_only );
+	}
+
+	/**
+	 * Adds a row's system fields, cover and hydrated values to a response.
+	 *
+	 * @param WP_REST_Response     $response   Response to add to.
+	 * @param WP_Post              $post       Row post.
+	 * @param WP_REST_Request|null $request    REST request, for its context and `_fields`.
+	 * @param bool                 $shown_only Whether to leave out who created
+	 *                                         and edited the row, and the
+	 *                                         properties its public page hides.
+	 */
+	private function add_row_values( WP_REST_Response $response, WP_Post $post, ?WP_REST_Request $request, bool $shown_only ): WP_REST_Response {
 		$requested_fields    = $this->requested_rest_row_fields( $request );
 		$include             = static fn( string $field ): bool => null === $requested_fields
 			|| rest_is_field_included( $field, $requested_fields );
 		$include_created_at  = $include( 'created_at' );
 		$include_modified_at = $include( 'modified_at' );
-		$include_created_by  = $include( 'created_by' ) || $include( 'created_by_id' );
-		$include_modified_by = $include( 'modified_by' ) || $include( 'modified_by_id' );
+		$include_created_by  = ! $shown_only && ( $include( 'created_by' ) || $include( 'created_by_id' ) );
+		$include_modified_by = ! $shown_only && ( $include( 'modified_by' ) || $include( 'modified_by_id' ) );
 		$include_cover       = $include( 'cover' );
 		$include_hydrated    = $include( 'cortext_hydrated_meta' );
 
@@ -2081,7 +2129,10 @@ final class RowsController {
 		if ( $include_hydrated ) {
 			foreach ( $collections as $collection ) {
 				FormulaMaterializer::recompute_row( (int) $collection->ID, $post->ID );
-				foreach ( Document::collection_field_ids( $collection->ID ) as $field_id ) {
+				$collection_field_ids = $shown_only
+					? Document::detail_layout_visible_field_ids( $collection->ID )
+					: Document::collection_field_ids( $collection->ID );
+				foreach ( $collection_field_ids as $field_id ) {
 					$field_ids[ (int) $field_id ] = (int) $field_id;
 				}
 			}
@@ -2138,7 +2189,7 @@ final class RowsController {
 	/**
 	 * Returns a row's typed values: one entry per field of every collection
 	 * the row shows, keyed by field id, plus the system fields. They are the
-	 * values the row REST response carries, read through the same filter, for
+	 * values the row REST response carries to an editor, read the same way, for
 	 * server-side callers such as property bindings.
 	 *
 	 * @param WP_Post $post    Row post.
@@ -2149,7 +2200,7 @@ final class RowsController {
 	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
 		$request = new WP_REST_Request( 'GET' );
 		$request->set_param( 'context', $context );
-		$data = $this->filter_rest_prepare_row( new WP_REST_Response( array() ), $post, $request )->get_data();
+		$data = $this->add_row_values( new WP_REST_Response( array() ), $post, $request, false )->get_data();
 		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
 			return null;
 		}
@@ -2190,13 +2241,14 @@ final class RowsController {
 	/**
 	 * Formats a single row post for the response.
 	 *
-	 * @param WP_Post               $post            Entry post object.
-	 * @param int[]                 $field_ids       Valid field IDs for the collection.
-	 * @param array<int,true>       $multi_field_ids Field IDs that are multi-value.
-	 * @param RowFormatContext|null $ctx             Formatting context for rows responses.
+	 * @param WP_Post                 $post            Entry post object.
+	 * @param int[]                   $field_ids       Valid field IDs for the collection.
+	 * @param array<int,true>         $multi_field_ids Field IDs that are multi-value.
+	 * @param RowFormatContext|null   $ctx             Formatting context for rows responses.
+	 * @param array<string,true>|null $public_keys     Keys a public read shows, or null for the editor.
 	 * @return array
 	 */
-	private function format_row( WP_Post $post, array $field_ids, array $multi_field_ids, ?RowFormatContext $ctx = null ): array {
+	private function format_row( WP_Post $post, array $field_ids, array $multi_field_ids, ?RowFormatContext $ctx = null, ?array $public_keys = null ): array {
 		$meta = array();
 		foreach ( $field_ids as $field_id ) {
 			$key        = "field-{$field_id}";
@@ -2240,7 +2292,7 @@ final class RowsController {
 		$modified_by_id = DocumentLastEditor::user_id( $post );
 		$cover_id       = (int) get_post_thumbnail_id( $post );
 
-		return array(
+		$row = array(
 			'id'             => $post->ID,
 			'title'          => array(
 				'raw'      => $post->post_title,
@@ -2259,6 +2311,27 @@ final class RowsController {
 			'cover'          => $this->cover_data_for_post( $post ),
 			'meta'           => $meta,
 		);
+		if ( null === $public_keys ) {
+			return $row;
+		}
+
+		// A public read leaves out the lock and user IDs, and every built-in
+		// column its views don't show.
+		$hidden = array(
+			'cortext_frozen' => true,
+			'created_by_id'  => true,
+			'modified_by_id' => true,
+		);
+		foreach ( array( 'created_at', 'modified_at', 'created_by', 'modified_by' ) as $key ) {
+			if ( ! isset( $public_keys[ $key ] ) ) {
+				$hidden[ $key ] = true;
+			}
+		}
+		if ( ! isset( $public_keys['cover'] ) ) {
+			$hidden['cover']          = true;
+			$hidden['featured_media'] = true;
+		}
+		return array_diff_key( $row, $hidden );
 	}
 
 	/**

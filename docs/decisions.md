@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-22: Each public place sends only what it shows
+
+**Decision.** What a visitor gets depends on the place that shows it. A collection view on a published page sends only the properties its saved views show, filter, sort or group by. Who created or last edited a row comes along only when the view has that column, and the lock flag never does. A published row's own page, which the peek opens too, shows its properties except the ones its collection hides with Customize, and the REST endpoint for documents sends anyone who can't edit the row no more than that: no hidden properties, no author names, no lock, and no properties at all when the row has a password. A Query Loop shows the ones its editor picked. For collection views, the page passes the document the block sits in as `source`, signed when the block renders, and `PublicViewFields` reads that document's blocks to work out the list. It never takes the list from the request. Without a valid signature, or when the document doesn't show the collection, visitors get row titles only.
+
+**Why.** Publishing a page publishes the collections it shows, and a collection often holds more than its page means to share. The person who builds the view decides what is on it, so the view should also decide what is sent.
+
+**Trade-off.** The public page sends no cookies, so its rows requests can't prove the visitor entered a page's password or can read a draft. The page signs `source` only for a viewer who passes those checks, and the signature stands in for them. It covers the document's status and password, so unpublishing or changing the password voids it, but until then a copied request keeps working. Each public read parses the source document's blocks. A block in a template or a widget area signs the document being viewed, but its views aren't in that document's content, so its visitors see titles only, or no rows when the view filters by a property: leaving the filter out would list rows the view hides.
+
+**Revisit when.** A new place shows collection data to visitors. It should send what it shows, not reuse a read that sends more.
+
 ## 2026-12-15: A row can hold pages
 
 **Decision.** Pages can sit under a row, through `post_parent`, as they sit under a page. `/page` in a row opened as a full page creates one, like creating a page from the link picker or a collection from a data view block in a row already did. The sidebar doesn't list them: it never lists rows, so it neither opens up to a page under one nor offers to add pages inside a row from Favorites or Recents. The breadcrumb climbs from the page to the row and on to its collection. A row still has no parent.

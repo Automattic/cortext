@@ -12,11 +12,13 @@ namespace Cortext\Tests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\DocumentMetaFields;
 use Cortext\Rest\DocumentsPostsController;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Post_Meta_Fields;
@@ -333,6 +335,83 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		unregister_meta_key( 'post', $coords, Document::POST_TYPE );
 	}
 
+	public function test_visitors_read_only_what_a_documents_public_page_shows(): void {
+		$row     = $this->ids['row_a'];
+		$types   = array( 'text', 'relation', 'rollup', 'formula' );
+		$visible = array( 'field-' . $this->ids['a_number'], 'field-' . $this->ids['a_checkbox'], 'field-' . $this->ids['a_datetime'], 'field-' . $this->ids['a_multi'] );
+		$hidden  = array_map( fn( string $type ): string => 'field-' . $this->ids[ "a_{$type}" ], $types );
+		update_post_meta(
+			$this->ids['collection_a'],
+			'cortext_detail_layout',
+			array(
+				'fields' => array_map(
+					static fn( string $key ): array => array(
+						'field'   => $key,
+						'visible' => false,
+					),
+					$hidden
+				),
+			)
+		);
+		foreach ( array( 'collection_a', 'collection_b', 'row_a', 'row_b' ) as $name ) {
+			wp_update_post(
+				array(
+					'ID'          => $this->ids[ $name ],
+					'post_status' => 'publish',
+				)
+			);
+		}
+		DocumentFreeze::freeze( $row );
+		( new DocumentFreeze() )->register();
+		( new RowsController() )->register();
+		$this->boot_rest_server();
+
+		$editor = $this->view( "/{$row}" )->get_data();
+		foreach ( $hidden as $key ) {
+			$this->assertArrayHasKey( $key, $editor['cortext_hydrated_meta'] );
+		}
+		$this->assertArrayHasKey( 'created_by', $editor );
+		$this->assertIsArray( $editor['cortext_frozen'] );
+
+		$subscriber = (int) wp_insert_user(
+			array(
+				'user_login' => 'reader-' . wp_generate_password( 6, false ),
+				'user_pass'  => 'password',
+				'role'       => 'subscriber',
+			)
+		);
+		foreach ( array( 0, $subscriber ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$reads = array(
+				'one document'      => $this->view( "/{$row}" )->get_data(),
+				'the list'          => array_column( $this->view( '', array( 'per_page' => 100 ) )->get_data(), null, 'id' )[ $row ],
+				'asked for by name' => $this->view( "/{$row}", array( '_fields' => 'created_by,modified_by_id,cortext_frozen,cortext_hydrated_meta,meta.' . implode( ',meta.', $hidden ) ) )->get_data(),
+			);
+			foreach ( $reads as $route => $data ) {
+				$this->assertSame( array(), array_intersect( $hidden, array_keys( (array) ( $data['meta'] ?? array() ) ) ), $route );
+				$this->assertSame( $visible, array_keys( $data['cortext_hydrated_meta'] ), $route );
+				$this->assertNull( $data['cortext_frozen'], $route );
+				foreach ( array( 'created_by', 'created_by_id', 'modified_by', 'modified_by_id' ) as $key ) {
+					$this->assertArrayNotHasKey( $key, $data, $route );
+				}
+			}
+			$this->assertSame( 42, (int) $reads['one document']['meta'][ 'field-' . $this->ids['a_number'] ] );
+		}
+
+		wp_update_post(
+			array(
+				'ID'            => $row,
+				'post_password' => 'secret',
+			)
+		);
+		foreach ( array( array(), array( 'password' => 'secret' ) ) as $params ) {
+			$data = $this->view( "/{$row}", $params )->get_data();
+			$this->assertSame( array(), preg_grep( '/^field-/', array_keys( $data['meta'] ) ) );
+			$this->assertArrayNotHasKey( 'cortext_hydrated_meta', $data );
+			$this->assertArrayNotHasKey( 'cover', $data );
+		}
+	}
+
 	public function test_guest_emails_reach_editors_only(): void {
 		$field_id = $this->create_field( 'person' );
 		add_post_meta( $this->ids['collection_a'], 'cortext_fields', (string) $field_id );
@@ -420,6 +499,12 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 	private function boot_rest_server(): void {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		do_action( 'rest_api_init', $GLOBALS['wp_rest_server'] );
+	}
+
+	private function view( string $path, array $params = array() ): WP_REST_Response {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' . $path );
+		$request->set_query_params( $params );
+		return rest_do_request( $request );
 	}
 
 	private function get( int $id ): WP_REST_Response {
