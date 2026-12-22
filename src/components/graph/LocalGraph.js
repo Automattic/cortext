@@ -1,5 +1,5 @@
 import { __ } from '@wordpress/i18n';
-import { useCallback, useState } from '@wordpress/element';
+import { useCallback, useMemo, useState } from '@wordpress/element';
 import {
 	Button,
 	Spinner,
@@ -21,6 +21,7 @@ import { DOCUMENT_POST_TYPE } from '../../collections';
 import { useDocumentPeekActions } from '../DocumentPeekProvider';
 import { GRAPH_URI } from '../../router/useResolveEntity';
 import GraphCanvas from './GraphCanvas';
+import { subtitlesOf } from './graphFilters';
 
 // The documents linked to this one, and optionally theirs, with this one held
 // in the middle.
@@ -33,6 +34,7 @@ export default function LocalGraph( { documentId } ) {
 		depth,
 	} );
 
+	const subtitles = useMemo( () => subtitlesOf( graph ), [ graph ] );
 	const { openDocument } = useDocumentPeekActions();
 	const go = useCallback(
 		( path ) => navigate( { to: '/$', params: { _splat: path } } ),
@@ -66,6 +68,7 @@ export default function LocalGraph( { documentId } ) {
 		content = (
 			<GraphCanvas
 				nodes={ graph.nodes }
+				subtitles={ subtitles }
 				edges={ graph.edges }
 				centerId={ documentId }
 				onOpen={ ( node ) =>

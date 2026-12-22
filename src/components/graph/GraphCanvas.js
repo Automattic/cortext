@@ -1,7 +1,7 @@
 import { __ } from '@wordpress/i18n';
-import { useEffect, useRef } from '@wordpress/element';
-import { useReducedMotion } from '@wordpress/compose';
-import { Button } from '@wordpress/components';
+import { useEffect, useRef, useState } from '@wordpress/element';
+import { useInstanceId, useReducedMotion } from '@wordpress/compose';
+import { Button, VisuallyHidden } from '@wordpress/components';
 import { fullscreen, lineSolid, plus } from '@wordpress/icons';
 import {
 	forceCollide,
@@ -13,6 +13,7 @@ import {
 } from 'd3-force';
 
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
+import { closestToward } from './graphNavigation';
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 6;
@@ -50,6 +51,13 @@ const PULSE_MS = 700;
 const PULSE_REACH = 18;
 const FONT = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const TITLE_HEIGHT = 15;
+// The second line of the card on the document in focus.
+const SUBTITLE_FONT =
+	'11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+const SUBTITLE_HEIGHT = 14;
+// A document the keyboard moves to is brought into view when it lands
+// this close to an edge.
+const KEY_MARGIN = 60;
 // At rest, each cell of the screen this size titles its most linked
 // document, once that document is drawn at least this big, so the map has
 // landmarks before anyone zooms in.
@@ -74,12 +82,14 @@ function lerp( from, to, t ) {
 // neighbors, or what a search found. Stepping through a search keeps the
 // other matches lit next to the one in focus.
 function litState( scene ) {
-	const activeId = scene.hoverId ?? scene.focusId;
+	// The keyboard's document only counts while the map has focus.
+	const keyId = scene.hasFocus ? scene.keyId : null;
+	const activeId = scene.hoverId ?? keyId ?? scene.focusId;
 	if ( ! activeId ) {
 		return { activeId, set: scene.highlight };
 	}
 	const neighbors = scene.neighbors.get( activeId ) ?? new Set();
-	if ( scene.hoverId || ! scene.highlight ) {
+	if ( scene.hoverId || keyId || ! scene.highlight ) {
 		return { activeId, set: neighbors };
 	}
 	const cache = scene.focusLit;
@@ -234,6 +244,7 @@ export default function GraphCanvas( {
 	focusId = null,
 	focusKey = 0,
 	highlightIds = null,
+	subtitles,
 	showControls = false,
 	onOpen,
 	label,
@@ -243,11 +254,15 @@ export default function GraphCanvas( {
 	const reduceMotion = useReducedMotion();
 	const onOpenRef = useRef( onOpen );
 	onOpenRef.current = onOpen;
+	const instanceId = useInstanceId( GraphCanvas, 'cortext-graph-canvas' );
+	// What the keyboard is on, read out to screen readers.
+	const [ announcement, setAnnouncement ] = useState( '' );
 
 	// Everything the drawing reads. Kept out of React state so a frame never
 	// waits on a render.
 	const sceneRef = useRef( {
 		showControls,
+		subtitles,
 		nodes: [],
 		links: [],
 		neighbors: new Map(),
@@ -359,6 +374,31 @@ export default function GraphCanvas( {
 				context.lineTo( link.target.x, link.target.y );
 				context.stroke();
 			};
+			// Documents a filter just took away fade out where they were.
+			const leaving = scene.leaving;
+			if ( leaving ) {
+				const left = ease( leaving, 'shownLeft', 0 );
+				leaving.links.forEach( ( link ) =>
+					drawLink( link, colors.text, 0.16 * left, 1 / k )
+				);
+				leaving.nodes.forEach( ( node ) => {
+					context.globalAlpha = left;
+					context.fillStyle =
+						colors.collections[ node.color ] ?? colors.outside;
+					context.beginPath();
+					context.arc(
+						node.x,
+						node.y,
+						nodeRadius( node ) * ( 0.5 + 0.5 * left ),
+						0,
+						Math.PI * 2
+					);
+					context.fill();
+				} );
+				if ( left === 0 ) {
+					scene.leaving = null;
+				}
+			}
 			// The links of the document in focus go on top of the rest.
 			const frontLinks = [];
 			scene.links.forEach( ( link ) => {
@@ -369,11 +409,13 @@ export default function GraphCanvas( {
 				// The accent stays until the link has faded back, so letting go
 				// of a document doesn't flash its links dark.
 				const active = ease( link, 'shownActive', touches ? 1 : 0 );
-				const alpha = ease(
-					link,
-					'shownAlpha',
-					linkAlpha( lit, link )
-				);
+				// A link fades in with the documents it joins.
+				const alpha =
+					ease( link, 'shownAlpha', linkAlpha( lit, link ) ) *
+					Math.min(
+						link.source.shownEnter ?? 1,
+						link.target.shownEnter ?? 1
+					);
 				if ( active > 0 ) {
 					frontLinks.push( { link, alpha } );
 					return;
@@ -422,8 +464,11 @@ export default function GraphCanvas( {
 			// The document under the pointer grows and goes on top.
 			let frontNode = null;
 			scene.nodes.forEach( ( node ) => {
+				// A document a filter just brought back fades and grows in.
+				const enter = ease( node, 'shownEnter', 1 );
 				const radius =
 					nodeRadius( node ) *
+					( 0.5 + 0.5 * enter ) *
 					( 1 +
 						HOVER_GROWTH *
 							ease(
@@ -433,11 +478,17 @@ export default function GraphCanvas( {
 							) );
 				const isActive =
 					node.id === activeId || node.id === scene.centerId;
-				const nodeAlpha = lerp(
-					0.15,
-					1,
-					ease( node, 'shownLit', isLitIn( lit, node.id ) ? 1 : 0 )
-				);
+				const nodeAlpha =
+					enter *
+					lerp(
+						0.15,
+						1,
+						ease(
+							node,
+							'shownLit',
+							isLitIn( lit, node.id ) ? 1 : 0
+						)
+					);
 				if ( node.id === activeId ) {
 					frontNode = { node, radius, alpha: nodeAlpha, isActive };
 				} else {
@@ -566,11 +617,28 @@ export default function GraphCanvas( {
 						node.titleText = text;
 						node.titleWidth = context.measureText( text ).width;
 					}
+					// The card in focus adds a line: collection and links.
+					const subtitle = pill
+						? scene.subtitles.get( node.id )
+						: null;
+					let cardWidth = node.titleWidth;
+					if ( subtitle ) {
+						context.font = SUBTITLE_FONT;
+						cardWidth = Math.max(
+							cardWidth,
+							context.measureText( subtitle ).width
+						);
+						context.font = FONT;
+					}
 					const box = {
-						left: sx - node.titleWidth / 2 - TITLE_GAP,
-						right: sx + node.titleWidth / 2 + TITLE_GAP,
+						left: sx - cardWidth / 2 - TITLE_GAP,
+						right: sx + cardWidth / 2 + TITLE_GAP,
 						top: sy - TITLE_GAP / 2,
-						bottom: sy + TITLE_HEIGHT + TITLE_GAP / 2,
+						bottom:
+							sy +
+							TITLE_HEIGHT +
+							( subtitle ? SUBTITLE_HEIGHT : 0 ) +
+							TITLE_GAP / 2,
 					};
 					const overlaps = placed.some(
 						( other ) =>
@@ -618,6 +686,12 @@ export default function GraphCanvas( {
 					}
 					context.fillStyle = colors.text;
 					context.fillText( text, sx, sy );
+					if ( subtitle ) {
+						context.font = SUBTITLE_FONT;
+						context.globalAlpha = alpha * 0.65;
+						context.fillText( subtitle, sx, sy + TITLE_HEIGHT );
+						context.font = FONT;
+					}
 				} );
 			context.globalAlpha = 1;
 
@@ -902,6 +976,97 @@ export default function GraphCanvas( {
 			scene.zoomBy( Math.exp( -event.deltaY * 0.002 ), px, py );
 		};
 
+		// The keyboard moves between documents; see `closestToward`.
+		const selectByKey = ( node ) => {
+			scene.keyId = node.id;
+			const { x, y, k } = scene.transform;
+			const sx = x + node.x * k;
+			const sy = y + node.y * k;
+			const { width, height } = scene.size;
+			if (
+				sx < KEY_MARGIN ||
+				sy < KEY_MARGIN ||
+				sx > width - KEY_MARGIN ||
+				sy > height - KEY_MARGIN
+			) {
+				scene.follow = null;
+				scene.userMoved = true;
+				scene.moveTo( centerOn( node, k, scene.size ) );
+			}
+			scene.draw();
+			setAnnouncement(
+				[ node.title, scene.subtitles.get( node.id ) ]
+					.filter( Boolean )
+					.join( '. ' )
+			);
+		};
+		const ARROWS = {
+			ArrowUp: [ 0, -1 ],
+			ArrowDown: [ 0, 1 ],
+			ArrowLeft: [ -1, 0 ],
+			ArrowRight: [ 1, 0 ],
+		};
+		const onKeyDown = ( event ) => {
+			// Browser shortcuts like Cmd+Left keep working.
+			if ( event.metaKey || event.ctrlKey || event.altKey ) {
+				return;
+			}
+			const current = scene.nodes.find(
+				( node ) => node.id === scene.keyId
+			);
+			const direction = ARROWS[ event.key ];
+			if ( direction ) {
+				event.preventDefault();
+				if ( ! current ) {
+					const start =
+						scene.nodes.find(
+							( node ) =>
+								node.id === scene.focusId ||
+								node.id === scene.centerId
+						) ??
+						scene.nodes.reduce(
+							( most, node ) =>
+								! most || node.degree > most.degree
+									? node
+									: most,
+							null
+						);
+					if ( start ) {
+						selectByKey( start );
+					}
+					return;
+				}
+				const next = closestToward(
+					current,
+					scene.nodes,
+					direction,
+					scene.neighbors.get( current.id ) ?? new Set()
+				);
+				if ( next ) {
+					selectByKey( next );
+				}
+			} else if (
+				( event.key === 'Enter' || event.key === ' ' ) &&
+				current
+			) {
+				event.preventDefault();
+				onOpenRef.current?.( current );
+			} else if ( event.key === 'Escape' && current ) {
+				scene.keyId = null;
+				scene.draw();
+				setAnnouncement( '' );
+			}
+		};
+		// Leaving the map keeps the keyboard's place for coming back.
+		const onFocus = () => {
+			scene.hasFocus = true;
+			scene.draw();
+		};
+		const onBlur = () => {
+			scene.hasFocus = false;
+			scene.draw();
+		};
+
 		// A double click on the background zooms in there.
 		const onDoubleClick = ( event ) => {
 			const point = pointerAt( event );
@@ -917,6 +1082,9 @@ export default function GraphCanvas( {
 		canvas.addEventListener( 'pointerleave', onPointerLeave );
 		canvas.addEventListener( 'wheel', onWheel, { passive: false } );
 		canvas.addEventListener( 'dblclick', onDoubleClick );
+		canvas.addEventListener( 'keydown', onKeyDown );
+		canvas.addEventListener( 'focus', onFocus );
+		canvas.addEventListener( 'blur', onBlur );
 
 		return () => {
 			observer.disconnect();
@@ -928,6 +1096,9 @@ export default function GraphCanvas( {
 			canvas.removeEventListener( 'pointerleave', onPointerLeave );
 			canvas.removeEventListener( 'wheel', onWheel );
 			canvas.removeEventListener( 'dblclick', onDoubleClick );
+			canvas.removeEventListener( 'keydown', onKeyDown );
+			canvas.removeEventListener( 'focus', onFocus );
+			canvas.removeEventListener( 'blur', onBlur );
 			window.cancelAnimationFrame( scene.frame );
 			scene.frame = 0;
 		};
@@ -968,6 +1139,31 @@ export default function GraphCanvas( {
 			neighbors.get( source ).add( target );
 			neighbors.get( target ).add( source );
 		} );
+
+		// Documents new to a map already on screen fade in; the ones gone
+		// fade out where they were.
+		if ( previous.size && ! reduceMotion ) {
+			simNodes.forEach( ( node ) => {
+				if ( ! previous.has( node.id ) ) {
+					node.shownEnter = 0;
+				}
+			} );
+			const gone = [ ...previous.values() ].filter(
+				( node ) => ! byId.has( node.id )
+			);
+			if ( gone.length ) {
+				const goneIds = new Set( gone.map( ( node ) => node.id ) );
+				scene.leaving = {
+					shownLeft: 1,
+					nodes: gone,
+					links: scene.links.filter(
+						( link ) =>
+							goneIds.has( link.source.id ) ||
+							goneIds.has( link.target.id )
+					),
+				};
+			}
+		}
 
 		scene.simulation?.stop();
 		scene.nodes = simNodes;
@@ -1109,6 +1305,12 @@ export default function GraphCanvas( {
 		scene.draw();
 	}, [ highlightIds ] );
 
+	useEffect( () => {
+		const scene = sceneRef.current;
+		scene.subtitles = subtitles;
+		scene.draw();
+	}, [ subtitles ] );
+
 	const zoomFromCenter = ( factor ) => {
 		const { size } = sceneRef.current;
 		sceneRef.current.zoomBy(
@@ -1121,7 +1323,24 @@ export default function GraphCanvas( {
 
 	return (
 		<div className="cortext-graph-canvas" ref={ wrapperRef }>
-			<canvas ref={ canvasRef } role="img" aria-label={ label } />
+			{ /* An application: the map handles its own keys, and the
+			   arrows move between documents. */ }
+			<canvas
+				ref={ canvasRef }
+				tabIndex={ 0 }
+				// eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
+				role="application"
+				aria-roledescription={ __( 'graph', 'cortext' ) }
+				aria-label={ label }
+				aria-describedby={ `${ instanceId }-help` }
+			/>
+			<VisuallyHidden id={ `${ instanceId }-help` }>
+				{ __(
+					'Use the arrow keys to move between documents, Enter to open one and Escape to stop.',
+					'cortext'
+				) }
+			</VisuallyHidden>
+			<VisuallyHidden aria-live="polite">{ announcement }</VisuallyHidden>
 			{ showControls ? (
 				<div className="cortext-graph-canvas__controls">
 					<Button

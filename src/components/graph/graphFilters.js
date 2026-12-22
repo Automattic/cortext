@@ -1,4 +1,4 @@
-import { __ } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 
 import { collectionColorVar } from '../../documents/collectionColor';
 
@@ -114,4 +114,35 @@ export function searchMatches( graph, search ) {
 		}
 	} );
 	return { matches, lit };
+}
+
+// The line under a document's title on its hover card: its collection and,
+// when asked for, how many links it has on the map. By id, apart from the
+// documents, so changing it doesn't lay the map out again.
+export function subtitlesOf( graph, { linkCounts = false } = {} ) {
+	const titles = new Map(
+		graph.collections.map( ( collection ) => [
+			collection.id,
+			collection.title,
+		] )
+	);
+	const subtitles = new Map();
+	graph.nodes.forEach( ( node ) => {
+		let place = node.collection ? titles.get( node.collection ) : null;
+		if ( node.kind === 'collection' ) {
+			place = __( 'Collection', 'cortext' );
+		}
+		const links = linkCounts
+			? sprintf(
+					/* translators: %d: number of links a document has on the graph. */
+					_n( '%d link', '%d links', node.degree ?? 0, 'cortext' ),
+					node.degree ?? 0
+			  )
+			: null;
+		subtitles.set(
+			node.id,
+			[ place, links ].filter( Boolean ).join( ' · ' )
+		);
+	} );
+	return subtitles;
 }
