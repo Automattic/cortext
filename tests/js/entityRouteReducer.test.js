@@ -127,12 +127,6 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
-		it( 'shows the empty pane for `graph` while the experiment is off', () => {
-			expect( parseTarget( 'graph', { graph: false } ).kind ).toBe(
-				'empty'
-			);
-		} );
-
 		it( 'does not match `traits/<anything>` (falls through to document)', () => {
 			expect( parseTarget( 'traits/foo' ).kind ).toBe( 'document' );
 		} );

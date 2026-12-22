@@ -37,7 +37,6 @@ use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\PropertyRenderer;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
-use Cortext\Graph\Graph;
 use Cortext\Media\CortextMedia;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -90,7 +89,7 @@ final class Plugin {
 	}
 
 	public function boot(): void {
-		add_filter( 'cortext_experiments', array( $this, 'register_experiments' ) );
+
 		( new IndexedDefaultMetadata() )->register();
 		( new Screen() )->register();
 		( new Document() )->register();
@@ -165,18 +164,6 @@ final class Plugin {
 		( new Abilities() )->register();
 		( new DocumentGet() )->register();
 		( new WriteAbilities() )->register();
-	}
-
-	public function register_experiments( array $experiments ): array {
-		$experiments[] = array(
-			'id'          => Graph::EXPERIMENT_ID,
-			'label'       => __( 'Graph', 'cortext' ),
-			'description' => __( 'See how your documents link to each other, as a graph.', 'cortext' ),
-			'group'       => __( 'Content', 'cortext' ),
-			'default'     => false,
-		);
-
-		return $experiments;
 	}
 
 	private function __construct() {}

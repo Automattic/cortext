@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 
 import { withColors } from '../components/graph/graphFilters';
 import { useBacklinksInvalidation } from './backlinksInvalidation';
+import { useCollectionRowsInvalidation } from './rowInvalidation';
 
 export const GRAPH_LINK_TYPES = [ 'mention', 'relation', 'parent' ];
 
@@ -11,7 +12,8 @@ const EMPTY = { nodes: [], edges: [], collections: [], truncated: false };
 
 // Loads the graph of links from `GET /cortext/v1/graph`: the whole workspace,
 // or the documents around `center` when one is given. Fetches while `enabled`
-// and again when mentions change, keeping the last graph on screen meanwhile.
+// and again when mentions or rows change, keeping the last graph on screen
+// meanwhile.
 export default function useGraph( {
 	enabled,
 	center = null,
@@ -81,6 +83,8 @@ export default function useGraph( {
 
 	useEffect( refresh, [ refresh ] );
 	useBacklinksInvalidation( refresh );
+	// Relations are properties, so any row change can add or drop a link.
+	useCollectionRowsInvalidation( null, refresh );
 
 	return state;
 }

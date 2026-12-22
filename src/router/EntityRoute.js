@@ -55,10 +55,7 @@ import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocu
 import WorkspaceTopBar from '../components/WorkspaceTopBar';
 import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../components/page-queries';
 import { firstDocumentInTree } from '../components/document-tree';
-import {
-	isExperimentEnabled,
-	isPublicWebAffordancesEnabled,
-} from '../settings';
+import { isPublicWebAffordancesEnabled } from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
 import {
 	whenViewTransitionsSettled,
@@ -194,10 +191,9 @@ export default function EntityRoute( { history } ) {
 	const navigate = useNavigate();
 	const splat = params._splat ?? '';
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
-	const graph = isExperimentEnabled( 'graph' );
 	const target = useMemo(
-		() => parseTarget( splat, { publicWebAffordances, graph } ),
-		[ splat, publicWebAffordances, graph ]
+		() => parseTarget( splat, { publicWebAffordances } ),
+		[ splat, publicWebAffordances ]
 	);
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
@@ -759,7 +755,7 @@ export default function EntityRoute( { history } ) {
 				<WorkspacePane active={ active.kind === 'traits' }>
 					<TraitsPane isActive={ active.kind === 'traits' } />
 				</WorkspacePane>
-				{ graph && hasOpenedGraph ? (
+				{ hasOpenedGraph ? (
 					<WorkspacePane active={ active.kind === 'graph' }>
 						<Suspense fallback={ null }>
 							<GraphPane

@@ -37,7 +37,6 @@ import {
 import { useTour } from '../tour/TourContext';
 import { collectionHint, listIconForRecord } from '../documents';
 import { GRAPH_URI, TRAITS_URI } from '../router/useResolveEntity';
-import { isExperimentEnabled } from '../settings';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
@@ -477,9 +476,7 @@ function CommandPaletteContents( {
 				isResolvingHomePath={ isResolvingHomePath }
 			/>
 			<TraitsCommandRegistration />
-			{ isExperimentEnabled( 'graph' ) ? (
-				<GraphCommandRegistration />
-			) : null }
+			<GraphCommandRegistration />
 			<TourCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration
