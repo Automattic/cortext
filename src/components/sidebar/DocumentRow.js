@@ -16,6 +16,7 @@ import {
 	lock,
 	moreHorizontal,
 	moreVertical,
+	moveTo,
 	page,
 	pencil,
 	plus,
@@ -109,6 +110,7 @@ export function DocumentRowDragCopy( { record, depth, copyRef } ) {
  * @param {Function|boolean}                  props.isHome                      Home predicate or flag.
  * @param {Function}                          props.onSetHome                   Called with the record from the menu.
  * @param {boolean}                           [props.isHomeUpdating]            Disable set-as-home while a save is in flight.
+ * @param {Function}                          [props.onMoveTo]                  Called with the record to pick a place to move it to.
  * @param {?number}                           [props.autoRenameId]              Row id that should immediately enter rename mode.
  * @param {Function}                          props.onAutoRenameConsumed        Called once rename mode has opened.
  */
@@ -137,6 +139,7 @@ export default function DocumentRow( {
 	isHome,
 	onSetHome,
 	isHomeUpdating = false,
+	onMoveTo,
 	autoRenameId = null,
 	onAutoRenameConsumed,
 } ) {
@@ -593,6 +596,17 @@ export default function DocumentRow( {
 									>
 										{ __( 'Duplicate', 'cortext' ) }
 									</MenuItem>
+									{ onMoveTo ? (
+										<MenuItem
+											icon={ moveTo }
+											onClick={ () => {
+												onMoveTo( record );
+												onClose();
+											} }
+										>
+											{ __( 'Move to…', 'cortext' ) }
+										</MenuItem>
+									) : null }
 									<MenuItem
 										icon={ backup }
 										onClick={ () => {
@@ -702,6 +716,7 @@ export default function DocumentRow( {
 								isHome={ isHome }
 								onSetHome={ onSetHome }
 								isHomeUpdating={ isHomeUpdating }
+								onMoveTo={ onMoveTo }
 								autoRenameId={ autoRenameId }
 								onAutoRenameConsumed={ onAutoRenameConsumed }
 							/>

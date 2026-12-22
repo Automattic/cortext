@@ -396,6 +396,35 @@ export default function useSidebarDnd( {
 		]
 	);
 
+	/**
+	 * Moves a document to the end of another's children, or of the top level
+	 * (0), and gives the focus to its row once it shows there.
+	 *
+	 * @param {number} activeId Document to move.
+	 * @param {number} parentId New parent, 0 for the top level.
+	 */
+	const moveDocumentInto = useCallback(
+		( activeId, parentId ) => {
+			const move = moveDocument( activeId, {
+				zone: 'inside',
+				targetId: parentId,
+			} );
+			if ( ! move ) {
+				return;
+			}
+			const focus = () =>
+				window.requestAnimationFrame( () =>
+					focusDocumentRow( activeId )
+				);
+			if ( move.shown ) {
+				focus();
+			} else {
+				move.saved.then( focus );
+			}
+		},
+		[ moveDocument ]
+	);
+
 	const handleDragStart = useCallback(
 		( { active, activatorEvent } ) => {
 			finishLanding();
@@ -584,6 +613,7 @@ export default function useSidebarDnd( {
 		draggedDepth,
 		activeDrop,
 		moveDocument,
+		moveDocumentInto,
 		handlers: {
 			handleDragStart,
 			handleDragOver,

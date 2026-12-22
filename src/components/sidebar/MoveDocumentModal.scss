@@ -1,0 +1,62 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// The places keep one height whatever the search leaves, so the picker
+// doesn't jump as you type.
+.cortext-move-document {
+
+	&__places {
+		height: min(360px, 50vh);
+		margin: $grid-unit-10 0 0;
+		padding: 0;
+		overflow-y: auto;
+		list-style: none;
+	}
+
+	&__place {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-height: $grid-unit-40;
+		margin: 0;
+		padding: 0 $grid-unit-10;
+		border-radius: var(--cortext-row-radius, 4px);
+		cursor: pointer;
+
+		&.is-active {
+			background: var(--cortext-state-hover);
+		}
+	}
+
+	&__icon {
+		flex: 0 0 auto;
+		display: inline-flex;
+		color: var(--cortext-text-muted);
+	}
+
+	&__title,
+	&__path {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__title {
+		flex: 0 1 auto;
+		min-width: 0;
+	}
+
+	// The way down to it, so two documents with one name tell apart. It
+	// gives way before the title does.
+	&__path {
+		flex: 0 100 auto;
+		min-width: 0;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	&__empty {
+		height: min(360px, 50vh);
+		margin: $grid-unit-10 0 0;
+		color: var(--cortext-text-muted);
+	}
+}
