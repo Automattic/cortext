@@ -1214,7 +1214,12 @@ final class Documents {
 		);
 	}
 
-	private function post_title( WP_Post $post ): string {
+	/**
+	 * A document's title as people see it, with a name when it has none.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public function post_title( WP_Post $post ): string {
 		$title = trim( $post->post_title );
 		return '' === $title ? __( '(untitled)', 'cortext' ) : $title;
 	}

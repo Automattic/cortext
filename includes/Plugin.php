@@ -12,6 +12,7 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
+use Cortext\Abilities\DocumentGet;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
 use Cortext\Block\Bookmark;
@@ -162,6 +163,7 @@ final class Plugin {
 		( new Preferences() )->register();
 		( new SiteAppearance() )->register();
 		( new Abilities() )->register();
+		( new DocumentGet() )->register();
 		( new WriteAbilities() )->register();
 	}
 

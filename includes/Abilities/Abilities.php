@@ -29,7 +29,7 @@ final class Abilities {
 
 	public const CATEGORY = 'cortext';
 
-	private const READ_ONLY = array(
+	public const READ_ONLY = array(
 		'annotations'  => array(
 			'readonly'    => true,
 			'destructive' => false,
