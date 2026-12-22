@@ -16,6 +16,7 @@ namespace Cortext\Tests;
 use Cortext\Graph\Graph;
 use Cortext\Graph\GraphEdges;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\GraphController;
@@ -174,6 +175,59 @@ final class Test_Graph extends BaseTestCase {
 			),
 			$graph['collections']
 		);
+	}
+
+	public function test_sends_the_address_of_an_uploaded_icon(): void {
+		$uploaded = $this->create_document( 'Uploaded' );
+		$emoji    = $this->create_document( 'Emoji' );
+		$gone     = $this->create_document( 'Deleted upload' );
+		$image    = (int) wp_insert_attachment(
+			array(
+				'post_title'     => 'Logo',
+				'post_mime_type' => 'image/png',
+			),
+			'2026/12/logo.png'
+		);
+		update_post_meta(
+			$uploaded,
+			DocumentIdentity::META_KEY,
+			wp_json_encode(
+				array(
+					'type' => 'image',
+					'id'   => $image,
+				)
+			)
+		);
+		update_post_meta(
+			$emoji,
+			DocumentIdentity::META_KEY,
+			wp_slash(
+				wp_json_encode(
+					array(
+						'type'  => 'emoji',
+						'value' => '📘',
+					)
+				)
+			)
+		);
+		update_post_meta(
+			$gone,
+			DocumentIdentity::META_KEY,
+			wp_json_encode(
+				array(
+					'type' => 'image',
+					'id'   => 999999,
+				)
+			)
+		);
+		$this->link( GraphEdges::TYPE_MENTION, $uploaded, $emoji );
+		$this->link( GraphEdges::TYPE_MENTION, $uploaded, $gone );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		$this->assertStringEndsWith( '2026/12/logo.png', $this->node( $graph, $uploaded )['icon_url'] );
+		$this->assertArrayNotHasKey( 'icon_url', $this->node( $graph, $emoji ) );
+		$this->assertArrayNotHasKey( 'icon_url', $this->node( $graph, $gone ) );
 	}
 
 	public function test_lists_a_collection_shown_on_its_own_and_skips_dropped_ones(): void {

@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\Runtime\Experiments;
 use WP_Post;
 
@@ -220,6 +221,13 @@ final class Graph {
 		$nodes = array();
 		foreach ( array_chunk( $ids, self::CHUNK ) as $chunk ) {
 			_prime_post_caches( $chunk, true, true );
+			$images = array_filter(
+				array_map(
+					static fn( int $id ): int => self::icon_image_id( (string) get_post_meta( $id, DocumentIdentity::META_KEY, true ) ),
+					$chunk
+				)
+			);
+			_prime_post_caches( array_values( array_unique( $images ) ), false, true );
 			foreach ( $chunk as $id ) {
 				if ( count( $nodes ) >= $limit ) {
 					return array( $nodes, true );
@@ -266,6 +274,12 @@ final class Graph {
 		);
 		if ( isset( $document['icon'] ) ) {
 			$node['icon'] = $document['icon'];
+			// An uploaded icon goes with its address, so the map can draw it.
+			$image = self::icon_image_id( $document['icon'] );
+			$url   = $image > 0 ? wp_get_attachment_image_url( $image, 'thumbnail' ) : false;
+			if ( $url ) {
+				$node['icon_url'] = $url;
+			}
 		}
 
 		// A row's collection, or a collection itself, names a group of the map.
@@ -278,6 +292,16 @@ final class Graph {
 			);
 		}
 		return $node;
+	}
+
+	/**
+	 * The attachment of an uploaded icon, or 0 for any other icon.
+	 *
+	 * @param string $icon Stored icon, as JSON.
+	 */
+	private static function icon_image_id( string $icon ): int {
+		$decoded = json_decode( $icon, true );
+		return is_array( $decoded ) && 'image' === ( $decoded['type'] ?? '' ) ? (int) ( $decoded['id'] ?? 0 ) : 0;
 	}
 
 	/**

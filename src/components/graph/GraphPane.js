@@ -86,6 +86,7 @@ export default function GraphPane( {
 	).length;
 	const [ showLinkCounts, setShowLinkCounts ] = useState( false );
 	const [ showRelationNames, setShowRelationNames ] = useState( true );
+	const [ showIcons, setShowIcons ] = useState( true );
 	const subtitles = useMemo(
 		() => subtitlesOf( graph, { linkCounts: showLinkCounts } ),
 		[ graph, showLinkCounts ]
@@ -193,6 +194,7 @@ export default function GraphPane( {
 				highlightIds={ highlightIds }
 				subtitles={ subtitles }
 				relationNames={ showRelationNames }
+				showIcons={ showIcons }
 				showControls
 				onOpen={ peek }
 				label={ __( 'Graph of linked documents', 'cortext' ) }
@@ -445,6 +447,16 @@ export default function GraphPane( {
 									<Heading level={ 3 } size={ 11 } upperCase>
 										{ __( 'Display', 'cortext' ) }
 									</Heading>
+									<CheckboxControl
+										__nextHasNoMarginBottom
+										label={ __( 'Icons', 'cortext' ) }
+										help={ __(
+											'Show the icons documents have, next to their titles and up close.',
+											'cortext'
+										) }
+										checked={ showIcons }
+										onChange={ setShowIcons }
+									/>
 									<CheckboxControl
 										__nextHasNoMarginBottom
 										label={ __(
