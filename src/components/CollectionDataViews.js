@@ -1050,6 +1050,12 @@ export default function CollectionDataViews( {
 			if ( String( row.id ) === String( openRowId ) ) {
 				return;
 			}
+			// A row of a synced collection of posts opens the post itself,
+			// in its usual editor.
+			if ( row.cortext_source_url ) {
+				window.open( row.cortext_source_url, '_blank', 'noopener' );
+				return;
+			}
 			openDocument( {
 				id: row.id,
 				slug: row.slug ?? '',
