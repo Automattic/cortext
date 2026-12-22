@@ -863,16 +863,8 @@ final class RowsFilterQuery {
 
 	private function empty_meta_clause( string $key ): array {
 		return array(
-			'relation' => 'OR',
-			array(
-				'key'     => $key,
-				'compare' => 'NOT EXISTS',
-			),
-			array(
-				'key'     => $key,
-				'compare' => '=',
-				'value'   => '',
-			),
+			'key'     => $key,
+			'compare' => RowsMetaQuery::IS_EMPTY,
 		);
 	}
 
