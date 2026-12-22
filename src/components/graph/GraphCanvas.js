@@ -259,6 +259,7 @@ export default function GraphCanvas( {
 	centerId = null,
 	focusId = null,
 	focusKey = 0,
+	fitKey = null,
 	highlightIds = null,
 	subtitles,
 	showControls = false,
@@ -266,6 +267,7 @@ export default function GraphCanvas( {
 	showIcons = true,
 	showProperties = true,
 	onOpen,
+	onClear,
 	label,
 } ) {
 	const wrapperRef = useRef( null );
@@ -273,6 +275,8 @@ export default function GraphCanvas( {
 	const reduceMotion = useReducedMotion();
 	const onOpenRef = useRef( onOpen );
 	onOpenRef.current = onOpen;
+	const onClearRef = useRef( onClear );
+	onClearRef.current = onClear;
 	const instanceId = useInstanceId( GraphCanvas, 'cortext-graph-canvas' );
 	// What the keyboard is on, read out to screen readers.
 	const [ announcement, setAnnouncement ] = useState( null );
@@ -1120,6 +1124,9 @@ export default function GraphCanvas( {
 			press = null;
 			canvas.style.cursor = node ? 'pointer' : 'grab';
 			if ( ! node ) {
+				if ( ! moved && event.type === 'pointerup' ) {
+					onClearRef.current?.();
+				}
 				// A pan let go while still moving keeps sliding.
 				if (
 					moved &&
@@ -1273,10 +1280,11 @@ export default function GraphCanvas( {
 			) {
 				event.preventDefault();
 				onOpenRef.current?.( current );
-			} else if ( event.key === 'Escape' && current ) {
+			} else if ( event.key === 'Escape' ) {
 				scene.keyId = null;
 				scene.draw();
 				setAnnouncement( null );
+				onClearRef.current?.();
 			}
 		};
 		// Leaving the map keeps the keyboard's place for coming back.
@@ -1332,8 +1340,15 @@ export default function GraphCanvas( {
 		const previous = new Map(
 			scene.nodes.map( ( node ) => [ node.id, node ] )
 		);
+		// Where every document was last seen, so one a filter took away comes
+		// back to its place.
+		scene.places ??= new Map();
+		previous.forEach( ( { x, y }, id ) =>
+			scene.places.set( id, { x, y } )
+		);
 		const simNodes = nodes.map( ( node ) => {
-			const before = previous.get( node.id );
+			const before =
+				previous.get( node.id ) ?? scene.places.get( node.id );
 			return {
 				...node,
 				iconData: parseNodeIcon( node ),
@@ -1416,7 +1431,7 @@ export default function GraphCanvas( {
 		// nudges the layout instead of shaking it up from scratch.
 		if (
 			previous.size &&
-			simNodes.every( ( node ) => previous.has( node.id ) )
+			simNodes.every( ( node ) => scene.places.has( node.id ) )
 		) {
 			simulation.alpha( 0.3 );
 		}
@@ -1449,7 +1464,7 @@ export default function GraphCanvas( {
 		const canvas = canvasRef.current;
 		let warming = 0;
 		const newcomers = simNodes.filter(
-			( node ) => ! previous.has( node.id )
+			( node ) => ! scene.places.has( node.id )
 		).length;
 		if ( reduceMotion ) {
 			// Lay it out in one go and draw the result, with no movement.
@@ -1494,15 +1509,18 @@ export default function GraphCanvas( {
 		};
 	}, [ nodes, edges, centerId, reduceMotion ] );
 
-	// Bring the focused document to the middle. A new `focusKey` asks again
-	// for the same one, after the map has moved.
+	// A new `focusKey` brings the focused document to the middle. Without one,
+	// as after a click, it takes the focus where it is. A map that starts with
+	// no document in focus has nothing to bring over yet.
+	const centeredKeyRef = useRef( focusId ? null : focusKey );
 	useEffect( () => {
 		const scene = sceneRef.current;
 		scene.focusId = focusId;
 		const node = scene.nodes.find( ( item ) => item.id === focusId );
 		if ( ! node ) {
 			scene.follow = null;
-		} else {
+		} else if ( centeredKeyRef.current !== focusKey ) {
+			centeredKeyRef.current = focusKey;
 			const k = focusZoom( node, scene );
 			scene.userMoved = true;
 			// The view stays on it while the layout settles.
@@ -1518,9 +1536,18 @@ export default function GraphCanvas( {
 				scene.transform = { ...scene.transform, k };
 			}
 			return;
+		} else if ( scene.follow?.id !== focusId ) {
+			scene.follow = null;
 		}
 		scene.draw();
 	}, [ focusId, focusKey ] );
+
+	// A new `fitKey` brings everything left on the map into view.
+	useEffect( () => {
+		if ( fitKey ) {
+			sceneRef.current.fit();
+		}
+	}, [ fitKey ] );
 
 	useEffect( () => {
 		const scene = sceneRef.current;

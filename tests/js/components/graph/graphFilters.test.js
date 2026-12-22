@@ -3,6 +3,7 @@ import {
 	buildGroups,
 	groupColor,
 	groupIds,
+	nearbyGraph,
 	relationName,
 	searchMatches,
 	subtitlesOf,
@@ -76,6 +77,22 @@ describe( 'groupColor', () => {
 	it( 'reads the hue of a collection, and gray outside', () => {
 		expect( groupColor( 0 ) ).toBe( 'var(--cortext-collection-0)' );
 		expect( groupColor( null ) ).toBe( 'var(--cortext-option-gray-fg)' );
+	} );
+} );
+
+describe( 'nearbyGraph', () => {
+	const ids = ( { nodes } ) => nodes.map( ( node ) => node.id );
+
+	it( 'goes as many links away as asked', () => {
+		expect( ids( nearbyGraph( graph, 2, 1 ) ) ).toEqual( [ 1, 2 ] );
+		expect( ids( nearbyGraph( graph, 2, 2 ) ) ).toEqual( [ 1, 2, 3 ] );
+		expect( ids( nearbyGraph( graph, 2, 3 ) ) ).toEqual( [ 1, 2, 3, 4 ] );
+	} );
+
+	it( 'keeps the links between them and counts them again', () => {
+		const near = nearbyGraph( graph, 2, 1 );
+		expect( near.edges ).toEqual( [ graph.edges[ 0 ] ] );
+		expect( near.nodes.map( ( node ) => node.degree ) ).toEqual( [ 1, 1 ] );
 	} );
 } );
 
