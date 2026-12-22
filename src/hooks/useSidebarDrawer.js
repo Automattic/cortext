@@ -1,6 +1,8 @@
 import { useViewportMatch } from '@wordpress/compose';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 
+import useCloseWatcher from './useCloseWatcher';
+
 /**
  * On narrow screens the sidebar is a drawer over the document instead of a
  * column beside it. It starts closed and isn't remembered, so the saved
@@ -31,6 +33,7 @@ export default function useSidebarDrawer( contentRef ) {
 		() => setIsRequested( ( current ) => ! current ),
 		[]
 	);
+	useCloseWatcher( isOpen, close );
 
 	// A screen that grows past the breakpoint gets its column back, and
 	// shouldn't find the drawer open when it shrinks again.
