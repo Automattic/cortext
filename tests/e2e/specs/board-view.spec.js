@@ -390,9 +390,11 @@ test.describe( 'Board view', () => {
 			groupField: fixture.statusKey,
 		} );
 		const todo = canvas.getByRole( 'region', { name: 'Todo' } );
-		const done = canvas.getByRole( 'region', { name: 'Done' } );
+		// A column in full view: near its edge the board scrolls on its own,
+		// which would move the column from under the pointer.
+		const doing = canvas.getByRole( 'region', { name: 'Doing' } );
 		const from = await todo.locator( '.cortext-board__card' ).boundingBox();
-		const to = await done.boundingBox();
+		const to = await doing.boundingBox();
 
 		await page.mouse.move( from.x + from.width / 2, from.y + 12 );
 		await page.mouse.down();
@@ -404,7 +406,7 @@ test.describe( 'Board view', () => {
 		// The card leaves its column, and the outline marks its place in the
 		// column it would land in.
 		await expect(
-			done.locator( '.cortext-board__drop-placeholder' )
+			doing.locator( '.cortext-board__drop-placeholder' )
 		).toHaveCount( 1 );
 		await expect(
 			todo.locator( '.cortext-board__drop-placeholder' )
