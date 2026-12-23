@@ -148,15 +148,31 @@ final class ExportDatabase {
 		}
 
 		return array(
-			'object'     => 'data_source',
-			'id'         => ExportFiles::data_source_id( $this->id ),
-			'title'      => array( ExportFiles::text( $this->item['title'] ) ),
-			'parent'     => array(
+			'object'                => 'data_source',
+			'id'                    => ExportFiles::data_source_id( $this->id ),
+			'title'                 => array( ExportFiles::text( $this->item['title'] ) ),
+			'parent'                => array(
 				'type'        => 'database_id',
 				'database_id' => $this->id,
 			),
-			'properties' => $properties,
+			'properties'            => $properties,
+			// What the import reports as missing from the file.
+			'cortext_not_in_export' => array(
+				'status_groups' => array_map( 'strval', array_keys( array_filter( $this->columns(), static fn( array $column ): bool => 'status' === $column['type'] ) ) ),
+				'rows'          => $this->unlisted_rows(),
+			),
 		);
+	}
+
+	/**
+	 * Titles of the pages in the database's folder that its CSV file has no
+	 * row for: its row templates, or rows the exported view's filter hides.
+	 * The export doesn't tell them apart.
+	 *
+	 * @return string[]
+	 */
+	private function unlisted_rows(): array {
+		return array_values( array_diff_key( $this->files->rows_of( $this->id ), array_flip( array_column( $this->row_ids(), 'id' ) ) ) );
 	}
 
 	/**
