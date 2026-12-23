@@ -23,7 +23,8 @@ use Cortext\RemoteIcon;
  * path, REST or not, can leave the old title on a new address.
  *
  * The key isn't registered as REST meta: titles come from other sites, so
- * nothing but `UrlTitlesController` writes them, and responses carry them only
+ * requests can't set them, only ask `UrlTitlesController` to read one when
+ * someone adds or changes a link. Responses carry them only
  * beside values they already show. They are plain text, never markup: every
  * output has to escape them.
  *

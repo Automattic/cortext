@@ -13,8 +13,8 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import { isComposingEvent } from '../../utils/keyboard';
 import { linkAddress } from '../../utils/urlLabel';
-import { refreshUrlTitle } from '../../utils/urlTitles';
-import LoadedUrlLink from './UrlLink';
+import { loadUrlTitle } from '../../utils/urlTitles';
+import RowUrlLink from './UrlLink';
 
 /**
  * A URL property in the properties panel: the link, and a pencil that edits
@@ -27,7 +27,6 @@ import LoadedUrlLink from './UrlLink';
  * @param {string}   props.fieldId  Field, as `field-<id>`.
  * @param {?string}  props.value    Stored address.
  * @param {?Object}  props.meta     Row values, by key.
- * @param {boolean}  props.canLoad  Whether the address is saved.
  * @param {Function} props.onChange Saves an address.
  */
 export default function UrlPropertyControl( {
@@ -36,7 +35,6 @@ export default function UrlPropertyControl( {
 	fieldId,
 	value,
 	meta,
-	canLoad,
 	onChange,
 } ) {
 	const text = String( value ?? '' );
@@ -81,11 +79,11 @@ export default function UrlPropertyControl( {
 	const refresh = async () => {
 		const hasNewAddress = saveDraftRef.current();
 		close( { returnFocus: true } );
-		// A new address gets its title once it's saved.
+		// Saving a new address reads its title.
 		if ( hasNewAddress ) {
 			return;
 		}
-		if ( await refreshUrlTitle( rowId, fieldId ) ) {
+		if ( await loadUrlTitle( rowId, fieldId ) ) {
 			speak( __( 'Title refreshed.', 'cortext' ) );
 		} else {
 			createErrorNotice(
@@ -98,12 +96,11 @@ export default function UrlPropertyControl( {
 	if ( isLink && ! isEditing ) {
 		return (
 			<div className="cortext-row-detail__url">
-				<LoadedUrlLink
+				<RowUrlLink
 					rowId={ rowId }
 					fieldId={ fieldId }
 					value={ text }
 					meta={ meta }
-					canLoad={ canLoad }
 				/>
 				<Button
 					ref={ pencilRef }

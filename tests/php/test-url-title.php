@@ -308,12 +308,12 @@ final class Test_Url_Title extends BaseTestCase {
 		$this->assertStringNotContainsString( 'png" onerror', $markup );
 	}
 
-	public function test_visitors_and_subscribers_cannot_have_titles_read(): void {
+	public function test_visitors_and_subscribers_cannot_have_a_title_read(): void {
 		$this->serve( '<title>Page</title>' );
-		$this->assertSame( 401, $this->request_titles( array( $this->row_ids[0] ) )->get_status() );
+		$this->assertSame( 401, $this->request_title( $this->row_ids[0] )->get_status() );
 
 		wp_set_current_user( $this->create_user( 'subscriber' ) );
-		$this->assertSame( 403, $this->request_titles( array( $this->row_ids[0] ) )->get_status() );
+		$this->assertSame( 403, $this->request_title( $this->row_ids[0] )->get_status() );
 		$this->assertSame( array(), $this->read );
 	}
 
@@ -322,67 +322,66 @@ final class Test_Url_Title extends BaseTestCase {
 		$this->serve( '<title>Page</title>' );
 		wp_set_current_user( $this->create_user( 'contributor' ) );
 
-		$answer = $this->request_titles( array( $row_id ), true )->get_data()['titles'][0];
-
-		$this->assertSame( array( '', '', '' ), array( $answer['url'], $answer['title'], $answer['icon'] ) );
+		$this->assertSame(
+			array(
+				'url'    => '',
+				'title'  => '',
+				'icon'   => '',
+				'loaded' => false,
+			),
+			$this->request_title( $row_id )->get_data()
+		);
 		$this->assertSame( array(), $this->read );
 	}
 
-	public function test_reads_and_stores_titles_in_one_request(): void {
+	public function test_reads_and_stores_a_title_every_time_it_is_asked(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
-		foreach ( $this->row_ids as $row_id ) {
-			update_post_meta( $row_id, "field-{$this->field_id}", "https://example.com/{$row_id}" );
-		}
+		$row_id = $this->row_ids[0];
+		update_post_meta( $row_id, "field-{$this->field_id}", self::URL );
 		$this->serve( '<html><head><title>Tom &amp; "Jerry" \\ &lt;b&gt;</title></head></html>' );
 
-		$titles = $this->request_titles( $this->row_ids )->get_data()['titles'];
+		$answer = $this->request_title( $row_id )->get_data();
 
-		$this->assertSame( $this->row_ids, array_column( $titles, 'row' ) );
-		$this->assertSame( array( true, true ), array_column( $titles, 'loaded' ) );
-		$this->assertCount( 2, $this->read );
-		$stored = UrlTitle::for_row( $this->row_ids[0], $this->field_id )['title'];
+		$this->assertTrue( $answer['loaded'] );
+		$stored = UrlTitle::for_row( $row_id, $this->field_id )['title'];
+		$this->assertSame( $stored, $answer['title'] );
 		$this->assertStringContainsString( 'Tom & "Jerry" \\', $stored );
-		$this->assertSame( "https://example.com/{$this->row_ids[0]}", get_post_meta( $this->row_ids[0], "field-{$this->field_id}", true ) );
+		$this->assertSame( self::URL, get_post_meta( $row_id, "field-{$this->field_id}", true ) );
 
-		// Stored now, so nothing is read again.
-		$this->request_titles( $this->row_ids );
+		$this->serve( '<title>New title</title>' );
+		$this->assertSame( 'New title', $this->request_title( $row_id )->get_data()['title'] );
 		$this->assertCount( 2, $this->read );
 	}
 
-	public function test_a_page_without_a_title_is_left_alone_until_refreshed(): void {
-		wp_set_current_user( $this->create_user( 'administrator' ) );
-		update_post_meta( $this->row_ids[0], "field-{$this->field_id}", self::URL );
-		$this->serve( 'plain text' );
-
-		$this->assertFalse( $this->request_titles( array( $this->row_ids[0] ) )->get_data()['titles'][0]['loaded'] );
-		$this->request_titles( array( $this->row_ids[0] ) );
-		$this->assertCount( 1, $this->read );
-		$this->assertSame( '', get_post_meta( $this->row_ids[0], UrlTitle::key( $this->field_id ), true ) );
-
-		$this->serve( '<title>Page</title>' );
-		$this->assertSame( 'Page', $this->request_titles( array( $this->row_ids[0] ), true )->get_data()['titles'][0]['title'] );
-	}
-
-	public function test_a_failed_refresh_keeps_the_title(): void {
+	public function test_a_page_that_cannot_be_read_keeps_the_title(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$row_id = $this->row_with_title( 'Page' );
 		$this->serve( 'Not found', 404 );
 
-		$answer = $this->request_titles( array( $row_id ), true )->get_data()['titles'][0];
+		$answer = $this->request_title( $row_id )->get_data();
 
 		$this->assertFalse( $answer['loaded'] );
 		$this->assertSame( 'Page', $answer['title'] );
+	}
+
+	public function test_a_page_without_a_title_stores_none(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		update_post_meta( $this->row_ids[0], "field-{$this->field_id}", self::URL );
+		$this->serve( 'plain text' );
+
+		$this->assertFalse( $this->request_title( $this->row_ids[0] )->get_data()['loaded'] );
+		$this->assertSame( '', get_post_meta( $this->row_ids[0], UrlTitle::key( $this->field_id ), true ) );
 	}
 
 	public function test_does_not_read_when_the_setting_is_off_or_the_value_is_no_link(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$this->serve( '<title>Page</title>' );
 		update_post_meta( $this->row_ids[0], "field-{$this->field_id}", 'javascript:alert(1)' );
-		$this->request_titles( array( $this->row_ids[0] ) );
+		$this->request_title( $this->row_ids[0] );
 
 		update_post_meta( $this->field_id, Field::URL_FULL_ADDRESS_META, true );
 		update_post_meta( $this->row_ids[1], "field-{$this->field_id}", self::URL );
-		$this->request_titles( array( $this->row_ids[1] ) );
+		$this->request_title( $this->row_ids[1] );
 
 		$this->assertSame( array(), $this->read );
 	}
@@ -438,24 +437,14 @@ final class Test_Url_Title extends BaseTestCase {
 	}
 
 	/**
-	 * Asks for link titles as the current user.
+	 * Asks for a link's title as the current user.
 	 *
-	 * @param int[] $row_ids Rows to read the link titles of.
-	 * @param bool  $refresh Whether to read them again.
+	 * @param int $row_id Row that has the link.
 	 */
-	private function request_titles( array $row_ids, bool $refresh = false ): \WP_REST_Response {
+	private function request_title( int $row_id ): \WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/url-titles' );
-		$request->set_param(
-			'items',
-			array_map(
-				fn( int $row_id ): array => array(
-					'row'   => $row_id,
-					'field' => $this->field_id,
-				),
-				$row_ids
-			)
-		);
-		$request->set_param( 'refresh', $refresh );
+		$request->set_param( 'row', $row_id );
+		$request->set_param( 'field', $this->field_id );
 		return rest_do_request( $request );
 	}
 

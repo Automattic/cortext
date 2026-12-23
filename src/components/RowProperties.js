@@ -63,7 +63,7 @@ import MultiselectEdit from './MultiselectEdit';
 import FilesEdit from './fields/FilesEdit';
 import PersonEdit from './fields/PersonEdit';
 import PlaceEditor from './fields/PlaceEditor';
-import LoadedUrlLink from './fields/UrlLink';
+import RowUrlLink from './fields/UrlLink';
 import UrlPropertyControl from './fields/UrlPropertyControl';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
@@ -73,6 +73,7 @@ import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import { saveRowDocumentField } from './rowDocumentMutations';
 import { isComposingEvent } from '../utils/keyboard';
 import { linkAddress, showsUrlTitle } from '../utils/urlLabel';
+import { loadUrlTitle } from '../utils/urlTitles';
 import { useActiveEditor } from './ActiveEditorContext';
 import { changedProperties } from './revisionPropertyChanges';
 import { useRevisionProperties } from './RevisionPropertiesContext';
@@ -124,7 +125,6 @@ function ReadOnlyProperty( {
 	coords,
 	rowId,
 	urlMeta,
-	canLoadUrlTitle = false,
 	type,
 	elements,
 	format,
@@ -148,12 +148,11 @@ function ReadOnlyProperty( {
 	}
 	const display =
 		showsUrlTitle( type, format ) && linkAddress( value ) ? (
-			<LoadedUrlLink
+			<RowUrlLink
 				rowId={ rowId }
 				fieldId={ field.id }
 				value={ value }
 				meta={ urlMeta }
-				canLoad={ canLoadUrlTitle }
 			/>
 		) : (
 			formatDisplay( value, type, { elements, format, coords } )
@@ -657,7 +656,6 @@ function PropertyControl( {
 	value,
 	coords,
 	urlMeta,
-	canLoadUrlTitle,
 	elements,
 	relation,
 	onChange,
@@ -825,7 +823,6 @@ function PropertyControl( {
 				fieldId={ field.id }
 				value={ value }
 				meta={ urlMeta }
-				canLoad={ canLoadUrlTitle }
 				onChange={ onChange }
 			/>
 		);
@@ -1063,17 +1060,11 @@ function RowProperty( {
 			}
 		);
 	}
-	// A title belongs to the saved address of the current version.
-	const canLoadUrlTitle =
-		Boolean( rowId ) &&
-		! revisionProperties?.meta &&
-		! data.unsavedFieldIds.includes( field.id );
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
 			rowId={ rowId }
 			urlMeta={ data.urlMeta }
-			canLoadUrlTitle={ canLoadUrlTitle }
 			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 			type={ displayType }
 			elements={ elements }
@@ -1091,11 +1082,10 @@ function RowProperty( {
 				value={ value }
 				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 				urlMeta={ data.urlMeta }
-				canLoadUrlTitle={ canLoadUrlTitle }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
-					update( { [ field.id ]: next }, { field } )
+					update( { [ field.id ]: next }, { field: displayField } )
 				}
 				onHydratedChange={ ( next ) =>
 					updateHydratedField( field, next )
@@ -1494,6 +1484,9 @@ export default function RowProperties( {
 				const updated = await trackFieldSave(
 					persistFieldValue( entry.rowId, fieldId, entry.value )
 				);
+				if ( entry.showsUrlTitle && linkAddress( entry.value ) ) {
+					loadUrlTitle( entry.rowId, fieldId );
+				}
 				const failedEntry = failedSavesRef.current.get( fieldId );
 				if ( failedEntry?.version === entry.version ) {
 					failedSavesRef.current.delete( fieldId );
@@ -1582,6 +1575,10 @@ export default function RowProperties( {
 				value,
 				version,
 				hasHydratedValue: usesHydratedValue( field ?? { id: fieldId } ),
+				showsUrlTitle: showsUrlTitle(
+					field && fieldType( field ),
+					field?.cortextFormat
+				),
 				// Values picked from a menu are announced once saved. Typed
 				// ones save as they're typed, which would be too chatty.
 				announceLabel: debounce ? null : field?.label,
@@ -1879,7 +1876,6 @@ export default function RowProperties( {
 				...( storeHydratedMeta ?? {} ),
 				...fallbackHydratedMeta,
 			},
-			unsavedFieldIds: Object.keys( localMeta ),
 			editContext: { collectionId, rowId },
 		};
 	}, [

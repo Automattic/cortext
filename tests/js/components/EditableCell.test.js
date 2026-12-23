@@ -14,11 +14,16 @@ import {
 } from '../../../src/components/EditableCell';
 
 import useTabBetweenValues from '../../../src/hooks/useTabBetweenValues';
+import { loadUrlTitle } from '../../../src/utils/urlTitles';
 
 const mockOpenDocument = jest.fn();
 const mockSpeak = jest.fn();
 jest.mock( '@wordpress/a11y', () => ( {
 	speak: ( ...args ) => mockSpeak( ...args ),
+} ) );
+jest.mock( '../../../src/utils/urlTitles', () => ( {
+	...jest.requireActual( '../../../src/utils/urlTitles' ),
+	loadUrlTitle: jest.fn(),
 } ) );
 jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
 	...jest.requireActual( '../../../src/components/DocumentPeekProvider' ),
@@ -848,6 +853,49 @@ describe( 'EditableCell option overrides', () => {
 		expect(
 			screen.getByRole( 'textbox', { name: 'Website' } )
 		).toHaveValue( 'https://example.com/path' );
+	} );
+
+	it( 'reads the title of a link only once a new address is saved', async () => {
+		loadUrlTitle.mockClear();
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true } }
+			>
+				<EditableCell
+					item={ {
+						id: 1,
+						meta: { 'field-7': 'https://example.com/path' },
+					} }
+					fieldId="field-7"
+					fieldType="url"
+					format={ { full_address: false } }
+					label="Website"
+				/>
+			</RowMutationContext.Provider>
+		);
+		const openAndPressEnter = async ( value ) => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Website' } )
+			);
+			const input = screen.getByRole( 'textbox', { name: 'Website' } );
+			fireEvent.change( input, { target: { value } } );
+			await act( async () =>
+				fireEvent.keyDown( input, { key: 'Enter' } )
+			);
+		};
+
+		// Seeing it, or saving it as it was, reads nothing.
+		expect(
+			screen.getByRole( 'link', { name: 'example.com/path' } )
+		).toBeInTheDocument();
+		await openAndPressEnter( 'https://example.com/path' );
+		await openAndPressEnter( 'not a link' );
+		expect( loadUrlTitle ).not.toHaveBeenCalled();
+
+		await openAndPressEnter( 'https://example.com/other' );
+		expect( loadUrlTitle ).toHaveBeenCalledTimes( 1 );
+		expect( loadUrlTitle ).toHaveBeenCalledWith( 1, 'field-7' );
 	} );
 
 	function renderRelationCell( refs ) {

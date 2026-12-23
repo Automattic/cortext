@@ -6164,6 +6164,17 @@ test.describe( 'Collection view block', () => {
 				},
 			} );
 
+			const titleRequests = [];
+			page.on( 'request', ( request ) => {
+				if (
+					/url-titles|url-details/.test(
+						decodeURIComponent( request.url() )
+					)
+				) {
+					titleRequests.push( request.url() );
+				}
+			} );
+
 			await admin.visitAdminPage(
 				'admin.php',
 				`page=cortext&p=/${ fixture.page.id }`
@@ -6232,6 +6243,10 @@ test.describe( 'Collection view block', () => {
 				.locator( '.cortext-cell-checkbox input[type="checkbox"]' )
 				.first();
 			await expect( checkbox ).toBeChecked();
+
+			// The link has no title, and seeing it didn't make the site read
+			// its page.
+			expect( titleRequests ).toEqual( [] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

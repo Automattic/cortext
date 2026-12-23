@@ -21,27 +21,13 @@ use WP_REST_Response;
 use WP_REST_URL_Details_Controller;
 
 /**
- * The editor asks for every link on screen that has no title in one request,
- * and asks again for the ones the time limit left out. Reading rows never
- * reads another site, so visitors don't trigger any of this.
+ * The app calls this after someone adds or changes a link, and when they ask
+ * for its title again. Nothing else reads another site: links that arrive any
+ * other way keep the title they carry, or show their address.
  */
 final class UrlTitlesController {
 
 	private const NAMESPACE = 'cortext/v1';
-
-	private const MAX_ITEMS = 100;
-
-	/**
-	 * Seconds after which a request stops opening pages. Each one can take up
-	 * to core's own timeout, and a request always answers at least one item.
-	 */
-	private const TIME_LIMIT = 4;
-
-	/**
-	 * How long to leave alone a page that gave no title. Core keeps the pages
-	 * it could read for as long.
-	 */
-	private const MISS_LIFETIME = HOUR_IN_SECONDS;
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
@@ -54,33 +40,18 @@ final class UrlTitlesController {
 			array(
 				array(
 					'methods'             => 'POST',
-					'callback'            => array( $this, 'read_titles' ),
+					'callback'            => array( $this, 'read_title' ),
 					'permission_callback' => static fn(): bool => current_user_can( 'edit_posts' ),
 					'args'                => array(
-						'items'   => array(
-							'description' => __( 'URL properties to read the titles of.', 'cortext' ),
-							'type'        => 'array',
+						'row'   => array(
+							'description' => __( 'Document that has the link.', 'cortext' ),
+							'type'        => 'integer',
 							'required'    => true,
-							'maxItems'    => self::MAX_ITEMS,
-							'items'       => array(
-								'type'                 => 'object',
-								'properties'           => array(
-									'row'   => array(
-										'type'     => 'integer',
-										'required' => true,
-									),
-									'field' => array(
-										'type'     => 'integer',
-										'required' => true,
-									),
-								),
-								'additionalProperties' => false,
-							),
 						),
-						'refresh' => array(
-							'description' => __( 'Whether to read the pages again, even with a title stored.', 'cortext' ),
-							'type'        => 'boolean',
-							'default'     => false,
+						'field' => array(
+							'description' => __( 'URL property that holds it.', 'cortext' ),
+							'type'        => 'integer',
+							'required'    => true,
 						),
 					),
 				),
@@ -89,44 +60,28 @@ final class UrlTitlesController {
 	}
 
 	/**
-	 * Answers items in order until the time limit. An answered item without a
-	 * title has an empty one: its page gave none, or the user can't edit that
-	 * property.
+	 * Reads the title of the page a saved link leads to. The answer is empty
+	 * when the user can't edit that property or it shows no title.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 */
-	public function read_titles( WP_REST_Request $request ): WP_REST_Response {
-		$refresh  = (bool) $request->get_param( 'refresh' );
-		$started  = microtime( true );
-		$titles   = array();
-		$editable = array();
-		foreach ( $request->get_param( 'items' ) as $item ) {
-			if ( count( $titles ) > 0 && microtime( true ) - $started > self::TIME_LIMIT ) {
-				break;
-			}
-			$row_id              = (int) $item['row'];
-			$field_id            = (int) $item['field'];
-			$editable[ $row_id ] = $editable[ $row_id ] ?? self::editable_field_ids( $row_id );
-			$url                 = isset( $editable[ $row_id ][ $field_id ] ) ? self::address( $row_id, $field_id ) : '';
-			$stored              = '' === $url ? null : UrlTitle::for_row( $row_id, $field_id );
-			$loaded              = false;
-			if ( '' !== $url && ( $refresh || null === $stored ) ) {
-				$loaded = self::load( $row_id, $field_id, $url, $refresh );
-				$stored = UrlTitle::for_row( $row_id, $field_id );
-			}
-			$titles[] = array(
-				'row'    => $row_id,
-				'field'  => $field_id,
+	public function read_title( WP_REST_Request $request ): WP_REST_Response {
+		$row_id   = (int) $request->get_param( 'row' );
+		$field_id = (int) $request->get_param( 'field' );
+		$url      = isset( self::editable_field_ids( $row_id )[ $field_id ] ) ? self::address( $row_id, $field_id ) : '';
+		$loaded   = '' !== $url && self::load( $row_id, $field_id, $url );
+		$stored   = '' === $url ? null : UrlTitle::for_row( $row_id, $field_id );
+
+		return new WP_REST_Response(
+			array(
 				'url'    => $url,
 				'title'  => $stored['title'] ?? '',
 				'icon'   => $stored['icon'] ?? '',
-				// Tells a page that was read again from a title kept because
-				// it couldn't be.
+				// Tells a page that was read from a title kept because it
+				// couldn't be.
 				'loaded' => $loaded,
-			);
-		}
-
-		return new WP_REST_Response( array( 'titles' => $titles ) );
+			)
+		);
 	}
 
 	/**
@@ -157,23 +112,18 @@ final class UrlTitlesController {
 	}
 
 	/**
-	 * Reads a page the way core's `url-details` endpoint does, with its limits
-	 * and its cache, and stores the title when there is one.
+	 * Reads a page the way core's `url-details` endpoint does, with its
+	 * limits, and stores the title when there is one.
 	 *
 	 * @param int    $row_id   Row post ID.
 	 * @param int    $field_id URL field post ID.
 	 * @param string $url      Address.
-	 * @param bool   $refresh  Whether to skip what earlier reads left cached.
 	 * @return bool Whether the page gave a title.
 	 */
-	private static function load( int $row_id, int $field_id, string $url, bool $refresh ): bool {
-		$miss_key = 'cortext_url_title_miss_' . md5( $url );
-		if ( $refresh ) {
-			// Core's cache key, from `build_cache_key_for_url()`.
-			delete_site_transient( 'g_url_details_response_' . md5( untrailingslashit( $url ) ) );
-		} elseif ( false !== get_transient( $miss_key ) ) {
-			return false;
-		}
+	private static function load( int $row_id, int $field_id, string $url ): bool {
+		// Core keeps pages for an hour, under the key from its
+		// `build_cache_key_for_url()`. Someone asking wants the current title.
+		delete_site_transient( 'g_url_details_response_' . md5( untrailingslashit( $url ) ) );
 
 		$request = new WP_REST_Request( 'GET', '/wp-block-editor/v1/url-details' );
 		$request->set_param( 'url', $url );
@@ -181,10 +131,8 @@ final class UrlTitlesController {
 		$details  = $response instanceof WP_REST_Response ? $response->get_data() : array();
 		$title    = UrlTitle::normalize( (string) ( $details['title'] ?? '' ), $url );
 		if ( '' === $title ) {
-			set_transient( $miss_key, 1, self::MISS_LIFETIME );
 			return false;
 		}
-		delete_transient( $miss_key );
 		UrlTitle::store( $row_id, $field_id, $url, $title, (string) ( $details['icon'] ?? '' ) );
 		return true;
 	}

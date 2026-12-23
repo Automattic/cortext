@@ -19,6 +19,7 @@ use Cortext\Editor\RevisionThrottle;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\OptionGroups;
@@ -919,6 +920,21 @@ final class SeedDummyCollections {
 		return array(
 			'name'   => $name,
 			'coords' => PlaceValue::format_coords( $lat, $lon ),
+		);
+	}
+
+	/**
+	 * Builds a link to one of Cortext's issues, with the title the app would
+	 * have read when someone added it.
+	 *
+	 * @param int    $number Issue number.
+	 * @param string $title  Issue title.
+	 * @return array{url:string,title:string}
+	 */
+	private function github_issue( int $number, string $title ): array {
+		return array(
+			'url'   => "https://github.com/Automattic/cortext/issues/{$number}",
+			'title' => $title,
 		);
 	}
 
@@ -3793,7 +3809,7 @@ final class SeedDummyCollections {
 						'Tags'     => array( 'content', 'api' ),
 						'Done?'    => false,
 						'Reviewer' => $this->default_seed_user_id(),
-						'URL'      => 'https://github.com/Automattic/cortext/issues/109',
+						'URL'      => $this->github_issue( 109, 'Add relations and rollups across collections' ),
 						'Notes'    => 'Keep books, albums, projects, and people linked in a way someone can follow.',
 					),
 					array(
@@ -3806,7 +3822,7 @@ final class SeedDummyCollections {
 						'Tags'     => array( 'ui' ),
 						'Done?'    => true,
 						'Reviewer' => $this->default_seed_user_id(),
-						'URL'      => 'https://github.com/Automattic/cortext/issues/135',
+						'URL'      => $this->github_issue( 135, 'Add page icons and covers' ),
 						'Notes'    => 'Collection icons should sit comfortably next to page icons.',
 					),
 					array(
@@ -3871,7 +3887,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'testing', 'ui' ),
 						'Done?'    => false,
-						'URL'      => 'https://github.com/Automattic/cortext/issues/133',
+						'URL'      => $this->github_issue( 133, 'Add server-backed search and pagination to the relation picker' ),
 						'Notes'    => 'Use books, albums, and tasks to test search behavior.',
 					),
 					array(
@@ -4025,7 +4041,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'ui', 'design' ),
 						'Done?'    => false,
-						'URL'      => 'https://github.com/Automattic/cortext/issues/106',
+						'URL'      => $this->github_issue( 106, 'Open rows in a detail view with properties and content' ),
 						'Notes'    => 'Side, modal, and full-page modes need predictable transitions.',
 					),
 					array(
@@ -4049,7 +4065,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'testing' ),
 						'Done?'    => false,
-						'URL'      => 'https://github.com/Automattic/cortext/issues/174',
+						'URL'      => $this->github_issue( 174, 'Memoize relation and rollup metadata in the rows endpoint' ),
 						'Notes'    => 'Large workspaces make rollup timing easier to spot.',
 					),
 					array(
@@ -6450,6 +6466,11 @@ final class SeedDummyCollections {
 			if ( PlaceValue::TYPE === $field_types[ $field_name ] ) {
 				update_post_meta( $entry_id, PlaceValue::coords_key( $field_id ), $value['coords'] );
 				$value = $value['name'];
+			}
+
+			if ( UrlTitle::TYPE === $field_types[ $field_name ] && is_array( $value ) ) {
+				UrlTitle::store( $entry_id, $field_id, $value['url'], $value['title'], 'https://github.githubassets.com/favicons/favicon.svg' );
+				$value = $value['url'];
 			}
 
 			// Fields created in this run have no registered meta yet, so the

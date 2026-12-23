@@ -1,10 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import UrlPropertyControl from '../../../../src/components/fields/UrlPropertyControl';
-import {
-	refreshUrlTitle,
-	requestUrlTitle,
-} from '../../../../src/utils/urlTitles';
+import { loadUrlTitle } from '../../../../src/utils/urlTitles';
 
 const mockCreateErrorNotice = jest.fn();
 jest.mock( '@wordpress/data', () => ( {
@@ -13,8 +10,7 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 jest.mock( '../../../../src/utils/urlTitles', () => ( {
 	readUrlTitle: () => null,
-	refreshUrlTitle: jest.fn(),
-	requestUrlTitle: jest.fn(),
+	loadUrlTitle: jest.fn(),
 	subscribeToUrlTitles: () => () => {},
 } ) );
 
@@ -29,7 +25,6 @@ function renderControl( props = {} ) {
 			fieldId="field-7"
 			value={ URL }
 			meta={ { 'url-title-7': { url: URL, title: 'A post' } } }
-			canLoad
 			onChange={ onChange }
 			{ ...props }
 		/>
@@ -50,19 +45,15 @@ describe( 'UrlPropertyControl', () => {
 		const link = screen.getByRole( 'link', { name: 'A post' } );
 		expect( link ).toHaveAttribute( 'href', URL );
 		expect( link ).toHaveAttribute( 'title', URL );
-		expect( requestUrlTitle ).not.toHaveBeenCalled();
 	} );
 
-	it( 'asks for a missing title only once the address is saved', () => {
-		const { unmount } = renderControl( { meta: {}, canLoad: false } );
+	it( 'shows the short address without a title, and reads nothing', () => {
+		renderControl( { meta: {} } );
+
 		expect(
 			screen.getByRole( 'link', { name: 'example.com/post' } )
 		).toBeInTheDocument();
-		expect( requestUrlTitle ).not.toHaveBeenCalled();
-		unmount();
-
-		renderControl( { meta: {} } );
-		expect( requestUrlTitle ).toHaveBeenCalledWith( 1, 'field-7', URL );
+		expect( loadUrlTitle ).not.toHaveBeenCalled();
 	} );
 
 	it( 'edits the full address and saves it once, on Enter', () => {
@@ -117,7 +108,7 @@ describe( 'UrlPropertyControl', () => {
 		[ true, 0 ],
 		[ false, 1 ],
 	] )( 'refreshes the title (loaded: %s)', async ( loaded, notices ) => {
-		refreshUrlTitle.mockResolvedValue( loaded );
+		loadUrlTitle.mockResolvedValue( loaded );
 		const { onChange } = renderControl();
 		edit();
 		await act( async () => {
@@ -126,7 +117,7 @@ describe( 'UrlPropertyControl', () => {
 			);
 		} );
 
-		expect( refreshUrlTitle ).toHaveBeenCalledWith( 1, 'field-7' );
+		expect( loadUrlTitle ).toHaveBeenCalledWith( 1, 'field-7' );
 		expect( onChange ).not.toHaveBeenCalled();
 		expect( mockCreateErrorNotice ).toHaveBeenCalledTimes( notices );
 	} );

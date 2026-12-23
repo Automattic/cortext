@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from '@wordpress/element';
+import { useSyncExternalStore } from '@wordpress/element';
 import { Icon, link as linkIcon } from '@wordpress/icons';
 
 import RemoteIcon from '../RemoteIcon';
@@ -7,11 +7,7 @@ import {
 	urlLabelParts,
 	urlTitleFromMeta,
 } from '../../utils/urlLabel';
-import {
-	readUrlTitle,
-	requestUrlTitle,
-	subscribeToUrlTitles,
-} from '../../utils/urlTitles';
+import { readUrlTitle, subscribeToUrlTitles } from '../../utils/urlTitles';
 
 /**
  * A URL property's link: the title of its page or, without one, its short
@@ -56,36 +52,21 @@ export function UrlLink( { url, title, fallbackIcon } ) {
 }
 
 /**
- * The link in the app, which asks for its title when the row has none.
+ * The link in the app, which picks up a title read in this session.
  *
  * @param {Object}  props
  * @param {number}  props.rowId   Row.
  * @param {string}  props.fieldId Field, as `field-<id>`.
  * @param {string}  props.value   The property's value, a link.
  * @param {?Object} props.meta    Row values, by key.
- * @param {boolean} props.canLoad Whether the address is saved and the person
- *                                may edit the row.
  */
-export default function LoadedUrlLink( {
-	rowId,
-	fieldId,
-	value,
-	meta,
-	canLoad,
-} ) {
+export default function RowUrlLink( { rowId, fieldId, value, meta } ) {
 	const url = linkAddress( value );
 	// A title read in this session is newer than the row's.
 	const title =
 		useSyncExternalStore( subscribeToUrlTitles, () =>
 			readUrlTitle( rowId, fieldId, url )
 		) ?? urlTitleFromMeta( meta, fieldId, value );
-	const isMissing = canLoad && ! title;
-
-	useEffect( () => {
-		if ( isMissing ) {
-			requestUrlTitle( rowId, fieldId, url );
-		}
-	}, [ isMissing, rowId, fieldId, url ] );
 
 	return (
 		<UrlLink

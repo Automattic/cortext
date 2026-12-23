@@ -39,7 +39,7 @@ import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
 import PlaceEditor from './fields/PlaceEditor';
-import LoadedUrlLink, { UrlLink } from './fields/UrlLink';
+import RowUrlLink, { UrlLink } from './fields/UrlLink';
 import ValueDescription, {
 	useValueDescriptionId,
 } from './fields/ValueDescription';
@@ -52,7 +52,7 @@ import {
 } from '../utils/place';
 import { isComposingEvent } from '../utils/keyboard';
 import { linkAddress, showsUrlTitle } from '../utils/urlLabel';
-import { refreshUrlTitle } from '../utils/urlTitles';
+import { loadUrlTitle } from '../utils/urlTitles';
 import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
 import { focusAdjacentValue } from '../hooks/useTabBetweenValues';
 import { focusCellBelow } from '../hooks/useCellGrid';
@@ -849,7 +849,7 @@ function TextLikeEditor( {
 		if ( event.key === 'Enter' ) {
 			event.preventDefault();
 			// In a table, Enter saves and moves to the row below.
-			commit( { moveFocus: focusCellBelow, isEnter: true } );
+			commit( { moveFocus: focusCellBelow } );
 		} else if ( event.key === 'Escape' ) {
 			event.preventDefault();
 			onCancel();
@@ -1406,12 +1406,11 @@ export default function EditableCell( {
 		showsUrlTitle( fieldType, effectiveFormat ) &&
 		linkAddress( value ) !== '';
 	const display = showsTitle ? (
-		<LoadedUrlLink
+		<RowUrlLink
 			rowId={ rowId }
 			fieldId={ fieldId }
 			value={ value }
 			meta={ item?.meta }
-			canLoad={ Boolean( canEditCells && saveRowField && rowId ) }
 		/>
 	) : (
 		formatDisplay( value, fieldType, {
@@ -1556,6 +1555,12 @@ export default function EditableCell( {
 		setError( null );
 		try {
 			await saveRowField( rowId, fieldId, next );
+			if (
+				showsUrlTitle( fieldType, effectiveFormat ) &&
+				linkAddress( next )
+			) {
+				loadUrlTitle( rowId, fieldId );
+			}
 			setError( null );
 			/* translators: %s: property name, like "Status". */
 			speak( sprintf( __( '%s saved.', 'cortext' ), label ) );
@@ -1577,7 +1582,7 @@ export default function EditableCell( {
 	// `moveFocus` runs once the editor closes; see `moveFocusRef`.
 	const commit = async (
 		next,
-		{ keepOpen = false, moveFocus = null, isEnter = false } = {}
+		{ keepOpen = false, moveFocus = null } = {}
 	) => {
 		// Skip the round-trip when nothing changed.
 		const equal = Array.isArray( next )
@@ -1587,10 +1592,6 @@ export default function EditableCell( {
 			: next === value ||
 			  ( next === '' && ( value === null || value === undefined ) );
 		if ( equal ) {
-			// Saving a link again reads its title again.
-			if ( isEnter && showsTitle ) {
-				refreshUrlTitle( rowId, fieldId );
-			}
 			if ( ! keepOpen ) {
 				moveFocusRef.current = moveFocus;
 				closeEditor();

@@ -86,6 +86,11 @@ jest.mock( '@wordpress/notices', () => ( {
 	store: { name: 'core/notices' },
 } ) );
 
+jest.mock( '../../../src/utils/urlTitles', () => ( {
+	...jest.requireActual( '../../../src/utils/urlTitles' ),
+	loadUrlTitle: jest.fn(),
+} ) );
+
 jest.mock( '@wordpress/editor', () => ( {
 	store: 'editor-store',
 } ) );
@@ -210,6 +215,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { closestCenter, pointerWithin, useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { RowMutationContext } from '../../../src/components/EditableCell';
+import { loadUrlTitle } from '../../../src/utils/urlTitles';
 import { RevisionPropertiesProvider } from '../../../src/components/RevisionPropertiesContext';
 import RowProperties, {
 	HIDDEN_PROPERTIES_DROP_TARGET,
@@ -644,6 +650,43 @@ describe( 'RowProperties', () => {
 			{ id: 99, meta: { 'field-7': 'https://example.com' } },
 			{ throwOnError: true }
 		);
+	} );
+
+	it( 'reads the title of a link once its new address is saved', async () => {
+		let finishSave;
+		mockSaveEntityRecord.mockReturnValue(
+			new Promise( ( resolve ) => {
+				finishSave = resolve;
+			} )
+		);
+		render(
+			<RowProperties
+				fields={ [
+					{
+						id: 'field-8',
+						label: 'Website',
+						cortextFieldType: 'url',
+						cortextFormat: { full_address: false },
+						editable: true,
+					},
+				] }
+				row={ { id: 99 } }
+			/>
+		);
+		const input = screen.getByRole( 'textbox', { name: 'Website' } );
+		act( () => input.focus() );
+		fireEvent.change( input, {
+			target: { value: 'https://example.com' },
+		} );
+		await act( async () => fireEvent.blur( input ) );
+		await waitFor( () =>
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 )
+		);
+		expect( loadUrlTitle ).not.toHaveBeenCalled();
+
+		await act( async () => finishSave( { id: 99, meta: {} } ) );
+		expect( loadUrlTitle ).toHaveBeenCalledTimes( 1 );
+		expect( loadUrlTitle ).toHaveBeenCalledWith( 99, 'field-8' );
 	} );
 
 	it( 'reports a failed property save when an action flushes pending saves', async () => {
