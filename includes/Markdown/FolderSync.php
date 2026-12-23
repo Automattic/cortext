@@ -455,6 +455,11 @@ final class FolderSync {
 				return true;
 			}
 			$what = $this->check( $id, $path, $contents, $force );
+		if ( '' === $contents && '' === $state && ! $force ) {
+			// Other apps empty a file before they write it again, so this one
+			// is halfway through a save.
+			return true;
+		}
 			if ( 'apply' !== $what ) {
 				return 'again' !== $what;
 			}

@@ -96,6 +96,30 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$this->assertEqualsCanonicalizing( array( $rows['Home'][0], $rows['Work'][0] ), ( new Documents() )->membership_ids( $both ) );
 	}
 
+	public function test_a_file_caught_empty_halfway_through_a_save_empties_nothing(): void {
+		$books = $this->collection( 'Books' );
+		$year  = $this->field( $books, 'Year', 'number' );
+		$dune  = $this->row( $books, 'Dune', array( 'field-' . $year => 1965 ) );
+		$this->edit( $dune, 'Written here.' );
+		$this->start();
+
+		$file = $this->read( 'Books/Dune.md' );
+		$text = get_post( $dune )->post_content;
+		$this->put( 'Books/Dune.md', '' );
+		$this->put( 'New.md', '' );
+		$this->ingest( 'Books/Dune.md', 'New.md' );
+		$this->assertSame( $text, get_post( $dune )->post_content );
+		$this->assertEquals( 1965, get_post_meta( $dune, 'field-' . $year, true ) );
+		$this->assertSame( '', $this->read( 'Books/Dune.md' ), 'The other app is still writing it.' );
+		$this->assertFileExists( $this->root . '/New.md' );
+
+		$this->put( 'Books/Dune.md', $file . "\nTyped outside.\n" );
+		$this->ingest( 'Books/Dune.md' );
+		$this->assertStringContainsString( 'Written here.', get_post( $dune )->post_content );
+		$this->assertStringContainsString( 'Typed outside.', get_post( $dune )->post_content );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
 	public function test_text_a_file_saves_over_stays_in_a_version(): void {
 		$plan = $this->page( 'Plan', 'Base.' );
 		$this->start();
