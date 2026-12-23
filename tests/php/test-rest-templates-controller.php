@@ -286,6 +286,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$status_id     = $this->attach_field( $collection_id, 'Status', 'text' );
 		$owner_id      = $this->attach_field( $collection_id, 'Owner', 'text' );
 		$tags_id       = $this->attach_field( $collection_id, 'Tags', 'multiselect' );
+		$files_id      = $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people_id     = $this->attach_field( $collection_id, 'Reviewers', 'person' );
 		$template_id   = $this->create_template(
 			array(
 				'kind'          => Templates::KIND_ROW,
@@ -296,6 +298,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 					'field-' . $status_id => 'todo',
 					'field-' . $owner_id  => 'template owner',
 					'field-' . $tags_id   => array( 'frontend', 'urgent' ),
+					'field-' . $files_id  => array( 71, 72 ),
+					'field-' . $people_id => array( 81, 82 ),
 				),
 			)
 		);
@@ -321,6 +325,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 'filtered status', get_post_meta( $row_id, Relations::meta_key( $status_id ), true ) );
 		$this->assertSame( 'template owner', get_post_meta( $row_id, Relations::meta_key( $owner_id ), true ) );
 		$this->assertSame( array( 'frontend', 'urgent' ), get_post_meta( $row_id, Relations::meta_key( $tags_id ), false ) );
+		$this->assertEquals( array( 71, 72 ), get_post_meta( $row_id, Relations::meta_key( $files_id ), false ) );
+		$this->assertEquals( array( 81, 82 ), get_post_meta( $row_id, Relations::meta_key( $people_id ), false ) );
 
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );

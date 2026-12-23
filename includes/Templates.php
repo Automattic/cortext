@@ -657,7 +657,7 @@ final class Templates {
 	}
 
 	private function normalize_value_for_type( $value, string $type ) {
-		$is_list = in_array( $type, array( 'multiselect', 'relation' ), true );
+		$is_list = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
 		if ( is_array( $value ) && ! $is_list ) {
 			// A list saved before the property changed type. Rows converted
 			// the same way keep only the first entry, so this does too.
