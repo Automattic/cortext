@@ -83,6 +83,20 @@ Open Settings, then Import, and pick how to bring your Notion content in:
 
 "Check first" shows what the picked collections would leave out before anything is written. Once an import finishes, Imports lists what came in and what didn't, and why. Importing the same pages again updates what came in before instead of making copies.
 
+## People
+
+On a WordPress site, Settings, then People lists who can open the workspace and what each person can do:
+
+- **Admin.** Everything, plus Cortext's settings.
+- **Editor.** Writes and edits every document.
+- **Author.** Writes, and edits their own documents.
+
+Until you choose a role for someone, they get it from their role on the site. A role you choose here only counts in Cortext: what they can do on the rest of the site stays the same. Site administrators always get in, and nobody can change their own role.
+
+"Add people" finds people who already have an account on the site. Type an email to invite someone who doesn't: WordPress creates an account that can't write on the site and emails them a link to set their password. "No access" takes someone out right away. Their documents stay, with their name, and so do mentions of them; Admins and Editors can still open them. To let someone back in, add them again.
+
+People who can't upload files to the site can't add images or files in Cortext either.
+
 ## Experiments
 
 Settings, then Experiments, lists features that aren't ready for everyone yet. Site admins can turn them on for the whole site. An experiment can change or go away between releases.
