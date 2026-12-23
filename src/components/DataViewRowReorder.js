@@ -47,6 +47,7 @@ import {
 import { canEditRow } from '../documents/readOnly';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
+import useEdgeScroll from '../hooks/useEdgeScroll';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
 export const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
@@ -1060,6 +1061,19 @@ function rowCollisionDetection( args ) {
 	return closestCenter( args );
 }
 
+// What scrolls the rows, innermost first. dnd-kit doesn't count the page
+// itself when it's in the canvas iframe.
+function rowScrollers( el ) {
+	return el
+		? [
+				...new Set( [
+					...getScrollableAncestors( el ),
+					el.ownerDocument.scrollingElement,
+				] ),
+		  ].filter( Boolean )
+		: [];
+}
+
 function rectCenter( rect ) {
 	return {
 		x: rect.left + rect.width / 2,
@@ -1708,6 +1722,16 @@ export default function DataViewRowReorder( {
 	const pendingDropAnimationRef = useRef( null );
 	const scrollPositionsRef = useRef( [] );
 	const dropZoneRectsRef = useRef( new Map() );
+	const pointerRef = useRef( null );
+	const getScrollers = useCallback(
+		() => rowScrollers( renderedRowsRef.current[ 0 ]?.el ),
+		[]
+	);
+	useEdgeScroll( {
+		isDragging: activeRow !== null,
+		pointerRef,
+		getScrollers,
+	} );
 	const isDropLanding = useCallback(
 		() =>
 			pendingDropAnimationRef.current?.locksDrags === true ||
@@ -1723,18 +1747,17 @@ export default function DataViewRowReorder( {
 			),
 		[]
 	);
-	const collisionDetection = useCallback(
-		( args ) =>
-			levelsRef.current
-				? levelsRef.current.detectDrop( args, renderedRowsRef.current )
-				: rowCollisionDetection( {
-						...args,
-						// dnd-kit measures the drop zones once, when a drag
-						// starts, and they follow the page as it scrolls.
-						droppableRects: dropZoneRectsRef.current,
-				  } ),
-		[]
-	);
+	const collisionDetection = useCallback( ( args ) => {
+		pointerRef.current = args.pointerCoordinates;
+		return levelsRef.current
+			? levelsRef.current.detectDrop( args, renderedRowsRef.current )
+			: rowCollisionDetection( {
+					...args,
+					// dnd-kit measures the drop zones once, when a drag
+					// starts, and they follow the page as it scrolls.
+					droppableRects: dropZoneRectsRef.current,
+			  } );
+	}, [] );
 	const sensors = useSensors(
 		useSensor( LockablePointerSensor, {
 			activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
@@ -2075,20 +2098,13 @@ export default function DataViewRowReorder( {
 	// On a drop, dnd-kit scrolls the dragged row's old place back into view,
 	// up, down and sideways. The page has to stay where the row was dropped.
 	const holdScroll = useCallback( () => {
-		const el = renderedRowsRef.current[ 0 ]?.el;
-		// dnd-kit doesn't count the page itself when it's in the canvas iframe.
-		const scrollers = new Set( [
-			...getScrollableAncestors( el ?? null ),
-			el?.ownerDocument.scrollingElement,
-		] );
-		scrollPositionsRef.current = [ ...scrollers ]
-			.filter( Boolean )
-			.map( ( node ) => ( {
-				node,
-				left: node.scrollLeft,
-				top: node.scrollTop,
-			} ) );
-	}, [] );
+		pointerRef.current = null;
+		scrollPositionsRef.current = getScrollers().map( ( node ) => ( {
+			node,
+			left: node.scrollLeft,
+			top: node.scrollTop,
+		} ) );
+	}, [ getScrollers ] );
 
 	// A drop that leaves the order as it was (released over its own slot,
 	// outside the rows, or cancelled) takes the preview back to the row.
@@ -2513,6 +2529,7 @@ export default function DataViewRowReorder( {
 			onDragOver={ onDragOver }
 			onDragEnd={ onDragEnd }
 			onDragCancel={ onDragCancel }
+			// It can't scroll the canvas; see useEdgeScroll.
 			autoScroll={ false }
 		>
 			{ renderedRows.map( ( row ) => (
