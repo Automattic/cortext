@@ -26,9 +26,10 @@ defined( 'ABSPATH' ) || exit;
 final class FolderWork {
 
 	/**
-	 * Option holding the work: its `step` with where it is (`at`), paths in
-	 * the `queue` to be read, the `job` reading some of them, and the items
-	 * that `died`, with how many times.
+	 * Option holding the work: its `step` with where it is (`at`), the `ids`
+	 * of the documents still to be thrown away, paths in the `queue` to be
+	 * read, the `job` reading some of them, and the items that `died`, with
+	 * how many times.
 	 */
 	public const OPTION = 'cortext_markdown_folder_work';
 
@@ -47,6 +48,7 @@ final class FolderWork {
 	private const NOTHING = array(
 		'step'  => '',
 		'at'    => '',
+		'ids'   => null,
 		'queue' => array(),
 		'job'   => null,
 		'died'  => array(),
@@ -79,6 +81,7 @@ final class FolderWork {
 				array(
 					'step' => $step,
 					'at'   => '',
+					'ids'  => null,
 				)
 			)
 		);
@@ -205,8 +208,11 @@ final class FolderWork {
 
 			case 'empty':
 			case 'empty_all':
-				if ( $sync->throw_away( $more, 'empty_all' === $work['step'] ) ) {
+				if ( null === $work['ids'] ) {
+					$work['ids'] = $sync->to_throw_away();
+				} elseif ( $sync->throw_away( $work['ids'], $more, 'empty_all' === $work['step'] ) ) {
 					$work['step'] = 'scan';
+					$work['ids']  = null;
 				}
 				return true;
 

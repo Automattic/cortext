@@ -339,6 +339,24 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->assertSame( 0, FolderWork::left() );
 	}
 
+	public function test_emptying_does_not_look_at_every_document_each_time(): void {
+		for ( $i = 1; $i <= 30; $i++ ) {
+			$this->page( 'Page ' . $i, 'Text.' );
+		}
+		$this->start();
+		FolderWork::begin( 'empty' );
+		// The first request makes the list.
+		FolderWork::run( new FolderSync(), 0.0 );
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$left   = count( $this->documents() );
+		wp_cache_flush();
+		FolderWork::run( new FolderSync(), 0.0 );
+		$this->assertLessThan( $left, count( $this->documents() ) );
+		$this->assertGreaterThan( 20, count( $this->documents() ), 'It still goes a bit at a time.' );
+		$this->assertLessThan( 60, $wpdb->num_queries - $before );
+	}
+
 	/**
 	 * Sends a request until it's done. The document stays as it was until then.
 	 *

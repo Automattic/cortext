@@ -767,32 +767,50 @@ final class FolderSync {
 	}
 
 	/**
-	 * Throws away the documents the folder holds, a bit at a time, for
-	 * `rebuild()`. What's inside goes before what holds it, so WordPress
-	 * finds no children to move and a collection goes after its rows. Each
-	 * one goes in whole: a collection without its properties would be
-	 * written over its file.
+	 * The documents `throw_away()` goes through, from last to first: what's
+	 * inside goes before what holds it, so WordPress finds no children to
+	 * move and a collection goes after its rows.
 	 *
+	 * @return int[]
+	 */
+	public function to_throw_away(): array {
+		$files = array();
+		foreach ( array_chunk( $this->documents(), 500 ) as $ids ) {
+			_prime_post_caches( $ids, true, true );
+			foreach ( $ids as $id ) {
+				$files[] = array( $this->paths->stored( $id ), Document::is_collection( $id ) ? 'collection' : 'file', $id );
+			}
+			wp_cache_flush_runtime();
+		}
+		return array_column( self::creation_order( $files ), 2 );
+	}
+
+	/**
+	 * Throws away the documents the folder holds, a bit at a time, for
+	 * `rebuild()`. Each one goes in whole: a collection without its
+	 * properties would be written over its file.
+	 *
+	 * @param int[]           $ids   What `to_throw_away()` said, brought up to
+	 *                               date.
 	 * @param callable():bool $more  Whether there's time for more.
 	 * @param bool            $force Also the ones their files don't hold. The
 	 *                               others stay, with the collections they're in.
 	 * @return bool Whether they're all gone.
 	 */
-	public function throw_away( callable $more, bool $force ): bool {
+	public function throw_away( array &$ids, callable $more, bool $force ): bool {
 		return $this->as_owner(
 			fn(): bool => Folder::paused(
-				function () use ( $more, $force ): bool {
-					$files = array();
-					foreach ( array_filter( $this->documents(), array( Folder::class, 'can_read' ) ) as $id ) {
-						$files[] = array( $this->paths->stored( $id ), Document::is_collection( $id ) ? 'collection' : 'file', $id );
-					}
-					foreach ( array_reverse( self::creation_order( $files ) ) as list( , $kind, $id ) ) {
-						if ( ! $force && ( $this->is_behind( $id ) || ( 'collection' === $kind && $this->has_live_members( $id ) ) ) ) {
-							continue;
+				function () use ( &$ids, $more, $force ): bool {
+					while ( array() !== $ids ) {
+						$id = array_pop( $ids );
+						// Gone already when this was cut short before, or not the
+						// folder's to throw away.
+						$is_there = ! in_array( get_post_status( $id ), array( false, 'trash' ), true ) && Folder::can_read( $id );
+						if ( $is_there && ( $force || ! ( $this->is_behind( $id ) || ( Document::is_collection( $id ) && $this->has_live_members( $id ) ) ) ) ) {
+							Folder::whole( static fn() => self::throw_one_away( $id ) );
 						}
-						Folder::whole( static fn() => self::throw_one_away( $id ) );
 						if ( ! $more() ) {
-							return false;
+							return array() === $ids;
 						}
 					}
 					return true;
