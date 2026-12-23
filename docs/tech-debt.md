@@ -365,6 +365,16 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** A block-list boundary policy for root lists: a minimum insertion index, a minimum move target, empty-body detection that ignores locked chrome, selection that skips header blocks without an element, and mover/appender state from that same boundary. Then Cortext declares "body blocks start after the title/properties prefix" once and drops the toolbar DOM query, the mutation observer, the local button-state restoration, the selection hand-off, and the custom root appender.
 
+<a id="td-gutenberg-disabled-inert"></a>
+
+**Disabled blocks can't be read.**
+
+**What.** A synced document's title and body change in their source, so its blocks use the `disabled` editing mode. Gutenberg also makes those blocks `inert`, with no pointer events: what is folded can't open, links don't work, text can't be selected and screen readers skip all of it. Text fields in disabled blocks stay `contenteditable`, and only `inert` keeps people from typing in them. Cortext locks those fields, takes `inert` off after Gutenberg renders it and keeps focus and presses from reaching the block editor.
+
+**Where.** `src/sources/useReadableContent.js` and `.cortext-canvas__editor--synced` in `src/styles/_source-comments.scss`.
+
+**Solution.** An editing mode for content that can be read and not written, with blocks out of reach of the editor but not `inert`.
+
 <a id="td-row-detail-toolbar-isolation"></a>
 
 **Row detail toolbars rely on local editor-surface isolation.**

@@ -68,6 +68,7 @@ import {
 } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
 import SyncedNotice from '../sources/SyncedNotice';
+import useReadableContent from '../sources/useReadableContent';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { mirrorDesignTokens } from './AppearanceProvider';
 import {
@@ -2103,7 +2104,8 @@ function FrozenCollectionHeader( { ownerBlockName } ) {
 
 // A row a synced collection's source keeps up to date gets its title and body
 // from the source, but the properties added in Cortext stay editable, so the
-// whole canvas is disabled except for the properties block.
+// whole canvas is disabled except for the properties block. What's disabled
+// can still be read; see `useReadableContent`.
 function SyncedRowHeader() {
 	const propertiesClientId = useSelect(
 		( select ) =>
@@ -2220,6 +2222,7 @@ export default function EditorBody( {
 	const isSynced = useSelect( selectCurrentPostIsSynced, [] );
 	const isSyncedRowLive = isSynced && ! isReadOnly;
 	const isContentReadOnly = isReadOnly || isSynced;
+	const readableContentRef = useReadableContent( isSyncedRowLive );
 	const ownerKey = ownerBlockName ? `${ postType }:${ postId }` : null;
 	const ownerContentReady = ! ownerKey || readyOwnerKey === ownerKey;
 	const signalCollectionReady = useCallback(
@@ -2331,10 +2334,14 @@ export default function EditorBody( {
 							toolbarRootRef={ blockCanvasRef }
 						/>
 						<div
+							ref={ readableContentRef }
 							className={ [
 								'cortext-canvas__editor',
 								ownerBlockName
 									? 'cortext-canvas__editor--owner'
+									: '',
+								isSyncedRowLive
+									? 'cortext-canvas__editor--synced'
 									: '',
 							]
 								.filter( Boolean )

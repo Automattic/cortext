@@ -64,6 +64,18 @@ final class GitHubIssues implements Source {
 	/** Values of those that have an order GitHub doesn't know, in order. */
 	private const RANKED_LABELS = array( 'critical', 'urgent', 'highest', 'high', 'medium', 'normal', 'low', 'lowest' );
 
+	/** Comments by people a conversation shows before its middle folds. */
+	private const MAX_OPEN_COMMENTS = 10;
+
+	/** Comments by people that stay open at the start of a folded one. */
+	private const OPEN_AT_START = 3;
+
+	/** Comments by people that stay open at its end. */
+	private const OPEN_AT_END = 5;
+
+	/** How GitHub ends the name of an app that comments. */
+	private const BOT_SUFFIX = '[bot]';
+
 	/** Option colors for a row's state. */
 	private const STATE_COLORS = array(
 		'Open'   => 'green',
@@ -418,7 +430,10 @@ final class GitHubIssues implements Source {
 	 */
 	private static function comment( array $comment ): array {
 		return array(
-			'user'       => array( 'login' => (string) ( $comment['user']['login'] ?? '' ) ),
+			'user'       => array(
+				'login'      => (string) ( $comment['user']['login'] ?? '' ),
+				'avatar_url' => (string) ( $comment['user']['avatar_url'] ?? '' ),
+			),
 			'created_at' => (string) ( $comment['created_at'] ?? '' ),
 			'body_html'  => (string) ( $comment['body_html'] ?? '' ),
 		);
@@ -611,42 +626,200 @@ final class GitHubIssues implements Source {
 			'title'       => (string) ( $item['title'] ?? '' ),
 			'values'      => $values,
 			'edited_time' => (string) ( $item['updated_at'] ?? '' ),
-			'content'     => self::content( (string) ( $item['body_html'] ?? '' ), $comments ),
+			'content'     => self::content( (string) ( $item['body_html'] ?? '' ), $comments, (string) ( $item['html_url'] ?? '' ) ),
 			'url'         => (string) ( $item['html_url'] ?? '' ),
 			'parent'      => (string) ( $item['parent_issue_url'] ?? '' ),
 		);
 	}
 
 	/**
-	 * A row's content: the body, then each comment in a group headed by
-	 * who wrote it and when.
+	 * A row's content: the body, then its comments as cards. The cards are
+	 * core blocks with classes, so their text is part of the document like
+	 * any other, folded ones included.
 	 *
 	 * @param string  $body_html Body as GitHub renders it.
 	 * @param array[] $comments  Comments, oldest first.
+	 * @param string  $url       The item's address on GitHub.
 	 */
-	public static function content( string $body_html, array $comments ): string {
-		$converter = new HtmlToBlocks();
-		$markup    = $converter->convert( self::lasting_files( $body_html ) );
+	public static function content( string $body_html, array $comments, string $url = '' ): string {
+		$markup = ( new HtmlToBlocks() )->convert( self::lasting_files( $body_html ) );
 		if ( array() === $comments ) {
 			return $markup;
 		}
 
-		$blocks = array( Markup::block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' ) );
-		foreach ( $comments as $comment ) {
-			$when   = strtotime( (string) ( $comment['created_at'] ?? '' ) );
-			$header = sprintf(
-				/* translators: 1: GitHub login, 2: when the comment was written. */
-				__( '%1$s on %2$s', 'cortext' ),
-				'<strong>' . esc_html( (string) ( $comment['user']['login'] ?? '' ) ) . '</strong>',
-				esc_html( false === $when ? '' : wp_date( (string) get_option( 'date_format' ), $when ) )
+		$title = Markup::block(
+			'core/group',
+			array( 'className' => 'cortext-comments__header' ),
+			'<div class="wp-block-group cortext-comments__header">',
+			'</div>',
+			array(
+				Markup::block(
+					'core/heading',
+					array( 'className' => 'cortext-comments__title' ),
+					'<h2 class="wp-block-heading cortext-comments__title">' . esc_html(
+						/* translators: %d: number of comments. */
+						sprintf( _n( '%d comment', '%d comments', count( $comments ), 'cortext' ), count( $comments ) )
+					) . '</h2>'
+				),
+				self::paragraph( 'cortext-comments__origin', esc_html__( 'From GitHub, read only', 'cortext' ) ),
+			)
+		);
+		$blocks = array_merge( array( $title ), self::fold_middle( $comments ) );
+		if ( '' !== $url ) {
+			$blocks[] = self::paragraph(
+				'cortext-comments__reply',
+				'<a href="' . esc_url( $url . '#issuecomment-new' ) . '" target="_blank" rel="noreferrer noopener">' . esc_html__( 'Reply on GitHub', 'cortext' ) . '</a>'
 			);
-			$inner    = array_merge(
-				array( Markup::block( 'core/paragraph', array(), '<p>' . $header . '</p>' ) ),
-				array_values( array_filter( parse_blocks( $converter->convert( self::lasting_files( (string) ( $comment['body_html'] ?? '' ) ) ) ), static fn( $block ) => null !== $block['blockName'] ) )
-			);
-			$blocks[] = Markup::block( 'core/group', array( 'layout' => array( 'type' => 'constrained' ) ), '<div class="wp-block-group">', '</div>', $inner );
 		}
-		return $markup . ( '' === $markup ? '' : "\n\n" ) . serialize_blocks( $blocks );
+
+		return $markup . ( '' === $markup ? '' : "\n\n" ) . serialize_block(
+			Markup::block(
+				'core/group',
+				array(
+					'tagName'   => 'section',
+					'className' => 'cortext-comments',
+				),
+				'<section class="wp-block-group cortext-comments">',
+				'</section>',
+				$blocks
+			)
+		);
+	}
+
+	/**
+	 * Cards for a conversation. One where people wrote more than
+	 * `MAX_OPEN_COMMENTS` shows how it starts and ends, and folds the rest.
+	 *
+	 * @param array[] $comments Comments, oldest first.
+	 * @return array[] Parsed blocks.
+	 */
+	private static function fold_middle( array $comments ): array {
+		$people = array_keys( array_filter( $comments, static fn( array $comment ): bool => ! self::is_bot( $comment ) ) );
+		if ( count( $people ) <= self::MAX_OPEN_COMMENTS ) {
+			return self::cards( $comments );
+		}
+
+		$start  = $people[ self::OPEN_AT_START - 1 ] + 1;
+		$end    = $people[ count( $people ) - self::OPEN_AT_END ];
+		$middle = array_slice( $comments, $start, $end - $start );
+		return array_merge(
+			self::cards( array_slice( $comments, 0, $start ) ),
+			array(
+				self::fold(
+					/* translators: %d: number of comments. */
+					sprintf( _n( 'Show %d more comment', 'Show %d more comments', count( $middle ), 'cortext' ), count( $middle ) ),
+					self::cards( $middle )
+				),
+			),
+			self::cards( array_slice( $comments, $end ) )
+		);
+	}
+
+	/**
+	 * A card per comment. Comments a bot left one after another fold
+	 * together.
+	 *
+	 * @param array[] $comments Comments, oldest first.
+	 * @return array[] Parsed blocks.
+	 */
+	private static function cards( array $comments ): array {
+		$blocks = array();
+		$count  = count( $comments );
+		for ( $index = 0; $index < $count; $index++ ) {
+			$comment = $comments[ $index ];
+			if ( ! self::is_bot( $comment ) ) {
+				$blocks[] = self::card( $comment );
+				continue;
+			}
+			$login = $comment['user']['login'];
+			$cards = array( self::card( $comment ) );
+			while ( ( $comments[ $index + 1 ]['user']['login'] ?? null ) === $login ) {
+				$cards[] = self::card( $comments[ ++$index ] );
+			}
+			$blocks[] = self::fold(
+				sprintf(
+					/* translators: 1: number of comments, 2: name of the bot that wrote them. */
+					_n( '%1$d comment from %2$s', '%1$d comments from %2$s', count( $cards ), 'cortext' ),
+					count( $cards ),
+					substr( $login, 0, -strlen( self::BOT_SUFFIX ) )
+				),
+				$cards
+			);
+		}
+		return $blocks;
+	}
+
+	/**
+	 * A comment's card: who wrote it and when, then what it says. The
+	 * writer's initials sit under their picture and show when it doesn't
+	 * load. Both are attributes, so they stay out of the text.
+	 *
+	 * @param array $comment Comment.
+	 */
+	private static function card( array $comment ): array {
+		$login  = (string) ( $comment['user']['login'] ?? '' );
+		$avatar = strtok( (string) ( $comment['user']['avatar_url'] ?? '' ), '?' );
+		$date   = (string) ( $comment['created_at'] ?? '' );
+		$when   = strtotime( $date );
+		$header = sprintf(
+			'<span class="cortext-comment__avatar" data-initials="%1$s"%2$s></span> <strong>%3$s</strong>%4$s',
+			esc_attr( strtoupper( substr( $login, 0, 2 ) ) ),
+			// Without the version GitHub adds, so a new picture shows
+			// without writing the document again.
+			false === $avatar ? '' : ' style="background-image:url(' . esc_url( $avatar . '?s=48' ) . ')"',
+			esc_html( $login ),
+			false === $when ? '' : ' <time datetime="' . esc_attr( $date ) . '">' . esc_html( wp_date( (string) get_option( 'date_format' ), $when ) ) . '</time>'
+		);
+		$body = parse_blocks( ( new HtmlToBlocks() )->convert( self::lasting_files( (string) ( $comment['body_html'] ?? '' ) ) ) );
+
+		return Markup::block(
+			'core/group',
+			array(
+				'tagName'   => 'article',
+				'className' => 'cortext-comment',
+			),
+			'<article class="wp-block-group cortext-comment">',
+			'</article>',
+			array_merge(
+				array( self::paragraph( 'cortext-comment__header', $header ) ),
+				array_values( array_filter( $body, static fn( $block ) => null !== $block['blockName'] ) )
+			)
+		);
+	}
+
+	/**
+	 * Cards folded behind a line that opens them.
+	 *
+	 * @param string  $label What's inside.
+	 * @param array[] $cards Parsed blocks.
+	 */
+	private static function fold( string $label, array $cards ): array {
+		return Markup::block(
+			'core/details',
+			array( 'className' => 'cortext-comments__fold' ),
+			'<details class="wp-block-details cortext-comments__fold"><summary>' . esc_html( $label ) . '</summary>',
+			'</details>',
+			$cards
+		);
+	}
+
+	/**
+	 * A paragraph with a class.
+	 *
+	 * @param string $class_name Class.
+	 * @param string $html       What it says, escaped.
+	 */
+	private static function paragraph( string $class_name, string $html ): array {
+		return Markup::block( 'core/paragraph', array( 'className' => $class_name ), '<p class="' . $class_name . '">' . $html . '</p>' );
+	}
+
+	/**
+	 * Whether an app wrote a comment. GitHub ends their names in `[bot]`.
+	 *
+	 * @param array $comment Comment.
+	 */
+	private static function is_bot( array $comment ): bool {
+		return str_ends_with( (string) ( $comment['user']['login'] ?? '' ), self::BOT_SUFFIX );
 	}
 
 	/**

@@ -418,6 +418,56 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		$this->assertSame( $content, serialize_blocks( parse_blocks( $content ) ), 'The content is valid block markup.' );
 	}
 
+	public function test_comments_become_cards_with_their_writer_and_a_link_to_reply(): void {
+		$markup = GitHubIssues::content( '<p>Body.</p>', array( $this->comment( 'grace', 'https://avatars.githubusercontent.com/u/7?v=4' ), $this->comment( 'ada' ) ), 'https://github.com/o/r/issues/1' );
+
+		$this->assertSame( 2, substr_count( $markup, '<article class="wp-block-group cortext-comment">' ) );
+		$this->assertStringContainsString( '2 comments</h2>', $markup );
+		$this->assertStringContainsString( 'data-initials="GR" style="background-image:url(https://avatars.githubusercontent.com/u/7?s=48)"></span> <strong>grace</strong> <time datetime="2026-12-02T10:00:00Z">', $markup );
+		$this->assertStringContainsString( 'data-initials="AD"></span>', $markup, 'Without a picture, the initials show.' );
+		$this->assertStringContainsString( 'href="https://github.com/o/r/issues/1#issuecomment-new"', $markup );
+		$this->assertStringNotContainsString( '<details', $markup );
+		$this->assertSame( $markup, serialize_blocks( parse_blocks( $markup ) ), 'The content is valid block markup.' );
+	}
+
+	public function test_a_long_conversation_folds_its_middle(): void {
+		$people = array_map( fn( int $number ): array => $this->comment( "person{$number}" ), range( 1, 11 ) );
+		$folded = static fn( array $comments ): array => array_values( array_filter( parse_blocks( GitHubIssues::content( '', $comments ) )[0]['innerBlocks'], static fn( array $block ): bool => 'core/details' === $block['blockName'] ) );
+
+		$this->assertSame( array(), $folded( array_slice( $people, 1 ) ), 'Ten stay open.' );
+		$folds = $folded( $people );
+		$this->assertCount( 1, $folds );
+		$this->assertCount( 3, $folds[0]['innerBlocks'] );
+		$this->assertStringContainsString( 'Show 3 more comments', $folds[0]['innerHTML'] );
+		$this->assertStringContainsString( 'person4', serialize_block( $folds[0]['innerBlocks'][0] ), 'The first three stay open.' );
+	}
+
+	public function test_comments_a_bot_leaves_in_a_row_fold_together(): void {
+		$bot    = $this->comment( 'github-actions[bot]' );
+		$markup = GitHubIssues::content( '', array( $bot, $bot, $this->comment( 'grace' ), $bot ) );
+
+		$this->assertStringContainsString( '4 comments</h2>', $markup );
+		$this->assertStringContainsString( '<summary>2 comments from github-actions</summary>', $markup );
+		$this->assertStringContainsString( '<summary>1 comment from github-actions</summary>', $markup );
+	}
+
+	/**
+	 * A comment as GitHub sends it.
+	 *
+	 * @param string $login  Who wrote it.
+	 * @param string $avatar Address of their picture.
+	 */
+	private function comment( string $login, string $avatar = '' ): array {
+		return array(
+			'user'       => array(
+				'login'      => $login,
+				'avatar_url' => $avatar,
+			),
+			'created_at' => '2026-12-02T10:00:00Z',
+			'body_html'  => '<p>Seen it too.</p>',
+		);
+	}
+
 	public function test_attached_files_keep_an_address_that_lasts(): void {
 		$signed = static fn( string $jwt ): string => '<p><a href="https://private-user-images.githubusercontent.com/7/42-460d6082-3721-4e69-bfc7-29ef9d681eb3.png?jwt=' . $jwt . '"><img src="https://private-user-images.githubusercontent.com/7/42-460d6082-3721-4e69-bfc7-29ef9d681eb3.png?jwt=' . $jwt . '" alt="Bug"></a></p>';
 		$markup = GitHubIssues::content( $signed( 'a.b-c' ), array( array( 'body_html' => $signed( 'd.e_f' ) ) ) );

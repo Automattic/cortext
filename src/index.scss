@@ -47,4 +47,5 @@
 @use "./blocks/callout/style" as callout;
 @use "./blocks/callout/edit" as callout-edit;
 @use "./blocks/bookmark/style" as bookmark;
+@use "./styles/source-comments";
 @use "./blocks/bookmark/edit" as bookmark-edit;

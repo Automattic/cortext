@@ -14,6 +14,7 @@
 @use "./blocks/to-do-list/style" as to-do-list;
 @use "./blocks/callout/style" as callout;
 @use "./blocks/bookmark/style" as bookmark;
+@use "./styles/source-comments";
 @use "./blocks/document-icon/style" as document-icon;
 @use "./components/mention/person-mention";
 @use "./components/mention/link-mention";
