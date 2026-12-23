@@ -159,47 +159,34 @@ export function FavoritesProvider( { children } ) {
 		[ applyFavorites ]
 	);
 
-	const refreshAfterLifecycleChange = useCallback(
-		( detail ) => {
+	const refreshAfterLifecycleChange = useCallback( () => {
+		setError( null );
+		const refresh = async () => {
 			if (
-				detail?.action !== 'trash' &&
-				detail?.action !== 'unarchive'
+				! hasResolvedInitialLoadRef.current &&
+				initialLoadPromiseRef.current
 			) {
-				return;
+				await initialLoadPromiseRef.current.catch( () => null );
 			}
+			try {
+				const response = await apiFetch( {
+					path: '/cortext/v1/favorites',
+				} );
+				const loaded = normalizeFavorites( response?.favorites );
+				serverFavoritesRef.current = loaded;
+				applyFavorites( loaded );
+				initialLoadErrorRef.current = null;
+				hasResolvedInitialLoadRef.current = true;
+				return loaded;
+			} catch ( nextError ) {
+				setError( nextError );
+				return null;
+			}
+		};
 
-			setError( null );
-			const refresh = async () => {
-				if (
-					! hasResolvedInitialLoadRef.current &&
-					initialLoadPromiseRef.current
-				) {
-					await initialLoadPromiseRef.current.catch( () => null );
-				}
-				try {
-					const response = await apiFetch( {
-						path: '/cortext/v1/favorites',
-					} );
-					const loaded = normalizeFavorites( response?.favorites );
-					serverFavoritesRef.current = loaded;
-					applyFavorites( loaded );
-					initialLoadErrorRef.current = null;
-					hasResolvedInitialLoadRef.current = true;
-					return loaded;
-				} catch ( nextError ) {
-					setError( nextError );
-					return null;
-				}
-			};
-
-			const queuedRefresh = writeChainRef.current.then(
-				refresh,
-				refresh
-			);
-			writeChainRef.current = queuedRefresh.catch( () => null );
-		},
-		[ applyFavorites ]
-	);
+		const queuedRefresh = writeChainRef.current.then( refresh, refresh );
+		writeChainRef.current = queuedRefresh.catch( () => null );
+	}, [ applyFavorites ] );
 	useDocumentArchiveInvalidation( refreshAfterLifecycleChange );
 
 	// Adds or removes one document right away, and saves it through its
