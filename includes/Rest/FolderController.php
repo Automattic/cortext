@@ -342,7 +342,7 @@ final class FolderController {
 		$sync = new FolderSync();
 		// The app hears about the files Cortext writes too: those are as
 		// Cortext left them.
-		FolderWork::read( $sync->changed_among( array_values( array_unique( array_map( 'strval', (array) $request['paths'] ) ) ) ) );
+		FolderWork::read( $sync->changed_among( $sync->with_folders( array_map( 'strval', (array) $request['paths'] ) ) ) );
 		FolderWork::run( $sync, Folder::SLICE );
 		return $this->done( $sync );
 	}

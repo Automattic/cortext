@@ -1,4 +1,5 @@
 const fs = require( 'fs' );
+const path = require( 'path' );
 
 const DEBOUNCE_MS = 300;
 
@@ -21,18 +22,32 @@ const ID_FILE = '.cortext';
 // What the server says about files that didn't change anything in the page.
 const QUIET = [ 'unchanged', 'written', 'hidden', 'missing' ];
 
-// The server reads `.md` files only. Hidden parts cover its own `.trash`
-// folder, the temp files it writes before a rename, and folders like `.git`.
-function isWatchedPath( relativePath ) {
-	if ( typeof relativePath !== 'string' || relativePath === '' ) {
+// Hidden parts cover the server's own `.trash` folder, the temp files it
+// writes before a rename, and folders like `.git` or `.obsidian`.
+function isVisiblePath( relativePath ) {
+	if ( typeof relativePath !== 'string' ) {
 		return false;
 	}
 	const parts = relativePath.split( /[\\/]+/ ).filter( Boolean );
 	return (
-		parts.length > 0 &&
-		parts.every( ( part ) => ! part.startsWith( '.' ) ) &&
-		parts[ parts.length - 1 ].toLowerCase().endsWith( '.md' )
+		parts.length > 0 && parts.every( ( part ) => ! part.startsWith( '.' ) )
 	);
+}
+
+// The server reads `.md` files only.
+function isWatchedPath( relativePath ) {
+	return (
+		isVisiblePath( relativePath ) &&
+		relativePath.toLowerCase().endsWith( '.md' )
+	);
+}
+
+function isOtherFile( absolutePath ) {
+	try {
+		return ! fs.statSync( absolutePath ).isDirectory();
+	} catch {
+		return false;
+	}
 }
 
 function toFolderPath( relativePath ) {
@@ -82,6 +97,7 @@ function createMarkdownFolder( {
 	onProgress = () => {},
 	fetch = globalThis.fetch,
 	watch = fs.watch,
+	isFile = isOtherFile,
 	debounceMs = DEBOUNCE_MS,
 	now = Date.now,
 } ) {
@@ -239,10 +255,16 @@ function createMarkdownFolder( {
 		);
 	}
 
-	function onPath( relativePath ) {
+	function onPath( root, relativePath ) {
 		if ( relativePath === ID_FILE ) {
 			asked = true;
-		} else if ( isWatchedPath( relativePath ) ) {
+		} else if (
+			isWatchedPath( relativePath ) ||
+			// A folder moved, renamed or deleted: macOS names it, not the
+			// files in it. One that's gone can't be told from another file.
+			( isVisiblePath( relativePath ) &&
+				! isFile( path.join( root, relativePath ) ) )
+		) {
 			pending.add( toFolderPath( relativePath ) );
 		} else {
 			return;
@@ -273,7 +295,9 @@ function createMarkdownFolder( {
 	function start( root ) {
 		close();
 		try {
-			watcher = startWatcher( watch, root, onPath );
+			watcher = startWatcher( watch, root, ( changed ) =>
+				onPath( root, changed )
+			);
 			watcher.on?.( 'error', ( error ) => {
 				console.error( '[cortext-desktop] markdown folder:', error );
 				close();

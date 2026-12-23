@@ -629,6 +629,26 @@ final class FolderSync {
 	}
 
 	/**
+	 * Paths with the ones of folders changed for the files in them, and the
+	 * ones that were. When a folder is moved, renamed or deleted, macOS names
+	 * the folder and not what's in it.
+	 *
+	 * @param string[] $paths Paths in the folder, of files or folders.
+	 * @return string[]
+	 */
+	public function with_folders( array $paths ): array {
+		$all = array();
+		foreach ( $paths as $path ) {
+			if ( str_ends_with( strtolower( $path ), '.md' ) ) {
+				$all[] = $path;
+			} elseif ( '' !== $path && ! $this->is_hidden( $path ) ) {
+				array_push( $all, ...Folder::files( $path ), ...array_map( array( $this->paths, 'stored' ), $this->documents_under( $path ) ) );
+			}
+		}
+		return array_values( array_unique( $all ) );
+	}
+
+	/**
 	 * The files among some that aren't as Cortext last wrote or read them:
 	 * new, changed, gone, or half read when something was cut short.
 	 *

@@ -193,6 +193,28 @@ test( 'resuming catches up once, then reports debounced changes', async () => {
 	}
 } );
 
+test( 'a folder that moved is reported, other files are not', async () => {
+	const { folder, calls, watchers } = setup( undefined, {
+		debounceMs: 1,
+		isFile: ( changed ) => changed.endsWith( 'photo.png' ),
+	} );
+	await folder.resume( '/docs' );
+	for ( const changed of [
+		'Projects',
+		'Old\\Projects',
+		'photo.png',
+		'.obsidian',
+		'.obsidian/workspace.json',
+	] ) {
+		watchers[ 0 ].emitPath( changed );
+	}
+	await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
+	assert.deepEqual( calls.at( -1 ).body, {
+		paths: [ 'Projects', 'Old/Projects' ],
+	} );
+	folder.close();
+} );
+
 test( 'paths that arrive mid-request wait for the next request', async () => {
 	mock.timers.enable( { apis: [ 'setTimeout' ] } );
 	try {

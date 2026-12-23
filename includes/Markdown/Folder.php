@@ -941,17 +941,19 @@ final class Folder {
 	 * Every Markdown file in the folder, outside hidden folders, as paths
 	 * in the folder.
 	 *
+	 * @param string $dir Only the ones in this folder of it.
 	 * @return string[]
 	 */
-	public static function files(): array {
+	public static function files( string $dir = '' ): array {
 		$root = self::root();
-		if ( ! self::is_there() ) {
+		$from = '' === $dir ? $root : self::absolute( $dir );
+		if ( ! self::is_there() || ! is_dir( $from ) ) {
 			return array();
 		}
 		$files    = array();
 		$iterator = new \RecursiveIteratorIterator(
 			new \RecursiveCallbackFilterIterator(
-				new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ),
+				new \RecursiveDirectoryIterator( $from, \FilesystemIterator::SKIP_DOTS ),
 				static function ( \SplFileInfo $file ): bool {
 					if ( ! str_starts_with( $file->getFilename(), '.' ) ) {
 						return true;

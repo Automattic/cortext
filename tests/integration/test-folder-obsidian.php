@@ -115,6 +115,36 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$this->assertCount( 2, $this->documents() );
 	}
 
+	/**
+	 * MacOS names the folder and not its files, along with files it named
+	 * before, which aren't there anymore.
+	 */
+	public function test_a_folder_moved_outside_takes_its_documents_along(): void {
+		$area   = $this->page( 'Area', 'An area.' );
+		$inside = $this->page( 'Inside', 'Inside text.', $area );
+		$deep   = $this->page( 'Deep', 'Deep text.', $inside );
+		$this->page( 'Dest', 'Another.' );
+		$this->start();
+
+		mkdir( $this->root . '/Dest' );
+		rename( $this->root . '/Area.md', $this->root . '/Dest/Area.md' );
+		rename( $this->root . '/Area', $this->root . '/Dest/Area' );
+		$this->changes( 'Area.md', 'Area/Inside.md', 'Area', 'Dest', 'Dest/Area', 'Dest/Area.md', '../..', '.trash' );
+		$this->assertCount( 4, $this->documents() );
+		$this->assertSame( $this->find( 'Dest' ), wp_get_post_parent_id( $area ) );
+		$this->assertSame( $area, wp_get_post_parent_id( $inside ) );
+		$this->edit( $deep, 'Edited in Cortext.' );
+		$this->assertStringContainsString( 'Edited in Cortext.', $this->read( 'Dest/Area/Inside/Deep.md' ) );
+		$this->assertFileDoesNotExist( $this->root . '/Area' );
+
+		// Deleted there, it goes to the trash here.
+		$this->remove( $this->root . '/Dest/Area' );
+		$this->changes( 'Dest/Area' );
+		$this->assertSame( 'trash', get_post_status( $inside ) );
+		$this->assertSame( 'trash', get_post_status( $deep ) );
+		$this->assertSame( 'private', get_post_status( $area ) );
+	}
+
 	public function test_a_file_moved_outside_keeps_its_links(): void {
 		$target = $this->page( 'Target', 'Here.' );
 		$plan   = $this->page( 'Plan', self::mention( $target, 'Target' ) );
@@ -185,6 +215,11 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 			'shortest'      => array( 'Big%20plan.md' ),
 			'from the root' => array( 'Area/Big%20plan.md' ),
 		);
+	}
+
+	private function changes( string ...$paths ): void {
+		$this->ask( 'POST', '/cortext/v1/folder/changes', array( 'paths' => $paths ) );
+		Folder::flush();
 	}
 
 	private function put( string $path, string $contents ): void {
