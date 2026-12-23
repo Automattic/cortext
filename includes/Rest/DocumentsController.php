@@ -99,6 +99,18 @@ final class DocumentsController {
 			)
 		);
 
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/lifecycle-counts',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_lifecycle_counts' ),
+					'permission_callback' => array( $this, 'can_read' ),
+				),
+			)
+		);
+
 		$id_arg = array(
 			'id' => array(
 				'type'     => 'integer',
@@ -351,6 +363,14 @@ final class DocumentsController {
 		);
 
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * How many items Trash and Archived hold, for the sidebar, which doesn't
+	 * need the documents until one of them opens.
+	 */
+	public function get_lifecycle_counts(): WP_REST_Response {
+		return new WP_REST_Response( $this->documents->lifecycle_counts(), 200 );
 	}
 
 	/**

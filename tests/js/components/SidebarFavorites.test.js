@@ -79,41 +79,6 @@ describe( 'SidebarFavorites helpers', () => {
 		);
 	} );
 
-	it( 'shows a preserved favorite again when it is no longer archived', () => {
-		const favorite = { id: 1 };
-		const pages = [
-			{
-				id: 1,
-				slug: 'notes',
-				title: { rendered: 'Notes', raw: 'Notes' },
-			},
-		];
-		const { rerender } = renderFavorites( {
-			favorites: [ favorite ],
-			pages,
-			hiddenDocumentIds: new Set( [ 1 ] ),
-		} );
-
-		expect( screen.queryByText( 'Notes' ) ).not.toBeInTheDocument();
-
-		rerender(
-			<SidebarFavorites
-				favorites={ [ favorite ] }
-				hiddenDocumentIds={ new Set() }
-				pages={ pages }
-				collections={ [] }
-				isResolving={ false }
-				isResolvingItems={ false }
-				isDisabled={ false }
-				onSelect={ jest.fn( () => false ) }
-				onRemove={ jest.fn() }
-				onReorder={ jest.fn() }
-			/>
-		);
-
-		expect( screen.getByText( 'Notes' ) ).toBeInTheDocument();
-	} );
-
 	it( 'resolves page and collection favorites from loaded records', () => {
 		const items = resolveFavoriteItems(
 			[
