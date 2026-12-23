@@ -192,4 +192,16 @@ describe( 'TimelineView', () => {
 			scale: 'quarter',
 		} );
 	} );
+
+	it( 'draws a date without an end as a milestone', () => {
+		renderTimeline();
+
+		const items = screen.getAllByRole( 'listitem' );
+		expect(
+			items[ 1 ].querySelector( '.cortext-timeline__bar' )
+		).toHaveClass( 'is-milestone' );
+		expect(
+			items[ 0 ].querySelector( '.cortext-timeline__bar' )
+		).not.toHaveClass( 'is-milestone' );
+	} );
 } );

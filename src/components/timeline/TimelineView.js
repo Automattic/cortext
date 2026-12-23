@@ -1,10 +1,13 @@
 import {
 	useCallback,
+	useEffect,
 	useLayoutEffect,
 	useMemo,
 	useRef,
+	useState,
 } from '@wordpress/element';
-import { Button, VisuallyHidden } from '@wordpress/components';
+import { Button, Icon, VisuallyHidden } from '@wordpress/components';
+import { chevronLeft, chevronRight } from '@wordpress/icons';
 import { getSettings } from '@wordpress/date';
 import { __, isRTL, sprintf } from '@wordpress/i18n';
 
@@ -58,17 +61,34 @@ export function rangeLabel( entry ) {
 }
 
 // Bars narrower than this show their title beside them.
-export const BAR_TITLE_MIN_WIDTH = 80;
+const BAR_TITLE_MIN_WIDTH = 80;
+
+// A date with no end is a milestone: a diamond on its day, with its title
+// beside it.
+export function isMilestone( entry ) {
+	return entry.hasEnd === false;
+}
+
+export function barShowsTitle( entry, width ) {
+	return ! isMilestone( entry ) && width >= BAR_TITLE_MIN_WIDTH;
+}
+
+export function barClassName( entry ) {
+	return (
+		'cortext-timeline__bar' +
+		( isMilestone( entry ) ? ' is-milestone' : '' )
+	);
+}
 
 // A row's bar, with its title inside or, when it doesn't fit, beside it.
 // Screen readers get the row and its dates from the list on the side.
 function TimelineBar( { entry, span, label } ) {
 	const { offset, width } = barGeometry( span, entry );
-	const fits = width >= BAR_TITLE_MIN_WIDTH;
+	const fits = barShowsTitle( entry, width );
 	return (
 		<>
 			<div
-				className="cortext-timeline__bar"
+				className={ barClassName( entry ) }
 				style={ { insetInlineStart: offset, width } }
 				aria-hidden="true"
 			>
@@ -110,7 +130,43 @@ const DEFAULT_COMPONENTS = {
 	NewRow: null,
 };
 
-function TimelineRow( { row, entry, span, cardProps, components } ) {
+// An arrow at the edge of the days on screen, toward a bar outside them,
+// that scrolls to it. The bar is reachable by keyboard already, so the
+// arrow is for pointers only.
+function OffscreenArrow( { side, title, onClick, visible } ) {
+	const towardStart = side === 'start';
+	return (
+		<button
+			type="button"
+			className={ `cortext-timeline__offscreen is-${ side }` }
+			style={ {
+				insetInlineStart: towardStart ? visible.from + 4 : undefined,
+				insetInlineEnd: towardStart
+					? undefined
+					: `calc(100% - ${ visible.to - 4 }px)`,
+			} }
+			tabIndex={ -1 }
+			aria-hidden="true"
+			title={ title }
+			onClick={ onClick }
+		>
+			<Icon
+				icon={ towardStart === ! isRTL() ? chevronLeft : chevronRight }
+				size={ 16 }
+			/>
+		</button>
+	);
+}
+
+function TimelineRow( {
+	row,
+	entry,
+	span,
+	cardProps,
+	components,
+	visible,
+	onScrollTo,
+} ) {
 	const { titleField, cardFields } = cardProps;
 	// Opening a row loads it for editing.
 	const onOpen = canEditRow( row ) ? cardProps.onOpen : undefined;
@@ -118,9 +174,23 @@ function TimelineRow( { row, entry, span, cardProps, components } ) {
 	const title = savedTitle || __( '(untitled)', 'cortext' );
 	const titleContent = <CardTitle item={ row } titleField={ titleField } />;
 	const { Bar, Track } = components;
+	let offscreen = null;
+	if ( entry && visible ) {
+		const { offset, width } = barGeometry( span, entry );
+		if ( offset + width < visible.from ) {
+			offscreen = 'start';
+		} else if ( offset > visible.to ) {
+			offscreen = 'end';
+		}
+	}
 
 	return (
-		<div className="cortext-timeline__row" role="listitem">
+		<div
+			className={
+				'cortext-timeline__row' + ( offscreen ? ' is-offscreen' : '' )
+			}
+			role="listitem"
+		>
 			<div className="cortext-timeline__cell">
 				{ onOpen ? (
 					<button
@@ -162,6 +232,14 @@ function TimelineRow( { row, entry, span, cardProps, components } ) {
 						label={ titleContent }
 						row={ row }
 						onOpen={ onOpen }
+					/>
+				) : null }
+				{ offscreen ? (
+					<OffscreenArrow
+						side={ offscreen }
+						title={ title }
+						visible={ visible }
+						onClick={ () => onScrollTo( entry ) }
 					/>
 				) : null }
 			</Track>
@@ -222,6 +300,10 @@ export default function TimelineView( {
 		() => timelineHeader( span, scale, weekStartsOn ),
 		[ span, scale, weekStartsOn ]
 	);
+	const weekends = useMemo(
+		() => ( scale === 'quarter' ? [] : timelineWeekends( span ) ),
+		[ span, scale ]
+	);
 	const groups = useMemo(
 		() => timelineGroups( rows, groupField, view?.groupBy?.direction ),
 		[ rows, groupField, view?.groupBy?.direction ]
@@ -248,6 +330,63 @@ export default function TimelineView( {
 		scroller.scrollLeft = isRTL() ? -left : left;
 		return true;
 	}, [ todayOffset ] );
+	// The days on screen, as offsets from the first day, for the arrows
+	// toward bars outside them.
+	const [ visible, setVisible ] = useState( null );
+	const measureVisible = useCallback( () => {
+		const scroller = scrollerRef.current;
+		if ( ! scroller ) {
+			return;
+		}
+		const from = Math.abs( scroller.scrollLeft );
+		const days =
+			scroller.clientWidth - ( cellRef.current?.offsetWidth ?? 0 );
+		setVisible( ( current ) =>
+			current?.from === from && current?.to === from + days
+				? current
+				: { from, to: from + days }
+		);
+	}, [] );
+	useEffect( () => {
+		const scroller = scrollerRef.current;
+		if ( ! scroller ) {
+			return;
+		}
+		let frame = null;
+		const onScroll = () => {
+			if ( frame === null ) {
+				frame = window.requestAnimationFrame( () => {
+					frame = null;
+					measureVisible();
+				} );
+			}
+		};
+		scroller.addEventListener( 'scroll', onScroll );
+		const observer = window.ResizeObserver
+			? new window.ResizeObserver( onScroll )
+			: null;
+		observer?.observe( scroller );
+		measureVisible();
+		return () => {
+			scroller.removeEventListener( 'scroll', onScroll );
+			observer?.disconnect();
+			if ( frame !== null ) {
+				window.cancelAnimationFrame( frame );
+			}
+		};
+	}, [ measureVisible, dateField ] );
+	// Scrolls a bar into view, a little in from the edge.
+	const scrollToEntry = useCallback(
+		( entry ) => {
+			const scroller = scrollerRef.current;
+			const left = Math.max( 0, barGeometry( span, entry ).offset - 48 );
+			scroller?.scrollTo( {
+				left: isRTL() ? -left : left,
+				behavior: 'smooth',
+			} );
+		},
+		[ span ]
+	);
 	// Today comes into view once the timeline is on screen, and again when
 	// the scale changes. When the span grows or shrinks at its start, as a
 	// bar moves past it, the days on screen stay where they are.
@@ -351,18 +490,16 @@ export default function TimelineView( {
 				</div>
 				<div className="cortext-timeline__body">
 					<div className="cortext-timeline__lines" aria-hidden="true">
-						{ scale === 'quarter'
-							? null
-							: timelineWeekends( span ).map( ( weekend ) => (
-									<span
-										key={ weekend.day }
-										className="cortext-timeline__weekend"
-										style={ {
-											insetInlineStart: weekend.offset,
-											width: weekend.width,
-										} }
-									/>
-							  ) ) }
+						{ weekends.map( ( weekend ) => (
+							<span
+								key={ weekend.day }
+								className="cortext-timeline__weekend"
+								style={ {
+									insetInlineStart: weekend.offset,
+									width: weekend.width,
+								} }
+							/>
+						) ) }
 						{ header.units.map( ( unit ) => (
 							<span
 								key={ unit.day }
@@ -407,6 +544,8 @@ export default function TimelineView( {
 										span={ span }
 										cardProps={ cardProps }
 										components={ components }
+										visible={ visible }
+										onScrollTo={ scrollToEntry }
 									/>
 								) ) }
 							</div>

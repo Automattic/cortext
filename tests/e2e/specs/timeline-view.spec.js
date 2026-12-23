@@ -343,4 +343,28 @@ test.describe( 'Timeline view', () => {
 			)
 			.toBe( `${ daysFromToday( 2 ) }/${ daysFromToday( 4 ) }` );
 	} );
+	test( 'shows a date without an end as a milestone and leads to bars out of view', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitTimeline( admin, page, requestUtils );
+		const launch = canvas
+			.getByRole( 'listitem' )
+			.filter( { hasText: 'Launch' } );
+		await expect( launch.locator( '.cortext-timeline__bar' ) ).toHaveClass(
+			/is-milestone/
+		);
+
+		const scroller = canvas.locator( '.cortext-timeline__scroller' );
+		await scroller.evaluate( ( el ) => {
+			el.scrollLeft = el.scrollWidth;
+		} );
+		const arrow = launch.locator( '.cortext-timeline__offscreen' );
+		await expect( arrow ).toBeVisible();
+		await arrow.click();
+		await expect(
+			launch.locator( '.cortext-timeline__bar' )
+		).toBeInViewport();
+	} );
 } );
