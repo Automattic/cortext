@@ -103,6 +103,61 @@ describe( 'createDropGhost', () => {
 		expect( createDropGhost( canvas(), [ 'missing' ] ) ).toBe( null );
 	} );
 
+	it.each( [
+		[ [ 'alignleft' ], 'alignleft' ],
+		[ [ 'alignwide', '' ], 'alignwide' ],
+		[ [ 'alignwide', 'alignfull' ], 'alignfull' ],
+		// Next to other blocks a float would take them all to its side.
+		[ [ 'alignleft', '' ], '' ],
+	] )(
+		'aligns the copy of blocks aligned %j as %j',
+		( aligned, expected ) => {
+			const doc = canvas();
+			const ids = [ 'moved', 'first' ].slice( 0, aligned.length );
+			ids.forEach( ( id, index ) => {
+				doc.getElementById( `block-${ id }` ).className =
+					aligned[ index ];
+			} );
+
+			createDropGhost( doc, ids ).place( {
+				rootClientId: '',
+				index: 1,
+				order: [ 'first', 'columns', 'group', 'moved' ],
+			} );
+
+			expect( ghostIn( doc ).className ).toBe(
+				`${ DROP_GHOST_CLASS } ${ expected }`.trim()
+			);
+		}
+	);
+
+	it( 'takes the widths and spacing of the parent it’s in', () => {
+		const doc = canvas();
+		doc.querySelector( '.is-root-container' ).classList.add(
+			'is-layout-constrained'
+		);
+		doc.querySelector( '#block-group > div' ).classList.add(
+			'is-layout-constrained',
+			'wp-container-group-1'
+		);
+		const ghost = createDropGhost( doc, [ 'moved' ] );
+		const content = () => ghostIn( doc ).firstChild.className;
+
+		ghost.place( { rootClientId: 'group', index: 0, order: [ 'inside' ] } );
+		expect( content() ).toBe(
+			`${ DROP_GHOST_CLASS }__content is-layout-constrained wp-container-group-1`
+		);
+
+		ghost.place( {
+			rootClientId: '',
+			index: 0,
+			order: [ 'first', 'columns', 'group', 'moved' ],
+		} );
+		expect( content() ).toBe(
+			`${ DROP_GHOST_CLASS }__content is-layout-constrained`
+		);
+	} );
+
 	it( 'shows the copy before the block it lands in front of, hidden from assistive technology', () => {
 		const doc = canvas();
 		const ghost = createDropGhost( doc, [ 'moved' ] );

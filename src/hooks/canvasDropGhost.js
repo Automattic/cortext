@@ -1,3 +1,5 @@
+// tech-debt.md#td-canvas-drop-copy: the editor only marks a drop with a line.
+//
 // A copy of the dragged blocks, shown in the canvas where they will land, while
 // the blocks themselves hide in their place. It's a picture only: nothing in
 // the editor's data changes until the drop, so undo, saving and other people
@@ -10,6 +12,7 @@ import {
 } from '../components/dropLanding';
 
 export const DROP_GHOST_CLASS = 'cortext-drop-ghost';
+const LAYOUT_CLASS = /^(is-layout-constrained$|wp-container-)/;
 // Media that would load again if copied: players, embeds and frames.
 const MEDIA = 'iframe, video, audio, object, embed';
 const STATE_CLASSES = [
@@ -45,6 +48,11 @@ html {
 }
 .${ DROP_GHOST_CLASS }.is-capped .${ DROP_GHOST_CLASS }__content {
 	mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent);
+}
+/* The copy itself takes the block's side of the text. */
+.${ DROP_GHOST_CLASS }__content > :is(.alignleft, .alignright) {
+	float: none !important;
+	margin-inline: 0 !important;
 }
 /* A selected image keeps its resize handles in the copy. */
 .${ DROP_GHOST_CLASS } .components-resizable-box__handle,
@@ -118,6 +126,18 @@ function copyBlock( doc, clientId ) {
 		delete copy.dataset.dragPile;
 	}
 	return copy;
+}
+
+// The alignment the copy needs for its blocks to be as wide as they are: the
+// widest one, or a lone block's own.
+function alignmentOf( blocks ) {
+	const alignments = [ 'alignfull', 'alignwide' ];
+	if ( blocks.length === 1 ) {
+		alignments.push( 'alignleft', 'alignright' );
+	}
+	return alignments.find( ( name ) =>
+		blocks.some( ( { classList } ) => classList.contains( name ) )
+	);
 }
 
 function isInRow( element ) {
@@ -211,6 +231,10 @@ export function createDropGhost( doc, clientIds ) {
 	const content = doc.createElement( 'div' );
 	content.className = `${ DROP_GHOST_CLASS }__content`;
 	content.append( ...copies.values() );
+	const alignment = alignmentOf( [ ...copies.values() ] );
+	if ( alignment ) {
+		ghost.classList.add( alignment );
+	}
 	ghost.appendChild( content );
 	// In a row the copy takes the share of the space its block had, so the
 	// others keep their width.
@@ -441,6 +465,14 @@ export function createDropGhost( doc, clientIds ) {
 					[ ...clientIds, replacedClientId ].filter( Boolean ),
 					layout
 				);
+				// The parent's own widths and spacing, for the blocks inside
+				// the copy.
+				content.className = [
+					`${ DROP_GHOST_CLASS }__content`,
+					...Array.from( layout.classList ).filter( ( name ) =>
+						LAYOUT_CLASS.test( name )
+					),
+				].join( ' ' );
 				layout.insertBefore( ghost, reference ?? null );
 				if ( isAboveView ) {
 					defaultView.scrollBy( {

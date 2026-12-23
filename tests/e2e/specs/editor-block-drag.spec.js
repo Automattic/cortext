@@ -257,12 +257,94 @@ test.describe( 'Dragging blocks in the canvas', () => {
 
 		await expect( dropCopy( page ) ).toHaveCount( 0 );
 		await expect( block( page, 'Drag one' ) ).toBeVisible();
+		// The editor handles the last dragover up to 200ms late, which used to
+		// bring the line back.
+		await page.waitForTimeout( 400 );
 		await expect(
 			page.locator(
 				'.block-editor-block-list__insertion-point-indicator'
 			)
 		).toHaveCount( 0 );
 		expect( await documentText( page ) ).toBe( BEFORE );
+	} );
+
+	test( 'shows the line, not the copy, beside a block, and makes a row there', async ( {
+		page,
+		pageUtils,
+	} ) => {
+		await grabHandle( page, 'Drag one' );
+		await dragOver( page, block( page, 'Stay first' ), 0.8 );
+		await expect( dropCopy( page ) ).toBeVisible();
+
+		const { x, y, height } = await block(
+			page,
+			'Stay first'
+		).boundingBox();
+		for ( let i = 0; i < 20; i++ ) {
+			await page.mouse.move( x + 2 + ( i % 2 ), y + height / 2 );
+			await page.waitForTimeout( 50 );
+		}
+		await expect( dropCopy( page ) ).toBeHidden();
+		await expect(
+			page.locator(
+				'.block-editor-block-list__insertion-point-indicator'
+			)
+		).toBeVisible();
+
+		await page.mouse.up();
+		await expect
+			.poll( () => documentText( page ) )
+			.toBe(
+				'[Drag one, Stay first], [[Left A, Left B]], Drag two, Stay last'
+			);
+		await expect( dropCopy( page ) ).toHaveCount( 0 );
+
+		await undo( page, pageUtils );
+		await expect.poll( () => documentText( page ) ).toBe( BEFORE );
+	} );
+
+	test( 'shows a wide block as wide as it is', async ( { page } ) => {
+		// With room for a wide block to stand out from the text.
+		await page.setViewportSize( { width: 1600, height: 900 } );
+		await page.evaluate( () => {
+			const { createBlock } = window.wp.blocks;
+			window.wp.data
+				.dispatch( 'core/block-editor' )
+				.insertBlock(
+					createBlock( 'core/group', { align: 'wide' }, [
+						createBlock( 'core/paragraph', { content: 'Wide' } ),
+					] ),
+					undefined,
+					'',
+					true
+				);
+		} );
+		const wide = canvas( page ).locator( '[data-type="core/group"]' );
+		const { width } = await wide.boundingBox();
+		expect( width ).toBeGreaterThan(
+			( await block( page, 'Stay last' ).boundingBox() ).width + 100
+		);
+		const handle = page.getByRole( 'button', {
+			name: 'Drag',
+			exact: true,
+		} );
+		const box = await handle.boundingBox();
+		await page.mouse.move( box.x + box.width / 2, box.y + box.height / 2 );
+		await page.mouse.down();
+		await page.waitForTimeout( 100 );
+		await dragOver( page, block( page, 'Stay first' ), 0.8 );
+
+		expect( ( await dropCopy( page ).boundingBox() ).width ).toBe( width );
+		expect(
+			(
+				await dropCopy( page )
+					.locator( '.wp-block-group' )
+					.boundingBox()
+			).width
+		).toBe( width );
+
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
 	} );
 
 	test( 'shows several blocks grabbed in the canvas together', async ( {

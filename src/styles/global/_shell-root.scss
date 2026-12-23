@@ -509,8 +509,9 @@ body.cortext-hide-block-settings-menu .block-editor-block-mover {
 	display: none;
 }
 
-// A copy of the dragged blocks marks where they land (`useBlockDropCopy`), so
-// the editor's own marks would be a second one.
+// tech-debt.md#td-canvas-drop-copy: a copy of the dragged blocks marks where
+// they land (`useBlockDropCopy`), so the editor's own marks would be a second
+// one.
 body[data-cortext-drop-copy] {
 
 	.block-editor-block-list__insertion-point,

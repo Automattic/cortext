@@ -153,7 +153,7 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 			const stopDrag = ( { type, target } ) => {
 				// The blocks already made room for the copy. The editor slides
 				// them again after a move, unless the user is typing.
-				if ( type === 'drop' && shownKey ) {
+				if ( type === 'drop' && shownKey !== null ) {
 					startTyping();
 					const slideRest = ghost.land();
 					defaultView.requestAnimationFrame( () => {
@@ -164,9 +164,9 @@ export default function useBlockDropCopy( canvasRef, getBodyStart ) {
 					rest();
 				}
 				unfollow();
-				// A drag from the toolbar or the block tree ends outside the
-				// iframe, so the canvas never hears that it was cancelled and
-				// would show its line again.
+				// tech-debt.md#td-canvas-drop-copy: a drag from the toolbar or
+				// the block tree ends outside the iframe, so the canvas never
+				// hears that it was cancelled and would show its line again.
 				if (
 					type === 'dragend' &&
 					target.ownerDocument !== canvasDocument

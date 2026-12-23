@@ -417,6 +417,16 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target. Then `useCanvasDropPreview.js` only has to scroll the canvas: delete `readTreeDropTarget()` and `placeTreeDrop()`. The copy (`src/hooks/useBlockDropCopy.js`) already follows the store and needs no change.
 
+<a id="td-canvas-drop-copy"></a>
+
+**The canvas only marks a drop with a line.**
+
+**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
+
+**Where.** `src/hooks/canvasDropGhost.js`, `src/hooks/useBlockDropCopy.js` and the `data-cortext-drop-copy` and `hide-during-dragging` rules in `src/styles/global/_shell-root.scss`.
+
+**Solution.** Have the block editor show the dragged blocks at its insertion point, then delete all of it. Newer versions of `@wordpress/compose` listen for `dragend` outside the canvas too, so that part can go once the minimum WordPress version has them.
+
 ### Other libraries
 
 <a id="td-dnd-kit-inert"></a>

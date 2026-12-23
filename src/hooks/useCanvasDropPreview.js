@@ -206,7 +206,10 @@ export default function useCanvasDropPreview() {
 					`.${ DROP_GHOST_CLASS }`
 				);
 				if ( copy ) {
-					return copy.getBoundingClientRect().top;
+					// While it slides, it measures on its way there.
+					return copy.getAnimations().length
+						? undefined
+						: copy.getBoundingClientRect().top;
 				}
 				if ( ! anchorClientId ) {
 					return -win.scrollY;
