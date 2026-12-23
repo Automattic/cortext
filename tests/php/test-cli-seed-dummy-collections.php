@@ -1284,6 +1284,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 				'calendar' => array(
 					'dateField' => 'Date',
 					'scale'     => 'week',
+					'weekends'  => false,
 					'cards'     => array( 'Type' ),
 				),
 			)
@@ -1296,6 +1297,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 					'calendar' => array(
 						'dateField' => $id( 'Date' ),
 						'scale'     => 'week',
+						'weekends'  => false,
 					),
 				),
 				'fieldsByType' => array( 'calendar' => array( $id( 'Type' ) ) ),

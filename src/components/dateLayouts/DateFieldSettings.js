@@ -1,10 +1,11 @@
 import {
 	DropdownMenu,
 	MenuGroup,
+	MenuItem,
 	MenuItemsChoice,
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { scheduled } from '@wordpress/icons';
+import { check, scheduled } from '@wordpress/icons';
 
 import { isDateField } from './dateRows';
 
@@ -14,12 +15,16 @@ const OWN_END = '';
 // Picks the date property a calendar or a timeline places rows by: a Date
 // or Date and time property, or when rows were created or last edited.
 // `label` names the menu's button. With `withEnd`, it also picks the
-// property a timeline's bars end on, or none for the start's own end.
+// property a timeline's bars end on, or none for the start's own end. With
+// `withWeekends`, it shows or hides Saturdays and Sundays; `weekends` is
+// whether they show.
 export default function DateFieldSettings( {
 	fields,
 	dateField,
 	endField = null,
 	withEnd = false,
+	withWeekends = false,
+	weekends = true,
 	label,
 	onChange,
 } ) {
@@ -79,6 +84,20 @@ export default function DateFieldSettings( {
 									onClose();
 								} }
 							/>
+						</MenuGroup>
+					) : null }
+					{ withWeekends ? (
+						<MenuGroup>
+							<MenuItem
+								role="menuitemcheckbox"
+								isSelected={ weekends }
+								icon={ weekends ? check : null }
+								onClick={ () =>
+									onChange( { weekends: ! weekends } )
+								}
+							>
+								{ __( 'Show weekends', 'cortext' ) }
+							</MenuItem>
 						</MenuGroup>
 					) : null }
 				</>

@@ -259,4 +259,12 @@ describe( 'CalendarView', () => {
 			screen.getByText( 'Thursday, December 3' )
 		).toBeInTheDocument();
 	} );
+
+	it( 'hides weekends when the view does', () => {
+		renderCalendar( { layout: { weekends: false } } );
+
+		expect( screen.queryByText( 'Sat' ) ).not.toBeInTheDocument();
+		expect( screen.getByText( 'Fri' ) ).toBeInTheDocument();
+		expect( week( 'Monday, December 7' ) ).toBeInTheDocument();
+	} );
 } );

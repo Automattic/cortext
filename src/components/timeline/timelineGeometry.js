@@ -11,6 +11,7 @@ import {
 	daysBetween,
 	firstOfMonth,
 	startOfWeek,
+	weekday,
 } from '../../utils/siteDay';
 
 export const TIMELINE_DAY_WIDTH = { week: 48, month: 16, quarter: 6 };
@@ -100,6 +101,31 @@ export function timelineHeader( span, scale, weekStartsOn = 0 ) {
 		units.push( piece( unit, addDays( unit, step - 1 ) ) );
 	}
 	return { months, units };
+}
+
+// The weekends on screen, each Saturday and Sunday as one span with its
+// offset and width, to shade behind the bars.
+export function timelineWeekends( span ) {
+	const weekends = [];
+	for ( let day = span.start; day <= span.end; day = addDays( day, 1 ) ) {
+		const isWeekend = [ 0, 6 ].includes( weekday( day ) );
+		const last = weekends[ weekends.length - 1 ];
+		if ( ! isWeekend ) {
+			continue;
+		}
+		if ( last && last.end === addDays( day, -1 ) ) {
+			last.end = day;
+			last.width += span.dayWidth;
+		} else {
+			weekends.push( {
+				day,
+				end: day,
+				offset: dayOffset( span, day ),
+				width: span.dayWidth,
+			} );
+		}
+	}
+	return weekends;
 }
 
 // Rows in the groups of the view's group by, each `{ key, value, label,
