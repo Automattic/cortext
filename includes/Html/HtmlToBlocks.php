@@ -111,6 +111,15 @@ final class HtmlToBlocks {
 	);
 
 	/**
+	 * Images can be made elsewhere, as those of a Markdown file are.
+	 *
+	 * @param \Closure|null $image        Block for an image element, given
+	 *                                    the link around it.
+	 * @param \Closure|null $inline_image Tag for an image element in text.
+	 */
+	public function __construct( private ?\Closure $image = null, private ?\Closure $inline_image = null ) {}
+
+	/**
 	 * Converts GitHub's rendered HTML to block markup. HTML the parser
 	 * can't handle comes back whole as one Custom HTML block.
 	 *
@@ -341,6 +350,9 @@ final class HtmlToBlocks {
 				'gap'    => HtmlTree::attribute( $node, 'data-md-gap' ),
 			)
 		);
+		if ( null !== $this->image ) {
+			return array( $this->styled( ( $this->image )( $node, $href ), $style ) );
+		}
 		if ( '' === esc_url( $href ) || in_array( $href, array( $src, HtmlTree::attribute( $node, 'data-canonical-src' ) ), true ) ) {
 			return array( $this->styled( Markup::block( 'core/image', array(), '<figure class="wp-block-image">' . $img . '</figure>' ), $style ) );
 		}
@@ -729,7 +741,7 @@ final class HtmlToBlocks {
 					return $this->escape( HtmlTree::attribute( $node, 'alt' ) );
 				}
 				$this->remember_image( $node );
-				return $this->img( $node, '>' );
+				return null === $this->inline_image || '' === $this->img( $node, '>' ) ? $this->img( $node, '>' ) : ( $this->inline_image )( $node );
 
 			case 'span':
 				$this->remember_image( $node );

@@ -63,13 +63,35 @@ final class MarkdownToBlocks {
 		$parts = array();
 		foreach ( $this->segments( $markdown ) as $segment ) {
 			$blocks = $segment['raw']
-				? Blocks::normalize( References::in( $segment['text'] ) )
-				: Blocks::normalize( Links::mentions( ( new HtmlToBlocks() )->convert( $this->html( $segment['text'] ) ) ) );
+				? Blocks::normalize( $this->fenced( $segment['text'] ) )
+				: Blocks::normalize( Links::mentions( $this->blocks( $this->html( $segment['text'] ) ) ) );
 			if ( '' !== $blocks ) {
 				$parts[] = $blocks;
 			}
 		}
 		return implode( "\n\n", $parts );
+	}
+
+	/**
+	 * Block markup for HTML from Markdown.
+	 *
+	 * @param string $html HTML.
+	 */
+	private function blocks( string $html ): string {
+		return ( new HtmlToBlocks(
+			fn( array $node, string $href ): array => ImageBlock::build( $node, $href, $this->links ),
+			fn( array $node ): string => ImageBlock::build_inline( $node, $this->links )
+		) )->convert( $html );
+	}
+
+	/**
+	 * The blocks in a fence, with IDs and addresses of this workspace.
+	 *
+	 * @param string $markup Serialized blocks.
+	 */
+	private function fenced( string $markup ): string {
+		$markup = References::in( $markup );
+		return null === $this->links ? $markup : $this->links->images_in( $markup );
 	}
 
 	/**
@@ -173,6 +195,6 @@ final class MarkdownToBlocks {
 		$html = (string) $this->converter->convert( $markdown );
 		// Markdown tables can't go without a header: an empty one is none.
 		$html = (string) preg_replace( '#<thead>\s*<tr>(?:\s*<th[^>]*></th>)+\s*</tr>\s*</thead>\s*(?=<tbody>)#', '', $html );
-		return Links::keep_relative( Images::settle( null === $this->links ? $html : $this->links->mark( $html ) ) );
+		return Links::keep_relative( Images::settle( null === $this->links ? $html : $this->links->mark( $html ), $this->links ) );
 	}
 }

@@ -80,11 +80,7 @@ final class Blocks {
 		// different orders, and end it in different ways.
 		$content = (string) preg_replace_callback(
 			'#<img\b((?:\s+[\w-]+="[^"]*")*)\s*/?>#',
-			static function ( array $found ): string {
-				preg_match_all( '#[\w-]+="[^"]*"#', $found[1], $attributes );
-				sort( $attributes[0] );
-				return '<img ' . implode( ' ', $attributes[0] ) . '>';
-			},
+			static fn( array $found ): string => ImageBlock::comparable_tag( $found[1] ),
 			$content
 		);
 		// HTML filtering writes `<hr />` where the editor writes `<hr/>`.
@@ -101,6 +97,9 @@ final class Blocks {
 	 */
 	private static function without_style( array $block ): array {
 		unset( $block['attrs'][ SourceStyle::ATTRIBUTE ] );
+		if ( 'core/image' === $block['blockName'] ) {
+			return ImageBlock::comparable( $block );
+		}
 		$block['innerBlocks'] = array_map( array( self::class, 'without_style' ), $block['innerBlocks'] );
 		return $block;
 	}

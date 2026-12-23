@@ -100,7 +100,7 @@ final class BlocksToMarkdown {
 	 * @param Links|null $links Links between the folder's files.
 	 */
 	public function __construct( private ?Links $links = null ) {
-		$this->reader = new MarkdownToBlocks( $links, fn( string $target ): int => $this->wiki_links[ $target ] ?? 0 );
+		$this->reader = new MarkdownToBlocks( $links?->here(), fn( string $target ): int => $this->wiki_links[ $target ] ?? 0 );
 	}
 
 	/**
@@ -150,7 +150,8 @@ final class BlocksToMarkdown {
 		$this->previous_list = null;
 
 		$this->stats['fenced'][ $name ] = ( $this->stats['fenced'][ $name ] ?? 0 ) + 1;
-		return $this->fence( References::out( serialize_block( $block ) ), MarkdownToBlocks::BLOCK_FENCE );
+		$markup                         = serialize_block( $block );
+		return $this->fence( References::out( null === $this->links ? $markup : $this->links->images_out( $markup ) ), MarkdownToBlocks::BLOCK_FENCE );
 	}
 
 	/**
@@ -226,12 +227,15 @@ final class BlocksToMarkdown {
 				return array() === $attrs ? $this->table( $html ) : null;
 
 			case 'core/image':
-				if ( ! in_array( $attrs, array( array(), array( 'linkDestination' => 'custom' ) ), true ) ) {
+				$image = ImageBlock::describe( $block );
+				if ( null === $image ) {
 					return null;
 				}
-				$root = HtmlTree::parse_fragment( $html );
-				$img  = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => in_array( $node['tag'], array( 'a', 'img' ), true ) );
-				return null === $img ? null : $this->inline_node( $img );
+				$markdown = $this->image( $image['image'] );
+				if ( '' !== $image['href'] ) {
+					$markdown = '[' . $markdown . '](' . self::destination( ImageBlock::ITSELF === $image['href'] ? $this->image_src( $image['image']['src'] ) : $image['href'] ) . ')';
+				}
+				return $markdown . ImageBlock::comment( $image['settings'] );
 		}
 
 		return null;
@@ -482,7 +486,8 @@ final class BlocksToMarkdown {
 				return null === $inner ? null : '[' . $inner . '](' . self::destination( HtmlTree::attribute( $node, 'href' ) ) . ')';
 
 			case 'img':
-				return $this->image( $node );
+				$image = ImageBlock::describe_inline( $node );
+				return null === $image ? null : $this->image( $image );
 		}
 
 		return null;
@@ -491,30 +496,42 @@ final class BlocksToMarkdown {
 	/**
 	 * An image, as it was typed in the file while it's still the same one.
 	 *
-	 * @param array $node Image element.
+	 * @param array<string,string> $image Image (see `ImageBlock::describe()`).
 	 */
-	private function image( array $node ): string {
-		$image = self::image_parts( $node );
+	private function image( array $image ): string {
+		$parts = self::image_parts( $image );
+		$src   = $this->image_src( $image['src'] );
 		foreach ( (array) ( $this->style['images'] ?? array() ) as $index => $packed ) {
 			$typed = Images::unpack( (string) $packed );
-			$root  = str_starts_with( $typed, '![[' ) ? null : HtmlTree::parse_fragment( $this->reader->convert( $typed ) );
-			$found = null === $root ? null : HtmlTree::find( $root, static fn( array $child ): bool => 'img' === $child['tag'] );
-			if ( null !== $found && self::image_parts( $found ) === $image ) {
+			$block = str_starts_with( $typed, '![[' ) ? null : Blocks::parse( $this->reader->convert( $typed ) )[0] ?? null;
+			$found = 'core/image' === ( $block['blockName'] ?? '' ) ? ImageBlock::describe( $block ) : null;
+			if ( null !== $found && self::image_parts( $found['image'] ) === $parts ) {
 				unset( $this->style['images'][ $index ] );
 				return $typed;
 			}
 		}
-		return Images::markdown( ...$image );
+		return Images::markdown( array( 'src' => $src ) + $image );
 	}
 
 	/**
-	 * What tells an image from another: address, alternative text and title.
+	 * What tells an image from another. The sizes of one have an address
+	 * each, and are the same image.
 	 *
-	 * @param array $node Image element.
-	 * @return string[]
+	 * @param array<string,string> $image Image.
+	 * @return array<string,string>
 	 */
-	private static function image_parts( array $node ): array {
-		return array( HtmlTree::attribute( $node, 'src' ), HtmlTree::attribute( $node, 'alt' ), HtmlTree::attribute( $node, 'title' ) );
+	private static function image_parts( array $image ): array {
+		$id = FolderImages::of_url( $image['src'] );
+		return $id > 0 ? array( 'src' => '#' . $id ) + $image : $image;
+	}
+
+	/**
+	 * An image's address as the file has it: from there to its file.
+	 *
+	 * @param string $src Address.
+	 */
+	private function image_src( string $src ): string {
+		return ( null === $this->links ? null : $this->links->image_href( FolderImages::of_url( $src ) ) ) ?? $src;
 	}
 
 	/**

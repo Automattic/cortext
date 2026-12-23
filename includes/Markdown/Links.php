@@ -68,6 +68,160 @@ final class Links {
 	}
 
 	/**
+	 * Images of the folder this file shows that the media library doesn't
+	 * have yet, found while reading it.
+	 *
+	 * @var string[]
+	 */
+	public array $wanted = array();
+
+	/**
+	 * Whether images are only looked for where this file is now, to tell
+	 * the addresses in it that still work.
+	 *
+	 * @var bool
+	 */
+	private bool $only_here = false;
+
+	/** These links, for images only where this file is now. */
+	public function here(): self {
+		$here            = clone $this;
+		$here->only_here = true;
+		return $here;
+	}
+
+	/**
+	 * The path of an image's file from this file, or null when it has none.
+	 * The file is there by the time this answers.
+	 *
+	 * @param int $image_id Attachment ID.
+	 */
+	public function image_path( int $image_id ): ?string {
+		$path = $image_id > 0 ? FolderImages::path( $image_id ) : null;
+		return null === $path ? null : self::relative( $this->from, $path );
+	}
+
+	/**
+	 * The same, as an address in Markdown.
+	 *
+	 * @param int $image_id Attachment ID.
+	 */
+	public function image_href( int $image_id ): ?string {
+		$path = $this->image_path( $image_id );
+		return null === $path ? null : implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) );
+	}
+
+	/**
+	 * The image an address in this file is of, or 0. One in the folder that
+	 * the media library doesn't have goes in `$wanted`.
+	 *
+	 * @param string $src Address, relative to this file or, as Obsidian can
+	 *                    also write it, to the folder.
+	 */
+	public function image( string $src ): int {
+		if ( preg_match( '#^https?://#i', $src ) ) {
+			return FolderImages::of_url( $src );
+		}
+		if ( ! self::is_relative( $src ) ) {
+			return 0;
+		}
+		// A front matter entry has the path as it is, `%` included.
+		$former = array_filter( array( $this->was, ...$this->paths->former( $this->paths->document( $this->from ) ) ) );
+		$dirs   = array_map( 'dirname', $this->only_here ? array( $this->from ) : array( $this->from, ...$former ) );
+		if ( ! $this->only_here || array() === $former ) {
+			// After a move there's no telling a path from the folder from one
+			// from where the file was.
+			$dirs[] = '.';
+		}
+		$paths = array();
+		foreach ( array_unique( array( rawurldecode( (string) strtok( $src, '#?' ) ), $src ) ) as $target ) {
+			foreach ( array_unique( $dirs ) as $dir ) {
+				$paths[] = (string) self::resolve( $dir, $target );
+			}
+		}
+		$paths = array_values( array_unique( array_filter( $paths ) ) );
+		foreach ( $paths as $path ) {
+			$id = FolderImages::at( $path );
+			if ( $id > 0 && ( ! $this->only_here || Folder::exists( $path ) ) ) {
+				return $id;
+			}
+			if ( FolderImages::is_image( $path ) ) {
+				$this->wanted[] = $path;
+				return 0;
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Serialized blocks with the addresses of images in uploads as paths
+	 * from this file, and without their IDs. As they are when that wouldn't
+	 * read back the same.
+	 *
+	 * @param string $markup Serialized blocks.
+	 */
+	public function images_out( string $markup ): string {
+		$ids = array();
+		$out = (string) preg_replace_callback(
+			'#https?://[^\s"\'()<>\\\\]+#',
+			function ( array $found ) use ( &$ids ): string {
+				$id   = FolderImages::of_url( $found[0] );
+				$size = $id > 0 ? FolderImages::size_of( $id, $found[0] ) : null;
+				$href = null === $size ? null : $this->image_href( $id );
+				if ( null === $href ) {
+					return $found[0];
+				}
+				$ids[ $id ] = $id;
+				return $href . ( 'full' !== $size && preg_match( '/-(\d+x\d+)\.\w+$/', $found[0], $file ) ? '#' . $file[1] : '' );
+			},
+			$markup
+		);
+		if ( array() === $ids ) {
+			return $markup;
+		}
+		$any = implode( '|', $ids );
+		$out = (string) preg_replace( array( '/("(?:id|mediaId)":)(?:' . $any . ')(?=[,}])/', '/(?<=[\s"])wp-image-(?:' . $any . ')(?=[\s"])/' ), array( '$1"file"', 'wp-image-file' ), $out );
+		return $this->images_in( $out ) === $markup ? $out : $markup;
+	}
+
+	/**
+	 * Serialized blocks with the images `images_out()` took out back in.
+	 *
+	 * @param string $markup Serialized blocks from this file.
+	 */
+	public function images_in( string $markup ): string {
+		$all   = array();
+		$parts = preg_split( '/(?=<!-- wp:)/', $markup );
+		$found = array();
+		foreach ( $parts as $index => $part ) {
+			$found[ $index ] = 0;
+			$parts[ $index ] = (string) preg_replace_callback(
+				'/(\b(?:src|href|poster)="|"(?:url|src|href|mediaUrl|mediaLink|poster)":"|\burl\()([^"()\s]+?)(?:#(\d+x\d+))?(?=["\)])/',
+				function ( array $address ) use ( $index, &$found, &$all ): string {
+					$id = preg_match( '#^https?:#', $address[2] ) ? 0 : $this->image( $address[2] );
+					if ( 0 === $id ) {
+						return $address[0];
+					}
+					$found[ $index ] = 0 === $found[ $index ] ? $id : $found[ $index ];
+					$all[ $id ]      = $id;
+					$url             = FolderImages::url( $id );
+					$sized           = (string) preg_replace( '/(?:-scaled)?(\.\w+)$/', '-' . ( $address[3] ?? '' ) . '$1', $url );
+					return $address[1] . ( isset( $address[3] ) && null !== FolderImages::size_of( $id, $sized ) ? $sized : $url );
+				},
+				$part
+			);
+		}
+		$only = 1 === count( $all ) ? (int) reset( $all ) : 0;
+		foreach ( $parts as $index => $part ) {
+			$id = $found[ $index ] > 0 ? $found[ $index ] : $only;
+			if ( $id > 0 ) {
+				$parts[ $index ] = (string) preg_replace( array( '/("(?:id|mediaId)":)"file"/', '/\bwp-image-file\b/' ), array( '${1}' . $id, 'wp-image-' . $id ), $part );
+			}
+		}
+		return implode( '', $parts );
+	}
+
+	/**
 	 * The document a link from this file points at, or 0.
 	 *
 	 * @param string $href Link address.
@@ -287,6 +441,15 @@ final class Links {
 			}
 		}
 		return $processor->get_updated_html();
+	}
+
+	/**
+	 * An address as the file has it, from what `keep_relative()` made of it.
+	 *
+	 * @param string $url Address.
+	 */
+	public static function original( string $url ): string {
+		return str_starts_with( $url, self::RELATIVE ) ? rawurldecode( substr( $url, strlen( self::RELATIVE ) ) ) : $url;
 	}
 
 	/**

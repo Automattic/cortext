@@ -83,8 +83,52 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 			if ( '](' === mb_substr( $typed, $close - $from, 2 ) && str_ends_with( $typed, ')' ) ) {
 				$image->data->set( 'attributes/' . self::TYPED, self::pack( $typed ) );
 			}
+			self::take_sizes( $image, mb_substr( $typed, 2, $close - $from - 2 ) );
 		}
 		return true;
+	}
+
+	/**
+	 * Takes the sizes off the end of an image's text: `Desk|400x300`.
+	 *
+	 * @param Image  $image Image.
+	 * @param string $label Its text, as typed.
+	 */
+	private static function take_sizes( Image $image, string $label ): void {
+		$text = $image->lastChild();
+		if ( ! $text instanceof Text || ! preg_match( '/(?<!\\\\)\|(\d+)(?:x(\d+))?$/', $label, $sizes ) || ! str_ends_with( $text->getLiteral(), $sizes[0] ) ) {
+			return;
+		}
+		$text->setLiteral( substr( $text->getLiteral(), 0, -strlen( $sizes[0] ) ) );
+		$image->data->set( 'attributes/' . ImageBlock::WIDTH, $sizes[1] );
+		if ( isset( $sizes[2] ) ) {
+			$image->data->set( 'attributes/' . ImageBlock::HEIGHT, $sizes[2] );
+		}
+	}
+
+	/**
+	 * Gives the images on their own in a paragraph the settings in the
+	 * comment after each (see `ImageBlock`).
+	 *
+	 * @param Paragraph $paragraph Paragraph.
+	 */
+	private static function take_settings( Paragraph $paragraph ): void {
+		$taken = array();
+		$last  = null;
+		foreach ( $paragraph->children() as $node ) {
+			$image    = self::image_in( $node );
+			$settings = $node instanceof HtmlInline && null !== $last ? ImageBlock::settings_in( $node->getLiteral() ) : null;
+			if ( null !== $settings ) {
+				$taken[] = array( $last, $settings, $node );
+			} elseif ( null === $image && ! $node instanceof Newline && ! ( $node instanceof Text && '' === trim( $node->getLiteral() ) ) ) {
+				return;
+			}
+			$last = $image;
+		}
+		foreach ( $taken as list( $image, $settings, $comment ) ) {
+			$image->data->set( 'attributes/' . ImageBlock::SETTINGS, self::pack( (string) wp_json_encode( $settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) ) );
+			$comment->detach();
+		}
 	}
 
 	/**
@@ -96,11 +140,21 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	public static function mark( DocumentParsedEvent $event ): void {
 		foreach ( $event->getDocument()->iterator() as $node ) {
 			if ( $node instanceof Paragraph ) {
+				self::take_settings( $node );
 				self::mark_gaps( $node );
 			} elseif ( ( $node instanceof HtmlBlock || $node instanceof HtmlInline ) && preg_match( '/^\s*<(?:img|p|a|picture)\b/i', $node->getLiteral() ) && 1 === preg_match_all( '/<img\b/i', $node->getLiteral() ) && '' === trim( wp_strip_all_tags( $node->getLiteral() ) ) ) {
 				$html = new \WP_HTML_Tag_Processor( $node->getLiteral() );
 				if ( $html->next_tag( 'IMG' ) ) {
 					$html->set_attribute( self::TYPED, self::pack( trim( $node->getLiteral() ) ) );
+					foreach ( array(
+						'width'  => ImageBlock::WIDTH,
+						'height' => ImageBlock::HEIGHT,
+					) as $name => $to ) {
+						$size = (string) $html->get_attribute( $name );
+						if ( ctype_digit( $size ) && ( 'width' === $name || null !== $html->get_attribute( ImageBlock::WIDTH ) ) ) {
+							$html->set_attribute( $to, $size );
+						}
+					}
 					$node->setLiteral( $html->get_updated_html() );
 				}
 			}
@@ -149,20 +203,29 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	 * longer carry what was typed. One that's there twice, typed in
 	 * different ways, does: they're told apart by their order.
 	 *
-	 * @param string $html HTML.
+	 * @param string     $html  HTML.
+	 * @param Links|null $links Links between the folder's files.
 	 */
-	public static function settle( string $html ): string {
+	public static function settle( string $html, ?Links $links ): string {
 		$other = array();
 		foreach ( array( false, true ) as $is_known ) {
 			$tags = new \WP_HTML_Tag_Processor( $html );
 			while ( $tags->next_tag( 'IMG' ) ) {
 				$typed = $tags->get_attribute( self::TYPED );
-				$image = array( Links::stored( (string) $tags->get_attribute( 'src' ) ), (string) $tags->get_attribute( 'alt' ), (string) $tags->get_attribute( 'title' ) );
-				$key   = (string) wp_json_encode( $image );
 				if ( ! is_string( $typed ) ) {
 					continue;
 				}
-				if ( '' === esc_url( $image[0] ) || self::unpack( $typed ) !== self::markdown( ...$image ) ) {
+				$src   = Links::stored( (string) $tags->get_attribute( 'src' ) );
+				$id    = null === $links ? 0 : $links->image( $src );
+				$image = array(
+					'src'    => $id > 0 ? $links->image_href( $id ) ?? $src : $src,
+					'alt'    => (string) $tags->get_attribute( 'alt' ),
+					'title'  => (string) $tags->get_attribute( 'title' ),
+					'width'  => (string) $tags->get_attribute( ImageBlock::WIDTH ),
+					'height' => (string) $tags->get_attribute( ImageBlock::HEIGHT ),
+				);
+				$key   = (string) wp_json_encode( $image );
+				if ( '' === esc_url( $image['src'] ) || self::unpack( $typed ) !== self::markdown( $image ) ) {
 					$other[ $key ] = true;
 				} elseif ( $is_known && ! isset( $other[ $key ] ) ) {
 					$tags->remove_attribute( self::TYPED );
@@ -175,12 +238,13 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	/**
 	 * An image in Cortext's own form.
 	 *
-	 * @param string $src   Address.
-	 * @param string $alt   Alternative text.
-	 * @param string $title Title.
+	 * @param array<string,string> $image Its `src`, `alt`, `title`, `width`
+	 *                                    and `height`.
 	 */
-	public static function markdown( string $src, string $alt, string $title ): string {
-		return '![' . BlocksToMarkdown::escape( $alt ) . '](' . BlocksToMarkdown::destination( $src ) . ( '' === $title ? '' : ' "' . addcslashes( $title, '"\\' ) . '"' ) . ')';
+	public static function markdown( array $image ): string {
+		$sizes = '' === $image['width'] ? '' : '|' . $image['width'] . ( '' === $image['height'] ? '' : 'x' . $image['height'] );
+		$title = (string) preg_replace( '/&(?=#?[a-zA-Z0-9]+;)/', '\\\\&', addcslashes( $image['title'], '"\\' ) );
+		return '![' . BlocksToMarkdown::escape( $image['alt'] ) . $sizes . '](' . BlocksToMarkdown::destination( $image['src'] ) . ( '' === $title ? '' : ' "' . $title . '"' ) . ')';
 	}
 
 	/**
