@@ -3,7 +3,8 @@
  * Archive handling for `crtxt_document` posts.
  *
  * An archived document keeps its data but does not appear in regular workspace
- * views or on the public site. Its children and collection rows follow it.
+ * views or on the public site. Its children, sub-items and collection rows
+ * follow it.
  * Restoring the root returns each marked document to the status it had before
  * it was archived.
  *

@@ -4,7 +4,8 @@
  *
  * One class owns every cascade rule. Two composable rules cover the universal
  * document model:
- *   - Children of the trashed post via `post_parent` follow it to trash.
+ *   - Children of the trashed post via `post_parent` follow it to trash, and
+ *     so do its sub-items in a collection, unless they are pages in the tree.
  *   - If the trashed post is a collection (has `cortext_fields` meta), its
  *     rows (documents outside the page tree that carry its trait term)
  *     follow too. A page in the tree that carries the trait stays put.
