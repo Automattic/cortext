@@ -4,21 +4,21 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c545244b8fd6c5d2bb5cdb52b8981c86",
+    "content-hash": "101f5b91956a041907d856e845017bde",
     "packages": [],
     "packages-dev": [
         {
             "name": "automattic/wordbless",
-            "version": "dev-trunk",
+            "version": "0.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/wordbless.git",
-                "reference": "d43a541908854143c195a05663c4817f8363bbf1"
+                "reference": "c4818cae8e7ffe226a81e8028df27d73e39563d4"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/wordbless/zipball/d43a541908854143c195a05663c4817f8363bbf1",
-                "reference": "d43a541908854143c195a05663c4817f8363bbf1",
+                "url": "https://api.github.com/repos/Automattic/wordbless/zipball/c4818cae8e7ffe226a81e8028df27d73e39563d4",
+                "reference": "c4818cae8e7ffe226a81e8028df27d73e39563d4",
                 "shasum": ""
             },
             "require": {
@@ -30,7 +30,6 @@
                 "phpunit/phpunit": "^7.5 || ^9.5",
                 "yoast/phpunit-polyfills": "^1.0"
             },
-            "default-branch": true,
             "type": "wordpress-dropin",
             "autoload": {
                 "psr-4": {
@@ -50,9 +49,10 @@
             "description": "WorDBless allows you to use WordPress core functions in your PHPUnit tests without having to set up a database and the whole WordPress environment",
             "support": {
                 "issues": "https://github.com/Automattic/wordbless/issues",
-                "source": "https://github.com/Automattic/wordbless/tree/trunk"
+                "source": "https://github.com/Automattic/wordbless/tree/0.6.1"
             },
-            "time": "2026-06-12T16:35:23+00:00"
+            "time": "2026-08-18T22:29:19+00:00",
+            "published-time": "2026-08-18T22:31:16+00:00"
         },
         {
             "name": "dealerdirect/phpcodesniffer-composer-installer",
@@ -2517,9 +2517,7 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "automattic/wordbless": 20
-    },
+    "stability-flags": {},
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {

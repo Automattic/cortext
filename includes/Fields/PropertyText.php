@@ -17,6 +17,7 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Editor\DocumentIconBlock;
 use Cortext\OptionPalette;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
@@ -92,8 +93,9 @@ final class PropertyText {
 	 * @param int    $row_id         Row post ID.
 	 * @param string $key            Field post ID, or one of `SYSTEM_KEYS`.
 	 * @param bool   $link_relations Whether related documents readers can
-	 *                               open link to their pages, as on a row's
-	 *                               published page; saved snapshots never do.
+	 *                               open link to their pages and show their icon,
+	 *                               as on a row's published page; saved
+	 *                               snapshots never do.
 	 */
 	public function markup_for_row( int $row_id, string $key, bool $link_relations = false ): string {
 		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
@@ -215,7 +217,7 @@ final class PropertyText {
 				$link    = ! empty( $config['link_relations'] ) && is_array( $ref ) ? (string) ( $ref['link'] ?? '' ) : '';
 				$chips[] = '' === $link
 					? '<span class="cortext-property__relation">' . $title . '</span>'
-					: '<a class="cortext-property__relation" href="' . esc_url( $link ) . '">' . $title . '</a>';
+					: '<a class="cortext-property__relation" href="' . esc_url( $link ) . '">' . self::relation_icon( (string) ( $ref['icon'] ?? '' ) ) . $title . '</a>';
 			}
 			return implode( ' ', $chips );
 		}
@@ -299,6 +301,20 @@ final class PropertyText {
 		// Relations and rollups already follow the read rule of a data view:
 		// a published related collection shows its rows to everyone.
 		return array( $values['fields'][ $field_id ], self::config_for_field( $field_id ) );
+	}
+
+	/**
+	 * A related document's icon on its chip, as `RelationIcon` draws it.
+	 *
+	 * @param string $icon Stored icon, as JSON, or '' for the page.
+	 */
+	private static function relation_icon( string $icon ): string {
+		$decoded = json_decode( $icon, true );
+		$image   = is_array( $decoded ) ? DocumentIconBlock::icon_markup( $decoded ) : '';
+		return sprintf(
+			'<span class="cortext-relation-icon" aria-hidden="true">%s</span>',
+			'' === $image ? '<span class="cortext-relation-icon__page"></span>' : $image
+		);
 	}
 
 	/**

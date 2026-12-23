@@ -53,6 +53,7 @@ import {
 import MediaPicker from './MediaPicker';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
+import useBlockDropCopy from '../hooks/useBlockDropCopy';
 import afterNextPaint from '../hooks/afterNextPaint';
 import RevisionDiffStyles from './RevisionDiffStyles';
 import { unlock } from '../lock-unlock';
@@ -75,6 +76,7 @@ import { definesTrait } from '../documents/capabilities';
 import useCollectionHues from '../hooks/useCollectionHues';
 import { followPaletteCss } from '../theming/paletteStyle';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
+import NotionPaste from './NotionPaste';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -102,6 +104,16 @@ export const DEFAULT_HEADER_BLOCK_NAMES = new Set( [
 	POST_TITLE_BLOCK,
 	DOCUMENT_PROPERTIES_BLOCK,
 ] );
+
+// Where a document's body starts among its root blocks: after its header.
+function getBodyStart( blocks ) {
+	return (
+		blocks.findLastIndex( ( { name } ) =>
+			DEFAULT_HEADER_BLOCK_NAMES.has( name )
+		) + 1
+	);
+}
+
 const PROTECTED_HEADER_LOCK = { move: true, remove: true };
 const COLLECTION_LEGACY_BLOCK_LOCK = { move: true, remove: true, edit: true };
 const CANVAS_READY_IMAGE_TIMEOUT = 8000;
@@ -920,6 +932,21 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 	);
 }
 
+// The fixed header ends at its last installed block: cover, icon, title,
+// properties, or the owner block. max() keeps strange legacy order from
+// shrinking that boundary.
+function getHeaderEndIndex( blocks, ownerBlockName, record, postId ) {
+	const names = blocks.map( ( block ) => block.name );
+	const ownerBlock = ownerBlockName
+		? findCanvasOwnerBlock( blocks, record, postId )
+		: null;
+	return Math.max(
+		names.indexOf( POST_TITLE_BLOCK ),
+		names.indexOf( DOCUMENT_PROPERTIES_BLOCK ),
+		blocks.indexOf( ownerBlock )
+	);
+}
+
 function EnsureHeaderBlocks( {
 	isLocked = false,
 	isRevisionsMode = false,
@@ -972,24 +999,11 @@ function EnsureHeaderBlocks( {
 			const blocks = store.getBlocks();
 			const names = blocks.map( ( block ) => block.name );
 			const currentTitleIndex = names.indexOf( POST_TITLE_BLOCK );
-			const currentPropertiesIndex = names.indexOf(
-				DOCUMENT_PROPERTIES_BLOCK
-			);
-			const ownerBlock = ownerBlockName
-				? findCanvasOwnerBlock( blocks, record, postId )
-				: null;
-			const currentOwnerIndex = ownerBlock
-				? blocks.findIndex(
-						( block ) => block.clientId === ownerBlock.clientId
-				  )
-				: -1;
-			// The protected prefix ends at the last installed header block:
-			// cover, icon, title, properties, or the owner block. max() keeps
-			// strange legacy order from shrinking that boundary.
-			const currentHeaderEndIndex = Math.max(
-				currentTitleIndex,
-				currentPropertiesIndex,
-				currentOwnerIndex
+			const currentHeaderEndIndex = getHeaderEndIndex(
+				blocks,
+				ownerBlockName,
+				record,
+				postId
 			);
 			let currentBodyBlockBeforeTitleId = null;
 			if ( currentHeaderEndIndex > -1 ) {
@@ -1020,7 +1034,9 @@ function EnsureHeaderBlocks( {
 				hasIcon: names.includes( DOCUMENT_ICON_BLOCK ),
 				hasTitle: names.includes( POST_TITLE_BLOCK ),
 				hasProperties: names.includes( DOCUMENT_PROPERTIES_BLOCK ),
-				hasOwner: ownerBlockName ? !! ownerBlock : true,
+				hasOwner: ownerBlockName
+					? !! findCanvasOwnerBlock( blocks, record, postId )
+					: true,
 				headerEndIndex: currentHeaderEndIndex,
 				bodyBlockBeforeTitleId: currentBodyBlockBeforeTitleId,
 				shouldSeedEmptyBodyBlock:
@@ -1035,8 +1051,11 @@ function EnsureHeaderBlocks( {
 						)
 					),
 				emptyBodyInsertionIndex: currentHeaderEndIndex + 1,
+				// Blocks dropped on the header go right under it, and their
+				// copy already shows there (`useBlockDropCopy`).
 				shouldHideHeaderInsertionPoint:
 					store.isBlockInsertionPointVisible() &&
+					store.getDraggedBlockClientIds().length === 0 &&
 					currentHeaderEndIndex > -1 &&
 					insertionPointRootClientId === ROOT_BLOCK_LIST &&
 					insertionPointIndex <= currentHeaderEndIndex,
@@ -1371,6 +1390,9 @@ function EnsureHeaderBlocks( {
 		}
 
 		startTyping();
+		// Part of the change that put the block there, so one undo takes
+		// both back.
+		__unstableMarkNextChangeAsNotPersistent();
 		moveBlocksToPosition(
 			[ bodyBlockBeforeTitleId ],
 			ROOT_BLOCK_LIST,
@@ -1395,6 +1417,7 @@ function EnsureHeaderBlocks( {
 		moveBlocksToPosition,
 		startTyping,
 		stopTyping,
+		__unstableMarkNextChangeAsNotPersistent,
 	] );
 
 	return null;
@@ -2158,6 +2181,11 @@ export default function EditorBody( {
 	);
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
+	useBlockDropCopy(
+		blockCanvasRef,
+		( blocks ) =>
+			getHeaderEndIndex( blocks, ownerBlockName, record, postId ) + 1
+	);
 	// A frozen collection keeps its header, schema and views, but its rows
 	// stay editable, so the canvas stays live and only the header is frozen.
 	const isFrozenCollection =
@@ -2232,6 +2260,15 @@ export default function EditorBody( {
 					<BlockCanvasStyleProvider>
 						<RevisionDiffStyles />
 						{ ! isReadOnly && <PasteAsMenu /> }
+						{ ! isReadOnly && isActive && (
+							<NotionPaste
+								key={ postId }
+								postId={ postId }
+								getBodyStart={
+									ownerBlockName ? null : getBodyStart
+								}
+							/>
+						) }
 						{ showIdentityActions ? (
 							<DocumentIdentityActions
 								isLocked={ isReadOnly }

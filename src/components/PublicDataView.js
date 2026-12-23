@@ -9,6 +9,7 @@ import { DataViews } from '@wordpress/dataviews/wp';
 import { __ } from '@wordpress/i18n';
 
 import usePublicRows, { isPublicSortSupported } from '../hooks/usePublicRows';
+import usePublicSubItems from '../hooks/usePublicSubItems';
 import { buildPublicFields } from '../hooks/publicFieldMapping';
 import { normalizeView } from './dataViewColumns';
 import {
@@ -24,6 +25,7 @@ import {
 	normalizeLayoutType,
 } from './dataViewLayouts';
 import PublicBoard from './board/PublicBoard';
+import { PublicSubItemsContext } from './PublicTitle';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -261,6 +263,7 @@ export default function PublicDataView( {
 		error,
 		retry,
 	} = usePublicRows( rowsInit, safeView.page );
+	const { rows, subItems } = usePublicSubItems( rowsInit, data );
 	const viewRef = useRef();
 
 	const onChangeView = useCallback( ( next ) => {
@@ -301,16 +304,18 @@ export default function PublicDataView( {
 					</div>
 				) }
 			</div>
-			<ReadOnlyDataView
-				view={ safeView }
-				fieldDefs={ fieldDefs }
-				data={ data }
-				paginationInfo={ paginationInfo }
-				// The server already searched, filtered and cut the page.
-				isServerPaginated={ rowsInit?.mode === 'pages' }
-				isLoading={ isLoading }
-				onChangeView={ onChangeView }
-			/>
+			<PublicSubItemsContext.Provider value={ subItems }>
+				<ReadOnlyDataView
+					view={ safeView }
+					fieldDefs={ fieldDefs }
+					data={ rows }
+					paginationInfo={ paginationInfo }
+					// The server already searched, filtered and cut the page.
+					isServerPaginated={ rowsInit?.mode === 'pages' }
+					isLoading={ isLoading }
+					onChangeView={ onChangeView }
+				/>
+			</PublicSubItemsContext.Provider>
 		</div>
 	);
 }

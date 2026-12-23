@@ -27,6 +27,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -215,6 +216,28 @@ final class FieldsController {
 						'person_single'            => array(
 							'type'     => 'boolean',
 							'required' => false,
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/collections/(?P<collection_id>\d+)/sub-items',
+			array(
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'set_sub_items' ),
+					'permission_callback' => array( $this, 'can_edit_collection' ),
+					'args'                => array(
+						'collection_id' => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'enabled'       => array(
+							'type'     => 'boolean',
+							'required' => true,
 						),
 					),
 				),
@@ -1423,6 +1446,39 @@ final class FieldsController {
 			)
 		);
 		return count( $row_ids );
+	}
+
+	/**
+	 * Turns a collection's sub-items on or off. The first time, it adds the
+	 * Parent and Sub-items properties; after that it uses the ones there are.
+	 *
+	 * @param WP_REST_Request $request Request with `enabled`.
+	 * @return WP_REST_Response|WP_Error `sub_items` with the property keys, or null when off.
+	 */
+	public function set_sub_items( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$collection_id = (int) $request->get_param( 'collection_id' );
+		$collection    = $this->require_collection( $collection_id );
+		if ( is_wp_error( $collection ) ) {
+			return $collection;
+		}
+
+		if ( ! $request->get_param( 'enabled' ) ) {
+			SubItems::turn_off( $collection_id );
+		} elseif ( ! SubItems::turn_on_again( $collection_id ) ) {
+			// A document has one parent and any number of sub-items.
+			$relation = new WP_REST_Request( 'POST', $request->get_route() );
+			$relation->set_param( 'related_collection_id', $collection_id );
+			$relation->set_param( 'relation_multiple', false );
+			$relation->set_param( 'reverse_multiple', true );
+			$relation->set_param( 'reverse_title', __( 'Sub-items', 'cortext' ) );
+			$created = $this->create_relation( $relation, $collection_id, __( 'Parent', 'cortext' ) );
+			if ( is_wp_error( $created ) ) {
+				return $created;
+			}
+			SubItems::turn_on( $collection_id, (int) $created->get_data()['id'] );
+		}
+
+		return new WP_REST_Response( array( 'sub_items' => SubItems::definition( $collection_id ) ) );
 	}
 
 	private function create_relation(

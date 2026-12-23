@@ -55,6 +55,69 @@ function overview( page ) {
 	return page.locator( '.cortext-list-view-sidebar' );
 }
 
+function paragraph( text ) {
+	return `<!-- wp:paragraph --><p>${ text }</p><!-- /wp:paragraph -->`;
+}
+
+function blockId( page, start ) {
+	return page.evaluate( ( text ) => {
+		const find = ( blocks ) => {
+			for ( const block of blocks ) {
+				if (
+					String( block.attributes.content ?? '' ).startsWith( text )
+				) {
+					return block.clientId;
+				}
+				const nested = find( block.innerBlocks );
+				if ( nested ) {
+					return nested;
+				}
+			}
+		};
+		return find( window.wp.data.select( 'core/block-editor' ).getBlocks() );
+	}, start );
+}
+
+function blockOrder( page ) {
+	return page.evaluate( () => {
+		const walk = ( blocks ) =>
+			blocks.map( ( block ) => [
+				block.clientId,
+				walk( block.innerBlocks ),
+			] );
+		return JSON.stringify(
+			walk( window.wp.data.select( 'core/block-editor' ).getBlocks() )
+		);
+	} );
+}
+
+function canvas( page ) {
+	return page.frameLocator( 'iframe[name="editor-canvas"]' );
+}
+
+function dropCopy( page ) {
+	return canvas( page ).locator( '.cortext-drop-ghost' );
+}
+
+// Starts a mouse drag on a tree row and moves it over another row, at `ratio`
+// of that row's height (above its middle lands before it).
+async function dragInTree( page, fromId, toId, ratio ) {
+	const row = ( clientId ) =>
+		overview( page ).locator(
+			`.block-editor-list-view-leaf[data-block="${ clientId }"] a`
+		);
+	const from = await row( fromId ).boundingBox();
+	const to = await row( toId ).boundingBox();
+	await page.mouse.move( from.x + 40, from.y + from.height / 2 );
+	await page.mouse.down();
+	// Give the browser a moment to take the press as the start of a drag.
+	await page.waitForTimeout( 100 );
+	await page.mouse.move( from.x + 40, from.y + from.height / 2 - 10, {
+		steps: 5,
+	} );
+	await page.mouse.move( to.x + 40, to.y + to.height * ratio, { steps: 20 } );
+}
+
 test.describe( 'Document overview', () => {
 	let doc;
 
@@ -171,13 +234,11 @@ test.describe( 'Document overview', () => {
 		await expect( overview( page ) ).toBeHidden();
 	} );
 
-	test( 'shows on the canvas where a block dragged in the tree lands', async ( {
+	test( 'shows a block dragged in the tree where it will land in the canvas', async ( {
 		admin,
 		page,
 		requestUtils,
 	} ) => {
-		const paragraph = ( text ) =>
-			`<!-- wp:paragraph --><p>${ text }</p><!-- /wp:paragraph -->`;
 		doc = await openDocument(
 			{ admin, page, requestUtils },
 			[
@@ -190,30 +251,9 @@ test.describe( 'Document overview', () => {
 				paragraph( 'Drag me' ),
 			].join( '\n\n' )
 		);
-		const blockId = ( text ) =>
-			page.evaluate( ( start ) => {
-				const find = ( blocks ) => {
-					for ( const block of blocks ) {
-						if (
-							String( block.attributes.content ?? '' ).startsWith(
-								start
-							)
-						) {
-							return block.clientId;
-						}
-						const nested = find( block.innerBlocks );
-						if ( nested ) {
-							return nested;
-						}
-					}
-				};
-				return find(
-					window.wp.data.select( 'core/block-editor' ).getBlocks()
-				);
-			}, text );
-		const leftB = await blockId( 'Left B' );
-		const dragged = await blockId( 'Drag me' );
-
+		const leftA = await blockId( page, 'Left A' );
+		const leftB = await blockId( page, 'Left B' );
+		const dragged = await blockId( page, 'Drag me' );
 		// Selecting Left B makes the tree show its column.
 		await page.evaluate(
 			( clientId ) =>
@@ -223,63 +263,125 @@ test.describe( 'Document overview', () => {
 			leftB
 		);
 		await overviewButton( page ).click();
+		const orderBefore = await blockOrder( page );
 
-		const row = ( clientId ) =>
-			overview( page ).locator(
-				`.block-editor-list-view-leaf[data-block="${ clientId }"] a`
-			);
-		const from = await row( dragged ).boundingBox();
-		const to = await row( leftB ).boundingBox();
-		await page.mouse.move( from.x + 40, from.y + from.height / 2 );
-		await page.mouse.down();
-		await page.mouse.move( from.x + 40, from.y + from.height / 2 - 10, {
-			steps: 5,
-		} );
-		await page.mouse.move( to.x + 40, to.y + to.height * 0.25, {
-			steps: 20,
-		} );
+		await dragInTree( page, dragged, leftB, 0.25 );
 
-		// The canvas shows the line between Left A and Left B.
-		await expect
-			.poll( () =>
-				page.evaluate( () => {
-					const store = window.wp.data.select( 'core/block-editor' );
-					const point = store.getBlockInsertionPoint();
-					return (
-						store.isBlockInsertionPointVisible() &&
-						`${ store.getBlockName( point.rootClientId ) }:${
-							point.index
-						}`
-					);
-				} )
-			)
-			.toBe( 'core/column:1' );
-		// Block popovers render in the admin page, over the canvas.
+		// A copy of the block shows between Left A and Left B, and the block
+		// hides in its place.
+		const copy = dropCopy( page );
+		await expect( copy ).toBeVisible();
+		await expect( copy ).toContainText( 'Drag me' );
+		await expect(
+			copy.locator( 'xpath=preceding-sibling::*[1]' )
+		).toHaveAttribute( 'data-block', leftA );
+		await expect(
+			copy.locator( 'xpath=following-sibling::*[1]' )
+		).toHaveAttribute( 'data-block', leftB );
+		await expect(
+			canvas( page ).locator( `[data-block="${ dragged }"]` )
+		).toBeHidden();
+		// The copy is a picture only: screen readers don't read it, and
+		// nothing in the document changed yet.
+		expect(
+			await canvas( page ).locator( 'body' ).ariaSnapshot()
+		).not.toContain( 'Drag me' );
+		expect( await blockOrder( page ) ).toBe( orderBefore );
+		// The copy takes the line's place.
 		await expect(
 			page.locator(
 				'.block-editor-block-list__insertion-point-indicator'
 			)
-		).toBeVisible();
+		).toBeHidden();
 
 		await page.mouse.up();
-		// The block lands where the line was, and the line goes away.
+		// The block lands where its copy was, and the copy goes away.
 		await expect
 			.poll( () =>
-				page.evaluate(
-					( clientId ) =>
-						window.wp.data
-							.select( 'core/block-editor' )
-							.getBlockIndex( clientId ),
-					dragged
-				)
+				page.evaluate( ( clientId ) => {
+					const store = window.wp.data.select( 'core/block-editor' );
+					return `${ store.getBlockName(
+						store.getBlockRootClientId( clientId )
+					) }:${ store.getBlockIndex( clientId ) }`;
+				}, dragged )
 			)
-			.toBe( 1 );
-		expect(
-			await page.evaluate( () =>
+			.toBe( 'core/column:1' );
+		await expect( copy ).toHaveCount( 0 );
+		await expect(
+			canvas( page ).locator( `[data-block="${ dragged }"]` )
+		).toBeVisible();
+	} );
+
+	test( 'leaves the document as it was when a drag in the tree is cancelled', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		doc = await openDocument(
+			{ admin, page, requestUtils },
+			[
+				paragraph( 'Stay first' ),
+				paragraph( 'Stay second' ),
+				paragraph( 'Drag me' ),
+			].join( '\n\n' )
+		);
+		const first = await blockId( page, 'Stay first' );
+		const dragged = await blockId( page, 'Drag me' );
+		await overviewButton( page ).click();
+		const orderBefore = await blockOrder( page );
+
+		await dragInTree( page, dragged, first, 0.8 );
+		await expect( dropCopy( page ) ).toBeVisible();
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
+
+		await expect( dropCopy( page ) ).toHaveCount( 0 );
+		await expect(
+			canvas( page ).locator( `[data-block="${ dragged }"]` )
+		).toBeVisible();
+		expect( await blockOrder( page ) ).toBe( orderBefore );
+	} );
+
+	test( 'shows players in a dragged copy as empty boxes, without loading them again', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const mediaRequests = [];
+		page.on( 'request', ( request ) => {
+			if ( /e2e-drag-(clip|song)/.test( request.url() ) ) {
+				mediaRequests.push( request.url() );
+			}
+		} );
+		doc = await openDocument(
+			{ admin, page, requestUtils },
+			[
+				paragraph( 'Stay first' ),
+				'<!-- wp:group --><div class="wp-block-group"><!-- wp:video --><figure class="wp-block-video"><video controls src="/e2e-drag-clip.mp4"></video></figure><!-- /wp:video --><!-- wp:audio --><figure class="wp-block-audio"><audio controls src="/e2e-drag-song.mp3"></audio></figure><!-- /wp:audio --></div><!-- /wp:group -->',
+			].join( '\n\n' )
+		);
+		const first = await blockId( page, 'Stay first' );
+		const group = await page.evaluate(
+			() =>
 				window.wp.data
 					.select( 'core/block-editor' )
-					.isBlockInsertionPointVisible()
-			)
-		).toBe( false );
+					.getBlocks()
+					.find( ( block ) => block.name === 'core/group' ).clientId
+		);
+		await overviewButton( page ).click();
+		const loadsBefore = mediaRequests.length;
+
+		await dragInTree( page, group, first, 0.25 );
+
+		const copy = dropCopy( page );
+		await expect( copy ).toBeVisible();
+		await expect( copy.locator( 'video, audio, iframe' ) ).toHaveCount( 0 );
+		await expect(
+			copy.locator( '.cortext-drop-ghost__media' )
+		).toHaveCount( 2 );
+		expect( mediaRequests.length ).toBe( loadsBefore );
+
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
 	} );
 } );

@@ -109,13 +109,22 @@ final class Materializer {
 		}
 	}
 
-	public static function formula_value( WP_Post $row, int $field_id ): mixed {
+	/**
+	 * Calculates a row's value for a formula without storing it.
+	 *
+	 * @param WP_Post         $row      Row the formula belongs to.
+	 * @param int             $field_id Formula field id.
+	 * @param LiveValues|null $live     For public reads: calculates the
+	 *                                  volatile formulas this one reads too,
+	 *                                  instead of reading their stored values.
+	 */
+	public static function formula_value( WP_Post $row, int $field_id, ?LiveValues $live = null ): mixed {
 		$ast = self::stored_ast( $field_id );
 		if ( null === $ast ) {
 			return null;
 		}
 		try {
-			$result = ( new Evaluator() )->evaluate( $ast, $row );
+			$result = ( new Evaluator( $live ) )->evaluate( $ast, $row );
 			// A date range keeps its end, stored the way date properties store one.
 			if ( null !== $result['value'] && ! empty( $result['end'] ) ) {
 				return DateValue::join( (string) $result['value'], (string) $result['end'] );
@@ -268,8 +277,10 @@ final class Materializer {
 		if ( '' === $raw ) {
 			return null;
 		}
-		$decoded = json_decode( $raw, true );
-		return is_array( $decoded ) ? $decoded : null;
+		// Keyed by the source, so an edited formula decodes again.
+		static $decoded    = array();
+		$decoded[ $raw ] ??= json_decode( $raw, true );
+		return is_array( $decoded[ $raw ] ) ? $decoded[ $raw ] : null;
 	}
 
 	/**

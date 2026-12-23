@@ -16,6 +16,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 
@@ -138,6 +139,52 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$this->assertSame( 'draft', get_post_status( $draft_row ) );
 		$this->assertSame( '', (string) get_post_meta( $published_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
 		$this->assertSame( '', (string) get_post_meta( $draft_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_archiving_a_document_takes_its_sub_items_and_unarchiving_brings_them_back(): void {
+		$collection_id     = $this->create_collection();
+		$parent_id         = $this->create_row( $collection_id, 'private' );
+		$child_id          = $this->create_row( $collection_id, 'publish' );
+		$parent_field_id   = $this->create_relation_field( $collection_id, $collection_id );
+		$children_field_id = $this->create_relation_field( $collection_id, $collection_id );
+		update_post_meta( $parent_field_id, 'relation_reverse_field_id', (string) $children_field_id );
+		update_post_meta( $children_field_id, 'relation_reverse_field_id', (string) $parent_field_id );
+		SubItems::turn_on( $collection_id, $parent_field_id );
+		add_post_meta( $child_id, "field-{$parent_field_id}", (string) $parent_id );
+		add_post_meta( $parent_id, "field-{$children_field_id}", (string) $child_id );
+
+		$archived = $this->archive_cascade->archive( $parent_id );
+
+		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $archived );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $child_id ) );
+
+		$this->archive_cascade->unarchive( $parent_id );
+
+		$this->assertSame( 'private', get_post_status( $parent_id ) );
+		$this->assertSame( 'publish', get_post_status( $child_id ) );
+	}
+
+	public function test_unarchiving_a_collection_restores_a_sub_item_to_its_own_status_once(): void {
+		$collection_id     = $this->create_collection();
+		$parent_id         = $this->create_row( $collection_id, 'private' );
+		$child_id          = $this->create_row( $collection_id, 'publish' );
+		$parent_field_id   = $this->create_relation_field( $collection_id, $collection_id );
+		$children_field_id = $this->create_relation_field( $collection_id, $collection_id );
+		update_post_meta( $parent_field_id, 'relation_reverse_field_id', (string) $children_field_id );
+		update_post_meta( $children_field_id, 'relation_reverse_field_id', (string) $parent_field_id );
+		SubItems::turn_on( $collection_id, $parent_field_id );
+		add_post_meta( $child_id, "field-{$parent_field_id}", (string) $parent_id );
+		add_post_meta( $parent_id, "field-{$children_field_id}", (string) $child_id );
+
+		// The sub-item is reached twice: as its parent's sub-item and as a row
+		// of the collection.
+		$this->archive_cascade->archive( $collection_id );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $child_id ) );
+
+		$this->archive_cascade->unarchive( $collection_id );
+
+		$this->assertSame( 'private', get_post_status( $parent_id ) );
+		$this->assertSame( 'publish', get_post_status( $child_id ) );
 	}
 
 	public function test_archiving_a_collection_keeps_rows_that_live_in_another_collection(): void {

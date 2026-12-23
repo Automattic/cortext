@@ -37,6 +37,16 @@ final class Evaluator {
 	private array $scope = array();
 
 	/**
+	 * @param LiveValues|null $live Set for public reads, which calculate
+	 *                              volatile formulas instead of reading what
+	 *                              was stored, and read linked documents as
+	 *                              the relation column shows them to the
+	 *                              reader: none from a collection they can't
+	 *                              list, and no draft or archived ones.
+	 */
+	public function __construct( private ?LiveValues $live = null ) {}
+
+	/**
 	 * @param array<string,mixed> $ast Compiled formula AST.
 	 * @return array{value:mixed,type:string}
 	 * @throws FormulaEvalError When evaluation fails.
@@ -132,7 +142,7 @@ final class Evaluator {
 			// formula in another collection isn't compiled again when the
 			// rollup changes, so one that now gives a list reads as empty.
 			$this->rows_controller ??= new RowsController();
-			$value                   = $this->rows_controller->rollup_value( $row->ID, $field_id );
+			$value                   = $this->rows_controller->rollup_value( $row->ID, $field_id, null !== $this->live );
 			if ( ! is_scalar( $value ) ) {
 				$value = null;
 			}
@@ -141,9 +151,12 @@ final class Evaluator {
 				'type'  => $type,
 			);
 		}
+		$stored = null !== $this->live
+			? $this->live->value( $row, $field_id )
+			: get_post_meta( $row->ID, Relations::meta_key( $field_id ), true );
 		if ( 'date' === $type || 'datetime' === $type ) {
 			// A range reads as its start. `end` rides along for dateEnd().
-			$parts = DateValue::parse( get_post_meta( $row->ID, Relations::meta_key( $field_id ), true ), $type );
+			$parts = DateValue::parse( $stored, $type );
 			return array(
 				'value' => $parts['start'] ?? null,
 				'type'  => $type,
@@ -151,7 +164,7 @@ final class Evaluator {
 			);
 		}
 		return array(
-			'value' => $this->typed_field_value( $row->ID, $field_id, $type ),
+			'value' => $this->typed_value( $stored, $type ),
 			'type'  => $type,
 		);
 	}
@@ -454,9 +467,7 @@ final class Evaluator {
 		};
 	}
 
-	private function typed_field_value( int $row_id, int $field_id, string $type ): mixed {
-		$key   = Relations::meta_key( $field_id );
-		$value = get_post_meta( $row_id, $key, true );
+	private function typed_value( mixed $value, string $type ): mixed {
 		if ( '' === $value || null === $value ) {
 			return 'checkbox' === $type ? false : null;
 		}
@@ -469,22 +480,27 @@ final class Evaluator {
 
 	/**
 	 * A multi-select's options, the file names of a files property, or the
-	 * documents a relation links to, leaving out those in Trash.
+	 * documents a relation links to, leaving out those in Trash, and for
+	 * public reads the draft and archived ones too.
 	 *
 	 * @return array<int,string|int>
 	 */
 	private function list_field_values( int $row_id, int $field_id, string $field_type ): array {
 		if ( 'relation' === $field_type ) {
+			if ( null !== $this->live && ! $this->live->can_read_target( $field_id ) ) {
+				return array();
+			}
 			$ids = Relations::relation_values( $row_id, $field_id );
 			// One query for the documents and one for their properties, which
 			// current.prop() reads next.
 			_prime_post_caches( $ids, false, true );
+			$hidden = Relations::hidden_target_statuses( null !== $this->live );
 			return array_values(
 				array_filter(
 					$ids,
-					static function ( int $id ): bool {
+					static function ( int $id ) use ( $hidden ): bool {
 						$document = get_post( $id );
-						return $document instanceof WP_Post && 'trash' !== $document->post_status;
+						return $document instanceof WP_Post && ! in_array( $document->post_status, $hidden, true );
 					}
 				)
 			);
@@ -507,6 +523,7 @@ final class Evaluator {
 			)
 		);
 	}
+
 
 	private function display_name( int $user_id ): string {
 		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
