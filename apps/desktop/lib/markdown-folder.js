@@ -111,9 +111,11 @@ function createMarkdownFolder( {
 		onEnabledChange( enabled );
 	}
 
+	// The site has plain permalinks, so `/wp-json/` isn't there: it answers
+	// with a page.
 	async function request( method, route, body ) {
 		const response = await fetch(
-			`${ origin }/wp-json/cortext/v1${ route }`,
+			`${ origin }/index.php?rest_route=/cortext/v1${ route }`,
 			{
 				method,
 				headers: {
@@ -131,6 +133,9 @@ function createMarkdownFolder( {
 			);
 			error.code = data?.code;
 			throw error;
+		}
+		if ( ! data ) {
+			throw new Error( 'Cortext gave no answer about the folder' );
 		}
 		return data;
 	}

@@ -353,9 +353,11 @@ final class Test_Folder_Sync extends Folder_Test_Case {
 		$this->start();
 
 		unlink( $this->root . '/Plan.md' );
-		$this->sync();
+		$sync = new FolderSync();
+		$sync->sync();
 
 		$this->assertSame( 'trash', get_post_status( $id ) );
+		$this->assertSame( array( $id ), $sync->changed );
 	}
 
 	public function test_a_wiki_link_goes_back_as_typed_after_the_app_updates_it(): void {

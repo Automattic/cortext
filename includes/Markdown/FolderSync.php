@@ -1440,6 +1440,8 @@ final class FolderSync {
 			return array();
 		}
 		update_post_meta( $id, self::WAS, $path );
+		// Open in the app, it has to say it's in the trash.
+		$this->changed[] = $id;
 		$this->report( $path, 'trashed' );
 		$inner = array_filter( $this->documents_under( FolderPaths::stem( $path ) ), static fn( int $id ): bool => 'trash' === get_post_status( $id ) );
 		return array_values( array_filter( array_map( array( $this->paths, 'stored' ), $inner ), array( Folder::class, 'exists' ) ) );

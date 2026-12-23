@@ -85,7 +85,10 @@ test( 'requests carry the runtime token and JSON bodies', async () => {
 
 	await folder.choose( '/docs' );
 
-	assert.equal( calls[ 0 ].url, `${ ORIGIN }/wp-json/cortext/v1/folder` );
+	assert.equal(
+		calls[ 0 ].url,
+		`${ ORIGIN }/index.php?rest_route=/cortext/v1/folder`
+	);
 	assert.equal( calls[ 0 ].init.method, 'POST' );
 	assert.equal(
 		calls[ 0 ].init.headers[ 'X-Cortext-Desktop-Token' ],
@@ -368,6 +371,25 @@ test( 'long work goes on a bit at a time, with progress', async () => {
 	} finally {
 		mock.timers.reset();
 	}
+} );
+
+test( 'a page instead of an answer is an error, not a folder', async () => {
+	const { folder } = setup();
+	const { folder: broken } = setup( undefined, {
+		fetch: async () => ( {
+			ok: true,
+			status: 200,
+			json: async () => {
+				throw new SyntaxError( 'Unexpected token <' );
+			},
+		} ),
+	} );
+
+	await assert.rejects( broken.choose( '/docs' ), /no answer/ );
+	assert.equal( broken.isWatching(), false );
+	await folder.choose( '/docs' );
+	assert.equal( folder.isEnabled(), true );
+	folder.close();
 } );
 
 test( 'files a save left to write are asked for', async () => {
