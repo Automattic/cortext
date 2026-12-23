@@ -82,6 +82,14 @@ final class Folder {
 	private static array $queue = array();
 
 	/**
+	 * Whether the folder's owner could open the documents being updated,
+	 * before the update.
+	 *
+	 * @var array<int,bool>
+	 */
+	private static array $could_read = array();
+
+	/**
 	 * While true, changes don't queue writes: the folder is the source.
 	 *
 	 * @var bool
@@ -126,6 +134,7 @@ final class Folder {
 		}
 
 		add_action( 'save_post_' . Document::POST_TYPE, array( self::class, 'queue' ) );
+		add_action( 'save_post_' . Document::POST_TYPE, array( self::class, 'queue_access' ) );
 		// Before the change where there's a way to: a request cut short right
 		// after it would leave no mark.
 		add_action( 'pre_post_update', array( self::class, 'queue_update' ), 10, 2 );
@@ -518,13 +527,54 @@ final class Folder {
 			return;
 		}
 		self::queue( $post->ID );
-		if ( ! isset( $data['post_title'] ) || $data['post_title'] === $post->post_title || ! Document::is_collection_post( $post ) ) {
+		if ( Document::POST_TYPE === $post->post_type ) {
+			self::$could_read[ $post->ID ] = self::can_read( $post->ID );
+		}
+		if ( isset( $data['post_title'] ) && $data['post_title'] !== $post->post_title && Document::is_collection_post( $post ) ) {
+			self::queue_named_by( $post->ID );
+		}
+	}
+
+	/**
+	 * Queues the files that name a document, or sit in its folder, once the
+	 * folder's owner can open it or no longer can, as when it's unpublished.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	public static function queue_access( $post_id ): void {
+		$id     = (int) $post_id;
+		$before = self::$could_read[ $id ] ?? null;
+		unset( self::$could_read[ $id ] );
+		if ( self::$paused || null === $before || self::can_read( $id ) === $before ) {
 			return;
 		}
+		self::queue_many( FolderSync::linked( $id ) );
+		self::queue_many(
+			get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'any',
+					'post_parent' => $id,
+					'numberposts' => -1,
+					'fields'      => 'ids',
+				)
+			)
+		);
+		if ( Document::is_collection( $id ) ) {
+			self::queue_named_by( $id );
+		}
+	}
+
+	/**
+	 * Queues the files that name a collection.
+	 *
+	 * @param int $collection_id Collection ID.
+	 */
+	private static function queue_named_by( int $collection_id ): void {
 		global $wpdb;
-		self::queue_many( self::rows( (int) $post_id ) );
+		self::queue_many( self::rows( $collection_id ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reverse lookup of links to this collection.
-		$linked = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, 'related_collection_id' ) AND meta_value = %s", TraitHierarchy::META_KEY, (string) $post_id ) );
+		$linked = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, 'related_collection_id' ) AND meta_value = %s", TraitHierarchy::META_KEY, (string) $collection_id ) );
 		foreach ( array_map( 'intval', $linked ) as $id ) {
 			self::queue( $id );
 			self::queue_many( self::collections_with_field( $id ) );

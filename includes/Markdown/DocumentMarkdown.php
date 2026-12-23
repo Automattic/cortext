@@ -79,7 +79,8 @@ final class DocumentMarkdown {
 			$data   = array( self::OTHER_ID => $data['id'] ) + $data;
 			$keep[] = 'id';
 		}
-		$owned = array_merge( self::RESERVED, array( Properties::TRAITS ), ( new Properties( $this->links ) )->names( $post, self::RESERVED ), $drop );
+		$properties = new Properties( $this->links );
+		$owned      = array_merge( self::RESERVED, array( Properties::TRAITS ), $properties->names( $post, self::RESERVED ), $properties->hidden( $post, self::RESERVED, $existing ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
 	}
 
@@ -256,7 +257,7 @@ final class DocumentMarkdown {
 		}
 		$parents = TraitHierarchy::parents( $id );
 		if ( array() !== $parents ) {
-			$settings['kind_of'] = $by_id ? $parents : array_map( array( Names::class, 'title' ), $parents );
+			$settings['kind_of'] = $by_id ? $parents : array_map( static fn( int $id ): string => Names::of( $id ), $parents );
 		}
 		$layout = get_post_meta( $id, 'cortext_detail_layout', true );
 		if ( is_array( $layout ) && array() !== $layout ) {

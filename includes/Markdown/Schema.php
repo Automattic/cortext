@@ -78,18 +78,20 @@ final class Schema {
 
 			if ( 'relation' === $type ) {
 				$reverse              = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
-				$record['collection'] = Names::title( (int) get_post_meta( $field_id, 'related_collection_id', true ) );
+				$related              = (int) get_post_meta( $field_id, 'related_collection_id', true );
+				$record['collection'] = Names::of( $related );
 				$record['multiple']   = Relations::relation_is_multiple( $field_id );
 				if ( $reverse > 0 ) {
-					$record['reverse'] = Names::title( $reverse );
+					$record['reverse'] = Names::of( $reverse, $related );
 				}
 			}
 
 			if ( 'rollup' === $type ) {
-				$record['relation'] = Names::title( (int) get_post_meta( $field_id, 'rollup_relation_field_id', true ) );
+				$relation           = (int) get_post_meta( $field_id, 'rollup_relation_field_id', true );
+				$record['relation'] = Names::title( $relation );
 				$target             = (int) get_post_meta( $field_id, 'rollup_target_field_id', true );
 				if ( $target > 0 ) {
-					$record['target'] = Names::title( $target );
+					$record['target'] = Names::of( $target, (int) get_post_meta( $relation, 'related_collection_id', true ) );
 				}
 			}
 

@@ -190,7 +190,9 @@ final class FolderPaths {
 
 	/**
 	 * The folder a document's file belongs in: next to its parent page's
-	 * file, or its first collection's for a row outside the tree.
+	 * file, or its first collection's for a row outside the tree. At the root
+	 * when the folder's owner can't open that one: folders are named after
+	 * what they stand for.
 	 *
 	 * @param WP_Post $post Document.
 	 */
@@ -202,7 +204,7 @@ final class FolderPaths {
 			$owner = $this->home_collection( $post );
 		}
 
-		if ( $owner <= 0 || $owner === (int) $post->ID ) {
+		if ( $owner <= 0 || $owner === (int) $post->ID || ! Folder::can_read( $owner ) ) {
 			return '';
 		}
 		$parent = get_post( $owner );
@@ -223,7 +225,7 @@ final class FolderPaths {
 	 * @param WP_Post $post Row.
 	 */
 	private function home_collection( WP_Post $post ): int {
-		$collections = ( new Documents() )->find_traits_for_document( $post );
+		$collections = array_values( array_filter( ( new Documents() )->find_traits_for_document( $post ), static fn( WP_Post $collection ): bool => Folder::can_read( (int) $collection->ID ) ) );
 		if ( array() === $collections ) {
 			return 0;
 		}

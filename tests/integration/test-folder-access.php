@@ -21,6 +21,7 @@ use Cortext\Markdown\FolderSync;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Sync\Identity;
+use Cortext\Taxonomy\TraitHierarchy;
 use WP_REST_Request;
 
 final class Test_Folder_Access extends Folder_Test_Case {
@@ -230,6 +231,166 @@ final class Test_Folder_Access extends Folder_Test_Case {
 		$this->assertSame( '', ( new FolderPaths() )->stored( $secret ) );
 	}
 
+	public function test_files_do_not_name_a_collection_they_cannot_open(): void {
+		$secret = $this->collection( 'Secret deals' );
+		$kinds  = $this->collection( 'Hidden kinds' );
+		$books  = $this->collection( 'Books' );
+		$amount = $this->field( $secret, 'Hidden amount', 'number' );
+		$year   = $this->field( $books, 'Year', 'number' );
+		$deal   = $this->field(
+			$books,
+			'Deal',
+			'relation',
+			array(
+				'related_collection_id' => $secret,
+				'reverse_title'         => 'Hidden books',
+			)
+		);
+		$this->field(
+			$books,
+			'Total',
+			'rollup',
+			array(
+				'rollup_relation_field_id' => $deal,
+				'rollup_target_field_id'   => $amount,
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		Abilities::dispatch( 'PUT', '/cortext/v1/documents/' . $books . '/kind-of', array( 'collection_ids' => array( $kinds ) ) );
+		( new Document() )->register_field_meta();
+		$target = $this->row( 'Hidden deal', $secret );
+		$row    = $this->row(
+			'Only there',
+			$secret,
+			array( 'field-' . $amount => 41 )
+		);
+		$both   = $this->row(
+			'Emma',
+			$books,
+			array(
+				'field-' . $year => 1815,
+				'field-' . $deal => array( $target ),
+			),
+			array( $books, $kinds )
+		);
+		Abilities::dispatch( 'PATCH', '/cortext/v1/documents/' . $both . '/traits', array( 'add' => array( $secret ) ) );
+		update_post_meta( $both, 'field-' . $amount, 42 );
+		$child = $this->page( 'Inside', 'Theirs.', $this->page( 'Hidden page', 'Not theirs.' ) );
+		foreach ( array( $books, $row, $both, $child ) as $id ) {
+			$this->give( $id );
+		}
+		$known = array(
+			'traits'  => ( new Documents() )->membership_ids( $both ),
+			'kind_of' => TraitHierarchy::parents( $books ),
+			'deal'    => Relations::relation_values( $both, $deal ),
+			'parent'  => wp_get_post_parent_id( $child ),
+			'only'    => ( new Documents() )->membership_ids( $row ),
+		);
+
+		// First as someone who can open them all, so the names are in the files.
+		$this->start_as( 'administrator' );
+		$this->assertStringContainsString( 'Hidden amount: 42', $this->read( ( new FolderPaths() )->stored( $both ) ) );
+		$this->append( ( new FolderPaths() )->stored( $both ), 'Theirs.' );
+		$this->sync();
+		$this->role( 'author' );
+		$this->sync();
+
+		$this->assertSame( array( 'Books.md', 'Books/Emma.md', 'Inside.md', 'Only there.md' ), Folder::files() );
+		$all = implode( "\n", array_map( array( $this, 'read' ), Folder::files() ) );
+		$this->assertStringNotContainsStringIgnoringCase( 'secret', $all );
+		$this->assertStringNotContainsStringIgnoringCase( 'hidden', $all );
+		$this->assertStringContainsString( (string) get_post_meta( $secret, Identity::META_KEY, true ), $this->read( 'Books/Emma.md' ) );
+		$this->assertStringContainsString( 'Year: 1815', $this->read( 'Books/Emma.md' ) );
+
+		// Read back, with an edit and even without the line that stands for it.
+		foreach ( Folder::files() as $path ) {
+			$this->append( $path, 'Edited outside.' );
+		}
+		$this->sync();
+		$file = (string) preg_replace( '/^traits: .*$/m', "traits: ['Books']", $this->read( 'Books/Emma.md' ) );
+		file_put_contents( $this->root . '/Books/Emma.md', $file );
+		$this->ingest( 'Books/Emma.md' );
+		$this->sync();
+
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertStringContainsString( 'Edited outside.', get_post( $both )->post_content );
+		$this->assertStringContainsString( 'Edited outside.', get_post( $child )->post_content );
+		$this->assertSame(
+			$known,
+			array(
+				'traits'  => ( new Documents() )->membership_ids( $both ),
+				'kind_of' => TraitHierarchy::parents( $books ),
+				'deal'    => Relations::relation_values( $both, $deal ),
+				'parent'  => wp_get_post_parent_id( $child ),
+				'only'    => ( new Documents() )->membership_ids( $row ),
+			)
+		);
+		$this->assertSame( '42', get_post_meta( $both, 'field-' . $amount, true ) );
+		$this->assertSame( '41', get_post_meta( $row, 'field-' . $amount, true ) );
+	}
+
+	public function test_a_name_in_a_file_does_not_find_a_collection_they_cannot_open(): void {
+		$this->collection( 'Secret deals' );
+		$mine = $this->own_page( 'Mine', 'Theirs.' );
+		$this->start_as( 'author' );
+		file_put_contents( $this->root . '/Mine.md', str_replace( "title: Mine\n", "title: Mine\ntraits: ['Secret deals']\n", $this->read( 'Mine.md' ) ) );
+		$this->ingest( 'Mine.md' );
+		$as_secret = array( ( new Documents() )->membership_ids( $mine ), ( new FolderSync() )->conflicts() );
+
+		file_put_contents( $this->root . '/Mine.md', str_replace( 'Secret deals', 'No such thing', $this->read( 'Mine.md' ) ) );
+		$this->ingest( 'Mine.md' );
+
+		$this->assertSame( array( array(), array() ), $as_secret );
+		$this->assertSame( $as_secret, array( ( new Documents() )->membership_ids( $mine ), ( new FolderSync() )->conflicts() ) );
+	}
+
+	public function test_unpublishing_a_collection_takes_its_name_out_of_the_files(): void {
+		$books = $this->collection( 'Hidden books' );
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'status' => 'publish' ) );
+		$row = $this->row( 'Emma', $books );
+		$this->give( $row );
+		$this->start_as( 'author' );
+		$this->assertSame( array( 'Hidden books.md', 'Hidden books/Emma.md' ), Folder::files() );
+
+		wp_set_current_user( 1 );
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'status' => 'private' ) );
+		Folder::flush();
+		$this->assertSame( array( 'Emma.md' ), Folder::files() );
+		$this->assertStringNotContainsString( 'Hidden', $this->read( 'Emma.md' ) );
+
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'status' => 'publish' ) );
+		Folder::flush();
+		$this->assertSame( array( 'Hidden books.md', 'Hidden books/Emma.md' ), Folder::files() );
+		$this->assertSame( array( $books ), ( new Documents() )->membership_ids( $row ) );
+	}
+
+	private function field( int $collection, string $title, string $type, array $settings = array() ): int {
+		$made = Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $collection . '/fields',
+			array(
+				'title' => $title,
+				'type'  => $type,
+			) + $settings
+		);
+		$this->assertIsArray( $made );
+		return (int) $made['id'];
+	}
+
+	/**
+	 * Makes the folder's owner a document's author.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private function give( int $id ): void {
+		wp_update_post(
+			array(
+				'ID'          => $id,
+				'post_author' => $this->owner,
+			)
+		);
+	}
+
 	private function start_as( string $role ): void {
 		$this->role( $role );
 		Folder::choose( $this->root, $this->owner );
@@ -251,7 +412,7 @@ final class Test_Folder_Access extends Folder_Test_Case {
 		return $id;
 	}
 
-	private function row( string $title, int $collection, array $meta = array() ): int {
+	private function row( string $title, int $collection, array $meta = array(), array $traits = array() ): int {
 		$created = Abilities::dispatch(
 			'POST',
 			'/wp/v2/crtxt_documents',
@@ -263,7 +424,7 @@ final class Test_Folder_Access extends Folder_Test_Case {
 			)
 		);
 		$this->assertIsArray( $created );
-		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( (int) $created['id'] ) );
+		$this->assertSame( array() === $traits ? array( $collection ) : $traits, ( new Documents() )->membership_ids( (int) $created['id'] ) );
 		return (int) $created['id'];
 	}
 

@@ -10,7 +10,8 @@
  * document), and
  * file URLs for files. A property whose name is taken, by a front matter
  * entry or another collection's property, gets the collection's title in
- * parentheses.
+ * parentheses. Of a collection the folder's owner can't open, only a UUID
+ * goes in `traits`, as in the app, and none of its properties.
  *
  * Calculated properties (formulas, rollups, IDs) aren't written; Cortext
  * fills them in. Nor are unticked checkboxes, which read as empty.
@@ -78,7 +79,7 @@ final class Properties {
 		// its collections.
 		usort( $collections, static fn( WP_Post $a, WP_Post $b ): int => strcmp( $a->post_title, $b->post_title ) );
 
-		$entries = array( self::TRAITS => array_map( static fn( WP_Post $collection ): string => $collection->post_title, $collections ) );
+		$entries = array( self::TRAITS => self::trait_names( $collections ) );
 		if ( $by_id ) {
 			$entries[ self::TRAITS ] = wp_list_pluck( $collections, 'ID' );
 			sort( $entries[ self::TRAITS ] );
@@ -92,6 +93,45 @@ final class Properties {
 			}
 		}
 		return $entries;
+	}
+
+	/**
+	 * Collections by name. The ones without a title to show go last, so
+	 * their place says nothing about it either.
+	 *
+	 * @param WP_Post[] $collections Collections.
+	 * @return string[]
+	 */
+	private static function trait_names( array $collections ): array {
+		$shown  = array_filter( $collections, static fn( WP_Post $collection ): bool => Folder::can_read( (int) $collection->ID ) );
+		$hidden = array_map( static fn( WP_Post $collection ): string => Names::of( (int) $collection->ID ), array_diff_key( $collections, $shown ) );
+		sort( $hidden );
+		return array_merge( array_values( wp_list_pluck( $shown, 'post_title' ) ), $hidden );
+	}
+
+	/**
+	 * The entries a file still has from collections its owner could open
+	 * before. Only those with the document's own value: any other line is
+	 * theirs.
+	 *
+	 * @param WP_Post             $post     Document.
+	 * @param string[]            $reserved Entry names already taken.
+	 * @param array<string,mixed> $existing The file's entries.
+	 * @return string[]
+	 */
+	public function hidden( WP_Post $post, array $reserved, array $existing ): array {
+		$collections = ( new Documents() )->find_traits_for_document( $post );
+		if ( array() === array_filter( $collections, static fn( WP_Post $collection ): bool => ! Folder::can_read( (int) $collection->ID ) ) ) {
+			return array();
+		}
+		$shown = $this->names( $post, $reserved );
+		$names = array();
+		foreach ( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ), true ) as $name => $field ) {
+			if ( isset( $existing[ $name ] ) && ! in_array( (string) $name, $shown, true ) && ( 'relation' === $field['type'] || $this->value( (int) $post->ID, $field['id'], $field['type'] ) === $existing[ $name ] ) ) {
+				$names[] = (string) $name;
+			}
+		}
+		return $names;
 	}
 
 	/**
@@ -161,12 +201,17 @@ final class Properties {
 	 *
 	 * @param WP_Post[] $collections Collections.
 	 * @param string[]  $reserved    Entry names already taken.
+	 * @param bool      $all         Also those of collections the folder's
+	 *                               owner can't open.
 	 * @return array<string,array{id:int,type:string,collection:int}>
 	 */
-	private function fields( array $collections, array $reserved ): array {
+	private function fields( array $collections, array $reserved, bool $all = false ): array {
 		$fields = array();
 		$counts = array();
 		foreach ( $collections as $collection ) {
+			if ( ! $all && ! Folder::can_read( (int) $collection->ID ) ) {
+				continue;
+			}
 			foreach ( Document::collection_field_ids( (int) $collection->ID ) as $field_id ) {
 				$type = (string) get_post_meta( $field_id, 'type', true );
 				if ( FieldTypeRegistry::is_computed( $type ) ) {

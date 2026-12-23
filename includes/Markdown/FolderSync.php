@@ -1264,7 +1264,7 @@ final class FolderSync {
 		// files' own links, need writing again.
 		foreach ( array_merge( array( $document_id ), $moved ) as $id ) {
 			Folder::queue( $id );
-			foreach ( $this->linked( $id ) as $other ) {
+			foreach ( self::linked( $id ) as $other ) {
 				Folder::queue( $other );
 			}
 		}
@@ -1288,7 +1288,7 @@ final class FolderSync {
 	 * @param int $document_id Document ID.
 	 * @return int[]
 	 */
-	private function linked( int $document_id ): array {
+	public static function linked( int $document_id ): array {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Relation values point at this document by ID.
 		$related   = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key LIKE %s AND meta_value = %s", 'field-%', (string) $document_id ) );
@@ -1765,9 +1765,10 @@ final class FolderSync {
 			}
 		};
 
-		$now    = ( new Documents() )->membership_ids( $id );
-		$add    = array_values( array_diff( $parsed['collections'], $now ) );
-		$remove = array_values( array_diff( $now, $parsed['collections'] ) );
+		$now = ( new Documents() )->membership_ids( $id );
+		$add = array_values( array_diff( $parsed['collections'], $now ) );
+		// One the folder's owner can't open isn't theirs to take off.
+		$remove = array_values( array_filter( array_diff( $now, $parsed['collections'] ), array( Folder::class, 'can_read' ) ) );
 		if ( array() !== $add || array() !== $remove ) {
 			$ask(
 				'PATCH',
@@ -1802,8 +1803,10 @@ final class FolderSync {
 			if ( null !== $parsed['layout'] ) {
 				$meta['cortext_detail_layout'] = $parsed['layout'];
 			}
-			if ( ! in_array( 'kind_of', $parsed['unread'], true ) && TraitHierarchy::parents( $id ) !== $parsed['kind_of'] ) {
-				$ask( 'PUT', '/cortext/v1/documents/' . $id . '/kind-of', array( 'collection_ids' => $parsed['kind_of'] ) );
+			$parents = TraitHierarchy::parents( $id );
+			$kind_of = array_values( array_unique( array_merge( $parsed['kind_of'], array_filter( $parents, static fn( int $kind ): bool => ! Folder::can_read( $kind ) ) ) ) );
+			if ( ! in_array( 'kind_of', $parsed['unread'], true ) && $parents !== $kind_of ) {
+				$ask( 'PUT', '/cortext/v1/documents/' . $id . '/kind-of', array( 'collection_ids' => $kind_of ) );
 			}
 		}
 		$params = array(
@@ -1819,7 +1822,11 @@ final class FolderSync {
 		if ( ! $parsed['archived'] && Documents::STATUS_ARCHIVED !== $status && $parsed['status'] !== $status ) {
 			$params['status'] = $parsed['status'];
 		}
-		if ( DocumentPlacement::is_in_tree( $id ) ) {
+		$parent = (int) get_post_field( 'post_parent', $id );
+		// A page inside one the owner can't open has its file at the root, and
+		// stays where it is unless the file moves.
+		$is_put = $parent > 0 && ! Folder::can_read( $parent ) && FolderPaths::dir( $path ) === $this->paths->folder( get_post( $id ) );
+		if ( DocumentPlacement::is_in_tree( $id ) && ! $is_put ) {
 			$params['parent'] = $this->owner( $path );
 		}
 		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, $params );
