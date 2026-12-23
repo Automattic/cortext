@@ -100,12 +100,256 @@ $palette-footer-height: $grid-unit-20 * 2 + 1px;
 	}
 }
 
+// The palette's search filters: chips below the search box or inside it, and
+// the list that sets one.
+$search-filter-bar-height: 45px;
+
+.cortext-search-filters {
+	display: flex;
+	gap: $grid-unit-05 + 2px;
+	min-width: 0;
+
+	&.is-below-box {
+		border-top: var(--cortext-shell-border-width, 1px) solid var(--cortext-chrome-border);
+		overflow-x: auto;
+		padding: $grid-unit-10 $grid-unit-20;
+		scrollbar-width: none;
+	}
+
+	&.is-in-box {
+		flex: 0 1 auto;
+		flex-wrap: wrap;
+		max-width: 75%;
+		padding-block: $grid-unit-10;
+	}
+}
+
+.cortext-search-filters__chip {
+	align-items: center;
+	border: 1px solid var(--cortext-chrome-border);
+	border-radius: 14px;
+	box-sizing: border-box;
+	color: var(--cortext-text-strong);
+	display: inline-flex;
+	flex: none;
+	font-size: 12px;
+	height: 28px;
+	max-width: 220px;
+
+	button {
+		align-items: center;
+		background: none;
+		border: 0;
+		border-radius: 14px;
+		color: inherit;
+		cursor: pointer;
+		display: flex;
+		font: inherit;
+		gap: 2px;
+		height: 100%;
+		min-width: 0;
+		padding: 0 $grid-unit-15 - 2px;
+
+		> span {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--cortext-accent);
+			outline-offset: 1px;
+		}
+	}
+
+	svg {
+		fill: currentcolor;
+		flex: none;
+		margin-inline-end: -4px;
+	}
+
+	&:not(.is-set):hover {
+		background: color-mix(in srgb, var(--cortext-text-strong) 6%, transparent);
+	}
+
+	&.is-set {
+		background: var(--cortext-menu-highlight-surface);
+		border-color: transparent;
+		color: var(--cortext-menu-highlight-text);
+
+		button:first-child {
+			padding-inline-end: 2px;
+		}
+	}
+
+	.cortext-search-filters__remove {
+		flex: none;
+		padding: 0 $grid-unit-10 0 2px;
+	}
+}
+
+.commands-command-menu .commands-command-menu__container .cortext-search-picker.cortext-search-picker[cmdk-root] {
+	background: var(--cortext-shell-surface);
+	border: 1px solid var(--cortext-chrome-border);
+	border-radius: $radius-medium;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+	box-sizing: border-box;
+	color: var(--cortext-text-strong);
+	display: block;
+	max-width: calc(100% - #{$grid-unit-20});
+	outline: none;
+	overflow: hidden;
+	position: absolute;
+	width: 280px;
+	z-index: 2;
+
+	[cmdk-input] {
+		background: none;
+		border: 0;
+		border-bottom: 1px solid var(--cortext-chrome-border);
+		box-shadow: none;
+		box-sizing: border-box;
+		color: inherit;
+		font-size: 13px;
+		height: 36px;
+		line-height: 36px;
+		padding: 0 $grid-unit-15;
+		width: 100%;
+	}
+
+	> [cmdk-list] {
+		border: 0;
+		height: auto;
+		max-height: 232px;
+		min-height: 0;
+		overflow: auto;
+		padding: $grid-unit-05;
+	}
+
+	[cmdk-item] {
+		align-items: center;
+		border-radius: $radius-small;
+		cursor: pointer;
+		display: flex;
+		font-size: 13px;
+		gap: $grid-unit-10;
+		min-height: 32px;
+		padding: 0 $grid-unit-10;
+	}
+
+	[cmdk-item][aria-selected="true"] {
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
+	}
+
+	[cmdk-item] svg {
+		fill: currentcolor;
+		flex: none;
+	}
+
+	[cmdk-empty] {
+		padding: $grid-unit-15;
+	}
+}
+
+.cortext-search-picker__icon {
+	display: flex;
+	flex: none;
+	width: 16px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.cortext-search-picker__name,
+.cortext-search-picker__detail {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cortext-search-picker__name {
+	flex: 1 0 auto;
+	max-width: 100%;
+}
+
+.cortext-search-picker__detail {
+	flex: 0 1 auto;
+	font-size: 12px;
+	opacity: 0.7;
+}
+
+.commands-command-menu__container {
+	position: relative;
+
+	.commands-command-menu__header:has(.is-in-box) [cmdk-input] {
+		flex: 1;
+		min-width: 80px;
+	}
+
+	.cortext-command-palette__snippet {
+		color: inherit;
+		opacity: 0.85;
+	}
+}
+
+// Only for the trial: the switch between the ways to add a filter.
+.cortext-search-trial {
+	align-items: center;
+	background: #1e1e1e;
+	border-radius: 20px;
+	box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+	color: #fff;
+	display: flex;
+	font-family: system-ui, sans-serif;
+	font-size: 12px;
+	gap: 2px;
+	inset-inline-start: 50%;
+	padding: 4px;
+	position: fixed;
+	transform: translateX(-50%);
+	top: 7px;
+	white-space: nowrap;
+	z-index: 1000001;
+
+	@media (max-width: 781px) {
+		bottom: 12px;
+		top: auto;
+	}
+
+	> span {
+		opacity: 0.7;
+		padding: 0 6px 0 10px;
+	}
+
+	button {
+		background: none;
+		border: 0;
+		border-radius: 16px;
+		color: inherit;
+		cursor: pointer;
+		font: inherit;
+		height: 30px;
+		padding: 0 10px;
+
+		&[aria-pressed="true"] {
+			background: #fff;
+			color: #1e1e1e;
+		}
+	}
+}
+
 // Two-column preview layout. CortextCommandMenu adds `is-previewing` only when
 // the viewport has room for both columns. Keep the list directly under cmdk
 // because upstream sizing and scrolling rules depend on it.
 .commands-command-menu.is-previewing {
 	// Core caps the modal at 70vh, which the header and the columns fill.
 	max-height: calc(70vh + #{$palette-footer-height});
+
+	&.has-filter-bar {
+		max-height: calc(70vh + #{$palette-footer-height + $search-filter-bar-height});
+	}
 }
 
 .commands-command-menu.is-previewing .commands-command-menu__container {
@@ -116,6 +360,7 @@ $palette-footer-height: $grid-unit-20 * 2 + 1px;
 	}
 
 	.commands-command-menu__header,
+	.cortext-search-filters.is-below-box,
 	.cortext-command-palette__footer {
 		grid-column: 1 / -1;
 	}

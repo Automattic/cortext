@@ -43,6 +43,12 @@ export function CommandIcon( { icon } ) {
 	return <Icon icon={ icon } size={ 16 } />;
 }
 
+function Pieces( { pieces } ) {
+	return pieces.map( ( { text, match }, index ) =>
+		match ? <mark key={ index }>{ text }</mark> : text
+	);
+}
+
 function PaletteItem( { entry, search } ) {
 	return (
 		<Command.Item
@@ -62,10 +68,14 @@ function PaletteItem( { entry, search } ) {
 				<div className="commands-command-menu__item-main">
 					<span className="cortext-command-palette__title">
 						<span className="commands-command-menu__item-label">
-							<TextHighlight
-								text={ entry.label }
-								highlight={ search }
-							/>
+							{ entry.labelPieces ? (
+								<Pieces pieces={ entry.labelPieces } />
+							) : (
+								<TextHighlight
+									text={ entry.label }
+									highlight={ search }
+								/>
+							) }
 						</span>
 						{ entry.location && (
 							<span className="cortext-command-palette__location">
@@ -81,6 +91,16 @@ function PaletteItem( { entry, search } ) {
 							/>
 						</span>
 					) }
+					{ entry.details && (
+						<span className="commands-command-menu__item-description">
+							{ entry.details }
+						</span>
+					) }
+					{ entry.snippet && (
+						<span className="commands-command-menu__item-description cortext-command-palette__snippet">
+							<Pieces pieces={ entry.snippet } />
+						</span>
+					) }
 				</div>
 				{ entry.hint && (
 					<span className="cortext-command-palette__hint">
@@ -92,7 +112,14 @@ function PaletteItem( { entry, search } ) {
 	);
 }
 
-function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
+function CommandInput( {
+	search,
+	setSearch,
+	placeholder,
+	onEmptyBackspace,
+	onLeaveStart,
+	focusKey,
+} ) {
 	const commandMenuInput = useRef();
 	const selectedValue = useCommandState( ( state ) => state.value );
 	const selectedItemId = selectedValue
@@ -101,7 +128,7 @@ function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
 
 	useEffect( () => {
 		commandMenuInput.current?.focus();
-	}, [] );
+	}, [ focusKey ] );
 
 	return (
 		<Command.Input
@@ -111,9 +138,15 @@ function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
 			placeholder={ placeholder ?? inputPlaceholder }
 			aria-activedescendant={ selectedItemId }
 			onKeyDown={ ( event ) => {
+				const { selectionStart, selectionEnd } = event.currentTarget;
+				const isAtStart = selectionStart === 0 && selectionEnd === 0;
+				if ( event.key === 'ArrowLeft' && isAtStart && onLeaveStart ) {
+					event.preventDefault();
+					onLeaveStart();
+				}
 				if (
 					event.key === 'Backspace' &&
-					! search &&
+					isAtStart &&
 					onEmptyBackspace
 				) {
 					event.preventDefault();
@@ -177,6 +210,13 @@ function PaletteFooter( { shortcuts } ) {
  * @param {*}        props.previewPane             Preview beside the list.
  * @param {?Object}  props.prompt                  Prompt shown over the list.
  * @param {Function} props.onLeavePrompt           Goes back from the prompt.
+ * @param {*}        props.filterTokens            Filters inside the search box.
+ * @param {*}        props.filterBar               Filters below it.
+ * @param {*}        props.filterPicker            List that sets a filter.
+ * @param {Function} props.onRemoveLastFilter      Backspace before the text.
+ * @param {Function} props.onEnterFilters          Left arrow before the text.
+ * @param {number}   props.inputFocusKey           Changes to focus the input.
+ * @param {Object}   props.containerRef            The palette's box.
  */
 export default function CortextCommandMenu( {
 	search = '',
@@ -192,6 +232,13 @@ export default function CortextCommandMenu( {
 	previewPane = null,
 	prompt = null,
 	onLeavePrompt = () => {},
+	filterTokens = null,
+	filterBar = null,
+	filterPicker = null,
+	onRemoveLastFilter = null,
+	onEnterFilters = null,
+	inputFocusKey = 0,
+	containerRef,
 } = {} ) {
 	const { registerShortcut } = useDispatch( keyboardShortcutsStore );
 	const { open, close } = useDispatch( commandsStore );
@@ -245,6 +292,7 @@ export default function CortextCommandMenu( {
 			className={ [
 				'commands-command-menu',
 				preview ? 'is-previewing' : null,
+				filterBar ? 'has-filter-bar' : null,
 			]
 				.filter( Boolean )
 				.join( ' ' ) }
@@ -261,7 +309,10 @@ export default function CortextCommandMenu( {
 			size={ preview ? 'large' : 'medium' }
 			contentLabel={ __( 'Command palette' ) }
 		>
-			<div className="commands-command-menu__container">
+			<div
+				ref={ containerRef }
+				className="commands-command-menu__container"
+			>
 				<Command
 					label={ commandMenuLabel }
 					loop
@@ -276,14 +327,20 @@ export default function CortextCommandMenu( {
 							className="commands-command-menu__header-search-icon"
 							icon={ inputIcon }
 						/>
+						{ filterTokens }
 						<CommandInput
 							key={ prompt ? 'prompt' : 'root' }
 							search={ search }
 							setSearch={ setSearch }
 							placeholder={ prompt?.placeholder }
-							onEmptyBackspace={ prompt ? onLeavePrompt : null }
+							onEmptyBackspace={
+								prompt ? onLeavePrompt : onRemoveLastFilter
+							}
+							onLeaveStart={ onEnterFilters }
+							focusKey={ inputFocusKey }
 						/>
 					</div>
+					{ filterBar }
 					{ /* Keep the list directly under cmdk because upstream
 					     styles use child selectors. */ }
 					<Command.List
@@ -326,6 +383,7 @@ export default function CortextCommandMenu( {
 						<PaletteFooter shortcuts={ shortcuts } />
 					) }
 				</Command>
+				{ filterPicker }
 			</div>
 		</Modal>
 	);

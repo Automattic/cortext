@@ -31,10 +31,29 @@ jest.mock( '../../../src/hooks/useMediaQuery', () => ( {
 	default: ( query ) =>
 		query.includes( 'max-height' ) ? mockIsShort : true,
 } ) );
-jest.mock( '../../../src/hooks/useDocuments', () => ( {
-	__esModule: true,
-	default: ( args ) => mockUseDocuments( args ),
-} ) );
+// The search answers what `mockUseDocuments` says, once it has resolved.
+jest.mock( '../../../src/hooks/useDocumentSearch', () => {
+	const { useLayoutEffect } = require( 'react' );
+	const { searchKey } = jest.requireActual(
+		'../../../src/hooks/useDocumentSearch'
+	);
+	const noValues = { people: [], places: [] };
+	return {
+		searchKey,
+		useFilterValues: () => noValues,
+		useDocumentSearch: ( key, onResult ) => {
+			const search = new URLSearchParams( key ).get( 'search' );
+			const answer = key ? mockUseDocuments( { search } ) : null;
+			useLayoutEffect( () => {
+				if ( answer?.hasResolved ) {
+					const documents = answer.error ? [] : answer.documents;
+					onResult( { key, documents, total: documents.length } );
+				}
+				// eslint-disable-next-line react-hooks/exhaustive-deps
+			}, [ key, onResult, answer?.hasResolved, answer?.documents ] );
+		},
+	};
+} );
 jest.mock( '../../../src/documents', () => ( {
 	documentTitle: ( document ) => document?.title?.raw ?? document?.title,
 	listIconForRecord: () => null,
