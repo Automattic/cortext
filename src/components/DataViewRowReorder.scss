@@ -179,6 +179,26 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	}
 }
 
+// A table with sub-items keeps its rows in place while one is dragged. The
+// row and the sub-items it takes along fade, and a line marks a place between
+// rows, starting at its level, like in the sidebar's tree.
+.cortext-row-moving {
+	background: var(--cortext-canvas-surface);
+	opacity: 0.6;
+	pointer-events: none;
+}
+
+.cortext-row-drop-line {
+	height: 2px;
+	background: var(--cortext-accent);
+	pointer-events: none;
+}
+
+.cortext-row-drop-place {
+	position: fixed;
+	pointer-events: none;
+}
+
 // The preview gets the source row's measured size. Use inset shadows for the
 // accent and outline; real borders, or an outer outline shadow, make it look
 // wider than the source row.

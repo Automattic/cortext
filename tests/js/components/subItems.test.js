@@ -1,4 +1,5 @@
 import {
+	moveInLevels,
 	canNestView,
 	flattenSubItems,
 	subItemsQueryArgs,
@@ -190,5 +191,51 @@ describe( 'settleFromTheTop', () => {
 		);
 
 		expect( requested ).toEqual( pair );
+	} );
+} );
+
+describe( 'moveInLevels', () => {
+	const levels = {
+		rows: [
+			{ id: 1, child_count: 2 },
+			{ id: 4, child_count: 0 },
+		],
+		childrenByParent: new Map( [
+			[
+				1,
+				[
+					{ id: 2, parent: 1, child_count: 1 },
+					{ id: 3, parent: 1, child_count: 0 },
+				],
+			],
+			[ 2, [ { id: 5, parent: 2, child_count: 0 } ] ],
+		] ),
+	};
+	const ids = ( list ) => list.map( ( { id } ) => id );
+	const move = ( change ) => moveInLevels( levels, change );
+
+	it( 'reorders a level without touching the counts', () => {
+		const next = move( { rowId: 3, parentId: 1, beforeId: 2 } );
+		expect( ids( next.childrenByParent.get( 1 ) ) ).toEqual( [ 3, 2 ] );
+		expect( next.rows ).toBe( levels.rows );
+	} );
+
+	it( 'changes the parent, both counts, and keeps what the row had inside', () => {
+		const next = move( { rowId: 2, parentId: 0, afterId: 1 } );
+		expect( ids( next.rows ) ).toEqual( [ 1, 2, 4 ] );
+		expect( next.rows[ 0 ].child_count ).toBe( 1 );
+		expect( next.rows[ 1 ].parent ).toBe( 0 );
+		expect( ids( next.childrenByParent.get( 1 ) ) ).toEqual( [ 3 ] );
+		expect( ids( next.childrenByParent.get( 2 ) ) ).toEqual( [ 5 ] );
+	} );
+
+	it( 'gives a row its first sub-item', () => {
+		const next = move( { rowId: 3, parentId: 4 } );
+		expect( ids( next.childrenByParent.get( 4 ) ) ).toEqual( [ 3 ] );
+		expect( next.rows[ 1 ].child_count ).toBe( 1 );
+	} );
+
+	it( 'leaves the lists alone when the row is not in them', () => {
+		expect( move( { rowId: 9, parentId: 0 } ) ).toBeNull();
 	} );
 } );

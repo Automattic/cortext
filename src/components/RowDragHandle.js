@@ -166,13 +166,25 @@ export default function RowDragHandle( {
 							if ( eventName === 'onPointerDown' ) {
 								capturePointer( event );
 							}
+							if (
+								isDragging &&
+								eventName === 'onKeyDown' &&
+								KEYBOARD_DRAG_CODES.has( event.code )
+							) {
+								// These keys move or drop the row. The keyboard
+								// sensor listens on the document, so they have to
+								// get there; prevented, nothing on the way takes
+								// them.
+								event.preventDefault();
+								return;
+							}
 							event.stopPropagation();
 							handler?.( event );
 						},
 					]
 				)
 			),
-		[ listeners ]
+		[ isDragging, listeners ]
 	);
 
 	useLayoutEffect( () => {

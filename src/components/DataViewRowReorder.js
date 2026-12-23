@@ -46,17 +46,17 @@ import { canEditRow } from '../documents/readOnly';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
 
-const DRAG_ACTIVATION_DISTANCE = 5;
-const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
-const MANUAL_SORT_ID = 'manual';
-const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
+export const DRAG_ACTIVATION_DISTANCE = 5;
+export const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
+export const MANUAL_SORT_ID = 'manual';
+export const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
 const ROW_DROP_CORRECTION_DURATION = 60;
 const ROW_DROP_REMEASURE_FRAMES = 2;
 const ROW_DISPLACED_CLASS = 'cortext-row-reorder-target--displaced';
 const ROW_ACTIVE_CLASS = 'cortext-row-reorder-target--active';
 const ROW_DROP_GAP = 'gap';
 const ROW_DROP_ITEM = 'item';
-const ROW_DRAGGING_CLASS = 'cortext-row-dragging';
+export const ROW_DRAGGING_CLASS = 'cortext-row-dragging';
 const ROW_SUPPRESS_HOVER_CLASS = 'cortext-row-reorder-suppress-hover';
 const ROW_NO_TRANSITION_CLASS = 'cortext-row-reorder-no-transition';
 const ADD_FIELD_ID = '__add_field';
@@ -96,8 +96,8 @@ function lockableSensor( Sensor ) {
 	return LockableSensor;
 }
 
-const LockablePointerSensor = lockableSensor( PointerSensor );
-const LockableKeyboardSensor = lockableSensor( KeyboardSensor );
+export const LockablePointerSensor = lockableSensor( PointerSensor );
+export const LockableKeyboardSensor = lockableSensor( KeyboardSensor );
 
 function rowLabel( row ) {
 	const title = row?.title;
@@ -755,7 +755,7 @@ function appendPlainPreviewContent( node, cells ) {
 	}
 }
 
-function RowDragPreview( { row } ) {
+export function RowDragPreview( { row, className = '' } ) {
 	const contentRef = useRef( null );
 	// The table row can be much wider than the visible block because DataViews
 	// keeps scrolled-out cells in the DOM. Use the measured viewport width when
@@ -791,7 +791,8 @@ function RowDragPreview( { row } ) {
 			className={
 				`cortext-row-drag-preview cortext-row-drag-preview--${ density }` +
 				( isGridCard ? ' cortext-row-drag-preview--grid-card' : '' ) +
-				( isListRow ? ' cortext-row-drag-preview--list-row' : '' )
+				( isListRow ? ' cortext-row-drag-preview--list-row' : '' ) +
+				( className ? ` ${ className }` : '' )
 			}
 			style={ {
 				width: `${ width }px`,
@@ -860,7 +861,7 @@ function findRenderedRows( wrapper, view, rows ) {
 		.filter( Boolean );
 }
 
-function useRenderedRows( wrapperRef, view, rows, isDragging ) {
+export function useRenderedRows( wrapperRef, view, rows, isDragging ) {
 	const [ renderedRows, setRenderedRows ] = useState( [] );
 	const renderedRowsRef = useRef( renderedRows );
 	renderedRowsRef.current = renderedRows;
@@ -1631,7 +1632,7 @@ function RowGapDropZone( { gap, activeDrop } ) {
 // A dashed outline where the dragged row will land: the gap the other rows
 // open, or the row's own place while nothing moves. It follows the gap with
 // the rows' transition, and the preview covers it when it lands.
-function RowDropPlaceholder( { rect, isGrid } ) {
+export function RowDropPlaceholder( { rect, isGrid } ) {
 	return (
 		<div
 			className={
@@ -1680,6 +1681,24 @@ function RowItemDropZone( { row } ) {
 			} }
 			aria-hidden="true"
 		/>
+	);
+}
+
+// Placing a row by hand in a sorted view clears the sort, so it asks first.
+export function ManualSortDialog( { onConfirm, onCancel } ) {
+	return (
+		<ConfirmDialog
+			onConfirm={ onConfirm }
+			onCancel={ onCancel }
+			confirmButtonText={ __( 'Keep this order', 'cortext' ) }
+		>
+			<p>
+				{ __(
+					'Documents will stay where you dropped them, and the current sort will be cleared.',
+					'cortext'
+				) }
+			</p>
+		</ConfirmDialog>
 	);
 }
 
@@ -2423,18 +2442,10 @@ export default function DataViewRowReorder( {
 				? createPortal( dragOverlay, getReorderBody() )
 				: dragOverlay }
 			{ pendingRequest ? (
-				<ConfirmDialog
+				<ManualSortDialog
 					onConfirm={ onConfirmManualSort }
 					onCancel={ onCancelManualSort }
-					confirmButtonText={ __( 'Keep this order', 'cortext' ) }
-				>
-					<p>
-						{ __(
-							'Documents will stay where you dropped them, and the current sort will be cleared.',
-							'cortext'
-						) }
-					</p>
-				</ConfirmDialog>
+				/>
 			) : null }
 		</DndContext>
 	);
