@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
 use Cortext\Runtime\Experiments;
+use Cortext\Sync\RunLedger;
 use WP_REST_Request;
 
 final class Sources {
@@ -40,6 +41,12 @@ final class Sources {
 	/** On a row: its id in the source. */
 	public const META_ROW_ID = '_cortext_source_id';
 
+	/** On a row: its address in the source. */
+	public const META_ROW_URL = '_cortext_source_url';
+
+	/** On a row: what identifies its address (see `Source::row_key`). */
+	public const META_ROW_KEY = '_cortext_source_row_key';
+
 	/** On a field: the key of the source property it shows. */
 	public const META_FIELD_KEY = '_cortext_source_key';
 
@@ -48,6 +55,9 @@ final class Sources {
 
 	/** Read-only REST field saying a row comes from a source. */
 	public const REST_SYNCED = 'cortext_synced';
+
+	/** Read-only REST field saying where a synced row comes from. */
+	public const REST_ORIGIN = 'cortext_synced_from';
 
 	public function register(): void {
 		add_filter( 'cortext_experiments', array( self::class, 'add_experiment' ) );
@@ -115,6 +125,71 @@ final class Sources {
 				),
 			)
 		);
+		register_rest_field(
+			Document::POST_TYPE,
+			self::REST_ORIGIN,
+			array(
+				'get_callback' => static fn( array $post ): ?array => self::origin( (int) $post['id'] ),
+				'schema'       => array(
+					'description' => __( 'Where a synced document comes from, or null.', 'cortext' ),
+					'type'        => array( 'object', 'null' ),
+					'context'     => array( 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Where a synced row comes from: its source's name and its address
+	 * there. Null for any other document.
+	 *
+	 * @param int $row_id Row document ID.
+	 * @return array{name:string,url:string}|null
+	 */
+	public static function origin( int $row_id ): ?array {
+		if ( ! self::is_synced_row( $row_id ) ) {
+			return null;
+		}
+		$synced = self::of( (int) get_post_meta( $row_id, RunLedger::META_OWNER, true ) );
+		return array(
+			'name' => null === $synced ? '' : $synced['source']->name(),
+			'url'  => (string) get_post_meta( $row_id, self::META_ROW_URL, true ),
+		);
+	}
+
+	/**
+	 * The synced document a web address opens in its source, that the current
+	 * user can read, or 0.
+	 *
+	 * @param string $url A web address.
+	 */
+	public static function find_by_url( string $url ): int {
+		foreach ( self::all() as $source ) {
+			$key = $source->row_key( $url );
+			if ( null === $key ) {
+				continue;
+			}
+			$ids = get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => array( 'private', 'publish' ),
+					'meta_key'       => self::META_ROW_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value'     => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					'orderby'        => 'ID',
+					'order'          => 'ASC',
+					'fields'         => 'ids',
+					'posts_per_page' => 10,
+					'no_found_rows'  => true,
+				)
+			);
+			foreach ( $ids as $id ) {
+				if ( current_user_can( 'read_post', (int) $id ) ) {
+					return (int) $id;
+				}
+			}
+		}
+		return 0;
 	}
 
 	/**

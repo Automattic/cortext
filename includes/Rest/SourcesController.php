@@ -67,6 +67,21 @@ final class SourcesController {
 		);
 		register_rest_route(
 			self::NAMESPACE,
+			'/sources/document',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'find_document' ),
+				'permission_callback' => array( $this, 'can_create' ),
+				'args'                => array(
+					'url' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
 			'/collections/(?P<id>\d+)/sync',
 			array(
 				'methods'             => 'POST',
@@ -142,6 +157,11 @@ final class SourcesController {
 			return $designated;
 		}
 		Sources::attach( (int) $id, $type, $config, $user_id );
+		$prepared = ( new SyncRunner() )->prepare( (int) $id );
+		if ( $prepared instanceof WP_Error ) {
+			wp_delete_post( (int) $id, true );
+			return $prepared;
+		}
 
 		return new WP_REST_Response(
 			array(
@@ -150,6 +170,16 @@ final class SourcesController {
 			),
 			201
 		);
+	}
+
+	/**
+	 * The synced document a web address opens in its source: `{ id }`, 0 when
+	 * there's none the user can read.
+	 *
+	 * @param WP_REST_Request $request Request with `url`.
+	 */
+	public function find_document( WP_REST_Request $request ): WP_REST_Response {
+		return new WP_REST_Response( array( 'id' => Sources::find_by_url( (string) $request->get_param( 'url' ) ) ), 200 );
 	}
 
 	public function sync( WP_REST_Request $request ): WP_REST_Response|WP_Error {

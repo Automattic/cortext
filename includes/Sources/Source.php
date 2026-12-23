@@ -68,12 +68,33 @@ interface Source {
 	/**
 	 * The properties the source fills in, in order, as `{ key, name, type,
 	 * options? }`. `key` ties a property to its field and never changes;
-	 * `options` lists `{ value, label, color }` for a select.
+	 * `options` lists `{ value, label, color }` for a select. A property of
+	 * type `parent` nests the rows as sub-items, under the row each one names
+	 * in `parent`; its `children_name` names the property on the other side.
 	 *
 	 * @param array $config Settings the collection was created with.
 	 * @return array[]
 	 */
 	public function schema( array $config ): array;
+
+	/**
+	 * The views a new collection starts with, as `{ title, type, fields,
+	 * filters?, sort?, group? }`, naming properties by key. `filters` lists
+	 * `[ key, operator, value ]`, `sort` is `[ key, direction ]`, and `group`
+	 * is what a board's columns are. None leaves the usual table.
+	 *
+	 * @param array $config Settings the collection was created with.
+	 * @return array[]
+	 */
+	public function views( array $config ): array;
+
+	/**
+	 * What identifies the row a web address opens, or null when the source
+	 * has no row at that address. Addresses of the same row share a key.
+	 *
+	 * @param string $url A web address.
+	 */
+	public function row_key( string $url ): ?string;
 
 	/**
 	 * One page of rows.
@@ -83,9 +104,10 @@ interface Source {
 	 * everything instead of what changed since. Later calls get the cursor
 	 * the previous page returned.
 	 *
-	 * Each row is `{ id, title, values, edited_time, content? }`: `values`
-	 * by property key, and `content` as block markup, or left out to keep
-	 * the body as it is. The page is `{ rows, cursor, complete }`: `cursor`
+	 * Each row is `{ id, title, values, edited_time, content?, url?, parent? }`:
+	 * `values` by property key, `content` as block markup, or left out to keep
+	 * the body as it is, `url` where the row opens in the source, and `parent`
+	 * the address of the row it sits under, or an empty string. The page is `{ rows, cursor, complete }`: `cursor`
 	 * is null on the last page, and `complete` says whether the listing
 	 * went through everything the source has, so rows it didn't see were
 	 * deleted there.

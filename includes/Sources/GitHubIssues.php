@@ -9,8 +9,18 @@
  *
  * GitHub lists issues and pull requests together, and a new comment
  * updates its issue, so a sync after the first asks for what was updated
- * since the last one and fetches the comments of those. The first sync brings open items and the ones closed in the last 90
- * days, or the whole history when the collection asks for it. Only a sync of
+ * since the last one and fetches the comments of those. The first sync brings
+ * open items and the ones closed in the last 90 days, or the whole history
+ * when the collection asks for it. It reads the repository's comments first,
+ * a hundred at a time, unless there are too many to keep around.
+ *
+ * Labels that share a prefix, like `priority: high` and `priority: low`,
+ * also fill in a property of their own, so a board can group by it.
+ *
+ * Public repositories sync without an account. Private ones sync with the
+ * token of whoever created the collection.
+ *
+Only a sync of
  * the whole history sees everything, so only that one takes out rows GitHub
  * no longer has.
  *
@@ -39,8 +49,20 @@ final class GitHubIssues implements Source {
 	/** Issues per page. Each one with comments costs a request of its own. */
 	private const PER_PAGE = 25;
 
-	/** Comments per page of an issue's comments. */
+	/** Issues per page when their comments are already here. */
+	private const PER_PAGE_WITH_COMMENTS = 100;
+
+	/** Comments per page. */
 	private const COMMENTS_PER_PAGE = 100;
+
+	/** Pages of a repository's comments worth reading ahead of its issues. */
+	private const MAX_COMMENT_PAGES = 10;
+
+	/** Label prefixes an issue has one label of, so a board can group by them. */
+	private const SINGLE_LABEL_GROUPS = array( 'priority', 'status', 'severity', 'size', 'effort' );
+
+	/** Values of those that have an order GitHub doesn't know, in order. */
+	private const RANKED_LABELS = array( 'critical', 'urgent', 'highest', 'high', 'medium', 'normal', 'low', 'lowest' );
 
 	/** Option colors for a row's state. */
 	private const STATE_COLORS = array(
@@ -70,26 +92,27 @@ final class GitHubIssues implements Source {
 		if ( null === $repo ) {
 			return new WP_Error( 'cortext_github_repo', __( 'Couldn\'t tell which repository that is. Name it as owner/name, like WordPress/gutenberg.', 'cortext' ), array( 'status' => 400 ) );
 		}
-		$client = $this->client( $user_id );
-		if ( null === $client ) {
-			return new WP_Error( 'cortext_github_not_connected', __( 'Couldn\'t reach GitHub: connect it first.', 'cortext' ), array( 'status' => 409 ) );
-		}
-		$found = $client->get( "/repos/{$repo}" );
+		$client = self::client( $user_id );
+		$found  = $client->get( "/repos/{$repo}" );
 		if ( $found instanceof WP_Error ) {
 			return $found;
 		}
 
-		$kinds = (string) ( $config['kinds'] ?? 'both' );
+		$kinds  = (string) ( $config['kinds'] ?? 'both' );
+		$labels = $client->get( "/repos/{$repo}/labels", array( 'per_page' => 100 ) );
 		return array(
 			// GitHub's own spelling of the name.
 			'repo'    => (string) ( $found['body']['full_name'] ?? $repo ),
 			'kinds'   => in_array( $kinds, array( 'issues', 'pulls', 'both' ), true ) ? $kinds : 'both',
 			'history' => 'all' === ( $config['history'] ?? '' ) ? 'all' : 'recent',
+			'private' => ! empty( $found['body']['private'] ),
+			// Without them, labels only show in the Labels property.
+			'groups'  => $labels instanceof WP_Error ? array() : self::label_groups( (array) $labels['body'] ),
 		);
 	}
 
 	public function can_sync( array $config, int $user_id ): bool {
-		return null !== $this->client( $user_id );
+		return ! self::needs_account( $config ) || null !== ( new Connection( $user_id ) )->token();
 	}
 
 	public function label( array $config ): string {
@@ -141,6 +164,7 @@ final class GitHubIssues implements Source {
 		}
 		return array_merge(
 			$schema,
+			self::label_group_properties( $config ),
 			array(
 				array(
 					'key'  => 'labels',
@@ -182,24 +206,222 @@ final class GitHubIssues implements Source {
 					'name' => __( 'Link', 'cortext' ),
 					'type' => 'url',
 				),
+				array(
+					'key'           => 'parent',
+					'name'          => __( 'Parent issue', 'cortext' ),
+					'type'          => 'parent',
+					'children_name' => __( 'Sub-issues', 'cortext' ),
+				),
 			)
 		);
 	}
 
-	public function fetch( array $config, int $user_id, array $cursor ): array|WP_Error {
-		$client = $this->client( $user_id );
-		if ( null === $client ) {
-			return new WP_Error( 'cortext_github_not_connected', __( 'Couldn\'t reach GitHub: connect it first.', 'cortext' ), array( 'status' => 409 ) );
+	public function views( array $config ): array {
+		$kinds       = $config['kinds'] ?? 'both';
+		$only        = static fn( string $kind ): array => 'both' === $kinds ? array( array( 'kind', 'isAny', array( $kind ) ) ) : array();
+		$open_issues = array_merge( $only( 'issue' ), array( array( 'state', 'isAny', array( 'Open' ) ) ) );
+		$groups      = array_map( array( self::class, 'label_group_key' ), array_keys( $config['groups'] ?? array() ) );
+		$single      = array_values( array_intersect( array_map( array( self::class, 'label_group_key' ), self::SINGLE_LABEL_GROUPS ), $groups ) );
+		$views       = array();
+		if ( 'pulls' !== $kinds ) {
+			$views[] = array(
+				'title'   => __( 'Open issues', 'cortext' ),
+				'type'    => 'table',
+				'fields'  => array_merge( array( 'number' ), array() === $groups ? array( 'labels', 'milestone' ) : $groups, array( 'assignees', 'updated' ) ),
+				'filters' => $open_issues,
+				'sort'    => array( 'updated', 'desc' ),
+			);
+			$views[] = array(
+				'title'   => __( 'Board', 'cortext' ),
+				'type'    => 'board',
+				'group'   => $single[0] ?? 'milestone',
+				'fields'  => array_merge( array( 'number' ), array() === $groups ? array( 'labels' ) : array_values( array_diff( $groups, $single ) ), array( 'assignees' ) ),
+				'filters' => $open_issues,
+				'sort'    => array( 'updated', 'desc' ),
+			);
 		}
+		if ( 'issues' !== $kinds ) {
+			$views[] = array(
+				'title'   => __( 'Pull requests', 'cortext' ),
+				'type'    => 'board',
+				'group'   => 'state',
+				'fields'  => array( 'number', 'labels', 'author' ),
+				'filters' => $only( 'pull' ),
+				'sort'    => array( 'updated', 'desc' ),
+			);
+		}
+		$views[] = array(
+			'title'  => __( 'Everything', 'cortext' ),
+			'type'   => 'table',
+			'fields' => array_merge( array( 'number', 'state' ), 'both' === $kinds ? array( 'kind' ) : array(), array( 'labels', 'milestone', 'assignees', 'author', 'updated' ) ),
+			'sort'   => array( 'updated', 'desc' ),
+		);
+		return $views;
+	}
 
-		$listings = self::listings( $config, $cursor );
-		$page     = $this->list_page( $client, $config, $cursor, $listings );
+	/**
+	 * Labels by the prefix they share, for the prefixes more than one label
+	 * has, as `{ value, color }` options.
+	 *
+	 * @param array[] $labels The repository's labels.
+	 * @return array<string,array[]>
+	 */
+	public static function label_groups( array $labels ): array {
+		$groups = array();
+		foreach ( $labels as $label ) {
+			$parts = self::label_parts( (string) ( $label['name'] ?? '' ) );
+			if ( null !== $parts ) {
+				$groups[ $parts[0] ][] = array(
+					'value' => $parts[1],
+					'color' => self::palette_color( (string) ( $label['color'] ?? '' ) ),
+				);
+			}
+		}
+		$rank = static function ( array $option ): int {
+			$found = array_search( strtolower( $option['value'] ), self::RANKED_LABELS, true );
+			return false === $found ? count( self::RANKED_LABELS ) : $found;
+		};
+		foreach ( $groups as &$options ) {
+			usort( $options, static fn( array $a, array $b ): int => $rank( $a ) <=> $rank( $b ) );
+		}
+		return array_filter( $groups, static fn( array $options ): bool => count( $options ) > 1 );
+	}
+
+	/**
+	 * A label's prefix, in lowercase, and the rest, or null without one.
+	 *
+	 * @param string $name Label name, like `priority: high`.
+	 * @return array{0:string,1:string}|null
+	 */
+	private static function label_parts( string $name ): ?array {
+		return preg_match( '#^([\w -]{2,30}?)\s*[:/]\s*(\S.*)$#u', $name, $match ) ? array( strtolower( $match[1] ), $match[2] ) : null;
+	}
+
+	private static function label_group_key( string $prefix ): string {
+		return 'label:' . $prefix;
+	}
+
+	/**
+	 * The properties filled in by labels that share a prefix.
+	 *
+	 * @param array $config Collection settings.
+	 * @return array[]
+	 */
+	private static function label_group_properties( array $config ): array {
+		$properties = array();
+		foreach ( $config['groups'] ?? array() as $prefix => $options ) {
+			$name = ucfirst( $prefix );
+			if ( in_array( $prefix, array( 'type', 'state' ), true ) ) {
+				/* translators: %s: what a group of labels is about, like "Type". */
+				$name = sprintf( __( '%s label', 'cortext' ), $name );
+			}
+			$properties[] = array(
+				'key'     => self::label_group_key( $prefix ),
+				'name'    => $name,
+				'type'    => in_array( $prefix, self::SINGLE_LABEL_GROUPS, true ) ? 'select' : 'multiselect',
+				'options' => $options,
+			);
+		}
+		return $properties;
+	}
+
+	public function row_key( string $url ): ?string {
+		// GitHub sends an issue's address to its pull request and back, so
+		// both name the same row.
+		return preg_match( '#^https?://(?:www\.)?(?:github\.com|api\.github\.com/repos)/([\w-]+/[\w.-]+)/(?:issues|pull)/(\d+)/?$#i', $url, $match )
+			? 'github:' . strtolower( $match[1] ) . '#' . $match[2]
+			: null;
+	}
+
+	public function fetch( array $config, int $user_id, array $cursor ): array|WP_Error {
+		$page = $this->next_page( self::client( $user_id ), $config, $cursor );
 		if ( $page instanceof WP_Error && 'cortext_github_unauthorized' === $page->get_error_code() ) {
-			// GitHub no longer takes the token, so it's forgotten and
-			// whoever created the collection is asked to connect again.
+			// GitHub no longer takes the token, so it's forgotten. A public
+			// repository goes on without one; for a private one, whoever
+			// created the collection is asked to connect again.
 			( new Connection( $user_id ) )->delete();
+			if ( ! self::needs_account( $config ) ) {
+				return $this->next_page( self::client( $user_id ), $config, $cursor );
+			}
 		}
 		return $page;
+	}
+
+	/**
+	 * The next page of a sync: the repository's comments first when it lists
+	 * everything, then its issues.
+	 *
+	 * @param Client $client Client.
+	 * @param array  $config Collection settings.
+	 * @param array  $cursor Where the sync is.
+	 * @return array|WP_Error
+	 */
+	private function next_page( Client $client, array $config, array $cursor ): array|WP_Error {
+		if ( ! empty( $cursor['full'] ) && ! isset( $cursor['comments'] ) ) {
+			return $this->comments_page( $client, $config, $cursor );
+		}
+		return $this->list_page( $client, $config, $cursor, self::listings( $config, $cursor ) );
+	}
+
+	/**
+	 * Reads a page of the repository's comments and puts it aside for the
+	 * issues that come next. A repository with too many leaves none aside,
+	 * and each issue asks for its own.
+	 *
+	 * @param Client $client Client.
+	 * @param array  $config Collection settings.
+	 * @param array  $cursor Where the sync is.
+	 * @return array|WP_Error A page without rows.
+	 */
+	private function comments_page( Client $client, array $config, array $cursor ): array|WP_Error {
+		$page = isset( $cursor['comments_next'] )
+			? $client->get( (string) $cursor['comments_next'] )
+			: $client->get( '/repos/' . $config['repo'] . '/issues/comments', array( 'per_page' => self::COMMENTS_PER_PAGE ) );
+		if ( $page instanceof WP_Error ) {
+			return $page;
+		}
+
+		$aside = (string) ( $cursor['aside'] ?? 'cortext_github_comments_' . wp_generate_uuid4() );
+		$next  = array(
+			'since' => $cursor['since'] ?? '',
+			'full'  => true,
+		);
+		if ( $page['last'] > self::MAX_COMMENT_PAGES ) {
+			$next['comments'] = '';
+		} else {
+			$comments = get_transient( $aside );
+			$comments = is_array( $comments ) ? $comments : array();
+			foreach ( (array) $page['body'] as $comment ) {
+				$number                = (int) basename( (string) ( $comment['issue_url'] ?? '' ) );
+				$comments[ $number ][] = self::comment( (array) $comment );
+			}
+			set_transient( $aside, $comments, DAY_IN_SECONDS );
+			if ( null === $page['next'] ) {
+				$next['comments'] = $aside;
+			} else {
+				$next['aside']         = $aside;
+				$next['comments_next'] = $page['next'];
+			}
+		}
+
+		return array(
+			'rows'     => array(),
+			'cursor'   => $next,
+			'complete' => false,
+		);
+	}
+
+	/**
+	 * What a row's content uses of a comment.
+	 *
+	 * @param array $comment GitHub comment.
+	 */
+	private static function comment( array $comment ): array {
+		return array(
+			'user'       => array( 'login' => (string) ( $comment['user']['login'] ?? '' ) ),
+			'created_at' => (string) ( $comment['created_at'] ?? '' ),
+			'body_html'  => (string) ( $comment['body_html'] ?? '' ),
+		);
 	}
 
 	/**
@@ -220,6 +442,8 @@ final class GitHubIssues implements Source {
 			return $page;
 		}
 
+		$aside   = empty( $cursor['comments'] ) ? null : get_transient( (string) $cursor['comments'] );
+		$aside   = is_array( $aside ) ? $aside : array();
 		$rows    = array();
 		$options = array(
 			'labels'    => array(),
@@ -229,8 +453,9 @@ final class GitHubIssues implements Source {
 			if ( ! is_array( $item ) || ! $this->wanted( $config, $item ) ) {
 				continue;
 			}
-			$comments = array();
-			if ( (int) ( $item['comments'] ?? 0 ) > 0 ) {
+			$comments = $aside[ (int) $item['number'] ] ?? array();
+			// Also when one was written since they were put aside.
+			if ( count( $comments ) !== (int) ( $item['comments'] ?? 0 ) ) {
 				$comments = $this->comments( $client, $config, $item );
 				if ( $comments instanceof WP_Error ) {
 					return $comments;
@@ -261,6 +486,9 @@ final class GitHubIssues implements Source {
 			$next = array_merge( $cursor, array( 'step' => $step + 1 ) );
 			unset( $next['next'] );
 		}
+		if ( null === $next && ! empty( $cursor['comments'] ) ) {
+			delete_transient( (string) $cursor['comments'] );
+		}
 
 		return array(
 			'rows'     => $rows,
@@ -287,7 +515,7 @@ final class GitHubIssues implements Source {
 			// page being read.
 			'sort'      => 'created',
 			'direction' => 'asc',
-			'per_page'  => self::PER_PAGE,
+			'per_page'  => empty( $cursor['comments'] ) ? self::PER_PAGE : self::PER_PAGE_WITH_COMMENTS,
 		);
 		if ( empty( $cursor['full'] ) ) {
 			return array(
@@ -371,6 +599,12 @@ final class GitHubIssues implements Source {
 		if ( 'both' === ( $config['kinds'] ?? 'both' ) ) {
 			$values['kind'] = $is_pull ? 'pull' : 'issue';
 		}
+		$parts = array_filter( array_map( array( self::class, 'label_parts' ), $values['labels'] ) );
+		foreach ( array_keys( $config['groups'] ?? array() ) as $prefix ) {
+			$named = array_column( array_filter( $parts, static fn( array $part ): bool => $part[0] === $prefix ), 1 );
+
+			$values[ self::label_group_key( $prefix ) ] = in_array( $prefix, self::SINGLE_LABEL_GROUPS, true ) ? (string) ( $named[0] ?? '' ) : $named;
+		}
 
 		return array(
 			'id'          => (string) $item['id'],
@@ -378,6 +612,8 @@ final class GitHubIssues implements Source {
 			'values'      => $values,
 			'edited_time' => (string) ( $item['updated_at'] ?? '' ),
 			'content'     => self::content( (string) ( $item['body_html'] ?? '' ), $comments ),
+			'url'         => (string) ( $item['html_url'] ?? '' ),
+			'parent'      => (string) ( $item['parent_issue_url'] ?? '' ),
 		);
 	}
 
@@ -503,8 +739,21 @@ final class GitHubIssues implements Source {
 		return null;
 	}
 
-	private function client( int $user_id ): ?Client {
-		$token = ( new Connection( $user_id ) )->token();
-		return null === $token ? null : new Client( $token );
+	/**
+	 * Whether the repository only syncs with its creator's token.
+	 *
+	 * @param array $config Collection settings.
+	 */
+	private static function needs_account( array $config ): bool {
+		return false !== ( $config['private'] ?? true );
+	}
+
+	/**
+	 * A client with the user's token, or one that only reads what's public.
+	 *
+	 * @param int $user_id User who created the collection.
+	 */
+	private static function client( int $user_id ): Client {
+		return new Client( ( new Connection( $user_id ) )->token() );
 	}
 }

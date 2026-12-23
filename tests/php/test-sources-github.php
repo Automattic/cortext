@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\GitHub\Connection;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -16,13 +17,16 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
+use Cortext\Relations;
 use Cortext\Rest\GitHubController;
 use Cortext\Rest\SourcesController;
 use Cortext\Runtime\Experiments;
 use Cortext\Sources\GitHubIssues;
 use Cortext\Sources\Sources;
+use Cortext\SubItems;
 use Cortext\Sync\RunLedger;
 use Cortext\Sync\SyncRunner;
+use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -58,6 +62,17 @@ final class Test_Sources_GitHub extends BaseTestCase {
 	private array $requests = array();
 
 	private bool $rate_limited = false;
+
+	private bool $is_private = false;
+
+	/**
+	 * The repository's labels.
+	 *
+	 * @var array[]
+	 */
+	private array $labels = array();
+
+	private int $comment_pages = 1;
 
 	/**
 	 * Runs once, right after the first page of issues is served.
@@ -143,8 +158,127 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		$this->assertSame( self::TOKEN, ( new Connection( $this->admin_id ) )->token(), 'A rejected token leaves the connection as it was.' );
 	}
 
-	public function test_a_repository_needs_a_connection_and_access(): void {
-		$this->assertSame( 'cortext_github_not_connected', $this->create( 'acme/widgets' )->get_data()['code'] );
+	public function test_a_public_repository_syncs_without_an_account(): void {
+		$this->issue( 1, 'Bug' );
+		$id = (int) $this->create( 'acme/widgets' )->get_data()['id'];
+
+		$this->sync_until_done( $id );
+
+		$this->assertCount( 1, $this->rows( $id ) );
+		$this->assertTrue( Sources::describe( $id )['can_sync'] );
+	}
+
+	public function test_a_public_repository_goes_on_when_the_token_stops_working(): void {
+		$this->issue( 1, 'Bug' );
+		$id = $this->synced_collection();
+		update_user_meta( $this->admin_id, Connection::META_KEY, array( 'token' => 'github_pat_expired' ) );
+
+		$this->sync_until_done( $id );
+
+		$this->assertCount( 1, $this->rows( $id ) );
+		$this->assertNull( ( new Connection( $this->admin_id ) )->token() );
+	}
+
+	public function test_sub_issues_nest_under_their_parent(): void {
+		// The sub-issue comes in first, before its parent has a document.
+		$parent = array( 'parent_issue_url' => 'https://api.github.com/repos/acme/widgets/issues/2' );
+		$this->issue( 1, 'Part', $parent );
+		$this->issue( 2, 'Whole' );
+		$this->issue( 3, 'Orphan', array( 'parent_issue_url' => 'https://api.github.com/repos/acme/other/issues/2' ) );
+		$id = (int) $this->create( 'acme/widgets' )->get_data()['id'];
+		$this->sync_until_done( $id );
+
+		$rows  = $this->rows( $id );
+		$field = SubItems::parent_field_id( $id );
+		$this->assertSame( array( $rows[1002] ), Relations::relation_values( $rows[1001], $field ) );
+		$this->assertSame( array(), Relations::relation_values( $rows[1003], $field ) );
+		$this->assertTrue( Sources::is_synced_field( $field ) );
+		$this->assertTrue( Sources::is_synced_field( SubItems::children_field_id( $id ) ) );
+
+		$this->issue( 1, 'Part', array( 'updated_at' => gmdate( 'Y-m-d\TH:i:s\Z', time() + 60 ) ) );
+		$this->sync_until_done( $id );
+		$this->assertSame( array(), Relations::relation_values( $rows[1001], $field ), 'Taking it out on GitHub takes it out here.' );
+	}
+
+	public function test_references_to_synced_issues_become_mentions(): void {
+		$this->issue(
+			1,
+			'Fix',
+			array(
+				'body_html'    => '<p>Fixes <a class="issue-link" href="https://github.com/acme/widgets/issues/2">#2</a>, unlike <a class="issue-link" href="https://github.com/acme/widgets/issues/9">#9</a> and <a href="https://github.com/acme/widgets/issues/2">that one</a>.</p>',
+				'html_url'     => 'https://github.com/acme/widgets/pull/1',
+				'pull_request' => array( 'merged_at' => null ),
+			)
+		);
+		$this->issue( 2, 'Wobbly & loose' );
+		$id = (int) $this->create( 'acme/widgets' )->get_data()['id'];
+		$this->sync_until_done( $id );
+
+		$rows    = $this->rows( $id );
+		$content = get_post_field( 'post_content', $rows[1001] );
+		$this->assertSame( array( $rows[1002] ), MentionTaxonomy::extract_target_ids( $content ) );
+		$this->assertStringContainsString( '>Wobbly &amp; loose</a>', $content );
+		$this->assertStringContainsString( 'issues/9">#9</a>', $content, 'An issue that isn\'t here stays a link.' );
+		$this->assertStringContainsString( 'issues/2">that one</a>', $content, 'A link with its own words stays as written.' );
+
+		$this->assertSame( $rows[1001], Sources::find_by_url( 'https://github.com/Acme/widgets/issues/1' ), 'A pull request answers to its issue address too.' );
+		$this->assertSame( 0, Sources::find_by_url( 'https://github.com/acme/widgets/issues/9' ) );
+		wp_set_current_user( 0 );
+		$this->assertSame( 0, Sources::find_by_url( 'https://github.com/acme/widgets/issues/1' ), 'Only for people who can read it.' );
+	}
+
+	public function test_a_first_sync_reads_comments_in_bulk_unless_there_are_too_many(): void {
+		$this->issue( 1, 'Bug' );
+		$this->comments[1] = array(
+			array(
+				'user'       => array( 'login' => 'grace' ),
+				'created_at' => '2026-12-02T10:00:00Z',
+				'body_html'  => '<p>Flamingo.</p>',
+			),
+		);
+		$this->sync_until_done( $this->synced_collection() );
+		$this->assertSame( array(), array_values( preg_grep( '#/issues/1/comments#', $this->requests ) ) );
+
+		$this->comment_pages = 50;
+		$id                  = $this->synced_collection();
+		$this->sync_until_done( $id );
+		$this->assertCount( 1, preg_grep( '#/issues/1/comments#', $this->requests ) );
+		$this->assertStringContainsString( 'Flamingo', get_post_field( 'post_content', $this->rows( $id )[1001] ) );
+	}
+
+	public function test_a_new_collection_opens_with_its_views(): void {
+		$id    = (int) $this->create( 'acme/widgets' )->get_data()['id'];
+		$views = ViewConfig::for_collection( $id )['view_list'];
+
+		$this->assertSame( array( 'Open issues', 'Board', 'Pull requests', 'Everything' ), array_column( $views, 'title' ) );
+		$milestone = 'field-' . SyncRunner::source_fields( $id )['milestone']['id'];
+		$this->assertSame( $milestone, $views[1]['view']['layoutByType']['board']['groupField'] );
+	}
+
+	public function test_labels_that_share_a_prefix_fill_in_a_property(): void {
+		$label        = static fn( string $name ): array => array(
+			'name'  => $name,
+			'color' => 'd73a4a',
+		);
+		$this->labels = array_map( $label, array( 'area: canvas', 'area: shell', 'priority: low', 'priority: high', 'release: skip', 'wontfix' ) );
+		$this->issue( 1, 'Bug', array( 'labels' => array_map( $label, array( 'area: canvas', 'area: shell', 'priority: high' ) ) ) );
+		$this->issue( 2, 'Plain' );
+		$id = (int) $this->create( 'acme/widgets' )->get_data()['id'];
+		$this->sync_until_done( $id );
+
+		$fields = SyncRunner::source_fields( $id );
+		$rows   = $this->rows( $id );
+		$this->assertSame( array( 'canvas', 'shell' ), get_post_meta( $rows[1001], 'field-' . $fields['label:area']['id'], false ) );
+		$this->assertSame( 'high', $this->value( $rows[1001], $fields['label:priority'] ) );
+		$this->assertSame( '', $this->value( $rows[1002], $fields['label:priority'] ) );
+		$this->assertArrayNotHasKey( 'label:release', $fields );
+		$this->assertSame( array( 'high', 'low' ), array_column( json_decode( get_post_meta( $fields['label:priority']['id'], 'options', true ), true ), 'value' ) );
+		$this->assertSame( 'field-' . $fields['label:priority']['id'], ViewConfig::for_collection( $id )['view_list'][1]['view']['layout']['groupField'] );
+	}
+
+	public function test_a_private_repository_needs_a_connection_and_access(): void {
+		$this->is_private = true;
+		$this->assertSame( 'cortext_github_not_found', $this->create( 'acme/widgets' )->get_data()['code'] );
 
 		$this->connect( self::TOKEN );
 		$this->assertSame( 'cortext_github_repo', $this->create( 'not a repo' )->get_data()['code'] );
@@ -295,8 +429,8 @@ final class Test_Sources_GitHub extends BaseTestCase {
 	}
 
 	public function test_an_issue_updated_while_a_sync_pages_through_isnt_missed(): void {
-		for ( $number = 1; $number <= 30; $number++ ) {
-			$this->issue( $number, "Issue {$number}", array( 'created_at' => sprintf( '2026-11-01T00:00:%02dZ', $number ) ) );
+		for ( $number = 1; $number <= 110; $number++ ) {
+			$this->issue( $number, "Issue {$number}", array( 'created_at' => sprintf( '2026-11-01T00:%02d:%02dZ', intdiv( $number, 60 ), $number % 60 ) ) );
 		}
 		$id = $this->synced_collection( array( 'history' => 'all' ) );
 		// The first issue gets a comment once the first page is read,
@@ -307,11 +441,12 @@ final class Test_Sources_GitHub extends BaseTestCase {
 
 		$this->sync_until_done( $id );
 
-		$this->assertCount( 30, $this->rows( $id ) );
+		$this->assertCount( 110, $this->rows( $id ) );
 		$this->assertSame( array(), array_filter( $this->rows( $id ), static fn( int $row ): bool => 'trash' === get_post_status( $row ) ) );
 	}
 
 	public function test_a_token_github_turns_down_is_forgotten_so_its_owner_can_connect_again(): void {
+		$this->is_private = true;
 		$this->issue( 1, 'Bug' );
 		$id = $this->synced_collection();
 		update_user_meta( $this->admin_id, Connection::META_KEY, array( 'token' => 'github_pat_expired' ) );
@@ -365,7 +500,7 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		}
 		$this->requests[] = $url;
 		$token            = substr( (string) ( $args['headers']['Authorization'] ?? '' ), 7 );
-		if ( self::TOKEN !== $token ) {
+		if ( '' !== $token && self::TOKEN !== $token ) {
 			return self::answer( 401, array( 'message' => 'Bad credentials' ) );
 		}
 		if ( $this->rate_limited ) {
@@ -385,7 +520,29 @@ final class Test_Sources_GitHub extends BaseTestCase {
 			return self::answer( 200, array( 'login' => 'ada' ) );
 		}
 		if ( '/repos/acme/widgets' === strtolower( $path ) ) {
-			return self::answer( 200, array( 'full_name' => 'acme/widgets' ) );
+			if ( $this->is_private && ! isset( $args['headers']['Authorization'] ) ) {
+				return self::answer( 404, array( 'message' => 'Not Found' ) );
+			}
+			return self::answer(
+				200,
+				array(
+					'full_name' => 'acme/widgets',
+					'private'   => $this->is_private,
+				)
+			);
+		}
+		if ( '/repos/acme/widgets/labels' === $path ) {
+			return self::answer( 200, $this->labels );
+		}
+		if ( '/repos/acme/widgets/issues/comments' === $path ) {
+			$all = array();
+			foreach ( $this->comments as $number => $comments ) {
+				foreach ( $comments as $comment ) {
+					$all[] = $comment + array( 'issue_url' => "https://api.github.com/repos/acme/widgets/issues/{$number}" );
+				}
+			}
+			$headers = $this->comment_pages > 1 ? array( 'link' => "<{$url}&page=2>; rel=\"next\", <{$url}&page={$this->comment_pages}>; rel=\"last\"" ) : array();
+			return self::answer( 200, $all, $headers );
 		}
 		if ( preg_match( '#^/repos/acme/widgets/issues/(\d+)/comments$#', $path, $match ) ) {
 			return self::answer( 200, $this->comments[ (int) $match[1] ] ?? array() );

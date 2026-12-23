@@ -94,6 +94,14 @@ final class FakeSource implements Source {
 		);
 	}
 
+	public function views( array $config ): array {
+		return array();
+	}
+
+	public function row_key( string $url ): ?string {
+		return str_starts_with( $url, 'https://example.com/' ) ? $url : null;
+	}
+
 	public function fetch( array $config, int $user_id, array $cursor ): array|WP_Error {
 		if ( null !== $this->fail ) {
 			return $this->fail;
