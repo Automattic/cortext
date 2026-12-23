@@ -40,5 +40,21 @@
 			width: $grid-unit-50;
 			justify-content: center;
 		}
+
+		// Versions in History, and the arrow that lists what the open one
+		// changed.
+		.cortext-revision-history__button.components-button {
+			min-height: $grid-unit-60 - $grid-unit-05;
+			padding-inline-end: $grid-unit-60 - $grid-unit-05;
+			justify-content: center;
+		}
+
+		.cortext-revision-history__toggle.components-button {
+			inset-block-start: 0;
+			inset-inline-end: 0;
+			width: $grid-unit-60 - $grid-unit-05;
+			height: $grid-unit-60 - $grid-unit-05;
+			justify-content: center;
+		}
 	}
 }
