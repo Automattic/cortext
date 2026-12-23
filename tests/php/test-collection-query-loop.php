@@ -44,6 +44,7 @@ final class Test_Collection_Query_Loop extends BaseTestCase {
 		remove_filter( 'query_loop_block_query_vars', array( $this->loop, 'filter_block_query' ), 10 );
 		remove_filter( 'rest_' . Document::POST_TYPE . '_query', array( $this->loop, 'filter_rest_query' ), 10 );
 		remove_filter( 'private_title_format', array( $this->loop, 'private_title_format' ), 10 );
+		remove_filter( 'render_block', array( $this->loop, 'remove_dead_links' ), 10 );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -98,15 +99,7 @@ final class Test_Collection_Query_Loop extends BaseTestCase {
 		$hidden  = $this->create_collection( 'private' );
 		$private = $this->create_row( $books, 'private', 'Private book' );
 		$this->create_row( $hidden, 'publish', 'Hidden book' );
-		wp_set_current_user(
-			(int) wp_insert_user(
-				array(
-					'user_login' => uniqid( 'cortext_', false ),
-					'user_pass'  => 'password',
-					'role'       => 'administrator',
-				)
-			)
-		);
+		wp_set_current_user( $this->create_admin() );
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		do_action( 'rest_api_init' );
 
@@ -118,6 +111,58 @@ final class Test_Collection_Query_Loop extends BaseTestCase {
 		$row = $this->create_row( $this->create_collection( 'publish' ), 'private', 'The Left Hand of Darkness' );
 
 		$this->assertSame( 'The Left Hand of Darkness', get_the_title( $row ) );
+	}
+
+	public function test_blocks_link_only_to_rows_the_visitor_can_open(): void {
+		$books   = $this->create_collection( 'publish' );
+		$public  = $this->create_row( $books, 'publish', 'Public book' );
+		$private = $this->create_row( $books, 'private', 'Private book' );
+		$title   = array( 'isLink' => true );
+
+		$this->assertStringContainsString( '<a href=', $this->render_in_row( 'core/post-title', $title, $public ) );
+		$this->assertStringContainsString( '<a ', $this->render_in_row( 'core/read-more', array(), $public ) );
+
+		$hidden = $this->render_in_row( 'core/post-title', $title, $private );
+		$this->assertStringContainsString( 'Private book', $hidden );
+		$this->assertStringNotContainsString( '<a ', $hidden );
+		$this->assertSame( '', $this->render_in_row( 'core/read-more', array(), $private ) );
+
+		wp_set_current_user( $this->create_admin() );
+		$this->assertStringContainsString( '<a href=', $this->render_in_row( 'core/post-title', $title, $private ) );
+	}
+
+	/**
+	 * Renders a block as Post Template does for one row.
+	 *
+	 * @param string              $name   Block name.
+	 * @param array<string,mixed> $attrs  Block attributes.
+	 * @param int                 $row_id Row the block shows.
+	 */
+	private function render_in_row( string $name, array $attrs, int $row_id ): string {
+		$block = new WP_Block(
+			array(
+				'blockName'    => $name,
+				'attrs'        => $attrs,
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			),
+			array(
+				'postId'   => $row_id,
+				'postType' => Document::POST_TYPE,
+			)
+		);
+		return $block->render();
+	}
+
+	private function create_admin(): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => 'administrator',
+			)
+		);
 	}
 
 	/**

@@ -120,8 +120,8 @@ loop, bind blocks to properties with `cortext/property`.
 - Only published collections list anything, for every visitor.
 - Rows follow the collection, as in the app and the public collection view:
   `publish` and `private` rows show. Drafts don't. Private rows still answer
-  404 at their own permalink, so the variation's titles don't link by
-  default.
+  404 at their own permalink, so visitors who can't open one see its title,
+  image and date without the link, and no "Read more".
 - A row's properties block renders on the page but not in the editor
   preview of a Post Content block inside the loop: it skips REST
   responses, where the app would pay for it on every row it loads.
