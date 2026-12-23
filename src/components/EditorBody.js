@@ -19,6 +19,7 @@ import {
 } from '@wordpress/block-editor';
 import { createBlock, parse } from '@wordpress/blocks';
 import { Button, Disabled, Dropdown } from '@wordpress/components';
+import { useViewportMatch } from '@wordpress/compose';
 import {
 	store as coreStore,
 	useEntityBlockEditor,
@@ -49,6 +50,7 @@ import {
 	getCanvasOwnerInitialAttributesForRecord,
 } from './CanvasOwnerInspector';
 import MediaPicker from './MediaPicker';
+import MobileBlockToolbar from './MobileBlockToolbar';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import useBlockDropCopy from '../hooks/useBlockDropCopy';
@@ -2150,6 +2152,7 @@ export default function EditorBody( {
 		.filter( Boolean )
 		.join( ' ' );
 	const blockCanvasRef = useRef( null );
+	const mobileToolbarRef = useRef( null );
 	// The canvas iframe outlives a document switch, so without this the next
 	// document opens at the scroll position the previous one was left at.
 	useLayoutEffect( () => {
@@ -2235,8 +2238,15 @@ export default function EditorBody( {
 			  )
 			: undefined;
 
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	// A collection's body is its view, which brings its own controls.
+	const hasMobileToolbar =
+		isNarrow && isActive && ! isReadOnly && ! ownerBlockName;
 	const blockCanvas = (
 		<CanvasReadyProvider value={ canvasReadySignals }>
+			{ hasMobileToolbar ? (
+				<MobileBlockToolbar barRef={ mobileToolbarRef } />
+			) : null }
 			<div
 				className="cortext-canvas__block-canvas"
 				ref={ blockCanvasRef }
@@ -2288,7 +2298,11 @@ export default function EditorBody( {
 							isLocked={ isReadOnly || isFrozenCollection }
 							postId={ postId }
 							postType={ postType }
-							toolbarRootRef={ blockCanvasRef }
+							toolbarRootRef={
+								hasMobileToolbar
+									? mobileToolbarRef
+									: blockCanvasRef
+							}
 						/>
 						<div
 							className={ [
