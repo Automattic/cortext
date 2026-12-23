@@ -130,7 +130,6 @@ import useSubItemRows from '../hooks/useSubItemRows';
 import { selectSubItemsSettings } from '../hooks/useSubItemsSwitch';
 import { SubItemsViewOption } from './SubItemsSwitch';
 import { canNestView, settleFromTheTop } from './subItems';
-import { createRowDocument } from './rowDocumentCreation';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
 import {
@@ -146,6 +145,7 @@ import {
 	unarchiveDocuments,
 	undoAction,
 	unfreezeDocument,
+	useCreateRowDocument,
 } from '../documents/actions';
 import { canEditRow } from '../documents/readOnly';
 import { openDocumentVisibility } from './DocumentVisibilityHost';
@@ -1469,6 +1469,7 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	const createRowDocument = useCreateRowDocument();
 	// The new sub-item shows under its parent, ready for its title.
 	const addSubItem = useCallback(
 		async ( row ) => {
@@ -1477,7 +1478,7 @@ export default function CollectionDataViews( {
 			}
 			let created;
 			try {
-				created = await createRowDocument( saveEntityRecord, {
+				created = await createRowDocument( {
 					collectionId,
 					meta: { [ subItemFields.parent_field ]: [ row.id ] },
 				} );
@@ -1497,9 +1498,9 @@ export default function CollectionDataViews( {
 		[
 			collectionId,
 			createErrorNotice,
+			createRowDocument,
 			expandRow,
 			refresh,
-			saveEntityRecord,
 			subItemFields,
 			touchRecent,
 		]

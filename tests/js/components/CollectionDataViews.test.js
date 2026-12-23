@@ -82,8 +82,9 @@ jest.mock( '../../../src/hooks/useSubItemsSwitch', () => ( {
 } ) );
 
 const mockCreateRowDocument = jest.fn();
-jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
-	createRowDocument: ( ...args ) => mockCreateRowDocument( ...args ),
+jest.mock( '../../../src/documents/actions', () => ( {
+	...jest.requireActual( '../../../src/documents/actions' ),
+	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 
 jest.mock( '../../../src/hooks/useRecents', () => ( {
@@ -2325,7 +2326,7 @@ describe( 'CollectionDataViews sub-items', () => {
 			await addSubItem.callback( [ topLevel[ 1 ] ] );
 		} );
 
-		expect( mockCreateRowDocument.mock.calls[ 0 ][ 1 ] ).toEqual( {
+		expect( mockCreateRowDocument ).toHaveBeenCalledWith( {
 			collectionId: 7,
 			meta: { 'field-21': [ 4 ] },
 		} );
