@@ -143,6 +143,8 @@ final class Folder {
 		add_action( 'delete_post_meta', array( self::class, 'queue_meta' ), 10, 3 );
 		add_action( 'set_object_terms', array( self::class, 'queue' ) );
 		add_action( 'cortext_relation_rows_changed', array( self::class, 'queue_many' ) );
+		add_action( 'trashed_post', array( self::class, 'queue_linked' ) );
+		add_action( 'untrashed_post', array( self::class, 'queue_linked' ) );
 		add_action( 'save_post_' . Field::POST_TYPE, array( self::class, 'queue_field' ) );
 		add_action( 'before_delete_post', array( self::class, 'forget' ) );
 		// First, while its collections still list it.
@@ -562,6 +564,18 @@ final class Folder {
 		);
 		if ( Document::is_collection( $id ) ) {
 			self::queue_named_by( $id );
+		}
+	}
+
+	/**
+	 * Queues the files that link to a document that went to the trash or
+	 * came back, along with its own.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function queue_linked( $post_id ): void {
+		if ( ! self::$paused && Document::POST_TYPE === get_post_type( (int) $post_id ) ) {
+			self::queue_many( FolderSync::linked( (int) $post_id ) );
 		}
 	}
 

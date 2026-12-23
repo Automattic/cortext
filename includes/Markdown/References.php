@@ -3,7 +3,8 @@
  * Swaps post IDs in block attributes and settings for UUIDs and back.
  *
  * A mention points at its document by ID (`data-crtxt-mention`), a
- * collection view at its collection (`collectionId`) and
+ * property in the text at its field (`data-crtxt-property`), a collection
+ * view at its collection (`collectionId`) and
  * at properties by key (`field-12`) in its columns, sort, filters and
  * grouping; a collection's detail layout names properties the same way.
  * IDs change when documents are read back from their files, so files hold
@@ -19,6 +20,7 @@ namespace Cortext\Markdown;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Frontend\PropertyRenderer;
 use Cortext\Mention\Mention;
 use Cortext\Sync\Identity;
 
@@ -26,6 +28,14 @@ final class References {
 
 	/** Blocks whose attributes point at posts. */
 	private const BLOCKS = array( 'cortext/data-view' );
+
+	/** Attributes that name a document or a property. */
+	private const ATTRIBUTES = '(?:' . Mention::ATTRIBUTE . '|' . PropertyRenderer::ATTRIBUTE . ')';
+
+	private const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+	/** Goes before the UUID, or former ID, of a post that isn't here. */
+	private const NOWHERE = 'missing-';
 
 	/**
 	 * Serialized blocks with IDs swapped for UUIDs.
@@ -46,7 +56,20 @@ final class References {
 	}
 
 	/**
-	 * A value with every `field-<id>` swapped for `field-<uuid>`, or back.
+	 * The posts serialized blocks point at: mentioned documents,
+	 * collections shown, and properties.
+	 *
+	 * @param string $content Serialized blocks.
+	 * @return int[]
+	 */
+	public static function ids( string $content ): array {
+		preg_match_all( '/' . self::ATTRIBUTES . '="(\d+)"|"collectionId":"?(\d+)|"field-(\d+)"/', $content, $found );
+		return array_values( array_unique( array_map( 'intval', array_filter( array_merge( $found[1], $found[2], $found[3] ) ) ) ) );
+	}
+
+	/**
+	 * A value with every `field-<id>` swapped for `field-<uuid>`, or back,
+	 * in keys too, like the ones of column widths.
 	 *
 	 * @param mixed $value Value.
 	 * @param bool  $out   Toward UUIDs.
@@ -54,25 +77,22 @@ final class References {
 	 */
 	public static function fields( $value, bool $out ) {
 		if ( is_array( $value ) ) {
-			return array_map( static fn( $entry ) => self::fields( $entry, $out ), $value );
+			$swapped = array();
+			foreach ( $value as $key => $entry ) {
+				$swapped[ self::fields( $key, $out ) ] = self::fields( $entry, $out );
+			}
+			return $swapped;
 		}
-		if ( ! is_string( $value ) ) {
+		$pattern = $out ? '/^field-(\d+|' . self::NOWHERE . '.+)$/' : '/^field-(' . self::UUID . ')$/';
+		if ( ! is_string( $value ) || ! preg_match( $pattern, $value, $match ) ) {
 			return $value;
 		}
-		if ( $out && preg_match( '/^field-(\d+)$/', $value, $match ) ) {
-			$uuid = (string) get_post_meta( (int) $match[1], Identity::META_KEY, true );
-			return '' === $uuid ? $value : 'field-' . $uuid;
-		}
-		if ( ! $out && preg_match( '/^field-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/', $value, $match ) ) {
-			$id = self::post( $match[1] );
-			return $id > 0 ? 'field-' . $id : $value;
-		}
-		return $value;
+		return 'field-' . ( $out ? self::name( $match[1] ) : self::find( $match[1] ) );
 	}
 
 	/**
 	 * A collection reference swapped one way: an ID for its UUID, or a
-	 * UUID for its ID. One that can't be swapped stays.
+	 * UUID for its ID.
 	 *
 	 * @param mixed $value Collection ID or UUID.
 	 * @param bool  $out   Toward UUIDs.
@@ -80,32 +100,56 @@ final class References {
 	 */
 	private static function collection( $value, bool $out ) {
 		if ( $out ) {
-			$uuid = (string) get_post_meta( (int) $value, Identity::META_KEY, true );
-			return '' === $uuid ? $value : $uuid;
+			// A view may have no collection chosen yet.
+			return empty( $value ) ? $value : self::name( (string) $value );
 		}
-		$id = is_string( $value ) ? self::post( $value ) : 0;
-		return $id > 0 ? $id : $value;
+		$found = is_string( $value ) ? self::find( $value ) : $value;
+		return is_string( $found ) && ctype_digit( $found ) ? (int) $found : $found;
 	}
 
 	/**
-	 * Markup with each mention's document ID swapped for its UUID, or back.
+	 * Markup with the ID of each document or property it names swapped for
+	 * its UUID, or back.
 	 *
 	 * @param string $content Serialized blocks.
 	 * @param bool   $out     Toward UUIDs.
 	 */
-	private static function mentions( string $content, bool $out ): string {
-		if ( ! str_contains( $content, Mention::ATTRIBUTE ) ) {
-			return $content;
-		}
-		$pattern = $out ? '/' . Mention::ATTRIBUTE . '="(\d+)"/' : '/' . Mention::ATTRIBUTE . '="([0-9a-f]{8}-[0-9a-f-]{27})"/';
+	private static function markup( string $content, bool $out ): string {
 		return (string) preg_replace_callback(
-			$pattern,
-			static function ( array $found ) use ( $out ): string {
-				$swapped = $out ? (string) get_post_meta( (int) $found[1], Identity::META_KEY, true ) : (string) self::post( $found[1] );
-				return '' === $swapped || '0' === $swapped ? $found[0] : Mention::ATTRIBUTE . '="' . $swapped . '"';
-			},
+			'/(' . self::ATTRIBUTES . ')="(' . ( $out ? '\d+|' . self::NOWHERE . '[\w-]+' : self::UUID ) . ')"/',
+			static fn( array $found ): string => $found[1] . '="' . ( $out ? self::name( $found[2] ) : self::find( $found[2] ) ) . '"',
 			$content
 		);
+	}
+
+	/**
+	 * What a file calls a post: its UUID. One deleted for good has none and
+	 * its number says nothing outside this database, where it could be
+	 * another post's.
+	 *
+	 * @param string $id Post ID, or what `find()` made of a UUID.
+	 */
+	private static function name( string $id ): string {
+		if ( str_starts_with( $id, self::NOWHERE ) ) {
+			$uuid = substr( $id, strlen( self::NOWHERE ) );
+			return preg_match( '/^' . self::UUID . '$/', $uuid ) ? $uuid : $id;
+		}
+		return ( new Identity() )->ensure_post_uuid( (int) $id ) ?? self::NOWHERE . $id;
+	}
+
+	/**
+	 * The ID of the post with a UUID. When it isn't here, something that
+	 * keeps the UUID and doesn't read as a number: `(int) '3997e83a-…'` is
+	 * another post.
+	 *
+	 * @param string $uuid UUID.
+	 */
+	private static function find( string $uuid ): string {
+		if ( ! preg_match( '/^' . self::UUID . '$/', $uuid ) ) {
+			return $uuid;
+		}
+		$id = self::post( $uuid );
+		return $id > 0 ? (string) $id : self::NOWHERE . $uuid;
 	}
 
 	/**
@@ -126,7 +170,7 @@ final class References {
 	 * @param bool   $out     Toward UUIDs.
 	 */
 	private static function content( string $content, bool $out ): string {
-		$content = self::mentions( $content, $out );
+		$content = self::markup( $content, $out );
 		if ( ! str_contains( $content, '<!-- wp:cortext/' ) ) {
 			return $content;
 		}

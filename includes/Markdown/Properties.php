@@ -150,16 +150,16 @@ final class Properties {
 	 * The collections an entry list names, and the meta to save for its
 	 * properties, by `field-<id>` key. Every settable property of those
 	 * collections is in the meta, so a property removed from the file is
-	 * cleared. Relations to documents that can't be found are left out,
-	 * and so are values that can't be read. When a name finds no collection,
-	 * the ones the document is in count too: it may be a typo for one of them.
+	 * cleared. Values that can't be read are left out. When a name finds no
+	 * collection, the ones the document is in count too: it may be a typo
+	 * for one of them.
 	 *
-	 * @param array<string,mixed> $entries  Front matter entries.
-	 * @param string[]            $reserved Entry names already taken.
-	 * @param int[]               $current  Collections the document is in.
+	 * @param array<string,mixed> $entries     Front matter entries.
+	 * @param string[]            $reserved    Entry names already taken.
+	 * @param int                 $document_id The document they're for, or 0.
 	 * @return array{collections:int[],meta:array<string,mixed>}
 	 */
-	public function resolve( array $entries, array $reserved, array $current = array() ): array {
+	public function resolve( array $entries, array $reserved, int $document_id = 0 ): array {
 		$collections = array();
 		foreach ( (array) ( $entries[ self::TRAITS ] ?? array() ) as $title ) {
 			$collection_id = Names::collection( (string) $title );
@@ -171,6 +171,7 @@ final class Properties {
 			}
 		}
 		if ( isset( $this->unresolved[ self::TRAITS ] ) ) {
+			$current = $document_id > 0 ? ( new Documents() )->membership_ids( $document_id ) : array();
 			foreach ( array_filter( array_map( 'get_post', $current ) ) as $collection ) {
 				$collections[ $collection->ID ] = $collection;
 			}
@@ -179,7 +180,7 @@ final class Properties {
 		$meta = array();
 		foreach ( $this->fields( array_values( $collections ), array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
 			$value  = $entries[ $name ] ?? null;
-			$stored = $this->stored( $value, $field );
+			$stored = 'relation' === $field['type'] ? $this->targets( (string) $name, (array) $value, $field['id'], $document_id ) : $this->stored( $value, $field );
 			if ( self::UNRESOLVED === $stored ) {
 				$this->unresolved[ $name ] = $name;
 				continue;
@@ -255,12 +256,7 @@ final class Properties {
 		$key = Relations::meta_key( $field_id );
 
 		if ( 'relation' === $type ) {
-			$targets = array_values(
-				array_filter(
-					Relations::relation_values( $post_id, $field_id ),
-					array( Folder::class, 'can_read' )
-				)
-			);
+			$targets = self::shown_targets( $post_id, $field_id );
 			// A link to the row's file, or its title without a folder.
 			$values = array_map( fn( int $id ): string => $this->links?->link( $id ) ?? Names::title( $id ), $targets );
 			if ( array() === $values ) {
@@ -306,6 +302,19 @@ final class Properties {
 	}
 
 	/**
+	 * The documents of a relation that go in the file: not the ones the
+	 * folder's owner can't open, nor the ones in the trash, which have no
+	 * file to link to. Those keep their link without the file saying so.
+	 *
+	 * @param int $post_id  Document ID.
+	 * @param int $field_id Field ID.
+	 * @return int[]
+	 */
+	public static function shown_targets( int $post_id, int $field_id ): array {
+		return array_values( array_filter( Relations::relation_values( $post_id, $field_id ), static fn( int $id ): bool => 'trash' !== get_post_status( $id ) && Folder::can_read( $id ) ) );
+	}
+
+	/**
 	 * An entry's value as the documents route saves it for a field.
 	 *
 	 * @param mixed                                    $value Entry value.
@@ -318,20 +327,6 @@ final class Properties {
 		}
 
 		switch ( $field['type'] ) {
-			case 'relation':
-				$related = (int) get_post_meta( $field['id'], 'related_collection_id', true );
-				$ids     = array();
-				foreach ( (array) $value as $entry ) {
-					$id = $this->find_target( (string) $entry, $related );
-					if ( $id <= 0 ) {
-						// One that can't be found leaves the relation as it is,
-						// so a typo or a renamed file doesn't unlink the rest.
-						return self::UNRESOLVED;
-					}
-					$ids[] = $id;
-				}
-				return $ids;
-
 			case 'files':
 				$files = array_map( static fn( $url ): int => is_string( $url ) ? attachment_url_to_postid( $url ) : 0, (array) $value );
 				return in_array( 0, $files, true ) ? self::UNRESOLVED : array_values( $files );
@@ -350,6 +345,30 @@ final class Properties {
 		}
 
 		return is_scalar( $value ) ? (string) $value : self::UNRESOLVED;
+	}
+
+	/**
+	 * The documents a relation's entries name. One that can't be found takes
+	 * nothing away: the others are linked, and so is what the relation
+	 * already had, which may be it under another name.
+	 *
+	 * @param string $name        Entry name.
+	 * @param array  $entries     Links, wiki links or titles.
+	 * @param int    $field_id    Field ID.
+	 * @param int    $document_id The document they're for, or 0.
+	 * @return int[]|string
+	 */
+	private function targets( string $name, array $entries, int $field_id, int $document_id ) {
+		$related = (int) get_post_meta( $field_id, 'related_collection_id', true );
+		$found   = array_filter( array_map( fn( $entry ): int => is_scalar( $entry ) ? $this->find_target( (string) $entry, $related ) : 0, $entries ) );
+		if ( count( $found ) === count( $entries ) ) {
+			return array_values( $found );
+		}
+		if ( array() === $found || ! Relations::relation_is_multiple( $field_id ) ) {
+			return self::UNRESOLVED;
+		}
+		$this->unresolved[ $name ] = $name;
+		return array_values( array_unique( array_merge( $found, $document_id > 0 ? self::shown_targets( $document_id, $field_id ) : array() ) ) );
 	}
 
 	/**

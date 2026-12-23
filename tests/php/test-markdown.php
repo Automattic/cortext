@@ -110,7 +110,7 @@ HTML;
 
 	public function test_blocks_without_a_markdown_form_are_fenced_whole(): void {
 		$content = '<!-- wp:paragraph {"align":"center"} --><p class="has-text-align-center">Centered</p><!-- /wp:paragraph -->'
-			. '<!-- wp:paragraph --><p>Hi <a class="cortext-mention" data-crtxt-mention="12" href="https://example.com/x">X</a></p><!-- /wp:paragraph -->';
+			. '<!-- wp:paragraph --><p>Hi <a class="cortext-mention" data-crtxt-mention="missing-12" href="https://example.com/x">X</a></p><!-- /wp:paragraph -->';
 
 		$writer   = new BlocksToMarkdown();
 		$markdown = $writer->convert( $content );

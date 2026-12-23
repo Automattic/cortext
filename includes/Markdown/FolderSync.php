@@ -32,6 +32,7 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
+use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Sync\Identity;
@@ -945,16 +946,19 @@ final class FolderSync {
 				);
 			}
 		}
-		// The trash stays, but its rows would lose the collections and
+		// The trash stays, but it would lose the pages, collections and
 		// properties a rebuild makes again.
-		$collections = array_filter( $this->documents(), array( Document::class, 'is_collection' ) );
+		$again = array_fill_keys( $this->documents(), true );
 		foreach ( $this->documents( array( 'trash' ) ) as $id ) {
-			if ( array() !== array_intersect( ( new Documents() )->membership_ids( $id ), $collections ) ) {
-				return new WP_Error(
-					'cortext_folder_trash',
-					/* translators: %s: document title. */
-					sprintf( __( '"%s" is in the trash and belongs to a collection the rebuild makes again. Empty the trash or force the rebuild.', 'cortext' ), Names::title( $id ) )
-				);
+			$linked = array_merge( ( new Documents() )->membership_ids( $id ), array( (int) wp_get_post_parent_id( $id ) ), References::ids( (string) get_post_field( 'post_content', $id ) ) );
+			foreach ( $linked as $linked_id ) {
+				if ( isset( $again[ $linked_id ] ) || Field::POST_TYPE === get_post_type( $linked_id ) ) {
+					return new WP_Error(
+						'cortext_folder_trash',
+						/* translators: %s: document title. */
+						sprintf( __( '"%s" is in the trash, and is in or links to something the rebuild makes again. Empty the trash or force the rebuild.', 'cortext' ), Names::title( $id ) )
+					);
+				}
 			}
 		}
 		return null;
@@ -1429,9 +1433,13 @@ final class FolderSync {
 	 * @return int[]
 	 */
 	public static function linked( int $document_id ): array {
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Relation values point at this document by ID.
-		$related   = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key LIKE %s AND meta_value = %s", 'field-%', (string) $document_id ) );
+		$related = array();
+		foreach ( array_keys( (array) get_post_meta( $document_id ) ) as $key ) {
+			if ( preg_match( '/^field-(\d+)$/', (string) $key, $match ) && 'relation' === get_post_meta( (int) $match[1], 'type', true ) ) {
+				// Relations have two sides, so this one's are the others'.
+				$related = array_merge( $related, Relations::relation_values( $document_id, (int) $match[1] ) );
+			}
+		}
 		$mentioned = array();
 		$term_id   = MentionTaxonomy::term_id_for_target( $document_id );
 		if ( $term_id > 0 ) {
@@ -1477,6 +1485,9 @@ final class FolderSync {
 			return array();
 		}
 		update_post_meta( $id, self::WAS, $path );
+		// Trashed while nothing was queued: the files that link to it still
+		// name a file that isn't there.
+		Folder::mark( self::linked( $id ) );
 		// Open in the app, it has to say it's in the trash.
 		$this->changed[] = $id;
 		$this->report( $path, 'trashed' );
@@ -2085,8 +2096,9 @@ final class FolderSync {
 	}
 
 	/**
-	 * Relation values with the documents the folder's owner can't read. The
-	 * file leaves those out, which isn't the same as taking them away.
+	 * Relation values with the documents the file leaves out, which isn't
+	 * the same as taking them away: the ones the folder's owner can't read,
+	 * and the ones in the trash.
 	 *
 	 * @param int                 $id   Document ID.
 	 * @param array<string,mixed> $meta Meta by key, from the file.
@@ -2097,8 +2109,13 @@ final class FolderSync {
 			if ( ! preg_match( '/^field-(\d+)$/', $key, $match ) || 'relation' !== get_post_meta( (int) $match[1], 'type', true ) ) {
 				continue;
 			}
-			$hidden = array_filter( Relations::relation_values( $id, (int) $match[1] ), static fn( int $target ): bool => ! Folder::can_read( $target ) );
-			if ( array() !== $hidden ) {
+			$left_out = array_diff( Relations::relation_values( $id, (int) $match[1] ), Properties::shown_targets( $id, (int) $match[1] ) );
+			$hidden   = array_filter( $left_out, static fn( int $target ): bool => 'trash' !== get_post_status( $target ) );
+			if ( array() !== $left_out && array() === $hidden && array() === array_filter( (array) $value ) && ! Relations::relation_is_multiple( (int) $match[1] ) ) {
+				// Its only one is in the trash. A relation to several keeps
+				// those by itself.
+				unset( $meta[ $key ] );
+			} elseif ( array() !== $hidden ) {
 				$meta[ $key ] = array_values( array_unique( array_merge( array_map( 'intval', array_filter( (array) $value ) ), $hidden ) ) );
 			}
 		}
@@ -2201,7 +2218,7 @@ final class FolderSync {
 				continue;
 			}
 			$wanted = array_map( 'intval', array_filter( (array) $value ) );
-			$stored = array_values( array_filter( Relations::relation_values( $id, (int) $match[1] ), array( Folder::class, 'can_read' ) ) );
+			$stored = Properties::shown_targets( $id, (int) $match[1] );
 			if ( $stored === $wanted ) {
 				continue;
 			}
@@ -2210,7 +2227,7 @@ final class FolderSync {
 				continue;
 			}
 			if ( count( $stored ) !== count( Relations::relation_values( $id, (int) $match[1] ) ) ) {
-				// Some aren't the folder owner's to see, nor to move around.
+				// Some aren't in the file, so it says nothing about their place.
 				continue;
 			}
 			delete_post_meta( $id, $key );

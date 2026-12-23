@@ -18,6 +18,7 @@ use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderSync;
 use Cortext\Markdown\FolderWork;
 use Cortext\Markdown\FrontMatter;
+use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
 use Cortext\Relations;
@@ -466,6 +467,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			'Projects.md'         => "All of them.\n",
 			'Projects/Rocket.md'  => "Fast. See [Emma](../Books/Emma.md).\n",
 			'Loose/Deep/Idea.md'  => "An idea.\n",
+			'Old.md'              => "---\narchived: true\n---\n\nNo longer.\n",
+			'Old/Kept.md'         => "---\narchived: true\npublished: true\n---\n\nStill here.\n",
 			'Authors.md'          => "---\nproperties:\n  - {\"name\":\"Born\",\"type\":\"number\"}\n  - {\"name\":\"Books\",\"type\":\"relation\",\"collection\":\"Books\",\"reverse\":\"Author\"}\n---\n",
 			'Authors/Austen.md'   => "---\ntraits: [Authors]\nBorn: 1775\nBooks:\n  - Persuasion\n  - Emma\n---\n\nEnglish.\n",
 			'Authors/Herbert.md'  => "---\ntraits: [Authors]\nBorn: 1920\n---\n",
@@ -555,6 +558,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 				array(
 					$post->post_title,
 					$post->post_status,
+					get_post_meta( $post->ID, ArchiveCascade::STATUS_META, true ),
+					$name( (int) get_post_meta( $post->ID, ArchiveCascade::PARENT_MARKER_META, true ) ),
 					$name( $post->post_parent ),
 					array_map( $name, ( new Documents() )->membership_ids( $post->ID ) ),
 					$values,

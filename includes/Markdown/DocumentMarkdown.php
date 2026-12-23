@@ -230,7 +230,7 @@ final class DocumentMarkdown {
 		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( self::icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
 		$cover      = is_string( $data['cover'] ?? null ) ? attachment_url_to_postid( $data['cover'] ) : 0;
 		$properties = new Properties( $this->links );
-		$props      = $properties->resolve( $data, self::RESERVED, $document_id > 0 ? ( new Documents() )->membership_ids( $document_id ) : array() );
+		$props      = $properties->resolve( $data, self::RESERVED, $document_id );
 		$created    = is_string( $data['created'] ?? null ) && false !== strtotime( $data['created'] ) ? gmdate( 'Y-m-d H:i:s', (int) strtotime( $data['created'] ) ) : '';
 		$author     = is_scalar( $data['author'] ?? null ) ? (string) $data['author'] : '';
 		$kind_of    = array_map( static fn( $title ): int => is_scalar( $title ) ? Names::collection( (string) $title ) : 0, (array) ( $data['kind_of'] ?? array() ) );

@@ -45,17 +45,20 @@ final class Links {
 
 	/**
 	 * The link to a document's file from this file, or null when it has no
-	 * file.
+	 * file, or won't once it follows its document to the trash.
 	 *
 	 * @param int $document_id Document ID.
 	 */
 	public function href( int $document_id ): ?string {
+		if ( 'trash' === get_post_status( $document_id ) ) {
+			return null;
+		}
 		$to = $this->paths->stored( $document_id );
 		if ( '' === $to ) {
 			// Not written yet, as early in a first export: give it the path
 			// its file will have, so links don't depend on writing order.
 			$post = get_post( $document_id );
-			if ( ! $post instanceof \WP_Post || Document::POST_TYPE !== $post->post_type || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! Folder::can_read( $document_id ) ) {
+			if ( ! $post instanceof \WP_Post || Document::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status || ! Folder::can_read( $document_id ) ) {
 				return null;
 			}
 			$to = $this->paths->path( $post );
@@ -217,7 +220,8 @@ final class Links {
 	 */
 	public static function mentioned( array $attributes ): int {
 		$classes = preg_split( '/\s+/', $attributes['class'] ?? '' );
-		return in_array( self::MENTION_CLASS, $classes, true ) ? max( 0, (int) ( $attributes[ Mention::ATTRIBUTE ] ?? 0 ) ) : 0;
+		$id      = $attributes[ Mention::ATTRIBUTE ] ?? '';
+		return in_array( self::MENTION_CLASS, $classes, true ) && ctype_digit( $id ) ? (int) $id : 0;
 	}
 
 

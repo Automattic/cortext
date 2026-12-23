@@ -14,9 +14,12 @@ namespace Cortext\Tests\Integration;
 
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
+use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderSync;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\Relations;
+use Cortext\Sync\Identity;
 
 final class Test_Folder_Content extends Folder_Test_Case {
 
@@ -144,6 +147,166 @@ final class Test_Folder_Content extends Folder_Test_Case {
 		$this->assertStringContainsString( 'Draft text.', $this->find( 'Draft' )->post_content );
 	}
 
+	public function test_a_mention_of_a_trashed_document_never_points_at_another(): void {
+		$gone = $this->page( 'Gone', 'Bye.' );
+		$from = $this->page( 'From', self::mention( $gone, 'Gone' ) );
+		$this->start();
+		$this->assertStringContainsString( '(Gone.md)', $this->read( 'From.md' ) );
+
+		// As in a document from before they had one.
+		delete_post_meta( $gone, Identity::META_KEY );
+		$this->ask( 'DELETE', '/wp/v2/crtxt_documents/' . $gone );
+		Folder::flush();
+		$uuid = (string) get_post_meta( $gone, Identity::META_KEY, true );
+		$file = $this->read( 'From.md' );
+		$this->assertNotSame( '', $uuid );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $uuid . '"', $file );
+		$this->assertStringNotContainsString( '(Gone.md)', $file );
+
+		// Another one takes its name, and its place in the folder.
+		$this->page( 'Gone', 'Not the same.' );
+		Folder::flush();
+		$this->rebuild( true );
+		$this->assertSame( array( $gone ), self::mentioned( $this->find( 'From' )->post_content ) );
+
+		// Where the trashed one isn't, as on another computer, it's no one.
+		Folder::paused( static fn() => wp_delete_post( $gone, true ) );
+		$this->rebuild( true );
+		$this->assertSame( array(), self::mentioned( $this->find( 'From' )->post_content ) );
+		$this->append( 'From.md', 'Edited outside.' );
+		$this->sync();
+		$this->edit_title( $this->find( 'From' )->ID, 'From here' );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $uuid . '"', $this->read( 'From here.md' ), 'It still says which one it was.' );
+		unset( $from );
+	}
+
+	public function test_a_mention_of_a_deleted_document_never_points_at_another(): void {
+		$gone = $this->page( 'Gone', 'Bye.' );
+		$this->page( 'From', self::mention( $gone, 'Gone' ) );
+		wp_delete_post( $gone, true );
+		$this->start();
+		$this->assertStringNotContainsString( 'data-crtxt-mention="' . $gone . '"', $this->read( 'From.md' ) );
+		$this->rebuild();
+		$this->assertSame( array(), self::mentioned( $this->find( 'From' )->post_content ) );
+	}
+
+	public function test_a_property_named_in_the_text_stays_the_same_one(): void {
+		$books = $this->collection( 'Books' );
+		$this->field( $books, 'Pages', 'number' );
+		$year = $this->field( $books, 'Year', 'number' );
+		$emma = $this->row( $books, 'Emma', array( 'field-' . $year => 1815 ) );
+		$this->edit( $emma, 'From <span class="cortext-property" data-crtxt-property="' . $year . '">1815</span>.' );
+		$this->start();
+		$this->assertStringNotContainsString( 'data-crtxt-property="' . $year . '"', $this->read( 'Books/Emma.md' ) );
+
+		$this->rebuild();
+		$this->assertStringContainsString( 'data-crtxt-property="' . $this->field_of( 'Books', 'Year' ) . '"', $this->find( 'Emma' )->post_content );
+	}
+
+	public function test_a_view_keeps_its_columns_and_their_widths(): void {
+		$books = $this->collection( 'Books' );
+		$this->field( $books, 'Pages', 'number' );
+		$year = $this->field( $books, 'Year', 'number' );
+		$page = $this->page( 'Shelf', '' );
+		$view = static fn( int $collection, int $field ): string => '"collectionId":' . $collection . ',"view":{"type":"table","fields":["field-' . $field . '"],"layout":{"styles":{"field-' . $field . '":{"width":"200px"}}}}';
+		wp_update_post(
+			array(
+				'ID'           => $page,
+				'post_content' => wp_slash( '<!-- wp:cortext/data-view {' . $view( $books, $year ) . '} /-->' ),
+			)
+		);
+		$this->start();
+		$this->assertStringNotContainsString( 'field-' . $year, $this->read( 'Shelf.md' ) );
+
+		$this->rebuild();
+		$this->assertStringContainsString( $view( $this->find( 'Books' )->ID, $this->field_of( 'Books', 'Year' ) ), $this->find( 'Shelf' )->post_content );
+	}
+
+	/**
+	 * A document in the trash is still linked, and says so when it's back.
+	 *
+	 * @dataProvider relation_kinds
+	 *
+	 * @param bool $multiple Whether the relation holds several documents.
+	 */
+	public function test_a_related_document_in_the_trash_keeps_its_link( bool $multiple ): void {
+		$tasks    = $this->collection( 'Tasks' );
+		$projects = $this->collection( 'Projects' );
+		$field    = $this->ask(
+			'POST',
+			'/cortext/v1/collections/' . $projects . '/fields',
+			array(
+				'title'                 => 'Tasks',
+				'type'                  => 'relation',
+				'related_collection_id' => $tasks,
+				'relation_multiple'     => $multiple,
+				'reverse_title'         => 'Project',
+			)
+		)['id'];
+		( new Document() )->register_field_meta();
+		$old    = $this->row( $tasks, 'Paint' );
+		$links  = $multiple ? array( $old, $this->row( $tasks, 'Clean' ) ) : array( $old );
+		$rocket = $this->row( $projects, 'Rocket', array( 'field-' . $field => $links ) );
+		$this->start();
+		$this->assertStringContainsString( 'Paint', $this->read( 'Projects/Rocket.md' ) );
+
+		// Another one takes its name.
+		$this->ask( 'DELETE', '/wp/v2/crtxt_documents/' . $old );
+		$this->row( $tasks, 'Paint' );
+		Folder::flush();
+		$this->assertStringNotContainsString( 'Paint', $this->read( 'Projects/Rocket.md' ) );
+
+		$this->append( 'Projects/Rocket.md', 'Edited outside.' );
+		$this->sync();
+		$this->assertStringContainsString( 'Edited outside.', get_post( $rocket )->post_content );
+		$this->assertEqualsCanonicalizing( $links, Relations::relation_values( $rocket, $field ) );
+
+		$this->ask( 'POST', '/cortext/v1/documents/' . $old . '/restore' );
+		Folder::flush();
+		$this->assertStringContainsString( 'Paint', $this->read( 'Projects/Rocket.md' ) );
+		$this->assertEqualsCanonicalizing( $links, Relations::relation_values( $rocket, $field ) );
+	}
+
+	public static function relation_kinds(): array {
+		return array(
+			'one'     => array( false ),
+			'several' => array( true ),
+		);
+	}
+
+	public function test_one_link_that_finds_nothing_does_not_lose_the_others(): void {
+		file_put_contents( $this->root . '/Tasks.md', "---\nproperties:\n  - {\"name\":\"Project\",\"type\":\"relation\",\"collection\":\"Projects\",\"reverse\":\"Tasks\"}\n---\n" );
+		file_put_contents( $this->root . '/Projects.md', "---\nproperties:\n  - {\"name\":\"Tasks\",\"type\":\"relation\",\"collection\":\"Tasks\",\"reverse\":\"Project\"}\n---\n" );
+		mkdir( $this->root . '/Tasks' );
+		mkdir( $this->root . '/Projects' );
+		file_put_contents( $this->root . '/Tasks/Paint.md', "---\ntraits: [Tasks]\n---\n" );
+		file_put_contents( $this->root . '/Projects/Rocket.md', "---\ntraits: [Projects]\nTasks:\n  - \"[Paint](../Tasks/Paint.md)\"\n  - \"[Clean](../Tasks/Clean.md)\"\n---\n" );
+		$this->start();
+
+		$this->assertSame( array( $this->find( 'Paint' )->ID ), Relations::relation_values( $this->find( 'Rocket' )->ID, $this->field_of( 'Projects', 'Tasks' ) ) );
+		$this->edit( $this->find( 'Rocket' )->ID, 'Fast.' );
+		$this->assertStringContainsString( '[Clean](../Tasks/Clean.md)', $this->read( 'Projects/Rocket.md' ) );
+	}
+
+	public function test_a_rebuild_refuses_to_leave_the_trash_without_its_place(): void {
+		$outer = $this->page( 'Outer', 'Outer text.' );
+		$inner = $this->page( 'Inner', 'Inner text.', $outer );
+		$this->start();
+		$this->ask( 'DELETE', '/wp/v2/crtxt_documents/' . $inner );
+		Folder::flush();
+		$this->assertInstanceOf( \WP_Error::class, ( new FolderSync() )->rebuild() );
+		$this->assertSame( $outer, wp_get_post_parent_id( $inner ) );
+		wp_delete_post( $inner, true );
+
+		$loose = $this->page( 'Loose', self::mention( $outer, 'Outer' ) );
+		Folder::flush();
+		$this->ask( 'DELETE', '/wp/v2/crtxt_documents/' . $loose );
+		Folder::flush();
+		$this->assertInstanceOf( \WP_Error::class, ( new FolderSync() )->rebuild() );
+		wp_delete_post( $loose, true );
+		$this->assertIsArray( ( new FolderSync() )->rebuild() );
+	}
+
 	/**
 	 * A request that has to work.
 	 *
@@ -165,6 +328,11 @@ final class Test_Folder_Content extends Folder_Test_Case {
 		$this->assertSame( array(), array_filter( $log, static fn( string $what ): bool => str_starts_with( $what, 'failed' ) ) );
 		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
 		wp_cache_flush();
+	}
+
+	private function edit_title( int $id, string $title ): void {
+		$this->ask( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'title' => $title ) );
+		Folder::flush();
 	}
 
 	private function field( int $collection, string $title, string $type ): int {
@@ -214,5 +382,19 @@ final class Test_Folder_Content extends Folder_Test_Case {
 			}
 		}
 		$this->fail( $name );
+	}
+
+	private static function mention( int $id, string $text ): string {
+		return 'See <a class="cortext-mention" data-crtxt-mention="' . $id . '" href="#">' . $text . '</a>.';
+	}
+
+	/**
+	 * The documents a text mentions.
+	 *
+	 * @param string $content Serialized blocks.
+	 * @return int[]
+	 */
+	private static function mentioned( string $content ): array {
+		return \Cortext\Taxonomy\MentionTaxonomy::extract_target_ids( $content );
 	}
 }
