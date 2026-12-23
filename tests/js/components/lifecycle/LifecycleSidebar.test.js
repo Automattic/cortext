@@ -85,7 +85,6 @@ jest.mock( '@wordpress/icons', () => ( {
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
 	store: 'core',
-	useEntityRecords: jest.fn(),
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
@@ -158,7 +157,6 @@ jest.mock( '../../../../src/components/TypeToConfirmDialog', () => {
 } );
 
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useEntityRecords } from '@wordpress/core-data';
 import apiFetch from '@wordpress/api-fetch';
 import { runAbility } from '../../../../src/abilities/runAbility';
 import { useNavigate } from '@tanstack/react-router';
@@ -270,9 +268,6 @@ beforeEach( () => {
 			getCurrentUser: () => ( { id: CURRENT_USER_ID } ),
 		} ) )
 	);
-	useEntityRecords.mockReturnValue( {
-		records: [ { id: 50, parent: 0, title: { raw: 'Library' } } ],
-	} );
 	setTrash( [] );
 } );
 
@@ -296,7 +291,10 @@ describe( 'LifecycleSidebar as Trash', () => {
 
 	it( 'lists cascade roots only, with how many documents come back with each', () => {
 		setTrash( [
-			page( 1, 'Reading notes', { parent: 50 } ),
+			page( 1, 'Reading notes', {
+				parent: 50,
+				ancestors: [ { id: 50, parent: 0, title: 'Library' } ],
+			} ),
 			page( 2, 'Q1 highlights', {
 				parent: 1,
 				meta: { _cortext_trashed_by_parent: 1 },
@@ -511,7 +509,10 @@ describe( 'LifecycleSidebar as Archived', () => {
 
 	it( 'lists cascade roots only, with where each one hung from', () => {
 		setTrash( [
-			archivedPage( 1, 'Reading notes', { parent: 50 } ),
+			archivedPage( 1, 'Reading notes', {
+				parent: 50,
+				ancestors: [ { id: 50, parent: 0, title: 'Library' } ],
+			} ),
 			archivedPage( 2, 'Q1 highlights', {
 				parent: 1,
 				meta: { _cortext_archived_by_parent: 1 },

@@ -317,6 +317,7 @@ final class Documents {
 	 *   - `include_excerpt` (bool): include excerpt in formatted documents.
 	 *   - `include_tables` (bool): include the tables each document shows.
 	 *   - `include_parent_title` (bool): include the title of the page each document is in.
+	 *   - `include_ancestors` (bool): include the live pages above each document.
 	 *
 	 * @param array<string,mixed> $args
 	 * @return array{documents: array<int,array<string,mixed>>, total: int}
@@ -424,8 +425,12 @@ final class Documents {
 			'include_parent_title' => ! empty( $args['include_parent_title'] ),
 			'include_trash_meta'   => $is_trash,
 			'include_archive_meta' => $is_archived,
+			'include_ancestors'    => ! empty( $args['include_ancestors'] ),
 		);
 		$documents = array();
+		if ( $opts['include_ancestors'] ) {
+			self::prime_parents( $page_ids );
+		}
 		foreach ( $page_ids as $post_id ) {
 			$post = get_post( $post_id );
 			if ( ! $post instanceof WP_Post ) {
@@ -662,6 +667,13 @@ final class Documents {
 			$document['collection'] = $this->format_collection_summary( $label_collection );
 		}
 
+		if ( ! empty( $opts['include_ancestors'] ) ) {
+			$ancestors = $this->live_parent_pages( $post );
+			if ( count( $ancestors ) > 0 ) {
+				$document['ancestors'] = $ancestors;
+			}
+		}
+
 		$include_trash_meta     = ! empty( $opts['include_trash_meta'] );
 		$include_archive_meta   = ! empty( $opts['include_archive_meta'] );
 		$include_lifecycle_meta = $include_trash_meta || $include_archive_meta;
@@ -725,6 +737,106 @@ final class Documents {
 			return array();
 		}
 		return array( 'parent_title' => $this->post_title( $parent ) );
+	}
+
+	/**
+	 * Ids of the documents above one, as the breadcrumb climbs them: a page's
+	 * parent, a row's parent and its collections, and whatever is above those.
+	 * Stops at a document the current user doesn't get in lists, so it never
+	 * tells what is above it.
+	 *
+	 * @param int $id Document id.
+	 * @return int[]
+	 */
+	public function ancestor_ids( int $id ): array {
+		// `get_post( 0 )` is the global post.
+		if ( $id < 1 ) {
+			return array();
+		}
+
+		$ids   = array();
+		$seen  = array( $id => true );
+		$queue = array();
+		for ( $next = $id; null !== $next; $next = array_shift( $queue ) ) {
+			$post = get_post( $next );
+			if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type || ! self::is_listed( $post ) ) {
+				continue;
+			}
+			if ( $id !== $post->ID ) {
+				$ids[] = $post->ID;
+			}
+			$above = array( (int) $post->post_parent );
+			if ( ! DocumentPlacement::is_in_tree( $post->ID ) ) {
+				$above = array_merge( $above, $this->membership_ids( $post->ID ) );
+			}
+			foreach ( $above as $above_id ) {
+				if ( $above_id > 0 && ! isset( $seen[ $above_id ] ) ) {
+					$seen[ $above_id ] = true;
+					$queue[]           = $above_id;
+				}
+			}
+		}
+		return $ids;
+	}
+
+	/**
+	 * Loads every document above the given ones, a level at a time, so
+	 * climbing from each doesn't read them one by one.
+	 *
+	 * @param int[] $ids Loaded documents.
+	 */
+	private static function prime_parents( array $ids ): void {
+		$primed = array();
+		while ( array() !== $ids ) {
+			$parents = array_filter( array_unique( array_map( 'wp_get_post_parent_id', $ids ) ) );
+			$ids     = array_diff( $parents, $primed );
+			$primed  = array_merge( $primed, $ids );
+			_prime_post_caches( $ids, false );
+		}
+	}
+
+	/**
+	 * The live pages right above a document, nearest first, up to one that's
+	 * retired, outside the page tree, or not listed for the current user.
+	 * Trash and Archived show where a document came from with them.
+	 *
+	 * @param WP_Post $post Document post.
+	 * @return array<int,array{id: int, parent: int, title: string}>
+	 */
+	private function live_parent_pages( WP_Post $post ): array {
+		$pages  = array();
+		$seen   = array( $post->ID => true );
+		$parent = $post->post_parent > 0 ? get_post( $post->post_parent ) : null;
+		while (
+			$parent instanceof WP_Post
+			&& ! isset( $seen[ $parent->ID ] )
+			&& Document::POST_TYPE === $parent->post_type
+			&& self::is_live_status( $parent->post_status )
+			&& DocumentPlacement::is_in_tree( $parent->ID )
+			&& self::is_listed( $parent )
+		) {
+			$seen[ $parent->ID ] = true;
+			$pages[]             = array(
+				'id'     => $parent->ID,
+				'parent' => (int) $parent->post_parent,
+				'title'  => trim( $parent->post_title ),
+			);
+
+			$parent = $parent->post_parent > 0 ? get_post( $parent->post_parent ) : null;
+		}
+		return $pages;
+	}
+
+	/**
+	 * Whether the current user gets a document in the lists of
+	 * `/wp/v2/crtxt_documents` in edit context: without `edit_others_posts`,
+	 * only their own. See `Document::list_only_editable_documents()`.
+	 *
+	 * @param WP_Post $post Document post.
+	 */
+	private static function is_listed( WP_Post $post ): bool {
+		return ( get_current_user_id() === (int) $post->post_author || current_user_can( get_post_type_object( Document::POST_TYPE )->cap->edit_others_posts ) )
+			&& current_user_can( 'read_post', $post->ID );
 	}
 
 	/**

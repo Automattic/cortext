@@ -7,7 +7,6 @@ import {
 	useState,
 } from '@wordpress/element';
 import { Button, Icon, SearchControl } from '@wordpress/components';
-import { useEntityRecords } from '@wordpress/core-data';
 import { humanTimeDiff } from '@wordpress/date';
 import { chevronLeft } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
@@ -16,7 +15,6 @@ import './LifecycleView.scss';
 
 import Badge from '../Badge';
 import { SidebarListSkeleton } from '../Skeleton';
-import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../page-queries';
 import useLifecycleList, { EMPTY_COUNTS } from './useLifecycleList';
 import {
 	filterLifecycleItems,
@@ -120,19 +118,8 @@ function LifecycleItem( {
 function LifecycleSidebarList( { state, selectedId } ) {
 	const navigate = useNavigate();
 	const documentsState = state.useDocuments();
-	// Every active page, not the sidebar tree, which only holds the branches
-	// someone expanded: an item's parent can sit in a collapsed one.
-	const { records: activePages } = useEntityRecords(
-		'postType',
-		POST_TYPE,
-		ACTIVE_PAGES_QUERY
-	);
 	const byName = useLifecycleByName( state.byKey );
-	const list = useLifecycleList(
-		documentsState,
-		activePages,
-		state.markerKeys
-	);
+	const list = useLifecycleList( documentsState, state.markerKeys );
 	const {
 		ancestorById,
 		busyId,
