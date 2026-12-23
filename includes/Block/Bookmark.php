@@ -15,6 +15,8 @@ namespace Cortext\Block;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\RemoteIcon;
+
 final class Bookmark {
 
 	public const BLOCK_NAME = 'cortext/bookmark';
@@ -41,7 +43,8 @@ final class Bookmark {
 	 * Renders the bookmark card.
 	 *
 	 * The image and icon load from the linked site, as stored. With no
-	 * referrer, hotlink-protected hosts are more likely to serve them.
+	 * referrer, hotlink-protected hosts are more likely to serve them. The
+	 * image's box goes with it when it fails to load, as the icon does.
 	 *
 	 * @param array  $attributes Block attributes.
 	 * @param string $content    Inner block content (unused).
@@ -57,12 +60,9 @@ final class Bookmark {
 		$title       = (string) ( $attributes['title'] ?? '' );
 		$description = (string) ( $attributes['description'] ?? '' );
 		$image       = esc_url( (string) ( $attributes['image'] ?? '' ) );
-		$icon        = esc_url( (string) ( $attributes['icon'] ?? '' ) );
 		$raw_url     = (string) $attributes['url'];
 
-		$text  = '' !== $icon
-			? sprintf( '<img class="cortext-bookmark__icon" src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />', $icon )
-			: '';
+		$text  = RemoteIcon::markup( (string) ( $attributes['icon'] ?? '' ), 'cortext-bookmark__icon' );
 		$text .= sprintf(
 			'<span class="cortext-bookmark__title">%s</span>',
 			esc_html( '' !== $title ? $title : $raw_url )
@@ -77,7 +77,7 @@ final class Bookmark {
 
 		$image_html = '' !== $image
 			? sprintf(
-				'<span class="cortext-bookmark__image"><img src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>',
+				'<span class="cortext-bookmark__image"><img src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()" /></span>',
 				$image
 			)
 			: '';

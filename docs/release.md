@@ -257,7 +257,8 @@ plugin ZIP:
 -   `Cortext-<version>-arm64.dmg`, for first installs
 -   `Cortext-<version>-arm64-mac.zip` and its `.blockmap`, which Squirrel.Mac
     installs on update
--   `latest-mac.yml`, the update feed that points apps at the zip
+-   `latest-mac.yml`, the update feed that points apps at the zip and keeps
+    Macs older than macOS 13 on the version they have
 
 Release notes should tell people to move Cortext to Applications; in-place
 updates depend on that.

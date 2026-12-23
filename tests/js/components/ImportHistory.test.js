@@ -387,6 +387,67 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
+	it( 'says what an export file didn’t include', async () => {
+		const missing = ( reason, labels ) => ( {
+			reason,
+			count: 1,
+			kinds: { it: 1 },
+			documents: [
+				{ ...collection, kinds: { it: 1 }, labels, causes: [] },
+			],
+		} );
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					source: 'notion-export',
+					skipped: [
+						missing( 'views_not_in_export', [] ),
+						missing( 'status_groups_not_in_export', [ 'Stage' ] ),
+						missing( 'rows_not_in_export', [ 'New project' ] ),
+					],
+				} ),
+			],
+		} );
+		render( <ImportHistory /> );
+
+		expect(
+			await screen.findByText(
+				'5 documents imported. Not imported: views and filters, status groups, row templates or hidden rows.'
+			)
+		).toBeVisible();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Good to know' } )
+		);
+		expect( screen.getByText( '“Stage”' ) ).toBeVisible();
+		expect( screen.getByText( '“New project”' ) ).toBeVisible();
+		expect( screen.getAllByText( 'Projects' ) ).toHaveLength( 3 );
+	} );
+
+	it( 'keeps the details closed when only views are missing', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'views_not_in_export',
+							count: 1,
+							kinds: { view: 1 },
+							documents: [],
+						},
+					],
+				} ),
+			],
+		} );
+		render( <ImportHistory /> );
+
+		expect(
+			await screen.findByText(
+				'5 documents imported. Not imported: views and filters.'
+			)
+		).toBeVisible();
+		expect( screen.queryByText( 'Good to know' ) ).toBeNull();
+	} );
+
 	it( 'loads again when the refresh key changes', async () => {
 		apiFetch.mockResolvedValue( { imports: [] } );
 		const { rerender } = render( <ImportHistory refreshKey={ 0 } /> );

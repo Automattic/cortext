@@ -1197,6 +1197,30 @@
 		}
 	}
 
+	&__url {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		min-height: 30px;
+
+		> .cortext-url-link {
+			min-width: 0;
+		}
+
+		// On a phone the title needs the icon's room.
+		@media (max-width: 480px) {
+
+			.cortext-url-link__icon {
+				display: none;
+			}
+		}
+
+		> .components-button {
+			flex-shrink: 0;
+			color: var(--cortext-row-detail-muted);
+		}
+	}
+
 	&__property-trigger.components-button {
 		align-items: center;
 		justify-content: flex-start;

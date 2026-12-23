@@ -1,0 +1,53 @@
+{
+	"about": "Shared cases for UrlTitle::label() and urlLabel(): what a link in a URL property shows.",
+	"cases": [
+		{
+			"name": "title",
+			"url": "https://en.wikipedia.org/wiki/Emma_(novel)",
+			"title": "Emma (novel) - Wikipedia",
+			"expected": "Emma (novel) - Wikipedia"
+		},
+		{
+			"name": "short address",
+			"url": "https://www.gutenberg.org/ebooks/158/",
+			"title": "",
+			"expected": "gutenberg.org/ebooks/158"
+		},
+		{
+			"name": "short address keeps the query and what follows",
+			"url": "HTTP://Example.com/search?q=https://www.example.org/#top",
+			"title": "",
+			"expected": "Example.com/search?q=https://www.example.org/#top"
+		},
+		{
+			"name": "GitHub issue",
+			"url": "https://github.com/Automattic/cortext/issues/438",
+			"title": "Add a graph view",
+			"expected": "#438 Add a graph view"
+		},
+		{
+			"name": "GitHub pull request, one of its tabs",
+			"url": "https://github.com/Automattic/cortext/pull/1017/files?w=1",
+			"title": "Nest sub-items in tables",
+			"expected": "#1017 Nest sub-items in tables"
+		},
+		{
+			"name": "GitHub issue without a title",
+			"url": "https://www.github.com/Automattic/cortext/issues/438#issuecomment-1",
+			"title": "",
+			"expected": "Automattic/cortext#438"
+		},
+		{
+			"name": "GitHub page that is no issue",
+			"url": "https://github.com/Automattic/cortext/issues",
+			"title": "",
+			"expected": "github.com/Automattic/cortext/issues"
+		},
+		{
+			"name": "another site that looks like GitHub",
+			"url": "https://github.com.example.org/a/b/issues/1",
+			"title": "",
+			"expected": "github.com.example.org/a/b/issues/1"
+		}
+	]
+}

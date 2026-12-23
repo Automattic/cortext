@@ -189,7 +189,7 @@ test( 'repeated before-quit events stop the runtime only once', async () => {
 	const secondEvent = quitEvent();
 	app.emit( 'before-quit', firstEvent );
 	app.emit( 'before-quit', secondEvent );
-	await Promise.resolve();
+	await new Promise( ( resolve ) => setImmediate( resolve ) );
 
 	assert.equal( firstEvent.preventDefaultCalled, true );
 	assert.equal( secondEvent.preventDefaultCalled, true );
@@ -241,13 +241,14 @@ test( 'before-quit keeps the app open after a stop failure and retries on the ne
 	assert.equal( errors.length, 2 );
 } );
 
-test( 'updater closes the window, then waits for the runtime before quitting', async () => {
+test( 'updater saves and closes the window, then waits for the runtime before quitting', async () => {
 	let quitCalls = 0;
 	let stopCalls = 0;
 	let finishShutdown;
 	let updaterOptions = null;
 	let removeRuntimeAuthHeaderCalls = 0;
 	const windows = [];
+	let finishSave;
 	const shutdownFinished = new Promise( ( resolve ) => {
 		finishShutdown = resolve;
 	} );
@@ -257,6 +258,13 @@ test( 'updater closes the window, then waits for the runtime before quitting', a
 			super();
 			this.webContents = new EventEmitter();
 			Object.assign( this.webContents, {
+				executeJavaScript: ( code ) =>
+					code.includes( 'cortextSaveBeforeQuit' )
+						? new Promise( ( resolve ) => {
+								finishSave = resolve;
+						  } )
+						: Promise.resolve( null ),
+				isLoadingMainFrame: () => false,
 				openDevTools: () => {},
 				session: options.webPreferences.session,
 				setWindowOpenHandler: () => {},
@@ -313,14 +321,22 @@ test( 'updater closes the window, then waits for the runtime before quitting', a
 	assert.ok( updaterOptions );
 	assert.equal( windows.length, 1 );
 
-	updaterOptions.prepareQuit();
+	let isPrepared = false;
+	const prepared = updaterOptions.prepareQuit().then( () => {
+		isPrepared = true;
+	} );
+	await new Promise( ( resolve ) => setImmediate( resolve ) );
+	assert.equal( isPrepared, false );
+	finishSave();
+	await prepared;
 	const closeEvent = quitEvent();
 	windows[ 0 ].emit( 'close', closeEvent );
 	assert.equal( closeEvent.preventDefaultCalled, false );
+	windows[ 0 ].emit( 'closed' );
 
 	const beforeQuitEvent = quitEvent();
 	app.emit( 'before-quit', beforeQuitEvent );
-	await Promise.resolve();
+	await new Promise( ( resolve ) => setImmediate( resolve ) );
 	assert.equal( beforeQuitEvent.preventDefaultCalled, true );
 	assert.equal( stopCalls, 1 );
 	assert.equal( quitCalls, 0 );
@@ -331,6 +347,76 @@ test( 'updater closes the window, then waits for the runtime before quitting', a
 	assert.equal( quitCalls, 1 );
 	assert.equal( removeRuntimeAuthHeaderCalls, 1 );
 } );
+
+for ( const [ outcome, save ] of [
+	[ 'fails', () => Promise.reject( new Error( 'Not saved' ) ) ],
+	[ 'never ends', () => new Promise( () => {} ) ],
+] ) {
+	test( `quits when the save ${ outcome }`, async ( t ) => {
+		const events = [];
+		const windows = [];
+		let isOpen = false;
+
+		class FakeWindow extends EventEmitter {
+			constructor( options ) {
+				super();
+				this.webContents = new EventEmitter();
+				Object.assign( this.webContents, {
+					executeJavaScript: ( code ) => {
+						if ( ! code.includes( 'cortextSaveBeforeQuit' ) ) {
+							return Promise.resolve( null );
+						}
+						events.push( 'save' );
+						return save();
+					},
+					isLoadingMainFrame: () => false,
+					openDevTools: () => {},
+					session: options.webPreferences.session,
+					setWindowOpenHandler: () => {},
+				} );
+				windows.push( this );
+			}
+
+			loadURL() {
+				return Promise.resolve();
+			}
+
+			setTitle() {}
+		}
+
+		const app = new EventEmitter();
+		Object.assign( app, {
+			isPackaged: false,
+			name: 'Cortext',
+			getPath: ( name ) => `/tmp/cortext-${ name }`,
+			getVersion: () => '1.0.0',
+			quit: () => events.push( 'quit' ),
+			whenReady: () => Promise.resolve(),
+		} );
+
+		loadMain( app, async () => events.push( 'stop' ), undefined, {
+			BrowserWindow: FakeWindow,
+			Menu: { setApplicationMenu: () => {} },
+			scheduleUpdateCheck: () => {
+				isOpen = true;
+			},
+		} );
+		for ( let attempt = 0; attempt < 5 && ! isOpen; attempt++ ) {
+			await new Promise( ( resolve ) => setImmediate( resolve ) );
+		}
+		assert.equal( isOpen, true );
+
+		t.mock.timers.enable( { apis: [ 'setTimeout' ] } );
+		windows[ 0 ].emit( 'close', quitEvent() );
+		if ( outcome === 'never ends' ) {
+			await new Promise( ( resolve ) => setImmediate( resolve ) );
+			assert.deepEqual( events, [ 'save' ] );
+			t.mock.timers.tick( 5000 );
+		}
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		assert.deepEqual( events, [ 'save', 'stop', 'quit' ] );
+	} );
+}
 
 test( 'a page asking to stay can’t keep Cortext from quitting', async () => {
 	const windows = [];
@@ -491,6 +577,7 @@ test( 'closing while runtime storage is cleared never finishes startup', async (
 			super();
 			this.webContents = new EventEmitter();
 			Object.assign( this.webContents, {
+				isLoadingMainFrame: () => true,
 				openDevTools: () => {},
 				session: options.webPreferences.session,
 				setWindowOpenHandler: () => {},

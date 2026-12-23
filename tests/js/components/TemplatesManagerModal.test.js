@@ -9,11 +9,6 @@ jest.mock( '../../../src/components/rowDetailUtils', () => ( {
 	ROW_DETAIL_MODE_LABELS: { full: 'Full screen' },
 } ) );
 
-jest.mock( '../../../src/components/ShellStyleProvider', () => ( {
-	__esModule: true,
-	default: ( { children } ) => <>{ children }</>,
-} ) );
-
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
 	Button: ( { children, label, onClick, disabled } ) => (

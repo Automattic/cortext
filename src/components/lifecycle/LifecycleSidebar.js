@@ -117,8 +117,9 @@ function LifecycleItem( {
 	);
 }
 
-function LifecycleSidebarList( { state, documentsState, selectedId } ) {
+function LifecycleSidebarList( { state, selectedId } ) {
 	const navigate = useNavigate();
+	const documentsState = state.useDocuments();
 	// Every active page, not the sidebar tree, which only holds the branches
 	// someone expanded: an item's parent can sit in a collapsed one.
 	const { records: activePages } = useEntityRecords(
@@ -432,17 +433,15 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
  * collection come back, or go away, with it.
  *
  * @param {Object}   props
- * @param {Object}   props.state          Lifecycle state from `lifecycleStates`.
- * @param {boolean}  props.collapsed      Whether the sidebar is collapsed.
- * @param {Function} props.onBack         Leaves the view.
- * @param {Object}   props.documentsState The state's document query state.
- * @param {?number}  props.selectedId     Item selected in the URL.
+ * @param {Object}   props.state      Lifecycle state from `lifecycleStates`.
+ * @param {boolean}  props.collapsed  Whether the sidebar is collapsed.
+ * @param {Function} props.onBack     Leaves the view.
+ * @param {?number}  props.selectedId Item selected in the URL.
  */
 export default function LifecycleSidebar( {
 	state,
 	collapsed,
 	onBack,
-	documentsState,
 	selectedId,
 } ) {
 	return (
@@ -464,7 +463,6 @@ export default function LifecycleSidebar( {
 						// remembered position don't carry over.
 						key={ state.name }
 						state={ state }
-						documentsState={ documentsState }
 						selectedId={ selectedId }
 					/>
 				</DocumentsProvider>

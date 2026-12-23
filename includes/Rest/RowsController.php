@@ -33,6 +33,7 @@ use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Mention\People;
 use Cortext\Formula\LiveValues;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -2333,6 +2334,9 @@ final class RowsController {
 						isset( $multi_field_ids[ $field_id ] )
 					);
 				}
+				if ( UrlTitle::TYPE === $field_type ) {
+					$hydrated += self::url_title_meta( $post->ID, $field_id );
+				}
 			}
 
 			$data['cortext_hydrated_meta'] = $hydrated;
@@ -2352,7 +2356,7 @@ final class RowsController {
 	 *
 	 * @param WP_Post $post    Row post.
 	 * @param string  $context `view` for public output, `edit` for editors.
-	 * @return array{fields:array<int,mixed>,system:array<string,string>}|null
+	 * @return array{fields:array<int,mixed>,url_titles:array<int,array{title:string,icon:string}>,system:array<string,string>}|null
 	 *         Null when the post is not a row the viewer can read fields of.
 	 */
 	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
@@ -2368,14 +2372,25 @@ final class RowsController {
 			return null;
 		}
 
-		$fields = array();
-		foreach ( $data['cortext_hydrated_meta'] ?? array() as $key => $value ) {
-			$fields[ (int) substr( (string) $key, strlen( 'field-' ) ) ] = $value;
+		$hydrated   = $data['cortext_hydrated_meta'] ?? array();
+		$fields     = array();
+		$url_titles = array();
+		foreach ( $hydrated as $key => $value ) {
+			if ( ! str_starts_with( (string) $key, 'field-' ) ) {
+				continue;
+			}
+			$field_id            = (int) substr( (string) $key, strlen( 'field-' ) );
+			$fields[ $field_id ] = $value;
+			$url_title           = $hydrated[ UrlTitle::key( $field_id ) ] ?? null;
+			if ( null !== $url_title ) {
+				$url_titles[ $field_id ] = $url_title;
+			}
 		}
 
 		return array(
-			'fields' => $fields,
-			'system' => array(
+			'fields'     => $fields,
+			'url_titles' => $url_titles,
+			'system'     => array(
 				'created_at'  => (string) $data['created_at'],
 				'modified_at' => (string) $data['modified_at'],
 				'created_by'  => $this->display_name_for( (int) $post->post_author ),
@@ -2439,6 +2454,8 @@ final class RowsController {
 			if ( PlaceValue::TYPE === $field_type ) {
 				$coords_key          = PlaceValue::coords_key( $field_id );
 				$meta[ $coords_key ] = (string) get_post_meta( $post->ID, $coords_key, true );
+			} elseif ( UrlTitle::TYPE === $field_type ) {
+				$meta += self::url_title_meta( $post->ID, $field_id );
 			}
 		}
 
@@ -2501,6 +2518,21 @@ final class RowsController {
 			$hidden['featured_media'] = true;
 		}
 		return array_diff_key( $row, $hidden );
+	}
+
+	/**
+	 * The title of the page a URL property links to and its site's icon, or
+	 * nothing without a title. Goes only beside a value the response already
+	 * carries. The address lets the client tell when the value it holds has
+	 * moved on.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id URL field post ID.
+	 * @return array<string,array{url:string,title:string,icon:string}>
+	 */
+	private static function url_title_meta( int $row_id, int $field_id ): array {
+		$title = UrlTitle::for_row( $row_id, $field_id );
+		return null === $title ? array() : array( UrlTitle::key( $field_id ) => $title );
 	}
 
 	/**
@@ -3240,7 +3272,7 @@ final class RowsController {
 	 *
 	 * @param int[] $field_ids    Field post IDs.
 	 * @param array $field_schema Row-query schema, for each field's sort support.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool, sortable: bool}>
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, fullAddress: bool, statusGroups: bool, sortable: bool}>
 	 */
 	private function field_definitions( array $field_ids, array $field_schema ): array {
 		$definitions = array();
@@ -3260,6 +3292,7 @@ final class RowsController {
 				'options'           => empty( $options ) ? null : $options,
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
 				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
+				'fullAddress'       => UrlTitle::TYPE === $type && ! UrlTitle::is_shown( $field_id ),
 				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
 				'sortable'          => ! empty( $field_schema[ "field-{$field_id}" ]['sortable'] ),
 			);

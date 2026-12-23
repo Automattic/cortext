@@ -229,6 +229,50 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( '{"type":"emoji","value":"📘"}', get_post_meta( $this->document( self::HANDBOOK ), DocumentIdentity::META_KEY, true ) );
 	}
 
+	public function test_a_row_without_an_icon_doesnt_take_one_from_its_properties(): void {
+		$files = $this->workspace();
+		$alpha = 'Workspace/Projects/Alpha ' . self::hex( self::ALPHA ) . '.html';
+		$beta  = 'Workspace/Projects/Beta ' . self::hex( self::BETA ) . '.html';
+
+		$linked          = '<tr class="property-row property-row-relation"><th><span class="icon property-icon"><img class="icon" src="https://app.notion.com/icons/arrow-northeast_gray.svg"/></span>Tasks</th><td><a href="../Tasks/Write%20docs%20' . self::hex( self::WRITE_DOCS ) . '.html" data-notion-page-id="' . self::WRITE_DOCS . '"><span class="icon" data-emoji="📷"></span>Write docs</a></td></tr>';
+		$files[ $alpha ] = self::row_page( self::ALPHA, 'Alpha', $linked, '' );
+		$files[ $beta ]  = str_replace( '<h1 class="page-title"', '<div class="page-header-icon undefined"><span class="icon" data-emoji="🚀"></span></div><h1 class="page-title"', self::row_page( self::BETA, 'Beta', $linked, '' ) );
+
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertSame( '', get_post_meta( $this->document( self::ALPHA ), DocumentIdentity::META_KEY, true ) );
+		$this->assertSame( '{"type":"emoji","value":"🚀"}', get_post_meta( $this->document( self::BETA ), DocumentIdentity::META_KEY, true ), 'Its own icon still comes in.' );
+		$this->assertSame( array(), $this->icon_downloads );
+	}
+
+	public function test_the_report_says_what_the_export_leaves_out(): void {
+		$files = $this->workspace();
+
+		$files[ 'Workspace/Projects/New project ' . self::hex( self::ELSEWHERE ) . '.html' ] = self::row_page( self::ELSEWHERE, 'New project', '', '<p>Goals</p>' );
+		$files[ 'Board ' . self::hex( self::BOARD ) . '.html' ]                              = self::page(
+			self::BOARD,
+			'Board',
+			'',
+			self::linked_view( self::TASKS_VIEW, 'Tasks', self::WRITE_DOCS, 'Workspace/Tasks/Write%20docs%20' . self::hex( self::WRITE_DOCS ) . '.html' )
+		);
+
+		$this->import( $this->upload( $this->archive( $files ) ), array( self::BOARD, self::WORKSPACE ) );
+
+		$projects = $this->collection( 'Projects' );
+		$reports  = array_column( ReportStore::all(), 'skipped' );
+		$this->assertSame( array( $projects, $this->collection( 'Tasks' ) ), array_keys( $reports[0][ Report::VIEWS_NOT_IN_EXPORT ]['documents'] ) );
+		$this->assertSame( array( 'Status' ), $reports[0][ Report::STATUS_GROUPS_NOT_IN_EXPORT ]['documents'][ $projects ]['labels'] );
+		$this->assertSame( array( 'New project' ), $reports[0][ Report::ROWS_NOT_IN_EXPORT ]['documents'][ $projects ]['labels'] );
+		$this->assertSame( 1, $reports[0][ Report::ROWS_NOT_IN_EXPORT ]['count'], 'Rows with and without a page are in the list.' );
+		$this->assertSame( array( $this->document( self::BOARD ) ), array_keys( $reports[1][ Report::VIEWS_NOT_IN_EXPORT ]['documents'] ?? array() ), 'A linked database loses its view too.' );
+	}
+
+	public function test_an_export_without_collections_leaves_nothing_of_theirs_out(): void {
+		$job = $this->import( $this->upload( $this->archive( $this->handbook() ) ) );
+
+		$this->assertSame( array( Report::LINK_NOT_IMPORTED ), array_keys( (array) $job['skipped'] ) );
+	}
+
 	public function test_icons_from_notions_own_set_come_across_as_their_drawing(): void {
 		$files = $this->handbook();
 

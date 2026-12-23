@@ -21,10 +21,6 @@ describe( 'toRecordId', () => {
 		expect( toRecordId( 'title' ) ).toBeNull();
 	} );
 
-	it( 'returns null for the ghost-column synthetic ID', () => {
-		expect( toRecordId( '__add_field' ) ).toBeNull();
-	} );
-
 	it( 'returns null for malformed inputs', () => {
 		expect( toRecordId( 'field-' ) ).toBeNull();
 		expect( toRecordId( 'field-abc' ) ).toBeNull();

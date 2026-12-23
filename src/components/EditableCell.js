@@ -39,6 +39,7 @@ import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
 import PlaceEditor from './fields/PlaceEditor';
+import LoadedUrlLink, { UrlLink } from './fields/UrlLink';
 import ValueDescription, {
 	useValueDescriptionId,
 } from './fields/ValueDescription';
@@ -50,6 +51,8 @@ import {
 	placeText,
 } from '../utils/place';
 import { isComposingEvent } from '../utils/keyboard';
+import { linkAddress, showsUrlTitle } from '../utils/urlLabel';
+import { refreshUrlTitle } from '../utils/urlTitles';
 import { HANDLES_TAB_ATTRIBUTE } from '../hooks/useClaimEditingKeys';
 import { focusAdjacentValue } from '../hooks/useTabBetweenValues';
 import { focusCellBelow } from '../hooks/useCellGrid';
@@ -120,10 +123,6 @@ function FieldError( { message, anchor } ) {
 	);
 }
 
-// Conservative URL probe: only treat values as links when they parse as
-// http(s) URLs. Anything else (relative paths, mailto:, plain strings) is
-// rendered as text so we never produce a broken link.
-const URL_PATTERN = /^https?:\/\//i;
 const NESTED_DISPLAY_INTERACTIVE_SELECTOR =
 	'a, button, input, textarea, select, [contenteditable="true"], [role="button"]';
 // Links inside a cell (URL, phone, relation chips) handle their own clicks
@@ -397,9 +396,11 @@ function splitTokens( value ) {
 //
 // Third arg is a bag of optional rendering hints: `elements` for select
 // chips, `format` for number / date config, `linkFiles` to make files open
-// in a new tab, `coords` for the row's place coordinates.
+// in a new tab, `coords` for the row's place coordinates, `urlTitle` for a
+// link's title, or null for its short address. Without it, a link shows the
+// full address.
 export function formatDisplay( value, type, options = {} ) {
-	const { elements, format, linkFiles = false, coords } = options;
+	const { elements, format, linkFiles = false, coords, urlTitle } = options;
 	if ( value === null || value === undefined || value === '' ) {
 		return '';
 	}
@@ -448,8 +449,11 @@ export function formatDisplay( value, type, options = {} ) {
 
 	if ( type === 'url' ) {
 		const text = String( value ).trim();
-		if ( ! URL_PATTERN.test( text ) ) {
+		if ( ! linkAddress( text ) ) {
 			return text;
+		}
+		if ( urlTitle !== undefined ) {
+			return <UrlLink url={ text } title={ urlTitle } />;
 		}
 		return (
 			<a
@@ -845,7 +849,7 @@ function TextLikeEditor( {
 		if ( event.key === 'Enter' ) {
 			event.preventDefault();
 			// In a table, Enter saves and moves to the row below.
-			commit( { moveFocus: focusCellBelow } );
+			commit( { moveFocus: focusCellBelow, isEnter: true } );
 		} else if ( event.key === 'Escape' ) {
 			event.preventDefault();
 			onCancel();
@@ -1398,15 +1402,28 @@ export default function EditableCell( {
 		formatOverrides?.[ fieldId ] !== undefined
 			? formatOverrides[ fieldId ]
 			: format;
-	const display = formatDisplay( value, fieldType, {
-		elements: effectiveElements,
-		format: effectiveFormat,
-		relation,
-		coords:
-			fieldType === 'place'
-				? item?.meta?.[ placeCoordsKey( fieldId ) ]
-				: undefined,
-	} );
+	const showsTitle =
+		showsUrlTitle( fieldType, effectiveFormat ) &&
+		linkAddress( value ) !== '';
+	const display = showsTitle ? (
+		<LoadedUrlLink
+			rowId={ rowId }
+			fieldId={ fieldId }
+			value={ value }
+			meta={ item?.meta }
+			canLoad={ Boolean( canEditCells && saveRowField && rowId ) }
+		/>
+	) : (
+		formatDisplay( value, fieldType, {
+			elements: effectiveElements,
+			format: effectiveFormat,
+			relation,
+			coords:
+				fieldType === 'place'
+					? item?.meta?.[ placeCoordsKey( fieldId ) ]
+					: undefined,
+		} )
+	);
 	const isListLayout = layoutType === 'list';
 
 	// Open this cell when the parent targets it via editRequest (a new row's
@@ -1560,7 +1577,7 @@ export default function EditableCell( {
 	// `moveFocus` runs once the editor closes; see `moveFocusRef`.
 	const commit = async (
 		next,
-		{ keepOpen = false, moveFocus = null } = {}
+		{ keepOpen = false, moveFocus = null, isEnter = false } = {}
 	) => {
 		// Skip the round-trip when nothing changed.
 		const equal = Array.isArray( next )
@@ -1570,6 +1587,10 @@ export default function EditableCell( {
 			: next === value ||
 			  ( next === '' && ( value === null || value === undefined ) );
 		if ( equal ) {
+			// Saving a link again reads its title again.
+			if ( isEnter && showsTitle ) {
+				refreshUrlTitle( rowId, fieldId );
+			}
 			if ( ! keepOpen ) {
 				moveFocusRef.current = moveFocus;
 				closeEditor();

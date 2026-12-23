@@ -100,6 +100,24 @@ export function reasonLabel( reason, count ) {
 				'cortext'
 			);
 			break;
+		case 'status_groups_not_in_export':
+			/* translators: %d: number of status properties whose groups, like "In progress", the export file doesn't include */
+			format = _n(
+				'%d status property without its groups, which the export file doesn’t include',
+				'%d status properties without their groups, which the export file doesn’t include',
+				count,
+				'cortext'
+			);
+			break;
+		case 'rows_not_in_export':
+			/* translators: %d: number of pages the export file holds but doesn't list as rows of their collection */
+			format = _n(
+				'%d row template or hidden row that wasn’t imported',
+				'%d row templates or hidden rows that weren’t imported',
+				count,
+				'cortext'
+			);
+			break;
 		default:
 			/* translators: %d: number of things an import couldn't bring across */
 			format = _n(
@@ -110,6 +128,30 @@ export function reasonLabel( reason, count ) {
 			);
 	}
 	return sprintf( format, count );
+}
+
+/**
+ * What an export file didn't include, as the end of an import's status.
+ *
+ * @param {Array<Object>} skipped Reason groups from the report.
+ * @return {string} Sentence, or an empty string.
+ */
+export function notInExportSummary( skipped ) {
+	const labels = {
+		views_not_in_export: __( 'views and filters', 'cortext' ),
+		status_groups_not_in_export: __( 'status groups', 'cortext' ),
+		rows_not_in_export: __( 'row templates or hidden rows', 'cortext' ),
+	};
+	const missing = Object.keys( labels ).filter( ( reason ) =>
+		skipped.some( ( group ) => group.reason === reason )
+	);
+	return missing.length
+		? sprintf(
+				/* translators: %s: comma-separated list, like "views and filters, status groups" */
+				__( 'Not imported: %s.', 'cortext' ),
+				missing.map( ( reason ) => labels[ reason ] ).join( ', ' )
+		  )
+		: '';
 }
 
 /**

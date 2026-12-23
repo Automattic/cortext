@@ -2,6 +2,22 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-23: Move to Electron 45 and require macOS 13
+
+**Decision.** The desktop app moves from Electron 42, which stopped getting
+security fixes on 20 October 2026, to Electron 45, supported until 27 April
+2027. Electron 44 and later don't run on macOS 12, so the app now requires
+macOS 13. The release build adds `minimumSystemVersion: 22.0.0` to
+`latest-mac.yml`. The updater compares it with the kernel version, and Darwin 22
+is macOS 13, so installed apps on macOS 12 stay on their version.
+
+**Why.** Electron supports its latest three major versions. 44 also drops macOS
+12 and loses support eight weeks earlier, and 43 loses it in January 2027.
+Without the line in the feed, the updater would replace a working app on macOS
+12 with one that can't open.
+
+**Trade-off.** On macOS 12, "Check for Updates…" says Cortext is up to date.
+
 ## 2026-07-30: Harden and test the packaged Electron app
 
 **Decision.** The dedicated `persist:cortext` session denies permissions by
