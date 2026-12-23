@@ -443,13 +443,37 @@ export function areCanvasReadyRequirementsMet( {
 export function isEditorPostReadyForHeaderRepair(
 	currentEditorPostId,
 	targetPostId,
-	{ storeBlockCount = 0, editorBlockCount = 0 } = {}
+	{ storeBlockCount = 0, editorBlockCount = 0, hasLatestBlocks = true } = {}
 ) {
 	return (
 		currentEditorPostId !== null &&
 		currentEditorPostId !== undefined &&
 		Number( currentEditorPostId ) === Number( targetPostId ) &&
-		! ( storeBlockCount === 0 && editorBlockCount > 0 )
+		! ( storeBlockCount === 0 && editorBlockCount > 0 ) &&
+		hasLatestBlocks
+	);
+}
+
+// Whether the block editor shows the blocks the document has. A document that
+// changes on the server, as when a restore is undone, gets its new blocks a
+// moment after its icon and cover. Repairing the header in between would edit
+// the old blocks, and they would be saved over the new ones.
+function useHasLatestBlocks( postType, postId ) {
+	const [ blocks ] = useEntityBlockEditor( 'postType', postType, {
+		id: postId,
+	} );
+	return useSelect(
+		( select ) => {
+			const shown = select( blockEditorStore ).getBlockOrder();
+			return (
+				! blocks ||
+				( blocks.length === shown.length &&
+					blocks.every(
+						( { clientId }, index ) => clientId === shown[ index ]
+					) )
+			);
+		},
+		[ blocks ]
 	);
 }
 
@@ -1075,10 +1099,11 @@ function EnsureHeaderBlocks( {
 			} ),
 			[]
 		);
+	const hasLatestBlocks = useHasLatestBlocks( postType, postId );
 	const isEditorPostReady = isEditorPostReadyForHeaderRepair(
 		currentEditorPostId,
 		postId,
-		{ storeBlockCount, editorBlockCount }
+		{ storeBlockCount, editorBlockCount, hasLatestBlocks }
 	);
 
 	useLayoutEffect( () => {

@@ -129,6 +129,14 @@ describe( 'isEditorPostReadyForHeaderRepair', () => {
 				editorBlockCount: 2,
 			} )
 		).toBe( true );
+		// The document has new blocks that aren't on screen yet.
+		expect(
+			isEditorPostReadyForHeaderRepair( 42, 42, {
+				storeBlockCount: 2,
+				editorBlockCount: 2,
+				hasLatestBlocks: false,
+			} )
+		).toBe( false );
 		// A document that is really empty still gets its header.
 		expect(
 			isEditorPostReadyForHeaderRepair( 42, 42, {
