@@ -34,7 +34,11 @@
 		min-width: 0;
 		padding: $grid-unit-10;
 		border-radius: var(--cortext-card-radius, 6px);
+		// The column and its cards draw on Cortext's surfaces, so they take
+		// Cortext's text too: on a published page, the site's text color
+		// may be meant for a dark background.
 		background: var(--cortext-gray-100);
+		color: var(--cortext-text);
 		transition: box-shadow var(--cortext-transition-fast) ease;
 
 		&.is-drop-target {

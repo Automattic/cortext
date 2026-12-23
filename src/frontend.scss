@@ -332,13 +332,15 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	content: none;
 }
 
-// A row readers can open, in the text's color until pointed at.
+// A row readers can open, in the text's color until pointed at. Pointed
+// at, too: a theme's own link hover color is meant for its background.
 .cortext-public-row-link {
 	color: inherit;
 	text-decoration: none;
 
 	&:hover,
 	&:focus-visible {
+		color: inherit;
 		text-decoration: underline;
 		text-underline-offset: 2px;
 	}
@@ -626,18 +628,20 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	}
 }
 
-// A row's page beside the published page, as the app's peek.
+// A row's page beside the published page, as the app's peek. It lies over
+// the site's own fixed parts, like a sticky header, and under the admin
+// bar, which WordPress keeps at 99999.
 .cortext-public-peek {
 	position: fixed;
-	inset-block: 0;
+	inset-block: var(--wp-admin--admin-bar--height, 0) 0;
 	inset-inline-end: 0;
-	z-index: 99;
+	z-index: 99998;
 	box-sizing: border-box;
 	width: min(720px, 100vw - #{$grid-unit-60});
 	overflow-y: auto;
-	// The site's theme draws pages that keep it, from its `base` color where
-	// it has one; the Cortext look, its own.
-	background: var(--wp--preset--color--base, #fff);
+	// The site's theme draws pages that keep it, on the page's color
+	// (PublicPeek); the Cortext look, its own.
+	background: var(--cortext-public-peek-surface, var(--wp--preset--color--base, #fff));
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), -12px 0 40px rgba(0, 0, 0, 0.12);
 	outline: 0;
 
@@ -659,6 +663,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		gap: $grid-unit-05;
 		padding: $grid-unit-10 $grid-unit-15;
 		background: inherit;
+
+		// In the panel's text color, which follows the site's, instead of
+		// the components' dark gray.
+		.components-button {
+			color: inherit;
+		}
 	}
 
 	&__loading {
