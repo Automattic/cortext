@@ -74,6 +74,11 @@ export const BASE_PHP_EXTENSIONS = [
 	'exif',
 ];
 
+// GD compiles without these unless they are asked for, and WordPress then
+// refuses to upload those images.
+const GD_LIBRARIES = [ 'libjpeg', 'libwebp' ];
+const GD_FORMATS = [ 'JPEG', 'WebP' ];
+
 export function phpExtensions( withApcu = PHP_WITH_APCU ) {
 	const extensions = [ ...BASE_PHP_EXTENSIONS ];
 	if ( withApcu ) {
@@ -329,6 +334,17 @@ export function verifyPhp(
 		}
 	}
 
+	const gd = JSON.parse(
+		getOutput( phpBin, [ '-r', 'echo json_encode(gd_info());' ] )
+	);
+	for ( const format of GD_FORMATS ) {
+		if ( gd[ `${ format } Support` ] !== true ) {
+			throw new Error(
+				`Bundled PHP can't process ${ format } images. Run runtime:php with --force --rebuild to rebuild it.`
+			);
+		}
+	}
+
 	if ( withJit ) {
 		const jit = getOutput( phpBin, [
 			'-d',
@@ -469,7 +485,12 @@ export async function installPhp(
 
 	if ( ! deps.exists( builtPhp ) || options.rebuild ) {
 		const extensionList = extensions.join( ',' );
-		const buildArgs = [ 'build', extensionList, '--build-cli' ];
+		const buildArgs = [
+			'build',
+			extensionList,
+			`--with-libs=${ GD_LIBRARIES.join( ',' ) }`,
+			'--build-cli',
+		];
 
 		if ( ! withJit ) {
 			buildArgs.push( '--disable-opcache-jit' );

@@ -79,6 +79,10 @@ export const PHP_LIBRARY_SOURCES = {
 		url: 'https://github.com/nih-at/libzip/releases/download/v1.12.1/libzip-1.12.1.tar.xz',
 		sha256: 'c40062022a1963c80573d48f6070792297cecd7c6bffe3aefcac0d8b9bee8913',
 	},
+	libjpeg: {
+		url: 'https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz',
+		sha256: '6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a',
+	},
 };
 
 // static-php-cli unpacks this inside PHP's source even when it isn't used. It has
@@ -109,6 +113,8 @@ export const PHP_PREBUILT_LIBRARIES = {
 		libiconv:
 			'a5730f0b96f861ea92dd9df23785600bfc930239d59710c8fe50f67acb210a7f',
 		libpng: '179ff2271af74aff070133702b3fb2aa6d357d2b0eafe2f55be80d3b10198742',
+		libwebp:
+			'34574d2506c0ff36782e1a78bfe18429a4b6ef4645a2b364255e12dcb41ee7af',
 		openssl:
 			'de94d32f6a6f3f44274660d50571304855d37e542c7b79b92a375f62f7874d5f',
 		'pkg-config':
@@ -121,6 +127,8 @@ export const PHP_PREBUILT_LIBRARIES = {
 		libiconv:
 			'7d29c52a9920c21c68354df5a447ccc9ff3b531e62e184846d7f1edc885a2961',
 		libpng: '3e959066629e61b73f060d32270b20cb83de1e572dd48394df210092e5f76305',
+		libwebp:
+			'7a31b9be9fae2c67317f42c3ee6924495c3f20d9965fa26e983399e9854262fd',
 		openssl:
 			'6736020048d50d00c509f11e31bd92040880f2535797fd8f1871accf5208217f',
 		'pkg-config':
