@@ -260,16 +260,6 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Solution.** Honor `hideLabelFromVision` on `CheckboxControl`. The `tech-debt.md#td-checkboxcontrol-hide-label` comment next to `aria-label` is the signal until then.
 
-<a id="td-textcontrol-row-height"></a>
-
-**Sidebar rename input pinned via WP component internals.**
-
-**What.** The page-row rename uses `<TextControl size="compact">` to produce a 32px input for a 32px row. The wrappers around the input still add vertical space, so opening rename used to make the row jump by a few pixels. Cortext pins `height`, `min-height`, and `max-height` to `$grid-unit-40` and removes `padding-block` from every layer in the `BaseControl > field > InputControl > container` chain. This relies on the internal classes `.components-base-control`, `.components-base-control__field`, `.components-input-control`, `.components-input-control__container`, and `.components-input-control__input`. If WordPress changes that markup, the height pin can stop working without an obvious error.
-
-**Where.** The `&__rename` block in `src/components/Sidebar.scss`. The e2e test `keeps the rename input inside the page row height` in `tests/e2e/specs/sidebar-layout.spec.js` is the tripwire: it asserts the input never overflows the row's bounding rect, so a WP-internals refactor would surface there before reaching production.
-
-**Solution.** Either a "fit-the-row" size for `TextControl` (or a CSS variable hook for input height), or replace the rename `TextControl` with a plain `<input>` styled to match the row. The plain input is the more reliable path: drops the WP-internals coupling, but adds a small amount of styling and accessibility plumbing that comes free today.
-
 <a id="td-wp-menu-popover-limitations"></a>
 
 **`@wordpress/ui` Menu and `@wordpress/components` Popover are missing primitives.**
@@ -606,18 +596,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 **Where.** `src/hooks/useCollectionViews.js` sends the config; `PUT /cortext/v1/collections/{id}/views` in `includes/Rest/CollectionsController.php` stores it through `includes/Collections/ViewConfig.php`.
 
 **Solution.** Send a version or hash of the config the change started from and answer 409 when the stored one moved on, then reload and reapply. Per-view writes (one view at a time) would also narrow the window. Real-time collaboration on collections would replace both.
-
-<a id="td-row-properties-dnd"></a>
-
-**Row properties editing has its own dnd layer.**
-
-**What.** Row properties edit their layout inline. The UI has drag handles beside labels, a `Hidden properties` divider, an empty drop target for hiding properties, and a drag overlay sized to the row so relation chips wrap the same way while dragging. This cannot reuse the DataViews row reorder adapter ([td-dataviews-row-reorder](#td-dataviews-row-reorder)): it writes `detail_layout`, not table row order.
-
-Keep this local for now, but treat it as custom drag-and-drop code. It measures the dragged row, stops stale dnd-kit state from showing on the source row, blurs the handle after drop, and special-cases the empty hidden section. Before changing row-property spacing, chip wrapping, or dnd-kit overlays, check this path instead of assuming the table behavior applies.
-
-**Where.** `src/components/RowProperties.js` owns the `DndContext`, `DragOverlay`, hidden-property target, and layout reorder callbacks. `src/components/RowDetailView.scss` handles the drag handle, source-row hiding, overlay sizing, and hidden-drop-zone visuals. `src/blocks/document-properties/edit.js` maps the drag events into `detail_layout` saves.
-
-**Solution.** If another surface needs the same visible/hidden property list, extract a small shared primitive. Otherwise keep the code here until Gutenberg or DataViews exposes a field-list reorder primitive with hidden items and drop zones. Then RowProperties can shrink to the `detail_layout` save policy.
 
 <a id="td-favorites-row-shape"></a>
 
