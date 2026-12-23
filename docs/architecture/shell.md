@@ -18,7 +18,7 @@ The sidebar handles page navigation and nesting. Autosave is split between a cli
 
 ## Data fetching: reuse queried records by id
 
-Some surfaces keep running queries, such as `CollectionFieldsProvider`, which fetches the open collection's fields. (The sidebar isn't one of them: it loads its tree a branch at a time through `apiFetch`, in `src/components/sidebar/useSidebarTree.js`.) When another component needs one of those records by id, it should reuse the query rather than call `useEntityRecord` on its own.
+Some surfaces keep running queries, such as `CollectionFieldsProvider`, which fetches the open collection's fields. (The sidebar asks for its tree a branch at a time through `apiFetch`, in `src/components/sidebar/useSidebarTree.js`, then puts the documents in `core-data` and reads them from there. Going through `getEntityRecords` would hold back saves while a branch loads.) When another component needs one of those records by id, it should reuse the query rather than call `useEntityRecord` on its own.
 
 WordPress core-data tracks per-id and queried resolvers as different things ([gutenberg#19153](https://github.com/WordPress/gutenberg/issues/19153)). A per-id read can still hit the network even when the record sits in the queried-data cache, and that duplicate scales with the number of cells the UI renders.
 

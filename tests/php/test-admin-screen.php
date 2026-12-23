@@ -102,7 +102,7 @@ final class Test_Admin_Screen extends BaseTestCase {
 				'cortext_tree_order' => '1',
 				'orderby'            => 'menu_order',
 				'order'              => 'asc',
-				'_fields'            => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen',
+				'_fields'            => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,modified_gmt',
 			),
 			array_map( array( $this, 'query_of' ), $paths )
 		);
@@ -152,7 +152,7 @@ final class Test_Admin_Screen extends BaseTestCase {
 			'/wp/v2/crtxt_documents/' . $child . '?' . http_build_query(
 				array(
 					'context' => 'edit',
-					'_fields' => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,cortext_in_tree',
+					'_fields' => 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,modified_gmt,cortext_in_tree',
 				)
 			),
 			Screen::preload_paths()
