@@ -755,15 +755,6 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **Solution.** Replace the loop with a single statement per branch: `UPDATE wp_postmeta SET meta_value = %s WHERE meta_key = %s AND meta_value = %s` for `action = 'replace'` on single-value fields, `DELETE FROM wp_postmeta WHERE ...` for `action = 'clear'`. Pre-fetch the affected row ids so the meta cache and sidecar reindex can be invalidated in batch afterwards. Multiselect `replace` is harder because of the "already has target" case; query the conflict set first, then run two statements (a `DELETE` for the duplicates, an `UPDATE` for the rest).
 
-<a id="td-register-field-meta-cache-warmup"></a>
-
-**`register_field_meta` warms postmeta one field at a time.**
-
-**What.** `Document::register_field_meta` runs on every `init` and iterates every `crtxt_field` post calling `get_post_meta($field_id, 'type', true)`. Each call triggers a single-post meta cache load, which is one extra SELECT per field. On the bench dataset (~540 fields) that is ~540 unnecessary SELECTs on every REST request before any handler runs.
-
-**Where.** `Document::register_field_meta` in `includes/PostType/Document.php`.
-
-**Solution.** Call `update_meta_cache( 'post', $field_ids )` once before the foreach so the subsequent `get_post_meta` calls are cache hits. The field-id list is already in memory from the preceding `get_posts`, so the warmup is a one-liner.
 <a id="td-formula-materialized-values"></a>
 
 **Formula values materialize synchronously.**
