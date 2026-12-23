@@ -15,8 +15,6 @@ describe( 'withMarkdownStyle', () => {
 	it( 'leaves other blocks alone', () => {
 		const settings = { attributes: {} };
 
-		expect( withMarkdownStyle( settings, 'core/gallery' ) ).toBe(
-			settings
-		);
+		expect( withMarkdownStyle( settings, 'core/cover' ) ).toBe( settings );
 	} );
 } );
