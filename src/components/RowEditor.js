@@ -26,6 +26,7 @@ import { EditorSurfaceProvider } from './EditorSurfaceContext';
 import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
+import CommentAnchors from './comments/CommentAnchors';
 import { CortextMentions } from './mention';
 import { RowMutationContext } from './EditableCell';
 import { getPeekEditorKind } from './peek/editorKinds';
@@ -250,6 +251,7 @@ function RowEditor( {
 			useSubRegistry
 		>
 			<CortextLinkSuggestions />
+			<CommentAnchors />
 			{ kind.hasMentions ? <CortextMentions /> : null }
 			{ /* tech-debt.md#td-row-detail-toolbar-isolation: row detail owns these SlotFills while
 			     peek/modal are open. */ }

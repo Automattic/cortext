@@ -2,9 +2,11 @@
  * E2E coverage for comments on a document.
  *
  * Starts a thread on a page, replies, edits the reply, resolves and reopens
- * the thread, then deletes it with its reply. Also checks that archived and
- * trashed pages keep their comments but take no new ones, and that comments
- * on a published page stay out of public feeds and core's comments API.
+ * the thread, then deletes it with its reply. Comments on a block from the
+ * block toolbar, and checks that the block is marked and listed until its
+ * thread is deleted. Also checks that archived and trashed pages keep their
+ * comments but take no new ones, and that comments on a published page stay
+ * out of public feeds and core's comments API.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -18,11 +20,16 @@ const {
 
 const SUFFIX = Date.now().toString( 36 ).slice( -4 );
 
-async function createPage( requestUtils, title, status = 'private' ) {
+async function createPage(
+	requestUtils,
+	title,
+	status = 'private',
+	content = ''
+) {
 	return requestUtils.rest( {
 		method: 'POST',
 		path: '/wp/v2/crtxt_documents',
-		data: { title, status },
+		data: { title, status, content },
 	} );
 }
 
@@ -141,6 +148,78 @@ test.describe( 'Document comments', () => {
 		}
 	} );
 
+	test( 'a block can carry its own thread', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+
+		try {
+			doc = await createPage(
+				requestUtils,
+				`E2E Block comments ${ SUFFIX }`,
+				'private',
+				'<!-- wp:paragraph --><p>Comment on me</p><!-- /wp:paragraph -->'
+			);
+			await openPage( admin, page, doc.id );
+
+			const paragraph = editor.canvas
+				.locator( 'p' )
+				.filter( { hasText: 'Comment on me' } );
+			await paragraph.click();
+			await page
+				.locator( '.block-editor-block-toolbar' )
+				.getByRole( 'button', { name: 'Comment', exact: true } )
+				.click();
+
+			const popover = page.locator( '.cortext-comments-popover' );
+			await popover
+				.getByRole( 'textbox', { name: 'Comment on this block' } )
+				.fill( 'Say it shorter' );
+			await popover
+				.getByRole( 'button', { name: 'Comment', exact: true } )
+				.click();
+
+			await expect(
+				editor.canvas.locator( '.has-cortext-comment' )
+			).toHaveText( 'Comment on me' );
+			await expect(
+				page.locator( '.cortext-document-actions__comments' )
+			).toHaveAccessibleName( 'Comments (1 open)' );
+
+			await page.keyboard.press( 'Escape' );
+			await page.locator( '.cortext-document-actions__comments' ).click();
+			await expect( popover.getByText( 'On blocks' ) ).toBeVisible();
+			await expect(
+				popover.getByRole( 'button', { name: 'Show block' } )
+			).toBeVisible();
+
+			const first = popover.locator( '.cortext-comment-thread__first' );
+			await first.hover();
+			await first.getByRole( 'button', { name: 'Delete' } ).click();
+			await first
+				.locator( '.cortext-comment__confirm' )
+				.getByRole( 'button', { name: 'Delete' } )
+				.click();
+
+			await expect(
+				editor.canvas.locator( '.has-cortext-comment' )
+			).toHaveCount( 0 );
+			const metadata = await page.evaluate( () =>
+				window.wp.data
+					.select( 'core/block-editor' )
+					.getBlocks()
+					.map( ( block ) => block.attributes.metadata )
+					.filter( Boolean )
+			);
+			expect( metadata ).toEqual( [] );
+		} finally {
+			await deletePage( requestUtils, doc );
+		}
+	} );
+
 	test( 'an archived page keeps its comments but takes no new ones', async ( {
 		admin,
 		page,
@@ -173,6 +252,15 @@ test.describe( 'Document comments', () => {
 				popover.getByRole( 'button', { name: 'Resolve' } )
 			).toHaveCount( 0 );
 		} finally {
+			// An archived document can't be deleted until it's restored.
+			if ( doc?.id ) {
+				await requestUtils
+					.rest( {
+						method: 'POST',
+						path: `/cortext/v1/documents/${ doc.id }/unarchive`,
+					} )
+					.catch( () => {} );
+			}
 			await deletePage( requestUtils, doc );
 		}
 	} );

@@ -1,10 +1,19 @@
-import apiFetch from '@wordpress/api-fetch';
 import { useDispatch } from '@wordpress/data';
-import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useSyncExternalStore,
+} from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
-const EMPTY = { threads: [], open: 0, can_comment: false };
+import {
+	getEditorActions,
+	getEntry,
+	loadComments,
+	send,
+	subscribe,
+} from './commentsStore';
 
 // Open threads first, oldest first, then the resolved ones, most recently
 // resolved first.
@@ -21,115 +30,91 @@ export function splitThreads( threads ) {
 }
 
 // Comments on one document. Every write answers with the whole list, so each
-// action replaces the local copy instead of patching it.
-export function useDocumentComments( documentId ) {
-	const [ data, setData ] = useState( null );
-	const requestRef = useRef( 0 );
+// action replaces the shared copy instead of patching it. Actions resolve to
+// the new list, or null when the request failed (after saying so).
+//
+// `fresh` asks the server again when the document opens, for the comments
+// button whose count should show what teammates wrote since; block buttons
+// reuse the copy it loaded.
+export function useDocumentComments( documentId, { fresh = false } = {} ) {
+	const entry = useSyncExternalStore( subscribe, () =>
+		getEntry( documentId )
+	);
 	const { createErrorNotice } = useDispatch( noticesStore );
 
-	const apply = useCallback(
-		( promise ) => {
-			const request = ++requestRef.current;
-			return promise.then(
-				( response ) => {
-					if ( requestRef.current === request ) {
-						setData( response );
-					}
-					return true;
-				},
-				( error ) => {
-					createErrorNotice(
-						error?.message ||
-							__( 'Couldn’t update the comments.', 'cortext' ),
-						{ type: 'snackbar' }
-					);
-					return false;
-				}
-			);
-		},
-		[ createErrorNotice ]
+	useEffect( () => {
+		loadComments( documentId, { force: fresh } );
+	}, [ documentId, fresh ] );
+
+	const write = useCallback(
+		( request ) =>
+			send( documentId, request ).catch( ( error ) => {
+				createErrorNotice(
+					error?.message ||
+						__( 'Couldn’t update the comments.', 'cortext' ),
+					{ type: 'snackbar' }
+				);
+				return null;
+			} ),
+		[ createErrorNotice, documentId ]
 	);
 
-	const refresh = useCallback( () => {
-		if ( ! documentId ) {
-			setData( null );
-			return Promise.resolve( false );
-		}
-		const request = ++requestRef.current;
-		return apiFetch( {
-			path: `/cortext/v1/documents/${ documentId }/comments`,
-		} ).then(
-			( response ) => {
-				if ( requestRef.current === request ) {
-					setData( response );
-				}
-				return true;
-			},
-			() => {
-				if ( requestRef.current === request ) {
-					setData( null );
-				}
-				return false;
-			}
-		);
-	}, [ documentId ] );
-
-	useEffect( () => {
-		refresh();
-		return () => {
-			requestRef.current += 1;
-		};
-	}, [ refresh ] );
+	const refresh = useCallback(
+		() => loadComments( documentId, { force: true } ),
+		[ documentId ]
+	);
 
 	const add = useCallback(
-		( content, parent = 0 ) =>
-			apply(
-				apiFetch( {
-					path: `/cortext/v1/documents/${ documentId }/comments`,
-					method: 'POST',
-					data: { content, parent },
-				} )
-			),
-		[ apply, documentId ]
+		( content, parent = 0, anchor = 'document' ) =>
+			write( {
+				path: `/cortext/v1/documents/${ documentId }/comments`,
+				method: 'POST',
+				data: { content, parent, anchor },
+			} ),
+		[ write, documentId ]
 	);
 
 	const edit = useCallback(
 		( id, content ) =>
-			apply(
-				apiFetch( {
-					path: `/cortext/v1/comments/${ id }`,
-					method: 'PATCH',
-					data: { content },
-				} )
-			),
-		[ apply ]
+			write( {
+				path: `/cortext/v1/comments/${ id }`,
+				method: 'PATCH',
+				data: { content },
+			} ),
+		[ write ]
 	);
 
+	// A deleted block thread also leaves its block, so the block stops
+	// pointing at a thread that no longer exists.
 	const remove = useCallback(
-		( id ) =>
-			apply(
-				apiFetch( {
-					path: `/cortext/v1/comments/${ id }`,
-					method: 'DELETE',
-				} )
-			),
-		[ apply ]
+		async ( id ) => {
+			const response = await write( {
+				path: `/cortext/v1/comments/${ id }`,
+				method: 'DELETE',
+			} );
+			if ( response ) {
+				getEditorActions( documentId )?.clearAnchor( id );
+			}
+			return response;
+		},
+		[ write, documentId ]
 	);
 
 	const setResolved = useCallback(
 		( id, resolved ) =>
-			apply(
-				apiFetch( {
-					path: `/cortext/v1/comments/${ id }/resolve`,
-					method: resolved ? 'POST' : 'DELETE',
-				} )
-			),
-		[ apply ]
+			write( {
+				path: `/cortext/v1/comments/${ id }/resolve`,
+				method: resolved ? 'POST' : 'DELETE',
+			} ),
+		[ write ]
 	);
 
 	return {
-		...( data ?? EMPTY ),
-		isLoaded: data !== null,
+		...entry.data,
+		isLoaded: entry.isLoaded,
+		anchors: entry.anchors,
+		hasEditor: entry.hasEditor,
+		showThread: ( id ) => getEditorActions( documentId )?.showThread( id ),
 		refresh,
 		add,
 		edit,

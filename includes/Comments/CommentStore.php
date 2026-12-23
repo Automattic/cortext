@@ -17,10 +17,10 @@ defined( 'ABSPATH' ) || exit;
  *
  * A comment array has: `id`, `document_id`, `parent` (0 for the first
  * comment of a thread), `author_id`, `content`, `date_gmt` (MySQL format),
- * and, on a thread's first comment, `resolved_by` and `resolved_at`
- * (0 and '' while the thread is open).
+ * and, on a thread's first comment, `anchor` ('document' or 'block'),
+ * `resolved_by` and `resolved_at` (0 and '' while the thread is open).
  *
- * @phpstan-type Comment array{id:int,document_id:int,parent:int,author_id:int,content:string,date_gmt:string,resolved_by:int,resolved_at:string}
+ * @phpstan-type Comment array{id:int,document_id:int,parent:int,author_id:int,content:string,date_gmt:string,anchor:string,resolved_by:int,resolved_at:string}
  */
 interface CommentStore {
 
@@ -40,7 +40,16 @@ interface CommentStore {
 	 */
 	public function find( int $id ): ?array;
 
-	public function create( int $document_id, int $parent_id, int $author_id, string $content ): int;
+	/**
+	 * Saves a new comment and returns its id, or 0 when it couldn't.
+	 *
+	 * @param int    $document_id Document the comment is on.
+	 * @param int    $parent_id   First comment of the thread, or 0 to start one.
+	 * @param int    $author_id   Author.
+	 * @param string $content     Plain text.
+	 * @param string $anchor      Where a new thread hangs: 'document' or 'block'.
+	 */
+	public function create( int $document_id, int $parent_id, int $author_id, string $content, string $anchor = 'document' ): int;
 
 	public function update_content( int $id, string $content ): void;
 

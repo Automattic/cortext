@@ -9,12 +9,39 @@ import { splitThreads, useDocumentComments } from './useDocumentComments';
 import { useKeepFocusInside } from './useKeepFocusInside';
 import './comments.scss';
 
+// 'present' or 'unlinked' for a block thread while its document's editor is
+// open; undefined otherwise, since a thread can't be placed without it.
+function blockStateOf( thread, comments ) {
+	if ( thread.anchor !== 'block' || ! comments.hasEditor ) {
+		return undefined;
+	}
+	return comments.anchors[ thread.id ] ? 'present' : 'unlinked';
+}
+
+function ThreadList( { threads, comments, threadProps } ) {
+	return (
+		<ul className="cortext-comments__threads">
+			{ threads.map( ( thread ) => (
+				<CommentThread
+					key={ thread.id }
+					thread={ thread }
+					blockState={ blockStateOf( thread, comments ) }
+					{ ...threadProps }
+				/>
+			) ) }
+		</ul>
+	);
+}
+
 function CommentsList( { comments } ) {
 	const [ showResolved, setShowResolved ] = useState( false );
 	const { threads, can_comment: canComment, isLoaded } = comments;
 	const { open, resolved } = splitThreads( threads );
+	const onBlocks = open.filter( ( thread ) => thread.anchor === 'block' );
+	const onPage = open.filter( ( thread ) => thread.anchor !== 'block' );
 	const threadProps = {
 		canComment,
+		onShowBlock: comments.showThread,
 		onReply: comments.add,
 		onEdit: comments.edit,
 		onRemove: comments.remove,
@@ -33,16 +60,31 @@ function CommentsList( { comments } ) {
 						: __( 'No open comments.', 'cortext' ) }
 				</p>
 			) : null }
-			{ open.length > 0 ? (
-				<ul className="cortext-comments__threads">
-					{ open.map( ( thread ) => (
-						<CommentThread
-							key={ thread.id }
-							thread={ thread }
-							{ ...threadProps }
-						/>
-					) ) }
-				</ul>
+			{ onBlocks.length > 0 ? (
+				<section className="cortext-comments__section">
+					<h3 className="cortext-comments__heading">
+						{ __( 'On blocks', 'cortext' ) }
+					</h3>
+					<ThreadList
+						threads={ onBlocks }
+						comments={ comments }
+						threadProps={ threadProps }
+					/>
+				</section>
+			) : null }
+			{ onPage.length > 0 ? (
+				<section className="cortext-comments__section">
+					{ onBlocks.length > 0 ? (
+						<h3 className="cortext-comments__heading">
+							{ __( 'On the page', 'cortext' ) }
+						</h3>
+					) : null }
+					<ThreadList
+						threads={ onPage }
+						comments={ comments }
+						threadProps={ threadProps }
+					/>
+				</section>
 			) : null }
 			{ canComment ? (
 				<CommentComposer
@@ -73,15 +115,11 @@ function CommentsList( { comments } ) {
 						) }
 					</Button>
 					{ showResolved ? (
-						<ul className="cortext-comments__threads">
-							{ resolved.map( ( thread ) => (
-								<CommentThread
-									key={ thread.id }
-									thread={ thread }
-									{ ...threadProps }
-								/>
-							) ) }
-						</ul>
+						<ThreadList
+							threads={ resolved }
+							comments={ comments }
+							threadProps={ threadProps }
+						/>
 					) : null }
 				</div>
 			) : null }
@@ -93,7 +131,7 @@ function CommentsList( { comments } ) {
 // opens them in a popover. It shows even with no comments, so the first one
 // can be started from here.
 export default function CommentsButton( { documentId, className, size } ) {
-	const comments = useDocumentComments( documentId );
+	const comments = useDocumentComments( documentId, { fresh: true } );
 	const [ isOpen, setIsOpen ] = useState( false );
 	const contentRef = useRef();
 	const { open } = comments;

@@ -74,6 +74,47 @@ final class Test_Rest_Comments_Controller extends BaseTestCase {
 		$this->assertTrue( $thread['replies'][0]['can_edit'] );
 	}
 
+	public function test_block_threads_keep_their_anchor(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$doc = $this->create_document();
+
+		$created = $this->request(
+			'POST',
+			"/documents/{$doc}/comments",
+			array(
+				'content' => 'About this paragraph',
+				'anchor'  => 'block',
+			)
+		)->get_data();
+		$this->assertSame( 'block', $created['threads'][0]['anchor'] );
+		$this->assertSame( $created['threads'][0]['id'], $created['created'] );
+
+		// Replies don't carry an anchor of their own.
+		$this->request(
+			'POST',
+			"/documents/{$doc}/comments",
+			array(
+				'content' => 'Agreed',
+				'parent'  => $created['created'],
+				'anchor'  => 'block',
+			)
+		);
+		$this->assertSame( 'document', $this->store->comments[ $created['created'] + 1 ]['anchor'] );
+
+		$page = $this->request( 'POST', "/documents/{$doc}/comments", array( 'content' => 'About the page' ) )->get_data();
+		$this->assertSame( 'document', $page['threads'][1]['anchor'] );
+
+		$bad = $this->request(
+			'POST',
+			"/documents/{$doc}/comments",
+			array(
+				'content' => 'Nope',
+				'anchor'  => 'selection',
+			)
+		);
+		$this->assertSame( 400, $bad->get_status() );
+	}
+
 	public function test_keeps_typed_text_and_rejects_empty_comments(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$doc  = $this->create_document();

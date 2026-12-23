@@ -23,10 +23,14 @@ use WP_REST_Response;
 use WP_User;
 
 /**
- * Threads of comments on a page or row. Anyone who can open the document can
- * read its comments, start a thread, reply, and resolve or reopen a thread.
- * Only the author can edit or delete a comment. Deleting the first comment of
- * a thread deletes the whole thread.
+ * Threads of comments on a page or row, either on the whole document or on
+ * one of its blocks. A block thread only stores that it is anchored to a
+ * block; the block points at the thread through its `metadata`, so the
+ * anchor moves, copies and disappears with the block in the editor.
+ *
+ * Anyone who can open the document can read its comments, start a thread,
+ * reply, and resolve or reopen a thread. Only the author can edit or delete
+ * a comment. Deleting the first comment of a thread deletes the whole thread.
  *
  * Archived and trashed documents keep their comments but take no new ones. A
  * locked document still does: commenting doesn't change its content.
@@ -80,6 +84,11 @@ final class CommentsController {
 							'type'    => 'integer',
 							'default' => 0,
 							'minimum' => 0,
+						),
+						'anchor'  => array(
+							'type'    => 'string',
+							'enum'    => array( 'document', 'block' ),
+							'default' => 'document',
 						),
 					),
 				),
@@ -189,7 +198,13 @@ final class CommentsController {
 			}
 		}
 
-		$id = $this->store->create( $document_id, $parent_id, get_current_user_id(), $content );
+		$id = $this->store->create(
+			$document_id,
+			$parent_id,
+			get_current_user_id(),
+			$content,
+			(string) $request->get_param( 'anchor' )
+		);
 		if ( $id < 1 ) {
 			return new WP_Error(
 				'cortext_comment_not_saved',
@@ -198,7 +213,11 @@ final class CommentsController {
 			);
 		}
 
-		return new WP_REST_Response( $this->threads_response( $document_id ), 201 );
+		// The editor needs the new thread's id to anchor it to a block.
+		return new WP_REST_Response(
+			array_merge( $this->threads_response( $document_id ), array( 'created' => $id ) ),
+			201
+		);
 	}
 
 	public function update_comment( WP_REST_Request $request ) {
@@ -307,6 +326,7 @@ final class CommentsController {
 			$out[] = array_merge(
 				$this->format_comment( $thread, $people ),
 				array(
+					'anchor'   => (string) $thread['anchor'],
 					'resolved' => $resolved_by > 0
 						? array(
 							'by' => $this->person( $resolved_by, $people ),

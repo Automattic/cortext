@@ -64,6 +64,7 @@ import { POST_TYPE } from './page-queries';
 import CortextInserterSidebar from './CortextInserterSidebar';
 import CortextListViewSidebar from './CortextListViewSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
+import CommentAnchors from './comments/CommentAnchors';
 import { CortextMentions } from './mention';
 import { PropertyBindingsFields } from '../blocks/property-bindings';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
@@ -1085,6 +1086,7 @@ export default function Canvas( {
 				<CortextLinkSuggestions
 					allowCreate={ renderedPost.type !== TEMPLATE_POST_TYPE }
 				/>
+				<CommentAnchors />
 				<CanvasEditor
 					post={ renderedPost }
 					postType={ renderedPost.type ?? postType }
