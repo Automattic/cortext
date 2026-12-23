@@ -15,7 +15,7 @@ import {
 	verifyPhp,
 } from './install-runtime.mjs';
 
-const TEST_PHP_VERSION = '8.5';
+const TEST_PHP_VERSION = '8.5.14';
 const TEST_SPC_VERSION = '2.8.5';
 const TEST_EXTENSIONS = phpExtensions( false );
 const TEST_RUNTIME_OPTIONS = {
@@ -33,14 +33,14 @@ function phpOutput( {
 
 	return ( command, args ) => {
 		assert.match( command, /php(?:\.exe)?$/ );
-		if ( args[ 0 ] === '-r' && args[ 1 ].includes( 'PHP_MAJOR_VERSION' ) ) {
+		if ( args[ 0 ] === '-r' && args[ 1 ].includes( 'PHP_VERSION' ) ) {
 			return version;
 		}
 		if ( args[ 0 ] === '-m' ) {
 			return modules;
 		}
 		if ( args[ 0 ] === '-v' ) {
-			return `PHP ${ version }.0`;
+			return `PHP ${ version }`;
 		}
 		if (
 			args.some( ( argument ) =>
@@ -185,16 +185,22 @@ test( 'PHP verifies every extension it compiles', () => {
 	assert.ok( modules.includes( 'apcu' ) );
 } );
 
-test( 'PHP rejects the wrong major or minor version', () => {
-	assert.throws(
-		() =>
-			verifyPhp( '/runtime/php', {
-				phpVersion: `${ TEST_PHP_VERSION }.4`,
-				getOutput: phpOutput( { version: '8.4' } ),
-				log: () => {},
-			} ),
-		/Bundled PHP is 8\.4, but this build needs PHP 8\.5/
-	);
+test( 'PHP rejects any version but the pinned one', () => {
+	for ( const version of [ '8.4.29', '8.5.12', '8.5.15' ] ) {
+		assert.throws(
+			() =>
+				verifyPhp( '/runtime/php', {
+					phpVersion: TEST_PHP_VERSION,
+					getOutput: phpOutput( { version } ),
+					log: () => {},
+				} ),
+			{
+				message: new RegExp(
+					`Bundled PHP is ${ version }, but this build needs PHP ${ TEST_PHP_VERSION }`
+				),
+			}
+		);
+	}
 } );
 
 test( 'PHP fails verification when a compiled module is missing', () => {
@@ -229,7 +235,10 @@ test( 'Windows copies SPC directly and skips Unix-only setup', async () => {
 	const root = resolve( 'test-runtime-windows' );
 	const binDir = resolve( root, 'runtime/bin' );
 	const cacheDir = resolve( root, '.runtime-cache' );
-	const spcDir = resolve( cacheDir, `spc-build-${ TEST_SPC_VERSION }` );
+	const spcDir = resolve(
+		cacheDir,
+		`spc-build-${ TEST_SPC_VERSION }-php-${ TEST_PHP_VERSION }`
+	);
 	const spcDownload = resolve( cacheDir, 'spc-windows-x64.exe' );
 	const spcBin = resolve( spcDir, 'spc.exe' );
 	const builtPhp = resolve( spcDir, 'buildroot/bin/php.exe' );
@@ -302,7 +311,10 @@ test( 'Windows skips doctor when PHP is already built', async () => {
 	const root = resolve( 'test-runtime-windows-built' );
 	const binDir = resolve( root, 'runtime/bin' );
 	const cacheDir = resolve( root, '.runtime-cache' );
-	const spcDir = resolve( cacheDir, `spc-build-${ TEST_SPC_VERSION }` );
+	const spcDir = resolve(
+		cacheDir,
+		`spc-build-${ TEST_SPC_VERSION }-php-${ TEST_PHP_VERSION }`
+	);
 	const spcBin = resolve( spcDir, 'spc.exe' );
 	const builtPhp = resolve( spcDir, 'buildroot/bin/php.exe' );
 	const dest = resolve( binDir, 'php.exe' );
@@ -360,7 +372,10 @@ test( 'macOS still extracts SPC, installs pkg-config, and sets executable permis
 	const root = resolve( 'test-runtime-macos' );
 	const binDir = resolve( root, 'runtime/bin' );
 	const cacheDir = resolve( root, '.runtime-cache' );
-	const spcDir = resolve( cacheDir, `spc-build-${ TEST_SPC_VERSION }` );
+	const spcDir = resolve(
+		cacheDir,
+		`spc-build-${ TEST_SPC_VERSION }-php-${ TEST_PHP_VERSION }`
+	);
 	const spcDownload = resolve( cacheDir, 'spc-macos-aarch64.tar.gz' );
 	const spcBin = resolve( spcDir, 'spc' );
 	const dest = resolve( binDir, 'php' );
