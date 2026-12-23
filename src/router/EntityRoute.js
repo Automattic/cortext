@@ -41,6 +41,7 @@ import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
 import UsageStatsPane from '../components/UsageStatsPane';
 import ImportPane from '../components/ImportPane';
+import PeoplePane from '../components/PeoplePane';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
 import TemplatesPane from '../components/TemplatesPane';
 import TraitsPane from '../components/TraitsPane';
@@ -56,7 +57,7 @@ import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocu
 import WorkspaceTopBar from '../components/WorkspaceTopBar';
 import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../components/page-queries';
 import { firstDocumentInTree } from '../components/document-tree';
-import { isPublicWebAffordancesEnabled } from '../settings';
+import { isPeopleEnabled, isPublicWebAffordancesEnabled } from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
 import {
 	whenViewTransitionsSettled,
@@ -196,9 +197,10 @@ export default function EntityRoute( { history } ) {
 	const navigate = useNavigate();
 	const splat = params._splat ?? '';
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
+	const people = isPeopleEnabled();
 	const target = useMemo(
-		() => parseTarget( splat, { publicWebAffordances } ),
-		[ splat, publicWebAffordances ]
+		() => parseTarget( splat, { publicWebAffordances, people } ),
+		[ splat, publicWebAffordances, people ]
 	);
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
@@ -752,6 +754,11 @@ export default function EntityRoute( { history } ) {
 						</RowMutationContext.Provider>
 					</WorkspacePane>
 				) }
+				{ people ? (
+					<WorkspacePane active={ active.kind === 'people' }>
+						<PeoplePane isActive={ active.kind === 'people' } />
+					</WorkspacePane>
+				) : null }
 				{ publicWebAffordances ? (
 					<WorkspacePane active={ active.kind === 'published' }>
 						<PublishedDocumentsPane

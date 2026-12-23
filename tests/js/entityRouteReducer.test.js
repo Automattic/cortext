@@ -145,6 +145,16 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
+		it( 'opens People from settings/people, and Import where there is one person', () => {
+			expect( parseTarget( 'settings/people' ) ).toEqual( {
+				kind: 'people',
+				tail: '',
+			} );
+			expect(
+				parseTarget( 'settings/people', { people: false } )
+			).toEqual( redirectTarget( 'settings/import' ) );
+		} );
+
 		it( 'opens Published from settings/published when publishing tools are available', () => {
 			expect( parseTarget( 'settings/published' ) ).toEqual( {
 				kind: 'published',

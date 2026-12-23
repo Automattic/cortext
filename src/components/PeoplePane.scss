@@ -1,0 +1,170 @@
+@use "../styles/list-pane";
+@use "@wordpress/base-styles/breakpoints" as *;
+@use "@wordpress/base-styles/mixins" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-people-pane {
+
+	@include list-pane.pane;
+
+	&__header {
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: $grid-unit-15;
+	}
+
+	&__description {
+		text-wrap: pretty;
+	}
+
+	&__person {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		padding-block: $grid-unit-05;
+	}
+
+	&__name,
+	&__person &__muted {
+		overflow-wrap: anywhere;
+	}
+
+	&__name {
+		color: var(--cortext-list-pane-text);
+		font-weight: 500;
+	}
+
+	&__muted {
+		color: var(--cortext-list-pane-text-muted);
+	}
+
+	&__chosen {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: $grid-unit-10;
+	}
+
+	// The buttons' text lines up with the roles that can't change.
+	&__fixed-role {
+		padding-inline-start: 13px;
+	}
+
+	&__role .components-button {
+		white-space: nowrap;
+	}
+
+	// Two columns fit a phone once the margins shrink.
+	@media (max-width: #{ ($break-medium - 1px) }) {
+		padding-inline: $grid-unit-20;
+
+		.dataviews__view-actions {
+			padding-inline: 0;
+		}
+
+		.dataviews-view-table tr :is(td, th):first-child {
+			padding-inline-start: 0;
+		}
+
+		.dataviews-view-table tr :is(td, th) {
+			padding-inline-end: 0;
+		}
+	}
+}
+
+.cortext-people-role-menu {
+	width: min(320px, calc(100vw - #{$grid-unit-60}));
+
+	.components-menu-item__info {
+		text-wrap: pretty;
+	}
+}
+
+.cortext-add-people {
+
+	&__form {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-20;
+	}
+
+	&__results {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	&__result {
+		position: relative;
+		display: flex;
+		align-items: flex-start;
+		gap: $grid-unit-10;
+		padding: $grid-unit-10;
+		border-radius: var(--cortext-button-radius, 2px);
+
+		&:hover {
+			background: var(--cortext-state-hover);
+		}
+
+		&:has(input:checked) {
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
+		}
+
+		&:has(input:disabled) {
+			background: none;
+		}
+
+		input[type="radio"] {
+			flex: none;
+			margin: 2px 0 0;
+		}
+	}
+
+	&__result-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	&__result-name {
+		font-weight: 500;
+
+		// The whole box picks the person.
+		&::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+			cursor: pointer;
+		}
+	}
+
+	&__result:has(input:disabled) &__result-name::after {
+		cursor: default;
+	}
+
+	&__result-description {
+		font-size: $helptext-font-size;
+		opacity: 0.8;
+		text-wrap: pretty;
+	}
+
+	&__empty {
+		margin: 0;
+		color: var(--cortext-text-muted);
+		text-wrap: pretty;
+	}
+
+	&__actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: $grid-unit-10;
+	}
+}

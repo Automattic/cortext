@@ -4,6 +4,7 @@ import {
 	PUBLISHED_DOCUMENTS_URI,
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
+	SETTINGS_PEOPLE_URI,
 	SETTINGS_PUBLISHED_URI,
 	SETTINGS_URI,
 	SETTINGS_USAGE_STATS_URI,
@@ -19,6 +20,7 @@ import { parseTemplatesUri } from '../templates/uris';
 // Panes that paint right away, with nothing to resolve first.
 const STATIC_PANES = new Set( [
 	'empty',
+	'people',
 	'published',
 	'traits',
 	'graph',
@@ -31,7 +33,7 @@ const STATIC_PANES = new Set( [
 ] );
 
 export function parseTarget( splat, options = {} ) {
-	const { publicWebAffordances = true } = options;
+	const { publicWebAffordances = true, people = true } = options;
 	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
 	}
@@ -57,6 +59,11 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === SETTINGS_USAGE_STATS_URI ) {
 		return { kind: 'usage-stats', tail: '' };
+	}
+	if ( splat === SETTINGS_PEOPLE_URI ) {
+		return people
+			? { kind: 'people', tail: '' }
+			: { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
 	}
 	if ( splat === SETTINGS_PUBLISHED_URI ) {
 		if ( ! publicWebAffordances ) {

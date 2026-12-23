@@ -21,6 +21,7 @@ describe( 'settings', () => {
 		expect( getCortextFeatures() ).toEqual( {
 			publicWebAffordances: true,
 			wordpressAffordances: true,
+			people: true,
 		} );
 		expect( isPublicWebAffordancesEnabled() ).toBe( true );
 		expect( isWordPressAffordancesEnabled() ).toBe( true );
@@ -31,12 +32,14 @@ describe( 'settings', () => {
 			features: {
 				publicWebAffordances: false,
 				wordpressAffordances: false,
+				people: false,
 			},
 		};
 
 		expect( getCortextFeatures() ).toEqual( {
 			publicWebAffordances: false,
 			wordpressAffordances: false,
+			people: false,
 		} );
 		expect( isPublicWebAffordancesEnabled() ).toBe( false );
 		expect( isWordPressAffordancesEnabled() ).toBe( false );
@@ -52,6 +55,7 @@ describe( 'settings', () => {
 		expect( getCortextFeatures() ).toEqual( {
 			publicWebAffordances: false,
 			wordpressAffordances: true,
+			people: true,
 		} );
 		expect( isWordPressAffordancesEnabled() ).toBe( true );
 	} );

@@ -1,18 +1,27 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chartBar, globe, plugins, upload } from '@wordpress/icons';
+import {
+	brush,
+	chartBar,
+	globe,
+	people,
+	plugins,
+	upload,
+} from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
+	SETTINGS_PEOPLE_URI,
 	SETTINGS_PUBLISHED_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
 import {
 	canChangeUsageStats,
 	canManageCortextSettings,
+	isPeopleEnabled,
 	isPublicWebAffordancesEnabled,
 } from '../settings';
 
@@ -22,6 +31,13 @@ const NAV_ITEMS = [
 		uri: SETTINGS_IMPORT_URI,
 		icon: upload,
 		label: () => __( 'Import', 'cortext' ),
+	},
+	{
+		key: 'people',
+		uri: SETTINGS_PEOPLE_URI,
+		icon: people,
+		label: () => __( 'People', 'cortext' ),
+		isEnabled: isPeopleEnabled,
 	},
 	{
 		key: 'published',

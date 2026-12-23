@@ -3,6 +3,7 @@ import { normalizeTour } from './tour/tourState';
 const DEFAULT_FEATURES = {
 	publicWebAffordances: true,
 	wordpressAffordances: true,
+	people: true,
 };
 
 function getSettings() {
@@ -22,6 +23,7 @@ export function getCortextFeatures() {
 		wordpressAffordances:
 			rawFeatureValue( 'wordpressAffordances' ) ??
 			DEFAULT_FEATURES.wordpressAffordances,
+		people: rawFeatureValue( 'people' ) ?? DEFAULT_FEATURES.people,
 	};
 }
 
@@ -31,6 +33,11 @@ export function isPublicWebAffordancesEnabled() {
 
 export function isWordPressAffordancesEnabled() {
 	return getCortextFeatures().wordpressAffordances !== false;
+}
+
+// The desktop app has one person, so nobody to manage.
+export function isPeopleEnabled() {
+	return getCortextFeatures().people !== false;
 }
 
 export function getCortextExperiments() {

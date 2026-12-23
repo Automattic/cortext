@@ -4,6 +4,7 @@ let mockRouteUri = 'settings/import';
 let mockCanManageSettings = true;
 let mockCanChangeUsageStats = true;
 let mockPublicWebAffordances = true;
+let mockPeople = true;
 const mockNavigate = jest.fn();
 
 jest.mock( '@tanstack/react-router', () => ( {
@@ -39,6 +40,7 @@ jest.mock( '@wordpress/icons', () => ( {
 	chevronLeft: 'chevron-left',
 	chevronRight: 'chevron-right',
 	globe: 'globe',
+	people: 'people',
 	plugins: 'plugins',
 	upload: 'upload',
 } ) );
@@ -46,6 +48,7 @@ jest.mock( '@wordpress/icons', () => ( {
 jest.mock( '../../../src/settings', () => ( {
 	canChangeUsageStats: () => mockCanChangeUsageStats,
 	canManageCortextSettings: () => mockCanManageSettings,
+	isPeopleEnabled: () => mockPeople,
 	isPublicWebAffordancesEnabled: () => mockPublicWebAffordances,
 } ) );
 
@@ -57,6 +60,7 @@ beforeEach( () => {
 	mockCanManageSettings = true;
 	mockCanChangeUsageStats = true;
 	mockPublicWebAffordances = true;
+	mockPeople = true;
 } );
 
 describe( 'SidebarSettingsNav', () => {
@@ -100,6 +104,26 @@ describe( 'SidebarSettingsNav', () => {
 
 		expect(
 			screen.queryByRole( 'button', { name: 'Published' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'shows People to everyone, except where there is one person', () => {
+		mockCanManageSettings = false;
+		const { rerender } = render(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'People' } ) );
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'settings/people' },
+		} );
+
+		mockPeople = false;
+		rerender(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+		expect(
+			screen.queryByRole( 'button', { name: 'People' } )
 		).not.toBeInTheDocument();
 	} );
 

@@ -81,6 +81,7 @@ jest.mock( '../../../src/components/SurfaceFocusContext', () => ( {
 } ) );
 
 jest.mock( '../../../src/settings', () => ( {
+	isPeopleEnabled: () => false,
 	isPublicWebAffordancesEnabled: () => false,
 } ) );
 
@@ -93,6 +94,7 @@ jest.mock( '../../../src/components/Skeleton', () => ( {
 	CanvasProgressBar: () => null,
 } ) );
 jest.mock( '../../../src/components/CanvasSkeleton', () => () => null );
+jest.mock( '../../../src/components/PeoplePane', () => () => null );
 jest.mock( '../../../src/components/PublishedDocumentsPane', () => () => null );
 jest.mock( '../../../src/components/TraitsPane', () => () => null );
 jest.mock( '../../../src/components/TemplatesPane', () =>
