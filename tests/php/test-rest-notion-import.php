@@ -24,6 +24,7 @@ use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use Cortext\PostType\ArchiveCascade;
+use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
@@ -2574,6 +2575,158 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '2026-03-01/2026-06-30', $method->invoke( $importer, $date( '2026-03-01', '2026-06-30' ), 'date' ) );
 		$this->assertSame( '2026-03-01', $method->invoke( $importer, $date( '2026-03-01', null ), 'date' ) );
 		$this->assertNull( $method->invoke( $importer, $date( null, null ), 'date' ) );
+	}
+
+	public function test_a_date_property_with_a_time_in_any_row_is_a_date_and_time(): void {
+		$this->install_final_post_storage();
+		update_option( 'timezone_string', 'America/New_York' );
+		$this->schema = array(
+			'When' => self::date_property( 'wh' ),
+			'Day'  => self::date_property( 'dy' ),
+		);
+		$this->values = array(
+			self::row_page_id( 1, 1 ) => array(
+				'When' => self::date_value( 'wh', '2026-03-02' ),
+				'Day'  => self::date_value( 'dy', '2026-03-02' ),
+			),
+			// In the second batch, after the first one was saved as days.
+			self::row_page_id( 2, 1 ) => array(
+				'When' => self::date_value( 'wh', '2026-03-02T14:30:00.000-05:00', '2026-03-02T16:00:00.000-05:00' ),
+				'Day'  => self::date_value( 'dy', '2026-03-03' ),
+			),
+		);
+
+		$job  = $this->import_all();
+		$when = $this->field_for( (int) $job['document_id'], 'wh' );
+		$day  = $this->field_for( (int) $job['document_id'], 'dy' );
+
+		$this->assertSame( 'datetime', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-02T19:30:00+00:00/2026-03-02T21:00:00+00:00', get_post_meta( $this->row_id( self::row_page_id( 2, 1 ) ), "field-{$when}", true ) );
+		$this->assertSame( '2026-03-02T05:00:00+00:00', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$when}", true ), 'A day without a time starts at midnight on the site.' );
+		$this->assertSame( 'date', get_post_meta( $day, 'type', true ) );
+		$this->assertSame( '2026-03-03', get_post_meta( $this->row_id( self::row_page_id( 2, 1 ) ), "field-{$day}", true ) );
+	}
+
+	public function test_importing_again_gives_dates_the_times_they_lost(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array( $row => array( 'When' => self::date_value( 'wh', '2026-03-02' ) ) );
+		$job               = $this->import_all();
+		$when              = $this->field_for( (int) $job['document_id'], 'wh' );
+		// As at the start of a request, with the property still a date.
+		( new Document() )->register_field_meta();
+
+		$this->values[ $row ]['When'] = self::date_value( 'wh', '2026-03-02T14:30:00.000Z' );
+		$this->import_all();
+		$this->assertSame( 'datetime', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-02T14:30:00+00:00', get_post_meta( $this->row_id( $row ), "field-{$when}", true ) );
+
+		// Made a plain date again in Cortext: it stays one.
+		update_post_meta( $when, 'type', 'date' );
+		unregister_post_meta( Document::POST_TYPE, "field-{$when}" );
+		Document::register_meta_of_field( $when );
+		$this->import_all();
+		$this->assertSame( 'date', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-02', get_post_meta( $this->row_id( $row ), "field-{$when}", true ) );
+	}
+
+	public function test_a_date_that_gets_a_time_keeps_its_default_and_its_revisions(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array( $row => array( 'When' => self::date_value( 'wh', '2026-03-02' ) ) );
+		$job               = $this->import_all();
+		$when              = $this->field_for( (int) $job['document_id'], 'wh' );
+		( new Document() )->register_field_meta();
+		// Someone gave it a default in Cortext.
+		update_post_meta( $when, FieldDefaults::META_KEY, '{"mode":"value","value":"2026-05-01"}' );
+
+		$this->values[ $row ]['When'] = self::date_value( 'wh', '2026-03-02T14:30:00.000Z' );
+		$this->import_all();
+
+		$this->assertSame(
+			array(
+				'mode'  => 'value',
+				'value' => '2026-05-01T00:00:00+00:00',
+			),
+			FieldDefaults::normalize_for_field( $when )
+		);
+		$this->assertContains( "field-{$when}", wp_post_revision_meta_keys( Document::POST_TYPE ), 'Restoring a revision without the value would delete it.' );
+	}
+
+	public function test_a_date_change_cut_short_is_finished_by_the_next_import(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$other             = self::row_page_id( 1, 2 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array(
+			$row   => array( 'When' => self::date_value( 'wh', '2026-03-02' ) ),
+			$other => array( 'When' => self::date_value( 'wh', '2026-03-03' ) ),
+		);
+		$job               = $this->import_all();
+		$when              = $this->field_for( (int) $job['document_id'], 'wh' );
+		// The import leaves a document in Trash alone, so only the change
+		// of type writes its value.
+		wp_trash_post( $this->row_id( $other ) );
+
+		$this->values[ $row ]['When'] = self::date_value( 'wh', '2026-03-02T14:30:00.000Z' );
+		$stop                         = static function ( $check, $id, $key ) use ( $when ) {
+			if ( "field-{$when}" === $key ) {
+				throw new \RuntimeException( 'Out of time' );
+			}
+			return $check;
+		};
+		add_filter( 'update_post_metadata', $stop, 10, 3 );
+		try {
+			$this->import_all();
+			$this->fail( 'The import should have been cut short.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'Out of time', $e->getMessage() );
+		}
+		remove_filter( 'update_post_metadata', $stop, 10 );
+
+		$this->import_all();
+
+		$this->assertSame( 'datetime', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-03T00:00:00+00:00', get_post_meta( $this->row_id( $other ), "field-{$when}", true ) );
+	}
+
+	public function test_a_time_with_a_time_zone_is_read_in_that_zone(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array( $row => array( 'When' => self::date_value( 'wh', '2026-03-02T14:30:00.000', '2026-03-02T15:00:00.000' ) ) );
+
+		$this->values[ $row ]['When']['date']['time_zone'] = 'America/New_York';
+
+		$when = $this->field_for( (int) $this->import_all()['document_id'], 'wh' );
+
+		$this->assertSame( '2026-03-02T19:30:00+00:00/2026-03-02T20:00:00+00:00', get_post_meta( $this->row_id( $row ), "field-{$when}", true ) );
+	}
+
+	private static function date_property( string $id ): array {
+		return array(
+			'id'   => $id,
+			'type' => 'date',
+			'date' => array(),
+		);
+	}
+
+	private static function date_value( string $id, string $start, ?string $end = null ): array {
+		return array(
+			'id'   => $id,
+			'type' => 'date',
+			'date' => array(
+				'start'     => $start,
+				'end'       => $end,
+				'time_zone' => null,
+			),
+		);
 	}
 
 	public function test_one_job_imports_several_collections_and_counts_each(): void {

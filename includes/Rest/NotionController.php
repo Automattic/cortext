@@ -1350,6 +1350,8 @@ final class NotionController {
 
 		$sources = array();
 		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
+			// Before the formulas, which can return a date they read.
+			$importer->add_times( (int) $collection_id, $state['samples'][ $data_source_id ] ?? array() );
 			$sources[ (string) $data_source_id ] = array(
 				'collection_id' => (int) $collection_id,
 				'schema'        => (array) ( $state['schemas'][ $data_source_id ] ?? array() ),

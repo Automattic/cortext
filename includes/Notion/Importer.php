@@ -69,6 +69,7 @@ use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
@@ -97,6 +98,13 @@ final class Importer {
 	public const META_FIELD_PROPERTY_ID   = 'cortext_notion_property_id';
 	public const META_FIELD_NOTION_TYPE   = 'cortext_notion_type';
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
+
+	/**
+	 * Set on a date property once an import made it a date and time, so one
+	 * turned back into a plain date in Cortext stays that way. `changing`
+	 * until its values are rewritten, `1` after.
+	 */
+	public const META_FIELD_TIMED = '_cortext_notion_timed';
 
 	/**
 	 * How the ids a source makes up for rows it can't name start; no Notion
@@ -985,7 +993,7 @@ final class Importer {
 				}
 				$value    = (array) ( $row_prop[ $key ] ?? array() );
 				$type     = (string) ( $value['type'] ?? $type );
-				$has_time = $has_time || strlen( (string) ( $value['date']['start'] ?? '' ) ) > 10;
+				$has_time = $has_time || self::has_time( (array) ( $value['date'] ?? array() ) );
 			}
 		}
 
@@ -998,6 +1006,118 @@ final class Importer {
 				return $has_time ? 'datetime' : 'date';
 			default:
 				return 'text';
+		}
+	}
+
+	/**
+	 * Makes a collection's date properties a date and time when a row has a
+	 * time in them. Notion decides that date by date and its schema doesn't
+	 * say, so it's only known from the rows, which can be any batch of them.
+	 * Values saved before that keep their day, as Cortext reads a day in a
+	 * date and time: from midnight on the site's clock.
+	 *
+	 * @param int     $collection_id Collection document ID.
+	 * @param array[] $raw_rows      Notion rows.
+	 */
+	public function add_times( int $collection_id, array $raw_rows ): void {
+		$timed = array();
+		foreach ( $raw_rows as $row ) {
+			foreach ( (array) ( $row['properties'] ?? array() ) as $prop ) {
+				if ( is_array( $prop ) && 'date' === ( $prop['type'] ?? '' ) && self::has_time( (array) ( $prop['date'] ?? array() ) ) ) {
+					$timed[ self::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] = true;
+				}
+			}
+		}
+		if ( array() === $timed ) {
+			return;
+		}
+
+		foreach ( array_intersect_key( $this->build_field_map( $collection_id ), $timed ) as $field ) {
+			$state = (string) get_post_meta( $field['id'], self::META_FIELD_TIMED, true );
+			if ( 'changing' !== $state && ( 'date' !== $field['type'] || '' !== $state ) ) {
+				continue;
+			}
+			if ( 'date' === $field['type'] ) {
+				// Changing the type clears the default, but a day is still
+				// a good one.
+				$default = get_post_meta( $field['id'], FieldDefaults::META_KEY, true );
+				$request = new \WP_REST_Request( 'POST', "/cortext/v1/fields/{$field['id']}/convert" );
+				$request->set_body_params( array( 'type' => 'datetime' ) );
+				update_post_meta( $field['id'], self::META_FIELD_TIMED, 'changing' );
+				if ( rest_do_request( $request )->is_error() ) {
+					delete_post_meta( $field['id'], self::META_FIELD_TIMED );
+					continue;
+				}
+				$default = FieldDefaults::normalize_for_field( $field['id'], $default );
+				if ( null !== $default ) {
+					update_post_meta( $field['id'], FieldDefaults::META_KEY, wp_slash( (string) wp_json_encode( $default ) ) );
+				}
+			}
+
+			// Registered when the request started, for a date: saving would
+			// cut the time off.
+			$key = "field-{$field['id']}";
+			unregister_post_meta( Document::POST_TYPE, $key );
+			Document::register_meta_of_field( $field['id'] );
+			$this->store_days_as_moments( $collection_id, $key );
+			update_post_meta( $field['id'], self::META_FIELD_TIMED, '1' );
+		}
+	}
+
+	/**
+	 * Whether a Notion date value has a time.
+	 *
+	 * @param array $date Notion date, `{ start, end }`.
+	 */
+	private static function has_time( array $date ): bool {
+		return strlen( (string) ( $date['start'] ?? '' ) ) > 10;
+	}
+
+	/**
+	 * One end of a Notion date. A time comes with its offset, or without one
+	 * next to the time zone it's in.
+	 *
+	 * @param array  $date Notion date, `{ start, end, time_zone }`.
+	 * @param string $end  `start` or `end`.
+	 */
+	private static function date_text( array $date, string $end ): string {
+		$text = (string) $date[ $end ];
+		if ( empty( $date['time_zone'] ) || strlen( $text ) <= 10 ) {
+			return $text;
+		}
+		try {
+			return ( new \DateTimeImmutable( $text, new \DateTimeZone( (string) $date['time_zone'] ) ) )->format( DATE_RFC3339 );
+		} catch ( \Exception ) {
+			return $text;
+		}
+	}
+
+	/**
+	 * Rewrites a collection's plain dates as the date and time values their
+	 * property now holds, so filters and sorts find them on their day. That
+	 * includes documents the import otherwise leaves alone, like locked ones:
+	 * their property changed too, and they still show the same day.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $key           Field meta key.
+	 */
+	private function store_days_as_moments( int $collection_id, string $key ): void {
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+		foreach ( $ids as $id ) {
+			$value = (string) get_post_meta( (int) $id, $key, true );
+			if ( '' !== $value ) {
+				update_post_meta( (int) $id, $key, wp_slash( DateValue::normalize( $value, 'datetime' ) ) );
+			}
 		}
 	}
 
@@ -1992,6 +2112,8 @@ final class Importer {
 		if ( ! Document::is_collection( $collection_id ) ) {
 			return $result;
 		}
+
+		$this->add_times( $collection_id, $raw_rows );
 
 		$documents    = new Documents();
 		$field_map    = $this->build_field_map( $collection_id );
@@ -3505,7 +3627,7 @@ final class Importer {
 				if ( empty( $prop['date']['start'] ) ) {
 					return null;
 				}
-				$value = DateValue::join( (string) $prop['date']['start'], empty( $prop['date']['end'] ) ? null : (string) $prop['date']['end'] );
+				$value = DateValue::join( self::date_text( $prop['date'], 'start' ), empty( $prop['date']['end'] ) ? null : self::date_text( $prop['date'], 'end' ) );
 				return in_array( $cortext_type, array( 'date', 'datetime' ), true ) ? DateValue::normalize( $value, $cortext_type ) : $value;
 			case 'checkbox':
 				return ! empty( $prop['checkbox'] );

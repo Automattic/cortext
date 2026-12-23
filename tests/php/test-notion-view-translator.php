@@ -940,6 +940,26 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 	}
 
+	public function test_a_date_filter_works_on_a_date_and_time(): void {
+		$fields               = self::FIELDS;
+		$fields['du']['type'] = 'datetime';
+		$result               = ViewTranslator::translate(
+			array(
+				'type'   => 'table',
+				'filter' => array(
+					'property' => 'Due',
+					'date'     => array( 'before' => '2026-12-31' ),
+				),
+			),
+			self::SCHEMA,
+			$fields,
+			self::FIELD_IDS
+		);
+
+		$this->assertSame( 'before', $result['view']['filters'][0]['operator'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
 	public function test_an_and_of_conditions_that_all_translate_comes_in(): void {
 		$result = $this->translate(
 			array(

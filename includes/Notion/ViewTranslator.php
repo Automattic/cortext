@@ -426,7 +426,7 @@ final class ViewTranslator {
 				break;
 			case 'date':
 				// Relative dates like `today` would freeze on the day of the
-				// import, and a time would be lost on a date field.
+				// import, and a filter picks a day, not a time.
 				if ( ! is_string( $value ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) ) {
 					return null;
 				}
@@ -462,6 +462,7 @@ final class ViewTranslator {
 			case UniqueIdField::TYPE:
 				return 'number';
 			case 'date':
+			case 'datetime':
 				return 'date';
 			case 'select':
 				return 'select';
