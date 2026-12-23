@@ -84,7 +84,9 @@ final class Links {
 				return $id;
 			}
 		}
-		return 0;
+		// Obsidian can also write them from the folder's root, or as just the
+		// file name, the way wiki links are.
+		return str_ends_with( $target, '.md' ) ? $this->wiki_file( ltrim( $target, '/' ) ) : 0;
 	}
 
 	/**

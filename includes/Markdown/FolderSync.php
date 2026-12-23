@@ -25,6 +25,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
@@ -82,7 +83,7 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::UNREAD, self::OLD_NAME );
+	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::UNREAD, self::OLD_NAME );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
@@ -106,6 +107,9 @@ final class FolderSync {
 	 * and sent it to the trash: where the file was.
 	 */
 	private const WAS = '_cortext_file_was';
+
+	/** What the document held when its file last went in. */
+	private const READ_HASH = '_cortext_file_read';
 
 	/** On a page that stands for a folder and has no file of its own. */
 	public const FOLDER_ONLY = '_cortext_file_folder';
@@ -188,7 +192,7 @@ final class FolderSync {
 		$path = $this->paths->path( $post );
 		if ( '' !== $old && $old !== $path ) {
 			if ( ! $force && $this->edited_outside( $document_id, $old ) ) {
-				return $this->conflict( $document_id, $old );
+				return $this->leave( $post, $old );
 			}
 			$this->move( $document_id, $old, $path );
 		}
@@ -214,8 +218,11 @@ final class FolderSync {
 			// Same thing in other words: leave it as the person wrote it.
 			$output = $current;
 		}
-		if ( null !== $current && ! $force && $current !== $output && ( ! $known || $this->edited_outside( $document_id, $path, $current ) ) ) {
+		if ( null !== $current && ! $force && $current !== $output && ! $known ) {
 			return $this->conflict( $document_id, $path, $current );
+		}
+		if ( null !== $current && ! $force && $current !== $output && $this->edited_outside( $document_id, $path, $current ) ) {
+			return $this->leave( $post, $path, $current );
 		}
 
 		if ( $current !== $output ) {
@@ -1350,6 +1357,20 @@ final class FolderSync {
 	}
 
 	/**
+	 * Leaves alone a file edited outside since it last agreed with its
+	 * document. It's a conflict only when the document changed too. When
+	 * just a link in it has to change, as when another app renamed a file
+	 * and is still going through the links to it, the file is read next.
+	 *
+	 * @param WP_Post     $post     Document.
+	 * @param string      $path     Path in the folder.
+	 * @param string|null $contents File contents.
+	 */
+	private function leave( WP_Post $post, string $path, ?string $contents = null ): string {
+		return $this->edited_inside( $post ) ? $this->conflict( (int) $post->ID, $path, $contents ) : $this->report( $path, 'unchanged' );
+	}
+
+	/**
 	 * Moves a trashed document's file into the folder's trash.
 	 *
 	 * @param int    $document_id Document ID.
@@ -1940,7 +1961,10 @@ final class FolderSync {
 	 * @return bool Whether it all went in.
 	 */
 	private function apply( int $id, string $path, string $contents ): bool {
-		$was     = $this->was( $id, $path );
+		$was = $this->was( $id, $path );
+		if ( 'made' !== get_post_meta( $id, self::IMPORTING, true ) ) {
+			$this->keep_version( $id );
+		}
 		$reader  = new DocumentMarkdown( new Links( $this->paths, $path, $was ) );
 		$parsed  = $reader->from_markdown( $contents, $id );
 		$refused = null;
@@ -2043,6 +2067,19 @@ final class FolderSync {
 		}
 		$this->report( $path, 'applied' );
 		return true;
+	}
+
+	/**
+	 * Keeps what was written in Cortext as a version before a file replaces
+	 * it. The other app may have saved over it without having seen it. What
+	 * came from the file itself gets the usual versions, not one per save.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private function keep_version( int $id ): void {
+		if ( get_post_meta( $id, self::READ_HASH, true ) !== ( new DocumentMarkdown() )->fingerprint( get_post( $id ) ) ) {
+			RevisionThrottle::with_bypass( static fn(): bool => RevisionThrottle::settle( $id ) );
+		}
 	}
 
 	/**
@@ -2156,7 +2193,8 @@ final class FolderSync {
 	 * @param string $contents File contents.
 	 */
 	private function settle( int $id, string $path, string $contents ): void {
-		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path, $this->was( $id, $path ) ) ) )->from_markdown( $contents, $id );
+		$was    = $this->was( $id, $path );
+		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path, $was ) ) )->from_markdown( $contents, $id );
 		// Linking rows appends to the other side of their relations; put
 		// each list back in its file's order.
 		$complete     = Folder::whole( fn(): bool => $this->keep_relation_order( $id, $parsed['meta'] ) );
@@ -2172,11 +2210,15 @@ final class FolderSync {
 			}
 		}
 		Folder::whole(
-			function () use ( $id, $post, $contents, $parsed, $complete ): void {
+			function () use ( $id, $post, $path, $was, $contents, $parsed, $complete ): void {
 				$this->remember_unread( $post, array_merge( $parsed['unread'], $this->unread_settings( $id, $contents ) ) );
 				$this->agree( $post, $contents );
 				// The file just read already says what the document does.
 				Folder::unqueue( array( $id ) );
+				update_post_meta( $id, self::READ_HASH, get_post_meta( $id, self::DB_HASH, true ) );
+				if ( '' !== $was ) {
+					Folder::mark( $this->behind_a_move( $post, $was, $path, $contents ) );
+				}
 				if ( ! $complete ) {
 					// But the document holds more: it's written again, and until
 					// then a file edited outside doesn't take that away.
@@ -2185,6 +2227,25 @@ final class FolderSync {
 				}
 			}
 		);
+	}
+
+	/**
+	 * Documents to write after a file was renamed or moved outside Cortext:
+	 * the ones that link to it, the ones in the folder named after it, and
+	 * its own when it still has the old title, or links that don't work from
+	 * where it is now. Left like that, the file's next save would bring the
+	 * old title back and lose the links.
+	 *
+	 * @param WP_Post $post     Document.
+	 * @param string  $was      Path the file had.
+	 * @param string  $path     Path it has.
+	 * @param string  $contents File contents.
+	 * @return int[]
+	 */
+	private function behind_a_move( WP_Post $post, string $was, string $path, string $contents ): array {
+		$inner = array_filter( $this->documents_under( FolderPaths::stem( $was ) ), fn( int $id ): bool => (int) wp_get_post_parent_id( $id ) === (int) $post->ID && Folder::exists( $this->paths->stored( $id ) ) );
+		$own   = $this->says_the_same( (int) $post->ID, $path, $contents, $this->markdown( $post, $path, $contents ) ) ? array() : array( (int) $post->ID );
+		return array_values( array_unique( array_merge( $own, $inner, self::linked( (int) $post->ID ) ) ) );
 	}
 
 	/**
