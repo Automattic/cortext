@@ -1557,7 +1557,10 @@ final class Document {
 			$request->set_param( 'meta', $meta );
 		}
 
+		// Every relation is checked before any is written, so a refused one
+		// leaves the others as they were.
 		$relation_keys_consumed = array();
+		$relations_prepared     = array();
 		foreach ( $meta as $key => $value ) {
 			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
 				continue;
@@ -1588,6 +1591,10 @@ final class Document {
 			if ( $prep instanceof WP_Error ) {
 				return $prep;
 			}
+			$relations_prepared[ $field_id ] = $prep;
+			$relation_keys_consumed[]        = $key;
+		}
+		foreach ( $relations_prepared as $field_id => $prep ) {
 			self::$relation_prepared[ $post_id ][ $field_id ] = $prep;
 			// Write the forward meta ourselves. WP REST's
 			// `update_multi_meta_value` would otherwise run an O(N*M) diff
@@ -1595,7 +1602,6 @@ final class Document {
 			// request (~18s for a 250-target update). The values were
 			// already validated in `prepare_relation_update`.
 			Relations::fast_write_forward_meta( $post_id, $field_id, $prep['current'], $prep['desired'] );
-			$relation_keys_consumed[] = $key;
 		}
 		if ( count( $relation_keys_consumed ) > 0 ) {
 			foreach ( $relation_keys_consumed as $key ) {

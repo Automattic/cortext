@@ -1361,7 +1361,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$request->set_param(
 			'meta',
 			array(
-				"field-{$relation_id}"   => array( 99999 ),
+				"field-{$relation_id}"  => array( 99999 ),
 				'cortext_document_icon' => 'emoji:🍋',
 			)
 		);
@@ -1389,6 +1389,50 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		add_post_meta( $source_id, 'cortext_fields', (string) $relation_id );
 
 		return array( $source_id, $relation_id );
+	}
+
+	public function test_a_refused_relation_leaves_the_others_unwritten(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$source_id = $this->create_collection();
+		$target_id = $this->create_collection();
+		$relations = array();
+		foreach ( array( 'Owner', 'Reviewer' ) as $name ) {
+			$forward = $this->create_field( 'relation' );
+			$reverse = $this->create_field( 'relation' );
+			update_post_meta( $forward, 'related_collection_id', (string) $target_id );
+			update_post_meta( $forward, 'relation_reverse_field_id', (string) $reverse );
+			update_post_meta( $reverse, 'related_collection_id', (string) $source_id );
+			update_post_meta( $reverse, 'relation_reverse_field_id', (string) $forward );
+			add_post_meta( $source_id, 'cortext_fields', (string) $forward );
+			add_post_meta( $target_id, 'cortext_fields', (string) $reverse );
+			$relations[ $name ] = $forward;
+		}
+		$target_row = $this->create_row_in( $target_id );
+		$row_id     = $this->create_row_in( $source_id );
+		// Someone else deleted this row for good while the editor still
+		// showed it in Reviewer.
+		$deleted_row = $this->create_row_in( $target_id );
+		wp_delete_post( $deleted_row, true );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $row_id );
+		$request->set_param( 'id', $row_id );
+		$request->set_param(
+			'meta',
+			array(
+				"field-{$relations['Owner']}"    => array( $target_row ),
+				"field-{$relations['Reviewer']}" => array( $deleted_row ),
+			)
+		);
+		$result = ( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_relation_target_row_invalid', $result->get_error_code() );
+		// The links are written with direct queries WorDBless doesn't keep, so
+		// check what was lined up for writing instead: nothing, since the
+		// save failed and its reverse links won't be written either.
+		$prepared = new \ReflectionProperty( Document::class, 'relation_prepared' );
+		$prepared->setAccessible( true );
+		$this->assertArrayNotHasKey( $row_id, $prepared->getValue() );
 	}
 
 	public function test_prepare_meta_updates_accepts_field_from_the_rows_own_collection(): void {
