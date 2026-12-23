@@ -51,11 +51,20 @@ describe( 'GitHub settings step', () => {
 		expect( step.Reconnect ).toEqual( expect.any( Function ) );
 	} );
 
-	it( 'asks for a token first, then for the repository', async () => {
+	it( 'asks for the repository, and for a token only when wanted', async () => {
 		apiFetch.mockResolvedValueOnce( { connected: false } );
 		apiFetch.mockResolvedValueOnce( { connected: true, login: 'ada' } );
 		render( <GitHubConfig config={ {} } onChange={ jest.fn() } /> );
 
+		expect(
+			await screen.findByText( 'Public repositories need no account.' )
+		).toBeInTheDocument();
+		expect( screen.queryByLabelText( 'GitHub token' ) ).toBeNull();
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Connect GitHub for a private one',
+			} )
+		);
 		fireEvent.change( await screen.findByLabelText( 'GitHub token' ), {
 			target: { value: ' github_pat_x ' },
 		} );
@@ -81,6 +90,11 @@ describe( 'GitHub settings step', () => {
 		);
 		render( <GitHubConfig config={ {} } onChange={ jest.fn() } /> );
 
+		fireEvent.click(
+			await screen.findByRole( 'button', {
+				name: 'Connect GitHub for a private one',
+			} )
+		);
 		fireEvent.change( await screen.findByLabelText( 'GitHub token' ), {
 			target: { value: 'nope' },
 		} );

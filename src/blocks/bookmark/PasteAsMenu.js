@@ -4,6 +4,7 @@
 // core turns every pasted link into an embed, which fails for most pages.
 // Any link can also become a mention, there or inside text: a link to a
 // Cortext document becomes a document mention, which counts as a backlink,
+// as does the address of a GitHub issue that a synced collection brought in,
 // and a link to another site a chip with the page's title and the site's icon.
 //
 // Core's rich-text paste listener sits on the window so that a parent can
@@ -41,6 +42,7 @@ import {
 	isKnownEmbed,
 	isWorkspaceLink,
 } from './pasteAs';
+import { findSyncedDocument } from '../../sources/syncedSource';
 import { countFeature } from '../../usageStats';
 
 const LABELS = {
@@ -357,6 +359,23 @@ export default function PasteAsMenu() {
 			setMenu( { ...pasted, pasted, loading: true } );
 			if ( ! documentId ) {
 				open( null, mentionable );
+				// A page a synced collection has a document for, like a
+				// GitHub issue, is mentioned as that document.
+				if ( ! workspaceLink ) {
+					findSyncedDocument( url )
+						.then( ( id ) =>
+							id ? loadMentionTarget( registry, id ) : null
+						)
+						.then( ( target ) => {
+							if ( target ) {
+								setMenu( ( current ) =>
+									current?.pasted === pasted
+										? { ...current, target }
+										: current
+								);
+							}
+						} );
+				}
 				if ( mentionable && ! linkDetailsRef.current.has( url ) ) {
 					fetchLinkDetails( registry, url ).then( ( details ) => {
 						linkDetailsRef.current.set( url, details );

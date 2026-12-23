@@ -18,6 +18,17 @@
 	}
 }
 
+.cortext-synced-notice {
+	display: flex;
+	flex-wrap: wrap;
+	gap: $grid-unit-05 $grid-unit-15;
+	justify-content: center;
+	padding: $grid-unit-10 $grid-unit-20;
+	font-size: 12px;
+	color: var(--wp-components-color-foreground-muted, $gray-700);
+	text-wrap: pretty;
+}
+
 .cortext-source-chip {
 	display: inline-block;
 	max-width: 240px;

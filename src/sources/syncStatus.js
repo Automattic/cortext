@@ -9,13 +9,14 @@ import { fullDate, shortDate } from '../components/DocumentEditedInfo';
  *
  * @param {Object}  sync           From `useSourceSync`, with `canSync`.
  * @param {boolean} sync.isSyncing Whether a sync is running.
+ * @param {boolean} sync.isWaiting Whether the source asked it to wait.
  * @param {string}  sync.syncedAt  When the last sync started (ISO 8601).
  * @param {boolean} sync.canSync   Whether the connection is still there.
  * @param {Date}    now            Moment relative dates count from.
  * @return {{label: string, full: string}} The status, and the full date.
  */
 export function syncStatus(
-	{ isSyncing, syncedAt, canSync },
+	{ isSyncing, isWaiting = false, syncedAt, canSync },
 	now = new Date()
 ) {
 	const moment = new Date( syncedAt || '' );
@@ -23,6 +24,12 @@ export function syncStatus(
 	const full = hasDate ? fullDate( moment ) : '';
 	if ( ! canSync ) {
 		return { label: __( 'Disconnected', 'cortext' ), full };
+	}
+	if ( isSyncing && isWaiting ) {
+		return {
+			label: __( 'Waiting for the source, then going on…', 'cortext' ),
+			full,
+		};
 	}
 	if ( isSyncing ) {
 		return { label: __( 'Syncing…', 'cortext' ), full };

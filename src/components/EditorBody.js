@@ -67,6 +67,7 @@ import {
 	selectCurrentPostReadOnlyState,
 } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
+import SyncedNotice from '../sources/SyncedNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { mirrorDesignTokens } from './AppearanceProvider';
 import {
@@ -2387,6 +2388,7 @@ export default function EditorBody( {
 					onRestored={ onRestored }
 				/>
 			) }
+			{ isSyncedRowLive && <SyncedNotice /> }
 			{ /* Always mounted, so locking and unlocking keep the canvas iframe
 			and its selection. `display: contents` leaves the canvas layout
 			to the surrounding flex containers. */ }

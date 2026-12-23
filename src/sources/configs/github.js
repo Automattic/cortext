@@ -77,8 +77,10 @@ function useGitHubConnection() {
  *
  * @param {Object}   props
  * @param {Function} props.onConnect Saves the token; returns a promise.
+ * @param {Function} props.onCancel  Leaves without connecting, when there's
+ *                                   somewhere to go back to.
  */
-export function GitHubConnectForm( { onConnect } ) {
+export function GitHubConnectForm( { onConnect, onCancel } ) {
 	const [ token, setToken ] = useState( '' );
 	const [ isSaving, setIsSaving ] = useState( false );
 	const [ error, setError ] = useState( null );
@@ -98,7 +100,7 @@ export function GitHubConnectForm( { onConnect } ) {
 		<VStack spacing={ 3 } alignment="stretch">
 			<Text>
 				{ __(
-					'Cortext reads GitHub with a token of yours. Make a fine-grained one that can read Issues, Pull requests and Metadata on the repositories you want, then paste it here.',
+					'For a private repository, Cortext needs a token of yours. Make a fine-grained one that can only read Issues, Pull requests and Metadata on that repository, then paste it here.',
 					'cortext'
 				) }
 			</Text>
@@ -135,6 +137,15 @@ export function GitHubConnectForm( { onConnect } ) {
 				>
 					{ __( 'Connect GitHub', 'cortext' ) }
 				</Button>
+				{ onCancel ? (
+					<Button
+						__next40pxDefaultSize
+						variant="tertiary"
+						onClick={ onCancel }
+					>
+						{ __( 'Cancel', 'cortext' ) }
+					</Button>
+				) : null }
 			</HStack>
 		</VStack>
 	);
@@ -149,47 +160,55 @@ export function GitHubConnectForm( { onConnect } ) {
  */
 export function GitHubConfig( { config, onChange } ) {
 	const { connection, connect } = useGitHubConnection();
-	const [ isChangingToken, setIsChangingToken ] = useState( false );
+	const [ isConnecting, setIsConnecting ] = useState( false );
 	if ( ! connection ) {
 		return <Spinner />;
 	}
-	if ( ! connection.connected || isChangingToken ) {
+	if ( isConnecting ) {
 		return (
 			<GitHubConnectForm
 				onConnect={ ( token ) =>
-					connect( token ).then( () => setIsChangingToken( false ) )
+					connect( token ).then( () => setIsConnecting( false ) )
 				}
+				onCancel={ () => setIsConnecting( false ) }
 			/>
 		);
 	}
 
 	return (
 		<VStack spacing={ 4 } alignment="stretch">
-			<HStack justify="flex-start" wrap>
-				<Text variant="muted">
-					{ sprintf(
-						/* translators: %s: GitHub login. */
-						__( 'Connected to GitHub as %s.', 'cortext' ),
-						connection.login
-					) }
-				</Text>
-				<Button
-					variant="link"
-					onClick={ () => setIsChangingToken( true ) }
-				>
-					{ __( 'Use another token', 'cortext' ) }
-				</Button>
-			</HStack>
 			<TextControl
 				__nextHasNoMarginBottom
 				__next40pxDefaultSize
 				label={ __( 'Repository', 'cortext' ) }
-				placeholder="WordPress/gutenberg"
+				placeholder="Automattic/cortext"
 				help={ __( 'owner/name, or paste its address.', 'cortext' ) }
 				value={ config.repo ?? '' }
 				onChange={ ( repo ) => onChange( { ...config, repo } ) }
 				spellCheck={ false }
 			/>
+			<HStack justify="flex-start" wrap>
+				<Text variant="muted">
+					{ connection.connected
+						? sprintf(
+								/* translators: %s: GitHub login. */
+								__( 'Connected to GitHub as %s.', 'cortext' ),
+								connection.login
+						  )
+						: __(
+								'Public repositories need no account.',
+								'cortext'
+						  ) }
+				</Text>
+				<Button
+					variant="link"
+					onClick={ () => setIsConnecting( true ) }
+				>
+					{ connection.connected
+						? __( 'Use another token', 'cortext' )
+						: __( 'Connect GitHub for a private one', 'cortext' ) }
+				</Button>
+			</HStack>
 			<ToggleGroupControl
 				__nextHasNoMarginBottom
 				__next40pxDefaultSize

@@ -12,14 +12,18 @@ import { disconnectedHint, syncStatus } from './syncStatus';
 // last synced and why that failed, and a sync that goes through everything.
 export default function SourcePanel( { collection } ) {
 	const source = getSyncedSource( collection );
-	const { isSyncing, error, syncedAt, refresh } = useSourceSync( collection );
+	const { isSyncing, isWaiting, error, syncedAt, refresh } =
+		useSourceSync( collection );
 	const now = useMinuteClock();
 	if ( ! source ) {
 		return null;
 	}
 	const canSync = source.can_sync !== false;
 	const Reconnect = getSourceConfig( source.type )?.Reconnect;
-	const status = syncStatus( { isSyncing, syncedAt, canSync: true }, now );
+	const status = syncStatus(
+		{ isSyncing, isWaiting, syncedAt, canSync: true },
+		now
+	);
 
 	return (
 		<PanelBody title={ __( 'Source', 'cortext' ) }>

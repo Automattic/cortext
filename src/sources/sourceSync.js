@@ -26,7 +26,15 @@ import { getSyncedSource } from './syncedSource';
 // being asked again on every render.
 const MIN_AUTO_SYNC_GAP_MS = 60 * 1000;
 
-const IDLE = Object.freeze( { isSyncing: false, error: null, syncedAt: '' } );
+const IDLE = Object.freeze( {
+	isSyncing: false,
+	isWaiting: false,
+	error: null,
+	syncedAt: '',
+} );
+
+// Waits shorter than this don't show: they're over before they're read.
+const SHOWN_WAIT_SECONDS = 10;
 
 // What each collection's sync is doing, by collection ID.
 const states = new Map();
@@ -165,6 +173,10 @@ export function syncCollection( collectionId, { full = false } = {} ) {
 						} ),
 					isDone: ( state ) => state.done === true,
 					onTick: showProgress,
+					onWait: ( seconds ) =>
+						setState( id, {
+							isWaiting: seconds >= SHOWN_WAIT_SECONDS,
+						} ),
 				}
 			)
 		)
@@ -172,6 +184,7 @@ export function syncCollection( collectionId, { full = false } = {} ) {
 			( result ) => {
 				setState( id, {
 					isSyncing: false,
+					isWaiting: false,
 					error: null,
 					syncedAt: result.synced_at ?? '',
 				} );
@@ -179,7 +192,11 @@ export function syncCollection( collectionId, { full = false } = {} ) {
 				return result;
 			},
 			( error ) => {
-				setState( id, { isSyncing: false, error } );
+				setState( id, {
+					isSyncing: false,
+					isWaiting: false,
+					error,
+				} );
 				refreshAfterSync( id, null );
 				throw error;
 			}
@@ -198,7 +215,7 @@ export function syncCollection( collectionId, { full = false } = {} ) {
  * demand. Does nothing for other collections or with the experiment off.
  *
  * @param {?Object} collection Collection record with `cortext_source`.
- * @return {{isSyncing: boolean, error: ?string, syncedAt: string, refresh: Function}}
+ * @return {{isSyncing: boolean, isWaiting: boolean, error: ?string, syncedAt: string, refresh: Function}}
  *         Where the sync is at.
  */
 export function useSourceSync( collection ) {
@@ -239,6 +256,7 @@ export function useSourceSync( collection ) {
 
 	return {
 		isSyncing: state.isSyncing,
+		isWaiting: state.isWaiting,
 		error,
 		syncedAt: state.syncedAt || source?.synced_at || '',
 		refresh,

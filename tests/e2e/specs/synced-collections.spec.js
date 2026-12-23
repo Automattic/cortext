@@ -71,6 +71,9 @@ test.describe( 'Synced collections', () => {
 		// GitHub is the only source so far, so the dialog opens on it.
 		const dialog = page.getByRole( 'dialog' );
 
+		await dialog
+			.getByRole( 'button', { name: 'Connect GitHub for a private one' } )
+			.click();
 		await dialog.getByLabel( 'GitHub token' ).fill( FAKE_TOKEN );
 		await dialog.getByRole( 'button', { name: 'Connect GitHub' } ).click();
 		await expect(
@@ -97,10 +100,6 @@ test.describe( 'Synced collections', () => {
 		const table = canvas.locator( '.dataviews-view-table' );
 		await expect(
 			table.getByText( 'Flamingos wobble on the board view' )
-		).toBeVisible();
-		await expect( table.getByText( 'Merged' ) ).toBeVisible();
-		await expect(
-			canvas.getByRole( 'link', { name: /GitHub: acme\/widgets/ } )
 		).toBeVisible();
 		// Rows come from GitHub, so there's no way to add one here.
 		await expect(

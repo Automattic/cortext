@@ -54,22 +54,25 @@ export function SourceChip( { source } ) {
 	);
 }
 
-// A synced collection's toolbar: where its rows come from, when it last
-// synced, and a button to sync now.
+// A synced collection's toolbar: when it last synced, and a button to sync
+// now. Its Source panel says where its documents come from.
 export default function SourceToolbar( { collection } ) {
 	const source = getSyncedSource( collection );
-	const { isSyncing, error, syncedAt, refresh } = useSourceSync( collection );
+	const { isSyncing, isWaiting, error, syncedAt, refresh } =
+		useSourceSync( collection );
 	const now = useMinuteClock();
 	if ( ! source ) {
 		return null;
 	}
 	const canSync = source.can_sync !== false;
-	const status = syncStatus( { isSyncing, syncedAt, canSync }, now );
+	const status = syncStatus(
+		{ isSyncing, isWaiting, syncedAt, canSync },
+		now
+	);
 	const warning = canSync ? error : disconnectedHint( source );
 
 	return (
 		<div className="cortext-source-toolbar">
-			<SourceChip source={ source } />
 			<span
 				className="cortext-source-toolbar__status"
 				title={ status.full || undefined }
