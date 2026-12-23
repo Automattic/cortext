@@ -15,6 +15,7 @@ use Cortext\Admin\Screen;
 use Cortext\Graph\CardProperties;
 use Cortext\Graph\Graph;
 use Cortext\Graph\GraphEdges;
+use Cortext\Graph\RelatedDocuments;
 use Cortext\PostType\Document;
 use WP_Error;
 use WP_Post;
@@ -26,9 +27,11 @@ final class GraphController {
 	private const NAMESPACE = 'cortext/v1';
 
 	private Graph $graph;
+	private RelatedDocuments $related;
 
-	public function __construct( ?Graph $graph = null ) {
-		$this->graph = $graph ?? new Graph();
+	public function __construct( ?Graph $graph = null, ?RelatedDocuments $related = null ) {
+		$this->graph   = $graph ?? new Graph();
+		$this->related = $related ?? new RelatedDocuments();
 	}
 
 	public function register(): void {
@@ -89,6 +92,25 @@ final class GraphController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/graph/(?P<center>\d+)/related',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_related' ),
+					'permission_callback' => array( $this, 'can_read' ),
+					'args'                => array(
+						'center' => array(
+							'description' => __( 'Document to find related ones for.', 'cortext' ),
+							'type'        => 'integer',
+							'minimum'     => 1,
+						),
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -138,5 +160,16 @@ final class GraphController {
 	public function get_properties( WP_REST_Request $request ): WP_REST_Response {
 		$post = get_post( (int) $request->get_param( 'center' ) );
 		return new WP_REST_Response( ( new CardProperties() )->for_document( $post ), 200 );
+	}
+
+	/**
+	 * A few documents to go to from this one: the ones it links to and that
+	 * link to it, or a collection's last edited rows.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function get_related( WP_REST_Request $request ): WP_REST_Response {
+		$post = get_post( (int) $request->get_param( 'center' ) );
+		return new WP_REST_Response( array( 'documents' => $this->related->for_document( $post ) ), 200 );
 	}
 }

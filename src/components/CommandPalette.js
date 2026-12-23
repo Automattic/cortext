@@ -40,6 +40,7 @@ import DocumentPaletteCommands from './DocumentPaletteCommands';
 import PlacePaletteCommands from './PlacePaletteCommands';
 import CortextCommandMenu from './CortextCommandMenu';
 import {
+	ACTIVE_STATUSES,
 	useCopyToClipboard,
 	useDocumentAccess,
 	useOpenDocumentId,
@@ -51,6 +52,7 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
 import useMediaQuery from '../hooks/useMediaQuery';
 import { useRecents } from '../hooks/useRecents';
+import useRelatedDocuments from '../hooks/useRelatedDocuments';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
@@ -245,6 +247,7 @@ function DocumentSearch( { search, onResult } ) {
 // fewer documents, so the actions still fit without scrolling.
 const SHORT_WINDOW_QUERY = '(max-height: 839px)';
 const OPENING_RECENTS = { tall: 4, short: 3 };
+const OPENING_RELATED = { tall: 3, short: 2 };
 const OPENING_ACTIONS = 3;
 
 // The actions worth having in view for what's open, best first. The ones
@@ -279,6 +282,15 @@ function openingActionNames( record ) {
 		'cortext/action/show-in-graph',
 		...FALLBACK_ACTIONS,
 	];
+}
+
+function relatedHeading( record ) {
+	const title = documentTitle( record );
+	return definesTrait( record )
+		? /* translators: %s: collection title */
+		  sprintf( __( 'Last edited in %s', 'cortext' ), title )
+		: /* translators: %s: document title */
+		  sprintf( __( 'Linked to %s', 'cortext' ), title );
 }
 
 function visibilityHint( record ) {
@@ -335,7 +347,11 @@ function CommandPaletteContents( {
 		[]
 	);
 	const createDocument = useCreateDocument();
-	const isShortWindow = useMediaQuery( SHORT_WINDOW_QUERY );
+	const windowSize = useMediaQuery( SHORT_WINDOW_QUERY ) ? 'short' : 'tall';
+	const related = useRelatedDocuments(
+		ACTIVE_STATUSES.includes( record?.status ) ? openId : null,
+		isPaletteOpen
+	);
 
 	const isDocumentSearchPending =
 		Boolean( search ) && result.search !== search;
@@ -480,19 +496,33 @@ function CommandPaletteContents( {
 				)
 				.filter( Boolean )
 				.slice( 0, isStarting ? names.length : OPENING_ACTIONS );
+			const shownRecents = recents
+				.filter( ( recent ) => recent.id !== openId && recent.path )
+				.slice( 0, OPENING_RECENTS[ windowSize ] );
+			const shownRelated = related
+				.filter(
+					( { id } ) =>
+						! shownRecents.some( ( recent ) => recent.id === id )
+				)
+				.slice( 0, OPENING_RELATED[ windowSize ] );
 			return [
 				section(
 					'recent',
 					__( 'Recent', 'cortext' ),
-					recents
-						.filter(
-							( recent ) => recent.id !== openId && recent.path
-						)
-						.slice(
-							0,
-							OPENING_RECENTS[ isShortWindow ? 'short' : 'tall' ]
-						)
-						.map( ( recent ) => documentEntry( 'recent', recent ) )
+					shownRecents.map( ( recent ) =>
+						documentEntry( 'recent', recent )
+					)
+				),
+				section(
+					'related',
+					relatedHeading( record ),
+					shownRelated.map( ( document ) =>
+						documentEntry( 'related', document, {
+							// Says what joins it. The heading already names
+							// the collection of its last edited rows.
+							location: document.link,
+						} )
+					)
 				),
 				section(
 					'actions',
@@ -576,17 +606,18 @@ function CommandPaletteContents( {
 		focusCanvas,
 		isDocumentSearchPending,
 		isPaletteOpen,
-		isShortWindow,
 		isStarting,
 		navigate,
 		openId,
 		prompt,
 		recents,
 		record,
+		related,
 		result.documents,
 		run,
 		search,
 		staticCommands,
+		windowSize,
 	] );
 	const entries = useMemo(
 		() => sections.flatMap( ( section ) => section.entries ),
