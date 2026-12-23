@@ -1,0 +1,439 @@
+<?php
+/**
+ * Integration tests for `FolderWork`: long work done a bit at a time, cut
+ * short anywhere, and gone on with, ends as if it had never been cut.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests\Integration;
+
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Tests work on a real temporary folder.
+
+use Cortext\Abilities\Abilities;
+use Cortext\Documents;
+use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderSync;
+use Cortext\Markdown\FolderWork;
+use Cortext\Markdown\FrontMatter;
+use Cortext\PostType\Document;
+use Cortext\Relations;
+use RuntimeException;
+
+final class Test_Folder_Work extends Folder_Test_Case {
+
+	/**
+	 * Long work, by what sets it up and what starts it.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public static function long_work(): array {
+		return array(
+			'writing every document'       => array( 'export' ),
+			'reading a folder'             => array( 'import' ),
+			'both, in a folder with files' => array( 'mixed' ),
+			'catching up'                  => array( 'catch_up' ),
+			'renaming a property'          => array( 'rename' ),
+		);
+	}
+
+	/**
+	 * Cuts the work at a query, any query, and goes on with it.
+	 *
+	 * @dataProvider long_work
+	 *
+	 * @param string $work Which work.
+	 */
+	public function test_work_cut_short_anywhere_ends_the_same( string $work ): void {
+		$this->{"set_up_$work"}();
+		$queries = 0;
+		$count   = static function ( $sql ) use ( &$queries ) {
+			++$queries;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$this->begin( $work );
+		$this->go_on();
+		remove_filter( 'query', $count );
+		$expected = $this->snapshot();
+		$this->assertNotSame( array(), $expected['files'] );
+		if ( 'rename' === $work ) {
+			$this->assertStringContainsString( "\nPublished in: 1900\n", $expected['files']['Books/Emma.md'] );
+			$this->assertStringNotContainsString( 'Year', $expected['files']['Books/Emma.md'] );
+		}
+		if ( 'import' === $work ) {
+			$this->assertSame( array( 'Authors: Born, Books', 'Books: Year, Author' ), $expected['properties'] );
+			$this->assertSame( array( 'Persuasion', 'Emma' ), array_map( static fn( int $id ): string => get_post( $id )->post_title, Relations::relation_values( $this->id( 'Austen' ), Document::collection_field_ids( $this->id( 'Authors' ) )[1] ) ) );
+		}
+
+		// `CORTEXT_FOLDER_CUTS=0` cuts at every query. `CORTEXT_FOLDER_PART=1/4`
+		// does a fourth of them, to run the parts side by side.
+		$cuts                 = false === getenv( 'CORTEXT_FOLDER_CUTS' ) ? 12 : (int) getenv( 'CORTEXT_FOLDER_CUTS' );
+		$cuts                 = 0 === $cuts ? $queries : $cuts;
+		list( $part, $parts ) = array_map( 'intval', explode( '/', getenv( 'CORTEXT_FOLDER_PART' ) ? getenv( 'CORTEXT_FOLDER_PART' ) : '1/1' ) );
+		for ( $cut = $part - 1; $cut < $cuts; $cut += $parts ) {
+			$this->tearDown();
+			$this->setUp();
+			$this->{"set_up_$work"}();
+			$begun = false;
+			$at    = 1 + (int) floor( ( $cut + 0.5 ) * $queries / $cuts );
+			$this->cut_at_query(
+				$at,
+				function () use ( $work, &$begun ): void {
+					$this->begin( $work );
+					$begun = true;
+					$this->go_on();
+				}
+			);
+			// Cut before anything was noted: whoever asked asks again.
+			$field = 'rename' === $work ? get_post( Document::collection_field_ids( $this->id( 'Books' ) )[0] )->post_title : '';
+			if ( 'Year' === $field || ( 'rename' !== $work && ! $begun ) ) {
+				$this->begin( $work );
+			}
+			$this->go_on();
+			// And the next launch finds nothing to do.
+			( new FolderSync() )->sync();
+			$this->assertSame( $expected, $this->snapshot(), "Cut at query $at of $queries." );
+		}
+	}
+
+	public function test_each_request_does_some_and_says_how_much_is_left(): void {
+		for ( $i = 1; $i <= 8; $i++ ) {
+			$this->page( "Page $i", 'Body.' );
+		}
+		Folder::choose( $this->root, 1 );
+		( new FolderSync() )->start( true, 0.0 );
+		$requests = 1;
+		$left     = FolderWork::left();
+		$this->assertGreaterThan( 0, $left );
+		while ( FolderWork::left() > 0 && $requests < 100 ) {
+			FolderWork::run( new FolderSync(), 0.0 );
+			++$requests;
+		}
+
+		$this->assertGreaterThan( 8, $requests );
+		$this->assertCount( 8, Folder::files() );
+		$this->assertSame( array(), Folder::pending() );
+		$this->assertFalse( get_option( FolderWork::OPTION ) );
+	}
+
+	public function test_an_edit_during_the_work_wins_no_race(): void {
+		$ids = array();
+		for ( $i = 1; $i <= 6; $i++ ) {
+			$ids[] = $this->page( "Page $i", 'Body.' );
+		}
+		$this->start();
+		foreach ( range( 1, 6 ) as $i ) {
+			file_put_contents( $this->root . "/Page $i.md", "\nOutside $i.\n", FILE_APPEND );
+		}
+
+		// Stops with every document half read.
+		FolderWork::begin( 'scan' );
+		for ( $n = 0; $n < 100; $n++ ) {
+			FolderWork::run( new FolderSync(), 0.0 );
+			if ( str_starts_with( (string) get_post_meta( $ids[5], FolderSync::IMPORTING, true ), 'read:' ) ) {
+				break;
+			}
+		}
+		$this->assertLessThan( 100, $n );
+		$this->after_a_cut();
+		// Someone edits one document, another file changes again, and another goes.
+		$this->edit( $ids[0], 'In Cortext.' );
+		file_put_contents( $this->root . '/Page 2.md', "\nOutside again.\n", FILE_APPEND );
+		unlink( $this->root . '/Page 3.md' );
+		$this->go_on();
+		$this->sync();
+
+		$this->assertStringContainsString( 'In Cortext.', get_post( $ids[0] )->post_content );
+		$this->assertStringContainsString( 'Outside 1.', $this->read( 'Page 1.md' ) );
+		$this->assertSame( array( $ids[0] ), array_column( ( new FolderSync() )->conflicts(), 'id' ) );
+		$this->assertStringContainsString( 'Outside again.', get_post( $ids[1] )->post_content );
+		$this->assertSame( 'trash', get_post_status( $ids[2] ) );
+		$this->assertStringContainsString( 'Outside 6.', get_post( $ids[5] )->post_content );
+	}
+
+	public function test_an_edit_while_the_first_files_are_written_reaches_its_file(): void {
+		$ids = array();
+		for ( $i = 1; $i <= 6; $i++ ) {
+			$ids[] = $this->page( "Page $i", 'Body.' );
+		}
+		Folder::choose( $this->root, 1 );
+		( new FolderSync() )->start( true, 0.0 );
+		$this->assertTrue( FolderWork::is_starting() );
+		$this->edit( $ids[5], 'Edited early.' );
+		while ( ! Folder::files() ) {
+			FolderWork::run( new FolderSync(), 0.0 );
+		}
+		$this->edit( $ids[0], 'Edited late.' );
+		$this->go_on();
+
+		$this->assertStringContainsString( 'Edited early.', $this->read( 'Page 6.md' ) );
+		$this->assertStringContainsString( 'Edited late.', $this->read( 'Page 1.md' ) );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_a_document_that_stops_cortext_does_not_stop_the_rest(): void {
+		$bad  = $this->page( 'Bad', 'Too big.' );
+		$good = $this->page( 'Good', 'Fine.' );
+		Folder::choose( $this->root, 1 );
+		$crash = static function ( $value, $id, $key ) use ( $bad ) {
+			if ( $bad === $id && FolderSync::DB_HASH === $key ) {
+				throw new RuntimeException( 'cut short' );
+			}
+			return $value;
+		};
+		add_filter( 'update_post_metadata', $crash, 10, 3 );
+		for ( $deaths = 0; $deaths < 10; $deaths++ ) {
+			try {
+				0 === $deaths ? ( new FolderSync() )->start( true ) : FolderWork::run( new FolderSync() );
+				break;
+			} catch ( RuntimeException $e ) {
+				$this->after_a_cut();
+			}
+		}
+		remove_filter( 'update_post_metadata', $crash, 10 );
+
+		$this->assertSame( 2, $deaths );
+		$this->assertStringContainsString( 'Fine.', $this->read( 'Good.md' ) );
+		$this->assertSame( array( $bad ), Folder::pending(), 'It waits for the next sync.' );
+		$this->assertSame( 0, FolderWork::left() );
+		$this->sync();
+		$this->assertSame( array(), Folder::pending() );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertGreaterThan( 0, $good );
+	}
+
+	public function test_deleting_a_property_takes_it_out_of_the_files(): void {
+		$this->set_up_rename();
+		$this->append( 'Books/Emma.md', 'Year: this is text.' );
+		$this->ingest( 'Books/Emma.md' );
+		$field = (int) Document::collection_field_ids( $this->id( 'Books' ) )[0];
+		Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_fields/' . $field, array( 'force' => true ) );
+		Folder::flush();
+
+		$this->assertStringNotContainsString( 'Year: 1900', $this->read( 'Books/Emma.md' ) );
+		$this->assertStringContainsString( 'Year: this is text.', $this->read( 'Books/Emma.md' ) );
+		$this->assertStringNotContainsString( 'Year', $this->read( 'Books/Dune.md' ) );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_changes_made_with_the_experiment_off_reach_their_files_later(): void {
+		$id   = $this->page( 'Plan', 'Body.' );
+		$gone = $this->page( 'Gone', 'Body.' );
+		$this->start();
+
+		update_option( 'cortext_experiments', array() );
+		$this->edit( $id, 'Edited while off.' );
+		wp_trash_post( $gone );
+		Folder::flush();
+		$this->assertStringNotContainsString( 'Edited while off.', $this->read( 'Plan.md' ) );
+		update_option( 'cortext_experiments', array( Folder::EXPERIMENT => true ) );
+		$this->sync();
+
+		$this->assertStringContainsString( 'Edited while off.', $this->read( 'Plan.md' ) );
+		$this->assertSame( 'trash', get_post_status( $gone ) );
+		$this->assertSame( array( 'Plan.md' ), Folder::files() );
+	}
+
+	public function test_choosing_a_folder_again_is_no_conflict_with_what_was_written_by_hand(): void {
+		$this->set_up_import();
+		$this->start();
+		$files = array_combine( Folder::files(), array_map( array( $this, 'read' ), Folder::files() ) );
+
+		Folder::stop();
+		$this->start();
+
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$this->assertSame( $files, array_combine( array_keys( $files ), array_map( array( $this, 'read' ), array_keys( $files ) ) ) );
+		$this->assertSame( array(), Folder::pending() );
+	}
+
+	private function begin( string $work ): void {
+		if ( 'rename' === $work ) {
+			$field = (int) Document::collection_field_ids( $this->id( 'Books' ) )[0];
+			Abilities::dispatch( 'POST', '/wp/v2/crtxt_fields/' . $field, array( 'title' => 'Published in' ) );
+			return;
+		}
+		if ( 'catch_up' === $work ) {
+			FolderWork::begin( 'scan' );
+			return;
+		}
+		Folder::choose( $this->root, 1 );
+		( new Folder() )->watch();
+		FolderWork::begin( 'reset' );
+	}
+
+	/** Small requests until nothing is left. */
+	private function go_on(): void {
+		$n = 0;
+		do {
+			FolderWork::run( new FolderSync(), 0.01 );
+		} while ( FolderWork::left() > 0 && ++$n < 500 );
+		$this->assertSame( 0, FolderWork::left() );
+	}
+
+	private function cut_at_query( int $at, callable $callback ): void {
+		$cut = static function ( $sql ) use ( &$at ) {
+			if ( 0 === --$at ) {
+				throw new RuntimeException( 'cut short' );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $cut );
+		try {
+			$callback();
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'cut short', $e->getMessage() );
+		} finally {
+			remove_filter( 'query', $cut );
+		}
+		$this->after_a_cut();
+	}
+
+	/** What's in memory goes with the process. */
+	private function after_a_cut(): void {
+		( new \ReflectionProperty( Folder::class, 'queue' ) )->setValue( null, array() );
+		wp_cache_flush();
+		wp_set_current_user( 1 );
+	}
+
+	private function set_up_export(): void {
+		$projects = $this->page( 'Projects', 'All of them.' );
+		$rocket   = $this->page( 'Rocket', 'Fast.', $projects );
+		$this->page( 'Links', 'See <a class="cortext-mention" data-crtxt-mention="' . $rocket . '" href="#">Rocket</a>.' );
+		$this->page( 'Links', 'The same name.' );
+		$books = $this->collection( 'Books' );
+		$year  = Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $books . '/fields',
+			array(
+				'title' => 'Year',
+				'type'  => 'number',
+			)
+		);
+		( new Document() )->register_field_meta();
+		foreach ( array( 'Emma', 'Dune', 'Ulysses' ) as $i => $title ) {
+			Abilities::dispatch(
+				'POST',
+				'/wp/v2/crtxt_documents',
+				array(
+					'title'         => $title,
+					'status'        => 'private',
+					'cortext_trait' => $books,
+					'content'       => self::paragraph( 'About ' . $title ),
+					'meta'          => array( 'field-' . $year['id'] => 1900 + $i ),
+				)
+			);
+		}
+	}
+
+	private function set_up_import(): void {
+		$files = array(
+			'Projects.md'         => "All of them.\n",
+			'Projects/Rocket.md'  => "Fast. See [Emma](../Books/Emma.md).\n",
+			'Loose/Deep/Idea.md'  => "An idea.\n",
+			'Authors.md'          => "---\nproperties:\n  - {\"name\":\"Born\",\"type\":\"number\"}\n  - {\"name\":\"Books\",\"type\":\"relation\",\"collection\":\"Books\",\"reverse\":\"Author\"}\n---\n",
+			'Authors/Austen.md'   => "---\ntraits: [Authors]\nBorn: 1775\nBooks:\n  - Persuasion\n  - Emma\n---\n\nEnglish.\n",
+			'Authors/Herbert.md'  => "---\ntraits: [Authors]\nBorn: 1920\n---\n",
+			'Books.md'            => "---\nproperties:\n  - {\"name\":\"Year\",\"type\":\"number\"}\n  - {\"name\":\"Author\",\"type\":\"relation\",\"collection\":\"Authors\",\"reverse\":\"Books\",\"multiple\":false}\n---\n",
+			'Books/Emma.md'       => "---\ntraits: [Books]\nYear: 1815\n---\n\nHandsome, clever, and rich.\n",
+			'Books/Persuasion.md' => "---\ntraits: [Books]\nYear: 1817\n---\n",
+			'Books/Dune.md'       => "---\ntraits: [Books]\nAuthor: Herbert\n---\n\nSand.\n",
+		);
+		foreach ( $files as $path => $contents ) {
+			wp_mkdir_p( dirname( $this->root . '/' . $path ) );
+			file_put_contents( $this->root . '/' . $path, $contents );
+		}
+	}
+
+	private function set_up_mixed(): void {
+		$this->set_up_export();
+		wp_mkdir_p( $this->root . '/Projects' );
+		file_put_contents( $this->root . '/Projects/New.md', "From elsewhere.\n" );
+		file_put_contents( $this->root . '/Alone.md', "From elsewhere too.\n" );
+	}
+
+	private function set_up_catch_up(): void {
+		$this->set_up_export();
+		$this->start();
+		$this->append( 'Books/Emma.md', 'Edited outside.' );
+		rename( $this->root . '/Books/Dune.md', $this->root . '/Books/Dune Messiah.md' );
+		rename( $this->root . '/Projects/Rocket.md', $this->root . '/Shuttle.md' );
+		unlink( $this->root . '/Projects.md' );
+		file_put_contents( $this->root . '/New.md', "A new one.\n" );
+		unlink( $this->root . '/Books/Ulysses.md' );
+	}
+
+	private function set_up_rename(): void {
+		$this->set_up_export();
+		$this->start();
+	}
+
+	private function id( string $title ): int {
+		return (int) get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'title'       => $title,
+				'fields'      => 'ids',
+				'numberposts' => 1,
+			)
+		)[0];
+	}
+
+	/**
+	 * Every document and file, without what changes from one run to the
+	 * next: IDs and dates.
+	 *
+	 * @return array{documents:string[],files:array<string,string>,conflicts:string[],properties:string[]}
+	 */
+	private function snapshot(): array {
+		wp_cache_flush();
+		$name       = static fn( $id ): string => (int) $id > 0 ? get_post( (int) $id )->post_title : '';
+		$documents  = array();
+		$properties = array();
+		foreach ( get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => array( 'any', 'trash' ),
+				'numberposts' => -1,
+			)
+		) as $post ) {
+			$values = array();
+			foreach ( ( new Documents() )->membership_ids( $post->ID ) as $collection ) {
+				foreach ( Document::collection_field_ids( $collection ) as $field ) {
+					$stored                    = 'relation' === get_post_meta( $field, 'type', true ) ? array_map( $name, Relations::relation_values( $post->ID, $field ) ) : get_post_meta( $post->ID, 'field-' . $field, false );
+					$values[ $name( $field ) ] = $stored;
+				}
+			}
+			$documents[] = wp_json_encode(
+				array(
+					$post->post_title,
+					$post->post_status,
+					$name( $post->post_parent ),
+					array_map( $name, ( new Documents() )->membership_ids( $post->ID ) ),
+					$values,
+					preg_replace( array( '/data-crtxt-mention="\d+"/', '/href="[^"]*"/', '/"collectionId":\d+/' ), '', $post->post_content ),
+				)
+			);
+			if ( Document::is_collection( $post->ID ) ) {
+				$properties[] = $post->post_title . ': ' . implode( ', ', array_map( $name, Document::collection_field_ids( $post->ID ) ) );
+			}
+		}
+		$files = array();
+		foreach ( Folder::files() as $path ) {
+			$files[ $path ] = preg_replace( array( '/^created:.*$/m', '/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/' ), '', $this->read( $path ) );
+			$this->assertNotSame( '', FrontMatter::split( $this->read( $path ) )[0]['id'] ?? '', $path );
+		}
+		sort( $documents );
+		sort( $properties );
+		return array(
+			'documents'  => $documents,
+			'files'      => $files,
+			'conflicts'  => array_column( ( new FolderSync() )->conflicts(), 'path' ),
+			'properties' => $properties,
+		);
+	}
+}

@@ -54,3 +54,5 @@ require __DIR__ . '/config.php';
 require ABSPATH . 'wp-settings.php';
 
 ( new Cortext\FieldValues\FieldValueIndex() )->activate();
+
+require __DIR__ . '/folder-test-case.php';

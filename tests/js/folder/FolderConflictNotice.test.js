@@ -114,4 +114,29 @@ describe( 'FolderConflictNotice', () => {
 			screen.queryByRole( 'button', { name: 'Use the file' } )
 		).not.toBeInTheDocument();
 	} );
+
+	it( 'says the file has changes the person cannot make', () => {
+		render(
+			<FolderConflictNotice
+				postId={ 12 }
+				record={ {
+					cortext_file: {
+						path: 'Work/Plan.md',
+						conflict: true,
+						reason: 'refused',
+					},
+				} }
+			/>
+		);
+
+		expect(
+			screen.getByText( /changes you’re not allowed to make/ )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( /safe in Work\/Plan\.md/ )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Keep this version' } )
+		).toBeInTheDocument();
+	} );
 } );

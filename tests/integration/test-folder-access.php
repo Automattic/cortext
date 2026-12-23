@@ -1,0 +1,279 @@
+<?php
+/**
+ * Integration tests for who the folder belongs to: it holds what its owner
+ * can open in Cortext, and its files change only what they could change
+ * there.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests\Integration;
+
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Tests work on a real temporary folder.
+
+use Cortext\Abilities\Abilities;
+use Cortext\Documents;
+use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderPaths;
+use Cortext\Markdown\FolderSync;
+use Cortext\PostType\Document;
+use Cortext\Relations;
+use Cortext\Sync\Identity;
+use WP_REST_Request;
+
+final class Test_Folder_Access extends Folder_Test_Case {
+
+	/**
+	 * Someone whose role each test picks; they own the folder.
+	 *
+	 * @var int
+	 */
+	private int $owner;
+
+	protected function setUp(): void {
+		parent::setUp();
+		$this->owner = (int) wp_insert_user(
+			array(
+				'user_login' => 'owner-' . wp_generate_password( 6, false ),
+				'user_pass'  => wp_generate_password(),
+				'role'       => 'administrator',
+			)
+		);
+	}
+
+	protected function tearDown(): void {
+		parent::tearDown();
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		wp_delete_user( $this->owner );
+	}
+
+	public function test_an_authors_folder_holds_only_what_they_can_open(): void {
+		$this->page( 'Private plan', 'Not theirs.' );
+		$published = $this->page( 'Public plan', 'For everyone.' );
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $published, array( 'status' => 'publish' ) );
+		$this->own_page( 'Mine', 'Theirs.' );
+		$this->start_as( 'author' );
+
+		$this->assertSame( array( 'Mine.md', 'Public plan.md' ), Folder::files() );
+	}
+
+	public function test_a_contributor_has_no_folder(): void {
+		$this->own_page( 'Mine', 'Theirs.' );
+		$this->start_as( 'administrator' );
+		$file = $this->read( 'Mine.md' );
+		$this->role( 'contributor' );
+
+		$id = $this->page( 'New', 'Body.' );
+		$this->append( 'Mine.md', 'Edited outside.' );
+		file_put_contents( $this->root . '/Another.md', "New.\n" );
+		$this->ingest( 'Mine.md', 'Another.md' );
+		$this->sync();
+
+		// Nothing is written, read or taken away while they can't use Cortext.
+		$this->assertSame( $file . "\nEdited outside.\n", $this->read( 'Mine.md' ) );
+		$this->assertSame( array( 'Another.md', 'Mine.md' ), Folder::files() );
+		$this->assertSame( 0, ( new FolderPaths() )->document( 'Another.md' ) );
+		$this->assertStringNotContainsString( 'Edited outside.', $this->content( 'Mine' ) );
+
+		// It goes on once they can again.
+		$this->role( 'administrator' );
+		$this->sync();
+		$this->assertStringContainsString( 'Edited outside.', $this->content( 'Mine' ) );
+		$this->assertContains( 'New.md', Folder::files() );
+		$this->assertGreaterThan( 0, $id );
+	}
+
+	public function test_files_of_documents_that_stop_being_theirs_go(): void {
+		$this->page( 'Private plan', 'Not theirs.' );
+		$edited = $this->page( 'Edited plan', 'Not theirs either.' );
+		$this->own_page( 'Mine', 'Theirs.' );
+		$this->start_as( 'administrator' );
+		$this->assertCount( 3, Folder::files() );
+
+		$this->role( 'author' );
+		$this->append( 'Edited plan.md', 'Edited outside.' );
+		$this->sync();
+
+		$this->assertSame( array( 'Mine.md' ), Folder::files() );
+		$this->assertFileDoesNotExist( $this->root . '/' . Folder::TRASH . '/Private plan.md' );
+		// What they wrote is nowhere else.
+		$this->assertStringContainsString( 'Edited outside.', $this->read( Folder::TRASH . '/Edited plan.md' ) );
+		$this->assertStringNotContainsString( 'Edited outside.', get_post( $edited )->post_content );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_a_file_cannot_reach_a_document_they_cannot_open(): void {
+		$secret = $this->page( 'Secret', 'Not theirs.' );
+		$uuid   = (string) get_post_meta( $secret, Identity::META_KEY, true );
+		$this->start_as( 'author' );
+		file_put_contents( $this->root . '/Trick.md', "---\nid: $uuid\ntitle: Taken\n---\n\nChanged.\n" );
+		$this->ingest( 'Trick.md' );
+		$this->sync();
+
+		$this->assertSame( 'Secret', get_post( $secret )->post_title );
+		$this->assertStringContainsString( 'Not theirs.', get_post( $secret )->post_content );
+		$this->assertStringNotContainsString( 'Not theirs.', $this->read( 'Trick.md' ) );
+		$this->assertSame( '', get_post_meta( $secret, FolderSync::CONFLICT, true ), 'Not even a conflict.' );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_changes_they_may_not_make_wait_in_the_file(): void {
+		$id = $this->page( 'Public plan', 'For everyone.' );
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'status' => 'publish' ) );
+		$this->start_as( 'author' );
+
+		$this->append( 'Public plan.md', 'Edited outside.' );
+		$this->ingest( 'Public plan.md' );
+		$this->sync();
+		wp_set_current_user( 1 );
+		$this->edit( $id, 'Edited in Cortext.' );
+
+		$this->assertStringNotContainsString( 'Edited outside.', get_post( $id )->post_content );
+		$this->assertStringContainsString( 'Edited outside.', $this->read( 'Public plan.md' ) );
+		$this->assertSame( array( 'refused' ), array_column( ( new FolderSync() )->conflicts(), 'reason' ) );
+
+		// They can't keep the file's side, but they can let it go.
+		wp_set_current_user( $this->owner );
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/folder/resolve/' . $id );
+		$request->set_param( 'keep', 'file' );
+		$this->assertSame( 403, rest_do_request( $request )->get_status() );
+		$request->set_param( 'keep', 'cortext' );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertStringContainsString( 'Edited in Cortext.', $this->read( 'Public plan.md' ) );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
+	public function test_deleting_the_file_of_a_document_they_may_not_delete_brings_it_back(): void {
+		$id = $this->page( 'Public plan', 'For everyone.' );
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'status' => 'publish' ) );
+		$this->start_as( 'author' );
+
+		unlink( $this->root . '/Public plan.md' );
+		$this->ingest( 'Public plan.md' );
+
+		$this->assertSame( 'publish', get_post_status( $id ) );
+		$this->assertStringContainsString( 'For everyone.', $this->read( 'Public plan.md' ) );
+	}
+
+	public function test_a_collection_file_cannot_change_properties_they_may_not(): void {
+		$books = $this->collection( 'Books' );
+		foreach ( array( 'Year', 'Pages' ) as $title ) {
+			Abilities::dispatch(
+				'POST',
+				'/cortext/v1/collections/' . $books . '/fields',
+				array(
+					'title' => $title,
+					'type'  => 'number',
+				)
+			);
+		}
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'status' => 'publish' ) );
+		$fields = Document::collection_field_ids( $books );
+		$this->start_as( 'author' );
+
+		// One renamed, and the other put first.
+		$file = (string) preg_replace( '/^(  - .*)"Year"(.*)\n(  - .*"Pages".*)$/m', '$3' . "\n" . '$1"Printed"$2', $this->read( 'Books.md' ), 1, $changed );
+		$this->assertSame( 1, $changed );
+		file_put_contents( $this->root . '/Books.md', $file );
+		$this->ingest( 'Books.md' );
+
+		$this->assertSame( $fields, Document::collection_field_ids( $books ) );
+		$this->assertSame( 'Year', get_post( $fields[0] )->post_title );
+		$this->assertSame( $file, $this->read( 'Books.md' ) );
+	}
+
+	public function test_links_they_cannot_see_survive_an_edit_of_the_file(): void {
+		$authors = $this->collection( 'Authors' );
+		$books   = $this->collection( 'Books' );
+		$field   = Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $books . '/fields',
+			array(
+				'title'                 => 'Authors',
+				'type'                  => 'relation',
+				'related_collection_id' => $authors,
+			)
+		);
+		( new Document() )->register_field_meta();
+		$hidden  = $this->row( 'Hidden author', $authors );
+		$visible = $this->row( 'Visible author', $authors );
+		$book    = $this->row( 'Emma', $books, array( 'field-' . $field['id'] => array( $hidden, $visible ) ) );
+		foreach ( array( $books, $authors, $visible, $book ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_author' => $this->owner,
+				)
+			);
+		}
+		$this->start_as( 'author' );
+		$this->assertStringContainsString( 'Visible author', $this->read( 'Books/Emma.md' ) );
+		$this->assertStringNotContainsString( 'Hidden author', $this->read( 'Books/Emma.md' ) );
+
+		$this->append( 'Books/Emma.md', 'Edited outside.' );
+		$this->ingest( 'Books/Emma.md' );
+
+		$this->assertStringContainsString( 'Edited outside.', get_post( $book )->post_content );
+		$links = Relations::relation_values( $book, (int) $field['id'] );
+		sort( $links );
+		$this->assertSame( array( $hidden, $visible ), $links );
+	}
+
+	public function test_a_link_to_a_document_they_cannot_open_does_not_say_where_it_is(): void {
+		$secret = $this->page( 'Secret', 'Not theirs.', $this->page( 'Hidden folder', 'Nor this.' ) );
+		$this->own_page( 'Mine', 'See <a class="cortext-mention" data-crtxt-mention="' . $secret . '" href="#">it</a>.' );
+		$this->start_as( 'author' );
+
+		$this->assertStringNotContainsString( 'Hidden', $this->read( 'Mine.md' ) );
+		$this->assertSame( '', ( new FolderPaths() )->stored( $secret ) );
+	}
+
+	private function start_as( string $role ): void {
+		$this->role( $role );
+		Folder::choose( $this->root, $this->owner );
+		( new FolderSync() )->start( true );
+	}
+
+	private function role( string $role ): void {
+		( new \WP_User( $this->owner ) )->set_role( $role );
+	}
+
+	private function own_page( string $title, string $text ): int {
+		$id = $this->page( $title, $text );
+		wp_update_post(
+			array(
+				'ID'          => $id,
+				'post_author' => $this->owner,
+			)
+		);
+		return $id;
+	}
+
+	private function row( string $title, int $collection, array $meta = array() ): int {
+		$created = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'title'         => $title,
+				'status'        => 'private',
+				'cortext_trait' => $collection,
+				'meta'          => $meta,
+			)
+		);
+		$this->assertIsArray( $created );
+		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( (int) $created['id'] ) );
+		return (int) $created['id'];
+	}
+
+	private function content( string $title ): string {
+		return get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'title'       => $title,
+			)
+		)[0]->post_content;
+	}
+}

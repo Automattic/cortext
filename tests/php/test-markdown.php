@@ -288,16 +288,16 @@ HTML;
 
 	public function test_outer_files_are_read_first(): void {
 		$files = array(
-			'Vault/Projects/Ideas/Rocket.md' => 'Ideas',
-			'Books/Dune.md'                  => "---\ntitle: Dune\n---\n",
-			'Books.md'                       => "---\ntitle: Books\nproperties:\n  - {}\n---\n",
-			'Authors.md'                     => "---\ntitle: Authors\n---\n",
-			'Vault/Projects.md'              => 'Projects',
+			array( 'Vault/Projects/Ideas/Rocket.md', 'file' ),
+			array( 'Books/Dune.md', 'file' ),
+			array( 'Books.md', 'collection' ),
+			array( 'Authors.md', 'file' ),
+			array( 'Vault/Projects.md', 'file' ),
 		);
 
 		$this->assertSame(
 			array( 'Books.md', 'Authors.md', 'Books/Dune.md', 'Vault/Projects.md', 'Vault/Projects/Ideas/Rocket.md' ),
-			FolderSync::creation_order( $files )
+			array_column( FolderSync::creation_order( $files ), 0 )
 		);
 	}
 

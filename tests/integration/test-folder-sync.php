@@ -19,49 +19,12 @@ use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
 use Cortext\PostType\Document;
-use Cortext\PostType\Field;
 use Cortext\Rest\FolderController;
 use Cortext\Sync\Identity;
-use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use WP_REST_Request;
 
-final class Test_Folder_Sync extends TestCase {
-
-	private string $root;
-
-	protected function setUp(): void {
-		parent::setUp();
-		wp_set_current_user( 1 );
-		$this->root = sys_get_temp_dir() . '/cortext-folder-' . wp_generate_password( 8, false );
-		mkdir( $this->root );
-		update_option( 'cortext_experiments', array( Folder::EXPERIMENT => true ) );
-	}
-
-	protected function tearDown(): void {
-		Folder::paused(
-			static function (): void {
-				foreach ( array( Document::POST_TYPE, Field::POST_TYPE ) as $type ) {
-					foreach ( get_posts(
-						array(
-							'post_type'   => $type,
-							'post_status' => array( 'any', 'trash', 'auto-draft' ),
-							'numberposts' => -1,
-							'fields'      => 'ids',
-						)
-					) as $id ) {
-						wp_delete_post( $id, true );
-					}
-				}
-			}
-		);
-		Folder::stop();
-		delete_option( 'cortext_experiments' );
-		foreach ( array( $this->root, $this->root . '-away' ) as $dir ) {
-			$this->remove( $dir );
-		}
-		parent::tearDown();
-	}
+final class Test_Folder_Sync extends Folder_Test_Case {
 
 	public function test_a_deleted_file_sends_its_document_to_the_trash_not_away(): void {
 		$id = $this->page( 'Plan', 'Keep me.' );
@@ -844,36 +807,6 @@ final class Test_Folder_Sync extends TestCase {
 		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
 	}
 
-	private function collection( string $title ): int {
-		$created = Abilities::dispatch(
-			'POST',
-			'/wp/v2/crtxt_documents',
-			array(
-				'title'              => $title,
-				'status'             => 'private',
-				'cortext_collection' => true,
-			)
-		);
-		$this->assertIsArray( $created );
-		return (int) $created['id'];
-	}
-
-	private function start(): void {
-		Folder::choose( $this->root, 1 );
-		( new FolderSync() )->start( true );
-		Folder::flush();
-	}
-
-	private function sync(): void {
-		( new FolderSync() )->sync();
-		Folder::flush();
-	}
-
-	private function ingest( string ...$paths ): void {
-		( new FolderSync() )->ingest( $paths );
-		Folder::flush();
-	}
-
 	/**
 	 * Runs a callback that stops, as if the app quit, on the nth document
 	 * save.
@@ -899,67 +832,5 @@ final class Test_Folder_Sync extends TestCase {
 		// A request that stops on an error still writes what it queued.
 		Folder::flush();
 		wp_set_current_user( 1 );
-	}
-
-	private function page( string $title, string $text, int $parent_id = 0 ): int {
-		$created = Abilities::dispatch(
-			'POST',
-			'/wp/v2/crtxt_documents',
-			array(
-				'title'   => $title,
-				'status'  => 'private',
-				'parent'  => $parent_id,
-				'content' => self::paragraph( $text ),
-			)
-		);
-		$this->assertIsArray( $created );
-		return (int) $created['id'];
-	}
-
-	private function edit( int $id, string $text ): void {
-		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'content' => self::paragraph( $text ) ) );
-		$this->assertIsArray( $saved );
-		Folder::flush();
-	}
-
-	private static function paragraph( string $text ): string {
-		return '<!-- wp:paragraph --><p>' . $text . '</p><!-- /wp:paragraph -->';
-	}
-
-	private function read( string $path ): string {
-		return (string) file_get_contents( $this->root . '/' . $path );
-	}
-
-	private function append( string $path, string $text ): void {
-		file_put_contents( $this->root . '/' . $path, "\n" . $text . "\n", FILE_APPEND );
-	}
-
-	/**
-	 * Every document that isn't in the trash.
-	 *
-	 * @return int[]
-	 */
-	private function documents(): array {
-		return get_posts(
-			array(
-				'post_type'   => Document::POST_TYPE,
-				'post_status' => 'any',
-				'numberposts' => -1,
-				'fields'      => 'ids',
-				'orderby'     => 'ID',
-				'order'       => 'ASC',
-			)
-		);
-	}
-
-	private function remove( string $dir ): void {
-		if ( ! is_dir( $dir ) ) {
-			return;
-		}
-		foreach ( array_diff( scandir( $dir ), array( '.', '..' ) ) as $entry ) {
-			$path = $dir . '/' . $entry;
-			is_dir( $path ) ? $this->remove( $path ) : unlink( $path );
-		}
-		rmdir( $dir );
 	}
 }
