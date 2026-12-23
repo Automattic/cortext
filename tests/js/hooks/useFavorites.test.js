@@ -145,56 +145,35 @@ describe( 'useFavorites', () => {
 		expect( result.current.favorites ).toEqual( [ { id: 2 } ] );
 	} );
 
-	it( 'refetches after Trash and unarchive but not archive', async () => {
-		const restored = { id: 7, path: 'page/notes-7' };
-		apiFetch
-			.mockResolvedValueOnce( { favorites: [] } )
-			.mockResolvedValueOnce( { favorites: [] } )
-			.mockResolvedValueOnce( { favorites: [ restored ] } );
+	it.each( [ 'archive', 'trash', 'unarchive', 'restore' ] )(
+		'refetches after %s, which can hide favorites or bring them back',
+		async ( action ) => {
+			const kept = { id: 7, path: 'notes-7' };
+			apiFetch
+				.mockResolvedValueOnce( { favorites: [ { id: 2 }, kept ] } )
+				.mockResolvedValueOnce( { favorites: [ kept ] } );
 
-		const { result } = renderHook( () => useFavorites(), { wrapper } );
-		await waitFor( () => {
-			expect( result.current.isResolving ).toBe( false );
-		} );
+			const { result } = renderHook( () => useFavorites(), { wrapper } );
+			await waitFor( () => {
+				expect( result.current.favorites ).toHaveLength( 2 );
+			} );
 
-		await act( async () => {
-			window.dispatchEvent(
-				new CustomEvent( DOCUMENT_ARCHIVE_CHANGED_EVENT, {
-					detail: { action: 'archive' },
-				} )
-			);
-			await Promise.resolve();
-		} );
-		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+			act( () => {
+				window.dispatchEvent(
+					new CustomEvent( DOCUMENT_ARCHIVE_CHANGED_EVENT, {
+						detail: { action },
+					} )
+				);
+			} );
 
-		act( () => {
-			window.dispatchEvent(
-				new CustomEvent( DOCUMENT_ARCHIVE_CHANGED_EVENT, {
-					detail: { action: 'trash' },
-				} )
-			);
-		} );
-
-		await waitFor( () => {
-			expect( apiFetch ).toHaveBeenCalledTimes( 2 );
-		} );
-		expect( result.current.favorites ).toEqual( [] );
-
-		act( () => {
-			window.dispatchEvent(
-				new CustomEvent( DOCUMENT_ARCHIVE_CHANGED_EVENT, {
-					detail: { action: 'unarchive' },
-				} )
-			);
-		} );
-
-		await waitFor( () => {
-			expect( result.current.favorites ).toEqual( [ restored ] );
-		} );
-		expect( apiFetch ).toHaveBeenLastCalledWith( {
-			path: '/cortext/v1/favorites',
-		} );
-	} );
+			await waitFor( () => {
+				expect( result.current.favorites ).toEqual( [ kept ] );
+			} );
+			expect( apiFetch ).toHaveBeenLastCalledWith( {
+				path: '/cortext/v1/favorites',
+			} );
+		}
+	);
 
 	it( 'keeps loaded favorites resolved while a lifecycle refetch is pending', async () => {
 		const refetch = deferred();

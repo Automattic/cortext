@@ -229,7 +229,6 @@ function renderView( state, selectedId = null ) {
 			state={ state }
 			collapsed={ false }
 			onBack={ onBack }
-			documentsState={ mockTrashState }
 			selectedId={ selectedId }
 		/>
 	);
