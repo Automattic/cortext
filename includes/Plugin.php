@@ -75,6 +75,7 @@ use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
+use Cortext\Rest\WorkspacePeopleController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
@@ -152,6 +153,7 @@ final class Plugin {
 		( new UsageStatsController() )->register();
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
+		( new WorkspacePeopleController() )->register();
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();
 		( new AdminBar() )->register();

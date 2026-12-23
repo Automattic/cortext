@@ -30,6 +30,7 @@ final class Test_Runtime_Features extends BaseTestCase {
 			array(
 				'publicWebAffordances' => true,
 				'wordpressAffordances' => true,
+				'people'               => true,
 			),
 			$features->to_client_settings()
 		);
@@ -63,6 +64,7 @@ final class Test_Runtime_Features extends BaseTestCase {
 			array(
 				'publicWebAffordances' => false,
 				'wordpressAffordances' => false,
+				'people'               => false,
 			),
 			$features->to_client_settings()
 		);

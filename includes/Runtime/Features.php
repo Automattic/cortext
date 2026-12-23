@@ -49,6 +49,14 @@ final class Features {
 		return (bool) apply_filters( 'cortext_wordpress_affordances_enabled', $enabled );
 	}
 
+	/**
+	 * Whether the workspace can have more than one person. The desktop app
+	 * has one.
+	 */
+	public function people_enabled(): bool {
+		return ! $this->is_desktop();
+	}
+
 	public function public_person_mentions(): string {
 		/**
 		 * Filters how person mentions render on published pages.
@@ -71,12 +79,13 @@ final class Features {
 	/**
 	 * Returns the flags consumed by the React shell.
 	 *
-	 * @return array{publicWebAffordances: bool, wordpressAffordances: bool}
+	 * @return array{publicWebAffordances: bool, wordpressAffordances: bool, people: bool}
 	 */
 	public function to_client_settings(): array {
 		return array(
 			'publicWebAffordances' => $this->public_web_affordances_enabled(),
 			'wordpressAffordances' => $this->wordpress_affordances_enabled(),
+			'people'               => $this->people_enabled(),
 		);
 	}
 }
