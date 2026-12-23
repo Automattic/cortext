@@ -349,7 +349,8 @@ final class DocumentsController {
 	}
 
 	public function get_documents( WP_REST_Request $request ): WP_REST_Response {
-		$status = (string) $request->get_param( 'status' );
+		$status       = (string) $request->get_param( 'status' );
+		$is_lifecycle = in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true );
 
 		$result = $this->documents->list(
 			array(
@@ -357,9 +358,10 @@ final class DocumentsController {
 				'status'               => '' === $status ? null : $status,
 				'page'                 => (int) $request->get_param( 'page' ),
 				'per_page'             => (int) $request->get_param( 'per_page' ),
-				'include_excerpt'      => ! in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true ),
+				'include_excerpt'      => ! $is_lifecycle,
 				'include_tables'       => (bool) $request->get_param( 'include_tables' ),
 				'include_parent_title' => true,
+				'include_ancestors'    => $is_lifecycle,
 			)
 		);
 

@@ -34,8 +34,7 @@ import {
 	runImport,
 } from './notionImport';
 import { previewImport } from './notionImportPreview';
-import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
-import { ACTIVE_PAGES_QUERY } from './page-queries';
+import { afterImport, applyInvalidationPack } from '../documents/invalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 
 export default function ImportPane() {
@@ -123,23 +122,13 @@ export default function ImportPane() {
 				status: 'queued',
 			} );
 
-			// The collections or the page the import starts from are
-			// `crtxt_document`s, so they show in the sidebar tree (the
-			// non-row document query) and in the collections lookup
-			// Favorites resolves titles from. Refresh both once they exist,
-			// right after `/import/start` returns, and again at the end for
-			// the pages and collections a page import nests under it.
+			// The collections or the page the import starts from show in the
+			// sidebar tree and in the lists of `afterImport`. Refresh them
+			// once they exist, right after `/import/start` returns, and again
+			// at the end for the pages and collections a page import nests
+			// under it.
 			const refreshSidebar = () => {
-				invalidateResolution( 'getEntityRecords', [
-					'postType',
-					DOCUMENT_POST_TYPE,
-					ACTIVE_PAGES_QUERY,
-				] );
-				invalidateResolution( 'getEntityRecords', [
-					'postType',
-					DOCUMENT_POST_TYPE,
-					FULL_PAGE_COLLECTION_QUERY,
-				] );
+				applyInvalidationPack( invalidateResolution, afterImport );
 				notifySidebarTreeChanged();
 			};
 			let started = false;

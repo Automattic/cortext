@@ -1803,6 +1803,7 @@ final class Document {
 		$collections    = $request->get_param( 'cortext_collections' );
 		$no_collections = $request->get_param( 'cortext_no_collections' );
 		$tree_order     = $request->get_param( 'cortext_tree_order' );
+		$ancestors_of   = $request->get_param( 'cortext_ancestors_of' );
 
 		$tax_query = $args['tax_query'] ?? array();
 
@@ -1852,6 +1853,11 @@ final class Document {
 			if ( array() !== $ids ) {
 				$args['post__not_in'] = array_merge( $args['post__not_in'] ?? array(), $ids ); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in -- Trait ids are one per collection, so this stays bounded.
 			}
+		}
+
+		if ( null !== $ancestors_of && '' !== (string) $ancestors_of ) {
+			$ids              = ( new Documents() )->ancestor_ids( (int) $ancestors_of );
+			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
 
 		if ( count( $tax_query ) > 0 ) {
@@ -1941,6 +1947,10 @@ final class Document {
 		$params['cortext_tree_order']     = array(
 			'description' => __( 'Sort tree branches by menu order, then document ID.', 'cortext' ),
 			'type'        => 'boolean',
+		);
+		$params['cortext_ancestors_of']   = array(
+			'description' => __( 'Limit to the documents above the given one: its parent pages, the collections it is in, and what is above those.', 'cortext' ),
+			'type'        => 'integer',
 		);
 		return $params;
 	}

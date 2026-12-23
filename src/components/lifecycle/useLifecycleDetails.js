@@ -1,8 +1,7 @@
 import { useMemo } from '@wordpress/element';
-import { useEntityRecords } from '@wordpress/core-data';
 
 import computeCascadeRoots from '../computeCascadeRoots';
-import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../page-queries';
+import { ancestorsById } from './useLifecycleList';
 import {
 	holdsItsContainer,
 	originalPath,
@@ -21,11 +20,6 @@ import {
  */
 export default function useLifecycleDetails( state, postId ) {
 	const { documents } = state.useDocuments();
-	const { records: activePages } = useEntityRecords(
-		'postType',
-		POST_TYPE,
-		ACTIVE_PAGES_QUERY
-	);
 	const byName = useLifecycleByName( state.byKey );
 	const { markerKeys } = state;
 
@@ -35,15 +29,6 @@ export default function useLifecycleDetails( state, postId ) {
 		if ( ! record ) {
 			return null;
 		}
-		const ancestorById = new Map();
-		( activePages ?? [] ).forEach( ( page ) =>
-			ancestorById.set( page.id, page )
-		);
-		listed.forEach( ( document ) => {
-			if ( ! ancestorById.has( document.id ) ) {
-				ancestorById.set( document.id, document );
-			}
-		} );
 		const descendants =
 			computeCascadeRoots( listed, markerKeys ).descendantsById.get(
 				postId
@@ -53,9 +38,9 @@ export default function useLifecycleDetails( state, postId ) {
 			nestedCount: descendants.length,
 			path: holdsItsContainer( record, descendants )
 				? []
-				: originalPath( record, ancestorById ),
+				: originalPath( record, ancestorsById( listed ) ),
 		};
-	}, [ activePages, documents, markerKeys, postId ] );
+	}, [ documents, markerKeys, postId ] );
 
 	return details ? { ...details, byName: byName( details.record ) } : null;
 }
