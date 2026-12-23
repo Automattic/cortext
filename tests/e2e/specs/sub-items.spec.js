@@ -156,11 +156,10 @@ test.describe( 'Sub-items in a table', () => {
 			await row( 'Hiring' )
 				.getByRole( 'button', { name: 'Actions' } )
 				.click( { force: true } );
-			const created = page.waitForResponse(
-				( response ) =>
-					decodeURIComponent( response.url() ).includes(
-						'/wp-abilities/v1/abilities/cortext/collection-document-create/run'
-					)
+			const created = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes(
+					'/wp-abilities/v1/abilities/cortext/collection-document-create/run'
+				)
 			);
 			await page
 				.locator(
