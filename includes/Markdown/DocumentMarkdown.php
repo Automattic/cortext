@@ -26,6 +26,7 @@ namespace Cortext\Markdown;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
@@ -161,10 +162,12 @@ final class DocumentMarkdown {
 		if ( $cover_id > 0 ) {
 			$data['cover'] = (string) wp_get_attachment_url( $cover_id );
 		}
-		// Private is the default; published and draft documents say so.
-		if ( 'publish' === $post->post_status ) {
+		// Private is the default; published and draft documents say so, also
+		// while they're archived.
+		$status = self::status( $post );
+		if ( 'publish' === $status ) {
 			$data['published'] = true;
-		} elseif ( 'draft' === $post->post_status ) {
+		} elseif ( 'draft' === $status ) {
 			$data['draft'] = true;
 		}
 		if ( Documents::STATUS_ARCHIVED === $post->post_status ) {
@@ -180,6 +183,33 @@ final class DocumentMarkdown {
 			$data[ Schema::KEY ] = $schema;
 		}
 		return $data;
+	}
+
+	/**
+	 * A document's status as its file has it: `publish`, `draft` or
+	 * `private`. A scheduled one is published on the day it was created,
+	 * which is still to come. An archived one has the status it goes back to.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public static function status( WP_Post $post ): string {
+		$status = Documents::STATUS_ARCHIVED === $post->post_status ? (string) get_post_meta( $post->ID, ArchiveCascade::STATUS_META, true ) : $post->post_status;
+		if ( in_array( $status, array( 'publish', 'future' ), true ) ) {
+			return 'publish';
+		}
+		return in_array( $status, array( 'draft', 'pending' ), true ) ? 'draft' : 'private';
+	}
+
+	/**
+	 * The status in a file, as `status()` says it.
+	 *
+	 * @param array<string,mixed> $data Front matter entries.
+	 */
+	public static function status_in( array $data ): string {
+		if ( true === ( $data['published'] ?? false ) ) {
+			return 'publish';
+		}
+		return true === ( $data['draft'] ?? false ) ? 'draft' : 'private';
 	}
 
 	/**
@@ -232,7 +262,7 @@ final class DocumentMarkdown {
 			'unread'      => array_values( array_filter( array_merge( $unread, array_values( $properties->unresolved ) ), static fn( string $name ): bool => isset( $data[ $name ] ) ) ),
 			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
 			'frozen'      => true === ( $data['frozen'] ?? false ),
-			'status'      => true === ( $data['published'] ?? false ) ? 'publish' : ( true === ( $data['draft'] ?? false ) ? 'draft' : 'private' ),
+			'status'      => self::status_in( $data ),
 			'author'      => $author,
 			'created'     => $created,
 			'singular'    => is_scalar( $data['singular'] ?? null ) ? (string) $data['singular'] : '',

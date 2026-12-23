@@ -32,6 +32,31 @@ final class DocumentWriteGuard {
 	/** Request keys that never change the document. */
 	private const IGNORED_PARAMS = array( 'id', 'context', '_locale', '_fields', '_envelope', '_method' );
 
+	/**
+	 * While true, archived documents can be edited.
+	 *
+	 * @var bool
+	 */
+	private static bool $allows_archived = false;
+
+	/**
+	 * Runs a callback that may edit archived documents, like reading the
+	 * files they're kept in. They stay archived.
+	 *
+	 * @template T
+	 * @param callable():T $callback Callback.
+	 * @return T
+	 */
+	public static function allowing_archived( callable $callback ) {
+		$was                   = self::$allows_archived;
+		self::$allows_archived = true;
+		try {
+			return $callback();
+		} finally {
+			self::$allows_archived = $was;
+		}
+	}
+
 	public function register(): void {
 		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'guard_rest_write' ), 4, 2 );
 		add_filter( 'rest_dispatch_request', array( $this, 'guard_autosave' ), 10, 4 );
@@ -54,7 +79,7 @@ final class DocumentWriteGuard {
 	 * @param WP_Post $post Document about to be written.
 	 */
 	public static function lifecycle_error( WP_Post $post ): ?WP_Error {
-		if ( Documents::STATUS_ARCHIVED === $post->post_status ) {
+		if ( Documents::STATUS_ARCHIVED === $post->post_status && ! self::$allows_archived ) {
 			return new WP_Error(
 				'cortext_document_archived',
 				__( 'Unarchive this document before editing it.', 'cortext' ),

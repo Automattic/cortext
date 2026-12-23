@@ -25,11 +25,13 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
+use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Sync\Identity;
@@ -345,7 +347,7 @@ final class FolderSync {
 			}
 			return true;
 		};
-		return $this->as_owner( static fn(): bool => Folder::reading( $read ) );
+		return $this->as_owner( static fn(): bool => Folder::reading( static fn(): bool => DocumentWriteGuard::allowing_archived( $read ) ) );
 	}
 
 	/**
@@ -434,9 +436,7 @@ final class FolderSync {
 						// The file has changes the document can't take, so it
 						// waits for someone to pick a side instead of being
 						// written over.
-						delete_post_meta( $id, self::IMPORTING );
-						update_post_meta( $id, self::HELD, 'refused' );
-						update_post_meta( $id, self::CONFLICT, sha1( $contents ) );
+						$this->hold_refused( $id, $contents );
 					}
 				}
 			);
@@ -445,7 +445,13 @@ final class FolderSync {
 
 		if ( 'finish' === $phase ) {
 			if ( $this->is_read( $id, $contents ) ) {
-				$this->settle( $id, $path, $contents );
+				$refused = Folder::whole( fn(): ?WP_Error => $this->apply_archived( $id, $contents ) );
+				if ( null === $refused ) {
+					$this->settle( $id, $path, $contents );
+				} else {
+					$this->hold_refused( $id, $contents );
+					$this->report( $path, 'failed: ' . $refused->get_error_message() );
+				}
 			} elseif ( str_starts_with( $state, 'read:' ) ) {
 				// Changed again since it was read.
 				$job['again'][] = $path;
@@ -460,6 +466,19 @@ final class FolderSync {
 			Folder::whole( fn() => $this->apply_schema( $id, $path, $contents, $phase ) );
 		}
 		return true;
+	}
+
+	/**
+	 * Has a file wait for someone to pick a side, because the document
+	 * can't take its changes.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $contents File contents.
+	 */
+	private function hold_refused( int $id, string $contents ): void {
+		delete_post_meta( $id, self::IMPORTING );
+		update_post_meta( $id, self::HELD, 'refused' );
+		update_post_meta( $id, self::CONFLICT, sha1( $contents ) );
 	}
 
 	/**
@@ -1896,7 +1915,8 @@ final class FolderSync {
 
 	/**
 	 * Applies a file to its document: collections, then title, content,
-	 * icon, cover, parent and properties, then whether it's archived.
+	 * icon, cover, parent and properties. Whether it's archived comes later
+	 * (see `apply_archived()`).
 	 *
 	 * @param int    $id       Document ID.
 	 * @param string $path     Path in the folder.
@@ -1968,8 +1988,7 @@ final class FolderSync {
 		if ( '' !== $parsed['created'] ) {
 			$params['date_gmt'] = $parsed['created'];
 		}
-		$status = (string) get_post_status( $id );
-		if ( ! $parsed['archived'] && Documents::STATUS_ARCHIVED !== $status && $parsed['status'] !== $status ) {
+		if ( ! $parsed['archived'] && Documents::STATUS_ARCHIVED !== get_post_status( $id ) && DocumentMarkdown::status( get_post( $id ) ) !== $parsed['status'] ) {
 			$params['status'] = $parsed['status'];
 		}
 		$parent = (int) get_post_field( 'post_parent', $id );
@@ -1997,10 +2016,6 @@ final class FolderSync {
 			);
 		}
 
-		$archived = Documents::STATUS_ARCHIVED === get_post_status( $id );
-		if ( $parsed['archived'] !== $archived ) {
-			$ask( 'POST', '/cortext/v1/documents/' . $id . ( $parsed['archived'] ? '/archive' : '/unarchive' ) );
-		}
 		if ( $parsed['frozen'] ) {
 			$ask( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
 		}
@@ -2012,6 +2027,49 @@ final class FolderSync {
 		}
 		$this->report( $path, 'applied' );
 		return true;
+	}
+
+	/**
+	 * Archives or unarchives a document as its file says, once every file
+	 * has gone in: what's archived takes no more pages or rows. What holds
+	 * it goes first and takes it along, so it also comes back with it.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $contents File contents.
+	 * @return WP_Error|null Why it couldn't.
+	 */
+	private function apply_archived( int $id, string $contents ): ?WP_Error {
+		list( $data ) = FrontMatter::split( $contents );
+		$archived     = true === ( $data['archived'] ?? false );
+		$is_archived  = static fn( int $id ): bool => Documents::STATUS_ARCHIVED === get_post_status( $id );
+		$status       = DocumentMarkdown::status_in( $data );
+
+		if ( $archived && ! $is_archived( $id ) ) {
+			foreach ( array( (int) wp_get_post_parent_id( $id ), ...( new Documents() )->membership_ids( $id ) ) as $holder ) {
+				$file = $holder > 0 && ! $is_archived( $holder ) ? Folder::read( $this->paths->stored( $holder ) ) : null;
+				if ( null !== $file && $this->is_read( $holder, $file ) ) {
+					$this->apply_archived( $holder, $file );
+				}
+			}
+			if ( ! $is_archived( $id ) ) {
+				$done = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/archive' );
+				if ( is_wp_error( $done ) ) {
+					return $done;
+				}
+			}
+		}
+		if ( $is_archived( $id ) && DocumentMarkdown::status( get_post( $id ) ) !== $status ) {
+			if ( 'draft' !== $status && ! current_user_can( get_post_type_object( Document::POST_TYPE )->cap->publish_posts ) ) {
+				return new WP_Error( 'cortext_folder_status', __( 'You are not allowed to publish this document.', 'cortext' ) );
+			}
+			// What it goes back to when it's unarchived.
+			update_post_meta( $id, ArchiveCascade::STATUS_META, $status );
+		}
+		if ( ! $archived && $is_archived( $id ) ) {
+			$done = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/unarchive' );
+			return is_wp_error( $done ) ? $done : null;
+		}
+		return null;
 	}
 
 	/**
