@@ -739,6 +739,10 @@ final class GitHubIssues implements Source {
 		return null;
 	}
 
+	public function is_private( array $config ): bool {
+		return self::needs_account( $config );
+	}
+
 	/**
 	 * Whether the repository only syncs with its creator's token.
 	 *

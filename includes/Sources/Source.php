@@ -89,6 +89,14 @@ interface Source {
 	public function views( array $config ): array;
 
 	/**
+	 * Whether only some people can see what it syncs where it comes from.
+	 * Its documents can't be published then.
+	 *
+	 * @param array $config Settings the collection was created with.
+	 */
+	public function is_private( array $config ): bool;
+
+	/**
 	 * What identifies the row a web address opens, or null when the source
 	 * has no row at that address. Addresses of the same row share a key.
 	 *

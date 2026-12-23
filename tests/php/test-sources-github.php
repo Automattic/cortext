@@ -19,7 +19,9 @@ use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\GitHubController;
+use Cortext\Rest\RowsManualOrder;
 use Cortext\Rest\SourcesController;
+use Cortext\Rest\SubItemMove;
 use Cortext\Runtime\Experiments;
 use Cortext\Sources\GitHubIssues;
 use Cortext\Sources\Sources;
@@ -287,6 +289,40 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		$created = $this->create( 'https://github.com/Acme/Widgets/issues' );
 		$this->assertSame( 201, $created->get_status() );
 		$this->assertSame( 'acme/widgets', Sources::of( $created->get_data()['id'] )['config']['repo'], 'GitHub\'s spelling of the name is kept.' );
+	}
+
+	public function test_only_what_comes_from_a_public_repository_can_be_published(): void {
+		$this->issue( 1, 'Plans' );
+		$this->is_private = true;
+		$id               = $this->synced_collection();
+		$this->sync_until_done( $id );
+		$row = $this->rows( $id )[1001];
+		foreach ( array( $id, $row ) as $document_id ) {
+			$this->assertSame( 'cortext_source_private', $this->publish( $document_id )->get_data()['code'] );
+			$this->assertSame( 'private', get_post_status( $document_id ) );
+		}
+
+		$this->is_private = false;
+		$this->assertSame( 200, $this->publish( $this->synced_collection() )->get_status() );
+	}
+
+	private function publish( int $document_id ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $document_id );
+		$request->set_param( 'status', 'publish' );
+		return rest_do_request( $request );
+	}
+
+	public function test_a_synced_sub_issue_cant_move_under_another_document(): void {
+		$this->issue( 1, 'Part', array( 'parent_issue_url' => 'https://api.github.com/repos/acme/widgets/issues/2' ) );
+		$this->issue( 2, 'Whole' );
+		$this->issue( 3, 'Other' );
+		$id = (int) $this->create( 'acme/widgets' )->get_data()['id'];
+		$this->sync_until_done( $id );
+		$rows = $this->rows( $id );
+
+		$moved = ( new SubItemMove( new RowsManualOrder() ) )->move( $id, $rows[1001], $rows[1003], null, null, null );
+		$this->assertSame( 'cortext_sub_items_synced', $moved->get_error_code() );
+		$this->assertSame( array( $rows[1002] ), Relations::relation_values( $rows[1001], SubItems::parent_field_id( $id ) ) );
 	}
 
 	public function test_the_first_sync_brings_open_items_and_recently_closed_ones(): void {

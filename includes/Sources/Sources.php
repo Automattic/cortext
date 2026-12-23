@@ -22,6 +22,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\PostType\Document;
 use Cortext\Runtime\Experiments;
 use Cortext\Sync\RunLedger;
+use Cortext\Taxonomy\TraitTaxonomy;
 use WP_REST_Request;
 
 final class Sources {
@@ -301,6 +302,29 @@ final class Sources {
 	 */
 	public static function is_synced_row( int $document_id ): bool {
 		return $document_id > 0 && '' !== (string) get_post_meta( $document_id, self::META_ROW_ID, true );
+	}
+
+	/**
+	 * Whether a document is a synced collection, or a row of one, whose
+	 * source is private.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public static function is_from_private_source( int $document_id ): bool {
+		$collection_ids = array( $document_id );
+		if ( self::is_synced_row( $document_id ) ) {
+			$terms = get_the_terms( $document_id, TraitTaxonomy::TAXONOMY );
+			foreach ( is_array( $terms ) ? $terms : array() as $term ) {
+				$collection_ids[] = TraitTaxonomy::trait_id_from_slug( $term->slug );
+			}
+		}
+		foreach ( $collection_ids as $collection_id ) {
+			$synced = self::of( (int) $collection_id );
+			if ( null !== $synced && $synced['source']->is_private( $synced['config'] ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

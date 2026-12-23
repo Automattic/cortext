@@ -98,6 +98,10 @@ final class FakeSource implements Source {
 		return array();
 	}
 
+	public function is_private( array $config ): bool {
+		return ! empty( $config['private'] );
+	}
+
 	public function row_key( string $url ): ?string {
 		return str_starts_with( $url, 'https://example.com/' ) ? $url : null;
 	}

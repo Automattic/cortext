@@ -112,6 +112,14 @@ final class DocumentWriteGuard {
 			return $prepared_post;
 		}
 
+		if ( 'publish' === $request->get_param( 'status' ) && 'publish' !== $post->post_status && Sources::is_from_private_source( (int) $post->ID ) ) {
+			return new WP_Error(
+				'cortext_source_private',
+				__( 'Couldn\'t publish: this comes from a private source, and not everyone who opens the page could see it there.', 'cortext' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		if ( Sources::writes_synced_content( $request ) ) {
 			$synced_error = self::synced_error( $post );
 			if ( $synced_error instanceof WP_Error ) {

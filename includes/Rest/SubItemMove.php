@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Relations;
+use Cortext\Sources\Sources;
 use Cortext\SubItems;
 use WP_Error;
 use WP_REST_Request;
@@ -74,6 +75,13 @@ final class SubItemMove {
 		// level. Moving it there keeps the link, which comes back with the
 		// parent.
 		$changes_parent = ( $parents[ $row_id ] ?? 0 ) !== $parent_id;
+		if ( $changes_parent && Sources::is_synced_field( $parent_field_id ) ) {
+			return new WP_Error(
+				'cortext_sub_items_synced',
+				__( 'Couldn\'t move it: which document it goes under comes from the source, so change it there.', 'cortext' ),
+				array( 'status' => 409 )
+			);
+		}
 		if ( $changes_parent ) {
 			$error = $this->parent_error( $collection_id, $row_id, $parent_id, $parent_field_id );
 			if ( $error instanceof WP_Error ) {
