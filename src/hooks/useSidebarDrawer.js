@@ -1,12 +1,12 @@
-import { useViewportMatch } from '@wordpress/compose';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 
 import useCloseWatcher from './useCloseWatcher';
+import usePhoneScreen from './usePhoneScreen';
 
 /**
- * On narrow screens the sidebar is a drawer over the document instead of a
- * column beside it. It starts closed and isn't remembered, so the saved
- * collapsed state stays the desktop's.
+ * On narrow screens, and on phones on their side, the sidebar is a drawer over
+ * the document instead of a column beside it. It starts closed and isn't
+ * remembered, so the saved collapsed state stays the desktop's.
  *
  * Opening moves focus to `focusRef`, inside the drawer. Closing gives it
  * back to what opened it, unless something else has taken it by then.
@@ -17,7 +17,7 @@ import useCloseWatcher from './useCloseWatcher';
  * @return {Object} `isDrawer`, `isOpen`, `open`, `close`, `toggle` and `focusRef`.
  */
 export default function useSidebarDrawer( contentRef ) {
-	const isDrawer = useViewportMatch( 'medium', '<' );
+	const isDrawer = usePhoneScreen();
 	const [ isRequested, setIsRequested ] = useState( false );
 	const isOpen = isDrawer && isRequested;
 	const focusRef = useRef( null );

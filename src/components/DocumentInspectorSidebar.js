@@ -67,6 +67,7 @@ import useHoldUntil from '../hooks/useHoldUntil';
 import useInspectorScope, {
 	getInspectorScope,
 } from '../hooks/useInspectorScope';
+import { isPhoneScreen } from '../hooks/usePhoneScreen';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import { RevisionHistoryList } from './RevisionHistoryList';
@@ -979,7 +980,7 @@ export default function DocumentInspectorSidebar( {
 			<InspectorComplementaryArea
 				identifier={ DOCUMENT_INSPECTOR }
 				title={ documentTabLabel }
-				isActiveByDefault
+				isActiveByDefault={ ! isPhoneScreen() }
 				tabs={ tabs }
 			>
 				{ isTemplate ? (

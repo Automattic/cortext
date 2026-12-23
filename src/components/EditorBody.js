@@ -75,6 +75,7 @@ import {
 import { definesTrait } from '../documents/capabilities';
 import useCollectionHues from '../hooks/useCollectionHues';
 import { followPaletteCss } from '../theming/paletteStyle';
+import usePhoneScreen from '../hooks/usePhoneScreen';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import NotionPaste from './NotionPaste';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
@@ -168,14 +169,14 @@ function BlockCanvasTheme() {
 		}
 	}, [ palette, scheme, style, shell ] );
 
-	// The window's width, which media queries in the canvas can't see.
-	const isNarrow = useViewportMatch( 'medium', '<' );
+	// The window's size, which media queries in the canvas can't see.
+	const isPhone = usePhoneScreen();
 	useLayoutEffect( () => {
 		anchorRef.current?.ownerDocument.documentElement.toggleAttribute(
-			'data-cortext-narrow',
-			isNarrow
+			'data-cortext-phone',
+			isPhone
 		);
-	}, [ isNarrow ] );
+	}, [ isPhone ] );
 
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
