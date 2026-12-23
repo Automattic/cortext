@@ -65,6 +65,10 @@
 				"to": "runtime/bootstrap.php"
 			},
 			{
+				"from": "runtime/update-statistics.php",
+				"to": "runtime/update-statistics.php"
+			},
+			{
 				"from": "runtime/mu-plugins/cortext-update-lock.php",
 				"to": "runtime/mu-plugins/cortext-update-lock.php"
 			}

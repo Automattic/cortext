@@ -608,6 +608,46 @@ function startPhpCli(
 		env: phpEnv,
 		detached: workerConfig.detached,
 	} );
+	handle.statisticsCommand = {
+		command: phpBin,
+		args: [
+			'-d',
+			'display_errors=stderr',
+			path.join( appDir, 'runtime/update-statistics.php' ),
+		],
+		options: {
+			cwd: wordpressDir,
+			env: { ...process.env, ...runtimeEnvironment },
+		},
+	};
+}
+
+// Updates the database's planner statistics in a PHP process of its own. It
+// joins the runtime's processes while it runs, so stopping the runtime waits
+// for it. If it fails or is cut short, the previous statistics stay.
+function updateStatistics( handle ) {
+	if (
+		! handle?.statisticsCommand ||
+		handle.stopping ||
+		handle.processes.some( ( { name } ) => name === 'statistics' )
+	) {
+		return;
+	}
+	const { command, args, options } = handle.statisticsCommand;
+	const child = addProcess( handle, 'statistics', command, args, options );
+	const entry = handle.processes.at( -1 );
+	entry.expectedExit = true;
+	const remove = () => {
+		handle.processes = handle.processes.filter( ( e ) => e !== entry );
+	};
+	child.once( 'exit', remove );
+	child.once( 'error', ( error ) => {
+		console.error(
+			'[cortext-desktop] could not update the statistics:',
+			error
+		);
+		remove();
+	} );
 }
 
 function startFrankenPhp(
@@ -1309,5 +1349,6 @@ module.exports = {
 	startRuntime,
 	stopGroupWithApp,
 	stopRuntime,
+	updateStatistics,
 	waitForProcessExit,
 };
