@@ -86,6 +86,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
@@ -2866,6 +2867,14 @@ final class Importer {
 		// the row brings it back.
 		$ordered = $this->linkable_rows( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
 
+		// A sub-item made in Cortext isn't in Notion's list, and leaving it
+		// out would take it out of its parent.
+		$sub_items = SubItems::settings( (int) get_post_meta( $field_id, 'related_collection_id', true ) );
+		if ( null !== $sub_items && Relations::meta_key( $field_id ) === $sub_items['children_field'] ) {
+			$made_here = array_filter( Relations::relation_values( $row_id, $field_id ), static fn( int $id ): bool => ! metadata_exists( 'post', $id, self::META_ROW_PAGE_ID ) );
+			$ordered   = array_merge( $ordered, array_values( array_diff( $made_here, Relations::trashed_row_ids( $made_here ) ) ) );
+		}
+
 		// Links that are already as Notion has them aren't written again.
 		// Stored links to rows in Trash don't count.
 		$wanted  = Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) );
@@ -2926,6 +2935,142 @@ final class Importer {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The relation property a database's views nest its sub-items by, or ''
+	 * when they don't: Notion keeps that on each table view.
+	 *
+	 * @param array[] $views Notion views.
+	 */
+	public static function sub_items_property( array $views ): string {
+		foreach ( $views as $view ) {
+			$config = (array) ( $view['configuration']['subtasks'] ?? array() );
+			if ( ! empty( $config['property_id'] ) && in_array( $config['display_mode'] ?? '', array( 'show', 'hidden' ), true ) ) {
+				return self::decode_property_id( (string) $config['property_id'] );
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Turns a collection's sub-items on with the relation Notion nests them
+	 * by, once its links are in. A collection that has sub-items already,
+	 * on or off, stays as it is.
+	 *
+	 * Notion can name either side of the relation, and doesn't say which one
+	 * holds the parent. It's the side limited to one page or, without a
+	 * limit, the only one where no row links to several, which Cortext then
+	 * limits to one.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $property_id   Decoded id of the Notion property.
+	 * @return string Why they stay as a relation, or '': `sub_items_unclear`
+	 *                when neither side can be told to be the parent, and
+	 *                `sub_items_off` when the links don't fit in Cortext, where
+	 *                a document has one parent and nests MAX_DEPTH levels.
+	 */
+	public function turn_on_sub_items( int $collection_id, string $property_id ): string {
+		$field      = $this->build_field_map( $collection_id )[ $property_id ] ?? array();
+		$field_id   = 'relation' === ( $field['type'] ?? '' ) ? (int) $field['id'] : 0;
+		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
+		// A relation that wasn't imported is in the report already.
+		if ( $reverse_id < 1 || null !== SubItems::settings( $collection_id ) ) {
+			return '';
+		}
+
+		$links   = $this->links_between_rows( $collection_id, $field_id, $reverse_id );
+		$several = array_filter( $links, static fn( array $rows ): bool => count( $rows ) > 0 && max( array_map( 'count', $rows ) ) > 1 );
+		$parents = array_filter( array_keys( $links ), static fn( int $id ): bool => ! Relations::relation_is_multiple( $id ) );
+		if ( 1 !== count( $parents ) ) {
+			if ( array() === $several ) {
+				return 'sub_items_unclear';
+			}
+			$parents = 1 === count( $several ) ? array_keys( array_diff_key( $links, $several ) ) : array();
+		}
+		$parent_id = (int) reset( $parents );
+		if ( $parent_id < 1 || isset( $several[ $parent_id ] ) || ! self::nests( array_map( 'key', $links[ $parent_id ] ) ) ) {
+			return 'sub_items_off';
+		}
+
+		update_post_meta( $parent_id, 'relation_multiple', '0' );
+		SubItems::turn_on( $collection_id, $parent_id );
+		return '';
+	}
+
+	/**
+	 * The links between a collection's rows on both sides of a relation, as
+	 * field => row => linked rows, the ids as keys.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @param int $field_id      One side of the relation.
+	 * @param int $reverse_id    The other side.
+	 * @return array<int,array<int,array<int,true>>>
+	 */
+	private function links_between_rows( int $collection_id, int $field_id, int $reverse_id ): array {
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => 'any',
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+
+		$links = array(
+			$field_id   => array(),
+			$reverse_id => array(),
+		);
+		foreach ( $ids as $id ) {
+			foreach ( Relations::relation_values( (int) $id, $field_id ) as $linked_id ) {
+				$links[ $field_id ][ (int) $id ][ $linked_id ]   = true;
+				$links[ $reverse_id ][ $linked_id ][ (int) $id ] = true;
+			}
+			foreach ( Relations::relation_values( (int) $id, $reverse_id ) as $linked_id ) {
+				$links[ $reverse_id ][ (int) $id ][ $linked_id ] = true;
+				$links[ $field_id ][ $linked_id ][ (int) $id ]   = true;
+			}
+		}
+		return $links;
+	}
+
+	/**
+	 * Whether parents make a hierarchy Cortext can show: no loops, which
+	 * would hide their rows, and no more than SubItems::MAX_DEPTH levels.
+	 *
+	 * @param array<int,int> $parents Parent of each row that has one.
+	 */
+	private static function nests( array $parents ): bool {
+		foreach ( $parents as $parent_id ) {
+			for ( $depth = 1; isset( $parents[ $parent_id ] ); $depth++ ) {
+				if ( $depth >= SubItems::MAX_DEPTH ) {
+					return false;
+				}
+				$parent_id = $parents[ $parent_id ];
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Takes the sub-items that stay out of a row about to move to Trash,
+	 * which would take them along: Notion still has them, or they were made
+	 * in Cortext.
+	 *
+	 * @param int   $row_id        Row Notion no longer has.
+	 * @param int   $collection_id Collection document ID.
+	 * @param int[] $going         Rows that move to Trash.
+	 */
+	private function keep_sub_items( int $row_id, int $collection_id, array $going ): void {
+		$field_id = SubItems::children_field_id( $collection_id );
+		$children = $field_id > 0 ? Relations::relation_values( $row_id, $field_id ) : array();
+		$gone     = array_values( array_intersect( $children, $going ) );
+		if ( $gone !== $children ) {
+			Relations::sync_relation_value( $row_id, $field_id, $gone );
+		}
 	}
 
 	/**
@@ -3013,6 +3158,7 @@ final class Importer {
 		);
 
 		$documents = new Documents();
+		$going     = array();
 		foreach ( $ids as $id ) {
 			$id = (int) $id;
 			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
@@ -3031,7 +3177,14 @@ final class Importer {
 				}
 				continue;
 			}
-			if ( wp_trash_post( $id ) ) {
+			$going[] = $id;
+		}
+		// All of them before any goes, since one takes every level under it.
+		foreach ( $going as $id ) {
+			$this->keep_sub_items( $id, $collection_id, $going );
+		}
+		foreach ( $going as $id ) {
+			if ( 'trash' === get_post_status( $id ) || wp_trash_post( $id ) ) {
 				++$retired['trashed'];
 			}
 		}

@@ -36,6 +36,7 @@ use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\RowsController;
 use Cortext\Runtime\UsageStats;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
@@ -5141,6 +5142,297 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 3, $done['processed'] );
 		$this->assertNull( self::stored_view( $done['document_id'] ) );
+	}
+
+	/**
+	 * Gives Tasks a parent and a sub-item relation, and links between its
+	 * first three rows.
+	 *
+	 * @param array<int,int[]> $parents   Parents of each row, by number.
+	 * @param int|null         $limit     Notion's limit on the parent side.
+	 * @param string           $display   How the view shows sub-items.
+	 * @param string           $named     Property the view names, encoded.
+	 */
+	private function nest_tasks( array $parents, ?int $limit, string $display = 'show', string $named = 'par' ): void {
+		$this->query_pages = 2;
+		$parent            = self::relation_property( 'par', self::DATA_SOURCE_ID, 's%3Ab' );
+		$children          = self::relation_property( 's%3Ab', self::DATA_SOURCE_ID, 'par' );
+
+		$parent['relation']['limit']                                   = $limit;
+		$parent['relation']['dual_property']['synced_property_name']   = 'Sub-item';
+		$children['relation']['dual_property']['synced_property_name'] = 'Parent item';
+
+		$this->schema = array(
+			'Parent item' => $parent,
+			'Sub-item'    => $children,
+		);
+		$this->views  = array(
+			self::table_view( 'v-all', 'All' ) + array(
+				'configuration' => array(
+					'type'     => 'table',
+					'subtasks' => array(
+						'property_id'  => $named,
+						'display_mode' => $display,
+					),
+				),
+			),
+		);
+		for ( $row = 1; $row <= 3; $row++ ) {
+			$this->values[ self::task( $row ) ] = array(
+				'Parent item' => array(
+					'id'       => 'par',
+					'type'     => 'relation',
+					'relation' => array_map( static fn( int $n ): array => array( 'id' => self::task( $n ) ), $parents[ $row ] ?? array() ),
+				),
+			);
+		}
+	}
+
+	/**
+	 * Views that nest sub-items, whichever side of the relation they name.
+	 *
+	 * @dataProvider nesting_views
+	 *
+	 * @param int|null $limit   Notion's limit on the parent side.
+	 * @param string   $display How the view shows sub-items.
+	 * @param string   $named   Property the view names.
+	 */
+	public function test_sub_items_nest_under_their_parent( ?int $limit, string $display, string $named ): void {
+		$this->nest_tasks(
+			array(
+				2 => array( 1 ),
+				3 => array( 1 ),
+			),
+			$limit,
+			$display,
+			$named
+		);
+
+		$job = $this->import_all();
+
+		$collection_id = (int) $job['document_id'];
+		$parent        = $this->field_for( $collection_id, 'par' );
+		$this->assertSame( $parent, SubItems::parent_field_id( $collection_id ) );
+		$this->assertSame( $this->field_for( $collection_id, 's:b' ), SubItems::children_field_id( $collection_id ) );
+		$this->assertSame( '0', get_post_meta( $parent, 'relation_multiple', true ), 'A document has one parent.' );
+		$this->assertSame( array( $this->row_id( self::task( 1 ) ) ), Relations::relation_values( $this->row_id( self::task( 2 ) ), $parent ) );
+		$this->assertSame( array(), $job['notes'] );
+	}
+
+	public function nesting_views(): array {
+		return array(
+			'parent limited to one'    => array( 1, 'show', 'par' ),
+			'the sub-item side'        => array( 1, 'hidden', 's%3Ab' ),
+			'no limit, one parent each' => array( null, 'show', 's%3Ab' ),
+		);
+	}
+
+	/**
+	 * Links Cortext can't nest stay as a relation, and the import says so.
+	 *
+	 * @dataProvider links_that_do_not_nest
+	 *
+	 * @param array<int,int[]> $parents Parents of each row, by number.
+	 * @param int|null         $limit   Notion's limit on the parent side.
+	 * @param string           $reason  Note it leaves.
+	 */
+	public function test_sub_items_cortext_cannot_nest_stay_as_a_relation( array $parents, ?int $limit, string $reason ): void {
+		$this->nest_tasks( $parents, $limit );
+
+		$job = $this->import_all();
+
+		$collection_id = (int) $job['document_id'];
+		$this->assertNull( SubItems::settings( $collection_id ) );
+		$this->assertCount( count( $parents[3] ?? array() ), Relations::relation_values( $this->row_id( self::task( 3 ) ), $this->field_for( $collection_id, 'par' ) ) );
+		$this->assertSame( array( $reason ), array_column( $job['notes'], 'reason' ) );
+	}
+
+	public function links_that_do_not_nest(): array {
+		return array(
+			'several parents and several sub-items' => array(
+				array(
+					2 => array( 1 ),
+					3 => array( 1, 2 ),
+				),
+				null,
+				'sub_items_off',
+			),
+			'a loop'                                => array(
+				array(
+					1 => array( 3 ),
+					2 => array( 1 ),
+					3 => array( 2 ),
+				),
+				1,
+				'sub_items_off',
+			),
+			'one sub-item and no limit' => array( array( 2 => array( 1 ) ), null, 'sub_items_unclear' ),
+		);
+	}
+
+	public function test_sub_items_stay_off_where_notion_or_cortext_has_them_off(): void {
+		$parents = array( 2 => array( 1 ) );
+		$this->nest_tasks( $parents, 1, 'disabled' );
+		$collection_id = (int) $this->import_all()['document_id'];
+		$this->assertNull( SubItems::settings( $collection_id ) );
+
+		$this->nest_tasks( $parents, 1 );
+		$this->import_all();
+		$this->assertGreaterThan( 0, SubItems::parent_field_id( $collection_id ), 'Importing again turns them on.' );
+
+		SubItems::turn_off( $collection_id );
+		$this->import_all();
+		$this->assertSame( 0, SubItems::parent_field_id( $collection_id ), 'Someone turned them off in Cortext.' );
+	}
+
+	public function test_a_sub_item_outlives_the_parent_notion_no_longer_has(): void {
+		$this->nest_tasks( array( 2 => array( 1 ) ), 1 );
+		$collection_id = (int) $this->import_all()['document_id'];
+		$parent_row    = $this->row_id( self::task( 1 ) );
+		$child_row     = $this->row_id( self::task( 2 ) );
+		// The other side of the link, which the test database doesn't write.
+		update_post_meta( $parent_row, 'field-' . SubItems::children_field_id( $collection_id ), $child_row );
+
+		$this->nest_tasks( array(), 1 );
+		$this->deleted = array( self::task( 1 ) );
+		$this->import_all();
+
+		$this->assertSame( 'trash', get_post_status( $parent_row ) );
+		$this->assertSame( 'private', get_post_status( $child_row ) );
+	}
+
+	/**
+	 * Sub-items of a parent Notion no longer has that the import has no
+	 * reason to move to Trash with it.
+	 *
+	 * @dataProvider sub_items_that_stay
+	 *
+	 * @param string $kind What the sub-item is.
+	 */
+	public function test_retiring_a_parent_leaves_the_rest_of_its_sub_items( string $kind ): void {
+		$this->nest_tasks(
+			array(
+				2 => array( 1 ),
+				3 => array( 2 ),
+			),
+			1
+		);
+		$collection_id = (int) $this->import_all()['document_id'];
+		$children      = 'field-' . SubItems::children_field_id( $collection_id );
+		$rows          = array_map( fn( int $row ): int => $this->row_id( self::task( $row ) ), array( 1, 2, 3 ) );
+		// The other side of the links, which the test database doesn't write.
+		update_post_meta( $rows[0], $children, $rows[1] );
+		update_post_meta( $rows[1], $children, $rows[2] );
+		$gone = array( self::task( 1 ) );
+		$kept = $rows[1];
+		if ( 'made in Cortext' === $kind ) {
+			delete_post_meta( $rows[1], Importer::META_ROW_PAGE_ID );
+		} elseif ( 'locked' === $kind ) {
+			update_post_meta( $rows[1], DocumentFreeze::FROZEN_AT_META, time() );
+		} else {
+			// Its parent goes too, and that one goes with the first.
+			$gone[] = self::task( 2 );
+			$kept   = $rows[2];
+		}
+
+		$this->nest_tasks( array(), 1 );
+		$this->deleted = $gone;
+		$this->import_all();
+
+		$this->assertSame( 'trash', get_post_status( $rows[0] ) );
+		$this->assertSame( 'private', get_post_status( $kept ) );
+	}
+
+	public function sub_items_that_stay(): array {
+		return array(
+			'made in Cortext' => array( 'made in Cortext' ),
+			'locked'          => array( 'locked' ),
+			'two levels down' => array( 'two levels down' ),
+		);
+	}
+
+	/**
+	 * A sub-item made in Cortext under an imported row, which Notion's list
+	 * of sub-items doesn't have.
+	 *
+	 * @dataProvider sub_items_made_in_cortext
+	 *
+	 * @param string $change What happened to it before importing again.
+	 */
+	public function test_a_sub_item_made_in_cortext_stays_under_its_parent( string $change ): void {
+		$this->nest_tasks( array( 2 => array( 1 ) ), 1, 'show', 's%3Ab' );
+		// The sub-items side comes first, so it's the one that writes.
+		$this->schema = array_reverse( $this->schema );
+		$this->values = array( self::task( 1 ) => array( 'Sub-item' => self::sub_items_value( array( 2 ) ) ) );
+		$collection_id = (int) $this->import_all()['document_id'];
+		$children      = SubItems::children_field_id( $collection_id );
+		$parent_row    = $this->row_id( self::task( 1 ) );
+		$mine          = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Mine',
+			)
+		);
+		( new Documents() )->set_memberships( $mine, array( $collection_id ) );
+		add_post_meta( $parent_row, "field-{$children}", $mine );
+
+		if ( 'in Trash' === $change ) {
+			wp_trash_post( $mine );
+		} elseif ( 'sub-items off' === $change ) {
+			SubItems::turn_off( $collection_id );
+		}
+
+		// Notion moves its own sub-item.
+		$this->values = array(
+			self::task( 1 ) => array( 'Sub-item' => self::sub_items_value( array( 3 ) ) ),
+		);
+		$this->import_all();
+
+		$this->assertSame( array( $this->row_id( self::task( 3 ) ), $mine ), Relations::relation_values( $parent_row, $children ) );
+	}
+
+	public function sub_items_made_in_cortext(): array {
+		return array(
+			'as it was'     => array( 'as it was' ),
+			'in Trash'      => array( 'in Trash' ),
+			'sub-items off' => array( 'sub-items off' ),
+		);
+	}
+
+	public function test_a_parent_and_its_sub_item_can_swap_places(): void {
+		$this->nest_tasks( array( 2 => array( 1 ) ), 1 );
+		$collection_id = (int) $this->import_all()['document_id'];
+
+		$this->nest_tasks( array( 1 => array( 2 ) ), 1 );
+		$job = $this->import_all();
+
+		$parent = SubItems::parent_field_id( $collection_id );
+		$this->assertSame( array( $this->row_id( self::task( 2 ) ) ), Relations::relation_values( $this->row_id( self::task( 1 ) ), $parent ) );
+		$this->assertSame( array(), Relations::relation_values( $this->row_id( self::task( 2 ) ), $parent ) );
+		$this->assertArrayNotHasKey( Report::SAVE_FAILED, $this->job_report( $job['job_id'] ) );
+	}
+
+	/**
+	 * What a Tasks row has as its sub-items in Notion.
+	 *
+	 * @param int[] $rows Row numbers.
+	 */
+	private static function sub_items_value( array $rows ): array {
+		return array(
+			'id'       => 's%3Ab',
+			'type'     => 'relation',
+			'relation' => array_map( static fn( int $n ): array => array( 'id' => self::task( $n ) ), $rows ),
+		);
+	}
+
+	/**
+	 * Page id of a Tasks row, counting across query pages.
+	 *
+	 * @param int $row Row number, from 1.
+	 */
+	private static function task( int $row ): string {
+		return self::row_page_id( intdiv( $row + 1, 2 ), 2 - $row % 2 );
 	}
 
 	/**

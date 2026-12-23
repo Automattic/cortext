@@ -339,6 +339,26 @@ export function notesSummary( notes, nameCollections = false ) {
 					'cortext'
 				);
 			}
+			if ( reason === 'sub_items_unclear' ) {
+				return sprintf(
+					/* translators: %s: collection name */
+					__(
+						'The sub-items of %s were imported as a relation: Cortext couldn’t tell which side is the parent.',
+						'cortext'
+					),
+					collection
+				);
+			}
+			if ( reason === 'sub_items_off' ) {
+				return sprintf(
+					/* translators: %s: collection name */
+					__(
+						'The sub-items of %s were imported as a relation: in Cortext, a document has one parent and nests up to 10 levels.',
+						'cortext'
+					),
+					collection
+				);
+			}
 			if ( reason === 'view_unreadable' ) {
 				return nameCollections && collection
 					? sprintf(

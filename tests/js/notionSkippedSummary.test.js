@@ -77,6 +77,22 @@ describe( 'notesSummary', () => {
 		] );
 	} );
 
+	it( 'says that sub-items stayed as a relation', () => {
+		expect(
+			notesSummary( [
+				{ property: '', collection: 'Tasks', reason: 'sub_items_off' },
+				{
+					property: '',
+					collection: 'Tasks',
+					reason: 'sub_items_unclear',
+				},
+			] )
+		).toEqual( [
+			'The sub-items of Tasks were imported as a relation: in Cortext, a document has one parent and nests up to 10 levels.',
+			'The sub-items of Tasks were imported as a relation: Cortext couldn’t tell which side is the parent.',
+		] );
+	} );
+
 	it( 'says which way of grouping a view lost', () => {
 		expect(
 			notesSummary(
