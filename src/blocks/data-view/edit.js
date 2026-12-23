@@ -389,13 +389,19 @@ function CollectionInspectorControls( {
 								) }
 								renderContent={ ( { onClose } ) => (
 									<div className="cortext-data-view-toolbar-popover__content">
-										<AddFieldPopover
+										{ /* CanvasOwnerInspector's slot renders outside
+										     the block, so the form gets its own fields. */ }
+										<CollectionFieldsProvider
 											collectionId={ collectionId }
-											onCreate={ ( created ) => {
-												onFieldCreated?.( created );
-												onClose();
-											} }
-										/>
+										>
+											<AddFieldPopover
+												collectionId={ collectionId }
+												onCreate={ ( created ) => {
+													onFieldCreated?.( created );
+													onClose();
+												} }
+											/>
+										</CollectionFieldsProvider>
 									</div>
 								) }
 							/>
