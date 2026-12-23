@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
+use Cortext\Formula\LiveValues;
 use Cortext\Formula\Materializer;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
@@ -2808,6 +2809,163 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		Materializer::recompute_collection( $fixture['source'] );
 		wp_using_ext_object_cache( false );
 		$this->assertNotFalse( wp_cache_get( $projects[1], 'post_meta' ) );
+	}
+
+	public function test_live_values_calculate_volatile_formulas_without_storing_them(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->live_values_fixture( 'live' );
+		$project = $fixture['project'];
+		$sum_key = "field-{$fixture['sum']}";
+		update_post_meta( $project, $sum_key, '1' );
+		update_post_meta( $project, "field-{$fixture['double']}", '2' );
+		update_post_meta( $fixture['invoices'][0], "field-{$fixture['amount']}", 70 );
+
+		$writes = 0;
+		$count  = static function () use ( &$writes ): void {
+			++$writes;
+		};
+		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
+			add_action( $hook, $count );
+		}
+		$live = new LiveValues();
+
+		$this->assertSame( 120.0, $live->value( get_post( $project ), $fixture['sum'] ) );
+		$this->assertSame( 240.0, $live->value( get_post( $project ), $fixture['double'] ), 'A formula reading another one reads its value as of now.' );
+		$this->assertSame( 120.0, $live->value( get_post( $fixture['invoices'][1] ), $fixture['label'] ), 'So does a formula reading one on a linked document.' );
+		$this->assertSame( 0, $writes );
+		$this->assertSame( '1', get_post_meta( $project, $sum_key, true ) );
+	}
+
+	public function test_live_values_read_linked_documents_only_where_the_reader_can_see_the_collection(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->live_values_fixture( 'live-access' );
+		$project = get_post( $fixture['project'] );
+		$sum     = $fixture['sum'];
+		wp_update_post(
+			array(
+				'ID'          => $fixture['source'],
+				'post_status' => 'publish',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $fixture['project'],
+				'post_status' => 'publish',
+			)
+		);
+		$draft = $this->create_member_row( $fixture['target'], 'Draft invoice', '2026-12-01 10:00:00' );
+		wp_update_post(
+			array(
+				'ID'          => $draft,
+				'post_status' => 'draft',
+			)
+		);
+		update_post_meta( $draft, "field-{$fixture['amount']}", 1000 );
+		$archived = $this->create_member_row( $fixture['target'], 'Archived invoice', '2026-12-01 10:00:00' );
+		wp_update_post(
+			array(
+				'ID'          => $archived,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+		update_post_meta( $archived, "field-{$fixture['amount']}", 3000 );
+		$trashed = $this->create_member_row( $fixture['target'], 'Trashed invoice', '2026-12-01 10:00:00' );
+		update_post_meta( $trashed, "field-{$fixture['amount']}", 5000 );
+		Relations::set_relation_values( $project->ID, $fixture['relation'], array_merge( $fixture['invoices'], array( $draft, $archived, $trashed ) ), true );
+		wp_trash_post( $trashed );
+
+		$this->assertSame( 4100.0, Materializer::formula_value( $project, $sum ), 'What editors store reads every linked document but the trashed one.' );
+
+		// The invoices collection is private: a visitor sees neither its
+		// documents in the relation column nor their sum in a rollup.
+		wp_set_current_user( 0 );
+		$this->assertSame( 0.0, ( new LiveValues() )->value( $project, $sum ) );
+		$this->assertSame( 0.0, ( new LiveValues() )->value( $project, $fixture['rollup_formula'] ) );
+
+		// Once it's published, they read what the relation column shows
+		// them: no trashed, draft or archived documents.
+		wp_update_post(
+			array(
+				'ID'          => $fixture['target'],
+				'post_status' => 'publish',
+			)
+		);
+		$this->assertSame( 100.0, ( new LiveValues() )->value( $project, $sum ) );
+	}
+
+	public function test_live_values_read_a_hidden_property_as_the_stored_value_does(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->live_values_fixture( 'live-hidden' );
+		update_post_meta(
+			$fixture['target'],
+			'cortext_detail_layout',
+			wp_json_encode(
+				array(
+					'fields' => array(
+						array(
+							'field'   => "field-{$fixture['amount']}",
+							'visible' => false,
+						),
+					),
+				)
+			)
+		);
+		$project = get_post( $fixture['project'] );
+
+		$this->assertSame(
+			Materializer::formula_value( $project, $fixture['sum'] ),
+			( new LiveValues() )->value( $project, $fixture['sum'] )
+		);
+	}
+
+	/**
+	 * Projects linking to two invoices of 50 each, with volatile formulas:
+	 * the invoices' sum, twice that, the Total rollup plus nothing, and, on
+	 * the invoices, what their project invoiced.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function live_values_fixture( string $suffix ): array {
+		$fixture  = $this->rollup_fixture( $suffix );
+		$project  = $this->create_member_row( $fixture['source'], 'Launch', '2026-12-01 10:00:00' );
+		$invoices = array(
+			$this->create_member_row( $fixture['target'], 'Invoice A', '2026-12-01 10:00:00' ),
+			$this->create_member_row( $fixture['target'], 'Invoice B', '2026-12-01 10:00:00' ),
+		);
+		foreach ( $invoices as $invoice ) {
+			update_post_meta( $invoice, "field-{$fixture['amount']}", 50 );
+		}
+		Relations::set_relation_values( $project, $fixture['relation'], $invoices, true );
+		$reverse = (int) get_post_meta( $fixture['relation'], 'relation_reverse_field_id', true );
+		foreach ( $invoices as $invoice ) {
+			Relations::set_relation_values( $invoice, $reverse, array( $project ), true );
+		}
+		$formula = function ( int $collection, string $title, string $expression ): int {
+			$response = $this->create_field(
+				$collection,
+				array(
+					'title'      => $title,
+					'type'       => 'formula',
+					'expression' => $expression,
+				)
+			);
+			$this->assertSame( 201, $response->get_status(), $title );
+			return (int) $response->get_data()['id'];
+		};
+
+		$sum = $formula( $fixture['source'], 'Invoiced', 'prop("Invoices").map(current.prop("Amount")).sum()' );
+		return $fixture + array(
+			'project'        => $project,
+			'invoices'       => $invoices,
+			'sum'            => $sum,
+			'double'         => $formula( $fixture['source'], 'Double', 'prop("Invoiced") * 2' ),
+			'rollup_formula' => $formula( $fixture['source'], 'Rolled up', 'prop("Total") + 0' ),
+			'label'          => $formula(
+				$fixture['target'],
+				'Project invoiced',
+				'prop("' . get_post_field( 'post_title', $reverse ) . '").map(current.prop("Invoiced")).sum()'
+			),
+		);
 	}
 
 	public function test_formula_reads_the_documents_a_relation_links_to(): void {
