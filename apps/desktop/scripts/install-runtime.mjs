@@ -17,8 +17,10 @@ const DESKTOP_DIR = resolve( __dirname, '..' );
 const BIN_DIR = resolve( DESKTOP_DIR, 'runtime/bin' );
 const CACHE_DIR = resolve( DESKTOP_DIR, '.runtime-cache' );
 
-export const PHP_VERSION = process.env.CORTEXT_STATIC_PHP_VERSION || '8.5';
-export const SPC_VERSION = process.env.CORTEXT_SPC_VERSION || '2.8.5';
+// Pin the full version. With only "8.5", the build takes whatever is latest that
+// day, and a cached binary then hides later security releases.
+export const PHP_VERSION = '8.5.14';
+export const SPC_VERSION = '2.8.5';
 const FRANKENPHP_VERSION = process.env.CORTEXT_FRANKENPHP_VERSION || 'v1.12.2';
 const CADDY_VERSION = process.env.CORTEXT_CADDY_VERSION || '2.11.3';
 
@@ -345,14 +347,6 @@ export function requiredPhpModules( extensions = phpExtensions() ) {
 	);
 }
 
-function phpMajorMinor( version ) {
-	const match = String( version ).match( /^(\d+)\.(\d+)/ );
-	if ( ! match ) {
-		throw new Error( `Invalid PHP version: ${ version }` );
-	}
-	return `${ match[ 1 ] }.${ match[ 2 ] }`;
-}
-
 export function verifyPhp(
 	phpBin,
 	{
@@ -363,14 +357,10 @@ export function verifyPhp(
 		log = console.log,
 	} = {}
 ) {
-	const expectedVersion = phpMajorMinor( phpVersion );
-	const actualVersion = getOutput( phpBin, [
-		'-r',
-		"echo PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;",
-	] );
-	if ( actualVersion !== expectedVersion ) {
+	const actualVersion = getOutput( phpBin, [ '-r', 'echo PHP_VERSION;' ] );
+	if ( actualVersion !== phpVersion ) {
 		throw new Error(
-			`Bundled PHP is ${ actualVersion }, but this build needs PHP ${ expectedVersion }.`
+			`Bundled PHP is ${ actualVersion }, but this build needs PHP ${ phpVersion }. Run runtime:php with --force to rebuild it.`
 		);
 	}
 
@@ -453,7 +443,10 @@ export async function installPhp(
 
 	const spcUrl = `https://github.com/crazywhalecc/static-php-cli/releases/download/${ spcVersion }/${ descriptor.spcAsset }`;
 	const spcDownload = resolve( cacheDir, descriptor.spcAsset );
-	const spcDir = resolve( cacheDir, `spc-build-${ spcVersion }` );
+	const spcDir = resolve(
+		cacheDir,
+		`spc-build-${ spcVersion }-php-${ phpVersion }`
+	);
 	const spcBin = resolve( spcDir, descriptor.spcExecutable );
 	const builtPhp = resolve( spcDir, descriptor.builtPhp );
 
