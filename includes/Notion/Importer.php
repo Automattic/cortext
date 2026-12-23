@@ -301,7 +301,7 @@ final class Importer {
 			if ( ! is_array( $prop ) ) {
 				continue;
 			}
-			$field_id = $this->create_field( (string) $name, $prop );
+			$field_id = $this->create_field( (int) $collection_id, (string) $name, $prop );
 			if ( $field_id instanceof WP_Error ) {
 				$this->discard_partial_collection( (int) $collection_id, $field_ids );
 				return $field_id;
@@ -463,7 +463,7 @@ final class Importer {
 				$this->refresh_options( $field_map[ $prop_id ]['id'], $prop );
 				continue;
 			}
-			$field_id = $this->create_field( (string) $name, $prop );
+			$field_id = $this->create_field( $collection_id, (string) $name, $prop );
 			if ( $field_id instanceof WP_Error ) {
 				$this->discard_fields( $added );
 				return $field_id;
@@ -815,7 +815,7 @@ final class Importer {
 				function ( array $giving_up ) use ( $collection_id, $samples, $data_source_id, &$notes ) {
 					$static_ids = array();
 					foreach ( $giving_up as $name => $formula ) {
-						$field_id = $this->create_field( (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+						$field_id = $this->create_field( $collection_id, (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
 						if ( $field_id instanceof WP_Error ) {
 							return $field_id;
 						}
@@ -1024,7 +1024,7 @@ final class Importer {
 				if ( null === $note ) {
 					continue;
 				}
-				$field_id = $this->create_field( (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
+				$field_id = $this->create_field( (int) $source['collection_id'], (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
 				if ( $field_id instanceof WP_Error ) {
 					return $field_id;
 				}
@@ -3253,13 +3253,14 @@ final class Importer {
 	 * actual save failure. The caller attaches the returned id to the
 	 * collection schema.
 	 *
-	 * @param string      $name         Property display name.
-	 * @param array       $prop         Notion property schema.
-	 * @param string|null $cortext_type Cortext type, when it doesn't follow
-	 *                                  from the Notion type.
+	 * @param int         $collection_id Collection the field belongs to.
+	 * @param string      $name          Property display name.
+	 * @param array       $prop          Notion property schema.
+	 * @param string|null $cortext_type  Cortext type, when it doesn't follow
+	 *                                   from the Notion type.
 	 * @return int|WP_Error Field id, 0 on skip, WP_Error on hard failure.
 	 */
-	private function create_field( string $name, array $prop, ?string $cortext_type = null ) {
+	private function create_field( int $collection_id, string $name, array $prop, ?string $cortext_type = null ) {
 		$notion_type = (string) ( $prop['type'] ?? '' );
 		if ( '' === $notion_type || 'title' === $notion_type ) {
 			return 0;
@@ -3271,10 +3272,11 @@ final class Importer {
 		}
 
 		$payload = array(
-			'title'  => self::property_title( $name ),
-			'status' => 'private',
-			'type'   => $cortext_type,
-			'meta'   => array(
+			'title'         => self::property_title( $name ),
+			'status'        => 'private',
+			'type'          => $cortext_type,
+			'collection_id' => $collection_id,
+			'meta'          => array(
 				self::META_FIELD_PROPERTY_ID => $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ),
 				self::META_FIELD_NOTION_TYPE => $notion_type,
 			),

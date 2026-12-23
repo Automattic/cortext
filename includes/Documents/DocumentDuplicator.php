@@ -252,6 +252,7 @@ final class DocumentDuplicator {
 					'post_type'   => Field::POST_TYPE,
 					'post_status' => 'private',
 					'post_title'  => wp_slash( $clone_title ),
+					'post_parent' => $target_id,
 					'meta_input'  => $meta,
 				),
 				true
@@ -482,7 +483,8 @@ final class DocumentDuplicator {
 			}
 
 			if ( 'relation' === $field_type ) {
-				if ( ! Relations::reverse_accepts_many( $field_id ) ) {
+				// A copy can't add links into a collection the user can't read.
+				if ( ! Relations::reverse_accepts_many( $field_id ) || Relations::targets_hidden_collection( $field_id ) ) {
 					continue;
 				}
 				// Targets in Trash can't be linked to, so the copy leaves them out.

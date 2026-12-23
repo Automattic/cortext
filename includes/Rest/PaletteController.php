@@ -18,6 +18,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\PostType\Document;
 use Cortext\Theming\Color;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\Themes;
@@ -37,7 +38,7 @@ final class PaletteController {
 			array(
 				'methods'             => 'GET',
 				'callback'            => array( $this, 'css' ),
-				'permission_callback' => static fn () => current_user_can( 'edit_posts' ),
+				'permission_callback' => static fn () => current_user_can( Document::CAPABILITY ),
 				'args'                => array(
 					'ids' => array(
 						'type'     => 'array',
@@ -58,7 +59,7 @@ final class PaletteController {
 			array(
 				'methods'             => 'POST',
 				'callback'            => array( $this, 'preview' ),
-				'permission_callback' => static fn () => current_user_can( 'edit_posts' ),
+				'permission_callback' => static fn () => current_user_can( Document::CAPABILITY ),
 				'args'                => array(
 					'palette' => Preferences::palette_schema() + array( 'required' => true ),
 				),

@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\PostType\Document;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\Templates;
 use WP_Error;
@@ -110,7 +111,7 @@ final class TemplatesController {
 	}
 
 	public function can_create(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	public function can_edit_template( WP_REST_Request $request ): bool|WP_Error {
