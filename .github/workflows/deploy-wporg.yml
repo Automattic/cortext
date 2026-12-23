@@ -3,6 +3,18 @@ name: Deploy to WordPress.org SVN
 on:
     release:
         types: [released]
+    workflow_call:
+        inputs:
+            version:
+                required: true
+                type: string
+            commit:
+                required: true
+                type: boolean
+            readme_only:
+                required: false
+                default: false
+                type: boolean
     workflow_dispatch:
         inputs:
             version:
@@ -20,6 +32,7 @@ on:
                 type: boolean
 
 permissions:
+    attestations: read
     contents: read
 
 concurrency:

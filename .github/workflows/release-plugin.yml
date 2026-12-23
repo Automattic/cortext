@@ -18,6 +18,11 @@ on:
                 required: false
                 default: ''
                 type: string
+        outputs:
+            draft_hash:
+                value: ${{ jobs.plugin.outputs.draft_hash }}
+            release_id:
+                value: ${{ jobs.plugin.outputs.release_id }}
     workflow_dispatch:
         inputs:
             milestone:
@@ -39,7 +44,9 @@ on:
                 default: ''
 
 permissions:
+    attestations: write
     contents: write
+    id-token: write
     issues: read
     pull-requests: read
 
@@ -50,6 +57,9 @@ concurrency:
 jobs:
     plugin:
         runs-on: ubuntu-latest
+        outputs:
+            draft_hash: ${{ steps.draft.outputs.hash }}
+            release_id: ${{ steps.release.outputs.id }}
         steps:
             - uses: actions/checkout@v7.0.1
               with:
@@ -248,7 +258,15 @@ jobs:
                     echo "No GitHub Release or tag was created."
                   } >> "$GITHUB_STEP_SUMMARY"
 
+            # The WordPress.org deploy only accepts a ZIP with this attestation.
+            - name: Attest plugin ZIP
+              if: ${{ ! inputs.dry_run }}
+              uses: actions/attest@v4.2.2
+              with:
+                  subject-path: dist/cortext.zip
+
             - name: Create or update draft GitHub Release
+              id: release
               if: ${{ ! inputs.dry_run }}
               uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
               with:
@@ -262,3 +280,19 @@ jobs:
                   draft: true
                   prerelease: ${{ inputs.prerelease }}
                   files: dist/cortext.zip
+
+            # "Prepare release" publishes this draft only if it doesn't change.
+            - name: Show release notes
+              id: draft
+              if: ${{ ! inputs.dry_run }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RELEASE_ID: ${{ steps.release.outputs.id }}
+              run: |
+                  hash="$(./scripts/hash-release-draft.sh "$RELEASE_ID")"
+                  echo "hash=$hash" >> "$GITHUB_OUTPUT"
+                  {
+                    echo "## Release notes to approve"
+                    echo ""
+                    cat release-notes.md
+                  } >> "$GITHUB_STEP_SUMMARY"

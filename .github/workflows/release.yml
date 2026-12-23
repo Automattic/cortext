@@ -24,10 +24,12 @@ permissions:
 
 concurrency:
     group: cortext-release-${{ inputs.milestone }}
-    cancel-in-progress: true
+    # A second run must not cancel one that is waiting to publish.
+    cancel-in-progress: false
 
 # GitHub Actions prepares the plugin ZIP and draft Release, then pushes the tag.
-# Buildkite owns the signed desktop app and attaches it from the tag build.
+# Buildkite owns the signed desktop app and attaches it from the tag build. Once
+# that has had time to finish, GitHub Actions publishes the Release.
 jobs:
     bump-version:
         name: Bump release version
@@ -173,6 +175,12 @@ jobs:
 
     plugin:
         needs: bump-version
+        permissions:
+            attestations: write
+            contents: write
+            id-token: write
+            issues: read
+            pull-requests: read
         uses: ./.github/workflows/release-plugin.yml
         with:
             milestone: ${{ needs.bump-version.outputs.milestone }}
@@ -196,6 +204,17 @@ jobs:
                   ref: ${{ needs.bump-version.outputs.ref }}
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
+            - name: Check that the draft is the one approved
+              env:
+                  DRAFT_HASH: ${{ needs.plugin.outputs.draft_hash }}
+                  GH_TOKEN: ${{ github.token }}
+                  RELEASE_ID: ${{ needs.plugin.outputs.release_id }}
+              run: |
+                  if [ "$(./scripts/hash-release-draft.sh "$RELEASE_ID")" != "$DRAFT_HASH" ]; then
+                    echo "::error::Somebody changed the draft after it was prepared, so nothing was tagged."
+                    exit 1
+                  fi
+
             - name: Push release tag
               env:
                   REF: ${{ needs.bump-version.outputs.ref }}
@@ -205,7 +224,7 @@ jobs:
                   if [ "$tagged" = "$REF" ]; then
                     echo "Tag $VERSION already points at $REF."
                   elif [ -n "$tagged" ]; then
-                    echo "::error::Tag $VERSION points at $tagged, not the release commit $REF. Delete the tag or the draft before preparing again."
+                    echo "::error::Tag $VERSION points at $tagged, not the release commit $REF. Delete the draft and the tag before preparing again."
                     exit 1
                   else
                     git tag "$VERSION" "$REF"
@@ -216,8 +235,55 @@ jobs:
                     echo "## Desktop app"
                     echo ""
                     echo "Tagged \`$VERSION\` at \`$REF\`. Buildkite is building the desktop app from it."
-                    echo "Wait until the draft has the DMG, the mac zip, its blockmap and \`latest-mac.yml\` before publishing."
+                    echo "The \"Publish release\" job publishes the draft after its wait timer. To stop it, cancel this run."
                   } >> "$GITHUB_STEP_SUMMARY"
+
+    # The environment's wait timer gives Buildkite time to attach the desktop app,
+    # without keeping a runner busy.
+    publish:
+        name: Publish release
+        needs: [bump-version, plugin, tag-release]
+        permissions:
+            attestations: read
+            contents: write
+            statuses: read
+        runs-on: ubuntu-latest
+        environment: Publish release
+        steps:
+            - uses: actions/checkout@v7.0.1
+
+            - name: Check and publish release
+              env:
+                  DRAFT_HASH: ${{ needs.plugin.outputs.draft_hash }}
+                  GH_TOKEN: ${{ github.token }}
+                  RELEASE_ID: ${{ needs.plugin.outputs.release_id }}
+                  VERSION: ${{ needs.bump-version.outputs.version }}
+              run: ./scripts/publish-release.sh "$VERSION" "$RELEASE_ID" "$DRAFT_HASH"
+
+            - name: Explain how to retry
+              if: ${{ failure() }}
+              run: |
+                  {
+                    echo "## Not published"
+                    echo ""
+                    echo "The draft is still there and installed apps don't see it. The error above says what's missing."
+                    echo ""
+                    echo "Rerun the desktop build in Buildkite if it failed, then choose \"Re-run failed jobs\" here."
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+    # A Release published with the workflow token doesn't start other workflows.
+    deploy-wporg:
+        name: WordPress.org
+        needs: [bump-version, publish]
+        if: ${{ ! inputs.prerelease }}
+        permissions:
+            attestations: read
+            contents: read
+        uses: ./.github/workflows/deploy-wporg.yml
+        with:
+            version: ${{ needs.bump-version.outputs.version }}
+            commit: true
+        secrets: inherit
 
     finalize-milestone:
         name: Finalize release milestone
