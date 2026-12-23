@@ -137,6 +137,7 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 				),
 				'collections' => array(),
 				'rows'        => 0,
+				'main_page'   => self::HANDBOOK,
 			),
 			$upload['summary']
 		);
@@ -330,14 +331,70 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertCount( 4, $upload['summary']['pages'] );
 	}
 
-	public function test_entries_that_would_land_outside_the_export_are_left_out(): void {
-		$files                       = $this->handbook();
-		$files['../../outside.html'] = '<p>Nope</p>';
-		$upload                      = $this->upload( $this->archive( $files ) );
+	/**
+	 * Paths a ZIP file can name to get out of the folder it's unpacked in.
+	 *
+	 * @dataProvider outside_paths
+	 *
+	 * @param string $path Path in the archive.
+	 */
+	public function test_entries_that_would_land_outside_the_export_are_left_out( string $path ): void {
+		$files = $this->handbook();
+
+		$files[ sprintf( $path, self::hex( self::ELSEWHERE ) ) ] = self::page( self::ELSEWHERE, 'Outside', '', '<p>Nope</p>' );
+		$upload = $this->upload( $this->archive( $files ) );
 
 		$this->assertSame( 'ready', $upload['status'] );
-		$this->assertFileDoesNotExist( $this->uploads_dir . '/outside.html' );
-		$this->assertFileDoesNotExist( $this->uploads_dir . '/cortext-imports/outside.html' );
+		$this->assertNotContains( self::ELSEWHERE, array_column( $upload['summary']['pages'], 'id' ) );
+		$this->assertFalse( strpos( implode( ' ', array_map( 'strval', iterator_to_array( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $this->uploads_dir, \FilesystemIterator::SKIP_DOTS ) ), false ) ) ), 'outside' ) );
+	}
+
+	public static function outside_paths(): array {
+		return array(
+			'up'                  => array( '../../outside %s.html' ),
+			'up from a folder'    => array( 'Handbook/../../../outside %s.html' ),
+			'up with backslashes' => array( '..\\..\\outside %s.html' ),
+			'absolute'            => array( '/tmp/outside %s.html' ),
+			'a Windows drive'     => array( 'C:\\outside %s.html' ),
+		);
+	}
+
+	public function test_a_link_in_the_archive_is_never_followed(): void {
+		$path = $this->archive( $this->handbook( false ) );
+		$zip  = new ZipArchive();
+		$zip->open( $path );
+		$zip->addFromString( 'Handbook/Onboarding/chart.png', ABSPATH . 'wp-load.php' );
+		$zip->setExternalAttributesName( 'Handbook/Onboarding/chart.png', ZipArchive::OPSYS_UNIX, 0120777 << 16 );
+		$zip->close();
+
+		$job = $this->import( $this->upload( $path ) );
+
+		$this->assertSame( array( 'image' => 1 ), $job['skipped']->{ Report::FILE_NOT_COPIED }['kinds'] ?? array(), 'What it points to isn\'t copied.' );
+		foreach ( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $this->uploads_dir, \FilesystemIterator::SKIP_DOTS ) ) as $file ) {
+			$this->assertFalse( $file->isLink() );
+		}
+	}
+
+	public function test_uploading_an_export_takes_being_able_to_upload_files(): void {
+		$user = get_userdata( $this->create_admin() );
+		$user->add_cap( 'upload_files', false );
+		wp_set_current_user( $user->ID );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/exports' );
+		$request->set_param( 'size', 10 );
+
+		$this->assertSame( 403, rest_do_request( $request )->get_status() );
+	}
+
+	public function test_the_summary_names_the_one_page_everything_is_in(): void {
+		$handbook   = $this->handbook();
+		$workspace  = $this->workspace();
+		$collection = array_filter( $workspace, static fn( string $path ): bool => str_starts_with( $path, 'Workspace/Projects' ), ARRAY_FILTER_USE_KEY );
+
+		$this->assertSame( self::HANDBOOK, $this->upload( $this->archive( $handbook ) )['summary']['main_page'] );
+		$this->assertSame( self::WORKSPACE, $this->upload( $this->archive( $workspace ) )['summary']['main_page'], 'Collections in the page don\'t count.' );
+		$this->assertSame( '', $this->upload( $this->archive( $handbook + $workspace ) )['summary']['main_page'] );
+		$this->assertSame( '', $this->upload( $this->archive( $collection ) )['summary']['main_page'], 'A collection isn\'t a page.' );
 	}
 
 	public function test_a_markdown_export_asks_for_html(): void {

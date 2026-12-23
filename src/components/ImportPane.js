@@ -3,6 +3,7 @@ import { useDispatch } from '@wordpress/data';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	Button,
+	DropZone,
 	Icon,
 	Notice,
 	Spinner,
@@ -21,7 +22,8 @@ import './ImportPane.scss';
 import Badge from './Badge';
 import ImportHistory from './ImportHistory';
 import NotionPicker from './NotionPicker';
-import NotionExportUpload from './NotionExportUpload';
+import NotionExportUpload, { ChooseExportFile } from './NotionExportUpload';
+import useExportUpload from './useExportUpload';
 import useImportActivity from './useImportActivity';
 import { notesSummary } from './notionSkippedSummary';
 import { NotionConnectForm, NotionConnection } from './NotionConnect';
@@ -273,95 +275,137 @@ export default function ImportPane() {
 		view = picked ?? ( isConnected ? 'notion' : 'start' );
 	}
 
+	const {
+		state: exportState,
+		upload: uploadExport,
+		reset,
+	} = useExportUpload( importExportPage );
+	const isUploading = [ 'uploading', 'unpacking' ].includes(
+		exportState.phase
+	);
+	const handleExportFile = ( files ) => {
+		if ( files?.length ) {
+			setPicked( 'notion-export' );
+			uploadExport( files[ 0 ] );
+		}
+	};
+
+	const handleBack = () => {
+		setPicked( 'start' );
+		// What's done with a file goes; an upload, or an export waiting for
+		// someone to pick from it, stays.
+		if ( [ 'importing', 'error' ].includes( exportState.phase ) ) {
+			reset();
+		}
+	};
+
 	const history = (
 		<ImportHistory key="history" refreshKey={ historyKey } jobs={ jobs } />
 	);
 
 	return (
-		<div className="cortext-import-pane">
-			{ view === 'start' || view === 'loading' ? (
-				<VStack spacing={ 2 }>
-					<Heading level={ 2 }>{ __( 'Import', 'cortext' ) }</Heading>
-					<Text
-						className="cortext-import-pane__description"
-						variant="muted"
-					>
-						{ __( 'Bring your stuff into Cortext.', 'cortext' ) }
-					</Text>
-				</VStack>
-			) : (
-				<HStack className="cortext-import-pane__bar">
-					<Button
-						className="cortext-import-pane__back"
-						variant="tertiary"
-						size="compact"
-						icon={ chevronLeft }
-						onClick={ () => setPicked( 'start' ) }
-					>
-						{ __( 'Import', 'cortext' ) }
-					</Button>
-					{ view === 'notion' && ! showForm && (
-						<NotionConnection
-							workspaceName={ connection.workspace_name }
-							onChangeToken={ handleChangeToken }
-							onDisconnect={ handleDisconnect }
-						/>
-					) }
-				</HStack>
-			) }
-			{ connectionError && (
-				<Notice status="error" isDismissible={ false }>
-					{ connectionError }
-				</Notice>
-			) }
-			{ view === 'loading' && (
-				<HStack justify="flex-start" expanded={ false }>
-					<Spinner />
-				</HStack>
-			) }
-			{ /* On the start screen it follows the ways to import; in a flow it
+		<div className="cortext-import-pane-area">
+			<div className="cortext-import-pane">
+				{ view === 'start' || view === 'loading' ? (
+					<VStack spacing={ 2 }>
+						<Heading level={ 2 }>
+							{ __( 'Import', 'cortext' ) }
+						</Heading>
+						<Text
+							className="cortext-import-pane__description"
+							variant="muted"
+						>
+							{ __(
+								'Import what you have in Notion into Cortext.',
+								'cortext'
+							) }
+						</Text>
+					</VStack>
+				) : (
+					<HStack className="cortext-import-pane__bar">
+						<Button
+							className="cortext-import-pane__back"
+							variant="tertiary"
+							size="compact"
+							icon={ chevronLeft }
+							onClick={ handleBack }
+						>
+							{ __( 'Import', 'cortext' ) }
+						</Button>
+						{ view === 'notion' && ! showForm && (
+							<NotionConnection
+								workspaceName={ connection.workspace_name }
+								onChangeToken={ handleChangeToken }
+								onDisconnect={ handleDisconnect }
+							/>
+						) }
+					</HStack>
+				) }
+				{ connectionError && (
+					<Notice status="error" isDismissible={ false }>
+						{ connectionError }
+					</Notice>
+				) }
+				{ view === 'loading' && (
+					<HStack justify="flex-start" expanded={ false }>
+						<Spinner />
+					</HStack>
+				) }
+				{ /* On the start screen it follows the ways to import; in a flow it
 			   comes first, since what's running matters more than what to pick
 			   next. Keyed in one list, so it keeps its state across screens. */ }
-			{ view === 'start'
-				? [
-						<ImportSources
-							key="sources"
-							isConnected={ isConnected }
-							onPick={ ( source ) => setPicked( source ) }
-						/>,
-						history,
-				  ]
-				: [ history ] }
-			{ view === 'notion' && showForm && (
-				<NotionConnectForm
-					onSave={ handleSaveToken }
-					onCancel={
-						isConnected ? handleCancelChangeToken : undefined
-					}
-				/>
-			) }
-			{ view === 'notion-export' && (
-				<NotionExportUpload
-					importJobs={ importJobs }
-					onImportPages={ importExportPage }
-					onImportCollections={ importExportCollections }
-				/>
-			) }
-			{ view === 'notion' && ! showForm && (
-				<ImportBody
-					collectionsList={ collectionsList }
-					pagesList={ pagesList }
-					onImportPage={ importPage }
-					onImportCollections={ importCollections }
-					importJobs={ importJobs }
-				/>
-			) }
-			<Text className="cortext-import-pane__note" variant="muted">
-				{ __(
-					'Import is still in beta, so some things may not import cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
-					'cortext'
+				{ view === 'start'
+					? [
+							<ImportSources
+								key="sources"
+								isConnected={ isConnected }
+								onPick={ ( source ) => setPicked( source ) }
+								onExportFile={ handleExportFile }
+								exportPhase={ exportState.phase }
+							/>,
+							history,
+					  ]
+					: [ history ] }
+				{ view === 'notion' && showForm && (
+					<NotionConnectForm
+						onSave={ handleSaveToken }
+						onCancel={
+							isConnected ? handleCancelChangeToken : undefined
+						}
+					/>
 				) }
-			</Text>
+				{ view === 'notion-export' && (
+					<NotionExportUpload
+						state={ exportState }
+						onFile={ handleExportFile }
+						onReset={ reset }
+						importJobs={ importJobs }
+						onImportPages={ importExportPage }
+						onImportCollections={ importExportCollections }
+					/>
+				) }
+				{ view === 'notion' && ! showForm && (
+					<ImportBody
+						collectionsList={ collectionsList }
+						pagesList={ pagesList }
+						onImportPage={ importPage }
+						onImportCollections={ importCollections }
+						importJobs={ importJobs }
+					/>
+				) }
+				<Text className="cortext-import-pane__note" variant="muted">
+					{ __(
+						'Import is still in beta, so some things may not import cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
+						'cortext'
+					) }
+				</Text>
+			</div>
+			{ ! isUploading && (
+				<DropZone
+					label={ __( 'Drop the ZIP file to import it', 'cortext' ) }
+					onFilesDrop={ handleExportFile }
+				/>
+			) }
 		</div>
 	);
 }
@@ -423,15 +467,29 @@ const SOURCES = [
 		title: () => __( 'Upload a Notion export', 'cortext' ),
 		description: () =>
 			__(
-				'Export from Notion as HTML and drop the file here. No integration needed, and everything in it comes along.',
+				'In Notion, open ••• → Export, pick HTML and turn on Include subpages. Then drop the ZIP file anywhere on this screen.',
 				'cortext'
 			),
 		meta: () => __( 'Any size, a page or the whole workspace', 'cortext' ),
-		action: () => __( 'Upload', 'cortext' ),
+		// Choosing a file is one click away unless one is being uploaded or
+		// waits for someone to pick from it.
+		canUpload: ( phase ) =>
+			! [ 'uploading', 'unpacking', 'ready' ].includes( phase ),
+		action: ( { exportPhase } ) => {
+			switch ( exportPhase ) {
+				case 'uploading':
+				case 'unpacking':
+					return __( 'See the upload', 'cortext' );
+				case 'ready':
+					return __( 'Pick what to import', 'cortext' );
+				default:
+					return __( 'Show me the steps', 'cortext' );
+			}
+		},
 	},
 ];
 
-function ImportSources( { isConnected, onPick } ) {
+function ImportSources( { isConnected, onPick, onExportFile, exportPhase } ) {
 	return (
 		<section className="cortext-import-pane__section">
 			<HStack justify="flex-start" expanded={ false } spacing={ 2 }>
@@ -455,14 +513,24 @@ function ImportSources( { isConnected, onPick } ) {
 						<Text variant="muted" size="small">
 							{ source.meta() }
 						</Text>
-						<div>
+						<HStack justify="flex-start" spacing={ 2 } wrap>
+							{ source.canUpload?.( exportPhase ) && (
+								<ChooseExportFile onFile={ onExportFile } />
+							) }
 							<Button
-								variant="secondary"
+								variant={
+									source.canUpload?.( exportPhase )
+										? 'tertiary'
+										: 'secondary'
+								}
 								onClick={ () => onPick( source.key ) }
 							>
-								{ source.action( { isConnected } ) }
+								{ source.action( {
+									isConnected,
+									exportPhase,
+								} ) }
 							</Button>
-						</div>
+						</HStack>
 					</li>
 				) ) }
 			</ul>

@@ -1,8 +1,6 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { useState } from '@wordpress/element';
 import {
 	Button,
-	DropZone,
 	FormFileUpload,
 	Notice,
 	ProgressBar,
@@ -19,16 +17,20 @@ import {
 
 import { Step } from './NotionConnect';
 import NotionPicker from './NotionPicker';
-import { uploadExport } from './notionExport';
 import { previewImport } from './notionImportPreview';
 
 /**
- * How to export from Notion, then a place to drop the file. Once the file
- * is up and unpacked, its pages and collections show in the same tree as
- * Notion's, to pick what to import, and to pick more from while the screen
- * stays open. The site deletes an export a day after it was last used.
+ * An uploaded Notion export: how to get one, its progress, and what to pick
+ * from it. An export with one main page is imported without picking (see
+ * `useExportUpload`). The rest show their pages and collections in the same
+ * tree as Notion's, to pick what to import, and to pick more from while the
+ * screen stays open. The site deletes an export a day after it was last
+ * used.
  *
  * @param {Object}   props
+ * @param {Object}   props.state               `useExportUpload`'s state.
+ * @param {Function} props.onFile              Called with the files chosen.
+ * @param {Function} props.onReset             Goes back to choosing a file.
  * @param {Object}   props.importJobs          Progress by item id.
  * @param {Function} props.onImportPages       Called with the export's id
  *                                             and a picked page.
@@ -37,33 +39,13 @@ import { previewImport } from './notionImportPreview';
  *                                             their titles.
  */
 export default function NotionExportUpload( {
+	state,
+	onFile,
+	onReset,
 	importJobs,
 	onImportPages,
 	onImportCollections,
 } ) {
-	// `{ phase: 'idle' | 'uploading' | 'unpacking' | 'ready' | 'error',
-	// sent?, total?, upload?, error? }`
-	const [ state, setState ] = useState( { phase: 'idle' } );
-
-	const upload = ( files ) => {
-		const file = files?.[ 0 ];
-		if ( ! file ) {
-			return;
-		}
-		setState( { phase: 'uploading', sent: 0, total: file.size } );
-		uploadExport( file, setState )
-			.then( ( result ) =>
-				setState( { phase: 'ready', upload: result } )
-			)
-			.catch( ( err ) =>
-				setState( {
-					phase: 'error',
-					error: err?.message ?? String( err ),
-				} )
-			);
-	};
-	const reset = () => setState( { phase: 'idle' } );
-
 	if ( state.phase === 'uploading' ) {
 		const percent = state.total
 			? Math.round( ( state.sent / state.total ) * 100 )
@@ -106,17 +88,33 @@ export default function NotionExportUpload( {
 				onPreview={ ( pick, retry ) =>
 					previewImport( { ...pick, exportId: id }, retry )
 				}
-				onCancel={ reset }
+				onCancel={ onReset }
 			/>
 		);
 	}
 
+	if ( state.phase === 'importing' ) {
+		return (
+			<VStack spacing={ 3 } alignment="left">
+				<Text variant="muted">
+					{ sprintf(
+						/* translators: %s: title of the page that holds everything in the export */
+						__(
+							'“%s” holds everything in the file, so there was nothing to pick.',
+							'cortext'
+						),
+						state.title
+					) }
+				</Text>
+				<Button variant="secondary" onClick={ onReset }>
+					{ __( 'Choose another file', 'cortext' ) }
+				</Button>
+			</VStack>
+		);
+	}
+
 	return (
-		<VStack
-			className="cortext-import-export"
-			spacing={ 4 }
-			alignment="left"
-		>
+		<VStack spacing={ 4 } alignment="left">
 			<VStack spacing={ 2 } alignment="left">
 				<Heading level={ 2 }>
 					{ __( 'Upload a Notion export', 'cortext' ) }
@@ -143,7 +141,7 @@ export default function NotionExportUpload( {
 				<Step number={ 2 } title={ __( 'Pick HTML', 'cortext' ) }>
 					<Text variant="muted">
 						{ __(
-							'Choose HTML as the format and turn on Include subpages, so what’s inside comes along.',
+							'Choose HTML as the format and turn on Include subpages, so what’s inside is imported too.',
 							'cortext'
 						) }
 					</Text>
@@ -154,22 +152,13 @@ export default function NotionExportUpload( {
 				>
 					<Text variant="muted">
 						{ __(
-							'Drop it anywhere here or pick it. Big exports are fine.',
+							'Drop it anywhere on this screen or choose it. Big exports are fine.',
 							'cortext'
 						) }
 					</Text>
-					<FormFileUpload
-						accept=".zip,application/zip"
-						onChange={ ( event ) => upload( event.target.files ) }
-						render={ ( { openFileDialog } ) => (
-							<Button
-								className="cortext-import-connect__link"
-								variant="primary"
-								onClick={ openFileDialog }
-							>
-								{ __( 'Choose a file', 'cortext' ) }
-							</Button>
-						) }
+					<ChooseExportFile
+						className="cortext-import-connect__link"
+						onFile={ onFile }
 					/>
 				</Step>
 			</ol>
@@ -178,16 +167,37 @@ export default function NotionExportUpload( {
 					{ state.error }
 				</Notice>
 			) }
-			<DropZone
-				label={ __( 'Drop the Notion export to upload it', 'cortext' ) }
-				onFilesDrop={ upload }
-			/>
 		</VStack>
 	);
 }
 
+/**
+ * The button that opens the file dialog for a Notion export.
+ *
+ * @param {Object}   props
+ * @param {string=}  props.className Class of the button.
+ * @param {Function} props.onFile    Called with the files chosen.
+ */
+export function ChooseExportFile( { className, onFile } ) {
+	return (
+		<FormFileUpload
+			accept=".zip,application/zip"
+			onChange={ ( event ) => onFile( event.target.files ) }
+			render={ ( { openFileDialog } ) => (
+				<Button
+					className={ className }
+					variant="primary"
+					onClick={ openFileDialog }
+				>
+					{ __( 'Choose a file', 'cortext' ) }
+				</Button>
+			) }
+		/>
+	);
+}
+
 // The export's pages and collections in the same tree as Notion's, to pick
-// what to bring.
+// what to import.
 function ExportPicker( {
 	summary,
 	importJobs,

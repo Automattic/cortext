@@ -1,6 +1,6 @@
 /**
- * E2E test for importing a Notion export file: upload, pick from the tree,
- * import. The fixture is a small HTML export of a page with a nested page
+ * E2E test for importing a Notion export file: upload it and its main page
+ * imports. The fixture is a small HTML export of a page with a nested page
  * and a collection of two rows, one of them with a body.
  */
 
@@ -46,7 +46,7 @@ test.describe( 'Notion export import', () => {
 		}
 	} );
 
-	test( 'uploads an export and imports what is picked from it', async ( {
+	test( 'uploads an export and imports its main page right away', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -55,23 +55,8 @@ test.describe( 'Notion export import', () => {
 			'admin.php',
 			'page=cortext&p=/settings/import'
 		);
-		await page
-			.getByRole( 'button', { name: 'Upload', exact: true } )
-			.click();
+		// The export has one main page, so it imports without picking.
 		await page.locator( 'input[type="file"]' ).setInputFiles( EXPORT_FILE );
-
-		await expect(
-			page.getByRole( 'heading', { name: 'What should we import?' } )
-		).toBeVisible();
-		await expect(
-			page.getByText(
-				'The export holds 2 pages and 1 collection with 2 documents.',
-				{ exact: false }
-			)
-		).toBeVisible();
-
-		await page.getByRole( 'checkbox', { name: 'E2E export' } ).click();
-		await page.getByRole( 'button', { name: 'Import 1' } ).click();
 
 		const history = page.locator( '.cortext-import-history' );
 		await expect(

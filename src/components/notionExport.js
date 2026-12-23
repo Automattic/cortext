@@ -4,6 +4,7 @@
 // Its pages import through `runImport` with the export's id.
 
 import apiFetch from '@wordpress/api-fetch';
+import { __ } from '@wordpress/i18n';
 
 import { retryWait, sleep } from './notionImport';
 
@@ -40,10 +41,21 @@ async function retrying( request ) {
  *                              total }` after each chunk, then with
  *                              `{ phase: 'unpacking' }`.
  * @return {Promise<{id: string, summary: Object}>} The export's id and what
- *         it holds: `{ pages, collections, rows }`, the lists in the shapes
- *         Notion's lists come in.
+ *         it holds: `{ pages, collections, rows, main_page }`, the lists in
+ *         the shapes Notion's lists come in.
  */
 export async function uploadExport( file, onProgress ) {
+	// A file dropped on the screen can be anything. The server checks what's
+	// inside; this saves uploading a big file only to have it turned down.
+	if ( ! file.name.toLowerCase().endsWith( '.zip' ) ) {
+		throw new Error(
+			__(
+				'That’s not a ZIP file. Use the one Notion gives you when you export.',
+				'cortext'
+			)
+		);
+	}
+
 	const { id, chunk_size: chunkSize } = await apiFetch( {
 		path: EXPORTS_PATH,
 		method: 'POST',

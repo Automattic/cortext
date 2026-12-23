@@ -116,7 +116,7 @@ describe( 'ImportPane', () => {
 			await screen.findByRole( 'button', { name: 'Import' } )
 		);
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Upload' } )
+			await screen.findByRole( 'button', { name: 'Show me the steps' } )
 		);
 		const zip = new window.File( [ 'zip' ], 'Export.zip' );
 		fireEvent.change( container.querySelector( 'input[type="file"]' ), {
@@ -147,6 +147,101 @@ describe( 'ImportPane', () => {
 		expect( mockUploadExport.mock.calls[ 0 ][ 0 ] ).toBe( zip );
 	} );
 
+	const uploaded = ( summary ) =>
+		mockUploadExport.mockResolvedValue( {
+			id: 'export-1',
+			summary: {
+				pages: [
+					{ id: 'handbook', title: 'Handbook', parent_id: '' },
+					{ id: 'intro', title: 'Intro', parent_id: 'handbook' },
+				],
+				collections: [],
+				rows: 0,
+				main_page: '',
+				...summary,
+			},
+		} );
+	const drop = ( container, file ) =>
+		fireEvent.drop( container.querySelector( '.components-drop-zone' ), {
+			dataTransfer: {
+				files: [ file ],
+				items: [],
+				types: [ 'Files' ],
+				getData: () => '',
+			},
+		} );
+	const zip = () => new window.File( [ 'zip' ], 'Export.zip' );
+
+	it( 'imports a dropped export with one main page without picking', async () => {
+		uploaded( { main_page: 'handbook' } );
+		mockRunImport.mockResolvedValue( { status: 'done' } );
+		const { container } = render( <ImportPane /> );
+		// The drop zone covers every view, here the connected one.
+		await screen.findByText( 'Connected to Acme' );
+
+		const file = zip();
+		drop( container, file );
+
+		await waitFor( () =>
+			expect( mockRunImport ).toHaveBeenCalledTimes( 1 )
+		);
+		expect( mockUploadExport.mock.calls[ 0 ][ 0 ] ).toBe( file );
+		expect( mockRunImport.mock.calls[ 0 ][ 0 ] ).toEqual( {
+			page_id: 'handbook',
+			export_id: 'export-1',
+		} );
+		expect( screen.queryByText( 'What should we import?' ) ).toBeNull();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Choose another file' } )
+		);
+		expect( screen.getByText( 'Export from Notion' ) ).toBeVisible();
+	} );
+
+	it.each( [
+		[ 'has several main pages', {} ],
+		[
+			'was imported before',
+			{
+				main_page: 'handbook',
+				pages: [
+					{
+						id: 'handbook',
+						title: 'Handbook',
+						parent_id: '',
+						document_id: 7,
+					},
+				],
+			},
+		],
+	] )( 'asks what to import when the export %s', async ( _, summary ) => {
+		uploaded( summary );
+		const { container } = render( <ImportPane /> );
+		await screen.findByText( 'Connected to Acme' );
+
+		drop( container, zip() );
+
+		expect(
+			await screen.findByText( 'What should we import?' )
+		).toBeVisible();
+		expect( mockRunImport ).not.toHaveBeenCalled();
+	} );
+
+	it( 'takes no other file while one is uploading', async () => {
+		mockUploadExport.mockReturnValue( new Promise( () => {} ) );
+		const { container } = render( <ImportPane /> );
+		await screen.findByText( 'Connected to Acme' );
+
+		drop( container, zip() );
+
+		expect( await screen.findByText( 'Uploading… 0%' ) ).toBeVisible();
+		expect( container.querySelector( '.components-drop-zone' ) ).toBeNull();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Import' } ) );
+		expect(
+			screen.getByRole( 'button', { name: 'See the upload' } )
+		).toBeVisible();
+		expect( container.querySelector( 'input[type="file"]' ) ).toBeNull();
+	} );
+
 	it( "keeps showing the content once it started, through a row's own pages", async () => {
 		mockUploadExport.mockResolvedValue( {
 			id: 'export-1',
@@ -170,7 +265,7 @@ describe( 'ImportPane', () => {
 			await screen.findByRole( 'button', { name: 'Import' } )
 		);
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Upload' } )
+			await screen.findByRole( 'button', { name: 'Show me the steps' } )
 		);
 		fireEvent.change( container.querySelector( 'input[type="file"]' ), {
 			target: { files: [ new window.File( [ 'zip' ], 'Export.zip' ) ] },

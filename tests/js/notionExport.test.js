@@ -25,6 +25,13 @@ beforeEach( () => {
 } );
 
 describe( 'uploadExport', () => {
+	it( 'turns down a file that isn’t a ZIP before uploading it', async () => {
+		await expect(
+			uploadExport( new window.File( [ 'x' ], 'photo.png' ) )
+		).rejects.toThrow( 'That’s not a ZIP file.' );
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
 	it( 'sends the file in chunks the server asks for, then unpacks it', async () => {
 		const unpacks = [
 			{ status: 'unpacking' },

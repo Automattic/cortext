@@ -249,9 +249,13 @@ final class NotionExportController {
 		$pages       = array();
 		$collections = array();
 		$rows        = 0;
+		$roots       = array();
 		foreach ( $export->index()['items'] as $id => $item ) {
 			$id     = (string) $id;
 			$parent = $files->item( $item['in'] );
+			if ( null === $parent ) {
+				$roots[ $id ] = $item['kind'];
+			}
 			// An item on a page sits under it; one in a row or at the top
 			// shows at the top.
 			$parent_id = null !== $parent && 'page' === $parent['kind'] ? $item['in'] : '';
@@ -278,6 +282,8 @@ final class NotionExportController {
 			'pages'       => NotionController::with_imported( $pages, true ),
 			'collections' => NotionController::with_imported( $collections, false ),
 			'rows'        => $rows,
+			// The page everything else in the export is inside, if there's one.
+			'main_page'   => array( 'page' ) === array_values( $roots ) ? (string) array_key_first( $roots ) : '',
 		);
 	}
 }

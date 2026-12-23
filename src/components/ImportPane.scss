@@ -1,6 +1,15 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
+.cortext-import-pane-area {
+	// Holds the drop zone, so it covers what shows of the pane while its
+	// content scrolls.
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+}
+
 .cortext-import-pane {
 	--cortext-pane-background: var(--cortext-canvas-surface);
 	--cortext-pane-surface: var(--cortext-gray-100);
@@ -183,11 +192,6 @@
 		flex: 1 1 auto;
 		max-width: 440px;
 	}
-}
-
-.cortext-import-export {
-	// The drop zone covers the upload screen.
-	position: relative;
 }
 
 .cortext-import-connection {
