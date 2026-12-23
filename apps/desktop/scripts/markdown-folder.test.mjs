@@ -155,6 +155,8 @@ test( 'resuming catches up once, then reports debounced changes', async () => {
 						data: {
 							log: { applied: 1, unchanged: 1 },
 							documents: [ 12 ],
+							images: [ 30 ],
+							looks: [ 14 ],
 							conflicts: [],
 							enabled: true,
 						},
@@ -184,6 +186,8 @@ test( 'resuming catches up once, then reports debounced changes', async () => {
 			{
 				log: { applied: 1, unchanged: 1 },
 				documents: [ 12 ],
+				images: [ 30 ],
+				looks: [ 14 ],
 				conflicts: [],
 			},
 		] );
@@ -252,6 +256,62 @@ test( 'the files the server names are watched though they are hidden', async () 
 			'.templates',
 		],
 	} );
+	folder.close();
+} );
+
+test( 'images of the kinds the server names are reported', async () => {
+	const { folder, calls, watchers } = setup(
+		() => ( {
+			data: {
+				path: '/docs',
+				enabled: true,
+				conflicts: [],
+				types: [ 'png', 'jpg' ],
+			},
+		} ),
+		{ debounceMs: 1, isFile: () => true }
+	);
+	await folder.getState();
+	await folder.resume( '/docs' );
+	for ( const changed of [
+		'Pasted image 1.png',
+		'Books\\Photo.JPG',
+		'movie.mp4',
+		'png',
+		'.trash/old.png',
+		'attachments/.tram.png.a1b2c3d4.tmp',
+	] ) {
+		watchers[ 0 ].emitPath( changed );
+	}
+	await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
+	assert.deepEqual( calls.at( -1 ).body, {
+		paths: [ 'Pasted image 1.png', 'Books/Photo.JPG' ],
+	} );
+	folder.close();
+} );
+
+test( 'a new look alone is told to the page', async () => {
+	const { folder, watchers, changes } = setup(
+		( { url } ) => ( {
+			data: {
+				enabled: true,
+				conflicts: [],
+				types: [ 'png' ],
+				log: {},
+				documents: [],
+				images: url.endsWith( '/changes' ) ? [ 30 ] : [],
+				looks: [],
+			},
+		} ),
+		{ debounceMs: 1, isFile: () => true }
+	);
+	await folder.resume( '/docs' );
+	watchers[ 0 ].emitPath( 'tram.png' );
+	await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
+	assert.deepEqual(
+		changes.map( ( { images } ) => images ),
+		[ [ 30 ] ]
+	);
 	folder.close();
 } );
 

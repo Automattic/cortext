@@ -22,6 +22,10 @@ const ID_FILE = '.cortext';
 // What the server says about files that didn't change anything in the page.
 const QUIET = [ 'unchanged', 'written', 'hidden', 'missing' ];
 
+// The lists of IDs the page hears about: documents that changed, images with a
+// new look, and the documents that show those.
+const TOLD = [ 'documents', 'images', 'looks' ];
+
 // Hidden parts cover the server's own `.trash` folder, the temp files it
 // writes before a rename, and folders like `.git` or `.obsidian`.
 function isVisiblePath( relativePath ) {
@@ -56,6 +60,15 @@ function isWatchedPath( relativePath ) {
 	);
 }
 
+// Images are told apart by their extension; the server says which ones it
+// takes.
+function isImagePath( relativePath, types ) {
+	return (
+		isVisiblePath( relativePath ) &&
+		types.includes( path.extname( relativePath ).slice( 1 ).toLowerCase() )
+	);
+}
+
 function isOtherFile( absolutePath ) {
 	try {
 		return ! fs.statSync( absolutePath ).isDirectory();
@@ -72,13 +85,14 @@ function toFolderPath( relativePath ) {
 }
 
 // A response is worth telling the page about when a file changed a document,
-// or the list of conflicts moved. `log` counts files by what happened.
+// an image has a new look, or the list of conflicts moved. `log` counts files
+// by what happened.
 function hasNews( response, previousConflicts ) {
 	return (
 		Object.keys( response?.log || {} ).some(
 			( status ) => ! QUIET.includes( status )
 		) ||
-		( response?.documents?.length ?? 0 ) > 0 ||
+		TOLD.some( ( name ) => ( response?.[ name ]?.length ?? 0 ) > 0 ) ||
 		JSON.stringify( response?.conflicts ?? [] ) !==
 			JSON.stringify( previousConflicts )
 	);
@@ -121,6 +135,7 @@ function createMarkdownFolder( {
 	let pending = new Set();
 	let conflicts = [];
 	let own = [];
+	let types = [];
 	let enabled = false;
 	let left = 0;
 	let total = 0;
@@ -173,6 +188,7 @@ function createMarkdownFolder( {
 
 	function report( response ) {
 		own = response?.own ?? own;
+		types = response?.types ?? types;
 		left = response?.left ?? 0;
 		if ( response?.doing !== doing ) {
 			// Reading what's in the folder starts once every file is written.
@@ -182,12 +198,17 @@ function createMarkdownFolder( {
 		if ( hasNews( response, conflicts ) ) {
 			news = {
 				log: { ...news?.log, ...response.log },
-				documents: [
-					...new Set( [
-						...( news?.documents ?? [] ),
-						...( response.documents ?? [] ),
-					] ),
-				],
+				...Object.fromEntries(
+					TOLD.map( ( name ) => [
+						name,
+						[
+							...new Set( [
+								...( news?.[ name ] ?? [] ),
+								...( response[ name ] ?? [] ),
+							] ),
+						],
+					] )
+				),
 			};
 		}
 		conflicts = response?.conflicts ?? [];
@@ -277,6 +298,7 @@ function createMarkdownFolder( {
 		} else if (
 			isWatchedPath( relativePath ) ||
 			isOwnPath( relativePath, own ) ||
+			isImagePath( relativePath, types ) ||
 			// A folder moved, renamed or deleted: macOS names it, not the
 			// files in it. One that's gone can't be told from another file.
 			( isVisiblePath( relativePath ) &&
@@ -329,6 +351,7 @@ function createMarkdownFolder( {
 		const state = await request( 'GET', '/folder' );
 		conflicts = state?.conflicts ?? [];
 		own = state?.own ?? own;
+		types = state?.types ?? types;
 		enabled = Boolean( state?.enabled );
 		return state;
 	}
