@@ -555,6 +555,17 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringContainsString( '.cortext-relation-ref,.cortext-public-row-link,.cortext-url-link)):not(.dataviews-wrapper *)', $css );
 	}
 
+	public function test_table_cells_keep_the_alignment_of_their_column_or_table(): void {
+		foreach ( array( Themes::css(), Themes::visitor_css( 'cortext', 'cortext-light', 'cortext-dark' ) ) as $css ) {
+			preg_match_all( '/([^{}]*\.wp-block-table :is\(th,td\)[^{}]*)\{[^}]*text-align:([^;}]*)/', $css, $rules );
+			$this->assertNotEmpty( $rules[1] );
+			foreach ( $rules[1] as $selectors ) {
+				$this->assertStringContainsString( ':is(th,td):not([class*="has-text-align-"])', $selectors );
+			}
+			$this->assertSame( array( 'inherit' ), array_unique( $rules[2] ), 'Cells without one follow the table.' );
+		}
+	}
+
 	public function test_labels_in_collections_take_the_styles_label_font(): void {
 		$css = Themes::css();
 
