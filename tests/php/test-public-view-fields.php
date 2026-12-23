@@ -62,8 +62,36 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		);
 
 		$this->assertSame(
-			array( 'title', 'field-1', 'field-2', 'modified_by' ),
+			array( 'title', 'field-1', PublicViewFields::SUB_ITEMS, 'field-2', 'modified_by' ),
 			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source_id ), self::COLLECTION_ID, array( 1, 2, 3 ) ) )
+		);
+	}
+
+	/**
+	 * Only a plain table shows sub-items under their parent.
+	 *
+	 * @dataProvider views_and_whether_they_nest
+	 *
+	 * @param array $view  Saved view.
+	 * @param bool  $nests Whether visitors get how documents nest.
+	 */
+	public function test_only_a_plain_table_shows_how_documents_nest( array $view, bool $nests ): void {
+		$source = PublicViewFields::source_token( $this->create_document( $this->data_view( self::COLLECTION_ID, $view ) ) );
+
+		$this->assertSame(
+			$nests,
+			isset( PublicViewFields::for_source( $source, self::COLLECTION_ID, array( 1 ) )[ PublicViewFields::SUB_ITEMS ] )
+		);
+	}
+
+	public static function views_and_whether_they_nest(): array {
+		return array(
+			'table'          => array( array( 'type' => 'table' ), true ),
+			'sorted table'   => array( array( 'sort' => array( 'field' => 'field-1' ) ), true ),
+			'grouped table'  => array( array( 'groupBy' => array( 'field' => 'field-1' ) ), false ),
+			'filtered table' => array( array( 'filters' => array( array( 'field' => 'field-1' ) ) ), false ),
+			'list'           => array( array( 'type' => 'list' ), false ),
+			'board'          => array( array( 'type' => 'board' ), false ),
 		);
 	}
 
@@ -85,7 +113,7 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		);
 
 		$this->assertSame(
-			array( 'title', 'field-1' ),
+			array( 'title', 'field-1', PublicViewFields::SUB_ITEMS ),
 			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source ), self::COLLECTION_ID, array( 1, 2 ) ) )
 		);
 		$this->assertCount( 3, DataView::blocks_for_collection( get_post( $source )->post_content, self::COLLECTION_ID ) );
@@ -153,7 +181,7 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
 		foreach ( $sources as $source ) {
 			$this->assertSame(
-				array( 'title', 'field-1' ),
+				array( 'title', 'field-1', PublicViewFields::SUB_ITEMS ),
 				array_keys( PublicViewFields::for_source( $source, self::COLLECTION_ID, array( 1 ) ) )
 			);
 		}

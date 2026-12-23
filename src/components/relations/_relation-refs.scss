@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "./relation-icon";
 
 // Chips for the documents a relation links to, in collections in the app
 // and on published pages.
@@ -66,6 +67,10 @@
 .cortext-relation-ref {
 	gap: $grid-unit-05;
 	text-decoration: none;
+}
+
+// Only a chip that opens something reacts.
+a.cortext-relation-ref {
 
 	&:hover,
 	&:focus {

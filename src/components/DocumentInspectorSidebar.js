@@ -61,6 +61,7 @@ import {
 } from './DocumentEditedInfo';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
+import SubItemsPanel from './SubItemsSwitch';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import useHoldUntil from '../hooks/useHoldUntil';
 import useInspectorScope, {
@@ -803,6 +804,7 @@ export function DocumentInspectorContent( {
 			{ isCollection && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<KindOfPanel collectionId={ postId } />
+					<SubItemsPanel collectionId={ postId } />
 					<CanvasOwnerInspector.Slot />
 				</InspectorFrame>
 			) }

@@ -491,11 +491,12 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 				'post_status' => 'publish',
 			)
 		);
+		update_post_meta( $frank, 'cortext_document_icon', wp_slash( '{"type":"emoji","value":"📘"}' ) );
 		wp_set_current_user( 0 );
 
 		$html = $this->render_properties_block( $row_id );
 
-		$this->assertStringContainsString( '<a class="cortext-property__relation" href="' . esc_url( get_permalink( $frank ) ) . '">Frank Herbert</a>', $html );
+		$this->assertStringContainsString( '<a class="cortext-property__relation" href="' . esc_url( get_permalink( $frank ) ) . '"><span class="cortext-relation-icon" aria-hidden="true"><span class="cortext-document-icon cortext-document-icon--emoji" aria-hidden="true">📘</span></span>Frank Herbert</a>', $html );
 		// Brian's page is private, so his chip leads nowhere.
 		$this->assertStringContainsString( '<span class="cortext-property__relation">Brian Herbert</span>', $html );
 	}

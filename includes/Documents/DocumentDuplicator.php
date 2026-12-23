@@ -154,6 +154,7 @@ final class DocumentDuplicator {
 				$this->delete_partial_duplicate( $new_id );
 				return $result;
 			}
+			$skipped_fields = array_merge( $skipped_fields, $result );
 		}
 
 		$this->copy_icon( $source, $new_id );
@@ -195,7 +196,7 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported as skipped; see tech-debt.md#54. So are formulas that read
+	 * are reported as skipped; see tech-debt.md#td-collection-duplication-relations. So are formulas that read
 	 * one, or read a formula that does, since they can't work without it.
 	 *
 	 * @param int $source_id Source document id.
@@ -217,7 +218,7 @@ final class DocumentDuplicator {
 
 			$source_type = (string) get_post_meta( $source_field_id, 'type', true );
 			// Skip relations: a safe copy must clone forward + reverse fields
-			// together. See tech-debt.md#54.
+			// together. See tech-debt.md#td-collection-duplication-relations.
 			if ( 'relation' === $source_type ) {
 				$skipped[] = array(
 					'id'     => $source_field_id,
@@ -449,8 +450,10 @@ final class DocumentDuplicator {
 	 * @param WP_Post $source         Source document.
 	 * @param int     $target_id      Newly created document id.
 	 * @param int[]   $collection_ids Collections the source belongs to.
+	 * @return array<int, array{id: int, title: string, reason: string}>|WP_Error Properties whose values weren't copied.
 	 */
-	private function copy_memberships_and_values( WP_Post $source, int $target_id, array $collection_ids ): bool|WP_Error {
+	private function copy_memberships_and_values( WP_Post $source, int $target_id, array $collection_ids ): array|WP_Error {
+		$skipped        = array();
 		$collection_ids = TraitHierarchy::closure( $collection_ids );
 		$trait_term_ids = array();
 		$field_ids      = array();
@@ -483,8 +486,18 @@ final class DocumentDuplicator {
 			}
 
 			if ( 'relation' === $field_type ) {
+				if ( ! Relations::reverse_accepts_many( $field_id ) ) {
+					continue;
+				}
 				// A copy can't add links into a collection the user can't read.
-				if ( ! Relations::reverse_accepts_many( $field_id ) || Relations::targets_hidden_collection( $field_id ) ) {
+				if ( Relations::targets_hidden_collection( $field_id ) ) {
+					if ( array() !== Relations::relation_values( (int) $source->ID, $field_id ) ) {
+						$skipped[] = array(
+							'id'     => $field_id,
+							'title'  => (string) get_post_field( 'post_title', $field_id ),
+							'reason' => 'hidden_collection',
+						);
+					}
 					continue;
 				}
 				// Targets in Trash can't be linked to, so the copy leaves them out.
@@ -529,7 +542,7 @@ final class DocumentDuplicator {
 			FormulaMaterializer::recompute_row( $collection_id, $target_id );
 		}
 
-		return true;
+		return $skipped;
 	}
 
 	/**

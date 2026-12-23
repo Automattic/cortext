@@ -21,6 +21,7 @@ use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Rest\RestoreRevisionController;
 use Cortext\Rest\RowsController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -449,6 +450,50 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 			get_post_meta( $row_id, Relations::meta_key( $relation_id ), false )
 		);
 		$this->assertCount( $revision_count, wp_get_post_revisions( $row_id ) );
+	}
+
+	public function test_restoring_both_halves_of_a_hierarchy_cannot_close_a_loop(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_collection();
+		$parent_field  = $this->create_field(
+			'Parent',
+			'relation',
+			array(
+				'related_collection_id' => (string) $collection_id,
+				'relation_multiple'     => '0',
+			)
+		);
+		$sub_items     = $this->create_field(
+			'Sub-items',
+			'relation',
+			array(
+				'related_collection_id'     => (string) $collection_id,
+				'relation_reverse_field_id' => (string) $parent_field,
+			)
+		);
+		update_post_meta( $parent_field, 'relation_reverse_field_id', (string) $sub_items );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $parent_field );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $sub_items );
+		SubItems::turn_on( $collection_id, $parent_field );
+
+		$row    = $this->create_row( $collection_id );
+		$parent = $this->create_row( $collection_id );
+		$child  = $this->create_row( $collection_id );
+
+		// The revision has the row between the two. Since then the row left
+		// both, and its old parent went under its old sub-item.
+		$revision_id = $this->create_revision( $row );
+		$this->add_revision_meta( $revision_id, Relations::meta_key( $parent_field ), (string) $parent );
+		$this->add_revision_meta( $revision_id, Relations::meta_key( $sub_items ), (string) $child );
+		add_post_meta( $parent, Relations::meta_key( $parent_field ), (string) $child );
+		add_post_meta( $child, Relations::meta_key( $sub_items ), (string) $parent );
+
+		$response = $this->restore_revision( $row, $revision_id );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_sub_item_cycle', $response->get_data()['code'] );
+		$this->assertSame( array(), Relations::relation_values( $row, $parent_field ) );
 	}
 
 	public function test_restore_drops_relation_targets_that_were_deleted(): void {

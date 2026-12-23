@@ -5,7 +5,7 @@ function positiveInteger( value, fallback ) {
 		: fallback;
 }
 
-function hasQueryConstraints( view = {} ) {
+export function hasQueryConstraints( view = {} ) {
 	const search =
 		typeof view.search === 'string' ? view.search.trim() : view.search;
 	return (
