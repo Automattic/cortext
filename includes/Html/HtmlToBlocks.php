@@ -331,22 +331,47 @@ final class HtmlToBlocks {
 	 */
 	private function image( array $node, string $href ): array {
 		$src = HtmlTree::attribute( $node, 'src' );
-		if ( '' === esc_url( $src ) ) {
+		$img = $this->img( $node, '/>' );
+		if ( '' === $img ) {
 			return array();
 		}
-
-		$img = '<img src="' . esc_url( $src ) . '" alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"/>';
+		$style = array_filter(
+			array(
+				'images' => array_filter( array( HtmlTree::attribute( $node, 'data-md-image' ) ) ),
+				'gap'    => HtmlTree::attribute( $node, 'data-md-gap' ),
+			)
+		);
 		if ( '' === esc_url( $href ) || in_array( $href, array( $src, HtmlTree::attribute( $node, 'data-canonical-src' ) ), true ) ) {
-			return array( Markup::block( 'core/image', array(), '<figure class="wp-block-image">' . $img . '</figure>' ) );
+			return array( $this->styled( Markup::block( 'core/image', array(), '<figure class="wp-block-image">' . $img . '</figure>' ), $style ) );
 		}
 
 		return array(
-			Markup::block(
-				'core/image',
-				array( 'linkDestination' => 'custom' ),
-				'<figure class="wp-block-image"><a href="' . esc_url( $href ) . '">' . $img . '</a></figure>'
+			$this->styled(
+				Markup::block(
+					'core/image',
+					array( 'linkDestination' => 'custom' ),
+					'<figure class="wp-block-image"><a href="' . esc_url( $href ) . '">' . $img . '</a></figure>'
+				),
+				$style
 			),
 		);
+	}
+
+	/**
+	 * The tag of an image, or nothing when WordPress doesn't take its
+	 * address. One from a Markdown file goes without the address then, and
+	 * the file keeps it (see `Cortext\Markdown\Images`).
+	 *
+	 * @param array  $node Image element.
+	 * @param string $end  How the tag ends.
+	 */
+	private function img( array $node, string $end ): string {
+		$src = esc_url( HtmlTree::attribute( $node, 'src' ) );
+		if ( '' === $src && '' === HtmlTree::attribute( $node, 'data-md-image' ) ) {
+			return '';
+		}
+		$title = HtmlTree::attribute( $node, 'title' );
+		return '<img' . ( '' === $src ? '' : ' src="' . $src . '"' ) . ' alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"' . ( '' === $title ? '' : ' title="' . esc_attr( $title ) . '"' ) . $end;
 	}
 
 	/**
@@ -373,8 +398,12 @@ final class HtmlToBlocks {
 		foreach ( $items as $item ) {
 			list( $list_items[], $lifted ) = $this->list_item( $item );
 			++$number;
-			$wiki   = array_merge( $styles['wiki'] ?? array(), $this->inline_style['wiki'] ?? array() );
-			$styles = array_merge( $styles, $this->inline_style, array() === $wiki ? array() : array( 'wiki' => $wiki ) );
+			// Links and images add up; a delimiter is the same for all of it.
+			foreach ( array( 'wiki', 'images' ) as $key ) {
+				$this->inline_style[ $key ] = array_merge( $styles[ $key ] ?? array(), $this->inline_style[ $key ] ?? array() );
+			}
+			$styles             = array_merge( $styles, array_filter( $this->inline_style ) );
+			$this->inline_style = array();
 
 			if ( array() !== $lifted ) {
 				$out[]      = $this->list_block( $list_items, $ordered, $start, $to_do );
@@ -516,11 +545,12 @@ final class HtmlToBlocks {
 	 * @return array[]
 	 */
 	private function table( array $table ): array {
-		$sections = array(
+		$sections           = array(
 			'thead' => '',
 			'tbody' => '',
 			'tfoot' => '',
 		);
+		$this->inline_style = array();
 		foreach ( HtmlTree::elements( $table ) as $section ) {
 			if ( ! isset( $sections[ $section['tag'] ] ) ) {
 				continue;
@@ -548,7 +578,7 @@ final class HtmlToBlocks {
 		}
 
 		return array(
-			Markup::block( 'core/table', array(), '<figure class="wp-block-table"><table class="has-fixed-layout">' . $html . '</table></figure>' ),
+			$this->styled( Markup::block( 'core/table', array(), '<figure class="wp-block-table"><table class="has-fixed-layout">' . $html . '</table></figure>' ), array_intersect_key( $this->inline_style, array( 'images' => true ) ) ),
 		);
 	}
 
@@ -698,11 +728,27 @@ final class HtmlToBlocks {
 					// Custom emoji like :shipit: read as their name.
 					return $this->escape( HtmlTree::attribute( $node, 'alt' ) );
 				}
-				$src = esc_url( HtmlTree::attribute( $node, 'src' ) );
-				return '' === $src ? '' : '<img src="' . $src . '" alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '">';
+				$this->remember_image( $node );
+				return $this->img( $node, '>' );
+
+			case 'span':
+				$this->remember_image( $node );
+				break;
 		}
 
 		return in_array( $node['tag'], self::DROPPED, true ) ? '' : $inner();
+	}
+
+	/**
+	 * Keeps what a Markdown file has for an image or an embedded file.
+	 *
+	 * @param array $node Element.
+	 */
+	private function remember_image( array $node ): void {
+		$typed = HtmlTree::attribute( $node, 'data-md-image' );
+		if ( '' !== $typed ) {
+			$this->inline_style['images'][] = $typed;
+		}
 	}
 
 	/**
@@ -733,7 +779,7 @@ final class HtmlToBlocks {
 	private function html_block( string $html ): array {
 		// Saving keeps it as it is for someone with `unfiltered_html`, and
 		// it comes from outside the site.
-		$html = trim( wp_kses_post( $html ) );
+		$html = trim( wp_kses_post( (string) preg_replace( '/ data-md-image="[^"]*"/', '', $html ) ) );
 		return '' === $html ? array() : array( Markup::block( 'core/html', array(), $html ) );
 	}
 

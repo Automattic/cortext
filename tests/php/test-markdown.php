@@ -203,6 +203,86 @@ HTML;
 		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
 
+	/**
+	 * Images as people and other editors write them.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public static function images(): array {
+		return array(
+			'next to the file'        => array( '![Desk](photo.png)' ),
+			'in another folder'       => array( '![Desk](../attachments/2026/photo.png)' ),
+			'from here'               => array( '![Desk](./photo.png)' ),
+			'encoded'                 => array( '![Desk](my%20photo%20%28caf%C3%A9%29.png)' ),
+			'accents'                 => array( '![Desk](café.png)' ),
+			'spaces'                  => array( '![Desk](<my photo.png>)' ),
+			'parentheses'             => array( '![Desk](photo(1).png)' ),
+			'a colon'                 => array( '![Desk](Screenshot%2010:30.png)' ),
+			'an ampersand'            => array( '![A & B](a&b.png)' ),
+			'title'                   => array( '![Desk](photo.png "My \"new\" desk")' ),
+			'title in single quotes'  => array( "![Desk](photo.png 'My desk')" ),
+			'title in parentheses'    => array( '![Desk](<my photo.png> (My desk))' ),
+			'title of a web image'    => array( '![Desk](https://example.com/a.png "My desk")' ),
+			'width'                   => array( '![Desk|300](photo.png)' ),
+			'only a width'            => array( '![300](photo.png)' ),
+			'no text'                 => array( '![](photo.png)' ),
+			'formatted text'          => array( '![My **desk** at_home](photo.png)' ),
+			'on this disk'            => array( '![Desk](file:///Users/me/photo.png)' ),
+			'data'                    => array( '![Dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)' ),
+			'embed'                   => array( '![[image.png]]' ),
+			'embed with a width'      => array( '![[image.png|300]]' ),
+			'embed with a size'       => array( '![[Files/image.png|300x200]]' ),
+			'embed with a page'       => array( '![[Report.pdf#page=3]]' ),
+			'embed, odd name'         => array( '![[_my_ * photo_-_2 &amp; ~x~.png]]' ),
+			'embed, double space'     => array( '![[my  photo.png|300]]' ),
+			'in text'                 => array( 'Before ![Desk](<my photo.png> "T") and ![[a_ b.png|20]] after.' ),
+			'twice in text'           => array( 'A ![x](<a b.png>) B ![x](a%20b.png) C ![x](<a b.png>).' ),
+			'inside a link'           => array( '[![Desk](photo.png)](https://example.com/)' ),
+			'inside a link to a file' => array( '[![Desk](<my photo.png>)](photo.png)' ),
+			'in a heading'            => array( '## Desk ![x](<a b.png>)' ),
+			'in a list'               => array( "- ![x](<a b.png>)\n- ![[a_ b.png|300]]\n- ![y](b.png 'T')" ),
+			'in a quote'              => array( "> ![x](<a b.png>)\n>\n> ![[image.png]]" ),
+			'in a table'              => array( "| A                   | B                   |\n| ------------------- | ------------------- |\n| ![x\\|20](<a b.png>) | ![[image.png\\|300]] |" ),
+			'one per line'            => array( "![a](a.png)\n![b](<b c.png>)\n![c](c.png)" ),
+			'side by side'            => array( '![a](a.png) ![b](b.png)' ),
+			'HTML'                    => array( '<img src="photo.png" width="300" alt="Desk">' ),
+			'HTML in text'            => array( 'See <img src="photo.png" width="20"> here.' ),
+			'HTML, centered'          => array( "<p align=\"center\">\n  <img src=\"../photo.png\" width=\"300\">\n</p>" ),
+		);
+	}
+
+	/**
+	 * Files hold the image as it was typed, also once WordPress has filtered
+	 * the content of someone who can't post any HTML.
+	 *
+	 * @dataProvider images
+	 *
+	 * @param string $image Markdown.
+	 */
+	public function test_images_go_back_as_typed( string $image ): void {
+		$markdown = $image . "\n";
+		$blocks   = ( new MarkdownToBlocks() )->convert( $markdown );
+
+		$this->assertStringNotContainsString( 'cortext.invalid', $blocks );
+		$this->assertStringNotContainsString( 'http://photo', $blocks );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $blocks ) );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( filter_block_content( $blocks, 'post' ) ) );
+	}
+
+	public function test_an_image_changed_in_cortext_is_not_written_as_it_was_typed(): void {
+		$blocks = ( new MarkdownToBlocks() )->convert( "![Desk](<my photo.png> 'Old')\n" );
+
+		$this->assertSame( "![Table](my%20photo.png \"Old\")\n", ( new BlocksToMarkdown() )->convert( str_replace( 'alt="Desk"', 'alt="Table"', $blocks ) ) );
+		$this->assertSame( "![Desk](other.png \"Old\")\n", ( new BlocksToMarkdown() )->convert( str_replace( 'my%20photo.png"', 'other.png"', $blocks ) ) );
+	}
+
+	public function test_an_image_in_text_reads_the_same_as_the_editor_saves_it(): void {
+		$blocks = ( new MarkdownToBlocks() )->convert( "See ![Desk](<my photo.png>) here.\n" );
+		$saved  = (string) preg_replace( '#<img [^>]*>#', '<img src="my%20photo.png" alt="Desk">', str_replace( 'here', 'there', $blocks ) );
+
+		$this->assertSame( "See ![Desk](<my photo.png>) there.\n", ( new BlocksToMarkdown() )->convert( $saved ) );
+	}
+
 	public function test_relation_entries_read_as_links_or_titles(): void {
 		$this->assertSame(
 			array(

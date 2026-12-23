@@ -1612,7 +1612,7 @@ final class FolderSync {
 			return false;
 		}
 		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->from_markdown( $contents, (int) $post->ID );
-		return Blocks::same( $parsed['content'], $post->post_content );
+		return Blocks::same( $parsed['content'], $post->post_content ) && Blocks::typed_images( $parsed['content'] ) === Blocks::typed_images( $post->post_content );
 	}
 
 	/**

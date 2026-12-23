@@ -158,7 +158,11 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new StrikethroughExtension() );
 			$environment->addExtension( new TableExtension() );
 			$environment->addExtension( new TaskListExtension() );
+			// Ahead of CommonMark's own parsers for `]` and `![`.
+			$environment->addInlineParser( new Images(), 35 );
+			$environment->addInlineParser( new Embeds(), 35 );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
+			$environment->addEventListener( DocumentParsedEvent::class, array( Images::class, 'mark' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
 			if ( null !== $this->wiki ) {
 				$environment->addEventListener( DocumentParsedEvent::class, new WikiLinks( $this->wiki ) );
@@ -169,6 +173,6 @@ final class MarkdownToBlocks {
 		$html = (string) $this->converter->convert( $markdown );
 		// Markdown tables can't go without a header: an empty one is none.
 		$html = (string) preg_replace( '#<thead>\s*<tr>(?:\s*<th[^>]*></th>)+\s*</tr>\s*</thead>\s*(?=<tbody>)#', '', $html );
-		return null === $this->links ? $html : $this->links->mark( $html );
+		return Links::keep_relative( Images::settle( null === $this->links ? $html : $this->links->mark( $html ) ) );
 	}
 }

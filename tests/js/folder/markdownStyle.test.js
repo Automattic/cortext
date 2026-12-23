@@ -15,6 +15,8 @@ describe( 'withMarkdownStyle', () => {
 	it( 'leaves other blocks alone', () => {
 		const settings = { attributes: {} };
 
-		expect( withMarkdownStyle( settings, 'core/image' ) ).toBe( settings );
+		expect( withMarkdownStyle( settings, 'core/gallery' ) ).toBe(
+			settings
+		);
 	} );
 } );

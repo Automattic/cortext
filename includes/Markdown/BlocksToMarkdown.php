@@ -114,14 +114,17 @@ final class BlocksToMarkdown {
 			'fenced'   => array(),
 		);
 
-		$parts               = array();
+		$markdown            = '';
+		$last                = null;
 		$this->previous_list = null;
 		foreach ( Blocks::parse( $content ) as $block ) {
 			// Blocks::parse() gives canonical blocks, which is what the
 			// Markdown has to come back as.
-			$parts[] = $this->top_level( $block );
+			$part      = $this->top_level( $block );
+			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part ) ) . $part;
+			$last      = $part;
 		}
-		return implode( "\n\n", $parts ) . ( array() === $parts ? '' : "\n" );
+		return $markdown . ( null === $last ? '' : "\n" );
 	}
 
 	/**
@@ -223,15 +226,12 @@ final class BlocksToMarkdown {
 				return array() === $attrs ? $this->table( $html ) : null;
 
 			case 'core/image':
-				if ( array() !== $attrs ) {
+				if ( ! in_array( $attrs, array( array(), array( 'linkDestination' => 'custom' ) ), true ) ) {
 					return null;
 				}
 				$root = HtmlTree::parse_fragment( $html );
-				$img  = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'img' === $node['tag'] );
-				if ( null === $img ) {
-					return null;
-				}
-				return '![' . $this->escape( HtmlTree::attribute( $img, 'alt' ) ) . '](' . $this->destination( HtmlTree::attribute( $img, 'src' ) ) . ')';
+				$img  = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => in_array( $node['tag'], array( 'a', 'img' ), true ) );
+				return null === $img ? null : $this->inline_node( $img );
 		}
 
 		return null;
@@ -307,15 +307,17 @@ final class BlocksToMarkdown {
 	 * @param array<int,array<string,mixed>> $blocks Parsed blocks.
 	 */
 	private function blocks( array $blocks ): ?string {
-		$parts = array();
+		$markdown = '';
+		$last     = null;
 		foreach ( $blocks as $block ) {
-			$markdown = $this->block( $block );
-			if ( null === $markdown ) {
+			$part = $this->block( $block );
+			if ( null === $part ) {
 				return null;
 			}
-			$parts[] = $markdown;
+			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part ) ) . $part;
+			$last      = $part;
 		}
-		return implode( "\n\n", $parts );
+		return $markdown;
 	}
 
 	/**
@@ -430,7 +432,7 @@ final class BlocksToMarkdown {
 	 */
 	private function inline_node( $node ): ?string {
 		if ( is_string( $node ) ) {
-			return $this->escape( $node );
+			return $this->text( $node );
 		}
 
 		$tag = $node['tag'];
@@ -471,19 +473,84 @@ final class BlocksToMarkdown {
 				if ( $mentioned > 0 ) {
 					$href  = null === $this->links ? null : $this->links->href( $mentioned );
 					$inner = null === $href ? null : $this->inline( $node['children'] );
-					return null === $inner ? null : '[' . $inner . '](' . $this->destination( $href ) . ')';
+					return null === $inner ? null : '[' . $inner . '](' . self::destination( $href ) . ')';
 				}
 				if ( array( 'href' ) !== array_keys( $node['attributes'] ) ) {
 					return null;
 				}
 				$inner = $this->inline( $node['children'] );
-				return null === $inner ? null : '[' . $inner . '](' . $this->destination( HtmlTree::attribute( $node, 'href' ) ) . ')';
+				return null === $inner ? null : '[' . $inner . '](' . self::destination( HtmlTree::attribute( $node, 'href' ) ) . ')';
 
 			case 'img':
-				return '![' . $this->escape( HtmlTree::attribute( $node, 'alt' ) ) . '](' . $this->destination( HtmlTree::attribute( $node, 'src' ) ) . ')';
+				return $this->image( $node );
 		}
 
 		return null;
+	}
+
+	/**
+	 * An image, as it was typed in the file while it's still the same one.
+	 *
+	 * @param array $node Image element.
+	 */
+	private function image( array $node ): string {
+		$image = self::image_parts( $node );
+		foreach ( (array) ( $this->style['images'] ?? array() ) as $index => $packed ) {
+			$typed = Images::unpack( (string) $packed );
+			$root  = str_starts_with( $typed, '![[' ) ? null : HtmlTree::parse_fragment( $this->reader->convert( $typed ) );
+			$found = null === $root ? null : HtmlTree::find( $root, static fn( array $child ): bool => 'img' === $child['tag'] );
+			if ( null !== $found && self::image_parts( $found ) === $image ) {
+				unset( $this->style['images'][ $index ] );
+				return $typed;
+			}
+		}
+		return Images::markdown( ...$image );
+	}
+
+	/**
+	 * What tells an image from another: address, alternative text and title.
+	 *
+	 * @param array $node Image element.
+	 * @return string[]
+	 */
+	private static function image_parts( array $node ): array {
+		return array( HtmlTree::attribute( $node, 'src' ), HtmlTree::attribute( $node, 'alt' ), HtmlTree::attribute( $node, 'title' ) );
+	}
+
+	/**
+	 * Text, with the files embedded in it as they were typed.
+	 *
+	 * @param string $text Plain text.
+	 */
+	private function text( string $text ): string {
+		$parts = preg_split( '/(' . Embeds::PATTERN . ')/', $text, -1, PREG_SPLIT_DELIM_CAPTURE );
+		foreach ( $parts as $index => $part ) {
+			if ( 0 === $index % 2 ) {
+				$parts[ $index ] = self::escape( $part );
+				continue;
+			}
+			foreach ( (array) ( $this->style['images'] ?? array() ) as $packed ) {
+				$typed = Images::unpack( (string) $packed );
+				if ( Embeds::shown( $typed ) === $part ) {
+					$parts[ $index ] = $typed;
+				}
+			}
+		}
+		return implode( '', $parts );
+	}
+
+	/**
+	 * What goes between two blocks. Images that shared a paragraph in the
+	 * file still do.
+	 *
+	 * @param array<string,mixed> $block  The second block.
+	 * @param string              $before Markdown of the first one.
+	 * @param string              $after  Markdown of the second one.
+	 */
+	private static function gap( array $block, string $before, string $after ): string {
+		$gap      = (string) ( $block['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
+		$is_image = static fn( string $markdown ): bool => (bool) preg_match( '/^\[?!\[(?!\[)/', $markdown );
+		return '' !== $gap && '' === trim( $gap ) && $is_image( $before ) && $is_image( $after ) ? $gap : "\n\n";
 	}
 
 	/**
@@ -540,7 +607,7 @@ final class BlocksToMarkdown {
 	 *
 	 * @param string $url URL.
 	 */
-	private function destination( string $url ): string {
+	public static function destination( string $url ): string {
 		return preg_match( '/[\s()<>]/', $url ) ? '<' . str_replace( array( '<', '>' ), array( '%3C', '%3E' ), $url ) . '>' : $url;
 	}
 
@@ -549,7 +616,7 @@ final class BlocksToMarkdown {
 	 *
 	 * @param string $text Plain text.
 	 */
-	private function escape( string $text ): string {
+	public static function escape( string $text ): string {
 		$text = (string) preg_replace( '/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text );
 		// Wiki links (`[[Plan]]`) typed as text stay as typed, so other
 		// editors follow them; one that finds a document becomes a mention

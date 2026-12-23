@@ -2,7 +2,7 @@ import { addFilter } from '@wordpress/hooks';
 
 // Blocks read from a Markdown file remember how it wrote them (list marker,
 // code fence, underlined heading, underscore emphasis, a callout's alert
-// marker) in this attribute,
+// marker, an image) in this attribute,
 // so the file is written back the same way. Registering it keeps it through
 // editing; see `includes/Markdown/SourceStyle.php`.
 export const MARKDOWN_STYLE_ATTRIBUTE = 'markdownStyle';
@@ -12,6 +12,8 @@ export const MARKDOWN_STYLE_BLOCKS = [
 	'core/heading',
 	'core/list',
 	'core/code',
+	'core/image',
+	'core/table',
 	'cortext/callout',
 ];
 

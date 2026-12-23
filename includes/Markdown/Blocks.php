@@ -49,6 +49,25 @@ final class Blocks {
 	}
 
 	/**
+	 * What was typed for the images of a body, when it isn't Cortext's own
+	 * form. It can hold what the blocks don't, like the width of an HTML one.
+	 *
+	 * @param string $content Serialized blocks.
+	 * @return array<int,mixed>
+	 */
+	public static function typed_images( string $content ): array {
+		$typed = array();
+		$visit = static function ( array $blocks ) use ( &$visit, &$typed ): void {
+			foreach ( $blocks as $block ) {
+				array_push( $typed, ...array_values( (array) ( $block['attrs'][ SourceStyle::ATTRIBUTE ]['images'] ?? array() ) ) );
+				$visit( $block['innerBlocks'] );
+			}
+		};
+		$visit( parse_blocks( $content ) );
+		return $typed;
+	}
+
+	/**
 	 * A body as `same()` compares it: without mention addresses, and with
 	 * apostrophes as the editor saves them, not as entities.
 	 *
@@ -57,6 +76,17 @@ final class Blocks {
 	public static function comparable( string $content ): string {
 		$content = implode( "\n\n", array_map( 'serialize_block', array_map( array( self::class, 'without_style' ), self::parse( $content ) ) ) );
 		$content = (string) preg_replace( Links::MENTION_LINK, '<a data-crtxt-mention="$1"></a>', $content );
+		// The editor and HTML filtering write an image's attributes in
+		// different orders, and end it in different ways.
+		$content = (string) preg_replace_callback(
+			'#<img\b((?:\s+[\w-]+="[^"]*")*)\s*/?>#',
+			static function ( array $found ): string {
+				preg_match_all( '#[\w-]+="[^"]*"#', $found[1], $attributes );
+				sort( $attributes[0] );
+				return '<img ' . implode( ' ', $attributes[0] ) . '>';
+			},
+			$content
+		);
 		// HTML filtering writes `<hr />` where the editor writes `<hr/>`.
 		$content = (string) preg_replace( '#\s+/>#', '/>', $content );
 		return str_replace( array( '&#039;', '&#39;', '&apos;' ), "'", $content );

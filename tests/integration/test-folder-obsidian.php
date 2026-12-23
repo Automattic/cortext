@@ -120,6 +120,28 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
 	}
 
+	public function test_images_stay_as_typed_when_another_paragraph_changes_in_cortext(): void {
+		$this->start();
+		$images = "![Desk](photo.png)\n\n![Desk|300](<../my photo.png> 'My desk')\n\n![Desk](my%20photo.png \"T\")\n\n![[Pasted image 1.png]]\n\n![[a_ b.png|300]]\n\nIn text ![x](<a b.png>) too.\n\n[![x](a.png)](b.pdf)\n\n<img src=\"photo.png\" width=\"300\">\n";
+		$this->put( 'Trip.md', "First.\n\n" . $images );
+		$this->ingest( 'Trip.md' );
+		$trip = $this->documents()[0];
+		$this->assertStringEndsWith( "First.\n\n" . $images, $this->read( 'Trip.md' ) );
+
+		$this->ask( 'POST', '/wp/v2/crtxt_documents/' . $trip, array( 'content' => str_replace( 'First.', 'Changed.', get_post( $trip )->post_content ) ) );
+		Folder::flush();
+		$this->assertStringEndsWith( "Changed.\n\n" . $images, $this->read( 'Trip.md' ) );
+
+		// Only how an image is written changes outside: that stays too.
+		$images = str_replace( array( '<a b.png>', 'width="300"' ), array( 'a%20b.png', 'width="400"' ), $images );
+		$this->put( 'Trip.md', str_replace( array( '<a b.png>', 'width="300"' ), array( 'a%20b.png', 'width="400"' ), $this->read( 'Trip.md' ) ) );
+		$this->ingest( 'Trip.md' );
+		$this->ask( 'POST', '/wp/v2/crtxt_documents/' . $trip, array( 'content' => str_replace( 'Changed.', 'Again.', get_post( $trip )->post_content ) ) );
+		Folder::flush();
+		$this->assertStringEndsWith( "Again.\n\n" . $images, $this->read( 'Trip.md' ) );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+	}
+
 	public function test_text_a_file_saves_over_stays_in_a_version(): void {
 		$plan = $this->page( 'Plan', 'Base.' );
 		$this->start();

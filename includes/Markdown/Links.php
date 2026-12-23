@@ -252,14 +252,38 @@ final class Links {
 	public function mark( string $html ): string {
 		$processor = new \WP_HTML_Tag_Processor( $html );
 		while ( $processor->next_tag( 'A' ) ) {
-			$href = (string) $processor->get_attribute( 'href' );
-			$id   = $this->document( $href );
+			$id = $this->document( (string) $processor->get_attribute( 'href' ) );
 			if ( $id > 0 ) {
 				$processor->set_attribute( 'href', self::PLACEHOLDER . $id );
-			} elseif ( self::is_relative( $href ) ) {
-				// A link to a file that isn't a document (yet) stays as
-				// written.
-				$processor->set_attribute( 'href', self::RELATIVE . rawurlencode( $href ) );
+			}
+		}
+		return $processor->get_updated_html();
+	}
+
+	/**
+	 * The address of an image as its block has it. WordPress takes what's
+	 * before a colon for a protocol, and drops it.
+	 *
+	 * @param string $url Address in the file.
+	 */
+	public static function stored( string $url ): string {
+		return self::is_relative( $url ) ? str_replace( ':', '%3A', $url ) : $url;
+	}
+
+	/**
+	 * HTML with the other relative addresses, of images and of files that
+	 * aren't a document (yet), inside one that URL cleaning keeps. It would
+	 * take `photo.png` for a site and make it `http://photo.png`.
+	 *
+	 * @param string $html HTML rendered from Markdown.
+	 */
+	public static function keep_relative( string $html ): string {
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag() ) {
+			$name = 'A' === $processor->get_tag() ? 'href' : 'src';
+			$url  = $processor->get_attribute( $name );
+			if ( is_string( $url ) && self::is_relative( $url ) ) {
+				$processor->set_attribute( $name, self::RELATIVE . rawurlencode( 'src' === $name ? self::stored( $url ) : $url ) );
 			}
 		}
 		return $processor->get_updated_html();
@@ -267,7 +291,8 @@ final class Links {
 
 	/**
 	 * Block markup with the placeholder links `mark()` made turned into
-	 * mentions. `HtmlToBlocks` writes links as `<a href="…">`.
+	 * mentions, and relative addresses as they were. `HtmlToBlocks` writes
+	 * links as `<a href="…">`.
 	 *
 	 * @param string $html Serialized blocks.
 	 */
@@ -278,8 +303,8 @@ final class Links {
 			$html
 		);
 		return (string) preg_replace_callback(
-			'#<a href="' . preg_quote( self::RELATIVE, '#' ) . '([^"]*)">#',
-			static fn( array $found ): string => '<a href="' . esc_attr( rawurldecode( $found[1] ) ) . '">',
+			'#="' . preg_quote( self::RELATIVE, '#' ) . '([^"]*)"#',
+			static fn( array $found ): string => '="' . esc_attr( rawurldecode( $found[1] ) ) . '"',
 			$html
 		);
 	}
