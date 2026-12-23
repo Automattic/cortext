@@ -329,7 +329,8 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
 		'root',
 		'media',
-		featuredId || 0
+		featuredId || 0,
+		{ enabled: Boolean( featuredId ) }
 	);
 	const coverBlockId = useSelect(
 		( select ) =>
@@ -862,7 +863,8 @@ export default function DocumentInspectorSidebar( {
 	const { record: currentRecord } = useEntityRecord(
 		'postType',
 		postType,
-		postId || 0
+		postId || 0,
+		{ enabled: Boolean( postId ) }
 	);
 	const isCollection = definesTrait( currentRecord );
 	const { isRevisionsMode, currentRevisionId, selectRevision } =

@@ -95,7 +95,8 @@ function SidebarRecentsRow( {
 	const { record } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		recent.id || 0
+		recent.id || 0,
+		{ enabled: Boolean( recent.id ) }
 	);
 	const merged = record ? { ...recent, ...record } : recent;
 	const { listIcon } = useDocumentRecord( merged );

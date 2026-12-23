@@ -146,7 +146,8 @@ export default function useBreadcrumbSegments(
 	const { record: document } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		documentId ?? 0
+		documentId ?? 0,
+		{ enabled: Boolean( documentId ) }
 	);
 
 	// Sidebar lists already subscribe to these two queries, so they answer

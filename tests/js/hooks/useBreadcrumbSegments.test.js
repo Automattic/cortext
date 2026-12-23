@@ -338,6 +338,29 @@ describe( 'useBreadcrumbSegments', () => {
 	} );
 } );
 
+describe( 'useBreadcrumbSegments without a document', () => {
+	it( 'requests no document until there is an ID', () => {
+		useEntityRecord.mockReturnValue( { record: null } );
+		const { rerender } = renderHook(
+			( { id } ) => useBreadcrumbSegments( id ),
+			{ initialProps: { id: null } }
+		);
+		const lastDocumentCall = () =>
+			useEntityRecord.mock.calls
+				.filter( ( [ , name ] ) => name === 'crtxt_document' )
+				.at( -1 );
+
+		expect( lastDocumentCall()[ 3 ] ).toEqual( { enabled: false } );
+
+		rerender( { id: 10 } );
+
+		expect( lastDocumentCall().slice( 2 ) ).toEqual( [
+			10,
+			{ enabled: true },
+		] );
+	} );
+} );
+
 describe( 'useBreadcrumbSegments for templates', () => {
 	const rowTemplate = {
 		id: 318,

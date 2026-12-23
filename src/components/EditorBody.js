@@ -478,7 +478,9 @@ function useHasLatestBlocks( postType, postId ) {
 }
 
 function useDocumentRecord( postType, postId ) {
-	const { record } = useEntityRecord( 'postType', postType, postId || 0 );
+	const { record } = useEntityRecord( 'postType', postType, postId || 0, {
+		enabled: Boolean( postId ),
+	} );
 	return record;
 }
 
