@@ -25,6 +25,9 @@ jest.mock( '@wordpress/notices', () => ( {
 	store: { name: 'core/notices' },
 } ) );
 
+// Needs the real stores: `undo-during-save.spec.js` covers it.
+jest.mock( '../../src/hooks/keepEditsDuringSave', () => () => () => {} );
+
 const mockTouchRecent = jest.fn();
 jest.mock( '../../src/hooks/useRecents', () => ( {
 	useRecents: () => ( { touchRecent: mockTouchRecent } ),

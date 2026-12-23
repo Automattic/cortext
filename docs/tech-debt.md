@@ -86,9 +86,9 @@ The second is a footer row for column summaries and table-level bulk actions. Th
 
 **Add-field header piggybacks on the DataViews actions column.**
 
-**What.** The table's `+ add field` button sits in DataViews' row-actions column header. `ColumnHeaderActions` finds `th.dataviews-view-table__actions-column` and portals the button there; CSS hides the built-in "Actions" label and keeps the header cell sticky on the right. The old synthetic `__add_field` column leaked into `view.fields`. Using the actions column avoids that, but still depends on DataViews internals. The create-field flow also reveals the new trailing column itself: it carries the created field ID back to `CollectionDataViews`, waits until the field marker exists in the rendered header, then scrolls `.dataviews-layout__container` to the right edge.
+**What.** The table's `+ add field` button sits in DataViews' row-actions column header. `ColumnHeaderActions` finds `th.dataviews-view-table__actions-column` and portals the button there; CSS hides the built-in "Actions" label and keeps the header cell sticky on the right. This depends on DataViews internals. The create-field flow also reveals the new trailing column itself: it carries the created field ID back to `CollectionDataViews`, waits until the field marker exists in the rendered header, then scrolls `.dataviews-layout__container` to the right edge.
 
-**Where.** `src/components/fields/ColumnHeaderActions.js` (actions-column lookup and portal), `src/components/CollectionDataViews.js` and `src/components/dataViewScroll.js` (created-field reveal and layout scroll), `src/components/CollectionDataViews.scss` (`.dataviews-view-table__actions-column` overrides), and the legacy `__add_field` cleanup in `src/components/CollectionDataViews.js`.
+**Where.** `src/components/fields/ColumnHeaderActions.js` (actions-column lookup and portal), `src/components/CollectionDataViews.js` and `src/components/dataViewScroll.js` (created-field reveal and layout scroll), and `src/components/CollectionDataViews.scss` (`.dataviews-view-table__actions-column` overrides).
 
 **Solution.** A trailing table-header slot, an add-column slot, or a header action area separate from per-row actions, plus refs for the table scroll wrapper and rendered headers. Then the portal targets a real extension point, the reveal code stops querying DataViews DOM, and the sticky/header-label CSS disappears.
 
@@ -132,7 +132,7 @@ DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as 
 
 That makes row reorder sensitive to DataViews DOM changes: density classes, bulk-selection cells, fullscreen mode, block embedding, and scroll containers all matter. Grid still uses before/after card targets because a linear row gap doesn't map cleanly to a two-dimensional card layout.
 
-**Where.** `src/components/DataViewRowReorder.js`, `src/components/RowDragHandle.js`, the mount in `src/components/CollectionDataViews.js`, and the row-reorder rules in `src/components/DataViewRowReorder.scss`.
+**Where.** `src/components/DataViewRowReorder.js`, `src/components/SubItemRowReorder.js` (tables with sub-items), `src/components/RowDragHandle.js`, the mount in `src/components/CollectionDataViews.js`, and the row-reorder rules in `src/components/DataViewRowReorder.scss`.
 
 **Solution.** Stable row ids/refs, a row-handle render prop, keyboard-aware reorder callbacks, a table/list gap model, and row preview/drop indicator hooks. Cortext would keep the REST/manual-order policy and drop the selectors, MutationObserver, portals, and transform bookkeeping.
 
@@ -176,7 +176,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the saved named views in `src/components/collectionViewConfig.js` (block attributes for embedded blocks, `cortext_view_config` meta for full-page collections). The Notion importer writes the same shape from PHP (`Importer::with_view_settings` in `includes/Notion/Importer.php`) and hashes it to tell later whether the view changed in Cortext, so it has to match what the normalizer keeps; a test in `tests/js/components/dataViewColumns.test.js` guards that.
 
-**Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
+**Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets.
 
 <a id="td-dataviews-grid-density"></a>
 
@@ -354,6 +354,16 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 **Where.** `savePromiseRef`, `savingWaitersRef`, `prevIsSavingRef`, `performSave`, `flushNow`, and the save-status effect in `src/hooks/useAutosave.js`.
 
 **Solution.** Gutenberg associates each response with the edits sent in that request and leaves later edits dirty. It should also return the active promise from `savePost()` or expose completion state for each request. Cortext could then remove the edit-reference check, content reapply, waiter bookkeeping, and local `isSaving` edge detection.
+
+<a id="td-undo-during-save"></a>
+
+**Undoing a change while it's being saved brings it back.**
+
+**What.** Since [Gutenberg #77100](https://github.com/WordPress/gutenberg/pull/77100), in WordPress 7.1, undo drops an edit that matches the last saved value, so the post doesn't look unsaved after undoing everything. During a save that value is still the old one. The undone edit is dropped, the response arrives with the change, and the change shows again, already saved. The undo step is spent, so another undo does nothing or takes back something older. Typing a title back to what it was does the same. Autosave runs a moment after every change, so this happens often in Cortext. While a save runs, Cortext watches for the response and puts back the fields changed since the save started.
+
+**Where.** `src/hooks/keepEditsDuringSave.js`, called from `performSave` in `src/hooks/useAutosave.js`.
+
+**Solution.** Core Data keeps an edit that differs from what a running save is sending, even if it matches the last saved value. Then this file can go.
 
 <a id="td-gutenberg-header-boundary"></a>
 
@@ -556,18 +566,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 **Solution.** Move each remaining piece to a partial keyed on the classes both sides render, as `src/blocks/document-icon/_style.scss` does, and give published properties the row detail's classes so one set of rules draws both. A check that renders a document in the canvas and on its page and compares computed styles would catch the next drift.
 
 ### Editor and workspace UX
-
-<a id="td-block-canvas-style-runtime-bridge"></a>
-
-**DataViews' bundled Emotion styles miss the BlockCanvas iframe.**
-
-**What.** Since WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
-
-`BlockCanvasStyleProvider` creates that cache with DataViews' Emotion instance and waits to mount the canvas children until the cache is ready. This avoids an unstyled first render without copying private component CSS into Cortext.
-
-**Where.** `BlockCanvasStyleProvider` and the `BlockCanvas` mount in `src/components/EditorBody.js`, plus the direct `@emotion/react` and `@emotion/cache` dependencies in `package.json`.
-
-**Solution.** The cache has to stay while `@wordpress/dataviews/wp` ships its own component copies because one Emotion module cannot provide context to another. Cortext can remove `CacheProvider` and the two Emotion dependencies when DataViews stops bundling those copies or exports a document provider built on the same Emotion instance.
 
 <a id="td-canvas-interface-skeleton-clone"></a>
 

@@ -22,7 +22,8 @@
  * The reason says why something was lost (`unsupported_block`,
  * `unreadable`, `link_not_imported`, `unsupported_property`,
  * `property_not_imported`, `values_only`, `save_failed`,
- * `file_not_copied`) and the kind says what it was, in the source's own
+ * `file_not_copied`, `views_not_in_export`, `status_groups_not_in_export`,
+ * `rows_not_in_export`) and the kind says what it was, in the source's own
  * terms (a block or property type). The document is where to go to fix it
  * by hand: the document that lost content, or the collection when the loss
  * belongs to it. A preview of an import, which has no documents yet, keys
@@ -70,6 +71,10 @@ final class Report {
 	public const FILE_NOT_COPIED       = 'file_not_copied';
 	public const PROPERTY_NOT_IMPORTED = 'property_not_imported';
 	public const VALUES_ONLY           = 'values_only';
+
+	public const VIEWS_NOT_IN_EXPORT         = 'views_not_in_export';
+	public const STATUS_GROUPS_NOT_IN_EXPORT = 'status_groups_not_in_export';
+	public const ROWS_NOT_IN_EXPORT          = 'rows_not_in_export';
 
 	public const CAUSE_NOT_SHARED            = 'not_shared';
 	public const CAUSE_NO_ACCESS             = 'no_access';

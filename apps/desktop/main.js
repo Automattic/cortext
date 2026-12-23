@@ -82,6 +82,7 @@ const LOADING_PAGE = path.resolve( __dirname, 'loading.html' );
 const ERROR_PAGE = path.resolve( __dirname, 'error.html' );
 const RUNTIME_SESSION_PARTITION = 'persist:cortext';
 const LOOK_READ_TIMEOUT_MS = 500;
+const SAVE_TIMEOUT_MS = 5000;
 // The local shell pages Cortext loads itself, before and instead of the runtime.
 const TRUSTED_DOCUMENT_URLS = [ LOADING_URL, ERROR_URL ];
 
@@ -140,15 +141,49 @@ function stopRuntimeBeforeQuit() {
 	return runtimeStopPromise;
 }
 
+// Saves what the page hasn't yet, while PHP can still take it. Quitting goes
+// ahead if the save fails or takes too long.
+async function saveBeforeQuit() {
+	// The loading and error pages have nothing to save, and a page still loading
+	// wouldn't answer until it's done.
+	if ( ! runtimeHandle || ! mainWindow ) {
+		return;
+	}
+	const { webContents } = mainWindow;
+	if ( webContents.isLoadingMainFrame() ) {
+		return;
+	}
+	let timer;
+	try {
+		await Promise.race( [
+			webContents.executeJavaScript( 'window.cortextSaveBeforeQuit?.()' ),
+			new Promise( ( resolve, reject ) => {
+				timer = setTimeout(
+					() => reject( new Error( 'the save took too long' ) ),
+					SAVE_TIMEOUT_MS
+				);
+			} ),
+		] );
+	} catch ( error ) {
+		console.error(
+			'[cortext-desktop] failed to save before quitting:',
+			error
+		);
+	} finally {
+		clearTimeout( timer );
+	}
+}
+
 function quitAfterRuntimeStops() {
 	if ( appQuitPromise ) {
 		return appQuitPromise;
 	}
-	// Reads the look while PHP stops: the page is still there until the app
-	// quits, and the read doesn't need PHP. A page that doesn't answer in time
+	quitting = true;
+	// Reads the look meanwhile: the page is still there until the app quits,
+	// and the read doesn't need PHP. A page that doesn't answer in time
 	// keeps the look it had; quitting never waits on it.
 	appQuitPromise = Promise.all( [
-		stopRuntimeBeforeQuit(),
+		saveBeforeQuit().then( stopRuntimeBeforeQuit ),
 		Promise.race( [
 			rememberAppearance( mainWindow ),
 			new Promise( ( resolve ) =>
@@ -434,7 +469,9 @@ async function loadSite( win, runtimeOrigin ) {
 	scheduleUpdateCheck( {
 		window: win,
 		onState: refreshMenu,
-		prepareQuit: () => {
+		prepareQuit: async () => {
+			// The updater closes the window before the app quits.
+			await saveBeforeQuit();
 			updaterQuitRequested = true;
 			quitting = true;
 		},

@@ -19,6 +19,7 @@
 @use "./components/mention/link-mention";
 @use "./styles/property-reference";
 @use "./components/fields/Chip" as chip;
+@use "./components/fields/url-link";
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
 @use "./components/mention/collection-color" as mention;
 @use "./components/appearance/tiles";

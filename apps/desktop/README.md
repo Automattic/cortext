@@ -5,6 +5,7 @@ on PHP and SQLite, so you do not need to set up a server to try it.
 
 ## Requirements
 
+- macOS 13 or later on Apple Silicon for the packaged app.
 - Node 24.x (matches the repo's `engines` field).
 - PHP 8.1+ with `pdo_sqlite`, either at `apps/desktop/runtime/bin/php`,
   via `CORTEXT_PHP_BIN`, or on `PATH`. If you use Homebrew,
