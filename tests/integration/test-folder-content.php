@@ -203,6 +203,64 @@ final class Test_Folder_Content extends Folder_Test_Case {
 		$this->assertStringContainsString( 'data-crtxt-property="' . $this->field_of( 'Books', 'Year' ) . '"', $this->find( 'Emma' )->post_content );
 	}
 
+	public function test_properties_made_from_others_on_both_sides_of_a_relation_come_back(): void {
+		$projects = $this->collection( 'Projects' );
+		$tasks    = $this->collection( 'Tasks' );
+		$budget   = $this->field( $projects, 'Budget', 'number' );
+		$points   = $this->field( $tasks, 'Points', 'number' );
+		$project  = $this->field(
+			$tasks,
+			'Project',
+			'relation',
+			array(
+				'related_collection_id' => $projects,
+				'reverse_title'         => 'Tasks',
+			)
+		);
+		$back     = (int) get_post_meta( $project, 'relation_reverse_field_id', true );
+		$this->field(
+			$tasks,
+			'Project budget',
+			'rollup',
+			array(
+				'rollup_relation_field_id' => $project,
+				'rollup_target_field_id'   => $budget,
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$this->field(
+			$projects,
+			'Total points',
+			'rollup',
+			array(
+				'rollup_relation_field_id' => $back,
+				'rollup_target_field_id'   => $points,
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$rocket = $this->row( $projects, 'Rocket', array( 'field-' . $budget => 100 ) );
+		$this->row(
+			$tasks,
+			'Paint',
+			array(
+				'field-' . $points  => 5,
+				'field-' . $project => array( $rocket ),
+			)
+		);
+		$this->start();
+		$files = array( $this->read( 'Projects.md' ), $this->read( 'Tasks.md' ), $this->read( 'Projects/Rocket.md' ) );
+		$this->assertStringContainsString( 'Total points', $files[0] );
+
+		$this->rebuild();
+		$this->assertSame( $files, array( $this->read( 'Projects.md' ), $this->read( 'Tasks.md' ), $this->read( 'Projects/Rocket.md' ) ) );
+		foreach ( array(
+			'Projects' => 3,
+			'Tasks'    => 3,
+		) as $title => $count ) {
+			$this->assertCount( $count, Document::collection_field_ids( $this->find( $title )->ID ) );
+		}
+	}
+
 	public function test_a_view_keeps_its_columns_and_their_widths(): void {
 		$books = $this->collection( 'Books' );
 		$this->field( $books, 'Pages', 'number' );
@@ -335,14 +393,14 @@ final class Test_Folder_Content extends Folder_Test_Case {
 		Folder::flush();
 	}
 
-	private function field( int $collection, string $title, string $type ): int {
+	private function field( int $collection, string $title, string $type, array $settings = array() ): int {
 		$id = (int) $this->ask(
 			'POST',
 			'/cortext/v1/collections/' . $collection . '/fields',
 			array(
 				'title' => $title,
 				'type'  => $type,
-			)
+			) + $settings
 		)['id'];
 		( new Document() )->register_field_meta();
 		return $id;

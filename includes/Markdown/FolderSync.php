@@ -826,7 +826,7 @@ final class FolderSync {
 						// Gone already when this was cut short before, or not the
 						// folder's to throw away.
 						$is_there = ! in_array( get_post_status( $id ), array( false, 'trash' ), true ) && Folder::can_read( $id );
-						if ( $is_there && ( $force || ! ( $this->is_behind( $id ) || ( Document::is_collection( $id ) && $this->has_live_members( $id ) ) ) ) ) {
+						if ( $is_there && ( $force || ! ( $this->is_behind( $id, true ) || ( Document::is_collection( $id ) && $this->has_live_members( $id ) ) ) ) ) {
 							Folder::whole( static fn() => self::throw_one_away( $id ) );
 						}
 						if ( ! $more() ) {
@@ -900,15 +900,20 @@ final class FolderSync {
 	/**
 	 * Whether a document holds something its file doesn't.
 	 *
-	 * @param int $id Document ID.
+	 * @param int  $id       Document ID.
+	 * @param bool $emptying Whether others are being thrown away, which takes
+	 *                       their links and properties off this one. Then only
+	 *                       a change marked to be written counts: `throw_away()`
+	 *                       leaves no marks.
 	 */
-	private function is_behind( int $id ): bool {
-		$path = $this->paths->stored( $id );
-		if ( '' !== (string) get_post_meta( $id, self::FOLDER_ONLY, true ) && is_dir( Folder::absolute( FolderPaths::stem( $path ) ) ) && ! Folder::exists( $path ) && ! $this->edited_inside( get_post( $id ) ) ) {
+	private function is_behind( int $id, bool $emptying = false ): bool {
+		$path   = $this->paths->stored( $id );
+		$edited = $emptying ? metadata_exists( 'post', $id, Folder::PENDING ) : $this->edited_inside( get_post( $id ) );
+		if ( '' !== (string) get_post_meta( $id, self::FOLDER_ONLY, true ) && is_dir( Folder::absolute( FolderPaths::stem( $path ) ) ) && ! Folder::exists( $path ) && ! $edited ) {
 			// A folder's page: the folder is its file.
 			return false;
 		}
-		return '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $this->edited_inside( get_post( $id ) ) || '' === (string) get_post_meta( $id, self::DB_HASH, true );
+		return '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $edited || '' === (string) get_post_meta( $id, self::DB_HASH, true );
 	}
 
 	/**
