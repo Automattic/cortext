@@ -5,6 +5,7 @@ const mockNavigate = jest.fn();
 const mockUseDocuments = jest.fn();
 const mockCreateDocument = jest.fn();
 let mockRecents = [];
+let mockRelated = [];
 let mockOpenId = null;
 let mockRecord;
 let mockIsShort = false;
@@ -21,6 +22,10 @@ jest.mock( '../../../src/hooks/useWorkspaceHomePath', () => ( {
 jest.mock( '../../../src/hooks/useRecents', () => ( {
 	useRecents: () => ( { recents: mockRecents } ),
 } ) );
+jest.mock( '../../../src/hooks/useRelatedDocuments', () => ( {
+	__esModule: true,
+	default: ( id ) => ( id ? mockRelated : [] ),
+} ) );
 jest.mock( '../../../src/hooks/useMediaQuery', () => ( {
 	__esModule: true,
 	default: ( query ) =>
@@ -31,11 +36,12 @@ jest.mock( '../../../src/hooks/useDocuments', () => ( {
 	default: ( args ) => mockUseDocuments( args ),
 } ) );
 jest.mock( '../../../src/documents', () => ( {
-	documentTitle: ( document ) => document.title?.raw ?? document.title,
+	documentTitle: ( document ) => document?.title?.raw ?? document?.title,
 	listIconForRecord: () => null,
 	useCreateDocument: () => mockCreateDocument,
 } ) );
 jest.mock( '../../../src/components/paletteCommandUtils', () => ( {
+	ACTIVE_STATUSES: [ 'draft', 'private', 'publish' ],
 	useCopyToClipboard: () => jest.fn(),
 	useDocumentAccess: () => ( { record: mockRecord } ),
 	useOpenDocumentId: () => mockOpenId,
@@ -179,6 +185,7 @@ beforeEach( () => {
 	mockUseDocuments.mockReset();
 	mockUseDocuments.mockImplementation( resolved( [] ) );
 	mockRecents = [];
+	mockRelated = [];
 	mockOpenId = null;
 	mockRecord = undefined;
 	mockIsShort = false;
@@ -234,6 +241,45 @@ describe( 'CommandPalette opening list', () => {
 			'New document…',
 			'New collection…',
 		] );
+	} );
+
+	it( 'lists the documents linked to the open one and what joins them', () => {
+		mockOpenId = 9;
+		mockRecord = { ...row, title: 'Kind of Blue' };
+		mockRecents = [ notes ];
+		mockRelated = [
+			{ ...ada, link: 'Artist' },
+			// Already in recents.
+			{ ...notes, link: 'Mentions this' },
+			{ id: 41, title: 'So What', path: 'so-what-41', link: 'Tracks' },
+			{ id: 42, title: 'Columbia', path: 'columbia-42', link: 'Label' },
+			{ id: 43, title: 'Fourth', path: 'fourth-43', link: 'Tracks' },
+		];
+		renderPalette();
+
+		expect( screen.getByText( 'Linked to Kind of Blue' ) ).toBeVisible();
+		expect( options().slice( 0, 4 ) ).toEqual( [
+			'NotesTeam',
+			'AdaArtist',
+			'So WhatTracks',
+			'ColumbiaLabel',
+		] );
+		expect( options() ).toHaveLength( 7 );
+	} );
+
+	it( 'lists the last edited rows of the open collection', () => {
+		mockOpenId = 12;
+		mockRecord = {
+			id: 12,
+			title: 'People',
+			status: 'private',
+			cortext_defines_trait: true,
+		};
+		mockRelated = [ ada ];
+		renderPalette();
+
+		expect( screen.getByText( 'Last edited in People' ) ).toBeVisible();
+		expect( options()[ 0 ] ).toBe( 'Ada' );
 	} );
 
 	it( 'offers ways to start when there is nothing to go back to', () => {

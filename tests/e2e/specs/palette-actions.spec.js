@@ -484,6 +484,48 @@ test.describe( 'Command palette actions', () => {
 		}
 	} );
 
+	test( 'opens with the documents linked to the open page', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let target;
+		let document;
+
+		try {
+			target = await createPage( requestUtils, {
+				title: `Palette linked ${ suffix }`,
+			} );
+			document = await createPage( requestUtils, {
+				title: `Palette hub ${ suffix }`,
+				content: `<!-- wp:paragraph --><p><a class="cortext-mention" data-crtxt-mention="${ target.id }" href="${ target.link }">Linked</a></p><!-- /wp:paragraph -->`,
+			} );
+			const related = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes(
+					`/cortext/v1/graph/${ document.id }/related`
+				)
+			);
+			await openDocument( admin, page, document );
+			await related;
+
+			await openPalette( page );
+			await expect(
+				page.getByText( `Linked to Palette hub ${ suffix }` )
+			).toBeVisible();
+			await page
+				.getByRole( 'option', {
+					name: `Palette linked ${ suffix } Mentioned here`,
+				} )
+				.click();
+
+			await expect.poll( () => openedId( page ) ).toBe( target.id );
+		} finally {
+			await deletePage( requestUtils, document );
+			await deletePage( requestUtils, target );
+		}
+	} );
+
 	test( 'restores the open document from Trash', async ( {
 		admin,
 		page,

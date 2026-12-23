@@ -88,6 +88,13 @@ $palette-footer-height: $grid-unit-20 * 2 + 1px;
 		white-space: nowrap;
 	}
 
+	// A document's title can be long.
+	.cortext-command-palette__group [cmdk-group-heading] {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	.cortext-command-palette__group + .cortext-command-palette__group [cmdk-group-heading] {
 		border-top: var(--cortext-shell-border-width, 1px) solid var(--cortext-chrome-border);
 	}
