@@ -20,6 +20,11 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/document-archive` | Archives a document and the documents inside it. |
 | `cortext/document-unarchive` | Brings an archived document and the documents inside it back. |
 | `cortext/document-trash` | Moves a document and the documents inside it to Trash. Never deletes for good. |
+| `cortext/document-duplicate` | Copies a document next to it. A collection is copied with its properties, but without the documents in it. |
+| `cortext/document-lock` | Locks a document, so its content and properties can't be changed. |
+| `cortext/document-unlock` | Unlocks a document, so it can be edited again. |
+| `cortext/document-favorite` | Adds a document to the current user's favorites. |
+| `cortext/document-unfavorite` | Removes a document from the current user's favorites. |
 
 The first three return the results in `items`, and how many there are in `pagination` (`total` and `total_pages`), like WordPress's own query abilities. The two that return documents take the page to read in `pagination` too (`page` and `per_page`).
 

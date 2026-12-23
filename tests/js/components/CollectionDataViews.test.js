@@ -1598,7 +1598,8 @@ describe( 'CollectionDataViews archive actions', () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		const { action, rowsState } = renderRowActions( [ row ] );
 		const copy = { id: 9, slug: 'copy-of-one', type: 'crtxt_document' };
-		apiFetch.mockReset().mockResolvedValueOnce( { id: 9, post: copy } );
+		runAbility.mockResolvedValueOnce( { id: 9, skipped_fields: [] } );
+		apiFetch.mockReset().mockResolvedValueOnce( copy );
 
 		await act( async () => {
 			await action( 'duplicate-row' ).callback( [ row ] );

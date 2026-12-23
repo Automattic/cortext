@@ -14,10 +14,15 @@ import { useCallback, useMemo } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
 	box as archiveIcon,
+	copy as duplicateIcon,
+	lock as lockIcon,
 	pencil as renameIcon,
 	people as peopleIcon,
 	plus as newIcon,
+	starEmpty,
+	starFilled,
 	trash as trashIcon,
+	unlock as unlockIcon,
 } from '@wordpress/icons';
 import { useNavigate, useParams } from '@tanstack/react-router';
 
@@ -27,6 +32,7 @@ import {
 	documentTitle,
 	useCreateDocument,
 	useDocumentActions,
+	useFavoriteToggle,
 } from '../documents';
 import { undoAction } from '../documents/actions';
 import { documentFeatures } from '../documents/capabilities';
@@ -174,6 +180,16 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	const actions = useDocumentActions();
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( 'core/notices' );
+	const navigate = useNavigate();
+	const favorites = useFavoriteToggle( {
+		onError: ( message ) =>
+			message &&
+			createErrorNotice( message, {
+				id: 'cortext-palette-action-error',
+				type: 'snackbar',
+			} ),
+	} );
+	const isFavorite = favorites.isFavorite( record );
 	const promptForNewDocument = useNewDocumentPrompt( run, openPrompt );
 	const title = documentTitle( record );
 	const features = documentFeatures( record );
@@ -202,6 +218,35 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			previousTitle &&
 				( () => rename( previousTitle, newTitle ).catch( () => {} ) )
 		);
+	};
+
+	const duplicate = async () => {
+		const copy = await actions.duplicate( record );
+		confirm(
+			'cortext-palette-duplicate',
+			__( 'Document duplicated.', 'cortext' ),
+			async () => {
+				const trashed = await actions.trash( copy ).catch( () => null );
+				if ( trashed ) {
+					navigate( {
+						to: '/$',
+						params: { _splat: computeDocumentUri( record ) },
+					} );
+				}
+			}
+		);
+	};
+
+	const toggleFavorite = async ( adding ) => {
+		if ( await favorites.toggle( record ) ) {
+			confirm(
+				'cortext-palette-favorite',
+				adding
+					? __( 'Added to favorites.', 'cortext' )
+					: __( 'Removed from favorites.', 'cortext' ),
+				() => toggleFavorite( ! adding )
+			);
+		}
 	};
 
 	useCommand( {
@@ -282,6 +327,43 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	} );
 
 	useCommand( {
+		name: 'cortext/action/duplicate',
+		label: __( 'Duplicate', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: duplicateIcon,
+		disabled:
+			! permissions.canCreate || ! permissions.canUpdate || ! isActive,
+		callback: ( { close } ) => run( close, duplicate ),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/lock',
+		label: isLocked ? __( 'Unlock', 'cortext' ) : __( 'Lock', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: isLocked ? unlockIcon : lockIcon,
+		disabled: ! permissions.canUpdate || ! isActive,
+		callback: ( { close } ) =>
+			run( close, () =>
+				isLocked ? actions.unfreeze( record ) : actions.freeze( record )
+			),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/favorite',
+		label: isFavorite
+			? __( 'Remove from favorites', 'cortext' )
+			: __( 'Add to favorites', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: isFavorite ? starFilled : starEmpty,
+		disabled: favorites.disabled || ! isActive,
+		callback: ( { close } ) =>
+			run( close, () => toggleFavorite( ! isFavorite ) ),
+	} );
+
+	useCommand( {
 		name: 'cortext/action/archive',
 		label: __( 'Archive', 'cortext' ),
 		context: CONTEXT,
@@ -343,11 +425,22 @@ export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
 		[]
 	);
 	const run = useRunFromPalette( focusCanvas );
+	const { createWarningNotice } = useDispatch( 'core/notices' );
+	const onDuplicateNotice = useCallback(
+		( message ) =>
+			message &&
+			createWarningNotice( message, {
+				id: 'cortext-palette-duplicate-notice',
+				type: 'snackbar',
+			} ),
+		[ createWarningNotice ]
+	);
 
 	// The palette has no sidebar to hand focus back to, so the actions run
-	// without the sidebar's callbacks, like the inspector's actions panel.
+	// without the sidebar's focus callbacks, like the inspector's actions
+	// panel. What the sidebar shows inline goes to a snackbar instead.
 	return (
-		<DocumentsProvider>
+		<DocumentsProvider onDuplicateNotice={ onDuplicateNotice }>
 			<NewDocumentCommand
 				canCreate={ Boolean( canCreate ) }
 				run={ run }

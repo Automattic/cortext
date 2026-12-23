@@ -746,12 +746,11 @@ async function setDocumentFrozen( record, ctx, frozen ) {
 	// Apply the returned record while the editors are still held, so they go
 	// straight from the brief lock to the new state without a flash between.
 	const response = await runWithEditorsLocked( ctx, async () => {
-		const result = await apiFetch( {
-			path: `/cortext/v1/documents/${ record.id }/${
-				frozen ? 'freeze' : 'unfreeze'
-			}`,
-			method: 'POST',
-		} );
+		await runAbility(
+			frozen ? 'cortext/document-lock' : 'cortext/document-unlock',
+			{ id: record.id }
+		);
+		const result = { post: await fetchDocumentRecord( record.id ) };
 		receiveLifecyclePost( result, ctx );
 		return result;
 	} ).catch(

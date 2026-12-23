@@ -89,6 +89,52 @@ function expectLifecycleInvalidations( ctx ) {
 	} );
 }
 
+describe( 'freezeDocument and unfreezeDocument', () => {
+	function lockingCtx( calls ) {
+		return makeCtx( {
+			lockEditors: jest.fn( () => () => calls.push( 'unlock' ) ),
+			flushActiveEditor: jest.fn().mockResolvedValue( true ),
+			receiveEntityRecords: jest.fn( () => calls.push( 'receive' ) ),
+		} );
+	}
+
+	it.each( [
+		[ 'cortext/document-lock', freezeDocument ],
+		[ 'cortext/document-unlock', unfreezeDocument ],
+	] )(
+		'runs %s and applies the record before the editors unlock',
+		async ( ability, action ) => {
+			const calls = [];
+			const ctx = lockingCtx( calls );
+			const post = { id: 9, cortext_frozen: true };
+			mockAbility( { id: 9 }, post );
+
+			await action( { id: 9 }, ctx );
+
+			expect( runAbility ).toHaveBeenCalledWith( ability, { id: 9 } );
+			expectRecordFetched( 9 );
+			expect( ctx.receiveEntityRecords ).toHaveBeenCalledWith(
+				'postType',
+				DOCUMENT_POST_TYPE,
+				[ post ]
+			);
+			expect( calls ).toEqual( [ 'receive', 'unlock' ] );
+		}
+	);
+
+	it( 'skips the ability when the open editor could not save', async () => {
+		const calls = [];
+		const ctx = lockingCtx( calls );
+		ctx.flushActiveEditor.mockResolvedValue( false );
+
+		await expect( freezeDocument( { id: 9 }, ctx ) ).resolves.toBeNull();
+
+		expect( runAbility ).not.toHaveBeenCalled();
+		expect( ctx.createErrorNotice ).toHaveBeenCalled();
+		expect( calls ).toEqual( [ 'unlock' ] );
+	} );
+} );
+
 describe( 'createDocument', () => {
 	it( 'creates through the ability and returns the full record', async () => {
 		const ctx = makeCtx();
@@ -1185,7 +1231,7 @@ describe( 'failure snackbars', () => {
 
 	it( 'reports a failed duplicate', async () => {
 		const ctx = makeCtx( { navigate: jest.fn() } );
-		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
+		runAbility.mockRejectedValueOnce( new Error( 'Nope' ) );
 
 		await expectReportedOnce(
 			duplicateDocument( { id: 7 }, ctx ),
@@ -1198,13 +1244,15 @@ describe( 'failure snackbars', () => {
 	it( 'says which links a row copy leaves out', async () => {
 		const onDuplicateNotice = jest.fn();
 		const ctx = makeCtx( { navigate: jest.fn(), onDuplicateNotice } );
-		apiFetch.mockResolvedValueOnce( {
-			id: 8,
-			slug: 'copy',
-			skipped_fields: [
-				{ id: 3, title: 'Owner', reason: 'hidden_collection' },
-			],
-		} );
+		mockAbility(
+			{
+				id: 8,
+				skipped_fields: [
+					{ id: 3, title: 'Owner', reason: 'hidden_collection' },
+				],
+			},
+			{ id: 8, slug: 'copy' }
+		);
 
 		await duplicateDocument( { id: 7 }, ctx );
 
