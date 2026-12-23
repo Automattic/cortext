@@ -1336,13 +1336,15 @@ describe( 'failure snackbars', () => {
 	it( 'says which links a row copy leaves out', async () => {
 		const onDuplicateNotice = jest.fn();
 		const ctx = makeCtx( { navigate: jest.fn(), onDuplicateNotice } );
-		apiFetch.mockResolvedValueOnce( {
-			id: 8,
-			slug: 'copy',
-			skipped_fields: [
-				{ id: 3, title: 'Owner', reason: 'hidden_collection' },
-			],
-		} );
+		mockAbility(
+			{
+				id: 8,
+				skipped_fields: [
+					{ id: 3, title: 'Owner', reason: 'hidden_collection' },
+				],
+			},
+			{ id: 8, slug: 'copy' }
+		);
 
 		await duplicateDocument( { id: 7 }, ctx );
 
