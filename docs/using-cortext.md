@@ -57,7 +57,7 @@ Each **document in a collection** has its own values for its trait's properties.
 
 - **Home.** Home opens the document you set as your workspace home. Pick one with "Set as home" in its menu.
 - **Favorites and recents.** Star a document with "Add to favorites" to keep it at the top of the sidebar. Recents lists the last five documents you opened. Both are yours alone: other people on the site have their own.
-- **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. The highlighted result shows a preview.
+- **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. It opens with your recent documents, so Cmd+K and Enter take you back to the last one. The first letters of a command's words find it too: type `gt` to go to Trash, or `nd` for a new document. Actions that remove something or change who can see it, like Move to Trash or Publish, need their name typed. The highlighted result shows a preview.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
 - **Graph.** Graph, in the sidebar, maps your documents and how they link: mentions, relations and subpages. Click one to peek at it. The Graph panel in a document's details shows only the documents around it.

@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react';
 
 import AppPaletteCommands from '../../../src/components/AppPaletteCommands';
-import { outranksDocuments } from '../../../src/components/paletteRanking';
+import { commandMatch } from '../../../src/components/paletteRanking';
 
 const mockUseCommand = jest.fn();
 
@@ -110,11 +110,13 @@ describe( 'AppPaletteCommands', () => {
 		'auto',
 		'system mode',
 		'switch to system mode',
-	] )( 'finds matching the system by "%s", above documents', ( search ) => {
+	] )( 'finds matching the system by "%s"', ( search ) => {
 		renderCommands();
-		const { label, keywords } = registered(
-			'cortext/app/color-scheme-auto'
-		);
-		expect( outranksDocuments( label, search, keywords ) ).toBe( true );
+		expect(
+			commandMatch(
+				registered( 'cortext/app/color-scheme-auto' ),
+				search
+			)
+		).toBe( 'words' );
 	} );
 } );

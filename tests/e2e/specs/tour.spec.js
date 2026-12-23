@@ -352,6 +352,7 @@ test.describe( 'Guided tour', () => {
 		await page.evaluate( () => {
 			window.dispatchEvent( new Event( 'cortext:open-command-palette' ) );
 		} );
+		await page.getByPlaceholder( 'Search or run a command' ).fill( 'tour' );
 		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
 
 		await expect( welcome ).toBeVisible();
@@ -372,6 +373,7 @@ test.describe( 'Guided tour', () => {
 		// which hides it for this screen.
 		await page.locator( '.cortext-sidebar__quick-action--search' ).click();
 		await expect( traits ).toBeHidden();
+		await page.getByPlaceholder( 'Search or run a command' ).fill( 'tour' );
 		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
 
 		await expect( step( page, 'Welcome to Cortext' ) ).toBeVisible();

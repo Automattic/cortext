@@ -1,7 +1,7 @@
 /**
  * Command palette actions that create documents: pages and collections at
  * the top level or inside the open document, and documents in the open
- * collection.
+ * collection or the open document's one.
  */
 
 import { useCommand } from '@wordpress/commands';
@@ -21,7 +21,12 @@ import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { collectionIcon } from './cortextIcons';
-import { ACTIVE_STATUSES, CONTEXT, PromptItem } from './paletteCommandUtils';
+import {
+	ACTIVE_STATUSES,
+	CONTEXT,
+	PromptItem,
+	useDocumentAccess,
+} from './paletteCommandUtils';
 
 // Asks for a title, runs `create( title )` and opens what it returns, with
 // `search` for the address when given.
@@ -150,13 +155,7 @@ function useNewRowPrompt( run, openPrompt, collectionId ) {
 	} );
 }
 
-function OpenDocumentCreateCommands( {
-	record,
-	canCreate,
-	canUpdate,
-	run,
-	openPrompt,
-} ) {
+function OpenDocumentCreateCommands( { record, canCreate, run, openPrompt } ) {
 	const promptForDocument = useNewDocumentPrompt(
 		run,
 		openPrompt,
@@ -167,22 +166,14 @@ function OpenDocumentCreateCommands( {
 		openPrompt,
 		record.id
 	);
-	const promptForRow = useNewRowPrompt( run, openPrompt, record.id );
-	const title = documentTitle( record );
-	const isActive = ACTIVE_STATUSES.includes( record.status );
 	const canCreateInside =
-		canCreate && isActive && documentFeatures( record ).canCreateChild;
+		canCreate &&
+		ACTIVE_STATUSES.includes( record.status ) &&
+		documentFeatures( record ).canCreateChild;
 
-	// These are matched without the title, so searching for the open
-	// document finds the document, not these actions.
 	useCommand( {
 		name: 'cortext/action/new-document-inside',
-		searchLabel: __( 'Add a document inside', 'cortext' ),
-		label: sprintf(
-			/* translators: %s: title of the open document */
-			__( 'Add a document inside “%s”…', 'cortext' ),
-			title
-		),
+		label: __( 'New document inside…', 'cortext' ),
 		context: CONTEXT,
 		category: 'action',
 		icon: newIcon,
@@ -192,12 +183,7 @@ function OpenDocumentCreateCommands( {
 
 	useCommand( {
 		name: 'cortext/action/new-collection-inside',
-		searchLabel: __( 'Add a collection inside', 'cortext' ),
-		label: sprintf(
-			/* translators: %s: title of the open document */
-			__( 'Add a collection inside “%s”…', 'cortext' ),
-			title
-		),
+		label: __( 'New collection inside…', 'cortext' ),
 		context: CONTEXT,
 		category: 'action',
 		icon: collectionIcon,
@@ -205,24 +191,48 @@ function OpenDocumentCreateCommands( {
 		callback: promptForCollection,
 	} );
 
+	return null;
+}
+
+// Creates a document in a collection: the open one, or the one the open
+// document is in, so an album offers another album.
+function NewInCollectionCommand( {
+	collection,
+	canCreate,
+	canUpdate,
+	run,
+	openPrompt,
+} ) {
+	const promptForRow = useNewRowPrompt( run, openPrompt, collection.id );
+	const singularName = collection.meta?.cortext_singular_name?.trim();
+
 	// Adding a document changes the collection, so it takes being able to
 	// edit it, as in the table.
 	useCommand( {
 		name: 'cortext/action/new-row',
-		searchLabel: __( 'Add a document to', 'cortext' ),
-		label: sprintf(
-			/* translators: %s: title of the open collection */
-			__( 'Add a document to “%s”…', 'cortext' ),
-			title
-		),
+		label: singularName
+			? sprintf(
+					/* translators: %s: what a collection calls one of its documents, like "Album" */
+					__( 'New %s…', 'cortext' ),
+					singularName
+			  )
+			: sprintf(
+					/* translators: %s: title of a collection */
+					__( 'New document in “%s”…', 'cortext' ),
+					documentTitle( collection )
+			  ),
+		// Without a singular name it's matched without the title, so
+		// searching for the collection finds the collection.
+		searchLabel: singularName
+			? undefined
+			: __( 'New document in', 'cortext' ),
 		context: CONTEXT,
 		category: 'action',
 		icon: newIcon,
 		disabled:
 			! canCreate ||
 			! canUpdate ||
-			! isActive ||
-			! definesTrait( record ),
+			! ACTIVE_STATUSES.includes( collection.status ),
 		callback: promptForRow,
 	} );
 
@@ -259,10 +269,14 @@ function TopLevelCreateCommands( { canCreate, run, openPrompt } ) {
 export default function CreatePaletteCommands( {
 	record,
 	canCreate,
-	canUpdate,
 	run,
 	openPrompt,
 } ) {
+	const collectionId = definesTrait( record )
+		? record.id
+		: Number( record?.cortext_row_collection ) || null;
+	const { record: collection, canUpdate } = useDocumentAccess( collectionId );
+
 	return (
 		<>
 			<TopLevelCreateCommands
@@ -274,7 +288,15 @@ export default function CreatePaletteCommands( {
 				<OpenDocumentCreateCommands
 					record={ record }
 					canCreate={ canCreate }
-					canUpdate={ canUpdate }
+					run={ run }
+					openPrompt={ openPrompt }
+				/>
+			) }
+			{ collection && (
+				<NewInCollectionCommand
+					collection={ collection }
+					canCreate={ canCreate }
+					canUpdate={ Boolean( canUpdate ) }
 					run={ run }
 					openPrompt={ openPrompt }
 				/>
