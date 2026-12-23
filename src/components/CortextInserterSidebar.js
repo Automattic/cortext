@@ -10,11 +10,13 @@
 // Keep Gutenberg's class names so its sidebar styles apply here too.
 // eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 import { __experimentalLibrary as InserterLibrary } from '@wordpress/block-editor';
+import { useViewportMatch } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { useCallback, useRef } from '@wordpress/element';
 import { ESCAPE } from '@wordpress/keycodes';
 
+import useCloseWatcher from '../hooks/useCloseWatcher';
 import { unlock } from '../lock-unlock';
 import './CortextInserterSidebar.scss';
 
@@ -29,6 +31,8 @@ export default function CortextInserterSidebar() {
 	const close = useCallback( () => {
 		setIsInserterOpened( false );
 	}, [ setIsInserterOpened ] );
+	// On a narrow screen it covers the document.
+	useCloseWatcher( useViewportMatch( 'medium', '<' ), close );
 
 	const onKeyDown = useCallback(
 		( event ) => {
