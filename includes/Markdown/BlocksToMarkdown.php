@@ -4,7 +4,7 @@
  *
  * Each top-level block is written as plain Markdown when it has a plain
  * form: paragraphs, headings, lists and to-do lists, quotes, code,
- * separators and images. The Markdown is then read back with
+ * separators, images and simple tables. The Markdown is then read back with
  * `MarkdownToBlocks`, and only kept when it gives the same block. Any
  * other block, or one whose Markdown doesn't come back the same, is kept
  * whole in a `block` fence, with the IDs it holds swapped for UUIDs (see
@@ -36,6 +36,9 @@ final class BlocksToMarkdown {
 
 	/** Inline formats Markdown has no syntax for, kept as inline HTML. */
 	private const HTML_FORMATS = array( 'kbd', 'sup', 'sub', 'mark' );
+
+	/** Widest table whose columns are lined up, in characters. */
+	private const TABLE_WIDTH = 120;
 
 	private MarkdownToBlocks $reader;
 
@@ -216,6 +219,9 @@ final class BlocksToMarkdown {
 			case 'core/separator':
 				return array() === $attrs ? '---' : null;
 
+			case 'core/table':
+				return array() === $attrs ? $this->table( $html ) : null;
+
 			case 'core/image':
 				if ( array() !== $attrs ) {
 					return null;
@@ -229,6 +235,69 @@ final class BlocksToMarkdown {
 		}
 
 		return null;
+	}
+
+	/**
+	 * A table with its columns lined up, or null for one Markdown can't
+	 * carry: with a caption, a footer, merged cells, several header rows or a
+	 * column whose cells aren't all aligned the same. Markdown tables always
+	 * have a header, so one without it gets an empty one, which is read back
+	 * as none.
+	 *
+	 * @param string $html The block's HTML.
+	 */
+	private function table( string $html ): ?string {
+		$root  = HtmlTree::parse_fragment( $html );
+		$table = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'table' === $node['tag'] );
+		$rows  = array();
+		$align = array();
+		foreach ( null === $table ? array() : HtmlTree::elements( $table ) as $section ) {
+			foreach ( HtmlTree::elements( $section ) as $row ) {
+				$cells = array();
+				foreach ( HtmlTree::elements( $row ) as $cell ) {
+					$inline = $this->inline( $cell['children'] );
+					if ( null === $inline ) {
+						return null;
+					}
+					$align[ count( $cells ) ] = $align[ count( $cells ) ] ?? HtmlTree::attribute( $cell, 'data-align' );
+					// A cell is one line, and `|` ends it even inside code.
+					$cells[] = trim( (string) preg_replace( '/(?<!\\\\)\|/', '\\\\|', str_replace( "\\\n", '<br>', $inline ) ) );
+				}
+				if ( 'thead' !== $section['tag'] && array() === $rows ) {
+					$rows[] = array_fill( 0, count( $cells ), '' );
+				}
+				$rows[] = $cells;
+			}
+		}
+		if ( array() === $rows || array() === $rows[0] ) {
+			return null;
+		}
+
+		$widths = array_map( static fn( int $column ): int => max( 3, ...array_map( static fn( array $cells ): int => mb_strwidth( $cells[ $column ] ?? '' ), $rows ) ), array_keys( $rows[0] ) );
+		if ( array_sum( $widths ) > self::TABLE_WIDTH ) {
+			// Lining up long cells would only add blanks.
+			$widths = array_fill( 0, count( $widths ), 3 );
+		}
+		$rules = array();
+		foreach ( $widths as $column => $width ) {
+			$side    = $align[ $column ] ?? '';
+			$rules[] = ( in_array( $side, array( 'left', 'center' ), true ) ? ':' : '-' ) . str_repeat( '-', $width - 2 ) . ( in_array( $side, array( 'right', 'center' ), true ) ? ':' : '-' );
+		}
+		array_splice( $rows, 1, 0, array( $rules ) );
+
+		$lines = array();
+		foreach ( $rows as $cells ) {
+			foreach ( $cells as $column => $cell ) {
+				$blank            = max( 0, ( $widths[ $column ] ?? 0 ) - mb_strwidth( $cell ) );
+				$before           = array(
+					'right'  => $blank,
+					'center' => intdiv( $blank, 2 ),
+				)[ $align[ $column ] ?? '' ] ?? 0;
+				$cells[ $column ] = str_repeat( ' ', $before ) . $cell . str_repeat( ' ', $blank - $before );
+			}
+			$lines[] = '| ' . implode( ' | ', $cells ) . ' |';
+		}
+		return implode( "\n", $lines );
 	}
 
 	/**

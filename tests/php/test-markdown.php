@@ -51,6 +51,63 @@ HTML;
 		$this->assertTrue( Blocks::same( self::BODY, ( new MarkdownToBlocks() )->convert( $markdown ) ) );
 	}
 
+	/**
+	 * Tables, with what they look like in the file; null for one that needs
+	 * a `block` fence.
+	 *
+	 * @return array<string,array{0:string,1:?string}>
+	 */
+	public static function tables(): array {
+		$right = ' class="has-text-align-right" data-align="right"';
+		$mid   = ' class="has-text-align-center" data-align="center"';
+		return array(
+			'with a header'         => array(
+				"<thead><tr><th>Name</th><th$right>Año</th></tr></thead><tbody><tr><td><strong>Emma</strong></td><td$right>1815</td></tr><tr><td></td><td$right>1</td></tr></tbody>",
+				"| Name     |  Año |\n| -------- | ---: |\n| **Emma** | 1815 |\n|          |    1 |",
+			),
+			'without a header'      => array(
+				'<tbody><tr><td>One</td><td>Two</td></tr></tbody>',
+				"|     |     |\n| --- | --- |\n| One | Two |",
+			),
+			'aligned, no header'    => array( "<tbody><tr><td$mid>One</td></tr><tr><td$mid>Two</td></tr></tbody>", "|     |\n| :-: |\n| One |\n| Two |" ),
+			'pipes and line breaks' => array(
+				'<thead><tr><th>a|b</th><th>Code</th></tr></thead><tbody><tr><td>One<br>two</td><td><code>x | y</code></td></tr></tbody>',
+				"| a\\|b       | Code     |\n| ---------- | -------- |\n| One<br>two | `x \\| y` |",
+			),
+			'a header alone'        => array( '<thead><tr><th>One</th></tr></thead>', "| One |\n| --- |" ),
+			'an empty header'       => array( '<thead><tr><th></th></tr></thead><tbody><tr><td>One</td></tr></tbody>', null ),
+			'a caption'             => array( '<tbody><tr><td>One</td></tr></tbody></table><figcaption class="wp-element-caption">Two</figcaption>', null ),
+			'a footer'              => array( '<tbody><tr><td>One</td></tr></tbody><tfoot><tr><td>Two</td></tr></tfoot>', null ),
+			'merged cells'          => array( '<tbody><tr><td colspan="2">One</td></tr><tr><td>Two</td><td>Three</td></tr></tbody>', null ),
+			'two header rows'       => array( '<thead><tr><th>One</th></tr><tr><th>Two</th></tr></thead><tbody><tr><td>Three</td></tr></tbody>', null ),
+			'cells not lined up'    => array( "<tbody><tr><td$mid>One</td></tr><tr><td>Two</td></tr></tbody>", null ),
+			'a header in a row'     => array( '<tbody><tr><th>One</th><td>Two</td></tr></tbody>', null ),
+			'a list in a cell'      => array( '<tbody><tr><td><ul><li>One</li></ul></td></tr></tbody>', null ),
+			'a color in a cell'     => array( '<tbody><tr><td><mark style="color:red">One</mark></td></tr></tbody>', null ),
+		);
+	}
+
+	/**
+	 * Tables come back from the file as they were, whether or not Markdown
+	 * can carry them.
+	 *
+	 * @dataProvider tables
+	 *
+	 * @param string      $table    Table HTML.
+	 * @param string|null $expected Its Markdown.
+	 */
+	public function test_tables_round_trip( string $table, ?string $expected ): void {
+		$content  = '<!-- wp:table --><figure class="wp-block-table"><table class="has-fixed-layout">' . $table . ( str_contains( $table, '</table>' ) ? '' : '</table>' ) . '</figure><!-- /wp:table -->';
+		$writer   = new BlocksToMarkdown();
+		$markdown = $writer->convert( $content );
+
+		$this->assertSame( null === $expected ? array( 'core/table' => 1 ) : array(), $writer->stats['fenced'] );
+		if ( null !== $expected ) {
+			$this->assertSame( $expected . "\n", $markdown );
+		}
+		$this->assertTrue( Blocks::same( $content, ( new MarkdownToBlocks() )->convert( $markdown ) ) );
+	}
+
 	public function test_blocks_without_a_markdown_form_are_fenced_whole(): void {
 		$content = '<!-- wp:paragraph {"align":"center"} --><p class="has-text-align-center">Centered</p><!-- /wp:paragraph -->'
 			. '<!-- wp:paragraph --><p>Hi <a class="cortext-mention" data-crtxt-mention="12" href="https://example.com/x">X</a></p><!-- /wp:paragraph -->';

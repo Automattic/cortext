@@ -167,6 +167,8 @@ final class MarkdownToBlocks {
 		}
 
 		$html = (string) $this->converter->convert( $markdown );
+		// Markdown tables can't go without a header: an empty one is none.
+		$html = (string) preg_replace( '#<thead>\s*<tr>(?:\s*<th[^>]*></th>)+\s*</tr>\s*</thead>\s*(?=<tbody>)#', '', $html );
 		return null === $this->links ? $html : $this->links->mark( $html );
 	}
 }
