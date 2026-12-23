@@ -181,7 +181,12 @@ final class UrlTitle {
 	 */
 	public function delete_stale( $meta_id, $post_id, $meta_key, $meta_value ): void {
 		unset( $meta_id );
-		if ( 1 !== preg_match( '/^field-([1-9]\d*)$/', (string) $meta_key, $matches ) ) {
+		// The type comes first: the write just cleared the document's cached meta,
+		// so reading a title costs a query.
+		if (
+			1 !== preg_match( '/^field-([1-9]\d*)$/', (string) $meta_key, $matches )
+			|| self::TYPE !== get_post_meta( (int) $matches[1], 'type', true )
+		) {
 			return;
 		}
 		$key    = self::key( (int) $matches[1] );
