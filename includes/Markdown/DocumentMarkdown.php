@@ -288,7 +288,7 @@ final class DocumentMarkdown {
 		$views      = $is_whole ? self::views_in( $data ) : null;
 		$created    = is_string( $data['created'] ?? null ) && false !== strtotime( $data['created'] ) ? gmdate( 'Y-m-d H:i:s', (int) strtotime( $data['created'] ) ) : '';
 		$author     = is_scalar( $data['author'] ?? null ) ? (string) $data['author'] : '';
-		$kind_of    = array_map( static fn( $title ): int => is_scalar( $title ) ? Names::collection( (string) $title ) : 0, (array) ( $data['kind_of'] ?? array() ) );
+		$kind_of    = Names::collections( (array) ( $data['kind_of'] ?? array() ), TraitHierarchy::parents( $document_id ) );
 
 		$unread = array_keys(
 			array_filter(

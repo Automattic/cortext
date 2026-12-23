@@ -46,9 +46,10 @@ final class Names {
 	/**
 	 * The ID of the collection with a name (see `of()`), or 0.
 	 *
-	 * @param string $title Collection title, or UUID.
+	 * @param string $title  Collection title, or UUID.
+	 * @param int[]  $prefer The ones to take first when several share it.
 	 */
-	public static function collection( string $title ): int {
+	public static function collection( string $title, array $prefer = array() ): int {
 		if ( '' === $title ) {
 			return 0;
 		}
@@ -58,6 +59,7 @@ final class Names {
 				return $id;
 			}
 		}
+		$found = 0;
 		foreach ( get_posts(
 			array(
 				'post_type'   => Document::POST_TYPE,
@@ -69,10 +71,29 @@ final class Names {
 		) as $id ) {
 			// A name can't tell whether there's one the owner can't open.
 			if ( Document::is_collection( (int) $id ) && Folder::can_read( (int) $id ) ) {
-				return (int) $id;
+				if ( in_array( (int) $id, $prefer, true ) ) {
+					return (int) $id;
+				}
+				$found = $found > 0 ? $found : (int) $id;
 			}
 		}
-		return 0;
+		return $found;
+	}
+
+	/**
+	 * The IDs of the collections a file names. Several can share a title: the
+	 * ones the document is in already go first, each of them once.
+	 *
+	 * @param array<int,mixed> $titles  Collection titles, or UUIDs.
+	 * @param int[]            $current Collections it's in.
+	 * @return int[] In the same order, 0 for one that isn't there.
+	 */
+	public static function collections( array $titles, array $current ): array {
+		$ids = array();
+		foreach ( $titles as $title ) {
+			$ids[] = is_scalar( $title ) ? self::collection( (string) $title, array_diff( $current, $ids ) ) : 0;
+		}
+		return $ids;
 	}
 
 	/**

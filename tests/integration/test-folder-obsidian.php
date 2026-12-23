@@ -14,6 +14,7 @@ namespace Cortext\Tests\Integration;
 // phpcs:disable WordPress.WP.AlternativeFunctions -- Tests work on a real temporary folder.
 
 use Cortext\Abilities\Abilities;
+use Cortext\Documents;
 use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderSync;
 use Cortext\PostType\Document;
@@ -61,6 +62,38 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$this->ingest( 'Books.md' );
 		$this->assertSame( array( $notes, $long ), Document::collection_field_ids( $books ) );
 		$this->assertSame( 'Mine', get_post_meta( $notes, 'description', true ) );
+	}
+
+	public function test_a_row_edited_outside_stays_in_its_collection_when_another_has_its_title(): void {
+		$rows = array();
+		foreach ( array( 'Home', 'Work' ) as $title ) {
+			$books = $this->collection( 'Books' );
+			$this->ask( 'POST', '/wp/v2/crtxt_documents/' . $books, array( 'parent' => $this->page( $title, 'Text.' ) ) );
+			$year                 = $this->field( $books, 'Year', 'number' );
+			$rows[ $title ]       = array( $books, 'field-' . $year );
+			$rows[ $title ]['id'] = $this->row( $books, 'Dune ' . $title, array( 'field-' . $year => 1965 ) );
+		}
+		$this->start();
+
+		foreach ( $rows as $title => list( 0 => $books, 1 => $key, 'id' => $row ) ) {
+			$path = $title . '/Books/Dune ' . $title . '.md';
+			$this->append( $path, 'Typed outside.' );
+			$this->ingest( $path );
+
+			$this->assertStringContainsString( 'Typed outside.', get_post( $row )->post_content );
+			$this->assertSame( array( $books ), ( new Documents() )->membership_ids( $row ), $title );
+			$this->assertEquals( 1965, get_post_meta( $row, $key, true ), $title );
+			$this->assertFileExists( $this->root . '/' . $path );
+		}
+
+		// In both at once.
+		$both = $rows['Home']['id'];
+		$this->ask( 'PATCH', '/cortext/v1/documents/' . $both . '/traits', array( 'add' => array( $rows['Work'][0] ) ) );
+		Folder::flush();
+		$this->append( 'Home/Books/Dune Home.md', 'And again.' );
+		$this->ingest( 'Home/Books/Dune Home.md' );
+		$this->assertStringContainsString( 'And again.', get_post( $both )->post_content );
+		$this->assertEqualsCanonicalizing( array( $rows['Home'][0], $rows['Work'][0] ), ( new Documents() )->membership_ids( $both ) );
 	}
 
 	public function test_text_a_file_saves_over_stays_in_a_version(): void {

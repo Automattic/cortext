@@ -163,9 +163,9 @@ final class Properties {
 	 */
 	public function resolve( array $entries, array $reserved, int $document_id = 0 ): array {
 		$collections = array();
-		foreach ( (array) ( $entries[ self::TRAITS ] ?? array() ) as $title ) {
-			$collection_id = Names::collection( (string) $title );
-			$collection    = $collection_id > 0 ? get_post( $collection_id ) : null;
+		$current     = $document_id > 0 ? ( new Documents() )->membership_ids( $document_id ) : array();
+		foreach ( Names::collections( (array) ( $entries[ self::TRAITS ] ?? array() ), $current ) as $collection_id ) {
+			$collection = $collection_id > 0 ? get_post( $collection_id ) : null;
 			if ( $collection instanceof WP_Post ) {
 				$collections[ $collection->ID ] = $collection;
 			} else {
@@ -173,7 +173,6 @@ final class Properties {
 			}
 		}
 		if ( isset( $this->unresolved[ self::TRAITS ] ) ) {
-			$current = $document_id > 0 ? ( new Documents() )->membership_ids( $document_id ) : array();
 			foreach ( array_filter( array_map( 'get_post', $current ) ) as $collection ) {
 				$collections[ $collection->ID ] = $collection;
 			}
