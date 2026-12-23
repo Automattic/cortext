@@ -26,6 +26,7 @@
 @use "./styles/global/wp-components";
 @use "./styles/global/wp-media";
 @use "./styles/global/labels";
+@use "./styles/global/touch";
 
 // Chips look the same here and on published pages, which load this file
 // from frontend.scss.
