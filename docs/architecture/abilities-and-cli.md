@@ -27,6 +27,8 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/document-unlock` | Unlocks a document, so it can be edited again. |
 | `cortext/document-favorite` | Adds a document to the current user's favorites. |
 | `cortext/document-unfavorite` | Removes a document from the current user's favorites. |
+| `cortext/document-publish` | Makes a document public, along with the collections it shows. |
+| `cortext/document-unpublish` | Makes a public document private again. The collections it shows stay public. |
 
 The first three return the results in `items`, and how many there are in `pagination` (`total` and `total_pages`), like WordPress's own query abilities. The two that return documents take the page to read in `pagination` too (`page` and `per_page`).
 

@@ -14,6 +14,11 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn(),
 } ) );
 
+const mockCountFeature = jest.fn();
+jest.mock( '../../../src/usageStats', () => ( {
+	countFeature: ( ...args ) => mockCountFeature( ...args ),
+} ) );
+
 jest.mock( '@wordpress/data', () => {
 	const useDispatch = jest.fn();
 	return { __esModule: true, useDispatch };
@@ -30,6 +35,7 @@ import {
 	emptyTrash,
 	freezeDocument,
 	moveDocument,
+	publishDocument,
 	renameDocument,
 	restoreDocument,
 	setHomeDocument,
@@ -38,6 +44,7 @@ import {
 	unarchiveDocument,
 	unarchiveDocuments,
 	unfreezeDocument,
+	unpublishDocument,
 	useCreateCollectionDocument,
 	useCreateDocument,
 	useCreateRowDocument,
@@ -1363,5 +1370,124 @@ describe( 'failure snackbars', () => {
 			ctx,
 			'cortext-document-home-error'
 		);
+	} );
+} );
+
+describe( 'publishDocument and unpublishDocument', () => {
+	it( 'saves the editor, publishes through the ability and refreshes the records', async () => {
+		const ctx = makeCtx( {
+			flushActiveEditor: jest.fn().mockResolvedValue( true ),
+		} );
+		const post = { id: 9, status: 'publish', link: 'https://x.test/a/' };
+		mockAbility( { id: 9, status: 'publish', collections: [ 4 ] }, post );
+
+		const response = await publishDocument( { id: 9 }, ctx );
+
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-publish', {
+			id: 9,
+		} );
+		expect( mockCountFeature ).toHaveBeenCalledWith( 'publish' );
+		expect(
+			ctx.flushActiveEditor.mock.invocationCallOrder[ 0 ]
+		).toBeLessThan( runAbility.mock.invocationCallOrder[ 0 ] );
+		expectRecordFetched( 9 );
+		expect( ctx.receiveEntityRecords ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			[ post ]
+		);
+		expect( ctx.invalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecord',
+			[ 'postType', DOCUMENT_POST_TYPE, 4 ]
+		);
+		expect( ctx.invalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecords',
+			[ 'postType', POST_TYPE, PUBLISHED_DOCUMENTS_QUERY ]
+		);
+		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
+			'Document published, along with 1 collection it shows.',
+			expect.objectContaining( {
+				id: 'cortext-document-publish',
+				type: 'snackbar',
+			} )
+		);
+		expect( response.post ).toBe( post );
+	} );
+
+	it( 'publishes, and Undo unpublishes', async () => {
+		const ctx = makeCtx();
+		mockAbility(
+			{ id: 9, status: 'publish' },
+			{ id: 9, status: 'publish' }
+		);
+
+		await publishDocument( { id: 9 }, ctx );
+
+		const [ , options ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		mockAbility(
+			{ id: 9, status: 'private' },
+			{ id: 9, status: 'private' }
+		);
+		await options.actions[ 0 ].onClick();
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/document-unpublish',
+			{ id: 9 }
+		);
+	} );
+
+	it( 'unpublishes, and Undo publishes again', async () => {
+		const ctx = makeCtx();
+		mockAbility(
+			{ id: 9, status: 'private' },
+			{ id: 9, status: 'private' }
+		);
+
+		await unpublishDocument( { id: 9 }, ctx );
+
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/document-unpublish',
+			{ id: 9 }
+		);
+		const [ message, options ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		expect( message ).toBe( 'Document unpublished.' );
+
+		mockAbility(
+			{ id: 9, status: 'publish' },
+			{ id: 9, status: 'publish' }
+		);
+		await options.actions[ 0 ].onClick();
+		await Promise.resolve();
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/document-publish',
+			{ id: 9 }
+		);
+	} );
+
+	it( 'does not publish when the editor cannot save', async () => {
+		const ctx = makeCtx( {
+			flushActiveEditor: jest.fn().mockResolvedValue( false ),
+		} );
+
+		const response = await publishDocument( { id: 9 }, ctx );
+
+		expect( response ).toBeNull();
+		expect( runAbility ).not.toHaveBeenCalled();
+		expect( ctx.createErrorNotice ).toHaveBeenCalledWith(
+			"Couldn't save changes. Publishing was canceled.",
+			{ id: 'cortext-document-publish', type: 'snackbar' }
+		);
+	} );
+
+	it( 'passes on why the ability refused', async () => {
+		const ctx = makeCtx();
+		runAbility.mockRejectedValueOnce(
+			new Error( "Couldn't publish this document." )
+		);
+
+		await expect( publishDocument( { id: 9 }, ctx ) ).rejects.toThrow(
+			"Couldn't publish this document."
+		);
+		expect( apiFetch ).not.toHaveBeenCalled();
+		expect( ctx.createSuccessNotice ).not.toHaveBeenCalled();
 	} );
 } );
