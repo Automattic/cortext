@@ -73,6 +73,10 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->begin( $work );
 		$this->go_on();
 		remove_filter( 'query', $count );
+		if ( 'catch_up' === $work ) {
+			// The links in a file moved outside wait for the next launch.
+			( new FolderSync() )->sync();
+		}
 		$expected = $this->snapshot();
 		$this->assertNotSame( array(), $expected['files'] );
 		if ( 'rename' === $work ) {
@@ -442,6 +446,11 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$rocket   = $this->page( 'Rocket', 'Fast.', $projects );
 		$this->page( 'Links', 'See <a class="cortext-mention" data-crtxt-mention="' . $rocket . '" href="#">Rocket</a>.' );
 		$this->page( 'Links', 'The same name.' );
+		$tram = $this->image( 'tram.png' );
+		$flag = $this->image( 'flag.png', 20, 10 );
+		$this->with_image( $rocket, $tram );
+		$this->with_image( $projects, $tram );
+		set_post_thumbnail( $projects, $flag );
 		$books = $this->collection( 'Books' );
 		$year  = Abilities::dispatch(
 			'POST',
@@ -535,10 +544,26 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		return $ids;
 	}
 
+	/**
+	 * Adds an image to a document's text.
+	 *
+	 * @param int $id    Document ID.
+	 * @param int $image Image ID.
+	 */
+	private function with_image( int $id, int $image ): void {
+		$markup = '<!-- wp:image {"id":' . $image . ',"sizeSlug":"full","linkDestination":"none"} --><figure class="wp-block-image size-full"><img src="' . wp_get_attachment_url( $image ) . '" alt="Tram" class="wp-image-' . $image . '"/></figure><!-- /wp:image -->';
+		wp_update_post(
+			array(
+				'ID'           => $id,
+				'post_content' => wp_slash( get_post( $id )->post_content . $markup ),
+			)
+		);
+	}
+
 	private function set_up_import(): void {
 		$files = array(
 			'Projects.md'                 => "All of them.\n",
-			'Projects/Rocket.md'          => "Fast. See [Emma](../Books/Emma.md).\n",
+			'Projects/Rocket.md'          => "Fast. See [Emma](../Books/Emma.md).\n\n![Tram](../attachments/tram.png)\n\n![Desk](desk.png)\n",
 			'Loose/Deep/Idea.md'          => "An idea.\n",
 			'Old.md'                      => "---\narchived: true\n---\n\nNo longer.\n",
 			'Old/Kept.md'                 => "---\narchived: true\npublished: true\n---\n\nStill here.\n",
@@ -547,11 +572,13 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			'Authors/Herbert.md'          => "---\ntraits: [Authors]\nBorn: 1920\n---\n",
 			'Books.md'                    => "---\nproperties:\n  - {\"name\":\"Year\",\"type\":\"number\"}\n  - {\"name\":\"Author\",\"type\":\"relation\",\"collection\":\"Authors\",\"reverse\":\"Books\",\"multiple\":false}\n  - {\"name\":\"ID\",\"type\":\"unique_id\"}\ncolor: 5\nviews:\n  - {\"slug\":\"table\",\"title\":\"All\",\"view\":{\"type\":\"table\"}}\n---\n",
 			'.order'                      => self::uuid( 4 ) . " Books\n" . self::uuid( 5 ) . " Projects\n",
-			'.templates/Daily.md'         => "What to do.\n",
+			'.templates/Daily.md'         => "What to do.\n\n![Tram](../attachments/tram.png)\n",
+			'attachments/tram.png'        => self::png( 40, 30 ),
+			'Projects/desk.png'           => self::png( 20, 10 ),
 			'Books/.order'                => self::uuid( 3 ) . " Dune\n" . self::uuid( 1 ) . " Emma\n" . self::uuid( 2 ) . " Persuasion\n",
 			'Books/.templates/Classic.md' => "---\ndefault: true\nYear: 1800\nAuthor: Austen\n---\n\nOld.\n",
 			'Books/.templates/Novel.md'   => "---\nYear: 2000\n---\n\nLong.\n",
-			'Books/Emma.md'               => "---\ntraits: [Books]\nYear: 1815\n---\n\nHandsome, clever, and rich.\n",
+			'Books/Emma.md'               => "---\ntraits: [Books]\nYear: 1815\n---\n\nHandsome, clever, and rich.\n\n![Tram](../attachments/tram.png \"Line 28\")\n",
 			'Books/Persuasion.md'         => "---\ntraits: [Books]\nYear: 1817\n---\n",
 			'Books/Dune.md'               => "---\ntraits: [Books]\nAuthor: Herbert\n---\n\nSand.\n",
 		);
@@ -587,6 +614,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		unlink( $this->root . '/Projects.md' );
 		file_put_contents( $this->root . '/New.md', "A new one.\n" );
 		unlink( $this->root . '/Books/Ulysses.md' );
+		unlink( $this->root . '/attachments/flag.png' );
+		rename( $this->root . '/attachments/tram.png', $this->root . '/tram.png' );
 		$this->reverse( '.order' );
 		unlink( $this->root . '/Books/.templates/Classic.md' );
 		$this->put( 'Books/.templates/Novel.md', str_replace( 'Start of', 'Beginning of', $this->read( 'Books/.templates/Novel.md' ) ) );
@@ -635,7 +664,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 	 * Every document and file, without what changes from one run to the
 	 * next: IDs and dates.
 	 *
-	 * @return array{documents:string[],files:array<string,string>,conflicts:string[],properties:string[]}
+	 * @return array{documents:string[],files:array<string,string>,images:string[],conflicts:string[],properties:string[]}
 	 */
 	private function snapshot(): array {
 		wp_cache_flush();
@@ -665,7 +694,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 					$name( $post->post_parent ),
 					array_map( $name, ( new Documents() )->membership_ids( $post->ID ) ),
 					$values,
-					preg_replace( array( '/data-crtxt-mention="\d+"/', '/href="[^"]*"/', '/"collectionId":\d+/' ), '', $post->post_content ),
+					preg_replace( array( '/data-crtxt-mention="\d+"/', '/href="[^"]*"/', '/"collectionId":\d+/', '/"id":\d+/', '/wp-image-\d+/' ), '', $post->post_content ),
+					$name( (int) get_post_thumbnail_id( $post ) ),
 				)
 			);
 			if ( Document::is_collection( $post->ID ) ) {
@@ -680,13 +710,16 @@ final class Test_Folder_Work extends Folder_Test_Case {
 				'numberposts' => -1,
 			)
 		) as $post ) {
-			$templates[] = wp_json_encode( array( $post->post_title, $post->post_status, $post->post_content, array_map( static fn( $value ) => is_array( $value ) ? array_map( $name, $value ) : $value, array_values( (array) get_post_meta( $post->ID, Template::META_FIELD_VALUES, true ) ) ), get_post_meta( $post->ID, Template::META_IS_DEFAULT, true ), $name( get_post_meta( $post->ID, Template::META_COLLECTION_ID, true ) ) ) );
+			$templates[] = wp_json_encode( array( $post->post_title, $post->post_status, preg_replace( array( '/"id":\d+/', '/wp-image-\d+/' ), '', $post->post_content ), array_map( static fn( $value ) => is_array( $value ) ? array_map( $name, $value ) : $value, array_values( (array) get_post_meta( $post->ID, Template::META_FIELD_VALUES, true ) ) ), get_post_meta( $post->ID, Template::META_IS_DEFAULT, true ), $name( get_post_meta( $post->ID, Template::META_COLLECTION_ID, true ) ) ) );
 		}
 		sort( $templates );
 		$files = array();
 		foreach ( array_keys( $this->files() ) as $path ) {
 			if ( ! str_ends_with( $path, '.md' ) && ! str_ends_with( $path, '.order' ) ) {
 				$this->assertStringEndsNotWith( '.tmp', $path );
+				if ( str_ends_with( $path, '.png' ) ) {
+					$files[ $path ] = sha1( $this->read( $path ) );
+				}
 				continue;
 			}
 			if ( str_ends_with( $path, '.order' ) || str_starts_with( $path, '.trash/' ) || str_contains( $path, '.templates/' ) ) {
@@ -696,12 +729,24 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			$files[ $path ] = preg_replace( array( '/^created:.*$/m', '/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/' ), '', $this->read( $path ) );
 			$this->assertNotSame( '', FrontMatter::split( $this->read( $path ) )[0]['id'] ?? '', $path );
 		}
+		$images = array();
+		foreach ( get_posts(
+			array(
+				'post_type'   => 'attachment',
+				'post_status' => 'any',
+				'numberposts' => -1,
+			)
+		) as $image ) {
+			$images[] = $image->post_title . ' ' . basename( (string) get_attached_file( $image->ID ) ) . ' ' . wp_json_encode( get_post_meta( $image->ID, '_cortext_file_image_state', true ) );
+		}
+		sort( $images );
 		sort( $documents );
 		sort( $properties );
 		return array(
 			'documents'  => $documents,
 			'templates'  => $templates,
 			'files'      => $files,
+			'images'     => $images,
 			'conflicts'  => array_column( ( new FolderSync() )->conflicts(), 'path' ),
 			'properties' => $properties,
 		);

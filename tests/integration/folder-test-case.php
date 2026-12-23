@@ -40,7 +40,7 @@ abstract class Folder_Test_Case extends TestCase {
 	protected function tearDown(): void {
 		Folder::paused(
 			static function (): void {
-				foreach ( array( Document::POST_TYPE, Field::POST_TYPE, Template::POST_TYPE ) as $type ) {
+				foreach ( array( Document::POST_TYPE, Field::POST_TYPE, Template::POST_TYPE, 'attachment' ) as $type ) {
 					foreach ( get_posts(
 						array(
 							'post_type'   => $type,
@@ -203,6 +203,50 @@ abstract class Folder_Test_Case extends TestCase {
 			mkdir( dirname( $this->root . '/' . $path ), 0777, true );
 		}
 		file_put_contents( $this->root . '/' . $path, $contents );
+	}
+
+	/**
+	 * An image in the media library, with its sizes.
+	 *
+	 * @param string $name      File name.
+	 * @param int    $width     Width.
+	 * @param int    $height    Height.
+	 * @param int    $parent_id Document it was uploaded to.
+	 */
+	protected function image( string $name, int $width = 40, int $height = 30, int $parent_id = 0 ): int {
+		$file  = wp_upload_bits( $name, null, self::png( $width, $height ) );
+		$image = (int) wp_insert_attachment(
+			array(
+				'post_mime_type' => 'image/png',
+				'post_title'     => $name,
+			),
+			$file['file'],
+			$parent_id
+		);
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		wp_update_attachment_metadata( $image, wp_generate_attachment_metadata( $image, $file['file'] ) );
+		return $image;
+	}
+
+	/**
+	 * A PNG image, different for each size.
+	 *
+	 * @param int $width  Width.
+	 * @param int $height Height.
+	 */
+	protected static function png( int $width, int $height ): string {
+		ob_start();
+		imagepng( imagecreatetruecolor( $width, $height ) );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * What's in the folder's `attachments`, hidden files too.
+	 *
+	 * @return string[]
+	 */
+	protected function attachments(): array {
+		return array_values( array_filter( array_keys( $this->files() ), static fn( string $path ): bool => str_starts_with( $path, 'attachments/' ) ) );
 	}
 
 	/**
