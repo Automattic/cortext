@@ -17,6 +17,7 @@ import {
 import { cascadeFavorites } from './favorites';
 import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import { duplicateDocumentRecord } from './mutations';
+import moveInParts from './moveInParts';
 
 function collectCascadeIds( record, cascade ) {
 	const ids = new Set( [ Number( record.id ) ] );
@@ -166,6 +167,50 @@ export function undoAction( ctx, run, noticeId ) {
 	];
 }
 
+// Says how far a large trash, restore or delete is, in the snackbar that ends
+// up saying it's done.
+function reportProgress( ctx, noticeId, message ) {
+	return ( count ) =>
+		ctx.createSuccessNotice?.( sprintf( message( count ), count ), {
+			id: noticeId,
+			type: 'snackbar',
+		} );
+}
+
+function deletingMessage( count ) {
+	/* translators: %d: number of documents deleted so far */
+	return _n(
+		'Deleting… %d document so far.',
+		'Deleting… %d documents so far.',
+		count,
+		'cortext'
+	);
+}
+
+// Restores a document, however many come back with it.
+async function requestRestore( id, ctx, noticeId ) {
+	const { response, earlier } = await moveInParts(
+		{ path: `/cortext/v1/documents/${ id }/restore`, method: 'POST' },
+		reportProgress( ctx, noticeId, ( count ) =>
+			/* translators: %d: number of documents restored so far */
+			_n(
+				'Restoring… %d document so far.',
+				'Restoring… %d documents so far.',
+				count,
+				'cortext'
+			)
+		)
+	);
+	if ( earlier.moved.length === 0 ) {
+		return response;
+	}
+	return {
+		...response,
+		restored: [ ...( response?.restored ?? [] ), ...earlier.moved ],
+		published: [ ...( response?.published ?? [] ), ...earlier.published ],
+	};
+}
+
 // A document action that fails says so in one snackbar, whichever surface
 // ran it. The error still reaches the caller, so it can reset its own state.
 function reportFailure( ctx, noticeId, fallbackMessage ) {
@@ -194,10 +239,16 @@ async function restoreDocumentBatch(
 		records,
 		RESTORE_CONCURRENCY,
 		( record ) =>
-			apiFetch( {
-				path: `/cortext/v1/documents/${ record.id }/${ endpoint }`,
-				method: 'POST',
-			} )
+			endpoint === 'restore'
+				? requestRestore(
+						record.id,
+						ctx,
+						'cortext-document-restore-success'
+				  )
+				: apiFetch( {
+						path: `/cortext/v1/documents/${ record.id }/${ endpoint }`,
+						method: 'POST',
+				  } )
 	);
 	results.forEach( ( result ) => {
 		if ( result.status === 'fulfilled' ) {
@@ -495,16 +546,29 @@ async function runDocumentLifecycle(
 	}
 }
 
+// Moves a document to Trash, however many go along with it.
+export async function requestTrash( id, ctx ) {
+	const { response } = await moveInParts(
+		{ path: `/wp/v2/crtxt_documents/${ id }`, method: 'DELETE' },
+		reportProgress( ctx, 'cortext-document-trash-success', ( count ) =>
+			/* translators: %d: number of documents moved to Trash so far */
+			_n(
+				'Moving to Trash… %d document so far.',
+				'Moving to Trash… %d documents so far.',
+				count,
+				'cortext'
+			)
+		)
+	);
+	return response;
+}
+
 // Soft-delete: server trashes descendants. Avoid `deleteEntityRecord` so
 // core-data does not drop the open record before the editor finishes its
 // block selection writes.
 export async function trashDocument( record, ctx ) {
 	const result = await runDocumentLifecycle( record, ctx, {
-		request: () =>
-			apiFetch( {
-				path: `/wp/v2/crtxt_documents/${ record.id }`,
-				method: 'DELETE',
-			} ),
+		request: () => requestTrash( record.id, ctx ),
 		cascadeKey: 'cascade_deleted',
 		saveFailureMessage: trashSaveFailureMessage(),
 		noticeId: 'cortext-document-trash-save-error',
@@ -548,10 +612,11 @@ export async function trashDocument( record, ctx ) {
 }
 
 export async function restoreDocument( record, ctx ) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ record.id }/restore`,
-		method: 'POST',
-	} );
+	const response = await requestRestore(
+		record.id,
+		ctx,
+		'cortext-document-restore-success'
+	);
 	syncLifecycleEntityRecords( response, ctx, 'restored' );
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
@@ -630,22 +695,32 @@ export async function unarchiveDocument( record, ctx ) {
 }
 
 export async function emptyTrash( ctx ) {
-	const response = await apiFetch( {
-		path: '/cortext/v1/documents/empty-trash',
-		method: 'POST',
-	} );
+	const { response, earlier } = await moveInParts(
+		{ path: '/cortext/v1/documents/empty-trash', method: 'POST' },
+		reportProgress( ctx, 'cortext-trash-emptied', deletingMessage )
+	);
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();
 	notifyCollectionRowsChanged();
-	return response;
+	return {
+		...response,
+		deleted: [ ...( response?.deleted ?? [] ), ...earlier.moved ],
+	};
 }
 
 export async function permanentlyDeleteDocument( record, ctx ) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ record.id }/permanent-delete`,
-		method: 'POST',
-	} );
+	const { response } = await moveInParts(
+		{
+			path: `/cortext/v1/documents/${ record.id }/permanent-delete`,
+			method: 'POST',
+		},
+		reportProgress(
+			ctx,
+			'cortext-document-delete-success',
+			deletingMessage
+		)
+	);
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();

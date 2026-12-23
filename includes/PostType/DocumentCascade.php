@@ -54,7 +54,8 @@ final class DocumentCascade {
 	 * the ones already on their way there, further up the same cascade.
 	 *
 	 * @param int           $post_id    Document whose children and rows should move.
-	 * @param callable      $transition Moves each child or row.
+	 * @param callable      $transition Moves each child or row. Returns false to
+	 *                                  leave it and the rest for later.
 	 * @param callable|null $keep_row   Returns true for a row that should stay
 	 *                                  put, given the row and collection IDs
 	 *                                  and the documents that are leaving, as
@@ -72,7 +73,9 @@ final class DocumentCascade {
 					continue;
 				}
 				update_post_meta( $child_id, $this->parent_marker_meta, $post_id );
-				$transition( $child_id );
+				if ( false === $transition( $child_id ) ) {
+					return;
+				}
 			}
 
 			if ( Document::is_collection( $post_id ) ) {
@@ -84,7 +87,9 @@ final class DocumentCascade {
 						continue;
 					}
 					update_post_meta( $row_id, $this->collection_marker_meta, $post_id );
-					$transition( $row_id );
+					if ( false === $transition( $row_id ) ) {
+						return;
+					}
 				}
 			}
 		} finally {
@@ -162,13 +167,35 @@ final class DocumentCascade {
 			return;
 		}
 
-		// Clear the restored document's own markers so a later ancestor
-		// restore cannot pull it through the cascade again.
+		$this->forget_markers( $post_id );
+		$this->restore_inner( $post_id, $transition, $any_collection_marker );
+	}
+
+	/**
+	 * Clears a restored document's own markers, so a later ancestor restore
+	 * can't pull it through the cascade again.
+	 *
+	 * @param int $post_id Restored document.
+	 */
+	public function forget_markers( int $post_id ): void {
 		delete_post_meta( $post_id, $this->parent_marker_meta );
 		delete_post_meta( $post_id, $this->collection_marker_meta );
+	}
 
+	/**
+	 * Restores the children and rows marked by this document, and leaves the
+	 * document as it is.
+	 *
+	 * @param int      $post_id               Document whose children and rows should be restored.
+	 * @param callable $transition            Restores each one. Returns false to
+	 *                                        leave it and the rest for later.
+	 * @param bool     $any_collection_marker See `restore()`.
+	 */
+	public function restore_inner( int $post_id, callable $transition, bool $any_collection_marker ): void {
 		foreach ( $this->children_marked_by( $post_id ) as $child_id ) {
-			$transition( $child_id );
+			if ( false === $transition( $child_id ) ) {
+				return;
+			}
 			delete_post_meta( $child_id, $this->parent_marker_meta );
 		}
 
@@ -177,7 +204,9 @@ final class DocumentCascade {
 				? $this->rows_moved_by_any_collection( $post_id )
 				: $this->rows_marked_by( $post_id );
 			foreach ( $row_ids as $row_id ) {
-				$transition( $row_id );
+				if ( false === $transition( $row_id ) ) {
+					return;
+				}
 				delete_post_meta( $row_id, $this->collection_marker_meta );
 			}
 		}

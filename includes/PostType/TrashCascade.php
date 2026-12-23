@@ -70,6 +70,14 @@ final class TrashCascade {
 
 	private DocumentCascade $cascade;
 
+	/**
+	 * Documents whose children and rows have moved ahead of them in this
+	 * batch (see `CascadeBatch`), as keys.
+	 *
+	 * @var array<int,true>
+	 */
+	private static array $inner_moved = array();
+
 	public function __construct( ?DocumentCascade $cascade = null ) {
 		$this->cascade = $cascade ?? new DocumentCascade(
 			self::ACTIVE_STATUSES,
@@ -84,6 +92,10 @@ final class TrashCascade {
 		// after register(). Marker meta still waits for init, matching
 		// register_post_meta.
 		add_action( 'init', array( $this, 'register_meta' ) );
+		add_filter( 'pre_trash_post', array( $this, 'trash_inner_first' ), 10, 2 );
+		add_filter( 'pre_untrash_post', array( $this, 'restore_inner_first' ), 10, 2 );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'start_batch' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( $this, 'finish_batch' ), 10, 3 );
 		add_action( 'wp_trash_post', array( $this, 'on_trash' ), 10, 1 );
 		add_action( 'untrashed_post', array( $this, 'on_restore' ), 10, 1 );
 		// Runs before `TraitTaxonomy::sync_term_on_delete` (priority 10), so
@@ -175,15 +187,24 @@ final class TrashCascade {
 			delete_post_meta( $post_id, self::COLLECTION_MARKER_META );
 		}
 
+		if ( ! CascadeBatch::is_running() || ! isset( self::$inner_moved[ $post_id ] ) ) {
+			$this->trash_inner( $post_id );
+		}
+	}
+
+	/**
+	 * Moves what a document holds to the trash.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	private function trash_inner( int $post_id ): void {
 		// A row stays live while another live collection still exposes it.
 		// Retired memberships remain attached for restore, but do not count as
 		// a home: retiring the last live collection must not leave a live row
 		// visible nowhere.
 		$this->cascade->cascade(
 			$post_id,
-			static function ( int $child_id ): void {
-				wp_trash_post( $child_id );
-			},
+			static fn( int $child_id ): bool => self::move( $child_id, 'wp_trash_post' ),
 			array( DocumentCascade::class, 'has_other_live_membership' )
 		);
 	}
@@ -199,13 +220,10 @@ final class TrashCascade {
 		delete_post_meta( $post_id, self::TRASHED_BY_USER_META );
 		delete_post_meta( $post_id, self::OUTLIVES_COLLECTIONS_META );
 
-		$this->cascade->restore(
-			$post_id,
-			static function ( int $child_id ): void {
-				wp_untrash_post( $child_id );
-			},
-			true
-		);
+		$this->cascade->forget_markers( $post_id );
+		if ( ! CascadeBatch::is_running() || ! isset( self::$inner_moved[ $post_id ] ) ) {
+			$this->restore_inner( $post_id );
+		}
 
 		// Rows archived with their last live collection have a live one again.
 		// They go after the rows above, because a row archived before it was
@@ -213,6 +231,121 @@ final class TrashCascade {
 		if ( Document::is_collection( $post_id ) && Documents::is_live_status( (string) get_post_status( $post_id ) ) ) {
 			( new ArchiveCascade() )->unarchive_collection_rows( $post_id );
 		}
+	}
+
+	/**
+	 * Restores what a document's own trash took along.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	private function restore_inner( int $post_id ): void {
+		if ( Document::POST_TYPE === get_post_type( $post_id ) ) {
+			$this->cascade->restore_inner( $post_id, static fn( int $child_id ): bool => self::move( $child_id, 'wp_untrash_post' ), true );
+		}
+	}
+
+	/**
+	 * Moves one document of a cascade, unless this request has done enough.
+	 *
+	 * @param int      $post_id Document ID.
+	 * @param callable $move    `wp_trash_post` or `wp_untrash_post`.
+	 * @return bool Whether to go on with the next one.
+	 */
+	private static function move( int $post_id, callable $move ): bool {
+		if ( CascadeBatch::is_over() ) {
+			return false;
+		}
+		$move( $post_id );
+		if ( CascadeBatch::is_cut() ) {
+			return false;
+		}
+		CascadeBatch::moved( $post_id );
+		return true;
+	}
+
+	/**
+	 * In a batch, trashes what a document holds before the document, which
+	 * stays where it is when there's more than fits.
+	 *
+	 * @param mixed   $check Null to go on.
+	 * @param WP_Post $post  Document about to be trashed.
+	 * @return mixed
+	 */
+	public function trash_inner_first( $check, WP_Post $post ) {
+		return $this->inner_first( $check, $post, array( $this, 'trash_inner' ) );
+	}
+
+	/**
+	 * The same for a document about to be restored.
+	 *
+	 * @param mixed   $check Null to go on.
+	 * @param WP_Post $post  Document about to be restored.
+	 * @return mixed
+	 */
+	public function restore_inner_first( $check, WP_Post $post ) {
+		return $this->inner_first( $check, $post, array( $this, 'restore_inner' ) );
+	}
+
+	/**
+	 * Moves what a document holds, once.
+	 *
+	 * @param mixed    $check Null to go on.
+	 * @param WP_Post  $post  Document about to move.
+	 * @param callable $inner Moves what it holds.
+	 * @return mixed False when something was left for the next request.
+	 */
+	private function inner_first( $check, WP_Post $post, callable $inner ) {
+		if ( null !== $check || ! CascadeBatch::is_running() || Document::POST_TYPE !== $post->post_type || isset( self::$inner_moved[ $post->ID ] ) ) {
+			return $check;
+		}
+		// Noted before: a document can hold, further in, the one it's in.
+		self::$inner_moved[ $post->ID ] = true;
+		$inner( $post->ID );
+		return CascadeBatch::is_cut() ? false : $check;
+	}
+
+	/** Starts moving documents a batch at a time. */
+	public static function begin_batch(): void {
+		self::$inner_moved = array();
+		CascadeBatch::start();
+	}
+
+	/**
+	 * Trashes through the REST API in batches.
+	 *
+	 * @param mixed           $response Response so far.
+	 * @param array           $handler  Route handler.
+	 * @param WP_REST_Request $request  Request.
+	 * @return mixed
+	 */
+	public function start_batch( $response, $handler, WP_REST_Request $request ) {
+		if ( self::is_trash_request( $request ) ) {
+			self::begin_batch();
+		}
+		return $response;
+	}
+
+	/**
+	 * Says so when a trash through the REST API has more to go.
+	 *
+	 * @param mixed           $response Response so far.
+	 * @param array           $handler  Route handler.
+	 * @param WP_REST_Request $request  Request.
+	 * @return mixed
+	 */
+	public function finish_batch( $response, $handler, WP_REST_Request $request ) {
+		return self::is_trash_request( $request ) ? ( CascadeBatch::finish() ?? $response ) : $response;
+	}
+
+	/**
+	 * Whether a request moves a document to the trash.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	private static function is_trash_request( WP_REST_Request $request ): bool {
+		return 'DELETE' === $request->get_method()
+			&& ! $request['force']
+			&& 1 === preg_match( '#^/wp/v2/' . Document::POST_TYPE . 's/\d+$#', $request->get_route() );
 	}
 
 	/**

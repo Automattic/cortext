@@ -563,6 +563,54 @@ describe( 'document archive lifecycle', () => {
 		} );
 	} );
 
+	it( 'asks again until a large collection has moved, and says how far it is', async () => {
+		const more = ( data ) => ( { code: 'cortext_more_to_move', data } );
+		const ctx = makeCtx();
+		const deleted = {
+			id: 9,
+			status: 'trash',
+			cascade_deleted: [ 1, 2, 3 ],
+		};
+		apiFetch
+			.mockRejectedValueOnce( more( { moved: [ 1, 2 ] } ) )
+			.mockRejectedValueOnce( more( { moved: [ 3 ] } ) )
+			.mockResolvedValueOnce( deleted );
+
+		await expect( trashDocument( { id: 9 }, ctx ) ).resolves.toBe(
+			deleted
+		);
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		expect(
+			ctx.createSuccessNotice.mock.calls.map( ( [ text ] ) => text )
+		).toEqual( [
+			'Moving to Trash… 2 documents so far.',
+			'Moving to Trash… 3 documents so far.',
+			expect.stringContaining( 'moved to Trash' ),
+		] );
+		expect( ctx.createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'adds up what each part of a large restore brought back', async () => {
+		apiFetch
+			.mockRejectedValueOnce( {
+				code: 'cortext_more_to_move',
+				data: { moved: [ 1, 2 ], published: [ 2 ] },
+			} )
+			.mockResolvedValueOnce( {
+				restored: [ 9, 3 ],
+				published: [],
+				post: { id: 9, status: 'private' },
+			} );
+
+		await expect(
+			restoreDocument( { id: 9 }, makeCtx() )
+		).resolves.toMatchObject( {
+			restored: [ 9, 3, 1, 2 ],
+			published: [ 2 ],
+		} );
+	} );
+
 	it( 'saves the open editors before moving a document to Trash', async () => {
 		const unlock = jest.fn();
 		const ctx = makeCtx( {
