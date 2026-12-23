@@ -63,12 +63,20 @@ import {
 	resolveBoardGroupField,
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
+import CalendarView from './calendar/CalendarView';
+import CalendarSettings from './calendar/CalendarSettings';
+import { resolveCalendarDateField } from './calendar/calendarGrid';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import useTabBetweenValues from '../hooks/useTabBetweenValues';
 import useCellGrid from '../hooks/useCellGrid';
-import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
+import {
+	BOARD_LAYOUT_TYPE,
+	CALENDAR_LAYOUT_TYPE,
+	dataViewsLayoutType,
+	isCortextLayout,
+} from './dataViewLayouts';
 import {
 	OpenRowActionContext,
 	collectionViewFields,
@@ -170,8 +178,9 @@ import {
 	withGroupBucketField,
 } from '../utils/groupBuckets';
 
-// A board has no pages, so its view options leave out the page size.
-const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
+// A board or a calendar has no pages, so its view options leave out the page
+// size.
+const CORTEXT_LAYOUT_DATA_VIEWS_CONFIG = { perPageSizes: [] };
 const BOARD_MOVE_NOTICE_ID = 'cortext-board-move-failed';
 const BULK_LIFECYCLE_CONCURRENCY = 4;
 // Cell saves patch their row from the save response, then the page is read
@@ -288,7 +297,7 @@ export default function CollectionDataViews( {
 	const onChangeGroupBy = useCallback( ( groupBy ) => {
 		onChangeViewRef.current( { ...viewRef.current, groupBy } );
 	}, [] );
-	const onChangeBoardSettings = useCallback(
+	const onChangeLayoutSettings = useCallback(
 		( settings ) =>
 			onDataViewsChange( {
 				...dataViewsView,
@@ -332,9 +341,9 @@ export default function CollectionDataViews( {
 		reconciledView,
 		availableFields,
 		{
-			// The board shows every row, so it loads them all and filters
-			// and sorts them here.
-			forceClient: view?.type === BOARD_LAYOUT_TYPE,
+			// A board or a calendar shows every row, so it loads them all and
+			// filters and sorts them here.
+			forceClient: isCortextLayout( view?.type ),
 			topLevel: canNest,
 		}
 	);
@@ -352,8 +361,10 @@ export default function CollectionDataViews( {
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
 	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
+	const isCalendarLayout = view?.type === CALENDAR_LAYOUT_TYPE;
+	const isOwnLayout = isBoardLayout || isCalendarLayout;
 	let skeletonLayout = 'table';
-	if ( isGridLayout || isBoardLayout ) {
+	if ( isGridLayout || isOwnLayout ) {
 		skeletonLayout = 'grid';
 	} else if ( isListLayout ) {
 		skeletonLayout = 'list';
@@ -952,7 +963,7 @@ export default function CollectionDataViews( {
 		() => ( {
 			saveRowField,
 			canEditCells:
-				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
+				isTableLayout || isGridLayout || isListLayout || isOwnLayout,
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
@@ -965,7 +976,7 @@ export default function CollectionDataViews( {
 		[
 			saveRowField,
 			dataViewLayoutType,
-			isBoardLayout,
+			isOwnLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -987,8 +998,9 @@ export default function CollectionDataViews( {
 			// sorts make that guess unsafe; refresh in place instead.
 			//
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
-			// possibly stale paginationInfo. A board has no pages.
-			const nextView = isBoardLayout
+			// possibly stale paginationInfo. A board or a calendar has no
+			// pages.
+			const nextView = isOwnLayout
 				? view
 				: nextViewAfterRowCreated( view, activePaginationInfo );
 			if ( nextView !== view ) {
@@ -1000,7 +1012,7 @@ export default function CollectionDataViews( {
 				setEditRequest( { rowId: created.id, fieldId: 'title' } );
 			}
 		},
-		[ refresh, view, activePaginationInfo, isBoardLayout, onChangeView ]
+		[ refresh, view, activePaginationInfo, isOwnLayout, onChangeView ]
 	);
 
 	// The board's columns each create rows with their own value, in place of
@@ -1123,7 +1135,7 @@ export default function CollectionDataViews( {
 	const openRowActionContext = useMemo(
 		() => ( {
 			enabled:
-				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
+				isTableLayout || isGridLayout || isListLayout || isOwnLayout,
 			icon: ROW_DETAIL_MODE_ICONS[ savedRowDetailMode ],
 			openRowId,
 			requestOpenRow,
@@ -1132,7 +1144,7 @@ export default function CollectionDataViews( {
 			showOpenLabel: ! isNarrow,
 		} ),
 		[
-			isBoardLayout,
+			isOwnLayout,
 			isGridLayout,
 			isListLayout,
 			isNarrow,
@@ -2539,6 +2551,38 @@ export default function CollectionDataViews( {
 			onToggleVisibleSelection={ toggleVisibleRows }
 		/>
 	);
+	// Cortext draws the board and the calendar in place of the DataViews
+	// layout.
+	let ownLayout;
+	if ( isBoardLayout ) {
+		ownLayout = (
+			<BoardLayout
+				view={ dataViewsView }
+				layout={ view?.layout }
+				fields={ availableFields }
+				rows={ dataFiltered }
+				optionOverrides={ optionOverrides }
+				onOpenRow={ requestOpenRow }
+				onMoveRow={ moveBoardRow }
+				canPlaceByHand={ canPlaceBoardCards }
+				renderNewRow={ renderBoardNewRow }
+				filters={ view?.filters }
+				empty={ empty }
+			/>
+		);
+	} else if ( isCalendarLayout ) {
+		ownLayout = (
+			<CalendarView
+				view={ dataViewsView }
+				layout={ view?.layout }
+				fields={ availableFields }
+				rows={ dataFiltered }
+				onOpenRow={ requestOpenRow }
+				onChangeSettings={ onChangeLayoutSettings }
+			/>
+		);
+	}
+
 	return (
 		<CurrentViewModeProvider value={ savedRowDetailMode }>
 			<RowMutationContext.Provider value={ mutationContext }>
@@ -2653,8 +2697,8 @@ export default function CollectionDataViews( {
 										empty={ empty }
 										actions={ dataViewActions }
 										config={
-											isBoardLayout
-												? BOARD_DATA_VIEWS_CONFIG
+											isOwnLayout
+												? CORTEXT_LAYOUT_DATA_VIEWS_CONFIG
 												: undefined
 										}
 										{ ...dataViewsSelectionProps }
@@ -2683,40 +2727,10 @@ export default function CollectionDataViews( {
 													}
 												/>
 											}
-											layout={
-												isBoardLayout ? (
-													<BoardLayout
-														view={ dataViewsView }
-														layout={ view?.layout }
-														fields={
-															availableFields
-														}
-														rows={ dataFiltered }
-														optionOverrides={
-															optionOverrides
-														}
-														onOpenRow={
-															requestOpenRow
-														}
-														onMoveRow={
-															moveBoardRow
-														}
-														canPlaceByHand={
-															canPlaceBoardCards
-														}
-														renderNewRow={
-															renderBoardNewRow
-														}
-														filters={
-															view?.filters
-														}
-														empty={ empty }
-													/>
-												) : undefined
-											}
+											layout={ ownLayout }
 											viewControls={
 												<>
-													{ isBoardLayout ? null : (
+													{ isOwnLayout ? null : (
 														<GroupSettings
 															fields={
 																availableFields
@@ -2743,7 +2757,22 @@ export default function CollectionDataViews( {
 																view?.layout
 															}
 															onChange={
-																onChangeBoardSettings
+																onChangeLayoutSettings
+															}
+														/>
+													) : null }
+													{ isCalendarLayout ? (
+														<CalendarSettings
+															fields={
+																availableFields
+															}
+															dateField={ resolveCalendarDateField(
+																availableFields,
+																view?.layout
+																	?.dateField
+															) }
+															onChange={
+																onChangeLayoutSettings
 															}
 														/>
 													) : null }
@@ -2813,7 +2842,7 @@ export default function CollectionDataViews( {
 										/>
 									) }
 									{ ! isNested &&
-										! isBoardLayout &&
+										! isOwnLayout &&
 										! dataViewsView?.groupBy?.field && (
 											<DataViewRowReorder
 												wrapperRef={ tableWrapperRef }
@@ -2856,7 +2885,7 @@ export default function CollectionDataViews( {
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just
 									   outside DataViews because there is no append
 									   slot in the layout chrome. */ }
-									{ ! isGridLayout && ! isBoardLayout && (
+									{ ! isGridLayout && ! isOwnLayout && (
 										<div
 											className={
 												'cortext-data-view__footer' +
