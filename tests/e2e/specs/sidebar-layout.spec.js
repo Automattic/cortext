@@ -717,13 +717,28 @@ test.describe( 'Sidebar layout controls', () => {
 				page.locator( '.cortext-sidebar__rename input' )
 			).toBeVisible();
 
-			const geometry = await readRenameRowGeometry( page );
-			expect( geometry ).not.toBeNull();
-			expect( geometry.inputHeight ).toBeLessThanOrEqual(
-				geometry.rowHeight
-			);
-			expect( geometry.overflowTop ).toBeLessThanOrEqual( 0 );
-			expect( geometry.overflowBottom ).toBeLessThanOrEqual( 0 );
+			// Each interface style has its own row and field heights.
+			for ( const style of [
+				'cortext',
+				'wordpress',
+				'margin',
+				'doodle',
+				'console',
+				'gazette',
+			] ) {
+				await page.evaluate( ( name ) => {
+					document.documentElement.dataset.cortextInterface = name;
+				}, style );
+				const geometry = await readRenameRowGeometry( page );
+				expect( geometry, style ).not.toBeNull();
+				expect( geometry.inputHeight, style ).toBeLessThanOrEqual(
+					geometry.rowHeight
+				);
+				expect( geometry.overflowTop, style ).toBeLessThanOrEqual( 0 );
+				expect( geometry.overflowBottom, style ).toBeLessThanOrEqual(
+					0
+				);
+			}
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

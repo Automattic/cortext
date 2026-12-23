@@ -730,7 +730,8 @@
 		min-width: 0;
 		height: var(--cortext-row-height);
 
-		// Drawn as WordPress draws a text field, in the interface's height.
+		// Drawn as WordPress draws a text field, as tall as the row: some
+		// interfaces have fields taller than their rows.
 		input {
 			box-sizing: border-box;
 			width: 100%;
@@ -740,8 +741,8 @@
 
 			@include input-control;
 
-			height: var(--cortext-control-height);
-			min-height: var(--cortext-control-height);
+			height: var(--cortext-row-height);
+			min-height: var(--cortext-row-height);
 			padding-inline: $grid-unit-15;
 			font-family: inherit;
 		}
