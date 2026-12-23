@@ -1378,6 +1378,20 @@ describe( 'CollectionDataViews archive actions', () => {
 		expect( source.getRowList() ).toEqual( rows );
 	} );
 
+	it( 'leaves rows the user can not open out of the peek Previous and Next', () => {
+		const rows = [
+			{ id: 1 },
+			{ id: 2, cortext_can_edit: false },
+			{ id: 3 },
+		];
+		renderRowActions( rows );
+
+		const source = mockRegisterPeekSource.mock.calls.at( -1 )[ 0 ];
+		expect( source.getRowList().map( ( row ) => row.id ) ).toEqual( [
+			1, 3,
+		] );
+	} );
+
 	it( 'lists the shared row actions in the same order as the sidebar', () => {
 		const { actions } = renderRowActions( [ { id: 1 } ] );
 

@@ -2340,34 +2340,38 @@ final class RowsController {
 		$cover_id       = (int) get_post_thumbnail_id( $post );
 
 		$row = array(
-			'id'             => $post->ID,
-			'title'          => array(
+			'id'               => $post->ID,
+			'title'            => array(
 				'raw'      => $post->post_title,
 				'rendered' => $post->post_title,
 			),
-			'status'         => $post->post_status,
-			'link'           => $this->public_link( $post ),
-			'cortext_frozen' => DocumentFreeze::details( (int) $post->ID ),
-			'created_at'     => $this->format_gmt_date( $post->post_date_gmt ),
-			'modified_at'    => $this->format_gmt_date( $post->post_modified_gmt ),
-			'created_by'     => $this->display_name_for( $created_by_id ),
-			'created_by_id'  => $created_by_id,
-			'modified_by'    => $this->display_name_for( $modified_by_id ),
-			'modified_by_id' => $modified_by_id,
-			'featured_media' => $cover_id,
-			'cover'          => $this->cover_data_for_post( $post ),
-			'meta'           => $meta,
+			'status'           => $post->post_status,
+			'link'             => $this->public_link( $post ),
+			'cortext_frozen'   => DocumentFreeze::details( (int) $post->ID ),
+			// Someone else's row in a collection the user can read stays
+			// read-only for them.
+			'cortext_can_edit' => current_user_can( 'edit_post', $post->ID ),
+			'created_at'       => $this->format_gmt_date( $post->post_date_gmt ),
+			'modified_at'      => $this->format_gmt_date( $post->post_modified_gmt ),
+			'created_by'       => $this->display_name_for( $created_by_id ),
+			'created_by_id'    => $created_by_id,
+			'modified_by'      => $this->display_name_for( $modified_by_id ),
+			'modified_by_id'   => $modified_by_id,
+			'featured_media'   => $cover_id,
+			'cover'            => $this->cover_data_for_post( $post ),
+			'meta'             => $meta,
 		);
 		if ( null === $public_keys ) {
 			return $row;
 		}
 
-		// A public read leaves out the lock and user IDs, and every built-in
+		// A public read leaves out the lock, edit access and user IDs, and every built-in
 		// column its views don't show.
 		$hidden = array(
-			'cortext_frozen' => true,
-			'created_by_id'  => true,
-			'modified_by_id' => true,
+			'cortext_frozen'   => true,
+			'cortext_can_edit' => true,
+			'created_by_id'    => true,
+			'modified_by_id'   => true,
 		);
 		foreach ( array( 'created_at', 'modified_at', 'created_by', 'modified_by' ) as $key ) {
 			if ( ! isset( $public_keys[ $key ] ) ) {

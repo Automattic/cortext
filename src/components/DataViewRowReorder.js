@@ -8,6 +8,7 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
@@ -41,6 +42,7 @@ import {
 	nextAnimationFrame,
 	waitForAnimation,
 } from './dropLanding';
+import { canEditRow } from '../documents/readOnly';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
 
@@ -1740,6 +1742,16 @@ export default function DataViewRowReorder( {
 	rowsRef.current = rows;
 	const dataRef = useRef( data );
 	dataRef.current = data;
+	// Moving a row saves its position, which needs edit access to it.
+	const lockedRowIds = useMemo(
+		() =>
+			new Set(
+				( data ?? [] )
+					.filter( ( item ) => ! canEditRow( item ) )
+					.map( ( item ) => Number( item.id ) )
+			),
+		[ data ]
+	);
 	const mutateRowsRef = useRef( mutateRows );
 	mutateRowsRef.current = mutateRows;
 	const pendingRefreshAfterSortClearRef = useRef( false );
@@ -2383,7 +2395,7 @@ export default function DataViewRowReorder( {
 					keyboardFocusable={ view?.type !== 'list' }
 					activateFromRow={ usesGridItems( view ) }
 					renderHandle={ ! usesGridItems( view ) }
-					disabled={ isPosting }
+					disabled={ isPosting || lockedRowIds.has( row.rowId ) }
 				/>
 			) ) }
 			{ /* The drop zones are placed against the viewport. Rendering them

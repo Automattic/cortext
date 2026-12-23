@@ -170,7 +170,10 @@ export function reducer( state, action ) {
 			}
 			return {
 				...state,
-				active: { kind: 'document-not-found' },
+				active: {
+					kind: 'document-not-found',
+					forbidden: Boolean( action.forbidden ),
+				},
 			};
 		}
 
