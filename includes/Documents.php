@@ -312,6 +312,7 @@ final class Documents {
 	 *   - `per_page` (int):  page size, clamped to MAX_PER_PAGE.
 	 *   - `include_excerpt` (bool): include excerpt in formatted documents.
 	 *   - `include_tables` (bool): include the tables each document shows.
+	 *   - `include_parent_title` (bool): include the title of the page each document is in.
 	 *
 	 * @param array<string,mixed> $args
 	 * @return array{documents: array<int,array<string,mixed>>, total: int}
@@ -422,6 +423,7 @@ final class Documents {
 		$opts      = array(
 			'include_excerpt'      => ! empty( $args['include_excerpt'] ),
 			'include_tables'       => ! empty( $args['include_tables'] ),
+			'include_parent_title' => ! empty( $args['include_parent_title'] ),
 			'include_trash_meta'   => $is_trash,
 			'include_archive_meta' => $is_archived,
 		);
@@ -530,6 +532,10 @@ final class Documents {
 			$document['excerpt'] = $this->build_excerpt( $post );
 		}
 
+		if ( ! empty( $opts['include_parent_title'] ) ) {
+			$document += $this->parent_title_entry( $post );
+		}
+
 		if ( ! empty( $opts['include_tables'] ) ) {
 			$tables = $this->preview_tables( $post );
 			if ( count( $tables ) > 0 ) {
@@ -590,6 +596,25 @@ final class Documents {
 		}
 
 		return $document;
+	}
+
+	/**
+	 * The title of the page a document is in, to tell documents with the same
+	 * name apart. Empty at the top level, and when the user can't read that page.
+	 *
+	 * @param WP_Post $post Document post.
+	 * @return array{parent_title?:string}
+	 */
+	private function parent_title_entry( WP_Post $post ): array {
+		$parent = $post->post_parent > 0 ? get_post( $post->post_parent ) : null;
+		if (
+			! $parent instanceof WP_Post
+			|| ! self::is_live_status( $parent->post_status )
+			|| ! current_user_can( 'read_post', $parent->ID )
+		) {
+			return array();
+		}
+		return array( 'parent_title' => $this->post_title( $parent ) );
 	}
 
 	/**
@@ -1086,6 +1111,7 @@ final class Documents {
 	 *
 	 *     @type bool $require_edit   Enforce `edit_post` capability. Defaults to true.
 	 *     @type bool $include_tables Include the tables the document shows.
+	 *     @type bool $include_parent_title Include the title of the page it's in.
 	 * }
 	 * @return array<string,mixed>|WP_Error
 	 */
@@ -1130,6 +1156,10 @@ final class Documents {
 			'title' => $this->post_title( $post ),
 			'path'  => $this->path_for( $post ),
 		);
+
+		if ( ! empty( $opts['include_parent_title'] ) ) {
+			$target += $this->parent_title_entry( $post );
+		}
 
 		$icon = (string) get_post_meta( $id, DocumentIdentity::META_KEY, true );
 		if ( '' !== $icon ) {

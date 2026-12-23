@@ -335,12 +335,13 @@ final class DocumentsController {
 
 		$result = $this->documents->list(
 			array(
-				'search'          => (string) $request->get_param( 'search' ),
-				'status'          => '' === $status ? null : $status,
-				'page'            => (int) $request->get_param( 'page' ),
-				'per_page'        => (int) $request->get_param( 'per_page' ),
-				'include_excerpt' => ! in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true ),
-				'include_tables'  => (bool) $request->get_param( 'include_tables' ),
+				'search'               => (string) $request->get_param( 'search' ),
+				'status'               => '' === $status ? null : $status,
+				'page'                 => (int) $request->get_param( 'page' ),
+				'per_page'             => (int) $request->get_param( 'per_page' ),
+				'include_excerpt'      => ! in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true ),
+				'include_tables'       => (bool) $request->get_param( 'include_tables' ),
+				'include_parent_title' => true,
 			)
 		);
 

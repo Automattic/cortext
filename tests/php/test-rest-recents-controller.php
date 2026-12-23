@@ -125,6 +125,42 @@ final class Test_Rest_Recents_Controller extends BaseTestCase {
 		$this->assertSame( array( array( 'collectionId' => $collection_id ) ), $recents[0]['tables'] );
 	}
 
+	public function test_recents_say_which_page_they_are_in(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id = $this->create_page( array( 'post_title' => 'Team' ) );
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$this->touch_recent( $child_id );
+		$this->touch_recent( $parent_id );
+
+		$recents = $this->get_recents()->get_data()['recents'];
+
+		$this->assertArrayNotHasKey( 'parent_title', $recents[0] );
+		$this->assertSame( 'Team', $recents[1]['parent_title'] );
+	}
+
+	public function test_recents_leave_out_a_page_the_user_cannot_read(): void {
+		$parent_id = $this->create_page(
+			array(
+				'post_title'  => 'Secret plans',
+				'post_author' => $this->create_user( 'administrator' ),
+			)
+		);
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$child_id = $this->create_page(
+			array(
+				'post_parent' => $parent_id,
+				'post_author' => $author_id,
+			)
+		);
+		$this->touch_recent( $child_id );
+
+		$response = $this->get_recents();
+
+		$this->assertSame( $child_id, $response->get_data()['recents'][0]['id'] );
+		$this->assertStringNotContainsString( 'Secret plans', (string) wp_json_encode( $response->get_data() ) );
+	}
+
 	public function test_recents_are_stored_per_user(): void {
 		$user_a = $this->create_user( 'administrator' );
 		$user_b = $this->create_user( 'administrator' );
