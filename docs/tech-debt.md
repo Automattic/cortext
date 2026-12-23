@@ -597,18 +597,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** Send a version or hash of the config the change started from and answer 409 when the stored one moved on, then reload and reapply. Per-view writes (one view at a time) would also narrow the window. Real-time collaboration on collections would replace both.
 
-<a id="td-row-properties-dnd"></a>
-
-**Row properties editing has its own dnd layer.**
-
-**What.** Row properties edit their layout inline. The UI has drag handles beside labels, a `Hidden properties` divider, an empty drop target for hiding properties, and a drag overlay sized to the row so relation chips wrap the same way while dragging. This cannot reuse the DataViews row reorder adapter ([td-dataviews-row-reorder](#td-dataviews-row-reorder)): it writes `detail_layout`, not table row order.
-
-Keep this local for now, but treat it as custom drag-and-drop code. It measures the dragged row, stops stale dnd-kit state from showing on the source row, blurs the handle after drop, and special-cases the empty hidden section. Before changing row-property spacing, chip wrapping, or dnd-kit overlays, check this path instead of assuming the table behavior applies.
-
-**Where.** `src/components/RowProperties.js` owns the `DndContext`, `DragOverlay`, hidden-property target, and layout reorder callbacks. `src/components/RowDetailView.scss` handles the drag handle, source-row hiding, overlay sizing, and hidden-drop-zone visuals. `src/blocks/document-properties/edit.js` maps the drag events into `detail_layout` saves.
-
-**Solution.** If another surface needs the same visible/hidden property list, extract a small shared primitive. Otherwise keep the code here until Gutenberg or DataViews exposes a field-list reorder primitive with hidden items and drop zones. Then RowProperties can shrink to the `detail_layout` save policy.
-
 <a id="td-favorites-row-shape"></a>
 
 **Favorite rows have their own sidebar-row shape.**
