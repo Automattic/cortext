@@ -177,7 +177,7 @@ build tools aren't pinned either.
 
 ## Package it
 
-Build a macOS DMG. Local builds are unsigned unless you set up a signing environment; release builds are signed and notarized on Buildkite (see [Releasing](#releasing)).
+Build a macOS DMG. Local builds are unsigned unless you set up a signing environment; Buildkite signs and notarizes builds of `main` and version tags, not PR builds (see [Releasing](#releasing)).
 
 ```sh
 npm --prefix apps/desktop run runtime:php

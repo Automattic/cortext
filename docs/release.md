@@ -269,6 +269,14 @@ for the Cortext canvas, confirms that a request without the token gets `403` and
 that a second launch exits, then quits the app and checks that Electron, PHP and
 the runtime port are gone.
 
+Only `main` and version tags are signed and notarized. Pull request builds,
+Dependabot's included, are signed ad hoc without the hardened runtime and get no
+secrets, so macOS blocks their DMG until you
+[allow it](../apps/desktop/README.md#package-it). A change that breaks signing or
+notarization only shows up after the merge: check that the `main` build passes
+before you run "Prepare release". PR builds still report as "Build, Sign &
+Notarize Desktop", because the `main` ruleset requires that name.
+
 Every build also checks that all four files exist. Branch and PR
 builds run the same check and keep the files as Buildkite artifacts, but
 upload nothing. On a tag build, the binaries go up first and `latest-mac.yml`
