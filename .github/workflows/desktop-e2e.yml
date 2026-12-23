@@ -106,7 +106,7 @@ jobs:
               uses: actions/cache@v6.1.0
               with:
                   path: apps/desktop/.snapshot-cache
-                  key: desktop-snapshot-cache-${{ hashFiles('apps/desktop/scripts/build-snapshot.mjs') }}
+                  key: desktop-snapshot-cache-${{ hashFiles('apps/desktop/scripts/downloads.mjs') }}
 
             - name: Build snapshot
               working-directory: apps/desktop
@@ -181,7 +181,7 @@ jobs:
               uses: actions/cache/restore@v6.1.0
               with:
                   path: apps/desktop/runtime/bin/php.exe
-                  key: desktop-runtime-php-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/scripts/install-runtime.mjs') }}
+                  key: desktop-runtime-php-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/scripts/install-runtime.mjs', 'apps/desktop/scripts/downloads.mjs') }}
 
             # Build PHP on a cache miss. The installer still checks cached binaries.
             - name: Build bundled PHP

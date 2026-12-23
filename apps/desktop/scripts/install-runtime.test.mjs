@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -14,9 +14,10 @@ import {
 	run,
 	verifyPhp,
 } from './install-runtime.mjs';
+import { PHP_SOURCE, PHP_VERSION, SPC_VERSION } from './downloads.mjs';
 
-const TEST_PHP_VERSION = '8.5.14';
-const TEST_SPC_VERSION = '2.8.5';
+const TEST_PHP_VERSION = PHP_VERSION;
+const TEST_SPC_VERSION = SPC_VERSION;
 const TEST_EXTENSIONS = phpExtensions( false );
 const TEST_RUNTIME_OPTIONS = {
 	phpVersion: TEST_PHP_VERSION,
@@ -63,6 +64,8 @@ function fakeDependencies( { files = [], getOutput = phpOutput() } = {} ) {
 		mkdir: [],
 		output: [],
 		run: [],
+		checkHash: [],
+		writeFile: [],
 	};
 
 	return {
@@ -75,11 +78,16 @@ function fakeDependencies( { files = [], getOutput = phpOutput() } = {} ) {
 				existing.add( destination );
 			},
 			chmod: ( path, mode ) => calls.chmod.push( { path, mode } ),
-			ensureDownload: async ( url, destination ) => {
+			fetchPinned: async ( { url }, dir ) => {
+				const destination = resolve( dir, basename( url ) );
 				calls.downloads.push( { url, destination } );
 				existing.add( destination );
 				return destination;
 			},
+			checkHash: ( pinned, file ) =>
+				calls.checkHash.push( { pinned, file } ),
+			writeFile: ( path, content ) =>
+				calls.writeFile.push( { path, content } ),
 			run: ( command, args, options ) =>
 				calls.run.push( { command, args, options } ),
 			output: ( command, args ) => {
@@ -98,7 +106,7 @@ test( 'macOS keeps its existing SPC assets and paths', () => {
 		spcExecutable: 'spc',
 		builtPhp: 'buildroot/bin/php',
 		runtimePhp: 'php',
-		spcPackageRoot: 'aarch64-darwin',
+		spcArch: 'aarch64',
 		archive: true,
 	} );
 	assert.deepEqual( phpRuntimeDescriptor( 'darwin', 'x64' ), {
@@ -107,7 +115,7 @@ test( 'macOS keeps its existing SPC assets and paths', () => {
 		spcExecutable: 'spc',
 		builtPhp: 'buildroot/bin/php',
 		runtimePhp: 'php',
-		spcPackageRoot: 'x86_64-darwin',
+		spcArch: 'x86_64',
 		archive: true,
 	} );
 } );
@@ -119,7 +127,7 @@ test( 'Windows uses native executable names', () => {
 		spcExecutable: 'spc.exe',
 		builtPhp: 'buildroot/bin/php.exe',
 		runtimePhp: 'php.exe',
-		spcPackageRoot: null,
+		spcArch: null,
 		archive: false,
 	} );
 } );
@@ -280,7 +288,6 @@ test( 'Windows copies SPC directly and skips Unix-only setup', async () => {
 				'--prefer-pre-built',
 				'--retry=2',
 			],
-			[ spcBin, 'switch-php-version', TEST_PHP_VERSION ],
 			[
 				spcBin,
 				'build',
@@ -296,12 +303,18 @@ test( 'Windows copies SPC directly and skips Unix-only setup', async () => {
 			],
 		]
 	);
+	assert.deepEqual( calls.checkHash, [
+		{
+			pinned: PHP_SOURCE,
+			file: resolve(
+				spcDir,
+				`downloads/php-${ TEST_PHP_VERSION }.tar.xz`
+			),
+		},
+	] );
 	assert.ok( calls.run.every( ( call ) => call.options.cwd === spcDir ) );
 	assert.equal(
-		calls.run.some(
-			( call ) =>
-				call.command === 'tar' || call.args[ 0 ] === 'install-pkg'
-		),
+		calls.run.some( ( call ) => call.command === 'tar' ),
 		false
 	);
 	assert.equal( calls.output[ 0 ].command, dest );
@@ -368,7 +381,7 @@ test( 'Windows verifies cached PHP before reusing it', async () => {
 	);
 } );
 
-test( 'macOS still extracts SPC, installs pkg-config, and sets executable permissions', async () => {
+test( 'macOS builds PHP only from pinned downloads', async () => {
 	const root = resolve( 'test-runtime-macos' );
 	const binDir = resolve( root, 'runtime/bin' );
 	const cacheDir = resolve( root, '.runtime-cache' );
@@ -402,14 +415,24 @@ test( 'macOS still extracts SPC, installs pkg-config, and sets executable permis
 		args: [ '-xzf', spcDownload, '-C', spcDir ],
 		options: undefined,
 	} );
-	assert.equal(
-		calls.run.some( ( call ) => call.args[ 0 ] === 'install-pkg' ),
-		true
+	assert.deepEqual(
+		calls.run
+			.filter( ( call ) => call.command === spcBin )
+			.map( ( call ) => call.args[ 0 ] ),
+		[ 'build' ]
 	);
-	assert.equal(
-		calls.run.some( ( call ) => call.args[ 0 ] === 'doctor' ),
-		false
-	);
+
+	const [ lockFile ] = calls.writeFile;
+	assert.equal( lockFile.path, resolve( spcDir, 'downloads/.lock.json' ) );
+	const lock = JSON.parse( lockFile.content );
+	assert.deepEqual( lock[ 'php-src' ], {
+		source_type: 'archive',
+		filename: `php-${ TEST_PHP_VERSION }.tar.xz`,
+		move_path: null,
+		lock_as: 1,
+	} );
+	assert.equal( lock[ 'openssl-Darwin-aarch64--default' ].lock_as, 2 );
+	assert.equal( 'apcu' in lock, false );
 	assert.deepEqual( calls.chmod, [
 		{ path: spcBin, mode: 0o755 },
 		{ path: dest, mode: 0o755 },
