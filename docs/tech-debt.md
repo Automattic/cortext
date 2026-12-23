@@ -411,11 +411,21 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **List View keeps its drop target to itself.**
 
-**What.** Dragging a block in List View shows where it lands only in the tree. The target lives in local state inside `useListViewDropZone`, so the canvas can't draw its insertion line or scroll to the spot. Cortext reads the preview row List View paints for the drop (`.block-editor-list-view-drop-indicator--preview`), works out the parent and position from its `aria-level` and the rows around it, checks them against the block editor store, and calls `showInsertionPoint`. The check only trusts a spot when the row right above the preview is the block before it (or inside it) or the parent itself, which rules out the rows List View leaves out of its rendered window; a collapsed parent takes the block at the end, as List View does. This depends on List View's markup and on copying that one rule: if either changes, the line stops showing or drifts, and the e2e test fails.
+**What.** Dragging a block in List View shows where it lands only in the tree. The target lives in local state inside `useListViewDropZone`, so the canvas can't show the block there or scroll to the spot. Cortext reads the preview row List View paints for the drop (`.block-editor-list-view-drop-indicator--preview`), works out the parent and position from its `aria-level` and the rows around it, checks them against the block editor store, and tells the store with `showInsertionPoint`; the canvas shows the copy of the dragged blocks at the store's insertion point, as it does for a drag in the canvas itself. The check only trusts a spot when the row right above the preview is the block before it (or inside it) or the parent itself, which rules out the rows List View leaves out of its rendered window; a collapsed parent takes the block at the end, as List View does. This depends on List View's markup and on copying that one rule: if either changes, the copy stops showing or drifts, and the e2e test fails.
 
 **Where.** `readTreeDropTarget()`, `placeTreeDrop()` and `useCanvasDropPreview()` in `src/hooks/useCanvasDropPreview.js`, used by `CortextListViewSidebar` in `src/components/CortextListViewSidebar.js`.
 
-**Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target, so every editor's canvas follows a List View drag. Then delete the hook and use the plain `ListView`.
+**Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target. Then `useCanvasDropPreview.js` only has to scroll the canvas: delete `readTreeDropTarget()` and `placeTreeDrop()`. The copy (`src/hooks/useBlockDropCopy.js`) already follows the store and needs no change.
+
+<a id="td-canvas-drop-copy"></a>
+
+**The canvas only marks a drop with a line.**
+
+**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
+
+**Where.** `src/hooks/canvasDropGhost.js`, `src/hooks/useBlockDropCopy.js` and the `data-cortext-drop-copy` and `hide-during-dragging` rules in `src/styles/global/_shell-root.scss`.
+
+**Solution.** Have the block editor show the dragged blocks at its insertion point, then delete all of it. Newer versions of `@wordpress/compose` listen for `dragend` outside the canvas too, so that part can go once the minimum WordPress version has them.
 
 ### Other libraries
 
