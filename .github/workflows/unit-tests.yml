@@ -45,7 +45,7 @@ jobs:
                     changed_files="$(git diff --name-only "$base" "$head")"
                   fi
 
-                  php_paths='^(\.github/workflows/unit-tests\.yml|composer\.(json|lock)|phpunit\.xml\.dist|cortext\.php|includes/|templates/|tests/php/)'
+                  php_paths='^(\.github/workflows/unit-tests\.yml|composer\.(json|lock)|phpunit(-database)?\.xml\.dist|cortext\.php|includes/|templates/|tests/(php|database)/)'
                   js_paths='^(\.github/workflows/unit-tests\.yml|package\.json|pnpm-lock\.yaml|jest\.config\.js|scripts/(bump-release-version|release-notes|update-readme-changelog)\.mjs|src/|tests/js/|tests/node/)'
 
                   if [ -n "$changed_files" ] && grep -Eq "$php_paths" <<< "$changed_files"; then
@@ -82,6 +82,43 @@ jobs:
             - run: composer install --no-interaction --prefer-dist
 
             - run: composer run test:php
+
+    php-database:
+        name: PHP with a database
+        runs-on: ubuntu-latest
+        needs: changes
+        if: needs.changes.outputs.php_changed == 'true'
+        services:
+            mysql:
+                image: mysql:8.4
+                env:
+                    MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+                    MYSQL_DATABASE: cortext_tests
+                ports:
+                    - 3306:3306
+                options: >-
+                    --health-cmd="mysqladmin ping --protocol=tcp"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=20
+        steps:
+            - uses: actions/checkout@v7.0.1
+
+            - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: '8.1'
+                  extensions: mysqli
+                  tools: composer:v2
+                  coverage: none
+
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: ~/.composer/cache
+                  key: composer-${{ hashFiles('composer.lock') }}
+
+            - run: composer install --no-interaction --prefer-dist
+
+            - run: composer run test:database
 
     js:
         name: JavaScript
