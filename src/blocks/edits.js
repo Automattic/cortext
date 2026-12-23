@@ -20,6 +20,8 @@ import PageEdit from './page/edit';
 import './to-do-list/edit';
 // The title's dateline, which some document styles show.
 import './dateline';
+// The title of a version that changed it, on phones.
+import './revision-title';
 
 setBlockEdits( {
 	[ bookmarkMetadata.name ]: BookmarkEdit,

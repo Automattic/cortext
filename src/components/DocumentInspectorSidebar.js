@@ -17,7 +17,6 @@ import {
 	useEntityRecord,
 	store as coreStore,
 } from '@wordpress/core-data';
-import { useViewportMatch } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
@@ -68,9 +67,10 @@ import useHoldUntil from '../hooks/useHoldUntil';
 import useInspectorScope, {
 	getInspectorScope,
 } from '../hooks/useInspectorScope';
-import { isPhoneScreen } from '../hooks/usePhoneScreen';
+import usePhoneScreen, { isPhoneScreen } from '../hooks/usePhoneScreen';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
+import RevisionHistoryHandle from './RevisionHistoryHandle';
 import { RevisionHistoryList } from './RevisionHistoryList';
 import {
 	BLOCK_INSPECTOR,
@@ -864,6 +864,7 @@ export default function DocumentInspectorSidebar( {
 	areActionsLocked = isLocked,
 	postId,
 	postType,
+	versionList,
 } ) {
 	const { record: currentRecord } = useEntityRecord(
 		'postType',
@@ -934,8 +935,7 @@ export default function DocumentInspectorSidebar( {
 		selectedTabId = activeArea;
 	}
 	const scope = useInspectorScope();
-	const { enableComplementaryArea, disableComplementaryArea } =
-		useDispatch( interfaceStore );
+	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
 			enableComplementaryArea( scope, DOCUMENT_INSPECTOR );
@@ -962,15 +962,7 @@ export default function DocumentInspectorSidebar( {
 		[ enableComplementaryArea, scope ]
 	);
 
-	// On a narrow screen the list covers the document, so it makes way for the
-	// version picked in it.
-	const isNarrow = useViewportMatch( 'medium', '<' );
-	const openRevision = ( revisionId ) => {
-		selectRevision( revisionId );
-		if ( isNarrow ) {
-			disableComplementaryArea( scope );
-		}
-	};
+	const isPhone = usePhoneScreen();
 
 	// History is a sidebar of its own, with just its list.
 	const historyTabs = [
@@ -1020,11 +1012,18 @@ export default function DocumentInspectorSidebar( {
 					tabs={ historyTabs }
 					className="cortext-revision-history"
 				>
+					{ isPhone && (
+						<RevisionHistoryHandle onClose={ versionList.fold } />
+					) }
 					<RevisionHistoryList
 						currentRevisionId={ currentRevisionId }
 						postId={ postId }
 						postType={ postType }
-						selectRevision={ openRevision }
+						selectRevision={ selectRevision }
+						opensLatest={ isPhone }
+						isFolded={ versionList.isFolded }
+						onDoubleTap={ isPhone ? versionList.fold : undefined }
+						onNoVersion={ versionList.leave }
 					/>
 				</InspectorComplementaryArea>
 			) }

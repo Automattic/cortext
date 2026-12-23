@@ -89,6 +89,14 @@ export function revisionFeaturedMediaChanged(
 	);
 }
 
+export function revisionTitleChanged( currentRevision, previousRevision ) {
+	return (
+		Boolean( currentRevision && previousRevision ) &&
+		( currentRevision.title?.raw ?? '' ) !==
+			( previousRevision.title?.raw ?? '' )
+	);
+}
+
 export function revisionIdentityRecord(
 	currentRevision,
 	previousRevision,
@@ -172,6 +180,13 @@ export function useRevisionedDocumentIdentity( {
 			isRevisionsMode &&
 			isShowingRevisionDiff &&
 			revisionIconChanged(
+				effectiveCurrentRevision,
+				effectivePreviousRevision
+			),
+		titleChanged:
+			isRevisionsMode &&
+			isShowingRevisionDiff &&
+			revisionTitleChanged(
 				effectiveCurrentRevision,
 				effectivePreviousRevision
 			),

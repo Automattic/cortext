@@ -126,7 +126,7 @@ test.describe( 'Details panel across screen sizes', () => {
 		await expect(
 			page.locator( '.cortext-revision-history' )
 		).toBeVisible();
-		await page.getByRole( 'button', { name: 'Close history' } ).click();
+		await page.getByRole( 'button', { name: 'Exit', exact: true } ).click();
 		await expect(
 			page.locator( '.cortext-revision-history' )
 		).toBeHidden();
