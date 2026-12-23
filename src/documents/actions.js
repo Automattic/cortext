@@ -25,6 +25,11 @@ import {
 	applyInvalidationPack,
 } from './invalidation';
 import {
+	notePublicChange,
+	stillPublicMessages,
+	visibilityOf,
+} from './publicStatus';
+import {
 	duplicateDocumentRecord,
 	fetchDocumentRecord,
 	receiveCanonicalDocumentRecord,
@@ -89,6 +94,7 @@ function invalidateDocumentLifecycle( ctx ) {
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
 	notifyCollectionRowsChanged();
+	notePublicChange();
 }
 
 export function restoredDocumentStatusMessage(
@@ -125,14 +131,8 @@ function restoredRootStatusMessage( status ) {
 		);
 	}
 
-	switch ( status ) {
-		case 'private':
-			return __( 'Document restored as private.', 'cortext' );
-		case 'draft':
-			return __( 'Document restored as a draft.', 'cortext' );
-		default:
-			return __( 'Document restored.', 'cortext' );
-	}
+	// It may be a row of a public collection, so this doesn't say it's private.
+	return __( 'Document restored.', 'cortext' );
 }
 
 function unarchivedRootStatusMessage( status ) {
@@ -922,10 +922,15 @@ async function setDocumentPublished( record, ctx, published ) {
 		return null;
 	}
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentPublish );
+	notifyCollectionRowsChanged();
+	notePublicChange();
 	ctx.createSuccessNotice?.(
 		published
 			? publishedMessage( response.collections?.length ?? 0 )
-			: __( 'Document unpublished.', 'cortext' ),
+			: [
+					__( 'Document unpublished.', 'cortext' ),
+					...stillPublicMessages( visibilityOf( response.post ) ),
+			  ].join( ' ' ),
 		{
 			id: PUBLISH_NOTICE_ID,
 			type: 'snackbar',

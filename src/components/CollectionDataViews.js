@@ -1134,6 +1134,7 @@ export default function CollectionDataViews( {
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const openRowActionContext = useMemo(
 		() => ( {
+			collectionId,
 			enabled:
 				isTableLayout || isGridLayout || isListLayout || isOwnLayout,
 			icon: ROW_DETAIL_MODE_ICONS[ savedRowDetailMode ],
@@ -1144,6 +1145,7 @@ export default function CollectionDataViews( {
 			showOpenLabel: ! isNarrow,
 		} ),
 		[
+			collectionId,
 			isOwnLayout,
 			isGridLayout,
 			isListLayout,
@@ -2041,7 +2043,7 @@ export default function CollectionDataViews( {
 		} );
 		actions.push( {
 			id: 'row-visibility',
-			label: __( 'Who can see this document?', 'cortext' ),
+			label: __( 'Visibility', 'cortext' ),
 			icon: peopleIcon,
 			context: 'single',
 			isEligible: canEditRow,

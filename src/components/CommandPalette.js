@@ -65,6 +65,7 @@ import {
 	useCreateDocument,
 } from '../documents';
 import { definesTrait, isInTree } from '../documents/capabilities';
+import { visibilityLabel, visibilityOf } from '../documents/publicStatus';
 import {
 	computeDocumentUri,
 	GRAPH_URI,
@@ -294,10 +295,7 @@ function relatedHeading( record ) {
 }
 
 function visibilityHint( record ) {
-	return {
-		publish: __( 'Public', 'cortext' ),
-		private: __( 'Private', 'cortext' ),
-	}[ record?.status ];
+	return record ? visibilityLabel( visibilityOf( record ) ) : undefined;
 }
 
 function CommandPaletteContents( {

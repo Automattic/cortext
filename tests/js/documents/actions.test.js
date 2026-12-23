@@ -982,7 +982,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 10 ],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private. 1 nested document is public again.',
+			'Document restored. 1 nested document is public again.',
 		],
 		[
 			'a published root with published descendants',
@@ -1000,7 +1000,7 @@ describe( 'document archive lifecycle', () => {
 				published: [],
 				post: { id: 9, status: 'draft' },
 			},
-			'Document restored as a draft.',
+			'Document restored.',
 		],
 	] )(
 		'says which documents restored from Trash are public again for %s',
@@ -1498,6 +1498,28 @@ describe( 'publishDocument and unpublishDocument', () => {
 			} )
 		);
 		expect( response.post ).toBe( post );
+	} );
+
+	it( 'says what stays public after unpublishing', async () => {
+		const ctx = makeCtx();
+		mockAbility(
+			{ id: 9, status: 'private' },
+			{
+				id: 9,
+				status: 'private',
+				title: { raw: 'Shop' },
+				cortext_public_places: {
+					in: [],
+					shows: [ { id: 4, title: 'Gifts', public: true } ],
+				},
+			}
+		);
+
+		await unpublishDocument( { id: 9 }, ctx );
+
+		expect( ctx.createSuccessNotice.mock.calls[ 0 ][ 0 ] ).toBe(
+			'Document unpublished. The collection it shows is still public: Gifts.'
+		);
 	} );
 
 	it( 'publishes, and Undo unpublishes', async () => {

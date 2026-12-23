@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-23: A document says what visitors see, not its status
+
+**Decision.** The button at the top of a document says "Private", "Public", or "Public through" the published collections that list it, and pressing it explains what visitors see, publishes or unpublishes, and leads to who can open and edit the document. Post statuses stay inside: a draft reads as private, and nothing in Cortext says "draft". The words come from `publicStatus.js`, which reads the saved record and `cortext_public_places`: the collections a document is in and the ones it shows, each with whether it's published. Tables mark a row only when visitors see it differently from the collection. Who can see a document is information, so it isn't among the document's Actions; menus without the button list it as "Visibility".
+
+**Why.** Rows are stored as `private` and a published collection still shows them, so the status alone would call private something that visitors can see. Unpublishing a page doesn't unpublish the collections it shows either, and nothing said so.
+
+**Trade-off.** Each row in a table's editor response carries its collections, and `PublicPlaces` parses a document's blocks when its record loads for editing. After something is published, archived or restored, an open document asks again for its places. What another person changes shows on the next load.
+
+**Revisit when.** Visitors get access in more ways than published or not, such as invited guests.
+
 ## 2026-12-23: Visitors don't get a row until it has a title
 
 **Decision.** Publishing a collection shows its private rows to visitors, except the ones without a title. `PublicRows` holds the check, and every public read uses it: the rows of a published view with their totals, sorting, groups and filters, related rows and what rollups and formulas make of them, and parents and sub-items. A sub-item of an untitled row lists at the top level, as one under a draft does. Taking a row's title away hides it again, and giving it one brings it back. A row published by itself stays in the lists without a title, since its own page is public either way. People working in Cortext always see every row.

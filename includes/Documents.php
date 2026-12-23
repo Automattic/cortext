@@ -942,7 +942,7 @@ final class Documents {
 	 *
 	 * @param WP_Post $post Document post.
 	 */
-	private function path_for( WP_Post $post ): string {
+	public function path_for( WP_Post $post ): string {
 		$slug = trim( (string) $post->post_name );
 		return '' === $slug ? (string) $post->ID : "{$slug}-{$post->ID}";
 	}

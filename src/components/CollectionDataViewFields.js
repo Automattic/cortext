@@ -13,6 +13,7 @@ import EditableCell from './EditableCell';
 import DocumentIcon from './DocumentIcon';
 import FrozenBadge from './FrozenBadge';
 import RowAction from './RowAction';
+import RowStatusMark from './RowStatusMark';
 import SubItemsToggle, { SubItemsLevel } from './SubItemsToggle';
 import { ROW_DETAIL_MODE_ICONS } from './rowDetailUtils';
 import { COVER_FIELD_ID, TITLE_FIELD_ID } from './dataViewColumns';
@@ -36,6 +37,7 @@ const TITLE_FILTER_OPERATORS = [
 ];
 
 export const OpenRowActionContext = createContext( {
+	collectionId: null,
 	enabled: false,
 	icon: ROW_DETAIL_MODE_ICONS.side,
 	openRowId: null,
@@ -54,6 +56,7 @@ const OPENING_FEEDBACK_TIMEOUT_MS = 600;
 
 function TitleCell( { item } ) {
 	const {
+		collectionId,
 		enabled,
 		icon,
 		openRowId,
@@ -159,6 +162,7 @@ function TitleCell( { item } ) {
 					ctx.item?.title?.raw ?? ctx.item?.title?.rendered ?? ''
 				}
 			/>
+			<RowStatusMark row={ item } collectionId={ collectionId } />
 			{ item?.cortext_frozen ? (
 				<FrozenBadge frozen={ item.cortext_frozen } />
 			) : null }

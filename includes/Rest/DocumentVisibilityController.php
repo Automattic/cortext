@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents\PublicPlaces;
 use Cortext\PostType\Document;
 use WP_Error;
 use WP_Post;
@@ -137,6 +138,7 @@ final class DocumentVisibilityController {
 		return new WP_REST_Response(
 			array(
 				'isPublic'  => is_post_publicly_viewable( $post ),
+				'publicIn'  => PublicPlaces::showing_row( $post ),
 				'groups'    => $this->sort_groups( array_values( $groups ) ),
 				'truncated' => $truncated,
 			),
