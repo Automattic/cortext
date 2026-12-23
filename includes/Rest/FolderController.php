@@ -70,7 +70,11 @@ final class FolderController {
 	public static function check_revision( $prepared, WP_REST_Request $request ) {
 		$seen = $request->get_header( self::REVISION_HEADER );
 		$id   = (int) $request['id'];
-		if ( is_wp_error( $prepared ) || null === $seen || $id <= 0 || ! Folder::enabled() || FolderSync::revision( $id ) === (int) $seen ) {
+		if ( is_wp_error( $prepared ) || null === $seen || $id <= 0 || ! Folder::enabled() ) {
+			return $prepared;
+		}
+		if ( FolderSync::revision( $id ) === (int) $seen ) {
+			( new FolderSync() )->look( $id );
 			return $prepared;
 		}
 		( new FolderSync() )->hold( $id );

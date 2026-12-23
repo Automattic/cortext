@@ -18,6 +18,7 @@ use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderSync;
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\Rest\FolderController;
 use Cortext\Taxonomy\MentionTaxonomy;
 
 final class Test_Folder_Obsidian extends Folder_Test_Case {
@@ -95,6 +96,158 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		( new FolderSync() )->resolve( $plan, 'file' );
 		$this->assertStringContainsString( 'Typed outside.', get_post( $plan )->post_content );
 		$this->assertContains( 'Written in Cortext.', $this->versions( $plan ) );
+	}
+
+	public function test_the_files_text_given_up_stays_in_a_version(): void {
+		$plan = $this->page( 'Plan', 'Base.' );
+		$this->start();
+		$this->append( 'Plan.md', 'Typed outside.' );
+		$this->edit( $plan, 'Written in Cortext.' );
+		$this->ingest( 'Plan.md' );
+		$this->assertCount( 1, ( new FolderSync() )->conflicts() );
+
+		( new FolderSync() )->resolve( $plan, 'cortext' );
+		$this->assertStringNotContainsString( 'Typed outside.', $this->read( 'Plan.md' ) );
+		$versions = $this->versions( $plan );
+		$this->assertSame( 'Written in Cortext.', $versions[0], 'The newest version is the document as it is.' );
+		$this->assertStringContainsString( 'Base.', $versions[1] );
+		$this->assertStringContainsString( 'Typed outside.', $versions[1] );
+		$this->assertDirectoryDoesNotExist( $this->root . '/.trash' );
+	}
+
+	public function test_the_files_text_given_up_from_an_open_document_stays_in_a_version(): void {
+		$plan = $this->page( 'Plan', 'Base.' );
+		$this->start();
+		// The file goes in, and then the app says it had unsaved edits.
+		$this->append( 'Plan.md', 'Typed outside.' );
+		$this->ingest( 'Plan.md' );
+		( new FolderSync() )->hold( $plan );
+		$this->edit( $plan, 'Written in Cortext.' );
+
+		( new FolderSync() )->resolve( $plan, 'cortext' );
+		$versions = $this->versions( $plan );
+		$this->assertSame( 'Written in Cortext.', $versions[0] );
+		$this->assertStringContainsString( 'Typed outside.', $versions[1] );
+	}
+
+	public function test_a_file_given_up_with_more_than_text_stays_in_the_trash(): void {
+		$books = $this->collection( 'Books' );
+		$notes = $this->field( $books, 'Notes' );
+		$dune  = $this->row( $books, 'Dune', array( 'field-' . $notes => 'Mine' ) );
+		$this->start();
+		$file = str_replace( 'Notes: Mine', "Notes: Theirs\ntags: [a]", $this->read( 'Books/Dune.md' ) ) . "\nTyped outside.\n";
+		$this->put( 'Books/Dune.md', $file );
+		$this->edit( $dune, 'Written in Cortext.' );
+		$this->assertCount( 1, ( new FolderSync() )->conflicts() );
+
+		( new FolderSync() )->resolve( $dune, 'cortext' );
+		$this->assertStringContainsString( 'Typed outside.', $this->versions( $dune )[1] );
+		$this->assertSame( $file, $this->read( '.trash/Books/Dune.md' ) );
+		$this->assertStringContainsString( 'Notes: Mine', $this->read( 'Books/Dune.md' ) );
+		$this->assertStringContainsString( 'tags: [a]', $this->read( 'Books/Dune.md' ) );
+	}
+
+	public function test_a_half_merged_file_given_up_stays_in_the_trash(): void {
+		$plan = $this->page( 'Plan', 'Base.' );
+		$this->start();
+		$file = str_replace( 'Base.', "<<<<<<< HEAD\nOurs.\n=======\nTheirs.\n>>>>>>> other", $this->read( 'Plan.md' ) );
+		$this->put( 'Plan.md', $file );
+		$this->ingest( 'Plan.md' );
+		( new FolderSync() )->resolve( $plan, 'cortext' );
+		$this->assertSame( $file, $this->read( '.trash/Plan.md' ) );
+	}
+
+	/**
+	 * Someone is typing in Cortext when the other app saves the same file
+	 * with nothing new in it.
+	 *
+	 * @dataProvider only_form
+	 *
+	 * @param callable(string):string $change  What the other app does to it.
+	 * @param bool                    $is_read Whether Cortext hears of it
+	 *                                         before the edits are saved.
+	 */
+	public function test_a_file_with_nothing_new_is_no_conflict( callable $change, bool $is_read ): void {
+		list( $dune, $target ) = $this->open_row();
+		$revision              = FolderSync::revision( $dune );
+		$file                  = $change( $this->read( 'Books/Dune.md' ) );
+		$this->assertNotSame( $file, $this->read( 'Books/Dune.md' ) );
+		$this->put( 'Books/Dune.md', $file );
+		if ( $is_read ) {
+			$sync = new FolderSync();
+			$this->assertSame( array( 'Books/Dune.md' => 'unchanged' ), $sync->ingest( array( 'Books/Dune.md' ) ) );
+			$this->assertSame( array(), $sync->changed, 'The open document has nothing to load.' );
+		}
+		$this->assertSame( $revision, FolderSync::revision( $dune ) );
+
+		$answer = $this->save_open( $dune, $revision, 'Typed in Cortext. ' . self::mention( $target, 'Target' ) );
+		$this->assertSame( 200, $answer->get_status() );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+		$file = $this->read( 'Books/Dune.md' );
+		$this->assertStringContainsString( 'Typed in Cortext.', $file );
+		$this->assertStringContainsString( '(../Target.md)', $file );
+		$this->assertStringContainsString( "tags:\n  - mine", $file );
+		$this->assertStringContainsString( 'Code: "007"', $file );
+	}
+
+	public static function only_form(): array {
+		$link   = static fn( string $file ): string => str_replace( '(../Target.md)', '(Target.md)', $file );
+		$blocks = static fn( string $file ): string => str_replace( array( 'traits: ["Books"]', 'title: Dune' ), array( "traits:\n  - Books", 'title: "Dune"' ), $link( $file ) );
+		return array(
+			'a link'                     => array( $link, true ),
+			'a link, not heard of'       => array( $link, false ),
+			'front matter'               => array( $blocks, true ),
+			'front matter, not heard of' => array( $blocks, false ),
+		);
+	}
+
+	public function test_a_file_from_the_other_app_with_nothing_new_is_no_conflict(): void {
+		$this->start();
+		$this->put( 'Mine.md', "---\ntags: [a]\n---\nOne line\nbroken in two.\n\n* A star\n" );
+		$this->ingest( 'Mine.md' );
+		$mine = $this->find( 'Mine' );
+		$this->put( 'Mine.md', str_replace( 'tags: [a]', "tags:\n  - a\n  - b", $this->read( 'Mine.md' ) ) );
+		$this->ingest( 'Mine.md' );
+		$this->assertSame( 1, FolderSync::revision( $mine ) );
+		$this->assertStringNotContainsString( 'author:', $this->read( 'Mine.md' ), 'Nothing to write in it either.' );
+	}
+
+	/**
+	 * With anything new in the file, someone still picks.
+	 *
+	 * @dataProvider something_new
+	 *
+	 * @param string $from What the other app changes.
+	 * @param string $to   What for.
+	 */
+	public function test_a_file_with_something_new_is_still_a_conflict( string $from, string $to ): void {
+		list( $dune ) = $this->open_row();
+		$this->page( 'Other', 'Another.' );
+		Folder::flush();
+		$revision = FolderSync::revision( $dune );
+		$file     = str_replace( $from, $to, $this->read( 'Books/Dune.md' ) );
+		$this->assertNotSame( $file, $this->read( 'Books/Dune.md' ) );
+		$this->put( 'Books/Dune.md', $file );
+
+		$this->save_open( $dune, $revision, 'Typed in Cortext.' );
+		$this->assertCount( 1, ( new FolderSync() )->conflicts() );
+		$this->assertSame( $file, $this->read( 'Books/Dune.md' ) );
+	}
+
+	public static function something_new(): array {
+		return array(
+			'a word'                => array( 'About Dune.', 'About Dune!' ),
+			'a space in code'       => array( '`a b`', '`a  b`' ),
+			'the text of a link'    => array( '[Target](', '[That one](' ),
+			'where a link goes'     => array( '(../Target.md)', '(../Other.md)' ),
+			'a link to nothing'     => array( '(../Target.md)', '(../Gone.md)' ),
+			'a part of a link'      => array( 'Target.md)', 'Target.md#part)' ),
+			'the title'             => array( 'title: Dune', 'title: Dune 1' ),
+			'a value that looks it' => array( 'Code: "007"', 'Code: "7"' ),
+			'a value taken off'     => array( "Code: \"007\"\n", '' ),
+			'a value not read'      => array( 'author: admin', 'author: nobody' ),
+			'a collection less'     => array( 'traits: ["Books"]', 'traits: []' ),
+		);
 	}
 
 	public function test_a_file_renamed_outside_keeps_its_new_name_and_what_it_holds(): void {
@@ -215,6 +368,39 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 			'shortest'      => array( 'Big%20plan.md' ),
 			'from the root' => array( 'Area/Big%20plan.md' ),
 		);
+	}
+
+	/**
+	 * A row open in Cortext, with text, code, a property and a mention.
+	 *
+	 * @return int[] The row, and the page it mentions.
+	 */
+	private function open_row(): array {
+		$books  = $this->collection( 'Books' );
+		$code   = $this->field( $books, 'Code' );
+		$target = $this->page( 'Target', 'Here.' );
+		$dune   = $this->row( $books, 'Dune', array( 'field-' . $code => '007' ) );
+		$this->ask( 'POST', '/wp/v2/crtxt_documents/' . $dune, array( 'content' => self::paragraph( 'About Dune. <code>a b</code> ' . self::mention( $target, 'Target' ) ) ) );
+		$this->start();
+		$this->put( 'Books/Dune.md', str_replace( "title: Dune\n", "title: Dune\ntags:\n  - mine\n", $this->read( 'Books/Dune.md' ) ) );
+		$this->ingest( 'Books/Dune.md' );
+		return array( $dune, $target );
+	}
+
+	/**
+	 * Saves what's typed in an open document, as the app does.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param int    $revision File revision the app last saw.
+	 * @param string $text     Text.
+	 */
+	private function save_open( int $id, int $revision, string $text ): \WP_REST_Response {
+		$request = new \WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $id );
+		$request->set_header( FolderController::REVISION_HEADER, (string) $revision );
+		$request->set_param( 'content', self::paragraph( $text ) );
+		$answer = rest_do_request( $request );
+		Folder::flush();
+		return $answer;
 	}
 
 	private function changes( string ...$paths ): void {

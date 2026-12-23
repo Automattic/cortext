@@ -83,7 +83,7 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::UNREAD, self::OLD_NAME );
+	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
@@ -110,6 +110,12 @@ final class FolderSync {
 
 	/** What the document held when its file last went in. */
 	private const READ_HASH = '_cortext_file_read';
+
+	/**
+	 * Fingerprint of a file's text when it last agreed with its document,
+	 * without where its links go.
+	 */
+	private const TEXT_HASH = '_cortext_file_text';
 
 	/** On a page that stands for a folder and has no file of its own. */
 	public const FOLDER_ONLY = '_cortext_file_folder';
@@ -1018,9 +1024,48 @@ final class FolderSync {
 	private function keep_side( int $document_id, string $keep ): string {
 		$path = $this->paths->stored( $document_id );
 		if ( 'cortext' === $keep || '' === $path || null === Folder::read( $path ) ) {
+			if ( ! $this->keep_file( $document_id, $path ) ) {
+				return 'failed';
+			}
 			return $this->write( $document_id, true );
 		}
 		return $this->ingest( array( $path ), true )[ $path ] ?? 'failed';
+	}
+
+	/**
+	 * Keeps what a file holds before its document is written over it: its
+	 * title and text as a version of the document, under one with the
+	 * document as it is. A version can't take the rest, so when the file has
+	 * something else of its own, all of it is copied to the folder's trash.
+	 *
+	 * @param int    $id   Document ID.
+	 * @param string $path Path in the folder, or empty.
+	 * @return bool False when it couldn't be kept.
+	 */
+	private function keep_file( int $id, string $path ): bool {
+		$contents = '' === $path ? null : Folder::read( $path );
+		$post     = get_post( $id );
+		if ( null === $contents || ! $post instanceof WP_Post || $this->markdown( $post, $path, $contents ) === $contents ) {
+			return true;
+		}
+		$is_whole = ! GitConflicts::has_markers( $contents ) && current_user_can( 'edit_post', $id );
+		if ( $is_whole ) {
+			$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->from_markdown( $contents, $id );
+			$file   = clone $post;
+
+			$file->post_title   = $parsed['title'] ?? $post->post_title;
+			$file->post_content = $parsed['content'];
+			RevisionThrottle::with_bypass(
+				static function () use ( $id, $file ): void {
+					_wp_put_post_revision( $file );
+					RevisionThrottle::settle( $id );
+				}
+			);
+		}
+		if ( $is_whole && array() === array_diff( $this->new_entries( $post, $path, $contents ), array( 'title' ) ) ) {
+			return true;
+		}
+		return 'written' === Folder::write( $this->trash_path( $path ), $contents );
 	}
 
 	/**
@@ -1317,6 +1362,87 @@ final class FolderSync {
 	}
 
 	/**
+	 * Front matter entries of a file that say something its document
+	 * doesn't, or leave out something it has. Spelling doesn't count, nor
+	 * entries of other apps, nor a file that never said its author, its date,
+	 * or a title that's its name.
+	 *
+	 * @param WP_Post $post     Document.
+	 * @param string  $path     Path in the folder.
+	 * @param string  $contents File contents.
+	 * @return string[] Entry names.
+	 */
+	private function new_entries( WP_Post $post, string $path, string $contents ): array {
+		list( $file ) = FrontMatter::split( $contents );
+		list( $ours ) = FrontMatter::split( $this->markdown( $post, $path, $contents ) );
+		$new          = array();
+		foreach ( $file + $ours as $name => $value ) {
+			$quiet = in_array( $name, array( 'author', 'created' ), true ) || ( 'title' === $name && self::title_from_path( $path ) === $value );
+			if ( array_key_exists( $name, $file ) ? ! array_key_exists( $name, $ours ) || $file[ $name ] !== $ours[ $name ] : ! $quiet ) {
+				$new[] = (string) $name;
+			}
+		}
+		return $new;
+	}
+
+	/**
+	 * Whether a file edited outside says nothing new: another app only
+	 * wrote its front matter in another style, or changed how its links are
+	 * written. The document has to be as it was, every word of the text too,
+	 * and each link has to go to the same document.
+	 *
+	 * @param WP_Post $post     Document.
+	 * @param string  $path     Path in the folder.
+	 * @param string  $contents File contents.
+	 */
+	private function says_nothing_new( WP_Post $post, string $path, string $contents ): bool {
+		if ( get_post_meta( $post->ID, self::TEXT_HASH, true ) !== self::text_hash( $contents ) || $this->edited_inside( $post ) || array() !== $this->new_entries( $post, $path, $contents ) ) {
+			return false;
+		}
+		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->from_markdown( $contents, (int) $post->ID );
+		return Blocks::same( $parsed['content'], $post->post_content );
+	}
+
+	/**
+	 * Fingerprint of a file's text without where its links go. A link's
+	 * `#part` and its text count.
+	 *
+	 * @param string $contents File contents.
+	 */
+	private static function text_hash( string $contents ): string {
+		list( , $body ) = FrontMatter::split( $contents );
+		return sha1( (string) preg_replace( array( '/\]\([^)#\s]*/', '/\[\[[^\]|#\n]*/' ), array( '](', '[[' ), $body ) );
+	}
+
+	/**
+	 * Before a document is saved in the app, takes note of a file that was
+	 * just edited outside with nothing new in it. Once the save goes in
+	 * there's no telling, and it would be a conflict.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public function look( int $document_id ): void {
+		$path     = $this->paths->stored( $document_id );
+		$contents = '' === $path ? null : Folder::read( $path );
+		if ( null === $contents || ! $this->edited_outside( $document_id, $path, $contents ) ) {
+			return;
+		}
+		foreach ( array( self::CONFLICT, self::IMPORTING, self::WAS ) as $key ) {
+			if ( '' !== (string) get_post_meta( $document_id, $key, true ) ) {
+				return;
+			}
+		}
+		$this->as_owner(
+			function () use ( $document_id, $path, $contents ): void {
+				$post = get_post( $document_id );
+				if ( $post instanceof WP_Post && 'trash' !== $post->post_status && $this->says_nothing_new( $post, $path, $contents ) ) {
+					$this->agree( $post, $contents );
+				}
+			}
+		);
+	}
+
+	/**
 	 * Whether a file changed since it last agreed with its document.
 	 *
 	 * @param int         $document_id Document ID.
@@ -1358,6 +1484,7 @@ final class FolderSync {
 	private function agree( WP_Post $post, string $file ): void {
 		update_post_meta( $post->ID, self::FILE_HASH, sha1( $file ) );
 		update_post_meta( $post->ID, self::DB_HASH, ( new DocumentMarkdown() )->fingerprint( $post ) );
+		update_post_meta( $post->ID, self::TEXT_HASH, self::text_hash( $file ) );
 		foreach ( array( self::CONFLICT, self::HELD, self::WRITING, self::FOLDER_ONLY, self::WAS, self::OLD_NAME, self::IMPORTING ) as $key ) {
 			delete_post_meta( $post->ID, $key );
 		}
@@ -1411,13 +1538,22 @@ final class FolderSync {
 	 * @param string $path Path in the folder.
 	 */
 	private function to_trash( string $path ): void {
+		Folder::move( $path, $this->trash_path( $path ) );
+	}
+
+	/**
+	 * A free path in the folder's trash for a file.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private function trash_path( string $path ): string {
 		$to = Folder::TRASH . '/' . $path;
 		$n  = 2;
 		while ( Folder::exists( $to ) ) {
 			$to = Folder::TRASH . '/' . FolderPaths::stem( $path ) . ' ' . $n . '.md';
 			++$n;
 		}
-		Folder::move( $path, $to );
+		return $to;
 	}
 
 	/**
@@ -1751,6 +1887,11 @@ final class FolderSync {
 			return $this->conflict( $id, $path, $contents );
 		}
 		if ( $same ) {
+			return $this->report( $path, 'unchanged' );
+		}
+		if ( ! $force && ! $moved && '' === $state && '' === (string) get_post_meta( $id, self::WAS, true ) && $this->says_nothing_new( get_post( $id ), $path, $contents ) ) {
+			// Not applied, so a document open with unsaved edits keeps them.
+			$this->agree( get_post( $id ), $contents );
 			return $this->report( $path, 'unchanged' );
 		}
 		$unfinished = '' !== $state && ( 'made' !== $state || $this->is_unfinished_import( $id, $path, $contents ) );
