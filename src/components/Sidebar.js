@@ -37,43 +37,10 @@ import './Sidebar.scss';
 // The longest the sections wait for each other before showing.
 const SECTIONS_WAIT_MS = 1000;
 
-// Sidebar toggle: panel outline with a vertical accent on
-// the left side. Same icon for both states; the aria-label tells the
-// user what the toggle will do.
-const sidebarToggleIcon = (
-	<svg
-		xmlns="http://www.w3.org/2000/svg"
-		viewBox="0 0 24 24"
-		width="24"
-		height="24"
-		aria-hidden="true"
-		focusable="false"
-	>
-		<rect
-			x="4"
-			y="5"
-			width="16"
-			height="14"
-			rx="2"
-			stroke="currentColor"
-			strokeWidth="1.5"
-			fill="none"
-		/>
-		<line
-			x1="9"
-			y1="5"
-			x2="9"
-			y2="19"
-			stroke="currentColor"
-			strokeWidth="1.5"
-		/>
-	</svg>
-);
-
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 
 import { openCommandPalette } from './CommandPalette';
-import { collectionIcon } from './cortextIcons';
+import { collectionIcon, sidebarToggleIcon } from './cortextIcons';
 import SidebarFavorites from './SidebarFavorites';
 import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
@@ -300,10 +267,16 @@ export default function Sidebar( {
 	// lists them to create a document from one, with `input` such as a parent.
 	const [ templatesModal, setTemplatesModal ] = useState( null );
 	const [ movingRecord, setMovingRecord ] = useState( null );
-	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
-	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
 		useState( false );
+	// Back from Settings, Trash or Archived returns to the last view outside
+	// them, however they were opened.
+	const returnUriRef = useRef( null );
+	useEffect( () => {
+		if ( ! isSettingsMode && ! lifecycleState ) {
+			returnUriRef.current = routeUri;
+		}
+	}, [ isSettingsMode, lifecycleState, routeUri ] );
 	const {
 		isFavorite,
 		toggle: toggleFavorite,
@@ -314,24 +287,19 @@ export default function Sidebar( {
 		if ( isSettingsMode ) {
 			return;
 		}
-		setSettingsReturnUri( routeUri );
 		navigate( {
 			to: '/$',
 			params: { _splat: SETTINGS_URI },
 		} );
-	}, [ isSettingsMode, navigate, routeUri ] );
-	const closeSettings = useCallback( () => {
-		const returnUri = settingsReturnUri;
-		setSettingsReturnUri( null );
+	}, [ isSettingsMode, navigate ] );
+	const closeOverlayView = useCallback( () => {
+		const returnUri = returnUriRef.current;
 		if ( returnUri ) {
-			navigate( {
-				to: '/$',
-				params: { _splat: returnUri },
-			} );
+			navigate( { to: '/$', params: { _splat: returnUri } } );
 			return;
 		}
 		navigate( { to: '/' } );
-	}, [ navigate, settingsReturnUri ] );
+	}, [ navigate ] );
 	// From Settings, the main area goes back to where you were, so it can
 	// show that page as the preview.
 	const openAppearance = useCallback( () => {
@@ -341,8 +309,7 @@ export default function Sidebar( {
 		let previewUri = routeUri;
 		setIsAppearanceFromSettings( isSettingsMode );
 		if ( isSettingsMode ) {
-			previewUri = settingsReturnUri ?? '';
-			setSettingsReturnUri( null );
+			previewUri = returnUriRef.current ?? '';
 			navigate(
 				previewUri
 					? { to: '/$', params: { _splat: previewUri } }
@@ -354,14 +321,7 @@ export default function Sidebar( {
 			asPublished: false,
 			previewTarget: previewUri ? 'page' : 'sample',
 		} );
-	}, [
-		collapsed,
-		isSettingsMode,
-		navigate,
-		onToggleCollapsed,
-		routeUri,
-		settingsReturnUri,
-	] );
+	}, [ collapsed, isSettingsMode, navigate, onToggleCollapsed, routeUri ] );
 	// Back from Appearance goes where it was opened from. Settings opens
 	// again over the page that was previewed, its own way back.
 	const leaveAppearance = useCallback( () => {
@@ -370,8 +330,6 @@ export default function Sidebar( {
 			openSettings();
 		}
 	}, [ isAppearanceFromSettings, openSettings ] );
-	// Back returns to where the first lifecycle view was opened from, even
-	// after switching from Trash to Archived or the other way around.
 	const openLifecycle = useCallback(
 		( state ) => {
 			if ( lifecycleState === state ) {
@@ -380,29 +338,10 @@ export default function Sidebar( {
 			if ( collapsed ) {
 				onToggleCollapsed?.();
 			}
-			if ( ! lifecycleState ) {
-				setLifecycleReturnUri( isSettingsMode ? null : routeUri );
-			}
 			navigate( { to: '/$', params: { _splat: state.uri() } } );
 		},
-		[
-			collapsed,
-			isSettingsMode,
-			lifecycleState,
-			navigate,
-			onToggleCollapsed,
-			routeUri,
-		]
+		[ collapsed, lifecycleState, navigate, onToggleCollapsed ]
 	);
-	const closeLifecycle = useCallback( () => {
-		const returnUri = lifecycleReturnUri;
-		setLifecycleReturnUri( null );
-		if ( returnUri ) {
-			navigate( { to: '/$', params: { _splat: returnUri } } );
-			return;
-		}
-		navigate( { to: '/' } );
-	}, [ lifecycleReturnUri, navigate ] );
 
 	const reorderFavorites = useCallback(
 		async ( next ) => {
@@ -525,10 +464,8 @@ export default function Sidebar( {
 	let closeOverlayMode = null;
 	if ( isAppearanceOpen ) {
 		closeOverlayMode = leaveAppearance;
-	} else if ( isSettingsMode ) {
-		closeOverlayMode = closeSettings;
-	} else if ( lifecycleState ) {
-		closeOverlayMode = closeLifecycle;
+	} else if ( isSettingsMode || lifecycleState ) {
+		closeOverlayMode = closeOverlayView;
 	}
 	useEffect( () => {
 		if ( ! closeOverlayMode ) {
@@ -1329,7 +1266,7 @@ export default function Sidebar( {
 				>
 					<SidebarSettingsNav
 						collapsed={ collapsed }
-						onBack={ closeSettings }
+						onBack={ closeOverlayView }
 						onOpenAppearance={ openAppearance }
 					/>
 				</div>
@@ -1351,7 +1288,7 @@ export default function Sidebar( {
 						<LifecycleSidebar
 							state={ lifecycleState }
 							collapsed={ collapsed }
-							onBack={ closeLifecycle }
+							onBack={ closeOverlayView }
 							selectedId={ lifecycleSelectedId }
 						/>
 					) }
