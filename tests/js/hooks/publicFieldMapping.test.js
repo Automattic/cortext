@@ -287,9 +287,40 @@ describe( 'buildPublicFields', () => {
 		);
 		expect( screen.queryByRole( 'link', { name: '1.0' } ) ).toBeNull();
 		expect( screen.getByText( '1.0' ) ).toBeInTheDocument();
-		// Rows without a page stay plain text.
+		// Readers get no icon for a document they can't open.
 		expect(
+			document.querySelectorAll( '.cortext-relation-icon' )
+		).toHaveLength( 1 );
+		// Rows without a page stay plain text.
+		const { container } = render(
 			title.render( { item: { title: { rendered: 'Draft' } } } )
-		).toBe( 'Draft' );
+		);
+		expect( container.innerHTML ).toBe( 'Draft' );
+	} );
+
+	it( 'shows a document icon before its title, outside the link', () => {
+		const title = buildPublicFields( [] ).find(
+			( field ) => field.id === 'title'
+		);
+		const { container } = render(
+			title.render( {
+				item: {
+					title: { rendered: 'Logo' },
+					link: 'https://example.com/logo/',
+					icon_url: 'https://example.com/logo.png',
+					meta: { cortext_document_icon: '{"type":"image","id":5}' },
+				},
+			} )
+		);
+
+		const image = container.querySelector( 'img' );
+		expect( image ).toHaveAttribute(
+			'src',
+			'https://example.com/logo.png'
+		);
+		expect( image.closest( '[aria-hidden="true"]' ) ).not.toBeNull();
+		expect(
+			screen.getByRole( 'link', { name: 'Logo' } )
+		).not.toContainElement( image );
 	} );
 } );
