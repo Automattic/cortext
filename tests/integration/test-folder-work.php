@@ -18,11 +18,17 @@ use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderSync;
 use Cortext\Markdown\FolderWork;
 use Cortext\Markdown\FrontMatter;
+use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use RuntimeException;
 
 final class Test_Folder_Work extends Folder_Test_Case {
+
+	protected function tearDown(): void {
+		remove_filter( 'cortext_cascade_seconds', '__return_zero' );
+		parent::tearDown();
+	}
 
 	/**
 	 * Long work, by what sets it up and what starts it.
@@ -36,6 +42,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			'both, in a folder with files' => array( 'mixed' ),
 			'catching up'                  => array( 'catch_up' ),
 			'renaming a property'          => array( 'rename' ),
+			'trashing a collection'        => array( 'trash' ),
+			'throwing all away'            => array( 'rebuild' ),
 		);
 	}
 
@@ -47,6 +55,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 	 * @param string $work Which work.
 	 */
 	public function test_work_cut_short_anywhere_ends_the_same( string $work ): void {
+		// Trashing moves one document at a time.
+		add_filter( 'cortext_cascade_seconds', '__return_zero' );
 		$this->{"set_up_$work"}();
 		$queries = 0;
 		$count   = static function ( $sql ) use ( &$queries ) {
@@ -76,6 +86,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		for ( $cut = $part - 1; $cut < $cuts; $cut += $parts ) {
 			$this->tearDown();
 			$this->setUp();
+			add_filter( 'cortext_cascade_seconds', '__return_zero' );
 			$this->{"set_up_$work"}();
 			$begun = false;
 			$at    = 1 + (int) floor( ( $cut + 0.5 ) * $queries / $cuts );
@@ -250,14 +261,100 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->assertSame( array(), Folder::pending() );
 	}
 
+	public function test_an_edit_during_a_rebuild_stays_with_its_collection(): void {
+		$this->set_up_rebuild();
+		$emma  = $this->id( 'Emma' );
+		$books = $this->id( 'Books' );
+		FolderWork::begin( 'empty' );
+		$this->assertTrue( FolderWork::is_starting(), 'Files wait.' );
+		$this->edit( $emma, 'In Cortext.' );
+		$this->go_on();
+		$this->sync();
+
+		$this->assertSame( $emma, $this->id( 'Emma' ) );
+		$this->assertSame( array( $books ), ( new Documents() )->membership_ids( $emma ) );
+		$this->assertStringContainsString( 'In Cortext.', $this->read( 'Books/Emma.md' ) );
+		$this->assertStringContainsString( 'Year: 1815', $this->read( 'Books/Emma.md' ) );
+		$this->assertStringContainsString( 'Sand.', get_post( $this->id( 'Dune' ) )->post_content );
+	}
+
+	public function test_trashing_and_restoring_a_large_collection_takes_several_requests(): void {
+		$this->set_up_export();
+		$books = $this->id( 'Books' );
+		$rows  = array( $this->id( 'Emma' ), $this->id( 'Dune' ), $this->id( 'Ulysses' ) );
+		add_filter( 'cortext_cascade_seconds', '__return_zero' );
+
+		list( $requests, $trashed ) = $this->ask_until_done( 'DELETE', '/wp/v2/crtxt_documents/' . $books, 'private' );
+		$this->assertSame( 3, $requests );
+		$this->assertSame( array( 'trash', 'trash', 'trash', 'trash' ), array_map( 'get_post_status', array( $books, ...$rows ) ) );
+		$this->assertEqualsCanonicalizing( $rows, $trashed['cascade_deleted'] );
+
+		list( $requests, $restored ) = $this->ask_until_done( 'POST', '/cortext/v1/documents/' . $books . '/restore', 'trash' );
+		$this->assertSame( 3, $requests );
+		$this->assertSame( array( 'private', 'private', 'private', 'private' ), array_map( 'get_post_status', array( $books, ...$rows ) ) );
+		$this->assertContains( $books, $restored['restored'] );
+
+		$this->ask_until_done( 'DELETE', '/wp/v2/crtxt_documents/' . $books, 'private' );
+		list( $requests ) = $this->ask_until_done( 'POST', '/cortext/v1/documents/' . $books . '/permanent-delete', 'trash' );
+		$this->assertSame( 3, $requests );
+		$this->assertSame( array( null, null, null, null ), array_map( 'get_post', array( $books, ...$rows ) ) );
+	}
+
+	public function test_a_page_with_a_collection_inside_is_trashed_from_the_inside_out(): void {
+		$this->set_up_export();
+		$books = $this->id( 'Books' );
+		$emma  = $this->id( 'Emma' );
+		$page  = $this->page( 'Library', 'All.' );
+		wp_update_post(
+			array(
+				'ID'          => $books,
+				'post_parent' => $page,
+			)
+		);
+		add_filter( 'cortext_cascade_seconds', '__return_zero' );
+
+		Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $page );
+		$this->assertSame( array( 'private', 'private' ), array( get_post_status( $page ), get_post_status( $books ) ) );
+		$this->ask_until_done( 'DELETE', '/wp/v2/crtxt_documents/' . $page, 'private' );
+		$this->assertSame( array( 'trash', 'trash' ), array( get_post_status( $books ), get_post_status( $emma ) ) );
+
+		$this->ask_until_done( 'POST', '/cortext/v1/documents/' . $page . '/restore', 'trash' );
+		$this->assertSame( array( 'private', 'private' ), array( get_post_status( $books ), get_post_status( $emma ) ) );
+	}
+
+	/**
+	 * Sends a request until it's done. The document stays as it was until then.
+	 *
+	 * @param string $method Method.
+	 * @param string $route  Route.
+	 * @param string $status The document's status until it's done.
+	 * @return array{0:int,1:mixed} How many requests, and the last answer.
+	 */
+	private function ask_until_done( string $method, string $route, string $status ): array {
+		preg_match( '#documents/(\d+)#', $route, $id );
+		for ( $n = 1; $n < 50; $n++ ) {
+			$answer = Abilities::dispatch( $method, $route );
+			if ( ! is_wp_error( $answer ) ) {
+				return array( $n, $answer );
+			}
+			$this->assertSame( CascadeBatch::CODE, $answer->get_error_code() );
+			$this->assertSame( $status, get_post_status( (int) $id[1] ) );
+		}
+		$this->fail( 'It never ends.' );
+	}
+
 	private function begin( string $work ): void {
 		if ( 'rename' === $work ) {
 			$field = (int) Document::collection_field_ids( $this->id( 'Books' ) )[0];
 			Abilities::dispatch( 'POST', '/wp/v2/crtxt_fields/' . $field, array( 'title' => 'Published in' ) );
 			return;
 		}
-		if ( 'catch_up' === $work ) {
+		if ( 'catch_up' === $work || 'trash' === $work ) {
 			FolderWork::begin( 'scan' );
+			return;
+		}
+		if ( 'rebuild' === $work ) {
+			FolderWork::begin( 'empty' );
 			return;
 		}
 		Folder::choose( $this->root, 1 );
@@ -364,6 +461,17 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		unlink( $this->root . '/Projects.md' );
 		file_put_contents( $this->root . '/New.md', "A new one.\n" );
 		unlink( $this->root . '/Books/Ulysses.md' );
+	}
+
+	private function set_up_trash(): void {
+		$this->set_up_export();
+		$this->start();
+		unlink( $this->root . '/Books.md' );
+	}
+
+	private function set_up_rebuild(): void {
+		$this->set_up_import();
+		$this->start();
 	}
 
 	private function set_up_rename(): void {

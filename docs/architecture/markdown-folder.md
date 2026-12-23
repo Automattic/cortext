@@ -64,7 +64,8 @@ Files don't carry Cortext's access: anything that can read the folder, like a sy
 Each document keeps two fingerprints from the last time it agreed with its file: the file's, and that of what the document itself holds. How its links are written depends on other documents, so that doesn't count. When only one side changed, the change goes to the other one. When both did, nothing is overwritten: the document shows a notice to keep the file or this version, and `wp cortext folder conflicts` lists them.
 
 -   **A folder out of reach:** Cortext leaves a hidden `.cortext` file in the folder and only trusts a folder that has it. A disk that isn't mounted, even when its empty mount point stays behind, isn't a folder of deleted files: nothing is read, trashed or written, and changes made meanwhile are written once it's back. If that file is lost, choose the folder again.
--   **Long work:** the desktop app's server answers one request at a time and stops any that takes 30 seconds, and a large folder takes minutes. So each request works for half a second (`Folder::SLICE`), saves how far it got and says how much is `left`. The desktop app asks for more (`POST /cortext/v1/folder/work`) until nothing is, showing progress on its icon. See `FolderWork`.
+-   **Long work:** the desktop app's server answers one request at a time and stops any that takes 30 seconds, and a large folder takes minutes. So each request works for half a second (`Folder::SLICE`), saves how far it got and says how much is `left`. The desktop app asks for more (`POST /cortext/v1/folder/work`) until nothing is, and shows how it goes on its icon and at the bottom of the sidebar (`FolderProgress`). See `FolderWork`.
+-   **Rebuilding:** `wp cortext folder rebuild` is long work too. It throws documents away one at a time, each before what holds it, and then reads the files back. No file is written until they're all gone, and a document edited meanwhile stays, with its collections.
 -   **Work cut short:** a document whose file is to be written is marked in the database before the change goes in, and the mark stays until the file is written. Files are read in passes over all of them (make the documents, then the properties, then the content), and each document says when its file is halfway in. A document, a collection's properties or a file's changes go in whole or not at all. So whatever was cut goes on from there, and doing part of it twice changes nothing. A document edited in Cortext while its file is halfway in becomes a conflict.
 -   **A document that brings Cortext down:** one that stops two requests, by running out of memory for instance, is left out until the next sync, so the rest goes on.
 -   **Catching up:** on launch, every file's fingerprint is compared with the last one agreed on, and only the files that differ are read.
@@ -88,7 +89,6 @@ CORTEXT_SQLITE_PLUGIN=/path/to/sqlite-database-integration vendor/bin/phpunit -c
 
 ## Not yet
 
--   `rebuild` works in one go, from WP-CLI only. So does moving a page or a collection to the trash with everything in it, as in the app.
 -   A person property limited to one person, people who aren't users, and a rollup of titles aren't written whole, so a `rebuild` loses them.
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
 -   The order of rows in a collection's manual sort, favorites and the workspace home aren't written.

@@ -25,14 +25,17 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
+use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\TrashCascade;
+use Cortext\Relations;
 use Cortext\Sync\Identity;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitHierarchy;
+use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
 
@@ -244,9 +247,12 @@ final class FolderSync {
 		}
 		return Folder::locked(
 			function () use ( $paths, $force ): array {
+				$yes = static fn(): bool => true;
 				while ( array() !== $paths ) {
 					$job = $this->job( $paths );
-					$this->advance( $job, static fn(): bool => true, static fn(): bool => true, $force );
+					do {
+						$is_done = $this->advance( $job, $yes, $yes, $force );
+					} while ( ! $is_done );
 					$paths = $job['again'];
 				}
 				return $this->log;
@@ -316,7 +322,9 @@ final class FolderSync {
 						return false;
 					}
 					if ( $begin( $phase . ':' . $path ) ) {
-						$this->read_file( $job, $phase, $path, $force );
+						if ( ! $this->read_file( $job, $phase, $path, $force ) ) {
+							return false;
+						}
 					} else {
 						$job['files'][ $job['at'] ][1] = 'held';
 						$this->report( $path, 'failed: it stopped Cortext' );
@@ -364,19 +372,21 @@ final class FolderSync {
 	 * @param string              $path  Path in the folder.
 	 * @param bool                $force Apply the file even over changes made
 	 *                                   in Cortext.
+	 * @return bool False to take it through the same phase again.
 	 */
-	private function read_file( array &$job, string $phase, string $path, bool $force ): void {
+	private function read_file( array &$job, string $phase, string $path, bool $force ): bool {
 		if ( 'claim' === $phase ) {
 			$job['files'][ $job['at'] ][1] = $this->claim( $job['waiting'], $path );
-			return;
+			return true;
 		}
 		if ( 'gone' === $phase ) {
 			// A document whose file was renamed or moved outside Cortext was
 			// claimed by the file it's in now, so nothing has this path.
-			foreach ( $this->gone( $path ) as $inner ) {
+			$inner_files = $this->gone( $path );
+			foreach ( $inner_files ?? array() as $inner ) {
 				$job['files'][] = array( $inner, $this->claim( $job['waiting'], $inner ) );
 			}
-			return;
+			return null !== $inner_files;
 		}
 
 		$contents = Folder::read( $path );
@@ -385,7 +395,7 @@ final class FolderSync {
 				// It went while the others were being read.
 				$this->gone( $path );
 			}
-			return;
+			return true;
 		}
 		$id = $this->target( $path, $contents );
 
@@ -393,22 +403,26 @@ final class FolderSync {
 			if ( $id <= 0 && $this->create( $path, $contents ) <= 0 && ! isset( $this->log[ $path ] ) ) {
 				$this->report( $path, 'failed' );
 			}
-			return;
+			return true;
 		}
 		if ( $id <= 0 ) {
-			return;
+			return true;
 		}
 
 		$state = (string) get_post_meta( $id, self::IMPORTING, true );
 		if ( 'check' === $phase || 'apply' === $phase ) {
-			if ( $this->is_read( $id, $contents ) || 'apply' !== $this->check( $id, $path, $contents, $force ) ) {
-				return;
+			if ( $this->is_read( $id, $contents ) ) {
+				return true;
+			}
+			$what = $this->check( $id, $path, $contents, $force );
+			if ( 'apply' !== $what ) {
+				return 'again' !== $what;
 			}
 			if ( '' === $state || str_starts_with( $state, 'read:' ) ) {
 				update_post_meta( $id, self::IMPORTING, 'reading' );
 			}
 			if ( 'check' === $phase ) {
-				return;
+				return true;
 			}
 			// In one piece: read twice, a file renamed outside Cortext would
 			// give its document the old title back.
@@ -426,7 +440,7 @@ final class FolderSync {
 					}
 				}
 			);
-			return;
+			return true;
 		}
 
 		if ( 'finish' === $phase ) {
@@ -436,7 +450,7 @@ final class FolderSync {
 				// Changed again since it was read.
 				$job['again'][] = $path;
 			}
-			return;
+			return true;
 		}
 
 		// The phases for properties: only of collections whose file is going in.
@@ -445,6 +459,7 @@ final class FolderSync {
 			// In one piece: a relation with only one of its sides doesn't work.
 			Folder::whole( fn() => $this->apply_schema( $id, $path, $contents, $phase ) );
 		}
+		return true;
 	}
 
 	/**
@@ -746,34 +761,116 @@ final class FolderSync {
 		if ( null !== $unsafe ) {
 			return $unsafe;
 		}
-		$this->as_owner(
-			fn() => Folder::paused(
-				function (): void {
-					$ids = array_values( array_filter( $this->documents(), array( Folder::class, 'can_read' ) ) );
-					foreach ( $ids as $id ) {
-						// Collection and mention terms are named after document
-						// IDs, which change; properties belong to collections.
-						if ( Document::is_collection( $id ) ) {
-							foreach ( Document::collection_field_ids( $id ) as $field_id ) {
-								wp_delete_post( $field_id, true );
-							}
-							$term_id = \Cortext\Taxonomy\TraitTaxonomy::term_id_for_trait( $id );
-							if ( $term_id > 0 ) {
-								wp_delete_term( $term_id, \Cortext\Taxonomy\TraitTaxonomy::TAXONOMY );
-							}
+		FolderWork::begin( $force ? 'empty_all' : 'empty' );
+		FolderWork::run( $this );
+		return $this->log;
+	}
+
+	/**
+	 * Throws away the documents the folder holds, a bit at a time, for
+	 * `rebuild()`. What's inside goes before what holds it, so WordPress
+	 * finds no children to move and a collection goes after its rows. Each
+	 * one goes in whole: a collection without its properties would be
+	 * written over its file.
+	 *
+	 * @param callable():bool $more  Whether there's time for more.
+	 * @param bool            $force Also the ones their files don't hold. The
+	 *                               others stay, with the collections they're in.
+	 * @return bool Whether they're all gone.
+	 */
+	public function throw_away( callable $more, bool $force ): bool {
+		return $this->as_owner(
+			fn(): bool => Folder::paused(
+				function () use ( $more, $force ): bool {
+					$files = array();
+					foreach ( array_filter( $this->documents(), array( Folder::class, 'can_read' ) ) as $id ) {
+						$files[] = array( $this->paths->stored( $id ), Document::is_collection( $id ) ? 'collection' : 'file', $id );
+					}
+					foreach ( array_reverse( self::creation_order( $files ) ) as list( , $kind, $id ) ) {
+						if ( ! $force && ( $this->is_behind( $id ) || ( 'collection' === $kind && $this->has_live_members( $id ) ) ) ) {
+							continue;
 						}
-						$mention = MentionTaxonomy::term_id_for_target( $id );
-						if ( $mention > 0 ) {
-							wp_delete_term( $mention, MentionTaxonomy::TAXONOMY );
+						Folder::whole( static fn() => self::throw_one_away( $id ) );
+						if ( ! $more() ) {
+							return false;
 						}
 					}
-					foreach ( $ids as $id ) {
-						wp_delete_post( $id, true );
-					}
+					return true;
 				}
 			)
 		);
-		return $this->ingest( Folder::files() );
+	}
+
+	/**
+	 * Throws away a document, with what's named after its ID, which changes
+	 * when it's made again, and a collection's properties.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private static function throw_one_away( int $id ): void {
+		if ( Document::is_collection( $id ) ) {
+			foreach ( Document::collection_field_ids( $id ) as $field_id ) {
+				wp_delete_post( $field_id, true );
+			}
+			$term_id = TraitTaxonomy::term_id_for_trait( $id );
+			if ( $term_id > 0 ) {
+				wp_delete_term( $term_id, TraitTaxonomy::TAXONOMY );
+			}
+		}
+		$mention = MentionTaxonomy::term_id_for_target( $id );
+		if ( $mention > 0 ) {
+			wp_delete_term( $mention, MentionTaxonomy::TAXONOMY );
+		}
+		wp_delete_post( $id, true );
+	}
+
+	/**
+	 * Whether documents out of the trash still belong to a collection.
+	 *
+	 * @param int $collection_id Collection ID.
+	 */
+	private function has_live_members( int $collection_id ): bool {
+		$members = get_objects_in_term( TraitTaxonomy::term_id_for_trait( $collection_id ), TraitTaxonomy::TAXONOMY );
+		return array() !== array_filter( is_array( $members ) ? $members : array(), static fn( $id ): bool => ! in_array( get_post_status( (int) $id ), array( false, 'trash' ), true ) );
+	}
+
+	/**
+	 * Whether a document is in, belongs to or links to something the
+	 * folder's owner can't open.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private function has_hidden_links( int $id ): bool {
+		$collections = ( new Documents() )->membership_ids( $id );
+		$linked      = array_merge( $collections, array( (int) wp_get_post_parent_id( $id ) ) );
+		foreach ( $collections as $collection_id ) {
+			foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+				if ( 'relation' === get_post_meta( $field_id, 'type', true ) ) {
+					$linked = array_merge( $linked, Relations::relation_values( $id, $field_id ) );
+				}
+			}
+		}
+		if ( Document::is_collection( $id ) ) {
+			$linked = array_merge( $linked, TraitHierarchy::parents( $id ) );
+			foreach ( Document::collection_field_ids( $id ) as $field_id ) {
+				$linked[] = (int) get_post_meta( $field_id, 'related_collection_id', true );
+			}
+		}
+		return array() !== array_filter( array_unique( $linked ), static fn( int $linked_id ): bool => $linked_id > 0 && ! Folder::can_read( $linked_id ) );
+	}
+
+	/**
+	 * Whether a document holds something its file doesn't.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private function is_behind( int $id ): bool {
+		$path = $this->paths->stored( $id );
+		if ( '' !== (string) get_post_meta( $id, self::FOLDER_ONLY, true ) && is_dir( Folder::absolute( FolderPaths::stem( $path ) ) ) && ! Folder::exists( $path ) && ! $this->edited_inside( get_post( $id ) ) ) {
+			// A folder's page: the folder is its file.
+			return false;
+		}
+		return '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $this->edited_inside( get_post( $id ) ) || '' === (string) get_post_meta( $id, self::DB_HASH, true );
 	}
 
 	/**
@@ -792,16 +889,22 @@ final class FolderSync {
 			if ( ! Folder::can_read( $id ) ) {
 				continue;
 			}
-			$path = $this->paths->stored( $id );
-			if ( '' !== (string) get_post_meta( $id, self::FOLDER_ONLY, true ) && is_dir( Folder::absolute( FolderPaths::stem( $path ) ) ) && ! Folder::exists( $path ) && ! $this->edited_inside( get_post( $id ) ) ) {
-				// A folder's page: the folder is its file.
-				continue;
-			}
-			if ( '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $this->edited_inside( get_post( $id ) ) || '' === (string) get_post_meta( $id, self::DB_HASH, true ) ) {
+			if ( $this->is_behind( $id ) ) {
 				return new WP_Error(
 					'cortext_folder_behind',
 					/* translators: %s: document title. */
 					sprintf( __( '"%s" has changes its file doesn\'t. Sync or resolve it first, or force the rebuild.', 'cortext' ), Names::title( $id ) )
+				);
+			}
+		}
+		// What the owner can't open has no name in the files, so it couldn't be
+		// linked again.
+		foreach ( $this->documents() as $id ) {
+			if ( Folder::can_read( $id ) && $this->has_hidden_links( $id ) ) {
+				return new WP_Error(
+					'cortext_folder_hidden',
+					/* translators: %s: document title. */
+					sprintf( __( '"%s" belongs or links to something the folder\'s owner can\'t open, and a rebuild would lose that. Force the rebuild to go ahead.', 'cortext' ), Names::title( $id ) )
 				);
 			}
 		}
@@ -1304,18 +1407,29 @@ final class FolderSync {
 	 * Trashes the document of a file that's gone.
 	 *
 	 * @param string $path Path in the folder.
-	 * @return string[] Files still there of documents trashed along with it.
+	 * @return string[]|null Files still there of documents trashed along with
+	 *                       it, or null when some are left for the next time.
 	 */
-	private function gone( string $path ): array {
+	private function gone( string $path ): ?array {
 		$id = $this->paths->document( $path );
-		if ( $id <= 0 || 'trash' === get_post_status( $id ) ) {
+		if ( $id <= 0 ) {
 			$this->report( $path, 'missing' );
 			return array();
 		}
+		// Already in the trash when this was cut short right after: its path
+		// still has to go, or its folder would look like it has a page.
+		$is_trashed = 'trash' === get_post_status( $id );
+		$half       = '' !== (string) get_post_meta( $id, self::IMPORTING, true );
 		// Changed in Cortext after the file went, or not the folder owner's to
 		// delete: write it back.
-		$half = '' !== (string) get_post_meta( $id, self::IMPORTING, true );
-		$keep = ( ! $half && $this->edited_inside( get_post( $id ) ) ) || is_wp_error( Folder::paused( static fn() => Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id ) ) );
+		$keep = ! $is_trashed && ! $half && $this->edited_inside( get_post( $id ) );
+		if ( ! $is_trashed && ! $keep ) {
+			$trashed = Folder::paused( static fn() => Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id ) );
+			if ( self::is_more_to_move( $trashed ) ) {
+				return null;
+			}
+			$keep = is_wp_error( $trashed );
+		}
 		$this->let_go( $id );
 		if ( $keep ) {
 			if ( ! Folder::exists( $path ) ) {
@@ -1495,7 +1609,8 @@ final class FolderSync {
 	 * @param string $contents File contents.
 	 * @param bool   $force    Apply over changes made in Cortext, as for a
 	 *                         file that just made its document.
-	 * @return string `apply`, `unchanged` or `conflict`.
+	 * @return string `apply`, `unchanged`, `conflict`, or `again` when what
+	 *                was trashed along with it is still coming back.
 	 */
 	private function check( int $id, string $path, string $contents, bool $force ): string {
 		$stored = $this->paths->stored( $id );
@@ -1515,7 +1630,12 @@ final class FolderSync {
 		if ( 'trash' === get_post_status( $id ) ) {
 			// Edited after it was trashed in Cortext: bring it back, with
 			// what was trashed along with it, at this file.
-			$restored = $this->restore( $id, $path );
+			// In one piece: cut short halfway, it would come back as a draft, or
+			// out of its page.
+			$restored = Folder::whole( fn() => $this->restore( $id, $path ) );
+			if ( self::is_more_to_move( $restored ) ) {
+				return 'again';
+			}
 			if ( is_wp_error( $restored ) ) {
 				return $this->report( $path, 'failed: ' . $restored->get_error_message() );
 			}
@@ -1579,10 +1699,20 @@ final class FolderSync {
 			);
 		}
 		$restored = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/restore' );
-		if ( is_wp_error( $restored ) && '' === $before ) {
+		if ( is_wp_error( $restored ) && '' === $before && ! self::is_more_to_move( $restored ) ) {
 			delete_post_meta( $id, self::IMPORTING );
 		}
 		return $restored;
+	}
+
+	/**
+	 * Whether a trash or a restore moved what fits in a request and has more
+	 * to go.
+	 *
+	 * @param mixed $result What the request answered.
+	 */
+	private static function is_more_to_move( $result ): bool {
+		return is_wp_error( $result ) && CascadeBatch::CODE === $result->get_error_code();
 	}
 
 	/**
@@ -1679,7 +1809,7 @@ final class FolderSync {
 		$other = Names::title( (int) ( $settings['related_collection_id'] ?? 0 ) );
 		foreach ( $this->schemas[ $other ] ?? array() as $record ) {
 			if ( ( $record['name'] ?? '' ) === $settings['reverse_title'] && 'relation' === ( $record['type'] ?? '' ) ) {
-				$settings['reverse_multiple'] = \Cortext\Relations::is_truthy( $record['multiple'] ?? true );
+				$settings['reverse_multiple'] = Relations::is_truthy( $record['multiple'] ?? true );
 				if ( isset( $record['description'] ) ) {
 					$settings['reverse_description'] = (string) $record['description'];
 				}
@@ -1889,7 +2019,7 @@ final class FolderSync {
 			if ( ! preg_match( '/^field-(\d+)$/', $key, $match ) || 'relation' !== get_post_meta( (int) $match[1], 'type', true ) ) {
 				continue;
 			}
-			$hidden = array_filter( \Cortext\Relations::relation_values( $id, (int) $match[1] ), static fn( int $target ): bool => ! Folder::can_read( $target ) );
+			$hidden = array_filter( Relations::relation_values( $id, (int) $match[1] ), static fn( int $target ): bool => ! Folder::can_read( $target ) );
 			if ( array() !== $hidden ) {
 				$meta[ $key ] = array_values( array_unique( array_merge( array_map( 'intval', array_filter( (array) $value ) ), $hidden ) ) );
 			}
@@ -1993,7 +2123,7 @@ final class FolderSync {
 				continue;
 			}
 			$wanted = array_map( 'intval', array_filter( (array) $value ) );
-			$stored = array_values( array_filter( \Cortext\Relations::relation_values( $id, (int) $match[1] ), array( Folder::class, 'can_read' ) ) );
+			$stored = array_values( array_filter( Relations::relation_values( $id, (int) $match[1] ), array( Folder::class, 'can_read' ) ) );
 			if ( $stored === $wanted ) {
 				continue;
 			}
@@ -2001,7 +2131,7 @@ final class FolderSync {
 				$complete = false;
 				continue;
 			}
-			if ( count( $stored ) !== count( \Cortext\Relations::relation_values( $id, (int) $match[1] ) ) ) {
+			if ( count( $stored ) !== count( Relations::relation_values( $id, (int) $match[1] ) ) ) {
 				// Some aren't the folder owner's to see, nor to move around.
 				continue;
 			}

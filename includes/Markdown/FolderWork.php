@@ -60,6 +60,8 @@ final class FolderWork {
 	 * - `adopt` matches the files in the folder to documents by `id`, then
 	 *   has every file written, then goes on to `scan`.
 	 * - `scan` finds what changed on either side, and has it read or written.
+	 * - `empty` and `empty_all` throw the documents away to have the files
+	 *   read back (see `FolderSync::rebuild()`), then go on to `scan`.
 	 *
 	 * A scan doesn't interrupt the others, which end with one.
 	 *
@@ -103,9 +105,12 @@ final class FolderWork {
 		}
 	}
 
-	/** Whether the folder's files are still being matched to documents. */
+	/**
+	 * Whether files must wait to be written: they're still being matched to
+	 * documents, or the documents are being thrown away to be read back.
+	 */
 	public static function is_starting(): bool {
-		return in_array( self::work()['step'], array( 'reset', 'adopt' ), true );
+		return in_array( self::work()['step'], array( 'reset', 'adopt', 'empty', 'empty_all' ), true );
 	}
 
 	/**
@@ -118,6 +123,12 @@ final class FolderWork {
 		}
 		$work = self::work();
 		return Folder::waiting() + count( $work['queue'] ) + ( '' === $work['step'] ? 0 : 1 ) + ( null === $work['job'] ? 0 : FolderSync::left( $work['job'] ) );
+	}
+
+	/** Whether what's left is mostly `writing` files or `reading` them. */
+	public static function doing(): string {
+		$work = self::work();
+		return 'write' === $work['step'] || ( '' === $work['step'] && null === $work['job'] && array() === $work['queue'] ) ? 'writing' : 'reading';
 	}
 
 	/**
@@ -189,6 +200,13 @@ final class FolderWork {
 				if ( self::each_file( $work, $more, static fn( array $paths ) => $sync->adopt( $paths ) ) ) {
 					Folder::mark();
 					$work['step'] = 'write';
+				}
+				return true;
+
+			case 'empty':
+			case 'empty_all':
+				if ( $sync->throw_away( $more, 'empty_all' === $work['step'] ) ) {
+					$work['step'] = 'scan';
 				}
 				return true;
 

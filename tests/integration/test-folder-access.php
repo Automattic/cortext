@@ -327,6 +327,11 @@ final class Test_Folder_Access extends Folder_Test_Case {
 		);
 		$this->assertSame( '42', get_post_meta( $both, 'field-' . $amount, true ) );
 		$this->assertSame( '41', get_post_meta( $row, 'field-' . $amount, true ) );
+
+		// A rebuild couldn't link it all again.
+		$rebuilt = ( new FolderSync() )->rebuild();
+		$this->assertInstanceOf( \WP_Error::class, $rebuilt );
+		$this->assertSame( 'cortext_folder_hidden', $rebuilt->get_error_code() );
 	}
 
 	public function test_a_name_in_a_file_does_not_find_a_collection_they_cannot_open(): void {
