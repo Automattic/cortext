@@ -10,10 +10,12 @@ import {
 	memo,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
 import { SlotFillProvider } from '@wordpress/components';
+import { useViewportMatch } from '@wordpress/compose';
 
 import usePostLock from '../hooks/usePostLock';
 import { getReadOnlyState } from '../documents/readOnly';
@@ -54,6 +56,13 @@ const ROW_DETAIL_EDITOR_CSS = `
 		margin-top: 12px;
 	}
 `;
+
+// On a narrow screen the text keeps the margins it has on a full page. A side
+// peek on a wide screen can be as narrow as a phone, so a media query in the
+// canvas can't tell them apart.
+const NARROW_SCREEN_STYLES = [
+	{ css: '.editor-styles-wrapper { padding-inline: 0; }' },
+];
 
 const ROW_DETAIL_EXTRA_STYLES = [ { css: ROW_DETAIL_EDITOR_CSS } ];
 
@@ -99,6 +108,14 @@ function DetailPaneContent( {
 	shouldAcquirePostLock,
 	traits,
 } ) {
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	const extraStyles = useMemo(
+		() => [
+			...extraStylesFor( kind ),
+			...( isNarrow ? NARROW_SCREEN_STYLES : [] ),
+		],
+		[ isNarrow, kind ]
+	);
 	const isLifecycleReadOnly = getReadOnlyState( row ) !== null;
 	const postLock = usePostLock( {
 		postId: row?.id ?? rowId,
@@ -164,7 +181,7 @@ function DetailPaneContent( {
 				isLocked={ isReadOnly }
 				postId={ row?.id }
 				postType={ postType }
-				extraStyles={ extraStylesFor( kind ) }
+				extraStyles={ extraStyles }
 				onReady={ handleReady }
 				onRestored={ onRestored }
 				showIdentityActions={ kind.showIdentityActions }
