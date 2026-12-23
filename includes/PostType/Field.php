@@ -273,7 +273,7 @@ final class Field {
 	/**
 	 * Keeps a collection's `cortext_fields` list to its own fields. A field
 	 * records its collection in `post_parent` when it's created; any meta
-	 * write (XML-RPC custom fields, PHP) that lists a missing field, or one
+	 * write (wp-admin custom fields, PHP) that lists a missing field, or one
 	 * that belongs to another collection, is refused. REST writes never get
 	 * here: `Document::prepare_meta_updates` drops the list from them.
 	 *
@@ -302,7 +302,7 @@ final class Field {
 
 	/**
 	 * Same guard for writes that address a meta row by its ID, such as
-	 * XML-RPC custom fields sent with an `id`.
+	 * wp-admin custom fields.
 	 *
 	 * @param null|bool $check      Short-circuit value from earlier filters.
 	 * @param int       $meta_id    Meta row ID.
