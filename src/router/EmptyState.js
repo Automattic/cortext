@@ -3,10 +3,14 @@ import { __ } from '@wordpress/i18n';
 import { download, Icon, page, table } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
+import Character from '../components/Character';
 import { useCreateDocument } from '../documents/actions';
 import useSeedSampleContent from '../hooks/useSeedSampleContent';
 import { computeDocumentUri, SETTINGS_IMPORT_URI } from './useResolveEntity';
 import { canManageCortextSettings } from '../settings';
+
+const choiceAt = ( event ) =>
+	event.target.closest( '[data-choice]' )?.dataset.choice;
 
 // Two empty-state faces share one pane. With content present, this is the
 // "nothing selected" placeholder. On a fresh install with no documents at all,
@@ -23,6 +27,8 @@ export default function EmptyState( {
 	const navigate = useNavigate();
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ createError, setCreateError ] = useState( '' );
+	const [ hovered, setHovered ] = useState();
+	const [ focused, setFocused ] = useState();
 
 	// On the way to a document: nothing to say yet.
 	if ( isFindingHome ) {
@@ -84,18 +90,42 @@ export default function EmptyState( {
 		},
 	].filter( Boolean );
 	const isWorking = isSeeding || isCreating;
+	const looksAt =
+		choices.find( ( { isBusy } ) => isBusy )?.id ?? hovered ?? focused;
 	const shownError = error || createError;
 
 	return (
 		<div className="cortext-canvas__empty">
+			<div className="cortext-canvas__empty-character">
+				<Character
+					state="choosing"
+					choice={ looksAt }
+					options={ choices.map( ( { id } ) => id ) }
+				/>
+			</div>
 			<h2 className="cortext-canvas__empty-title">
 				{ __( 'How would you like to start?', 'cortext' ) }
 			</h2>
-			<div className="cortext-canvas__empty-choices">
+			{ /* The character follows the pointer and the keyboard from here:
+			   a disabled button can miss its own events. */ }
+			<div
+				className="cortext-canvas__empty-choices"
+				onPointerOver={ ( event ) =>
+					setHovered(
+						event.pointerType === 'touch'
+							? undefined
+							: choiceAt( event )
+					)
+				}
+				onPointerLeave={ () => setHovered( undefined ) }
+				onFocus={ ( event ) => setFocused( choiceAt( event ) ) }
+				onBlur={ () => setFocused( undefined ) }
+			>
 				{ choices.map( ( choice ) => (
 					<button
 						key={ choice.id }
 						type="button"
+						data-choice={ choice.id }
 						className={ `cortext-canvas__empty-choice is-${ choice.id }` }
 						aria-busy={ choice.isBusy || undefined }
 						disabled={ isWorking }
