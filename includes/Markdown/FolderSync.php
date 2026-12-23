@@ -222,7 +222,8 @@ final class FolderSync {
 			}
 		}
 		$this->paths->store( $document_id, $path );
-		if ( '' === $old && ! FolderWork::is_reading() ) {
+		// Its path can be there before its file, for what's inside it or links to it.
+		if ( '' === (string) get_post_meta( $document_id, self::FILE_HASH, true ) && ! FolderWork::is_reading() ) {
 			Folder::mark_lists( $document_id );
 		}
 

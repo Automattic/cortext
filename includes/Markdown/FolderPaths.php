@@ -169,6 +169,23 @@ final class FolderPaths {
 	}
 
 	/**
+	 * The stored path of a document's file. One not written yet, as early in
+	 * a first export, gets the path it will have, so that links to it and
+	 * what's inside it don't depend on writing order, and another document
+	 * with its title doesn't take it.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public function reserve( WP_Post $post ): string {
+		$path = $this->stored( (int) $post->ID );
+		if ( '' === $path ) {
+			$path = $this->path( $post );
+			$this->store( (int) $post->ID, $path );
+		}
+		return $path;
+	}
+
+	/**
 	 * Stores a document's path.
 	 *
 	 * @param int    $document_id Document ID.
@@ -246,11 +263,7 @@ final class FolderPaths {
 		if ( ! $parent instanceof WP_Post ) {
 			return '';
 		}
-		$parent_path = $this->stored( $owner );
-		if ( '' === $parent_path ) {
-			$parent_path = $this->path( $parent );
-		}
-		return self::stem( $parent_path );
+		return self::stem( $this->reserve( $parent ) );
 	}
 
 	/**

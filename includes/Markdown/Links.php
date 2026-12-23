@@ -55,14 +55,11 @@ final class Links {
 		}
 		$to = $this->paths->stored( $document_id );
 		if ( '' === $to ) {
-			// Not written yet, as early in a first export: give it the path
-			// its file will have, so links don't depend on writing order.
 			$post = get_post( $document_id );
 			if ( ! $post instanceof \WP_Post || Document::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status || ! Folder::can_read( $document_id ) ) {
 				return null;
 			}
-			$to = $this->paths->path( $post );
-			$this->paths->store( $document_id, $to );
+			$to = $this->paths->reserve( $post );
 		}
 		return implode( '/', array_map( 'rawurlencode', explode( '/', self::relative( $this->from, $to ) ) ) );
 	}

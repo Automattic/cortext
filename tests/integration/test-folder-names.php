@@ -17,6 +17,7 @@ use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
 use Cortext\Markdown\FrontMatter;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\Relations;
 use Cortext\Sync\Identity;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -86,6 +87,55 @@ final class Test_Folder_Names extends Folder_Test_Case {
 		$this->rebuild();
 		$this->assertSame( $known, $this->known() );
 		$this->assertSame( $files, $this->files() );
+	}
+
+	/**
+	 * What's written before the document around it goes in that one's folder,
+	 * not in the one of another with its title.
+	 *
+	 * @dataProvider data_what_holds_others
+	 *
+	 * @param bool $rows Rows in collections, or subpages in pages.
+	 */
+	public function test_what_is_older_than_what_holds_it_goes_in_the_right_folder( bool $rows ): void {
+		// Files are first written oldest first, so this one goes before both.
+		$before = $rows ? $this->collection( 'Antes' ) : 0;
+		$inside = $rows ? $this->row( $before, 'Pintar' ) : $this->page( 'Pintar', 'Texto.' );
+		$two    = array();
+		foreach ( array( 'una', 'otra' ) as $which ) {
+			$two[] = $rows ? $this->collection( 'Tareas' ) : $this->page( 'Tareas', $which );
+			if ( $rows ) {
+				$this->field( end( $two ), 'Estado', 'text' );
+			}
+		}
+		if ( $rows ) {
+			$this->field( $before, 'Nada', 'text' );
+			$this->ask(
+				'PATCH',
+				'/cortext/v1/documents/' . $inside . '/traits',
+				array(
+					'add'    => array( $two[1] ),
+					'remove' => array( $before ),
+				)
+			);
+		} else {
+			$this->ask( 'POST', '/wp/v2/crtxt_documents/' . $inside, array( 'parent' => $two[1] ) );
+		}
+		$this->start();
+
+		$paths = new FolderPaths();
+		$this->assertSame( FolderPaths::stem( $paths->stored( $two[1] ) ), FolderPaths::dir( $paths->stored( $inside ) ) );
+		$this->assertNotSame( $paths->stored( $two[0] ), $paths->stored( $two[1] ) );
+		$known = $this->known();
+		$this->rebuild();
+		$this->assertSame( $known, $this->known() );
+	}
+
+	public static function data_what_holds_others(): array {
+		return array(
+			'rows in collections' => array( true ),
+			'subpages in pages'   => array( false ),
+		);
 	}
 
 	public function test_the_uuid_comes_when_a_title_repeats_and_goes_when_it_stops(): void {
@@ -368,7 +418,8 @@ final class Test_Folder_Names extends Folder_Test_Case {
 			}
 			sort( $in );
 			ksort( $values );
-			$known[ $this->uuid( $id ) ] = array( get_post( $id )->post_title, $in, $values, $uuids( TraitHierarchy::parents( $id ) ), $fields );
+			$parent                      = (int) get_post( $id )->post_parent;
+			$known[ $this->uuid( $id ) ] = array( get_post( $id )->post_title, $parent > 0 ? $this->uuid( $parent ) : '', DocumentPlacement::is_in_tree( $id ), $in, $values, $uuids( TraitHierarchy::parents( $id ) ), $fields );
 		}
 		ksort( $known );
 		return $known;
