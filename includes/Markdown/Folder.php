@@ -1383,18 +1383,21 @@ final class Folder {
 	 * @param string $contents Contents.
 	 */
 	public static function trash_copy( string $path, string $contents ): bool {
-		return 'written' === self::write( self::trash_path( $path ), $contents );
+		$to = self::trash_path( $path, $contents );
+		return self::read( $to ) === $contents || 'written' === self::write( $to, $contents );
 	}
 
 	/**
 	 * A free path in the folder's trash for a file, or a folder.
 	 *
-	 * @param string $path Path in the folder.
+	 * @param string      $path     Path in the folder.
+	 * @param string|null $contents A copy already there with these contents,
+	 *                              as when this was cut short, will do.
 	 */
-	public static function trash_path( string $path ): string {
+	public static function trash_path( string $path, ?string $contents = null ): string {
 		$to = self::TRASH . '/' . $path;
 		$n  = 2;
-		while ( file_exists( self::absolute( $to ) ) ) {
+		while ( file_exists( self::absolute( $to ) ) && ( null === $contents || self::read( $to ) !== $contents ) ) {
 			$to = self::TRASH . '/' . FolderPaths::stem( $path ) . ' ' . $n . ( str_ends_with( $path, '.md' ) ? '.md' : '' );
 			++$n;
 		}
