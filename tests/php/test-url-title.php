@@ -255,7 +255,7 @@ final class Test_Url_Title extends BaseTestCase {
 		$row_id = $this->row_with_title( 'Page' );
 
 		$this->assertStringContainsString(
-			'<img class="cortext-property__site-icon" src="https://example.com/icon.png" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />Page</a>',
+			'<img class="cortext-property__site-icon" src="https://example.com/icon.png" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()" />Page</a>',
 			$this->markup( $row_id, true )
 		);
 		$this->assertStringNotContainsString( '<img', $this->markup( $row_id ) );
@@ -305,7 +305,7 @@ final class Test_Url_Title extends BaseTestCase {
 	public function test_escapes_an_icons_address(): void {
 		$markup = RemoteIcon::markup( 'https://example.com/a.png" onerror="alert(1)', 'icon' );
 
-		$this->assertStringNotContainsString( '" onerror', $markup );
+		$this->assertStringNotContainsString( 'png" onerror', $markup );
 	}
 
 	public function test_visitors_and_subscribers_cannot_have_titles_read(): void {

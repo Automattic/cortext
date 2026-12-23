@@ -43,7 +43,8 @@ final class Bookmark {
 	 * Renders the bookmark card.
 	 *
 	 * The image and icon load from the linked site, as stored. With no
-	 * referrer, hotlink-protected hosts are more likely to serve them.
+	 * referrer, hotlink-protected hosts are more likely to serve them. The
+	 * image's box goes with it when it fails to load, as the icon does.
 	 *
 	 * @param array  $attributes Block attributes.
 	 * @param string $content    Inner block content (unused).
@@ -76,7 +77,7 @@ final class Bookmark {
 
 		$image_html = '' !== $image
 			? sprintf(
-				'<span class="cortext-bookmark__image"><img src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>',
+				'<span class="cortext-bookmark__image"><img src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.remove()" /></span>',
 				$image
 			)
 			: '';
