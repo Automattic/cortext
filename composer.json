@@ -15,7 +15,7 @@
 		"php": ">=8.1"
 	},
 	"require-dev": {
-		"automattic/wordbless": "dev-trunk",
+		"automattic/wordbless": "^0.6.1",
 		"dealerdirect/phpcodesniffer-composer-installer": "^1.0",
 		"phpunit/phpunit": "^9.6",
 		"roots/wordpress": "^7.2",

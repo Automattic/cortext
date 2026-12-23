@@ -20,6 +20,11 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	/** Clause whose `value` is a prepared WHERE predicate on the posts table. */
 	public const SQL_KEY = '__cortext_sql';
 
+	/**
+	 * Matches rows with no value for the key, or an empty one.
+	 */
+	public const IS_EMPTY = 'IS_EMPTY';
+
 	private const STARTS_WITH  = 'STARTS_WITH';
 	private const ENDS_WITH    = 'ENDS_WITH';
 	private const NOT_EQUALS   = 'NOT_EQUALS';
@@ -27,6 +32,111 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	private const NONE_IN      = 'NONE_IN';
 	private const OVERLAPS     = 'OVERLAPS';
 	private const STARTS_AFTER = 'STARTS_AFTER';
+
+	/**
+	 * Under an OR, a branch that needs no join, such as "is empty", can match
+	 * a document that has no row for the other branches' joins. Core makes
+	 * every join LEFT only when one already is, so do it for any OR too.
+	 *
+	 * @return array{join:string,where:string}
+	 */
+	protected function get_sql_clauses() {
+		$sql = parent::get_sql_clauses();
+		if ( self::has_or( $this->queries ) ) {
+			$sql['join'] = str_replace( 'INNER JOIN', 'LEFT JOIN', $sql['join'] );
+		}
+		return $sql;
+	}
+
+	private static function has_or( array $query ): bool {
+		$children = array_filter( $query, 'is_array' );
+		// Core names the relation of a single clause OR; it joins nothing.
+		if ( count( $children ) > 1 && 'OR' === strtoupper( (string) ( $query['relation'] ?? '' ) ) ) {
+			return true;
+		}
+		foreach ( $children as $child ) {
+			if ( self::has_or( $child ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a row's meta values match a compiled property clause, the way
+	 * the clause's SQL would: text without case, numbers by value, a
+	 * negative compare when no value matches its positive one.
+	 *
+	 * @param array    $clause Clause, or a group with `relation`, from RowsFilterQuery.
+	 * @param string[] $values The row's values for the clause's key.
+	 */
+	public static function clause_matches( array $clause, array $values ): bool {
+		if ( isset( $clause['relation'] ) ) {
+			$children = array_filter( $clause, 'is_array' );
+			$matches  = array_map( static fn( array $child ): bool => self::clause_matches( $child, $values ), $children );
+			return 'OR' === strtoupper( (string) $clause['relation'] )
+				? in_array( true, $matches, true )
+				: ! in_array( false, $matches, true );
+		}
+
+		$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
+		if ( 'NOT EXISTS' === $compare ) {
+			return array() === $values;
+		}
+		if ( self::IS_EMPTY === $compare ) {
+			return array() === $values || in_array( '', array_map( 'strval', $values ), true );
+		}
+		$positive = array(
+			self::NOT_EQUALS   => '=',
+			self::NOT_CONTAINS => 'LIKE',
+			self::NONE_IN      => 'IN',
+		);
+		if ( isset( $positive[ $compare ] ) ) {
+			return ! self::clause_matches( array( 'compare' => $positive[ $compare ] ) + $clause, $values );
+		}
+
+		$as_number = str_starts_with( strtoupper( (string) ( $clause['type'] ?? '' ) ), 'DECIMAL' );
+		$target    = $clause['value'] ?? '';
+		foreach ( $values as $value ) {
+			if ( self::value_matches( $compare, (string) $value, $target, $as_number ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function value_matches( string $compare, string $value, mixed $target, bool $as_number ): bool {
+		$range = is_array( $target ) ? array_values( $target ) : array();
+		if ( $as_number ) {
+			$number = (float) $value;
+			return match ( $compare ) {
+				'=' => $number === (float) $target,
+				'!=' => $number !== (float) $target,
+				'>' => $number > (float) $target,
+				'<' => $number < (float) $target,
+				'BETWEEN' => $number >= (float) ( $range[0] ?? 0 ) && $number <= (float) ( $range[1] ?? 0 ),
+				default => false,
+			};
+		}
+
+		$text   = mb_strtolower( $value );
+		$needle = is_array( $target ) ? '' : mb_strtolower( (string) $target );
+		$start  = explode( '/', $value )[0];
+		$end    = str_contains( $value, '/' ) ? substr( $value, strrpos( $value, '/' ) + 1 ) : $value;
+		return match ( $compare ) {
+			'=' => $text === $needle,
+			'!=' => $text !== $needle,
+			'>' => $text > $needle,
+			'<' => $text < $needle,
+			'LIKE' => str_contains( $text, $needle ),
+			self::STARTS_WITH => str_starts_with( $text, $needle ),
+			self::ENDS_WITH => str_ends_with( $text, $needle ),
+			'IN' => in_array( $text, array_map( static fn( $item ): string => mb_strtolower( (string) $item ), $range ), true ),
+			self::OVERLAPS => $start <= (string) ( $range[1] ?? '' ) && $end >= (string) ( $range[0] ?? '' ),
+			self::STARTS_AFTER => $start > (string) $target,
+			default => false,
+		};
+	}
 
 	/**
 	 * Generates SQL for one first-order clause.
@@ -61,6 +171,10 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		if ( self::STARTS_AFTER === $compare ) {
 			return $this->starts_after_meta_clause_sql( $clause );
+		}
+
+		if ( self::IS_EMPTY === $compare ) {
+			return $this->empty_meta_clause_sql( $clause );
 		}
 
 		if ( in_array( $compare, array( self::NOT_EQUALS, self::NOT_CONTAINS, self::NONE_IN ), true ) ) {
@@ -134,6 +248,34 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		return array(
 			'join'  => array( $this->inner_join_for_alias( $alias ) ),
+			'where' => array( $where ),
+		);
+	}
+
+	/**
+	 * Builds an "is empty" SQL clause: no row for the key, or a row with an
+	 * empty value. Subqueries instead of a join on the post id alone, so
+	 * several filters don't multiply each document's meta rows.
+	 *
+	 * @param array $clause Filter clause.
+	 * @return array{join:string[],where:string[]}
+	 */
+	private function empty_meta_clause_sql( array $clause ): array {
+		global $wpdb;
+
+		$key   = (string) ( $clause['key'] ?? '' );
+		$alias = $this->negative_subquery_alias();
+		$match = "FROM {$this->meta_table} AS {$alias} WHERE {$alias}.{$this->meta_id_column} = {$this->primary_table}.{$this->primary_id_column} AND {$alias}.meta_key = %s";
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$where = $wpdb->prepare(
+			"( NOT EXISTS (SELECT 1 {$match}) OR EXISTS (SELECT 1 {$match} AND {$alias}.meta_value = '') )",
+			$key,
+			$key
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+		return array(
+			'join'  => array(),
 			'where' => array( $where ),
 		);
 	}

@@ -12,14 +12,16 @@ import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
 import {
-	instantiateTemplate,
 	menuTemplates,
 	refreshTemplateLists,
 	TEMPLATE_KIND_ROW,
 	useCreateTemplate,
 	useTemplates,
 } from '../templates';
-import { useCreateRowDocument } from './rowDocumentCreation';
+import {
+	useCreateRowDocument,
+	useCreateRowFromTemplate,
+} from '../documents/actions';
 
 import SortableTemplateItems from './SortableTemplateItems';
 import TemplatesManagerModal from './TemplatesManagerModal';
@@ -88,6 +90,7 @@ export default function DataViewNewRowButton( {
 		collectionId,
 	} );
 	const createRowDocument = useCreateRowDocument();
+	const createRowFromTemplate = useCreateRowFromTemplate();
 	const createTemplate = useCreateTemplate();
 	// New starts from the collection's default template, if it has one. The
 	// menu keeps a blank option next to the templates.
@@ -127,7 +130,7 @@ export default function DataViewNewRowButton( {
 				let created;
 				try {
 					created = template?.id
-						? await instantiateTemplate( template.id, {
+						? await createRowFromTemplate( template.id, {
 								field_values: meta,
 						  } )
 						: await createRowDocument( { collectionId, meta } );
@@ -160,6 +163,7 @@ export default function DataViewNewRowButton( {
 			presetMeta,
 			onCreated,
 			createRowDocument,
+			createRowFromTemplate,
 			setError,
 		]
 	);

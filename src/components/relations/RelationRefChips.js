@@ -1,7 +1,8 @@
 import { Dropdown } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { Icon, arrowUpRight, box as archiveIcon } from '@wordpress/icons';
+import { Icon, box as archiveIcon } from '@wordpress/icons';
 
+import RelationIcon from './RelationIcon';
 import {
 	archivedRelationLabel,
 	isArchivedRelationRef,
@@ -11,7 +12,7 @@ import {
 import { collectionColorStyle } from '../../documents/collectionColor';
 
 // The chips for the documents a relation links to: a link to `hrefFor( ref )`
-// for each, or a plain chip without the arrow where it returns nothing, and
+// for each, or a plain chip without the icon where it returns nothing, and
 // `+N` past two.
 // `onOpen` takes plain clicks, as the app's peek does; modified clicks and
 // pages without it follow the link.
@@ -65,12 +66,15 @@ export default function RelationRefChips( {
 						: undefined
 				}
 			>
-				{ /* The arrow says it opens, so only links get it. */ }
-				{ href || isArchived ? (
+				{ isArchived ? (
 					<Icon
 						className="cortext-relation-ref__icon"
-						icon={ isArchived ? archiveIcon : arrowUpRight }
+						icon={ archiveIcon }
 					/>
+				) : null }
+				{ /* Readers get no icon for a document they can't open. */ }
+				{ href && ! isArchived ? (
+					<RelationIcon refRecord={ ref } />
 				) : null }
 				<span className="cortext-relation-ref__title">{ title }</span>
 			</Tag>

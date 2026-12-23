@@ -31,6 +31,7 @@ use Cortext\Mention\People;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
 use Cortext\Sources\Sources;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -67,6 +68,23 @@ final class Document {
 	public const COLLECTION_COLORS = 6;
 
 	/**
+	 * Capability needed to use Cortext at all. Documents are private by
+	 * default and creating private posts needs `publish_posts`, so roles
+	 * without it (Contributor) can't work in Cortext.
+	 */
+	public const CAPABILITY = 'publish_posts';
+
+	/**
+	 * Primitive caps that differ from core `post` caps. Shared with fields so
+	 * both post types gate the same way.
+	 *
+	 * @var array<string,string>
+	 */
+	public const CAPABILITIES = array(
+		'edit_posts' => self::CAPABILITY,
+	);
+
+	/**
 	 * Relation updates prepared in `rest_pre_insert_crtxt_document` and
 	 * consumed in `rest_after_insert_crtxt_document`. Keyed by [row_id][field_id].
 	 *
@@ -94,12 +112,14 @@ final class Document {
 		// so the post type and `crtxt_field` are already in place.
 		add_action( 'init', array( $this, 'register_field_meta' ), 11 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_trait_filters' ), 10, 2 );
+		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'list_only_editable_documents' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_collection_params', array( $this, 'expose_trait_filter_params' ) );
 		// `cortext_trait` in a POST body creates the document as a row of the
 		// given trait, outside the page tree. Core REST has no native way to
 		// express "create a document attached to this taxonomy term by post id
 		// of the trait", so this filter bridges it.
 		add_action( 'rest_after_insert_' . self::POST_TYPE, array( $this, 'assign_trait_from_request' ), 10, 3 );
+		add_filter( 'rest_pre_insert_' . self::POST_TYPE, array( $this, 'guard_placement' ), 5 );
 		// Relation meta writes need pre-validation (the desired targets must be
 		// valid rows of the related collection) and post-write reverse-pointer
 		// sync. WP REST writes the forward meta itself between these two hooks.
@@ -191,6 +211,26 @@ final class Document {
 		);
 		register_rest_field(
 			self::POST_TYPE,
+			'cortext_sub_items',
+			array(
+				'get_callback' => static function ( array $record ): ?array {
+					return SubItems::settings( (int) $record['id'] );
+				},
+				'schema'       => array(
+					'description' => __( 'Whether the collection\'s sub-items are on, and the keys of its Parent and Sub-items properties. Null when it has none.', 'cortext' ),
+					'type'        => array( 'object', 'null' ),
+					'properties'  => array(
+						'enabled'        => array( 'type' => 'boolean' ),
+						'parent_field'   => array( 'type' => 'string' ),
+						'children_field' => array( 'type' => 'string' ),
+					),
+					'context'     => array( 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
 			'cortext_has_tree_children',
 			array(
 				'get_callback' => array( $this, 'has_tree_children_rest_field' ),
@@ -253,7 +293,8 @@ final class Document {
 	 * response would carry every collection's fields on every document. A row
 	 * keeps the writable fields of every collection it shows that
 	 * the request may see. Rollups and formulas stay out of `meta` because they
-	 * are computed and read-only, exposed in `cortext_hydrated_meta`. Pages and
+	 * are computed and read-only, exposed in `cortext_hydrated_meta`, which is
+	 * also where people who can't edit the row read its relations. Pages and
 	 * collections carry no field values.
 	 *
 	 * @param WP_Post $post    Document.
@@ -261,11 +302,29 @@ final class Document {
 	 * @return string[]
 	 */
 	public static function rest_field_meta_keys( WP_Post $post, string $context = 'edit' ): array {
+		$shown_only = self::sends_only_shown_properties( $post, $context );
+		// The public page keeps these behind the password too.
+		if ( $shown_only && '' !== $post->post_password ) {
+			return array();
+		}
 		return self::field_meta_keys_for_collections(
 			( new Documents() )->find_visible_traits_for_document( $post ),
 			$context,
-			self::shows_own_values( $post, $context )
+			self::shows_own_values( $post, $context ),
+			$shown_only
 		);
+	}
+
+	/**
+	 * Whether a REST read of a document carries only the properties its public
+	 * page shows, those its collections don't hide in the row detail. Whoever
+	 * can edit the document gets them all.
+	 *
+	 * @param WP_Post $document Document.
+	 * @param string  $context  REST context (`edit` or `view`).
+	 */
+	public static function sends_only_shown_properties( WP_Post $document, string $context ): bool {
+		return 'view' === $context && ! current_user_can( 'edit_post', (int) $document->ID );
 	}
 
 	/**
@@ -292,17 +351,24 @@ final class Document {
 	 * @param bool      $shows_own_values Whether the document's own values are
 	 *                                    readable whatever its collections'
 	 *                                    status (see `shows_own_values()`).
+	 * @param bool      $shown_only       Whether to leave out relations and the
+	 *                                    properties each collection hides in the
+	 *                                    row detail.
 	 * @return string[]
 	 */
-	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit', bool $shows_own_values = false ): array {
+	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit', bool $shows_own_values = false, bool $shown_only = false ): array {
 		$keys = array();
 		foreach ( $collections as $trait_post ) {
 			if ( ! $shows_own_values && ! self::can_access_collection_fields( $trait_post, $context ) ) {
 				continue;
 			}
-			foreach ( self::collection_field_ids( (int) $trait_post->ID ) as $field_id ) {
+			$field_ids = $shown_only
+				? self::detail_layout_visible_field_ids( (int) $trait_post->ID )
+				: self::collection_field_ids( (int) $trait_post->ID );
+			foreach ( $field_ids as $field_id ) {
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
-				if ( FieldTypeRegistry::is_computed( $field_type ) ) {
+				// Stored relations include rows visitors can't see.
+				if ( FieldTypeRegistry::is_computed( $field_type ) || ( $shown_only && 'relation' === $field_type ) ) {
 					continue;
 				}
 				$keys[ 'field-' . $field_id ] = true;
@@ -472,7 +538,8 @@ final class Document {
 	/**
 	 * The color a document shows where it's linked from elsewhere, as in a
 	 * mention: a collection's own, or a row's collection's, the oldest one's
-	 * for a row in several. A document in no collection has none.
+	 * for a row in several. Collections the viewer can't read don't count, and
+	 * a document in no other has none.
 	 *
 	 * @param int $document_id Document id.
 	 */
@@ -487,7 +554,13 @@ final class Document {
 		$collections = array_filter(
 			array_map( static fn( \WP_Term $term ): int => TraitTaxonomy::trait_id_from_slug( $term->slug ), $terms )
 		);
-		return $collections ? self::collection_color( min( $collections ) ) : null;
+		sort( $collections );
+		foreach ( $collections as $collection_id ) {
+			if ( is_post_publicly_viewable( $collection_id ) || current_user_can( 'read_post', $collection_id ) ) {
+				return self::collection_color( $collection_id );
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -858,6 +931,33 @@ final class Document {
 	}
 
 	/**
+	 * Rejects REST writes that put a document under a page the user can't
+	 * edit. Core doesn't check the parent; collection membership is checked
+	 * by `validate_membership_update()`.
+	 *
+	 * @param \stdClass|WP_Error $prepared_post Post prepared for insert.
+	 * @return \stdClass|WP_Error
+	 */
+	public function guard_placement( $prepared_post ) {
+		if ( $prepared_post instanceof WP_Error ) {
+			return $prepared_post;
+		}
+
+		$parent_id = (int) ( $prepared_post->post_parent ?? 0 );
+		$current   = isset( $prepared_post->ID ) ? get_post( (int) $prepared_post->ID ) : null;
+		$moved     = ! $current instanceof WP_Post || (int) $current->post_parent !== $parent_id;
+		if ( $parent_id > 0 && $moved && ! current_user_can( 'edit_post', $parent_id ) ) {
+			return new WP_Error(
+				'cortext_parent_forbidden',
+				__( 'Sorry, you are not allowed to add documents inside this one.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		return $prepared_post;
+	}
+
+	/**
 	 * Reads `cortext_trait` from the REST request body. Used by both the
 	 * REST insert hook (to assign the term after a create) and the schema
 	 * description so the param is discoverable.
@@ -1121,6 +1221,26 @@ final class Document {
 	}
 
 	/**
+	 * Properties the current user can set on a row that shows these
+	 * collections: those of at least one collection they can edit.
+	 *
+	 * @param WP_Post[] $collections Collections the row shows.
+	 * @return array<int,true> Property IDs.
+	 */
+	public static function editable_field_ids( array $collections ): array {
+		$editable = array();
+		foreach ( $collections as $collection ) {
+			if ( ! current_user_can( 'edit_post', (int) $collection->ID ) ) {
+				continue;
+			}
+			foreach ( self::collection_field_ids( (int) $collection->ID ) as $field_id ) {
+				$editable[ (int) $field_id ] = true;
+			}
+		}
+		return $editable;
+	}
+
+	/**
 	 * Rejects field writes outside the supplied schemas or inside a collection
 	 * the current user cannot edit. Shared field definitions remain writable
 	 * when at least one collection the row shows that carries them is editable.
@@ -1134,18 +1254,13 @@ final class Document {
 			return null;
 		}
 
-		$owned    = array();
-		$editable = array();
+		$owned = array();
 		foreach ( $collections as $collection ) {
-			$can_edit = current_user_can( 'edit_post', (int) $collection->ID );
 			foreach ( self::collection_field_ids( (int) $collection->ID ) as $field_id ) {
-				$field_id           = (int) $field_id;
-				$owned[ $field_id ] = true;
-				if ( $can_edit ) {
-					$editable[ $field_id ] = true;
-				}
+				$owned[ (int) $field_id ] = true;
 			}
 		}
+		$editable = self::editable_field_ids( $collections );
 
 		foreach ( $field_keys as $field_id => $key ) {
 			if ( isset( $editable[ $field_id ] ) ) {
@@ -1360,6 +1475,14 @@ final class Document {
 		if ( ! is_array( $meta ) || count( $meta ) === 0 ) {
 			return $prepared_post;
 		}
+		// The server keeps a collection's property list and the Trash and
+		// Archive cascade markers. Core-data sends the whole `meta` object
+		// whenever it saves a meta edit, so the request's copies are dropped.
+		unset(
+			$meta['cortext_fields'],
+			$meta[ TrashCascade::PARENT_MARKER_META ],
+			$meta[ ArchiveCascade::PARENT_MARKER_META ]
+		);
 		// Rollups and formulas are computed and read-only, exposed in
 		// `cortext_hydrated_meta`, and a synced collection's source fills in
 		// its own properties. Drop any such `field-<id>` from the write, so a
@@ -1411,8 +1534,21 @@ final class Document {
 			if ( $reject instanceof WP_Error ) {
 				return $reject;
 			}
+			// A new row can't link into a collection the user can't read.
+			foreach ( $meta as $key => $value ) {
+				$field_id = is_string( $key ) && str_starts_with( $key, 'field-' ) ? (int) substr( $key, 6 ) : 0;
+				if ( $field_id > 0
+					&& 'relation' === (string) get_post_meta( $field_id, 'type', true )
+					&& Relations::targets_hidden_collection( $field_id )
+					&& Relations::adds_links( $value, array() ) ) {
+					return Relations::hidden_collection_error();
+				}
+			}
 
-			return $prepared_post;
+			// A new document can name a parent that is already at the deepest
+			// level. Fail before the insert; the relation write that follows
+			// it can't report an error.
+			return SubItems::creation_error( $meta ) ?? $prepared_post;
 		}
 
 		// `field-<id>` post meta is registered globally on `crtxt_document`,
@@ -1447,7 +1583,10 @@ final class Document {
 			$request->set_param( 'meta', $meta );
 		}
 
+		// Every relation is checked before any is written, so a refused one
+		// leaves the others as they were.
 		$relation_keys_consumed = array();
+		$relations_prepared     = array();
 		foreach ( $meta as $key => $value ) {
 			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
 				continue;
@@ -1460,10 +1599,39 @@ final class Document {
 			if ( 'relation' !== $field_type ) {
 				continue;
 			}
-			$prep = Relations::prepare_relation_update( $post_id, $field_id, $value );
+			// Links into a collection the user can't read stay as they are.
+			// The editor sends every property back on any save, so the same
+			// links pass untouched; any change to them is refused.
+			if ( Relations::targets_hidden_collection( $field_id ) ) {
+				// The editor leaves targets in Trash out, and those links
+				// stay too.
+				$stored = Relations::relation_values( $post_id, $field_id );
+				$shown  = array_values( array_diff( $stored, Relations::trashed_row_ids( $stored ) ) );
+				if ( ! Relations::same_links( $value, $stored ) && ! Relations::same_links( $value, $shown ) ) {
+					return Relations::hidden_collection_error();
+				}
+				$relation_keys_consumed[] = $key;
+				continue;
+			}
+			$prep = Relations::prepare_relation_update( $post_id, $field_id, $value, $relations_prepared );
 			if ( $prep instanceof WP_Error ) {
 				return $prep;
 			}
+			// Trash takes sub-items along with their parent, so putting a
+			// document under this one needs the right to edit that document.
+			foreach ( SubItems::sub_items_added_by( $field_id, $prep['desired'], $prep['current'] ) as $sub_item_id ) {
+				if ( ! current_user_can( 'edit_post', $sub_item_id ) ) {
+					return new WP_Error(
+						'cortext_sub_item_forbidden',
+						__( 'Sorry, you are not allowed to move that document.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
+			}
+			$relations_prepared[ $field_id ] = $prep;
+			$relation_keys_consumed[]        = $key;
+		}
+		foreach ( $relations_prepared as $field_id => $prep ) {
 			self::$relation_prepared[ $post_id ][ $field_id ] = $prep;
 			// Write the forward meta ourselves. WP REST's
 			// `update_multi_meta_value` would otherwise run an O(N*M) diff
@@ -1471,7 +1639,6 @@ final class Document {
 			// request (~18s for a 250-target update). The values were
 			// already validated in `prepare_relation_update`.
 			Relations::fast_write_forward_meta( $post_id, $field_id, $prep['current'], $prep['desired'] );
-			$relation_keys_consumed[] = $key;
 		}
 		if ( count( $relation_keys_consumed ) > 0 ) {
 			foreach ( $relation_keys_consumed as $key ) {
@@ -1603,6 +1770,26 @@ final class Document {
 	}
 
 	/**
+	 * Edit-context lists only return documents the user can open. Core lists
+	 * everything the user can read, but opening a document in edit context
+	 * needs `edit_post`, so without this an Author would see other people's
+	 * published documents and get an error opening them.
+	 *
+	 * @param array            $args    WP_Query arguments.
+	 * @param \WP_REST_Request $request Incoming REST request.
+	 * @return array
+	 */
+	public function list_only_editable_documents( array $args, \WP_REST_Request $request ): array {
+		$post_type = get_post_type_object( self::POST_TYPE );
+		if ( 'edit' !== $request['context'] || current_user_can( $post_type->cap->edit_others_posts ) ) {
+			return $args;
+		}
+
+		$args['author__in'] = array( get_current_user_id() );
+		return $args;
+	}
+
+	/**
 	 * Adds support for filtering documents by place and trait membership via
 	 * the standard WP REST endpoint. The React shell uses these to list the
 	 * page tree (`cortext_in_tree`) and rows (documents with a specific trait)
@@ -1618,11 +1805,14 @@ final class Document {
 		$collections    = $request->get_param( 'cortext_collections' );
 		$no_collections = $request->get_param( 'cortext_no_collections' );
 		$tree_order     = $request->get_param( 'cortext_tree_order' );
+		$ancestors_of   = $request->get_param( 'cortext_ancestors_of' );
 
 		$tax_query = $args['tax_query'] ?? array();
 
 		if ( null !== $in_tree && '' !== (string) $in_tree && '0' !== (string) $in_tree ) {
 			$args['meta_query'] = array_merge( $args['meta_query'] ?? array(), array( DocumentPlacement::in_tree_meta_clause() ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+
+			$args[ DocumentPlacement::TOP_LEVEL_QUERY_VAR ] = array( 0 ) === array_map( 'intval', $args['post_parent__in'] ?? array() );
 		}
 		if ( null !== $with_trait && '' !== (string) $with_trait ) {
 			$term_id = TraitTaxonomy::term_id_for_trait( (int) $with_trait );
@@ -1665,6 +1855,11 @@ final class Document {
 			if ( array() !== $ids ) {
 				$args['post__not_in'] = array_merge( $args['post__not_in'] ?? array(), $ids ); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in -- Trait ids are one per collection, so this stays bounded.
 			}
+		}
+
+		if ( null !== $ancestors_of && '' !== (string) $ancestors_of ) {
+			$ids              = ( new Documents() )->ancestor_ids( (int) $ancestors_of );
+			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
 
 		if ( count( $tax_query ) > 0 ) {
@@ -1755,6 +1950,10 @@ final class Document {
 			'description' => __( 'Sort tree branches by menu order, then document ID.', 'cortext' ),
 			'type'        => 'boolean',
 		);
+		$params['cortext_ancestors_of']   = array(
+			'description' => __( 'Limit to the documents above the given one: its parent pages, the collections it is in, and what is above those.', 'cortext' ),
+			'type'        => 'integer',
+		);
 		return $params;
 	}
 
@@ -1809,6 +2008,7 @@ final class Document {
 					'thumbnail',
 				),
 				'capability_type'       => 'post',
+				'capabilities'          => self::CAPABILITIES,
 				'map_meta_cap'          => true,
 				'can_export'            => true,
 				'delete_with_user'      => false,

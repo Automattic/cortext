@@ -61,7 +61,7 @@ export function stateFromBody( body, rows = body.rows ) {
 // expired nonce, and core answers an expired nonce with a 403 even when
 // there's no session. Without them the URL is the same for every visitor,
 // so caches can share the response.
-async function fetchRowsPage( url, args ) {
+export async function fetchRowsPage( url, args ) {
 	const response = await window.fetch( addQueryArgs( url, args ), {
 		credentials: 'omit',
 	} );
@@ -84,6 +84,8 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			? stateFromBody( embeddedPage )
 			: { ...EMPTY_STATE, isLoading: Boolean( rowsInit ) }
 	);
+	const [ error, setError ] = useState( null );
+	const [ attempt, setAttempt ] = useState( 0 );
 	const skipFetchRef = useRef( embeddedPage?.page === page );
 	const requestIdRef = useRef( 0 );
 	const requestKey = mode === 'pages' ? page : mode;
@@ -103,6 +105,7 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 		const { url, query } = rowsInit;
 
 		setState( ( prev ) => ( { ...prev, isLoading: true } ) );
+		setError( null );
 
 		async function loadRows() {
 			try {
@@ -137,9 +140,12 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 						] )
 					);
 				}
-			} catch {
+			} catch ( caught ) {
+				// Keep what the visitor already had, so a failed page
+				// doesn't empty the view.
 				if ( isCurrent() ) {
-					setState( EMPTY_STATE );
+					setState( ( prev ) => ( { ...prev, isLoading: false } ) );
+					setError( caught );
 				}
 			}
 		}
@@ -151,7 +157,11 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			requestIdRef.current++;
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ rowsInit, requestKey ] );
+	}, [ rowsInit, requestKey, attempt ] );
 
-	return state;
+	return {
+		...state,
+		error,
+		retry: () => setAttempt( ( count ) => count + 1 ),
+	};
 }

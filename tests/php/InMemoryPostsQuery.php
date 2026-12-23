@@ -52,7 +52,7 @@ trait InMemoryPostsQuery {
 	 * Short-circuits `WP_Query` for queries WorDBless cannot serve from its
 	 * `wpdb` mock. Handles the filter shapes used across the Cortext test
 	 * suite: post_type, post_status (including `trash`), post_parent (0 for
-	 * top level), post__not_in, post_parent__not_in,
+	 * top level), post__not_in, post_parent__not_in, has_password,
 	 * meta_key+meta_value, `s` search, `title`, `name`, and pagination.
 	 *
 	 * @param mixed    $pre   Existing filter return; passed through when null.
@@ -107,6 +107,14 @@ trait InMemoryPostsQuery {
 			$candidates = array_filter(
 				$candidates,
 				static fn( WP_Post $post ): bool => in_array( $post->post_type, $types, true )
+			);
+		}
+
+		if ( isset( $vars['has_password'] ) ) {
+			$has_password = (bool) $vars['has_password'];
+			$candidates   = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => ( '' !== $post->post_password ) === $has_password
 			);
 		}
 
@@ -480,6 +488,10 @@ trait InMemoryPostsQuery {
 		foreach ( $tax_query as $key => $clause ) {
 			if ( 'relation' === $key || ! is_array( $clause ) ) {
 				continue;
+			}
+			// Core turns an empty clause into a query that matches nothing.
+			if ( array() === $clause ) {
+				return false;
 			}
 			$taxonomy = (string) ( $clause['taxonomy'] ?? '' );
 			if ( '' === $taxonomy ) {

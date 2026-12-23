@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-22: Each public place sends only what it shows
+
+**Decision.** What a visitor gets depends on the place that shows it. A collection view on a published page sends only the properties its saved views show, filter, sort or group by. Who created or last edited a row comes along only when the view has that column, and the lock flag never does. A published row's own page, which the peek opens too, shows its properties except the ones its collection hides with Customize, and the REST endpoint for documents sends anyone who can't edit the row no more than that: no hidden properties, no author names, no lock, and no properties at all when the row has a password. Relations and rollups leave out draft, pending, scheduled and archived rows wherever visitors read them, as public row lists do, and a view sorted by a relation goes by the related rows its visitors see. The documents endpoint gives visitors a row's relations as those rows (`cortext_hydrated_meta`), not as stored IDs in `meta`. WordPress's own routes follow the same idea: feeds name the site instead of the author, the author isn't a way to filter or sort documents, the users endpoint lists someone only if they published something other than documents, and the media endpoint leaves out files uploaded in Cortext, except the covers of published posts, which come without who uploaded them. A property written into a row's text, or bound to a block in a Query Loop, follows the row's page too: visitors get nothing for one hidden with Customize. For collection views, the page passes the document the block sits in as `source`, signed when the block renders, and `PublicViewFields` reads that document's blocks to work out the list. It never takes the list from the request. Without a valid signature, or when the document doesn't show the collection, visitors get row titles only.
+
+**Why.** Publishing a page publishes the collections it shows, and a collection often holds more than its page means to share. The person who builds the view decides what is on it, so the view should also decide what is sent.
+
+**Trade-off.** The public page sends no cookies, so its rows requests can't prove the visitor entered a page's password or can read a draft. The page signs `source` only for a viewer who passes those checks, and the signature stands in for them. It covers the document's status and password, so unpublishing or changing the password voids it, but until then a copied request keeps working. Each public read parses the source document's blocks. A block in a template or a widget area signs the document being viewed, but its views aren't in that document's content, so its visitors see titles only, or no rows when the view filters by a property: leaving the filter out would list rows the view hides. Sites that read files from the media endpoint without signing in no longer find Cortext's there, and the users endpoint no longer gives them the authors of documents.
+
+**Revisit when.** A new place shows collection data to visitors. It should send what it shows, not reuse a read that sends more.
+
 ## 2026-12-15: A row can hold pages
 
 **Decision.** Pages can sit under a row, through `post_parent`, as they sit under a page. `/page` in a row opened as a full page creates one, like creating a page from the link picker or a collection from a data view block in a row already did. The sidebar doesn't list them: it never lists rows, so it neither opens up to a page under one nor offers to add pages inside a row from Favorites or Recents. The breadcrumb climbs from the page to the row and on to its collection. A row still has no parent.
@@ -48,6 +58,14 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Trade-off.** Linking a collection that already has documents has to add the term to each of them, and unlinking leaves it there. Removing Authors from a document, or moving the Authors collection to Trash, leaves its documents as people. The term is written even while the more general collection is archived or in Trash, where it stays hidden like any other retired membership, so bringing that collection back needs no second pass. Adding a document to Authors doesn't check that you can edit People; linking the two collections already required it.
 
+## 2026-11-23: Cortext needs `publish_posts`; properties belong to their collection
+
+**Decision.** Documents and fields still use `capability_type => 'post'`, but their `edit_posts` cap maps to `publish_posts` (`Document::CAPABILITY`); core derives `create_posts` from it. The admin menu and the workspace-level `cortext/v1` routes (lists, favorites, recents, home, import) check the same constant; routes for one document check that document. A field stores its collection in `post_parent` when it's created, and `read_post` / `edit_post` / `delete_post` on a field map to the same check on that collection. A collection's `cortext_fields` list only accepts its own fields. Deleting one side of a relation also needs `edit_post` on the other side's collection, since the pair goes together. Nesting a document under a parent needs `edit_post` on the parent (joining a collection is checked by the traits endpoint and `Document::validate_membership_update()`). Collection terms can't be written outside the plugin (their `assign_terms` maps to `do_not_allow`), and XML-RPC can't create, edit or delete Cortext documents, properties or templates at all (`Compat\XmlRpcGuard`). The parent check runs on REST writes. This supersedes the "shell is gated on `edit_posts`" part of the 2026-04-23 entry below. Sending a document to Trash, restoring it or deleting it for good takes everything inside it along, whoever created it; the permission check runs on the document you act on, since subdocuments and rows follow the access of their parent or collection.
+
+**Why.** Documents are private by default and creating private posts needs `publish_posts`, so Contributors could open Cortext but most of their actions failed. Properties were checked against whoever added them, so an Author couldn't change a property an Editor added to the Author's own collection. The owning collection lives on the field because the `cortext_fields` list is post meta, which wp-admin custom fields and any PHP code can write, so it can't be trusted to decide permissions. REST writes to a document ignore the list; the server keeps it (fields endpoints, import, duplicate).
+
+**Revisit when.** Workspace membership and per-document access (issue #553) replace blog roles; `Document::CAPABILITY` becomes the membership capability then. Revisit the Trash rule when a subdocument can have different access from its parent.
+
 ## 2026-05-30: One `crtxt_document` post type for pages, collections, and rows
 
 **Decision.** Pages, collections, and rows are all one post type, `crtxt_document`. A document's role comes from its state: a `cortext_fields` schema makes it a collection (mirrored as a `crtxt_trait` taxonomy term), carrying a collection's `crtxt_trait` term makes it a row, and neither makes it a plain page. (Since 2026-11-30, a trait no longer makes a document a row; see the entry above.) Field definitions stay in `crtxt_field` posts; row values stay in row post meta with the optional `cortext_field_values` sidecar. This replaced registering a dynamic post type per collection.
@@ -65,6 +83,16 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 **Why.** Cortext has one editing surface: the shell. The core list table, `post.php`, and generic inspector panels would give users a second, half-compatible way to edit the same documents. They also surface things we do not want here, like slug editing and a parent selector that does not behave well in Cortext.
 
 **Trade-off.** Bulk actions from the core list table are gone for now. When we need them, they should come back as shell features instead of as a fallback to WordPress screens.
+
+## 2026-05-27: Row properties have their own drag and drop
+
+**Decision.** Reordering, hiding and showing a row's properties uses drag-and-drop code of its own instead of sharing the table's row reorder. `src/components/RowProperties.js` owns the `DndContext`, the `DragOverlay` and the hidden-properties target; `src/hooks/useDetailLayoutEditing.js` turns each drop into a `cortext_detail_layout` save; and `src/components/RowDetailView.scss` styles the handle, the dragged row and the empty hidden section.
+
+**Why.** The two do different jobs. The table's reorder is an adapter over DataViews markup that writes the order of the rows ([td-dataviews-row-reorder](tech-debt.md#td-dataviews-row-reorder)). The properties list is Cortext's own markup, writes the collection's detail layout, and also has a `Hidden properties` divider with a drop target for when nothing is hidden. No other surface has a list like it, so a shared primitive would have one user.
+
+**Trade-off.** It's custom code to look after: it measures the dragged row so relation chips wrap the same way in the overlay, keeps stale dnd-kit state off the source row, and blurs the handle after a drop. A change to property spacing, chip wrapping or the overlay has to be checked here, since how the table behaves says nothing about it.
+
+**Revisit when.** Another surface needs the same list of visible and hidden properties, which would justify a small shared primitive, or Gutenberg or DataViews offers a reorderable field list with hidden items and drop zones.
 
 ## 2026-05-23: Field values stay in postmeta while the sidecar proves itself
 

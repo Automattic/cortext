@@ -51,7 +51,7 @@ import { dispatch } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
 import { renderToString } from '@wordpress/element';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { RichTextData } from '@wordpress/rich-text';
 import {
 	fetchMentionOptions,
@@ -365,19 +365,32 @@ describe( 'person mentions', () => {
 		] );
 	} );
 
-	it( 'shows documents without waiting for people', async () => {
+	it( 'shows documents and people together', async () => {
 		dispatch( editorStore ).setPostId( 42 );
 		fetchCortextLinkSuggestions.mockResolvedValue( [
 			{ id: 7, title: 'Jam session', url: '/jam-7' },
 		] );
-		apiFetch.mockReturnValue( new Promise( () => {} ) );
+		let resolvePeople;
+		apiFetch.mockReturnValue(
+			new Promise( ( resolve ) => ( resolvePeople = resolve ) )
+		);
 
 		const { result } = renderHook( () => useMentionItems( 'ja' ) );
+		const keys = () => result.current[ 0 ].map( ( item ) => item.key );
 
+		// Documents are in after the pause in typing, but they wait for
+		// people, so the menu changes once.
+		await act( async () => {
+			await new Promise( ( resolve ) => setTimeout( resolve, 400 ) );
+		} );
+		expect( fetchCortextLinkSuggestions ).toHaveBeenCalled();
+		expect( keys() ).toEqual( [] );
+
+		await act( async () => {
+			resolvePeople( [ { id: 5, name: 'Jamie', avatar: '' } ] );
+		} );
 		await waitFor( () =>
-			expect( result.current[ 0 ].map( ( item ) => item.key ) ).toEqual( [
-				'document-7',
-			] )
+			expect( keys() ).toEqual( [ 'document-7', 'person-5' ] )
 		);
 	} );
 
@@ -550,13 +563,10 @@ describe( 'mention icons', () => {
 		expect( mentionIconForRecord( { cortext_defines_trait: true } ) ).toBe(
 			'{"type":"wp","name":"collection"}'
 		);
-		expect( mentionIconForRecord( { cortext_in_tree: false } ) ).toBe(
-			'{"type":"wp","name":"listItem"}'
-		);
 		expect(
 			mentionIconForRecord( {
 				crtxt_trait: [ 5 ],
-				cortext_in_tree: true,
+				cortext_in_tree: false,
 			} )
 		).toBe( '' );
 		expect( mentionIconForRecord( {} ) ).toBe( '' );
@@ -627,7 +637,7 @@ describe( 'mention icons', () => {
 		await hydrateMentionIcons( document );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color',
+			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_linked_color',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-wp' ) ).toBe(
 			'chartBar'
@@ -852,7 +862,7 @@ describe( 'mention icons', () => {
 		} );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color',
+			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_linked_color',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-color' ) ).toBe(
 			'purple'

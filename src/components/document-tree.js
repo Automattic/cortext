@@ -102,13 +102,64 @@ export function isDescendantOf( descendantId, ancestorId, pages ) {
 	return false;
 }
 
+function childrenOf( parentId, pages, excludeId ) {
+	return pages
+		.filter( ( p ) => ( p.parent || 0 ) === parentId && p.id !== excludeId )
+		.sort( ( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 ) );
+}
+
+/**
+ * Where a moved document would land: its new parent and its slot among that
+ * parent's other children. Returns `null` when the place doesn't exist or
+ * would create a cycle.
+ *
+ * @param {number}                    draggedId ID of the document being moved.
+ * @param {number}                    overId    ID of the document it goes before, after or inside. `0` with `inside` is the top level.
+ * @param {'before'|'after'|'inside'} zone
+ * @param {Array}                     pages     Flat page list.
+ * @return {null | {parent: number, index: number, siblings: Array}} The
+ *         new parent, the slot, and the parent's other children in order.
+ */
+export function dropDestination( draggedId, overId, zone, pages ) {
+	if ( draggedId === overId ) {
+		return null;
+	}
+	if ( isDescendantOf( overId, draggedId, pages ) ) {
+		return null;
+	}
+	if ( ! pages.some( ( p ) => p.id === draggedId ) ) {
+		return null;
+	}
+
+	if ( zone === 'inside' ) {
+		if ( overId && ! pages.some( ( p ) => p.id === overId ) ) {
+			return null;
+		}
+		const siblings = childrenOf( overId, pages, draggedId );
+		return { parent: overId, index: siblings.length, siblings };
+	}
+
+	const over = pages.find( ( p ) => p.id === overId );
+	if ( ! over ) {
+		return null;
+	}
+	const parent = over.parent || 0;
+	const siblings = childrenOf( parent, pages, draggedId );
+	const overIdx = siblings.findIndex( ( s ) => s.id === overId );
+	return {
+		parent,
+		index: zone === 'before' ? overIdx : overIdx + 1,
+		siblings,
+	};
+}
+
 /**
  * Given a drag source, a hover target, and a drop zone, return the minimal
  * set of record updates needed to persist the move. Returns `null` if the
  * drop would be a no-op or would create a cycle.
  *
  * @param {number}                    draggedId ID of the page being dragged.
- * @param {number}                    overId    ID of the page the cursor is hovering over.
+ * @param {number}                    overId    ID of the page the cursor is hovering over. `0` with `inside` is the top level.
  * @param {'before'|'after'|'inside'} zone
  * @param {Array}                     pages     Flat page list.
  * @return {null | Array<{id: number, parent?: number, menu_order?: number}>}
@@ -116,54 +167,18 @@ export function isDescendantOf( descendantId, ancestorId, pages ) {
  *         are sibling reshuffles whose menu_order actually needs to change.
  */
 export function computeDropTarget( draggedId, overId, zone, pages ) {
-	if ( draggedId === overId ) {
+	const destination = dropDestination( draggedId, overId, zone, pages );
+	if ( ! destination ) {
 		return null;
 	}
-	if ( isDescendantOf( overId, draggedId, pages ) ) {
-		return null;
-	}
-
-	const over = pages.find( ( p ) => p.id === overId );
-	if ( ! over ) {
-		return null;
-	}
-
+	const { parent: newParent, index: insertIndex, siblings } = destination;
 	const dragged = pages.find( ( p ) => p.id === draggedId );
-	if ( ! dragged ) {
-		return null;
-	}
-
-	let newParent;
-	let insertIndex;
-
-	if ( zone === 'inside' ) {
-		newParent = overId;
-		const children = pages
-			.filter( ( p ) => p.parent === newParent && p.id !== draggedId )
-			.sort( ( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 ) );
-		insertIndex = children.length; // append as last child
-	} else {
-		newParent = over.parent || 0;
-		const siblings = pages
-			.filter(
-				( p ) => ( p.parent || 0 ) === newParent && p.id !== draggedId
-			)
-			.sort( ( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 ) );
-		const overIdx = siblings.findIndex( ( s ) => s.id === overId );
-		insertIndex = zone === 'before' ? overIdx : overIdx + 1;
-	}
-
-	const destinationSiblings = pages
-		.filter(
-			( p ) => ( p.parent || 0 ) === newParent && p.id !== draggedId
-		)
-		.sort( ( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 ) );
 
 	const updates = [
 		{ id: draggedId, parent: newParent, menu_order: insertIndex },
 	];
 
-	destinationSiblings.forEach( ( sibling, i ) => {
+	siblings.forEach( ( sibling, i ) => {
 		const nextOrder = i >= insertIndex ? i + 1 : i;
 		if ( ( sibling.menu_order || 0 ) !== nextOrder ) {
 			updates.push( { id: sibling.id, menu_order: nextOrder } );
@@ -180,6 +195,42 @@ export function computeDropTarget( draggedId, overId, zone, pages ) {
 	}
 
 	return updates;
+}
+
+/**
+ * The places a document can be moved into, in tree order: the top level,
+ * then each document that can hold it, by the rules a drop inside follows.
+ * Its current parent is left out, since it's already there.
+ *
+ * @param {number}   documentId      Document being moved.
+ * @param {Array}    pages           Flat page list.
+ * @param {Function} canHoldChildren Whether a document takes drops inside it.
+ * @return {Array<{id: number, record: ?Object, ancestors: Array}>} `id` 0 is
+ *         the top level; `ancestors` run from the top level down.
+ */
+export function moveDestinations( documentId, pages, canHoldChildren ) {
+	const moving = pages.find( ( p ) => p.id === documentId );
+	if ( ! moving ) {
+		return [];
+	}
+	const currentParent = moving.parent || 0;
+	const places = [];
+	if ( currentParent !== 0 ) {
+		places.push( { id: 0, record: null, ancestors: [] } );
+	}
+	const walk = ( nodes, ancestors ) =>
+		nodes.forEach( ( { page, children } ) => {
+			if (
+				page.id !== currentParent &&
+				canHoldChildren( page ) &&
+				dropDestination( documentId, page.id, 'inside', pages )
+			) {
+				places.push( { id: page.id, record: page, ancestors } );
+			}
+			walk( children, [ ...ancestors, page ] );
+		} );
+	walk( buildTree( pages ), [] );
+	return places;
 }
 
 /**

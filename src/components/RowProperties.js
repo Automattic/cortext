@@ -10,10 +10,11 @@
  * autosave.
  */
 
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, CheckboxControl } from '@wordpress/components';
-import { store as coreStore } from '@wordpress/core-data';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { useMergeRefs } from '@wordpress/compose';
+import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
 	Fragment,
@@ -61,12 +62,16 @@ import MultiselectEdit from './MultiselectEdit';
 import FilesEdit from './fields/FilesEdit';
 import PersonEdit from './fields/PersonEdit';
 import PlaceEditor from './fields/PlaceEditor';
+import LoadedUrlLink from './fields/UrlLink';
+import UrlPropertyControl from './fields/UrlPropertyControl';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
-import { saveRowDocumentField } from './rowDocumentMutations';
+import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
+import { useSaveRowDocumentField } from './rowDocumentMutations';
 import { isComposingEvent } from '../utils/keyboard';
+import { linkAddress, showsUrlTitle } from '../utils/urlLabel';
 import { useActiveEditor } from './ActiveEditorContext';
 import { changedProperties } from './revisionPropertyChanges';
 import { useRevisionProperties } from './RevisionPropertiesContext';
@@ -116,6 +121,9 @@ function emptyLabel() {
 function ReadOnlyProperty( {
 	value,
 	coords,
+	rowId,
+	urlMeta,
+	canLoadUrlTitle = false,
 	type,
 	elements,
 	format,
@@ -137,7 +145,18 @@ function ReadOnlyProperty( {
 			</div>
 		);
 	}
-	const display = formatDisplay( value, type, { elements, format, coords } );
+	const display =
+		showsUrlTitle( type, format ) && linkAddress( value ) ? (
+			<LoadedUrlLink
+				rowId={ rowId }
+				fieldId={ field.id }
+				value={ value }
+				meta={ urlMeta }
+				canLoad={ canLoadUrlTitle }
+			/>
+		) : (
+			formatDisplay( value, type, { elements, format, coords } )
+		);
 	return (
 		<div className="cortext-row-detail__readonly">
 			{ display === '' ? emptyLabel() : display }
@@ -241,6 +260,8 @@ function RowPropertyDragOverlay( {
 						elements={ elements }
 						format={ format }
 						field={ field }
+						rowId={ data.editContext?.rowId }
+						urlMeta={ data.urlMeta }
 						isStatic
 					/>
 				</div>
@@ -366,6 +387,8 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 		value === null || value === undefined ? '' : String( value );
 	const [ draft, setDraft ] = useState( textValue );
 	const [ isFocused, setIsFocused ] = useState( false );
+	// The value when the field took focus, which Escape goes back to.
+	const focusValueRef = useRef( textValue );
 	const controlRef = useRef( null );
 	const resizeControl = useCallback( () => {
 		const control = controlRef.current;
@@ -439,10 +462,23 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 				setDraft( next );
 				onChange( next );
 			} }
-			onFocus={ () => setIsFocused( true ) }
+			onFocus={ () => {
+				focusValueRef.current = draft;
+				setIsFocused( true );
+			} }
 			onKeyDown={ ( event ) => {
-				if ( event.key === 'Enter' && ! isComposingEvent( event ) ) {
+				if ( isComposingEvent( event ) ) {
+					return;
+				}
+				if ( event.key === 'Enter' ) {
 					event.preventDefault();
+				} else if (
+					event.key === 'Escape' &&
+					draft !== focusValueRef.current
+				) {
+					setDraft( focusValueRef.current );
+					onChange( focusValueRef.current );
+					speak( __( 'Edit cancelled.', 'cortext' ) );
 				}
 			} }
 		/>
@@ -455,6 +491,8 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 	const inputRef = useRef( null );
 	const committedTextRef = useRef( textValue );
 	const committedValueRef = useRef( value ?? null );
+	// The value when the field took focus, which Escape goes back to.
+	const focusValueRef = useRef( value ?? null );
 	const [ draft, setDraft ] = useState( textValue );
 	const [ isFocused, setIsFocused ] = useState( false );
 	const formattedDisplay = useMemo( () => {
@@ -584,10 +622,29 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 			onMouseDown={ handleInputInteractionStart }
 			onPointerDown={ handleInputInteractionStart }
 			onFocus={ ( event ) => {
+				focusValueRef.current = committedValueRef.current;
 				// The resting value may include formatting (for example
 				// thousands separators). Swap the DOM value immediately so
 				// keyboard input after focus edits the raw number.
 				showRawInputValue( event.currentTarget );
+			} }
+			onKeyDown={ ( event ) => {
+				if ( event.key !== 'Escape' || isComposingEvent( event ) ) {
+					return;
+				}
+				const focusValue = focusValueRef.current;
+				const focusText =
+					focusValue === null ? '' : String( focusValue );
+				if ( draft === focusText ) {
+					return;
+				}
+				setDraft( focusText );
+				if ( ! Object.is( committedValueRef.current, focusValue ) ) {
+					onChange( focusValue );
+					committedValueRef.current = focusValue;
+					committedTextRef.current = focusText;
+				}
+				speak( __( 'Edit cancelled.', 'cortext' ) );
 			} }
 		/>
 	);
@@ -598,6 +655,8 @@ function PropertyControl( {
 	rowId,
 	value,
 	coords,
+	urlMeta,
+	canLoadUrlTitle,
 	elements,
 	relation,
 	onChange,
@@ -753,6 +812,20 @@ function PropertyControl( {
 				label={ label }
 				defaultOpen={ false }
 				triggerClassName="cortext-row-detail__property-trigger cortext-person-edit__toggle"
+			/>
+		);
+	}
+
+	if ( showsUrlTitle( type, field.cortextFormat ) ) {
+		return (
+			<UrlPropertyControl
+				label={ label }
+				rowId={ rowId }
+				fieldId={ field.id }
+				value={ value }
+				meta={ urlMeta }
+				canLoad={ canLoadUrlTitle }
+				onChange={ onChange }
 			/>
 		);
 	}
@@ -989,9 +1062,17 @@ function RowProperty( {
 			}
 		);
 	}
+	// A title belongs to the saved address of the current version.
+	const canLoadUrlTitle =
+		Boolean( rowId ) &&
+		! revisionProperties?.meta &&
+		! data.unsavedFieldIds.includes( field.id );
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
+			rowId={ rowId }
+			urlMeta={ data.urlMeta }
+			canLoadUrlTitle={ canLoadUrlTitle }
 			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 			type={ displayType }
 			elements={ elements }
@@ -1008,6 +1089,8 @@ function RowProperty( {
 				rowId={ rowId }
 				value={ value }
 				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
+				urlMeta={ data.urlMeta }
+				canLoadUrlTitle={ canLoadUrlTitle }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
@@ -1197,7 +1280,7 @@ export default function RowProperties( {
 		updateFieldFormat,
 		refreshRows,
 	} = useContext( RowMutationContext );
-	const { saveEntityRecord } = useDispatch( coreStore );
+	const saveRowDocumentField = useSaveRowDocumentField();
 	const [ localOptionOverrides, setLocalOptionOverrides ] = useState( {} );
 	const [ localFormatOverrides, setLocalFormatOverrides ] = useState( {} );
 	const [ activeLayoutFieldId, setActiveLayoutFieldId ] = useState( null );
@@ -1212,6 +1295,9 @@ export default function RowProperties( {
 	] = useState( null );
 	const propertiesRef = useRef( null );
 	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding();
+	// Escape on a property never sends focus to the canvas.
+	const claimEditingKeysRef = useClaimEditingKeys();
+	const rowsRef = useMergeRefs( [ propertiesRef, claimEditingKeysRef ] );
 	const isMountedRef = useRef( true );
 	const pendingSavesRef = useRef( new Map() );
 	const inFlightSavesRef = useRef( new Set() );
@@ -1377,13 +1463,12 @@ export default function RowProperties( {
 		( nextRowId, fieldId, value ) =>
 			saveRowField
 				? saveRowField( nextRowId, fieldId, value )
-				: saveRowDocumentField(
-						saveEntityRecord,
-						nextRowId,
-						fieldId,
-						value
-				  ),
-		[ saveEntityRecord, saveRowField ]
+				: // The router and the editor record the open document in
+				  // Recents, not each property saved in it.
+				  saveRowDocumentField( nextRowId, fieldId, value, {
+						recordRecent: false,
+				  } ),
+		[ saveRowDocumentField, saveRowField ]
 	);
 
 	const trackFieldSave = useCallback( ( save ) => {
@@ -1418,6 +1503,15 @@ export default function RowProperties( {
 					fieldSaveVersionsRef.current.get( fieldId ) ===
 					entry.version;
 				if ( isLatestSave ) {
+					if ( entry.announceLabel ) {
+						speak(
+							sprintf(
+								/* translators: %s: property name, like "Status". */
+								__( '%s saved.', 'cortext' ),
+								entry.announceLabel
+							)
+						);
+					}
 					applyCommittedFieldValue( fieldId, entry, updated );
 					setFieldErrors( ( current ) =>
 						withoutKey( current, fieldId )
@@ -1486,6 +1580,9 @@ export default function RowProperties( {
 				value,
 				version,
 				hasHydratedValue: usesHydratedValue( field ?? { id: fieldId } ),
+				// Values picked from a menu are announced once saved. Typed
+				// ones save as they're typed, which would be too chatty.
+				announceLabel: debounce ? null : field?.label,
 			} );
 			clearSaveTimer( fieldId );
 
@@ -1773,6 +1870,14 @@ export default function RowProperties( {
 				},
 				relationTargetStatuses
 			),
+			// Link titles come with the row: in `meta` from the rows
+			// endpoint, in the hydrated values from core-data.
+			urlMeta: {
+				...( row?.meta ?? {} ),
+				...( storeHydratedMeta ?? {} ),
+				...fallbackHydratedMeta,
+			},
+			unsavedFieldIds: Object.keys( localMeta ),
 			editContext: { collectionId, rowId },
 		};
 	}, [
@@ -1809,6 +1914,7 @@ export default function RowProperties( {
 							debounce: shouldDebouncePropertySave(
 								options.field ?? { id: fieldId }
 							),
+							field: options.field,
 						} );
 					}
 				);
@@ -2020,7 +2126,7 @@ export default function RowProperties( {
 
 	const rows = (
 		<div
-			ref={ propertiesRef }
+			ref={ rowsRef }
 			className="cortext-row-detail__properties cortext-row-detail__properties--rows"
 			aria-label={ fieldCountLabel }
 			aria-disabled={ saveLockedForRender || undefined }

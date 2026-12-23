@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCreateDocument } from '../documents/actions';
 import useSeedSampleContent from '../hooks/useSeedSampleContent';
 import { computeDocumentUri, SETTINGS_IMPORT_URI } from './useResolveEntity';
+import { canManageCortextSettings } from '../settings';
 
 // Two empty-state faces share one pane. With content present, this is the
 // "nothing selected" placeholder. On a fresh install with no documents at all,
@@ -54,7 +55,8 @@ export default function EmptyState( {
 	};
 
 	const choices = [
-		{
+		// Sample content touches the whole site, so only administrators add it.
+		canManageCortextSettings() && {
 			id: 'demo',
 			icon: table,
 			label: isSeeding
@@ -80,7 +82,7 @@ export default function EmptyState( {
 			isBusy: isCreating,
 			onClick: startBlank,
 		},
-	];
+	].filter( Boolean );
 	const isWorking = isSeeding || isCreating;
 	const shownError = error || createError;
 

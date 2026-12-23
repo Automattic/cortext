@@ -12,6 +12,21 @@ let mockDocumentRecord = null;
 // them don't re-run on every render.
 const mockNavigate = jest.fn();
 const mockPages = { records: [], isResolving: false, hasResolved: true };
+const mockAllPages = { records: [], isResolving: false, hasResolved: true };
+const mockNotAsked = { records: null, isResolving: false, hasResolved: false };
+// Which lists were asked for, by what they hold.
+const mockListsAsked = new Set();
+function mockUseEntityRecords( _kind, _name, query, options ) {
+	if ( options?.enabled === false ) {
+		return mockNotAsked;
+	}
+	if ( query.cortext_ancestors_of ) {
+		mockListsAsked.add( `ancestors of ${ query.cortext_ancestors_of }` );
+		return mockNotAsked;
+	}
+	mockListsAsked.add( query.per_page === 1 ? 'first page' : 'all pages' );
+	return query.per_page === 1 ? mockPages : mockAllPages;
+}
 const mockCoreDispatch = { invalidateResolution: jest.fn() };
 const mockRecents = { touchRecent: jest.fn() };
 const mockHome = { home: null, isResolving: false };
@@ -26,7 +41,7 @@ jest.mock( '@tanstack/react-router', () => ( {
 
 jest.mock( '@wordpress/core-data', () => ( {
 	store: 'core',
-	useEntityRecords: () => mockPages,
+	useEntityRecords: ( ...args ) => mockUseEntityRecords( ...args ),
 	useEntityRecord: ( _kind, _name, id ) =>
 		id ? mockTemplateRecord : { record: null, hasResolved: false },
 } ) );
@@ -133,6 +148,7 @@ jest.mock( '../../../src/router/EmptyState', () => ( props ) => {
 	mockEmptyStateProps( props );
 	return null;
 } );
+jest.mock( '../../../src/components/DocumentVisibilityHost', () => () => null );
 
 const resolved = ( id ) => ( {
 	entity: { id },
@@ -149,6 +165,11 @@ describe( 'EntityRoute', () => {
 	beforeEach( () => {
 		mockSplat = '';
 		mockPages.hasResolved = true;
+		mockPages.records = [];
+		mockAllPages.records = [];
+		mockListsAsked.clear();
+		mockHome.home = null;
+		mockNavigate.mockClear();
 		mockSearch = {};
 		mockTemplateRecord = { record: null, hasResolved: false };
 		mockDocumentRecord = null;
@@ -198,6 +219,53 @@ describe( 'EntityRoute', () => {
 			isWorkspaceEmpty: true,
 			isFindingHome: false,
 		} );
+	} );
+
+	it( 'goes to the first document without loading the rest', async () => {
+		mockPages.records = [ { id: 7, slug: 'welcome', parent: 0 } ];
+		render( <EntityRoute /> );
+
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'welcome-7' },
+			replace: true,
+		} );
+		expect( mockListsAsked ).toEqual( new Set( [ 'first page' ] ) );
+	} );
+
+	it( "looks through every document when the first one can't be read", async () => {
+		mockAllPages.records = [ { id: 9, slug: 'mine', parent: 4 } ];
+		render( <EntityRoute /> );
+
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'mine-9' },
+			replace: true,
+		} );
+	} );
+
+	it( 'keeps the empty pane blank while it moves to that document', () => {
+		mockAllPages.records = [ { id: 9, slug: 'mine', parent: 4 } ];
+		const { rerender } = render( <EntityRoute /> );
+
+		// The address changes first; the pane waits for its transition.
+		mockSplat = 'mine-9';
+		rerender( <EntityRoute /> );
+
+		expect( heldTransitions ).toHaveLength( 1 );
+		expect( mockEmptyStateProps ).toHaveBeenLastCalledWith( {
+			isWorkspaceEmpty: false,
+			isFindingHome: true,
+		} );
+	} );
+
+	it( 'asks only for the ancestors of the document it opens', () => {
+		mockSplat = 'notes-12';
+		render( <EntityRoute /> );
+
+		expect( mockListsAsked ).toEqual(
+			new Set( [ 'first page', 'ancestors of 12' ] )
+		);
 	} );
 
 	it( 'opens a template in the canvas at its own address, out of Recents', async () => {

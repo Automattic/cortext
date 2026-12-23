@@ -38,6 +38,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Rest\RestoreRevisionController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
@@ -57,7 +58,7 @@ final class SeedDummyCollections {
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
 	private const SEEDED_HISTORY_META       = '_cortext_seeded_history';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-23-linked-pages';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -3792,7 +3793,7 @@ final class SeedDummyCollections {
 						'Tags'     => array( 'content', 'api' ),
 						'Done?'    => false,
 						'Reviewer' => $this->default_seed_user_id(),
-						'URL'      => 'https://example.com/tasks/connect-catalog-records',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/109',
 						'Notes'    => 'Keep books, albums, projects, and people linked in a way someone can follow.',
 					),
 					array(
@@ -3805,7 +3806,7 @@ final class SeedDummyCollections {
 						'Tags'     => array( 'ui' ),
 						'Done?'    => true,
 						'Reviewer' => $this->default_seed_user_id(),
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/135',
 						'Notes'    => 'Collection icons should sit comfortably next to page icons.',
 					),
 					array(
@@ -3870,7 +3871,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'testing', 'ui' ),
 						'Done?'    => false,
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/133',
 						'Notes'    => 'Use books, albums, and tasks to test search behavior.',
 					),
 					array(
@@ -4024,7 +4025,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'ui', 'design' ),
 						'Done?'    => false,
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/106',
 						'Notes'    => 'Side, modal, and full-page modes need predictable transitions.',
 					),
 					array(
@@ -4048,7 +4049,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'testing' ),
 						'Done?'    => false,
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/174',
 						'Notes'    => 'Large workspaces make rollup timing easier to spot.',
 					),
 					array(
@@ -4556,6 +4557,14 @@ final class SeedDummyCollections {
 						'content'  => $this->page_content(
 							array(
 								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each team member gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
+								$this->mention_paragraph(
+									'New here? Read %s, then see where %s is. %s can answer the rest.',
+									array(
+										array( 'notes', 'Public beta kickoff' ),
+										array( 'projects', 'Prepare public beta workspace' ),
+										array( 'people', 'Miguel Fonseca' ),
+									)
+								),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 								$this->paragraph( 'Collection icon pass shipped, so it went to the archive: it left the table, and any task that still links to it shows it greyed out.' ),
@@ -4688,6 +4697,13 @@ final class SeedDummyCollections {
 						'content' => $this->page_content(
 							array(
 								$this->paragraph( 'Books, the authors who wrote them, and the publishers who printed them. Each book links to one author and one publisher, and both sides count what they have.' ),
+								$this->mention_paragraph(
+									'A good place to start is %s, by %s.',
+									array(
+										array( 'books', 'The Left Hand of Darkness' ),
+										array( 'authors', 'Ursula K. Le Guin' ),
+									)
+								),
 								$this->heading( 'Catalog', 2 ),
 								$this->data_view_block( $collection_ids['books'] ?? 0 ),
 								$this->heading( 'Authors and imprints', 2 ),
@@ -4706,6 +4722,13 @@ final class SeedDummyCollections {
 						'content' => $this->page_content(
 							array(
 								$this->paragraph( 'Music Catalog has more links than Bookshelf. Albums belong to artists and labels, tracks belong to albums, and album rows summarize the songs attached to them.' ),
+								$this->mention_paragraph(
+									'Open %s to see it at work, then follow it to %s.',
+									array(
+										array( 'albums', 'Kind of Blue' ),
+										array( 'musicians', 'Miles Davis' ),
+									)
+								),
 								$this->heading( 'Albums and tracks', 2 ),
 								$this->data_view_block(
 									$collection_ids['albums'] ?? 0,
@@ -6286,6 +6309,7 @@ final class SeedDummyCollections {
 					'post_type'   => Field::POST_TYPE,
 					'post_title'  => $title,
 					'post_status' => 'private',
+					'post_parent' => $collection_id,
 				),
 				true
 			);
@@ -7047,6 +7071,26 @@ final class SeedDummyCollections {
 		$this->set_relations_from_title_map( 'tasks', $task_project_relation['source_id'], $this->task_project_relations() );
 		$this->set_relations_from_title_map( 'tasks', $task_assignee_relation['source_id'], $this->task_assignee_relations() );
 		$this->set_relations_from_title_map( 'projects', $project_owner_relation['source_id'], $this->project_owner_relations() );
+		$this->seed_task_sub_items( $tasks_id );
+	}
+
+	/**
+	 * Turns on sub-items in Tasks and puts a few tasks under a bigger one.
+	 *
+	 * @param int $tasks_id Tasks collection ID.
+	 */
+	private function seed_task_sub_items( int $tasks_id ): void {
+		$relation = $this->ensure_relation_pair( $tasks_id, 'Parent', $tasks_id, 'Sub-items', false, true );
+		SubItems::turn_on( $tasks_id, $relation['source_id'] );
+		$this->set_relations_from_title_map(
+			'tasks',
+			$relation['source_id'],
+			array(
+				'Review author rollups'           => 'Connect catalog records',
+				'Review album rollups'            => 'Connect catalog records',
+				'Refresh guide pages after edits' => 'Add guide pages to the tour',
+			)
+		);
 	}
 
 	/**
@@ -7836,6 +7880,7 @@ final class SeedDummyCollections {
 				'post_type'   => Field::POST_TYPE,
 				'post_title'  => $title,
 				'post_status' => 'private',
+				'post_parent' => $collection_id,
 			),
 			true
 		);

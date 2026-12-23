@@ -2,7 +2,9 @@
 // registry so core/wp-admin commands do not show up in Cortext.
 
 import { store as commandsStore, useCommand } from '@wordpress/commands';
+import { store as coreStore } from '@wordpress/core-data';
 import { store as keyboardShortcutsStore } from '@wordpress/keyboard-shortcuts';
+import { displayShortcut, isKeyboardEvent } from '@wordpress/keycodes';
 import { store as preferencesStore } from '@wordpress/preferences';
 import {
 	createRegistry,
@@ -13,37 +15,68 @@ import {
 } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon, tag, tip } from '@wordpress/icons';
+import {
+	home as homeIcon,
+	plus as newIcon,
+	share,
+	tag,
+	tip,
+} from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from '@wordpress/element';
 
+import { preloadAbilities } from '../abilities/runAbility';
+import { DOCUMENT_POST_TYPE } from '../collections';
 import CommandPalettePreview from './CommandPalettePreview';
-import CortextCommandMenu, {
-	CommandDescriptionContext,
-} from './CortextCommandMenu';
+import AppPaletteCommands from './AppPaletteCommands';
+import CollectionPaletteCommands from './CollectionPaletteCommands';
+import DocumentPaletteCommands from './DocumentPaletteCommands';
+import PlacePaletteCommands from './PlacePaletteCommands';
+import CortextCommandMenu from './CortextCommandMenu';
+import {
+	ACTIVE_STATUSES,
+	useCopyToClipboard,
+	useDocumentAccess,
+	useOpenDocumentId,
+	useRunFromPalette,
+} from './paletteCommandUtils';
+import { rankCommands, splitDocuments } from './paletteRanking';
+import { appHref } from './relations/relationUtils';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
+import useMediaQuery from '../hooks/useMediaQuery';
 import { useRecents } from '../hooks/useRecents';
+import useRelatedDocuments from '../hooks/useRelatedDocuments';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { useTour } from '../tour/TourContext';
-import { collectionHint, listIconForRecord } from '../documents';
-import { TRAITS_URI } from '../router/useResolveEntity';
+import {
+	documentTitle,
+	listIconForRecord,
+	useCreateDocument,
+} from '../documents';
+import { definesTrait, isInTree } from '../documents/capabilities';
+import {
+	computeDocumentUri,
+	GRAPH_URI,
+	TRAITS_URI,
+} from '../router/useResolveEntity';
+import { isWordPressAffordancesEnabled } from '../settings';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
-// cmdk derives item values from the command names in CortextCommandMenu.
-const DOCUMENT_COMMAND_VALUE_PREFIX = 'document-cortext/document/';
-const RECENT_COMMAND_VALUE_PREFIX = 'recent-cortext/recent/';
 const EMPTY_DOCUMENTS = [];
+const NO_RESULT = { search: null, documents: EMPTY_DOCUMENTS };
+const MOVE_KEYS = /^(ArrowUp|ArrowDown|Home|End)$/;
 
 export function openCommandPalette() {
 	window.dispatchEvent( new Event( OPEN_COMMAND_PALETTE_EVENT ) );
@@ -75,20 +108,6 @@ function focusCanvasAfterPaletteCloses( canvasRef ) {
 	}, 0 );
 }
 
-function documentTitle( doc ) {
-	const title = doc?.title?.trim?.() || __( '(untitled)', 'cortext' );
-	const collectionTitle = doc?.collection?.title?.trim?.();
-	if ( ! collectionTitle ) {
-		return title;
-	}
-	return sprintf(
-		/* translators: 1: document title, 2: collection title */
-		__( '%1$s in %2$s', 'cortext' ),
-		title,
-		collectionTitle
-	);
-}
-
 function HomeCommandRegistration( {
 	canvasRef,
 	homePath,
@@ -116,6 +135,7 @@ function HomeCommandRegistration( {
 		name: 'cortext/home',
 		label: __( 'Go to home', 'cortext' ),
 		context: DEFAULT_COMMAND_CONTEXT,
+		category: 'view',
 		icon: homeIcon,
 		disabled: ! homePath || isResolvingHomePath,
 		callback: goHome,
@@ -137,9 +157,37 @@ function TraitsCommandRegistration() {
 		name: 'cortext/traits',
 		label: __( 'Browse traits', 'cortext' ),
 		keywords: [ __( 'collections', 'cortext' ) ],
+		category: 'view',
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tag,
 		callback: goToTraits,
+	} );
+	return null;
+}
+
+function GraphCommandRegistration() {
+	const navigate = useNavigate();
+	const goToGraph = useCallback(
+		( { close } ) => {
+			navigate( { to: '/$', params: { _splat: GRAPH_URI } } );
+			close();
+		},
+		[ navigate ]
+	);
+
+	useCommand( {
+		name: 'cortext/graph',
+		label: __( 'Go to the graph', 'cortext' ),
+		keywords: [
+			__( 'connections', 'cortext' ),
+			__( 'map', 'cortext' ),
+			__( 'links', 'cortext' ),
+			__( 'backlinks', 'cortext' ),
+		],
+		category: 'view',
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: share,
+		callback: goToGraph,
 	} );
 	return null;
 }
@@ -158,6 +206,7 @@ function TourCommandRegistration() {
 		name: 'cortext/take-tour',
 		label: __( 'Take the tour', 'cortext' ),
 		keywords: [ __( 'help', 'cortext' ), __( 'onboarding', 'cortext' ) ],
+		category: 'action',
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tip,
 		callback: takeTour,
@@ -165,171 +214,90 @@ function TourCommandRegistration() {
 	return null;
 }
 
-function RecentCommandRegistration( { canvasRef, recent } ) {
-	const navigate = useNavigate();
-	const goToRecent = useCallback(
-		( { close } ) => {
-			if ( recent?.path ) {
-				navigate( {
-					to: '/$',
-					params: { _splat: recent.path },
-				} );
-			}
-			close();
-			focusCanvasAfterPaletteCloses( canvasRef );
-		},
-		[ canvasRef, navigate, recent?.path ]
-	);
-
-	useCommand( {
-		name: `cortext/recent/${ recent.id }`,
-		label: documentTitle( recent ),
-		searchLabel: sprintf(
-			/* translators: %s: title of a recent document */
-			__( 'Open recent: %s', 'cortext' ),
-			documentTitle( recent )
-		),
-		context: DEFAULT_COMMAND_CONTEXT,
-		icon: listIconForRecord( recent ),
-		keywords: [ __( 'recent', 'cortext' ) ],
-		disabled: ! recent.path,
-		callback: goToRecent,
-	} );
-	return null;
-}
-
-function documentDescription( doc ) {
-	// Rows ship their most specific readable collection on `doc.collection`
-	// so identical row titles in the search results stay disambiguated.
-	// Pages, collections and rows with no readable collection have none on
-	// the wire and fall back to the search excerpt.
-	return collectionHint( doc ) || doc?.excerpt?.trim?.() || '';
-}
-
-function DocumentCommandRegistration( { canvasRef, document } ) {
-	const navigate = useNavigate();
-	const goToDocument = useCallback(
-		( { close } ) => {
-			if ( document?.path ) {
-				navigate( {
-					to: '/$',
-					params: { _splat: document.path },
-				} );
-			}
-			close();
-			focusCanvasAfterPaletteCloses( canvasRef );
-		},
-		[ canvasRef, navigate, document?.path ]
-	);
-
-	useCommand( {
-		name: `cortext/document/${ document.id }`,
-		label: document.title?.trim?.() || __( '(untitled)', 'cortext' ),
-		context: DEFAULT_COMMAND_CONTEXT,
-		icon: listIconForRecord( document ),
-		disabled: ! document.path,
-		callback: goToDocument,
-	} );
-	return null;
-}
-
-function documentCommandValue( doc ) {
-	return `${ DOCUMENT_COMMAND_VALUE_PREFIX }${ doc.id }`;
-}
-
-function documentCommandValues( documents ) {
-	return documents.map( documentCommandValue );
-}
-
-function recentCommandValue( recent ) {
-	return `${ RECENT_COMMAND_VALUE_PREFIX }${ recent.id }`;
-}
-
-function DocumentResultsRegistration( {
-	canvasRef,
-	search,
-	onPendingChange,
-	onDescriptionsChange,
-	onDocumentsResolved,
-} ) {
-	const { documents, hasResolved, error } = useDocuments( {
+// Asks the server for the documents that match, and hands them over with the
+// search they answer. The previous ones stay listed while the next search
+// loads, so the list doesn't empty between keystrokes.
+function DocumentSearch( { search, onResult } ) {
+	const { documents, resolvedSearch, hasResolved, error } = useDocuments( {
 		search,
 		perPage: 10,
 		// The preview asks for their rows before their content arrives.
 		includeTables: true,
 	} );
-	const hasFreshDocuments = hasResolved && ! error;
-	// `useDocuments` keeps the previous documents while a refresh is in
-	// flight (intentional, to avoid flicker during refinement) and also on
-	// a failed fetch (which we explicitly hide below). Track whether we
-	// have ever resolved successfully so we don't render anything before
-	// the first response arrives.
-	const [ hasEverResolved, setHasEverResolved ] = useState( false );
 
-	useEffect( () => {
-		onPendingChange( ! hasResolved );
-		return () => onPendingChange( false );
-	}, [ hasResolved, onPendingChange ] );
-
-	// `useLayoutEffect` so the parent's controlled `selectedValue` gets
-	// pointed at the new first document in the same commit as the freshly
-	// mounted DocumentCommandRegistration children. With a plain
-	// `useEffect`, the user would see a frame where the new documents
-	// rendered without a visible highlight (cmdk's old pick is filtered
-	// out by the new query) before React flushed the selection update.
+	// `useLayoutEffect` so the highlight reaches the new first result in the
+	// frame that lists it.
 	useLayoutEffect( () => {
-		if ( ! hasFreshDocuments ) {
-			return;
+		if ( hasResolved && resolvedSearch === search ) {
+			onResult( {
+				search,
+				// A failed search lists nothing, rather than documents that
+				// may not match.
+				documents: error ? EMPTY_DOCUMENTS : documents,
+			} );
 		}
-		setHasEverResolved( true );
-		onDocumentsResolved( documents );
-	}, [ hasFreshDocuments, documents, onDocumentsResolved ] );
+	}, [ documents, error, hasResolved, onResult, resolvedSearch, search ] );
 
-	// Clear resolved documents when the request fails or this list unmounts so
-	// the preview cannot point to a stale result.
-	useEffect( () => {
-		if ( error ) {
-			onDocumentsResolved( EMPTY_DOCUMENTS );
-		}
-	}, [ error, onDocumentsResolved ] );
+	useEffect( () => () => onResult( NO_RESULT ), [ onResult ] );
 
-	useEffect( () => {
-		return () => onDocumentsResolved( EMPTY_DOCUMENTS );
-	}, [ onDocumentsResolved ] );
+	return null;
+}
 
-	useEffect( () => {
-		if ( ! hasFreshDocuments ) {
-			return undefined;
-		}
-		const map = new Map();
-		for ( const doc of documents ) {
-			const description = documentDescription( doc );
-			if ( description ) {
-				map.set( `cortext/document/${ doc.id }`, description );
-			}
-		}
-		onDescriptionsChange( map );
-		return undefined;
-	}, [ documents, hasFreshDocuments, onDescriptionsChange ] );
+// How many documents and actions the list opens with. A short window shows
+// fewer documents, so the actions still fit without scrolling.
+const SHORT_WINDOW_QUERY = '(max-height: 839px)';
+const OPENING_RECENTS = { tall: 4, short: 3 };
+const OPENING_RELATED = { tall: 3, short: 2 };
+const OPENING_ACTIONS = 3;
 
-	useEffect( () => {
-		return () => onDescriptionsChange( new Map() );
-	}, [ onDescriptionsChange ] );
+// The actions worth having in view for what's open, best first. The ones
+// that don't apply, or the user can't run, leave their place to the next.
+const FALLBACK_ACTIONS = [
+	'cortext/action/new-document',
+	'cortext/action/new-collection',
+];
+const START_ACTIONS = [
+	...FALLBACK_ACTIONS,
+	'cortext/place/import',
+	'cortext/take-tour',
+];
 
-	// Hide everything until the first successful response, and drop the
-	// stale list whenever a fetch fails so the user does not navigate to a
-	// document that no longer matches their query.
-	if ( ! hasEverResolved || error ) {
-		return null;
+function openingActionNames( record ) {
+	if ( ! record?.id ) {
+		return FALLBACK_ACTIONS;
 	}
+	if ( definesTrait( record ) ) {
+		return [
+			'cortext/action/new-row',
+			'cortext/action/visibility',
+			'cortext/action/add-property',
+			...FALLBACK_ACTIONS,
+		];
+	}
+	return [
+		isInTree( record )
+			? 'cortext/action/new-document-inside'
+			: 'cortext/action/new-row',
+		'cortext/action/visibility',
+		'cortext/action/show-in-graph',
+		...FALLBACK_ACTIONS,
+	];
+}
 
-	return documents.map( ( doc ) => (
-		<DocumentCommandRegistration
-			key={ doc.id }
-			canvasRef={ canvasRef }
-			document={ doc }
-		/>
-	) );
+function relatedHeading( record ) {
+	const title = documentTitle( record );
+	return definesTrait( record )
+		? /* translators: %s: collection title */
+		  sprintf( __( 'Last edited in %s', 'cortext' ), title )
+		: /* translators: %s: document title */
+		  sprintf( __( 'Linked to %s', 'cortext' ), title );
+}
+
+function visibilityHint( record ) {
+	return {
+		publish: __( 'Public', 'cortext' ),
+		private: __( 'Private', 'cortext' ),
+	}[ record?.status ];
 }
 
 function CommandPaletteContents( {
@@ -337,158 +305,463 @@ function CommandPaletteContents( {
 	canvasRef,
 	homePath,
 	isResolvingHomePath,
+	isSidebarCollapsed,
+	setSidebarCollapsed,
 } ) {
 	const { recents } = useRecents();
+	const navigate = useNavigate();
 	const [ search, setSearch ] = useState( '' );
 	const debouncedSearch = useDebouncedValue( search, 150 );
-	const [ isFetchingDocuments, setIsFetchingDocuments ] = useState( false );
-	const [ documentDescriptions, setDocumentDescriptions ] = useState(
-		() => new Map()
-	);
-	const [ resolvedDocuments, setResolvedDocuments ] =
-		useState( EMPTY_DOCUMENTS );
-	// Controlled cmdk selection. When the first batch of documents arrives,
-	// anchor the selection on the first result so it doesn't sit on whatever
-	// recent/static command was selected before. After that cmdk owns the
-	// value: arrow-key moves, item unmounts (search refinement that drops
-	// the prior selection) and clicks all flow back here. Clearing the
-	// input resets the anchor so the next session starts fresh.
+	const [ result, setResult ] = useState( NO_RESULT );
 	const [ selectedValue, setSelectedValue ] = useState();
-	const isPaletteOpen = useSelect(
-		( select ) => select( commandsStore ).isOpen(),
+	// An action that needs input, like a title, swaps the list for its own
+	// prompt until it runs or the user goes back.
+	const [ prompt, setPrompt ] = useState( null );
+	// Whether the highlight is where the user put it. Until then it stays on
+	// the first entry, also when results arrive above it.
+	const hasMovedRef = useRef( false );
+	// Enter pressed on a command found by its initials before the documents
+	// arrived. It waits for them: one with that name goes first.
+	const heldEnterRef = useRef( false );
+
+	const { close } = useDispatch( commandsStore );
+	const { isPaletteOpen, contextualCommands, staticCommands } = useSelect(
+		( select ) => {
+			const store = select( commandsStore );
+			return {
+				isPaletteOpen: store.isOpen(),
+				contextualCommands: store.getCommands( true ),
+				staticCommands: store.getCommands( false ),
+			};
+		},
 		[]
 	);
+	const openId = useOpenDocumentId();
+	const { record } = useDocumentAccess( openId );
+	const canCreate = useSelect(
+		( select ) =>
+			select( coreStore ).canUser( 'create', {
+				kind: 'postType',
+				name: DOCUMENT_POST_TYPE,
+			} ),
+		[]
+	);
+	const createDocument = useCreateDocument();
+	const windowSize = useMediaQuery( SHORT_WINDOW_QUERY ) ? 'short' : 'tall';
+	const related = useRelatedDocuments(
+		ACTIVE_STATUSES.includes( record?.status ) ? openId : null,
+		isPaletteOpen
+	);
 
-	const isDebouncing = search !== debouncedSearch;
-	const shouldFetchDocuments = isPaletteOpen && Boolean( debouncedSearch );
 	const isDocumentSearchPending =
-		Boolean( search ) && ( isDebouncing || isFetchingDocuments );
+		Boolean( search ) && result.search !== search;
 
 	useEffect( () => {
 		if ( isPaletteOpen ) {
 			notifyProductEvent( COMMAND_PALETTE_OPENED_EVENT );
+			// Palette actions run through abilities; load their client
+			// while the user picks one.
+			preloadAbilities();
 		}
 	}, [ isPaletteOpen ] );
 
-	// cmdk does not call `onValueChange` for its initial uncontrolled selection.
-	// Select the first recent explicitly on every open so its preview is
-	// available. Recents can be replaced while the palette is open, so keep a
-	// highlight that is still listed: a current recent, or a command.
-	useEffect( () => {
-		if ( ! isPaletteOpen || search ) {
-			return;
-		}
-		const recentValues = recents.map( recentCommandValue );
-		setSelectedValue( ( current ) => {
-			const isListedCommand =
-				Boolean( current ) &&
-				! current.startsWith( DOCUMENT_COMMAND_VALUE_PREFIX ) &&
-				! current.startsWith( RECENT_COMMAND_VALUE_PREFIX );
-			if ( isListedCommand || recentValues.includes( current ) ) {
-				return current;
-			}
-			return recentValues[ 0 ];
-		} );
-	}, [ isPaletteOpen, search, recents ] );
+	const focusCanvas = useCallback(
+		() => focusCanvasAfterPaletteCloses( canvasRef ),
+		[ canvasRef ]
+	);
+	const run = useRunFromPalette( focusCanvas );
+	const copyToClipboard = useCopyToClipboard();
 
-	// Reset the input and the controlled selection whenever the palette
-	// closes, regardless of how it closed. Picking a result calls
-	// `close()` directly without going through `closeAndReset`, so without
-	// this the next open would land with a stale search string and a
-	// selection pinned to an item that may no longer be relevant.
-	useEffect( () => {
-		if ( ! isPaletteOpen ) {
-			setSearch( '' );
-			setSelectedValue( undefined );
-		}
-	}, [ isPaletteOpen ] );
-
-	const handleDocumentsResolved = useCallback( ( documents ) => {
-		setResolvedDocuments( documents );
-		if ( documents.length === 0 ) {
-			return;
-		}
-		const values = documentCommandValues( documents );
-		setSelectedValue( ( current ) => {
-			// If the user's current selection survived into the new
-			// result set, keep it. Otherwise jump to the first new doc so
-			// the highlight does not blink off while cmdk's internal
-			// recovery is still scheduled.
-			if ( current && values.includes( current ) ) {
-				return current;
-			}
-			return values[ 0 ];
-		} );
+	// Changing the search, or what the palette asks for, starts over from the
+	// first entry.
+	const changeSearch = useCallback( ( nextSearch ) => {
+		hasMovedRef.current = false;
+		heldEnterRef.current = false;
+		setSearch( nextSearch );
 	}, [] );
 
-	// Show previews for search results and recents. Other commands leave the
-	// pane empty.
-	const previewDoc = useMemo( () => {
-		if ( ! selectedValue ) {
-			return null;
+	// Reset the palette whenever it closes, regardless of how it closed.
+	useEffect( () => {
+		if ( ! isPaletteOpen ) {
+			changeSearch( '' );
+			setSelectedValue( undefined );
+			setPrompt( null );
 		}
-		if ( search ) {
-			return (
-				resolvedDocuments.find(
-					( doc ) => documentCommandValue( doc ) === selectedValue
-				) ?? null
-			);
+	}, [ changeSearch, isPaletteOpen ] );
+
+	const openPrompt = useCallback(
+		( nextPrompt ) => {
+			setPrompt( nextPrompt );
+			changeSearch( nextPrompt.initialSearch ?? '' );
+			setSelectedValue( undefined );
+		},
+		[ changeSearch ]
+	);
+
+	const leavePrompt = useCallback( () => {
+		setPrompt( null );
+		changeSearch( '' );
+		setSelectedValue( undefined );
+	}, [ changeSearch ] );
+
+	// Kept apart from the list: registering a command changes the list, and
+	// drawing the list again must not register the commands again.
+	const registrations = useMemo(
+		() => (
+			<>
+				<CommandPaletteOpenBridge />
+				<DocumentPaletteCommands
+					focusCanvas={ focusCanvas }
+					openPrompt={ openPrompt }
+				/>
+				<CollectionPaletteCommands
+					focusCanvas={ focusCanvas }
+					openPrompt={ openPrompt }
+				/>
+				<PlacePaletteCommands
+					setSidebarCollapsed={ setSidebarCollapsed }
+				/>
+				<AppPaletteCommands
+					isSidebarCollapsed={ isSidebarCollapsed }
+					setSidebarCollapsed={ setSidebarCollapsed }
+				/>
+				<HomeCommandRegistration
+					canvasRef={ canvasRef }
+					homePath={ homePath }
+					isResolvingHomePath={ isResolvingHomePath }
+				/>
+				<TraitsCommandRegistration />
+				<GraphCommandRegistration />
+				<TourCommandRegistration />
+			</>
+		),
+		[
+			canvasRef,
+			focusCanvas,
+			homePath,
+			isResolvingHomePath,
+			isSidebarCollapsed,
+			openPrompt,
+			setSidebarCollapsed,
+		]
+	);
+
+	const isStarting = recents.length === 0 && ! openId;
+	const sections = useMemo( () => {
+		if ( ! isPaletteOpen || prompt ) {
+			return [];
 		}
-		return (
-			recents.find(
-				( recent ) => recentCommandValue( recent ) === selectedValue
-			) ?? null
+		const commands = [ ...staticCommands, ...contextualCommands ];
+		const documentEntry = ( prefix, document, extra ) => ( {
+			value: `${ prefix }-${ document.id }`,
+			label: documentTitle( document ),
+			location: document.collection?.title || document.parent_title,
+			icon: listIconForRecord( document ),
+			document,
+			run: () => {
+				navigate( { to: '/$', params: { _splat: document.path } } );
+				close();
+				focusCanvas();
+			},
+			...extra,
+		} );
+		const commandEntry = ( command ) => ( {
+			value: command.name,
+			label: command.label,
+			icon: command.icon,
+			// Says what a typed action would change.
+			location:
+				search && command.category === 'edit' && record
+					? documentTitle( record )
+					: null,
+			hint:
+				command.name === 'cortext/action/visibility'
+					? visibilityHint( record )
+					: null,
+			run: () => command.callback( { close } ),
+		} );
+		const section = ( id, heading, entries ) => ( {
+			id,
+			heading,
+			entries,
+		} );
+
+		if ( ! search ) {
+			const names = isStarting
+				? START_ACTIONS
+				: openingActionNames( record );
+			const actions = names
+				.map( ( name ) =>
+					commands.find( ( command ) => command.name === name )
+				)
+				.filter( Boolean )
+				.slice( 0, isStarting ? names.length : OPENING_ACTIONS );
+			const shownRecents = recents
+				.filter( ( recent ) => recent.id !== openId && recent.path )
+				.slice( 0, OPENING_RECENTS[ windowSize ] );
+			const shownRelated = related
+				.filter(
+					( { id } ) =>
+						! shownRecents.some( ( recent ) => recent.id === id )
+				)
+				.slice( 0, OPENING_RELATED[ windowSize ] );
+			return [
+				section(
+					'recent',
+					__( 'Recent', 'cortext' ),
+					shownRecents.map( ( recent ) =>
+						documentEntry( 'recent', recent )
+					)
+				),
+				section(
+					'related',
+					relatedHeading( record ),
+					shownRelated.map( ( document ) =>
+						documentEntry( 'related', document, {
+							// Says what joins it. The heading already names
+							// the collection of its last edited rows.
+							location: document.link,
+						} )
+					)
+				),
+				section(
+					'actions',
+					__( 'Actions', 'cortext' ),
+					actions.map( commandEntry )
+				),
+			].filter( ( { entries } ) => entries.length > 0 );
+		}
+
+		const ranked = rankCommands( commands, search );
+		const { before, after, hasExact } = splitDocuments(
+			result.documents,
+			search,
+			ranked[ 0 ]?.match
 		);
-	}, [ search, selectedValue, resolvedDocuments, recents ] );
+		const searchEntry = ( document ) =>
+			documentEntry( 'document', document, {
+				// Documents in a collection are told apart by it.
+				description: document.collection?.title
+					? ''
+					: document.excerpt?.trim(),
+			} );
+		const newTitle = search.trim();
+		const canCreateTyped =
+			canCreate && newTitle && ! hasExact && ! isDocumentSearchPending;
+		return [
+			section(
+				'documents',
+				__( 'Documents', 'cortext' ),
+				before.map( searchEntry )
+			),
+			section(
+				'actions',
+				__( 'Actions', 'cortext' ),
+				ranked.map( ( { command } ) => commandEntry( command ) )
+			),
+			section(
+				'more-documents',
+				before.length > 0
+					? __( 'More documents', 'cortext' )
+					: __( 'Documents', 'cortext' ),
+				after.map( searchEntry )
+			),
+			section(
+				'create',
+				null,
+				canCreateTyped
+					? [
+							{
+								value: 'create-document',
+								label: sprintf(
+									/* translators: %s: title of the new document */
+									__( 'New document “%s”', 'cortext' ),
+									newTitle
+								),
+								icon: newIcon,
+								run: () =>
+									run( close, async () => {
+										const created = await createDocument( {
+											title: newTitle,
+										} );
+										navigate( {
+											to: '/$',
+											params: {
+												_splat: computeDocumentUri(
+													created
+												),
+											},
+										} );
+									} ),
+							},
+					  ]
+					: []
+			),
+		].filter( ( { entries } ) => entries.length > 0 );
+	}, [
+		canCreate,
+		close,
+		contextualCommands,
+		createDocument,
+		focusCanvas,
+		isDocumentSearchPending,
+		isPaletteOpen,
+		isStarting,
+		navigate,
+		openId,
+		prompt,
+		recents,
+		record,
+		related,
+		result.documents,
+		run,
+		search,
+		staticCommands,
+		windowSize,
+	] );
+	const entries = useMemo(
+		() => sections.flatMap( ( section ) => section.entries ),
+		[ sections ]
+	);
+	const previewDocuments = useMemo(
+		() => entries.map( ( { document } ) => document ).filter( Boolean ),
+		[ entries ]
+	);
+	const selected = entries.find( ( { value } ) => value === selectedValue );
+	const hasSelected = Boolean( selected );
+	const firstValue = entries[ 0 ]?.value;
+
+	useLayoutEffect( () => {
+		if ( ! prompt && ! ( hasMovedRef.current && hasSelected ) ) {
+			setSelectedValue( firstValue );
+		}
+	}, [ firstValue, hasSelected, prompt, search ] );
+
+	useEffect( () => {
+		if ( heldEnterRef.current && ! isDocumentSearchPending ) {
+			heldEnterRef.current = false;
+			entries[ 0 ]?.run();
+		}
+	}, [ entries, isDocumentSearchPending ] );
+
+	const selectedPath = selected?.document?.path;
+	const hasTabs = isWordPressAffordancesEnabled();
+
+	const handleKeyDown = ( event ) => {
+		if ( prompt || event.nativeEvent?.isComposing ) {
+			return;
+		}
+		if ( MOVE_KEYS.test( event.key ) ) {
+			hasMovedRef.current = true;
+			heldEnterRef.current = false;
+			return;
+		}
+		if ( selectedPath && isKeyboardEvent.primary( event, 'l' ) ) {
+			event.preventDefault();
+			run( close, () =>
+				copyToClipboard(
+					new URL( appHref( selectedPath ), window.location.href )
+						.href,
+					__( 'Link copied.', 'cortext' )
+				)
+			);
+			return;
+		}
+		if (
+			selectedPath &&
+			hasTabs &&
+			isKeyboardEvent.primary( event, 'Enter' )
+		) {
+			event.preventDefault();
+			window.open( appHref( selectedPath ), '_blank' );
+			close();
+			return;
+		}
+		if (
+			event.key === 'Enter' &&
+			isDocumentSearchPending &&
+			! hasMovedRef.current &&
+			rankCommands(
+				[ ...staticCommands, ...contextualCommands ],
+				search
+			)[ 0 ]?.match === 'initials'
+		) {
+			event.preventDefault();
+			heldEnterRef.current = true;
+		}
+	};
+
+	const shortcuts = [
+		{ keys: '↑↓', label: __( 'Select', 'cortext' ) },
+		{
+			keys: '↵',
+			label:
+				selected && ! selectedPath
+					? __( 'Run', 'cortext' )
+					: __( 'Open', 'cortext' ),
+		},
+		selectedPath &&
+			hasTabs && {
+				keys: displayShortcut.primary( '↵' ),
+				label: __( 'New tab', 'cortext' ),
+			},
+		selectedPath && {
+			keys: displayShortcut.primary( 'l' ),
+			label: __( 'Copy link', 'cortext' ),
+		},
+	].filter( Boolean );
 
 	return (
-		<CommandDescriptionContext.Provider value={ documentDescriptions }>
-			<CommandPaletteOpenBridge />
-			<HomeCommandRegistration
-				canvasRef={ canvasRef }
-				homePath={ homePath }
-				isResolvingHomePath={ isResolvingHomePath }
-			/>
-			<TraitsCommandRegistration />
-			<TourCommandRegistration />
-			{ recents.map( ( recent ) => (
-				<RecentCommandRegistration
-					key={ `recent:${ recent.id }` }
-					canvasRef={ canvasRef }
-					recent={ recent }
-				/>
-			) ) }
-			{ shouldFetchDocuments && (
-				<DocumentResultsRegistration
-					canvasRef={ canvasRef }
+		<>
+			{ registrations }
+			{ isPaletteOpen && debouncedSearch && search && ! prompt && (
+				<DocumentSearch
 					search={ debouncedSearch }
-					onPendingChange={ setIsFetchingDocuments }
-					onDescriptionsChange={ setDocumentDescriptions }
-					onDocumentsResolved={ handleDocumentsResolved }
+					onResult={ setResult }
 				/>
 			) }
 			<CortextCommandMenu
+				prompt={ prompt }
+				onLeavePrompt={ leavePrompt }
 				search={ search }
-				setSearch={ setSearch }
+				setSearch={ changeSearch }
+				sections={ sections }
+				note={
+					isStarting && ! search
+						? __(
+								'Documents you open will show up here.',
+								'cortext'
+						  )
+						: null
+				}
+				shortcuts={ shortcuts }
 				isDocumentSearchPending={ isDocumentSearchPending }
 				selectedValue={ selectedValue }
 				onSelectedValueChange={ setSelectedValue }
+				onKeyDown={ handleKeyDown }
+				onPointerMove={ () => {
+					hasMovedRef.current = true;
+				} }
 				previewPane={
 					// The preview needs the app registry, where the block editor
 					// store and its private actions are registered.
 					<RegistryProvider value={ appRegistry }>
 						<CommandPalettePreview
-							doc={ previewDoc }
-							documents={ search ? resolvedDocuments : recents }
+							doc={ selected?.document ?? null }
+							documents={ previewDocuments }
 						/>
 					</RegistryProvider>
 				}
 			/>
-		</CommandDescriptionContext.Provider>
+		</>
 	);
 }
 
-export default function CommandPalette( { canvasRef } ) {
+export default function CommandPalette( {
+	canvasRef,
+	isSidebarCollapsed,
+	setSidebarCollapsed,
+} ) {
 	const { homePath, isResolvingHomePath } = useWorkspaceHomePath();
 	const appRegistry = useRegistry();
 	const registry = useMemo(
@@ -503,6 +776,8 @@ export default function CommandPalette( { canvasRef } ) {
 				canvasRef={ canvasRef }
 				homePath={ homePath }
 				isResolvingHomePath={ isResolvingHomePath }
+				isSidebarCollapsed={ isSidebarCollapsed }
+				setSidebarCollapsed={ setSidebarCollapsed }
 			/>
 		</RegistryProvider>
 	);

@@ -43,6 +43,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\Rest\TraitTermsController;
 use WP_Post;
 
 final class TraitTaxonomy {
@@ -89,21 +90,30 @@ final class TraitTaxonomy {
 			self::TAXONOMY,
 			array( Document::POST_TYPE ),
 			array(
-				'labels'             => array(
+				'labels'                => array(
 					'name'          => __( 'Collections', 'cortext' ),
 					'singular_name' => __( 'Collection', 'cortext' ),
 				),
-				'public'             => false,
-				'publicly_queryable' => false,
-				'hierarchical'       => false,
-				'show_ui'            => false,
-				'show_in_menu'       => false,
-				'show_in_nav_menus'  => false,
-				'show_in_rest'       => true,
-				'rest_base'          => 'crtxt_trait',
-				'show_admin_column'  => false,
-				'show_tagcloud'      => false,
-				'rewrite'            => false,
+				'public'                => false,
+				'publicly_queryable'    => false,
+				'hierarchical'          => false,
+				'show_ui'               => false,
+				'show_in_menu'          => false,
+				'show_in_nav_menus'     => false,
+				'show_in_rest'          => true,
+				'rest_base'             => 'crtxt_trait',
+				'rest_controller_class' => TraitTermsController::class,
+				// Terms mirror collections, so the plugin creates, renames and
+				// deletes them itself. Nobody writes them directly.
+				'capabilities'          => array(
+					'manage_terms' => 'do_not_allow',
+					'edit_terms'   => 'do_not_allow',
+					'delete_terms' => 'do_not_allow',
+					'assign_terms' => 'do_not_allow',
+				),
+				'show_admin_column'     => false,
+				'show_tagcloud'         => false,
+				'rewrite'               => false,
 			)
 		);
 	}
@@ -450,6 +460,62 @@ final class TraitTaxonomy {
 				$exclude_post_id
 			)
 		);
+	}
+
+	/**
+	 * Returns the member right after or right before another in a collection's
+	 * manual order, or null when there is none. Members in the same position
+	 * follow each other by ID, as lists show them.
+	 *
+	 * @param int  $term_taxonomy_id Trait term taxonomy id.
+	 * @param int  $object_id        Member to look next to.
+	 * @param bool $after            True for the member after it, false for the one before.
+	 * @param int  $exclude_post_id  Document to leave out (the one being moved).
+	 */
+	public static function adjacent_member_id( int $term_taxonomy_id, int $object_id, bool $after, int $exclude_post_id ): ?int {
+		$order = self::member_order( $object_id, $term_taxonomy_id );
+
+		if ( self::is_wordbless_active() ) {
+			$places = array();
+			foreach ( self::$wordbless_order as $key => $member_order ) {
+				[ $member_id, $tt_id ] = array_map( 'intval', explode( ':', (string) $key ) );
+				$place                 = array( $member_order, $member_id );
+				if ( $tt_id === $term_taxonomy_id && $member_id !== $exclude_post_id && ( $place <=> array( $order, $object_id ) ) === ( $after ? 1 : -1 ) ) {
+					$places[] = $place;
+				}
+			}
+			if ( count( $places ) === 0 ) {
+				return null;
+			}
+			return ( $after ? min( $places ) : max( $places ) )[1];
+		}
+
+		global $wpdb;
+		$comparison = $after ? '>' : '<';
+		$direction  = $after ? 'ASC' : 'DESC';
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Table names, and an operator and a direction picked above.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One row read while moving a document; loading every member relationship would be far heavier.
+		$member_id = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT p.ID
+				FROM {$wpdb->term_relationships} tr
+				INNER JOIN {$wpdb->posts} p ON p.ID = tr.object_id
+				WHERE tr.term_taxonomy_id = %d
+				AND p.post_status IN ('draft', 'private', 'publish', %s)
+				AND p.ID != %d
+				AND ( tr.term_order {$comparison} %d OR ( tr.term_order = %d AND p.ID {$comparison} %d ) )
+				ORDER BY tr.term_order {$direction}, p.ID {$direction}
+				LIMIT 1",
+				$term_taxonomy_id,
+				Documents::STATUS_ARCHIVED,
+				$exclude_post_id,
+				$order,
+				$order,
+				$object_id
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		return null === $member_id ? null : (int) $member_id;
 	}
 
 	/**

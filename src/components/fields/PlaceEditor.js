@@ -6,6 +6,7 @@ import { searchPlaces } from '../../utils/geocode';
 import { placeText } from '../../utils/place';
 import { isComposingEvent } from '../../utils/keyboard';
 import './PlaceEditor.scss';
+import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 
 const SEARCH_IDLE = 'idle';
 const SEARCH_LOADING = 'loading';
@@ -204,6 +205,7 @@ export default function PlaceEditor( {
 	triggerClassName = 'cortext-place-edit__toggle',
 	emptyLabel = __( 'Add a place…', 'cortext' ),
 } ) {
+	const valueId = useValueDescriptionId();
 	return (
 		<Dropdown
 			defaultOpen={ defaultOpen }
@@ -219,8 +221,11 @@ export default function PlaceEditor( {
 					onClick={ onToggle }
 					aria-expanded={ isOpen }
 					aria-label={ label }
+					aria-describedby={ valueId }
 				>
-					{ placeText( value ) || emptyLabel }
+					<ValueDescription id={ valueId }>
+						{ placeText( value ) || emptyLabel }
+					</ValueDescription>
 				</Button>
 			) }
 			renderContent={ ( { onClose } ) => (

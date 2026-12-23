@@ -1,6 +1,7 @@
+@use "sass:meta";
 @use "@wordpress/base-styles/variables" as *;
-@use "../styles/shadows" as shadow;
 @use "./relations/relation-refs";
+@use "./fields/url-link";
 
 $title-cell-icon-size: $grid-unit-20;
 $table-row-hover-background: var(--cortext-surface-hover);
@@ -709,6 +710,8 @@ tbody > tr > td:not(:first-child, .cortext-row-reorder-cell) {
 	}
 }
 
+@include meta.load-css("./SubItemsToggle");
+
 // The title cell's own veil, for keyboard focus; under the pointer the cell
 // around it takes one already.
 .cortext-title-cell:focus-within:not(:hover) {
@@ -1239,12 +1242,34 @@ tr:has(.cortext-title-cell--is-opening)
 			text-underline-offset: 5px;
 		}
 
-		&.is-dragging {
-			position: relative;
-			z-index: 1;
-			background: var(--cortext-canvas-surface);
-			box-shadow: 0 2px 8px shadow.tint(100%);
-			cursor: grabbing;
+		// A dragged tab's place shows the drop outline
+		// (`.cortext-drop-placeholder`, dropLanding.scss) and nothing else.
+		&.cortext-drop-placeholder,
+		&.cortext-drop-placeholder[aria-selected="true"] {
+			background: transparent;
+			box-shadow: none;
+		}
+	}
+
+	// Lifted by `.cortext-drag-lift` (dropLanding.scss), which draws its
+	// outline and shadow.
+	&__tab-copy {
+		display: flex;
+		height: 100%;
+		background: var(--cortext-canvas-surface);
+		cursor: grabbing;
+		pointer-events: none;
+
+		.components-button {
+			flex: 1 1 auto;
+			cursor: inherit;
+		}
+
+		// The copy is under the pointer, so it looks like the hovered tab it
+		// lands as.
+		.components-button:not([aria-selected="true"]) {
+			background: var(--cortext-state-hover);
+			color: var(--cortext-text-strong);
 		}
 	}
 
@@ -1375,7 +1400,7 @@ tr:has(.cortext-title-cell--is-opening)
 
 /* stylelint-disable-next-line no-descending-specificity */
 .cortext-data-view {
-	position: relative; // anchor for the column drop indicator
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	width: 100%;
@@ -1476,6 +1501,18 @@ tr:has(.cortext-title-cell--is-opening)
 			mask-image: linear-gradient(to left, transparent $grid-unit-30, #000 $grid-unit-50);
 		}
 
+		// A link fills its cell and touch has no hover, so its pencil stays.
+		@media (hover: none) {
+
+			.cortext-editable-cell__shell:has(.cortext-url-link) .cortext-editable-cell__edit-indicator {
+				opacity: 1;
+			}
+
+			.cortext-editable-cell__shell:has(.cortext-url-link) .cortext-editable-cell__content {
+				mask-image: linear-gradient(to left, transparent $grid-unit-30, #000 $grid-unit-50);
+			}
+		}
+
 		tfoot.cortext-table-calculations {
 			/* stylelint-disable-next-line no-descending-specificity */
 			td {
@@ -1513,6 +1550,15 @@ tr:has(.cortext-title-cell--is-opening)
 		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
 		tbody > tr > td:has(.cortext-editable-cell__shell:not(.cortext-editable-cell__shell--readonly)):hover {
 			box-shadow: $table-cell-hover-veil;
+		}
+
+		// The arrow keys move focus from cell to cell, so the focused cell
+		// carries a ring as well as the veil.
+		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
+		tbody > tr > td:has(.cortext-cell-checkbox input:focus-visible),
+		tbody > tr > td:focus-visible {
+			outline: var(--cortext-focus-ring, 2px solid var(--wp-admin-theme-color));
+			outline-offset: -2px;
 		}
 
 		// Repeat the fallbacks for the block-editor iframe, which does not

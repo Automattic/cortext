@@ -18,6 +18,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
 use Cortext\PostType\ArchiveCascade;
@@ -94,6 +95,18 @@ final class DocumentsController {
 							'default' => false,
 						),
 					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/lifecycle-counts',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_lifecycle_counts' ),
+					'permission_callback' => array( $this, 'can_read' ),
 				),
 			)
 		);
@@ -315,6 +328,12 @@ final class DocumentsController {
 							'type'     => array( 'integer', 'null' ),
 							'required' => false,
 						),
+						'parent_id'     => array(
+							'description' => __( 'In a collection with sub-items, the document it goes under; 0 for the top level.', 'cortext' ),
+							'type'        => array( 'integer', 'null' ),
+							'minimum'     => 0,
+							'required'    => false,
+						),
 						'current_sort'  => array(
 							'type'     => array( 'object', 'null' ),
 							'required' => false,
@@ -326,24 +345,35 @@ final class DocumentsController {
 	}
 
 	public function can_read(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	public function get_documents( WP_REST_Request $request ): WP_REST_Response {
-		$status = (string) $request->get_param( 'status' );
+		$status       = (string) $request->get_param( 'status' );
+		$is_lifecycle = in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true );
 
 		$result = $this->documents->list(
 			array(
-				'search'          => (string) $request->get_param( 'search' ),
-				'status'          => '' === $status ? null : $status,
-				'page'            => (int) $request->get_param( 'page' ),
-				'per_page'        => (int) $request->get_param( 'per_page' ),
-				'include_excerpt' => ! in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true ),
-				'include_tables'  => (bool) $request->get_param( 'include_tables' ),
+				'search'               => (string) $request->get_param( 'search' ),
+				'status'               => '' === $status ? null : $status,
+				'page'                 => (int) $request->get_param( 'page' ),
+				'per_page'             => (int) $request->get_param( 'per_page' ),
+				'include_excerpt'      => ! $is_lifecycle,
+				'include_tables'       => (bool) $request->get_param( 'include_tables' ),
+				'include_parent_title' => true,
+				'include_ancestors'    => $is_lifecycle,
 			)
 		);
 
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * How many items Trash and Archived hold, for the sidebar, which doesn't
+	 * need the documents until one of them opens.
+	 */
+	public function get_lifecycle_counts(): WP_REST_Response {
+		return new WP_REST_Response( $this->documents->lifecycle_counts(), 200 );
 	}
 
 	/**
@@ -379,7 +409,7 @@ final class DocumentsController {
 	}
 
 	/**
-	 * Checks permission to archive a document and its active descendants.
+	 * Checks permission to archive a document. What goes along with it follows.
 	 *
 	 * Archive does not delete the document, so it requires edit permission
 	 * rather than the delete permission used by Trash.
@@ -988,9 +1018,12 @@ final class DocumentsController {
 					!== (string) get_post_meta( $post_id, '_wp_trash_meta_status', true )
 			)
 		);
-		$container_error      = $this->archive_cascade->container_error_for_documents(
+		// Documents that wait for each other can't be asked to unarchive first
+		// one that is in Trash with them.
+		$loop            = $this->cascade->restore_loop( $id );
+		$container_error = $this->archive_cascade->container_error_for_documents(
 			$restoring_active_ids,
-			$restoring_active_ids
+			array() === $loop ? $restoring_active_ids : array_merge( $restoring_active_ids, $loop, array( $id ) )
 		);
 		if ( $container_error instanceof WP_Error ) {
 			return $container_error;
@@ -1011,6 +1044,10 @@ final class DocumentsController {
 				__( 'Couldn\'t restore the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
+		}
+
+		foreach ( $loop as $held_id ) {
+			wp_untrash_post( $held_id );
 		}
 
 		$revived = array();
@@ -1067,7 +1104,8 @@ final class DocumentsController {
 	}
 
 	public function can_empty_trash(): bool {
-		return current_user_can( 'delete_posts' );
+		// Each document in Trash is still checked with `delete_post`.
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	/**
@@ -1141,7 +1179,10 @@ final class DocumentsController {
 			wp_delete_post( $descendant_id, true );
 		}
 
-		return (bool) wp_delete_post( $root_id, true );
+		// A descendant can take the root with it: a collection deletes the row
+		// it's in when that row has no other collection.
+		wp_delete_post( $root_id, true );
+		return null === get_post( $root_id );
 	}
 
 	/**
@@ -1189,7 +1230,13 @@ final class DocumentsController {
 			);
 		}
 
-		if ( ! current_user_can( 'edit_posts' ) || ! current_user_can( 'edit_post', $id ) ) {
+		if ( ! current_user_can( Document::CAPABILITY ) || ! current_user_can( 'edit_post', $id ) ) {
+			return false;
+		}
+
+		// The copy lands under the same parent, so it needs edit access there.
+		$parent_id = (int) $post->post_parent;
+		if ( $parent_id > 0 && ! current_user_can( 'edit_post', $parent_id ) ) {
 			return false;
 		}
 
@@ -1231,7 +1278,7 @@ final class DocumentsController {
 	/**
 	 * Permission gate for reorder. Both the row and the resolved collection must
 	 * be editable because manual order mutates their scoped taxonomy relationship
-	 * and may seed state on the collection.
+	 * and may seed state on the collection. SubItemMove checks a new parent.
 	 *
 	 * @param WP_REST_Request $request Incoming REST request.
 	 *
@@ -1259,8 +1306,9 @@ final class DocumentsController {
 		$after_id      = $this->nullable_id( $request->get_param( 'after_id' ) );
 		$current_sort  = $request->get_param( 'current_sort' );
 		$current_sort  = is_array( $current_sort ) ? $current_sort : null;
+		$parent_id     = $request->get_param( 'parent_id' );
 
-		if ( null === $before_id && null === $after_id ) {
+		if ( null === $before_id && null === $after_id && null === $parent_id ) {
 			return new WP_Error(
 				'cortext_reorder_neighbor_required',
 				__( 'Choose a position for the document.', 'cortext' ),
@@ -1280,16 +1328,13 @@ final class DocumentsController {
 			);
 		}
 
-		$result = $manual_order->move_row(
-			$collection_id,
-			$row_id,
-			$before_id,
-			$after_id,
-			$current_sort
-		);
+		$result = null === $parent_id
+			? $manual_order->move_row( $collection_id, $row_id, $before_id, $after_id, $current_sort )
+			: ( new SubItemMove( $manual_order ) )->move( $collection_id, $row_id, (int) $parent_id, $before_id, $after_id, $current_sort );
 		if ( $result instanceof WP_Error ) {
 			return $result;
 		}
+		unset( $result['previous_order'] );
 
 		return new WP_REST_Response( $result, 200 );
 	}
@@ -1393,7 +1438,7 @@ final class DocumentsController {
 			);
 		}
 
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	/**
@@ -1455,7 +1500,7 @@ final class DocumentsController {
 			if ( ! $post instanceof WP_Post ) {
 				continue;
 			}
-			if ( ! self::content_depends_on_collection( $post->post_content, $collection_id ) ) {
+			if ( count( DataView::blocks_for_collection( $post->post_content, $collection_id ) ) === 0 ) {
 				continue;
 			}
 			$link      = get_permalink( $post );
@@ -1467,40 +1512,6 @@ final class DocumentsController {
 		}
 
 		return new WP_REST_Response( $matches );
-	}
-
-	/**
-	 * Walks parsed blocks looking for a cortext/data-view with the given
-	 * collectionId in its attrs.
-	 *
-	 * @param string $content       Serialized block content.
-	 * @param int    $collection_id Collection to match.
-	 */
-	private static function content_depends_on_collection( string $content, int $collection_id ): bool {
-		// FIXME: parse_blocks does not follow dynamic block references — synced
-		// patterns (core/block), reusable blocks, and any future template-part-
-		// style indirection won't be walked. Pages that depend on the collection
-		// only through one of those will be missed.
-		$found = false;
-		$walk  = static function ( array $blocks ) use ( &$walk, $collection_id, &$found ): void {
-			foreach ( $blocks as $block ) {
-				if (
-					( $block['blockName'] ?? null ) === 'cortext/data-view'
-					&& (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id
-				) {
-					$found = true;
-					return;
-				}
-				if ( ! empty( $block['innerBlocks'] ) ) {
-					$walk( $block['innerBlocks'] );
-					if ( $found ) {
-						return;
-					}
-				}
-			}
-		};
-		$walk( parse_blocks( $content ) );
-		return $found;
 	}
 
 	/**

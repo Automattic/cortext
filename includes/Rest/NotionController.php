@@ -43,6 +43,17 @@
  *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
  *
+ *   - POST /cortext/v1/notion/paste
+ *       Body: `{ blocks, document_id }`, where `blocks` is what Notion put
+ *       on the clipboard. Returns `{ markup }`: the blocks as the editor
+ *       pastes them, with the files Notion hosts still at its address. A
+ *       copy Notion left blocks out of is turned away (422), for the
+ *       editor to paste Notion's HTML.
+ *
+ *   - POST /cortext/v1/notion/paste/file
+ *       Body: `{ url, document_id }`. Copies one of those files into the
+ *       media library and returns the copy as `{ id, url }`.
+ *
  * When a job stops, done or not, what it couldn't bring across is saved
  * in `ReportStore` for the Import screen's recent imports.
  *
@@ -67,7 +78,9 @@ use Cortext\Documents;
 use Cortext\Import\Lock;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
+use Cortext\Notion\BlockConverter;
 use Cortext\Notion\Client;
+use Cortext\Notion\ClipboardBlocks;
 use Cortext\Notion\Connection;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportSource;
@@ -76,6 +89,7 @@ use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
+use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Runtime\UsageStats;
@@ -294,10 +308,144 @@ final class NotionController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'blocks'      => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste/file',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste_file' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'url'         => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste
+	 *
+	 * Converts blocks copied in Notion the way an import converts a page,
+	 * for the editor to paste. Files Notion hosts keep its address, so the
+	 * blocks don't wait for them; the editor asks for each copy afterwards.
+	 * Callout icons are the exception: they're small, and a callout can't
+	 * show one from Notion's address. Mentions only show documents the user
+	 * can read.
+	 *
+	 * @param WP_REST_Request $request Request with `blocks` and `document_id`.
+	 */
+	public function paste( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$blocks = ClipboardBlocks::read( (string) $request['blocks'] );
+		if ( null === $blocks ) {
+			return new WP_Error(
+				'cortext_notion_paste_unreadable',
+				__( 'These aren’t blocks copied from Notion, or Notion left some out of the copy.', 'cortext' ),
+				array( 'status' => 422 )
+			);
+		}
+
+		self::fetch_callout_icons( $blocks, new MediaLibrary(), (int) $request['document_id'] );
+
+		$importer  = new Importer();
+		$converter = new BlockConverter(
+			static function ( string $notion_id ) use ( $importer ): int {
+				$document_id = $importer->find_imported_document( $notion_id );
+				return $document_id > 0 && current_user_can( 'read_post', $document_id ) ? $document_id : 0;
+			}
+		);
+
+		return new WP_REST_Response(
+			array( 'markup' => $converter->to_markup( $blocks ) )
+		);
+	}
+
+	/**
+	 * Fetches the icons of pasted callouts, nested ones included, and marks
+	 * each with its copy, as `copy_page_files()` does for a page.
+	 *
+	 * @param array[]      $blocks      Notion blocks, updated in place.
+	 * @param MediaLibrary $library     Where image icons go.
+	 * @param int          $document_id Document pasted into.
+	 */
+	private static function fetch_callout_icons( array &$blocks, MediaLibrary $library, int $document_id ): void {
+		foreach ( $blocks as &$block ) {
+			if ( array( 'callout', 'icon' ) === self::file_path( $block ) ) {
+				$icon   = $block['callout']['icon'];
+				$copied = NativeIcons::is_native( $icon ) ? NativeIcons::fetch( $icon ) : $library->copy( $icon, $document_id );
+				if ( is_array( $copied ) ) {
+					$block['callout']['icon']['cortext_svg'] = $copied;
+				} elseif ( is_int( $copied ) ) {
+					$block['callout']['icon']['cortext_attachment'] = $copied;
+				}
+			}
+			self::fetch_callout_icons( $block['children'], $library, $document_id );
+		}
+		unset( $block );
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste/file
+	 *
+	 * Copies a file of a pasted block into the media library, or finds the
+	 * copy made earlier. Only the addresses a paste leaves in a document are
+	 * taken.
+	 *
+	 * @param WP_REST_Request $request Request with `url` and `document_id`.
+	 */
+	public function paste_file( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$file = ClipboardBlocks::file_at( (string) $request['url'] );
+		if ( null === $file ) {
+			return new WP_Error(
+				'cortext_notion_paste_not_a_file',
+				__( 'This isn’t the address of a file pasted from Notion.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$copied = ( new MediaLibrary() )->copy( $file, (int) $request['document_id'] );
+		if ( is_wp_error( $copied ) ) {
+			$copied->add_data( array( 'status' => 'cortext_notion_media_not_allowed' === $copied->get_error_code() ? rest_authorization_required_code() : 502 ) );
+			return $copied;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'id'  => $copied,
+				'url' => (string) wp_get_attachment_url( $copied ),
+			)
+		);
 	}
 
 	public function can_import(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	// -----------------------------------------------------------------
@@ -866,6 +1014,15 @@ final class NotionController {
 			);
 		}
 
+		// An export knows from the start how many documents it brings in;
+		// Notion's API doesn't.
+		$total = 0;
+		if ( $notion instanceof ExportSource ) {
+			$total = 'page' === $kind
+				? $notion->documents_in( (string) ( $page['id'] ?? $page_id ) )
+				: array_sum( array_map( static fn( array $collection ): int => $notion->documents_in( $collection['data_source_id'] ), $collections ) );
+		}
+
 		$job_id = wp_generate_uuid4();
 		if ( 'page' === $kind ) {
 			$importer->begin_run( (int) $document_id, $job_id );
@@ -876,6 +1033,7 @@ final class NotionController {
 		$this->save_job(
 			$job_id,
 			array(
+				'user_id'       => get_current_user_id(),
 				'kind'          => $kind,
 				'source'        => '' === $export_id ? self::SOURCE_API : self::SOURCE_EXPORT,
 				'export_id'     => $export_id,
@@ -887,12 +1045,17 @@ final class NotionController {
 				// for a page.
 				'collections'   => $collections,
 				'cursor'        => null,
-				// A page job counts its root page from the start.
-				'processed'     => 'page' === $kind ? 1 : 0,
+				// The root page, or each collection picked, counts from the
+				// start.
+				'processed'     => 'page' === $kind ? 1 : count( $collections ),
+				// Documents the import brings in, when known up front.
+				'total'         => $total,
 				// Rows Notion returned for the data source in progress, which
 				// tells when its query limit was reached.
 				'queried'       => 0,
-				'created'       => 0,
+				// Collections picked that this start made, as a new one
+				// nested in a page counts.
+				'created'       => count( array_filter( $collections, static fn( array $collection ): bool => ! $collection['updating'] ) ),
 				'updated'       => $renamed ? 1 : 0,
 				// Pages and collections counted as updated, so each counts
 				// once.
@@ -1806,6 +1969,9 @@ final class NotionController {
 					// its own.
 					if ( (string) ( $schema['parent']['database_id'] ?? '' ) !== (string) $block['id'] ) {
 						$block['child_database']['cortext_data_source'] = $data_source_id;
+						if ( self::SOURCE_EXPORT === ( $job['source'] ?? '' ) ) {
+							$this->add_loss( $job, Report::VIEWS_NOT_IN_EXPORT, 'view', $parent_id, '' );
+						}
 						continue;
 					}
 					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, $owner ) : 0;
@@ -1823,9 +1989,12 @@ final class NotionController {
 						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ), $collection_id );
 						continue;
 					}
-					if ( $existing > 0 && $importer->move_under( $collection_id, $parent_id ) ) {
+					if ( $existing <= 0 ) {
+						++$job['created'];
+					} elseif ( $importer->move_under( $collection_id, $parent_id ) ) {
 						self::count_update( $job, $collection_id );
 					}
+					++$job['processed'];
 					// This run writes its rows; a newer import of the
 					// collection takes them over.
 					$importer->begin_run( $collection_id, $run_id );
@@ -3039,6 +3208,7 @@ final class NotionController {
 				'document_slug' => (string) $job['document_slug'],
 				'updating'      => (bool) $job['updating'],
 				'processed'     => (int) $job['processed'],
+				'total'         => (int) $job['total'],
 				'created'       => (int) $job['created'],
 				'updated'       => (int) $job['updated'],
 				'trashed'       => (int) $job['trashed'],
@@ -3196,11 +3366,15 @@ final class NotionController {
 
 	private function load_job( string $job_id ): ?array {
 		$value = get_option( self::JOB_OPTION_PREFIX . $job_id, null );
-		if ( ! is_array( $value ) ) {
+		// Another user's job reads as missing.
+		if ( ! is_array( $value ) || get_current_user_id() !== (int) ( $value['user_id'] ?? 0 ) ) {
 			return null;
 		}
 		// A job started by an earlier version lacks the newer keys.
-		return $value + array( 'collections' => array() );
+		return $value + array(
+			'collections' => array(),
+			'total'       => 0,
+		);
 	}
 
 	/**

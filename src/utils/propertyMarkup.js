@@ -21,8 +21,13 @@ import {
 	propertyTextConfig,
 	propertyValue,
 } from './propertyText';
-
-const URL_PATTERN = /^https?:\/\//i;
+import {
+	linkAddress,
+	showsUrlTitle,
+	urlLabel,
+	urlTitleFromMeta,
+} from './urlLabel';
+import { readUrlTitle } from './urlTitles';
 
 // Text properties are saved HTML-encoded; decode before escaping so `a < b`
 // doesn't come out as `a &amp;lt; b`.
@@ -32,10 +37,15 @@ function text( value ) {
 
 // Opens elsewhere, like the panel's links, so a click in the editor doesn't
 // navigate the canvas away.
-function link( url, label ) {
+function link( url, label, title = '' ) {
+	const titleAttribute = title
+		? ` title="${ escapeAttribute( title ) }"`
+		: '';
 	return `<a class="cortext-property__link" href="${ escapeAttribute(
 		url
-	) }" target="_blank" rel="noopener noreferrer">${ text( label ) }</a>`;
+	) }"${ titleAttribute } target="_blank" rel="noopener noreferrer">${ text(
+		label
+	) }</a>`;
 }
 
 function chip( value, elements = [] ) {
@@ -123,9 +133,11 @@ export function formatPropertyMarkup( value, config ) {
 			.join( ', ' );
 	}
 
-	if ( type === 'url' && URL_PATTERN.test( String( value ).trim() ) ) {
-		const url = String( value ).trim();
-		return link( url, url );
+	const url = type === 'url' ? linkAddress( value ) : '';
+	if ( url ) {
+		return showsUrlTitle( type, config.format )
+			? link( url, urlLabel( url, config.url_title ), url )
+			: link( url, url );
 	}
 
 	if ( type === 'phone' ) {
@@ -155,8 +167,13 @@ export function propertyMarkup( field, record ) {
 		const value = propertyText( field, record );
 		return value ? text( value ) : '';
 	}
-	return formatPropertyMarkup(
-		propertyValue( field, record ),
-		propertyTextConfig( field )
-	);
+	const value = propertyValue( field, record );
+	const config = propertyTextConfig( field );
+	if ( showsUrlTitle( config.type, config.format ) ) {
+		config.url_title = (
+			readUrlTitle( record?.id, field.id, linkAddress( value ) ) ??
+			urlTitleFromMeta( record?.cortext_hydrated_meta, field.id, value )
+		)?.title;
+	}
+	return formatPropertyMarkup( value, config );
 }

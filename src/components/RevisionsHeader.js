@@ -9,11 +9,13 @@ import {
 	READ_ONLY_FROZEN,
 	READ_ONLY_TRASHED,
 } from '../documents/readOnly';
+import useInspectorScope, {
+	getInspectorScope,
+} from '../hooks/useInspectorScope';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 import {
 	DOCUMENT_INSPECTOR,
-	INSPECTOR_SCOPE,
 	REVISION_HISTORY_PANEL,
 } from './editorPanelConstants';
 
@@ -25,10 +27,11 @@ export default function RevisionsHeader( {
 	const activeArea = useSelect(
 		( select ) =>
 			select( interfaceStore ).getActiveComplementaryArea(
-				INSPECTOR_SCOPE
+				getInspectorScope( select )
 			),
 		[]
 	);
+	const scope = useInspectorScope();
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
 	const isSidebarOpen =
@@ -94,9 +97,9 @@ export default function RevisionsHeader( {
 					isPressed={ isSidebarOpen }
 					onClick={ () =>
 						isSidebarOpen
-							? disableComplementaryArea( INSPECTOR_SCOPE )
+							? disableComplementaryArea( scope )
 							: enableComplementaryArea(
-									INSPECTOR_SCOPE,
+									scope,
 									REVISION_HISTORY_PANEL
 							  )
 					}

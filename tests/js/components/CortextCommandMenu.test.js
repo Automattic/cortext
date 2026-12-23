@@ -6,10 +6,8 @@ import { store as preferencesStore } from '@wordpress/preferences';
 import { table } from '@wordpress/icons';
 
 import {
-	CommandDescriptionContext,
 	CommandIcon,
 	default as CortextCommandMenu,
-	splitPaletteCommands,
 } from '../../../src/components/CortextCommandMenu';
 
 class ResizeObserverMock {
@@ -34,38 +32,13 @@ function createCommandPaletteRegistry() {
 	return registry;
 }
 
-describe( 'splitPaletteCommands', () => {
-	it( 'puts document results before recents and commands', () => {
-		const home = { name: 'cortext/home', label: 'Go to home' };
-		const recentPage = { name: 'cortext/recent/page-7', label: 'Notes' };
-		const recentRow = {
-			name: 'cortext/recent/row-12',
-			label: 'Ada Lovelace in People',
-		};
-		const docPage = {
-			name: 'cortext/document/page-42',
-			label: 'Roadmap',
-		};
-		const docRow = {
-			name: 'cortext/document/row-77',
-			label: 'Ship plan',
-		};
-
-		expect(
-			splitPaletteCommands( [
-				home,
-				recentPage,
-				recentRow,
-				docPage,
-				docRow,
-			] )
-		).toEqual( {
-			documentCommands: [ docPage, docRow ],
-			recentCommands: [ recentPage, recentRow ],
-			commands: [ home ],
-		} );
-	} );
-} );
+const sectionOf = ( ...entries ) => [
+	{
+		id: 'documents',
+		heading: 'Documents',
+		entries: entries.map( ( entry ) => ( { run: jest.fn(), ...entry } ) ),
+	},
+];
 
 describe( 'CommandIcon', () => {
 	it( 'sizes raw WordPress icon elements before rendering them', () => {
@@ -82,16 +55,15 @@ describe( 'CortextCommandMenu', () => {
 		global.ResizeObserver = ResizeObserverMock;
 		window.Element.prototype.scrollIntoView = jest.fn();
 		const registry = createCommandPaletteRegistry();
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/test',
-			label: 'Test command',
-			context: 'root',
-			callback: jest.fn(),
-		} );
 
 		render(
 			<RegistryProvider value={ registry }>
-				<CortextCommandMenu />
+				<CortextCommandMenu
+					sections={ sectionOf( {
+						value: 'test',
+						label: 'Test command',
+					} ) }
+				/>
 			</RegistryProvider>
 		);
 
@@ -115,104 +87,82 @@ describe( 'CortextCommandMenu', () => {
 		expect( screen.getByText( 'Test command' ) ).toBeInTheDocument();
 	} );
 
-	it( 'renders the description from CommandDescriptionContext for matching commands', async () => {
+	it( 'shows where an entry is and what it says at the end', async () => {
 		global.ResizeObserver = ResizeObserverMock;
 		window.Element.prototype.scrollIntoView = jest.fn();
 		const registry = createCommandPaletteRegistry();
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/document/page-99',
-			label: 'Quarterly review',
-			context: 'root',
-			keywords: [ 'roadmap' ],
-			callback: jest.fn(),
-		} );
-		registry.dispatch( commandsStore ).open();
-
-		const descriptions = new Map( [
-			[ 'cortext/document/page-99', 'Plan for next quarter.' ],
-		] );
-
-		render(
-			<RegistryProvider value={ registry }>
-				<CommandDescriptionContext.Provider value={ descriptions }>
-					<CortextCommandMenu
-						search="roadmap"
-						setSearch={ () => {} }
-					/>
-				</CommandDescriptionContext.Provider>
-			</RegistryProvider>
-		);
-
-		expect(
-			await screen.findByText( 'Plan for next quarter.' )
-		).toBeInTheDocument();
-	} );
-
-	it( 'keeps document commands visible even when the search does not match their label', async () => {
-		global.ResizeObserver = ResizeObserverMock;
-		window.Element.prototype.scrollIntoView = jest.fn();
-		const registry = createCommandPaletteRegistry();
-		// Register a doc whose label does not contain the search term and a
-		// non-doc that also does not match. Only the doc must survive cmdk's
-		// filter: the custom palette filter pins it to score 1.
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/document/page-1',
-			label: 'Unrelated title',
-			context: 'root',
-			callback: jest.fn(),
-		} );
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/other',
-			label: 'Also unrelated',
-			context: 'root',
-			callback: jest.fn(),
-		} );
 		registry.dispatch( commandsStore ).open();
 
 		render(
 			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="zzzz" setSearch={ () => {} } />
+				<CortextCommandMenu
+					search="roadmap"
+					sections={ sectionOf( {
+						value: 'document-9',
+						label: 'Quarterly review',
+						location: 'Team',
+						description: 'Plan for next quarter.',
+						hint: 'Private',
+					} ) }
+				/>
 			</RegistryProvider>
 		);
 
-		expect(
-			await screen.findByText( 'Unrelated title' )
-		).toBeInTheDocument();
-		expect(
-			screen.queryByText( 'Also unrelated' )
-		).not.toBeInTheDocument();
+		const option = await screen.findByRole( 'option' );
+		expect( option ).toHaveTextContent( 'Quarterly review' );
+		expect( option ).toHaveTextContent( 'Team' );
+		expect( option ).toHaveTextContent( 'Plan for next quarter.' );
+		expect( option ).toHaveTextContent( 'Private' );
 	} );
 
-	it( 'hides the commands group while the search input is non-empty', async () => {
+	function renderPrompt( onLeavePrompt ) {
 		global.ResizeObserver = ResizeObserverMock;
 		window.Element.prototype.scrollIntoView = jest.fn();
 		const registry = createCommandPaletteRegistry();
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/home',
-			label: 'Go to home',
-			context: 'root',
-			callback: jest.fn(),
-		} );
 		registry.dispatch( commandsStore ).open();
-
-		const { rerender } = render(
+		render(
 			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="" setSearch={ () => {} } />
+				<CortextCommandMenu
+					prompt={ {
+						placeholder: 'New title',
+						renderItems: () => null,
+					} }
+					onLeavePrompt={ onLeavePrompt }
+				/>
 			</RegistryProvider>
 		);
+		return registry;
+	}
 
-		// With no search, static commands render under "Suggestions".
-		expect( await screen.findByText( 'Go to home' ) ).toBeInTheDocument();
+	it( 'goes back from a prompt on Escape', async () => {
+		const onLeavePrompt = jest.fn();
+		const registry = renderPrompt( onLeavePrompt );
 
-		// Once the user starts typing, the commands group disappears so it
-		// cannot steal the selection from live document results.
-		rerender(
-			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="home" setSearch={ () => {} } />
-			</RegistryProvider>
+		fireEvent.keyDown( await screen.findByPlaceholderText( 'New title' ), {
+			key: 'Escape',
+		} );
+
+		await waitFor( () => expect( onLeavePrompt ).toHaveBeenCalled() );
+		expect( registry.select( commandsStore ).isOpen() ).toBe( true );
+	} );
+
+	it( 'closes the palette on a click outside a prompt', async () => {
+		const onLeavePrompt = jest.fn();
+		const registry = renderPrompt( onLeavePrompt );
+		await screen.findByPlaceholderText( 'New title' );
+
+		const overlay = document.querySelector(
+			'.commands-command-menu__overlay'
 		);
+		// jsdom has no PointerEvent, so `button` would get lost.
+		window.PointerEvent ??= window.MouseEvent;
+		fireEvent.pointerDown( overlay, { button: 0 } );
+		fireEvent.pointerUp( overlay, { button: 0 } );
 
-		expect( screen.queryByText( 'Go to home' ) ).not.toBeInTheDocument();
+		await waitFor( () =>
+			expect( registry.select( commandsStore ).isOpen() ).toBe( false )
+		);
+		expect( onLeavePrompt ).not.toHaveBeenCalled();
 	} );
 
 	it( 'renders the preview beside the list and keeps it unfocusable', async () => {
@@ -220,17 +170,12 @@ describe( 'CortextCommandMenu', () => {
 		window.Element.prototype.scrollIntoView = jest.fn();
 		mockViewport( { isWide: true } );
 		const registry = createCommandPaletteRegistry();
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/document/page-1',
-			label: 'Roadmap',
-			context: 'root',
-			callback: jest.fn(),
-		} );
+		const sections = sectionOf( { value: 'document-1', label: 'Roadmap' } );
 		registry.dispatch( commandsStore ).open();
 
 		const { rerender } = render(
 			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="road" setSearch={ () => {} } />
+				<CortextCommandMenu search="road" sections={ sections } />
 			</RegistryProvider>
 		);
 
@@ -243,7 +188,7 @@ describe( 'CortextCommandMenu', () => {
 			<RegistryProvider value={ registry }>
 				<CortextCommandMenu
 					search="road"
-					setSearch={ () => {} }
+					sections={ sections }
 					previewPane={ <div>Preview body</div> }
 				/>
 			</RegistryProvider>
@@ -273,19 +218,14 @@ describe( 'CortextCommandMenu', () => {
 		window.Element.prototype.scrollIntoView = jest.fn();
 		mockViewport( { isWide: false } );
 		const registry = createCommandPaletteRegistry();
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/document/page-1',
-			label: 'Roadmap',
-			context: 'root',
-			callback: jest.fn(),
-		} );
+		const sections = sectionOf( { value: 'document-1', label: 'Roadmap' } );
 		registry.dispatch( commandsStore ).open();
 
 		render(
 			<RegistryProvider value={ registry }>
 				<CortextCommandMenu
 					search="road"
-					setSearch={ () => {} }
+					sections={ sections }
 					previewPane={ <div>Preview body</div> }
 				/>
 			</RegistryProvider>
@@ -297,43 +237,5 @@ describe( 'CortextCommandMenu', () => {
 		const frame = document.querySelector( '.components-modal__frame' );
 		expect( frame ).not.toHaveClass( 'is-previewing' );
 		expect( frame ).toHaveClass( 'has-size-medium' );
-	} );
-
-	it( 'hides the recent group while the search input is non-empty', async () => {
-		global.ResizeObserver = ResizeObserverMock;
-		window.Element.prototype.scrollIntoView = jest.fn();
-		const registry = createCommandPaletteRegistry();
-		registry.dispatch( commandsStore ).registerCommand( {
-			name: 'cortext/recent/page-7',
-			label: 'Welcome to Cortext',
-			searchLabel: 'Open recent: Welcome to Cortext',
-			context: 'root',
-			keywords: [ 'recent', 'page' ],
-			callback: jest.fn(),
-		} );
-		registry.dispatch( commandsStore ).open();
-
-		const { rerender } = render(
-			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="" setSearch={ () => {} } />
-			</RegistryProvider>
-		);
-
-		// With no search, the recent group renders.
-		expect(
-			await screen.findByText( 'Welcome to Cortext' )
-		).toBeInTheDocument();
-
-		// As soon as the user types, the recent group is hidden so it
-		// cannot steal the selection from the live search results.
-		rerender(
-			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="welcome" setSearch={ () => {} } />
-			</RegistryProvider>
-		);
-
-		expect(
-			screen.queryByText( 'Welcome to Cortext' )
-		).not.toBeInTheDocument();
 	} );
 } );

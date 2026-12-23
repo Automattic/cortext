@@ -1,26 +1,35 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
 import {
 	chmodSync,
 	copyFileSync,
 	existsSync,
 	mkdirSync,
 	rmSync,
+	writeFileSync,
 } from 'node:fs';
-import https from 'node:https';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+	APCU_SOURCE,
+	CADDY,
+	CADDY_VERSION,
+	checkHash,
+	fetchPinned,
+	FRANKENPHP,
+	MICRO_SOURCE,
+	PHP_LIBRARY_SOURCES,
+	PHP_PREBUILT_LIBRARIES,
+	PHP_SOURCE,
+	PHP_VERSION,
+	SPC,
+	SPC_VERSION,
+} from './downloads.mjs';
 
 const __dirname = dirname( fileURLToPath( import.meta.url ) );
 const DESKTOP_DIR = resolve( __dirname, '..' );
 const BIN_DIR = resolve( DESKTOP_DIR, 'runtime/bin' );
 const CACHE_DIR = resolve( DESKTOP_DIR, '.runtime-cache' );
-
-export const PHP_VERSION = process.env.CORTEXT_STATIC_PHP_VERSION || '8.5';
-export const SPC_VERSION = process.env.CORTEXT_SPC_VERSION || '2.8.5';
-const FRANKENPHP_VERSION = process.env.CORTEXT_FRANKENPHP_VERSION || 'v1.12.2';
-const CADDY_VERSION = process.env.CORTEXT_CADDY_VERSION || '2.11.3';
 
 function isEnabled( value ) {
 	return [ '1', 'true', 'yes', 'on' ].includes(
@@ -112,7 +121,7 @@ export function phpRuntimeDescriptor(
 				spcExecutable: 'spc',
 				builtPhp: 'buildroot/bin/php',
 				runtimePhp: 'php',
-				spcPackageRoot: 'aarch64-darwin',
+				spcArch: 'aarch64',
 				archive: true,
 			};
 		}
@@ -123,7 +132,7 @@ export function phpRuntimeDescriptor(
 				spcExecutable: 'spc',
 				builtPhp: 'buildroot/bin/php',
 				runtimePhp: 'php',
-				spcPackageRoot: 'x86_64-darwin',
+				spcArch: 'x86_64',
 				archive: true,
 			};
 		}
@@ -138,7 +147,7 @@ export function phpRuntimeDescriptor(
 				spcExecutable: 'spc.exe',
 				builtPhp: 'buildroot/bin/php.exe',
 				runtimePhp: 'php.exe',
-				spcPackageRoot: null,
+				spcArch: null,
 				archive: false,
 			};
 		}
@@ -212,56 +221,6 @@ export function output( command, args, spawn = spawnSync ) {
 	return ( result.stdout || result.stderr ).trim();
 }
 
-function download( url, dest, redirects = 0 ) {
-	if ( redirects > 5 ) {
-		return Promise.reject( new Error( `Too many redirects for ${ url }` ) );
-	}
-	mkdirSync( dirname( dest ), { recursive: true } );
-	return new Promise( ( resolveDownload, rejectDownload ) => {
-		const request = https.get( url, ( response ) => {
-			if (
-				response.statusCode &&
-				[ 301, 302, 303, 307, 308 ].includes( response.statusCode ) &&
-				response.headers.location
-			) {
-				response.resume();
-				download(
-					new URL( response.headers.location, url ).toString(),
-					dest,
-					redirects + 1
-				).then( resolveDownload, rejectDownload );
-				return;
-			}
-
-			if ( ! response.statusCode || response.statusCode >= 400 ) {
-				response.resume();
-				rejectDownload(
-					new Error(
-						`Download failed (${ response.statusCode }) for ${ url }`
-					)
-				);
-				return;
-			}
-
-			const file = createWriteStream( dest );
-			response.pipe( file );
-			file.on( 'finish', () => file.close( resolveDownload ) );
-			file.on( 'error', rejectDownload );
-		} );
-		request.on( 'error', rejectDownload );
-	} );
-}
-
-async function ensureDownload( url, dest ) {
-	if ( existsSync( dest ) ) {
-		console.log( `[runtime] Using cached ${ dest }` );
-		return dest;
-	}
-	console.log( `[runtime] Downloading ${ url }` );
-	await download( url, dest );
-	return dest;
-}
-
 function installExecutable(
 	src,
 	dest,
@@ -300,11 +259,10 @@ async function installFranken( options ) {
 		return;
 	}
 
-	const asset = `frankenphp-${ platformName }`;
-	const url = `https://github.com/php/frankenphp/releases/download/${ FRANKENPHP_VERSION }/${ asset }`;
-	const cachePath = resolve( CACHE_DIR, asset );
-
-	await ensureDownload( url, cachePath );
+	const cachePath = await fetchPinned(
+		FRANKENPHP[ platformName ],
+		CACHE_DIR
+	);
 	installExecutable( cachePath, dest, options.force );
 	console.log( output( dest, [ 'version' ] ).split( '\n' )[ 0 ] );
 }
@@ -320,16 +278,13 @@ async function installCaddy( options ) {
 		return;
 	}
 
-	const asset = `caddy_${ CADDY_VERSION }_${ platformName }.tar.gz`;
-	const url = `https://github.com/caddyserver/caddy/releases/download/v${ CADDY_VERSION }/${ asset }`;
-	const archive = resolve( CACHE_DIR, asset );
+	const archive = await fetchPinned( CADDY[ platformName ], CACHE_DIR );
 	const extractDir = resolve(
 		CACHE_DIR,
 		`caddy-${ CADDY_VERSION }-${ platformName }`
 	);
 	const extracted = resolve( extractDir, 'caddy' );
 
-	await ensureDownload( url, archive );
 	if ( ! existsSync( extracted ) || options.force ) {
 		rmSync( extractDir, { recursive: true, force: true } );
 		mkdirSync( extractDir, { recursive: true } );
@@ -345,14 +300,6 @@ export function requiredPhpModules( extensions = phpExtensions() ) {
 	);
 }
 
-function phpMajorMinor( version ) {
-	const match = String( version ).match( /^(\d+)\.(\d+)/ );
-	if ( ! match ) {
-		throw new Error( `Invalid PHP version: ${ version }` );
-	}
-	return `${ match[ 1 ] }.${ match[ 2 ] }`;
-}
-
 export function verifyPhp(
 	phpBin,
 	{
@@ -363,14 +310,10 @@ export function verifyPhp(
 		log = console.log,
 	} = {}
 ) {
-	const expectedVersion = phpMajorMinor( phpVersion );
-	const actualVersion = getOutput( phpBin, [
-		'-r',
-		"echo PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;",
-	] );
-	if ( actualVersion !== expectedVersion ) {
+	const actualVersion = getOutput( phpBin, [ '-r', 'echo PHP_VERSION;' ] );
+	if ( actualVersion !== phpVersion ) {
 		throw new Error(
-			`Bundled PHP is ${ actualVersion }, but this build needs PHP ${ expectedVersion }.`
+			`Bundled PHP is ${ actualVersion }, but this build needs PHP ${ phpVersion }. Run runtime:php with --force to rebuild it.`
 		);
 	}
 
@@ -408,6 +351,56 @@ export function verifyPhp(
 	log( getOutput( phpBin, [ '-v' ] ).split( '\n' )[ 0 ] );
 }
 
+// `spc download` takes the latest release of every library without checking it.
+// Put the pinned files where it would have left them, with the lock file that
+// `spc build` reads. In it, 1 means source code and 2 a compiled library.
+async function preparePinnedSources( spcDir, arch, extensions, deps ) {
+	const downloadsDir = resolve( spcDir, 'downloads' );
+	const { 'pkg-config': pkgConfig, ...prebuilt } =
+		PHP_PREBUILT_LIBRARIES[ arch ];
+	const lock = {};
+	const add = async ( lockName, pinned, lockAs, movePath = null ) => {
+		lock[ lockName ] = {
+			source_type: 'archive',
+			filename: basename(
+				await deps.fetchPinned( pinned, downloadsDir )
+			),
+			move_path: movePath,
+			lock_as: lockAs,
+		};
+	};
+
+	await Promise.all( [
+		add( 'php-src', PHP_SOURCE, 1 ),
+		add( 'micro', MICRO_SOURCE, 1, 'php-src/sapi/micro' ),
+		...Object.entries( PHP_LIBRARY_SOURCES ).map( ( [ name, pinned ] ) =>
+			add( name, pinned, 1 )
+		),
+		...Object.entries( prebuilt ).map( ( [ name, pinned ] ) =>
+			add( `${ name }-Darwin-${ arch }--default`, pinned, 2 )
+		),
+	] );
+	if ( extensions.includes( 'apcu' ) ) {
+		await add( 'apcu', APCU_SOURCE, 1, 'php-src/ext/apcu' );
+	}
+	deps.writeFile(
+		resolve( downloadsDir, '.lock.json' ),
+		JSON.stringify( lock, null, '\t' )
+	);
+
+	const packageDir = resolve( spcDir, `pkgroot/${ arch }-darwin` );
+	const pkgConfigArchive = await deps.fetchPinned( pkgConfig, downloadsDir );
+	deps.mkdir( packageDir, { recursive: true } );
+	deps.run( 'tar', [
+		'-xf',
+		pkgConfigArchive,
+		'-C',
+		packageDir,
+		'--strip-components',
+		'1',
+	] );
+}
+
 export async function installPhp(
 	options,
 	{
@@ -428,7 +421,9 @@ export async function installPhp(
 		mkdir: mkdirSync,
 		copyFile: copyFileSync,
 		chmod: chmodSync,
-		ensureDownload,
+		writeFile: writeFileSync,
+		fetchPinned,
+		checkHash,
 		run,
 		output,
 		log: console.log,
@@ -451,13 +446,17 @@ export async function installPhp(
 		return;
 	}
 
-	const spcUrl = `https://github.com/crazywhalecc/static-php-cli/releases/download/${ spcVersion }/${ descriptor.spcAsset }`;
-	const spcDownload = resolve( cacheDir, descriptor.spcAsset );
-	const spcDir = resolve( cacheDir, `spc-build-${ spcVersion }` );
+	const spcDir = resolve(
+		cacheDir,
+		`spc-build-${ spcVersion }-php-${ phpVersion }`
+	);
 	const spcBin = resolve( spcDir, descriptor.spcExecutable );
 	const builtPhp = resolve( spcDir, descriptor.builtPhp );
 
-	await deps.ensureDownload( spcUrl, spcDownload );
+	const spcDownload = await deps.fetchPinned(
+		SPC[ descriptor.spcAsset ],
+		cacheDir
+	);
 	if ( ! deps.exists( spcBin ) ) {
 		deps.mkdir( spcDir, { recursive: true } );
 		if ( descriptor.archive ) {
@@ -469,22 +468,6 @@ export async function installPhp(
 	}
 
 	if ( ! deps.exists( builtPhp ) || options.rebuild ) {
-		if ( descriptor.archive ) {
-			const pkgConfig = resolve(
-				spcDir,
-				'pkgroot',
-				descriptor.spcPackageRoot,
-				'bin/pkg-config'
-			);
-			if ( ! deps.exists( pkgConfig ) ) {
-				deps.run( spcBin, [ 'install-pkg', 'pkg-config' ], {
-					cwd: spcDir,
-				} );
-			}
-		} else {
-			deps.run( spcBin, [ 'doctor', '--auto-fix' ], { cwd: spcDir } );
-		}
-
 		const extensionList = extensions.join( ',' );
 		const buildArgs = [ 'build', extensionList, '--build-cli' ];
 
@@ -501,20 +484,33 @@ export async function installPhp(
 			'pcre.jit=1'
 		);
 
-		deps.run(
-			spcBin,
-			[
-				'download',
-				`--for-extensions=${ extensionList }`,
-				`--with-php=${ phpVersion }`,
-				'--prefer-pre-built',
-				'--retry=2',
-			],
-			{ cwd: spcDir }
-		);
-		deps.run( spcBin, [ 'switch-php-version', phpVersion ], {
-			cwd: spcDir,
-		} );
+		if ( descriptor.spcArch ) {
+			await preparePinnedSources(
+				spcDir,
+				descriptor.spcArch,
+				extensions,
+				deps
+			);
+		} else {
+			// static-php-cli picks the Windows libraries and tools itself, so only
+			// PHP is pinned there.
+			deps.run( spcBin, [ 'doctor', '--auto-fix' ], { cwd: spcDir } );
+			deps.run(
+				spcBin,
+				[
+					'download',
+					`--for-extensions=${ extensionList }`,
+					`--with-php=${ phpVersion }`,
+					'--prefer-pre-built',
+					'--retry=2',
+				],
+				{ cwd: spcDir }
+			);
+			deps.checkHash(
+				PHP_SOURCE,
+				resolve( spcDir, 'downloads', basename( PHP_SOURCE.url ) )
+			);
+		}
 		deps.run( spcBin, buildArgs, { cwd: spcDir } );
 	}
 

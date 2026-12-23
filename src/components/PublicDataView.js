@@ -1,8 +1,15 @@
-import { Component, useState, useMemo, useCallback } from '@wordpress/element';
+import {
+	Component,
+	useState,
+	useMemo,
+	useCallback,
+	useRef,
+} from '@wordpress/element';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { __ } from '@wordpress/i18n';
 
 import usePublicRows, { isPublicSortSupported } from '../hooks/usePublicRows';
+import usePublicSubItems from '../hooks/usePublicSubItems';
 import { buildPublicFields } from '../hooks/publicFieldMapping';
 import { normalizeView } from './dataViewColumns';
 import {
@@ -17,7 +24,9 @@ import {
 	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
 	normalizeLayoutType,
 } from './dataViewLayouts';
+import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import PublicBoard from './board/PublicBoard';
+import { PublicSubItemsContext } from './PublicTitle';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -168,8 +177,9 @@ export function normalizePublicView( view ) {
 		layoutByType,
 		fieldsByType: normalizeFieldsByType( source.fieldsByType ),
 	};
-	delete normalized.infiniteScrollEnabled;
-	delete normalized.startPosition;
+	for ( const key of INFINITE_SCROLL_KEYS ) {
+		delete normalized[ key ];
+	}
 	return normalized;
 }
 
@@ -252,7 +262,11 @@ export default function PublicDataView( {
 		fields: fieldDefs,
 		paginationInfo,
 		isLoading,
+		error,
+		retry,
 	} = usePublicRows( rowsInit, safeView.page );
+	const { rows, subItems } = usePublicSubItems( rowsInit, data );
+	const viewRef = useRef();
 
 	const onChangeView = useCallback( ( next ) => {
 		setView( ( current ) =>
@@ -265,17 +279,46 @@ export default function PublicDataView( {
 		);
 	}, [] );
 
+	// The Retry button goes away once clicked, so focus moves to the view.
+	const onRetry = () => {
+		viewRef.current?.focus();
+		retry();
+	};
+
 	return (
-		<ReadOnlyDataView
-			view={ safeView }
-			fieldDefs={ fieldDefs }
-			data={ data }
-			paginationInfo={ paginationInfo }
-			// The server already searched, filtered and cut the page.
-			isServerPaginated={ rowsInit?.mode === 'pages' }
-			isLoading={ isLoading }
-			onChangeView={ onChangeView }
-		/>
+		<div
+			ref={ viewRef }
+			className="cortext-public-data-view"
+			tabIndex={ -1 }
+		>
+			{ /* Mounted from the start, so screen readers announce the error. */ }
+			<div role="status">
+				{ error && (
+					<div className="cortext-public-data-view-error">
+						{ __( "Couldn't load documents.", 'cortext' ) }{ ' ' }
+						<button
+							type="button"
+							className="cortext-public-data-view-error__retry"
+							onClick={ onRetry }
+						>
+							{ __( 'Retry', 'cortext' ) }
+						</button>
+					</div>
+				) }
+			</div>
+			<PublicSubItemsContext.Provider value={ subItems }>
+				<ReadOnlyDataView
+					view={ safeView }
+					fieldDefs={ fieldDefs }
+					data={ rows }
+					paginationInfo={ paginationInfo }
+					// The server already searched, filtered and cut the page.
+					isServerPaginated={ rowsInit?.mode === 'pages' }
+					isLoading={ isLoading }
+					onChangeView={ onChangeView }
+				/>
+			</PublicSubItemsContext.Provider>
+		</div>
 	);
 }
 

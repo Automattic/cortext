@@ -8,7 +8,9 @@ jest.mock( '@wordpress/core-data', () => ( {
 import {
 	READ_ONLY_ARCHIVED,
 	READ_ONLY_FROZEN,
+	READ_ONLY_NO_ACCESS,
 	READ_ONLY_TRASHED,
+	canEditRow,
 	getReadOnlyState,
 } from '../../../src/documents/readOnly';
 import { selectCurrentPostReadOnlyState } from '../../../src/documents/readOnlyStore';
@@ -48,6 +50,27 @@ describe( 'getReadOnlyState', () => {
 
 	it( 'treats a missing record as editable', () => {
 		expect( getReadOnlyState( undefined ) ).toBeNull();
+	} );
+
+	it( "marks a row the user can't edit as read-only", () => {
+		expect(
+			getReadOnlyState( { status: 'private', cortext_can_edit: false } )
+		).toBe( READ_ONLY_NO_ACCESS );
+		expect(
+			getReadOnlyState( { status: 'private', cortext_can_edit: true } )
+		).toBeNull();
+		expect(
+			getReadOnlyState( { status: 'trash', cortext_can_edit: false } )
+		).toBe( READ_ONLY_TRASHED );
+	} );
+} );
+
+describe( 'canEditRow', () => {
+	it( 'is false only when the server says the row is off limits', () => {
+		expect( canEditRow( { cortext_can_edit: false } ) ).toBe( false );
+		expect( canEditRow( { cortext_can_edit: true } ) ).toBe( true );
+		expect( canEditRow( { id: 1 } ) ).toBe( true );
+		expect( canEditRow( undefined ) ).toBe( true );
 	} );
 } );
 

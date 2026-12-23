@@ -16,6 +16,7 @@ use Cortext\PostType\Document;
 use Cortext\Collections\ViewConfig;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\SavedViewToken;
+use Cortext\SubItems;
 use WP_Block;
 use WP_REST_Request;
 
@@ -45,6 +46,76 @@ final class DataView {
 	public static function default_view(): array {
 		$metadata = wp_json_file_decode( self::block_path() . '/block.json', array( 'associative' => true ) );
 		return (array) ( $metadata['attributes']['view']['default'] ?? array() );
+	}
+
+	/**
+	 * Attributes of every data-view block in the content that shows the
+	 * collection, nested blocks included.
+	 *
+	 * FIXME: parse_blocks does not follow dynamic block references: synced
+	 * patterns (core/block), reusable blocks, and any future template-part-
+	 * style indirection won't be walked. A collection shown only through one
+	 * of those is missed, and visitors of its public view see titles only,
+	 * or no rows when the view filters by a property.
+	 *
+	 * @param string $content       Serialized block content.
+	 * @param int    $collection_id Collection to match.
+	 * @param bool   $shown_only    Whether to skip blocks hidden in the editor,
+	 *                              which the public page leaves out.
+	 * @return array[] Block attributes.
+	 */
+	public static function blocks_for_collection( string $content, int $collection_id, bool $shown_only = false ): array {
+		$matches = array();
+		$walk    = static function ( array $blocks ) use ( &$walk, &$matches, $collection_id, $shown_only ): void {
+			foreach ( $blocks as $block ) {
+				if ( $shown_only && false === ( $block['attrs']['metadata']['blockVisibility'] ?? null ) ) {
+					continue;
+				}
+				if (
+					self::BLOCK_NAME === ( $block['blockName'] ?? null )
+					&& (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id
+				) {
+					$matches[] = $block['attrs'];
+				}
+				if ( ! empty( $block['innerBlocks'] ) ) {
+					$walk( $block['innerBlocks'] );
+				}
+			}
+		};
+		$walk( parse_blocks( $content ) );
+		return $matches;
+	}
+
+	/**
+	 * IDs of the collections the data-view blocks in some content show, at
+	 * any depth, each once.
+	 *
+	 * Blocks reached only through another post, such as a synced pattern,
+	 * aren't followed.
+	 *
+	 * @param string $content Serialized block content.
+	 * @return int[]
+	 */
+	public static function collection_ids_in( string $content ): array {
+		if ( ! str_contains( $content, '<!-- wp:' . self::BLOCK_NAME ) ) {
+			return array();
+		}
+
+		$ids  = array();
+		$walk = static function ( array $blocks ) use ( &$walk, &$ids ): void {
+			foreach ( $blocks as $block ) {
+				$collection_id = (int) ( $block['attrs']['collectionId'] ?? 0 );
+				if ( self::BLOCK_NAME === ( $block['blockName'] ?? null ) && $collection_id > 0 ) {
+					$ids[ $collection_id ] = $collection_id;
+				}
+				if ( ! empty( $block['innerBlocks'] ) ) {
+					$walk( $block['innerBlocks'] );
+				}
+			}
+		};
+		$walk( parse_blocks( $content ) );
+
+		return array_values( $ids );
 	}
 
 	/**
@@ -90,12 +161,17 @@ final class DataView {
 		$row_query = new RowsFilterQuery();
 		$schema    = $row_query->field_schema_for( (int) $collection_id );
 		$views     = array();
-		foreach ( $this->public_views( $attributes, $block ) as $index => $view_entry ) {
+		$source_id = (int) ( $block->context['postId'] ?? 0 );
+		$source    = PublicViewFields::source_token( $source_id );
+		$keys      = PublicViewFields::for_source( $source, (int) $collection_id, Document::collection_field_ids( (int) $collection_id ) );
+		$shown     = PublicViewFields::shown_schema( $schema, $keys );
+		$nests     = isset( $keys[ PublicViewFields::SUB_ITEMS ] ) && SubItems::parent_field_id( (int) $collection_id ) > 0;
+		foreach ( self::views_for_block( $attributes, $source_id ) as $index => $view_entry ) {
 			$views[] = array(
 				'slug'  => $view_entry['slug'],
 				'title' => $view_entry['title'],
 				'view'  => $view_entry['view'],
-				'rows'  => self::rows_init( (int) $collection_id, $view_entry['view'], $row_query, $schema, 0 === $index ),
+				'rows'  => self::rows_init( (int) $collection_id, $source, $view_entry['view'], $row_query, $schema, $shown, $nests, 0 === $index ),
 			);
 		}
 
@@ -131,25 +207,38 @@ final class DataView {
 	 * fetch it instead: rows can show relations they can read and visitors
 	 * can't, and the page HTML may end up in a cache.
 	 *
+	 * The query names the document the block sits in as `source`, signed: the
+	 * rows endpoint reads that document's blocks to know which properties
+	 * visitors may see. It refuses a sort or group by any other, so the query
+	 * leaves those out.
+	 *
+	 * A table that shows sub-items under their parent asks for the top level
+	 * only, and is `nested`: the browser asks for a row's sub-items, with the
+	 * same query, when someone opens it.
+	 *
 	 * @param int             $collection_id Collection post ID.
+	 * @param string          $source        Signed document the block sits in, see PublicViewFields::source_token().
 	 * @param array           $view          A saved view of the block.
 	 * @param RowsFilterQuery $row_query     Row filter compiler.
 	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
+	 * @param array           $shown         The part of the schema visitors may see.
+	 * @param bool            $nests         Whether tables can show the collection's sub-items under their parent.
 	 * @param bool            $opens         Whether this view opens with the page.
-	 * @return array{url:string,mode:string,query:array,firstPage:array|null}
+	 * @return array{url:string,mode:string,nested:bool,query:array,firstPage:array|null}
 	 */
-	private static function rows_init( int $collection_id, array $view, RowsFilterQuery $row_query, array $schema, bool $opens ): array {
+	private static function rows_init( int $collection_id, string $source, array $view, RowsFilterQuery $row_query, array $schema, array $shown, bool $nests, bool $opens ): array {
 		$query = array(
 			'trait'   => $collection_id,
 			'context' => 'view',
+			'source'  => $source,
 		);
 
-		$sort = self::server_order( $view['sort'] ?? null, $schema );
+		$sort = self::server_order( $view['sort'] ?? null, $shown );
 		if ( null !== $sort ) {
 			$query['sort'] = $sort;
 		}
 		$group_by = $view['groupBy'] ?? null;
-		$group    = self::server_order( $group_by, $schema );
+		$group    = self::server_order( $group_by, $shown );
 		if ( null !== $group ) {
 			$query['group'] = $group;
 		}
@@ -157,18 +246,23 @@ final class DataView {
 		$saved_view = SavedViewToken::args_for( $collection_id, $view );
 		$filters    = $row_query->expand_status_groups( $view['filters'] ?? array(), $schema );
 		$loads_all  = 'board' === ( $view['type'] ?? '' )
-			|| ( ! empty( $group_by['field'] ) && null === $group )
+			|| ( ! empty( $group_by['field'] ) && null === self::server_order( $group_by, $schema ) )
 			|| is_wp_error( $row_query->compile_filters( $filters, $schema, $collection_id ) );
 
 		if ( $loads_all ) {
 			return array(
 				'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
 				'mode'      => 'all',
+				'nested'    => false,
 				'query'     => $query + array( 'per_page' => self::MAX_PER_PAGE ),
 				'firstPage' => null,
 			);
 		}
 
+		$nested = $nests && PublicViewFields::can_nest( $view );
+		if ( $nested ) {
+			$query['parent'] = '0';
+		}
 		$query += $saved_view + array(
 			'per_page' => min( self::MAX_PER_PAGE, max( 1, (int) ( $view['perPage'] ?? 25 ) ) ),
 		);
@@ -176,6 +270,7 @@ final class DataView {
 		return array(
 			'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
 			'mode'      => 'pages',
+			'nested'    => $nested,
 			'query'     => $query,
 			'firstPage' => ! $opens || is_user_logged_in()
 				? null
@@ -234,13 +329,12 @@ final class DataView {
 	 * blocks keep them in their attributes. A block saved before named views
 	 * has its single `view`.
 	 *
-	 * @param array         $attributes Block attributes.
-	 * @param WP_Block|null $block      Block instance, for the post context.
+	 * @param array $attributes Block attributes.
+	 * @param int   $post_id    Document the block sits in.
 	 * @return array<int,array{slug:string,title:string,view:array}>
 	 */
-	private function public_views( array $attributes, ?WP_Block $block ): array {
+	public static function views_for_block( array $attributes, int $post_id ): array {
 		$collection_id = (int) $attributes['collectionId'];
-		$post_id       = (int) ( $block->context['postId'] ?? 0 );
 
 		if ( $collection_id === $post_id ) {
 			return ViewConfig::for_collection( $collection_id )['view_list'];

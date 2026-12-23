@@ -34,7 +34,7 @@ final class Test_Admin_Screen extends BaseTestCase {
 		}
 
 		$this->assertNotNull( $cortext_item, 'Cortext menu entry was not registered.' );
-		$this->assertSame( 'edit_posts', $cortext_item[1], 'Cortext menu capability should be edit_posts.' );
+		$this->assertSame( 'publish_posts', $cortext_item[1], 'Cortext menu capability should be publish_posts.' );
 		$this->assertSame( 'Cortext', $cortext_item[0], 'Cortext menu title should be "Cortext".' );
 		$this->assertSame( 'dashicons-welcome-write-blog', $cortext_item[6], 'Cortext should keep the compact wp-admin menu icon.' );
 
@@ -51,6 +51,14 @@ final class Test_Admin_Screen extends BaseTestCase {
 
 		$this->assertStringContainsString( 'cortext-fullscreen', $classes );
 		$this->assertStringStartsWith( 'wp-admin ', $classes );
+	}
+
+	public function test_add_body_class_lets_embeds_keep_their_height_in_the_canvas(): void {
+		set_current_screen( Screen::HOOK_SUFFIX );
+
+		$classes = ( new Screen() )->add_body_class( 'wp-admin' );
+
+		$this->assertContains( 'wp-embed-responsive', explode( ' ', $classes ) );
 	}
 
 	public function test_render_favicon_follows_the_browser_scheme(): void {

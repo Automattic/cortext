@@ -10,10 +10,13 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { box as archiveIcon, closeSmall, trash } from '@wordpress/icons';
 
 // `layout` replaces DataViews' own layout, for layouts Cortext renders itself.
+// `viewOptions` shows first in View options:
+// tech-debt.md#td-dataviews-view-options-slot.
 export function DataViewsChrome( {
 	footer,
 	header,
 	viewControls = null,
+	viewOptions = null,
 	layoutSwitcher,
 	layout = <DataViews.Layout />,
 	newButton = null,
@@ -44,7 +47,9 @@ export function DataViewsChrome( {
 				>
 					{ viewControls }
 					{ layoutSwitcher }
-					<DataViews.ViewConfig />
+					<DataViews.ViewConfig title={ __( 'Settings', 'cortext' ) }>
+						{ viewOptions }
+					</DataViews.ViewConfig>
 					{ newButton }
 				</HStack>
 			</HStack>

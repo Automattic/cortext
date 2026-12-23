@@ -1,3 +1,4 @@
+@use "@wordpress/base-styles/breakpoints" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-workspace {
@@ -117,5 +118,50 @@
 
 	.components-button:disabled {
 		opacity: 0.4;
+	}
+}
+
+// Phones and tablets bring their own way back. A narrow window on a computer
+// may not, like the desktop app's, so it keeps the buttons.
+@media (max-width: #{$break-medium - 1px}) and (pointer: coarse) {
+
+	.cortext-topbar__history-nav {
+		display: none;
+	}
+}
+
+// On narrow screens the bar keeps the sidebar toggle, the document's name and
+// its actions. The buttons that fold and customize properties are in the
+// document's details too.
+@media (max-width: #{$break-medium - 1px}) {
+
+	.cortext-topbar {
+		padding-inline: $grid-unit-10;
+
+		&__sidebar-toggle.components-button {
+			flex: 0 0 auto;
+			width: $grid-unit-40;
+			min-width: $grid-unit-40;
+			height: $grid-unit-40;
+			padding: 0;
+			justify-content: center;
+		}
+
+		&__actions {
+			gap: $grid-unit-05;
+		}
+
+		.cortext-breadcrumbs__item:not(:last-child),
+		.cortext-breadcrumbs__separator {
+			display: none;
+		}
+	}
+
+	.cortext-document-actions {
+		gap: $grid-unit-05;
+
+		&__fields.components-button {
+			display: none;
+		}
 	}
 }

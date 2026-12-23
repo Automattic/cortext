@@ -1,6 +1,7 @@
 import {
 	closestCenter,
 	DndContext,
+	DragOverlay,
 	PointerSensor,
 	useSensor,
 	useSensors,
@@ -22,6 +23,7 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
@@ -37,6 +39,7 @@ import {
 	trash,
 } from '@wordpress/icons';
 
+import useSortableDrop from '../hooks/useSortableDrop';
 import { isComposingEvent } from '../utils/keyboard';
 import {
 	BOARD_LAYOUT_TYPE,
@@ -55,6 +58,9 @@ function moreLabel( count ) {
 		count
 	);
 }
+
+// A dragged tab slides along the bar, like the tabs it passes.
+const alongTheBar = ( { transform } ) => ( { ...transform, y: 0 } );
 
 // The views whose tabs fit in `available` pixels, in their order. When some
 // don't fit, room is kept for the "more" button, and the active view always
@@ -309,7 +315,9 @@ function ViewTab( {
 					{ ...listeners }
 					className={
 						'cortext-collection-view-bar__tab' +
-						( isDragging ? ' is-dragging' : '' )
+						// Not `is-dragging`: the block editor fades anything
+						// with that class in the canvas to 10%.
+						( isDragging ? ' cortext-drop-placeholder' : '' )
 					}
 					role="tab"
 					aria-selected={ isActive }
@@ -340,6 +348,30 @@ function ViewTab( {
 			) }
 			renderContent={ renderMenu }
 		/>
+	);
+}
+
+// The lifted copy of a dragged tab. The tab stays in the bar as the place it
+// will land on.
+function ViewTabCopy( { entry, isActive } ) {
+	return (
+		<div
+			className="cortext-drag-lift cortext-drag-lift--chip cortext-collection-view-bar__tab-copy"
+			aria-hidden="true"
+			inert=""
+		>
+			<Button
+				className="cortext-collection-view-bar__tab"
+				role="tab"
+				aria-selected={ isActive }
+				tabIndex={ -1 }
+				icon={ layoutIcon( entry.view.type ) }
+			>
+				<span className="cortext-collection-view-bar__tab-label">
+					{ entry.title }
+				</span>
+			</Button>
+		</div>
 	);
 }
 
@@ -509,22 +541,40 @@ export default function CollectionViewTabs( {
 	const sensors = useSensors(
 		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } )
 	);
-	const onDragStart = () => {
+	// Views by name, for screen readers.
+	const labels = useMemo(
+		() =>
+			new Map( viewList.map( ( entry ) => [ entry.slug, entry.title ] ) ),
+		[ viewList ]
+	);
+	const {
+		draggedId: draggedSlug,
+		dropAnimation,
+		accessibility,
+		...drag
+	} = useSortableDrop( {
+		labels,
+		onMove: ( { active, over } ) =>
+			onMove( active.id, slugs.indexOf( over.id ) ),
+		getOwnerWindow: () => barRef.current?.ownerDocument?.defaultView,
+	} );
+	const onDragStart = ( event ) => {
+		drag.onDragStart( event );
 		isDraggingRef.current = true;
 		setIsMenuOpen( false );
 	};
 	// The click that ends a drag must not open the menu.
-	const onDragCancel = () => {
+	const afterDrag = ( handler ) => ( event ) => {
+		handler( event );
 		setTimeout( () => {
 			isDraggingRef.current = false;
 		} );
 	};
-	const onDragEnd = ( { active, over } ) => {
-		onDragCancel();
-		if ( over && active.id !== over.id ) {
-			onMove( active.id, slugs.indexOf( over.id ) );
-		}
-	};
+	const onDragCancel = afterDrag( drag.onDragCancel );
+	const onDragEnd = afterDrag( drag.onDragEnd );
+	const draggedEntry = viewList.find(
+		( entry ) => entry.slug === draggedSlug
+	);
 
 	const activeEntry = viewList[ activeIndex ] ?? viewList[ 0 ];
 	const finishRename = ( slug, title ) => {
@@ -593,6 +643,7 @@ export default function CollectionViewTabs( {
 			</div>
 			<DndContext
 				sensors={ sensors }
+				accessibility={ accessibility }
 				collisionDetection={ closestCenter }
 				onDragStart={ onDragStart }
 				onDragCancel={ onDragCancel }
@@ -630,6 +681,17 @@ export default function CollectionViewTabs( {
 							) ) }
 					</div>
 				</SortableContext>
+				<DragOverlay
+					dropAnimation={ dropAnimation }
+					modifiers={ [ alongTheBar ] }
+				>
+					{ draggedEntry ? (
+						<ViewTabCopy
+							entry={ draggedEntry }
+							isActive={ draggedEntry.slug === activeSlug }
+						/>
+					) : null }
+				</DragOverlay>
 			</DndContext>
 			{ hiddenViews.length > 0 && (
 				<Dropdown

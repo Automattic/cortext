@@ -8,6 +8,7 @@ import {
 	PROPERTY_CLASS,
 	PROPERTY_EMPTY_ATTRIBUTE,
 } from './constants';
+import { primeMentionTargetIcon } from './icon';
 
 // What a picked `@` option saves, and how it reads in the list. Kept apart
 // from the completer so other completers can reuse it without loading the
@@ -52,6 +53,11 @@ export function getMentionCompletion( option ) {
 	}
 
 	const { id, title, url } = option;
+	// A picked option already carries the icon, so the new mention shows it
+	// at once. Callers that only know the title leave it to the lookup.
+	if ( option.icon !== undefined ) {
+		primeMentionTargetIcon( option );
+	}
 	const label = title || __( '(untitled)', 'cortext' );
 	return (
 		<>

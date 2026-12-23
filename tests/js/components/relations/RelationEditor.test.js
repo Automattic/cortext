@@ -7,7 +7,8 @@ import {
 } from '@testing-library/react';
 
 const mockCreateRowDocument = jest.fn();
-jest.mock( '../../../../src/components/rowDocumentCreation', () => ( {
+jest.mock( '../../../../src/documents/actions', () => ( {
+	...jest.requireActual( '../../../../src/documents/actions' ),
 	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 jest.mock( '../../../../src/hooks/useCollectionRows', () => ( {
@@ -24,11 +25,6 @@ jest.mock( '../../../../src/hooks/useCollectionRowsByIds', () => ( {
 jest.mock( '../../../../src/hooks/useDebouncedValue', () => ( {
 	__esModule: true,
 	default: jest.fn( ( value ) => value ),
-} ) );
-
-const mockTouchRecent = jest.fn();
-jest.mock( '../../../../src/hooks/useRecents', () => ( {
-	useRecents: () => ( { touchRecent: mockTouchRecent } ),
 } ) );
 
 import RelationEditor from '../../../../src/components/relations/RelationEditor';
@@ -55,7 +51,6 @@ async function flushPopoverEffects() {
 
 beforeEach( () => {
 	mockCreateRowDocument.mockReset();
-	mockTouchRecent.mockReset();
 	useDebouncedValue.mockImplementation( ( value ) => value );
 	mockRowsResponse();
 	useCollectionRowsByIds.mockReturnValue( {
@@ -270,9 +265,18 @@ describe( 'RelationEditor', () => {
 		await flushPopoverEffects();
 	} );
 
-	it( 'keeps the relation icon in selected toggle chips', async () => {
+	it( 'shows the document icon in selected toggle chips', async () => {
 		useCollectionRowsByIds.mockReturnValue( {
-			rows: [ { id: 22, title: { raw: 'Ada Lovelace' } } ],
+			rows: [
+				{
+					id: 22,
+					title: { raw: 'Ada Lovelace' },
+					// The picker knows its documents as whole rows.
+					meta: {
+						cortext_document_icon: '{"type":"emoji","value":"🚀"}',
+					},
+				},
+			],
 			isLoading: false,
 			error: null,
 		} );
@@ -292,8 +296,8 @@ describe( 'RelationEditor', () => {
 			'.cortext-relation-edit__toggle-ref'
 		);
 		expect(
-			chip.querySelector( '.cortext-relation-ref__icon' )
-		).toBeInTheDocument();
+			chip.querySelector( '.cortext-relation-icon' )
+		).toHaveTextContent( '🚀' );
 		expect(
 			chip.querySelector( '.cortext-relation-ref__title' )
 		).toHaveTextContent( 'Ada Lovelace' );
@@ -335,7 +339,7 @@ describe( 'RelationEditor', () => {
 		);
 		expect(
 			screen.getByRole( 'button', { name: 'Assignee' } )
-		).toHaveAccessibleDescription( 'Ada Lovelace (archived)' );
+		).toHaveAccessibleDescription( 'Ada Lovelace (archived) Alan Turing' );
 		await flushPopoverEffects();
 	} );
 
@@ -478,12 +482,71 @@ describe( 'RelationEditor', () => {
 			} )
 		);
 		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 44 ] ) );
-		expect( mockTouchRecent ).toHaveBeenCalledWith( {
-			id: 44,
-			collectionId: 9,
-		} );
 		expect( refreshTargetRows ).toHaveBeenCalled();
 		await flushPopoverEffects();
+	} );
+
+	function renderPicker( onSave ) {
+		render(
+			<RelationEditor
+				value={ [] }
+				relation={ { targetCollectionId: 9, multiple: true } }
+				onSave={ onSave }
+				onCancel={ jest.fn() }
+				label="Assignee"
+			/>
+		);
+		const search = screen.getByLabelText( 'Search' );
+		return ( text ) => {
+			fireEvent.change( search, { target: { value: text } } );
+			fireEvent.keyDown( search, { key: 'Enter' } );
+		};
+	}
+
+	it( 'links the first match on Enter', async () => {
+		mockRowsResponse( {
+			data: [
+				{ id: 22, title: { raw: 'Ada Lovelace' } },
+				{ id: 33, title: { raw: 'Ada Byron' } },
+			],
+		} );
+		const onSave = jest.fn().mockResolvedValue( true );
+		renderPicker( onSave )( 'Ada' );
+
+		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 22 ] ) );
+		await flushPopoverEffects();
+	} );
+
+	it( 'creates what was typed on Enter when nothing matches', async () => {
+		mockRowsResponse( { collection: { title: { raw: 'People' } } } );
+		mockCreateRowDocument.mockResolvedValue( {
+			id: 44,
+			title: { raw: 'New Ada' },
+		} );
+		const onSave = jest.fn().mockResolvedValue( true );
+		renderPicker( onSave )( 'New Ada' );
+
+		await waitFor( () =>
+			expect( mockCreateRowDocument ).toHaveBeenCalledWith( {
+				title: 'New Ada',
+				collectionId: 9,
+			} )
+		);
+		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 44 ] ) );
+		await flushPopoverEffects();
+	} );
+
+	it( 'ignores Enter until the search has caught up', async () => {
+		useDebouncedValue.mockImplementation( () => '' );
+		mockRowsResponse( {
+			data: [ { id: 22, title: { raw: 'Ada Lovelace' } } ],
+		} );
+		const onSave = jest.fn().mockResolvedValue( true );
+		renderPicker( onSave )( 'Grace' );
+
+		await flushPopoverEffects();
+		expect( onSave ).not.toHaveBeenCalled();
+		expect( mockCreateRowDocument ).not.toHaveBeenCalled();
 	} );
 
 	it( 'keeps the picker open and shows the error when row creation fails', async () => {
@@ -517,7 +580,6 @@ describe( 'RelationEditor', () => {
 			await screen.findByText( 'The row could not be saved.' )
 		).toBeInTheDocument();
 		expect( onSave ).not.toHaveBeenCalled();
-		expect( mockTouchRecent ).not.toHaveBeenCalled();
 		expect( refreshTargetRows ).not.toHaveBeenCalled();
 		await flushPopoverEffects();
 	} );

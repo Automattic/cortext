@@ -41,9 +41,11 @@ final class DocumentFreeze {
 			Document::POST_TYPE,
 			self::REST_FIELD,
 			array(
-				'get_callback' => static fn( array $post ): ?array => self::details( (int) $post['id'] ),
+				'get_callback' => static fn( array $post ): ?array => current_user_can( 'edit_post', (int) $post['id'] )
+					? self::details( (int) $post['id'] )
+					: null,
 				'schema'       => array(
-					'description' => __( 'Who locked the document and when, or null when it is not locked.', 'cortext' ),
+					'description' => __( 'Who locked the document and when, or null when it is not locked or the user can not edit it.', 'cortext' ),
 					'type'        => array( 'object', 'null' ),
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,

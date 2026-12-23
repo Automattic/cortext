@@ -15,6 +15,7 @@ import {
 	useMemo,
 	useReducer,
 	useRef,
+	useState,
 } from '@wordpress/element';
 
 // Lazy-loading Canvas keeps its Cortext subtree (publish toggle, page
@@ -31,6 +32,10 @@ import {
 const Canvas = lazy( () =>
 	import( /* webpackChunkName: "editor" */ '../components/Canvas' )
 );
+// The graph pulls in a layout library, so it loads when first opened.
+const GraphPane = lazy( () =>
+	import( /* webpackChunkName: "graph" */ '../components/graph/GraphPane' )
+);
 import CanvasSkeleton from '../components/CanvasSkeleton';
 import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
@@ -44,11 +49,16 @@ import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
 import { CanvasProgressBar } from '../components/Skeleton';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import CortextSnackbars from '../components/CortextSnackbars';
+import DocumentVisibilityHost from '../components/DocumentVisibilityHost';
 import { useSurfaceFocusIntent } from '../components/SurfaceFocusContext';
 import { useActiveEditor } from '../components/ActiveEditorContext';
 import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocus';
 import WorkspaceTopBar from '../components/WorkspaceTopBar';
-import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../components/page-queries';
+import {
+	ACTIVE_PAGES_QUERY,
+	HOME_FALLBACK_QUERY,
+	POST_TYPE,
+} from '../components/page-queries';
 import { firstDocumentInTree } from '../components/document-tree';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
@@ -58,9 +68,10 @@ import {
 } from '../hooks/viewTransition';
 import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
+import { usePreloadAncestors } from '../hooks/useAncestors';
 import useCollectionFields from '../hooks/useCollectionFields';
-import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
-import { TEMPLATE_POST_TYPE } from '../templates/actions';
+import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
+import { TEMPLATE_POST_TYPE, templateCollectionId } from '../templates/actions';
 import EmptyState from './EmptyState';
 import { computeDocumentUri, useResolveDocument } from './useResolveEntity';
 import { init, parseTarget, reducer } from './entityRouteReducer';
@@ -84,10 +95,14 @@ function LoadingPane( { active } ) {
 	);
 }
 
-function NotFoundPane() {
+function NotFoundPane( { forbidden = false } ) {
 	return (
 		<div className="cortext-canvas__empty">
-			<p>{ __( "That document doesn't exist.", 'cortext' ) }</p>
+			<p>
+				{ forbidden
+					? __( "You don't have access to this document.", 'cortext' )
+					: __( "That document doesn't exist.", 'cortext' ) }
+			</p>
 		</div>
 	);
 }
@@ -180,7 +195,7 @@ function isContentPane( active ) {
 	return active.kind === 'document';
 }
 
-export default function EntityRoute( { history } ) {
+export default function EntityRoute( { history, onOpenSidebar = null } ) {
 	const params = useParams( { strict: false } );
 	const search = useSearch( { strict: false } );
 	const navigate = useNavigate();
@@ -193,11 +208,34 @@ export default function EntityRoute( { history } ) {
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
 	const { registerActiveEditor } = useActiveEditor();
-	const { records: pages, hasResolved: hasResolvedPages } = useEntityRecords(
-		'postType',
-		POST_TYPE,
-		ACTIVE_PAGES_QUERY
-	);
+	const [ state, rawDispatch ] = useReducer( reducer, target, init );
+	const {
+		active,
+		mountedDocumentId,
+		mountedPostType,
+		displayedDocumentId,
+		displayedPostType,
+	} = state;
+
+	const { records: firstPages, hasResolved: hasResolvedFirstPages } =
+		useEntityRecords( 'postType', POST_TYPE, HOME_FALLBACK_QUERY );
+	// No first document doesn't mean there are none: the user may not be able
+	// to read it, or anything else at the top level. The whole list tells, but
+	// it's slow in a large workspace, so it waits until an address with no
+	// document needs it, and stays until the empty pane is out of sight.
+	const needsAllPages =
+		( target.kind === 'empty' || active.kind === 'empty' ) &&
+		! home?.path &&
+		hasResolvedFirstPages &&
+		( firstPages?.length ?? 0 ) === 0;
+	const { records: allPages, hasResolved: hasResolvedAllPages } =
+		useEntityRecords( 'postType', POST_TYPE, ACTIVE_PAGES_QUERY, {
+			enabled: needsAllPages,
+		} );
+	const pages = needsAllPages ? allPages : firstPages;
+	const hasResolvedPages = needsAllPages
+		? hasResolvedAllPages
+		: hasResolvedFirstPages;
 
 	// `pages` spans every non-row document (pages and collections), so an empty
 	// list once resolved means a fresh install with nothing created yet. That is
@@ -218,15 +256,13 @@ export default function EntityRoute( { history } ) {
 		return fallback ? computeDocumentUri( fallback ) : null;
 	}, [ home, pages ] );
 	const isFindingHome = ! hasFoundHome || Boolean( homePath );
-
-	const [ state, rawDispatch ] = useReducer( reducer, target, init );
-	const {
-		active,
-		mountedDocumentId,
-		mountedPostType,
-		displayedDocumentId,
-		displayedPostType,
-	} = state;
+	// The graph mounts the first time it opens and stays, keeping its layout.
+	const [ hasOpenedGraph, setHasOpenedGraph ] = useState( false );
+	useEffect( () => {
+		if ( active.kind === 'graph' ) {
+			setHasOpenedGraph( true );
+		}
+	}, [ active.kind ] );
 	// A template opens in the same canvas as a document, but it's loaded as
 	// it is: it has no place in the tree or collections to look up.
 	const isTemplateTarget =
@@ -305,6 +341,7 @@ export default function EntityRoute( { history } ) {
 		// Chrome's default blend from washing out the transition to white.
 		if (
 			after.active.kind === 'traits' ||
+			after.active.kind === 'graph' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'usage-stats' ||
 			after.active.kind === 'import' ||
@@ -331,6 +368,16 @@ export default function EntityRoute( { history } ) {
 			isTemplateTarget ? target.id : 0,
 			{ enabled: isTemplateTarget }
 		);
+
+	// The document at the end of the breadcrumb's path: the open one, or the
+	// collection a template or a list of templates belongs to.
+	let trailDocumentId = target.id ?? null;
+	if ( isTemplateTarget ) {
+		trailDocumentId = templateCollectionId( targetTemplate );
+	} else if ( target.kind === 'templates' ) {
+		trailDocumentId = target.collectionId;
+	}
+	usePreloadAncestors( trailDocumentId );
 
 	// For document targets that turn out to be rows, we still need a collection
 	// field schema for the property panel. Prefer the collection the row was
@@ -517,6 +564,7 @@ export default function EntityRoute( { history } ) {
 			entity,
 			isResolving,
 			notFound,
+			forbidden,
 			id: resolvedFor,
 		} = documentResolution;
 		if ( resolvedFor !== target.id ) {
@@ -542,6 +590,7 @@ export default function EntityRoute( { history } ) {
 			dispatch( {
 				type: 'DOCUMENT_NOT_FOUND',
 				id: target.id,
+				forbidden,
 			} );
 		}
 	}, [
@@ -658,10 +707,7 @@ export default function EntityRoute( { history } ) {
 	// The lifecycle actions synchronize entity records and invalidate every
 	// affected list. The route adds reveal context for the restored document.
 	const onRestoreDocument = useCallback( ( postId, _postType, response ) => {
-		notifySidebarTreeChanged( {
-			parentId: Number( response?.post?.parent ?? 0 ),
-			revealId: Number( postId ),
-		} );
+		revealRestoredDocument( postId, response );
 	}, [] );
 
 	const editorRecentTarget =
@@ -703,6 +749,7 @@ export default function EntityRoute( { history } ) {
 		<>
 			<WorkspaceTopBar
 				history={ history }
+				onOpenSidebar={ onOpenSidebar }
 				paintedDocumentId={ paintedDocumentId }
 				paintedOpenedFromCollectionId={
 					paintedRowContext?.openedFromCollectionId ?? null
@@ -742,6 +789,20 @@ export default function EntityRoute( { history } ) {
 				<WorkspacePane active={ active.kind === 'traits' }>
 					<TraitsPane isActive={ active.kind === 'traits' } />
 				</WorkspacePane>
+				{ hasOpenedGraph ? (
+					<WorkspacePane active={ active.kind === 'graph' }>
+						<Suspense fallback={ null }>
+							<GraphPane
+								isActive={ active.kind === 'graph' }
+								focusId={
+									state.target.kind === 'graph'
+										? state.target.focusId
+										: null
+								}
+							/>
+						</Suspense>
+					</WorkspacePane>
+				) : null }
 				<WorkspacePane active={ active.kind === 'templates' }>
 					<TemplatesPane
 						isActive={ active.kind === 'templates' }
@@ -785,13 +846,14 @@ export default function EntityRoute( { history } ) {
 					active={ active.kind === 'document-not-found' }
 					paneRef={ notFoundPaneRef }
 				>
-					<NotFoundPane />
+					<NotFoundPane forbidden={ Boolean( active.forbidden ) } />
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'loading' }>
 					<LoadingPane active={ active.kind === 'loading' } />
 				</WorkspacePane>
 			</div>
 			<CortextSnackbars />
+			<DocumentVisibilityHost />
 		</>
 	);
 }

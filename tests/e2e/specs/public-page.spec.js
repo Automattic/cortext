@@ -715,6 +715,146 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published table shows sub-items under their parent for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const documentsPath = '/wp/v2/crtxt_documents';
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const documents = [];
+		const fieldIds = [];
+		const create = async ( data ) => {
+			const document = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: { status: 'publish', ...data },
+			} );
+			documents.push( document );
+			return document;
+		};
+		try {
+			const { collection, field } = await createPublishedCollection(
+				requestUtils,
+				`Public sub-items ${ suffix }`
+			);
+			documents.push( collection );
+			fieldIds.push( field.id );
+			const { sub_items: subItems } = await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/collections/${ collection.id }/sub-items`,
+				data: { enabled: true },
+			} );
+			for ( const key of [
+				subItems.parent_field,
+				subItems.children_field,
+			] ) {
+				fieldIds.push( Number( key.replace( 'field-', '' ) ) );
+			}
+			const createRow = ( title, parent, status = 'publish' ) =>
+				create( {
+					title,
+					status,
+					cortext_trait: collection.id,
+					...( parent
+						? {
+								meta: {
+									[ subItems.parent_field ]: [ parent.id ],
+								},
+						  }
+						: {} ),
+				} );
+			const launch = await createRow( 'Launch' );
+			const pressKit = await createRow( 'Press kit', launch );
+			await createRow( 'Photos', pressKit );
+			const hiring = await createRow( 'Hiring' );
+			await createRow( 'Secret interview', hiring, 'draft' );
+			const secret = await createRow( 'Secret plan', null, 'draft' );
+			await createRow( 'Orphan', secret );
+
+			const nested = await create( {
+				title: `Nested ${ suffix }`,
+				content: createDataViewBlockMarkup( collection.id ),
+			} );
+			const filtered = await create( {
+				title: `Filtered ${ suffix }`,
+				content: createDataViewBlockMarkup( collection.id, {
+					filters: [
+						{ field: 'title', operator: 'contains', value: 'P' },
+					],
+				} ),
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( nested.link );
+			const titles = page.locator( 'tbody .cortext-public-title' );
+			const toggle = ( name ) =>
+				page.getByRole( 'button', { name, exact: true } );
+
+			// A document visitors can't see leaves no arrow on its parent,
+			// and its own sub-items list on the top level.
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Hiring',
+				'Orphan',
+			] );
+			await expect( page.locator( 'tbody [aria-expanded]' ) ).toHaveCount(
+				1
+			);
+			expect( await page.content() ).not.toContain( 'Secret' );
+
+			// The keyboard opens a row and stays on its arrow.
+			await toggle( 'Expand Launch' ).focus();
+			await page.keyboard.press( 'Enter' );
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Press kit',
+				'Hiring',
+				'Orphan',
+			] );
+			await expect( toggle( 'Collapse Launch' ) ).toBeFocused();
+			await toggle( 'Expand Press kit' ).click();
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Press kit',
+				'Photos',
+				'Hiring',
+				'Orphan',
+			] );
+			await expect(
+				page.getByRole( 'link', { name: 'Photos', exact: true } )
+			).toHaveAccessibleDescription( 'Hierarchy level 3' );
+
+			await toggle( 'Collapse Launch' ).click();
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Hiring',
+				'Orphan',
+			] );
+
+			// A filter lists every match on one level.
+			await page.goto( filtered.link );
+			await expect(
+				page.locator( 'tbody .cortext-public-row-link' )
+			).toHaveText( [ 'Press kit', 'Photos', 'Orphan' ] );
+			await expect( page.locator( 'tbody [aria-expanded]' ) ).toHaveCount(
+				0
+			);
+		} finally {
+			for ( const { id } of documents.reverse() ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ id }`
+				);
+			}
+			for ( const id of fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ id }`
+				);
+			}
+		}
+	} );
+
 	test( 'published DataView applies saved filters for anonymous visitors', async ( {
 		page,
 		requestUtils,

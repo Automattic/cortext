@@ -13,11 +13,13 @@ import { STATUS_GROUPS } from './statusGroups';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
 import { placeCoordsKey } from '../utils/place';
+import { showsUrlTitle, urlTitleFromMeta } from '../utils/urlLabel';
 import {
 	filesFromValue,
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
 import { peopleFromValue } from '../components/fields/PersonChips';
+import PublicTitle from '../components/PublicTitle';
 import RelationRefChips from '../components/relations/RelationRefChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
@@ -64,15 +66,8 @@ const TITLE_FIELD = {
 	enableSorting: false,
 	filterBy: publicFilterByForType( 'text' ),
 	getValue: ( { item } ) => textValue( item?.title?.rendered ),
-	// A row readers can open links to its page.
-	render: ( { item } ) =>
-		item?.link ? (
-			<a className="cortext-public-row-link" href={ item.link }>
-				{ item?.title?.rendered ?? '' }
-			</a>
-		) : (
-			item?.title?.rendered ?? ''
-		),
+	rendersIcon: true,
+	render: ( { item } ) => <PublicTitle item={ item } />,
 };
 
 // Where a related document's chip leads: its page, when readers can open it.
@@ -183,7 +178,14 @@ function formatPublicRelation( value ) {
 	return refs.map( relationTitle ).filter( Boolean ).join( ', ' );
 }
 
-function formatPublicDisplay( value, type, elements, format, coords ) {
+function formatPublicDisplay(
+	value,
+	type,
+	elements,
+	format,
+	coords,
+	urlTitle
+) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
 	}
@@ -209,7 +211,7 @@ function formatPublicDisplay( value, type, elements, format, coords ) {
 		// their titles instead.
 		return textValue( value );
 	}
-	return formatDisplay( value, type, { elements, format, coords } );
+	return formatDisplay( value, type, { elements, format, coords, urlTitle } );
 }
 
 function textValue( value ) {
@@ -303,8 +305,12 @@ function mapPublicField( fieldDef ) {
 			: 'text';
 	}
 	const elements = elementsFromOptions( fieldDef.options );
-	const format =
-		type === 'unique_id' ? { id_prefix: fieldDef.idPrefix ?? '' } : null;
+	let format = null;
+	if ( type === 'unique_id' ) {
+		format = { id_prefix: fieldDef.idPrefix ?? '' };
+	} else if ( type === 'url' ) {
+		format = { full_address: Boolean( fieldDef.fullAddress ) };
+	}
 
 	const base = {
 		id,
@@ -326,6 +332,9 @@ function mapPublicField( fieldDef ) {
 				format,
 				displayType === 'place'
 					? item?.meta?.[ placeCoordsKey( id ) ]
+					: undefined,
+				showsUrlTitle( displayType, format )
+					? urlTitleFromMeta( item?.meta, id, item?.meta?.[ id ] )
 					: undefined
 			),
 	};

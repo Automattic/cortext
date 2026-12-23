@@ -15,8 +15,9 @@ import { render } from '@testing-library/react';
 import { useSelect, useDispatch } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
 
-import CortextLinkSuggestions from '../../../src/components/CortextLinkSuggestions';
-import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
+import CortextLinkSuggestions, {
+	fetchLinkPickerSuggestions,
+} from '../../../src/components/CortextLinkSuggestions';
 
 let updateSettings;
 
@@ -47,7 +48,7 @@ it( 'installs the Cortext fetcher and disables page creation by default', () => 
 
 	expect( updateSettings ).toHaveBeenCalledWith(
 		expect.objectContaining( {
-			__experimentalFetchLinkSuggestions: fetchCortextLinkSuggestions,
+			__experimentalFetchLinkSuggestions: fetchLinkPickerSuggestions,
 			__experimentalUserCanCreatePages: false,
 			__experimentalCreatePageEntity: undefined,
 		} )
@@ -80,4 +81,20 @@ it( 'lets the full editor create a Cortext document as a child of the current do
 	} );
 	expect( created.id ).toBe( 99 );
 	expect( created.link ).toContain( 'p=99' );
+} );
+
+it( 'leaves document icons out of the link picker, which renders them as components', async () => {
+	apiFetch.mockResolvedValueOnce( [
+		{
+			id: 7,
+			link: 'http://example.test/?p=7',
+			title: { raw: 'Trip budget' },
+			meta: { cortext_document_icon: '{"type":"emoji","value":"💸"}' },
+		},
+	] );
+
+	const [ suggestion ] = await fetchLinkPickerSuggestions( 'trip' );
+
+	expect( suggestion ).toMatchObject( { id: 7, title: 'Trip budget' } );
+	expect( suggestion ).not.toHaveProperty( 'icon' );
 } );

@@ -60,8 +60,6 @@
 		"@dnd-kit/sortable": "^10.0.0",
 		"@emoji-mart/data": "^1.2.1",
 		"@emoji-mart/react": "^1.1.1",
-		"@emotion/cache": "^11.14.0",
-		"@emotion/react": "^11.14.0",
 		"@tanstack/react-router": "^1.170.46",
 		"@wordpress/a11y": "^5.2.0",
 		"@wordpress/api-fetch": "^8.2.0",
@@ -95,6 +93,7 @@
 		"@wordpress/ui": "^0.28.0",
 		"@wordpress/url": "^5.2.0",
 		"cmdk": "^1.1.1",
+		"d3-force": "^3.0.1",
 		"emoji-mart": "^5.6.0"
 	}
 }

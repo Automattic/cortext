@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\FieldTypeRegistry;
@@ -418,8 +419,15 @@ final class RestoreRevisionController {
 			$plan['identity'][ $key ] = get_post_meta( $revision_id, $key, false );
 		}
 
+		// Like a row save, a restore only sets properties of a collection the
+		// user can edit. The rest stay as they are, so the restore still
+		// applies to everything else and Undo has nothing to bring back.
+		$editable = Document::editable_field_ids( ( new Documents() )->find_visible_traits_for_document( get_post( $post_id ) ) );
 		foreach ( Document::trait_field_contexts( $post_id ) as $field_id => $collection_id ) {
 			$plan['collections'][ $collection_id ] = $collection_id;
+			if ( ! isset( $editable[ (int) $field_id ] ) ) {
+				continue;
+			}
 
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
 			// Computed values (rollups, formulas, IDs) are not authored. Writing a
@@ -427,6 +435,12 @@ final class RestoreRevisionController {
 			// the revision predates, so rollups and formulas get recomputed
 			// after the fields they depend on land and IDs keep their number.
 			if ( '' === $field_type || FieldTypeRegistry::is_computed( $field_type ) ) {
+				continue;
+			}
+			// Links into a collection the user can't read stay as they are,
+			// so a restore neither adds nor removes them, and Undo has nothing
+			// to bring back.
+			if ( 'relation' === $field_type && Relations::targets_hidden_collection( $field_id ) ) {
 				continue;
 			}
 
@@ -438,7 +452,12 @@ final class RestoreRevisionController {
 				'collection_id' => $collection_id,
 			);
 			if ( 'relation' === $field_type ) {
-				$prepared = $this->prepare_relation_restore( $post_id, $field_id, $values );
+				$prepared = $this->prepare_relation_restore(
+					$post_id,
+					$field_id,
+					$values,
+					array_map( static fn( array $planned ): ?array => $planned['relation'] ?? null, $plan['fields'] )
+				);
 				if ( $prepared instanceof WP_Error ) {
 					return $prepared;
 				}
@@ -494,16 +513,17 @@ final class RestoreRevisionController {
 	 * @param int     $post_id  Document being restored.
 	 * @param int     $field_id Relation field ID.
 	 * @param mixed[] $values   Row IDs stored on the revision.
+	 * @param array   $planned  Relations the same restore will write, by field ID.
 	 * @return array|WP_Error Output of Relations::prepare_relation_update().
 	 */
-	private function prepare_relation_restore( int $post_id, int $field_id, array $values ): array|WP_Error {
+	private function prepare_relation_restore( int $post_id, int $field_id, array $values, array $planned ): array|WP_Error {
 		$historical = Relations::normalize_row_ids( $values );
 		$linkable   = Relations::rows_in_target_collection(
 			Relations::trait_term_id_for_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) ),
 			$historical
 		);
 
-		$prepared = Relations::prepare_relation_update( $post_id, $field_id, $linkable );
+		$prepared = Relations::prepare_relation_update( $post_id, $field_id, $linkable, $planned );
 		if ( $prepared instanceof WP_Error ) {
 			return $prepared;
 		}

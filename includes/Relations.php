@@ -85,6 +85,20 @@ final class Relations {
 	}
 
 	/**
+	 * Statuses whose rows a relation doesn't show. Visitors don't see the
+	 * draft, pending, scheduled and archived ones either, as in public row
+	 * lists.
+	 *
+	 * @param bool $public_view Whether it's for a public read.
+	 * @return string[]
+	 */
+	public static function hidden_target_statuses( bool $public_view ): array {
+		return $public_view
+			? array( Documents::STATUS_TRASH, 'draft', 'pending', 'future', Documents::STATUS_ARCHIVED )
+			: array( Documents::STATUS_TRASH );
+	}
+
+	/**
 	 * Returns the stored row IDs for a relation field on a row.
 	 *
 	 * @param int $row_id   Row post ID.
@@ -117,6 +131,28 @@ final class Relations {
 		foreach ( $ids as $id ) {
 			add_post_meta( $row_id, $key, (string) $id );
 		}
+	}
+
+	/**
+	 * Returns the given row IDs that are in Trash, in the order given.
+	 *
+	 * @param int[] $ids Row post IDs.
+	 * @return int[]
+	 */
+	public static function trashed_row_ids( array $ids ): array {
+		if ( count( $ids ) === 0 ) {
+			return array();
+		}
+		$trashed = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => 'trash',
+				'post__in'       => array_values( $ids ),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+			)
+		);
+		return array_values( array_intersect( array_map( 'intval', $ids ), array_map( 'intval', $trashed ) ) );
 	}
 
 	/**
@@ -189,18 +225,79 @@ final class Relations {
 	}
 
 	/**
+	 * Whether the current user can read a collection's rows: they can read
+	 * the collection, or it's published.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function can_read_collection( int $collection_id ): bool {
+		// Logged-out visitors fail `read_post` even on published posts.
+		return is_post_publicly_viewable( $collection_id )
+			|| current_user_can( 'read_post', $collection_id );
+	}
+
+	/**
+	 * Whether a relation points at a collection the current user can't read.
+	 * Links into it that a row or template already has stay as they are: the
+	 * user can't add or change them, and copies leave them out.
+	 *
+	 * @param int $field_id Relation field ID.
+	 */
+	public static function targets_hidden_collection( int $field_id ): bool {
+		return ! self::can_read_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) );
+	}
+
+	/**
+	 * Whether `$desired` links a row that `$stored` doesn't.
+	 *
+	 * @param mixed $desired Incoming relation value.
+	 * @param mixed $stored  Stored relation value.
+	 */
+	public static function adds_links( mixed $desired, mixed $stored ): bool {
+		return array() !== array_diff( self::normalize_row_ids( $desired ), self::normalize_row_ids( $stored ) );
+	}
+
+	/**
+	 * Whether two relation values link the same rows, in any order.
+	 *
+	 * @param mixed $a Relation value.
+	 * @param mixed $b Relation value.
+	 */
+	public static function same_links( mixed $a, mixed $b ): bool {
+		return ! self::adds_links( $a, $b ) && ! self::adds_links( $b, $a );
+	}
+
+	/**
+	 * The error for a write that adds or changes links into a collection the
+	 * user can't read.
+	 */
+	public static function hidden_collection_error(): WP_Error {
+		return new WP_Error(
+			'cortext_relation_target_forbidden',
+			__( 'Sorry, you are not allowed to link to this collection.', 'cortext' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
+	}
+
+	/**
 	 * Validates a relation update without writing anything. Returns the
 	 * resolved configuration (reverse field, multiplicity, normalized desired
 	 * ids, and the current stored value) so callers can perform the meta
 	 * write first and then apply reverse pointer changes in a separate pass.
 	 *
+	 * Rows hide targets in Trash, so clients send values without them. On a
+	 * multiple relation those targets stay in `desired` (at the end), so
+	 * restoring one brings its link back. A single value is replaced as sent,
+	 * and an empty one clears it.
+	 *
 	 * @param int   $row_id   Row post ID being edited.
 	 * @param int   $field_id Relation field post ID.
 	 * @param mixed $value    Incoming relation value.
+	 * @param array $prepared Updates to the same row that passed this check but aren't written yet, by field ID.
 	 *
 	 * @return array{reverse_id:int,multiple:bool,reverse_multiple:bool,desired:int[],current:int[]}|WP_Error
 	 */
-	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value ): array|WP_Error {
+	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value, array $prepared = array() ): array|WP_Error {
 		$field = get_post( $field_id );
 		if ( ! $field instanceof WP_Post || Field::POST_TYPE !== $field->post_type ) {
 			return new WP_Error(
@@ -251,12 +348,22 @@ final class Relations {
 			);
 		}
 
+		$current = self::relation_values( $row_id, $field_id );
+		if ( $multiple ) {
+			$desired = array_merge( $desired, self::trashed_row_ids( array_diff( $current, $desired ) ) );
+		}
+
+		$hierarchy_error = SubItems::relation_update_error( $row_id, $field_id, $reverse_id, $desired, $current, $prepared[ $reverse_id ]['desired'] ?? null );
+		if ( $hierarchy_error instanceof WP_Error ) {
+			return $hierarchy_error;
+		}
+
 		return array(
 			'reverse_id'       => $reverse_id,
 			'multiple'         => $multiple,
 			'reverse_multiple' => $reverse_multiple,
 			'desired'          => $desired,
-			'current'          => self::relation_values( $row_id, $field_id ),
+			'current'          => $current,
 		);
 	}
 

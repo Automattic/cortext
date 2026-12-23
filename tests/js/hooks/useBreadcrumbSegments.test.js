@@ -13,6 +13,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
+	useDispatch: jest.fn(),
 	useSelect: jest.fn(),
 } ) );
 
@@ -56,7 +57,7 @@ function labelsOf( items ) {
 
 beforeEach( () => {
 	jest.clearAllMocks();
-	lists = { pages: [], collections: [], terms: [] };
+	lists = { ancestors: [], collections: [], terms: [] };
 	byId = {
 		postType: { 4: page, 10: collection, 50: row },
 		taxonomy: { 7: term },
@@ -68,7 +69,7 @@ beforeEach( () => {
 		return {
 			records: query.cortext_collections
 				? lists.collections
-				: lists.pages,
+				: lists.ancestors,
 		};
 	} );
 	useSelect.mockImplementation( ( mapSelect ) =>
@@ -79,7 +80,7 @@ beforeEach( () => {
 describe( 'useBreadcrumbSegments', () => {
 	it( 'builds the chain from the cached lists without fetching by id', () => {
 		lists = {
-			pages: [ page ],
+			ancestors: [ page ],
 			collections: [ collection ],
 			terms: [ term ],
 		};
@@ -90,6 +91,17 @@ describe( 'useBreadcrumbSegments', () => {
 			'INV-1',
 		] );
 		expect( getEntityRecord ).not.toHaveBeenCalled();
+	} );
+
+	it( 'waits for the ancestors before asking for one by id', () => {
+		lists.ancestors = null;
+
+		expect( labelsOf( render( row ).segments ) ).toEqual( [ 'INV-1' ] );
+		expect( getEntityRecord ).not.toHaveBeenCalledWith(
+			'postType',
+			expect.anything(),
+			expect.anything()
+		);
 	} );
 
 	it( 'resolves ancestors missing from the cached lists by id', () => {
@@ -121,7 +133,7 @@ describe( 'useBreadcrumbSegments', () => {
 		beforeEach( () => {
 			// Mirror term slug is the collection's post id.
 			lists = {
-				pages: [],
+				ancestors: [],
 				collections: [ projects, people ],
 				terms: [
 					{ id: 11, slug: '1' },
@@ -298,7 +310,7 @@ describe( 'useBreadcrumbSegments', () => {
 		} );
 
 		it( 'climbs a tree page with traits through its parent pages, with no collection menu', () => {
-			lists.pages = [ page ];
+			lists.ancestors = [ page ];
 			const result = render( {
 				id: 101,
 				title: { raw: 'Reading list' },
@@ -335,6 +347,29 @@ describe( 'useBreadcrumbSegments', () => {
 			expect( result.segments ).toEqual( [] );
 			expect( result.collections ).toEqual( [] );
 		} );
+	} );
+} );
+
+describe( 'useBreadcrumbSegments without a document', () => {
+	it( 'requests no document until there is an ID', () => {
+		useEntityRecord.mockReturnValue( { record: null } );
+		const { rerender } = renderHook(
+			( { id } ) => useBreadcrumbSegments( id ),
+			{ initialProps: { id: null } }
+		);
+		const lastDocumentCall = () =>
+			useEntityRecord.mock.calls
+				.filter( ( [ , name ] ) => name === 'crtxt_document' )
+				.at( -1 );
+
+		expect( lastDocumentCall()[ 3 ] ).toEqual( { enabled: false } );
+
+		rerender( { id: 10 } );
+
+		expect( lastDocumentCall().slice( 2 ) ).toEqual( [
+			10,
+			{ enabled: true },
+		] );
 	} );
 } );
 

@@ -1,12 +1,12 @@
 @use "@wordpress/base-styles/variables" as *;
-@use "../styles/shadows" as shadow;
 
 // Every item in the New menu starts a little further in, so a template's
 // handle fits before its icon, inside the item, and the menu stays aligned.
-// The interfaces set menu item padding under `:root[data-cortext-interface]`,
-// so this needs that scope too.
+// A dragged template's copy, drawn outside the menu, keeps that room. The
+// interfaces set menu item padding under `:root[data-cortext-interface]`, so
+// this needs that scope too.
 :root[data-cortext-interface]
-.cortext-new-row-menu
+:is(.cortext-new-row-menu, .cortext-sortable-template__drag-copy)
 .components-menu-item__button.components-button {
 	padding-inline-start: $grid-unit-30;
 }
@@ -14,11 +14,13 @@
 .cortext-sortable-template {
 	position: relative;
 
-	&.is-dragging {
-		z-index: 1;
-		border-radius: $radius-small;
+	// A dragged template's copy, lifted by `.cortext-drag-lift`
+	// (dropLanding.scss), which draws its outline and shadow. Its place in
+	// the menu shows the drop outline (`.cortext-drop-placeholder`).
+	&__drag-copy {
+		border-radius: var(--cortext-shell-radius, #{$radius-small});
 		background: var(--cortext-shell-surface);
-		box-shadow: 0 2px 8px shadow.tint(100%);
+		pointer-events: none;
 	}
 }
 
@@ -48,13 +50,14 @@
 		opacity: 1;
 	}
 
-	.cortext-sortable-template:hover &,
-	.cortext-sortable-template:has(:focus-visible) &,
-	.cortext-sortable-template.is-dragging & {
+	// A dragged template's place keeps its focused handle unseen.
+	.cortext-sortable-template:not(.cortext-drop-placeholder):hover &,
+	.cortext-sortable-template:not(.cortext-drop-placeholder):has(:focus-visible) &,
+	.cortext-sortable-template__drag-copy & {
 		opacity: 1;
 	}
 
-	.cortext-sortable-template.is-dragging & {
+	.cortext-sortable-template__drag-copy & {
 		cursor: grabbing;
 	}
 

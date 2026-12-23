@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\PostType\Document;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -59,7 +60,7 @@ final class RecentsController {
 	}
 
 	public function can_read(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	public function get_recents(): WP_REST_Response {
@@ -117,8 +118,15 @@ final class RecentsController {
 		$valid    = array();
 
 		foreach ( $items as $item ) {
-			// The command palette previews recents, tables included.
-			$target = $this->documents->format_target( $item['id'], array( 'include_tables' => true ) );
+			// The command palette says where each recent is and previews it,
+			// tables included.
+			$target = $this->documents->format_target(
+				$item['id'],
+				array(
+					'include_tables'       => true,
+					'include_parent_title' => true,
+				)
+			);
 			if ( is_wp_error( $target ) ) {
 				if ( 'cortext_document_target_hidden' === $target->get_error_code() ) {
 					$valid[] = $item;

@@ -179,10 +179,9 @@
 		color: var(--cortext-menu-highlight-text);
 	}
 
-	// WordPress paints the current item's category in white, for its own
-	// solid highlight; on a tint it vanishes. It takes the highlight's text,
-	// softened, whatever the interface draws the highlight with.
-	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) .commands-command-menu__item-category {
+	// Where a document is and what an entry says at its end take the
+	// highlight's text, softened, whatever the interface draws it with.
+	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) :is(.cortext-command-palette__location, .cortext-command-palette__hint) {
 		color: color-mix(in srgb, var(--cortext-menu-highlight-text) 70%, transparent);
 	}
 

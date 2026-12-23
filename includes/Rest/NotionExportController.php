@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Import\Lock;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportFiles;
+use Cortext\PostType\Document;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -112,7 +113,7 @@ final class NotionExportController {
 	 * takes being able to upload as well as to import.
 	 */
 	public function can_upload(): bool {
-		return current_user_can( 'edit_posts' ) && current_user_can( 'upload_files' );
+		return current_user_can( Document::CAPABILITY ) && current_user_can( 'upload_files' );
 	}
 
 	/**

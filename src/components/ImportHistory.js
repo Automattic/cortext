@@ -21,9 +21,14 @@ import {
 	causeLines,
 	documentCount,
 	fetchImports,
+	notInExportSummary,
 	reasonLabel,
 } from './importReport';
-import { ImportJobLine } from './ImportJobStatus';
+import {
+	ImportJobLine,
+	countsAgainstTotal,
+	showsContent,
+} from './ImportJobStatus';
 import ReasonGroup from './ImportReasonGroup';
 import { updateSummary } from './notionUpdateSummary';
 import { documentTitle, listIconForRecord } from '../documents';
@@ -149,12 +154,14 @@ function LoadError() {
 // An import started here that the recent imports don't have yet: one
 // waiting its turn, one running, or one that just stopped.
 function JobItem( { job } ) {
-	const percent =
-		job.phase === 'content' && job.contentTotal
-			? Math.round(
-					( 100 * ( job.contentDone ?? 0 ) ) / job.contentTotal
-			  )
-			: undefined;
+	let percent;
+	if ( showsContent( job ) && job.contentTotal ) {
+		percent = Math.round(
+			( 100 * ( job.contentDone ?? 0 ) ) / job.contentTotal
+		);
+	} else if ( countsAgainstTotal( job ) ) {
+		percent = Math.round( ( 100 * ( job.processed ?? 0 ) ) / job.total );
+	}
 
 	return (
 		<li className="cortext-import-history__item">
@@ -191,6 +198,10 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 	const fixable = [];
 	const info = [];
 	for ( const group of item.skipped ) {
+		// The status says it; every collection would be listed here.
+		if ( group.reason === 'views_not_in_export' ) {
+			continue;
+		}
 		const [ toFix, rest ] = splitByAction( group );
 		if ( toFix ) {
 			fixable.push( toFix );
@@ -218,6 +229,10 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 			( item.message || __( 'Couldn’t finish the import.', 'cortext' ) );
 	} else if ( ! item.skipped.length && ! notes.length ) {
 		status += ' ' + __( 'Everything was imported.', 'cortext' );
+	}
+	const missing = notInExportSummary( item.skipped );
+	if ( missing ) {
+		status += ' ' + missing;
 	}
 
 	return (

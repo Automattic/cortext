@@ -387,6 +387,67 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
+	it( 'says what an export file didn’t include', async () => {
+		const missing = ( reason, labels ) => ( {
+			reason,
+			count: 1,
+			kinds: { it: 1 },
+			documents: [
+				{ ...collection, kinds: { it: 1 }, labels, causes: [] },
+			],
+		} );
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					source: 'notion-export',
+					skipped: [
+						missing( 'views_not_in_export', [] ),
+						missing( 'status_groups_not_in_export', [ 'Stage' ] ),
+						missing( 'rows_not_in_export', [ 'New project' ] ),
+					],
+				} ),
+			],
+		} );
+		render( <ImportHistory /> );
+
+		expect(
+			await screen.findByText(
+				'5 documents imported. Not imported: views and filters, status groups, row templates or hidden rows.'
+			)
+		).toBeVisible();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Good to know' } )
+		);
+		expect( screen.getByText( '“Stage”' ) ).toBeVisible();
+		expect( screen.getByText( '“New project”' ) ).toBeVisible();
+		expect( screen.getAllByText( 'Projects' ) ).toHaveLength( 3 );
+	} );
+
+	it( 'keeps the details closed when only views are missing', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'views_not_in_export',
+							count: 1,
+							kinds: { view: 1 },
+							documents: [],
+						},
+					],
+				} ),
+			],
+		} );
+		render( <ImportHistory /> );
+
+		expect(
+			await screen.findByText(
+				'5 documents imported. Not imported: views and filters.'
+			)
+		).toBeVisible();
+		expect( screen.queryByText( 'Good to know' ) ).toBeNull();
+	} );
+
 	it( 'loads again when the refresh key changes', async () => {
 		apiFetch.mockResolvedValue( { imports: [] } );
 		const { rerender } = render( <ImportHistory refreshKey={ 0 } /> );
@@ -426,6 +487,116 @@ describe( 'ImportHistory', () => {
 		expect(
 			screen.getByText( 'Keep this tab open until they finish.' )
 		).toBeVisible();
+	} );
+
+	it( "shows how many of an export's documents are in", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'rows',
+						processed: 4,
+						total: 12,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Importing 4 of 12 documents…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
+			'aria-valuenow',
+			'33'
+		);
+	} );
+
+	it( "leaves an export's total out once its documents are in", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'views',
+						processed: 12,
+						total: 12,
+					},
+				] }
+			/>
+		);
+
+		expect( await screen.findByText( 'Importing…' ) ).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).not.toHaveAttribute(
+			'aria-valuenow'
+		);
+	} );
+
+	it( "keeps the content's progress while a row's own pages are imported", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'pages',
+						contentStarted: true,
+						processed: 35,
+						total: 35,
+						contentDone: 6,
+						contentTotal: 24,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Bringing in content: 6 of 24 documents…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
+			'aria-valuenow',
+			'25'
+		);
+	} );
+
+	it( 'counts what is in so far when the total is not known', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'pages',
+						processed: 4,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Imported 4 documents so far…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).not.toHaveAttribute(
+			'aria-valuenow'
+		);
 	} );
 
 	it( 'shows an import finished here once, open, with its notes', async () => {

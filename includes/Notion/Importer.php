@@ -281,7 +281,7 @@ final class Importer {
 			if ( ! is_array( $prop ) ) {
 				continue;
 			}
-			$field_id = $this->create_field( (string) $name, $prop );
+			$field_id = $this->create_field( (int) $collection_id, (string) $name, $prop );
 			if ( $field_id instanceof WP_Error ) {
 				$this->discard_partial_collection( (int) $collection_id, $field_ids );
 				return $field_id;
@@ -310,6 +310,7 @@ final class Importer {
 		// that stops before the views phase still brings the view in next
 		// time.
 		update_post_meta( (int) $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( DataView::default_view() ) );
+		$this->report_not_in_export( $report, (int) $collection_id, $data_source );
 
 		return (int) $collection_id;
 	}
@@ -443,7 +444,7 @@ final class Importer {
 				$this->refresh_options( $field_map[ $prop_id ]['id'], $prop );
 				continue;
 			}
-			$field_id = $this->create_field( (string) $name, $prop );
+			$field_id = $this->create_field( $collection_id, (string) $name, $prop );
 			if ( $field_id instanceof WP_Error ) {
 				$this->discard_fields( $added );
 				return $field_id;
@@ -469,8 +470,32 @@ final class Importer {
 		}
 
 		update_post_meta( $collection_id, self::META_COLLECTION_IMPORTED, gmdate( 'c' ) );
+		$this->report_not_in_export( $report, $collection_id, $data_source );
 
 		return $collection_id;
+	}
+
+	/**
+	 * Records what an export file leaves out of a collection: its views and
+	 * filters, the groups of its statuses, and the pages in its folder that
+	 * aren't in its list of rows.
+	 *
+	 * @param Report $report        The import's report.
+	 * @param int    $collection_id Collection.
+	 * @param array  $data_source   Data source, as the export gives it.
+	 */
+	private function report_not_in_export( Report $report, int $collection_id, array $data_source ): void {
+		$missing = $data_source['cortext_not_in_export'] ?? null;
+		if ( null === $missing ) {
+			return;
+		}
+		$report->add( Report::VIEWS_NOT_IN_EXPORT, 'view', $collection_id );
+		foreach ( $missing['status_groups'] as $name ) {
+			$report->add( Report::STATUS_GROUPS_NOT_IN_EXPORT, 'status', $collection_id, 1, $name );
+		}
+		foreach ( $missing['rows'] as $title ) {
+			$report->add( Report::ROWS_NOT_IN_EXPORT, 'row', $collection_id, 1, $title );
+		}
 	}
 
 	/**
@@ -795,7 +820,7 @@ final class Importer {
 				function ( array $giving_up ) use ( $collection_id, $samples, $data_source_id, &$notes ) {
 					$static_ids = array();
 					foreach ( $giving_up as $name => $formula ) {
-						$field_id = $this->create_field( (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+						$field_id = $this->create_field( $collection_id, (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
 						if ( $field_id instanceof WP_Error ) {
 							return $field_id;
 						}
@@ -1004,7 +1029,7 @@ final class Importer {
 				if ( null === $note ) {
 					continue;
 				}
-				$field_id = $this->create_field( (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
+				$field_id = $this->create_field( (int) $source['collection_id'], (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
 				if ( $field_id instanceof WP_Error ) {
 					return $field_id;
 				}
@@ -2412,12 +2437,12 @@ final class Importer {
 		}
 		if ( $no_icon && metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) ) {
 			delete_post_meta( $row_id, DocumentIdentity::META_KEY );
-			$next    = self::without_block( $next, DocumentIconBlock::BLOCK_NAME );
+			$next    = DocumentIdentity::without_identity_block( $next, DocumentIconBlock::BLOCK_NAME );
 			$changed = true;
 		}
 		if ( $no_cover && has_post_thumbnail( $row_id ) ) {
 			delete_post_thumbnail( $row_id );
-			$next    = self::without_block( $next, DocumentCoverBlock::BLOCK_NAME );
+			$next    = DocumentIdentity::without_identity_block( $next, DocumentCoverBlock::BLOCK_NAME );
 			$changed = true;
 		}
 
@@ -2430,17 +2455,6 @@ final class Importer {
 			);
 		}
 		return $changed;
-	}
-
-	/**
-	 * Content without the first locked header block of a kind, which the
-	 * serializer always writes as a self-closing comment.
-	 *
-	 * @param string $content    Post content.
-	 * @param string $block_name Block to take out.
-	 */
-	private static function without_block( string $content, string $block_name ): string {
-		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/]).*?/-->#s', '', $content, 1 );
 	}
 
 	/**
@@ -2627,8 +2641,8 @@ final class Importer {
 		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
 		$ordered = array();
 		// Keep Notion's order. A row in Trash can't be linked to, so it's
-		// left out rather than failing the row's other links; Notion still
-		// has the link, so importing again after a restore brings it back.
+		// left out rather than failing the row's other links; a link that's
+		// already stored stays, so restoring the row brings it back.
 		foreach ( $page_ids as $page_id ) {
 			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
 				$ordered[] = $rows[ $page_id ];
@@ -2636,7 +2650,10 @@ final class Importer {
 		}
 
 		// Links that are already as Notion has them aren't written again.
-		if ( Relations::relation_values( $row_id, $field_id ) === Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) ) ) {
+		// Stored links to rows in Trash don't count.
+		$wanted  = Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) );
+		$current = Relations::relation_values( $row_id, $field_id );
+		if ( $wanted === $current || array_values( array_diff( $current, Relations::trashed_row_ids( $current ) ) ) === $wanted ) {
 			return false;
 		}
 		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
@@ -3040,13 +3057,14 @@ final class Importer {
 	 * actual save failure. The caller attaches the returned id to the
 	 * collection schema.
 	 *
-	 * @param string      $name         Property display name.
-	 * @param array       $prop         Notion property schema.
-	 * @param string|null $cortext_type Cortext type, when it doesn't follow
-	 *                                  from the Notion type.
+	 * @param int         $collection_id Collection the field belongs to.
+	 * @param string      $name          Property display name.
+	 * @param array       $prop          Notion property schema.
+	 * @param string|null $cortext_type  Cortext type, when it doesn't follow
+	 *                                   from the Notion type.
 	 * @return int|WP_Error Field id, 0 on skip, WP_Error on hard failure.
 	 */
-	private function create_field( string $name, array $prop, ?string $cortext_type = null ) {
+	private function create_field( int $collection_id, string $name, array $prop, ?string $cortext_type = null ) {
 		$notion_type = (string) ( $prop['type'] ?? '' );
 		if ( '' === $notion_type || 'title' === $notion_type ) {
 			return 0;
@@ -3058,10 +3076,11 @@ final class Importer {
 		}
 
 		$payload = array(
-			'title'  => self::property_title( $name ),
-			'status' => 'private',
-			'type'   => $cortext_type,
-			'meta'   => array(
+			'title'         => self::property_title( $name ),
+			'status'        => 'private',
+			'type'          => $cortext_type,
+			'collection_id' => $collection_id,
+			'meta'          => array(
 				self::META_FIELD_PROPERTY_ID => $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ),
 				self::META_FIELD_NOTION_TYPE => $notion_type,
 			),

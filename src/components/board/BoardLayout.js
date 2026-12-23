@@ -39,6 +39,7 @@ import {
 } from '../dropLanding';
 import useDropLanding from '../../hooks/useDropLanding';
 import dragAnnouncements from '../dragAnnouncements';
+import ignoreReleaseClick from '../ignoreReleaseClick';
 import {
 	canDropInColumn,
 	cardPlacement,
@@ -179,10 +180,16 @@ function boardCollisionDetection( args ) {
 	if ( placeholder ) {
 		return [ placeholder ];
 	}
+	// Between two columns the dragged card's overlap picks the column. The cards
+	// don't count there: they move to open the gap, so choosing by them would
+	// send the gap back and forth between the two columns.
 	const collisions =
 		pointerCollisions.length > 0
 			? pointerCollisions
-			: rectIntersection( args );
+			: rectIntersection( args ).filter(
+					( collision ) =>
+						! args.pointerCoordinates || ! isCardTarget( collision )
+			  );
 	const cards = collisions.filter( isCardTarget );
 	const columns = collisions.filter(
 		( collision ) =>
@@ -485,10 +492,16 @@ export default function BoardLayout( {
 		},
 		[ updateLanding ]
 	);
-	const onDragCancel = useCallback( () => {
-		updateLanding( null );
-		startLanding( null, DROP_RETURN_DURATION );
-	}, [ startLanding, updateLanding ] );
+	const onDragCancel = useCallback(
+		( { activatorEvent } ) => {
+			updateLanding( null );
+			startLanding( null, DROP_RETURN_DURATION );
+			if ( activatorEvent.type === 'pointerdown' ) {
+				ignoreReleaseClick( activatorEvent );
+			}
+		},
+		[ startLanding, updateLanding ]
+	);
 	const onDragEnd = useCallback(
 		( { active, over } ) => {
 			const { row, column: from } = active.data.current ?? {};

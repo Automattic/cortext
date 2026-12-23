@@ -8,16 +8,13 @@ import { useSelect } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useMemo } from '@wordpress/element';
 
-import {
-	ACTIVE_PAGES_QUERY,
-	POST_TYPE as PAGE_POST_TYPE,
-} from '../components/page-queries';
 import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { isInTree } from '../documents/capabilities';
 import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 import { TEMPLATE_POST_TYPE, templateCollectionId } from '../templates/actions';
 import { templatesListUri } from '../templates/uris';
+import useAncestors from './useAncestors';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const TRAIT_TERMS_QUERY = { per_page: 100, context: 'view' };
@@ -68,8 +65,8 @@ function collectionsOfRecord( record, lookup ) {
 // through its `post_parent`, whatever traits it carries. A row's parent is the
 // first live collection among its trait terms, or the first collection at all
 // when the row was retired together with them. `lookup` answers from the
-// cached lists first and falls back to a single-record fetch for anything past
-// their first page.
+// loaded lists first and falls back to a single-record fetch for what they
+// leave out, such as a parent in Trash.
 function parentOf( record, lookup ) {
 	if ( isInTree( record ) ) {
 		return record?.parent ? lookup.document( record.parent ) : null;
@@ -90,11 +87,14 @@ function parentOf( record, lookup ) {
 	return null;
 }
 
-function createLookup( select, documentsById, termsById ) {
+function createLookup( select, documentsById, termsById, hasLoadedAncestors ) {
 	const { getEntityRecord } = select( coreStore );
+	// Until the ancestors arrive, a missing one is most likely on its way.
 	const lookupDocument = ( id ) =>
 		documentsById.get( id ) ??
-		getEntityRecord( 'postType', DOCUMENT_POST_TYPE, id ) ??
+		( hasLoadedAncestors
+			? getEntityRecord( 'postType', DOCUMENT_POST_TYPE, id )
+			: null ) ??
 		null;
 	return {
 		document: lookupDocument,
@@ -146,16 +146,15 @@ export default function useBreadcrumbSegments(
 	const { record: document } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		documentId ?? 0
+		documentId ?? 0,
+		{ enabled: Boolean( documentId ) }
 	);
 
-	// Sidebar lists already subscribe to these two queries, so they answer
-	// most ancestor lookups from cache without per-id resolvers.
-	const { records: activePages } = useEntityRecords(
-		'postType',
-		PAGE_POST_TYPE,
-		ACTIVE_PAGES_QUERY
-	);
+	// `EntityRoute` asks for the same ancestors as the document starts to open,
+	// and the sidebar already subscribes to the collections, so the whole path
+	// is usually there by the time the document paints.
+	const { ancestors, hasLoaded: hasLoadedAncestors } =
+		useAncestors( documentId );
 	const { records: allCollections } = useEntityRecords(
 		'postType',
 		DOCUMENT_POST_TYPE,
@@ -173,12 +172,12 @@ export default function useBreadcrumbSegments(
 
 	const documentsById = useMemo( () => {
 		const map = new Map();
-		( activePages ?? [] ).forEach( ( page ) => map.set( page.id, page ) );
+		( ancestors ?? [] ).forEach( ( page ) => map.set( page.id, page ) );
 		( allCollections ?? [] ).forEach( ( collection ) =>
 			map.set( collection.id, collection )
 		);
 		return map;
-	}, [ activePages, allCollections ] );
+	}, [ ancestors, allCollections ] );
 
 	const termsById = useMemo(
 		() =>
@@ -198,8 +197,8 @@ export default function useBreadcrumbSegments(
 		[ navigate ]
 	);
 
-	// Walk the chain inside `useSelect` so a hop missing from the cached lists
-	// (more than 100 collections, terms, or documents) resolves by id. Those
+	// Walk the chain inside `useSelect` so a hop missing from the loaded lists
+	// (a retired parent, or a term past the first 100) resolves by id. Those
 	// single-record fetches are not invalidated by document saves, unlike the
 	// lists, so they stay cached once loaded.
 	// Every live collection the current row belongs to. With more than one,
@@ -214,11 +213,16 @@ export default function useBreadcrumbSegments(
 			}
 			const collections = collectionsOfRecord(
 				documentsById.get( documentId ) ?? document,
-				createLookup( select, documentsById, termsById )
+				createLookup(
+					select,
+					documentsById,
+					termsById,
+					hasLoadedAncestors
+				)
 			);
 			return collections.length > 1 ? collections : [];
 		},
-		[ documentId, document, documentsById, termsById ]
+		[ documentId, document, documentsById, termsById, hasLoadedAncestors ]
 	);
 	const isMultiCollection = itemCollections.length > 1;
 	const contextCollection =
@@ -231,7 +235,12 @@ export default function useBreadcrumbSegments(
 			if ( ! documentId || ! document ) {
 				return [];
 			}
-			const lookup = createLookup( select, documentsById, termsById );
+			const lookup = createLookup(
+				select,
+				documentsById,
+				termsById,
+				hasLoadedAncestors
+			);
 
 			const nodes = [];
 			const seen = new Set();
@@ -264,6 +273,7 @@ export default function useBreadcrumbSegments(
 			document,
 			documentsById,
 			termsById,
+			hasLoadedAncestors,
 			isMultiCollection,
 			contextCollection,
 		]

@@ -35,6 +35,8 @@ test.describe( 'Sidebar context menu', () => {
 		admin,
 		page,
 	} ) => {
+		// Tall enough for the menu to open below the cursor.
+		await page.setViewportSize( { width: 1280, height: 1000 } );
 		await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 		const title = page
 			.locator( '.cortext-sidebar' )

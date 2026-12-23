@@ -227,7 +227,7 @@ index 8b695ca4a2ad1435e217ddbf5e852f5bc052cae2..2840429c0575c623576fceaa0dbc9ac8
 -export { DataForm, DataViews, DataViewsPicker, VIEW_LAYOUTS, filterSortAndPaginate, useFormValidity };
 +export { DataForm, DataViews, DataViewsContext, DataViewsPicker, VIEW_LAYOUTS, filterSortAndPaginate, useFormValidity };
 diff --git a/build-wp/index.js b/build-wp/index.js
-index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..b1e47cdbbe8ec291d1692c04482ff2d484aa4c19 100644
+index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..9cf3b5afdaba54b27da339b7c9538b16dd5aca65 100644
 --- a/build-wp/index.js
 +++ b/build-wp/index.js
 @@ -19448,6 +19448,7 @@ function MenuItemTrigger({
@@ -287,7 +287,33 @@ index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..b1e47cdbbe8ec291d1692c04482ff2d4
        onValueChange: (item) => {
          if (!item || item.value === null || item.value === selectedSortItem.value) {
            return;
-@@ -30361,6 +30374,7 @@ function normalizeFields(fields) {
+@@ -26736,7 +26749,7 @@ function ResetViewButton() {
+     }
+   );
+ }
+-function DataviewsViewConfigDropdown() {
++function DataviewsViewConfigDropdown({ title = __54("Appearance"), children }) {
+   const { view, onReset } = useContext(dataviews_context_default);
+   const popoverId = useInstanceId(
+     _DataViewsViewConfig,
+@@ -26798,7 +26811,7 @@ function DataviewsViewConfigDropdown() {
+                         {
+                           level: 2,
+                           className: "dataviews-settings-section__title",
+-                          children: __54("Appearance")
++                          children: title
+                         }
+                       ),
+                       /* @__PURE__ */ jsx230(ResetViewButton, {})
+@@ -26806,6 +26819,7 @@ function DataviewsViewConfigDropdown() {
+                   }
+                 ),
+                 /* @__PURE__ */ jsxs79(Stack, { direction: "column", gap: "lg", children: [
++                  children,
+                   /* @__PURE__ */ jsxs79(
+                     Stack,
+                     {
+@@ -30361,6 +30375,7 @@ function normalizeFields(fields) {
        label: field.label || field.id,
        header: field.header || field.label || field.id,
        description: field.description,
@@ -295,7 +321,7 @@ index e489c93ac6b4bb3cd36ad5e50e914e1d0f2d7ddf..b1e47cdbbe8ec291d1692c04482ff2d4
        placeholder: field.placeholder,
        getValue,
        setValue: field.setValue || set_value_from_id_default(field.id),
-@@ -33311,6 +33325,7 @@ function filterSortAndPaginate(data, view, fields) {
+@@ -33311,6 +33326,7 @@ function filterSortAndPaginate(data, view, fields) {
  }
  export {
    DataForm,

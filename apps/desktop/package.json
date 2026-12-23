@@ -16,12 +16,13 @@
 		"test:unit": "node --test scripts/*.test.mjs",
 		"test:e2e": "playwright test",
 		"verify:app": "node scripts/verify-packaged-app.mjs",
-		"dist": "electron-builder"
+		"downloads:check": "node scripts/downloads.mjs",
+		"dist": "electron-builder --config electron-builder.config.js"
 	},
 	"devDependencies": {
 		"@electron/fuses": "1.8.0",
 		"@playwright/test": "^1.61.1",
-		"electron": "^42.11.16",
+		"electron": "^45.8.2",
 		"electron-builder": "^26.15.3",
 		"yazl": "^3.3.1"
 	},
@@ -82,7 +83,7 @@
 			],
 			"identity": "Automattic, Inc. (PZYM8XX95Q)",
 			"category": "public.app-category.productivity",
-			"minimumSystemVersion": "12.0.0",
+			"minimumSystemVersion": "13.0.0",
 			"hardenedRuntime": true,
 			"entitlements": "signing/entitlements.mac.plist",
 			"entitlementsInherit": "signing/entitlements.mac.plist",

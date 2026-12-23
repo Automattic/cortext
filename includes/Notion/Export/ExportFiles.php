@@ -87,6 +87,14 @@ final class ExportFiles {
 	 */
 	private ?array $linked = null;
 
+	/**
+	 * What's in each page, database or row, by its id and then by kind
+	 * (`page`, `database`, `row`), once gathered.
+	 *
+	 * @var array<string,array<string,string[]>>|null
+	 */
+	private ?array $contents = null;
+
 	public function __construct( Export $export ) {
 		$this->export = $export;
 	}
@@ -100,6 +108,60 @@ final class ExportFiles {
 	public function item( string $id ): ?array {
 		$item = $this->index()['items'][ $id ] ?? null;
 		return is_array( $item ) ? $item : null;
+	}
+
+	/**
+	 * The documents importing a page or database brings in at most: a page
+	 * with the pages and databases in it, a database with its rows, and
+	 * a row with the pages and databases in it. An import that leaves some
+	 * alone, like ones in Trash or a save that fails, brings in fewer.
+	 *
+	 * @param string $id Page or database id.
+	 */
+	public function documents_in( string $id ): int {
+		$item = $this->item( $id );
+		if ( null === $item ) {
+			return 0;
+		}
+		if ( 'database' !== $item['kind'] ) {
+			return 1 + $this->contents_in( $id );
+		}
+		$total = 1 + $this->database( $id )->count();
+		foreach ( $this->contents( $id, 'row' ) as $row_id ) {
+			$total += $this->contents_in( $row_id );
+		}
+		return $total;
+	}
+
+	/**
+	 * The documents the pages and databases in a page or row bring in.
+	 *
+	 * @param string $id Page or row id.
+	 */
+	private function contents_in( string $id ): int {
+		$total = 0;
+		foreach ( array_merge( $this->contents( $id, 'page' ), $this->contents( $id, 'database' ) ) as $child_id ) {
+			$total += $this->documents_in( $child_id );
+		}
+		return $total;
+	}
+
+	/**
+	 * The ids of what's of a kind in a page, database or row, from one
+	 * pass over the index.
+	 *
+	 * @param string $id   Page, database or row id.
+	 * @param string $kind `page`, `database` or `row`.
+	 * @return string[]
+	 */
+	private function contents( string $id, string $kind ): array {
+		if ( null === $this->contents ) {
+			$this->contents = array();
+			foreach ( $this->index()['items'] as $child_id => $child ) {
+				$this->contents[ $child['in'] ][ $child['kind'] ][] = (string) $child_id;
+			}
+		}
+		return $this->contents[ $id ][ $kind ] ?? array();
 	}
 
 	/**
@@ -190,9 +252,11 @@ final class ExportFiles {
 		}
 
 		$title = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'page-title' ) );
-		$emoji = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'icon' ) && '' !== HtmlTree::attribute( $node, 'data-emoji' ) );
-		$image = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'icon' ) );
-		$cover = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'page-cover-image' ) );
+		// A row's header lists its properties too, with icons of their own.
+		$holder = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'page-header-icon' ) );
+		$emoji  = null === $holder ? null : HtmlTree::find( $holder, static fn( array $node ): bool => HtmlTree::has_class( $node, 'icon' ) && '' !== HtmlTree::attribute( $node, 'data-emoji' ) );
+		$image  = null === $holder ? null : HtmlTree::find( $holder, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'icon' ) );
+		$cover  = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'page-cover-image' ) );
 
 		$icon = null;
 		if ( null !== $emoji ) {

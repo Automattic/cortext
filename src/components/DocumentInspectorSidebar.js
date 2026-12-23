@@ -24,7 +24,6 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
-	useRef,
 	useState,
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
@@ -32,6 +31,7 @@ import {
 	box as archiveIcon,
 	home as homeIcon,
 	lock as lockIcon,
+	people as peopleIcon,
 	starEmpty,
 	starFilled,
 	trash,
@@ -49,7 +49,9 @@ import CanvasOwnerInspector, {
 import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
+import { openDocumentVisibility } from './DocumentVisibilityHost';
 import BacklinksPanel from './BacklinksPanel';
+import GraphPanel from './graph/GraphPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
@@ -59,8 +61,12 @@ import {
 } from './DocumentEditedInfo';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
+import SubItemsPanel from './SubItemsSwitch';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import useHoldUntil from '../hooks/useHoldUntil';
+import useInspectorScope, {
+	getInspectorScope,
+} from '../hooks/useInspectorScope';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import SourcePanel from '../sources/SourcePanel';
 import { SkeletonBlock } from './Skeleton';
@@ -68,7 +74,6 @@ import { RevisionHistoryList } from './RevisionHistoryList';
 import {
 	BLOCK_INSPECTOR,
 	DOCUMENT_INSPECTOR,
-	INSPECTOR_SCOPE,
 	REVISION_HISTORY_PANEL,
 	isInspectorArea,
 } from './editorPanelConstants';
@@ -100,14 +105,13 @@ const { Tabs } = unlock( componentsPrivateApis );
 export {
 	BLOCK_INSPECTOR,
 	DOCUMENT_INSPECTOR,
-	INSPECTOR_SCOPE,
 	isInspectorArea,
 } from './editorPanelConstants';
 
 export function getActiveInspectorArea( select ) {
 	try {
 		return select( interfaceStore ).getActiveComplementaryArea(
-			INSPECTOR_SCOPE
+			getInspectorScope( select )
 		);
 	} catch {
 		return null;
@@ -115,41 +119,8 @@ export function getActiveInspectorArea( select ) {
 }
 
 export function InspectorSidebarSlot( props ) {
-	return <ComplementaryArea.Slot scope={ INSPECTOR_SCOPE } { ...props } />;
-}
-
-function useRestoreDefaultInspectorAfterSmallMount( {
-	activeArea,
-	identifier,
-	isActiveByDefault,
-	isSmall,
-} ) {
-	const shouldOpenWhenNotSmall = useRef( false );
-	const { enableComplementaryArea } = useDispatch( interfaceStore );
-
-	useEffect( () => {
-		if ( isSmall && activeArea === undefined && isActiveByDefault ) {
-			shouldOpenWhenNotSmall.current = true;
-			return;
-		}
-
-		if (
-			shouldOpenWhenNotSmall.current &&
-			! isSmall &&
-			( activeArea === undefined || activeArea === null )
-		) {
-			shouldOpenWhenNotSmall.current = false;
-			enableComplementaryArea( INSPECTOR_SCOPE, identifier );
-		} else if ( shouldOpenWhenNotSmall.current && activeArea ) {
-			shouldOpenWhenNotSmall.current = false;
-		}
-	}, [
-		activeArea,
-		enableComplementaryArea,
-		identifier,
-		isActiveByDefault,
-		isSmall,
-	] );
+	const scope = useInspectorScope();
+	return <ComplementaryArea.Slot scope={ scope } { ...props } />;
 }
 
 function InspectorTabsHeader( { tabs } ) {
@@ -171,7 +142,7 @@ function InspectorTabsHeader( { tabs } ) {
 	);
 }
 
-export function InspectorComplementaryArea( {
+function InspectorComplementaryArea( {
 	children,
 	className,
 	closeLabel = __( 'Close document details', 'cortext' ),
@@ -181,23 +152,13 @@ export function InspectorComplementaryArea( {
 	title,
 } ) {
 	const tabsContextValue = useContext( Tabs.Context );
-	const { activeArea, isSmall } = useSelect(
-		( select ) => ( {
-			activeArea: getActiveInspectorArea( select ),
-			isSmall: select( 'core/viewport' ).isViewportMatch( '< medium' ),
-		} ),
-		[]
-	);
-	useRestoreDefaultInspectorAfterSmallMount( {
-		activeArea,
-		identifier,
-		isActiveByDefault,
-		isSmall,
-	} );
+	const scope = useInspectorScope();
 
 	return (
 		<ComplementaryArea
-			scope={ INSPECTOR_SCOPE }
+			// It remembers whether to reopen after a resize; each scope starts afresh.
+			key={ scope }
+			scope={ scope }
 			identifier={ identifier }
 			title={ title }
 			closeLabel={ closeLabel }
@@ -366,11 +327,15 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		'featured_media',
 		postId
 	);
-	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
+	const { record: media, hasResolved: hasResolvedMedia } = useEntityRecord(
 		'root',
 		'media',
-		featuredId || 0
+		featuredId || 0,
+		{ enabled: Boolean( featuredId ) }
 	);
+	// The request starts a moment after picking an image, so that counts as
+	// loading too.
+	const isLoadingMedia = featuredId > 0 && ! hasResolvedMedia;
 	const coverBlockId = useSelect(
 		( select ) =>
 			select( blockEditorStore )
@@ -450,14 +415,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		media?.source_url ??
 		null;
 	const showMediaSkeleton = useDelayedFlag(
-		isResolvingMedia && ! src,
+		isLoadingMedia && ! src,
 		120,
 		SKELETON_MIN_VISIBLE_MS
 	);
 	let featuredImagePreview = (
 		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
 	);
-	if ( isResolvingMedia && ! src ) {
+	if ( isLoadingMedia && ! src ) {
 		featuredImagePreview = showMediaSkeleton ? (
 			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
 		) : null;
@@ -586,6 +551,7 @@ export function PageActionsPanel( { postId } ) {
 	const {
 		favorites,
 		setFavorites,
+		toggleFavorite,
 		isResolving: isResolvingFavorites,
 		isUpdating: isFavoriteUpdating,
 	} = useFavorites();
@@ -600,20 +566,13 @@ export function PageActionsPanel( { postId } ) {
 	const togglePageFavorite = useCallback( async () => {
 		setError( null );
 		try {
-			await setFavorites( ( current ) => {
-				const nextIsFavorite = current.some(
-					( favorite ) => favorite.id === postId
-				);
-				return nextIsFavorite
-					? current.filter( ( favorite ) => favorite.id !== postId )
-					: [ ...current, { id: postId } ];
-			} );
+			await toggleFavorite( postId );
 		} catch ( err ) {
 			setError(
 				err?.message ?? __( "Couldn't update favorites.", 'cortext' )
 			);
 		}
-	}, [ postId, setFavorites ] );
+	}, [ postId, toggleFavorite ] );
 
 	const setAsHome = useCallback( async () => {
 		if ( isHome ) {
@@ -750,6 +709,15 @@ export function PageActionsPanel( { postId } ) {
 				<Button
 					className="cortext-document-inspector__action-button"
 					variant="secondary"
+					icon={ peopleIcon }
+					label={ __( 'Who can see this document?', 'cortext' ) }
+					onClick={ () => openDocumentVisibility( postId ) }
+					disabled={ ! postId }
+					size="compact"
+				/>
+				<Button
+					className="cortext-document-inspector__action-button"
+					variant="secondary"
 					icon={ archiveIcon }
 					label={ __( 'Archive', 'cortext' ) }
 					onClick={ archivePage }
@@ -852,6 +820,7 @@ export function DocumentInspectorContent( {
 			{ isCollection && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<KindOfPanel collectionId={ postId } />
+					<SubItemsPanel collectionId={ postId } />
 					<CanvasOwnerInspector.Slot />
 				</InspectorFrame>
 			) }
@@ -870,6 +839,7 @@ export function DocumentInspectorContent( {
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<BacklinksPanel documentId={ postId } />
 				</InspectorFrame>
+				<GraphPanel documentId={ postId } />
 			</div>
 		</div>
 	);
@@ -908,7 +878,8 @@ export default function DocumentInspectorSidebar( {
 	const { record: currentRecord } = useEntityRecord(
 		'postType',
 		postType,
-		postId || 0
+		postId || 0,
+		{ enabled: Boolean( postId ) }
 	);
 	const isCollection = definesTrait( currentRecord );
 	const { isRevisionsMode, currentRevisionId, selectRevision } =
@@ -972,31 +943,32 @@ export default function DocumentInspectorSidebar( {
 	) {
 		selectedTabId = activeArea;
 	}
+	const scope = useInspectorScope();
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+			enableComplementaryArea( scope, DOCUMENT_INSPECTOR );
 		}
-	}, [ activeArea, enableComplementaryArea, showBlockTab ] );
+	}, [ activeArea, enableComplementaryArea, scope, showBlockTab ] );
 	// An open revision is read in History, where each version lists what it
 	// changed, so the document panels make way for it.
 	const isDocumentAreaHidden =
 		isRevisionsMode && hasHistory && activeArea === DOCUMENT_INSPECTOR;
 	useEffect( () => {
 		if ( isDocumentAreaHidden ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, REVISION_HISTORY_PANEL );
+			enableComplementaryArea( scope, REVISION_HISTORY_PANEL );
 		}
-	}, [ enableComplementaryArea, isDocumentAreaHidden ] );
+	}, [ enableComplementaryArea, isDocumentAreaHidden, scope ] );
 	const selectTab = useCallback(
 		( nextTabId ) => {
 			if (
 				isInspectorArea( nextTabId ) ||
 				nextTabId === REVISION_HISTORY_PANEL
 			) {
-				enableComplementaryArea( INSPECTOR_SCOPE, nextTabId );
+				enableComplementaryArea( scope, nextTabId );
 			}
 		},
-		[ enableComplementaryArea ]
+		[ enableComplementaryArea, scope ]
 	);
 
 	// History is a sidebar of its own, with just its list.

@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\SubItems;
 use Cortext\Rest\RowsSystemFields;
 use WorDBless\BaseTestCase;
 
@@ -158,6 +159,54 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		);
 	}
 
+	public function test_index_plan_lists_one_level_when_asked_for_one(): void {
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'build_plan' );
+		$method->setAccessible( true );
+		$sort = array(
+			'field'     => 'field-101',
+			'direction' => 'asc',
+		);
+
+		$every_level = $method->invoke( $query, 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'publish' ) );
+		$top_level   = $method->invoke(
+			$query,
+			7,
+			11,
+			$this->field_schema(),
+			array(),
+			$sort,
+			'',
+			false,
+			array( 'publish' ),
+			null,
+			array(
+				'field_id'   => 12,
+				'parent_ids' => array( 0 ),
+			)
+		);
+		$sub_items   = $method->invoke(
+			$query,
+			7,
+			11,
+			$this->field_schema(),
+			array(),
+			$sort,
+			'',
+			false,
+			array( 'publish' ),
+			null,
+			array(
+				'field_id'   => 12,
+				'parent_ids' => array( 23, 24 ),
+			)
+		);
+
+		$this->assertStringNotContainsString( 'sub_item_link', implode( ' ', $every_level['where'] ) );
+		$this->assertContains( SubItems::level_where( 'p', 12, array( 0 ), array( 'publish' ) ), $top_level['where'] );
+		$this->assertContains( SubItems::level_where( 'p', 12, array( 23, 24 ), array( 'publish' ) ), $sub_items['where'] );
+	}
+
 	public function test_group_orders_before_the_sort(): void {
 		$plan = $this->plan(
 			array(
@@ -221,6 +270,44 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		$method->setAccessible( true );
 
 		return $method->invoke( $query, 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'publish' ), $group );
+	}
+
+	public function test_a_failed_index_read_falls_back_instead_of_reading_as_no_rows(): void {
+		global $wpdb;
+		$plan = $this->plan(
+			array(
+				'field'     => 'field-103',
+				'direction' => 'desc',
+			),
+			array(
+				'field'     => 'field-102',
+				'direction' => 'asc',
+			)
+		);
+		$this->assertIsArray( $plan );
+		// The count works, then the database fails the page of IDs, which
+		// get_col() returns as an empty list.
+		$answer = static function ( $results, string $sql ) use ( $wpdb ) {
+			if ( str_starts_with( $sql, 'SELECT COUNT(DISTINCT p.ID)' ) ) {
+				return array( (object) array( 'total' => '3' ) );
+			}
+			if ( str_starts_with( $sql, 'SELECT DISTINCT p.ID' ) ) {
+				$wpdb->last_error = 'Query execution was interrupted';
+			}
+			return $results;
+		};
+		$method = new \ReflectionMethod( FieldValueReadQuery::class, 'run_plan_ids' );
+		$method->setAccessible( true );
+
+		add_filter( 'wordbless_wpdb_query_results', $answer, 10, 2 );
+		try {
+			$result = $method->invoke( new FieldValueReadQuery(), $plan, 1, 25 );
+		} finally {
+			remove_filter( 'wordbless_wpdb_query_results', $answer );
+			$wpdb->last_error = '';
+		}
+
+		$this->assertNull( $result, 'A failure sends the read to the postmeta query, which reports it.' );
 	}
 
 	public function test_rejects_custom_text_sorts_that_need_full_values(): void {

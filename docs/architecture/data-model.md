@@ -9,7 +9,9 @@ Everything is one post type, `crtxt_document`. A document's role comes from its 
 -   A document with a `cortext_fields` schema is a **collection**. It mirrors itself as a term in the `crtxt_trait` taxonomy (term slug = the collection's post id).
 -   A document carrying a collection's `crtxt_trait` term **belongs to that collection** and shows in its table, wherever it lives.
 -   Where a document lives is stored apart from its traits. A **page** lives in the page tree, where `post_parent` carries the hierarchy. A **row** lives only in its collections: it has `_cortext_outside_tree` meta, no parent, and keeps at least one trait.
+-   Every page at the top of the tree has `_cortext_top_level` meta, so the sidebar finds those pages without reading every document. A page that moves under another keeps it, so queries still check the parent. Cortext looks for pages without it each time its version changes.
 -   `cortext_kind_of` meta on a collection holds the id of the collection it's a kind of. A document with a trait also carries the `crtxt_trait` term of every collection that trait is a kind of.
+-   `cortext_sub_items_field` meta on a collection turns on **sub-items**. It holds the id of a relation property from the collection to itself that stores each document's parent; the reverse property lists the sub-items. `PUT /cortext/v1/collections/<id>/sub-items` turns them on and off: the first time it adds both properties, and off sets `cortext_sub_items_off` and keeps them, so turning on again finds the same hierarchy. The parent property rejects loops either way. A rows request lists every level unless it names one or more parents in `parent` (0 is the top level), and a document then counts as a sub-item only when its parent is listed too, so one whose parent is in Trash shows at the top level, and asking for the sub-items of a parent that isn't listed returns none. A collection keeps one manual order for all its documents, and each level lists in it, so there is no order per level: turn sub-items off and the same order lists everything. The reorder route takes a `parent_id` to change a document's parent and place together. Visitors get `parent` and `child_count`, and can send `parent`, only when the page they read has a table that nests.
 
 One post type, instead of one per collection, keeps the per-request boot cost flat as collections grow. It also keeps every document in `wp_posts`, so the block editor, revisions, REST, search and post locks work without special cases. The [decision log](../decisions.md) has the reasoning.
 
@@ -26,11 +28,14 @@ One post type, instead of one per collection, keeps the per-request boot cost fl
 
 -   **Archived** documents use the `crtxt_archived` post status. `_cortext_archive_meta_status` remembers the status to go back to, and `_cortext_archived_by_parent` / `_cortext_archived_by_collection` mark the documents that followed their parent or collection, so unarchiving the root brings exactly those back.
 -   **Trash** is WordPress's own trash, with the same follow-the-parent cascade.
+-   A row in several collections follows them only when none of them stays live. Collections that are leaving in the same cascade don't count as live.
+-   A row that is still live when its last collection is deleted from Trash was never thrown away, so it goes to Trash for its own 30 days. By then it has no collection, so it becomes a page, and restoring it puts it in the sidebar. Its values stay in its post meta, but nothing shows them. If whoever deletes the collection can't delete the row, the row stays live as a page instead.
+-   A row can end up living only in a collection that is inside that same row. The two are archived, moved to Trash, restored and deleted together, since neither could be restored before the other.
 -   A **frozen** (locked) document has `_cortext_frozen_at` and `_cortext_frozen_by_user` meta.
 
 ## Mentions
 
-`crtxt_mention` is a private taxonomy that mirrors the `@` mentions in a document's content: each mentioned document gets a term whose slug is its id, and saving a document syncs its terms. Backlinks are a query on that taxonomy. `wp cortext backfill-mentions` rebuilds it for content saved before it existed.
+`crtxt_mention` is a private taxonomy that mirrors the `@` mentions in a document's content: each mentioned document gets a term whose slug is its id, and saving a document syncs its terms. Backlinks and the Graph view's mention links are queries on that taxonomy. `wp cortext backfill-mentions` rebuilds it for content saved before it existed.
 
 ## Media
 

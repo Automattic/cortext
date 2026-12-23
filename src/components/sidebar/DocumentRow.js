@@ -1,12 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
-import {
-	Button,
-	Dropdown,
-	MenuGroup,
-	MenuItem,
-	TextControl,
-} from '@wordpress/components';
-import { useEffect, useRef, useState } from '@wordpress/element';
+import { Button, Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	backup,
 	box as archiveIcon,
@@ -16,8 +10,10 @@ import {
 	lock,
 	moreHorizontal,
 	moreVertical,
+	moveTo,
 	page,
 	pencil,
+	people as peopleIcon,
 	plus,
 	starEmpty,
 	starFilled,
@@ -30,13 +26,46 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
+import { openDocumentVisibility } from '../DocumentVisibilityHost';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
-import {
-	INSPECTOR_SCOPE,
-	REVISION_HISTORY_PANEL,
-} from '../editorPanelConstants';
+import { REVISION_HISTORY_PANEL } from '../editorPanelConstants';
+import useInspectorScope from '../../hooks/useInspectorScope';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
+
+/**
+ * The copy of a sidebar row that follows the pointer or the keyboard while
+ * the row is dragged: the row's icon and title at the row's width and depth.
+ *
+ * @param {Object}  props
+ * @param {Object}  props.record  Raw document record.
+ * @param {number}  props.depth   Nesting depth of the dragged row.
+ * @param {Object=} props.copyRef Takes the copy's row, so a drop can move its
+ *                                content to the depth it lands at.
+ */
+export function DocumentRowDragCopy( { record, depth, copyRef } ) {
+	const { title, icon } = useDocumentRecord( record );
+	return (
+		<div className="cortext-drag-lift cortext-sidebar__drag-lift">
+			<div
+				ref={ copyRef }
+				className="cortext-sidebar__row cortext-sidebar__drag-copy"
+				style={ { '--cortext-depth': depth } }
+			>
+				<span
+					className="cortext-sidebar__chevron cortext-sidebar__chevron--placeholder"
+					aria-hidden="true"
+				/>
+				<span className="cortext-sidebar__icon" aria-hidden="true">
+					{ icon }
+				</span>
+				<span className="cortext-sidebar__drag-copy-title">
+					{ title }
+				</span>
+			</div>
+		</div>
+	);
+}
 
 /**
  * Sidebar row shared by pages and collections. The document layer tells it
@@ -75,6 +104,7 @@ import { isComposingEvent } from '../../utils/keyboard';
  * @param {Function|boolean}                  props.isHome                      Home predicate or flag.
  * @param {Function}                          props.onSetHome                   Called with the record from the menu.
  * @param {boolean}                           [props.isHomeUpdating]            Disable set-as-home while a save is in flight.
+ * @param {Function}                          [props.onMoveTo]                  Called with the record to pick a place to move it to.
  * @param {?number}                           [props.autoRenameId]              Row id that should immediately enter rename mode.
  * @param {Function}                          props.onAutoRenameConsumed        Called once rename mode has opened.
  */
@@ -103,6 +133,7 @@ export default function DocumentRow( {
 	isHome,
 	onSetHome,
 	isHomeUpdating = false,
+	onMoveTo,
 	autoRenameId = null,
 	onAutoRenameConsumed,
 } ) {
@@ -111,6 +142,7 @@ export default function DocumentRow( {
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
+	const inspectorScope = useInspectorScope();
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	// The sidebar doesn't list what's under a row, so it adds nothing there.
 	const canAddInside = features.hierarchy && features.canCreateChild;
@@ -166,13 +198,10 @@ export default function DocumentRow( {
 		onAutoRenameConsumed,
 	] );
 
-	// TextControl keeps the real input inside its wrapper; focus and select
-	// that inner input when rename mode opens.
 	useEffect( () => {
-		if ( isRenaming && renameInputRef.current ) {
-			const input = renameInputRef.current.querySelector( 'input' );
-			input?.focus();
-			input?.select();
+		if ( isRenaming ) {
+			renameInputRef.current?.focus();
+			renameInputRef.current?.select();
 		}
 	}, [ isRenaming ] );
 
@@ -219,14 +248,20 @@ export default function DocumentRow( {
 
 	// Drag source. The existing DnD hook still expects page:/collection:
 	// prefixes, so keep that id shape while the row itself stays shared.
-	const {
-		attributes,
-		listeners,
-		setNodeRef: setDragRef,
-	} = useDraggable( {
-		id: `${ features.hierarchy ? 'page' : 'collection' }:${ recordId }`,
-		data: { pageId: recordId },
-	} );
+	// Only a key pressed on the row itself picks it up, not one on its
+	// buttons or its menu.
+	const { attributes, listeners, setNodeRef, setActivatorNodeRef } =
+		useDraggable( {
+			id: `${ features.hierarchy ? 'page' : 'collection' }:${ recordId }`,
+			data: { pageId: recordId },
+		} );
+	const setDragRef = useCallback(
+		( node ) => {
+			setNodeRef( node );
+			setActivatorNodeRef( node );
+		},
+		[ setNodeRef, setActivatorNodeRef ]
+	);
 
 	// Hierarchical rows accept before/inside/after drops. Leaves only accept
 	// before/after, matching what the REST guard allows.
@@ -251,7 +286,7 @@ export default function DocumentRow( {
 		rowClasses.push( 'is-selected' );
 	}
 	if ( isBeingDragged ) {
-		rowClasses.push( 'is-dragging' );
+		rowClasses.push( 'is-dragging', 'cortext-drop-placeholder' );
 	}
 	if ( isDropTarget ) {
 		rowClasses.push( `is-drop-${ activeDrop.zone }` );
@@ -304,15 +339,15 @@ export default function DocumentRow( {
 					</span>
 
 					{ isRenaming ? (
-						<div
-							ref={ renameInputRef }
-							className="cortext-sidebar__rename"
-						>
-							<TextControl
-								__nextHasNoMarginBottom
-								size="compact"
+						<div className="cortext-sidebar__rename">
+							<input
+								ref={ renameInputRef }
+								type="text"
+								aria-label={ __( 'Document title', 'cortext' ) }
 								value={ draftTitle }
-								onChange={ setDraftTitle }
+								onChange={ ( e ) =>
+									setDraftTitle( e.target.value )
+								}
 								onBlur={ commitRename }
 								onKeyDown={ ( e ) => {
 									e.stopPropagation();
@@ -553,18 +588,41 @@ export default function DocumentRow( {
 									>
 										{ __( 'Duplicate', 'cortext' ) }
 									</MenuItem>
+									{ onMoveTo ? (
+										<MenuItem
+											icon={ moveTo }
+											onClick={ () => {
+												onMoveTo( record );
+												onClose();
+											} }
+										>
+											{ __( 'Move to…', 'cortext' ) }
+										</MenuItem>
+									) : null }
 									<MenuItem
 										icon={ backup }
 										onClick={ () => {
 											onSelect( record );
 											enableComplementaryArea(
-												INSPECTOR_SCOPE,
+												inspectorScope,
 												REVISION_HISTORY_PANEL
 											);
 											onClose();
 										} }
 									>
 										{ __( 'History', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon={ peopleIcon }
+										onClick={ () => {
+											openDocumentVisibility( recordId );
+											onClose();
+										} }
+									>
+										{ __(
+											'Who can see this document?',
+											'cortext'
+										) }
 									</MenuItem>
 									<MenuItem
 										icon={ archiveIcon }
@@ -589,7 +647,6 @@ export default function DocumentRow( {
 							</>
 						) }
 					/>
-
 					{ /* Drop zones overlay the row. pointer-events are off
 					     so they don't block clicks when idle. */ }
 					<div
@@ -662,6 +719,7 @@ export default function DocumentRow( {
 								isHome={ isHome }
 								onSetHome={ onSetHome }
 								isHomeUpdating={ isHomeUpdating }
+								onMoveTo={ onMoveTo }
 								autoRenameId={ autoRenameId }
 								onAutoRenameConsumed={ onAutoRenameConsumed }
 							/>

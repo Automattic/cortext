@@ -19,11 +19,13 @@
 @use "./components/mention/link-mention";
 @use "./styles/property-reference";
 @use "./components/fields/Chip" as chip;
+@use "./components/fields/url-link";
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
 @use "./components/mention/collection-color" as mention;
 @use "./components/appearance/tiles";
 @use "./components/ReaderAppearance";
 @use "./components/relations/relation-refs";
+@use "./components/SubItemsToggle";
 
 $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
@@ -326,19 +328,66 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	z-index: 2;
 }
 
-// A related document readers can't open draws no arrow: the arrow says it
-// opens. The editor's chips keep theirs.
+// A related document readers can't open shows only its title. The editor's
+// chips keep the page icon.
 .cortext-public-page span.cortext-property__relation::before {
 	content: none;
 }
 
-// A row readers can open, in the text's color until pointed at.
+// The document icon's sizes at the head of a page, scaled down for a chip.
+.cortext-property__relation .cortext-relation-icon {
+	margin-inline-end: 6px;
+	vertical-align: text-bottom;
+
+	.cortext-document-icon {
+		--cortext-document-icon-glyph-size: 22px;
+
+		width: 16px;
+		height: 16px;
+		font-size: 14px;
+	}
+}
+
+// Inline, so a long title wraps or gets cut as it does without an icon.
+.cortext-public-row-icon {
+	display: inline-flex;
+	flex: 0 0 auto;
+	margin-inline-end: 6px;
+	vertical-align: text-bottom;
+
+	// A table's cell is a flex box, so it centers on the title's first line.
+	.dataviews-view-table__cell-content-wrapper > & {
+		align-items: center;
+		height: 1lh;
+	}
+
+	// As in the app, a list row's cover takes the icon's place.
+	.dataviews-view-list__media-wrapper:has(img) + .dataviews-view-list__field-wrapper & {
+		display: none;
+	}
+}
+
+// A title next to the arrow of a table that nests sub-items.
+.cortext-public-title {
+	align-self: center;
+	min-width: 0;
+
+	&__error {
+		display: block;
+		color: var(--cortext-text-muted);
+		font-size: $font-size-x-small;
+	}
+}
+
+// A row readers can open, in the text's color until pointed at. Pointed
+// at, too: a theme's own link hover color is meant for its background.
 .cortext-public-row-link {
 	color: inherit;
 	text-decoration: none;
 
 	&:hover,
 	&:focus-visible {
+		color: inherit;
 		text-decoration: underline;
 		text-underline-offset: 2px;
 	}
@@ -365,12 +414,28 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	color: var(--cortext-gray-900);
 }
 
+// Takes focus after Retry, so keyboard users stay on the view.
+.cortext-public-data-view:focus {
+	outline: none;
+}
+
 .cortext-public-data-view-error {
+	margin-bottom: $grid-unit-20;
 	padding: $grid-unit-20;
 	border: $border-width solid var(--cortext-gray-200);
 	border-radius: 4px;
 	color: var(--cortext-gray-700);
 	background: var(--cortext-canvas-surface);
+}
+
+.cortext-public-data-view-error__retry {
+	padding: 0;
+	border: 0;
+	color: inherit;
+	background: none;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
 }
 
 // DataView block layout on the public side.
@@ -608,20 +673,27 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 
 		@include chip.shape;
 	}
+
+	// The chip's own gap spaces it here.
+	.cortext-property__relation .cortext-relation-icon {
+		margin-inline-end: 0;
+	}
 }
 
-// A row's page beside the published page, as the app's peek.
+// A row's page beside the published page, as the app's peek. It lies over
+// the site's own fixed parts, like a sticky header, and under the admin
+// bar, which WordPress keeps at 99999.
 .cortext-public-peek {
 	position: fixed;
-	inset-block: 0;
+	inset-block: var(--wp-admin--admin-bar--height, 0) 0;
 	inset-inline-end: 0;
-	z-index: 99;
+	z-index: 99998;
 	box-sizing: border-box;
 	width: min(720px, 100vw - #{$grid-unit-60});
 	overflow-y: auto;
-	// The site's theme draws pages that keep it, from its `base` color where
-	// it has one; the Cortext look, its own.
-	background: var(--wp--preset--color--base, #fff);
+	// The site's theme draws pages that keep it, on the page's color
+	// (PublicPeek); the Cortext look, its own.
+	background: var(--cortext-public-peek-surface, var(--wp--preset--color--base, #fff));
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), -12px 0 40px rgba(0, 0, 0, 0.12);
 	outline: 0;
 
@@ -643,6 +715,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		gap: $grid-unit-05;
 		padding: $grid-unit-10 $grid-unit-15;
 		background: inherit;
+
+		// In the panel's text color, which follows the site's, instead of
+		// the components' dark gray.
+		.components-button {
+			color: inherit;
+		}
 	}
 
 	&__loading {

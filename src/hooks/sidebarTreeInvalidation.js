@@ -8,3 +8,17 @@ export function notifySidebarTreeChanged( detail = {} ) {
 		new CustomEvent( SIDEBAR_TREE_CHANGED_EVENT, { detail } )
 	);
 }
+
+/**
+ * Reveals a document restored from Trash in the sidebar tree, under the
+ * parent the restore reports.
+ *
+ * @param {number} id       Restored document ID.
+ * @param {Object} response Restore response, with the restored `post`.
+ */
+export function revealRestoredDocument( id, response ) {
+	notifySidebarTreeChanged( {
+		parentId: Number( response?.post?.parent ?? 0 ),
+		revealId: Number( id ),
+	} );
+}

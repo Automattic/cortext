@@ -468,21 +468,28 @@ export function buildQueryPlan(
 		isServerSupportedGroup( view?.groupBy, fieldInfo ) &&
 		! filterResult.hasUnsupported;
 
+	// A view that nests sub-items reads its top level here, and each open
+	// row's sub-items apart. A collection without sub-items ignores it.
+	const level = options.topLevel ? { parent: 0 } : {};
+
 	if ( ! canUseServer ) {
 		return {
 			mode: 'client',
-			args: buildClientQueryArgs( collectionId ),
+			args: { ...buildClientQueryArgs( collectionId ), ...level },
 		};
 	}
 
 	return {
 		mode: 'server',
-		args: buildServerQueryArgs(
-			collectionId,
-			viewForServer( view ),
-			filterResult.filters,
-			fields
-		),
+		args: {
+			...buildServerQueryArgs(
+				collectionId,
+				viewForServer( view ),
+				filterResult.filters,
+				fields
+			),
+			...level,
+		},
 	};
 }
 
@@ -515,7 +522,7 @@ export function recordToRow( record ) {
 
 // Saved rows win over reads that started before the save returned: those
 // reads may still hold the old value.
-function withRowsPatchedSince( rows, patches, since ) {
+export function withRowsPatchedSince( rows, patches, since ) {
 	if ( ! patches.some( ( patch ) => patch.seq > since ) ) {
 		return rows;
 	}
@@ -527,7 +534,7 @@ function withRowsPatchedSince( rows, patches, since ) {
 	} );
 }
 
-async function fetchRowsPage( args ) {
+export async function fetchRowsPage( args ) {
 	return apiFetch( {
 		path: addQueryArgs( '/cortext/v1/rows', args ),
 	} );
@@ -545,6 +552,9 @@ export default function useCollectionRows(
 		calculations: {},
 		paginationInfo: { totalItems: 0, totalPages: 0 },
 		lastValidPage: null,
+		// How many reads have landed. Rows read apart from the page, like
+		// sub-items, read again when it changes.
+		loadSeq: 0,
 		isLoading: false,
 		hasResolved: false,
 		error: null,
@@ -620,16 +630,17 @@ export default function useCollectionRows(
 		if ( ! collectionId ) {
 			querySnapshotRef.current = null;
 			loadedQueryKeyRef.current = null;
-			setState( {
+			setState( ( prev ) => ( {
 				data: [],
 				collection: null,
 				calculations: {},
 				paginationInfo: { totalItems: 0, totalPages: 0 },
 				lastValidPage: null,
+				loadSeq: prev.loadSeq,
 				isLoading: false,
 				hasResolved: false,
 				error: null,
-			} );
+			} ) );
 			return undefined;
 		}
 
@@ -706,7 +717,7 @@ export default function useCollectionRows(
 				const rows = Array.isArray( body.rows ) ? body.rows : [];
 				const requestedPage = pageNumber( activeQueryPlan.args.page );
 				loadedQueryKeyRef.current = queryKey;
-				setState( {
+				setState( ( prev ) => ( {
 					data: withRowsPatchedSince(
 						rows,
 						patches,
@@ -734,10 +745,11 @@ export default function useCollectionRows(
 									totalPagesNumber( body.totalPages )
 							  )
 							: null,
+					loadSeq: prev.loadSeq + 1,
 					isLoading: false,
 					hasResolved: true,
 					error: null,
-				} );
+				} ) );
 			} catch ( error ) {
 				if ( requestId !== requestIdRef.current ) {
 					return;
@@ -753,16 +765,17 @@ export default function useCollectionRows(
 					return;
 				}
 				loadedQueryKeyRef.current = null;
-				setState( {
+				setState( ( prev ) => ( {
 					data: [],
 					collection: null,
 					calculations: {},
 					paginationInfo: { totalItems: 0, totalPages: 0 },
 					lastValidPage: null,
+					loadSeq: prev.loadSeq,
 					isLoading: false,
 					hasResolved: true,
 					error,
-				} );
+				} ) );
 			}
 		}
 
@@ -778,5 +791,6 @@ export default function useCollectionRows(
 		mutateRows,
 		patchRow,
 		queryMode: queryPlan?.mode ?? 'client',
+		queryArgs: queryPlan?.args ?? null,
 	};
 }
