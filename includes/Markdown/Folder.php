@@ -72,7 +72,7 @@ final class Folder {
 	public const TRASH = '.trash';
 
 	/** Meta changes that say nothing about a document's file. */
-	private const QUIET_META = '/^(?:_cortext_file|_edit_|_wp_|_cortext_archive_meta_|_crdt)/';
+	private const QUIET_META = '/^(?:_cortext_file|_edit_|_wp_|_cortext_archive_meta_|_crdt|cortext_uuid$)/';
 
 	/**
 	 * Documents marked during this request, written when it ends.

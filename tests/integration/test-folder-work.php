@@ -22,6 +22,7 @@ use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use RuntimeException;
+use Cortext\Sync\Identity;
 
 final class Test_Folder_Work extends Folder_Test_Case {
 
@@ -320,6 +321,22 @@ final class Test_Folder_Work extends Folder_Test_Case {
 
 		$this->ask_until_done( 'POST', '/cortext/v1/documents/' . $page . '/restore', 'trash' );
 		$this->assertSame( array( 'private', 'private' ), array( get_post_status( $books ), get_post_status( $emma ) ) );
+	}
+
+	public function test_the_first_write_writes_each_file_once(): void {
+		for ( $i = 1; $i <= 6; $i++ ) {
+			delete_post_meta( $this->page( 'Page ' . $i, 'Text.' ), Identity::META_KEY );
+		}
+		$written = 0;
+		$count   = static function ( $check, $id, $key ) use ( &$written ) {
+			$written += FolderSync::DB_HASH === $key ? 1 : 0;
+			return $check;
+		};
+		add_filter( 'update_post_metadata', $count, 10, 3 );
+		$this->start();
+		remove_filter( 'update_post_metadata', $count, 10 );
+		$this->assertSame( 6, $written );
+		$this->assertSame( 0, FolderWork::left() );
 	}
 
 	/**
