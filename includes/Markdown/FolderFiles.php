@@ -471,17 +471,25 @@ final class FolderFiles {
 	}
 
 	/**
-	 * Makes the smaller sizes of an image that has new contents, once: they
-	 * can take too much memory.
+	 * Makes the smaller sizes of an image that has new contents. Cut short,
+	 * it's tried once more and no further: they can take too much memory.
 	 *
 	 * @param int $id Attachment ID.
 	 */
 	public static function make_sizes( int $id ): void {
 		foreach ( self::state( $id ) as $path => $file ) {
-			if ( 'copied' === ( $file['new'] ?? '' ) ) {
-				self::remember( $id, (string) $path, array( 'new' => 'sized' ) + $file );
-				self::generate( $id, (string) get_attached_file( $id ) );
+			$new = $file['new'] ?? '';
+			if ( ! in_array( $new, array( 'copied', 'again' ), true ) ) {
+				continue;
 			}
+			self::remember( $id, (string) $path, array( 'new' => 'copied' === $new ? 'again' : 'sized' ) + $file );
+			self::generate( $id, (string) get_attached_file( $id ) );
+			$meta = (array) wp_get_attachment_metadata( $id );
+			if ( ! isset( $meta['file'] ) ) {
+				// Only images have it, and WordPress deletes former looks by it.
+				wp_update_attachment_metadata( $id, array( 'file' => _wp_relative_upload_path( (string) get_attached_file( $id ) ) ) + $meta );
+			}
+			self::remember( $id, (string) $path, array( 'new' => 'sized' ) + $file );
 		}
 	}
 
