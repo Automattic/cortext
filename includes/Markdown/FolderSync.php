@@ -190,11 +190,15 @@ final class FolderSync {
 	 * last agreed isn't overwritten unless `$force`; the document is marked
 	 * as in conflict instead.
 	 *
-	 * @param int  $document_id Document ID.
-	 * @param bool $force       Overwrite a file edited outside Cortext.
-	 * @return string What happened: written, unchanged, conflict, trashed or skipped.
+	 * @param int                  $document_id Document ID.
+	 * @param bool                 $force       Overwrite a file edited outside
+	 *                                          Cortext.
+	 * @param callable():bool|null $more        Whether there's time for more.
+	 *                                          All of it when left out.
+	 * @return string What happened: written, unchanged, conflict, trashed,
+	 *                skipped, or `later` when its files took all the time.
 	 */
-	public function write( int $document_id, bool $force = false ): string {
+	public function write( int $document_id, bool $force = false, ?callable $more = null ): string {
 		$post = get_post( $document_id );
 		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status ) {
 			return 'skipped';
@@ -268,6 +272,9 @@ final class FolderSync {
 					} while ( ! $is_done );
 				}
 			);
+		}
+		if ( null !== $more && ! FolderFiles::put( $document_id, $more ) ) {
+			return 'later';
 		}
 		// Laid over the file, so what Cortext doesn't own in it stays.
 		FolderFiles::$failed = 0;

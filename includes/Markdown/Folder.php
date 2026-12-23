@@ -981,14 +981,14 @@ final class Folder {
 					self::mark_repeated();
 				}
 				// Writing can queue more: documents that link to one that moved.
+				$more = static fn(): bool => microtime( true ) < $until;
 				while ( array() !== self::$queue ) {
-					self::write_marked( $sync, (int) array_key_first( self::$queue ) );
-					if ( microtime( true ) >= $until ) {
+					self::write_marked( $sync, (int) array_key_first( self::$queue ), $more );
+					if ( ! $more() ) {
 						self::$queue = array();
 						return;
 					}
 				}
-				$more = static fn(): bool => microtime( true ) < $until;
 				do {
 					$going = FolderWork::write( $sync, $more );
 				} while ( $going && $more() );
@@ -1043,16 +1043,20 @@ final class Folder {
 	/**
 	 * Writes a document's file and takes its mark away.
 	 *
-	 * @param FolderSync $sync Sync.
-	 * @param int        $id   Document ID.
+	 * @param FolderSync      $sync Sync.
+	 * @param int             $id   Document ID.
+	 * @param callable():bool $more Whether there's time for more.
 	 */
-	public static function write_marked( FolderSync $sync, int $id ): void {
+	public static function write_marked( FolderSync $sync, int $id, callable $more ): void {
 		global $wpdb;
 		unset( self::$queue[ $id ] );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
-		$last = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX( meta_id ) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $id, self::PENDING ) );
-		if ( 'failed' === $sync->write( $id ) ) {
+		$last   = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX( meta_id ) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $id, self::PENDING ) );
+		$status = $sync->write( $id, false, $more );
+		if ( 'failed' === $status ) {
 			self::fail( $id );
+		}
+		if ( in_array( $status, array( 'failed', 'later' ), true ) ) {
 			return;
 		}
 		self::unmark( $id, $last );

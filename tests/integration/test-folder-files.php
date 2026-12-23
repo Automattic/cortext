@@ -18,6 +18,7 @@ use Cortext\Markdown\Blocks;
 use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderFiles;
 use Cortext\Markdown\FolderSync;
+use Cortext\Markdown\FolderWork;
 use Cortext\PostType\Document;
 use Cortext\PostType\Template;
 use Cortext\Templates;
@@ -626,6 +627,67 @@ final class Test_Folder_Files extends Folder_Test_Case {
 		$this->sync();
 		$this->assertSame( $photo, file_get_contents( (string) wp_get_original_image_path( $this->last_attachment() ) ) );
 		$this->assertStringContainsString( 'wp-image-' . $this->last_attachment(), get_post( $this->id( 'Trip' ) )->post_content );
+	}
+
+	/** Large files take a while each, and a request may take 30 seconds. */
+	public function test_a_documents_files_are_copied_one_request_at_a_time(): void {
+		$id = $this->page( 'Trip', 'x' );
+		$this->start();
+		$content = $this->fill( implode( "\n\n", array_column( array_intersect_key( self::blocks(), array_flip( array( 'audio', 'video', 'PDF without preview', 'another file' ) ) ), 0 ) ) );
+		Folder::paused( fn() => $this->set_content( $id, $content ) );
+		Folder::mark( array( $id ) );
+		$count = array();
+		$turns = 0;
+		do {
+			FolderWork::run( new FolderSync(), 0.0 );
+			$count[] = count( $this->attachments() );
+			$is_said = str_contains( $this->read( 'Trip.md' ), 'attachments/' );
+			$this->assertTrue( ! $is_said || 4 === end( $count ), 'No link before its file.' );
+		} while ( ! $is_said && ++$turns < 20 );
+		$this->assertSame( array( 1, 2, 3, 4 ), array_values( array_unique( array_filter( $count ) ) ) );
+		FolderWork::run( new FolderSync() );
+		$this->assertSame( 0, FolderWork::left() );
+	}
+
+	/** What a copy cut short leaves goes away, in uploads as in the folder. */
+	public function test_half_a_copy_does_not_stay(): void {
+		$this->start();
+		$this->bring( 'in/plan.pdf' );
+		$this->put( 'Trip.md', "[[plan.pdf]]\n" );
+		$this->sync();
+		$dir  = dirname( (string) get_attached_file( $this->last_attachment() ) );
+		$half = array( $dir . '/.ride.mp4.aB3dE6gH.tmp', wp_upload_dir()['basedir'] . '/.tram.png.aB3dE6gH.tmp', $this->root . '/attachments/.ride.mp4.aB3dE6gH.tmp' );
+		wp_mkdir_p( $this->root . '/attachments' );
+		foreach ( $half as $file ) {
+			file_put_contents( $file, 'half' );
+			touch( $file, time() - 120 );
+		}
+		$now = $dir . '/.other.mp4.aB3dE6gH.tmp';
+		file_put_contents( $now, 'half' );
+		$this->sync();
+		foreach ( $half as $file ) {
+			$this->assertFileDoesNotExist( $file );
+		}
+		$this->assertFileExists( $now, 'It may still be going.' );
+		unlink( $now );
+	}
+
+	/** An image that takes more memory than there is comes in without its sizes. */
+	public function test_an_image_too_large_for_the_memory_comes_in_whole(): void {
+		if ( '256M' !== (string) WP_MAX_MEMORY_LIMIT ) {
+			$this->markTestSkipped( 'This PHP has more memory than usual.' );
+		}
+		$this->start();
+		$this->put( 'photo.png', self::png( 5000, 5000 ) );
+		$file = fopen( $this->root . '/photo.png', 'r+' );
+		ftruncate( $file, FolderFiles::LIMIT );
+		fclose( $file );
+		$this->put( 'Trip.md', "![[photo.png]]\n" );
+		$this->sync();
+		$image = $this->last_attachment();
+		$this->assertSame( array(), wp_get_attachment_metadata( $image )['sizes'] );
+		$this->assertSame( 5000, wp_get_attachment_metadata( $image )['width'] );
+		$this->assertStringContainsString( 'wp-image-' . $image, get_post( $this->id( 'Trip' ) )->post_content );
 	}
 
 	/**

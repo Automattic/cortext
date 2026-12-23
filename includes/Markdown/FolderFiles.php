@@ -642,6 +642,28 @@ final class FolderFiles {
 	}
 
 	/**
+	 * Copies the files a document shows to the folder until there's no more
+	 * time: a large one takes a while.
+	 *
+	 * @param int             $document_id Document ID.
+	 * @param callable():bool $more        Whether there's time for more.
+	 * @return bool Whether none is left to copy.
+	 */
+	public static function put( int $document_id, callable $more ): bool {
+		foreach ( self::used_in( $document_id ) as $id ) {
+			$is_there = static fn(): bool => array() !== array_filter( self::paths( $id ), array( Folder::class, 'exists' ) );
+			if ( $is_there() ) {
+				continue;
+			}
+			self::path( $id );
+			if ( $is_there() && ! $more() ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * What's known of a file (see `STATE`). One saved just now could change
 	 * again within the same second, so its date isn't taken for good.
 	 *
@@ -707,14 +729,19 @@ final class FolderFiles {
 	}
 
 	/**
-	 * Removes what copies cut short left in `attachments/`.
+	 * Removes what copies cut short left in `attachments/` and in uploads.
 	 */
 	public static function clean(): void {
-		$dir     = Folder::absolute( self::FOLDER );
-		$entries = Folder::is_there() && self::is_inside( self::FOLDER ) && is_dir( $dir ) ? scandir( $dir ) : false;
-		foreach ( false === $entries ? array() : $entries as $name ) {
-			if ( preg_match( '/^\..+\.[A-Za-z0-9]{8}\.tmp$/', $name ) && filemtime( $dir . '/' . $name ) < time() - MINUTE_IN_SECONDS ) {
-				wp_delete_file( $dir . '/' . $name );
+		$uploads = wp_get_upload_dir()['basedir'];
+		$dirs    = array_merge( array( $uploads ), (array) glob( $uploads . '/[0-9]*/[0-9]*', GLOB_ONLYDIR ) );
+		if ( Folder::is_there() && self::is_inside( self::FOLDER ) ) {
+			$dirs[] = Folder::absolute( self::FOLDER );
+		}
+		foreach ( array_filter( $dirs, 'is_dir' ) as $dir ) {
+			foreach ( (array) scandir( $dir ) as $name ) {
+				if ( preg_match( '/^\..+\.[A-Za-z0-9]{8}\.tmp$/', (string) $name ) && filemtime( $dir . '/' . $name ) < time() - MINUTE_IN_SECONDS ) {
+					wp_delete_file( $dir . '/' . $name );
+				}
 			}
 		}
 		self::clean_looks();
@@ -961,7 +988,7 @@ final class FolderFiles {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
 			return filesize( $file ) > 0 && self::is_whole( $file, $path ) && false !== wp_check_filetype_and_ext( $file, basename( $path ) )['type'];
 		}
-		$type = (string) wp_get_image_mime( $file );
+		$type  = (string) wp_get_image_mime( $file );
 		$named = (string) wp_check_filetype( $path )['type'];
 		// HEIC and HEIF are the same kind of file, and either name is right.
 		$is_named = $named === $type || array() === array_diff( array( $named, $type ), array( 'image/heic', 'image/heif' ) );
@@ -1172,6 +1199,20 @@ final class FolderFiles {
 	}
 
 	/**
+	 * Whether there's memory to make smaller sizes of an image: all of it is
+	 * in there at once, pixel by pixel and twice as its file has it, along
+	 * with one of its sizes.
+	 *
+	 * @param int $pixels Pixels it has.
+	 * @param int $bytes  Bytes its file has.
+	 */
+	private static function fits_in_memory( int $pixels, int $bytes ): bool {
+		wp_raise_memory_limit( 'image' );
+		$limit = wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) );
+		return $pixels <= self::MAX_PIXELS && ( $limit <= 0 || 4 * ( $pixels + 2560 * 2560 ) + 2 * $bytes < $limit - memory_get_usage() );
+	}
+
+	/**
 	 * Makes the smaller sizes of an image, or notes how long audio or video
 	 * is.
 	 *
@@ -1182,7 +1223,7 @@ final class FolderFiles {
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		$size = wp_getimagesize( $file );
-		if ( is_array( $size ) && $size[0] * $size[1] > self::MAX_PIXELS ) {
+		if ( is_array( $size ) && ! self::fits_in_memory( $size[0] * $size[1], (int) filesize( $file ) ) ) {
 			// Shown whole: making sizes of it could run out of memory.
 			add_filter( 'intermediate_image_sizes_advanced', '__return_empty_array', 99 );
 			add_filter( 'big_image_size_threshold', '__return_false', 99 );
