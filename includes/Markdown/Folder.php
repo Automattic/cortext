@@ -166,7 +166,12 @@ final class Folder {
 	 * miss what changed in between.
 	 */
 	public function watch(): void {
-		if ( ! self::available() || '' === self::root() ) {
+		if ( ! self::available() ) {
+			return;
+		}
+		// Without a folder too: one can be chosen while a page is open.
+		KeptFiles::register();
+		if ( '' === self::root() ) {
 			return;
 		}
 

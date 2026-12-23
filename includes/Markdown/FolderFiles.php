@@ -553,7 +553,11 @@ final class FolderFiles {
 			return $delete;
 		}
 		$users = array_filter( self::used_by( $image->ID ), static fn( int $id ): bool => 'trash' !== get_post_status( $id ) && Folder::can_read( $id ) );
-		return array() === $users ? $delete : false;
+		if ( array() === $users ) {
+			return $delete;
+		}
+		KeptFiles::explain( $image->ID, $users );
+		return false;
 	}
 
 	/**
