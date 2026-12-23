@@ -117,8 +117,10 @@ final class HtmlToBlocks {
 	 * @param \Closure|null $image        Block for an image element, given
 	 *                                    the link around it.
 	 * @param \Closure|null $inline_image Tag for an image element in text.
+	 * @param \Closure|null $gallery      Block for the images of a paragraph
+	 *                                    that says it's a gallery.
 	 */
-	public function __construct( private ?\Closure $image = null, private ?\Closure $inline_image = null ) {}
+	public function __construct( private ?\Closure $image = null, private ?\Closure $inline_image = null, private ?\Closure $gallery = null ) {}
 
 	/**
 	 * Converts GitHub's rendered HTML to block markup. HTML the parser
@@ -313,6 +315,9 @@ final class HtmlToBlocks {
 			case 'a':
 			case 'picture':
 			case 'p':
+				if ( null !== $this->image && '' !== HtmlTree::attribute( $node, 'data-md-file' ) ) {
+					return array( $this->styled( ( $this->image )( $node, '' ), self::typed( $node ) ) );
+				}
 				$blocks = array();
 				$link   = 'a' === $node['tag'] ? HtmlTree::attribute( $node, 'href' ) : $href;
 				$found  = false;
@@ -334,6 +339,10 @@ final class HtmlToBlocks {
 					$found = true;
 					array_push( $blocks, ...$inner );
 				}
+				$gallery = HtmlTree::attribute( $node, 'data-md-gallery' );
+				if ( $found && '' !== $gallery && null !== $this->gallery ) {
+					return array( ( $this->gallery )( $blocks, $gallery ) );
+				}
 				return $found && array() !== $blocks ? $blocks : null;
 		}
 
@@ -354,12 +363,7 @@ final class HtmlToBlocks {
 		if ( '' === $img ) {
 			return array();
 		}
-		$style = array_filter(
-			array(
-				'images' => array_filter( array( HtmlTree::attribute( $node, 'data-md-image' ) ) ),
-				'gap'    => HtmlTree::attribute( $node, 'data-md-gap' ),
-			)
-		);
+		$style = self::typed( $node );
 		if ( null !== $this->image ) {
 			return array( $this->styled( ( $this->image )( $node, $href ), $style ) );
 		}
@@ -376,6 +380,22 @@ final class HtmlToBlocks {
 				),
 				$style
 			),
+		);
+	}
+
+	/**
+	 * How a Markdown file has an image or a file, when it isn't Cortext's
+	 * own form.
+	 *
+	 * @param array $node Element.
+	 * @return array<string,mixed>
+	 */
+	private static function typed( array $node ): array {
+		return array_filter(
+			array(
+				'images' => array_filter( array( HtmlTree::attribute( $node, 'data-md-image' ) ) ),
+				'gap'    => HtmlTree::attribute( $node, 'data-md-gap' ),
+			)
 		);
 	}
 
@@ -748,6 +768,7 @@ final class HtmlToBlocks {
 					// was typed. Its text won't do: it changes with the title.
 					$this->inline_style['wiki'][] = array( (int) HtmlTree::attribute( $node, 'data-md-wiki-id' ), $typed );
 				}
+				$this->remember_image( $node );
 				return '' === $href ? $inner() : '<a href="' . $href . '">' . $inner() . '</a>';
 
 			case 'img':

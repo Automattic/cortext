@@ -74,8 +74,8 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->begin( $work );
 		$this->go_on();
 		remove_filter( 'query', $count );
-		if ( 'catch_up' === $work ) {
-			// The links in a file moved outside wait for the next launch.
+		if ( in_array( $work, array( 'catch_up', 'images' ), true ) ) {
+			// The links to a file moved outside wait for the next launch.
 			( new FolderSync() )->sync();
 		}
 		$expected = $this->snapshot();
@@ -84,7 +84,10 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			$this->assertStringContainsString( "\ncover: banner.png\n", $expected['files']['Projects.md'] );
 			$this->assertArrayNotHasKey( 'attachments/flag.png', $expected['files'] );
 			$this->assertStringContainsString( 'wp:image', get_post( $this->id( 'Late' ) )->post_content );
-			$this->assertCount( 3, $expected['images'] );
+			$this->assertStringContainsString( 'wp:audio', get_post( $this->id( 'Late' ) )->post_content );
+			$this->assertStringContainsString( '[plan.pdf](../attachments/plan.pdf)', $expected['files']['Books/Emma.md'] );
+			$this->assertStringContainsString( '(../All%20maps.zip)', $expected['files']['Books/Emma.md'] );
+			$this->assertCount( 6, $expected['images'] );
 		}
 		if ( 'rename' === $work ) {
 			$this->assertStringContainsString( "\nPublished in: 1900\n", $expected['files']['Books/Emma.md'] );
@@ -635,8 +638,17 @@ final class Test_Folder_Work extends Folder_Test_Case {
 	private function set_up_images(): void {
 		$this->set_up_export();
 		$this->start();
-		file_put_contents( $this->root . '/Late.md', "![[Pasted image 1.png]]\n" );
+		$field = $this->files_field( $this->id( 'Books' ) );
+		foreach ( array( 'plan.pdf', 'maps.zip' ) as $name ) {
+			add_post_meta( $this->id( 'Emma' ), 'field-' . $field, $this->upload( $name ) );
+		}
+		Folder::queue( $this->id( 'Emma' ) );
+		Folder::flush();
+		file_put_contents( $this->root . '/Late.md', "![[Pasted image 1.png]]\n\n![[fado.mp3]]\n" );
 		$this->sync();
+		$this->bring( 'fado.mp3' );
+		$this->bring( 'attachments/plan.pdf', 'plan.pdf', '% second' );
+		rename( $this->root . '/attachments/maps.zip', $this->root . '/All maps.zip' );
 		$this->put( 'attachments/tram.png', self::png( 1200, 900, 0xFF0000 ) );
 		rename( $this->root . '/attachments/flag.png', $this->root . '/banner.png' );
 		$this->put( 'Pasted image 1.png', self::png( 40, 30, 0x00FF00 ) );
@@ -702,7 +714,11 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			$values = array();
 			foreach ( ( new Documents() )->membership_ids( $post->ID ) as $collection ) {
 				foreach ( Document::collection_field_ids( $collection ) as $field ) {
-					$stored                    = 'relation' === get_post_meta( $field, 'type', true ) ? array_map( $name, Relations::relation_values( $post->ID, $field ) ) : get_post_meta( $post->ID, 'field-' . $field, false );
+					$stored = match ( get_post_meta( $field, 'type', true ) ) {
+						'relation' => array_map( $name, Relations::relation_values( $post->ID, $field ) ),
+						'files'    => array_map( $name, get_post_meta( $post->ID, 'field-' . $field, false ) ),
+						default    => get_post_meta( $post->ID, 'field-' . $field, false ),
+					};
 					$values[ $name( $field ) ] = $stored;
 				}
 			}
@@ -738,7 +754,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		foreach ( array_keys( $this->files() ) as $path ) {
 			if ( ! str_ends_with( $path, '.md' ) && ! str_ends_with( $path, '.order' ) ) {
 				$this->assertStringEndsNotWith( '.tmp', $path );
-				if ( str_ends_with( $path, '.png' ) ) {
+				if ( preg_match( '/\.(png|pdf|zip|mp3)$/', $path ) ) {
 					$files[ $path ] = sha1( $this->read( $path ) );
 				}
 				continue;

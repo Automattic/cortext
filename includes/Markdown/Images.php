@@ -78,6 +78,13 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 			return true;
 		}
 		$image = $context->getContainer()->lastChild();
+		if ( $from < 0 && null !== $opener && $image instanceof Link && Links::is_relative( $image->getUrl() ) && FolderFiles::has_file_name( (string) strtok( $image->getUrl(), '#?' ) ) ) {
+			$start = $opener->getPosition() - 1;
+			$typed = $cursor->getSubstring( $start, $cursor->getPosition() - $start );
+			if ( str_ends_with( $typed, ')' ) ) {
+				$image->data->set( 'attributes/' . self::TYPED, self::pack( $typed ) );
+			}
+		}
 		if ( $from >= 0 && $image instanceof Image ) {
 			$typed = $cursor->getSubstring( $from, $cursor->getPosition() - $from );
 			if ( '](' === mb_substr( $typed, $close - $from, 2 ) && str_ends_with( $typed, ')' ) ) {
@@ -113,11 +120,24 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	 * @param Paragraph $paragraph Paragraph.
 	 */
 	private static function take_settings( Paragraph $paragraph ): void {
+		$end     = $paragraph->lastChild();
+		$gallery = $end instanceof HtmlInline ? GalleryBlock::settings_in( $end->getLiteral() ) : null;
+		if ( null !== $gallery && ! self::is_all_images( $paragraph ) ) {
+			return;
+		}
+		if ( null !== $gallery ) {
+			$paragraph->data->set( 'attributes/' . GalleryBlock::SETTINGS, self::pack( (string) wp_json_encode( $gallery, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_FORCE_OBJECT ) ) );
+			$end->detach();
+		}
 		$taken = array();
 		$last  = null;
 		foreach ( $paragraph->children() as $node ) {
 			$image    = self::image_in( $node );
-			$settings = $node instanceof HtmlInline && null !== $last ? ImageBlock::settings_in( $node->getLiteral() ) : null;
+			$kind     = null === $last ? '' : (string) $last->data->get( 'attributes/' . FileBlock::KIND, '' );
+			$settings = null;
+			if ( $node instanceof HtmlInline && null !== $last ) {
+				$settings = '' === $kind ? ImageBlock::settings_in( $node->getLiteral() ) : FileBlock::settings_in( $node->getLiteral(), $kind );
+			}
 			if ( null !== $settings ) {
 				$taken[] = array( $last, $settings, $node );
 			} elseif ( null === $image && ! Comments::is_comment( $node ) && ! $node instanceof Newline && ! ( $node instanceof Text && '' === trim( $node->getLiteral() ) ) ) {
@@ -126,9 +146,27 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 			$last = $image;
 		}
 		foreach ( $taken as list( $image, $settings, $comment ) ) {
-			$image->data->set( 'attributes/' . ImageBlock::SETTINGS, self::pack( (string) wp_json_encode( $settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) ) );
+			FileBlock::give_settings( $image, $settings );
 			$comment->detach();
 		}
+	}
+
+	/**
+	 * Whether a paragraph has images, their settings and nothing else.
+	 *
+	 * @param Paragraph $paragraph Paragraph.
+	 */
+	private static function is_all_images( Paragraph $paragraph ): bool {
+		$images = 0;
+		foreach ( $paragraph->children() as $node ) {
+			$image    = self::image_in( $node );
+			$is_plain = $node instanceof Newline || $node === $paragraph->lastChild() || ( $node instanceof Text && '' === trim( $node->getLiteral() ) ) || ( $node instanceof HtmlInline && null !== ImageBlock::settings_in( $node->getLiteral() ) );
+			if ( null === $image ? ! $is_plain : null !== $image->data->get( 'attributes/' . FileBlock::KIND, null ) ) {
+				return false;
+			}
+			$images += null === $image ? 0 : 1;
+		}
+		return $images > 0;
 	}
 
 	/**
@@ -194,7 +232,7 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	 *
 	 * @param Node $node Node.
 	 */
-	private static function image_in( Node $node ): ?Image {
+	public static function image_in( Node $node ): ?Image {
 		$only = $node instanceof Link && $node->firstChild() === $node->lastChild() ? $node->firstChild() : $node;
 		return $only instanceof Image ? $only : null;
 	}
@@ -225,15 +263,32 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 					'width'  => (string) $tags->get_attribute( ImageBlock::WIDTH ),
 					'height' => (string) $tags->get_attribute( ImageBlock::HEIGHT ),
 				);
-				$key   = (string) wp_json_encode( $image );
-				if ( '' === esc_url( $image['src'] ) || self::unpack( $typed ) !== self::markdown( $image ) ) {
+				$kind  = (string) $tags->get_attribute( FileBlock::KIND );
+				if ( in_array( $kind, array( 'audio', 'video' ), true ) ) {
+					// Cortext doesn't show its name, and writes its file's.
+					$image['alt'] = rawurldecode( basename( $image['src'] ) );
+				} elseif ( 'file' === $kind && preg_match( '/#height=\d+$/', $src, $height ) ) {
+					$image['src'] .= $height[0];
+				}
+				$key     = (string) wp_json_encode( $image );
+				$is_link = 'file' === $kind && 'pdf' !== strtolower( pathinfo( (string) strtok( $src, '#?' ), PATHINFO_EXTENSION ) );
+				if ( $is_link || '' === esc_url( $image['src'] ) || self::unpack( $typed ) !== self::markdown( $image ) ) {
 					$other[ $key ] = true;
 				} elseif ( $is_known && ! isset( $other[ $key ] ) ) {
 					$tags->remove_attribute( self::TYPED );
 				}
 			}
 		}
-		return $tags->get_updated_html();
+		$links_to = new \WP_HTML_Tag_Processor( $tags->get_updated_html() );
+		while ( null !== $links && $links_to->next_tag( 'A' ) ) {
+			$typed = $links_to->get_attribute( self::TYPED );
+			$typed = is_string( $typed ) ? self::unpack( $typed ) : '';
+			$href  = str_starts_with( $typed, '[' ) && ! str_starts_with( $typed, '[[' ) ? $links->attachment_href( FolderFiles::of_url( (string) $links_to->get_attribute( 'href' ) ) ) : null;
+			if ( null !== $href && str_ends_with( $typed, '](' . BlocksToMarkdown::destination( $href ) . ')' ) ) {
+				$links_to->remove_attribute( self::TYPED );
+			}
+		}
+		return $links_to->get_updated_html();
 	}
 
 	/**

@@ -19,6 +19,7 @@ namespace Cortext\Markdown;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Html\HtmlToBlocks;
+use Cortext\Html\HtmlTree;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Event\DocumentParsedEvent;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
@@ -91,8 +92,9 @@ final class MarkdownToBlocks {
 	 */
 	private function blocks( string $html ): string {
 		return ( new HtmlToBlocks(
-			fn( array $node, string $href ): array => ImageBlock::build( $node, $href, $this->links ),
-			fn( array $node ): string => ImageBlock::build_inline( $node, $this->links )
+			fn( array $node, string $href ): array => null !== $this->links && '' !== HtmlTree::attribute( $node, FileBlock::KIND ) ? FileBlock::build( $node, $this->links ) : ImageBlock::build( $node, $href, $this->links ),
+			fn( array $node ): string => ImageBlock::build_inline( $node, $this->links ),
+			array( GalleryBlock::class, 'build' )( ... )
 		) )->convert( $html );
 	}
 
@@ -200,6 +202,7 @@ final class MarkdownToBlocks {
 			$environment->addBlockStartParser( $comments, 45 );
 			$environment->addEventListener( DocumentParsedEvent::class, array( $comments, 'read_text' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
+			$environment->addEventListener( DocumentParsedEvent::class, new FileBlock( $this->links ) );
 			$environment->addEventListener( DocumentParsedEvent::class, array( Images::class, 'mark' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
 			if ( null !== $this->wiki ) {

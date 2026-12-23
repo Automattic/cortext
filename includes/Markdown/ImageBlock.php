@@ -313,7 +313,7 @@ final class ImageBlock {
 	 *
 	 * @param string $text Text.
 	 */
-	private static function flat( string $text ): string {
+	public static function flat( string $text ): string {
 		return trim( (string) preg_replace( '/\s+/u', ' ', $text ) );
 	}
 

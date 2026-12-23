@@ -16,6 +16,7 @@ defined( 'ABSPATH' ) || exit;
 
 use League\CommonMark\Extension\CommonMark\Node\Inline\HtmlInline;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Parser\Inline\InlineParserInterface;
 use League\CommonMark\Parser\Inline\InlineParserMatch;
@@ -26,6 +27,9 @@ final class Embeds implements InlineParserInterface {
 	/** An embedded file. `![[a]](b.png)` is an image. */
 	public const PATTERN = '!\[\[[^\[\]\n]+\]\](?![(\[])';
 
+	/** The same, or a link to a file that isn't a document. */
+	private const ALL = '!?\[\[[^\[\]\n]+\]\](?![(\[])';
+
 	/**
 	 * Images are found with the given function, which takes the name as
 	 * typed and the whole embed, and returns the image's address or null.
@@ -35,7 +39,7 @@ final class Embeds implements InlineParserInterface {
 	public function __construct( private $find ) {}
 
 	public function getMatchDefinition(): InlineParserMatch {
-		return InlineParserMatch::regex( self::PATTERN );
+		return InlineParserMatch::regex( self::ALL );
 	}
 
 	/**
@@ -45,6 +49,9 @@ final class Embeds implements InlineParserInterface {
 	 */
 	public function parse( InlineParserContext $context ): bool {
 		$typed = $context->getFullMatch();
+		if ( '[' === $typed[0] ) {
+			return $this->parse_link( $context, $typed );
+		}
 		$context->getCursor()->advanceBy( $context->getFullMatchLength() );
 		$parts   = explode( '|', substr( $typed, 3, -2 ) );
 		$address = ( $this->find )( $parts[0], $typed );
@@ -63,6 +70,27 @@ final class Embeds implements InlineParserInterface {
 		$shown = self::shown( $typed );
 		// HTML shows spaces in a row as one, so those are remembered.
 		$context->getContainer()->appendChild( $shown === $typed ? new Text( $typed ) : new HtmlInline( '<span data-md-image="' . esc_attr( Images::pack( $typed ) ) . '">' . esc_html( $shown ) . '</span>' ) );
+		return true;
+	}
+
+	/**
+	 * Takes a wiki link to a file, like `[[plan.pdf]]`. The ones to documents
+	 * are for `WikiLinks`.
+	 *
+	 * @param InlineParserContext $context Context, at the link.
+	 * @param string              $typed   Link as typed.
+	 */
+	private function parse_link( InlineParserContext $context, string $typed ): bool {
+		$parts   = explode( '|', substr( $typed, 2, -2 ), 2 );
+		$name    = trim( (string) strtok( $parts[0], '#' ) );
+		$address = FolderFiles::has_file_name( $name ) ? ( $this->find )( $name, $typed ) : null;
+		if ( null === $address ) {
+			return false;
+		}
+		$link = new Link( $address, trim( $parts[1] ?? $parts[0] ) );
+		$link->data->set( 'attributes/' . Images::TYPED, Images::pack( $typed ) );
+		$context->getCursor()->advanceBy( $context->getFullMatchLength() );
+		$context->getContainer()->appendChild( $link );
 		return true;
 	}
 

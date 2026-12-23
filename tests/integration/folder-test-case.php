@@ -303,4 +303,83 @@ abstract class Folder_Test_Case extends TestCase {
 			)
 		);
 	}
+
+	/**
+	 * A small file of the kind its name says.
+	 *
+	 * @param string $name Name.
+	 * @param int    $seed Changes what's in it, and its length.
+	 */
+	protected static function contents( string $name, int $seed = 0 ): string {
+		$noise = str_repeat( chr( 65 + $seed ), 400 + $seed );
+		$atom  = static fn( string $kind, string $data ): string => pack( 'N', 8 + strlen( $data ) ) . $kind . $data;
+		switch ( pathinfo( $name, PATHINFO_EXTENSION ) ) {
+			case 'pdf':
+				return "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n% $noise\ntrailer << /Root 1 0 R >>\n%%EOF\n";
+			case 'zip':
+				$file = pack( 'VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0, crc32( $noise ), strlen( $noise ), strlen( $noise ), 5, 0 ) . 'a.txt' . $noise;
+				$list = pack( 'VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, 0, 0, crc32( $noise ), strlen( $noise ), strlen( $noise ), 5, 0, 0, 0, 0, 0, 0 ) . 'a.txt';
+				return $file . $list . pack( 'VvvvvVVv', 0x06054b50, 0, 0, 1, 1, strlen( $list ), strlen( $file ), 0 );
+			case 'mp4':
+				return $atom( 'ftyp', "isom\0\0\2\0isomiso2avc1mp41" ) . $atom( 'moov', $atom( 'mvhd', str_repeat( "\0", 100 ) ) ) . $atom( 'mdat', $noise );
+			case 'wav':
+				return 'RIFF' . pack( 'V', 36 + 2 * strlen( $noise ) ) . 'WAVEfmt ' . pack( 'VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16 ) . 'data' . pack( 'V', 2 * strlen( $noise ) ) . $noise . $noise;
+			case 'mp3':
+				return "ID3\3\0\0\0\0\0\0" . str_repeat( "\xFF\xFB\x90\x64" . str_repeat( "\0", 413 ), 6 + $seed );
+		}
+		return $noise;
+	}
+
+	/**
+	 * Puts a file there that was saved a while ago.
+	 *
+	 * @param string $path Path in the folder.
+	 * @param string $like Name of the kind of file, when it isn't the path's.
+	 * @param string $also More to put in a PDF.
+	 * @param int    $seed Changes what's in it.
+	 */
+	protected function bring( string $path, string $like = '', string $also = '', int $seed = 0 ): void {
+		$contents = str_contains( $path, '.png' ) ? self::png( 80, 60 ) : self::contents( '' === $like ? $path : $like, $seed );
+		$this->put( $path, '' === $also ? $contents : str_replace( '%%EOF', $also . "\n%%EOF", $contents ) );
+		touch( $this->root . '/' . $path, time() - 60 );
+	}
+
+	/**
+	 * Adds a file to the media library.
+	 *
+	 * @param string $name      Name.
+	 * @param int    $parent_id Document it's uploaded to.
+	 */
+	protected function upload( string $name, int $parent_id = 0 ): int {
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		if ( str_ends_with( $name, '.png' ) ) {
+			return $this->image( $name, 80, 60, $parent_id );
+		}
+		$file = wp_upload_bits( $name, null, self::contents( $name ) );
+		$id   = wp_insert_attachment(
+			array(
+				'post_mime_type' => $file['type'],
+				'post_title'     => pathinfo( $name, PATHINFO_FILENAME ),
+				'post_status'    => 'inherit',
+			),
+			$file['file'],
+			$parent_id
+		);
+		wp_update_attachment_metadata( $id, wp_generate_attachment_metadata( $id, $file['file'] ) );
+		return $id;
+	}
+
+	protected function files_field( int $collection ): int {
+		$field = Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $collection . '/fields',
+			array(
+				'title' => 'Tickets',
+				'type'  => 'files',
+			)
+		);
+		( new Document() )->register_field_meta();
+		return (int) $field['id'];
+	}
 }

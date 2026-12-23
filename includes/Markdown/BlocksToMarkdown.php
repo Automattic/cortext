@@ -138,7 +138,7 @@ final class BlocksToMarkdown {
 			$part      = $this->top_level( $block );
 			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part, $was_image ) ) . $part;
 			$last      = $part;
-			$was_image = 'core/image' === $block['blockName'];
+			$was_image = self::is_embed( $block );
 		}
 		return $markdown . ( null === $last ? '' : "\n" );
 	}
@@ -187,7 +187,12 @@ final class BlocksToMarkdown {
 				$this->is_comment = '<p></p>' === Comments::without( trim( $html ) );
 				$inline           = $this->element_inline( $html, 'p' );
 				$this->is_comment = false;
-				return null === $inline || array() !== $attrs ? null : $this->escape_line_starts( $inline );
+				if ( null === $inline || array() !== $attrs ) {
+					return null;
+				}
+				// A link to a file, alone in its paragraph, would be a file block.
+				$is_link = preg_match( '#^<p><a href="([^"]*)">[^<]*</a></p>$#', trim( $html ), $link ) && FolderFiles::of_url( $link[1] ) > 0 && 'image' !== FolderFiles::kind( FolderFiles::upload( $link[1] ) ) && ! str_starts_with( $inline, '!' );
+				return $this->escape_line_starts( $inline ) . ( $is_link ? FileBlock::ONLY_LINK : '' );
 
 			case 'core/heading':
 				$level  = (int) ( $attrs['level'] ?? 2 );
@@ -255,6 +260,14 @@ final class BlocksToMarkdown {
 					$markdown = '[' . $markdown . '](' . self::destination( ImageBlock::ITSELF === $image['href'] ? $this->image_src( $image['image']['src'] ) : $image['href'] ) . ')';
 				}
 				return $markdown . ImageBlock::comment( $image['settings'] );
+
+			case 'core/audio':
+			case 'core/video':
+			case 'core/file':
+				return $this->file( $block );
+
+			case 'core/gallery':
+				return $this->gallery( $block );
 		}
 
 		return null;
@@ -340,7 +353,7 @@ final class BlocksToMarkdown {
 			}
 			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part, $was_image ) ) . $part;
 			$last      = $part;
-			$was_image = 'core/image' === $block['blockName'];
+			$was_image = self::is_embed( $block );
 		}
 		return $markdown;
 	}
@@ -508,13 +521,122 @@ final class BlocksToMarkdown {
 					return null;
 				}
 				$inner = $this->inline( $node['children'] );
-				return null === $inner ? null : '[' . $inner . '](' . self::destination( HtmlTree::attribute( $node, 'href' ) ) . ')';
+				return null === $inner ? null : $this->typed_link( $node ) ?? '[' . $inner . '](' . self::destination( $this->image_src( HtmlTree::attribute( $node, 'href' ) ) ) . ')';
 
 			case 'img':
 				$image = ImageBlock::describe_inline( $node );
 				return null === $image ? null : $this->image( $image );
 		}
 
+		return null;
+	}
+
+	/**
+	 * An audio, video or file block (see `FileBlock`), or null when Markdown
+	 * can't say all it has or its file isn't in the folder.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private function file( array $block ): ?string {
+		$file = FileBlock::describe( $block );
+		$href = null === $file || null === $this->links ? null : $this->links->attachment_href( $file['id'] );
+		if ( null === $href ) {
+			return null;
+		}
+		$settings = $file['settings'];
+		if ( isset( $settings['poster'] ) ) {
+			$settings['poster'] = $this->links->attachment_path( FolderFiles::of_url( $settings['poster'] ) ) ?? $settings['poster'];
+		}
+		$comment = FileBlock::comment( $file['kind'], $settings );
+		$says    = static fn( ?array $one ): ?array => null === $one ? null : array_diff_key(
+			$one,
+			array(
+				'address'  => true,
+				'settings' => true,
+			)
+		);
+		$typed   = $this->typed(
+			$file['id'],
+			function ( string $markdown ) use ( $file, $says ): bool {
+				$blocks = Blocks::parse( $this->reader->convert( $markdown ) );
+				return 1 === count( $blocks ) && $says( FileBlock::describe( $blocks[0] ) ) === $says( $file );
+			}
+		);
+		if ( null !== $typed ) {
+			return $typed . $comment;
+		}
+		if ( 'file' === $file['kind'] && 0 === $file['height'] ) {
+			return '[' . self::escape( $file['label'] ) . '](' . self::destination( $href ) . ')' . $comment;
+		}
+		return Images::markdown(
+			array(
+				'src'    => $href . FileBlock::fragment( $file['height'] ),
+				'alt'    => 'file' === $file['kind'] ? $file['label'] : rawurldecode( basename( $href ) ),
+				'title'  => $file['caption'],
+				'width'  => '',
+				'height' => '',
+			)
+		) . $comment;
+	}
+
+	/**
+	 * A gallery (see `GalleryBlock`), or null when Markdown can't say all it
+	 * has.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private function gallery( array $block ): ?string {
+		$settings = GalleryBlock::settings( $block );
+		$markdown = '';
+		foreach ( null === $settings ? array() : $block['innerBlocks'] as $index => $image ) {
+			$part = $this->block( $image );
+			if ( null === $part ) {
+				return null;
+			}
+			$gap       = (string) ( $image['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
+			$markdown .= ( 0 === $index ? '' : ( '' !== $gap && '' === trim( $gap, " \t" ) ? $gap : "\n" ) ) . $part;
+		}
+		return null === $settings ? null : $markdown . GalleryBlock::comment( $settings );
+	}
+
+	/**
+	 * A link to a file as it was typed, while it's still the same one with
+	 * the same text, or null.
+	 *
+	 * @param array $node Link element.
+	 */
+	private function typed_link( array $node ): ?string {
+		$href = HtmlTree::attribute( $node, 'href' );
+		$id   = FolderFiles::of_url( $href );
+		if ( 0 === $id && ! Links::is_relative( $href ) ) {
+			return null;
+		}
+		// With something before it, it's never a block of its own.
+		$expected = '<!-- wp:paragraph --><p>x ' . HtmlTree::html( $node ) . '</p><!-- /wp:paragraph -->';
+		return $this->typed( $id, fn( string $markdown ): bool => Blocks::same( $this->reader->convert( 'x ' . $markdown ), $expected ) );
+	}
+
+	/**
+	 * What was typed for a file in the block being written, if some of it
+	 * still says the same. Each is used once.
+	 *
+	 * @param int                   $id   Attachment ID.
+	 * @param callable(string):bool $says Whether it does.
+	 */
+	private function typed( int $id, callable $says ): ?string {
+		foreach ( (array) ( $this->style['images'] ?? array() ) as $index => $packed ) {
+			$typed   = Images::unpack( (string) $packed );
+			$is_wiki = 1 === preg_match( '/^!?\[\[/', $typed );
+			foreach ( array_filter( array( $typed, $is_wiki ? $this->links?->embed_again( $typed, $id ) : null ) ) as $markdown ) {
+				$embeds       = $this->embeds;
+				$this->embeds = $is_wiki ? array( $markdown => true ) + $embeds : $embeds;
+				if ( $says( $markdown ) ) {
+					unset( $this->style['images'][ $index ] );
+					return $markdown;
+				}
+				$this->embeds = $embeds;
+			}
+		}
 		return null;
 	}
 
@@ -588,6 +710,15 @@ final class BlocksToMarkdown {
 	}
 
 	/**
+	 * Whether a block is one that can share a paragraph with images.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private static function is_embed( array $block ): bool {
+		return 'core/image' === $block['blockName'] || in_array( $block['blockName'], FileBlock::BLOCKS, true );
+	}
+
+	/**
 	 * What goes between two blocks. Images that shared a paragraph in the
 	 * file still do, with the comments next to them.
 	 *
@@ -600,7 +731,7 @@ final class BlocksToMarkdown {
 		$gap      = (string) ( $block['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
 		$is_image = static fn( string $markdown ): bool => (bool) preg_match( '/^\[?!\[/', $markdown );
 		$comments = ( '' === Comments::without( $before ) ? 1 : 0 ) + ( '' === Comments::without( $after ) ? 1 : 0 );
-		$images   = ( $was_image && $is_image( $before ) ? 1 : 0 ) + ( 'core/image' === $block['blockName'] && $is_image( $after ) ? 1 : 0 );
+		$images   = ( $was_image && $is_image( $before ) ? 1 : 0 ) + ( self::is_embed( $block ) && $is_image( $after ) ? 1 : 0 );
 		return '' !== $gap && '' === trim( $gap, " \t\n|" ) && $images > 0 && 2 === $images + $comments ? str_replace( '|', '', $gap ) : "\n\n";
 	}
 

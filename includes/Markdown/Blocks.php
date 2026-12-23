@@ -84,6 +84,12 @@ final class Blocks {
 			static fn( array $found ): string => ImageBlock::comparable_tag( $found[1] ),
 			$content
 		);
+		// The app's port can change.
+		$content = (string) preg_replace_callback(
+			FolderFiles::ADDRESS,
+			static fn( array $found ): string => '' === FolderFiles::upload( $found[0] ) ? $found[0] : 'uploads:' . FolderFiles::upload( $found[0] ),
+			$content
+		);
 		// HTML filtering writes `<hr />` where the editor writes `<hr/>`.
 		$content = (string) preg_replace( '#\s+/>#', '/>', $content );
 		return str_replace( array( '&#039;', '&#39;', '&apos;' ), "'", $content );
@@ -101,8 +107,11 @@ final class Blocks {
 		if ( 'core/image' === $block['blockName'] ) {
 			return ImageBlock::comparable( $block );
 		}
+		if ( in_array( $block['blockName'], FileBlock::BLOCKS, true ) ) {
+			return FileBlock::comparable( $block );
+		}
 		$block['innerBlocks'] = array_map( array( self::class, 'without_style' ), $block['innerBlocks'] );
-		return $block;
+		return 'core/gallery' === $block['blockName'] ? GalleryBlock::comparable( $block ) : $block;
 	}
 
 	/**
