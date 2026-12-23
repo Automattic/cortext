@@ -1,0 +1,13 @@
+// The cover's size and image. Shared by the editor and the public page.
+@mixin banner {
+	position: relative;
+	height: clamp(140px, 26vh, 260px);
+
+	&__image,
+	img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+}
