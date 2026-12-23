@@ -16,7 +16,8 @@ const TYPING_PAUSE_MS = 1100;
 
 // The desktop app sends this when files in the documents folder changed and
 // Cortext read them in. `detail.documents` lists the documents whose content
-// changed.
+// changed, `detail.images` the images that look different, and `detail.looks`
+// the documents that show those and didn't change otherwise.
 export const FOLDER_CHANGED_EVENT = 'cortext-folder-changed';
 
 /**
@@ -54,6 +55,61 @@ export async function reloadDocument(
 }
 
 /**
+ * Loads a document again unless something in it is being edited.
+ *
+ * @param {number}   id                Document id.
+ * @param {Object}   options
+ * @param {Function} options.hasEdits  Whether the editor has unsaved edits now.
+ * @param {Function} options.getBlocks The blocks the editor holds now, or
+ *                                     undefined when nothing was typed.
+ * @param {Function} options.clear     `clearEntityRecordEdits`.
+ * @param {Function} options.receive   `receiveEntityRecords`.
+ * @return {Promise<boolean>} Whether nothing was being edited.
+ */
+export async function reloadUnlessEdited(
+	id,
+	{ hasEdits, getBlocks, clear, receive }
+) {
+	if ( hasEdits() ) {
+		return false;
+	}
+	const blocks = getBlocks();
+	if ( blocks ) {
+		// What's being typed doesn't count as an edit yet: give it time to.
+		await new Promise( ( resolve ) =>
+			setTimeout( resolve, TYPING_PAUSE_MS )
+		);
+	}
+	let isEdited = false;
+	await reloadDocument( id, {
+		clear,
+		isStale: () => {
+			isEdited = hasEdits() || getBlocks() !== blocks;
+			return isEdited;
+		},
+		receive,
+	} );
+	return ! isEdited;
+}
+
+/**
+ * Loads an image again, for the covers and icons that show it.
+ *
+ * @param {number}   id      Attachment id.
+ * @param {Function} receive `receiveEntityRecords`.
+ */
+export async function reloadImage( id, receive ) {
+	try {
+		const record = await apiFetch( {
+			path: `/wp/v2/media/${ id }?context=edit`,
+		} );
+		receive( 'root', 'media', [ record ] );
+	} catch {
+		// Not theirs to see, or gone: what's shown stays.
+	}
+}
+
+/**
  * What to do with a document whose file changed: load the file's version
  * when nothing is being edited, or hold the file when there are unsaved
  * edits, so they aren't dropped and the person picks a side.
@@ -72,27 +128,11 @@ export async function applyFileChange(
 	id,
 	{ hasEdits, getBlocks, clear, receive }
 ) {
-	if ( ! hasEdits() ) {
-		const blocks = getBlocks();
-		if ( blocks ) {
-			// What's being typed doesn't count as an edit yet: give it time to.
-			await new Promise( ( resolve ) =>
-				setTimeout( resolve, TYPING_PAUSE_MS )
-			);
-		}
-		// Something typed meanwhile isn't dropped: hold instead.
-		let isEdited = false;
-		await reloadDocument( id, {
-			clear,
-			isStale: () => {
-				isEdited = hasEdits() || getBlocks() !== blocks;
-				return isEdited;
-			},
-			receive,
-		} );
-		if ( ! isEdited ) {
-			return 'reloaded';
-		}
+	// Something typed meanwhile isn't dropped: hold instead.
+	if (
+		await reloadUnlessEdited( id, { hasEdits, getBlocks, clear, receive } )
+	) {
+		return 'reloaded';
 	}
 	try {
 		await apiFetch( {
@@ -128,9 +168,34 @@ export default function useFolderChanges() {
 		}
 		registerFileRevisionMiddleware( FOLDER_CHANGED_EVENT );
 		const onChanged = async ( event ) => {
-			const ids = ( event?.detail?.documents ?? [] )
-				.map( Number )
-				.filter( ( id ) => Number.isFinite( id ) && id > 0 );
+			const listed = ( name ) =>
+				( event?.detail?.[ name ] ?? [] )
+					.map( Number )
+					.filter( ( id ) => Number.isFinite( id ) && id > 0 );
+			const ids = listed( 'documents' );
+			const looks = listed( 'looks' ).filter(
+				( id ) => ! ids.includes( id )
+			);
+			const editing = ( id ) => ( {
+				hasEdits: () =>
+					registry
+						.select( coreStore )
+						.hasEditsForEntityRecord(
+							'postType',
+							DOCUMENT_POST_TYPE,
+							id
+						),
+				getBlocks: () =>
+					registry
+						.select( coreStore )
+						.getEntityRecordEdits(
+							'postType',
+							DOCUMENT_POST_TYPE,
+							id
+						)?.blocks,
+				clear: clearEntityRecordEdits,
+				receive: receiveEntityRecords,
+			} );
 			// Documents now in conflict load again too, so the banner shows,
 			// but keep their edits: nothing was decided yet.
 			const current = ( event?.detail?.conflicts ?? [] )
@@ -142,27 +207,14 @@ export default function useFolderChanges() {
 			);
 			knownConflicts.current = new Set( current );
 			await Promise.all( [
-				...ids.map( ( id ) =>
-					applyFileChange( id, {
-						hasEdits: () =>
-							registry
-								.select( coreStore )
-								.hasEditsForEntityRecord(
-									'postType',
-									DOCUMENT_POST_TYPE,
-									id
-								),
-						getBlocks: () =>
-							registry
-								.select( coreStore )
-								.getEntityRecordEdits(
-									'postType',
-									DOCUMENT_POST_TYPE,
-									id
-								)?.blocks,
-						clear: clearEntityRecordEdits,
-						receive: receiveEntityRecords,
-					} )
+				...ids.map( ( id ) => applyFileChange( id, editing( id ) ) ),
+				// A document being edited keeps its edits. Saving them puts
+				// the image's new address in.
+				...looks.map( ( id ) =>
+					reloadUnlessEdited( id, editing( id ) )
+				),
+				...listed( 'images' ).map( ( id ) =>
+					reloadImage( id, receiveEntityRecords )
 				),
 				...conflicted.map( ( id ) =>
 					reloadDocument( id, {

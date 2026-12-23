@@ -3,6 +3,8 @@ import apiFetch from '@wordpress/api-fetch';
 import {
 	applyFileChange,
 	reloadDocument,
+	reloadImage,
+	reloadUnlessEdited,
 } from '../../../src/folder/useFolderChanges';
 
 jest.mock( '@wordpress/api-fetch' );
@@ -45,6 +47,36 @@ describe( 'reloadDocument', () => {
 			reloadDocument( 12, { clear, receive: jest.fn() } )
 		).resolves.toBeNull();
 		expect( clear ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'an image with a new look', () => {
+	afterEach( () => jest.resetAllMocks() );
+
+	it( 'loads the image again', async () => {
+		const record = { id: 30, source_url: 'tram-1234abcd.png' };
+		apiFetch.mockResolvedValue( record );
+		const receive = jest.fn();
+
+		await reloadImage( 30, receive );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/wp/v2/media/30?context=edit',
+		} );
+		expect( receive ).toHaveBeenCalledWith( 'root', 'media', [ record ] );
+	} );
+
+	it( 'leaves a document with unsaved edits alone', async () => {
+		await expect(
+			reloadUnlessEdited( 12, {
+				hasEdits: () => true,
+				getBlocks: () => undefined,
+				clear: jest.fn(),
+				receive: jest.fn(),
+			} )
+		).resolves.toBe( false );
+
+		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 } );
 
