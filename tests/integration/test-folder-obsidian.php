@@ -427,13 +427,12 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$from    = $this->page( 'From', self::mention( $jane, 'Jane' ) );
 		$this->start();
 
-		// Obsidian changes the links in the text itself, and not the ones in
-		// the properties. Cortext hears of the rename first.
+		// Another app changes the links in the text, and not the ones in the
+		// properties. Cortext hears of the rename first.
 		rename( $this->root . '/Authors/Jane.md', $this->root . '/Authors/Jane Austen.md' );
 		$this->put( 'From.md', str_replace( 'Jane.md', 'Jane%20Austen.md', $this->read( 'From.md' ) ) . "\nTyped too.\n" );
 		$this->ingest( 'Authors/Jane.md', 'Authors/Jane Austen.md' );
 		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
-		$this->assertStringContainsString( 'Jane%20Austen.md', $this->read( 'Books/Emma.md' ) );
 		$this->assertStringContainsString( 'Typed too.', $this->read( 'From.md' ) );
 
 		$this->ingest( 'From.md' );
@@ -446,6 +445,56 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$emma   = $this->find( 'Emma' );
 		$fields = Document::collection_field_ids( $this->find( 'Books' ) );
 		$this->assertSame( array( $this->find( 'Jane Austen' ) ), Relations::relation_values( $emma, $fields[0] ) );
+	}
+
+	/**
+	 * Obsidian asks before it changes the links to a file it renamed, and
+	 * then changes them where they were when it asked: a file written
+	 * meanwhile gets its text mangled.
+	 */
+	public function test_files_that_link_to_one_renamed_outside_are_left_alone_until_the_next_sync(): void {
+		$read  = $this->page( 'Read', 'Text.' );
+		$sub   = $this->page( 'Sub', 'Text.', $read );
+		$near  = $this->page( 'Near', self::mention( $sub, 'Sub' ) . ' ' . self::mention( $read, 'Read' ), $read );
+		$from  = $this->page( 'From', self::mention( $read, 'Read' ) . ' ' . self::mention( $sub, 'Sub' ) );
+		$typed = $this->page( 'Typed', 'Text.' );
+		$this->start();
+		$this->append( 'Typed.md', 'To [[Read]].' );
+		$this->ingest( 'Typed.md' );
+		$this->assertSame( array( $read ), $this->mentioned( $typed ) );
+		$before = array( $this->read( 'From.md' ), $this->read( 'Read/Near.md' ), $this->read( 'Typed.md' ) );
+
+		rename( $this->root . '/Read.md', $this->root . '/Reads.md' );
+		$this->ingest( 'Read.md', 'Reads.md' );
+		$this->assertStringContainsString( "\ntitle: Reads\n", $this->read( 'Reads.md' ) );
+		$this->assertSame( $before, array( $this->read( 'From.md' ), $this->read( 'Reads/Near.md' ), $this->read( 'Typed.md' ) ) );
+		rename( $this->root . '/Reads/Sub.md', $this->root . '/Reads/Under.md' );
+		$this->ingest( 'Reads/Sub.md', 'Reads/Under.md' );
+		$this->assertSame( $before[0], $this->read( 'From.md' ) );
+
+		// Old links still go where they went.
+		foreach ( array( 'From.md', 'Reads/Near.md', 'Typed.md' ) as $path ) {
+			$this->append( $path, 'Typed after.' );
+			$this->ingest( $path );
+		}
+		$this->assertEqualsCanonicalizing( array( $read, $sub ), $this->mentioned( $from ) );
+		$this->assertEqualsCanonicalizing( array( $read, $sub ), $this->mentioned( $near ) );
+		$this->assertSame( array( $read ), $this->mentioned( $typed ) );
+		$this->assertSame( $read, wp_get_post_parent_id( $near ) );
+		$this->assertCount( 5, $this->documents() );
+
+		$this->sync();
+		$this->assertStringContainsString( '(Reads.md)', $this->read( 'From.md' ) );
+		$this->assertStringContainsString( '(Reads/Under.md)', $this->read( 'From.md' ) );
+		$this->assertStringContainsString( '(Under.md)', $this->read( 'Reads/Near.md' ) );
+		$this->assertStringContainsString( '(../Reads.md)', $this->read( 'Reads/Near.md' ) );
+		$this->assertStringContainsString( '[[Reads]]', $this->read( 'Typed.md' ) );
+
+		// Once every file is up to date, an old path is nobody's.
+		$this->sync();
+		$this->append( 'Typed.md', 'To [[Read]].' );
+		$this->ingest( 'Typed.md' );
+		$this->assertStringContainsString( '[[Read]]', get_post( $typed )->post_content );
 	}
 
 	/**

@@ -86,7 +86,7 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META );
+	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
@@ -213,7 +213,12 @@ final class FolderSync {
 			if ( ! $force && $this->edited_outside( $document_id, $old ) ) {
 				return $this->leave( $post, $old );
 			}
-			$this->move( $document_id, $old, $path );
+			$with_page = $this->follows_its_page( $old, $path );
+			$this->move( $document_id, $old, $path, $with_page );
+			if ( $with_page && ! $force && ! $this->edited_inside( $post ) ) {
+				$this->paths->store( $document_id, $path );
+				return $this->report( $path, 'written' );
+			}
 		}
 		$this->paths->store( $document_id, $path );
 		if ( '' === $old && ! FolderWork::is_reading() ) {
@@ -450,16 +455,16 @@ final class FolderSync {
 		}
 
 		$state = (string) get_post_meta( $id, self::IMPORTING, true );
-		if ( 'check' === $phase || 'apply' === $phase ) {
-			if ( $this->is_read( $id, $contents ) ) {
-				return true;
-			}
-			$what = $this->check( $id, $path, $contents, $force );
 		if ( '' === $contents && '' === $state && ! $force ) {
 			// Other apps empty a file before they write it again, so this one
 			// is halfway through a save.
 			return true;
 		}
+		if ( 'check' === $phase || 'apply' === $phase ) {
+			if ( $this->is_read( $id, $contents ) ) {
+				return true;
+			}
+			$what = $this->check( $id, $path, $contents, $force );
 			if ( 'apply' !== $what ) {
 				return 'again' !== $what;
 			}
@@ -944,6 +949,9 @@ final class FolderSync {
 		if ( null !== $unsafe ) {
 			return $unsafe;
 		}
+		// The documents take where their files were with them.
+		Folder::retry_failed();
+		Folder::flush();
 		FolderWork::begin( $force ? 'empty_all' : 'empty' );
 		FolderWork::run( $this );
 		return $this->log;
@@ -1280,14 +1288,6 @@ final class FolderSync {
 	}
 
 	/**
-	 * Holds a document's file while someone has unsaved edits to it that
-	 * the file's latest change doesn't have: the document is in conflict,
-	 * so saving the edits doesn't touch the file, until someone picks a
-	 * side with `resolve()`.
-	 *
-	 * @param int $document_id Document ID.
-	 * @return string What happened.
-	/**
 	 * Puts the pages in one page in another, whose file took the place of the
 	 * first one's. A page that only stood for the folder goes for good: it
 	 * holds nothing else.
@@ -1316,6 +1316,14 @@ final class FolderSync {
 		}
 	}
 
+	/**
+	 * Holds a document's file while someone has unsaved edits to it that
+	 * the file's latest change doesn't have: the document is in conflict,
+	 * so saving the edits doesn't touch the file, until someone picks a
+	 * side with `resolve()`.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return string What happened.
 	 */
 	public function hold( int $document_id ): string {
 		$path = $this->paths->stored( $document_id );
@@ -1771,12 +1779,20 @@ final class FolderSync {
 	 * @param int    $document_id Document ID.
 	 * @param string $from        Old path.
 	 * @param string $to          New path.
+	 * @param bool   $outside     Whether it goes after a page renamed outside
+	 *                            Cortext: the links to it can wait.
 	 */
-	private function move( int $document_id, string $from, string $to ): void {
+	private function move( int $document_id, string $from, string $to, bool $outside = false ): void {
 		Folder::move( $from, $to );
 		$old_dir = FolderPaths::stem( $from );
 		$new_dir = FolderPaths::stem( $to );
 		$moved   = $this->documents_under( $old_dir );
+		if ( $outside ) {
+			$this->paths->remember( $document_id, $from );
+			foreach ( $moved as $id ) {
+				$this->paths->remember( $id, $this->paths->stored( $id ) );
+			}
+		}
 		// When the folder of what it holds can't move, as when another folder
 		// is in the way, each of those files moves on its own next time.
 		if ( ! is_dir( Folder::absolute( $old_dir ) ) || Folder::move( $old_dir, $new_dir ) ) {
@@ -1787,12 +1803,28 @@ final class FolderSync {
 
 		// Links are relative, so files that link to these, and the moved
 		// files' own links, need writing again.
+		if ( $outside ) {
+			Folder::leave( array_merge( array( $document_id ), $moved, ...array_map( array( self::class, 'linked' ), array_merge( array( $document_id ), $moved ) ) ) );
+			return;
+		}
 		foreach ( array_merge( array( $document_id ), $moved ) as $id ) {
 			Folder::queue( $id );
 			foreach ( self::linked( $id ) as $other ) {
 				Folder::queue( $other );
 			}
 		}
+	}
+
+	/**
+	 * Whether a file moves only because the page it's in was renamed or
+	 * moved outside Cortext, without its folder.
+	 *
+	 * @param string $from Old path.
+	 * @param string $to   New path.
+	 */
+	private function follows_its_page( string $from, string $to ): bool {
+		$dir = FolderPaths::dir( $to );
+		return '' !== $dir && basename( $from ) === basename( $to ) && in_array( FolderPaths::dir( $from ) . '.md', $this->paths->former( $this->paths->document( $dir . '.md' ) ), true );
 	}
 
 	/**
@@ -2651,12 +2683,19 @@ final class FolderSync {
 		$post         = get_post( $id );
 		list( $data ) = FrontMatter::split( $contents );
 		$uuid         = (string) get_post_meta( $id, Identity::META_KEY, true );
+		$with         = $contents;
 		if ( DocumentMarkdown::uuid( $data ) !== $uuid ) {
 			// Only the `id` line is added; what the person wrote stays.
-			$with_id = FrontMatter::with_entry( $contents, DocumentMarkdown::id_entry( $data ), $uuid );
-			update_post_meta( $id, self::WRITING, sha1( $with_id ) );
-			if ( 'written' === Folder::write( $path, $with_id, sha1( $contents ) ) ) {
-				$contents = $with_id;
+			$with = FrontMatter::with_entry( $with, DocumentMarkdown::id_entry( $data ), $uuid );
+		}
+		if ( '' !== $was && is_scalar( $data['title'] ?? null ) && (string) $data['title'] !== $post->post_title ) {
+			// Renamed: the file's next save would bring the old title back.
+			$with = FrontMatter::with_entry( $with, 'title', $post->post_title );
+		}
+		if ( $with !== $contents ) {
+			update_post_meta( $id, self::WRITING, sha1( $with ) );
+			if ( 'written' === Folder::write( $path, $with, sha1( $contents ) ) ) {
+				$contents = $with;
 			}
 		}
 		Folder::whole(
@@ -2670,7 +2709,8 @@ final class FolderSync {
 					Folder::move_own( FolderPaths::stem( $was ), FolderPaths::stem( $path ) );
 					$this->notice( $id, Folder::ORDER );
 					Folder::mark_templates();
-					Folder::mark( $this->behind_a_move( $post, $was, $path, $contents ) );
+					$this->paths->remember( $id, $was );
+					$this->mark_behind_a_move( $post, $was, $path, $contents );
 				}
 				if ( ( new DocumentMarkdown() )->leaves_out( $post, $contents ) ) {
 					// What it doesn't say stays in Cortext, and goes back in.
@@ -2687,22 +2727,24 @@ final class FolderSync {
 	}
 
 	/**
-	 * Documents to write after a file was renamed or moved outside Cortext:
-	 * the ones that link to it, the ones in the folder named after it, and
-	 * its own when it still has the old title, or links that don't work from
-	 * where it is now. Left like that, the file's next save would bring the
-	 * old title back and lose the links.
+	 * Marks what's behind after a file was renamed or moved outside Cortext.
+	 * The files in the folder named after it follow it now. The ones that
+	 * link to it, and its own links when they don't work from where it is,
+	 * wait for the next sync: Obsidian changes those links too, in the
+	 * places they had when it asked whether to, and would mangle the text
+	 * of a file written in between. Until then, `Links` finds what was at
+	 * the old path.
 	 *
 	 * @param WP_Post $post     Document.
 	 * @param string  $was      Path the file had.
 	 * @param string  $path     Path it has.
 	 * @param string  $contents File contents.
-	 * @return int[]
 	 */
-	private function behind_a_move( WP_Post $post, string $was, string $path, string $contents ): array {
-		$inner = array_filter( $this->documents_under( FolderPaths::stem( $was ) ), fn( int $id ): bool => (int) wp_get_post_parent_id( $id ) === (int) $post->ID && Folder::exists( $this->paths->stored( $id ) ) );
-		$own   = $this->says_the_same( (int) $post->ID, $path, $contents, $this->markdown( $post, $path, $contents ) ) ? array() : array( (int) $post->ID );
-		return array_values( array_unique( array_merge( $own, $inner, self::linked( (int) $post->ID ) ) ) );
+	private function mark_behind_a_move( WP_Post $post, string $was, string $path, string $contents ): void {
+		$id = (int) $post->ID;
+		Folder::mark( array_values( array_filter( $this->documents_under( FolderPaths::stem( $was ) ), fn( int $inner ): bool => (int) wp_get_post_parent_id( $inner ) === $id && Folder::exists( $this->paths->stored( $inner ) ) ) ) );
+		$own = $this->markdown( $post, $path, $contents ) === $contents ? array() : array( $id );
+		Folder::leave( array_values( array_unique( array_merge( $own, self::linked( $id ) ) ) ) );
 	}
 
 	/**

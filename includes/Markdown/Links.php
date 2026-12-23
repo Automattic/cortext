@@ -77,16 +77,26 @@ final class Links {
 			return 0;
 		}
 		$target = rawurldecode( (string) strtok( $href, '#?' ) );
-		foreach ( array_filter( array( $this->from, $this->was ) ) as $from ) {
-			$path = self::resolve( dirname( $from ), $target );
-			$id   = null === $path || ! str_ends_with( $path, '.md' ) ? 0 : $this->paths->document( $path );
-			if ( $id > 0 ) {
-				return $id;
+		if ( ! str_ends_with( $target, '.md' ) ) {
+			return 0;
+		}
+		// Files renamed or moved outside keep their links as they were, in
+		// them and to them, until they're written again.
+		$from  = array_unique( array_filter( array( $this->from, $this->was, ...$this->paths->former( $this->paths->document( $this->from ) ) ) ) );
+		$paths = array_filter( array_map( static fn( string $file ): ?string => self::resolve( dirname( $file ), $target ), $from ) );
+		foreach ( array( FolderPaths::META, FolderPaths::FORMER ) as $key ) {
+			foreach ( $paths as $path ) {
+				$id = $this->paths->document( $path, $key );
+				if ( $id > 0 ) {
+					return $id;
+				}
 			}
 		}
 		// Obsidian can also write them from the folder's root, or as just the
 		// file name, the way wiki links are.
-		return str_ends_with( $target, '.md' ) ? $this->wiki_file( ltrim( $target, '/' ) ) : 0;
+		$file = ltrim( $target, '/' );
+		$id   = $this->wiki_file( $file );
+		return $id > 0 ? $id : $this->wiki_file( $file, FolderPaths::FORMER );
 	}
 
 	/**
@@ -95,15 +105,19 @@ final class Links {
 	 * letter case not counting. When several files share the name, the one
 	 * next to this file wins; otherwise it finds nothing.
 	 *
-	 * @param string $target Target as typed, without `#part` or `|text`.
+	 * @param string $target   Target as typed, without `#part` or `|text`.
+	 * @param bool   $old_too Whether the name a file had before it was
+	 *                        renamed outside counts, when nothing has it now.
 	 */
-	public function wiki( string $target ): int {
+	public function wiki( string $target, bool $old_too = true ): int {
 		$typed = trim( (string) preg_replace( '/\.md$/i', '', trim( $target ) ) );
 		// A title with characters files can't have is under its file name.
-		foreach ( array_unique( array( $typed, self::file_path( $typed ) ) ) as $path ) {
-			$id = $this->wiki_file( ltrim( $path, '/' ) . '.md' );
-			if ( $id > 0 ) {
-				return $id;
+		foreach ( $old_too ? array( FolderPaths::META, FolderPaths::FORMER ) : array( FolderPaths::META ) as $key ) {
+			foreach ( array_unique( array( $typed, self::file_path( $typed ) ) ) as $path ) {
+				$id = $this->wiki_file( ltrim( $path, '/' ) . '.md', $key );
+				if ( $id > 0 ) {
+					return $id;
+				}
 			}
 		}
 		return 0;
@@ -122,20 +136,21 @@ final class Links {
 	 * The document a wiki link's file name or path finds.
 	 *
 	 * @param string $file File name, or a path when it has a `/`.
+	 * @param string $key  Which paths to look at (see `FolderPaths::document()`).
 	 */
-	private function wiki_file( string $file ): int {
+	private function wiki_file( string $file, string $key = FolderPaths::META ): int {
 		if ( '.md' === $file ) {
 			return 0;
 		}
 		if ( str_contains( $file, '/' ) ) {
-			return $this->paths->document( $file );
+			return $this->paths->document( $file, $key );
 		}
-		$ids = $this->paths->named( $file );
+		$ids = $this->paths->named( $file, $key );
 		if ( 1 === count( $ids ) ) {
 			return $ids[0];
 		}
 		$here = FolderPaths::dir( $this->from );
-		$near = $this->paths->document( ( '' === $here ? '' : $here . '/' ) . $file );
+		$near = $this->paths->document( ( '' === $here ? '' : $here . '/' ) . $file, $key );
 		return in_array( $near, $ids, true ) ? $near : 0;
 	}
 
@@ -151,12 +166,12 @@ final class Links {
 		if ( ! preg_match( '/^([^|#]+)(.*)$/s', $typed, $parts ) ) {
 			return null;
 		}
-		if ( $this->wiki( $parts[1] ) === $document_id ) {
+		if ( $this->wiki( $parts[1], false ) === $document_id ) {
 			return $typed;
 		}
 		$path = FolderPaths::stem( $this->paths->stored( $document_id ) );
 		foreach ( array( basename( $path ), $path ) as $target ) {
-			if ( ! preg_match( '/[\[\]|#]/', $target ) && $this->wiki( $target ) === $document_id ) {
+			if ( ! preg_match( '/[\[\]|#]/', $target ) && $this->wiki( $target, false ) === $document_id ) {
 				return $target . $parts[2];
 			}
 		}

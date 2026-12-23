@@ -605,6 +605,16 @@ final class Folder {
 	}
 
 	/**
+	 * Leaves documents' files for the next sync, or for when something else
+	 * has them written: another app may be about to change them.
+	 *
+	 * @param int[] $ids Document IDs.
+	 */
+	public static function leave( array $ids ): void {
+		self::add_to_all( $ids, self::PENDING, 'failed' );
+	}
+
+	/**
 	 * Adds a meta to many documents, in one go.
 	 *
 	 * @param int[]|null $ids   Document IDs, or null for every document.
@@ -624,9 +634,16 @@ final class Folder {
 		}
 	}
 
-	/** Has the files that were out of reach tried again. */
+	/**
+	 * Has the files that were out of reach, or left for later, tried again.
+	 * When there are none, no file has a link to where another one was.
+	 */
 	public static function retry_failed(): void {
 		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
+		if ( null === $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s LIMIT 1", self::PENDING ) ) ) {
+			delete_post_meta_by_key( FolderPaths::FORMER );
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every mark at once.
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = '1' WHERE meta_key = %s AND meta_value = 'failed'", self::PENDING ) );
 		foreach ( array( self::ORDER, self::TEMPLATES ) as $what ) {
@@ -849,14 +866,15 @@ final class Folder {
 
 	/**
 	 * Takes documents off the queue: their files were just read, so they
-	 * already say what the documents do.
+	 * already say what the documents do. One left for the next sync may
+	 * still link to where another file was.
 	 *
 	 * @param int[] $ids Document IDs.
 	 */
 	public static function unqueue( array $ids ): void {
 		foreach ( $ids as $id ) {
 			unset( self::$queue[ (int) $id ] );
-			self::unmark( (int) $id, PHP_INT_MAX );
+			self::unmark( (int) $id, PHP_INT_MAX, '1' );
 		}
 	}
 
@@ -864,13 +882,14 @@ final class Folder {
 	 * Takes away a document's marks up to one of them: a change made since
 	 * then left another.
 	 *
-	 * @param int $id   Document ID.
-	 * @param int $last Meta ID of the last mark to take away.
+	 * @param int    $id    Document ID.
+	 * @param int    $last  Meta ID of the last mark to take away.
+	 * @param string $value Only the marks with this value; `%` for all.
 	 */
-	private static function unmark( int $id, int $last ): void {
+	private static function unmark( int $id, int $last, string $value = '%' ): void {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_id <= %d", $id, self::PENDING, $last ) );
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_id <= %d AND meta_value LIKE %s", $id, self::PENDING, $last, $value ) );
 	}
 
 	/**

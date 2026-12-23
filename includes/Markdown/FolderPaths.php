@@ -32,6 +32,12 @@ final class FolderPaths {
 	/** On a document: the path of its file. */
 	public const META = '_cortext_file';
 
+	/**
+	 * On a document whose file was renamed or moved outside Cortext: the
+	 * paths it had, which other files still link to until they're written.
+	 */
+	public const FORMER = '_cortext_file_former';
+
 	/** Longest file name, before `.md` and a number. */
 	private const MAX_NAME = 100;
 
@@ -49,14 +55,15 @@ final class FolderPaths {
 	 * count, as on the file systems people use most.
 	 *
 	 * @param string $path Path in the folder.
+	 * @param string $key  `FORMER` for the one whose file was there before.
 	 */
-	public function document( string $path ): int {
+	public function document( string $path, string $key = self::META ): int {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by a protected meta value, kept current by every write.
 		$ids = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND LOWER( m.meta_value ) = LOWER( %s ) AND p.post_type = %s ORDER BY m.post_id",
-				self::META,
+				$key,
 				$path,
 				Document::POST_TYPE
 			)
@@ -111,15 +118,16 @@ final class FolderPaths {
 	 * doesn't count.
 	 *
 	 * @param string $name File name, like `Dune.md`.
+	 * @param string $key  `FORMER` for the ones whose files had it before.
 	 * @return int[]
 	 */
-	public function named( string $name ): array {
+	public function named( string $name, string $key = self::META ): array {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by a protected meta value, kept current by every write.
 		$ids = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND ( LOWER( m.meta_value ) = LOWER( %s ) OR LOWER( m.meta_value ) LIKE LOWER( %s ) ) AND p.post_type = %s AND p.post_status <> 'trash' ORDER BY m.post_id",
-				self::META,
+				"SELECT DISTINCT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND ( LOWER( m.meta_value ) = LOWER( %s ) OR LOWER( m.meta_value ) LIKE LOWER( %s ) ) AND p.post_type = %s AND p.post_status <> 'trash' ORDER BY m.post_id",
+				$key,
 				$name,
 				'%/' . $wpdb->esc_like( $name ),
 				Document::POST_TYPE
@@ -164,6 +172,29 @@ final class FolderPaths {
 	 */
 	public function store( int $document_id, string $path ): void {
 		update_post_meta( $document_id, self::META, $path );
+	}
+
+	/**
+	 * Remembers where a document's file was, for the links to it.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $path        Path it had.
+	 */
+	public function remember( int $document_id, string $path ): void {
+		if ( '' !== $path && ! in_array( $path, $this->former( $document_id ), true ) ) {
+			add_post_meta( $document_id, self::FORMER, $path );
+		}
+	}
+
+	/**
+	 * The paths a document's file had, latest first, while other files may
+	 * still link to them.
+	 *
+	 * @param int $document_id Document ID, or 0.
+	 * @return string[]
+	 */
+	public function former( int $document_id ): array {
+		return $document_id > 0 ? array_reverse( array_map( 'strval', (array) get_post_meta( $document_id, self::FORMER, false ) ) ) : array();
 	}
 
 	/**
