@@ -115,7 +115,7 @@ function LifecycleItem( {
 	);
 }
 
-function LifecycleSidebarList( { state, selectedId } ) {
+function LifecycleSidebarList( { state, selectedId, onPick } ) {
 	const navigate = useNavigate();
 	const documentsState = state.useDocuments();
 	const byName = useLifecycleByName( state.byKey );
@@ -215,8 +215,9 @@ function LifecycleSidebarList( { state, selectedId } ) {
 		( id ) => {
 			listboxRef.current?.focus();
 			select( id );
+			onPick?.();
 		},
-		[ select ]
+		[ onPick, select ]
 	);
 
 	// Keep the selected item in view by scrolling the list alone.
@@ -423,12 +424,14 @@ function LifecycleSidebarList( { state, selectedId } ) {
  * @param {Object}   props.state      Lifecycle state from `lifecycleStates`.
  * @param {boolean}  props.collapsed  Whether the sidebar is collapsed.
  * @param {Function} props.onBack     Leaves the view.
+ * @param {Function} props.onPick     Called when an item is tapped or clicked.
  * @param {?number}  props.selectedId Item selected in the URL.
  */
 export default function LifecycleSidebar( {
 	state,
 	collapsed,
 	onBack,
+	onPick,
 	selectedId,
 } ) {
 	return (
@@ -451,6 +454,7 @@ export default function LifecycleSidebar( {
 						key={ state.name }
 						state={ state }
 						selectedId={ selectedId }
+						onPick={ onPick }
 					/>
 				</DocumentsProvider>
 			) }

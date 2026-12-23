@@ -150,7 +150,7 @@ function SidebarRecentsRow( {
 	);
 }
 
-export default function SidebarRecents() {
+export default function SidebarRecents( { onPick } ) {
 	const navigate = useNavigate();
 	const { recents, isResolving } = useRecents();
 	const recentNodes = useRef( new Map() );
@@ -181,8 +181,9 @@ export default function SidebarRecents() {
 				to: '/$',
 				params: { _splat: recent.path },
 			} );
+			onPick?.();
 		},
-		[ navigate ]
+		[ navigate, onPick ]
 	);
 
 	useLayoutEffect( () => {

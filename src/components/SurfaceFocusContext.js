@@ -14,6 +14,7 @@ const NO_SURFACE_FOCUS_INTENT = {
 	requestForDocument: () => null,
 	cancel: () => {},
 	consume: () => false,
+	releaseOrigin: () => false,
 };
 
 const SurfaceFocusContext = createContext( NO_SURFACE_FOCUS_INTENT );
@@ -89,10 +90,29 @@ export function SurfaceFocusProvider( { children } ) {
 		return nextRequest.token;
 	}, [] );
 
+	// For when the sidebar button behind a request is about to be hidden, as
+	// when the drawer closes over the document it opened: losing focus there
+	// doesn't cancel the request. Returns whether there was one.
+	const releaseOrigin = useCallback( () => {
+		if ( requestRef.current === null ) {
+			return false;
+		}
+		const nextRequest = { ...requestRef.current, originElement: null };
+		requestRef.current = nextRequest;
+		setRequest( nextRequest );
+		return true;
+	}, [] );
+
 	useEffect( () => {
 		const handlePopState = () => cancel();
 		const handlePointerDown = () => cancel();
-		const handleWindowBlur = () => cancel();
+		// Captures the blur of any element too, and the drawer hides the
+		// focused button as it closes.
+		const handleWindowBlur = ( event ) => {
+			if ( event.target === window ) {
+				cancel();
+			}
+		};
 		const handleFocusIn = ( event ) => {
 			const pending = requestRef.current;
 			if (
@@ -127,8 +147,16 @@ export function SurfaceFocusProvider( { children } ) {
 			requestForDocument,
 			cancel,
 			consume,
+			releaseOrigin,
 		} ),
-		[ request, requestFromActivation, requestForDocument, cancel, consume ]
+		[
+			request,
+			requestFromActivation,
+			requestForDocument,
+			cancel,
+			consume,
+			releaseOrigin,
+		]
 	);
 
 	return (

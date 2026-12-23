@@ -195,7 +195,7 @@ function isContentPane( active ) {
 	return active.kind === 'document';
 }
 
-export default function EntityRoute( { history } ) {
+export default function EntityRoute( { history, onOpenSidebar = null } ) {
 	const params = useParams( { strict: false } );
 	const search = useSearch( { strict: false } );
 	const navigate = useNavigate();
@@ -749,6 +749,7 @@ export default function EntityRoute( { history } ) {
 		<>
 			<WorkspaceTopBar
 				history={ history }
+				onOpenSidebar={ onOpenSidebar }
 				paintedDocumentId={ paintedDocumentId }
 				paintedOpenedFromCollectionId={
 					paintedRowContext?.openedFromCollectionId ?? null
