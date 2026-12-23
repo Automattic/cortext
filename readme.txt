@@ -50,7 +50,7 @@ Not yet. Cortext is ready to try, but still early. Use it somewhere low-stakes b
 
 = Does Cortext connect to external services? =
 
-Only for a few features. Everything else stays inside WordPress with no external calls. The exceptions are the optional Notion import, looking up a place on OpenStreetMap, reading the titles of the web pages your URL properties link to, and anonymous usage statistics, which stay off unless an administrator turns them on; the External services section below covers what each sends and when.
+Only for a few features. Everything else stays inside WordPress with no external calls. The exceptions are the optional Notion import, looking up a place on OpenStreetMap, reading the titles of the web pages your URL properties link to, reading the details of links you paste, showing bookmarks and embeds of other sites, and anonymous usage statistics, which stay off unless an administrator turns them on; the External services section below covers what each sends and when.
 
 = Where is the source for the built JavaScript and CSS? =
 
@@ -70,7 +70,7 @@ Cortext is in beta and feedback helps. Open an issue at https://github.com/Autom
 
 == External services ==
 
-Cortext runs inside your WordPress install. It reaches three external services, each only when you ask: the optional Notion import, OpenStreetMap's place search, and anonymous usage statistics. It also reads the web pages your URL properties link to, to show their titles.
+Cortext runs inside your WordPress install. It reaches three external services, each only when you ask: the optional Notion import, OpenStreetMap's place search, and anonymous usage statistics. It also reads the web pages that your URL properties and the links you paste lead to, and shows bookmarks and embeds of other sites.
 
 The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import, or upload a Notion export file; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress. To match the people in that content to users of your site, the import also reads their email addresses when the integration can see them; people with no account here are kept by name, with their email when Notion shares it. Files and images in the imported content are copied into your media library from wherever Notion keeps them, and icons from Notion's own set are downloaded from Notion. An export file is read on your site; importing one reaches out only for those icons and for files the export links to instead of holding.
 
@@ -81,6 +81,8 @@ Place search finds where a place is for a Place property. It runs only when you 
 OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/policies/nominatim/) and the OpenStreetMap Foundation's Privacy Policy (https://osmfoundation.org/wiki/Privacy_Policy) cover that traffic.
 
 Link titles come from the web pages that URL properties link to. When someone who can edit a document sees a link without a title, your site requests that page, as it does when you paste a link in the WordPress editor, and saves its title. The request shows the page's site your server's IP address and your site's address. Visitors to your published pages never cause that request. Where a title shows, in the app and on published pages, the browser loads the linked site's icon from that site, which shows it the reader's IP address but not the page they're on. Turn off "Show link titles" in a property's settings to stop both for its links.
+
+Bookmarks and embeds on a page also load from the linked site: a bookmark its icon and image, an embed its content, which shows that site the reader's IP address. When you paste a link in a document, or add a bookmark or an embed, your site requests the linked page, or the service that embeds it, to read its details, which shows that site your server's IP address and your site's address.
 
 Usage statistics show which parts of Cortext get used. They are off until a site administrator turns them on, from the welcome step of the tour or from Settings, Usage statistics. Once they are on, opening Cortext (once a day), using a feature such as a board view or a template (once a day per feature), finishing a tour step and finishing an import each add 1 to a plain total in WordPress.com's stats service at pixel.wp.com. Each count says only what it counts: the Cortext version, the feature, the tour step, or the import source and whether it worked; the daily counts also say whether they come from the plugin or the desktop app, and once a week, roughly how many documents there are. It carries no ID and none of your content, titles or names. Like any request, it shows the service an IP address: your browser sends the daily count, and your site sends the rest. Defining `CORTEXT_USAGE_SHARING` as `false` in wp-config.php keeps them off and hides the setting. The full list is at https://github.com/Automattic/cortext/blob/main/docs/using-cortext.md#usage-statistics.
 

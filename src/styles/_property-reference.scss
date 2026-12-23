@@ -102,5 +102,12 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 		background: #fff;
 		object-fit: contain;
 		vertical-align: text-bottom;
+
+		// Without JavaScript nothing removes an icon that fails to load. With
+		// its width left free, browsers collapse it instead.
+		@media (scripting: none) {
+			width: auto;
+			max-width: 16px;
+		}
 	}
 }

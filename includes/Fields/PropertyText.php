@@ -32,11 +32,6 @@ use WP_Post;
 final class PropertyText {
 
 	/**
-	 * Class of the linked site's icon in a URL property.
-	 */
-	public const SITE_ICON_CLASS = 'cortext-property__site-icon';
-
-	/**
 	 * Keys for the system fields every row has, in the order the editor lists them.
 	 */
 	public const SYSTEM_KEYS = array( 'created_at', 'created_by', 'modified_at', 'modified_by' );
@@ -263,7 +258,7 @@ final class PropertyText {
 			if ( false !== ( $config['format']['full_address'] ?? true ) ) {
 				return self::link( $url, $url );
 			}
-			$icon = empty( $config['link_relations'] ) ? '' : RemoteIcon::markup( (string) ( $config['url_icon'] ?? '' ), self::SITE_ICON_CLASS );
+			$icon = empty( $config['link_relations'] ) ? '' : RemoteIcon::markup( (string) ( $config['url_icon'] ?? '' ), 'cortext-property__site-icon' );
 			return self::link( $url, UrlTitle::label( $url, (string) ( $config['url_title'] ?? '' ) ), $url, $icon );
 		}
 
