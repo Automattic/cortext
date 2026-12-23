@@ -39,7 +39,7 @@ final class FieldsController {
 
 	private const NAMESPACE = 'cortext/v1';
 
-	public const ROLLUP_AGGREGATORS = array(
+	private const ROLLUP_AGGREGATORS = array(
 		'count',
 		'show_original',
 		'show_unique',
@@ -133,6 +133,82 @@ final class FieldsController {
 		$this->refresh_rollup_snapshots_for_target( $object_id );
 	}
 
+	/**
+	 * What a new property takes besides its name and type. The fields route
+	 * and the `cortext/property-create` ability both read it, so they accept
+	 * the same values.
+	 *
+	 * @return array<string,array<string,mixed>> Schemas keyed by setting.
+	 */
+	public static function property_settings_schema(): array {
+		return array(
+			'options'                  => array(
+				'type'        => 'array',
+				'description' => __( 'Choices of a select or multiselect, in order.', 'cortext' ),
+				'items'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'value' => array( 'type' => 'string' ),
+						'label' => array( 'type' => 'string' ),
+						'color' => array( 'type' => 'string' ),
+						'group' => array(
+							'type'        => 'string',
+							'description' => __( 'Status group of the choice: todo, in_progress or done.', 'cortext' ),
+						),
+						'icon'  => array( 'type' => 'string' ),
+					),
+				),
+			),
+			'status_groups'            => array(
+				'type'        => 'boolean',
+				'description' => __( 'Makes a select a Status, whose choices sit in the To do, In progress and Done groups.', 'cortext' ),
+			),
+			'id_prefix'                => array(
+				'type'        => 'string',
+				'description' => __( 'For an ID: text shown before the number, like TASK in TASK-42.', 'cortext' ),
+			),
+			'person_single'            => array(
+				'type'        => 'boolean',
+				'description' => __( 'For a person: whether it holds only one person. Defaults to false.', 'cortext' ),
+			),
+			'related_collection_id'    => array(
+				'type'        => 'integer',
+				'description' => __( 'For a relation: ID of the collection it links to.', 'cortext' ),
+			),
+			'relation_multiple'        => array(
+				'type'        => 'boolean',
+				'default'     => true,
+				'description' => __( 'For a relation: whether it can link more than one document. Defaults to true.', 'cortext' ),
+			),
+			'reverse_title'            => array(
+				'type'        => 'string',
+				'description' => __( 'For a relation: name of the property added to the related collection, pointing back.', 'cortext' ),
+			),
+			'reverse_multiple'         => array(
+				'type'        => 'boolean',
+				'default'     => true,
+				'description' => __( 'For a relation: whether the property pointing back can link more than one document. Defaults to true.', 'cortext' ),
+			),
+			'rollup_relation_field_id' => array(
+				'type'        => 'integer',
+				'description' => __( 'For a rollup: ID of the relation property it reads through.', 'cortext' ),
+			),
+			'rollup_target_field_id'   => array(
+				'type'        => array( 'integer', 'string' ),
+				'description' => __( 'For a rollup: ID of the property of the related documents it calculates over, or `title` for their titles. Leave it out to count the related documents.', 'cortext' ),
+			),
+			'rollup_aggregator'        => array(
+				'type'        => 'string',
+				'enum'        => self::ROLLUP_AGGREGATORS,
+				'description' => __( 'For a rollup: what it calculates over the related documents.', 'cortext' ),
+			),
+			'expression'               => array(
+				'type'        => 'string',
+				'description' => __( 'For a formula: the expression it calculates.', 'cortext' ),
+			),
+		);
+	}
+
 	public function register_routes(): void {
 		register_rest_route(
 			self::NAMESPACE,
@@ -143,82 +219,20 @@ final class FieldsController {
 					'callback'            => array( $this, 'create' ),
 					'permission_callback' => array( $this, 'can_edit_collection' ),
 					'args'                => array(
-						'collection_id'            => array(
+						'collection_id' => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'title'                    => array(
+						'title'         => array(
 							'type'     => 'string',
 							'required' => true,
 						),
-						'type'                     => array(
+						'type'          => array(
 							'type'     => 'string',
 							'required' => true,
 							'enum'     => FieldTypeRegistry::types(),
 						),
-						'options'                  => array(
-							'type'     => 'array',
-							'required' => false,
-							'items'    => array(
-								'type'       => 'object',
-								'properties' => array(
-									'value' => array( 'type' => 'string' ),
-									'label' => array( 'type' => 'string' ),
-									'color' => array( 'type' => 'string' ),
-									'group' => array( 'type' => 'string' ),
-									'icon'  => array( 'type' => 'string' ),
-								),
-							),
-						),
-						'status_groups'            => array(
-							'type'     => 'boolean',
-							'required' => false,
-						),
-						'related_collection_id'    => array(
-							'type'     => 'integer',
-							'required' => false,
-						),
-						'relation_multiple'        => array(
-							'type'     => 'boolean',
-							'required' => false,
-							'default'  => true,
-						),
-						'reverse_title'            => array(
-							'type'     => 'string',
-							'required' => false,
-						),
-						'reverse_multiple'         => array(
-							'type'     => 'boolean',
-							'required' => false,
-							'default'  => true,
-						),
-						'rollup_relation_field_id' => array(
-							'type'     => 'integer',
-							'required' => false,
-						),
-						'rollup_target_field_id'   => array(
-							// A field id, or `title` for the related documents' titles.
-							'type'     => array( 'integer', 'string' ),
-							'required' => false,
-						),
-						'rollup_aggregator'        => array(
-							'type'     => 'string',
-							'required' => false,
-							'enum'     => self::ROLLUP_AGGREGATORS,
-						),
-						'expression'               => array(
-							'type'     => 'string',
-							'required' => false,
-						),
-						'id_prefix'                => array(
-							'type'     => 'string',
-							'required' => false,
-						),
-						'person_single'            => array(
-							'type'     => 'boolean',
-							'required' => false,
-						),
-					),
+					) + self::property_settings_schema(),
 				),
 			)
 		);

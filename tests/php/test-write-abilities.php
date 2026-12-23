@@ -14,6 +14,7 @@ use Cortext\Abilities\WriteAbilities;
 use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
+use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -1461,17 +1462,117 @@ final class Test_Write_Abilities extends BaseTestCase {
 	}
 
 	public function test_add_property_takes_the_same_settings_as_the_fields_route(): void {
-		$route = rest_get_server()->get_routes()['/cortext/v1/collections/(?P<collection_id>\d+)/fields'];
-		$post  = current( array_filter( $route, static fn( array $handler ) => isset( $handler['methods']['POST'] ) ) );
-		$keys  = array_keys( array_diff_key( $post['args'], array_flip( array( 'collection_id', 'title' ) ) ) );
-		$keys  = array_merge( array( 'collection', 'name' ), $keys );
+		$route    = rest_get_server()->get_routes()['/cortext/v1/collections/(?P<collection_id>\d+)/fields'];
+		$post     = current( array_filter( $route, static fn( array $handler ) => isset( $handler['methods']['POST'] ) ) );
+		$settings = array_diff_key( $post['args'], array_flip( array( 'collection_id', 'title', 'type' ) ) );
 
-		$input = wp_get_ability( 'cortext/property-create' )->get_input_schema();
+		$input = wp_get_ability( 'cortext/property-create' )->get_input_schema()['properties'];
 
-		sort( $keys );
-		$schema_keys = array_keys( $input['properties'] );
-		sort( $schema_keys );
-		$this->assertSame( $keys, $schema_keys );
+		$this->assertSame( $post['args']['type']['enum'], $input['type']['enum'] );
+		$this->assertSame( $settings, array_diff_key( $input, array_flip( array( 'collection', 'name', 'type' ) ) ) );
+	}
+
+	/**
+	 * Every type and setting ends up saved the same way from both.
+	 *
+	 * @dataProvider property_types
+	 *
+	 * @param string $type Property type.
+	 */
+	public function test_add_property_saves_what_the_fields_route_saves( string $type ): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$books_id   = $this->create_collection( 'Books' );
+		$authors_id = $this->create_collection( 'Authors' );
+		$country_id = $this->add_field( $authors_id, 'Country' );
+		$author     = $this->run_ability(
+			'cortext/property-create',
+			array(
+				'collection'            => $books_id,
+				'name'                  => 'Author',
+				'type'                  => 'relation',
+				'related_collection_id' => $authors_id,
+			)
+		);
+
+		$options = array(
+			array(
+				'value' => 'done',
+				'label' => 'Done',
+				'color' => 'green',
+				'group' => 'done',
+				'icon'  => 'check',
+			),
+		);
+		$rollup  = array( 'rollup_relation_field_id' => $author['id'] );
+
+		$variants = match ( $type ) {
+			'select'      => array(
+				array(),
+				array( 'options' => $options ),
+				array(
+					'options'       => $options,
+					'status_groups' => true,
+				),
+			),
+			'multiselect' => array( array(), array( 'options' => $options ) ),
+			'person'      => array( array(), array( 'person_single' => true ) ),
+			'unique_id'   => array( array(), array( 'id_prefix' => 'BOOK' ) ),
+			'formula'     => array( array( 'expression' => '1 + 2' ) ),
+			'relation'    => array(
+				array( 'related_collection_id' => $authors_id ),
+				array(
+					'related_collection_id' => $authors_id,
+					'relation_multiple'     => false,
+					'reverse_title'         => 'Books',
+					'reverse_multiple'      => false,
+				),
+			),
+			'rollup'      => array(
+				$rollup,
+				$rollup + array(
+					'rollup_target_field_id' => $country_id,
+					'rollup_aggregator'      => 'show_unique',
+				),
+				$rollup + array(
+					'rollup_target_field_id' => 'title',
+					'rollup_aggregator'      => 'show_original',
+				),
+			),
+			default       => array( array() ),
+		};
+
+		foreach ( $variants as $variant ) {
+			$label      = (string) wp_json_encode( $variant );
+			$by_route   = Abilities::dispatch(
+				'POST',
+				"/cortext/v1/collections/{$books_id}/fields",
+				array(
+					'title' => 'Property',
+					'type'  => $type,
+				) + $variant
+			);
+			$by_ability = wp_get_ability( 'cortext/property-create' )->execute(
+				array(
+					'collection' => $books_id,
+					'name'       => 'Property',
+					'type'       => $type,
+				) + $variant
+			);
+
+			$this->assertIsArray( $by_route, $label );
+			$this->assertIsArray( $by_ability, $label );
+			$this->assertSame( $this->saved_settings( $by_route['id'] ), $this->saved_settings( $by_ability['id'] ), $label );
+		}
+	}
+
+	/**
+	 * Every property type, keyed by its name.
+	 *
+	 * @return array<string,array{0: string}>
+	 */
+	public function property_types(): array {
+		$types = FieldTypeRegistry::types();
+		return array_combine( $types, array_map( static fn( string $type ): array => array( $type ), $types ) );
 	}
 
 	public function test_add_property_adds_an_id_with_its_prefix(): void {
@@ -1707,6 +1808,27 @@ final class Test_Write_Abilities extends BaseTestCase {
 		);
 		$this->assertGreaterThan( 0, $id );
 		return $id;
+	}
+
+	/**
+	 * A property's saved settings, and for a relation those of the property
+	 * pointing back, without the IDs that tell the two apart.
+	 *
+	 * @param int $field_id Property post ID.
+	 * @return array<string,mixed>
+	 */
+	private function saved_settings( int $field_id ): array {
+		$meta       = get_post_meta( $field_id );
+		$reverse_id = (int) ( $meta['relation_reverse_field_id'][0] ?? 0 );
+		unset( $meta['relation_reverse_field_id'] );
+		ksort( $meta );
+		if ( $reverse_id > 0 ) {
+			$reverse = get_post_meta( $reverse_id );
+			unset( $reverse['relation_reverse_field_id'] );
+			ksort( $reverse );
+			$meta['reverse'] = array( get_post_field( 'post_title', $reverse_id ), $reverse );
+		}
+		return $meta;
 	}
 
 	/**
