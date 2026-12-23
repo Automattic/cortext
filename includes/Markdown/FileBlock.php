@@ -407,7 +407,7 @@ final class FileBlock {
 			$typed = Images::unpack( HtmlTree::attribute( $node, Images::TYPED ) );
 			$label = $is_embed ? HtmlTree::attribute( $node, 'alt' ) : HtmlTree::text( $node );
 			$label = '' === $label ? rawurldecode( basename( (string) $links->attachment_path( $id ) ) ) : $label;
-			$name  = self::rich( (string) ( $settings['name'] ?? '' ), $label );
+			$name  = self::rich( (string) ( $settings['name'] ?? '' ), $label, $links );
 			$tag   = 'wp-block-file--media-' . substr( md5( $url ), 0, 12 );
 			$href  = esc_url( $url );
 			$html  = '';
@@ -442,7 +442,7 @@ final class FileBlock {
 			$tag   .= ' poster="' . esc_url( $poster > 0 ? FolderFiles::url( $poster ) : $settings['poster'] ) . '"';
 		}
 		$tag    .= isset( $settings['preload'] ) ? ' preload="' . esc_attr( $settings['preload'] ) . '"' : '';
-		$caption = self::rich( (string) ( $settings['caption'] ?? '' ), HtmlTree::attribute( $node, 'title' ) );
+		$caption = self::rich( (string) ( $settings['caption'] ?? '' ), HtmlTree::attribute( $node, 'title' ), $links );
 		$caption = '' === $caption ? '' : '<figcaption class="wp-element-caption">' . $caption . '</figcaption>';
 		return Markup::block( self::BLOCKS[ $kind ], $attrs, '<figure class="' . esc_attr( $class ) . '"><' . $kind . $tag . '></' . $kind . '>' . $caption . '</figure>' );
 	}
@@ -473,11 +473,12 @@ final class FileBlock {
 	 * Rich text while its words are still the ones in the file, or those
 	 * when someone changed them there.
 	 *
-	 * @param string $rich HTML from the comment.
-	 * @param string $text Text in the file.
+	 * @param string $rich  HTML from the comment.
+	 * @param string $text  Text in the file.
+	 * @param Links  $links Links between the folder's files.
 	 */
-	private static function rich( string $rich, string $text ): string {
-		$rich = '' === $rich ? '' : wp_kses_post( References::in( $rich ) );
+	private static function rich( string $rich, string $text, Links $links ): string {
+		$rich = '' === $rich ? '' : wp_kses_post( $links->files_in( References::in( $rich ) ) );
 		$tree = '' === $rich ? null : HtmlTree::parse_fragment( $rich );
 		return null !== $tree && ImageBlock::flat( HtmlTree::text( $tree ) ) === ImageBlock::flat( $text ) ? $rich : htmlspecialchars( $text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8' );
 	}

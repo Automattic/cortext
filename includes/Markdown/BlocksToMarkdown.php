@@ -269,7 +269,7 @@ final class BlocksToMarkdown {
 				if ( '' !== $image['href'] ) {
 					$markdown = '[' . $markdown . '](' . self::destination( $this->image_src( ImageBlock::ITSELF === $image['href'] ? $image['image']['src'] : $image['href'] ) ) . ')';
 				}
-				return $markdown . ImageBlock::comment( $image['settings'] );
+				return $markdown . ImageBlock::comment( $this->with_paths( $image['settings'] ) );
 
 			case 'core/audio':
 			case 'core/video':
@@ -560,7 +560,7 @@ final class BlocksToMarkdown {
 		if ( isset( $settings['poster'] ) ) {
 			$settings['poster'] = $this->links->attachment_path( FolderFiles::of_url( $settings['poster'] ) ) ?? $settings['poster'];
 		}
-		$comment = FileBlock::comment( $file['kind'], $settings );
+		$comment = FileBlock::comment( $file['kind'], $this->with_paths( $settings ) );
 		$says    = static fn( ?array $one ): ?array => null === $one ? null : array_diff_key(
 			$one,
 			array(
@@ -657,7 +657,23 @@ final class BlocksToMarkdown {
 			$gap       = (string) ( $image['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
 			$markdown .= ( 0 === $index ? '' : ( '' !== $gap && '' === trim( $gap, " \t" ) ? $gap : "\n" ) ) . $part;
 		}
-		return null === $settings ? null : $markdown . GalleryBlock::comment( $settings );
+		return null === $settings ? null : $markdown . GalleryBlock::comment( $this->with_paths( $settings ) );
+	}
+
+	/**
+	 * What a block's comment says, with the files its rich text links to by
+	 * their path.
+	 *
+	 * @param array<string,mixed> $settings Settings.
+	 * @return array<string,mixed>
+	 */
+	private function with_paths( array $settings ): array {
+		foreach ( null === $this->links ? array() : array( 'caption', 'name' ) as $name ) {
+			if ( isset( $settings[ $name ] ) ) {
+				$settings[ $name ] = $this->links->files_out( $settings[ $name ] );
+			}
+		}
+		return $settings;
 	}
 
 	/**

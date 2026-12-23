@@ -404,16 +404,26 @@ final class Links {
 		$out = (string) preg_replace_callback(
 			self::PLACES,
 			function ( array $found ) use ( &$ids ): string {
-				$id   = FolderFiles::of_url( $found[2] );
-				$size = $id > 0 ? FolderFiles::size_of( $id, $found[2] ) : null;
-				$href = null === $size ? null : $this->attachment_href( $id );
-				if ( null === $href ) {
+				$path = $this->path_of( $found[2] );
+				if ( null === $path ) {
 					return $found[0];
 				}
+				$id         = FolderFiles::of_url( $found[2] );
 				$ids[ $id ] = $id;
-				return $found[1] . $href . ( 'full' !== $size && preg_match( '/-(\d+x\d+)\.\w+$/', $found[2], $file ) ? '#' . $file[1] : '' );
+				return $found[1] . $path;
 			},
 			$markup
+		);
+		$out = self::each_size(
+			$out,
+			function ( string $address ) use ( &$ids ): string {
+				$path = $this->path_of( $address );
+				if ( null !== $path ) {
+					$id         = FolderFiles::of_url( $address );
+					$ids[ $id ] = $id;
+				}
+				return $path ?? $address;
+			}
 		);
 		if ( array() === $ids ) {
 			return $markup;
@@ -454,11 +464,20 @@ final class Links {
 						$shown[ $index ] ??= $id;
 					}
 					$all[ $id ] = $id;
-					$url        = FolderFiles::url( $id );
-					$sized      = (string) preg_replace( '/(?:-scaled)?(\.\w+)$/', '-' . ( $address[3] ?? '' ) . '$1', $url );
-					return $address[1] . ( isset( $address[3] ) && null !== FolderFiles::size_of( $id, $sized ) ? $sized : $url );
+					return $address[1] . self::url_of( $id, $address[3] ?? '' );
 				},
 				$part
+			);
+			$parts[ $index ] = self::each_size(
+				$parts[ $index ],
+				function ( string $address ) use ( &$all ): string {
+					$id = self::is_relative( $address ) ? $this->attachment( $address ) : 0;
+					if ( 0 === $id ) {
+						return $address;
+					}
+					$all[ $id ] = $id;
+					return self::url_of( $id, preg_match( '/#(\d+x\d+)$/', $address, $size ) ? $size[1] : '' );
+				}
 			);
 		}
 		$only = 1 === count( $all ) ? (int) reset( $all ) : 0;
@@ -469,6 +488,102 @@ final class Links {
 			}
 		}
 		return implode( '', $parts );
+	}
+
+	/**
+	 * The path, from this file, for the address of a file in uploads, with
+	 * the size at the end when it's one of an image's. Null for any other.
+	 *
+	 * @param string $address Address.
+	 */
+	private function path_of( string $address ): ?string {
+		$id   = FolderFiles::of_url( $address );
+		$size = $id > 0 ? FolderFiles::size_of( $id, $address ) : null;
+		$href = null === $size ? null : $this->attachment_href( $id );
+		return null === $href ? null : $href . ( 'full' !== $size && preg_match( '/-(\d+x\d+)\.\w+$/', $address, $file ) ? '#' . $file[1] : '' );
+	}
+
+	/**
+	 * The address of a file in uploads, or of one of an image's sizes when
+	 * it has that one.
+	 *
+	 * @param int    $id   Attachment ID.
+	 * @param string $size Width and height (`300x200`), or empty.
+	 */
+	private static function url_of( int $id, string $size ): string {
+		$url   = FolderFiles::url( $id );
+		$sized = (string) preg_replace( '/(?:-scaled)?(\.\w+)$/', '-' . $size . '$1', $url );
+		return '' !== $size && null !== FolderFiles::size_of( $id, $sized ) ? $sized : $url;
+	}
+
+	/**
+	 * Markup with something else for each address in a `srcset`.
+	 *
+	 * @param string                  $markup Markup.
+	 * @param callable(string):string $swap   Gives it.
+	 */
+	private static function each_size( string $markup, callable $swap ): string {
+		return (string) preg_replace_callback(
+			'/(?<=\bsrcset=")[^"]+(?=")/',
+			static fn( array $set ): string => (string) preg_replace_callback( '/(?<![^\s,])[^\s,]\S*[^\s,](?=,?(?:\s|$))/', static fn( array $one ): string => $swap( $one[0] ), $set[0] ),
+			$markup
+		);
+	}
+
+	/**
+	 * Text with each address of a file in uploads as a link to it from this
+	 * file (`[plan.pdf](../attachments/plan.pdf)`). One that wouldn't read
+	 * back the same stays.
+	 *
+	 * @param string $text Text, or just an address.
+	 */
+	public function text_out( string $text ): string {
+		return (string) preg_replace_callback(
+			FolderFiles::ADDRESS,
+			function ( array $found ): string {
+				preg_match( '/^(.*?)([.,;:!?\]]*)$/s', $found[0], $parts );
+				$cut  = strcspn( $parts[1], '?#' );
+				$path = $this->path_of( substr( $parts[1], 0, $cut ) );
+				$rest = substr( $parts[1], $cut );
+				if ( null === $path || ( '' !== $rest && str_contains( $path, '#' ) ) ) {
+					return $found[0];
+				}
+				$link = '[' . self::text( rawurldecode( basename( (string) strtok( $path, '#' ) ) ) ) . '](' . $path . $rest . ')';
+				$back = $this->text_in( $link );
+				// The app's port can be another one by now.
+				$same = FolderFiles::upload( $back ) === FolderFiles::upload( $parts[1] ) && str_ends_with( $back, $rest );
+				return $same ? $link . $parts[2] : $found[0];
+			},
+			$text
+		);
+	}
+
+	/**
+	 * Text with the links `text_out()` makes as addresses again. One with
+	 * words of its own is what someone wrote.
+	 *
+	 * @param string $text Text from this file.
+	 */
+	public function text_in( string $text ): string {
+		return (string) preg_replace_callback(
+			'/\[((?:[^\[\]\\\\]|\\\\.)+)\]\(([^()\s]+)\)/',
+			fn( array $link ): string => FolderFiles::has_file_name( $link[1] ) ? $this->address_in( $link[2] ) ?? $link[0] : $link[0],
+			$text
+		);
+	}
+
+	/**
+	 * The address in uploads of the file one in this file leads to, or null.
+	 *
+	 * @param string $href Address from this file.
+	 */
+	public function address_in( string $href ): ?string {
+		$id = self::is_relative( $href ) ? $this->attachment( $href ) : 0;
+		if ( 0 === $id ) {
+			return null;
+		}
+		$rest = substr( $href, strcspn( $href, '?#' ) );
+		return preg_match( '/^#(\d+x\d+)$/', $rest, $size ) ? self::url_of( $id, $size[1] ) : self::url_of( $id, '' ) . $rest;
 	}
 
 	/**

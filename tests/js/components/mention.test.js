@@ -470,6 +470,20 @@ describe( 'person mentions', () => {
 		);
 	} );
 
+	it( 'keeps a mention of someone who is not here as it is', () => {
+		const missing =
+			'<span class="cortext-person-mention" data-crtxt-user="missing-bob">Bob</span>';
+		const html = `${ missing } and <span class="cortext-person-mention" data-crtxt-user="7">Old</span>`;
+
+		expect( collectPersonIdsFromHTML( html ) ).toEqual( [ 7 ] );
+		const result = rewritePersonSnapshots( html, ( id ) =>
+			Number( id ) === 7 ? { name: 'New' } : getPerson( id )
+		);
+		expect( result.html ).toContain( 'data-crtxt-user="missing-bob"' );
+		expect( result.html ).toContain( '>Bob</span>' );
+		expect( result.html ).toContain( '>New</span>' );
+	} );
+
 	it( 'shows avatars from a stylesheet, never on the mention', async () => {
 		apiFetch.mockResolvedValueOnce( [
 			{

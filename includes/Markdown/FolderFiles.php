@@ -553,7 +553,7 @@ final class FolderFiles {
 			$looks = (array) get_post_meta( (int) $id, self::OLD_FILES, true );
 			$left  = $looks;
 			foreach ( $looks as $key => $one ) {
-				if ( str_starts_with( (string) $key, self::OLD_LOOK ) && null === $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_content LIKE %s LIMIT 1", '%/' . $wpdb->esc_like( $one['file'] ) . '%' ) ) ) {
+				if ( str_starts_with( (string) $key, self::OLD_LOOK ) && null === $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_content LIKE %s OR ID IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE ( meta_key LIKE %s OR meta_key = %s ) AND meta_value LIKE %s ) LIMIT 1", '%/' . $wpdb->esc_like( $one['file'] ) . '%', $wpdb->esc_like( 'field-' ) . '%', Template::META_FIELD_VALUES, '%/' . $wpdb->esc_like( $one['file'] ) . '%' ) ) ) {
 					wp_delete_file( dirname( (string) get_attached_file( (int) $id ) ) . '/' . $one['file'] );
 					unset( $left[ $key ] );
 				}
@@ -1281,6 +1281,7 @@ final class FolderFiles {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No index says which documents use an image.
 		$in_text = array();
 		foreach ( $names as $name ) {
+			$in_text = array_merge( $in_text, $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE ( meta_key LIKE %s OR meta_key = %s ) AND meta_value LIKE %s", $wpdb->esc_like( 'field-' ) . '%', Template::META_FIELD_VALUES, '%/' . $wpdb->esc_like( (string) preg_replace( '/(?:-scaled)?\.\w+$/', '', $name ) ) . '%' ) ) );
 			$in_text = array_merge( $in_text, $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type NOT IN ( 'revision', 'attachment' ) AND ( post_content LIKE %s OR post_content LIKE %s )", '%/' . $wpdb->esc_like( (string) preg_replace( '/(?:-scaled)?\.\w+$/', '', $name ) ) . '%', '%wp-image-' . $id . '"%' ) ) );
 		}
 		$in_meta = $wpdb->get_col(
@@ -1301,14 +1302,52 @@ final class FolderFiles {
 	}
 
 	/**
+	 * What people wrote in a document's or a template's properties, where
+	 * there can be the address of a file.
+	 *
+	 * @param int $id Document or template ID.
+	 * @return array<string,string> By `field-<id>`.
+	 */
+	private static function texts( int $id ): array {
+		$values = Template::POST_TYPE === get_post_type( $id )
+			? (array) get_post_meta( $id, Template::META_FIELD_VALUES, true )
+			: array_map( static fn( $all ) => $all[0] ?? '', (array) get_post_meta( $id ) );
+		$is     = static fn( $value, $key ): bool => is_string( $value ) && str_contains( $value, '://' ) && 1 === preg_match( '/^field-(\d+)$/', (string) $key, $field ) && in_array( get_post_meta( (int) $field[1], 'type', true ), array( 'text', 'url' ), true );
+		return array_filter( $values, $is, ARRAY_FILTER_USE_BOTH );
+	}
+
+	/**
+	 * Gives a document's or a template's properties the addresses images
+	 * have now.
+	 *
+	 * @param int $id Document or template ID.
+	 * @return bool Whether any changed.
+	 */
+	public static function refresh_texts( int $id ): bool {
+		$texts   = self::texts( $id );
+		$changed = array_diff_assoc( array_map( array( self::class, 'current' ), $texts ), $texts );
+		if ( array() === $changed ) {
+			return false;
+		}
+		if ( Template::POST_TYPE === get_post_type( $id ) ) {
+			update_post_meta( $id, Template::META_FIELD_VALUES, wp_slash( $changed + (array) get_post_meta( $id, Template::META_FIELD_VALUES, true ) ) );
+		} else {
+			foreach ( $changed as $key => $value ) {
+				update_post_meta( $id, $key, wp_slash( $value ) );
+			}
+		}
+		return true;
+	}
+
+	/**
 	 * The files a document has links to: in its text and its properties.
 	 *
 	 * @param int $document_id Document ID.
 	 * @return int[]
 	 */
 	private static function linked_in( int $document_id ): array {
-		preg_match_all( self::ADDRESS, (string) get_post_field( 'post_content', $document_id ), $urls );
-		$ids = array_map( array( self::class, 'of_url' ), $urls[0] );
+		preg_match_all( self::ADDRESS, implode( ' ', array( (string) get_post_field( 'post_content', $document_id ), ...array_values( self::texts( $document_id ) ) ) ), $urls );
+		$ids = array_map( static fn( string $url ): int => self::of_url( (string) preg_replace( '/[.,;:!?\]]+$/', '', $url ) ), $urls[0] );
 		foreach ( (array) get_post_meta( $document_id ) as $key => $values ) {
 			if ( preg_match( '/^field-(\d+)$/', (string) $key, $field ) && 'files' === get_post_meta( (int) $field[1], 'type', true ) ) {
 				array_push( $ids, ...array_map( 'intval', $values ) );
@@ -1433,7 +1472,8 @@ final class FolderFiles {
 	 */
 	public static function documents(): array {
 		global $wpdb;
+		$like = '%' . $wpdb->esc_like( (string) wp_parse_url( wp_get_upload_dir()['baseurl'], PHP_URL_PATH ) ) . '/%';
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Once for each folder.
-		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status <> 'trash' AND ( post_content LIKE %s OR ID IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' OR ( meta_key = %s AND meta_value LIKE %s ) OR meta_key IN ( SELECT CONCAT( 'field-', post_id ) FROM {$wpdb->postmeta} WHERE meta_key = 'type' AND meta_value = 'files' ) ) )", Document::POST_TYPE, '%' . $wpdb->esc_like( (string) wp_parse_url( wp_get_upload_dir()['baseurl'], PHP_URL_PATH ) ) . '/%', DocumentIdentity::META_KEY, '%"image"%' ) ) );
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status <> 'trash' AND ( post_content LIKE %s OR ID IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' OR ( meta_key = %s AND meta_value LIKE %s ) OR meta_key IN ( SELECT CONCAT( 'field-', post_id ) FROM {$wpdb->postmeta} WHERE meta_key = 'type' AND meta_value = 'files' ) OR ( meta_key LIKE %s AND meta_value LIKE %s ) ) )", Document::POST_TYPE, $like, DocumentIdentity::META_KEY, '%"image"%', $wpdb->esc_like( 'field-' ) . '%', $like ) ) );
 	}
 }

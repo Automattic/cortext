@@ -100,6 +100,9 @@ final class MentionRenderer {
 		}
 
 		$mode = ( new Features() )->public_person_mentions();
+		// Someone a Markdown file names who isn't here has their login in it,
+		// which is nobody else's to see.
+		$content = (string) preg_replace( '/\s' . Mention::PERSON_ATTRIBUTE . '=(["\'])(?!\d+\1)(?:(?!\1).)*\1/s', Features::PERSON_MENTIONS_TEXT === $mode ? '' : ' ' . Mention::PERSON_ATTRIBUTE . '="0"', $content );
 		if ( Features::PERSON_MENTIONS_TEXT === $mode ) {
 			return $content;
 		}

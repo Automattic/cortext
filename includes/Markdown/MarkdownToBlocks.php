@@ -107,7 +107,7 @@ final class MarkdownToBlocks {
 		return ( new HtmlToBlocks(
 			fn( array $node, string $href ): array => $this->notice( $node, $href ) ?? ( null !== $this->links && '' !== HtmlTree::attribute( $node, FileBlock::KIND ) ? FileBlock::build( $node, $this->links ) : ImageBlock::build( $node, $href, $this->links ) ),
 			fn( array $node ): string => ImageBlock::build_inline( $node, $this->links ),
-			array( GalleryBlock::class, 'build' )( ... )
+			fn( array $images, string $settings ): array => GalleryBlock::build( $images, $settings, $this->links )
 		) )->convert( $html );
 	}
 

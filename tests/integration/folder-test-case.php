@@ -179,7 +179,7 @@ abstract class Folder_Test_Case extends TestCase {
 		foreach ( $this->documents() as $id ) {
 			$path = ( new FolderPaths() )->stored( $id );
 			update_post_meta( $id, FolderSync::FILE_HASH, sha1( $this->read( $path ) ) );
-			update_post_meta( $id, FolderSync::DB_HASH, ( new DocumentMarkdown( new Links( new FolderPaths(), $path ) ) )->fingerprint( get_post( $id ), true ) );
+			update_post_meta( $id, FolderSync::DB_HASH, ( new DocumentMarkdown( new Links( new FolderPaths(), $path ) ) )->fingerprint( get_post( $id ), 1 ) );
 		}
 		wp_cache_flush();
 	}

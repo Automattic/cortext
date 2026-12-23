@@ -219,7 +219,7 @@ final class FolderWork {
 			// Before the files: a link in one may have an image's new name.
 			$item = array_shift( $work['images'] );
 			if ( '' === $item ) {
-				$work['images'] = array_values( array_unique( array_merge( $work['images'], FolderFiles::news() ) ) );
+				$work['images'] = array_values( array_unique( array_merge( $work['images'], FolderFiles::news(), Logins::news() ) ) );
 			} elseif ( self::try( 'image:' . $item, $work['died'] ) ) {
 				$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->attachment_changed( $item ) ) ) );
 			}
@@ -255,6 +255,7 @@ final class FolderWork {
 				if ( '' === $work['at'] ) {
 					Folder::retry_failed();
 					Folder::upgrade();
+					Logins::check();
 					self::check_access();
 				}
 				$look = static function ( array $paths ) use ( $sync, &$work ): void {

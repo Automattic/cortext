@@ -96,7 +96,7 @@ final class Folder {
 	 * `FORMAT` get what they lack.
 	 */
 	private const FORMAT_OPTION = 'cortext_markdown_folder_format';
-	private const FORMAT        = 4;
+	private const FORMAT        = 5;
 
 	/** Option with the UUIDs of the collections that shared their title when files were last looked at. */
 	private const REPEATED_OPTION = 'cortext_markdown_folder_repeated';
@@ -199,6 +199,7 @@ final class Folder {
 		add_action( 'before_delete_post', array( self::class, 'forget_template' ) );
 		add_action( 'cortext_templates_reordered', static fn( $ids ) => array_map( array( self::class, 'queue_template' ), (array) $ids ) );
 		add_action( 'delete_attachment', array( FolderFiles::class, 'forget' ) );
+		add_action( 'delete_user', array( Logins::class, 'forget' ) );
 		add_filter( 'pre_delete_attachment', array( FolderFiles::class, 'keep_used' ), 10, 2 );
 		add_filter( 'wp_insert_post_data', array( FolderFiles::class, 'keep_current' ) );
 		add_action( 'shutdown', array( self::class, 'finish_request' ) );
@@ -589,7 +590,7 @@ final class Folder {
 		}
 		self::whole(
 			static function () use ( $from ): void {
-				self::mark( FolderFiles::documents() );
+				self::mark( array_unique( array_merge( FolderFiles::documents(), Logins::documents() ) ) );
 				foreach ( $from < 2 ? self::collections() : array() as $id ) {
 					self::mark( array( $id, ...( array() === UniqueIdField::field_ids_in( $id ) ? array() : self::rows( $id ) ) ) );
 				}

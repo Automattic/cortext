@@ -336,7 +336,7 @@ final class FolderTemplates {
 	 * @return int Template ID, or 0.
 	 */
 	private function create( int $owner, string $path, string $contents ): int {
-		$parsed = $this->parse( $owner, $path, $contents, array() );
+		$parsed = $this->parse( 0, $owner, $path, $contents, array() );
 		$made   = Folder::whole(
 			function () use ( $owner, $path, $contents, $parsed ) {
 				$made = ( new Templates() )->create(
@@ -369,6 +369,7 @@ final class FolderTemplates {
 					( new Templates() )->update( $id, array( 'is_default' => true ) );
 				}
 				FolderOrder::unplace( $id, $owner, Folder::TEMPLATES );
+				Logins::keep( $id, $parsed['people'] );
 				$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				return $made;
 			}
@@ -400,14 +401,14 @@ final class FolderTemplates {
 			}
 			return true;
 		}
-		$parsed = $this->parse( $owner, $path, $contents, (array) get_post_meta( $id, Template::META_FIELD_VALUES, true ), '1' === (string) get_post_meta( $id, Template::META_IS_DEFAULT, true ) );
+		$parsed = $this->parse( $id, $owner, $path, $contents, (array) get_post_meta( $id, Template::META_FIELD_VALUES, true ), '1' === (string) get_post_meta( $id, Template::META_IS_DEFAULT, true ) );
 		// The same file, whose links find something else: see `read_again()`.
 		$is_again = '' === $known['file'] && '' !== $known['db'];
 		if ( ! $is_away && ! $has_moved ) {
 			$post   = get_post( $id );
-			$output = $this->parse( $owner, $path, $this->markdown( $post, $path, $contents ), array() );
+			$output = $this->parse( $id, $owner, $path, $this->markdown( $post, $path, $contents ), (array) get_post_meta( $id, Template::META_FIELD_VALUES, true ) );
 			// phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual -- Values can come in another order.
-			if ( ! $is_again && $parsed['title'] === $output['title'] && $parsed['default'] === $output['default'] && $parsed['values'] == $output['values'] && Blocks::same( $parsed['content'], $output['content'] ) ) {
+			if ( ! $is_again && $parsed['title'] === $output['title'] && $parsed['default'] === $output['default'] && $parsed['values'] == $output['values'] && $parsed['people'] == $output['people'] && Blocks::same( $parsed['content'], $output['content'] ) ) {
 				// Nothing new in it.
 				$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				return true;
@@ -450,6 +451,7 @@ final class FolderTemplates {
 				}
 				$saved = ( new Templates() )->update( $id, $change );
 				if ( ! is_wp_error( $saved ) ) {
+					Logins::keep( $id, $parsed['people'] );
 					$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				}
 				return $saved;
@@ -615,12 +617,16 @@ final class FolderTemplates {
 			$data['default'] = true;
 		}
 		$properties = new Properties( $links );
-		$data      += $properties->template_entries( $owner, (array) get_post_meta( $post->ID, Template::META_FIELD_VALUES, true ), self::RESERVED );
-		$body       = ( new BlocksToMarkdown( $links ) )->convert( $post->post_content );
+		$values     = (array) get_post_meta( $post->ID, Template::META_FIELD_VALUES, true );
+		$left       = Logins::left( $post->ID );
+		$data      += $properties->template_entries( $owner, $values, self::RESERVED, $left );
+		Logins::about( $post->ID );
+		$body = ( new BlocksToMarkdown( $links ) )->convert( $post->post_content );
 		if ( null === $current ) {
 			return FrontMatter::compose( $data, $body );
 		}
 		list( $existing ) = FrontMatter::split( $current );
+		$data             = $properties->with_typed_people( $owner, self::RESERVED, $data, $existing, $values, $left );
 		$properties->template_values( $owner, $existing, self::RESERVED, array() );
 		$keep = array_diff( $properties->unresolved, array_keys( $data ) );
 		return FrontMatter::merge( $current, $data, array_diff( array_merge( self::RESERVED, $this->names( $owner ), $drop ), $keep ), $body );
@@ -629,6 +635,7 @@ final class FolderTemplates {
 	/**
 	 * What a template's file holds.
 	 *
+	 * @param int                 $id       Template ID, or 0 for a new one.
 	 * @param int                 $owner    Collection ID, or 0.
 	 * @param string              $path     Path in the folder.
 	 * @param string              $contents File contents.
@@ -637,22 +644,28 @@ final class FolderTemplates {
 	 *                                      stays.
 	 * @param bool                $is_default Whether New starts from it, when
 	 *                                      the file doesn't say.
-	 * @return array{id:string,title:string,created:string,default:bool,content:string,values:array<string,mixed>,names:string[],waiting:string[]}
+	 * @return array{id:string,title:string,created:string,default:bool,content:string,values:array<string,mixed>,people:array<string,string[]>,names:string[],waiting:string[]}
 	 */
-	private function parse( int $owner, string $path, string $contents, array $values, bool $is_default = false ): array {
+	private function parse( int $id, int $owner, string $path, string $contents, array $values, bool $is_default = false ): array {
 		list( $data, $body ) = FrontMatter::split( $contents );
 		$links               = new Links( $this->paths, $path );
 		$created             = is_string( $data['created'] ?? null ) ? strtotime( $data['created'] ) : false;
-		$content             = ( new MarkdownToBlocks( $links ) )->convert( $body );
-		$found               = ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values );
-		if ( array() !== $links->wanted ) {
-			// Files of the folder the media library doesn't have yet.
-			foreach ( array_unique( $links->wanted ) as $file ) {
-				FolderFiles::import( $file, 0 );
+		Logins::about( $id );
+		$content    = ( new MarkdownToBlocks( $links ) )->convert( $body );
+		$properties = new Properties( $links );
+		$left       = Logins::left( $id );
+		$found      = $properties->template_values( $owner, $data, self::RESERVED, $values, $left );
+		while ( array() !== $links->wanted ) {
+			// Files of the folder the media library doesn't have yet. With one
+			// there, its caption can name another.
+			$new = array_filter( array_map( static fn( string $file ): int => FolderFiles::import( $file, 0 ), array_unique( $links->wanted ) ) );
+			if ( array() === $new ) {
+				break;
 			}
-			$links   = new Links( $this->paths, $path );
-			$content = ( new MarkdownToBlocks( $links ) )->convert( $body );
-			$found   = ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values );
+			$links      = new Links( $this->paths, $path );
+			$properties = new Properties( $links );
+			$content    = ( new MarkdownToBlocks( $links ) )->convert( $body );
+			$found      = $properties->template_values( $owner, $data, self::RESERVED, $values, $left );
 		}
 		return array(
 			'id'      => DocumentMarkdown::uuid( $data ),
@@ -661,6 +674,7 @@ final class FolderTemplates {
 			'default' => FrontMatter::flag( $data, 'default' ) ?? $is_default,
 			'content' => Blocks::normalize( $content ),
 			'values'  => $found,
+			'people'  => $properties->people,
 			'names'   => $this->names( $owner ),
 			'waiting' => array_merge( $links->missing, $links->wanted ),
 		);

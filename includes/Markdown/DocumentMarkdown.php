@@ -55,6 +55,13 @@ final class DocumentMarkdown {
 	private MarkdownToBlocks $reader;
 
 	/**
+	 * Whether a person property gives only its first person.
+	 *
+	 * @var bool
+	 */
+	private bool $only_first = false;
+
+	/**
 	 * Mentions become links to the files of `$links`.
 	 *
 	 * @param Links|null $links Links between the folder's files.
@@ -77,6 +84,7 @@ final class DocumentMarkdown {
 	 *                             are, like a property's former name.
 	 */
 	public function to_markdown( WP_Post $post, ?string $current = null, array $keep = array(), array $drop = array() ): string {
+		Logins::about( $post->ID );
 		$icon = '' !== (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
 		$body = $this->writer->convert( $this->body( $post->post_content, $icon, (int) get_post_thumbnail_id( $post ) > 0 ) );
 		$data = $this->entries( $post );
@@ -91,7 +99,7 @@ final class DocumentMarkdown {
 		}
 		$properties = new Properties( $this->links );
 		$reserved   = self::reserved( $post->ID );
-		$data       = $properties->with_typed_files( $post, $reserved, $data, $existing );
+		$data       = $properties->with_typed( $post, $reserved, $data, $existing );
 		$owned      = array_merge( $reserved, array( Properties::TRAITS ), $properties->names( $post, $reserved, $existing ), $properties->hidden( $post, $reserved, $existing ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
 	}
@@ -146,13 +154,17 @@ final class DocumentMarkdown {
 	 * collections' names are written depends on other documents, so it
 	 * doesn't count.
 	 *
-	 * @param WP_Post $post    Document.
-	 * @param bool    $as_once As before files had a collection's color and
-	 *                         views, and rows' ID numbers.
+	 * @param WP_Post $post   Document.
+	 * @param int     $format As files of a format had it (see
+	 *                        `Folder::FORMAT`): before 5, only the first
+	 *                        person of a property, and before 2, no color or
+	 *                        views of a collection, nor ID numbers of rows.
 	 */
-	public function fingerprint( WP_Post $post, bool $as_once = false ): string {
-		$entries = $this->entries( $post, true );
-		if ( $as_once ) {
+	public function fingerprint( WP_Post $post, int $format = 5 ): string {
+		$this->only_first = $format < 5;
+		$entries          = $this->entries( $post, true );
+		$this->only_first = false;
+		if ( $format < 2 ) {
 			$entries = array_diff_key( $entries, $this->steady( $post ) );
 		}
 		$names  = ( new Properties() )->steady_names( $post, self::reserved( $post->ID ) );
@@ -166,18 +178,23 @@ final class DocumentMarkdown {
 	}
 
 	/**
-	 * Whether a file leaves out something Cortext keeps when it isn't there:
-	 * a collection's color and views, or a row's ID numbers, which a file
+	 * Whether a file is to be written again though nothing in it changed. It
+	 * leaves out something Cortext keeps when it isn't there: a collection's color and views, or a row's ID numbers, which a file
 	 * can't change either. Or which collection it means, when several have
-	 * the title it says.
+	 * the title it says. Or it names someone by number, or by a login they
+	 * no longer have.
 	 *
 	 * @param WP_Post $post     Document.
 	 * @param string  $markdown Markdown file.
 	 */
 	public function leaves_out( WP_Post $post, string $markdown ): bool {
 		list( $data ) = FrontMatter::split( $markdown );
-		$numbers      = ( new Properties() )->numbers( $post, self::reserved( $post->ID ) );
-		$names        = array_merge( (array) ( $data[ Properties::TRAITS ] ?? array() ), (array) ( $data['kind_of'] ?? array() ), array_column( Schema::read( $data ), 'collection' ) );
+		Logins::about( $post->ID );
+		if ( Logins::is_former( is_scalar( $data['author'] ?? null ) ? (string) $data['author'] : '', array( (int) $post->post_author ) ) || Logins::has_old_mention( $markdown ) || ( new Properties() )->has_old_people( $post, self::reserved( $post->ID ), $data ) ) {
+			return true;
+		}
+		$numbers = ( new Properties() )->numbers( $post, self::reserved( $post->ID ) );
+		$names   = array_merge( (array) ( $data[ Properties::TRAITS ] ?? array() ), (array) ( $data['kind_of'] ?? array() ), array_column( Schema::read( $data ), 'collection' ) );
 		return array() !== array_filter( $names, array( Names::class, 'is_vague' ) ) || array() !== array_diff_key( $this->steady( $post ), $data ) || array() !== array_diff_assoc( $numbers, array_filter( $data, 'is_scalar' ) );
 	}
 
@@ -243,7 +260,7 @@ final class DocumentMarkdown {
 		}
 		$author = get_userdata( (int) $post->post_author );
 		if ( $author ) {
-			$data['author'] = $author->user_login;
+			$data['author'] = $by_id ? Logins::steady( $author ) : Logins::login( (int) $author->ID );
 		}
 		if ( '' !== $icon ) {
 			$icon         = (array) json_decode( $icon, true );
@@ -268,7 +285,7 @@ final class DocumentMarkdown {
 		}
 		$data += $this->collection_settings( (int) $post->ID, $by_id );
 		$data += self::looks( (int) $post->ID );
-		$data += ( new Properties( $this->links ) )->entries( $post, self::reserved( $post->ID ), $by_id );
+		$data += ( new Properties( $this->links ) )->entries( $post, self::reserved( $post->ID ), $by_id, $this->only_first );
 		if ( Document::is_collection( (int) $post->ID ) ) {
 			// Even without any: it's what tells a collection from a page.
 			$data[ Schema::KEY ] = ( new Schema() )->records( $post );
@@ -313,10 +330,11 @@ final class DocumentMarkdown {
 	 *
 	 * @param string $markdown    Markdown file.
 	 * @param int    $document_id The document it's for, if there's one.
-	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,numbers:array<int,int>,schema:array<int,mixed>,unresolved:string[],unread:string[],frozen:bool,status:string,author:string,created:string,singular:string,kind_of:int[],layout:?array,color:?int,views:?array}
+	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,numbers:array<int,int>,schema:array<int,mixed>,unresolved:string[],unread:string[],frozen:bool,status:string,author:?int,people:array<string,string[]>,created:string,singular:string,kind_of:int[],layout:?array,color:?int,views:?array}
 	 */
 	public function from_markdown( string $markdown, int $document_id = 0 ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
+		Logins::about( $document_id );
 
 		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( $this->icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
 		$cover      = is_string( $data['cover'] ?? null ) ? $this->image( $data['cover'] ) : 0;
@@ -328,6 +346,7 @@ final class DocumentMarkdown {
 		$views      = $is_whole ? self::views_in( $data ) : null;
 		$created    = is_string( $data['created'] ?? null ) && false !== strtotime( $data['created'] ) ? gmdate( 'Y-m-d H:i:s', (int) strtotime( $data['created'] ) ) : '';
 		$author     = is_scalar( $data['author'] ?? null ) ? (string) $data['author'] : '';
+		$by         = Logins::with_login( $author, $document_id > 0 ? array( (int) get_post_field( 'post_author', $document_id ) ) : array() );
 		$kind_of    = Names::collections( (array) ( $data['kind_of'] ?? array() ), TraitHierarchy::parents( $document_id ) );
 
 		$unread = array_keys(
@@ -336,7 +355,7 @@ final class DocumentMarkdown {
 					'icon'     => '' === $icon,
 					'cover'    => 0 === $cover,
 					'created'  => '' === $created,
-					'author'   => false === get_user_by( 'login', $author ),
+					'author'   => 0 === $by,
 					'singular' => ! is_scalar( $data['singular'] ?? null ),
 					'kind_of'  => in_array( 0, $kind_of, true ),
 					'layout'   => ! is_array( $data['layout'] ?? null ),
@@ -369,7 +388,8 @@ final class DocumentMarkdown {
 			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
 			'frozen'      => true === FrontMatter::flag( $data, 'frozen' ),
 			'status'      => self::status_in( $data ),
-			'author'      => $author,
+			'author'      => '' === $author ? null : $by,
+			'people'      => $props['people'],
 			'created'     => $created,
 			'singular'    => is_scalar( $data['singular'] ?? null ) ? (string) $data['singular'] : '',
 			'kind_of'     => array_values( array_filter( $kind_of ) ),

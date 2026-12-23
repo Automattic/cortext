@@ -9,7 +9,7 @@
  * grouping; a collection's detail layout names properties the same way.
  * IDs change when documents are read back from their files, so files hold
  * UUIDs instead (`collectionId: "<uuid>"`, `field-<uuid>`), which turn back
- * into the IDs of the posts that have them.
+ * into the IDs of the posts that have them. People go by login (see `Logins`).
  *
  * @package Cortext
  */
@@ -170,7 +170,7 @@ final class References {
 	 * @param bool   $out     Toward UUIDs.
 	 */
 	private static function content( string $content, bool $out ): string {
-		$content = self::markup( $content, $out );
+		$content = self::markup( $out ? Logins::out( $content ) : Logins::in( $content ), $out );
 		if ( ! str_contains( $content, '<!-- wp:cortext/' ) ) {
 			return $content;
 		}

@@ -280,7 +280,8 @@ final class ImageBlock {
 		}
 
 		$text = HtmlTree::attribute( $node, 'title' );
-		$rich = isset( $settings['caption'] ) ? wp_kses_post( References::in( (string) $settings['caption'] ) ) : '';
+		$rich = isset( $settings['caption'] ) ? References::in( (string) $settings['caption'] ) : '';
+		$rich = wp_kses_post( $links?->files_in( $rich ) ?? $rich );
 		$tree = '' === $rich ? null : HtmlTree::parse_fragment( $rich );
 		// Someone who edits the title in the file means that one.
 		$caption = null !== $tree && self::flat( HtmlTree::text( $tree ) ) === self::flat( $text ) ? $rich : htmlspecialchars( $text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8' );

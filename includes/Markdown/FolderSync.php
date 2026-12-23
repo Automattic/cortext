@@ -578,16 +578,18 @@ final class FolderSync {
 		$wanted = array_unique( $links->wanted );
 		while ( array() !== $wanted ) {
 			if ( FolderFiles::import( array_shift( $wanted ), $id ) > 0 ) {
-				return array() === $wanted;
+				// With it there, its caption can name another.
+				return false;
 			}
 		}
 		return true;
 	}
 
 	/**
-	 * Sees to something that happened to an image in the folder.
+	 * Sees to something that happened to an image in the folder, or to
+	 * someone a file names who's here now.
 	 *
-	 * @param string $item What, from `FolderFiles::news()`.
+	 * @param string $item What, from `FolderFiles::news()` or `Logins::news()`.
 	 * @return string[] Files to read again.
 	 */
 	public function attachment_changed( string $item ): array {
@@ -597,6 +599,8 @@ final class FolderSync {
 				$again = array();
 				if ( 'gone' === $what ) {
 					FolderFiles::follow( $which );
+				} elseif ( 'people' === $what ) {
+					$again[] = $this->read_again( (int) $which );
 				} elseif ( 'waiting' === $what ) {
 					$again[] = $this->find_files( (int) $which );
 				} else {
@@ -625,11 +629,12 @@ final class FolderSync {
 		foreach ( FolderFiles::used_by( $image ) as $id ) {
 			$post    = get_post( $id );
 			$content = FolderFiles::current( $post->post_content );
-			if ( $content !== $post->post_content ) {
-				Folder::whole(
-					function () use ( $wpdb, $id, $post, $content ): void {
-						$is_document = Document::POST_TYPE === $post->post_type;
-						$is_edited   = $is_document ? $this->edited_inside( $post ) : FolderTemplates::is_edited( $post );
+			Folder::whole(
+				function () use ( $wpdb, $id, $post, $content ): void {
+					$is_document = Document::POST_TYPE === $post->post_type;
+					$is_edited   = $is_document ? $this->edited_inside( $post ) : FolderTemplates::is_edited( $post );
+					$has_new     = Folder::paused( static fn(): bool => FolderFiles::refresh_texts( $id ) );
+					if ( $content !== $post->post_content || $has_new ) {
 						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Not an edit: no version, date or hooks.
 						$wpdb->update( $wpdb->posts, array( 'post_content' => $content ), array( 'ID' => $id ) );
 						clean_post_cache( $id );
@@ -644,8 +649,8 @@ final class FolderSync {
 						// A block kept whole says the size of the one it has.
 						Folder::mark( $is_document ? array( $id ) : array() );
 					}
-				);
-			}
+				}
+			);
 			$this->looks[] = $id;
 		}
 		$this->images[] = $image;
@@ -1730,7 +1735,7 @@ final class FolderSync {
 	private function respect( WP_Post $post, string $current ): void {
 		$known    = (string) get_post_meta( $post->ID, self::DB_HASH, true );
 		$document = new DocumentMarkdown();
-		if ( '' === $known || $document->fingerprint( $post ) === $known || $document->fingerprint( $post, true ) !== $known ) {
+		if ( '' === $known || $document->fingerprint( $post ) === $known || $document->fingerprint( $post, 1 ) !== $known ) {
 			return;
 		}
 		list( $data ) = FrontMatter::split( $current );
@@ -1879,9 +1884,9 @@ final class FolderSync {
 	private function edited_inside( WP_Post $post ): bool {
 		$known    = (string) get_post_meta( $post->ID, self::DB_HASH, true );
 		$document = new DocumentMarkdown();
-		// The second is from before files had some things: those going in now
+		// The others are from before files had some things: those going in now
 		// isn't an edit.
-		return '' !== $known && $document->fingerprint( $post ) !== $known && $document->fingerprint( $post, true ) !== $known;
+		return '' !== $known && $document->fingerprint( $post ) !== $known && $document->fingerprint( $post, 4 ) !== $known && $document->fingerprint( $post, 1 ) !== $known;
 	}
 
 	/**
@@ -2656,6 +2661,7 @@ final class FolderSync {
 			return false;
 		}
 
+		Logins::keep( $id, $parsed['people'] );
 		$this->apply_author( $id, $parsed['author'] );
 		$this->apply_numbers( $id, $parsed['numbers'] );
 		if ( array() !== $parsed['unresolved'] ) {
@@ -2949,18 +2955,17 @@ final class FolderSync {
 	 * Gives a document the author its file names, when that person exists
 	 * and the owner may hand other people's documents around.
 	 *
-	 * @param int    $id    Document ID.
-	 * @param string $login Author's login from the file.
+	 * @param int      $id     Document ID.
+	 * @param int|null $author Who its file names, or 0 for nobody here.
 	 */
-	private function apply_author( int $id, string $login ): void {
-		$author = '' === $login ? false : get_user_by( 'login', $login );
-		if ( ! $author || (int) get_post_field( 'post_author', $id ) === (int) $author->ID || ! current_user_can( 'edit_others_posts' ) ) {
+	private function apply_author( int $id, ?int $author ): void {
+		if ( empty( $author ) || (int) get_post_field( 'post_author', $id ) === $author || false === get_userdata( $author ) || ! current_user_can( 'edit_others_posts' ) ) {
 			return;
 		}
 		wp_update_post(
 			array(
 				'ID'          => $id,
-				'post_author' => (int) $author->ID,
+				'post_author' => $author,
 			)
 		);
 	}

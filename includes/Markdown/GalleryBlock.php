@@ -92,12 +92,14 @@ final class GalleryBlock {
 	/**
 	 * The block for the images of a paragraph, as the editor saves it.
 	 *
-	 * @param array[] $images   Image blocks.
-	 * @param string  $settings Settings, as the paragraph carries them.
+	 * @param array[]    $images   Image blocks.
+	 * @param string     $settings Settings, as the paragraph carries them.
+	 * @param Links|null $links Links between the folder's files.
 	 */
-	public static function build( array $images, string $settings ): array {
+	public static function build( array $images, string $settings, ?Links $links ): array {
 		$settings = (array) json_decode( Images::unpack( $settings ), true );
-		$caption  = wp_kses_post( References::in( (string) ( $settings['caption'] ?? '' ) ) );
+		$caption  = References::in( (string) ( $settings['caption'] ?? '' ) );
+		$caption  = wp_kses_post( $links?->files_in( $caption ) ?? $caption );
 		$attrs    = array_diff_key( $settings, array( 'caption' => true ) ) + array( 'linkTo' => 'none' );
 		$class    = array_filter(
 			array(
