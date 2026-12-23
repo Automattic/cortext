@@ -158,6 +158,28 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		$this->assertSame( array( 'title', "field-{$text}", 'created_at' ), $this->keys_shown( $view, array( $text ) ) );
 	}
 
+	public function test_a_timeline_shows_both_of_its_dates_and_its_group(): void {
+		$start = $this->create_field( 'date' );
+		$end   = $this->create_field( 'date' );
+		$stage = $this->create_field( 'select' );
+		$text  = $this->create_field( 'text' );
+
+		$this->assertSame(
+			array( 'title', "field-{$stage}", "field-{$start}", "field-{$end}" ),
+			$this->keys_shown(
+				array(
+					'type'    => 'timeline',
+					'groupBy' => array( 'field' => "field-{$stage}" ),
+					'layout'  => array(
+						'dateField' => "field-{$start}",
+						'endField'  => "field-{$end}",
+					),
+				),
+				array( $start, $end, $stage, $text )
+			)
+		);
+	}
+
 	public function test_cards_show_their_files_preview_and_a_list_shows_no_cover_by_default(): void {
 		$source_id = $this->create_document(
 			$this->data_view(

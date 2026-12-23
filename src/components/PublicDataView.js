@@ -23,12 +23,14 @@ import {
 	DATA_VIEW_FIELD_LAYOUT_TYPES as DISPLAY_FIELD_LAYOUT_TYPES,
 	CALENDAR_LAYOUT_TYPE,
 	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
+	TIMELINE_LAYOUT_TYPE,
 	normalizeLayoutType,
 } from './dataViewLayouts';
 import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import PublicBoard from './board/PublicBoard';
 import { PublicSubItemsContext } from './PublicTitle';
 import CalendarView from './calendar/CalendarView';
+import TimelineView from './timeline/TimelineView';
 import { resolveDateField } from './dateLayouts/dateRows';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
@@ -433,19 +435,24 @@ export function ReadOnlyDataView( {
 		);
 	}
 
-	// A calendar shows its saved scale and opens on today. Visitors can move
-	// around and switch the scale, which only changes their own page. When
-	// its date property can't place documents here, such as a rollup, it
-	// falls back to the grid rather than show them by another date.
+	// A calendar or a timeline shows its saved scale and opens on today.
+	// Visitors can move around and switch the scale, which only changes
+	// their own page. When its date property can't place documents here,
+	// such as a rollup, it falls back to the grid rather than show them by
+	// another date.
+	const DateLayout = {
+		[ CALENDAR_LAYOUT_TYPE ]: CalendarView,
+		[ TIMELINE_LAYOUT_TYPE ]: TimelineView,
+	}[ reconciledView.type ];
 	const savedDateField = reconciledView.layout?.dateField;
-	const calendarDateField = resolveDateField( fields, savedDateField );
+	const layoutDateField = resolveDateField( fields, savedDateField );
 	if (
-		reconciledView.type === CALENDAR_LAYOUT_TYPE &&
-		calendarDateField &&
-		( ! savedDateField || calendarDateField.id === savedDateField )
+		DateLayout &&
+		layoutDateField &&
+		( ! savedDateField || layoutDateField.id === savedDateField )
 	) {
 		return (
-			<CalendarView
+			<DateLayout
 				view={ dataViewsView }
 				layout={ reconciledView.layout }
 				fields={ fields }
