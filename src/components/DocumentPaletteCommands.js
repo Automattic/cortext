@@ -8,20 +8,14 @@
 import { Command } from 'cmdk';
 
 import { useCommand } from '@wordpress/commands';
-import { store as coreStore, useEntityRecords } from '@wordpress/core-data';
+import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import {
-	useCallback,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-} from '@wordpress/element';
+import { useCallback, useMemo } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
 	box as archiveIcon,
 	copy as duplicateIcon,
 	lock as lockIcon,
-	moveTo as moveIcon,
 	pencil as renameIcon,
 	people as peopleIcon,
 	plus as newIcon,
@@ -36,14 +30,12 @@ import { DOCUMENT_POST_TYPE } from '../collections';
 import {
 	DocumentsProvider,
 	documentTitle,
-	listIconForRecord,
 	useCreateDocument,
 	useDocumentActions,
 	useFavoriteToggle,
 } from '../documents';
 import { undoAction } from '../documents/actions';
 import { documentFeatures } from '../documents/capabilities';
-import useDebouncedValue from '../hooks/useDebouncedValue';
 import { parseTarget } from '../router/entityRouteReducer';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { CommandIcon } from './CortextCommandMenu';
@@ -128,80 +120,6 @@ function PromptItem( { value, icon, label, onSelect } ) {
 
 function promptValue( value ) {
 	return `${ PROMPT_VALUE_PREFIX }${ value }`;
-}
-
-function MoveDestinations( {
-	record,
-	search: typedSearch,
-	onMove,
-	selectValue,
-} ) {
-	const search = useDebouncedValue( typedSearch, 150 );
-	const query = useMemo(
-		() => ( {
-			search,
-			...( search ? { orderby: 'relevance' } : {} ),
-			per_page: 20,
-			status: ACTIVE_STATUSES,
-			context: 'edit',
-			cortext_in_tree: 1,
-			cortext_no_collections: 1,
-			exclude: [ record.id ],
-			// The list shows pages only, so the icon needs just the meta:
-			// records without the trait and tree flags count as pages.
-			_fields: 'id,parent,title,meta',
-		} ),
-		[ search, record.id ]
-	);
-	const { records: fetched } = useEntityRecords(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		query
-	);
-	// Keep the last results while the next search loads, so the list (and
-	// the highlighted item Enter picks) doesn't empty between keystrokes.
-	const lastFetched = useRef( null );
-	if ( fetched ) {
-		lastFetched.current = fetched;
-	}
-	const records = fetched ?? lastFetched.current;
-	const destinations = useMemo(
-		() => ( records ?? [] ).filter( ( page ) => page.id !== record.parent ),
-		[ records, record.parent ]
-	);
-	const showTopLevel = record.parent > 0 && ! typedSearch;
-
-	// New results take the highlight to the first one, so Enter picks the
-	// best match instead of whatever was first before the search changed.
-	useLayoutEffect( () => {
-		if ( showTopLevel ) {
-			selectValue( promptValue( 'top-level' ) );
-		} else if ( destinations.length > 0 ) {
-			selectValue( promptValue( destinations[ 0 ].id ) );
-		}
-	}, [ destinations, showTopLevel, selectValue ] );
-
-	return (
-		<>
-			{ showTopLevel && (
-				<PromptItem
-					value="top-level"
-					icon={ moveIcon }
-					label={ __( 'Top level', 'cortext' ) }
-					onSelect={ () => onMove( 0 ) }
-				/>
-			) }
-			{ destinations.map( ( page ) => (
-				<PromptItem
-					key={ page.id }
-					value={ `${ page.id }` }
-					icon={ listIconForRecord( page ) }
-					label={ documentTitle( page ) }
-					onSelect={ () => onMove( page.id ) }
-				/>
-			) ) }
-		</>
-	);
 }
 
 // Asks for the title of a new document, creates it under `parent` (0 for the
@@ -382,32 +300,6 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 						/>
 					);
 				},
-			} ),
-	} );
-
-	useCommand( {
-		name: 'cortext/action/move',
-		label: __( 'Move to…', 'cortext' ),
-		context: CONTEXT,
-		category: 'action',
-		icon: moveIcon,
-		disabled: ! permissions.canUpdate || ! isActive || ! features.hierarchy,
-		callback: () =>
-			openPrompt( {
-				placeholder: __(
-					'Search for a document to move it into',
-					'cortext'
-				),
-				renderItems: ( { search, close, selectValue } ) => (
-					<MoveDestinations
-						record={ record }
-						search={ search }
-						selectValue={ selectValue }
-						onMove={ ( parentId ) =>
-							run( close, () => actions.move( record, parentId ) )
-						}
-					/>
-				),
 			} ),
 	} );
 
