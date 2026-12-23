@@ -50,6 +50,33 @@ describe( 'commandMatch', () => {
 	} );
 } );
 
+describe( 'commands that remove or expose something', () => {
+	it.each( [
+		[ 'trash', 'Move to Trash' ],
+		[ 'archive', 'Send to archive' ],
+		[ 'publish', 'Make public' ],
+		[ 'unpublish', 'Stop publishing' ],
+		[ 'remove-icon', 'Remove icon' ],
+		[ 'remove-cover', 'Remove cover' ],
+		[ 'favorite', 'Remove from favorites' ],
+	] )( 'needs the name typed for %s', ( action, label ) => {
+		const guarded = command( label, {
+			name: `cortext/action/${ action }`,
+		} );
+		for ( const initials of initialsOf( label ) ) {
+			expect( commandMatch( guarded, initials ) ).toBeNull();
+		}
+		expect( commandMatch( guarded, label.slice( 0, 2 ) ) ).toBeNull();
+		expect( commandMatch( guarded, label.slice( 0, 4 ) ) ).toBe( 'words' );
+		expect( commandMatch( guarded, label ) ).toBe( 'exact' );
+	} );
+
+	it( 'finds one by a whole name of two letters', () => {
+		const trash = command( '删除', { name: 'cortext/action/trash' } );
+		expect( commandMatch( trash, '删除' ) ).toBe( 'exact' );
+	} );
+} );
+
 describe( 'rankCommands', () => {
 	it( 'puts initials first, and places before what changes a document', () => {
 		const labels = ( search, commands ) =>
