@@ -426,7 +426,23 @@ export async function duplicateDocument( record, ctx ) {
 	const skipped = Array.isArray( created?.skipped_fields )
 		? created.skipped_fields
 		: [];
-	if ( skipped.length > 0 ) {
+	const hiddenLinks = skipped.filter(
+		( field ) => field?.reason === 'hidden_collection'
+	);
+	if ( hiddenLinks.length > 0 && hiddenLinks.length === skipped.length ) {
+		ctx.onDuplicateNotice?.(
+			sprintf(
+				/* translators: %d: number of properties whose links weren't copied. */
+				_n(
+					"The copy leaves out %d property's links, since they point to a collection you can't open.",
+					"The copy leaves out %d properties' links, since they point to collections you can't open.",
+					hiddenLinks.length,
+					'cortext'
+				),
+				hiddenLinks.length
+			)
+		);
+	} else if ( skipped.length > 0 ) {
 		ctx.onDuplicateNotice?.(
 			sprintf(
 				/* translators: %d: number of properties skipped while duplicating a collection. */
