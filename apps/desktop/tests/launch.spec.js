@@ -925,3 +925,85 @@ test( 'reloads, preserves preferences, and exits with its window', async () => {
 		}
 	}
 } );
+
+async function openDocument( app, window, id ) {
+	await window.goto(
+		new URL( `/wp-admin/admin.php?page=cortext&p=/${ id }`, window.url() )
+			.href
+	);
+	await waitForCortextShell( app );
+}
+
+test( 'saves what was typed right before quitting', async () => {
+	let { app, userDataPath } = await launchDesktopApp();
+
+	try {
+		let window = await waitForCortextShell( app );
+		runtimeOrigin = new URL( window.url() ).origin;
+		// The tour would cover the document.
+		await window.evaluate( () =>
+			window.wp.apiFetch( {
+				path: '/cortext/v1/tour',
+				method: 'PUT',
+				data: { off: true, done: [] },
+			} )
+		);
+		const { id } = await window.evaluate( () =>
+			window.wp.apiFetch( {
+				path: '/wp/v2/crtxt_documents',
+				method: 'POST',
+				data: {
+					title: 'Last words',
+					content:
+						'<!-- wp:paragraph --><p>First</p><!-- /wp:paragraph -->',
+					status: 'private',
+				},
+			} )
+		);
+		let expected = 'First';
+
+		for ( const [ words, leave ] of [
+			[
+				' quit',
+				() => app.evaluate( ( { app: desktop } ) => desktop.quit() ),
+			],
+			[
+				' close',
+				() =>
+					app.evaluate( ( { BrowserWindow } ) =>
+						BrowserWindow.getAllWindows()[ 0 ].close()
+					),
+			],
+		] ) {
+			await openDocument( app, window, id );
+			await window
+				.frameLocator(
+					'.cortext-workspace__pane[data-active="true"] iframe[name="editor-canvas"]'
+				)
+				.getByText( expected, { exact: true } )
+				.click();
+			await window.keyboard.press( 'End' );
+			await window.keyboard.type( words );
+			const exited = waitForProcessExit( app );
+			await leave();
+			await exited;
+			expected += words;
+
+			( { app } = await launchDesktopApp( userDataPath ) );
+			window = await waitForCortextShell( app );
+			const content = await window.evaluate(
+				async ( documentId ) =>
+					(
+						await window.wp.apiFetch( {
+							path: `/wp/v2/crtxt_documents/${ documentId }?context=edit`,
+						} )
+					).content.raw,
+				id
+			);
+			expect( content ).toContain( `<p>${ expected }</p>` );
+		}
+	} finally {
+		await app.close();
+		await expectRuntimePortToBeFree( runtimeOrigin );
+	}
+} );
