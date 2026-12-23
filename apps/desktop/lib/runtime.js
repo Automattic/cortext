@@ -97,6 +97,18 @@ function isEnabled( value ) {
 	);
 }
 
+// The bundled PHP only has its JIT compiler in the build for Apple silicon.
+// Any other PHP without one ignores these settings.
+function usesPhpJit(
+	setting = process.env.CORTEXT_PHP_JIT,
+	platform = process.platform,
+	arch = process.arch
+) {
+	return setting
+		? isEnabled( setting )
+		: platform === 'darwin' && arch === 'arm64';
+}
+
 function addPhpIni( args, key, value ) {
 	// PHP parses -d values with php.ini grammar even when Node passes argv
 	// directly. Quote paths so Windows short names such as RUNNER~1 are not
@@ -206,7 +218,7 @@ function phpCliIniArgs( wordpressDir, appDir, runtimeStateDir ) {
 	const needsOpcache =
 		isEnabled( process.env.CORTEXT_PHP_OPCACHE_FILE_CACHE ) ||
 		isEnabled( process.env.CORTEXT_PHP_PRELOAD ) ||
-		isEnabled( process.env.CORTEXT_PHP_JIT );
+		usesPhpJit();
 
 	if ( needsOpcache ) {
 		addPhpIni( args, 'opcache.enable_cli', '1' );
@@ -234,7 +246,7 @@ function phpCliIniArgs( wordpressDir, appDir, runtimeStateDir ) {
 		delete process.env.CORTEXT_DESKTOP_PRELOAD_MARKER;
 	}
 
-	if ( isEnabled( process.env.CORTEXT_PHP_JIT ) ) {
+	if ( usesPhpJit() ) {
 		addPhpIni(
 			args,
 			'opcache.jit_buffer_size',
@@ -1250,5 +1262,6 @@ module.exports = {
 	runWindowsTaskkill,
 	startRuntime,
 	stopRuntime,
+	usesPhpJit,
 	waitForProcessExit,
 };

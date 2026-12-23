@@ -43,7 +43,10 @@ const PHP_EXPERIMENTAL = isEnabled(
 const PHP_WITH_APCU =
 	PHP_EXPERIMENTAL || isEnabled( process.env.CORTEXT_STATIC_PHP_APCU );
 const PHP_WITH_JIT =
-	PHP_EXPERIMENTAL || isEnabled( process.env.CORTEXT_STATIC_PHP_JIT );
+	PHP_EXPERIMENTAL ||
+	( process.env.CORTEXT_STATIC_PHP_JIT
+		? isEnabled( process.env.CORTEXT_STATIC_PHP_JIT )
+		: process.platform === 'darwin' && process.arch === 'arm64' );
 
 export const BASE_PHP_EXTENSIONS = [
 	'opcache',
@@ -343,7 +346,7 @@ export function verifyPhp(
 		const parsed = JSON.parse( jit || 'null' );
 		if ( ! parsed || parsed.enabled !== true ) {
 			throw new Error(
-				'OPcache JIT is not enabled in the bundled PHP runtime.'
+				'OPcache JIT is not enabled in the bundled PHP runtime. Run runtime:php with --force --rebuild to rebuild it.'
 			);
 		}
 	}

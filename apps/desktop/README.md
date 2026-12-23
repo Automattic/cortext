@@ -136,7 +136,8 @@ CORTEXT_RUNTIME=php-fpm npm --prefix apps/desktop start
 
 `php` is the default. It uses `apps/desktop/runtime/bin/php` first, then
 falls back to `php` on `PATH`. Set `CORTEXT_PHP_BIN` to force a specific
-binary. Set `CORTEXT_PHP_CLI_SERVER_WORKERS=4` to run PHP's built-in server
+binary. On Apple silicon, PHP runs with its JIT compiler; set
+`CORTEXT_PHP_JIT=0` to turn it off. Set `CORTEXT_PHP_CLI_SERVER_WORKERS=4` to run PHP's built-in server
 with worker children for request-heavy pages. Windows always uses a single
 worker.
 

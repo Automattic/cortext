@@ -14,8 +14,17 @@ const {
 	phpCliWorkerConfig,
 	runWindowsTaskkill,
 	stopRuntime,
+	usesPhpJit,
 	waitForProcessExit,
 } = runtimeHelpers;
+
+test( 'only the build for Apple silicon turns on the JIT, unless it is set', () => {
+	assert.equal( usesPhpJit( undefined, 'darwin', 'arm64' ), true );
+	assert.equal( usesPhpJit( undefined, 'darwin', 'x64' ), false );
+	assert.equal( usesPhpJit( undefined, 'win32', 'x64' ), false );
+	assert.equal( usesPhpJit( '0', 'darwin', 'arm64' ), false );
+	assert.equal( usesPhpJit( '1', 'linux', 'x64' ), true );
+} );
 
 class FakeChild extends EventEmitter {
 	constructor( pid = 1234 ) {

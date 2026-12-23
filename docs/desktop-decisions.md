@@ -2,6 +2,21 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-23: Compile PHP to machine code on Apple silicon
+
+**Decision.** The bundled PHP for Apple silicon has its JIT compiler, in tracing
+mode with a 64 MB buffer. Windows stays without it: with OPcache on Windows, the
+last page of the compiler's memory isn't aligned and writing to it crashes
+(php-src #25213). `CORTEXT_PHP_JIT=0` turns it off.
+
+**Why.** SQLite answers most queries in a few milliseconds, so requests spend
+their time running PHP.
+
+**Trade-off.** PHP has open bugs where its JIT crashes or returns a wrong value.
+None showed up in the PHP tests or in Cortext's own requests. The compiler needs
+the `allow-unsigned-executable-memory` or `allow-jit` entitlement: without both,
+macOS kills PHP when the app starts.
+
 ## 2026-12-23: Move to Electron 45 and require macOS 13
 
 **Decision.** The desktop app moves from Electron 42, which stopped getting
