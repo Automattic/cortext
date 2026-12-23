@@ -181,9 +181,19 @@ export function gapBeforeId( drop, tree ) {
 	);
 }
 
+// Which part of a row stands for a place inside it, in pixels from the side
+// the open gap is on. Past the middle the row goes to the other side, as in a
+// table without sub-items, so the place inside comes before it. A row much
+// taller than the gap keeps it next to the middle: closer to the edge, the
+// pointer would be there again once the gap changes sides.
+function insideRange( rowHeight, gapHeight ) {
+	const middle = rowHeight / 2;
+	return [ Math.max( rowHeight * 0.2, middle - gapHeight ), middle ];
+}
+
 /**
- * The drop under the pointer. A row's top and bottom quarters stand for the
- * gaps around it and its middle for a place inside, like in the sidebar.
+ * The drop under the pointer. Crossing the middle of a row goes past it, and
+ * stopping just before the middle goes inside.
  *
  * Rows count where they show once the current gap is open, so a gap that
  * opens under the pointer stays the one it's over.
@@ -257,17 +267,19 @@ export function dropAtPointer(
 		};
 		return subItemDestination( out, tree ) ? out : drop;
 	}
-	const position = ( y - over.top ) / over.height;
+	const isBelowGap = over.top >= gapTop;
+	const fromGap = isBelowGap ? y - over.top : over.top + over.height - y;
+	const [ start, end ] = insideRange( over.height, height );
 	const inside = { zone: 'inside', targetId: over.rowId };
 	if (
-		position > 0.25 &&
-		position < 0.75 &&
+		fromGap > start &&
+		fromGap < end &&
 		subItemDestination( inside, tree )
 	) {
 		return inside;
 	}
 	const index = others.findIndex( ( { id } ) => id === over.rowId );
-	return dropAt( position < 0.5 ? index : index + 1 );
+	return dropAt( isBelowGap === fromGap < end ? index : index + 1 );
 }
 
 function allowed( drop, tree ) {

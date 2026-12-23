@@ -69,7 +69,7 @@ describe( 'dropAtPointer', () => {
 			zone: 'after',
 			targetId: 2,
 		} );
-		expect( over( tree, 4, 0.5 ) ).toEqual( {
+		expect( over( tree, 4, 0.7 ) ).toEqual( {
 			zone: 'inside',
 			targetId: 4,
 		} );
@@ -77,6 +77,26 @@ describe( 'dropAtPointer', () => {
 			zone: 'before',
 			targetId: 2,
 		} );
+	} );
+
+	it( 'goes past a row from its middle on, in both directions', () => {
+		// Hiring, 40px tall, dragged down over Budget and up over Landing.
+		const zones = ( id, pixels ) =>
+			pixels.map( ( y ) => {
+				const drop = over( treeFor( 5 ), id, ( y + 0.5 ) / 40 );
+				return drop.zone === 'inside' ? 'inside' : drop.targetId;
+			} );
+		const pixels = Array.from( { length: 40 }, ( _, y ) => y );
+		expect( zones( 6, pixels ) ).toEqual( [
+			...Array( 8 ).fill( 1 ),
+			...Array( 12 ).fill( 'inside' ),
+			...Array( 20 ).fill( 6 ),
+		] );
+		expect( zones( 4, pixels ) ).toEqual( [
+			...Array( 20 ).fill( 2 ),
+			...Array( 12 ).fill( 'inside' ),
+			...Array( 8 ).fill( 1 ),
+		] );
 	} );
 
 	it( 'keeps the level it can where a branch ends, and goes in with the pointer', () => {
@@ -150,7 +170,7 @@ describe( 'dropAtPointer', () => {
 	it( 'does not change its mind while the pointer stays still', () => {
 		// Rows of several heights, and every row dragged: the gap a place
 		// opens moves the rows, which must not lead to another place.
-		for ( const height of [ 30, 41, 90 ] ) {
+		for ( const height of [ 30, 41, 90, 300 ] ) {
 			let top = 0;
 			const sized = rows.map( ( { id }, index ) => {
 				const rect = {

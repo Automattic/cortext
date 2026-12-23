@@ -568,8 +568,8 @@ test.describe( 'Sub-items', () => {
 				created.Launch.id,
 			] );
 
-			// Onto a row: a sub-item of it.
-			await move( 'Budget', 'Hiring', 0.5 );
+			// Onto a row, short of its middle: a sub-item of it.
+			await move( 'Budget', 'Hiring', 0.65 );
 			await expectRows( [
 				'Launch',
 				'-Landing page',
@@ -639,7 +639,7 @@ test.describe( 'Sub-items', () => {
 						body: '{"code":"error","message":"No"}',
 					} )
 			);
-			await drag( 'Press kit', 'Launch', 0.5 );
+			await drag( 'Press kit', 'Launch', 0.65 );
 			await expect(
 				page.locator( '.components-snackbar' ).filter( {
 					hasText: "Couldn't move the document",
@@ -752,7 +752,7 @@ test.describe( 'Sub-items', () => {
 				} )
 			).toBeVisible();
 
-			// Dropped onto another row, it becomes its sub-item.
+			// Dropped onto another row, short of its middle, it becomes its sub-item.
 			await row( 'Press kit' ).hover();
 			const from = await row( 'Press kit' )
 				.locator( '.cortext-row-drag-handle' )
@@ -763,7 +763,7 @@ test.describe( 'Sub-items', () => {
 			await page.mouse.down();
 			await page.mouse.move( x + 3, y + 5, { steps: 3 } );
 			const to = await row( 'Hiring' ).boundingBox();
-			await page.mouse.move( x, to.y + to.height / 2, { steps: 10 } );
+			await page.mouse.move( x, to.y + to.height * 0.35, { steps: 10 } );
 			await expect(
 				editor.canvas.locator( '.cortext-row-drop-placeholder' )
 			).toBeVisible();
