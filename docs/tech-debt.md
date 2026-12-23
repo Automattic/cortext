@@ -489,11 +489,11 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Field-meta cleanup uses a global delete.**
 
-**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so this needs a real database test rather than a mock that only appears to cover it.
+**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so its test belongs in `tests/database/`.
 
 **Where.** `Field::cleanup_after_delete` in `includes/PostType/Field.php`.
 
-**Solution.** Stand up an integration environment with a real `wpdb` (`wp-env` + WP_PHPUnit), move the cleanup to a scoped JOIN, and keep WorDBless for the parts that don't need a real database.
+**Solution.** Move the cleanup to a scoped JOIN and test it in `tests/database/`, which has a real database.
 
 ### Row query capabilities
 
@@ -709,15 +709,17 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 <a id="td-wordbless-row-coverage"></a>
 
-**WorDBless can't validate the rows endpoint's SQL paths.**
+**Most PHP tests can't run SQL.**
 
-**What.** WorDBless uses `Db_Less_Wpdb`, an in-memory store. Calls to `wp_insert_post` and `get_post` work through the object cache, but `WP_Query` SQL returns no results. `InMemoryPostsQuery` handles the simple query shapes used by document listing, page-trash cascades, and row reads: post type, status, parent, taxonomy membership, `meta_key` / `meta_value`, search, ordering, projection, and pagination. `InMemoryTermStore` stores the term relationships those queries need. These shims let `RowsController` tests insert rows and retrieve them through real `GET /cortext/v1/rows` requests, with both full and ID-only response shapes.
+**What.** The PHP tests run on WorDBless, which keeps posts in memory and answers any other SQL with nothing. `InMemoryPostsQuery` and `InMemoryTermStore` stand in for simple `WP_Query` and term lookups, so a test can insert documents and list them, but the SQL Cortext writes itself never runs there.
 
-WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s normal arguments. That includes the custom joins, grouped filters, comparisons, search order, and indexed filter/sort reads built by `RowsFilterQuery`, `RowsMetaQuery`, `RowsQueryScope`, and the field-value index. The readable-index test can only confirm that an ID-only request selected the index branch. Its empty result does not show whether the returned IDs, order, totals, or pagination are correct. A bad join, `meta_query` compare, title sentinel, index predicate, or projected row response could still pass here.
+A second suite, `composer test:database`, installs WordPress in MySQL or MariaDB. It covers the filters, sorts, grouping, search, paging, calculations and sub-items of `GET /cortext/v1/rows`, from post meta and from the field-value index, and the manual order. What it doesn't cover yet: public views, option migrations, numbering ID properties and counting a trait's documents.
 
-**Where.** `tests/php/InMemoryPostsQuery.php`, `tests/php/InMemoryTermStore.php`, `tests/php/test-in-memory-posts-query.php`, `tests/php/test-in-memory-term-store.php`, `tests/php/test-rest-rows-controller.php`, `tests/php/test-field-value-read-query.php`, and the document/cascade suites that use the same shims.
+A few classes also carry a branch that only runs under WorDBless (`is_wordbless_active()`), because their SQL can't run there. The tests that go through one check a second implementation, not the one people use.
 
-**Solution.** Keep the in-memory shim for simple document queries, but test the row endpoint against a real `wpdb` before treating sort/filter/pagination as covered. Either add a `wp-env` + `WP_UnitTestCase` suite for rows, or rely on targeted e2e coverage in `tests/e2e/specs/data-view-block.spec.js` until that suite exists. Once real database coverage exists, the shim should stay limited to tests that only need cheap post lookup behavior.
+**Where.** `tests/database/`, `tests/php/InMemoryPostsQuery.php` and `tests/php/InMemoryTermStore.php`; the test-only branches, which `grep -r is_wordbless_active includes/` lists.
+
+**Solution.** Add a case to `tests/database/` with every change to that SQL. As each test-only branch gets coverage there, move its tests over and delete the branch.
 
 ### Universal document model follow-ups
 

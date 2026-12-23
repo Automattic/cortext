@@ -42,7 +42,8 @@
 		],
 		"phpcs": "phpcs",
 		"phpcbf": "phpcbf",
-		"test:php": "phpunit"
+		"test:php": "phpunit",
+		"test:database": "phpunit -c phpunit-database.xml.dist"
 	},
 	"config": {
 		"sort-packages": true,

@@ -28,6 +28,7 @@
 /jest.config.js
 /phpcs.xml.dist
 /phpunit.xml.dist
+/phpunit-database.xml.dist
 /playwright.config.js
 /webpack.config.js
 /package.json
