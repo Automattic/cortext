@@ -168,7 +168,7 @@ final class BlocksToMarkdown {
 
 		$this->stats['fenced'][ $name ] = ( $this->stats['fenced'][ $name ] ?? 0 ) + 1;
 		$markup                         = serialize_block( $block );
-		return $this->fence( References::out( null === $this->links ? $markup : $this->links->images_out( $markup ) ), MarkdownToBlocks::BLOCK_FENCE );
+		return $this->fence( References::out( null === $this->links ? $markup : $this->links->files_out( $markup ) ), MarkdownToBlocks::BLOCK_FENCE );
 	}
 
 	/**
@@ -529,7 +529,7 @@ final class BlocksToMarkdown {
 		foreach ( (array) ( $this->style['images'] ?? array() ) as $index => $packed ) {
 			$typed    = Images::unpack( (string) $packed );
 			$is_embed = str_starts_with( $typed, '![[' );
-			foreach ( array_filter( array( $typed, $is_embed ? $this->links?->embed_again( $typed, FolderImages::of_url( $image['src'] ) ) : null ) ) as $markdown ) {
+			foreach ( array_filter( array( $typed, $is_embed ? $this->links?->embed_again( $typed, FolderFiles::of_url( $image['src'] ) ) : null ) ) as $markdown ) {
 				$embeds       = $this->embeds;
 				$this->embeds = $is_embed ? array( $markdown => true ) + $embeds : $embeds;
 				$block        = Blocks::parse( $this->reader->convert( $markdown ) )[0] ?? null;
@@ -552,7 +552,7 @@ final class BlocksToMarkdown {
 	 * @return array<string,string>
 	 */
 	private static function image_parts( array $image ): array {
-		$id = FolderImages::of_url( $image['src'] );
+		$id = FolderFiles::of_url( $image['src'] );
 		return $id > 0 ? array( 'src' => '#' . $id ) + $image : $image;
 	}
 
@@ -562,7 +562,7 @@ final class BlocksToMarkdown {
 	 * @param string $src Address.
 	 */
 	private function image_src( string $src ): string {
-		return ( null === $this->links ? null : $this->links->image_href( FolderImages::of_url( $src ) ) ) ?? $src;
+		return ( null === $this->links ? null : $this->links->attachment_href( FolderFiles::of_url( $src ) ) ) ?? $src;
 	}
 
 	/**

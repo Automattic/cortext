@@ -475,9 +475,9 @@ final class FolderTemplates {
 		}
 		$current = Folder::read( $path );
 
-		FolderImages::$failed = 0;
-		$output               = $this->markdown( $post, $path, $current, $known['names'] );
-		if ( FolderImages::$failed > 0 ) {
+		FolderFiles::$failed = 0;
+		$output              = $this->markdown( $post, $path, $current, $known['names'] );
+		if ( FolderFiles::$failed > 0 ) {
 			// One of its images couldn't be copied: no links to what isn't there.
 			return false;
 		}
@@ -557,7 +557,7 @@ final class FolderTemplates {
 	 */
 	private function agree( int $id, string $path, string $file, array $names, ?array $waiting = null ): void {
 		if ( null !== $waiting ) {
-			FolderImages::wait( $id, $waiting );
+			FolderFiles::wait( $id, $waiting );
 		}
 		update_post_meta(
 			$id,
@@ -647,7 +647,7 @@ final class FolderTemplates {
 		if ( array() !== $links->wanted ) {
 			// Images of the folder the media library doesn't have yet.
 			foreach ( array_unique( $links->wanted ) as $image ) {
-				FolderImages::import( $image, 0 );
+				FolderFiles::import( $image, 0 );
 			}
 			$links   = new Links( $this->paths, $path );
 			$content = ( new MarkdownToBlocks( $links ) )->convert( $body );

@@ -86,7 +86,7 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META, FolderImages::PATH, FolderImages::STATE, FolderImages::FORMER, FolderImages::WAITING );
+	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META, FolderFiles::PATH, FolderFiles::STATE, FolderFiles::FORMER, FolderFiles::WAITING );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
@@ -264,15 +264,15 @@ final class FolderSync {
 			$this->as_owner(
 				function () use ( $document_id, $path, $current ): void {
 					do {
-						$is_done = $this->bring_images( $document_id, $path, $current );
+						$is_done = $this->bring_files( $document_id, $path, $current );
 					} while ( ! $is_done );
 				}
 			);
 		}
 		// Laid over the file, so what Cortext doesn't own in it stays.
-		FolderImages::$failed = 0;
-		$output               = $this->markdown( $post, $path, $current );
-		if ( FolderImages::$failed > 0 ) {
+		FolderFiles::$failed = 0;
+		$output              = $this->markdown( $post, $path, $current );
+		if ( FolderFiles::$failed > 0 ) {
 			// One of its images couldn't be copied: no links to what isn't there.
 			return $this->report( $path, 'failed' );
 		}
@@ -496,7 +496,7 @@ final class FolderSync {
 			return true;
 		}
 		if ( 'images' === $phase ) {
-			return $this->is_read( $id, $contents ) || ( ! $force && '' !== (string) get_post_meta( $id, self::CONFLICT, true ) ) || $this->bring_images( $id, $path, $contents );
+			return $this->is_read( $id, $contents ) || ( ! $force && '' !== (string) get_post_meta( $id, self::CONFLICT, true ) ) || $this->bring_files( $id, $path, $contents );
 		}
 		if ( 'check' === $phase || 'apply' === $phase ) {
 			if ( $this->is_read( $id, $contents ) ) {
@@ -565,12 +565,12 @@ final class FolderSync {
 	 * @param string $contents File contents.
 	 * @return bool Whether there are no more.
 	 */
-	private function bring_images( int $id, string $path, string $contents ): bool {
+	private function bring_files( int $id, string $path, string $contents ): bool {
 		$links = new Links( $this->paths, $path, $this->was( $id, $path ) );
 		( new DocumentMarkdown( $links ) )->from_markdown( $contents, $id );
 		$wanted = array_unique( $links->wanted );
 		while ( array() !== $wanted ) {
-			if ( FolderImages::import( array_shift( $wanted ), $id ) > 0 ) {
+			if ( FolderFiles::import( array_shift( $wanted ), $id ) > 0 ) {
 				return array() === $wanted;
 			}
 		}
@@ -580,23 +580,23 @@ final class FolderSync {
 	/**
 	 * Sees to something that happened to an image in the folder.
 	 *
-	 * @param string $item What, from `FolderImages::news()`.
+	 * @param string $item What, from `FolderFiles::news()`.
 	 * @return string[] Files to read again.
 	 */
-	public function image_changed( string $item ): array {
+	public function attachment_changed( string $item ): array {
 		list( $what, $which ) = explode( ':', $item, 2 );
 		return $this->as_owner(
 			function () use ( $what, $which ): array {
 				$again = array();
 				if ( 'gone' === $what ) {
-					FolderImages::follow( $which );
+					FolderFiles::follow( $which );
 				} elseif ( 'waiting' === $what ) {
-					$again[] = $this->find_images( (int) $which );
+					$again[] = $this->find_files( (int) $which );
 				} else {
 					$apart = function ( int $id ) use ( &$again ): void {
-						array_push( $again, ...array_map( array( $this, 'read_again' ), FolderImages::used_by( $id ) ) );
+						array_push( $again, ...array_map( array( $this, 'read_again' ), FolderFiles::used_by( $id ) ) );
 					};
-					$image = FolderImages::take( $which, $apart );
+					$image = FolderFiles::take( $which, $apart );
 					if ( $image > 0 ) {
 						$this->show_new_look( $image );
 					}
@@ -614,10 +614,10 @@ final class FolderSync {
 	 */
 	private function show_new_look( int $image ): void {
 		global $wpdb;
-		FolderImages::make_sizes( $image );
-		foreach ( FolderImages::used_by( $image ) as $id ) {
+		FolderFiles::make_sizes( $image );
+		foreach ( FolderFiles::used_by( $image ) as $id ) {
 			$post    = get_post( $id );
-			$content = FolderImages::current( $post->post_content );
+			$content = FolderFiles::current( $post->post_content );
 			if ( $content !== $post->post_content ) {
 				Folder::whole(
 					function () use ( $wpdb, $id, $post, $content ): void {
@@ -642,7 +642,7 @@ final class FolderSync {
 			$this->looks[] = $id;
 		}
 		$this->images[] = $image;
-		FolderImages::is_shown( $image );
+		FolderFiles::is_shown( $image );
 	}
 
 	/**
@@ -651,21 +651,21 @@ final class FolderSync {
 	 * @param int $id Document or template ID.
 	 * @return string|null Its file, to be read again.
 	 */
-	private function find_images( int $id ): ?string {
+	private function find_files( int $id ): ?string {
 		$is_document = Document::POST_TYPE === get_post_type( $id );
 		$path        = $is_document ? $this->paths->stored( $id ) : FolderTemplates::file( $id );
-		$waiting     = (array) get_post_meta( $id, FolderImages::WAITING, true );
+		$waiting     = (array) get_post_meta( $id, FolderFiles::WAITING, true );
 		$contents    = '' === $path ? null : Folder::read( $path );
 		if ( null === $contents ) {
 			return null;
 		}
-		$finds = fn( string $address ): bool => ( new Links( $this->paths, $path, $this->was( $id, $path ) ) )->finds_image( $address );
+		$finds = fn( string $address ): bool => ( new Links( $this->paths, $path, $this->was( $id, $path ) ) )->finds_file( $address );
 		if ( array() === array_filter( $waiting, $finds ) ) {
 			return null;
 		}
 		if ( $is_document ) {
 			do {
-				$is_done = $this->bring_images( $id, $path, $contents );
+				$is_done = $this->bring_files( $id, $path, $contents );
 			} while ( ! $is_done );
 			$links = new Links( $this->paths, $path, $this->was( $id, $path ) );
 			( new DocumentMarkdown( $links ) )->from_markdown( $contents, $id );
@@ -1665,7 +1665,7 @@ final class FolderSync {
 		} elseif ( '' !== $path && Folder::exists( $path ) ) {
 			return $this->report( $path, 'failed' );
 		}
-		FolderImages::release( $document_id );
+		FolderFiles::release( $document_id );
 		$this->let_go( $document_id );
 		return '' === $path ? 'skipped' : $this->report( $path, 'hidden' );
 	}
@@ -1980,7 +1980,7 @@ final class FolderSync {
 		// When the folder of what it holds can't move, as when another folder
 		// is in the way, each of those files moves on its own next time. The one
 		// with the images stays.
-		if ( ! is_dir( Folder::absolute( $old_dir ) ) || ( 0 !== strcasecmp( $old_dir, FolderImages::FOLDER ) && Folder::move( $old_dir, $new_dir ) ) ) {
+		if ( ! is_dir( Folder::absolute( $old_dir ) ) || ( 0 !== strcasecmp( $old_dir, FolderFiles::FOLDER ) && Folder::move( $old_dir, $new_dir ) ) ) {
 			$this->paths->move_folder( $old_dir, $new_dir );
 		}
 		Folder::move_own( $old_dir, $new_dir );
@@ -2887,7 +2887,7 @@ final class FolderSync {
 		}
 		Folder::whole(
 			function () use ( $id, $post, $path, $was, $contents, $parsed, $complete, $links ): void {
-				FolderImages::wait( $id, array_merge( $links->missing, $links->wanted ) );
+				FolderFiles::wait( $id, array_merge( $links->missing, $links->wanted ) );
 				$this->remember_unread( $post, array_merge( $parsed['unread'], $this->unread_settings( $id, $contents ) ) );
 				$this->agree( $post, $contents );
 				// The file just read already says what the document does.

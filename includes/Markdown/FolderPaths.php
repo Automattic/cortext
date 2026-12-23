@@ -153,7 +153,7 @@ final class FolderPaths {
 		$prefix = '' === $dir ? '' : $dir . '/';
 		for ( $n = 1; ; $n++ ) {
 			$candidate = $prefix . $name . ( 1 === $n ? '' : ' ' . $n ) . '.md';
-			if ( 0 === strcasecmp( self::stem( $candidate ), FolderImages::FOLDER ) ) {
+			if ( 0 === strcasecmp( self::stem( $candidate ), FolderFiles::FOLDER ) ) {
 				// What it holds would go in with the images.
 				continue;
 			}

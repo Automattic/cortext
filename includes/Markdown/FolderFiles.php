@@ -30,13 +30,13 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Template;
 
-final class FolderImages {
+final class FolderFiles {
 
 	/** Folder for images added in Cortext. */
 	public const FOLDER = 'attachments';
 
 	/** On an image: a path it has in the folder. One row for each. */
-	public const PATH = '_cortext_file_image';
+	public const PATH = '_cortext_folder_file';
 
 	/**
 	 * On an image: by path, the `hash`, `size` and `time` of the file there,
@@ -44,13 +44,13 @@ final class FolderImages {
 	 * copied. One edited outside is `edited`, and until documents show it,
 	 * `new`: `copied`, and then `sized`.
 	 */
-	public const STATE = '_cortext_file_image_state';
+	public const STATE = '_cortext_folder_file_state';
 
 	/** On an image: a path it had until it was renamed or moved outside. One row for each. */
-	public const FORMER = '_cortext_file_image_former';
+	public const FORMER = '_cortext_folder_file_former';
 
 	/** On a document or template: the addresses in its file that find no image yet. */
-	public const WAITING = '_cortext_file_image_waiting';
+	public const WAITING = '_cortext_folder_file_waiting';
 
 	/** An address in block markup. */
 	public const ADDRESS = '#https?://[^\s"\'()<>\\\\]+#';
@@ -110,7 +110,7 @@ final class FolderImages {
 	 *
 	 * @param string $name Name or path.
 	 */
-	public static function has_image_name( string $name ): bool {
+	public static function has_file_name( string $name ): bool {
 		return in_array( strtolower( pathinfo( $name, PATHINFO_EXTENSION ) ), self::extensions(), true );
 	}
 
@@ -177,7 +177,7 @@ final class FolderImages {
 	 * one entry for each: `gone:` with the path of one that may have been
 	 * renamed, `edited:` with the path of one that may have changed, and
 	 * `waiting:` with the ID of a document or template that may find an
-	 * image now. See `FolderSync::image_changed()`.
+	 * image now. See `FolderSync::attachment_changed()`.
 	 *
 	 * @return string[]
 	 */
@@ -316,7 +316,7 @@ final class FolderImages {
 		if ( null === $file || isset( $file['new'] ) ) {
 			return null === $file ? 0 : $id;
 		}
-		if ( ! self::is_image( $path ) ) {
+		if ( ! self::can_take( $path ) ) {
 			// Half a save, or no image: Cortext keeps showing its copy.
 			return 0;
 		}
@@ -876,7 +876,7 @@ final class FolderImages {
 	 *
 	 * @param string $path Path in the folder.
 	 */
-	public static function is_image( string $path ): bool {
+	public static function can_take( string $path ): bool {
 		$file = Folder::absolute( $path );
 		if ( ! wp_check_filetype( $path )['type'] || ! is_file( $file ) || ! is_readable( $file ) || ! self::is_inside( $path ) || filesize( $file ) > self::LIMIT ) {
 			return false;
@@ -950,7 +950,7 @@ final class FolderImages {
 	 */
 	public static function import( string $path, int $document_id ): int {
 		$known = self::at( $path );
-		if ( $known > 0 || ! self::is_image( $path ) ) {
+		if ( $known > 0 || ! self::can_take( $path ) ) {
 			return $known;
 		}
 		$file  = self::seen( $path, self::hash( $path ), false );

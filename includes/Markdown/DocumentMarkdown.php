@@ -8,7 +8,7 @@
  * published, a draft, archived or locked, its collections and
  * property values (see `Properties`), and for a collection its own
  * settings, color, saved views and properties (see `Schema`). Images are
- * referred to by the path of their file in the folder (see `FolderImages`),
+ * referred to by the path of their file in the folder (see `FolderFiles`),
  * or by URL when they have none, never by attachment ID.
  *
  * The locked header blocks every document opens with (cover, icon, title,
@@ -111,10 +111,10 @@ final class DocumentMarkdown {
 		if ( null === $here ) {
 			return $data;
 		}
-		if ( isset( $data['cover'] ) && is_string( $cover ) && ! str_contains( $cover, '://' ) && $here->image( $cover ) === (int) get_post_thumbnail_id( $post ) ) {
+		if ( isset( $data['cover'] ) && is_string( $cover ) && ! str_contains( $cover, '://' ) && $here->attachment( $cover ) === (int) get_post_thumbnail_id( $post ) ) {
 			$data['cover'] = $cover;
 		}
-		if ( isset( $data['icon']['file'] ) && is_string( $icon ) && $here->image( $icon ) === (int) ( json_decode( (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true ), true )['id'] ?? 0 ) ) {
+		if ( isset( $data['icon']['file'] ) && is_string( $icon ) && $here->attachment( $icon ) === (int) ( json_decode( (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true ), true )['id'] ?? 0 ) ) {
 			$data['icon']['file'] = $icon;
 		}
 		return $data;
@@ -249,7 +249,7 @@ final class DocumentMarkdown {
 			$data['icon'] = $by_id ? $icon : $this->icon_entry( $icon );
 		}
 		if ( $cover_id > 0 ) {
-			$data['cover'] = $by_id ? $cover_id : $this->links?->image_path( $cover_id ) ?? (string) wp_get_attachment_url( $cover_id );
+			$data['cover'] = $by_id ? $cover_id : $this->links?->attachment_path( $cover_id ) ?? (string) wp_get_attachment_url( $cover_id );
 		}
 		// Private is the default; published and draft documents say so, also
 		// while they're archived.
@@ -450,7 +450,7 @@ final class DocumentMarkdown {
 	 * @param string $address Path from the file, or URL.
 	 */
 	private function image( string $address ): int {
-		return null === $this->links ? FolderImages::of_url( $address ) : $this->links->image( $address );
+		return null === $this->links ? FolderFiles::of_url( $address ) : $this->links->attachment( $address );
 	}
 
 	/**
@@ -464,7 +464,7 @@ final class DocumentMarkdown {
 		if ( 'image' !== ( $icon['type'] ?? '' ) || ! isset( $icon['id'] ) ) {
 			return $icon;
 		}
-		$file = $this->links?->image_path( (int) $icon['id'] );
+		$file = $this->links?->attachment_path( (int) $icon['id'] );
 		if ( null !== $file ) {
 			return array(
 				'type' => 'image',

@@ -401,7 +401,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			return;
 		}
 		if ( 'images' === $work ) {
-			FolderWork::look_at_images();
+			FolderWork::look_at_files();
 			return;
 		}
 		if ( in_array( $work, array( 'catch_up', 'trash', 'upgrade' ), true ) ) {
@@ -758,7 +758,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 				'numberposts' => -1,
 			)
 		) as $image ) {
-			$images[] = $image->post_title . ' ' . basename( (string) get_attached_file( $image->ID ) ) . ' ' . preg_replace( '/"time":\d+/', '"time":0', (string) wp_json_encode( get_post_meta( $image->ID, '_cortext_file_image_state', true ) ) );
+			$images[] = $image->post_title . ' ' . basename( (string) get_attached_file( $image->ID ) ) . ' ' . preg_replace( '/"time":\d+/', '"time":0', (string) wp_json_encode( get_post_meta( $image->ID, '_cortext_folder_file_state', true ) ) );
 		}
 		sort( $images );
 		sort( $documents );

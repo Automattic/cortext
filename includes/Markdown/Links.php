@@ -101,8 +101,8 @@ final class Links {
 	 *
 	 * @param int $image_id Attachment ID.
 	 */
-	public function image_path( int $image_id ): ?string {
-		$path = $image_id > 0 ? FolderImages::path( $image_id ) : null;
+	public function attachment_path( int $image_id ): ?string {
+		$path = $image_id > 0 ? FolderFiles::path( $image_id ) : null;
 		return null === $path ? null : self::relative( $this->from, $path );
 	}
 
@@ -111,8 +111,8 @@ final class Links {
 	 *
 	 * @param int $image_id Attachment ID.
 	 */
-	public function image_href( int $image_id ): ?string {
-		$path = $this->image_path( $image_id );
+	public function attachment_href( int $image_id ): ?string {
+		$path = $this->attachment_path( $image_id );
 		return null === $path ? null : implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) );
 	}
 
@@ -123,9 +123,9 @@ final class Links {
 	 * @param string $src Address, relative to this file or, as Obsidian can
 	 *                    also write it, to the folder.
 	 */
-	public function image( string $src ): int {
+	public function attachment( string $src ): int {
 		if ( preg_match( '#^https?://#i', $src ) ) {
-			return FolderImages::of_url( $src );
+			return FolderFiles::of_url( $src );
 		}
 		if ( ! self::is_relative( $src ) ) {
 			return 0;
@@ -146,32 +146,32 @@ final class Links {
 		}
 		$paths = array_values( array_unique( array_filter( $paths ) ) );
 		foreach ( $paths as $path ) {
-			$id = FolderImages::at( $path );
+			$id = FolderFiles::at( $path );
 			if ( $id > 0 && ( ! $this->only_here || Folder::exists( $path ) ) ) {
 				return $id;
 			}
-			if ( FolderImages::is_image( $path ) ) {
+			if ( FolderFiles::can_take( $path ) ) {
 				$this->wanted[] = $path;
 				return 0;
 			}
 		}
 		if ( ! $this->only_here ) {
 			foreach ( $paths as $path ) {
-				$id = FolderImages::at( $path, FolderImages::FORMER );
+				$id = FolderFiles::at( $path, FolderFiles::FORMER );
 				if ( $id > 0 ) {
 					return $id;
 				}
 			}
 		}
-		$path = $this->only_here && array() !== $former ? null : $this->image_named( rawurldecode( (string) strtok( $src, '#?' ) ) );
+		$path = $this->only_here && array() !== $former ? null : $this->file_named( rawurldecode( (string) strtok( $src, '#?' ) ) );
 		if ( null !== $path ) {
-			$id = FolderImages::at( $path );
+			$id = FolderFiles::at( $path );
 			if ( 0 === $id ) {
 				$this->wanted[] = $path;
 			}
 			return $id;
 		}
-		if ( FolderImages::has_image_name( (string) strtok( $src, '#?' ) ) ) {
+		if ( FolderFiles::has_file_name( (string) strtok( $src, '#?' ) ) ) {
 			$this->missing[] = $src;
 		}
 		return 0;
@@ -186,15 +186,15 @@ final class Links {
 	 */
 	public function embedded( string $target ): ?string {
 		$target = trim( (string) strtok( $target, '#' ) );
-		if ( ! FolderImages::has_image_name( $target ) ) {
+		if ( ! FolderFiles::has_file_name( $target ) ) {
 			return null;
 		}
 		$path = self::resolve( str_starts_with( $target, '.' ) ? dirname( $this->from ) : '.', $target );
 		if ( null === $path ) {
 			return null;
 		}
-		$is_there = Folder::exists( $path ) && ( FolderImages::at( $path ) > 0 || FolderImages::is_image( $path ) );
-		$path     = $is_there ? $path : $this->image_named( $target ) ?? $this->image_gone_from( $path );
+		$is_there = Folder::exists( $path ) && ( FolderFiles::at( $path ) > 0 || FolderFiles::can_take( $path ) );
+		$path     = $is_there ? $path : $this->file_named( $target ) ?? $this->file_gone_from( $path );
 		if ( null === $path ) {
 			$this->missing[] = $target;
 			return null;
@@ -208,10 +208,10 @@ final class Links {
 	 *
 	 * @param string $target Name or path.
 	 */
-	private function image_named( string $target ): ?string {
+	private function file_named( string $target ): ?string {
 		$target = ltrim( $target, '/' );
-		$path   = '' === $target || str_starts_with( $target, '.' ) ? null : FolderImages::named( $target );
-		return null !== $path && ( FolderImages::at( $path ) > 0 || FolderImages::is_image( $path ) ) ? $path : null;
+		$path   = '' === $target || str_starts_with( $target, '.' ) ? null : FolderFiles::named( $target );
+		return null !== $path && ( FolderFiles::at( $path ) > 0 || FolderFiles::can_take( $path ) ) ? $path : null;
 	}
 
 	/**
@@ -220,15 +220,15 @@ final class Links {
 	 *
 	 * @param string $path Path in the folder.
 	 */
-	private function image_gone_from( string $path ): ?string {
+	private function file_gone_from( string $path ): ?string {
 		if ( $this->only_here ) {
 			return null;
 		}
 		foreach ( array( false, true ) as $is_ending ) {
-			foreach ( array( FolderImages::PATH, FolderImages::FORMER ) as $key ) {
-				$id = FolderImages::at( $path, $key, $is_ending );
+			foreach ( array( FolderFiles::PATH, FolderFiles::FORMER ) as $key ) {
+				$id = FolderFiles::at( $path, $key, $is_ending );
 				if ( $id > 0 ) {
-					return FolderImages::path( $id );
+					return FolderFiles::path( $id );
 				}
 			}
 		}
@@ -244,10 +244,10 @@ final class Links {
 	 */
 	public function embed_again( string $typed, int $id ): ?string {
 		$address = preg_match( '/^!\[\[([^|#\]]+)(.*)$/s', $typed, $parts ) ? $this->embedded( $parts[1] ) : null;
-		if ( null === $address || $id <= 0 || $this->image( $address ) !== $id ) {
+		if ( null === $address || $id <= 0 || $this->attachment( $address ) !== $id ) {
 			return null;
 		}
-		$path = (string) FolderImages::path( $id );
+		$path = (string) FolderFiles::path( $id );
 		foreach ( array( basename( $path ), $path ) as $target ) {
 			if ( ! preg_match( '/[\[\]|#]/', $target ) && $this->here()->embedded( $target ) === $address ) {
 				return '![[' . $target . $parts[2];
@@ -261,8 +261,8 @@ final class Links {
 	 *
 	 * @param string $address Address, as `$missing` has it.
 	 */
-	public function finds_image( string $address ): bool {
-		return $this->image( $address ) > 0 || array() !== $this->wanted || null !== $this->embedded( $address );
+	public function finds_file( string $address ): bool {
+		return $this->attachment( $address ) > 0 || array() !== $this->wanted || null !== $this->embedded( $address );
 	}
 
 	/**
@@ -272,14 +272,14 @@ final class Links {
 	 *
 	 * @param string $markup Serialized blocks.
 	 */
-	public function images_out( string $markup ): string {
+	public function files_out( string $markup ): string {
 		$ids = array();
 		$out = (string) preg_replace_callback(
-			FolderImages::ADDRESS,
+			FolderFiles::ADDRESS,
 			function ( array $found ) use ( &$ids ): string {
-				$id   = FolderImages::of_url( $found[0] );
-				$size = $id > 0 ? FolderImages::size_of( $id, $found[0] ) : null;
-				$href = null === $size ? null : $this->image_href( $id );
+				$id   = FolderFiles::of_url( $found[0] );
+				$size = $id > 0 ? FolderFiles::size_of( $id, $found[0] ) : null;
+				$href = null === $size ? null : $this->attachment_href( $id );
 				if ( null === $href ) {
 					return $found[0];
 				}
@@ -293,15 +293,15 @@ final class Links {
 		}
 		$any = implode( '|', $ids );
 		$out = (string) preg_replace( array( '/("(?:id|mediaId)":)(?:' . $any . ')(?=[,}])/', '/(?<=[\s"])wp-image-(?:' . $any . ')(?=[\s"])/' ), array( '$1"file"', 'wp-image-file' ), $out );
-		return $this->images_in( $out ) === $markup ? $out : $markup;
+		return $this->files_in( $out ) === $markup ? $out : $markup;
 	}
 
 	/**
-	 * Serialized blocks with the images `images_out()` took out back in.
+	 * Serialized blocks with the images `files_out()` took out back in.
 	 *
 	 * @param string $markup Serialized blocks from this file.
 	 */
-	public function images_in( string $markup ): string {
+	public function files_in( string $markup ): string {
 		$all   = array();
 		$parts = preg_split( '/(?=<!-- wp:)/', $markup );
 		$found = array();
@@ -310,15 +310,15 @@ final class Links {
 			$parts[ $index ] = (string) preg_replace_callback(
 				'/(\b(?:src|href|poster)="|"(?:url|src|href|mediaUrl|mediaLink|poster)":"|\burl\()([^"()\s]+?)(?:#(\d+x\d+))?(?=["\)])/',
 				function ( array $address ) use ( $index, &$found, &$all ): string {
-					$id = preg_match( '#^https?:#', $address[2] ) ? 0 : $this->image( $address[2] );
+					$id = preg_match( '#^https?:#', $address[2] ) ? 0 : $this->attachment( $address[2] );
 					if ( 0 === $id ) {
 						return $address[0];
 					}
 					$found[ $index ] = 0 === $found[ $index ] ? $id : $found[ $index ];
 					$all[ $id ]      = $id;
-					$url             = FolderImages::url( $id );
+					$url             = FolderFiles::url( $id );
 					$sized           = (string) preg_replace( '/(?:-scaled)?(\.\w+)$/', '-' . ( $address[3] ?? '' ) . '$1', $url );
-					return $address[1] . ( isset( $address[3] ) && null !== FolderImages::size_of( $id, $sized ) ? $sized : $url );
+					return $address[1] . ( isset( $address[3] ) && null !== FolderFiles::size_of( $id, $sized ) ? $sized : $url );
 				},
 				$part
 			);

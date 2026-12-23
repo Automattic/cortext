@@ -33,7 +33,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Markdown\Folder;
-use Cortext\Markdown\FolderImages;
+use Cortext\Markdown\FolderFiles;
 use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
 use Cortext\Markdown\FolderWork;
@@ -353,7 +353,7 @@ final class FolderController {
 		$others = static fn( string $path ): bool => ! str_ends_with( strtolower( $path ), '.md' ) && null === Folder::own_part( $path );
 		if ( array() !== array_filter( $paths, $others ) ) {
 			// An image, or a folder that may have some.
-			FolderWork::look_at_images();
+			FolderWork::look_at_files();
 		}
 		FolderWork::run( $sync, Folder::SLICE );
 		return $this->done( $sync );
@@ -436,7 +436,7 @@ final class FolderController {
 			// Names the desktop app watches too, though they may be hidden.
 			'own'       => array( Folder::ORDER, Folder::TEMPLATES ),
 			// And the kinds of images it reports.
-			'types'     => FolderImages::extensions(),
+			'types'     => FolderFiles::extensions(),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);
 	}

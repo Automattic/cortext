@@ -69,7 +69,7 @@ final class ImageBlock {
 		}
 
 		$src      = HtmlTree::attribute( $img, 'src' );
-		$id       = FolderImages::of_url( $src );
+		$id       = FolderFiles::of_url( $src );
 		$settings = array_intersect_key( $attrs, array_flip( self::ATTRIBUTES ) );
 		$sizes    = self::sizes( (string) ( $attrs['width'] ?? '' ), (string) ( $attrs['height'] ?? '' ) );
 		if ( '' !== $sizes['width'] ) {
@@ -78,11 +78,11 @@ final class ImageBlock {
 			unset( $settings['height'] );
 		}
 		if ( $id > 0 ) {
-			$size = FolderImages::size_of( $id, $src );
+			$size = FolderFiles::size_of( $id, $src );
 			if ( null === $size ) {
 				return null;
 			}
-			if ( FolderImages::default_size( $id ) !== $size ) {
+			if ( FolderFiles::default_size( $id ) !== $size ) {
 				$settings['size'] = $size;
 			}
 		}
@@ -203,11 +203,11 @@ final class ImageBlock {
 	public static function build( array $node, string $href, ?Links $links ): array {
 		$settings = (array) json_decode( Images::unpack( HtmlTree::attribute( $node, self::SETTINGS ) ), true );
 		$src      = Links::original( HtmlTree::attribute( $node, 'src' ) );
-		$id       = null === $links ? 0 : $links->image( $src );
+		$id       = null === $links ? 0 : $links->attachment( $src );
 		$size     = 0 === $id ? '' : (string) ( $settings['size'] ?? '' );
-		if ( $id > 0 && ( '' === $size || ( 'full' !== $size && FolderImages::url( $id, $size ) === FolderImages::url( $id ) ) ) ) {
+		if ( $id > 0 && ( '' === $size || ( 'full' !== $size && FolderFiles::url( $id, $size ) === FolderFiles::url( $id ) ) ) ) {
 			// One this image has.
-			$size = FolderImages::default_size( $id );
+			$size = FolderFiles::default_size( $id );
 		}
 		foreach ( array(
 			'width'  => self::WIDTH,
@@ -225,7 +225,7 @@ final class ImageBlock {
 		$own  = $id > 0 ? self::own_link( $id, (string) ( $settings['linkDestination'] ?? '' ) ) : '';
 		$to   = '' !== $own ? $settings['linkDestination'] : ( '' === esc_url( $href ) ? 'none' : 'custom' );
 		$href = '' !== $own ? $own : $href;
-		if ( $id > 0 && 'custom' === $to && $links->image( Links::original( $href ) ) === $id ) {
+		if ( $id > 0 && 'custom' === $to && $links->attachment( Links::original( $href ) ) === $id ) {
 			$to   = 'media';
 			$href = self::own_link( $id, $to );
 		}
@@ -264,7 +264,7 @@ final class ImageBlock {
 			}
 		}
 		$title = (string) ( $settings['title'] ?? '' );
-		$url   = esc_url( $id > 0 ? FolderImages::url( $id, $size ) : HtmlTree::attribute( $node, 'src' ) );
+		$url   = esc_url( $id > 0 ? FolderFiles::url( $id, $size ) : HtmlTree::attribute( $node, 'src' ) );
 		$img   = '<img' . ( '' === $url ? '' : ' src="' . $url . '"' ) . ' alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"'
 			. ( $id > 0 ? ' class="wp-image-' . $id . '"' : '' )
 			. ( array() === $style ? '' : ' style="' . esc_attr( implode( ';', $style ) ) . '"' )
@@ -295,7 +295,7 @@ final class ImageBlock {
 	 * @param Links|null $links Links between the folder's files.
 	 */
 	public static function build_inline( array $node, ?Links $links ): string {
-		$id    = null === $links ? 0 : $links->image( Links::original( HtmlTree::attribute( $node, 'src' ) ) );
+		$id    = null === $links ? 0 : $links->attachment( Links::original( HtmlTree::attribute( $node, 'src' ) ) );
 		$style = '';
 		foreach ( array(
 			'width'  => self::WIDTH,
@@ -304,7 +304,7 @@ final class ImageBlock {
 			$style .= '' === HtmlTree::attribute( $node, $from ) ? '' : ' ' . $name . ': ' . (int) HtmlTree::attribute( $node, $from ) . 'px;';
 		}
 		$title = HtmlTree::attribute( $node, 'title' );
-		$url   = esc_url( $id > 0 ? FolderImages::url( $id, FolderImages::default_size( $id ) ) : HtmlTree::attribute( $node, 'src' ) );
+		$url   = esc_url( $id > 0 ? FolderFiles::url( $id, FolderFiles::default_size( $id ) ) : HtmlTree::attribute( $node, 'src' ) );
 		return '<img' . ( $id > 0 ? ' class="wp-image-' . $id . '"' : '' ) . ( '' === $style ? '' : ' style="' . trim( $style ) . '"' ) . ( '' === $url ? '' : ' src="' . $url . '"' ) . ' alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"' . ( '' === $title ? '' : ' title="' . esc_attr( $title ) . '"' ) . '>';
 	}
 
@@ -357,7 +357,7 @@ final class ImageBlock {
 	 */
 	public static function comparable( array $block ): array {
 		$html      = (string) $block['innerHTML'];
-		$is_upload = preg_match( '/<img\b[^>]*\bsrc="([^"]*)"/', $html, $src ) && '' !== FolderImages::upload( $src[1] );
+		$is_upload = preg_match( '/<img\b[^>]*\bsrc="([^"]*)"/', $html, $src ) && '' !== FolderFiles::upload( $src[1] );
 		$attrs     = array_diff_key( $block['attrs'], array( 'sizeSlug' => true ) + ( $is_upload ? array( 'id' => true ) : array() ) );
 		if ( in_array( $attrs['linkDestination'] ?? '', array( 'none', 'custom' ), true ) ) {
 			unset( $attrs['linkDestination'] );
@@ -401,7 +401,7 @@ final class ImageBlock {
 	public static function comparable_tag( string $attributes ): string {
 		preg_match_all( '#([\w-]+)="([^"]*)"#', $attributes, $found );
 		$values = array_combine( $found[1], $found[2] );
-		$upload = FolderImages::upload( html_entity_decode( $values['src'] ?? '', ENT_QUOTES | ENT_HTML5 ) );
+		$upload = FolderFiles::upload( html_entity_decode( $values['src'] ?? '', ENT_QUOTES | ENT_HTML5 ) );
 		if ( '' !== $upload ) {
 			$values['src'] = 'uploads:' . $upload;
 		}

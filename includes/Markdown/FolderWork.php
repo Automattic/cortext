@@ -29,7 +29,7 @@ final class FolderWork {
 	 * Option holding the work: its `step` with where it is (`at`), the `ids`
 	 * of the documents still to be thrown away, paths in the `queue` to be
 	 * read, the `job` reading some of them, what's to be seen to about
-	 * `images` (see `FolderImages::news()`; an empty one is to look), and
+	 * `images` (see `FolderFiles::news()`; an empty one is to look), and
 	 * the items that `died`, with how many times.
 	 */
 	public const OPTION = 'cortext_markdown_folder_work';
@@ -91,7 +91,7 @@ final class FolderWork {
 	}
 
 	/** Has what happened to the folder's images looked at. */
-	public static function look_at_images(): void {
+	public static function look_at_files(): void {
 		$work = self::work();
 		if ( ! in_array( '', $work['images'], true ) ) {
 			$work['images'][] = '';
@@ -215,9 +215,9 @@ final class FolderWork {
 			// Before the files: a link in one may have an image's new name.
 			$item = array_shift( $work['images'] );
 			if ( '' === $item ) {
-				$work['images'] = array_values( array_unique( array_merge( $work['images'], FolderImages::news() ) ) );
+				$work['images'] = array_values( array_unique( array_merge( $work['images'], FolderFiles::news() ) ) );
 			} elseif ( self::try( 'image:' . $item, $work['died'] ) ) {
-				$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->image_changed( $item ) ) ) );
+				$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->attachment_changed( $item ) ) ) );
 			}
 			return true;
 		}
@@ -258,8 +258,8 @@ final class FolderWork {
 				};
 				if ( self::each_file( $work, $more, $look ) ) {
 					$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->gone_files() ) ) );
-					FolderImages::clean();
-					FolderImages::bring_back();
+					FolderFiles::clean();
+					FolderFiles::bring_back();
 					Folder::mark( $sync->without_file() );
 					$sync->notice_own();
 					$work['step'] = '';

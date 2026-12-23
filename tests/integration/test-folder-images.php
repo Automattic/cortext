@@ -511,7 +511,7 @@ final class Test_Folder_Images extends Folder_Test_Case {
 		$this->put( 'Trip.md', str_replace( 'attachments/tram.png', wp_get_attachment_url( $image ), $this->read( 'Trip.md' ) ) );
 		unlink( $this->root . '/attachments/tram.png' );
 		update_post_meta( $id, FolderSync::FILE_HASH, sha1( $this->read( 'Trip.md' ) ) );
-		foreach ( array( '_cortext_file_image', '_cortext_file_image_state' ) as $key ) {
+		foreach ( array( '_cortext_folder_file', '_cortext_folder_file_state' ) as $key ) {
 			delete_post_meta_by_key( $key );
 		}
 		update_option( 'cortext_markdown_folder_format', 2 );

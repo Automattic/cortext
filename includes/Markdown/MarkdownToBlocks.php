@@ -103,7 +103,7 @@ final class MarkdownToBlocks {
 	 */
 	private function fenced( string $markup ): string {
 		$markup = References::in( $markup );
-		return null === $this->links ? $markup : $this->links->images_in( $markup );
+		return null === $this->links ? $markup : $this->links->files_in( $markup );
 	}
 
 	/**

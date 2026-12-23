@@ -217,9 +217,9 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 					continue;
 				}
 				$src   = Links::stored( (string) $tags->get_attribute( 'src' ) );
-				$id    = null === $links ? 0 : $links->image( $src );
+				$id    = null === $links ? 0 : $links->attachment( $src );
 				$image = array(
-					'src'    => $id > 0 ? $links->image_href( $id ) ?? $src : $src,
+					'src'    => $id > 0 ? $links->attachment_href( $id ) ?? $src : $src,
 					'alt'    => (string) $tags->get_attribute( 'alt' ),
 					'title'  => (string) $tags->get_attribute( 'title' ),
 					'width'  => (string) $tags->get_attribute( ImageBlock::WIDTH ),

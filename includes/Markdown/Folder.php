@@ -193,9 +193,9 @@ final class Folder {
 		add_action( 'trashed_post', array( self::class, 'queue_template' ) );
 		add_action( 'before_delete_post', array( self::class, 'forget_template' ) );
 		add_action( 'cortext_templates_reordered', static fn( $ids ) => array_map( array( self::class, 'queue_template' ), (array) $ids ) );
-		add_action( 'delete_attachment', array( FolderImages::class, 'forget' ) );
-		add_filter( 'pre_delete_attachment', array( FolderImages::class, 'keep_used' ), 10, 2 );
-		add_filter( 'wp_insert_post_data', array( FolderImages::class, 'keep_current' ) );
+		add_action( 'delete_attachment', array( FolderFiles::class, 'forget' ) );
+		add_filter( 'pre_delete_attachment', array( FolderFiles::class, 'keep_used' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( FolderFiles::class, 'keep_current' ) );
 		add_action( 'shutdown', array( self::class, 'finish_request' ) );
 	}
 
@@ -324,7 +324,7 @@ final class Folder {
 			flock( $lock, LOCK_EX );
 		}
 		self::$locked = true;
-		FolderImages::look_again();
+		FolderFiles::look_again();
 		try {
 			return $callback();
 		} finally {
@@ -584,7 +584,7 @@ final class Folder {
 		}
 		self::whole(
 			static function () use ( $from ): void {
-				self::mark( FolderImages::documents() );
+				self::mark( FolderFiles::documents() );
 				foreach ( $from < 2 ? self::collections() : array() as $id ) {
 					self::mark( array( $id, ...( array() === UniqueIdField::field_ids_in( $id ) ? array() : self::rows( $id ) ) ) );
 				}

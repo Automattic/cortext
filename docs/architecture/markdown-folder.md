@@ -71,7 +71,7 @@ An image added in Cortext has its original in `attachments/`, one file however m
 -   **Copies** go to a temporary file first. A document's file isn't written while one of its images can't be copied, so no link leads nowhere.
 -   A page called "Attachments" goes in `Attachments 2.md`, so what it holds doesn't mix with the images.
 
-See `FolderImages` and `ImageBlock`.
+See `FolderFiles` and `ImageBlock`.
 
 ## A file
 
