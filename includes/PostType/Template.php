@@ -27,6 +27,7 @@ final class Template {
 
 	public const IS_DEFAULT_REST_FIELD = 'cortext_is_default';
 	public const EXCERPT_REST_FIELD    = 'cortext_excerpt';
+	public const HYDRATED_REST_FIELD   = 'cortext_hydrated_meta';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -60,6 +61,19 @@ final class Template {
 					'description' => __( 'How the template starts: its text, with its inline tokens as HTML.', 'cortext' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
+			self::HYDRATED_REST_FIELD,
+			array(
+				'get_callback' => static fn( array $record ): object => (object) ( new Templates() )->hydrated_values( get_post( (int) $record['id'] ) ),
+				'schema'       => array(
+					'description' => __( 'The files and people in the default values, ready to show.', 'cortext' ),
+					'type'        => 'object',
+					'context'     => array( 'edit' ),
 					'readonly'    => true,
 				),
 			)

@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Mention\People;
+use Cortext\PostType\Template;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -100,7 +101,7 @@ final class PeopleController {
 		}
 
 		$post = get_post( $document_id );
-		if ( ! $post instanceof WP_Post || ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
+		if ( ! $post instanceof WP_Post || ( Template::POST_TYPE !== $post->post_type && ! post_type_supports( $post->post_type, 'cortext-document' ) ) ) {
 			return new WP_Error(
 				'cortext_document_not_found',
 				__( 'Document not found.', 'cortext' ),

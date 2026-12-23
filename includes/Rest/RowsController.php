@@ -1357,7 +1357,7 @@ final class RowsController {
 			return $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 		}
 		if ( 'files' === $field_type ) {
-			return $this->format_files_value( $post->ID, $field_id );
+			return self::format_files( $this->stored_ids( $post->ID, $field_id ) );
 		}
 		if ( 'person' === $field_type ) {
 			// The people the cell shows, guests included and deleted users
@@ -1627,7 +1627,7 @@ final class RowsController {
 			if ( 'relation' === $field_type ) {
 				$hydrated[ $key ] = $this->format_relation_value( $revision_id, $field_id );
 			} elseif ( 'files' === $field_type ) {
-				$hydrated[ $key ] = $this->format_files_value( $revision_id, $field_id );
+				$hydrated[ $key ] = self::format_files( $this->stored_ids( $revision_id, $field_id ) );
 			} elseif ( 'person' === $field_type ) {
 				$hydrated[ $key ] = $this->format_person_value( $revision_id, $field_id );
 			}
@@ -2321,7 +2321,7 @@ final class RowsController {
 				} elseif ( 'rollup' === $field_type ) {
 					$hydrated[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'files' === $field_type ) {
-					$hydrated[ $key ] = $this->format_files_value( $post->ID, $field_id );
+					$hydrated[ $key ] = self::format_files( $this->stored_ids( $post->ID, $field_id ) );
 				} elseif ( 'person' === $field_type ) {
 					$hydrated[ $key ] = $this->format_person_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'formula' === $field_type ) {
@@ -2437,7 +2437,7 @@ final class RowsController {
 			} elseif ( 'rollup' === $field_type ) {
 				$meta[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'files' === $field_type ) {
-				$meta[ $key ] = $this->format_files_value( $post->ID, $field_id );
+				$meta[ $key ] = self::format_files( $this->stored_ids( $post->ID, $field_id ) );
 			} elseif ( 'person' === $field_type ) {
 				$meta[ $key ] = $this->format_person_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'formula' === $field_type ) {
@@ -2606,13 +2606,12 @@ final class RowsController {
 	 * cover: anyone who can see the row sees them. Who may attach a file is
 	 * checked when the field is saved.
 	 *
-	 * @param int $row_id   Row post ID.
-	 * @param int $field_id Files field post ID.
+	 * @param int[] $ids Attachment IDs, in the order they show.
 	 * @return array<int,array{id:int,url:string,thumbnail:string,preview:string,filename:string,mime:string,alt:string}>
 	 */
-	private function format_files_value( int $row_id, int $field_id ): array {
+	public static function format_files( array $ids ): array {
 		$files = array();
-		foreach ( $this->stored_ids( $row_id, $field_id ) as $attachment_id ) {
+		foreach ( $ids as $attachment_id ) {
 			$attachment = get_post( $attachment_id );
 			if ( ! $attachment instanceof WP_Post
 				|| 'attachment' !== $attachment->post_type
@@ -2646,15 +2645,15 @@ final class RowsController {
 	 * then guests (people without an account), with `id` 0 and `guest`
 	 * true. Users that no longer exist are left out.
 	 *
-	 * @param int                   $row_id   Row post ID.
-	 * @param int                   $field_id Person field post ID.
-	 * @param RowFormatContext|null $ctx      Formatting context, which says whether avatars show.
+	 * @param int[]                                       $ids     User IDs.
+	 * @param array<int,array{name:string,email?:string}> $guests  Guests.
+	 * @param bool                                        $avatars Whether users carry their avatar.
+	 * @param bool                                        $emails  Whether guests carry their email.
 	 * @return array<int,array{id:int,name:string,avatar:string,guest?:bool,email?:string}>
 	 */
-	private function format_person_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): array {
-		$avatars = $ctx?->person_avatars ?? true;
-		$people  = array();
-		foreach ( $this->stored_ids( $row_id, $field_id ) as $user_id ) {
+	public static function format_people( array $ids, array $guests, bool $avatars = true, bool $emails = false ): array {
+		$people = array();
+		foreach ( $ids as $user_id ) {
 			$user = get_userdata( $user_id );
 			if ( $user instanceof WP_User ) {
 				$people[] = $avatars ? People::format( $user ) : array(
@@ -2664,19 +2663,36 @@ final class RowsController {
 				);
 			}
 		}
-		foreach ( PersonGuests::read( $row_id, $field_id ) as $guest ) {
+		foreach ( $guests as $guest ) {
 			$person = array(
 				'id'     => 0,
 				'guest'  => true,
 				'name'   => $guest['name'],
 				'avatar' => '',
 			);
-			if ( ( $ctx?->guest_emails ?? false ) && isset( $guest['email'] ) ) {
+			if ( $emails && isset( $guest['email'] ) ) {
 				$person['email'] = $guest['email'];
 			}
 			$people[] = $person;
 		}
 		return $people;
+	}
+
+	/**
+	 * Formats the person value of a row.
+	 *
+	 * @param int                   $row_id   Row post ID.
+	 * @param int                   $field_id Person field post ID.
+	 * @param RowFormatContext|null $ctx      Formatting context, which says whether avatars and emails show.
+	 * @return array<int,array{id:int,name:string,avatar:string,guest?:bool,email?:string}>
+	 */
+	private function format_person_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): array {
+		return self::format_people(
+			$this->stored_ids( $row_id, $field_id ),
+			PersonGuests::read( $row_id, $field_id ),
+			$ctx?->person_avatars ?? true,
+			$ctx?->guest_emails ?? false
+		);
 	}
 
 	/**
