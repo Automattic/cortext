@@ -1,6 +1,7 @@
 import {
 	canChangeUsageStats,
 	canManageCortextSettings,
+	canManageSiteSettings,
 	getCortextFeatures,
 	getCortextExperiments,
 	isExperimentEnabled,
@@ -78,14 +79,26 @@ describe( 'settings', () => {
 		expect( canManageCortextSettings() ).toBe( false );
 	} );
 
-	it( 'reads manage options capability from cortextSettings', () => {
+	it( 'reads the Cortext settings capability from cortextSettings', () => {
+		window.cortextSettings = {
+			capabilities: {
+				manageCortext: true,
+			},
+		};
+
+		expect( canManageCortextSettings() ).toBe( true );
+		expect( canManageSiteSettings() ).toBe( false );
+	} );
+
+	it( 'reads the site settings capability from cortextSettings', () => {
 		window.cortextSettings = {
 			capabilities: {
 				manageOptions: true,
 			},
 		};
 
-		expect( canManageCortextSettings() ).toBe( true );
+		expect( canManageSiteSettings() ).toBe( true );
+		expect( canManageCortextSettings() ).toBe( false );
 	} );
 
 	it( 'keeps usage statistics off and unchangeable without settings', () => {
@@ -99,7 +112,7 @@ describe( 'settings', () => {
 
 	it( 'lets admins change usage statistics unless the site locked them', () => {
 		window.cortextSettings = {
-			capabilities: { manageOptions: true },
+			capabilities: { manageCortext: true },
 			usageStats: { enabled: true, locked: false, decided: true },
 		};
 		expect( getUsageStats() ).toEqual( {

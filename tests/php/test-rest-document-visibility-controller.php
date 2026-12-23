@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Capabilities;
 use Cortext\PostType\Document;
 use Cortext\Rest\DocumentVisibilityController;
 use WorDBless\BaseTestCase;
@@ -26,11 +27,11 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 	private array $site_users = array();
 
 	/**
-	 * Capability the last user query asked for.
+	 * Roles the last user query asked for.
 	 *
-	 * @var string
+	 * @var string[]
 	 */
-	private string $queried_capability = '';
+	private array $queried_roles = array();
 
 	public function set_up(): void {
 		parent::set_up();
@@ -56,8 +57,8 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 	 */
 	public function answer_user_query( $result, $query ) {
 		unset( $result );
-		$this->queried_capability = (string) ( $query->query_vars['capability'] ?? '' );
-		$query->total_users       = count( $this->site_users );
+		$this->queried_roles = (array) ( $query->query_vars['role__in'] ?? array() );
+		$query->total_users  = count( $this->site_users );
 		return $this->site_users;
 	}
 
@@ -88,7 +89,7 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 		$this->assertFalse( $people['Eve']['isAuthor'] );
 		// The site's user list is cut to people who can open Cortext before
 		// the cap, so a crowd of Subscribers can't push Editors out.
-		$this->assertSame( Document::CAPABILITY, $this->queried_capability );
+		$this->assertSame( Capabilities::user_query_args( Document::CAPABILITY )['role__in'], $this->queried_roles );
 
 		$roles = array_column( $data['groups'], 'total', 'role' );
 		$this->assertSame(

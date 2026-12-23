@@ -17,3 +17,7 @@ define( 'CORTEXT_URL', 'http://example.org/wp-content/plugins/cortext/' );
 define( 'CORTEXT_VERSION', 'test' );
 
 \WorDBless\Load::load();
+
+// Always on in the plugin, so every test checks Cortext's capabilities as
+// the site does.
+( new \Cortext\Capabilities() )->register();

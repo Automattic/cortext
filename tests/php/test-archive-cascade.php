@@ -441,21 +441,22 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		);
 		$this->archive_cascade->archive( $post_id );
 
-		$edit_caps = $this->archive_cascade->preserve_original_status_capabilities(
-			array( 'edit_others_posts' ),
+		$cap         = get_post_type_object( Document::POST_TYPE )->cap;
+		$edit_caps   = $this->archive_cascade->preserve_original_status_capabilities(
+			array( $cap->edit_others_posts ),
 			'edit_post',
 			$user_id,
 			array( $post_id )
 		);
 		$delete_caps = $this->archive_cascade->preserve_original_status_capabilities(
-			array( 'delete_others_posts' ),
+			array( $cap->delete_others_posts ),
 			'delete_post',
 			$user_id,
 			array( $post_id )
 		);
 
-		$this->assertContains( 'edit_private_posts', $edit_caps );
-		$this->assertContains( 'delete_private_posts', $delete_caps );
+		$this->assertContains( $cap->edit_private_posts, $edit_caps );
+		$this->assertContains( $cap->delete_private_posts, $delete_caps );
 	}
 
 	public function test_updating_status_cannot_archive_a_trashed_document(): void {

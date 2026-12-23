@@ -13,6 +13,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Admin\Screen;
+use Cortext\Capabilities;
 use Cortext\Runtime\UsageStats;
 use WP_Error;
 use WP_REST_Request;
@@ -78,7 +79,7 @@ final class UsageStatsController {
 	}
 
 	public function can_manage(): bool {
-		return current_user_can( 'manage_options' );
+		return current_user_can( Capabilities::MANAGE );
 	}
 
 	public function update( WP_REST_Request $request ): WP_REST_Response|WP_Error {

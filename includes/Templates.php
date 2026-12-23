@@ -117,7 +117,7 @@ final class Templates {
 		}
 		// The default decides what New creates for everyone, so changing it
 		// takes more than access to the template itself.
-		if ( array_key_exists( 'is_default', $payload ) && ! current_user_can( 'edit_others_posts' ) ) {
+		if ( array_key_exists( 'is_default', $payload ) && ! current_user_can( get_post_type_object( TemplatePostType::POST_TYPE )->cap->edit_others_posts ) ) {
 			return new WP_Error(
 				'cortext_template_default_forbidden',
 				__( "You can't change the default template.", 'cortext' ),

@@ -15,9 +15,9 @@ jest.mock( '../../../src/components/UsageStatsToggle', () => ( {
 	useSaveUsageStats: () => mockSaveUsageStats,
 } ) );
 
-function settings( { manageOptions = true, decided = false } = {} ) {
+function settings( { manageCortext = true, decided = false } = {} ) {
 	window.cortextSettings = {
-		capabilities: { manageOptions },
+		capabilities: { manageCortext },
 		usageStats: { enabled: false, locked: false, decided },
 	};
 }
@@ -65,7 +65,7 @@ it( 'goes from the look to usage statistics, and back', () => {
 } );
 
 it( 'leaves usage statistics out for whoever can’t or needn’t choose', () => {
-	settings( { manageOptions: false } );
+	settings( { manageCortext: false } );
 	const { unmount } = render( <Onboarding onFinish={ jest.fn() } /> );
 	expect( screen.queryByText( 'Step 1 of 2' ) ).toBeNull();
 	expect(

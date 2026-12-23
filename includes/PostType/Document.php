@@ -67,20 +67,31 @@ final class Document {
 	public const COLLECTION_COLORS = 6;
 
 	/**
-	 * Capability needed to use Cortext at all. Documents are private by
-	 * default and creating private posts needs `publish_posts`, so roles
-	 * without it (Contributor) can't work in Cortext.
+	 * Capability needed to use Cortext at all. Unless a role or user sets
+	 * it, it follows `publish_posts` (see `Capabilities`): documents are
+	 * private by default and creating private posts needs publishing, so
+	 * roles without it (Contributor) can't work in Cortext.
 	 */
-	public const CAPABILITY = 'publish_posts';
+	public const CAPABILITY = 'use_cortext';
 
 	/**
-	 * Primitive caps that differ from core `post` caps. Shared with fields so
-	 * both post types gate the same way.
+	 * Capability type of documents, properties and templates, so their
+	 * primitive caps are `edit_others_cortext_documents` and so on.
+	 *
+	 * @var string[]
+	 */
+	public const CAPABILITY_TYPE = array( 'cortext_document', 'cortext_documents' );
+
+	/**
+	 * Primitive caps that differ from the ones the capability type gives.
+	 * Creating and editing need the publish capability, since documents are
+	 * private. Shared with properties and templates so all three gate the
+	 * same way.
 	 *
 	 * @var array<string,string>
 	 */
 	public const CAPABILITIES = array(
-		'edit_posts' => self::CAPABILITY,
+		'edit_posts' => 'publish_cortext_documents',
 	);
 
 	/**
@@ -1993,7 +2004,7 @@ final class Document {
 					// and writes it directly.
 					'thumbnail',
 				),
-				'capability_type'       => 'post',
+				'capability_type'       => self::CAPABILITY_TYPE,
 				'capabilities'          => self::CAPABILITIES,
 				'map_meta_cap'          => true,
 				'can_export'            => true,

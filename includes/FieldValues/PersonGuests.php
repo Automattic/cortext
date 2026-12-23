@@ -11,6 +11,7 @@ namespace Cortext\FieldValues;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Capabilities;
 use Cortext\Mention\People;
 use WP_User;
 
@@ -130,10 +131,9 @@ final class PersonGuests {
 		$members = array_values(
 			array_filter(
 				get_users(
-					array(
+					Capabilities::user_query_args( People::MEMBER_CAPABILITY ) + array(
 						'search'         => $name,
 						'search_columns' => array( 'display_name' ),
-						'capability'     => People::MEMBER_CAPABILITY,
 						'count_total'    => false,
 					)
 				),

@@ -43,6 +43,11 @@ export function isExperimentEnabled( id ) {
 }
 
 export function canManageCortextSettings() {
+	return getSettings()?.capabilities?.manageCortext === true;
+}
+
+// The site's look for readers is a WordPress setting.
+export function canManageSiteSettings() {
 	return getSettings()?.capabilities?.manageOptions === true;
 }
 

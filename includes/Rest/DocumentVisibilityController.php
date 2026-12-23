@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Capabilities;
 use Cortext\PostType\Document;
 use WP_Error;
 use WP_Post;
@@ -86,11 +87,10 @@ final class DocumentVisibilityController {
 		$me      = get_current_user_id();
 
 		$users = get_users(
-			array(
-				'number'     => self::MAX_USERS + 1,
-				'capability' => Document::CAPABILITY,
-				'orderby'    => 'display_name',
-				'order'      => 'ASC',
+			Capabilities::user_query_args( Document::CAPABILITY ) + array(
+				'number'  => self::MAX_USERS + 1,
+				'orderby' => 'display_name',
+				'order'   => 'ASC',
 			)
 		);
 

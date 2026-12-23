@@ -12,6 +12,7 @@ namespace Cortext\Mention;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Admin\Screen;
+use Cortext\Capabilities;
 use WP_User;
 use WP_User_Query;
 
@@ -40,8 +41,7 @@ final class People {
 	 * @return array<int,array{id:int,name:string,avatar:string}>
 	 */
 	public function search( string $search, int $document_id, int $limit ): array {
-		$args = array(
-			'capability'  => self::MEMBER_CAPABILITY,
+		$args = Capabilities::user_query_args( self::MEMBER_CAPABILITY ) + array(
 			'number'      => $limit * self::CANDIDATE_FACTOR,
 			// ID breaks ties so pages never skip or repeat people.
 			'orderby'     => array(

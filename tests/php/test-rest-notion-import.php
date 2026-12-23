@@ -5903,7 +5903,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			$user = get_userdata( (int) $id );
 			if (
 				$user instanceof WP_User
-				&& ( empty( $vars['capability'] ) || user_can( $user, $vars['capability'] ) )
+				&& ( empty( $vars['role__in'] ) || array_intersect( array_keys( $user->caps ), $vars['role__in'] ) )
 				&& 0 === strcasecmp( $user->display_name, (string) $vars['search'] )
 			) {
 				$ids[] = (int) $user->ID;

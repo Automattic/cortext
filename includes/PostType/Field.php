@@ -624,7 +624,7 @@ final class Field {
 				'has_archive'        => false,
 				'hierarchical'       => false,
 				'supports'           => array( 'title', 'custom-fields' ),
-				'capability_type'    => 'post',
+				'capability_type'    => Document::CAPABILITY_TYPE,
 				'capabilities'       => Document::CAPABILITIES,
 				'map_meta_cap'       => true,
 				'can_export'         => true,

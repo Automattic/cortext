@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Capabilities;
 use Cortext\PostType\Document;
 use Cortext\Runtime\Experiments;
 use WP_Error;
@@ -64,7 +65,7 @@ final class ExperimentsController {
 	}
 
 	public function can_manage(): bool {
-		return current_user_can( 'manage_options' );
+		return current_user_can( Capabilities::MANAGE );
 	}
 
 	public function get_experiments(): WP_REST_Response {
@@ -96,7 +97,7 @@ final class ExperimentsController {
 	 */
 	private function response_data(): array {
 		return array(
-			'canManage'   => current_user_can( 'manage_options' ),
+			'canManage'   => current_user_can( Capabilities::MANAGE ),
 			'experiments' => $this->experiments->list(),
 		);
 	}

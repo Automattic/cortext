@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Capabilities;
 use Cortext\PostType\Document;
 use Cortext\Rest\PeopleController;
 use WorDBless\BaseTestCase;
@@ -68,7 +69,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		$this->assertSame( 'Jane Doe', $data[0]['name'] );
 		$this->assertNotSame( '', $data[0]['avatar'] );
 		$this->assertSame( array( 'display_name' ), $this->last_query_vars['search_columns'] );
-		$this->assertSame( Document::CAPABILITY, $this->last_query_vars['capability'] );
+		$this->assertSame( Capabilities::user_query_args( Document::CAPABILITY )['role__in'], $this->last_query_vars['role__in'] );
 	}
 
 	public function test_search_leaves_out_people_who_cannot_read_the_document(): void {
@@ -241,7 +242,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 
 	/**
 	 * WorDBless can't run user queries, so answer them from its in-memory
-	 * users: same capability, same columns, same order.
+	 * users: same roles, same columns, same order.
 	 *
 	 * @param array|null    $results Results so far.
 	 * @param WP_User_Query $query   The query.
@@ -252,7 +253,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		$vars                  = $query->query_vars;
 		$this->last_query_vars = array_filter(
 			array(
-				'capability'     => $vars['capability'] ?? null,
+				'role__in'       => $vars['role__in'] ?? array(),
 				'search_columns' => $vars['search_columns'] ?? array(),
 				'orderby'        => $vars['orderby'] ?? null,
 			)
@@ -266,7 +267,8 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 			if ( ! $user instanceof WP_User ) {
 				continue;
 			}
-			if ( ! empty( $vars['capability'] ) && ! user_can( $user, $vars['capability'] ) ) {
+			// Roles and capabilities set on the user are both stored names.
+			if ( ! empty( $vars['role__in'] ) && ! array_intersect( array_keys( $user->caps ), $vars['role__in'] ) ) {
 				continue;
 			}
 			if ( '' !== $needle ) {

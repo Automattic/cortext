@@ -134,7 +134,7 @@ final class Template {
 					// `menu_order` sets the order of the New menus.
 					'page-attributes',
 				),
-				'capability_type'       => 'post',
+				'capability_type'       => Document::CAPABILITY_TYPE,
 				'capabilities'          => Document::CAPABILITIES,
 				'map_meta_cap'          => true,
 				'can_export'            => true,

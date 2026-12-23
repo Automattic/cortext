@@ -23,7 +23,7 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 
 The first three return the results in `items`, and how many there are in `pagination` (`total` and `total_pages`), like WordPress's own query abilities. The two that return documents take the page to read in `pagination` too (`page` and `per_page`).
 
-Every ability needs `publish_posts` (`Document::CAPABILITY`), and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
+Every ability needs `use_cortext` (`Document::CAPABILITY`, which follows `publish_posts` unless a role or user sets it), and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
 
 ## WP-CLI
 

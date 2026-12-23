@@ -33,12 +33,12 @@ jest.mock( '@wordpress/i18n', () => ( {
 jest.mock( '@wordpress/notices', () => ( { store: 'core/notices' } ) );
 
 function setSettings( {
-	manageOptions = true,
+	manageCortext = true,
 	enabled = false,
 	locked = false,
 } ) {
 	window.cortextSettings = {
-		capabilities: { manageOptions },
+		capabilities: { manageCortext },
 		usageStats: { enabled, locked },
 	};
 }
@@ -51,7 +51,7 @@ describe( 'UsageStatsToggle', () => {
 	} );
 
 	it( 'shows nothing to people who can’t change it', () => {
-		setSettings( { manageOptions: false } );
+		setSettings( { manageCortext: false } );
 		const { container } = render( <UsageStatsToggle /> );
 		expect( container ).toBeEmptyDOMElement();
 	} );

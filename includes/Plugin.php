@@ -93,6 +93,7 @@ final class Plugin {
 
 	public function boot(): void {
 
+		( new Capabilities() )->register();
 		( new IndexedDefaultMetadata() )->register();
 		( new XmlRpcGuard() )->register();
 		( new Screen() )->register();

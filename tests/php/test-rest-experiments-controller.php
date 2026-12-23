@@ -68,7 +68,7 @@ final class Test_Rest_Experiments_Controller extends BaseTestCase {
 		);
 	}
 
-	public function test_put_requires_manage_options(): void {
+	public function test_put_requires_manage_cortext(): void {
 		$this->register_sample_experiment();
 		wp_set_current_user( $this->create_user( 'editor' ) );
 

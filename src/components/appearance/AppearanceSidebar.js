@@ -27,7 +27,7 @@ import StyleSection, { StyleVisual } from './StyleSection';
 import SummaryRow from './SummaryRow';
 import useAppearance from '../../hooks/useAppearance';
 import {
-	canManageCortextSettings,
+	canManageSiteSettings,
 	isPublicWebAffordancesEnabled,
 } from '../../settings';
 import {
@@ -300,7 +300,7 @@ export default function AppearanceSidebar( { onBack } ) {
 	// desktop app, which has no public pages and no publish button.
 	const hasReaders = isPublicWebAffordancesEnabled();
 	const forReaders = hasReaders && asPublished;
-	const canManage = canManageCortextSettings();
+	const canManage = canManageSiteSettings();
 	const [ editing, setEditing ] = useState( null );
 	const { createSuccessNotice, createErrorNotice } =
 		useDispatch( noticesStore );

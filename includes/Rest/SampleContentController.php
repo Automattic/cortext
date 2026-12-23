@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Capabilities;
 use Cortext\CLI\SeedDummyCollections;
 use Cortext\SampleContent;
 use Cortext\Documents;
@@ -43,7 +44,7 @@ final class SampleContentController {
 	public function can_seed(): bool {
 		// Seeding updates the sample documents and properties wherever they
 		// already exist, whoever owns them.
-		return current_user_can( 'manage_options' );
+		return current_user_can( Capabilities::MANAGE );
 	}
 
 	public function seed(): WP_REST_Response|WP_Error {
