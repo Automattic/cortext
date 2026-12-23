@@ -177,6 +177,7 @@ final class PublicViewFields {
 			$layout = self::layout( $view, $type );
 			$keys[] = self::date_key( $layout, $field_ids );
 			$keys[] = 'timeline' === $type ? ( $layout['endField'] ?? null ) : null;
+			$keys[] = $layout['colorField'] ?? null;
 		}
 
 		return array_fill_keys( array_filter( $keys, 'is_string' ), true );

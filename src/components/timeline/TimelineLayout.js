@@ -36,6 +36,7 @@ import TimelineView, {
 } from './TimelineView';
 import { barGeometry, dayAtOffset } from './timelineGeometry';
 import cancelOnEscape from '../dateLayouts/cancelOnEscape';
+import { colorStyle } from '../dateLayouts/colorBy';
 
 // A pointer that moves less than this opens the row instead of moving it.
 const CLICK_DISTANCE = 4;
@@ -63,7 +64,7 @@ function trackOffset( event, rect ) {
 // A bar that moves when dragged, and whose ends change the start and the
 // end. With the keyboard, the arrows move it or its ends a day at a time,
 // or a week with Shift.
-function EditableBar( { entry, span, title, label, row, onOpen } ) {
+function EditableBar( { entry, span, title, label, row, onOpen, color } ) {
 	const { canMove, change, instructionsId } =
 		useContext( TimelineEditContext );
 	const [ drag, setDrag ] = useState( null );
@@ -122,7 +123,8 @@ function EditableBar( { entry, span, title, label, row, onOpen } ) {
 
 	// A milestone being stretched shows as the bar it becomes.
 	let className = barClassName(
-		shown.end > entry.end ? { ...shown, hasEnd: true } : entry
+		shown.end > entry.end ? { ...shown, hasEnd: true } : entry,
+		color
 	);
 	if ( movable ) {
 		className += ' is-editable';
@@ -135,7 +137,11 @@ function EditableBar( { entry, span, title, label, row, onOpen } ) {
 		<>
 			<div
 				className={ className }
-				style={ { insetInlineStart: offset, width } }
+				style={ {
+					insetInlineStart: offset,
+					width,
+					...colorStyle( color ),
+				} }
 				onPointerMove={ onPointerMove }
 				onPointerUp={ endDrag }
 				onPointerCancel={ () => setDrag( null ) }
