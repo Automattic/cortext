@@ -1,0 +1,28 @@
+// Pieces of `.cortext-document-icon` that the editor and the public page draw
+// alike. Each sets its own sizes for images.
+@mixin box {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	line-height: 1;
+	vertical-align: middle;
+}
+
+@mixin emoji-font {
+	font-family:
+		"Apple Color Emoji",
+		"Segoe UI Emoji",
+		"Noto Color Emoji",
+		"Twemoji Mozilla",
+		sans-serif;
+}
+
+// The drawing of a library icon.
+@mixin glyph {
+	width: var(--cortext-document-icon-glyph-size);
+	min-width: var(--cortext-document-icon-glyph-size);
+	height: var(--cortext-document-icon-glyph-size);
+	flex: 0 0 var(--cortext-document-icon-glyph-size);
+	max-width: none;
+}

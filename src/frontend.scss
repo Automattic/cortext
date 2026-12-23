@@ -14,20 +14,20 @@
 @use "./blocks/to-do-list/style" as to-do-list;
 @use "./blocks/callout/style" as callout;
 @use "./blocks/bookmark/style" as bookmark;
+@use "./blocks/document-cover/banner" as cover;
 @use "./blocks/document-icon/style" as document-icon;
+@use "./components/document-icon" as icon;
 @use "./components/mention/person-mention";
 @use "./components/mention/link-mention";
 @use "./styles/property-reference";
 @use "./components/fields/Chip" as chip;
 @use "./components/fields/url-link";
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
-@use "./components/mention/collection-color" as mention;
+@use "./components/mention/document-mention";
 @use "./components/appearance/tiles";
 @use "./components/ReaderAppearance";
 @use "./components/relations/relation-refs";
 @use "./components/SubItemsToggle";
-
-$mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
 .cortext-public-page {
 	margin: 0;
@@ -115,84 +115,8 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 .cortext-mention {
-	display: inline;
-	position: relative;
-	padding: 0 0.18em 0 1.35em;
-	border-radius: 3px;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	line-height: inherit;
-	text-decoration-line: underline;
-	text-decoration-thickness: 0.06em;
-	text-underline-offset: 0.12em;
-	vertical-align: baseline;
-	white-space: nowrap;
-	box-decoration-break: clone;
-	-webkit-box-decoration-break: clone;
-	user-select: text;
-	-webkit-user-select: text;
 
-	&::before {
-		content: "";
-		display: inline-block;
-		position: absolute;
-		top: 50%;
-		left: 0.18em;
-		width: 0.95em;
-		height: 0.95em;
-		background: var(--cortext-mention-icon-color, currentcolor);
-		line-height: 1;
-		opacity: 0.7;
-		transform: translateY(-50%);
-		-webkit-mask:
-			var(--cortext-mention-icon-mask, $mention-document-icon)
-			center / contain no-repeat;
-		mask:
-			var(--cortext-mention-icon-mask, $mention-document-icon) center /
-			contain no-repeat;
-	}
-
-	&[data-crtxt-icon-emoji]::before {
-		content: attr(data-crtxt-icon-emoji);
-		width: 0.95em;
-		height: auto;
-		background: none;
-		opacity: 1;
-		line-height: 1;
-		text-align: center;
-		-webkit-mask: none;
-		mask: none;
-	}
-
-	&[data-crtxt-icon-image]::before {
-		border-radius: 2px;
-		background:
-			var(--cortext-mention-icon-image) center / cover
-			no-repeat;
-		opacity: 1;
-		-webkit-mask: none;
-		mask: none;
-	}
-
-	&:hover {
-		background: var(--cortext-gray-100);
-		color: inherit;
-		text-decoration: none;
-	}
-
-	&:focus-visible {
-		outline: var(--cortext-focus-ring);
-		outline-offset: 1px;
-	}
-
-	@include mention.collection-color;
-
-	&--missing {
-		color: var(--cortext-gray-700);
-		background: transparent;
-		text-decoration: line-through;
-	}
+	@include document-mention.styles;
 }
 
 // Following the site, the page's text and background are the theme's.
@@ -247,42 +171,23 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // -- Document identity: cover and icon (PHP-rendered markup) -------------
 // tech-debt.md#td-published-styles-second-copy
 // The cover/icon render callbacks emit these persisted classes on the public
-// page. The icon block's layout is shared with the editor
-// (blocks/document-icon/_style.scss); the editor styles the cover from its
-// block edit partial, which the front end doesn't load, so its rules live
-// here too.
+// page. What the editor draws the same way comes from shared partials; the
+// icon's image sizes are still set on each side.
 
 .cortext-document-cover-block {
-	position: relative;
-	height: clamp(140px, 26vh, 260px);
 	margin: 0;
 
-	&__image,
-	img {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
+	@include cover.banner;
 }
 
 .cortext-document-icon {
 	--cortext-document-icon-glyph-size: 44px;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: 0 0 auto;
-	line-height: 1;
-	vertical-align: middle;
+
+	@include icon.box;
 
 	&--emoji {
-		// prettier-ignore
-		font-family:
-			"Apple Color Emoji",
-			"Segoe UI Emoji",
-			"Noto Color Emoji",
-			"Twemoji Mozilla",
-			sans-serif;
+
+		@include icon.emoji-font;
 	}
 
 	&--image {
@@ -304,11 +209,8 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	}
 
 	&--wp svg {
-		width: var(--cortext-document-icon-glyph-size);
-		min-width: var(--cortext-document-icon-glyph-size);
-		height: var(--cortext-document-icon-glyph-size);
-		flex: 0 0 var(--cortext-document-icon-glyph-size);
-		max-width: none;
+
+		@include icon.glyph;
 		// Admin themes svg fill to currentColor globally; the public page
 		// doesn't, so the saved icon color wouldn't reach the glyph otherwise.
 		fill: currentcolor;
