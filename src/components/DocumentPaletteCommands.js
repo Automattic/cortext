@@ -45,6 +45,7 @@ import {
 	useRunFromPalette,
 } from './paletteCommandUtils';
 import PublishPaletteCommands from './PublishPaletteCommands';
+import DocumentIdentityCommands from './palette/DocumentIdentityCommands';
 import { rowHref } from './relations/relationUtils';
 
 const ARCHIVED_STATUS = 'crtxt_archived';
@@ -282,7 +283,14 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			} ),
 	} );
 
-	return null;
+	return (
+		<DocumentIdentityCommands
+			record={ record }
+			canChange={ permissions.canUpdate && isActive && ! isLocked }
+			run={ run }
+			openPrompt={ openPrompt }
+		/>
+	);
 }
 
 export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
