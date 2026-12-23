@@ -1068,18 +1068,30 @@ final class Document {
 			);
 		}
 
-		// The row also joins every collection this one is a kind of.
-		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
-			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
-				return new WP_Error(
-					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to add documents to this collection.', 'cortext' ),
-					array( 'status' => rest_authorization_required_code() )
-				);
-			}
+		if ( ! self::can_add_rows( $collection_id ) ) {
+			return new WP_Error(
+				'cortext_membership_collection_forbidden',
+				__( 'You are not allowed to add documents to this collection.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
 		}
 
 		return $prepared_post;
+	}
+
+	/**
+	 * Whether the current user can add documents to a collection. A row also
+	 * joins every collection this one is a kind of, so all of them count.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function can_add_rows( int $collection_id ): bool {
+		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
+			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

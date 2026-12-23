@@ -94,6 +94,9 @@
 	}
 
 	&__day {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
 		box-sizing: border-box;
 		padding: $grid-unit-05;
 
@@ -103,6 +106,20 @@
 
 		&.is-outside {
 			background: var(--cortext-gray-100);
+		}
+	}
+
+	// A day's "+" shows on hover, and stays reachable by keyboard.
+	&__new-row.components-button {
+		opacity: 0;
+
+		@media (hover: none) {
+			opacity: 1;
+		}
+
+		&:focus-visible,
+		.cortext-calendar__day:hover & {
+			opacity: 1;
 		}
 	}
 
@@ -176,6 +193,19 @@
 		}
 	}
 
+	// The handle lies over the end of the title, which needs the room of a
+	// day while the handle doesn't show.
+	&__card {
+		position: relative;
+	}
+
+	&__card .cortext-board__card-handle {
+		position: absolute;
+		inset-inline-end: $grid-unit-05;
+		margin: 0;
+		background: var(--cortext-canvas-surface);
+	}
+
 	&__item.continues-before &__card {
 		border-start-start-radius: 0;
 		border-end-start-radius: 0;
@@ -231,4 +261,11 @@
 		border-radius: 6px;
 		background: var(--cortext-gray-100);
 	}
+}
+
+// The list behind a day's "more", out of the way of the days under it while a
+// card is dragged out of it. Not hidden: it would lose the focus and close.
+.components-popover:has(.cortext-calendar__day-list.is-dragged-from) {
+	opacity: 0;
+	pointer-events: none;
 }

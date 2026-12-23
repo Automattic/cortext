@@ -1,0 +1,216 @@
+/**
+ * Tests for `src/components/calendar/CalendarLayout.js`.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import CalendarLayout from '../../../../src/components/calendar/CalendarLayout';
+
+jest.mock( '../../../../src/utils/siteDay', () => ( {
+	...jest.requireActual( '../../../../src/utils/siteDay' ),
+	siteToday: () => '2026-12-10',
+} ) );
+
+const titleField = {
+	id: 'title',
+	label: 'Title',
+	getValue: ( { item } ) => item.title,
+	render: ( { item } ) => <span>{ item.title }</span>,
+};
+const dueField = {
+	id: 'field-1',
+	label: 'Due',
+	type: 'date',
+	getValue: ( { item } ) => item.meta[ 'field-1' ] ?? null,
+};
+const createdField = {
+	id: 'created_at',
+	label: 'Created',
+	type: 'datetime',
+	editable: false,
+	getValue: ( { item } ) => item.created_at,
+};
+const fields = [ titleField, dueField, createdField ];
+const rows = [
+	{
+		id: 1,
+		title: 'Open task',
+		status: 'private',
+		meta: { 'field-1': '2026-12-08' },
+	},
+	{
+		id: 2,
+		title: 'Archived task',
+		status: 'crtxt_archived',
+		meta: { 'field-1': '2026-12-09' },
+	},
+	{
+		id: 3,
+		title: 'Locked task',
+		status: 'private',
+		cortext_frozen: true,
+		meta: { 'field-1': '2026-12-09' },
+	},
+];
+
+function renderLayout( props = {} ) {
+	const renderNewRow = jest.fn( ( presetMeta, label ) => (
+		<button type="button" data-meta={ JSON.stringify( presetMeta ) }>
+			{ label }
+		</button>
+	) );
+	render(
+		<CalendarLayout
+			view={ { fields: [], layout: {} } }
+			layout={ {} }
+			fields={ fields }
+			rows={ rows }
+			onMoveRow={ jest.fn() }
+			renderNewRow={ renderNewRow }
+			{ ...props }
+		/>
+	);
+	return renderNewRow;
+}
+
+describe( 'CalendarLayout', () => {
+	it( 'moves rows that can be edited and leaves locked ones', () => {
+		renderLayout();
+
+		expect(
+			screen.getByRole( 'button', { name: 'Move: Open task' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Archived task' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Locked task' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'leaves rows the user can’t edit in place, and closed', () => {
+		renderLayout( {
+			onOpenRow: jest.fn(),
+			rows: [ { ...rows[ 0 ], cortext_can_edit: false } ],
+		} );
+
+		expect( screen.getByText( 'Open task' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /Open task/ } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'creates rows on a day with its date', () => {
+		renderLayout();
+
+		const button = screen.getByRole( 'button', {
+			name: 'New document on Thursday, December 10',
+		} );
+		expect( JSON.parse( button.dataset.meta ) ).toEqual( {
+			'field-1': '2026-12-10',
+		} );
+	} );
+
+	it( 'offers no day the view’s filters would hide a new row on', () => {
+		renderLayout( {
+			filters: [
+				{ field: 'field-1', operator: 'after', value: '2026-12-15' },
+			],
+		} );
+
+		expect(
+			screen.queryByRole( 'button', {
+				name: 'New document on Thursday, December 10',
+			} )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'New document on Wednesday, December 16',
+			} )
+		).toBeInTheDocument();
+	} );
+
+	it( 'neither moves nor creates by Created', () => {
+		const renderNewRow = renderLayout( {
+			layout: { dateField: 'created_at' },
+			rows: rows.map( ( row ) => ( {
+				...row,
+				created_at: '2026-12-03T10:00:00+00:00',
+			} ) ),
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Open task' } )
+		).not.toBeInTheDocument();
+		expect( renderNewRow ).not.toHaveBeenCalled();
+	} );
+
+	it( 'holds a dragged card’s place with the board’s outline and lifts its copy', async () => {
+		renderLayout();
+		const handle = screen.getByRole( 'button', {
+			name: 'Move: Open task',
+		} );
+		const card = handle.closest( '.cortext-calendar__card' );
+		fireEvent.keyDown( handle, { code: 'Space' } );
+
+		await waitFor( () => expect( card ).toHaveClass( 'is-dragging' ) );
+		expect( card.closest( '.cortext-calendar__item' ) ).not.toBeVisible();
+		const outline = document.querySelectorAll(
+			'.cortext-board__drop-placeholder'
+		);
+		expect( outline ).toHaveLength( 1 );
+		expect(
+			document.querySelector(
+				'.cortext-drag-lift .cortext-calendar__card'
+			)
+		).toHaveTextContent( 'Open task' );
+	} );
+
+	it( 'shows the calendar read-only without `onMoveRow`', () => {
+		renderLayout( { onMoveRow: undefined } );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Open task' } )
+		).not.toBeInTheDocument();
+	} );
+
+	describe( 'after Escape cancels a drag', () => {
+		const pointer = ( type, target, at = {} ) =>
+			fireEvent(
+				target,
+				new window.MouseEvent( type, {
+					bubbles: true,
+					button: 0,
+					...at,
+				} )
+			);
+
+		it( 'does not open the row when the pointer lets go', async () => {
+			const onOpenRow = jest.fn();
+			renderLayout( { onOpenRow } );
+			const card = screen
+				.getByRole( 'button', { name: 'Open task' } )
+				.closest( '.cortext-calendar__card' );
+			// jsdom has no PointerEvent, and dnd-kit asks for the main pointer.
+			const down = new window.MouseEvent( 'pointerdown', {
+				bubbles: true,
+				button: 0,
+			} );
+			Object.assign( down, { isPrimary: true, pointerType: 'mouse' } );
+			fireEvent( card, down );
+			pointer( 'pointermove', document, { clientX: 20 } );
+			await waitFor( () => expect( card ).toHaveClass( 'is-dragging' ) );
+			fireEvent.keyDown( document, { key: 'Escape', code: 'Escape' } );
+			await waitFor( () =>
+				expect( card ).not.toHaveClass( 'is-dragging' )
+			);
+			// dnd-kit stops the click itself for 50ms.
+			await new Promise( ( resolve ) => setTimeout( resolve, 80 ) );
+			fireEvent.click( card, { detail: 1 } );
+			expect( onOpenRow ).not.toHaveBeenCalled();
+
+			pointer( 'pointerdown', card );
+			fireEvent.click( card, { detail: 1 } );
+			expect( onOpenRow ).toHaveBeenCalledTimes( 1 );
+		} );
+	} );
+} );
