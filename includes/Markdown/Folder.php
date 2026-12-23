@@ -96,7 +96,7 @@ final class Folder {
 	 * `FORMAT` get what they lack.
 	 */
 	private const FORMAT_OPTION = 'cortext_markdown_folder_format';
-	private const FORMAT        = 3;
+	private const FORMAT        = 4;
 
 	/** Option with the UUIDs of the collections that shared their title when files were last looked at. */
 	private const REPEATED_OPTION = 'cortext_markdown_folder_repeated';
@@ -574,8 +574,8 @@ final class Folder {
 	/**
 	 * Has files of a folder from before some things were in them written
 	 * again, only those that lack something: collections, rows with an ID
-	 * number, orders and templates, and since the third version documents
-	 * with images.
+	 * number, orders and templates, and since the fourth version documents
+	 * with images or other files.
 	 */
 	public static function upgrade(): void {
 		$from = (int) get_option( self::FORMAT_OPTION, 0 );

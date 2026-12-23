@@ -7,11 +7,11 @@
  * and edit: text, numbers, true or false, dates as stored, lists for
  * multi-selects, links to the related documents' files for relations
  * (their titles without a folder; one value when the relation holds one
- * document), and
- * file URLs for files. A property whose name is taken, by a front matter
- * entry or another collection's property, gets the collection's name in
- * parentheses (see `Names`). Of a collection the folder's owner can't open, only a UUID
- * goes in `traits`, as in the app, and none of its properties.
+ * document), and links for files. A property whose name is taken, by a
+ * front matter entry or another collection's property, gets the
+ * collection's name in parentheses (see `Names`). Of a collection the
+ * folder's owner can't open, only a UUID goes in `traits`, as in the app,
+ * and none of its properties.
  *
  * Formulas and rollups aren't written; Cortext fills them in. Nor are
  * unticked checkboxes, which read as empty. The number of an ID property
@@ -69,8 +69,8 @@ final class Properties {
 	 *
 	 * @param WP_Post  $post     Document.
 	 * @param string[] $reserved Entry names already taken.
-	 * @param bool     $by_id    Give collections and relations as document
-	 *                           IDs, which don't change when those do.
+	 * @param bool     $by_id    Give collections, relations and files by
+	 *                           ID, which doesn't change when those do.
 	 * @return array<string,mixed>
 	 */
 	public function entries( WP_Post $post, array $reserved, bool $by_id = false ): array {
@@ -88,9 +88,11 @@ final class Properties {
 			sort( $entries[ self::TRAITS ] );
 		}
 		foreach ( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
-			$value = $by_id && 'relation' === $field['type']
-				? Relations::relation_values( (int) $post->ID, $field['id'] )
-				: $this->value( (int) $post->ID, $field['id'], $field['type'] );
+			$value = match ( $by_id ? $field['type'] : '' ) {
+				'relation' => Relations::relation_values( (int) $post->ID, $field['id'] ),
+				'files'    => array_map( 'intval', get_post_meta( $post->ID, Relations::meta_key( $field['id'] ), false ) ),
+				default    => $this->value( (int) $post->ID, $field['id'], $field['type'] ),
+			};
 			if ( null !== $value ) {
 				$entries[ $name ] = $value;
 			}
@@ -274,7 +276,7 @@ final class Properties {
 				$value = array_map( fn( int $id ): string => $this->links?->link( $id ) ?? Names::title( $id ), array_filter( array_map( 'intval', (array) $value ), array( self::class, 'is_shown' ) ) );
 				$value = Relations::relation_is_multiple( $field['id'] ) ? array_values( $value ) : ( array_values( $value )[0] ?? null );
 			} elseif ( 'files' === $field['type'] ) {
-				$value = array_values( array_filter( array_map( static fn( $id ): string => (string) wp_get_attachment_url( (int) $id ), (array) $value ) ) );
+				$value = $this->file_links( (array) $value );
 			} elseif ( 'checkbox' === $field['type'] && null !== $value ) {
 				$value = Relations::is_truthy( $value );
 			}
@@ -525,8 +527,8 @@ final class Properties {
 		}
 
 		if ( 'files' === $type ) {
-			$urls = array_values( array_filter( array_map( static fn( $id ): string => (string) wp_get_attachment_url( (int) $id ), get_post_meta( $post_id, $key, false ) ) ) );
-			return array() === $urls ? null : $urls;
+			$files = $this->file_links( get_post_meta( $post_id, $key, false ) );
+			return array() === $files ? null : $files;
 		}
 
 		if ( in_array( $type, self::LISTS, true ) ) {
@@ -563,6 +565,48 @@ final class Properties {
 	}
 
 	/**
+	 * Links to the files of a property. One that isn't in the folder goes by
+	 * its address.
+	 *
+	 * @param array $ids Attachment IDs.
+	 * @return string[]
+	 */
+	private function file_links( array $ids ): array {
+		return array_values( array_filter( array_map( fn( $id ): string => $this->links?->attachment_link( (int) $id ) ?? (string) wp_get_attachment_url( (int) $id ), $ids ) ) );
+	}
+
+	/**
+	 * The file an entry names, or 0.
+	 *
+	 * @param string $entry Entry.
+	 */
+	private function find_file( string $entry ): int {
+		return null === $this->links ? FolderFiles::of_url( $entry ) : $this->links->attachment_in( $entry );
+	}
+
+	/**
+	 * Entries with the files as they're typed in the file, while that still
+	 * finds the same ones.
+	 *
+	 * @param WP_Post             $post     Document.
+	 * @param string[]            $reserved Entry names already taken.
+	 * @param array<string,mixed> $entries  Entries.
+	 * @param array<string,mixed> $existing Entries of the file.
+	 * @return array<string,mixed>
+	 */
+	public function with_typed_files( WP_Post $post, array $reserved, array $entries, array $existing ): array {
+		$collections = ( new Documents() )->find_traits_for_document( $post );
+		$here        = $this->links?->here();
+		foreach ( null === $here ? array() : $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
+			$typed = 'files' === $field['type'] && isset( $entries[ $name ] ) ? array_filter( (array) ( $existing[ $name ] ?? array() ), 'is_string' ) : array();
+			if ( array() !== $typed && array_map( array( $here, 'attachment_in' ), array_values( $typed ) ) === array_map( 'intval', get_post_meta( $post->ID, Relations::meta_key( $field['id'] ), false ) ) ) {
+				$entries[ $name ] = $existing[ $name ];
+			}
+		}
+		return $entries;
+	}
+
+	/**
 	 * The documents of a relation that go in the file: not the ones the
 	 * folder's owner can't open, nor the ones in the trash, which have no
 	 * file to link to. Those keep their link without the file saying so.
@@ -589,7 +633,7 @@ final class Properties {
 
 		switch ( $field['type'] ) {
 			case 'files':
-				$files = array_map( static fn( $url ): int => is_string( $url ) ? attachment_url_to_postid( $url ) : 0, (array) $value );
+				$files = array_map( fn( $entry ): int => is_string( $entry ) ? $this->find_file( $entry ) : 0, (array) $value );
 				return in_array( 0, $files, true ) ? self::UNRESOLVED : array_values( $files );
 
 			case 'multiselect':

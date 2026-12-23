@@ -91,6 +91,7 @@ final class DocumentMarkdown {
 		}
 		$properties = new Properties( $this->links );
 		$reserved   = self::reserved( $post->ID );
+		$data       = $properties->with_typed_files( $post, $reserved, $data, $existing );
 		$owned      = array_merge( $reserved, array( Properties::TRAITS ), $properties->names( $post, $reserved, $existing ), $properties->hidden( $post, $reserved, $existing ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
 	}
@@ -450,7 +451,8 @@ final class DocumentMarkdown {
 	 * @param string $address Path from the file, or URL.
 	 */
 	private function image( string $address ): int {
-		return null === $this->links ? FolderFiles::of_url( $address ) : $this->links->attachment( $address );
+		$id = null === $this->links ? FolderFiles::of_url( $address ) : $this->links->attachment( $address );
+		return wp_attachment_is_image( $id ) ? $id : 0;
 	}
 
 	/**

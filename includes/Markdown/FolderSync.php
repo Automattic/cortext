@@ -1529,7 +1529,7 @@ final class FolderSync {
 			return array();
 		}
 		$links = new Links( $this->paths, $path );
-		return array_values( array_filter( $targets, static fn( string $target ): bool => '' !== trim( $target ) && 0 === $links->wiki( $target ) ) );
+		return array_values( array_filter( $targets, static fn( string $target ): bool => '' !== trim( $target ) && ! FolderFiles::has_file_name( $target ) && 0 === $links->wiki( $target ) ) );
 	}
 
 	/**

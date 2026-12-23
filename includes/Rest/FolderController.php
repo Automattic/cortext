@@ -348,11 +348,13 @@ final class FolderController {
 		// The app hears about the files Cortext writes too: those are as
 		// Cortext left them.
 		$paths = array_map( 'strval', (array) $request['paths'] );
+
+		FolderFiles::$unsettled = array();
 		FolderWork::read( $sync->changed_among( $sync->with_folders( $paths ) ) );
 		$sync->notice_own( $paths );
 		$others = static fn( string $path ): bool => ! str_ends_with( strtolower( $path ), '.md' ) && null === Folder::own_part( $path );
 		if ( array() !== array_filter( $paths, $others ) ) {
-			// An image, or a folder that may have some.
+			// An image or another file, or a folder that may have some.
 			FolderWork::look_at_files();
 		}
 		FolderWork::run( $sync, Folder::SLICE );
@@ -389,6 +391,8 @@ final class FolderController {
 				'documents' => array_values( array_unique( $sync->changed ) ),
 				'images'    => array_values( array_unique( $sync->images ) ),
 				'looks'     => array_values( array_diff( array_unique( $sync->looks ), $sync->changed ) ),
+				// Someone may still be writing these: the app asks again.
+				'unsettled' => array_values( FolderFiles::$unsettled ),
 			) + $this->state(),
 			200
 		);
@@ -435,7 +439,7 @@ final class FolderController {
 			'doing'     => FolderWork::doing(),
 			// Names the desktop app watches too, though they may be hidden.
 			'own'       => array( Folder::ORDER, Folder::TEMPLATES ),
-			// And the kinds of images it reports.
+			// And the kinds of files it reports.
 			'types'     => FolderFiles::extensions(),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);

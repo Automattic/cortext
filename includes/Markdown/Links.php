@@ -203,6 +203,32 @@ final class Links {
 	}
 
 	/**
+	 * A Markdown link to a file from this one, or null when it has none.
+	 *
+	 * @param int $id Attachment ID.
+	 */
+	public function attachment_link( int $id ): ?string {
+		$href = $this->attachment_href( $id );
+		return null === $href ? null : '[' . self::text( rawurldecode( basename( $href ) ) ) . '](' . $href . ')';
+	}
+
+	/**
+	 * The file an entry of a files property names, or 0: a Markdown link, a
+	 * wiki link or a path.
+	 *
+	 * @param string $entry Entry.
+	 */
+	public function attachment_in( string $entry ): int {
+		$entry = trim( $entry );
+		$link  = self::parse_link( ltrim( $entry, '!' ) );
+		if ( null === $link ) {
+			return $this->attachment( $entry );
+		}
+		$href = '' === $link['href'] ? $this->embedded( $link['text'] ) : $link['href'];
+		return null === $href ? 0 : $this->attachment( $href );
+	}
+
+	/**
 	 * The path of the image with a name, or with a path that ends like that,
 	 * wherever in the folder it is.
 	 *
@@ -243,14 +269,14 @@ final class Links {
 	 * @param int    $id    Attachment ID.
 	 */
 	public function embed_again( string $typed, int $id ): ?string {
-		$address = preg_match( '/^!\[\[([^|#\]]+)(.*)$/s', $typed, $parts ) ? $this->embedded( $parts[1] ) : null;
+		$address = preg_match( '/^(!?)\[\[([^|#\]]+)(.*)$/s', $typed, $parts ) ? $this->embedded( $parts[2] ) : null;
 		if ( null === $address || $id <= 0 || $this->attachment( $address ) !== $id ) {
 			return null;
 		}
 		$path = (string) FolderFiles::path( $id );
 		foreach ( array( basename( $path ), $path ) as $target ) {
 			if ( ! preg_match( '/[\[\]|#]/', $target ) && $this->here()->embedded( $target ) === $address ) {
-				return '![[' . $target . $parts[2];
+				return $parts[1] . '[[' . $target . $parts[3];
 			}
 		}
 		return null;
@@ -308,7 +334,7 @@ final class Links {
 		foreach ( $parts as $index => $part ) {
 			$found[ $index ] = 0;
 			$parts[ $index ] = (string) preg_replace_callback(
-				'/(\b(?:src|href|poster)="|"(?:url|src|href|mediaUrl|mediaLink|poster)":"|\burl\()([^"()\s]+?)(?:#(\d+x\d+))?(?=["\)])/',
+				'/(\b(?:src|href|poster|data)="|"(?:url|src|href|mediaUrl|mediaLink|poster)":"|\burl\()([^"()\s]+?)(?:#(\d+x\d+))?(?=["\)])/',
 				function ( array $address ) use ( $index, &$found, &$all ): string {
 					$id = preg_match( '#^https?:#', $address[2] ) ? 0 : $this->attachment( $address[2] );
 					if ( 0 === $id ) {
@@ -456,8 +482,16 @@ final class Links {
 		if ( null === $href ) {
 			return null;
 		}
-		$text = str_replace( array( '\\', '[', ']' ), array( '\\\\', '\\[', '\\]' ), Names::title( $document_id ) );
-		return '[' . $text . '](' . $href . ')';
+		return '[' . self::text( Names::title( $document_id ) ) . '](' . $href . ')';
+	}
+
+	/**
+	 * Text for a link in front matter.
+	 *
+	 * @param string $text Text.
+	 */
+	private static function text( string $text ): string {
+		return str_replace( array( '\\', '[', ']' ), array( '\\\\', '\\[', '\\]' ), $text );
 	}
 
 	/**
@@ -509,8 +543,9 @@ final class Links {
 
 
 	/**
-	 * HTML with links to files of the folder pointed at a placeholder
-	 * address per document, which survives the URL cleaning blocks go
+	 * HTML with links to files of the folder pointed at their copies in
+	 * uploads, and those to documents at a placeholder address for each,
+	 * which survives the URL cleaning blocks go
 	 * through, unlike a relative path.
 	 *
 	 * @param string $html HTML rendered from Markdown.
@@ -518,9 +553,13 @@ final class Links {
 	public function mark( string $html ): string {
 		$processor = new \WP_HTML_Tag_Processor( $html );
 		while ( $processor->next_tag( 'A' ) ) {
-			$id = $this->document( (string) $processor->get_attribute( 'href' ) );
+			$href = (string) $processor->get_attribute( 'href' );
+			$id   = $this->document( $href );
+			$file = 0 === $id && self::is_relative( $href ) && FolderFiles::has_file_name( (string) strtok( $href, '#?' ) ) ? $this->attachment( $href ) : 0;
 			if ( $id > 0 ) {
 				$processor->set_attribute( 'href', self::PLACEHOLDER . $id );
+			} elseif ( $file > 0 ) {
+				$processor->set_attribute( 'href', FolderFiles::url( $file ) );
 			}
 		}
 		return $processor->get_updated_html();
@@ -590,7 +629,7 @@ final class Links {
 	 *
 	 * @param string $href Address.
 	 */
-	private static function is_relative( string $href ): bool {
+	public static function is_relative( string $href ): bool {
 		return '' !== $href && ! preg_match( '#^(?:[a-z][a-z0-9+.-]*:|/|\#|\?)#i', $href );
 	}
 

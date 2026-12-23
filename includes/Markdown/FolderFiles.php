@@ -1,9 +1,9 @@
 <?php
 /**
- * Images of the media library as files in the folder.
+ * Images and other files of the media library as files in the folder.
  *
- * An image used in a document has its original in the folder, one file
- * however many documents show it: in `attachments/` when it was added in
+ * A file used in a document has its original in the folder, one however
+ * many documents show it: in `attachments/` when it was added in
  * Cortext, or wherever it already was when it was found in the folder.
  * Cortext shows its own copy in uploads, with its sizes, so documents look
  * right while the folder is out of reach and nothing in the folder is
@@ -32,7 +32,7 @@ use Cortext\PostType\Template;
 
 final class FolderFiles {
 
-	/** Folder for images added in Cortext. */
+	/** Folder for files added in Cortext. */
 	public const FOLDER = 'attachments';
 
 	/** On an image: a path it has in the folder. One row for each. */
@@ -63,6 +63,19 @@ final class FolderFiles {
 
 	/** Largest file that's copied, either way. */
 	public const LIMIT = 100 * MB_IN_BYTES;
+
+	/** Kinds of files that are never copied: they could run in Cortext, or are documents. */
+	private const NEVER = '#^(?:text/(?:html|css|javascript|xml|markdown)|image/svg|application/(?:xhtml|xml|java|x-java|x-ms|x-sh|x-php|x-httpd))#';
+
+	/** Seconds a file that doesn't say where it ends has to be still. */
+	private const STILL = 2;
+
+	/**
+	 * Files that may still be being written, found during this request.
+	 *
+	 * @var array<string,string>
+	 */
+	public static array $unsettled = array();
 
 	/** Pixels a server with the usual memory can make smaller sizes of. */
 	private const MAX_PIXELS = 40000000;
@@ -97,21 +110,49 @@ final class FolderFiles {
 	}
 
 	/**
-	 * The extensions of the images WordPress takes.
+	 * The kinds of files that are copied, by extension: the ones WordPress
+	 * takes, without web pages and scripts.
+	 *
+	 * @return array<string,string> MIME types.
+	 */
+	private static function types(): array {
+		$types = array();
+		foreach ( get_allowed_mime_types() as $extensions => $type ) {
+			if ( ! preg_match( self::NEVER, $type ) ) {
+				$types += array_fill_keys( explode( '|', $extensions ), $type );
+			}
+		}
+		return array_diff_key( $types, array_flip( array( 'md', 'js', 'html', 'htm', 'css', 'exe', 'svg' ) ) );
+	}
+
+	/**
+	 * The extensions of the files that are copied.
 	 *
 	 * @return string[]
 	 */
 	public static function extensions(): array {
-		return explode( '|', implode( '|', array_keys( array_filter( get_allowed_mime_types(), static fn( string $type ): bool => str_starts_with( $type, 'image/' ) ) ) ) );
+		return array_map( 'strval', array_keys( self::types() ) );
 	}
 
 	/**
-	 * Whether a name is an image's.
+	 * What a file is by its name: an `image`, `audio`, `video`, another
+	 * `file`, or empty for one that's never copied.
+	 *
+	 * @param string $name Name or path.
+	 */
+	public static function kind( string $name ): string {
+		$type = self::types()[ strtolower( pathinfo( $name, PATHINFO_EXTENSION ) ) ] ?? '';
+		$kind = (string) strtok( $type, '/' );
+		return '' === $type || in_array( $kind, array( 'image', 'audio', 'video' ), true ) ? $kind : 'file';
+	}
+
+	/**
+	 * Whether a name is one of a file that's copied.
 	 *
 	 * @param string $name Name or path.
 	 */
 	public static function has_file_name( string $name ): bool {
-		return in_array( strtolower( pathinfo( $name, PATHINFO_EXTENSION ) ), self::extensions(), true );
+		return '' !== self::kind( $name );
 	}
 
 	/**
@@ -279,7 +320,7 @@ final class FolderFiles {
 
 	/**
 	 * Marks the documents and templates that use an image, to have its path
-	 * written again. One that has it in its text waits for the next sync:
+	 * written again. One with a link to it waits for the next sync:
 	 * Obsidian changes those links itself, and would mangle a file changed
 	 * at the same time. It doesn't touch the cover or the icon.
 	 *
@@ -293,7 +334,7 @@ final class FolderFiles {
 			}
 			if ( Document::POST_TYPE !== get_post_type( $user ) ) {
 				Folder::queue_template( $user );
-			} elseif ( ! $at_once && in_array( $id, self::in_text( $user ), true ) ) {
+			} elseif ( ! $at_once && in_array( $id, self::linked_in( $user ), true ) ) {
 				Folder::leave( array( $user ) );
 			} else {
 				Folder::mark( array( $user ) );
@@ -665,9 +706,9 @@ final class FolderFiles {
 	private static function can_have( int $id ): bool {
 		$owner  = Folder::owner();
 		$parent = (int) wp_get_post_parent_id( $id );
-		return wp_attachment_is_image( $id )
+		return 'attachment' === get_post_type( $id ) && ( wp_attachment_is_image( $id ) || self::has_file_name( (string) get_attached_file( $id ) ) )
 			&& ( $owner <= 0 || user_can( $owner, 'read_post', $id ) )
-			&& ( Document::POST_TYPE !== get_post_type( $parent ) || Folder::can_read( $parent ) );
+			&& ( $parent <= 0 || Document::POST_TYPE !== get_post_type( $parent ) || Folder::can_read( $parent ) );
 	}
 
 	/**
@@ -870,19 +911,80 @@ final class FolderFiles {
 	}
 
 	/**
-	 * Whether there's an image at a path Cortext can show: a file of the
-	 * folder, not too large, that is the kind of image its name says and
+	 * Whether there's a file at a path Cortext can show: one of the
+	 * folder, whole and not too large, that is what its name says and
 	 * WordPress takes.
 	 *
 	 * @param string $path Path in the folder.
 	 */
 	public static function can_take( string $path ): bool {
 		$file = Folder::absolute( $path );
-		if ( ! wp_check_filetype( $path )['type'] || ! is_file( $file ) || ! is_readable( $file ) || ! self::is_inside( $path ) || filesize( $file ) > self::LIMIT ) {
+		if ( ! self::has_file_name( $path ) || ! is_file( $file ) || ! is_readable( $file ) || ! self::is_inside( $path ) || filesize( $file ) > self::LIMIT ) {
 			return false;
+		}
+		if ( 'image' !== self::kind( $path ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+			return filesize( $file ) > 0 && self::is_whole( $file, $path ) && false !== wp_check_filetype_and_ext( $file, basename( $path ) )['type'];
 		}
 		$type = (string) wp_get_image_mime( $file );
 		return str_starts_with( $type, 'image/' ) && wp_check_filetype( $path )['type'] === $type && self::is_complete( $file, $type );
+	}
+
+	/**
+	 * Whether a file that isn't an image has its end. Music and plain text,
+	 * for instance, don't say where that is: those have to be still for a
+	 * moment.
+	 *
+	 * @param string $file Absolute path.
+	 * @param string $path Path in the folder.
+	 */
+	private static function is_whole( string $file, string $path ): bool {
+		// phpcs:disable WordPress.WP.AlternativeFunctions -- A few bytes here and there of a local file.
+		$handle = fopen( $file, 'rb' );
+		$size   = (int) filesize( $file );
+		if ( false === $handle ) {
+			return false;
+		}
+		$tail = static function ( int $length ) use ( $handle, $size ): string {
+			fseek( $handle, max( 0, $size - $length ) );
+			return (string) stream_get_contents( $handle );
+		};
+		try {
+			$head = str_pad( (string) fread( $handle, 12 ), 12, "\0" );
+			if ( str_starts_with( $head, '%PDF-' ) ) {
+				return str_contains( $tail( 2 * KB_IN_BYTES ), '%%EOF' );
+			}
+			if ( str_starts_with( $head, "PK\3\4" ) ) {
+				// Office and OpenDocument files too.
+				$end = $tail( 66 * KB_IN_BYTES );
+				$at  = strrpos( $end, "PK\5\6" );
+				return false !== $at && strlen( $end ) >= $at + 22 && strlen( $end ) >= $at + 22 + unpack( 'v', substr( $end, $at + 20, 2 ) )[1];
+			}
+			if ( 'ftyp' === substr( $head, 4, 4 ) ) {
+				$has_index = false;
+				$at        = 0;
+				while ( $at + 8 <= $size ) {
+					fseek( $handle, $at );
+					$box       = unpack( 'Nlength/a4name/Jlong', str_pad( (string) fread( $handle, 16 ), 16, "\0" ) );
+					$has_index = $has_index || 'moov' === $box['name'];
+					$length    = 1 === $box['length'] ? $box['long'] : ( 0 === $box['length'] ? $size - $at : $box['length'] );
+					$at       += max( 8, $length );
+				}
+				return $has_index && $at === $size;
+			}
+			$length = 'RIFF' === substr( $head, 0, 4 ) ? unpack( 'V', substr( $head, 4, 4 ) )[1] : 0;
+			if ( $length > 0 && 0xFFFFFFFF !== $length ) {
+				return $length + 8 <= $size;
+			}
+		} finally {
+			fclose( $handle );
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions
+		$is_still = filemtime( $file ) < time() - self::STILL;
+		if ( ! $is_still ) {
+			self::$unsettled[ $path ] = $path;
+		}
+		return $is_still;
 	}
 
 	/**
@@ -995,7 +1097,7 @@ final class FolderFiles {
 			static function () use ( $path, $file, $target, $parent_id, $also ): int {
 				$id = wp_insert_attachment(
 					array(
-						'post_mime_type' => (string) wp_get_image_mime( $target ),
+						'post_mime_type' => (string) wp_check_filetype( $target )['type'],
 						'post_title'     => pathinfo( $path, PATHINFO_FILENAME ),
 						'post_author'    => get_current_user_id(),
 					),
@@ -1016,13 +1118,15 @@ final class FolderFiles {
 	}
 
 	/**
-	 * Makes the smaller sizes of an image.
+	 * Makes the smaller sizes of an image, or notes how long audio or video
+	 * is.
 	 *
 	 * @param int    $id   Attachment ID.
 	 * @param string $file Absolute path of its file in uploads.
 	 */
 	private static function generate( int $id, string $file ): void {
 		require_once ABSPATH . 'wp-admin/includes/image.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
 		$size = wp_getimagesize( $file );
 		if ( is_array( $size ) && $size[0] * $size[1] > self::MAX_PIXELS ) {
 			// Shown whole: making sizes of it could run out of memory.
@@ -1078,11 +1182,12 @@ final class FolderFiles {
 		}
 		$in_meta = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE p.post_type <> 'revision' AND ( ( m.meta_key = '_thumbnail_id' AND m.meta_value = %s ) OR ( m.meta_key = %s AND m.meta_value LIKE %s ) OR ( m.meta_key LIKE %s AND ( m.meta_value = %s OR m.meta_value LIKE %s OR m.meta_value LIKE %s ) ) )",
+				"SELECT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE p.post_type <> 'revision' AND ( ( m.meta_key = '_thumbnail_id' AND m.meta_value = %s ) OR ( m.meta_key = %s AND m.meta_value LIKE %s ) OR ( ( m.meta_key LIKE %s OR m.meta_key = %s ) AND ( m.meta_value = %s OR m.meta_value LIKE %s OR m.meta_value LIKE %s ) ) )",
 				(string) $id,
 				DocumentIdentity::META_KEY,
 				'%"id":' . $id . '}%',
 				$wpdb->esc_like( 'field-' ) . '%',
+				Template::META_FIELD_VALUES,
 				(string) $id,
 				'%i:' . $id . ';%',
 				'%"' . $id . '"%'
@@ -1093,25 +1198,31 @@ final class FolderFiles {
 	}
 
 	/**
-	 * The images a document has in its text.
+	 * The files a document has links to: in its text and its properties.
 	 *
 	 * @param int $document_id Document ID.
 	 * @return int[]
 	 */
-	private static function in_text( int $document_id ): array {
+	private static function linked_in( int $document_id ): array {
 		preg_match_all( self::ADDRESS, (string) get_post_field( 'post_content', $document_id ), $urls );
-		return array_map( array( self::class, 'of_url' ), $urls[0] );
+		$ids = array_map( array( self::class, 'of_url' ), $urls[0] );
+		foreach ( (array) get_post_meta( $document_id ) as $key => $values ) {
+			if ( preg_match( '/^field-(\d+)$/', (string) $key, $field ) && 'files' === get_post_meta( (int) $field[1], 'type', true ) ) {
+				array_push( $ids, ...array_map( 'intval', $values ) );
+			}
+		}
+		return $ids;
 	}
 
 	/**
-	 * The images a document shows: in its text, its cover and its icon.
+	 * The files a document shows: in its text, properties, cover and icon.
 	 *
 	 * @param int $document_id Document ID.
 	 * @return int[]
 	 */
 	private static function used_in( int $document_id ): array {
 		$icon = json_decode( (string) get_post_meta( $document_id, DocumentIdentity::META_KEY, true ), true );
-		$ids  = array_merge( self::in_text( $document_id ), array( (int) get_post_thumbnail_id( $document_id ), (int) ( $icon['id'] ?? 0 ) ) );
+		$ids  = array_merge( self::linked_in( $document_id ), array( (int) get_post_thumbnail_id( $document_id ), (int) ( $icon['id'] ?? 0 ) ) );
 		return array_values( array_unique( array_filter( $ids ) ) );
 	}
 
@@ -1122,7 +1233,7 @@ final class FolderFiles {
 	 * @param int $document_id Document ID.
 	 */
 	public static function release( int $document_id ): void {
-		foreach ( array_unique( array_merge( self::used_in( $document_id ), array_keys( get_attached_media( 'image', $document_id ) ) ) ) as $id ) {
+		foreach ( array_unique( array_merge( self::used_in( $document_id ), array_keys( get_attached_media( '', $document_id ) ) ) ) as $id ) {
 			if ( array() === self::paths( $id ) ) {
 				continue;
 			}
@@ -1213,13 +1324,13 @@ final class FolderFiles {
 	}
 
 	/**
-	 * Every document with an image, for a folder from before they were in it.
+	 * Every document with a file, for a folder from before they were in it.
 	 *
 	 * @return int[]
 	 */
 	public static function documents(): array {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Once for each folder.
-		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status <> 'trash' AND ( post_content LIKE %s OR ID IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' OR ( meta_key = %s AND meta_value LIKE %s ) ) )", Document::POST_TYPE, '%<img%', DocumentIdentity::META_KEY, '%"image"%' ) ) );
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status <> 'trash' AND ( post_content LIKE %s OR ID IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' OR ( meta_key = %s AND meta_value LIKE %s ) OR meta_key IN ( SELECT CONCAT( 'field-', post_id ) FROM {$wpdb->postmeta} WHERE meta_key = 'type' AND meta_value = 'files' ) ) )", Document::POST_TYPE, '%' . $wpdb->esc_like( (string) wp_parse_url( wp_get_upload_dir()['baseurl'], PHP_URL_PATH ) ) . '/%', DocumentIdentity::META_KEY, '%"image"%' ) ) );
 	}
 }
