@@ -1,0 +1,173 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-comments-button {
+	display: inline-flex;
+}
+
+.cortext-comments-button__count {
+	margin-inline-start: $grid-unit-05;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.cortext-comments-popover__inner {
+	display: flex;
+	flex-direction: column;
+	width: 340px;
+	max-width: calc(100vw - #{$grid-unit-40});
+	max-height: min(560px, calc(100vh - 120px));
+	padding: $grid-unit-15;
+	overflow-y: auto;
+	gap: $grid-unit-10;
+
+	// Takes focus only to keep it inside the popover; it isn't a control.
+	&:focus {
+		outline: none;
+	}
+}
+
+.cortext-comments-popover__title {
+	color: var(--cortext-text-muted);
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+.cortext-comments {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-15;
+}
+
+.cortext-comments__empty {
+	margin: 0;
+	color: var(--cortext-text-muted);
+}
+
+.cortext-comments__threads,
+.cortext-comment-thread__replies {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	gap: $grid-unit-15;
+}
+
+.cortext-comments__resolved {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: $grid-unit-10;
+
+	> .cortext-comments__threads {
+		align-self: stretch;
+	}
+}
+
+.cortext-comment {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-05;
+}
+
+.cortext-comment-thread {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding-block-end: $grid-unit-15;
+	border-block-end: $border-width solid var(--cortext-chrome-border);
+	gap: $grid-unit-10;
+
+	&.is-resolved {
+		opacity: 0.75;
+	}
+}
+
+.cortext-comment-thread__first {
+	display: flex;
+	align-items: flex-start;
+	gap: $grid-unit-05;
+
+	> .cortext-comment {
+		flex: 1;
+		min-width: 0;
+	}
+}
+
+.cortext-comment-thread__resolved {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+}
+
+.cortext-comment-thread__reply.components-button {
+	align-self: flex-start;
+}
+
+.cortext-comment-thread__replies {
+	padding-inline-start: $grid-unit-15;
+	border-inline-start: 2px solid var(--cortext-chrome-border);
+}
+
+.cortext-comment__header {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	gap: $grid-unit-10;
+	font-weight: 500;
+}
+
+.cortext-comment__time {
+	flex: none;
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.cortext-comment__actions {
+	display: inline-flex;
+	margin-inline-start: auto;
+	opacity: 0;
+
+	.cortext-comment:hover &,
+	.cortext-comment:focus-within & {
+		opacity: 1;
+	}
+}
+
+.cortext-comment__content {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.cortext-comment__confirm {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: $grid-unit-05;
+
+	> span {
+		flex: 1 1 100%;
+	}
+}
+
+.cortext-comment-composer {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-05;
+}
+
+.cortext-comment-composer__input textarea {
+	min-height: 0;
+	resize: vertical;
+}
+
+.cortext-comment-composer__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: $grid-unit-05;
+}

@@ -79,6 +79,7 @@ import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
+import CommentsButton from './comments/CommentsButton';
 import DocumentInspectorSidebar, {
 	InspectorSidebarSlot,
 	DOCUMENT_INSPECTOR,
@@ -238,6 +239,13 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
+				{ ! isTemplate && (
+					<CommentsButton
+						documentId={ postId }
+						className="cortext-document-actions__comments"
+						size="compact"
+					/>
+				) }
 				{ /* Adding blocks, publishing, and the properties layout don't
 				apply to a trashed or archived document, so only History, the
 				overview and the details button stay. A locked document keeps
