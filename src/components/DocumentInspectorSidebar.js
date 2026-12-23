@@ -326,12 +326,15 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		'featured_media',
 		postId
 	);
-	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
+	const { record: media, hasResolved: hasResolvedMedia } = useEntityRecord(
 		'root',
 		'media',
 		featuredId || 0,
 		{ enabled: Boolean( featuredId ) }
 	);
+	// The request starts a moment after picking an image, so that counts as
+	// loading too.
+	const isLoadingMedia = featuredId > 0 && ! hasResolvedMedia;
 	const coverBlockId = useSelect(
 		( select ) =>
 			select( blockEditorStore )
@@ -411,14 +414,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		media?.source_url ??
 		null;
 	const showMediaSkeleton = useDelayedFlag(
-		isResolvingMedia && ! src,
+		isLoadingMedia && ! src,
 		120,
 		SKELETON_MIN_VISIBLE_MS
 	);
 	let featuredImagePreview = (
 		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
 	);
-	if ( isResolvingMedia && ! src ) {
+	if ( isLoadingMedia && ! src ) {
 		featuredImagePreview = showMediaSkeleton ? (
 			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
 		) : null;
