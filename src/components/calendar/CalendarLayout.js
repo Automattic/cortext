@@ -34,7 +34,7 @@ import useCardSlide from '../../hooks/useCardSlide';
 import useDropLanding from '../../hooks/useDropLanding';
 import { valueMatchesFilters } from '../groupedFilters';
 import CalendarView, { CalendarCard, dayLabel } from './CalendarView';
-import { resolveCalendarDateField } from './calendarGrid';
+import { calendarDateType, resolveCalendarDateField } from './calendarGrid';
 import { calendarKeyboardCoordinates } from './calendarKeyboard';
 import {
 	canMoveOnCalendar,
@@ -244,7 +244,7 @@ export default function CalendarLayout( {
 			if ( ! renderNewRow || ! canMoveOnCalendar( dateField ) ) {
 				return null;
 			}
-			const value = dateValueForDay( day, dateField.type );
+			const value = dateValueForDay( day, calendarDateType( dateField ) );
 			if ( ! valueMatchesFilters( dateField, value, filters ) ) {
 				return null;
 			}
@@ -269,10 +269,10 @@ export default function CalendarLayout( {
 			return from
 				? shiftDateValue(
 						dateField.getValue( { item: entry.row } ),
-						dateField.type,
+						calendarDateType( dateField ),
 						daysBetween( from, to )
 				  )
-				: dateValueForDay( to, dateField.type );
+				: dateValueForDay( to, calendarDateType( dateField ) );
 		},
 		[ dateField ]
 	);
