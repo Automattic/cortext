@@ -193,7 +193,7 @@ const RESTORE_CONCURRENCY = 4;
 async function restoreDocumentBatch(
 	records,
 	ctx,
-	{ endpoint, failureMessage, successMessage }
+	{ endpoint, failureMessage, successMessage, count = records.length }
 ) {
 	const results = await allSettledWithConcurrency(
 		records,
@@ -225,15 +225,17 @@ async function restoreDocumentBatch(
 		} );
 		return;
 	}
-	ctx.createSuccessNotice?.( successMessage( records.length ), {
+	ctx.createSuccessNotice?.( successMessage( count ), {
 		id: 'cortext-document-restore-success',
 		type: 'snackbar',
 	} );
 }
 
-// Restores documents trashed together.
-export function restoreDocuments( records, ctx ) {
+// Restores documents trashed together. `restoredCount` is how many come back when
+// that's more than the records asked for.
+export function restoreDocuments( records, ctx, restoredCount ) {
 	return restoreDocumentBatch( records, ctx, {
+		count: restoredCount,
 		endpoint: 'restore',
 		failureMessage: ( failed, total ) =>
 			sprintf(
@@ -257,8 +259,9 @@ export function restoreDocuments( records, ctx ) {
 }
 
 // Unarchives documents archived together.
-export function unarchiveDocuments( records, ctx ) {
+export function unarchiveDocuments( records, ctx, restoredCount ) {
 	return restoreDocumentBatch( records, ctx, {
+		count: restoredCount,
 		endpoint: 'unarchive',
 		failureMessage: ( failed, total ) =>
 			sprintf(
@@ -466,7 +469,23 @@ export async function duplicateDocument( record, ctx ) {
 	const skipped = Array.isArray( created?.skipped_fields )
 		? created.skipped_fields
 		: [];
-	if ( skipped.length > 0 ) {
+	const hiddenLinks = skipped.filter(
+		( field ) => field?.reason === 'hidden_collection'
+	);
+	if ( hiddenLinks.length > 0 && hiddenLinks.length === skipped.length ) {
+		ctx.onDuplicateNotice?.(
+			sprintf(
+				/* translators: %d: number of properties whose links weren't copied. */
+				_n(
+					"The copy leaves out %d property's links, since they point to a collection you can't open.",
+					"The copy leaves out %d properties' links, since they point to collections you can't open.",
+					hiddenLinks.length,
+					'cortext'
+				),
+				hiddenLinks.length
+			)
+		);
+	} else if ( skipped.length > 0 ) {
 		ctx.onDuplicateNotice?.(
 			sprintf(
 				/* translators: %d: number of properties skipped while duplicating a collection. */

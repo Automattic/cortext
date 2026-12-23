@@ -69,8 +69,21 @@ jest.mock( '../../../src/components/CollectionFieldsContext', () => ( {
 } ) );
 
 jest.mock( '../../../src/hooks/useCollectionRows', () => ( {
+	...jest.requireActual( '../../../src/hooks/useCollectionRows' ),
 	__esModule: true,
 	default: jest.fn(),
+} ) );
+
+jest.mock( '../../../src/hooks/useSubItemsSwitch', () => ( {
+	__esModule: true,
+	default: jest.fn( () => ( { canEdit: false } ) ),
+	selectSubItemsSettings: ( select ) =>
+		select( 'test/sub-items' ).getDefinition(),
+} ) );
+
+const mockCreateRowDocument = jest.fn();
+jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
+	createRowDocument: ( ...args ) => mockCreateRowDocument( ...args ),
 } ) );
 
 jest.mock( '../../../src/hooks/useRecents', () => ( {
@@ -150,7 +163,7 @@ jest.mock( '../../../src/components/dataViewScroll', () => {
 	};
 } );
 
-import { select } from '@wordpress/data';
+import { createReduxStore, dispatch, register, select } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
 import { useCollectionFieldsContext } from '../../../src/components/CollectionFieldsContext';
 import CollectionDataViews from '../../../src/components/CollectionDataViews';
@@ -237,6 +250,17 @@ function makeScroller( {
 	document.body.appendChild( wrapper );
 	return wrapper;
 }
+
+register(
+	createReduxStore( 'test/sub-items', {
+		reducer: ( state = null, action ) =>
+			action.type === 'SET' ? action.definition : state,
+		actions: {
+			setDefinition: ( definition ) => ( { type: 'SET', definition } ),
+		},
+		selectors: { getDefinition: ( state ) => state },
+	} )
+);
 
 describe( 'CollectionDataViews loading state', () => {
 	beforeEach( () => {
@@ -1988,5 +2012,323 @@ describe( 'scrollToEndQuickly', () => {
 
 		expect( frames ).toHaveLength( 0 );
 		now.mockRestore();
+	} );
+} );
+
+describe( 'CollectionDataViews sub-items', () => {
+	const relation = ( id, label ) => ( {
+		id,
+		label,
+		editable: true,
+		type: 'array',
+		cortextType: 'relation',
+	} );
+	const subItemFields = {
+		parent_field: 'field-21',
+		children_field: 'field-22',
+	};
+	const topLevel = [
+		{ id: 1, title: { raw: 'Launch' }, child_count: 2 },
+		{ id: 4, title: { raw: 'Hiring' }, child_count: 0 },
+	];
+	const subItemsOfLaunch = [
+		{ id: 2, title: { raw: 'Press kit' }, child_count: 0, parent: 1 },
+		{ id: 3, title: { raw: 'Landing page' }, child_count: 0, parent: 1 },
+	];
+
+	function nestedRowsState( overrides = {} ) {
+		return collectionRowsState( {
+			data: topLevel,
+			collection: { id: 7, sub_items: subItemFields },
+			paginationInfo: { totalItems: 2, totalPages: 1 },
+			loadSeq: 1,
+			queryArgs: {
+				trait: 7,
+				context: 'edit',
+				parent: 0,
+				page: 1,
+				per_page: 10,
+			},
+			...overrides,
+		} );
+	}
+
+	function renderTable( view = tableView ) {
+		render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ view }
+				onChangeView={ jest.fn() }
+			/>
+		);
+	}
+
+	const shownIds = () =>
+		mockDataViews.mock.calls.at( -1 )[ 0 ].data.map( ( row ) => row.id );
+	const actionIds = () =>
+		mockDataViews.mock.calls
+			.at( -1 )[ 0 ]
+			.actions.map( ( action ) => action.id );
+
+	beforeEach( () => {
+		mockDataViews.mockClear();
+		mockDataViewRowReorder.mockClear();
+		mockCreateRowDocument.mockReset();
+		apiFetch.mockReset();
+		apiFetch.mockResolvedValue( {
+			rows: subItemsOfLaunch,
+			totalPages: 1,
+		} );
+		window.sessionStorage.clear();
+		dispatch( 'test/sub-items' ).setDefinition( null );
+		useCollectionFieldsContext.mockReturnValue( collectionFieldState );
+	} );
+
+	it( 'adds only the Parent column when sub-items turn on, without scrolling to it', () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		const onChangeView = jest.fn();
+		const view = { ...tableView, fields: [ 'title' ] };
+		const ui = ( currentView ) => (
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ currentView }
+				onChangeView={ onChangeView }
+			/>
+		);
+		const { rerender } = render( ui( view ) );
+		scrollToEndQuickly.mockClear();
+		onChangeView.mockClear();
+
+		act( () => {
+			dispatch( 'test/sub-items' ).setDefinition( subItemFields );
+		} );
+		useCollectionFieldsContext.mockReturnValue( {
+			...collectionFieldState,
+			fields: [
+				...collectionFieldState.fields,
+				relation( 'field-21', 'Parent' ),
+				relation( 'field-22', 'Sub-items' ),
+			],
+		} );
+		rerender( ui( view ) );
+
+		const next = onChangeView.mock.calls.at( -1 )[ 0 ];
+		expect( next.fields ).toContain( 'field-21' );
+		expect( next.fields ).not.toContain( 'field-22' );
+		rerender( ui( next ) );
+		expect( scrollToEndQuickly ).not.toHaveBeenCalled();
+	} );
+
+	it( 'starts with the Sub-items column hidden, even while sub-items are off', () => {
+		dispatch( 'test/sub-items' ).setDefinition( {
+			...subItemFields,
+			enabled: false,
+		} );
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		useCollectionFieldsContext.mockReturnValue( {
+			...collectionFieldState,
+			fields: [
+				relation( 'field-21', 'Parent' ),
+				relation( 'field-22', 'Sub-items' ),
+			],
+		} );
+		const onChangeView = jest.fn();
+		render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ { ...tableView, fields: [] } }
+				onChangeView={ onChangeView }
+			/>
+		);
+
+		const { fields } = onChangeView.mock.calls.at( -1 )[ 0 ];
+		expect( fields ).toContain( 'field-21' );
+		expect( fields ).not.toContain( 'field-22' );
+	} );
+
+	it( 'reads the top level in a table, and every level under a search or a filter', () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+
+		renderTable();
+		expect( useCollectionRows.mock.calls.at( -1 )[ 3 ].topLevel ).toBe(
+			true
+		);
+
+		renderTable( { ...tableView, search: 'press' } );
+		expect( useCollectionRows.mock.calls.at( -1 )[ 3 ].topLevel ).toBe(
+			false
+		);
+	} );
+
+	it( 'shows the sub-items of an open row after it, and holds dragging meanwhile', async () => {
+		window.sessionStorage.setItem(
+			'cortext.expandedSubItems.7',
+			JSON.stringify( [ 1 ] )
+		);
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+
+		renderTable();
+
+		// Until its sub-items are read the page shows as it is, and rows
+		// can be dragged.
+		expect( shownIds() ).toEqual( [ 1, 4 ] );
+		expect( mockDataViewRowReorder ).toHaveBeenCalled();
+
+		await waitFor( () => expect( shownIds() ).toEqual( [ 1, 2, 3, 4 ] ) );
+		expect(
+			new URL(
+				apiFetch.mock.calls[ 0 ][ 0 ].path,
+				'http://test'
+			).searchParams.get( 'parent' )
+		).toBe( '1' );
+
+		mockDataViewRowReorder.mockClear();
+		renderTable();
+		await waitFor( () => expect( shownIds() ).toEqual( [ 1, 2, 3, 4 ] ) );
+		expect(
+			mockDataViewRowReorder.mock.calls.every(
+				( [ props ] ) => props.rows.length === 2
+			)
+		).toBe( true );
+	} );
+
+	it( 'offers Add sub-item only where sub-items show under their parent', () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		renderTable();
+		expect( actionIds() ).toContain( 'add-sub-item' );
+
+		// A collection without sub-items.
+		useCollectionRows.mockReturnValue(
+			nestedRowsState( { collection: { id: 7, sub_items: null } } )
+		);
+		renderTable();
+		expect( actionIds() ).not.toContain( 'add-sub-item' );
+
+		// A view that lists one level.
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		renderTable( { ...tableView, type: 'list' } );
+		expect( actionIds() ).not.toContain( 'add-sub-item' );
+	} );
+
+	it( 'leaves Add sub-item out of rows the user can not edit', () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		renderTable();
+		const { isEligible } = mockDataViews.mock.calls
+			.at( -1 )[ 0 ]
+			.actions.find( ( action ) => action.id === 'add-sub-item' );
+
+		expect( isEligible( { id: 1, cortext_can_edit: true } ) ).toBe( true );
+		expect( isEligible( { id: 1, cortext_can_edit: false } ) ).toBe(
+			false
+		);
+	} );
+
+	it( 'archives a selected row once when its sub-item is selected too', async () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		apiFetch.mockResolvedValue( {
+			archived: [ 1, 2 ],
+			post: { id: 1, status: 'crtxt_archived' },
+		} );
+		renderTable();
+		const archive = mockDataViews.mock.calls
+			.at( -1 )[ 0 ]
+			.actions.find( ( action ) => action.id === 'archive-row' );
+		apiFetch.mockClear();
+
+		await act( async () => {
+			await archive.callback( [
+				topLevel[ 0 ],
+				subItemsOfLaunch[ 0 ],
+				topLevel[ 1 ],
+			] );
+		} );
+
+		expect(
+			apiFetch.mock.calls.map( ( [ request ] ) => request.path )
+		).toEqual( [
+			'/cortext/v1/documents/1/archive',
+			'/cortext/v1/documents/4/archive',
+		] );
+	} );
+
+	it( 'moves a selected sub-item to Trash itself when its parent leaves it behind', async () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		renderTable();
+		const trash = mockDataViews.mock.calls
+			.at( -1 )[ 0 ]
+			.actions.find( ( action ) => action.id === 'delete-row' );
+		apiFetch.mockClear();
+		apiFetch.mockImplementation( async ( { path } ) => ( {
+			id: Number( path.split( '/' ).at( -1 ) ),
+			status: 'trash',
+			cascade_deleted: [],
+		} ) );
+
+		await act( async () => {
+			await trash.callback( [ topLevel[ 0 ], subItemsOfLaunch[ 0 ] ] );
+		} );
+
+		expect(
+			apiFetch.mock.calls
+				.filter( ( [ request ] ) => request.method === 'DELETE' )
+				.map( ( [ request ] ) => request.path )
+		).toEqual( [ '/wp/v2/crtxt_documents/1', '/wp/v2/crtxt_documents/2' ] );
+		const notices = select( noticesStore ).getNotices();
+		expect( notices.map( ( notice ) => notice.content ) ).toContain(
+			'2 documents moved to Trash.'
+		);
+	} );
+
+	it( 'counts the sub-items that come back with their parent on Undo', async () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		renderTable();
+		const archive = mockDataViews.mock.calls
+			.at( -1 )[ 0 ]
+			.actions.find( ( action ) => action.id === 'archive-row' );
+		apiFetch.mockResolvedValue( {
+			archived: [ 1, 2 ],
+			restored: [ 1, 2 ],
+		} );
+		await act( async () => {
+			await archive.callback( [ topLevel[ 0 ], subItemsOfLaunch[ 0 ] ] );
+		} );
+		const moved = select( noticesStore )
+			.getNotices()
+			.find( ( { content } ) => content === '2 documents archived.' );
+
+		await act( async () => moved.actions[ 0 ].onClick() );
+
+		await waitFor( () =>
+			expect(
+				select( noticesStore )
+					.getNotices()
+					.map( ( { content } ) => content )
+			).toContain( '2 documents unarchived.' )
+		);
+	} );
+
+	it( 'creates a sub-item under its row, opens the row and reads the page again', async () => {
+		const rowsState = nestedRowsState();
+		useCollectionRows.mockReturnValue( rowsState );
+		mockCreateRowDocument.mockResolvedValue( { id: 9 } );
+		renderTable();
+		const addSubItem = mockDataViews.mock.calls
+			.at( -1 )[ 0 ]
+			.actions.find( ( action ) => action.id === 'add-sub-item' );
+
+		await act( async () => {
+			await addSubItem.callback( [ topLevel[ 1 ] ] );
+		} );
+
+		expect( mockCreateRowDocument.mock.calls[ 0 ][ 1 ] ).toEqual( {
+			collectionId: 7,
+			meta: { 'field-21': [ 4 ] },
+		} );
+		expect( rowsState.refresh ).toHaveBeenCalledTimes( 1 );
+		expect(
+			JSON.parse(
+				window.sessionStorage.getItem( 'cortext.expandedSubItems.7' )
+			)
+		).toEqual( [ 4 ] );
 	} );
 } );
