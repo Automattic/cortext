@@ -597,9 +597,7 @@ final class Test_Folder_Files extends Folder_Test_Case {
 		$this->put( 'Trip.md', "---\ncover: $name\n---\n\n![[$name|300]]\n" );
 		$this->put( $name, substr( $make( 0xFF0000 ), 0, -20 ) );
 		$this->sync();
-		if ( 'avif' !== $extension ) {
-			$this->assertSame( 0, $this->count_images() );
-		}
+		$this->assertSame( 0, $this->count_images() );
 		$this->put( $name, $make( 0xFF0000 ) );
 		$this->sync();
 		$image = $this->last_attachment();
@@ -613,6 +611,21 @@ final class Test_Folder_Files extends Folder_Test_Case {
 		$this->assertNotSame( $was, wp_get_attachment_url( $image ) );
 		$this->assertStringContainsString( pathinfo( (string) get_attached_file( $image ), PATHINFO_FILENAME ), get_post( $this->id( 'Trip' ) )->post_content );
 		$this->assertStringContainsString( "![[$name|300]]", $this->read( 'Trip.md' ) );
+	}
+
+	/** A photo of an iPhone is kept, though nothing here can make its sizes. */
+	public function test_a_heic_photo_comes_in_once_whole(): void {
+		$box   = static fn( string $name, string $data ): string => pack( 'N', 8 + strlen( $data ) ) . $name . $data;
+		$photo = $box( 'ftyp', "heic\0\0\0\0mif1heic" ) . $box( 'meta', str_repeat( "\0", 60 ) ) . $box( 'mdat', str_repeat( 'x', 900 ) );
+		$this->start();
+		$this->put( 'Trip.md', "![[photo.heic]]\n" );
+		$this->put( 'photo.heic', substr( $photo, 0, -20 ) );
+		$this->sync();
+		$this->assertSame( 0, $this->count_images() );
+		$this->put( 'photo.heic', $photo );
+		$this->sync();
+		$this->assertSame( $photo, file_get_contents( (string) wp_get_original_image_path( $this->last_attachment() ) ) );
+		$this->assertStringContainsString( 'wp-image-' . $this->last_attachment(), get_post( $this->id( 'Trip' ) )->post_content );
 	}
 
 	/**

@@ -962,7 +962,10 @@ final class FolderFiles {
 			return filesize( $file ) > 0 && self::is_whole( $file, $path ) && false !== wp_check_filetype_and_ext( $file, basename( $path ) )['type'];
 		}
 		$type = (string) wp_get_image_mime( $file );
-		return str_starts_with( $type, 'image/' ) && wp_check_filetype( $path )['type'] === $type && self::is_complete( $file, $type );
+		$named = (string) wp_check_filetype( $path )['type'];
+		// HEIC and HEIF are the same kind of file, and either name is right.
+		$is_named = $named === $type || array() === array_diff( array( $named, $type ), array( 'image/heic', 'image/heif' ) );
+		return str_starts_with( $type, 'image/' ) && $is_named && self::is_complete( $file, $type );
 	}
 
 	/**
@@ -996,16 +999,7 @@ final class FolderFiles {
 				return false !== $at && strlen( $end ) >= $at + 22 && strlen( $end ) >= $at + 22 + unpack( 'v', substr( $end, $at + 20, 2 ) )[1];
 			}
 			if ( 'ftyp' === substr( $head, 4, 4 ) ) {
-				$has_index = false;
-				$at        = 0;
-				while ( $at + 8 <= $size ) {
-					fseek( $handle, $at );
-					$box       = unpack( 'Nlength/a4name/Jlong', str_pad( (string) fread( $handle, 16 ), 16, "\0" ) );
-					$has_index = $has_index || 'moov' === $box['name'];
-					$length    = 1 === $box['length'] ? $box['long'] : ( 0 === $box['length'] ? $size - $at : $box['length'] );
-					$at       += max( 8, $length );
-				}
-				return $has_index && $at === $size;
+				return self::has_boxes( $handle, $size, 'moov' );
 			}
 			$length = 'RIFF' === substr( $head, 0, 4 ) ? unpack( 'V', substr( $head, 4, 4 ) )[1] : 0;
 			if ( $length > 0 && 0xFFFFFFFF !== $length ) {
@@ -1020,6 +1014,28 @@ final class FolderFiles {
 			self::$unsettled[ $path ] = $path;
 		}
 		return $is_still;
+	}
+
+	/**
+	 * Whether a file made of boxes, like an MP4 or an AVIF, has the one with
+	 * its index, and the last one ends where the file does.
+	 *
+	 * @param resource $handle File.
+	 * @param int      $size   Its size.
+	 * @param string   $index  Name of that box.
+	 */
+	private static function has_boxes( $handle, int $size, string $index ): bool {
+		$has_index = false;
+		$at        = 0;
+		while ( $at + 8 <= $size ) {
+			fseek( $handle, $at );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- A few bytes here and there of a local file.
+			$box       = unpack( 'Nlength/a4name/Jlong', str_pad( (string) fread( $handle, 16 ), 16, "\0" ) );
+			$has_index = $has_index || $index === $box['name'];
+			$length    = 1 === $box['length'] ? $box['long'] : ( 0 === $box['length'] ? $size - $at : $box['length'] );
+			$at       += max( 8, $length );
+		}
+		return $has_index && $at === $size;
 	}
 
 	/**
@@ -1065,6 +1081,9 @@ final class FolderFiles {
 			if ( 'image/gif' === $type ) {
 				fseek( $handle, max( 0, $size - KB_IN_BYTES ) );
 				return str_ends_with( rtrim( (string) fread( $handle, KB_IN_BYTES ), "\0\r\n " ), ';' );
+			}
+			if ( in_array( $type, array( 'image/avif', 'image/heic', 'image/heif' ), true ) ) {
+				return self::has_boxes( $handle, $size, 'meta' );
 			}
 			if ( 'image/webp' === $type ) {
 				fseek( $handle, 4 );
