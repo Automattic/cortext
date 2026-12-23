@@ -25,6 +25,7 @@ import { runAbility } from '../../../src/abilities/runAbility';
 import {
 	archiveDocument,
 	createDocument,
+	createRowDocument,
 	duplicateDocument,
 	emptyTrash,
 	freezeDocument,
@@ -39,6 +40,7 @@ import {
 	unfreezeDocument,
 	useCreateCollectionDocument,
 	useCreateDocument,
+	useCreateRowDocument,
 } from '../../../src/documents/actions';
 import { DOCUMENT_POST_TYPE } from '../../../src/collections';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
@@ -63,7 +65,7 @@ function makeCtx( overrides = {} ) {
 }
 
 // The ability answers with `output`; the full record fetched afterwards is
-// `post`. Restore from Trash still goes through its route on `apiFetch`.
+// `post`.
 function mockAbility( output, post ) {
 	runAbility.mockResolvedValueOnce( output );
 	apiFetch.mockResolvedValueOnce( post );
@@ -310,40 +312,47 @@ describe( 'useCreateCollectionDocument', () => {
 		useDispatch.mockReset();
 	} );
 
-	it( 'adds cortext_collection to the caller payload', async () => {
-		const saveEntityRecord = jest.fn().mockResolvedValue( { id: 21 } );
+	it( 'creates through the ability and refreshes the lists', async () => {
+		const receiveEntityRecords = jest.fn();
 		const invalidateResolution = jest.fn();
 		useDispatch.mockReturnValue( {
-			saveEntityRecord,
+			receiveEntityRecords,
 			invalidateResolution,
 		} );
+		const record = { id: 21, slug: 'tasks', parent: 3 };
+		mockAbility( { id: 21, parent: 3 }, record );
 
 		const { result } = renderHook( () => useCreateCollectionDocument() );
 
+		let created;
 		await act( async () => {
-			await result.current( { title: 'Tasks', parent: 3 } );
+			created = await result.current( { title: 'Tasks', parent: 3 } );
 		} );
 
-		expect( saveEntityRecord ).toHaveBeenCalledWith(
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/collection-create',
+			{ title: 'Tasks', parent: 3 }
+		);
+		expectRecordFetched( 21 );
+		expect( receiveEntityRecords ).toHaveBeenCalledWith(
 			'postType',
 			DOCUMENT_POST_TYPE,
-			{
-				status: 'draft',
-				title: 'Tasks',
-				parent: 3,
-				cortext_collection: true,
-			},
-			{ throwOnError: true }
+			[ record ],
+			undefined,
+			false
 		);
+		expect( invalidateResolution ).toHaveBeenCalledTimes(
+			afterDocumentTrash.length
+		);
+		expect( created ).toEqual( record );
 	} );
 
-	it( 'creates a draft with only the collection flag by default', async () => {
-		const saveEntityRecord = jest.fn().mockResolvedValue( { id: 22 } );
-		const invalidateResolution = jest.fn();
+	it( 'creates an untitled collection at the top level by default', async () => {
 		useDispatch.mockReturnValue( {
-			saveEntityRecord,
-			invalidateResolution,
+			receiveEntityRecords: jest.fn(),
+			invalidateResolution: jest.fn(),
 		} );
+		mockAbility( { id: 22, parent: 0 }, { id: 22 } );
 
 		const { result } = renderHook( () => useCreateCollectionDocument() );
 
@@ -351,11 +360,88 @@ describe( 'useCreateCollectionDocument', () => {
 			await result.current();
 		} );
 
-		expect( saveEntityRecord ).toHaveBeenCalledWith(
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/collection-create',
+			{}
+		);
+	} );
+} );
+
+describe( 'createRowDocument', () => {
+	it( 'creates through the ability with its property values and caches the record', async () => {
+		const ctx = makeCtx();
+		const record = { id: 44, title: { raw: 'New Ada' } };
+		mockAbility( { id: 44 }, record );
+
+		const created = await createRowDocument(
+			{
+				collectionId: 9,
+				title: 'New Ada',
+				meta: { 'field-3': 'high' },
+			},
+			ctx
+		);
+
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/collection-document-create',
+			{
+				collection: 9,
+				title: 'New Ada',
+				properties: { 'field-3': 'high' },
+			}
+		);
+		expectRecordFetched( 44 );
+		expect( ctx.receiveEntityRecords ).toHaveBeenCalledWith(
 			'postType',
 			DOCUMENT_POST_TYPE,
-			{ status: 'draft', cortext_collection: true },
-			{ throwOnError: true }
+			[ record ],
+			undefined,
+			false
+		);
+		expect( created ).toEqual( record );
+	} );
+
+	it( 'leaves out an empty title and empty property values', async () => {
+		mockAbility( { id: 45 }, { id: 45 } );
+
+		await createRowDocument( { collectionId: 9, meta: {} }, makeCtx() );
+
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/collection-document-create',
+			{
+				collection: 9,
+			}
+		);
+	} );
+
+	it( 'rejects without fetching when the ability fails', async () => {
+		const error = new Error( 'Save failed.' );
+		runAbility.mockRejectedValueOnce( error );
+
+		await expect(
+			createRowDocument( { collectionId: 9 }, makeCtx() )
+		).rejects.toBe( error );
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'binds the core-data dispatcher in its hook', async () => {
+		const receiveEntityRecords = jest.fn();
+		useDispatch.mockReturnValue( { receiveEntityRecords } );
+		mockAbility( { id: 46 }, { id: 46 } );
+
+		const { result } = renderHook( () => useCreateRowDocument() );
+
+		await act( async () => {
+			await result.current( { collectionId: 9, title: 'Grace' } );
+		} );
+
+		expect( useDispatch ).toHaveBeenCalledWith( 'core' );
+		expect( receiveEntityRecords ).toHaveBeenCalledWith(
+			'postType',
+			DOCUMENT_POST_TYPE,
+			[ { id: 46 } ],
+			undefined,
+			false
 		);
 	} );
 } );
@@ -773,10 +859,10 @@ describe( 'document archive lifecycle', () => {
 			onArchiveChanged
 		);
 		window.addEventListener( DOCUMENT_TRASH_CHANGED_EVENT, onTrashChanged );
-		apiFetch.mockResolvedValue( {
-			restored: [ 9 ],
-			post: { id: 9, status: 'crtxt_archived' },
-		} );
+		mockAbility(
+			{ restored: [ 9 ], published: [], status: 'crtxt_archived' },
+			{ id: 9, status: 'crtxt_archived' }
+		);
 
 		try {
 			await restoreDocument( { id: 9 }, ctx );
@@ -791,6 +877,10 @@ describe( 'document archive lifecycle', () => {
 			);
 		}
 
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-restore', {
+			id: 9,
+		} );
+		expectRecordFetched( 9 );
 		expect( onTrashChanged ).toHaveBeenCalledTimes( 1 );
 		expect( onArchiveChanged ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.receiveEntityRecords ).toHaveBeenCalledWith(
@@ -838,9 +928,9 @@ describe( 'document archive lifecycle', () => {
 		],
 	] )(
 		'says which documents restored from Trash are public again for %s',
-		async ( _label, response, message ) => {
+		async ( _label, { restored, published, post }, message ) => {
 			const ctx = makeCtx();
-			apiFetch.mockResolvedValue( response );
+			mockAbility( { restored, published, status: post.status }, post );
 
 			await restoreDocument( { id: 9 }, ctx );
 
@@ -854,10 +944,10 @@ describe( 'document archive lifecycle', () => {
 
 	it( 'invalidates every cached descendant restored from Trash', async () => {
 		const ctx = makeCtx();
-		apiFetch.mockResolvedValue( {
-			restored: [ 9, 10, 11 ],
-			post: { id: 9, status: 'private' },
-		} );
+		mockAbility(
+			{ restored: [ 9, 10, 11 ], published: [], status: 'private' },
+			{ id: 9, status: 'private' }
+		);
 
 		await restoreDocument( { id: 9 }, ctx );
 
@@ -896,24 +986,24 @@ describe( 'Trash snackbars', () => {
 			} )
 		);
 
-		apiFetch.mockResolvedValueOnce( {
-			restored: [ 9, 10, 11 ],
-			post: { id: 9, status: 'private' },
-		} );
+		mockAbility(
+			{ restored: [ 9, 10, 11 ], published: [], status: 'private' },
+			{ id: 9, status: 'private' }
+		);
 		await act( () => undoFrom( ctx.createSuccessNotice ).onClick() );
 
-		expect( apiFetch ).toHaveBeenLastCalledWith( {
-			path: '/cortext/v1/documents/9/restore',
-			method: 'POST',
-		} );
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/document-restore',
+			{ id: 9 }
+		);
 	} );
 
 	it( 'moves a restored document back to Trash on Undo', async () => {
 		const ctx = makeCtx();
-		apiFetch.mockResolvedValueOnce( {
-			restored: [ 9 ],
-			post: { id: 9, status: 'draft' },
-		} );
+		mockAbility(
+			{ restored: [ 9 ], published: [], status: 'draft' },
+			{ id: 9, status: 'draft' }
+		);
 
 		await restoreDocument( { id: 9 }, ctx );
 
@@ -930,10 +1020,10 @@ describe( 'Trash snackbars', () => {
 
 	it( 'reports a failed Undo once, from the action it ran', async () => {
 		const ctx = makeCtx();
-		apiFetch.mockResolvedValueOnce( {
-			restored: [ 9 ],
-			post: { id: 9, status: 'draft' },
-		} );
+		mockAbility(
+			{ restored: [ 9 ], published: [], status: 'draft' },
+			{ id: 9, status: 'draft' }
+		);
 		await restoreDocument( { id: 9 }, ctx );
 
 		runAbility.mockRejectedValueOnce( new Error( 'Nope' ) );
@@ -965,11 +1055,8 @@ describe( 'Trash snackbars', () => {
 		const ctx = makeCtx();
 		const onTrashChanged = jest.fn();
 		window.addEventListener( DOCUMENT_TRASH_CHANGED_EVENT, onTrashChanged );
-		apiFetch.mockImplementation( ( { path } ) =>
-			Promise.resolve( {
-				restored: [],
-				post: { id: Number( path.match( /\d+/ )[ 0 ] ) },
-			} )
+		runAbility.mockImplementation( ( _name, { id } ) =>
+			Promise.resolve( { restored: [ id ], published: [] } )
 		);
 
 		try {
@@ -981,7 +1068,15 @@ describe( 'Trash snackbars', () => {
 			);
 		}
 
-		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		expect( runAbility ).toHaveBeenCalledTimes( 3 );
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-restore', {
+			id: 2,
+		} );
+		expect( apiFetch ).not.toHaveBeenCalled();
+		expect( ctx.invalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecord',
+			[ 'postType', 'crtxt_document', 2 ]
+		);
 		expect( onTrashChanged ).toHaveBeenCalledTimes( 1 );
 		expectLifecycleInvalidations( ctx );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledTimes( 1 );
@@ -995,12 +1090,12 @@ describe( 'Trash snackbars', () => {
 		const ctx = makeCtx();
 		let inFlight = 0;
 		let maxInFlight = 0;
-		apiFetch.mockImplementation( async () => {
+		runAbility.mockImplementation( async () => {
 			inFlight++;
 			maxInFlight = Math.max( maxInFlight, inFlight );
 			await Promise.resolve();
 			inFlight--;
-			return { restored: [], post: null };
+			return { restored: [], published: [] };
 		} );
 
 		await restoreDocuments(
@@ -1008,14 +1103,14 @@ describe( 'Trash snackbars', () => {
 			ctx
 		);
 
-		expect( apiFetch ).toHaveBeenCalledTimes( 10 );
+		expect( runAbility ).toHaveBeenCalledTimes( 10 );
 		expect( maxInFlight ).toBe( 4 );
 	} );
 
 	it( 'says how many documents could not be restored', async () => {
 		const ctx = makeCtx();
-		apiFetch
-			.mockResolvedValueOnce( { restored: [ 1 ], post: { id: 1 } } )
+		runAbility
+			.mockResolvedValueOnce( { restored: [ 1 ], published: [] } )
 			.mockRejectedValueOnce( new Error( 'Nope' ) );
 
 		await restoreDocuments( [ { id: 1 }, { id: 2 } ], ctx );
@@ -1123,11 +1218,8 @@ describe( 'Archive snackbars', () => {
 			DOCUMENT_ARCHIVE_CHANGED_EVENT,
 			onArchiveChanged
 		);
-		apiFetch.mockImplementation( ( { path } ) =>
-			Promise.resolve( {
-				restored: [],
-				post: { id: Number( path.match( /\d+/ )[ 0 ] ) },
-			} )
+		runAbility.mockImplementation( ( _name, { id } ) =>
+			Promise.resolve( { restored: [ id ], published: [] } )
 		);
 
 		try {
@@ -1139,11 +1231,11 @@ describe( 'Archive snackbars', () => {
 			);
 		}
 
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/unarchive',
-			method: 'POST',
-		} );
-		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/document-unarchive',
+			{ id: 1 }
+		);
+		expect( runAbility ).toHaveBeenCalledTimes( 2 );
 		expect( onArchiveChanged ).toHaveBeenCalledTimes( 1 );
 		expectLifecycleInvalidations( ctx );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
@@ -1154,8 +1246,8 @@ describe( 'Archive snackbars', () => {
 
 	it( 'says how many documents could not be unarchived', async () => {
 		const ctx = makeCtx();
-		apiFetch
-			.mockResolvedValueOnce( { restored: [ 1 ], post: { id: 1 } } )
+		runAbility
+			.mockResolvedValueOnce( { restored: [ 1 ], published: [] } )
 			.mockRejectedValueOnce( new Error( 'Nope' ) );
 
 		await unarchiveDocuments( [ { id: 1 }, { id: 2 } ], ctx );

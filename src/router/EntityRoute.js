@@ -65,7 +65,7 @@ import {
 import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import useCollectionFields from '../hooks/useCollectionFields';
-import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
+import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import EmptyState from './EmptyState';
 import { computeDocumentUri, useResolveDocument } from './useResolveEntity';
@@ -678,10 +678,7 @@ export default function EntityRoute( { history } ) {
 	// The lifecycle actions synchronize entity records and invalidate every
 	// affected list. The route adds reveal context for the restored document.
 	const onRestoreDocument = useCallback( ( postId, _postType, response ) => {
-		notifySidebarTreeChanged( {
-			parentId: Number( response?.post?.parent ?? 0 ),
-			revealId: Number( postId ),
-		} );
+		revealRestoredDocument( postId, response );
 	}, [] );
 
 	const editorRecentTarget =

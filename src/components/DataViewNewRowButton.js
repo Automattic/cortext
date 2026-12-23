@@ -19,7 +19,7 @@ import {
 	useCreateTemplate,
 	useTemplates,
 } from '../templates';
-import { useCreateRowDocument } from './rowDocumentCreation';
+import { useCreateRowDocument } from '../documents/actions';
 
 import SortableTemplateItems from './SortableTemplateItems';
 import TemplatesManagerModal from './TemplatesManagerModal';

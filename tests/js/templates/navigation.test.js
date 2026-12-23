@@ -16,12 +16,10 @@ jest.mock( '../../../src/templates/hooks', () => ( {
 	useInstantiateTemplate: () => mockInstantiateTemplate,
 } ) );
 const mockCreateRowDocument = jest.fn();
-jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
-	useCreateRowDocument: () => mockCreateRowDocument,
-} ) );
 const mockCreateDocument = jest.fn();
 jest.mock( '../../../src/documents/actions', () => ( {
 	useCreateDocument: () => mockCreateDocument,
+	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 jest.mock( '../../../src/hooks/sidebarTreeInvalidation', () => ( {
 	notifySidebarTreeChanged: jest.fn(),

@@ -4,8 +4,7 @@ import { __ } from '@wordpress/i18n';
 
 import { useDocumentPeekActions } from '../components/DocumentPeekProvider';
 import { DOCUMENT_PEEK_KIND } from '../components/peek/kinds';
-import { useCreateRowDocument } from '../components/rowDocumentCreation';
-import { useCreateDocument } from '../documents/actions';
+import { useCreateDocument, useCreateRowDocument } from '../documents/actions';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { createTemplate } from './actions';
