@@ -58,7 +58,7 @@ final class SeedDummyCollections {
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
 	private const SEEDED_HISTORY_META       = '_cortext_seeded_history';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-23-linked-pages';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -4557,6 +4557,14 @@ final class SeedDummyCollections {
 						'content'  => $this->page_content(
 							array(
 								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each team member gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
+								$this->mention_paragraph(
+									'New here? Read %s, then see where %s is. %s can answer the rest.',
+									array(
+										array( 'notes', 'Public beta kickoff' ),
+										array( 'projects', 'Prepare public beta workspace' ),
+										array( 'people', 'Miguel Fonseca' ),
+									)
+								),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 								$this->paragraph( 'Collection icon pass shipped, so it went to the archive: it left the table, and any task that still links to it shows it greyed out.' ),
@@ -4689,6 +4697,13 @@ final class SeedDummyCollections {
 						'content' => $this->page_content(
 							array(
 								$this->paragraph( 'Books, the authors who wrote them, and the publishers who printed them. Each book links to one author and one publisher, and both sides count what they have.' ),
+								$this->mention_paragraph(
+									'A good place to start is %s, by %s.',
+									array(
+										array( 'books', 'The Left Hand of Darkness' ),
+										array( 'authors', 'Ursula K. Le Guin' ),
+									)
+								),
 								$this->heading( 'Catalog', 2 ),
 								$this->data_view_block( $collection_ids['books'] ?? 0 ),
 								$this->heading( 'Authors and imprints', 2 ),
@@ -4707,6 +4722,13 @@ final class SeedDummyCollections {
 						'content' => $this->page_content(
 							array(
 								$this->paragraph( 'Music Catalog has more links than Bookshelf. Albums belong to artists and labels, tracks belong to albums, and album rows summarize the songs attached to them.' ),
+								$this->mention_paragraph(
+									'Open %s to see it at work, then follow it to %s.',
+									array(
+										array( 'albums', 'Kind of Blue' ),
+										array( 'musicians', 'Miles Davis' ),
+									)
+								),
 								$this->heading( 'Albums and tracks', 2 ),
 								$this->data_view_block(
 									$collection_ids['albums'] ?? 0,
