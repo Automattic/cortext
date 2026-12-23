@@ -425,7 +425,13 @@ final class FolderTemplates {
 			Folder::move( $known['path'], $path );
 		}
 		$current = Folder::read( $path );
-		$output  = $this->markdown( $post, $path, $current, $known['names'] );
+
+		FolderImages::$failed = 0;
+		$output               = $this->markdown( $post, $path, $current, $known['names'] );
+		if ( FolderImages::$failed > 0 ) {
+			// One of its images couldn't be copied: no links to what isn't there.
+			return false;
+		}
 		if ( $current !== $output ) {
 			// Noted first: cut short right after, the file isn't an edit.
 			$this->agree( $id, $path, $output, $this->names( self::owner( $id ) ) );
@@ -583,12 +589,20 @@ final class FolderTemplates {
 		list( $data, $body ) = FrontMatter::split( $contents );
 		$links               = new Links( $this->paths, $path );
 		$created             = is_string( $data['created'] ?? null ) ? strtotime( $data['created'] ) : false;
+		$content             = ( new MarkdownToBlocks( $links ) )->convert( $body );
+		if ( array() !== $links->wanted ) {
+			// Images of the folder the media library doesn't have yet.
+			foreach ( array_unique( $links->wanted ) as $image ) {
+				FolderImages::import( $image, 0 );
+			}
+			$content = ( new MarkdownToBlocks( $links ) )->convert( $body );
+		}
 		return array(
 			'id'      => DocumentMarkdown::uuid( $data ),
 			'title'   => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : FolderPaths::stem( basename( $path ) ),
 			'created' => false === $created ? '' : gmdate( 'Y-m-d H:i:s', $created ),
 			'default' => FrontMatter::flag( $data, 'default' ) ?? $is_default,
-			'content' => Blocks::normalize( ( new MarkdownToBlocks( $links ) )->convert( $body ) ),
+			'content' => Blocks::normalize( $content ),
 			'values'  => ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values ),
 			'names'   => $this->names( $owner ),
 		);

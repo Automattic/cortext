@@ -86,14 +86,15 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META );
+	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META, FolderImages::PATH, FolderImages::STATE );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
 	 * resolve: every new document exists before any content goes in, and
-	 * every property before any value. See `advance()`.
+	 * every property before any value, and every image before the text that
+	 * shows it. See `advance()`.
 	 */
-	private const PHASES = array( 'claim', 'gone', 'make', 'check', 'create', 'rollups', 'settle', 'apply', 'finish' );
+	private const PHASES = array( 'claim', 'gone', 'make', 'check', 'create', 'rollups', 'settle', 'images', 'apply', 'finish' );
 
 	/** The phases that only look at collections' files. */
 	private const COLLECTION_PHASES = array( 'check', 'create', 'rollups', 'settle' );
@@ -242,8 +243,23 @@ final class FolderSync {
 		if ( null !== $current ) {
 			$this->respect( $post, $current );
 		}
+		if ( null !== $current && ! $known && ! $force ) {
+			// To compare them, the file's images have to be known too.
+			$this->as_owner(
+				function () use ( $document_id, $path, $current ): void {
+					do {
+						$is_done = $this->bring_images( $document_id, $path, $current );
+					} while ( ! $is_done );
+				}
+			);
+		}
 		// Laid over the file, so what Cortext doesn't own in it stays.
-		$output = $this->markdown( $post, $path, $current );
+		FolderImages::$failed = 0;
+		$output               = $this->markdown( $post, $path, $current );
+		if ( FolderImages::$failed > 0 ) {
+			// One of its images couldn't be copied: no links to what isn't there.
+			return $this->report( $path, 'failed' );
+		}
 		if ( null !== $current && ! $force && ! $known && $this->says_the_same( $document_id, $path, $current, $output ) ) {
 			// Same thing in other words: leave it as the person wrote it,
 			// unless Cortext has something to add.
@@ -367,6 +383,9 @@ final class FolderSync {
 						if ( ! $this->read_file( $job, $phase, $path, $force ) ) {
 							return false;
 						}
+					} elseif ( 'images' === $phase ) {
+						// Its text can do without.
+						$this->report( $path . '#images', 'failed: one of its images stopped Cortext' );
 					} else {
 						$job['files'][ $job['at'] ][1] = 'held';
 						$this->report( $path, 'failed: it stopped Cortext' );
@@ -460,6 +479,9 @@ final class FolderSync {
 			// is halfway through a save.
 			return true;
 		}
+		if ( 'images' === $phase ) {
+			return $this->is_read( $id, $contents ) || ( ! $force && '' !== (string) get_post_meta( $id, self::CONFLICT, true ) ) || $this->bring_images( $id, $path, $contents );
+		}
 		if ( 'check' === $phase || 'apply' === $phase ) {
 			if ( $this->is_read( $id, $contents ) ) {
 				return true;
@@ -514,6 +536,27 @@ final class FolderSync {
 			$this->schemas = $this->schemas ?? $this->read_schemas( $job['files'] );
 			// In one piece: a relation with only one of its sides doesn't work.
 			Folder::whole( fn() => $this->apply_schema( $id, $path, $contents, $phase ) );
+		}
+		return true;
+	}
+
+	/**
+	 * Brings the next image a file shows into the media library. One that
+	 * can't come in keeps its link.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 * @return bool Whether there are no more.
+	 */
+	private function bring_images( int $id, string $path, string $contents ): bool {
+		$links = new Links( $this->paths, $path, $this->was( $id, $path ) );
+		( new DocumentMarkdown( $links ) )->from_markdown( $contents, $id );
+		$wanted = array_unique( $links->wanted );
+		while ( array() !== $wanted ) {
+			if ( FolderImages::import( array_shift( $wanted ), $id ) > 0 ) {
+				return array() === $wanted;
+			}
 		}
 		return true;
 	}
@@ -1482,6 +1525,7 @@ final class FolderSync {
 		} elseif ( '' !== $path && Folder::exists( $path ) ) {
 			return $this->report( $path, 'failed' );
 		}
+		FolderImages::release( $document_id );
 		$this->let_go( $document_id );
 		return '' === $path ? 'skipped' : $this->report( $path, 'hidden' );
 	}
@@ -1794,8 +1838,9 @@ final class FolderSync {
 			}
 		}
 		// When the folder of what it holds can't move, as when another folder
-		// is in the way, each of those files moves on its own next time.
-		if ( ! is_dir( Folder::absolute( $old_dir ) ) || Folder::move( $old_dir, $new_dir ) ) {
+		// is in the way, each of those files moves on its own next time. The one
+		// with the images stays.
+		if ( ! is_dir( Folder::absolute( $old_dir ) ) || ( 0 !== strcasecmp( $old_dir, FolderImages::FOLDER ) && Folder::move( $old_dir, $new_dir ) ) ) {
 			$this->paths->move_folder( $old_dir, $new_dir );
 		}
 		Folder::move_own( $old_dir, $new_dir );

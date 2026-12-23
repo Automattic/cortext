@@ -96,7 +96,7 @@ final class Folder {
 	 * `FORMAT` get what they lack.
 	 */
 	private const FORMAT_OPTION = 'cortext_markdown_folder_format';
-	private const FORMAT        = 2;
+	private const FORMAT        = 3;
 
 	/** Meta changes that say nothing about a document's file. */
 	private const QUIET_META = '/^(?:_cortext_file|_edit_|_wp_|_cortext_archive_meta_|_crdt|cortext_uuid$)/';
@@ -190,6 +190,7 @@ final class Folder {
 		add_action( 'trashed_post', array( self::class, 'queue_template' ) );
 		add_action( 'before_delete_post', array( self::class, 'forget_template' ) );
 		add_action( 'cortext_templates_reordered', static fn( $ids ) => array_map( array( self::class, 'queue_template' ), (array) $ids ) );
+		add_action( 'delete_attachment', array( FolderImages::class, 'forget' ) );
 		add_action( 'shutdown', array( self::class, 'finish_request' ) );
 	}
 
@@ -567,15 +568,18 @@ final class Folder {
 	/**
 	 * Has files of a folder from before some things were in them written
 	 * again, only those that lack something: collections, rows with an ID
-	 * number, orders and templates.
+	 * number, orders and templates, and since the third version documents
+	 * with images.
 	 */
 	public static function upgrade(): void {
-		if ( self::FORMAT === (int) get_option( self::FORMAT_OPTION, 0 ) ) {
+		$from = (int) get_option( self::FORMAT_OPTION, 0 );
+		if ( self::FORMAT === $from ) {
 			return;
 		}
 		self::whole(
-			static function (): void {
-				foreach ( self::collections() as $id ) {
+			static function () use ( $from ): void {
+				self::mark( FolderImages::documents() );
+				foreach ( $from < 2 ? self::collections() : array() as $id ) {
 					self::mark( array( $id, ...( array() === UniqueIdField::field_ids_in( $id ) ? array() : self::rows( $id ) ) ) );
 				}
 				self::mark_all_own();

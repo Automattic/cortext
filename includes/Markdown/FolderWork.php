@@ -234,6 +234,8 @@ final class FolderWork {
 				};
 				if ( self::each_file( $work, $more, $look ) ) {
 					$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->gone_files() ) ) );
+					FolderImages::clean();
+					FolderImages::bring_back();
 					Folder::mark( $sync->without_file() );
 					$sync->notice_own();
 					$work['step'] = '';

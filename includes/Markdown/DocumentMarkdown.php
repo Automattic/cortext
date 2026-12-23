@@ -7,8 +7,9 @@
  * when it was created (UTC) and by whom, icon, cover, whether it's
  * published, a draft, archived or locked, its collections and
  * property values (see `Properties`), and for a collection its own
- * settings, color, saved views and properties (see `Schema`). Images are referred to by URL,
- * never by attachment ID.
+ * settings, color, saved views and properties (see `Schema`). Images are
+ * referred to by the path of their file in the folder (see `FolderImages`),
+ * or by URL when they have none, never by attachment ID.
  *
  * The locked header blocks every document opens with (cover, icon, title,
  * properties) aren't written; the front matter says whether there's a
@@ -83,6 +84,7 @@ final class DocumentMarkdown {
 			return FrontMatter::compose( $data, $body );
 		}
 		list( $existing ) = FrontMatter::split( $current );
+		$data             = $this->with_typed_images( $post, $data, $existing );
 		if ( isset( $data['id'] ) && 'id' !== self::id_entry( $existing ) ) {
 			$data   = array( self::OTHER_ID => $data['id'] ) + $data;
 			$keep[] = 'id';
@@ -91,6 +93,31 @@ final class DocumentMarkdown {
 		$reserved   = self::reserved( $post->ID );
 		$owned      = array_merge( $reserved, array( Properties::TRAITS ), $properties->names( $post, $reserved ), $properties->hidden( $post, $reserved, $existing ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
+	}
+
+	/**
+	 * Entries with the cover and the icon as they're written in the file,
+	 * while that still finds the same images.
+	 *
+	 * @param WP_Post             $post     Document.
+	 * @param array<string,mixed> $data     Entries.
+	 * @param array<string,mixed> $existing Entries of the file.
+	 * @return array<string,mixed>
+	 */
+	private function with_typed_images( WP_Post $post, array $data, array $existing ): array {
+		$here  = $this->links?->here();
+		$cover = $existing['cover'] ?? null;
+		$icon  = $existing['icon']['file'] ?? null;
+		if ( null === $here ) {
+			return $data;
+		}
+		if ( isset( $data['cover'] ) && is_string( $cover ) && ! str_contains( $cover, '://' ) && $here->image( $cover ) === (int) get_post_thumbnail_id( $post ) ) {
+			$data['cover'] = $cover;
+		}
+		if ( isset( $data['icon']['file'] ) && is_string( $icon ) && $here->image( $icon ) === (int) ( json_decode( (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true ), true )['id'] ?? 0 ) ) {
+			$data['icon']['file'] = $icon;
+		}
+		return $data;
 	}
 
 	/**
@@ -187,7 +214,7 @@ final class DocumentMarkdown {
 	 * A document's front matter entries, in order.
 	 *
 	 * @param WP_Post $post  Document.
-	 * @param bool    $by_id Give collections and relations as document IDs.
+	 * @param bool    $by_id Give collections, relations and images as IDs.
 	 * @return array<string,mixed>
 	 */
 	private function entries( WP_Post $post, bool $by_id = false ): array {
@@ -208,10 +235,11 @@ final class DocumentMarkdown {
 			$data['author'] = $author->user_login;
 		}
 		if ( '' !== $icon ) {
-			$data['icon'] = self::icon_entry( (array) json_decode( $icon, true ) );
+			$icon         = (array) json_decode( $icon, true );
+			$data['icon'] = $by_id ? $icon : $this->icon_entry( $icon );
 		}
 		if ( $cover_id > 0 ) {
-			$data['cover'] = (string) wp_get_attachment_url( $cover_id );
+			$data['cover'] = $by_id ? $cover_id : $this->links?->image_path( $cover_id ) ?? (string) wp_get_attachment_url( $cover_id );
 		}
 		// Private is the default; published and draft documents say so, also
 		// while they're archived.
@@ -279,8 +307,8 @@ final class DocumentMarkdown {
 	public function from_markdown( string $markdown, int $document_id = 0 ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
 
-		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( self::icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
-		$cover      = is_string( $data['cover'] ?? null ) ? attachment_url_to_postid( $data['cover'] ) : 0;
+		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( $this->icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
+		$cover      = is_string( $data['cover'] ?? null ) ? $this->image( $data['cover'] ) : 0;
 		$properties = new Properties( $this->links );
 		$is_whole   = $document_id > 0 ? Document::is_collection( $document_id ) : isset( $data[ Schema::KEY ] );
 		$props      = $properties->resolve( $data, self::reserved( $document_id, $is_whole ), $document_id );
@@ -407,14 +435,31 @@ final class DocumentMarkdown {
 	}
 
 	/**
-	 * An icon as written: an image icon by URL instead of attachment ID.
+	 * The image a cover or an icon in a file is, or 0.
+	 *
+	 * @param string $address Path from the file, or URL.
+	 */
+	private function image( string $address ): int {
+		return null === $this->links ? FolderImages::of_url( $address ) : $this->links->image( $address );
+	}
+
+	/**
+	 * An icon as written: an image icon by its file, or by URL, instead of
+	 * attachment ID.
 	 *
 	 * @param array<string,mixed> $icon Stored icon.
 	 * @return array<string,mixed>
 	 */
-	private static function icon_entry( array $icon ): array {
+	private function icon_entry( array $icon ): array {
 		if ( 'image' !== ( $icon['type'] ?? '' ) || ! isset( $icon['id'] ) ) {
 			return $icon;
+		}
+		$file = $this->links?->image_path( (int) $icon['id'] );
+		if ( null !== $file ) {
+			return array(
+				'type' => 'image',
+				'file' => $file,
+			);
 		}
 		$url = (string) wp_get_attachment_url( (int) $icon['id'] );
 		return '' === $url ? $icon : array(
@@ -429,13 +474,14 @@ final class DocumentMarkdown {
 	 * @param array<string,mixed> $icon Icon as written.
 	 * @return array<string,mixed>
 	 */
-	private static function icon_meta( array $icon ): array {
-		if ( 'image' !== ( $icon['type'] ?? '' ) || ! isset( $icon['url'] ) ) {
+	private function icon_meta( array $icon ): array {
+		$address = $icon['file'] ?? $icon['url'] ?? null;
+		if ( 'image' !== ( $icon['type'] ?? '' ) || ! is_string( $address ) ) {
 			return $icon;
 		}
 		return array(
 			'type' => 'image',
-			'id'   => attachment_url_to_postid( (string) $icon['url'] ),
+			'id'   => $this->image( $address ),
 		);
 	}
 
