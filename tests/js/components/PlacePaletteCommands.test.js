@@ -70,14 +70,12 @@ describe( 'PlacePaletteCommands', () => {
 		expect( setSidebarCollapsed ).toHaveBeenCalledWith( false );
 	} );
 
-	it( 'offers Settings for importing too', () => {
+	it( 'offers importing on its own, also for Notion', () => {
 		renderPlaces();
-		expect( registered( 'cortext/place/import' ) ).toBeUndefined();
-		expect( registered( 'cortext/place/settings' ).keywords ).toEqual( [
-			'import',
-			'Notion',
-			'preferences',
-		] );
+		expect( registered( 'cortext/place/import' ) ).toMatchObject( {
+			label: 'Import documents',
+			keywords: [ 'Notion' ],
+		} );
 	} );
 
 	it( 'leaves out Published without public web affordances', () => {

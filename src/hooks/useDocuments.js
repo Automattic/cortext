@@ -21,13 +21,14 @@ import apiFetch from '@wordpress/api-fetch';
  * same small shape as recents and trash, with an optional excerpt for search.
  *
  * @typedef {Object} CortextDocument
- * @property {number}                    id           Post id.
- * @property {string}                    title        Plain-text title.
- * @property {string}                    path         Splat path for navigation.
- * @property {string}                    [excerpt]    Short plain-text excerpt.
- * @property {string}                    [icon]       Icon JSON blob (pages only).
- * @property {CortextDocumentCollection} [collection] Most specific live collection the user can read (rows only; absent when none is readable).
- * @property {Object[]}                  [tables]     Up to two tables the document shows at its top level, each with its `collectionId` and, for another collection's table, the views its block keeps (with `includeTables` only).
+ * @property {number}                    id             Post id.
+ * @property {string}                    title          Plain-text title.
+ * @property {string}                    path           Splat path for navigation.
+ * @property {string}                    [excerpt]      Short plain-text excerpt.
+ * @property {string}                    [parent_title] Title of the page it's in, when the user can read that page.
+ * @property {string}                    [icon]         Icon JSON blob (pages only).
+ * @property {CortextDocumentCollection} [collection]   Most specific live collection the user can read (rows only; absent when none is readable).
+ * @property {Object[]}                  [tables]       Up to two tables the document shows at its top level, each with its `collectionId` and, for another collection's table, the views its block keeps (with `includeTables` only).
  */
 
 const DEFAULT_PER_PAGE = 20;
@@ -53,9 +54,11 @@ function readNumber( value, fallback ) {
  *   total: number,
  *   isLoading: boolean,
  *   hasResolved: boolean,
+ *   resolvedSearch: ?string,
  *   error: unknown,
  *   refresh: () => void,
- * }} Current documents plus loading state and a manual refresh trigger.
+ * }} Current documents plus loading state, the search they answer and a manual
+ * refresh trigger.
  */
 export default function useDocuments( options = {} ) {
 	const {
@@ -71,6 +74,7 @@ export default function useDocuments( options = {} ) {
 		total: 0,
 		isLoading: false,
 		hasResolved: false,
+		resolvedSearch: null,
 		error: null,
 	} );
 	const [ refreshKey, setRefreshKey ] = useState( 0 );
@@ -124,6 +128,7 @@ export default function useDocuments( options = {} ) {
 					total: readNumber( body?.total, documents.length ),
 					isLoading: false,
 					hasResolved: true,
+					resolvedSearch: search,
 					error: null,
 				} );
 			} )
@@ -135,10 +140,11 @@ export default function useDocuments( options = {} ) {
 					...current,
 					isLoading: false,
 					hasResolved: true,
+					resolvedSearch: search,
 					error,
 				} ) );
 			} );
-	}, [ query, refreshKey ] );
+	}, [ query, search, refreshKey ] );
 
 	return { ...state, refresh };
 }

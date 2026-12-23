@@ -22,11 +22,14 @@ export const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
 // they stay in the order they are listed.
 const PROMPT_VALUE_PREFIX = 'document-prompt-';
 
-export function useOpenDocument() {
+export function useOpenDocumentId() {
 	const params = useParams( { strict: false } );
 	const target = parseTarget( params._splat ?? '' );
-	const id = target.kind === 'document' ? target.id : null;
+	return target.kind === 'document' ? target.id : null;
+}
 
+// A document and what the user can do with it, or nothing until it loads.
+export function useDocumentAccess( id ) {
 	return useSelect(
 		( select ) => {
 			if ( ! id ) {
@@ -52,6 +55,10 @@ export function useOpenDocument() {
 		},
 		[ id ]
 	);
+}
+
+export function useOpenDocument() {
+	return useDocumentAccess( useOpenDocumentId() );
 }
 
 // Closes the palette first, so the canvas is back by the time the action's

@@ -18,6 +18,7 @@ import {
 	lock as lockIcon,
 	pencil as renameIcon,
 	people as peopleIcon,
+	share as graphIcon,
 	starEmpty,
 	starFilled,
 	trash as trashIcon,
@@ -33,7 +34,7 @@ import {
 } from '../documents';
 import { undoAction } from '../documents/actions';
 import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
-import { computeDocumentUri } from '../router/useResolveEntity';
+import { computeDocumentUri, GRAPH_URI } from '../router/useResolveEntity';
 import CreatePaletteCommands from './CreatePaletteCommands';
 import { openDocumentVisibility } from './DocumentVisibilityHost';
 import {
@@ -126,7 +127,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/rename',
 		label: __( 'Rename…', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: renameIcon,
 		disabled: ! permissions.canUpdate || ! isActive || isLocked,
 		callback: () =>
@@ -167,12 +168,21 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		[]
 	);
 
+	const linkKeywords = useMemo(
+		() => [
+			__( 'connections', 'cortext' ),
+			__( 'links', 'cortext' ),
+			__( 'backlinks', 'cortext' ),
+		],
+		[]
+	);
+
 	useCommand( {
 		name: 'cortext/action/visibility',
 		label: __( 'Who can see this document?', 'cortext' ),
 		keywords: visibilityKeywords,
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: peopleIcon,
 		disabled: ! permissions.canUpdate,
 		callback: ( { close } ) => {
@@ -182,10 +192,27 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	} );
 
 	useCommand( {
+		name: 'cortext/action/show-in-graph',
+		label: __( 'Show in the graph', 'cortext' ),
+		keywords: linkKeywords,
+		context: CONTEXT,
+		category: 'edit',
+		icon: graphIcon,
+		disabled: ! isActive,
+		callback: ( { close } ) => {
+			close();
+			navigate( {
+				to: '/$',
+				params: { _splat: `${ GRAPH_URI }/${ record.id }` },
+			} );
+		},
+	} );
+
+	useCommand( {
 		name: 'cortext/action/duplicate',
 		label: __( 'Duplicate', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: duplicateIcon,
 		disabled:
 			! permissions.canCreate || ! permissions.canUpdate || ! isActive,
@@ -196,7 +223,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/lock',
 		label: isLocked ? __( 'Unlock', 'cortext' ) : __( 'Lock', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: isLocked ? unlockIcon : lockIcon,
 		disabled: ! permissions.canUpdate || ! isActive,
 		callback: ( { close } ) =>
@@ -211,7 +238,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			? __( 'Remove from favorites', 'cortext' )
 			: __( 'Add to favorites', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: isFavorite ? starFilled : starEmpty,
 		disabled: favorites.disabled || ! isActive,
 		callback: ( { close } ) =>
@@ -222,7 +249,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/copy-link',
 		label: __( 'Copy link', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: linkIcon,
 		disabled: ! ( isActive || isArchived ),
 		callback: ( { close } ) =>
@@ -238,7 +265,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/archive',
 		label: __( 'Archive', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: archiveIcon,
 		disabled: ! permissions.canUpdate || ! isActive,
 		callback: ( { close } ) =>
@@ -249,7 +276,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/unarchive',
 		label: __( 'Unarchive', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: archiveIcon,
 		disabled: ! permissions.canUpdate || ! isArchived,
 		callback: ( { close } ) =>
@@ -260,7 +287,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/trash',
 		label: __( 'Move to Trash', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: trashIcon,
 		disabled: ! permissions.canDelete || ! ( isActive || isArchived ),
 		callback: ( { close } ) => run( close, () => actions.trash( record ) ),
@@ -273,7 +300,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		name: 'cortext/action/restore',
 		label: __( 'Restore', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: restoreIcon,
 		disabled: ! permissions.canDelete || record.status !== TRASH_STATUS,
 		callback: ( { close } ) =>
@@ -323,7 +350,6 @@ export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
 			<CreatePaletteCommands
 				record={ record }
 				canCreate={ Boolean( canCreate ) }
-				canUpdate={ Boolean( canUpdate ) }
 				run={ run }
 				openPrompt={ openPrompt }
 			/>

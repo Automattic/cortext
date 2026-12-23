@@ -1,16 +1,17 @@
 /**
  * Command palette commands that open the app's own views. They only show up
- * while searching, so the suggestions stay about the open document.
+ * while searching, except Import in a workspace with nothing to go back to.
  */
 
 import { useCommand } from '@wordpress/commands';
 import { useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { cog, globe } from '@wordpress/icons';
+import { cog, download as importIcon, globe } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 import {
+	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
 	SETTINGS_URI,
 } from '../router/useResolveEntity';
@@ -40,12 +41,8 @@ export default function PlacePaletteCommands( { setSidebarCollapsed } ) {
 		() => ( {
 			trash: [ __( 'deleted', 'cortext' ) ],
 			published: [ __( 'public', 'cortext' ) ],
-			// Settings opens on Import.
-			settings: [
-				__( 'import', 'cortext' ),
-				__( 'Notion', 'cortext' ),
-				__( 'preferences', 'cortext' ),
-			],
+			settings: [ __( 'preferences', 'cortext' ) ],
+			import: [ __( 'Notion', 'cortext' ) ],
 		} ),
 		[]
 	);
@@ -85,6 +82,13 @@ export default function PlacePaletteCommands( { setSidebarCollapsed } ) {
 				keywords={ keywords.settings }
 				icon={ cog }
 				uri={ SETTINGS_URI }
+			/>
+			<PlaceCommand
+				name="import"
+				label={ __( 'Import documents', 'cortext' ) }
+				keywords={ keywords.import }
+				icon={ importIcon }
+				uri={ SETTINGS_IMPORT_URI }
 			/>
 		</>
 	);

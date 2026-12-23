@@ -3,6 +3,9 @@
 // Keep both columns at a stable height while navigating results.
 $palette-preview-height: min(560px, 70vh - 48px);
 
+// One line of text, its padding and the border.
+$palette-footer-height: $grid-unit-20 * 2 + 1px;
+
 .commands-command-menu__container {
 
 	// cmdk only sets max-height on the list. Give it the same min-height so the
@@ -26,6 +29,56 @@ $palette-preview-height: min(560px, 70vh - 48px);
 		flex: 1;
 	}
 
+	.cortext-command-palette__title {
+		align-items: baseline;
+		display: flex;
+		gap: $grid-unit-10;
+		min-width: 0;
+	}
+
+	.cortext-command-palette__location,
+	.cortext-command-palette__hint {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		white-space: nowrap;
+	}
+
+	// The title gives way last.
+	.cortext-command-palette__location {
+		flex: 0 9999 auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.cortext-command-palette__hint {
+		flex: none;
+	}
+
+	.cortext-command-palette__note {
+		color: var(--cortext-text-muted);
+		margin: 0;
+		padding: $grid-unit-15 $grid-unit-20 0;
+		text-wrap: pretty;
+	}
+
+	.cortext-command-palette__footer {
+		border-top: var(--cortext-shell-border-width, 1px) solid var(--cortext-chrome-border);
+		color: var(--cortext-text-muted);
+		display: flex;
+		font-size: 12px;
+		gap: $grid-unit-20;
+		line-height: $grid-unit-20;
+		padding: $grid-unit-10 $grid-unit-20;
+		white-space: nowrap;
+
+		kbd {
+			background: none;
+			font: inherit;
+			margin: 0;
+			padding: 0;
+		}
+	}
+
 	.commands-command-menu__item-description {
 		color: var(--cortext-text-muted);
 		font-size: 12px;
@@ -43,6 +96,11 @@ $palette-preview-height: min(560px, 70vh - 48px);
 // Two-column preview layout. CortextCommandMenu adds `is-previewing` only when
 // the viewport has room for both columns. Keep the list directly under cmdk
 // because upstream sizing and scrolling rules depend on it.
+.commands-command-menu.is-previewing {
+	// Core caps the modal at 70vh, which the header and the columns fill.
+	max-height: calc(70vh + #{$palette-footer-height});
+}
+
 .commands-command-menu.is-previewing .commands-command-menu__container {
 
 	[cmdk-root] {
@@ -50,7 +108,8 @@ $palette-preview-height: min(560px, 70vh - 48px);
 		grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
 	}
 
-	.commands-command-menu__header {
+	.commands-command-menu__header,
+	.cortext-command-palette__footer {
 		grid-column: 1 / -1;
 	}
 

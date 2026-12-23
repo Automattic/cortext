@@ -149,7 +149,7 @@ export default function DocumentIdentityCommands( {
 			: __( 'Add icon…', 'cortext' ),
 		keywords: [ __( 'emoji', 'cortext' ) ],
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: listIconForRecord( record ),
 		disabled: ! canChange,
 		callback: () =>
@@ -176,7 +176,7 @@ export default function DocumentIdentityCommands( {
 		name: 'cortext/action/remove-icon',
 		label: __( 'Remove icon', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: closeSmall,
 		disabled: ! canChange || ! hasIcon,
 		callback: ( { close } ) =>
@@ -190,7 +190,7 @@ export default function DocumentIdentityCommands( {
 			: __( 'Add cover…', 'cortext' ),
 		keywords: [ __( 'image', 'cortext' ) ],
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: coverIcon,
 		disabled: ! canChange,
 		callback: () =>
@@ -213,7 +213,7 @@ export default function DocumentIdentityCommands( {
 		name: 'cortext/action/remove-cover',
 		label: __( 'Remove cover', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: closeSmall,
 		disabled: ! canChange || ! hasCover,
 		callback: ( { close } ) =>
