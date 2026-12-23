@@ -1,0 +1,370 @@
+/**
+ * Command palette actions on the document open in the canvas. Each one runs
+ * the same document action as the sidebar menu, which goes through its
+ * Cortext ability, and only shows up when it applies to the document and
+ * the user is allowed to run it.
+ */
+
+import { Command } from 'cmdk';
+
+import { useCommand } from '@wordpress/commands';
+import { store as coreStore } from '@wordpress/core-data';
+import { useDispatch, useSelect } from '@wordpress/data';
+import { useCallback, useMemo } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+import {
+	box as archiveIcon,
+	pencil as renameIcon,
+	people as peopleIcon,
+	plus as newIcon,
+	trash as trashIcon,
+} from '@wordpress/icons';
+import { useNavigate, useParams } from '@tanstack/react-router';
+
+import { DOCUMENT_POST_TYPE } from '../collections';
+import {
+	DocumentsProvider,
+	documentTitle,
+	useCreateDocument,
+	useDocumentActions,
+} from '../documents';
+import { undoAction } from '../documents/actions';
+import { documentFeatures } from '../documents/capabilities';
+import { parseTarget } from '../router/entityRouteReducer';
+import { computeDocumentUri } from '../router/useResolveEntity';
+import { CommandIcon } from './CortextCommandMenu';
+import { openDocumentVisibility } from './DocumentVisibilityHost';
+
+const CONTEXT = 'root';
+const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
+const ARCHIVED_STATUS = 'crtxt_archived';
+// Prompt items are pinned by the palette filter, like search results, so
+// they stay in the order they are listed.
+const PROMPT_VALUE_PREFIX = 'document-prompt-';
+
+function useOpenDocument() {
+	const params = useParams( { strict: false } );
+	const target = parseTarget( params._splat ?? '' );
+	const id = target.kind === 'document' ? target.id : null;
+
+	return useSelect(
+		( select ) => {
+			if ( ! id ) {
+				return {};
+			}
+			const core = select( coreStore );
+			const record = core.getEntityRecord(
+				'postType',
+				DOCUMENT_POST_TYPE,
+				id
+			);
+			// The document brings its permissions with it. Asking before it
+			// loads would send another request.
+			if ( ! record ) {
+				return {};
+			}
+			const ref = { kind: 'postType', name: DOCUMENT_POST_TYPE, id };
+			return {
+				record,
+				canUpdate: core.canUser( 'update', ref ),
+				canDelete: core.canUser( 'delete', ref ),
+			};
+		},
+		[ id ]
+	);
+}
+
+// Closes the palette first, so the canvas is back by the time the action's
+// snackbar reports the result.
+function useRunFromPalette( focusCanvas ) {
+	const { createErrorNotice } = useDispatch( 'core/notices' );
+
+	return useCallback(
+		async ( close, action ) => {
+			close();
+			focusCanvas();
+			try {
+				await action();
+			} catch ( error ) {
+				createErrorNotice(
+					error?.message ??
+						__( "Couldn't finish the action.", 'cortext' ),
+					{ id: 'cortext-palette-action-error', type: 'snackbar' }
+				);
+			}
+		},
+		[ createErrorNotice, focusCanvas ]
+	);
+}
+
+function PromptItem( { value, icon, label, onSelect } ) {
+	return (
+		<Command.Item value={ promptValue( value ) } onSelect={ onSelect }>
+			<div className="commands-command-menu__item has-icon">
+				<CommandIcon icon={ icon } />
+				<div className="commands-command-menu__item-main">
+					<span className="commands-command-menu__item-label">
+						{ label }
+					</span>
+				</div>
+			</div>
+		</Command.Item>
+	);
+}
+
+function promptValue( value ) {
+	return `${ PROMPT_VALUE_PREFIX }${ value }`;
+}
+
+// Asks for the title of a new document, creates it under `parent` (0 for the
+// top level) and opens it.
+function useNewDocumentPrompt( run, openPrompt ) {
+	const navigate = useNavigate();
+	const create = useCreateDocument();
+
+	return useCallback(
+		( parent ) =>
+			openPrompt( {
+				placeholder: __( 'Title of the new document', 'cortext' ),
+				renderItems: ( { search, close } ) => {
+					const newTitle = search.trim();
+					return (
+						<PromptItem
+							value="create"
+							icon={ newIcon }
+							label={
+								newTitle
+									? sprintf(
+											/* translators: %s: title of the new document */
+											__( 'Create “%s”', 'cortext' ),
+											newTitle
+									  )
+									: __(
+											'Create an untitled document',
+											'cortext'
+									  )
+							}
+							onSelect={ () =>
+								run( close, async () => {
+									const created = await create( {
+										...( newTitle
+											? { title: newTitle }
+											: {} ),
+										...( parent ? { parent } : {} ),
+									} );
+									navigate( {
+										to: '/$',
+										params: {
+											_splat: computeDocumentUri(
+												created
+											),
+										},
+									} );
+								} )
+							}
+						/>
+					);
+				},
+			} ),
+		[ create, navigate, openPrompt, run ]
+	);
+}
+
+function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
+	const actions = useDocumentActions();
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( 'core/notices' );
+	const promptForNewDocument = useNewDocumentPrompt( run, openPrompt );
+	const title = documentTitle( record );
+	const features = documentFeatures( record );
+	const isActive = ACTIVE_STATUSES.includes( record.status );
+	const isArchived = record.status === ARCHIVED_STATUS;
+	const isLocked = Boolean( record.cortext_frozen );
+
+	// The sidebar and the inspector show these changes where they are made.
+	// From the palette they can happen out of sight, so a snackbar confirms
+	// them.
+	const confirm = ( id, message, undo ) =>
+		createSuccessNotice( message, {
+			id,
+			type: 'snackbar',
+			...( undo
+				? { actions: undoAction( { createErrorNotice }, undo, id ) }
+				: {} ),
+		} );
+
+	const rename = async ( newTitle, previousTitle ) => {
+		await actions.rename( record, newTitle );
+		confirm(
+			'cortext-palette-rename',
+			__( 'Document renamed.', 'cortext' ),
+			// The action reports its own failure.
+			previousTitle &&
+				( () => rename( previousTitle, newTitle ).catch( () => {} ) )
+		);
+	};
+
+	useCommand( {
+		name: 'cortext/action/new-document-inside',
+		// Matched without the title, so searching for the open document
+		// finds the document, not this action.
+		searchLabel: __( 'Add a document inside', 'cortext' ),
+		label: sprintf(
+			/* translators: %s: title of the open document */
+			__( 'Add a document inside “%s”…', 'cortext' ),
+			title
+		),
+		context: CONTEXT,
+		category: 'action',
+		icon: newIcon,
+		disabled:
+			! permissions.canCreate || ! isActive || ! features.canCreateChild,
+		callback: () => promptForNewDocument( record.id ),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/rename',
+		label: __( 'Rename…', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: renameIcon,
+		disabled: ! permissions.canUpdate || ! isActive || isLocked,
+		callback: () =>
+			openPrompt( {
+				placeholder: __( 'New title', 'cortext' ),
+				initialSearch: record.title?.raw ?? '',
+				renderItems: ( { search, close } ) => {
+					const newTitle = search.trim();
+					if ( ! newTitle || newTitle === record.title?.raw ) {
+						return null;
+					}
+					return (
+						<PromptItem
+							value="rename"
+							icon={ renameIcon }
+							label={ sprintf(
+								/* translators: %s: new title of the document */
+								__( 'Rename to “%s”', 'cortext' ),
+								newTitle
+							) }
+							onSelect={ () =>
+								run( close, () =>
+									rename( newTitle, record.title?.raw )
+								)
+							}
+						/>
+					);
+				},
+			} ),
+	} );
+
+	const visibilityKeywords = useMemo(
+		() => [
+			__( 'access', 'cortext' ),
+			__( 'permissions', 'cortext' ),
+			__( 'share', 'cortext' ),
+		],
+		[]
+	);
+
+	useCommand( {
+		name: 'cortext/action/visibility',
+		label: __( 'Who can see this document?', 'cortext' ),
+		keywords: visibilityKeywords,
+		context: CONTEXT,
+		category: 'action',
+		icon: peopleIcon,
+		disabled: ! permissions.canUpdate,
+		callback: ( { close } ) => {
+			close();
+			openDocumentVisibility( record.id );
+		},
+	} );
+
+	useCommand( {
+		name: 'cortext/action/archive',
+		label: __( 'Archive', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: archiveIcon,
+		disabled: ! permissions.canUpdate || ! isActive,
+		callback: ( { close } ) =>
+			run( close, () => actions.archive( record ) ),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/unarchive',
+		label: __( 'Unarchive', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: archiveIcon,
+		disabled: ! permissions.canUpdate || ! isArchived,
+		callback: ( { close } ) =>
+			run( close, () => actions.unarchive( record ) ),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/trash',
+		label: __( 'Move to Trash', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: trashIcon,
+		disabled: ! permissions.canDelete || ! ( isActive || isArchived ),
+		callback: ( { close } ) => run( close, () => actions.trash( record ) ),
+	} );
+
+	return null;
+}
+
+function NewDocumentCommand( { canCreate, run, openPrompt } ) {
+	const promptForNewDocument = useNewDocumentPrompt( run, openPrompt );
+
+	useCommand( {
+		name: 'cortext/action/new-document',
+		label: __( 'New document…', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: newIcon,
+		disabled: ! canCreate,
+		callback: () => promptForNewDocument( 0 ),
+	} );
+
+	return null;
+}
+
+export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
+	const { record, canUpdate, canDelete } = useOpenDocument();
+	const canCreate = useSelect(
+		( select ) =>
+			select( coreStore ).canUser( 'create', {
+				kind: 'postType',
+				name: DOCUMENT_POST_TYPE,
+			} ),
+		[]
+	);
+	const run = useRunFromPalette( focusCanvas );
+
+	// The palette has no sidebar to hand focus back to, so the actions run
+	// without the sidebar's callbacks, like the inspector's actions panel.
+	return (
+		<DocumentsProvider>
+			<NewDocumentCommand
+				canCreate={ Boolean( canCreate ) }
+				run={ run }
+				openPrompt={ openPrompt }
+			/>
+			{ record?.id && (
+				<OpenDocumentCommands
+					record={ record }
+					permissions={ {
+						canUpdate: Boolean( canUpdate ),
+						canDelete: Boolean( canDelete ),
+						canCreate: Boolean( canCreate ),
+					} }
+					run={ run }
+					openPrompt={ openPrompt }
+				/>
+			) }
+		</DocumentsProvider>
+	);
+}

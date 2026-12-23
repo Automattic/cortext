@@ -155,6 +155,19 @@ test.describe( 'What an Author can open', () => {
 				.locator( '.cortext-sidebar' )
 				.getByRole( 'button', { name: adminPage.title.raw } )
 		).toHaveCount( 0 );
+
+		// The command palette has nothing to do on it either.
+		await page.evaluate( () =>
+			window.dispatchEvent( new Event( 'cortext:open-command-palette' ) )
+		);
+		await expect(
+			page.getByRole( 'option', { name: /^New document…/ } )
+		).toBeVisible();
+		for ( const name of [ /^Rename…/, /^Who can see/ ] ) {
+			await expect( page.getByRole( 'option', { name } ) ).toHaveCount(
+				0
+			);
+		}
 	} );
 
 	test( 'keeps rows someone else added read-only', async () => {

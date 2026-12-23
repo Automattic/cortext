@@ -11,21 +11,25 @@ import {
 	useRegistry,
 	useSelect,
 } from '@wordpress/data';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon, people, share, tag, tip } from '@wordpress/icons';
+import { home as homeIcon, share, tag, tip } from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from '@wordpress/element';
 
+import { preloadAbilities } from '../abilities/runAbility';
 import CommandPalettePreview from './CommandPalettePreview';
+import DocumentPaletteCommands from './DocumentPaletteCommands';
 import CortextCommandMenu, {
 	CommandDescriptionContext,
 } from './CortextCommandMenu';
+import { outranksDocuments } from './paletteRanking';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
 import { useRecents } from '../hooks/useRecents';
@@ -36,12 +40,7 @@ import {
 } from '../hooks/productEvents';
 import { useTour } from '../tour/TourContext';
 import { collectionHint, listIconForRecord } from '../documents';
-import {
-	GRAPH_URI,
-	TRAITS_URI,
-	parseIdFromUri,
-} from '../router/useResolveEntity';
-import { openDocumentVisibility } from './DocumentVisibilityHost';
+import { GRAPH_URI, TRAITS_URI } from '../router/useResolveEntity';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
@@ -192,33 +191,6 @@ function TourCommandRegistration() {
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tip,
 		callback: takeTour,
-	} );
-	return null;
-}
-
-function VisibilityCommandRegistration() {
-	const params = useParams( { strict: false } );
-	const documentId = parseIdFromUri( params._splat ?? '' );
-	const showVisibility = useCallback(
-		( { close } ) => {
-			close();
-			openDocumentVisibility( documentId );
-		},
-		[ documentId ]
-	);
-
-	useCommand( {
-		name: 'cortext/document-visibility',
-		label: __( 'Who can see this document?', 'cortext' ),
-		keywords: [
-			__( 'access', 'cortext' ),
-			__( 'permissions', 'cortext' ),
-			__( 'share', 'cortext' ),
-		],
-		context: DEFAULT_COMMAND_CONTEXT,
-		icon: people,
-		disabled: ! documentId,
-		callback: showVisibility,
 	} );
 	return null;
 }
@@ -397,7 +369,12 @@ function CommandPaletteContents( {
 	isResolvingHomePath,
 } ) {
 	const { recents } = useRecents();
+	const registry = useRegistry();
 	const [ search, setSearch ] = useState( '' );
+	// The documents callback reads the latest search without changing
+	// identity on every keystroke.
+	const searchRef = useRef( search );
+	searchRef.current = search;
 	const debouncedSearch = useDebouncedValue( search, 150 );
 	const [ isFetchingDocuments, setIsFetchingDocuments ] = useState( false );
 	const [ documentDescriptions, setDocumentDescriptions ] = useState(
@@ -412,19 +389,26 @@ function CommandPaletteContents( {
 	// the prior selection) and clicks all flow back here. Clearing the
 	// input resets the anchor so the next session starts fresh.
 	const [ selectedValue, setSelectedValue ] = useState();
+	// An action that needs input, like a title, swaps the list for its own
+	// prompt until it runs or the user goes back.
+	const [ prompt, setPrompt ] = useState( null );
 	const isPaletteOpen = useSelect(
 		( select ) => select( commandsStore ).isOpen(),
 		[]
 	);
 
 	const isDebouncing = search !== debouncedSearch;
-	const shouldFetchDocuments = isPaletteOpen && Boolean( debouncedSearch );
+	const shouldFetchDocuments =
+		isPaletteOpen && Boolean( debouncedSearch ) && ! prompt;
 	const isDocumentSearchPending =
 		Boolean( search ) && ( isDebouncing || isFetchingDocuments );
 
 	useEffect( () => {
 		if ( isPaletteOpen ) {
 			notifyProductEvent( COMMAND_PALETTE_OPENED_EVENT );
+			// Palette actions run through abilities; load their client
+			// while the user picks one.
+			preloadAbilities();
 		}
 	}, [ isPaletteOpen ] );
 
@@ -433,7 +417,7 @@ function CommandPaletteContents( {
 	// available. Recents can be replaced while the palette is open, so keep a
 	// highlight that is still listed: a current recent, or a command.
 	useEffect( () => {
-		if ( ! isPaletteOpen || search ) {
+		if ( ! isPaletteOpen || search || prompt ) {
 			return;
 		}
 		const recentValues = recents.map( recentCommandValue );
@@ -447,7 +431,7 @@ function CommandPaletteContents( {
 			}
 			return recentValues[ 0 ];
 		} );
-	}, [ isPaletteOpen, search, recents ] );
+	}, [ isPaletteOpen, search, prompt, recents ] );
 
 	// Reset the input and the controlled selection whenever the palette
 	// closes, regardless of how it closed. Picking a result calls
@@ -458,26 +442,75 @@ function CommandPaletteContents( {
 		if ( ! isPaletteOpen ) {
 			setSearch( '' );
 			setSelectedValue( undefined );
+			setPrompt( null );
 		}
 	}, [ isPaletteOpen ] );
 
-	const handleDocumentsResolved = useCallback( ( documents ) => {
-		setResolvedDocuments( documents );
-		if ( documents.length === 0 ) {
-			return;
-		}
-		const values = documentCommandValues( documents );
-		setSelectedValue( ( current ) => {
-			// If the user's current selection survived into the new
-			// result set, keep it. Otherwise jump to the first new doc so
-			// the highlight does not blink off while cmdk's internal
-			// recovery is still scheduled.
-			if ( current && values.includes( current ) ) {
-				return current;
-			}
-			return values[ 0 ];
-		} );
+	const openPrompt = useCallback( ( nextPrompt ) => {
+		setPrompt( nextPrompt );
+		setSearch( nextPrompt.initialSearch ?? '' );
+		setSelectedValue( undefined );
 	}, [] );
+
+	const leavePrompt = useCallback( () => {
+		setPrompt( null );
+		setSearch( '' );
+		setSelectedValue( undefined );
+	}, [] );
+
+	const focusCanvas = useCallback(
+		() => focusCanvasAfterPaletteCloses( canvasRef ),
+		[ canvasRef ]
+	);
+
+	// Whether the highlighted action is one cmdk ranks above the documents
+	// for the current search.
+	const isOutrankingAction = useCallback(
+		( value ) => {
+			const { getCommands } = registry.select( commandsStore );
+			const command = [
+				...getCommands( false ),
+				...getCommands( true ),
+			].find(
+				( candidate ) =>
+					( candidate.searchLabel ?? candidate.label ) === value
+			);
+			return (
+				Boolean( command ) &&
+				outranksDocuments( value, searchRef.current, command.keywords )
+			);
+		},
+		[ registry ]
+	);
+
+	const handleDocumentsResolved = useCallback(
+		( documents ) => {
+			setResolvedDocuments( documents );
+			if ( documents.length === 0 ) {
+				return;
+			}
+			const values = documentCommandValues( documents );
+			setSelectedValue( ( current ) => {
+				// If the user's current selection survived into the new
+				// result set, keep it, and keep an action the search
+				// matches better than any document. Otherwise jump to the
+				// first new doc so the highlight does not blink off while
+				// cmdk's internal recovery is still scheduled.
+				const isAction =
+					Boolean( current ) &&
+					! current.startsWith( DOCUMENT_COMMAND_VALUE_PREFIX ) &&
+					! current.startsWith( RECENT_COMMAND_VALUE_PREFIX );
+				if (
+					values.includes( current ) ||
+					( isAction && isOutrankingAction( current ) )
+				) {
+					return current;
+				}
+				return values[ 0 ];
+			} );
+		},
+		[ isOutrankingAction ]
+	);
 
 	// Show previews for search results and recents. Other commands leave the
 	// pane empty.
@@ -502,6 +535,10 @@ function CommandPaletteContents( {
 	return (
 		<CommandDescriptionContext.Provider value={ documentDescriptions }>
 			<CommandPaletteOpenBridge />
+			<DocumentPaletteCommands
+				focusCanvas={ focusCanvas }
+				openPrompt={ openPrompt }
+			/>
 			<HomeCommandRegistration
 				canvasRef={ canvasRef }
 				homePath={ homePath }
@@ -510,7 +547,6 @@ function CommandPaletteContents( {
 			<TraitsCommandRegistration />
 			<GraphCommandRegistration />
 			<TourCommandRegistration />
-			<VisibilityCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration
 					key={ `recent:${ recent.id }` }
@@ -528,6 +564,8 @@ function CommandPaletteContents( {
 				/>
 			) }
 			<CortextCommandMenu
+				prompt={ prompt }
+				onLeavePrompt={ leavePrompt }
 				search={ search }
 				setSearch={ setSearch }
 				isDocumentSearchPending={ isDocumentSearchPending }

@@ -180,6 +180,7 @@ import { COLLECTION_ROWS_CHANGED_EVENT } from '../../../src/hooks/rowInvalidatio
 import { useFavorites } from '../../../src/hooks/useFavorites';
 import { filterFavoritesByDeletedIds } from '../../../src/documents';
 import apiFetch from '@wordpress/api-fetch';
+import { runAbility } from '../../../src/abilities/runAbility';
 import {
 	useDocumentPeekActions,
 	useOpenDocumentId,
@@ -874,10 +875,8 @@ describe( 'CollectionDataViews archive actions', () => {
 		useCollectionRows.mockReturnValue( rowsState );
 		useOpenDocumentId.mockReturnValue( 1 );
 		mockCloseDocument.mockReturnValue( close.promise );
-		apiFetch.mockResolvedValue( {
-			archived: [ 1 ],
-			post: { id: 1, status: 'crtxt_archived' },
-		} );
+		runAbility.mockResolvedValue( { archived: [ 1 ] } );
+		apiFetch.mockResolvedValue( { id: 1, status: 'crtxt_archived' } );
 
 		render(
 			<CollectionDataViews
@@ -896,7 +895,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		} );
 		await act( async () => Promise.resolve() );
 
-		expect( apiFetch ).not.toHaveBeenCalled();
+		expect( runAbility ).not.toHaveBeenCalled();
 
 		await act( async () => {
 			close.resolve( true );
@@ -905,11 +904,10 @@ describe( 'CollectionDataViews archive actions', () => {
 
 		expect( mockCloseDocument ).toHaveBeenCalledTimes( 1 );
 		expect( mockCloseDocument.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			apiFetch.mock.invocationCallOrder[ 0 ]
+			runAbility.mock.invocationCallOrder[ 0 ]
 		);
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/archive',
-			method: 'POST',
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-archive', {
+			id: 1,
 		} );
 	} );
 
@@ -984,10 +982,8 @@ describe( 'CollectionDataViews archive actions', () => {
 					resolveSave = resolve;
 				} )
 		);
-		apiFetch.mockResolvedValue( {
-			archived: [ 1 ],
-			post: { id: 1, status: 'crtxt_archived' },
-		} );
+		runAbility.mockResolvedValue( { archived: [ 1 ] } );
+		apiFetch.mockResolvedValue( { id: 1, status: 'crtxt_archived' } );
 		const { archiveAction, captured } = renderWithMutationContext( row );
 
 		let savePromise;
@@ -999,19 +995,15 @@ describe( 'CollectionDataViews archive actions', () => {
 		await act( async () => {
 			await Promise.resolve();
 		} );
-		expect( apiFetch ).not.toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/archive',
-			method: 'POST',
-		} );
+		expect( runAbility ).not.toHaveBeenCalled();
 
 		await act( async () => {
 			resolveSave( { id: 1 } );
 			await savePromise;
 			await archivePromise;
 		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/archive',
-			method: 'POST',
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-archive', {
+			id: 1,
 		} );
 	} );
 
@@ -1223,7 +1215,7 @@ describe( 'CollectionDataViews archive actions', () => {
 				paginationInfo: { totalItems: 1, totalPages: 1 },
 			} )
 		);
-		apiFetch.mockReturnValue( archive.promise );
+		runAbility.mockReturnValue( archive.promise );
 
 		render(
 			<CollectionDataViews
@@ -1244,7 +1236,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		expect( mockLockEditors.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
 			mockFlushActiveEditor.mock.invocationCallOrder[ 0 ]
 		);
-		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( runAbility ).toHaveBeenCalledTimes( 1 );
 		expect( mockUnlockEditors ).not.toHaveBeenCalled();
 
 		await act( async () => {
@@ -1264,11 +1256,8 @@ describe( 'CollectionDataViews archive actions', () => {
 			} )
 		);
 		mockWaitForOpenDocuments.mockReturnValue( reload.promise );
-		apiFetch.mockResolvedValue( {
-			id: 1,
-			status: 'trash',
-			cascade_deleted: [ 5 ],
-		} );
+		runAbility.mockResolvedValue( { trashed: [ 1, 5 ] } );
+		apiFetch.mockResolvedValue( { id: 1, status: 'trash' } );
 
 		render(
 			<CollectionDataViews
@@ -1306,6 +1295,7 @@ describe( 'CollectionDataViews archive actions', () => {
 			} )
 		);
 		mockFlushActiveEditor.mockReturnValueOnce( flush.promise );
+		runAbility.mockResolvedValue( { trashed: [ 1 ] } );
 		apiFetch.mockResolvedValue( { id: 1, status: 'trash' } );
 
 		render(
@@ -1325,15 +1315,14 @@ describe( 'CollectionDataViews archive actions', () => {
 		await act( async () => Promise.resolve() );
 
 		expect( mockLockEditors ).toHaveBeenCalledTimes( 1 );
-		expect( apiFetch ).not.toHaveBeenCalled();
+		expect( runAbility ).not.toHaveBeenCalled();
 
 		await act( async () => {
 			flush.resolve( true );
 			await trashPromise;
 		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/1',
-			method: 'DELETE',
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-trash', {
+			id: 1,
 		} );
 		expect( mockUnlockEditors ).toHaveBeenCalledTimes( 1 );
 	} );
@@ -1443,11 +1432,10 @@ describe( 'CollectionDataViews archive actions', () => {
 	it( 'moves one row to Trash like the sidebar, with an Undo that restores it', async () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		const { action, rowsState } = renderRowActions( [ row ] );
-		apiFetch.mockReset().mockResolvedValueOnce( {
-			id: 1,
-			status: 'trash',
-			cascade_deleted: [ 4 ],
-		} );
+		runAbility.mockResolvedValueOnce( { trashed: [ 1, 4 ] } );
+		apiFetch
+			.mockReset()
+			.mockResolvedValueOnce( { id: 1, status: 'trash' } );
 
 		await act( async () => {
 			await action( 'delete-row' ).callback( [ row ] );
@@ -1483,7 +1471,7 @@ describe( 'CollectionDataViews archive actions', () => {
 	it( 'says once, in a snackbar, when one row fails to move to Trash', async () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		const { action, rowsState } = renderRowActions( [ row ] );
-		apiFetch.mockReset().mockRejectedValueOnce( new Error( 'Nope' ) );
+		runAbility.mockRejectedValueOnce( new Error( 'Nope' ) );
 
 		await act( async () => {
 			await action( 'delete-row' ).callback( [ row ] );
@@ -1498,10 +1486,10 @@ describe( 'CollectionDataViews archive actions', () => {
 	it( 'archives one row like the sidebar, with an Undo that unarchives it', async () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		const { action } = renderRowActions( [ row ] );
-		apiFetch.mockReset().mockResolvedValueOnce( {
-			archived: [ 1 ],
-			post: { id: 1, status: 'crtxt_archived' },
-		} );
+		runAbility.mockResolvedValueOnce( { archived: [ 1 ] } );
+		apiFetch
+			.mockReset()
+			.mockResolvedValueOnce( { id: 1, status: 'crtxt_archived' } );
 
 		await act( async () => {
 			await action( 'archive-row' ).callback( [ row ] );
@@ -1510,20 +1498,24 @@ describe( 'CollectionDataViews archive actions', () => {
 		const notice = latestNotice( 'cortext-document-archive-success' );
 		expect( notice.content ).toBe( 'Document archived.' );
 
-		apiFetch.mockReset().mockResolvedValueOnce( {
+		runAbility.mockResolvedValueOnce( {
 			restored: [ 1 ],
-			post: { id: 1, status: 'private' },
+			published: [],
+			status: 'private',
 		} );
+		apiFetch
+			.mockReset()
+			.mockResolvedValueOnce( { id: 1, status: 'private' } );
 		await act( async () => {
 			await notice.actions
 				.find( ( { label } ) => label === 'Undo' )
 				.onClick();
 		} );
 
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/unarchive',
-			method: 'POST',
-		} );
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/document-unarchive',
+			{ id: 1 }
+		);
 		// The single-document Undo offers its own Undo, as in the sidebar.
 		expect(
 			latestNotice( 'cortext-document-unarchive-success' ).actions.map(
@@ -1536,10 +1528,10 @@ describe( 'CollectionDataViews archive actions', () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		useOpenDocumentId.mockReturnValue( 1 );
 		const { action } = renderRowActions( [ row ] );
-		apiFetch.mockReset().mockResolvedValueOnce( {
-			archived: [ 1 ],
-			post: { id: 1, status: 'crtxt_archived' },
-		} );
+		runAbility.mockResolvedValueOnce( { archived: [ 1 ] } );
+		apiFetch
+			.mockReset()
+			.mockResolvedValueOnce( { id: 1, status: 'crtxt_archived' } );
 
 		await act( async () => {
 			await action( 'archive-row' ).callback( [ row ] );
@@ -1549,7 +1541,7 @@ describe( 'CollectionDataViews archive actions', () => {
 			mockFlushActiveEditor.mock.invocationCallOrder[ 0 ]
 		).toBeLessThan( mockCloseDocument.mock.invocationCallOrder[ 0 ] );
 		expect( mockCloseDocument.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			apiFetch.mock.invocationCallOrder[ 0 ]
+			runAbility.mock.invocationCallOrder[ 0 ]
 		);
 		expect(
 			latestNotice( 'cortext-document-archive-success' ).content
@@ -1562,6 +1554,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		const rowsChanged = jest.fn();
 		window.addEventListener( COLLECTION_ROWS_CHANGED_EVENT, rowsChanged );
 		try {
+			runAbility.mockResolvedValueOnce( { trashed: [ 1 ] } );
 			apiFetch
 				.mockReset()
 				.mockResolvedValueOnce( { id: 1, status: 'trash' } );
@@ -1578,6 +1571,7 @@ describe( 'CollectionDataViews archive actions', () => {
 					.onClick();
 			} );
 			rowsChanged.mockClear();
+			runAbility.mockResolvedValueOnce( { trashed: [ 1 ] } );
 			apiFetch.mockResolvedValueOnce( { id: 1, status: 'trash' } );
 			await act( async () => {
 				await latestNotice( 'cortext-document-restore-success' )
@@ -1591,10 +1585,12 @@ describe( 'CollectionDataViews archive actions', () => {
 			);
 		}
 
-		expect( apiFetch ).toHaveBeenLastCalledWith( {
-			path: '/wp/v2/crtxt_documents/1',
-			method: 'DELETE',
-		} );
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/document-trash',
+			{
+				id: 1,
+			}
+		);
 		expect( rowsChanged ).toHaveBeenCalled();
 	} );
 
