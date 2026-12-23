@@ -10,6 +10,19 @@ const TIERS = [ 'initials', 'exact', 'words' ];
 // Commands that share a rank go from the safest to run by mistake to the
 // one that changes the open document.
 const CATEGORIES = [ 'view', 'action', 'edit' ];
+// Commands that remove something or change who can see it. A couple of
+// letters and Enter must not run them, so they need their name typed.
+const NEEDS_NAME = [
+	'cortext/action/trash',
+	'cortext/action/archive',
+	'cortext/action/publish',
+	'cortext/action/unpublish',
+	'cortext/action/remove-icon',
+	'cortext/action/remove-cover',
+	// Removes the favorite when there is one.
+	'cortext/action/favorite',
+];
+const MIN_NAME_LETTERS = 3;
 
 function normalize( text ) {
 	return String( text ?? '' )
@@ -49,7 +62,8 @@ export function initialsOf( label ) {
 
 /**
  * How a command matches a search: by all of its initials, by its whole name,
- * or because every word typed starts one of its words or keywords.
+ * or because every word typed starts one of its words or keywords. Initials
+ * and very short searches don't find the ones in `NEEDS_NAME`.
  *
  * @param {Object} command Registered command.
  * @param {string} search  Current search.
@@ -60,12 +74,19 @@ export function commandMatch( command, search ) {
 	if ( typedWords.length === 0 ) {
 		return null;
 	}
-	if ( initialsOf( command.label ).includes( normalize( search ) ) ) {
+	const needsName = NEEDS_NAME.includes( command.name );
+	if (
+		! needsName &&
+		initialsOf( command.label ).includes( normalize( search ) )
+	) {
 		return 'initials';
 	}
 	const nameWords = words( command.searchLabel ?? command.label );
 	if ( nameWords.join( ' ' ) === typedWords.join( ' ' ) ) {
 		return 'exact';
+	}
+	if ( needsName && typedWords.join( '' ).length < MIN_NAME_LETTERS ) {
+		return null;
 	}
 	const candidates = [
 		...nameWords,
