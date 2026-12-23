@@ -1241,6 +1241,24 @@ describe( 'failure snackbars', () => {
 		expect( ctx.navigate ).not.toHaveBeenCalled();
 	} );
 
+	it( 'says which links a row copy leaves out', async () => {
+		const onDuplicateNotice = jest.fn();
+		const ctx = makeCtx( { navigate: jest.fn(), onDuplicateNotice } );
+		apiFetch.mockResolvedValueOnce( {
+			id: 8,
+			slug: 'copy',
+			skipped_fields: [
+				{ id: 3, title: 'Owner', reason: 'hidden_collection' },
+			],
+		} );
+
+		await duplicateDocument( { id: 7 }, ctx );
+
+		expect( onDuplicateNotice ).toHaveBeenCalledWith(
+			expect.stringContaining( "collection you can't open" )
+		);
+	} );
+
 	it( 'reports a failed set as home', async () => {
 		const ctx = makeCtx( {
 			setHome: jest.fn().mockRejectedValue( new Error( 'Nope' ) ),

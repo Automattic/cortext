@@ -14,7 +14,6 @@ import {
 } from '@wordpress/element';
 import {
 	Icon,
-	arrowUpRight,
 	box as archiveIcon,
 	chevronDown,
 	closeSmall,
@@ -31,6 +30,7 @@ import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { useRecents } from '../../hooks/useRecents';
 import { useCreateRowDocument } from '../rowDocumentCreation';
 import { collectionColorStyle } from '../../documents/collectionColor';
+import RelationIcon from './RelationIcon';
 import {
 	archivedRelationLabel,
 	isArchivedRelationRef,
@@ -78,6 +78,15 @@ function RefTitle( { refRecord, className } ) {
 	);
 }
 
+// The icon on a related document's chip; an archived one shows that instead.
+function RefIcon( { refRecord } ) {
+	return isArchivedRelationRef( refRecord ) ? (
+		<Icon className="cortext-relation-ref__icon" icon={ archiveIcon } />
+	) : (
+		<RelationIcon refRecord={ refRecord } />
+	);
+}
+
 /**
  * The documents a relation points to, as the chips a property shows them
  * in.
@@ -98,14 +107,7 @@ export function RelationChips( { refs } ) {
 					style={ collectionColorStyle( ref.collectionColor ) }
 					title={ archivedTooltip( ref ) }
 				>
-					<Icon
-						className="cortext-relation-ref__icon"
-						icon={
-							isArchivedRelationRef( ref )
-								? archiveIcon
-								: arrowUpRight
-						}
-					/>
+					<RefIcon refRecord={ ref } />
 					<RefTitle
 						refRecord={ ref }
 						className="cortext-relation-ref__title"
@@ -459,6 +461,7 @@ export default function RelationEditor( {
 										) }
 										title={ archivedTooltip( ref ) }
 									>
+										<RefIcon refRecord={ ref } />
 										<RefTitle
 											refRecord={ ref }
 											className="cortext-relation-edit__selected-title"

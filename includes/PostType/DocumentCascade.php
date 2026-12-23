@@ -3,7 +3,10 @@
  * Provides shared traversal for document status cascades.
  *
  * Cascades follow two relationships:
- *   - Children follow their immediate `post_parent`.
+ *   - Children follow their immediate `post_parent`, and sub-items follow
+ *     the document a collection's parent property points them at. A
+ *     sub-item that is a page in the tree has its own place, so it stays
+ *     put; any other sub-item follows, whatever else it belongs to.
  *   - Rows follow the collection whose trait term tags them. A page in the
  *     tree that carries the trait has its own place, so it stays put.
  *
@@ -21,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 
@@ -410,7 +414,8 @@ final class DocumentCascade {
 	}
 
 	/**
-	 * Finds active children through `post_parent`.
+	 * Finds active children through `post_parent`, plus the active sub-items
+	 * the document has in its collections that are not pages in the tree.
 	 *
 	 * @param int $parent_id Parent document ID.
 	 * @return int[]
@@ -429,7 +434,13 @@ final class DocumentCascade {
 			)
 		);
 
-		return array_map( 'intval', $ids );
+		$sub_item_ids = array_filter(
+			SubItems::child_ids( $parent_id ),
+			fn( int $id ): bool => in_array( get_post_status( $id ), $this->active_statuses, true )
+				&& ! DocumentPlacement::is_in_tree( $id )
+		);
+
+		return array_values( array_unique( array_merge( array_map( 'intval', $ids ), $sub_item_ids ) ) );
 	}
 
 	/**
