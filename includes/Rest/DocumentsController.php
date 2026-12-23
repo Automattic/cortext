@@ -316,6 +316,12 @@ final class DocumentsController {
 							'type'     => array( 'integer', 'null' ),
 							'required' => false,
 						),
+						'parent_id'     => array(
+							'description' => __( 'In a collection with sub-items, the document it goes under; 0 for the top level.', 'cortext' ),
+							'type'        => array( 'integer', 'null' ),
+							'minimum'     => 0,
+							'required'    => false,
+						),
 						'current_sort'  => array(
 							'type'     => array( 'object', 'null' ),
 							'required' => false,
@@ -1249,7 +1255,7 @@ final class DocumentsController {
 	/**
 	 * Permission gate for reorder. Both the row and the resolved collection must
 	 * be editable because manual order mutates their scoped taxonomy relationship
-	 * and may seed state on the collection.
+	 * and may seed state on the collection. SubItemMove checks a new parent.
 	 *
 	 * @param WP_REST_Request $request Incoming REST request.
 	 *
@@ -1277,8 +1283,9 @@ final class DocumentsController {
 		$after_id      = $this->nullable_id( $request->get_param( 'after_id' ) );
 		$current_sort  = $request->get_param( 'current_sort' );
 		$current_sort  = is_array( $current_sort ) ? $current_sort : null;
+		$parent_id     = $request->get_param( 'parent_id' );
 
-		if ( null === $before_id && null === $after_id ) {
+		if ( null === $before_id && null === $after_id && null === $parent_id ) {
 			return new WP_Error(
 				'cortext_reorder_neighbor_required',
 				__( 'Choose a position for the document.', 'cortext' ),
@@ -1298,16 +1305,13 @@ final class DocumentsController {
 			);
 		}
 
-		$result = $manual_order->move_row(
-			$collection_id,
-			$row_id,
-			$before_id,
-			$after_id,
-			$current_sort
-		);
+		$result = null === $parent_id
+			? $manual_order->move_row( $collection_id, $row_id, $before_id, $after_id, $current_sort )
+			: ( new SubItemMove( $manual_order ) )->move( $collection_id, $row_id, (int) $parent_id, $before_id, $after_id, $current_sort );
 		if ( $result instanceof WP_Error ) {
 			return $result;
 		}
+		unset( $result['previous_order'] );
 
 		return new WP_REST_Response( $result, 200 );
 	}

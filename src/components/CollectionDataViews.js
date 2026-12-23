@@ -42,6 +42,7 @@ import {
 } from './CollectionDataViewChrome';
 import DataViewNewRowButton from './DataViewNewRowButton';
 import DataViewRowReorder from './DataViewRowReorder';
+import SubItemRowReorder from './SubItemRowReorder';
 import {
 	useDocumentPeekActions,
 	useOpenDocumentId,
@@ -147,6 +148,7 @@ import {
 	undoAction,
 	unfreezeDocument,
 } from '../documents/actions';
+import { DOCUMENT_POST_TYPE } from '../collections';
 import { canEditRow } from '../documents/readOnly';
 import { openDocumentVisibility } from './DocumentVisibilityHost';
 import {
@@ -507,6 +509,8 @@ export default function CollectionDataViews( {
 		expandedIds: expandedRowIds,
 		expandRow,
 		toggleRow,
+		loadSubItems,
+		moveRow: moveNestedRow,
 		patchRow: patchSubItemRow,
 	} = useSubItemRows( {
 		collectionId,
@@ -1503,6 +1507,38 @@ export default function CollectionDataViews( {
 			subItemFields,
 			touchRecent,
 		]
+	);
+
+	const showSubItemMove = useCallback(
+		( move ) => {
+			const nextRows = moveNestedRow( rowsDataRef.current, move );
+			rowsDataRef.current = nextRows;
+			mutateRows( nextRows );
+		},
+		[ moveNestedRow, mutateRows ]
+	);
+	// The documents a move changed may be open or loaded elsewhere, and their
+	// editors send every property back when they save.
+	const onSubItemMoved = useCallback(
+		( { move, back, response } ) => {
+			if ( response?.post ) {
+				receiveEntityRecords( 'postType', DOCUMENT_POST_TYPE, [
+					response.post,
+				] );
+				[ move.parentId, back.parentId ]
+					.filter( Boolean )
+					.forEach( ( id ) =>
+						invalidateResolution( 'getEntityRecord', [
+							'postType',
+							DOCUMENT_POST_TYPE,
+							id,
+						] )
+					);
+			}
+			// This table reads its rows again with the rest.
+			notifyCollectionRowsChanged( collectionId );
+		},
+		[ collectionId, invalidateResolution, receiveEntityRecords ]
 	);
 
 	const forgetLifecycleRows = useCallback(
@@ -2799,13 +2835,24 @@ export default function CollectionDataViews( {
 											hasRows={ dataFiltered.length > 0 }
 										/>
 									) }
-									{ /* Dragging places a row among the page's
-									   own rows, so it waits while sub-items
-									   show between them. */ }
-									{ ! isBoardLayout &&
-										! dataViewsView?.groupBy?.field &&
-										dataFiltered.length ===
-											pageRows.length && (
+									{ isNested && (
+										<SubItemRowReorder
+											wrapperRef={ tableWrapperRef }
+											view={ view }
+											onChangeView={ onChangeView }
+											collectionId={ collectionId }
+											rows={ dataFilteredInRenderOrder }
+											depths={ subItemDepths }
+											expandedIds={ expandedRowIds }
+											onExpand={ expandRow }
+											onPreload={ loadSubItems }
+											onMove={ showSubItemMove }
+											onMoved={ onSubItemMoved }
+										/>
+									) }
+									{ ! isNested &&
+										! isBoardLayout &&
+										! dataViewsView?.groupBy?.field && (
 											<DataViewRowReorder
 												wrapperRef={ tableWrapperRef }
 												view={ view }
