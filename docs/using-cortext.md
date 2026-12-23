@@ -122,7 +122,13 @@ Apps connect through WordPress's [MCP Adapter](https://wordpress.org/plugins/mcp
 
 The connection belongs to the whole site, so other plugins can offer things on it too, and the switch doesn't change those. "Also on this connection" lists them and marks the ones that can make changes.
 
-In the desktop app there's nothing to install. Turn the switch on, choose the app, and the same page gives you one command to paste in Terminal, or the settings to add to an app that doesn't use commands. It works with Cortext closed too. Every app you connect can read everything in that Cortext, and none can edit it.
+In the desktop app there's nothing to install. Turn the switch on, press **Connect an app**, and it gives you one command to paste in Terminal, or the settings to add to an app that doesn't use commands. It works with Cortext closed too. Apps can read there, never edit.
+
+The first time an app connects, Cortext asks you, and says which company the program that started it comes from when macOS can confirm it. You can let it read everything, only this time, or only the documents you choose. Each app can be paused, resumed or removed later. Turning the switch off stops all of them and keeps your apps and hidden documents for when you turn it back on.
+
+Hide a document from every app with **Hide from AI apps** in its details, or from **Hidden documents** on the same page. The documents inside it, its sub-items, and a collection's documents, are hidden too, along with what other documents show of them. Text you typed yourself stays, even if it names a hidden document. Hiding and choosing only apply to apps connected in the desktop app.
+
+While an app is connected, the end of the sidebar shows what it's reading and lets you stop it. **Activity** lists the last 20 times an app read something, up to 30 days back, and that list stays on your computer.
 
 ## The desktop app
 

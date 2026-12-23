@@ -89,6 +89,7 @@ import {
 } from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
+import { AiReadingNow } from './aiTools/AiDocument';
 import { TopBarActionsFill } from './WorkspaceTopBar';
 import DocumentInspectorSidebar, {
 	InspectorSidebarSlot,
@@ -292,6 +293,7 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
+				<AiReadingNow postId={ postId } />
 				{ /* Adding blocks, publishing, and the properties layout don't
 				apply to a trashed or archived document, so only History, the
 				overview and the details button stay. A locked document keeps

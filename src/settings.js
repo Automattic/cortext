@@ -50,6 +50,11 @@ export function canChangeAiTools() {
 	return canManageCortextSettings() && getSettings()?.aiTools === true;
 }
 
+// The desktop app knows what the AI tools on this computer are doing.
+export function hasAiActivity() {
+	return canChangeAiTools() && getSettings()?.aiActivity === true;
+}
+
 export function getTourProgress() {
 	return normalizeTour( getSettings()?.tour );
 }

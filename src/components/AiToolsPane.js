@@ -16,8 +16,9 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
+import { hasAiActivity } from '../settings';
 import AiSwitch from './aiTools/AiSwitch';
-import ConnectApp from './aiTools/ConnectApp';
+import AiToolsDesktop from './aiTools/AiToolsDesktop';
 import CopyButton from './aiTools/CopyButton';
 import Badge from './Badge';
 
@@ -50,10 +51,7 @@ function CopyField( { label, value, help } ) {
 	);
 }
 
-function Connection( { address, command } ) {
-	if ( command ) {
-		return <ConnectApp command={ command } />;
-	}
+function Connection( { address } ) {
 	if ( address ) {
 		return (
 			<CopyField
@@ -92,24 +90,6 @@ function Connection( { address, command } ) {
 			</ExternalLink>
 		</Notice>
 	);
-}
-
-function helpFor( { enabled, command } ) {
-	if ( ! enabled ) {
-		return __(
-			'No app can read anything with Cortext’s tools until you turn this on.',
-			'cortext'
-		);
-	}
-	return command
-		? __(
-				'Every app you connect can read all of them, even with Cortext closed.',
-				'cortext'
-		  )
-		: __(
-				'On for everyone on this site. Each app can only read what the account it signs in with can read.',
-				'cortext'
-		  );
 }
 
 function Others( { others } ) {
@@ -155,7 +135,7 @@ function Others( { others } ) {
 	);
 }
 
-export default function AiToolsPane( { isActive } ) {
+function AiToolsSite( { isActive } ) {
 	const [ settings, setSettings ] = useState( null );
 	const [ hasFailed, setHasFailed ] = useState( false );
 	const isSaving = useRef( false );
@@ -224,7 +204,17 @@ export default function AiToolsPane( { isActive } ) {
 			{ isReady ? (
 				<AiSwitch
 					enabled={ settings.enabled }
-					help={ helpFor( settings ) }
+					help={
+						settings.enabled
+							? __(
+									'On for everyone on this site. Each app can only read what the account it signs in with can read.',
+									'cortext'
+							  )
+							: __(
+									'No app can read anything with Cortext’s tools until you turn this on.',
+									'cortext'
+							  )
+					}
 					onChange={ turn }
 				/>
 			) : null }
@@ -233,10 +223,7 @@ export default function AiToolsPane( { isActive } ) {
 					<Heading level={ 3 }>
 						{ __( 'Connect an app', 'cortext' ) }
 					</Heading>
-					<Connection
-						address={ settings.address }
-						command={ settings.command }
-					/>
+					<Connection address={ settings.address } />
 				</section>
 			) : null }
 			{ isReady && settings.address ? (
@@ -244,4 +231,12 @@ export default function AiToolsPane( { isActive } ) {
 			) : null }
 		</div>
 	);
+}
+
+export default function AiToolsPane( { isActive } ) {
+	if ( ! hasAiActivity() ) {
+		return <AiToolsSite isActive={ isActive } />;
+	}
+	// Each visit starts at the list.
+	return isActive ? <AiToolsDesktop /> : null;
 }

@@ -157,6 +157,19 @@ final class PropertyRenderer {
 	}
 
 	/**
+	 * Empties the references in saved content, for readers who can't see what
+	 * the person who saved it saw.
+	 *
+	 * @param string $content Saved post content.
+	 */
+	public function without_values( string $content ): string {
+		return $this->replace_references(
+			$content,
+			static fn( string $key ): string => sprintf( '<span class="cortext-property" %1$s="%2$s"></span>', self::ATTRIBUTE, esc_attr( $key ) )
+		);
+	}
+
+	/**
 	 * Replaces each property reference in `$content` with what `$replace`
 	 * returns for its key and its full markup.
 	 *
