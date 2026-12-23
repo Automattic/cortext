@@ -22,6 +22,7 @@ use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Sync\Identity;
 use Cortext\Taxonomy\TraitHierarchy;
+use Cortext\Templates;
 use WP_REST_Request;
 
 final class Test_Folder_Access extends Folder_Test_Case {
@@ -58,6 +59,37 @@ final class Test_Folder_Access extends Folder_Test_Case {
 		$this->start_as( 'author' );
 
 		$this->assertSame( array( 'Mine.md', 'Public plan.md' ), Folder::files() );
+	}
+
+	public function test_orders_and_templates_name_nothing_they_cannot_open(): void {
+		$ids       = array();
+		$ids['b']  = $this->own_page( 'Beta', 'Theirs.' );
+		$ids['s']  = $this->page( 'Secret plan', 'Not theirs.' );
+		$ids['a']  = $this->own_page( 'Alpha', 'Theirs.' );
+		$templates = new Templates();
+		$templates->create(
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Secret template',
+				'content' => self::paragraph( 'Not theirs.' ),
+			)
+		);
+		foreach ( array( 'a', 's', 'b' ) as $place => $which ) {
+			Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $ids[ $which ], array( 'menu_order' => $place ) );
+		}
+		$this->start_as( 'author' );
+
+		$this->assertSame( array( 'Alpha.md', 'Beta.md' ), Folder::files() );
+		foreach ( $this->files() as $path => $text ) {
+			$this->assertStringNotContainsString( 'Secret', $path . $text );
+			$this->assertStringNotContainsString( (string) get_post_meta( $ids['s'], Identity::META_KEY, true ), $text );
+		}
+
+		// What the file says of theirs leaves the other where it was.
+		$this->put( Folder::ORDER, get_post_meta( $ids['b'], Identity::META_KEY, true ) . "\n" . get_post_meta( $ids['a'], Identity::META_KEY, true ) . "\n" );
+		$this->sync();
+		$this->assertNotNull( get_post( $ids['s'] ) );
+		$this->assertStringNotContainsString( 'Secret', $this->read( Folder::ORDER ) );
 	}
 
 	public function test_a_contributor_has_no_folder(): void {

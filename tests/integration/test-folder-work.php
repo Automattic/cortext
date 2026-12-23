@@ -21,9 +21,12 @@ use Cortext\Markdown\FrontMatter;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
+use Cortext\PostType\Template;
 use Cortext\Relations;
-use RuntimeException;
+use Cortext\Rest\RowsManualOrder;
 use Cortext\Sync\Identity;
+use Cortext\Templates;
+use RuntimeException;
 
 final class Test_Folder_Work extends Folder_Test_Case {
 
@@ -46,6 +49,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			'renaming a property'          => array( 'rename' ),
 			'trashing a collection'        => array( 'trash' ),
 			'throwing all away'            => array( 'rebuild' ),
+			'a folder from before'         => array( 'upgrade' ),
 		);
 	}
 
@@ -76,7 +80,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			$this->assertStringNotContainsString( 'Year', $expected['files']['Books/Emma.md'] );
 		}
 		if ( 'import' === $work ) {
-			$this->assertSame( array( 'Authors: Born, Books', 'Books: Year, Author' ), $expected['properties'] );
+			$this->assertSame( array( 'Authors: Born, Books', 'Books: Year, Author, ID' ), $expected['properties'] );
 			$this->assertSame( array( 'Persuasion', 'Emma' ), array_map( static fn( int $id ): string => get_post( $id )->post_title, Relations::relation_values( $this->id( 'Austen' ), Document::collection_field_ids( $this->id( 'Authors' ) )[1] ) ) );
 		}
 
@@ -385,7 +389,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			Abilities::dispatch( 'POST', '/wp/v2/crtxt_fields/' . $field, array( 'title' => 'Published in' ) );
 			return;
 		}
-		if ( 'catch_up' === $work || 'trash' === $work ) {
+		if ( in_array( $work, array( 'catch_up', 'trash', 'upgrade' ), true ) ) {
 			FolderWork::begin( 'scan' );
 			return;
 		}
@@ -428,6 +432,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 	/** What's in memory goes with the process. */
 	private function after_a_cut(): void {
 		( new \ReflectionProperty( Folder::class, 'queue' ) )->setValue( null, array() );
+		( new \ReflectionProperty( Folder::class, 'own' ) )->setValue( null, array() );
 		wp_cache_flush();
 		wp_set_current_user( 1 );
 	}
@@ -460,23 +465,106 @@ final class Test_Folder_Work extends Folder_Test_Case {
 				)
 			);
 		}
+
+		Abilities::dispatch(
+			'POST',
+			'/cortext/v1/collections/' . $books . '/fields',
+			array(
+				'title' => 'ID',
+				'type'  => 'unique_id',
+			)
+		);
+		( new Document() )->register_field_meta();
+		update_post_meta( $books, 'cortext_collection_color', 3 );
+		// One a minute, so nothing else says their order.
+		foreach ( array_reverse( $this->every_document() ) as $i => $id ) {
+			$date = gmdate( 'Y-m-d H:i:s', 1767225600 + 60 * $i );
+			wp_update_post(
+				array(
+					'ID'            => $id,
+					'post_date'     => $date,
+					'post_date_gmt' => $date,
+				)
+			);
+		}
+		( new RowsManualOrder() )->move_row( $books, $this->id( 'Ulysses' ), $this->id( 'Emma' ), null, null );
+		wp_update_post(
+			array(
+				'ID'         => $projects,
+				'menu_order' => 9,
+			)
+		);
+		foreach ( array( 'Classic', 'Novel', 'Weekly' ) as $i => $title ) {
+			$template = ( new Templates() )->create(
+				array(
+					'kind'          => 'Weekly' === $title ? Templates::KIND_PAGE : Templates::KIND_ROW,
+					'collection_id' => 'Weekly' === $title ? 0 : $books,
+					'title'         => $title,
+					'content'       => self::paragraph( 'Start of ' . $title ),
+					'field_values'  => 'Weekly' === $title ? array() : array( 'field-' . $year['id'] => 1800 ),
+					'is_default'    => 'Novel' === $title,
+				)
+			);
+			$date     = gmdate( 'Y-m-d H:i:s', 1767225600 + 60 * $i );
+			wp_update_post(
+				array(
+					'ID'            => $template['id'],
+					'post_date'     => $date,
+					'post_date_gmt' => $date,
+				)
+			);
+		}
+		( new Templates() )->reorder( array( $this->id( 'Classic', Template::POST_TYPE ), $this->id( 'Novel', Template::POST_TYPE ) ) );
+	}
+
+	/**
+	 * Documents, the last one first.
+	 *
+	 * @return int[]
+	 */
+	private function every_document(): array {
+		$ids = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+			)
+		);
+		rsort( $ids );
+		return $ids;
 	}
 
 	private function set_up_import(): void {
 		$files = array(
-			'Projects.md'         => "All of them.\n",
-			'Projects/Rocket.md'  => "Fast. See [Emma](../Books/Emma.md).\n",
-			'Loose/Deep/Idea.md'  => "An idea.\n",
-			'Old.md'              => "---\narchived: true\n---\n\nNo longer.\n",
-			'Old/Kept.md'         => "---\narchived: true\npublished: true\n---\n\nStill here.\n",
-			'Authors.md'          => "---\nproperties:\n  - {\"name\":\"Born\",\"type\":\"number\"}\n  - {\"name\":\"Books\",\"type\":\"relation\",\"collection\":\"Books\",\"reverse\":\"Author\"}\n---\n",
-			'Authors/Austen.md'   => "---\ntraits: [Authors]\nBorn: 1775\nBooks:\n  - Persuasion\n  - Emma\n---\n\nEnglish.\n",
-			'Authors/Herbert.md'  => "---\ntraits: [Authors]\nBorn: 1920\n---\n",
-			'Books.md'            => "---\nproperties:\n  - {\"name\":\"Year\",\"type\":\"number\"}\n  - {\"name\":\"Author\",\"type\":\"relation\",\"collection\":\"Authors\",\"reverse\":\"Books\",\"multiple\":false}\n---\n",
-			'Books/Emma.md'       => "---\ntraits: [Books]\nYear: 1815\n---\n\nHandsome, clever, and rich.\n",
-			'Books/Persuasion.md' => "---\ntraits: [Books]\nYear: 1817\n---\n",
-			'Books/Dune.md'       => "---\ntraits: [Books]\nAuthor: Herbert\n---\n\nSand.\n",
+			'Projects.md'                 => "All of them.\n",
+			'Projects/Rocket.md'          => "Fast. See [Emma](../Books/Emma.md).\n",
+			'Loose/Deep/Idea.md'          => "An idea.\n",
+			'Old.md'                      => "---\narchived: true\n---\n\nNo longer.\n",
+			'Old/Kept.md'                 => "---\narchived: true\npublished: true\n---\n\nStill here.\n",
+			'Authors.md'                  => "---\ncolor: 1\nproperties:\n  - {\"name\":\"Born\",\"type\":\"number\"}\n  - {\"name\":\"Books\",\"type\":\"relation\",\"collection\":\"Books\",\"reverse\":\"Author\"}\n---\n",
+			'Authors/Austen.md'           => "---\ntraits: [Authors]\nBorn: 1775\nBooks:\n  - Persuasion\n  - Emma\n---\n\nEnglish.\n",
+			'Authors/Herbert.md'          => "---\ntraits: [Authors]\nBorn: 1920\n---\n",
+			'Books.md'                    => "---\nproperties:\n  - {\"name\":\"Year\",\"type\":\"number\"}\n  - {\"name\":\"Author\",\"type\":\"relation\",\"collection\":\"Authors\",\"reverse\":\"Books\",\"multiple\":false}\n  - {\"name\":\"ID\",\"type\":\"unique_id\"}\ncolor: 5\nviews:\n  - {\"slug\":\"table\",\"title\":\"All\",\"view\":{\"type\":\"table\"}}\n---\n",
+			'.order'                      => self::uuid( 4 ) . " Books\n" . self::uuid( 5 ) . " Projects\n",
+			'.templates/Daily.md'         => "What to do.\n",
+			'Books/.order'                => self::uuid( 3 ) . " Dune\n" . self::uuid( 1 ) . " Emma\n" . self::uuid( 2 ) . " Persuasion\n",
+			'Books/.templates/Classic.md' => "---\ndefault: true\nYear: 1800\nAuthor: Austen\n---\n\nOld.\n",
+			'Books/.templates/Novel.md'   => "---\nYear: 2000\n---\n\nLong.\n",
+			'Books/Emma.md'               => "---\ntraits: [Books]\nYear: 1815\n---\n\nHandsome, clever, and rich.\n",
+			'Books/Persuasion.md'         => "---\ntraits: [Books]\nYear: 1817\n---\n",
+			'Books/Dune.md'               => "---\ntraits: [Books]\nAuthor: Herbert\n---\n\nSand.\n",
 		);
+		$ids   = array(
+			'Books/Emma.md'       => 1,
+			'Books/Persuasion.md' => 2,
+			'Books/Dune.md'       => 3,
+			'Books.md'            => 4,
+			'Projects.md'         => 5,
+		);
+		foreach ( $ids as $path => $n ) {
+			$files[ $path ] = str_starts_with( $files[ $path ], '---' ) ? "---\nid: " . self::uuid( $n ) . substr( $files[ $path ], 3 ) : "---\nid: " . self::uuid( $n ) . "\n---\n\n" . $files[ $path ];
+		}
 		foreach ( $files as $path => $contents ) {
 			wp_mkdir_p( dirname( $this->root . '/' . $path ) );
 			file_put_contents( $this->root . '/' . $path, $contents );
@@ -499,6 +587,20 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		unlink( $this->root . '/Projects.md' );
 		file_put_contents( $this->root . '/New.md', "A new one.\n" );
 		unlink( $this->root . '/Books/Ulysses.md' );
+		$this->reverse( '.order' );
+		unlink( $this->root . '/Books/.templates/Classic.md' );
+		$this->put( 'Books/.templates/Novel.md', str_replace( 'Start of', 'Beginning of', $this->read( 'Books/.templates/Novel.md' ) ) );
+	}
+
+	private function set_up_upgrade(): void {
+		$this->set_up_export();
+		$this->start();
+		$this->age();
+		$this->append( 'Books/Emma.md', 'Edited outside.' );
+	}
+
+	private static function uuid( int $n ): string {
+		return sprintf( '%08d-1111-4111-8111-111111111111', $n );
 	}
 
 	private function set_up_trash(): void {
@@ -517,10 +619,10 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->start();
 	}
 
-	private function id( string $title ): int {
+	private function id( string $title, string $type = Document::POST_TYPE ): int {
 		return (int) get_posts(
 			array(
-				'post_type'   => Document::POST_TYPE,
+				'post_type'   => $type,
 				'post_status' => 'any',
 				'title'       => $title,
 				'fields'      => 'ids',
@@ -570,8 +672,27 @@ final class Test_Folder_Work extends Folder_Test_Case {
 				$properties[] = $post->post_title . ': ' . implode( ', ', array_map( $name, Document::collection_field_ids( $post->ID ) ) );
 			}
 		}
+		$templates = array();
+		foreach ( get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => array( 'any', 'trash' ),
+				'numberposts' => -1,
+			)
+		) as $post ) {
+			$templates[] = wp_json_encode( array( $post->post_title, $post->post_status, $post->post_content, array_map( static fn( $value ) => is_array( $value ) ? array_map( $name, $value ) : $value, array_values( (array) get_post_meta( $post->ID, Template::META_FIELD_VALUES, true ) ) ), get_post_meta( $post->ID, Template::META_IS_DEFAULT, true ), $name( get_post_meta( $post->ID, Template::META_COLLECTION_ID, true ) ) ) );
+		}
+		sort( $templates );
 		$files = array();
-		foreach ( Folder::files() as $path ) {
+		foreach ( array_keys( $this->files() ) as $path ) {
+			if ( ! str_ends_with( $path, '.md' ) && ! str_ends_with( $path, '.order' ) ) {
+				$this->assertStringEndsNotWith( '.tmp', $path );
+				continue;
+			}
+			if ( str_ends_with( $path, '.order' ) || str_starts_with( $path, '.trash/' ) || str_contains( $path, '.templates/' ) ) {
+				$files[ $path ] = preg_replace( array( '/^created:.*$/m', '/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/' ), '', $this->read( $path ) );
+				continue;
+			}
 			$files[ $path ] = preg_replace( array( '/^created:.*$/m', '/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/' ), '', $this->read( $path ) );
 			$this->assertNotSame( '', FrontMatter::split( $this->read( $path ) )[0]['id'] ?? '', $path );
 		}
@@ -579,6 +700,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		sort( $properties );
 		return array(
 			'documents'  => $documents,
+			'templates'  => $templates,
 			'files'      => $files,
 			'conflicts'  => array_column( ( new FolderSync() )->conflicts(), 'path' ),
 			'properties' => $properties,

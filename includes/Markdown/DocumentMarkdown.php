@@ -7,7 +7,7 @@
  * when it was created (UTC) and by whom, icon, cover, whether it's
  * published, a draft, archived or locked, its collections and
  * property values (see `Properties`), and for a collection its own
- * settings and properties (see `Schema`). Images are referred to by URL,
+ * settings, color, saved views and properties (see `Schema`). Images are referred to by URL,
  * never by attachment ID.
  *
  * The locked header blocks every document opens with (cover, icon, title,
@@ -25,6 +25,7 @@ namespace Cortext\Markdown;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -41,6 +42,12 @@ final class DocumentMarkdown {
 
 	/** Front matter entries that aren't properties. */
 	public const RESERVED = array( 'id', self::OTHER_ID, 'title', 'created', 'author', 'icon', 'cover', 'published', 'draft', 'archived', 'frozen', 'singular', 'kind_of', 'layout', Schema::KEY );
+
+	/**
+	 * More of them in a collection's file. Anywhere else those names are
+	 * free, for a property or for another app.
+	 */
+	private const COLLECTION_RESERVED = array( 'color', 'views', 'view_defaults' );
 
 	private BlocksToMarkdown $writer;
 
@@ -81,7 +88,8 @@ final class DocumentMarkdown {
 			$keep[] = 'id';
 		}
 		$properties = new Properties( $this->links );
-		$owned      = array_merge( self::RESERVED, array( Properties::TRAITS ), $properties->names( $post, self::RESERVED ), $properties->hidden( $post, self::RESERVED, $existing ), $drop );
+		$reserved   = self::reserved( $post->ID );
+		$owned      = array_merge( $reserved, array( Properties::TRAITS ), $properties->names( $post, $reserved ), $properties->hidden( $post, $reserved, $existing ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
 	}
 
@@ -109,10 +117,53 @@ final class DocumentMarkdown {
 	 * Fingerprint of what a document itself holds. How its links are
 	 * written depends on where other documents are, so it doesn't count.
 	 *
-	 * @param WP_Post $post Document.
+	 * @param WP_Post $post    Document.
+	 * @param bool    $as_once As before files had a collection's color and
+	 *                         views, and rows' ID numbers.
 	 */
-	public function fingerprint( WP_Post $post ): string {
-		return sha1( (string) wp_json_encode( $this->entries( $post, true ) ) . "\n" . Blocks::comparable( $post->post_content ) );
+	public function fingerprint( WP_Post $post, bool $as_once = false ): string {
+		$entries = $this->entries( $post, true );
+		if ( $as_once ) {
+			$entries = array_diff_key( $entries, $this->steady( $post ) );
+		}
+		return sha1( (string) wp_json_encode( $entries ) . "\n" . Blocks::comparable( $post->post_content ) );
+	}
+
+	/**
+	 * Whether a file leaves out something Cortext keeps when it isn't there:
+	 * a collection's color and views, or a row's ID numbers, which a file
+	 * can't change either.
+	 *
+	 * @param WP_Post $post     Document.
+	 * @param string  $markdown Markdown file.
+	 */
+	public function leaves_out( WP_Post $post, string $markdown ): bool {
+		list( $data ) = FrontMatter::split( $markdown );
+		$numbers      = ( new Properties() )->numbers( $post, self::reserved( $post->ID ) );
+		return array() !== array_diff_key( $this->steady( $post ), $data ) || array() !== array_diff_assoc( $numbers, array_filter( $data, 'is_scalar' ) );
+	}
+
+	/**
+	 * The entries that stay as they are in Cortext when a file doesn't have
+	 * them.
+	 *
+	 * @param WP_Post $post Document.
+	 * @return array<string,mixed>
+	 */
+	public function steady( WP_Post $post ): array {
+		return self::looks( $post->ID ) + ( new Properties() )->numbers( $post, self::reserved( $post->ID ) );
+	}
+
+	/**
+	 * Front matter entries that aren't a document's properties.
+	 *
+	 * @param int  $document_id   Document ID, or 0.
+	 * @param bool $is_collection Whether its file is a collection's, even
+	 *                            when the document isn't one yet.
+	 * @return string[]
+	 */
+	private static function reserved( int $document_id, bool $is_collection = false ): array {
+		return $is_collection || ( $document_id > 0 && Document::is_collection( $document_id ) ) ? array_merge( self::RESERVED, self::COLLECTION_RESERVED ) : self::RESERVED;
 	}
 
 	/**
@@ -177,7 +228,8 @@ final class DocumentMarkdown {
 			$data['frozen'] = true;
 		}
 		$data  += $this->collection_settings( (int) $post->ID, $by_id );
-		$data  += ( new Properties( $this->links ) )->entries( $post, self::RESERVED, $by_id );
+		$data  += self::looks( (int) $post->ID );
+		$data  += ( new Properties( $this->links ) )->entries( $post, self::reserved( $post->ID ), $by_id );
 		$schema = ( new Schema() )->records( $post );
 		if ( array() !== $schema ) {
 			$data[ Schema::KEY ] = $schema;
@@ -222,7 +274,7 @@ final class DocumentMarkdown {
 	 *
 	 * @param string $markdown    Markdown file.
 	 * @param int    $document_id The document it's for, if there's one.
-	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>,unresolved:string[],unread:string[],frozen:bool,status:string,author:string,created:string,singular:string,kind_of:int[],layout:?array}
+	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,numbers:array<int,int>,schema:array<int,mixed>,unresolved:string[],unread:string[],frozen:bool,status:string,author:string,created:string,singular:string,kind_of:int[],layout:?array,color:?int,views:?array}
 	 */
 	public function from_markdown( string $markdown, int $document_id = 0 ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
@@ -230,7 +282,10 @@ final class DocumentMarkdown {
 		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( self::icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
 		$cover      = is_string( $data['cover'] ?? null ) ? attachment_url_to_postid( $data['cover'] ) : 0;
 		$properties = new Properties( $this->links );
-		$props      = $properties->resolve( $data, self::RESERVED, $document_id );
+		$is_whole   = $document_id > 0 ? Document::is_collection( $document_id ) : isset( $data[ Schema::KEY ] );
+		$props      = $properties->resolve( $data, self::reserved( $document_id, $is_whole ), $document_id );
+		$color      = $is_whole && is_int( $data['color'] ?? null ) && $data['color'] >= 0 && $data['color'] < Document::COLLECTION_COLORS ? $data['color'] : null;
+		$views      = $is_whole ? self::views_in( $data ) : null;
 		$created    = is_string( $data['created'] ?? null ) && false !== strtotime( $data['created'] ) ? gmdate( 'Y-m-d H:i:s', (int) strtotime( $data['created'] ) ) : '';
 		$author     = is_scalar( $data['author'] ?? null ) ? (string) $data['author'] : '';
 		$kind_of    = array_map( static fn( $title ): int => is_scalar( $title ) ? Names::collection( (string) $title ) : 0, (array) ( $data['kind_of'] ?? array() ) );
@@ -245,7 +300,11 @@ final class DocumentMarkdown {
 					'singular' => ! is_scalar( $data['singular'] ?? null ),
 					'kind_of'  => in_array( 0, $kind_of, true ),
 					'layout'   => ! is_array( $data['layout'] ?? null ),
-				) + array_map( static fn( $value ): bool => ! is_bool( $value ), array_intersect_key( $data, array_flip( array( 'published', 'draft', 'archived', 'frozen' ) ) ) )
+				) + ( $is_whole ? array(
+					'color'         => null === $color,
+					'views'         => null === $views,
+					'view_defaults' => null === $views,
+				) : array() ) + array_map( static fn( $value ): bool => ! is_bool( $value ), array_intersect_key( $data, array_flip( array( 'published', 'draft', 'archived', 'frozen' ) ) ) )
 			)
 		);
 
@@ -258,6 +317,7 @@ final class DocumentMarkdown {
 			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, $cover > 0 ) ),
 			'collections' => $props['collections'],
 			'meta'        => $props['meta'],
+			'numbers'     => $props['numbers'],
 			'unresolved'  => array_values( $properties->unresolved ),
 			'unread'      => array_values( array_filter( array_merge( $unread, array_values( $properties->unresolved ) ), static fn( string $name ): bool => isset( $data[ $name ] ) ) ),
 			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
@@ -268,7 +328,52 @@ final class DocumentMarkdown {
 			'singular'    => is_scalar( $data['singular'] ?? null ) ? (string) $data['singular'] : '',
 			'kind_of'     => array_values( array_filter( $kind_of ) ),
 			'layout'      => is_array( $data['layout'] ?? null ) ? References::fields( $data['layout'], false ) : null,
+			'color'       => $color,
+			'views'       => $views,
 		);
+	}
+
+	/**
+	 * How a collection looks: its color, and its saved views if it has any,
+	 * one record each. What a new view starts from is there only when it
+	 * isn't Cortext's own.
+	 *
+	 * @param int $id Document ID.
+	 * @return array<string,mixed>
+	 */
+	private static function looks( int $id ): array {
+		if ( ! Document::is_collection( $id ) ) {
+			return array();
+		}
+		$looks = array( 'color' => Document::collection_color( $id ) );
+		$saved = ViewConfig::saved( $id );
+		$saved = null === $saved ? null : ViewConfig::normalize( $saved, true );
+		if ( is_array( $saved ) ) {
+			$looks['views'] = References::fields( $saved['view_list'], true );
+			unset( $saved['view_list'] );
+			$own = ViewConfig::defaults();
+			unset( $own['view_list'] );
+			if ( $saved !== $own ) {
+				$looks['view_defaults'] = References::fields( $saved, true );
+			}
+		}
+		return $looks;
+	}
+
+	/**
+	 * A collection's saved views as its file has them, or null when there
+	 * are none or they don't read as views, so Cortext keeps its own.
+	 *
+	 * @param array<string,mixed> $data Front matter entries.
+	 */
+	private static function views_in( array $data ): ?array {
+		$views    = $data['views'] ?? null;
+		$defaults = $data['view_defaults'] ?? array();
+		if ( ! is_array( $views ) || ! is_array( $defaults ) ) {
+			return null;
+		}
+		$config = ViewConfig::normalize( References::fields( array( 'view_list' => $views ) + $defaults, false ), true );
+		return is_array( $config ) ? $config : null;
 	}
 
 	/**

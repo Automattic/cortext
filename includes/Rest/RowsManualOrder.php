@@ -25,10 +25,19 @@ use WP_Post;
 final class RowsManualOrder {
 
 	private const SEED_META_KEY = '_cortext_manual_seeded';
-	private const ORDER_STEP    = 100;
+	public const ORDER_STEP     = 100;
 
 	public function is_seeded( int $collection_id ): bool {
 		return '1' === (string) get_post_meta( $collection_id, self::SEED_META_KEY, true );
+	}
+
+	/**
+	 * Notes that a collection's rows are in an order someone gave them.
+	 *
+	 * @param int $collection_id Collection post ID.
+	 */
+	public static function mark_seeded( int $collection_id ): void {
+		update_post_meta( $collection_id, self::SEED_META_KEY, '1' );
 	}
 
 	/**
@@ -147,6 +156,13 @@ final class RowsManualOrder {
 			return $updated;
 		}
 
+		/**
+		 * Fires after a collection's rows were put in another order by hand.
+		 *
+		 * @param int $collection_id Collection post ID.
+		 */
+		do_action( 'cortext_rows_reordered', $collection_id );
+
 		return array(
 			'row_id'        => $row->ID,
 			'menu_order'    => $menu_order,
@@ -182,7 +198,7 @@ final class RowsManualOrder {
 			$order += self::ORDER_STEP;
 		}
 
-		update_post_meta( $collection_id, self::SEED_META_KEY, '1' );
+		self::mark_seeded( $collection_id );
 		return true;
 	}
 

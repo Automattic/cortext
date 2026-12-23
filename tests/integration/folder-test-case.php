@@ -13,10 +13,16 @@ namespace Cortext\Tests\Integration;
 // phpcs:disable WordPress.WP.AlternativeFunctions -- Tests work on a real temporary folder.
 
 use Cortext\Abilities\Abilities;
+use Cortext\Markdown\DocumentMarkdown;
 use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderOrder;
+use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
+use Cortext\Markdown\FolderTemplates;
+use Cortext\Markdown\Links;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use PHPUnit\Framework\TestCase;
 
 abstract class Folder_Test_Case extends TestCase {
@@ -34,7 +40,7 @@ abstract class Folder_Test_Case extends TestCase {
 	protected function tearDown(): void {
 		Folder::paused(
 			static function (): void {
-				foreach ( array( Document::POST_TYPE, Field::POST_TYPE ) as $type ) {
+				foreach ( array( Document::POST_TYPE, Field::POST_TYPE, Template::POST_TYPE ) as $type ) {
 					foreach ( get_posts(
 						array(
 							'post_type'   => $type,
@@ -146,5 +152,65 @@ abstract class Folder_Test_Case extends TestCase {
 			is_dir( $path ) ? $this->remove( $path ) : unlink( $path );
 		}
 		rmdir( $dir );
+	}
+
+	/**
+	 * Leaves the folder and what's known about it as the version without
+	 * orders, views, colors, numbers and templates did.
+	 *
+	 * @param array<string,string> $also Lines another app had put in files.
+	 */
+	protected function age( array $also = array() ): void {
+		foreach ( $this->files() as $path => $text ) {
+			if ( str_contains( '/' . $path, '/.templates/' ) || str_ends_with( $path, '.order' ) ) {
+				unlink( $this->root . '/' . $path );
+			} elseif ( str_starts_with( $path, 'Books' ) ) {
+				$this->put( $path, (string) preg_replace( '/^(color|views|view_defaults|ID):.*\n(?:  - .*\n)*/m', '', $text ) );
+			}
+		}
+		@rmdir( $this->root . '/.templates' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- May not be there.
+		@rmdir( $this->root . '/Books/.templates' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- May not be there.
+		foreach ( $also as $path => $line ) {
+			$this->put( $path, (string) preg_replace( '/\n---\n/', "\n$line\n---\n", $this->read( $path ), 1 ) );
+		}
+		delete_option( 'cortext_markdown_folder_format' );
+		FolderOrder::forget();
+		delete_post_meta_by_key( FolderTemplates::META );
+		foreach ( $this->documents() as $id ) {
+			$path = ( new FolderPaths() )->stored( $id );
+			update_post_meta( $id, FolderSync::FILE_HASH, sha1( $this->read( $path ) ) );
+			update_post_meta( $id, FolderSync::DB_HASH, ( new DocumentMarkdown( new Links( new FolderPaths(), $path ) ) )->fingerprint( get_post( $id ), true ) );
+		}
+		wp_cache_flush();
+	}
+
+	/**
+	 * Every file of the folder, hidden ones too.
+	 *
+	 * @return array<string,string>
+	 */
+	protected function files(): array {
+		$files = array();
+		foreach ( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $this->root, \FilesystemIterator::SKIP_DOTS ) ) as $file ) {
+			$files[ substr( $file->getPathname(), strlen( $this->root ) + 1 ) ] = (string) file_get_contents( $file->getPathname() );
+		}
+		ksort( $files );
+		return $files;
+	}
+
+	protected function put( string $path, string $contents ): void {
+		if ( ! is_dir( dirname( $this->root . '/' . $path ) ) ) {
+			mkdir( dirname( $this->root . '/' . $path ), 0777, true );
+		}
+		file_put_contents( $this->root . '/' . $path, $contents );
+	}
+
+	/**
+	 * Turns an order file upside down.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	protected function reverse( string $path ): void {
+		$this->put( $path, implode( "\n", array_reverse( explode( "\n", trim( $this->read( $path ) ) ) ) ) . "\n" );
 	}
 }

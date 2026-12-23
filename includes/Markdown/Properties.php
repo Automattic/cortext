@@ -13,8 +13,9 @@
  * parentheses. Of a collection the folder's owner can't open, only a UUID
  * goes in `traits`, as in the app, and none of its properties.
  *
- * Calculated properties (formulas, rollups, IDs) aren't written; Cortext
- * fills them in. Nor are unticked checkboxes, which read as empty.
+ * Formulas and rollups aren't written; Cortext fills them in. Nor are
+ * unticked checkboxes, which read as empty. The number of an ID property
+ * is, without its prefix. A file only gives it to a row that has none.
  *
  * @package Cortext
  */
@@ -28,6 +29,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\UniqueIdField;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -157,7 +159,7 @@ final class Properties {
 	 * @param array<string,mixed> $entries     Front matter entries.
 	 * @param string[]            $reserved    Entry names already taken.
 	 * @param int                 $document_id The document they're for, or 0.
-	 * @return array{collections:int[],meta:array<string,mixed>}
+	 * @return array{collections:int[],meta:array<string,mixed>,numbers:array<int,int>} `numbers` has ID numbers by field ID.
 	 */
 	public function resolve( array $entries, array $reserved, int $document_id = 0 ): array {
 		$collections = array();
@@ -177,9 +179,16 @@ final class Properties {
 			}
 		}
 
-		$meta = array();
+		$meta    = array();
+		$numbers = array();
 		foreach ( $this->fields( array_values( $collections ), array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
-			$value  = $entries[ $name ] ?? null;
+			$value = $entries[ $name ] ?? null;
+			if ( UniqueIdField::TYPE === $field['type'] ) {
+				if ( is_int( $value ) && $value > 0 ) {
+					$numbers[ $field['id'] ] = $value;
+				}
+				continue;
+			}
 			$stored = 'relation' === $field['type'] ? $this->targets( (string) $name, (array) $value, $field['id'], $document_id ) : $this->stored( $value, $field );
 			if ( self::UNRESOLVED === $stored ) {
 				$this->unresolved[ $name ] = $name;
@@ -194,7 +203,135 @@ final class Properties {
 		return array(
 			'collections' => array_keys( $collections ),
 			'meta'        => $meta,
+			'numbers'     => $numbers,
 		);
+	}
+
+	/**
+	 * Names of the values a collection's templates can have.
+	 *
+	 * @param int      $collection_id Collection ID, or 0.
+	 * @param string[] $reserved      Names taken by the rest of the front matter.
+	 * @return string[]
+	 */
+	public function template_names( int $collection_id, array $reserved ): array {
+		return array_map( 'strval', array_keys( $this->template_fields( $collection_id, $reserved ) ) );
+	}
+
+	/**
+	 * The properties a collection's templates can give a value to.
+	 *
+	 * @param int      $collection_id Collection ID, or 0.
+	 * @param string[] $reserved      Names taken by the rest of the front matter.
+	 * @return array<string,array{id:int,type:string,collection:int}> By name.
+	 */
+	private function template_fields( int $collection_id, array $reserved ): array {
+		$collection = $collection_id > 0 ? get_post( $collection_id ) : null;
+		$fields     = $collection instanceof WP_Post ? $this->fields( array( $collection ), $reserved ) : array();
+		return array_filter( $fields, static fn( array $field ): bool => ! FieldTypeRegistry::is_computed( $field['type'] ) );
+	}
+
+	/**
+	 * A template's values as front matter entries. They're as in a row's
+	 * file, but a template can also say that a checkbox isn't ticked.
+	 *
+	 * @param int                 $collection_id Collection ID, or 0.
+	 * @param array<string,mixed> $values        Values, by `field-<id>`.
+	 * @param string[]            $reserved      Names taken by the rest.
+	 * @return array<string,mixed>
+	 */
+	public function template_entries( int $collection_id, array $values, array $reserved ): array {
+		$entries = array();
+		foreach ( $this->template_fields( $collection_id, $reserved ) as $name => $field ) {
+			$value = $values[ Relations::meta_key( $field['id'] ) ] ?? null;
+			if ( 'relation' === $field['type'] ) {
+				$value = array_map( fn( int $id ): string => $this->links?->link( $id ) ?? Names::title( $id ), array_filter( array_map( 'intval', (array) $value ), array( self::class, 'is_shown' ) ) );
+				$value = Relations::relation_is_multiple( $field['id'] ) ? array_values( $value ) : ( array_values( $value )[0] ?? null );
+			} elseif ( 'files' === $field['type'] ) {
+				$value = array_values( array_filter( array_map( static fn( $id ): string => (string) wp_get_attachment_url( (int) $id ), (array) $value ) ) );
+			} elseif ( 'checkbox' === $field['type'] && null !== $value ) {
+				$value = Relations::is_truthy( $value );
+			}
+			if ( null !== $value && '' !== $value && array() !== $value ) {
+				$entries[ $name ] = $value;
+			}
+		}
+		return $entries;
+	}
+
+	/**
+	 * A template's values from its front matter. One without an entry stays
+	 * as it was, and an empty entry clears it. Links to what the file leaves
+	 * out, because it's in the trash or the folder's owner can't open it,
+	 * stay too.
+	 *
+	 * @param int                 $collection_id Collection ID, or 0.
+	 * @param array<string,mixed> $entries       Front matter entries.
+	 * @param string[]            $reserved      Names taken by the rest.
+	 * @param array<string,mixed> $current       Values it has.
+	 * @return array<string,mixed> Values, by `field-<id>`.
+	 */
+	public function template_values( int $collection_id, array $entries, array $reserved, array $current ): array {
+		$values = array();
+		foreach ( $this->template_fields( $collection_id, $reserved ) as $name => $field ) {
+			$key = Relations::meta_key( $field['id'] );
+			if ( ! array_key_exists( $name, $entries ) ) {
+				if ( isset( $current[ $key ] ) ) {
+					$values[ $key ] = $current[ $key ];
+				}
+				continue;
+			}
+			$value = $entries[ $name ];
+			if ( 'relation' === $field['type'] ) {
+				$left_out = array_values( array_filter( array_map( 'intval', (array) ( $current[ $key ] ?? array() ) ), static fn( int $id ): bool => $id > 0 && null !== get_post( $id ) && ! self::is_shown( $id ) ) );
+				$found    = $this->targets( (string) $name, (array) $value, $field['id'], 0 );
+				$value    = self::UNRESOLVED === $found ? $found : array_values( array_unique( array_merge( $found, $left_out ) ) );
+				$value    = array() === $value ? null : $value;
+			} elseif ( null !== $value && ( 'files' === $field['type'] || ( is_array( $value ) && ! array_is_list( $value ) ) ) ) {
+				$value = 'files' === $field['type'] ? $this->stored( $value, $field ) : self::UNRESOLVED;
+			} elseif ( null !== $value && 'checkbox' === $field['type'] ) {
+				$value = Relations::is_truthy( $value ) ? 1 : 0;
+			}
+			if ( self::UNRESOLVED === $value ) {
+				$this->unresolved[ $name ] = (string) $name;
+				$value                     = $current[ $key ] ?? null;
+			} elseif ( isset( $this->unresolved[ $name ] ) ) {
+				// Some were found, and what wasn't may be one it has.
+				$value = array_values( array_unique( array_merge( (array) $value, (array) ( $current[ $key ] ?? array() ) ) ) );
+			}
+			if ( null !== $value ) {
+				$values[ $key ] = $value;
+			}
+		}
+		return $values;
+	}
+
+	/**
+	 * Whether a related document goes in files.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private static function is_shown( int $id ): bool {
+		return $id > 0 && ! in_array( get_post_status( $id ), array( false, 'trash' ), true ) && Folder::can_read( $id );
+	}
+
+	/**
+	 * A document's ID numbers, by entry name.
+	 *
+	 * @param WP_Post  $post     Document.
+	 * @param string[] $reserved Names taken by the rest of the front matter.
+	 * @return array<string,int>
+	 */
+	public function numbers( WP_Post $post, array $reserved ): array {
+		$fields  = $this->fields( ( new Documents() )->find_traits_for_document( $post ), array_merge( $reserved, array( self::TRAITS ) ) );
+		$numbers = array();
+		foreach ( $fields as $name => $field ) {
+			$number = UniqueIdField::TYPE === $field['type'] ? $this->value( (int) $post->ID, $field['id'], $field['type'] ) : null;
+			if ( null !== $number ) {
+				$numbers[ $name ] = $number;
+			}
+		}
+		return $numbers;
 	}
 
 	/**
@@ -207,25 +344,31 @@ final class Properties {
 	 * @return array<string,array{id:int,type:string,collection:int}>
 	 */
 	private function fields( array $collections, array $reserved, bool $all = false ): array {
-		$fields = array();
-		$counts = array();
+		$fields  = array();
+		$counts  = array();
+		$numbers = array();
 		foreach ( $collections as $collection ) {
 			if ( ! $all && ! Folder::can_read( (int) $collection->ID ) ) {
 				continue;
 			}
 			foreach ( Document::collection_field_ids( (int) $collection->ID ) as $field_id ) {
 				$type = (string) get_post_meta( $field_id, 'type', true );
-				if ( FieldTypeRegistry::is_computed( $type ) ) {
+				if ( FieldTypeRegistry::is_computed( $type ) && UniqueIdField::TYPE !== $type ) {
 					continue;
 				}
-				$label            = Names::title( $field_id );
-				$counts[ $label ] = ( $counts[ $label ] ?? 0 ) + 1;
-				$fields[]         = array(
+				$label = Names::title( $field_id );
+				$field = array(
 					'id'         => $field_id,
 					'type'       => $type,
 					'label'      => $label,
 					'collection' => $collection,
 				);
+				if ( UniqueIdField::TYPE === $type ) {
+					$numbers[] = $field;
+					continue;
+				}
+				$counts[ $label ] = ( $counts[ $label ] ?? 0 ) + 1;
+				$fields[]         = $field;
 			}
 		}
 
@@ -239,6 +382,22 @@ final class Properties {
 				'id'         => $field['id'],
 				'type'       => $field['type'],
 				'collection' => (int) $field['collection']->ID,
+			);
+		}
+		// ID numbers go last, and never take another property's name: a file
+		// from before they were written would lose that one's value.
+		$labels = array_count_values( array_column( $numbers, 'label' ) );
+		foreach ( $numbers as $field ) {
+			$name = $field['label'];
+			if ( $labels[ $name ] > 1 || isset( $counts[ $name ] ) || in_array( $name, $reserved, true ) ) {
+				$name .= ' (' . $field['collection']->post_title . ')';
+			}
+			$named += array(
+				$name => array(
+					'id'         => $field['id'],
+					'type'       => $field['type'],
+					'collection' => (int) $field['collection']->ID,
+				),
 			);
 		}
 		return $named;
@@ -282,6 +441,9 @@ final class Properties {
 		$value = get_post_meta( $post_id, $key, true );
 
 		switch ( $type ) {
+			case UniqueIdField::TYPE:
+				return (int) $value > 0 ? (int) $value : null;
+
 			case 'number':
 				$number = (float) $value;
 				return floor( $number ) === $number && abs( $number ) < PHP_INT_MAX ? (int) $number : $number;
@@ -311,7 +473,7 @@ final class Properties {
 	 * @return int[]
 	 */
 	public static function shown_targets( int $post_id, int $field_id ): array {
-		return array_values( array_filter( Relations::relation_values( $post_id, $field_id ), static fn( int $id ): bool => 'trash' !== get_post_status( $id ) && Folder::can_read( $id ) ) );
+		return array_values( array_filter( Relations::relation_values( $post_id, $field_id ), array( self::class, 'is_shown' ) ) );
 	}
 
 	/**

@@ -11,6 +11,7 @@ namespace Cortext\Sync;
 
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -28,6 +29,7 @@ final class Identity {
 	private const POST_TYPES = array(
 		Document::POST_TYPE,
 		Field::POST_TYPE,
+		Template::POST_TYPE,
 		'attachment',
 	);
 

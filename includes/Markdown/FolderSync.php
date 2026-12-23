@@ -24,8 +24,10 @@ namespace Cortext\Markdown;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Editor\RevisionThrottle;
+use Cortext\Fields\UniqueIdField;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
@@ -34,6 +36,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Sync\Identity;
@@ -83,7 +86,7 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME );
+	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
@@ -117,6 +120,9 @@ final class FolderSync {
 	 */
 	private const TEXT_HASH = '_cortext_file_text';
 
+	/** In `FolderOrder::UNPLACED`, until it's known which lists it's in. */
+	private const NEW_ONE = 'new';
+
 	/** On a page that stands for a folder and has no file of its own. */
 	public const FOLDER_ONLY = '_cortext_file_folder';
 
@@ -136,6 +142,13 @@ final class FolderSync {
 	 * @var array<string,array<int,array<string,mixed>>>|null
 	 */
 	private ?array $schemas = null;
+
+	/**
+	 * Rows by their number, for each ID property files have given one of.
+	 *
+	 * @var array<int,array<int,int>>
+	 */
+	private array $numbers = array();
 
 	/**
 	 * What happened to each document or file, for reports.
@@ -203,6 +216,9 @@ final class FolderSync {
 			$this->move( $document_id, $old, $path );
 		}
 		$this->paths->store( $document_id, $path );
+		if ( '' === $old && ! FolderWork::is_reading() ) {
+			Folder::mark_lists( $document_id );
+		}
 
 		$current = Folder::read( $path );
 		if ( null === $current && '' !== (string) get_post_meta( $document_id, self::FOLDER_ONLY, true ) ) {
@@ -218,11 +234,16 @@ final class FolderSync {
 		// A file Cortext never agreed with, like one already in a folder just
 		// chosen, isn't overwritten either: there's no telling which is newer.
 		$known = '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true ) || ( null !== $current && $this->agrees( $document_id, sha1( $current ) ) );
+		if ( null !== $current ) {
+			$this->respect( $post, $current );
+		}
 		// Laid over the file, so what Cortext doesn't own in it stays.
 		$output = $this->markdown( $post, $path, $current );
 		if ( null !== $current && ! $force && ! $known && $this->says_the_same( $document_id, $path, $current, $output ) ) {
-			// Same thing in other words: leave it as the person wrote it.
-			$output = $current;
+			// Same thing in other words: leave it as the person wrote it,
+			// unless Cortext has something to add.
+			$known  = true;
+			$output = ( new DocumentMarkdown() )->leaves_out( $post, $current ) ? $output : $current;
 		}
 		if ( null !== $current && ! $force && $current !== $output && ! $known ) {
 			return $this->conflict( $document_id, $path, $current );
@@ -361,7 +382,10 @@ final class FolderSync {
 			}
 			return true;
 		};
-		return $this->as_owner( static fn(): bool => Folder::reading( static fn(): bool => DocumentWriteGuard::allowing_archived( $read ) ) );
+		// Rows get their numbers from their files, and new ones the next, after
+		// all of them.
+		$numbered = static fn(): bool => UniqueIdField::waiting( $read );
+		return $this->as_owner( static fn(): bool => Folder::reading( static fn(): bool => DocumentWriteGuard::allowing_archived( $numbered ) ) );
 	}
 
 	/**
@@ -461,6 +485,8 @@ final class FolderSync {
 			if ( $this->is_read( $id, $contents ) ) {
 				$refused = Folder::whole( fn(): ?WP_Error => $this->apply_archived( $id, $contents ) );
 				if ( null === $refused ) {
+					Folder::whole( fn() => $this->number_rows( $id ) );
+					Folder::whole( fn() => $this->place_new( $id ) );
 					$this->settle( $id, $path, $contents );
 				} else {
 					$this->hold_refused( $id, $contents );
@@ -693,6 +719,103 @@ final class FolderSync {
 	}
 
 	/**
+	 * Has the orders and templates that changed in the folder looked at.
+	 *
+	 * @param string[]|null $paths Only the ones these paths are about.
+	 */
+	public function notice_own( ?array $paths = null ): void {
+		$found = array_filter( null === $paths ? Folder::own_files() : array_map( array( Folder::class, 'own_part' ), $paths ) );
+		$ours  = array();
+		foreach ( $found as list( $dir, $what ) ) {
+			$owner = '' === $dir ? 0 : $this->paths->document( $dir . '.md' );
+			if ( '' === $dir || $owner > 0 ) {
+				$ours[ $owner . $what ] = array( $owner, $what );
+			}
+		}
+		if ( null === $paths ) {
+			// And the ones that are gone.
+			foreach ( array_merge( FolderOrder::known(), array_map( static fn( int $owner ): array => array( $owner, Folder::TEMPLATES ), FolderTemplates::owners() ) ) as list( $owner, $what ) ) {
+				$ours[ $owner . $what ] = array( $owner, $what );
+			}
+		}
+		foreach ( $ours as list( $owner, $what ) ) {
+			$this->notice( $owner, $what );
+		}
+	}
+
+	/**
+	 * Has an order file or some templates looked at, if they changed.
+	 *
+	 * @param int    $owner Document ID, or 0 at the root.
+	 * @param string $what  `Folder::ORDER` or `Folder::TEMPLATES`.
+	 */
+	private function notice( int $owner, string $what ): void {
+		if ( $owner > 0 && '' === $this->paths->stored( $owner ) ) {
+			return;
+		}
+		if ( ( new FolderOrder( $this->paths ) )->has_changed( $owner, $what ) || ( Folder::TEMPLATES === $what && ( new FolderTemplates( $this->paths ) )->have_changed( $owner ) ) ) {
+			Folder::mark_own( $owner, $what );
+		}
+	}
+
+	/**
+	 * Brings an order file, or some templates and theirs, together with
+	 * Cortext (see `FolderOrder` and `FolderTemplates`).
+	 *
+	 * @param int    $owner Document ID, or 0 at the root.
+	 * @param string $what  `Folder::ORDER` or `Folder::TEMPLATES`.
+	 * @return bool False when it has to be tried again.
+	 */
+	public function sync_own( int $owner, string $what ): bool {
+		if ( $owner > 0 && ( ! in_array( get_post_type( $owner ), array( Document::POST_TYPE ), true ) || '' === $this->paths->stored( $owner ) || 'trash' === get_post_status( $owner ) || ! Folder::can_read( $owner ) ) ) {
+			return true;
+		}
+		return $this->as_owner(
+			fn(): bool => Folder::paused(
+				function () use ( $owner, $what ): bool {
+					$is_whole = true;
+					if ( Folder::TEMPLATES === $what ) {
+						$templates = new FolderTemplates( $this->paths );
+						$is_whole  = $templates->sync( $owner );
+						$this->log = array_merge( $this->log, $templates->log );
+					}
+					$status = ( new FolderOrder( $this->paths ) )->sync( $owner, $what );
+					if ( 'unchanged' !== $status ) {
+						$this->report( ( 0 === $owner ? '' : FolderPaths::stem( $this->paths->stored( $owner ) ) . '/' ) . $what, $status );
+					}
+					if ( 'applied' === $status && $owner > 0 ) {
+						$this->changed[] = $owner;
+					}
+					return $is_whole && 'failed' !== $status;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Has a document a file just made put in its place in the lists it's in,
+	 * and what its own folder says looked at.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private function place_new( int $id ): void {
+		if ( ! in_array( self::NEW_ONE, get_post_meta( $id, FolderOrder::UNPLACED, false ), true ) ) {
+			return;
+		}
+		$owners = ( new Documents() )->membership_ids( $id );
+		if ( DocumentPlacement::is_in_tree( $id ) ) {
+			$owners[] = (int) wp_get_post_parent_id( $id );
+		}
+		foreach ( array_unique( $owners ) as $owner ) {
+			FolderOrder::unplace( $id, $owner, Folder::ORDER );
+			Folder::mark_own( $owner, Folder::ORDER );
+		}
+		delete_post_meta( $id, FolderOrder::UNPLACED, self::NEW_ONE );
+		$this->notice( $id, Folder::ORDER );
+		$this->notice( $id, Folder::TEMPLATES );
+	}
+
+	/**
 	 * The paths of files that are gone, by the documents that had them.
 	 *
 	 * @return string[]
@@ -760,7 +883,9 @@ final class FolderSync {
 
 	/** Forgets everything about the files of another folder. */
 	public function forget(): void {
-		foreach ( array( Folder::PENDING, ...self::METAS ) as $key ) {
+		Folder::forget_marks();
+		FolderOrder::forget();
+		foreach ( self::METAS as $key ) {
 			delete_post_meta_by_key( $key );
 		}
 	}
@@ -835,7 +960,8 @@ final class FolderSync {
 			}
 			wp_cache_flush_runtime();
 		}
-		return array_column( self::creation_order( $files ), 2 );
+		// Templates go first, while what they're for is there.
+		return array_merge( array_column( self::creation_order( $files ), 2 ), ...array_map( array( FolderTemplates::class, 'of' ), FolderTemplates::owners() ) );
 	}
 
 	/**
@@ -859,7 +985,7 @@ final class FolderSync {
 						// Gone already when this was cut short before, or not the
 						// folder's to throw away.
 						$is_there = ! in_array( get_post_status( $id ), array( false, 'trash' ), true ) && Folder::can_read( $id );
-						if ( $is_there && ( $force || ! ( $this->is_behind( $id, true ) || ( Document::is_collection( $id ) && $this->has_live_members( $id ) ) ) ) ) {
+						if ( $is_there && ( $force || ! ( $this->is_behind( $id, true ) || ( Document::is_collection( $id ) && ( $this->has_live_members( $id ) || array() !== FolderTemplates::of( $id ) ) ) ) ) ) {
 							Folder::whole( static fn() => self::throw_one_away( $id ) );
 						}
 						if ( ! $more() ) {
@@ -892,6 +1018,7 @@ final class FolderSync {
 		if ( $mention > 0 ) {
 			wp_delete_term( $mention, MentionTaxonomy::TAXONOMY );
 		}
+		FolderOrder::forget( $id );
 		wp_delete_post( $id, true );
 	}
 
@@ -940,11 +1067,18 @@ final class FolderSync {
 	 *                       leaves no marks.
 	 */
 	private function is_behind( int $id, bool $emptying = false ): bool {
+		if ( Template::POST_TYPE === get_post_type( $id ) ) {
+			return FolderTemplates::is_behind( $id );
+		}
 		$path   = $this->paths->stored( $id );
-		$edited = $emptying ? metadata_exists( 'post', $id, Folder::PENDING ) : $this->edited_inside( get_post( $id ) );
+		$edited = $emptying ? metadata_exists( 'post', $id, Folder::PENDING ) || metadata_exists( 'post', $id, Folder::OWN_PENDING ) : $this->edited_inside( get_post( $id ) );
 		if ( '' !== (string) get_post_meta( $id, self::FOLDER_ONLY, true ) && is_dir( Folder::absolute( FolderPaths::stem( $path ) ) ) && ! Folder::exists( $path ) && ! $edited ) {
 			// A folder's page: the folder is its file.
 			return false;
+		}
+		if ( ! $emptying && metadata_exists( 'post', $id, self::UNREAD ) && ( new DocumentMarkdown() )->leaves_out( get_post( $id ), (string) Folder::read( $path ) ) ) {
+			// Another app's entry has the name.
+			return true;
 		}
 		return '' === $path || ! is_file( Folder::absolute( $path ) ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $edited || '' === (string) get_post_meta( $id, self::DB_HASH, true );
 	}
@@ -972,6 +1106,18 @@ final class FolderSync {
 					sprintf( __( '"%s" has changes its file doesn\'t. Sync or resolve it first, or force the rebuild.', 'cortext' ), Names::title( $id ) )
 				);
 			}
+		}
+		foreach ( array_merge( ...array_map( array( FolderTemplates::class, 'of' ), FolderTemplates::owners() ) ) as $id ) {
+			if ( FolderTemplates::is_behind( $id ) ) {
+				return new WP_Error(
+					'cortext_folder_behind',
+					/* translators: %s: template title. */
+					sprintf( __( 'The template "%s" has changes its file doesn\'t. Sync first, or force the rebuild.', 'cortext' ), Names::title( $id ) )
+				);
+			}
+		}
+		if ( Folder::has_own_marks() ) {
+			return new WP_Error( 'cortext_folder_behind', __( 'The order of some documents isn\'t in the folder yet. Sync first, or force the rebuild.', 'cortext' ) );
 		}
 		// What the owner can't open has no name in the files, so it couldn't be
 		// linked again.
@@ -1065,7 +1211,7 @@ final class FolderSync {
 		if ( $is_whole && array() === array_diff( $this->new_entries( $post, $path, $contents ), array( 'title' ) ) ) {
 			return true;
 		}
-		return 'written' === Folder::write( $this->trash_path( $path ), $contents );
+		return Folder::trash_copy( $path, $contents );
 	}
 
 	/**
@@ -1336,6 +1482,26 @@ final class FolderSync {
 	}
 
 	/**
+	 * Keeps the entries a file from before Cortext wrote colors, views and ID
+	 * numbers already had under those names, as another app may have.
+	 *
+	 * @param WP_Post $post    Document.
+	 * @param string  $current File contents.
+	 */
+	private function respect( WP_Post $post, string $current ): void {
+		$known    = (string) get_post_meta( $post->ID, self::DB_HASH, true );
+		$document = new DocumentMarkdown();
+		if ( '' === $known || $document->fingerprint( $post ) === $known || $document->fingerprint( $post, true ) !== $known ) {
+			return;
+		}
+		list( $data ) = FrontMatter::split( $current );
+		$theirs       = array_keys( array_intersect_key( $data, $document->steady( $post ) ) );
+		if ( array() !== $theirs ) {
+			$this->remember_unread( $post, array_merge( $this->still_unread( $post ), $theirs ) );
+		}
+	}
+
+	/**
 	 * Whether two versions of a document's file read as the same document,
 	 * as when only one of them spells out the author.
 	 *
@@ -1348,13 +1514,14 @@ final class FolderSync {
 		$reader = new DocumentMarkdown( new Links( $this->paths, $path ) );
 		$file   = $reader->from_markdown( $file, $id );
 		$output = $reader->from_markdown( $output, $id );
-		// What the file may leave out without saying anything by it.
-		$quiet  = array_flip( array( 'title', 'author', 'created' ) );
-		$said   = array_filter( array_intersect_key( $file, $quiet ) ) + array( 'title' => self::title_from_path( $path ) );
-		$apart  = $quiet + array_flip( array( 'id', 'content', 'schema' ) );
+		// What the file may leave out without saying anything by it. It can't
+		// change a row's numbers.
+		$quiet  = array_flip( array( 'title', 'author', 'created', 'color', 'views' ) );
+		$said   = array_filter( array_intersect_key( $file, $quiet ), static fn( $value ): bool => null !== $value && '' !== $value ) + array( 'title' => self::title_from_path( $path ) );
+		$apart  = $quiet + array_flip( array( 'id', 'content', 'schema', 'numbers' ) );
 		$schema = array_map( static fn( $line, $full ) => is_array( $line ) && is_array( $full ) ? array_intersect_key( $full, $line ) : $full, $file['schema'], $output['schema'] );
 		// phpcs:disable Universal.Operators.StrictComparisons.LooseEqual -- Values can come in another order.
-		return array() === array_diff_assoc( $said, $output )
+		return array_intersect_key( $output, $said ) == $said
 			&& Blocks::same( $file['content'], $output['content'] )
 			&& $file['schema'] == $schema
 			&& array_diff_key( $file, $apart ) == array_diff_key( $output, $apart );
@@ -1377,7 +1544,7 @@ final class FolderSync {
 		list( $ours ) = FrontMatter::split( $this->markdown( $post, $path, $contents ) );
 		$new          = array();
 		foreach ( $file + $ours as $name => $value ) {
-			$quiet = in_array( $name, array( 'author', 'created' ), true ) || ( 'title' === $name && self::title_from_path( $path ) === $value );
+			$quiet = in_array( $name, array( 'author', 'created', 'color', 'views', 'view_defaults' ), true ) || ( 'title' === $name && self::title_from_path( $path ) === $value );
 			if ( array_key_exists( $name, $file ) ? ! array_key_exists( $name, $ours ) || $file[ $name ] !== $ours[ $name ] : ! $quiet ) {
 				$new[] = (string) $name;
 			}
@@ -1471,8 +1638,11 @@ final class FolderSync {
 	 * @param WP_Post $post Document.
 	 */
 	private function edited_inside( WP_Post $post ): bool {
-		$known = (string) get_post_meta( $post->ID, self::DB_HASH, true );
-		return '' !== $known && ( new DocumentMarkdown() )->fingerprint( $post ) !== $known;
+		$known    = (string) get_post_meta( $post->ID, self::DB_HASH, true );
+		$document = new DocumentMarkdown();
+		// The second is from before files had some things: those going in now
+		// isn't an edit.
+		return '' !== $known && $document->fingerprint( $post ) !== $known && $document->fingerprint( $post, true ) !== $known;
 	}
 
 	/**
@@ -1538,22 +1708,7 @@ final class FolderSync {
 	 * @param string $path Path in the folder.
 	 */
 	private function to_trash( string $path ): void {
-		Folder::move( $path, $this->trash_path( $path ) );
-	}
-
-	/**
-	 * A free path in the folder's trash for a file.
-	 *
-	 * @param string $path Path in the folder.
-	 */
-	private function trash_path( string $path ): string {
-		$to = Folder::TRASH . '/' . $path;
-		$n  = 2;
-		while ( Folder::exists( $to ) ) {
-			$to = Folder::TRASH . '/' . FolderPaths::stem( $path ) . ' ' . $n . '.md';
-			++$n;
-		}
-		return $to;
+		Folder::move( $path, Folder::trash_path( $path ) );
 	}
 
 	/**
@@ -1562,6 +1717,11 @@ final class FolderSync {
 	 * @param int $document_id Document ID.
 	 */
 	private function let_go( int $document_id ): void {
+		$path = $this->paths->stored( $document_id );
+		if ( '' !== $path ) {
+			Folder::put_own_away( FolderPaths::stem( $path ) );
+			FolderOrder::forget( $document_id );
+		}
 		foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::IMPORTING, self::WRITING ) as $key ) {
 			delete_post_meta( $document_id, $key );
 		}
@@ -1585,6 +1745,8 @@ final class FolderSync {
 		if ( ! is_dir( Folder::absolute( $old_dir ) ) || Folder::move( $old_dir, $new_dir ) ) {
 			$this->paths->move_folder( $old_dir, $new_dir );
 		}
+		Folder::move_own( $old_dir, $new_dir );
+		Folder::mark_templates();
 
 		// Links are relative, so files that link to these, and the moved
 		// files' own links, need writing again.
@@ -1663,6 +1825,8 @@ final class FolderSync {
 				$this->paths->store( $id, $path );
 			}
 			$this->write( $id, true );
+			Folder::mark_own( $id, Folder::ORDER );
+			Folder::mark_own( $id, Folder::TEMPLATES );
 			$this->report( $path, 'restored' );
 			return array();
 		}
@@ -1673,6 +1837,8 @@ final class FolderSync {
 		// Open in the app, it has to say it's in the trash.
 		$this->changed[] = $id;
 		$this->report( $path, 'trashed' );
+		Folder::mark_lists( $id );
+		Folder::mark_templates();
 		$inner = array_filter( $this->documents_under( FolderPaths::stem( $path ) ), static fn( int $id ): bool => 'trash' === get_post_status( $id ) );
 		return array_values( array_filter( array_map( array( $this->paths, 'stored' ), $inner ), array( Folder::class, 'exists' ) ) );
 	}
@@ -1760,8 +1926,9 @@ final class FolderSync {
 			$path,
 			$params,
 			array(
-				FolderPaths::META => $path,
-				self::IMPORTING   => 'made',
+				FolderPaths::META     => $path,
+				self::IMPORTING       => 'made',
+				FolderOrder::UNPLACED => self::NEW_ONE,
 			),
 			fn( int $id ) => $this->adopt_uuid( $id, DocumentMarkdown::uuid( $data ) )
 		);
@@ -1990,6 +2157,9 @@ final class FolderSync {
 				$field_id = (int) ( $created['id'] ?? 0 );
 				$this->adopt_uuid( $field_id, $field['uuid'] );
 				$this->save_record_settings( $field_id, $field['settings'] );
+				if ( UniqueIdField::TYPE === $field['settings']['type'] ) {
+					UniqueIdField::skip_to( $field_id, self::last_number_in_trash( $post->post_title, (string) $name ) );
+				}
 			}
 			return;
 		}
@@ -2171,6 +2341,16 @@ final class FolderSync {
 		$meta = array( DocumentIdentity::META_KEY => $parsed['icon'] ) + self::changed_meta( $id, self::with_hidden_links( $id, $parsed['meta'] ), 'made' === get_post_meta( $id, self::IMPORTING, true ) );
 		if ( Document::is_collection( $id ) ) {
 			$meta[ Document::SINGULAR_NAME_META ] = $parsed['singular'];
+			if ( null !== $parsed['color'] && Document::collection_color( $id ) !== $parsed['color'] ) {
+				$meta[ Document::COLLECTION_COLOR_META ] = $parsed['color'];
+			}
+			if ( null !== $parsed['views'] && ViewConfig::saved( $id ) !== $parsed['views'] ) {
+				if ( current_user_can( 'edit_post', $id ) ) {
+					ViewConfig::save( $id, $parsed['views'] );
+				} else {
+					$refused = $refused ?? new WP_Error( 'cortext_folder_views', __( 'You are not allowed to change this collection\'s views.', 'cortext' ) );
+				}
+			}
 			if ( null !== $parsed['layout'] ) {
 				$meta['cortext_detail_layout'] = $parsed['layout'];
 			}
@@ -2198,6 +2378,10 @@ final class FolderSync {
 		$is_put = $parent > 0 && ! Folder::can_read( $parent ) && FolderPaths::dir( $path ) === $this->paths->folder( get_post( $id ) );
 		if ( DocumentPlacement::is_in_tree( $id ) && ! $is_put ) {
 			$params['parent'] = $this->owner( $path );
+			if ( $params['parent'] !== $parent && 'made' !== get_post_meta( $id, self::IMPORTING, true ) ) {
+				// Its place was among others.
+				FolderOrder::unplace( $id, $params['parent'], Folder::ORDER );
+			}
 		}
 		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, $params );
 		if ( is_wp_error( $saved ) ) {
@@ -2209,6 +2393,7 @@ final class FolderSync {
 		}
 
 		$this->apply_author( $id, $parsed['author'] );
+		$this->apply_numbers( $id, $parsed['numbers'] );
 		if ( array() !== $parsed['unresolved'] ) {
 			$this->report(
 				$path . '#properties',
@@ -2228,6 +2413,73 @@ final class FolderSync {
 		}
 		$this->report( $path, 'applied' );
 		return true;
+	}
+
+	/**
+	 * Gives a row the ID numbers its file has. One that has a number keeps
+	 * it, and a number another row has, as in a copy of its file, isn't this
+	 * one's.
+	 *
+	 * @param int            $id      Document ID.
+	 * @param array<int,int> $numbers Numbers, by field ID.
+	 */
+	private function apply_numbers( int $id, array $numbers ): void {
+		global $wpdb;
+		foreach ( $numbers as $field_id => $number ) {
+			$key = Relations::meta_key( $field_id );
+			if ( '' !== (string) get_post_meta( $id, $key, true ) ) {
+				continue;
+			}
+			if ( ! isset( $this->numbers[ $field_id ] ) ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every number at once.
+				$taken                      = $wpdb->get_results( $wpdb->prepare( "SELECT meta_value, post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", $key ), ARRAY_N );
+				$this->numbers[ $field_id ] = array_map( 'intval', array_column( $taken, 1, 0 ) );
+			}
+			if ( ! isset( $this->numbers[ $field_id ][ $number ] ) ) {
+				UniqueIdField::restore_number( $id, $field_id, $number );
+				$this->numbers[ $field_id ][ $number ] = $id;
+			}
+		}
+	}
+
+	/**
+	 * Numbers a document that's still without a number once every file has
+	 * given its own, and a collection's other rows, when it just got the
+	 * property.
+	 *
+	 * @param int $id Document ID.
+	 */
+	private function number_rows( int $id ): void {
+		global $wpdb;
+		UniqueIdField::number_row_in( $id, ( new Documents() )->membership_ids( $id ) );
+		if ( ! Document::is_collection( $id ) || array() === UniqueIdField::field_ids_in( $id ) ) {
+			return;
+		}
+		// The ones whose file didn't go in yet may have one in it.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		$unread = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", self::IMPORTING ) ) );
+		foreach ( UniqueIdField::field_ids_in( $id ) as $field_id ) {
+			UniqueIdField::number_existing_rows( $id, $field_id, $unread );
+		}
+	}
+
+	/**
+	 * The highest number of an ID property among the files in the folder's
+	 * trash: numbers aren't used twice.
+	 *
+	 * @param string $collection Collection title.
+	 * @param string $name       Property name.
+	 */
+	private static function last_number_in_trash( string $collection, string $name ): int {
+		$last = 0;
+		foreach ( Folder::files( Folder::TRASH ) as $path ) {
+			list( $data ) = FrontMatter::split( (string) Folder::read( $path ) );
+			if ( in_array( $collection, (array) ( $data[ Properties::TRAITS ] ?? array() ), true ) ) {
+				$number = $data[ $name ] ?? $data[ $name . ' (' . $collection . ')' ] ?? 0;
+				$last   = max( $last, is_int( $number ) ? $number : 0 );
+			}
+		}
+		return $last;
 	}
 
 	/**
@@ -2378,7 +2630,14 @@ final class FolderSync {
 				Folder::unqueue( array( $id ) );
 				update_post_meta( $id, self::READ_HASH, get_post_meta( $id, self::DB_HASH, true ) );
 				if ( '' !== $was ) {
+					Folder::move_own( FolderPaths::stem( $was ), FolderPaths::stem( $path ) );
+					$this->notice( $id, Folder::ORDER );
+					Folder::mark_templates();
 					Folder::mark( $this->behind_a_move( $post, $was, $path, $contents ) );
+				}
+				if ( ( new DocumentMarkdown() )->leaves_out( $post, $contents ) ) {
+					// What it doesn't say stays in Cortext, and goes back in.
+					Folder::mark( array( $id ) );
 				}
 				if ( ! $complete ) {
 					// But the document holds more: it's written again, and until
@@ -2545,16 +2804,19 @@ final class FolderSync {
 			// Its file is there but not read yet; it becomes the page.
 			return 0;
 		}
+		$parent = $this->owner( $dir );
+		Folder::mark_own( $parent, Folder::ORDER );
 		return $this->insert(
 			$dir . '/',
 			array(
 				'status' => 'private',
 				'title'  => basename( $dir ),
-				'parent' => $this->owner( $dir ),
+				'parent' => $parent,
 			),
 			array(
-				FolderPaths::META => $dir . '.md',
-				self::FOLDER_ONLY => '1',
+				FolderPaths::META     => $dir . '.md',
+				self::FOLDER_ONLY     => '1',
+				FolderOrder::UNPLACED => FolderOrder::place_name( $parent, Folder::ORDER ),
 			),
 			static fn( int $id ) => update_post_meta( $id, self::DB_HASH, ( new DocumentMarkdown() )->fingerprint( get_post( $id ) ) )
 		);
@@ -2589,7 +2851,7 @@ final class FolderSync {
 	 */
 	private function is_hidden( string $path ): bool {
 		foreach ( explode( '/', $path ) as $part ) {
-			if ( str_starts_with( $part, '.' ) ) {
+			if ( str_starts_with( $part, '.' ) || Folder::is_own( $part ) ) {
 				return true;
 			}
 		}

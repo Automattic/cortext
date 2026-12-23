@@ -408,10 +408,6 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		Folder::flush();
 	}
 
-	private function put( string $path, string $contents ): void {
-		file_put_contents( $this->root . '/' . $path, $contents );
-	}
-
 	private function ask( string $method, string $route, array $params = array() ): array {
 		$answer = Abilities::dispatch( $method, $route, $params );
 		$this->assertIsArray( $answer, is_wp_error( $answer ) ? $answer->get_error_message() : '' );

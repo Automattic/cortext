@@ -24,11 +24,15 @@ namespace Cortext\Markdown;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\UniqueIdField;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\Runtime\Experiments;
 use Cortext\Runtime\Features;
 use Cortext\Taxonomy\TraitHierarchy;
+use Cortext\Taxonomy\TraitTaxonomy;
 
 final class Folder {
 
@@ -71,6 +75,29 @@ final class Folder {
 	/** Where trashed documents' files go, inside the folder. */
 	public const TRASH = '.trash';
 
+	/**
+	 * Name of the file with the order of what's in a folder, and of the
+	 * folder with a collection's templates, or the ones for pages. This is
+	 * the only place that has them, the desktop app included, so showing
+	 * them takes no more than other names.
+	 */
+	public const ORDER     = '.order';
+	public const TEMPLATES = '.templates';
+
+	/**
+	 * On a page or collection (or on post 0, for the folder's root): its
+	 * `ORDER` file or its `TEMPLATES` are still to be looked at. With
+	 * `failed` before when they were out of reach.
+	 */
+	public const OWN_PENDING = '_cortext_file_own_pending';
+
+	/**
+	 * Option with the version of what files hold. Folders from before
+	 * `FORMAT` get what they lack.
+	 */
+	private const FORMAT_OPTION = 'cortext_markdown_folder_format';
+	private const FORMAT        = 2;
+
 	/** Meta changes that say nothing about a document's file. */
 	private const QUIET_META = '/^(?:_cortext_file|_edit_|_wp_|_cortext_archive_meta_|_crdt|cortext_uuid$)/';
 
@@ -80,6 +107,13 @@ final class Folder {
 	 * @var array<int,true>
 	 */
 	private static array $queue = array();
+
+	/**
+	 * Orders and templates marked during this request and not looked at yet.
+	 *
+	 * @var array<string,true>
+	 */
+	private static array $own = array();
 
 	/**
 	 * Whether the folder's owner could open the documents being updated,
@@ -149,6 +183,13 @@ final class Folder {
 		add_action( 'before_delete_post', array( self::class, 'forget' ) );
 		// First, while its collections still list it.
 		add_action( 'before_delete_post', array( self::class, 'forget_field' ), 1 );
+		add_action( 'post_updated', array( self::class, 'queue_place' ), 10, 3 );
+		add_action( 'set_object_terms', array( self::class, 'queue_membership' ), 30, 6 );
+		add_action( 'cortext_rows_reordered', static fn( $id ) => self::mark_own( (int) $id, self::ORDER ) );
+		add_action( 'save_post_' . Template::POST_TYPE, array( self::class, 'queue_template' ) );
+		add_action( 'trashed_post', array( self::class, 'queue_template' ) );
+		add_action( 'before_delete_post', array( self::class, 'forget_template' ) );
+		add_action( 'cortext_templates_reordered', static fn( $ids ) => array_map( array( self::class, 'queue_template' ), (array) $ids ) );
 		add_action( 'shutdown', array( self::class, 'finish_request' ) );
 	}
 
@@ -211,11 +252,12 @@ final class Folder {
 
 	/** Stops keeping documents in the folder. Its files stay. */
 	public static function stop(): void {
-		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION ) as $option ) {
+		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION, self::FORMAT_OPTION ) as $option ) {
 			delete_option( $option );
 		}
 		FolderWork::forget();
-		delete_post_meta_by_key( self::PENDING );
+		FolderPeople::bring_back();
+		self::forget_marks();
 	}
 
 	/**
@@ -328,6 +370,7 @@ final class Folder {
 		$wpdb->query( 'ROLLBACK' );
 		wp_cache_flush_runtime();
 		self::$queue = array();
+		self::$own   = array();
 	}
 
 	/**
@@ -341,11 +384,209 @@ final class Folder {
 		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", self::PENDING ) ) );
 	}
 
-	/** How many documents' files can be written now, without the failed ones. */
+	/** How many files can be written now, without the failed ones. */
 	public static function waiting(): int {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT( DISTINCT post_id ) FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1'", self::PENDING ) );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT( DISTINCT post_id ) FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, %s ) AND meta_value NOT LIKE %s", self::PENDING, self::OWN_PENDING, 'failed%' ) );
+	}
+
+	/** Whether an order or some templates are still to be looked at. */
+	public static function has_own_marks(): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		return null !== $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->postmeta} WHERE meta_key = %s LIMIT 1", self::OWN_PENDING ) );
+	}
+
+	/** Forgets which files were still to be written. */
+	public static function forget_marks(): void {
+		global $wpdb;
+		// The root's marks have no post, which WordPress wouldn't find.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, %s )", self::PENDING, self::OWN_PENDING ) );
+		self::$own = array();
+	}
+
+	/**
+	 * Marks an order file or some templates to be looked at: Cortext or the
+	 * folder may have changed.
+	 *
+	 * @param int    $owner Document ID, or 0 at the root.
+	 * @param string $what  `ORDER` or `TEMPLATES`.
+	 */
+	public static function mark_own( int $owner, string $what ): void {
+		global $wpdb;
+		if ( self::$paused || isset( self::$own[ $owner . $what ] ) ) {
+			return;
+		}
+		self::$own[ $owner . $what ] = true;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- WordPress adds no meta to post 0.
+		$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} ( post_id, meta_key, meta_value ) VALUES ( %d, %s, %s )", $owner, self::OWN_PENDING, $what ) );
+	}
+
+	/** Marks every order file and every template. */
+	public static function mark_all_own(): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every page with others inside.
+		$owners = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_type = %s", Document::POST_TYPE ) );
+		foreach ( array_unique( array( 0, ...array_map( 'intval', $owners ), ...self::collections() ) ) as $owner ) {
+			self::mark_own( $owner, self::ORDER );
+		}
+		self::mark_templates();
+	}
+
+	/** Marks every template: where what they link to is may have changed. */
+	public static function mark_templates(): void {
+		if ( self::$paused || isset( self::$own['all'] ) ) {
+			return;
+		}
+		self::$own['all'] = true;
+		foreach ( FolderTemplates::owners() as $owner ) {
+			self::mark_own( $owner, self::TEMPLATES );
+		}
+	}
+
+	/**
+	 * Every collection.
+	 *
+	 * @return int[]
+	 */
+	private static function collections(): array {
+		$slugs = get_terms(
+			array(
+				'taxonomy'   => TraitTaxonomy::TAXONOMY,
+				'hide_empty' => false,
+				'fields'     => 'slugs',
+			)
+		);
+		return array_values( array_filter( array_map( array( TraitTaxonomy::class, 'trait_id_from_slug' ), is_array( $slugs ) ? $slugs : array() ) ) );
+	}
+
+	/**
+	 * Marks the order of the lists a document is in, where it has to be
+	 * written for its place not to be lost: in a collection, when it isn't
+	 * the newest.
+	 *
+	 * @param int $id Document ID.
+	 */
+	public static function mark_lists( int $id ): void {
+		if ( DocumentPlacement::is_in_tree( $id ) ) {
+			self::mark_own( (int) wp_get_post_parent_id( $id ), self::ORDER );
+		}
+		foreach ( ( new \Cortext\Documents() )->membership_ids( $id ) as $collection_id ) {
+			if ( ! self::is_newest_in( $id, $collection_id ) ) {
+				self::mark_own( $collection_id, self::ORDER );
+			}
+		}
+	}
+
+	/**
+	 * Whether a row was created after every other one of a collection.
+	 *
+	 * @param int $id            Document ID.
+	 * @param int $collection_id Collection ID.
+	 */
+	private static function is_newest_in( int $id, int $collection_id ): bool {
+		global $wpdb;
+		$created = (string) get_post_field( 'post_date_gmt', $id );
+		if ( str_starts_with( $created, '0000' ) ) {
+			return false;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One row is enough to tell.
+		return null === $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM {$wpdb->term_relationships} r INNER JOIN {$wpdb->posts} p ON p.ID = r.object_id WHERE r.term_taxonomy_id = %d AND p.ID <> %d AND ( p.post_date_gmt >= %s OR p.post_date_gmt = '0000-00-00 00:00:00' ) LIMIT 1", TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id ), $id, $created ) );
+	}
+
+	/**
+	 * Marks the order of the lists a document leaves, joins or moves in.
+	 *
+	 * @param int      $post_id Post ID.
+	 * @param \WP_Post $after   Post now.
+	 * @param \WP_Post $before  Post before.
+	 */
+	public static function queue_place( $post_id, $after, $before ): void {
+		if ( self::$paused || Document::POST_TYPE !== $after->post_type ) {
+			return;
+		}
+		if ( $after->post_parent !== $before->post_parent ) {
+			self::mark_own( (int) $before->post_parent, self::ORDER );
+		}
+		if ( $after->post_parent !== $before->post_parent || $after->menu_order !== $before->menu_order || $after->post_date_gmt !== $before->post_date_gmt || ( 'trash' === $after->post_status ) !== ( 'trash' === $before->post_status ) ) {
+			self::mark_lists( (int) $post_id );
+		}
+	}
+
+	/**
+	 * Marks the order of the collections a document joins or leaves.
+	 *
+	 * @param int    $post_id  Post ID.
+	 * @param mixed  $terms    Terms.
+	 * @param int[]  $now      Term taxonomy IDs.
+	 * @param string $taxonomy Taxonomy.
+	 * @param bool   $append   Whether they were added to the others.
+	 * @param int[]  $before   Term taxonomy IDs it had.
+	 */
+	public static function queue_membership( $post_id, $terms, $now, $taxonomy, $append, $before ): void {
+		unset( $terms );
+		if ( self::$paused || TraitTaxonomy::TAXONOMY !== $taxonomy || '' === ( new FolderPaths() )->stored( (int) $post_id ) ) {
+			// One with no file yet is looked at when it gets it.
+			return;
+		}
+		$gone = $append ? array() : array_diff( $before, $now );
+		foreach ( array_merge( array_diff( $now, $before ), $gone ) as $tt_id ) {
+			$term          = get_term_by( 'term_taxonomy_id', (int) $tt_id, TraitTaxonomy::TAXONOMY );
+			$collection_id = $term instanceof \WP_Term ? (int) TraitTaxonomy::trait_id_for_term( (int) $term->term_id ) : 0;
+			if ( $collection_id > 0 && ( in_array( $tt_id, $gone, true ) || ! self::is_newest_in( (int) $post_id, $collection_id ) ) ) {
+				self::mark_own( $collection_id, self::ORDER );
+			}
+		}
+	}
+
+	/**
+	 * Marks the templates a template is with.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function queue_template( $post_id ): void {
+		if ( ! self::$paused && Template::POST_TYPE === get_post_type( (int) $post_id ) ) {
+			self::mark_own( FolderTemplates::owner( (int) $post_id ), self::TEMPLATES );
+		}
+	}
+
+	/**
+	 * Removes the file of a template deleted for good.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function forget_template( $post_id ): void {
+		if ( ! self::$paused && Template::POST_TYPE === get_post_type( (int) $post_id ) ) {
+			FolderTemplates::forget( (int) $post_id );
+			self::queue_template( $post_id );
+		}
+	}
+
+	/**
+	 * Has files of a folder from before some things were in them written
+	 * again, only those that lack something: collections, rows with an ID
+	 * number, orders and templates.
+	 */
+	public static function upgrade(): void {
+		if ( self::FORMAT === (int) get_option( self::FORMAT_OPTION, 0 ) ) {
+			return;
+		}
+		self::whole(
+			static function (): void {
+				foreach ( self::collections() as $id ) {
+					self::mark( array( $id, ...( array() === UniqueIdField::field_ids_in( $id ) ? array() : self::rows( $id ) ) ) );
+				}
+				self::mark_all_own();
+				self::is_upgraded();
+			}
+		);
+	}
+
+	/** Notes that every file is marked, so none lacks anything. */
+	private static function is_upgraded(): void {
+		update_option( self::FORMAT_OPTION, self::FORMAT, false );
 	}
 
 	/**
@@ -357,6 +598,10 @@ final class Folder {
 	 */
 	public static function mark( ?array $ids = null ): void {
 		self::add_to_all( $ids, self::PENDING, '1' );
+		if ( null === $ids ) {
+			self::mark_all_own();
+			self::is_upgraded();
+		}
 	}
 
 	/**
@@ -384,6 +629,10 @@ final class Folder {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every mark at once.
 		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = '1' WHERE meta_key = %s AND meta_value = 'failed'", self::PENDING ) );
+		foreach ( array( self::ORDER, self::TEMPLATES ) as $what ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every mark at once.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE meta_key = %s AND meta_value = %s", $what, self::OWN_PENDING, 'failed' . $what ) );
+		}
 	}
 
 	/** Who the folder belongs to, or 0. */
@@ -476,6 +725,7 @@ final class Folder {
 			self::queue_field( (int) $object_id );
 			return;
 		}
+		self::queue_template( (int) $object_id );
 		self::queue( (int) $object_id );
 	}
 
@@ -491,6 +741,7 @@ final class Folder {
 		}
 		foreach ( self::collections_with_field( (int) $field_id ) as $collection_id ) {
 			self::queue_many( array( $collection_id, ...self::rows( $collection_id ) ) );
+			self::mark_own( $collection_id, self::TEMPLATES );
 		}
 	}
 
@@ -576,6 +827,7 @@ final class Folder {
 	public static function queue_linked( $post_id ): void {
 		if ( ! self::$paused && Document::POST_TYPE === get_post_type( (int) $post_id ) ) {
 			self::queue_many( FolderSync::linked( (int) $post_id ) );
+			self::mark_templates();
 		}
 	}
 
@@ -629,7 +881,7 @@ final class Folder {
 	public static function finish_request(): void {
 		// A request that runs out of time gets here with the change half made.
 		self::undo();
-		if ( array() === self::$queue || ! self::is_ready() ) {
+		if ( ( array() === self::$queue && array() === self::$own ) || ! self::is_ready() ) {
 			return;
 		}
 		self::flush( self::SLICE );
@@ -668,6 +920,9 @@ final class Folder {
 				do {
 					$going = FolderWork::write( $sync, $more );
 				} while ( $going && $more() );
+				if ( ! $going && ! FolderWork::is_reading() ) {
+					FolderWork::write_own( $sync, $more );
+				}
 			}
 		);
 	}
@@ -682,6 +937,35 @@ final class Folder {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
 		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1' GROUP BY post_id ORDER BY MIN( meta_id ) LIMIT %d", self::PENDING, $limit ) ) );
+	}
+
+	/**
+	 * Looks at the order file or templates marked first, if any, and takes
+	 * the mark away.
+	 *
+	 * @param FolderSync                $sync Sync.
+	 * @param callable(int,string):bool $may  Whether to look at some, given
+	 *                                        whose and which.
+	 * @return bool Whether there was one.
+	 */
+	public static function sync_next_own( FolderSync $sync, callable $may ): bool {
+		global $wpdb;
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
+		$mark = $wpdb->get_row( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value NOT LIKE %s ORDER BY meta_id LIMIT 1", self::OWN_PENDING, 'failed%' ) );
+		if ( null === $mark ) {
+			return false;
+		}
+		$owner = (int) $mark->post_id;
+		$what  = (string) $mark->meta_value;
+		$last  = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX( meta_id ) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_value = %s", $owner, self::OWN_PENDING, $what ) );
+		unset( self::$own[ $owner . $what ], self::$own['all'] );
+		if ( $may( $owner, $what ) && $sync->sync_own( $owner, $what ) ) {
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_value IN ( %s, %s ) AND meta_id <= %d", $owner, self::OWN_PENDING, $what, 'failed' . $what, $last ) );
+		} else {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = %s WHERE post_id = %d AND meta_key = %s AND meta_value = %s", 'failed' . $what, $owner, self::OWN_PENDING, $what ) );
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return true;
 	}
 
 	/**
@@ -725,9 +1009,15 @@ final class Folder {
 			return;
 		}
 		$path = ( new FolderPaths() )->stored( (int) $post_id );
+		if ( 'trash' !== get_post_status( (int) $post_id ) ) {
+			self::mark_lists( (int) $post_id );
+			self::mark_templates();
+		}
 		if ( '' !== $path ) {
 			self::delete( $path );
+			self::put_own_away( FolderPaths::stem( $path ) );
 		}
+		FolderOrder::forget( (int) $post_id );
 		unset( self::$queue[ (int) $post_id ] );
 	}
 
@@ -955,11 +1245,11 @@ final class Folder {
 			new \RecursiveCallbackFilterIterator(
 				new \RecursiveDirectoryIterator( $from, \FilesystemIterator::SKIP_DOTS ),
 				static function ( \SplFileInfo $file ): bool {
-					if ( ! str_starts_with( $file->getFilename(), '.' ) ) {
+					if ( ! str_starts_with( $file->getFilename(), '.' ) && ! self::is_own( $file->getFilename() ) ) {
 						return true;
 					}
 					// A write cut short leaves its temporary file behind.
-					if ( preg_match( '/\.md\.[A-Za-z0-9]{8}\.tmp$/', $file->getFilename() ) && $file->isFile() && $file->getMTime() < time() - MINUTE_IN_SECONDS ) {
+					if ( preg_match( '/(?:\.md|' . preg_quote( self::ORDER, '/' ) . ')\.[A-Za-z0-9]{8}\.tmp$/', $file->getFilename() ) && $file->isFile() && $file->getMTime() < time() - MINUTE_IN_SECONDS ) {
 						wp_delete_file( $file->getPathname() );
 					}
 					return false;
@@ -973,6 +1263,123 @@ final class Folder {
 		}
 		sort( $files );
 		return $files;
+	}
+
+	/**
+	 * Whether a file or folder's name is one of the order or templates'.
+	 *
+	 * @param string $name Name.
+	 */
+	public static function is_own( string $name ): bool {
+		return self::ORDER === $name || self::TEMPLATES === $name;
+	}
+
+	/**
+	 * The folder whose order or templates a path is about, and which of the
+	 * two, or null when it's about neither.
+	 *
+	 * @param string $path Path in the folder.
+	 * @return array{0:string,1:string}|null
+	 */
+	public static function own_part( string $path ): ?array {
+		$dir = array();
+		foreach ( explode( '/', $path ) as $part ) {
+			if ( self::is_own( $part ) ) {
+				return array( implode( '/', $dir ), $part );
+			}
+			if ( str_starts_with( $part, '.' ) ) {
+				return null;
+			}
+			$dir[] = $part;
+		}
+		return null;
+	}
+
+	/**
+	 * Every order file and folder of templates, as `own_part()` says them.
+	 *
+	 * @return array<int,array{0:string,1:string}>
+	 */
+	public static function own_files(): array {
+		$found = array();
+		$dirs  = array( '' );
+		while ( self::is_there() && array() !== $dirs ) {
+			$dir     = array_pop( $dirs );
+			$entries = is_readable( self::absolute( $dir ) ) ? scandir( self::absolute( $dir ) ) : false;
+			foreach ( false === $entries ? array() : $entries as $name ) {
+				if ( self::is_own( $name ) ) {
+					$found[] = array( $dir, $name );
+				} elseif ( ! str_starts_with( $name, '.' ) && ! str_ends_with( strtolower( $name ), '.md' ) && is_dir( self::absolute( ( '' === $dir ? '' : $dir . '/' ) . $name ) ) ) {
+					$dirs[] = ( '' === $dir ? '' : $dir . '/' ) . $name;
+				}
+			}
+		}
+		return $found;
+	}
+
+	/**
+	 * The Markdown files right inside a folder, hidden or not.
+	 *
+	 * @param string $dir Folder.
+	 * @return string[]
+	 */
+	public static function inside( string $dir ): array {
+		$entries = is_dir( self::absolute( $dir ) ) ? scandir( self::absolute( $dir ) ) : false;
+		$files   = array_filter( false === $entries ? array() : $entries, static fn( string $name ): bool => ! str_starts_with( $name, '.' ) && str_ends_with( strtolower( $name ), '.md' ) );
+		return array_values( array_map( static fn( string $name ): string => $dir . '/' . $name, $files ) );
+	}
+
+	/**
+	 * Moves a folder's order and templates to another, unless it has its own.
+	 *
+	 * @param string $from Folder.
+	 * @param string $to   Folder.
+	 */
+	public static function move_own( string $from, string $to ): void {
+		foreach ( array( self::ORDER, self::TEMPLATES ) as $name ) {
+			if ( file_exists( self::absolute( $from . '/' . $name ) ) && ! file_exists( self::absolute( $to . '/' . $name ) ) ) {
+				self::move( $from . '/' . $name, $to . '/' . $name );
+			}
+		}
+	}
+
+	/**
+	 * Moves a folder's order and templates to the folder's trash, when what
+	 * they're for has no file anymore.
+	 *
+	 * @param string $dir Folder.
+	 */
+	public static function put_own_away( string $dir ): void {
+		foreach ( array( self::ORDER, self::TEMPLATES ) as $name ) {
+			if ( file_exists( self::absolute( $dir . '/' . $name ) ) ) {
+				self::move( $dir . '/' . $name, self::trash_path( $dir . '/' . $name ) );
+			}
+		}
+	}
+
+	/**
+	 * Leaves a copy of a file in the folder's trash.
+	 *
+	 * @param string $path     Path the file has.
+	 * @param string $contents Contents.
+	 */
+	public static function trash_copy( string $path, string $contents ): bool {
+		return 'written' === self::write( self::trash_path( $path ), $contents );
+	}
+
+	/**
+	 * A free path in the folder's trash for a file, or a folder.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	public static function trash_path( string $path ): string {
+		$to = self::TRASH . '/' . $path;
+		$n  = 2;
+		while ( file_exists( self::absolute( $to ) ) ) {
+			$to = self::TRASH . '/' . FolderPaths::stem( $path ) . ' ' . $n . ( str_ends_with( $path, '.md' ) ? '.md' : '' );
+			++$n;
+		}
+		return $to;
 	}
 
 	/**

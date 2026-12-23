@@ -245,6 +245,13 @@ final class Templates {
 			}
 		}
 
+		/**
+		 * Fires after templates were put in another order.
+		 *
+		 * @param int[] $ids Template ids.
+		 */
+		do_action( 'cortext_templates_reordered', $ids );
+
 		return $order;
 	}
 

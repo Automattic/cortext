@@ -116,6 +116,12 @@ final class FolderWork {
 		return in_array( self::work()['step'], array( 'reset', 'adopt', 'empty', 'empty_all' ), true );
 	}
 
+	/** Whether files are being read, or are about to: what's in Cortext isn't all. */
+	public static function is_reading(): bool {
+		$work = self::work();
+		return '' !== $work['step'] || null !== $work['job'] || array() !== $work['queue'];
+	}
+
 	/**
 	 * About how many documents and files are left, or 0 when there's
 	 * nothing to do now.
@@ -209,6 +215,7 @@ final class FolderWork {
 			case 'empty':
 			case 'empty_all':
 				if ( null === $work['ids'] ) {
+					FolderPeople::remember();
 					$work['ids'] = $sync->to_throw_away();
 				} elseif ( $sync->throw_away( $work['ids'], $more, 'empty_all' === $work['step'] ) ) {
 					$work['step'] = 'scan';
@@ -219,6 +226,7 @@ final class FolderWork {
 			case 'scan':
 				if ( '' === $work['at'] ) {
 					Folder::retry_failed();
+					Folder::upgrade();
 					self::check_access();
 				}
 				$look = static function ( array $paths ) use ( $sync, &$work ): void {
@@ -227,6 +235,7 @@ final class FolderWork {
 				if ( self::each_file( $work, $more, $look ) ) {
 					$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->gone_files() ) ) );
 					Folder::mark( $sync->without_file() );
+					$sync->notice_own();
 					$work['step'] = '';
 				}
 				return true;
@@ -259,6 +268,10 @@ final class FolderWork {
 			$work['at']   = '';
 			return true;
 		}
+		if ( self::write_own( $sync, $more, $work['died'] ) ) {
+			return true;
+		}
+		FolderPeople::bring_back();
 		$work['died'] = array();
 		return false;
 	}
@@ -288,6 +301,30 @@ final class FolderWork {
 			update_option( self::NOW_OPTION, '', false );
 		}
 		return array() !== $ids;
+	}
+
+	/**
+	 * Brings marked orders and templates and their files together, once
+	 * every document is there.
+	 *
+	 * @param FolderSync        $sync Sync.
+	 * @param callable():bool   $more Whether there's time for more.
+	 * @param array<string,int> $died Items that died.
+	 * @return bool Whether there was something to do.
+	 */
+	public static function write_own( FolderSync $sync, callable $more, array $died = array() ): bool {
+		$did = false;
+		$try = static fn( int $owner, string $what ): bool => self::try( 'own:' . $owner . $what, $died );
+		while ( Folder::sync_next_own( $sync, $try ) ) {
+			$did = true;
+			if ( ! $more() ) {
+				break;
+			}
+		}
+		if ( $did ) {
+			update_option( self::NOW_OPTION, '', false );
+		}
+		return $did;
 	}
 
 	/**

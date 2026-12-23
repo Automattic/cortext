@@ -346,7 +346,9 @@ final class FolderController {
 		$sync = new FolderSync();
 		// The app hears about the files Cortext writes too: those are as
 		// Cortext left them.
-		FolderWork::read( $sync->changed_among( $sync->with_folders( array_map( 'strval', (array) $request['paths'] ) ) ) );
+		$paths = array_map( 'strval', (array) $request['paths'] );
+		FolderWork::read( $sync->changed_among( $sync->with_folders( $paths ) ) );
+		$sync->notice_own( $paths );
 		FolderWork::run( $sync, Folder::SLICE );
 		return $this->done( $sync );
 	}
@@ -414,7 +416,7 @@ final class FolderController {
 	/**
 	 * The folder, whether it's on, and the conflicts.
 	 *
-	 * @return array{path:string,enabled:bool,missing:bool,left:int,doing:string,conflicts:array}
+	 * @return array{path:string,enabled:bool,missing:bool,left:int,doing:string,own:string[],conflicts:array}
 	 */
 	private function state(): array {
 		return array(
@@ -423,6 +425,8 @@ final class FolderController {
 			'missing'   => Folder::enabled() && ! Folder::is_there(),
 			'left'      => FolderWork::left(),
 			'doing'     => FolderWork::doing(),
+			// Names the desktop app watches too, though they may be hidden.
+			'own'       => array( Folder::ORDER, Folder::TEMPLATES ),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);
 	}

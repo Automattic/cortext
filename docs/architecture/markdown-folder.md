@@ -11,13 +11,42 @@ Welcome to Cortext.md            a page
 Welcome to Cortext/Ideas.md      its subpage
 Library/Books.md                 a collection
 Library/Books/Dune.md            one of its rows
+Library/Books/.order             the order of its rows and subpages
+Library/Books/.templates/        its templates
+.order                           the order of the top pages
+.templates/                      templates for pages
 .trash/                          files of trashed documents
 .cortext                         how Cortext recognizes the folder
 ```
 
 -   A file is named after its document's title. Subpages sit in a folder named like their page. A row outside the page tree sits in the folder of the collection its file is in, or its first one.
 -   Two documents that would share a name get a number (`Dune 2.md`). A file keeps its name until its title or place changes.
--   Files and folders whose names start with a dot are left alone.
+-   Other files and folders whose names start with a dot are left alone.
+
+### Order
+
+`.order` has the order of the documents in its folder, when it isn't the one they were created in. Each line has a UUID and, only for people, a title:
+
+```
+7ab57363-5a8f-4a2a-811f-67bcb8060afb Dune
+9e94629a-4a9d-4c0e-9d5e-0a1f5c1b7d11 Emma
+```
+
+-   Moving something rewrites that one file and no document. A collection nobody sorted by hand has none.
+-   It only ever orders. What it doesn't list goes last, by creation date. A line that's missing, repeated or can't be read, a Git merge left half done, or no file at all means nothing was said: Cortext keeps the order it has and writes the file again. A line for a document that isn't there yet keeps its place for it.
+-   When both sides changed, what moved in the file moves in Cortext too and the rest stays, so there's never a conflict.
+
+See `FolderOrder`.
+
+### Templates
+
+A template is a file like a document's: its text, `default: true` when New starts from it, and the values it gives by property name. The order of a collection's templates goes in an `.order` in their folder.
+
+-   When `.templates` is missing, or has no templates left, Cortext writes them again: a sync service that skips hidden files, like Obsidian Sync, looks the same as someone deleting them all. When one file is gone and others are still there, and the template hasn't changed since, it goes to Cortext's trash, with a copy of the file in `.trash`.
+-   An entry that isn't there keeps the value the template has, an empty one clears it, and an emptied file is written again.
+-   Nothing in the app asks about templates, so when both sides changed, Cortext's version stays and the file's goes to `.trash`. A file with Git conflict markers waits until they're gone.
+
+See `FolderTemplates`. The names of both are in `Folder::ORDER` and `Folder::TEMPLATES`, and the desktop app gets them from there.
 
 ## A file
 
@@ -36,7 +65,9 @@ Body as Markdown. [A mention](../Authors/Frank%20Herbert.md) links to the other 
 ```
 
 -   **Front matter:** the document's UUID (`id`), title, creation date, author, icon, cover, `published`, `draft`, `archived` and `frozen` when set (an archived one also says what it goes back to, and a scheduled one is `published` with a `created` date still to come), its collections by title, and each property by name. A name that clashes gets the collection's title in parentheses. Calculated properties and unticked checkboxes aren't written.
--   **A collection also writes:** its singular name, the collections it's a kind of, its detail layout, and `properties`, one JSON record per line with names instead of IDs and the field's UUID, so a property renamed in the file keeps its values.
+-   **A collection also writes:** its singular name, the collections it's a kind of, its detail layout, its `color` (0 to 5), its saved `views`, one JSON record per line with properties by UUID (`field-<uuid>`), `view_defaults` when they aren't Cortext's own, and `properties`, one JSON record per line with names instead of IDs and the field's UUID, so a property renamed in the file keeps its values.
+-   **ID numbers:** a row writes its unique ID number under the property's name, without the prefix. The file can't change it. A copied file gets the next number, and so does a row from a new file with none. The next number isn't written: a `rebuild` goes on from the highest, the trash included.
+-   **Color, views and ID numbers that aren't there**, or can't be read, stay as they are in Cortext, which writes them again.
 -   **Body:** each block is written as Markdown only when reading it back gives the same block. Anything else, like a collection view or columns, is kept whole in a `block` fence. IDs inside fences become UUIDs. One whose document or property isn't in the database is kept as `missing-<uuid>`, which no code takes for a number, so it never points at another document.
 -   **Tables:** a table goes as a Markdown one, with its columns lined up. Markdown tables always have a header, so one without it gets an empty header row, which reads back as none. Tables with a caption, a footer, merged cells, several header rows, colored text or a column aligned in different ways keep their `block` fence.
 -   **Alerts and details:** a GitHub alert (`> [!NOTE]`, `> [!WARNING]` and the rest) becomes a callout with that alert's icon and color, and goes back to the file as the same alert, marker as typed. `<details>` with a `<summary>` becomes a details block and goes back as HTML. The idea comes from [Mark Bricks](https://github.com/t-hamano/mark-bricks); no code is taken from it.
@@ -66,7 +97,9 @@ Each document keeps two fingerprints from the last time it agreed with its file:
 -   **A folder out of reach:** Cortext leaves a hidden `.cortext` file in the folder and only trusts a folder that has it. A disk that isn't mounted, even when its empty mount point stays behind, isn't a folder of deleted files: nothing is read, trashed or written, and changes made meanwhile are written once it's back. If that file is lost, choose the folder again.
 -   **Long work:** the desktop app's server answers one request at a time and stops any that takes 30 seconds, and a large folder takes minutes. So each request works for half a second (`Folder::SLICE`), saves how far it got and says how much is `left`. The desktop app asks for more (`POST /cortext/v1/folder/work`) until nothing is, and shows how it goes on its icon and at the bottom of the sidebar (`FolderProgress`). See `FolderWork`.
 -   **Archived and trashed documents:** files are archived last, once every one has gone in, the outer ones first, because what's archived takes no more pages or rows. Only the folder may edit an archived document. A document in the trash has no file: files that mention it keep the block with its UUID, relations leave it out and keep the link in the database, and both are written again when it's restored.
--   **Rebuilding:** `wp cortext folder rebuild` is long work too. It throws documents away one at a time, each before what holds it, and then reads the files back. No file is written until they're all gone, and a document edited meanwhile stays, with its collections.
+-   **Rebuilding:** `wp cortext folder rebuild` is long work too. It throws documents away one at a time, each before what holds it, and then reads the files back. Everyone's favorites and home are noted by UUID first and put back at the end (`FolderPeople`), since those aren't in the files. No file is written until they're all gone, and a document edited meanwhile stays, with its collections.
+-   **Order and templates:** each `.order` and each folder of templates has its own mark, and they're looked at last, when every document is in its place. The same step goes both ways (`FolderSync::sync_own()`), and doing it twice changes nothing.
+-   **Folders from before:** the first sync of a folder written before orders, templates, colors, views and ID numbers went in files writes only what's missing (`Folder::FORMAT`). Those going in isn't an edit, so there's no conflict. If another app already used one of those names, its entry stays.
 -   **Work cut short:** a document whose file is to be written is marked in the database before the change goes in, and the mark stays until the file is written. Files are read in passes over all of them (make the documents, then the properties, then the content), and each document says when its file is halfway in. A document, a collection's properties or a file's changes go in whole or not at all. So whatever was cut goes on from there, and doing part of it twice changes nothing. A document edited in Cortext while its file is halfway in becomes a conflict.
 -   **A document that brings Cortext down:** one that stops two requests, by running out of memory for instance, is left out until the next sync, so the rest goes on.
 -   **Catching up:** on launch, every file's fingerprint is compared with the last one agreed on, and only the files that differ are read.
@@ -92,6 +125,6 @@ CORTEXT_SQLITE_PLUGIN=/path/to/sqlite-database-integration vendor/bin/phpunit -c
 
 -   A person property limited to one person, people who aren't users, and a rollup of titles aren't written whole, so a `rebuild` loses them.
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
--   A `rebuild` also loses what files don't say: the order of subpages and of rows sorted by hand, unique ID numbers, a collection's color and its saved views, slugs, versions, edit dates, favorites and the workspace home. Templates stay, without their collection. A page archived on its own before the page around it comes back along with that one.
+-   A `rebuild` also loses what files don't say: slugs, versions and edit dates. A page archived on its own before the page around it comes back along with that one.
 -   A folder's page stays when its folder is deleted outside Cortext.
 -   `rebuild` refuses while a document has something its file doesn't (a conflict, a change not written, no file) unless forced, and leaves the trash alone. It also refuses while something in the trash is in, or links to, what it would make again.

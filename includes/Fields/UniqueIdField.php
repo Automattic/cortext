@@ -31,6 +31,13 @@ final class UniqueIdField {
 
 	public const LAST_META = 'id_last';
 
+	/**
+	 * While true, rows wait for their number.
+	 *
+	 * @var bool
+	 */
+	private static bool $waiting = false;
+
 	public function register(): void {
 		// After `TraitTaxonomy::append_new_member_to_order`, so a new row's
 		// position is set before it gets its number.
@@ -50,7 +57,7 @@ final class UniqueIdField {
 	 */
 	public function number_new_members( int $object_id, array $terms, array $tt_ids, string $taxonomy, bool $append, array $old_tt_ids ): void {
 		unset( $terms, $append );
-		if ( TraitTaxonomy::TAXONOMY !== $taxonomy ) {
+		if ( self::$waiting || TraitTaxonomy::TAXONOMY !== $taxonomy ) {
 			return;
 		}
 		$added = array_map( 'intval', array_diff( $tt_ids, $old_tt_ids ) );
@@ -70,17 +77,75 @@ final class UniqueIdField {
 	}
 
 	/**
+	 * Runs a callback in which rows get no numbers, because theirs may be
+	 * about to come from elsewhere. Those still without one after that are
+	 * for `number_row_in()` and `number_existing_rows()`.
+	 *
+	 * @template T
+	 * @param callable():T $callback Callback.
+	 * @return T
+	 */
+	public static function waiting( callable $callback ) {
+		$was           = self::$waiting;
+		self::$waiting = true;
+		try {
+			return $callback();
+		} finally {
+			self::$waiting = $was;
+		}
+	}
+
+	/**
+	 * Gives a row the next number of each ID property it has none of.
+	 *
+	 * @param int   $row_id         Row document ID.
+	 * @param int[] $collection_ids Its collections.
+	 */
+	public static function number_row_in( int $row_id, array $collection_ids ): void {
+		foreach ( $collection_ids as $collection_id ) {
+			foreach ( self::field_ids_in( $collection_id ) as $field_id ) {
+				self::number_row( $row_id, $field_id );
+			}
+		}
+	}
+
+	/**
+	 * Gives a row the number it had elsewhere. The caller knows it's free.
+	 *
+	 * @param int $row_id   Row document ID.
+	 * @param int $field_id ID property.
+	 * @param int $number   Number.
+	 */
+	public static function restore_number( int $row_id, int $field_id, int $number ): void {
+		update_post_meta( $row_id, Relations::meta_key( $field_id ), (string) $number );
+		self::skip_to( $field_id, $number );
+	}
+
+	/**
+	 * Has the property's next numbers come after one that's taken.
+	 *
+	 * @param int $field_id ID property.
+	 * @param int $number   Number.
+	 */
+	public static function skip_to( int $field_id, int $number ): void {
+		if ( (int) get_post_meta( $field_id, self::LAST_META, true ) < $number ) {
+			update_post_meta( $field_id, self::LAST_META, (string) $number );
+		}
+	}
+
+	/**
 	 * Numbers every row of the collection that has no number yet, oldest
 	 * first. Runs when an ID property is added, so existing rows get 1..N.
 	 * Archived and trashed rows are numbered too: restoring them changes no
 	 * membership, so nothing else would number them later.
 	 *
-	 * @param int $collection_id Collection document ID.
-	 * @param int $field_id      ID property.
+	 * @param int   $collection_id Collection document ID.
+	 * @param int   $field_id      ID property.
+	 * @param int[] $except        Rows to leave without one.
 	 */
-	public static function number_existing_rows( int $collection_id, int $field_id ): void {
+	public static function number_existing_rows( int $collection_id, int $field_id, array $except = array() ): void {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
-		if ( $term_id < 1 ) {
+		if ( self::$waiting || $term_id < 1 ) {
 			return;
 		}
 
@@ -112,7 +177,7 @@ final class UniqueIdField {
 		$key     = Relations::meta_key( $field_id );
 		$missing = array_values(
 			array_filter(
-				$row_ids,
+				array_diff( $row_ids, $except ),
 				static fn( int $row_id ): bool => '' === (string) get_post_meta( $row_id, $key, true )
 			)
 		);
@@ -214,7 +279,7 @@ final class UniqueIdField {
 	 * @param int $collection_id Collection document ID.
 	 * @return int[]
 	 */
-	private static function field_ids_in( int $collection_id ): array {
+	public static function field_ids_in( int $collection_id ): array {
 		if ( $collection_id < 1 ) {
 			return array();
 		}
