@@ -215,6 +215,46 @@ test( 'a folder that moved is reported, other files are not', async () => {
 	folder.close();
 } );
 
+test( 'the files the server names are watched though they are hidden', async () => {
+	const { folder, calls, watchers } = setup(
+		() => ( {
+			data: {
+				path: '/docs',
+				enabled: true,
+				conflicts: [],
+				own: [ '.order', '.templates' ],
+			},
+		} ),
+		{ debounceMs: 1, isFile: () => true }
+	);
+	await folder.getState();
+	await folder.resume( '/docs' );
+	for ( const changed of [
+		'.order',
+		'Books\\.order',
+		'Books/.templates/Novel.md',
+		'Books/.templates/.order',
+		'.templates',
+		'.order.a1b2c3d4.tmp',
+		'Books/.templates/.Novel.md.a1b2c3d4.tmp',
+		'.trash/Books/.order',
+		'.git/.order',
+	] ) {
+		watchers[ 0 ].emitPath( changed );
+	}
+	await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
+	assert.deepEqual( calls.at( -1 ).body, {
+		paths: [
+			'.order',
+			'Books/.order',
+			'Books/.templates/Novel.md',
+			'Books/.templates/.order',
+			'.templates',
+		],
+	} );
+	folder.close();
+} );
+
 test( 'paths that arrive mid-request wait for the next request', async () => {
 	mock.timers.enable( { apis: [ 'setTimeout' ] } );
 	try {

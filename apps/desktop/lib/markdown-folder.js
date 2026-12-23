@@ -34,6 +34,20 @@ function isVisiblePath( relativePath ) {
 	);
 }
 
+// Files the server keeps for itself by name, though they may be hidden: the
+// order of a folder's documents, and templates.
+function isOwnPath( relativePath, own ) {
+	const parts = String( relativePath )
+		.split( /[\\/]+/ )
+		.filter( Boolean );
+	return (
+		parts.some( ( part ) => own.includes( part ) ) &&
+		parts.every(
+			( part ) => own.includes( part ) || ! part.startsWith( '.' )
+		)
+	);
+}
+
 // The server reads `.md` files only.
 function isWatchedPath( relativePath ) {
 	return (
@@ -106,6 +120,7 @@ function createMarkdownFolder( {
 	let busy = false;
 	let pending = new Set();
 	let conflicts = [];
+	let own = [];
 	let enabled = false;
 	let left = 0;
 	let total = 0;
@@ -157,6 +172,7 @@ function createMarkdownFolder( {
 	}
 
 	function report( response ) {
+		own = response?.own ?? own;
 		left = response?.left ?? 0;
 		if ( response?.doing !== doing ) {
 			// Reading what's in the folder starts once every file is written.
@@ -260,6 +276,7 @@ function createMarkdownFolder( {
 			asked = true;
 		} else if (
 			isWatchedPath( relativePath ) ||
+			isOwnPath( relativePath, own ) ||
 			// A folder moved, renamed or deleted: macOS names it, not the
 			// files in it. One that's gone can't be told from another file.
 			( isVisiblePath( relativePath ) &&
@@ -311,6 +328,7 @@ function createMarkdownFolder( {
 	async function getState() {
 		const state = await request( 'GET', '/folder' );
 		conflicts = state?.conflicts ?? [];
+		own = state?.own ?? own;
 		enabled = Boolean( state?.enabled );
 		return state;
 	}
