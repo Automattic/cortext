@@ -60,7 +60,6 @@ const ROW_DROP_ITEM = 'item';
 const ROW_DRAGGING_CLASS = 'cortext-row-dragging';
 const ROW_SUPPRESS_HOVER_CLASS = 'cortext-row-reorder-suppress-hover';
 const ROW_NO_TRANSITION_CLASS = 'cortext-row-reorder-no-transition';
-const ADD_FIELD_ID = '__add_field';
 // Reserves room on the right of the preview for the sticky actions cell.
 // The cell is about 88px in DataViews; 48 lets the last field breathe on
 // wide rows while keeping the preview tight on short ones. Bump it if the
@@ -224,9 +223,7 @@ function visibleFieldCount( view ) {
 		return null;
 	}
 
-	const count = view.fields.filter(
-		( fieldId ) => fieldId && fieldId !== ADD_FIELD_ID
-	).length;
+	const count = view.fields.filter( Boolean ).length;
 	return count > 0 ? count : null;
 }
 

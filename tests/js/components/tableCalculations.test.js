@@ -308,7 +308,6 @@ describe( 'sanitizeCalculations', () => {
 					'field-4': 'countUnique',
 					'field-5': 'countUnique',
 					'field-6': 'countUnique',
-					__add_field: 'count',
 				},
 				[
 					field( { id: 'field-1', cortextType: 'number' } ),
