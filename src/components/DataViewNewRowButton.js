@@ -54,53 +54,29 @@ function prefillFromFilters( filters, fieldIds ) {
 	return prefill;
 }
 
-// `presetMeta` sets values on the new row ahead of the filter prefill, like
-// the value of the board column the row is created in. On a calendar day the
-// button is a small "+" named by `label`, without the templates menu.
-export default function DataViewNewRowButton( {
+// Creates rows in a collection view: blank or from a template, with the
+// values the view's `is` filters ask for, and `presetMeta` ahead of them.
+// Starts from the collection's default template when asked to and it has
+// one. Errors go to `onError` when given, or to the `error` it returns.
+export function useCreateDataViewRow( {
 	collectionId,
 	view,
 	fields,
 	onCreated,
-	disabled,
-	presetMeta,
-	presentation = 'footer',
-	label,
+	onError,
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
-	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
-	const isToolbar = presentation === 'toolbar';
-	// In the view bar a notice would land among the view controls, so errors
-	// show as a snackbar there.
-	const [ notice, setNotice ] = useState( null );
-	const { createErrorNotice } = useDispatch( noticesStore );
-	const setError = useCallback(
-		( message ) => {
-			if ( isToolbar && message ) {
-				createErrorNotice( message, { type: 'snackbar' } );
-				return;
-			}
-			setNotice( message );
-		},
-		[ isToolbar, createErrorNotice ]
-	);
+	const [ errorState, setErrorState ] = useState( null );
+	const setError = onError ?? setErrorState;
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
 		collectionId,
 	} );
 	const createRowDocument = useCreateRowDocument();
-	const createTemplate = useCreateTemplate();
 	// New starts from the collection's default template, if it has one. The
 	// menu keeps a blank option next to the templates.
 	const defaultTemplate = useMemo(
 		() => templates.find( ( template ) => template.is_default ) ?? null,
-		[ templates ]
-	);
-	// Every template is listed in the order set by dragging them, the
-	// default included. The blank document stays last.
-	const orderedTemplates = useMemo(
-		() => menuTemplates( templates ).shown,
 		[ templates ]
 	);
 
@@ -118,7 +94,10 @@ export default function DataViewNewRowButton( {
 	);
 
 	const createRow = useCallback(
-		async ( template = null, { fallbackToBlank = false } = {} ) => {
+		async (
+			template = null,
+			{ fallbackToBlank = false, presetMeta } = {}
+		) => {
 			setIsCreating( true );
 			setError( null );
 			const meta = {
@@ -159,11 +138,73 @@ export default function DataViewNewRowButton( {
 			collectionId,
 			view,
 			prefillableFieldIds,
-			presetMeta,
 			onCreated,
 			createRowDocument,
 			setError,
 		]
+	);
+
+	return {
+		createRow,
+		createDefaultRow: ( presetMeta ) =>
+			createRow( defaultTemplate, { fallbackToBlank: true, presetMeta } ),
+		isCreating,
+		error: errorState,
+		setError,
+		templates,
+		areTemplatesResolving,
+	};
+}
+
+// `presetMeta` sets values on the new row ahead of the filter prefill, like
+// the value of the board column the row is created in. On a calendar day the
+// button is a small "+" named by `label`, without the templates menu.
+export default function DataViewNewRowButton( {
+	collectionId,
+	view,
+	fields,
+	onCreated,
+	disabled,
+	presetMeta,
+	presentation = 'footer',
+	label,
+} ) {
+	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
+	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
+	const isToolbar = presentation === 'toolbar';
+	// In the view bar a notice would land among the view controls, so errors
+	// show as a snackbar there.
+	const [ notice, setNotice ] = useState( null );
+	const { createErrorNotice } = useDispatch( noticesStore );
+	const setError = useCallback(
+		( message ) => {
+			if ( isToolbar && message ) {
+				createErrorNotice( message, { type: 'snackbar' } );
+				return;
+			}
+			setNotice( message );
+		},
+		[ isToolbar, createErrorNotice ]
+	);
+	const {
+		createRow,
+		createDefaultRow,
+		isCreating,
+		templates,
+		areTemplatesResolving,
+	} = useCreateDataViewRow( {
+		collectionId,
+		view,
+		fields,
+		onCreated,
+		onError: setError,
+	} );
+	const createTemplate = useCreateTemplate();
+	// Every template is listed in the order set by dragging them, the
+	// default included. The blank document stays last.
+	const orderedTemplates = useMemo(
+		() => menuTemplates( templates ).shown,
+		[ templates ]
 	);
 
 	const createRowTemplate = useCallback( async () => {
@@ -204,9 +245,7 @@ export default function DataViewNewRowButton( {
 			size={ isToolbar ? 'compact' : undefined }
 			// Like Notion's, the view bar's New reads as a word.
 			icon={ isToolbar ? undefined : plus }
-			onClick={ () =>
-				createRow( defaultTemplate, { fallbackToBlank: true } )
-			}
+			onClick={ () => createDefaultRow( presetMeta ) }
 			isBusy={ isCreating }
 			disabled={ disabled || isCreating || ! collectionId }
 		>
@@ -219,7 +258,7 @@ export default function DataViewNewRowButton( {
 			icon={ page }
 			iconPosition="left"
 			onClick={ () => {
-				createRow( template );
+				createRow( template, { presetMeta } );
 				onClose();
 			} }
 		>
@@ -274,7 +313,7 @@ export default function DataViewNewRowButton( {
 							icon={ page }
 							iconPosition="left"
 							onClick={ () => {
-								createRow();
+								createRow( null, { presetMeta } );
 								onClose();
 							} }
 						>
@@ -346,9 +385,7 @@ export default function DataViewNewRowButton( {
 					size="small"
 					icon={ plus }
 					label={ label }
-					onClick={ () =>
-						createRow( defaultTemplate, { fallbackToBlank: true } )
-					}
+					onClick={ () => createDefaultRow( presetMeta ) }
 					isBusy={ isCreating }
 					disabled={ disabled || isCreating || ! collectionId }
 				/>

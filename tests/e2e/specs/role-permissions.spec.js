@@ -334,6 +334,21 @@ test.describe( "What an Author can do in a kind of someone else's collection", (
 		expect( statuses ).toEqual( [ 403, 403 ] );
 	} );
 
+	test( 'offers neither on a timeline', async () => {
+		const canvas = await openView( 'timeline' );
+		const timeline = canvas.locator( '.cortext-timeline' );
+		await expect(
+			timeline.getByRole( 'listitem' ).getByText( row.title.raw ).first()
+		).toBeVisible();
+
+		await expect(
+			timeline.getByRole( 'button', { name: row.title.raw } )
+		).toHaveCount( 0 );
+		await expect(
+			canvas.getByRole( 'button', { name: 'New', exact: true } )
+		).toHaveCount( 0 );
+	} );
+
 	test( 'offers neither on a calendar', async () => {
 		const canvas = await openView( 'calendar' );
 		const calendar = canvas.locator( '.cortext-calendar' );
