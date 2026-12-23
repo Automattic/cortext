@@ -20,6 +20,7 @@ function recentFingerprint( recent ) {
 		recent?.title,
 		recent?.path,
 		recent?.icon,
+		recent?.parent_title,
 		recent?.collection?.id,
 		recent?.collection?.title,
 		recent?.collection?.path,
