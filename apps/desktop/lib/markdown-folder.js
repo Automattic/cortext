@@ -2,6 +2,25 @@ const fs = require( 'fs' );
 
 const DEBOUNCE_MS = 300;
 
+// The server does long work a bit per request, and answers one request at a
+// time: the pause lets the ones from the page in between.
+const PAUSE_MS = 50;
+
+// During long work the page hears what changed this often: every time, it
+// loads its lists again.
+const NEWS_MS = 3000;
+
+// A request can fail because of one document, which the server leaves out
+// after it brings it down twice. So ask again, but not forever.
+const RETRIES = 5;
+const RETRY_MS = 1000;
+
+// The server touches this file when a save left files to write.
+const ID_FILE = '.cortext';
+
+// What the server says about files that didn't change anything in the page.
+const QUIET = [ 'unchanged', 'written', 'hidden', 'missing' ];
+
 // The server reads `.md` files only. Hidden parts cover its own `.trash`
 // folder, the temp files it writes before a rename, and folders like `.git`.
 function isWatchedPath( relativePath ) {
@@ -24,16 +43,12 @@ function toFolderPath( relativePath ) {
 }
 
 // A response is worth telling the page about when a file changed a document,
-// or the list of conflicts moved. `log` is a status per path from
-// /folder/changes and a count per status from /folder/sync; both key the
-// statuses or paths, so anything but `unchanged` is news.
+// or the list of conflicts moved. `log` counts files by what happened.
 function hasNews( response, previousConflicts ) {
-	const log = response?.log || {};
-	const statuses = Object.entries( log ).map( ( [ key, value ] ) =>
-		typeof value === 'number' ? key : value
-	);
 	return (
-		statuses.some( ( status ) => status !== 'unchanged' ) ||
+		Object.keys( response?.log || {} ).some(
+			( status ) => ! QUIET.includes( status )
+		) ||
 		( response?.documents?.length ?? 0 ) > 0 ||
 		JSON.stringify( response?.conflicts ?? [] ) !==
 			JSON.stringify( previousConflicts )
@@ -64,9 +79,11 @@ function createMarkdownFolder( {
 	authToken,
 	onChanged = () => {},
 	onEnabledChange = () => {},
+	onProgress = () => {},
 	fetch = globalThis.fetch,
 	watch = fs.watch,
 	debounceMs = DEBOUNCE_MS,
+	now = Date.now,
 } ) {
 	let watcher = null;
 	let timer = null;
@@ -74,6 +91,12 @@ function createMarkdownFolder( {
 	let pending = new Set();
 	let conflicts = [];
 	let enabled = false;
+	let left = 0;
+	let total = 0;
+	let asked = false;
+	let news = null;
+	let toldAt = 0;
+	let failures = 0;
 
 	function setEnabled( value ) {
 		if ( value === enabled ) {
@@ -111,66 +134,117 @@ function createMarkdownFolder( {
 	}
 
 	function report( response ) {
-		const news = hasNews( response, conflicts );
+		left = response?.left ?? 0;
+		if ( hasNews( response, conflicts ) ) {
+			news = {
+				log: { ...news?.log, ...response.log },
+				documents: [
+					...new Set( [
+						...( news?.documents ?? [] ),
+						...( response.documents ?? [] ),
+					] ),
+				],
+			};
+		}
 		conflicts = response?.conflicts ?? [];
-		if ( news ) {
-			onChanged( {
-				log: response.log ?? {},
-				documents: response.documents ?? [],
-				conflicts,
-			} );
+		if ( news && ( left === 0 || now() - toldAt >= NEWS_MS ) ) {
+			onChanged( { ...news, conflicts } );
+			news = null;
+			toldAt = now();
 		}
 		setEnabled( Boolean( response?.enabled ) );
+		reportProgress();
 	}
 
-	function schedule() {
+	// How much of the long work is done, from 0 to 1, or null without any.
+	function reportProgress() {
+		if ( left === 0 ) {
+			if ( total > 0 ) {
+				onProgress( null );
+			}
+			total = 0;
+			return;
+		}
+		total = Math.max( total, left );
+		onProgress( 1 - left / total );
+	}
+
+	function schedule( delay = debounceMs ) {
 		clearTimeout( timer );
-		timer = setTimeout( flush, debounceMs );
+		timer = setTimeout( flush, delay );
 	}
 
 	// One request at a time. Paths that arrive meanwhile wait for the next one.
-	async function exclusive( task ) {
+	async function exclusive( task, paths = [] ) {
 		busy = true;
 		try {
 			report( await task() );
+			failures = 0;
 		} catch ( error ) {
 			console.error( '[cortext-desktop] markdown folder:', error );
-			// Turned off from somewhere else: stop reporting files.
+			failures++;
 			if ( error?.code === 'cortext_folder_off' ) {
+				// Turned off from somewhere else: stop reporting files.
 				setEnabled( false );
+			} else if ( failures < RETRIES ) {
+				paths.forEach( ( item ) => pending.add( item ) );
+				asked = true;
+			} else {
+				// The work stays where it was for the next launch, or change.
+				failures = 0;
+				left = 0;
+				reportProgress();
 			}
 		} finally {
 			busy = false;
-			if ( pending.size && watcher && ! timer ) {
-				void flush();
+			if ( watcher && ! timer && hasMore() ) {
+				schedule( failures > 0 ? RETRY_MS : PAUSE_MS );
 			}
 		}
+	}
+
+	function hasMore() {
+		return pending.size > 0 || left > 0 || asked;
 	}
 
 	async function flush() {
 		timer = null;
-		if ( busy || ! pending.size ) {
+		if ( busy || ! hasMore() ) {
 			return;
 		}
 		const paths = [ ...pending ];
 		pending = new Set();
-		await exclusive( () =>
-			request( 'POST', '/folder/changes', { paths } )
+		asked = false;
+		await exclusive(
+			() =>
+				paths.length
+					? request( 'POST', '/folder/changes', { paths } )
+					: request( 'POST', '/folder/work' ),
+			paths
 		);
 	}
 
 	function onPath( relativePath ) {
-		if ( ! isWatchedPath( relativePath ) ) {
+		if ( relativePath === ID_FILE ) {
+			asked = true;
+		} else if ( isWatchedPath( relativePath ) ) {
+			pending.add( toFolderPath( relativePath ) );
+		} else {
 			return;
 		}
-		pending.add( toFolderPath( relativePath ) );
-		schedule();
+		// During long work the next request is already on its way.
+		if ( ! busy && ! ( timer && left > 0 ) ) {
+			schedule();
+		}
 	}
 
 	function close() {
 		clearTimeout( timer );
 		timer = null;
 		pending = new Set();
+		asked = false;
+		left = 0;
+		reportProgress();
 		if ( watcher ) {
 			try {
 				watcher.close();
@@ -209,13 +283,16 @@ function createMarkdownFolder( {
 		await exclusive( () => request( 'POST', '/folder/sync' ) );
 	}
 
-	// POST /folder writes or reads every file itself, so there is nothing to
-	// catch up on afterwards.
+	// POST /folder starts writing and reading every file; the rest follows,
+	// watching meanwhile.
 	async function choose( folderPath ) {
 		const state = await request( 'POST', '/folder', { path: folderPath } );
-		report( state );
 		if ( state?.enabled && state.path ) {
 			start( state.path );
+		}
+		report( state );
+		if ( watcher && left > 0 ) {
+			schedule( PAUSE_MS );
 		}
 		return state;
 	}

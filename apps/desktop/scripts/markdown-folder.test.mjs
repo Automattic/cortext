@@ -47,19 +47,22 @@ async function flushPromises() {
 	}
 }
 
-function setup( respond ) {
+function setup( respond, options = {} ) {
 	const { fetch, calls } = fakeFetch( respond );
 	const { watch, watchers } = fakeWatch();
 	const changes = [];
+	const progress = [];
 	const folder = createMarkdownFolder( {
 		origin: ORIGIN,
 		authHeader: 'X-Cortext-Desktop-Token',
 		authToken: 'secret',
 		onChanged: ( detail ) => changes.push( detail ),
+		onProgress: ( done ) => progress.push( done ),
 		fetch,
 		watch,
+		...options,
 	} );
-	return { folder, calls, watchers, changes };
+	return { folder, calls, watchers, changes, progress };
 }
 
 test( 'only visible Markdown files are watched', () => {
@@ -147,7 +150,7 @@ test( 'resuming catches up once, then reports debounced changes', async () => {
 				  }
 				: {
 						data: {
-							log: { 'a.md': 'applied', 'b/c.md': 'unchanged' },
+							log: { applied: 1, unchanged: 1 },
 							documents: [ 12 ],
 							conflicts: [],
 							enabled: true,
@@ -176,7 +179,7 @@ test( 'resuming catches up once, then reports debounced changes', async () => {
 		assert.deepEqual( calls[ 1 ].body, { paths: [ 'a.md', 'b/c.md' ] } );
 		assert.deepEqual( changes, [
 			{
-				log: { 'a.md': 'applied', 'b/c.md': 'unchanged' },
+				log: { applied: 1, unchanged: 1 },
 				documents: [ 12 ],
 				conflicts: [],
 			},
@@ -225,6 +228,8 @@ test( 'paths that arrive mid-request wait for the next request', async () => {
 
 		release();
 		await flushPromises();
+		mock.timers.tick( 50 );
+		await flushPromises();
 		assert.equal( calls.length, 3 );
 		assert.deepEqual( calls[ 2 ].body, {
 			paths: [ 'two.md', 'three.md' ],
@@ -252,7 +257,7 @@ test( 'unchanged files stay quiet; new conflicts are reported', async () => {
 			round++;
 			return {
 				data: {
-					log: { 'plan.md': round === 1 ? 'unchanged' : 'conflict' },
+					log: { [ round === 1 ? 'unchanged' : 'conflict' ]: 1 },
 					documents: [],
 					conflicts: round === 1 ? [] : [ conflict ],
 					enabled: true,
@@ -302,6 +307,97 @@ test( 'errors are logged and turning the folder off elsewhere stops watching', a
 		assert.equal( consoleError.mock.callCount(), 1 );
 		assert.equal( watchers[ 0 ].closed, true );
 		assert.equal( folder.isEnabled(), false );
+	} finally {
+		consoleError.mock.restore();
+		mock.timers.reset();
+	}
+} );
+
+test( 'long work goes on a bit at a time, with progress', async () => {
+	mock.timers.enable( { apis: [ 'setTimeout' ] } );
+	try {
+		const left = [ 8, 6, 2, 0 ];
+		let clock = 10000;
+		const { folder, calls, changes, progress, watchers } = setup(
+			() => ( {
+				data: {
+					path: '/docs',
+					enabled: true,
+					conflicts: [],
+					log: { applied: 1 },
+					documents: [ left.length ],
+					left: left.shift(),
+				},
+			} ),
+			{ now: () => clock }
+		);
+
+		await folder.choose( '/docs' );
+		assert.deepEqual( progress, [ 0 ] );
+		assert.equal( changes.length, 1 );
+
+		// What Cortext writes comes back from the watcher: it goes along with
+		// the next request instead of putting it off.
+		watchers[ 0 ].emitPath( 'one.md' );
+		mock.timers.tick( 50 );
+		await flushPromises();
+		assert.deepEqual( calls[ 1 ].body, { paths: [ 'one.md' ] } );
+		mock.timers.tick( 50 );
+		await flushPromises();
+		assert.ok( calls[ 2 ].url.endsWith( '/folder/work' ) );
+		assert.equal( changes.length, 1, 'the page is told now and then' );
+
+		clock += 100;
+		mock.timers.tick( 50 );
+		await flushPromises();
+		assert.deepEqual( progress, [ 0, 0.25, 0.75, null ] );
+		assert.deepEqual( changes[ 1 ].documents, [ 3, 2, 1 ] );
+
+		mock.timers.tick( 5000 );
+		await flushPromises();
+		assert.equal( calls.length, 4, 'nothing left, nothing asked' );
+		folder.close();
+	} finally {
+		mock.timers.reset();
+	}
+} );
+
+test( 'files a save left to write are asked for', async () => {
+	mock.timers.enable( { apis: [ 'setTimeout' ] } );
+	try {
+		const { folder, calls, watchers } = setup();
+		await folder.resume( '/docs' );
+
+		watchers[ 0 ].emitPath( '.cortext' );
+		mock.timers.tick( 300 );
+		await flushPromises();
+		assert.equal( calls.length, 2 );
+		assert.ok( calls[ 1 ].url.endsWith( '/folder/work' ) );
+		folder.close();
+	} finally {
+		mock.timers.reset();
+	}
+} );
+
+test( 'a request that fails is tried again with its files, not forever', async () => {
+	mock.timers.enable( { apis: [ 'setTimeout' ] } );
+	const consoleError = mock.method( console, 'error', () => {} );
+	try {
+		const { folder, calls, watchers } = setup( ( { url } ) =>
+			url.endsWith( '/changes' ) ? { status: 500, data: null } : undefined
+		);
+		await folder.resume( '/docs' );
+		watchers[ 0 ].emitPath( 'a.md' );
+		mock.timers.tick( 300 );
+		await flushPromises();
+		for ( let i = 0; i < 20; i++ ) {
+			mock.timers.tick( 1000 );
+			await flushPromises();
+		}
+		const tries = calls.filter( ( { url } ) => url.endsWith( '/changes' ) );
+		assert.equal( tries.length, 5 );
+		assert.deepEqual( tries[ 4 ].body, { paths: [ 'a.md' ] } );
+		folder.close();
 	} finally {
 		consoleError.mock.restore();
 		mock.timers.reset();

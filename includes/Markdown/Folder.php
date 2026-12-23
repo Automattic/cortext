@@ -44,8 +44,20 @@ final class Folder {
 	 */
 	public const OWNER_OPTION = 'cortext_markdown_folder_user';
 
-	/** Option holding documents whose files couldn't be written. */
-	public const PENDING_OPTION = 'cortext_markdown_folder_pending';
+	/**
+	 * On a document: its file is still to be written. The mark goes in with
+	 * the change and stays until the file is written, so nothing is lost
+	 * when a request is cut short or the folder isn't there. `failed` when
+	 * the file was out of reach: the next sync tries again.
+	 */
+	public const PENDING = '_cortext_file_pending';
+
+	/**
+	 * Seconds a request spends on files before leaving the rest for the
+	 * next one. The desktop app's server answers one request at a time, so
+	 * whoever is using Cortext waits for this.
+	 */
+	public const SLICE = 0.5;
 
 	/**
 	 * Hidden file that tells the chosen folder from another one in its
@@ -63,7 +75,7 @@ final class Folder {
 	private const QUIET_META = '/^(?:_cortext_file|_edit_|_wp_|_cortext_archive_meta_|_crdt)/';
 
 	/**
-	 * Documents changed during this request, written when it ends.
+	 * Documents marked during this request, written when it ends.
 	 *
 	 * @var array<int,true>
 	 */
@@ -76,6 +88,27 @@ final class Folder {
 	 */
 	private static bool $paused = false;
 
+	/**
+	 * While true, the changes being made come from files.
+	 *
+	 * @var bool
+	 */
+	private static bool $reading = false;
+
+	/**
+	 * Whether this request has the folder's lock.
+	 *
+	 * @var bool
+	 */
+	private static bool $locked = false;
+
+	/**
+	 * Whether changes are being made that go in whole or not at all.
+	 *
+	 * @var bool
+	 */
+	private static bool $whole = false;
+
 	public function register(): void {
 		add_filter( 'cortext_experiments', array( self::class, 'add_experiment' ) );
 		// The experiment's label is translated, so it's read once `init` runs.
@@ -83,23 +116,29 @@ final class Folder {
 	}
 
 	/**
-	 * Queues files to write for every change, when a folder is chosen.
+	 * Marks files to write for every change, when a folder is chosen. With
+	 * the experiment off they're only marked, so turning it back on doesn't
+	 * miss what changed in between.
 	 */
 	public function watch(): void {
-		if ( ! self::enabled() ) {
+		if ( ! self::available() || '' === self::root() ) {
 			return;
 		}
 
 		add_action( 'save_post_' . Document::POST_TYPE, array( self::class, 'queue' ) );
-		add_action( 'added_post_meta', array( self::class, 'queue_meta' ), 10, 3 );
-		add_action( 'updated_post_meta', array( self::class, 'queue_meta' ), 10, 3 );
-		add_action( 'deleted_post_meta', array( self::class, 'queue_meta' ), 10, 3 );
+		// Before the change where there's a way to: a request cut short right
+		// after it would leave no mark.
+		add_action( 'pre_post_update', array( self::class, 'queue_update' ), 10, 2 );
+		add_action( 'add_post_meta', static fn( $id, $key ) => self::queue_meta( null, $id, $key ), 10, 2 );
+		add_action( 'update_post_meta', array( self::class, 'queue_meta' ), 10, 3 );
+		add_action( 'delete_post_meta', array( self::class, 'queue_meta' ), 10, 3 );
 		add_action( 'set_object_terms', array( self::class, 'queue' ) );
 		add_action( 'cortext_relation_rows_changed', array( self::class, 'queue_many' ) );
 		add_action( 'save_post_' . Field::POST_TYPE, array( self::class, 'queue_field' ) );
-		add_action( 'post_updated', array( self::class, 'queue_renamed' ), 10, 3 );
 		add_action( 'before_delete_post', array( self::class, 'forget' ) );
-		add_action( 'shutdown', array( self::class, 'flush' ) );
+		// First, while its collections still list it.
+		add_action( 'before_delete_post', array( self::class, 'forget_field' ), 1 );
+		add_action( 'shutdown', array( self::class, 'finish_request' ) );
 	}
 
 	/**
@@ -161,9 +200,11 @@ final class Folder {
 
 	/** Stops keeping documents in the folder. Its files stay. */
 	public static function stop(): void {
-		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION, self::PENDING_OPTION ) as $option ) {
+		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION ) as $option ) {
 			delete_option( $option );
 		}
+		FolderWork::forget();
+		delete_post_meta_by_key( self::PENDING );
 	}
 
 	/**
@@ -187,24 +228,151 @@ final class Folder {
 	}
 
 	/**
-	 * Remembers documents whose files couldn't be written, for the next sync.
-	 *
-	 * @param int[] $ids Document IDs.
+	 * Whether files can be read and written now: a folder is on, it's there
+	 * and its owner can use Cortext.
 	 */
-	public static function write_later( array $ids ): void {
-		if ( array() !== $ids ) {
-			update_option( self::PENDING_OPTION, array_values( array_unique( array_merge( self::pending(), $ids ) ) ), false );
+	public static function is_ready(): bool {
+		$owner = self::owner();
+		return self::enabled() && self::is_there() && ( $owner <= 0 || user_can( $owner, Document::CAPABILITY ) );
+	}
+
+	/**
+	 * Whether the folder's owner can open a document in Cortext. The folder
+	 * holds nothing else, and files change nothing else.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public static function can_read( int $document_id ): bool {
+		$owner = self::owner();
+		return $owner <= 0 || ( user_can( $owner, Document::CAPABILITY ) && user_can( $owner, 'read_post', $document_id ) );
+	}
+
+	/**
+	 * Runs a callback while no other request reads or writes the folder.
+	 * The lock goes with the process, so one that's cut short leaves none.
+	 *
+	 * @template T
+	 * @param callable():T $callback Callback.
+	 * @return T
+	 */
+	public static function locked( callable $callback ) {
+		if ( self::$locked ) {
+			return $callback();
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- A lock needs the handle.
+		$lock = fopen( get_temp_dir() . 'cortext-folder-' . md5( self::root() ) . '.lock', 'c' );
+		if ( false !== $lock ) {
+			flock( $lock, LOCK_EX );
+		}
+		self::$locked = true;
+		try {
+			return $callback();
+		} finally {
+			self::$locked = false;
+			if ( false !== $lock ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Lets the lock go.
+				fclose( $lock );
+			}
 		}
 	}
 
 	/**
-	 * Documents whose files couldn't be written, because the folder wasn't
-	 * there or a file was out of reach.
+	 * Runs a callback whose changes to the database go in whole, or not at
+	 * all when it's cut short.
+	 *
+	 * @template T
+	 * @param callable():T $callback Callback.
+	 * @return T
+	 */
+	public static function whole( callable $callback ) {
+		if ( self::$whole ) {
+			return $callback();
+		}
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No other way.
+		$wpdb->query( 'START TRANSACTION' );
+		self::$whole = true;
+		try {
+			$result = $callback();
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No other way.
+			$wpdb->query( 'COMMIT' );
+			self::$whole = false;
+			return $result;
+		} finally {
+			self::undo();
+		}
+	}
+
+	/**
+	 * Undoes changes cut short halfway, along with what memory holds of
+	 * them: a document that never was mustn't get a file.
+	 */
+	private static function undo(): void {
+		if ( ! self::$whole ) {
+			return;
+		}
+		global $wpdb;
+		self::$whole = false;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No other way.
+		$wpdb->query( 'ROLLBACK' );
+		wp_cache_flush_runtime();
+		self::$queue = array();
+	}
+
+	/**
+	 * Documents whose files are still to be written.
 	 *
 	 * @return int[]
 	 */
 	public static function pending(): array {
-		return array_map( 'intval', (array) get_option( self::PENDING_OPTION, array() ) );
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", self::PENDING ) ) );
+	}
+
+	/** How many documents' files can be written now, without the failed ones. */
+	public static function waiting(): int {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT( DISTINCT post_id ) FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1'", self::PENDING ) );
+	}
+
+	/**
+	 * Marks documents' files to be written. Straight to the database, in one
+	 * go: renaming a property marks every row of its collections. A second
+	 * mark on a document does no harm.
+	 *
+	 * @param int[]|null $ids Document IDs, or null for every document.
+	 */
+	public static function mark( ?array $ids = null ): void {
+		self::add_to_all( $ids, self::PENDING, '1' );
+	}
+
+	/**
+	 * Adds a meta to many documents, in one go.
+	 *
+	 * @param int[]|null $ids   Document IDs, or null for every document.
+	 * @param string     $key   Meta key.
+	 * @param string     $value Meta value.
+	 */
+	private static function add_to_all( ?array $ids, string $key, string $value ): void {
+		global $wpdb;
+		$statuses = array_values( get_post_stati( array( 'exclude_from_search' => false ) ) );
+		foreach ( null === $ids ? array( null ) : array_chunk( array_map( 'intval', $ids ), 500 ) as $chunk ) {
+			$where = null === $chunk
+				? $wpdb->prepare( 'post_status IN (' . implode( ',', array_fill( 0, count( $statuses ), '%s' ) ) . ')', $statuses ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders only.
+				: 'ID IN (' . implode( ',', $chunk ) . ')';
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- `$where` is prepared, or integers.
+			$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->postmeta} ( post_id, meta_key, meta_value ) SELECT ID, %s, %s FROM {$wpdb->posts} WHERE post_type = %s AND {$where}", $key, $value, Document::POST_TYPE ) );
+			wp_cache_delete_multiple( $chunk ?? array(), 'post_meta' );
+		}
+	}
+
+	/** Has the files that were out of reach tried again. */
+	public static function retry_failed(): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every mark at once.
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = '1' WHERE meta_key = %s AND meta_value = 'failed'", self::PENDING ) );
 	}
 
 	/** Who the folder belongs to, or 0. */
@@ -235,14 +403,31 @@ final class Folder {
 	}
 
 	/**
+	 * Runs a callback whose changes come from files, not from someone
+	 * editing in Cortext.
+	 *
+	 * @template T
+	 * @param callable():T $callback Callback.
+	 * @return T
+	 */
+	public static function reading( callable $callback ) {
+		$was           = self::$reading;
+		self::$reading = true;
+		try {
+			return $callback();
+		} finally {
+			self::$reading = $was;
+		}
+	}
+
+	/**
 	 * Queues a document's file to be written when the request ends.
 	 *
 	 * @param int $post_id Post ID.
 	 */
 	public static function queue( $post_id ): void {
-		$post_id = (int) $post_id;
-		if ( ! self::$paused && $post_id > 0 && Document::POST_TYPE === get_post_type( $post_id ) ) {
-			self::$queue[ $post_id ] = true;
+		if ( ! self::$paused && Document::POST_TYPE === get_post_type( (int) $post_id ) ) {
+			self::queue_many( array( (int) $post_id ) );
 		}
 	}
 
@@ -252,8 +437,14 @@ final class Folder {
 	 * @param int[] $ids Document IDs.
 	 */
 	public static function queue_many( $ids ): void {
-		foreach ( (array) $ids as $id ) {
-			self::queue( (int) $id );
+		$new = array_diff( array_map( 'intval', (array) $ids ), array_keys( self::$queue ), array( 0 ) );
+		if ( self::$paused || array() === $new ) {
+			return;
+		}
+		self::mark( $new );
+		self::$queue += array_fill_keys( $new, true );
+		if ( ! self::$reading ) {
+			FolderSync::edited( $new );
 		}
 	}
 
@@ -288,24 +479,46 @@ final class Folder {
 			return;
 		}
 		foreach ( self::collections_with_field( (int) $field_id ) as $collection_id ) {
-			self::queue( $collection_id );
-			foreach ( self::rows( $collection_id ) as $row_id ) {
-				self::queue( $row_id );
-			}
+			self::queue_many( array( $collection_id, ...self::rows( $collection_id ) ) );
 		}
 	}
 
 	/**
-	 * Queues the files that name a collection whose title changed: its
-	 * rows, wherever their files are, the collections that are a kind of it
-	 * and the ones with a relation to it.
+	 * Has a property's name taken out of the files that have it, because
+	 * it's getting another or going. Without this, its line would stay in
+	 * them like any other text Cortext doesn't know.
 	 *
-	 * @param int      $post_id Post ID.
-	 * @param \WP_Post $after   Post now.
-	 * @param \WP_Post $before  Post before.
+	 * @param \WP_Post $field Field.
 	 */
-	public static function queue_renamed( $post_id, $after, $before ): void {
-		if ( self::$paused || $after->post_title === $before->post_title || ! Document::is_collection_post( $after ) ) {
+	private static function drop_name( \WP_Post $field ): void {
+		foreach ( self::collections_with_field( $field->ID ) as $collection_id ) {
+			self::add_to_all( self::rows( $collection_id ), FolderSync::OLD_NAME, $field->post_title );
+		}
+	}
+
+	/**
+	 * Queues the files a post being updated changes: its own, and those that
+	 * name it when it's a property, or a collection whose title changes. A
+	 * collection is named by its rows, wherever their files are, the
+	 * collections that are a kind of it and the ones with a relation to it.
+	 *
+	 * @param int                 $post_id Post ID.
+	 * @param array<string,mixed> $data    Its new columns, unslashed.
+	 */
+	public static function queue_update( $post_id, $data ): void {
+		$post = get_post( (int) $post_id );
+		if ( self::$paused || ! $post instanceof \WP_Post ) {
+			return;
+		}
+		if ( Field::POST_TYPE === $post->post_type ) {
+			if ( isset( $data['post_title'] ) && $data['post_title'] !== $post->post_title ) {
+				self::drop_name( $post );
+			}
+			self::queue_field( $post->ID );
+			return;
+		}
+		self::queue( $post->ID );
+		if ( ! isset( $data['post_title'] ) || $data['post_title'] === $post->post_title || ! Document::is_collection_post( $post ) ) {
 			return;
 		}
 		global $wpdb;
@@ -327,33 +540,113 @@ final class Folder {
 	public static function unqueue( array $ids ): void {
 		foreach ( $ids as $id ) {
 			unset( self::$queue[ (int) $id ] );
+			self::unmark( (int) $id, PHP_INT_MAX );
 		}
 	}
 
 	/**
-	 * Writes the queued files.
+	 * Takes away a document's marks up to one of them: a change made since
+	 * then left another.
+	 *
+	 * @param int $id   Document ID.
+	 * @param int $last Meta ID of the last mark to take away.
 	 */
-	public static function flush(): void {
-		if ( array() === self::$queue ) {
+	private static function unmark( int $id, int $last ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_id <= %d", $id, self::PENDING, $last ) );
+	}
+
+	/**
+	 * Writes the files this request changed, for as long as a request may
+	 * take. What's left waits for the desktop app, which hears about it
+	 * from the folder itself.
+	 */
+	public static function finish_request(): void {
+		// A request that runs out of time gets here with the change half made.
+		self::undo();
+		if ( array() === self::$queue || ! self::is_ready() ) {
 			return;
 		}
-		$ids         = array_keys( self::$queue );
-		self::$queue = array();
-		if ( ! self::is_there() ) {
-			// Moved or unmounted: never make the folder again from here, or the
-			// next sync would read every other file as deleted.
-			self::write_later( $ids );
+		self::flush( self::SLICE );
+		if ( FolderWork::left() > 0 ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_touch -- Local file in the person's folder.
+			touch( self::absolute( self::ID_FILE ) );
+		}
+	}
+
+	/**
+	 * Writes the files still to be written, this request's first.
+	 *
+	 * @param float $seconds How long it may take.
+	 */
+	public static function flush( float $seconds = INF ): void {
+		// Moved or unmounted: never make the folder again from here, or the
+		// next sync would read every other file as deleted. A folder just
+		// chosen isn't written until its files are matched to documents.
+		if ( ! self::is_ready() || FolderWork::is_starting() ) {
+			self::$queue = array();
 			return;
 		}
-		$waiting = self::pending();
-		if ( array() !== $waiting ) {
-			delete_option( self::PENDING_OPTION );
-			$ids = array_values( array_unique( array_merge( $ids, $waiting ) ) );
+		self::locked(
+			static function () use ( $seconds ): void {
+				$until = microtime( true ) + $seconds;
+				$sync  = new FolderSync();
+				// Writing can queue more: documents that link to one that moved.
+				while ( array() !== self::$queue ) {
+					self::write_marked( $sync, (int) array_key_first( self::$queue ) );
+					if ( microtime( true ) >= $until ) {
+						self::$queue = array();
+						return;
+					}
+				}
+				$more = static fn(): bool => microtime( true ) < $until;
+				do {
+					$going = FolderWork::write( $sync, $more );
+				} while ( $going && $more() );
+			}
+		);
+	}
+
+	/**
+	 * The next documents whose files are to be written, oldest mark first.
+	 *
+	 * @param int $limit How many.
+	 * @return int[]
+	 */
+	public static function next( int $limit ): array {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = '1' GROUP BY post_id ORDER BY MIN( meta_id ) LIMIT %d", self::PENDING, $limit ) ) );
+	}
+
+	/**
+	 * Writes a document's file and takes its mark away.
+	 *
+	 * @param FolderSync $sync Sync.
+	 * @param int        $id   Document ID.
+	 */
+	public static function write_marked( FolderSync $sync, int $id ): void {
+		global $wpdb;
+		unset( self::$queue[ $id ] );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
+		$last = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MAX( meta_id ) FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s", $id, self::PENDING ) );
+		if ( 'failed' === $sync->write( $id ) ) {
+			self::fail( $id );
+			return;
 		}
-		$sync = new FolderSync();
-		self::write_later( array_filter( $ids, static fn( int $id ): bool => 'failed' === $sync->write( $id ) ) );
-		// Writing can queue more: documents that link to one that moved.
-		self::flush();
+		self::unmark( $id, $last );
+	}
+
+	/**
+	 * Leaves a document's file for the next sync.
+	 *
+	 * @param int $id Document ID.
+	 */
+	public static function fail( int $id ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Marks aren't read through the meta cache.
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->postmeta} SET meta_value = 'failed' WHERE post_id = %d AND meta_key = %s", $id, self::PENDING ) );
 	}
 
 	/**
@@ -372,6 +665,19 @@ final class Folder {
 			self::delete( $path );
 		}
 		unset( self::$queue[ (int) $post_id ] );
+	}
+
+	/**
+	 * Has a property deleted for good taken out of the files that have it.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function forget_field( $post_id ): void {
+		$post = get_post( (int) $post_id );
+		if ( ! self::$paused && $post instanceof \WP_Post && Field::POST_TYPE === $post->post_type ) {
+			self::drop_name( $post );
+			self::queue_field( $post->ID );
+		}
 	}
 
 	/**
@@ -528,7 +834,6 @@ final class Folder {
 		return null === $contents ? '' : sha1( $contents );
 	}
 
-
 	/**
 	 * Moves a file, or a folder, making the folders it goes into.
 	 *
@@ -583,7 +888,16 @@ final class Folder {
 		$iterator = new \RecursiveIteratorIterator(
 			new \RecursiveCallbackFilterIterator(
 				new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ),
-				static fn( \SplFileInfo $file ): bool => ! str_starts_with( $file->getFilename(), '.' )
+				static function ( \SplFileInfo $file ): bool {
+					if ( ! str_starts_with( $file->getFilename(), '.' ) ) {
+						return true;
+					}
+					// A write cut short leaves its temporary file behind.
+					if ( preg_match( '/\.md\.[A-Za-z0-9]{8}\.tmp$/', $file->getFilename() ) && $file->isFile() && $file->getMTime() < time() - MINUTE_IN_SECONDS ) {
+						wp_delete_file( $file->getPathname() );
+					}
+					return false;
+				}
 			)
 		);
 		foreach ( $iterator as $file ) {

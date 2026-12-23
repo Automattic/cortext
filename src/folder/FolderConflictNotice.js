@@ -87,6 +87,7 @@ export default function FolderConflictNotice( { postId, record } ) {
 				},
 				keepThis,
 		  ];
+	const { title, path } = messages( file.reason );
 
 	return (
 		<Notice
@@ -96,33 +97,55 @@ export default function FolderConflictNotice( { postId, record } ) {
 			actions={ actions }
 		>
 			<p className="cortext-folder-conflict-notice__title">
-				{ error ??
-					( isMerge
-						? __(
-								'Its file has a Git merge to finish, so changes in it wait here until the conflict markers are gone.',
-								'cortext'
-						  )
-						: __(
-								'This document changed here and in its file at the same time.',
-								'cortext'
-						  ) ) }
+				{ error ?? title }
 			</p>
 			<p className="cortext-folder-conflict-notice__path">
-				{ isMerge
-					? sprintf(
-							/* translators: %s: path of the document's Markdown file in the folder. */
-							__(
-								'Fix it in %s, or write this version over it.',
-								'cortext'
-							),
-							file.path
-					  )
-					: sprintf(
-							/* translators: %s: path of the document's Markdown file in the folder. */
-							__( 'Pick the one to keep: %s', 'cortext' ),
-							file.path
-					  ) }
+				{ sprintf( path, file.path ) }
 			</p>
 		</Notice>
 	);
+}
+
+/**
+ * What the banner says, by why the file waits.
+ *
+ * @param {string} reason `git`, `refused` or empty.
+ * @return {{title: string, path: string}} Its two lines; the second takes the
+ *                                         file's path.
+ */
+function messages( reason ) {
+	if ( reason === 'git' ) {
+		return {
+			title: __(
+				'Its file has a Git merge to finish, so changes in it wait here until the conflict markers are gone.',
+				'cortext'
+			),
+			/* translators: %s: path of the document's Markdown file in the folder. */
+			path: __(
+				'Fix it in %s, or write this version over it.',
+				'cortext'
+			),
+		};
+	}
+	if ( reason === 'refused' ) {
+		return {
+			title: __(
+				'Its file has changes you’re not allowed to make here.',
+				'cortext'
+			),
+			/* translators: %s: path of the document's Markdown file in the folder. */
+			path: __(
+				'They’re safe in %s until you write this version over it.',
+				'cortext'
+			),
+		};
+	}
+	return {
+		title: __(
+			'This document changed here and in its file at the same time.',
+			'cortext'
+		),
+		/* translators: %s: path of the document's Markdown file in the folder. */
+		path: __( 'Pick the one to keep: %s', 'cortext' ),
+	};
 }

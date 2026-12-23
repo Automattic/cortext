@@ -210,11 +210,10 @@ final class Properties {
 		$key = Relations::meta_key( $field_id );
 
 		if ( 'relation' === $type ) {
-			$owner   = Folder::owner();
 			$targets = array_values(
 				array_filter(
 					Relations::relation_values( $post_id, $field_id ),
-					static fn( int $id ): bool => $owner <= 0 || user_can( $owner, 'read_post', $id )
+					array( Folder::class, 'can_read' )
 				)
 			);
 			// A link to the row's file, or its title without a folder.

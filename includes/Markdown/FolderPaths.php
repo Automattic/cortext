@@ -65,6 +65,48 @@ final class FolderPaths {
 	}
 
 	/**
+	 * The documents whose files are at some paths, looked up together.
+	 * Letter case doesn't count.
+	 *
+	 * @param string[] $paths Paths in the folder.
+	 * @return array<string,int> Document IDs by path, in lowercase.
+	 */
+	public function documents( array $paths ): array {
+		global $wpdb;
+		if ( array() === $paths ) {
+			return array();
+		}
+		$marks = implode( ',', array_fill( 0, count( $paths ), '%s' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by a protected meta value, kept current by every write.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- As many as paths.
+				"SELECT m.post_id, m.meta_value FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND p.post_type = %s AND LOWER( m.meta_value ) IN ( {$marks} ) ORDER BY m.post_id DESC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Placeholders only.
+				array_merge( array( self::META, Document::POST_TYPE ), array_map( 'strtolower', $paths ) )
+			)
+		);
+		$out  = array();
+		foreach ( $rows as $row ) {
+			$out[ strtolower( (string) $row->meta_value ) ] = (int) $row->post_id;
+		}
+		return $out;
+	}
+
+	/**
+	 * Every stored path.
+	 *
+	 * @param bool $by_document Give paths by document ID instead.
+	 * @return array<int|string,int|string> Document IDs by path, in lowercase.
+	 */
+	public function all( bool $by_document = false ): array {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s ORDER BY post_id DESC", self::META ), ARRAY_N );
+		return $by_document
+			? array_combine( array_map( 'intval', array_column( $rows, 0 ) ), array_column( $rows, 1 ) )
+			: array_combine( array_map( 'strtolower', array_column( $rows, 1 ) ), array_map( 'intval', array_column( $rows, 0 ) ) );
+	}
+
+	/**
 	 * The documents whose files have a name, in any folder. Letter case
 	 * doesn't count.
 	 *

@@ -11,13 +11,17 @@
  * - `DELETE /cortext/v1/folder`               Stops keeping documents in it.
  * - `POST   /cortext/v1/folder/changes`       Reads the files at `paths`; says which
  *                                              `documents` they changed.
- * - `POST   /cortext/v1/folder/sync`          Reads every file and catches up.
+ * - `POST   /cortext/v1/folder/sync`          Looks at every file and catches up.
+ * - `POST   /cortext/v1/folder/work`          Goes on with what the others left.
  * - `GET    /cortext/v1/folder/links/<id>`    Which wiki links (`targets`) in a
  *                                              document find no document.
  * - `POST   /cortext/v1/folder/links/<id>`    Makes the document `target` names.
  * - `POST   /cortext/v1/folder/hold/<id>`     Puts a document with unsaved edits in
  *                                              conflict with its changed file.
  * - `POST   /cortext/v1/folder/resolve/<id>`  Keeps the `file` or `cortext` side.
+ *
+ * The ones that read or write many files do some and answer with how many
+ * are `left`; the desktop app asks for `work` until there are none.
  *
  * @package Cortext
  */
@@ -31,6 +35,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Markdown\Folder;
 use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
+use Cortext\Markdown\FolderWork;
 use Cortext\PostType\Document;
 use Cortext\Runtime\Experiments;
 use WP_Error;
@@ -138,6 +143,15 @@ final class FolderController {
 		);
 		register_rest_route(
 			self::NAMESPACE,
+			'/folder/work',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'work' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
 			'/folder/links/(?P<id>\d+)',
 			array(
 				array(
@@ -181,7 +195,7 @@ final class FolderController {
 			array(
 				'methods'             => 'POST',
 				'callback'            => array( $this, 'resolve' ),
-				'permission_callback' => array( $this, 'can_edit_document' ),
+				'permission_callback' => array( $this, 'can_resolve' ),
 				'args'                => array(
 					'keep' => array(
 						'type'     => 'string',
@@ -231,6 +245,19 @@ final class FolderController {
 
 	public function can_edit_document( WP_REST_Request $request ): bool {
 		return current_user_can( 'edit_post', (int) $request['id'] );
+	}
+
+	/**
+	 * Picking a side takes editing the document. Writing it over its file
+	 * only changes the folder, so its owner may do that with any document
+	 * that's in it, like one whose file has changes they can't make.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function can_resolve( WP_REST_Request $request ): bool {
+		$id = (int) $request['id'];
+		return current_user_can( 'edit_post', $id )
+			|| ( 'cortext' === $request['keep'] && get_current_user_id() > 0 && get_current_user_id() === Folder::owner() && Document::POST_TYPE === get_post_type( $id ) && Folder::can_read( $id ) );
 	}
 
 	/**
@@ -298,8 +325,9 @@ final class FolderController {
 		}
 		( new Experiments() )->update( array( Folder::EXPERIMENT => true ) );
 
-		$log = ( new FolderSync() )->start( $fresh );
-		return new WP_REST_Response( $this->state() + array( 'log' => self::counts( $log ) ), 200 );
+		$sync = new FolderSync();
+		$sync->start( $fresh, Folder::SLICE );
+		return $this->done( $sync );
 	}
 
 	public function stop(): WP_REST_Response {
@@ -312,25 +340,40 @@ final class FolderController {
 			return self::not_enabled();
 		}
 		$sync = new FolderSync();
-		$log  = $sync->ingest( array_map( 'strval', (array) $request['paths'] ) );
-		return new WP_REST_Response(
-			array(
-				'log'       => $log,
-				'documents' => array_values( array_unique( $sync->changed ) ),
-			) + $this->state(),
-			200
-		);
+		// The app hears about the files Cortext writes too: those are as
+		// Cortext left them.
+		FolderWork::read( $sync->changed_among( array_values( array_unique( array_map( 'strval', (array) $request['paths'] ) ) ) ) );
+		FolderWork::run( $sync, Folder::SLICE );
+		return $this->done( $sync );
 	}
 
 	public function sync(): WP_REST_Response|WP_Error {
 		if ( ! Folder::enabled() ) {
 			return self::not_enabled();
 		}
+		FolderWork::begin( 'scan' );
+		return $this->work();
+	}
+
+	/** Goes on with the work earlier requests left. */
+	public function work(): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
 		$sync = new FolderSync();
-		$log  = $sync->sync();
+		FolderWork::run( $sync, Folder::SLICE );
+		return $this->done( $sync );
+	}
+
+	/**
+	 * What a request did and how much it left.
+	 *
+	 * @param FolderSync $sync Sync that did it.
+	 */
+	private function done( FolderSync $sync ): WP_REST_Response {
 		return new WP_REST_Response(
 			array(
-				'log'       => self::counts( $log ),
+				'log'       => self::counts( $sync->log ),
 				'documents' => array_values( array_unique( $sync->changed ) ),
 			) + $this->state(),
 			200
@@ -367,13 +410,14 @@ final class FolderController {
 	/**
 	 * The folder, whether it's on, and the conflicts.
 	 *
-	 * @return array{path:string,enabled:bool,missing:bool,conflicts:array}
+	 * @return array{path:string,enabled:bool,missing:bool,left:int,conflicts:array}
 	 */
 	private function state(): array {
 		return array(
 			'path'      => Folder::root(),
 			'enabled'   => Folder::enabled(),
 			'missing'   => Folder::enabled() && ! Folder::is_there(),
+			'left'      => FolderWork::left(),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);
 	}

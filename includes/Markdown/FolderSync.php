@@ -29,7 +29,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
-use Cortext\PostType\Field;
+use Cortext\PostType\TrashCascade;
 use Cortext\Sync\Identity;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -51,15 +51,42 @@ final class FolderSync {
 	 */
 	public const REVISION = '_cortext_file_revision';
 
-	/** On a document: why its file is held, like `git` for a merge to fix. */
+	/**
+	 * On a document: why its file is held. `git` for a merge to fix,
+	 * `refused` when the folder's owner may not make the file's changes.
+	 */
 	public const HELD = '_cortext_file_held';
 
 	/**
-	 * On a document a new file is being read into, until they agree:
-	 * `making` while it's made, `made` until its content is in. Tells the
-	 * next sync to finish one that was cut short.
+	 * On a document a file is being read into, until they agree: `made` for
+	 * a new one until its content goes in, `reading` while a changed file
+	 * goes in, and `read:` with the file's fingerprint once it has. Tells whoever goes on after a cut that the document and
+	 * its file differ because of that, not because someone edited it; an
+	 * edit in Cortext takes it away (see `edited()`).
 	 */
 	public const IMPORTING = '_cortext_file_importing';
+
+	/**
+	 * On a document: fingerprint of the file being written, set just before.
+	 * A write cut short before the two agreed isn't an edit made outside.
+	 */
+	private const WRITING = '_cortext_file_writing';
+
+	/** On a document: a name one of its properties had when its file was written. */
+	public const OLD_NAME = '_cortext_file_old_name';
+
+	/** Metas that say how a document and its file stand. */
+	private const METAS = array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::UNREAD, self::OLD_NAME );
+
+	/**
+	 * What reading files goes through, one pass over them each, so names
+	 * resolve: every new document exists before any content goes in, and
+	 * every property before any value. See `advance()`.
+	 */
+	private const PHASES = array( 'claim', 'gone', 'make', 'check', 'create', 'rollups', 'settle', 'apply', 'finish' );
+
+	/** The phases that only look at collections' files. */
+	private const COLLECTION_PHASES = array( 'check', 'create', 'rollups', 'settle' );
 
 	/**
 	 * On a document: the front matter entries its file has that Cortext
@@ -88,27 +115,11 @@ final class FolderSync {
 	/**
 	 * Property records of the collection files being read, by collection
 	 * title, so a relation made from one side takes the other side's
-	 * settings.
+	 * settings. Null until they're needed.
 	 *
-	 * @var array<string,array<int,array<string,mixed>>>
+	 * @var array<string,array<int,array<string,mixed>>>|null
 	 */
-	private array $schemas = array();
-
-	/**
-	 * Documents whose file was renamed or moved outside Cortext in this run,
-	 * with where the file was.
-	 *
-	 * @var array<int,string>
-	 */
-	private array $renamed = array();
-
-	/**
-	 * Front matter entries Cortext couldn't read in the files of this run,
-	 * by document.
-	 *
-	 * @var array<int,string[]>
-	 */
-	private array $unread = array();
+	private ?array $schemas = null;
 
 	/**
 	 * What happened to each document or file, for reports.
@@ -144,9 +155,8 @@ final class FolderSync {
 			return 'skipped';
 		}
 
-		$old   = $this->paths->stored( $document_id );
-		$owner = Folder::owner();
-		if ( $owner > 0 && ! user_can( $owner, 'read_post', $document_id ) ) {
+		$old = $this->paths->stored( $document_id );
+		if ( ! Folder::can_read( $document_id ) ) {
 			// Not the folder owner's to read, or no longer: no file for it.
 			return $this->write_hidden( $document_id, $old );
 		}
@@ -161,6 +171,11 @@ final class FolderSync {
 
 		if ( ! $force && '' !== $old && '' !== (string) get_post_meta( $document_id, self::WAS, true ) ) {
 			// Moved outside, and still to be read in.
+			return $this->report( $old, 'unchanged' );
+		}
+
+		if ( ! $force && '' !== $old && '' !== (string) get_post_meta( $document_id, self::IMPORTING, true ) ) {
+			// Its file is still to be read in.
 			return $this->report( $old, 'unchanged' );
 		}
 
@@ -184,20 +199,21 @@ final class FolderSync {
 			// There, but out of reach: don't write over what can't be seen.
 			return $this->report( $path, 'failed' );
 		}
-		if ( null !== $current && ! $force && $this->is_unfinished_import( $document_id, $path, $current ) ) {
-			// Its file is still to be read in.
-			return $this->report( $path, 'unchanged' );
-		}
 		// A file Cortext never agreed with, like one already in a folder just
 		// chosen, isn't overwritten either: there's no telling which is newer.
-		$known = '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true );
+		$known = '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true ) || ( null !== $current && $this->agrees( $document_id, sha1( $current ) ) );
 		// Laid over the file, so what Cortext doesn't own in it stays.
 		$output = $this->markdown( $post, $path, $current );
+		if ( null !== $current && ! $force && ! $known && $this->says_the_same( $document_id, $path, $current, $output ) ) {
+			// Same thing in other words: leave it as the person wrote it.
+			$output = $current;
+		}
 		if ( null !== $current && ! $force && $current !== $output && ( ! $known || $this->edited_outside( $document_id, $path, $current ) ) ) {
 			return $this->conflict( $document_id, $path, $current );
 		}
 
 		if ( $current !== $output ) {
+			update_post_meta( $document_id, self::WRITING, sha1( $output ) );
 			$written = Folder::write( $path, $output, null === $current ? '' : sha1( $current ) );
 			if ( 'changed' === $written ) {
 				// Edited outside while this was being written: read it next.
@@ -214,152 +230,316 @@ final class FolderSync {
 
 	/**
 	 * Reads changed files into their documents, making documents for new
-	 * files and trashing the documents of files that are gone. New files
-	 * are made first, collections before the rest and parents before what
-	 * they hold, so relations and links between them resolve.
+	 * files and trashing the documents of files that are gone, all at once.
 	 *
 	 * @param string[] $paths Paths in the folder.
 	 * @param bool     $force Apply files even over changes made in Cortext.
 	 * @return array<string,string> What happened to each path.
 	 */
 	public function ingest( array $paths, bool $force = false ): array {
-		return $this->as_owner( fn(): array => $this->read_files( $paths, $force ) );
-	}
-
-	/**
-	 * Does what `ingest()` says, as whoever is running it.
-	 *
-	 * @param string[] $paths Paths in the folder.
-	 * @param bool     $force Apply files even over changes made in Cortext.
-	 * @return array<string,string> What happened to each path.
-	 */
-	private function read_files( array $paths, bool $force ): array {
-		if ( ! Folder::is_there() ) {
+		if ( ! Folder::is_ready() ) {
 			// An unmounted or moved folder isn't a folder of deleted files.
 			$this->report( Folder::root(), 'missing' );
 			return $this->log;
 		}
-		$files   = array();
-		$missing = array();
-		$held    = array();
-		$waiting = array();
-		foreach ( $this->with_unread_around( $paths ) as $path ) {
-			$contents = Folder::read( $path );
-			if ( null === $contents && Folder::exists( $path ) ) {
-				// There, but out of reach: not deleted.
-				$this->report( $path, 'failed: can\'t be read' );
-				$waiting[] = FolderPaths::stem( $path ) . '/';
-				continue;
-			}
-			if ( null === $contents ) {
-				$missing[] = $path;
-				continue;
-			}
-			if ( GitConflicts::has_markers( $contents ) ) {
-				// Half a merge isn't a document: hold it until it's fixed.
-				$held[ $path ] = $this->hold_merge( $path, $contents );
-				$waiting[]     = FolderPaths::stem( $path ) . '/';
-				continue;
-			}
-			$files[ $path ] = $contents;
-		}
-		// What a new page holds waits for it, or it would lose its place.
-		foreach ( $waiting as $dir ) {
-			if ( $this->paths->document( rtrim( $dir, '/' ) . '.md' ) > 0 ) {
-				continue;
-			}
-			foreach ( array_keys( $files ) as $path ) {
-				if ( ! str_starts_with( $path, $dir ) ) {
-					continue;
+		return Folder::locked(
+			function () use ( $paths, $force ): array {
+				while ( array() !== $paths ) {
+					$job = $this->job( $paths );
+					$this->advance( $job, static fn(): bool => true, static fn(): bool => true, $force );
+					$paths = $job['again'];
 				}
-				$id = $this->target( $path, $files[ $path ] );
-				if ( $id > 0 && 'trash' !== get_post_status( $id ) ) {
-					$this->follow( $id, $path );
+				return $this->log;
+			}
+		);
+	}
+
+	/**
+	 * The work of reading some files, which `advance()` does a bit at a
+	 * time: which phase it's in, how far, the files with their kind (`file`,
+	 * `collection`, `missing` or `held`, known once claimed), the folders of
+	 * pages that are held, and the files to read again after.
+	 *
+	 * @param string[] $paths Paths in the folder.
+	 * @return array{phase:int,at:int,files:array<int,array{0:string,1:string}>,waiting:string[],again:string[]}
+	 */
+	public function job( array $paths ): array {
+		return array(
+			'phase'   => 0,
+			'at'      => 0,
+			'files'   => self::creation_order( array_map( static fn( string $path ): array => array( $path, 'file' ), $this->with_unread_around( $paths ) ) ),
+			'waiting' => array(),
+			'again'   => array(),
+		);
+	}
+
+	/**
+	 * About how many files a job has left.
+	 *
+	 * @param array<string,mixed> $job Job.
+	 */
+	public static function left( array $job ): int {
+		$files = count( $job['files'] );
+		return max( 1, (int) ceil( $files - ( $job['phase'] * $files + $job['at'] ) / count( self::PHASES ) ) );
+	}
+
+	/**
+	 * Goes on with a job, as the folder's owner. New documents are made
+	 * first, collections before the rest and parents before what they hold,
+	 * so relations and links between them resolve.
+	 *
+	 * Doing any part of it twice changes nothing, so a job cut short can go
+	 * on from the last place that was saved, or start again.
+	 *
+	 * @param array<string,mixed>   $job   Job, brought up to date.
+	 * @param callable():bool       $more  Whether there's time for more.
+	 * @param callable(string):bool $begin Says which file comes next; false
+	 *                                     leaves it out.
+	 * @param bool                  $force Apply files even over changes made
+	 *                                     in Cortext.
+	 * @return bool Whether it's done.
+	 */
+	public function advance( array &$job, callable $more, callable $begin, bool $force = false ): bool {
+		$read = function () use ( &$job, $more, $begin, $force ): bool {
+			$this->schemas = null;
+			$did           = false;
+			while ( isset( self::PHASES[ $job['phase'] ] ) ) {
+				$phase = self::PHASES[ $job['phase'] ];
+				// Reading can add files along the way.
+				while ( isset( $job['files'][ $job['at'] ] ) ) {
+					list( $path, $kind ) = $job['files'][ $job['at'] ];
+					if ( ! $this->concerns( $phase, $kind ) ) {
+						++$job['at'];
+						continue;
+					}
+					if ( $did && ! $more() ) {
+						return false;
+					}
+					if ( $begin( $phase . ':' . $path ) ) {
+						$this->read_file( $job, $phase, $path, $force );
+					} else {
+						$job['files'][ $job['at'] ][1] = 'held';
+						$this->report( $path, 'failed: it stopped Cortext' );
+					}
+					$did = true;
+					++$job['at'];
 				}
-				$held[ $path ] = $id;
-				$this->report( $path, 'held: waits for the page it\'s in' );
-				unset( $files[ $path ] );
+				if ( 'gone' === $phase ) {
+					$job['files'] = self::creation_order( $job['files'] );
+				}
+				if ( 'settle' === $phase ) {
+					// Property meta is registered on `init`; properties made
+					// above need theirs now, or their values are dropped.
+					( new Document() )->register_field_meta();
+				}
+				++$job['phase'];
+				$job['at'] = 0;
 			}
+			return true;
+		};
+		return $this->as_owner( static fn(): bool => Folder::reading( $read ) );
+	}
+
+	/**
+	 * Whether a phase has something to do with a kind of file.
+	 *
+	 * @param string $phase Phase.
+	 * @param string $kind  Kind (see `job()`).
+	 */
+	private function concerns( string $phase, string $kind ): bool {
+		if ( 'claim' === $phase ) {
+			return true;
+		}
+		if ( 'gone' === $phase ) {
+			return 'missing' === $kind;
+		}
+		return 'collection' === $kind || ( 'file' === $kind && ! in_array( $phase, self::COLLECTION_PHASES, true ) );
+	}
+
+	/**
+	 * Takes one file through one phase. See `PHASES`.
+	 *
+	 * @param array<string,mixed> $job   Job, brought up to date.
+	 * @param string              $phase Phase.
+	 * @param string              $path  Path in the folder.
+	 * @param bool                $force Apply the file even over changes made
+	 *                                   in Cortext.
+	 */
+	private function read_file( array &$job, string $phase, string $path, bool $force ): void {
+		if ( 'claim' === $phase ) {
+			$job['files'][ $job['at'] ][1] = $this->claim( $job['waiting'], $path );
+			return;
+		}
+		if ( 'gone' === $phase ) {
+			// A document whose file was renamed or moved outside Cortext was
+			// claimed by the file it's in now, so nothing has this path.
+			foreach ( $this->gone( $path ) as $inner ) {
+				$job['files'][] = array( $inner, $this->claim( $job['waiting'], $inner ) );
+			}
+			return;
 		}
 
-		// Documents for new files first, then collections' properties, then
-		// everything else, so names resolve.
-		$targets = array();
-		foreach ( self::creation_order( $files ) as $path ) {
-			$targets[ $path ] = $this->target( $path, $files[ $path ] );
-		}
-		// A path that's gone while another file in the batch is its document
-		// was renamed or moved outside Cortext, not deleted.
-		$claimed = array_flip( array_filter( array_merge( array_values( $targets ), array_values( $held ) ) ) );
-		foreach ( $missing as $path ) {
-			$id = $this->paths->document( $path );
-			if ( $id > 0 && isset( $claimed[ $id ] ) ) {
-				$this->report( $path, 'moved' );
-				continue;
+		$contents = Folder::read( $path );
+		if ( null === $contents ) {
+			if ( 'apply' === $phase && ! Folder::exists( $path ) ) {
+				// It went while the others were being read.
+				$this->gone( $path );
 			}
-			$this->gone( $path );
+			return;
 		}
+		$id = $this->target( $path, $contents );
 
-		foreach ( $targets as $path => $id ) {
-			if ( $id > 0 && 'making' === get_post_meta( $id, self::IMPORTING, true ) && $this->is_unfinished_import( $id, $path, $files[ $path ] ) ) {
-				// Cut short while it was made, before anything pointed at it:
-				// make it again.
-				Folder::paused( static fn() => wp_delete_post( $id, true ) );
-				$id = 0;
-			}
-			if ( $id <= 0 ) {
-				$targets[ $path ] = $this->create( $path, $files[ $path ] );
-			}
-		}
-
-		$this->schemas = array();
-		foreach ( $files as $path => $contents ) {
-			list( $data ) = FrontMatter::split( $contents );
-			if ( isset( $data[ Schema::KEY ] ) ) {
-				$title                   = is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : self::title_from_path( $path );
-				$this->schemas[ $title ] = array_values( array_filter( (array) $data[ Schema::KEY ], 'is_array' ) );
-			}
-		}
-
-		$changed = array();
-		foreach ( $targets as $path => $id ) {
-			if ( $id <= 0 ) {
+		if ( 'make' === $phase ) {
+			if ( $id <= 0 && $this->create( $path, $contents ) <= 0 && ! isset( $this->log[ $path ] ) ) {
 				$this->report( $path, 'failed' );
+			}
+			return;
+		}
+		if ( $id <= 0 ) {
+			return;
+		}
+
+		$state = (string) get_post_meta( $id, self::IMPORTING, true );
+		if ( 'check' === $phase || 'apply' === $phase ) {
+			if ( $this->is_read( $id, $contents ) || 'apply' !== $this->check( $id, $path, $contents, $force ) ) {
+				return;
+			}
+			if ( '' === $state || str_starts_with( $state, 'read:' ) ) {
+				update_post_meta( $id, self::IMPORTING, 'reading' );
+			}
+			if ( 'check' === $phase ) {
+				return;
+			}
+			// In one piece: read twice, a file renamed outside Cortext would
+			// give its document the old title back.
+			Folder::whole(
+				function () use ( $id, $path, $contents, $state ): void {
+					if ( $this->apply( $id, $path, $contents ) ) {
+						update_post_meta( $id, self::IMPORTING, 'read:' . sha1( $contents ) );
+					} elseif ( 'made' !== $state ) {
+						// The file has changes the document can't take, so it
+						// waits for someone to pick a side instead of being
+						// written over.
+						delete_post_meta( $id, self::IMPORTING );
+						update_post_meta( $id, self::HELD, 'refused' );
+						update_post_meta( $id, self::CONFLICT, sha1( $contents ) );
+					}
+				}
+			);
+			return;
+		}
+
+		if ( 'finish' === $phase ) {
+			if ( $this->is_read( $id, $contents ) ) {
+				$this->settle( $id, $path, $contents );
+			} elseif ( str_starts_with( $state, 'read:' ) ) {
+				// Changed again since it was read.
+				$job['again'][] = $path;
+			}
+			return;
+		}
+
+		// The phases for properties: only of collections whose file is going in.
+		if ( '' !== $state ) {
+			$this->schemas = $this->schemas ?? $this->read_schemas( $job['files'] );
+			// In one piece: a relation with only one of its sides doesn't work.
+			Folder::whole( fn() => $this->apply_schema( $id, $path, $contents, $phase ) );
+		}
+	}
+
+	/**
+	 * Whether a file went into its document as it is now, with only
+	 * settling left.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $contents File contents.
+	 */
+	private function is_read( int $id, string $contents ): bool {
+		$state = (string) get_post_meta( $id, self::IMPORTING, true );
+		// Settling may have added the `id` to the file before it was cut short.
+		return 'read:' . sha1( $contents ) === $state || ( str_starts_with( $state, 'read:' ) && get_post_meta( $id, self::WRITING, true ) === sha1( $contents ) );
+	}
+
+	/**
+	 * Finds out what a path is and, when it's the file of a document that
+	 * was elsewhere, follows it there.
+	 *
+	 * @param string[] $waiting Folders of held pages. What a new page holds
+	 *                          waits for it, or it would lose its place.
+	 * @param string   $path    Path in the folder.
+	 * @return string Its kind (see `job()`).
+	 */
+	private function claim( array &$waiting, string $path ): string {
+		$contents = Folder::read( $path );
+		if ( null === $contents && ! Folder::exists( $path ) ) {
+			return 'missing';
+		}
+		if ( null === $contents ) {
+			// There, but out of reach: not deleted.
+			$this->report( $path, 'failed: can\'t be read' );
+			$waiting[] = FolderPaths::stem( $path ) . '/';
+			return 'held';
+		}
+
+		$id = $this->target( $path, $contents );
+		if ( $id > 0 && ! Folder::can_read( $id ) ) {
+			// Someone else's, like the file of a document that stopped being
+			// the owner's to read. Not a new one either.
+			$this->report( $path, 'failed: its document isn\'t yours to open' );
+			return 'held';
+		}
+		if ( GitConflicts::has_markers( $contents ) ) {
+			// Half a merge isn't a document: hold it until it's fixed.
+			$this->hold_merge( $id, $path, $contents );
+			$waiting[] = FolderPaths::stem( $path ) . '/';
+			return 'held';
+		}
+		if ( $id > 0 && 'trash' !== get_post_status( $id ) ) {
+			$this->follow( $id, $path );
+		}
+		foreach ( $waiting as $dir ) {
+			if ( str_starts_with( $path, $dir ) && 0 === $this->paths->document( rtrim( $dir, '/' ) . '.md' ) ) {
+				$this->report( $path, 'held: waits for the page it\'s in' );
+				return 'held';
+			}
+		}
+		list( $data ) = FrontMatter::split( $contents );
+		return isset( $data[ Schema::KEY ] ) ? 'collection' : 'file';
+	}
+
+	/**
+	 * The property records in the collection files among some.
+	 *
+	 * @param array<int,array{0:string,1:string}> $files Paths, with their kind.
+	 * @return array<string,array<int,array<string,mixed>>> Records by collection title.
+	 */
+	private function read_schemas( array $files ): array {
+		$schemas = array();
+		foreach ( $files as list( $path, $kind ) ) {
+			if ( 'collection' !== $kind ) {
 				continue;
 			}
-			if ( 'apply' === $this->check( $id, $path, $files[ $path ], $force ) ) {
-				$changed[ $path ] = $id;
-			}
+			list( $data )      = FrontMatter::split( (string) Folder::read( $path ) );
+			$title             = is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : self::title_from_path( $path );
+			$schemas[ $title ] = array_values( array_filter( (array) ( $data[ Schema::KEY ] ?? array() ), 'is_array' ) );
 		}
+		return $schemas;
+	}
 
-		// Properties in three passes over every collection: new ones, then
-		// new rollups, which may count through a relation another
-		// collection's file makes, then changes, deletions and order.
-		foreach ( array( 'create', 'rollups', 'settle' ) as $pass ) {
-			foreach ( $changed as $path => $id ) {
-				$this->apply_schema( $id, $path, $files[ $path ], $pass );
-			}
+	/**
+	 * Notes that documents were edited in Cortext, not by their files: one
+	 * with a file half read no longer waits for the rest, or it would write
+	 * over the edit. Both sides changed, so it becomes a conflict.
+	 *
+	 * @param int[] $ids Document IDs.
+	 */
+	public static function edited( array $ids ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by key.
+		$half = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", self::IMPORTING ) );
+		foreach ( array_intersect( array_map( 'intval', $half ), $ids ) as $id ) {
+			delete_post_meta( $id, self::IMPORTING );
 		}
-		// Property meta is registered on `init`; properties made above need
-		// theirs now, or the values below are dropped.
-		( new Document() )->register_field_meta();
-		foreach ( $changed as $path => $id ) {
-			$this->apply( $id, $path, $files[ $path ] );
-		}
-		// Linking rows appends to the other side of their relations; put
-		// each list back in its file's order.
-		foreach ( $changed as $path => $id ) {
-			$this->keep_relation_order( $id, $path, $files[ $path ] );
-		}
-		foreach ( $changed as $path => $id ) {
-			$this->settle( $id, $path, $files[ $path ] );
-		}
-
-		// Documents a file changed in passing, like the other side of a
-		// relation, get their files written when the request ends. The
-		// files just read already say what their documents do.
-		Folder::unqueue( array_values( $targets ) );
-		return $this->log;
 	}
 
 	/**
@@ -373,26 +553,31 @@ final class FolderSync {
 	private function with_unread_around( array $paths ): array {
 		$all   = array();
 		$inner = null;
-		$queue = array_map( static fn( $path ): string => ltrim( str_replace( '\\', '/', (string) $path ), '/' ), $paths );
-		while ( array() !== $queue ) {
-			$path = array_shift( $queue );
+		$known = null;
+		$queue = array_map( static fn( $path ): string => ltrim( str_replace( '\\', '/', (string) $path ), '/' ), array_values( $paths ) );
+		for ( $i = 0; isset( $queue[ $i ] ); $i++ ) {
+			$path = $queue[ $i ];
 			if ( isset( $all[ $path ] ) || ! str_ends_with( strtolower( $path ), '.md' ) || $this->is_hidden( $path ) ) {
 				continue;
 			}
 			$all[ $path ] = true;
-			if ( ! Folder::exists( $path ) || $this->paths->document( $path ) > 0 ) {
+			$known        = $known ?? $this->paths->all();
+			if ( isset( $known[ strtolower( $path ) ] ) || ! Folder::exists( $path ) ) {
 				continue;
 			}
 			$dir = FolderPaths::dir( $path );
-			if ( '' !== $dir && Folder::exists( $dir . '.md' ) && 0 === $this->paths->document( $dir . '.md' ) ) {
+			if ( '' !== $dir && ! isset( $known[ strtolower( $dir . '.md' ) ] ) && Folder::exists( $dir . '.md' ) ) {
 				$queue[] = $dir . '.md';
 			}
 			$stem = FolderPaths::stem( $path );
 			if ( is_dir( Folder::absolute( $stem ) ) ) {
 				$inner = $inner ?? Folder::files();
 				foreach ( $inner as $file ) {
-					$id = str_starts_with( $file, $stem . '/' ) ? $this->paths->document( $file ) : -1;
-					if ( 0 === $id || ( $id > 0 && '' !== (string) get_post_meta( $id, self::WAS, true ) ) ) {
+					if ( isset( $all[ $file ] ) || ! str_starts_with( $file, $stem . '/' ) ) {
+						continue;
+					}
+					$id = $known[ strtolower( $file ) ] ?? 0;
+					if ( 0 === $id || '' !== (string) get_post_meta( $id, self::WAS, true ) ) {
 						$queue[] = $file;
 					}
 				}
@@ -402,43 +587,84 @@ final class FolderSync {
 	}
 
 	/**
+	 * The files among some that aren't as Cortext last wrote or read them:
+	 * new, changed, gone, or half read when something was cut short.
+	 *
+	 * @param string[] $paths Paths in the folder.
+	 * @return string[]
+	 */
+	public function changed_among( array $paths ): array {
+		$documents = $this->paths->documents( $paths );
+		_prime_post_caches( array_values( $documents ), false, true );
+		$pending = null;
+		return array_values(
+			array_filter(
+				$paths,
+				function ( string $path ) use ( $documents, &$pending ): bool {
+					$id    = $documents[ strtolower( $path ) ] ?? 0;
+					$print = Folder::fingerprint( $path );
+					if ( $id <= 0 || '' === $print || $this->paths->stored( $id ) !== $path ) {
+						return true;
+					}
+					if ( get_post_meta( $id, self::CONFLICT, true ) === $print ) {
+						// Waits for someone to pick a side.
+						return false;
+					}
+					if ( ! $this->agrees( $id, $print ) || '' !== (string) get_post_meta( $id, self::IMPORTING, true ) || '' !== (string) get_post_meta( $id, self::WAS, true ) ) {
+						return true;
+					}
+					if ( 'trash' !== get_post_status( $id ) ) {
+						return false;
+					}
+					// Trashed in Cortext, and its file is still to follow it.
+					$pending = $pending ?? array_flip( Folder::pending() );
+					return ! isset( $pending[ $id ] );
+				}
+			)
+		);
+	}
+
+	/**
+	 * The paths of files that are gone, by the documents that had them.
+	 *
+	 * @return string[]
+	 */
+	public function gone_files(): array {
+		return array_values(
+			array_filter(
+				$this->paths->all( true ),
+				fn( string $path, int $id ): bool => ! Folder::exists( $path )
+					&& 'trash' !== get_post_status( $id )
+					&& '' !== (string) get_post_meta( $id, self::FILE_HASH, true ) . (string) get_post_meta( $id, self::IMPORTING, true ),
+				ARRAY_FILTER_USE_BOTH
+			)
+		);
+	}
+
+	/**
+	 * Documents without a file, which are to get one.
+	 *
+	 * @return int[]
+	 */
+	public function without_file(): array {
+		return array_values( array_filter( array_diff( $this->documents(), array_keys( $this->paths->all( true ) ) ), array( Folder::class, 'can_read' ) ) );
+	}
+
+	/**
 	 * Brings documents and files together after either side changed while
-	 * they weren't watched: reads every file, trashes documents whose file
-	 * is gone, and writes files for documents that have none.
+	 * they weren't watched: reads the files that changed, trashes documents
+	 * whose file is gone, and writes files for documents that have none.
 	 *
 	 * @return array<string,string> What happened, by path or document.
 	 */
 	public function sync(): array {
-		return $this->as_owner( fn(): array => $this->catch_up() );
-	}
-
-	/**
-	 * Does what `sync()` says, as whoever is running it.
-	 *
-	 * @return array<string,string> What happened, by path or document.
-	 */
-	private function catch_up(): array {
-		if ( ! Folder::is_there() ) {
+		if ( ! Folder::is_ready() ) {
 			// An unmounted or moved folder isn't a folder of deleted files.
 			$this->report( Folder::root(), 'missing' );
 			return $this->log;
 		}
-		$files = Folder::files();
-		$this->ingest( $files );
-
-		foreach ( $this->documents() as $id ) {
-			$path = $this->paths->stored( $id );
-			if ( '' !== $path && ! Folder::exists( $path ) && '' !== (string) get_post_meta( $id, self::FILE_HASH, true ) ) {
-				$this->gone( $path );
-				continue;
-			}
-			if ( '' === $path ) {
-				$this->write( $id );
-			}
-		}
-		// Documents whose files couldn't be written before.
-		array_map( array( Folder::class, 'queue' ), Folder::pending() );
-		Folder::flush();
+		FolderWork::begin( 'scan' );
+		FolderWork::run( $this );
 		return $this->log;
 	}
 
@@ -450,44 +676,42 @@ final class FolderSync {
 	 * written; one that differs from what's there becomes a conflict instead.
 	 * Files left over become new documents.
 	 *
-	 * @param bool $fresh Whether the folder or its owner changed.
+	 * @param bool  $fresh   Whether the folder or its owner changed.
+	 * @param float $seconds How long it may take before leaving the rest for
+	 *                       `FolderWork::run()`.
 	 * @return array<string,string> What happened, by path.
 	 */
-	public function start( bool $fresh ): array {
+	public function start( bool $fresh, float $seconds = INF ): array {
 		// The folder was off when this request began, so its changes weren't
 		// being queued yet.
 		( new Folder() )->watch();
-		if ( $fresh ) {
-			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WAS, self::UNREAD ) as $key ) {
-				delete_post_meta_by_key( $key );
-			}
-		}
-		$this->adopt();
-		$this->export();
-		// Files no document claimed, like those of a folder from elsewhere,
-		// become documents.
-		$this->ingest( array_values( array_filter( Folder::files(), fn( string $path ): bool => 0 === $this->paths->document( $path ) ) ) );
+		FolderWork::begin( $fresh ? 'reset' : 'adopt' );
+		FolderWork::run( $this, $seconds );
 		return $this->log;
 	}
 
+	/** Forgets everything about the files of another folder. */
+	public function forget(): void {
+		foreach ( array( Folder::PENDING, ...self::METAS ) as $key ) {
+			delete_post_meta_by_key( $key );
+		}
+	}
+
 	/**
-	 * Remembers the path of each file in the folder whose `id` is a
-	 * document the owner can read and that has no file yet. The first file
-	 * with an `id` wins; later copies are left as they are.
+	 * Remembers the path of each file whose `id` is a document the owner
+	 * can read and that has no file yet. The first file with an `id` wins;
+	 * later copies are left as they are.
+	 *
+	 * @param string[] $paths Paths in the folder.
 	 */
-	private function adopt(): void {
-		$owner = Folder::owner();
-		foreach ( Folder::files() as $path ) {
+	public function adopt( array $paths ): void {
+		foreach ( $paths as $path ) {
 			list( $data ) = FrontMatter::split( (string) Folder::read( $path ) );
 			$uuid         = DocumentMarkdown::uuid( $data );
 			$id           = '' === $uuid ? 0 : References::post( $uuid );
-			if ( $id <= 0 || Document::POST_TYPE !== get_post_type( $id ) || '' !== $this->paths->stored( $id ) ) {
-				continue;
+			if ( $id > 0 && Document::POST_TYPE === get_post_type( $id ) && '' === $this->paths->stored( $id ) && Folder::can_read( $id ) ) {
+				$this->paths->store( $id, $path );
 			}
-			if ( $owner > 0 && ! user_can( $owner, 'read_post', $id ) ) {
-				continue;
-			}
-			$this->paths->store( $id, $path );
 		}
 	}
 
@@ -498,10 +722,8 @@ final class FolderSync {
 	 * @return array<string,string> What happened, by path.
 	 */
 	public function export(): array {
-		foreach ( $this->documents() as $id ) {
-			$this->write( $id );
-		}
-		Folder::flush();
+		Folder::mark();
+		FolderWork::run( $this );
 		return $this->log;
 	}
 
@@ -527,13 +749,7 @@ final class FolderSync {
 		$this->as_owner(
 			fn() => Folder::paused(
 				function (): void {
-					$owner = Folder::owner();
-					$ids   = array_values(
-						array_filter(
-							$this->documents(),
-							static fn( int $id ): bool => $owner <= 0 || user_can( $owner, 'read_post', $id )
-						)
-					);
+					$ids = array_values( array_filter( $this->documents(), array( Folder::class, 'can_read' ) ) );
 					foreach ( $ids as $id ) {
 						// Collection and mention terms are named after document
 						// IDs, which change; properties belong to collections.
@@ -572,9 +788,8 @@ final class FolderSync {
 		if ( $force ) {
 			return null;
 		}
-		$owner = Folder::owner();
 		foreach ( $this->documents() as $id ) {
-			if ( $owner > 0 && ! user_can( $owner, 'read_post', $id ) ) {
+			if ( ! Folder::can_read( $id ) ) {
 				continue;
 			}
 			$path = $this->paths->stored( $id );
@@ -656,19 +871,17 @@ final class FolderSync {
 	 * file isn't made into a document. Fixing the merge in the file lets it
 	 * in again.
 	 *
+	 * @param int    $id       Its document's ID, or 0.
 	 * @param string $path     Path in the folder.
 	 * @param string $contents File contents.
-	 * @return int Its document's ID, or 0.
 	 */
-	private function hold_merge( string $path, string $contents ): int {
-		$id = $this->target( $path, $contents );
+	private function hold_merge( int $id, string $path, string $contents ): void {
 		if ( $id > 0 && 'trash' !== get_post_status( $id ) ) {
 			$this->follow( $id, $path );
 			update_post_meta( $id, self::HELD, 'git' );
 			update_post_meta( $id, self::CONFLICT, sha1( $contents ) );
 		}
 		$this->report( $path, 'held: it has Git conflict markers to fix' );
-		return $id;
 	}
 
 	/**
@@ -680,10 +893,15 @@ final class FolderSync {
 	 */
 	private function follow( int $document_id, string $path ): void {
 		$stored = $this->paths->stored( $document_id );
-		if ( '' !== $stored && $stored !== $path ) {
-			add_post_meta( $document_id, self::WAS, $stored, true );
-			$this->paths->store( $document_id, $path );
+		if ( '' === $stored || $stored === $path || Folder::same_file( $stored, $path ) ) {
+			return;
 		}
+		if ( ! in_array( $this->paths->document( $path ), array( 0, $document_id ), true ) ) {
+			// It took the place of another document's file, which is gone.
+			$this->gone( $path );
+		}
+		add_post_meta( $document_id, self::WAS, $stored, true );
+		$this->paths->store( $document_id, $path );
 	}
 
 	/**
@@ -791,6 +1009,9 @@ final class FolderSync {
 				'meta_key'    => self::CONFLICT, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			)
 		) as $id ) {
+			if ( ! Folder::can_read( (int) $id ) ) {
+				continue;
+			}
 			$out[] = array(
 				'id'     => (int) $id,
 				'title'  => Names::title( (int) $id ),
@@ -833,19 +1054,23 @@ final class FolderSync {
 	}
 
 	/**
-	 * Takes away the file of a document the folder's owner can't read.
+	 * Takes away the file of a document the folder's owner can't read. One
+	 * edited outside Cortext goes to the folder's trash instead: those edits
+	 * are nowhere else.
 	 *
 	 * @param int    $document_id Document ID.
 	 * @param string $path        Its file's path, if it has one.
 	 */
 	private function write_hidden( int $document_id, string $path ): string {
-		if ( '' !== $path ) {
+		$file = '' === $path ? null : Folder::read( $path );
+		if ( null !== $file && ! $this->agrees( $document_id, sha1( $file ) ) ) {
+			$this->to_trash( $path );
+		} elseif ( null !== $file ) {
 			Folder::delete( $path );
+		} elseif ( '' !== $path && Folder::exists( $path ) ) {
+			return $this->report( $path, 'failed' );
 		}
-		delete_post_meta( $document_id, FolderPaths::META );
-		delete_post_meta( $document_id, self::FILE_HASH );
-		delete_post_meta( $document_id, self::DB_HASH );
-		delete_post_meta( $document_id, self::CONFLICT );
+		$this->let_go( $document_id );
 		return '' === $path ? 'skipped' : $this->report( $path, 'hidden' );
 	}
 
@@ -859,7 +1084,7 @@ final class FolderSync {
 	 * @param string|null $current The file as it is, if any.
 	 */
 	public function markdown( WP_Post $post, string $path, ?string $current = null ): string {
-		return ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->to_markdown( $post, $current, null === $current ? array() : $this->still_unread( $post ) );
+		return ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->to_markdown( $post, $current, null === $current ? array() : $this->still_unread( $post ), get_post_meta( $post->ID, self::OLD_NAME, false ) );
 	}
 
 	/**
@@ -890,6 +1115,32 @@ final class FolderSync {
 	}
 
 	/**
+	 * Whether two versions of a document's file read as the same document,
+	 * as when only one of them spells out the author.
+	 *
+	 * @param int    $id     Document ID.
+	 * @param string $path   Path in the folder.
+	 * @param string $file   File contents.
+	 * @param string $output What Cortext would write.
+	 */
+	private function says_the_same( int $id, string $path, string $file, string $output ): bool {
+		$reader = new DocumentMarkdown( new Links( $this->paths, $path ) );
+		$file   = $reader->from_markdown( $file, $id );
+		$output = $reader->from_markdown( $output, $id );
+		// What the file may leave out without saying anything by it.
+		$quiet  = array_flip( array( 'title', 'author', 'created' ) );
+		$said   = array_filter( array_intersect_key( $file, $quiet ) ) + array( 'title' => self::title_from_path( $path ) );
+		$apart  = $quiet + array_flip( array( 'id', 'content', 'schema' ) );
+		$schema = array_map( static fn( $line, $full ) => is_array( $line ) && is_array( $full ) ? array_intersect_key( $full, $line ) : $full, $file['schema'], $output['schema'] );
+		// phpcs:disable Universal.Operators.StrictComparisons.LooseEqual -- Values can come in another order.
+		return array() === array_diff_assoc( $said, $output )
+			&& Blocks::same( $file['content'], $output['content'] )
+			&& $file['schema'] == $schema
+			&& array_diff_key( $file, $apart ) == array_diff_key( $output, $apart );
+		// phpcs:enable Universal.Operators.StrictComparisons.LooseEqual
+	}
+
+	/**
 	 * Whether a file changed since it last agreed with its document.
 	 *
 	 * @param int         $document_id Document ID.
@@ -898,8 +1149,17 @@ final class FolderSync {
 	 */
 	private function edited_outside( int $document_id, string $path, ?string $contents = null ): bool {
 		$contents = $contents ?? Folder::read( $path );
-		$known    = (string) get_post_meta( $document_id, self::FILE_HASH, true );
-		return null !== $contents && '' !== $known && sha1( $contents ) !== $known;
+		return null !== $contents && '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true ) && ! $this->agrees( $document_id, sha1( $contents ) );
+	}
+
+	/**
+	 * Whether a file is as Cortext last wrote or read it.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $fingerprint The file's fingerprint.
+	 */
+	private function agrees( int $document_id, string $fingerprint ): bool {
+		return '' !== $fingerprint && in_array( $fingerprint, array( get_post_meta( $document_id, self::FILE_HASH, true ), get_post_meta( $document_id, self::WRITING, true ) ), true );
 	}
 
 	/**
@@ -922,7 +1182,7 @@ final class FolderSync {
 	private function agree( WP_Post $post, string $file ): void {
 		update_post_meta( $post->ID, self::FILE_HASH, sha1( $file ) );
 		update_post_meta( $post->ID, self::DB_HASH, ( new DocumentMarkdown() )->fingerprint( $post ) );
-		foreach ( array( self::CONFLICT, self::HELD, self::IMPORTING, self::FOLDER_ONLY, self::WAS ) as $key ) {
+		foreach ( array( self::CONFLICT, self::HELD, self::WRITING, self::FOLDER_ONLY, self::WAS, self::OLD_NAME, self::IMPORTING ) as $key ) {
 			delete_post_meta( $post->ID, $key );
 		}
 	}
@@ -950,12 +1210,35 @@ final class FolderSync {
 		if ( '' === $path ) {
 			return 'skipped';
 		}
-		Folder::move( $path, Folder::TRASH . '/' . $path );
-		delete_post_meta( $document_id, FolderPaths::META );
-		delete_post_meta( $document_id, self::FILE_HASH );
-		delete_post_meta( $document_id, self::DB_HASH );
-		delete_post_meta( $document_id, self::CONFLICT );
+		$this->to_trash( $path );
+		$this->let_go( $document_id );
 		return $this->report( $path, 'trashed' );
+	}
+
+	/**
+	 * Moves a file into the folder's trash, next to any other with its name.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private function to_trash( string $path ): void {
+		$to = Folder::TRASH . '/' . $path;
+		$n  = 2;
+		while ( Folder::exists( $to ) ) {
+			$to = Folder::TRASH . '/' . FolderPaths::stem( $path ) . ' ' . $n . '.md';
+			++$n;
+		}
+		Folder::move( $path, $to );
+	}
+
+	/**
+	 * Forgets a document's file.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	private function let_go( int $document_id ): void {
+		foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::IMPORTING, self::WRITING ) as $key ) {
+			delete_post_meta( $document_id, $key );
+		}
 	}
 
 	/**
@@ -1021,52 +1304,47 @@ final class FolderSync {
 	 * Trashes the document of a file that's gone.
 	 *
 	 * @param string $path Path in the folder.
+	 * @return string[] Files still there of documents trashed along with it.
 	 */
-	private function gone( string $path ): void {
+	private function gone( string $path ): array {
 		$id = $this->paths->document( $path );
 		if ( $id <= 0 || 'trash' === get_post_status( $id ) ) {
 			$this->report( $path, 'missing' );
-			return;
+			return array();
 		}
-		if ( $this->edited_inside( get_post( $id ) ) ) {
-			// Changed in Cortext after the file went: write it back.
-			delete_post_meta( $id, self::FILE_HASH );
+		// Changed in Cortext after the file went, or not the folder owner's to
+		// delete: write it back.
+		$half = '' !== (string) get_post_meta( $id, self::IMPORTING, true );
+		$keep = ( ! $half && $this->edited_inside( get_post( $id ) ) ) || is_wp_error( Folder::paused( static fn() => Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id ) ) );
+		$this->let_go( $id );
+		if ( $keep ) {
+			if ( ! Folder::exists( $path ) ) {
+				$this->paths->store( $id, $path );
+			}
 			$this->write( $id, true );
 			$this->report( $path, 'restored' );
-			return;
-		}
-		$trashed = Folder::paused( static fn() => Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id ) );
-		if ( is_wp_error( $trashed ) ) {
-			$this->report( $path, 'failed: ' . $trashed->get_error_message() );
-			return;
+			return array();
 		}
 		update_post_meta( $id, self::WAS, $path );
-		delete_post_meta( $id, FolderPaths::META );
-		delete_post_meta( $id, self::FILE_HASH );
-		delete_post_meta( $id, self::DB_HASH );
 		$this->report( $path, 'trashed' );
+		$inner = array_filter( $this->documents_under( FolderPaths::stem( $path ) ), static fn( int $id ): bool => 'trash' === get_post_status( $id ) );
+		return array_values( array_filter( array_map( array( $this->paths, 'stored' ), $inner ), array( Folder::class, 'exists' ) ) );
 	}
 
 	/**
-	 * New files ordered so what they need exists first: by depth, and
-	 * collections first at each depth.
+	 * Files ordered so what they need exists first: by depth, and
+	 * collections first at each depth. Outer files go first, so a folder's
+	 * own page exists before what's in it; a collection's rows are always
+	 * deeper than it.
 	 *
-	 * @param array<string,string> $files Contents by path.
-	 * @return string[]
+	 * @param array<int,array{0:string,1:string}> $files Paths, with their
+	 *                                                   kind (see `job()`).
+	 * @return array<int,array{0:string,1:string}>
 	 */
 	public static function creation_order( array $files ): array {
-		$paths = array_keys( $files );
-		usort(
-			$paths,
-			static function ( string $a, string $b ) use ( $files ): int {
-				$a_collection = str_contains( $files[ $a ], "\n" . Schema::KEY . ':' );
-				$b_collection = str_contains( $files[ $b ], "\n" . Schema::KEY . ':' );
-				// Outer files first, so a folder's own page exists before what's
-				// in it; a collection's rows are always deeper than it.
-				return array( substr_count( $a, '/' ), ! $a_collection, $a ) <=> array( substr_count( $b, '/' ), ! $b_collection, $b );
-			}
-		);
-		return $paths;
+		$key = static fn( array $file ): array => array( substr_count( $file[0], '/' ), 'collection' !== $file[1], $file[0] );
+		usort( $files, static fn( array $a, array $b ): int => $key( $a ) <=> $key( $b ) );
+		return $files;
 	}
 
 	/**
@@ -1132,32 +1410,29 @@ final class FolderSync {
 			$params['cortext_collection'] = true;
 		}
 
-		$id = $this->insert(
+		return $this->insert(
 			$path,
 			$params,
 			array(
 				FolderPaths::META => $path,
-				self::IMPORTING   => 'making',
-			)
+				self::IMPORTING   => 'made',
+			),
+			fn( int $id ) => $this->adopt_uuid( $id, DocumentMarkdown::uuid( $data ) )
 		);
-		if ( $id <= 0 ) {
-			return 0;
-		}
-		$this->adopt_uuid( $id, DocumentMarkdown::uuid( $data ) );
-		update_post_meta( $id, self::IMPORTING, 'made' );
-		return $id;
 	}
 
 	/**
-	 * Makes a document with meta it has from the start, so a sync cut short
-	 * right after knows which file it's for.
+	 * Makes a document with meta it has from the start. It's all or nothing,
+	 * so a sync cut short never leaves one that doesn't say which file it's
+	 * for, and the next one doesn't make it twice.
 	 *
 	 * @param string              $path   Path, for the log.
 	 * @param array<string,mixed> $params Documents route parameters.
 	 * @param array<string,mixed> $meta   Meta.
+	 * @param callable(int):void  $finish What else it needs, given its ID.
 	 * @return int The new document's ID, or 0.
 	 */
-	private function insert( string $path, array $params, array $meta ): int {
+	private function insert( string $path, array $params, array $meta, callable $finish ): int {
 		$with_meta = static function ( $prepared ) use ( $meta ) {
 			if ( ! is_wp_error( $prepared ) ) {
 				$prepared->meta_input = $meta;
@@ -1166,7 +1441,15 @@ final class FolderSync {
 		};
 		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $with_meta, 100 );
 		try {
-			$created = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents', $params );
+			$created = Folder::whole(
+				static function () use ( $params, $finish ) {
+					$created = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents', $params );
+					if ( ! is_wp_error( $created ) ) {
+						$finish( (int) $created['id'] );
+					}
+					return $created;
+				}
+			);
 		} finally {
 			remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, $with_meta, 100 );
 		}
@@ -1217,14 +1500,13 @@ final class FolderSync {
 	private function check( int $id, string $path, string $contents, bool $force ): string {
 		$stored = $this->paths->stored( $id );
 		$moved  = $stored !== $path && ! Folder::same_file( $stored, $path );
-		$was    = (string) get_post_meta( $id, self::WAS, true );
-		$same   = ! $force && ! $moved && '' === $was && sha1( $contents ) === (string) get_post_meta( $id, self::FILE_HASH, true );
-		// A file that went and came back under another name was renamed.
-		$was = '' === $was ? $stored : $was;
-		delete_post_meta( $id, self::WAS );
-		if ( '' !== $was && $was !== $path && ! Folder::same_file( $was, $path ) ) {
-			$this->renamed[ $id ] = $was;
+		if ( $moved && '' !== $stored ) {
+			// A file that went and came back under another name was renamed.
+			add_post_meta( $id, self::WAS, $stored, true );
 		}
+		$state = (string) get_post_meta( $id, self::IMPORTING, true );
+		$print = sha1( $contents );
+		$same  = ! $force && ! $moved && '' === $state && '' === (string) get_post_meta( $id, self::WAS, true ) && $this->agrees( $id, $print );
 
 		if ( 'trash' === get_post_status( $id ) && $same && in_array( $id, Folder::pending(), true ) ) {
 			// Trashed in Cortext while its file was out of reach.
@@ -1233,7 +1515,7 @@ final class FolderSync {
 		if ( 'trash' === get_post_status( $id ) ) {
 			// Edited after it was trashed in Cortext: bring it back, with
 			// what was trashed along with it, at this file.
-			$restored = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/restore' );
+			$restored = $this->restore( $id, $path );
 			if ( is_wp_error( $restored ) ) {
 				return $this->report( $path, 'failed: ' . $restored->get_error_message() );
 			}
@@ -1241,8 +1523,10 @@ final class FolderSync {
 			return 'apply';
 		}
 
-		if ( 'git' === get_post_meta( $id, self::HELD, true ) ) {
-			// The merge was fixed in the file: read it as any other change.
+		$held = (string) get_post_meta( $id, self::HELD, true );
+		if ( 'git' === $held || ( 'refused' === $held && get_post_meta( $id, self::CONFLICT, true ) !== $print ) ) {
+			// The merge was fixed in the file, or the file changed again:
+			// read it as any other change.
 			delete_post_meta( $id, self::HELD );
 			delete_post_meta( $id, self::CONFLICT );
 		}
@@ -1253,13 +1537,17 @@ final class FolderSync {
 		if ( $same ) {
 			return $this->report( $path, 'unchanged' );
 		}
-		if ( ! $force && ! $this->is_unfinished_import( $id, $path, $contents ) ) {
+		$unfinished = '' !== $state && ( 'made' !== $state || $this->is_unfinished_import( $id, $path, $contents ) );
+		if ( ! $force && ! $unfinished ) {
 			// Changed in Cortext too, or never agreed with this file, like one
 			// already in a folder just chosen: there's no telling which wins.
 			$agreed = '' !== (string) get_post_meta( $id, self::DB_HASH, true );
 			$post   = get_post( $id );
-			if ( ( ! $agreed || $this->edited_inside( $post ) ) && $this->markdown( $post, $path, $contents ) !== $contents ) {
-				return $this->conflict( $id, $path, $contents );
+			if ( ! $agreed || $this->edited_inside( $post ) ) {
+				$output = $this->markdown( $post, $path, $contents );
+				if ( $output !== $contents && ( $agreed || ! $this->says_the_same( $id, $path, $contents, $output ) ) ) {
+					return $this->conflict( $id, $path, $contents );
+				}
 			}
 		}
 		if ( $moved ) {
@@ -1268,7 +1556,34 @@ final class FolderSync {
 		return 'apply';
 	}
 
-
+	/**
+	 * Takes a document out of the trash for its file. One whose page or
+	 * collection stays there can't go back into it: it goes in the page
+	 * that stands for the folder its file is in.
+	 *
+	 * @param int    $id   Document ID.
+	 * @param string $path Path in the folder.
+	 * @return mixed|WP_Error
+	 */
+	private function restore( int $id, string $path ) {
+		$before = (string) get_post_meta( $id, self::IMPORTING, true );
+		update_post_meta( $id, self::IMPORTING, '' === $before ? 'reading' : $before );
+		if ( null !== ( new TrashCascade() )->restore_container_error( $id ) && current_user_can( 'edit_post', $id ) ) {
+			$parent = $this->owner( $path );
+			DocumentPlacement::place_in_tree( $id );
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_parent' => $parent,
+				)
+			);
+		}
+		$restored = Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/restore' );
+		if ( is_wp_error( $restored ) && '' === $before ) {
+			delete_post_meta( $id, self::IMPORTING );
+		}
+		return $restored;
+	}
 
 	/**
 	 * Applies one pass of a collection file's properties: `create` makes
@@ -1285,7 +1600,7 @@ final class FolderSync {
 		list( $data ) = FrontMatter::split( $contents );
 		$lines        = (array) ( $data[ Schema::KEY ] ?? array() );
 		$records      = Schema::read( $data );
-		if ( array() === $records ) {
+		if ( array() === $records || ! current_user_can( 'edit_post', $id ) ) {
 			return;
 		}
 		// A line that doesn't read as a property, like one with a typo, says
@@ -1436,16 +1751,25 @@ final class FolderSync {
 	 * @param int    $id       Document ID.
 	 * @param string $path     Path in the folder.
 	 * @param string $contents File contents.
+	 * @return bool Whether it all went in.
 	 */
-	private function apply( int $id, string $path, string $contents ): void {
-		$reader = new DocumentMarkdown( new Links( $this->paths, $path, $this->renamed[ $id ] ?? '' ) );
-		$parsed = $reader->from_markdown( $contents, $id );
+	private function apply( int $id, string $path, string $contents ): bool {
+		$was     = $this->was( $id, $path );
+		$reader  = new DocumentMarkdown( new Links( $this->paths, $path, $was ) );
+		$parsed  = $reader->from_markdown( $contents, $id );
+		$refused = null;
+		$ask     = static function ( string $method, string $route, array $params = array() ) use ( &$refused ): void {
+			$done = Abilities::dispatch( $method, $route, $params );
+			if ( is_wp_error( $done ) && in_array( $done->get_error_data()['status'] ?? 0, array( 401, 403 ), true ) ) {
+				$refused = $refused ?? $done;
+			}
+		};
 
 		$now    = ( new Documents() )->membership_ids( $id );
 		$add    = array_values( array_diff( $parsed['collections'], $now ) );
 		$remove = array_values( array_diff( $now, $parsed['collections'] ) );
 		if ( array() !== $add || array() !== $remove ) {
-			Abilities::dispatch(
+			$ask(
 				'PATCH',
 				'/cortext/v1/documents/' . $id . '/traits',
 				array(
@@ -1459,7 +1783,7 @@ final class FolderSync {
 
 		$post  = get_post( $id );
 		$title = $parsed['title'] ?? self::title_from_path( $path );
-		if ( isset( $this->renamed[ $id ] ) && basename( $path ) !== basename( $this->paths->path( $post ) ) && $title === $post->post_title ) {
+		if ( '' !== $was && basename( $path ) !== basename( $this->paths->path( $post ) ) && $title === $post->post_title ) {
 			// Renamed outside Cortext without touching the title: the file
 			// name is the new title.
 			$title = self::title_from_path( $path );
@@ -1467,18 +1791,19 @@ final class FolderSync {
 
 		// A locked document takes no edits: unlock it while the file's
 		// changes go in, and lock it again after if the file says so.
-		if ( DocumentFreeze::is_frozen( $id ) ) {
-			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/unfreeze' );
+		$was_frozen = DocumentFreeze::is_frozen( $id );
+		if ( $was_frozen ) {
+			$ask( 'POST', '/cortext/v1/documents/' . $id . '/unfreeze' );
 		}
 
-		$meta = array( DocumentIdentity::META_KEY => $parsed['icon'] ) + self::changed_meta( $id, $parsed['meta'] );
+		$meta = array( DocumentIdentity::META_KEY => $parsed['icon'] ) + self::changed_meta( $id, self::with_hidden_links( $id, $parsed['meta'] ), 'made' === get_post_meta( $id, self::IMPORTING, true ) );
 		if ( Document::is_collection( $id ) ) {
 			$meta[ Document::SINGULAR_NAME_META ] = $parsed['singular'];
 			if ( null !== $parsed['layout'] ) {
 				$meta['cortext_detail_layout'] = $parsed['layout'];
 			}
 			if ( ! in_array( 'kind_of', $parsed['unread'], true ) && TraitHierarchy::parents( $id ) !== $parsed['kind_of'] ) {
-				Abilities::dispatch( 'PUT', '/cortext/v1/documents/' . $id . '/kind-of', array( 'collection_ids' => $parsed['kind_of'] ) );
+				$ask( 'PUT', '/cortext/v1/documents/' . $id . '/kind-of', array( 'collection_ids' => $parsed['kind_of'] ) );
 			}
 		}
 		$params = array(
@@ -1500,10 +1825,10 @@ final class FolderSync {
 		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, $params );
 		if ( is_wp_error( $saved ) ) {
 			$this->report( $path, 'failed: ' . $saved->get_error_message() );
-			if ( $parsed['frozen'] ) {
+			if ( $was_frozen ) {
 				Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
 			}
-			return;
+			return false;
 		}
 
 		$this->apply_author( $id, $parsed['author'] );
@@ -1517,21 +1842,58 @@ final class FolderSync {
 
 		$archived = Documents::STATUS_ARCHIVED === get_post_status( $id );
 		if ( $parsed['archived'] !== $archived ) {
-			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . ( $parsed['archived'] ? '/archive' : '/unarchive' ) );
+			$ask( 'POST', '/cortext/v1/documents/' . $id . ( $parsed['archived'] ? '/archive' : '/unarchive' ) );
 		}
 		if ( $parsed['frozen'] ) {
-			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
+			$ask( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
 		}
-		$this->unread[ $id ] = array_merge( $parsed['unread'], $this->unread_settings( $id, $contents ) );
-		$this->changed[]     = $id;
+		$this->changed[] = $id;
 		self::bump_revision( $id );
+		if ( null !== $refused ) {
+			$this->report( $path, 'failed: ' . $refused->get_error_message() );
+			return false;
+		}
 		$this->report( $path, 'applied' );
+		return true;
+	}
+
+	/**
+	 * Where a document's file was before it was renamed or moved outside
+	 * Cortext, or empty when it wasn't.
+	 *
+	 * @param int    $id   Document ID.
+	 * @param string $path Path in the folder.
+	 */
+	private function was( int $id, string $path ): string {
+		$was = (string) get_post_meta( $id, self::WAS, true );
+		return $was === $path || Folder::same_file( $was, $path ) ? '' : $was;
+	}
+
+	/**
+	 * Relation values with the documents the folder's owner can't read. The
+	 * file leaves those out, which isn't the same as taking them away.
+	 *
+	 * @param int                 $id   Document ID.
+	 * @param array<string,mixed> $meta Meta by key, from the file.
+	 * @return array<string,mixed>
+	 */
+	private static function with_hidden_links( int $id, array $meta ): array {
+		foreach ( $meta as $key => $value ) {
+			if ( ! preg_match( '/^field-(\d+)$/', $key, $match ) || 'relation' !== get_post_meta( (int) $match[1], 'type', true ) ) {
+				continue;
+			}
+			$hidden = array_filter( \Cortext\Relations::relation_values( $id, (int) $match[1] ), static fn( int $target ): bool => ! Folder::can_read( $target ) );
+			if ( array() !== $hidden ) {
+				$meta[ $key ] = array_values( array_unique( array_merge( array_map( 'intval', array_filter( (array) $value ) ), $hidden ) ) );
+			}
+		}
+		return $meta;
 	}
 
 	/**
 	 * Entries for a collection's settings that weren't read: all of them in
 	 * a file that isn't a collection's, and `properties` when some of its
-	 * lines don't read as one.
+	 * lines don't read as one or couldn't be made into one.
 	 *
 	 * @param int    $id       Document ID.
 	 * @param string $contents File contents.
@@ -1542,7 +1904,9 @@ final class FolderSync {
 		if ( ! Document::is_collection( $id ) ) {
 			return array_values( array_filter( array( 'singular', 'kind_of', 'layout', Schema::KEY ), static fn( string $name ): bool => isset( $data[ $name ] ) ) );
 		}
-		return count( Schema::read( $data ) ) === count( (array) ( $data[ Schema::KEY ] ?? array() ) ) ? array() : array( Schema::KEY );
+		$records = Schema::read( $data );
+		$made    = array_filter( array_column( ( new Schema() )->resolve( get_post( $id ), $records ), 'id' ) );
+		return count( $made ) === count( (array) ( $data[ Schema::KEY ] ?? array() ) ) ? array() : array( Schema::KEY );
 	}
 
 	/**
@@ -1555,21 +1919,35 @@ final class FolderSync {
 	 * @param string $contents File contents.
 	 */
 	private function settle( int $id, string $path, string $contents ): void {
-		if ( str_starts_with( $this->log[ $path ] ?? '', 'failed' ) ) {
-			return;
-		}
+		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path, $this->was( $id, $path ) ) ) )->from_markdown( $contents, $id );
+		// Linking rows appends to the other side of their relations; put
+		// each list back in its file's order.
+		$complete     = Folder::whole( fn(): bool => $this->keep_relation_order( $id, $parsed['meta'] ) );
 		$post         = get_post( $id );
 		list( $data ) = FrontMatter::split( $contents );
 		$uuid         = (string) get_post_meta( $id, Identity::META_KEY, true );
 		if ( DocumentMarkdown::uuid( $data ) !== $uuid ) {
 			// Only the `id` line is added; what the person wrote stays.
 			$with_id = FrontMatter::with_entry( $contents, DocumentMarkdown::id_entry( $data ), $uuid );
+			update_post_meta( $id, self::WRITING, sha1( $with_id ) );
 			if ( 'written' === Folder::write( $path, $with_id, sha1( $contents ) ) ) {
 				$contents = $with_id;
 			}
 		}
-		$this->agree( $post, $contents );
-		$this->remember_unread( $post, $this->unread[ $id ] ?? array() );
+		Folder::whole(
+			function () use ( $id, $post, $contents, $parsed, $complete ): void {
+				$this->remember_unread( $post, array_merge( $parsed['unread'], $this->unread_settings( $id, $contents ) ) );
+				$this->agree( $post, $contents );
+				// The file just read already says what the document does.
+				Folder::unqueue( array( $id ) );
+				if ( ! $complete ) {
+					// But the document holds more: it's written again, and until
+					// then a file edited outside doesn't take that away.
+					update_post_meta( $id, self::DB_HASH, 'more' );
+					Folder::mark( array( $id ) );
+				}
+			}
+		);
 	}
 
 	/**
@@ -1596,42 +1974,57 @@ final class FolderSync {
 	 * Puts a document's relation values in its file's order, when they
 	 * hold the same documents in another order.
 	 *
-	 * @param int    $id       Document ID.
-	 * @param string $path     Path in the folder.
-	 * @param string $contents File contents.
+	 * @param int                 $id   Document ID.
+	 * @param array<string,mixed> $meta Meta by key, from the file.
+	 * @return bool Whether they hold the same documents: another file can
+	 *              link to this one, which doesn't say so yet.
 	 */
-	private function keep_relation_order( int $id, string $path, string $contents ): void {
-		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->from_markdown( $contents, $id );
-		foreach ( $parsed['meta'] as $key => $value ) {
-			if ( ! is_array( $value ) || ! preg_match( '/^field-(\d+)$/', $key, $match ) || 'relation' !== get_post_meta( (int) $match[1], 'type', true ) ) {
+	private function keep_relation_order( int $id, array $meta ): bool {
+		$complete = true;
+		foreach ( $meta as $key => $value ) {
+			if ( ! preg_match( '/^field-(\d+)$/', $key, $match ) || 'relation' !== get_post_meta( (int) $match[1], 'type', true ) ) {
 				continue;
 			}
-			$wanted = array_map( 'intval', $value );
-			$stored = \Cortext\Relations::relation_values( $id, (int) $match[1] );
-			if ( $stored === $wanted || array_diff( $stored, $wanted ) !== array() || array_diff( $wanted, $stored ) !== array() ) {
+			$wanted = array_map( 'intval', array_filter( (array) $value ) );
+			$stored = array_values( array_filter( \Cortext\Relations::relation_values( $id, (int) $match[1] ), array( Folder::class, 'can_read' ) ) );
+			if ( $stored === $wanted ) {
+				continue;
+			}
+			if ( array_diff( $stored, $wanted ) !== array() || array_diff( $wanted, $stored ) !== array() ) {
+				$complete = false;
+				continue;
+			}
+			if ( count( $stored ) !== count( \Cortext\Relations::relation_values( $id, (int) $match[1] ) ) ) {
+				// Some aren't the folder owner's to see, nor to move around.
 				continue;
 			}
 			delete_post_meta( $id, $key );
 			foreach ( $wanted as $target ) {
 				add_post_meta( $id, $key, $target );
 			}
+			$this->changed[] = $id;
 		}
+		return $complete;
 	}
 
 	/**
 	 * Property meta without clearing what's already empty: the route
 	 * refuses to clear a value it can't read, and there's nothing to do.
 	 *
-	 * @param int                 $id   Document ID.
-	 * @param array<string,mixed> $meta Meta by key.
+	 * A new document clears nothing at all: what it has came from the other
+	 * side of a relation, in a file read before its own.
+	 *
+	 * @param int                 $id     Document ID.
+	 * @param array<string,mixed> $meta   Meta by key.
+	 * @param bool                $is_new Whether its file is making it.
 	 * @return array<string,mixed>
 	 */
-	private static function changed_meta( int $id, array $meta ): array {
+	private static function changed_meta( int $id, array $meta, bool $is_new ): array {
 		return array_filter(
 			$meta,
-			static function ( $value, string $key ) use ( $id ): bool {
+			static function ( $value, string $key ) use ( $id, $is_new ): bool {
 				$empty = null === $value || '' === $value || array() === $value;
-				return ! $empty || array() !== array_filter( get_post_meta( $id, $key, false ), static fn( $stored ): bool => '' !== $stored && null !== $stored );
+				return ! $empty || ( ! $is_new && array() !== array_filter( get_post_meta( $id, $key, false ), static fn( $stored ): bool => '' !== $stored && null !== $stored ) );
 			},
 			ARRAY_FILTER_USE_BOTH
 		);
@@ -1675,7 +2068,7 @@ final class FolderSync {
 			return 0;
 		}
 		$owner = $this->paths->document( $dir . '.md' );
-		return $owner > 0 ? $owner : $this->folder_page( $dir );
+		return $owner > 0 && 'trash' !== get_post_status( $owner ) ? $owner : $this->folder_page( $dir );
 	}
 
 	/**
@@ -1693,7 +2086,7 @@ final class FolderSync {
 			// Its file is there but not read yet; it becomes the page.
 			return 0;
 		}
-		$id = $this->insert(
+		return $this->insert(
 			$dir . '/',
 			array(
 				'status' => 'private',
@@ -1703,12 +2096,9 @@ final class FolderSync {
 			array(
 				FolderPaths::META => $dir . '.md',
 				self::FOLDER_ONLY => '1',
-			)
+			),
+			static fn( int $id ) => update_post_meta( $id, self::DB_HASH, ( new DocumentMarkdown() )->fingerprint( get_post( $id ) ) )
 		);
-		if ( $id > 0 ) {
-			update_post_meta( $id, self::DB_HASH, ( new DocumentMarkdown() )->fingerprint( get_post( $id ) ) );
-		}
-		return $id;
 	}
 
 	/**

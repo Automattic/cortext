@@ -231,6 +231,14 @@ function notifyFolderChanged( detail ) {
 		} );
 }
 
+// Writing or reading a large folder takes minutes, so the Dock or taskbar
+// icon shows how it goes.
+function showFolderProgress( done ) {
+	if ( mainWindow && ! mainWindow.isDestroyed() ) {
+		mainWindow.setProgressBar( done === null ? -1 : done );
+	}
+}
+
 async function chooseMarkdownFolder() {
 	if ( ! markdownFolder ) {
 		return;
@@ -281,6 +289,7 @@ async function startMarkdownFolder( runtimeOrigin, authToken ) {
 		authToken,
 		onChanged: notifyFolderChanged,
 		onEnabledChange: refreshMenu,
+		onProgress: showFolderProgress,
 	} );
 	try {
 		const state = await folder.getState();

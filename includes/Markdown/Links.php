@@ -55,7 +55,7 @@ final class Links {
 			// Not written yet, as early in a first export: give it the path
 			// its file will have, so links don't depend on writing order.
 			$post = get_post( $document_id );
-			if ( ! $post instanceof \WP_Post || Document::POST_TYPE !== $post->post_type || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			if ( ! $post instanceof \WP_Post || Document::POST_TYPE !== $post->post_type || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! Folder::can_read( $document_id ) ) {
 				return null;
 			}
 			$to = $this->paths->path( $post );

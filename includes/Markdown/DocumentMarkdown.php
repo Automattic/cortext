@@ -64,8 +64,10 @@ final class DocumentMarkdown {
 	 * @param string|null $current The file as it is, if any.
 	 * @param string[]    $keep    Entries that keep their lines in it,
 	 *                             because Cortext couldn't read them.
+	 * @param string[]    $drop    Entries that were Cortext's and no longer
+	 *                             are, like a property's former name.
 	 */
-	public function to_markdown( WP_Post $post, ?string $current = null, array $keep = array() ): string {
+	public function to_markdown( WP_Post $post, ?string $current = null, array $keep = array(), array $drop = array() ): string {
 		$icon = '' !== (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
 		$body = $this->writer->convert( $this->body( $post->post_content, $icon, (int) get_post_thumbnail_id( $post ) > 0 ) );
 		$data = $this->entries( $post );
@@ -77,7 +79,7 @@ final class DocumentMarkdown {
 			$data   = array( self::OTHER_ID => $data['id'] ) + $data;
 			$keep[] = 'id';
 		}
-		$owned = array_merge( self::RESERVED, array( Properties::TRAITS ), ( new Properties( $this->links ) )->names( $post, self::RESERVED ) );
+		$owned = array_merge( self::RESERVED, array( Properties::TRAITS ), ( new Properties( $this->links ) )->names( $post, self::RESERVED ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
 	}
 
