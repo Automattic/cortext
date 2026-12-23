@@ -5,6 +5,7 @@ import { store as coreDataStore } from '@wordpress/core-data';
 import { store as noticesStore } from '@wordpress/notices';
 import { __ } from '@wordpress/i18n';
 
+import keepEditsDuringSave from './keepEditsDuringSave';
 import { useRecents } from './useRecents';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 
@@ -153,6 +154,7 @@ export default function useAutosave( options = {} ) {
 			maybePromoteStatus();
 			lastSaveAtRef.current = Date.now();
 			let editsAtRequestStart;
+			let stopKeepingEdits;
 			try {
 				const request = save();
 				// savePost() synchronously writes its serialized content before its
@@ -161,9 +163,12 @@ export default function useAutosave( options = {} ) {
 				editsAtRequestStart = registry
 					.select( coreDataStore )
 					.getReferenceByDistinctEdits();
+				stopKeepingEdits = keepEditsDuringSave( registry );
 				await request;
 			} catch {
 				return { didSave: false, hasPendingEdits: false };
+			} finally {
+				stopKeepingEdits?.();
 			}
 			// Core resolves savePost() after REST failures. Read the result from
 			// the editor store before treating the flush as successful.
