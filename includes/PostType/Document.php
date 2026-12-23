@@ -1808,6 +1808,8 @@ final class Document {
 
 		if ( null !== $in_tree && '' !== (string) $in_tree && '0' !== (string) $in_tree ) {
 			$args['meta_query'] = array_merge( $args['meta_query'] ?? array(), array( DocumentPlacement::in_tree_meta_clause() ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+
+			$args[ DocumentPlacement::TOP_LEVEL_QUERY_VAR ] = array( 0 ) === array_map( 'intval', $args['post_parent__in'] ?? array() );
 		}
 		if ( null !== $with_trait && '' !== (string) $with_trait ) {
 			$term_id = TraitTaxonomy::term_id_for_trait( (int) $with_trait );

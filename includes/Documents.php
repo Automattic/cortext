@@ -51,6 +51,10 @@ final class Documents {
 	public const STATUS_TRASH    = 'trash';
 
 	public const DEFAULT_STATUSES = array( 'publish', 'draft', 'private' );
+
+	/** Every status a document keeps between requests. */
+	public const ALL_STATUSES = array( ...self::DEFAULT_STATUSES, self::STATUS_ARCHIVED, self::STATUS_TRASH );
+
 	public const DEFAULT_PER_PAGE = 20;
 
 	// The command palette previews at most this many tables per document.
@@ -574,7 +578,7 @@ final class Documents {
 			return self::DEFAULT_STATUSES;
 		}
 
-		$allowed = array_merge( self::DEFAULT_STATUSES, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ) );
+		$allowed = self::ALL_STATUSES;
 		$valid   = array_values( array_intersect( $candidates, $allowed ) );
 
 		return empty( $valid ) ? self::DEFAULT_STATUSES : $valid;
@@ -1021,7 +1025,7 @@ final class Documents {
 		$query = new WP_Query(
 			array(
 				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array_merge( self::DEFAULT_STATUSES, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ) ),
+				'post_status'    => self::ALL_STATUSES,
 				'fields'         => 'ids',
 				'posts_per_page' => max( 1, $limit ),
 				'orderby'        => 'ID',
