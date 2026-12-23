@@ -17,6 +17,7 @@ import {
 	useEntityRecord,
 	store as coreStore,
 } from '@wordpress/core-data';
+import { useViewportMatch } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
@@ -933,7 +934,8 @@ export default function DocumentInspectorSidebar( {
 		selectedTabId = activeArea;
 	}
 	const scope = useInspectorScope();
-	const { enableComplementaryArea } = useDispatch( interfaceStore );
+	const { enableComplementaryArea, disableComplementaryArea } =
+		useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
 			enableComplementaryArea( scope, DOCUMENT_INSPECTOR );
@@ -959,6 +961,16 @@ export default function DocumentInspectorSidebar( {
 		},
 		[ enableComplementaryArea, scope ]
 	);
+
+	// On a narrow screen the list covers the document, so it makes way for the
+	// version picked in it.
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	const openRevision = ( revisionId ) => {
+		selectRevision( revisionId );
+		if ( isNarrow ) {
+			disableComplementaryArea( scope );
+		}
+	};
 
 	// History is a sidebar of its own, with just its list.
 	const historyTabs = [
@@ -1012,7 +1024,7 @@ export default function DocumentInspectorSidebar( {
 						currentRevisionId={ currentRevisionId }
 						postId={ postId }
 						postType={ postType }
-						selectRevision={ selectRevision }
+						selectRevision={ openRevision }
 					/>
 				</InspectorComplementaryArea>
 			) }

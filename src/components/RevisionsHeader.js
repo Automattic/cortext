@@ -1,7 +1,8 @@
 import { Button } from '@wordpress/components';
+import { useViewportMatch } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
-import { cog, seen, unseen } from '@wordpress/icons';
+import { backup, cog, seen, unseen } from '@wordpress/icons';
 import { store as interfaceStore } from '@wordpress/interface';
 
 import {
@@ -84,16 +85,22 @@ export default function RevisionsHeader( {
 		);
 	}
 
+	// On a narrow screen the versions cover the one on screen, so this is the
+	// way back to them.
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	let sidebarLabel = isSidebarOpen
+		? __( 'Hide sidebar', 'cortext' )
+		: __( 'Show sidebar', 'cortext' );
+	if ( isNarrow ) {
+		sidebarLabel = __( 'History', 'cortext' );
+	}
+
 	return (
 		<div className="cortext-revisions-header">
 			<div className="cortext-revisions-header__tools">
 				<Button
-					icon={ cog }
-					label={
-						isSidebarOpen
-							? __( 'Hide sidebar', 'cortext' )
-							: __( 'Show sidebar', 'cortext' )
-					}
+					icon={ isNarrow ? backup : cog }
+					label={ sidebarLabel }
 					isPressed={ isSidebarOpen }
 					onClick={ () =>
 						isSidebarOpen
