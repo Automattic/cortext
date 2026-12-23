@@ -797,6 +797,16 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( array(), Relations::relation_values( $new_row_id, $forward_field ) );
 		$this->assertSame( array( $row_id ), Relations::relation_values( $hidden, $reverse_field ) );
 		$this->assertSame( 'Keep me', get_post_meta( $new_row_id, Relations::meta_key( $notes_field ), true ) );
+		$this->assertSame(
+			array(
+				array(
+					'id'     => $forward_field,
+					'title'  => 'Related',
+					'reason' => 'hidden_collection',
+				),
+			),
+			$result['skipped_fields']
+		);
 	}
 
 	public function test_duplicate_row_recomputes_formula_values_in_a_secondary_membership(): void {

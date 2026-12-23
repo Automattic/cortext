@@ -38,7 +38,24 @@ final class RowsFilterQuery {
 	 *
 	 * @param bool $public_view Whether relations sort by the rows visitors see.
 	 */
+	/**
+	 * Swaps a compiled filter clause for another, or returns null to keep it.
+	 *
+	 * @var (callable(string,array):?array)|null
+	 */
+	private $replace_clause = null;
+
 	public function __construct( private bool $public_view = false ) {}
+
+	/**
+	 * Lets the caller swap the compiled clause of a property filter, for
+	 * values the database doesn't hold.
+	 *
+	 * @param callable $replace Gets the field key and clause; returns the new clause or null.
+	 */
+	public function replace_clauses_with( callable $replace ): void {
+		$this->replace_clause = $replace;
+	}
 
 	/**
 	 * Builds a row-query field schema for one collection.
@@ -708,7 +725,7 @@ final class RowsFilterQuery {
 			);
 		}
 
-		return match ( $type ) {
+		$clause = match ( $type ) {
 			'text', 'email', 'phone', 'url' => $this->text_filter_sql( $field_key, $operator, $value ),
 			'number' => $this->number_filter_sql( $field_key, $operator, $value ),
 			'date', 'datetime' => $this->date_filter_sql( $field_key, $type, $operator, $value ),
@@ -717,6 +734,10 @@ final class RowsFilterQuery {
 			'checkbox' => $this->checkbox_filter_sql( $field_key, $operator ),
 			default => $this->invalid_filter_field_type(),
 		};
+		if ( null === $this->replace_clause || is_wp_error( $clause ) ) {
+			return $clause;
+		}
+		return ( $this->replace_clause )( $field_key, $clause ) ?? $clause;
 	}
 
 	private function title_filter_sql( string $operator, mixed $value ): array|WP_Error {

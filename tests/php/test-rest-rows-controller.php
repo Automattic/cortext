@@ -39,6 +39,7 @@ use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\SavedViewToken;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -1914,7 +1915,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
 	}
 
-	public function test_view_context_serves_stored_formula_values(): void {
+	public function test_view_context_calculates_formulas_without_storing_them(): void {
 		$fixture    = $this->create_collection_fixture( 'formula-view', 'number', 'publish' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
 		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
@@ -1932,19 +1933,351 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		wp_set_current_user( 0 );
 		$view = $this->query_rows(
-			$params + array(
+			array(
+				'trait'   => $fixture['collection_id'],
 				'context' => 'view',
 				'source'  => PublicViewFields::source_token( $page_id ),
 			)
 		);
 		$this->assertSame( 200, $view->get_status() );
-		$this->assertSame( -999.0, (float) $view->get_data()['rows'][0]['meta'][ $key ] );
+		$this->assertSame( 0.0, $view->get_data()['rows'][0]['meta'][ $key ] );
 		$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
 
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$edit = $this->query_rows( $params );
 		$this->assertSame( 200, $edit->get_status() );
 		$this->assertNotSame( '-999', get_post_meta( $row_id, $key, true ) );
+	}
+
+	public function test_wp_v2_view_context_calculates_formulas_without_storing_them(): void {
+		$fixture    = $this->create_collection_fixture( 'wpv2-formula-view', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		$key        = "field-{$formula_id}";
+		update_post_meta( $row_id, $key, '-999' );
+
+		wp_set_current_user( 0 );
+		$single = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$row_id}" ) );
+		$this->assertSame( 200, $single->get_status() );
+		$this->assertSame( 0.0, $single->get_data()['cortext_hydrated_meta'][ $key ] );
+
+		$list = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$list->set_param( 'include', array( $row_id ) );
+		$records = rest_do_request( $list )->get_data();
+		$this->assertSame( array( $row_id ), array_column( $records, 'id' ) );
+		$this->assertSame( 0.0, $records[0]['cortext_hydrated_meta'][ $key ] );
+
+		$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->get_document_record( $row_id, 'cortext_hydrated_meta' );
+		$this->assertNotSame( '-999', get_post_meta( $row_id, $key, true ) );
+	}
+
+	public function test_public_reads_never_show_a_stored_formula_value_from_a_private_rollup(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'private-invoices', 'number' );
+		$source      = $this->create_collection_fixture( 'public-projects', 'text', 'publish' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$this->add_field_to_collection(
+			$source['collection_id'],
+			'rollup',
+			array(
+				'rollup_relation_field_id' => (string) $relation_id,
+				'rollup_target_field_id'   => (string) $target['field_id'],
+				'rollup_aggregator'        => 'sum',
+				'rollup_target_type'       => 'number',
+			)
+		);
+		$formula_id = $this->create_formula_field( $source['collection_id'], 'Invoiced', 'prop("Rollup") + 0' );
+		$key        = "field-{$formula_id}";
+		$row_id     = $this->create_row_for_collection( $source['collection_id'], 'Launch' );
+		$invoice_id = $this->create_row_fixture( $target['collection_id'], 'Invoice', 'private', array( "field-{$target['field_id']}" => '999' ) );
+		add_post_meta( $row_id, "field-{$relation_id}", (string) $invoice_id );
+		FormulaMaterializer::recompute_row( $source['collection_id'], $row_id );
+		$this->assertSame( 999.0, (float) get_post_meta( $row_id, $key, true ), 'An editor stores the private sum.' );
+
+		$page_id = $this->create_page_showing( $source['collection_id'], array( 'fields' => array( $key ) ) );
+
+		$rows   = $this->query_public_rows( $source['collection_id'], $page_id );
+		$single = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$row_id}" ) );
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) );
+
+		// A visitor can't list the invoices, so the rollup reads none, as the
+		// rollup column shows it to them.
+		$this->assertSame( 0.0, $single->get_data()['cortext_hydrated_meta'][ $key ] );
+		$this->assertSame( 0.0, $rows->get_data()['rows'][0]['meta'][ $key ] );
+		$this->assertSame( 0.0, $values['fields'][ $formula_id ] );
+		$this->assertSame( 999.0, (float) get_post_meta( $row_id, $key, true ) );
+	}
+
+	public function test_public_rows_calculate_a_formula_over_a_private_rollup_as_the_visitor(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture = $this->create_relation_rollup_fixture( 'payroll' ); // Sum rollup: 10 + 20 + 30, target private.
+		$source  = $fixture['source_collection_id'];
+		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
+		wp_update_post(
+			array(
+				'ID'         => $fixture['sum_field_id'],
+				'post_title' => 'Salary sum',
+			)
+		);
+		foreach ( array( $source, $fixture['source_row_id'] ) as $post_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		$formula_id = $this->create_formula_field( $source, 'Doubled', 'prop("Salary sum") * 2' );
+		$key        = "field-{$formula_id}";
+		$this->assertSame( 120.0, (float) $this->source_row_meta( $fixture )[ $key ] ); // The editor's read stores 120.
+
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array( $key ) ) );
+		$rows    = array_column( $this->query_public_rows( $source, $page_id )->get_data()['rows'], null, 'id' );
+		$this->assertSame( 0.0, (float) $rows[ $fixture['source_row_id'] ]['meta'][ $key ] );
+
+		$document = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$fixture['source_row_id']}" ) );
+		$this->assertSame( 200, $document->get_status() );
+		$this->assertSame( 120.0, (float) get_post_meta( $fixture['source_row_id'], $key, true ) ); // Public reads don't store.
+	}
+
+	public function test_public_views_sort_group_and_filter_by_the_values_visitors_see(): void {
+		$fixture = $this->live_order_fixture();
+		$key     = $fixture['key'];
+		$order   = array(
+			'field'     => $key,
+			'direction' => 'desc',
+		);
+		$filter  = array(
+			array(
+				'field'    => $key,
+				'operator' => 'greaterThan',
+				'value'    => 7,
+			),
+		);
+		$page_id = $this->create_page_showing(
+			$fixture['source'],
+			array(
+				'fields'  => array( 'title', $key ),
+				'sort'    => $order,
+				'filters' => $filter,
+			)
+		);
+		$titles  = fn( array $params ): array => array_map(
+			static fn( array $row ): string => $row['title']['raw'],
+			$this->query_public_rows( $fixture['source'], $page_id, $params )->get_data()['rows']
+		);
+
+		// Stored, the draft invoice puts Beta first at 1005. Visitors don't
+		// see it, so Beta reads 5 and Alpha's 10 leads.
+		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'sort' => $order ) ) );
+		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'group' => $order ) ) );
+		$this->assertSame(
+			array( 'Beta' ),
+			$titles(
+				array(
+					'per_page' => 1,
+					'page'     => 2,
+					'sort'     => $order,
+				)
+			)
+		);
+
+		// The saved filter keeps the rows whose live value matches. The test
+		// database doesn't run WHERE, so check the query asks for Alpha alone.
+		global $wpdb;
+		$sql     = array();
+		$capture = static function ( string $request ) use ( &$sql ): string {
+			$sql[] = $request;
+			return $request;
+		};
+		add_filter( 'posts_request', $capture );
+		$titles( SavedViewToken::args_for( $fixture['source'], array( 'filters' => $filter ) ) );
+		remove_filter( 'posts_request', $capture );
+		$this->assertStringContainsString( "{$wpdb->posts}.ID IN ({$fixture['alpha']})", implode( "\n", $sql ) );
+		$this->assertSame( 1005.0, (float) get_post_meta( $fixture['beta'], $key, true ) );
+	}
+
+	/**
+	 * Two published projects whose formula sums their invoices: Beta links
+	 * one of 5 and a draft of 1000, Alpha one of 10. Stored as an editor
+	 * calculates them, and created in that order.
+	 *
+	 * @return array{source:int,key:string,alpha:int,beta:int}
+	 */
+	private function live_order_fixture(): array {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'live-invoices', 'number', 'publish' );
+		$source      = $this->create_collection_fixture( 'live-projects', 'text', 'publish' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$formula_id  = $this->create_formula_field( $source['collection_id'], 'Invoiced', 'prop("Relation").map(current.prop("Score")).sum()' );
+		$amount      = "field-{$target['field_id']}";
+		$rows        = array(
+			'beta'  => array(
+				$this->create_row_fixture( $target['collection_id'], 'Five', 'publish', array( $amount => '5' ) ),
+				$this->create_row_fixture( $target['collection_id'], 'Draft', 'draft', array( $amount => '1000' ) ),
+			),
+			'alpha' => array( $this->create_row_fixture( $target['collection_id'], 'Ten', 'publish', array( $amount => '10' ) ) ),
+		);
+		$ids         = array();
+		foreach ( $rows as $name => $invoices ) {
+			$ids[ $name ] = $this->create_row_for_collection( $source['collection_id'], ucfirst( $name ) );
+			foreach ( $invoices as $invoice ) {
+				add_post_meta( $ids[ $name ], "field-{$relation_id}", (string) $invoice );
+			}
+			FormulaMaterializer::recompute_row( $source['collection_id'], $ids[ $name ] );
+		}
+		$this->assertSame( 1005.0, (float) get_post_meta( $ids['beta'], "field-{$formula_id}", true ) );
+
+		return array(
+			'source' => $source['collection_id'],
+			'key'    => "field-{$formula_id}",
+		) + $ids;
+	}
+
+	public function test_public_rows_calculate_a_formula_over_a_rollup_without_draft_targets(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_relation_rollup_fixture( 'draftsum' );
+		$source  = $fixture['source_collection_id'];
+		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
+		wp_update_post(
+			array(
+				'ID'         => $fixture['sum_field_id'],
+				'post_title' => 'Total',
+			)
+		);
+		foreach ( array( $source, $target ) as $collection_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $collection_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		wp_update_post(
+			array(
+				'ID'          => $fixture['trashed_target_id'],
+				'post_status' => 'draft',
+			)
+		);
+		$formula_id = $this->create_formula_field( $source, 'Doubled', 'prop("Total") * 2' );
+		$key        = "field-{$formula_id}";
+		$this->assertSame( 120.0, (float) $this->source_row_meta( $fixture )[ $key ] );
+
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array( $key ) ) );
+		$rows    = array_column( $this->query_public_rows( $source, $page_id )->get_data()['rows'], null, 'id' );
+		$this->assertSame( 60.0, (float) $rows[ $fixture['source_row_id'] ]['meta'][ $key ] );
+	}
+
+	/**
+	 * @dataProvider hidden_formula_targets
+	 *
+	 * A private row of a published collection shows, as rows are private by
+	 * default. A row whose status relations hide doesn't, and nothing shows
+	 * from a collection the visitor can't read.
+	 *
+	 * @param string $status            Status of the linked row visitors don't see.
+	 * @param string $collection_status Status of the collection both linked rows belong to.
+	 */
+	public function test_public_formulas_list_only_the_related_titles_visitors_see( string $status, string $collection_status ): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'titles-target', 'text', $collection_status );
+		$source      = $this->create_collection_fixture( 'titles-source', 'text', 'publish' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$formula_id  = $this->create_formula_field( $source['collection_id'], 'Linked', 'prop("Relation").join(", ")' );
+		$key         = "field-{$formula_id}";
+		$row_id      = $this->create_row_for_collection( $source['collection_id'], 'Project' );
+		$shown       = $this->create_row_fixture( $target['collection_id'], 'Shown', 'private' );
+		$hidden      = $this->create_row_fixture( $target['collection_id'], 'Hidden', $status );
+		if ( 'future' === $status ) {
+			wp_update_post(
+				array(
+					'ID'            => $hidden,
+					'post_status'   => 'future',
+					'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + WEEK_IN_SECONDS ),
+					'edit_date'     => true,
+				)
+			);
+		}
+		$this->assertSame( $status, get_post_status( $hidden ) );
+		foreach ( array( $shown, $hidden ) as $linked ) {
+			add_post_meta( $row_id, "field-{$relation_id}", (string) $linked );
+		}
+		FormulaMaterializer::recompute_row( $source['collection_id'], $row_id );
+		$this->assertSame( 'Shown, Hidden', get_post_meta( $row_id, $key, true ) );
+
+		$page_id = $this->create_page_showing( $source['collection_id'], array( 'fields' => array( 'title', $key ) ) );
+		wp_set_current_user( 0 );
+		$expected = 'publish' === $collection_status ? 'Shown' : '';
+		$rows     = array_column( $this->query_public_rows( $source['collection_id'], $page_id )->get_data()['rows'], null, 'id' );
+		$this->assertSame( $expected, (string) $rows[ $row_id ]['meta'][ $key ] );
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) )['fields'];
+		$this->assertSame( $expected, (string) $values[ $formula_id ] );
+	}
+
+	public static function hidden_formula_targets(): array {
+		return array(
+			'unreadable collection' => array( 'private', 'private' ),
+			'pending'               => array( 'pending', 'publish' ),
+			'scheduled'             => array( 'future', 'publish' ),
+		);
+	}
+
+	public function test_typed_values_for_row_in_view_context_calculates_formulas_without_storing_them(): void {
+		$fixture    = $this->create_collection_fixture( 'typed-formula-view', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		update_post_meta( $row_id, "field-{$formula_id}", '-999' );
+
+		wp_set_current_user( 0 );
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) );
+
+		$this->assertSame( 0.0, $values['fields'][ $formula_id ] );
+		$this->assertSame( '-999', get_post_meta( $row_id, "field-{$formula_id}", true ) );
+	}
+
+	public function test_wp_v2_edit_context_without_permission_does_not_recompute_formulas(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture    = $this->create_collection_fixture( 'wpv2-formula-forbidden', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		$key        = "field-{$formula_id}";
+		update_post_meta( $row_id, $key, '-999' );
+
+		foreach ( array( 0, $this->create_user( 'subscriber' ), $this->create_user( 'author' ) ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$row_id}" );
+			$request->set_param( 'context', 'edit' );
+			$response = rest_do_request( $request );
+
+			$this->assertContains( $response->get_status(), array( 401, 403 ) );
+			$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
+		}
 	}
 
 	public function test_formulas_read_created_by_and_last_edited_by(): void {
@@ -2556,6 +2889,33 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_rows_and_relation_refs_carry_icons_and_the_address_of_uploaded_ones(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_relation_rollup_fixture( 'relicons' );
+		$image   = (int) wp_insert_attachment(
+			array(
+				'post_mime_type' => 'image/png',
+				'post_title'     => 'Logo',
+			),
+			'2026/12/logo.png'
+		);
+		$emoji   = '{"type":"emoji","value":"📘"}';
+		$upload  = '{"type":"image","id":' . $image . '}';
+		update_post_meta( $fixture['active_target_id'], 'cortext_document_icon', wp_slash( $emoji ) );
+		update_post_meta( $fixture['archived_target_id'], 'cortext_document_icon', wp_slash( $upload ) );
+		update_post_meta( $fixture['source_row_id'], 'cortext_document_icon', wp_slash( $upload ) );
+
+		$refs = array_column( $this->relation_refs_for_source_row( $fixture ), null, 'id' );
+
+		$this->assertSame( $emoji, $refs[ $fixture['active_target_id'] ]['icon'] );
+		$this->assertArrayNotHasKey( 'icon_url', $refs[ $fixture['active_target_id'] ] );
+		$this->assertStringEndsWith( '2026/12/logo.png', $refs[ $fixture['archived_target_id'] ]['icon_url'] );
+		$this->assertArrayNotHasKey( 'icon', $refs[ $fixture['trashed_target_id'] ] );
+
+		$rows = array_column( $this->query_rows( array( 'trait' => $fixture['source_collection_id'] ) )->get_data()['rows'], null, 'id' );
+		$this->assertStringEndsWith( '2026/12/logo.png', $rows[ $fixture['source_row_id'] ]['icon_url'] );
+	}
+
 	public function test_archiving_a_relation_target_keeps_rollup_values(): void {
 		( new ArchiveCascade() )->register_status();
 		wp_set_current_user( $this->create_user( 'editor' ) );
@@ -2700,6 +3060,125 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 3, $meta[ "field-{$fixture['count_field_id']}" ] );
 	}
 
+	public function test_rows_report_their_parent_and_sub_item_count(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture   = $this->create_collection_fixture( 'subitems' );
+		$hierarchy = $this->turn_on_sub_items( $fixture['collection_id'] );
+		$parent_id = $this->create_row_for_collection( $fixture['collection_id'], 'Parent' );
+		$child_id  = $this->create_sub_item( $fixture['collection_id'], 'Child', $parent_id, $hierarchy );
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'include' => array( $parent_id, $child_id ),
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 0, $rows[ $parent_id ]['parent'] );
+		$this->assertSame( 1, $rows[ $parent_id ]['child_count'] );
+		$this->assertSame( $parent_id, $rows[ $child_id ]['parent'] );
+		$this->assertSame( 0, $rows[ $child_id ]['child_count'] );
+		$this->assertSame(
+			array(
+				'parent_field'   => "field-{$hierarchy['parent_field_id']}",
+				'children_field' => "field-{$hierarchy['children_field_id']}",
+			),
+			$response->get_data()['collection']['sub_items']
+		);
+	}
+
+	public function test_rows_list_every_level_without_the_parent_param(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture   = $this->create_collection_fixture( 'subitemflat' );
+		$hierarchy = $this->turn_on_sub_items( $fixture['collection_id'] );
+		$parent_id = $this->create_row_for_collection( $fixture['collection_id'], 'Parent' );
+		$child_id  = $this->create_sub_item( $fixture['collection_id'], 'Child', $parent_id, $hierarchy );
+
+		$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+
+		$this->assertSame( array( $parent_id, $child_id ), array_column( $response->get_data()['rows'], 'id' ) );
+		$this->assertSame( 2, $response->get_data()['total'] );
+	}
+
+	public function test_a_collection_without_sub_items_ignores_the_parent_param(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture = $this->create_collection_fixture( 'flatlist' );
+		$first   = $this->create_row_for_collection( $fixture['collection_id'], 'First' );
+		$second  = $this->create_row_for_collection( $fixture['collection_id'], 'Second' );
+
+		$response = $this->query_rows(
+			array(
+				'trait'  => $fixture['collection_id'],
+				'parent' => $first,
+			)
+		);
+
+		$this->assertSame( array( $first, $second ), array_column( $response->get_data()['rows'], 'id' ) );
+		$this->assertNull( $response->get_data()['collection']['sub_items'] );
+		$this->assertSame( 0, $response->get_data()['rows'][0]['child_count'] );
+	}
+
+	public function test_the_parent_param_refuses_more_than_100_parents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture = $this->create_collection_fixture( 'manyparents' );
+		$args    = array( 'trait' => $fixture['collection_id'] );
+
+		$this->assertSame( 200, $this->query_rows( $args + array( 'parent' => range( 1, 100 ) ) )->get_status() );
+		$this->assertSame( 400, $this->query_rows( $args + array( 'parent' => range( 1, 101 ) ) )->get_status() );
+	}
+
+	/**
+	 * Gives a collection a parent property and its reverse, and names the
+	 * first one as its hierarchy.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array{parent_field_id:int,children_field_id:int}
+	 */
+	private function turn_on_sub_items( int $collection_id ): array {
+		$parent_field_id   = $this->add_field_to_collection(
+			$collection_id,
+			'relation',
+			array(
+				'related_collection_id' => (string) $collection_id,
+				'relation_multiple'     => '0',
+			)
+		);
+		$children_field_id = $this->add_field_to_collection(
+			$collection_id,
+			'relation',
+			array(
+				'related_collection_id'     => (string) $collection_id,
+				'relation_multiple'         => '1',
+				'relation_reverse_field_id' => (string) $parent_field_id,
+			)
+		);
+		update_post_meta( $parent_field_id, 'relation_reverse_field_id', (string) $children_field_id );
+		SubItems::turn_on( $collection_id, $parent_field_id );
+
+		return array(
+			'parent_field_id'   => $parent_field_id,
+			'children_field_id' => $children_field_id,
+		);
+	}
+
+	/**
+	 * Creates a row under a parent, writing both sides of the link the way
+	 * `Relations` stores them.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $title         Row title.
+	 * @param int    $parent_id     Parent row ID.
+	 * @param array  $hierarchy     Property IDs from `turn_on_sub_items()`.
+	 */
+	private function create_sub_item( int $collection_id, string $title, int $parent_id, array $hierarchy ): int {
+		$row_id = $this->create_row_for_collection( $collection_id, $title );
+		add_post_meta( $row_id, "field-{$hierarchy['parent_field_id']}", (string) $parent_id );
+		add_post_meta( $parent_id, "field-{$hierarchy['children_field_id']}", (string) $row_id );
+		return $row_id;
+	}
+
 	/**
 	 * Visitors get only the related rows that are ready to show.
 	 *
@@ -2779,6 +3258,65 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		wp_set_current_user( $editor_id );
 		$this->assertCount( 3, $this->relation_refs_for_source_row( $fixture ) );
 		$this->assertSame( array( 3, 60.0 ), $this->rollup_values_for_source_row( $fixture ) );
+	}
+
+	/**
+	 * Visitors get the icon of a related document only when they can open it.
+	 *
+	 * @dataProvider unopenable_statuses
+	 *
+	 * @param string $status Status of the related document.
+	 */
+	public function test_public_reads_leave_out_icons_of_related_documents_visitors_cannot_open( string $status ): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture = $this->create_relation_rollup_fixture( 'relhidicon' );
+		$source  = $fixture['source_collection_id'];
+		$related = $fixture['active_target_id'];
+		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		foreach ( array( $source, $target ) as $collection_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $collection_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		$image = (int) wp_insert_attachment(
+			array(
+				'post_mime_type' => 'image/png',
+				'post_title'     => 'Logo',
+			),
+			'2026/12/related-logo.png'
+		);
+		update_post_meta( $related, 'cortext_document_icon', wp_slash( '{"type":"image","id":' . $image . '}' ) );
+		$set_status = static fn( string $new_status ) => wp_update_post(
+			array(
+				'ID'            => $related,
+				'post_status'   => $new_status,
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() + ( 'future' === $new_status ? WEEK_IN_SECONDS : -WEEK_IN_SECONDS ) ),
+				'edit_date'     => true,
+			)
+		);
+		$set_status( $status );
+		$this->assertSame( $status, get_post_status( $related ) );
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array( "field-{$fixture['relation_field_id']}" ) ) );
+		$public  = fn(): string => (string) wp_json_encode( $this->query_public_rows( $source, $page_id )->get_data()['rows'], JSON_UNESCAPED_SLASHES );
+
+		$rows = $public();
+		$this->assertStringNotContainsString( 'related-logo.png', $rows );
+		$this->assertStringNotContainsString( 'cortext_document_icon":"{', $rows );
+		$this->assertStringNotContainsString( '"icon"', $rows );
+
+		wp_set_current_user( $editor_id );
+		$this->assertArrayHasKey( 'icon_url', array_column( $this->relation_refs_for_source_row( $fixture ), null, 'id' )[ $related ] );
+
+		$set_status( 'publish' );
+		$this->assertStringContainsString( 'related-logo.png', $public() );
+	}
+
+	public static function unopenable_statuses(): array {
+		return self::unpublished_statuses() + array( 'private' => array( 'private' ) );
 	}
 
 	public static function unpublished_statuses(): array {

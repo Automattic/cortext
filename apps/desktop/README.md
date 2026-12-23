@@ -153,6 +153,28 @@ Install the local Caddy binary with `npm --prefix apps/desktop run
 runtime:caddy`. `php-fpm` itself still needs to come from `PATH` or
 `CORTEXT_PHP_FPM_BIN`.
 
+## Update a download
+
+`scripts/downloads.mjs` lists what the desktop build downloads: WordPress, the
+SQLite plugin, wp-cli, static-php-cli, PHP and the libraries PHP is compiled
+with. Each has an exact version and a SHA-256 hash, and the build stops if a file
+doesn't match.
+
+1. Change the version or address in `scripts/downloads.mjs`.
+2. Run `npm --prefix apps/desktop run downloads:check`. It downloads everything
+   and prints the new hash next to the old one.
+3. Compare the new hash with the one its publisher lists: the
+   [PHP downloads page](https://www.php.net/downloads), the asset's digest on its
+   GitHub release, or the `.sha1` file next to the WordPress ZIP. Then paste it in.
+4. Run `npm --prefix apps/desktop run runtime:php -- --force --rebuild`
+   if you changed PHP, static-php-cli or a library.
+
+Check for new versions before each release, PHP first: a pinned version gets no
+security fixes until someone changes it. npm packages, Electron and
+electron-builder's own tools are pinned by `package-lock.json`. On Windows,
+static-php-cli still chooses the libraries and build tools itself. Homebrew's
+build tools aren't pinned either.
+
 ## Package it
 
 Build a macOS DMG. Local builds are unsigned unless you set up a signing environment; release builds are signed and notarized on Buildkite (see [Releasing](#releasing)).

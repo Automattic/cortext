@@ -43,6 +43,17 @@
  *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
  *
+ *   - POST /cortext/v1/notion/paste
+ *       Body: `{ blocks, document_id }`, where `blocks` is what Notion put
+ *       on the clipboard. Returns `{ markup }`: the blocks as the editor
+ *       pastes them, with the files Notion hosts still at its address. A
+ *       copy Notion left blocks out of is turned away (422), for the
+ *       editor to paste Notion's HTML.
+ *
+ *   - POST /cortext/v1/notion/paste/file
+ *       Body: `{ url, document_id }`. Copies one of those files into the
+ *       media library and returns the copy as `{ id, url }`.
+ *
  * When a job stops, done or not, what it couldn't bring across is saved
  * in `ReportStore` for the Import screen's recent imports.
  *
@@ -67,7 +78,9 @@ use Cortext\Documents;
 use Cortext\Import\Lock;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
+use Cortext\Notion\BlockConverter;
 use Cortext\Notion\Client;
+use Cortext\Notion\ClipboardBlocks;
 use Cortext\Notion\Connection;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportSource;
@@ -293,6 +306,140 @@ final class NotionController {
 						'sanitize_callback' => 'sanitize_text_field',
 					),
 				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'blocks'      => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste/file',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste_file' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'url'         => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste
+	 *
+	 * Converts blocks copied in Notion the way an import converts a page,
+	 * for the editor to paste. Files Notion hosts keep its address, so the
+	 * blocks don't wait for them; the editor asks for each copy afterwards.
+	 * Callout icons are the exception: they're small, and a callout can't
+	 * show one from Notion's address. Mentions only show documents the user
+	 * can read.
+	 *
+	 * @param WP_REST_Request $request Request with `blocks` and `document_id`.
+	 */
+	public function paste( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$blocks = ClipboardBlocks::read( (string) $request['blocks'] );
+		if ( null === $blocks ) {
+			return new WP_Error(
+				'cortext_notion_paste_unreadable',
+				__( 'These aren’t blocks copied from Notion, or Notion left some out of the copy.', 'cortext' ),
+				array( 'status' => 422 )
+			);
+		}
+
+		self::fetch_callout_icons( $blocks, new MediaLibrary(), (int) $request['document_id'] );
+
+		$importer  = new Importer();
+		$converter = new BlockConverter(
+			static function ( string $notion_id ) use ( $importer ): int {
+				$document_id = $importer->find_imported_document( $notion_id );
+				return $document_id > 0 && current_user_can( 'read_post', $document_id ) ? $document_id : 0;
+			}
+		);
+
+		return new WP_REST_Response(
+			array( 'markup' => $converter->to_markup( $blocks ) )
+		);
+	}
+
+	/**
+	 * Fetches the icons of pasted callouts, nested ones included, and marks
+	 * each with its copy, as `copy_page_files()` does for a page.
+	 *
+	 * @param array[]      $blocks      Notion blocks, updated in place.
+	 * @param MediaLibrary $library     Where image icons go.
+	 * @param int          $document_id Document pasted into.
+	 */
+	private static function fetch_callout_icons( array &$blocks, MediaLibrary $library, int $document_id ): void {
+		foreach ( $blocks as &$block ) {
+			if ( array( 'callout', 'icon' ) === self::file_path( $block ) ) {
+				$icon   = $block['callout']['icon'];
+				$copied = NativeIcons::is_native( $icon ) ? NativeIcons::fetch( $icon ) : $library->copy( $icon, $document_id );
+				if ( is_array( $copied ) ) {
+					$block['callout']['icon']['cortext_svg'] = $copied;
+				} elseif ( is_int( $copied ) ) {
+					$block['callout']['icon']['cortext_attachment'] = $copied;
+				}
+			}
+			self::fetch_callout_icons( $block['children'], $library, $document_id );
+		}
+		unset( $block );
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste/file
+	 *
+	 * Copies a file of a pasted block into the media library, or finds the
+	 * copy made earlier. Only the addresses a paste leaves in a document are
+	 * taken.
+	 *
+	 * @param WP_REST_Request $request Request with `url` and `document_id`.
+	 */
+	public function paste_file( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$file = ClipboardBlocks::file_at( (string) $request['url'] );
+		if ( null === $file ) {
+			return new WP_Error(
+				'cortext_notion_paste_not_a_file',
+				__( 'This isn’t the address of a file pasted from Notion.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$copied = ( new MediaLibrary() )->copy( $file, (int) $request['document_id'] );
+		if ( is_wp_error( $copied ) ) {
+			$copied->add_data( array( 'status' => 'cortext_notion_media_not_allowed' === $copied->get_error_code() ? rest_authorization_required_code() : 502 ) );
+			return $copied;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'id'  => $copied,
+				'url' => (string) wp_get_attachment_url( $copied ),
 			)
 		);
 	}

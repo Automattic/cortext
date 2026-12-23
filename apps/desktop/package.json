@@ -16,7 +16,8 @@
 		"test:unit": "node --test scripts/*.test.mjs",
 		"test:e2e": "playwright test",
 		"verify:app": "node scripts/verify-packaged-app.mjs",
-		"dist": "electron-builder"
+		"downloads:check": "node scripts/downloads.mjs",
+		"dist": "electron-builder --config electron-builder.config.js"
 	},
 	"devDependencies": {
 		"@electron/fuses": "1.8.0",

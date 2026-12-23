@@ -509,6 +509,28 @@ body.cortext-hide-block-settings-menu .block-editor-block-mover {
 	display: none;
 }
 
+// tech-debt.md#td-canvas-drop-copy: a copy of the dragged blocks marks where
+// they land (`useBlockDropCopy`), so the editor's own marks would be a second
+// one.
+body[data-cortext-drop-copy] {
+
+	.block-editor-block-list__insertion-point,
+	.block-editor-block-popover__drop-zone {
+		visibility: hidden;
+	}
+}
+
+// The editor moves its block toolbar away from a drag with a 1ms animation that
+// it skips under reduced motion, where the toolbar only turns transparent: it
+// stays over the canvas and stops drops there. Nothing is seen to move, so play
+// it there too. Moving it without the animation makes Chrome cancel the drag.
+@media (prefers-reduced-motion: reduce) {
+
+	.is-dragging-components-draggable .components-popover.block-editor-block-list__block-popover {
+		animation: hide-during-dragging 1ms linear forwards;
+	}
+}
+
 // tech-debt.md#td-row-detail-toolbar-isolation: while row peek/modal
 // owns the surface, keep the page
 // canvas toolbar out of sight so only row toolbar actions are reachable.

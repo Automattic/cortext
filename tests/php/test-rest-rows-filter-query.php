@@ -14,6 +14,7 @@ use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Rest\RowsMetaQuery;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 
@@ -81,6 +82,66 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 				$this->assertFalse( is_wp_error( $result ), "{$label} {$operator} should compile." );
 				$this->assertIsArray( $result );
 				$this->assertNotSame( '', $result['where'] );
+			}
+		}
+	}
+
+	public function test_replaced_clauses_match_values_as_their_sql_does(): void {
+		$collection_id = $this->create_collection_with_slug( 'Live', 'rows-live-match' );
+		$keys          = array();
+		foreach ( array( 'text', 'number', 'date', 'datetime', 'checkbox' ) as $type ) {
+			$keys[ $type ] = 'field-' . $this->create_collection_field( $collection_id, ucfirst( $type ), $type );
+		}
+		$query  = new RowsFilterQuery();
+		$schema = $query->field_schema_for( $collection_id );
+		$clause = null;
+		$query->replace_clauses_with(
+			static function ( string $key, array $compiled ) use ( &$clause ): array {
+				$clause = $compiled;
+				return array(
+					'key'   => RowsMetaQuery::SQL_KEY,
+					'value' => '1 = 1',
+				);
+			}
+		);
+
+		// Type, operator, filter value, then each row's stored values and whether the SQL keeps it.
+		$cases = array(
+			array( 'number', 'is', 10, array( array( array( '10' ), true ), array( array( '11' ), false ), array( array(), false ) ) ),
+			array( 'number', 'greaterThan', 7, array( array( array( '10' ), true ), array( array( '5' ), false ), array( array(), false ) ) ),
+			array( 'number', 'lessThan', 7, array( array( array( '5' ), true ), array( array( '7' ), false ) ) ),
+			array( 'number', 'between', array( 10, 5 ), array( array( array( '10' ), true ), array( array( '11' ), false ) ) ),
+			array( 'number', 'isEmpty', null, array( array( array(), true ), array( array( '' ), true ), array( array( '0' ), false ) ) ),
+			array( 'text', 'is', 'Alpha', array( array( array( 'alpha' ), true ), array( array( 'Alphabet' ), false ) ) ),
+			array( 'text', 'isNot', 'Alpha', array( array( array( 'Beta' ), true ), array( array(), true ), array( array( 'ALPHA' ), false ) ) ),
+			array( 'text', 'contains', 'LPH', array( array( array( 'Alpha' ), true ), array( array( 'Beta' ), false ) ) ),
+			array( 'text', 'notContains', 'lph', array( array( array( 'Beta' ), true ), array( array(), true ), array( array( 'Alpha' ), false ) ) ),
+			array( 'text', 'startsWith', 'al', array( array( array( 'Alpha' ), true ), array( array( 'Pal' ), false ) ) ),
+			array( 'text', 'endsWith', 'HA', array( array( array( 'Alpha' ), true ), array( array( 'Hat' ), false ) ) ),
+			array( 'text', 'isNotEmpty', null, array( array( array( 'x' ), true ), array( array(), false ) ) ),
+			array( 'date', 'on', '2026-06-02', array( array( array( '2026-06-02' ), true ), array( array( '2026-06-01/2026-06-03' ), true ), array( array( '2026-06-03' ), false ) ) ),
+			array( 'date', 'before', '2026-06-02', array( array( array( '2026-06-01' ), true ), array( array( '2026-06-02' ), false ) ) ),
+			array( 'date', 'after', '2026-06-02', array( array( array( '2026-06-03' ), true ), array( array( '2026-06-02/2026-06-05' ), false ) ) ),
+			array( 'date', 'between', array( '2026-06-01', '2026-06-02' ), array( array( array( '2026-06-02' ), true ), array( array( '2026-06-03' ), false ) ) ),
+			array( 'datetime', 'on', '2026-06-02', array( array( array( '2026-06-02T10:00:00+00:00' ), true ), array( array( '2026-06-03T00:00:00+00:00' ), false ) ) ),
+			array( 'checkbox', 'isChecked', null, array( array( array( '1' ), true ), array( array( '' ), false ) ) ),
+			array( 'checkbox', 'isUnchecked', null, array( array( array(), true ), array( array( '' ), true ), array( array( '1' ), false ) ) ),
+		);
+		foreach ( $cases as list( $type, $operator, $value, $rows ) ) {
+			$compiled = $query->compile_filters(
+				array(
+					array(
+						'field'    => $keys[ $type ],
+						'operator' => $operator,
+						'value'    => $value,
+					),
+				),
+				$schema,
+				$collection_id
+			);
+			$this->assertStringContainsString( '1 = 1', $compiled['where'], "{$type} {$operator}" );
+			foreach ( $rows as list( $values, $expected ) ) {
+				$this->assertSame( $expected, RowsMetaQuery::clause_matches( $clause, $values ), "{$type} {$operator} " . wp_json_encode( $values ) );
 			}
 		}
 	}
