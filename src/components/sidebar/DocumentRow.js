@@ -1,11 +1,5 @@
 import { __, sprintf } from '@wordpress/i18n';
-import {
-	Button,
-	Dropdown,
-	MenuGroup,
-	MenuItem,
-	TextControl,
-} from '@wordpress/components';
+import { Button, Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	backup,
@@ -204,13 +198,10 @@ export default function DocumentRow( {
 		onAutoRenameConsumed,
 	] );
 
-	// TextControl keeps the real input inside its wrapper; focus and select
-	// that inner input when rename mode opens.
 	useEffect( () => {
-		if ( isRenaming && renameInputRef.current ) {
-			const input = renameInputRef.current.querySelector( 'input' );
-			input?.focus();
-			input?.select();
+		if ( isRenaming ) {
+			renameInputRef.current?.focus();
+			renameInputRef.current?.select();
 		}
 	}, [ isRenaming ] );
 
@@ -348,15 +339,15 @@ export default function DocumentRow( {
 					</span>
 
 					{ isRenaming ? (
-						<div
-							ref={ renameInputRef }
-							className="cortext-sidebar__rename"
-						>
-							<TextControl
-								__nextHasNoMarginBottom
-								size="compact"
+						<div className="cortext-sidebar__rename">
+							<input
+								ref={ renameInputRef }
+								type="text"
+								aria-label={ __( 'Document title', 'cortext' ) }
 								value={ draftTitle }
-								onChange={ setDraftTitle }
+								onChange={ ( e ) =>
+									setDraftTitle( e.target.value )
+								}
 								onBlur={ commitRename }
 								onKeyDown={ ( e ) => {
 									e.stopPropagation();

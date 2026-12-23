@@ -9,8 +9,6 @@
  * `RowDetailView` for side peek and modal panes.
  */
 
-import createEmotionCache from '@emotion/cache';
-import { CacheProvider } from '@emotion/react';
 import {
 	BlockCanvas,
 	BlockList,
@@ -130,7 +128,6 @@ const CANVAS_DOCUMENT_EDITOR_CSS = `
 	}
 `;
 const CANVAS_DOCUMENT_EXTRA_STYLES = [ { css: CANVAS_DOCUMENT_EDITOR_CSS } ];
-const blockCanvasEmotionCaches = new WeakMap();
 
 export function useEditorBodyStyles(
 	baseStyles,
@@ -147,45 +144,15 @@ export function useEditorBodyStyles(
 	);
 }
 
-function getBlockCanvasEmotionCache( canvasDocument ) {
-	const { head } = canvasDocument;
-	let emotionCache = blockCanvasEmotionCaches.get( head );
-
-	if ( ! emotionCache ) {
-		emotionCache = createEmotionCache( {
-			container: head,
-			key: 'cortext-canvas',
-		} );
-		blockCanvasEmotionCaches.set( head, emotionCache );
-	}
-
-	return emotionCache;
-}
-
-// tech-debt.md#td-block-canvas-style-runtime-bridge: DataViews bundles its own
-// Emotion instance. Point its cache at the BlockCanvas iframe before mounting
-// the canvas children. Core's StyleProvider already registers the document.
-// It also stamps the theme on the iframe's `<html>` and mirrors the design
+// Stamps the theme on the BlockCanvas iframe's `<html>` and mirrors the design
 // tokens the app's root ThemeProvider sets, so the canvas follows the theme
 // and scheme.
-function BlockCanvasStyleProvider( { children } ) {
+function BlockCanvasTheme() {
 	const anchorRef = useRef( null );
-	const [ emotionCache, setEmotionCache ] = useState( null );
 	// The document's own view: "As published" changes it, not the tool.
 	const {
 		canvas: { palette, scheme, style, interface: shell },
 	} = useAppearance();
-
-	useLayoutEffect( () => {
-		const canvasDocument = anchorRef.current?.ownerDocument;
-		if ( ! canvasDocument?.head ) {
-			return undefined;
-		}
-
-		const cache = getBlockCanvasEmotionCache( canvasDocument );
-		setEmotionCache( cache );
-		return undefined;
-	}, [] );
 
 	useLayoutEffect( () => {
 		const canvasDocument = anchorRef.current?.ownerDocument;
@@ -214,16 +181,7 @@ function BlockCanvasStyleProvider( { children } ) {
 		};
 	}, [] );
 
-	return (
-		<>
-			<span ref={ anchorRef } hidden />
-			{ emotionCache && (
-				<CacheProvider value={ emotionCache }>
-					{ children }
-				</CacheProvider>
-			) }
-		</>
-	);
+	return <span ref={ anchorRef } hidden />;
 }
 
 // Schema-bearing documents add an owner block to the reserved header/body
@@ -485,13 +443,37 @@ export function areCanvasReadyRequirementsMet( {
 export function isEditorPostReadyForHeaderRepair(
 	currentEditorPostId,
 	targetPostId,
-	{ storeBlockCount = 0, editorBlockCount = 0 } = {}
+	{ storeBlockCount = 0, editorBlockCount = 0, hasLatestBlocks = true } = {}
 ) {
 	return (
 		currentEditorPostId !== null &&
 		currentEditorPostId !== undefined &&
 		Number( currentEditorPostId ) === Number( targetPostId ) &&
-		! ( storeBlockCount === 0 && editorBlockCount > 0 )
+		! ( storeBlockCount === 0 && editorBlockCount > 0 ) &&
+		hasLatestBlocks
+	);
+}
+
+// Whether the block editor shows the blocks the document has. A document that
+// changes on the server, as when a restore is undone, gets its new blocks a
+// moment after its icon and cover. Repairing the header in between would edit
+// the old blocks, and they would be saved over the new ones.
+function useHasLatestBlocks( postType, postId ) {
+	const [ blocks ] = useEntityBlockEditor( 'postType', postType, {
+		id: postId,
+	} );
+	return useSelect(
+		( select ) => {
+			const shown = select( blockEditorStore ).getBlockOrder();
+			return (
+				! blocks ||
+				( blocks.length === shown.length &&
+					blocks.every(
+						( { clientId }, index ) => clientId === shown[ index ]
+					) )
+			);
+		},
+		[ blocks ]
 	);
 }
 
@@ -1117,10 +1099,11 @@ function EnsureHeaderBlocks( {
 			} ),
 			[]
 		);
+	const hasLatestBlocks = useHasLatestBlocks( postType, postId );
 	const isEditorPostReady = isEditorPostReadyForHeaderRepair(
 		currentEditorPostId,
 		postId,
-		{ storeBlockCount, editorBlockCount }
+		{ storeBlockCount, editorBlockCount, hasLatestBlocks }
 	);
 
 	useLayoutEffect( () => {
@@ -2257,7 +2240,9 @@ export default function EditorBody( {
 				ref={ blockCanvasRef }
 			>
 				<BlockCanvas height="100%" styles={ styles }>
-					<BlockCanvasStyleProvider>
+					<>
+						{ /* First, so the rest mounts in a themed canvas. */ }
+						<BlockCanvasTheme />
 						<RevisionDiffStyles />
 						{ ! isReadOnly && <PasteAsMenu /> }
 						{ ! isReadOnly && isActive && (
@@ -2342,7 +2327,7 @@ export default function EditorBody( {
 							isReadOnlyLifecycle={ readOnlyState !== null }
 							onReady={ onReady }
 						/>
-					</BlockCanvasStyleProvider>
+					</>
 				</BlockCanvas>
 			</div>
 		</CanvasReadyProvider>

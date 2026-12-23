@@ -165,7 +165,9 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	pointer-events: none;
 	transition:
 		top var(--cortext-transition-fast) ease,
-		left var(--cortext-transition-fast) ease;
+		left var(--cortext-transition-fast) ease,
+		width var(--cortext-transition-fast) ease,
+		height var(--cortext-transition-fast) ease;
 
 	@include drop-placeholder.outline(3px 0);
 
@@ -177,6 +179,11 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
+}
+
+.cortext-row-drop-place {
+	position: fixed;
+	pointer-events: none;
 }
 
 // The preview gets the source row's measured size. Use inset shadows for the
@@ -210,6 +217,24 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 			inset 0 0 0 $border-width var(--cortext-gray-200),
 			0 2px 8px shadow.tint(100%);
 		pointer-events: none;
+	}
+}
+
+// Over the middle of a row it would hide the one it goes inside of, so it
+// steps aside.
+.cortext-row-drag-preview:not(.cortext-row-drag-preview--grid-card) {
+	transition: translate var(--cortext-transition-fast) ease;
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+}
+
+.cortext-row-drag-preview--aside {
+	translate: 24px 75%;
+
+	&:dir(rtl) {
+		translate: -24px 75%;
 	}
 }
 

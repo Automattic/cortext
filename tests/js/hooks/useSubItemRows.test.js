@@ -403,4 +403,46 @@ describe( 'useSubItemRows', () => {
 			1, 4,
 		] );
 	} );
+
+	it( 'moves a row into a closed one and opens it, whatever an older read says', async () => {
+		const { result, rerender } = renderSubItems();
+		act( () => result.current.toggleRow( 1 ) );
+		await waitFor( () => expect( result.current.rows ).toHaveLength( 4 ) );
+
+		// A read of the old parent is on its way when the row moves.
+		let finishRead;
+		apiFetch.mockImplementationOnce(
+			() =>
+				new Promise( ( resolve ) => {
+					finishRead = () =>
+						resolve( { rows: subItemsOf( [ 1 ] ), totalPages: 1 } );
+				} )
+		);
+		act( () => {
+			result.current.loadSubItems( 1 );
+		} );
+
+		let nextTopLevel;
+		act( () => {
+			nextTopLevel = result.current.moveRow( topLevel, {
+				rowId: 3,
+				parentId: 4,
+				beforeId: null,
+				afterId: null,
+			} );
+		} );
+		rerender( {
+			collectionId: 7,
+			isNested: true,
+			rows: nextTopLevel,
+			loadSeq: 1,
+			queryArgs,
+		} );
+		const shown = () => result.current.rows.map( ( row ) => row.id );
+		expect( shown() ).toEqual( [ 1, 2, 4, 3 ] );
+		expect( result.current.expandedIds.has( 4 ) ).toBe( true );
+
+		await act( async () => finishRead?.() );
+		expect( shown() ).toEqual( [ 1, 2, 4, 3 ] );
+	} );
 } );

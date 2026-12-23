@@ -24,6 +24,7 @@ import {
 	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
 	normalizeLayoutType,
 } from './dataViewLayouts';
+import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import PublicBoard from './board/PublicBoard';
 import { PublicSubItemsContext } from './PublicTitle';
 import PublicViewTabs from './PublicViewTabs';
@@ -176,8 +177,9 @@ export function normalizePublicView( view ) {
 		layoutByType,
 		fieldsByType: normalizeFieldsByType( source.fieldsByType ),
 	};
-	delete normalized.infiniteScrollEnabled;
-	delete normalized.startPosition;
+	for ( const key of INFINITE_SCROLL_KEYS ) {
+		delete normalized[ key ];
+	}
 	return normalized;
 }
 

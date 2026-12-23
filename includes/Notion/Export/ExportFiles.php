@@ -250,9 +250,11 @@ final class ExportFiles {
 		}
 
 		$title = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'page-title' ) );
-		$emoji = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'icon' ) && '' !== HtmlTree::attribute( $node, 'data-emoji' ) );
-		$image = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'icon' ) );
-		$cover = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'page-cover-image' ) );
+		// A row's header lists its properties too, with icons of their own.
+		$holder = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'page-header-icon' ) );
+		$emoji  = null === $holder ? null : HtmlTree::find( $holder, static fn( array $node ): bool => HtmlTree::has_class( $node, 'icon' ) && '' !== HtmlTree::attribute( $node, 'data-emoji' ) );
+		$image  = null === $holder ? null : HtmlTree::find( $holder, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'icon' ) );
+		$cover  = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'page-cover-image' ) );
 
 		$icon = null;
 		if ( null !== $emoji ) {
