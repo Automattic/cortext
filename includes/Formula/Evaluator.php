@@ -487,7 +487,7 @@ final class Evaluator {
 	 */
 	private function list_field_values( int $row_id, int $field_id, string $field_type ): array {
 		if ( 'relation' === $field_type ) {
-			if ( null !== $this->live && ! self::can_read_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) ) ) {
+			if ( null !== $this->live && ! $this->live->can_read_target( $field_id ) ) {
 				return array();
 			}
 			$ids = Relations::relation_values( $row_id, $field_id );
@@ -524,14 +524,6 @@ final class Evaluator {
 		);
 	}
 
-	/**
-	 * Whether the reader may list the collection a relation links to, the
-	 * rule the relation and rollup columns follow.
-	 */
-	private static function can_read_collection( int $collection_id ): bool {
-		return $collection_id > 0
-			&& ( is_post_publicly_viewable( $collection_id ) || current_user_can( 'read_post', $collection_id ) );
-	}
 
 	private function display_name( int $user_id ): string {
 		$user = $user_id > 0 ? get_userdata( $user_id ) : false;

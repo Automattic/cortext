@@ -12,6 +12,7 @@ namespace Cortext\Formula;
 // phpcs:disable Generic.Commenting.DocComment.MissingShort
 // phpcs:disable Squiz.Commenting.FunctionComment.MissingParamTag,Squiz.Commenting.FunctionComment.ParamNameNoMatch
 
+use Cortext\Relations;
 use WP_Post;
 
 /**
@@ -39,10 +40,25 @@ final class LiveValues {
 	private array $pending = array();
 
 	/**
+	 * Per field: whether it's a volatile formula.
+	 *
+	 * @var array<int,bool>
+	 */
+	private array $volatile = array();
+
+	/**
+	 * Per collection: whether the reader can list its documents.
+	 *
+	 * @var array<int,bool>
+	 */
+	private array $readable = array();
+
+	/**
 	 * A document's value for a formula, as it would be stored now.
 	 */
 	public function value( WP_Post $document, int $field_id ): mixed {
-		if ( ! self::is_volatile( $field_id ) ) {
+		$this->volatile[ $field_id ] ??= self::is_volatile( $field_id );
+		if ( ! $this->volatile[ $field_id ] ) {
 			return get_post_meta( $document->ID, "field-{$field_id}", true );
 		}
 
@@ -63,6 +79,18 @@ final class LiveValues {
 
 		$this->values[ $key ] = $value;
 		return $value;
+	}
+
+	/**
+	 * Whether the reader can list the documents of the collection a relation
+	 * links to, the rule the relation column follows.
+	 */
+	public function can_read_target( int $relation_field_id ): bool {
+		$collection_id = (int) get_post_meta( $relation_field_id, 'related_collection_id', true );
+		if ( ! isset( $this->readable[ $collection_id ] ) ) {
+			$this->readable[ $collection_id ] = $collection_id > 0 && Relations::can_read_collection( $collection_id );
+		}
+		return $this->readable[ $collection_id ];
 	}
 
 	public static function is_volatile( int $field_id ): bool {
