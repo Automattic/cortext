@@ -266,7 +266,7 @@ final class Test_Folder_Content extends Folder_Test_Case {
 		$this->field( $books, 'Pages', 'number' );
 		$year = $this->field( $books, 'Year', 'number' );
 		$page = $this->page( 'Shelf', '' );
-		$view = static fn( int $collection, int $field ): string => '"collectionId":' . $collection . ',"view":{"type":"table","fields":["field-' . $field . '"],"layout":{"styles":{"field-' . $field . '":{"width":"200px"}}}}';
+		$view = static fn( int $collection, int $field ): string => '"collectionId":' . $collection . ',"view":{"type":"table","fields":["field-' . $field . '"],"layout":{"styles":{"field-' . $field . '":{"width":"200px"}}}},"view_list":[{"slug":"new","title":"New","view":{"type":"table","fields":["field-' . $field . '"],"calculations":{"field-' . $field . '":"sum"}}}]';
 		wp_update_post(
 			array(
 				'ID'           => $page,

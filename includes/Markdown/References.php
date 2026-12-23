@@ -191,12 +191,9 @@ final class References {
 	private static function blocks( array $blocks, bool $out, bool &$changed ): array {
 		foreach ( $blocks as $index => $block ) {
 			if ( in_array( $block['blockName'], self::BLOCKS, true ) ) {
-				$attrs = $block['attrs'];
+				$attrs = self::fields( $block['attrs'], $out );
 				if ( isset( $attrs['collectionId'] ) ) {
 					$attrs['collectionId'] = self::collection( $attrs['collectionId'], $out );
-				}
-				if ( isset( $attrs['view'] ) ) {
-					$attrs['view'] = self::fields( $attrs['view'], $out );
 				}
 				if ( $attrs !== $block['attrs'] ) {
 					$blocks[ $index ]['attrs'] = $attrs;
