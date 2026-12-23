@@ -116,13 +116,13 @@ final class PublicViewFields {
 
 	/**
 	 * Whether a saved view can show sub-items under their parent. Mirrors
-	 * `canNestView`: a table without groups or filters, which list every match
-	 * on one level.
+	 * `canNestView`: a table or a list without groups or filters, which list
+	 * every match on one level.
 	 *
 	 * @param array $view Saved view.
 	 */
 	public static function can_nest( array $view ): bool {
-		return 'table' === self::layout_type( $view )
+		return in_array( self::layout_type( $view ), array( 'table', 'list' ), true )
 			&& empty( $view['groupBy']['field'] )
 			&& empty( $view['filters'] );
 	}

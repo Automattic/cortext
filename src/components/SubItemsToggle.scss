@@ -25,6 +25,8 @@
 
 .dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
 	--cortext-sub-item-title-start: calc(var(--cortext-sub-item-depth) * #{$grid-unit-30} + #{$grid-unit-30 + $grid-unit-05});
+	// A cover and the space after it.
+	--cortext-sub-item-cover-room: #{$grid-unit-40};
 
 	// The cover goes between the arrow and the title, where the icon would.
 	.dataviews-view-list__media-wrapper:has(img) {
@@ -38,7 +40,7 @@
 			padding-inline-start: 0;
 
 			.cortext-title-cell__sub-items-toggle {
-				margin-inline-end: $grid-unit-40;
+				margin-inline-end: var(--cortext-sub-item-cover-room);
 			}
 		}
 	}
@@ -50,7 +52,7 @@
 		}
 
 		.dataviews-view-list__media-wrapper:has(img) + .dataviews-view-list__field-wrapper .dataviews-view-list__fields {
-			padding-inline-start: calc(var(--cortext-sub-item-title-start) + #{$grid-unit-40});
+			padding-inline-start: calc(var(--cortext-sub-item-title-start) + var(--cortext-sub-item-cover-room));
 		}
 	}
 }

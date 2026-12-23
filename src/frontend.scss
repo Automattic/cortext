@@ -269,7 +269,7 @@
 	}
 }
 
-// A title next to the arrow of a table that nests sub-items.
+// A title next to the arrow of a view that nests sub-items.
 .cortext-public-title {
 	align-self: center;
 	min-width: 0;
@@ -352,6 +352,43 @@
 	// near-black, under text meant for the calendar's surface.
 	.components-button:not(.is-pressed, .is-secondary, .is-tertiary) {
 		background: transparent;
+	}
+}
+
+// A published list has its fields under the title at every width, and covers
+// as big as its density. A row without one keeps their space.
+.cortext-public-data-view .dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
+	--cortext-sub-item-cover-room: calc(48px + var(--wpds-dimension-gap-md));
+
+	> :has(> .dataviews-view-list__field-wrapper) {
+		position: relative;
+	}
+
+	.dataviews-view-list__media-wrapper {
+		position: absolute;
+		top: 0;
+		inset-inline-start: var(--cortext-sub-item-title-start);
+		transform: none;
+
+		+ .dataviews-view-list__field-wrapper .cortext-title-cell__sub-items-toggle {
+			margin-inline-end: var(--cortext-sub-item-cover-room);
+		}
+	}
+
+	.dataviews-view-list__fields {
+		padding-inline-start: var(--cortext-sub-item-title-start);
+	}
+
+	.dataviews-view-list__media-wrapper + .dataviews-view-list__field-wrapper .dataviews-view-list__fields {
+		padding-inline-start: calc(var(--cortext-sub-item-title-start) + var(--cortext-sub-item-cover-room));
+	}
+
+	.has-compact-density & {
+		--cortext-sub-item-cover-room: calc(var(--wpds-dimension-size-md) + var(--wpds-dimension-gap-md));
+	}
+
+	.has-comfortable-density & {
+		--cortext-sub-item-cover-room: calc(64px + var(--wpds-dimension-gap-md));
 	}
 }
 

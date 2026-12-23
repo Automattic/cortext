@@ -547,14 +547,28 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertNull( $rows['firstPage'] );
 	}
 
-	public function test_a_table_opens_on_the_top_level_and_loads_sub_items_with_the_same_query(): void {
+	/**
+	 * A view that nests brings its top level first.
+	 *
+	 * @dataProvider views_that_nest
+	 *
+	 * @param string $type Layout.
+	 */
+	public function test_a_nested_view_opens_on_the_top_level_and_loads_sub_items_with_the_same_query( string $type ): void {
 		$rows = $this->turn_on_sub_items();
-		$init = $this->render_init( array( 'type' => 'table' ) )['rows'];
+		$init = $this->render_init( array( 'type' => $type ) )['rows'];
 
 		$this->assertTrue( $init['nested'] );
 		$this->assertSame( '0', $init['query']['parent'] );
 		$this->assertSame( PublicViewFields::source_token( $this->source_id ), $init['query']['source'] );
 		$this->assertSame( array( 1, 0, 0 ), $this->child_counts( $init['firstPage']['rows'], $rows ) );
+	}
+
+	public static function views_that_nest(): array {
+		return array(
+			'table' => array( 'table' ),
+			'list'  => array( 'list' ),
+		);
 	}
 
 	/**
@@ -593,7 +607,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				),
 			),
 			'grouped'  => array( array( 'groupBy' => array( 'field' => 'FIELD' ) ) ),
-			'list'     => array( array( 'type' => 'list' ) ),
+			'grid'     => array( array( 'type' => 'grid' ) ),
 		);
 	}
 
@@ -625,12 +639,13 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	 * @dataProvider statuses_visitors_do_not_see
 	 *
 	 * @param string $status Status of the only sub-item.
+	 * @param string $type   Layout.
 	 */
-	public function test_a_hidden_sub_item_does_not_count( string $status ): void {
+	public function test_a_hidden_sub_item_does_not_count( string $status, string $type ): void {
 		$rows = $this->turn_on_sub_items();
 		$this->hide_row( $rows[1], $status );
 
-		$first_page = $this->render_init( array( 'type' => 'table' ) )['rows']['firstPage'];
+		$first_page = $this->render_init( array( 'type' => $type ) )['rows']['firstPage'];
 
 		$this->assertNotContains( $rows[1], array_column( $first_page['rows'], 'id' ) );
 		$this->assertSame( array( 0, 0 ), $this->child_counts( $first_page['rows'], array( $rows[0], $rows[2] ) ) );
@@ -643,12 +658,13 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	 * @dataProvider statuses_visitors_do_not_see
 	 *
 	 * @param string $status Status of the parent.
+	 * @param string $type   Layout.
 	 */
-	public function test_a_hidden_parent_is_not_named( string $status ): void {
+	public function test_a_hidden_parent_is_not_named( string $status, string $type ): void {
 		$rows = $this->turn_on_sub_items();
 		$this->hide_row( $rows[0], $status );
 
-		$first_page = $this->render_init( array( 'type' => 'table' ) )['rows']['firstPage'];
+		$first_page = $this->render_init( array( 'type' => $type ) )['rows']['firstPage'];
 
 		$this->assertNotContains( $rows[0], array_column( $first_page['rows'], 'id' ) );
 		$this->assertSame( 0, array_column( $first_page['rows'], 'parent', 'id' )[ $rows[1] ] );
@@ -656,13 +672,34 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public static function statuses_visitors_do_not_see(): array {
-		return array(
-			'draft'     => array( 'draft' ),
-			'pending'   => array( 'pending' ),
-			'scheduled' => array( 'future' ),
-			'archived'  => array( Documents::STATUS_ARCHIVED ),
-			'trash'     => array( 'trash' ),
+		$cases = array();
+		foreach ( array( 'draft', 'pending', 'future', Documents::STATUS_ARCHIVED, 'trash' ) as $status ) {
+			foreach ( array( 'table', 'list' ) as $type ) {
+				$cases[ "$status, $type" ] = array( $status, $type );
+			}
+		}
+		return $cases;
+	}
+
+	/**
+	 * Private rows of a published collection are part of it.
+	 *
+	 * @dataProvider views_that_nest
+	 *
+	 * @param string $type Layout.
+	 */
+	public function test_a_private_sub_item_shows_and_counts( string $type ): void {
+		$rows = $this->turn_on_sub_items();
+		wp_update_post(
+			array(
+				'ID'          => $rows[1],
+				'post_status' => 'private',
+			)
 		);
+
+		$first_page = $this->render_init( array( 'type' => $type ) )['rows']['firstPage'];
+
+		$this->assertSame( array( 1, 0 ), $this->child_counts( $first_page['rows'], array( $rows[0], $rows[2] ) ) );
 	}
 
 	private function hide_row( int $row_id, string $status ): void {
