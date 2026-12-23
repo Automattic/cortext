@@ -92,7 +92,6 @@ import TableCalculationsFooter from './TableCalculationsFooter';
 import ColumnHeaderActions from './fields/ColumnHeaderActions';
 import { dataViewFieldIcon } from './fields/fieldTypes';
 import {
-	GHOST_FIELD_ID,
 	MANUAL_SORT_ID,
 	isDefaultVisibleField,
 	normalizeView,
@@ -2129,17 +2128,6 @@ export default function CollectionDataViews( {
 			previouslyKnown,
 			pendingRevealFieldId
 		);
-
-		// Drop `__add_field` from older saved views. The add-field button now
-		// uses the DataViews actions header instead of a synthetic column.
-		if ( ( normalized.fields ?? [] ).includes( GHOST_FIELD_ID ) ) {
-			normalized = {
-				...normalized,
-				fields: ( normalized.fields ?? [] ).filter(
-					( id ) => id !== GHOST_FIELD_ID
-				),
-			};
-		}
 
 		knownFieldIdsRef.current = validIds;
 

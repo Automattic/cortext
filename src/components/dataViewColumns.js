@@ -18,7 +18,6 @@ import {
 
 export const TITLE_FIELD_ID = 'title';
 export const COVER_FIELD_ID = 'cover';
-export const GHOST_FIELD_ID = '__add_field';
 export const MANUAL_SORT_ID = 'manual';
 export const MAX_COLUMN_WIDTH = 1200;
 

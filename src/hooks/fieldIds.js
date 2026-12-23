@@ -2,7 +2,7 @@
 //
 // - DataViews row/meta keys: `field-<id>` for custom fields; `title`,
 //   `created_at`, `created_by`, `modified_at`, `modified_by` for the
-//   non-custom columns; `__add_field` for the ghost column.
+//   non-custom columns.
 // - Field record IDs in REST routes: numeric post IDs.
 // - Collection `meta.cortext_fields` storage: stringified post IDs (the meta
 //   is `'type' => 'string', 'single' => false` server-side).
