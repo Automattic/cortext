@@ -271,9 +271,18 @@ describe( 'RelationEditor', () => {
 		await flushPopoverEffects();
 	} );
 
-	it( 'keeps the relation icon in selected toggle chips', async () => {
+	it( 'shows the document icon in selected toggle chips', async () => {
 		useCollectionRowsByIds.mockReturnValue( {
-			rows: [ { id: 22, title: { raw: 'Ada Lovelace' } } ],
+			rows: [
+				{
+					id: 22,
+					title: { raw: 'Ada Lovelace' },
+					// The picker knows its documents as whole rows.
+					meta: {
+						cortext_document_icon: '{"type":"emoji","value":"🚀"}',
+					},
+				},
+			],
 			isLoading: false,
 			error: null,
 		} );
@@ -293,8 +302,8 @@ describe( 'RelationEditor', () => {
 			'.cortext-relation-edit__toggle-ref'
 		);
 		expect(
-			chip.querySelector( '.cortext-relation-ref__icon' )
-		).toBeInTheDocument();
+			chip.querySelector( '.cortext-relation-icon' )
+		).toHaveTextContent( '🚀' );
 		expect(
 			chip.querySelector( '.cortext-relation-ref__title' )
 		).toHaveTextContent( 'Ada Lovelace' );

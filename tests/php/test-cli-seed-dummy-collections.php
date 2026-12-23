@@ -22,6 +22,7 @@ use Cortext\Rest\RestoreRevisionController;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\SubItems;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -829,6 +830,24 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame(
 			array( $collection_ids['bugs'] ),
 			TraitHierarchy::implied_by( $collection_ids['tasks'], ( new Documents() )->membership_ids( $bug ) )
+		);
+	}
+
+	public function test_seed_task_sub_items_nests_tasks_and_keeps_one_pair_of_properties(): void {
+		$titles   = array( 'Connect catalog records', 'Review author rollups', 'Review album rollups', 'Add guide pages to the tour', 'Refresh guide pages after edits' );
+		$tasks_id = $this->seed_fixture_collection( 'tasks', array(), $titles );
+
+		$this->invoke_seeder_method( 'seed_task_sub_items', $tasks_id );
+		$field_ids = Document::collection_field_ids( $tasks_id );
+		$this->invoke_seeder_method( 'seed_task_sub_items', $tasks_id );
+
+		$this->assertSame( $field_ids, Document::collection_field_ids( $tasks_id ) );
+		$this->assertSame(
+			array( $this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Connect catalog records' ) ),
+			Relations::relation_values(
+				$this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Review author rollups' ),
+				SubItems::parent_field_id( $tasks_id )
+			)
 		);
 	}
 

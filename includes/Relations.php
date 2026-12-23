@@ -293,10 +293,11 @@ final class Relations {
 	 * @param int   $row_id   Row post ID being edited.
 	 * @param int   $field_id Relation field post ID.
 	 * @param mixed $value    Incoming relation value.
+	 * @param array $prepared Updates to the same row that passed this check but aren't written yet, by field ID.
 	 *
 	 * @return array{reverse_id:int,multiple:bool,reverse_multiple:bool,desired:int[],current:int[]}|WP_Error
 	 */
-	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value ): array|WP_Error {
+	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value, array $prepared = array() ): array|WP_Error {
 		$field = get_post( $field_id );
 		if ( ! $field instanceof WP_Post || Field::POST_TYPE !== $field->post_type ) {
 			return new WP_Error(
@@ -350,6 +351,11 @@ final class Relations {
 		$current = self::relation_values( $row_id, $field_id );
 		if ( $multiple ) {
 			$desired = array_merge( $desired, self::trashed_row_ids( array_diff( $current, $desired ) ) );
+		}
+
+		$hierarchy_error = SubItems::relation_update_error( $row_id, $field_id, $reverse_id, $desired, $current, $prepared[ $reverse_id ]['desired'] ?? null );
+		if ( $hierarchy_error instanceof WP_Error ) {
+			return $hierarchy_error;
 		}
 
 		return array(

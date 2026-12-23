@@ -1515,4 +1515,49 @@ describe( 'useCollectionRows', () => {
 		await new Promise( ( r ) => setTimeout( r, 30 ) );
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
+
+	it( 'reads the top level when the view nests sub-items, in either mode', () => {
+		const serverPlan = buildQueryPlan(
+			7,
+			{ type: 'table', page: 2, perPage: 25 },
+			baseFields,
+			{ topLevel: true }
+		);
+		const clientPlan = buildQueryPlan(
+			7,
+			{
+				type: 'table',
+				sort: { field: 'field-30', direction: 'asc' },
+			},
+			baseFields,
+			{ topLevel: true }
+		);
+		const flatPlan = buildQueryPlan( 7, { type: 'table' }, baseFields );
+
+		expect( serverPlan.mode ).toBe( 'server' );
+		expect( serverPlan.args.parent ).toBe( 0 );
+		expect( clientPlan.mode ).toBe( 'client' );
+		expect( clientPlan.args.parent ).toBe( 0 );
+		expect( 'parent' in flatPlan.args ).toBe( false );
+	} );
+
+	it( 'counts each read that lands and gives the request it made', async () => {
+		const view = { type: 'table', page: 1, perPage: 25 };
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields, { topLevel: true } )
+		);
+
+		expect( result.current.loadSeq ).toBe( 0 );
+		await waitFor( () => expect( result.current.loadSeq ).toBe( 1 ) );
+		expect( lastRequestPath() ).toContain( 'parent=0' );
+		expect( result.current.queryArgs ).toMatchObject( {
+			trait: 7,
+			parent: 0,
+			per_page: 25,
+		} );
+
+		act( () => result.current.refresh() );
+
+		await waitFor( () => expect( result.current.loadSeq ).toBe( 2 ) );
+	} );
 } );

@@ -686,6 +686,7 @@ function CellShell( {
 	className,
 	disabled,
 	typeToEdit = null,
+	describedBy,
 } ) {
 	const valueId = useValueDescriptionId();
 	const activateFromNestedInteractive = ( event ) => {
@@ -748,7 +749,11 @@ function CellShell( {
 			}
 			aria-label={ ariaLabel }
 			aria-describedby={
-				! disabled && children !== '' ? valueId : undefined
+				disabled
+					? undefined
+					: [ children !== '' && valueId, describedBy ]
+							.filter( Boolean )
+							.join( ' ' ) || undefined
 			}
 			aria-hidden={ disabled }
 		>
@@ -1317,6 +1322,8 @@ export default function EditableCell( {
 	label,
 	getValue,
 	readOnly: isFieldReadOnly = false,
+	// ID of an element that says more about the value.
+	describedBy,
 } ) {
 	const {
 		saveRowField,
@@ -1740,6 +1747,7 @@ export default function EditableCell( {
 				disabled={ isEditing }
 				onActivate={ openEditor }
 				typeToEdit={ typeToEditKind( fieldType, layoutType ) }
+				describedBy={ describedBy }
 			>
 				{ display }
 			</CellShell>
