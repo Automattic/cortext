@@ -1,18 +1,12 @@
-import {
-	BlockPreview,
-	privateApis as blockEditorPrivateApis,
-} from '@wordpress/block-editor';
+import { BlockPreview } from '@wordpress/block-editor';
 import { createBlock } from '@wordpress/blocks';
 import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 import Chip from '../fields/Chip';
 import useStampPreviewFrame from '../../hooks/useStampPreviewFrame';
-import { unlock } from '../../lock-unlock';
+import PreviewEditor from '../PreviewEditor';
 
-// The public provider drops the theme and layout settings the preview needs
-// to match the canvas.
-const { ExperimentalBlockEditorProvider } = unlock( blockEditorPrivateApis );
 const NO_BLOCKS = [];
 
 // Something of every kind a palette or style touches: titles, text and a
@@ -149,10 +143,7 @@ export default function SamplePage() {
 		[ editor ]
 	);
 	const settings = useMemo(
-		() =>
-			editor
-				? { ...editor.getEditorSettings(), isPreviewMode: true }
-				: null,
+		() => ( editor ? editor.getPreviewSettings() : null ),
 		[ editor ]
 	);
 
@@ -166,12 +157,9 @@ export default function SamplePage() {
 				className="cortext-appearance-sample__content"
 			>
 				{ settings ? (
-					<ExperimentalBlockEditorProvider
-						value={ NO_BLOCKS }
-						settings={ settings }
-					>
+					<PreviewEditor settings={ settings }>
 						<BlockPreview blocks={ blocks } viewportWidth={ 760 } />
-					</ExperimentalBlockEditorProvider>
+					</PreviewEditor>
 				) : null }
 			</div>
 			<SampleCollection />
