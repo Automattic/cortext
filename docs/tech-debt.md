@@ -355,6 +355,16 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** Gutenberg associates each response with the edits sent in that request and leaves later edits dirty. It should also return the active promise from `savePost()` or expose completion state for each request. Cortext could then remove the edit-reference check, content reapply, waiter bookkeeping, and local `isSaving` edge detection.
 
+<a id="td-undo-during-save"></a>
+
+**Undoing a change while it's being saved brings it back.**
+
+**What.** Since [Gutenberg #77100](https://github.com/WordPress/gutenberg/pull/77100), in WordPress 7.1, undo drops an edit that matches the last saved value, so the post doesn't look unsaved after undoing everything. During a save that value is still the old one. The undone edit is dropped, the response arrives with the change, and the change shows again, already saved. The undo step is spent, so another undo does nothing or takes back something older. Typing a title back to what it was does the same. Autosave runs a moment after every change, so this happens often in Cortext. While a save runs, Cortext watches for the response and puts back the fields changed since the save started.
+
+**Where.** `src/hooks/keepEditsDuringSave.js`, called from `performSave` in `src/hooks/useAutosave.js`.
+
+**Solution.** Core Data keeps an edit that differs from what a running save is sending, even if it matches the last saved value. Then this file can go.
+
 <a id="td-gutenberg-header-boundary"></a>
 
 **Block editor controls do not understand Cortext's header boundary.**
