@@ -26,6 +26,15 @@ const RUNTIME_BOOTSTRAP_ENV = 'CORTEXT_DESKTOP_RUNTIME_BOOTSTRAP';
 const EXPLORATION_OBJECT_CACHE_MARKER =
 	'Cortext Desktop APCu object-cache exploration drop-in';
 
+// PHP's own defaults (2 MB files, 128 MB of memory) are too small for photos.
+// `php -S` holds the whole request in memory, so the file limit has a ceiling
+// too. GD needs 4 bytes per pixel, so 512 MB covers a 108-megapixel photo.
+const PHP_UPLOAD_LIMITS = {
+	upload_max_filesize: '256M',
+	post_max_size: '264M',
+	memory_limit: '512M',
+};
+
 function normalizeRuntime( runtime ) {
 	const value = ( runtime || 'php' ).toLowerCase();
 	if ( [ 'php', 'php-cli', 'cli', 'php-s' ].includes( value ) ) {
@@ -203,6 +212,9 @@ function configurePreloadFiles( wordpressDir, appDir ) {
 
 function phpCliIniArgs( wordpressDir, appDir, runtimeStateDir ) {
 	const args = [];
+	for ( const [ key, value ] of Object.entries( PHP_UPLOAD_LIMITS ) ) {
+		addPhpIni( args, key, value );
+	}
 	const needsOpcache =
 		isEnabled( process.env.CORTEXT_PHP_OPCACHE_FILE_CACHE ) ||
 		isEnabled( process.env.CORTEXT_PHP_PRELOAD ) ||
@@ -1246,6 +1258,7 @@ module.exports = {
 	isPortBindFailure,
 	isValidPort,
 	normalizeRuntime,
+	phpCliIniArgs,
 	phpCliWorkerConfig,
 	runWindowsTaskkill,
 	startRuntime,
