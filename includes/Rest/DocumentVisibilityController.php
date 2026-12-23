@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Capabilities;
 use Cortext\PostType\Document;
+use Cortext\Roles;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -109,11 +110,11 @@ final class DocumentVisibilityController {
 				continue;
 			}
 
-			$role = $this->primary_role( $user );
+			$role = Roles::of( $user );
 			if ( ! isset( $groups[ $role ] ) ) {
 				$groups[ $role ] = array(
 					'role'  => $role,
-					'label' => $this->role_label( $role ),
+					'label' => Roles::label( $role ),
 					'total' => 0,
 					'users' => array(),
 				);
@@ -142,19 +143,6 @@ final class DocumentVisibilityController {
 			),
 			200
 		);
-	}
-
-	private function primary_role( WP_User $user ): string {
-		$roles = array_values( (array) $user->roles );
-		return isset( $roles[0] ) ? (string) $roles[0] : '';
-	}
-
-	private function role_label( string $role ): string {
-		$names = wp_roles()->get_names();
-		if ( '' === $role || ! isset( $names[ $role ] ) ) {
-			return __( 'No role', 'cortext' );
-		}
-		return translate_user_role( $names[ $role ] );
 	}
 
 	/**

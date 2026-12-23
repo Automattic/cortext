@@ -94,9 +94,9 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 		$roles = array_column( $data['groups'], 'total', 'role' );
 		$this->assertSame(
 			array(
-				'administrator' => 1,
-				'author'        => 1,
-				'editor'        => 1,
+				'admin'  => 1,
+				'author' => 1,
+				'editor' => 1,
 			),
 			$this->sorted( $roles )
 		);

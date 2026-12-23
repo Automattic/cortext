@@ -217,6 +217,14 @@ final class CortextMedia {
 	}
 
 	/**
+	 * Whoever writes on the blog or uses Cortext finds these files. A role in
+	 * Cortext can come without one on the blog.
+	 */
+	private static function can_see_all(): bool {
+		return current_user_can( 'edit_posts' ) || current_user_can( Document::CAPABILITY );
+	}
+
+	/**
 	 * Leaves Cortext media out of the attachment lists of people who can't
 	 * edit posts.
 	 *
@@ -224,7 +232,7 @@ final class CortextMedia {
 	 * @return array<string,mixed>
 	 */
 	public function leave_out_of_public_lists( array $args ): array {
-		if ( current_user_can( 'edit_posts' ) ) {
+		if ( self::can_see_all() ) {
 			return $args;
 		}
 
@@ -262,7 +270,7 @@ final class CortextMedia {
 			|| ! is_array( $callback )
 			|| ! $callback[0] instanceof WP_REST_Attachments_Controller
 			|| 'get_item' !== $callback[1]
-			|| current_user_can( 'edit_posts' )
+			|| self::can_see_all()
 		) {
 			return $response;
 		}
@@ -283,7 +291,7 @@ final class CortextMedia {
 	 * @param WP_Post          $attachment The attachment.
 	 */
 	public function leave_out_uploader( WP_REST_Response $response, WP_Post $attachment ): WP_REST_Response {
-		if ( current_user_can( 'edit_posts' ) || ! has_term( self::TERM, self::TAXONOMY, $attachment ) ) {
+		if ( self::can_see_all() || ! has_term( self::TERM, self::TAXONOMY, $attachment ) ) {
 			return $response;
 		}
 

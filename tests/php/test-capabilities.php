@@ -97,7 +97,7 @@ final class Test_Capabilities extends BaseTestCase {
 			array(
 				'read'                          => true,
 				'publish_posts'                 => true,
-				'manage_options'                => true,
+				'read_private_posts'            => true,
 				'use_cortext'                   => false,
 				'edit_others_cortext_documents' => true,
 			)
@@ -109,7 +109,7 @@ final class Test_Capabilities extends BaseTestCase {
 		$this->assertFalse( user_can( $user_id, 'edit_others_posts' ) );
 		$this->assertTrue( user_can( $user_id, 'edit_others_cortext_documents' ) );
 		// Not set on the role, so it still follows WordPress.
-		$this->assertTrue( user_can( $user_id, 'manage_cortext' ) );
+		$this->assertTrue( user_can( $user_id, 'read_private_cortext_documents' ) );
 	}
 
 	public function test_a_capability_set_on_the_user_wins_over_the_role(): void {
@@ -177,8 +177,9 @@ final class Test_Capabilities extends BaseTestCase {
 			)
 		);
 
+		$others = array( 'cortext_role_author', 'cortext_role_editor', 'cortext_role_admin', 'use_cortext', 'publish_posts', 'manage_options' );
 		$this->assertSame(
-			array( 'administrator', 'editor', 'author', 'use_cortext', 'publish_posts' ),
+			array( 'administrator', 'editor', 'author', ...$others ),
 			Capabilities::user_query_args( 'use_cortext' )['role__in']
 		);
 
@@ -186,7 +187,7 @@ final class Test_Capabilities extends BaseTestCase {
 		get_role( 'author' )->add_cap( 'use_cortext', false );
 
 		$this->assertSame(
-			array( 'administrator', 'editor', self::CUSTOM_ROLE, 'use_cortext', 'publish_posts' ),
+			array( 'administrator', 'editor', self::CUSTOM_ROLE, ...$others ),
 			Capabilities::user_query_args( 'use_cortext' )['role__in']
 		);
 	}

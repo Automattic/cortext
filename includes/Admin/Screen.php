@@ -264,7 +264,7 @@ final class Screen {
 		// One screen edits every document, so core can't tie block bindings to
 		// a post and turns their picker off. Anyone who can edit documents may
 		// bind their blocks; read-only documents stay locked by the editor.
-		$editor_settings['canUpdateBlockBindings'] = current_user_can( 'edit_posts' );
+		$editor_settings['canUpdateBlockBindings'] = current_user_can( self::CAPABILITY );
 
 		// The block editor iframe only sees stylesheets listed in
 		// `editor_settings.styles`. Webpack splits Cortext's CSS into
