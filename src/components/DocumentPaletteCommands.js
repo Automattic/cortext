@@ -6,9 +6,9 @@
  */
 
 import { useCommand } from '@wordpress/commands';
-import { store as coreStore, useEntityRecords } from '@wordpress/core-data';
+import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useCallback, useLayoutEffect, useMemo } from '@wordpress/element';
+import { useCallback, useMemo } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
 	backup as restoreIcon,
@@ -16,7 +16,6 @@ import {
 	copy as duplicateIcon,
 	link as linkIcon,
 	lock as lockIcon,
-	moveTo as moveIcon,
 	pencil as renameIcon,
 	people as peopleIcon,
 	starEmpty,
@@ -29,14 +28,10 @@ import { useNavigate } from '@tanstack/react-router';
 import { DOCUMENT_POST_TYPE } from '../collections';
 import {
 	DocumentsProvider,
-	documentTitle,
-	listIconForRecord,
 	useDocumentActions,
 	useFavoriteToggle,
 } from '../documents';
 import { undoAction } from '../documents/actions';
-import { documentFeatures } from '../documents/capabilities';
-import useDebouncedValue from '../hooks/useDebouncedValue';
 import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import CreatePaletteCommands from './CreatePaletteCommands';
@@ -45,9 +40,7 @@ import {
 	ACTIVE_STATUSES,
 	CONTEXT,
 	PromptItem,
-	promptValue,
 	useCopyToClipboard,
-	useLastResults,
 	useOpenDocument,
 	useRunFromPalette,
 } from './paletteCommandUtils';
@@ -57,74 +50,6 @@ import { rowHref } from './relations/relationUtils';
 
 const ARCHIVED_STATUS = 'crtxt_archived';
 const TRASH_STATUS = 'trash';
-
-function MoveDestinations( {
-	record,
-	search: typedSearch,
-	onMove,
-	selectValue,
-} ) {
-	const search = useDebouncedValue( typedSearch, 150 );
-	const query = useMemo(
-		() => ( {
-			search,
-			...( search ? { orderby: 'relevance' } : {} ),
-			per_page: 20,
-			status: ACTIVE_STATUSES,
-			context: 'edit',
-			cortext_in_tree: 1,
-			cortext_no_collections: 1,
-			exclude: [ record.id ],
-			// The list shows pages only, so the icon needs just the meta:
-			// records without the trait and tree flags count as pages.
-			_fields: 'id,parent,title,meta',
-		} ),
-		[ search, record.id ]
-	);
-	const { records: fetched } = useEntityRecords(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		query
-	);
-	const records = useLastResults( fetched );
-	const destinations = useMemo(
-		() => ( records ?? [] ).filter( ( page ) => page.id !== record.parent ),
-		[ records, record.parent ]
-	);
-	const showTopLevel = record.parent > 0 && ! typedSearch;
-
-	// New results take the highlight to the first one, so Enter picks the
-	// best match instead of whatever was first before the search changed.
-	useLayoutEffect( () => {
-		if ( showTopLevel ) {
-			selectValue( promptValue( 'top-level' ) );
-		} else if ( destinations.length > 0 ) {
-			selectValue( promptValue( destinations[ 0 ].id ) );
-		}
-	}, [ destinations, showTopLevel, selectValue ] );
-
-	return (
-		<>
-			{ showTopLevel && (
-				<PromptItem
-					value="top-level"
-					icon={ moveIcon }
-					label={ __( 'Top level', 'cortext' ) }
-					onSelect={ () => onMove( 0 ) }
-				/>
-			) }
-			{ destinations.map( ( page ) => (
-				<PromptItem
-					key={ page.id }
-					value={ `${ page.id }` }
-					icon={ listIconForRecord( page ) }
-					label={ documentTitle( page ) }
-					onSelect={ () => onMove( page.id ) }
-				/>
-			) ) }
-		</>
-	);
-}
 
 function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	const actions = useDocumentActions();
@@ -141,7 +66,6 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			} ),
 	} );
 	const isFavorite = favorites.isFavorite( record );
-	const features = documentFeatures( record );
 	const isActive = ACTIVE_STATUSES.includes( record.status );
 	const isArchived = record.status === ARCHIVED_STATUS;
 	const isLocked = Boolean( record.cortext_frozen );
@@ -231,32 +155,6 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 						/>
 					);
 				},
-			} ),
-	} );
-
-	useCommand( {
-		name: 'cortext/action/move',
-		label: __( 'Move to…', 'cortext' ),
-		context: CONTEXT,
-		category: 'action',
-		icon: moveIcon,
-		disabled: ! permissions.canUpdate || ! isActive || ! features.hierarchy,
-		callback: () =>
-			openPrompt( {
-				placeholder: __(
-					'Search for a document to move it into',
-					'cortext'
-				),
-				renderItems: ( { search, close, selectValue } ) => (
-					<MoveDestinations
-						record={ record }
-						search={ search }
-						selectValue={ selectValue }
-						onMove={ ( parentId ) =>
-							run( close, () => actions.move( record, parentId ) )
-						}
-					/>
-				),
 			} ),
 	} );
 
