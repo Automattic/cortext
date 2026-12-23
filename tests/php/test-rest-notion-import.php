@@ -842,6 +842,53 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		return (string) get_post_field( 'post_content', $row_id );
 	}
 
+	public function test_bookmark_cards_do_not_replace_what_changed_in_cortext(): void {
+		$block   = array(
+			'type'     => 'bookmark',
+			'bookmark' => array(
+				'url'     => 'https://example.com',
+				'caption' => array( array( 'plain_text' => 'Example' ) ),
+			),
+		);
+		$earlier = '<!-- wp:paragraph --><p><a href="https://example.com">Example</a></p><!-- /wp:paragraph -->';
+		$mine    = $earlier . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
+
+		$this->assertStringEndsWith( $mine, $this->bookmark_body_after_importing_again( $block, $earlier, $mine ) );
+	}
+
+	/**
+	 * Imports a row's body as an earlier version of Cortext saved it, then
+	 * again with nothing new in it.
+	 *
+	 * @param array  $block   Notion block.
+	 * @param string $earlier Markup it had then.
+	 * @param string $content Body the document has now.
+	 * @return string Body after importing again.
+	 */
+	private function bookmark_body_after_importing_again( array $block, string $earlier, string $content ): string {
+		$this->install_final_post_storage();
+		$this->query_pages     = 1;
+		$page                  = self::row_page_id( 1, 1 );
+		$this->bodies[ $page ] = array( $block + array( 'id' => 'b1', 'has_children' => false ) );
+		$this->import_all();
+		$row_id = $this->row_id( $page );
+		$header = str_replace( '<!-- wp:cortext/bookmark {"url":"https://example.com"} /--><!-- wp:paragraph --><p>Example</p><!-- /wp:paragraph -->', '', get_post_field( 'post_content', $row_id ) );
+		wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $row_id,
+					'post_content' => $header . $content,
+				)
+			)
+		);
+		update_post_meta( $row_id, Importer::META_ROW_CONTENT_HASH, md5( $earlier ) );
+
+		// Only a property changed in Notion.
+		$this->edited[ $page ] = '2026-12-02T12:00:00.000Z';
+		$this->import_all();
+		return (string) get_post_field( 'post_content', $row_id );
+	}
+
 	public function test_a_page_inside_a_row_comes_in_under_it(): void {
 		$this->query_pages = 1;
 		$this->bodies      = array(
