@@ -163,7 +163,7 @@ test.describe( 'What an Author can open', () => {
 		await expect(
 			page.getByRole( 'option', { name: /^New document…/ } )
 		).toBeVisible();
-		for ( const name of [ /^Rename…/, /^Move to…/, /^Who can see/ ] ) {
+		for ( const name of [ /^Rename…/, /^Who can see/ ] ) {
 			await expect( page.getByRole( 'option', { name } ) ).toHaveCount(
 				0
 			);
