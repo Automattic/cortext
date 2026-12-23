@@ -1268,8 +1268,11 @@ final class FolderSync {
 		if ( '' === $stored || $stored === $path || Folder::same_file( $stored, $path ) ) {
 			return;
 		}
-		if ( ! in_array( $this->paths->document( $path ), array( 0, $document_id ), true ) ) {
-			// It took the place of another document's file, which is gone.
+		$there = $this->paths->document( $path );
+		if ( ! in_array( $there, array( 0, $document_id ), true ) ) {
+			// It took the place of another document's file, which is gone. The
+			// files in the folder named after it are still there.
+			$this->hand_over( $there, $document_id );
 			$this->gone( $path );
 		}
 		add_post_meta( $document_id, self::WAS, $stored, true );
@@ -1284,6 +1287,35 @@ final class FolderSync {
 	 *
 	 * @param int $document_id Document ID.
 	 * @return string What happened.
+	/**
+	 * Puts the pages in one page in another, whose file took the place of the
+	 * first one's. A page that only stood for the folder goes for good: it
+	 * holds nothing else.
+	 *
+	 * @param int $from The page whose file was there.
+	 * @param int $to   The page whose file is there now.
+	 */
+	private function hand_over( int $from, int $to ): void {
+		$inside = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'post_parent' => $from,
+				'numberposts' => -1,
+				'fields'      => 'ids',
+			)
+		);
+		foreach ( array_map( 'intval', $inside ) as $id ) {
+			// The page itself may have come out of the folder.
+			if ( $id === $to || Folder::exists( $this->paths->stored( $id ) ) ) {
+				Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'parent' => $id === $to ? (int) wp_get_post_parent_id( $from ) : $to ) );
+			}
+		}
+		if ( '' !== (string) get_post_meta( $from, self::FOLDER_ONLY, true ) && ! $this->edited_inside( get_post( $from ) ) ) {
+			Folder::paused( static fn() => Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $from, array( 'force' => true ) ) );
+		}
+	}
+
 	 */
 	public function hold( int $document_id ): string {
 		$path = $this->paths->stored( $document_id );

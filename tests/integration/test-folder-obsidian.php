@@ -355,6 +355,55 @@ final class Test_Folder_Obsidian extends Folder_Test_Case {
 		$this->assertSame( 'private', get_post_status( $area ) );
 	}
 
+	/**
+	 * Obsidian moves a folder and the file named like it apart.
+	 */
+	public function test_a_folder_moved_before_its_page_keeps_what_it_holds(): void {
+		$area   = $this->page( 'Area', 'An area.' );
+		$inside = $this->page( 'Inside', 'Inside text.', $area );
+		$deep   = $this->page( 'Deep', 'Deep text.', $inside );
+		$dest   = $this->page( 'Dest', 'Another.' );
+		$this->start();
+
+		mkdir( $this->root . '/Dest' );
+		rename( $this->root . '/Area', $this->root . '/Dest/Area' );
+		$this->changes( 'Area', 'Dest', 'Dest/Area' );
+		$this->assertSame( 'Area', get_post( wp_get_post_parent_id( $inside ) )->post_title );
+		$this->assertNotSame( $area, wp_get_post_parent_id( $inside ) );
+
+		rename( $this->root . '/Area.md', $this->root . '/Dest/Area.md' );
+		$this->changes( 'Area.md', 'Dest/Area.md' );
+		$this->assertSame( array( 'private', $area ), array( get_post_status( $inside ), wp_get_post_parent_id( $inside ) ) );
+		$this->assertSame( array( 'private', $inside ), array( get_post_status( $deep ), wp_get_post_parent_id( $deep ) ) );
+		$this->assertSame( $dest, wp_get_post_parent_id( $area ) );
+		$this->assertCount( 4, $this->documents() );
+		$this->assertSame( array(), get_posts( array( 'post_type' => Document::POST_TYPE, 'post_status' => 'trash' ) ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound -- Short.
+		$this->assertFileExists( $this->root . '/Dest/Area/Inside/Deep.md' );
+		$this->assertSame( array(), ( new FolderSync() )->conflicts() );
+
+		// And out of its own folder, over the page standing for that.
+		rename( $this->root . '/Dest/Area.md', $this->root . '/Dest/Area/Area.md' );
+		$this->changes( 'Dest/Area.md', 'Dest/Area/Area.md' );
+		$this->assertSame( 'private', get_post_status( $deep ) );
+		$this->sync();
+		$this->assertSame( 'private', get_post_status( $inside ) );
+		$this->assertStringContainsString( 'An area.', get_post( $area )->post_content );
+	}
+
+	public function test_a_file_moved_over_another_ones_takes_what_its_folder_holds(): void {
+		$old    = $this->page( 'Plan', 'Old plan.' );
+		$inside = $this->page( 'Inside', 'Inside text.', $old );
+		$other  = $this->page( 'Other', 'New plan.' );
+		$this->start();
+
+		rename( $this->root . '/Other.md', $this->root . '/Plan.md' );
+		$this->changes( 'Other.md', 'Plan.md' );
+		$this->assertSame( 'trash', get_post_status( $old ) );
+		$this->assertSame( array( 'private', $other ), array( get_post_status( $inside ), wp_get_post_parent_id( $inside ) ) );
+		$this->assertSame( 'Plan', get_post( $other )->post_title );
+		$this->assertFileExists( $this->root . '/Plan/Inside.md' );
+	}
+
 	public function test_a_file_moved_outside_keeps_its_links(): void {
 		$target = $this->page( 'Target', 'Here.' );
 		$plan   = $this->page( 'Plan', self::mention( $target, 'Target' ) );
