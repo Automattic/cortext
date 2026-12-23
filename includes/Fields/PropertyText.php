@@ -18,8 +18,10 @@ namespace Cortext\Fields;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Editor\DocumentIconBlock;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\OptionPalette;
 use Cortext\PostType\Field;
+use Cortext\RemoteIcon;
 use Cortext\Rest\RowsController;
 use DateTimeZone;
 use IntlDateFormatter;
@@ -28,6 +30,11 @@ use NumberFormatter;
 use WP_Post;
 
 final class PropertyText {
+
+	/**
+	 * Class of the linked site's icon in a URL property.
+	 */
+	public const SITE_ICON_CLASS = 'cortext-property__site-icon';
 
 	/**
 	 * Keys for the system fields every row has, in the order the editor lists them.
@@ -94,7 +101,8 @@ final class PropertyText {
 	 * @param string $key            Field post ID, or one of `SYSTEM_KEYS`.
 	 * @param bool   $link_relations Whether related documents readers can
 	 *                               open link to their pages and show their icon,
-	 *                               as on a row's published page; saved
+	 *                               as on a row's published page, where web
+	 *                               links also show their site's icon; saved
 	 *                               snapshots never do.
 	 */
 	public function markup_for_row( int $row_id, string $key, bool $link_relations = false ): string {
@@ -251,7 +259,12 @@ final class PropertyText {
 
 		if ( 'url' === $type && is_string( $value ) && 1 === preg_match( '#^https?://#i', trim( $value ) ) ) {
 			$url = trim( $value );
-			return self::link( $url, $url );
+			// A rollup's links have no config of their own and show as stored.
+			if ( false !== ( $config['format']['full_address'] ?? true ) ) {
+				return self::link( $url, $url );
+			}
+			$icon = empty( $config['link_relations'] ) ? '' : RemoteIcon::markup( (string) ( $config['url_icon'] ?? '' ), self::SITE_ICON_CLASS );
+			return self::link( $url, UrlTitle::label( $url, (string) ( $config['url_title'] ?? '' ) ), $url, $icon );
 		}
 
 		if ( 'phone' === $type && is_scalar( $value ) ) {
@@ -277,12 +290,16 @@ final class PropertyText {
 	 *
 	 * @param string $url   Link target.
 	 * @param string $label Link text.
+	 * @param string $title Shown on hover, when the text isn't the address.
+	 * @param string $icon  Markup of an icon before the text.
 	 */
-	private static function link( string $url, string $label ): string {
+	private static function link( string $url, string $label, string $title = '', string $icon = '' ): string {
 		return sprintf(
-			'<a class="cortext-property__link" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
+			'<a class="cortext-property__link" href="%1$s"%3$s target="_blank" rel="noopener noreferrer">%4$s%2$s</a>',
 			esc_url( $url ),
-			self::escape_text( $label )
+			self::escape_text( $label ),
+			'' === $title ? '' : ' title="' . esc_attr( $title ) . '"',
+			$icon
 		);
 	}
 
@@ -300,7 +317,12 @@ final class PropertyText {
 		}
 		// Relations and rollups already follow the read rule of a data view:
 		// a published related collection shows its rows to everyone.
-		return array( $values['fields'][ $field_id ], self::config_for_field( $field_id ) );
+		$config = self::config_for_field( $field_id );
+		if ( isset( $values['url_titles'][ $field_id ] ) ) {
+			$config['url_title'] = $values['url_titles'][ $field_id ]['title'];
+			$config['url_icon']  = $values['url_titles'][ $field_id ]['icon'];
+		}
+		return array( $values['fields'][ $field_id ], $config );
 	}
 
 	/**
@@ -459,6 +481,8 @@ final class PropertyText {
 			$config['elements'] = self::json_meta( $field_id, 'options' );
 		} elseif ( 'unique_id' === $type ) {
 			$config['format'] = array( 'id_prefix' => (string) get_post_meta( $field_id, 'id_prefix', true ) );
+		} elseif ( UrlTitle::TYPE === $type ) {
+			$config['format'] = array( 'full_address' => ! UrlTitle::is_shown( $field_id ) );
 		}
 		return $config;
 	}

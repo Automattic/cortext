@@ -2239,7 +2239,7 @@ final class Themes {
 			'.wp-block-button__link'                  => 'display:inline-block;padding:.55em 1.2em;font-weight:600;text-decoration:none;border:2px solid var(--cortext-button-primary-surface);background:var(--cortext-button-primary-surface);color:var(--cortext-button-primary-text);border-radius:min(var(--cortext-image-radius),6px)',
 			// Links are always underlined, so they never rely on color.
 			// Chips and the titles of rows in collection views draw their own.
-			'a:where(:not(.wp-element-button,.wp-block-button__link,.cortext-property__relation,.cortext-relation-ref,.cortext-public-row-link)):not(.dataviews-wrapper *)' => 'text-decoration:underline;text-decoration-color:var(--cortext-link-decoration);text-decoration-style:var(--cortext-link-decoration-style);text-decoration-thickness:1px;text-underline-offset:.18em',
+			'a:where(:not(.wp-element-button,.wp-block-button__link,.cortext-property__relation,.cortext-relation-ref,.cortext-public-row-link,.cortext-url-link)):not(.dataviews-wrapper *)' => 'text-decoration:underline;text-decoration-color:var(--cortext-link-decoration);text-decoration-style:var(--cortext-link-decoration-style);text-decoration-thickness:1px;text-underline-offset:.18em',
 		);
 		$variations = array(
 			'.wp-block-quote.is-style-plain'              => 'border:0;padding:0;margin-inline:0;text-align:inherit;font-style:normal;color:var(--cortext-text)',

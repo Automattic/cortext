@@ -15,6 +15,8 @@ namespace Cortext\Block;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\RemoteIcon;
+
 final class Bookmark {
 
 	public const BLOCK_NAME = 'cortext/bookmark';
@@ -57,12 +59,9 @@ final class Bookmark {
 		$title       = (string) ( $attributes['title'] ?? '' );
 		$description = (string) ( $attributes['description'] ?? '' );
 		$image       = esc_url( (string) ( $attributes['image'] ?? '' ) );
-		$icon        = esc_url( (string) ( $attributes['icon'] ?? '' ) );
 		$raw_url     = (string) $attributes['url'];
 
-		$text  = '' !== $icon
-			? sprintf( '<img class="cortext-bookmark__icon" src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />', $icon )
-			: '';
+		$text  = RemoteIcon::markup( (string) ( $attributes['icon'] ?? '' ), 'cortext-bookmark__icon' );
 		$text .= sprintf(
 			'<span class="cortext-bookmark__title">%s</span>',
 			esc_html( '' !== $title ? $title : $raw_url )

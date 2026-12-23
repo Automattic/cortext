@@ -31,6 +31,7 @@ use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\PropertyText;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
 use Cortext\Frontend\DesktopDocumentLinks;
@@ -73,6 +74,7 @@ use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
+use Cortext\Rest\UrlTitlesController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
@@ -105,6 +107,7 @@ final class Plugin {
 		( new Field() )->register();
 		( new TemplatePostType() )->register();
 		( new FieldValueIndex() )->register();
+		( new UrlTitle() )->register();
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
@@ -150,6 +153,7 @@ final class Plugin {
 		( new TourController() )->register();
 		( new UsageStatsController() )->register();
 		( new TraitsController() )->register();
+		( new UrlTitlesController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();

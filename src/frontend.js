@@ -94,6 +94,20 @@ function hydrate( container ) {
 
 hydrate( document );
 
+// A site's icon that fails to load leaves no gap in a row's properties. The
+// row's own page does this inline (`DocumentPropertiesBlock::render()`).
+document.addEventListener(
+	'error',
+	( event ) => {
+		if (
+			event.target.classList?.contains( 'cortext-property__site-icon' )
+		) {
+			event.target.remove();
+		}
+	},
+	true
+);
+
 // Rows and related documents open in a side peek, as in the app; links that
 // aren't plain clicks, and pages without JavaScript, open the page itself.
 // Listening on the way down, since chips in collection views stop clicks.

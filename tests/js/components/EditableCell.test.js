@@ -817,6 +817,39 @@ describe( 'EditableCell option overrides', () => {
 		).toHaveValue( 'https://example.com/path' );
 	} );
 
+	it( 'shows a link by its title, and the address while editing', () => {
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField: jest.fn(), canEditCells: true } }
+			>
+				<EditableCell
+					item={ {
+						id: 1,
+						meta: {
+							'field-7': 'https://example.com/path',
+							'url-title-7': {
+								url: 'https://example.com/path',
+								title: 'A page',
+							},
+						},
+					} }
+					fieldId="field-7"
+					fieldType="url"
+					format={ { full_address: false } }
+					label="Website"
+				/>
+			</RowMutationContext.Provider>
+		);
+
+		expect(
+			screen.getByRole( 'link', { name: 'A page' } )
+		).toHaveAttribute( 'title', 'https://example.com/path' );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Website' } ) );
+		expect(
+			screen.getByRole( 'textbox', { name: 'Website' } )
+		).toHaveValue( 'https://example.com/path' );
+	} );
+
 	function renderRelationCell( refs ) {
 		return render(
 			<RowMutationContext.Provider

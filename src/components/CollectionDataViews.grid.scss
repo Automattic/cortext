@@ -318,6 +318,16 @@ $grid-card-inset: $grid-unit-30;
 		opacity: 1;
 	}
 
+	// A link fills its value and touch has no hover, so its pencil stays.
+	@media (hover: none) {
+
+		.dataviews-view-grid__field-value
+		.cortext-editable-cell__shell:has(.cortext-url-link)
+		.cortext-editable-cell__edit-indicator {
+			opacity: 1;
+		}
+	}
+
 	.dataviews-view-grid__field-value .cortext-editable-cell__display {
 		white-space: normal;
 	}
