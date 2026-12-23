@@ -267,7 +267,7 @@ final class BlocksToMarkdown {
 				}
 				$markdown = $this->image( $image['image'] );
 				if ( '' !== $image['href'] ) {
-					$markdown = '[' . $markdown . '](' . self::destination( ImageBlock::ITSELF === $image['href'] ? $this->image_src( $image['image']['src'] ) : $image['href'] ) . ')';
+					$markdown = '[' . $markdown . '](' . self::destination( $this->image_src( ImageBlock::ITSELF === $image['href'] ? $image['image']['src'] : $image['href'] ) ) . ')';
 				}
 				return $markdown . ImageBlock::comment( $image['settings'] );
 

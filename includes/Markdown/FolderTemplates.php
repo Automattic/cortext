@@ -644,13 +644,15 @@ final class FolderTemplates {
 		$links               = new Links( $this->paths, $path );
 		$created             = is_string( $data['created'] ?? null ) ? strtotime( $data['created'] ) : false;
 		$content             = ( new MarkdownToBlocks( $links ) )->convert( $body );
+		$found               = ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values );
 		if ( array() !== $links->wanted ) {
-			// Images of the folder the media library doesn't have yet.
-			foreach ( array_unique( $links->wanted ) as $image ) {
-				FolderFiles::import( $image, 0 );
+			// Files of the folder the media library doesn't have yet.
+			foreach ( array_unique( $links->wanted ) as $file ) {
+				FolderFiles::import( $file, 0 );
 			}
 			$links   = new Links( $this->paths, $path );
 			$content = ( new MarkdownToBlocks( $links ) )->convert( $body );
+			$found   = ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values );
 		}
 		return array(
 			'id'      => DocumentMarkdown::uuid( $data ),
@@ -658,7 +660,7 @@ final class FolderTemplates {
 			'created' => false === $created ? '' : gmdate( 'Y-m-d H:i:s', $created ),
 			'default' => FrontMatter::flag( $data, 'default' ) ?? $is_default,
 			'content' => Blocks::normalize( $content ),
-			'values'  => ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values ),
+			'values'  => $found,
 			'names'   => $this->names( $owner ),
 			'waiting' => array_merge( $links->missing, $links->wanted ),
 		);

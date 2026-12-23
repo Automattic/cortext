@@ -30,6 +30,9 @@ final class Links {
 	/** Address a relative link stands in for, so URL cleaning keeps it. */
 	private const RELATIVE = 'https://cortext.invalid/relative/';
 
+	/** An address where block markup can have one of a file, and the size of an image after it. */
+	private const PLACES = '/(\b(?:src|href|poster|data)="|"(?:url|src|href|mediaUrl|mediaLink|poster|image|icon)":"|\burl\()([^"()\s]+?)(?:#(\d+x\d+))?(?=["\)])/';
+
 	/** A mention, for `Blocks::same()` to compare by its document alone. */
 	public const MENTION_LINK = '#<a\b[^>]*\bdata-crtxt-mention="(\d+)"[^>]*>.*?</a>#s';
 
@@ -399,29 +402,37 @@ final class Links {
 	public function files_out( string $markup ): string {
 		$ids = array();
 		$out = (string) preg_replace_callback(
-			FolderFiles::ADDRESS,
+			self::PLACES,
 			function ( array $found ) use ( &$ids ): string {
-				$id   = FolderFiles::of_url( $found[0] );
-				$size = $id > 0 ? FolderFiles::size_of( $id, $found[0] ) : null;
+				$id   = FolderFiles::of_url( $found[2] );
+				$size = $id > 0 ? FolderFiles::size_of( $id, $found[2] ) : null;
 				$href = null === $size ? null : $this->attachment_href( $id );
 				if ( null === $href ) {
 					return $found[0];
 				}
 				$ids[ $id ] = $id;
-				return $href . ( 'full' !== $size && preg_match( '/-(\d+x\d+)\.\w+$/', $found[0], $file ) ? '#' . $file[1] : '' );
+				return $found[1] . $href . ( 'full' !== $size && preg_match( '/-(\d+x\d+)\.\w+$/', $found[2], $file ) ? '#' . $file[1] : '' );
 			},
 			$markup
 		);
 		if ( array() === $ids ) {
 			return $markup;
 		}
-		$any = implode( '|', $ids );
-		$out = (string) preg_replace( array( '/("(?:id|mediaId)":)(?:' . $any . ')(?=[,}])/', '/(?<=[\s"])wp-image-(?:' . $any . ')(?=[\s"])/' ), array( '$1"file"', 'wp-image-file' ), $out );
-		return $this->files_in( $out ) === $markup ? $out : $markup;
+		$any     = implode( '|', $ids );
+		$without = (string) preg_replace( array( '/("(?:id|mediaId)":)(?:' . $any . ')(?=[,}])/', '/(?<=[\s"])wp-image-(?:' . $any . ')(?=[\s"])/' ), array( '$1"file"', 'wp-image-file' ), $out );
+		// When an ID can't be told from the addresses, they still go as paths.
+		foreach ( array( $without, $out ) as $one ) {
+			if ( $this->files_in( $one ) === $markup ) {
+				return $one;
+			}
+		}
+		return $markup;
 	}
 
 	/**
-	 * Serialized blocks with the images `files_out()` took out back in.
+	 * Serialized blocks with the images `files_out()` took out back in. An
+	 * ID is of the file its block shows, if it shows one: a video can have
+	 * subtitles too, and an image a link to another file.
 	 *
 	 * @param string $markup Serialized blocks from this file.
 	 */
@@ -429,19 +440,22 @@ final class Links {
 		$all   = array();
 		$parts = preg_split( '/(?=<!-- wp:)/', $markup );
 		$found = array();
+		$shown = array();
 		foreach ( $parts as $index => $part ) {
-			$found[ $index ] = 0;
 			$parts[ $index ] = (string) preg_replace_callback(
-				'/(\b(?:src|href|poster|data)="|"(?:url|src|href|mediaUrl|mediaLink|poster)":"|\burl\()([^"()\s]+?)(?:#(\d+x\d+))?(?=["\)])/',
-				function ( array $address ) use ( $index, &$found, &$all ): string {
+				self::PLACES,
+				function ( array $address ) use ( $index, &$found, &$shown, &$all ): string {
 					$id = preg_match( '#^https?:#', $address[2] ) ? 0 : $this->attachment( $address[2] );
 					if ( 0 === $id ) {
 						return $address[0];
 					}
-					$found[ $index ] = 0 === $found[ $index ] ? $id : $found[ $index ];
-					$all[ $id ]      = $id;
-					$url             = FolderFiles::url( $id );
-					$sized           = (string) preg_replace( '/(?:-scaled)?(\.\w+)$/', '-' . ( $address[3] ?? '' ) . '$1', $url );
+					$found[ $index ] ??= $id;
+					if ( 'src="' === $address[1] ) {
+						$shown[ $index ] ??= $id;
+					}
+					$all[ $id ] = $id;
+					$url        = FolderFiles::url( $id );
+					$sized      = (string) preg_replace( '/(?:-scaled)?(\.\w+)$/', '-' . ( $address[3] ?? '' ) . '$1', $url );
 					return $address[1] . ( isset( $address[3] ) && null !== FolderFiles::size_of( $id, $sized ) ? $sized : $url );
 				},
 				$part
@@ -449,7 +463,7 @@ final class Links {
 		}
 		$only = 1 === count( $all ) ? (int) reset( $all ) : 0;
 		foreach ( $parts as $index => $part ) {
-			$id = $found[ $index ] > 0 ? $found[ $index ] : $only;
+			$id = $shown[ $index ] ?? $found[ $index ] ?? $only;
 			if ( $id > 0 ) {
 				$parts[ $index ] = (string) preg_replace( array( '/("(?:id|mediaId)":)"file"/', '/\bwp-image-file\b/' ), array( '${1}' . $id, 'wp-image-' . $id ), $part );
 			}
