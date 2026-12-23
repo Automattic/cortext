@@ -531,9 +531,7 @@ test.describe( 'Sub-items in a table', () => {
 					steps: 10,
 				} );
 				await expect(
-					editor.canvas.locator(
-						'.cortext-row-drop-line, .cortext-row-drop-placeholder'
-					)
+					editor.canvas.locator( '.cortext-row-drop-placeholder' )
 				).toBeVisible();
 				await page.mouse.up();
 			};

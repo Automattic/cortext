@@ -1,6 +1,5 @@
 import { useDispatch } from '@wordpress/data';
 import {
-	createPortal,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -9,36 +8,19 @@ import {
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
-import {
-	DndContext,
-	DragOverlay,
-	useDroppable,
-	useSensor,
-	useSensors,
-} from '@dnd-kit/core';
+import { useDroppable } from '@dnd-kit/core';
 
-import { canEditRow } from '../documents/readOnly';
-import useDropLanding from '../hooks/useDropLanding';
-import {
-	DRAG_ACTIVATION_DISTANCE,
-	LockableKeyboardSensor,
-	LockablePointerSensor,
+import DataViewRowReorder, {
 	MANUAL_SORT_ID,
-	ManualSortDialog,
-	ROW_DRAGGING_CLASS,
-	ROW_DRAG_OVERLAY_Z_INDEX,
 	ROW_REORDER_NOTICE_ID,
-	RowDragPreview,
-	RowDropPlaceholder,
-	useRenderedRows,
 } from './DataViewRowReorder';
-import RowDragHandle from './RowDragHandle';
 import dragAnnouncements from './dragAnnouncements';
 import {
 	DROP_EASING,
 	DROP_MOVE_DURATION,
 	DROP_RETURN_DURATION,
 } from './dropLanding';
+import { openGap } from './rowGap';
 import { postRowReorder } from './rowsManualOrder';
 import {
 	AUTO_EXPAND_DELAY,
@@ -48,8 +30,8 @@ import {
 import {
 	SUB_ITEM_INDENT,
 	dropAtPointer,
-	dropLineTop,
 	dropTree,
+	gapBeforeId,
 	moveBack,
 	moveForDrop,
 	nextKeyboardDrop,
@@ -65,27 +47,6 @@ const KEY_DIRECTIONS = {
 	ArrowRight: 'in',
 };
 
-// The copy hangs from the pointer and shows the title alone, so it doesn't
-// cover the row it's over.
-const COPY_MAX_WIDTH = 320;
-const COPY_OFFSET = { x: 24, y: 30 };
-
-function titleCopy( row ) {
-	const title = row.previewCells.find( ( { isPrimary } ) => isPrimary );
-	if ( ! title ) {
-		return row;
-	}
-	const width = Math.min( title.width, COPY_MAX_WIDTH );
-	return {
-		...row,
-		previewCells: [ { ...title, width } ],
-		previewWidth: width,
-	};
-}
-
-const titleCellBox = ( row ) => row?.handleEl?.getBoundingClientRect();
-const landingBox = ( { active } ) => titleCellBox( active.data.current );
-
 const dropId = ( { zone, targetId } ) => `${ zone }:${ targetId }`;
 
 // The drag library only drops over places it knows. Which one the row is
@@ -99,15 +60,14 @@ function rowTitle( row ) {
 	return row?.title?.raw?.trim() || __( '(untitled)', 'cortext' );
 }
 
-function focusHandle( rowElement ) {
-	rowElement?.querySelector( '.cortext-row-drag-handle' )?.focus();
-}
-
 /**
  * Dragging in a table that shows sub-items under their parent. A row goes
  * between two others, at the level the pointer picks, or inside one. The
- * rules come from the sidebar's tree; the handle, the dragged copy and the
- * sort question, from the other tables.
+ * rules come from the sidebar's tree, and everything on screen from
+ * DataViewRowReorder, like in the other tables.
+ *
+ * A row's sub-items go along, tucked in while it's dragged: the gap has the
+ * height of the row alone, and takes them in as it lands.
  *
  * @param {Object}                  props
  * @param {{current: ?HTMLElement}} props.wrapperRef   Element that holds the table.
@@ -135,45 +95,17 @@ export default function SubItemRowReorder( {
 	onMove,
 	onMoved,
 } ) {
-	// Rows stay in place while one is dragged, so they are measured
-	// throughout: scrolling, or a parent that opens, moves them.
-	const renderedRows = useRenderedRows( wrapperRef, view, rows, false );
-	const [ activeRow, setActiveRow ] = useState( null );
-	const [ overId, setOverId ] = useState( null );
-	const [ pendingDrop, setPendingDrop ] = useState( null );
+	const [ draggedRow, setDraggedRow ] = useState( null );
+	// Where the row would go and the row the gap is open above. Over the
+	// middle of a row the last gap stays, so nothing moves under the pointer.
+	const [ place, setPlace ] = useState( null );
 	const [ , setKeyboardMoves ] = useState( 0 );
 	const isSavingRef = useRef( false );
 	const startXRef = useRef( null );
-	const keyboardDropRef = useRef( null );
-	const bodyRef = useRef( null );
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( noticesStore );
-	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding( {
-		getTarget: landingBox,
-	} );
 
-	const draggedId = activeRow?.rowId ?? null;
-	// The drag library puts the copy on the row's box, which starts before
-	// the title.
-	const copyModifiers = useMemo( () => {
-		if ( ! activeRow ) {
-			return undefined;
-		}
-		const { el, previewDirection } = activeRow;
-		const title = titleCellBox( activeRow );
-		const box = el.getBoundingClientRect();
-		const x =
-			( title?.left ?? box.left ) -
-			box.left +
-			( previewDirection === 'rtl' ? -COPY_OFFSET.x : COPY_OFFSET.x );
-		return [
-			( { transform } ) => ( {
-				...transform,
-				x: transform.x + x,
-				y: transform.y + COPY_OFFSET.y,
-			} ),
-		];
-	}, [ activeRow ] );
+	const draggedId = draggedRow?.rowId ?? null;
 	const tree = useMemo(
 		() =>
 			draggedId && rows.some( ( { id } ) => id === draggedId )
@@ -181,104 +113,198 @@ export default function SubItemRowReorder( {
 				: null,
 		[ depths, draggedId, rows ]
 	);
-	const rects = useMemo(
-		() => new Map( renderedRows.map( ( row ) => [ row.rowId, row.rect ] ) ),
-		[ renderedRows ]
-	);
 	// What the drag library's callbacks read: they outlive a render.
 	const latestRef = useRef( {} );
-	latestRef.current = { tree, rects, rows, depths, view, activeRow };
+	Object.assign( latestRef.current, { tree, rows, view, expandedIds } );
 
-	const getBody = useCallback( () => {
-		bodyRef.current =
-			wrapperRef.current?.ownerDocument?.body ??
-			bodyRef.current ??
-			document.body;
-		return bodyRef.current;
-	}, [ wrapperRef ] );
-	useEffect(
-		() => () => bodyRef.current?.classList.remove( ROW_DRAGGING_CLASS ),
-		[]
-	);
-
-	// The arrow keys pick the place; the copy follows it.
-	const coordinateGetter = useCallback( ( event, { context } ) => {
-		const current = latestRef.current;
-		let direction = KEY_DIRECTIONS[ event.code ];
-		if ( ! direction || ! current.tree ) {
-			return undefined;
-		}
-		event.preventDefault();
-		if ( current.activeRow.previewDirection === 'rtl' ) {
-			direction = { in: 'out', out: 'in' }[ direction ] ?? direction;
-		}
-		const next = nextKeyboardDrop(
-			direction,
-			keyboardDropRef.current,
-			current.tree
-		);
-		const { collisionRect } = context;
-		if ( ! next || ! collisionRect ) {
-			return undefined;
-		}
-		keyboardDropRef.current = next;
-		// The library may scroll the table instead of moving the copy, and
-		// then it wouldn't look for the new place.
-		setKeyboardMoves( ( count ) => count + 1 );
-		const target = current.rects.get( next.targetId );
-		return {
-			x: collisionRect.left,
-			y:
-				next.zone === 'inside'
-					? target?.top ?? collisionRect.top
-					: dropLineTop( next, current.rects, current.tree ) ??
-					  collisionRect.top,
-		};
-	}, [] );
-	const isLocked = useCallback( () => isSavingRef.current, [] );
-	const sensors = useSensors(
-		useSensor( LockablePointerSensor, {
-			activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
-			isLocked,
-		} ),
-		useSensor( LockableKeyboardSensor, { coordinateGetter, isLocked } )
-	);
-
-	const collisionDetection = useCallback( ( { pointerCoordinates } ) => {
+	const placeOf = useCallback( ( drop ) => {
 		const current = latestRef.current;
 		if ( ! current.tree ) {
-			return [];
+			return null;
 		}
-		let drop = keyboardDropRef.current;
-		if ( pointerCoordinates ) {
-			startXRef.current ??= pointerCoordinates.x;
-			const distance = pointerCoordinates.x - startXRef.current;
-			drop = dropAtPointer(
-				{
-					...pointerCoordinates,
-					shift:
-						current.activeRow.previewDirection === 'rtl'
-							? -distance
-							: distance,
-				},
-				current.rects,
+		return {
+			drop,
+			beforeId:
+				drop?.zone === 'inside' && current.place
+					? current.place.beforeId
+					: gapBeforeId(
+							drop?.zone === 'inside' ? null : drop,
+							current.tree
+					  ),
+		};
+	}, [] );
+	// The next pointer position is read against this place, before it renders.
+	const goTo = useCallback(
+		( drop ) => {
+			latestRef.current.place = placeOf( drop );
+			return latestRef.current.place;
+		},
+		[ placeOf ]
+	);
+
+	const detectDrop = useCallback(
+		( { pointerCoordinates }, renderedRows ) => {
+			const current = latestRef.current;
+			if ( ! current.tree ) {
+				return [];
+			}
+			const isRtl = current.draggedRow?.previewDirection === 'rtl';
+			current.place ??= placeOf( null );
+			if ( pointerCoordinates ) {
+				startXRef.current ??= pointerCoordinates.x;
+				const distance = pointerCoordinates.x - startXRef.current;
+				goTo(
+					dropAtPointer(
+						{
+							...pointerCoordinates,
+							shift: isRtl ? -distance : distance,
+						},
+						renderedRows,
+						current.tree,
+						current.place
+					)
+				);
+			}
+			const { drop } = current.place;
+			return drop ? [ { id: dropId( drop ) } ] : [];
+		},
+		[ goTo, placeOf ]
+	);
+
+	// The box the row lands on, in a gap for it alone or, as it lands, for its
+	// sub-items too.
+	const displacement = useCallback(
+		( renderedRows, current ) => {
+			const { drop, beforeId, isLanding } =
+				current ?? placeOf( null ) ?? {};
+			const dragged = renderedRows.find(
+				( { rowId } ) => rowId === draggedId
+			);
+			if ( ! tree || ! dragged ) {
+				return { movingIds: new Set(), offsets: new Map() };
+			}
+			const { rect, previewDirection } = dragged;
+			const { offsets, top } = openGap(
+				renderedRows,
+				tree.movingIds,
+				beforeId,
+				isLanding
+					? renderedRows
+							.filter( ( { rowId } ) =>
+								tree.movingIds.has( rowId )
+							)
+							.reduce(
+								( total, row ) => total + row.rect.height,
+								0
+							)
+					: rect.height
+			);
+			const target = { ...rect, top };
+			const isInside = drop?.zone === 'inside' && ! isLanding;
+			const over =
+				isInside &&
+				renderedRows.find( ( { rowId } ) => rowId === drop.targetId );
+			const indent =
+				SUB_ITEM_INDENT *
+				( drop
+					? subItemDropDepth( drop, tree )
+					: tree.depthOf( draggedId ) );
+			return {
+				movingIds: tree.movingIds,
+				offsets: new Map(
+					[ ...offsets ].map( ( [ id, y ] ) => [ id, { x: 0, y } ] )
+				),
+				target,
+				isInside,
+				placeholder: over
+					? {
+							...over.rect,
+							top:
+								over.rect.top +
+								( offsets.get( over.rowId ) ?? 0 ),
+					  }
+					: {
+							...target,
+							left:
+								target.left +
+								( previewDirection === 'rtl' ? 0 : indent ),
+							width: target.width - indent,
+					  },
+			};
+		},
+		[ draggedId, placeOf, tree ]
+	);
+	latestRef.current.displacement = displacement;
+
+	// The arrow keys pick the place; the copy follows it.
+	const keyboardCoordinates = useCallback(
+		( event, { context }, renderedRows ) => {
+			const current = latestRef.current;
+			let direction = KEY_DIRECTIONS[ event.code ];
+			if ( ! direction || ! current.tree ) {
+				return undefined;
+			}
+			event.preventDefault();
+			if ( current.draggedRow.previewDirection === 'rtl' ) {
+				direction = { in: 'out', out: 'in' }[ direction ] ?? direction;
+			}
+			const next = nextKeyboardDrop(
+				direction,
+				current.place?.drop,
 				current.tree
 			);
-		}
-		return drop ? [ { id: dropId( drop ) } ] : [];
-	}, [] );
+			const { collisionRect } = context;
+			if ( ! next || ! collisionRect ) {
+				return undefined;
+			}
+			const { target, placeholder, isInside } = current.displacement(
+				renderedRows,
+				goTo( next )
+			);
+			// The library may scroll the table instead of moving the copy, and
+			// then it wouldn't look for the new place.
+			setKeyboardMoves( ( count ) => count + 1 );
+			return {
+				x: collisionRect.left,
+				y: ( isInside ? placeholder : target ).top,
+			};
+		},
+		[ goTo ]
+	);
 
-	// The place on screen, while the row can still go there.
-	const overDrop = tree ? parseDropId( overId ) : null;
-	const activeDrop = subItemDestination( overDrop, tree ) ? overDrop : null;
+	const start = useCallback( ( row ) => {
+		startXRef.current = null;
+		latestRef.current.place = null;
+		latestRef.current.draggedRow = row;
+		setPlace( null );
+		setDraggedRow( row );
+	}, [] );
+	const finish = useCallback( () => {
+		latestRef.current.place = null;
+		setPlace( null );
+		setDraggedRow( null );
+	}, [] );
+	const dropFrom = useCallback(
+		( over ) => {
+			const next = goTo( parseDropId( over?.id ) );
+			setPlace( next );
+			return next;
+		},
+		[ goTo ]
+	);
+	const ownPlace = useCallback( () => {
+		setPlace( null );
+		return { ...placeOf( null ), isLanding: true };
+	}, [ placeOf ] );
 
 	// Resting on a closed row opens it. What's inside loads right away, so a
 	// drop there shows in place.
+	const overDrop = tree ? place?.drop : null;
 	const restingId =
-		activeDrop?.zone === 'inside' &&
-		! expandedIds.has( activeDrop.targetId ) &&
-		tree.byId.get( activeDrop.targetId )?.row.child_count > 0
-			? activeDrop.targetId
+		overDrop?.zone === 'inside' &&
+		! expandedIds.has( overDrop.targetId ) &&
+		tree.byId.get( overDrop.targetId )?.row.child_count > 0
+			? overDrop.targetId
 			: null;
 	useEffect( () => {
 		if ( ! restingId ) {
@@ -303,16 +329,19 @@ export default function SubItemRowReorder( {
 	// fails it goes back, and so does the sort. Undo is the opposite move.
 	// `keepsOrder` saves the parent alone.
 	const save = useCallback(
-		async ( {
-			move,
-			back,
-			sort,
-			clearsSort,
-			keepsOrder,
-			isUndo,
-			undoSort,
-			reload,
-		} ) => {
+		async (
+			{
+				move,
+				back,
+				sort,
+				clearsSort,
+				keepsOrder,
+				isUndo,
+				undoSort,
+				reload,
+			},
+			visualSettled
+		) => {
 			const setSort = ( next ) =>
 				onChangeViewRef.current( {
 					...( latestRef.current.view ?? {} ),
@@ -340,6 +369,7 @@ export default function SubItemRowReorder( {
 				}
 				onMovedRef.current( { move, back, response } );
 			} catch ( error ) {
+				await visualSettled;
 				isSavingRef.current = false;
 				onMoveRef.current( back );
 				if ( clearsSort ) {
@@ -388,107 +418,51 @@ export default function SubItemRowReorder( {
 		[ collectionId, createErrorNotice, createSuccessNotice, onPreload ]
 	);
 
-	const onDragStart = useCallback(
-		( { active } ) => {
-			finishLanding();
-			startXRef.current = null;
-			keyboardDropRef.current = null;
-			setOverId( null );
-			setActiveRow( titleCopy( active.data.current ) );
-			getBody().classList.add( ROW_DRAGGING_CLASS );
-		},
-		[ finishLanding, getBody ]
-	);
-
-	const onDragOver = useCallback(
-		( { over } ) => setOverId( over?.id ?? null ),
-		[]
-	);
-
-	const endDrag = useCallback( () => {
-		setActiveRow( null );
-		setOverId( null );
-		getBody().classList.remove( ROW_DRAGGING_CLASS );
-	}, [ getBody ] );
-
-	// The copy lands on the row, wherever it is by then.
-	const land = useCallback(
-		( { active, activatorEvent }, duration ) => {
-			const rowElement = active.data.current?.el;
-			prepareLanding(
-				activatorEvent?.type?.startsWith( 'key' )
-					? () => focusHandle( rowElement )
-					: null,
-				{
-					duration,
-					ownerWindow: getBody().ownerDocument.defaultView ?? window,
-				}
+	// What a drop saves and where it lands, or null when nothing changes.
+	const requestFor = useCallback( ( over ) => {
+		const current = latestRef.current;
+		const to = parseDropId( over?.id );
+		const destination =
+			to && current.tree ? subItemDestination( to, current.tree ) : null;
+		setPlace( null );
+		if ( ! destination || destination.isOrigin ) {
+			return null;
+		}
+		const sort = current.view?.sort?.field ? current.view.sort : null;
+		const isSorted = Boolean( sort ) && sort.field !== MANUAL_SORT_ID;
+		const isInside = to.zone === 'inside';
+		const target = current.tree.byId.get( to.targetId ).row;
+		const clearsSort = isSorted && ! isInside;
+		if ( ! clearsSort ) {
+			indentCopy(
+				current.draggedRow,
+				subItemDropDepth( to, current.tree )
 			);
-		},
-		[ getBody, prepareLanding ]
-	);
-
-	const onDragEnd = useCallback(
-		( event ) => {
-			const current = latestRef.current;
-			const drop = parseDropId( event.over?.id );
-			const destination =
-				drop && current.tree
-					? subItemDestination( drop, current.tree )
-					: null;
-			endDrag();
-			if ( ! destination || destination.isOrigin ) {
-				land( event, DROP_RETURN_DURATION );
-				return;
-			}
-
-			const sort = current.view?.sort?.field ? current.view.sort : null;
-			const isSorted = Boolean( sort ) && sort.field !== MANUAL_SORT_ID;
-			const isInside = drop.zone === 'inside';
-			const target = current.tree.byId.get( drop.targetId ).row;
-			const request = {
-				move: moveForDrop( current.tree.draggedId, drop, destination ),
-				back: moveBack( current.tree ),
-				sort,
-				// Inside a row the sort finds its place. Between two rows
-				// it's placed by hand, which clears the sort.
-				keepsOrder: isSorted && isInside,
-				clearsSort: isSorted && ! isInside,
-				reload:
-					isInside &&
-					target.child_count > 0 &&
-					! expandedIds.has( target.id ),
-			};
-			if ( request.clearsSort ) {
-				land( event, DROP_RETURN_DURATION );
-				setPendingDrop( request );
-				return;
-			}
-
-			const title = getBody().querySelector(
-				'.cortext-row-drag-preview .cortext-title-cell--nested'
-			);
-			if ( title ) {
-				// The copy's title moves to its new depth as it lands.
-				title.style.transition = `padding-inline-start ${ DROP_MOVE_DURATION }ms ${ DROP_EASING }`;
-				title.style.setProperty(
-					'--cortext-sub-item-depth',
-					String( subItemDropDepth( drop, current.tree ) )
-				);
-			}
-			save( request );
-			land( event, DROP_MOVE_DURATION );
-		},
-		[ endDrag, expandedIds, getBody, land, save ]
-	);
-
-	const onDragCancel = useCallback(
-		( event ) => {
-			endDrag();
-			land( event, DROP_RETURN_DURATION );
-		},
-		[ endDrag, land ]
-	);
+		}
+		return {
+			move: moveForDrop( current.tree.draggedId, to, destination ),
+			back: moveBack( current.tree ),
+			sort,
+			// Inside a row the sort finds its place. Between two rows it's
+			// placed by hand, which clears the sort.
+			keepsOrder: isSorted && isInside,
+			clearsSort,
+			reload:
+				isInside &&
+				target.child_count > 0 &&
+				! current.expandedIds.has( target.id ),
+			landing: {
+				drop: to,
+				// Inside a row it goes last.
+				beforeId: gapBeforeId( { ...to, zone: 'after' }, current.tree ),
+				isLanding: true,
+			},
+			duration:
+				current.tree.movingIds.size > 1 || isInside
+					? DROP_RETURN_DURATION
+					: DROP_MOVE_DURATION,
+		};
+	}, [] );
 
 	const accessibility = useMemo(
 		() => ( {
@@ -515,134 +489,63 @@ export default function SubItemRowReorder( {
 		[]
 	);
 
-	const indicator = tree && activeDrop && (
-		<DropIndicator
-			drop={ activeDrop }
-			tree={ tree }
-			rects={ rects }
-			renderedRows={ renderedRows }
-		/>
-	);
-
-	return (
-		<DndContext
-			sensors={ sensors }
-			collisionDetection={ collisionDetection }
-			accessibility={ accessibility }
-			onDragStart={ onDragStart }
-			onDragOver={ onDragOver }
-			onDragEnd={ onDragEnd }
-			onDragCancel={ onDragCancel }
-			autoScroll={ false }
-		>
-			{ renderedRows.map( ( row, index ) => (
-				<RowDragHandle
-					key={ `row-handle:${ row.rowId }` }
-					row={ row }
-					disabled={ ! canEditRow( rows[ index ] ) }
-				/>
-			) ) }
-			{ tree &&
-				createPortal(
-					<>
-						{ tree.others.flatMap( ( { id } ) =>
-							ZONES.map( ( zone ) => (
-								<DropPlace
-									key={ `${ zone }:${ id }` }
-									id={ dropId( { zone, targetId: id } ) }
-								/>
-							) )
-						) }
-						{ renderedRows
-							.filter( ( { rowId } ) => tree.isInBranch( rowId ) )
-							.map( ( { rowId, rect } ) => (
-								<div
-									key={ `moving:${ rowId }` }
-									className="cortext-row-moving"
-									style={ {
-										...fixedBox( rect ),
-										zIndex: ROW_DRAG_OVERLAY_Z_INDEX - 1,
-									} }
-									aria-hidden="true"
-								/>
-							) ) }
-						{ indicator }
-					</>,
-					getBody()
-				) }
-			<DragOverlay
-				dropAnimation={ dropAnimation }
-				modifiers={ copyModifiers }
-				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
-			>
-				{ activeRow ? (
-					<RowDragPreview
-						row={ activeRow }
-						className="cortext-drag-lift"
+	const levels = useMemo(
+		() => ( {
+			accessibility,
+			detectDrop,
+			displacement,
+			dropFrom,
+			dropPlaces: tree?.others.flatMap( ( { id } ) =>
+				ZONES.map( ( zone ) => (
+					<DropPlace
+						key={ `${ zone }:${ id }` }
+						id={ dropId( { zone, targetId: id } ) }
 					/>
-				) : null }
-			</DragOverlay>
-			{ pendingDrop ? (
-				<ManualSortDialog
-					onConfirm={ () => {
-						setPendingDrop( null );
-						save( pendingDrop );
-					} }
-					onCancel={ () => setPendingDrop( null ) }
-				/>
-			) : null }
-		</DndContext>
+				) )
+			),
+			finish,
+			isSaving: () => isSavingRef.current,
+			keyboardCoordinates,
+			ownPlace,
+			requestFor,
+			save,
+			start,
+		} ),
+		[
+			accessibility,
+			detectDrop,
+			displacement,
+			dropFrom,
+			finish,
+			keyboardCoordinates,
+			ownPlace,
+			requestFor,
+			save,
+			start,
+			tree,
+		]
 	);
-}
 
-function fixedBox( { top, left, width, height } ) {
-	return {
-		position: 'fixed',
-		top: `${ top }px`,
-		left: `${ left }px`,
-		width: `${ width }px`,
-		height: `${ height }px`,
-	};
-}
-
-// The drop outline around the row it goes inside, or a line between rows
-// that starts where a title at that level does.
-function DropIndicator( { drop, tree, rects, renderedRows } ) {
-	const target = renderedRows.find(
-		( { rowId } ) => rowId === drop.targetId
-	);
-	if ( ! target ) {
-		return null;
-	}
-	if ( drop.zone === 'inside' ) {
-		return <RowDropPlaceholder rect={ target.rect } />;
-	}
-	const top = dropLineTop( drop, rects, tree );
-	if ( top === null ) {
-		return null;
-	}
-	const { rect } = target;
-	const title = target.el
-		.querySelector( '.cortext-title-cell' )
-		?.getBoundingClientRect();
-	const indent = subItemDropDepth( drop, tree ) * SUB_ITEM_INDENT;
-	const isRtl = target.previewDirection === 'rtl';
-	const start = isRtl
-		? ( title?.right ?? rect.left + rect.width ) - indent
-		: ( title?.left ?? rect.left ) + indent;
-	const left = isRtl ? rect.left : start;
-	const right = isRtl ? start : rect.left + rect.width;
 	return (
-		<div
-			className="cortext-row-drop-line"
-			style={ {
-				position: 'fixed',
-				top: `${ top - 1 }px`,
-				left: `${ left }px`,
-				width: `${ Math.max( 0, right - left ) }px`,
-				zIndex: ROW_DRAG_OVERLAY_Z_INDEX - 1,
-			} }
-			aria-hidden="true"
+		<DataViewRowReorder
+			wrapperRef={ wrapperRef }
+			view={ view }
+			onChangeView={ onChangeView }
+			collectionId={ collectionId }
+			rows={ rows }
+			data={ rows }
+			levels={ levels }
 		/>
 	);
+}
+
+// The copy's title moves to its new depth as it lands.
+function indentCopy( row, depth ) {
+	const title = row?.el?.ownerDocument.querySelector(
+		'.cortext-row-drag-preview .cortext-title-cell--nested'
+	);
+	if ( title ) {
+		title.style.transition = `padding-inline-start ${ DROP_MOVE_DURATION }ms ${ DROP_EASING }`;
+		title.style.setProperty( '--cortext-sub-item-depth', String( depth ) );
+	}
 }

@@ -44,7 +44,7 @@ jest.mock( '@dnd-kit/core', () => ( {
 		mockDndProps = props;
 		return props.children;
 	},
-	DragOverlay: () => null,
+	DragOverlay: ( { children } ) => children,
 	useDroppable: () => ( { setNodeRef: () => {} } ),
 } ) );
 jest.mock( '../../../src/components/RowDragHandle', () => ( props ) => {
@@ -177,6 +177,43 @@ describe( 'SubItemRowReorder', () => {
 			expect.objectContaining( { rowId: 5, parentId: 0, afterId: 4 } )
 		);
 		expect( sent().data ).toMatchObject( { parent_id: 0, after_id: 4 } );
+	} );
+
+	it( 'opens a gap at the level the row lands on, and tucks its sub-items in', async () => {
+		await renderReorder();
+		const outline = () => {
+			const { left, top, width, height } = document.querySelector(
+				'.cortext-row-drop-placeholder'
+			).style;
+			return [ left, top, width, height ].map( parseFloat );
+		};
+		const moves = () =>
+			[ ...document.querySelectorAll( 'tr' ) ].map(
+				( { style } ) =>
+					Number( style.transform.match( /, (-?\d+)px/ )?.[ 1 ] ) || 0
+			);
+
+		const budget = pickUp( 5 );
+		const goOver = ( active, id ) =>
+			act( () => mockDndProps.onDragOver( { active, over: { id } } ) );
+		expect( outline() ).toEqual( [ 10, 160, 320, 40 ] );
+		goOver( budget, 'before:3' );
+		expect( outline() ).toEqual( [ 34, 80, 296, 40 ] );
+		expect( moves() ).toEqual( [ 0, 0, 40, 40, 0 ] );
+		// Onto a row: the outline goes around it and nothing else moves.
+		goOver( budget, 'inside:4' );
+		expect( outline() ).toEqual( [ 10, 160, 320, 40 ] );
+		expect( moves() ).toEqual( [ 0, 0, 40, 40, 0 ] );
+		await act( async () =>
+			mockDndProps.onDragCancel( { active: budget } )
+		);
+		expect( moves() ).toEqual( [ 0, 0, 0, 0, 0 ] );
+
+		const launch = pickUp( 1 );
+		expect( moves() ).toEqual( [ 0, 0, 0, -80, -80 ] );
+		goOver( launch, 'after:4' );
+		expect( outline() ).toEqual( [ 10, 40, 320, 40 ] );
+		expect( moves() ).toEqual( [ 0, 0, 0, -120, -80 ] );
 	} );
 
 	it( 'takes a sub-item out of its parent', async () => {

@@ -1,5 +1,6 @@
 import { canEditRow } from '../documents/readOnly';
 import { dropDestination, isDescendantOf } from './document-tree';
+import { openGap } from './rowGap';
 import { MAX_SUB_ITEM_DEPTH } from './subItems';
 
 /** How far one level sits from the next, as in SubItemsToggle.scss. */
@@ -41,6 +42,7 @@ export function dropTree( rows, depths, draggedId ) {
 		byId,
 		depthOf,
 		isInBranch,
+		movingIds: new Set( branch.map( ( { id } ) => id ) ),
 		// Rows a drop can go next to: a row takes its sub-items along.
 		others: records.filter( ( { id } ) => ! isInBranch( id ) ),
 		// Closed sub-items count as one level; the server knows the rest.
@@ -154,73 +156,122 @@ function dropInGap( previous, next, shift, tree ) {
 }
 
 /**
- * The drop under the pointer. A row's top and bottom quarters stand for the
- * gaps around it and its middle for a place inside, like in the sidebar.
+ * The row a drop opens the gap above.
  *
- * @param {Object}             pointer
- * @param {number}             pointer.x     Pointer position.
- * @param {number}             pointer.y     Pointer position.
- * @param {number}             pointer.shift How far it moved towards deeper levels, in pixels.
- * @param {Map<number,Object>} rects         Rows' boxes by ID.
- * @param {Object}             tree          From `dropTree`.
- * @return {?Object} `{ zone, targetId }`, or null where the row can't go.
+ * @param {?Object} drop `{ zone, targetId }`, not inside; null for the row's own place.
+ * @param {Object}  tree From `dropTree`.
+ * @return {?number} Its ID, or null at the end.
  */
-export function dropAtPointer( { x, y, shift: distance }, rects, tree ) {
-	const shown = tree.records.filter( ( { id } ) => rects.has( id ) );
-	if ( shown.length === 0 ) {
-		return null;
+export function gapBeforeId( drop, tree ) {
+	if ( drop?.zone === 'before' ) {
+		return drop.targetId;
 	}
-	const first = rects.get( shown[ 0 ].id );
-	const last = rects.get( shown[ shown.length - 1 ].id );
-	if (
-		x < first.left - SIDE_REACH ||
-		x > first.left + first.width + SIDE_REACH ||
-		y < first.top - EDGE_REACH ||
-		y > last.top + last.height + EDGE_REACH
-	) {
-		return null;
-	}
-	const over =
-		shown.find( ( { id } ) => {
-			const rect = rects.get( id );
-			return y < rect.top + rect.height;
-		} ) ?? shown[ shown.length - 1 ];
-	const shift = Math.trunc( distance / LEVEL_DRAG_DISTANCE );
-	const { others } = tree;
-
-	if ( tree.isInBranch( over.id ) ) {
-		// Over its own place: only a level change moves it.
-		const draggedIndex = tree.byId.get( tree.draggedId ).menu_order;
-		const next = others.find(
-			( { menu_order: order } ) => order > draggedIndex
-		);
-		const previous = others.findLast(
-			( { menu_order: order } ) => order < draggedIndex
-		);
-		if ( shift === 0 || ! previous ) {
-			return null;
-		}
-		return allowed( dropInGap( previous, next, shift, tree ), tree );
-	}
-
-	const rect = rects.get( over.id );
-	const position = ( y - rect.top ) / rect.height;
-	const inside = { zone: 'inside', targetId: over.id };
-	const fitsInside = Boolean( subItemDestination( inside, tree ) );
-	if ( fitsInside && position > 0.25 && position < 0.75 ) {
-		return allowed( inside, tree );
-	}
-	const index = others.indexOf( over );
-	const gap = position < 0.5 ? index : index + 1;
-	return allowed(
-		dropInGap( others[ gap - 1 ], others[ gap ], shift, tree ),
-		tree
+	const { byId, draggedId, others, records } = tree;
+	// Under everything it goes after.
+	const last = drop
+		? others.findLast(
+				( { id } ) =>
+					id === drop.targetId ||
+					isDescendantOf( id, drop.targetId, records )
+		  )
+		: byId.get( draggedId );
+	return (
+		others.find( ( { menu_order: order } ) => order > last.menu_order )
+			?.id ?? null
 	);
 }
 
+/**
+ * The drop under the pointer. A row's top and bottom quarters stand for the
+ * gaps around it and its middle for a place inside, like in the sidebar.
+ *
+ * Rows count where they show once the current gap is open, so a gap that
+ * opens under the pointer stays the one it's over.
+ *
+ * @param {Object}   pointer
+ * @param {number}   pointer.x      Pointer position.
+ * @param {number}   pointer.y      Pointer position.
+ * @param {number}   pointer.shift  How far it moved towards deeper levels, in pixels.
+ * @param {Object[]} rows           Rows on screen, as `{ rowId, rect }`, without the gap.
+ * @param {Object}   tree           From `dropTree`.
+ * @param {Object}   place          Where the drag is.
+ * @param {?Object}  place.drop     The last drop.
+ * @param {?number}  place.beforeId Row under the open gap.
+ * @return {?Object} `{ zone, targetId }`, or null away from the rows. Where
+ *                   the row can't go it stays in the last place it could.
+ */
+export function dropAtPointer(
+	{ x, y, shift: distance },
+	rows,
+	tree,
+	{ drop, beforeId }
+) {
+	const dragged = rows.find( ( { rowId } ) => rowId === tree.draggedId );
+	if ( ! dragged ) {
+		return null;
+	}
+	const { left, width, height } = dragged.rect;
+	const { offsets, top: gapTop } = openGap(
+		rows,
+		tree.movingIds,
+		beforeId,
+		height
+	);
+	const shown = rows
+		.filter( ( { rowId } ) => ! tree.movingIds.has( rowId ) )
+		.map( ( { rowId, rect } ) => ( {
+			rowId,
+			top: rect.top + ( offsets.get( rowId ) ?? 0 ),
+			height: rect.height,
+		} ) );
+	const last = shown[ shown.length - 1 ];
+	if (
+		x < left - SIDE_REACH ||
+		x > left + width + SIDE_REACH ||
+		y < Math.min( gapTop, shown[ 0 ]?.top ?? gapTop ) - EDGE_REACH ||
+		y >
+			Math.max( gapTop + height, last ? last.top + last.height : 0 ) +
+				EDGE_REACH
+	) {
+		return null;
+	}
+
+	const shift = Math.trunc( distance / LEVEL_DRAG_DISTANCE );
+	const { others } = tree;
+	const dropAt = ( gap ) => {
+		const next = dropInGap( others[ gap - 1 ], others[ gap ], shift, tree );
+		return subItemDestination( next, tree ) ? next : drop;
+	};
+	const over = shown.find( ( row ) => y < row.top + row.height ) ?? last;
+	if ( ! over || ( y >= gapTop && y < gapTop + height ) ) {
+		const index = others.findIndex( ( { id } ) => id === beforeId );
+		return dropAt( index === -1 ? others.length : index );
+	}
+	const wanted = Math.max( 0, tree.depthOf( tree.draggedId ) + shift );
+	if ( shift < 0 && tree.depthOf( over.rowId ) > wanted ) {
+		// Pulled out of the branch it's over, wherever in it the pointer is:
+		// the gap opens at the branch's end, away from the pointer.
+		const out = {
+			zone: 'after',
+			targetId: ancestorAt( over.rowId, wanted, tree ),
+		};
+		return subItemDestination( out, tree ) ? out : drop;
+	}
+	const position = ( y - over.top ) / over.height;
+	const inside = { zone: 'inside', targetId: over.rowId };
+	if (
+		position > 0.25 &&
+		position < 0.75 &&
+		subItemDestination( inside, tree )
+	) {
+		return inside;
+	}
+	const index = others.findIndex( ( { id } ) => id === over.rowId );
+	return dropAt( position < 0.5 ? index : index + 1 );
+}
+
 function allowed( drop, tree ) {
-	const destination = subItemDestination( drop, tree );
-	return destination && ! destination.isOrigin ? drop : null;
+	return subItemDestination( drop, tree ) ? drop : null;
 }
 
 // Every place the row can go, top to bottom, and the one it has.
@@ -293,34 +344,12 @@ export function nextKeyboardDrop( direction, drop, tree ) {
 	);
 	const isNext = ( { destination }, index ) =>
 		( direction === 'down' ? index > at : index < at ) &&
-		! destination.isOrigin &&
 		! samePlace( destination, current );
 	const next =
 		direction === 'down'
 			? places.find( isNext )
 			: places.findLast( isNext );
 	return next?.drop ?? null;
-}
-
-/**
- * The line that marks a drop between rows: under everything it goes after.
- *
- * @param {Object}             drop  `{ zone, targetId }`, not inside.
- * @param {Map<number,Object>} rects Rows' boxes by ID.
- * @param {Object}             tree  From `dropTree`.
- * @return {?number} Its vertical position.
- */
-export function dropLineTop( drop, rects, tree ) {
-	const { zone, targetId } = drop;
-	if ( zone === 'before' ) {
-		return rects.get( targetId )?.top ?? null;
-	}
-	const last = tree.records.findLast(
-		( { id } ) =>
-			id === targetId || isDescendantOf( id, targetId, tree.records )
-	);
-	const rect = rects.get( last?.id );
-	return rect ? rect.top + rect.height : null;
 }
 
 /**

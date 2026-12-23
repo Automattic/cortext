@@ -165,7 +165,9 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	pointer-events: none;
 	transition:
 		top var(--cortext-transition-fast) ease,
-		left var(--cortext-transition-fast) ease;
+		left var(--cortext-transition-fast) ease,
+		width var(--cortext-transition-fast) ease,
+		height var(--cortext-transition-fast) ease;
 
 	@include drop-placeholder.outline(3px 0);
 
@@ -177,21 +179,6 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
-}
-
-// A table with sub-items keeps its rows in place while one is dragged. The
-// row and the sub-items it takes along fade, and a line marks a place between
-// rows, starting at its level, like in the sidebar's tree.
-.cortext-row-moving {
-	background: var(--cortext-canvas-surface);
-	opacity: 0.6;
-	pointer-events: none;
-}
-
-.cortext-row-drop-line {
-	height: 2px;
-	background: var(--cortext-accent);
-	pointer-events: none;
 }
 
 .cortext-row-drop-place {
@@ -230,6 +217,24 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 			inset 0 0 0 $border-width var(--cortext-gray-200),
 			0 2px 8px shadow.tint(100%);
 		pointer-events: none;
+	}
+}
+
+// Over the middle of a row it would hide the one it goes inside of, so it
+// steps aside.
+.cortext-row-drag-preview:not(.cortext-row-drag-preview--grid-card) {
+	transition: translate var(--cortext-transition-fast) ease;
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+}
+
+.cortext-row-drag-preview--aside {
+	translate: 24px 75%;
+
+	&:dir(rtl) {
+		translate: -24px 75%;
 	}
 }
 
