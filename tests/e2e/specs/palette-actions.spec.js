@@ -104,68 +104,6 @@ test.describe( 'Command palette actions', () => {
 		}
 	} );
 
-	test( '"Move to…" picks the new parent without leaving the palette', async ( {
-		admin,
-		page,
-		requestUtils,
-	} ) => {
-		const suffix = Date.now().toString( 36 ).slice( -4 );
-		let parent;
-		let document;
-
-		try {
-			parent = await createPage( requestUtils, {
-				title: `Palette destination ${ suffix }`,
-			} );
-			document = await createPage( requestUtils, {
-				title: `Palette moved ${ suffix }`,
-			} );
-			await openDocument( admin, page, document );
-
-			await openPalette( page );
-			const input = page.getByPlaceholder( SEARCH_PLACEHOLDER );
-			await input.fill( 'Move to' );
-			await page.getByRole( 'option', { name: /^Move to…/ } ).click();
-
-			const destinationSearch = page.getByPlaceholder(
-				'Search for a document to move it into'
-			);
-			await expect( destinationSearch ).toBeFocused();
-			await destinationSearch.fill( `Palette destination ${ suffix }` );
-			await expect(
-				page.getByRole( 'option', {
-					name: `Palette destination ${ suffix }`,
-				} )
-			).toHaveAttribute( 'aria-selected', 'true' );
-			await page.keyboard.press( 'Enter' );
-
-			await expect(
-				page.locator( '.components-snackbar', {
-					hasText: 'Document moved.',
-				} )
-			).toBeVisible();
-			await expect
-				.poll(
-					async () =>
-						( await getPage( requestUtils, document.id ) ).parent
-				)
-				.toBe( parent.id );
-			// The parent was closed in the sidebar, and opens to show it.
-			await expect(
-				page
-					.locator(
-						'[data-sidebar-section="pages"] .cortext-sidebar__node',
-						{ hasText: `Palette destination ${ suffix }` }
-					)
-					.locator( '.cortext-sidebar__children' )
-					.getByText( `Palette moved ${ suffix }` )
-			).toBeVisible();
-		} finally {
-			await deletePage( requestUtils, document );
-			await deletePage( requestUtils, parent );
-		}
-	} );
-
 	test( 'renames the open page and still finds documents by name', async ( {
 		admin,
 		page,

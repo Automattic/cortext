@@ -389,8 +389,8 @@ function CommandPaletteContents( {
 	// the prior selection) and clicks all flow back here. Clearing the
 	// input resets the anchor so the next session starts fresh.
 	const [ selectedValue, setSelectedValue ] = useState();
-	// An action that needs input, like a title or a destination, swaps the
-	// list for its own prompt until it runs or the user goes back.
+	// An action that needs input, like a title, swaps the list for its own
+	// prompt until it runs or the user goes back.
 	const [ prompt, setPrompt ] = useState( null );
 	const isPaletteOpen = useSelect(
 		( select ) => select( commandsStore ).isOpen(),
