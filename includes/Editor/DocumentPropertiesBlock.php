@@ -112,6 +112,17 @@ final class DocumentPropertiesBlock {
 		if ( '' === $groups ) {
 			return '';
 		}
+		if ( str_contains( $groups, PropertyText::SITE_ICON_CLASS ) ) {
+			// Before the icons, so it hears each one that fails and removes it.
+			// A page of a row doesn't load the public script, which does the
+			// same for the peek.
+			$groups = wp_get_inline_script_tag(
+				sprintf(
+					'document.addEventListener("error",function(e){if(e.target.classList?.contains("%s"))e.target.remove()},true);',
+					PropertyText::SITE_ICON_CLASS
+				)
+			) . $groups;
+		}
 		return sprintf(
 			'<div %1$s>%2$s</div>',
 			get_block_wrapper_attributes( array( 'class' => 'cortext-document-properties' ) ),

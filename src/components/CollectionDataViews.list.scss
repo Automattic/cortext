@@ -416,6 +416,16 @@ $list-row-open-background: var(--cortext-surface-open);
 		opacity: 1;
 	}
 
+	// A link fills its value and touch has no hover, so its pencil stays.
+	@media (hover: none) {
+
+		.dataviews-view-list__field-value
+		.cortext-editable-cell__shell:has(.cortext-url-link)
+		.cortext-editable-cell__edit-indicator {
+			opacity: 1;
+		}
+	}
+
 	.dataviews-view-list__field-value .cortext-editable-cell__display {
 		white-space: normal;
 	}

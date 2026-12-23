@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { filterSortAndPaginateWithGroups } from '../../../src/components/groupedFilters';
@@ -186,6 +186,40 @@ describe( 'buildPublicFields', () => {
 
 		expect( fields.find( ( field ) => field.id === 'field-44' ).type ).toBe(
 			'url'
+		);
+	} );
+
+	it( 'shows a link by its title, after the site’s icon when it loads', () => {
+		const item = {
+			meta: {
+				'field-44': 'https://www.example.com/a',
+				'url-title-44': {
+					url: 'https://www.example.com/a',
+					title: 'A page',
+					icon: 'https://www.example.com/icon.png',
+				},
+			},
+		};
+		const renderLink = ( fullAddress, meta = item.meta ) => {
+			const [ field ] = buildPublicFields( [
+				{ id: 44, label: 'Website', type: 'url', fullAddress },
+			] ).filter( ( { id } ) => id === 'field-44' );
+			return render( field.render( { item: { meta } } ) ).container;
+		};
+
+		expect( renderLink( false ).innerHTML ).toContain( '>A page<' );
+		const container = renderLink( false );
+		const icon = container.querySelector( 'img' );
+		expect( icon ).toHaveAttribute( 'loading', 'lazy' );
+		expect( icon ).toHaveAttribute( 'referrerpolicy', 'no-referrer' );
+		fireEvent.error( icon );
+		expect( container.querySelector( 'img, svg' ) ).toBeNull();
+		expect(
+			renderLink( false, { 'field-44': item.meta[ 'field-44' ] } )
+				.textContent
+		).toBe( 'example.com/a' );
+		expect( renderLink( true ).textContent ).toBe(
+			'https://www.example.com/a'
 		);
 	} );
 

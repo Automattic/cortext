@@ -92,4 +92,15 @@ $check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' v
 		color: inherit;
 		text-decoration: underline;
 	}
+
+	// On a white tile, since some sites only have a dark icon.
+	&__site-icon {
+		width: 16px;
+		height: 16px;
+		margin-inline-end: 6px;
+		border-radius: 2px;
+		background: #fff;
+		object-fit: contain;
+		vertical-align: text-bottom;
+	}
 }

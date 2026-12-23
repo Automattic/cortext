@@ -82,6 +82,10 @@ jest.mock( '@wordpress/core-data', () => ( {
 	store: { name: 'core' },
 } ) );
 
+jest.mock( '@wordpress/notices', () => ( {
+	store: { name: 'core/notices' },
+} ) );
+
 jest.mock( '@wordpress/editor', () => ( {
 	store: 'editor-store',
 } ) );
