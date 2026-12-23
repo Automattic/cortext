@@ -30,6 +30,10 @@ function label( type, count ) {
 			/* translators: %d: number of Notion inline collections */
 			format = _n( '%d collection', '%d collections', count, 'cortext' );
 			break;
+		case 'database_template':
+			/* translators: %d: number of Notion database templates */
+			format = _n( '%d template', '%d templates', count, 'cortext' );
+			break;
 		case 'synced_block':
 			/* translators: %d: number of synced blocks */
 			format = _n(

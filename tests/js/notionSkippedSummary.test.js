@@ -14,6 +14,13 @@ describe( 'kindLabels', () => {
 			kindLabels( { child_page: 2, to_do: 0, breadcrumb: 1 } )
 		).toEqual( [ '2 child pages', '1 other block' ] );
 	} );
+
+	it( 'tells a database’s templates from Notion’s template buttons', () => {
+		expect( kindLabels( { database_template: 2, template: 1 } ) ).toEqual( [
+			'2 templates',
+			'1 other block',
+		] );
+	} );
 } );
 
 describe( 'notesSummary', () => {

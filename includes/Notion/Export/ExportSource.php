@@ -212,6 +212,21 @@ final class ExportSource implements Source {
 	}
 
 	/**
+	 * The export doesn't tell a database's templates from the rows its view
+	 * hides, so they're reported together as left out.
+	 *
+	 * @param string      $data_source_id Data source id.
+	 * @param string|null $cursor         Cursor.
+	 */
+	public function templates( string $data_source_id, ?string $cursor = null ) {
+		return array(
+			'templates'   => array(),
+			'has_more'    => false,
+			'next_cursor' => null,
+		);
+	}
+
+	/**
 	 * The export doesn't say how a database's views are set up, so it has
 	 * none to bring in.
 	 *

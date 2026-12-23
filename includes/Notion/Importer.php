@@ -84,9 +84,11 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Templates;
 use WP_Error;
 use WP_User;
 
@@ -165,6 +167,13 @@ final class Importer {
 	 * in Cortext since.
 	 */
 	public const META_COLLECTION_VIEWS = '_cortext_source_views';
+
+	/**
+	 * The Notion templates an import made a collection's templates from, as
+	 * the edit time each had, by Notion page id. One that's here without a
+	 * template was deleted in Cortext, and stays so.
+	 */
+	public const META_COLLECTION_TEMPLATES = '_cortext_source_templates';
 
 	/**
 	 * Keys of a data view an import of a Notion view sets.
@@ -2853,17 +2862,9 @@ final class Importer {
 	 * @return bool|WP_Error Whether the links changed, or the save error.
 	 */
 	public function import_relation( int $row_id, int $field_id, array $page_ids ) {
-		$rows    = $this->rows_by_page_id( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
-		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
-		$ordered = array();
-		// Keep Notion's order. A row in Trash can't be linked to, so it's
-		// left out rather than failing the row's other links; a link that's
-		// already stored stays, so restoring the row brings it back.
-		foreach ( $page_ids as $page_id ) {
-			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
-				$ordered[] = $rows[ $page_id ];
-			}
-		}
+		// A link to a row in Trash that's already stored stays, so restoring
+		// the row brings it back.
+		$ordered = $this->linkable_rows( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
 
 		// Links that are already as Notion has them aren't written again.
 		// Stored links to rows in Trash don't count.
@@ -2874,6 +2875,26 @@ final class Importer {
 		}
 		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
 		return $synced instanceof WP_Error ? $synced : true;
+	}
+
+	/**
+	 * The imported rows Notion links to, in its order. A row in Trash can't
+	 * be linked to, so it's left out rather than failing the other links.
+	 *
+	 * @param int      $collection_id Collection the links point to.
+	 * @param string[] $page_ids      Linked Notion page ids.
+	 * @return int[]
+	 */
+	private function linkable_rows( int $collection_id, array $page_ids ): array {
+		$rows   = $this->rows_by_page_id( $collection_id, $page_ids );
+		$hidden = get_post_stati( array( 'exclude_from_search' => true ) );
+		$found  = array();
+		foreach ( $page_ids as $page_id ) {
+			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
+				$found[] = $rows[ $page_id ];
+			}
+		}
+		return $found;
 	}
 
 	/**
@@ -3098,6 +3119,211 @@ final class Importer {
 			}
 		}
 		return $trashed;
+	}
+
+	/**
+	 * Whether a Notion template has to be written: it's new, or Notion
+	 * edited it since the last import. A template deleted in Cortext isn't
+	 * made again, and one changed there stays as it is, since templates have
+	 * no revisions to go back to.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $page          The template's Notion page.
+	 */
+	public function needs_template( int $collection_id, array $page ): bool {
+		$page_id = (string) ( $page['id'] ?? '' );
+		$known   = self::known_templates( $collection_id );
+		if ( ! isset( $known[ $page_id ] ) ) {
+			return true;
+		}
+		if ( (string) ( $page['last_edited_time'] ?? '' ) === $known[ $page_id ] ) {
+			return false;
+		}
+		$template_id = $this->find_template( $collection_id, $page_id );
+		return $template_id > 0
+			&& get_post_meta( $template_id, self::META_ROW_CONTENT_HASH, true ) === self::template_hash( ( new Templates() )->format_template( get_post( $template_id ) ) );
+	}
+
+	/**
+	 * Hash of what an import writes in a template, to tell whether someone
+	 * changed it since.
+	 *
+	 * @param array $template Template, from `Templates::format_template()`.
+	 */
+	private static function template_hash( array $template ): string {
+		return md5( (string) wp_json_encode( array( $template['title'], $template['content'], $template['field_values'] ) ) );
+	}
+
+	/**
+	 * Whether a collection can take its default template from Notion: this is
+	 * the first time its templates are imported, and nobody picked one.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function takes_default_template( int $collection_id ): bool {
+		return array() === self::known_templates( $collection_id )
+			&& array() === get_posts(
+				array(
+					'post_type'      => Template::POST_TYPE,
+					'post_status'    => 'any',
+					'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'   => Template::META_COLLECTION_ID,
+							'value' => (string) $collection_id,
+						),
+						array(
+							'key'     => Template::META_IS_DEFAULT,
+							'compare' => 'EXISTS',
+						),
+					),
+					'fields'         => 'ids',
+					'posts_per_page' => 1,
+					'no_found_rows'  => true,
+				)
+			);
+	}
+
+	/**
+	 * Creates or updates the template of a collection a Notion template
+	 * stands for, with its title, body and the property values it fills in.
+	 * Its rows have to exist already, since it can link to them.
+	 *
+	 * @param int        $collection_id Collection document ID.
+	 * @param array      $page          The template's Notion page.
+	 * @param array[]    $blocks        Its Notion blocks, each with its
+	 *                                  fetched `children`.
+	 * @param bool       $is_default    Whether a new template becomes the
+	 *                                  collection's default.
+	 * @param array|null $links         Set to the links to Notion pages that
+	 *                                  weren't imported.
+	 * @return array<string,array<string,int>>|WP_Error What didn't come
+	 *         across, by `Report` reason, then kind, or the save error.
+	 */
+	public function import_template( int $collection_id, array $page, array $blocks, bool $is_default, ?array &$links = null ) {
+		$converter = new BlockConverter(
+			array( $this, 'find_imported_document' ),
+			array( $this, 'block_view' ),
+			fn( array $user ): int => (int) ( $this->member_for_user( $user, $collection_id )?->ID ?? 0 )
+		);
+		$page_id   = (string) ( $page['id'] ?? '' );
+		$title     = trim( $this->page_title( $page ) );
+		$payload   = array(
+			'title'        => '' === $title ? __( 'Untitled template', 'cortext' ) : $title,
+			'content'      => $converter->markups( $blocks )[0],
+			'field_values' => $this->template_values( $collection_id, $page ),
+		);
+		$links     = $converter->links();
+
+		$templates   = new Templates();
+		$template_id = $this->find_template( $collection_id, $page_id );
+		$saved       = $template_id > 0
+			? $templates->update( $template_id, $payload )
+			: $templates->create(
+				$payload + array(
+					'kind'          => Templates::KIND_ROW,
+					'collection_id' => $collection_id,
+				)
+			);
+		if ( $saved instanceof WP_Error ) {
+			return $saved;
+		}
+		if ( 0 === $template_id ) {
+			update_post_meta( $saved['id'], self::META_ROW_PAGE_ID, $page_id );
+			if ( $is_default ) {
+				// Someone who can't pick the default for everyone still gets
+				// the template.
+				$templates->update( $saved['id'], array( 'is_default' => true ) );
+			}
+		}
+		update_post_meta( $saved['id'], self::META_ROW_CONTENT_HASH, self::template_hash( $saved ) );
+		update_post_meta(
+			$collection_id,
+			self::META_COLLECTION_TEMPLATES,
+			array( $page_id => (string) ( $page['last_edited_time'] ?? '' ) ) + self::known_templates( $collection_id )
+		);
+
+		$skipped = $converter->skipped();
+		foreach ( array( 'icon', 'cover' ) as $kind ) {
+			// Cortext templates have neither.
+			if ( ! empty( $page[ $kind ] ) ) {
+				$skipped[ Report::UNSUPPORTED_BLOCK ][ $kind ] = ( $skipped[ Report::UNSUPPORTED_BLOCK ][ $kind ] ?? 0 ) + 1;
+			}
+		}
+		return $skipped;
+	}
+
+	/**
+	 * The property values a Notion template fills in, keyed `field-<id>`,
+	 * leaving out the ones it has empty and the ones Cortext works out or
+	 * hands out for each row.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $page          The template's Notion page.
+	 * @return array<string,mixed>
+	 */
+	private function template_values( int $collection_id, array $page ): array {
+		$fields = $this->build_field_map( $collection_id );
+		$values = array();
+		foreach ( (array) ( $page['properties'] ?? array() ) as $prop ) {
+			$field = is_array( $prop ) ? $fields[ self::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ?? null : null;
+			if ( null === $field || in_array( $prop['type'] ?? '', array( 'unique_id', 'files', 'created_by', 'last_edited_by', 'formula', 'rollup' ), true ) ) {
+				continue;
+			}
+			if ( 'relation' === $field['type'] ) {
+				$target = (int) get_post_meta( $field['id'], 'related_collection_id', true );
+				$value  = $this->linkable_rows( $target, array_map( 'strval', array_column( (array) ( $prop['relation'] ?? array() ), 'id' ) ) );
+			} elseif ( 'person' === $field['type'] ) {
+				$missing_email = false;
+				$value         = $this->notion_people( $prop, $collection_id, $missing_email )['users'];
+			} else {
+				$value = $this->cell_value( $prop, $field['type'] );
+			}
+			if ( null !== $value && '' !== $value && array() !== $value && false !== $value ) {
+				$values[ 'field-' . $field['id'] ] = $value;
+			}
+		}
+		return $values;
+	}
+
+	/**
+	 * The template an import made from a Notion template, or 0.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $page_id       The template's Notion page id.
+	 */
+	private function find_template( int $collection_id, string $page_id ): int {
+		$ids = get_posts(
+			array(
+				'post_type'      => Template::POST_TYPE,
+				'post_status'    => 'any',
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'   => self::META_ROW_PAGE_ID,
+						'value' => $page_id,
+					),
+					array(
+						'key'   => Template::META_COLLECTION_ID,
+						'value' => (string) $collection_id,
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+				'no_found_rows'  => true,
+			)
+		);
+		return (int) ( $ids[0] ?? 0 );
+	}
+
+	/**
+	 * Edit times of the Notion templates imported into a collection, by
+	 * page id.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array<string,string>
+	 */
+	private static function known_templates( int $collection_id ): array {
+		$known = get_post_meta( $collection_id, self::META_COLLECTION_TEMPLATES, true );
+		return is_array( $known ) ? $known : array();
 	}
 
 	/**
