@@ -148,7 +148,8 @@ function useFavoriteIcon( item ) {
 	const { record: fetched } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		item.record ? 0 : item.id || 0
+		item.id || 0,
+		{ enabled: Boolean( item.id && ! item.record ) }
 	);
 	const record = item.record ?? fetched;
 	const merged = record ? { ...item, ...record } : item;

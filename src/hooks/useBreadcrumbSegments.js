@@ -146,7 +146,8 @@ export default function useBreadcrumbSegments(
 	const { record: document } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		documentId ?? 0
+		documentId ?? 0,
+		{ enabled: Boolean( documentId ) }
 	);
 
 	// `EntityRoute` asks for the same ancestors as the document starts to open,
