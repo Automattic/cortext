@@ -176,7 +176,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the saved named views in `src/components/collectionViewConfig.js` (block attributes for embedded blocks, `cortext_view_config` meta for full-page collections). The Notion importer writes the same shape from PHP (`Importer::with_view_settings` in `includes/Notion/Importer.php`) and hashes it to tell later whether the view changed in Cortext, so it has to match what the normalizer keeps; a test in `tests/js/components/dataViewColumns.test.js` guards that.
 
-**Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
+**Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets.
 
 <a id="td-dataviews-grid-density"></a>
 

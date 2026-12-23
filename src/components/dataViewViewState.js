@@ -3,6 +3,13 @@ import {
 	DATA_VIEW_LAYOUT_TYPES as LAYOUT_TYPES,
 } from './dataViewLayouts';
 
+// DataViews' infinite scroll state. Cortext pages its rows, so views never
+// keep it.
+export const INFINITE_SCROLL_KEYS = [
+	'infiniteScrollEnabled',
+	'startPosition',
+];
+
 export const DISPLAY_FIELD_KEYS = [
 	'titleField',
 	'mediaField',

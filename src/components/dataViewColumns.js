@@ -10,6 +10,7 @@ import { sanitizeCalculations } from './tableCalculations';
 import { hasSystemFieldIcon } from './fields/systemFieldIconIds';
 import {
 	DISPLAY_FIELD_KEYS,
+	INFINITE_SCROLL_KEYS,
 	sanitizeDisplayFieldKeys,
 	sanitizeFieldsByType,
 	sanitizeLayoutByType,
@@ -220,12 +221,9 @@ export function normalizeView( view, validIds, options = {} ) {
 	const visibilityChanged =
 		view?.type !== 'table' &&
 		Object.prototype.hasOwnProperty.call( view ?? {}, 'showTitle' );
-	const unsupportedViewStateChanged =
-		Object.prototype.hasOwnProperty.call(
-			view ?? {},
-			'infiniteScrollEnabled'
-		) ||
-		Object.prototype.hasOwnProperty.call( view ?? {}, 'startPosition' );
+	const unsupportedViewStateChanged = INFINITE_SCROLL_KEYS.some( ( key ) =>
+		Object.prototype.hasOwnProperty.call( view ?? {}, key )
+	);
 	const layoutChanged =
 		layoutResult.changed ||
 		layoutByTypeResult.changed ||
@@ -268,9 +266,8 @@ export function normalizeView( view, validIds, options = {} ) {
 	if ( visibilityChanged ) {
 		delete nextView.showTitle;
 	}
-	if ( unsupportedViewStateChanged ) {
-		delete nextView.infiniteScrollEnabled;
-		delete nextView.startPosition;
+	for ( const key of INFINITE_SCROLL_KEYS ) {
+		delete nextView[ key ];
 	}
 	if ( layoutByTypeResult.layoutByType !== undefined ) {
 		nextView.layoutByType = layoutByTypeResult.layoutByType;
