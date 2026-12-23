@@ -5,9 +5,12 @@
 //
 // Core doesn't say which side it picked, so it's read from where the popover
 // is next to the caret. Core also doesn't scroll the menu to the option picked
-// with the arrow keys, so that's done here too.
+// with the arrow keys, or keep the menu inside a phone's screen when it fits on
+// neither side of the caret, so that's done here too.
 
 export const MENU_SIDE_ATTRIBUTE = 'data-cortext-side';
+
+const WINDOW_GAP = 8;
 
 const watchedMenus = new WeakSet();
 
@@ -37,6 +40,9 @@ export function watchMentionMenu( node ) {
 	}
 	watchedMenus.add( popover );
 
+	// How far the menu is moved sideways to fit in the window.
+	let shift = 0;
+
 	const placeMenu = () => {
 		const top = caretTop( popover.ownerDocument );
 		if ( top === null ) {
@@ -46,6 +52,16 @@ export function watchMentionMenu( node ) {
 		const side = box.top + box.height / 2 < top ? 'top' : 'bottom';
 		if ( popover.getAttribute( MENU_SIDE_ATTRIBUTE ) !== side ) {
 			popover.setAttribute( MENU_SIDE_ATTRIBUTE, side );
+		}
+		const { clientWidth } = popover.ownerDocument.documentElement;
+		const left = box.left - shift;
+		const lastLeft = clientWidth - box.width - WINDOW_GAP;
+		const nextShift = Math.round(
+			Math.max( WINDOW_GAP, Math.min( left, lastLeft ) ) - left
+		);
+		if ( nextShift !== shift ) {
+			shift = nextShift;
+			popover.style.translate = `${ shift }px`;
 		}
 	};
 

@@ -95,4 +95,32 @@ test.describe( 'Mobile editor', () => {
 		).toBeVisible();
 		expect( ( await topBar.boundingBox() ).y ).toBe( 0 );
 	} );
+
+	test( 'keeps the mention menu inside the screen', async ( { page } ) => {
+		await page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.getByText( 'Train tickets' )
+			.click();
+		await page.keyboard.press( 'End' );
+		const menu = page.locator(
+			'.components-autocomplete__popover .components-popover__content'
+		);
+		// Neither place leaves room for the menu to the right of the caret or to
+		// its left.
+		for ( const text of [ ' ', ' and a few more ' ] ) {
+			await page.keyboard.type( `${ text }@Trip` );
+			await expect(
+				page.getByRole( 'option', { name: /Trip budget/ } ).first()
+			).toBeVisible();
+			await expect
+				.poll( () =>
+					menu.evaluate( ( node ) => {
+						const { left, right } = node.getBoundingClientRect();
+						return left >= 0 && right <= 390;
+					} )
+				)
+				.toBe( true );
+			await page.keyboard.press( 'Escape' );
+		}
+	} );
 } );
