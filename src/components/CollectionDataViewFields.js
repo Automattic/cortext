@@ -6,7 +6,10 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { Button, VisuallyHidden } from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
+import { __, sprintf } from '@wordpress/i18n';
+import { chevronRight } from '@wordpress/icons';
 
 import EditableCell from './EditableCell';
 import DocumentIcon from './DocumentIcon';
@@ -39,6 +42,9 @@ export const OpenRowActionContext = createContext( {
 	openRowId: null,
 	requestOpenRow: null,
 	showInlineOpen: true,
+	// Set while a table shows sub-items under their parent: each row's
+	// depth, which rows are open, and how to open or close one.
+	subItems: null,
 } );
 
 // The peek panel cannot render until the editor is ready. On slower loads a
@@ -47,13 +53,22 @@ export const OpenRowActionContext = createContext( {
 const OPENING_FEEDBACK_TIMEOUT_MS = 600;
 
 function TitleCell( { item } ) {
-	const { enabled, icon, openRowId, requestOpenRow, showInlineOpen } =
-		useContext( OpenRowActionContext );
+	const {
+		enabled,
+		icon,
+		openRowId,
+		requestOpenRow,
+		showInlineOpen,
+		subItems,
+	} = useContext( OpenRowActionContext );
 	// Opening a row loads it for editing, which needs edit access.
 	const canOpenRow = Boolean(
 		enabled && requestOpenRow && canEditRow( item )
 	);
 	const isOpenRow = canOpenRow && String( item?.id ) === String( openRowId );
+	const isExpanded = subItems?.expandedIds.has( item?.id ) ?? false;
+	const levelId = useInstanceId( TitleCell, 'cortext-title-cell-level' );
+	const depth = subItems?.depths.get( item?.id ) ?? 0;
 	const documentIcon = item?.meta?.cortext_document_icon ?? '';
 	const [ isOpening, setIsOpening ] = useState( false );
 	const openingTimeoutRef = useRef( null );
@@ -103,6 +118,48 @@ function TitleCell( { item } ) {
 		event.stopPropagation();
 	}, [] );
 
+	let subItemsToggle = null;
+	if ( subItems && item?.child_count > 0 ) {
+		const title = item.title?.raw?.trim() || __( '(untitled)', 'cortext' );
+		subItemsToggle = (
+			<Button
+				className={
+					'cortext-title-cell__sub-items-toggle' +
+					( isExpanded ? ' is-expanded' : '' )
+				}
+				icon={ chevronRight }
+				size="small"
+				label={
+					isExpanded
+						? sprintf(
+								/* translators: %s: title of the document that shows its sub-items */
+								__( 'Collapse %s', 'cortext' ),
+								title
+						  )
+						: sprintf(
+								/* translators: %s: title of the document whose sub-items are hidden */
+								__( 'Expand %s', 'cortext' ),
+								title
+						  )
+				}
+				aria-expanded={ isExpanded }
+				onClick={ ( event ) => {
+					event.stopPropagation();
+					subItems.toggleRow( item.id );
+				} }
+				onMouseDown={ stopPropagation }
+				onPointerDown={ stopPropagation }
+			/>
+		);
+	} else if ( subItems ) {
+		subItemsToggle = (
+			<span
+				className="cortext-title-cell__sub-items-toggle cortext-title-cell__sub-items-toggle--placeholder"
+				aria-hidden="true"
+			/>
+		);
+	}
+
 	return (
 		<div
 			className={
@@ -113,9 +170,27 @@ function TitleCell( { item } ) {
 				( isOpenRow ? ' cortext-title-cell--is-open' : '' ) +
 				( isOpening && ! isOpenRow
 					? ' cortext-title-cell--is-opening'
-					: '' )
+					: '' ) +
+				( subItems ? ' cortext-title-cell--nested' : '' )
+			}
+			style={
+				subItems
+					? {
+							'--cortext-sub-item-depth': depth,
+					  }
+					: undefined
 			}
 		>
+			{ depth > 0 ? (
+				<VisuallyHidden as="span" id={ levelId }>
+					{ sprintf(
+						/* translators: %d: how deep a sub-item sits; the top level is 1 */
+						__( 'Hierarchy level %d', 'cortext' ),
+						depth + 1
+					) }
+				</VisuallyHidden>
+			) : null }
+			{ subItemsToggle }
 			{ documentIcon ? (
 				<span className="cortext-title-cell__icon" aria-hidden="true">
 					<DocumentIcon icon={ documentIcon } />
@@ -127,6 +202,7 @@ function TitleCell( { item } ) {
 				fieldType="title"
 				label={ TITLE_LABEL }
 				readOnly={ ! showInlineOpen }
+				describedBy={ depth > 0 ? levelId : undefined }
 				getValue={ ( ctx ) =>
 					ctx.item?.title?.raw ?? ctx.item?.title?.rendered ?? ''
 				}

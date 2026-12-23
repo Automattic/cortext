@@ -188,7 +188,7 @@ const RESTORE_CONCURRENCY = 4;
 async function restoreDocumentBatch(
 	records,
 	ctx,
-	{ endpoint, failureMessage, successMessage }
+	{ endpoint, failureMessage, successMessage, count = records.length }
 ) {
 	const results = await allSettledWithConcurrency(
 		records,
@@ -220,15 +220,17 @@ async function restoreDocumentBatch(
 		} );
 		return;
 	}
-	ctx.createSuccessNotice?.( successMessage( records.length ), {
+	ctx.createSuccessNotice?.( successMessage( count ), {
 		id: 'cortext-document-restore-success',
 		type: 'snackbar',
 	} );
 }
 
-// Restores documents trashed together.
-export function restoreDocuments( records, ctx ) {
+// Restores documents trashed together. `restoredCount` is how many come back when
+// that's more than the records asked for.
+export function restoreDocuments( records, ctx, restoredCount ) {
 	return restoreDocumentBatch( records, ctx, {
+		count: restoredCount,
 		endpoint: 'restore',
 		failureMessage: ( failed, total ) =>
 			sprintf(
@@ -252,8 +254,9 @@ export function restoreDocuments( records, ctx ) {
 }
 
 // Unarchives documents archived together.
-export function unarchiveDocuments( records, ctx ) {
+export function unarchiveDocuments( records, ctx, restoredCount ) {
 	return restoreDocumentBatch( records, ctx, {
+		count: restoredCount,
 		endpoint: 'unarchive',
 		failureMessage: ( failed, total ) =>
 			sprintf(
