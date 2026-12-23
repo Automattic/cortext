@@ -78,6 +78,7 @@ import { followPaletteCss } from '../theming/paletteStyle';
 import usePhoneScreen from '../hooks/usePhoneScreen';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import NotionPaste from './NotionPaste';
+import { readComposedMenuText } from '../utils/composedMenuText';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -192,6 +193,11 @@ function BlockCanvasTheme() {
 			stopFollowing();
 		};
 	}, [] );
+
+	useEffect(
+		() => readComposedMenuText( anchorRef.current.ownerDocument ),
+		[]
+	);
 
 	return <span ref={ anchorRef } hidden />;
 }
