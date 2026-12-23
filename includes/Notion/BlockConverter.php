@@ -1290,7 +1290,8 @@ final class BlockConverter {
 	/**
 	 * Mention markup for a fragment that mentions an imported page or
 	 * database, or null for any other fragment. Mentions of pages that
-	 * weren't imported stay as links to Notion and are counted.
+	 * weren't imported stay as links to Notion and are counted, and so are
+	 * dates and people that stay as text.
 	 *
 	 * @param array $fragment Notion rich-text fragment.
 	 */
@@ -1301,7 +1302,15 @@ final class BlockConverter {
 		$mention = (array) ( $fragment['mention'] ?? array() );
 		$type    = (string) ( $mention['type'] ?? '' );
 		if ( 'user' === $type ) {
-			return $this->person_mention( (array) ( $mention['user'] ?? array() ) );
+			$person = $this->person_mention( (array) ( $mention['user'] ?? array() ) );
+			if ( null === $person ) {
+				$this->count_skipped( Report::MENTION_AS_TEXT, 'user' );
+			}
+			return $person;
+		}
+		if ( 'date' === $type ) {
+			$this->count_skipped( Report::MENTION_AS_TEXT, 'date' );
+			return null;
 		}
 		if ( 'page' !== $type && 'database' !== $type ) {
 			return null;

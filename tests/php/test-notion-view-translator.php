@@ -883,6 +883,71 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Settings Cortext's views don't have, by the kind of view.
+	 *
+	 * @dataProvider details_cortext_does_not_have
+	 *
+	 * @param array  $view   View settings.
+	 * @param string $detail What the note names, or '' for no note.
+	 */
+	public function test_settings_cortext_doesnt_have_are_noted_together( array $view, string $detail ): void {
+		$notes = self::translate( $view + array( 'name' => 'Work' ) )['notes'];
+
+		$this->assertSame( '' === $detail ? array() : array( array( 'view_details', $detail ) ), array_map( static fn( array $note ): array => array( $note['reason'], $note['detail'] ?? '' ), $notes ) );
+	}
+
+	public function details_cortext_does_not_have(): array {
+		$board = array(
+			'property_id' => 'st%3Fx',
+			'group_by'    => 'option',
+		);
+		return array(
+			'a table with everything' => array(
+				array(
+					'type'          => 'table',
+					'configuration' => array(
+						'wrap_cells'          => true,
+						'frozen_column_index' => 0,
+					),
+					'quick_filters' => array( 'Status' => array() ),
+				),
+				'wrap,frozen_columns,quick_filters',
+			),
+			'a table with nothing on' => array(
+				array(
+					'type'          => 'table',
+					'configuration' => array(
+						'wrap_cells'          => false,
+						'frozen_column_index' => -1,
+					),
+				),
+				'',
+			),
+			'a board'                 => array(
+				array(
+					'type'          => 'board',
+					'configuration' => array(
+						'group_by'   => $board + array( 'hide_empty_groups' => true ),
+						'cover_size' => 'large',
+					),
+				),
+				'card_size,empty_groups',
+			),
+			'a board as it starts'    => array(
+				array(
+					'type'          => 'board',
+					'configuration' => array(
+						'group_by'    => $board,
+						'cover_size'  => 'medium',
+						'card_layout' => 'list',
+					),
+				),
+				'',
+			),
+		);
+	}
+
 	public function test_the_first_sort_cortext_can_do_is_kept_and_the_rest_noted(): void {
 		$result = $this->translate(
 			array(

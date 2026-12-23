@@ -1228,14 +1228,25 @@ final class NotionController {
 				);
 			}
 
+			// Notion stops at a number of rows, and says so.
+			if ( 'incomplete' === ( $response['request_status']['type'] ?? '' ) && ! in_array( array( (int) $collection_id, 'rows_limit' ), array_map( static fn( array $note ): array => array( $note['collection_id'] ?? 0, $note['reason'] ), $job['notes'] ?? array() ), true ) ) {
+				$job['notes'][] = array(
+					'collection_id' => (int) $collection_id,
+					'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					'property'      => '',
+					'reason'        => 'rows_limit',
+				);
+			}
+
 			$state             = $this->load_content_state( $job_id );
 			$state['queue']    = array_merge( $state['queue'], $rows['content'] );
 			$state['identity'] = array_merge( $state['identity'], $importer->rows_needing_identity() );
 			$index             = self::collection_index( $job, (int) $collection_id );
 			foreach ( $importer->pending_links() as $link ) {
 				$state['links'][] = $link + array(
-					'owner'  => $index,
-					'cursor' => null,
+					'collection_id' => (int) $collection_id,
+					'owner'         => $index,
+					'cursor'        => null,
 				);
 			}
 			foreach ( $importer->pending_files() as $value ) {
@@ -1608,8 +1619,15 @@ final class NotionController {
 			}
 
 			if ( null === $link['more'] ) {
-				$changed = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
-				if ( is_wp_error( $changed ) && empty( $link['again'] ) ) {
+				$changed  = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
+				$again    = is_wp_error( $changed ) && empty( $link['again'] );
+				$left_out = $again ? 0 : $importer->links_left_out();
+				if ( $left_out > 0 ) {
+					$this->owner = $link['owner'];
+					$this->add_loss( $job, Report::RELATION_LINK_NOT_IMPORTED, 'relation', (int) ( $link['collection_id'] ?? $link['row_id'] ), '', '', (string) get_post_field( 'post_title', (int) $link['field_id'] ), $left_out );
+					$this->owner = null;
+				}
+				if ( $again ) {
 					// It may only fit once the other links are in, like two
 					// rows that swapped places in a hierarchy.
 					$state['links'][] = array( 'again' => true ) + $link;
@@ -2914,13 +2932,14 @@ final class NotionController {
 	 * @param string $cause       `Report` cause.
 	 * @param string $detail      What the cause refers to.
 	 * @param string $label       Name to show next to the document.
+	 * @param int    $count       How many.
 	 */
-	private function add_loss( array &$job, string $reason, string $kind, int $document_id, string $cause, string $detail = '', string $label = '' ): void {
+	private function add_loss( array &$job, string $reason, string $kind, int $document_id, string $cause, string $detail = '', string $label = '', int $count = 1 ): void {
 		$report = new Report( $job['skipped'] );
-		$report->add( $reason, $kind, $document_id, 1, $label, $cause, $detail );
+		$report->add( $reason, $kind, $document_id, $count, $label, $cause, $detail );
 		$job['skipped'] = $report->to_array();
 		if ( null !== $this->owner ) {
-			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( $reason => array( $kind => 1 ) ) );
+			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( $reason => array( $kind => $count ) ) );
 		}
 	}
 

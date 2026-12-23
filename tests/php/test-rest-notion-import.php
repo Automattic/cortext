@@ -89,6 +89,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private int $query_pages = 2;
 
 	/**
+	 * Whether Notion says it has more rows than it gives.
+	 *
+	 * @var bool
+	 */
+	private bool $rows_cut_short = false;
+
+	/**
 	 * When set, the next block children request answers 429.
 	 *
 	 * @var bool
@@ -312,6 +319,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->next_page                = 0;
 		$this->query_pages              = 2;
+		$this->rows_cut_short           = false;
 		$this->rate_limit_next_children = false;
 		$this->rate_limit_next_page     = false;
 		$this->not_found                = '';
@@ -3652,6 +3660,172 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $fields, array_map( array( Document::class, 'collection_field_ids' ), array_column( $started['collections'], 'document_id' ) ) );
 	}
 
+	public function test_links_to_rows_that_were_not_imported_are_counted_by_property(): void {
+		$this->with_relations = true;
+		foreach ( array( 1, 2 ) as $row ) {
+			$this->values[ self::row_page_id( 1, $row ) ] = array(
+				'Project' => array(
+					'id'       => 'SB%5Bu',
+					'type'     => 'relation',
+					'relation' => array( array( 'id' => 'project-1' ), array( 'id' => 'not-shared' ), array( 'id' => 'gone' ) ),
+					'has_more' => false,
+				),
+			);
+		}
+
+		$job    = $this->import_tasks_and_projects();
+		$tasks  = $job['collections'][0]['document_id'];
+		$report = $this->job_report( $job['job_id'] );
+
+		$this->assertSame(
+			array(
+				'count'     => 4,
+				'kinds'     => array( 'relation' => 4 ),
+				'documents' => array(
+					$tasks => array(
+						'kinds'  => array( 'relation' => 4 ),
+						'labels' => array( 'Project' ),
+					),
+				),
+			),
+			$report[ Report::RELATION_LINK_NOT_IMPORTED ]
+		);
+		$this->assertSame( 4, ( (array) $job['collections'][0]['skipped'] )[ Report::RELATION_LINK_NOT_IMPORTED ]['count'], 'It counts for the collection too.' );
+	}
+
+	/**
+	 * Text property values, and whether they lose more than plain text has.
+	 *
+	 * @dataProvider text_values
+	 *
+	 * @param array $fragment Notion rich text fragment, on top of its text.
+	 * @param bool  $loses    Whether the report counts it.
+	 */
+	public function test_text_values_that_lose_their_formatting_are_counted( array $fragment, bool $loses ): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+		);
+
+		$this->values[ self::row_page_id( 1, 1 ) ] = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(
+					$fragment + array(
+						'type'       => 'text',
+						'plain_text' => 'https://example.com',
+					),
+				),
+			),
+		);
+
+		$job   = $this->import_all();
+		$entry = $this->job_report( $job['job_id'] )[ Report::FORMATTING_NOT_IMPORTED ] ?? null;
+
+		$this->assertSame( $loses ? 1 : null, $entry['count'] ?? null );
+		$this->assertSame( $loses ? array( 'Notes' ) : null, $entry['documents'][ $job['document_id'] ]['labels'] ?? null );
+	}
+
+	public function text_values(): array {
+		$plain = array(
+			'bold'  => false,
+			'color' => 'default',
+		);
+		return array(
+			'plain'               => array( array( 'annotations' => $plain ), false ),
+			'an address as typed' => array( array( 'href' => 'https://example.com/' ), false ),
+			'bold'                => array( array( 'annotations' => array( 'bold' => true ) + $plain ), true ),
+			'a color'             => array( array( 'annotations' => array( 'color' => 'red' ) + $plain ), true ),
+			'a link'              => array(
+				array(
+					'plain_text' => 'Docs',
+					'href'       => 'https://example.com',
+				),
+				true,
+			),
+		);
+	}
+
+	public function test_losses_name_the_property_as_cortext_has_it(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+		);
+
+		$this->values[ self::row_page_id( 1, 1 ) ] = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(
+					array(
+						'plain_text'  => 'Soon',
+						'annotations' => array( 'bold' => true ),
+					),
+				),
+			),
+		);
+
+		$collection_id = (int) $this->import_all()['document_id'];
+		wp_update_post(
+			array(
+				'ID'         => $this->field_for( $collection_id, 'nt' ),
+				'post_title' => 'Details',
+			)
+		);
+		$job = $this->import_all();
+
+		$this->assertSame( array( 'Details' ), $this->job_report( $job['job_id'] )[ Report::FORMATTING_NOT_IMPORTED ]['documents'][ $collection_id ]['labels'] );
+	}
+
+	public function test_people_past_notions_limit_are_counted(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		foreach ( array( 24, 25 ) as $i => $count ) {
+			$this->values[ self::row_page_id( 1, $i + 1 ) ] = array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array_map(
+						static fn( int $n ): array => array(
+							'object' => 'user',
+							'type'   => 'person',
+							'name'   => "Person {$n}",
+						),
+						range( 1, $count )
+					),
+				),
+			);
+		}
+
+		$job = $this->import_all();
+
+		$this->assertSame( 1, $this->job_report( $job['job_id'] )[ Report::PEOPLE_LIMIT ]['count'] );
+	}
+
+	public function test_rows_past_notions_limit_are_noted_once(): void {
+		$this->rows_cut_short = true;
+
+		$job = $this->import_all();
+
+		$this->assertSame( array( array( 'Tasks', 'rows_limit' ) ), array_map( static fn( array $note ): array => array( $note['collection'], $note['reason'] ), $job['notes'] ) );
+	}
+
 	public function test_a_one_way_relation_gets_a_reverse_property(): void {
 		$this->with_relations = true;
 		$this->query_pages    = 1;
@@ -5879,7 +6053,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'results'     => $results,
 					'has_more'    => $has_more,
 					'next_cursor' => $has_more ? 'cursor-' . $this->next_page : null,
-				)
+				) + ( $this->rows_cut_short ? array(
+					'request_status' => array(
+						'type'              => 'incomplete',
+						'incomplete_reason' => 'query_result_limit_reached',
+					),
+				) : array() )
 			);
 		}
 

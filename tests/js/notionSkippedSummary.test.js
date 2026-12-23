@@ -93,6 +93,31 @@ describe( 'notesSummary', () => {
 		] );
 	} );
 
+	it( 'adds up the settings views lost in one line', () => {
+		const wrapped = {
+			property: 'All tasks',
+			reason: 'view_details',
+			detail: 'wrap,quick_filters',
+		};
+		expect( notesSummary( [ wrapped ] ) ).toEqual( [
+			'“All tasks” was imported without some of its settings: wrapped text, quick filters.',
+		] );
+		expect(
+			notesSummary( [
+				wrapped,
+				{ property: '', collection: 'Tasks', reason: 'rows_limit' },
+				{
+					property: 'Board',
+					reason: 'view_details',
+					detail: 'card_size,quick_filters',
+				},
+			] )
+		).toEqual( [
+			'Documents past the first 10000 in Tasks weren’t imported: Notion doesn’t give more.',
+			'2 views were imported without some of their settings: wrapped text, card size and layout, quick filters.',
+		] );
+	} );
+
 	it( 'says which way of grouping a view lost', () => {
 		expect(
 			notesSummary(

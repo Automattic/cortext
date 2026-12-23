@@ -22,7 +22,8 @@
  * The reason says why something was lost (`unsupported_block`,
  * `unreadable`, `link_not_imported`, `unsupported_property`,
  * `property_not_imported`, `values_only`, `save_failed`,
- * `file_not_copied`, `views_not_in_export`, `status_groups_not_in_export`,
+ * `file_not_copied`, `relation_link_not_imported`, `formatting_not_imported`,
+ * `people_limit`, `mention_as_text`, `views_not_in_export`, `status_groups_not_in_export`,
  * `rows_not_in_export`) and the kind says what it was, in the source's own
  * terms (a block or property type). The document is where to go to fix it
  * by hand: the document that lost content, or the collection when the loss
@@ -72,6 +73,11 @@ final class Report {
 	public const PROPERTY_NOT_IMPORTED = 'property_not_imported';
 	public const VALUES_ONLY           = 'values_only';
 
+	public const RELATION_LINK_NOT_IMPORTED = 'relation_link_not_imported';
+	public const FORMATTING_NOT_IMPORTED    = 'formatting_not_imported';
+	public const PEOPLE_LIMIT               = 'people_limit';
+	public const MENTION_AS_TEXT            = 'mention_as_text';
+
 	public const VIEWS_NOT_IN_EXPORT         = 'views_not_in_export';
 	public const STATUS_GROUPS_NOT_IN_EXPORT = 'status_groups_not_in_export';
 	public const ROWS_NOT_IN_EXPORT          = 'rows_not_in_export';
@@ -97,6 +103,13 @@ final class Report {
 	 * Labels, and causes, kept per document and reason.
 	 */
 	private const MAX_LABELS = 20;
+
+	/**
+	 * Reasons that add up what a property's values lost. They're recorded
+	 * value by value under the collection, so each property's name is kept
+	 * once.
+	 */
+	private const BY_PROPERTY = array( self::RELATION_LINK_NOT_IMPORTED, self::FORMATTING_NOT_IMPORTED, self::PEOPLE_LIMIT );
 
 	/**
 	 * Losses keyed by reason, in the shape described above.
@@ -146,7 +159,9 @@ final class Report {
 		if ( isset( $entry['documents'][ $document_id ] ) || count( $entry['documents'] ) < self::MAX_DOCUMENTS ) {
 			$document                   = $entry['documents'][ $document_id ] ?? array( 'kinds' => array() );
 			$document['kinds'][ $kind ] = ( $document['kinds'][ $kind ] ?? 0 ) + $count;
-			if ( '' !== $label && count( $document['labels'] ?? array() ) < self::MAX_LABELS ) {
+			$labels                     = $document['labels'] ?? array();
+			$is_repeated                = in_array( $reason, self::BY_PROPERTY, true ) && in_array( $label, $labels, true );
+			if ( '' !== $label && ! $is_repeated && count( $labels ) < self::MAX_LABELS ) {
 				$document['labels'][] = $label;
 			}
 			if ( '' !== $cause ) {
