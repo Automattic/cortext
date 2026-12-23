@@ -48,8 +48,10 @@ Body as Markdown. [A mention](../Authors/Frank%20Herbert.md) links to the other 
 
 Files don't carry Cortext's access: anything that can read the folder, like a sync service, Spotlight or a Git remote, reads every file in it. So the folder belongs to the person who chose it.
 
--   It holds only the documents its owner can read. A document they lose access to loses its file.
--   Changes from files are applied as the owner, through the same REST routes as the app, so they can only do what the owner can do there.
+-   It holds only the documents its owner can open in Cortext, private ones they can read included. The file of a document they can no longer open goes away; one edited outside since goes to `.trash`, because those edits are nowhere else. When what the owner may do changes, the next sync looks at every document again.
+-   While the owner can't use Cortext at all, like a contributor, nothing is read, written or taken away.
+-   Changes from files are applied as the owner, through the same REST routes as the app, so they can only do what the owner can do there. A change they may not make stays in the file: the document goes into conflict (`refused`) until they write its version over the file. Deleting the file of a document they may not delete brings the file back.
+-   The file leaves out related documents the owner can't open. Reading it back keeps those links.
 -   What comes from files is filtered like an author's post, without `unfiltered_html`, even for an administrator: a file can come from anywhere, and a script in it would otherwise run in Cortext. This is on purpose, and it means HTML only an administrator may save, like a script in a Custom HTML block, is filtered out when its file is read back. On multisite a super admin's files aren't filtered.
 -   Choosing a different folder, or the same folder for someone else, starts over. Files already in it are matched to documents by `id`. One that differs from the document is a conflict, and the rest become new documents.
 -   `rebuild` only throws away the documents the owner can read. Other people's documents stay.
@@ -60,9 +62,12 @@ Files don't carry Cortext's access: anything that can read the folder, like a sy
 Each document keeps two fingerprints from the last time it agreed with its file: the file's, and that of what the document itself holds. How its links are written depends on other documents, so that doesn't count. When only one side changed, the change goes to the other one. When both did, nothing is overwritten: the document shows a notice to keep the file or this version, and `wp cortext folder conflicts` lists them.
 
 -   **A folder out of reach:** Cortext leaves a hidden `.cortext` file in the folder and only trusts a folder that has it. A disk that isn't mounted, even when its empty mount point stays behind, isn't a folder of deleted files: nothing is read, trashed or written, and changes made meanwhile are written once it's back. If that file is lost, choose the folder again.
--   **A sync cut short:** a document and its file only count as agreeing once a change is in on both sides, and a document made for a new file knows its file from the start, so the next sync finishes what's left without duplicates.
+-   **Long work:** the desktop app's server answers one request at a time and stops any that takes 30 seconds, and a large folder takes minutes. So each request works for half a second (`Folder::SLICE`), saves how far it got and says how much is `left`. The desktop app asks for more (`POST /cortext/v1/folder/work`) until nothing is, showing progress on its icon. See `FolderWork`.
+-   **Work cut short:** a document whose file is to be written is marked in the database before the change goes in, and the mark stays until the file is written. Files are read in passes over all of them (make the documents, then the properties, then the content), and each document says when its file is halfway in. A document, a collection's properties or a file's changes go in whole or not at all. So whatever was cut goes on from there, and doing part of it twice changes nothing. A document edited in Cortext while its file is halfway in becomes a conflict.
+-   **A document that brings Cortext down:** one that stops two requests, by running out of memory for instance, is left out until the next sync, so the rest goes on.
+-   **Catching up:** on launch, every file's fingerprint is compared with the last one agreed on, and only the files that differ are read.
 -   **Safe writes:** a file is written to a temporary file next to it, flushed to disk, and then takes the file's place in one step, keeping its permissions. Right before that, the file is checked again: if it changed since Cortext read it, nothing is written and the document goes into conflict.
--   **Cortext to files:** every change to a document, its meta, traits or a property queues its file, and the queue is written when the request ends. Moves and renames move the file and the folder of what it holds, and the files that link to them are written again.
+-   **Cortext to files:** every change to a document, its meta, traits or a property marks its file, and the marked files are written when the request ends, for up to half a second; the rest is left as long work. With the experiment off, changes are still marked, for when it's back on. Renaming or deleting a property takes its old line out of every file. Moves and renames move the file and the folder of what it holds, and the files that link to them are written again.
 -   **Files to Cortext:** the desktop app watches the folder and posts changed paths to `POST /cortext/v1/folder/changes`. On launch it catches up with `POST /cortext/v1/folder/sync`. Changes go through the same REST routes as the app, so relations, formulas, the field index and the trash behave as usual.
 -   **Git merges:** a file with conflict markers (`<<<<<<<` … `>>>>>>>` outside code) is held, not read: its document goes into conflict, says the file has a merge to finish, and offers only to write its own version over the file. A new file with markers waits, and so do the new files in its folder. A file the merge also renamed keeps its document. A document moved into a page that's waiting waits there with it. Once the markers are gone, the file is read as any other change. The idea comes from [Whitman](https://github.com/bacoords/whitman).
 -   **New and missing files:** a new file becomes a document (a row when it names the collection whose folder it's in), and only an `id` line is added to it. A file that's gone sends its document to the trash. One that's there but can't be read is left alone, and so is its document.
@@ -77,10 +82,13 @@ Each document keeps two fingerprints from the last time it agreed with its file:
 CORTEXT_SQLITE_PLUGIN=/path/to/sqlite-database-integration vendor/bin/phpunit -c phpunit.integration.xml.dist
 ```
 
+`test-folder-work.php` cuts each kind of long work at a sample of its database queries, goes on, and compares the result with an uncut run. `CORTEXT_FOLDER_CUTS=0` cuts at every one, and `CORTEXT_FOLDER_PART=1/4` runs a fourth of them.
+
 ## Not yet
 
 -   Tables go to the file in a `block` fence once Cortext writes the document, even when the file had them as Markdown.
--   A change in Cortext isn't written if the app is killed right after saving it, until that document changes again. `rebuild` refuses while there's one.
+-   `rebuild` works in one go, from WP-CLI only. So does moving a page or a collection to the trash with everything in it, as in the app.
+-   A person property limited to one person, people who aren't users, and a rollup of titles aren't written whole, so a `rebuild` loses them.
 -   Media stays in WordPress uploads, so the folder alone doesn't carry images.
 -   The order of rows in a collection's manual sort, favorites and the workspace home aren't written.
 -   A folder's page stays when its folder is deleted outside Cortext.
