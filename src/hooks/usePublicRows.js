@@ -84,6 +84,8 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			? stateFromBody( embeddedPage )
 			: { ...EMPTY_STATE, isLoading: Boolean( rowsInit ) }
 	);
+	const [ error, setError ] = useState( null );
+	const [ attempt, setAttempt ] = useState( 0 );
 	const skipFetchRef = useRef( embeddedPage?.page === page );
 	const requestIdRef = useRef( 0 );
 	const requestKey = mode === 'pages' ? page : mode;
@@ -103,6 +105,7 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 		const { url, query } = rowsInit;
 
 		setState( ( prev ) => ( { ...prev, isLoading: true } ) );
+		setError( null );
 
 		async function loadRows() {
 			try {
@@ -137,9 +140,12 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 						] )
 					);
 				}
-			} catch {
+			} catch ( caught ) {
+				// Keep what the visitor already had, so a failed page
+				// doesn't empty the view.
 				if ( isCurrent() ) {
-					setState( EMPTY_STATE );
+					setState( ( prev ) => ( { ...prev, isLoading: false } ) );
+					setError( caught );
 				}
 			}
 		}
@@ -151,7 +157,11 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 			requestIdRef.current++;
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ rowsInit, requestKey ] );
+	}, [ rowsInit, requestKey, attempt ] );
 
-	return state;
+	return {
+		...state,
+		error,
+		retry: () => setAttempt( ( count ) => count + 1 ),
+	};
 }

@@ -3,7 +3,7 @@
 
 // A dragged copy, lifted off the page. Its lift sits in `::after`, so the
 // drop can fade it once the item is in place underneath. Rows take an accent
-// edge; cards tilt instead.
+// edge; cards tilt instead; chips, like a view's tab, only lift.
 .cortext-drag-lift {
 	position: relative;
 	border-radius: inherit;
@@ -18,6 +18,18 @@
 			inset 0 0 0 1px var(--cortext-gray-200),
 			0 2px 8px shadow.tint(100%);
 		pointer-events: none;
+	}
+
+	// A small item in a row of its own: an edge on it would read as a mark,
+	// like the one on the open view's tab.
+	&--chip {
+		border-radius: var(--cortext-shell-radius, 4px);
+
+		&::after {
+			box-shadow:
+				inset 0 0 0 1px var(--cortext-gray-200),
+				0 2px 8px shadow.tint(100%);
+		}
 	}
 
 	&--card {

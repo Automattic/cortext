@@ -76,6 +76,7 @@ use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
+use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Runtime\UsageStats;
@@ -297,7 +298,7 @@ final class NotionController {
 	}
 
 	public function can_import(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	// -----------------------------------------------------------------
@@ -866,6 +867,15 @@ final class NotionController {
 			);
 		}
 
+		// An export knows from the start how many documents it brings in;
+		// Notion's API doesn't.
+		$total = 0;
+		if ( $notion instanceof ExportSource ) {
+			$total = 'page' === $kind
+				? $notion->documents_in( (string) ( $page['id'] ?? $page_id ) )
+				: array_sum( array_map( static fn( array $collection ): int => $notion->documents_in( $collection['data_source_id'] ), $collections ) );
+		}
+
 		$job_id = wp_generate_uuid4();
 		if ( 'page' === $kind ) {
 			$importer->begin_run( (int) $document_id, $job_id );
@@ -876,6 +886,7 @@ final class NotionController {
 		$this->save_job(
 			$job_id,
 			array(
+				'user_id'       => get_current_user_id(),
 				'kind'          => $kind,
 				'source'        => '' === $export_id ? self::SOURCE_API : self::SOURCE_EXPORT,
 				'export_id'     => $export_id,
@@ -887,12 +898,17 @@ final class NotionController {
 				// for a page.
 				'collections'   => $collections,
 				'cursor'        => null,
-				// A page job counts its root page from the start.
-				'processed'     => 'page' === $kind ? 1 : 0,
+				// The root page, or each collection picked, counts from the
+				// start.
+				'processed'     => 'page' === $kind ? 1 : count( $collections ),
+				// Documents the import brings in, when known up front.
+				'total'         => $total,
 				// Rows Notion returned for the data source in progress, which
 				// tells when its query limit was reached.
 				'queried'       => 0,
-				'created'       => 0,
+				// Collections picked that this start made, as a new one
+				// nested in a page counts.
+				'created'       => count( array_filter( $collections, static fn( array $collection ): bool => ! $collection['updating'] ) ),
 				'updated'       => $renamed ? 1 : 0,
 				// Pages and collections counted as updated, so each counts
 				// once.
@@ -1823,9 +1839,12 @@ final class NotionController {
 						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ), $collection_id );
 						continue;
 					}
-					if ( $existing > 0 && $importer->move_under( $collection_id, $parent_id ) ) {
+					if ( $existing <= 0 ) {
+						++$job['created'];
+					} elseif ( $importer->move_under( $collection_id, $parent_id ) ) {
 						self::count_update( $job, $collection_id );
 					}
+					++$job['processed'];
 					// This run writes its rows; a newer import of the
 					// collection takes them over.
 					$importer->begin_run( $collection_id, $run_id );
@@ -3039,6 +3058,7 @@ final class NotionController {
 				'document_slug' => (string) $job['document_slug'],
 				'updating'      => (bool) $job['updating'],
 				'processed'     => (int) $job['processed'],
+				'total'         => (int) $job['total'],
 				'created'       => (int) $job['created'],
 				'updated'       => (int) $job['updated'],
 				'trashed'       => (int) $job['trashed'],
@@ -3196,11 +3216,15 @@ final class NotionController {
 
 	private function load_job( string $job_id ): ?array {
 		$value = get_option( self::JOB_OPTION_PREFIX . $job_id, null );
-		if ( ! is_array( $value ) ) {
+		// Another user's job reads as missing.
+		if ( ! is_array( $value ) || get_current_user_id() !== (int) ( $value['user_id'] ?? 0 ) ) {
 			return null;
 		}
 		// A job started by an earlier version lacks the newer keys.
-		return $value + array( 'collections' => array() );
+		return $value + array(
+			'collections' => array(),
+			'total'       => 0,
+		);
 	}
 
 	/**

@@ -79,7 +79,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		// class may have built it without the write abilities.
 		( new Abilities() )->register();
 		$registry = WP_Abilities_Registry::get_instance();
-		if ( ! wp_has_ability( 'cortext/create-page' ) ) {
+		if ( ! wp_has_ability( 'cortext/document-create' ) ) {
 			remove_all_actions( 'wp_abilities_api_init' );
 			( new WriteAbilities() )->register();
 			do_action( 'wp_abilities_api_init', $registry );
@@ -95,14 +95,14 @@ final class Test_Write_Abilities extends BaseTestCase {
 
 	public function test_annotations_say_what_each_ability_does(): void {
 		$expected = array(
-			'cortext/create-page'        => array( false, false, false ),
-			'cortext/create-row'         => array( false, false, false ),
-			'cortext/update-document'    => array( false, false, true ),
-			'cortext/rename-document'    => array( false, false, true ),
-			'cortext/move-document'      => array( false, false, true ),
-			'cortext/archive-document'   => array( false, false, true ),
-			'cortext/unarchive-document' => array( false, false, true ),
-			'cortext/trash-document'     => array( false, true, true ),
+			'cortext/document-create'            => array( false, false, false ),
+			'cortext/collection-document-create' => array( false, false, false ),
+			'cortext/document-update'            => array( false, false, true ),
+			'cortext/document-rename'            => array( false, false, true ),
+			'cortext/document-move'              => array( false, false, true ),
+			'cortext/document-archive'           => array( false, false, true ),
+			'cortext/document-unarchive'         => array( false, false, true ),
+			'cortext/document-trash'             => array( false, true, true ),
 		);
 
 		foreach ( $expected as $name => list( $readonly, $destructive, $idempotent ) ) {
@@ -123,7 +123,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$parent_id = $this->create_document( 'Parent' );
 
 		$result = $this->run_ability(
-			'cortext/create-page',
+			'cortext/document-create',
 			array(
 				'title'   => 'Meeting notes',
 				'content' => '<!-- wp:paragraph --><p>Agenda</p><!-- /wp:paragraph -->',
@@ -142,7 +142,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 	public function test_create_page_without_a_title_starts_as_a_draft(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
-		$result = $this->run_ability( 'cortext/create-page' );
+		$result = $this->run_ability( 'cortext/document-create' );
 
 		$this->assertSame( 'draft', get_post_status( $result['id'] ) );
 		$this->assertSame( 0, $result['parent'] );
@@ -162,13 +162,13 @@ final class Test_Write_Abilities extends BaseTestCase {
 		);
 
 		foreach ( array( $trashed_id, $post_id, 999999 ) as $parent_id ) {
-			$created = wp_get_ability( 'cortext/create-page' )->execute(
+			$created = wp_get_ability( 'cortext/document-create' )->execute(
 				array(
 					'title'  => 'New',
 					'parent' => $parent_id,
 				)
 			);
-			$moved   = wp_get_ability( 'cortext/move-document' )->execute(
+			$moved   = wp_get_ability( 'cortext/document-move' )->execute(
 				array(
 					'id'     => $document_id,
 					'parent' => $parent_id,
@@ -182,9 +182,11 @@ final class Test_Write_Abilities extends BaseTestCase {
 	}
 
 	public function test_create_page_needs_permission_to_create_documents(): void {
-		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		foreach ( array( 'subscriber', 'contributor' ) as $role ) {
+			wp_set_current_user( $this->create_user( $role ) );
 
-		$this->assertPermissionDenied( wp_get_ability( 'cortext/create-page' )->execute( array( 'title' => 'Nope' ) ) );
+			$this->assertPermissionDenied( wp_get_ability( 'cortext/document-create' )->execute( array( 'title' => 'Nope' ) ) );
+		}
 	}
 
 	public function test_create_row_adds_it_to_the_collection_with_its_property_values(): void {
@@ -193,7 +195,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$field_id      = $this->add_field( $collection_id, 'Owner' );
 
 		$result = $this->run_ability(
-			'cortext/create-row',
+			'cortext/collection-document-create',
 			array(
 				'collection' => $collection_id,
 				'title'      => 'Launch',
@@ -217,7 +219,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
 
 		$result = $this->run_ability(
-			'cortext/create-row',
+			'cortext/collection-document-create',
 			array(
 				'collection' => $bugs,
 				'title'      => 'Crash on save',
@@ -242,7 +244,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
 		wp_set_current_user( $author );
 
-		$result = wp_get_ability( 'cortext/create-row' )->execute(
+		$result = wp_get_ability( 'cortext/collection-document-create' )->execute(
 			array(
 				'collection' => $bugs,
 				'title'      => 'Crash on save',
@@ -259,7 +261,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$page_id = $this->create_document( 'Just a page' );
 
-		$result = wp_get_ability( 'cortext/create-row' )->execute( array( 'collection' => $page_id ) );
+		$result = wp_get_ability( 'cortext/collection-document-create' )->execute( array( 'collection' => $page_id ) );
 
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'cortext_collection_not_found', $result->get_error_code() );
@@ -272,7 +274,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$other_field = $this->add_field( $this->create_document( 'Other' ), 'Elsewhere' );
 
 		foreach ( array( "field-{$other_field}", 'Owner', 'cortext_fields' ) as $key ) {
-			$result = wp_get_ability( 'cortext/create-row' )->execute(
+			$result = wp_get_ability( 'cortext/collection-document-create' )->execute(
 				array(
 					'collection' => $collection_id,
 					'properties' => array( $key => 'x' ),
@@ -290,7 +292,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->add_field( $collection_id, 'Owner' );
 		wp_trash_post( $collection_id );
 
-		$result = wp_get_ability( 'cortext/create-row' )->execute( array( 'collection' => $collection_id ) );
+		$result = wp_get_ability( 'cortext/collection-document-create' )->execute( array( 'collection' => $collection_id ) );
 
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'cortext_collection_not_found', $result->get_error_code() );
@@ -301,7 +303,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->add_field( $collection_id, 'Owner' );
 		wp_set_current_user( $this->create_user( 'author' ) );
 
-		$this->assertPermissionDenied( wp_get_ability( 'cortext/create-row' )->execute( array( 'collection' => $collection_id ) ) );
+		$this->assertPermissionDenied( wp_get_ability( 'cortext/collection-document-create' )->execute( array( 'collection' => $collection_id ) ) );
 	}
 
 	public function test_update_document_changes_only_the_given_properties(): void {
@@ -313,7 +315,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		update_post_meta( $row_id, "field-{$stage_id}", 'Planning' );
 
 		$result = $this->run_ability(
-			'cortext/update-document',
+			'cortext/document-update',
 			array(
 				'id'         => $row_id,
 				'properties' => array( "field-{$owner_id}" => 'Ana' ),
@@ -336,7 +338,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $people ) ), TraitTaxonomy::TAXONOMY, true );
 
 		$result = $this->run_ability(
-			'cortext/update-document',
+			'cortext/document-update',
 			array(
 				'id'         => $row_id,
 				'properties' => array(
@@ -362,7 +364,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		( new Documents() )->set_memberships( $row_id, array( $bugs ) );
 
 		$this->run_ability(
-			'cortext/update-document',
+			'cortext/document-update',
 			array(
 				'id'         => $row_id,
 				'properties' => array( "field-{$status_id}" => 'Done' ),
@@ -381,7 +383,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
 
 		$this->run_ability(
-			'cortext/update-document',
+			'cortext/document-update',
 			array(
 				'id'         => $page_id,
 				'properties' => array( "field-{$when_id}" => 'Monday' ),
@@ -406,7 +408,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		DocumentPlacement::place_outside_tree( $row_id );
 		wp_set_current_user( $author );
 
-		$result = wp_get_ability( 'cortext/update-document' )->execute(
+		$result = wp_get_ability( 'cortext/document-update' )->execute(
 			array(
 				'id'         => $row_id,
 				'properties' => array(
@@ -429,7 +431,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$row_id        = $this->create_row( $collection_id, 'Lisbon' );
 
 		$this->run_ability(
-			'cortext/update-document',
+			'cortext/document-update',
 			array(
 				'id'         => $row_id,
 				'properties' => array(
@@ -450,7 +452,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$other_field = $this->add_field( $this->create_document( 'Other' ), 'Elsewhere' );
 		$row_id      = $this->create_row( $collection_id, 'Launch' );
 
-		$result = wp_get_ability( 'cortext/update-document' )->execute(
+		$result = wp_get_ability( 'cortext/document-update' )->execute(
 			array(
 				'id'         => $row_id,
 				'properties' => array( "field-{$other_field}" => 'x' ),
@@ -469,20 +471,20 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$row_id  = $this->create_row( $collection_id, 'Launch' );
 		$page_id = $this->create_document( 'Just a page' );
 
-		$with_content = wp_get_ability( 'cortext/update-document' )->execute(
+		$with_content = wp_get_ability( 'cortext/document-update' )->execute(
 			array(
 				'id'         => $row_id,
 				'content'    => 'Replaced',
 				'properties' => array(),
 			)
 		);
-		$other_meta   = wp_get_ability( 'cortext/update-document' )->execute(
+		$other_meta   = wp_get_ability( 'cortext/document-update' )->execute(
 			array(
 				'id'         => $row_id,
 				'properties' => array( 'cortext_fields' => '1' ),
 			)
 		);
-		$on_a_page    = wp_get_ability( 'cortext/update-document' )->execute(
+		$on_a_page    = wp_get_ability( 'cortext/document-update' )->execute(
 			array(
 				'id'         => $page_id,
 				'properties' => array( 'cortext_fields' => '1' ),
@@ -508,13 +510,13 @@ final class Test_Write_Abilities extends BaseTestCase {
 		foreach ( $field_ids as $type => $field_id ) {
 			$properties = array( "field-{$field_id}" => '5' );
 
-			$created = wp_get_ability( 'cortext/create-row' )->execute(
+			$created = wp_get_ability( 'cortext/collection-document-create' )->execute(
 				array(
 					'collection' => $collection_id,
 					'properties' => $properties,
 				)
 			);
-			$updated = wp_get_ability( 'cortext/update-document' )->execute(
+			$updated = wp_get_ability( 'cortext/document-update' )->execute(
 				array(
 					'id'         => $row_id,
 					'properties' => $properties,
@@ -533,11 +535,11 @@ final class Test_Write_Abilities extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'author' ) );
 
 		$inputs = array(
-			'cortext/update-document'  => array( 'properties' => array() ),
-			'cortext/rename-document'  => array( 'title' => 'Mine now' ),
-			'cortext/move-document'    => array( 'parent' => 0 ),
-			'cortext/archive-document' => array(),
-			'cortext/trash-document'   => array(),
+			'cortext/document-update'  => array( 'properties' => array() ),
+			'cortext/document-rename'  => array( 'title' => 'Mine now' ),
+			'cortext/document-move'    => array( 'parent' => 0 ),
+			'cortext/document-archive' => array(),
+			'cortext/document-trash'   => array(),
 		);
 
 		foreach ( $inputs as $name => $input ) {
@@ -550,10 +552,10 @@ final class Test_Write_Abilities extends BaseTestCase {
 	public function test_unarchive_needs_permission_to_edit_the_document(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$document_id = $this->create_document( 'Old' );
-		$this->run_ability( 'cortext/archive-document', array( 'id' => $document_id ) );
+		$this->run_ability( 'cortext/document-archive', array( 'id' => $document_id ) );
 		wp_set_current_user( $this->create_user( 'author' ) );
 
-		$this->assertPermissionDenied( wp_get_ability( 'cortext/unarchive-document' )->execute( array( 'id' => $document_id ) ) );
+		$this->assertPermissionDenied( wp_get_ability( 'cortext/document-unarchive' )->execute( array( 'id' => $document_id ) ) );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $document_id ) );
 	}
 
@@ -562,7 +564,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$collection_id = $this->create_document( 'Projects' );
 		$owner_id      = $this->add_field( $collection_id, 'Owner' );
 		$archived_id   = $this->create_row( $collection_id, 'Archived' );
-		$this->run_ability( 'cortext/archive-document', array( 'id' => $archived_id ) );
+		$this->run_ability( 'cortext/document-archive', array( 'id' => $archived_id ) );
 		$frozen_id = $this->create_row( $collection_id, 'Locked' );
 		DocumentFreeze::freeze( $frozen_id );
 
@@ -571,13 +573,13 @@ final class Test_Write_Abilities extends BaseTestCase {
 			$frozen_id   => 'cortext_document_frozen',
 		);
 		foreach ( $expected as $id => $code ) {
-			$updated = wp_get_ability( 'cortext/update-document' )->execute(
+			$updated = wp_get_ability( 'cortext/document-update' )->execute(
 				array(
 					'id'         => $id,
 					'properties' => array( "field-{$owner_id}" => 'Changed' ),
 				)
 			);
-			$renamed = wp_get_ability( 'cortext/rename-document' )->execute(
+			$renamed = wp_get_ability( 'cortext/document-rename' )->execute(
 				array(
 					'id'    => $id,
 					'title' => 'Changed',
@@ -597,7 +599,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$draft_id = $this->create_document( '', 0, 'draft' );
 
 		$result = $this->run_ability(
-			'cortext/rename-document',
+			'cortext/document-rename',
 			array(
 				'id'    => $draft_id,
 				'title' => 'Roadmap',
@@ -615,7 +617,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$document_id = $this->create_document( 'Child' );
 
 		$result = $this->run_ability(
-			'cortext/move-document',
+			'cortext/document-move',
 			array(
 				'id'     => $document_id,
 				'parent' => $parent_id,
@@ -625,7 +627,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( $parent_id, $result['parent'] );
 
 		$result = $this->run_ability(
-			'cortext/move-document',
+			'cortext/document-move',
 			array(
 				'id'     => $document_id,
 				'parent' => 0,
@@ -642,7 +644,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		DocumentFreeze::freeze( $document_id );
 
 		$result = $this->run_ability(
-			'cortext/move-document',
+			'cortext/document-move',
 			array(
 				'id'     => $document_id,
 				'parent' => $parent_id,
@@ -658,7 +660,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$child_id  = $this->create_document( 'Child', 0, 'private', $parent_id );
 
 		foreach ( array( $parent_id, $child_id ) as $target ) {
-			$result = wp_get_ability( 'cortext/move-document' )->execute(
+			$result = wp_get_ability( 'cortext/document-move' )->execute(
 				array(
 					'id'     => $parent_id,
 					'parent' => $target,
@@ -677,7 +679,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$parent_id      = $this->create_document( 'Parent', 0, 'private', $grandparent_id );
 		// The documents route leaves the subpage it just saved as the global post.
 		$this->run_ability(
-			'cortext/create-page',
+			'cortext/document-create',
 			array(
 				'title'  => 'Child',
 				'parent' => $parent_id,
@@ -685,7 +687,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		);
 
 		$result = $this->run_ability(
-			'cortext/move-document',
+			'cortext/document-move',
 			array(
 				'id'     => $parent_id,
 				'parent' => 0,
@@ -700,13 +702,13 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$parent_id = $this->create_document( 'Parent' );
 		$child_id  = $this->create_document( 'Child', 0, 'private', $parent_id );
 
-		$result = $this->run_ability( 'cortext/archive-document', array( 'id' => $parent_id ) );
+		$result = $this->run_ability( 'cortext/document-archive', array( 'id' => $parent_id ) );
 
 		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $result['archived'] );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $parent_id ) );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $child_id ) );
 
-		$result = $this->run_ability( 'cortext/unarchive-document', array( 'id' => $parent_id ) );
+		$result = $this->run_ability( 'cortext/document-unarchive', array( 'id' => $parent_id ) );
 
 		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $result['restored'] );
 		$this->assertSame( 'private', get_post_status( $parent_id ) );
@@ -718,7 +720,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$parent_id = $this->create_document( 'Parent' );
 		$child_id  = $this->create_document( 'Child', 0, 'private', $parent_id );
 
-		$result = $this->run_ability( 'cortext/trash-document', array( 'id' => $parent_id ) );
+		$result = $this->run_ability( 'cortext/document-trash', array( 'id' => $parent_id ) );
 
 		$this->assertSame( $parent_id, $result['trashed'][0] );
 		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $result['trashed'] );
@@ -726,7 +728,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $parent_id ) );
 		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $child_id ) );
 
-		$again = wp_get_ability( 'cortext/trash-document' )->execute( array( 'id' => $parent_id ) );
+		$again = wp_get_ability( 'cortext/document-trash' )->execute( array( 'id' => $parent_id ) );
 
 		$this->assertInstanceOf( WP_Error::class, $again );
 		$this->assertNotNull( get_post( $parent_id ) );

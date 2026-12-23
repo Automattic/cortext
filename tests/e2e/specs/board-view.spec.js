@@ -390,9 +390,11 @@ test.describe( 'Board view', () => {
 			groupField: fixture.statusKey,
 		} );
 		const todo = canvas.getByRole( 'region', { name: 'Todo' } );
-		const done = canvas.getByRole( 'region', { name: 'Done' } );
+		// A column in full view: near its edge the board scrolls on its own,
+		// which would move the column from under the pointer.
+		const doing = canvas.getByRole( 'region', { name: 'Doing' } );
 		const from = await todo.locator( '.cortext-board__card' ).boundingBox();
-		const to = await done.boundingBox();
+		const to = await doing.boundingBox();
 
 		await page.mouse.move( from.x + from.width / 2, from.y + 12 );
 		await page.mouse.down();
@@ -404,7 +406,7 @@ test.describe( 'Board view', () => {
 		// The card leaves its column, and the outline marks its place in the
 		// column it would land in.
 		await expect(
-			done.locator( '.cortext-board__drop-placeholder' )
+			doing.locator( '.cortext-board__drop-placeholder' )
 		).toHaveCount( 1 );
 		await expect(
 			todo.locator( '.cortext-board__drop-placeholder' )
@@ -430,6 +432,71 @@ test.describe( 'Board view', () => {
 				fixture.statusKey
 			)
 		).toBe( 'Todo' );
+	} );
+
+	test( 'keeps the outline still while a card is held between two columns', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const from = await canvas
+			.getByRole( 'region', { name: 'Todo' } )
+			.locator( '.cortext-board__card' )
+			.boundingBox();
+		const doing = await canvas
+			.getByRole( 'region', { name: 'Doing' } )
+			.boundingBox();
+		const review = await canvas
+			.getByRole( 'region', { name: 'Review' } )
+			.boundingBox();
+
+		// Held near its handle, the card overlaps both columns about equally.
+		const grabX = from.x + from.width * 0.15;
+		await page.mouse.move( grabX, from.y + 12 );
+		await page.mouse.down();
+		await page.mouse.move( grabX + 10, from.y + 20, { steps: 4 } );
+		await page.mouse.move(
+			( doing.x + doing.width + review.x ) / 2,
+			doing.y + 45,
+			{ steps: 12 }
+		);
+		await expect(
+			canvas.locator( '.cortext-board__drop-placeholder' )
+		).toHaveCount( 1 );
+
+		// Once the last move is handled, the outline stays in one column.
+		const moves = await canvas
+			.locator( '.cortext-board' )
+			.evaluate( async ( board ) => {
+				const nextFrame = () =>
+					new Promise( ( resolve ) =>
+						window.requestAnimationFrame( resolve )
+					);
+				const place = () =>
+					board
+						.querySelector( '.cortext-board__drop-placeholder' )
+						?.closest( '.cortext-board__column' )?.dataset.columnId;
+				for ( let frame = 0; frame < 10; frame++ ) {
+					await nextFrame();
+				}
+				let last = place();
+				let changes = 0;
+				for ( let frame = 0; frame < 30; frame++ ) {
+					await nextFrame();
+					const current = place();
+					if ( current !== last ) {
+						changes += 1;
+						last = current;
+					}
+				}
+				return changes;
+			} );
+		expect( moves ).toBe( 0 );
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
 	} );
 
 	test( 'keeps focus on the handle after a keyboard move', async ( {
@@ -739,9 +806,14 @@ test.describe( 'Board view', () => {
 				saves.push( `end ${ first.id }` );
 			}
 		} );
+		// The first save waits until the test has seen the second one wait.
+		let releaseFirstSave;
+		const firstSaveReleased = new Promise( ( resolve ) => {
+			releaseFirstSave = resolve;
+		} );
 		await page.route( savePath( first ), async ( route ) => {
 			if ( [ 'POST', 'PUT' ].includes( route.request().method() ) ) {
-				await new Promise( ( resolve ) => setTimeout( resolve, 4000 ) );
+				await firstSaveReleased;
 			}
 			await route.continue();
 		} );
@@ -766,6 +838,7 @@ test.describe( 'Board view', () => {
 			3
 		);
 		expect( saves ).toEqual( [ `start ${ first.id }` ] );
+		releaseFirstSave();
 		await expect
 			.poll( () => rowMeta( requestUtils, second.id, fixture.statusKey ) )
 			.toBe( 'Done' );
@@ -777,6 +850,66 @@ test.describe( 'Board view', () => {
 		await expect( done().locator( '.cortext-board__card' ) ).toHaveCount(
 			3
 		);
+	} );
+
+	test( 'asks before leaving while a move waits to be saved', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const [ first, second ] = fixture.rows;
+		let releaseFirstSave;
+		const firstSaveReleased = new Promise( ( resolve ) => {
+			releaseFirstSave = resolve;
+		} );
+		await page.route(
+			new RegExp( `crtxt_documents/${ first.id }(\\?|$)` ),
+			async ( route ) => {
+				if ( [ 'POST', 'PUT' ].includes( route.request().method() ) ) {
+					await firstSaveReleased;
+				}
+				await route.continue();
+			}
+		);
+		const review = canvas.getByRole( 'region', { name: 'Review' } );
+		for ( const title of [ 'Draft the brief', 'Build the board' ] ) {
+			await dragCard(
+				page,
+				canvas.locator( '.cortext-board__card', { hasText: title } ),
+				review
+			);
+		}
+		await expect( review.locator( '.cortext-board__card' ) ).toHaveCount(
+			3
+		);
+
+		// The second move waits for the first, so closing the page asks.
+		const warning = page.waitForEvent( 'dialog' );
+		await page.close( { runBeforeUnload: true } );
+		const dialog = await warning;
+		expect( dialog.type() ).toBe( 'beforeunload' );
+		await dialog.dismiss();
+
+		releaseFirstSave();
+		await expect
+			.poll( () => rowMeta( requestUtils, second.id, fixture.statusKey ) )
+			.toBe( 'Review' );
+
+		// With both saved, it closes without asking.
+		await expect
+			.poll( () =>
+				page.evaluate( () => {
+					const event = new window.Event( 'beforeunload', {
+						cancelable: true,
+					} );
+					window.dispatchEvent( event );
+					return event.defaultPrevented;
+				} )
+			)
+			.toBe( false );
 	} );
 
 	test( 'drops a card in the gap between two cards', async ( {

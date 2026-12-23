@@ -1,6 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { Button, Popover } from '@wordpress/components';
-import { useEffect, useRef, useState } from '@wordpress/element';
+import { useMemo, useRef, useState } from '@wordpress/element';
 import { Icon, external } from '@wordpress/icons';
 import {
 	DndContext,
@@ -20,7 +20,13 @@ import {
 
 import './FilesEdit.scss';
 
+import useSortableDrop from '../../hooks/useSortableDrop';
 import MediaPicker from '../MediaPicker';
+import useLocalPicks from '../../hooks/useLocalPicks';
+import PopoverDragOverlay, {
+	popoverDragListeners,
+} from '../PopoverDragOverlay';
+import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 import FilesPreview, {
 	FileTile,
 	fileFromAttachment,
@@ -37,13 +43,24 @@ function translateOnly( transform ) {
 }
 
 function SortableFile( { file, onRemove } ) {
-	const { attributes, listeners, setNodeRef, transform, transition } =
-		useSortable( { id: file.id } );
+	const {
+		attributes,
+		listeners,
+		setNodeRef,
+		transform,
+		transition,
+		isDragging,
+	} = useSortable( { id: file.id } );
 	return (
 		<li
 			ref={ setNodeRef }
 			style={ { transform: translateOnly( transform ), transition } }
-			className="cortext-files-edit__item"
+			className={
+				'cortext-files-edit__item' +
+				( isDragging
+					? ' cortext-drop-placeholder cortext-drop-placeholder--card'
+					: '' )
+			}
 		>
 			<button
 				type="button"
@@ -54,7 +71,7 @@ function SortableFile( { file, onRemove } ) {
 					file.filename
 				) }
 				{ ...attributes }
-				{ ...listeners }
+				{ ...popoverDragListeners( listeners, isDragging ) }
 			>
 				<FileTile file={ file } />
 			</button>
@@ -102,15 +119,13 @@ export default function FilesEdit( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
-	const [ current, setCurrent ] = useState( () => filesFromValue( value ) );
-	const currentRef = useRef( current );
+	const {
+		current,
+		currentRef,
+		save: savePicks,
+	} = useLocalPicks( value, filesFromValue );
+	const valueId = useValueDescriptionId();
 	const addButtonRef = useRef( null );
-
-	useEffect( () => {
-		const next = filesFromValue( value );
-		currentRef.current = next;
-		setCurrent( next );
-	}, [ value ] );
 
 	const sensors = useSensors(
 		useSensor( PointerSensor, { activationConstraint: { distance: 4 } } ),
@@ -119,11 +134,14 @@ export default function FilesEdit( {
 		} )
 	);
 
-	const save = ( next ) => {
-		currentRef.current = next;
-		setCurrent( next );
-		onSave( next.map( ( file ) => file.id ) );
-	};
+	// Files by name, for screen readers.
+	const labels = useMemo(
+		() => new Map( current.map( ( file ) => [ file.id, file.filename ] ) ),
+		[ current ]
+	);
+
+	const save = ( next ) =>
+		savePicks( next, () => onSave( next.map( ( file ) => file.id ) ) );
 
 	const handleAdd = ( attachments ) => {
 		const known = new Set( currentRef.current.map( ( file ) => file.id ) );
@@ -135,18 +153,18 @@ export default function FilesEdit( {
 		}
 	};
 
-	const handleDragEnd = ( { active, over } ) => {
-		if ( ! over || active.id === over.id ) {
-			return;
-		}
-		const files = currentRef.current;
-		const from = files.findIndex( ( file ) => file.id === active.id );
-		const to = files.findIndex( ( file ) => file.id === over.id );
-		if ( from < 0 || to < 0 ) {
-			return;
-		}
-		save( arrayMove( files, from, to ) );
-	};
+	const { draggedId, dropAnimation, ...drag } = useSortableDrop( {
+		labels,
+		onMove: ( { active, over } ) => {
+			const files = currentRef.current;
+			const from = files.findIndex( ( file ) => file.id === active.id );
+			const to = files.findIndex( ( file ) => file.id === over.id );
+			if ( from >= 0 && to >= 0 ) {
+				save( arrayMove( files, from, to ) );
+			}
+		},
+	} );
+	const draggedFile = current.find( ( file ) => file.id === draggedId );
 
 	const close = () => {
 		setIsOpen( false );
@@ -162,14 +180,17 @@ export default function FilesEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ current.length > 0 ? (
-					<FilesPreview files={ current } />
-				) : (
-					<span className="cortext-select-edit__placeholder">
-						{ __( 'Add files…', 'cortext' ) }
-					</span>
-				) }
+				<ValueDescription id={ valueId }>
+					{ current.length > 0 ? (
+						<FilesPreview files={ current } />
+					) : (
+						<span className="cortext-select-edit__placeholder">
+							{ __( 'Add files…', 'cortext' ) }
+						</span>
+					) }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
@@ -183,7 +204,7 @@ export default function FilesEdit( {
 							<DndContext
 								sensors={ sensors }
 								collisionDetection={ closestCenter }
-								onDragEnd={ handleDragEnd }
+								{ ...drag }
 							>
 								<SortableContext
 									items={ current.map( ( file ) => file.id ) }
@@ -211,6 +232,18 @@ export default function FilesEdit( {
 										) ) }
 									</ul>
 								</SortableContext>
+								<PopoverDragOverlay
+									dropAnimation={ dropAnimation }
+								>
+									{ draggedFile ? (
+										<div
+											className="cortext-drag-lift cortext-drag-lift--card cortext-files-edit__drag-copy"
+											aria-hidden="true"
+										>
+											<FileTile file={ draggedFile } />
+										</div>
+									) : null }
+								</PopoverDragOverlay>
 							</DndContext>
 						) : null }
 						<MediaPicker

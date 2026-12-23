@@ -28,7 +28,7 @@ final class Templates {
 	public const KIND_PAGE = 'page';
 	public const KIND_ROW  = 'row';
 
-	private const TEMPLATE_HEADER_BLOCKS = array(
+	public const HEADER_BLOCKS = array(
 		'core/post-title',
 		'cortext/document-cover',
 		'cortext/document-icon',
@@ -78,6 +78,9 @@ final class Templates {
 	}
 
 	public function create( array $payload ) {
+		if ( self::adds_hidden_links( self::sanitize_field_values( $payload['field_values'] ?? array() ), array() ) ) {
+			return Relations::hidden_collection_error();
+		}
 		$normalized = $this->normalize_template_payload( $payload, true );
 		if ( $normalized instanceof WP_Error ) {
 			return $normalized;
@@ -123,7 +126,11 @@ final class Templates {
 		}
 
 		$current = $this->template_meta( $template );
-		$merged  = array_merge(
+		if ( self::adds_hidden_links( self::sanitize_field_values( $payload['field_values'] ?? array() ), $current['field_values'] ) ) {
+			return Relations::hidden_collection_error();
+		}
+
+		$merged = array_merge(
 			array(
 				'kind'          => $current['kind'],
 				'collection_id' => $current['collection_id'],
@@ -253,9 +260,10 @@ final class Templates {
 		if ( $template instanceof WP_Error ) {
 			return $template;
 		}
-		$meta         = $this->template_meta( $template );
+		$meta = $this->template_meta( $template );
+		// The copy is a new template, so it leaves out links the user can't make.
 		$field_values = self::KIND_ROW === $meta['kind']
-			? $this->normalize_field_values_for_collection( $meta['collection_id'], $meta['field_values'], false )
+			? self::without_hidden_links( $this->normalize_field_values_for_collection( $meta['collection_id'], $meta['field_values'], false ) )
 			: array();
 		$title        = trim( (string) $template->post_title );
 
@@ -318,6 +326,9 @@ final class Templates {
 				'collection_id' => 0,
 				'field_values'  => array(),
 			);
+		if ( self::adds_hidden_links( self::sanitize_field_values( $meta[ TemplatePostType::META_FIELD_VALUES ] ?? array() ), $current['field_values'] ) ) {
+			return Relations::hidden_collection_error();
+		}
 
 		$normalized = $this->normalize_template_payload(
 			array(
@@ -514,7 +525,7 @@ final class Templates {
 		$override_values = self::sanitize_field_values( $args['field_values'] ?? array() );
 		$template_values = $this->normalize_field_values_for_collection( $collection_id, $meta['field_values'], false );
 		$override_values = $this->normalize_field_values_for_collection( $collection_id, $override_values, false );
-		$field_values    = array_merge( $template_values, $override_values );
+		$field_values    = self::without_hidden_links( array_merge( $template_values, $override_values ) );
 
 		$post_id = wp_insert_post(
 			wp_slash(
@@ -606,6 +617,45 @@ final class Templates {
 		return $next;
 	}
 
+	/**
+	 * Field values without links into collections the user can't read, for
+	 * what a template makes: a copy of it, or a row.
+	 *
+	 * @param array<string,mixed> $values Field values keyed `field-<id>`.
+	 * @return array<string,mixed>
+	 */
+	private static function without_hidden_links( array $values ): array {
+		return array_filter(
+			$values,
+			static fn( $value, $key ): bool => ! self::is_hidden_link_field( (string) $key ),
+			ARRAY_FILTER_USE_BOTH
+		);
+	}
+
+	/**
+	 * Whether `$sent` adds a link into a collection the user can't read that
+	 * `$stored` doesn't have. Links already stored stay, so saving something
+	 * else, or sending them back, is fine.
+	 *
+	 * @param array<string,mixed> $sent   Field values sent, keyed `field-<id>`.
+	 * @param array<string,mixed> $stored Field values the template has.
+	 */
+	private static function adds_hidden_links( array $sent, array $stored ): bool {
+		foreach ( $sent as $key => $value ) {
+			if ( self::is_hidden_link_field( (string) $key ) && Relations::adds_links( $value, $stored[ $key ] ?? array() ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function is_hidden_link_field( string $key ): bool {
+		$field_id = str_starts_with( $key, 'field-' ) ? (int) substr( $key, 6 ) : 0;
+		return $field_id > 0
+			&& 'relation' === (string) get_post_meta( $field_id, 'type', true )
+			&& Relations::targets_hidden_collection( $field_id );
+	}
+
 	private function normalize_value_for_type( $value, string $type ) {
 		$is_list = in_array( $type, array( 'multiselect', 'relation' ), true );
 		if ( is_array( $value ) && ! $is_list ) {
@@ -655,7 +705,7 @@ final class Templates {
 		$filtered = array_values(
 			array_filter(
 				$blocks,
-				static fn( array $block ): bool => ! in_array( $block['blockName'] ?? null, self::TEMPLATE_HEADER_BLOCKS, true )
+				static fn( array $block ): bool => ! in_array( $block['blockName'] ?? null, self::HEADER_BLOCKS, true )
 			)
 		);
 

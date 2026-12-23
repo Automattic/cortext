@@ -18,6 +18,9 @@ import {
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
 import { peopleFromValue } from '../components/fields/PersonChips';
+import DocumentIconView, {
+	parseDocumentIcon,
+} from '../components/DocumentIconView';
 import RelationRefChips from '../components/relations/RelationRefChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
@@ -55,6 +58,17 @@ function isPublicSearchable( type ) {
 	return PUBLIC_SEARCHABLE_TYPES.has( type );
 }
 
+// A document's own icon before its title, as the app's tables and boards draw
+// it. Those without one get none.
+function TitleIcon( { item } ) {
+	const icon = item?.meta?.cortext_document_icon;
+	return parseDocumentIcon( icon ) ? (
+		<span className="cortext-public-row-icon" aria-hidden="true">
+			<DocumentIconView icon={ icon } imageUrl={ item.icon_url } />
+		</span>
+	) : null;
+}
+
 const TITLE_FIELD = {
 	id: 'title',
 	label: __( 'Title', 'cortext' ),
@@ -64,15 +78,20 @@ const TITLE_FIELD = {
 	enableSorting: false,
 	filterBy: publicFilterByForType( 'text' ),
 	getValue: ( { item } ) => textValue( item?.title?.rendered ),
+	rendersIcon: true,
 	// A row readers can open links to its page.
-	render: ( { item } ) =>
-		item?.link ? (
-			<a className="cortext-public-row-link" href={ item.link }>
-				{ item?.title?.rendered ?? '' }
-			</a>
-		) : (
-			item?.title?.rendered ?? ''
-		),
+	render: ( { item } ) => (
+		<>
+			<TitleIcon item={ item } />
+			{ item?.link ? (
+				<a className="cortext-public-row-link" href={ item.link }>
+					{ item?.title?.rendered ?? '' }
+				</a>
+			) : (
+				item?.title?.rendered ?? ''
+			) }
+		</>
+	),
 };
 
 // Where a related document's chip leads: its page, when readers can open it.

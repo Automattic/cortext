@@ -50,8 +50,8 @@ final class Documents {
 	public const STATUS_ARCHIVED = 'crtxt_archived';
 	public const STATUS_TRASH    = 'trash';
 
-	public const DEFAULT_STATUSES  = array( 'publish', 'draft', 'private' );
-	private const DEFAULT_PER_PAGE = 20;
+	public const DEFAULT_STATUSES = array( 'publish', 'draft', 'private' );
+	public const DEFAULT_PER_PAGE = 20;
 
 	// The command palette previews at most this many tables per document.
 	private const MAX_PREVIEW_TABLES = 2;
@@ -340,8 +340,9 @@ final class Documents {
 		// A user who can edit every document gets the page straight from SQL.
 		// Anyone else needs `edit_post` checked per document before paging,
 		// and without `edit_others_posts` only their own documents qualify.
-		// The shortcut holds because callers gate on `edit_posts` first and
-		// no `map_meta_cap` filter takes `edit_post` away from such a user;
+		// The shortcut holds because callers gate on `Document::CAPABILITY` first and
+		// no `map_meta_cap` filter takes `edit_post` away from such a user
+		// (the XML-RPC guard does, but XML-RPC requests never list here);
 		// a new caller or filter has to keep both true.
 		// Trash and Archived always come back whole: the shell groups them
 		// by cascade root and counts those roots.
@@ -1214,7 +1215,12 @@ final class Documents {
 		);
 	}
 
-	private function post_title( WP_Post $post ): string {
+	/**
+	 * A document's title as people see it, with a name when it has none.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public function post_title( WP_Post $post ): string {
 		$title = trim( $post->post_title );
 		return '' === $title ? __( '(untitled)', 'cortext' ) : $title;
 	}

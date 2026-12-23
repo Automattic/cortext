@@ -1055,6 +1055,169 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( '1', get_post_meta( $reverse_field_id, 'relation_multiple', true ) );
 	}
 
+	public function test_field_permissions_follow_the_collection_not_who_added_the_field(): void {
+		$field = new Field();
+		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
+
+		wp_set_current_user( $author_id );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-field-caps' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Notes',
+				'type'  => 'text',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$field_id = (int) $response->get_data()['id'];
+
+		wp_set_current_user( $author_id );
+		$this->assertTrue( current_user_can( 'read_post', $field_id ) );
+		$this->assertTrue( current_user_can( 'edit_post', $field_id ) );
+		$this->assertTrue( current_user_can( 'delete_post', $field_id ) );
+
+		wp_set_current_user( $other_id );
+		$this->assertFalse( current_user_can( 'read_post', $field_id ) );
+		$this->assertFalse( current_user_can( 'edit_post', $field_id ) );
+		$this->assertFalse( current_user_can( 'delete_post', $field_id ) );
+
+		remove_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10 );
+	}
+
+	public function test_a_collection_cannot_list_a_field_it_does_not_own(): void {
+		$field = new Field();
+		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );
+
+		$owner_id = $this->create_user( 'author' );
+		wp_set_current_user( $owner_id );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-owned-field' );
+		$response      = $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Notes',
+				'type'  => 'text',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$field_id = (int) $response->get_data()['id'];
+		$this->assertSame( $collection_id, (int) get_post( $field_id )->post_parent );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$other_collection_id = $this->create_collection_with_slug( 'Other', 'other-owned-field' );
+
+		// WorDBless stores meta even after an earlier filter short-circuits,
+		// so check the guard's answer directly.
+		$this->assertFalse( $field->guard_collection_field_list( null, $other_collection_id, 'cortext_fields', (string) $field_id ) );
+		$this->assertFalse( $field->guard_collection_field_list( null, $other_collection_id, 'cortext_fields', (string) ( $field_id + 1000 ) ) );
+		$this->assertNull( $field->guard_collection_field_list( null, $collection_id, 'cortext_fields', (string) $field_id ) );
+		$this->assertNull( $field->guard_collection_field_list( null, $other_collection_id, 'cortext_detail_layout', (string) $field_id ) );
+
+		// A version of the collection copies its list; one of another
+		// collection still can't take the field.
+		$revision_id       = $this->create_revision_of( $collection_id );
+		$other_revision_id = $this->create_revision_of( $other_collection_id );
+		$this->assertNull( $field->guard_collection_field_list( null, $revision_id, 'cortext_fields', (string) $field_id ) );
+		$this->assertFalse( $field->guard_collection_field_list( null, $other_revision_id, 'cortext_fields', (string) $field_id ) );
+
+		// Even if the foreign ID lands in the list, the field still belongs
+		// to its own collection.
+		add_post_meta( $other_collection_id, 'cortext_fields', (string) $field_id );
+		$this->assertFalse( current_user_can( 'edit_post', $field_id ) );
+
+		wp_set_current_user( $owner_id );
+		$this->assertTrue( current_user_can( 'edit_post', $field_id ) );
+
+		// Once the collection is gone, core's rules apply again so the field
+		// can still be cleaned up.
+		wp_delete_post( $collection_id, true );
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$this->assertTrue( current_user_can( 'delete_post', $field_id ) );
+
+		remove_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10 );
+	}
+
+	public function test_deleting_a_relation_needs_edit_access_to_both_collections(): void {
+		$field = new Field();
+		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );
+
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$author_collection_id = $this->create_collection_with_slug( 'People', 'people-pair' );
+
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$editor_collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-pair' );
+		$response             = $this->create_field(
+			$editor_collection_id,
+			array(
+				'title'                 => 'Assignee',
+				'type'                  => 'relation',
+				'related_collection_id' => $author_collection_id,
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$reverse_id = (int) get_post_meta( (int) $response->get_data()['id'], 'relation_reverse_field_id', true );
+		$this->assertSame( $author_collection_id, (int) get_post( $reverse_id )->post_parent );
+
+		wp_set_current_user( $author_id );
+		$this->assertTrue( current_user_can( 'edit_post', $reverse_id ) );
+		$this->assertFalse( current_user_can( 'delete_post', $reverse_id ) );
+
+		wp_set_current_user( $editor_id );
+		$this->assertTrue( current_user_can( 'delete_post', $reverse_id ) );
+
+		remove_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10 );
+	}
+
+	public function test_field_list_guard_covers_writes_by_meta_id(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-by-mid' );
+		$own_field_id  = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Notes',
+				'type'  => 'text',
+			)
+		)->get_data()['id'];
+
+		$other_collection_id = $this->create_collection_with_slug( 'Other', 'other-by-mid' );
+		$foreign_field_id    = (int) $this->create_field(
+			$other_collection_id,
+			array(
+				'title' => 'Secret',
+				'type'  => 'text',
+			)
+		)->get_data()['id'];
+
+		$meta_id = (int) add_post_meta( $collection_id, 'cortext_fields', (string) $own_field_id );
+		$this->assertGreaterThan( 0, $meta_id );
+		// WorDBless answers a meta ID lookup with the bare value; WordPress
+		// returns the row object.
+		$row_by_mid = static fn( $check, $mid ) => $meta_id === (int) $mid
+			? (object) array(
+				'meta_id'    => $meta_id,
+				'post_id'    => (string) $collection_id,
+				'meta_key'   => 'cortext_fields',
+				'meta_value' => (string) $own_field_id,
+			)
+			: $check;
+		add_filter( 'get_post_metadata_by_mid', $row_by_mid, 11, 2 );
+
+		$field = new Field();
+		// A write by meta row ID can leave the key out.
+		$this->assertFalse( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $foreign_field_id, false ) );
+		$this->assertFalse( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $foreign_field_id, 'cortext_fields' ) );
+		$this->assertNull( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $own_field_id, false ) );
+		// Renaming the row to another key isn't a property list write.
+		$this->assertNull( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $foreign_field_id, 'cortext_extra_list' ) );
+
+		remove_filter( 'get_post_metadata_by_mid', $row_by_mid, 11 );
+	}
+
 	public function test_create_relation_rejects_a_target_the_user_cannot_edit(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$target_collection_id = $this->create_collection_with_slug( 'People', 'people-forbidden' );
@@ -2506,6 +2669,96 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		)->get_data()['id'];
 		$this->assertSame( 'number', get_post_meta( $days, 'formula_result_type', true ) );
 		$this->assertEquals( 19, Materializer::formula_value( get_post( $project ), $days ), 'A latest date reads as a date.' );
+	}
+
+	public function test_recalculating_a_collection_stores_each_value_and_loads_rows_together(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'recompute' );
+		$paid    = $this->create_member_row( $fixture['target'], 'Paid invoice', '2026-12-01 10:00:00' );
+		$gone    = $this->create_member_row( $fixture['target'], 'Trashed invoice', '2026-12-01 10:00:00' );
+		$skipped = $this->create_member_row( $fixture['target'], 'Invoice no formula reads', '2026-12-01 10:00:00' );
+		update_post_meta( $paid, "field-{$fixture['amount']}", 50 );
+		update_post_meta( $gone, "field-{$fixture['amount']}", 1000 );
+		wp_trash_post( $gone );
+		$unused  = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                 => 'Unused invoices',
+				'type'                  => 'relation',
+				'related_collection_id' => $fixture['target'],
+			)
+		)->get_data()['id'];
+		$formula = function ( string $title, string $expression ) use ( $fixture ): int {
+			return (int) $this->create_field(
+				$fixture['source'],
+				array(
+					'title'      => $title,
+					'type'       => 'formula',
+					'expression' => $expression,
+				)
+			)->get_data()['id'];
+		};
+		$sum     = $formula( 'Invoiced', 'prop("Invoices").map(current.prop("Amount")).sum()' );
+		$rolled  = $formula( 'Rolled up', 'prop("Total") + 0' );
+
+		// More rows than a chunk holds, so the rows load in two chunks.
+		$projects = array();
+		foreach ( range( 1, 502 ) as $index ) {
+			$project = $this->create_member_row( $fixture['source'], "Project {$index}", '2026-12-01 10:00:00' );
+			// A trashed invoice and one that no longer exists read as nothing.
+			Relations::set_relation_values( $project, $fixture['relation'], array( $paid, $gone, 999999 ), true );
+			Relations::set_relation_values( $project, $unused, array( $skipped ), true );
+			update_post_meta( $project, "field-{$sum}", '-1' );
+			update_post_meta( $project, "field-{$rolled}", '-1' );
+			$projects[] = $project;
+		}
+		// The first row also links to the last one, which the second chunk
+		// loads again after the first chunk drops it.
+		$last = end( $projects );
+		update_post_meta( $last, "field-{$fixture['amount']}", 7 );
+		Relations::set_relation_values( $projects[0], $fixture['relation'], array( $paid, $gone, 999999, $last ), true );
+
+		// The test database answers SQL through this filter.
+		$queries = array();
+		$capture = static function ( $results, $query ) use ( &$queries ) {
+			$queries[] = (string) $query;
+			return $results;
+		};
+		wp_cache_flush();
+		add_filter( 'wordbless_wpdb_query_results', $capture, 10, 2 );
+		Materializer::recompute_collection( $fixture['source'] );
+		remove_filter( 'wordbless_wpdb_query_results', $capture );
+		$this->assertFalse( wp_cache_get( $projects[1], 'post_meta' ), 'Rows leave the cache once stored.' );
+
+		$this->assertEquals( 57, get_post_meta( $projects[0], "field-{$sum}", true ), 'A link into the next chunk reads its document.' );
+		foreach ( array_slice( $projects, 1 ) as $project ) {
+			$this->assertEquals( 50, get_post_meta( $project, "field-{$sum}", true ), 'A stale value is stored again.' );
+			$this->assertEquals( 50, get_post_meta( $project, "field-{$rolled}", true ) );
+		}
+		$this->assertEquals( 50, Materializer::formula_value( get_post( $last ), $sum ), 'Each row stores what it reads on its own.' );
+
+		// Each chunk's meta loads in one query, and so does the meta of the
+		// documents its formulas read. The last row loads again with its
+		// chunk after the first chunk dropped it.
+		$meta_query = static fn( array $ids ): string => 'SELECT post_id, meta_key, meta_value FROM wp_postmeta WHERE post_id IN (' . implode( ',', $ids ) . ') ORDER BY meta_id ASC';
+		$this->assertContains( $meta_query( array_slice( $projects, 0, 500 ) ), $queries );
+		$this->assertContains( $meta_query( array_slice( $projects, 500 ) ), $queries );
+		$this->assertContains( $meta_query( array( $paid, $gone, 999999, $last ) ), $queries );
+		$this->assertContains( $meta_query( array( $paid, $gone, 999999 ) ), $queries );
+		// No row reads its meta on its own. The test database neither counts
+		// queries nor keeps the posts it loads in batches, so this checks
+		// the meta queries themselves.
+		foreach ( $projects as $project ) {
+			$this->assertNotContains( $meta_query( array( $project ) ), $queries );
+		}
+		// A relation no formula reads loads nothing.
+		$this->assertSame( array(), preg_grep( "/\\b{$skipped}\\b/", $queries ) );
+
+		// A persistent cache is shared with other requests, so rows stay.
+		wp_using_ext_object_cache( true );
+		Materializer::recompute_collection( $fixture['source'] );
+		wp_using_ext_object_cache( false );
+		$this->assertNotFalse( wp_cache_get( $projects[1], 'post_meta' ) );
 	}
 
 	public function test_formula_reads_the_documents_a_relation_links_to(): void {
@@ -4543,6 +4796,23 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 	 * @param string $title Collection title.
 	 * @param string $slug  `post_name` for the document.
 	 */
+	/**
+	 * A version of a document, the way WordPress stores one.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	private function create_revision_of( int $document_id ): int {
+		return (int) wp_insert_post(
+			array(
+				'post_type'   => 'revision',
+				'post_status' => 'inherit',
+				'post_parent' => $document_id,
+				'post_name'   => $document_id . '-revision-v1',
+				'post_title'  => 'Version',
+			)
+		);
+	}
+
 	private function create_collection_with_slug( string $title, string $slug ): int {
 		$id = (int) wp_insert_post(
 			array(

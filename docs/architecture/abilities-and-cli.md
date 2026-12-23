@@ -8,19 +8,22 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 
 | Ability | What it does |
 | --- | --- |
-| `cortext/search-documents` | Finds documents, collections included, by title or content. Without a search term, returns the most recently changed first. |
-| `cortext/list-collections` | Lists every collection with its properties, how each can be sorted and filtered, and the collections it's a kind of. |
-| `cortext/query-rows` | Returns the documents in a collection with their property values, searched, filtered and sorted. |
-| `cortext/create-page` | Creates a document, at the top level or under another one. |
-| `cortext/create-row` | Creates a document in a collection, with optional property values. |
-| `cortext/update-document` | Changes a document's property values. Properties left out keep theirs. |
-| `cortext/rename-document` | Changes a document's title. |
-| `cortext/move-document` | Puts a document under another one, or at the top level, with everything inside it. |
-| `cortext/archive-document` | Archives a document and the documents inside it. |
-| `cortext/unarchive-document` | Brings an archived document and the documents inside it back. |
-| `cortext/trash-document` | Moves a document and the documents inside it to Trash. Never deletes for good. |
+| `cortext/documents-query` | Finds documents, collections included, by title or content. Without a search term, returns the most recently changed first. |
+| `cortext/collections-query` | Lists collections and the ones each is a kind of. With `properties` in `fields`, also returns the properties of each one, with their keys and how they can be sorted and filtered; `where.ids` limits the list to the collections you need. |
+| `cortext/collection-documents-query` | Returns the documents in a collection with their property values, searched, filtered and sorted. |
+| `cortext/document-get` | Returns one document with its property values and its content as text. |
+| `cortext/document-create` | Creates a document, at the top level or under another one. |
+| `cortext/collection-document-create` | Creates a document in a collection, with optional property values. |
+| `cortext/document-update` | Changes a document's property values. Properties left out keep theirs. |
+| `cortext/document-rename` | Changes a document's title. |
+| `cortext/document-move` | Puts a document under another one, or at the top level, with everything inside it. |
+| `cortext/document-archive` | Archives a document and the documents inside it. |
+| `cortext/document-unarchive` | Brings an archived document and the documents inside it back. |
+| `cortext/document-trash` | Moves a document and the documents inside it to Trash. Never deletes for good. |
 
-Every ability needs `edit_posts`, and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
+The first three return the results in `items`, and how many there are in `pagination` (`total` and `total_pages`), like WordPress's own query abilities. The two that return documents take the page to read in `pagination` too (`page` and `per_page`).
+
+Every ability needs `publish_posts` (`Document::CAPABILITY`), and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
 
 ## WP-CLI
 
@@ -42,6 +45,7 @@ The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and th
 - Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups and type changes.
 - Per-user state: `/favorites`, `/recents`, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
 - People: `/people`, for Person properties and mentions.
+- Graph: `/graph`, the links between documents for the Graph view, and `/graph/<id>/properties`, the few properties a document's card shows.
 - Imports: `/notion/…` and `/imports`; see [importing from Notion](importing-from-notion.md).
 - Site settings: `/experiments`, and `/sample-content/seed` for the sample workspace.
 

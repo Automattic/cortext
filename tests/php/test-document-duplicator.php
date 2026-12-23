@@ -61,6 +61,24 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->duplicator = new DocumentDuplicator( $this->documents );
 	}
 
+	/**
+	 * Signs in a new user with a role.
+	 *
+	 * @param string $role Role.
+	 * @return int User ID.
+	 */
+	private function sign_in( string $role ): int {
+		$user_id = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( "duplicator_{$role}_", false ),
+				'user_pass'  => 'password',
+				'role'       => $role,
+			)
+		);
+		wp_set_current_user( $user_id );
+		return $user_id;
+	}
+
 	public function tear_down(): void {
 		$this->uninstall_database_slashing();
 		remove_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10 );
@@ -665,6 +683,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	}
 
 	public function test_duplicate_row_copies_relation_values_from_a_secondary_membership(): void {
+		$this->sign_in( 'administrator' );
 		$collection_a      = $this->create_collection_with_fields( array() );
 		$collection_b      = $this->create_collection_with_fields( array() );
 		$target_collection = $this->create_collection_with_fields( array() );
@@ -700,6 +719,94 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertIsArray( $result );
 		$new_row_id = (int) $result['document']->ID;
 		$this->assertSame( array( $target_id ), Relations::relation_values( $new_row_id, $forward_field ) );
+	}
+
+	public function test_duplicate_row_leaves_out_relation_targets_in_trash(): void {
+		$this->sign_in( 'administrator' );
+		$collection        = $this->create_collection_with_fields( array() );
+		$target_collection = $this->create_collection_with_fields( array() );
+		$forward_field     = $this->attach_field( $collection, 'Related', 'relation' );
+		$reverse_field     = $this->attach_field( $target_collection, 'Backlinks', 'relation' );
+		update_post_meta( $forward_field, 'relation_multiple', '1' );
+		update_post_meta( $forward_field, 'related_collection_id', (string) $target_collection );
+		update_post_meta( $forward_field, 'relation_reverse_field_id', (string) $reverse_field );
+		update_post_meta( $reverse_field, 'relation_multiple', '1' );
+		update_post_meta( $reverse_field, 'related_collection_id', (string) $collection );
+		update_post_meta( $reverse_field, 'relation_reverse_field_id', (string) $forward_field );
+
+		$row_id  = $this->create_row( $collection, 'Row with a target in Trash' );
+		$trashed = $this->create_row( $target_collection, 'Trashed target' );
+		$kept    = $this->create_row( $target_collection, 'Kept target' );
+		foreach ( array( $trashed, $kept ) as $target_id ) {
+			add_post_meta( $row_id, Relations::meta_key( $forward_field ), (string) $target_id );
+			add_post_meta( $target_id, Relations::meta_key( $reverse_field ), (string) $row_id );
+		}
+		wp_trash_post( $trashed );
+
+		// The production query uses `post_status => any`; the WorDBless query shim
+		// treats that literal as a status, so normalize it to the fixture's status.
+		$normalize_status = static function ( \WP_Query $query ): void {
+			if ( 'any' === $query->get( 'post_status' ) ) {
+				$query->set( 'post_status', array( 'private' ) );
+			}
+		};
+		add_action( 'pre_get_posts', $normalize_status );
+		try {
+			$result = $this->duplicator->duplicate( get_post( $row_id ) );
+		} finally {
+			remove_action( 'pre_get_posts', $normalize_status );
+		}
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( array( $kept ), Relations::relation_values( $new_row_id, $forward_field ) );
+		$this->assertSame( array( $row_id ), Relations::relation_values( $trashed, $reverse_field ) );
+	}
+
+	public function test_duplicate_row_leaves_out_links_into_a_collection_the_user_cannot_read(): void {
+		$admin_id          = $this->sign_in( 'administrator' );
+		$target_collection = $this->create_collection_with_fields( array() );
+		$this->sign_in( 'author' );
+		$collection    = $this->create_collection_with_fields( array( array( 'Notes', 'text' ) ) );
+		$notes_field   = Document::collection_field_ids( $collection )[0];
+		$forward_field = $this->attach_field( $collection, 'Related', 'relation' );
+		$reverse_field = $this->attach_field( $target_collection, 'Backlinks', 'relation' );
+		update_post_meta( $forward_field, 'relation_multiple', '1' );
+		update_post_meta( $forward_field, 'related_collection_id', (string) $target_collection );
+		update_post_meta( $forward_field, 'relation_reverse_field_id', (string) $reverse_field );
+		update_post_meta( $reverse_field, 'relation_multiple', '1' );
+		update_post_meta( $reverse_field, 'related_collection_id', (string) $collection );
+		update_post_meta( $reverse_field, 'relation_reverse_field_id', (string) $forward_field );
+		$row_id = $this->create_row( $collection, 'Row linked to a private row' );
+		update_post_meta( $row_id, Relations::meta_key( $notes_field ), 'Keep me' );
+		$hidden = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Private target',
+				'post_author' => $admin_id,
+			)
+		);
+		add_post_meta( $row_id, Relations::meta_key( $forward_field ), (string) $hidden );
+		add_post_meta( $hidden, Relations::meta_key( $reverse_field ), (string) $row_id );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( array(), Relations::relation_values( $new_row_id, $forward_field ) );
+		$this->assertSame( array( $row_id ), Relations::relation_values( $hidden, $reverse_field ) );
+		$this->assertSame( 'Keep me', get_post_meta( $new_row_id, Relations::meta_key( $notes_field ), true ) );
+		$this->assertSame(
+			array(
+				array(
+					'id'     => $forward_field,
+					'title'  => 'Related',
+					'reason' => 'hidden_collection',
+				),
+			),
+			$result['skipped_fields']
+		);
 	}
 
 	public function test_duplicate_row_recomputes_formula_values_in_a_secondary_membership(): void {

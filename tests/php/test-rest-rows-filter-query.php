@@ -154,9 +154,12 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$collection_id
 		);
 		$this->assertFalse( is_wp_error( $empty ) );
-		$this->assertStringContainsString( 'LEFT JOIN', $empty['join'] );
-		$this->assertStringContainsString( 'IS NULL', $empty['where'] );
+		$this->assertSame( '', trim( $empty['join'] ) );
+		$this->assertStringContainsString( 'NOT EXISTS (SELECT 1', $empty['where'] );
+		$this->assertStringContainsString( 'OR EXISTS (SELECT 1', $empty['where'] );
 		$this->assertStringContainsString( "meta_value = ''", $empty['where'] );
+		$this->assertSame( 2, substr_count( $empty['where'], "meta_key = '{$field_key}'" ) );
+		$this->assertSame( 2, substr_count( $empty['where'], 'post_id = ' . $GLOBALS['wpdb']->posts . '.ID' ) );
 
 		$not_empty = $query->compile_filters(
 			array(
@@ -170,6 +173,44 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 		$this->assertFalse( is_wp_error( $not_empty ) );
 		$this->assertStringContainsString( "meta_value != ''", $not_empty['where'] );
+	}
+
+	public function test_or_groups_left_join_so_documents_without_meta_can_match(): void {
+		$collection_id = $this->create_collection_with_slug( 'Or', 'rows-or-empty' );
+		$a             = 'field-' . $this->create_collection_field( $collection_id, 'A', 'text' );
+		$b             = 'field-' . $this->create_collection_field( $collection_id, 'B', 'text' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+		$compile       = static fn( string $relation ) => $query->compile_filters(
+			array(
+				array(
+					'relation' => $relation,
+					'filters'  => array(
+						array(
+							'field'    => $a,
+							'operator' => 'isEmpty',
+						),
+						array(
+							'field'    => $b,
+							'operator' => 'is',
+							'value'    => 'x',
+						),
+					),
+				),
+			),
+			$field_schema,
+			$collection_id
+		);
+
+		// "A is empty" needs no join, so under OR the join for B mustn't
+		// drop documents that have no meta at all.
+		$or = $compile( 'OR' );
+		$this->assertStringContainsString( 'LEFT JOIN', $or['join'] );
+		$this->assertStringNotContainsString( 'INNER JOIN', $or['join'] );
+
+		// Under AND, B has to match anyway, so the join stays INNER.
+		$and = $compile( 'AND' );
+		$this->assertStringContainsString( 'INNER JOIN', $and['join'] );
 	}
 
 	public function test_title_filter_compiles_against_post_title(): void {
@@ -351,6 +392,125 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertStringContainsString( ' AND ', $sql );
 		$this->assertStringContainsString( "field-{$field_id}", $sql );
 		$this->assertStringContainsString( "field-{$place_id}", $sql );
+	}
+
+	public function test_search_uses_the_first_nine_distinct_terms(): void {
+		$collection_id = $this->create_collection_with_slug( 'Search cap', 'rows-search-cap' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+
+		$terms = array();
+		for ( $i = 0; $i < 1500; $i++ ) {
+			$terms[] = "term{$i}";
+		}
+		$sql = $query->compile_search( implode( ' ', $terms ), $field_schema );
+
+		$this->assertSame( 9, substr_count( $sql, 'post_title LIKE' ) );
+		$this->assertStringContainsString( 'term8', $sql );
+		$this->assertStringNotContainsString( 'term9', $sql );
+	}
+
+	public function test_search_counts_repeated_terms_once_whatever_their_case(): void {
+		$collection_id = $this->create_collection_with_slug( 'Search dedupe', 'rows-search-dedupe' );
+		$query         = new RowsFilterQuery();
+
+		$sql = $query->compile_search(
+			str_repeat( 'Alpha alpha ALPHA ', 500 ) . 'beta',
+			$query->field_schema_for( $collection_id )
+		);
+
+		$this->assertSame( 2, substr_count( $sql, 'post_title LIKE' ) );
+		$this->assertStringContainsString( 'Alpha', $sql );
+		$this->assertStringContainsString( 'beta', $sql );
+	}
+
+	public function test_filters_allow_up_to_25_leaves(): void {
+		$collection_id = $this->create_collection_with_slug( 'Filter cap', 'rows-filter-cap' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Label', 'text' );
+		$query         = new RowsFilterQuery();
+
+		$result = $query->compile_filters(
+			$this->empty_filters( "field-{$field_id}", 25 ),
+			$query->field_schema_for( $collection_id ),
+			$collection_id
+		);
+
+		$this->assertFalse( is_wp_error( $result ) );
+		// Each empty check joins postmeta twice; the query has to stay well
+		// under MySQL's 61-table join limit with sort and group joins added.
+		$this->assertLessThanOrEqual( 50, substr_count( $result['join'], 'JOIN' ) );
+	}
+
+	public function test_filters_reject_more_than_25_leaves(): void {
+		$collection_id = $this->create_collection_with_slug( 'Filter over cap', 'rows-filter-over-cap' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Label', 'text' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+		$leaves        = $this->empty_filters( "field-{$field_id}", 13 );
+
+		$flat = $query->compile_filters( $this->empty_filters( "field-{$field_id}", 26 ), $field_schema, $collection_id );
+		$this->assertTrue( is_wp_error( $flat ) );
+		$this->assertSame( 'cortext_too_many_filters', $flat->get_error_code() );
+		$this->assertSame( 400, $flat->get_error_data()['status'] );
+
+		$nested = $query->compile_filters(
+			array(
+				array(
+					'relation' => 'OR',
+					'filters'  => array(
+						array(
+							'relation' => 'AND',
+							'filters'  => $leaves,
+						),
+						array(
+							'relation' => 'AND',
+							'filters'  => $leaves,
+						),
+					),
+				),
+			),
+			$field_schema,
+			$collection_id
+		);
+		$this->assertTrue( is_wp_error( $nested ) );
+		$this->assertSame( 'cortext_too_many_filters', $nested->get_error_code() );
+	}
+
+	public function test_empty_filters_compile_without_joins_for_every_type(): void {
+		$collection_id = $this->create_collection_with_slug( 'Empty types', 'rows-empty-types' );
+		$operators     = array(
+			'text'     => 'isEmpty',
+			'number'   => 'isEmpty',
+			'date'     => 'isEmpty',
+			'checkbox' => 'isUnchecked',
+		);
+		$filters       = array();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$type      = array_keys( $operators )[ $i % 4 ];
+			$field_id  = $this->create_collection_field( $collection_id, "{$type} {$i}", $type );
+			$filters[] = array(
+				'field'    => "field-{$field_id}",
+				'operator' => $operators[ $type ],
+			);
+		}
+		$query = new RowsFilterQuery();
+
+		$compiled = $query->compile_filters( $filters, $query->field_schema_for( $collection_id ), $collection_id );
+
+		$this->assertFalse( is_wp_error( $compiled ) );
+		$this->assertSame( '', trim( $compiled['join'] ) );
+		$this->assertSame( 25, substr_count( $compiled['where'], 'NOT EXISTS (SELECT 1' ) );
+	}
+
+	private function empty_filters( string $field_key, int $count ): array {
+		return array_fill(
+			0,
+			$count,
+			array(
+				'field'    => $field_key,
+				'operator' => 'isEmpty',
+			)
+		);
 	}
 
 	public function test_filter_join_clauses_group_by_post_id_to_avoid_duplicate_rows(): void {
@@ -944,8 +1104,19 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( '', $clauses['join'] );
 		$this->assertStringStartsWith( 'CASE WHEN (SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, \'\' ), CONCAT( \'#\', cortext_rel_target.ID ) ) )', $clauses['orderby'] );
 		$this->assertStringContainsString( "cortext_rel_meta.meta_key = '{$field_key}'", $clauses['orderby'] );
-		$this->assertStringContainsString( "cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
+		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash') ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
 		$this->assertStringEndsWith( "LIMIT 1) DESC, {$wpdb->posts}.ID ASC", $clauses['orderby'] );
+
+		// Visitors don't see these rows, so those don't set the order.
+		$public = ( new RowsFilterQuery( true ) )->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			$sort,
+			$schema
+		);
+		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash', 'draft', 'pending', 'future', 'crtxt_archived')", $public['orderby'] );
 	}
 
 	private function create_collection_with_slug( string $title, string $slug ): int {

@@ -18,13 +18,15 @@ Pair with [decisions.md](decisions.md) for the choices we have made peace with. 
 
 **DataViews has no inline cell editing.**
 
-**What.** DataViews (v18, when this was written) can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: the active editor asks the parent for the next editable cell through `requestNext`, then opens that cell through the `editRequest` channel. Table, grid, and list all use this path.
+**What.** DataViews (v18, when this was written) can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: they move focus to the next value in the order on screen, without opening it (`useTabBetweenValues`). Table, grid, and list all use this path.
 
 DataViews renders a real `<table>`. Cortext sets `table-layout: fixed` so resized columns act as constraints, then places the editor over a display shell with `position: absolute`. The table only measures the display state while a cell is being edited. The shell has a 40px `min-height` to match the default TextControl, NumberControl, and SelectControl height in WordPress 7.1. DataViews normally sets row height through the cell's density-specific `padding-block`; Cortext removes that padding and recreates each height on the shell so the hover and edit backgrounds reach the row edges. Balanced and comfortable keep DataViews 18's 12px and 16px padding. Compact changes 4px to 0 so the row matches the 40px editor floor. Compact remains the default in `createDefaultView` and `DEFAULT_LAYOUTS`.
 
-**Where.** `src/components/EditableCell.js`, `RowMutationContext` and `requestNext` in `src/components/CollectionDataViews.js`, plus the `.cortext-editable-cell`, `.cortext-cell-checkbox`, and `.cortext-data-view .dataviews-view-table` rules in `src/components/CollectionDataViews.scss`.
+Collections render inside the editor canvas, where the block editor's writing flow moves focus to the canvas on any Escape nobody claimed and steps out of the canvas on Tab. Its listener runs before React's, so cells and properties claim those keys from a listener on their container (`useClaimEditingKeys`) instead of in their own handlers.
 
-**Solution.** An `editable` mode on DataViews layouts that uses each field's `Edit` per value, an `onSaveItem(item, changes)` prop on `<DataViews>`, native cell-to-cell keyboard navigation where the layout supports it, and a documented path for controls rendered inline. That would remove `RowMutationContext`, `requestNext`, most of `EditableCell`, and the overlay / height pin / density mirror.
+**Where.** `src/components/EditableCell.js`, `RowMutationContext` in `src/components/CollectionDataViews.js`, `src/hooks/useClaimEditingKeys.js`, `src/hooks/useTabBetweenValues.js`, plus the `.cortext-editable-cell`, `.cortext-cell-checkbox`, and `.cortext-data-view .dataviews-view-table` rules in `src/components/CollectionDataViews.scss`.
+
+**Solution.** An `editable` mode on DataViews layouts that uses each field's `Edit` per value, an `onSaveItem(item, changes)` prop on `<DataViews>`, native cell-to-cell keyboard navigation where the layout supports it, and a documented path for controls rendered inline. That would remove `RowMutationContext`, `useTabBetweenValues`, most of `EditableCell`, and the overlay / height pin / density mirror.
 
 <a id="td-dataviews-multiselect-control"></a>
 
@@ -64,7 +66,7 @@ The second is a footer row for column summaries and table-level bulk actions. Th
 
 **DataViews table columns lack interaction extension points.**
 
-**What.** DataViews persists table column order in `view.fields` and widths in `view.layout.styles`, but exposes no table-column interaction layer: no resize handles, min/max width contract, double-click autofit, reorder callback, drag preview, stable header/cell refs, or supported way to opt into `table-layout: fixed`. Cortext therefore portals resize and dnd-kit drag handles into DataViews-rendered `<th>` elements, snapshots header geometry during drag, mutates inline widths during resize for immediate feedback, and overrides internal table/cell wrapper CSS so narrow columns behave as hard constraints rather than intrinsic-size hints. Double-click autofit is the trickiest piece because there is no measurement hook upstream; the workaround clones the cell into a hidden subtree that recreates every ancestor affecting layout. See the comment block in `DataViewColumnInteractions.js` for the measurement details.
+**What.** DataViews persists table column order in `view.fields` and widths in `view.layout.styles`, but exposes no table-column interaction layer: no resize handles, min/max width contract, double-click autofit, reorder callback, drag preview, stable header/cell refs, or supported way to opt into `table-layout: fixed`. Cortext therefore portals resize and dnd-kit drag handles into DataViews-rendered `<th>` elements, snapshots header geometry during drag, slides every cell of the moving columns with inline transforms, copies the header into a second table for the dragged copy, relies on DataViews keying `<th>`/`<td>` by field so a saved order moves the same nodes, mutates inline widths during resize for immediate feedback, and overrides internal table/cell wrapper CSS so narrow columns behave as hard constraints rather than intrinsic-size hints. Double-click autofit is the trickiest piece because there is no measurement hook upstream; the workaround clones the cell into a hidden subtree that recreates every ancestor affecting layout. See the comment block in `DataViewColumnInteractions.js` for the measurement details.
 
 **Where.** `src/components/DataViewColumnInteractions.js`, `src/components/dataViewColumns.js`, the `DataViewColumnInteractions` mount in `src/components/CollectionDataViews.js`, and the column affordance / table wrapper rules in `src/components/DataViewColumnInteractions.scss` and `src/components/CollectionDataViews.scss`.
 
@@ -279,11 +281,11 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **`WP_Meta_Query` is missing compares row filtering needs.**
 
-**What.** `RowsMetaQuery` keeps row filters on WordPress's native meta-query tree instead of building a parallel SQL compiler, but core's compares do not cover every operator Cortext needs. `LIKE` always wraps both sides, so starts-with and ends-with need one-sided patterns. Multi-value fields need "no meta row has this value" for `isNone` / `notContains`, which is not the same as a plain `!=` join. Title filters also live on `wp_posts.post_title`, outside post meta, so they ride through a sentinel clause.
+**What.** `RowsMetaQuery` keeps row filters on WordPress's native meta-query tree instead of building a parallel SQL compiler, but core's compares do not cover every operator Cortext needs. `LIKE` always wraps both sides, so starts-with and ends-with need one-sided patterns. Multi-value fields need "no meta row has this value" for `isNone` / `notContains`, which is not the same as a plain `!=` join. "Is empty" (no row, or an empty one) built from core's `NOT EXISTS` OR `= ''` joins every meta row of each document once per filter, so it is a subquery instead. Title filters also live on `wp_posts.post_title`, outside post meta, so they ride through a sentinel clause.
 
 **Where.** `RowsMetaQuery` in `includes/Rest/RowsMetaQuery.php`, called from `RowsFilterQuery::meta_query_sql()`.
 
-**Solution.** `WP_Meta_Query` grows one-sided `LIKE` compares and value-bearing negative `NOT EXISTS` compares. A structured title-query helper in `WP_Query` would cover the title sentinel separately. `RowsMetaQuery` then shrinks back toward a thin adapter or disappears.
+**Solution.** `WP_Meta_Query` grows one-sided `LIKE` compares and value-bearing negative `NOT EXISTS` compares, and its `= ''` branch of an OR stops joining on the post id alone. A structured title-query helper in `WP_Query` would cover the title sentinel separately. `RowsMetaQuery` then shrinks back toward a thin adapter or disappears.
 
 ### Block editor and Gutenberg shell
 
@@ -404,6 +406,26 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 **Where.** The `wp` branch of `DocumentIconBlock::icon_markup()` in `includes/Editor/DocumentIconBlock.php` (shared by `includes/Block/Callout.php`), the marker hydration in `src/frontend.js`, and `IconPicker` in `src/components/DocumentIdentityControls.js`.
 
 **Solution.** Register the full `@wordpress/icons` set in the server registry (or ship a generated PHP map with it), and add an icon picker component to `@wordpress/components` that `core/icon` and plugins share, ideally with an emoji tab. With the registry complete, Cortext renders glyphs with `wp_get_icon()` and drops the public hydration script for icons.
+
+<a id="td-list-view-drop-preview"></a>
+
+**List View keeps its drop target to itself.**
+
+**What.** Dragging a block in List View shows where it lands only in the tree. The target lives in local state inside `useListViewDropZone`, so the canvas can't show the block there or scroll to the spot. Cortext reads the preview row List View paints for the drop (`.block-editor-list-view-drop-indicator--preview`), works out the parent and position from its `aria-level` and the rows around it, checks them against the block editor store, and tells the store with `showInsertionPoint`; the canvas shows the copy of the dragged blocks at the store's insertion point, as it does for a drag in the canvas itself. The check only trusts a spot when the row right above the preview is the block before it (or inside it) or the parent itself, which rules out the rows List View leaves out of its rendered window; a collapsed parent takes the block at the end, as List View does. This depends on List View's markup and on copying that one rule: if either changes, the copy stops showing or drifts, and the e2e test fails.
+
+**Where.** `readTreeDropTarget()`, `placeTreeDrop()` and `useCanvasDropPreview()` in `src/hooks/useCanvasDropPreview.js`, used by `CortextListViewSidebar` in `src/components/CortextListViewSidebar.js`.
+
+**Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target. Then `useCanvasDropPreview.js` only has to scroll the canvas: delete `readTreeDropTarget()` and `placeTreeDrop()`. The copy (`src/hooks/useBlockDropCopy.js`) already follows the store and needs no change.
+
+<a id="td-canvas-drop-copy"></a>
+
+**The canvas only marks a drop with a line.**
+
+**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
+
+**Where.** `src/hooks/canvasDropGhost.js`, `src/hooks/useBlockDropCopy.js` and the `data-cortext-drop-copy` and `hide-during-dragging` rules in `src/styles/global/_shell-root.scss`.
+
+**Solution.** Have the block editor show the dragged blocks at its insertion point, then delete all of it. Newer versions of `@wordpress/compose` listen for `dragend` outside the canvas too, so that part can go once the minimum WordPress version has them.
 
 ### Other libraries
 
@@ -756,13 +778,15 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **Formula values materialize synchronously.**
 
-**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
+**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after editor list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta. Public reads (`context=view`) never recompute: they serve the stored values, so a volatile formula on a published collection shows the value from the last editor read or save.
 
 Formulas that read a relation or a rollup are volatile too, since the documents they link to change without the row changing. Until a list read refreshes them, their stored values (in exports, rollups and the index) can be out of date, and each refresh reads every linked document, once per rollup they read. Changing a rollup compiles again the formulas of its own collection that read it, but not those of other collections that read it through a relation (`current.prop("Rollup")`): they keep the type they were compiled with, and read as empty when the rollup no longer gives one value. A rollup reads nothing when the current user can't open the related collection, so the value a formula stores from it depends on who triggered the refresh, while a formula that reads the same documents through `prop("Relation")` doesn't check access at all. Formulas need one rule for what they read of documents the reader can't open. They read the linked documents' stored values, so two formulas that read each other through relations, in one collection or two, only settle after some reads, or keep changing.
 
 This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")` or `prop("Tasks").map(current.prop("Hours")).sum()`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
 
 Archived rows remain part of these collection-wide passes because relations and rollups still include their values. As an archive grows, formula edits and volatile sort or filter requests therefore spend more time updating rows that regular collection views do not show.
+
+A collection-wide pass loads its rows and the documents they link to in chunks of 500 before calculating them. If someone edits one of those documents while its chunk is being calculated, the pass can store a value calculated from what the document held before the edit, over the time a chunk takes rather than the time one row takes. The next read or save calculates it again.
 
 **Where.** `includes/Formula/Materializer.php`, formula refresh calls in `includes/PostType/Document.php`, `includes/Rest/RowsController.php`, and `includes/Rest/FieldsController.php`, plus formula indexing in `includes/FieldValues/FieldValueIndex.php`.
 

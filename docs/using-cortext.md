@@ -28,7 +28,7 @@ Each **document in a collection** has its own values for its trait's properties.
 
 ## Doing things
 
-- **Create a document.** Add a document from the sidebar, then write in the editor. Drag documents in the sidebar to nest them.
+- **Create a document.** Add a document from the sidebar, then write in the editor. Drag documents in the sidebar to nest them, or pick one up with Space and move it with the arrow keys. "Move to…" in a document's menu puts it inside another without dragging.
 - **Create a collection.** Add a collection from the sidebar, or insert the "Collection view" block in a document and create one from there. Name it, then start adding properties.
 - **Add properties.** Open the collection, add a property, and choose its type.
 - **Add documents to a collection.** Add one from the table and fill in its properties inline, or open it to edit it in full.
@@ -49,7 +49,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Mention a document by its link.** Paste a document's address from your browser and pick Mention in the "Paste as" menu, on an empty line or inside text. It becomes a mention, and the document lists yours in its backlinks.
 - **Show a link with its title.** Paste a link to any other page and pick Mention to show it as a chip with the page's title and the site's icon. Click it to open the page in a new tab.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. Pages that can be embedded, like a YouTube video, also offer Embed. You can also insert the "Bookmark" block and paste the link there.
-- **Publish.** Publish a document to show it on your public site. Published documents take Cortext's look by default; a site admin can change that look, or hand them to the site's WordPress theme, on Appearance's Readers tab. A published document in a collection shows its properties under its title, as they look in the editor. Empty and hidden properties are left out.
+- **Publish.** Publish a document to show it on your public site. Published documents take Cortext's look by default; a site admin can change that look, or hand them to the site's WordPress theme, on Appearance's Readers tab. A published document in a collection shows its properties under its title, as they look in the editor. Empty and hidden properties are left out. A collection view on a published page sends visitors only the properties that view shows, filters, sorts or groups by. Publishing a page also publishes the collections it shows, and a collection's own page shows every property until you hide some in its view.
 
 ## Getting around
 
@@ -58,6 +58,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. The highlighted result shows a preview.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
+- **Graph.** Graph, in the sidebar, maps your documents and how they link: mentions, relations and subpages. Click one to peek at it. The Graph panel in a document's details shows only the documents around it.
 - **Appearance.** Open Appearance from Settings, or from the sun or moon at the bottom of the sidebar, to pick a look, light or dark, and the colors, interface and document style you like. Your choices follow you to any browser, and nobody else sees them.
 - **The tour.** A first visit starts with a short setup to pick a look, then a few tips as you go. Leave the setup for later or skip the tips, and run "Take the tour" from the command palette to see them again. An empty workspace offers three ways to start: demo content, a Notion import or a blank document.
 

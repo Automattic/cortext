@@ -10,10 +10,16 @@ import {
 	__unstableMotion as motion,
 	Button,
 } from '@wordpress/components';
+import { displayShortcut } from '@wordpress/keycodes';
+import {
+	store as keyboardShortcutsStore,
+	useShortcut,
+} from '@wordpress/keyboard-shortcuts';
 import {
 	backup,
 	closeSmall,
 	cog,
+	listView,
 	pencil,
 	plus,
 	seen,
@@ -38,6 +44,7 @@ import { useEditorsLocked } from './ActiveEditorContext';
 import useAutosave from '../hooks/useAutosave';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import useInspectorExpected from '../hooks/useInspectorExpected';
+import useInspectorScope from '../hooks/useInspectorScope';
 import useMediaQuery from '../hooks/useMediaQuery';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
@@ -55,6 +62,7 @@ import {
 } from '../documents/readOnly';
 import { POST_TYPE } from './page-queries';
 import CortextInserterSidebar from './CortextInserterSidebar';
+import CortextListViewSidebar from './CortextListViewSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { PropertyBindingsFields } from '../blocks/property-bindings';
@@ -66,12 +74,12 @@ import useTemplateEditing from '../templates/useTemplateEditing';
 import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
+import OutlineRail from './OutlineRail';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
 import DocumentInspectorSidebar, {
-	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
 	DOCUMENT_INSPECTOR,
 	getActiveInspectorArea,
@@ -118,6 +126,56 @@ function InserterToggle( { disabled = false } ) {
 	);
 }
 
+const LIST_VIEW_SHORTCUT = 'cortext/toggle-list-view';
+
+// Opens and closes the document overview beside the canvas. It shares that
+// spot with the inserter; the editor store closes one when the other opens.
+// ⌃⌥O (Shift+Alt+O off a Mac) is the block editor's List View shortcut. The
+// toggle only renders in the visible pane, so a kept-alive background editor
+// doesn't answer it too.
+function ListViewToggle() {
+	const isOpen = useSelect(
+		( select ) => select( editorStore ).isListViewOpened(),
+		[]
+	);
+	const { setIsListViewOpened } = useDispatch( editorStore );
+	const { registerShortcut } = useDispatch( keyboardShortcutsStore );
+
+	useEffect( () => {
+		registerShortcut( {
+			name: LIST_VIEW_SHORTCUT,
+			category: 'global',
+			description: __( 'Open the document overview.', 'cortext' ),
+			keyCombination: { modifier: 'access', character: 'o' },
+		} );
+	}, [ registerShortcut ] );
+
+	const buttonRef = useRef();
+	useShortcut( LIST_VIEW_SHORTCUT, ( event ) => {
+		event.preventDefault();
+		// Closing it from inside the overview hands focus back to the button,
+		// as closing it with Escape does.
+		const focus = buttonRef.current?.ownerDocument.activeElement;
+		if ( isOpen && focus?.closest( '.cortext-list-view-sidebar' ) ) {
+			buttonRef.current.focus();
+		}
+		setIsListViewOpened( ! isOpen );
+	} );
+
+	return (
+		<Button
+			ref={ buttonRef }
+			className="cortext-document-actions__list-view"
+			icon={ listView }
+			size="compact"
+			label={ __( 'Document overview', 'cortext' ) }
+			shortcut={ displayShortcut.access( 'o' ) }
+			isPressed={ isOpen }
+			onClick={ () => setIsListViewOpened( ! isOpen ) }
+		/>
+	);
+}
+
 function DocumentActions( {
 	disabled = false,
 	isRetired = false,
@@ -136,6 +194,7 @@ function DocumentActions( {
 } ) {
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
+	const inspectorScope = useInspectorScope();
 	const activeArea = useSelect(
 		( select ) => getActiveInspectorArea( select ),
 		[]
@@ -146,9 +205,9 @@ function DocumentActions( {
 		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
 	useEffect( () => {
 		if ( isHistoryLeftOpen ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+			enableComplementaryArea( inspectorScope, DOCUMENT_INSPECTOR );
 		}
-	}, [ enableComplementaryArea, isHistoryLeftOpen ] );
+	}, [ enableComplementaryArea, inspectorScope, isHistoryLeftOpen ] );
 
 	// Canvas stays mounted across route changes (preservePaint keeps the
 	// editor iframe warm). Suppress the Fill when this page isn't the active
@@ -180,13 +239,14 @@ function DocumentActions( {
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
 				{ /* Adding blocks, publishing, and the properties layout don't
-				apply to a trashed or archived document, so only History and
-				the details button stay. A locked document keeps Publish to
-				show whether it's public, but can't take new blocks or a new
-				properties layout. */ }
+				apply to a trashed or archived document, so only History, the
+				overview and the details button stay. A locked document keeps
+				Publish to show whether it's public, but can't take new blocks or
+				a new properties layout. */ }
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
 					<InserterToggle disabled={ disabled } />
 				) : null }
+				{ canInsertBlocks ? <ListViewToggle /> : null }
 				{ ! isRetired && topBarActions }
 				{ ! isRetired && ! isTemplate && (
 					<DocumentPublishToggle
@@ -239,9 +299,9 @@ function DocumentActions( {
 						isPressed={ isHistoryOpen }
 						onClick={ () =>
 							isHistoryOpen
-								? disableComplementaryArea( INSPECTOR_SCOPE )
+								? disableComplementaryArea( inspectorScope )
 								: enableComplementaryArea(
-										INSPECTOR_SCOPE,
+										inspectorScope,
 										REVISION_HISTORY_PANEL
 								  )
 						}
@@ -259,9 +319,9 @@ function DocumentActions( {
 					isPressed={ isInspectorOpen }
 					onClick={ () =>
 						isInspectorOpen
-							? disableComplementaryArea( INSPECTOR_SCOPE )
+							? disableComplementaryArea( inspectorScope )
 							: enableComplementaryArea(
-									INSPECTOR_SCOPE,
+									inspectorScope,
 									defaultInspector
 							  )
 					}
@@ -317,7 +377,10 @@ const SECONDARY_SIDEBAR_FALLBACK_WIDTH = 350;
 
 // tech-debt.md#td-canvas-interface-skeleton-clone: The WordPress runtime did
 // not expose InterfaceSkeleton, so Cortext carries the shell animation locally.
-export function AnimatedSecondarySidebar( { children } ) {
+export function AnimatedSecondarySidebar( {
+	children,
+	label = __( 'Block Library', 'cortext' ),
+} ) {
 	const contentRef = useRef( null );
 	const [ contentWidth, setContentWidth ] = useState(
 		SECONDARY_SIDEBAR_FALLBACK_WIDTH
@@ -366,7 +429,7 @@ export function AnimatedSecondarySidebar( { children } ) {
 		<motion.div
 			className="interface-interface-skeleton__secondary-sidebar"
 			role="region"
-			aria-label={ __( 'Block Library', 'cortext' ) }
+			aria-label={ label }
 			initial="closed"
 			animate="open"
 			exit="closed"
@@ -400,6 +463,7 @@ export function CanvasInterfaceSkeleton( {
 	className,
 	content,
 	secondarySidebar,
+	secondarySidebarLabel,
 	sidebar,
 } ) {
 	const classes = [ className, 'interface-interface-skeleton' ]
@@ -412,7 +476,10 @@ export function CanvasInterfaceSkeleton( {
 				<div className="interface-interface-skeleton__body">
 					<AnimatePresence initial={ false }>
 						{ secondarySidebar ? (
-							<AnimatedSecondarySidebar key="secondary-sidebar">
+							<AnimatedSecondarySidebar
+								key="secondary-sidebar"
+								label={ secondarySidebarLabel }
+							>
 								{ secondarySidebar }
 							</AnimatedSecondarySidebar>
 						) : null }
@@ -601,20 +668,58 @@ export function CanvasEditor( {
 		( select ) => !! select( editorStore ).isInserterOpened(),
 		[]
 	);
+	const isListViewOpened = useSelect(
+		( select ) => select( editorStore ).isListViewOpened(),
+		[]
+	);
+	const { setIsListViewOpened } = useDispatch( editorStore );
+	const { isRevisionsMode } = useRevisionControls( {
+		postId: post.id,
+		postType: post.type ?? postType,
+	} );
 
 	// A collection's data view owns the whole body. Lifecycle-hidden documents
 	// are read only, so close the inserter there too before it can dispatch a
-	// block edit outside EditorBody's Disabled wrapper.
+	// block edit outside EditorBody's Disabled wrapper. Viewing a revision
+	// closes it as well: there is nothing to insert there.
 	useEffect( () => {
-		if ( ( isCollection || isLifecycleReadOnly ) && isInserterOpened ) {
+		if (
+			( isCollection || isLifecycleReadOnly || isRevisionsMode ) &&
+			isInserterOpened
+		) {
 			setIsInserterOpened( false );
 		}
 	}, [
 		isCollection,
 		isInserterOpened,
 		isLifecycleReadOnly,
+		isRevisionsMode,
 		setIsInserterOpened,
 	] );
+	// The document overview stays on read-only documents (the tree is
+	// disabled there, the outline still navigates), but a collection has no
+	// blocks of its own to show. Viewing a revision closes it too: the
+	// revision's top bar has no button to open or close it.
+	const canShowOverview = ! isCollection && ! isRevisionsMode;
+	useEffect( () => {
+		if ( ! canShowOverview && isListViewOpened ) {
+			setIsListViewOpened( false );
+		}
+	}, [ canShowOverview, isListViewOpened, setIsListViewOpened ] );
+
+	let secondarySidebar = null;
+	let secondarySidebarLabel;
+	if (
+		! isCollection &&
+		! isReadOnly &&
+		! isRevisionsMode &&
+		isInserterOpened
+	) {
+		secondarySidebar = <CortextInserterSidebar />;
+	} else if ( canShowOverview && isListViewOpened ) {
+		secondarySidebar = <CortextListViewSidebar isLocked={ isReadOnly } />;
+		secondarySidebarLabel = __( 'Document overview', 'cortext' );
+	}
 
 	const propertiesFields = isTemplate ? template.fields : fields;
 	const hasProperties =
@@ -739,13 +844,13 @@ export function CanvasEditor( {
 							onReady={ onDisplayedPost }
 							onRestored={ onRestored }
 						/>
+						{ isActive && isEditorSurfaceDisplayed && (
+							<OutlineRail />
+						) }
 					</>
 				}
-				secondarySidebar={
-					! isCollection && ! isReadOnly && isInserterOpened ? (
-						<CortextInserterSidebar />
-					) : null
-				}
+				secondarySidebar={ secondarySidebar }
+				secondarySidebarLabel={ secondarySidebarLabel }
 				sidebar={ <InspectorSidebarSlot /> }
 			/>
 			<PostLockModal

@@ -10,6 +10,8 @@ import {
 	firstDocumentInTree,
 	isDescendantOf,
 	computeDropTarget,
+	dropDestination,
+	moveDestinations,
 	nextChildOrder,
 } from '../../src/components/document-tree';
 
@@ -178,6 +180,108 @@ describe( 'computeDropTarget', () => {
 			expect.arrayContaining( [ 1, 2 ] )
 		);
 		expect( updates.every( ( u ) => u.id !== 3 ) ).toBe( true );
+	} );
+} );
+
+describe( 'dropDestination', () => {
+	const pages = [
+		makePage( 1, 0, 0 ),
+		makePage( 2, 1, 0 ),
+		makePage( 3, 1, 1 ),
+		makePage( 4, 0, 1 ),
+	];
+
+	it( 'gives the parent and slot among the other children', () => {
+		expect( dropDestination( 4, 3, 'before', pages ) ).toMatchObject( {
+			parent: 1,
+			index: 1,
+		} );
+		expect( dropDestination( 4, 3, 'after', pages ) ).toMatchObject( {
+			parent: 1,
+			index: 2,
+		} );
+		expect( dropDestination( 4, 1, 'inside', pages ) ).toMatchObject( {
+			parent: 1,
+			index: 2,
+		} );
+	} );
+
+	it( 'takes the top level as inside 0', () => {
+		expect( dropDestination( 3, 0, 'inside', pages ) ).toMatchObject( {
+			parent: 0,
+			index: 2,
+		} );
+	} );
+
+	it( 'leaves out the document itself, its descendants and unknown places', () => {
+		expect( dropDestination( 1, 1, 'inside', pages ) ).toBeNull();
+		expect( dropDestination( 1, 2, 'after', pages ) ).toBeNull();
+		expect( dropDestination( 1, 99, 'before', pages ) ).toBeNull();
+		expect( dropDestination( 1, 99, 'inside', pages ) ).toBeNull();
+	} );
+} );
+
+describe( 'computeDropTarget at the top level', () => {
+	it( 'moves a child to the end of the top level', () => {
+		const pages = [
+			makePage( 1, 0, 0 ),
+			makePage( 2, 1, 0 ),
+			makePage( 3 ),
+		];
+		expect( computeDropTarget( 2, 0, 'inside', pages ) ).toEqual( [
+			{ id: 2, parent: 0, menu_order: 2 },
+			{ id: 3, menu_order: 1 },
+		] );
+	} );
+} );
+
+describe( 'moveDestinations', () => {
+	// 1
+	//   2
+	//     3
+	// 4
+	//   5 (takes no children)
+	const pages = [
+		makePage( 1, 0, 0 ),
+		makePage( 2, 1, 0 ),
+		makePage( 3, 2, 0 ),
+		makePage( 4, 0, 1 ),
+		makePage( 5, 4, 0 ),
+	];
+	const canHoldChildren = ( page ) => page.id !== 5;
+	const ids = ( places ) => places.map( ( place ) => place.id );
+
+	it( 'lists the top level, then every document it can go inside, in tree order', () => {
+		expect( ids( moveDestinations( 3, pages, canHoldChildren ) ) ).toEqual(
+			[ 0, 1, 4 ]
+		);
+	} );
+
+	it( 'leaves out the document, its descendants and its current parent', () => {
+		expect( ids( moveDestinations( 1, pages, canHoldChildren ) ) ).toEqual(
+			[ 4 ]
+		);
+		expect( ids( moveDestinations( 5, pages, canHoldChildren ) ) ).toEqual(
+			[ 0, 1, 2, 3 ]
+		);
+	} );
+
+	it( 'gives each place the documents above it', () => {
+		const places = moveDestinations( 4, pages, canHoldChildren );
+		expect(
+			places.map( ( place ) => [
+				place.id,
+				place.ancestors.map( ( page ) => page.id ),
+			] )
+		).toEqual( [
+			[ 1, [] ],
+			[ 2, [ 1 ] ],
+			[ 3, [ 1, 2 ] ],
+		] );
+	} );
+
+	it( 'returns nothing for a document that is not loaded', () => {
+		expect( moveDestinations( 99, pages, canHoldChildren ) ).toEqual( [] );
 	} );
 } );
 

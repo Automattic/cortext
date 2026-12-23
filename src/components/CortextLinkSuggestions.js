@@ -6,6 +6,16 @@ import apiFetch from '@wordpress/api-fetch';
 
 import { fetchCortextLinkSuggestions } from './fetchCortextLinkSuggestions';
 
+// The link picker renders a suggestion's `icon` as a component, and ours is the
+// document's icon as it's stored, which breaks the block being edited.
+export async function fetchLinkPickerSuggestions( search, searchOptions ) {
+	const suggestions = await fetchCortextLinkSuggestions(
+		search,
+		searchOptions
+	);
+	return suggestions.map( ( { icon, ...suggestion } ) => suggestion );
+}
+
 // Scopes the editor's link picker to Cortext documents.
 //
 // On the block-editor store it points `__experimentalFetchLinkSuggestions` at
@@ -37,7 +47,7 @@ export default function CortextLinkSuggestions( { allowCreate = false } ) {
 	useEffect( () => {
 		const canCreate = allowCreate && !! parentId;
 		updateSettings( {
-			__experimentalFetchLinkSuggestions: fetchCortextLinkSuggestions,
+			__experimentalFetchLinkSuggestions: fetchLinkPickerSuggestions,
 			__experimentalUserCanCreatePages: canCreate,
 			__experimentalCreatePageEntity: canCreate
 				? ( { title, status = 'draft' } ) =>

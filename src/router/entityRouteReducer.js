@@ -1,4 +1,5 @@
 import {
+	GRAPH_URI,
 	IMPORT_URI,
 	PUBLISHED_DOCUMENTS_URI,
 	SETTINGS_EXPERIMENTS_URI,
@@ -20,6 +21,7 @@ const STATIC_PANES = new Set( [
 	'empty',
 	'published',
 	'traits',
+	'graph',
 	'experiments',
 	'usage-stats',
 	'import',
@@ -38,6 +40,11 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === TRAITS_URI ) {
 		return { kind: 'traits', tail: '' };
+	}
+	// `graph/<id>` opens the graph on that document.
+	if ( splat === GRAPH_URI || splat.startsWith( `${ GRAPH_URI }/` ) ) {
+		const focusId = Number( parseSplatUri( splat ).tail ) || null;
+		return { kind: 'graph', tail: '', focusId };
 	}
 	if ( splat === SETTINGS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
@@ -163,7 +170,10 @@ export function reducer( state, action ) {
 			}
 			return {
 				...state,
-				active: { kind: 'document-not-found' },
+				active: {
+					kind: 'document-not-found',
+					forbidden: Boolean( action.forbidden ),
+				},
 			};
 		}
 

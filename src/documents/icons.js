@@ -1,7 +1,5 @@
-import { Icon, customPostType } from '@wordpress/icons';
-
 import DocumentIcon from '../components/DocumentIcon';
-import { definesTrait, isInTree } from './capabilities';
+import { definesTrait } from './capabilities';
 
 // A collection with no custom icon shows the collection glyph, rendered through
 // DocumentIcon (as a named glyph) so it inherits the same 1.4x glyph scale and
@@ -11,15 +9,12 @@ export const COLLECTION_ICON = JSON.stringify( {
 	type: 'wp',
 	name: 'collection',
 } );
-// Same idea for a row's list glyph in the compact lists (Recents, Favorites,
-// Command Palette), so collection and row icons line up with page icons there.
-const ROW_ICON = JSON.stringify( { type: 'wp', name: 'listItem' } );
 
 /**
  * Sidebar-tree icon for a document record. A custom document-identity icon
  * always wins. Without one, a collection shows the collection glyph (through
- * DocumentIcon, so its size matches a page), a row takes the static post-type
- * glyph, and a page falls back to the document glyph.
+ * DocumentIcon, so its size matches a page) and any other document the page
+ * glyph.
  *
  * @param {Object} record Document record.
  * @param {number} [size] Icon size in pixels.
@@ -30,10 +25,7 @@ export function iconForRecord( record, size = 16 ) {
 	if ( ! iconMeta && definesTrait( record ) ) {
 		return <DocumentIcon icon={ COLLECTION_ICON } size={ size } />;
 	}
-	if ( isInTree( record ) ) {
-		return <DocumentIcon icon={ iconMeta } size={ size } />;
-	}
-	return <Icon icon={ customPostType } size={ size } />;
+	return <DocumentIcon icon={ iconMeta } size={ size } />;
 }
 
 /**
@@ -51,9 +43,6 @@ export function listIconForRecord( record, size = 16 ) {
 	}
 	if ( definesTrait( record ) ) {
 		return <DocumentIcon icon={ COLLECTION_ICON } size={ size } />;
-	}
-	if ( ! isInTree( record ) ) {
-		return <DocumentIcon icon={ ROW_ICON } size={ size } />;
 	}
 	return <DocumentIcon icon="" size={ size } />;
 }

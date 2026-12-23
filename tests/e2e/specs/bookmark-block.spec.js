@@ -1045,6 +1045,82 @@ test.describe( 'paste a link as a mention', () => {
 		}
 	} );
 
+	test( 'puts in the finished chip when the details arrived while the menu was open', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Ready Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			// Records, right before each paint, the text of every chip. A
+			// ResizeObserver callback runs after layout and every animation
+			// frame callback, so it sees the painted state; a dummy element
+			// resized each frame keeps it firing.
+			await page.frame( { name: 'editor-canvas' } ).evaluate( () => {
+				const frames = ( window.__chipFrames = [] );
+				const dummy = document.createElement( 'div' );
+				dummy.style.cssText =
+					'position:fixed;left:-10px;top:0;width:1px;height:1px';
+				document.body.appendChild( dummy );
+				new window.ResizeObserver( () => {
+					document
+						.querySelectorAll( 'a.cortext-link-mention' )
+						.forEach( ( chip ) => frames.push( chip.textContent ) );
+				} ).observe( dummy );
+				let frame = 0;
+				const tick = () => {
+					frame++;
+					dummy.style.width = `${ ( frame % 2 ) + 1 }px`;
+					window.requestAnimationFrame( tick );
+				};
+				tick();
+			} );
+			// The details are read while the menu is open. Without that,
+			// nothing asks for them before the pick, so the wait gives up.
+			const detailsRead = page
+				.waitForResponse( /url-details/, { timeout: 5_000 } )
+				.catch( () => null );
+			pageUtils.setClipboardData( { plainText: ARTICLE_URL } );
+			await pageUtils.pressKeys( 'primary+v' );
+			await expect( pasteAsMenu( editor ) ).toBeVisible();
+			await detailsRead;
+			await pasteAs( editor, 'Mention' );
+
+			const chip = editor.canvas.locator( 'a.cortext-link-mention' );
+			await expect( chip ).toHaveText( DETAILS.title );
+			await expect( chip ).toHaveAttribute(
+				'data-crtxt-link-icon',
+				DETAILS.icon
+			);
+			const frames = await page
+				.frame( { name: 'editor-canvas' } )
+				.evaluate( () => window.__chipFrames );
+			expect( frames.length ).toBeGreaterThan( 0 );
+			expect( new Set( frames ) ).toEqual( new Set( [ DETAILS.title ] ) );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
 	test( 'shows the link inside text until the title arrives', async ( {
 		admin,
 		editor,

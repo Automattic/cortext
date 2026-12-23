@@ -5,6 +5,7 @@ import EmptyState from '../../../src/router/EmptyState';
 const mockNavigate = jest.fn();
 const mockSeed = jest.fn();
 const mockCreate = jest.fn();
+let mockCanManageSettings = true;
 
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => mockNavigate,
@@ -15,11 +16,19 @@ jest.mock( '../../../src/hooks/useSeedSampleContent', () => ( {
 	default: () => ( { seed: mockSeed, isSeeding: false, error: null } ),
 } ) );
 
+jest.mock( '../../../src/settings', () => ( {
+	canManageCortextSettings: () => mockCanManageSettings,
+} ) );
+
 jest.mock( '../../../src/documents/actions', () => ( {
 	useCreateDocument: () => mockCreate,
 } ) );
 
 describe( 'EmptyState', () => {
+	beforeEach( () => {
+		mockCanManageSettings = true;
+	} );
+
 	it( 'stays blank while it finds where to go', () => {
 		render( <EmptyState isWorkspaceEmpty isFindingHome /> );
 		expect(
@@ -80,6 +89,20 @@ describe( 'EmptyState', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Start blank' } )
 		).toBeEnabled();
+	} );
+
+	it( 'offers the demo only to people who manage settings', () => {
+		mockCanManageSettings = false;
+		render( <EmptyState isWorkspaceEmpty /> );
+		expect(
+			screen.queryByRole( 'button', { name: 'Explore a demo' } )
+		).toBeNull();
+		expect(
+			screen.getByRole( 'button', { name: 'Bring your Notion' } )
+		).toBeVisible();
+		expect(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		).toBeVisible();
 	} );
 
 	it( 'asks to pick a document when there is nowhere to go', () => {

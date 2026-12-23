@@ -111,6 +111,22 @@ describe( 'EntityRoute reducer', () => {
 			expect( parseTarget( 'traits' ) ).toEqual( traitsTarget );
 		} );
 
+		it( 'opens the graph from `graph`', () => {
+			expect( parseTarget( 'graph' ) ).toEqual( {
+				kind: 'graph',
+				tail: '',
+				focusId: null,
+			} );
+		} );
+
+		it( 'opens the graph on a document from `graph/<id>`', () => {
+			expect( parseTarget( 'graph/42' ) ).toEqual( {
+				kind: 'graph',
+				tail: '',
+				focusId: 42,
+			} );
+		} );
+
 		it( 'does not match `traits/<anything>` (falls through to document)', () => {
 			expect( parseTarget( 'traits/foo' ).kind ).toBe( 'document' );
 		} );
@@ -457,7 +473,27 @@ describe( 'EntityRoute reducer', () => {
 				type: 'DOCUMENT_NOT_FOUND',
 				id: 99,
 			} );
-			expect( state.active ).toEqual( { kind: 'document-not-found' } );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: false,
+			} );
+		} );
+
+		it( 'remembers when the document exists but the user cannot open it', () => {
+			let state = init( documentTarget( 99 ) );
+			state = reducer( state, {
+				type: 'TARGET_CHANGED',
+				target: documentTarget( 99 ),
+			} );
+			state = reducer( state, {
+				type: 'DOCUMENT_NOT_FOUND',
+				id: 99,
+				forbidden: true,
+			} );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: true,
+			} );
 		} );
 
 		it( 'is ignored when the not-found id does not match the current target', () => {

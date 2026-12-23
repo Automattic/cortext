@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-let mockDragEnd = null;
+let mockDnd = null;
 let mockPicked = [];
 
 jest.mock( '@wordpress/components', () => {
@@ -33,10 +33,11 @@ jest.mock( '@wordpress/components', () => {
 
 jest.mock( '@dnd-kit/core', () => ( {
 	...jest.requireActual( '@dnd-kit/core' ),
-	DndContext: ( { children, onDragEnd } ) => {
-		mockDragEnd = onDragEnd;
-		return children;
+	DndContext: ( props ) => {
+		mockDnd = props;
+		return props.children;
 	},
+	DragOverlay: ( { children } ) => children ?? null,
 } ) );
 
 jest.mock( '@dnd-kit/sortable', () => ( {
@@ -91,7 +92,7 @@ function renderEditor( value, onSave = jest.fn() ) {
 
 describe( 'FilesEdit', () => {
 	beforeEach( () => {
-		mockDragEnd = null;
+		mockDnd = null;
 		mockPicked = [];
 	} );
 
@@ -131,14 +132,63 @@ describe( 'FilesEdit', () => {
 		).toHaveFocus();
 	} );
 
+	it( 'shows the stored files again when a save fails', async () => {
+		mockPicked = [ contract ];
+		renderEditor( [ photo ], jest.fn().mockResolvedValue( false ) );
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Add files' } )
+			);
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Remove contract.pdf' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Remove photo.jpg' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'saves the new order after a drag', () => {
 		const onSave = renderEditor( [ photo, contract ] );
 
 		act( () => {
-			mockDragEnd( { active: { id: 12 }, over: { id: 11 } } );
+			mockDnd.onDragEnd( { active: { id: 12 }, over: { id: 11 } } );
 		} );
 
 		expect( onSave ).toHaveBeenCalledWith( [ 12, 11 ] );
+	} );
+
+	it( 'names the files it announces while one is dragged', () => {
+		renderEditor( [ photo, contract ] );
+		const { announcements } = mockDnd.accessibility;
+
+		expect( announcements.onDragStart( { active: { id: 12 } } ) ).toBe(
+			'Picked up contract.pdf.'
+		);
+		expect(
+			announcements.onDragOver( {
+				active: { id: 12 },
+				over: { id: 11 },
+			} )
+		).toBe( 'contract.pdf is over photo.jpg.' );
+	} );
+
+	it( 'lifts a tilted copy of the dragged file over the popover', () => {
+		const onSave = renderEditor( [ photo, contract ] );
+		const copy = () =>
+			document.body.querySelector( '.cortext-files-edit__drag-copy' );
+
+		act( () => mockDnd.onDragStart( { active: { id: 12 } } ) );
+
+		expect( copy() ).toHaveClass( 'cortext-drag-lift--card' );
+		expect( copy() ).toHaveTextContent( 'contract.pdf' );
+		expect( copy().closest( '.cortext-files-edit' ) ).toBeNull();
+
+		act( () => mockDnd.onDragCancel() );
+
+		expect( copy() ).toBeNull();
+		expect( onSave ).not.toHaveBeenCalled();
 	} );
 
 	it( 'appends picked attachments and skips ones already attached', () => {

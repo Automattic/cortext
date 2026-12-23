@@ -138,7 +138,7 @@ final class ArchiveCascade {
 				'single'        => true,
 				'show_in_rest'  => true,
 				'auth_callback' => static function () {
-					return current_user_can( 'edit_posts' );
+					return current_user_can( Document::CAPABILITY );
 				},
 			)
 		);
@@ -244,11 +244,18 @@ final class ArchiveCascade {
 	}
 
 	/**
-	 * Returns an archived document to the status it held before Archive.
+	 * Returns an archived document to the status it held before Archive. Does
+	 * nothing when it's already back: a row shared by two collections of the
+	 * same cascade comes up once for each, and by the second time its previous
+	 * status is no longer stored.
 	 *
-	 * @param int $post_id Archived document ID.
+	 * @param int $post_id Document ID.
 	 */
 	private function restore_previous_status( int $post_id ): void {
+		if ( Documents::STATUS_ARCHIVED !== get_post_status( $post_id ) ) {
+			return;
+		}
+
 		wp_update_post(
 			array(
 				'ID'          => $post_id,
@@ -575,6 +582,7 @@ final class ArchiveCascade {
 			);
 		}
 
+		$loop            = $this->cascade->restore_loop( $post_id );
 		$candidates      = $this->restore_candidates_for_root( $post_id );
 		$restoring_ids   = array_values( array_unique( array_merge( array( $post_id ), $candidates ) ) );
 		$container_error = $this->container_error_for_documents( $restoring_ids, $restoring_ids );
@@ -596,6 +604,10 @@ final class ArchiveCascade {
 				__( 'Couldn\'t unarchive the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
+		}
+
+		foreach ( $loop as $held_id ) {
+			$this->restore_previous_status( $held_id );
 		}
 
 		$restored = array( $post_id );
@@ -623,13 +635,14 @@ final class ArchiveCascade {
 	 * Returns the descendants an Unarchive request would restore. Rows that
 	 * belong to several collections come back when any of them is restored,
 	 * even when another collection's cascade archived them or moved them to
-	 * Trash.
+	 * Trash. Documents that wait for each other come back together (see
+	 * `DocumentCascade::restore_loop()`).
 	 *
 	 * @param int $root_id Root document ID.
-	 * @return int[] Descendant IDs, excluding the root.
+	 * @return int[] Document IDs, excluding the root.
 	 */
 	public function restore_candidates_for_root( int $root_id ): array {
-		$candidates = $this->cascade->descendants_for_root( $root_id, null, true );
+		$candidates = $this->cascade->restore_candidates_for_root( $root_id );
 		$trash      = new TrashCascade();
 		foreach ( array_merge( array( $root_id ), $candidates ) as $document_id ) {
 			$candidates = array_merge( $candidates, $trash->rows_trashed_with_collection( $document_id ) );
@@ -639,54 +652,31 @@ final class ArchiveCascade {
 	}
 
 	/**
-	 * Checks edit permission for every document an Archive request would move.
+	 * Checks permission to archive a document. Like Trash, it's checked on the
+	 * document itself: what goes along with it (its subdocuments, and the rows
+	 * that live only in this collection and aren't in the tree) follows it,
+	 * whoever added them.
 	 *
 	 * @param int $root_id Root document ID.
 	 */
 	public function current_user_can_archive( int $root_id ): bool {
-		$ids = array_merge(
-			array( $root_id ),
-			$this->cascade->candidates_for_cascade(
-				$root_id,
-				array( DocumentCascade::class, 'has_other_live_membership' )
-			)
-		);
-		foreach ( array_unique( $ids ) as $post_id ) {
-			if ( ! current_user_can( 'edit_post', $post_id ) ) {
-				return false;
-			}
-		}
-
-		return true;
+		return current_user_can( 'edit_post', $root_id );
 	}
 
 	/**
-	 * Checks edit and publication permission for every document restored by an
-	 * Unarchive request.
+	 * Checks permission to unarchive a document, on the document itself.
+	 * Only what went with it comes back, with the status it had.
 	 *
 	 * @param int $root_id Root document ID.
 	 */
 	public function current_user_can_unarchive( int $root_id ): bool {
 		$post_type = get_post_type_object( Document::POST_TYPE );
-		if ( null === $post_type ) {
+		if ( null === $post_type || ! current_user_can( 'edit_post', $root_id ) ) {
 			return false;
 		}
 
-		$ids = array_merge( array( $root_id ), $this->restore_candidates_for_root( $root_id ) );
-		foreach ( array_unique( $ids ) as $post_id ) {
-			if ( ! current_user_can( 'edit_post', $post_id ) ) {
-				return false;
-			}
-
-			if (
-				in_array( $this->restore_status_for( $post_id ), array( 'private', 'publish', 'future' ), true )
-				&& ! current_user_can( $post_type->cap->publish_posts )
-			) {
-				return false;
-			}
-		}
-
-		return true;
+		return ! in_array( $this->restore_status_for( $root_id ), array( 'private', 'publish', 'future' ), true )
+			|| current_user_can( $post_type->cap->publish_posts );
 	}
 
 	/**

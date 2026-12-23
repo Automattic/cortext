@@ -520,6 +520,66 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_restore_leaves_links_into_a_collection_the_user_cannot_read_alone(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+
+		[ $row_id, $relation_id, $target_collection_id ] = $this->create_relation_fixture();
+		$older_id                                        = $this->create_row( $target_collection_id );
+		$newer_id                                        = $this->create_row( $target_collection_id );
+		$key = Relations::meta_key( $relation_id );
+		// The old version linked one row; the row links another now.
+		$old_version = $this->create_revision( $row_id, array( 'post_title' => 'Old title' ) );
+		$this->add_revision_meta( $old_version, $key, (string) $older_id );
+		update_post_meta( $row_id, $key, (string) $newer_id );
+		// The collection on the other side now belongs to someone else, and
+		// it's private.
+		wp_update_post(
+			array(
+				'ID'          => $target_collection_id,
+				'post_author' => $admin_id,
+			)
+		);
+
+		$restored = $this->restore_revision( $row_id, $old_version );
+		$this->assertSame( 200, $restored->get_status(), wp_json_encode( $restored->get_data() ) );
+		$this->assertSame( 'Old title', get_post( $row_id )->post_title );
+		$this->assertSame( array( (string) $newer_id ), get_post_meta( $row_id, $key, false ) );
+
+		// Undo restores the version the restore saved first.
+		$versions = wp_get_post_revisions(
+			$row_id,
+			array(
+				'orderby' => 'ID',
+				'order'   => 'DESC',
+			)
+		);
+		$undo     = $this->restore_revision( $row_id, (int) array_values( array_filter( $versions, static fn( $version ) => 'Old title' !== $version->post_title ) )[0]->ID );
+		$this->assertSame( 200, $undo->get_status(), wp_json_encode( $undo->get_data() ) );
+		$this->assertSame( array( (string) $newer_id ), get_post_meta( $row_id, $key, false ) );
+	}
+
+	public function test_restore_leaves_properties_the_user_cannot_edit_alone(): void {
+		$admin_id = $this->create_user( 'administrator' );
+		wp_set_current_user( $admin_id );
+		$collection_id = $this->create_collection();
+		$field_id      = (int) get_post_meta( $collection_id, 'cortext_fields', true );
+
+		// The Author's own row, in the admin's collection.
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$row_id      = $this->create_row( $collection_id );
+		$revision_id = $this->create_revision( $row_id, array( 'post_title' => 'Old title' ) );
+		$this->add_revision_meta( $revision_id, "field-{$field_id}", 'Old value' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Set by the admin' );
+
+		$response = $this->restore_revision( $row_id, $revision_id );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 'Old title', get_post( $row_id )->post_title );
+		$this->assertSame( 'Set by the admin', get_post_meta( $row_id, "field-{$field_id}", true ) );
+	}
+
 	public function test_restore_filters_deleted_fields_from_historical_collection_schema(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 

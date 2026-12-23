@@ -15,6 +15,7 @@ import {
 	useMemo,
 	useReducer,
 	useRef,
+	useState,
 } from '@wordpress/element';
 
 // Lazy-loading Canvas keeps its Cortext subtree (publish toggle, page
@@ -31,6 +32,10 @@ import {
 const Canvas = lazy( () =>
 	import( /* webpackChunkName: "editor" */ '../components/Canvas' )
 );
+// The graph pulls in a layout library, so it loads when first opened.
+const GraphPane = lazy( () =>
+	import( /* webpackChunkName: "graph" */ '../components/graph/GraphPane' )
+);
 import CanvasSkeleton from '../components/CanvasSkeleton';
 import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
@@ -44,6 +49,7 @@ import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
 import { CanvasProgressBar } from '../components/Skeleton';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import CortextSnackbars from '../components/CortextSnackbars';
+import DocumentVisibilityHost from '../components/DocumentVisibilityHost';
 import { useSurfaceFocusIntent } from '../components/SurfaceFocusContext';
 import { useActiveEditor } from '../components/ActiveEditorContext';
 import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocus';
@@ -84,10 +90,14 @@ function LoadingPane( { active } ) {
 	);
 }
 
-function NotFoundPane() {
+function NotFoundPane( { forbidden = false } ) {
 	return (
 		<div className="cortext-canvas__empty">
-			<p>{ __( "That document doesn't exist.", 'cortext' ) }</p>
+			<p>
+				{ forbidden
+					? __( "You don't have access to this document.", 'cortext' )
+					: __( "That document doesn't exist.", 'cortext' ) }
+			</p>
 		</div>
 	);
 }
@@ -227,6 +237,13 @@ export default function EntityRoute( { history } ) {
 		displayedDocumentId,
 		displayedPostType,
 	} = state;
+	// The graph mounts the first time it opens and stays, keeping its layout.
+	const [ hasOpenedGraph, setHasOpenedGraph ] = useState( false );
+	useEffect( () => {
+		if ( active.kind === 'graph' ) {
+			setHasOpenedGraph( true );
+		}
+	}, [ active.kind ] );
 	// A template opens in the same canvas as a document, but it's loaded as
 	// it is: it has no place in the tree or collections to look up.
 	const isTemplateTarget =
@@ -305,6 +322,7 @@ export default function EntityRoute( { history } ) {
 		// Chrome's default blend from washing out the transition to white.
 		if (
 			after.active.kind === 'traits' ||
+			after.active.kind === 'graph' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'usage-stats' ||
 			after.active.kind === 'import' ||
@@ -517,6 +535,7 @@ export default function EntityRoute( { history } ) {
 			entity,
 			isResolving,
 			notFound,
+			forbidden,
 			id: resolvedFor,
 		} = documentResolution;
 		if ( resolvedFor !== target.id ) {
@@ -542,6 +561,7 @@ export default function EntityRoute( { history } ) {
 			dispatch( {
 				type: 'DOCUMENT_NOT_FOUND',
 				id: target.id,
+				forbidden,
 			} );
 		}
 	}, [
@@ -742,6 +762,20 @@ export default function EntityRoute( { history } ) {
 				<WorkspacePane active={ active.kind === 'traits' }>
 					<TraitsPane isActive={ active.kind === 'traits' } />
 				</WorkspacePane>
+				{ hasOpenedGraph ? (
+					<WorkspacePane active={ active.kind === 'graph' }>
+						<Suspense fallback={ null }>
+							<GraphPane
+								isActive={ active.kind === 'graph' }
+								focusId={
+									state.target.kind === 'graph'
+										? state.target.focusId
+										: null
+								}
+							/>
+						</Suspense>
+					</WorkspacePane>
+				) : null }
 				<WorkspacePane active={ active.kind === 'templates' }>
 					<TemplatesPane
 						isActive={ active.kind === 'templates' }
@@ -785,13 +819,14 @@ export default function EntityRoute( { history } ) {
 					active={ active.kind === 'document-not-found' }
 					paneRef={ notFoundPaneRef }
 				>
-					<NotFoundPane />
+					<NotFoundPane forbidden={ Boolean( active.forbidden ) } />
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'loading' }>
 					<LoadingPane active={ active.kind === 'loading' } />
 				</WorkspacePane>
 			</div>
 			<CortextSnackbars />
+			<DocumentVisibilityHost />
 		</>
 	);
 }

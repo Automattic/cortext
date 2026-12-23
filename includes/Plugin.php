@@ -12,12 +12,14 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
+use Cortext\Abilities\DocumentGet;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
 use Cortext\Block\Bookmark;
 use Cortext\Block\Callout;
 use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
+use Cortext\Compat\XmlRpcGuard;
 use Cortext\Documents\KindOfBackfill;
 use Cortext\Editor\BlockLossRevision;
 use Cortext\Editor\DocumentCoverBlock;
@@ -34,6 +36,7 @@ use Cortext\Frontend\Assets;
 use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\PropertyRenderer;
+use Cortext\Frontend\PublicAuthor;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
@@ -50,10 +53,12 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
+use Cortext\Rest\DocumentVisibilityController;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
 use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
+use Cortext\Rest\GraphController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
@@ -89,6 +94,7 @@ final class Plugin {
 	public function boot(): void {
 
 		( new IndexedDefaultMetadata() )->register();
+		( new XmlRpcGuard() )->register();
 		( new Screen() )->register();
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
@@ -124,11 +130,13 @@ final class Plugin {
 		( new PropertyBindings( $property_text ) )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
+		( new GraphController() )->register();
 		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
 		( new PeopleController() )->register();
 		( new CollectionsController() )->register();
 		( new DocumentLocatorController() )->register();
+		( new DocumentVisibilityController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new RestoreRevisionController() )->register();
 		( new ExperimentsController() )->register();
@@ -146,6 +154,7 @@ final class Plugin {
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();
 		( new AdminBar() )->register();
+		( new PublicAuthor() )->register();
 		( new MentionRenderer() )->register();
 		( new PropertyRenderer( $property_text ) )->register();
 		( new ToDoListRenderer() )->register();
@@ -159,6 +168,7 @@ final class Plugin {
 		( new Preferences() )->register();
 		( new SiteAppearance() )->register();
 		( new Abilities() )->register();
+		( new DocumentGet() )->register();
 		( new WriteAbilities() )->register();
 	}
 

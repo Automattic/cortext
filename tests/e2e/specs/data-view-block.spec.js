@@ -1438,8 +1438,25 @@ test.describe( 'Collection view block', () => {
 				return stored.view_list.map( ( view ) => view.title );
 			};
 
-			await dragTab( 2, 0, () => page.mouse.up() );
+			await dragTab( 2, 0, async () => {
+				// The tab's place shows the drop outline under its lifted
+				// copy, at full strength.
+				const place = canvas.locator(
+					'.cortext-collection-view-bar__tab.cortext-drop-placeholder'
+				);
+				await expect( place ).toHaveCount( 1 );
+				await expect( place ).toHaveCSS( 'opacity', '1' );
+				await expect(
+					canvas.locator(
+						'.cortext-collection-view-bar__tab-copy.cortext-drag-lift'
+					)
+				).toHaveText( 'Three' );
+				await page.mouse.up();
+			} );
 			await expect( tabs ).toHaveText( [ 'Three', 'One', 'Two' ] );
+			await expect(
+				canvas.locator( '.cortext-drop-placeholder' )
+			).toHaveCount( 0 );
 			// The view on screen stays the one that was, now second.
 			await expect( tabs.nth( 1 ) ).toHaveAttribute(
 				'aria-selected',
@@ -1454,6 +1471,24 @@ test.describe( 'Collection view block', () => {
 			await page.mouse.up();
 			await expect( tabs ).toHaveText( [ 'Three', 'One', 'Two' ] );
 			expect( await storedTitles() ).toEqual( [ 'Three', 'One', 'Two' ] );
+
+			// Without a mouse, the open view's menu moves it.
+			await tabs.nth( 1 ).focus();
+			await page.keyboard.press( 'Shift+F10' );
+			const moveRight = page.getByRole( 'menuitem', {
+				name: 'Move right',
+			} );
+			await expect( moveRight ).toBeVisible();
+			await moveRight.focus();
+			await page.keyboard.press( 'Enter' );
+			await expect( tabs ).toHaveText( [ 'Three', 'Two', 'One' ] );
+			await expect( tabs.nth( 2 ) ).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
+			await expect
+				.poll( storedTitles, { timeout: 15_000 } )
+				.toEqual( [ 'Three', 'Two', 'One' ] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -4404,14 +4439,6 @@ test.describe( 'Collection view block', () => {
 			} );
 			fixture.fieldADeleted = true;
 
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: { cortext_fields: [ String( fixture.fieldB.id ) ] },
-				},
-			} );
-
 			await admin.visitAdminPage(
 				'admin.php',
 				`page=cortext&p=/${ fixture.page.id }`
@@ -4993,7 +5020,7 @@ test.describe( 'Collection view block', () => {
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 			const editing = canvas.locator( '.cortext-editable-cell--editing' );
 			await canvas
-				.getByRole( 'cell' )
+				.getByRole( 'gridcell' )
 				.getByRole( 'button', { name: 'Publisher', exact: true } )
 				.click();
 			await expect( editing ).toHaveCount( 1 );
@@ -6532,8 +6559,37 @@ test.describe( 'Collection view block', () => {
 			await page.mouse.move( to.x + to.width - 2, to.y + to.height / 2, {
 				steps: 5,
 			} );
+			// The file's place shows the drop outline under its lifted copy.
+			await expect(
+				editor.locator(
+					'.cortext-files-edit__item.cortext-drop-placeholder--card'
+				)
+			).toHaveCount( 1 );
+			await expect(
+				page.locator( '.cortext-files-edit__drag-copy' )
+			).toHaveCount( 1 );
 			await page.mouse.up();
 			await expect.poll( savedIds ).toEqual( [ third.id, first.id ] );
+
+			// Without a mouse: Space picks the tile up, an arrow moves it and
+			// Space drops it, with the popover still open. Each key waits
+			// for what the screen reader hears.
+			const thirdHandle = editor.getByRole( 'button', {
+				name: `Reorder files-third-${ suffix }.png`,
+			} );
+			await thirdHandle.focus();
+			await page.keyboard.press( 'Space' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
+			).toBeAttached();
+			await page.keyboard.press( 'ArrowRight' );
+			await expect(
+				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
+			).toBeAttached();
+			await page.keyboard.press( 'Space' );
+			await expect.poll( savedIds ).toEqual( [ first.id, third.id ] );
+			await expect( editor ).toBeVisible();
+			await expect( thirdHandle ).toBeFocused();
 
 			await page.keyboard.press( 'Escape' );
 			await page.reload();
@@ -8351,7 +8407,8 @@ test.describe( 'Collection view block', () => {
 			// Author header that's well clear of the right-edge resizer
 			// (~6px), then drag past the midpoint of the Notes header so
 			// Author lands after Notes. Author is data index 1 (title is 0).
-			const table = canvas.locator( '.dataviews-view-table' );
+			// The dragged copy is a table too; this is the one on the page.
+			const table = canvas.locator( '.dataviews-view-table' ).first();
 			const dataHeaders = tableDataHeaders( table );
 			const authorTh = dataHeaders.nth( 1 );
 			const authorBox = await authorTh.boundingBox();
@@ -8367,9 +8424,15 @@ test.describe( 'Collection view block', () => {
 			await page.mouse.move( startX, startY );
 			await page.mouse.down();
 			await page.mouse.move( startX + 10, startY, { steps: 4 } );
-			await expect(
-				canvas.locator( '.cortext-column-drag-preview' )
-			).toContainText( 'Author' );
+			// The copy is the header itself, lifted, at the header's width.
+			const dragCopy = canvas.locator(
+				'.cortext-drag-lift.cortext-column-drag-copy'
+			);
+			await expect( dragCopy ).toContainText( 'Author' );
+			const dragCopyBox = await dragCopy.boundingBox();
+			expect(
+				Math.abs( dragCopyBox.width - authorBox.width )
+			).toBeLessThan( 1 );
 			await page.mouse.move(
 				notesBox.x + notesBox.width * 0.75,
 				notesBox.y + notesBox.height / 2,
@@ -8401,11 +8464,80 @@ test.describe( 'Collection view block', () => {
 			await expect(
 				notesTh.evaluate( ( el ) => el.style.transform )
 			).resolves.toBe( notesTransform );
-			const notesCellDragBox = await notesCell.boundingBox();
+			// The rows move with their headers: Notes' cell slides over by
+			// Author's width, like its header.
+			await expect
+				.poll( async () => {
+					const box = await notesCell.boundingBox();
+					return Math.round(
+						box.x - ( notesCellBox.x - authorBox.width )
+					);
+				} )
+				.toBe( 0 );
+
+			// Author's place, now after Notes, is a dashed outline from its
+			// header down to its last row, with its content hidden.
+			const lastAuthorCell = tableDataCells(
+				table.locator( 'tbody > tr' ).last()
+			).nth( 1 );
+			await expect( authorTh ).toHaveClass(
+				/cortext-column-drag-source/
+			);
+			await expect( lastAuthorCell ).toHaveClass(
+				/cortext-column-drag-source/
+			);
+			await expect
+				.poll( async () => {
+					const box = await authorTh.boundingBox();
+					return Math.round(
+						box.x -
+							( notesBox.x + notesBox.width - authorBox.width )
+					);
+				} )
+				.toBe( 0 );
+			const outline = await authorTh.evaluate( ( el ) => {
+				const win = el.ownerDocument.defaultView;
+				const before = win.getComputedStyle( el, '::before' );
+				return {
+					border: before.borderTopStyle,
+					height: Number.parseFloat( before.height ),
+					labelVisibility: win.getComputedStyle(
+						el.querySelector(
+							'.dataviews-view-table-header-button'
+						)
+					).visibility,
+				};
+			} );
+			const authorThDragBox = await authorTh.boundingBox();
+			const lastAuthorCellBox = await lastAuthorCell.boundingBox();
+			expect( outline.border ).toBe( 'dashed' );
+			expect( outline.labelVisibility ).toBe( 'hidden' );
 			expect(
-				Math.abs( notesCellDragBox.x - notesCellBox.x )
-			).toBeLessThan( 1 );
+				Math.abs(
+					outline.height -
+						( lastAuthorCellBox.y +
+							lastAuthorCellBox.height -
+							authorThDragBox.y )
+				)
+			).toBeLessThan( 2 );
 			await page.mouse.up();
+
+			// The header lands at its new place, after Notes, with its
+			// content back and no outline left.
+			const authorHeaderCell = dataHeaders.filter( {
+				hasText: 'Author',
+			} );
+			await expect( dragCopy ).toHaveCount( 0 );
+			await expect( dataHeaders.nth( 2 ) ).toContainText( 'Author' );
+			await expect( authorHeaderCell ).not.toHaveClass(
+				/cortext-column-drag-source/
+			);
+			await expect( headerButton( 'Author' ) ).toBeVisible();
+			await expect
+				.poll( () =>
+					authorHeaderCell.evaluate( ( el ) => el.style.transform )
+				)
+				.toBe( '' );
 
 			await page.evaluate( async () => {
 				await window.wp.data.dispatch( 'core/editor' ).savePost();
@@ -8469,6 +8601,134 @@ test.describe( 'Collection view block', () => {
 			);
 		}
 	} );
+
+	test( 'moves a column with the keyboard from its menu', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+
+			fixture.collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Keyboard move ${ suffix }`,
+					status: 'private',
+				},
+			} );
+
+			const createField = async ( title ) => {
+				const f = await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+					data: { title, type: 'text' },
+				} );
+				fixture.fieldIds.push( f.id );
+				return f;
+			};
+
+			const fieldA = await createField( 'Author' );
+			const fieldB = await createField( 'Notes' );
+
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Sample',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Column keyboard move page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [
+							'title',
+							`field-${ fieldA.id }`,
+							`field-${ fieldB.id }`,
+						],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const table = canvas.locator( '.dataviews-view-table' );
+			const dataHeaders = tableDataHeaders( table );
+			const authorButton = dataHeaders
+				.filter( { hasText: 'Author' } )
+				.locator( '.cortext-column-header-trigger' );
+			await expect( authorButton ).toBeVisible();
+			await expect( dataHeaders.nth( 1 ) ).toContainText( 'Author' );
+
+			const moveAuthor = async ( item ) => {
+				await authorButton.focus();
+				await authorButton.press( 'Enter' );
+				await expect(
+					page.getByRole( 'menuitem', { name: 'Rename' } )
+				).toBeFocused();
+				// Type-ahead to the Column submenu, then into it.
+				await page.keyboard.type( 'Column' );
+				await expect(
+					page.getByRole( 'menuitem', { name: 'Column' } )
+				).toBeFocused();
+				await page.keyboard.press( 'ArrowRight' );
+				await expect(
+					page.getByRole( 'menuitem', { name: 'Move left' } )
+				).toBeFocused();
+				if ( item === 'Move right' ) {
+					await page.keyboard.press( 'ArrowDown' );
+				}
+				await expect(
+					page.getByRole( 'menuitem', { name: item } )
+				).toBeFocused();
+				await page.keyboard.press( 'Enter' );
+				await expect( page.getByRole( 'menu' ) ).toHaveCount( 0 );
+			};
+
+			await moveAuthor( 'Move right' );
+			await expect( dataHeaders.nth( 1 ) ).toContainText( 'Notes' );
+			await expect( dataHeaders.nth( 2 ) ).toContainText( 'Author' );
+
+			await moveAuthor( 'Move left' );
+			await expect( dataHeaders.nth( 1 ) ).toContainText( 'Author' );
+			await expect( dataHeaders.nth( 2 ) ).toContainText( 'Notes' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'creates, renames, duplicates, and deletes fields without leaving the block', async ( {
 		admin,
 		page,

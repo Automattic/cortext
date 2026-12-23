@@ -120,7 +120,10 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 .cortext-shell__canvas {
 	position: relative;
 	z-index: 1;
-	overflow: hidden;
+	// Clip, not hidden: a hidden box can still be scrolled from code, and
+	// scrolling a block into view inside the editor iframe (selecting it in
+	// the List View, for one) would slide the top bar out by its height.
+	overflow: clip;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
@@ -504,6 +507,28 @@ body.cortext-hide-block-settings-menu .block-editor-block-mover {
 .cortext-canvas__editor
 .block-editor-block-list__layout > .block-editor-block-list__block.is-document-owner + .block-editor-block-list__insertion-point {
 	display: none;
+}
+
+// tech-debt.md#td-canvas-drop-copy: a copy of the dragged blocks marks where
+// they land (`useBlockDropCopy`), so the editor's own marks would be a second
+// one.
+body[data-cortext-drop-copy] {
+
+	.block-editor-block-list__insertion-point,
+	.block-editor-block-popover__drop-zone {
+		visibility: hidden;
+	}
+}
+
+// The editor moves its block toolbar away from a drag with a 1ms animation that
+// it skips under reduced motion, where the toolbar only turns transparent: it
+// stays over the canvas and stops drops there. Nothing is seen to move, so play
+// it there too. Moving it without the animation makes Chrome cancel the drag.
+@media (prefers-reduced-motion: reduce) {
+
+	.is-dragging-components-draggable .components-popover.block-editor-block-list__block-popover {
+		animation: hide-during-dragging 1ms linear forwards;
+	}
 }
 
 // tech-debt.md#td-row-detail-toolbar-isolation: while row peek/modal

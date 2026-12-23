@@ -61,6 +61,10 @@ final class DocumentPlacement {
 		update_post_meta( $post_id, self::OUTSIDE_TREE_META, '1' );
 	}
 
+	public static function place_in_tree( int $post_id ): void {
+		delete_post_meta( $post_id, self::OUTSIDE_TREE_META );
+	}
+
 	/**
 	 * `meta_query` clause that keeps only documents in the page tree.
 	 *

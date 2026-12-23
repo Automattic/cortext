@@ -27,6 +27,7 @@ import {
 	page,
 	plus,
 	search,
+	share,
 	tag,
 	wordpress,
 } from '@wordpress/icons';
@@ -69,7 +70,7 @@ const sidebarToggleIcon = (
 	</svg>
 );
 
-import { DndContext, DragOverlay, pointerWithin } from '@dnd-kit/core';
+import { DndContext, DragOverlay } from '@dnd-kit/core';
 
 import { openCommandPalette } from './CommandPalette';
 import { collectionIcon } from './cortextIcons';
@@ -96,6 +97,7 @@ import {
 	parseIdFromUri,
 	parseSplatUri,
 	SETTINGS_URI,
+	GRAPH_URI,
 	TRAITS_URI,
 } from '../router/useResolveEntity';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
@@ -111,7 +113,6 @@ import useTrashedDocuments from '../hooks/useTrashedDocuments';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	DocumentsProvider,
-	documentTitle,
 	favoriteIdentForRecord,
 	favoriteKey,
 	favoriteKeyForRecord,
@@ -137,8 +138,9 @@ import {
 import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
-import DocumentRow from './sidebar/DocumentRow';
+import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
+import MoveDocumentModal from './sidebar/MoveDocumentModal';
 import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
@@ -211,7 +213,9 @@ export default function Sidebar( {
 		toggleExpand,
 		expand,
 		loadBranch,
+		loadWholeBranch,
 		loadMore,
+		moveRecords,
 		refreshBranch,
 		refreshLoadedBranches,
 		getBranch,
@@ -264,6 +268,11 @@ export default function Sidebar( {
 	const openTraits = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
 	}, [ navigate ] );
+	const isGraphActive =
+		routeUri === GRAPH_URI || routeUri?.startsWith( `${ GRAPH_URI }/` );
+	const openGraph = useCallback( () => {
+		navigate( { to: '/$', params: { _splat: GRAPH_URI } } );
+	}, [ navigate ] );
 	const { isSelected: isRowSelected, selectRecord: onRowSelect } =
 		useDocumentSelection( { selectedId, selectedCollectionId } );
 	const adminUrl = window.cortextSettings?.adminUrl ?? '/wp-admin/';
@@ -302,6 +311,7 @@ export default function Sidebar( {
 	// `{ use: false }` lists the templates to edit them. `{ use: true, input }`
 	// lists them to create a document from one, with `input` such as a parent.
 	const [ templatesModal, setTemplatesModal ] = useState( null );
+	const [ movingRecord, setMovingRecord ] = useState( null );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const [ isAppearanceFromSettings, setIsAppearanceFromSettings ] =
@@ -443,16 +453,30 @@ export default function Sidebar( {
 	// the DnD hook has to resolve before any `useCallback` that lists them as
 	// deps. Otherwise their `const` bindings sit in the temporal dead zone
 	// when the callback's dep array is evaluated and React throws on render.
-	const { sensors, draggedId, draggedPage, activeDrop, handlers } =
-		useSidebarDnd( {
-			pages,
-			expandedIds,
-			expand,
-			loadBranch,
-			refreshBranch,
-			getBranch,
-			saveEntityRecord,
-		} );
+	const {
+		sensors,
+		accessibility: treeDragAccessibility,
+		collisionDetection: treeCollisionDetection,
+		dropAnimation: treeDropAnimation,
+		copyRef: treeDragCopyRef,
+		draggedId,
+		draggedPage,
+		draggedDepth,
+		activeDrop,
+		moveDocumentInto,
+		handlers,
+	} = useSidebarDnd( {
+		pages,
+		expandedIds,
+		expand,
+		loadBranch,
+		loadWholeBranch,
+		moveRecords,
+		refreshBranch,
+		getBranch,
+		saveEntityRecord,
+		createErrorNotice,
+	} );
 
 	const [ autoRenameId, setAutoRenameId ] = useState( null );
 	const archivedFooterRef = useRef( null );
@@ -779,6 +803,7 @@ export default function Sidebar( {
 		isHome: isRowHome,
 		onSetHome: onSetRowHome,
 		isHomeUpdating,
+		onMoveTo: setMovingRecord,
 		autoRenameId,
 		onAutoRenameConsumed: () => setAutoRenameId( null ),
 		onCreateChild: createDefaultChildPage,
@@ -887,6 +912,17 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
+						<Button
+							className="cortext-sidebar__quick-action cortext-sidebar__quick-action--graph"
+							label={ __( 'Graph', 'cortext' ) }
+							isPressed={ isGraphActive }
+							onClick={ openGraph }
+						>
+							<Icon icon={ share } size={ 16 } />
+							{ ! collapsed && (
+								<span>{ __( 'Graph', 'cortext' ) }</span>
+							) }
+						</Button>
 					</div>
 					{ ! collapsed && (
 						<DocumentsProvider { ...documentsHandlers }>
@@ -977,7 +1013,10 @@ export default function Sidebar( {
 
 								<DndContext
 									sensors={ sensors }
-									collisionDetection={ pointerWithin }
+									accessibility={ treeDragAccessibility }
+									collisionDetection={
+										treeCollisionDetection
+									}
 									onDragStart={ handlers.handleDragStart }
 									onDragOver={ handlers.handleDragOver }
 									onDragEnd={ handlers.handleDragEnd }
@@ -1232,11 +1271,15 @@ export default function Sidebar( {
 										</ul>
 									</SidebarSection>
 
-									<DragOverlay>
+									<DragOverlay
+										dropAnimation={ treeDropAnimation }
+									>
 										{ draggedPage ? (
-											<div className="cortext-sidebar__drag-preview">
-												{ documentTitle( draggedPage ) }
-											</div>
+											<DocumentRowDragCopy
+												record={ draggedPage }
+												depth={ draggedDepth }
+												copyRef={ treeDragCopyRef }
+											/>
 										) : null }
 									</DragOverlay>
 								</DndContext>
@@ -1352,6 +1395,16 @@ export default function Sidebar( {
 					onToggleCollapsed={ onToggleCollapsed }
 				/>
 			) }
+			{ movingRecord ? (
+				<MoveDocumentModal
+					record={ movingRecord }
+					records={ pages }
+					onMove={ ( parentId ) =>
+						moveDocumentInto( movingRecord.id, parentId )
+					}
+					onClose={ () => setMovingRecord( null ) }
+				/>
+			) : null }
 			{ templatesModal ? (
 				<TemplatesManagerModal
 					kind={ TEMPLATE_KIND_PAGE }

@@ -15,11 +15,16 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\Relations;
 use WP_Error;
 
 final class RowsFilterQuery {
 
 	private const MAX_GROUP_DEPTH = 2;
+
+	private const MAX_FILTER_LEAVES = 25;
+
+	private const MAX_SEARCH_TERMS = 9;
 
 	/**
 	 * Field schema cache keyed by collection post ID.
@@ -27,6 +32,13 @@ final class RowsFilterQuery {
 	 * @var array<int,array<string,array{id:int,key:string,type:string,sortable:bool,filterable:bool,operators:string[],system?:bool}>>
 	 */
 	private array $schema_cache = array();
+
+	/**
+	 * Creates a query for the editor, or for a public read.
+	 *
+	 * @param bool $public_view Whether relations sort by the rows visitors see.
+	 */
+	public function __construct( private bool $public_view = false ) {}
 
 	/**
 	 * Builds a row-query field schema for one collection.
@@ -126,6 +138,18 @@ final class RowsFilterQuery {
 			return $this->empty_sql_clauses();
 		}
 
+		if ( $this->count_filter_leaves( $filters ) > self::MAX_FILTER_LEAVES ) {
+			return new WP_Error(
+				'cortext_too_many_filters',
+				sprintf(
+					/* translators: %d: maximum number of filters */
+					__( 'Use %d filters or fewer.', 'cortext' ),
+					self::MAX_FILTER_LEAVES
+				),
+				array( 'status' => 400 )
+			);
+		}
+
 		$query = array( 'relation' => 'AND' );
 		foreach ( $filters as $filter ) {
 			$compiled = $this->compile_filter_node( $filter, $field_schema, $collection_id, 0 );
@@ -180,20 +204,22 @@ final class RowsFilterQuery {
 
 	/**
 	 * Compiles split-term search across title plus text-like meta fields.
+	 * Repeated terms count once, and only the first MAX_SEARCH_TERMS are used.
 	 *
 	 * @param string $search       Search string.
 	 * @param array  $field_schema Field schema from field_schema_for().
 	 * @return string SQL fragment without leading AND, or empty string.
 	 */
 	public function compile_search( string $search, array $field_schema ): string {
-		$terms = preg_split( '/\s+/', trim( $search ) );
-		$terms = is_array( $terms ) ? $terms : array();
-		$terms = array_values(
-			array_filter(
-				$terms,
-				static fn( $term ) => '' !== $term
-			)
-		);
+		$terms  = preg_split( '/\s+/', trim( $search ) );
+		$terms  = is_array( $terms ) ? $terms : array();
+		$unique = array();
+		foreach ( $terms as $term ) {
+			if ( '' !== $term ) {
+				$unique[ strtolower( $term ) ] ??= $term;
+			}
+		}
+		$terms = array_slice( array_values( $unique ), 0, self::MAX_SEARCH_TERMS );
 		if ( count( $terms ) === 0 ) {
 			return '';
 		}
@@ -347,7 +373,7 @@ final class RowsFilterQuery {
 
 	/**
 	 * Subquery for the title of a row's first relation chip: the earliest
-	 * stored target that isn't in the trash, which is the chip shown first.
+	 * stored target the reader sees, which is the chip shown first.
 	 * Untitled targets use the `#id` label the chip shows. LOWER() keeps the
 	 * order case-insensitive on SQLite, which drops a column's NOCASE
 	 * collation once the column is inside an expression.
@@ -357,12 +383,16 @@ final class RowsFilterQuery {
 	private function relation_title_sql( string $field_key ): string {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$hidden       = Relations::hidden_target_statuses( $this->public_view );
+		$placeholders = implode( ', ', array_fill( 0, count( $hidden ), '%s' ) );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		return $wpdb->prepare(
-			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
-			$field_key
+			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status NOT IN ({$placeholders}) ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
+			$field_key,
+			...$hidden
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 	}
 
 	/**
@@ -559,6 +589,24 @@ final class RowsFilterQuery {
 		}
 
 		return $this->compile_filter_leaf( $node, $field_schema, $collection_id );
+	}
+
+	/**
+	 * Counts the leaf filters in a filter list, including those inside groups.
+	 *
+	 * @param array $filters Filter list or group children.
+	 * @return int
+	 */
+	private function count_filter_leaves( array $filters ): int {
+		$count = 0;
+		foreach ( $filters as $node ) {
+			if ( is_array( $node ) && isset( $node['filters'] ) && is_array( $node['filters'] ) ) {
+				$count += $this->count_filter_leaves( $node['filters'] );
+			} else {
+				++$count;
+			}
+		}
+		return $count;
 	}
 
 	/**
@@ -827,16 +875,8 @@ final class RowsFilterQuery {
 
 	private function empty_meta_clause( string $key ): array {
 		return array(
-			'relation' => 'OR',
-			array(
-				'key'     => $key,
-				'compare' => 'NOT EXISTS',
-			),
-			array(
-				'key'     => $key,
-				'compare' => '=',
-				'value'   => '',
-			),
+			'key'     => $key,
+			'compare' => RowsMetaQuery::IS_EMPTY,
 		);
 	}
 

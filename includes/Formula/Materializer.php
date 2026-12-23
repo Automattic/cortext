@@ -21,10 +21,51 @@ use WP_Post;
 
 final class Materializer {
 
+	/** Rows loaded at once when recalculating a whole collection. */
+	private const CHUNK = 500;
+
 	public static function recompute_collection( int $collection_id ): void {
 		// tech-debt.md#td-formula-materialized-values: v0 keeps formula output fresh with synchronous materialization.
-		foreach ( self::row_ids_for_collection( $collection_id ) as $row_id ) {
-			self::recompute_row( $collection_id, $row_id );
+		$field_ids = self::formula_field_ids_in_order( $collection_id );
+		if ( array() === $field_ids ) {
+			return;
+		}
+		$relation_ids = self::relation_field_ids_read_by( $field_ids );
+		// A persistent cache is shared with other requests, so it keeps
+		// what it holds.
+		$drop = ! wp_using_ext_object_cache();
+
+		// Rows load in chunks, with the documents their formulas read
+		// through relations, and leave the cache once stored, so queries
+		// don't grow with each row and memory stays about the same.
+		foreach ( array_chunk( self::row_ids_for_collection( $collection_id ), self::CHUNK ) as $chunk ) {
+			_prime_post_caches( $chunk, false, true );
+			$linked = array();
+			foreach ( $chunk as $row_id ) {
+				foreach ( $relation_ids as $relation_id ) {
+					foreach ( Relations::relation_values( $row_id, $relation_id ) as $linked_id ) {
+						$linked[ $linked_id ] = true;
+					}
+				}
+			}
+			$linked = array_keys( array_diff_key( $linked, array_flip( $chunk ) ) );
+			foreach ( array_chunk( $linked, self::CHUNK ) as $group ) {
+				_prime_post_caches( $group, false, true );
+			}
+
+			foreach ( $chunk as $row_id ) {
+				$row = get_post( $row_id );
+				if ( $row instanceof WP_Post ) {
+					foreach ( $field_ids as $field_id ) {
+						self::materialize_field( $row, $field_id );
+					}
+				}
+			}
+			if ( $drop ) {
+				$loaded = array_merge( $chunk, $linked );
+				wp_cache_delete_multiple( $loaded, 'posts' );
+				wp_cache_delete_multiple( $loaded, 'post_meta' );
+			}
 		}
 	}
 
@@ -92,7 +133,7 @@ final class Materializer {
 			delete_post_meta( $row->ID, $key );
 			return;
 		}
-		// Rows are recomputed on every read, so skip the write when the stored
+		// Rows are recomputed on every editor read, so skip the write when the stored
 		// value already matches. Core's own check compares strictly, and a
 		// computed `2.0` never equals the stored `'2'`.
 		$stored = get_metadata_raw( 'post', $row->ID, $key, false );
@@ -145,6 +186,26 @@ final class Materializer {
 			$visit( $field_id );
 		}
 		return $ordered;
+	}
+
+	/**
+	 * @return int[]
+	 */
+	private static function relation_field_ids_read_by( array $formula_ids ): array {
+		$relation_ids = array();
+		foreach ( $formula_ids as $formula_id ) {
+			foreach ( self::stored_deps( $formula_id ) as $dep_id ) {
+				$type = (string) get_post_meta( $dep_id, 'type', true );
+				if ( 'rollup' === $type ) {
+					$dep_id = (int) get_post_meta( $dep_id, 'rollup_relation_field_id', true );
+					$type   = 'relation';
+				}
+				if ( $dep_id > 0 && 'relation' === $type ) {
+					$relation_ids[ $dep_id ] = true;
+				}
+			}
+		}
+		return array_keys( $relation_ids );
 	}
 
 	/**

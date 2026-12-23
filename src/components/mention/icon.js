@@ -3,14 +3,12 @@ import { isValidElement, renderToString } from '@wordpress/element';
 import * as icons from '@wordpress/icons';
 import { Icon } from '@wordpress/icons';
 
-import { isInTree } from '../../documents/capabilities';
 import { CORTEXT_GLYPHS } from '../cortextIcons';
 import { ICON_COLOR_BY_NAME } from '../iconColors';
 import { parseSvgIcon, svgIconDataUrl } from '../svgIcon';
 import { MENTION_ATTRIBUTE } from './constants';
 
 const COLLECTION_ICON = JSON.stringify( { type: 'wp', name: 'collection' } );
-const ROW_ICON = JSON.stringify( { type: 'wp', name: 'listItem' } );
 const HYDRATED_FOR_ATTRIBUTE = 'data-crtxt-icon-hydrated-for';
 const MENTION_SELECTED_CLASS = 'is-cortext-mention-selected';
 const ICON_ATTRIBUTES = [
@@ -100,9 +98,6 @@ export function mentionIconForRecord( record ) {
 	}
 	if ( record?.cortext_defines_trait === true ) {
 		return COLLECTION_ICON;
-	}
-	if ( ! isInTree( record ) ) {
-		return ROW_ICON;
 	}
 	return '';
 }
@@ -246,7 +241,7 @@ function fetchMentionTargetIcon( id ) {
 	// Cache icon lookups for this session. A mention keeps the icon found on
 	// first hydration; failed requests are dropped so a later mutation can retry.
 	const promise = apiFetch( {
-		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color`,
+		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,cortext_linked_color`,
 	} )
 		.then( async ( record ) => {
 			const icon = mentionIconForRecord( record );
@@ -264,6 +259,27 @@ function fetchMentionTargetIcon( id ) {
 
 	mentionTargetIconCache.set( id, promise );
 	return promise;
+}
+
+// Fills the lookup above from a document the caller has already read, such
+// as a picked `@` option, so a new mention draws its icon in its first frame
+// instead of the generic one while the request runs. The record needs the
+// fields `fetchMentionTargetIcon` asks for.
+export function primeMentionTargetIcon( record ) {
+	const id = record?.id;
+	if ( ! id || mentionTargetIconCache.has( id ) ) {
+		return;
+	}
+	const icon = mentionIconForRecord( record );
+	const color = record.cortext_linked_color ?? null;
+	mentionTargetIconCache.set(
+		id,
+		fetchMentionIconImageUrl( icon ).then( ( imageUrl ) => ( {
+			icon,
+			imageUrl,
+			color,
+		} ) )
+	);
 }
 
 // What a mention shows of its target: its icon and, for a collection or a

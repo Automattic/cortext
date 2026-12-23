@@ -18,6 +18,13 @@ jest.mock( '@wordpress/interface', () => ( { store: {} } ) );
 jest.mock( '../../../src/blocks/property-bindings', () => ( {
 	PropertyBindingsFields: () => null,
 } ) );
+jest.mock( '@wordpress/keyboard-shortcuts', () => ( {
+	store: {},
+	useShortcut: jest.fn(),
+} ) );
+jest.mock( '../../../src/components/CortextListViewSidebar', () =>
+	jest.fn( () => null )
+);
 jest.mock( '@wordpress/components', () => {
 	const React = require( 'react' );
 	const MotionDiv = React.forwardRef(
@@ -59,7 +66,9 @@ jest.mock( '@wordpress/components', () => {
 			</div>
 		),
 		__unstableMotion: { div: MotionDiv },
-		Button: ( { children } ) => <button>{ children }</button>,
+		Button: React.forwardRef( ( { children }, ref ) => (
+			<button ref={ ref }>{ children }</button>
+		) ),
 		Tooltip: ( { children } ) => children,
 	};
 } );
@@ -79,9 +88,10 @@ jest.mock( '../../../src/components/initEditor', () => ( {
 jest.mock( '../../../src/hooks/useAutosave', () => jest.fn() );
 jest.mock( '../../../src/hooks/useDelayedFlag', () => jest.fn() );
 jest.mock( '../../../src/hooks/usePostLock', () => jest.fn() );
+let mockIsRevisionsMode = false;
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	useRevisionControls: () => ( {
-		isRevisionsMode: false,
+		isRevisionsMode: mockIsRevisionsMode,
 	} ),
 } ) );
 jest.mock( '../../../src/hooks/viewTransition', () => ( {
@@ -132,11 +142,11 @@ jest.mock( '../../../src/components/Skeleton', () => ( {
 jest.mock( '../../../src/components/WorkspaceTopBar', () => ( {
 	TopBarActionsFill: ( { children } ) => children,
 } ) );
+jest.mock( '../../../src/components/OutlineRail', () => () => null );
 jest.mock( '../../../src/components/DocumentInspectorSidebar', () => ( {
 	__esModule: true,
 	default: jest.fn( () => null ),
 	DOCUMENT_INSPECTOR: 'cortext/document-inspector',
-	INSPECTOR_SCOPE: 'cortext',
 	InspectorSidebarSlot: () => null,
 	getActiveInspectorArea: jest.fn(),
 	isInspectorArea: jest.fn(),
@@ -167,6 +177,7 @@ import DocumentPublishToggle from '../../../src/components/DocumentPublishToggle
 import EditorBody from '../../../src/components/EditorBody';
 import DocumentInspectorSidebar from '../../../src/components/DocumentInspectorSidebar';
 import CortextInserterSidebar from '../../../src/components/CortextInserterSidebar';
+import CortextListViewSidebar from '../../../src/components/CortextListViewSidebar';
 import { DocumentPropertiesProvider } from '../../../src/components/DocumentPropertiesContext';
 import TemplateBar from '../../../src/components/TemplateBar';
 import useTemplateEditing from '../../../src/templates/useTemplateEditing';
@@ -343,8 +354,10 @@ describe( 'CanvasEditor', () => {
 		useDispatch.mockReturnValue( {
 			disableComplementaryArea: jest.fn(),
 			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
 			resetPost: jest.fn(),
 			setIsInserterOpened: jest.fn(),
+			setIsListViewOpened: jest.fn(),
 		} );
 		useSelect.mockReturnValue( false );
 		useAutosave.mockReturnValue( {
@@ -361,6 +374,7 @@ describe( 'CanvasEditor', () => {
 		EditorBody.mockClear();
 		DocumentInspectorSidebar.mockClear();
 		CortextInserterSidebar.mockClear();
+		CortextListViewSidebar.mockClear();
 		DocumentPropertiesProvider.mockClear();
 	} );
 
@@ -608,8 +622,10 @@ describe( 'CanvasEditor', () => {
 		useDispatch.mockReturnValue( {
 			disableComplementaryArea: jest.fn(),
 			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
 			resetPost: jest.fn(),
 			setIsInserterOpened,
+			setIsListViewOpened: jest.fn(),
 		} );
 
 		render(
@@ -625,5 +641,120 @@ describe( 'CanvasEditor', () => {
 
 		expect( setIsInserterOpened ).toHaveBeenCalledWith( false );
 		expect( CortextInserterSidebar ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the overview on a read-only document, with its tree locked', () => {
+		// Both panels report open: the inserter gives way on a read-only
+		// document, the overview stays.
+		useSelect.mockReturnValue( true );
+
+		render(
+			<CanvasEditor
+				{ ...editorProps }
+				post={ {
+					id: 7,
+					status: 'crtxt_archived',
+					type: 'crtxt_document',
+				} }
+			/>
+		);
+
+		expect( CortextInserterSidebar ).not.toHaveBeenCalled();
+		expect( CortextListViewSidebar.mock.calls.at( -1 )[ 0 ] ).toEqual( {
+			isLocked: true,
+		} );
+	} );
+
+	it( 'closes an already-open inserter while a revision shows', () => {
+		const setIsInserterOpened = jest.fn();
+		mockIsRevisionsMode = true;
+		useSelect.mockReturnValue( true );
+		useDispatch.mockReturnValue( {
+			disableComplementaryArea: jest.fn(),
+			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
+			resetPost: jest.fn(),
+			setIsInserterOpened,
+			setIsListViewOpened: jest.fn(),
+		} );
+
+		try {
+			render(
+				<CanvasEditor
+					{ ...editorProps }
+					post={ {
+						id: 7,
+						status: 'publish',
+						type: 'crtxt_document',
+					} }
+				/>
+			);
+		} finally {
+			mockIsRevisionsMode = false;
+		}
+
+		expect( setIsInserterOpened ).toHaveBeenCalledWith( false );
+		expect( CortextInserterSidebar ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes an already-open overview while a revision shows', () => {
+		const setIsListViewOpened = jest.fn();
+		mockIsRevisionsMode = true;
+		useSelect.mockReturnValue( true );
+		useDispatch.mockReturnValue( {
+			disableComplementaryArea: jest.fn(),
+			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
+			resetPost: jest.fn(),
+			setIsInserterOpened: jest.fn(),
+			setIsListViewOpened,
+		} );
+
+		try {
+			render(
+				<CanvasEditor
+					{ ...editorProps }
+					post={ {
+						id: 7,
+						status: 'publish',
+						type: 'crtxt_document',
+					} }
+				/>
+			);
+		} finally {
+			mockIsRevisionsMode = false;
+		}
+
+		expect( setIsListViewOpened ).toHaveBeenCalledWith( false );
+		expect( CortextListViewSidebar ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes an already-open overview on a collection', () => {
+		const setIsListViewOpened = jest.fn();
+		definesTrait.mockReturnValue( true );
+		useSelect.mockReturnValue( true );
+		useDispatch.mockReturnValue( {
+			disableComplementaryArea: jest.fn(),
+			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
+			resetPost: jest.fn(),
+			setIsInserterOpened: jest.fn(),
+			setIsListViewOpened,
+		} );
+
+		render(
+			<CanvasEditor
+				{ ...editorProps }
+				post={ {
+					id: 7,
+					status: 'publish',
+					type: 'crtxt_document',
+					crtxt_trait: [ 3 ],
+				} }
+			/>
+		);
+
+		expect( setIsListViewOpened ).toHaveBeenCalledWith( false );
+		expect( CortextListViewSidebar ).not.toHaveBeenCalled();
 	} );
 } );

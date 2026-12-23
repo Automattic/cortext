@@ -301,7 +301,7 @@ final class Importer {
 			if ( ! is_array( $prop ) ) {
 				continue;
 			}
-			$field_id = $this->create_field( (string) $name, $prop );
+			$field_id = $this->create_field( (int) $collection_id, (string) $name, $prop );
 			if ( $field_id instanceof WP_Error ) {
 				$this->discard_partial_collection( (int) $collection_id, $field_ids );
 				return $field_id;
@@ -463,7 +463,7 @@ final class Importer {
 				$this->refresh_options( $field_map[ $prop_id ]['id'], $prop );
 				continue;
 			}
-			$field_id = $this->create_field( (string) $name, $prop );
+			$field_id = $this->create_field( $collection_id, (string) $name, $prop );
 			if ( $field_id instanceof WP_Error ) {
 				$this->discard_fields( $added );
 				return $field_id;
@@ -815,7 +815,7 @@ final class Importer {
 				function ( array $giving_up ) use ( $collection_id, $samples, $data_source_id, &$notes ) {
 					$static_ids = array();
 					foreach ( $giving_up as $name => $formula ) {
-						$field_id = $this->create_field( (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+						$field_id = $this->create_field( $collection_id, (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
 						if ( $field_id instanceof WP_Error ) {
 							return $field_id;
 						}
@@ -1024,7 +1024,7 @@ final class Importer {
 				if ( null === $note ) {
 					continue;
 				}
-				$field_id = $this->create_field( (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
+				$field_id = $this->create_field( (int) $source['collection_id'], (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
 				if ( $field_id instanceof WP_Error ) {
 					return $field_id;
 				}
@@ -2707,8 +2707,8 @@ final class Importer {
 		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
 		$ordered = array();
 		// Keep Notion's order. A row in Trash can't be linked to, so it's
-		// left out rather than failing the row's other links; Notion still
-		// has the link, so importing again after a restore brings it back.
+		// left out rather than failing the row's other links; a link that's
+		// already stored stays, so restoring the row brings it back.
 		foreach ( $page_ids as $page_id ) {
 			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
 				$ordered[] = $rows[ $page_id ];
@@ -2716,7 +2716,10 @@ final class Importer {
 		}
 
 		// Links that are already as Notion has them aren't written again.
-		if ( Relations::relation_values( $row_id, $field_id ) === Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) ) ) {
+		// Stored links to rows in Trash don't count.
+		$wanted  = Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) );
+		$current = Relations::relation_values( $row_id, $field_id );
+		if ( $wanted === $current || array_values( array_diff( $current, Relations::trashed_row_ids( $current ) ) ) === $wanted ) {
 			return false;
 		}
 		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
@@ -3250,13 +3253,14 @@ final class Importer {
 	 * actual save failure. The caller attaches the returned id to the
 	 * collection schema.
 	 *
-	 * @param string      $name         Property display name.
-	 * @param array       $prop         Notion property schema.
-	 * @param string|null $cortext_type Cortext type, when it doesn't follow
-	 *                                  from the Notion type.
+	 * @param int         $collection_id Collection the field belongs to.
+	 * @param string      $name          Property display name.
+	 * @param array       $prop          Notion property schema.
+	 * @param string|null $cortext_type  Cortext type, when it doesn't follow
+	 *                                   from the Notion type.
 	 * @return int|WP_Error Field id, 0 on skip, WP_Error on hard failure.
 	 */
-	private function create_field( string $name, array $prop, ?string $cortext_type = null ) {
+	private function create_field( int $collection_id, string $name, array $prop, ?string $cortext_type = null ) {
 		$notion_type = (string) ( $prop['type'] ?? '' );
 		if ( '' === $notion_type || 'title' === $notion_type ) {
 			return 0;
@@ -3268,10 +3272,11 @@ final class Importer {
 		}
 
 		$payload = array(
-			'title'  => self::property_title( $name ),
-			'status' => 'private',
-			'type'   => $cortext_type,
-			'meta'   => array(
+			'title'         => self::property_title( $name ),
+			'status'        => 'private',
+			'type'          => $cortext_type,
+			'collection_id' => $collection_id,
+			'meta'          => array(
 				self::META_FIELD_PROPERTY_ID => $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ),
 				self::META_FIELD_NOTION_TYPE => $notion_type,
 			),

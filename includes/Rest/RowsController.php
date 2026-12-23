@@ -20,6 +20,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\DataView;
+use Cortext\Block\PublicViewFields;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
@@ -36,6 +37,7 @@ use Cortext\Mention\People;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\Field;
 use Cortext\Relations;
@@ -233,6 +235,14 @@ final class RowsController {
 							'type'    => array( 'string', 'object' ),
 							'default' => '',
 						),
+						// The document showing the collection, signed, see
+						// PublicViewFields::source_token(). With `context=view`,
+						// its data-view blocks decide which properties the rows
+						// carry.
+						'source'       => array(
+							'type'    => 'string',
+							'default' => '',
+						),
 					),
 				),
 			)
@@ -242,11 +252,12 @@ final class RowsController {
 	/**
 	 * Permission gate for the rows endpoint.
 	 *
-	 * `context=edit` is the default editor path and requires `edit_posts`
-	 * plus read access to the collection. A collection's rows are readable by
-	 * whoever can read the collection.
+	 * `context=edit` is the default editor path and requires
+	 * `Document::CAPABILITY` plus read access to the collection. A
+	 * collection's rows are readable by whoever can read the collection.
 	 * `context=view` is the public opt-in: anyone may read rows from a
-	 * published collection.
+	 * published collection. Those rows carry only what the data-view blocks
+	 * of the `source` document show, see get_rows().
 	 *
 	 * @param WP_REST_Request $request Full request object.
 	 * @return bool|WP_Error
@@ -259,7 +270,7 @@ final class RowsController {
 		}
 
 		if ( 'edit' === $request['context'] ) {
-			if ( ! current_user_can( 'edit_posts' ) ) {
+			if ( ! current_user_can( Document::CAPABILITY ) ) {
 				return new WP_Error(
 					'rest_forbidden_context',
 					__( 'Sorry, you are not allowed to edit posts in this post type.', 'cortext' ),
@@ -308,11 +319,30 @@ final class RowsController {
 			return $collection;
 		}
 
-		$shape = (string) $request->get_param( 'shape' );
-		if ( 'ids' === $shape && 'edit' !== (string) $request->get_param( 'context' ) ) {
+		$is_edit = 'edit' === (string) $request->get_param( 'context' );
+		$shape   = (string) $request->get_param( 'shape' );
+		if ( 'ids' === $shape && ! $is_edit ) {
 			return new WP_Error(
 				'cortext_rows_ids_shape_requires_edit_context',
 				__( 'The ID-only response shape requires edit context.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		// A published view's filters arrive signed in `saved_view` or as a
+		// saved view's slug, so the view context takes none from the request.
+		if (
+			! $is_edit
+			&& (
+				'' !== trim( (string) $request->get_param( 'search' ) )
+				|| ! empty( $request->get_param( 'filters' ) )
+				|| ! empty( $request->get_param( 'calculations' ) )
+				|| is_array( $request->get_param( 'view' ) )
+			)
+		) {
+			return new WP_Error(
+				'cortext_rows_param_requires_edit_context',
+				__( 'Search, filters, calculations and unsaved views need edit context.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -322,13 +352,29 @@ final class RowsController {
 			return $saved_view;
 		}
 
-		$field_ids           = Document::collection_field_ids( $collection->ID );
+		$field_ids    = Document::collection_field_ids( $collection->ID );
+		$row_query    = new RowsFilterQuery( ! $is_edit );
+		$field_schema = $row_query->field_schema_for( $collection_id );
+		$public_keys  = null;
+		if ( ! $is_edit ) {
+			// A public page shows saved views. Its rows carry the properties
+			// those views show, filter, sort or group by, and nothing else,
+			// so neither the response nor a saved filter, sort or grouping
+			// reaches any other property.
+			$public_keys  = PublicViewFields::for_source( (string) $request->get_param( 'source' ), $collection_id, $field_ids );
+			$field_ids    = array_values(
+				array_filter(
+					$field_ids,
+					static fn( int $field_id ): bool => isset( $public_keys[ "field-{$field_id}" ] )
+				)
+			);
+			$field_schema = PublicViewFields::shown_schema( $field_schema, $public_keys );
+		}
+
 		$requested_fields    = $request->get_param( 'fields' );
 		$formatted_field_ids = is_array( $requested_fields )
 			? $this->filter_requested_field_ids( $requested_fields, $field_ids )
 			: $field_ids;
-		$row_query           = new RowsFilterQuery();
-		$field_schema        = $row_query->field_schema_for( $collection_id );
 		$collection_view     = $this->apply_collection_view( $request, $collection_id, $field_schema );
 		$fields              = $this->field_definitions( $field_ids, $field_schema );
 
@@ -416,11 +462,11 @@ final class RowsController {
 		$where_sql    = count( $where_parts ) > 0 ? '( ' . implode( ' AND ', $where_parts ) . ' )' : '';
 
 		// tech-debt.md#td-formula-materialized-values: volatile formula sort/filter reads materialized meta.
-		if ( $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
+		if ( $is_edit && $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
 
-		$row_statuses = $this->row_statuses_for_request( $collection_id );
+		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
 
 		if ( 'ids' === $shape ) {
 			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
@@ -452,6 +498,9 @@ final class RowsController {
 					$search,
 					'ids'
 				);
+				if ( is_wp_error( $query ) ) {
+					return $query;
+				}
 
 				$ids         = array_map( 'intval', (array) $query->posts );
 				$total       = (int) $query->found_posts;
@@ -477,6 +526,9 @@ final class RowsController {
 					$where_sql,
 					$filter_sql['join']
 				);
+				if ( is_wp_error( $response['calculations'] ) ) {
+					return $response['calculations'];
+				}
 			}
 
 			return new WP_REST_Response( $response, 200 );
@@ -488,6 +540,7 @@ final class RowsController {
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = ! $ctx->guest_emails;
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
@@ -518,6 +571,9 @@ final class RowsController {
 				$row_statuses,
 				$search
 			);
+			if ( is_wp_error( $query ) ) {
+				return $query;
+			}
 
 			$posts       = $query->posts;
 			$total       = (int) $query->found_posts;
@@ -531,7 +587,13 @@ final class RowsController {
 			_prime_post_caches( $related_ids, false, true );
 		}
 
-		FormulaMaterializer::recompute_posts( $collection_id, $posts );
+		// Uploaded icons, for the rows and the documents their chips name.
+		DocumentIdentity::prime_icon_images( array_merge( wp_list_pluck( $posts, 'ID' ), $related_ids ) );
+
+		// The view context serves stored formula values, so reads don't write.
+		if ( $is_edit ) {
+			FormulaMaterializer::recompute_posts( $collection_id, $posts );
+		}
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of
@@ -539,8 +601,8 @@ final class RowsController {
 		$this->prime_user_cache( $posts, $ctx );
 
 		$rows = array_map(
-			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx ) {
-				return $this->format_row( $post, $formatted_field_ids, $multi_field_ids, $ctx );
+			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx, $public_keys ) {
+				return $this->format_row( $post, $formatted_field_ids, $multi_field_ids, $ctx, $public_keys );
 			},
 			$posts
 		);
@@ -567,6 +629,9 @@ final class RowsController {
 				$where_sql,
 				$filter_sql['join']
 			);
+			if ( is_wp_error( $response['calculations'] ) ) {
+				return $response['calculations'];
+			}
 		}
 
 		return $this->with_public_cache_headers( new WP_REST_Response( $response, 200 ), $request );
@@ -782,7 +847,8 @@ final class RowsController {
 	 * @param string[]        $row_statuses  Post statuses visible to this request.
 	 * @param string          $search        Raw REST search parameter.
 	 * @param string          $fields        WP_Query `fields` value ('' or 'ids').
-	 * @return WP_Query
+	 * @return WP_Query|WP_Error Error when the database fails the query, so a
+	 *                           failure doesn't read as an empty collection.
 	 */
 	private function run_rows_query_fallback(
 		WP_REST_Request $request,
@@ -794,7 +860,9 @@ final class RowsController {
 		array $row_statuses,
 		string $search,
 		string $fields = ''
-	): WP_Query {
+	): WP_Query|WP_Error {
+		global $wpdb;
+
 		$query_args = $this->build_query_args( $request, $collection_id, $row_statuses );
 		if ( '' !== $fields ) {
 			$query_args['fields'] = $fields;
@@ -811,7 +879,9 @@ final class RowsController {
 			$request->get_param( 'group' )
 		);
 
-		$query = $scope->run( $query_args );
+		// Each query clears the last error, so check after every one.
+		$query  = $scope->run( $query_args );
+		$failed = '' !== $wpdb->last_error;
 
 		// WP_Query skips the count when the page is empty, so a page past the
 		// end reports 0 rows in total. Count on the first page instead, as
@@ -828,9 +898,22 @@ final class RowsController {
 			);
 			$query->found_posts   = $count_query->found_posts;
 			$query->max_num_pages = $count_query->max_num_pages;
+			$failed               = $failed || '' !== $wpdb->last_error;
 		}
 
-		return $query;
+		return $failed ? self::rows_query_failed() : $query;
+	}
+
+	/**
+	 * The error for a rows query the database failed, so a failure doesn't
+	 * read as an empty collection.
+	 */
+	private static function rows_query_failed(): WP_Error {
+		return new WP_Error(
+			'cortext_rows_query_failed',
+			__( "Couldn't load these documents.", 'cortext' ),
+			array( 'status' => 500 )
+		);
 	}
 
 	/**
@@ -895,7 +978,7 @@ final class RowsController {
 		array $field_schema,
 		string $where_sql,
 		string $join_sql
-	): array {
+	): array|WP_Error {
 		$posts = $this->query_posts_for_calculations(
 			$request,
 			$collection_id,
@@ -905,6 +988,9 @@ final class RowsController {
 			$where_sql,
 			$join_sql
 		);
+		if ( is_wp_error( $posts ) ) {
+			return $posts;
+		}
 
 		return $this->calculate_rows( $posts, $calculation_requests, $field_schema );
 	}
@@ -929,7 +1015,9 @@ final class RowsController {
 		array $field_schema,
 		string $where_sql,
 		string $join_sql
-	): array {
+	): array|WP_Error {
+		global $wpdb;
+
 		$scope = new RowsQueryScope(
 			$row_query,
 			$field_schema,
@@ -942,6 +1030,9 @@ final class RowsController {
 		$query = $scope->run(
 			$this->build_calculation_query_args( $request, $collection_id, $row_statuses )
 		);
+		if ( '' !== $wpdb->last_error ) {
+			return self::rows_query_failed();
+		}
 
 		return array_values(
 			array_filter(
@@ -1322,10 +1413,13 @@ final class RowsController {
 		return null;
 	}
 
-	private function row_statuses_for_request( int $collection_id ): array {
+	private function row_statuses_for_request( int $collection_id, WP_REST_Request $request ): array {
 		// Rows default to private; public visibility is controlled by the
 		// published collection/page gate, not each row's internal status.
-		$statuses = array( 'draft', 'private', 'publish' );
+		// A draft row is not ready to show, so only the app lists it.
+		$statuses = 'edit' === $request['context']
+			? array( 'draft', 'private', 'publish' )
+			: array( 'private', 'publish' );
 		// A collection in Trash took its rows with it. Opening the collection
 		// from Trash still shows them, read-only like the rest of it.
 		if ( Documents::STATUS_TRASH === get_post_status( $collection_id ) ) {
@@ -1466,15 +1560,17 @@ final class RowsController {
 		$raw_ids = Relations::relation_values( $row_id, $field_id );
 		if ( count( $raw_ids ) > 0 ) {
 			_prime_post_caches( $raw_ids, false, true );
+			DocumentIdentity::prime_icon_images( $raw_ids );
 		}
 
 		$refs = array();
-		foreach ( $this->visible_relation_values_from_ids( $raw_ids ) as $target_id ) {
+		foreach ( $this->visible_relation_values_from_ids( $raw_ids, $ctx ) as $target_id ) {
 			$target = get_post( $target_id );
 			if ( ! $target instanceof WP_Post ) {
 				continue;
 			}
-			$refs[] = array(
+			$link = $this->public_link( $target );
+			$ref  = array(
 				'id'              => $target_id,
 				'slug'            => (string) $target->post_name,
 				'title'           => array(
@@ -1484,8 +1580,15 @@ final class RowsController {
 				'collectionId'    => $target_collection_id,
 				'collectionColor' => $target_color,
 				'status'          => $target->post_status,
-				'link'            => $this->public_link( $target ),
+				'link'            => $link,
 			);
+			// A public read carries icons only for documents readers can open.
+			$shows_icon = '' !== $link || ! ( $ctx->public_view ?? false );
+			$icon       = $shows_icon ? (string) get_post_meta( $target_id, DocumentIdentity::META_KEY, true ) : '';
+			if ( '' !== $icon ) {
+				$ref['icon'] = $icon;
+			}
+			$refs[] = $ref + self::icon_address( $icon );
 		}
 
 		return $refs;
@@ -1507,9 +1610,7 @@ final class RowsController {
 			'related_collection_id' => $target_collection_id,
 			// Chips and rollups show the target collection's rows, so they
 			// follow the same read rule as listing that collection.
-			// Logged-out visitors fail `read_post` even on published posts.
-			'readable'              => is_post_publicly_viewable( $target_collection_id )
-				|| current_user_can( 'read_post', $target_collection_id ),
+			'readable'              => Relations::can_read_collection( $target_collection_id ),
 		);
 		if ( null !== $ctx ) {
 			$ctx->relation_field_meta[ $field_id ] = $entry;
@@ -1578,17 +1679,20 @@ final class RowsController {
 	}
 
 	/**
-	 * Filters trashed targets out of raw relation IDs. Callers can prime the
-	 * post cache first, before this method starts calling `get_post`.
+	 * Filters trashed targets out of raw relation IDs, and in a public read the
+	 * rows visitors don't see too. Callers can prime the post cache first,
+	 * before this method starts calling `get_post`.
 	 *
-	 * @param int[] $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param int[]                 $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param RowFormatContext|null $ctx     Optional formatting context.
 	 * @return int[]
 	 */
-	private function visible_relation_values_from_ids( array $raw_ids ): array {
-		$ids = array();
+	private function visible_relation_values_from_ids( array $raw_ids, ?RowFormatContext $ctx = null ): array {
+		$hidden = Relations::hidden_target_statuses( $ctx->public_view ?? false );
+		$ids    = array();
 		foreach ( $raw_ids as $target_id ) {
 			$target = get_post( $target_id );
-			if ( $target instanceof WP_Post && 'trash' !== $target->post_status ) {
+			if ( $target instanceof WP_Post && ! in_array( $target->post_status, $hidden, true ) ) {
 				$ids[] = $target_id;
 			}
 		}
@@ -1626,7 +1730,7 @@ final class RowsController {
 			_prime_post_caches( $raw_ids, false, true );
 		}
 
-		$related_ids = $this->visible_relation_values_from_ids( $raw_ids );
+		$related_ids = $this->visible_relation_values_from_ids( $raw_ids, $ctx );
 		if ( 'count' === $aggregator ) {
 			return count( $related_ids );
 		}
@@ -1974,7 +2078,8 @@ final class RowsController {
 	/**
 	 * Adds hydrated relation values and rollups to the normal row REST
 	 * response. Row detail views fetch with `useEntityRecord`, so this
-	 * keeps them aligned with `/cortext/v1/rows`.
+	 * keeps them aligned with `/cortext/v1/rows`. Whoever can't edit the
+	 * document gets only what its public page shows.
 	 *
 	 * @param WP_REST_Response $response The prepared response object.
 	 * @param WP_Post          $post     The post being prepared.
@@ -1990,13 +2095,34 @@ final class RowsController {
 			return $response;
 		}
 
+		$context    = $request instanceof WP_REST_Request ? (string) $request->get_param( 'context' ) : 'edit';
+		$shown_only = Document::sends_only_shown_properties( $post, $context );
+		// The public page keeps a password-protected row's properties behind
+		// the password, with the rest of its content.
+		if ( $shown_only && '' !== $post->post_password ) {
+			return $response;
+		}
+		return $this->add_row_values( $response, $post, $request, $shown_only );
+	}
+
+	/**
+	 * Adds a row's system fields, cover and hydrated values to a response.
+	 *
+	 * @param WP_REST_Response     $response   Response to add to.
+	 * @param WP_Post              $post       Row post.
+	 * @param WP_REST_Request|null $request    REST request, for its context and `_fields`.
+	 * @param bool                 $shown_only Whether to leave out who created
+	 *                                         and edited the row, and the
+	 *                                         properties its public page hides.
+	 */
+	private function add_row_values( WP_REST_Response $response, WP_Post $post, ?WP_REST_Request $request, bool $shown_only ): WP_REST_Response {
 		$requested_fields    = $this->requested_rest_row_fields( $request );
 		$include             = static fn( string $field ): bool => null === $requested_fields
 			|| rest_is_field_included( $field, $requested_fields );
 		$include_created_at  = $include( 'created_at' );
 		$include_modified_at = $include( 'modified_at' );
-		$include_created_by  = $include( 'created_by' ) || $include( 'created_by_id' );
-		$include_modified_by = $include( 'modified_by' ) || $include( 'modified_by_id' );
+		$include_created_by  = ! $shown_only && ( $include( 'created_by' ) || $include( 'created_by_id' ) );
+		$include_modified_by = ! $shown_only && ( $include( 'modified_by' ) || $include( 'modified_by_id' ) );
 		$include_cover       = $include( 'cover' );
 		$include_hydrated    = $include( 'cortext_hydrated_meta' );
 
@@ -2056,7 +2182,10 @@ final class RowsController {
 		if ( $include_hydrated ) {
 			foreach ( $collections as $collection ) {
 				FormulaMaterializer::recompute_row( (int) $collection->ID, $post->ID );
-				foreach ( Document::collection_field_ids( $collection->ID ) as $field_id ) {
+				$collection_field_ids = $shown_only
+					? Document::detail_layout_visible_field_ids( $collection->ID )
+					: Document::collection_field_ids( $collection->ID );
+				foreach ( $collection_field_ids as $field_id ) {
 					$field_ids[ (int) $field_id ] = (int) $field_id;
 				}
 			}
@@ -2113,8 +2242,10 @@ final class RowsController {
 	/**
 	 * Returns a row's typed values: one entry per field of every collection
 	 * the row shows, keyed by field id, plus the system fields. They are the
-	 * values the row REST response carries, read through the same filter, for
-	 * server-side callers such as property bindings.
+	 * values the row REST response carries, read the same way, for server-side
+	 * callers such as property bindings. In the `view` context, people who
+	 * can't edit the row get only the fields its page shows, and none until
+	 * they enter its password.
 	 *
 	 * @param WP_Post $post    Row post.
 	 * @param string  $context `view` for public output, `edit` for editors.
@@ -2122,9 +2253,14 @@ final class RowsController {
 	 *         Null when the post is not a row the viewer can read fields of.
 	 */
 	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
+		$shown_only = Document::sends_only_shown_properties( $post, $context );
+		if ( $shown_only && post_password_required( $post ) ) {
+			return null;
+		}
+
 		$request = new WP_REST_Request( 'GET' );
 		$request->set_param( 'context', $context );
-		$data = $this->filter_rest_prepare_row( new WP_REST_Response( array() ), $post, $request )->get_data();
+		$data = $this->add_row_values( new WP_REST_Response( array() ), $post, $request, $shown_only )->get_data();
 		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
 			return null;
 		}
@@ -2139,8 +2275,8 @@ final class RowsController {
 			'system' => array(
 				'created_at'  => (string) $data['created_at'],
 				'modified_at' => (string) $data['modified_at'],
-				'created_by'  => (string) $data['created_by'],
-				'modified_by' => (string) $data['modified_by'],
+				'created_by'  => $this->display_name_for( (int) $post->post_author ),
+				'modified_by' => $this->display_name_for( DocumentLastEditor::user_id( $post ) ),
 			),
 		);
 	}
@@ -2165,13 +2301,14 @@ final class RowsController {
 	/**
 	 * Formats a single row post for the response.
 	 *
-	 * @param WP_Post               $post            Entry post object.
-	 * @param int[]                 $field_ids       Valid field IDs for the collection.
-	 * @param array<int,true>       $multi_field_ids Field IDs that are multi-value.
-	 * @param RowFormatContext|null $ctx             Formatting context for rows responses.
+	 * @param WP_Post                 $post            Entry post object.
+	 * @param int[]                   $field_ids       Valid field IDs for the collection.
+	 * @param array<int,true>         $multi_field_ids Field IDs that are multi-value.
+	 * @param RowFormatContext|null   $ctx             Formatting context for rows responses.
+	 * @param array<string,true>|null $public_keys     Keys a public read shows, or null for the editor.
 	 * @return array
 	 */
-	private function format_row( WP_Post $post, array $field_ids, array $multi_field_ids, ?RowFormatContext $ctx = null ): array {
+	private function format_row( WP_Post $post, array $field_ids, array $multi_field_ids, ?RowFormatContext $ctx = null, ?array $public_keys = null ): array {
 		$meta = array();
 		foreach ( $field_ids as $field_id ) {
 			$key        = "field-{$field_id}";
@@ -2207,33 +2344,71 @@ final class RowsController {
 			}
 		}
 
+		$icon = (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
 		// Include the document icon so the row renders with its glyph in
 		// the table (and anywhere else the title gets a leading icon).
-		$meta['cortext_document_icon'] = (string) get_post_meta( $post->ID, 'cortext_document_icon', true );
+		$meta[ DocumentIdentity::META_KEY ] = $icon;
 
 		$created_by_id  = (int) $post->post_author;
 		$modified_by_id = DocumentLastEditor::user_id( $post );
 		$cover_id       = (int) get_post_thumbnail_id( $post );
 
-		return array(
-			'id'             => $post->ID,
-			'title'          => array(
+		$row = array(
+			'id'               => $post->ID,
+			'title'            => array(
 				'raw'      => $post->post_title,
 				'rendered' => $post->post_title,
 			),
-			'status'         => $post->post_status,
-			'link'           => $this->public_link( $post ),
-			'cortext_frozen' => DocumentFreeze::details( (int) $post->ID ),
-			'created_at'     => $this->format_gmt_date( $post->post_date_gmt ),
-			'modified_at'    => $this->format_gmt_date( $post->post_modified_gmt ),
-			'created_by'     => $this->display_name_for( $created_by_id ),
-			'created_by_id'  => $created_by_id,
-			'modified_by'    => $this->display_name_for( $modified_by_id ),
-			'modified_by_id' => $modified_by_id,
-			'featured_media' => $cover_id,
-			'cover'          => $this->cover_data_for_post( $post ),
-			'meta'           => $meta,
+			'status'           => $post->post_status,
+			'link'             => $this->public_link( $post ),
+			'cortext_frozen'   => DocumentFreeze::details( (int) $post->ID ),
+			// Someone else's row in a collection the user can read stays
+			// read-only for them.
+			'cortext_can_edit' => current_user_can( 'edit_post', $post->ID ),
+			'created_at'       => $this->format_gmt_date( $post->post_date_gmt ),
+			'modified_at'      => $this->format_gmt_date( $post->post_modified_gmt ),
+			'created_by'       => $this->display_name_for( $created_by_id ),
+			'created_by_id'    => $created_by_id,
+			'modified_by'      => $this->display_name_for( $modified_by_id ),
+			'modified_by_id'   => $modified_by_id,
+			'featured_media'   => $cover_id,
+			'cover'            => $this->cover_data_for_post( $post ),
+			'meta'             => $meta,
+		) + self::icon_address( $icon );
+		if ( null === $public_keys ) {
+			return $row;
+		}
+
+		// A public read leaves out the lock, edit access and user IDs, and every built-in
+		// column its views don't show.
+		$hidden = array(
+			'cortext_frozen'   => true,
+			'cortext_can_edit' => true,
+			'created_by_id'    => true,
+			'modified_by_id'   => true,
 		);
+		foreach ( array( 'created_at', 'modified_at', 'created_by', 'modified_by' ) as $key ) {
+			if ( ! isset( $public_keys[ $key ] ) ) {
+				$hidden[ $key ] = true;
+			}
+		}
+		if ( ! isset( $public_keys['cover'] ) ) {
+			$hidden['cover']          = true;
+			$hidden['featured_media'] = true;
+		}
+		return array_diff_key( $row, $hidden );
+	}
+
+	/**
+	 * The address of an uploaded icon, which published pages can't look up,
+	 * or nothing for the other kinds.
+	 *
+	 * @param string $icon Stored icon, as JSON.
+	 * @return array{icon_url?:string}
+	 */
+	private static function icon_address( string $icon ): array {
+		$url = DocumentIdentity::icon_image_url( $icon );
+		return '' === $url ? array() : array( 'icon_url' => $url );
 	}
 
 	/**
@@ -2399,6 +2574,7 @@ final class RowsController {
 
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = ! $ctx->guest_emails;
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );

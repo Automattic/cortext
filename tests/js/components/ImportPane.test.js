@@ -12,6 +12,7 @@ import {
 } from '@testing-library/react';
 import { createReduxStore, register } from '@wordpress/data';
 let mockMounts = 0;
+let mockJobs = [];
 const mockRunImport = jest.fn();
 const mockExtractPages = jest.fn();
 const mockConnect = jest.fn();
@@ -23,7 +24,8 @@ const PAGES = [
 
 jest.mock( '../../../src/components/ImportHistory', () => {
 	const { useEffect } = require( '@wordpress/element' );
-	return function MockImportHistory() {
+	return function MockImportHistory( { jobs = [] } ) {
+		mockJobs = jobs;
 		useEffect( () => {
 			mockMounts += 1;
 		}, [] );
@@ -143,6 +145,73 @@ describe( 'ImportPane', () => {
 			]
 		);
 		expect( mockUploadExport.mock.calls[ 0 ][ 0 ] ).toBe( zip );
+	} );
+
+	it( "keeps showing the content once it started, through a row's own pages", async () => {
+		mockUploadExport.mockResolvedValue( {
+			id: 'export-1',
+			summary: {
+				pages: [ { id: 'handbook', title: 'Handbook', parent_id: '' } ],
+				collections: [],
+				rows: 0,
+			},
+		} );
+		let progress;
+		let finish;
+		mockRunImport.mockImplementation( ( source, onProgress ) => {
+			progress = onProgress;
+			return new Promise( ( resolve ) => {
+				finish = resolve;
+			} );
+		} );
+		const { container } = render( <ImportPane /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Import' } )
+		);
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Upload' } )
+		);
+		fireEvent.change( container.querySelector( 'input[type="file"]' ), {
+			target: { files: [ new window.File( [ 'zip' ], 'Export.zip' ) ] },
+		} );
+		fireEvent.click(
+			await screen.findByRole( 'checkbox', { name: 'Handbook' } )
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Import 1' } ) );
+		await waitFor( () => expect( progress ).toBeDefined() );
+
+		act( () =>
+			progress( {
+				phase: 'pages',
+				processed: 1,
+				total: 9,
+				status: 'running',
+			} )
+		);
+		expect( mockJobs[ 0 ].contentStarted ).toBeUndefined();
+		act( () =>
+			progress( {
+				phase: 'content',
+				processed: 8,
+				total: 9,
+				status: 'running',
+			} )
+		);
+		act( () =>
+			progress( {
+				phase: 'pages',
+				processed: 9,
+				total: 9,
+				status: 'running',
+			} )
+		);
+
+		expect( mockJobs[ 0 ] ).toMatchObject( {
+			phase: 'pages',
+			contentStarted: true,
+		} );
+		await act( async () => finish( { status: 'done' } ) );
 	} );
 
 	it( 'runs the picked imports one after another', async () => {
