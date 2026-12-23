@@ -207,10 +207,14 @@ final class RunLedger {
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that just finished.
+	 * @param string $gone_key      Meta key that marks a row the source no
+	 *                              longer has. With one, a row that lives in
+	 *                              another collection keeps this one's trait
+	 *                              and gets the mark instead of leaving.
 	 * @return array{trashed:int,left:int} Rows moved to Trash, and rows that
 	 *                                     only left the collection.
 	 */
-	public function retire_missing_rows( int $collection_id, string $run_id ): array {
+	public function retire_missing_rows( int $collection_id, string $run_id, string $gone_key = '' ): array {
 		$retired = array(
 			'trashed' => 0,
 			'left'    => 0,
@@ -272,6 +276,10 @@ final class RunLedger {
 			}
 			$others = array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) );
 			if ( self::lives_elsewhere( $others, $collection_id ) ) {
+				if ( '' !== $gone_key ) {
+					update_post_meta( $id, $gone_key, '1' );
+					continue;
+				}
 				$after = $documents->change_memberships( $id, $others );
 				// A collection that's a kind of this one keeps it on the row.
 				if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {

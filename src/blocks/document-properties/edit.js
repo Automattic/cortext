@@ -34,8 +34,15 @@ import { useDocumentPropertiesContext } from '../../components/DocumentPropertie
 import { RevisionPropertiesProvider } from '../../components/RevisionPropertiesContext';
 import { useRevisionedProperties } from '../../hooks/useRevisions';
 import { hasTrait, isInTree } from '../../documents/capabilities';
-import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
-import { visibleTraits, withInheritedFrom } from '../../documents/traits';
+import {
+	selectCurrentPostOrigin,
+	selectCurrentPostReadOnlyState,
+} from '../../documents/readOnlyStore';
+import {
+	addTraitHelp,
+	visibleTraits,
+	withInheritedFrom,
+} from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import useCollapsedTraitGroups from '../../hooks/useCollapsedTraitGroups';
 import useTraitMemberships from '../../hooks/useTraitMemberships';
@@ -144,13 +151,18 @@ export default function Edit( { clientId, isSelected } ) {
 			),
 		[ currentMembershipIds, fixedTraits, membershipsAreActionable ]
 	);
-	const additionalCollections = useMemo(
-		() =>
-			visibleMemberships.filter(
-				( collection ) => collection.id !== collectionId
-			),
-		[ visibleMemberships, collectionId ]
-	);
+	// The trait a synced document got from its source goes first, also when it
+	// was opened from another one.
+	const [ leadingCollections, additionalCollections ] = useMemo( () => {
+		const others = visibleMemberships.filter(
+			( collection ) => collection.id !== collectionId
+		);
+		return [
+			others.filter( ( collection ) => collection.source ),
+			others.filter( ( collection ) => ! collection.source ),
+		];
+	}, [ visibleMemberships, collectionId ] );
+	const origin = useSelect( selectCurrentPostOrigin, [] );
 	const sourceCollection = useMemo(
 		() =>
 			visibleMemberships.find(
@@ -592,33 +604,30 @@ export default function Edit( { clientId, isSelected } ) {
 			<AddTraitControl
 				currentIds={ membershipIds }
 				error={ traitWrites.error }
+				help={ addTraitHelp( origin ) }
 				isSaving={ traitWrites.isSaving }
 				onAdd={ traitWrites.addCollection }
 			/>
 		) : null;
-	const additionalPropertyGroups = additionalCollections.map(
-		( collection ) => (
-			<AdditionalCollectionProperties
-				key={ collection.id }
-				collection={ collection }
-				rowId={ rowId }
-				row={ fallbackRecord }
-				isLayoutEditing={ isEditingLayout }
-				isReadOnly={ isRowReadOnly }
-				showGroup={ membershipsAreActionable }
-				isBlockCollapsed={ ! isVisible }
-				isCollapsed={ isTraitGroupCollapsed( collection.id ) }
-				onToggleCollapsed={ toggleTraitGroup }
-				onRemove={ removeTrait }
-				isRemoveDisabled={ traitWrites.isSaving }
-				isLastTrait={ traitWrites.isLastTrait }
-				isCollectionSaveLocked={ isCollectionSaveLocked }
-				isSaveLocked={ lockedCollectionIds.has(
-					Number( collection.id )
-				) }
-				registerPendingSaveFlusher={ registerPendingSaveFlusher }
-			/>
-		)
+	const renderAdditionalGroup = ( collection ) => (
+		<AdditionalCollectionProperties
+			key={ collection.id }
+			collection={ collection }
+			rowId={ rowId }
+			row={ fallbackRecord }
+			isLayoutEditing={ isEditingLayout }
+			isReadOnly={ isRowReadOnly }
+			showGroup={ membershipsAreActionable }
+			isBlockCollapsed={ ! isVisible }
+			isCollapsed={ isTraitGroupCollapsed( collection.id ) }
+			onToggleCollapsed={ toggleTraitGroup }
+			onRemove={ removeTrait }
+			isRemoveDisabled={ traitWrites.isSaving }
+			isLastTrait={ traitWrites.isLastTrait }
+			isCollectionSaveLocked={ isCollectionSaveLocked }
+			isSaveLocked={ lockedCollectionIds.has( Number( collection.id ) ) }
+			registerPendingSaveFlusher={ registerPendingSaveFlusher }
+		/>
 	);
 
 	if ( ! isVisible && ! showTraits ) {
@@ -724,8 +733,9 @@ export default function Edit( { clientId, isSelected } ) {
 							: undefined
 					}
 				>
+					{ leadingCollections.map( renderAdditionalGroup ) }
 					{ sourceGroup }
-					{ additionalPropertyGroups }
+					{ additionalCollections.map( renderAdditionalGroup ) }
 					{ addTrait }
 				</div>
 			</div>

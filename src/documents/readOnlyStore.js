@@ -33,6 +33,21 @@ export function selectCurrentPostIsSynced( select ) {
 }
 
 /**
+ * Where the post loaded in core/editor comes from, when a source keeps it up
+ * to date.
+ *
+ * @param {Function} select Registry select function.
+ * @return {?{name: string, url: string, gone: boolean, type: string}} The source, or null.
+ */
+export function selectCurrentPostOrigin( select ) {
+	return (
+		select( editorStore ).getCurrentPostAttribute(
+			'cortext_synced_from'
+		) ?? null
+	);
+}
+
+/**
  * Who froze a document and when (`frozen_at`, `frozen_by`), read from
  * core-data. Null when the document isn't frozen ("Locked" in the UI).
  *

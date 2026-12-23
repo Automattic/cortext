@@ -184,6 +184,40 @@ export function lastTraitReason() {
 }
 
 /**
+ * Why the trait a document got from its source can't be removed.
+ *
+ * @param {Object} source      Where the document comes from.
+ * @param {string} source.name Source name, like "GitHub".
+ * @return {string} The reason, for the disabled remove action.
+ */
+export function syncedTraitReason( { name } ) {
+	return sprintf(
+		/* translators: %s: source name, like "GitHub". */
+		__( 'This document comes from %s, so it keeps this trait.', 'cortext' ),
+		name
+	);
+}
+
+/**
+ * What "Add trait" says over its search on a synced document.
+ *
+ * @param {?Object} origin The document's `cortext_synced_from`.
+ * @return {string|undefined} The line, or undefined for the usual one.
+ */
+export function addTraitHelp( origin ) {
+	return origin?.name
+		? sprintf(
+				/* translators: %s: source name, like "GitHub". */
+				__(
+					"Pick a trait. It stays in Cortext; %s won't see it.",
+					'cortext'
+				),
+				origin.name
+		  )
+		: undefined;
+}
+
+/**
  * Why an inherited trait can't be removed on its own.
  *
  * @param {Object} collection Trait summary marked by `withInheritedFrom`.

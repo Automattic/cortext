@@ -1,44 +1,27 @@
-import { ExternalLink } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
-import { store as editorStore } from '@wordpress/editor';
 import { __, sprintf } from '@wordpress/i18n';
+
+import { selectCurrentPostOrigin } from '../documents/readOnlyStore';
 
 import './sources.scss';
 
-// The line over a synced document: where it comes from, that its content
-// changes there, and a link to it.
+// The line over a synced document its source no longer has. While the source
+// has it, the property group that comes from there says so.
 export default function SyncedNotice() {
-	const origin = useSelect(
-		( select ) =>
-			select( editorStore ).getCurrentPostAttribute(
-				'cortext_synced_from'
-			),
-		[]
-	);
-	if ( ! origin?.name ) {
+	const origin = useSelect( selectCurrentPostOrigin, [] );
+	if ( ! origin?.gone ) {
 		return null;
 	}
 	return (
-		<div className="cortext-synced-notice">
-			<span>
-				{ sprintf(
-					/* translators: %s: source name, like "GitHub". */
-					__(
-						'Synced from %s. The properties you add stay yours.',
-						'cortext'
-					),
-					origin.name
-				) }
-			</span>
-			{ origin.url ? (
-				<ExternalLink href={ origin.url }>
-					{ sprintf(
-						/* translators: %s: source name, like "GitHub". */
-						__( 'Edit on %s', 'cortext' ),
-						origin.name
-					) }
-				</ExternalLink>
-			) : null }
+		<div className="cortext-synced-notice" role="status">
+			{ sprintf(
+				/* translators: %s: source name, like "GitHub". */
+				__(
+					'This is gone from %s. It stays here as it was, because it has traits of yours.',
+					'cortext'
+				),
+				origin.name
+			) }
 		</div>
 	);
 }

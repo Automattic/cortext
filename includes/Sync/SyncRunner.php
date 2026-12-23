@@ -185,9 +185,15 @@ final class SyncRunner {
 				)
 			);
 		}
+		// Some of what a source writes is in words, like dates. In the site's
+		// language whoever syncs, or two people would take turns rewriting it.
+		$switched = switch_to_locale( get_locale() );
 		try {
 			return $this->run_tick( $collection_id, $synced, $full );
 		} finally {
+			if ( $switched ) {
+				restore_previous_locale();
+			}
 			Lock::release( $lock );
 		}
 	}
@@ -330,7 +336,7 @@ final class SyncRunner {
 	 */
 	private function finish( int $collection_id, array $job ): array {
 		if ( $job['complete'] ) {
-			$retired                   = $this->ledger->retire_missing_rows( $collection_id, $job['run_id'] );
+			$retired                   = $this->ledger->retire_missing_rows( $collection_id, $job['run_id'], Sources::META_ROW_GONE );
 			$job['counts']['trashed'] += $retired['trashed'];
 			$job['counts']['left']    += $retired['left'];
 		}
@@ -637,6 +643,7 @@ final class SyncRunner {
 			// Stamped even when left as it is, so it isn't taken for a row
 			// the source deleted.
 			$this->ledger->mark_seen( $row_id, $job['run_id'], $collection_id );
+			delete_post_meta( $row_id, Sources::META_ROW_GONE );
 			if ( ! Documents::is_live_status( (string) get_post_status( $row_id ) ) || DocumentFreeze::is_frozen( $row_id ) ) {
 				continue;
 			}

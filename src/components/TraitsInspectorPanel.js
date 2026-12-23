@@ -12,11 +12,16 @@ import Infotip from './Infotip';
 import { InheritedTraitSource, isInheritedTrait } from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
-import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import {
+	selectCurrentPostOrigin,
+	selectCurrentPostReadOnlyState,
+} from '../documents/readOnlyStore';
+import {
+	addTraitHelp,
 	inheritedTraitReason,
 	lastTraitReason,
 	liveTraits,
+	syncedTraitReason,
 	traitLabel,
 	withInheritedFrom,
 } from '../documents/traits';
@@ -51,6 +56,7 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 		isReadOnly: isReadOnly || ! hasResolved,
 		isInTree: inTree,
 	} );
+	const origin = useSelect( selectCurrentPostOrigin, [] );
 	const [ removingId, setRemovingId ] = useState( null );
 	const shown = liveTraits( withInheritedFrom( collections ) );
 
@@ -59,6 +65,9 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 	const removeReason = ( collection ) => {
 		if ( isReadOnly ) {
 			return null;
+		}
+		if ( collection.source ) {
+			return syncedTraitReason( collection.source );
 		}
 		if ( isInheritedTrait( collection ) ) {
 			return inheritedTraitReason( collection );
@@ -115,6 +124,7 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 							/>
 						) : null }
 						{ traitWrites.canRemove &&
+						! collection.source &&
 						! isInheritedTrait( collection ) ? (
 							<Button
 								icon={ closeSmall }
@@ -142,6 +152,7 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 						new Set( collections.map( ( { id } ) => id ) )
 					}
 					error={ traitWrites.error }
+					help={ addTraitHelp( origin ) }
 					isSaving={ traitWrites.isSaving }
 					onAdd={ traitWrites.addCollection }
 					renderToggle={ renderAddButton }

@@ -20,6 +20,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
+use Cortext\Rest\DocumentsController;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\RestoreRevisionController;
 use Cortext\Rest\SourcesController;
@@ -77,6 +78,7 @@ final class Test_Synced_Collections extends BaseTestCase {
 		( new SourcesController() )->register();
 		( new FieldsController() )->register();
 		( new RestoreRevisionController() )->register();
+		( new DocumentsController() )->register();
 		do_action( 'rest_api_init' );
 
 		$this->admin_id = $this->create_user( 'administrator' );
@@ -92,6 +94,28 @@ final class Test_Synced_Collections extends BaseTestCase {
 		wp_set_current_user( 0 );
 
 		parent::tear_down();
+	}
+
+	/**
+	 * A collection made in Cortext.
+	 *
+	 * @param string $title Title.
+	 */
+	private function collection( string $title ): int {
+		$documents = new Documents();
+		$id        = (int) $documents->save(
+			array(
+				'title'  => $title,
+				'status' => 'private',
+			)
+		);
+		$documents->save(
+			array(
+				'id'     => $id,
+				'fields' => array(),
+			)
+		);
+		return $id;
 	}
 
 	public function register_fake_source( array $sources ): array {
@@ -255,6 +279,50 @@ final class Test_Synced_Collections extends BaseTestCase {
 		$this->assertSame( 1, $done['counts']['trashed'] );
 		$this->assertSame( 'trash', get_post_status( $gone ) );
 		$this->assertSame( 'private', get_post_status( $own ), 'Rows added in Cortext stay.' );
+	}
+
+	public function test_a_deleted_row_with_a_trait_of_its_own_stays_marked_until_the_source_has_it_again(): void {
+		$this->source->add( 'a', 'First' );
+		$this->source->add( 'b', 'Second' );
+		$id = $this->synced_collection();
+		$this->sync_until_done( $id );
+		$row   = $this->rows( $id )['b'];
+		$other = $this->collection( 'Reading list' );
+		( new Documents() )->change_memberships( $row, array( $id, $other ) );
+
+		$second = $this->source->rows['b'];
+		unset( $this->source->rows['b'] );
+		$done = $this->sync_until_done( $id );
+
+		$this->assertSame( 0, $done['counts']['trashed'] + $done['counts']['left'] );
+		$this->assertSame( 'private', get_post_status( $row ) );
+		$this->assertEqualsCanonicalizing( array( $id, $other ), ( new Documents() )->membership_ids( $row ), 'It keeps the properties the source filled in.' );
+		$this->assertTrue( Sources::origin( $row )['gone'] );
+
+		$this->source->rows['b'] = $second;
+		$this->sync_until_done( $id );
+		$this->assertFalse( Sources::origin( $row )['gone'] );
+	}
+
+	public function test_the_sources_trait_cant_be_removed_by_hand(): void {
+		$this->source->add( 'a', 'First' );
+		$id = $this->synced_collection();
+		$this->sync_until_done( $id );
+		$row   = $this->rows( $id )['a'];
+		$other = $this->collection( 'Reading list' );
+		( new Documents() )->change_memberships( $row, array( $id, $other ) );
+
+		$remove = function ( int $trait_id ) use ( $row ) {
+			$request = new WP_REST_Request( 'PATCH', "/cortext/v1/documents/{$row}/traits" );
+			$request->set_param( 'remove', array( $trait_id ) );
+			return rest_do_request( $request );
+		};
+
+		$refused = $remove( $id );
+		$this->assertSame( 409, $refused->get_status() );
+		$this->assertSame( 'cortext_trait_synced', $refused->get_data()['code'] );
+		$this->assertSame( 200, $remove( $other )->get_status(), 'Other traits come off.' );
+		$this->assertSame( array( $id ), ( new Documents() )->membership_ids( $row ) );
 	}
 
 	public function test_a_body_from_the_source_is_written_after_the_header_and_replaced_when_it_changes(): void {
@@ -434,21 +502,8 @@ final class Test_Synced_Collections extends BaseTestCase {
 		$this->source->add( 'a', 'First' );
 		$id = $this->synced_collection();
 		$this->sync_until_done( $id );
-		$row       = $this->rows( $id )['a'];
-		$documents = new Documents();
-		$other     = (int) $documents->save(
-			array(
-				'title'  => 'Reading list',
-				'status' => 'private',
-			)
-		);
-		$documents->save(
-			array(
-				'id'     => $other,
-				'fields' => array(),
-			)
-		);
-		$this->assertIsArray( $documents->change_memberships( $row, array( $other ) ) );
+		$row = $this->rows( $id )['a'];
+		$this->assertIsArray( ( new Documents() )->change_memberships( $row, array( $this->collection( 'Reading list' ) ) ) );
 
 		$done = $this->sync_until_done( $id );
 

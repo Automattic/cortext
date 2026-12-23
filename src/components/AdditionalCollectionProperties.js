@@ -3,12 +3,13 @@ import { useNavigate } from '@tanstack/react-router';
 import {
 	Button,
 	Dropdown,
+	ExternalLink,
 	MenuGroup,
 	MenuItem,
 	Notice,
 } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
-import { useState } from '@wordpress/element';
+import { useMemo, useState } from '@wordpress/element';
 import {
 	chevronDownSmall,
 	chevronRightSmall,
@@ -22,8 +23,11 @@ import { COLLECTION_ICON } from '../documents';
 import {
 	inheritedTraitReason,
 	lastTraitReason,
+	syncedTraitReason,
 	traitLabel,
 } from '../documents/traits';
+import { selectCurrentPostOrigin } from '../documents/readOnlyStore';
+import SourceIcon from '../sources/SourceIcon';
 import RowProperties from './RowProperties';
 import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
 import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
@@ -41,7 +45,8 @@ import './CollectionPropertyGroup.scss';
 // `onRemove` is given, disabled with the reason when it is the document's last
 // trait. A trait the row has because another of its traits is a kind of it
 // says where it comes from and can't be removed on its own; its menu says
-// which trait to remove first. The menu stays out while customizing and on a
+// which trait to remove first. The one a synced document got from its source
+// says so, with a link to it there, and can't be removed either. The menu stays out while customizing and on a
 // read-only document, whose canvas is inert. Without a collection (the row's
 // traits are still loading) it keeps its height so nothing below moves.
 function CollectionGroupHeader( {
@@ -53,13 +58,16 @@ function CollectionGroupHeader( {
 	isRemoveDisabled = false,
 	onRemove,
 	onToggle,
+	origin = null,
 	showActions = true,
 } ) {
 	const navigate = useNavigate();
 	const [ isAddingProperty, setIsAddingProperty ] = useState( false );
 	const isInherited = isInheritedTrait( collection );
 	let removeReason;
-	if ( isInherited ) {
+	if ( origin ) {
+		removeReason = syncedTraitReason( origin );
+	} else if ( isInherited ) {
 		removeReason = inheritedTraitReason( collection );
 	} else if ( isLastTrait ) {
 		removeReason = lastTraitReason();
@@ -67,11 +75,32 @@ function CollectionGroupHeader( {
 	const name = traitLabel( collection?.singular_name, collection?.title );
 	const label = collection ? (
 		<>
-			<DocumentIcon
-				icon={ collection.icon || COLLECTION_ICON }
+			<SourceIcon
+				type={ origin?.type }
 				size={ 16 }
+				fallback={
+					<DocumentIcon
+						icon={ collection.icon || COLLECTION_ICON }
+						size={ 16 }
+					/>
+				}
 			/>
 			<span className="cortext-property-group__title">{ name }</span>
+			{ origin ? (
+				<span className="cortext-property-group__origin">
+					{ origin.gone
+						? sprintf(
+								/* translators: %s: source name, like "GitHub". */
+								__( 'Gone from %s', 'cortext' ),
+								origin.name
+						  )
+						: sprintf(
+								/* translators: %s: source name, like "GitHub". */
+								__( 'From %s, read only', 'cortext' ),
+								origin.name
+						  ) }
+				</span>
+			) : null }
 			{ isInherited ? (
 				<InheritedTraitSource
 					className="cortext-property-group__source"
@@ -107,6 +136,18 @@ function CollectionGroupHeader( {
 			) : (
 				<span className="cortext-property-group__label">{ label }</span>
 			) }
+			{ origin?.url && ! origin.gone ? (
+				<ExternalLink
+					className="cortext-property-group__link"
+					href={ origin.url }
+				>
+					{ sprintf(
+						/* translators: %s: source name, like "GitHub". */
+						__( 'Edit on %s', 'cortext' ),
+						origin.name
+					) }
+				</ExternalLink>
+			) : null }
 			{ collection && showActions ? (
 				<Dropdown
 					className="cortext-property-group__actions"
@@ -223,7 +264,9 @@ function hasTraitProperties( fields ) {
 
 // One trait's property group: its header, then the properties it brings. The
 // source group and every additional group render through here; `layout` is the
-// group's `useDetailLayoutEditing` result.
+// group's `useDetailLayoutEditing` result. On a synced document, the trait its
+// source gave it holds what comes from there, and properties added to that
+// trait in Cortext go below, under "Yours", with the document's other traits.
 export function TraitPropertyGroup( {
 	className = '',
 	collection,
@@ -246,6 +289,21 @@ export function TraitPropertyGroup( {
 	showSaveError = true,
 } ) {
 	const fields = layout.propertyFieldsForDisplay;
+	const origin = useTraitOrigin( collection, snapshotFields );
+	const [ syncedFields, ownFields ] = useMemo(
+		() =>
+			origin && ! layout.isLayoutEditingEnabled
+				? [
+						fields.filter( ( field ) => field.cortextSynced ),
+						fields.filter(
+							( field ) =>
+								! field.cortextSynced &&
+								field.id !== TITLE_FIELD_ID
+						),
+				  ]
+				: [ fields, [] ],
+		[ fields, layout.isLayoutEditingEnabled, origin ]
+	);
 	const hasProperties = hasTraitProperties( snapshotFields );
 	// A folded group keeps only its header. A collection without properties of
 	// its own shows just its header, which still names the trait.
@@ -271,8 +329,30 @@ export function TraitPropertyGroup( {
 			[ collectionId ]
 		) && ! isLayoutEditing;
 
-	return (
-		<div className={ `cortext-property-group ${ className }`.trim() }>
+	const properties = ( shownFields, props ) => (
+		<RowProperties
+			collectionId={ collectionId }
+			fields={ shownFields }
+			isLayoutEditing={ layout.isLayoutEditingEnabled }
+			isCollectionSaveLocked={ isCollectionSaveLocked }
+			isSaveLocked={ isSaveLocked }
+			onLayoutReorder={ layout.layoutReorderHandler }
+			onLayoutVisibilityToggle={ layout.layoutVisibilityHandler }
+			rowId={ rowId }
+			row={ row }
+			{ ...props }
+		/>
+	);
+	const group = (
+		<div
+			className={ [
+				'cortext-property-group',
+				origin ? 'cortext-property-group--synced' : '',
+				className,
+			]
+				.filter( Boolean )
+				.join( ' ' ) }
+		>
 			<CollectionGroupHeader
 				canAddProperty={ canAddProperty }
 				collection={ collection }
@@ -281,6 +361,7 @@ export function TraitPropertyGroup( {
 				isLastTrait={ isLastTrait }
 				isRemoveDisabled={ isRemoveDisabled }
 				onRemove={ onRemove }
+				origin={ origin }
 				showActions={ ! isLayoutEditing && ! isReadOnly }
 				onToggle={
 					canToggle && onToggleCollapsed
@@ -296,22 +377,16 @@ export function TraitPropertyGroup( {
 						</Notice>
 					) : null }
 					<CollectionFieldsSnapshotProvider fields={ snapshotFields }>
-						<RowProperties
-							collectionId={ collectionId }
-							fields={ fields }
-							isLayoutEditing={ layout.isLayoutEditingEnabled }
-							isCollectionSaveLocked={ isCollectionSaveLocked }
-							isSaveLocked={ isSaveLocked }
-							onLayoutReorder={ layout.layoutReorderHandler }
-							onLayoutVisibilityToggle={
-								layout.layoutVisibilityHandler
-							}
-							rowId={ rowId }
-							row={ row }
-							registerPendingSaveFlusher={
-								registerPendingSaveFlusher
-							}
-						/>
+						{ properties( syncedFields, {
+							foldsEmpty:
+								Boolean( origin ) &&
+								! layout.isLayoutEditingEnabled,
+							// Own properties save from their own list.
+							registerPendingSaveFlusher:
+								ownFields.length > 0
+									? undefined
+									: registerPendingSaveFlusher,
+						} ) }
 					</CollectionFieldsSnapshotProvider>
 					{ showEmptyNotice ? (
 						<p className="cortext-document-properties__empty">
@@ -322,6 +397,37 @@ export function TraitPropertyGroup( {
 			) }
 		</div>
 	);
+	if ( ! origin ) {
+		return group;
+	}
+	return (
+		<>
+			{ group }
+			<div className="cortext-property-group__yours">
+				{ __( 'Yours', 'cortext' ) }
+			</div>
+			{ ownFields.length > 0 && ! isBlockCollapsed ? (
+				<div className="cortext-property-group">
+					<CollectionFieldsSnapshotProvider fields={ snapshotFields }>
+						{ properties( ownFields, {
+							registerPendingSaveFlusher,
+						} ) }
+					</CollectionFieldsSnapshotProvider>
+				</div>
+			) : null }
+		</>
+	);
+}
+
+// Where the document comes from, for the trait its source gave it, or null.
+// The traits say which one that is; until they load, it's the collection the
+// document was opened from, if it has properties a source fills in.
+function useTraitOrigin( collection, snapshotFields ) {
+	const origin = useSelect( selectCurrentPostOrigin, [] );
+	const isFromSource = collection
+		? Boolean( collection.source )
+		: snapshotFields.some( ( field ) => field.cortextSynced );
+	return origin?.name && isFromSource ? origin : null;
 }
 
 // Renders one non-source collection's property group for a multi-collection

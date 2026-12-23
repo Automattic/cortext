@@ -29,6 +29,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\RowsManualOrder;
+use Cortext\Sources\Sources;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -654,6 +655,21 @@ final class DocumentsController {
 		$allowed        = $this->authorize_membership_changes( $before, $collection_ids, ! DocumentPlacement::is_in_tree( $id ) );
 		if ( $allowed instanceof WP_Error ) {
 			return $allowed;
+		}
+
+		foreach ( array_diff( $before, TraitHierarchy::closure( $collection_ids ) ) as $removed_id ) {
+			$origin = Sources::trait_origin( $id, $removed_id );
+			if ( null !== $origin ) {
+				return new WP_Error(
+					'cortext_trait_synced',
+					sprintf(
+						/* translators: %s: source name, like "GitHub". */
+						__( 'Couldn\'t remove this trait: the document comes from %s.', 'cortext' ),
+						$origin['name']
+					),
+					array( 'status' => 409 )
+				);
+			}
 		}
 
 		$after = $this->documents->change_memberships( $id, $collection_ids );

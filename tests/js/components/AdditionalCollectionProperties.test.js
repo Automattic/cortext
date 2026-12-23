@@ -10,6 +10,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockFields;
 let mockLayout;
 let mockRowPropertiesProps;
+let mockRowPropertiesCalls = [];
 let mockCanAdd;
 let mockAddFormProps;
 
@@ -27,8 +28,15 @@ jest.mock( '../../../src/components/RowProperties', () => ( {
 	__esModule: true,
 	default: ( props ) => {
 		mockRowPropertiesProps = props;
+		mockRowPropertiesCalls.push( props );
 		return <div data-testid="row-properties" />;
 	},
+} ) );
+
+let mockOrigin;
+jest.mock( '../../../src/documents/readOnlyStore', () => ( {
+	__esModule: true,
+	selectCurrentPostOrigin: () => mockOrigin,
 } ) );
 
 jest.mock( '../../../src/components/DocumentIcon', () => ( {
@@ -87,6 +95,9 @@ jest.mock( '@wordpress/components', () => ( {
 		</button>
 	),
 	Notice: ( { children } ) => <div role="alert">{ children }</div>,
+	ExternalLink: ( { children, href } ) => <a href={ href }>{ children }</a>,
+	SVG: () => null,
+	Path: () => null,
 } ) );
 
 import AdditionalCollectionProperties from '../../../src/components/AdditionalCollectionProperties';
@@ -108,6 +119,8 @@ beforeEach( () => {
 		hasLayoutProperties: true,
 	};
 	mockRowPropertiesProps = undefined;
+	mockRowPropertiesCalls = [];
+	mockOrigin = null;
 	mockCanAdd = false;
 	mockAddFormProps = undefined;
 	mockNavigate.mockReset();
@@ -553,5 +566,62 @@ describe( 'AdditionalCollectionProperties', () => {
 				screen.queryByRole( 'menuitem', { name: 'Add property' } )
 			).toBeNull();
 		} );
+	} );
+
+	it( 'keeps what a source fills in apart from properties added to its trait', () => {
+		mockOrigin = {
+			type: 'github-issues',
+			name: 'GitHub',
+			url: 'https://github.com/o/r/issues/1',
+			gone: false,
+		};
+		mockLayout.isLayoutEditingEnabled = false;
+		mockLayout.propertyFieldsForDisplay = [
+			{ id: 'field-1', label: 'State', cortextSynced: true },
+			{ id: 'field-2', label: 'Priority' },
+		];
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'o/r', source: mockOrigin } }
+				onRemove={ () => {} }
+				rowId={ 5 }
+			/>
+		);
+
+		const [ synced, own ] = mockRowPropertiesCalls;
+		expect( synced.fields.map( ( { id } ) => id ) ).toEqual( [
+			'field-1',
+		] );
+		expect( synced.foldsEmpty ).toBe( true );
+		expect( own.fields.map( ( { id } ) => id ) ).toEqual( [ 'field-2' ] );
+		expect( own.foldsEmpty ).toBeFalsy();
+		expect(
+			screen.getByText( 'From GitHub, read only' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', { name: 'Edit on GitHub' } )
+		).toHaveAttribute( 'href', mockOrigin.url );
+		expect( screen.getByText( 'Yours' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'menuitem', { name: /Remove trait/ } )
+		).toBeDisabled();
+	} );
+
+	it( 'says a document is gone from its source, without a link there', () => {
+		mockOrigin = {
+			type: 'github-issues',
+			name: 'GitHub',
+			url: 'https://github.com/o/r/issues/1',
+			gone: true,
+		};
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'o/r', source: mockOrigin } }
+				rowId={ 5 }
+			/>
+		);
+
+		expect( screen.getByText( 'Gone from GitHub' ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'link' ) ).toBeNull();
 	} );
 } );

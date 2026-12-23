@@ -1424,6 +1424,35 @@ describe( 'RowProperties', () => {
 		expect( score ).toHaveValue( '42' );
 	} );
 
+	it( 'folds the properties without a value until asked for them', () => {
+		useSelect.mockReturnValue( {
+			title: 'Current title',
+			meta: { 'field-1': 745, 'field-2': '', 'field-3': [] },
+			hydratedMeta: {},
+		} );
+
+		render(
+			<RowProperties
+				fields={ [
+					{ id: 'field-1', label: 'Number', type: 'integer' },
+					{ id: 'field-2', label: 'Milestone', type: 'text' },
+					{ id: 'field-3', label: 'Assignees', type: 'array' },
+				] }
+				foldsEmpty
+				row={ {} }
+			/>
+		);
+
+		expect( screen.getByText( 'Number' ) ).toBeVisible();
+		expect( screen.queryByText( 'Milestone' ) ).toBeNull();
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Show 2 empty' } )
+		);
+		expect( screen.getByText( 'Milestone' ) ).toBeVisible();
+		expect( screen.getByText( 'Assignees' ) ).toBeVisible();
+	} );
+
 	it( 'explains a flagged rollup instead of showing it as empty', () => {
 		useSelect.mockReturnValue( {
 			title: 'Current title',

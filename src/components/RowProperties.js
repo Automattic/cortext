@@ -1250,6 +1250,7 @@ function SortableRowProperty( props ) {
  * @param {Array}    props.fields       Fields shown for this row.
  * @param {boolean}  props.isLayoutEditing Whether the user is arranging properties.
  * @param {boolean}  [props.isSaveLocked] Whether membership removal has locked field saves.
+ * @param {boolean}  [props.foldsEmpty] Whether properties without a value fold behind a button.
  * @param {Function} [props.isCollectionSaveLocked] Synchronously reads the
  *                                               authoritative collection lock.
  * @param {Function} props.onLayoutReorder Reorders fields from the properties list.
@@ -1263,6 +1264,7 @@ function SortableRowProperty( props ) {
 export default function RowProperties( {
 	collectionId,
 	fields,
+	foldsEmpty = false,
 	isLayoutEditing = false,
 	isCollectionSaveLocked,
 	isSaveLocked = false,
@@ -1272,6 +1274,7 @@ export default function RowProperties( {
 	row,
 	rowId: providedRowId,
 } ) {
+	const [ showsEmpty, setShowsEmpty ] = useState( false );
 	const {
 		saveRowField,
 		optionOverrides,
@@ -2124,6 +2127,23 @@ export default function RowProperties( {
 			/>
 		);
 
+	const emptyFields = foldsEmpty
+		? propertyFields.filter( ( field ) => {
+				const value = valueForField( field, data );
+				return (
+					value === null ||
+					value === '' ||
+					( Array.isArray( value ) && value.length === 0 )
+				);
+		  } )
+		: [];
+	const shownFields =
+		emptyFields.length > 0 && ! showsEmpty
+			? propertyFields.filter(
+					( field ) => ! emptyFields.includes( field )
+			  )
+			: propertyFields;
+
 	const rows = (
 		<div
 			ref={ rowsRef }
@@ -2131,7 +2151,7 @@ export default function RowProperties( {
 			aria-label={ fieldCountLabel }
 			aria-disabled={ saveLockedForRender || undefined }
 		>
-			{ propertyFields.map( ( field, index ) => {
+			{ shownFields.map( ( field, index ) => {
 				const startsHiddenGroup =
 					isLayoutEditing &&
 					field.cortextDetailVisible === false &&
@@ -2147,6 +2167,23 @@ export default function RowProperties( {
 					</Fragment>
 				);
 			} ) }
+			{ emptyFields.length > 0 ? (
+				<Button
+					className="cortext-row-detail__empty-toggle"
+					size="small"
+					variant="tertiary"
+					aria-expanded={ showsEmpty }
+					onClick={ () => setShowsEmpty( ! showsEmpty ) }
+				>
+					{ showsEmpty
+						? __( 'Hide empty', 'cortext' )
+						: sprintf(
+								/* translators: %d: number of properties without a value. */
+								__( 'Show %d empty', 'cortext' ),
+								emptyFields.length
+						  ) }
+				</Button>
+			) : null }
 			{ isLayoutEditing && ! hasHiddenFields ? (
 				<EmptyHiddenPropertiesDropZone
 					key={ HIDDEN_PROPERTIES_DROP_TARGET }

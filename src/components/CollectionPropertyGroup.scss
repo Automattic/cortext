@@ -118,3 +118,54 @@
 		opacity: 1;
 	}
 }
+
+// What a synced document's source fills in sits apart from the traits and
+// properties added in Cortext, which follow under "Yours".
+.cortext-property-group--synced {
+	padding-block: $grid-unit-10;
+	border-radius: 8px;
+	background: var(--cortext-gray-100);
+
+	// Room for the chevron, which hangs before the icons.
+	--cortext-row-detail-field-inset: #{$grid-unit-30 + $grid-unit-05};
+
+	> .cortext-property-group__header {
+		flex-wrap: wrap;
+	}
+}
+
+.cortext-property-group__origin {
+	color: var(--cortext-row-detail-muted);
+	font-size: 12px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.cortext-property-group__link {
+	margin-inline-start: auto;
+	font-size: 12px;
+	font-weight: 400;
+	white-space: nowrap;
+
+	+ .cortext-property-group__actions {
+		margin-inline-start: 0;
+	}
+}
+
+.cortext-property-group__yours {
+	margin-block: $grid-unit-15 $grid-unit-05;
+	padding-inline: calc(var(--cortext-row-detail-field-inset) + #{$grid-unit-05});
+	color: var(--cortext-row-detail-muted);
+	font-size: 12px;
+}
+
+.cortext-source-icon {
+	display: inline-flex;
+	flex: none;
+
+	svg {
+		width: 100%;
+		height: 100%;
+		fill: currentcolor;
+	}
+}

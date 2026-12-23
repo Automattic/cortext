@@ -48,6 +48,9 @@ final class Sources {
 	/** On a row: what identifies its address (see `Source::row_key`). */
 	public const META_ROW_KEY = '_cortext_source_row_key';
 
+	/** Set on a row its source no longer has, kept for its other traits. */
+	public const META_ROW_GONE = '_cortext_source_gone';
+
 	/** On a field: the key of the source property it shows. */
 	public const META_FIELD_KEY = '_cortext_source_key';
 
@@ -142,11 +145,11 @@ final class Sources {
 	}
 
 	/**
-	 * Where a synced row comes from: its source's name and its address
-	 * there. Null for any other document.
+	 * Where a synced row comes from: its source's name, its address there and
+	 * whether the source no longer has it. Null for any other document.
 	 *
 	 * @param int $row_id Row document ID.
-	 * @return array{name:string,url:string}|null
+	 * @return array{type:string,name:string,url:string,gone:bool}|null
 	 */
 	public static function origin( int $row_id ): ?array {
 		if ( ! self::is_synced_row( $row_id ) ) {
@@ -154,9 +157,25 @@ final class Sources {
 		}
 		$synced = self::of( (int) get_post_meta( $row_id, RunLedger::META_OWNER, true ) );
 		return array(
+			'type' => $synced['type'] ?? '',
 			'name' => null === $synced ? '' : $synced['source']->name(),
 			'url'  => (string) get_post_meta( $row_id, self::META_ROW_URL, true ),
+			'gone' => '' !== (string) get_post_meta( $row_id, self::META_ROW_GONE, true ),
 		);
+	}
+
+	/**
+	 * Where a trait of a document comes from, when its source put it there:
+	 * the same as `origin`, or null for a trait someone added.
+	 *
+	 * @param int $document_id   Document ID.
+	 * @param int $collection_id The trait's collection.
+	 * @return array{type:string,name:string,url:string,gone:bool}|null
+	 */
+	public static function trait_origin( int $document_id, int $collection_id ): ?array {
+		return (int) get_post_meta( $document_id, RunLedger::META_OWNER, true ) === $collection_id && null !== self::of( $collection_id )
+			? self::origin( $document_id )
+			: null;
 	}
 
 	/**

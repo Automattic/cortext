@@ -41,6 +41,7 @@ jest.mock( '@wordpress/data', () => ( {
 
 jest.mock( '../../../src/documents/readOnlyStore', () => ( {
 	__esModule: true,
+	selectCurrentPostOrigin: () => null,
 	selectCurrentPostReadOnlyState: () => mockReadOnlyState,
 } ) );
 
@@ -139,6 +140,32 @@ describe( 'TraitsInspectorPanel', () => {
 			isReadOnly: false,
 			isInTree: true,
 		} );
+	} );
+
+	it( 'says why the trait a source gave stays, and removes the others', () => {
+		mockTraits.collections = [
+			{
+				id: 1,
+				title: 'Automattic/cortext',
+				source: { type: 'github-issues', name: 'GitHub', url: '' },
+			},
+			{ id: 3, title: 'Tasks', singular_name: 'Task' },
+		];
+		renderPanel();
+
+		expect(
+			screen.queryByRole( 'button', {
+				name: 'Remove Automattic/cortext',
+			} )
+		).toBeNull();
+		expect(
+			screen.getByText(
+				'This document comes from GitHub, so it keeps this trait.'
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Remove Task' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'hands a removal to the property groups in the editor', async () => {

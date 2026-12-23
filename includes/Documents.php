@@ -34,6 +34,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Sources\Sources;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -1079,7 +1080,8 @@ final class Documents {
 	 * its id and flags only (`readable` false), so a write can keep the
 	 * membership without learning what the collection is. `implied_by` lists
 	 * the document's collections that are a kind of this one, which is why it
-	 * can't be removed on its own.
+	 * can't be removed on its own. `source` says where the document comes from
+	 * on the trait its source gave it, which can't be removed either.
 	 *
 	 * @param int $document_id Document id.
 	 * @return array<int,array<string,mixed>>
@@ -1095,9 +1097,13 @@ final class Documents {
 			$collections
 		);
 		return array_map(
-			function ( WP_Post $collection ) use ( $collection_ids ): array {
+			function ( WP_Post $collection ) use ( $collection_ids, $document_id ): array {
 				$summary               = $this->membership_summary( $collection );
 				$summary['implied_by'] = TraitHierarchy::implied_by( (int) $collection->ID, $collection_ids );
+				$origin                = Sources::trait_origin( $document_id, (int) $collection->ID );
+				if ( null !== $origin ) {
+					$summary['source'] = $origin;
+				}
 				return $summary;
 			},
 			$collections
