@@ -84,6 +84,15 @@ final class Assets {
 	}
 
 	/**
+	 * Enqueues only the public frontend stylesheet, registered on `init`.
+	 * Block editors use it to style the data-view preview, where the
+	 * frontend script has nothing to hydrate.
+	 */
+	public static function enqueue_frontend_style(): void {
+		wp_enqueue_style( self::STYLE_HANDLE );
+	}
+
+	/**
 	 * Enqueues the script for the WordPress post and site editors: the
 	 * `cortext/property` bindings source and the Collection Query Loop. The
 	 * Cortext app doesn't fire this hook, so it never loads there.

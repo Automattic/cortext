@@ -512,28 +512,99 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public function test_render_brings_the_first_page_only_for_the_view_that_opens(): void {
-		$html = ( new DataView() )->render(
-			array(
-				'collectionId' => $this->collection_id,
-				'view_list'    => array(
-					array(
-						'slug' => 'default',
-						'view' => array( 'type' => 'table' ),
-					),
-					array(
-						'slug' => 'view-1',
-						'view' => array( 'type' => 'list' ),
-					),
+		$attributes = array(
+			'collectionId' => $this->collection_id,
+			'view_list'    => array(
+				array(
+					'slug' => 'default',
+					'view' => array( 'type' => 'table' ),
+				),
+				array(
+					'slug' => 'view-1',
+					'view' => array( 'type' => 'list' ),
 				),
 			),
-			''
 		);
-		preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches );
-		$views = json_decode( $matches[1], true )['views'];
+		$views      = $this->render_views( $attributes, $this->create_page( $attributes ) );
 
 		$this->assertNotNull( $views[0]['rows']['firstPage'] );
 		$this->assertNull( $views[1]['rows']['firstPage'] );
 		$this->assertSame( 'pages', $views[1]['rows']['mode'] );
+	}
+
+	public function test_render_on_a_wordpress_page_shows_the_collection_views(): void {
+		$this->give_the_collection_views();
+		$attributes = array(
+			'collectionId' => $this->collection_id,
+			'view'         => array( 'type' => 'table' ),
+		);
+		$wp_page    = $this->create_page( $attributes, '', 'page' );
+		$cortext    = $this->create_page( $attributes );
+
+		$on_page    = $this->render_views( $attributes, $wp_page );
+		$in_cortext = $this->render_views( $attributes, $cortext );
+
+		$this->assertSame( array( 'table', 'grid' ), $this->view_types( $on_page ) );
+		$this->assertSame( array( 'Covers' ), array_slice( array_column( $on_page, 'title' ), 1 ) );
+		$this->assertSame( PublicViewFields::source_token( $wp_page ), $on_page[0]['rows']['query']['source'] );
+		$this->assertSame( array( 'table' ), $this->view_types( $in_cortext ) );
+		$this->assertSame( PublicViewFields::source_token( $cortext ), $in_cortext[0]['rows']['query']['source'] );
+	}
+
+	public function test_a_block_outside_its_posts_content_signs_the_collection_and_shows_its_views(): void {
+		$this->give_the_collection_views();
+		$attributes = array( 'collectionId' => $this->collection_id );
+		$unrelated  = $this->create_page( array( 'collectionId' => 0 ), '', 'page' );
+
+		// A template or widget area renders with no post, a template on a
+		// single page with a post that doesn't hold the block.
+		foreach ( array( 0, $unrelated ) as $post_id ) {
+			$views = $this->render_views( $attributes, $post_id );
+
+			$this->assertSame( array( 'table', 'grid' ), $this->view_types( $views ) );
+			$this->assertSame( PublicViewFields::source_token( $this->collection_id ), $views[0]['rows']['query']['source'] );
+			$this->assertSame( $this->field_id, $views[0]['rows']['firstPage']['fields'][0]['id'] ?? null );
+		}
+	}
+
+	public function test_visitors_get_rows_sorted_and_paged_through_the_collection_source(): void {
+		$this->give_the_collection_views();
+		$source = PublicViewFields::source_token( $this->collection_id );
+
+		$response = $this->query_rows(
+			array(
+				'context'  => 'view',
+				'source'   => $source,
+				'per_page' => 2,
+				'page'     => 2,
+				'sort'     => array(
+					'field'     => 'field-' . $this->field_id,
+					'direction' => 'desc',
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 3, $response->get_data()['total'] );
+		$this->assertSame( 2, $response->get_data()['totalPages'] );
+		$this->assertCount( 1, $response->get_data()['rows'] );
+		$this->assertSame( $this->field_id, $response->get_data()['fields'][0]['id'] );
+	}
+
+	public function test_visitors_get_titles_only_without_a_valid_source(): void {
+		$this->give_the_collection_views();
+
+		foreach ( array( '', (string) $this->collection_id, "{$this->collection_id}.forged" ) as $source ) {
+			$response = $this->query_rows(
+				array(
+					'context' => 'view',
+					'source'  => $source,
+				)
+			);
+
+			$this->assertSame( array(), $response->get_data()['fields'], $source );
+			$this->assertArrayNotHasKey( 'field-' . $this->field_id, $response->get_data()['rows'][0]['meta'] ?? array(), $source );
+		}
 	}
 
 	public function test_render_leaves_the_first_page_to_logged_in_visitors(): void {
@@ -634,6 +705,27 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		return array( $relation, $rollup );
 	}
 
+	private function render_views( array $attributes, int $post_id ): array {
+		register_block_type( DataView::BLOCK_NAME, array( 'uses_context' => array( 'postId', 'postType' ) ) );
+		try {
+			$block = new \WP_Block(
+				array(
+					'blockName' => DataView::BLOCK_NAME,
+					'attrs'     => $attributes,
+				),
+				array(
+					'postId'   => $post_id,
+					'postType' => get_post_type( $post_id ),
+				)
+			);
+			$html  = ( new DataView() )->render( $attributes, '', $block );
+		} finally {
+			unregister_block_type( DataView::BLOCK_NAME );
+		}
+		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
+		return json_decode( $matches[1], true )['views'];
+	}
+
 	private function render_init( array $view, string $password = '' ): array {
 		$html = $this->render_html( $view, $password );
 		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
@@ -692,12 +784,12 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		);
 	}
 
-	private function create_page( array $attributes, string $password = '' ): int {
+	private function create_page( array $attributes, string $password = '', string $post_type = Document::POST_TYPE ): int {
 		// Keep the block JSON as a database would, unslashed.
 		$this->install_final_post_storage();
 		$page_id = (int) wp_insert_post(
 			array(
-				'post_type'     => Document::POST_TYPE,
+				'post_type'     => $post_type,
 				'post_status'   => 'publish',
 				'post_password' => $password,
 				'post_title'    => 'Page',
@@ -706,6 +798,54 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		);
 		$this->uninstall_database_slashing();
 		return $page_id;
+	}
+
+	/**
+	 * Gives the collection its own page block and two named views, a table
+	 * with the field and a grid, as a collection made in the app has.
+	 */
+	private function give_the_collection_views(): void {
+		update_post_meta(
+			$this->collection_id,
+			ViewConfig::META_KEY,
+			wp_json_encode(
+				array(
+					'view_list' => array(
+						array(
+							'slug'  => 'default',
+							'title' => 'All',
+							'view'  => array(
+								'type'   => 'table',
+								'fields' => array( 'title', 'field-' . $this->field_id ),
+							),
+						),
+						array(
+							'slug'  => 'grid',
+							'title' => 'Covers',
+							'view'  => array( 'type' => 'grid' ),
+						),
+					),
+				)
+			)
+		);
+		$this->install_final_post_storage();
+		wp_update_post(
+			array(
+				'ID'           => $this->collection_id,
+				'post_content' => serialize_block( $this->parsed_block( array( 'collectionId' => $this->collection_id ) ) ),
+			)
+		);
+		$this->uninstall_database_slashing();
+	}
+
+	/**
+	 * The layout of each rendered view, in order.
+	 *
+	 * @param array $views Rendered views.
+	 * @return string[]
+	 */
+	private function view_types( array $views ): array {
+		return array_map( static fn( array $entry ): string => $entry['view']['type'], $views );
 	}
 
 	private function parsed_block( array $attributes ): array {
