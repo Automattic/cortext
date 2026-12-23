@@ -38,6 +38,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Rest\RestoreRevisionController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
@@ -7048,6 +7049,26 @@ final class SeedDummyCollections {
 		$this->set_relations_from_title_map( 'tasks', $task_project_relation['source_id'], $this->task_project_relations() );
 		$this->set_relations_from_title_map( 'tasks', $task_assignee_relation['source_id'], $this->task_assignee_relations() );
 		$this->set_relations_from_title_map( 'projects', $project_owner_relation['source_id'], $this->project_owner_relations() );
+		$this->seed_task_sub_items( $tasks_id );
+	}
+
+	/**
+	 * Turns on sub-items in Tasks and puts a few tasks under a bigger one.
+	 *
+	 * @param int $tasks_id Tasks collection ID.
+	 */
+	private function seed_task_sub_items( int $tasks_id ): void {
+		$relation = $this->ensure_relation_pair( $tasks_id, 'Parent', $tasks_id, 'Sub-items', false, true );
+		SubItems::turn_on( $tasks_id, $relation['source_id'] );
+		$this->set_relations_from_title_map(
+			'tasks',
+			$relation['source_id'],
+			array(
+				'Review author rollups'           => 'Connect catalog records',
+				'Review album rollups'            => 'Connect catalog records',
+				'Refresh guide pages after edits' => 'Add guide pages to the tour',
+			)
+		);
 	}
 
 	/**

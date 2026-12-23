@@ -7,7 +7,7 @@ import {
 } from '@wordpress/components';
 import { useMergeRefs } from '@wordpress/compose';
 import { DataViews } from '@wordpress/dataviews/wp';
-import { useDispatch } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import {
 	useCallback,
 	useEffect,
@@ -127,6 +127,8 @@ import { toDataViewId, toRecordId } from '../hooks/fieldIds';
 import { warnBeforeLeaving } from '../utils/leaveWarning';
 import useCollectionRows from '../hooks/useCollectionRows';
 import useSubItemRows from '../hooks/useSubItemRows';
+import { selectSubItemsSettings } from '../hooks/useSubItemsSwitch';
+import { SubItemsViewOption } from './SubItemsSwitch';
 import { canNestView, settleFromTheTop } from './subItems';
 import { createRowDocument } from './rowDocumentCreation';
 import { useRecents } from '../hooks/useRecents';
@@ -247,6 +249,13 @@ export default function CollectionDataViews( {
 	// the user just created. `null` on first run means the saved view should
 	// stay untouched.
 	const knownFieldIdsRef = useRef( null );
+	// Known as soon as the two properties are, before the rows reload.
+	const subItemsSettings = useSelect(
+		( select ) => selectSubItemsSettings( select, collectionId ),
+		[ collectionId ]
+	);
+	// The Parent column sub-items came with, which the table doesn't scroll to.
+	const addedParentFieldRef = useRef( null );
 
 	// A view grouped by buckets, like dates by month, groups by a field of
 	// its own, sortable here so rows sorted on the client keep its groups
@@ -2080,13 +2089,27 @@ export default function CollectionDataViews( {
 		const currentFields = currentView?.fields ?? [];
 		const previouslyKnown = knownFieldIdsRef.current;
 
+		// The Sub-items property starts hidden, even while sub-items are off:
+		// once they are on, rows show them nested. Turning sub-items on adds the Parent column in place.
+		const columnFields = availableFields.filter(
+			( { id } ) => id !== subItemsSettings?.children_field
+		);
+		const parentFieldId = subItemsSettings?.parent_field;
+		if (
+			parentFieldId &&
+			previouslyKnown &&
+			! previouslyKnown.has( parentFieldId )
+		) {
+			addedParentFieldRef.current = parentFieldId;
+		}
+
 		let seededView = currentView;
 		if ( currentFields.length === 0 ) {
 			// Default to user-created collection fields. System fields stay
 			// hidden until enabled from the View config.
 			seededView = {
 				...currentView,
-				fields: availableFields
+				fields: columnFields
 					.filter( isDefaultVisibleField )
 					.map( ( f ) => f.id ),
 			};
@@ -2102,7 +2125,7 @@ export default function CollectionDataViews( {
 		// keep the old placement rule.
 		normalized = withNewlyVisibleFields(
 			normalized,
-			availableFields,
+			columnFields,
 			previouslyKnown,
 			pendingRevealFieldId
 		);
@@ -2129,6 +2152,7 @@ export default function CollectionDataViews( {
 		isResolving,
 		fieldsResolved,
 		pendingRevealFieldId,
+		subItemsSettings,
 		viewKey,
 	] );
 
@@ -2256,7 +2280,11 @@ export default function CollectionDataViews( {
 			lastFieldId &&
 			! previousFields.includes( lastFieldId );
 		if ( addedAtEnd ) {
-			setLocalRevealFieldId( lastFieldId );
+			if ( lastFieldId === addedParentFieldRef.current ) {
+				addedParentFieldRef.current = null;
+			} else {
+				setLocalRevealFieldId( lastFieldId );
+			}
 		}
 		previousVisibleFieldsRef.current = { viewKey, fields: currentFields };
 	}, [
@@ -2637,6 +2665,15 @@ export default function CollectionDataViews( {
 											footer={ dataViewsFooter }
 											header={ header }
 											newButton={ toolbarNewRow }
+											viewOptions={
+												isTableLayout ? (
+													<SubItemsViewOption
+														collectionId={
+															collectionId
+														}
+													/>
+												) : null
+											}
 											layoutSwitcher={
 												<LayoutSwitcher
 													type={ view?.type }

@@ -74,6 +74,13 @@ jest.mock( '../../../src/hooks/useCollectionRows', () => ( {
 	default: jest.fn(),
 } ) );
 
+jest.mock( '../../../src/hooks/useSubItemsSwitch', () => ( {
+	__esModule: true,
+	default: jest.fn( () => ( { canEdit: false } ) ),
+	selectSubItemsSettings: ( select ) =>
+		select( 'test/sub-items' ).getDefinition(),
+} ) );
+
 const mockCreateRowDocument = jest.fn();
 jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
 	createRowDocument: ( ...args ) => mockCreateRowDocument( ...args ),
@@ -156,7 +163,7 @@ jest.mock( '../../../src/components/dataViewScroll', () => {
 	};
 } );
 
-import { select } from '@wordpress/data';
+import { createReduxStore, dispatch, register, select } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
 import { useCollectionFieldsContext } from '../../../src/components/CollectionFieldsContext';
 import CollectionDataViews from '../../../src/components/CollectionDataViews';
@@ -242,6 +249,17 @@ function makeScroller( {
 	document.body.appendChild( wrapper );
 	return wrapper;
 }
+
+register(
+	createReduxStore( 'test/sub-items', {
+		reducer: ( state = null, action ) =>
+			action.type === 'SET' ? action.definition : state,
+		actions: {
+			setDefinition: ( definition ) => ( { type: 'SET', definition } ),
+		},
+		selectors: { getDefinition: ( state ) => state },
+	} )
+);
 
 describe( 'CollectionDataViews loading state', () => {
 	beforeEach( () => {
@@ -2001,6 +2019,13 @@ describe( 'scrollToEndQuickly', () => {
 } );
 
 describe( 'CollectionDataViews sub-items', () => {
+	const relation = ( id, label ) => ( {
+		id,
+		label,
+		editable: true,
+		type: 'array',
+		cortextType: 'relation',
+	} );
 	const subItemFields = {
 		parent_field: 'field-21',
 		children_field: 'field-22',
@@ -2058,7 +2083,70 @@ describe( 'CollectionDataViews sub-items', () => {
 			totalPages: 1,
 		} );
 		window.sessionStorage.clear();
+		dispatch( 'test/sub-items' ).setDefinition( null );
 		useCollectionFieldsContext.mockReturnValue( collectionFieldState );
+	} );
+
+	it( 'adds only the Parent column when sub-items turn on, without scrolling to it', () => {
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		const onChangeView = jest.fn();
+		const view = { ...tableView, fields: [ 'title' ] };
+		const ui = ( currentView ) => (
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ currentView }
+				onChangeView={ onChangeView }
+			/>
+		);
+		const { rerender } = render( ui( view ) );
+		scrollToEndQuickly.mockClear();
+		onChangeView.mockClear();
+
+		act( () => {
+			dispatch( 'test/sub-items' ).setDefinition( subItemFields );
+		} );
+		useCollectionFieldsContext.mockReturnValue( {
+			...collectionFieldState,
+			fields: [
+				...collectionFieldState.fields,
+				relation( 'field-21', 'Parent' ),
+				relation( 'field-22', 'Sub-items' ),
+			],
+		} );
+		rerender( ui( view ) );
+
+		const next = onChangeView.mock.calls.at( -1 )[ 0 ];
+		expect( next.fields ).toContain( 'field-21' );
+		expect( next.fields ).not.toContain( 'field-22' );
+		rerender( ui( next ) );
+		expect( scrollToEndQuickly ).not.toHaveBeenCalled();
+	} );
+
+	it( 'starts with the Sub-items column hidden, even while sub-items are off', () => {
+		dispatch( 'test/sub-items' ).setDefinition( {
+			...subItemFields,
+			enabled: false,
+		} );
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		useCollectionFieldsContext.mockReturnValue( {
+			...collectionFieldState,
+			fields: [
+				relation( 'field-21', 'Parent' ),
+				relation( 'field-22', 'Sub-items' ),
+			],
+		} );
+		const onChangeView = jest.fn();
+		render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ { ...tableView, fields: [] } }
+				onChangeView={ onChangeView }
+			/>
+		);
+
+		const { fields } = onChangeView.mock.calls.at( -1 )[ 0 ];
+		expect( fields ).toContain( 'field-21' );
+		expect( fields ).not.toContain( 'field-22' );
 	} );
 
 	it( 'reads the top level in a table, and every level under a search or a filter', () => {
