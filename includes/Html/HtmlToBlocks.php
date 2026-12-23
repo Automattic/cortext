@@ -9,8 +9,8 @@
  * blocks as invalid.
  *
  * Paragraphs, headings, lists (with task lists as to-do lists), quotes,
- * alerts (as callouts), code, tables, images, videos, rules and details
- * map to their blocks, keeping the inline formats the editor knows.
+ * alerts (as callouts), code, tables, images, videos, rules, footnotes and
+ * details map to their blocks, keeping the inline formats the editor knows.
  * Anything else becomes a Custom HTML block with its HTML, so nothing is
  * dropped without a trace.
  *
@@ -75,6 +75,7 @@ final class HtmlToBlocks {
 		'em'     => 'em',
 		'i'      => 'em',
 		'code'   => 'code',
+		'tt'     => 'code',
 		's'      => 's',
 		'del'    => 's',
 		'strike' => 's',
@@ -191,7 +192,7 @@ final class HtmlToBlocks {
 				return $this->table( $node );
 
 			case 'hr':
-				return array( Markup::block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' ) );
+				return array( $this->separator() );
 
 			case 'details':
 				return $this->details( $node );
@@ -209,6 +210,16 @@ final class HtmlToBlocks {
 				if ( HtmlTree::has_class( $node, 'markdown-alert' ) ) {
 					return array( $this->alert( $node ) );
 				}
+				$lines = HtmlTree::has_class( $node, 'js-suggested-changes-blob' ) || null !== $this->find_class( $node, 'blob-wrapper-embedded' )
+					? $this->find_class( $node, 'blob-wrapper' )
+					: null;
+				if ( null !== $lines ) {
+					return $this->snippet( $node, $lines );
+				}
+				if ( array() === array_diff( array_keys( $node['attributes'] ), array( 'align', 'dir' ) ) ) {
+					// Only there to align what it holds.
+					return $this->blocks( $node['children'] );
+				}
 				if ( HtmlTree::has_class( $node, 'highlight' ) || HtmlTree::has_class( $node, 'snippet-clipboard-content' ) ) {
 					// A code fence: only the code matters, not the copy button.
 					$pre = $this->find( $node, 'pre' );
@@ -224,6 +235,10 @@ final class HtmlToBlocks {
 				$pre = $this->find( $node, 'pre' );
 				if ( null !== $pre && HtmlTree::has_class( $node, 'js-render-needs-enrichment' ) ) {
 					return array( $this->code( $pre ) );
+				}
+				$notes = $this->find( $node, 'ol' );
+				if ( null !== $notes && HtmlTree::has_class( $node, 'footnotes' ) ) {
+					return array_merge( array( $this->separator() ), $this->list( $notes ) );
 				}
 				break;
 		}
@@ -301,16 +316,21 @@ final class HtmlToBlocks {
 			return array();
 		}
 
-		$img = '<img src="' . esc_url( $src ) . '" alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"/>';
+		// Screenshots from sharp screens show at half their size on GitHub.
+		$width = (int) HtmlTree::attribute( $node, 'width' );
+		$width = ctype_digit( HtmlTree::attribute( $node, 'width' ) ) && $width > 0 ? $width . 'px' : '';
+		$attrs = '' === $width ? array() : array( 'width' => $width );
+		$class = '' === $width ? 'wp-block-image' : 'wp-block-image is-resized';
+		$img   = '<img src="' . esc_url( $src ) . '" alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"' . ( '' === $width ? '' : ' style="width:' . $width . ';height:auto"' ) . '/>';
 		if ( '' === esc_url( $href ) || in_array( $href, array( $src, HtmlTree::attribute( $node, 'data-canonical-src' ) ), true ) ) {
-			return array( Markup::block( 'core/image', array(), '<figure class="wp-block-image">' . $img . '</figure>' ) );
+			return array( Markup::block( 'core/image', $attrs, '<figure class="' . $class . '">' . $img . '</figure>' ) );
 		}
 
 		return array(
 			Markup::block(
 				'core/image',
-				array( 'linkDestination' => 'custom' ),
-				'<figure class="wp-block-image"><a href="' . esc_url( $href ) . '">' . $img . '</a></figure>'
+				array_merge( $attrs, array( 'linkDestination' => 'custom' ) ),
+				'<figure class="' . $class . '"><a href="' . esc_url( $href ) . '">' . $img . '</a></figure>'
 			),
 		);
 	}
@@ -427,10 +447,50 @@ final class HtmlToBlocks {
 	 * @param array $pre `pre` element.
 	 */
 	private function code( array $pre ): array {
+		return $this->code_block( HtmlTree::text( $pre ) );
+	}
+
+	/**
+	 * A code block.
+	 *
+	 * @param string $text Its code.
+	 */
+	private function code_block( string $text ): array {
 		return Markup::block(
 			'core/code',
 			array(),
-			'<pre class="wp-block-code"><code>' . Markup::code( $this->escape( rtrim( HtmlTree::text( $pre ), "\n" ) ) ) . '</code></pre>'
+			'<pre class="wp-block-code"><code>' . Markup::code( $this->escape( rtrim( $text, "\n" ) ) ) . '</code></pre>'
+		);
+	}
+
+	/**
+	 * Lines of code GitHub shows as a table: a suggested change, or the
+	 * lines a link to a file points at, under a paragraph with that link.
+	 *
+	 * @param array $node  Element.
+	 * @param array $lines The element in it that holds the lines.
+	 * @return array[]
+	 */
+	private function snippet( array $node, array $lines ): array {
+		$code = array();
+		foreach ( HtmlTree::elements( $this->find( $lines, 'tbody' ) ?? $lines ) as $row ) {
+			$cells = HtmlTree::elements( $row );
+			$cell  = end( $cells );
+			if ( false === $cell ) {
+				continue;
+			}
+			$sign = match ( true ) {
+				HtmlTree::has_class( $cell, 'blob-code-deletion' ) => '- ',
+				HtmlTree::has_class( $cell, 'blob-code-addition' ) => '+ ',
+				default => '',
+			};
+			$code[] = $sign . trim( HtmlTree::text( $cell ), "\r\n" );
+		}
+
+		$link = $this->find( $node, 'a' );
+		return array_merge(
+			null === $link ? array() : $this->paragraphs( array( $link ) ),
+			array( $this->code_block( implode( "\n", $code ) ) )
 		);
 	}
 
@@ -566,7 +626,7 @@ final class HtmlToBlocks {
 	 */
 	private function inline( array $nodes ): string {
 		$html = implode( '', array_map( array( $this, 'inline_node' ), $nodes ) );
-		$html = (string) preg_replace( '/ *<br> */', '<br>', trim( $html ) );
+		$html = (string) preg_replace( array( '/ *<br> */', '/^(?:<br>)+|(?:<br>)+$/' ), array( '<br>', '' ), trim( $html ) );
 		return trim( wp_kses_post( $html ) );
 	}
 
@@ -590,10 +650,27 @@ final class HtmlToBlocks {
 			case 'br':
 				return '<br>';
 
+			case 'details':
+			case 'video':
+				// Table cells only hold text, so an uploaded video in one
+				// becomes a link named after the file.
+				$video = 'video' === $node['tag'] ? $node : $this->find( $node, 'video' );
+				if ( null === $video || '' === esc_url( HtmlTree::attribute( $video, 'src' ) ) ) {
+					return $inner();
+				}
+				$summary = $this->find( $node, 'summary' );
+				$name    = null === $summary ? '' : trim( HtmlTree::text( $summary ) );
+				return '<a href="' . esc_url( HtmlTree::attribute( $video, 'src' ) ) . '">' . ( '' === $name ? esc_html__( 'Video', 'cortext' ) : $this->escape( $name ) ) . '</a>';
+
 			case 'a':
-				if ( HtmlTree::has_class( $node, 'anchor' ) ) {
-					// The permalink icon next to a heading.
+				if ( HtmlTree::has_class( $node, 'anchor' ) || HtmlTree::has_class( $node, 'data-footnote-backref' ) ) {
+					// The permalink icon next to a heading, and the way back
+					// from a footnote.
 					return '';
+				}
+				if ( isset( $node['attributes']['data-footnote-ref'] ) ) {
+					// Its address is only good on GitHub's page.
+					return $inner();
 				}
 				$href = esc_url( HtmlTree::attribute( $node, 'href' ) );
 				return '' === $href ? $inner() : '<a href="' . $href . '">' . $inner() . '</a>';
@@ -618,6 +695,20 @@ final class HtmlToBlocks {
 	 */
 	private function find( array $node, string $tag ): ?array {
 		return HtmlTree::find( $node, static fn( array $child ): bool => $tag === $child['tag'] );
+	}
+
+	/**
+	 * The first element with a class below a node, depth first.
+	 *
+	 * @param array  $node       Element to search.
+	 * @param string $class_name Class name.
+	 */
+	private function find_class( array $node, string $class_name ): ?array {
+		return HtmlTree::find( $node, static fn( array $child ): bool => HtmlTree::has_class( $child, $class_name ) );
+	}
+
+	private function separator(): array {
+		return Markup::block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' );
 	}
 
 	private function heading( string $html, int $level ): array {

@@ -306,6 +306,36 @@ HTML;
 		$this->assertStringContainsString( 'alt="icon"', $media[4]['innerHTML'] );
 	}
 
+	public function test_an_image_keeps_the_width_it_has_on_github(): void {
+		$image = parse_blocks( $this->convert( '<p><img width="742" height="346" alt="Bug" src="https://example.com/a.png"></p>' ) )[0];
+		$this->assertSame( array( 'width' => '742px' ), $image['attrs'] );
+		$this->assertSame( '<figure class="wp-block-image is-resized"><img src="https://example.com/a.png" alt="Bug" style="width:742px;height:auto"/></figure>', $image['innerHTML'] );
+	}
+
+	public function test_a_video_in_a_table_cell_becomes_a_link(): void {
+		$table = parse_blocks( $this->convert( '<table><tbody><tr><td><details open="" class="details-reset"><summary><svg></svg> <span>demo.mov</span></summary><video src="https://example.com/v"></video></details></td></tr></tbody></table>' ) )[0];
+		$this->assertStringContainsString( '<td><a href="https://example.com/v">demo.mov</a></td>', $table['innerHTML'] );
+	}
+
+	public function test_code_github_shows_as_a_table_becomes_code(): void {
+		$suggestion = parse_blocks( $this->convert( '<div class="js-suggested-changes-blob diff-view"><div class="blob-wrapper"><table><tbody><tr><td class="blob-num">1</td><td class="blob-code blob-code-deletion">old</td></tr><tr><td class="blob-num">1</td><td class="blob-code blob-code-addition">new</td></tr></tbody></table></div></div>' ) );
+		$this->assertSame( array( 'core/code' ), array_column( $suggestion, 'blockName' ) );
+		$this->assertStringContainsString( "<code>- old\n+ new</code>", $suggestion[0]['innerHTML'] );
+
+		$lines = parse_blocks( $this->convert( '<div class="border"><div><p><a href="https://github.com/a/b/blob/c/x.php#L1-L2">b/x.php</a></p></div><div class="blob-wrapper blob-wrapper-embedded data"><table><tbody><tr><td class="blob-num"></td><td class="blob-code">if ( $a ) {</td></tr><tr><td class="blob-num"></td><td class="blob-code">	b();</td></tr></tbody></table></div></div>' ) );
+		$lines = array_values( array_filter( $lines, static fn( $block ) => null !== $block['blockName'] ) );
+		$this->assertSame( '<p><a href="https://github.com/a/b/blob/c/x.php#L1-L2">b/x.php</a></p>', $lines[0]['innerHTML'] );
+		$this->assertStringContainsString( "<code>if ( \$a ) {\n	b();</code>", $lines[1]['innerHTML'] );
+	}
+
+	public function test_footnotes_centered_text_and_empty_lines(): void {
+		$markup = $this->convert( '<p>A note<sup><a href="#fn-1" data-footnote-ref="">1</a></sup></p><br><div align="center"><b>Hi</b></div><section class="footnotes"><h2 class="sr-only">Footnotes</h2><ol><li><p>The note <a href="#ref" class="data-footnote-backref">↩</a></p></li></ol></section>' );
+		$blocks = array_values( array_filter( parse_blocks( $markup ), static fn( $block ) => null !== $block['blockName'] ) );
+		$this->assertSame( array( 'core/paragraph', 'core/paragraph', 'core/separator', 'core/list' ), array_column( $blocks, 'blockName' ) );
+		$this->assertSame( '<p>A note<sup>1</sup></p>', $blocks[0]['innerHTML'] );
+		$this->assertSame( '<li>The note</li>', $blocks[3]['innerBlocks'][0]['innerHTML'] );
+	}
+
 	public function test_separators_and_details(): void {
 		$issue = parse_blocks( $this->convert( self::ISSUE ) );
 

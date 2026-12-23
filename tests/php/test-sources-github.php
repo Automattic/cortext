@@ -418,6 +418,15 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		$this->assertSame( $content, serialize_blocks( parse_blocks( $content ) ), 'The content is valid block markup.' );
 	}
 
+	public function test_attached_files_keep_an_address_that_lasts(): void {
+		$signed = static fn( string $jwt ): string => '<p><a href="https://private-user-images.githubusercontent.com/7/42-460d6082-3721-4e69-bfc7-29ef9d681eb3.png?jwt=' . $jwt . '"><img src="https://private-user-images.githubusercontent.com/7/42-460d6082-3721-4e69-bfc7-29ef9d681eb3.png?jwt=' . $jwt . '" alt="Bug"></a></p>';
+		$markup = GitHubIssues::content( $signed( 'a.b-c' ), array( array( 'body_html' => $signed( 'd.e_f' ) ) ) );
+
+		$this->assertSame( 2, substr_count( $markup, '<img src="https://github.com/user-attachments/assets/460d6082-3721-4e69-bfc7-29ef9d681eb3" alt="Bug"/>' ) );
+		$this->assertStringNotContainsString( 'jwt', $markup );
+		$this->assertSame( GitHubIssues::content( $signed( 'one' ), array() ), GitHubIssues::content( $signed( 'two' ), array() ), 'Signing it again changes nothing.' );
+	}
+
 	public function test_only_the_kind_the_collection_asks_for_comes_in(): void {
 		$this->issue( 1, 'Issue' );
 		$this->issue( 2, 'Pull', array( 'pull_request' => array( 'merged_at' => null ) ) );

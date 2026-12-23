@@ -626,7 +626,7 @@ final class GitHubIssues implements Source {
 	 */
 	public static function content( string $body_html, array $comments ): string {
 		$converter = new HtmlToBlocks();
-		$markup    = $converter->convert( $body_html );
+		$markup    = $converter->convert( self::lasting_files( $body_html ) );
 		if ( array() === $comments ) {
 			return $markup;
 		}
@@ -642,11 +642,27 @@ final class GitHubIssues implements Source {
 			);
 			$inner    = array_merge(
 				array( Markup::block( 'core/paragraph', array(), '<p>' . $header . '</p>' ) ),
-				array_values( array_filter( parse_blocks( $converter->convert( (string) ( $comment['body_html'] ?? '' ) ) ), static fn( $block ) => null !== $block['blockName'] ) )
+				array_values( array_filter( parse_blocks( $converter->convert( self::lasting_files( (string) ( $comment['body_html'] ?? '' ) ) ) ), static fn( $block ) => null !== $block['blockName'] ) )
 			);
 			$blocks[] = Markup::block( 'core/group', array( 'layout' => array( 'type' => 'constrained' ) ), '<div class="wp-block-group">', '</div>', $inner );
 		}
 		return $markup . ( '' === $markup ? '' : "\n\n" ) . serialize_blocks( $blocks );
+	}
+
+	/**
+	 * Gives attached images and videos the address their author got from
+	 * GitHub. The API signs a new one on every request, which stops working
+	 * after five minutes; this one doesn't change, and sends whoever may see
+	 * the file to a fresh one.
+	 *
+	 * @param string $html HTML from the API.
+	 */
+	public static function lasting_files( string $html ): string {
+		return (string) preg_replace(
+			'#https://private-user-images\.githubusercontent\.com/\d+/\d+-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})[^"\'\s<>]*#i',
+			'https://github.com/user-attachments/assets/$1',
+			$html
+		);
 	}
 
 	/**
