@@ -158,9 +158,8 @@ test.describe( 'Sub-items in a table', () => {
 				.click( { force: true } );
 			const created = page.waitForResponse(
 				( response ) =>
-					response.request().method() === 'POST' &&
-					new URL( response.url() ).pathname.endsWith(
-						'/wp/v2/crtxt_documents'
+					decodeURIComponent( response.url() ).includes(
+						'/wp-abilities/v1/abilities/cortext/collection-document-create/run'
 					)
 			);
 			await page
