@@ -471,6 +471,10 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 .cortext-row-drag-preview__list-row .dataviews-title-field .cortext-title-cell {
 	gap: $grid-unit-10;
 	min-height: $grid-unit-30;
+
+	&--nested {
+		gap: $grid-unit-05;
+	}
 }
 
 .cortext-row-drag-preview__list-row .dataviews-view-list__fields {

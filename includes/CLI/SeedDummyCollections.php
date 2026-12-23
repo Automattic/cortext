@@ -4580,6 +4580,20 @@ final class SeedDummyCollections {
 								),
 								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
+								$this->heading( 'Tasks inside tasks', 2 ),
+								$this->paragraph( 'The same tasks as a list. Open "Connect catalog records" to see its sub-items, and drag a task onto another to put it inside.' ),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									array(
+										'type'         => 'list',
+										'fieldsByType' => array(
+											'list' => $this->data_view_field_ids_by_titles(
+												$collection_ids['tasks'] ?? 0,
+												array( 'Status', 'Assignee', 'Due' )
+											),
+										),
+									)
+								),
 								$this->heading( 'Boards', 2 ),
 								$this->paragraph( 'The same tasks and projects as boards, with a column for each status. Drag a card to another column to change its status, or up and down to change its place.' ),
 								$this->data_view_block(

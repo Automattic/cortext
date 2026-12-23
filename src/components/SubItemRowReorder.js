@@ -61,10 +61,10 @@ function rowTitle( row ) {
 }
 
 /**
- * Dragging in a table that shows sub-items under their parent. A row goes
+ * Dragging in a table or a list that shows sub-items under their parent. A row goes
  * between two others, at the level the pointer picks, or inside one. The
  * rules come from the sidebar's tree, and everything on screen from
- * DataViewRowReorder, like in the other tables.
+ * DataViewRowReorder, like in the other views.
  *
  * A row's sub-items go along, tucked in while it's dragged: the gap has the
  * height of the row alone, and takes them in as it lands.

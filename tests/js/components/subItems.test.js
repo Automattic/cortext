@@ -8,15 +8,19 @@ import {
 } from '../../../src/components/subItems';
 
 describe( 'canNestView', () => {
-	it( 'nests in a table without groups, search or filters', () => {
+	it( 'nests in a table or a list without groups, search or filters', () => {
 		expect( canNestView( { type: 'table' } ) ).toBe( true );
 		expect( canNestView( { type: 'table', search: '  ' } ) ).toBe( true );
 		expect( canNestView( { type: 'table', filters: [] } ) ).toBe( true );
+		expect( canNestView( { type: 'list' } ) ).toBe( true );
 	} );
 
 	it( 'lists one level elsewhere', () => {
-		expect( canNestView( { type: 'list' } ) ).toBe( false );
 		expect( canNestView( { type: 'grid' } ) ).toBe( false );
+		expect( canNestView( { type: 'board' } ) ).toBe( false );
+		expect(
+			canNestView( { type: 'list', groupBy: { field: 'field-1' } } )
+		).toBe( false );
 		expect(
 			canNestView( { type: 'table', groupBy: { field: 'field-1' } } )
 		).toBe( false );

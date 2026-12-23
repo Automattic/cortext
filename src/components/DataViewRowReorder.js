@@ -1669,7 +1669,7 @@ function ManualSortDialog( { onConfirm, onCancel } ) {
 // `overlayInBody` draws the drag preview in the body, for a list inside a
 // modal, whose transform would shift it. A collection's preview stays put, so
 // the styles scoped to the collection reach it.
-// `levels` drags rows between levels instead, in a table with sub-items: it
+// `levels` drags rows between levels instead, in a view with sub-items: it
 // finds the drops, says how the rows make room and saves (see
 // SubItemRowReorder). The rest works as in every other table.
 export default function DataViewRowReorder( {

@@ -30,7 +30,7 @@ async function openCollection( { admin, page }, id ) {
 	);
 }
 
-test.describe( 'Sub-items in a table', () => {
+test.describe( 'Sub-items', () => {
 	test( 'shows sub-items under their open parent and adds one from a row', async ( {
 		admin,
 		editor,
@@ -647,6 +647,169 @@ test.describe( 'Sub-items in a table', () => {
 			).toBeVisible();
 			await expectRows( out );
 			expect( await parentOf( 'Press kit' ) ).toEqual( [] );
+		} finally {
+			for ( const { id } of Object.values( created ).reverse() ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ id }`
+				);
+			}
+			if ( subItems ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ subItems.parent_field.replace(
+						'field-',
+						''
+					) }`
+				);
+			}
+			if ( collection ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ collection.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'nests a list the same way, with rows named after their title and level', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const documentsPath = '/wp/v2/crtxt_documents';
+		let collection;
+		let subItems;
+		const created = {};
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: 'E2E Sub-items list',
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			( { sub_items: subItems } = await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/collections/${ collection.id }/sub-items`,
+				data: { enabled: true },
+			} ) );
+			for ( const [ title, parent ] of [
+				[ 'Launch' ],
+				[ 'Hiring' ],
+				[ 'Press kit', 'Launch' ],
+			] ) {
+				created[ title ] = await requestUtils.rest( {
+					method: 'POST',
+					path: documentsPath,
+					data: {
+						title,
+						status: 'private',
+						cortext_trait: collection.id,
+						meta: parent
+							? {
+									[ subItems.parent_field ]: [
+										created[ parent ].id,
+									],
+							  }
+							: {},
+					},
+				} );
+			}
+
+			await openCollection( { admin, page }, collection.id );
+			await editor.canvas
+				.getByRole( 'button', { name: 'Layout' } )
+				.click();
+			await page.getByRole( 'menuitemradio', { name: 'List' } ).click();
+			const list = editor.canvas.locator( '.dataviews-view-list' );
+			const titles = list.locator(
+				'.cortext-title-cell .cortext-cell-readonly'
+			);
+			const row = ( title ) =>
+				list.getByRole( 'row' ).filter( { hasText: title } );
+			await expect( titles ).toHaveText( [ 'Launch', 'Hiring' ] );
+
+			// The arrow opens the sub-items, not the document.
+			const address = page.url();
+			await list.getByRole( 'button', { name: 'Expand Launch' } ).click();
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Press kit',
+				'Hiring',
+			] );
+			expect( page.url() ).toBe( address );
+			await expect(
+				list.getByRole( 'button', { name: 'Launch', exact: true } )
+			).toBeVisible();
+			await expect(
+				list.getByRole( 'button', {
+					name: 'Press kit Hierarchy level 2',
+					exact: true,
+				} )
+			).toBeVisible();
+
+			// Dropped onto another row, it becomes its sub-item.
+			await row( 'Press kit' ).hover();
+			const from = await row( 'Press kit' )
+				.locator( '.cortext-row-drag-handle' )
+				.boundingBox();
+			const x = from.x + from.width / 2;
+			const y = from.y + from.height / 2;
+			await page.mouse.move( x, y );
+			await page.mouse.down();
+			await page.mouse.move( x + 3, y + 5, { steps: 3 } );
+			const to = await row( 'Hiring' ).boundingBox();
+			await page.mouse.move( x, to.y + to.height / 2, { steps: 10 } );
+			await expect(
+				editor.canvas.locator( '.cortext-row-drop-placeholder' )
+			).toBeVisible();
+			const saved = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes( '/reorder' )
+			);
+			await page.mouse.up();
+			expect( ( await saved ).status() ).toBe( 200 );
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Hiring',
+				'Press kit',
+			] );
+			const { meta } = await requestUtils.rest( {
+				path: `${ documentsPath }/${ created[ 'Press kit' ].id }`,
+				params: { context: 'edit' },
+			} );
+			expect( meta[ subItems.parent_field ].map( Number ) ).toEqual( [
+				created.Hiring.id,
+			] );
+
+			// A list's titles aren't edited in place, so a new sub-item opens.
+			await row( 'Launch' ).hover();
+			await row( 'Launch' )
+				.getByRole( 'button', { name: 'Actions' } )
+				.click( { force: true } );
+			const creation = page.waitForResponse(
+				( response ) =>
+					response.request().method() === 'POST' &&
+					new URL( response.url() ).pathname.endsWith(
+						'/wp/v2/crtxt_documents'
+					)
+			);
+			await page
+				.locator(
+					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+				)
+				.getByRole( 'menuitem', { name: 'Add sub-item' } )
+				.click();
+			created.New = await ( await creation ).json();
+			await expect
+				.poll( () => decodeURIComponent( page.url() ) )
+				.toContain( String( created.New.id ) );
+			await expect(
+				page.getByRole( 'dialog', { name: 'Detail' } )
+			).toBeVisible();
 		} finally {
 			for ( const { id } of Object.values( created ).reverse() ) {
 				await deleteIfCreated(

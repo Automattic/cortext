@@ -165,6 +165,11 @@ $list-row-open-background: var(--cortext-surface-open);
 	.dataviews-view-list .dataviews-title-field .cortext-title-cell {
 		gap: $grid-unit-10;
 		min-height: $grid-unit-30;
+
+		// The arrow brings its own space.
+		&--nested {
+			gap: $grid-unit-05;
+		}
 	}
 
 	.dataviews-view-list__media-wrapper {

@@ -16,7 +16,7 @@ const EDGE_REACH = 40;
 const SIDE_REACH = 240;
 
 /**
- * What a drag needs to know about the rows a table shows.
+ * What a drag needs to know about the rows a view shows.
  *
  * @param {Object[]}            rows      Rows in the order they show, sub-items after their parent.
  * @param {Map<number, number>} depths    How deep each row sits.

@@ -132,7 +132,7 @@ DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as 
 
 That makes row reorder sensitive to DataViews DOM changes: density classes, bulk-selection cells, fullscreen mode, block embedding, and scroll containers all matter. Grid still uses before/after card targets because a linear row gap doesn't map cleanly to a two-dimensional card layout.
 
-**Where.** `src/components/DataViewRowReorder.js`, `src/components/SubItemRowReorder.js` (tables with sub-items), `src/components/RowDragHandle.js`, the mount in `src/components/CollectionDataViews.js`, and the row-reorder rules in `src/components/DataViewRowReorder.scss`.
+**Where.** `src/components/DataViewRowReorder.js`, `src/components/SubItemRowReorder.js` (tables and lists with sub-items), `src/components/RowDragHandle.js`, the mount in `src/components/CollectionDataViews.js`, and the row-reorder rules in `src/components/DataViewRowReorder.scss`.
 
 **Solution.** Stable row ids/refs, a row-handle render prop, keyboard-aware reorder callbacks, a table/list gap model, and row preview/drop indicator hooks. Cortext would keep the REST/manual-order policy and drop the selectors, MutationObserver, portals, and transform bookkeeping.
 

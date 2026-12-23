@@ -4,8 +4,8 @@ import { hasQueryConstraints } from './dataViewCreation';
 export const MAX_SUB_ITEM_DEPTH = 10;
 
 /**
- * Whether a view can show sub-items under their parent: a table without
- * groups. A search or a filter lists every match on one level, so a
+ * Whether a view can show sub-items under their parent: a table or a list
+ * without groups. A search or a filter lists every match on one level, so a
  * sub-item that matches shows even when its parent doesn't.
  *
  * @param {Object} view Collection view.
@@ -13,7 +13,7 @@ export const MAX_SUB_ITEM_DEPTH = 10;
  */
 export function canNestView( view ) {
 	return (
-		view?.type === 'table' &&
+		[ 'table', 'list' ].includes( view?.type ) &&
 		! view?.groupBy?.field &&
 		! hasQueryConstraints( view )
 	);
