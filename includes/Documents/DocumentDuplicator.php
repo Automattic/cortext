@@ -196,7 +196,7 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported as skipped; see tech-debt.md#54. So are formulas that read
+	 * are reported as skipped; see tech-debt.md#td-collection-duplication-relations. So are formulas that read
 	 * one, or read a formula that does, since they can't work without it.
 	 *
 	 * @param int $source_id Source document id.
@@ -218,7 +218,7 @@ final class DocumentDuplicator {
 
 			$source_type = (string) get_post_meta( $source_field_id, 'type', true );
 			// Skip relations: a safe copy must clone forward + reverse fields
-			// together. See tech-debt.md#54.
+			// together. See tech-debt.md#td-collection-duplication-relations.
 			if ( 'relation' === $source_type ) {
 				$skipped[] = array(
 					'id'     => $source_field_id,
