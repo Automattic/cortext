@@ -258,10 +258,10 @@ final class DocumentMarkdown {
 	 * @param array<string,mixed> $data Front matter entries.
 	 */
 	public static function status_in( array $data ): string {
-		if ( true === ( $data['published'] ?? false ) ) {
+		if ( true === FrontMatter::flag( $data, 'published' ) ) {
 			return 'publish';
 		}
-		return true === ( $data['draft'] ?? false ) ? 'draft' : 'private';
+		return true === FrontMatter::flag( $data, 'draft' ) ? 'draft' : 'private';
 	}
 
 	/**
@@ -304,7 +304,12 @@ final class DocumentMarkdown {
 					'color'         => null === $color,
 					'views'         => null === $views,
 					'view_defaults' => null === $views,
-				) : array() ) + array_map( static fn( $value ): bool => ! is_bool( $value ), array_intersect_key( $data, array_flip( array( 'published', 'draft', 'archived', 'frozen' ) ) ) )
+				) : array() ) + array(
+					'published' => null === FrontMatter::flag( $data, 'published' ),
+					'draft'     => null === FrontMatter::flag( $data, 'draft' ),
+					'archived'  => null === FrontMatter::flag( $data, 'archived' ),
+					'frozen'    => null === FrontMatter::flag( $data, 'frozen' ),
+				)
 			)
 		);
 
@@ -313,7 +318,7 @@ final class DocumentMarkdown {
 			'title'       => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : null,
 			'icon'        => $icon,
 			'cover'       => $cover,
-			'archived'    => true === ( $data['archived'] ?? false ),
+			'archived'    => true === FrontMatter::flag( $data, 'archived' ),
 			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, $cover > 0 ) ),
 			'collections' => $props['collections'],
 			'meta'        => $props['meta'],
@@ -321,7 +326,7 @@ final class DocumentMarkdown {
 			'unresolved'  => array_values( $properties->unresolved ),
 			'unread'      => array_values( array_filter( array_merge( $unread, array_values( $properties->unresolved ) ), static fn( string $name ): bool => isset( $data[ $name ] ) ) ),
 			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
-			'frozen'      => true === ( $data['frozen'] ?? false ),
+			'frozen'      => true === FrontMatter::flag( $data, 'frozen' ),
 			'status'      => self::status_in( $data ),
 			'author'      => $author,
 			'created'     => $created,

@@ -2506,7 +2506,7 @@ final class FolderSync {
 	 */
 	private function apply_archived( int $id, string $contents ): ?WP_Error {
 		list( $data ) = FrontMatter::split( $contents );
-		$archived     = true === ( $data['archived'] ?? false );
+		$archived     = true === FrontMatter::flag( $data, 'archived' );
 		$is_archived  = static fn( int $id ): bool => Documents::STATUS_ARCHIVED === get_post_status( $id );
 		$status       = DocumentMarkdown::status_in( $data );
 

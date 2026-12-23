@@ -587,7 +587,7 @@ final class FolderTemplates {
 			'id'      => DocumentMarkdown::uuid( $data ),
 			'title'   => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : FolderPaths::stem( basename( $path ) ),
 			'created' => false === $created ? '' : gmdate( 'Y-m-d H:i:s', $created ),
-			'default' => is_bool( $data['default'] ?? null ) ? $data['default'] : $is_default,
+			'default' => FrontMatter::flag( $data, 'default' ) ?? $is_default,
 			'content' => Blocks::normalize( ( new MarkdownToBlocks( $links ) )->convert( $body ) ),
 			'values'  => ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values ),
 			'names'   => $this->names( $owner ),

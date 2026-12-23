@@ -414,12 +414,51 @@ HTML;
 		$this->assertSame( array( array(), "# Hi\n" ), FrontMatter::split( "# Hi\n" ) );
 	}
 
+	/**
+	 * Obsidian writes text with quotes only where YAML 1.2 needs them, and
+	 * reads nothing in a file with one line that isn't YAML.
+	 *
+	 * @dataProvider data_text_and_its_lines
+	 *
+	 * @param string $text    Text.
+	 * @param string $written How Cortext writes it.
+	 * @param string $there   How Obsidian does.
+	 */
+	public function test_front_matter_text_is_the_same_with_and_without_quotes( string $text, string $written, string $there ): void {
+		$file = FrontMatter::compose( array( 'Note' => $text ), '' );
+
+		$this->assertStringStartsWith( "---\nNote: $written\n---\n", $file );
+		$this->assertSame( array( 'Note' => $text ), FrontMatter::split( $file )[0] );
+		$this->assertSame( array( 'Note' => $text ), FrontMatter::split( "---\nNote: $there\n---\n" )[0] );
+	}
+
+	public function data_text_and_its_lines(): array {
+		return array(
+			'ends in a colon' => array( 'To do:', '"To do:"', '"To do:"' ),
+			'colon and tab'   => array( "a:\tb", '"a:\tb"', '"a:\tb"' ),
+			'no'              => array( 'No', '"No"', 'No' ),
+			'yes'             => array( 'yes', '"yes"', 'yes' ),
+			'on'              => array( 'On', '"On"', 'On' ),
+			'true'            => array( 'true', '"true"', '"true"' ),
+		);
+	}
+
+	public function test_front_matter_flags_can_be_typed_by_hand(): void {
+		$data = FrontMatter::split( "---\narchived: yes\nfrozen: true\ndraft: Off\npublished: 2024-03-01\n---\n" )[0];
+
+		$this->assertTrue( FrontMatter::flag( $data, 'archived' ) );
+		$this->assertTrue( FrontMatter::flag( $data, 'frozen' ) );
+		$this->assertFalse( FrontMatter::flag( $data, 'draft' ) );
+		$this->assertNull( FrontMatter::flag( $data, 'published' ) );
+		$this->assertNull( FrontMatter::flag( $data, 'default' ) );
+	}
+
 	public function test_front_matter_reads_lists_typed_by_hand(): void {
 		$this->assertSame(
 			array(
 				array(
 					'traits' => array( 'Books', 'Notes' ),
-					'Read?'  => false,
+					'Read?'  => 'no',
 				),
 				'',
 			),

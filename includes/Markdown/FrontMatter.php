@@ -372,7 +372,7 @@ final class FrontMatter {
 	 * @param string $text Text.
 	 */
 	private static function is_plain( string $text ): bool {
-		if ( '' === $text || trim( $text ) !== $text || preg_match( '/[\r\n]|: | #/', $text ) ) {
+		if ( '' === $text || trim( $text ) !== $text || preg_match( '/[\r\n]|:\s|:$|\s#/', $text ) ) {
 			return false;
 		}
 		if ( preg_match( '/^[\[{"\'&*!|>%@`#,?:-]/', $text ) ) {
@@ -383,6 +383,26 @@ final class FrontMatter {
 			return false;
 		}
 		return ! is_numeric( $text );
+	}
+
+	/**
+	 * An entry that's either true or false, or null when it says neither.
+	 * It takes `yes` and `no` too, which people type by hand.
+	 *
+	 * @param array<string,mixed> $data Front matter entries.
+	 * @param string              $key  Entry name.
+	 */
+	public static function flag( array $data, string $key ): ?bool {
+		$value = $data[ $key ] ?? null;
+		if ( is_string( $value ) ) {
+			$value = array(
+				'yes' => true,
+				'on'  => true,
+				'no'  => false,
+				'off' => false,
+			)[ strtolower( $value ) ] ?? null;
+		}
+		return is_bool( $value ) ? $value : null;
 	}
 
 	/**
@@ -409,8 +429,9 @@ final class FrontMatter {
 	}
 
 	/**
-	 * A value read back: JSON when it parses as JSON, and the few YAML
-	 * words people type by hand, otherwise text.
+	 * A value read back: JSON when it parses as JSON, and the few words
+	 * YAML has for the rest, otherwise text. `yes`, `no`, `on` and `off` are
+	 * text, as in YAML 1.2: Obsidian takes their quotes off.
 	 *
 	 * @param string $text Value text.
 	 * @return mixed
@@ -419,12 +440,8 @@ final class FrontMatter {
 		if ( '' === $text || '~' === $text || 'null' === strtolower( $text ) ) {
 			return null;
 		}
-		$lower = strtolower( $text );
-		if ( in_array( $lower, array( 'true', 'yes', 'on' ), true ) ) {
-			return true;
-		}
-		if ( in_array( $lower, array( 'false', 'no', 'off' ), true ) ) {
-			return false;
+		if ( in_array( strtolower( $text ), array( 'true', 'false' ), true ) ) {
+			return 'true' === strtolower( $text );
 		}
 		if ( preg_match( '/^[\[{"\d-]/', $text ) ) {
 			$value = json_decode( $text, true );
