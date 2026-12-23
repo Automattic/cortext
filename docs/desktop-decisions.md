@@ -2,6 +2,24 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-23: Answer several requests at once
+
+**Decision.** On macOS and Linux, `php -S` forks two workers. With the process
+that forks them, three answer requests. Windows can't fork, so it keeps one.
+Quitting waits for all of them, even when the first one has crashed. If the app
+itself crashes, a small shell process notices and stops PHP.
+
+**Why.** Opening the app makes about 40 requests, and one process answers them
+one by one. SQLite allows many readers and one writer, and a write waits up to
+10 seconds for its turn. Four workers used another 100 MB and weren't faster.
+
+Workers were on for ten days in August 2026 and turned off because the packaged
+app sometimes opened to an empty canvas. They weren't the cause. If the browser
+delayed the first page transition, a document that loaded sooner was dropped.
+It happened with one process too, and #474 fixed it.
+
+**Trade-off.** About 110 MB more memory.
+
 ## 2026-12-23: Move to Electron 45 and require macOS 13
 
 **Decision.** The desktop app moves from Electron 42, which stopped getting

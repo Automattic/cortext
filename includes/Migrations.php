@@ -8,8 +8,8 @@
  * left, so a request cut short leaves it pending and the next request picks it
  * up where the data stands. Migrations run inside a normal request rather than
  * on WP-Cron because desktop has no WP-Cron. Each request stops after
- * `TIME_BUDGET` seconds, since desktop serves every request from a single PHP
- * worker.
+ * `TIME_BUDGET` seconds, since desktop has few PHP processes to answer the
+ * rest, and only one on Windows.
  *
  * A site without the option and without documents is a fresh install: it gets
  * the current version and runs nothing. A site without the option that has
@@ -29,6 +29,7 @@ namespace Cortext;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Import\Lock;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -93,7 +94,7 @@ final class Migrations {
 		}
 
 		$version = (int) $stored;
-		if ( ( $version >= self::DATA_VERSION && self::has_top_level_marks() ) || ! OptionLock::claim( self::LOCK_OPTION, self::LOCK_TTL ) ) {
+		if ( ( $version >= self::DATA_VERSION && self::has_top_level_marks() ) || ! Lock::take( self::LOCK_OPTION, self::LOCK_TTL ) ) {
 			return;
 		}
 
@@ -112,7 +113,7 @@ final class Migrations {
 				update_option( self::TOP_LEVEL_OPTION, CORTEXT_VERSION );
 			}
 		} finally {
-			OptionLock::release( self::LOCK_OPTION );
+			Lock::release( self::LOCK_OPTION );
 		}
 	}
 
