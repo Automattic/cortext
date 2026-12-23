@@ -19,7 +19,7 @@ Cortext is a beta knowledge base workspace for WordPress. It gives you documents
 = What you can try =
 
 * Write nested documents in the WordPress block editor, with callouts, bookmarks and to-do lists.
-* Create collections with typed properties (text, numbers, dates, statuses, people, places, files, formulas and more), and see them as a table, grid, list, board or calendar.
+* Create collections with typed properties (text, numbers, dates, statuses, people, places, files, formulas and more), and see them as a table, grid, list, board, calendar or timeline.
 * Link documents with relations and rollups, and mention them, or people, with @.
 * Give one document several traits, so it shows up in several collections without copies.
 * Embed collection views in documents.

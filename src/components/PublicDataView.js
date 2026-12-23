@@ -29,7 +29,7 @@ import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import PublicBoard from './board/PublicBoard';
 import { PublicSubItemsContext } from './PublicTitle';
 import CalendarView from './calendar/CalendarView';
-import { resolveCalendarDateField } from './calendar/calendarGrid';
+import { resolveDateField } from './dateLayouts/dateRows';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -438,10 +438,7 @@ export function ReadOnlyDataView( {
 	// its date property can't place documents here, such as a rollup, it
 	// falls back to the grid rather than show them by another date.
 	const savedDateField = reconciledView.layout?.dateField;
-	const calendarDateField = resolveCalendarDateField(
-		fields,
-		savedDateField
-	);
+	const calendarDateField = resolveDateField( fields, savedDateField );
 	if (
 		reconciledView.type === CALENDAR_LAYOUT_TYPE &&
 		calendarDateField &&
