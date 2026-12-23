@@ -165,3 +165,12 @@
 		}
 	}
 }
+
+// As in the WordPress editor, phones leave the overview out: the document's
+// name needs the room.
+@media (max-width: #{$break-small - 1px}) {
+
+	.cortext-document-actions__list-view.components-button {
+		display: none;
+	}
+}
