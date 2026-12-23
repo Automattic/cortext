@@ -481,7 +481,7 @@ describe( 'ImportHistory', () => {
 
 		expect( await screen.findByText( 'Handbook' ) ).toBeVisible();
 		expect(
-			screen.getByText( 'Bringing in content: 3 of 12 documents…' )
+			screen.getByText( 'Importing content: 3 of 12 documents…' )
 		).toBeVisible();
 		expect( screen.getByRole( 'progressbar' ) ).toBeVisible();
 		expect(
@@ -565,7 +565,7 @@ describe( 'ImportHistory', () => {
 		);
 
 		expect(
-			await screen.findByText( 'Bringing in content: 6 of 24 documents…' )
+			await screen.findByText( 'Importing content: 6 of 24 documents…' )
 		).toBeVisible();
 		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
 			'aria-valuenow',
