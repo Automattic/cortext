@@ -326,6 +326,7 @@ test( 'long work goes on a bit at a time, with progress', async () => {
 					conflicts: [],
 					log: { applied: 1 },
 					documents: [ left.length ],
+					doing: left.length > 1 ? 'writing' : 'reading',
 					left: left.shift(),
 				},
 			} ),
@@ -333,7 +334,9 @@ test( 'long work goes on a bit at a time, with progress', async () => {
 		);
 
 		await folder.choose( '/docs' );
-		assert.deepEqual( progress, [ 0 ] );
+		assert.deepEqual( progress, [
+			{ doing: 'writing', done: 0, left: 8 },
+		] );
 		assert.equal( changes.length, 1 );
 
 		// What Cortext writes comes back from the watcher: it goes along with
@@ -350,7 +353,12 @@ test( 'long work goes on a bit at a time, with progress', async () => {
 		clock += 100;
 		mock.timers.tick( 50 );
 		await flushPromises();
-		assert.deepEqual( progress, [ 0, 0.25, 0.75, null ] );
+		assert.deepEqual( progress, [
+			{ doing: 'writing', done: 0, left: 8 },
+			{ doing: 'writing', done: 0.25, left: 6 },
+			{ doing: 'writing', done: 0.75, left: 2 },
+			null,
+		] );
 		assert.deepEqual( changes[ 1 ].documents, [ 3, 2, 1 ] );
 
 		mock.timers.tick( 5000 );

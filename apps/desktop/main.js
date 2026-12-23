@@ -206,9 +206,8 @@ function refreshMenu() {
 	);
 }
 
-// Tells the open page that files changed documents or conflicts, so it can
-// reload them.
-function notifyFolderChanged( detail ) {
+// Tells the open page about the documents folder.
+function tellPage( event, detail ) {
 	const win = mainWindow;
 	if (
 		! win ||
@@ -219,24 +218,30 @@ function notifyFolderChanged( detail ) {
 	}
 	win.webContents
 		.executeJavaScript(
-			`window.dispatchEvent( new CustomEvent( 'cortext-folder-changed', { detail: ${ JSON.stringify(
+			`window.dispatchEvent( new CustomEvent( '${ event }', { detail: ${ JSON.stringify(
 				detail
 			) } } ) );`
 		)
 		.catch( ( error ) => {
 			console.error(
-				'[cortext-desktop] failed to report folder changes:',
+				'[cortext-desktop] failed to tell the page about the folder:',
 				error
 			);
 		} );
 }
 
-// Writing or reading a large folder takes minutes, so the Dock or taskbar
-// icon shows how it goes.
-function showFolderProgress( done ) {
+// Files changed documents or conflicts, so the page can reload them.
+function notifyFolderChanged( detail ) {
+	tellPage( 'cortext-folder-changed', detail );
+}
+
+// Writing or reading a large folder takes minutes, so the page and the Dock
+// or taskbar icon show how it goes.
+function showFolderProgress( progress ) {
 	if ( mainWindow && ! mainWindow.isDestroyed() ) {
-		mainWindow.setProgressBar( done === null ? -1 : done );
+		mainWindow.setProgressBar( progress?.done ?? -1 );
 	}
+	tellPage( 'cortext-folder-progress', progress );
 }
 
 async function chooseMarkdownFolder() {

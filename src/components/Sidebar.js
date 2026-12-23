@@ -78,6 +78,7 @@ import SidebarFavorites from './SidebarFavorites';
 import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
 import SidebarSection from './SidebarSection';
+import FolderProgress from '../folder/FolderProgress';
 import SidebarSettingsNav from './SidebarSettingsNav';
 import AppearanceSidebar, {
 	closeAppearance,
@@ -1418,6 +1419,7 @@ export default function Sidebar( {
 					isPicking={ templatesModal.use }
 				/>
 			) : null }
+			<FolderProgress collapsed={ collapsed } />
 		</aside>
 	);
 }

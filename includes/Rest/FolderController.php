@@ -410,7 +410,7 @@ final class FolderController {
 	/**
 	 * The folder, whether it's on, and the conflicts.
 	 *
-	 * @return array{path:string,enabled:bool,missing:bool,left:int,conflicts:array}
+	 * @return array{path:string,enabled:bool,missing:bool,left:int,doing:string,conflicts:array}
 	 */
 	private function state(): array {
 		return array(
@@ -418,6 +418,7 @@ final class FolderController {
 			'enabled'   => Folder::enabled(),
 			'missing'   => Folder::enabled() && ! Folder::is_there(),
 			'left'      => FolderWork::left(),
+			'doing'     => FolderWork::doing(),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);
 	}

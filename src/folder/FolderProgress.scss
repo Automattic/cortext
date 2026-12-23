@@ -1,0 +1,29 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-folder-progress {
+	flex: 0 0 auto;
+	padding: $grid-unit-15;
+	border-top: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
+	font-size: 12px;
+	line-height: 1.4;
+	text-wrap: pretty;
+
+	&__title,
+	&__details {
+		margin: 0;
+	}
+
+	&__title {
+		font-weight: 500;
+	}
+
+	&__bar {
+		width: 100%;
+		max-width: none;
+		margin-block: $grid-unit-10;
+	}
+
+	&__details {
+		color: var(--cortext-text-muted);
+	}
+}

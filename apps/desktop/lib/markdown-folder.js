@@ -93,7 +93,9 @@ function createMarkdownFolder( {
 	let enabled = false;
 	let left = 0;
 	let total = 0;
+	let doing = '';
 	let asked = false;
+	let isWorking = false;
 	let news = null;
 	let toldAt = 0;
 	let failures = 0;
@@ -135,6 +137,11 @@ function createMarkdownFolder( {
 
 	function report( response ) {
 		left = response?.left ?? 0;
+		if ( response?.doing !== doing ) {
+			// Reading what's in the folder starts once every file is written.
+			doing = response?.doing;
+			total = 0;
+		}
 		if ( hasNews( response, conflicts ) ) {
 			news = {
 				log: { ...news?.log, ...response.log },
@@ -156,17 +163,20 @@ function createMarkdownFolder( {
 		reportProgress();
 	}
 
-	// How much of the long work is done, from 0 to 1, or null without any.
+	// How the long work goes: `done` from 0 to 1, what's `left`, and whether
+	// it's `writing` or `reading`. Null once there's none.
 	function reportProgress() {
 		if ( left === 0 ) {
-			if ( total > 0 ) {
+			if ( isWorking ) {
 				onProgress( null );
 			}
+			isWorking = false;
 			total = 0;
 			return;
 		}
 		total = Math.max( total, left );
-		onProgress( 1 - left / total );
+		isWorking = true;
+		onProgress( { done: 1 - left / total, left, doing } );
 	}
 
 	function schedule( delay = debounceMs ) {
