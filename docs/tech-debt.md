@@ -449,16 +449,6 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** dnd-kit honors `inert` (or computed `pointer-events: none`) on an ancestor, letting consumers drop the prop-drilling. Any tree-shaped surface that uses a CSS-clipped collapse animation has to thread `disabled` through its rows itself until then.
 
-<a id="td-wordbless-wordpress-7-tag"></a>
-
-**WorDBless has not tagged its WordPress 7 support yet.**
-
-**What.** The PHP test suite follows WorDBless's `trunk` branch because the latest tagged release only accepts WordPress 6.6, while trunk accepts WordPress 7. `composer.lock` pins the commit used by CI, so installs are repeatable. A dependency update can still move the branch before a release is cut.
-
-**Where.** The `automattic/wordbless` requirement in `composer.json` and its pinned source reference in `composer.lock`.
-
-**Solution.** Move back to a tagged constraint as soon as WorDBless publishes a release that accepts WordPress 7. The lockfile already protects normal installs; adding another manual commit pin to `composer.json` would only create a second value to maintain.
-
 ---
 
 ## Internal debt
