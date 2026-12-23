@@ -277,8 +277,10 @@ final class Materializer {
 		if ( '' === $raw ) {
 			return null;
 		}
-		$decoded = json_decode( $raw, true );
-		return is_array( $decoded ) ? $decoded : null;
+		// Keyed by the source, so an edited formula decodes again.
+		static $decoded    = array();
+		$decoded[ $raw ] ??= json_decode( $raw, true );
+		return is_array( $decoded[ $raw ] ) ? $decoded[ $raw ] : null;
 	}
 
 	/**
