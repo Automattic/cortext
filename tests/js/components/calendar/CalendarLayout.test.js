@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import CalendarLayout from '../../../../src/components/calendar/CalendarLayout';
 
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '../../../../src/utils/siteDay', () => ( {
 	...jest.requireActual( '../../../../src/utils/siteDay' ),
 	siteToday: () => '2026-12-10',
@@ -173,6 +174,61 @@ describe( 'CalendarLayout', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	it( 'stretches a card from its ends with the arrow keys', () => {
+		const onMoveRow = jest.fn();
+		renderLayout( { onMoveRow } );
+
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'End of Open task' } ),
+			{ key: 'ArrowRight' }
+		);
+		expect( onMoveRow ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { id: 1 } ),
+			'field-1',
+			'2026-12-08/2026-12-09'
+		);
+
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'Start of Open task' } ),
+			{ key: 'ArrowUp' }
+		);
+		expect( onMoveRow ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { id: 1 } ),
+			'field-1',
+			'2026-12-01/2026-12-08'
+		);
+		expect(
+			screen.queryByRole( 'button', { name: 'End of Locked task' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'creates a row over the days dragged across, cards or not', () => {
+		const onCreateRow = jest.fn();
+		renderLayout( { onCreateRow } );
+		const dayCell = ( day ) =>
+			document.querySelector( `[data-day="${ day }"]` );
+		const pointer = ( type, target ) =>
+			fireEvent(
+				target,
+				new window.MouseEvent( type, { bubbles: true, button: 0 } )
+			);
+		// The pointer lets go over a card, which sits over the day's cell.
+		const card = document.querySelector( '.cortext-calendar__card' );
+		document.elementsFromPoint = jest.fn( () => [
+			card,
+			dayCell( '2026-12-11' ),
+		] );
+
+		pointer( 'pointerdown', dayCell( '2026-12-08' ) );
+		pointer( 'pointermove', dayCell( '2026-12-08' ) );
+		pointer( 'pointerup', dayCell( '2026-12-08' ) );
+
+		expect( onCreateRow ).toHaveBeenCalledWith( {
+			'field-1': '2026-12-08/2026-12-11',
+		} );
+		delete document.elementsFromPoint;
+	} );
+
 	describe( 'after Escape cancels a drag', () => {
 		const pointer = ( type, target, at = {} ) =>
 			fireEvent(
@@ -183,6 +239,19 @@ describe( 'CalendarLayout', () => {
 					...at,
 				} )
 			);
+		// Presses on `target`, moves, presses Escape if asked and lets go.
+		const drag = ( target, escape ) => {
+			pointer( 'pointerdown', target );
+			pointer( 'pointermove', target, { clientX: 5, clientY: 96 } );
+			if ( escape ) {
+				fireEvent.keyDown( target, { key: 'Escape' } );
+			}
+			pointer( 'pointerup', target, { clientX: 5, clientY: 96 } );
+		};
+
+		afterEach( () => {
+			delete document.elementsFromPoint;
+		} );
 
 		it( 'does not open the row when the pointer lets go', async () => {
 			const onOpenRow = jest.fn();
@@ -212,5 +281,46 @@ describe( 'CalendarLayout', () => {
 			fireEvent.click( card, { detail: 1 } );
 			expect( onOpenRow ).toHaveBeenCalledTimes( 1 );
 		} );
+
+		it.each( [
+			[ false, 1 ],
+			[ true, 0 ],
+		] )(
+			'keeps a stretched card’s dates (Escape: %s)',
+			( escape, calls ) => {
+				const onMoveRow = jest.fn();
+				renderLayout( { onMoveRow } );
+				document.elementsFromPoint = () => [
+					document.querySelector( '[data-day="2026-12-11"]' ),
+				];
+				drag(
+					screen.getByRole( 'button', { name: 'End of Open task' } ),
+					escape
+				);
+				expect( onMoveRow ).toHaveBeenCalledTimes( calls );
+				expect(
+					document.querySelector( '.is-drop-target' )
+				).not.toBeInTheDocument();
+			}
+		);
+
+		it.each( [
+			[ false, 1 ],
+			[ true, 0 ],
+		] )(
+			'creates nothing over the days (Escape: %s)',
+			( escape, calls ) => {
+				const onCreateRow = jest.fn();
+				renderLayout( { onCreateRow } );
+				document.elementsFromPoint = () => [
+					document.querySelector( '[data-day="2026-12-11"]' ),
+				];
+				drag(
+					document.querySelector( '[data-day="2026-12-08"]' ),
+					escape
+				);
+				expect( onCreateRow ).toHaveBeenCalledTimes( calls );
+			}
+		);
 	} );
 } );
