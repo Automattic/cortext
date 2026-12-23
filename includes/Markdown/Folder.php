@@ -98,6 +98,9 @@ final class Folder {
 	private const FORMAT_OPTION = 'cortext_markdown_folder_format';
 	private const FORMAT        = 3;
 
+	/** Option with the UUIDs of the collections that shared their title when files were last looked at. */
+	private const REPEATED_OPTION = 'cortext_markdown_folder_repeated';
+
 	/** Meta changes that say nothing about a document's file. */
 	private const QUIET_META = '/^(?:_cortext_file|_edit_|_wp_|_cortext_archive_meta_|_crdt|cortext_uuid$)/';
 
@@ -253,7 +256,7 @@ final class Folder {
 
 	/** Stops keeping documents in the folder. Its files stay. */
 	public static function stop(): void {
-		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION, self::FORMAT_OPTION ) as $option ) {
+		foreach ( array( self::OPTION, self::OWNER_OPTION, self::ID_OPTION, self::FORMAT_OPTION, self::REPEATED_OPTION ) as $option ) {
 			delete_option( $option );
 		}
 		FolderWork::forget();
@@ -858,14 +861,49 @@ final class Folder {
 	 * @param int $collection_id Collection ID.
 	 */
 	private static function queue_named_by( int $collection_id ): void {
+		self::queue_many( self::named_by( $collection_id ) );
+	}
+
+	/**
+	 * The documents whose files name a collection.
+	 *
+	 * @param int $collection_id Collection ID.
+	 * @return int[]
+	 */
+	private static function named_by( int $collection_id ): array {
 		global $wpdb;
-		self::queue_many( self::rows( $collection_id ) );
+		$ids = self::rows( $collection_id );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reverse lookup of links to this collection.
 		$linked = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key IN ( %s, 'related_collection_id' ) AND meta_value = %s", TraitHierarchy::META_KEY, (string) $collection_id ) );
 		foreach ( array_map( 'intval', $linked ) as $id ) {
-			self::queue( $id );
-			self::queue_many( self::collections_with_field( $id ) );
+			array_push( $ids, $id, ...self::collections_with_field( $id ) );
 		}
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * Marks the files that name a collection whose title another one now has
+	 * too, or no longer does: its name in them has its UUID or not. However
+	 * that came about, since it compares with the last time.
+	 */
+	public static function mark_repeated(): void {
+		$now    = Names::repeated();
+		$before = (array) get_option( self::REPEATED_OPTION, array() );
+		if ( $now === $before ) {
+			return;
+		}
+		self::whole(
+			static function () use ( $now, $before ): void {
+				foreach ( array_merge( array_diff( $now, $before ), array_diff( $before, $now ) ) as $uuid ) {
+					$id = References::post( $uuid );
+					if ( $id > 0 ) {
+						self::mark( self::named_by( $id ) );
+						self::mark_own( $id, self::TEMPLATES );
+					}
+				}
+				update_option( self::REPEATED_OPTION, $now, false );
+			}
+		);
 	}
 
 	/**
@@ -931,6 +969,9 @@ final class Folder {
 			static function () use ( $seconds ): void {
 				$until = microtime( true ) + $seconds;
 				$sync  = new FolderSync();
+				if ( ! FolderWork::is_reading() ) {
+					self::mark_repeated();
+				}
 				// Writing can queue more: documents that link to one that moved.
 				while ( array() !== self::$queue ) {
 					self::write_marked( $sync, (int) array_key_first( self::$queue ) );

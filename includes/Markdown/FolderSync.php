@@ -638,7 +638,7 @@ final class FolderSync {
 	 * The property records in the collection files among some.
 	 *
 	 * @param array<int,array{0:string,1:string}> $files Paths, with their kind.
-	 * @return array<string,array<int,array<string,mixed>>> Records by collection title.
+	 * @return array<string,array<int,array<string,mixed>>> Records by collection title, and by UUID.
 	 */
 	private function read_schemas( array $files ): array {
 		$schemas = array();
@@ -649,6 +649,8 @@ final class FolderSync {
 			list( $data )      = FrontMatter::split( (string) Folder::read( $path ) );
 			$title             = is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : self::title_from_path( $path );
 			$schemas[ $title ] = array_values( array_filter( (array) ( $data[ Schema::KEY ] ?? array() ), 'is_array' ) );
+
+			$schemas[ DocumentMarkdown::uuid( $data ) ] = $schemas[ $title ];
 		}
 		return $schemas;
 	}
@@ -2020,13 +2022,12 @@ final class FolderSync {
 		list( $data ) = FrontMatter::split( $contents );
 		$title        = is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : self::title_from_path( $path );
 		$owner        = $this->owner( $path );
-		$traits       = array_map( 'strval', (array) ( $data[ Properties::TRAITS ] ?? array() ) );
 
 		$params = array(
 			'status' => 'private',
 			'title'  => $title,
 		);
-		if ( $owner > 0 && Document::is_collection( $owner ) && in_array( Names::title( $owner ), $traits, true ) ) {
+		if ( $owner > 0 && Document::is_collection( $owner ) && in_array( $owner, Names::collections( (array) ( $data[ Properties::TRAITS ] ?? array() ), array( $owner ) ), true ) ) {
 			$params['cortext_trait'] = $owner;
 		} else {
 			$params['parent'] = $owner;
@@ -2272,7 +2273,7 @@ final class FolderSync {
 				$this->adopt_uuid( $field_id, $field['uuid'] );
 				$this->save_record_settings( $field_id, $field['settings'] );
 				if ( UniqueIdField::TYPE === $field['settings']['type'] ) {
-					UniqueIdField::skip_to( $field_id, self::last_number_in_trash( $post->post_title, (string) $name ) );
+					UniqueIdField::skip_to( $field_id, self::last_number_in_trash( $post->ID, (string) $name ) );
 				}
 			}
 			return;
@@ -2327,8 +2328,9 @@ final class FolderSync {
 		if ( 'relation' !== $settings['type'] || '' === ( $settings['reverse_title'] ?? '' ) ) {
 			return $settings;
 		}
-		$other = Names::title( (int) ( $settings['related_collection_id'] ?? 0 ) );
-		foreach ( $this->schemas[ $other ] ?? array() as $record ) {
+		$other = (int) ( $settings['related_collection_id'] ?? 0 );
+		$uuid  = (string) get_post_meta( $other, Identity::META_KEY, true );
+		foreach ( $this->schemas[ $uuid ] ?? $this->schemas[ Names::title( $other ) ] ?? array() as $record ) {
 			if ( ( $record['name'] ?? '' ) === $settings['reverse_title'] && 'relation' === ( $record['type'] ?? '' ) ) {
 				$settings['reverse_multiple'] = Relations::is_truthy( $record['multiple'] ?? true );
 				if ( isset( $record['description'] ) ) {
@@ -2581,15 +2583,16 @@ final class FolderSync {
 	 * The highest number of an ID property among the files in the folder's
 	 * trash: numbers aren't used twice.
 	 *
-	 * @param string $collection Collection title.
-	 * @param string $name       Property name.
+	 * @param int    $collection_id Collection ID.
+	 * @param string $name          Property name.
 	 */
-	private static function last_number_in_trash( string $collection, string $name ): int {
-		$last = 0;
+	private static function last_number_in_trash( int $collection_id, string $name ): int {
+		$last  = 0;
+		$names = array( Names::title( $collection_id ), Names::with_uuid( $collection_id ) );
 		foreach ( Folder::files( Folder::TRASH ) as $path ) {
 			list( $data ) = FrontMatter::split( (string) Folder::read( $path ) );
-			if ( in_array( $collection, (array) ( $data[ Properties::TRAITS ] ?? array() ), true ) ) {
-				$number = $data[ $name ] ?? $data[ $name . ' (' . $collection . ')' ] ?? 0;
+			if ( array() !== array_intersect( $names, array_filter( (array) ( $data[ Properties::TRAITS ] ?? array() ), 'is_scalar' ) ) ) {
+				$number = $data[ $name ] ?? $data[ $name . ' (' . $names[0] . ')' ] ?? $data[ $name . ' (' . $names[1] . ')' ] ?? 0;
 				$last   = max( $last, is_int( $number ) ? $number : 0 );
 			}
 		}

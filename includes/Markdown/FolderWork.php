@@ -261,6 +261,7 @@ final class FolderWork {
 			return true;
 		}
 
+		Folder::mark_repeated();
 		if ( self::write( $sync, $more, $work['died'] ) ) {
 			return true;
 		}

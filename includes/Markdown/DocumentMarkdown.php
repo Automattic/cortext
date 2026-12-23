@@ -91,7 +91,7 @@ final class DocumentMarkdown {
 		}
 		$properties = new Properties( $this->links );
 		$reserved   = self::reserved( $post->ID );
-		$owned      = array_merge( $reserved, array( Properties::TRAITS ), $properties->names( $post, $reserved ), $properties->hidden( $post, $reserved, $existing ), $drop );
+		$owned      = array_merge( $reserved, array( Properties::TRAITS ), $properties->names( $post, $reserved, $existing ), $properties->hidden( $post, $reserved, $existing ), $drop );
 		return FrontMatter::merge( $current, array_diff_key( $data, array_flip( $keep ) ), array_diff( $owned, $keep ), $body );
 	}
 
@@ -141,8 +141,9 @@ final class DocumentMarkdown {
 	}
 
 	/**
-	 * Fingerprint of what a document itself holds. How its links are
-	 * written depends on where other documents are, so it doesn't count.
+	 * Fingerprint of what a document itself holds. How its links and its
+	 * collections' names are written depends on other documents, so it
+	 * doesn't count.
 	 *
 	 * @param WP_Post $post    Document.
 	 * @param bool    $as_once As before files had a collection's color and
@@ -153,13 +154,21 @@ final class DocumentMarkdown {
 		if ( $as_once ) {
 			$entries = array_diff_key( $entries, $this->steady( $post ) );
 		}
+		$names  = ( new Properties() )->steady_names( $post, self::reserved( $post->ID ) );
+		$shared = array();
+		foreach ( array_intersect_key( $entries, $names ) as $name => $value ) {
+			$shared[ $names[ $name ] ] = $value;
+		}
+		ksort( $shared );
+		$entries = array_diff_key( $entries, $names ) + $shared;
 		return sha1( (string) wp_json_encode( $entries ) . "\n" . Blocks::comparable( $post->post_content ) );
 	}
 
 	/**
 	 * Whether a file leaves out something Cortext keeps when it isn't there:
 	 * a collection's color and views, or a row's ID numbers, which a file
-	 * can't change either.
+	 * can't change either. Or which collection it means, when several have
+	 * the title it says.
 	 *
 	 * @param WP_Post $post     Document.
 	 * @param string  $markdown Markdown file.
@@ -167,7 +176,8 @@ final class DocumentMarkdown {
 	public function leaves_out( WP_Post $post, string $markdown ): bool {
 		list( $data ) = FrontMatter::split( $markdown );
 		$numbers      = ( new Properties() )->numbers( $post, self::reserved( $post->ID ) );
-		return array() !== array_diff_key( $this->steady( $post ), $data ) || array() !== array_diff_assoc( $numbers, array_filter( $data, 'is_scalar' ) );
+		$names        = array_merge( (array) ( $data[ Properties::TRAITS ] ?? array() ), (array) ( $data['kind_of'] ?? array() ), array_column( Schema::read( $data ), 'collection' ) );
+		return array() !== array_filter( $names, array( Names::class, 'is_vague' ) ) || array() !== array_diff_key( $this->steady( $post ), $data ) || array() !== array_diff_assoc( $numbers, array_filter( $data, 'is_scalar' ) );
 	}
 
 	/**

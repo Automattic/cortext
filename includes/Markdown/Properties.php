@@ -9,8 +9,8 @@
  * (their titles without a folder; one value when the relation holds one
  * document), and
  * file URLs for files. A property whose name is taken, by a front matter
- * entry or another collection's property, gets the collection's title in
- * parentheses. Of a collection the folder's owner can't open, only a UUID
+ * entry or another collection's property, gets the collection's name in
+ * parentheses (see `Names`). Of a collection the folder's owner can't open, only a UUID
  * goes in `traits`, as in the app, and none of its properties.
  *
  * Formulas and rollups aren't written; Cortext fills them in. Nor are
@@ -32,6 +32,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\UniqueIdField;
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\Sync\Identity;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 
@@ -79,7 +80,7 @@ final class Properties {
 		}
 		// By title, so the file reads the same however the document joined
 		// its collections.
-		usort( $collections, static fn( WP_Post $a, WP_Post $b ): int => strcmp( $a->post_title, $b->post_title ) );
+		usort( $collections, static fn( WP_Post $a, WP_Post $b ): int => array( $a->post_title, Names::with_uuid( $a->ID ) ) <=> array( $b->post_title, Names::with_uuid( $b->ID ) ) );
 
 		$entries = array( self::TRAITS => self::trait_names( $collections ) );
 		if ( $by_id ) {
@@ -106,9 +107,10 @@ final class Properties {
 	 */
 	private static function trait_names( array $collections ): array {
 		$shown  = array_filter( $collections, static fn( WP_Post $collection ): bool => Folder::can_read( (int) $collection->ID ) );
-		$hidden = array_map( static fn( WP_Post $collection ): string => Names::of( (int) $collection->ID ), array_diff_key( $collections, $shown ) );
+		$name   = static fn( WP_Post $collection ): string => Names::of( (int) $collection->ID );
+		$hidden = array_map( $name, array_diff_key( $collections, $shown ) );
 		sort( $hidden );
-		return array_merge( array_values( wp_list_pluck( $shown, 'post_title' ) ), $hidden );
+		return array_merge( array_values( array_map( $name, $shown ) ), $hidden );
 	}
 
 	/**
@@ -126,9 +128,11 @@ final class Properties {
 		if ( array() === array_filter( $collections, static fn( WP_Post $collection ): bool => ! Folder::can_read( (int) $collection->ID ) ) ) {
 			return array();
 		}
-		$shown = $this->names( $post, $reserved );
-		$names = array();
-		foreach ( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ), true ) as $name => $field ) {
+		$shown  = $this->names( $post, $reserved );
+		$names  = array();
+		$fields = $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ), true );
+		foreach ( $fields as $name => $field ) {
+			$name = self::entry_of( (string) $name, $fields, $existing );
 			if ( isset( $existing[ $name ] ) && ! in_array( (string) $name, $shown, true ) && ( 'relation' === $field['type'] || $this->value( (int) $post->ID, $field['id'], $field['type'] ) === $existing[ $name ] ) ) {
 				$names[] = (string) $name;
 			}
@@ -137,15 +141,33 @@ final class Properties {
 	}
 
 	/**
-	 * Every entry name a document's properties take, with a value or not.
+	 * Every entry name a document's properties take, with a value or not,
+	 * and the ones they had when their collection's title was, or wasn't,
+	 * another's too.
+	 *
+	 * @param WP_Post             $post     Document.
+	 * @param string[]            $reserved Entry names already taken.
+	 * @param array<string,mixed> $existing The file's entries.
+	 * @return string[]
+	 */
+	public function names( WP_Post $post, array $reserved, array $existing = array() ): array {
+		$collections = ( new Documents() )->find_traits_for_document( $post );
+		return self::all_names( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ), $existing );
+	}
+
+	/**
+	 * The entries named after their collection too, with a name that stays
+	 * when the collection's doesn't, to tell what a document holds from how
+	 * it's said.
 	 *
 	 * @param WP_Post  $post     Document.
 	 * @param string[] $reserved Entry names already taken.
-	 * @return string[]
+	 * @return array<string,string> By entry name.
 	 */
-	public function names( WP_Post $post, array $reserved ): array {
-		$collections = ( new Documents() )->find_traits_for_document( $post );
-		return array_map( 'strval', array_keys( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ) ) );
+	public function steady_names( WP_Post $post, array $reserved ): array {
+		$fields = $this->fields( ( new Documents() )->find_traits_for_document( $post ), array_merge( $reserved, array( self::TRAITS ) ) );
+		$shared = array_filter( $fields, static fn( array $field ): bool => array() !== $field['also'] );
+		return array_map( static fn( array $field ): string => (string) ( new Identity() )->ensure_post_uuid( $field['id'] ), $shared );
 	}
 
 	/**
@@ -180,7 +202,12 @@ final class Properties {
 
 		$meta    = array();
 		$numbers = array();
-		foreach ( $this->fields( array_values( $collections ), array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
+		$fields  = $this->fields( array_values( $collections ), array_merge( $reserved, array( self::TRAITS ) ) );
+		foreach ( $fields as $name => $field ) {
+			$name = self::entry_of( (string) $name, $fields, $entries );
+			if ( null === $name ) {
+				continue;
+			}
 			$value = $entries[ $name ] ?? null;
 			if ( UniqueIdField::TYPE === $field['type'] ) {
 				if ( is_int( $value ) && $value > 0 ) {
@@ -214,7 +241,7 @@ final class Properties {
 	 * @return string[]
 	 */
 	public function template_names( int $collection_id, array $reserved ): array {
-		return array_map( 'strval', array_keys( $this->template_fields( $collection_id, $reserved ) ) );
+		return self::all_names( $this->template_fields( $collection_id, $reserved ) );
 	}
 
 	/**
@@ -272,8 +299,10 @@ final class Properties {
 	 */
 	public function template_values( int $collection_id, array $entries, array $reserved, array $current ): array {
 		$values = array();
-		foreach ( $this->template_fields( $collection_id, $reserved ) as $name => $field ) {
-			$key = Relations::meta_key( $field['id'] );
+		$fields = $this->template_fields( $collection_id, $reserved );
+		foreach ( $fields as $name => $field ) {
+			$name = (string) self::entry_of( (string) $name, $fields, $entries );
+			$key  = Relations::meta_key( $field['id'] );
 			if ( ! array_key_exists( $name, $entries ) ) {
 				if ( isset( $current[ $key ] ) ) {
 					$values[ $key ] = $current[ $key ];
@@ -334,13 +363,82 @@ final class Properties {
 	}
 
 	/**
+	 * The entry a property has in a file: its name, or the one it had before
+	 * its collection's title was, or stopped being, another's too. Null when
+	 * that could be more than one property's, so none of them is changed.
+	 *
+	 * @param string                                                      $name    Entry name.
+	 * @param array<string,array{also:string[],label:string,uuid:string}> $fields  Properties, by entry name.
+	 * @param array<string,mixed>                                         $entries The file's entries.
+	 */
+	private static function entry_of( string $name, array $fields, array $entries ): ?string {
+		if ( array_key_exists( $name, $entries ) ) {
+			return $name;
+		}
+		$found = self::former_name( $fields[ $name ], $entries );
+		if ( null !== $found ) {
+			return $found;
+		}
+		foreach ( $fields[ $name ]['also'] as $also ) {
+			if ( array_key_exists( $also, $entries ) && ! isset( $fields[ $also ] ) ) {
+				return 1 === count( array_filter( $fields, static fn( array $field ): bool => in_array( $also, $field['also'], true ) ) ) ? $also : null;
+			}
+		}
+		return $name;
+	}
+
+	/**
+	 * The entry of a property that has its collection's UUID, whatever title
+	 * the collection had, or null.
+	 *
+	 * @param array{also:string[],label:string,uuid:string} $field   Property.
+	 * @param array<string,mixed>                           $entries The file's entries.
+	 */
+	private static function former_name( array $field, array $entries ): ?string {
+		foreach ( array() === $field['also'] ? array() : array_keys( $entries ) as $name ) {
+			if ( str_starts_with( (string) $name, $field['label'] . ' (' ) && str_ends_with( (string) $name, ' (' . $field['uuid'] . '))' ) ) {
+				return (string) $name;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The entry names of some properties, and the ones they had before.
+	 *
+	 * @param array<string,array{also:string[]}> $fields   Properties, by entry name.
+	 * @param array<string,mixed>                $existing A file's entries.
+	 * @return string[]
+	 */
+	private static function all_names( array $fields, array $existing = array() ): array {
+		$former = array_filter( array_map( static fn( array $field ): ?string => self::former_name( $field, $existing ), array_values( $fields ) ) );
+		return array_values( array_unique( array_merge( array_map( 'strval', array_keys( $fields ) ), $former, ...array_values( array_column( $fields, 'also' ) ) ) ) );
+	}
+
+	/**
+	 * What tells a property from another of the same name: its collection's
+	 * name in parentheses. The first is the one files get.
+	 *
+	 * @param array{label:string,collection:WP_Post} $field Property.
+	 * @return string[]
+	 */
+	private static function full_names( array $field ): array {
+		$id    = (int) $field['collection']->ID;
+		$title = Names::title( $id );
+		$names = array_unique( array( Folder::can_read( $id ) ? Names::of( $id ) : $title, $title, Names::with_uuid( $id ) ) );
+		return array_map( static fn( string $name ): string => $field['label'] . ' (' . $name . ')', array_values( $names ) );
+	}
+
+	/**
 	 * The settable properties of the collections by entry name, in order.
+	 * `also` has the names one could have in a file from before (see
+	 * `entry_of()`).
 	 *
 	 * @param WP_Post[] $collections Collections.
 	 * @param string[]  $reserved    Entry names already taken.
 	 * @param bool      $all         Also those of collections the folder's
 	 *                               owner can't open.
-	 * @return array<string,array{id:int,type:string,collection:int}>
+	 * @return array<string,array{id:int,type:string,collection:int,also:string[],label:string,uuid:string}>
 	 */
 	private function fields( array $collections, array $reserved, bool $all = false ): array {
 		$fields  = array();
@@ -373,29 +471,31 @@ final class Properties {
 
 		$named = array();
 		foreach ( $fields as $field ) {
-			$name = $field['label'];
-			if ( $counts[ $name ] > 1 || in_array( $name, $reserved, true ) ) {
-				$name .= ' (' . $field['collection']->post_title . ')';
-			}
+			$names          = $counts[ $field['label'] ] > 1 || in_array( $field['label'], $reserved, true ) ? self::full_names( $field ) : array( $field['label'] );
+			$name           = array_shift( $names );
 			$named[ $name ] = array(
 				'id'         => $field['id'],
 				'type'       => $field['type'],
 				'collection' => (int) $field['collection']->ID,
+				'also'       => $names,
+				'label'      => $field['label'],
+				'uuid'       => array() === $names ? '' : (string) ( new Identity() )->ensure_post_uuid( (int) $field['collection']->ID ),
 			);
 		}
 		// ID numbers go last, and never take another property's name: a file
 		// from before they were written would lose that one's value.
 		$labels = array_count_values( array_column( $numbers, 'label' ) );
 		foreach ( $numbers as $field ) {
-			$name = $field['label'];
-			if ( $labels[ $name ] > 1 || isset( $counts[ $name ] ) || in_array( $name, $reserved, true ) ) {
-				$name .= ' (' . $field['collection']->post_title . ')';
-			}
+			$names  = $labels[ $field['label'] ] > 1 || isset( $counts[ $field['label'] ] ) || in_array( $field['label'], $reserved, true ) ? self::full_names( $field ) : array( $field['label'] );
+			$name   = array_shift( $names );
 			$named += array(
 				$name => array(
 					'id'         => $field['id'],
 					'type'       => $field['type'],
 					'collection' => (int) $field['collection']->ID,
+					'also'       => $names,
+					'label'      => $field['label'],
+					'uuid'       => array() === $names ? '' : (string) ( new Identity() )->ensure_post_uuid( (int) $field['collection']->ID ),
 				),
 			);
 		}
