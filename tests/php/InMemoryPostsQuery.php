@@ -22,6 +22,7 @@ namespace Cortext\Tests;
 
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\Document;
+use Cortext\PublicRows;
 use WorDBless\Posts as WorDBlessPosts;
 use WeakMap;
 use WP_Post;
@@ -159,6 +160,10 @@ trait InMemoryPostsQuery {
 					? ! in_array( $post->post_status, $excluded_statuses, true )
 					: in_array( $post->post_status, $statuses, true )
 			);
+		}
+
+		if ( ! empty( $vars[ PublicRows::QUERY_VAR ] ) ) {
+			$candidates = array_filter( $candidates, array( PublicRows::class, 'is_ready' ) );
 		}
 
 		if ( $wants_meta_filter ) {

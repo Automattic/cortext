@@ -146,6 +146,7 @@ final class Plugin {
 		( new PostLocksController() )->register();
 		( new RecentsController() )->register();
 		( new RowsController() )->register();
+		( new PublicRows() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
 		( new PaletteController() )->register();

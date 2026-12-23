@@ -318,24 +318,25 @@ final class SubItems {
 	/**
 	 * SQL condition that keeps a collection listing to what sits under some
 	 * parents: the sub-items of each document, or the top level for 0.
-	 * Listings that don't name any return every document. A parent whose status
-	 * the listing does not show has no sub-items in it.
+	 * Listings that don't name any return every document. A parent the listing
+	 * does not show has no sub-items in it.
 	 *
 	 * The top level holds every document without a listed parent: one with no
-	 * parent, or with a parent whose status the listing does not show.
+	 * parent, or with a parent the listing does not show.
 	 *
 	 * @param string   $posts           Posts table name or alias used by the query.
 	 * @param int      $parent_field_id The collection's parent property.
 	 * @param int[]    $parent_ids      Parents whose sub-items are listed, with 0 for the top level.
 	 * @param string[] $statuses        Post statuses the listing shows.
+	 * @param bool     $public_view     Whether the listing is for visitors, who don't get parents without a title.
 	 */
-	public static function level_where( string $posts, int $parent_field_id, array $parent_ids, array $statuses ): string {
+	public static function level_where( string $posts, int $parent_field_id, array $parent_ids, array $statuses, bool $public_view = false ): string {
 		global $wpdb;
 
 		$document_ids        = array_filter( $parent_ids );
 		$conditions          = array();
 		$status_placeholders = implode( ', ', array_fill( 0, count( $statuses ), '%s' ) );
-		$listed_parent       = "SELECT 1 FROM {$wpdb->postmeta} AS sub_item_link INNER JOIN {$wpdb->posts} AS sub_item_parent ON sub_item_parent.ID = sub_item_link.meta_value WHERE sub_item_link.post_id = {$posts}.ID AND sub_item_link.meta_key = %s AND sub_item_parent.post_status IN ( {$status_placeholders} )";
+		$listed_parent       = "SELECT 1 FROM {$wpdb->postmeta} AS sub_item_link INNER JOIN {$wpdb->posts} AS sub_item_parent ON sub_item_parent.ID = sub_item_link.meta_value WHERE sub_item_link.post_id = {$posts}.ID AND sub_item_link.meta_key = %s AND sub_item_parent.post_status IN ( {$status_placeholders} )" . ( $public_view ? ' AND ' . PublicRows::ready_where( 'sub_item_parent' ) : '' );
 		$values              = array_merge( array( Relations::meta_key( $parent_field_id ) ), array_values( $statuses ) );
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared -- Table names and the caller's alias; values go through prepare().
@@ -364,9 +365,10 @@ final class SubItems {
 	 * @param int[]    $row_ids       Documents on the page.
 	 * @param int      $collection_id Collection document ID.
 	 * @param string[] $statuses      Post statuses the listing shows.
+	 * @param bool     $public_view   Whether the listing is for visitors, who don't get rows without a title.
 	 * @return array{parents:array<int,int>,child_counts:array<int,int>} Maps by document ID; documents without a parent or sub-items are left out.
 	 */
-	public static function hierarchy_for_rows( array $row_ids, int $collection_id, array $statuses ): array {
+	public static function hierarchy_for_rows( array $row_ids, int $collection_id, array $statuses, bool $public_view = false ): array {
 		$hierarchy       = array(
 			'parents'      => array(),
 			'child_counts' => array(),
@@ -392,12 +394,14 @@ final class SubItems {
 			: array_flip(
 				get_posts(
 					array(
-						'post_type'      => Document::POST_TYPE,
-						'post_status'    => $statuses,
-						'post__in'       => $linked_ids,
-						'posts_per_page' => -1,
-						'fields'         => 'ids',
-						'no_found_rows'  => true,
+						'post_type'           => Document::POST_TYPE,
+						'post_status'         => $statuses,
+						'post__in'            => $linked_ids,
+						'posts_per_page'      => -1,
+						'fields'              => 'ids',
+						'no_found_rows'       => true,
+						'suppress_filters'    => ! $public_view,
+						PublicRows::QUERY_VAR => $public_view,
 					)
 				)
 			);

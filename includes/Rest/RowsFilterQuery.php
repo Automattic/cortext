@@ -15,6 +15,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\PublicRows;
 use Cortext\Relations;
 use WP_Error;
 
@@ -401,11 +402,12 @@ final class RowsFilterQuery {
 		global $wpdb;
 
 		$hidden       = Relations::hidden_target_statuses( $this->public_view );
+		$ready        = $this->public_view ? ' AND ' . PublicRows::ready_where( 'cortext_rel_target' ) : '';
 		$placeholders = implode( ', ', array_fill( 0, count( $hidden ), '%s' ) );
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		return $wpdb->prepare(
-			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status NOT IN ({$placeholders}) ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
+			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status NOT IN ({$placeholders}){$ready} ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
 			$field_key,
 			...$hidden
 		);

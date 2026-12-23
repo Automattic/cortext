@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\PublicRows;
 use Cortext\SubItems;
 use Cortext\Rest\RowsSystemFields;
 use WorDBless\BaseTestCase;
@@ -205,6 +206,28 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		$this->assertStringNotContainsString( 'sub_item_link', implode( ' ', $every_level['where'] ) );
 		$this->assertContains( SubItems::level_where( 'p', 12, array( 0 ), array( 'publish' ) ), $top_level['where'] );
 		$this->assertContains( SubItems::level_where( 'p', 12, array( 23, 24 ), array( 'publish' ) ), $sub_items['where'] );
+	}
+
+	public function test_public_index_plan_leaves_out_rows_and_parents_without_a_title(): void {
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'build_plan' );
+		$method->setAccessible( true );
+		$level = array(
+			'field_id'   => 12,
+			'parent_ids' => array( 0 ),
+		);
+		$sort  = array(
+			'field'     => 'field-101',
+			'direction' => 'asc',
+		);
+		$args  = array( 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'private', 'publish' ), null, $level );
+
+		$editor = implode( ' ', $method->invoke( $query, ...$args )['where'] );
+		$public = implode( ' ', $method->invoke( $query, ...array( ...$args, true ) )['where'] );
+
+		$this->assertStringNotContainsString( 'post_title', $editor );
+		$this->assertStringContainsString( PublicRows::ready_where( 'p' ), $public );
+		$this->assertStringContainsString( PublicRows::ready_where( 'sub_item_parent' ), $public );
 	}
 
 	public function test_group_orders_before_the_sort(): void {

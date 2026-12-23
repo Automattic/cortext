@@ -42,6 +42,7 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\Field;
+use Cortext\PublicRows;
 use Cortext\Relations;
 use Cortext\Runtime\Features;
 use Cortext\SubItems;
@@ -514,7 +515,7 @@ final class RowsController {
 			: null;
 		if ( null !== $level ) {
 			global $wpdb;
-			$where_parts[] = SubItems::level_where( $wpdb->posts, $level['field_id'], $level['parent_ids'], $row_statuses );
+			$where_parts[] = SubItems::level_where( $wpdb->posts, $level['field_id'], $level['parent_ids'], $row_statuses, ! $is_edit );
 		}
 		$where_sql = count( $where_parts ) > 0 ? '( ' . implode( ' AND ', $where_parts ) . ' )' : '';
 
@@ -535,7 +536,8 @@ final class RowsController {
 				(int) $request->get_param( 'per_page' ),
 				$row_statuses,
 				$request->get_param( 'group' ),
-				$level
+				$level,
+				! $is_edit
 			);
 
 			if ( null !== $ids_result ) {
@@ -640,7 +642,8 @@ final class RowsController {
 				(int) $request->get_param( 'per_page' ),
 				$row_statuses,
 				$request->get_param( 'group' ),
-				$level
+				$level,
+				! $is_edit
 			);
 
 			if ( null !== $sidecar_result ) {
@@ -687,7 +690,8 @@ final class RowsController {
 			$hierarchy         = SubItems::hierarchy_for_rows(
 				array_map( static fn( WP_Post $post ): int => (int) $post->ID, $posts ),
 				$collection_id,
-				$row_statuses
+				$row_statuses,
+				! $is_edit
 			);
 			$ctx->parent_ids   = $hierarchy['parents'];
 			$ctx->child_counts = $hierarchy['child_counts'];
@@ -874,10 +878,11 @@ final class RowsController {
 	 */
 	private function build_query_args( WP_REST_Request $request, int $collection_id, array $row_statuses ): array {
 		$args = array(
-			'post_type'      => Document::POST_TYPE,
-			'post_status'    => $row_statuses,
-			'posts_per_page' => (int) $request->get_param( 'per_page' ),
-			'paged'          => (int) $request->get_param( 'page' ),
+			'post_type'           => Document::POST_TYPE,
+			'post_status'         => $row_statuses,
+			'posts_per_page'      => (int) $request->get_param( 'per_page' ),
+			'paged'               => (int) $request->get_param( 'page' ),
+			PublicRows::QUERY_VAR => 'edit' !== $request['context'],
 		);
 
 		$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
@@ -1024,12 +1029,13 @@ final class RowsController {
 	 */
 	private function build_calculation_query_args( WP_REST_Request $request, int $collection_id, array $row_statuses ): array {
 		$args = array(
-			'post_type'      => Document::POST_TYPE,
-			'post_status'    => $row_statuses,
-			'posts_per_page' => -1,
-			'paged'          => 1,
-			'no_found_rows'  => true,
-			'orderby'        => array( 'ID' => 'ASC' ),
+			'post_type'           => Document::POST_TYPE,
+			'post_status'         => $row_statuses,
+			'posts_per_page'      => -1,
+			'paged'               => 1,
+			'no_found_rows'       => true,
+			'orderby'             => array( 'ID' => 'ASC' ),
+			PublicRows::QUERY_VAR => 'edit' !== $request['context'],
 		);
 
 		$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
@@ -1514,7 +1520,8 @@ final class RowsController {
 	private function row_statuses_for_request( int $collection_id, WP_REST_Request $request ): array {
 		// Rows default to private; public visibility is controlled by the
 		// published collection/page gate, not each row's internal status.
-		// A draft row is not ready to show, so only the app lists it.
+		// A draft row is not ready to show, so only the app lists it. Neither
+		// is one without a title, which PublicRows leaves out.
 		$statuses = 'edit' === $request['context']
 			? array( 'draft', 'private', 'publish' )
 			: array( 'private', 'publish' );
@@ -1786,11 +1793,11 @@ final class RowsController {
 	 * @return int[]
 	 */
 	private function visible_relation_values_from_ids( array $raw_ids, ?RowFormatContext $ctx = null ): array {
-		$hidden = Relations::hidden_target_statuses( $ctx->public_view ?? false );
-		$ids    = array();
+		$public_view = $ctx->public_view ?? false;
+		$ids         = array();
 		foreach ( $raw_ids as $target_id ) {
 			$target = get_post( $target_id );
-			if ( $target instanceof WP_Post && ! in_array( $target->post_status, $hidden, true ) ) {
+			if ( $target instanceof WP_Post && Relations::shows_target( $target, $public_view ) ) {
 				$ids[] = $target_id;
 			}
 		}
@@ -1803,7 +1810,7 @@ final class RowsController {
 	 * @param int  $row_id      Row post ID.
 	 * @param int  $field_id    Rollup field post ID.
 	 * @param bool $public_view Whether it's for a public read, which leaves
-	 *                          out draft and archived rows.
+	 *                          out draft, archived and untitled rows.
 	 */
 	public function rollup_value( int $row_id, int $field_id, bool $public_view = false ): mixed {
 		$ctx = null;
@@ -3019,14 +3026,15 @@ final class RowsController {
 		$field_id = $this->field_id_from_key( $field_key );
 		$query    = new WP_Query(
 			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => $row_statuses,
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-				'orderby'        => 'ID',
-				'order'          => 'ASC',
-				'no_found_rows'  => true,
-				'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'post_type'           => Document::POST_TYPE,
+				'post_status'         => $row_statuses,
+				'posts_per_page'      => -1,
+				'fields'              => 'ids',
+				'orderby'             => 'ID',
+				'order'               => 'ASC',
+				'no_found_rows'       => true,
+				PublicRows::QUERY_VAR => true,
+				'tax_query'           => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 					array(
 						'taxonomy' => TraitTaxonomy::TAXONOMY,
 						'field'    => 'term_id',

@@ -13,6 +13,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
+use Cortext\PublicRows;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\RowsMetaQuery;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -1178,6 +1179,8 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$schema
 		);
 		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash', 'draft', 'pending', 'future', 'crtxt_archived')", $public['orderby'] );
+		$this->assertStringContainsString( PublicRows::ready_where( 'cortext_rel_target' ), $public['orderby'] );
+		$this->assertStringNotContainsString( PublicRows::ready_where( 'cortext_rel_target' ), $clauses['orderby'] );
 	}
 
 	private function create_collection_with_slug( string $title, string $slug ): int {

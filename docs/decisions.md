@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-23: Visitors don't get a row until it has a title
+
+**Decision.** Publishing a collection shows its private rows to visitors, except the ones without a title. `PublicRows` holds the check, and every public read uses it: the rows of a published view with their totals, sorting, groups and filters, related rows and what rollups and formulas make of them, and parents and sub-items. A sub-item of an untitled row lists at the top level, as one under a draft does. Taking a row's title away hides it again, and giving it one brings it back. A row published by itself stays in the lists without a title, since its own page is public either way. People working in Cortext always see every row.
+
+**Why.** Rows are created as `private`, so a row showed on the public page the moment someone pressed New, while they were still filling it in. Leaving out drafts didn't cover it, and neither would creating rows as drafts: rows from before and rows that lose their title would still show.
+
+**Trade-off.** A row that is meant to have no title can't show in a published collection unless it's published itself. A browser or proxy that already has the rows can keep showing one that lost its title for up to six minutes, the time public rows are cached.
+
+**Revisit when.** Rows get their own setting for whether visitors see them.
+
 ## 2026-12-22: Each public place sends only what it shows
 
 **Decision.** What a visitor gets depends on the place that shows it. A collection view on a published page sends only the properties its saved views show, filter, sort or group by. Who created or last edited a row comes along only when the view has that column, and the lock flag never does. A published row's own page, which the peek opens too, shows its properties except the ones its collection hides with Customize, and the REST endpoint for documents sends anyone who can't edit the row no more than that: no hidden properties, no author names, no lock, and no properties at all when the row has a password. Relations and rollups leave out draft, pending, scheduled and archived rows wherever visitors read them, as public row lists do, and a view sorted by a relation goes by the related rows its visitors see. The documents endpoint gives visitors a row's relations as those rows (`cortext_hydrated_meta`), not as stored IDs in `meta`. WordPress's own routes follow the same idea: feeds name the site instead of the author, the author isn't a way to filter or sort documents, the users endpoint lists someone only if they published something other than documents, and the media endpoint leaves out files uploaded in Cortext, except the covers of published posts, which come without who uploaded them. A property written into a row's text, or bound to a block in a Query Loop, follows the row's page too: visitors get nothing for one hidden with Customize. For collection views, the page passes the document the block sits in as `source`, signed when the block renders, and `PublicViewFields` reads that document's blocks to work out the list. It never takes the list from the request. Without a valid signature, or when the document doesn't show the collection, visitors get row titles only.

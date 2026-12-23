@@ -240,6 +240,171 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * What each kind of reader gets from a published collection's rows, with a
+	 * new row, one that lost its title, and an untitled one published itself.
+	 *
+	 * @dataProvider readers
+	 *
+	 * @param string $role Role of the reader, or '' for a logged-out visitor.
+	 */
+	public function test_public_rows_leave_out_private_rows_without_a_title( string $role ): void {
+		$fixture  = $this->create_collection_fixture( 'untitled', 'number', 'publish' );
+		$score    = "field-{$fixture['field_id']}";
+		$named    = $this->create_row_fixture( $fixture['collection_id'], 'Named', 'private', array( $score => '1' ) );
+		$zero     = $this->create_row_fixture( $fixture['collection_id'], '0', 'private' );
+		$new      = $this->create_row_fixture( $fixture['collection_id'], '', 'private', array( $score => '99' ) );
+		$cleared  = $this->create_row_fixture( $fixture['collection_id'], 'Old name', 'private' );
+		$own_page = $this->create_row_fixture( $fixture['collection_id'], '', 'publish' );
+		wp_update_post(
+			array(
+				'ID'         => $cleared,
+				'post_title' => '',
+			)
+		);
+		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( $score ) ) );
+		$source  = PublicViewFields::source_token( $page_id );
+		wp_set_current_user( '' === $role ? 0 : $this->create_user( $role ) );
+		$args = array(
+			'trait'   => $fixture['collection_id'],
+			'context' => 'view',
+			'source'  => $source,
+		);
+
+		$data = $this->query_rows( $args )->get_data();
+		$this->assertSame( array( $named, $zero, $own_page ), array_column( $data['rows'], 'id' ) );
+		$this->assertSame( 3, $data['total'] );
+
+		$asked = $this->query_rows( $args + array( 'include' => array( $new, $cleared, $named ) ) )->get_data();
+		$this->assertSame( array( $named ), array_column( $asked['rows'], 'id' ) );
+		$this->assertSame( 1, $asked['total'] );
+
+		$sorted = $this->query_rows(
+			$args + array(
+				'sort' => array(
+					'field'     => $score,
+					'direction' => 'desc',
+				),
+			)
+		)->get_data();
+		$this->assertNotContains( $new, array_column( $sorted['rows'], 'id' ) );
+		$this->assertSame( 3, $sorted['total'] );
+
+		wp_update_post(
+			array(
+				'ID'         => $new,
+				'post_title' => 'Ready',
+			)
+		);
+		$this->assertContains( $new, array_column( $this->query_rows( $args )->get_data()['rows'], 'id' ) );
+	}
+
+	public static function readers(): array {
+		return array(
+			'logged out'    => array( '' ),
+			'subscriber'    => array( 'subscriber' ),
+			'author'        => array( 'author' ),
+			'administrator' => array( 'administrator' ),
+		);
+	}
+
+	/**
+	 * Whoever works in Cortext keeps seeing untitled rows there.
+	 */
+	public function test_editor_rows_and_calculations_keep_rows_without_a_title(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'untitlededit', 'number', 'publish' );
+		$score   = "field-{$fixture['field_id']}";
+		$named   = $this->create_row_fixture( $fixture['collection_id'], 'Named', 'private', array( $score => '1' ) );
+		$new     = $this->create_row_fixture( $fixture['collection_id'], '', 'private', array( $score => '99' ) );
+
+		$data = $this->query_rows(
+			array(
+				'trait'        => $fixture['collection_id'],
+				'calculations' => array( $score => 'sum' ),
+			)
+		)->get_data();
+
+		$this->assertSame( array( $named, $new ), array_column( $data['rows'], 'id' ) );
+		$this->assertSame( 100.0, $data['calculations'][ $score ]['value'] );
+
+		foreach ( array( 0, $this->create_user( 'subscriber' ) ) as $reader ) {
+			wp_set_current_user( $reader );
+			$this->assertContains( $this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_status(), array( 401, 403 ) );
+		}
+	}
+
+	public function test_public_relations_rollups_and_formulas_leave_out_rows_without_a_title(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture = $this->create_relation_rollup_fixture( 'reluntitled' );
+		$source  = $fixture['source_collection_id'];
+		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		update_post_meta( $fixture['sum_field_id'], 'rollup_target_type', 'number' );
+		wp_update_post(
+			array(
+				'ID'         => $fixture['sum_field_id'],
+				'post_title' => 'Linked sum',
+			)
+		);
+		$linked = $this->create_formula_field( $source, 'Linked', 'prop("Linked sum") + 0' );
+		foreach ( array( $source, $target ) as $collection_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $collection_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		foreach ( array( 'trashed_target_id', 'archived_target_id' ) as $key ) {
+			wp_update_post(
+				array(
+					'ID'          => $fixture[ $key ],
+					'post_title'  => '',
+					'post_status' => 'private',
+				)
+			);
+		}
+
+		$relation = "field-{$fixture['relation_field_id']}";
+		$count    = "field-{$fixture['count_field_id']}";
+		$sum      = "field-{$fixture['sum_field_id']}";
+		$page_id  = $this->create_page_showing( $source, array( 'fields' => array( $relation, $count, $sum, "field-{$linked}" ) ) );
+		$meta     = array_column( $this->query_public_rows( $source, $page_id )->get_data()['rows'], null, 'id' )[ $fixture['source_row_id'] ]['meta'];
+
+		$this->assertSame( array( $fixture['active_target_id'] ), array_column( $meta[ $relation ], 'id' ) );
+		$this->assertSame( 1, $meta[ $count ] );
+		$this->assertSame( 10.0, $meta[ $sum ] );
+		$this->assertSame( 10.0, $meta[ "field-{$linked}" ] );
+
+		// The row's own page reads its values here.
+		$values = ( new RowsController() )->typed_values_for_row( get_post( $fixture['source_row_id'] ) )['fields'];
+		$this->assertSame( array( $fixture['active_target_id'] ), array_column( $values[ $fixture['relation_field_id'] ], 'id' ) );
+
+		wp_set_current_user( $editor_id );
+		$this->assertCount( 3, $this->relation_refs_for_source_row( $fixture ) );
+	}
+
+	public function test_public_rows_do_not_count_or_name_untitled_parents_and_sub_items(): void {
+		$fixture   = $this->create_collection_fixture( 'untitledsub', 'number', 'publish' );
+		$hierarchy = $this->turn_on_sub_items( $fixture['collection_id'] );
+		$parent    = $this->create_row_fixture( $fixture['collection_id'], 'Parent', 'private' );
+		$unnamed   = $this->create_row_fixture( $fixture['collection_id'], '', 'private' );
+		$child     = $this->create_row_fixture( $fixture['collection_id'], 'Child', 'private' );
+		foreach ( array( array( $unnamed, $parent ), array( $child, $unnamed ) ) as [ $below, $above ] ) {
+			add_post_meta( $below, "field-{$hierarchy['parent_field_id']}", (string) $above );
+			add_post_meta( $above, "field-{$hierarchy['children_field_id']}", (string) $below );
+		}
+
+		$shown = SubItems::hierarchy_for_rows( array( $parent, $child ), $fixture['collection_id'], array( 'private', 'publish' ), true );
+		$this->assertSame( array(), $shown['parents'] );
+		$this->assertSame( array(), $shown['child_counts'] );
+
+		$all = SubItems::hierarchy_for_rows( array( $parent, $child ), $fixture['collection_id'], array( 'draft', 'private', 'publish' ) );
+		$this->assertSame( array( $child => $unnamed ), $all['parents'] );
+		$this->assertSame( array( $parent => 1 ), $all['child_counts'] );
+	}
+
 	public function test_view_context_rows_carry_only_the_properties_the_page_view_shows(): void {
 		$fixture  = $this->create_collection_fixture( 'pub-shown', 'text', 'publish' );
 		$shown    = $fixture['field_id'];

@@ -99,6 +99,18 @@ final class Relations {
 	}
 
 	/**
+	 * Whether a relation shows a row it links. Visitors don't see one without
+	 * a title either, as in public row lists.
+	 *
+	 * @param WP_Post $target      Linked row.
+	 * @param bool    $public_view Whether it's for a public read.
+	 */
+	public static function shows_target( WP_Post $target, bool $public_view ): bool {
+		return ! in_array( $target->post_status, self::hidden_target_statuses( $public_view ), true )
+			&& ( ! $public_view || PublicRows::is_ready( $target ) );
+	}
+
+	/**
 	 * Returns the stored row IDs for a relation field on a row.
 	 *
 	 * @param int $row_id   Row post ID.

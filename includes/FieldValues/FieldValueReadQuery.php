@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
+use Cortext\PublicRows;
 use Cortext\Relations;
 use Cortext\Rest\RowsSystemFields;
 use Cortext\SubItems;
@@ -74,6 +75,7 @@ final class FieldValueReadQuery {
 	 * @param array  $post_statuses Row post statuses visible to this request.
 	 * @param mixed  $group         Raw REST group parameter.
 	 * @param array  $level         Parents to list under in a collection with sub-items (`field_id`, `parent_ids`), or null for every level.
+	 * @param bool   $public_view   Whether it's for visitors, who don't get rows without a title.
 	 * @return array{posts:WP_Post[],total:int,totalPages:int}|null
 	 */
 	public function query_rows(
@@ -87,7 +89,8 @@ final class FieldValueReadQuery {
 		int $per_page,
 		?array $post_statuses = null,
 		mixed $group = null,
-		?array $level = null
+		?array $level = null,
+		bool $public_view = false
 	): ?array {
 		$plan = $this->plan_for_query(
 			$collection_id,
@@ -98,7 +101,8 @@ final class FieldValueReadQuery {
 			$has_include,
 			$post_statuses,
 			$group,
-			$level
+			$level,
+			$public_view
 		);
 		if ( null === $plan ) {
 			return null;
@@ -161,6 +165,7 @@ final class FieldValueReadQuery {
 	 * @param array  $post_statuses Row post statuses visible to this request.
 	 * @param mixed  $group         Raw REST group parameter.
 	 * @param array  $level         Parents to list under in a collection with sub-items (`field_id`, `parent_ids`), or null for every level.
+	 * @param bool   $public_view   Whether it's for visitors, who don't get rows without a title.
 	 * @return array{ids:int[],total:int,totalPages:int}|null
 	 */
 	public function query_row_ids(
@@ -174,7 +179,8 @@ final class FieldValueReadQuery {
 		int $per_page,
 		?array $post_statuses = null,
 		mixed $group = null,
-		?array $level = null
+		?array $level = null,
+		bool $public_view = false
 	): ?array {
 		$plan = $this->plan_for_query(
 			$collection_id,
@@ -185,7 +191,8 @@ final class FieldValueReadQuery {
 			$has_include,
 			$post_statuses,
 			$group,
-			$level
+			$level,
+			$public_view
 		);
 		if ( null === $plan ) {
 			return null;
@@ -210,6 +217,7 @@ final class FieldValueReadQuery {
 	 * @param array  $post_statuses Row post statuses visible to this request.
 	 * @param mixed  $group         Raw REST group parameter.
 	 * @param array  $level         Parents to list under in a collection with sub-items (`field_id`, `parent_ids`), or null for every level.
+	 * @param bool   $public_view   Whether it's for visitors, who don't get rows without a title.
 	 * @return array|null
 	 */
 	private function plan_for_query(
@@ -221,7 +229,8 @@ final class FieldValueReadQuery {
 		bool $has_include,
 		?array $post_statuses,
 		mixed $group,
-		?array $level
+		?array $level,
+		bool $public_view
 	): ?array {
 		if ( ! $this->index->can_read() ) {
 			return null;
@@ -242,7 +251,8 @@ final class FieldValueReadQuery {
 			$has_include,
 			$this->visible_post_statuses( $post_statuses ),
 			$group,
-			$level
+			$level,
+			$public_view
 		);
 		if ( null === $plan ) {
 			return null;
@@ -262,7 +272,8 @@ final class FieldValueReadQuery {
 		bool $has_include,
 		array $post_statuses,
 		mixed $group = null,
-		?array $level = null
+		?array $level = null,
+		bool $public_view = false
 	): ?array {
 		if ( $has_include || '' !== trim( $search ) ) {
 			return null;
@@ -274,6 +285,9 @@ final class FieldValueReadQuery {
 			$wpdb->prepare( 'p.post_type = %s', Document::POST_TYPE ),
 			$this->post_status_sql( 'p', $post_statuses ),
 		);
+		if ( $public_view ) {
+			$where[] = PublicRows::ready_where( 'p' );
+		}
 		$joins = array();
 
 		if ( $trait_term_id > 0 ) {
@@ -284,7 +298,7 @@ final class FieldValueReadQuery {
 		}
 
 		if ( null !== $level ) {
-			$where[] = SubItems::level_where( 'p', $level['field_id'], $level['parent_ids'], $post_statuses );
+			$where[] = SubItems::level_where( 'p', $level['field_id'], $level['parent_ids'], $post_statuses, $public_view );
 		}
 
 		$plan = array(

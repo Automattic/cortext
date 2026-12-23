@@ -481,7 +481,7 @@ final class Evaluator {
 	/**
 	 * A multi-select's options, the file names of a files property, or the
 	 * documents a relation links to, leaving out those in Trash, and for
-	 * public reads the draft and archived ones too.
+	 * public reads the draft, archived and untitled ones too.
 	 *
 	 * @return array<int,string|int>
 	 */
@@ -494,13 +494,13 @@ final class Evaluator {
 			// One query for the documents and one for their properties, which
 			// current.prop() reads next.
 			_prime_post_caches( $ids, false, true );
-			$hidden = Relations::hidden_target_statuses( null !== $this->live );
+			$public_view = null !== $this->live;
 			return array_values(
 				array_filter(
 					$ids,
-					static function ( int $id ) use ( $hidden ): bool {
+					static function ( int $id ) use ( $public_view ): bool {
 						$document = get_post( $id );
-						return $document instanceof WP_Post && ! in_array( $document->post_status, $hidden, true );
+						return $document instanceof WP_Post && Relations::shows_target( $document, $public_view );
 					}
 				)
 			);
