@@ -1,6 +1,7 @@
 @use "sass:meta";
 @use "@wordpress/base-styles/variables" as *;
 @use "./relations/relation-refs";
+@use "./fields/url-link";
 
 $title-cell-icon-size: $grid-unit-20;
 $table-row-hover-background: var(--cortext-surface-hover);
@@ -1498,6 +1499,18 @@ tr:has(.cortext-title-cell--is-opening)
 		.cortext-editable-cell__shell:hover .cortext-editable-cell__content,
 		.cortext-editable-cell__shell:focus-visible .cortext-editable-cell__content {
 			mask-image: linear-gradient(to left, transparent $grid-unit-30, #000 $grid-unit-50);
+		}
+
+		// A link fills its cell and touch has no hover, so its pencil stays.
+		@media (hover: none) {
+
+			.cortext-editable-cell__shell:has(.cortext-url-link) .cortext-editable-cell__edit-indicator {
+				opacity: 1;
+			}
+
+			.cortext-editable-cell__shell:has(.cortext-url-link) .cortext-editable-cell__content {
+				mask-image: linear-gradient(to left, transparent $grid-unit-30, #000 $grid-unit-50);
+			}
 		}
 
 		tfoot.cortext-table-calculations {

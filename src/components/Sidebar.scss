@@ -1,3 +1,4 @@
+@use "@wordpress/base-styles/mixins" as *;
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/drop-placeholder";
 
@@ -729,30 +730,29 @@
 		min-width: 0;
 		height: var(--cortext-row-height);
 
-		// TextControl mounts BaseControl > field > InputBase > container >
-		// input, and each level can carry default padding/margin that
-		// grows the row past its compact min-height. Pin every wrapper
-		// to the same height so the row stays put when entering rename
-		// mode.
-		.components-base-control,
-		.components-base-control__field,
-		.components-input-control,
-		.components-input-control__container {
-			box-sizing: border-box;
-			margin: 0;
-			height: var(--cortext-row-height);
-			min-height: var(--cortext-row-height);
-			max-height: var(--cortext-row-height);
-		}
-
-		.components-input-control__input,
+		// Drawn as WordPress draws a text field, in the interface's height.
 		input {
 			box-sizing: border-box;
-			height: var(--cortext-row-height);
-			min-height: var(--cortext-row-height);
-			max-height: var(--cortext-row-height);
-			padding-block: 0;
+			width: 100%;
+			margin: 0;
+			background: var(--wp-components-color-background, var(--wpds-color-background-surface-neutral-strong));
+			color: var(--wp-components-color-foreground, var(--wpds-color-foreground-content-neutral));
+
+			@include input-control;
+
+			height: var(--cortext-control-height);
+			min-height: var(--cortext-control-height);
+			padding-inline: $grid-unit-15;
+			font-family: inherit;
 		}
+	}
+
+	// The WordPress interface keeps WordPress's own field.
+	:root[data-cortext-interface]:not([data-cortext-interface="wordpress"]) &__rename input {
+		border-color: var(--cortext-field-border-color);
+		border-width: var(--cortext-field-border-sides);
+		border-radius: var(--cortext-field-radius);
+		background: var(--cortext-field-surface);
 	}
 
 	// The actions button comes inside a dropdown's wrapper. As a flex box

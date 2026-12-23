@@ -2032,7 +2032,7 @@ describe( 'DataViewRowReorder', () => {
 			expect( animationSteps ).toHaveLength( 2 );
 			expect( animationSteps[ 1 ].target ).toBe( preview );
 			expect( animationSteps[ 1 ].keyframes ).toEqual( [
-				{ rotate: '0deg' },
+				{ rotate: '0deg', translate: '0px 0px' },
 			] );
 			expect( animationSteps[ 0 ].keyframes[ 1 ].transform ).toBe(
 				'translate3d(0px, 240px, 0) scaleX(1) scaleY(1)'

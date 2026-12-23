@@ -1969,6 +1969,9 @@ final class NotionController {
 					// its own.
 					if ( (string) ( $schema['parent']['database_id'] ?? '' ) !== (string) $block['id'] ) {
 						$block['child_database']['cortext_data_source'] = $data_source_id;
+						if ( self::SOURCE_EXPORT === ( $job['source'] ?? '' ) ) {
+							$this->add_loss( $job, Report::VIEWS_NOT_IN_EXPORT, 'view', $parent_id, '' );
+						}
 						continue;
 					}
 					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, $owner ) : 0;

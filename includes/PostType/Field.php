@@ -19,6 +19,7 @@ use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\MetaJson;
 use WP_Error;
 use WP_Post;
@@ -31,6 +32,11 @@ final class Field {
 	 * Person field meta that limits the field to one person.
 	 */
 	public const PERSON_SINGLE_META = 'person_single';
+
+	/**
+	 * URL field meta that shows the full address instead of the page's title.
+	 */
+	public const URL_FULL_ADDRESS_META = 'url_full_address';
 
 	/**
 	 * What a rollup that reads the related documents' titles has instead of
@@ -62,6 +68,7 @@ final class Field {
 		'related_collection_id',
 		'relation_multiple',
 		self::PERSON_SINGLE_META,
+		self::URL_FULL_ADDRESS_META,
 		OptionGroups::META_KEY,
 		'relation_reverse_field_id',
 		'rollup_aggregator',
@@ -370,6 +377,7 @@ final class Field {
 		delete_post_meta_by_key( "field-{$post_id}" );
 		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
 		delete_post_meta_by_key( PersonGuests::key( (int) $post_id ) );
+		delete_post_meta_by_key( UrlTitle::key( (int) $post_id ) );
 
 		// Detach the field's string ID from any collection's `cortext_fields`
 		// schema list, preserving the order of the remaining IDs.
@@ -897,6 +905,17 @@ final class Field {
 		register_post_meta(
 			self::POST_TYPE,
 			self::PERSON_SINGLE_META,
+			array(
+				'type'         => 'boolean',
+				'single'       => true,
+				'show_in_rest' => true,
+			)
+		);
+
+		// Unset means titles, so properties made before the setting get them.
+		register_post_meta(
+			self::POST_TYPE,
+			self::URL_FULL_ADDRESS_META,
 			array(
 				'type'         => 'boolean',
 				'single'       => true,

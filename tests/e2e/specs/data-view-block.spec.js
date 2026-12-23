@@ -6137,7 +6137,7 @@ test.describe( 'Collection view block', () => {
 					cortext_trait: fixture.collection.id,
 					meta: {
 						[ `field-${ urlField.id }` ]:
-							'https://example.com/welcome',
+							'https://example.invalid/welcome',
 						[ `field-${ checkField.id }` ]: true,
 						[ `field-${ numberField.id }` ]: 12.5,
 						[ `field-${ selectField.id }` ]: 'open',
@@ -6183,12 +6183,12 @@ test.describe( 'Collection view block', () => {
 			await expect( canvas.getByText( 'Sample row' ) ).toBeVisible();
 
 			const link = canvas.getByRole( 'link', {
-				name: 'https://example.com/welcome',
+				name: 'example.invalid/welcome',
 			} );
 			await expect( link ).toBeVisible();
 			await expect( link ).toHaveAttribute(
 				'href',
-				'https://example.com/welcome'
+				'https://example.invalid/welcome'
 			);
 			await expect( link ).toHaveAttribute( 'target', '_blank' );
 			await expect( link ).toHaveAttribute(
@@ -6330,7 +6330,7 @@ test.describe( 'Collection view block', () => {
 					cortext_trait: fixture.collection.id,
 					meta: {
 						[ `field-${ urlField.id }` ]:
-							'https://example.com/welcome',
+							'https://example.invalid/welcome',
 						[ `field-${ relationField.id }` ]: [
 							fixture.relatedRow.id,
 						],
@@ -6354,7 +6354,7 @@ test.describe( 'Collection view block', () => {
 				},
 			} );
 
-			await context.route( 'https://example.com/**', ( route ) =>
+			await context.route( 'https://example.invalid/**', ( route ) =>
 				route.fulfill( { status: 200, body: 'external' } )
 			);
 
@@ -6374,10 +6374,10 @@ test.describe( 'Collection view block', () => {
 
 			const popupPromise = context.waitForEvent( 'page' );
 			await canvas
-				.getByRole( 'link', { name: 'https://example.com/welcome' } )
+				.getByRole( 'link', { name: 'example.invalid/welcome' } )
 				.click();
 			const popup = await popupPromise;
-			expect( popup.url() ).toBe( 'https://example.com/welcome' );
+			expect( popup.url() ).toBe( 'https://example.invalid/welcome' );
 			await popup.close();
 			await expect( editingCell ).toHaveCount( 0 );
 

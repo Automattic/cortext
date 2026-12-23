@@ -13,6 +13,7 @@ import { STATUS_GROUPS } from './statusGroups';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
 import { placeCoordsKey } from '../utils/place';
+import { showsUrlTitle, urlTitleFromMeta } from '../utils/urlLabel';
 import {
 	filesFromValue,
 	filesPreviewField,
@@ -177,7 +178,14 @@ function formatPublicRelation( value ) {
 	return refs.map( relationTitle ).filter( Boolean ).join( ', ' );
 }
 
-function formatPublicDisplay( value, type, elements, format, coords ) {
+function formatPublicDisplay(
+	value,
+	type,
+	elements,
+	format,
+	coords,
+	urlTitle
+) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
 	}
@@ -203,7 +211,7 @@ function formatPublicDisplay( value, type, elements, format, coords ) {
 		// their titles instead.
 		return textValue( value );
 	}
-	return formatDisplay( value, type, { elements, format, coords } );
+	return formatDisplay( value, type, { elements, format, coords, urlTitle } );
 }
 
 function textValue( value ) {
@@ -297,8 +305,12 @@ function mapPublicField( fieldDef ) {
 			: 'text';
 	}
 	const elements = elementsFromOptions( fieldDef.options );
-	const format =
-		type === 'unique_id' ? { id_prefix: fieldDef.idPrefix ?? '' } : null;
+	let format = null;
+	if ( type === 'unique_id' ) {
+		format = { id_prefix: fieldDef.idPrefix ?? '' };
+	} else if ( type === 'url' ) {
+		format = { full_address: Boolean( fieldDef.fullAddress ) };
+	}
 
 	const base = {
 		id,
@@ -320,6 +332,9 @@ function mapPublicField( fieldDef ) {
 				format,
 				displayType === 'place'
 					? item?.meta?.[ placeCoordsKey( id ) ]
+					: undefined,
+				showsUrlTitle( displayType, format )
+					? urlTitleFromMeta( item?.meta, id, item?.meta?.[ id ] )
 					: undefined
 			),
 	};

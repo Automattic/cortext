@@ -686,6 +686,79 @@ test.describe( 'Visual revision history', () => {
 		}
 	} );
 
+	test( 'shows the text an undone restore brings back, with its icon', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const header = '<!-- wp:post-title {"level":1} /-->';
+		const { id } = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: {
+				title: `E2E History Undo ${ SUFFIX }`,
+				status: 'private',
+				content: header + paragraph( OLD_BODY ),
+			},
+		} );
+
+		try {
+			// The first version has no icon, so undoing its restore adds one.
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ id }`,
+				data: {
+					content:
+						'<!-- wp:cortext/document-icon /-->' +
+						header +
+						paragraph( CURRENT_BODY ),
+					meta: { cortext_document_icon: CURRENT_ICON },
+				},
+			} );
+			// Saves minutes apart share a version; going back and forth once
+			// keeps these two apart.
+			const restore = ( revisionId ) =>
+				requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/documents/${ id }/restore-revision`,
+					data: { revision_id: revisionId },
+				} );
+			const [ first ] = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ id }/revisions`,
+			} );
+			const { snapshot } = await restore( first.id );
+			await restore( snapshot );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ id }`
+			);
+			const body = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.locator( '.cortext-canvas__editor' );
+			await expect( body ).toContainText( CURRENT_BODY );
+			await page
+				.getByRole( 'button', { name: 'History', exact: true } )
+				.click();
+			await page
+				.locator( '.cortext-revision-history__button' )
+				.last()
+				.click();
+			await expect( body ).toContainText( OLD_BODY );
+			await page
+				.getByRole( 'button', { name: 'Restore', exact: true } )
+				.click();
+			await page
+				.locator( '.components-snackbar' )
+				.getByRole( 'button', { name: 'Undo' } )
+				.click();
+
+			await expect( body ).toContainText( CURRENT_ICON_VALUE );
+			await expect( body ).toContainText( CURRENT_BODY );
+		} finally {
+			await deleteIfCreated( requestUtils, id );
+		}
+	} );
+
 	test( 'restores only the content of a revision without metadata', async ( {
 		admin,
 		page,

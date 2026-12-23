@@ -54,7 +54,6 @@ import {
 	useAppearanceState,
 } from '../theming/appearanceStore';
 import { SidebarListSkeleton } from './Skeleton';
-import computeCascadeRoots from './computeCascadeRoots';
 import LifecycleSidebar from './lifecycle/LifecycleSidebar';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 import ThemeToggle from './ThemeToggle';
@@ -75,8 +74,7 @@ import { useFavorites } from '../hooks/useFavorites';
 import { useRecents } from '../hooks/useRecents';
 import useHoldUntil from '../hooks/useHoldUntil';
 import useSidebarSections from '../hooks/useSidebarSections';
-import useArchivedDocuments from '../hooks/useArchivedDocuments';
-import useTrashedDocuments from '../hooks/useTrashedDocuments';
+import useLifecycleCounts from '../hooks/useLifecycleCounts';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	DocumentsProvider,
@@ -129,17 +127,7 @@ export default function Sidebar( {
 			DOCUMENT_POST_TYPE,
 			FULL_PAGE_COLLECTION_QUERY
 		);
-	const trashedDocumentsState = useTrashedDocuments();
-	const archivedDocumentsState = useArchivedDocuments();
-	const archivedDocumentIds = useMemo(
-		() =>
-			new Set(
-				( archivedDocumentsState.documents ?? [] )
-					.map( ( document ) => Number( document.id ) )
-					.filter( Boolean )
-			),
-		[ archivedDocumentsState.documents ]
-	);
+	const { trash: trashCount, archived: archivedCount } = useLifecycleCounts();
 	const params = useParams( { strict: false } );
 	const routeUri = params._splat ?? '';
 	const { prefix: routePrefix, tail: routeTail } = useMemo(
@@ -436,15 +424,6 @@ export default function Sidebar( {
 		},
 		[ consumeLifecycleFocusIntent ]
 	);
-	const documentsStateByName = {
-		[ TRASH.name ]: trashedDocumentsState,
-		[ ARCHIVED.name ]: archivedDocumentsState,
-	};
-	const archivedCount = useLifecycleRootCount(
-		ARCHIVED,
-		archivedDocumentsState
-	);
-	const trashCount = useLifecycleRootCount( TRASH, trashedDocumentsState );
 	const archivedButtonLabel =
 		archivedCount > 0
 			? sprintf(
@@ -910,11 +889,7 @@ export default function Sidebar( {
 										toggleSection( 'recents' )
 									}
 								>
-									<SidebarRecents
-										hiddenDocumentIds={
-											archivedDocumentIds
-										}
-									/>
+									<SidebarRecents />
 								</SidebarSection>
 
 								<SidebarSection
@@ -929,9 +904,6 @@ export default function Sidebar( {
 								>
 									<SidebarFavorites
 										favorites={ favorites }
-										hiddenDocumentIds={
-											archivedDocumentIds
-										}
 										pages={ pages }
 										collections={ collections ?? [] }
 										isResolving={ isResolvingFavorites }
@@ -1317,9 +1289,6 @@ export default function Sidebar( {
 							state={ lifecycleState }
 							collapsed={ collapsed }
 							onBack={ closeOverlayView }
-							documentsState={
-								documentsStateByName[ lifecycleState.name ]
-							}
 							selectedId={ lifecycleSelectedId }
 						/>
 					) }
@@ -1356,19 +1325,5 @@ export default function Sidebar( {
 				/>
 			) : null }
 		</aside>
-	);
-}
-
-// How many items a lifecycle view lists: its cascade roots, or the server's
-// total before the documents load.
-function useLifecycleRootCount( state, documentsState ) {
-	const { documents, total } = documentsState;
-	return useMemo(
-		() =>
-			Array.isArray( documents )
-				? computeCascadeRoots( documents, state.markerKeys ).roots
-						.length
-				: total,
-		[ documents, state.markerKeys, total ]
 	);
 }

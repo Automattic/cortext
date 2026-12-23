@@ -29,6 +29,7 @@ import {
 
 import './DataViewRowReorder.scss';
 
+import { openGap } from './rowGap';
 import RowDragHandle from './RowDragHandle';
 import {
 	DROP_EASING,
@@ -47,8 +48,8 @@ import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
-const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
-const MANUAL_SORT_ID = 'manual';
+export const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
+export const MANUAL_SORT_ID = 'manual';
 const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
 const ROW_DROP_CORRECTION_DURATION = 60;
 const ROW_DROP_REMEASURE_FRAMES = 2;
@@ -59,7 +60,6 @@ const ROW_DROP_ITEM = 'item';
 const ROW_DRAGGING_CLASS = 'cortext-row-dragging';
 const ROW_SUPPRESS_HOVER_CLASS = 'cortext-row-reorder-suppress-hover';
 const ROW_NO_TRANSITION_CLASS = 'cortext-row-reorder-no-transition';
-const ADD_FIELD_ID = '__add_field';
 // Reserves room on the right of the preview for the sticky actions cell.
 // The cell is about 88px in DataViews; 48 lets the last field breathe on
 // wide rows while keeping the preview tight on short ones. Bump it if the
@@ -127,26 +127,22 @@ function sameRowItems( a, b ) {
 	);
 }
 
-// Remove our translate3d() from getBoundingClientRect() so top/left stay tied
-// to layout, not the frozen visual position. Otherwise a view change during
-// freeze can feed transformed values back into displacementForDrop and make
-// the row jump.
-function parseTranslate( transform ) {
-	if ( ! transform ) {
-		return { x: 0, y: 0 };
-	}
-	const match = transform.match(
-		/translate3d\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px/
+// Take the gap's translate out of a row's box, so it stays tied to the layout:
+// measuring a moved row, even halfway there, must not feed its own move back.
+function translateOf( el ) {
+	const { transform } =
+		el.ownerDocument?.defaultView?.getComputedStyle?.( el ) ?? el.style;
+	const match = transform?.match(
+		/^(?:matrix\((?:[^,]+,){4}|translate3d\()\s*(-?[\d.]+)(?:px)?\s*,\s*(-?[\d.]+)/
 	);
-	if ( ! match ) {
-		return { x: 0, y: 0 };
-	}
-	return { x: parseFloat( match[ 1 ] ), y: parseFloat( match[ 2 ] ) };
+	return match
+		? { x: parseFloat( match[ 1 ] ), y: parseFloat( match[ 2 ] ) }
+		: { x: 0, y: 0 };
 }
 
 function rowRect( el ) {
 	const rect = el.getBoundingClientRect();
-	const { x, y } = parseTranslate( el.style.transform );
+	const { x, y } = translateOf( el );
 	return {
 		top: Math.round( rect.top - y ),
 		left: Math.round( rect.left - x ),
@@ -227,9 +223,7 @@ function visibleFieldCount( view ) {
 		return null;
 	}
 
-	const count = view.fields.filter(
-		( fieldId ) => fieldId && fieldId !== ADD_FIELD_ID
-	).length;
+	const count = view.fields.filter( Boolean ).length;
 	return count > 0 ? count : null;
 }
 
@@ -755,7 +749,8 @@ function appendPlainPreviewContent( node, cells ) {
 	}
 }
 
-function RowDragPreview( { row } ) {
+// `isAside` moves it off the row under it, which it would go inside of.
+function RowDragPreview( { row, isAside = false } ) {
 	const contentRef = useRef( null );
 	// The table row can be much wider than the visible block because DataViews
 	// keeps scrolled-out cells in the DOM. Use the measured viewport width when
@@ -791,7 +786,8 @@ function RowDragPreview( { row } ) {
 			className={
 				`cortext-row-drag-preview cortext-row-drag-preview--${ density }` +
 				( isGridCard ? ' cortext-row-drag-preview--grid-card' : '' ) +
-				( isListRow ? ' cortext-row-drag-preview--list-row' : '' )
+				( isListRow ? ' cortext-row-drag-preview--list-row' : '' ) +
+				( isAside ? ' cortext-row-drag-preview--aside' : '' )
 			}
 			style={ {
 				width: `${ width }px`,
@@ -1189,25 +1185,44 @@ function finalIndexForInsertion( insertionIndex, activeIndex, length ) {
 	);
 }
 
+// Where each row goes to make room for the dragged one, and the box it lands
+// on, null while it keeps its place.
 function displacementForDrop( renderedRows, activeRow, activeDrop, view ) {
 	const activeId = Number( activeRow?.rowId );
 	const ids = renderedRows.map( ( row ) => row.rowId );
 	const activeIndex = ids.indexOf( activeId );
 	const insertionIndex = insertionIndexForDrop( ids, activeDrop );
-
-	if ( ! activeId || activeIndex === -1 || insertionIndex === null ) {
-		return { activeId, activeOffset: null, offsets: new Map() };
-	}
+	const displacement = {
+		movingIds: new Set( [ activeId ] ),
+		offsets: new Map(),
+		target: null,
+	};
 
 	if (
+		! activeId ||
+		activeIndex === -1 ||
+		insertionIndex === null ||
 		insertionIndex === activeIndex ||
 		insertionIndex === activeIndex + 1
 	) {
-		return { activeId, activeOffset: null, offsets: new Map() };
+		return displacement;
+	}
+	const { rect: activeRect } = renderedRows[ activeIndex ];
+
+	if ( ! usesGridItems( view ) ) {
+		const { offsets, top } = openGap(
+			renderedRows,
+			displacement.movingIds,
+			ids[ insertionIndex ] ?? null,
+			activeRect.height
+		);
+		offsets.forEach( ( y, rowId ) =>
+			displacement.offsets.set( rowId, { x: 0, y } )
+		);
+		displacement.target = { ...activeRect, top };
+		return displacement;
 	}
 
-	const offsets = new Map();
-	let activeOffset = null;
 	const finalIndex = finalIndexForInsertion(
 		insertionIndex,
 		activeIndex,
@@ -1215,71 +1230,23 @@ function displacementForDrop( renderedRows, activeRow, activeDrop, view ) {
 	);
 	const nextRows = renderedRows.filter( ( row ) => row.rowId !== activeId );
 	nextRows.splice( finalIndex, 0, renderedRows[ activeIndex ] );
-
-	if ( usesGridItems( view ) ) {
-		for ( const [ index, row ] of nextRows.entries() ) {
-			const targetRect = renderedRows[ index ]?.rect;
-			if ( ! targetRect ) {
-				continue;
-			}
-
-			const offset = {
-				x: Math.round( targetRect.left - row.rect.left ),
-				y: Math.round( targetRect.top - row.rect.top ),
-			};
-
-			if ( row.rowId === activeId ) {
-				activeOffset = offset.x || offset.y ? offset : null;
-			} else if ( offset.x || offset.y ) {
-				offsets.set( row.rowId, offset );
-			}
-		}
-		return { activeId, activeOffset, offsets };
-	}
-
-	// Stack heights as we go instead of borrowing
-	// `renderedRows[index].rect.top`. Rows can have different heights (an
-	// expanded editor cell next to collapsed ones, for instance), so the
-	// row sitting at `index` right now may not be where the moved row will
-	// end up.
-	let targetTop = renderedRows[ 0 ]?.rect.top ?? 0;
 	for ( const [ index, row ] of nextRows.entries() ) {
-		if ( ! renderedRows[ index ] ) {
-			continue;
-		}
-
+		const { rect } = renderedRows[ index ];
 		const offset = {
-			x: 0,
-			y: Math.round( targetTop - row.rect.top ),
+			x: Math.round( rect.left - row.rect.left ),
+			y: Math.round( rect.top - row.rect.top ),
 		};
-		targetTop += row.rect.height;
-
 		if ( row.rowId === activeId ) {
-			activeOffset = offset.x || offset.y ? offset : null;
+			displacement.target = {
+				...activeRect,
+				left: activeRect.left + offset.x,
+				top: activeRect.top + offset.y,
+			};
 		} else if ( offset.x || offset.y ) {
-			offsets.set( row.rowId, offset );
+			displacement.offsets.set( row.rowId, offset );
 		}
 	}
-	return { activeId, activeOffset, offsets };
-}
-
-function dropTargetRect( renderedRows, activeRow, activeDrop, view ) {
-	const { activeOffset } = displacementForDrop(
-		renderedRows,
-		activeRow,
-		activeDrop,
-		view
-	);
-	if ( ! activeOffset || ! activeRow?.rect ) {
-		return null;
-	}
-
-	return {
-		left: activeRow.rect.left + activeOffset.x,
-		top: activeRow.rect.top + activeOffset.y,
-		width: activeRow.rect.width,
-		height: activeRow.rect.height,
-	};
+	return displacement;
 }
 
 function rowIds( rows ) {
@@ -1415,7 +1382,7 @@ function rowTransform( offset ) {
 	}, 0)`;
 }
 
-function useRowDisplacement( renderedRows, activeRow, activeDrop, view ) {
+function useRowDisplacement( renderedRows, displacement ) {
 	const changedRowsRef = useRef( [] );
 	const frameRef = useRef( null );
 
@@ -1425,25 +1392,20 @@ function useRowDisplacement( renderedRows, activeRow, activeDrop, view ) {
 			frameRef.current = null;
 		}
 
-		if ( ! activeRow ) {
+		if ( ! displacement ) {
 			clearRowDisplacements( changedRowsRef.current );
 			changedRowsRef.current = [];
 			return;
 		}
 
-		const { activeId, offsets } = displacementForDrop(
-			renderedRows,
-			activeRow,
-			activeDrop,
-			view
-		);
+		const { movingIds, offsets } = displacement;
 		const changedRows = [];
 		const changedElements = new Set();
 		const pendingTransforms = [];
 		const rowsNeedingFlush = [];
 
 		for ( const row of renderedRows ) {
-			if ( row.rowId === activeId ) {
+			if ( movingIds.has( row.rowId ) ) {
 				row.el.classList.add( ROW_ACTIVE_CLASS );
 				row.el.classList.remove( ROW_DISPLACED_CLASS );
 				row.el.style.removeProperty( 'transform' );
@@ -1486,7 +1448,7 @@ function useRowDisplacement( renderedRows, activeRow, activeDrop, view ) {
 		}
 
 		changedRowsRef.current = changedRows;
-	}, [ activeDrop, activeRow, renderedRows, view ] );
+	}, [ displacement, renderedRows ] );
 
 	useEffect( () => {
 		return () => {
@@ -1683,12 +1645,33 @@ function RowItemDropZone( { row } ) {
 	);
 }
 
+// Placing a row by hand in a sorted view clears the sort, so it asks first.
+function ManualSortDialog( { onConfirm, onCancel } ) {
+	return (
+		<ConfirmDialog
+			onConfirm={ onConfirm }
+			onCancel={ onCancel }
+			confirmButtonText={ __( 'Keep this order', 'cortext' ) }
+		>
+			<p>
+				{ __(
+					'Documents will stay where you dropped them, and the current sort will be cleared.',
+					'cortext'
+				) }
+			</p>
+		</ConfirmDialog>
+	);
+}
+
 // `onReorder` saves the new order for lists that aren't a collection's rows,
 // like the templates list; it gets the items in their new order.
 // `failedMessage` replaces the notice shown when saving fails.
 // `overlayInBody` draws the drag preview in the body, for a list inside a
 // modal, whose transform would shift it. A collection's preview stays put, so
 // the styles scoped to the collection reach it.
+// `levels` drags rows between levels instead, in a table with sub-items: it
+// finds the drops, says how the rows make room and saves (see
+// SubItemRowReorder). The rest works as in every other table.
 export default function DataViewRowReorder( {
 	wrapperRef,
 	view,
@@ -1701,14 +1684,18 @@ export default function DataViewRowReorder( {
 	onReorder,
 	failedMessage,
 	overlayInBody = false,
+	levels = null,
 } ) {
 	const [ activeRow, setActiveRow ] = useState( null );
 	const renderedRows = useRenderedRows(
 		wrapperRef,
 		view,
 		rows,
-		activeRow !== null
+		// A parent may open while a row rests on it, which moves the rest.
+		activeRow !== null && ! levels
 	);
+	const levelsRef = useRef( levels );
+	levelsRef.current = levels;
 	const renderedRowsRef = useRef( renderedRows );
 	renderedRowsRef.current = renderedRows;
 	const [ activeDrop, setActiveDrop ] = useState( null );
@@ -1718,11 +1705,37 @@ export default function DataViewRowReorder( {
 	const [ isPosting, setIsPosting ] = useState( false );
 	const isPostingRef = useRef( false );
 	const { createErrorNotice } = useDispatch( noticesStore );
-	useRowDisplacement( renderedRows, visualRow, visualDrop, view );
+	const displacement = useMemo( () => {
+		if ( ! visualRow ) {
+			return null;
+		}
+		return levels
+			? levels.displacement( renderedRows, visualDrop )
+			: displacementForDrop( renderedRows, visualRow, visualDrop, view );
+	}, [ levels, renderedRows, view, visualDrop, visualRow ] );
+	useRowDisplacement( renderedRows, displacement );
 
 	const pendingDropAnimationRef = useRef( null );
 	const isDropLanding = useCallback(
-		() => pendingDropAnimationRef.current?.locksDrags === true,
+		() =>
+			pendingDropAnimationRef.current?.locksDrags === true ||
+			levelsRef.current?.isSaving() === true,
+		[]
+	);
+	const levelCoordinates = useCallback(
+		( event, args ) =>
+			levelsRef.current?.keyboardCoordinates(
+				event,
+				args,
+				renderedRowsRef.current
+			),
+		[]
+	);
+	const collisionDetection = useCallback(
+		( args ) =>
+			levelsRef.current
+				? levelsRef.current.detectDrop( args, renderedRowsRef.current )
+				: rowCollisionDetection( args ),
 		[]
 	);
 	const sensors = useSensors(
@@ -1731,7 +1744,9 @@ export default function DataViewRowReorder( {
 			isLocked: isDropLanding,
 		} ),
 		useSensor( LockableKeyboardSensor, {
-			coordinateGetter: gridKeyboardCoordinates,
+			coordinateGetter: levels
+				? levelCoordinates
+				: gridKeyboardCoordinates,
 			isLocked: isDropLanding,
 		} )
 	);
@@ -1921,6 +1936,18 @@ export default function DataViewRowReorder( {
 		]
 	);
 
+	// A row out of sight loses the focus, so its handle takes it back once a
+	// keyboard drag ends.
+	const focusRowRef = useRef( null );
+	useEffect( () => {
+		if ( ! activeRow && focusRowRef.current ) {
+			focusRowRef.current
+				.querySelector( '.cortext-row-drag-handle' )
+				?.focus();
+			focusRowRef.current = null;
+		}
+	}, [ activeRow ] );
+
 	const onDragStart = useCallback(
 		( event ) => {
 			if ( isPostingRef.current ) {
@@ -1928,6 +1955,12 @@ export default function DataViewRowReorder( {
 			}
 			pendingDropAnimationRef.current?.forceFinish();
 			const row = event.active?.data?.current ?? null;
+			focusRowRef.current = event.activatorEvent?.type?.startsWith(
+				'key'
+			)
+				? row?.el
+				: null;
+			levelsRef.current?.start( row );
 			setActiveRow( row );
 			setVisualRow( row );
 			suppressRowHover();
@@ -1938,6 +1971,10 @@ export default function DataViewRowReorder( {
 
 	const onDragOver = useCallback(
 		( event ) => {
+			if ( levelsRef.current ) {
+				setVisualDrop( levelsRef.current.dropFrom( event.over ) );
+				return;
+			}
 			const drop = parseDropData(
 				event.over,
 				renderedRows,
@@ -1951,6 +1988,7 @@ export default function DataViewRowReorder( {
 
 	const clearDragState = useCallback(
 		( options = {} ) => {
+			levelsRef.current?.finish();
 			setActiveRow( null );
 			setActiveDrop( null );
 			clearVisualState( options );
@@ -2040,10 +2078,13 @@ export default function DataViewRowReorder( {
 		( row ) => {
 			// Close any gap the neighbors opened, so the slot is free again.
 			setActiveDrop( null );
-			setVisualDrop( null );
+			setVisualDrop( levelsRef.current?.ownPlace() ?? null );
+			const rect = renderedRowsRef.current.find(
+				( { rowId } ) => rowId === row?.rowId
+			)?.rect;
 			landDrop(
 				row?.rowId,
-				row?.rect,
+				rect ?? row?.rect,
 				() => clearDragState( { withoutTransition: true } ),
 				// Nothing is saved, so a new drag may start right away; it
 				// lands this one first.
@@ -2167,13 +2208,16 @@ export default function DataViewRowReorder( {
 				moveOptions
 			);
 			pending.animations.add( moveAnimation );
-			// A grid card is tilted while it's lifted; it lands level, from
-			// the tilt the stylesheet gives it.
+			// It lands straight and in place, from the tilt or the step aside
+			// the stylesheet gives it.
 			const straightenAnimation =
-				pending.layout === 'grid'
+				pending.layout === 'grid' || levelsRef.current
 					? node
 							.querySelector( '.cortext-row-drag-preview' )
-							?.animate( [ { rotate: '0deg' } ], moveOptions )
+							?.animate(
+								[ { rotate: '0deg', translate: '0px 0px' } ],
+								moveOptions
+							)
 					: null;
 			if ( straightenAnimation ) {
 				pending.animations.add( straightenAnimation );
@@ -2267,6 +2311,31 @@ export default function DataViewRowReorder( {
 		( event ) => {
 			const draggedRow = event.active?.data?.current;
 			const rowId = draggedRow?.rowId;
+			if ( levelsRef.current ) {
+				const move = levelsRef.current.requestFor( event.over );
+				if ( ! move ) {
+					returnDrop( draggedRow );
+				} else if ( move.clearsSort ) {
+					clearDragState( { withoutTransition: true } );
+					setPendingRequest( move );
+				} else {
+					// The gap takes the sub-items that come along as it lands.
+					setVisualDrop( move.landing );
+					landDrop(
+						rowId,
+						levelsRef.current.displacement(
+							renderedRows,
+							move.landing
+						).target,
+						( visualSettled ) => {
+							clearDragState( { withoutTransition: true } );
+							levelsRef.current.save( move, visualSettled );
+						},
+						{ duration: move.duration }
+					);
+				}
+				return;
+			}
 			const drop = parseDropData( event.over, renderedRows, rowId );
 			const reorder = reorderRequestForDrop(
 				rowsRef.current,
@@ -2295,7 +2364,7 @@ export default function DataViewRowReorder( {
 				return;
 			}
 
-			const animationTarget = dropTargetRect(
+			const { target: animationTarget } = displacementForDrop(
 				renderedRows,
 				draggedRow,
 				drop,
@@ -2306,7 +2375,7 @@ export default function DataViewRowReorder( {
 				clearSort: false,
 			} );
 		},
-		[ clearDragState, commitReorder, renderedRows, returnDrop ]
+		[ clearDragState, commitReorder, landDrop, renderedRows, returnDrop ]
 	);
 
 	const onDragCancel = useCallback(
@@ -2320,6 +2389,10 @@ export default function DataViewRowReorder( {
 		const request = pendingRequest;
 		setPendingRequest( null );
 		if ( ! request ) {
+			return;
+		}
+		if ( levelsRef.current ) {
+			levelsRef.current.save( request );
 			return;
 		}
 		commitReorder( request, { clearSort: true } );
@@ -2349,16 +2422,16 @@ export default function DataViewRowReorder( {
 		return null;
 	}
 
-	const rowGaps = usesLinearGaps( view )
-		? linearRowGaps( renderedRows, activeRow )
-		: [];
+	const rowGaps =
+		! levels && usesLinearGaps( view )
+			? linearRowGaps( renderedRows, activeRow )
+			: [];
 	const rowItems = usesGridItems( view )
 		? gridRowItems( renderedRows, activeRow )
 		: [];
 
 	const placeholderRect = activeRow
-		? dropTargetRect( renderedRows, activeRow, visualDrop, view ) ??
-		  activeRow.rect
+		? displacement?.placeholder ?? displacement?.target ?? activeRow.rect
 		: null;
 
 	const dragOverlay = (
@@ -2373,7 +2446,12 @@ export default function DataViewRowReorder( {
 				dropAnimation={ animateRowDrop }
 				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
 			>
-				{ activeRow ? <RowDragPreview row={ activeRow } /> : null }
+				{ activeRow ? (
+					<RowDragPreview
+						row={ activeRow }
+						isAside={ displacement?.isInside }
+					/>
+				) : null }
 			</DragOverlay>
 		</>
 	);
@@ -2381,7 +2459,8 @@ export default function DataViewRowReorder( {
 	return (
 		<DndContext
 			sensors={ sensors }
-			collisionDetection={ rowCollisionDetection }
+			collisionDetection={ collisionDetection }
+			accessibility={ levels?.accessibility }
 			onDragStart={ onDragStart }
 			onDragOver={ onDragOver }
 			onDragEnd={ onDragEnd }
@@ -2403,6 +2482,7 @@ export default function DataViewRowReorder( {
 			   shifting them. */ }
 			{ createPortal(
 				<>
+					{ activeRow && levels?.dropPlaces }
 					{ rowGaps.map( ( gap ) => (
 						<RowGapDropZone
 							key={ `gap:${ gap.index }` }
@@ -2423,18 +2503,10 @@ export default function DataViewRowReorder( {
 				? createPortal( dragOverlay, getReorderBody() )
 				: dragOverlay }
 			{ pendingRequest ? (
-				<ConfirmDialog
+				<ManualSortDialog
 					onConfirm={ onConfirmManualSort }
 					onCancel={ onCancelManualSort }
-					confirmButtonText={ __( 'Keep this order', 'cortext' ) }
-				>
-					<p>
-						{ __(
-							'Documents will stay where you dropped them, and the current sort will be cleared.',
-							'cortext'
-						) }
-					</p>
-				</ConfirmDialog>
+				/>
 			) : null }
 		</DndContext>
 	);

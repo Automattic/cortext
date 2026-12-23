@@ -84,6 +84,16 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Trade-off.** Bulk actions from the core list table are gone for now. When we need them, they should come back as shell features instead of as a fallback to WordPress screens.
 
+## 2026-05-27: Row properties have their own drag and drop
+
+**Decision.** Reordering, hiding and showing a row's properties uses drag-and-drop code of its own instead of sharing the table's row reorder. `src/components/RowProperties.js` owns the `DndContext`, the `DragOverlay` and the hidden-properties target; `src/hooks/useDetailLayoutEditing.js` turns each drop into a `cortext_detail_layout` save; and `src/components/RowDetailView.scss` styles the handle, the dragged row and the empty hidden section.
+
+**Why.** The two do different jobs. The table's reorder is an adapter over DataViews markup that writes the order of the rows ([td-dataviews-row-reorder](tech-debt.md#td-dataviews-row-reorder)). The properties list is Cortext's own markup, writes the collection's detail layout, and also has a `Hidden properties` divider with a drop target for when nothing is hidden. No other surface has a list like it, so a shared primitive would have one user.
+
+**Trade-off.** It's custom code to look after: it measures the dragged row so relation chips wrap the same way in the overlay, keeps stale dnd-kit state off the source row, and blurs the handle after a drop. A change to property spacing, chip wrapping or the overlay has to be checked here, since how the table behaves says nothing about it.
+
+**Revisit when.** Another surface needs the same list of visible and hidden properties, which would justify a small shared primitive, or Gutenberg or DataViews offers a reorderable field list with hidden items and drop zones.
+
 ## 2026-05-23: Field values stay in postmeta while the sidecar proves itself
 
 **Decision.** Row field values still live in `wp_postmeta`. Cortext can also maintain a derived `cortext_field_values` table for row `field-*` values. If the host can create the table and the index is enabled, Cortext installs it and schedules a background rebuild/verify. Production reads stay on postmeta until the materialization benchmark shows at least a 10x filter or sort win at 50K rows without unacceptable write cost. The index covers row values only; collection schema, field definitions, column order, options, relation config, and rollup config stay in collection/field posts and postmeta.
