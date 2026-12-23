@@ -1,0 +1,298 @@
+.cortext-character {
+	--cortext-character-line: light-dark(#0b69dc, #48d6f4);
+	--cortext-character-ink: light-dark(#0b2350, #ecfdff);
+
+	display: block;
+	width: 100%;
+	height: auto;
+	overflow: visible;
+	fill: none;
+	stroke: var(--cortext-character-line);
+	stroke-width: 22px;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+
+	&__brain,
+	&__page,
+	&__page-shadow,
+	&__shade,
+	&__circuits circle,
+	&__eye {
+		stroke: none;
+	}
+
+	&__brain {
+		fill: light-dark(#d9e9fd, #06213f);
+	}
+
+	&__page {
+		fill: light-dark(#fff, #0d3760);
+	}
+
+	&__page-shadow {
+		fill: light-dark(#0b69dc, #000);
+		opacity: 0.22;
+	}
+
+	&__shade {
+		fill: light-dark(#0b4fae, #000);
+		opacity: 0.17;
+	}
+
+	&__circuits {
+		opacity: 0.5;
+
+		circle {
+			fill: var(--cortext-character-line);
+		}
+	}
+
+	&[data-state="failed"] &__circuits {
+		opacity: 0.28;
+	}
+
+	&__edge {
+		stroke-width: 28px;
+	}
+
+	&__lines {
+		opacity: 0.6;
+	}
+
+	// The page being turned. Still, it's caught halfway.
+	&__leaf {
+		transform-origin: 490px 504px;
+		transform: scaleX(0.56) skewY(-11deg);
+	}
+
+	&__leaf-fill {
+		fill: light-dark(#fff, #164a7d);
+		stroke-width: 26px;
+	}
+
+	&__mark {
+		stroke-width: 36px;
+		stroke-dasharray: 1;
+	}
+
+	&[data-state="failed"] &__mark {
+		stroke: light-dark(#d23b2c, #ff8573);
+	}
+
+	&__body {
+		transform-origin: 512px 860px;
+	}
+
+	&[data-state="done"] &__body {
+		transform: translateY(-10px) rotate(3deg);
+	}
+
+	&[data-state="failed"] &__body {
+		transform: translateY(14px) rotate(-3deg);
+	}
+
+	// Where it looks: at the page, or down.
+	&[data-state="importing"] &__face {
+		transform: translate(38px, 3px);
+	}
+
+	&[data-state="failed"] &__face {
+		transform: translate(-4px, 18px);
+	}
+
+	&__eye {
+		fill: var(--cortext-character-ink);
+		transform-box: fill-box;
+		transform-origin: center;
+	}
+
+	&[data-state="done"] &__eye {
+		opacity: 0;
+	}
+
+	&[data-state="failed"] &__eye {
+		transform: scaleY(0.85);
+	}
+
+	&__happy-eye,
+	&__brows,
+	&__mouth {
+		stroke: var(--cortext-character-ink);
+	}
+
+	&__happy-eye {
+		stroke-width: 26px;
+	}
+
+	&__brows {
+		stroke-width: 18px;
+	}
+
+	&__mouth {
+		stroke-width: 17px;
+	}
+
+	&[data-state="done"] &__mouth {
+		fill: var(--cortext-character-ink);
+		stroke-width: 8px;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+	.cortext-character[data-state="importing"] {
+
+		.cortext-character__leaf {
+			animation: cortext-character-turn 2s cubic-bezier(0.5, 0, 0.4, 1) infinite;
+		}
+
+		.cortext-character__face {
+			animation: cortext-character-follow 2s ease-in-out infinite;
+		}
+
+		.cortext-character__eye {
+			animation: cortext-character-blink 5.6s infinite;
+		}
+	}
+
+	.cortext-character[data-state="done"] {
+
+		.cortext-character__mark {
+			animation: cortext-character-draw 0.6s 0.2s backwards;
+		}
+
+		.cortext-character__body {
+			animation: cortext-character-hop 1.7s backwards;
+		}
+
+		.cortext-character__happy-eye,
+		.cortext-character__mouth {
+			animation: cortext-character-hide 0.2s 4s forwards;
+		}
+
+		.cortext-character__eye {
+			animation: cortext-character-show 0.2s 4s forwards;
+		}
+	}
+
+	.cortext-character[data-state="failed"] {
+
+		.cortext-character__mark {
+			animation: cortext-character-draw 0.5s 0.2s backwards;
+		}
+
+		.cortext-character__mark + .cortext-character__mark {
+			animation-delay: 0.7s;
+		}
+
+		.cortext-character__body {
+			animation: cortext-character-settle 0.5s backwards;
+		}
+
+		.cortext-character__mouth {
+			animation: cortext-character-hide 0.2s 4s forwards;
+		}
+	}
+}
+
+@keyframes cortext-character-turn {
+
+	0%,
+	25% {
+		transform: none;
+		opacity: 1;
+	}
+
+	78% {
+		transform: scaleX(0.03) skewY(-22deg);
+		opacity: 1;
+	}
+
+	79%,
+	99.9% {
+		transform: scaleX(0.03);
+		opacity: 0;
+	}
+
+	100% {
+		transform: none;
+		opacity: 0;
+	}
+}
+
+@keyframes cortext-character-follow {
+
+	0%,
+	25%,
+	100% {
+		transform: translate(47px, 3px);
+	}
+
+	78% {
+		transform: translate(23px, 3px);
+	}
+}
+
+@keyframes cortext-character-blink {
+
+	0%,
+	95%,
+	100% {
+		transform: none;
+	}
+
+	97.5% {
+		transform: scaleY(0.08);
+	}
+}
+
+// The mark starts hidden: a dash of no length still draws its round ends.
+@keyframes cortext-character-draw {
+
+	0% {
+		stroke-dashoffset: 1;
+		opacity: 0;
+	}
+
+	1% {
+		opacity: 1;
+	}
+
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes cortext-character-hop {
+
+	0%,
+	50% {
+		transform: none;
+	}
+
+	75% {
+		transform: translateY(-60px);
+	}
+}
+
+@keyframes cortext-character-settle {
+
+	0% {
+		transform: none;
+	}
+}
+
+// The face lasts a moment; the mark stays.
+@keyframes cortext-character-hide {
+
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes cortext-character-show {
+
+	100% {
+		opacity: 1;
+	}
+}

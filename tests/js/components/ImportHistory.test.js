@@ -642,6 +642,45 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
+	it( 'gives the character to one import at a time', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [ importWith( { id: 'old' } ) ],
+		} );
+		const job = ( key, status ) => ( { key, title: key, status } );
+		const shown = () =>
+			[ ...document.querySelectorAll( '.cortext-character' ) ].map(
+				( character ) => [
+					character
+						.closest( 'li' )
+						.querySelector( '.cortext-import-history__body p' )
+						.textContent,
+					character.dataset.state,
+				]
+			);
+		const show = ( ...jobs ) => (
+			<ImportHistory refreshKey={ 0 } jobs={ jobs } />
+		);
+
+		// An import from an earlier visit doesn't have it.
+		const { rerender } = render( show() );
+		expect(
+			await screen.findByText( /Everything was imported/ )
+		).toBeVisible();
+		expect( shown() ).toEqual( [] );
+
+		rerender( show( job( 'B', 'queued' ), job( 'A', 'running' ) ) );
+		expect( shown() ).toEqual( [ [ 'A', 'importing' ] ] );
+
+		rerender( show( job( 'B', 'running' ), job( 'A', 'error' ) ) );
+		expect( shown() ).toEqual( [ [ 'B', 'importing' ] ] );
+
+		rerender( show( job( 'B', 'done' ), job( 'A', 'error' ) ) );
+		expect( shown() ).toEqual( [ [ 'B', 'done' ] ] );
+
+		rerender( show( job( 'A', 'error' ) ) );
+		expect( shown() ).toEqual( [ [ 'A', 'failed' ] ] );
+	} );
+
 	it( 'shows an import waiting its turn without progress', async () => {
 		apiFetch.mockResolvedValue( { imports: [] } );
 
