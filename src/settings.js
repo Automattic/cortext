@@ -33,6 +33,10 @@ export function isWordPressAffordancesEnabled() {
 	return getCortextFeatures().wordpressAffordances !== false;
 }
 
+export function isDesktopApp() {
+	return getSettings()?.isDesktop === true;
+}
+
 export function getCortextExperiments() {
 	const experiments = getSettings()?.experiments;
 	return experiments && typeof experiments === 'object' ? experiments : {};

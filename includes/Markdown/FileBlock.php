@@ -41,7 +41,10 @@ final class FileBlock {
 		'file'  => 'core/file',
 	);
 
-	/** Attribute an element that becomes one of these blocks has, with its kind. */
+	/**
+	 * Attribute an element that becomes one of these blocks has, with its
+	 * kind. An image has it when it's too large to copy.
+	 */
 	public const KIND = 'data-md-file';
 
 	/** Comment after a link alone in its paragraph that's no file block. */
@@ -68,15 +71,18 @@ final class FileBlock {
 	/**
 	 * Finds the files among a document's images and links.
 	 *
-	 * @param Links|null $links Links between the folder's files.
+	 * @param Links|null                                           $links Links between the folder's files.
+	 * @param callable(string,string):?array{path:string,size:int} $large Finds a file too large
+	 *                                                                    to copy.
 	 */
-	public function __construct( private ?Links $links ) {}
+	public function __construct( private ?Links $links, private $large ) {}
 
 	/**
 	 * Marks the files that are blocks: the ones embedded on their own in a
 	 * paragraph, next to other embeds or images at most, and a link that's
 	 * all of its paragraph. One embedded in the middle of text is a link
-	 * there, since text can't hold a player.
+	 * there, since text can't hold a player. One too large to copy counts
+	 * too, images as well, but in text it stays as typed.
 	 *
 	 * @param DocumentParsedEvent $event Parsed document.
 	 */
@@ -84,16 +90,28 @@ final class FileBlock {
 		$embeds     = array();
 		$paragraphs = array();
 		foreach ( $event->getDocument()->iterator() as $node ) {
-			if ( $node instanceof Image && ! in_array( self::kind( $node->getUrl() ), array( '', 'image' ), true ) ) {
+			if ( $node instanceof Image && '' !== self::kind( $node->getUrl() ) ) {
 				$embeds[] = $node;
 			} elseif ( $node instanceof Paragraph && ! self::is_in_list( $node ) ) {
 				$paragraphs[] = $node;
 			}
 		}
 		foreach ( $embeds as $image ) {
-			$kind = self::kind( $image->getUrl() );
-			if ( $image->parent() instanceof Paragraph && ! self::is_in_list( $image ) && self::is_only_embeds( $image->parent() ) && $this->is_there( $image->getUrl() ) ) {
+			$kind     = self::kind( $image->getUrl() );
+			$is_large = null !== ( $this->large )( $image->getUrl(), '' );
+			if ( 'image' === $kind && ! $is_large ) {
+				continue;
+			}
+			if ( $image->parent() instanceof Paragraph && ! self::is_in_list( $image ) && self::is_only_embeds( $image->parent() ) && ( $is_large || $this->is_there( $image->getUrl() ) ) ) {
 				$image->data->set( 'attributes/' . self::KIND, $kind );
+				continue;
+			}
+			$typed = Images::unpack( (string) $image->data->get( 'attributes/' . Images::TYPED, '' ) );
+			if ( $is_large && str_starts_with( $typed, '![[' ) ) {
+				$image->replaceWith( Embeds::as_text( $typed ) );
+				continue;
+			}
+			if ( 'image' === $kind ) {
 				continue;
 			}
 			$text = StringContainerHelper::getChildText( $image );

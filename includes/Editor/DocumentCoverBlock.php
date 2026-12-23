@@ -12,6 +12,8 @@ namespace Cortext\Editor;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Markdown\LargeFile;
+
 final class DocumentCoverBlock {
 
 	public const BLOCK_NAME = 'cortext/document-cover';
@@ -37,10 +39,13 @@ final class DocumentCoverBlock {
 					'align'    => array( 'full' ),
 				),
 				'attributes'      => array(
-					'align' => array(
+					'align'          => array(
 						'type'    => 'string',
 						'default' => 'full',
 					),
+					// A cover from the Markdown folder too large to copy. Only
+					// the editor says so.
+					LargeFile::COVER => array( 'type' => 'object' ),
 				),
 				'render_callback' => array( $this, 'render' ),
 			)

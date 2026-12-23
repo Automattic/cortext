@@ -20,6 +20,7 @@ import { replace, trash } from '@wordpress/icons';
 import AddFirstTraitAction from '../../components/AddFirstTraitAction';
 import DocumentIdentityControls from '../../components/DocumentIdentityControls';
 import { useRevisionedDocumentIdentity } from '../../hooks/useRevisions';
+import SmallNotice from '../large-file/SmallNotice';
 
 // Renders the featured image as a full-width banner with hover-revealed
 // Replace/Remove controls in the top-right corner. We deliberately don't
@@ -28,7 +29,12 @@ import { useRevisionedDocumentIdentity } from '../../hooks/useRevisions';
 // fights any attempt at a full-width page cover. We keep the same plumbing
 // underneath (MediaUpload + featured_media) so the WP media library and
 // inspector continue to work.
-export default function Edit( { context, clientId } ) {
+export default function Edit( {
+	attributes,
+	setAttributes,
+	context,
+	clientId,
+} ) {
 	const postId = context?.postId;
 	const postType = context?.postType;
 
@@ -98,6 +104,13 @@ export default function Edit( { context, clientId } ) {
 		setFeaturedId( 0 );
 	};
 
+	const pickCover = ( picked ) => {
+		if ( attributes?.tooLarge ) {
+			setAttributes( { tooLarge: undefined } );
+		}
+		setFeaturedId( picked.id );
+	};
+
 	const src =
 		media?.media_details?.sizes?.large?.source_url ??
 		media?.source_url ??
@@ -136,9 +149,7 @@ export default function Edit( { context, clientId } ) {
 							allowedTypes={ [ 'image' ] }
 							postId={ postId }
 							value={ displayFeaturedId }
-							onSelect={ ( picked ) =>
-								setFeaturedId( picked.id )
-							}
+							onSelect={ pickCover }
 							render={ ( { open } ) => (
 								<ToolbarButton
 									icon={ replace }
@@ -164,9 +175,7 @@ export default function Edit( { context, clientId } ) {
 							allowedTypes={ [ 'image' ] }
 							postId={ postId }
 							value={ displayFeaturedId }
-							onSelect={ ( picked ) =>
-								setFeaturedId( picked.id )
-							}
+							onSelect={ pickCover }
 							render={ ( { open } ) => (
 								<Button
 									variant="secondary"
@@ -202,6 +211,12 @@ export default function Edit( { context, clientId } ) {
 						// after the editor swaps documents.
 						loading="eager"
 						decoding="async"
+					/>
+				) }
+				{ ! displayFeaturedId && attributes?.tooLarge && (
+					<SmallNotice
+						file={ attributes.tooLarge }
+						label={ __( 'Cover too large to copy', 'cortext' ) }
 					/>
 				) }
 				{ /* A previewed revision is read-only: no cover or icon edits. */ }
@@ -250,9 +265,7 @@ export default function Edit( { context, clientId } ) {
 								allowedTypes={ [ 'image' ] }
 								postId={ postId }
 								value={ displayFeaturedId }
-								onSelect={ ( picked ) =>
-									setFeaturedId( picked.id )
-								}
+								onSelect={ pickCover }
 								render={ ( { open } ) => (
 									<Button
 										variant="secondary"

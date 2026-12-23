@@ -39,18 +39,31 @@ final class MarkdownToBlocks {
 	 * Links to files of `$links` become mentions; without it, they stay
 	 * links.
 	 *
-	 * @param Links|null                           $links Links between the folder's files.
-	 * @param callable(string):int|null            $wiki  Finds the document a wiki link
-	 *                                                    names; `$links` does by
-	 *                                                    default.
-	 * @param callable(string,string):?string|null $embed Finds the image an
-	 *                                         embed names; `$links` does by
+	 * @param Links|null                                                $links Links between the folder's files.
+	 * @param callable(string):int|null                                 $wiki  Finds the document a wiki link
+	 *                                                                         names; `$links` does by
+	 *                                                                         default.
+	 * @param callable(string,string):?string|null                      $embed Finds the image an
+	 *                                                              embed names; `$links` does by
+	 *                                                              default.
+	 * @param callable(string,string):?array{path:string,size:int}|null $large Finds the
+	 *                                         file too large to copy an address
+	 *                                         is of, or an embed, given as it
+	 *                                         was typed; `$links` does by
 	 *                                         default.
 	 */
-	public function __construct( private ?Links $links = null, $wiki = null, $embed = null ) {
+	public function __construct( private ?Links $links = null, $wiki = null, $embed = null, $large = null ) {
 		$this->wiki  = $wiki ?? ( null === $links ? null : array( $links, 'wiki' ) );
 		$this->embed = $embed ?? static fn( string $target ): ?string => $links?->embedded( $target );
+		$this->large = $large ?? static fn( string $target, string $typed ): ?array => $links?->large( $target, '' !== $typed );
 	}
+
+	/**
+	 * Finds a file too large to copy, or null when there's none.
+	 *
+	 * @var callable(string,string):?array{path:string,size:int}
+	 */
+	private $large;
 
 	/**
 	 * Finds the address of the image an embed names, or null to leave it as
@@ -92,10 +105,22 @@ final class MarkdownToBlocks {
 	 */
 	private function blocks( string $html ): string {
 		return ( new HtmlToBlocks(
-			fn( array $node, string $href ): array => null !== $this->links && '' !== HtmlTree::attribute( $node, FileBlock::KIND ) ? FileBlock::build( $node, $this->links ) : ImageBlock::build( $node, $href, $this->links ),
+			fn( array $node, string $href ): array => $this->notice( $node, $href ) ?? ( null !== $this->links && '' !== HtmlTree::attribute( $node, FileBlock::KIND ) ? FileBlock::build( $node, $this->links ) : ImageBlock::build( $node, $href, $this->links ) ),
 			fn( array $node ): string => ImageBlock::build_inline( $node, $this->links ),
 			array( GalleryBlock::class, 'build' )( ... )
 		) )->convert( $html );
+	}
+
+	/**
+	 * The notice for a file too large to copy, or null for any other. An
+	 * image with a link around it stays one, to keep the link.
+	 *
+	 * @param array  $node Image or link element.
+	 * @param string $href Link around it, if any.
+	 */
+	private function notice( array $node, string $href ): ?array {
+		$file = 'img' === $node['tag'] && '' === $href ? ( $this->large )( Links::original( HtmlTree::attribute( $node, 'src' ) ), '' ) : null;
+		return null === $file ? null : LargeFile::build( $node, $file );
 	}
 
 	/**
@@ -196,13 +221,13 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new TaskListExtension() );
 			// Ahead of CommonMark's own parsers for `]` and `![`.
 			$environment->addInlineParser( new Images(), 35 );
-			$environment->addInlineParser( new Embeds( $this->embed ), 35 );
+			$environment->addInlineParser( new Embeds( $this->embed, $this->large_embed( ... ) ), 35 );
 			// Ahead of CommonMark's own for HTML.
 			$comments = new Comments();
 			$environment->addBlockStartParser( $comments, 45 );
 			$environment->addEventListener( DocumentParsedEvent::class, array( $comments, 'read_text' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
-			$environment->addEventListener( DocumentParsedEvent::class, new FileBlock( $this->links ) );
+			$environment->addEventListener( DocumentParsedEvent::class, new FileBlock( $this->links, $this->large ) );
 			$environment->addEventListener( DocumentParsedEvent::class, array( Images::class, 'mark' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
 			if ( null !== $this->wiki ) {
@@ -215,6 +240,17 @@ final class MarkdownToBlocks {
 		$html = (string) $this->converter->convert( Comments::in_cells( $markdown, $this->converter->getEnvironment() ) );
 		// Markdown tables can't go without a header: an empty one is none.
 		$html = (string) preg_replace( '#<thead>\s*<tr>(?:\s*<th[^>]*></th>)+\s*</tr>\s*</thead>\s*(?=<tbody>)#', '', $html );
-		return Links::keep_relative( Images::settle( null === $this->links ? $html : $this->links->mark( $html ), $this->links ) );
+		return Links::keep_relative( Images::settle( null === $this->links ? $html : $this->links->mark( $html ), $this->links, $this->large ) );
+	}
+
+	/**
+	 * The address of the file an embed names, when it's too large to copy.
+	 *
+	 * @param string $target Name or path, as typed.
+	 * @param string $typed  The whole embed.
+	 */
+	private function large_embed( string $target, string $typed ): ?string {
+		$file = null === $this->links ? null : ( $this->large )( $target, $typed );
+		return null === $file ? null : $this->links->address( $file['path'] );
 	}
 }

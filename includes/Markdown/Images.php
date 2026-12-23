@@ -136,7 +136,7 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 			$kind     = null === $last ? '' : (string) $last->data->get( 'attributes/' . FileBlock::KIND, '' );
 			$settings = null;
 			if ( $node instanceof HtmlInline && null !== $last ) {
-				$settings = '' === $kind ? ImageBlock::settings_in( $node->getLiteral() ) : FileBlock::settings_in( $node->getLiteral(), $kind );
+				$settings = in_array( $kind, array( '', 'image' ), true ) ? ImageBlock::settings_in( $node->getLiteral() ) : FileBlock::settings_in( $node->getLiteral(), $kind );
 			}
 			if ( null !== $settings ) {
 				$taken[] = array( $last, $settings, $node );
@@ -244,8 +244,10 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	 *
 	 * @param string     $html  HTML.
 	 * @param Links|null $links Links between the folder's files.
+	 * @param callable   $large Finds a file too large to copy (see
+	 *                          `MarkdownToBlocks`).
 	 */
-	public static function settle( string $html, ?Links $links ): string {
+	public static function settle( string $html, ?Links $links, callable $large ): string {
 		$other = array();
 		foreach ( array( false, true ) as $is_known ) {
 			$tags = new \WP_HTML_Tag_Processor( $html );
@@ -256,8 +258,9 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 				}
 				$src   = Links::stored( (string) $tags->get_attribute( 'src' ) );
 				$id    = null === $links ? 0 : $links->attachment( $src );
+				$big   = null === $links || $id > 0 ? null : $large( $src, '' );
 				$image = array(
-					'src'    => $id > 0 ? $links->attachment_href( $id ) ?? $src : $src,
+					'src'    => ( $id > 0 ? $links->attachment_href( $id ) : ( null === $big ? null : $links->address( $big['path'] ) ) ) ?? $src,
 					'alt'    => (string) $tags->get_attribute( 'alt' ),
 					'title'  => (string) $tags->get_attribute( 'title' ),
 					'width'  => (string) $tags->get_attribute( ImageBlock::WIDTH ),
@@ -267,8 +270,11 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 				if ( in_array( $kind, array( 'audio', 'video' ), true ) ) {
 					// Cortext doesn't show its name, and writes its file's.
 					$image['alt'] = rawurldecode( basename( $image['src'] ) );
-				} elseif ( 'file' === $kind && preg_match( '/#height=\d+$/', $src, $height ) ) {
+				} elseif ( 'file' === $kind && null === $big && preg_match( '/#height=\d+$/', $src, $height ) ) {
 					$image['src'] .= $height[0];
+				}
+				if ( null !== $big ) {
+					$image['src'] .= (string) strstr( $src, '#' );
 				}
 				$key     = (string) wp_json_encode( $image );
 				$is_link = 'file' === $kind && 'pdf' !== strtolower( pathinfo( (string) strtok( $src, '#?' ), PATHINFO_EXTENSION ) );

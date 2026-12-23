@@ -35,6 +35,7 @@ const {
 	installAttachmentDownloads,
 	isAttachmentUrl,
 	isDocumentLinkUrl,
+	pathToShow,
 } = require( './lib/local-links' );
 const {
 	ERROR_URL,
@@ -415,6 +416,13 @@ function configureTrustedWindow( win, runtimeOrigin ) {
 	webContents.setWindowOpenHandler( ( { url } ) => {
 		if ( ! hasOrigin( url, runtimeOrigin ) ) {
 			openExternalUrl( url );
+		} else if ( pathToShow( url, runtimeOrigin ) !== null ) {
+			const file = markdownFolder?.find(
+				pathToShow( url, runtimeOrigin )
+			);
+			if ( file ) {
+				shell.showItemInFolder( file );
+			}
 		} else if ( isAttachmentUrl( url, runtimeOrigin ) ) {
 			// Starts from this page, so the request carries the runtime token.
 			webContents.downloadURL( url );

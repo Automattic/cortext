@@ -661,7 +661,10 @@ final class FolderSync {
 		}
 		$finds = fn( string $address ): bool => ( new Links( $this->paths, $path, $this->was( $id, $path ) ) )->finds_file( $address );
 		if ( array() === array_filter( $waiting, $finds ) ) {
-			return null;
+			// One too large to copy only changes the notice about it.
+			$links   = new Links( $this->paths, $path, $this->was( $id, $path ) );
+			$content = $is_document ? ( new DocumentMarkdown( $links ) )->from_markdown( $contents, $id )['content'] : ( new MarkdownToBlocks( $links ) )->convert( FrontMatter::split( $contents )[1] );
+			return LargeFile::in( $content ) === LargeFile::in( get_post( $id )->post_content ) ? null : $this->read_again( $id );
 		}
 		if ( $is_document ) {
 			do {

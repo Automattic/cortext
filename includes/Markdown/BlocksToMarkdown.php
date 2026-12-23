@@ -74,6 +74,15 @@ final class BlocksToMarkdown {
 	private array $embeds = array();
 
 	/**
+	 * Files too large to copy that the block being written has a notice for,
+	 * with their sizes by path. Reading it back finds these, whatever is in
+	 * the folder by then.
+	 *
+	 * @var array<string,int>
+	 */
+	private array $large = array();
+
+	/**
 	 * Whether the paragraph being written has a comment and nothing else.
 	 *
 	 * @var bool
@@ -114,7 +123,7 @@ final class BlocksToMarkdown {
 	 * @param Links|null $links Links between the folder's files.
 	 */
 	public function __construct( private ?Links $links = null ) {
-		$this->reader = new MarkdownToBlocks( $links?->here(), fn( string $target ): int => $this->wiki_links[ $target ] ?? 0, fn( string $target, string $typed ): ?string => isset( $this->embeds[ $typed ] ) ? $this->links?->here()->embedded( $target ) : null );
+		$this->reader = new MarkdownToBlocks( $links?->here(), fn( string $target ): int => $this->wiki_links[ $target ] ?? 0, fn( string $target, string $typed ): ?string => isset( $this->embeds[ $typed ] ) ? $this->links?->here()->embedded( $target ) : null, $this->large_file( ... ) );
 	}
 
 	/**
@@ -157,6 +166,7 @@ final class BlocksToMarkdown {
 		$this->last_marker = '';
 		$this->wiki_links  = array();
 		$this->embeds      = array();
+		$this->large       = array();
 		$markdown          = $this->block( $block );
 		$this->avoid       = '';
 		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
@@ -265,6 +275,9 @@ final class BlocksToMarkdown {
 			case 'core/video':
 			case 'core/file':
 				return $this->file( $block );
+
+			case LargeFile::BLOCK_NAME:
+				return $this->notice( $block );
 
 			case 'core/gallery':
 				return $this->gallery( $block );
@@ -580,6 +593,54 @@ final class BlocksToMarkdown {
 	}
 
 	/**
+	 * What a notice about a file too large to copy stands for, as it was
+	 * typed while that still leads to the file.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private function notice( array $block ): ?string {
+		$file = LargeFile::describe( $block );
+		if ( null === $file || null === $this->links ) {
+			return null;
+		}
+		$this->large[ $file['path'] ] = $file['size'];
+
+		$settings = $file['settings'];
+		$comment  = 'image' === $file['kind'] ? ImageBlock::comment( $settings ) : FileBlock::comment( $file['kind'], $settings );
+		$typed    = $this->typed(
+			0,
+			function ( string $markdown ) use ( $file ): bool {
+				$blocks = Blocks::parse( $this->reader->convert( $markdown ) );
+				return 1 === count( $blocks ) && array( 'settings' => array() ) + (array) LargeFile::describe( $blocks[0] ) === array( 'settings' => array() ) + $file;
+			}
+		);
+		return ( $typed ?? Images::markdown( array( 'src' => $this->links->address( $file['path'] ) . $file['anchor'] ) + $file['image'] ) ) . $comment;
+	}
+
+	/**
+	 * The file with a notice in the block being written that an address or
+	 * an embed is of (see `MarkdownToBlocks`).
+	 *
+	 * @param string $target Address, or an embed's name or path.
+	 * @param string $typed  The whole embed, or empty for an address.
+	 * @return array{path:string,size:int}|null
+	 */
+	private function large_file( string $target, string $typed ): ?array {
+		if ( '' !== $typed && ! isset( $this->embeds[ $typed ] ) ) {
+			return null;
+		}
+		foreach ( $this->large as $path => $size ) {
+			if ( $this->links?->here()->leads_to( $target, (string) $path, '' !== $typed ) ) {
+				return array(
+					'path' => (string) $path,
+					'size' => $size,
+				);
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * A gallery (see `GalleryBlock`), or null when Markdown can't say all it
 	 * has.
 	 *
@@ -715,7 +776,7 @@ final class BlocksToMarkdown {
 	 * @param array<string,mixed> $block Parsed block.
 	 */
 	private static function is_embed( array $block ): bool {
-		return 'core/image' === $block['blockName'] || in_array( $block['blockName'], FileBlock::BLOCKS, true );
+		return in_array( $block['blockName'], array( 'core/image', LargeFile::BLOCK_NAME ), true ) || in_array( $block['blockName'], FileBlock::BLOCKS, true );
 	}
 
 	/**

@@ -320,6 +320,7 @@ final class DocumentMarkdown {
 
 		$icon       = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( $this->icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
 		$cover      = is_string( $data['cover'] ?? null ) ? $this->image( $data['cover'] ) : 0;
+		$large      = 0 === $cover && is_string( $data['cover'] ?? null ) && 'image' === FolderFiles::kind( $data['cover'] ) ? $this->links?->large( $data['cover'] ) : null;
 		$properties = new Properties( $this->links );
 		$is_whole   = $document_id > 0 ? Document::is_collection( $document_id ) : isset( $data[ Schema::KEY ] );
 		$props      = $properties->resolve( $data, self::reserved( $document_id, $is_whole ), $document_id );
@@ -352,13 +353,14 @@ final class DocumentMarkdown {
 			)
 		);
 
+		$content = DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, $cover > 0 || null !== $large );
 		return array(
 			'id'          => self::uuid( $data ),
 			'title'       => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : null,
 			'icon'        => $icon,
 			'cover'       => $cover,
 			'archived'    => true === FrontMatter::flag( $data, 'archived' ),
-			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, $cover > 0 ) ),
+			'content'     => Blocks::normalize( null === $large ? $content : LargeFile::on_cover( $content, $large ) ),
 			'collections' => $props['collections'],
 			'meta'        => $props['meta'],
 			'numbers'     => $props['numbers'],
@@ -506,8 +508,12 @@ final class DocumentMarkdown {
 	 * @param bool   $cover   Whether the document has a cover.
 	 */
 	private function body( string $content, bool $icon, bool $cover ): string {
-		$header = Blocks::parse( DocumentIdentity::with_identity_blocks( '', $icon, $cover ) );
 		$blocks = Blocks::parse( $content );
+		$large  = isset( $blocks[0]['attrs'][ LargeFile::COVER ] );
+		$header = Blocks::parse( DocumentIdentity::with_identity_blocks( '', $icon, $cover || $large ) );
+		if ( $large ) {
+			unset( $blocks[0]['attrs'][ LargeFile::COVER ] );
+		}
 
 		$opening = array_map( 'serialize_block', array_slice( $blocks, 0, count( $header ) ) );
 		if ( array_map( 'serialize_block', $header ) !== $opening ) {

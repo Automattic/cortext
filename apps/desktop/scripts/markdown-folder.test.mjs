@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test, { mock } from 'node:test';
 
 import markdownFolderModule from '../lib/markdown-folder.js';
@@ -605,4 +608,37 @@ test( 'falls back to a flat watch where recursion is unsupported', () => {
 	assert.deepEqual( roots, [ '/docs' ] );
 	assert.equal( folder.isWatching(), true );
 	folder.close();
+} );
+
+test( 'finds files of the folder and nothing else', async () => {
+	const root = fs.mkdtempSync( path.join( os.tmpdir(), 'cortext-find-' ) );
+	try {
+		const docs = path.join( root, 'docs' );
+		fs.mkdirSync( path.join( docs, 'Photos' ), { recursive: true } );
+		fs.writeFileSync( path.join( docs, 'Photos', 'castle.png' ), '' );
+		fs.writeFileSync( path.join( docs, '.secret.png' ), '' );
+		fs.writeFileSync( path.join( root, 'outside.png' ), '' );
+		const { folder } = setup();
+		assert.equal( folder.find( 'Photos/castle.png' ), null );
+		folder.start( docs );
+		assert.equal(
+			folder.find( 'Photos/castle.png' ),
+			path.join( docs, 'Photos', 'castle.png' )
+		);
+		for ( const other of [
+			'../outside.png',
+			'Photos/../../outside.png',
+			'.secret.png',
+			'gone.png',
+			'Photos',
+			'',
+			null,
+		] ) {
+			assert.equal( folder.find( other ), null );
+		}
+		await folder.stop();
+		assert.equal( folder.find( 'Photos/castle.png' ), null );
+	} finally {
+		fs.rmSync( root, { recursive: true } );
+	}
 } );

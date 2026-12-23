@@ -133,6 +133,7 @@ function createMarkdownFolder( {
 	now = Date.now,
 } ) {
 	let watcher = null;
+	let folderRoot = null;
 	let timer = null;
 	let busy = false;
 	let pending = new Set();
@@ -358,6 +359,7 @@ function createMarkdownFolder( {
 
 	function start( root ) {
 		close();
+		folderRoot = root;
 		try {
 			watcher = startWatcher( watch, root, ( changed ) =>
 				onPath( root, changed )
@@ -404,14 +406,26 @@ function createMarkdownFolder( {
 
 	async function stop() {
 		close();
+		folderRoot = null;
 		const state = await request( 'DELETE', '/folder' );
 		report( state );
 		return state;
 	}
 
+	// The absolute path of a file of the folder, or null for one that isn't
+	// there, is hidden or is somewhere else.
+	function find( relativePath ) {
+		if ( ! folderRoot || ! isVisiblePath( relativePath ) ) {
+			return null;
+		}
+		const file = path.join( folderRoot, relativePath );
+		return isFile( file ) ? file : null;
+	}
+
 	return {
 		choose,
 		close,
+		find,
 		getState,
 		isEnabled: () => enabled,
 		isWatching: () => watcher !== null,

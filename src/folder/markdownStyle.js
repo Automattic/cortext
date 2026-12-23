@@ -19,6 +19,7 @@ export const MARKDOWN_STYLE_BLOCKS = [
 	'core/gallery',
 	'core/table',
 	'cortext/callout',
+	'cortext/large-file',
 ];
 
 /**

@@ -68,6 +68,14 @@ function isDocumentLinkUrl( url, runtimeOrigin ) {
 	);
 }
 
+// The path the page asks to show in its folder, from the notice about a file
+// too large to copy, or null for any other address.
+function pathToShow( url, runtimeOrigin ) {
+	return hasOrigin( url, runtimeOrigin )
+		? new URL( url ).searchParams.get( 'cortext_show_in_folder' )
+		: null;
+}
+
 function isOpenable( filePath ) {
 	return OPENABLE_EXTENSIONS.has(
 		path.extname( filePath ).slice( 1 ).toLowerCase()
@@ -126,5 +134,6 @@ module.exports = {
 	isAttachmentUrl,
 	isDocumentLinkUrl,
 	isOpenable,
+	pathToShow,
 	uniqueSavePath,
 };

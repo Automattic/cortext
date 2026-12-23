@@ -82,6 +82,7 @@ use Cortext\Theming\Preferences;
 use Cortext\Theming\SiteAppearance;
 use Cortext\Sync\Identity as SyncIdentity;
 use Cortext\Markdown\Folder as MarkdownFolder;
+use Cortext\Markdown\LargeFile;
 use Cortext\Rest\FolderController;
 
 final class Plugin {
@@ -130,6 +131,7 @@ final class Plugin {
 		( new BlockLossRevision() )->register();
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
+		( new LargeFile() )->register();
 		$property_text = new PropertyText();
 		( new DocumentPropertiesBlock( $property_text ) )->register();
 		( new PropertyBindings( $property_text ) )->register();

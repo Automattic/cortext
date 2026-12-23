@@ -12,6 +12,7 @@ const {
 	isAttachmentUrl,
 	isDocumentLinkUrl,
 	isOpenable,
+	pathToShow,
 	uniqueSavePath,
 } = localLinksModule;
 const RUNTIME_ORIGIN = 'http://127.0.0.1:43123';
@@ -35,6 +36,19 @@ test( 'attachments are runtime uploads only', () => {
 		isAttachmentUrl( `${ RUNTIME_ORIGIN }/wp-json/`, RUNTIME_ORIGIN ),
 		false
 	);
+} );
+
+test( 'only the runtime can ask to show a file in its folder', () => {
+	const query = '/?cortext_show_in_folder=Photos%2Fmy%20castle.png';
+	assert.equal(
+		pathToShow( RUNTIME_ORIGIN + query, RUNTIME_ORIGIN ),
+		'Photos/my castle.png'
+	);
+	assert.equal(
+		pathToShow( 'https://example.com' + query, RUNTIME_ORIGIN ),
+		null
+	);
+	assert.equal( pathToShow( `${ RUNTIME_ORIGIN }/`, RUNTIME_ORIGIN ), null );
 } );
 
 test( 'document links are runtime permalinks only', () => {

@@ -61,7 +61,7 @@ final class Links {
 			}
 			$to = $this->paths->reserve( $post );
 		}
-		return implode( '/', array_map( 'rawurlencode', explode( '/', self::relative( $this->from, $to ) ) ) );
+		return $this->address( $to );
 	}
 
 	/**
@@ -112,8 +112,17 @@ final class Links {
 	 * @param int $image_id Attachment ID.
 	 */
 	public function attachment_href( int $image_id ): ?string {
-		$path = $this->attachment_path( $image_id );
-		return null === $path ? null : implode( '/', array_map( 'rawurlencode', explode( '/', $path ) ) );
+		$path = $image_id > 0 ? FolderFiles::path( $image_id ) : null;
+		return null === $path ? null : $this->address( $path );
+	}
+
+	/**
+	 * The address, from this file, of a file of the folder.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	public function address( string $path ): string {
+		return implode( '/', array_map( 'rawurlencode', explode( '/', self::relative( $this->from, $path ) ) ) );
 	}
 
 	/**
@@ -130,21 +139,7 @@ final class Links {
 		if ( ! self::is_relative( $src ) ) {
 			return 0;
 		}
-		// A front matter entry has the path as it is, `%` included.
-		$former = array_filter( array( $this->was, ...$this->paths->former( $this->paths->document( $this->from ) ) ) );
-		$dirs   = array_map( 'dirname', $this->only_here ? array( $this->from ) : array( $this->from, ...$former ) );
-		if ( ! $this->only_here || array() === $former ) {
-			// After a move there's no telling a path from the folder from one
-			// from where the file was.
-			$dirs[] = '.';
-		}
-		$paths = array();
-		foreach ( array_unique( array( rawurldecode( (string) strtok( $src, '#?' ) ), $src ) ) as $target ) {
-			foreach ( array_unique( $dirs ) as $dir ) {
-				$paths[] = (string) self::resolve( $dir, $target );
-			}
-		}
-		$paths = array_values( array_unique( array_filter( $paths ) ) );
+		$paths = $this->candidates( $src );
 		foreach ( $paths as $path ) {
 			$id = FolderFiles::at( $path );
 			if ( $id > 0 && ( ! $this->only_here || Folder::exists( $path ) ) ) {
@@ -163,7 +158,7 @@ final class Links {
 				}
 			}
 		}
-		$path = $this->only_here && array() !== $former ? null : $this->file_named( rawurldecode( (string) strtok( $src, '#?' ) ) );
+		$path = $this->only_here && array() !== $this->former() ? null : $this->file_named( rawurldecode( (string) strtok( $src, '#?' ) ) );
 		if ( null !== $path ) {
 			$id = FolderFiles::at( $path );
 			if ( 0 === $id ) {
@@ -199,7 +194,110 @@ final class Links {
 			$this->missing[] = $target;
 			return null;
 		}
-		return implode( '/', array_map( 'rawurlencode', explode( '/', self::relative( $this->from, $path ) ) ) );
+		return $this->address( $path );
+	}
+
+	/**
+	 * The file an address or an embed in this file is of, when it isn't in
+	 * Cortext because it's too large to copy, or null.
+	 *
+	 * @param string $target   Address, or an embed's name or path.
+	 * @param bool   $is_embed Whether it's an embed's.
+	 * @return array{path:string,size:int}|null
+	 */
+	public function large( string $target, bool $is_embed = false ): ?array {
+		$probe         = clone $this;
+		$probe->wanted = array();
+		if ( $is_embed ? null !== $probe->embedded( $target ) : ( ! self::is_relative( $target ) || $probe->attachment( $target ) > 0 || array() !== $probe->wanted ) ) {
+			return null;
+		}
+		$name = self::name( $target, $is_embed );
+		foreach ( array_filter( array( ...$this->candidates( $target, $is_embed ), $this->is_by_name( $name, $is_embed ) ? FolderFiles::named( $name ) : null ) ) as $path ) {
+			$size = FolderFiles::too_large( $path );
+			if ( null !== $size ) {
+				return array(
+					'path' => $path,
+					'size' => $size,
+				);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether an address or an embed in this file is of the file at a path,
+	 * also when that one is gone.
+	 *
+	 * @param string $target   Address, or an embed's name or path.
+	 * @param string $path     Path in the folder.
+	 * @param bool   $is_embed Whether it's an embed's.
+	 */
+	public function leads_to( string $target, string $path, bool $is_embed ): bool {
+		foreach ( $this->candidates( $target, $is_embed ) as $candidate ) {
+			if ( $candidate === $path || Folder::exists( $candidate ) ) {
+				return $candidate === $path;
+			}
+		}
+		$name = self::name( $target, $is_embed );
+		return $this->is_by_name( $name, $is_embed ) && str_ends_with( '/' . mb_strtolower( $path ), '/' . mb_strtolower( $name ) ) && in_array( FolderFiles::named( $name ), array( null, $path ), true );
+	}
+
+	/**
+	 * The name or path in an address or an embed.
+	 *
+	 * @param string $target   Address, or an embed's name or path.
+	 * @param bool   $is_embed Whether it's an embed's.
+	 */
+	private static function name( string $target, bool $is_embed ): string {
+		return ltrim( $is_embed ? trim( (string) strtok( $target, '#' ) ) : rawurldecode( (string) strtok( $target, '#?' ) ), '/' );
+	}
+
+	/**
+	 * Whether a file with that name anywhere in the folder will do.
+	 *
+	 * @param string $name     Name or path.
+	 * @param bool   $is_embed Whether it's an embed's.
+	 */
+	private function is_by_name( string $name, bool $is_embed ): bool {
+		return '' !== $name && ! str_starts_with( $name, '.' ) && ( $is_embed || ! $this->only_here || array() === $this->former() );
+	}
+
+	/**
+	 * Where this file was before.
+	 *
+	 * @return string[]
+	 */
+	private function former(): array {
+		return array_filter( array( $this->was, ...$this->paths->former( $this->paths->document( $this->from ) ) ) );
+	}
+
+	/**
+	 * The paths an address or an embed in this file can mean, in order.
+	 *
+	 * @param string $target   Address, or an embed's name or path.
+	 * @param bool   $is_embed Whether it's an embed's.
+	 * @return string[]
+	 */
+	private function candidates( string $target, bool $is_embed = false ): array {
+		if ( $is_embed ) {
+			$target = trim( (string) strtok( $target, '#' ) );
+			return array_filter( array( self::resolve( str_starts_with( $target, '.' ) ? dirname( $this->from ) : '.', $target ) ) );
+		}
+		$former = $this->former();
+		$dirs   = array_map( 'dirname', $this->only_here ? array( $this->from ) : array( $this->from, ...$former ) );
+		if ( ! $this->only_here || array() === $former ) {
+			// After a move there's no telling a path from the folder from one
+			// from where the file was.
+			$dirs[] = '.';
+		}
+		$paths = array();
+		// A front matter entry has the path as it is, `%` included.
+		foreach ( array_unique( array( rawurldecode( (string) strtok( $target, '#?' ) ), $target ) ) as $one ) {
+			foreach ( array_unique( $dirs ) as $dir ) {
+				$paths[] = (string) self::resolve( $dir, $one );
+			}
+		}
+		return array_values( array_unique( array_filter( $paths ) ) );
 	}
 
 	/**

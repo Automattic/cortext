@@ -1,0 +1,42 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// The notice for a file too large to copy. Doubled class: the placeholder's
+// own styles load after these.
+.cortext-large-file.cortext-large-file {
+	min-height: 0;
+
+	&.is-line {
+		padding: $grid-unit-20;
+		gap: $grid-unit-10;
+
+		.components-placeholder__label {
+			margin: 0;
+		}
+
+		.components-placeholder__fieldset {
+			display: block;
+		}
+
+		// In the line, after the size.
+		.components-button.is-link {
+			display: inline;
+			width: auto;
+			margin: 0;
+		}
+	}
+}
+
+.cortext-large-file__text.cortext-large-file__text {
+	flex-basis: 100%;
+	margin: 0 0 $grid-unit-10;
+	font-size: inherit;
+	text-wrap: pretty;
+}
+
+.cortext-document-cover-block .cortext-large-file {
+	box-sizing: border-box;
+	height: 100%;
+	justify-content: center;
+	background: var(--cortext-gray-100);
+	box-shadow: none;
+}

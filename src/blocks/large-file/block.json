@@ -1,0 +1,31 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "cortext/large-file",
+	"title": "File too large to copy",
+	"category": "media",
+	"icon": "media-default",
+	"description": "Stands where a file from your Markdown folder would go.",
+	"textdomain": "cortext",
+	"usesContext": [ "postId" ],
+	"supports": {
+		"html": false,
+		"reusable": false,
+		"inserter": false,
+		"customClassName": false
+	},
+	"attributes": {
+		"path": {
+			"type": "string"
+		},
+		"size": {
+			"type": "number"
+		},
+		"kind": {
+			"type": "string"
+		},
+		"look": {
+			"type": "string"
+		}
+	}
+}

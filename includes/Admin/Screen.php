@@ -124,6 +124,7 @@ final class Screen {
 			),
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
+			'isDesktop'     => ( new Features() )->is_desktop(),
 			'menuSlug'      => self::MENU_SLUG,
 			'sampleContent' => SampleContent::exists(),
 			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),

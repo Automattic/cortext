@@ -126,6 +126,7 @@ export const ALLOWED_BLOCK_TYPES = [
 	'cortext/document-cover',
 	'cortext/document-properties',
 	'cortext/bookmark',
+	'cortext/large-file',
 	'cortext/page',
 ];
 

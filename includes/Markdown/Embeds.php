@@ -18,6 +18,7 @@ use League\CommonMark\Extension\CommonMark\Node\Inline\HtmlInline;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Inline\Text;
+use League\CommonMark\Node\Node;
 use League\CommonMark\Parser\Inline\InlineParserInterface;
 use League\CommonMark\Parser\Inline\InlineParserMatch;
 use League\CommonMark\Parser\InlineParserContext;
@@ -34,9 +35,11 @@ final class Embeds implements InlineParserInterface {
 	 * Images are found with the given function, which takes the name as
 	 * typed and the whole embed, and returns the image's address or null.
 	 *
-	 * @param callable(string,string):?string $find Finds an image.
+	 * @param callable(string,string):?string $find  Finds an image.
+	 * @param callable(string,string):?string $large The same, for a file too
+	 *                                               large to copy.
 	 */
-	public function __construct( private $find ) {}
+	public function __construct( private $find, private $large ) {}
 
 	public function getMatchDefinition(): InlineParserMatch {
 		return InlineParserMatch::regex( self::ALL );
@@ -54,7 +57,7 @@ final class Embeds implements InlineParserInterface {
 		}
 		$context->getCursor()->advanceBy( $context->getFullMatchLength() );
 		$parts   = explode( '|', substr( $typed, 3, -2 ) );
-		$address = ( $this->find )( $parts[0], $typed );
+		$address = ( $this->find )( $parts[0], $typed ) ?? ( $this->large )( $parts[0], $typed );
 		if ( null !== $address ) {
 			$sizes = count( $parts ) > 1 && preg_match( '/^(\d+)(?:x(\d+))?$/', trim( end( $parts ) ), $found ) ? $found : array();
 			$image = new Image( $address, trim( implode( '|', array_slice( $parts, 1, array() === $sizes ? null : -1 ) ) ) );
@@ -67,10 +70,19 @@ final class Embeds implements InlineParserInterface {
 			$context->getContainer()->appendChild( $image );
 			return true;
 		}
+		$context->getContainer()->appendChild( self::as_text( $typed ) );
+		return true;
+	}
+
+	/**
+	 * An embed that finds nothing, as text.
+	 *
+	 * @param string $typed Embed as typed.
+	 */
+	public static function as_text( string $typed ): Node {
 		$shown = self::shown( $typed );
 		// HTML shows spaces in a row as one, so those are remembered.
-		$context->getContainer()->appendChild( $shown === $typed ? new Text( $typed ) : new HtmlInline( '<span data-md-image="' . esc_attr( Images::pack( $typed ) ) . '">' . esc_html( $shown ) . '</span>' ) );
-		return true;
+		return $shown === $typed ? new Text( $typed ) : new HtmlInline( '<span data-md-image="' . esc_attr( Images::pack( $typed ) ) . '">' . esc_html( $shown ) . '</span>' );
 	}
 
 	/**

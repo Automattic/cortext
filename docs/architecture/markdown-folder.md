@@ -68,7 +68,7 @@ An image added in Cortext has its original in `attachments/`, one file however m
 -   **Half-written files:** an image is taken only once it's whole, its end included. Until then the document keeps showing what it had.
 -   **Cortext shows its own copy** in uploads, so documents look right while the folder is out of reach and nothing in it is served.
 -   **Deleting:** taking an image off a document, or trashing the document, leaves its file. Deleting it from the media library moves the file to `.trash` when nothing uses it, trashed documents included; while a document or template in the folder shows it, WordPress refuses to delete it, and the media window, the Media screen and the REST API say which one (`KeptFiles`). A document the person can't open isn't named or counted; when there's no other, they get WordPress's own error. Cortext never touches a file it didn't put there, or one edited since. A file deleted outside comes back at the next start while a document uses it.
--   **Over 100 MB** they aren't copied, either way, and keep their address.
+-   **Over 100 MB** they aren't copied, either way, and keep their address. Where one of the folder would go, on its own in a paragraph or as the cover, the document has a notice (`LargeFile`, the `cortext/large-file` block) that only the editor shows: its name and size and, in the desktop app, "Show in folder". Published pages have nothing there. The Markdown stays as typed. The notice follows the file: a smaller one with the same name takes its place, and it goes away when the file does. One in the middle of text, in a list or inside a link has no notice.
 -   **Copies** go to a temporary file first. A document's file isn't written while one of its images can't be copied, so no link leads nowhere.
 -   A page called "Attachments" goes in `Attachments 2.md`, so what it holds doesn't mix with the images.
 
@@ -178,7 +178,7 @@ CORTEXT_SQLITE_PLUGIN=/path/to/sqlite-database-integration vendor/bin/phpunit -c
 ## Not yet
 
 -   A person property limited to one person, people who aren't users, and a rollup of titles aren't written whole, so a `rebuild` loses them.
--   Nothing in the app says that a file wasn't copied, for being over 100 MB for instance.
+-   The app says that a file wasn't copied only when it's over 100 MB and would show on its own. A plain link to one, or one in a files property, says nothing.
 -   A `rebuild` also loses what files don't say: slugs, versions and edit dates. A page archived on its own before the page around it comes back along with that one.
 -   A folder's page stays when its folder is deleted outside Cortext.
 -   `rebuild` refuses while a document has something its file doesn't (a conflict, a change not written, no file) unless forced, and leaves the trash alone. It also refuses while something in the trash is in, or links to, what it would make again.

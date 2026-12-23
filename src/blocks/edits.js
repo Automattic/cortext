@@ -13,6 +13,8 @@ import documentIconMetadata from './document-icon/block.json';
 import DocumentIconEdit from './document-icon/edit';
 import documentPropertiesMetadata from './document-properties/block.json';
 import DocumentPropertiesEdit from './document-properties/edit';
+import largeFileMetadata from './large-file/block.json';
+import LargeFileEdit from './large-file/edit';
 import pageMetadata from './page/block.json';
 import PageEdit from './page/edit';
 
@@ -28,5 +30,6 @@ setBlockEdits( {
 	[ documentCoverMetadata.name ]: DocumentCoverEdit,
 	[ documentIconMetadata.name ]: DocumentIconEdit,
 	[ documentPropertiesMetadata.name ]: DocumentPropertiesEdit,
+	[ largeFileMetadata.name ]: LargeFileEdit,
 	[ pageMetadata.name ]: PageEdit,
 } );

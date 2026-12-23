@@ -246,7 +246,11 @@ final class FolderFiles {
 			}
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Every document with a link that waits.
-		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s ORDER BY meta_id", self::WAITING ) ) as $row ) {
+		foreach ( $wpdb->get_results( $wpdb->prepare( "SELECT m.post_id, m.meta_value, p.post_content LIKE %s OR p.post_content LIKE %s AS has_notice FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s ORDER BY m.meta_id", '%' . LargeFile::BLOCK_NAME . '%', '%"' . LargeFile::COVER . '"%', self::WAITING ) ) as $row ) {
+			if ( $row->has_notice && self::has_old_notice( (int) $row->post_id ) ) {
+				$waiting[] = 'waiting:' . $row->post_id;
+				continue;
+			}
 			foreach ( (array) maybe_unserialize( $row->meta_value ) as $address ) {
 				if ( isset( self::files()['names'][ mb_strtolower( rawurldecode( basename( (string) strtok( (string) $address, '#?' ) ) ) ) ] ) ) {
 					$waiting[] = 'waiting:' . $row->post_id;
@@ -255,6 +259,21 @@ final class FolderFiles {
 			}
 		}
 		return array_merge( $gone, $edited, $waiting );
+	}
+
+	/**
+	 * Whether a document says a file is too large, and it's gone or has
+	 * another size.
+	 *
+	 * @param int $id Document or template ID.
+	 */
+	private static function has_old_notice( int $id ): bool {
+		foreach ( LargeFile::in( (string) get_post_field( 'post_content', $id, 'raw' ) ) as $path => $size ) {
+			if ( self::too_large( (string) $path ) !== $size ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -912,6 +931,18 @@ final class FolderFiles {
 		}
 		return false !== $root && false !== $real && ( $real === $root || str_starts_with( $real, $root . DIRECTORY_SEPARATOR ) )
 			&& ! preg_match( '#(?:^|[/\\\\])\.#', substr( $real, strlen( $root ) ) . '/' . $path );
+	}
+
+	/**
+	 * The size of the file at a path when it's one of the folder that would
+	 * be copied if it weren't too large, or null.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	public static function too_large( string $path ): ?int {
+		$file = Folder::absolute( $path );
+		$size = self::has_file_name( $path ) && is_file( $file ) && is_readable( $file ) && self::is_inside( $path ) ? (int) filesize( $file ) : 0;
+		return $size > self::LIMIT ? $size : null;
 	}
 
 	/**
