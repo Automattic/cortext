@@ -6,6 +6,7 @@ import {
 	dataViewsLayoutType,
 	normalizeLayoutType,
 } from './dataViewLayouts';
+import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import { restoreGroupBucket, viewWithGroupBucket } from '../utils/groupBuckets';
 
 // tech-debt.md#td-dataviews-view-state-shape: DataViews only carries the active layout shape. Cortext keeps
@@ -21,7 +22,6 @@ export const DEFAULT_LAYOUTS = {
 export const BOARD_STATUS_COLUMNS = [ 'options', 'groups' ];
 
 const DEFAULT_TABLE_TITLE_WIDTH = 320;
-const UNSUPPORTED_DATAVIEWS_KEYS = [ 'infiniteScrollEnabled', 'startPosition' ];
 
 function isObject( value ) {
 	return Boolean(
@@ -43,7 +43,7 @@ function withoutUnsupportedDataViewsState( view ) {
 		next.groupBy = { field: next.groupByField, direction: 'asc' };
 	}
 	delete next.groupByField;
-	for ( const key of UNSUPPORTED_DATAVIEWS_KEYS ) {
+	for ( const key of INFINITE_SCROLL_KEYS ) {
 		delete next[ key ];
 	}
 	return next;

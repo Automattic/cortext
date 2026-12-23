@@ -52,7 +52,6 @@ import {
 	CollectionFieldsProvider,
 	useCollectionFieldsContext,
 } from '../../components/CollectionFieldsContext';
-import { GHOST_FIELD_ID } from '../../components/dataViewColumns';
 import {
 	DEFAULT_ROW_DETAIL_MODE,
 	ROW_DETAIL_MODES,
@@ -291,10 +290,7 @@ function CollectionInspectorControls( {
 	const orderedFields = [ ...visibleFieldsInOrder, ...hiddenFields ];
 
 	const toggleFieldVisibility = ( fieldId, isVisible ) => {
-		const hasGhost = visibleFieldIds.includes( GHOST_FIELD_ID );
-		const stripped = visibleFieldIds.filter(
-			( id ) => id !== GHOST_FIELD_ID && id !== fieldId
-		);
+		const stripped = visibleFieldIds.filter( ( id ) => id !== fieldId );
 		let nextFields;
 		if ( isVisible ) {
 			// Put the field back near its schema neighbors. Prefer the previous
@@ -329,9 +325,6 @@ function CollectionInspectorControls( {
 			];
 		} else {
 			nextFields = stripped;
-		}
-		if ( hasGhost ) {
-			nextFields = [ ...nextFields, GHOST_FIELD_ID ];
 		}
 		onChangeView( { ...view, fields: nextFields } );
 	};

@@ -3793,7 +3793,7 @@ final class SeedDummyCollections {
 						'Tags'     => array( 'content', 'api' ),
 						'Done?'    => false,
 						'Reviewer' => $this->default_seed_user_id(),
-						'URL'      => 'https://example.com/tasks/connect-catalog-records',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/109',
 						'Notes'    => 'Keep books, albums, projects, and people linked in a way someone can follow.',
 					),
 					array(
@@ -3806,7 +3806,7 @@ final class SeedDummyCollections {
 						'Tags'     => array( 'ui' ),
 						'Done?'    => true,
 						'Reviewer' => $this->default_seed_user_id(),
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/135',
 						'Notes'    => 'Collection icons should sit comfortably next to page icons.',
 					),
 					array(
@@ -3871,7 +3871,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'testing', 'ui' ),
 						'Done?'    => false,
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/133',
 						'Notes'    => 'Use books, albums, and tasks to test search behavior.',
 					),
 					array(
@@ -4025,7 +4025,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'ui', 'design' ),
 						'Done?'    => false,
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/106',
 						'Notes'    => 'Side, modal, and full-page modes need predictable transitions.',
 					),
 					array(
@@ -4049,7 +4049,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'testing' ),
 						'Done?'    => false,
-						'URL'      => '',
+						'URL'      => 'https://github.com/Automattic/cortext/issues/174',
 						'Notes'    => 'Large workspaces make rollup timing easier to spot.',
 					),
 					array(

@@ -19,6 +19,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -729,6 +730,7 @@ final class FieldsController {
 				'rollup_invalid',
 				UniqueIdField::PREFIX_META,
 				Field::PERSON_SINGLE_META,
+				Field::URL_FULL_ADDRESS_META,
 			) as $key
 		) {
 			$value = get_post_meta( $field_id, $key, true );
@@ -1035,6 +1037,9 @@ final class FieldsController {
 		if ( PlaceValue::TYPE === $source_type ) {
 			// Only a place has coordinates; the text stays as the value.
 			delete_post_meta_by_key( PlaceValue::coords_key( $field_id ) );
+		}
+		if ( UrlTitle::TYPE === $source_type ) {
+			delete_post_meta_by_key( UrlTitle::key( $field_id ) );
 		}
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 

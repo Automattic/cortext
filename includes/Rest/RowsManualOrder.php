@@ -42,14 +42,16 @@ final class RowsManualOrder {
 	 * @param int|null   $before_id     Next row ID, or null when moving to the end.
 	 * @param int|null   $after_id      Previous row ID, or null when moving to the beginning.
 	 * @param array|null $current_sort  Sort used to seed the collection, or null for the default order.
-	 * @return array{row_id:int,menu_order:int,reseeded:bool,manual_seeded:bool}|WP_Error
+	 * @param bool       $right_next    With one neighbor, whether the row goes right next to it. Rows the caller doesn't know about, on another page, stay past it.
+	 * @return array{row_id:int,menu_order:int,previous_order:int,reseeded:bool,manual_seeded:bool}|WP_Error `previous_order` puts the row back with `put_back()`.
 	 */
 	public function move_row(
 		int $collection_id,
 		int $row_id,
 		?int $before_id,
 		?int $after_id,
-		?array $current_sort
+		?array $current_sort,
+		bool $right_next = false
 	): array|WP_Error {
 		if ( null === $before_id && null === $after_id ) {
 			return new WP_Error(
@@ -67,31 +69,11 @@ final class RowsManualOrder {
 			);
 		}
 
-		$tt_id = $this->trait_tt_id( $collection_id );
-		if ( is_wp_error( $tt_id ) ) {
-			return $tt_id;
-		}
-
-		$hidden_collection = $this->hidden_error(
-			get_post( $collection_id ),
-			'cortext_reorder_collection_hidden',
-			__( 'Unarchive this collection before reordering its documents.', 'cortext' ),
-			__( 'Restore this collection from Trash before reordering its documents.', 'cortext' )
-		);
-		if ( $hidden_collection instanceof WP_Error ) {
-			return $hidden_collection;
-		}
-
-		$row = $this->row_in_collection(
-			$row_id,
-			$collection_id,
-			'cortext_reorder_row_hidden',
-			__( 'Unarchive this document before moving it.', 'cortext' ),
-			__( 'Restore this document from Trash before moving it.', 'cortext' )
-		);
+		$row = $this->movable_row( $collection_id, $row_id );
 		if ( is_wp_error( $row ) ) {
 			return $row;
 		}
+		$tt_id = TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id );
 
 		$neighbor_archived = __( 'Unarchive the neighboring document before moving another one next to it.', 'cortext' );
 		$neighbor_in_trash = __( 'Restore the neighboring document from Trash before moving another one next to it.', 'cortext' );
@@ -116,8 +98,14 @@ final class RowsManualOrder {
 			$reseeded      = true;
 		}
 
-		$before_order = $before instanceof WP_Post ? TraitTaxonomy::member_order( $before->ID, $tt_id ) : null;
-		$after_order  = $after instanceof WP_Post ? TraitTaxonomy::member_order( $after->ID, $tt_id ) : null;
+		if ( $right_next && null === $before_id ) {
+			$before_id = TraitTaxonomy::adjacent_member_id( $tt_id, (int) $after_id, true, $row->ID );
+		} elseif ( $right_next && null === $after_id ) {
+			$after_id = TraitTaxonomy::adjacent_member_id( $tt_id, $before_id, false, $row->ID );
+		}
+
+		$before_order = null === $before_id ? null : TraitTaxonomy::member_order( $before_id, $tt_id );
+		$after_order  = null === $after_id ? null : TraitTaxonomy::member_order( $after_id, $tt_id );
 
 		if ( null !== $before_order && null !== $after_order && $before_order < $after_order ) {
 			return $this->invalid_neighbors_error();
@@ -141,17 +129,88 @@ final class RowsManualOrder {
 			}
 		}
 
-		$menu_order = $this->menu_order_between( $before_order, $after_order );
-		$updated    = $this->set_row_order( $row->ID, $tt_id, $menu_order );
+		$previous_order = TraitTaxonomy::member_order( $row->ID, $tt_id );
+		$menu_order     = $this->menu_order_between( $before_order, $after_order );
+		$updated        = $this->set_row_order( $row->ID, $tt_id, $menu_order );
 		if ( is_wp_error( $updated ) ) {
 			return $updated;
 		}
 
 		return array(
-			'row_id'        => $row->ID,
-			'menu_order'    => $menu_order,
-			'reseeded'      => $reseeded,
-			'manual_seeded' => $manual_seeded || $this->is_seeded( $collection_id ),
+			'row_id'         => $row->ID,
+			'menu_order'     => $menu_order,
+			'previous_order' => $previous_order,
+			'reseeded'       => $reseeded,
+			'manual_seeded'  => $manual_seeded || $this->is_seeded( $collection_id ),
+		);
+	}
+
+	/**
+	 * Moves a row after every other row of the collection, which is also after
+	 * its siblings. No other row changes.
+	 *
+	 * @param int $collection_id Collection post ID.
+	 * @param int $row_id        Row post ID, already checked with `movable_row()`.
+	 * @return array{row_id:int,menu_order:int,previous_order:int,reseeded:bool,manual_seeded:bool}|WP_Error
+	 */
+	public function move_row_to_end( int $collection_id, int $row_id ): array|WP_Error {
+		$tt_id          = TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id );
+		$previous_order = TraitTaxonomy::member_order( $row_id, $tt_id );
+		$menu_order     = TraitTaxonomy::max_member_order( $tt_id, $row_id ) + self::ORDER_STEP;
+		$updated        = $this->set_row_order( $row_id, $tt_id, $menu_order );
+		if ( is_wp_error( $updated ) ) {
+			return $updated;
+		}
+
+		return array(
+			'row_id'         => $row_id,
+			'menu_order'     => $menu_order,
+			'previous_order' => $previous_order,
+			'reseeded'       => false,
+			'manual_seeded'  => $this->is_seeded( $collection_id ),
+		);
+	}
+
+	/**
+	 * Undoes the last move of a row.
+	 *
+	 * @param int $collection_id  Collection post ID.
+	 * @param int $row_id         Row post ID.
+	 * @param int $previous_order The move's `previous_order`.
+	 */
+	public function put_back( int $collection_id, int $row_id, int $previous_order ): void {
+		$this->set_row_order( $row_id, TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id ), $previous_order );
+	}
+
+	/**
+	 * Returns the row when it can be moved: it's in the collection, and
+	 * neither of them is archived or in Trash.
+	 *
+	 * @param int $collection_id Collection post ID.
+	 * @param int $row_id        Row post ID.
+	 */
+	public function movable_row( int $collection_id, int $row_id ): WP_Post|WP_Error {
+		$tt_id = $this->trait_tt_id( $collection_id );
+		if ( is_wp_error( $tt_id ) ) {
+			return $tt_id;
+		}
+
+		$hidden_collection = $this->hidden_error(
+			get_post( $collection_id ),
+			'cortext_reorder_collection_hidden',
+			__( 'Unarchive this collection before reordering its documents.', 'cortext' ),
+			__( 'Restore this collection from Trash before reordering its documents.', 'cortext' )
+		);
+		if ( $hidden_collection instanceof WP_Error ) {
+			return $hidden_collection;
+		}
+
+		return $this->row_in_collection(
+			$row_id,
+			$collection_id,
+			'cortext_reorder_row_hidden',
+			__( 'Unarchive this document before moving it.', 'cortext' ),
+			__( 'Restore this document from Trash before moving it.', 'cortext' )
 		);
 	}
 
@@ -235,7 +294,7 @@ final class RowsManualOrder {
 		return $after_order + intdiv( $before_order - $after_order, 2 );
 	}
 
-	private function should_seed_from_current_sort( ?array $current_sort ): bool {
+	public function should_seed_from_current_sort( ?array $current_sort ): bool {
 		return ! empty( $current_sort['field'] ) && 'manual' !== $current_sort['field'];
 	}
 
@@ -322,7 +381,7 @@ final class RowsManualOrder {
 		return $this->hidden_error( $row, $hidden_code, $archived_message, $trash_message ) ?? $row;
 	}
 
-	private function invalid_neighbors_error(): WP_Error {
+	public function invalid_neighbors_error(): WP_Error {
 		return new WP_Error(
 			'cortext_reorder_invalid_neighbors',
 			__( 'Those positions are no longer valid.', 'cortext' ),

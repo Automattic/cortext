@@ -15,6 +15,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Rest\DocumentsController;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -44,6 +45,7 @@ final class Test_Sub_Items extends BaseTestCase {
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_reverse_pointer_delete();
+		TraitTaxonomy::reset_wordbless_order();
 	}
 
 	public function tear_down(): void {
@@ -431,6 +433,224 @@ final class Test_Sub_Items extends BaseTestCase {
 
 		$this->assertSame( array( $first_child, $second_child ), $child_ids );
 		$this->assertSame( array(), SubItems::child_ids( $first_child ) );
+	}
+
+	public function test_a_move_places_a_document_among_its_new_siblings(): void {
+		$tree = $this->create_movable_tree();
+
+		$response = $this->move( $tree['hiring'], $tree, $tree['launch'], $tree['landing'], $tree['press'] );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $tree['launch'], $response->get_data()['parent'] );
+		$this->assertArrayNotHasKey( 'previous_order', $response->get_data() );
+		$this->assertSame( $tree['hiring'], $response->get_data()['post']['id'] );
+		$this->assertSame( array( 'launch', 'press', 'hiring', 'landing', 'budget' ), $this->order_of( $tree ) );
+	}
+
+	public function test_a_document_goes_after_the_sub_items_of_the_one_it_is_dropped_on(): void {
+		$tree = $this->create_movable_tree();
+
+		$this->assertSame( 200, $this->move( $tree['hiring'], $tree, $tree['launch'] )->get_status() );
+		$this->assertSame( array( 'launch', 'press', 'landing', 'budget', 'hiring' ), $this->order_of( $tree ) );
+	}
+
+	public function test_going_under_a_document_in_a_sorted_view_leaves_the_order_as_it_was(): void {
+		$tree   = $this->create_movable_tree();
+		$before = $this->order_of( $tree );
+		$sort   = array(
+			'field'     => 'title',
+			'direction' => 'desc',
+		);
+
+		$this->assertSame( 200, $this->move( $tree['hiring'], $tree, $tree['launch'], null, null, $sort )->get_status() );
+		$this->assertSame( 200, $this->move( $tree['press'], $tree, 0, null, null, $sort )->get_status() );
+		$this->assertSame( $before, $this->order_of( $tree ) );
+	}
+
+	public function test_a_document_goes_right_next_to_its_only_neighbor(): void {
+		$tree = $this->create_movable_tree();
+
+		// The page ends at Launch, and the next one starts with Hiring.
+		$this->assertSame( 200, $this->move( $tree['budget'], $tree, 0, null, $tree['launch'] )->get_status() );
+		$this->assertSame( array( 'launch', 'budget', 'press', 'landing', 'hiring' ), $this->order_of( $tree ) );
+
+		// The page starts at Hiring.
+		$this->assertSame( 200, $this->move( $tree['budget'], $tree, 0, $tree['hiring'] )->get_status() );
+		$this->assertSame( array( 'launch', 'press', 'landing', 'budget', 'hiring' ), $this->order_of( $tree ) );
+	}
+
+	/**
+	 * A refused move leaves the order and the parents as they were.
+	 *
+	 * @dataProvider refused_moves
+	 *
+	 * @param string      $moved  Document to move.
+	 * @param string|null $target Its new parent, or null for the top level.
+	 * @param string|null $before Sibling after it.
+	 * @param string      $code   Error code.
+	 */
+	public function test_a_refused_move_changes_nothing( string $moved, ?string $target, ?string $before, string $code ): void {
+		$tree         = $this->create_movable_tree();
+		$before_order = $this->order_of( $tree );
+
+		$response = $this->move(
+			$tree[ $moved ],
+			$tree,
+			null === $target ? 0 : $tree[ $target ],
+			null === $before ? null : $tree[ $before ]
+		);
+
+		$this->assertSame( $code, $response->get_data()['code'] );
+		$this->assertSame( $before_order, $this->order_of( $tree ) );
+		$this->assertSame( array( $tree['launch'] ), Relations::relation_values( $tree['press'], $tree['parent_field'] ) );
+	}
+
+	/**
+	 * Moves the server refuses: document, new parent, sibling after it, error.
+	 *
+	 * @return array<string,array{0:string,1:string|null,2:string|null,3:string}>
+	 */
+	public static function refused_moves(): array {
+		return array(
+			'under itself'                        => array( 'launch', 'launch', null, 'cortext_sub_item_cycle' ),
+			'under its own sub-item'              => array( 'launch', 'press', null, 'cortext_sub_item_cycle' ),
+			'next to a document of another level' => array( 'hiring', 'launch', 'budget', 'cortext_reorder_invalid_neighbors' ),
+			'to the top level next to a sub-item' => array( 'press', null, 'landing', 'cortext_reorder_invalid_neighbors' ),
+			'to the top level without a place'    => array( 'press', null, null, 'cortext_reorder_neighbor_required' ),
+		);
+	}
+
+	public function test_a_move_stops_at_the_depth_cap(): void {
+		$tree      = $this->create_movable_tree();
+		$parent_id = $tree['landing'];
+		for ( $depth = 2; $depth < SubItems::MAX_DEPTH; $depth++ ) {
+			$child_id = $this->create_row( $tree['collection'] );
+			$this->set_parent( $child_id, $parent_id, $tree['parent_field'], $tree['children_field'] );
+			$parent_id = $child_id;
+		}
+		$this->set_parent( $tree['budget'], $tree['hiring'], $tree['parent_field'], $tree['children_field'] );
+		$before = $this->order_of( $tree );
+
+		// Hiring fits, but the sub-item it takes along doesn't.
+		$response = $this->move( $tree['hiring'], $tree, $parent_id );
+
+		$this->assertSame( 'cortext_sub_item_too_deep', $response->get_data()['code'] );
+		$this->assertSame( $before, $this->order_of( $tree ) );
+	}
+
+	public function test_a_move_needs_edit_rights_on_the_document_and_its_new_parent(): void {
+		$tree   = $this->create_movable_tree();
+		$before = $this->order_of( $tree );
+		$denied = 0;
+		$deny   = static function ( $caps, $cap, $user_id, $args ) use ( &$denied ) {
+			return 'edit_post' === $cap && ( $args[0] ?? 0 ) === $denied ? array( 'do_not_allow' ) : $caps;
+		};
+		add_filter( 'map_meta_cap', $deny, 10, 4 );
+
+		$denied   = $tree['launch'];
+		$response = $this->move( $tree['hiring'], $tree, $tree['launch'] );
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_sub_item_parent_forbidden', $response->get_data()['code'] );
+
+		// Its sub-items can still change places, or leave.
+		$this->assertSame( 200, $this->move( $tree['landing'], $tree, $tree['launch'], $tree['press'] )->get_status() );
+		$this->assertSame( 200, $this->move( $tree['press'], $tree, $tree['launch'], $tree['landing'] )->get_status() );
+
+		$denied = $tree['hiring'];
+		$this->assertSame( 403, $this->move( $tree['hiring'], $tree, $tree['launch'] )->get_status() );
+		remove_filter( 'map_meta_cap', $deny, 10 );
+
+		$this->assertSame( $before, $this->order_of( $tree ) );
+	}
+
+	public function test_a_parent_that_cannot_be_saved_takes_the_place_back(): void {
+		$tree   = $this->create_movable_tree();
+		$before = $this->order_of( $tree );
+		$fail   = static fn() => new WP_Error( 'cortext_test_failed', 'Failed.', array( 'status' => 500 ) );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $fail, 99 );
+
+		$between = $this->move( $tree['hiring'], $tree, $tree['launch'], $tree['landing'], $tree['press'] );
+		$inside  = $this->move( $tree['hiring'], $tree, $tree['launch'] );
+		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, $fail, 99 );
+
+		$this->assertSame( 'cortext_test_failed', $between->get_data()['code'] );
+		$this->assertSame( 'cortext_test_failed', $inside->get_data()['code'] );
+		$this->assertSame( $before, $this->order_of( $tree ) );
+	}
+
+	public function test_a_document_cannot_be_moved_under_another_while_sub_items_are_off(): void {
+		$tree = $this->create_movable_tree();
+		SubItems::turn_off( $tree['collection'] );
+
+		$this->assertSame( 'cortext_sub_items_off', $this->move( $tree['hiring'], $tree, $tree['launch'] )->get_data()['code'] );
+	}
+
+	/**
+	 * Launch (Press, Landing), Hiring and Budget, in that order, with the
+	 * routes to move them.
+	 *
+	 * @return array<string,int> Document and property IDs by name.
+	 */
+	private function create_movable_tree(): array {
+		( new DocumentsController() )->register();
+		$this->serve_rest_as( 'administrator' );
+		[ $collection_id, $parent_field_id, $children_field_id ] = $this->create_collection_with_sub_items();
+		$tree  = array(
+			'collection'     => $collection_id,
+			'parent_field'   => $parent_field_id,
+			'children_field' => $children_field_id,
+		);
+		$tt_id = TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id );
+		foreach ( array( 'launch', 'press', 'landing', 'hiring', 'budget' ) as $index => $name ) {
+			$tree[ $name ] = $this->create_row( $collection_id );
+			TraitTaxonomy::set_member_order( $tree[ $name ], $tt_id, ( $index + 1 ) * 100 );
+		}
+		foreach ( array( 'press', 'landing' ) as $name ) {
+			$this->set_parent( $tree[ $name ], $tree['launch'], $parent_field_id, $children_field_id );
+		}
+		update_post_meta( $collection_id, '_cortext_manual_seeded', '1' );
+
+		return $tree;
+	}
+
+	/**
+	 * Asks for a move like the table does.
+	 *
+	 * @param int               $row_id    Document to move.
+	 * @param array<string,int> $tree      The tree it's in.
+	 * @param int               $parent_id Its new parent, 0 for the top level.
+	 * @param int|null          $before_id Sibling after it.
+	 * @param int|null          $after_id  Sibling before it.
+	 * @param array|null        $sort      The view's sort.
+	 */
+	private function move( int $row_id, array $tree, int $parent_id, ?int $before_id = null, ?int $after_id = null, ?array $sort = null ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/documents/{$row_id}/reorder" );
+		$request->set_body_params(
+			array(
+				'collection_id' => $tree['collection'],
+				'parent_id'     => $parent_id,
+				'before_id'     => $before_id,
+				'after_id'      => $after_id,
+				'current_sort'  => $sort,
+			)
+		);
+		return rest_do_request( $request );
+	}
+
+	/**
+	 * The names of the tree's documents in the collection's order.
+	 *
+	 * @param array<string,int> $tree Document and property IDs by name.
+	 * @return string[]
+	 */
+	private function order_of( array $tree ): array {
+		$tt_id  = TraitTaxonomy::term_taxonomy_id_for_trait( $tree['collection'] );
+		$orders = array_map(
+			static fn( int $id ): int => TraitTaxonomy::member_order( $id, $tt_id ),
+			array_diff_key( $tree, array_flip( array( 'collection', 'parent_field', 'children_field' ) ) )
+		);
+		asort( $orders );
+		return array_keys( $orders );
 	}
 
 	/**

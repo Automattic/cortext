@@ -383,18 +383,6 @@ describe( 'normalizeView', () => {
 		expect( next ).toBe( view );
 	} );
 
-	it( 'drops the legacy add-field ghost column', () => {
-		const view = {
-			...baseView(),
-			fields: [ TITLE_FIELD_ID, 'field-1', '__add_field' ],
-		};
-		const next = normalizeView(
-			view,
-			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
-		);
-		expect( next.fields ).toEqual( [ TITLE_FIELD_ID, 'field-1' ] );
-	} );
-
 	it( 'prepends the title id when fields filtered it out', () => {
 		const view = { ...baseView(), fields: [ 'field-1', 'field-2' ] };
 		const next = normalizeView(
@@ -756,14 +744,13 @@ describe( 'normalizeView', () => {
 		expect( next.calculations ).toEqual( { 'field-1': 'sum' } );
 	} );
 
-	it( 'prunes calculations for removed, ghost, and disallowed fields', () => {
+	it( 'prunes calculations for removed and disallowed fields', () => {
 		const view = {
 			...baseView(),
 			calculations: {
 				'field-1': 'sum',
 				'field-2': 'max',
 				'field-removed': 'count',
-				__add_field: 'count',
 			},
 		};
 		const next = normalizeView(

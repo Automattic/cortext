@@ -84,4 +84,39 @@ describe( 'RowDragHandle', () => {
 		await waitFor( () => expect( onDragMove ).toHaveBeenCalled() );
 		expect( document.activeElement ).toBe( card );
 	} );
+
+	it( 'moves a row picked up from its handle with the arrow keys', async () => {
+		const row = document.createElement( 'div' );
+		const cell = document.createElement( 'div' );
+		row.append( cell );
+		document.body.appendChild( row );
+		const onDragMove = jest.fn();
+		const onDragEnd = jest.fn();
+
+		const { findByRole } = render(
+			<DndContext onDragMove={ onDragMove } onDragEnd={ onDragEnd }>
+				<RowDragHandle
+					row={ {
+						rowId: 1,
+						label: 'One',
+						el: row,
+						handleEl: cell,
+					} }
+				/>
+			</DndContext>
+		);
+		const handle = await findByRole( 'button', { name: /One/ } );
+
+		handle.focus();
+		fireEvent.keyDown( handle, { code: 'Space' } );
+		await waitFor( () =>
+			expect( document.body ).toHaveClass(
+				'cortext-row-reorder-suppress-hover'
+			)
+		);
+		fireEvent.keyDown( handle, { code: 'ArrowDown' } );
+		await waitFor( () => expect( onDragMove ).toHaveBeenCalled() );
+		fireEvent.keyDown( handle, { code: 'Space' } );
+		await waitFor( () => expect( onDragEnd ).toHaveBeenCalledTimes( 1 ) );
+	} );
 } );

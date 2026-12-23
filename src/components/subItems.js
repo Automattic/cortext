@@ -1,5 +1,8 @@
 import { hasQueryConstraints } from './dataViewCreation';
 
+/** How many levels a sub-item can sit below the top one, as on the server. */
+export const MAX_SUB_ITEM_DEPTH = 10;
+
 /**
  * Whether a view can show sub-items under their parent: a table without
  * groups. A search or a filter lists every match on one level, so a
@@ -53,6 +56,82 @@ export function flattenSubItems(
 	};
 	place( rows, 0 );
 	return { rows: flat, depths };
+}
+
+/**
+ * Moves a row, with the sub-items under it, to another place in the lists a
+ * table is made of.
+ *
+ * @param {Object}                levels
+ * @param {Object[]}              levels.rows             Top-level rows.
+ * @param {Map<number, Object[]>} levels.childrenByParent Sub-items already read, by parent ID.
+ * @param {Object}                move
+ * @param {number}                move.rowId              Row to move.
+ * @param {number}                move.parentId           Its parent, 0 for the top level.
+ * @param {?number}               move.beforeId           Sibling that comes after it.
+ * @param {?number}               move.afterId            Sibling that comes before it. Without either, it goes last.
+ * @return {?Object} The new `rows` and `childrenByParent`, or null when the row isn't in them.
+ */
+export function moveInLevels(
+	{ rows, childrenByParent },
+	{ rowId, parentId, beforeId, afterId }
+) {
+	const lists = [ rows, ...childrenByParent.values() ];
+	const row = lists.flat().find( ( { id } ) => id === rowId );
+	if ( ! row ) {
+		return null;
+	}
+	const fromId = row.parent || 0;
+	const change = new Map(
+		fromId === parentId
+			? []
+			: [
+					[ fromId, -1 ],
+					[ parentId, 1 ],
+			  ]
+	);
+	const rebuild = ( list, listParentId ) => {
+		if (
+			listParentId !== parentId &&
+			! list.some( ( { id } ) => id === rowId || change.has( id ) )
+		) {
+			return list;
+		}
+		const next = list
+			.filter( ( { id } ) => id !== rowId )
+			.map( ( item ) =>
+				change.has( item.id )
+					? {
+							...item,
+							child_count: Math.max(
+								0,
+								( item.child_count || 0 ) +
+									change.get( item.id )
+							),
+					  }
+					: item
+			);
+		if ( listParentId === parentId ) {
+			const after = next.findIndex( ( { id } ) => id === afterId );
+			const before = next.findIndex( ( { id } ) => id === beforeId );
+			let index = next.length;
+			if ( after !== -1 ) {
+				index = after + 1;
+			} else if ( before !== -1 ) {
+				index = before;
+			}
+			next.splice( index, 0, { ...row, parent: parentId } );
+		}
+		return next;
+	};
+	const nextChildren = new Map( childrenByParent );
+	if ( parentId > 0 && ! nextChildren.has( parentId ) ) {
+		nextChildren.set( parentId, [] );
+	}
+	nextChildren.forEach( ( list, id ) =>
+		nextChildren.set( id, rebuild( list, id ) )
+	);
+	return { rows: rebuild( rows, 0 ), childrenByParent: nextChildren };
 }
 
 /**

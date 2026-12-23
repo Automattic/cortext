@@ -39,6 +39,7 @@ import {
 } from '../dropLanding';
 import useDropLanding from '../../hooks/useDropLanding';
 import dragAnnouncements from '../dragAnnouncements';
+import ignoreReleaseClick from '../ignoreReleaseClick';
 import {
 	canDropInColumn,
 	cardPlacement,
@@ -488,10 +489,16 @@ export default function BoardLayout( {
 		},
 		[ updateLanding ]
 	);
-	const onDragCancel = useCallback( () => {
-		updateLanding( null );
-		startLanding( null, DROP_RETURN_DURATION );
-	}, [ startLanding, updateLanding ] );
+	const onDragCancel = useCallback(
+		( { activatorEvent } ) => {
+			updateLanding( null );
+			startLanding( null, DROP_RETURN_DURATION );
+			if ( activatorEvent.type === 'pointerdown' ) {
+				ignoreReleaseClick( activatorEvent );
+			}
+		},
+		[ startLanding, updateLanding ]
+	);
 	const onDragEnd = useCallback(
 		( { active, over } ) => {
 			const { row, column: from } = active.data.current ?? {};

@@ -86,9 +86,9 @@ The second is a footer row for column summaries and table-level bulk actions. Th
 
 **Add-field header piggybacks on the DataViews actions column.**
 
-**What.** The table's `+ add field` button sits in DataViews' row-actions column header. `ColumnHeaderActions` finds `th.dataviews-view-table__actions-column` and portals the button there; CSS hides the built-in "Actions" label and keeps the header cell sticky on the right. The old synthetic `__add_field` column leaked into `view.fields`. Using the actions column avoids that, but still depends on DataViews internals. The create-field flow also reveals the new trailing column itself: it carries the created field ID back to `CollectionDataViews`, waits until the field marker exists in the rendered header, then scrolls `.dataviews-layout__container` to the right edge.
+**What.** The table's `+ add field` button sits in DataViews' row-actions column header. `ColumnHeaderActions` finds `th.dataviews-view-table__actions-column` and portals the button there; CSS hides the built-in "Actions" label and keeps the header cell sticky on the right. This depends on DataViews internals. The create-field flow also reveals the new trailing column itself: it carries the created field ID back to `CollectionDataViews`, waits until the field marker exists in the rendered header, then scrolls `.dataviews-layout__container` to the right edge.
 
-**Where.** `src/components/fields/ColumnHeaderActions.js` (actions-column lookup and portal), `src/components/CollectionDataViews.js` and `src/components/dataViewScroll.js` (created-field reveal and layout scroll), `src/components/CollectionDataViews.scss` (`.dataviews-view-table__actions-column` overrides), and the legacy `__add_field` cleanup in `src/components/CollectionDataViews.js`.
+**Where.** `src/components/fields/ColumnHeaderActions.js` (actions-column lookup and portal), `src/components/CollectionDataViews.js` and `src/components/dataViewScroll.js` (created-field reveal and layout scroll), and `src/components/CollectionDataViews.scss` (`.dataviews-view-table__actions-column` overrides).
 
 **Solution.** A trailing table-header slot, an add-column slot, or a header action area separate from per-row actions, plus refs for the table scroll wrapper and rendered headers. Then the portal targets a real extension point, the reveal code stops querying DataViews DOM, and the sticky/header-label CSS disappears.
 
@@ -132,7 +132,7 @@ DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as 
 
 That makes row reorder sensitive to DataViews DOM changes: density classes, bulk-selection cells, fullscreen mode, block embedding, and scroll containers all matter. Grid still uses before/after card targets because a linear row gap doesn't map cleanly to a two-dimensional card layout.
 
-**Where.** `src/components/DataViewRowReorder.js`, `src/components/RowDragHandle.js`, the mount in `src/components/CollectionDataViews.js`, and the row-reorder rules in `src/components/DataViewRowReorder.scss`.
+**Where.** `src/components/DataViewRowReorder.js`, `src/components/SubItemRowReorder.js` (tables with sub-items), `src/components/RowDragHandle.js`, the mount in `src/components/CollectionDataViews.js`, and the row-reorder rules in `src/components/DataViewRowReorder.scss`.
 
 **Solution.** Stable row ids/refs, a row-handle render prop, keyboard-aware reorder callbacks, a table/list gap model, and row preview/drop indicator hooks. Cortext would keep the REST/manual-order policy and drop the selectors, MutationObserver, portals, and transform bookkeeping.
 
@@ -176,7 +176,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the saved named views in `src/components/collectionViewConfig.js` (block attributes for embedded blocks, `cortext_view_config` meta for full-page collections). The Notion importer writes the same shape from PHP (`Importer::with_view_settings` in `includes/Notion/Importer.php`) and hashes it to tell later whether the view changed in Cortext, so it has to match what the normalizer keeps; a test in `tests/js/components/dataViewColumns.test.js` guards that.
 
-**Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
+**Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets.
 
 <a id="td-dataviews-grid-density"></a>
 
@@ -259,16 +259,6 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 **Where.** Checkbox cell in `src/components/EditableCell.js`.
 
 **Solution.** Honor `hideLabelFromVision` on `CheckboxControl`. The `tech-debt.md#td-checkboxcontrol-hide-label` comment next to `aria-label` is the signal until then.
-
-<a id="td-textcontrol-row-height"></a>
-
-**Sidebar rename input pinned via WP component internals.**
-
-**What.** The page-row rename uses `<TextControl size="compact">` to produce a 32px input for a 32px row. The wrappers around the input still add vertical space, so opening rename used to make the row jump by a few pixels. Cortext pins `height`, `min-height`, and `max-height` to `$grid-unit-40` and removes `padding-block` from every layer in the `BaseControl > field > InputControl > container` chain. This relies on the internal classes `.components-base-control`, `.components-base-control__field`, `.components-input-control`, `.components-input-control__container`, and `.components-input-control__input`. If WordPress changes that markup, the height pin can stop working without an obvious error.
-
-**Where.** The `&__rename` block in `src/components/Sidebar.scss`. The e2e test `keeps the rename input inside the page row height` in `tests/e2e/specs/sidebar-layout.spec.js` is the tripwire: it asserts the input never overflows the row's bounding rect, so a WP-internals refactor would surface there before reaching production.
-
-**Solution.** Either a "fit-the-row" size for `TextControl` (or a CSS variable hook for input height), or replace the rename `TextControl` with a plain `<input>` styled to match the row. The plain input is the more reliable path: drops the WP-internals coupling, but adds a small amount of styling and accessibility plumbing that comes free today.
 
 <a id="td-wp-menu-popover-limitations"></a>
 
@@ -355,6 +345,16 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** Gutenberg associates each response with the edits sent in that request and leaves later edits dirty. It should also return the active promise from `savePost()` or expose completion state for each request. Cortext could then remove the edit-reference check, content reapply, waiter bookkeeping, and local `isSaving` edge detection.
 
+<a id="td-undo-during-save"></a>
+
+**Undoing a change while it's being saved brings it back.**
+
+**What.** Since [Gutenberg #77100](https://github.com/WordPress/gutenberg/pull/77100), in WordPress 7.1, undo drops an edit that matches the last saved value, so the post doesn't look unsaved after undoing everything. During a save that value is still the old one. The undone edit is dropped, the response arrives with the change, and the change shows again, already saved. The undo step is spent, so another undo does nothing or takes back something older. Typing a title back to what it was does the same. Autosave runs a moment after every change, so this happens often in Cortext. While a save runs, Cortext watches for the response and puts back the fields changed since the save started.
+
+**Where.** `src/hooks/keepEditsDuringSave.js`, called from `performSave` in `src/hooks/useAutosave.js`.
+
+**Solution.** Core Data keeps an edit that differs from what a running save is sending, even if it matches the last saved value. Then this file can go.
+
 <a id="td-gutenberg-header-boundary"></a>
 
 **Block editor controls do not understand Cortext's header boundary.**
@@ -431,7 +431,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **The canvas only marks a drop with a line.**
 
-**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
+**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. Beside a block, the copy also mimics the Row or Gallery the drop makes, with their class names, and holds the editor's target by cancelling `dragover` and stopping `dragleave` before its drop zones hear them. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
 
 **Where.** `src/hooks/canvasDropGhost.js`, `src/hooks/useBlockDropCopy.js` and the `data-cortext-drop-copy` and `hide-during-dragging` rules in `src/styles/global/_shell-root.scss`.
 
@@ -557,18 +557,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 ### Editor and workspace UX
 
-<a id="td-block-canvas-style-runtime-bridge"></a>
-
-**DataViews' bundled Emotion styles miss the BlockCanvas iframe.**
-
-**What.** Since WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
-
-`BlockCanvasStyleProvider` creates that cache with DataViews' Emotion instance and waits to mount the canvas children until the cache is ready. This avoids an unstyled first render without copying private component CSS into Cortext.
-
-**Where.** `BlockCanvasStyleProvider` and the `BlockCanvas` mount in `src/components/EditorBody.js`, plus the direct `@emotion/react` and `@emotion/cache` dependencies in `package.json`.
-
-**Solution.** The cache has to stay while `@wordpress/dataviews/wp` ships its own component copies because one Emotion module cannot provide context to another. Cortext can remove `CacheProvider` and the two Emotion dependencies when DataViews stops bundling those copies or exports a document provider built on the same Emotion instance.
-
 <a id="td-canvas-interface-skeleton-clone"></a>
 
 **Canvas carries a local copy of `InterfaceSkeleton`.**
@@ -608,18 +596,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 **Where.** `src/hooks/useCollectionViews.js` sends the config; `PUT /cortext/v1/collections/{id}/views` in `includes/Rest/CollectionsController.php` stores it through `includes/Collections/ViewConfig.php`.
 
 **Solution.** Send a version or hash of the config the change started from and answer 409 when the stored one moved on, then reload and reapply. Per-view writes (one view at a time) would also narrow the window. Real-time collaboration on collections would replace both.
-
-<a id="td-row-properties-dnd"></a>
-
-**Row properties editing has its own dnd layer.**
-
-**What.** Row properties edit their layout inline. The UI has drag handles beside labels, a `Hidden properties` divider, an empty drop target for hiding properties, and a drag overlay sized to the row so relation chips wrap the same way while dragging. This cannot reuse the DataViews row reorder adapter ([td-dataviews-row-reorder](#td-dataviews-row-reorder)): it writes `detail_layout`, not table row order.
-
-Keep this local for now, but treat it as custom drag-and-drop code. It measures the dragged row, stops stale dnd-kit state from showing on the source row, blurs the handle after drop, and special-cases the empty hidden section. Before changing row-property spacing, chip wrapping, or dnd-kit overlays, check this path instead of assuming the table behavior applies.
-
-**Where.** `src/components/RowProperties.js` owns the `DndContext`, `DragOverlay`, hidden-property target, and layout reorder callbacks. `src/components/RowDetailView.scss` handles the drag handle, source-row hiding, overlay sizing, and hidden-drop-zone visuals. `src/blocks/document-properties/edit.js` maps the drag events into `detail_layout` saves.
-
-**Solution.** If another surface needs the same visible/hidden property list, extract a small shared primitive. Otherwise keep the code here until Gutenberg or DataViews exposes a field-list reorder primitive with hidden items and drop zones. Then RowProperties can shrink to the `detail_layout` save policy.
 
 <a id="td-favorites-row-shape"></a>
 

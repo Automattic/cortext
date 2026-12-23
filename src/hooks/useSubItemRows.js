@@ -7,7 +7,11 @@ import {
 } from '@wordpress/element';
 
 import allSettledWithConcurrency from '../components/allSettledWithConcurrency';
-import { flattenSubItems, subItemsQueryArgs } from '../components/subItems';
+import {
+	flattenSubItems,
+	moveInLevels,
+	subItemsQueryArgs,
+} from '../components/subItems';
 import { fetchRemainingRows } from './fetchRemainingRows';
 import {
 	fetchRowsPage,
@@ -80,7 +84,8 @@ async function fetchSubItems( queryArgs, parentIds ) {
  * @param {Function} [options.sortRows]   Orders one parent's sub-items when the view sorts in the browser.
  * @param {Function} [options.onError]    Called when a row's sub-items can't be read.
  * @return {Object} The rows to show, each one's depth, which are open, and
- *                  ways to open one, toggle one and take a saved record in.
+ *                  ways to open one, toggle one, read a closed one's sub-items ahead,
+ *                  move one and take a saved record in.
  */
 export default function useSubItemRows( {
 	collectionId,
@@ -103,6 +108,8 @@ export default function useSubItemRows( {
 	}
 	const expandedIds = expanded.ids;
 
+	const childrenRef = useRef( childrenByParent );
+	childrenRef.current = childrenByParent;
 	const expandedIdsRef = useRef( expandedIds );
 	expandedIdsRef.current = expandedIds;
 	const rowsRef = useRef( rows );
@@ -306,6 +313,38 @@ export default function useSubItemRows( {
 		} );
 	}, [] );
 
+	// Moves a row in the table before it's saved, opening its new parent, and
+	// gives back the page's own rows for the caller to keep. A read of either
+	// parent that started before the move can't undo it.
+	const moveRow = useCallback(
+		( topLevelRows, move ) => {
+			const levels = {
+				rows: topLevelRows,
+				childrenByParent: childrenRef.current,
+			};
+			const next = moveInLevels( levels, move );
+			if ( ! next ) {
+				return topLevelRows;
+			}
+			const seq = ++seqRef.current;
+			levels.childrenByParent.forEach( ( children, parentId ) => {
+				if ( children.some( ( { id } ) => id === move.rowId ) ) {
+					landedRef.current.set( parentId, seq );
+				}
+			} );
+			landedRef.current.set( move.parentId, seq );
+			childrenRef.current = next.childrenByParent;
+			setChildrenByParent( next.childrenByParent );
+			if ( move.parentId > 0 ) {
+				setExpandedIds( ( ids ) =>
+					new Set( ids ).add( move.parentId )
+				);
+			}
+			return next.rows;
+		},
+		[ setExpandedIds ]
+	);
+
 	const shown = useMemo(
 		() =>
 			isNested
@@ -325,6 +364,8 @@ export default function useSubItemRows( {
 		expandedIds,
 		expandRow,
 		toggleRow,
+		loadSubItems,
+		moveRow,
 		patchRow,
 	};
 }

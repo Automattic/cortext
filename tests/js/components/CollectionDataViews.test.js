@@ -13,6 +13,7 @@ jest.mock( '../../../src/components/rowDocumentMutations', () => ( {
 } ) );
 
 const mockDataViewRowReorder = jest.fn( () => null );
+const mockSubItemRowReorder = jest.fn( () => null );
 const mockSetFavorites = jest.fn();
 const mockOpenDocument = jest.fn();
 const mockRegisterPeekSource = jest.fn( () => () => {} );
@@ -131,6 +132,10 @@ jest.mock(
 jest.mock(
 	'../../../src/components/DataViewRowReorder',
 	() => ( props ) => mockDataViewRowReorder( props )
+);
+jest.mock(
+	'../../../src/components/SubItemRowReorder',
+	() => ( props ) => mockSubItemRowReorder( props )
 );
 jest.mock( '../../../src/components/GridNewRowPortal', () => () => null );
 jest.mock(
@@ -2166,7 +2171,7 @@ describe( 'CollectionDataViews sub-items', () => {
 		);
 	} );
 
-	it( 'shows the sub-items of an open row after it, and holds dragging meanwhile', async () => {
+	it( 'shows the sub-items of an open row after it, and drags them by level', async () => {
 		window.sessionStorage.setItem(
 			'cortext.expandedSubItems.7',
 			JSON.stringify( [ 1 ] )
@@ -2175,11 +2180,6 @@ describe( 'CollectionDataViews sub-items', () => {
 
 		renderTable();
 
-		// Until its sub-items are read the page shows as it is, and rows
-		// can be dragged.
-		expect( shownIds() ).toEqual( [ 1, 4 ] );
-		expect( mockDataViewRowReorder ).toHaveBeenCalled();
-
 		await waitFor( () => expect( shownIds() ).toEqual( [ 1, 2, 3, 4 ] ) );
 		expect(
 			new URL(
@@ -2187,15 +2187,22 @@ describe( 'CollectionDataViews sub-items', () => {
 				'http://test'
 			).searchParams.get( 'parent' )
 		).toBe( '1' );
+		expect( mockDataViewRowReorder ).not.toHaveBeenCalled();
+		const { depths, rows } = mockSubItemRowReorder.mock.calls.at( -1 )[ 0 ];
+		expect( rows.map( ( { id } ) => [ id, depths.get( id ) ] ) ).toEqual( [
+			[ 1, 0 ],
+			[ 2, 1 ],
+			[ 3, 1 ],
+			[ 4, 0 ],
+		] );
+	} );
 
-		mockDataViewRowReorder.mockClear();
-		renderTable();
-		await waitFor( () => expect( shownIds() ).toEqual( [ 1, 2, 3, 4 ] ) );
-		expect(
-			mockDataViewRowReorder.mock.calls.every(
-				( [ props ] ) => props.rows.length === 2
-			)
-		).toBe( true );
+	it( 'drags as any table does when a search lists every level', () => {
+		mockSubItemRowReorder.mockClear();
+		useCollectionRows.mockReturnValue( nestedRowsState() );
+		renderTable( { ...tableView, search: 'press' } );
+		expect( mockSubItemRowReorder ).not.toHaveBeenCalled();
+		expect( mockDataViewRowReorder ).toHaveBeenCalled();
 	} );
 
 	it( 'offers Add sub-item only where sub-items show under their parent', () => {

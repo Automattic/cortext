@@ -38,7 +38,7 @@ composer install --no-dev --optimize-autoloader --no-interaction
 pnpm install --frozen-lockfile
 npm --prefix apps/desktop ci
 
-# Electron 42 skips the binary download during `npm ci`; fetch it so
+# Electron doesn't download its binary during `npm ci`; fetch it so
 # electron-builder packages a complete app.
 ( cd apps/desktop && npx install-electron )
 
@@ -110,6 +110,12 @@ feed="$dist/latest-mac.yml"
 for file in "${binaries[@]}" "$feed"; do
   [[ -f "$file" ]] || { echo "Missing $file; did the mac zip target run?"; exit 1; }
 done
+
+# Electron needs macOS 13. electron-updater compares this with the kernel
+# version (Darwin 22 is macOS 13), so apps on macOS 12 stay on the version they
+# have instead of installing one that can't open. electron-builder has no option
+# for it. Keep it in step with `mac.minimumSystemVersion` in package.json.
+echo "minimumSystemVersion: 22.0.0" >> "$feed"
 
 if ! "$publish"; then
   echo "--- :information_source: no release tag; DMG and update feed stashed as Buildkite artifacts"

@@ -24,6 +24,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -67,6 +68,7 @@ final class DocumentDuplicator {
 		'rollup_target_relation_multiple',
 		'rollup_invalid',
 		'id_prefix',
+		Field::URL_FULL_ADDRESS_META,
 	);
 
 	public function __construct( private Documents $documents ) {}
@@ -527,9 +529,11 @@ final class DocumentDuplicator {
 				continue;
 			}
 
-			$keys = PlaceValue::TYPE === $field_type
-				? array( $key, PlaceValue::coords_key( $field_id ) )
-				: array( $key );
+			$keys = match ( $field_type ) {
+				PlaceValue::TYPE => array( $key, PlaceValue::coords_key( $field_id ) ),
+				UrlTitle::TYPE   => array( $key, UrlTitle::key( $field_id ) ),
+				default          => array( $key ),
+			};
 			foreach ( $keys as $copy_key ) {
 				$value = get_post_meta( (int) $source->ID, $copy_key, true );
 				if ( '' !== $value && null !== $value ) {

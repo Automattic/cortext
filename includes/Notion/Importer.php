@@ -330,6 +330,7 @@ final class Importer {
 		// that stops before the views phase still brings the view in next
 		// time.
 		update_post_meta( (int) $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( DataView::default_view() ) );
+		$this->report_not_in_export( $report, (int) $collection_id, $data_source );
 
 		return (int) $collection_id;
 	}
@@ -489,8 +490,32 @@ final class Importer {
 		}
 
 		update_post_meta( $collection_id, self::META_COLLECTION_IMPORTED, gmdate( 'c' ) );
+		$this->report_not_in_export( $report, $collection_id, $data_source );
 
 		return $collection_id;
+	}
+
+	/**
+	 * Records what an export file leaves out of a collection: its views and
+	 * filters, the groups of its statuses, and the pages in its folder that
+	 * aren't in its list of rows.
+	 *
+	 * @param Report $report        The import's report.
+	 * @param int    $collection_id Collection.
+	 * @param array  $data_source   Data source, as the export gives it.
+	 */
+	private function report_not_in_export( Report $report, int $collection_id, array $data_source ): void {
+		$missing = $data_source['cortext_not_in_export'] ?? null;
+		if ( null === $missing ) {
+			return;
+		}
+		$report->add( Report::VIEWS_NOT_IN_EXPORT, 'view', $collection_id );
+		foreach ( $missing['status_groups'] as $name ) {
+			$report->add( Report::STATUS_GROUPS_NOT_IN_EXPORT, 'status', $collection_id, 1, $name );
+		}
+		foreach ( $missing['rows'] as $title ) {
+			$report->add( Report::ROWS_NOT_IN_EXPORT, 'row', $collection_id, 1, $title );
+		}
 	}
 
 	/**

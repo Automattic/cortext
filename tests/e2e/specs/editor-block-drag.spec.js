@@ -268,14 +268,70 @@ test.describe( 'Dragging blocks in the canvas', () => {
 		expect( await documentText( page ) ).toBe( BEFORE );
 	} );
 
-	test( 'shows the line, not the copy, beside a block, and makes a row there', async ( {
+	test( 'makes room beside a block for a row, and stays open over that side', async ( {
 		page,
 		pageUtils,
 	} ) => {
+		await page.emulateMedia( { reducedMotion: 'no-preference' } );
+		await watchFrames( page, 'Drag one' );
 		await grabHandle( page, 'Drag one' );
-		await dragOver( page, block( page, 'Stay first' ), 0.8 );
-		await expect( dropCopy( page ) ).toBeVisible();
+		const { x, y, width, height } = await block(
+			page,
+			'Stay first'
+		).boundingBox();
+		const hoverAt = async ( left ) => {
+			for ( let i = 0; i < 20; i++ ) {
+				await page.mouse.move( left + ( i % 2 ), y + height / 2 );
+				await page.waitForTimeout( 50 );
+			}
+		};
+		await hoverAt( x + 2 );
 
+		const beside = canvas( page ).locator( '.cortext-drop-ghost-beside' );
+		await expect( beside.locator( '> p' ) ).toHaveText( [
+			'Drag one',
+			'Stay first',
+		] );
+		await expect(
+			page.locator(
+				'.block-editor-block-list__insertion-point-indicator'
+			)
+		).toBeHidden();
+		// Further in than the edge the editor takes for a side.
+		await hoverAt( x + width / 3 );
+		await expect( beside ).toBeVisible();
+		expect( await documentText( page ) ).toBe( BEFORE );
+
+		const places = () =>
+			canvas( page )
+				.locator( 'p', { hasText: /^(Drag one|Stay first)$/ } )
+				.filter( { visible: true } )
+				.evaluateAll( ( items ) =>
+					items.map( ( item ) => {
+						const box = item.getBoundingClientRect();
+						return [ box.left, box.width ].map( Math.round );
+					} )
+				);
+		const shown = await places();
+		await page.mouse.up();
+		await expect
+			.poll( () => documentText( page ) )
+			.toBe(
+				'[Drag one, Stay first], [[Left A, Left B]], Drag two, Stay last'
+			);
+		await expect( beside ).toHaveCount( 0 );
+		await expect.poll( places ).toEqual( shown );
+		const frames = await page.evaluate( () => window.paintedFrames );
+		expect( frames.filter( ( frame ) => frame !== '1' ) ).toEqual( [] );
+
+		await undo( page, pageUtils );
+		await expect.poll( () => documentText( page ) ).toBe( BEFORE );
+	} );
+
+	test( 'closes the room beside a block when the drag is cancelled', async ( {
+		page,
+	} ) => {
+		await grabHandle( page, 'Drag one' );
 		const { x, y, height } = await block(
 			page,
 			'Stay first'
@@ -284,23 +340,15 @@ test.describe( 'Dragging blocks in the canvas', () => {
 			await page.mouse.move( x + 2 + ( i % 2 ), y + height / 2 );
 			await page.waitForTimeout( 50 );
 		}
-		await expect( dropCopy( page ) ).toBeHidden();
-		await expect(
-			page.locator(
-				'.block-editor-block-list__insertion-point-indicator'
-			)
-		).toBeVisible();
+		const beside = canvas( page ).locator( '.cortext-drop-ghost-beside' );
+		await expect( beside ).toBeVisible();
 
+		await page.keyboard.press( 'Escape' );
 		await page.mouse.up();
-		await expect
-			.poll( () => documentText( page ) )
-			.toBe(
-				'[Drag one, Stay first], [[Left A, Left B]], Drag two, Stay last'
-			);
-		await expect( dropCopy( page ) ).toHaveCount( 0 );
-
-		await undo( page, pageUtils );
-		await expect.poll( () => documentText( page ) ).toBe( BEFORE );
+		await expect( beside ).toHaveCount( 0 );
+		await expect( block( page, 'Stay first' ) ).toBeVisible();
+		await expect( block( page, 'Drag one' ) ).toBeVisible();
+		expect( await documentText( page ) ).toBe( BEFORE );
 	} );
 
 	test( 'shows a wide block as wide as it is', async ( { page } ) => {

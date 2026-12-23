@@ -12,6 +12,7 @@ import {
 	useEditorsLocked,
 	useScopedPendingSaves,
 } from '../../../src/components/ActiveEditorContext';
+import { trackPendingWrites } from '../../../src/utils/pendingWrites';
 
 function wrapper( { children } ) {
 	return <ActiveEditorProvider>{ children }</ActiveEditorProvider>;
@@ -51,6 +52,50 @@ describe( 'ActiveEditorProvider', () => {
 			true
 		);
 		expect( flush ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'saves everything before the desktop app quits, even after a failure', async () => {
+		const flushCanvas = jest.fn().mockResolvedValue( false );
+		const flushPeek = jest.fn().mockRejectedValue( new Error( 'No' ) );
+		const flushProperties = jest.fn().mockResolvedValue( true );
+		const { result, unmount } = renderHook( () => useActiveEditor(), {
+			wrapper,
+		} );
+		act( () => {
+			result.current.registerActiveEditor( { flush: flushCanvas } );
+			result.current.registerPeekEditor( { flush: flushPeek } );
+			result.current.registerPendingSaves( flushProperties );
+		} );
+		const input = document.body.appendChild(
+			document.createElement( 'input' )
+		);
+		let finishRename;
+		let isSaved = false;
+		input.addEventListener( 'blur', () =>
+			trackPendingWrites(
+				{ method: 'POST' },
+				() =>
+					new Promise( ( resolve ) => {
+						finishRename = resolve;
+					} )
+			)
+		);
+		input.focus();
+
+		const saved = window.cortextSaveBeforeQuit().then( () => {
+			isSaved = true;
+		} );
+		await new Promise( ( resolve ) => setTimeout( resolve, 10 ) );
+		expect( flushCanvas ).toHaveBeenCalledTimes( 1 );
+		expect( flushPeek ).toHaveBeenCalledTimes( 1 );
+		expect( flushProperties ).toHaveBeenCalledTimes( 1 );
+		expect( isSaved ).toBe( false );
+
+		finishRename();
+		await saved;
+		input.remove();
+		unmount();
+		expect( window.cortextSaveBeforeQuit ).toBeUndefined();
 	} );
 
 	it( 'waits for registered pending saves and reports their failure', async () => {

@@ -51,6 +51,10 @@ final class Documents {
 	public const STATUS_TRASH    = 'trash';
 
 	public const DEFAULT_STATUSES = array( 'publish', 'draft', 'private' );
+
+	/** Every status a document keeps between requests. */
+	public const ALL_STATUSES = array( ...self::DEFAULT_STATUSES, self::STATUS_ARCHIVED, self::STATUS_TRASH );
+
 	public const DEFAULT_PER_PAGE = 20;
 
 	// The command palette previews at most this many tables per document.
@@ -341,17 +345,11 @@ final class Documents {
 		// A user who can edit every document gets the page straight from SQL.
 		// Anyone else needs `edit_post` checked per document before paging,
 		// and without `edit_others_posts` only their own documents qualify.
-		// The shortcut holds because callers gate on `Document::CAPABILITY` first and
-		// no `map_meta_cap` filter takes `edit_post` away from such a user
-		// (the XML-RPC guard does, but XML-RPC requests never list here);
-		// a new caller or filter has to keep both true.
 		// Trash and Archived always come back whole: the shell groups them
-		// by cascade root and counts those roots.
+		// by cascade root. `lifecycle_counts()` counts those roots.
 		$caps            = get_post_type_object( Document::POST_TYPE )->cap;
 		$can_edit_others = current_user_can( $caps->edit_others_posts );
-		$can_edit_all    = $can_edit_others
-			&& current_user_can( $caps->edit_private_posts )
-			&& current_user_can( $caps->edit_published_posts );
+		$can_edit_all    = self::can_edit_all();
 		$paged_in_sql    = $can_edit_all && ! $is_lifecycle_listing;
 		if ( $paged_in_sql ) {
 			$query_args['posts_per_page'] = $per_page;
@@ -446,6 +444,118 @@ final class Documents {
 	}
 
 	/**
+	 * How many items Trash and Archived list for the current user: the cascade
+	 * roots, without the documents that went along with one of them. Counts
+	 * what `list()` returns, grouped as `src/components/computeCascadeRoots.js`
+	 * groups it.
+	 *
+	 * @return array{trash: int, archived: int}
+	 */
+	public function lifecycle_counts(): array {
+		return array(
+			'trash'    => $this->count_lifecycle_roots(
+				self::STATUS_TRASH,
+				array( TrashCascade::PARENT_MARKER_META, TrashCascade::COLLECTION_MARKER_META )
+			),
+			'archived' => $this->count_lifecycle_roots(
+				self::STATUS_ARCHIVED,
+				array( ArchiveCascade::PARENT_MARKER_META, ArchiveCascade::COLLECTION_MARKER_META )
+			),
+		);
+	}
+
+	/**
+	 * Counts the documents in a lifecycle status that aren't nested in another
+	 * one. A document whose marker points to a document that isn't listed
+	 * counts too, since the views list it on its own.
+	 *
+	 * @param string   $status      Lifecycle status.
+	 * @param string[] $marker_keys Meta keys naming the document it went along
+	 *                              with. The first one set is used.
+	 */
+	private function count_lifecycle_roots( string $status, array $marker_keys ): int {
+		if ( self::can_edit_all() ) {
+			$markers = self::query_lifecycle_markers( $status, $marker_keys );
+		} else {
+			// Which documents count depends on `edit_post` for each one.
+			$markers = array();
+			foreach ( $this->list( array( 'status' => $status ) )['documents'] as $document ) {
+				$markers[ $document['id'] ] = $document['meta'][ $marker_keys[0] ] > 0
+					? $document['meta'][ $marker_keys[0] ]
+					: $document['meta'][ $marker_keys[1] ];
+			}
+		}
+
+		return count( array_filter( $markers, static fn( int $marker ): bool => ! isset( $markers[ $marker ] ) ) );
+	}
+
+	/**
+	 * The documents `list()` returns for a lifecycle status to a user who can
+	 * edit every document, without loading them.
+	 *
+	 * @param string   $status      Lifecycle status.
+	 * @param string[] $marker_keys Meta keys, as in `count_lifecycle_roots()`.
+	 * @return array<int, int> Marker keyed by document ID, 0 without one.
+	 */
+	private static function query_lifecycle_markers( string $status, array $marker_keys ): array {
+		global $wpdb;
+
+		// Counting the collections of a row, unlike EXISTS, keeps MariaDB from
+		// reading every membership in the workspace first.
+		$sql = "SELECT p.ID, first_marker.meta_value AS first_marker, second_marker.meta_value AS second_marker,
+				outside.meta_id IS NOT NULL AND (
+					SELECT COUNT(*) FROM {$wpdb->term_relationships} membership
+					INNER JOIN {$wpdb->term_taxonomy} trait ON trait.term_taxonomy_id = membership.term_taxonomy_id AND trait.taxonomy = %s
+					INNER JOIN {$wpdb->terms} term ON term.term_id = trait.term_id
+					INNER JOIN {$wpdb->posts} collection ON collection.ID = CAST( term.slug AS UNSIGNED ) AND collection.post_type = %s
+					WHERE membership.object_id = p.ID
+				) = 0 AS is_stray
+			FROM {$wpdb->posts} p
+			LEFT JOIN {$wpdb->postmeta} first_marker ON first_marker.post_id = p.ID AND first_marker.meta_key = %s
+			LEFT JOIN {$wpdb->postmeta} second_marker ON second_marker.post_id = p.ID AND second_marker.meta_key = %s
+			LEFT JOIN {$wpdb->postmeta} outside ON outside.post_id = p.ID AND outside.meta_key = %s AND outside.meta_value <> ''
+			WHERE p.post_type = %s AND p.post_status = %s";
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- No core API reads two meta values without loading the posts, and each lifecycle change needs them fresh.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				$sql, // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Built above from table names and placeholders.
+				TraitTaxonomy::TAXONOMY,
+				Document::POST_TYPE,
+				$marker_keys[0],
+				$marker_keys[1],
+				DocumentPlacement::OUTSIDE_TREE_META,
+				Document::POST_TYPE,
+				$status
+			)
+		);
+
+		$markers = array();
+		foreach ( $rows as $row ) {
+			// `format_document()` leaves out a row whose collections are all gone.
+			if ( $row->is_stray && ! TraitTaxonomy::is_trait_id( (int) $row->ID ) ) {
+				continue;
+			}
+			$markers[ (int) $row->ID ] = absint( $row->first_marker ) > 0 ? absint( $row->first_marker ) : absint( $row->second_marker );
+		}
+		return $markers;
+	}
+
+	/**
+	 * Whether the current user can edit every document, so queries needn't
+	 * check `edit_post` on each. This holds because callers gate on
+	 * `Document::CAPABILITY` first and no `map_meta_cap` filter takes
+	 * `edit_post` away from such a user (the XML-RPC guard does, but XML-RPC
+	 * requests never list here); a new caller or filter has to keep both true.
+	 */
+	private static function can_edit_all(): bool {
+		$caps = get_post_type_object( Document::POST_TYPE )->cap;
+		return current_user_can( $caps->edit_others_posts )
+			&& current_user_can( $caps->edit_private_posts )
+			&& current_user_can( $caps->edit_published_posts );
+	}
+
+	/**
 	 * Normalises the status arg. Accepts a string, an array of strings, or
 	 * null (default set). Unknown statuses fall back to the default set.
 	 *
@@ -470,7 +580,7 @@ final class Documents {
 			return self::DEFAULT_STATUSES;
 		}
 
-		$allowed = array_merge( self::DEFAULT_STATUSES, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ) );
+		$allowed = self::ALL_STATUSES;
 		$valid   = array_values( array_intersect( $candidates, $allowed ) );
 
 		return empty( $valid ) ? self::DEFAULT_STATUSES : $valid;
@@ -940,7 +1050,7 @@ final class Documents {
 		$query = new WP_Query(
 			array(
 				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array_merge( self::DEFAULT_STATUSES, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ) ),
+				'post_status'    => self::ALL_STATUSES,
 				'fields'         => 'ids',
 				'posts_per_page' => max( 1, $limit ),
 				'orderby'        => 'ID',

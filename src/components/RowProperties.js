@@ -63,6 +63,8 @@ import MultiselectEdit from './MultiselectEdit';
 import FilesEdit from './fields/FilesEdit';
 import PersonEdit from './fields/PersonEdit';
 import PlaceEditor from './fields/PlaceEditor';
+import LoadedUrlLink from './fields/UrlLink';
+import UrlPropertyControl from './fields/UrlPropertyControl';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
@@ -70,6 +72,7 @@ import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import { saveRowDocumentField } from './rowDocumentMutations';
 import { isComposingEvent } from '../utils/keyboard';
+import { linkAddress, showsUrlTitle } from '../utils/urlLabel';
 import { useActiveEditor } from './ActiveEditorContext';
 import { changedProperties } from './revisionPropertyChanges';
 import { useRevisionProperties } from './RevisionPropertiesContext';
@@ -119,6 +122,9 @@ function emptyLabel() {
 function ReadOnlyProperty( {
 	value,
 	coords,
+	rowId,
+	urlMeta,
+	canLoadUrlTitle = false,
 	type,
 	elements,
 	format,
@@ -140,7 +146,18 @@ function ReadOnlyProperty( {
 			</div>
 		);
 	}
-	const display = formatDisplay( value, type, { elements, format, coords } );
+	const display =
+		showsUrlTitle( type, format ) && linkAddress( value ) ? (
+			<LoadedUrlLink
+				rowId={ rowId }
+				fieldId={ field.id }
+				value={ value }
+				meta={ urlMeta }
+				canLoad={ canLoadUrlTitle }
+			/>
+		) : (
+			formatDisplay( value, type, { elements, format, coords } )
+		);
 	return (
 		<div className="cortext-row-detail__readonly">
 			{ display === '' ? emptyLabel() : display }
@@ -244,6 +261,8 @@ function RowPropertyDragOverlay( {
 						elements={ elements }
 						format={ format }
 						field={ field }
+						rowId={ data.editContext?.rowId }
+						urlMeta={ data.urlMeta }
 						isStatic
 					/>
 				</div>
@@ -637,6 +656,8 @@ function PropertyControl( {
 	rowId,
 	value,
 	coords,
+	urlMeta,
+	canLoadUrlTitle,
 	elements,
 	relation,
 	onChange,
@@ -792,6 +813,20 @@ function PropertyControl( {
 				label={ label }
 				defaultOpen={ false }
 				triggerClassName="cortext-row-detail__property-trigger cortext-person-edit__toggle"
+			/>
+		);
+	}
+
+	if ( showsUrlTitle( type, field.cortextFormat ) ) {
+		return (
+			<UrlPropertyControl
+				label={ label }
+				rowId={ rowId }
+				fieldId={ field.id }
+				value={ value }
+				meta={ urlMeta }
+				canLoad={ canLoadUrlTitle }
+				onChange={ onChange }
 			/>
 		);
 	}
@@ -1028,9 +1063,17 @@ function RowProperty( {
 			}
 		);
 	}
+	// A title belongs to the saved address of the current version.
+	const canLoadUrlTitle =
+		Boolean( rowId ) &&
+		! revisionProperties?.meta &&
+		! data.unsavedFieldIds.includes( field.id );
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
+			rowId={ rowId }
+			urlMeta={ data.urlMeta }
+			canLoadUrlTitle={ canLoadUrlTitle }
 			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 			type={ displayType }
 			elements={ elements }
@@ -1047,6 +1090,8 @@ function RowProperty( {
 				rowId={ rowId }
 				value={ value }
 				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
+				urlMeta={ data.urlMeta }
+				canLoadUrlTitle={ canLoadUrlTitle }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
@@ -1827,6 +1872,14 @@ export default function RowProperties( {
 				},
 				relationTargetStatuses
 			),
+			// Link titles come with the row: in `meta` from the rows
+			// endpoint, in the hydrated values from core-data.
+			urlMeta: {
+				...( row?.meta ?? {} ),
+				...( storeHydratedMeta ?? {} ),
+				...fallbackHydratedMeta,
+			},
+			unsavedFieldIds: Object.keys( localMeta ),
 			editContext: { collectionId, rowId },
 		};
 	}, [

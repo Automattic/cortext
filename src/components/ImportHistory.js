@@ -21,6 +21,7 @@ import {
 	causeLines,
 	documentCount,
 	fetchImports,
+	notInExportSummary,
 	reasonLabel,
 } from './importReport';
 import {
@@ -197,6 +198,10 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 	const fixable = [];
 	const info = [];
 	for ( const group of item.skipped ) {
+		// The status says it; every collection would be listed here.
+		if ( group.reason === 'views_not_in_export' ) {
+			continue;
+		}
 		const [ toFix, rest ] = splitByAction( group );
 		if ( toFix ) {
 			fixable.push( toFix );
@@ -224,6 +229,10 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 			( item.message || __( 'Couldn’t finish the import.', 'cortext' ) );
 	} else if ( ! item.skipped.length && ! notes.length ) {
 		status += ' ' + __( 'Everything was imported.', 'cortext' );
+	}
+	const missing = notInExportSummary( item.skipped );
+	if ( missing ) {
+		status += ' ' + missing;
 	}
 
 	return (
