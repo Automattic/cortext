@@ -18,6 +18,7 @@ namespace Cortext\Documents;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Abilities\AiReach;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
@@ -120,6 +121,8 @@ final class DocumentDuplicator {
 				'post_content' => wp_slash( $source->post_content ),
 				'post_excerpt' => wp_slash( $source->post_excerpt ),
 				'post_parent'  => (int) $source->post_parent,
+				// From the start, so no AI tool reads the copy halfway.
+				'meta_input'   => array_filter( array( AiReach::HIDDEN_META => get_post_meta( (int) $source->ID, AiReach::HIDDEN_META, true ) ) ),
 			),
 			true
 		);

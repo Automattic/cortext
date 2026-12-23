@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Abilities\AiReach;
 use Cortext\Documents;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents\DocumentDuplicator;
@@ -59,6 +60,30 @@ final class Test_Document_Duplicator extends BaseTestCase {
 
 		$this->documents  = new Documents();
 		$this->duplicator = new DocumentDuplicator( $this->documents );
+	}
+
+	public function test_copy_of_a_hidden_document_is_hidden_from_the_start(): void {
+		$this->sign_in( 'administrator' );
+		$source_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Salaries',
+			)
+		);
+		update_post_meta( $source_id, AiReach::HIDDEN_META, 1 );
+		$marks = array();
+		add_action(
+			'save_post_' . Document::POST_TYPE,
+			static function ( int $id ) use ( &$marks ): void {
+				$marks[] = get_post_meta( $id, AiReach::HIDDEN_META, true );
+			}
+		);
+
+		$this->duplicator->duplicate( get_post( $source_id ) );
+
+		$this->assertNotEmpty( $marks );
+		$this->assertNotContains( '', $marks );
 	}
 
 	/**

@@ -18,6 +18,7 @@ const {
 const crypto = require( 'crypto' );
 const path = require( 'path' );
 const fs = require( 'fs' );
+const { watchAiTools } = require( './lib/ai-tools-watch' );
 const {
 	LEGACY_PORT,
 	RUNTIME_AUTH_HEADER,
@@ -459,6 +460,24 @@ async function loadSite( win, runtimeOrigin ) {
 	} );
 }
 
+// The page reads the AI tools' activity again when it hears this event.
+function tellPageAboutAiTools( win, siteRoot ) {
+	try {
+		const stop = watchAiTools( {
+			siteRoot,
+			onChange: () =>
+				win.webContents
+					.executeJavaScript(
+						"window.dispatchEvent( new Event( 'cortext-ai-tools-change' ) )"
+					)
+					.catch( () => {} ),
+		} );
+		win.once( 'closed', stop );
+	} catch ( error ) {
+		console.error( '[cortext-desktop] AI tools:', error );
+	}
+}
+
 async function startDesktop() {
 	let win = null;
 	try {
@@ -596,6 +615,7 @@ async function startDesktop() {
 			() => updateStatistics( runtimeHandle ),
 			STATISTICS_INTERVAL_MS
 		);
+		tellPageAboutAiTools( win, siteRoot );
 	} catch ( err ) {
 		if ( quitting ) {
 			return;

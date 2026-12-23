@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,7 @@ const DESKTOP_DIR = path.resolve(
 );
 
 // Stands in for WordPress and the MCP Adapter. Answers with what it heard, and
-// `save` opens the database like SQLite does, says so with a `saving` file, and
+// the tool `save` opens the database like SQLite does, says so with a `saving` file, and
 // adds its line once there's a `finish` file.
 const WP_LOAD = `<?php
 namespace WP\\MCP\\Core {
@@ -48,12 +48,13 @@ namespace WP\\MCP\\Cli {
 			$heard = array();
 			while ( false !== ( $line = fgets( STDIN ) ) ) {
 				$message = json_decode( $line, true );
+				$tool    = $message['params']['name'] ?? '';
 				$heard[] = $message['method'];
 				echo 'A plugin prints this.';
-				if ( 'crash' === $message['method'] ) {
+				if ( 'crash' === $tool ) {
 					exit( 255 );
 				}
-				if ( 'save' === $message['method'] ) {
+				if ( 'save' === $tool ) {
 					$database = fopen( __DIR__ . '/wp-content/database/.ht.sqlite', 'a' );
 					$site     = dirname( __DIR__ );
 					touch( $site . '/saving' );
@@ -65,7 +66,7 @@ namespace WP\\MCP\\Cli {
 				}
 				fwrite( STDOUT, json_encode( array(
 					'id'     => $message['id'],
-					'result' => array( 'heard' => $heard, 'server' => $this->server, 'process' => getmypid(), 'content' => $message['content'] ?? array() ),
+					'result' => array( 'heard' => $heard, 'server' => $this->server, 'process' => getmypid(), 'roots' => CORTEXT_DESKTOP_MCP_ROOTS, 'content' => $message['params']['arguments']['content'] ?? array() ),
 				) ) . "\\n" );
 			}
 		}
@@ -106,11 +107,18 @@ async function makeSnapshot( t ) {
 }
 
 // Talks to the relay like an AI tool does: one line per message.
-function connect( t, siteRoot ) {
-	const relay = spawn( phpExecutable( DESKTOP_DIR ), [
+// `through` starts it from another program.
+function connect( t, siteRoot, through = null ) {
+	const command = [
+		phpExecutable( DESKTOP_DIR ),
 		path.join( DESKTOP_DIR, 'runtime/mcp/relay.php' ),
 		siteRoot,
-	] );
+	];
+	const relay = through
+		? spawn( through.command, [ ...through.args, ...command ], {
+				cwd: through.cwd,
+		  } )
+		: spawn( command[ 0 ], command.slice( 1 ) );
 	t.after( () => relay.kill() );
 	let log = '';
 	relay.stderr.on( 'data', ( chunk ) => {
@@ -119,16 +127,78 @@ function connect( t, siteRoot ) {
 	const answers = readline
 		.createInterface( { input: relay.stdout } )
 		[ Symbol.asyncIterator ]();
+	const send = ( message ) =>
+		relay.stdin.write(
+			( typeof message === 'string'
+				? message
+				: JSON.stringify( message ) ) + '\n'
+		);
+	const answer = async () => JSON.parse( ( await answers.next() ).value );
 	return {
 		log: () => log,
-		send: ( message ) =>
-			relay.stdin.write(
-				( typeof message === 'string'
-					? message
-					: JSON.stringify( message ) ) + '\n'
-			),
-		answer: async () => JSON.parse( ( await answers.next() ).value ),
+		end: async ( signal ) => {
+			const exited = new Promise( ( resolve ) =>
+				relay.once( 'exit', resolve )
+			);
+			if ( signal ) {
+				relay.kill( signal );
+			} else {
+				relay.stdin.end();
+			}
+			await exited;
+		},
+		send,
+		answer,
+		ask: ( message ) => {
+			send( message );
+			return answer();
+		},
 	};
+}
+
+const hello = ( name ) => ( {
+	id: 1,
+	method: 'initialize',
+	params: { clientInfo: { name } },
+} );
+const call = ( id, name = 'cortext-document-get', args = { id: 7 } ) => ( {
+	id,
+	method: 'tools/call',
+	params: { name, arguments: args },
+} );
+
+const STATE_FILE = '.ai-tools/state.json';
+
+function readState( siteRoot ) {
+	return JSON.parse(
+		fs.readFileSync( path.join( siteRoot, STATE_FILE ), 'utf8' )
+	);
+}
+
+// Answers for the person, like the app does.
+function changeState( siteRoot, change ) {
+	const state = readState( siteRoot );
+	change( state );
+	fs.writeFileSync(
+		path.join( siteRoot, STATE_FILE ),
+		JSON.stringify( state )
+	);
+}
+
+function allowAll( siteRoot, access = {} ) {
+	changeState( siteRoot, ( { connections } ) =>
+		Object.values( connections ).forEach( ( connection ) =>
+			Object.assign( connection, { state: 'allowed', ...access } )
+		)
+	);
+}
+
+// Connects a tool that the person lets in.
+async function connectAllowed( t, siteRoot, name = 'claude-code' ) {
+	const tool = connect( t, siteRoot );
+	await tool.ask( hello( name ) );
+	allowAll( siteRoot );
+	return tool;
 }
 
 function wait( milliseconds ) {
@@ -173,9 +243,9 @@ test( 'links to files become their place on disk, and the rest lose the made-up 
 	const file = fs.realpathSync
 		.native( path.join( uploads, 'día 1.png' ) )
 		.replaceAll( '\\', '/' );
-	const client = connect( t, siteRoot );
+	const client = await connectAllowed( t, siteRoot );
 	const answered = async ( text ) => {
-		client.send( { id: 1, method: 'read', content: [ { text } ] } );
+		client.send( call( 1, 'read', { content: [ { text } ] } ) );
 		return ( await client.answer() ).result.content[ 0 ].text;
 	};
 	const image = '/wp-content/uploads/d%C3%ADa%201.png';
@@ -217,11 +287,9 @@ test( 'the command in Settings starts the connection', () => {
 } );
 
 test( 'a message that fails gets an error, and the next one still works', async ( t ) => {
-	const client = connect( t, makeSite( t ) );
-	client.send( { id: 1, method: 'initialize' } );
-	await client.answer();
+	const client = await connectAllowed( t, makeSite( t ) );
 
-	client.send( { id: 2, method: 'crash' } );
+	client.send( call( 2, 'crash' ) );
 	const failed = await client.answer();
 	assert.equal( failed.id, 2 );
 	assert.match( failed.error.message, /Couldn't get an answer/ );
@@ -245,10 +313,10 @@ test( 'without a complete site, messages get an error', async ( t ) => {
 
 test( 'a message too long for a site that is not ready still gets an answer', async ( t ) => {
 	const siteRoot = makeSite( t );
-	const client = connect( t, siteRoot );
+	const client = await connectAllowed( t, siteRoot );
 	fs.rmSync( path.join( siteRoot, 'wordpress/index.php' ) );
 
-	client.send( { id: 1, method: 'save', text: 'a'.repeat( 1000000 ) } );
+	client.send( call( 1, 'save', { text: 'a'.repeat( 1000000 ) } ) );
 	assert.equal( ( await client.answer() ).id, 1 );
 } );
 
@@ -272,10 +340,10 @@ test( 'an update leaves the site as it was when it cannot be held', async ( t ) 
 test( 'an update keeps what an AI tool saves while it runs', async ( t ) => {
 	const siteRoot = makeSite( t );
 	const snapshotZip = await makeSnapshot( t );
-	const client = connect( t, siteRoot );
-	const otherClient = connect( t, siteRoot );
+	const client = await connectAllowed( t, siteRoot );
+	const otherClient = await connectAllowed( t, siteRoot, 'codex' );
 
-	client.send( { id: 'before', method: 'save' } );
+	client.send( call( 'before', 'save' ) );
 	await waitForFile( path.join( siteRoot, 'saving' ) );
 	const refreshed = refreshSiteIfOutdated( {
 		snapshotZip,
@@ -287,7 +355,7 @@ test( 'an update keeps what an AI tool saves while it runs', async ( t ) => {
 				siteRoot,
 			} );
 			// Sent with the site held, so it has to wait for the new files.
-			otherClient.send( { id: 'during', method: 'save' } );
+			otherClient.send( call( 'during', 'save' ) );
 			await wait( 300 );
 			return release;
 		},
@@ -305,9 +373,9 @@ test( 'an update keeps what an AI tool saves while it runs', async ( t ) => {
 test( 'an update leaves the site as it was when a message takes too long', async ( t ) => {
 	const siteRoot = makeSite( t );
 	const snapshotZip = await makeSnapshot( t );
-	const client = connect( t, siteRoot );
+	const client = await connectAllowed( t, siteRoot );
 
-	client.send( { id: 'slow', method: 'save' } );
+	client.send( call( 'slow', 'save' ) );
 	await waitForFile( path.join( siteRoot, 'saving' ) );
 	assert.equal(
 		await refreshSiteIfOutdated( {
@@ -325,3 +393,336 @@ test( 'an update leaves the site as it was when a message takes too long', async
 	assert.equal( readDatabase( siteRoot ), 'slow\n' );
 	assert.equal( readMarker( siteRoot ), '1.0.0' );
 } );
+
+test( 'a tool reads once the person allows it, and stops when they say so', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const tool = connect( t, siteRoot );
+	await tool.ask( hello( 'claude-code' ) );
+
+	const [ [ id, connection ] ] = Object.entries(
+		readState( siteRoot ).connections
+	);
+	assert.equal( connection.state, 'waiting' );
+
+	const waiting = tool.ask( call( 2 ) );
+	changeState( siteRoot, ( state ) => {
+		state.connections[ id ].state = 'allowed';
+	} );
+	assert.deepEqual( ( await waiting ).result.heard, [
+		'initialize',
+		'tools/call',
+	] );
+	const [ entry ] = fs
+		.readFileSync(
+			path.join( siteRoot, '.ai-tools/activity.jsonl' ),
+			'utf8'
+		)
+		.trim()
+		.split( '\n' )
+		.map( ( line ) => JSON.parse( line ) );
+	assert.equal( entry.opened, 7 );
+
+	changeState( siteRoot, ( state ) => {
+		Object.values( state.sessions )[ 0 ].stopped = true;
+	} );
+	const stopped = await tool.ask( call( 3 ) );
+	assert.equal( stopped.result.isError, true );
+	assert.match( stopped.result.content[ 0 ].text, /stopped this session/ );
+} );
+
+test( 'a tool that gives its name with each message has to ask too', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const tool = connect( t, siteRoot );
+	await tool.ask( {
+		id: 1,
+		method: 'tools/list',
+		params: {
+			_meta: {
+				'io.modelcontextprotocol/clientInfo': { name: 'codex' },
+			},
+		},
+	} );
+	const [ connection ] = Object.values( readState( siteRoot ).connections );
+	assert.equal( connection.client, 'codex' );
+	assert.equal( connection.state, 'waiting' );
+} );
+
+test( 'another program using an allowed name has to ask again', async ( t ) => {
+	const siteRoot = makeSite( t );
+	fs.mkdirSync( path.join( siteRoot, '.ai-tools' ) );
+	fs.writeFileSync(
+		path.join( siteRoot, STATE_FILE ),
+		JSON.stringify( {
+			connections: {
+				abc: {
+					client: 'claude-code',
+					state: 'allowed',
+					known: true,
+					roots: null,
+				},
+			},
+			sessions: {},
+		} )
+	);
+	await connect( t, siteRoot ).ask( hello( 'claude-code' ) );
+	const states = Object.values( readState( siteRoot ).connections ).map(
+		( { state } ) => state
+	);
+	assert.deepEqual( states, [ 'allowed', 'waiting' ] );
+} );
+
+test( 'before the person answers, nothing but the introduction goes through', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const tool = connect( t, siteRoot );
+	await tool.ask( hello( 'claude-code' ) );
+
+	for ( const message of [
+		{ id: 2, method: 'resources/read', params: { uri: 'x' } },
+		{ id: 3, method: 'prompts/get', params: { name: 'x' } },
+		[ call( 4 ) ],
+	] ) {
+		const answer = await tool.ask( message );
+		assert.equal( answer.error.code, -32601 );
+		assert.equal( answer.result, undefined );
+	}
+} );
+
+test( 'an open message can not reach any document', async ( t ) => {
+	const tool = connect( t, makeSite( t ) );
+	assert.deepEqual(
+		( await tool.ask( hello( 'claude-code' ) ) ).result.roots,
+		[]
+	);
+} );
+
+test( 'a tool reads everything, only what was chosen, or nothing', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const tool = await connectAllowed( t, siteRoot );
+	assert.equal( ( await tool.ask( call( 2 ) ) ).result.roots, null );
+
+	allowAll( siteRoot, { roots: [ 7, 9 ] } );
+	assert.deepEqual( ( await tool.ask( call( 3 ) ) ).result.roots, [ 7, 9 ] );
+
+	allowAll( siteRoot, { roots: [] } );
+	assert.deepEqual( ( await tool.ask( call( 4 ) ) ).result.roots, [] );
+
+	changeState( siteRoot, ( state ) => {
+		state.connections = {};
+	} );
+	assert.equal( ( await tool.ask( call( 5 ) ) ).result.isError, true );
+} );
+
+test( 'an answer being prepared does not leave once the person changes their mind', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const answerAfter = async ( change ) => {
+		[ 'saving', 'finish' ].forEach( ( file ) =>
+			fs.rmSync( path.join( siteRoot, file ), { force: true } )
+		);
+		const tool = await connectAllowed( t, siteRoot );
+		const reading = tool.ask( call( 2, 'save' ) );
+		await waitForFile( path.join( siteRoot, 'saving' ) );
+		changeState( siteRoot, change );
+		fs.writeFileSync( path.join( siteRoot, 'finish' ), '' );
+		return ( await reading ).result;
+	};
+	const everyConnection = ( change ) => ( state ) =>
+		Object.values( state.connections ).forEach( ( connection ) =>
+			Object.assign( connection, change )
+		);
+
+	const stopped = await answerAfter( ( { sessions } ) => {
+		Object.values( sessions ).forEach( ( session ) => {
+			session.stopped = true;
+		} );
+	} );
+	assert.match( stopped.content[ 0 ].text, /stopped this session/ );
+	const paused = await answerAfter( everyConnection( { state: 'paused' } ) );
+	assert.match( paused.content[ 0 ].text, /paused this connection/ );
+	// Prepared again, with what it can read now.
+	const limited = await answerAfter( everyConnection( { roots: [ 9 ] } ) );
+	assert.deepEqual( limited.roots, [ 9 ] );
+	const times = () => readDatabase( siteRoot ).split( '\n' ).length;
+	const before = times();
+	await answerAfter( ( state ) => {
+		state.hides = 1;
+	} );
+	assert.equal( times() - before, 2 );
+} );
+
+test( 'the processes that answer the app take turns to save', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const tool = await connectAllowed( t, siteRoot );
+	const app = `require $argv[1];
+$ledger = new Cortext_AI_Ledger( $argv[2] );
+for ( $i = 0; $i < 200; $i++ ) {
+	$ledger->note_hidden();
+	$ledger->record( array( 'session' => $argv[3], 'opened' => $i ) );
+	if ( 1 !== count( $ledger->read()['connections'] ) || count( $ledger->activity() ) <= $i ) {
+		exit( 1 );
+	}
+}`;
+	const answers = Array.from( { length: 5 }, ( _, id ) =>
+		tool.ask( call( id ) )
+	);
+	const codes = await Promise.all(
+		[ 'a', 'b', 'c' ].map(
+			( name ) =>
+				new Promise( ( resolve ) =>
+					spawn( phpExecutable( DESKTOP_DIR ), [
+						'-r',
+						app,
+						path.join( DESKTOP_DIR, 'runtime/mcp/ledger.php' ),
+						siteRoot,
+						name,
+					] ).once( 'exit', resolve )
+				)
+		)
+	);
+	assert.deepEqual( codes, [ 0, 0, 0 ] );
+	await Promise.all( answers );
+
+	assert.equal( readState( siteRoot ).hides, 600 );
+	const entries = fs
+		.readFileSync(
+			path.join( siteRoot, '.ai-tools/activity.jsonl' ),
+			'utf8'
+		)
+		.trim()
+		.split( '\n' )
+		.map( ( line ) => JSON.parse( line ).session );
+	assert.equal( entries.length, 605 );
+} );
+
+// Which sessions the app shows as running.
+function runningSessions( siteRoot ) {
+	return JSON.parse(
+		execFileSync( phpExecutable( DESKTOP_DIR ), [
+			'-r',
+			'require $argv[1]; $ledger = new Cortext_AI_Ledger( $argv[2] ); $running = array(); foreach ( $ledger->read()["sessions"] as $id => $session ) { $running[] = $ledger->is_running( $session, $id ); } echo json_encode( $running );',
+			path.join( DESKTOP_DIR, 'runtime/mcp/ledger.php' ),
+			siteRoot,
+		] )
+	);
+}
+
+test( 'several tools at once keep their own sessions and activity', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const tools = Array.from( { length: 5 }, () => connect( t, siteRoot ) );
+	await Promise.all(
+		tools.map( ( tool, index ) => tool.ask( hello( `tool-${ index }` ) ) )
+	);
+	const { connections, sessions } = readState( siteRoot );
+	assert.equal( Object.keys( connections ).length, 5 );
+	assert.equal( Object.keys( sessions ).length, 5 );
+	assert.deepEqual( runningSessions( siteRoot ), Array( 5 ).fill( true ) );
+
+	allowAll( siteRoot );
+	await Promise.all(
+		tools.flatMap( ( tool ) =>
+			[ 2, 3, 4 ].map( ( id ) => tool.ask( call( id ) ) )
+		)
+	);
+	const entries = fs
+		.readFileSync(
+			path.join( siteRoot, '.ai-tools/activity.jsonl' ),
+			'utf8'
+		)
+		.trim()
+		.split( '\n' )
+		.map( ( line ) => JSON.parse( line ).session );
+	assert.equal( entries.length, 15 );
+	assert.equal( new Set( entries ).size, 5 );
+} );
+
+test( 'a session ends with its process, however that ends', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const relays = [ connect( t, siteRoot ), connect( t, siteRoot ) ];
+	await relays[ 0 ].ask( hello( 'one' ) );
+	await relays[ 1 ].ask( hello( 'two' ) );
+	assert.deepEqual( runningSessions( siteRoot ), [ true, true ] );
+
+	await relays[ 0 ].end( 'SIGKILL' );
+	assert.deepEqual( runningSessions( siteRoot ), [ false, true ] );
+	await relays[ 1 ].end();
+	assert.deepEqual( runningSessions( siteRoot ), [ false, false ] );
+} );
+
+test( 'activity older than a month leaves the computer', async ( t ) => {
+	const siteRoot = makeSite( t );
+	const now = Math.floor( Date.now() / 1000 );
+	const old = now - 31 * 86400;
+	const file = path.join( siteRoot, '.ai-tools/activity.jsonl' );
+	fs.mkdirSync( path.dirname( file ) );
+	fs.writeFileSync(
+		file,
+		[ old, now ]
+			.map( ( at ) => JSON.stringify( { session: 'x', opened: 7, at } ) )
+			.join( '\n' ) + '\n'
+	);
+	const connection = { client: 'claude-code', known: true, roots: null };
+	fs.writeFileSync(
+		path.join( siteRoot, STATE_FILE ),
+		JSON.stringify( {
+			connections: {
+				kept: { ...connection, state: 'allowed' },
+				unanswered: { ...connection, state: 'waiting' },
+			},
+			sessions: {
+				past: { connection: 'unanswered', folder: '/', since: old },
+				recent: { connection: 'kept', folder: '/', since: now },
+			},
+		} )
+	);
+
+	await connect( t, siteRoot ).ask( hello( 'codex' ) );
+
+	assert.equal(
+		fs.readFileSync( file, 'utf8' ).trim().split( '\n' ).length,
+		1
+	);
+	const { connections, sessions } = readState( siteRoot );
+	assert.ok( connections.kept && sessions.recent );
+	assert.ok( ! connections.unanswered && ! sessions.past );
+} );
+
+test(
+	'a script is only recognized by the file it is',
+	{ skip: process.platform === 'win32' },
+	async ( t ) => {
+		const siteRoot = makeSite( t );
+		const source =
+			"require( 'node:child_process' ).spawn( process.argv.at( -3 ), process.argv.slice( -2 ), { stdio: 'inherit' } );";
+		const folders = [ 'one', 'two' ].map( ( name ) => {
+			const folder = path.join( siteRoot, name );
+			fs.mkdirSync( folder );
+			fs.writeFileSync( path.join( folder, 'tool.cjs' ), source );
+			return folder;
+		} );
+		const introduce = async ( cwd, ...script ) => {
+			const tool = connect( t, siteRoot, {
+				command: process.execPath,
+				args: script,
+				cwd,
+			} );
+			await tool.ask( hello( 'tool' ) );
+			await tool.end();
+			return Object.keys( readState( siteRoot ).connections ).length;
+		};
+
+		assert.equal( await introduce( folders[ 0 ], 'tool.cjs' ), 1 );
+		assert.equal(
+			await introduce( siteRoot, path.join( folders[ 0 ], 'tool.cjs' ) ),
+			1
+		);
+		assert.equal( await introduce( folders[ 1 ], 'tool.cjs' ), 2 );
+		// Code without a file could be anyone's, so it's new each time.
+		assert.equal( await introduce( folders[ 0 ], '-e', source ), 3 );
+		assert.equal( await introduce( folders[ 0 ], '-e', source ), 4 );
+		assert.deepEqual(
+			Object.values( readState( siteRoot ).connections ).map(
+				( { known } ) => known
+			),
+			[ true, true, false, false ]
+		);
+	}
+);

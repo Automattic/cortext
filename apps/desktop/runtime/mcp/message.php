@@ -2,7 +2,7 @@
 /**
  * Answers an AI tool's message with the desktop site's MCP server.
  *
- * Usage: php message.php /path/to/site < messages
+ * Usage: php message.php /path/to/site all|document IDs < messages
  *
  * relay.php runs it once per message. It opens WordPress as the local admin,
  * like the app, and offers the MCP server that WordPress's MCP Adapter sets
@@ -42,6 +42,8 @@ if ( ! is_file( "{$cortext_mcp_site}/wordpress/index.php" ) ) {
 }
 
 define( 'CORTEXT_DESKTOP_MCP', true );
+// The documents the person chose for this tool, or null for all of them.
+define( 'CORTEXT_DESKTOP_MCP_ROOTS', 'all' === ( $argv[2] ?? '' ) ? null : array_values( array_filter( array_map( 'intval', explode( ',', $argv[2] ?? '' ) ) ) ) );
 // The site needs an address to load. Nothing listens here, so relay.php takes
 // it out of the answer.
 putenv( 'CORTEXT_DESKTOP_RUNTIME_ORIGIN=http://127.0.0.1:1' );

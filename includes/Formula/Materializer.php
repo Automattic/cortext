@@ -135,6 +135,22 @@ final class Materializer {
 		}
 	}
 
+	/**
+	 * Whether a formula reads other documents, itself or through the formulas
+	 * it uses. The compiler rejects cycles.
+	 */
+	public static function reads_relations( int $field_id ): bool {
+		if ( array() !== self::relation_field_ids_read_by( array( $field_id ) ) ) {
+			return true;
+		}
+		foreach ( self::stored_deps( $field_id ) as $dep_id ) {
+			if ( self::reads_relations( $dep_id ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static function materialize_field( WP_Post $row, int $field_id ): void {
 		$value = self::formula_value( $row, $field_id );
 		$key   = Relations::meta_key( $field_id );

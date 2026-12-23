@@ -121,6 +121,7 @@ final class Screen {
 		return array(
 			'adminUrl'      => admin_url(),
 			'aiTools'       => AiTools::is_available(),
+			'aiActivity'    => null !== AiTools::command(),
 			'capabilities'  => array(
 				'manageOptions' => current_user_can( 'manage_options' ),
 			),

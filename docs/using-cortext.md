@@ -93,6 +93,10 @@ Assistants like Claude can find and read your documents through WordPress's [MCP
 
 In the desktop app there's nothing to install: the same page shows a command to add to an assistant on that computer, and copies the configuration for Claude Desktop. It works with Cortext closed too.
 
+The first time an assistant connects, Cortext asks you, and says which company the program that started it comes from when macOS can confirm it. You can let it read everything, only this time, or only the documents you choose. Hide a document from every assistant with **Hide from AI tools** in its details: the documents inside it, its sub-items, and a collection's documents, are hidden too, along with what other documents show of them. While an assistant is connected, the end of the sidebar shows what it's reading and lets you stop it. Settings lists the latest 20 sessions from the last 30 days, which stay on your computer.
+
+Hiding and choosing only apply to assistants connected in the desktop app. Text you typed yourself stays, even if it names a hidden document.
+
 The connection belongs to the whole site, so other plugins can offer things on it too. "Also on this connection" lists them and marks the ones that can make changes.
 
 ## The desktop app

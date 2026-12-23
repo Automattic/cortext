@@ -127,6 +127,13 @@ npm --prefix apps/desktop start -- --user-data-dir=/tmp/cortext-mcp
 apps/desktop/runtime/bin/php apps/desktop/runtime/mcp/relay.php /tmp/cortext-mcp/site
 ```
 
+The relay asks the person before a tool reads anything. What they answer, and
+what each tool reads, is in `.ai-tools/` next to the site: `state.json`,
+`activity.jsonl` and a locked file per running session. `ledger.php` is the only
+code that touches them, from the relay and from the app's REST routes. Without
+the app's window, a new tool waits 45 seconds and gets told to ask the person to
+open Cortext.
+
 Links to files in the answers become their place on disk, since the site has no
 address that other programs can open.
 
