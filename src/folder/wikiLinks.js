@@ -10,8 +10,10 @@ import {
 } from './markdownStyle';
 
 // A wiki link: target, then an optional `#part` and `|text`. The same
-// pattern as `includes/Markdown/WikiLinks.php`.
-const WIKI_LINK = /\[\[([^\[\]|#\n]+)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]+))?\]\]/g;
+// pattern as `includes/Markdown/WikiLinks.php`, without embedded files
+// (`![[image.png]]`).
+const WIKI_LINK =
+	/(?<!!)\[\[([^\[\]|#\n]+)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]+))?\]\]/g;
 
 /**
  * A link target the way links compare: letter case, spaces around it and

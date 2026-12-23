@@ -26,6 +26,16 @@ describe( 'findWikiLinks', () => {
 	} );
 } );
 
+describe( 'findWikiLinks, for embeds', () => {
+	it( 'leaves out images and other embedded files', () => {
+		expect(
+			findWikiLinks( '![[image.png]] ![[image.png|300]] [[Plan]]' ).map(
+				( { target } ) => target
+			)
+		).toEqual( [ 'Plan' ] );
+	} );
+} );
+
 describe( 'collectTargets', () => {
 	it( 'finds each target once, inside other blocks too, but not in code', () => {
 		const blocks = [
