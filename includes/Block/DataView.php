@@ -62,17 +62,18 @@ final class DataView {
 	 * @param int    $collection_id Collection to match.
 	 * @param bool   $shown_only    Whether to skip blocks hidden in the editor,
 	 *                              which the public page leaves out.
+	 * @param string $block_name    Block that shows collections.
 	 * @return array[] Block attributes.
 	 */
-	public static function blocks_for_collection( string $content, int $collection_id, bool $shown_only = false ): array {
+	public static function blocks_for_collection( string $content, int $collection_id, bool $shown_only = false, string $block_name = self::BLOCK_NAME ): array {
 		$matches = array();
-		$walk    = static function ( array $blocks ) use ( &$walk, &$matches, $collection_id, $shown_only ): void {
+		$walk    = static function ( array $blocks ) use ( &$walk, &$matches, $collection_id, $shown_only, $block_name ): void {
 			foreach ( $blocks as $block ) {
 				if ( $shown_only && false === ( $block['attrs']['metadata']['blockVisibility'] ?? null ) ) {
 					continue;
 				}
 				if (
-					self::BLOCK_NAME === ( $block['blockName'] ?? null )
+					( $block['blockName'] ?? null ) === $block_name
 					&& (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id
 				) {
 					$matches[] = $block['attrs'];

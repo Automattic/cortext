@@ -43,7 +43,7 @@ Grouped by job. Edit `ALLOWED_BLOCK_TYPES` in `src/components/initEditor.js`; th
 
 ### Cortext-native
 
-`cortext/data-view`, `cortext/document-icon`, `cortext/document-cover`, `cortext/document-properties`, `cortext/callout`, `cortext/bookmark`, `cortext/page`.
+`cortext/data-view`, `cortext/document-icon`, `cortext/document-cover`, `cortext/document-properties`, `cortext/callout`, `cortext/bookmark`, `cortext/custom-block`, `cortext/page`.
 
 The to-do list isn't a block of its own: it's a `core/list` with a `toDo` attribute, and each to-do is a `core/list-item` with a `checked` attribute. The saved markup matches core's, so a to-do list reads as a bulleted list anywhere Cortext isn't running. Published pages draw the checkboxes through `includes/Frontend/ToDoListRenderer.php`.
 

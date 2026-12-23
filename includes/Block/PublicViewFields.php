@@ -89,7 +89,7 @@ final class PublicViewFields {
 				$keys += self::view_keys( $view_entry['view'], $field_ids );
 			}
 		}
-		return $keys;
+		return $keys + CustomBlock::row_keys( DataView::blocks_for_collection( $post->post_content, $collection_id, true, CustomBlock::BLOCK_NAME ) );
 	}
 
 	/**

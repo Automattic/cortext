@@ -1,0 +1,12 @@
+.wp-block-cortext-custom-block {
+	position: relative;
+}
+
+.cortext-custom-block__frame {
+	display: block;
+	width: 100%;
+	border: 0;
+	// Matches the frame's own root, so its background stays clear.
+	color-scheme: normal;
+	background: transparent;
+}

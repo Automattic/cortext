@@ -1,0 +1,200 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Progress tracker</title>
+<style>
+	body {
+		padding: 4px 0;
+	}
+	h2 {
+		margin: 0;
+		font-size: 15px;
+		font-weight: 600;
+	}
+	.headline {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		margin: 2px 0 10px;
+	}
+	.headline strong {
+		font-size: 32px;
+		line-height: 1.2;
+	}
+	.muted {
+		color: var( --cortext-text-muted );
+	}
+	.bar {
+		display: flex;
+		gap: 2px;
+		height: 12px;
+	}
+	.bar span {
+		min-width: 3px;
+		border-radius: 3px;
+	}
+	.legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+		margin: 10px 0 0;
+		padding: 0;
+		list-style: none;
+		font-size: 13px;
+	}
+	.legend i {
+		display: inline-block;
+		width: 10px;
+		height: 10px;
+		margin-right: 6px;
+		border-radius: 3px;
+	}
+	.groups {
+		display: grid;
+		grid-template-columns: minmax( 80px, max-content ) 1fr max-content;
+		gap: 10px 14px;
+		align-items: center;
+		margin-top: 18px;
+		padding-top: 14px;
+		border-top: 1px solid var( --cortext-canvas-border );
+		font-size: 13px;
+	}
+	.groups .bar {
+		height: 8px;
+	}
+</style>
+<div id="app"></div>
+<script>
+	const app = document.getElementById( 'app' );
+	const el = ( tag, props = {}, ...children ) => {
+		const node = Object.assign( document.createElement( tag ), props );
+		node.append( ...children );
+		return node;
+	};
+
+	// The steps of the bar, finished ones first. A checkbox has two.
+	const stepsOf = ( property ) => {
+		if ( property.type === 'checkbox' ) {
+			return [
+				{ value: true, label: 'Done', color: 'green', done: true },
+				{ value: false, label: 'To do', color: 'gray' },
+			];
+		}
+		const isStatus = property.options.some( ( { group } ) => group );
+		return property.options
+			.map( ( option, index ) => ( {
+				...option,
+				// Without status groups, the last option counts as done.
+				done: isStatus
+					? option.group === 'done'
+					: index === property.options.length - 1,
+			} ) )
+			.reverse();
+	};
+
+	// Finished work stands out; the rest is a lighter shade of its color.
+	const colorOf = ( { color, done } ) =>
+		`color-mix(in srgb, var(--cortext-option-${ color }-fg) ${
+			done ? 100 : 45
+		}%, var(--cortext-canvas-surface))`;
+
+	const count = ( documents, step ) =>
+		documents.filter(
+			( { properties } ) => ( properties.status ?? false ) === step.value
+		).length;
+
+	const doneIn = ( documents, steps ) =>
+		steps
+			.filter( ( { done } ) => done )
+			.reduce( ( sum, step ) => sum + count( documents, step ), 0 );
+
+	const bar = ( documents, steps ) =>
+		el(
+			'div',
+			{ className: 'bar', ariaHidden: 'true' },
+			...steps
+				.map( ( step ) => [ step, count( documents, step ) ] )
+				.filter( ( [ , amount ] ) => amount )
+				.map( ( [ step, amount ] ) => {
+					const part = el( 'span', {
+						title: `${ step.label }: ${ amount }`,
+					} );
+					part.style.flex = amount;
+					part.style.background = colorOf( step );
+					return part;
+				} )
+		);
+
+	cortext.onUpdate( ( { collection, properties, documents, total } ) => {
+		if ( ! properties.status ) {
+			app.replaceChildren( 'Pick a status to see progress.' );
+			return;
+		}
+		const steps = stepsOf( properties.status );
+		const done = doneIn( documents, steps );
+		const percent = documents.length
+			? Math.round( ( done / documents.length ) * 100 )
+			: 0;
+
+		const legend = el(
+			'ul',
+			{ className: 'legend' },
+			...steps
+				.filter( ( step ) => count( documents, step ) )
+				.map( ( step ) => {
+					const key = el( 'i' );
+					key.style.background = colorOf( step );
+					return el(
+						'li',
+						{},
+						key,
+						`${ step.label } ${ count( documents, step ) }`
+					);
+				} )
+		);
+
+		app.replaceChildren(
+			el( 'h2', { textContent: collection.title } ),
+			el(
+				'div',
+				{ className: 'headline' },
+				el( 'strong', { textContent: `${ percent }%` } ),
+				el( 'span', {
+					className: 'muted',
+					textContent: `${ done } of ${ documents.length } done`,
+				} )
+			),
+			bar( documents, steps ),
+			legend
+		);
+
+		if ( total > documents.length ) {
+			app.append(
+				el( 'p', {
+					className: 'muted',
+					textContent: `Counting the first ${ documents.length } of ${ total }.`,
+				} )
+			);
+		}
+
+		if ( properties.group ) {
+			const rows = properties.group.options.flatMap( ( option ) => {
+				const own = documents.filter(
+					( document ) => document.properties.group === option.value
+				);
+				return own.length
+					? [
+							el( 'span', { textContent: option.label } ),
+							bar( own, steps ),
+							el( 'span', {
+								className: 'muted',
+								textContent: `${ doneIn( own, steps ) } of ${
+									own.length
+								}`,
+							} ),
+					  ]
+					: [];
+			} );
+			app.append( el( 'div', { className: 'groups' }, ...rows ) );
+		}
+	} );
+</script>

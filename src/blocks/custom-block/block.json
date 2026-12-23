@@ -1,0 +1,30 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "cortext/custom-block",
+	"title": "Custom block",
+	"category": "collections",
+	"description": "Show a collection with a block someone made.",
+	"keywords": [ "chart", "progress", "widget", "app" ],
+	"textdomain": "cortext",
+	"usesContext": [ "postId" ],
+	"supports": {
+		"html": false,
+		"reusable": false,
+		"align": [ "wide", "full" ]
+	},
+	"attributes": {
+		"name": {
+			"type": "string"
+		},
+		"title": {
+			"type": "string"
+		},
+		"collectionId": {
+			"type": "number"
+		},
+		"matches": {
+			"type": "object"
+		}
+	}
+}

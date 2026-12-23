@@ -5,6 +5,8 @@ import bookmarkMetadata from './bookmark/block.json';
 import BookmarkEdit from './bookmark/edit';
 import calloutMetadata from './callout/block.json';
 import CalloutEdit from './callout/edit';
+import customBlockMetadata from './custom-block/block.json';
+import CustomBlockEdit from './custom-block/edit';
 import dataViewMetadata from './data-view/block.json';
 import DataViewEdit from './data-view/edit';
 import documentCoverMetadata from './document-cover/block.json';
@@ -24,6 +26,7 @@ import './dateline';
 setBlockEdits( {
 	[ bookmarkMetadata.name ]: BookmarkEdit,
 	[ calloutMetadata.name ]: CalloutEdit,
+	[ customBlockMetadata.name ]: CustomBlockEdit,
 	[ dataViewMetadata.name ]: DataViewEdit,
 	[ documentCoverMetadata.name ]: DocumentCoverEdit,
 	[ documentIconMetadata.name ]: DocumentIconEdit,

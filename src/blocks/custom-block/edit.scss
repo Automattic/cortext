@@ -1,0 +1,45 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-custom-block__cover {
+	position: absolute;
+	inset: 0;
+}
+
+.cortext-custom-block-picker,
+.cortext-custom-block-manage,
+.cortext-custom-block-install {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-10;
+	align-items: flex-start;
+	width: 100%;
+}
+
+.cortext-custom-block-install > .components-base-control {
+	width: 100%;
+}
+
+.cortext-custom-block-review {
+	font-size: 13px;
+	text-wrap: pretty;
+
+	ul {
+		margin: 0 0 $grid-unit-10;
+		padding-left: $grid-unit-20;
+		list-style: disc;
+	}
+}
+
+.cortext-custom-block-source {
+	color: var(--cortext-text-muted);
+	overflow-wrap: anywhere;
+}
+
+.cortext-custom-block-review__actions {
+	display: flex;
+	gap: $grid-unit-10;
+}
+
+.cortext-custom-block-collection {
+	padding: 0 $grid-unit-20 $grid-unit-20;
+}

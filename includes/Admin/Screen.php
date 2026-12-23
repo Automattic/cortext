@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\CustomBlocks\Library as CustomBlocks;
 use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
@@ -122,6 +123,7 @@ final class Screen {
 			'capabilities'  => array(
 				'manageOptions' => current_user_can( 'manage_options' ),
 			),
+			'customBlocks'  => CustomBlocks::all(),
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
 			'menuSlug'      => self::MENU_SLUG,

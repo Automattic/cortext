@@ -84,12 +84,31 @@ function hydrateDataViews( container ) {
 		} );
 }
 
+// Runs the page's custom blocks, each in its own isolated frame.
+function hydrateCustomBlocks( container ) {
+	const blocks = container.querySelectorAll( '[data-cortext-custom-block]' );
+	if ( ! blocks.length ) {
+		return;
+	}
+	import(
+		/* webpackChunkName: "custom-block" */ './blocks/custom-block/CustomBlockFrame'
+	).then( ( { default: CustomBlockFrame } ) => {
+		blocks.forEach( ( el ) => {
+			const init = el.querySelector( '.cortext-custom-block-init' );
+			createRoot( el ).render(
+				<CustomBlockFrame { ...JSON.parse( init.textContent ) } />
+			);
+		} );
+	} );
+}
+
 // Brings the published page under `container` to life, on load and in the
 // peek.
 function hydrate( container ) {
 	hydrateDocumentIcons( container );
 	hydrateMentionIcons( container );
 	hydrateDataViews( container );
+	hydrateCustomBlocks( container );
 }
 
 hydrate( document );

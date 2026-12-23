@@ -48,3 +48,5 @@
 @use "./blocks/callout/edit" as callout-edit;
 @use "./blocks/bookmark/style" as bookmark;
 @use "./blocks/bookmark/edit" as bookmark-edit;
+@use "./blocks/custom-block/style" as custom-block;
+@use "./blocks/custom-block/edit" as custom-block-edit;

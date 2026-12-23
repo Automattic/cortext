@@ -1,0 +1,20 @@
+{
+	"name": "progress-tracker",
+	"title": "Progress tracker",
+	"description": "How much of a collection is done, by status.",
+	"version": "1.1.0",
+	"entry": "index.html",
+	"properties": [
+		{
+			"key": "status",
+			"label": "Status",
+			"types": [ "select", "checkbox" ],
+			"required": true
+		},
+		{
+			"key": "group",
+			"label": "Break down by",
+			"types": [ "select" ]
+		}
+	]
+}
