@@ -12,6 +12,15 @@ import {
 } from '../components/dropLanding';
 
 export const DROP_GHOST_CLASS = 'cortext-drop-ghost';
+// A block that makes room beside it does it slowly enough to follow.
+const BESIDE_DURATION = 300;
+const BESIDE_CLOSE_DURATION = 200;
+// A block keeps its height while something is beside it, so the page stays
+// still, unless it's shorter than this: then it grows to show what goes there.
+const BESIDE_MIN_HEIGHT = { row: 160, gallery: 120 };
+// How far the pointer can stray from the preview before it closes.
+const BESIDE_SLACK = { x: 24, y: 8 };
+const BESIDE_CLASS = `${ DROP_GHOST_CLASS }-beside`;
 const LAYOUT_CLASS = /^(is-layout-constrained$|wp-container-)/;
 // Media that would load again if copied: players, embeds and frames.
 const MEDIA = 'iframe, video, audio, object, embed';
@@ -54,8 +63,58 @@ html {
 	float: none !important;
 	margin-inline: 0 !important;
 }
-/* A selected image keeps its resize handles in the copy. */
-.${ DROP_GHOST_CLASS } .components-resizable-box__handle,
+/* In a row each copy is one of its items. */
+.${ DROP_GHOST_CLASS }.is-item {
+	max-height: min(40vh, 320px);
+}
+.wp-block-gallery > .${ DROP_GHOST_CLASS }.is-item,
+.${ BESIDE_CLASS } > .${ DROP_GHOST_CLASS }.is-item {
+	max-height: none;
+}
+.${ DROP_GHOST_CLASS }.is-item.is-capped,
+.${ BESIDE_CLASS } > .is-capped {
+	outline-offset: -1.5px;
+	overflow: clip;
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
+.${ BESIDE_CLASS } {
+	position: relative;
+	z-index: 1;
+	box-sizing: border-box;
+	pointer-events: none;
+}
+.${ BESIDE_CLASS }:not(.wp-block-gallery) {
+	flex-wrap: nowrap;
+	align-content: flex-start;
+}
+.${ BESIDE_CLASS } > * {
+	float: none !important;
+	margin: 0 !important;
+}
+.${ BESIDE_CLASS }.wp-block-gallery > figure.wp-block-image {
+	height: 100%;
+	min-height: 0;
+}
+.${ BESIDE_CLASS }.wp-block-gallery > figure.wp-block-image img {
+	min-height: 0;
+	/* A resized image keeps its width in a gallery. */
+	width: 100%;
+	height: 100% !important;
+	object-fit: cover;
+}
+.${ DROP_GHOST_CLASS }__placeholder {
+	flex: 1 1 0;
+	min-height: 0;
+	height: 100%;
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--cortext-accent, #3858e9) 14%, transparent);
+}
+.${ BESIDE_CLASS }:not(.wp-block-gallery) > :has(> .${ DROP_GHOST_CLASS }__placeholder) {
+	flex: 1 1 50%;
+	min-height: ${ BESIDE_MIN_HEIGHT.gallery }px;
+	align-self: stretch;
+	display: flex;
+}
 /* The editor's own count of blocks, next to the preview it hides here. */
 .block-editor-block-list__drag-count {
 	display: none !important;
@@ -125,6 +184,39 @@ function copyBlock( doc, clientId ) {
 		copy.style.display = '';
 		delete copy.dataset.dragPile;
 	}
+	return freeImage( copy );
+}
+
+// A selected image sits in a box with the size it has now, which would keep it
+// from taking the size of its new place.
+function freeImage( copy ) {
+	const box = copy.matches( '.wp-block-image' )
+		? copy.querySelector( '.components-resizable-box__container' )
+		: null;
+	if ( box ) {
+		const image = box.querySelector( 'img' );
+		if ( image && copy.classList.contains( 'is-resized' ) ) {
+			image.style.width = box.style.width;
+		}
+		box.replaceWith( ...( image ? [ image ] : [] ) );
+	}
+	return copy;
+}
+
+// Stands for a block that isn't in the document yet: an image, when there's one
+// to show, or a tinted box.
+function copyIncoming( doc, { name, url } ) {
+	const isImage = name === 'core/image';
+	const copy = doc.createElement( isImage ? 'figure' : 'div' );
+	copy.className = isImage ? 'wp-block wp-block-image' : 'wp-block';
+	const content = doc.createElement( url ? 'img' : 'div' );
+	if ( url ) {
+		content.src = url;
+		content.alt = '';
+	} else {
+		content.className = `${ DROP_GHOST_CLASS }__placeholder`;
+	}
+	copy.append( content );
 	return copy;
 }
 
@@ -145,6 +237,15 @@ function isInRow( element ) {
 		element.parentElement
 	);
 	return /flex|grid/.test( display );
+}
+
+function isRow( layout ) {
+	const { display, flexDirection } =
+		layout.ownerDocument.defaultView.getComputedStyle( layout );
+	return (
+		/grid/.test( display ) ||
+		( /flex/.test( display ) && ! /column/.test( flexDirection ) )
+	);
 }
 
 // Takes a block out of sight without `display: none`, which would make it
@@ -203,20 +304,38 @@ function surfaceBehind( element ) {
 	return {};
 }
 
+const incomingKey = ( index ) => `incoming-${ index }`;
+
+// Only a picture of where the blocks go: assistive technology reads the blocks
+// themselves, once they're there.
+function asPicture( element ) {
+	element.setAttribute( 'aria-hidden', 'true' );
+	element.inert = true;
+	return element;
+}
+
 /**
  * The copy for one drag in one canvas.
  *
  * @param {Document} doc       The canvas document.
  * @param {string[]} clientIds The dragged blocks, in order.
+ * @param {Object[]} incoming  Blocks that aren't in the document yet, by name
+ *                             and, for an image, address.
  * @return {?Object} What the copy can do, or null when none of the blocks is
  *                   in the canvas.
  */
-export function createDropGhost( doc, clientIds ) {
+export function createDropGhost( doc, clientIds, incoming = [] ) {
 	// By block, the copy of each.
 	const copies = new Map(
 		clientIds
 			.map( ( id ) => [ id, copyBlock( doc, id ) ] )
 			.filter( ( [ , copy ] ) => copy )
+			.concat(
+				incoming.map( ( block, index ) => [
+					incomingKey( index ),
+					copyIncoming( doc, block ),
+				] )
+			)
 	);
 	if ( ! copies.size ) {
 		return null;
@@ -224,24 +343,43 @@ export function createDropGhost( doc, clientIds ) {
 	const { defaultView } = doc;
 	const ghost = doc.createElement( 'div' );
 	ghost.className = DROP_GHOST_CLASS;
-	// Only a picture of where the blocks go: assistive technology reads the
-	// blocks themselves, once they're there.
-	ghost.setAttribute( 'aria-hidden', 'true' );
-	ghost.inert = true;
+	asPicture( ghost );
 	const content = doc.createElement( 'div' );
 	content.className = `${ DROP_GHOST_CLASS }__content`;
-	content.append( ...copies.values() );
 	const alignment = alignmentOf( [ ...copies.values() ] );
 	if ( alignment ) {
 		ghost.classList.add( alignment );
 	}
 	ghost.appendChild( content );
-	// In a row the copy takes the share of the space its block had, so the
-	// others keep their width.
 	const source = doc.getElementById( `block-${ clientIds[ 0 ] }` );
-	if ( source && isInRow( source ) ) {
-		ghost.style.flex = defaultView.getComputedStyle( source ).flex;
-	}
+	const draggedKeys = [ ...copies.keys() ];
+
+	// What's in the canvas now: the ghost with every copy in it, the copies
+	// themselves, or the block they go beside and them.
+	let shown = [];
+	let beside = null;
+	const takeOut = () => {
+		shown.forEach( ( element ) => element.remove() );
+		shown = [];
+		beside = null;
+	};
+	// In the order the editor puts them, whichever way the text runs.
+	const itemsBeside = ( { order, index, side } ) =>
+		side === 'left'
+			? [ ...draggedKeys, order[ index ] ]
+			: [ order[ index ], ...draggedKeys ];
+	const asItem = ( copy, isItem ) => {
+		copy.classList.toggle( DROP_GHOST_CLASS, isItem );
+		copy.classList.toggle( 'is-item', isItem );
+		copy.classList.remove( 'is-capped' );
+		copy.style.maxHeight = '';
+		return asPicture( copy );
+	};
+	const markCapped = ( element, inner = element ) =>
+		element.classList.toggle(
+			'is-capped',
+			inner.scrollHeight > inner.clientHeight + 1
+		);
 
 	// The copy can take less room than what it hides: a very tall block, or an
 	// empty line it replaces. If the document or the parent got shorter, the
@@ -261,7 +399,7 @@ export function createDropGhost( doc, clientIds ) {
 		`.is-root-container{min-height:${ heights.get(
 			layoutOf( doc, '' )
 		) }!important}` +
-		`.block-editor-block-list__layout:not(.is-root-container):has(> .${ DROP_GHOST_CLASS }){min-height:${ heights.get(
+		`.block-editor-block-list__layout:not(.is-root-container):has(> :is(.${ DROP_GHOST_CLASS }, .${ BESIDE_CLASS })){min-height:${ heights.get(
 			parent
 		) }!important}`;
 
@@ -274,116 +412,277 @@ export function createDropGhost( doc, clientIds ) {
 			doc.head.appendChild( style );
 		}
 	};
-	const hideBlocks = ( ids, parent ) =>
+	const hideBlocks = ( ids, parent, ...rules ) =>
 		applyStyles(
 			holdHeights( parent ),
-			...ids.map( ( id ) => hideRule( doc, id ) )
+			...ids.map( ( id ) => hideRule( doc, id ) ),
+			...rules
 		);
 
 	const dragged = clientIds
 		.map( ( id ) => `[data-block="${ id }"]` )
 		.join( ',' );
 	const slides = new Set();
+	// What's still sliding would measure off its place.
+	const settle = () => {
+		slides.forEach( ( slide ) => slide?.cancel() );
+		slides.clear();
+	};
 	// Where everything shows now, by block: the copy stands for the dragged
 	// blocks while it's there, and they stand for it before that.
 	const whereAll = () => {
 		const places = new Map();
 		const add = ( key, element ) => {
-			const { left, top, bottom, width } =
-				element.getBoundingClientRect();
+			const box = element.getBoundingClientRect();
+			const { top, bottom, height } = box;
+			// An image can be narrower than its block.
+			const image =
+				element.matches( '.wp-block-image' ) &&
+				element.querySelector( 'img' )?.getBoundingClientRect();
+			const { left, width } = image?.width ? image : box;
 			// The editor's stand-in for a block dragged by itself has no box.
 			if ( width ) {
-				places.set( key, { element, left, top, bottom } );
+				places.set( key, {
+					element,
+					left,
+					top,
+					bottom,
+					width,
+					height,
+					spare: [
+						left - box.left,
+						box.width - width - left + box.left,
+					],
+				} );
 			}
 		};
+		// What's inside a dragged block is hidden with it, and comes back with
+		// it. So does a block with something beside it.
+		const hidden = [
+			dragged,
+			beside && `[data-block="${ beside.clientId }"]`,
+		]
+			.filter( Boolean )
+			.join( ',' );
 		doc.querySelectorAll( '.is-root-container [data-block]' ).forEach(
 			( element ) => {
-				// What's inside a dragged block is hidden with it, and comes
-				// back with it.
 				if (
-					! ghost.isConnected ||
-					! element.parentElement.closest( dragged )
+					! shown.length ||
+					! hidden ||
+					! element.parentElement.closest( hidden )
 				) {
 					add( element.dataset.block, element );
 				}
 			}
 		);
-		if ( ghost.isConnected ) {
+		if ( shown.length ) {
 			copies.forEach( ( copy, id ) => add( id, copy ) );
+		}
+		if ( beside ) {
+			add( beside.clientId, beside.copy );
+		}
+		if ( ghost.isConnected ) {
 			add( ghost, ghost );
-		} else if ( places.has( clientIds[ 0 ] ) ) {
-			places.set( ghost, places.get( clientIds[ 0 ] ) );
+		} else if ( places.has( draggedKeys[ 0 ] ) ) {
+			places.set( ghost, places.get( draggedKeys[ 0 ] ) );
 		}
 		return places;
 	};
+	const isResized = ( from, to ) => Math.abs( from.width - to.width ) >= 1;
+	const isRightToLeft = ( element ) =>
+		defaultView.getComputedStyle( element ).direction === 'rtl';
+
+	// Items of a row that change width do it together, out of the flow, so each
+	// one goes straight from its old box to the new one. The row keeps its
+	// height meanwhile.
+	const resizeItem = ( element, from, to, outer, timing ) => {
+		const row = element.parentElement;
+		const box = row.getBoundingClientRect();
+		const isGallery = row.classList.contains( 'wp-block-gallery' );
+		const frame = ( { left, top, width, height }, { x, y } ) => ( {
+			position: 'absolute',
+			left: `${ left - x - box.left - row.clientLeft }px`,
+			top: `${ top - y - box.top - row.clientTop }px`,
+			right: 'auto',
+			bottom: 'auto',
+			boxSizing: 'border-box',
+			width: `${ width }px`,
+			minWidth: '0px',
+			maxWidth: 'none',
+			margin: '0px',
+			// A gallery crops its images. Elsewhere they keep their shape, and
+			// text takes the lines it needs.
+			...( isGallery ? { height: `${ height }px` } : {} ),
+		} );
+		return element.animate(
+			[ frame( from, outer ), frame( to, { x: 0, y: 0 } ) ],
+			timing
+		);
+	};
+	const holdRow = ( row, timing ) => {
+		const { height } = row.getBoundingClientRect();
+		const isStatic =
+			defaultView.getComputedStyle( row ).position === 'static';
+		const frame = {
+			minHeight: `${ height }px`,
+			boxSizing: 'border-box',
+			...( isStatic ? { position: 'relative' } : {} ),
+		};
+		return row.animate( [ frame, frame ], timing );
+	};
+
 	// Slides everything in view from where it showed to where it is now, so
 	// nothing jumps, blinks or shows twice.
-	const slideFrom = ( before ) => {
-		// What's still sliding would measure off its place.
-		slides.forEach( ( slide ) => slide?.cancel() );
-		slides.clear();
-		const isCopyShown = ghost.isConnected;
+	const slideFrom = ( before, duration = DROP_RETURN_DURATION ) => {
+		settle();
+		const timing = { duration, easing: DROP_EASING };
+		const isStacked = ghost.isConnected;
 		const moves = new Map();
 		const isInView = ( { top, bottom } ) =>
 			bottom > 0 && top < defaultView.innerHeight;
-		whereAll().forEach( ( place, key ) => {
-			const { element } = place;
+		const places = whereAll();
+		// What wasn't in the document opens from the edge it goes on.
+		if ( beside ) {
+			incoming.forEach( ( block, index ) => {
+				const key = incomingKey( index );
+				const to = places.get( key );
+				if ( to && ! before.has( key ) ) {
+					const isFirst = beside.items[ 0 ] !== beside.clientId;
+					const isAtLeft =
+						isFirst !== isRightToLeft( beside.element );
+					before.set( key, {
+						...to,
+						left: isAtLeft ? to.left : to.left + to.width,
+						width: 0,
+					} );
+				}
+			} );
+		}
+		const rows = new Set();
+		places.forEach( ( to, key ) => {
 			const from = before.get( key );
+			if (
+				from &&
+				isInRow( to.element ) &&
+				( isResized( from, to ) ||
+					( Math.abs( from.height - to.height ) >= 1 &&
+						to.element.parentElement.matches(
+							'.wp-block-gallery'
+						) ) )
+			) {
+				rows.add( to.element.parentElement );
+			}
+		} );
+		const held = new Set();
+		places.forEach( ( place, key ) => {
+			const { element } = place;
 			const isDragged = copies.has( key );
-			// The copy moves as one, and hides the blocks meanwhile.
-			if ( ! from || ( isDragged && isCopyShown ) ) {
+			// The ghost moves as one, and hides the blocks meanwhile.
+			if (
+				( isDragged && isStacked ) ||
+				( key === ghost && ! isStacked )
+			) {
 				return;
 			}
-			if ( key === ghost && ! isCopyShown ) {
-				return;
-			}
+			const row = element.parentElement;
 			// A block inside another one that slides already moves with it.
-			const outer = moves.get(
-				element.parentElement.closest( '[data-block]' )
-			) ?? { x: 0, y: 0 };
-			const x = from.left - place.left;
-			const y = from.top - place.top;
+			const outer = moves.get( row.closest( '[data-block]' ) ) ?? {
+				x: 0,
+				y: 0,
+			};
+			if ( outer.isLive ) {
+				moves.set( element, outer );
+				return;
+			}
+			const from = before.get( key );
+			// What's dragged passes over the rest.
+			const over =
+				isDragged || key === ghost
+					? { zIndex: 1, ...surfaceBehind( row ) }
+					: {};
+			if ( rows.has( row ) ) {
+				if ( ! held.has( row ) ) {
+					held.add( row );
+					slides.add( holdRow( row, timing ) );
+				}
+				slides.add(
+					resizeItem( element, from ?? place, place, outer, timing )
+				);
+				if ( isDragged ) {
+					slides.add( element.animate( [ over, over ], timing ) );
+				}
+				moves.set( element, { x: 0, y: 0, isLive: true } );
+				return;
+			}
+			if ( ! from ) {
+				return;
+			}
+			let x = from.left - place.left;
+			let y = from.top - place.top;
+			// A block that gets wider uncovers the rest of it.
+			const isWider = place.width - from.width >= 1;
+			let clip = {};
+			if ( isWider ) {
+				const isImage = element.matches( '.wp-block-image' );
+				const width = place.width - from.width;
+				const height = Math.max( 0, place.height - from.height );
+				let atLeft = isRightToLeft( element ) ? width : 0;
+				if ( isImage ) {
+					atLeft = width / 2;
+				}
+				const atTop = isImage ? height / 2 : 0;
+				x -= atLeft;
+				y -= atTop;
+				clip = {
+					clipPath: `inset(${ atTop }px ${
+						width - atLeft + place.spare[ 1 ]
+					}px ${ height - atTop }px ${
+						atLeft + place.spare[ 0 ]
+					}px)`,
+				};
+			}
 			const by = { x: x - outer.x, y: y - outer.y };
 			if (
-				( Math.abs( by.x ) < 1 && Math.abs( by.y ) < 1 ) ||
+				( ! isWider && Math.abs( by.x ) < 1 && Math.abs( by.y ) < 1 ) ||
 				Math.abs( y ) > defaultView.innerHeight ||
 				! ( isInView( from ) || isInView( place ) )
 			) {
 				moves.set( element, outer );
 				return;
 			}
-			moves.set( element, { x, y } );
-			// What's dragged passes over the rest.
-			const over =
-				isDragged || key === ghost
-					? { zIndex: 1, ...surfaceBehind( element.parentElement ) }
-					: {};
+			moves.set( element, { x, y, isLive: isWider } );
 			slides.add(
 				element.animate(
 					[
 						{
 							transform: `translate(${ by.x }px, ${ by.y }px)`,
+							...clip,
 							...over,
 						},
-						{ transform: 'none', ...over },
+						{
+							transform: 'none',
+							...( isWider ? { clipPath: 'inset(0px)' } : {} ),
+							...over,
+						},
 					],
-					{ duration: DROP_RETURN_DURATION, easing: DROP_EASING }
+					timing
 				)
 			);
 		} );
 	};
-	const slide = ( change ) => {
+	const slide = ( change, duration ) => {
 		if ( ! canAnimateDrop( defaultView ) ) {
 			change();
 			return;
 		}
 		const before = whereAll();
+		settle();
 		change();
-		slideFrom( before );
+		slideFrom( before, duration );
 	};
 
 	const rest = () => {
-		ghost.remove();
+		takeOut();
 		applyStyles( ...clientIds.map( ( id ) => restRule( doc, id ) ) );
 	};
 
@@ -392,8 +691,8 @@ export function createDropGhost( doc, clientIds ) {
 		 * Shows the blocks in their place, as they were before the drag.
 		 */
 		rest() {
-			if ( ghost.isConnected ) {
-				slide( rest );
+			if ( shown.length ) {
+				slide( rest, beside ? BESIDE_CLOSE_DURATION : undefined );
 			} else {
 				rest();
 			}
@@ -402,24 +701,40 @@ export function createDropGhost( doc, clientIds ) {
 		/**
 		 * Gives way to the blocks, about to move where the copy is.
 		 *
+		 * @param {?Object} spot The spot, for a drop beside a block: the
+		 *                       editor puts new blocks there, in a new parent.
 		 * @return {Function} Call it once they moved. A long block takes more
 		 *                    room than its copy: this slides what's around it.
 		 */
-		land() {
+		land( spot ) {
 			const before = whereAll();
+			settle();
 			rest();
 			return () => {
-				if ( canAnimateDrop( defaultView ) ) {
-					slideFrom( before );
+				if ( ! canAnimateDrop( defaultView ) ) {
+					return;
 				}
+				if ( spot ) {
+					const isNew = ( { dataset } ) =>
+						dataset.block && ! spot.order.includes( dataset.block );
+					const parent = Array.from(
+						layoutOf( doc, spot.rootClientId )?.children ?? []
+					).find( isNew );
+					const items = itemsBeside( spot );
+					Array.from(
+						( parent && layoutOf( doc, parent.dataset.block ) )
+							?.children ?? []
+					)
+						.filter( isNew )
+						.forEach( ( { dataset }, index ) => {
+							const from = before.get( items[ index ] );
+							if ( from ) {
+								before.set( dataset.block, from );
+							}
+						} );
+				}
+				slideFrom( before, spot ? BESIDE_DURATION : undefined );
 			};
-		},
-
-		/**
-		 * Stops showing the copy, but leaves everything around it still.
-		 */
-		conceal() {
-			ghost.style.visibility = 'hidden';
 		},
 
 		/**
@@ -449,11 +764,11 @@ export function createDropGhost( doc, clientIds ) {
 				rest();
 				return false;
 			}
-			ghost.style.visibility = '';
+			const isItem = isRow( layout );
 			const change = () => {
 				// The space the blocks leave above the view would pull
 				// everything in it up.
-				const left = ghost.isConnected ? ghost : source;
+				const left = shown[ 0 ] ?? source;
 				const neighbour =
 					doc.getElementById( `block-${ order[ index - 1 ] }` ) ??
 					reference;
@@ -461,6 +776,7 @@ export function createDropGhost( doc, clientIds ) {
 					left?.getBoundingClientRect().bottom < 0 && neighbour;
 				const top =
 					isAboveView && neighbour.getBoundingClientRect().top;
+				takeOut();
 				hideBlocks(
 					[ ...clientIds, replacedClientId ].filter( Boolean ),
 					layout
@@ -473,7 +789,21 @@ export function createDropGhost( doc, clientIds ) {
 						LAYOUT_CLASS.test( name )
 					),
 				].join( ' ' );
-				layout.insertBefore( ghost, reference ?? null );
+				copies.forEach( ( copy ) => asItem( copy, isItem ) );
+				if ( isItem ) {
+					shown = [ ...copies.values() ];
+				} else {
+					content.append( ...copies.values() );
+					shown = [ ghost ];
+				}
+				shown.forEach( ( element ) =>
+					layout.insertBefore( element, reference ?? null )
+				);
+				if ( isItem ) {
+					shown.forEach( ( copy ) => markCapped( copy ) );
+				} else {
+					markCapped( ghost, content );
+				}
 				if ( isAboveView ) {
 					defaultView.scrollBy( {
 						top: neighbour.getBoundingClientRect().top - top,
@@ -481,19 +811,148 @@ export function createDropGhost( doc, clientIds ) {
 					} );
 				}
 			};
-			slide( change );
-			ghost.classList.toggle(
-				'is-capped',
-				content.scrollHeight > content.clientHeight
-			);
+			slide( change, beside ? BESIDE_CLOSE_DURATION : undefined );
 			return true;
+		},
+
+		/**
+		 * Shows the row or gallery the drop makes: the block at `index` makes
+		 * room beside it for the copies. All of it takes the height the block
+		 * has, so what's under it stays still.
+		 *
+		 * @param {Object}   spot
+		 * @param {string}   spot.rootClientId The parent, '' for the document.
+		 * @param {number}   spot.index        The block's place in it.
+		 * @param {string[]} spot.order        The parent's children, from the
+		 *                                     store.
+		 * @param {string}   spot.side         The side, 'left' or 'right'.
+		 * @param {boolean}  spot.isGallery    Whether it makes a gallery.
+		 * @param {?Object}  pointer           Where the pointer is.
+		 * @return {boolean} Whether it's in the canvas.
+		 */
+		placeBeside( spot, pointer ) {
+			const { rootClientId, index, order, isGallery } = spot;
+			const layout = layoutOf( doc, rootClientId );
+			const clientId = order[ index ];
+			const block = doc.getElementById( `block-${ clientId }` );
+			if ( ! layout || block?.parentNode !== layout ) {
+				rest();
+				return false;
+			}
+			slide( () => {
+				takeOut();
+				hideBlocks( clientIds, layout );
+				const { left, width, height } = block.getBoundingClientRect();
+				const { marginTop, marginBottom } =
+					defaultView.getComputedStyle( block );
+
+				const element = asPicture( doc.createElement( 'div' ) );
+				element.className = [
+					BESIDE_CLASS,
+					'wp-block is-layout-flex',
+					isGallery
+						? 'wp-block-gallery has-nested-images columns-default is-cropped wp-block-gallery-is-layout-flex'
+						: 'wp-block-group wp-block-group-is-layout-flex is-nowrap',
+				].join( ' ' );
+				// The theme's spacing rules can be important too.
+				const setMargin = ( side, value ) =>
+					element.style.setProperty(
+						`margin-${ side }`,
+						value,
+						'important'
+					);
+				setMargin( 'top', marginTop );
+				setMargin( 'bottom', marginBottom );
+				const copy = freeImage( cloneBlockForGhost( block ) );
+				copies.forEach( ( item ) => asItem( item, true ) );
+				const items = itemsBeside( spot );
+				element.append(
+					...items.map( ( key ) => copies.get( key ) ?? copy )
+				);
+				block.after( element );
+				shown = [ element ];
+				beside = { clientId, copy, element, items, side: spot.side };
+
+				const room = Math.max(
+					height,
+					Math.min(
+						element.getBoundingClientRect().height,
+						BESIDE_MIN_HEIGHT[ isGallery ? 'gallery' : 'row' ]
+					)
+				);
+				element.style.height = `${ room }px`;
+				if ( ! isGallery ) {
+					Array.from( element.children ).forEach( ( item ) => {
+						item.style.maxHeight = `${ room }px`;
+						markCapped( item );
+					} );
+				}
+
+				// The block itself hides under it, where it was, for the editor
+				// to measure.
+				const pin = ( x, y ) =>
+					hideBlocks(
+						clientIds,
+						layout,
+						`#block-${ clientId }{position:absolute!important;visibility:hidden!important;float:none!important;box-sizing:border-box!important;width:${ width }px!important;max-width:none!important;height:${ room }px!important;margin:0!important;transform:translate(${ x }px,${ y }px)!important}`
+					);
+				pin( 0, 0 );
+
+				// Without the space the dragged blocks took above it, it would
+				// slide from under the pointer.
+				const { bottom } = element.getBoundingClientRect();
+				if ( pointer && pointer.y > bottom - BESIDE_SLACK.y ) {
+					setMargin(
+						'top',
+						`${
+							parseFloat( marginTop ) +
+							pointer.y -
+							bottom +
+							BESIDE_SLACK.y
+						}px`
+					);
+				}
+
+				const pinned = block.getBoundingClientRect();
+				pin(
+					left - pinned.left,
+					element.getBoundingClientRect().top - pinned.top
+				);
+			}, BESIDE_DURATION );
+			return true;
+		},
+
+		/**
+		 * Whether the pointer is still over the side that opened. The editor
+		 * only takes the last 30 pixels of a block for its side, so without
+		 * this a small move would close it.
+		 *
+		 * @param {Object} pointer
+		 * @param {number} pointer.x
+		 * @param {number} pointer.y
+		 * @return {boolean} Whether to keep it open.
+		 */
+		isOverBeside( { x, y } ) {
+			if ( ! beside ) {
+				return false;
+			}
+			const { left, width, top, bottom } =
+				beside.element.getBoundingClientRect();
+			const middle = left + width / 2;
+			return (
+				y > top - BESIDE_SLACK.y &&
+				y < bottom + BESIDE_SLACK.y &&
+				( beside.side === 'left'
+					? x < middle + BESIDE_SLACK.x
+					: x > middle - BESIDE_SLACK.x )
+			);
 		},
 
 		/**
 		 * Leaves the canvas as it was before the drag.
 		 */
 		remove() {
-			ghost.remove();
+			takeOut();
 			style.remove();
 		},
 	};

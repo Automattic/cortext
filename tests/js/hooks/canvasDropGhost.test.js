@@ -304,6 +304,100 @@ describe( 'createDropGhost', () => {
 		expect( doc.head.innerHTML ).toBe( '' );
 	} );
 
+	describe( 'beside a block', () => {
+		const order = [ 'first', 'columns', 'group', 'moved' ];
+		const beside = ( doc ) =>
+			doc.querySelector( `.${ DROP_GHOST_CLASS }-beside` );
+		const texts = ( doc ) =>
+			Array.from( beside( doc ).children, ( item ) =>
+				item.textContent.trim()
+			);
+
+		it.each( [
+			[ 'left', [ 'Moved text', 'First' ] ],
+			[ 'right', [ 'First', 'Moved text' ] ],
+		] )( 'shows the block and the copy, on its %s', ( side, expected ) => {
+			const doc = canvas();
+			const spot = { rootClientId: '', index: 0, order, side };
+
+			expect(
+				createDropGhost( doc, [ 'moved' ] ).placeBeside( spot, null )
+			).toBe( true );
+			expect( texts( doc ) ).toEqual( expected );
+			expect( beside( doc ).previousElementSibling.id ).toBe(
+				'block-first'
+			);
+			expect( beside( doc ).inert ).toBe( true );
+			const styles = doc.head.querySelector( 'style' ).textContent;
+			expect( styles ).toContain( '#block-moved{' );
+			expect( styles ).toContain( '#block-first{position:absolute' );
+		} );
+
+		it( 'looks like the block the drop makes', () => {
+			const doc = canvas();
+			const ghost = createDropGhost( doc, [ 'moved' ] );
+			const spot = { rootClientId: '', index: 0, order, side: 'left' };
+
+			ghost.placeBeside( { ...spot, isGallery: true }, null );
+			expect( beside( doc ).matches( '.wp-block-gallery' ) ).toBe( true );
+			ghost.placeBeside( { ...spot, isGallery: false }, null );
+			expect( beside( doc ).matches( '.wp-block-group.is-nowrap' ) ).toBe(
+				true
+			);
+		} );
+
+		it( 'stands a box for a file that isn’t in the document yet', () => {
+			const doc = canvas();
+			createDropGhost( doc, [], [ { name: 'core/image' } ] ).placeBeside(
+				{ rootClientId: '', index: 0, order, side: 'right' },
+				null
+			);
+
+			expect(
+				beside( doc ).lastChild.matches( 'figure.wp-block-image' )
+			).toBe( true );
+		} );
+
+		it( 'gives way to a spot between blocks, and leaves nothing', () => {
+			const doc = canvas();
+			const before = doc.body.innerHTML;
+			const ghost = createDropGhost( doc, [ 'moved' ] );
+			ghost.placeBeside(
+				{ rootClientId: '', index: 0, order, side: 'left' },
+				null
+			);
+			ghost.place( { rootClientId: '', index: 2, order } );
+			expect( beside( doc ) ).toBe( null );
+			expect( ghostIn( doc ).nextElementSibling.id ).toBe(
+				'block-group'
+			);
+
+			ghost.remove();
+			expect( doc.body.innerHTML ).toBe( before );
+		} );
+
+		it( 'stays open over the half it opened, and no further', () => {
+			const doc = canvas();
+			const ghost = createDropGhost( doc, [ 'moved' ] );
+			expect( ghost.isOverBeside( { x: 0, y: 0 } ) ).toBe( false );
+			ghost.placeBeside(
+				{ rootClientId: '', index: 0, order, side: 'right' },
+				null
+			);
+			beside( doc ).getBoundingClientRect = () => ( {
+				left: 100,
+				width: 600,
+				top: 50,
+				bottom: 150,
+			} );
+
+			expect( ghost.isOverBeside( { x: 690, y: 100 } ) ).toBe( true );
+			expect( ghost.isOverBeside( { x: 410, y: 145 } ) ).toBe( true );
+			expect( ghost.isOverBeside( { x: 300, y: 100 } ) ).toBe( false );
+			expect( ghost.isOverBeside( { x: 690, y: 170 } ) ).toBe( false );
+		} );
+	} );
+
 	describe( 'motion', () => {
 		const originalMatchMedia = window.matchMedia;
 		const originalAnimate = window.Element.prototype.animate;

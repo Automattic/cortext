@@ -3,7 +3,11 @@
  * the dragged blocks goes for each drop the editor can do.
  */
 
-import { copySpot } from '../../../src/hooks/useBlockDropCopy';
+import {
+	canOpenBeside,
+	copySpot,
+	incomingBlocks,
+} from '../../../src/hooks/useBlockDropCopy';
 
 const ORDER = {
 	'': [ 'title', 'properties', 'first', 'empty', 'last' ],
@@ -49,9 +53,70 @@ describe( 'copySpot', () => {
 		).toBe( 'empty' );
 	} );
 
-	it( 'leaves a drop beside a block to the editor’s own line', () => {
+	it( 'says which side of a block the drop goes on', () => {
 		expect(
-			spotFor( { rootClientId: '', index: 2, operation: 'group' } )
-		).toBe( null );
+			spotFor( {
+				rootClientId: '',
+				index: 2,
+				operation: 'group',
+				nearestSide: 'left',
+			} )
+		).toMatchObject( { rootClientId: '', index: 2, side: 'left' } );
+	} );
+} );
+
+describe( 'canOpenBeside', () => {
+	const select = {
+		getBlockParents: ( id ) => ( id === 'inside' ? [ 'last' ] : [] ),
+	};
+	const canOpen = ( index, dragged ) =>
+		canOpenBeside(
+			select,
+			{ rootClientId: '', index, order: ORDER[ '' ] },
+			dragged,
+			BODY_START
+		);
+
+	it( 'makes room beside a block of the document', () => {
+		expect( canOpen( 2, [ 'last' ] ) ).toBe( true );
+	} );
+
+	it( 'leaves alone the header, the dragged blocks and what holds them', () => {
+		expect( canOpen( 1, [ 'last' ] ) ).toBe( false );
+		expect( canOpen( 2, [ 'empty', 'first' ] ) ).toBe( false );
+		expect( canOpen( 4, [ 'inside' ] ) ).toBe( false );
+	} );
+} );
+
+describe( 'incomingBlocks', () => {
+	const files = ( ...types ) => ( {
+		types: [ 'Files' ],
+		items: types.map( ( type ) => ( { kind: 'file', type } ) ),
+	} );
+
+	it( 'takes a lone image for an image and other files for files', () => {
+		const image = [ { name: 'core/image' } ];
+		const file = [ { name: 'core/file' } ];
+		expect( incomingBlocks( files( 'image/png' ) ) ).toEqual( image );
+		expect( incomingBlocks( files( '' ) ) ).toEqual( image );
+		expect( incomingBlocks( files( 'application/pdf' ) ) ).toEqual( file );
+		expect( incomingBlocks( files( 'image/png', 'image/png' ) ) ).toEqual(
+			file
+		);
+	} );
+
+	it( 'reads the blocks an inserter drag announces', () => {
+		expect(
+			incomingBlocks( {
+				types: [ 'wp-block:core/heading' ],
+				items: [],
+			} )
+		).toEqual( [ { name: 'core/heading' } ] );
+	} );
+
+	it( 'says nothing about any other drag', () => {
+		expect( incomingBlocks( { types: [ 'text/html' ], items: [] } ) ).toBe(
+			null
+		);
 	} );
 } );
