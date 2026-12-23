@@ -206,6 +206,11 @@ jest.mock( '../../../src/hooks/useRelationTargetStatuses', () => ( {
 	default: () => mockRelationTargetStatuses.current,
 } ) );
 
+const mockTouchRecent = jest.fn();
+jest.mock( '../../../src/hooks/useRecents', () => ( {
+	useRecents: () => ( { touchRecent: mockTouchRecent } ),
+} ) );
+
 import { useDispatch, useSelect } from '@wordpress/data';
 import { closestCenter, pointerWithin, useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
@@ -225,6 +230,7 @@ describe( 'RowProperties', () => {
 		mockDndProps = null;
 		mockSortableContextProps = null;
 		mockSaveEntityRecord.mockReset();
+		mockTouchRecent.mockReset();
 		closestCenter.mockReset();
 		pointerWithin.mockReset();
 		useDroppable.mockReturnValue( {
@@ -423,6 +429,7 @@ describe( 'RowProperties', () => {
 				)
 			);
 			expect( mockEditPost ).not.toHaveBeenCalled();
+			expect( mockTouchRecent ).not.toHaveBeenCalled();
 		} finally {
 			jest.useRealTimers();
 		}

@@ -96,6 +96,7 @@ describe( 'useCreateFromTemplateAndOpen', () => {
 
 		expect( mockCreateRowDocument ).toHaveBeenCalledWith( {
 			collectionId: 7,
+			recordRecent: false,
 		} );
 		expect( mockNavigate ).toHaveBeenCalledWith(
 			expect.objectContaining( {
