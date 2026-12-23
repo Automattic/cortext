@@ -563,13 +563,10 @@ describe( 'mention icons', () => {
 		expect( mentionIconForRecord( { cortext_defines_trait: true } ) ).toBe(
 			'{"type":"wp","name":"collection"}'
 		);
-		expect( mentionIconForRecord( { cortext_in_tree: false } ) ).toBe(
-			'{"type":"wp","name":"listItem"}'
-		);
 		expect(
 			mentionIconForRecord( {
 				crtxt_trait: [ 5 ],
-				cortext_in_tree: true,
+				cortext_in_tree: false,
 			} )
 		).toBe( '' );
 		expect( mentionIconForRecord( {} ) ).toBe( '' );
@@ -640,7 +637,7 @@ describe( 'mention icons', () => {
 		await hydrateMentionIcons( document );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color',
+			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_linked_color',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-wp' ) ).toBe(
 			'chartBar'
@@ -865,7 +862,7 @@ describe( 'mention icons', () => {
 		} );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color',
+			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_linked_color',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-color' ) ).toBe(
 			'purple'

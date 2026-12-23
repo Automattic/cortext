@@ -31,7 +31,7 @@ function hydrateDocumentIcons( container ) {
 		return;
 	}
 	import(
-		/* webpackChunkName: "document-icon-wp-frontend" */ './components/DocumentIconWp'
+		/* webpackChunkName: "document-icon-wp" */ './components/DocumentIconWp'
 	).then( ( { default: DocumentIconWp } ) => {
 		markers.forEach( ( el ) => {
 			const name = el.getAttribute( 'data-icon' );

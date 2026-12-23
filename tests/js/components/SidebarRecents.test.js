@@ -27,8 +27,6 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
-	customPostType: 'custom-post-type',
-	listItem: 'list-item',
 	table: 'table',
 	Icon: ( { icon } ) => <span data-testid={ `icon-${ icon }` } />,
 } ) );
@@ -274,8 +272,6 @@ describe( 'SidebarRecents animation', () => {
 	} );
 
 	it( 'shows a row recent with its custom icon when set', () => {
-		// A row that has a `cortext_document_icon` stored renders that glyph
-		// instead of the generic list-item fallback.
 		const row = rowRecent( 11, 'Ada Lovelace', 'People' );
 		row.icon = JSON.stringify( { type: 'wp', name: 'people' } );
 		mockRecents = [ row ];
@@ -286,8 +282,5 @@ describe( 'SidebarRecents animation', () => {
 		expect(
 			container.querySelector( '[data-testid="document-icon"]' )
 		).toBeInTheDocument();
-		expect(
-			container.querySelector( '[data-testid="icon-list-item"]' )
-		).toBeNull();
 	} );
 } );

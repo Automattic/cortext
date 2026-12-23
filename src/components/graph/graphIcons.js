@@ -65,9 +65,7 @@ function loadedGlyph( onLoad ) {
 		return Glyph;
 	}
 	if ( ! waitingForGlyphs.size ) {
-		import(
-			/* webpackChunkName: "document-icon-wp-admin" */ '../DocumentIconWp'
-		)
+		import( /* webpackChunkName: "document-icon-wp" */ '../DocumentIconWp' )
 			.then( ( module ) => {
 				Glyph = module.default;
 				waitingForGlyphs.forEach( ( callback ) => callback() );

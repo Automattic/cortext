@@ -18,6 +18,7 @@ import {
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
 import { peopleFromValue } from '../components/fields/PersonChips';
+import PublicTitle from '../components/PublicTitle';
 import RelationRefChips from '../components/relations/RelationRefChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
@@ -64,15 +65,8 @@ const TITLE_FIELD = {
 	enableSorting: false,
 	filterBy: publicFilterByForType( 'text' ),
 	getValue: ( { item } ) => textValue( item?.title?.rendered ),
-	// A row readers can open links to its page.
-	render: ( { item } ) =>
-		item?.link ? (
-			<a className="cortext-public-row-link" href={ item.link }>
-				{ item?.title?.rendered ?? '' }
-			</a>
-		) : (
-			item?.title?.rendered ?? ''
-		),
+	rendersIcon: true,
+	render: ( { item } ) => <PublicTitle item={ item } />,
 };
 
 // Where a related document's chip leads: its page, when readers can open it.

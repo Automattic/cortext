@@ -7,7 +7,7 @@ import {
 } from '@wordpress/components';
 import { useMergeRefs } from '@wordpress/compose';
 import { DataViews } from '@wordpress/dataviews/wp';
-import { useDispatch } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import {
 	useCallback,
 	useEffect,
@@ -22,6 +22,7 @@ import {
 	copy,
 	lock,
 	people as peopleIcon,
+	plus,
 	starEmpty,
 	starFilled,
 	trash,
@@ -125,6 +126,11 @@ import { useCollectionFieldsContext } from './CollectionFieldsContext';
 import { toDataViewId, toRecordId } from '../hooks/fieldIds';
 import { warnBeforeLeaving } from '../utils/leaveWarning';
 import useCollectionRows from '../hooks/useCollectionRows';
+import useSubItemRows from '../hooks/useSubItemRows';
+import { selectSubItemsSettings } from '../hooks/useSubItemsSwitch';
+import { SubItemsViewOption } from './SubItemsSwitch';
+import { canNestView, settleFromTheTop } from './subItems';
+import { createRowDocument } from './rowDocumentCreation';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
 import {
@@ -243,6 +249,13 @@ export default function CollectionDataViews( {
 	// the user just created. `null` on first run means the saved view should
 	// stay untouched.
 	const knownFieldIdsRef = useRef( null );
+	// Known as soon as the two properties are, before the rows reload.
+	const subItemsSettings = useSelect(
+		( select ) => selectSubItemsSettings( select, collectionId ),
+		[ collectionId ]
+	);
+	// The Parent column sub-items came with, which the table doesn't scroll to.
+	const addedParentFieldRef = useRef( null );
 
 	// A view grouped by buckets, like dates by month, groups by a field of
 	// its own, sortable here so rows sorted on the client keep its groups
@@ -295,11 +308,16 @@ export default function CollectionDataViews( {
 		return normalizeView( view, validIds, { fields: availableFields } );
 	}, [ view, availableFields, isResolving ] );
 
+	// A table without groups, search or filters shows sub-items under
+	// their parent, so it reads its top level and each open row's sub-items.
+	const canNest = canNestView( reconciledView );
 	const {
 		data,
+		collection: rowsCollection,
 		calculations: serverCalculations,
 		paginationInfo: serverPaginationInfo,
 		lastValidPage,
+		loadSeq,
 		isLoading,
 		hasResolved: rowsReadResolved,
 		error: rowError,
@@ -307,14 +325,21 @@ export default function CollectionDataViews( {
 		mutateRows,
 		patchRow,
 		queryMode,
+		queryArgs,
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
 		availableFields,
-		// The board shows every row, so it loads them all and filters and
-		// sorts them here.
-		{ forceClient: view?.type === BOARD_LAYOUT_TYPE }
+		{
+			// The board shows every row, so it loads them all and filters
+			// and sorts them here.
+			forceClient: view?.type === BOARD_LAYOUT_TYPE,
+			topLevel: canNest,
+		}
 	);
+	// The collection's parent and sub-items properties, when it has sub-items.
+	const subItemFields = rowsCollection?.sub_items ?? null;
+	const isNested = canNest && Boolean( subItemFields );
 
 	useEffect( () => {
 		if ( view?.type ) {
@@ -416,7 +441,7 @@ export default function CollectionDataViews( {
 		} ) );
 	}, [] );
 
-	const { data: dataFiltered, paginationInfo: clientPaginationInfo } =
+	const { data: pageRows, paginationInfo: clientPaginationInfo } =
 		useMemo( () => {
 			if ( isServerPaginated ) {
 				return {
@@ -454,6 +479,57 @@ export default function CollectionDataViews( {
 	const activePaginationInfo = isServerPaginated
 		? serverPaginationInfo
 		: clientPaginationInfo;
+
+	// The server orders sub-items like the page; a view that sorts in the
+	// browser orders each parent's here.
+	const sortSubItems = useMemo(
+		() =>
+			isServerPaginated
+				? undefined
+				: ( level ) =>
+						filterSortAndPaginateWithGroups(
+							level,
+							{ sort: dataViewsView?.sort },
+							availableFields
+						).data,
+		[ availableFields, dataViewsView?.sort, isServerPaginated ]
+	);
+	const showSubItemsError = useCallback( () => {
+		createErrorNotice( __( "Couldn't load the sub-items.", 'cortext' ), {
+			id: 'cortext-sub-items-load-failed',
+			type: 'snackbar',
+		} );
+	}, [ createErrorNotice ] );
+	// The page's rows, with the sub-items of each open row after it.
+	const {
+		rows: dataFiltered,
+		depths: subItemDepths,
+		expandedIds: expandedRowIds,
+		expandRow,
+		toggleRow,
+		patchRow: patchSubItemRow,
+	} = useSubItemRows( {
+		collectionId,
+		isNested,
+		rows: pageRows,
+		loadSeq,
+		queryArgs,
+		sortRows: sortSubItems,
+		onError: showSubItemsError,
+	} );
+	// What the title cell needs to show a row's place: how deep each row
+	// sits, which rows are open, and how to open or close one.
+	const subItems = useMemo(
+		() =>
+			isNested
+				? {
+						depths: subItemDepths,
+						expandedIds: expandedRowIds,
+						toggleRow,
+				  }
+				: null,
+		[ expandedRowIds, isNested, subItemDepths, toggleRow ]
+	);
 	// DataViews changes its scroll wrapper while loading. For a background row
 	// refresh, keep the painted rows steady; our shell covers the empty load.
 	const showDataViewsLoading = isLoading && dataFiltered.length === 0;
@@ -477,6 +553,10 @@ export default function CollectionDataViews( {
 				dataFiltered.map( ( row ) => [ normalizeRowId( row.id ), row ] )
 			),
 		[ dataFiltered ]
+	);
+	const findVisibleRow = useCallback(
+		( id ) => visibleRowsById.get( normalizeRowId( id ) ),
+		[ visibleRowsById ]
 	);
 	const [ selectedRowIds, setSelectedRowIds ] = useState( [] );
 	const [ selectedRowsById, setSelectedRowsById ] = useState( {} );
@@ -759,6 +839,7 @@ export default function CollectionDataViews( {
 			save.then( settleSave, settleSave );
 			const updated = await save;
 			patchRow( updated );
+			patchSubItemRow( updated );
 			touchRecent( {
 				kind: 'row',
 				id: updated?.id ?? rowId,
@@ -769,6 +850,7 @@ export default function CollectionDataViews( {
 		[
 			collectionId,
 			patchRow,
+			patchSubItemRow,
 			saveEntityRecord,
 			scheduleRowSaveRefresh,
 			touchRecent,
@@ -1067,6 +1149,7 @@ export default function CollectionDataViews( {
 			openRowId,
 			requestOpenRow,
 			showInlineOpen: isTableLayout,
+			subItems,
 		} ),
 		[
 			isBoardLayout,
@@ -1076,6 +1159,7 @@ export default function CollectionDataViews( {
 			openRowId,
 			requestOpenRow,
 			savedRowDetailMode,
+			subItems,
 		]
 	);
 	const handleDataViewClick = useCallback(
@@ -1385,6 +1469,42 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// The new sub-item shows under its parent, ready for its title.
+	const addSubItem = useCallback(
+		async ( row ) => {
+			if ( ! collectionId || ! row?.id || ! subItemFields ) {
+				return;
+			}
+			let created;
+			try {
+				created = await createRowDocument( saveEntityRecord, {
+					collectionId,
+					meta: { [ subItemFields.parent_field ]: [ row.id ] },
+				} );
+			} catch ( createError ) {
+				createErrorNotice(
+					createError?.message ??
+						__( "Couldn't create the sub-item.", 'cortext' ),
+					{ type: 'snackbar' }
+				);
+				return;
+			}
+			expandRow( row.id );
+			refresh();
+			touchRecent( { kind: 'row', id: created.id, collectionId } );
+			setEditRequest( { rowId: created.id, fieldId: 'title' } );
+		},
+		[
+			collectionId,
+			createErrorNotice,
+			expandRow,
+			refresh,
+			saveEntityRecord,
+			subItemFields,
+			touchRecent,
+		]
+	);
+
 	const forgetLifecycleRows = useCallback(
 		( deletedIds, options = {} ) => {
 			if ( options.clearSelection ) {
@@ -1470,26 +1590,32 @@ export default function CollectionDataViews( {
 				return;
 			}
 
-			let results = false;
+			let outcome = false;
 			try {
-				results = await runWithEditorsLocked(
+				outcome = await runWithEditorsLocked(
 					{ flushActiveEditor, lockEditors },
 					() =>
-						syncSettledLifecycleRecords(
-							allSettledWithConcurrency(
-								nextRows,
-								BULK_LIFECYCLE_CONCURRENCY,
-								( row ) =>
-									apiFetch( {
-										path: `/wp/v2/crtxt_documents/${ row.id }`,
-										method: 'DELETE',
-									} )
-							),
-							'cascade_deleted'
+						settleFromTheTop(
+							nextRows,
+							findVisibleRow,
+							'cascade_deleted',
+							( batch ) =>
+								syncSettledLifecycleRecords(
+									allSettledWithConcurrency(
+										batch,
+										BULK_LIFECYCLE_CONCURRENCY,
+										( row ) =>
+											apiFetch( {
+												path: `/wp/v2/crtxt_documents/${ row.id }`,
+												method: 'DELETE',
+											} )
+									),
+									'cascade_deleted'
+								)
 						)
 				);
 			} catch {}
-			if ( results === false ) {
+			if ( outcome === false ) {
 				createErrorNotice( trashSaveFailureMessage(), {
 					id: 'cortext-document-trash-save-error',
 					type: 'snackbar',
@@ -1499,8 +1625,9 @@ export default function CollectionDataViews( {
 
 			const deletedIds = [];
 			const failedRows = [];
+			const { requested, results } = outcome;
 			results.forEach( ( result, index ) => {
-				const row = nextRows[ index ];
+				const row = requested[ index ];
 				if ( result.status === 'fulfilled' ) {
 					const response = result.value;
 					const cascadeIds = new Set( [
@@ -1550,7 +1677,10 @@ export default function CollectionDataViews( {
 					// prune stale documents anyway.
 				} );
 
-				const trashedRows = nextRows.filter(
+				const trashedCount = nextRows.filter( ( row ) =>
+					deleted.has( normalizeRowId( row.id ) )
+				).length;
+				const trashedRows = requested.filter(
 					( row ) => ! failedRows.includes( row )
 				);
 				const noticeCtx = {
@@ -1565,17 +1695,22 @@ export default function CollectionDataViews( {
 						_n(
 							'%d document moved to Trash.',
 							'%d documents moved to Trash.',
-							trashedRows.length,
+							trashedCount,
 							'cortext'
 						),
-						trashedRows.length
+						trashedCount
 					),
 					{
 						id: 'cortext-document-trash-success',
 						type: 'snackbar',
 						actions: undoAction(
 							noticeCtx,
-							() => restoreDocuments( trashedRows, noticeCtx ),
+							() =>
+								restoreDocuments(
+									trashedRows,
+									noticeCtx,
+									trashedCount
+								),
 							'cortext-document-trash-success'
 						),
 					}
@@ -1584,7 +1719,7 @@ export default function CollectionDataViews( {
 
 			if ( failedRows.length > 0 ) {
 				createErrorNotice(
-					failedRows.length === nextRows.length
+					failedRows.length === requested.length
 						? __(
 								"Couldn't move selected documents to Trash.",
 								'cortext'
@@ -1608,6 +1743,7 @@ export default function CollectionDataViews( {
 			createErrorNotice,
 			createSuccessNotice,
 			documentActionCtx,
+			findVisibleRow,
 			flushActiveEditor,
 			forgetLifecycleRows,
 			invalidateResolution,
@@ -1658,30 +1794,36 @@ export default function CollectionDataViews( {
 				return;
 			}
 
-			let results = false;
+			let outcome = false;
 			try {
-				results = await runWithEditorsLocked(
+				outcome = await runWithEditorsLocked(
 					{ flushActiveEditor, lockEditors },
 					async () => {
 						if ( closesOpenRow && ! ( await closeDocument() ) ) {
 							return false;
 						}
-						return syncSettledLifecycleRecords(
-							allSettledWithConcurrency(
-								nextRows,
-								BULK_LIFECYCLE_CONCURRENCY,
-								( row ) =>
-									apiFetch( {
-										path: `/cortext/v1/documents/${ row.id }/archive`,
-										method: 'POST',
-									} )
-							),
-							'archived'
+						return settleFromTheTop(
+							nextRows,
+							findVisibleRow,
+							'archived',
+							( batch ) =>
+								syncSettledLifecycleRecords(
+									allSettledWithConcurrency(
+										batch,
+										BULK_LIFECYCLE_CONCURRENCY,
+										( row ) =>
+											apiFetch( {
+												path: `/cortext/v1/documents/${ row.id }/archive`,
+												method: 'POST',
+											} )
+									),
+									'archived'
+								)
 						);
 					}
 				);
 			} catch {}
-			if ( results === false ) {
+			if ( outcome === false ) {
 				createErrorNotice( archiveSaveFailureMessage(), {
 					id: 'cortext-document-archive-save-error',
 					type: 'snackbar',
@@ -1691,8 +1833,9 @@ export default function CollectionDataViews( {
 
 			const archivedIds = [];
 			const failedRows = [];
+			const { requested, results } = outcome;
 			results.forEach( ( result, index ) => {
-				const row = nextRows[ index ];
+				const row = requested[ index ];
 				if ( result.status === 'fulfilled' ) {
 					const response = result.value;
 					const cascadeIds = Array.isArray( response?.archived )
@@ -1722,7 +1865,10 @@ export default function CollectionDataViews( {
 				notifyDocumentArchiveChanged( { action: 'archive' } );
 				notifyCollectionRowsChanged();
 
-				const archivedRows = nextRows.filter(
+				const archivedCount = nextRows.filter( ( row ) =>
+					archivedIds.includes( normalizeRowId( row.id ) )
+				).length;
+				const archivedRows = requested.filter(
 					( row ) => ! failedRows.includes( row )
 				);
 				const noticeCtx = {
@@ -1737,17 +1883,22 @@ export default function CollectionDataViews( {
 						_n(
 							'%d document archived.',
 							'%d documents archived.',
-							archivedRows.length,
+							archivedCount,
 							'cortext'
 						),
-						archivedRows.length
+						archivedCount
 					),
 					{
 						id: 'cortext-document-archive-success',
 						type: 'snackbar',
 						actions: undoAction(
 							noticeCtx,
-							() => unarchiveDocuments( archivedRows, noticeCtx ),
+							() =>
+								unarchiveDocuments(
+									archivedRows,
+									noticeCtx,
+									archivedCount
+								),
 							'cortext-document-archive-success'
 						),
 					}
@@ -1756,7 +1907,7 @@ export default function CollectionDataViews( {
 
 			if ( failedRows.length > 0 ) {
 				createErrorNotice(
-					failedRows.length === nextRows.length
+					failedRows.length === requested.length
 						? __(
 								"Couldn't archive selected documents.",
 								'cortext'
@@ -1780,6 +1931,7 @@ export default function CollectionDataViews( {
 			createErrorNotice,
 			createSuccessNotice,
 			documentActionCtx,
+			findVisibleRow,
 			flushActiveEditor,
 			forgetLifecycleRows,
 			invalidateResolution,
@@ -1847,6 +1999,18 @@ export default function CollectionDataViews( {
 				canEditRow( item ) && Boolean( item?.cortext_frozen ),
 			callback: ( items ) => toggleRowFreeze( items?.[ 0 ] ),
 		} );
+		// Only where sub-items show under their parent: elsewhere the new
+		// one would land out of sight.
+		if ( isNested ) {
+			actions.push( {
+				id: 'add-sub-item',
+				label: __( 'Add sub-item', 'cortext' ),
+				icon: plus,
+				context: 'single',
+				isEligible: canEditRow,
+				callback: ( items ) => addSubItem( items?.[ 0 ] ),
+			} );
+		}
 		actions.push( {
 			id: 'duplicate-row',
 			label: __( 'Duplicate', 'cortext' ),
@@ -1888,8 +2052,10 @@ export default function CollectionDataViews( {
 		} );
 		return actions;
 	}, [
+		addSubItem,
 		areFavoriteActionsDisabled,
 		duplicateRow,
+		isNested,
 		isRowFavorite,
 		openRowInMode,
 		requestArchiveRows,
@@ -1923,13 +2089,27 @@ export default function CollectionDataViews( {
 		const currentFields = currentView?.fields ?? [];
 		const previouslyKnown = knownFieldIdsRef.current;
 
+		// The Sub-items property starts hidden, even while sub-items are off:
+		// once they are on, rows show them nested. Turning sub-items on adds the Parent column in place.
+		const columnFields = availableFields.filter(
+			( { id } ) => id !== subItemsSettings?.children_field
+		);
+		const parentFieldId = subItemsSettings?.parent_field;
+		if (
+			parentFieldId &&
+			previouslyKnown &&
+			! previouslyKnown.has( parentFieldId )
+		) {
+			addedParentFieldRef.current = parentFieldId;
+		}
+
 		let seededView = currentView;
 		if ( currentFields.length === 0 ) {
 			// Default to user-created collection fields. System fields stay
 			// hidden until enabled from the View config.
 			seededView = {
 				...currentView,
-				fields: availableFields
+				fields: columnFields
 					.filter( isDefaultVisibleField )
 					.map( ( f ) => f.id ),
 			};
@@ -1945,7 +2125,7 @@ export default function CollectionDataViews( {
 		// keep the old placement rule.
 		normalized = withNewlyVisibleFields(
 			normalized,
-			availableFields,
+			columnFields,
 			previouslyKnown,
 			pendingRevealFieldId
 		);
@@ -1972,6 +2152,7 @@ export default function CollectionDataViews( {
 		isResolving,
 		fieldsResolved,
 		pendingRevealFieldId,
+		subItemsSettings,
 		viewKey,
 	] );
 
@@ -2099,7 +2280,11 @@ export default function CollectionDataViews( {
 			lastFieldId &&
 			! previousFields.includes( lastFieldId );
 		if ( addedAtEnd ) {
-			setLocalRevealFieldId( lastFieldId );
+			if ( lastFieldId === addedParentFieldRef.current ) {
+				addedParentFieldRef.current = null;
+			} else {
+				setLocalRevealFieldId( lastFieldId );
+			}
 		}
 		previousVisibleFieldsRef.current = { viewKey, fields: currentFields };
 	}, [
@@ -2480,6 +2665,15 @@ export default function CollectionDataViews( {
 											footer={ dataViewsFooter }
 											header={ header }
 											newButton={ toolbarNewRow }
+											viewOptions={
+												isTableLayout ? (
+													<SubItemsViewOption
+														collectionId={
+															collectionId
+														}
+													/>
+												) : null
+											}
 											layoutSwitcher={
 												<LayoutSwitcher
 													type={ view?.type }
@@ -2605,8 +2799,13 @@ export default function CollectionDataViews( {
 											hasRows={ dataFiltered.length > 0 }
 										/>
 									) }
+									{ /* Dragging places a row among the page's
+									   own rows, so it waits while sub-items
+									   show between them. */ }
 									{ ! isBoardLayout &&
-										! dataViewsView?.groupBy?.field && (
+										! dataViewsView?.groupBy?.field &&
+										dataFiltered.length ===
+											pageRows.length && (
 											<DataViewRowReorder
 												wrapperRef={ tableWrapperRef }
 												view={ view }

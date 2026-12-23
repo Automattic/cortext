@@ -12,6 +12,15 @@ import { closeSmall, fullscreen } from '@wordpress/icons';
 
 import { PEEK_LINKS } from './PublicPeekLinks';
 
+// Inline styles the row's page shares with this one by id, whose rules
+// differ because they describe the whole page: its look (the theme's
+// global styles, Cortext's palette and fonts). Taking the row page's would
+// restyle this page, and the panel follows this page's look.
+const PAGE_STYLES = [
+	'global-styles-inline-css',
+	'cortext-frontend-inline-css',
+];
+
 // WordPress loads a block's styles only on the pages that use the block, so
 // a row can need stylesheets this page never loaded. Brings over the files
 // this page lacks, by id. Inline styles keep their id from page to page but
@@ -30,7 +39,11 @@ function adoptStyles( doc ) {
 		)
 	);
 	doc.querySelectorAll( 'style[id]' ).forEach( ( style ) => {
-		if ( present.has( style.textContent ) ) {
+		if (
+			present.has( style.textContent ) ||
+			( PAGE_STYLES.includes( style.id ) &&
+				document.getElementById( style.id ) )
+		) {
 			return;
 		}
 		const copy = document.createElement( 'style' );
@@ -163,9 +176,26 @@ function PublicPeek( { url, opener, onClose, hydrate } ) {
 	);
 }
 
+// The color the page is drawn on, from the body or, where the theme paints
+// the root instead, from there.
+function pageSurface() {
+	for ( const element of [ document.body, document.documentElement ] ) {
+		const color = window.getComputedStyle( element ).backgroundColor;
+		if ( color && ! /^(transparent|rgba\(.*,\s*0\))$/.test( color ) ) {
+			return color;
+		}
+	}
+}
+
 // Mounts the peek once and returns how to open a page in it.
 export function mountPublicPeek( hydrate ) {
 	const container = document.createElement( 'div' );
+	// The panel lies on the page's own color, so the theme's text reads on
+	// it whether the theme names that color in its palette or not.
+	const surface = pageSurface();
+	if ( surface ) {
+		container.style.setProperty( '--cortext-public-peek-surface', surface );
+	}
 	document.body.appendChild( container );
 	const root = createRoot( container );
 	const close = () => root.render( null );

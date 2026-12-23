@@ -16,6 +16,7 @@ use Cortext\PostType\Document;
 use Cortext\Collections\ViewConfig;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\SavedViewToken;
+use Cortext\SubItems;
 use WP_Block;
 use WP_REST_Request;
 
@@ -162,16 +163,15 @@ final class DataView {
 		$views     = array();
 		$source_id = (int) ( $block->context['postId'] ?? 0 );
 		$source    = PublicViewFields::source_token( $source_id );
-		$shown     = PublicViewFields::shown_schema(
-			$schema,
-			PublicViewFields::for_source( $source, (int) $collection_id, Document::collection_field_ids( (int) $collection_id ) )
-		);
+		$keys      = PublicViewFields::for_source( $source, (int) $collection_id, Document::collection_field_ids( (int) $collection_id ) );
+		$shown     = PublicViewFields::shown_schema( $schema, $keys );
+		$nests     = isset( $keys[ PublicViewFields::SUB_ITEMS ] ) && SubItems::parent_field_id( (int) $collection_id ) > 0;
 		foreach ( self::views_for_block( $attributes, $source_id ) as $index => $view_entry ) {
 			$views[] = array(
 				'slug'  => $view_entry['slug'],
 				'title' => $view_entry['title'],
 				'view'  => $view_entry['view'],
-				'rows'  => self::rows_init( (int) $collection_id, $source, $view_entry['view'], $row_query, $schema, $shown, 0 === $index ),
+				'rows'  => self::rows_init( (int) $collection_id, $source, $view_entry['view'], $row_query, $schema, $shown, $nests, 0 === $index ),
 			);
 		}
 
@@ -212,16 +212,21 @@ final class DataView {
 	 * visitors may see. It refuses a sort or group by any other, so the query
 	 * leaves those out.
 	 *
+	 * A table that shows sub-items under their parent asks for the top level
+	 * only, and is `nested`: the browser asks for a row's sub-items, with the
+	 * same query, when someone opens it.
+	 *
 	 * @param int             $collection_id Collection post ID.
 	 * @param string          $source        Signed document the block sits in, see PublicViewFields::source_token().
 	 * @param array           $view          A saved view of the block.
 	 * @param RowsFilterQuery $row_query     Row filter compiler.
 	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
 	 * @param array           $shown         The part of the schema visitors may see.
+	 * @param bool            $nests         Whether tables can show the collection's sub-items under their parent.
 	 * @param bool            $opens         Whether this view opens with the page.
-	 * @return array{url:string,mode:string,query:array,firstPage:array|null}
+	 * @return array{url:string,mode:string,nested:bool,query:array,firstPage:array|null}
 	 */
-	private static function rows_init( int $collection_id, string $source, array $view, RowsFilterQuery $row_query, array $schema, array $shown, bool $opens ): array {
+	private static function rows_init( int $collection_id, string $source, array $view, RowsFilterQuery $row_query, array $schema, array $shown, bool $nests, bool $opens ): array {
 		$query = array(
 			'trait'   => $collection_id,
 			'context' => 'view',
@@ -248,11 +253,16 @@ final class DataView {
 			return array(
 				'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
 				'mode'      => 'all',
+				'nested'    => false,
 				'query'     => $query + array( 'per_page' => self::MAX_PER_PAGE ),
 				'firstPage' => null,
 			);
 		}
 
+		$nested = $nests && PublicViewFields::can_nest( $view );
+		if ( $nested ) {
+			$query['parent'] = '0';
+		}
 		$query += $saved_view + array(
 			'per_page' => min( self::MAX_PER_PAGE, max( 1, (int) ( $view['perPage'] ?? 25 ) ) ),
 		);
@@ -260,6 +270,7 @@ final class DataView {
 		return array(
 			'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
 			'mode'      => 'pages',
+			'nested'    => $nested,
 			'query'     => $query,
 			'firstPage' => ! $opens || is_user_logged_in()
 				? null

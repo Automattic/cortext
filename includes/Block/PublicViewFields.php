@@ -26,6 +26,12 @@ final class PublicViewFields {
 	private const PREVIEW_PREFIX = 'preview-';
 
 	/**
+	 * Row key for how documents nest: which parent each one has, and how many
+	 * sub-items.
+	 */
+	public const SUB_ITEMS = 'sub_items';
+
+	/**
 	 * The `source` a public data-view block sends with its rows requests: the
 	 * document it sits in, signed, for a viewer who can read that document
 	 * (who knows its password, when it has one). The public page sends no
@@ -58,7 +64,8 @@ final class PublicViewFields {
 	 * collection.
 	 *
 	 * Keys are `field-<id>` plus the built-in `title`, `cover`, `created_at`,
-	 * `created_by`, `modified_at` and `modified_by`. A view also needs the
+	 * `created_by`, `modified_at` and `modified_by`, and SUB_ITEMS when a view
+	 * can show sub-items under their parent. A view also needs the
 	 * properties it filters, sorts and groups by, since the public page does
 	 * that work in the browser.
 	 *
@@ -102,6 +109,23 @@ final class PublicViewFields {
 		return $shown;
 	}
 
+	/**
+	 * Whether a saved view can show sub-items under their parent. Mirrors
+	 * `canNestView`: a table without groups or filters, which list every match
+	 * on one level.
+	 *
+	 * @param array $view Saved view.
+	 */
+	public static function can_nest( array $view ): bool {
+		return 'table' === self::layout_type( $view )
+			&& empty( $view['groupBy']['field'] )
+			&& empty( $view['filters'] );
+	}
+
+	private static function layout_type( array $view ): string {
+		return in_array( $view['type'] ?? null, self::LAYOUT_TYPES, true ) ? $view['type'] : 'table';
+	}
+
 	private static function signature( WP_Post $source ): string {
 		return hash_hmac( 'sha256', 'source|' . $source->ID . '|' . $source->post_status . '|' . $source->post_password, wp_salt( 'auth' ) );
 	}
@@ -115,7 +139,7 @@ final class PublicViewFields {
 	 * @return array<string,true>
 	 */
 	private static function view_keys( array $view, array $field_ids ): array {
-		$type    = in_array( $view['type'] ?? null, self::LAYOUT_TYPES, true ) ? $view['type'] : 'table';
+		$type    = self::layout_type( $view );
 		$columns = 'table' === $type ? ( $view['fields'] ?? null ) : ( $view['fieldsByType'][ $type ] ?? null );
 		$columns = is_array( $columns ) ? $columns : array();
 		if ( 'table' === $type && count( $columns ) === 0 ) {
@@ -139,6 +163,9 @@ final class PublicViewFields {
 		$keys   = array_merge( $keys, self::filter_keys( $view['filters'] ?? array() ) );
 		if ( 'board' === $type ) {
 			$keys[] = self::board_group_key( $view, $field_ids );
+		}
+		if ( self::can_nest( $view ) ) {
+			$keys[] = self::SUB_ITEMS;
 		}
 
 		return array_fill_keys( array_filter( $keys, 'is_string' ), true );
