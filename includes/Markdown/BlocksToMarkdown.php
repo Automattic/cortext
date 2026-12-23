@@ -67,6 +67,13 @@ final class BlocksToMarkdown {
 	private array $wiki_links = array();
 
 	/**
+	 * Embeds the block being written had as images, for the same reason.
+	 *
+	 * @var array<string,bool>
+	 */
+	private array $embeds = array();
+
+	/**
 	 * Whether the paragraph being written has a comment and nothing else.
 	 *
 	 * @var bool
@@ -107,7 +114,7 @@ final class BlocksToMarkdown {
 	 * @param Links|null $links Links between the folder's files.
 	 */
 	public function __construct( private ?Links $links = null ) {
-		$this->reader = new MarkdownToBlocks( $links?->here(), fn( string $target ): int => $this->wiki_links[ $target ] ?? 0 );
+		$this->reader = new MarkdownToBlocks( $links?->here(), fn( string $target ): int => $this->wiki_links[ $target ] ?? 0, fn( string $target, string $typed ): ?string => isset( $this->embeds[ $typed ] ) ? $this->links?->here()->embedded( $target ) : null );
 	}
 
 	/**
@@ -123,13 +130,15 @@ final class BlocksToMarkdown {
 
 		$markdown            = '';
 		$last                = null;
+		$was_image           = false;
 		$this->previous_list = null;
 		foreach ( Blocks::parse( $content ) as $block ) {
 			// Blocks::parse() gives canonical blocks, which is what the
 			// Markdown has to come back as.
 			$part      = $this->top_level( $block );
-			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part ) ) . $part;
+			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part, $was_image ) ) . $part;
 			$last      = $part;
+			$was_image = 'core/image' === $block['blockName'];
 		}
 		return $markdown . ( null === $last ? '' : "\n" );
 	}
@@ -147,6 +156,7 @@ final class BlocksToMarkdown {
 		$this->avoid       = '' !== $kind && null !== $this->previous_list && str_starts_with( $this->previous_list, $kind . ':' ) ? substr( $this->previous_list, strlen( $kind ) + 1 ) : '';
 		$this->last_marker = '';
 		$this->wiki_links  = array();
+		$this->embeds      = array();
 		$markdown          = $this->block( $block );
 		$this->avoid       = '';
 		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
@@ -320,15 +330,17 @@ final class BlocksToMarkdown {
 	 * @param array<int,array<string,mixed>> $blocks Parsed blocks.
 	 */
 	private function blocks( array $blocks ): ?string {
-		$markdown = '';
-		$last     = null;
+		$markdown  = '';
+		$last      = null;
+		$was_image = false;
 		foreach ( $blocks as $block ) {
 			$part = $this->block( $block );
 			if ( null === $part ) {
 				return null;
 			}
-			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part ) ) . $part;
+			$markdown .= ( null === $last ? '' : self::gap( $block, $last, $part, $was_image ) ) . $part;
 			$last      = $part;
+			$was_image = 'core/image' === $block['blockName'];
 		}
 		return $markdown;
 	}
@@ -515,12 +527,18 @@ final class BlocksToMarkdown {
 		$parts = self::image_parts( $image );
 		$src   = $this->image_src( $image['src'] );
 		foreach ( (array) ( $this->style['images'] ?? array() ) as $index => $packed ) {
-			$typed = Images::unpack( (string) $packed );
-			$block = str_starts_with( $typed, '![[' ) ? null : Blocks::parse( $this->reader->convert( $typed ) )[0] ?? null;
-			$found = 'core/image' === ( $block['blockName'] ?? '' ) ? ImageBlock::describe( $block ) : null;
-			if ( null !== $found && self::image_parts( $found['image'] ) === $parts ) {
-				unset( $this->style['images'][ $index ] );
-				return $typed;
+			$typed    = Images::unpack( (string) $packed );
+			$is_embed = str_starts_with( $typed, '![[' );
+			foreach ( array_filter( array( $typed, $is_embed ? $this->links?->embed_again( $typed, FolderImages::of_url( $image['src'] ) ) : null ) ) as $markdown ) {
+				$embeds       = $this->embeds;
+				$this->embeds = $is_embed ? array( $markdown => true ) + $embeds : $embeds;
+				$block        = Blocks::parse( $this->reader->convert( $markdown ) )[0] ?? null;
+				$found        = 'core/image' === ( $block['blockName'] ?? '' ) ? ImageBlock::describe( $block ) : null;
+				if ( null !== $found && self::image_parts( $found['image'] ) === $parts ) {
+					unset( $this->style['images'][ $index ] );
+					return $markdown;
+				}
+				$this->embeds = $embeds;
 			}
 		}
 		return Images::markdown( array( 'src' => $src ) + $image );
@@ -573,15 +591,16 @@ final class BlocksToMarkdown {
 	 * What goes between two blocks. Images that shared a paragraph in the
 	 * file still do, with the comments next to them.
 	 *
-	 * @param array<string,mixed> $block  The second block.
-	 * @param string              $before Markdown of the first one.
-	 * @param string              $after  Markdown of the second one.
+	 * @param array<string,mixed> $block     The second block.
+	 * @param string              $before    Markdown of the first one.
+	 * @param string              $after     Markdown of the second one.
+	 * @param bool                $was_image Whether the first one is an image.
 	 */
-	private static function gap( array $block, string $before, string $after ): string {
+	private static function gap( array $block, string $before, string $after, bool $was_image ): string {
 		$gap      = (string) ( $block['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
-		$is_image = static fn( string $markdown ): bool => (bool) preg_match( '/^\[?!\[(?!\[)/', $markdown );
+		$is_image = static fn( string $markdown ): bool => (bool) preg_match( '/^\[?!\[/', $markdown );
 		$comments = ( '' === Comments::without( $before ) ? 1 : 0 ) + ( '' === Comments::without( $after ) ? 1 : 0 );
-		$images   = ( $is_image( $before ) ? 1 : 0 ) + ( $is_image( $after ) ? 1 : 0 );
+		$images   = ( $was_image && $is_image( $before ) ? 1 : 0 ) + ( 'core/image' === $block['blockName'] && $is_image( $after ) ? 1 : 0 );
 		return '' !== $gap && '' === trim( $gap, " \t\n|" ) && $images > 0 && 2 === $images + $comments ? str_replace( '|', '', $gap ) : "\n\n";
 	}
 

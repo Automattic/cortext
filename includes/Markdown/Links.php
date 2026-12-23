@@ -73,6 +73,14 @@ final class Links {
 	public array $wanted = array();
 
 	/**
+	 * Addresses of images in this file that find none, found while reading
+	 * it.
+	 *
+	 * @var string[]
+	 */
+	public array $missing = array();
+
+	/**
 	 * Whether images are only looked for where this file is now, to tell
 	 * the addresses in it that still work.
 	 *
@@ -147,7 +155,114 @@ final class Links {
 				return 0;
 			}
 		}
+		if ( ! $this->only_here ) {
+			foreach ( $paths as $path ) {
+				$id = FolderImages::at( $path, FolderImages::FORMER );
+				if ( $id > 0 ) {
+					return $id;
+				}
+			}
+		}
+		$path = $this->only_here && array() !== $former ? null : $this->image_named( rawurldecode( (string) strtok( $src, '#?' ) ) );
+		if ( null !== $path ) {
+			$id = FolderImages::at( $path );
+			if ( 0 === $id ) {
+				$this->wanted[] = $path;
+			}
+			return $id;
+		}
+		if ( FolderImages::has_image_name( (string) strtok( $src, '#?' ) ) ) {
+			$this->missing[] = $src;
+		}
 		return 0;
+	}
+
+	/**
+	 * The address, from this file, of the image an embed (`![[photo.png]]`)
+	 * names, or null. As Obsidian does, it's looked for from the folder
+	 * first, or from this file when it starts with a dot, and then anywhere.
+	 *
+	 * @param string $target Name or path, as typed.
+	 */
+	public function embedded( string $target ): ?string {
+		$target = trim( (string) strtok( $target, '#' ) );
+		if ( ! FolderImages::has_image_name( $target ) ) {
+			return null;
+		}
+		$path = self::resolve( str_starts_with( $target, '.' ) ? dirname( $this->from ) : '.', $target );
+		if ( null === $path ) {
+			return null;
+		}
+		$is_there = Folder::exists( $path ) && ( FolderImages::at( $path ) > 0 || FolderImages::is_image( $path ) );
+		$path     = $is_there ? $path : $this->image_named( $target ) ?? $this->image_gone_from( $path );
+		if ( null === $path ) {
+			$this->missing[] = $target;
+			return null;
+		}
+		return implode( '/', array_map( 'rawurlencode', explode( '/', self::relative( $this->from, $path ) ) ) );
+	}
+
+	/**
+	 * The path of the image with a name, or with a path that ends like that,
+	 * wherever in the folder it is.
+	 *
+	 * @param string $target Name or path.
+	 */
+	private function image_named( string $target ): ?string {
+		$target = ltrim( $target, '/' );
+		$path   = '' === $target || str_starts_with( $target, '.' ) ? null : FolderImages::named( $target );
+		return null !== $path && ( FolderImages::at( $path ) > 0 || FolderImages::is_image( $path ) ) ? $path : null;
+	}
+
+	/**
+	 * The path of the image that was at a path, or at one that ends like
+	 * that, and was renamed or deleted since. A deleted one comes back.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private function image_gone_from( string $path ): ?string {
+		if ( $this->only_here ) {
+			return null;
+		}
+		foreach ( array( false, true ) as $is_ending ) {
+			foreach ( array( FolderImages::PATH, FolderImages::FORMER ) as $key ) {
+				$id = FolderImages::at( $path, $key, $is_ending );
+				if ( $id > 0 ) {
+					return FolderImages::path( $id );
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * An embed as typed, with its target changed to where its image is now.
+	 * Null when it's of another one.
+	 *
+	 * @param string $typed Embed as typed.
+	 * @param int    $id    Attachment ID.
+	 */
+	public function embed_again( string $typed, int $id ): ?string {
+		$address = preg_match( '/^!\[\[([^|#\]]+)(.*)$/s', $typed, $parts ) ? $this->embedded( $parts[1] ) : null;
+		if ( null === $address || $id <= 0 || $this->image( $address ) !== $id ) {
+			return null;
+		}
+		$path = (string) FolderImages::path( $id );
+		foreach ( array( basename( $path ), $path ) as $target ) {
+			if ( ! preg_match( '/[\[\]|#]/', $target ) && $this->here()->embedded( $target ) === $address ) {
+				return '![[' . $target . $parts[2];
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether an address that found no image does now.
+	 *
+	 * @param string $address Address, as `$missing` has it.
+	 */
+	public function finds_image( string $address ): bool {
+		return $this->image( $address ) > 0 || array() !== $this->wanted || null !== $this->embedded( $address );
 	}
 
 	/**
@@ -160,7 +275,7 @@ final class Links {
 	public function images_out( string $markup ): string {
 		$ids = array();
 		$out = (string) preg_replace_callback(
-			'#https?://[^\s"\'()<>\\\\]+#',
+			FolderImages::ADDRESS,
 			function ( array $found ) use ( &$ids ): string {
 				$id   = FolderImages::of_url( $found[0] );
 				$size = $id > 0 ? FolderImages::size_of( $id, $found[0] ) : null;

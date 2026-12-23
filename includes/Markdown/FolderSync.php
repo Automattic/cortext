@@ -86,7 +86,7 @@ final class FolderSync {
 	public const OLD_NAME = '_cortext_file_old_name';
 
 	/** Metas that say how a document and its file stand. */
-	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META, FolderImages::PATH, FolderImages::STATE );
+	private const METAS = array( FolderPaths::META, FolderPaths::FORMER, self::FILE_HASH, self::DB_HASH, self::CONFLICT, self::HELD, self::FOLDER_ONLY, self::IMPORTING, self::WRITING, self::WAS, self::READ_HASH, self::TEXT_HASH, self::UNREAD, self::OLD_NAME, FolderOrder::UNPLACED, FolderTemplates::META, FolderImages::PATH, FolderImages::STATE, FolderImages::FORMER, FolderImages::WAITING );
 
 	/**
 	 * What reading files goes through, one pass over them each, so names
@@ -165,6 +165,21 @@ final class FolderSync {
 	 * @var int[]
 	 */
 	public array $changed = array();
+
+	/**
+	 * Images with a new look, and the documents that show them. Nothing in
+	 * those changed, so an open one with unsaved edits just keeps them.
+	 *
+	 * @var int[]
+	 */
+	public array $images = array();
+
+	/**
+	 * See `$images`.
+	 *
+	 * @var int[]
+	 */
+	public array $looks = array();
 
 	public function __construct( ?FolderPaths $paths = null ) {
 		$this->paths = $paths ?? new FolderPaths();
@@ -560,6 +575,128 @@ final class FolderSync {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * Sees to something that happened to an image in the folder.
+	 *
+	 * @param string $item What, from `FolderImages::news()`.
+	 * @return string[] Files to read again.
+	 */
+	public function image_changed( string $item ): array {
+		list( $what, $which ) = explode( ':', $item, 2 );
+		return $this->as_owner(
+			function () use ( $what, $which ): array {
+				$again = array();
+				if ( 'gone' === $what ) {
+					FolderImages::follow( $which );
+				} elseif ( 'waiting' === $what ) {
+					$again[] = $this->find_images( (int) $which );
+				} else {
+					$apart = function ( int $id ) use ( &$again ): void {
+						array_push( $again, ...array_map( array( $this, 'read_again' ), FolderImages::used_by( $id ) ) );
+					};
+					$image = FolderImages::take( $which, $apart );
+					if ( $image > 0 ) {
+						$this->show_new_look( $image );
+					}
+				}
+				return array_values( array_filter( $again ) );
+			}
+		);
+	}
+
+	/**
+	 * Has the documents and templates that show an image edited outside show
+	 * it as it is now. That's not an edit of theirs.
+	 *
+	 * @param int $image Attachment ID.
+	 */
+	private function show_new_look( int $image ): void {
+		global $wpdb;
+		FolderImages::make_sizes( $image );
+		foreach ( FolderImages::used_by( $image ) as $id ) {
+			$post    = get_post( $id );
+			$content = FolderImages::current( $post->post_content );
+			if ( $content !== $post->post_content ) {
+				Folder::whole(
+					function () use ( $wpdb, $id, $post, $content ): void {
+						$is_document = Document::POST_TYPE === $post->post_type;
+						$is_edited   = $is_document ? $this->edited_inside( $post ) : FolderTemplates::is_edited( $post );
+						// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Not an edit: no version, date or hooks.
+						$wpdb->update( $wpdb->posts, array( 'post_content' => $content ), array( 'ID' => $id ) );
+						clean_post_cache( $id );
+						if ( ! $is_document ) {
+							FolderTemplates::settle( $id, $is_edited );
+						} elseif ( ! $is_edited && '' !== (string) get_post_meta( $id, self::DB_HASH, true ) ) {
+							$was   = get_post_meta( $id, self::DB_HASH, true );
+							$print = ( new DocumentMarkdown() )->fingerprint( get_post( $id ) );
+							update_post_meta( $id, self::DB_HASH, $print );
+							update_post_meta( $id, self::READ_HASH, $print, $was );
+						}
+						// A block kept whole says the size of the one it has.
+						Folder::mark( $is_document ? array( $id ) : array() );
+					}
+				);
+			}
+			$this->looks[] = $id;
+		}
+		$this->images[] = $image;
+		FolderImages::is_shown( $image );
+	}
+
+	/**
+	 * Brings in the images a file was waiting for, if any is there now.
+	 *
+	 * @param int $id Document or template ID.
+	 * @return string|null Its file, to be read again.
+	 */
+	private function find_images( int $id ): ?string {
+		$is_document = Document::POST_TYPE === get_post_type( $id );
+		$path        = $is_document ? $this->paths->stored( $id ) : FolderTemplates::file( $id );
+		$waiting     = (array) get_post_meta( $id, FolderImages::WAITING, true );
+		$contents    = '' === $path ? null : Folder::read( $path );
+		if ( null === $contents ) {
+			return null;
+		}
+		$finds = fn( string $address ): bool => ( new Links( $this->paths, $path, $this->was( $id, $path ) ) )->finds_image( $address );
+		if ( array() === array_filter( $waiting, $finds ) ) {
+			return null;
+		}
+		if ( $is_document ) {
+			do {
+				$is_done = $this->bring_images( $id, $path, $contents );
+			} while ( ! $is_done );
+			$links = new Links( $this->paths, $path, $this->was( $id, $path ) );
+			( new DocumentMarkdown( $links ) )->from_markdown( $contents, $id );
+			if ( count( array_unique( array_merge( $links->missing, $links->wanted ) ) ) >= count( $waiting ) ) {
+				// It couldn't come in.
+				return null;
+			}
+		}
+		return $this->read_again( $id );
+	}
+
+	/**
+	 * Has a file read again though it's the same, because what its links
+	 * find isn't. Not when its document has edits to write first.
+	 *
+	 * @param int $id Document or template ID.
+	 * @return string|null Its path, for a document's.
+	 */
+	private function read_again( int $id ): ?string {
+		if ( Document::POST_TYPE !== get_post_type( $id ) ) {
+			FolderTemplates::read_again( $id );
+			return null;
+		}
+		$path = $this->paths->stored( $id );
+		if ( '' === $path || 'trash' === get_post_status( $id ) || '' !== (string) get_post_meta( $id, self::CONFLICT, true ) || $this->edited_inside( get_post( $id ) ) ) {
+			return null;
+		}
+		if ( '' === (string) get_post_meta( $id, self::IMPORTING, true ) && ! $this->edited_outside( $id, $path ) ) {
+			update_post_meta( $id, self::IMPORTING, 'reading' );
+		}
+		return $path;
 	}
 
 	/**
@@ -2725,7 +2862,8 @@ final class FolderSync {
 	 */
 	private function settle( int $id, string $path, string $contents ): void {
 		$was    = $this->was( $id, $path );
-		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path, $was ) ) )->from_markdown( $contents, $id );
+		$links  = new Links( $this->paths, $path, $was );
+		$parsed = ( new DocumentMarkdown( $links ) )->from_markdown( $contents, $id );
 		// Linking rows appends to the other side of their relations; put
 		// each list back in its file's order.
 		$complete     = Folder::whole( fn(): bool => $this->keep_relation_order( $id, $parsed['meta'] ) );
@@ -2748,7 +2886,8 @@ final class FolderSync {
 			}
 		}
 		Folder::whole(
-			function () use ( $id, $post, $path, $was, $contents, $parsed, $complete ): void {
+			function () use ( $id, $post, $path, $was, $contents, $parsed, $complete, $links ): void {
+				FolderImages::wait( $id, array_merge( $links->missing, $links->wanted ) );
 				$this->remember_unread( $post, array_merge( $parsed['unread'], $this->unread_settings( $id, $contents ) ) );
 				$this->agree( $post, $contents );
 				// The file just read already says what the document does.

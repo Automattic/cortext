@@ -38,14 +38,26 @@ final class MarkdownToBlocks {
 	 * Links to files of `$links` become mentions; without it, they stay
 	 * links.
 	 *
-	 * @param Links|null                $links Links between the folder's files.
-	 * @param callable(string):int|null $wiki  Finds the document a wiki link
-	 *                                         names; `$links` does by
+	 * @param Links|null                           $links Links between the folder's files.
+	 * @param callable(string):int|null            $wiki  Finds the document a wiki link
+	 *                                                    names; `$links` does by
+	 *                                                    default.
+	 * @param callable(string,string):?string|null $embed Finds the image an
+	 *                                         embed names; `$links` does by
 	 *                                         default.
 	 */
-	public function __construct( private ?Links $links = null, $wiki = null ) {
-		$this->wiki = $wiki ?? ( null === $links ? null : array( $links, 'wiki' ) );
+	public function __construct( private ?Links $links = null, $wiki = null, $embed = null ) {
+		$this->wiki  = $wiki ?? ( null === $links ? null : array( $links, 'wiki' ) );
+		$this->embed = $embed ?? static fn( string $target ): ?string => $links?->embedded( $target );
 	}
+
+	/**
+	 * Finds the address of the image an embed names, or null to leave it as
+	 * text.
+	 *
+	 * @var callable(string,string):?string
+	 */
+	private $embed;
 
 	/**
 	 * Finds the document a wiki link names, or null to leave wiki links as text.
@@ -182,7 +194,7 @@ final class MarkdownToBlocks {
 			$environment->addExtension( new TaskListExtension() );
 			// Ahead of CommonMark's own parsers for `]` and `![`.
 			$environment->addInlineParser( new Images(), 35 );
-			$environment->addInlineParser( new Embeds(), 35 );
+			$environment->addInlineParser( new Embeds( $this->embed ), 35 );
 			// Ahead of CommonMark's own for HTML.
 			$comments = new Comments();
 			$environment->addBlockStartParser( $comments, 45 );

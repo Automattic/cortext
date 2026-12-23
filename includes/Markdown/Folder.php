@@ -194,6 +194,8 @@ final class Folder {
 		add_action( 'before_delete_post', array( self::class, 'forget_template' ) );
 		add_action( 'cortext_templates_reordered', static fn( $ids ) => array_map( array( self::class, 'queue_template' ), (array) $ids ) );
 		add_action( 'delete_attachment', array( FolderImages::class, 'forget' ) );
+		add_filter( 'pre_delete_attachment', array( FolderImages::class, 'keep_used' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', array( FolderImages::class, 'keep_current' ) );
 		add_action( 'shutdown', array( self::class, 'finish_request' ) );
 	}
 
@@ -322,6 +324,7 @@ final class Folder {
 			flock( $lock, LOCK_EX );
 		}
 		self::$locked = true;
+		FolderImages::look_again();
 		try {
 			return $callback();
 		} finally {

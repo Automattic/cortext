@@ -233,10 +233,13 @@ abstract class Folder_Test_Case extends TestCase {
 	 *
 	 * @param int $width  Width.
 	 * @param int $height Height.
+	 * @param int $color  Color.
 	 */
-	protected static function png( int $width, int $height ): string {
+	protected static function png( int $width, int $height, int $color = 0 ): string {
+		$image = imagecreatetruecolor( $width, $height );
+		imagefill( $image, 0, 0, $color );
 		ob_start();
-		imagepng( imagecreatetruecolor( $width, $height ) );
+		imagepng( $image );
 		return (string) ob_get_clean();
 	}
 
@@ -256,5 +259,48 @@ abstract class Folder_Test_Case extends TestCase {
 	 */
 	protected function reverse( string $path ): void {
 		$this->put( $path, implode( "\n", array_reverse( explode( "\n", trim( $this->read( $path ) ) ) ) ) . "\n" );
+	}
+
+	protected static function block( string|int $id = '{id}' ): string {
+		$url = is_int( $id ) ? wp_get_attachment_url( $id ) : '{url}';
+		return '<!-- wp:image {"id":' . $id . ',"sizeSlug":"full","linkDestination":"none"} --><figure class="wp-block-image size-full"><img src="' . $url . '" alt="Tram" class="wp-image-' . $id . '"/></figure><!-- /wp:image -->';
+	}
+
+	/**
+	 * A document with some markup, where an image's ID and addresses go.
+	 *
+	 * @param string $title     Title.
+	 * @param string $content   Block markup.
+	 * @param int    $image     Image ID.
+	 * @param int    $parent_id Page it's in.
+	 */
+	protected function with( string $title, string $content, int $image, int $parent_id = 0 ): int {
+		$swap = array(
+			'{id}'     => (string) $image,
+			'{url}'    => (string) wp_get_attachment_url( $image ),
+			'{large}'  => (string) wp_get_attachment_image_url( $image, 'large' ),
+			'{medium}' => (string) wp_get_attachment_image_url( $image, 'medium' ),
+		);
+		$id   = $this->page( $title, 'Text.', $parent_id );
+		$this->set_content( $id, strtr( $content, $swap ) );
+		return $id;
+	}
+
+	protected function set_content( int $id, string $content ): void {
+		$this->assertIsArray( Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'content' => $content ) ) );
+		Folder::flush();
+	}
+
+	protected function count_images(): int {
+		return count(
+			get_posts(
+				array(
+					'post_type'   => 'attachment',
+					'post_status' => 'any',
+					'numberposts' => -1,
+					'fields'      => 'ids',
+				)
+			)
+		);
 	}
 }

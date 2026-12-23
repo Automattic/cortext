@@ -522,51 +522,8 @@ final class Test_Folder_Images extends Folder_Test_Case {
 		$this->assertSame( array( 'attachments/tram.png' ), $this->attachments() );
 	}
 
-	private static function block( string|int $id = '{id}' ): string {
-		$url = is_int( $id ) ? wp_get_attachment_url( $id ) : '{url}';
-		return '<!-- wp:image {"id":' . $id . ',"sizeSlug":"full","linkDestination":"none"} --><figure class="wp-block-image size-full"><img src="' . $url . '" alt="Tram" class="wp-image-' . $id . '"/></figure><!-- /wp:image -->';
-	}
-
-	/**
-	 * A document with some markup, where an image's ID and addresses go.
-	 *
-	 * @param string $title     Title.
-	 * @param string $content   Block markup.
-	 * @param int    $image     Image ID.
-	 * @param int    $parent_id Page it's in.
-	 */
-	private function with( string $title, string $content, int $image, int $parent_id = 0 ): int {
-		$swap = array(
-			'{id}'     => (string) $image,
-			'{url}'    => (string) wp_get_attachment_url( $image ),
-			'{large}'  => (string) wp_get_attachment_image_url( $image, 'large' ),
-			'{medium}' => (string) wp_get_attachment_image_url( $image, 'medium' ),
-		);
-		$id   = $this->page( $title, 'Text.', $parent_id );
-		$this->set_content( $id, strtr( $content, $swap ) );
-		return $id;
-	}
-
-	private function set_content( int $id, string $content ): void {
-		$this->assertIsArray( Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'content' => $content ) ) );
-		Folder::flush();
-	}
-
 	private function edit_first( string $text ): void {
 		$id = $this->documents()[0];
 		$this->set_content( $id, str_replace( 'First.', $text, get_post( $id )->post_content ) );
-	}
-
-	private function count_images(): int {
-		return count(
-			get_posts(
-				array(
-					'post_type'   => 'attachment',
-					'post_status' => 'any',
-					'numberposts' => -1,
-					'fields'      => 'ids',
-				)
-			)
-		);
 	}
 }

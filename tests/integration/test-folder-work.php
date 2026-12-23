@@ -46,6 +46,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			'reading a folder'             => array( 'import' ),
 			'both, in a folder with files' => array( 'mixed' ),
 			'catching up'                  => array( 'catch_up' ),
+			'images changed outside'       => array( 'images' ),
 			'renaming a property'          => array( 'rename' ),
 			'trashing a collection'        => array( 'trash' ),
 			'throwing all away'            => array( 'rebuild' ),
@@ -79,6 +80,12 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		}
 		$expected = $this->snapshot();
 		$this->assertNotSame( array(), $expected['files'] );
+		if ( 'images' === $work ) {
+			$this->assertStringContainsString( "\ncover: banner.png\n", $expected['files']['Projects.md'] );
+			$this->assertArrayNotHasKey( 'attachments/flag.png', $expected['files'] );
+			$this->assertStringContainsString( 'wp:image', get_post( $this->id( 'Late' ) )->post_content );
+			$this->assertCount( 3, $expected['images'] );
+		}
 		if ( 'rename' === $work ) {
 			$this->assertStringContainsString( "\nPublished in: 1900\n", $expected['files']['Books/Emma.md'] );
 			$this->assertStringNotContainsString( 'Year', $expected['files']['Books/Emma.md'] );
@@ -393,6 +400,10 @@ final class Test_Folder_Work extends Folder_Test_Case {
 			Abilities::dispatch( 'POST', '/wp/v2/crtxt_fields/' . $field, array( 'title' => 'Published in' ) );
 			return;
 		}
+		if ( 'images' === $work ) {
+			FolderWork::look_at_images();
+			return;
+		}
 		if ( in_array( $work, array( 'catch_up', 'trash', 'upgrade' ), true ) ) {
 			FolderWork::begin( 'scan' );
 			return;
@@ -621,6 +632,16 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->put( 'Books/.templates/Novel.md', str_replace( 'Start of', 'Beginning of', $this->read( 'Books/.templates/Novel.md' ) ) );
 	}
 
+	private function set_up_images(): void {
+		$this->set_up_export();
+		$this->start();
+		file_put_contents( $this->root . '/Late.md', "![[Pasted image 1.png]]\n" );
+		$this->sync();
+		$this->put( 'attachments/tram.png', self::png( 1200, 900, 0xFF0000 ) );
+		rename( $this->root . '/attachments/flag.png', $this->root . '/banner.png' );
+		$this->put( 'Pasted image 1.png', self::png( 40, 30, 0x00FF00 ) );
+	}
+
 	private function set_up_upgrade(): void {
 		$this->set_up_export();
 		$this->start();
@@ -737,7 +758,7 @@ final class Test_Folder_Work extends Folder_Test_Case {
 				'numberposts' => -1,
 			)
 		) as $image ) {
-			$images[] = $image->post_title . ' ' . basename( (string) get_attached_file( $image->ID ) ) . ' ' . wp_json_encode( get_post_meta( $image->ID, '_cortext_file_image_state', true ) );
+			$images[] = $image->post_title . ' ' . basename( (string) get_attached_file( $image->ID ) ) . ' ' . preg_replace( '/"time":\d+/', '"time":0', (string) wp_json_encode( get_post_meta( $image->ID, '_cortext_file_image_state', true ) ) );
 		}
 		sort( $images );
 		sort( $documents );

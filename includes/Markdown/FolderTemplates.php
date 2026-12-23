@@ -148,6 +148,53 @@ final class FolderTemplates {
 	}
 
 	/**
+	 * The path of a template's file, or empty.
+	 *
+	 * @param int $id Template ID.
+	 */
+	public static function file( int $id ): string {
+		return self::known( $id )['path'];
+	}
+
+	/**
+	 * Whether a template changed in Cortext since it last agreed with its
+	 * file.
+	 *
+	 * @param WP_Post $template Template.
+	 */
+	public static function is_edited( WP_Post $template ): bool {
+		return self::fingerprint( $template ) !== self::known( $template->ID )['db'];
+	}
+
+	/**
+	 * Notes a change to a template that isn't an edit.
+	 *
+	 * @param int  $id        Template ID.
+	 * @param bool $is_edited Whether it had edits before.
+	 */
+	public static function settle( int $id, bool $is_edited ): void {
+		$known = self::known( $id );
+		if ( ! $is_edited && '' !== $known['db'] ) {
+			update_post_meta( $id, self::META, wp_slash( array( 'db' => self::fingerprint( get_post( $id ) ) ) + $known ) );
+		}
+		Folder::queue_template( $id );
+	}
+
+	/**
+	 * Has a template's file read again though it's the same, unless the
+	 * template has edits to write first.
+	 *
+	 * @param int $id Template ID.
+	 */
+	public static function read_again( int $id ): void {
+		$known = self::known( $id );
+		if ( '' !== $known['path'] && ! self::is_edited( get_post( $id ) ) ) {
+			update_post_meta( $id, self::META, wp_slash( array( 'file' => '' ) + $known ) );
+			Folder::queue_template( $id );
+		}
+	}
+
+	/**
 	 * Whether a template holds something its file doesn't.
 	 *
 	 * @param int $id Template ID.
@@ -322,7 +369,7 @@ final class FolderTemplates {
 					( new Templates() )->update( $id, array( 'is_default' => true ) );
 				}
 				FolderOrder::unplace( $id, $owner, Folder::TEMPLATES );
-				$this->agree( $id, $path, $contents, $parsed['names'] );
+				$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				return $made;
 			}
 		);
@@ -354,13 +401,15 @@ final class FolderTemplates {
 			return true;
 		}
 		$parsed = $this->parse( $owner, $path, $contents, (array) get_post_meta( $id, Template::META_FIELD_VALUES, true ), '1' === (string) get_post_meta( $id, Template::META_IS_DEFAULT, true ) );
+		// The same file, whose links find something else: see `read_again()`.
+		$is_again = '' === $known['file'] && '' !== $known['db'];
 		if ( ! $is_away && ! $has_moved ) {
 			$post   = get_post( $id );
 			$output = $this->parse( $owner, $path, $this->markdown( $post, $path, $contents ), array() );
 			// phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual -- Values can come in another order.
-			if ( $parsed['title'] === $output['title'] && $parsed['default'] === $output['default'] && $parsed['values'] == $output['values'] && Blocks::same( $parsed['content'], $output['content'] ) ) {
+			if ( ! $is_again && $parsed['title'] === $output['title'] && $parsed['default'] === $output['default'] && $parsed['values'] == $output['values'] && Blocks::same( $parsed['content'], $output['content'] ) ) {
 				// Nothing new in it.
-				$this->agree( $id, $path, $contents, $parsed['names'] );
+				$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				return true;
 			}
 			if ( '' === $known['db'] || self::fingerprint( $post ) !== $known['db'] ) {
@@ -368,7 +417,7 @@ final class FolderTemplates {
 				if ( ! Folder::trash_copy( $path, $contents ) ) {
 					return false;
 				}
-				$this->agree( $id, $path, $contents, $parsed['names'] );
+				$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				$this->log[ $path ] = 'kept: the file\'s version is in the folder\'s trash';
 				return true;
 			}
@@ -401,7 +450,7 @@ final class FolderTemplates {
 				}
 				$saved = ( new Templates() )->update( $id, $change );
 				if ( ! is_wp_error( $saved ) ) {
-					$this->agree( $id, $path, $contents, $parsed['names'] );
+					$this->agree( $id, $path, $contents, $parsed['names'], $parsed['waiting'] );
 				}
 				return $saved;
 			}
@@ -499,12 +548,17 @@ final class FolderTemplates {
 	/**
 	 * Remembers that a template and its file agree.
 	 *
-	 * @param int      $id    Template ID.
-	 * @param string   $path  Path in the folder.
-	 * @param string   $file  File contents.
-	 * @param string[] $names Names of the values Cortext knows.
+	 * @param int           $id      Template ID.
+	 * @param string        $path    Path in the folder.
+	 * @param string        $file    File contents.
+	 * @param string[]      $names   Names of the values Cortext knows.
+	 * @param string[]|null $waiting Images its links don't find yet, or null
+	 *                               to leave what's known.
 	 */
-	private function agree( int $id, string $path, string $file, array $names ): void {
+	private function agree( int $id, string $path, string $file, array $names, ?array $waiting = null ): void {
+		if ( null !== $waiting ) {
+			FolderImages::wait( $id, $waiting );
+		}
 		update_post_meta(
 			$id,
 			self::META,
@@ -583,7 +637,7 @@ final class FolderTemplates {
 	 *                                      stays.
 	 * @param bool                $is_default Whether New starts from it, when
 	 *                                      the file doesn't say.
-	 * @return array{id:string,title:string,created:string,default:bool,content:string,values:array<string,mixed>,names:string[]}
+	 * @return array{id:string,title:string,created:string,default:bool,content:string,values:array<string,mixed>,names:string[],waiting:string[]}
 	 */
 	private function parse( int $owner, string $path, string $contents, array $values, bool $is_default = false ): array {
 		list( $data, $body ) = FrontMatter::split( $contents );
@@ -595,6 +649,7 @@ final class FolderTemplates {
 			foreach ( array_unique( $links->wanted ) as $image ) {
 				FolderImages::import( $image, 0 );
 			}
+			$links   = new Links( $this->paths, $path );
 			$content = ( new MarkdownToBlocks( $links ) )->convert( $body );
 		}
 		return array(
@@ -605,6 +660,7 @@ final class FolderTemplates {
 			'content' => Blocks::normalize( $content ),
 			'values'  => ( new Properties( $links ) )->template_values( $owner, $data, self::RESERVED, $values ),
 			'names'   => $this->names( $owner ),
+			'waiting' => array_merge( $links->missing, $links->wanted ),
 		);
 	}
 }

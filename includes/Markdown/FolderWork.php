@@ -28,8 +28,9 @@ final class FolderWork {
 	/**
 	 * Option holding the work: its `step` with where it is (`at`), the `ids`
 	 * of the documents still to be thrown away, paths in the `queue` to be
-	 * read, the `job` reading some of them, and the items that `died`, with
-	 * how many times.
+	 * read, the `job` reading some of them, what's to be seen to about
+	 * `images` (see `FolderImages::news()`; an empty one is to look), and
+	 * the items that `died`, with how many times.
 	 */
 	public const OPTION = 'cortext_markdown_folder_work';
 
@@ -46,12 +47,13 @@ final class FolderWork {
 	private const CHUNK = 100;
 
 	private const NOTHING = array(
-		'step'  => '',
-		'at'    => '',
-		'ids'   => null,
-		'queue' => array(),
-		'job'   => null,
-		'died'  => array(),
+		'step'   => '',
+		'at'     => '',
+		'ids'    => null,
+		'queue'  => array(),
+		'job'    => null,
+		'images' => array(),
+		'died'   => array(),
 	);
 
 	/**
@@ -79,12 +81,22 @@ final class FolderWork {
 			array_merge(
 				$work,
 				array(
-					'step' => $step,
-					'at'   => '',
-					'ids'  => null,
+					'step'   => $step,
+					'at'     => '',
+					'ids'    => null,
+					'images' => 'scan' === $step ? array( '' ) : $work['images'],
 				)
 			)
 		);
+	}
+
+	/** Has what happened to the folder's images looked at. */
+	public static function look_at_images(): void {
+		$work = self::work();
+		if ( ! in_array( '', $work['images'], true ) ) {
+			$work['images'][] = '';
+			self::save( $work );
+		}
 	}
 
 	/**
@@ -131,13 +143,13 @@ final class FolderWork {
 			return 0;
 		}
 		$work = self::work();
-		return Folder::waiting() + count( $work['queue'] ) + ( '' === $work['step'] ? 0 : 1 ) + ( null === $work['job'] ? 0 : FolderSync::left( $work['job'] ) );
+		return Folder::waiting() + count( $work['queue'] ) + count( $work['images'] ) + ( '' === $work['step'] ? 0 : 1 ) + ( null === $work['job'] ? 0 : FolderSync::left( $work['job'] ) );
 	}
 
 	/** Whether what's left is mostly `writing` files or `reading` them. */
 	public static function doing(): string {
 		$work = self::work();
-		return 'write' === $work['step'] || ( '' === $work['step'] && null === $work['job'] && array() === $work['queue'] ) ? 'writing' : 'reading';
+		return 'write' === $work['step'] || ( '' === $work['step'] && null === $work['job'] && array() === $work['queue'] && array() === $work['images'] ) ? 'writing' : 'reading';
 	}
 
 	/**
@@ -199,6 +211,17 @@ final class FolderWork {
 	 * @return bool Whether something is left.
 	 */
 	private static function step( FolderSync $sync, array &$work, callable $more ): bool {
+		if ( array() !== $work['images'] && null === $work['job'] && in_array( $work['step'], array( '', 'scan' ), true ) ) {
+			// Before the files: a link in one may have an image's new name.
+			$item = array_shift( $work['images'] );
+			if ( '' === $item ) {
+				$work['images'] = array_values( array_unique( array_merge( $work['images'], FolderImages::news() ) ) );
+			} elseif ( self::try( 'image:' . $item, $work['died'] ) ) {
+				$work['queue'] = array_values( array_unique( array_merge( $work['queue'], $sync->image_changed( $item ) ) ) );
+			}
+			return true;
+		}
+
 		switch ( $work['step'] ) {
 			case 'reset':
 				$sync->forget();
@@ -218,8 +241,9 @@ final class FolderWork {
 					FolderPeople::remember();
 					$work['ids'] = $sync->to_throw_away();
 				} elseif ( $sync->throw_away( $work['ids'], $more, 'empty_all' === $work['step'] ) ) {
-					$work['step'] = 'scan';
-					$work['ids']  = null;
+					$work['step']   = 'scan';
+					$work['ids']    = null;
+					$work['images'] = array( '' );
 				}
 				return true;
 
@@ -267,8 +291,9 @@ final class FolderWork {
 		}
 		if ( 'write' === $work['step'] ) {
 			// Everything has its file. What's left in the folder is news.
-			$work['step'] = 'scan';
-			$work['at']   = '';
+			$work['step']   = 'scan';
+			$work['at']     = '';
+			$work['images'] = array( '' );
 			return true;
 		}
 		if ( self::write_own( $sync, $more, $work['died'] ) ) {

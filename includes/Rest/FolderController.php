@@ -33,6 +33,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderImages;
 use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
 use Cortext\Markdown\FolderWork;
@@ -349,6 +350,11 @@ final class FolderController {
 		$paths = array_map( 'strval', (array) $request['paths'] );
 		FolderWork::read( $sync->changed_among( $sync->with_folders( $paths ) ) );
 		$sync->notice_own( $paths );
+		$others = static fn( string $path ): bool => ! str_ends_with( strtolower( $path ), '.md' ) && null === Folder::own_part( $path );
+		if ( array() !== array_filter( $paths, $others ) ) {
+			// An image, or a folder that may have some.
+			FolderWork::look_at_images();
+		}
 		FolderWork::run( $sync, Folder::SLICE );
 		return $this->done( $sync );
 	}
@@ -381,6 +387,8 @@ final class FolderController {
 			array(
 				'log'       => self::counts( $sync->log ),
 				'documents' => array_values( array_unique( $sync->changed ) ),
+				'images'    => array_values( array_unique( $sync->images ) ),
+				'looks'     => array_values( array_diff( array_unique( $sync->looks ), $sync->changed ) ),
 			) + $this->state(),
 			200
 		);
@@ -416,7 +424,7 @@ final class FolderController {
 	/**
 	 * The folder, whether it's on, and the conflicts.
 	 *
-	 * @return array{path:string,enabled:bool,missing:bool,left:int,doing:string,own:string[],conflicts:array}
+	 * @return array{path:string,enabled:bool,missing:bool,left:int,doing:string,own:string[],types:string[],conflicts:array}
 	 */
 	private function state(): array {
 		return array(
@@ -427,6 +435,8 @@ final class FolderController {
 			'doing'     => FolderWork::doing(),
 			// Names the desktop app watches too, though they may be hidden.
 			'own'       => array( Folder::ORDER, Folder::TEMPLATES ),
+			// And the kinds of images it reports.
+			'types'     => FolderImages::extensions(),
 			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
 		);
 	}

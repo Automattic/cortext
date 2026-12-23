@@ -37,7 +37,7 @@ use League\CommonMark\Parser\InlineParserContext;
 final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 
 	/** Attribute an image carries what was typed in. */
-	private const TYPED = 'data-md-image';
+	public const TYPED = 'data-md-image';
 
 	private CloseBracketParser $links;
 
