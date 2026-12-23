@@ -260,6 +260,26 @@ final class Test_Notion_Clipboard_Blocks extends BaseTestCase {
 		$this->assertSame( 'Left', $columns[0]['children'][0]['paragraph']['rich_text'][0]['plain_text'] );
 	}
 
+	public function test_a_code_block_keeps_its_caption(): void {
+		$read = ClipboardBlocks::read(
+			$this->clipboard(
+				array( 'c' ),
+				array(
+					$this->record(
+						'c',
+						'code',
+						array(
+							'title'   => array( array( 'npm ci' ) ),
+							'caption' => array( array( 'Install first' ) ),
+						)
+					),
+				)
+			)
+		);
+
+		$this->assertSame( 'Install first', $read[0]['code']['caption'][0]['plain_text'] );
+	}
+
 	public function test_table_cells_follow_the_column_order(): void {
 		$read = ClipboardBlocks::read(
 			$this->clipboard(
