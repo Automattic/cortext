@@ -2,6 +2,8 @@ const fs = require( 'fs' );
 const path = require( 'path' );
 
 const DEBOUNCE_MS = 300;
+// A bit over what a file has to stay the same to count as saved.
+const SETTLE_MS = 2500;
 
 // The server does long work a bit per request, and answers one request at a
 // time: the pause lets the ones from the page in between.
@@ -127,6 +129,7 @@ function createMarkdownFolder( {
 	watch = fs.watch,
 	isFile = isOtherFile,
 	debounceMs = DEBOUNCE_MS,
+	settleMs = SETTLE_MS,
 	now = Date.now,
 } ) {
 	let watcher = null;
@@ -145,6 +148,8 @@ function createMarkdownFolder( {
 	let news = null;
 	let toldAt = 0;
 	let failures = 0;
+	let unsettled = new Set();
+	let settleTimer = null;
 
 	function setEnabled( value ) {
 		if ( value === enabled ) {
@@ -212,6 +217,7 @@ function createMarkdownFolder( {
 			};
 		}
 		conflicts = response?.conflicts ?? [];
+		lookAgain( response?.unsettled ?? [] );
 		if ( news && ( left === 0 || now() - toldAt >= NEWS_MS ) ) {
 			onChanged( { ...news, conflicts } );
 			news = null;
@@ -219,6 +225,23 @@ function createMarkdownFolder( {
 		}
 		setEnabled( Boolean( response?.enabled ) );
 		reportProgress();
+	}
+
+	// Files another app may still be saving. Nothing says when it's done if
+	// it already was, so they're asked about again.
+	function lookAgain( paths ) {
+		if ( ! watcher || ! paths.length ) {
+			return;
+		}
+		paths.forEach( ( item ) => unsettled.add( item ) );
+		clearTimeout( settleTimer );
+		settleTimer = setTimeout( () => {
+			unsettled.forEach( ( item ) => pending.add( item ) );
+			unsettled = new Set();
+			if ( ! busy && ! timer ) {
+				schedule();
+			}
+		}, settleMs );
 	}
 
 	// How the long work goes: `done` from 0 to 1, what's `left`, and whether
@@ -316,7 +339,9 @@ function createMarkdownFolder( {
 
 	function close() {
 		clearTimeout( timer );
+		clearTimeout( settleTimer );
 		timer = null;
+		unsettled = new Set();
 		pending = new Set();
 		asked = false;
 		left = 0;

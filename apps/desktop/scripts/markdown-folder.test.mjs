@@ -290,6 +290,31 @@ test( 'images of the kinds the server names are reported', async () => {
 	folder.close();
 } );
 
+test( 'a file still being saved is asked about again until it settles', async () => {
+	let asks = 0;
+	const { folder, calls, watchers } = setup(
+		( { url } ) => ( {
+			data: {
+				enabled: true,
+				conflicts: [],
+				types: [ 'mp3' ],
+				unsettled:
+					url.endsWith( '/changes' ) && ++asks < 3
+						? [ 'song.mp3' ]
+						: [],
+			},
+		} ),
+		{ debounceMs: 1, settleMs: 5, isFile: () => true }
+	);
+	await folder.resume( '/docs' );
+	watchers[ 0 ].emitPath( 'song.mp3' );
+	await new Promise( ( resolve ) => setTimeout( resolve, 80 ) );
+	const changes = calls.filter( ( { url } ) => url.endsWith( '/changes' ) );
+	assert.equal( changes.length, 3 );
+	assert.deepEqual( changes.at( -1 ).body, { paths: [ 'song.mp3' ] } );
+	folder.close();
+} );
+
 test( 'a new look alone is told to the page', async () => {
 	const { folder, watchers, changes } = setup(
 		( { url } ) => ( {
