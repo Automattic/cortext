@@ -1,15 +1,8 @@
-import { Command, defaultFilter, useCommandState } from 'cmdk';
+import { Command, useCommandState } from 'cmdk';
 
 import { Modal, TextHighlight } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
-import {
-	createContext,
-	useContext,
-	useEffect,
-	useMemo,
-	useRef,
-	isValidElement,
-} from '@wordpress/element';
+import { useEffect, useRef, isValidElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Icon, search as inputIcon } from '@wordpress/icons';
 import {
@@ -19,55 +12,15 @@ import {
 import { store as commandsStore } from '@wordpress/commands';
 
 import useMediaQuery from '../hooks/useMediaQuery';
-import { DOCUMENT_RESULT_SCORE, outranksDocuments } from './paletteRanking';
-
-// `@wordpress/commands` drops unknown command fields. Keep descriptions in a
-// separate map keyed by `command.name`.
-const EMPTY_DESCRIPTIONS = new Map();
-export const CommandDescriptionContext = createContext( EMPTY_DESCRIPTIONS );
 
 // tech-debt.md#td-command-palette-host-glue: @wordpress/commands has no custom group API. Keep the
-// upstream store/hooks, but render the menu locally so workspace recents
-// can live in their own section.
+// upstream store/hooks, but render the menu locally so documents and commands
+// can share it, in sections of their own.
 const ITEM_ID_PREFIX = 'command-palette-item-';
-const RECENT_COMMAND_PREFIX = 'cortext/recent/';
-const DOCUMENT_COMMAND_PREFIX = 'cortext/document/';
 // Narrower viewports keep the single-column palette and skip the preview.
 const PREVIEW_MEDIA_QUERY = '(min-width: 782px)';
 const commandMenuLabel = __( 'Search or run a command', 'cortext' );
 const inputPlaceholder = __( 'Search or run a command', 'cortext' );
-
-const CATEGORY_LABELS = {
-	command: __( 'Command' ),
-	view: __( 'View' ),
-	edit: __( 'Edit' ),
-	action: __( 'Action' ),
-	workflow: __( 'Workflow' ),
-};
-
-function isRecentCommand( command ) {
-	return command?.name?.startsWith( RECENT_COMMAND_PREFIX );
-}
-
-function isDocumentCommand( command ) {
-	return command?.name?.startsWith( DOCUMENT_COMMAND_PREFIX );
-}
-
-export function splitPaletteCommands( commands ) {
-	return commands.reduce(
-		( groups, command ) => {
-			if ( isDocumentCommand( command ) ) {
-				groups.documentCommands.push( command );
-			} else if ( isRecentCommand( command ) ) {
-				groups.recentCommands.push( command );
-			} else {
-				groups.commands.push( command );
-			}
-			return groups;
-		},
-		{ documentCommands: [], recentCommands: [], commands: [] }
-	);
-}
 
 function isRawSvgIconElement( icon ) {
 	return (
@@ -90,76 +43,53 @@ export function CommandIcon( { icon } ) {
 	return <Icon icon={ icon } size={ 16 } />;
 }
 
-function CommandItem( {
-	command,
-	search,
-	showCategory = true,
-	valuePrefix = '',
-} ) {
-	const { close } = useDispatch( commandsStore );
-	const descriptions = useContext( CommandDescriptionContext );
-	const description = descriptions.get( command.name );
-	const label = command.searchLabel ?? command.label;
-	const value = valuePrefix ? `${ valuePrefix }${ command.name }` : label;
-	const itemId = `${ ITEM_ID_PREFIX }${ value.toLowerCase() }`;
-
+function PaletteItem( { entry, search } ) {
 	return (
 		<Command.Item
-			key={ command.name }
-			id={ itemId }
-			value={ value }
-			keywords={
-				valuePrefix
-					? [ ...( command.keywords ?? [] ), label ]
-					: command.keywords
-			}
-			onSelect={ () => command.callback( { close } ) }
+			id={ `${ ITEM_ID_PREFIX }${ entry.value.toLowerCase() }` }
+			value={ entry.value }
+			onSelect={ entry.run }
 		>
 			<div
 				className={ [
 					'commands-command-menu__item',
-					command.icon ? 'has-icon' : null,
+					entry.icon ? 'has-icon' : null,
 				]
 					.filter( Boolean )
 					.join( ' ' ) }
 			>
-				<CommandIcon icon={ command.icon } />
+				<CommandIcon icon={ entry.icon } />
 				<div className="commands-command-menu__item-main">
-					<span className="commands-command-menu__item-label">
-						<TextHighlight
-							text={ command.label }
-							highlight={ search }
-						/>
+					<span className="cortext-command-palette__title">
+						<span className="commands-command-menu__item-label">
+							<TextHighlight
+								text={ entry.label }
+								highlight={ search }
+							/>
+						</span>
+						{ entry.location && (
+							<span className="cortext-command-palette__location">
+								{ entry.location }
+							</span>
+						) }
 					</span>
-					{ description && (
+					{ entry.description && (
 						<span className="commands-command-menu__item-description">
 							<TextHighlight
-								text={ description }
+								text={ entry.description }
 								highlight={ search }
 							/>
 						</span>
 					) }
 				</div>
-				{ showCategory && CATEGORY_LABELS[ command.category ] && (
-					<span className="commands-command-menu__item-category">
-						{ CATEGORY_LABELS[ command.category ] }
+				{ entry.hint && (
+					<span className="cortext-command-palette__hint">
+						{ entry.hint }
 					</span>
 				) }
 			</div>
 		</Command.Item>
 	);
-}
-
-function CommandList( { commands, search, showCategory, valuePrefix } ) {
-	return commands.map( ( command ) => (
-		<CommandItem
-			key={ command.name }
-			command={ command }
-			search={ search }
-			showCategory={ showCategory }
-			valuePrefix={ valuePrefix }
-		/>
-	) );
 }
 
 function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
@@ -194,93 +124,71 @@ function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
 	);
 }
 
-function PaletteGroups( { search } ) {
-	const { contextualCommands, staticCommands } = useSelect( ( select ) => {
-		const { getCommands } = select( commandsStore );
-		return {
-			contextualCommands: getCommands( true ),
-			staticCommands: getCommands( false ),
-		};
-	}, [] );
-	const allCommands = useMemo(
-		() => [ ...staticCommands, ...contextualCommands ],
-		[ staticCommands, contextualCommands ]
-	);
-	const { documentCommands, recentCommands, commands } = splitPaletteCommands(
-		search ? allCommands : contextualCommands
-	);
-	// The groups keep a fixed order, since the search results mount after
-	// cmdk sorts. Actions go first when one of them matches the search
-	// better than the documents do.
-	const actionsFirst =
-		Boolean( search ) &&
-		commands.some( ( command ) =>
-			outranksDocuments(
-				command.searchLabel ?? command.label,
-				search,
-				command.keywords
-			)
-		);
-	const actionsGroup = commands.length > 0 && (
+function PaletteSections( { sections, search } ) {
+	return sections.map( ( { id, heading, entries } ) => (
 		<Command.Group
-			className="cortext-command-palette__group"
-			heading={
-				search
-					? __( 'Actions', 'cortext' )
-					: __( 'Suggestions', 'cortext' )
-			}
+			key={ id }
+			value={ id }
+			className={ `cortext-command-palette__group cortext-command-palette__group--${ id }` }
+			heading={ heading }
 		>
-			<CommandList commands={ commands } search={ search } />
+			{ entries.map( ( entry ) => (
+				<PaletteItem
+					key={ entry.value }
+					entry={ entry }
+					search={ search }
+				/>
+			) ) }
 		</Command.Group>
-	);
+	) );
+}
 
+function PaletteFooter( { shortcuts } ) {
 	return (
-		<>
-			{ actionsFirst && actionsGroup }
-			{ search && documentCommands.length > 0 && (
-				<Command.Group
-					className="cortext-command-palette__group cortext-command-palette__group--documents"
-					heading={ __( 'Search results', 'cortext' ) }
-				>
-					<CommandList
-						commands={ documentCommands }
-						search={ search }
-						showCategory={ false }
-						valuePrefix="document-"
-					/>
-				</Command.Group>
-			) }
-			{ ! search && recentCommands.length > 0 && (
-				<Command.Group
-					className="cortext-command-palette__group cortext-command-palette__group--recent"
-					heading={ __( 'Recent', 'cortext' ) }
-				>
-					<CommandList
-						commands={ recentCommands }
-						search={ search }
-						showCategory={ false }
-						valuePrefix="recent-"
-					/>
-				</Command.Group>
-			) }
-			{ ! actionsFirst && actionsGroup }
-		</>
+		<div className="cortext-command-palette__footer" aria-hidden="true">
+			{ shortcuts.map( ( { keys, label } ) => (
+				<span key={ label }>
+					<kbd>{ keys }</kbd> { label }
+				</span>
+			) ) }
+		</div>
 	);
 }
 
-function palettePinnedFilter( value, search, keywords ) {
-	if ( value.startsWith( 'document-' ) ) {
-		return DOCUMENT_RESULT_SCORE;
-	}
-	return defaultFilter( value, search, keywords );
-}
-
+/**
+ * The palette's window: the search field, the list and the preview. What it
+ * lists, and in what order, is decided by CommandPalette.
+ *
+ * @param {Object}   props
+ * @param {string}   props.search                  Current search.
+ * @param {Function} props.setSearch               Sets the search.
+ * @param {Object[]} props.sections                Sections to list, each with
+ *                                                 its `id`, `heading` and
+ *                                                 `entries`.
+ * @param {?string}  props.note                    Line shown above the list.
+ * @param {Object[]} props.shortcuts               Keys the footer explains.
+ * @param {boolean}  props.isDocumentSearchPending Whether results are on
+ *                                                 their way.
+ * @param {string}   props.selectedValue           Highlighted entry.
+ * @param {Function} props.onSelectedValueChange   Sets the highlighted entry.
+ * @param {Function} props.onKeyDown               Handles keys before the list.
+ * @param {Function} props.onPointerMove           Called when the pointer moves
+ *                                                 over the list.
+ * @param {*}        props.previewPane             Preview beside the list.
+ * @param {?Object}  props.prompt                  Prompt shown over the list.
+ * @param {Function} props.onLeavePrompt           Goes back from the prompt.
+ */
 export default function CortextCommandMenu( {
 	search = '',
 	setSearch = () => {},
+	sections = [],
+	note = null,
+	shortcuts = [],
 	isDocumentSearchPending = false,
 	selectedValue,
 	onSelectedValueChange = () => {},
+	onKeyDown,
+	onPointerMove,
 	previewPane = null,
 	prompt = null,
 	onLeavePrompt = () => {},
@@ -357,7 +265,9 @@ export default function CortextCommandMenu( {
 				<Command
 					label={ commandMenuLabel }
 					loop
-					filter={ palettePinnedFilter }
+					// The sections come filtered and in order.
+					shouldFilter={ false }
+					onKeyDown={ onKeyDown }
 					value={ selectedValue }
 					onValueChange={ onSelectedValueChange }
 				>
@@ -376,11 +286,19 @@ export default function CortextCommandMenu( {
 					</div>
 					{ /* Keep the list directly under cmdk because upstream
 					     styles use child selectors. */ }
-					<Command.List label={ __( 'Command suggestions' ) }>
+					<Command.List
+						label={ __( 'Command suggestions' ) }
+						onPointerMove={ onPointerMove }
+					>
 						{ search && ! isDocumentSearchPending && ! prompt && (
 							<Command.Empty>
 								{ __( 'Nothing matches.', 'cortext' ) }
 							</Command.Empty>
+						) }
+						{ note && ! prompt && (
+							<p className="cortext-command-palette__note">
+								{ note }
+							</p>
 						) }
 						{ prompt ? (
 							prompt.renderItems( {
@@ -389,7 +307,10 @@ export default function CortextCommandMenu( {
 								selectValue: onSelectedValueChange,
 							} )
 						) : (
-							<PaletteGroups search={ search } />
+							<PaletteSections
+								sections={ sections }
+								search={ search }
+							/>
 						) }
 					</Command.List>
 					{ preview && (
@@ -400,6 +321,9 @@ export default function CortextCommandMenu( {
 						>
 							{ preview }
 						</div>
+					) }
+					{ shortcuts.length > 0 && ! prompt && (
+						<PaletteFooter shortcuts={ shortcuts } />
 					) }
 				</Command>
 			</div>

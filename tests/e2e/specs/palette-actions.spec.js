@@ -452,8 +452,8 @@ test.describe( 'Command palette actions', () => {
 
 			await runFromPalette(
 				page,
-				'Add a document to',
-				/^Add a document to “Palette books/
+				'New document in',
+				/^New document in “Palette books/
 			);
 			await page
 				.getByPlaceholder( 'Title of the new document' )
@@ -588,7 +588,8 @@ test.describe( 'Command palette actions', () => {
 		);
 
 		// Trash lists its documents in the sidebar, so it opens the sidebar.
-		await runFromPalette( page, 'Go to Trash', /^Go to Trash/ );
+		// The first letters of its words find a command.
+		await runFromPalette( page, 'gt', /^Go to Trash/ );
 		await expect
 			.poll( () =>
 				page.evaluate( () =>

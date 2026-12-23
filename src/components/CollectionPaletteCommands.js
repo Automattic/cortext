@@ -38,7 +38,7 @@ function AddPropertyCommand( { collectionId, run, openPrompt } ) {
 		name: 'cortext/action/add-property',
 		label: __( 'Add a property…', 'cortext' ),
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: plus,
 		callback: () =>
 			openPrompt( {

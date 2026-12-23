@@ -42,6 +42,7 @@ function ColorSchemeCommand( { value, label, isCurrent, onSelect } ) {
 					label
 			  ),
 		keywords,
+		category: 'action',
 		icon: SCHEME_ICONS[ value ],
 		callback: ( { close } ) => {
 			onSelect( value );
@@ -68,6 +69,7 @@ export default function AppPaletteCommands( {
 			? __( 'Expand sidebar', 'cortext' )
 			: __( 'Collapse sidebar', 'cortext' ),
 		keywords: sidebarKeywords,
+		category: 'action',
 		icon: sidebarToggleIcon,
 		callback: ( { close } ) => {
 			setSidebarCollapsed( ! isSidebarCollapsed );

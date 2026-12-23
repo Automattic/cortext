@@ -37,7 +37,7 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		label: __( 'Publish', 'cortext' ),
 		keywords: [ __( 'public', 'cortext' ) ],
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: globe,
 		disabled: ! canPublish || record.status !== 'private',
 		callback: ( { close } ) =>
@@ -49,7 +49,7 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		label: __( 'Unpublish', 'cortext' ),
 		keywords: [ __( 'private', 'cortext' ) ],
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: globe,
 		disabled: ! canChangeStatus || ! isPublic || definesTrait( record ),
 		callback: ( { close } ) =>
@@ -61,7 +61,7 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		label: __( 'Copy public link', 'cortext' ),
 		keywords: [ __( 'share', 'cortext' ) ],
 		context: CONTEXT,
-		category: 'action',
+		category: 'edit',
 		icon: linkIcon,
 		disabled: ! isEnabled || ! isPublic || ! record.link,
 		callback: ( { close } ) =>
