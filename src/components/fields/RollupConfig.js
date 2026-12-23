@@ -176,6 +176,10 @@ export default function RollupConfig( {
 		return options;
 	}, [ aggregator, selectedTargetType, targetKnown ] );
 	const targetRequired = aggregator !== 'count';
+	// Until the target loads, the calculation may be one it no longer allows,
+	// which the effect below replaces.
+	const targetLoading =
+		targetRequired && Boolean( targetFieldId ) && ! targetKnown;
 	const relationOptions = [
 		{ value: '', label: __( 'Choose relation…', 'cortext' ) },
 		...relationFields.map( ( field ) => ( {
@@ -257,6 +261,7 @@ export default function RollupConfig( {
 		if (
 			! relationFieldId ||
 			( targetRequired && ! targetFieldId ) ||
+			targetLoading ||
 			isBusy
 		) {
 			return;
@@ -341,7 +346,8 @@ export default function RollupConfig( {
 					disabled={
 						isBusy ||
 						! relationFieldId ||
-						( targetRequired && ! targetFieldId )
+						( targetRequired && ! targetFieldId ) ||
+						targetLoading
 					}
 				>
 					{ submitLabel }
