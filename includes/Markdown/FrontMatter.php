@@ -9,6 +9,10 @@
  * them) is written as JSON, which YAML also reads. A key that isn't plain
  * words is quoted.
  *
+ * Reading takes more: Obsidian writes all of it again in its own style when
+ * someone edits a property there, with text over several lines and records
+ * as indented blocks.
+ *
  * @package Cortext
  */
 
@@ -113,20 +117,40 @@ final class FrontMatter {
 	 * @return array<int,array{key:?string,lines:string[]}>
 	 */
 	private static function items( string $front_matter ): array {
-		$items = array();
+		$items  = array();
+		$blanks = array();
 		foreach ( preg_split( '/\r\n|\r|\n/', $front_matter ) as $line ) {
-			$is_continuation = array() !== $items && null !== $items[ count( $items ) - 1 ]['key'] && preg_match( '/^(\s+\S|-\s)/', $line );
-			if ( $is_continuation ) {
-				$items[ count( $items ) - 1 ]['lines'][] = $line;
+			$last = array() !== $items && null !== $items[ count( $items ) - 1 ]['key'] ? count( $items ) - 1 : -1;
+			if ( $last >= 0 && '' === trim( $line ) ) {
+				// Part of the entry only when more of it follows.
+				$blanks[] = $line;
 				continue;
 			}
+			if ( $last >= 0 && preg_match( '/^(\s+\S|-\s)/', $line ) ) {
+				array_push( $items[ $last ]['lines'], ...$blanks, ...array( $line ) );
+				$blanks = array();
+				continue;
+			}
+			array_push( $items, ...array_map( array( self::class, 'aside' ), $blanks ) );
+			$blanks  = array();
 			$entry   = '' === trim( $line ) || str_starts_with( ltrim( $line ), '#' ) ? null : self::entry( $line );
-			$items[] = array(
-				'key'   => null === $entry ? null : $entry[0],
-				'lines' => array( $line ),
-			);
+			$items[] = array( 'key' => null === $entry ? null : $entry[0] ) + self::aside( $line );
 		}
+		array_push( $items, ...array_map( array( self::class, 'aside' ), $blanks ) );
 		return $items;
+	}
+
+	/**
+	 * A line that isn't part of an entry.
+	 *
+	 * @param string $line Line.
+	 * @return array{key:null,lines:string[]}
+	 */
+	private static function aside( string $line ): array {
+		return array(
+			'key'   => null,
+			'lines' => array( $line ),
+		);
 	}
 
 	/**
@@ -174,34 +198,108 @@ final class FrontMatter {
 			return array( array(), $markdown );
 		}
 
-		$data = array();
-		$list = null;
-		foreach ( preg_split( '/\r\n|\r|\n/', $match[1] ) as $line ) {
-			if ( '' === trim( $line ) || str_starts_with( ltrim( $line ), '#' ) ) {
-				continue;
-			}
-			// An item of the list the last key opened.
-			if ( null !== $list && preg_match( '/^\s*-\s+(.*)$/', $line, $item ) ) {
-				$data[ $list ]   = (array) $data[ $list ];
-				$data[ $list ][] = self::read_value( trim( $item[1] ) );
-				continue;
-			}
-			// A line that looks meant for the list but isn't an item stays in
-			// it as text, so a typo doesn't end the list unnoticed.
-			if ( null !== $list && preg_match( '/^(\s+|-)/', $line ) ) {
-				$data[ $list ]   = (array) $data[ $list ];
-				$data[ $list ][] = trim( $line );
-				continue;
-			}
-			$entry = self::entry( $line );
-			$list  = null;
-			if ( null !== $entry ) {
-				$data[ $entry[0] ] = $entry[1];
-				$list              = null === $entry[1] ? $entry[0] : null;
-			}
-		}
+		$data = self::read_entries( $match[1] );
 
 		return array( $data, ltrim( substr( $markdown, strlen( $match[0] ) ), "\r\n" ) );
+	}
+
+	/**
+	 * Entries by name.
+	 *
+	 * @param string $text Lines.
+	 * @return array<string,mixed>
+	 */
+	private static function read_entries( string $text ): array {
+		$data = array();
+		foreach ( self::items( $text ) as $item ) {
+			if ( null !== $item['key'] ) {
+				$data[ $item['key'] ] = self::read_lines( self::entry( $item['lines'][0] )[2], array_slice( $item['lines'], 1 ) );
+			}
+		}
+		return $data;
+	}
+
+	/**
+	 * A value that can go on in the lines below: a list, a record, or text.
+	 *
+	 * @param string   $text  What's next to the name, or to a list's dash.
+	 * @param string[] $lines Lines below.
+	 * @return mixed
+	 */
+	private static function read_lines( string $text, array $lines ) {
+		if ( array() === $lines ) {
+			return self::read_value( $text );
+		}
+		if ( preg_match( '/^([|>])[-+0-9]*(?:\s+#.*)?$/', $text, $block ) ) {
+			$written = implode( "\n", self::outdent( $lines ) );
+			// `>` breaks long lines: only a blank one is a new line.
+			return '|' === $block[1] ? $written : (string) preg_replace_callback( '/(?<=\S)\n(\n*)(?=\S)/', static fn( array $breaks ): string => '' === $breaks[1] ? ' ' : $breaks[1], $written );
+		}
+		if ( '' !== $text && ! str_starts_with( $text, '#' ) ) {
+			foreach ( $lines as $line ) {
+				$line = trim( $line );
+				if ( str_starts_with( $text, '"' ) && preg_match( '/(?<!\\\\)(?:\\\\\\\\)*\\\\$/', $text ) ) {
+					$text = substr( $text, 0, -1 ) . $line;
+				} elseif ( '' === $line ) {
+					$text .= str_starts_with( $text, '"' ) ? '\n' : "\n";
+				} else {
+					$text .= preg_match( '/(?:\n|\\\\n)$/', $text ) ? $line : ' ' . $line;
+				}
+			}
+			return self::read_value( $text );
+		}
+
+		$lines = self::outdent( $lines );
+		// Blank lines and comments between entries, not the ones in a text.
+		$says = array_values( array_filter( $lines, static fn( string $line ): bool => (bool) preg_match( '/^[^\s#]/', $line ) ) );
+		if ( array() === $says ) {
+			return null;
+		}
+		if ( ! preg_match( '/^-(\s|$)/', $says[0] ) && array() === array_filter( $says, static fn( string $line ): bool => null === self::entry( $line ) ) ) {
+			return self::read_entries( implode( "\n", $lines ) );
+		}
+		$list = array();
+		foreach ( $lines as $line ) {
+			$last = count( $list ) - 1;
+			if ( preg_match( '/^-(\s|$)/', $line ) ) {
+				$list[] = array( ' ' . substr( $line, 1 ) );
+			} elseif ( preg_match( '/^(\s|$)/', $line ) && $last >= 0 && is_array( $list[ $last ] ) ) {
+				$list[ $last ][] = $line;
+			} elseif ( '' !== trim( $line ) && ! str_starts_with( $line, '#' ) ) {
+				// A line that looks meant for the list but isn't an item stays
+				// in it as text, so a typo doesn't end the list unnoticed.
+				$list[] = trim( $line );
+			}
+		}
+		return array_map(
+			static function ( $item ) {
+				if ( ! is_array( $item ) ) {
+					return $item;
+				}
+				$text = trim( $item[0] );
+				// `- value: x` is a record; `- Dune: Part Two` is a title.
+				if ( preg_match( '/^[a-z_]+:(?:\s|$)/', $text ) ) {
+					return self::read_entries( implode( "\n", self::outdent( $item ) ) );
+				}
+				while ( '' === trim( (string) end( $item ) ) && array() !== $item ) {
+					array_pop( $item );
+				}
+				return self::read_lines( $text, array_slice( $item, 1 ) );
+			},
+			$list
+		);
+	}
+
+	/**
+	 * Lines without the indentation they share.
+	 *
+	 * @param string[] $lines Lines.
+	 * @return string[]
+	 */
+	private static function outdent( array $lines ): array {
+		$indents = array_map( static fn( string $line ): int => strspn( $line, " \t" ), array_filter( $lines, static fn( string $line ): bool => '' !== trim( $line ) ) );
+		$shared  = array() === $indents ? 0 : min( $indents );
+		return array_map( static fn( string $line ): string => substr( $line, $shared ), $lines );
 	}
 
 	/**
@@ -291,7 +389,7 @@ final class FrontMatter {
 	 * A `key: value` line read back, or null when it isn't one.
 	 *
 	 * @param string $line Line.
-	 * @return array{0:string,1:mixed}|null
+	 * @return array{0:string,1:mixed,2:string}|null Name, value and its text.
 	 */
 	private static function entry( string $line ): ?array {
 		if ( str_starts_with( $line, '"' ) ) {
@@ -306,7 +404,8 @@ final class FrontMatter {
 			$key = $match[1];
 		}
 
-		return array( (string) $key, self::read_value( trim( $match[2] ?? '' ) ) );
+		$text = trim( $match[2] ?? '' );
+		return array( (string) $key, self::read_value( $text ), $text );
 	}
 
 	/**

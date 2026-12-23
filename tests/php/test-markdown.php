@@ -291,6 +291,108 @@ HTML;
 		$this->assertSame( array( 'Books', 'Notes' ), $data['traits'] );
 	}
 
+	/**
+	 * Obsidian writes all the front matter again in its own style.
+	 */
+	public function test_front_matter_reads_blocks_and_text_over_several_lines(): void {
+		$lines = array(
+			'---',
+			'title: Books',
+			'Quoted: "It has a colon: and goes',
+			'  on \\"there\\"',
+			'',
+			'  and there"',
+			'Plain: one',
+			'  two',
+			'Kept: |-',
+			'  if (',
+			'    a: 1',
+			'',
+			'  )',
+			'Folded: >-',
+			'  one',
+			'  two',
+			'',
+			'  three',
+			'traits:',
+			'  - Books',
+			'  - "B: c"',
+			'layout:',
+			'  order:',
+			'    - a',
+			'    - b',
+			'  wide: true',
+			'properties:',
+			'  - name: Kind',
+			'    type: select',
+			'    options:',
+			'      - value: x',
+			'        label: "X: y"',
+			'      - value: "2"',
+			'    number_format:',
+			'      style: plain',
+			'  - name: Sum',
+			'    type: formula',
+			'    formula: |-',
+			'      1 +',
+			'',
+			'      # 2',
+			'  # A comment.',
+			'  - formula: |-',
+			'      3 +',
+			'      4',
+			'  -',
+			'',
+			'  - 5',
+			'tags: []',
+			'---',
+			'',
+		);
+		$data  = array(
+			'title'      => 'Books',
+			'Quoted'     => "It has a colon: and goes on \"there\"\nand there",
+			'Plain'      => 'one two',
+			'Kept'       => "if (\n  a: 1\n\n)",
+			'Folded'     => "one two\nthree",
+			'traits'     => array( 'Books', 'B: c' ),
+			'layout'     => array(
+				'order' => array( 'a', 'b' ),
+				'wide'  => true,
+			),
+			'properties' => array(
+				array(
+					'name'          => 'Kind',
+					'type'          => 'select',
+					'options'       => array(
+						array(
+							'value' => 'x',
+							'label' => 'X: y',
+						),
+						array( 'value' => '2' ),
+					),
+					'number_format' => array( 'style' => 'plain' ),
+				),
+				array(
+					'name'    => 'Sum',
+					'type'    => 'formula',
+					'formula' => "1 +\n\n# 2",
+				),
+				array( 'formula' => "3 +\n4" ),
+				null,
+				5,
+			),
+			'tags'       => array(),
+		);
+		$file  = implode( "\n", $lines );
+		$this->assertSame( array( $data, '' ), FrontMatter::split( $file ) );
+
+		// The same values keep their lines, and a new one takes all of its own.
+		$this->assertSame( $file . "\n", FrontMatter::merge( $file, $data, array(), '' ) );
+		$data['Kept'] = 'New';
+		$merged       = FrontMatter::merge( $file, $data, array(), '' );
+		$this->assertStringContainsString( "\n  two\nKept: New\nFolded: >-\n", $merged );
+	}
+
 	public function test_front_matter_keeps_what_cortext_does_not_own(): void {
 		$existing = "---\n# From Obsidian\ntags:\n  - reading\n  - fiction\ntitle:   Dune\nYear: 1965\nStatus: Reading\naliases: [Arrakis]\n---\n\nOld body.\n";
 		$data     = array(
