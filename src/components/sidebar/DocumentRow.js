@@ -619,10 +619,7 @@ export default function DocumentRow( {
 											onClose();
 										} }
 									>
-										{ __(
-											'Who can see this document?',
-											'cortext'
-										) }
+										{ __( 'Visibility', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
 										icon={ archiveIcon }

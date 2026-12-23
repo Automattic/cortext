@@ -1,0 +1,134 @@
+@use "@wordpress/base-styles/breakpoints" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+:root[data-cortext-interface] .cortext-document-status.components-button {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 260px;
+	gap: $grid-unit-05;
+	padding-inline: $grid-unit-10;
+	background: color-mix(in srgb, var(--cortext-text-strong) 7%, transparent);
+	color: var(--cortext-text-muted);
+
+	&:hover:not(:disabled),
+	&[aria-expanded="true"] {
+		background: color-mix(in srgb, var(--cortext-text-strong) 12%, transparent);
+		color: var(--cortext-text-strong);
+	}
+
+	&.is-public {
+
+		&,
+		&:hover:not(:disabled),
+		&[aria-expanded="true"] {
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
+		}
+
+		svg {
+			flex: 0 0 auto;
+			color: var(--cortext-accent);
+		}
+	}
+}
+
+.cortext-document-status__label,
+.cortext-row-status__label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cortext-document-status__popover .components-popover__content {
+	width: min(#{$grid-unit * 42}, calc(100vw - #{$grid-unit-20}));
+	padding: $grid-unit-20;
+}
+
+.cortext-document-status__details {
+	text-wrap: pretty;
+	overflow-wrap: anywhere;
+
+	p {
+		margin: 0 0 $grid-unit-10;
+		color: var(--cortext-text-muted);
+	}
+}
+
+.cortext-document-status__heading {
+	margin: 0 0 $grid-unit-05;
+	font-size: $default-font-size;
+	font-weight: 600;
+	line-height: 1.4;
+	color: var(--cortext-text-strong);
+
+	&:focus {
+		outline: none;
+	}
+}
+
+.cortext-document-status__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: $grid-unit-10;
+	margin-block-start: $grid-unit-15;
+}
+
+.cortext-document-status__people.components-button {
+	width: calc(100% + #{$grid-unit-20});
+	margin: $grid-unit-15 (-$grid-unit-10) (-$grid-unit-10);
+	padding-inline: $grid-unit-05 $grid-unit-10;
+	border-block-start: $border-width solid var(--cortext-chrome-border);
+	border-radius: 0;
+	justify-content: flex-start;
+}
+
+.cortext-row-status {
+	display: inline-flex;
+	align-items: center;
+	gap: $grid-unit-05;
+	min-width: 0;
+	color: var(--cortext-text-muted);
+	font-size: $helptext-font-size;
+
+	svg {
+		flex: 0 0 auto;
+		fill: var(--cortext-accent);
+	}
+}
+
+.cortext-document-status__short-label {
+	display: none;
+}
+
+@mixin short-label {
+
+	.cortext-document-status__label {
+		display: none;
+	}
+
+	.cortext-document-status__short-label {
+		display: inline;
+	}
+}
+
+// On phones the bar also holds the document's name, and a side peek's holds
+// all its tools. The popover says the status in full.
+@media (max-width: #{$break-medium - 1px}) {
+
+	@include short-label;
+}
+
+@container cortext-row-detail-header (max-width: 700px) {
+
+	@include short-label;
+}
+
+// A narrow table keeps the room for the title. The icon says enough of a
+// public row, and its text stays for screen readers.
+.cortext-data-view[data-narrow] .cortext-row-status.is-public .cortext-row-status__label {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	clip-path: inset(50%);
+}

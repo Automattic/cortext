@@ -556,7 +556,7 @@ test.describe( 'Command palette actions', () => {
 
 			await expect(
 				page.locator( '.components-snackbar', {
-					hasText: 'Document restored as private.',
+					hasText: 'Document restored.',
 				} )
 			).toBeVisible();
 			await expect

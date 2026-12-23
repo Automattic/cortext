@@ -519,7 +519,9 @@ final class Templates {
 			wp_slash(
 				array(
 					'post_type'    => Document::POST_TYPE,
-					'post_status'  => 'draft',
+					// As when creating a document: only one without a title waits
+					// as a draft, so its address follows the title it gets.
+					'post_status'  => '' === trim( $template->post_title ) ? 'draft' : 'private',
 					'post_title'   => $template->post_title,
 					'post_content' => $this->starter_content( $template->post_content ),
 					'post_parent'  => $parent_id,

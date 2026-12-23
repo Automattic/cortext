@@ -40,6 +40,7 @@ function renderCommands( record, { canUpdate = true, run } = {} ) {
 				id: 7,
 				status: 'private',
 				link: 'https://example.test/plan/',
+				title: { raw: 'Plan' },
 				cortext_in_tree: true,
 				_links: PUBLISHER_LINKS,
 				...record,
@@ -127,9 +128,9 @@ describe( 'PublishPaletteCommands', () => {
 		expect( isShown( 'cortext/action/publish' ) ).toBe( true );
 	} );
 
-	it( 'hides publishing for drafts, locked and archived documents', () => {
+	it( 'hides publishing for untitled, locked and archived documents', () => {
 		const records = [
-			{ status: 'draft' },
+			{ status: 'draft', title: { raw: ' ' } },
 			{ cortext_frozen: true },
 			{ status: 'crtxt_archived' },
 		];
@@ -144,7 +145,7 @@ describe( 'PublishPaletteCommands', () => {
 		expect( isShown( 'cortext/action/unpublish' ) ).toBe( false );
 	} );
 
-	it( 'leaves unpublishing a collection to the toggle', () => {
+	it( 'leaves unpublishing a collection to the status button', () => {
 		renderCommands( { status: 'publish', cortext_defines_trait: true } );
 
 		expect( isShown( 'cortext/action/unpublish' ) ).toBe( false );

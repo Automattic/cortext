@@ -750,6 +750,54 @@ tr:has(.cortext-title-cell--is-opening)
 	grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
+// What visitors see of the row sits right after its title and gives way
+// before it. A click on the rest of the cell still edits the title.
+.cortext-title-cell:has(.cortext-row-status) {
+	position: relative;
+	display: flex;
+	gap: $grid-unit-05;
+
+	> .cortext-editable-cell {
+		position: static;
+		flex: 0 1 auto;
+		width: auto;
+	}
+
+	.cortext-editable-cell__shell::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+	}
+
+	> .cortext-row-status {
+		flex: 0 9999 auto;
+	}
+
+	> .cortext-frozen-badge,
+	> .cortext-title-cell__sub-items-toggle,
+	> .cortext-title-cell__open {
+		position: relative;
+		z-index: 1;
+		flex: 0 0 auto;
+	}
+
+	> .cortext-title-cell__open {
+		margin-inline-start: auto;
+	}
+
+	// While its title is edited, the input takes the room.
+	&:has(input, textarea) {
+
+		> .cortext-editable-cell {
+			flex: 1 1 auto;
+		}
+
+		> .cortext-row-status {
+			display: none;
+		}
+	}
+}
+
 // Open shows with its row (RowAction), and also while the row it opens is
 // open or opening.
 .cortext-data-view
@@ -1864,6 +1912,10 @@ tr:has(.cortext-title-cell--is-opening)
 
 	.cortext-editable-cell {
 		flex: 1 1 0;
+	}
+
+	.cortext-title-cell:has(.cortext-row-status):not(:has(input, textarea)) > .cortext-editable-cell {
+		flex: 0 1 auto;
 	}
 
 	.cortext-title-cell__open.components-button {

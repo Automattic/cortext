@@ -1,8 +1,8 @@
 /**
  * Command palette actions that publish the open document on the site. They
- * run the same actions as the editor's publish toggle and show up only when
+ * run the same actions as the document's status button and show up only when
  * the public web features are on and the user can publish the document.
- * Unpublishing a collection stays in the toggle, which first confirms what
+ * Unpublishing a collection stays in the button, which first confirms what
  * happens to the pages that show it.
  */
 
@@ -29,8 +29,9 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		! record.cortext_frozen;
 	const canPublish = isEnabled && canChangeStatus;
 	const isPublic = record.status === 'publish';
-	// Drafts are untitled, so they aren't offered, like in the editor's
-	// publish toggle.
+	const isRetired = [ 'trash', 'crtxt_archived' ].includes( record.status );
+	// Without a title there's nothing to make its address from.
+	const hasTitle = Boolean( record.title?.raw?.trim() );
 
 	useCommand( {
 		name: 'cortext/action/publish',
@@ -39,7 +40,7 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		context: CONTEXT,
 		category: 'edit',
 		icon: globe,
-		disabled: ! canPublish || record.status !== 'private',
+		disabled: ! canPublish || isPublic || isRetired || ! hasTitle,
 		callback: ( { close } ) =>
 			run( close, () => actions.publish( record ) ),
 	} );

@@ -123,7 +123,7 @@ jest.mock( '../../../src/components/mention', () => ( {
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 	DocumentPropertiesProvider: jest.fn( ( { children } ) => children ),
 } ) );
-jest.mock( '../../../src/components/DocumentPublishToggle', () =>
+jest.mock( '../../../src/components/DocumentStatusButton', () =>
 	jest.fn( () => null )
 );
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
@@ -174,7 +174,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { definesTrait } from '../../../src/documents/capabilities';
 import useAutosave from '../../../src/hooks/useAutosave';
 import usePostLock from '../../../src/hooks/usePostLock';
-import DocumentPublishToggle from '../../../src/components/DocumentPublishToggle';
+import DocumentStatusButton from '../../../src/components/DocumentStatusButton';
 import EditorBody from '../../../src/components/EditorBody';
 import DocumentInspectorSidebar from '../../../src/components/DocumentInspectorSidebar';
 import CortextInserterSidebar from '../../../src/components/CortextInserterSidebar';
@@ -371,7 +371,7 @@ describe( 'CanvasEditor', () => {
 		usePostLock.mockReturnValue( unlockedPostLock );
 		definesTrait.mockReturnValue( false );
 		useTemplateEditing.mockReturnValue( { isTemplate: false } );
-		DocumentPublishToggle.mockClear();
+		DocumentStatusButton.mockClear();
 		EditorBody.mockClear();
 		DocumentInspectorSidebar.mockClear();
 		CortextInserterSidebar.mockClear();
@@ -445,7 +445,7 @@ describe( 'CanvasEditor', () => {
 		expect( useAutosave ).toHaveBeenLastCalledWith( {
 			recentTarget: null,
 		} );
-		expect( DocumentPublishToggle ).not.toHaveBeenCalled();
+		expect( DocumentStatusButton ).not.toHaveBeenCalled();
 		expect( TemplateBar ).toHaveBeenLastCalledWith( { collection }, {} );
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ] ).toEqual(
 			expect.objectContaining( { showIdentityActions: false } )
@@ -557,9 +557,8 @@ describe( 'CanvasEditor', () => {
 			postType: 'crtxt_document',
 			enabled: false,
 		} );
-		// Publishing doesn't apply to an archived document, so the toggle
-		// stays out of the top bar until it is restored.
-		expect( DocumentPublishToggle ).not.toHaveBeenCalled();
+		// Its status still shows: visitors can't see an archived document.
+		expect( DocumentStatusButton ).toHaveBeenCalled();
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ].isLocked ).toBe( true );
 		expect(
 			DocumentInspectorSidebar.mock.calls.at( -1 )[ 0 ].isLocked
@@ -577,7 +576,7 @@ describe( 'CanvasEditor', () => {
 			postType: 'crtxt_document',
 			enabled: true,
 		} );
-		expect( DocumentPublishToggle.mock.calls.at( -1 )[ 0 ].disabled ).toBe(
+		expect( DocumentStatusButton.mock.calls.at( -1 )[ 0 ].disabled ).toBe(
 			false
 		);
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ].isLocked ).toBe( false );
