@@ -15,6 +15,7 @@ namespace Cortext\Tests\Integration;
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
 use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FolderSync;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -344,6 +345,37 @@ final class Test_Folder_Content extends Folder_Test_Case {
 		$this->assertSame( array( $this->find( 'Paint' )->ID ), Relations::relation_values( $this->find( 'Rocket' )->ID, $this->field_of( 'Projects', 'Tasks' ) ) );
 		$this->edit( $this->find( 'Rocket' )->ID, 'Fast.' );
 		$this->assertStringContainsString( '[Clean](../Tasks/Clean.md)', $this->read( 'Projects/Rocket.md' ) );
+	}
+
+	/** A property would tell it from a page, but it has none. */
+	public function test_a_rebuild_keeps_a_collection_without_properties_and_its_rows(): void {
+		$books = $this->collection( 'Books' );
+		$row   = Abilities::dispatch(
+			'POST',
+			'/wp/v2/crtxt_documents',
+			array(
+				'title'         => 'Dune',
+				'status'        => 'private',
+				'cortext_trait' => $books,
+			)
+		);
+		$this->assertIsArray( $row );
+		$this->page( 'Plain', 'Text.' );
+		$this->start();
+		$this->assertStringContainsString( "\nproperties: []\n", $this->read( 'Books.md' ) );
+		$this->assertStringNotContainsString( 'properties', $this->read( 'Plain.md' ) );
+		$files = $this->files();
+
+		$this->assertIsArray( ( new FolderSync() )->rebuild() );
+
+		$paths = new FolderPaths();
+		$again = $paths->document( 'Books.md' );
+		$this->assertTrue( Document::is_collection( $again ) );
+		$this->assertFalse( Document::is_collection( $paths->document( 'Plain.md' ) ) );
+		$this->assertSame( array( $again ), ( new Documents() )->membership_ids( $paths->document( 'Books/Dune.md' ) ) );
+		$this->assertSame( $files, $this->files() );
+		$this->sync();
+		$this->assertSame( $files, $this->files() );
 	}
 
 	public function test_a_rebuild_refuses_to_leave_the_trash_without_its_place(): void {

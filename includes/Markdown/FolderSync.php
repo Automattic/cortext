@@ -2033,7 +2033,7 @@ final class FolderSync {
 		} else {
 			$params['parent'] = $owner;
 		}
-		if ( array() !== Schema::read( $data ) ) {
+		if ( array() !== Schema::read( $data ) || array() === ( $data[ Schema::KEY ] ?? null ) ) {
 			// A collection from the start, so its rows, made next, join it.
 			$params['cortext_collection'] = true;
 		}

@@ -265,12 +265,12 @@ final class DocumentMarkdown {
 		if ( DocumentFreeze::is_frozen( (int) $post->ID ) ) {
 			$data['frozen'] = true;
 		}
-		$data  += $this->collection_settings( (int) $post->ID, $by_id );
-		$data  += self::looks( (int) $post->ID );
-		$data  += ( new Properties( $this->links ) )->entries( $post, self::reserved( $post->ID ), $by_id );
-		$schema = ( new Schema() )->records( $post );
-		if ( array() !== $schema ) {
-			$data[ Schema::KEY ] = $schema;
+		$data += $this->collection_settings( (int) $post->ID, $by_id );
+		$data += self::looks( (int) $post->ID );
+		$data += ( new Properties( $this->links ) )->entries( $post, self::reserved( $post->ID ), $by_id );
+		if ( Document::is_collection( (int) $post->ID ) ) {
+			// Even without any: it's what tells a collection from a page.
+			$data[ Schema::KEY ] = ( new Schema() )->records( $post );
 		}
 		return $data;
 	}
