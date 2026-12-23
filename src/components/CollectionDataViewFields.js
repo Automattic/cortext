@@ -44,6 +44,7 @@ export const OpenRowActionContext = createContext( {
 	// Set while a table shows sub-items under their parent: each row's
 	// depth, which rows are open, and how to open or close one.
 	subItems: null,
+	showOpenLabel: true,
 } );
 
 // The peek panel cannot render until the editor is ready. On slower loads a
@@ -59,6 +60,7 @@ function TitleCell( { item } ) {
 		requestOpenRow,
 		showInlineOpen,
 		subItems,
+		showOpenLabel,
 	} = useContext( OpenRowActionContext );
 	// Opening a row loads it for editing, which needs edit access.
 	const canOpenRow = Boolean(
@@ -169,7 +171,7 @@ function TitleCell( { item } ) {
 					onMouseDown={ stopPropagation }
 					onPointerDown={ handleOpenPointerDown }
 				>
-					{ __( 'Open', 'cortext' ) }
+					{ showOpenLabel ? __( 'Open', 'cortext' ) : null }
 				</RowAction>
 			) : null }
 		</div>
