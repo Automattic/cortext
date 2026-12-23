@@ -11,9 +11,9 @@ import {
 	useRegistry,
 	useSelect,
 } from '@wordpress/data';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useParams } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon, share, tag, tip } from '@wordpress/icons';
+import { home as homeIcon, people, share, tag, tip } from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -36,7 +36,12 @@ import {
 } from '../hooks/productEvents';
 import { useTour } from '../tour/TourContext';
 import { collectionHint, listIconForRecord } from '../documents';
-import { GRAPH_URI, TRAITS_URI } from '../router/useResolveEntity';
+import {
+	GRAPH_URI,
+	TRAITS_URI,
+	parseIdFromUri,
+} from '../router/useResolveEntity';
+import { openDocumentVisibility } from './DocumentVisibilityHost';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
@@ -187,6 +192,33 @@ function TourCommandRegistration() {
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tip,
 		callback: takeTour,
+	} );
+	return null;
+}
+
+function VisibilityCommandRegistration() {
+	const params = useParams( { strict: false } );
+	const documentId = parseIdFromUri( params._splat ?? '' );
+	const showVisibility = useCallback(
+		( { close } ) => {
+			close();
+			openDocumentVisibility( documentId );
+		},
+		[ documentId ]
+	);
+
+	useCommand( {
+		name: 'cortext/document-visibility',
+		label: __( 'Who can see this document?', 'cortext' ),
+		keywords: [
+			__( 'access', 'cortext' ),
+			__( 'permissions', 'cortext' ),
+			__( 'share', 'cortext' ),
+		],
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: people,
+		disabled: ! documentId,
+		callback: showVisibility,
 	} );
 	return null;
 }
@@ -478,6 +510,7 @@ function CommandPaletteContents( {
 			<TraitsCommandRegistration />
 			<GraphCommandRegistration />
 			<TourCommandRegistration />
+			<VisibilityCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration
 					key={ `recent:${ recent.id }` }

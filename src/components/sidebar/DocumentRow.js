@@ -19,6 +19,7 @@ import {
 	moveTo,
 	page,
 	pencil,
+	people as peopleIcon,
 	plus,
 	starEmpty,
 	starFilled,
@@ -31,6 +32,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
+import { openDocumentVisibility } from '../DocumentVisibilityHost';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
 import { REVISION_HISTORY_PANEL } from '../editorPanelConstants';
 import useInspectorScope from '../../hooks/useInspectorScope';
@@ -620,6 +622,18 @@ export default function DocumentRow( {
 										{ __( 'History', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										icon={ peopleIcon }
+										onClick={ () => {
+											openDocumentVisibility( recordId );
+											onClose();
+										} }
+									>
+										{ __(
+											'Who can see this document?',
+											'cortext'
+										) }
+									</MenuItem>
+									<MenuItem
 										icon={ archiveIcon }
 										onClick={ () => {
 											archive( record ).catch( () => {} );
@@ -642,7 +656,6 @@ export default function DocumentRow( {
 							</>
 						) }
 					/>
-
 					{ /* Drop zones overlay the row. pointer-events are off
 					     so they don't block clicks when idle. */ }
 					<div

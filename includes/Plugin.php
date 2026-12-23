@@ -52,6 +52,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
+use Cortext\Rest\DocumentVisibilityController;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
 use Cortext\Rest\FavoritesController;
@@ -133,6 +134,7 @@ final class Plugin {
 		( new PeopleController() )->register();
 		( new CollectionsController() )->register();
 		( new DocumentLocatorController() )->register();
+		( new DocumentVisibilityController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new RestoreRevisionController() )->register();
 		( new ExperimentsController() )->register();
