@@ -18,7 +18,7 @@ Pair with [decisions.md](decisions.md) for the choices we have made peace with. 
 
 **DataViews has no inline cell editing.**
 
-**What.** DataViews (v18, when this was written) can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: they move focus to the next value in the order on screen, without opening it (`useTabBetweenValues`). Table, grid, and list all use this path.
+**What.** DataViews (v22.2, when this was last checked) can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: they move focus to the next value in the order on screen, without opening it (`useTabBetweenValues`). Table, grid, and list all use this path.
 
 DataViews renders a real `<table>`. Cortext sets `table-layout: fixed` so resized columns act as constraints, then places the editor over a display shell with `position: absolute`. The table only measures the display state while a cell is being edited. The shell has a 40px `min-height` to match the default TextControl, NumberControl, and SelectControl height in WordPress 7.1. DataViews normally sets row height through the cell's density-specific `padding-block`; Cortext removes that padding and recreates each height on the shell so the hover and edit backgrounds reach the row edges. Balanced and comfortable keep DataViews 18's 12px and 16px padding. Compact changes 4px to 0 so the row matches the 40px editor floor. Compact remains the default in `createDefaultView` and `DEFAULT_LAYOUTS`.
 
@@ -32,7 +32,7 @@ Collections render inside the editor canvas, where the block editor's writing fl
 
 **DataViews cannot manage Cortext options from its array control.**
 
-**What.** DataViews (v18, when this was written) renders arrays with `FormTokenField`, but that control has no hooks for managing Cortext options. Select and Multiselect share a picker that lets users create, recolor, rename, delete, and migrate options from a cell, so multiselect cells still need a custom editor.
+**What.** DataViews (v22.2, when this was last checked) renders arrays with `FormTokenField`, but that control has no hooks for managing Cortext options. Select and Multiselect share a picker that lets users create, recolor, rename, delete, and migrate options from a cell, so multiselect cells still need a custom editor.
 
 **Where.** `src/components/MultiselectEdit.js`.
 
@@ -108,11 +108,11 @@ DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as 
 
 **DataViews has no query-capability contract for custom field types.**
 
-**What.** Each Cortext field type advertises its sortable / filterable / text-like / storage-type / supported-operators contract via `FieldTypeRegistry`, a local stand-in. WordPress post meta and DataViews each know part of that story, but neither exposes the whole contract for custom field types today. The client uses the registry to decide whether a sort or filter can go to the server; PHP validates the same contract from the collection schema. Mirroring the contract in both places is fragile and falls back to client mode whenever the answer is "no" (see [td-row-sort-split](#td-row-sort-split) and [td-row-filter-split](#td-row-filter-split) for the consequences).
+**What.** Each Cortext field type advertises its sortable / filterable / text-like / storage-type / supported-operators contract in PHP's `FieldTypeRegistry`, a local stand-in. WordPress post meta and DataViews each know part of that story, but neither exposes the whole contract for custom field types today. REST sends it with each field, the client reads it to decide whether a sort or filter can go to the server, and PHP validates requests against the same registry. When the answer is "no", the view falls back to client mode (see [td-row-sort-split](#td-row-sort-split) and [td-row-filter-split](#td-row-filter-split) for the consequences).
 
-**Where.** `FieldTypeRegistry` in `src/hooks/`, `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, and `RowsFilterQuery::validate_sort()` / `validate_filter_fields` in `includes/Rest/RowsFilterQuery.php`.
+**Where.** `includes/Fields/FieldTypeRegistry.php`, `cortext_capabilities` in `includes/PostType/Field.php`, `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, and `RowsFilterQuery::validate_sort()` / `compile_filters()` in `includes/Rest/RowsFilterQuery.php`.
 
-**Solution.** A first-class query-capability contract for custom fields, either on DataViews directly or on WordPress post meta. Custom types would declare sortable / filterable operators once; consumers (DataViews, REST) would consume that declaration without each consumer re-mirroring the contract.
+**Solution.** A first-class query-capability contract for custom fields, either on DataViews directly or on WordPress post meta. Custom types would declare sortable / filterable operators once; DataViews and REST would read that declaration, and Cortext's registry would go.
 
 <a id="td-dataviews-relation-primitive"></a>
 
@@ -182,7 +182,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Grid column count ignores density and padding.**
 
-**What.** DataViews (v18, when this was written) counts grid columns with a fixed 32px gap and the container's outer width. The CSS uses a 16px, 24px, or 32px gap depending on density, and it places the cards inside a padded content area. Because the calculation and the rendered grid use different measurements, DataViews can choose the wrong column count near a breakpoint. A row may leave space for another card or squeeze its cards below the selected preview size. Cortext keeps and saves the native density setting, so it inherits the mismatch.
+**What.** DataViews (v22.2, when this was last checked) counts grid columns with a fixed 32px gap and the container's outer width. The CSS uses a 16px, 24px, or 32px gap depending on density, and it places the cards inside a padded content area. Because the calculation and the rendered grid use different measurements, DataViews can choose the wrong column count near a breakpoint. A row may leave space for another card or squeeze its cards below the selected preview size. Cortext keeps and saves the native density setting, so it inherits the mismatch.
 
 **Where.** `useGridColumns` in DataViews' grid preview-size picker calculates the count. Cortext stores the setting in `layoutForGridDataViews` in `src/components/dataViewAdapter.js` and lets DataViews render the corresponding gap.
 
@@ -305,7 +305,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **What.** Gutenberg's editor store fires off its own "Page updated" snackbar on every successful save. Autosave runs constantly here, so that toast would never stop popping up. The workaround is a custom `SnackbarList` that only shows notices whose id starts with `cortext-`; everything else gets dropped on the floor, including any third-party plugin notice or a future first-party one we'd actually want to surface.
 
-**Where.** `CortextSnackbars` in `src/components/Canvas.js`, paired with the `id: 'cortext-autosave-error'` we set on the autosave error notice in `src/hooks/useAutosave.js`.
+**Where.** `src/components/CortextSnackbars.js`, paired with the `id: 'cortext-autosave-error'` we set on the autosave error notice in `src/hooks/useAutosave.js`.
 
 **Solution.** A way to suppress the editor's default save notice, or scope notices per surface so we don't have to share a global stream. Until then, anything Cortext wants visible has to opt in with a `cortext-` id.
 
@@ -401,7 +401,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Library icons can't render on the server.**
 
-**What.** Document icons and callouts store icons from `@wordpress/icons` by name, chosen from the full JS set (341 glyphs in 15.4). PHP has no way to turn those names into SVG, so the public page gets an empty marker that `frontend.js` fills in, which means loading the icon library in the browser for one glyph. WordPress 7.0 added a server-side icon registry (`wp_get_icon()`, used by `core/icon`), but it registers 88 icons under `core/` names, so most saved names have no server-side match. Core also has no emoji in `core/icon` and no icon picker component, which is why the callout ships its own emoji and icon picker instead of embedding `core/icon`.
+**What.** Document icons and callouts store icons from `@wordpress/icons` by name, chosen from the full JS set (338 glyphs in 21.1). PHP has no way to turn those names into SVG, so the public page gets an empty marker that `frontend.js` fills in, which means loading the icon library in the browser for one glyph. WordPress has a server-side icon registry (`wp_get_icon()`, used by `core/icon`), but 7.2 registers only 91 icons in its public `core` collection, so most saved names have no server-side match. Core also has no emoji in `core/icon` and no icon picker component, which is why the callout ships its own emoji and icon picker instead of embedding `core/icon`.
 
 **Where.** The `wp` branch of `DocumentIconBlock::icon_markup()` in `includes/Editor/DocumentIconBlock.php` (shared by `includes/Block/Callout.php`), the marker hydration in `src/frontend.js`, and `IconPicker` in `src/components/DocumentIdentityControls.js`.
 
@@ -423,7 +423,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **dnd-kit does not observe `inert`.**
 
-**What.** Collapsed branches of the page tree stay mounted so the expand/collapse animation can run. The wrapper gets `inert` so focus, screen readers, and click events skip the subtree, but dnd-kit doesn't pay attention to that. It walks its registered droppables in JavaScript, asks each one for its bounding rect, and treats them as live drop targets whether anything visible is there or not. Without intervention, a drag can land on a row you cannot see. The workaround is to thread an `isHidden` prop down through `PageRow` and pass `disabled: isHidden` to every `useDroppable`. Anything else that wants this animation pattern has to do the same drilling.
+**What.** Collapsed branches of the page tree stay mounted so the expand/collapse animation can run. The wrapper gets `inert` so focus, screen readers, and click events skip the subtree, but dnd-kit doesn't pay attention to that. It walks its registered droppables in JavaScript, asks each one for its bounding rect, and treats them as live drop targets whether anything visible is there or not. Without intervention, a drag can land on a row you cannot see. The workaround is to thread an `isHidden` prop down through `DocumentRow` and pass `disabled: isHidden` to every `useDroppable`. Anything else that wants this animation pattern has to do the same drilling.
 
 **Where.** The `isHidden` prop chain through `src/components/sidebar/DocumentRow.js`, plus the wrapper's `inert` attribute in the same file.
 
@@ -505,11 +505,11 @@ The client reads each field's `sortable` capability from REST (`cortext_capabili
 
 **What.** Server-side filtering supports the documented operator set, title filters, split-term search, and nested `AND` / `OR` groups through `RowsFilterQuery` and `RowsMetaQuery`. When the server cannot handle a filter, the hook falls back to client mode, fetches all pages, applies grouped filters in a small Cortext wrapper, and lets DataViews handle the remaining flat search/sort/pagination work.
 
-The cost is another split support matrix. The client checks field type, operator, grouping, and value shape before choosing server mode. PHP validates the same contract from the collection schema. Display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The root cause is the missing capability contract tracked in [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract); this entry covers the internal consolidation work that follows once that lands.
+The client reads which operators each field supports from REST, then checks grouping and value shape itself before choosing server mode. Display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The registry behind those operators is a stand-in too; see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract).
 
-**Where.** `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, `filterSortAndPaginateWithGroups` in `src/components/groupedFilters.js`, `RowsFilterQuery`, `RowsMetaQuery`, and `prefillFromFilters` in `src/components/CollectionDataViews.js`.
+**Where.** `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, `filterSortAndPaginateWithGroups` in `src/components/groupedFilters.js`, `RowsFilterQuery`, `RowsMetaQuery`, and `prefillFromFilters` in `src/components/DataViewNewRowButton.js`.
 
-**Solution.** Make the server-owned capability map the only local source of truth, then shrink it if DataViews or WordPress grows a first-class query-capability contract for custom fields. Display-value fields need dedicated query semantics instead of pretending stored meta is the UI value.
+**Solution.** Give display-value fields their own query semantics on the server, instead of pretending stored meta is the UI value, then remove the fetch-all fallback.
 
 <a id="td-display-value-sort"></a>
 
@@ -567,7 +567,7 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Where.** `CanvasInterfaceSkeleton`, `AnimatedSecondarySidebar`, and `useMediaQuery` in `src/components/Canvas.js`; the upstream stylesheet and class overrides in `src/components/Canvas.scss`; and `tests/js/components/Canvas.test.js`.
 
-**Solution.** The current build bundles `@wordpress/interface`, and the installed package exports `InterfaceSkeleton`, so this can be removed now. Restore the package component and keep the small Cortext layout overrides. If Cortext later chooses to own a different shell, give it Cortext classes and styles instead of copying the upstream DOM contract.
+**Solution.** The current build bundles `@wordpress/interface`, and the installed package exports `InterfaceSkeleton`, so the copy can go. The two are not identical: the package animates the inserter on phones, where Cortext opens it at once, adds a class to `<html>`, and makes each region focusable. Restore the package component, check those three on a phone and with the keyboard, and keep the small Cortext layout overrides. If Cortext later chooses to own a different shell, give it Cortext classes and styles instead of copying the upstream DOM contract.
 
 <a id="td-data-view-block-height"></a>
 
@@ -637,7 +637,7 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **What.** Pages, full-page collections, and rows all opt into `cortext-document`. The shared reader (`Cortext\Documents`, `GET /cortext/v1/documents`, `useDocuments`) now gives trash, document lists, and recents the same shape instead of making each screen rebuild its own version. The layer is still thin: pages use the page tree and `core-data`; full-page collections mount in Canvas, but keep `collection/` URLs and collection-shaped recents; rows still use `useCollectionRows`. Restore/delete still fan out through page-tree refresh, row invalidation, collection context refresh, and Trash refresh. Favorites and recents use the document service for row paths, but routing, URL targets, and activity tracking still ask "page, collection, or row?" where they should only need "document." Relation chips open row documents, but still depend on local row URL helpers (`rowRoute` / `rowHref`) and `slug` in relation responses.
 
-**Where.** `includes/Documents.php`, `includes/PostType/Document.php`, `includes/Rest/DocumentsController.php`, `includes/Rest/RecentsController.php`, relation slug hydration and row `kind` output in `includes/Rest/RowsController.php`, `src/components/Canvas.js`, `src/documents/favorites.js`, `useFavoriteToggle` in `src/documents/hooks.js`, `src/hooks/useDocuments.js`, `src/hooks/useTrashedDocuments.js`, `src/components/lifecycle/LifecycleView.js`, `src/router/useResolveEntity.js`, `src/router/EntityRoute.js`, `src/router/entityRouteReducer.js`, `rowRoute` / `rowHref` in `src/components/relations/relationUtils.js`, `src/hooks/documentTrashInvalidation.js`, and `src/hooks/rowInvalidation.js`.
+**Where.** `includes/Documents.php`, `includes/PostType/Document.php`, `includes/Rest/DocumentsController.php`, `includes/Rest/RecentsController.php`, relation slug hydration in `includes/Rest/RowsController.php`, `src/components/Canvas.js`, `src/documents/favorites.js`, `useFavoriteToggle` in `src/documents/hooks.js`, `src/hooks/useDocuments.js`, `src/hooks/useTrashedDocuments.js`, `src/components/lifecycle/LifecycleView.js`, `src/router/useResolveEntity.js`, `src/router/EntityRoute.js`, `src/router/entityRouteReducer.js`, `rowRoute` / `rowHref` in `src/components/relations/relationUtils.js`, `src/hooks/documentTrashInvalidation.js`, and `src/hooks/rowInvalidation.js`.
 
 **Solution.** Keep `Cortext\Documents` as the cross-type reader, then move shared document behavior behind it one piece at a time: URL targets, invalidation, activity/recents, and trash refresh. Individual records can still use `core-data` or row endpoints where WordPress models them well. Cross-type views can stay under `/cortext/v1/documents`; shared document features should not rebuild the same page/row branching every time.
 
@@ -645,11 +645,11 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **DataView block shares a frontend bundle with page chrome.**
 
-**What.** The `cortext-frontend` script and style handle serves double duty: it hydrates the DataView block (React, DataViews, field renderers) and provides general page chrome (body font, content column, title styles). Both `Assets.php` and the render callback in `DataView.php` enqueue the same handle, creating a registration race where the first caller's dependency list wins and the second is silently ignored. The DataView block should provision its own script and style (e.g. `cortext-data-view-view`) via `viewScript`/`viewStyle` in `block.json` or its own dedicated handles in the render callback, so its dependencies (`wp-components`, `wp-api-fetch`, etc.) are self-contained. `cortext-frontend`, if it makes sense to exist, should only cover general concerns: page chrome, light/dark mode toggle, etc.
+**What.** `src/frontend.js` hydrates collection views (React, DataViews, field renderers) and also does the small jobs of a published page: drawing library icons, painting mention icons, opening the side peek and showing the readers' appearance picker. PHP only enqueues the script when something on the page needs it, but there is one bundle, about 1.7 MB before compression, so a page whose only need is a library icon downloads all of DataViews.
 
-**Where.** `includes/Block/DataView.php` (render callback enqueue), `includes/Frontend/Assets.php` (page-level enqueue), `src/frontend.js` (single entry point for both concerns).
+**Where.** `src/frontend.js` (single entry point), `Assets::enqueue_frontend_runtime()` in `includes/Frontend/Assets.php`, and its callers in `includes/Block/DataView.php`, `includes/Editor/DocumentIconBlock.php` and `includes/Theming/SiteAppearance.php`.
 
-**Solution.** Split `src/frontend.js` into two entry points: one for page chrome (`cortext-frontend`) and one for the DataView block (`cortext-data-view-view`). The block entry handles hydration and declares its own dependencies. The page entry stays minimal. Update `webpack.config.js` with the new entry point, and update `DataView.php` to enqueue the block-specific handle.
+**Solution.** Load `PublicDataView` with a dynamic `import()` when the page has a view, as the icons, the peek and the appearance picker already do. The script dependencies DataViews needs would still load with the page; giving the block its own entry point and handle removes those too.
 
 <a id="td-bulk-row-trash-fanout"></a>
 
