@@ -27,7 +27,6 @@ import ValueDescription, {
 import useCollectionRows from '../../hooks/useCollectionRows';
 import useCollectionRowsByIds from '../../hooks/useCollectionRowsByIds';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
-import { useRecents } from '../../hooks/useRecents';
 import { collectionColorStyle } from '../../documents/collectionColor';
 import { useCreateRowDocument } from '../../documents/actions';
 import RelationIcon from './RelationIcon';
@@ -142,7 +141,6 @@ export default function RelationEditor( {
 	const searchRef = useRef( null );
 	const valueId = useValueDescriptionId();
 	const createRowDocument = useCreateRowDocument();
-	const { touchRecent } = useRecents();
 	const savedIds = useMemo( () => relationIds( value ), [ value ] );
 	// Picks made while saves are in flight. `value` only changes when a save
 	// returns, so a second pick computed from it would drop the first.
@@ -334,10 +332,6 @@ export default function RelationEditor( {
 					__( "Couldn't create the related document.", 'cortext' )
 				);
 			}
-			touchRecent( {
-				id: createdId,
-				collectionId: targetCollectionId,
-			} );
 			const nextIds = isMultiple
 				? [
 						...currentIds().filter( ( id ) => id !== createdId ),

@@ -9,7 +9,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 
 const mockSaveRowDocumentField = jest.fn();
 jest.mock( '../../../src/components/rowDocumentMutations', () => ( {
-	saveRowDocumentField: ( ...args ) => mockSaveRowDocumentField( ...args ),
+	useSaveRowDocumentField: () => mockSaveRowDocumentField,
 } ) );
 
 const mockDataViewRowReorder = jest.fn( () => null );
@@ -88,8 +88,9 @@ jest.mock( '../../../src/documents/actions', () => ( {
 	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 
+const mockTouchRecent = jest.fn();
 jest.mock( '../../../src/hooks/useRecents', () => ( {
-	useRecents: jest.fn( () => ( { touchRecent: jest.fn() } ) ),
+	useRecents: () => ( { touchRecent: mockTouchRecent } ),
 } ) );
 
 jest.mock( '../../../src/hooks/useFavorites', () => ( {
@@ -1604,6 +1605,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		const { action, rowsState } = renderRowActions( [ row ] );
 		const copy = { id: 9, slug: 'copy-of-one', type: 'crtxt_document' };
+		mockTouchRecent.mockClear();
 		runAbility.mockResolvedValueOnce( { id: 9, skipped_fields: [] } );
 		apiFetch.mockReset().mockResolvedValueOnce( copy );
 
@@ -1611,6 +1613,8 @@ describe( 'CollectionDataViews archive actions', () => {
 			await action( 'duplicate-row' ).callback( [ row ] );
 		} );
 
+		expect( mockTouchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( mockTouchRecent ).toHaveBeenCalledWith( { id: 9 } );
 		expect( rowsState.refresh ).toHaveBeenCalledTimes( 1 );
 		expect( mockOpenDocument ).not.toHaveBeenCalled();
 		const notice = latestNotice( 'cortext-document-duplicate-success' );

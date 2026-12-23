@@ -27,11 +27,6 @@ jest.mock( '../../../../src/hooks/useDebouncedValue', () => ( {
 	default: jest.fn( ( value ) => value ),
 } ) );
 
-const mockTouchRecent = jest.fn();
-jest.mock( '../../../../src/hooks/useRecents', () => ( {
-	useRecents: () => ( { touchRecent: mockTouchRecent } ),
-} ) );
-
 import RelationEditor from '../../../../src/components/relations/RelationEditor';
 import useCollectionRows from '../../../../src/hooks/useCollectionRows';
 import useCollectionRowsByIds from '../../../../src/hooks/useCollectionRowsByIds';
@@ -56,7 +51,6 @@ async function flushPopoverEffects() {
 
 beforeEach( () => {
 	mockCreateRowDocument.mockReset();
-	mockTouchRecent.mockReset();
 	useDebouncedValue.mockImplementation( ( value ) => value );
 	mockRowsResponse();
 	useCollectionRowsByIds.mockReturnValue( {
@@ -488,10 +482,6 @@ describe( 'RelationEditor', () => {
 			} )
 		);
 		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 44 ] ) );
-		expect( mockTouchRecent ).toHaveBeenCalledWith( {
-			id: 44,
-			collectionId: 9,
-		} );
 		expect( refreshTargetRows ).toHaveBeenCalled();
 		await flushPopoverEffects();
 	} );
@@ -590,7 +580,6 @@ describe( 'RelationEditor', () => {
 			await screen.findByText( 'The row could not be saved.' )
 		).toBeInTheDocument();
 		expect( onSave ).not.toHaveBeenCalled();
-		expect( mockTouchRecent ).not.toHaveBeenCalled();
 		expect( refreshTargetRows ).not.toHaveBeenCalled();
 		await flushPopoverEffects();
 	} );

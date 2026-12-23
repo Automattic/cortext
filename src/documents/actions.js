@@ -11,6 +11,8 @@ import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidati
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
+import { useRecents } from '../hooks/useRecents';
+import { instantiateTemplate } from '../templates/actions';
 import { countFeature } from '../usageStats';
 import {
 	DOCUMENT_CREATED_EVENT,
@@ -405,11 +407,37 @@ export async function createRowDocument( { collectionId, title, meta }, ctx ) {
 	return receiveChangedDocument( created.id, ctx );
 }
 
+// Returns a row creator that also records the new row in Recents. Pass
+// `recordRecent: false` when the row opens right away, since the router
+// records that visit.
 export function useCreateRowDocument() {
 	const { receiveEntityRecords } = useDispatch( 'core' );
+	const { touchRecent } = useRecents();
 	return useCallback(
-		( input ) => createRowDocument( input, { receiveEntityRecords } ),
-		[ receiveEntityRecords ]
+		async ( { recordRecent = true, ...input } ) => {
+			const created = await createRowDocument( input, {
+				receiveEntityRecords,
+			} );
+			if ( recordRecent ) {
+				touchRecent( { id: created.id } );
+			}
+			return created;
+		},
+		[ receiveEntityRecords, touchRecent ]
+	);
+}
+
+// Returns a function that creates a row from a template, without opening
+// it, and records it in Recents.
+export function useCreateRowFromTemplate() {
+	const { touchRecent } = useRecents();
+	return useCallback(
+		async ( templateId, data ) => {
+			const created = await instantiateTemplate( templateId, data );
+			touchRecent( { id: created?.id } );
+			return created;
+		},
+		[ touchRecent ]
 	);
 }
 
@@ -536,6 +564,10 @@ export async function duplicateDocument( record, ctx ) {
 			to: '/$',
 			params: { _splat: computeDocumentUri( created ) },
 		} );
+		// The router records the copy when it opens.
+		if ( ! ctx.navigate ) {
+			ctx.touchRecent( { id: created.id } );
+		}
 	}
 	return created;
 }

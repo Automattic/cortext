@@ -135,7 +135,11 @@ function useNewRowPrompt( run, openPrompt, collectionId ) {
 	const createRowDocument = useCreateRowDocument();
 	const create = useCallback(
 		async ( title ) => {
-			const created = await createRowDocument( { collectionId, title } );
+			const created = await createRowDocument( {
+				collectionId,
+				title,
+				recordRecent: false,
+			} );
 			notifyCollectionRowsChanged();
 			return created;
 		},

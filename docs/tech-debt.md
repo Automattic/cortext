@@ -607,16 +607,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** Extract a shared sidebar-row primitive with explicit slots for title navigation, drag handle, menu/actions, selected state, and shortcut-only rows. Then `DocumentRow` and `SidebarFavorites` can share the same interaction contract without reusing the wrong DOM shape for Favorites.
 
-<a id="td-recents-call-site-wired"></a>
-
-**Recents tracking is wired at each call site.**
-
-**What.** There is no workspace activity layer. Each surface that counts as a visit or edit calls `touchRecent` itself: route resolution, page autosave, sidebar rename, row field save, row creation, and relation-created rows. That makes the behavior easy to understand, but future write paths can forget to update recents unless the reviewer knows to look for it.
-
-**Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/documents/actions.js`, `src/documents/hooks.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
-
-**Solution.** If more activity surfaces appear, move this behind a small workspace activity helper or event. Route visits can stay in the router, but writes should eventually report through the same mutation path instead of each component remembering to call `touchRecent`. If row mutations get a single shared path ([td-rows-not-in-core-data](#td-rows-not-in-core-data)), that would be a natural time to centralize row touches too.
-
 <a id="td-document-layer-thin"></a>
 
 **Cortext document layer is still thin.**

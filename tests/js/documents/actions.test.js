@@ -19,6 +19,14 @@ jest.mock( '../../../src/usageStats', () => ( {
 	countFeature: ( ...args ) => mockCountFeature( ...args ),
 } ) );
 
+const mockTouchRecent = jest.fn();
+jest.mock( '../../../src/hooks/useRecents', () => ( {
+	useRecents: () => ( { touchRecent: mockTouchRecent } ),
+} ) );
+jest.mock( '../../../src/templates/actions', () => ( {
+	instantiateTemplate: jest.fn(),
+} ) );
+
 jest.mock( '@wordpress/data', () => ( {
 	__esModule: true,
 	dispatch: jest.fn(),
@@ -52,8 +60,10 @@ import {
 	useCreateCollectionDocument,
 	useCreateDocument,
 	useCreateRowDocument,
+	useCreateRowFromTemplate,
 } from '../../../src/documents/actions';
 import { DOCUMENT_POST_TYPE } from '../../../src/collections';
+import { instantiateTemplate } from '../../../src/templates/actions';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
 import {
 	POST_TYPE,
@@ -454,6 +464,61 @@ describe( 'createRowDocument', () => {
 			undefined,
 			false
 		);
+	} );
+} );
+
+describe( 'recording new rows in Recents', () => {
+	beforeEach( () => {
+		mockTouchRecent.mockReset();
+		useDispatch.mockReturnValue( { receiveEntityRecords: jest.fn() } );
+	} );
+
+	it( 'records a new row', async () => {
+		mockAbility( { id: 46 }, { id: 46 } );
+		const { result } = renderHook( () => useCreateRowDocument() );
+
+		await result.current( { collectionId: 9 } );
+
+		expect( mockTouchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( mockTouchRecent ).toHaveBeenCalledWith( { id: 46 } );
+	} );
+
+	it( 'leaves it to the router when the row opens', async () => {
+		mockAbility( { id: 46 }, { id: 46 } );
+		const { result } = renderHook( () => useCreateRowDocument() );
+
+		const created = await result.current( {
+			collectionId: 9,
+			recordRecent: false,
+		} );
+
+		expect( created ).toEqual( { id: 46 } );
+		expect( mockTouchRecent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'leaves Recents alone when the row is not created', async () => {
+		const error = new Error( 'Save failed.' );
+		runAbility.mockRejectedValueOnce( error );
+		const { result } = renderHook( () => useCreateRowDocument() );
+
+		await expect( result.current( { collectionId: 9 } ) ).rejects.toBe(
+			error
+		);
+		expect( mockTouchRecent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'records a row created from a template', async () => {
+		instantiateTemplate.mockResolvedValue( { id: 47 } );
+		const { result } = renderHook( () => useCreateRowFromTemplate() );
+
+		const created = await result.current( 10, { field_values: {} } );
+
+		expect( instantiateTemplate ).toHaveBeenCalledWith( 10, {
+			field_values: {},
+		} );
+		expect( created ).toEqual( { id: 47 } );
+		expect( mockTouchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( mockTouchRecent ).toHaveBeenCalledWith( { id: 47 } );
 	} );
 } );
 
@@ -1342,6 +1407,23 @@ describe( 'failure snackbars', () => {
 			'cortext-document-duplicate-error'
 		);
 		expect( ctx.navigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'records a copy in Recents only when nothing opens it', async () => {
+		const touchRecent = jest.fn();
+		const copy = { id: 8, slug: 'copy' };
+		mockAbility( { id: 8 }, copy );
+		mockAbility( { id: 8 }, copy );
+
+		await duplicateDocument(
+			{ id: 7 },
+			makeCtx( { navigate: jest.fn(), touchRecent } )
+		);
+		expect( touchRecent ).not.toHaveBeenCalled();
+
+		await duplicateDocument( { id: 7 }, makeCtx( { touchRecent } ) );
+		expect( touchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( touchRecent ).toHaveBeenCalledWith( { id: 8 } );
 	} );
 
 	it( 'says which links a row copy leaves out', async () => {

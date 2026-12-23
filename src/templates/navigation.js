@@ -108,7 +108,10 @@ export function useCreateFromTemplateAndOpen() {
 			if ( template?.id ) {
 				created = await instantiateTemplate( template.id );
 			} else if ( collectionId ) {
-				created = await createRowDocument( { collectionId } );
+				created = await createRowDocument( {
+					collectionId,
+					recordRecent: false,
+				} );
 			} else {
 				created = await createDocument();
 			}

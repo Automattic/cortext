@@ -104,7 +104,7 @@ import {
 	findDataViewItemFromEvent,
 } from './dataViewItemLookup';
 import { scrollToEndQuickly } from './dataViewScroll';
-import { saveRowDocumentField } from './rowDocumentMutations';
+import { useSaveRowDocumentField } from './rowDocumentMutations';
 import { useActiveEditor } from './ActiveEditorContext';
 import {
 	ROW_DETAIL_MODE_ICONS,
@@ -241,7 +241,7 @@ export default function CollectionDataViews( {
 } ) {
 	const { fields, collection, isResolving, fieldsResolved } =
 		useCollectionFieldsContext();
-	const { invalidateResolution, receiveEntityRecords, saveEntityRecord } =
+	const { invalidateResolution, receiveEntityRecords } =
 		useDispatch( 'core' );
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( 'core/notices' );
@@ -823,17 +823,13 @@ export default function CollectionDataViews( {
 		},
 		[ collectionId ]
 	);
+	const saveRowDocumentField = useSaveRowDocumentField();
 	const saveRowField = useCallback(
 		async ( rowId, fieldId, value ) => {
 			if ( ! collectionId || ! rowId ) {
 				return null;
 			}
-			const save = saveRowDocumentField(
-				saveEntityRecord,
-				rowId,
-				fieldId,
-				value
-			);
+			const save = saveRowDocumentField( rowId, fieldId, value );
 			pendingRowFieldSaves.current.add( save );
 			const settleSave = () => {
 				pendingRowFieldSaves.current.delete( save );
@@ -843,20 +839,14 @@ export default function CollectionDataViews( {
 			const updated = await save;
 			patchRow( updated );
 			patchSubItemRow( updated );
-			touchRecent( {
-				kind: 'row',
-				id: updated?.id ?? rowId,
-				collectionId,
-			} );
 			return updated;
 		},
 		[
 			collectionId,
 			patchRow,
 			patchSubItemRow,
-			saveEntityRecord,
+			saveRowDocumentField,
 			scheduleRowSaveRefresh,
-			touchRecent,
 		]
 	);
 
@@ -1006,26 +996,11 @@ export default function CollectionDataViews( {
 			} else {
 				refresh();
 			}
-			if ( created?.id ) {
-				touchRecent( {
-					kind: 'row',
-					id: created.id,
-					collectionId,
-				} );
-				if ( editTitle ) {
-					setEditRequest( { rowId: created.id, fieldId: 'title' } );
-				}
+			if ( created?.id && editTitle ) {
+				setEditRequest( { rowId: created.id, fieldId: 'title' } );
 			}
 		},
-		[
-			refresh,
-			view,
-			activePaginationInfo,
-			isBoardLayout,
-			onChangeView,
-			touchRecent,
-			collectionId,
-		]
+		[ refresh, view, activePaginationInfo, isBoardLayout, onChangeView ]
 	);
 
 	// The board's columns each create rows with their own value, in place of
@@ -1400,6 +1375,7 @@ export default function CollectionDataViews( {
 			lockEditors,
 			receiveEntityRecords,
 			setFavorites,
+			touchRecent,
 			waitForOpenDocuments,
 		} ),
 		[
@@ -1410,6 +1386,7 @@ export default function CollectionDataViews( {
 			lockEditors,
 			receiveEntityRecords,
 			setFavorites,
+			touchRecent,
 			waitForOpenDocuments,
 		]
 	);
@@ -1445,11 +1422,6 @@ export default function CollectionDataViews( {
 			if ( ! created?.id ) {
 				return;
 			}
-			touchRecent( {
-				kind: 'row',
-				id: created.id,
-				collectionId,
-			} );
 			createSuccessNotice( __( 'Document duplicated.', 'cortext' ), {
 				id: 'cortext-document-duplicate-success',
 				type: 'snackbar',
@@ -1468,7 +1440,6 @@ export default function CollectionDataViews( {
 			documentActionCtx,
 			refresh,
 			requestOpenRow,
-			touchRecent,
 		]
 	);
 
@@ -1495,7 +1466,6 @@ export default function CollectionDataViews( {
 			}
 			expandRow( row.id );
 			refresh();
-			touchRecent( { kind: 'row', id: created.id, collectionId } );
 			setEditRequest( { rowId: created.id, fieldId: 'title' } );
 		},
 		[
@@ -1505,7 +1475,6 @@ export default function CollectionDataViews( {
 			expandRow,
 			refresh,
 			subItemFields,
-			touchRecent,
 		]
 	);
 
