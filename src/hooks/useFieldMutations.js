@@ -2,6 +2,7 @@ import { useCallback, useState } from '@wordpress/element';
 import { select, useDispatch } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
 
+import { runAbility } from '../abilities/runAbility';
 import { elementsFromOptions } from './optionElements';
 import { countFeature } from '../usageStats';
 
@@ -9,8 +10,9 @@ import { countFeature } from '../usageStats';
 // callers always pass numeric record IDs; conversion from DataViews row
 // keys (`field-<id>`) lives in `fieldIds.js` to keep ID handling honest.
 //
-// Create and duplicate go through atomic Cortext routes so the field post
-// and its attachment to the collection succeed or fail together. Rename
+// Create (through the `cortext/property-create` ability) and duplicate go
+// through atomic Cortext routes so the field post and its attachment to the
+// collection succeed or fail together. Rename
 // uses core-data's `saveEntityRecord` so the cached `useEntityRecords`
 // resolver in `useCollectionFields` re-renders without manual list
 // invalidation. Delete uses `deleteEntityRecord`; the server-side
@@ -46,18 +48,15 @@ export function useCreateField( collectionId ) {
 	const { isBusy, setIsBusy, error, setError } = useMutationState();
 	const invalidate = useFieldListInvalidation();
 	const run = useCallback(
-		async ( { title, type, options, ...extra } ) => {
+		async ( { title, type, ...settings } ) => {
 			setIsBusy( true );
 			setError( null );
 			try {
-				const data = { title, type, ...extra };
-				if ( options !== undefined ) {
-					data.options = options;
-				}
-				const result = await apiFetch( {
-					path: `/cortext/v1/collections/${ collectionId }/fields`,
-					method: 'POST',
-					data,
+				const result = await runAbility( 'cortext/property-create', {
+					collection: collectionId,
+					name: title,
+					type,
+					...settings,
 				} );
 				invalidate( collectionId );
 				if ( type === 'formula' || type === 'relation' ) {

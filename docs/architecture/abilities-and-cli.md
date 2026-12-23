@@ -31,6 +31,7 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/document-unpublish` | Makes a public document private again. The collections it shows stay public. |
 | `cortext/document-icon-update` | Changes or removes a document's icon. |
 | `cortext/document-cover-update` | Changes or removes a document's cover image. |
+| `cortext/property-create` | Adds a property to a collection. |
 
 The first three return the results in `items`, and how many there are in `pagination` (`total` and `total_pages`), like WordPress's own query abilities. The two that return documents take the page to read in `pagination` too (`page` and `per_page`).
 

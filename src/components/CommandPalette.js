@@ -26,6 +26,7 @@ import {
 import { preloadAbilities } from '../abilities/runAbility';
 import CommandPalettePreview from './CommandPalettePreview';
 import AppPaletteCommands from './AppPaletteCommands';
+import CollectionPaletteCommands from './CollectionPaletteCommands';
 import DocumentPaletteCommands from './DocumentPaletteCommands';
 import PlacePaletteCommands from './PlacePaletteCommands';
 import CortextCommandMenu, {
@@ -540,6 +541,10 @@ function CommandPaletteContents( {
 		<CommandDescriptionContext.Provider value={ documentDescriptions }>
 			<CommandPaletteOpenBridge />
 			<DocumentPaletteCommands
+				focusCanvas={ focusCanvas }
+				openPrompt={ openPrompt }
+			/>
+			<CollectionPaletteCommands
 				focusCanvas={ focusCanvas }
 				openPrompt={ openPrompt }
 			/>
