@@ -14,11 +14,13 @@ namespace Cortext\Tests;
 use Cortext\Block\DataView;
 use Cortext\Block\PublicViewFields;
 use Cortext\Collections\ViewConfig;
+use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SavedViewToken;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Block;
@@ -545,6 +547,138 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertNull( $rows['firstPage'] );
 	}
 
+	public function test_a_table_opens_on_the_top_level_and_loads_sub_items_with_the_same_query(): void {
+		$rows = $this->turn_on_sub_items();
+		$init = $this->render_init( array( 'type' => 'table' ) )['rows'];
+
+		$this->assertTrue( $init['nested'] );
+		$this->assertSame( '0', $init['query']['parent'] );
+		$this->assertSame( PublicViewFields::source_token( $this->source_id ), $init['query']['source'] );
+		$this->assertSame( array( 1, 0, 0 ), $this->child_counts( $init['firstPage']['rows'], $rows ) );
+	}
+
+	/**
+	 * A view on one level lists every row.
+	 *
+	 * @dataProvider views_on_one_level
+	 *
+	 * @param array $view Saved view; FIELD stands for the collection's field.
+	 */
+	public function test_other_views_list_every_row_on_one_level( array $view ): void {
+		$this->turn_on_sub_items();
+		$view = json_decode( str_replace( 'FIELD', 'field-' . $this->field_id, (string) wp_json_encode( $view ) ), true );
+		$init = $this->render_init( $view )['rows'];
+
+		$this->assertFalse( $init['nested'] );
+		$this->assertArrayNotHasKey( 'parent', $init['query'] );
+		$response = $this->query_rows( $init['query'] )->get_data();
+		$this->assertNull( $response['collection']['sub_items'] );
+		foreach ( $response['rows'] as $row ) {
+			$this->assertArrayNotHasKey( 'parent', $row );
+			$this->assertArrayNotHasKey( 'child_count', $row );
+		}
+	}
+
+	public static function views_on_one_level(): array {
+		return array(
+			'filtered' => array(
+				array(
+					'filters' => array(
+						array(
+							'field'    => 'FIELD',
+							'operator' => 'contains',
+							'value'    => 'x',
+						),
+					),
+				),
+			),
+			'grouped'  => array( array( 'groupBy' => array( 'field' => 'FIELD' ) ) ),
+			'list'     => array( array( 'type' => 'list' ) ),
+		);
+	}
+
+	public function test_a_collection_without_sub_items_lists_every_row(): void {
+		$init = $this->render_init( array( 'type' => 'table' ) )['rows'];
+
+		$this->assertFalse( $init['nested'] );
+		$this->assertArrayNotHasKey( 'parent', $init['query'] );
+	}
+
+	public function test_how_rows_nest_needs_a_page_that_shows_it(): void {
+		$this->turn_on_sub_items();
+		$source  = PublicViewFields::source_token( $this->page_showing_the_field() );
+		$request = array( 'context' => 'view' );
+
+		$this->assertArrayHasKey( 'child_count', $this->query_rows( $request + array( 'source' => $source ) )->get_data()['rows'][0] );
+		$tampered = substr( $source, 0, -1 ) . ( str_ends_with( $source, '0' ) ? '1' : '0' );
+		foreach ( array( '', $tampered ) as $unsigned ) {
+			$data = $this->query_rows( $request + array( 'source' => $unsigned ) )->get_data();
+			$this->assertNull( $data['collection']['sub_items'] );
+			$this->assertArrayNotHasKey( 'parent', $data['rows'][0] );
+			$this->assertArrayNotHasKey( 'child_count', $data['rows'][0] );
+		}
+	}
+
+	/**
+	 * A sub-item visitors can't see leaves no arrow behind.
+	 *
+	 * @dataProvider statuses_visitors_do_not_see
+	 *
+	 * @param string $status Status of the only sub-item.
+	 */
+	public function test_a_hidden_sub_item_does_not_count( string $status ): void {
+		$rows = $this->turn_on_sub_items();
+		$this->hide_row( $rows[1], $status );
+
+		$first_page = $this->render_init( array( 'type' => 'table' ) )['rows']['firstPage'];
+
+		$this->assertNotContains( $rows[1], array_column( $first_page['rows'], 'id' ) );
+		$this->assertSame( array( 0, 0 ), $this->child_counts( $first_page['rows'], array( $rows[0], $rows[2] ) ) );
+		$this->assertStringNotContainsString( 'Secret', (string) wp_json_encode( $first_page ) );
+	}
+
+	/**
+	 * A sub-item whose parent visitors can't see says nothing about it.
+	 *
+	 * @dataProvider statuses_visitors_do_not_see
+	 *
+	 * @param string $status Status of the parent.
+	 */
+	public function test_a_hidden_parent_is_not_named( string $status ): void {
+		$rows = $this->turn_on_sub_items();
+		$this->hide_row( $rows[0], $status );
+
+		$first_page = $this->render_init( array( 'type' => 'table' ) )['rows']['firstPage'];
+
+		$this->assertNotContains( $rows[0], array_column( $first_page['rows'], 'id' ) );
+		$this->assertSame( 0, array_column( $first_page['rows'], 'parent', 'id' )[ $rows[1] ] );
+		$this->assertStringNotContainsString( 'Secret', (string) wp_json_encode( $first_page ) );
+	}
+
+	public static function statuses_visitors_do_not_see(): array {
+		return array(
+			'draft'     => array( 'draft' ),
+			'pending'   => array( 'pending' ),
+			'scheduled' => array( 'future' ),
+			'archived'  => array( Documents::STATUS_ARCHIVED ),
+			'trash'     => array( 'trash' ),
+		);
+	}
+
+	private function hide_row( int $row_id, string $status ): void {
+		wp_update_post(
+			array(
+				'ID'            => $row_id,
+				'post_title'    => 'Secret',
+				'post_status'   => $status,
+				// A date to come, or WordPress publishes a scheduled document.
+				'post_date'     => 'future' === $status ? '2099-01-01 00:00:00' : current_time( 'mysql' ),
+				'post_date_gmt' => 'future' === $status ? '2099-01-01 00:00:00' : current_time( 'mysql', true ),
+			)
+		);
+		$this->assertSame( $status, get_post_status( $row_id ) );
+	}
+
 	/**
 	 * Boards, unsortable groups and filters the server can't run load every row.
 	 *
@@ -588,6 +722,45 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				),
 			),
 		);
+	}
+
+	/**
+	 * Turns on sub-items and puts the second row under the first.
+	 *
+	 * @return int[] The rows' IDs, in the order they were created.
+	 */
+	private function turn_on_sub_items(): array {
+		$fields = array();
+		foreach ( array( '0', '1' ) as $multiple ) {
+			$fields[] = (int) wp_insert_post(
+				array(
+					'post_type'   => Field::POST_TYPE,
+					'post_status' => 'private',
+					'post_title'  => $multiple ? 'Sub-items' : 'Parent',
+					'meta_input'  => array(
+						'type'                  => 'relation',
+						'relation_multiple'     => $multiple,
+						'related_collection_id' => (string) $this->collection_id,
+					),
+				)
+			);
+		}
+		foreach ( $fields as $index => $field_id ) {
+			update_post_meta( $field_id, 'relation_reverse_field_id', (string) $fields[ 1 - $index ] );
+			add_post_meta( $this->collection_id, 'cortext_fields', (string) $field_id );
+		}
+		SubItems::turn_on( $this->collection_id, $fields[0] );
+
+		$rows = array_column( $this->query_rows( array( 'context' => 'view' ) )->get_data()['rows'], 'id' );
+		sort( $rows );
+		add_post_meta( $rows[1], 'field-' . $fields[0], (string) $rows[0] );
+		add_post_meta( $rows[0], 'field-' . $fields[1], (string) $rows[1] );
+		return $rows;
+	}
+
+	private function child_counts( array $rows, array $ids ): array {
+		$counts = array_column( $rows, 'child_count', 'id' );
+		return array_map( static fn( int $id ): int => $counts[ $id ], $ids );
 	}
 
 	/**

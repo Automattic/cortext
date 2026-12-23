@@ -6,15 +6,14 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { Button, VisuallyHidden } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
-import { __, sprintf } from '@wordpress/i18n';
-import { chevronRight } from '@wordpress/icons';
+import { __ } from '@wordpress/i18n';
 
 import EditableCell from './EditableCell';
 import DocumentIcon from './DocumentIcon';
 import FrozenBadge from './FrozenBadge';
 import RowAction from './RowAction';
+import SubItemsToggle, { SubItemsLevel } from './SubItemsToggle';
 import { ROW_DETAIL_MODE_ICONS } from './rowDetailUtils';
 import { COVER_FIELD_ID, TITLE_FIELD_ID } from './dataViewColumns';
 import { dataViewsFilterByForType } from '../hooks/fieldMapping';
@@ -66,7 +65,6 @@ function TitleCell( { item } ) {
 		enabled && requestOpenRow && canEditRow( item )
 	);
 	const isOpenRow = canOpenRow && String( item?.id ) === String( openRowId );
-	const isExpanded = subItems?.expandedIds.has( item?.id ) ?? false;
 	const levelId = useInstanceId( TitleCell, 'cortext-title-cell-level' );
 	const depth = subItems?.depths.get( item?.id ) ?? 0;
 	const documentIcon = item?.meta?.cortext_document_icon ?? '';
@@ -118,48 +116,6 @@ function TitleCell( { item } ) {
 		event.stopPropagation();
 	}, [] );
 
-	let subItemsToggle = null;
-	if ( subItems && item?.child_count > 0 ) {
-		const title = item.title?.raw?.trim() || __( '(untitled)', 'cortext' );
-		subItemsToggle = (
-			<Button
-				className={
-					'cortext-title-cell__sub-items-toggle' +
-					( isExpanded ? ' is-expanded' : '' )
-				}
-				icon={ chevronRight }
-				size="small"
-				label={
-					isExpanded
-						? sprintf(
-								/* translators: %s: title of the document that shows its sub-items */
-								__( 'Collapse %s', 'cortext' ),
-								title
-						  )
-						: sprintf(
-								/* translators: %s: title of the document whose sub-items are hidden */
-								__( 'Expand %s', 'cortext' ),
-								title
-						  )
-				}
-				aria-expanded={ isExpanded }
-				onClick={ ( event ) => {
-					event.stopPropagation();
-					subItems.toggleRow( item.id );
-				} }
-				onMouseDown={ stopPropagation }
-				onPointerDown={ stopPropagation }
-			/>
-		);
-	} else if ( subItems ) {
-		subItemsToggle = (
-			<span
-				className="cortext-title-cell__sub-items-toggle cortext-title-cell__sub-items-toggle--placeholder"
-				aria-hidden="true"
-			/>
-		);
-	}
-
 	return (
 		<div
 			className={
@@ -181,16 +137,10 @@ function TitleCell( { item } ) {
 					: undefined
 			}
 		>
-			{ depth > 0 ? (
-				<VisuallyHidden as="span" id={ levelId }>
-					{ sprintf(
-						/* translators: %d: how deep a sub-item sits; the top level is 1 */
-						__( 'Hierarchy level %d', 'cortext' ),
-						depth + 1
-					) }
-				</VisuallyHidden>
+			<SubItemsLevel id={ levelId } depth={ depth } />
+			{ subItems ? (
+				<SubItemsToggle item={ item } subItems={ subItems } />
 			) : null }
-			{ subItemsToggle }
 			{ documentIcon ? (
 				<span className="cortext-title-cell__icon" aria-hidden="true">
 					<DocumentIcon icon={ documentIcon } />

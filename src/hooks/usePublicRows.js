@@ -61,7 +61,7 @@ export function stateFromBody( body, rows = body.rows ) {
 // expired nonce, and core answers an expired nonce with a 403 even when
 // there's no session. Without them the URL is the same for every visitor,
 // so caches can share the response.
-async function fetchRowsPage( url, args ) {
+export async function fetchRowsPage( url, args ) {
 	const response = await window.fetch( addQueryArgs( url, args ), {
 		credentials: 'omit',
 	} );
