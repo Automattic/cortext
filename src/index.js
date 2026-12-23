@@ -7,11 +7,13 @@ import './components/dataViewsFieldTerms';
 
 import { router, RouterProvider } from './router';
 import { parseRawNonceError } from './utils/parseRawNonceError';
+import { trackPendingWrites } from './utils/pendingWrites';
 import { sendVisitCount } from './settings';
 
 const root = document.getElementById( 'cortext-root' );
 if ( root ) {
 	apiFetch.use( parseRawNonceError );
+	apiFetch.use( trackPendingWrites );
 	window.cortextRouter = router;
 	createRoot( root ).render( <RouterProvider router={ router } /> );
 	sendVisitCount();
