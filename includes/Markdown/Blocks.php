@@ -75,6 +75,7 @@ final class Blocks {
 	 */
 	public static function comparable( string $content ): string {
 		$content = implode( "\n\n", array_map( 'serialize_block', array_map( array( self::class, 'without_style' ), self::parse( $content ) ) ) );
+		$content = Comments::comparable( $content );
 		$content = (string) preg_replace( Links::MENTION_LINK, '<a data-crtxt-mention="$1"></a>', $content );
 		// The editor and HTML filtering write an image's attributes in
 		// different orders, and end it in different ways.

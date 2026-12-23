@@ -183,16 +183,21 @@ final class MarkdownToBlocks {
 			// Ahead of CommonMark's own parsers for `]` and `![`.
 			$environment->addInlineParser( new Images(), 35 );
 			$environment->addInlineParser( new Embeds(), 35 );
+			// Ahead of CommonMark's own for HTML.
+			$comments = new Comments();
+			$environment->addBlockStartParser( $comments, 45 );
+			$environment->addEventListener( DocumentParsedEvent::class, array( $comments, 'read_text' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new SourceStyle() );
 			$environment->addEventListener( DocumentParsedEvent::class, array( Images::class, 'mark' ) );
 			$environment->addEventListener( DocumentParsedEvent::class, new Alerts() );
 			if ( null !== $this->wiki ) {
 				$environment->addEventListener( DocumentParsedEvent::class, new WikiLinks( $this->wiki ) );
 			}
+			$environment->addEventListener( DocumentParsedEvent::class, array( Comments::class, 'mark' ) );
 			$this->converter = new MarkdownConverter( $environment );
 		}
 
-		$html = (string) $this->converter->convert( $markdown );
+		$html = (string) $this->converter->convert( Comments::in_cells( $markdown, $this->converter->getEnvironment() ) );
 		// Markdown tables can't go without a header: an empty one is none.
 		$html = (string) preg_replace( '#<thead>\s*<tr>(?:\s*<th[^>]*></th>)+\s*</tr>\s*</thead>\s*(?=<tbody>)#', '', $html );
 		return Links::keep_relative( Images::settle( null === $this->links ? $html : $this->links->mark( $html ), $this->links ) );

@@ -31,6 +31,7 @@ use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\PropertyText;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\Frontend\CommentRenderer;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
 use Cortext\Frontend\DesktopDocumentLinks;
@@ -162,6 +163,7 @@ final class Plugin {
 		( new AdminBar() )->register();
 		( new PublicAuthor() )->register();
 		( new MentionRenderer() )->register();
+		( new CommentRenderer() )->register();
 		( new PropertyRenderer( $property_text ) )->register();
 		( new ToDoListRenderer() )->register();
 		( new Template() )->register();

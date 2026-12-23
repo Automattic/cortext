@@ -120,7 +120,7 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 			$settings = $node instanceof HtmlInline && null !== $last ? ImageBlock::settings_in( $node->getLiteral() ) : null;
 			if ( null !== $settings ) {
 				$taken[] = array( $last, $settings, $node );
-			} elseif ( null === $image && ! $node instanceof Newline && ! ( $node instanceof Text && '' === trim( $node->getLiteral() ) ) ) {
+			} elseif ( null === $image && ! Comments::is_comment( $node ) && ! $node instanceof Newline && ! ( $node instanceof Text && '' === trim( $node->getLiteral() ) ) ) {
 				return;
 			}
 			$last = $image;
@@ -162,8 +162,8 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 	}
 
 	/**
-	 * Marks each image of a paragraph with what's between it and the one
-	 * before: a line break or spaces.
+	 * Marks each image and comment of a paragraph with what's between it and
+	 * the one before: a line break, spaces, or nothing (`|`) next to a comment.
 	 *
 	 * @param Paragraph $paragraph Paragraph.
 	 */
@@ -171,10 +171,11 @@ final class Images implements InlineParserInterface, EnvironmentAwareInterface {
 		$gap  = '';
 		$last = null;
 		foreach ( $paragraph->children() as $node ) {
-			$image = self::image_in( $node );
+			$is_comment = Comments::is_comment( $node );
+			$image      = $is_comment ? $node : self::image_in( $node );
 			if ( null !== $image ) {
-				if ( null !== $last && '' !== $gap ) {
-					$image->data->set( 'attributes/data-md-gap', $gap );
+				if ( null !== $last && ( '' !== $gap || $is_comment || Comments::is_comment( $last ) ) ) {
+					$image->data->set( 'attributes/' . Comments::GAP, '' === $gap ? '|' : $gap );
 				}
 				$last = $image;
 				$gap  = '';

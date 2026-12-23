@@ -18,6 +18,9 @@ use WP_HTML_Processor;
 
 final class HtmlTree {
 
+	/** Tag of a comment, which has its `text` as an attribute. */
+	public const COMMENT = '#comment';
+
 	/**
 	 * Parses a whole HTML document.
 	 *
@@ -32,13 +35,14 @@ final class HtmlTree {
 	/**
 	 * Parses an HTML fragment, read as if it were inside `body`.
 	 *
-	 * @param string $html HTML fragment.
+	 * @param string $html     HTML fragment.
+	 * @param bool   $comments Whether comments are nodes too.
 	 * @return array|null The root node, holding the fragment's top-level
 	 *                    nodes, or null when the processor can't parse it.
 	 */
-	public static function parse_fragment( string $html ): ?array {
+	public static function parse_fragment( string $html, bool $comments = false ): ?array {
 		// The fragment's nodes sit below the `html` and `body` it's read in.
-		return self::build( WP_HTML_Processor::create_fragment( $html ), '#fragment', 2 );
+		return self::build( WP_HTML_Processor::create_fragment( $html ), '#fragment', 2, $comments );
 	}
 
 	/**
@@ -49,8 +53,9 @@ final class HtmlTree {
 	 * @param string                 $root_tag      Tag of the root node.
 	 * @param int                    $context_depth How deep the processor's
 	 *                                              first tokens are, less one.
+	 * @param bool                   $comments      Whether comments are nodes too.
 	 */
-	private static function build( ?WP_HTML_Processor $processor, string $root_tag, int $context_depth ): ?array {
+	private static function build( ?WP_HTML_Processor $processor, string $root_tag, int $context_depth, bool $comments = false ): ?array {
 		if ( null === $processor ) {
 			return null;
 		}
@@ -58,10 +63,11 @@ final class HtmlTree {
 		$root  = self::element( $root_tag, array() );
 		$stack = array( &$root );
 		while ( $processor->next_token() ) {
-			$type = $processor->get_token_type();
+			$type       = $processor->get_token_type();
+			$is_comment = $comments && self::COMMENT === $type;
 			// Only text and opening tags add nodes. A closing tag's depth is
 			// its parent's, so it can't place the next node.
-			if ( '#text' !== $type && ( '#tag' !== $type || $processor->is_tag_closer() ) ) {
+			if ( ! $is_comment && '#text' !== $type && ( '#tag' !== $type || $processor->is_tag_closer() ) ) {
 				continue;
 			}
 
@@ -75,6 +81,8 @@ final class HtmlTree {
 
 			if ( '#text' === $type ) {
 				$parent['children'][] = $processor->get_modifiable_text();
+			} elseif ( $is_comment ) {
+				$parent['children'][] = self::element( self::COMMENT, array( 'text' => $processor->get_modifiable_text() ) );
 			} else {
 				$attributes = array();
 				foreach ( (array) $processor->get_attribute_names_with_prefix( '' ) as $name ) {

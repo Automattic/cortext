@@ -28,6 +28,7 @@ use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\PropertyRenderer;
+use Cortext\Markdown\Comments;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
@@ -1328,7 +1329,7 @@ final class Documents {
 
 		// Clean what was saved first, then draw the tokens: the renderers'
 		// markup is escaped, and keeps the styles their icons are drawn with.
-		$html = wp_kses( excerpt_remove_blocks( $content ), self::EXCERPT_TAGS );
+		$html = Comments::without( wp_kses( excerpt_remove_blocks( $content ), self::EXCERPT_TAGS ) );
 		$html = ( new MentionRenderer() )->refresh_mentions( $html );
 		$html = ( new PropertyRenderer() )->with_names( $html );
 

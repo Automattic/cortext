@@ -67,6 +67,13 @@ final class BlocksToMarkdown {
 	private array $wiki_links = array();
 
 	/**
+	 * Whether the paragraph being written has a comment and nothing else.
+	 *
+	 * @var bool
+	 */
+	private bool $is_comment = false;
+
+	/**
 	 * Marker the last list written used, like `-` or `)`.
 	 *
 	 * @var string
@@ -167,7 +174,9 @@ final class BlocksToMarkdown {
 
 		switch ( $block['blockName'] ?? null ) {
 			case 'core/paragraph':
-				$inline = $this->element_inline( $html, 'p' );
+				$this->is_comment = '<p></p>' === Comments::without( trim( $html ) );
+				$inline           = $this->element_inline( $html, 'p' );
+				$this->is_comment = false;
 				return null === $inline || array() !== $attrs ? null : $this->escape_line_starts( $inline );
 
 			case 'core/heading':
@@ -251,7 +260,7 @@ final class BlocksToMarkdown {
 	 * @param string $html The block's HTML.
 	 */
 	private function table( string $html ): ?string {
-		$root  = HtmlTree::parse_fragment( $html );
+		$root  = HtmlTree::parse_fragment( $html, true );
 		$table = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'table' === $node['tag'] );
 		$rows  = array();
 		$align = array();
@@ -373,7 +382,7 @@ final class BlocksToMarkdown {
 
 			$opening = $item['innerContent'][0] ?? '';
 			$inline  = $this->element_inline( $opening . '</li>', 'li' );
-			if ( null === $inline || str_contains( $inline, "\n" ) ) {
+			if ( null === $inline || str_contains( Comments::without( $inline ), "\n" ) ) {
 				return null;
 			}
 
@@ -381,7 +390,8 @@ final class BlocksToMarkdown {
 			if ( $to_do ) {
 				$marker .= ! empty( $item['attrs']['checked'] ) ? ' [x]' : ' [ ]';
 			}
-			$text = $marker . ( '' === $inline ? '' : ' ' . $inline );
+			// Only a comment can have more lines.
+			$text = $marker . ( '' === $inline ? '' : ' ' . str_replace( "\n", "\n" . str_repeat( ' ', $ordered ? strlen( $number - 1 . $own ) + 1 : 2 ), $inline ) );
 
 			$nested = array();
 			foreach ( $item['innerBlocks'] as $child ) {
@@ -406,7 +416,7 @@ final class BlocksToMarkdown {
 	 * @param string $tag  Lowercase tag name.
 	 */
 	private function element_inline( string $html, string $tag ): ?string {
-		$root    = HtmlTree::parse_fragment( trim( $html ) );
+		$root    = HtmlTree::parse_fragment( trim( $html ), true );
 		$element = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => $tag === $node['tag'] );
 		return null === $element ? null : $this->inline( $element['children'] );
 	}
@@ -440,6 +450,9 @@ final class BlocksToMarkdown {
 		}
 
 		$tag = $node['tag'];
+		if ( HtmlTree::COMMENT === $tag ) {
+			return Comments::markdown( $node['attributes']['text'], (array) ( $this->style['comments'] ?? array() ), $this->is_comment );
+		}
 		if ( array() !== $node['attributes'] && ! in_array( $tag, array( 'a', 'img' ), true ) ) {
 			return null;
 		}
@@ -558,7 +571,7 @@ final class BlocksToMarkdown {
 
 	/**
 	 * What goes between two blocks. Images that shared a paragraph in the
-	 * file still do.
+	 * file still do, with the comments next to them.
 	 *
 	 * @param array<string,mixed> $block  The second block.
 	 * @param string              $before Markdown of the first one.
@@ -567,7 +580,9 @@ final class BlocksToMarkdown {
 	private static function gap( array $block, string $before, string $after ): string {
 		$gap      = (string) ( $block['attrs'][ SourceStyle::ATTRIBUTE ]['gap'] ?? '' );
 		$is_image = static fn( string $markdown ): bool => (bool) preg_match( '/^\[?!\[(?!\[)/', $markdown );
-		return '' !== $gap && '' === trim( $gap ) && $is_image( $before ) && $is_image( $after ) ? $gap : "\n\n";
+		$comments = ( '' === Comments::without( $before ) ? 1 : 0 ) + ( '' === Comments::without( $after ) ? 1 : 0 );
+		$images   = ( $is_image( $before ) ? 1 : 0 ) + ( $is_image( $after ) ? 1 : 0 );
+		return '' !== $gap && '' === trim( $gap, " \t\n|" ) && $images > 0 && 2 === $images + $comments ? str_replace( '|', '', $gap ) : "\n\n";
 	}
 
 	/**
@@ -658,8 +673,9 @@ final class BlocksToMarkdown {
 	 * @param string $markdown Paragraph Markdown.
 	 */
 	private function escape_line_starts( string $markdown ): string {
-		$markdown = (string) preg_replace( '/^( {0,3})([#>+=-])/m', '$1\\\\$2', $markdown );
-		return (string) preg_replace( '/^( {0,3}\d+)([.)])/m', '$1\\\\$2', $markdown );
+		// Not in comments, which can have several lines.
+		$markdown = (string) preg_replace( '/<!--(?s:.*?)-->(*SKIP)(*F)|^( {0,3})([#>+=-])/m', '$1\\\\$2', $markdown );
+		return (string) preg_replace( '/<!--(?s:.*?)-->(*SKIP)(*F)|^( {0,3}\d+)([.)])/m', '$1\\\\$2', $markdown );
 	}
 
 	/**

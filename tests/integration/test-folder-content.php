@@ -455,4 +455,70 @@ final class Test_Folder_Content extends Folder_Test_Case {
 	private static function mentioned( string $content ): array {
 		return \Cortext\Taxonomy\MentionTaxonomy::extract_target_ids( $content );
 	}
+
+	/**
+	 * People who edit, whether or not they can post any HTML.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public static function editors(): array {
+		return array(
+			'an administrator' => array( 'administrator' ),
+			'an author'        => array( 'author' ),
+		);
+	}
+
+	/**
+	 * Comments in every kind of place, in the folder's own files.
+	 *
+	 * @dataProvider editors
+	 *
+	 * @param string $role Role.
+	 */
+	public function test_comments_typed_in_a_file_stay_after_edits_in_cortext( string $role ): void {
+		wp_set_current_user( self::factory_user( $role ) );
+		$this->page( 'Plan', 'Text.' );
+		$id = $this->page( 'Trip', 'Text.' );
+		Folder::choose( $this->root, get_current_user_id() );
+		( new FolderSync() )->start( true );
+		Folder::flush();
+
+		$body = "One <!-- ask & <b>check</b> --> two <!-- wp:list -->\n\n<!-- on its own -->\n\n- a <!-- in a list -->\n\n![Tram](https://example.com/a.png) <!-- by the image -->\n";
+		$this->put( 'Trip.md', (string) preg_replace( '/(\n---\n).*$/s', '$1' . "\n" . $body . "\nSee [Plan <!-- the plan -->](Plan.md).\n", $this->read( 'Trip.md' ) ) );
+		$this->ingest( 'Trip.md' );
+		$content = get_post( $id )->post_content;
+		$this->assertStringContainsString( '<!-- on its own -->', $content );
+
+		Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'content' => str_replace( 'One ', 'Three ', $content ) ) );
+		Folder::flush();
+		$file = $this->read( 'Trip.md' );
+		$this->assertStringContainsString( str_replace( 'One ', 'Three ', $body ), $file );
+		$this->assertStringContainsString( '[Plan](Plan.md)<!-- the plan -->', str_replace( '[Plan ]', '[Plan]', $file ) );
+		$this->assertStringNotContainsString( '```', $file );
+
+		$before = $file;
+		$this->sync();
+		$this->assertSame( $before, $this->read( 'Trip.md' ) );
+
+		( new FolderSync() )->rebuild( true );
+		Folder::flush();
+		$this->assertSame( $before, $this->read( 'Trip.md' ) );
+		$this->assertStringContainsString( '<!-- in a list -->', $this->find( 'Trip' )->post_content );
+	}
+
+	/**
+	 * A user with a role.
+	 *
+	 * @param string $role Role.
+	 */
+	private static function factory_user( string $role ): int {
+		$name = 'editor-' . wp_generate_password( 6, false );
+		return (int) wp_insert_user(
+			array(
+				'user_login' => $name,
+				'user_pass'  => wp_generate_password(),
+				'role'       => $role,
+			)
+		);
+	}
 }

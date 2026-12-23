@@ -26,6 +26,7 @@ namespace Cortext\Html;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\Markup;
+use Cortext\Markdown\Comments;
 
 final class HtmlToBlocks {
 
@@ -314,17 +315,26 @@ final class HtmlToBlocks {
 			case 'p':
 				$blocks = array();
 				$link   = 'a' === $node['tag'] ? HtmlTree::attribute( $node, 'href' ) : $href;
+				$found  = false;
 				foreach ( $node['children'] as $child ) {
 					if ( is_string( $child ) ? '' === trim( $child ) : in_array( $child['tag'], array( 'br', 'source' ), true ) ) {
+						continue;
+					}
+					if ( is_array( $child ) && '' !== HtmlTree::attribute( $child, Comments::TYPED ) ) {
+						// One next to an image is a paragraph of its own.
+						foreach ( $this->paragraphs( array( $child ) ) as $comment ) {
+							$blocks[] = $this->styled( $comment, array_filter( ( $comment['attrs']['markdownStyle'] ?? array() ) + array( 'gap' => HtmlTree::attribute( $child, Comments::GAP ) ) ) );
+						}
 						continue;
 					}
 					$inner = $this->media( $child, $link );
 					if ( null === $inner ) {
 						return null;
 					}
+					$found = true;
 					array_push( $blocks, ...$inner );
 				}
-				return array() === $blocks ? null : $blocks;
+				return $found && array() !== $blocks ? $blocks : null;
 		}
 
 		return null;
@@ -410,8 +420,8 @@ final class HtmlToBlocks {
 		foreach ( $items as $item ) {
 			list( $list_items[], $lifted ) = $this->list_item( $item );
 			++$number;
-			// Links and images add up; a delimiter is the same for all of it.
-			foreach ( array( 'wiki', 'images' ) as $key ) {
+			// Links, images and comments add up; a delimiter is the same for all of it.
+			foreach ( array( 'wiki', 'images', 'comments' ) as $key ) {
 				$this->inline_style[ $key ] = array_merge( $styles[ $key ] ?? array(), $this->inline_style[ $key ] ?? array() );
 			}
 			$styles             = array_merge( $styles, array_filter( $this->inline_style ) );
@@ -481,7 +491,12 @@ final class HtmlToBlocks {
 			$attrs['checked'] = null !== $checkbox && isset( $checkbox['attributes']['checked'] );
 		}
 
-		$html = implode( '<br><br>', array_filter( $parts, static fn( string $part ): bool => '' !== $part ) );
+		$html = '';
+		foreach ( array_filter( $parts, static fn( string $part ): bool => '' !== $part ) as $part ) {
+			// A comment on its own goes on with the text.
+			$break = '' === trim( Comments::without( $part ) ) || '' === trim( Comments::without( $html ) ) ? ' ' : '<br><br>';
+			$html .= ( '' === $html ? '' : $break ) . $part;
+		}
 		return array( Markup::block( 'core/list-item', $attrs, '<li>' . $html, '</li>', $nested ), $lifted );
 	}
 
@@ -590,7 +605,7 @@ final class HtmlToBlocks {
 		}
 
 		return array(
-			$this->styled( Markup::block( 'core/table', array(), '<figure class="wp-block-table"><table class="has-fixed-layout">' . $html . '</table></figure>' ), array_intersect_key( $this->inline_style, array( 'images' => true ) ) ),
+			$this->styled( Markup::block( 'core/table', array(), '<figure class="wp-block-table"><table class="has-fixed-layout">' . $html . '</table></figure>' ), array_intersect_key( $this->inline_style, array_flip( array( 'images', 'comments' ) ) ) ),
 		);
 	}
 
@@ -694,7 +709,7 @@ final class HtmlToBlocks {
 	private function inline( array $nodes ): string {
 		$html = implode( '', array_map( array( $this, 'inline_node' ), $nodes ) );
 		$html = (string) preg_replace( '/ *<br> */', '<br>', trim( $html ) );
-		return trim( wp_kses_post( $html ) );
+		return Comments::restore( trim( wp_kses_post( $html ) ) );
 	}
 
 	/**
@@ -744,6 +759,13 @@ final class HtmlToBlocks {
 				return null === $this->inline_image || '' === $this->img( $node, '>' ) ? $this->img( $node, '>' ) : ( $this->inline_image )( $node );
 
 			case 'span':
+				$comment = HtmlTree::attribute( $node, Comments::TYPED );
+				if ( '' !== $comment ) {
+					if ( Comments::is_remembered( rawurldecode( $comment ) ) ) {
+						$this->inline_style['comments'][] = $comment;
+					}
+					return '<span ' . Comments::TYPED . '="' . $comment . '"></span>';
+				}
 				$this->remember_image( $node );
 				break;
 		}
@@ -791,7 +813,7 @@ final class HtmlToBlocks {
 	private function html_block( string $html ): array {
 		// Saving keeps it as it is for someone with `unfiltered_html`, and
 		// it comes from outside the site.
-		$html = trim( wp_kses_post( (string) preg_replace( '/ data-md-image="[^"]*"/', '', $html ) ) );
+		$html = Comments::restore( trim( wp_kses_post( (string) preg_replace( '/ data-md-image="[^"]*"/', '', $html ) ) ) );
 		return '' === $html ? array() : array( Markup::block( 'core/html', array(), $html ) );
 	}
 
