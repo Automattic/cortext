@@ -457,79 +457,17 @@ final class WriteAbilities {
 			array(
 				'type'                 => 'object',
 				'properties'           => array(
-					'collection'               => array(
+					'collection' => array(
 						'type'        => 'integer',
 						'minimum'     => 1,
 						'description' => __( 'ID of the collection.', 'cortext' ),
 					),
-					'name'                     => array( 'type' => 'string' ),
-					'type'                     => array(
+					'name'       => array( 'type' => 'string' ),
+					'type'       => array(
 						'type' => 'string',
 						'enum' => FieldTypeRegistry::types(),
 					),
-					'options'                  => array(
-						'type'        => 'array',
-						'description' => __( 'Choices of a select or multiselect, in order.', 'cortext' ),
-						'items'       => array(
-							'type'       => 'object',
-							'properties' => array(
-								'value' => array( 'type' => 'string' ),
-								'label' => array( 'type' => 'string' ),
-								'color' => array( 'type' => 'string' ),
-								'group' => array(
-									'type'        => 'string',
-									'description' => __( 'Status group of the choice: todo, in_progress or done.', 'cortext' ),
-								),
-								'icon'  => array( 'type' => 'string' ),
-							),
-						),
-					),
-					'status_groups'            => array(
-						'type'        => 'boolean',
-						'description' => __( 'Makes a select a Status, whose choices sit in the To do, In progress and Done groups.', 'cortext' ),
-					),
-					'id_prefix'                => array(
-						'type'        => 'string',
-						'description' => __( 'For an ID: text shown before the number, like TASK in TASK-42.', 'cortext' ),
-					),
-					'person_single'            => array(
-						'type'        => 'boolean',
-						'description' => __( 'For a person: whether it holds only one person. Defaults to false.', 'cortext' ),
-					),
-					'related_collection_id'    => array(
-						'type'        => 'integer',
-						'description' => __( 'For a relation: ID of the collection it links to.', 'cortext' ),
-					),
-					'relation_multiple'        => array(
-						'type'        => 'boolean',
-						'description' => __( 'For a relation: whether it can link more than one document. Defaults to true.', 'cortext' ),
-					),
-					'reverse_title'            => array(
-						'type'        => 'string',
-						'description' => __( 'For a relation: name of the property added to the related collection, pointing back.', 'cortext' ),
-					),
-					'reverse_multiple'         => array(
-						'type'        => 'boolean',
-						'description' => __( 'For a relation: whether the property pointing back can link more than one document. Defaults to true.', 'cortext' ),
-					),
-					'rollup_relation_field_id' => array(
-						'type'        => 'integer',
-						'description' => __( 'For a rollup: ID of the relation property it reads through.', 'cortext' ),
-					),
-					'rollup_target_field_id'   => array(
-						'type'        => 'integer',
-						'description' => __( 'For a rollup: ID of the property of the related documents it calculates over. Leave it out to count the related documents.', 'cortext' ),
-					),
-					'rollup_aggregator'        => array(
-						'type'        => 'string',
-						'enum'        => FieldsController::ROLLUP_AGGREGATORS,
-						'description' => __( 'For a rollup: what it calculates over the related documents.', 'cortext' ),
-					),
-					'expression'               => array(
-						'type'        => 'string',
-						'description' => __( 'For a formula: the expression it calculates.', 'cortext' ),
-					),
-				),
+				) + FieldsController::property_settings_schema(),
 				'required'             => array( 'collection', 'name', 'type' ),
 				'additionalProperties' => false,
 			),
