@@ -199,6 +199,10 @@ final class FolderWork {
 			}
 		} while ( $going && $more() );
 		update_option( self::NOW_OPTION, '', false );
+		if ( array() !== $work['died'] && 0 === self::left() ) {
+			// No more requests will come to forget them.
+			self::save( array_merge( $work, array( 'died' => array() ) ) );
+		}
 		return $going;
 	}
 
@@ -316,7 +320,7 @@ final class FolderWork {
 		$ids = Folder::next( self::CHUNK );
 		foreach ( $ids as $id ) {
 			if ( self::try( 'write:' . $id, $died ) ) {
-				Folder::write_marked( $sync, $id );
+				Folder::write_marked( $sync, $id, $more );
 			} else {
 				Folder::fail( $id );
 				$sync->log[ '#' . $id ] = 'failed: it stopped Cortext';

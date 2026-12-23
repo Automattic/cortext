@@ -236,6 +236,18 @@ final class Test_Folder_Work extends Folder_Test_Case {
 		$this->assertGreaterThan( 0, $good );
 	}
 
+	/** Being cut once says nothing about the next time. */
+	public function test_an_item_cut_once_starts_afresh_when_the_work_is_done(): void {
+		$id = $this->page( 'Trip', 'One.' );
+		$this->start();
+		Folder::mark( array( $id ) );
+		update_option( 'cortext_markdown_folder_now', 'write:' . $id, false );
+		do {
+			FolderWork::run( new FolderSync(), 0.0 );
+		} while ( FolderWork::left() > 0 );
+		$this->assertFalse( get_option( FolderWork::OPTION ) );
+	}
+
 	public function test_deleting_a_property_takes_it_out_of_the_files(): void {
 		$this->set_up_rename();
 		$this->append( 'Books/Emma.md', 'Year: this is text.' );
