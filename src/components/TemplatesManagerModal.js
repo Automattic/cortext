@@ -5,7 +5,6 @@ import { plus } from '@wordpress/icons';
 
 import './TemplatesManagerModal.scss';
 
-import ShellStyleProvider from './ShellStyleProvider';
 import {
 	ROW_DETAIL_MODE_ICONS,
 	ROW_DETAIL_MODE_LABELS,
@@ -85,48 +84,46 @@ export default function TemplatesManagerModal( {
 	};
 
 	return (
-		<ShellStyleProvider>
-			<Modal
-				className="cortext-templates-manager"
-				title={ isPicking ? titles.pick : titles.manage }
-				onRequestClose={ onClose }
-				size="large"
-				headerActions={
-					<>
+		<Modal
+			className="cortext-templates-manager"
+			title={ isPicking ? titles.pick : titles.manage }
+			onRequestClose={ onClose }
+			size="large"
+			headerActions={
+				<>
+					<Button
+						icon={ plus }
+						variant="secondary"
+						size="compact"
+						onClick={ create }
+						isBusy={ isCreating }
+						disabled={ isCreating }
+					>
+						{ __( 'New template', 'cortext' ) }
+					</Button>
+					{ /* The full-screen list only edits templates. */ }
+					{ isPicking ? null : (
 						<Button
-							icon={ plus }
-							variant="secondary"
+							icon={ ROW_DETAIL_MODE_ICONS.full }
 							size="compact"
-							onClick={ create }
-							isBusy={ isCreating }
-							disabled={ isCreating }
-						>
-							{ __( 'New template', 'cortext' ) }
-						</Button>
-						{ /* The full-screen list only edits templates. */ }
-						{ isPicking ? null : (
-							<Button
-								icon={ ROW_DETAIL_MODE_ICONS.full }
-								size="compact"
-								label={ ROW_DETAIL_MODE_LABELS.full }
-								onClick={ () => {
-									onClose();
-									openTemplatesList( collectionId );
-								} }
-							/>
-						) }
-					</>
-				}
-			>
-				<TemplatesList
-					kind={ kind }
-					collectionId={ collectionId }
-					onEdit={ edit }
-					onUse={ use }
-					error={ error }
-					onDismissError={ () => setError( null ) }
-				/>
-			</Modal>
-		</ShellStyleProvider>
+							label={ ROW_DETAIL_MODE_LABELS.full }
+							onClick={ () => {
+								onClose();
+								openTemplatesList( collectionId );
+							} }
+						/>
+					) }
+				</>
+			}
+		>
+			<TemplatesList
+				kind={ kind }
+				collectionId={ collectionId }
+				onEdit={ edit }
+				onUse={ use }
+				error={ error }
+				onDismissError={ () => setError( null ) }
+			/>
+		</Modal>
 	);
 }

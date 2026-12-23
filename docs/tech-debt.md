@@ -557,18 +557,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 ### Editor and workspace UX
 
-<a id="td-block-canvas-style-runtime-bridge"></a>
-
-**DataViews' bundled Emotion styles miss the BlockCanvas iframe.**
-
-**What.** Since WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
-
-`BlockCanvasStyleProvider` creates that cache with DataViews' Emotion instance and waits to mount the canvas children until the cache is ready. This avoids an unstyled first render without copying private component CSS into Cortext.
-
-**Where.** `BlockCanvasStyleProvider` and the `BlockCanvas` mount in `src/components/EditorBody.js`, plus the direct `@emotion/react` and `@emotion/cache` dependencies in `package.json`.
-
-**Solution.** The cache has to stay while `@wordpress/dataviews/wp` ships its own component copies because one Emotion module cannot provide context to another. Cortext can remove `CacheProvider` and the two Emotion dependencies when DataViews stops bundling those copies or exports a document provider built on the same Emotion instance.
-
 <a id="td-canvas-interface-skeleton-clone"></a>
 
 **Canvas carries a local copy of `InterfaceSkeleton`.**
