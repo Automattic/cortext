@@ -834,4 +834,102 @@ test.describe( 'Sub-items', () => {
 			}
 		}
 	} );
+
+	test( 'leaves the page where a row was dropped after scrolling', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const documentsPath = '/wp/v2/crtxt_documents';
+		let collection;
+		const rows = [];
+		try {
+			await page.setViewportSize( { width: 1280, height: 560 } );
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: 'E2E Dragging while scrolling',
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			for ( let i = 1; i <= 20; i++ ) {
+				rows.push(
+					await requestUtils.rest( {
+						method: 'POST',
+						path: documentsPath,
+						data: {
+							title: `Row ${ i }.`,
+							status: 'private',
+							cortext_trait: collection.id,
+						},
+					} )
+				);
+			}
+
+			await openCollection( { admin, page }, collection.id );
+			const { canvas } = editor;
+			const row = canvas
+				.locator( '.dataviews-view-table tbody > tr' )
+				.filter( { hasText: 'Row 1.' } );
+			const pageTop = () =>
+				canvas
+					.locator( 'html' )
+					.evaluate( ( { scrollTop } ) => Math.round( scrollTop ) );
+
+			for ( const cancels of [ true, false ] ) {
+				await row.scrollIntoViewIfNeeded();
+				await row.hover();
+				const from = await row
+					.locator( '.cortext-row-drag-handle' )
+					.boundingBox();
+				const x = from.x + from.width / 2;
+				const y = from.y + from.height / 2;
+				await page.mouse.move( x, y );
+				await page.mouse.down();
+				await page.mouse.move( x + 3, y + 5, { steps: 3 } );
+				// Until the row's own place is out of view.
+				await page.mouse.wheel( 0, 450 );
+				await expect( row ).not.toBeInViewport();
+				await page.mouse.move( x, 300, { steps: 5 } );
+				await expect(
+					canvas.locator( '.cortext-row-drop-placeholder' )
+				).toBeInViewport();
+				const top = await pageTop();
+
+				if ( cancels ) {
+					await page.keyboard.press( 'Escape' );
+					await page.mouse.up();
+				} else {
+					const saved = page.waitForResponse( ( response ) =>
+						decodeURIComponent( response.url() ).includes(
+							'/reorder'
+						)
+					);
+					await page.mouse.up();
+					expect( ( await saved ).status() ).toBe( 200 );
+					await expect( row ).toBeInViewport();
+				}
+				await expect(
+					canvas.locator( '.cortext-row-drag-preview' )
+				).toHaveCount( 0 );
+				expect( await pageTop() ).toBe( top );
+			}
+		} finally {
+			for ( const { id } of rows ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ id }`
+				);
+			}
+			if ( collection ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ collection.id }`
+				);
+			}
+		}
+	} );
 } );
