@@ -25,7 +25,11 @@ export default function DocumentPublishToggle( props ) {
 	);
 }
 
-function DocumentPublishToggleContent( { disabled = false, postId } ) {
+function DocumentPublishToggleContent( {
+	disabled = false,
+	postId,
+	unavailable,
+} ) {
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
 	const actions = useDocumentActions();
 	const { createErrorNotice } = useDispatch( noticesStore );
@@ -105,6 +109,7 @@ function DocumentPublishToggleContent( { disabled = false, postId } ) {
 				isPublic={ isPublic }
 				isSaving={ isSaving || isBusy }
 				disabled={ isDisabled }
+				unavailable={ unavailable }
 				link={ link }
 				onToggle={ togglePublishStatus }
 				onRequestUnpublish={

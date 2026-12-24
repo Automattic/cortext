@@ -166,7 +166,7 @@
 		}
 	}
 
-	.components-button.is-pressed:is(:disabled, [aria-disabled="true"]):not(.components-toolbar *, .components-accessible-toolbar *, .cortext-sidebar__row *) {
+	.components-button.is-pressed:is(:disabled, [aria-disabled="true"]):not(.components-toolbar *, .components-accessible-toolbar *, .cortext-sidebar__row *, .cortext-document-actions *) {
 		background: var(--cortext-toggle-surface);
 		color: var(--cortext-toggle-text);
 		box-shadow: var(--cortext-toggle-ring);

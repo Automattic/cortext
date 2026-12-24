@@ -103,7 +103,7 @@ import {
 } from '../router/rowContextCache';
 import { CollectionBand } from './CollectionColor';
 
-function InserterToggle( { disabled = false } ) {
+function InserterToggle( { disabled = false, unavailable } ) {
 	const isOpen = useSelect(
 		( select ) => !! select( editorStore ).isInserterOpened(),
 		[]
@@ -129,6 +129,7 @@ function InserterToggle( { disabled = false } ) {
 					setIsInserterOpened( ! isOpen );
 				}
 			} }
+			{ ...unavailable }
 		/>
 	);
 }
@@ -140,7 +141,7 @@ const LIST_VIEW_SHORTCUT = 'cortext/toggle-list-view';
 // ⌃⌥O (Shift+Alt+O off a Mac) is the block editor's List View shortcut. The
 // toggle only renders in the visible pane, so a kept-alive background editor
 // doesn't answer it too.
-function ListViewToggle() {
+function ListViewToggle( { unavailable } ) {
 	const isOpen = useSelect(
 		( select ) => select( editorStore ).isListViewOpened(),
 		[]
@@ -158,7 +159,7 @@ function ListViewToggle() {
 	}, [ registerShortcut ] );
 
 	const buttonRef = useRef();
-	useShortcut( LIST_VIEW_SHORTCUT, ( event ) => {
+	const toggleWithKeyboard = ( event ) => {
 		event.preventDefault();
 		// Closing it from inside the overview hands focus back to the button,
 		// as closing it with Escape does.
@@ -167,6 +168,9 @@ function ListViewToggle() {
 			buttonRef.current.focus();
 		}
 		setIsListViewOpened( ! isOpen );
+	};
+	useShortcut( LIST_VIEW_SHORTCUT, toggleWithKeyboard, {
+		isDisabled: Boolean( unavailable ),
 	} );
 
 	return (
@@ -179,6 +183,7 @@ function ListViewToggle() {
 			shortcut={ displayShortcut.access( 'o' ) }
 			isPressed={ isOpen }
 			onClick={ () => setIsListViewOpened( ! isOpen ) }
+			{ ...unavailable }
 		/>
 	);
 }
@@ -269,79 +274,78 @@ function DocumentActions( {
 	// row properties for rows. Block details stay in the second tab.
 	const defaultInspector = DOCUMENT_INSPECTOR;
 	const isInspectorOpen = isInspectorArea( activeArea );
+	// Every button stays in its place with a version open, but they're for the
+	// document, so only History works.
+	const unavailable = isRevisionsMode
+		? {
+				disabled: true,
+				accessibleWhenDisabled: true,
+				description: __( 'Exit the version to use this.', 'cortext' ),
+		  }
+		: undefined;
 
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
-				{ /* A version only has History and the details button, which
-				stays, unavailable, so History doesn't move. VersionBar has the
-				rest. */ }
-				{ isRevisionsMode ? null : (
+				{ /* Adding blocks, publishing, and the properties layout don't
+				apply to a trashed or archived document, so only History, the
+				overview and the details button stay. A locked document keeps
+				Publish to show whether it's public, but can't take new blocks or
+				a new properties layout. */ }
+				{ canInsertBlocks && ! isReadOnlyDocument ? (
+					<InserterToggle
+						disabled={ disabled }
+						unavailable={ unavailable }
+					/>
+				) : null }
+				{ canInsertBlocks ? (
+					<ListViewToggle unavailable={ unavailable } />
+				) : null }
+				{ ! isRetired && topBarActions }
+				{ ! isRetired && ! isTemplate && (
+					<DocumentPublishToggle
+						postId={ postId }
+						disabled={ disabled }
+						unavailable={ unavailable }
+					/>
+				) }
+				{ hasProperties && ! isRetired ? (
 					<>
-						{ /* Adding blocks, publishing, and the properties layout don't
-						apply to a trashed or archived document, so only History, the
-						overview and the details button stay. A locked document keeps
-						Publish to show whether it's public, but can't take new blocks or
-						a new properties layout. */ }
-						{ canInsertBlocks && ! isReadOnlyDocument ? (
-							<InserterToggle disabled={ disabled } />
-						) : null }
-						{ canInsertBlocks ? <ListViewToggle /> : null }
-						{ ! isRetired && topBarActions }
-						{ ! isRetired && ! isTemplate && (
-							<DocumentPublishToggle
-								postId={ postId }
+						<Button
+							className="cortext-document-actions__fields"
+							icon={ arePropertiesVisible ? unseen : seen }
+							size="compact"
+							label={
+								arePropertiesVisible
+									? __( 'Collapse properties', 'cortext' )
+									: __( 'Expand properties', 'cortext' )
+							}
+							isPressed={ arePropertiesVisible }
+							disabled={ disabled }
+							onClick={ onTogglePropertiesVisible }
+							{ ...unavailable }
+						/>
+						{ ! isReadOnlyDocument && ! isTemplate && (
+							<Button
+								className="cortext-document-actions__fields"
+								icon={ pencil }
+								size="compact"
+								label={
+									isPropertiesLayoutEditing
+										? __( 'Done customizing', 'cortext' )
+										: __(
+												'Customize properties',
+												'cortext'
+										  )
+								}
+								isPressed={ isPropertiesLayoutEditing }
 								disabled={ disabled }
+								onClick={ onEditPropertiesLayout }
+								{ ...unavailable }
 							/>
 						) }
-						{ hasProperties && ! isRetired ? (
-							<>
-								<Button
-									className="cortext-document-actions__fields"
-									icon={
-										arePropertiesVisible ? unseen : seen
-									}
-									size="compact"
-									label={
-										arePropertiesVisible
-											? __(
-													'Collapse properties',
-													'cortext'
-											  )
-											: __(
-													'Expand properties',
-													'cortext'
-											  )
-									}
-									isPressed={ arePropertiesVisible }
-									disabled={ disabled }
-									onClick={ onTogglePropertiesVisible }
-								/>
-								{ ! isReadOnlyDocument && ! isTemplate && (
-									<Button
-										className="cortext-document-actions__fields"
-										icon={ pencil }
-										size="compact"
-										label={
-											isPropertiesLayoutEditing
-												? __(
-														'Done customizing',
-														'cortext'
-												  )
-												: __(
-														'Customize properties',
-														'cortext'
-												  )
-										}
-										isPressed={ isPropertiesLayoutEditing }
-										disabled={ disabled }
-										onClick={ onEditPropertiesLayout }
-									/>
-								) }
-							</>
-						) : null }
 					</>
-				) }
+				) : null }
 				{ /* Templates have no history. */ }
 				{ ! isTemplate && (
 					<Button
@@ -371,7 +375,6 @@ function DocumentActions( {
 							: __( 'Document details', 'cortext' )
 					}
 					isPressed={ isInspectorOpen }
-					disabled={ isRevisionsMode }
 					onClick={ () =>
 						isInspectorOpen
 							? disableComplementaryArea( inspectorScope )
@@ -380,6 +383,7 @@ function DocumentActions( {
 									defaultInspector
 							  )
 					}
+					{ ...unavailable }
 				/>
 			</div>
 		</TopBarActionsFill>
@@ -766,8 +770,8 @@ export function CanvasEditor( {
 	] );
 	// The document overview stays on read-only documents (the tree is
 	// disabled there, the outline still navigates), but a collection has no
-	// blocks of its own to show. Viewing a revision closes it too: the
-	// revision's top bar has no button to open or close it.
+	// blocks of its own to show. Viewing a revision closes it too: its
+	// button is only for the document.
 	const canShowOverview = ! isCollection && ! isRevisionsMode;
 	useEffect( () => {
 		if ( ! canShowOverview && isListViewOpened ) {

@@ -66,11 +66,20 @@ jest.mock( '@wordpress/components', () => {
 			</div>
 		),
 		__unstableMotion: { div: MotionDiv },
-		Button: React.forwardRef( ( { children, disabled, label }, ref ) => (
-			<button ref={ ref } aria-label={ label } disabled={ disabled }>
-				{ children }
-			</button>
-		) ),
+		Button: React.forwardRef(
+			( { accessibleWhenDisabled, children, disabled, label }, ref ) => (
+				<button
+					ref={ ref }
+					aria-label={ label }
+					aria-disabled={
+						( disabled && accessibleWhenDisabled ) || undefined
+					}
+					disabled={ disabled && ! accessibleWhenDisabled }
+				>
+					{ children }
+				</button>
+			)
+		),
 		Tooltip: ( { children } ) => children,
 	};
 } );
@@ -670,20 +679,26 @@ describe( 'CanvasEditor', () => {
 		} );
 	} );
 
-	it( 'keeps History where it was, before the details, while a revision shows', () => {
+	it( 'keeps every button in its place while a revision shows, with only History working', () => {
 		const editor = () => (
 			<CanvasEditor
 				{ ...editorProps }
+				fields={ [ { id: 'field-5', label: 'Status' } ] }
 				post={ { id: 7, status: 'publish', type: 'crtxt_document' } }
 			/>
 		);
 		const { rerender } = render( editor() );
-		const history = screen.getByRole( 'button', { name: 'History' } );
-		const details = screen.getByRole( 'button', {
-			name: 'Document details',
-		} );
-		expect( history.nextElementSibling ).toBe( details );
-		expect( details ).toBeEnabled();
+		const buttons = screen.getAllByRole( 'button' );
+		expect(
+			buttons.map( ( button ) => button.getAttribute( 'aria-label' ) )
+		).toEqual( [
+			'Add block',
+			'Document overview',
+			'Collapse properties',
+			'Customize properties',
+			'History',
+			'Document details',
+		] );
 
 		mockIsRevisionsMode = true;
 		try {
@@ -692,11 +707,15 @@ describe( 'CanvasEditor', () => {
 			mockIsRevisionsMode = false;
 		}
 
-		expect( screen.getAllByRole( 'button' ) ).toEqual( [
-			history,
-			details,
-		] );
-		expect( details ).toBeDisabled();
+		expect( screen.getAllByRole( 'button' ) ).toEqual( buttons );
+		expect(
+			buttons.filter(
+				( button ) => button.getAttribute( 'aria-disabled' ) !== 'true'
+			)
+		).toEqual( [ screen.getByRole( 'button', { name: 'History' } ) ] );
+		expect(
+			DocumentPublishToggle.mock.calls.at( -1 )[ 0 ].unavailable
+		).toMatchObject( { disabled: true } );
 	} );
 
 	describe( 'leaving a revision without exiting it', () => {

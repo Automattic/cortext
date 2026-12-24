@@ -10,15 +10,22 @@ jest.mock( '@wordpress/commands', () => ( {
 	useCommand: ( command ) => mockUseCommand( command ),
 } ) );
 
+let mockIsVersionOpen = false;
 jest.mock( '@wordpress/data', () => {
 	const actual = jest.requireActual( '@wordpress/data' );
+	const mocks = {
+		useDispatch: () => ( { createSuccessNotice: mockCreateSuccessNotice } ),
+		useSelect: ( callback ) =>
+			callback( () => ( { isRevisionsMode: () => mockIsVersionOpen } ) ),
+	};
 	return new Proxy( actual, {
-		get: ( target, key ) =>
-			key === 'useDispatch'
-				? () => ( { createSuccessNotice: mockCreateSuccessNotice } )
-				: target[ key ],
+		get: ( target, key ) => mocks[ key ] ?? target[ key ],
 	} );
 } );
+jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
+jest.mock( '../../../src/lock-unlock', () => ( {
+	unlock: ( value ) => value,
+} ) );
 
 jest.mock( '../../../src/documents', () => ( {
 	useDocumentActions: () => mockActions,
@@ -55,6 +62,7 @@ function isShown( name ) {
 }
 
 beforeEach( () => {
+	mockIsVersionOpen = false;
 	mockUseCommand.mockReset();
 	mockActions.publish.mockReset();
 	mockActions.unpublish.mockReset();
@@ -66,6 +74,15 @@ afterEach( () => {
 } );
 
 describe( 'PublishPaletteCommands', () => {
+	it( 'waits until an open version closes', () => {
+		window.cortextSettings = { publicWebAffordances: true };
+		mockIsVersionOpen = true;
+		renderCommands( {} );
+		expect( isShown( 'cortext/action/publish' ) ).toBe( false );
+		renderCommands( { status: 'publish' } );
+		expect( isShown( 'cortext/action/unpublish' ) ).toBe( false );
+	} );
+
 	it( 'offers Publish for a private page and runs the document action', () => {
 		renderCommands();
 

@@ -26,6 +26,8 @@ const SAVING_SHOWN_AFTER_MS = 300;
  *                                             the wrapper can interpose a
  *                                             confirmation dialog.
  * @param {boolean}   props.disabled           Disables write actions.
+ * @param {?Object}   props.unavailable        Button props that disable both
+ *                                             and say why.
  */
 export default function PublishToggle( {
 	disabled = false,
@@ -34,6 +36,7 @@ export default function PublishToggle( {
 	link = null,
 	onToggle,
 	onRequestUnpublish = null,
+	unavailable,
 } ) {
 	const [ copied, setCopied ] = useState( false );
 	// Narrow screens leave no room for a second label in the bar.
@@ -78,6 +81,7 @@ export default function PublishToggle( {
 				variant="tertiary"
 				size="compact"
 				isPressed={ isPublic }
+				{ ...unavailable }
 			>
 				{ isPublic
 					? __( 'Public', 'cortext' )
@@ -95,6 +99,7 @@ export default function PublishToggle( {
 								label: copyLabel,
 						  }
 						: {} ) }
+					{ ...unavailable }
 				>
 					{ isNarrow ? null : copyLabel }
 				</Button>
