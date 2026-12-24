@@ -45,16 +45,18 @@ final class RowsFilterQuery {
 	private array $schema_cache = array();
 
 	/**
-	 * Creates a query for the editor, or for a public read.
-	 *
-	 * @param bool $public_view Whether relations sort by the rows visitors see.
-	 */
-	/**
 	 * Swaps a compiled filter clause for another, or returns null to keep it.
 	 *
 	 * @var (callable(string,array):?array)|null
 	 */
 	private $replace_clause = null;
+
+	/**
+	 * Whether a filter that can't be read fails them all.
+	 *
+	 * @var bool
+	 */
+	private bool $fails_on_unreadable = true;
 
 	/**
 	 * Starts a query for the app or for a published page.
@@ -72,6 +74,15 @@ final class RowsFilterQuery {
 	 */
 	public function replace_clauses_with( callable $replace ): void {
 		$this->replace_clause = $replace;
+	}
+
+	/**
+	 * Has a filter that can't be read match no rows, instead of failing them
+	 * all. A view can keep one from before its property changed type, and it
+	 * has to open for someone to change it.
+	 */
+	public function match_nothing_for_unreadable_filters(): void {
+		$this->fails_on_unreadable = false;
 	}
 
 	/**
@@ -740,7 +751,8 @@ final class RowsFilterQuery {
 			return $this->invalid_filter( __( 'Filter must include a field and operator.', 'cortext' ) );
 		}
 
-		return $this->compile_filter_leaf( $node, $field_schema, $collection_id );
+		$compiled = $this->compile_filter_leaf( $node, $field_schema, $collection_id );
+		return is_wp_error( $compiled ) && ! $this->fails_on_unreadable ? self::nothing_clause() : $compiled;
 	}
 
 	/**
@@ -839,9 +851,10 @@ final class RowsFilterQuery {
 			);
 		}
 
-		$field = $field_schema[ $field_key ];
-		$type  = self::filter_type( $field );
-		$value = $filter['value'] ?? null;
+		$field     = $field_schema[ $field_key ];
+		$field_key = $field['key'];
+		$type      = self::filter_type( $field );
+		$value     = $filter['value'] ?? null;
 		if ( ! in_array( $operator, $field['operators'], true ) ) {
 			return $this->invalid_filter_operator( $operator, $field_key );
 		}

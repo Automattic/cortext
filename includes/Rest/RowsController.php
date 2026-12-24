@@ -435,8 +435,12 @@ final class RowsController {
 		$formatted_field_ids = is_array( $requested_fields )
 			? $this->filter_requested_field_ids( $requested_fields, $field_ids )
 			: $field_ids;
-		$collection_view     = $this->apply_collection_view( $request, $collection_id, $field_schema );
-		$fields              = $this->field_definitions( $field_ids, $field_schema );
+		$collection_view     = null;
+		if ( ! in_array( $request->get_param( 'view' ), array( null, '' ), true ) ) {
+			list( $collection_view, $filter_schema ) = $this->apply_collection_view( $request, $collection_id, $field_schema );
+			$row_query->match_nothing_for_unreadable_filters();
+		}
+		$fields = $this->field_definitions( $field_ids, $field_schema );
 
 		$calculation_requests = $this->validated_calculations(
 			$request->get_param( 'calculations' ),
@@ -863,20 +867,22 @@ final class RowsController {
 	}
 
 	/**
-	 * Swaps in the sort, grouping and filters of a view, as the editor would
-	 * send them. A sort or grouping the server can't run is left out.
+	 * Swaps in the sort, grouping and filters of a view, as it was saved. A
+	 * sort or grouping its properties no longer take is left out, and filters
+	 * from before a property changed type still run.
 	 *
 	 * @param WP_REST_Request $request       Full request object.
 	 * @param int             $collection_id Collection post ID.
 	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
-	 * @return array{slug:string,title:string,view:array}|null The saved view asked for, or null.
+	 * @return array{0:array{slug:string,title:string,view:array}|null,1:array} The saved view when asked for by
+	 *         slug, and the schema its filters compile with.
 	 */
-	private function apply_collection_view( WP_REST_Request $request, int $collection_id, array $schema ): ?array {
+	private function apply_collection_view( WP_REST_Request $request, int $collection_id, array $schema ): array {
 		$asked = $request->get_param( 'view' );
 		$entry = null;
 		if ( is_array( $asked ) ) {
 			$view = $asked;
-		} elseif ( '' !== (string) $asked ) {
+		} else {
 			$views = ViewConfig::for_collection( $collection_id )['view_list'];
 			$entry = $views[0];
 			foreach ( $views as $candidate ) {
@@ -886,14 +892,13 @@ final class RowsController {
 				}
 			}
 			$view = $entry['view'];
-		} else {
-			return null;
 		}
 
+		$prepared = PublishedViewFilters::prepare( $view['filters'] ?? array(), $schema );
 		$request->set_param( 'sort', DataView::server_order( $view['sort'] ?? null, $schema ) );
 		$request->set_param( 'group', RowsGroups::from_view( $view['groupBy'] ?? null, $schema ) );
-		$request->set_param( 'filters', is_array( $view['filters'] ?? null ) ? $view['filters'] : array() );
-		return $entry;
+		$request->set_param( 'filters', $prepared['filters'] );
+		return array( $entry, $prepared['schema'] );
 	}
 
 	/**

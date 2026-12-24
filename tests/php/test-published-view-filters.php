@@ -32,13 +32,13 @@ final class Test_Published_View_Filters extends BaseTestCase {
 		$gone   = self::filter( 'field-99', 'is', 'x' );
 		$no_yet = self::filter( 'text', 'contains', null );
 		return array(
-			'deleted property'      => array( array( $gone ) ),
-			'no value yet'          => array( array( $no_yet ) ),
-			'empty list'            => array( array( self::filter( 'multiselect', 'isAny', array() ) ) ),
-			'half a range'          => array( array( self::filter( 'date', 'between', array( '2026-01-01', '' ) ) ) ),
-			'day without a date'    => array( array( self::filter( 'date', 'on', '' ) ) ),
-			'group with none left'  => array( array( self::group( 'AND', $gone, $no_yet ) ) ),
-			'amount on a text'      => array( array( self::filter( 'text', 'greaterThan', 3 ) ) ),
+			'deleted property'     => array( array( $gone ) ),
+			'no value yet'         => array( array( $no_yet ) ),
+			'empty list'           => array( array( self::filter( 'multiselect', 'isAny', array() ) ) ),
+			'half a range'         => array( array( self::filter( 'date', 'between', array( '2026-01-01', '' ) ) ) ),
+			'day without a date'   => array( array( self::filter( 'date', 'on', '' ) ) ),
+			'group with none left' => array( array( self::group( 'AND', $gone, $no_yet ) ) ),
+			'amount on a text'     => array( array( self::filter( 'text', 'greaterThan', 3 ) ) ),
 		);
 	}
 
@@ -82,9 +82,10 @@ final class Test_Published_View_Filters extends BaseTestCase {
 	public function test_reads_a_converted_property_as_the_type_the_filter_was_made_for(): void {
 		$prepared = $this->prepare( array( self::filter( 'number', 'isAny', array( '3', '4' ) ) ) );
 
-		$this->assertTrue( $prepared['retypes'] );
-		$this->assertSame( 'multiselect', $prepared['schema']['number']['type'] );
-		$this->assertFalse( $this->prepare( array( self::filter( 'number', 'greaterThan', 3 ) ) )['retypes'] );
+		$read_as = $prepared['filters'][0]['field'];
+		$this->assertSame( 'multiselect', $prepared['schema'][ $read_as ]['type'] );
+		$this->assertSame( 'number', $prepared['schema'][ $read_as ]['key'] );
+		$this->assertSame( 'number', $prepared['schema']['number']['type'] );
 	}
 
 	/**
@@ -106,7 +107,14 @@ final class Test_Published_View_Filters extends BaseTestCase {
 			'operator nobody saves' => array( array( self::filter( 'text', 'noSuchOperator', 'x' ) ) ),
 			'no operator'           => array( array( array( 'field' => 'text' ) ) ),
 			'not a filter'          => array( array( 'text' ) ),
-			'group without a list'  => array( array( array( 'relation' => 'AND', 'filters' => 'x' ) ) ),
+			'group without a list'  => array(
+				array(
+					array(
+						'relation' => 'AND',
+						'filters'  => 'x',
+					),
+				),
+			),
 			'text on a date'        => array( array( self::filter( 'date', 'greaterThan', 5 ) ) ),
 			'over the limit'        => array( array_fill( 0, 26, self::filter( 'text', 'is', 'x' ) ) ),
 		);
@@ -120,6 +128,7 @@ final class Test_Published_View_Filters extends BaseTestCase {
 		$schema = array();
 		foreach ( array( 'text', 'number', 'date', 'checkbox', 'select', 'multiselect' ) as $type ) {
 			$schema[ $type ] = array(
+				'key'        => $type,
 				'type'       => $type,
 				'filterable' => true,
 				'sortable'   => true,

@@ -1,6 +1,6 @@
 <?php
 /**
- * Turns the filters a published view saved into ones the server can run.
+ * Turns the filters a view saved into ones the server can run.
  *
  * @package Cortext
  */
@@ -48,13 +48,6 @@ final class PublishedViewFilters {
 	 */
 	private array $schema;
 
-	/**
-	 * Whether a filter reads a property as another type.
-	 *
-	 * @var bool
-	 */
-	private bool $retypes = false;
-
 	private function __construct( array $schema ) {
 		$this->schema = $schema;
 	}
@@ -64,9 +57,9 @@ final class PublishedViewFilters {
 	 *
 	 * @param mixed $filters Saved filters.
 	 * @param array $schema  Field schema from RowsFilterQuery::field_schema_for().
-	 * @return array{filters:array,schema:array,retypes:bool} The filters, the
-	 *         schema to compile them with, and whether it differs from the
-	 *         collection's.
+	 * @return array{filters:array,schema:array} The filters, and the schema to
+	 *         compile them with: the same one, unless a filter reads a property
+	 *         as another type.
 	 */
 	public static function prepare( mixed $filters, array $schema ): array {
 		$prepared = new self( $schema );
@@ -80,7 +73,6 @@ final class PublishedViewFilters {
 		return array(
 			'filters' => $nodes,
 			'schema'  => $prepared->schema,
-			'retypes' => $prepared->retypes,
 		);
 	}
 
@@ -177,9 +169,12 @@ final class PublishedViewFilters {
 			return $filter;
 		}
 
-		if ( 'select' === $type && is_array( $value ) && count( $value ) === 1 ) {
-			$filter['value'] = reset( $value );
-			return $filter;
+		if ( is_array( $value ) && count( $value ) === 1 ) {
+			$value = reset( $value );
+			if ( null === $value ) {
+				return null;
+			}
+			$filter['value'] = $value;
 		}
 		if ( 'number' === $type && '' === $value ) {
 			return match ( $operator ) {
@@ -205,20 +200,20 @@ final class PublishedViewFilters {
 	}
 
 	/**
-	 * Compiles a filter as another type. Two filters that need the same
-	 * property as different types can't both run, so the view fails.
+	 * Compiles a filter as another type, through an entry of its own in the
+	 * schema.
 	 *
 	 * @param string $type   Type to read the property as.
 	 * @param string $key    Property key.
 	 * @param array  $filter Saved filter.
 	 */
 	private function read_as( string $type, string $key, array $filter ): array {
-		$this->retypes        = true;
-		$this->schema[ $key ] = array(
+		$read_as                  = "{$key}:{$type}";
+		$this->schema[ $read_as ] = array(
 			'type'        => $type,
 			'filter_type' => $type,
 			'operators'   => FieldTypeRegistry::operators_for( $type ),
 		) + $this->schema[ $key ];
-		return $filter;
+		return array( 'field' => $read_as ) + $filter;
 	}
 }

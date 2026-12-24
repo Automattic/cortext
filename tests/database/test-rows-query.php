@@ -553,6 +553,76 @@ final class Test_Rows_Query extends TestCase {
 		);
 	}
 
+	/**
+	 * Titles in a view with these filters saved.
+	 *
+	 * @param int   $collection_id Collection.
+	 * @param array $filters       Lists of field, operator and value.
+	 * @return string[]
+	 */
+	private function titles_in_view( int $collection_id, array $filters ): array {
+		return $this->titles(
+			array(
+				'trait' => $collection_id,
+				'view'  => array(
+					'filters' => array_map(
+						static fn( array $filter ): array => array_combine( array( 'field', 'operator', 'value' ), $filter ),
+						$filters
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A property can change type after a view filtered by it.
+	 *
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_a_view_runs_the_filters_it_was_saved_with( bool $indexed ): void {
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+		$shows = fn( array ...$filters ): array => $this->titles_in_view( self::$collection_id, $filters );
+
+		// From when a number was a select, and a date and a select were text.
+		$this->assertSame( array( 'Alpha', 'Charlie' ), $shows( array( 'number', 'isAny', array( '10', '-3' ) ) ) );
+		$this->assertSame( array( 'Alpha', 'Charlie' ), $shows( array( 'date', 'contains', '2026-01' ) ) );
+		$this->assertSame( array( 'Alpha', 'Bravo' ), $shows( array( 'select', 'startsWith', 'do' ) ) );
+		// Two filters that read the same property as different types.
+		$this->assertSame( array( 'Bravo' ), $shows( array( 'select', 'startsWith', 'do' ), array( 'select', 'isAny', array( 'done', 'todo' ) ) ) );
+		$this->assertSame( array( 'Alpha' ), $shows( array( 'number', 'isAny', array( '10', '-3' ) ), array( 'number', 'greaterThan', 5 ) ) );
+		// Saved without the list, or as something else than checked.
+		$this->assertSame( array( 'Alpha' ), $shows( array( 'tags', 'isAny', 'red' ) ) );
+		$this->assertSame( array( 'Bravo', 'Delta empty' ), $shows( array( 'checkbox', 'is', 'false' ) ) );
+		// A property that's gone asks nothing; an amount means nothing to a
+		// date, so no document passes it.
+		$this->assertCount( 4, $shows( array( 'field-999999', 'is', 'x' ) ) );
+		$this->assertSame( array(), $shows( array( 'date', 'greaterThan', 5 ) ) );
+		$this->assertSame( array(), $shows( array( 'number', 'is', 'ten' ) ) );
+	}
+
+	public function test_a_view_leaves_out_a_sort_and_a_group_its_properties_no_longer_take(): void {
+		$rows = $this->read(
+			array(
+				'view' => array(
+					'sort'    => array(
+						'field'     => 'field-999999',
+						'direction' => 'asc',
+						'then'      => array(
+							array(
+								'field'     => 'title',
+								'direction' => 'desc',
+							),
+						),
+					),
+					'groupBy' => array( 'field' => 'field-999999' ),
+				),
+			)
+		);
+		$this->assertSame( array( 'Delta empty', 'Charlie', 'Bravo', 'Alpha' ), $rows['titles'] );
+	}
+
 	public function test_relations_filter_by_the_documents_the_app_shows(): void {
 		list( $tasks, $clients ) = self::create_linked_tasks();
 		$acme                    = array( (string) $clients['Acme'] );
@@ -643,6 +713,7 @@ final class Test_Rows_Query extends TestCase {
 				) as list( $field, $operator, $value )
 			) {
 				$this->assertSame( array(), $this->titles_where( $tasks, $field, $operator, $value ), "{$field} {$operator}" );
+				$this->assertSame( array(), $this->titles_in_view( $tasks, array( array( $field, $operator, $value ) ) ), "{$field} {$operator} in a view" );
 			}
 		} finally {
 			wp_set_current_user( 1 );
