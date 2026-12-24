@@ -40,8 +40,20 @@ if (
 
 require_once __DIR__ . '/cortext-runtime-bootstrap.php';
 
-$uri = parse_url( $_SERVER['REQUEST_URI'], PHP_URL_PATH );
-if ( $uri !== '/' && file_exists( __DIR__ . $uri ) ) {
-	return false;
+$uri  = parse_url( $_SERVER['REQUEST_URI'], PHP_URL_PATH );
+$file = __DIR__ . $uri;
+// PHP's server can pick a folder's index.html by itself, so only folders with
+// an index.php go back to it.
+if ( $uri !== '/' && ( is_file( $file ) || is_file( rtrim( $file, '/' ) . '/index.php' ) ) ) {
+	if ( ! preg_match( '/\.html?$/i', $uri ) ) {
+		return false;
+	}
+	// Cortext and WordPress have no HTML files of their own to show, so these
+	// are attachments: documents to read, not pages of the app.
+	header( 'Content-Security-Policy: sandbox' );
+	header( 'Content-Type: text/html' );
+	header( 'Content-Length: ' . filesize( $file ) );
+	readfile( $file );
+	exit;
 }
 require_once __DIR__ . '/index.php';

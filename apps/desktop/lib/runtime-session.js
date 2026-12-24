@@ -26,6 +26,18 @@ function isTrustedRuntimeFrame( frame, runtimeOrigin, trustedDocumentUrls ) {
 	}
 }
 
+// Chromium sets Sec-Fetch-Site from the document that made the request, and
+// pages cannot change it. `none` means the app started the request.
+function isRuntimeInitiated( { frame, requestHeaders } ) {
+	const site = requestHeaders[ 'Sec-Fetch-Site' ];
+	if ( site === undefined ) {
+		// Downloads don't have the header. Only the top frame can go without it,
+		// because it never holds an outside page.
+		return frame.parent === null;
+	}
+	return site === 'same-origin' || site === 'none';
+}
+
 function installRuntimeAuthHeader(
 	runtimeSession,
 	{ authHeader, authToken, runtimeOrigin, trustedDocumentUrls = [] }
@@ -69,7 +81,8 @@ function installRuntimeAuthHeader(
 				details.frame,
 				normalizedOrigin,
 				trustedDocumentUrls
-			)
+			) &&
+			isRuntimeInitiated( details )
 		) {
 			requestHeaders[ authHeader ] = authToken;
 		} else if ( ! hasOrigin( details.url, normalizedOrigin ) ) {

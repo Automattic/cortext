@@ -155,16 +155,17 @@ persistent so theme, layout, and integration preferences survive restarts, but
 the token is never stored there. HTTP caching is disabled, and cookies, service
 workers, and Cache API data for the runtime are cleared at launch. The session
 adds the token as an internal header to requests for the selected runtime origin
-that come from a Cortext frame, reading the frame origin Chromium already
-resolved instead of inferring trust from `Sec-Fetch-Site` or the current window
-URL. Embedded third-party frames render, so the Embed block keeps working, but
-they stay outside the boundary: origin inheritance covers frames nested inside
-them and popups they open, and a request with no frame behind it, such as one
-from a service worker, is never authenticated. External top-level links leave
-the app through the system browser; an embedded frame cannot steer the app
-window; document redirects to another origin are blocked; internal popups use
-the same protected session. A request chain that leaves the runtime cannot
-regain the token by redirecting back.
+that come from a Cortext frame. Both the frame origin Chromium resolved and
+`Sec-Fetch-Site` must point to Cortext; the current window URL is never enough.
+Downloads carry no `Sec-Fetch-Site`, so they only get the token when they start
+in the top frame. Embedded third-party frames render, so the Embed block keeps
+working, but they stay outside the boundary: origin inheritance covers frames
+nested inside them and popups they open, and a request with no frame behind it,
+such as one from a service worker, is never authenticated. External top-level
+links leave the app through the system browser; an embedded frame cannot steer
+the app window; document redirects to another origin are blocked; internal
+popups use the same protected session. A request chain that leaves the runtime
+cannot regain the token by redirecting back.
 
 The PHP, FrankenPHP, and PHP-FPM runtime paths reject requests without the
 matching token before serving WordPress or static files. Caddy then removes the
