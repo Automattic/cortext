@@ -1,0 +1,40 @@
+// Rows darken a little while they're pressed, or lighten in dark palettes,
+// where buttons shrink (_press.scss). The palette's hover tint goes on once
+// more over whatever the row shows already: its hover, its selection or a
+// menu's highlight. `--cortext-row-press` replaces that tint.
+$veil: var(--cortext-row-press, var(--cortext-state-hover));
+
+// A row's own buttons and handles answer for themselves.
+$inner: ":is(button, a, [role='button'], [class*='handle']):not(.cortext-sidebar__title, .cortext-sidebar__favorite-title, .cortext-editable-cell__shell)";
+
+.cortext-sidebar__row:active:not(.is-dragging, .cortext-sidebar__drag-copy, :has(#{$inner}:active)),
+.cortext-sidebar .cortext-sidebar__recent-title.components-button:active,
+:root[data-cortext-interface] .cortext-data-view__new-row-controls :is(.cortext-data-view__new-row, .cortext-data-view__new-row-template-menu).components-button:not(.cortext-data-view__new-row-card):active:not(:disabled, [aria-disabled="true"]) {
+	background-image: linear-gradient(#{$veil}, #{$veil});
+}
+
+// Menus set their highlight with `!important`.
+:root[data-cortext-interface][data-cortext-interface] :is(.components-menu-item__button.components-button, [role="menu"] [role^="menuitem"]):active:not(:disabled, [aria-disabled="true"]) {
+	background-image: linear-gradient(#{$veil}, #{$veil}) !important;
+}
+
+// Console fills its highlight with the accent, where that tint is too faint
+// to see.
+:root[data-cortext-interface="console"] :is(.components-menu-item__button.components-button, [role="menu"] [role^="menuitem"]):active:not(:disabled, [aria-disabled="true"]) {
+	--cortext-state-hover: color-mix(in srgb, var(--cortext-text-strong) 14%, transparent);
+}
+
+// Cells that open or edit something. DataViews draws the row lines as
+// background images, so this is a shadow, over the cell's hover one.
+$cell: ".cortext-data-view .dataviews-view-table tbody > tr:not(.is-dragging) > td:is(:has(.cortext-editable-cell__shell:not(.cortext-editable-cell__shell--readonly)), :has(.cortext-title-cell)):active:not(:has(#{$inner}:active))";
+$cell-veil: inset 0 0 0 100vmax var(--cortext-state-hover), inset 0 0 0 100vmax #{$veil};
+
+#{$cell}:not(.cortext-row-reorder-target > .cortext-row-reorder-cell),
+#{$cell} .cortext-title-cell__open.components-button::before {
+	box-shadow: $cell-veil;
+}
+
+// With a drag handle, the cell's highlight starts after it.
+.cortext-row-reorder-target > .cortext-row-reorder-cell:is(#{$cell})::before {
+	background-image: linear-gradient(#{$veil}, #{$veil});
+}
