@@ -212,7 +212,7 @@ final class DataView {
 	 * visitors may see. It refuses a sort or group by any other, so the query
 	 * leaves those out.
 	 *
-	 * A table that shows sub-items under their parent asks for the top level
+	 * A table or a list that shows sub-items under their parent asks for the top level
 	 * only, and is `nested`: the browser asks for a row's sub-items, with the
 	 * same query, when someone opens it.
 	 *
@@ -222,7 +222,7 @@ final class DataView {
 	 * @param RowsFilterQuery $row_query     Row filter compiler.
 	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
 	 * @param array           $shown         The part of the schema visitors may see.
-	 * @param bool            $nests         Whether tables can show the collection's sub-items under their parent.
+	 * @param bool            $nests         Whether tables and lists can show the collection's sub-items under their parent.
 	 * @param bool            $opens         Whether this view opens with the page.
 	 * @return array{url:string,mode:string,nested:bool,query:array,firstPage:array|null}
 	 */

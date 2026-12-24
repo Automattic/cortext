@@ -68,14 +68,14 @@ final class Test_Public_View_Fields extends BaseTestCase {
 	}
 
 	/**
-	 * Only a plain table shows sub-items under their parent.
+	 * Only a plain table or list shows sub-items under their parent.
 	 *
 	 * @dataProvider views_and_whether_they_nest
 	 *
 	 * @param array $view  Saved view.
 	 * @param bool  $nests Whether visitors get how documents nest.
 	 */
-	public function test_only_a_plain_table_shows_how_documents_nest( array $view, bool $nests ): void {
+	public function test_only_a_plain_table_or_list_shows_how_documents_nest( array $view, bool $nests ): void {
 		$source = PublicViewFields::source_token( $this->create_document( $this->data_view( self::COLLECTION_ID, $view ) ) );
 
 		$this->assertSame(
@@ -90,7 +90,21 @@ final class Test_Public_View_Fields extends BaseTestCase {
 			'sorted table'   => array( array( 'sort' => array( 'field' => 'field-1' ) ), true ),
 			'grouped table'  => array( array( 'groupBy' => array( 'field' => 'field-1' ) ), false ),
 			'filtered table' => array( array( 'filters' => array( array( 'field' => 'field-1' ) ) ), false ),
-			'list'           => array( array( 'type' => 'list' ), false ),
+			'list'           => array( array( 'type' => 'list' ), true ),
+			'grouped list'   => array(
+				array(
+					'type'    => 'list',
+					'groupBy' => array( 'field' => 'field-1' ),
+				),
+				false,
+			),
+			'filtered list'  => array(
+				array(
+					'type'    => 'list',
+					'filters' => array( array( 'field' => 'field-1' ) ),
+				),
+				false,
+			),
 			'board'          => array( array( 'type' => 'board' ), false ),
 		);
 	}
@@ -178,7 +192,7 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		);
 
 		$this->assertSame(
-			array( 'title', 'field-9' ),
+			array( 'title', 'field-9', PublicViewFields::SUB_ITEMS ),
 			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source_id ), self::COLLECTION_ID, array( 9 ) ) )
 		);
 	}
