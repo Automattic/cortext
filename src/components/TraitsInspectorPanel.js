@@ -3,12 +3,13 @@ import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { closeSmall } from '@wordpress/icons';
+import { closeSmall, plus } from '@wordpress/icons';
 
 import AddFirstTraitAction from './AddFirstTraitAction';
 import AddTraitControl from './AddTraitControl';
 import DocumentIcon from './DocumentIcon';
 import Infotip from './Infotip';
+import InspectorAction from './InspectorAction';
 import { InheritedTraitSource, isInheritedTrait } from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
@@ -26,16 +27,16 @@ import useTraitMemberships from '../hooks/useTraitMemberships';
 
 function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
 	return (
-		<Button
+		<InspectorAction
 			ref={ ref }
-			variant="secondary"
+			className="cortext-document-inspector__add-trait"
+			icon={ plus }
 			aria-expanded={ isOpen }
 			disabled={ disabled }
 			onClick={ onToggle }
-			__next40pxDefaultSize
 		>
 			{ __( 'Add trait', 'cortext' ) }
-		</Button>
+		</InspectorAction>
 	);
 }
 
@@ -117,6 +118,7 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 						{ traitWrites.canRemove &&
 						! isInheritedTrait( collection ) ? (
 							<Button
+								className="cortext-document-inspector__remove-trait"
 								icon={ closeSmall }
 								size="small"
 								label={ sprintf(
@@ -178,34 +180,32 @@ export default function TraitsInspectorPanel( { postId, postType } ) {
 
 	return (
 		<PanelBody title={ __( 'Traits', 'cortext' ) }>
-			<div className="cortext-document-inspector__tools">
-				{ hasTrait( record ) || liveTraits( collections ).length > 0 ? (
-					<TraitList
-						key={ postId }
-						postId={ postId }
-						collections={ collections }
-						hasResolved={ hasResolved }
-						isReadOnly={ isReadOnly }
-						inTree={ inTree }
-					/>
-				) : (
-					<>
-						<p className="cortext-document-inspector__help">
-							{ __(
-								'A trait gives this document properties. Documents with the same trait make up a collection.',
-								'cortext'
-							) }
-						</p>
-						{ isReadOnly ? null : (
-							<AddFirstTraitAction
-								postId={ postId }
-								postType={ postType }
-								renderToggle={ renderAddButton }
-							/>
+			{ hasTrait( record ) || liveTraits( collections ).length > 0 ? (
+				<TraitList
+					key={ postId }
+					postId={ postId }
+					collections={ collections }
+					hasResolved={ hasResolved }
+					isReadOnly={ isReadOnly }
+					inTree={ inTree }
+				/>
+			) : (
+				<>
+					<p className="cortext-document-inspector__help">
+						{ __(
+							'A trait gives this document properties. Documents with the same trait make up a collection.',
+							'cortext'
 						) }
-					</>
-				) }
-			</div>
+					</p>
+					{ isReadOnly ? null : (
+						<AddFirstTraitAction
+							postId={ postId }
+							postType={ postType }
+							renderToggle={ renderAddButton }
+						/>
+					) }
+				</>
+			) }
 		</PanelBody>
 	);
 }

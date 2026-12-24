@@ -39,6 +39,7 @@ import CanvasOwnerInspector, {
 import { useCanvasReadySignals } from '../../components/CanvasReadyContext';
 import InspectorRow from '../../components/InspectorRow';
 import CollectionViewSurface from '../../components/CollectionViewSurface';
+import InspectorAction from '../../components/InspectorAction';
 import AddFieldPopover from '../../components/fields/AddFieldPopover';
 import CollectionPicker from './CollectionPicker';
 import { useEditorSurface } from '../../components/EditorSurfaceContext';
@@ -353,15 +354,13 @@ function CollectionInspectorControls( {
 						contentClassName="cortext-data-view-toolbar-popover"
 						popoverProps={ { placement: 'left-start' } }
 						renderToggle={ ( { isOpen, onToggle } ) => (
-							<Button
-								variant="secondary"
+							<InspectorAction
 								icon={ replace }
 								onClick={ onToggle }
 								aria-expanded={ isOpen }
-								__next40pxDefaultSize
 							>
 								{ __( 'Change collection', 'cortext' ) }
-							</Button>
+							</InspectorAction>
 						) }
 						renderContent={ ( { onClose } ) => (
 							<div className="cortext-data-view-toolbar-popover__content">
@@ -382,21 +381,19 @@ function CollectionInspectorControls( {
 				initialOpen={ fieldsPanelInitialOpen }
 			>
 				{ isCollectionValid && (
-					<>
+					<div className="cortext-inspector-rows">
 						{ ! isSchemaFrozen && (
 							<Dropdown
 								contentClassName="cortext-data-view-toolbar-popover"
 								popoverProps={ { placement: 'left-start' } }
 								renderToggle={ ( { isOpen, onToggle } ) => (
-									<Button
-										variant="secondary"
+									<InspectorAction
 										icon={ plus }
 										onClick={ onToggle }
 										aria-expanded={ isOpen }
-										__next40pxDefaultSize
 									>
 										{ __( 'Add property', 'cortext' ) }
-									</Button>
+									</InspectorAction>
 								) }
 								renderContent={ ( { onClose } ) => (
 									<div className="cortext-data-view-toolbar-popover__content">
@@ -418,7 +415,7 @@ function CollectionInspectorControls( {
 							/>
 						) }
 						{ orderedFields.length > 0 && (
-							<ul className="cortext-data-view-field-visibility">
+							<ul className="cortext-inspector-rows">
 								{ orderedFields.map( ( field ) => (
 									<li key={ field.id }>
 										<CheckboxControl
@@ -438,7 +435,7 @@ function CollectionInspectorControls( {
 								) ) }
 							</ul>
 						) }
-					</>
+					</div>
 				) }
 			</PanelBody>
 			<PanelBody

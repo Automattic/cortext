@@ -414,7 +414,7 @@
 	// tertiary buttons with weights of their own: a chip doesn't turn bold
 	// when its menu opens.
 	.components-button:is(.is-primary, .is-secondary),
-	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *, .cortext-add-trait__button, .cortext-inspector-row *, .cortext-editable-cell *, .cortext-select-edit__toggle) {
+	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *, .cortext-add-trait__button, .cortext-inspector-row *, .cortext-inspector-action, .cortext-editable-cell *, .cortext-select-edit__toggle) {
 		font-weight: var(--cortext-button-weight);
 	}
 
@@ -441,6 +441,10 @@
 	.components-button.is-tertiary:not(:disabled, [aria-disabled="true"]):hover {
 		background: color-mix(in srgb, var(--cortext-text-strong) 8%, transparent);
 		color: var(--cortext-text-strong);
+
+		&.cortext-inspector-action {
+			color: var(--cortext-secondary-text);
+		}
 
 		&.is-destructive {
 			color: var(--cortext-danger-strong);

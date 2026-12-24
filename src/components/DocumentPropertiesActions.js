@@ -12,6 +12,7 @@ import { chevronLeftSmall, pencil, plus, seen, unseen } from '@wordpress/icons';
 
 import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
 import DocumentIcon from './DocumentIcon';
+import InspectorAction from './InspectorAction';
 import FocusOnMount from './FocusOnMount';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
 import { COLLECTION_ICON } from '../documents';
@@ -22,8 +23,6 @@ import {
 	withInheritedFrom,
 } from '../documents/traits';
 import useDocumentTraits from '../hooks/useDocumentTraits';
-
-import './DocumentPropertiesActions.scss';
 
 // The traits of a document that can take a new property, the source
 // collection first. The properties block passes the traits it already holds;
@@ -67,17 +66,14 @@ function AddPropertyControl( { rowId, sourceId, traits } ) {
 				}
 			} }
 			renderToggle={ ( { isOpen, onToggle } ) => (
-				<Button
-					className="cortext-document-properties-actions__button"
-					variant="secondary"
+				<InspectorAction
 					icon={ plus }
 					isPressed={ isOpen }
 					onClick={ onToggle }
 					aria-expanded={ isOpen }
-					__next40pxDefaultSize
 				>
 					{ __( 'Add property', 'cortext' ) }
-				</Button>
+				</InspectorAction>
 			) }
 			renderContent={ ( { onClose } ) =>
 				target ? (
@@ -159,40 +155,32 @@ export default function DocumentPropertiesActions( { traits } ) {
 	}
 	return (
 		<PanelBody title={ __( 'Properties', 'cortext' ) }>
-			<div className="cortext-document-properties-actions">
-				{ onToggleVisible && hasFields && (
-					<Button
-						className="cortext-document-properties-actions__button"
-						variant="secondary"
-						icon={ isVisible ? unseen : seen }
-						onClick={ onToggleVisible }
-						__next40pxDefaultSize
-					>
-						{ isVisible
-							? __( 'Collapse', 'cortext' )
-							: __( 'Expand', 'cortext' ) }
-					</Button>
-				) }
-				{ onRequestLayoutEdit && hasFields && ! isSchemaFrozen && (
-					<Button
-						className="cortext-document-properties-actions__button"
-						variant="secondary"
-						icon={ pencil }
-						isPressed={ isLayoutEditing }
-						onClick={ onRequestLayoutEdit }
-						__next40pxDefaultSize
-					>
-						{ isLayoutEditing
-							? __( 'Done customizing', 'cortext' )
-							: __( 'Customize', 'cortext' ) }
-					</Button>
-				) }
-				<AddPropertyControl
-					rowId={ rowId }
-					sourceId={ collectionId }
-					traits={ traits }
-				/>
-			</div>
+			{ onToggleVisible && hasFields && (
+				<InspectorAction
+					icon={ isVisible ? unseen : seen }
+					onClick={ onToggleVisible }
+				>
+					{ isVisible
+						? __( 'Collapse', 'cortext' )
+						: __( 'Expand', 'cortext' ) }
+				</InspectorAction>
+			) }
+			{ onRequestLayoutEdit && hasFields && ! isSchemaFrozen && (
+				<InspectorAction
+					icon={ pencil }
+					isPressed={ isLayoutEditing }
+					onClick={ onRequestLayoutEdit }
+				>
+					{ isLayoutEditing
+						? __( 'Done customizing', 'cortext' )
+						: __( 'Customize', 'cortext' ) }
+				</InspectorAction>
+			) }
+			<AddPropertyControl
+				rowId={ rowId }
+				sourceId={ collectionId }
+				traits={ traits }
+			/>
 		</PanelBody>
 	);
 }
