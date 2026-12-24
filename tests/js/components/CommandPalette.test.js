@@ -121,6 +121,12 @@ const resolved =
 		hasResolved: true,
 		error,
 	} );
+// Only `search` finds something.
+const found = ( search, documents ) => {
+	const nothing = [];
+	return ( args ) =>
+		resolved( args.search === search ? documents : nothing )( args );
+};
 const pending = () => ( {
 	documents: [],
 	resolvedSearch: null,
@@ -396,6 +402,13 @@ describe( 'CommandPalette search', () => {
 		mockUseDocuments.mockImplementation( resolved( [] ) );
 		type( 'zebras' );
 		expect( options() ).toEqual( [ 'New document “zebras”' ] );
+		expect( screen.getByText( 'Nothing matches.' ) ).toBeInTheDocument();
+		expect( highlighted() ).toBeUndefined();
+		press( 'Enter' );
+		expect( mockCreateDocument ).not.toHaveBeenCalled();
+
+		press( 'ArrowDown' );
+		expect( highlighted() ).toBe( 'New document “zebras”' );
 		await act( async () => {
 			fireEvent.keyDown( input(), { key: 'Enter' } );
 		} );
@@ -418,7 +431,66 @@ describe( 'CommandPalette search', () => {
 			resolved( [ notes ], new Error( 'network' ) )
 		);
 		type( 'notesx' );
+		expect( screen.queryAllByRole( 'option' ) ).toEqual( [] );
+		expect(
+			screen.getByText( "Couldn't search your documents." )
+		).toBeInTheDocument();
+		expect( screen.queryByText( 'Nothing matches.' ) ).toBeNull();
+	} );
+
+	it( 'opens the match when Enter comes before it', () => {
+		mockUseDocuments.mockImplementation( resolved( [ notes ] ) );
+		renderPalette();
+		type( 'notes', 0 );
+		press( 'Enter' );
+		expect( mockNavigate ).not.toHaveBeenCalled();
+
+		act( () => {
+			jest.advanceTimersByTime( 150 );
+		} );
+		expect( opened() ).toBe( 'notes-7' );
+	} );
+
+	it( 'opens a listed match right away while the search loads', () => {
+		mockUseDocuments.mockImplementation( resolved( [ notes ] ) );
+		renderPalette();
+		type( 'note' );
+		mockUseDocuments.mockImplementation( pending );
+		type( 'notes', 0 );
+		press( 'Enter' );
+
+		expect( opened() ).toBe( 'notes-7' );
+	} );
+
+	it( 'neither opens an old result nor creates when Enter comes before finding nothing', () => {
+		mockUseDocuments.mockImplementation( found( 'notes', [ notes ] ) );
+		renderPalette();
+		type( 'notes' );
+		type( 'notesx', 0 );
+		press( 'Enter' );
+		act( () => {
+			jest.advanceTimersByTime( 150 );
+		} );
+
 		expect( options() ).toEqual( [ 'New document “notesx”' ] );
+		expect( highlighted() ).toBeUndefined();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+		expect( mockCreateDocument ).not.toHaveBeenCalled();
+	} );
+
+	it( 'does not highlight creating when the highlighted result goes away', () => {
+		mockUseDocuments.mockImplementation( found( 'e', [ notes, people ] ) );
+		renderPalette();
+		type( 'e' );
+		type( 'ex', 0 );
+		press( 'ArrowDown' );
+		expect( highlighted() ).toBe( 'People' );
+		act( () => {
+			jest.advanceTimersByTime( 150 );
+		} );
+
+		expect( options() ).toEqual( [ 'New document “ex”' ] );
+		expect( highlighted() ).toBeUndefined();
 	} );
 
 	it( 'previews the highlighted document and prefetches the listed ones', () => {

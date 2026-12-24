@@ -160,23 +160,21 @@ function PaletteFooter( { shortcuts } ) {
  * lists, and in what order, is decided by CommandPalette.
  *
  * @param {Object}   props
- * @param {string}   props.search                  Current search.
- * @param {Function} props.setSearch               Sets the search.
- * @param {Object[]} props.sections                Sections to list, each with
- *                                                 its `id`, `heading` and
- *                                                 `entries`.
- * @param {?string}  props.note                    Line shown above the list.
- * @param {Object[]} props.shortcuts               Keys the footer explains.
- * @param {boolean}  props.isDocumentSearchPending Whether results are on
- *                                                 their way.
- * @param {string}   props.selectedValue           Highlighted entry.
- * @param {Function} props.onSelectedValueChange   Sets the highlighted entry.
- * @param {Function} props.onKeyDown               Handles keys before the list.
- * @param {Function} props.onPointerMove           Called when the pointer moves
- *                                                 over the list.
- * @param {*}        props.previewPane             Preview beside the list.
- * @param {?Object}  props.prompt                  Prompt shown over the list.
- * @param {Function} props.onLeavePrompt           Goes back from the prompt.
+ * @param {string}   props.search                Current search.
+ * @param {Function} props.setSearch             Sets the search.
+ * @param {Object[]} props.sections              Sections to list, each with
+ *                                               its `id`, `heading` and
+ *                                               `entries`.
+ * @param {?string}  props.note                  Line shown above the list.
+ * @param {Object[]} props.shortcuts             Keys the footer explains.
+ * @param {string}   props.selectedValue         Highlighted entry.
+ * @param {Function} props.onSelectedValueChange Sets the highlighted entry.
+ * @param {Function} props.onKeyDown             Handles keys before the list.
+ * @param {Function} props.onPointerMove         Called when the pointer moves
+ *                                               over the list.
+ * @param {*}        props.previewPane           Preview beside the list.
+ * @param {?Object}  props.prompt                Prompt shown over the list.
+ * @param {Function} props.onLeavePrompt         Goes back from the prompt.
  */
 export default function CortextCommandMenu( {
 	search = '',
@@ -184,7 +182,6 @@ export default function CortextCommandMenu( {
 	sections = [],
 	note = null,
 	shortcuts = [],
-	isDocumentSearchPending = false,
 	selectedValue,
 	onSelectedValueChange = () => {},
 	onKeyDown,
@@ -288,13 +285,9 @@ export default function CortextCommandMenu( {
 					     styles use child selectors. */ }
 					<Command.List
 						label={ __( 'Command suggestions' ) }
-						onPointerMove={ onPointerMove }
+						// Before the entry under the pointer is highlighted.
+						onPointerMoveCapture={ onPointerMove }
 					>
-						{ search && ! isDocumentSearchPending && ! prompt && (
-							<Command.Empty>
-								{ __( 'Nothing matches.', 'cortext' ) }
-							</Command.Empty>
-						) }
 						{ note && ! prompt && (
 							<p className="cortext-command-palette__note">
 								{ note }

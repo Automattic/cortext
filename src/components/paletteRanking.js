@@ -124,6 +124,17 @@ export function rankCommands( commands, search ) {
 }
 
 /**
+ * Whether a document's title has the search in it.
+ *
+ * @param {Object} document Document.
+ * @param {string} search   Current search.
+ * @return {boolean} Whether it does.
+ */
+export function titleHas( document, search ) {
+	return normalize( document.title ).includes( normalize( search ) );
+}
+
+/**
  * Splits the documents around the commands. A document named exactly like the
  * search goes first, then a command matched by its initials or whole name,
  * then documents whose title starts with the search, then the other commands

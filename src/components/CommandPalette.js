@@ -46,7 +46,7 @@ import {
 	useOpenDocumentId,
 	useRunFromPalette,
 } from './paletteCommandUtils';
-import { rankCommands, splitDocuments } from './paletteRanking';
+import { rankCommands, splitDocuments, titleHas } from './paletteRanking';
 import { appHref } from './relations/relationUtils';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
@@ -75,7 +75,12 @@ import { isWordPressAffordancesEnabled } from '../settings';
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
 const EMPTY_DOCUMENTS = [];
-const NO_RESULT = { search: null, documents: EMPTY_DOCUMENTS };
+const NO_RESULT = { search: null, documents: EMPTY_DOCUMENTS, failed: false };
+const CREATE_VALUE = 'create-document';
+// Values that match no entry, so nothing is highlighted. An empty one won't
+// do: the list then highlights its first entry by itself. When it already has,
+// only a value other than the last one takes the highlight off, hence two.
+const NOTHING_SELECTED = [ 'nothing-selected', 'nothing-selected-again' ];
 const MOVE_KEYS = /^(ArrowUp|ArrowDown|Home|End)$/;
 
 export function openCommandPalette() {
@@ -234,6 +239,7 @@ function DocumentSearch( { search, onResult } ) {
 				// A failed search lists nothing, rather than documents that
 				// may not match.
 				documents: error ? EMPTY_DOCUMENTS : documents,
+				failed: Boolean( error ),
 			} );
 		}
 	}, [ documents, error, hasResolved, onResult, resolvedSearch, search ] );
@@ -320,8 +326,9 @@ function CommandPaletteContents( {
 	// Whether the highlight is where the user put it. Until then it stays on
 	// the first entry, also when results arrive above it.
 	const hasMovedRef = useRef( false );
-	// Enter pressed on a command found by its initials before the documents
-	// arrived. It waits for them: one with that name goes first.
+	// Enter pressed before the documents arrived, with nothing listed yet that
+	// matches, or on a command found by its initials: a document with that name
+	// goes first. It waits for them.
 	const heldEnterRef = useRef( false );
 
 	const { close } = useDispatch( commandsStore );
@@ -355,6 +362,8 @@ function CommandPaletteContents( {
 
 	const isDocumentSearchPending =
 		Boolean( search ) && result.search !== search;
+	const hasSearchFailed =
+		Boolean( search ) && result.search === search && result.failed;
 
 	useEffect( () => {
 		if ( isPaletteOpen ) {
@@ -547,7 +556,11 @@ function CommandPaletteContents( {
 			} );
 		const newTitle = search.trim();
 		const canCreateTyped =
-			canCreate && newTitle && ! hasExact && ! isDocumentSearchPending;
+			canCreate &&
+			newTitle &&
+			! hasExact &&
+			! isDocumentSearchPending &&
+			! hasSearchFailed;
 		return [
 			section(
 				'documents',
@@ -572,7 +585,7 @@ function CommandPaletteContents( {
 				canCreateTyped
 					? [
 							{
-								value: 'create-document',
+								value: CREATE_VALUE,
 								label: sprintf(
 									/* translators: %s: title of the new document */
 									__( 'New document “%s”', 'cortext' ),
@@ -604,6 +617,7 @@ function CommandPaletteContents( {
 		contextualCommands,
 		createDocument,
 		focusCanvas,
+		hasSearchFailed,
 		isDocumentSearchPending,
 		isPaletteOpen,
 		isStarting,
@@ -629,20 +643,42 @@ function CommandPaletteContents( {
 	);
 	const selected = entries.find( ( { value } ) => value === selectedValue );
 	const hasSelected = Boolean( selected );
-	const firstValue = entries[ 0 ]?.value;
+	// Creating a document takes choosing it: Enter after a search that finds
+	// nothing doesn't.
+	const firstEntry = entries[ 0 ];
+	const firstMatch = firstEntry?.value === CREATE_VALUE ? null : firstEntry;
+	const firstValue = firstMatch?.value ?? NOTHING_SELECTED[ 0 ];
 
 	useLayoutEffect( () => {
 		if ( ! prompt && ! ( hasMovedRef.current && hasSelected ) ) {
+			hasMovedRef.current = false;
 			setSelectedValue( firstValue );
 		}
 	}, [ firstValue, hasSelected, prompt, search ] );
 
+	const changeSelectedValue = ( value ) => {
+		// The list picks another entry by itself when the highlighted one goes,
+		// or none when it's empty. In a prompt that's what it should do.
+		if (
+			prompt ||
+			( value && ( value !== CREATE_VALUE || hasMovedRef.current ) )
+		) {
+			setSelectedValue( value );
+		} else {
+			setSelectedValue( ( current ) =>
+				current === NOTHING_SELECTED[ 0 ]
+					? NOTHING_SELECTED[ 1 ]
+					: NOTHING_SELECTED[ 0 ]
+			);
+		}
+	};
+
 	useEffect( () => {
 		if ( heldEnterRef.current && ! isDocumentSearchPending ) {
 			heldEnterRef.current = false;
-			entries[ 0 ]?.run();
+			firstMatch?.run();
 		}
-	}, [ entries, isDocumentSearchPending ] );
+	}, [ firstMatch, isDocumentSearchPending ] );
 
 	const selectedPath = selected?.document?.path;
 	const hasTabs = isWordPressAffordancesEnabled();
@@ -677,28 +713,42 @@ function CommandPaletteContents( {
 			close();
 			return;
 		}
+		// Documents left from the previous search may not match this one.
+		const isListedMatch =
+			firstMatch &&
+			( ! firstMatch.document ||
+				titleHas( firstMatch.document, search ) );
 		if (
 			event.key === 'Enter' &&
 			isDocumentSearchPending &&
 			! hasMovedRef.current &&
-			rankCommands(
-				[ ...staticCommands, ...contextualCommands ],
-				search
-			)[ 0 ]?.match === 'initials'
+			( ! isListedMatch ||
+				rankCommands(
+					[ ...staticCommands, ...contextualCommands ],
+					search
+				)[ 0 ]?.match === 'initials' )
 		) {
 			event.preventDefault();
 			heldEnterRef.current = true;
 		}
 	};
 
+	let note = null;
+	if ( isStarting && ! search ) {
+		note = __( 'Documents you open will show up here.', 'cortext' );
+	} else if ( hasSearchFailed ) {
+		note = __( "Couldn't search your documents.", 'cortext' );
+	} else if ( search && ! isDocumentSearchPending && ! firstMatch ) {
+		note = __( 'Nothing matches.', 'cortext' );
+	}
+
 	const shortcuts = [
 		{ keys: '↑↓', label: __( 'Select', 'cortext' ) },
-		{
+		selected && {
 			keys: '↵',
-			label:
-				selected && ! selectedPath
-					? __( 'Run', 'cortext' )
-					: __( 'Open', 'cortext' ),
+			label: selectedPath
+				? __( 'Open', 'cortext' )
+				: __( 'Run', 'cortext' ),
 		},
 		selectedPath &&
 			hasTabs && {
@@ -726,18 +776,10 @@ function CommandPaletteContents( {
 				search={ search }
 				setSearch={ changeSearch }
 				sections={ sections }
-				note={
-					isStarting && ! search
-						? __(
-								'Documents you open will show up here.',
-								'cortext'
-						  )
-						: null
-				}
+				note={ note }
 				shortcuts={ shortcuts }
-				isDocumentSearchPending={ isDocumentSearchPending }
 				selectedValue={ selectedValue }
-				onSelectedValueChange={ setSelectedValue }
+				onSelectedValueChange={ changeSelectedValue }
 				onKeyDown={ handleKeyDown }
 				onPointerMove={ () => {
 					hasMovedRef.current = true;
