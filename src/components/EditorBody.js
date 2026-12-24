@@ -79,6 +79,7 @@ import usePhoneScreen from '../hooks/usePhoneScreen';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import NotionPaste from './NotionPaste';
 import { readComposedMenuText } from '../utils/composedMenuText';
+import { pressOnEnter } from '../utils/pressOnEnter';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -169,6 +170,13 @@ function BlockCanvasTheme() {
 			} );
 		}
 	}, [ palette, scheme, style, shell ] );
+
+	useLayoutEffect( () => {
+		const canvasDocument = anchorRef.current?.ownerDocument;
+		return canvasDocument && canvasDocument !== document
+			? pressOnEnter( canvasDocument )
+			: undefined;
+	}, [] );
 
 	// The window's size, which media queries in the canvas can't see.
 	const isPhone = usePhoneScreen();

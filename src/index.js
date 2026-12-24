@@ -10,6 +10,7 @@ import './components/dataViewsFieldTerms';
 import { router, RouterProvider } from './router';
 import { parseRawNonceError } from './utils/parseRawNonceError';
 import { trackPendingWrites } from './utils/pendingWrites';
+import { pressOnEnter } from './utils/pressOnEnter';
 import { sendVisitCount } from './settings';
 
 const root = document.getElementById( 'cortext-root' );
@@ -17,6 +18,7 @@ if ( root ) {
 	apiFetch.use( parseRawNonceError );
 	apiFetch.use( trackPendingWrites );
 	window.cortextRouter = router;
+	pressOnEnter( document );
 	// The sidebar tree waits for the post types. Asking for them now has them
 	// ready by then, and Favorites finds its documents in the tree instead of
 	// loading each one.

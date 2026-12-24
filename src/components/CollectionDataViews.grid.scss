@@ -61,7 +61,8 @@ $grid-card-inset: $grid-unit-30;
 			background-color var(--cortext-transition-fast) ease,
 			border-color var(--cortext-transition-fast) ease,
 			box-shadow var(--cortext-transition-fast) ease,
-			transform var(--cortext-transition-fast) ease;
+			transform var(--cortext-transition-fast) ease,
+			var(--cortext-press-release);
 
 		&.has-icon.has-text {
 			justify-content: center;

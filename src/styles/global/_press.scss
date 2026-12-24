@@ -1,0 +1,63 @@
+// Buttons shrink a little while they're pressed. It uses `scale`, not
+// `transform`, so it adds to the transforms some buttons already have and
+// never replaces the one a drag sets.
+
+// Buttons with a box, bare ones that show it on hover, and icon buttons.
+$buttons: ".components-button:is(.is-primary, .is-secondary, .is-tertiary, .has-icon, .cortext-sidebar__footer-button)";
+
+// Tiles you pick from: one element, but wide.
+$tiles: ".cortext-add-field-popover__type-button, .cortext-change-field-type-popover__type-button, .cortext-format-submenu__tile, .cortext-collection-view-new__layout, .cortext-data-view__new-row-card";
+
+// "New" and its arrow are drawn as one button, so they shrink as one.
+$pair: ".cortext-data-view__toolbar-new-controls";
+
+// What reads as a row, a cell or part of a bar rather than a button, and
+// whatever can be dragged: shrinking it would shift what the pointer holds.
+$not-buttons: ".is-link, .components-menu-item__button, .components-panel__body-toggle, [role^='menuitem'], [role='option'], [role='tab'], [role='radio'], [draggable='true'], [draggable='true'] *, [class*='handle'], .components-toolbar *, .components-accessible-toolbar *, .components-toggle-group-control *, .cortext-sidebar__row *, .cortext-sidebar__quick-action, .cortext-sidebar__section-title-button, .cortext-collection-view-bar__tabs *, .cortext-collection-view-bar__tab, .cortext-collection-view-bar__more, .cortext-property-group__toggle, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *, .cortext-add-trait__button, .cortext-editable-cell *, .cortext-select-edit__toggle, .cortext-data-view__new-row-controls:not(.cortext-data-view__new-row-card-wrapper *) *, .cortext-row-action, .dataviews-view-table *";
+
+$pressed: ":is(:active, [data-cortext-pressed]):not(:disabled, [aria-disabled='true'])";
+
+@media (prefers-reduced-motion: no-preference) {
+
+	#{$buttons},
+	:is(#{$tiles}),
+	#{$pair} {
+		--cortext-press: var(--cortext-press-scale);
+	}
+
+	// The same share of a wide tile is many more pixels, so it shrinks a
+	// third as much.
+	:root :is(#{$tiles}) {
+		--cortext-press: calc(1 - (1 - var(--cortext-press-scale)) / 3);
+	}
+
+	// The buttons that fade in on hover list the release in their own
+	// transition.
+	#{$buttons}:where(:not(#{$not-buttons}, #{$pair} *, .cortext-canvas__identity-action, .cortext-sidebar__section-action)),
+	#{$pair} {
+		transition: border-color 0.1s linear, var(--cortext-press-release);
+	}
+
+	:root :is(#{$tiles}) {
+		transition:
+			background-color var(--cortext-transition-fast) ease,
+			border-color var(--cortext-transition-fast) ease,
+			box-shadow var(--cortext-transition-fast) ease,
+			var(--cortext-press-release);
+	}
+
+	:is(#{$buttons}, #{$tiles}):not(#{$not-buttons}, #{$pair} *)#{$pressed},
+	#{$pair}:has(> #{$pressed}, > * > #{$pressed}) {
+		scale: var(--cortext-press);
+		transition-duration: 50ms;
+	}
+
+	// Keeps the button's full size under the pointer: without it, a press
+	// on the very edge ends outside the shrunken button and the browser
+	// drops the click.
+	:is(#{$buttons}, #{$tiles}):not(#{$not-buttons})#{$pressed}::after {
+		content: "";
+		position: absolute;
+		inset: calc((1 - 1 / var(--cortext-press)) * 50% - 2px);
+	}
+}

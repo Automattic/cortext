@@ -306,7 +306,7 @@
 	// unavailable. Desktop fine pointers hide them below until hover/focus.
 	&__section-action.components-button {
 		opacity: 1;
-		transition: opacity var(--cortext-transition-fast) ease;
+		transition: opacity var(--cortext-transition-fast) ease, var(--cortext-press-release);
 	}
 
 	@media (hover: hover) and (pointer: fine) {

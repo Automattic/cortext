@@ -427,7 +427,8 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 		transition:
 			opacity var(--cortext-transition-fast) ease,
 			background-color var(--cortext-transition-fast) ease,
-			box-shadow var(--cortext-transition-fast) ease;
+			box-shadow var(--cortext-transition-fast) ease,
+			var(--cortext-press-release);
 
 		&:hover,
 		&:focus-visible {
