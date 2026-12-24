@@ -16,6 +16,16 @@ const ROW_PAGE = `<!DOCTYPE html><html><head>
 <h1 class="wp-block-post-title">Knowledge graph</h1><p>See how documents connect.</p>
 </article></main></body></html>`;
 
+function respond( overrides = {} ) {
+	return Promise.resolve( {
+		ok: true,
+		url: 'http://localhost/cortext/knowledge-graph/',
+		headers: new Map( [ [ 'content-type', 'text/html; charset=UTF-8' ] ] ),
+		text: () => Promise.resolve( ROW_PAGE ),
+		...overrides,
+	} );
+}
+
 describe( 'mountPublicPeek', () => {
 	let open;
 
@@ -26,12 +36,7 @@ describe( 'mountPublicPeek', () => {
 			'<style id="global-styles-inline-css">body{background-color:#020817}</style>' +
 			'<style id="cortext-frontend-inline-css">:root{--cortext-text:#191e28}</style>';
 		document.body.style.backgroundColor = 'rgb(2, 8, 23)';
-		window.fetch = jest.fn( () =>
-			Promise.resolve( {
-				ok: true,
-				text: () => Promise.resolve( ROW_PAGE ),
-			} )
-		);
+		window.fetch = jest.fn( () => respond() );
 		open = mountPublicPeek( () => {} );
 	} );
 
@@ -75,5 +80,26 @@ describe( 'mountPublicPeek', () => {
 				'--cortext-public-peek-surface'
 			)
 		).toBe( 'rgb(2, 8, 23)' );
+	} );
+
+	it.each( [
+		[
+			'a text file',
+			{ headers: new Map( [ [ 'content-type', 'text/plain' ] ] ) },
+		],
+		[ 'a response without a type', { headers: new Map() } ],
+		[ 'a page of another site', { url: 'https://example.com/page/' } ],
+	] )( 'shows only pages of this site, not %s', async ( name, response ) => {
+		window.fetch = jest.fn( () => respond( response ) );
+		const link = document.createElement( 'a' );
+		link.href = 'http://localhost/cortext/knowledge-graph/';
+		document.body.appendChild( link );
+
+		await act( async () => open( link.href, link ) );
+
+		expect( window.fetch ).toHaveBeenCalled();
+		expect( screen.queryByText( 'See how documents connect.' ) ).toBeNull();
+		// jsdom can't navigate; it says so when the link opens on its own.
+		expect( console ).toHaveErrored();
 	} );
 } );

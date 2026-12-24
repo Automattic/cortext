@@ -62,7 +62,10 @@ function hydrateDataViews( container ) {
 	container
 		.querySelectorAll( '[data-cortext-data-view]' )
 		.forEach( ( el ) => {
-			const script = el.querySelector( '.cortext-dv-init' );
+			// The block prints its settings as a script right inside it.
+			const script = el.querySelector(
+				':scope > script.cortext-dv-init'
+			);
 			if ( ! script ) {
 				return;
 			}
