@@ -149,6 +149,12 @@ final class CortextMedia {
 			}
 		}
 
+		// Files tagged just now weren't recorded when content was saved.
+		$last = 0;
+		do {
+			$last = MediaUses::record_batch( $last, 200 );
+		} while ( $last > 0 );
+
 		return array(
 			'documents' => count( $document_ids ),
 			'tagged'    => $tagged,
