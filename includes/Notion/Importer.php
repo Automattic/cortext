@@ -3140,19 +3140,26 @@ final class Importer {
 	 *                                                  error.
 	 */
 	public function import_content( int $row_id, array $blocks, ?array &$notes = null, ?array &$links = null ) {
-		$converter               = new BlockConverter(
+		$converter                         = new BlockConverter(
 			array( $this, 'find_imported_document' ),
 			array( $this, 'block_view' ),
 			fn( array $user ): int => (int) ( $this->member_for_user( $user, $row_id )?->ID ?? 0 )
 		);
-		list( $markup, $source ) = $converter->markups( $blocks );
-		$notes                   = $converter->notes();
-		$links                   = $converter->links();
-		$hash                    = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
+		list( $markup, $source, $earlier ) = $converter->markups( $blocks );
+		$notes                             = $converter->notes();
+		$links                             = $converter->links();
+		$hash                              = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
 
-		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
-			$content = (string) get_post_field( 'post_content', $row_id );
-			$header  = self::header_blocks( $content );
+		$content = (string) get_post_field( 'post_content', $row_id );
+		$header  = self::header_blocks( $content );
+		$stored  = (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true );
+		// Nothing changed in Notion, only what Cortext keeps from it, which
+		// is no reason to replace a body someone edited here.
+		$edited_here = null !== $earlier
+			&& md5( self::without_signed_urls( $earlier[1] ) ) === $stored
+			&& $header . self::with_collection_views( $earlier[0] ) !== $content;
+
+		if ( $stored !== $hash && ! $edited_here ) {
 			if ( $header !== $content ) {
 				// Dated when the body it keeps was written, so the new body
 				// right after still gets a revision of its own.
@@ -3172,8 +3179,8 @@ final class Importer {
 			if ( $saved instanceof WP_Error ) {
 				return $saved;
 			}
-			update_post_meta( $row_id, self::META_ROW_CONTENT_HASH, $hash );
 		}
+		update_post_meta( $row_id, self::META_ROW_CONTENT_HASH, $hash );
 
 		update_post_meta( $row_id, self::META_ROW_CONTENT_TIME, get_post_meta( $row_id, self::META_ROW_EDITED_TIME, true ) );
 

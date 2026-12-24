@@ -32,6 +32,17 @@ use Cortext\Mention\Mention;
 final class BlockConverter {
 
 	/**
+	 * A parsed block that serializes to nothing.
+	 */
+	private const NO_BLOCK = array(
+		'blockName'    => null,
+		'attrs'        => array(),
+		'innerBlocks'  => array(),
+		'innerHTML'    => '',
+		'innerContent' => array(),
+	);
+
+	/**
 	 * Notion annotations that map to inline formats, outermost first. The
 	 * editor keeps formats in the order it parsed them, so a fixed order
 	 * gives markup that survives a round trip.
@@ -139,12 +150,32 @@ final class BlockConverter {
 	 * translated ones. The second tells what changed in Notion: the
 	 * translation also follows the collection's fields in Cortext.
 	 *
+	 * The third is both as they were before code captions and merged cells
+	 * were kept, or null when the page has neither. It tells a body that
+	 * lost them from one that changed in Notion.
+	 *
 	 * @param array $blocks Notion block objects, in page order.
-	 * @return array{0:string,1:string}
+	 * @return array{0:string,1:string,2:array{0:string,1:string}|null}
 	 */
 	public function markups( array $blocks ): array {
 		$converted = $this->convert_list( $blocks );
-		return array( serialize_blocks( $converted ), serialize_blocks( self::with_source_views( $converted ) ) );
+		$earlier   = self::with_earlier_blocks( $converted );
+		$both      = static fn( array $blocks ): array => array( serialize_blocks( $blocks ), serialize_blocks( self::with_source_views( $blocks ) ) );
+		return array( ...$both( $converted ), $earlier === $converted ? null : $both( $earlier ) );
+	}
+
+	/**
+	 * Converted blocks with the ones that lost something before as they were.
+	 *
+	 * @param array[] $blocks Parsed-block arrays.
+	 * @return array[]
+	 */
+	private static function with_earlier_blocks( array $blocks ): array {
+		foreach ( $blocks as &$block ) {
+			$block                = $block['earlier'] ?? $block;
+			$block['innerBlocks'] = self::with_earlier_blocks( $block['innerBlocks'] );
+		}
+		return $blocks;
 	}
 
 	/**
@@ -288,13 +319,14 @@ final class BlockConverter {
 				);
 
 			case 'code':
-				return array(
-					$this->block(
-						'core/code',
-						array(),
-						'<pre class="wp-block-code"><code>' . $this->code_html( (array) ( $data['rich_text'] ?? array() ) ) . '</code></pre>'
-					),
+				$code = $this->block(
+					'core/code',
+					array(),
+					'<pre class="wp-block-code"><code>' . $this->code_html( (array) ( $data['rich_text'] ?? array() ) ) . '</code></pre>'
 				);
+				// A code block has no caption in WordPress, so it goes below.
+				$caption = $this->rich_text_html( (array) ( $data['caption'] ?? array() ) );
+				return '' === $caption ? array( $code ) : array( $code, array( 'earlier' => self::NO_BLOCK ) + $this->paragraph( $caption ) );
 
 			case 'equation':
 				$latex = (string) ( $data['expression'] ?? '' );
@@ -757,49 +789,88 @@ final class BlockConverter {
 	/**
 	 * Builds a `core/table` from a Notion table and its rows. A column
 	 * header becomes the table head; a row header makes each row's first
-	 * cell a header cell.
+	 * cell a header cell. Merged cells stay merged, except from the head
+	 * into the body, which HTML doesn't allow.
 	 *
 	 * @param array $data Notion `table` payload.
 	 * @param array $rows Notion `table_row` blocks.
 	 * @return array[]
 	 */
 	private function table( array $data, array $rows ): array {
-		$head        = '';
-		$body        = '';
-		$row_header  = ! empty( $data['has_row_header'] );
-		$is_first    = true;
-		$column_head = ! empty( $data['has_column_header'] );
-
+		$cells = array();
 		foreach ( $rows as $row ) {
-			if ( ! is_array( $row ) || 'table_row' !== ( $row['type'] ?? '' ) ) {
-				continue;
+			if ( is_array( $row ) && 'table_row' === ( $row['type'] ?? '' ) ) {
+				$cells[] = array_map( fn( $cell ): string => $this->rich_text_html( (array) $cell ), array_values( (array) ( $row['table_row']['cells'] ?? array() ) ) );
 			}
-			$in_head = $column_head && $is_first;
-			$html    = '<tr>';
-			foreach ( (array) ( $row['table_row']['cells'] ?? array() ) as $index => $cell ) {
-				$tag   = $in_head || ( $row_header && 0 === $index ) ? 'th' : 'td';
-				$html .= "<{$tag}>" . $this->rich_text_html( (array) $cell ) . "</{$tag}>";
-			}
-			$html .= '</tr>';
-
-			if ( $in_head ) {
-				$head .= $html;
-			} else {
-				$body .= $html;
-			}
-			$is_first = false;
 		}
-
-		if ( '' === $head && '' === $body ) {
+		if ( array() === $cells ) {
 			return array();
 		}
 
-		$table = '<figure class="wp-block-table"><table class="has-fixed-layout">'
-			. ( '' === $head ? '' : '<thead>' . $head . '</thead>' )
-			. ( '' === $body ? '' : '<tbody>' . $body . '</tbody>' )
-			. '</table></figure>';
+		$column_head = ! empty( $data['has_column_header'] );
+		$row_header  = ! empty( $data['has_row_header'] );
 
-		return array( $this->block( 'core/table', array(), $table ) );
+		// The spans of the cells that start a merge, and the ones they cover.
+		$spans   = array();
+		$covered = array();
+		foreach ( (array) ( $data['merged_cells'] ?? array() ) as $merge ) {
+			$top    = (int) ( $merge['row_index'] ?? 0 );
+			$left   = (int) ( $merge['column_index'] ?? 0 );
+			$height = $column_head && 0 === $top ? 1 : (int) ( $merge['row_span'] ?? 1 );
+			$width  = (int) ( $merge['column_span'] ?? 1 );
+			for ( $y = $top; $y < $top + $height; $y++ ) {
+				for ( $x = $left; $x < $left + $width; $x++ ) {
+					$covered[ $y ][ $x ] = true;
+				}
+			}
+			unset( $covered[ $top ][ $left ] );
+			$spans[ $top ][ $left ] = ( $width > 1 ? ' colspan="' . $width . '"' : '' ) . ( $height > 1 ? ' rowspan="' . $height . '"' : '' );
+		}
+
+		$table = $this->table_block( $cells, $column_head, $row_header, $spans, $covered );
+		if ( array() !== $spans ) {
+			$table['earlier'] = $this->table_block( $cells, $column_head, $row_header, array(), array() );
+		}
+		return array( $table );
+	}
+
+	/**
+	 * A `core/table` with the given cells.
+	 *
+	 * @param array<int,string[]>          $cells       HTML of each row's cells.
+	 * @param bool                         $column_head Whether the first row is the head.
+	 * @param bool                         $row_header  Whether each row's first cell is a header.
+	 * @param array<int,array<int,string>> $spans       Span attributes, by row and column.
+	 * @param array<int,array<int,true>>   $covered     Cells a merge covers, by row and column.
+	 */
+	private function table_block( array $cells, bool $column_head, bool $row_header, array $spans, array $covered ): array {
+		$head = '';
+		$body = '';
+		foreach ( $cells as $y => $row ) {
+			$in_head = $column_head && 0 === $y;
+			$html    = '';
+			foreach ( $row as $x => $cell ) {
+				if ( isset( $covered[ $y ][ $x ] ) ) {
+					continue;
+				}
+				$tag   = $in_head || ( $row_header && 0 === $x ) ? 'th' : 'td';
+				$html .= "<{$tag}" . ( $spans[ $y ][ $x ] ?? '' ) . ">{$cell}</{$tag}>";
+			}
+			if ( $in_head ) {
+				$head = "<tr>{$html}</tr>";
+			} else {
+				$body .= "<tr>{$html}</tr>";
+			}
+		}
+
+		return $this->block(
+			'core/table',
+			array(),
+			'<figure class="wp-block-table"><table class="has-fixed-layout">'
+				. ( '' === $head ? '' : '<thead>' . $head . '</thead>' )
+				. ( '' === $body ? '' : '<tbody>' . $body . '</tbody>' )
+				. '</table></figure>'
+		);
 	}
 
 	/**

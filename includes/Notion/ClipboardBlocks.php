@@ -256,6 +256,7 @@ final class ClipboardBlocks {
 					array(
 						'rich_text' => $text,
 						'language'  => strtolower( self::plain( (array) ( $properties['language'] ?? array() ) ) ),
+						'caption'   => self::rich_text( (array) ( $properties['caption'] ?? array() ) ),
 					),
 				);
 

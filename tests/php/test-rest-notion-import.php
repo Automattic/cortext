@@ -725,6 +725,102 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '2026-12-01 10:00:00', reset( $kept )->post_modified_gmt );
 	}
 
+	/**
+	 * A document imported before captions and merged cells were kept gets
+	 * them, unless someone changed it in Cortext.
+	 *
+	 * @dataProvider blocks_that_lost_something
+	 *
+	 * @param array  $block   Notion block.
+	 * @param string $earlier Markup it had then.
+	 * @param string $now     Markup it has now.
+	 */
+	public function test_what_an_earlier_import_lost_does_not_replace_changes_made_in_cortext( array $block, string $earlier, string $now ): void {
+		$mine = $earlier . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
+
+		$this->assertStringEndsWith( $now, $this->body_after_importing_again( $block, $earlier, $earlier ) );
+		$this->assertStringEndsWith( $mine, $this->body_after_importing_again( $block, $earlier, $mine ) );
+	}
+
+	public function blocks_that_lost_something(): array {
+		$cell  = static fn( string $text ): array => array( array( 'plain_text' => $text ) );
+		$code  = '<!-- wp:code --><pre class="wp-block-code"><code>ls</code></pre><!-- /wp:code -->';
+		$table = static fn( string $row ): string => '<!-- wp:table --><figure class="wp-block-table"><table class="has-fixed-layout"><tbody><tr>' . $row . '</tr></tbody></table></figure><!-- /wp:table -->';
+		return array(
+			'a code caption' => array(
+				array(
+					'type' => 'code',
+					'code' => array(
+						'rich_text' => $cell( 'ls' ),
+						'caption'   => $cell( 'Lists files' ),
+					),
+				),
+				$code,
+				$code . '<!-- wp:paragraph --><p>Lists files</p><!-- /wp:paragraph -->',
+			),
+			'merged cells'   => array(
+				array(
+					'type'         => 'table',
+					'has_children' => true,
+					'table'        => array(
+						'merged_cells' => array(
+							array(
+								'row_index'    => 0,
+								'column_index' => 0,
+								'row_span'     => 1,
+								'column_span'  => 2,
+							),
+						),
+					),
+				),
+				$table( '<td>A</td><td></td>' ),
+				$table( '<td colspan="2">A</td>' ),
+			),
+		);
+	}
+
+	/**
+	 * Imports a row's body as an earlier version of Cortext saved it, then
+	 * again with nothing new in it.
+	 *
+	 * @param array  $block   Notion block.
+	 * @param string $earlier Markup it had then.
+	 * @param string $content Body the document has now.
+	 * @return string Body after importing again.
+	 */
+	private function body_after_importing_again( array $block, string $earlier, string $content ): string {
+		$this->install_final_post_storage();
+		$this->query_pages     = 1;
+		$page                  = self::row_page_id( 1, 1 );
+		$this->bodies[ $page ] = array( $block + array( 'id' => 'b1', 'has_children' => false ) );
+		$this->bodies['b1']    = array(
+			array(
+				'id'           => 'r1',
+				'type'         => 'table_row',
+				'has_children' => false,
+				'table_row'    => array( 'cells' => array( array( array( 'plain_text' => 'A' ) ), array() ) ),
+			),
+		);
+		$this->import_all();
+		$row_id = $this->row_id( $page );
+		$header = (string) preg_replace( '#<!-- wp:(code|table) .*#s', '', get_post_field( 'post_content', $row_id ) );
+		wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $row_id,
+					'post_content' => $header . $content,
+				)
+			)
+		);
+		update_post_meta( $row_id, Importer::META_ROW_CONTENT_HASH, md5( $earlier ) );
+
+		// Only a property changed in Notion.
+		$this->edited[ $page ] = '2026-12-02T12:00:00.000Z';
+		$this->import_all();
+		unset( $this->edited[ $page ] );
+		return (string) get_post_field( 'post_content', $row_id );
+	}
+
 	public function test_a_page_inside_a_row_comes_in_under_it(): void {
 		$this->query_pages = 1;
 		$this->bodies      = array(
