@@ -61,20 +61,27 @@ async function storedParent( requestUtils, id ) {
 	return record.parent;
 }
 
+// The outline where the document goes, and the one around its new parent.
+const place = ( page ) =>
+	page.locator(
+		'.cortext-sidebar .cortext-row-drop-placeholder:not(.cortext-row-drop-placeholder--parent)'
+	);
+const parentOutline = ( page ) =>
+	page.locator( '.cortext-sidebar .cortext-row-drop-placeholder--parent' );
+
 // Picks a row up and moves the pointer to a point of another row, `at` a
-// fraction of its height: under 0.25 is before it, over 0.75 after it, and
-// the middle inside it.
-async function dragRowOver( page, from, to, at ) {
-	const fromBox = await from.boundingBox();
-	await page.mouse.move( fromBox.x + 40, fromBox.y + fromBox.height / 2 );
+// fraction of its height, and then `sideways` in pixels.
+async function dragRowOver( page, from, to, at, sideways = 0 ) {
+	const { x, y, height } = await from.boundingBox();
+	await page.mouse.move( x + 60, y + height / 2 );
 	await page.mouse.down();
-	await page.mouse.move( fromBox.x + 46, fromBox.y + fromBox.height / 2, {
-		steps: 4,
-	} );
+	await page.mouse.move( x + 60, y + height / 2 + 6, { steps: 4 } );
 	const toBox = await to.boundingBox();
-	await page.mouse.move( toBox.x + 60, toBox.y + toBox.height * at, {
-		steps: 12,
-	} );
+	const toY = toBox.y + toBox.height * at;
+	await page.mouse.move( x + 60, toY, { steps: 12 } );
+	if ( sideways ) {
+		await page.mouse.move( x + 60 + sideways, toY, { steps: 6 } );
+	}
 }
 
 test.describe( 'Sidebar tree drag and drop', () => {
@@ -115,48 +122,49 @@ test.describe( 'Sidebar tree drag and drop', () => {
 		}
 	} );
 
-	test( 'drops a document inside another', async ( {
+	test( 'drops a document among the children of an open one', async ( {
 		page,
 		requestUtils,
 	} ) => {
 		await dragRowOver(
 			page,
 			rowFor( page, loose.id ),
-			rowFor( page, parent.id ),
-			0.5
+			rowFor( page, firstChild.id ),
+			0.2
 		);
 
-		// A lifted copy of the row follows the pointer, the row's place
-		// shows the drop outline, and so does the row it would go inside.
+		// A lifted copy of the row follows the pointer, and the gap for it is
+		// open where it would go, not where it came from.
 		await expect(
 			page.locator(
 				'.cortext-sidebar .cortext-drag-lift .cortext-sidebar__drag-copy'
 			)
 		).toContainText( LOOSE_TITLE );
-		await expect( rowFor( page, loose.id ) ).toHaveClass(
-			/cortext-drop-placeholder/
-		);
-		await expect( rowFor( page, parent.id ) ).toHaveClass(
-			/is-drop-inside/
-		);
-		const outline = await rowFor( page, parent.id ).evaluate(
-			( row ) => window.getComputedStyle( row, '::before' ).borderStyle
-		);
-		expect( outline ).toBe( 'dashed' );
-		// The copy stays off that row, so its title shows inside the outline.
-		const parentBox = await rowFor( page, parent.id ).boundingBox();
-		const copyBox = await page
-			.locator( '.cortext-sidebar .cortext-drag-lift' )
-			.boundingBox();
-		expect( copyBox.y ).toBeGreaterThanOrEqual(
-			parentBox.y + parentBox.height
-		);
+		await expect(
+			nodeFor( page, loose.id ).locator(
+				':scope > .cortext-sidebar__row-wrapper'
+			)
+		).toHaveCSS( 'opacity', '0' );
+		await expect
+			.poll( async () => {
+				const gap = await place( page ).boundingBox();
+				const parentBox = await rowFor( page, parent.id ).boundingBox();
+				const childBox = await rowFor(
+					page,
+					firstChild.id
+				).boundingBox();
+				return [
+					Math.round( gap.y - parentBox.y - parentBox.height ),
+					Math.round( childBox.y - gap.y - gap.height ),
+				];
+			} )
+			.toEqual( [ 0, 0 ] );
 
 		await page.mouse.up();
 
 		await expect
 			.poll( () => childTitles( page, parent.id ) )
-			.toEqual( [ FIRST_CHILD_TITLE, SECOND_CHILD_TITLE, LOOSE_TITLE ] );
+			.toEqual( [ LOOSE_TITLE, FIRST_CHILD_TITLE, SECOND_CHILD_TITLE ] );
 		await expect
 			.poll( () => storedParent( requestUtils, loose.id ) )
 			.toBe( parent.id );
@@ -165,60 +173,96 @@ test.describe( 'Sidebar tree drag and drop', () => {
 		).toHaveCount( 0 );
 	} );
 
-	test( 'drops a document before another, with the line at its depth', async ( {
+	test( 'goes inside the document above by moving right, and back out by moving left', async ( {
 		page,
 		requestUtils,
 	} ) => {
 		await dragRowOver(
 			page,
 			rowFor( page, secondChild.id ),
-			rowFor( page, firstChild.id ),
-			0.1
+			rowFor( page, secondChild.id ),
+			0.6,
+			45
 		);
+		await expect( parentOutline( page ) ).toBeVisible();
+		await expect
+			.poll( async () => {
+				const outline = await parentOutline( page ).boundingBox();
+				const row = await rowFor( page, firstChild.id ).boundingBox();
+				return Math.round( outline.y - row.y );
+			} )
+			.toBe( 0 );
 
-		const target = rowFor( page, firstChild.id );
-		await expect( target ).toHaveClass( /is-drop-before/ );
-		// The line starts where a nested document's icon sits, not at the
-		// row's edge.
-		const lineStart = await target.evaluate( ( row ) => {
-			const line = window.getComputedStyle( row, '::before' );
-			return {
-				height: line.height,
-				left: parseFloat( line.left ),
-			};
-		} );
-		expect( lineStart.height ).toBe( '2px' );
-		expect( lineStart.left ).toBeGreaterThan( 30 );
-
+		const { x, y, height } = await rowFor(
+			page,
+			firstChild.id
+		).boundingBox();
+		await page.mouse.move( x + 60, y + height * 1.5, { steps: 6 } );
+		await expect( parentOutline( page ) ).toHaveCount( 0 );
+		await page.mouse.move( x + 105, y + height * 1.5, { steps: 6 } );
+		await expect( parentOutline( page ) ).toBeVisible();
 		await page.mouse.up();
 
 		await expect
-			.poll( () => childTitles( page, parent.id ) )
-			.toEqual( [ SECOND_CHILD_TITLE, FIRST_CHILD_TITLE ] );
-
-		await page.reload();
-		await expect
-			.poll( () => childTitles( page, parent.id ) )
-			.toEqual( [ SECOND_CHILD_TITLE, FIRST_CHILD_TITLE ] );
+			.poll( () => childTitles( page, firstChild.id ) )
+			.toEqual( [ SECOND_CHILD_TITLE ] );
 		await expect
 			.poll( () => storedParent( requestUtils, secondChild.id ) )
-			.toBe( parent.id );
+			.toBe( firstChild.id );
+	} );
+
+	test( 'changes nothing when dropped where it was, or with Escape', async ( {
+		page,
+	} ) => {
+		const saves = [];
+		page.on( 'request', ( request ) => {
+			if (
+				request.method() !== 'GET' &&
+				decodeURIComponent( request.url() ).includes(
+					'/wp/v2/crtxt_documents/'
+				)
+			) {
+				saves.push( request.url() );
+			}
+		} );
+		const copy = page.locator( '.cortext-sidebar .cortext-drag-lift' );
+		const looseRow = rowFor( page, loose.id );
+		const start = await looseRow.boundingBox();
+
+		await dragRowOver( page, looseRow, rowFor( page, firstChild.id ), 0.2 );
+		await page.mouse.move( start.x + 60, start.y + start.height / 2, {
+			steps: 8,
+		} );
+		await page.mouse.up();
+		await expect( copy ).toHaveCount( 0 );
+
+		await dragRowOver( page, looseRow, rowFor( page, firstChild.id ), 0.2 );
+		await page.keyboard.press( 'Escape' );
+		await page.mouse.up();
+		await expect( copy ).toHaveCount( 0 );
+
+		await expect( looseRow ).toBeVisible();
+		expect( await childTitles( page, parent.id ) ).toEqual( [
+			FIRST_CHILD_TITLE,
+			SECOND_CHILD_TITLE,
+		] );
+		expect( saves ).toEqual( [] );
 	} );
 
 	test( 'moves a document with the keyboard', async ( { page } ) => {
 		// The keyboard sensor listens from the next tick, so each key waits.
-		// Going up from the second child: below the first child (where it
-		// already is), inside the first child, then above the first child.
 		await rowFor( page, secondChild.id ).focus();
 		await page.keyboard.press( 'Space' );
 		await page.waitForTimeout( 300 );
-		for ( let step = 0; step < 3; step++ ) {
-			await page.keyboard.press( 'ArrowUp' );
-			await page.waitForTimeout( 300 );
-		}
-		await expect( rowFor( page, firstChild.id ) ).toHaveClass(
-			/is-drop-before/
-		);
+		await page.keyboard.press( 'ArrowUp' );
+		await page.waitForTimeout( 300 );
+		await expect
+			.poll( async () => {
+				const gap = await place( page ).boundingBox();
+				const row = await rowFor( page, firstChild.id ).boundingBox();
+				return Math.round( row.y - gap.y - gap.height );
+			} )
+			.toBe( 0 );
 		await page.keyboard.press( 'Space' );
 
 		await expect

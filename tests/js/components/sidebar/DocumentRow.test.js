@@ -3,9 +3,9 @@
  *
  * DocumentRow has two modes derived from the record's capabilities:
  *  - hierarchy (pages and collections without a trait term): real chevron,
- *    recursive children, three drop zones, add-child button.
+ *    recursive children, add-child button.
  *  - leaf (rows — documents tagged with a trait term): chevron placeholder,
- *    no children, two drop zones, no add-child.
+ *    no children, no add-child.
  *
  * The `documents` module is mocked so tests can inspect actions and feature
  * resolution without mounting the full sidebar provider stack each time.
@@ -94,8 +94,6 @@ function baseProps( overrides = {} ) {
 		childNodes: [],
 		depth: 0,
 		expandedIds: new Set(),
-		draggedId: null,
-		activeDrop: null,
 		isSelected: false,
 		onSelect: jest.fn(),
 		onToggleExpand: jest.fn(),
@@ -244,16 +242,6 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		expect( props.onToggleExpand ).toHaveBeenCalledWith( 1 );
 	} );
 
-	it( 'exposes three drop zones (before / inside / after)', () => {
-		const { container } = renderRow();
-		expect(
-			container.querySelectorAll( '.cortext-sidebar__drop-zone' )
-		).toHaveLength( 3 );
-		expect(
-			container.querySelector( '.cortext-sidebar__drop-zone--inside' )
-		).toBeTruthy();
-	} );
-
 	it( 'renders an add-child button', () => {
 		const { props } = renderRow();
 		fireEvent.click(
@@ -390,22 +378,6 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		expect(
 			container.querySelector( '.cortext-sidebar__row' )
 		).toHaveClass( 'is-selected' );
-	} );
-
-	it( 'adds is-dragging when draggedId matches', () => {
-		const { container } = renderRow( { draggedId: 1 } );
-		expect(
-			container.querySelector( '.cortext-sidebar__row' )
-		).toHaveClass( 'is-dragging' );
-	} );
-
-	it( 'adds is-drop-inside when activeDrop targets this row', () => {
-		const { container } = renderRow( {
-			activeDrop: { zone: 'inside', targetId: 1 },
-		} );
-		expect(
-			container.querySelector( '.cortext-sidebar__row' )
-		).toHaveClass( 'is-drop-inside' );
 	} );
 
 	it( 'enters rename mode and consumes autoRenameId when it matches', () => {
@@ -590,22 +562,6 @@ describe( 'DocumentRow (leaf mode)', () => {
 				'.cortext-sidebar__chevron:not(.cortext-sidebar__chevron--placeholder)'
 			)
 		).toHaveLength( 0 );
-	} );
-
-	it( 'exposes only before/after drop zones', () => {
-		const { container } = renderRow( { record: makeRow() } );
-		expect(
-			container.querySelectorAll( '.cortext-sidebar__drop-zone' )
-		).toHaveLength( 2 );
-		expect(
-			container.querySelector( '.cortext-sidebar__drop-zone--inside' )
-		).toBeNull();
-		expect(
-			container.querySelector( '.cortext-sidebar__drop-zone--before' )
-		).toBeTruthy();
-		expect(
-			container.querySelector( '.cortext-sidebar__drop-zone--after' )
-		).toBeTruthy();
 	} );
 
 	it( 'omits the add-child button', () => {

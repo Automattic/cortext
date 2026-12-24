@@ -1,6 +1,5 @@
 @use "@wordpress/base-styles/mixins" as *;
 @use "@wordpress/base-styles/variables" as *;
-@use "../styles/drop-placeholder";
 
 .cortext-sidebar {
 	position: relative;
@@ -303,6 +302,16 @@
 		}
 	}
 
+	// The rows that make room for a dragged one go past their branch, and what
+	// opens or closes slides on its own (treeRows.js).
+	&__tree.is-moving &__children-wrapper {
+		transition: none;
+
+		&.is-expanded > .cortext-sidebar__children {
+			overflow: visible;
+		}
+	}
+
 	// Touch/no-hover devices need visible actions because hover reveal is
 	// unavailable. Desktop fine pointers hide them below until hover/focus.
 	&__section-action.components-button {
@@ -521,33 +530,6 @@
 			background: transparent;
 			box-shadow: none;
 		}
-
-		// Drop indicators: a 2px line above or below, starting where the
-		// document's icon would sit at the depth it lands at, and the drop
-		// outline around a row it would go inside.
-		&.is-drop-before::before,
-		&.is-drop-after::after {
-			content: "";
-			position: absolute;
-			inset-inline-start: calc(var(--cortext-depth, 0) * #{$grid-unit-20} + #{$grid-unit-30 + $grid-unit-05});
-			inset-inline-end: 0;
-			height: 2px;
-			background: var(--cortext-accent);
-			pointer-events: none;
-		}
-
-		&.is-drop-before::before {
-			top: -1px;
-		}
-
-		&.is-drop-after::after {
-			bottom: -1px;
-		}
-
-		&.is-drop-inside {
-
-			@include drop-placeholder.outline(0, var(--cortext-row-radius));
-		}
 	}
 
 	// The dragged copy of a row. The surface sits under the row, so the
@@ -650,6 +632,21 @@
 			display: inline-block;
 			width: $grid-unit-30;
 			height: $grid-unit-30;
+		}
+	}
+
+	&__tree {
+		position: relative;
+
+		.cortext-row-drop-placeholder::before {
+			inset: 0;
+			border-radius: var(--cortext-row-radius);
+		}
+
+		// Inside what scrolls, so the drag library follows the scroll.
+		.cortext-row-drop-place {
+			position: absolute;
+			top: 0;
 		}
 	}
 
@@ -807,29 +804,6 @@
 		&__row:hover &__add-child,
 		&__row:focus-within &__add-child {
 			opacity: 1;
-		}
-	}
-
-	// Overlay droppable strips. Pointer-events off so they don't swallow
-	// clicks when idle; dnd-kit hit-tests them via getBoundingClientRect.
-	&__drop-zone {
-		position: absolute;
-		inset-inline: 0;
-		pointer-events: none;
-
-		&--before {
-			top: 0;
-			height: 25%;
-		}
-
-		&--inside {
-			top: 25%;
-			height: 50%;
-		}
-
-		&--after {
-			bottom: 0;
-			height: 25%;
 		}
 	}
 

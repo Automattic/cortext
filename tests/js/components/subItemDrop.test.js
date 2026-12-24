@@ -210,6 +210,32 @@ describe( 'placeAtPointer', () => {
 		expect( dragOf( treeFor( 1 ), [ [ 1100, 100 ] ] ) ).toBeNull();
 	} );
 
+	it( 'goes after the last row from anywhere below it, when nothing else is there', () => {
+		const tree = treeFor( 1 );
+		const drop = ( endReach ) =>
+			placeAtPointer(
+				{ x: 120, y: 900, endReach },
+				shown,
+				tree,
+				ownPlace( tree, 120 )
+			).drop;
+		expect( drop() ).toBeNull();
+		expect( drop( Infinity ) ).toEqual( after( 6 ) );
+	} );
+
+	it( 'opens no gap at what is among the rows without being one', () => {
+		const withMore = [
+			...shown,
+			{
+				rowId: 'more:0',
+				rect: { top: 240, left: 100, width: 600, height: 40 },
+			},
+		];
+		expect(
+			dragOf( treeFor( 5 ), [ [ 0, 265 ] ], { sized: withMore } )
+		).toEqual( after( 6 ) );
+	} );
+
 	it( 'goes around a row that can not receive it, and stays where it was among its sub-items', () => {
 		const y = over( 5, 0.9 );
 		expect(
@@ -333,6 +359,16 @@ describe( 'subItemDestination', () => {
 		).toMatchObject( { parent: 0, index: 1 } );
 	} );
 
+	it( 'goes where its tree says it can', () => {
+		const canGo = ( canChangeParent ) =>
+			subItemDestination(
+				inside( 5 ),
+				dropTree( rows, depths, 6, canChangeParent )
+			);
+		expect( canGo( () => true ) ).not.toBeNull();
+		expect( canGo( () => false ) ).toBeNull();
+	} );
+
 	it( 'keeps a locked row under its parent', () => {
 		const tree = treeFor( 4, { 4: { cortext_frozen: { at: 1 } } } );
 		expect( subItemDestination( inside( 5 ), tree ) ).toBeNull();
@@ -391,6 +427,11 @@ describe( 'what a drop shows and saves', () => {
 		expect(
 			subItemDropDepth( { zone: 'inside', targetId: 2 }, tree )
 		).toBe( 2 );
+	} );
+
+	it( 'opens the gap right under the row it goes inside of, once open', () => {
+		expect( gapBeforeId( inside( 1 ), treeFor( 6 ) ) ).toBe( 2 );
+		expect( gapBeforeId( inside( 5 ), treeFor( 6 ) ) ).toBeNull();
 	} );
 
 	it( 'names the siblings on each side, and none inside a row', () => {

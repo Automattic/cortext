@@ -19,15 +19,38 @@ const EDGE_REACH = 40;
 // past it.
 const SIDE_REACH = 240;
 
+// Whether a sub-item can go under another parent, by the rules of its values.
+function canChangeSubItemParent(
+	parent,
+	{ byId, depthOf, draggedId, height }
+) {
+	// A locked row keeps its values, and its parent is one of them.
+	if ( byId.get( draggedId ).row.cortext_frozen ) {
+		return false;
+	}
+	if ( parent && ! canEditRow( byId.get( parent )?.row ) ) {
+		return false;
+	}
+	const depth = parent ? depthOf( parent ) + 1 : 0;
+	return depth + height <= MAX_SUB_ITEM_DEPTH;
+}
+
 /**
  * What a drag needs to know about the rows a view shows.
  *
- * @param {Object[]}            rows      Rows in the order they show, sub-items after their parent.
- * @param {Map<number, number>} depths    How deep each row sits.
- * @param {number}              draggedId Row being dragged.
+ * @param {Object[]}            rows              Rows in the order they show, sub-items after their parent.
+ * @param {Map<number, number>} depths            How deep each row sits.
+ * @param {number}              draggedId         Row being dragged.
+ * @param {Function}            [canChangeParent] Whether the row can go under a parent, 0 for none.
+ *                                                Defaults to the rules for sub-items.
  * @return {Object} The tree, for the functions below.
  */
-export function dropTree( rows, depths, draggedId ) {
+export function dropTree(
+	rows,
+	depths,
+	draggedId,
+	canChangeParent = canChangeSubItemParent
+) {
 	const records = rows.map( ( row, index ) => ( {
 		id: row.id,
 		parent: depths.get( row.id ) > 0 ? row.parent : 0,
@@ -46,6 +69,7 @@ export function dropTree( rows, depths, draggedId ) {
 		byId,
 		depthOf,
 		isInBranch,
+		canChangeParent,
 		movingIds: new Set( branch.map( ( { id } ) => id ) ),
 		// Rows a drop can go next to: a row takes its sub-items along.
 		others: records.filter( ( { id } ) => ! isInBranch( id ) ),
@@ -82,7 +106,7 @@ export function subItemDestination( drop, tree ) {
 	if ( ! drop ) {
 		return null;
 	}
-	const { byId, depthOf, draggedId, height, origin, records } = tree;
+	const { canChangeParent, draggedId, origin, records } = tree;
 	const destination = dropDestination(
 		draggedId,
 		drop.targetId,
@@ -93,18 +117,8 @@ export function subItemDestination( drop, tree ) {
 		return null;
 	}
 	const { parent, index } = destination;
-	if ( parent !== origin.parent ) {
-		// A locked row keeps its values, and its parent is one of them.
-		if ( byId.get( draggedId ).row.cortext_frozen ) {
-			return null;
-		}
-		if ( parent && ! canEditRow( byId.get( parent )?.row ) ) {
-			return null;
-		}
-		const depth = parent ? depthOf( parent ) + 1 : 0;
-		if ( depth + height > MAX_SUB_ITEM_DEPTH ) {
-			return null;
-		}
+	if ( parent !== origin.parent && ! canChangeParent( parent, tree ) ) {
+		return null;
 	}
 	return {
 		...destination,
@@ -219,6 +233,11 @@ export function gapBeforeId( drop, tree ) {
 		return drop.targetId;
 	}
 	const { byId, draggedId, others } = tree;
+	// Right under the row it goes inside of. One that opens during the drag
+	// shows its sub-items below the gap.
+	if ( drop?.zone === 'inside' ) {
+		return others[ gapNumber( drop.targetId, tree ) + 1 ]?.id ?? null;
+	}
 	// Under everything it goes after, unless that's gone since.
 	const last =
 		( drop &&
@@ -275,6 +294,7 @@ export function ownPlace( tree, fromX = null ) {
  * @param {number}   pointer.y           Pointer position.
  * @param {boolean}  pointer.isRtl       Whether deeper levels are to the left.
  * @param {?number}  pointer.screenWidth For a finger, which stays in the screen.
+ * @param {number}   pointer.endReach    How far below the last row a drop still goes after it.
  * @param {Object[]} rows                Rows on screen, as `{ rowId, rect }`, without the gap.
  * @param {Object}   tree                From `dropTree`.
  * @param {Object}   place               Where the drag is, like `ownPlace`.
@@ -282,7 +302,7 @@ export function ownPlace( tree, fromX = null ) {
  *                  row can't go it stays in the last place it could.
  */
 export function placeAtPointer(
-	{ x, y, isRtl, screenWidth },
+	{ x, y, isRtl, screenWidth, endReach = EDGE_REACH },
 	rows,
 	tree,
 	place
@@ -299,8 +319,12 @@ export function placeAtPointer(
 		place.beforeId,
 		height
 	);
+	// A list may also have a "Show more" between its rows.
 	const shown = rows
-		.filter( ( { rowId } ) => ! tree.movingIds.has( rowId ) )
+		.filter(
+			( { rowId } ) =>
+				tree.byId.has( rowId ) && ! tree.movingIds.has( rowId )
+		)
 		.map( ( { rowId, rect } ) => ( {
 			rowId,
 			top: rect.top + ( offsets.get( rowId ) ?? 0 ),
@@ -313,7 +337,7 @@ export function placeAtPointer(
 		y < Math.min( gapTop, shown[ 0 ]?.top ?? gapTop ) - EDGE_REACH ||
 		y >
 			Math.max( gapTop + height, last ? last.top + last.height : 0 ) +
-				EDGE_REACH
+				endReach
 	) {
 		return away;
 	}

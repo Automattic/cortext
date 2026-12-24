@@ -105,6 +105,7 @@ import {
 import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
+import RowDropPlaceholder from './RowDropPlaceholder';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
 import MoveDocumentModal from './sidebar/MoveDocumentModal';
@@ -442,23 +443,22 @@ export default function Sidebar( {
 		[ closeDrawer, isRowSelected, navigate ]
 	);
 
-	// `draggedId` and `activeDrop` flow into the per-row callbacks below, so
-	// the DnD hook has to resolve before any `useCallback` that lists them as
-	// deps. Otherwise their `const` bindings sit in the temporal dead zone
-	// when the callback's dep array is evaluated and React throws on render.
 	const {
 		sensors,
 		accessibility: treeDragAccessibility,
 		collisionDetection: treeCollisionDetection,
 		dropAnimation: treeDropAnimation,
 		copyRef: treeDragCopyRef,
-		draggedId,
 		draggedPage,
 		draggedDepth,
-		activeDrop,
+		displacement: treeDisplacement,
+		dropPlaces: treeDropPlaces,
+		isMoving: isMovingDocument,
+		listRef: treeListRef,
 		moveDocumentInto,
 		handlers,
 	} = useSidebarDnd( {
+		nodes: tree,
 		pages,
 		expandedIds,
 		expand,
@@ -780,8 +780,6 @@ export default function Sidebar( {
 	// Props shared by every DocumentRow in the Pages tree.
 	const rowChrome = {
 		expandedIds,
-		draggedId,
-		activeDrop,
 		isSelected: isRowSelected,
 		onSelect: selectRow,
 		onToggleExpand: toggleExpand,
@@ -1031,6 +1029,7 @@ export default function Sidebar( {
 									onDragOver={ handlers.handleDragOver }
 									onDragEnd={ handlers.handleDragEnd }
 									onDragCancel={ handlers.handleDragCancel }
+									autoScroll={ false }
 								>
 									<SidebarSection
 										id="pages"
@@ -1236,49 +1235,84 @@ export default function Sidebar( {
 											</p>
 										) }
 
-										<ul className="cortext-sidebar__list">
-											{ tree.map( ( node ) => (
-												<DocumentRow
-													key={ node.page.id }
-													record={ node.page }
-													childNodes={ node.children }
-													childBranch={ node.branch }
-													depth={ 0 }
-													{ ...rowChrome }
-												/>
-											) ) }
-											{ rootBranch.hasResolved &&
-												rootBranch.page <
-													rootBranch.totalPages && (
-													<li
-														className="cortext-sidebar__node cortext-sidebar__load-more-node"
-														style={ {
-															'--cortext-depth': 0,
-														} }
-													>
-														<Button
-															className="cortext-sidebar__load-more"
-															size="compact"
-															isBusy={
-																rootBranch.isLoading
-															}
-															disabled={
-																rootBranch.isLoading
-															}
-															onClick={ () =>
-																loadMore(
-																	ROOT_PARENT_ID
-																)
-															}
+										<div
+											ref={ treeListRef }
+											className={
+												'cortext-sidebar__tree' +
+												( isMovingDocument
+													? ' is-moving'
+													: '' )
+											}
+										>
+											<ul className="cortext-sidebar__list">
+												{ tree.map( ( node ) => (
+													<DocumentRow
+														key={ node.page.id }
+														record={ node.page }
+														childNodes={
+															node.children
+														}
+														childBranch={
+															node.branch
+														}
+														depth={ 0 }
+														{ ...rowChrome }
+													/>
+												) ) }
+												{ rootBranch.hasResolved &&
+													rootBranch.page <
+														rootBranch.totalPages && (
+														<li
+															className="cortext-sidebar__node cortext-sidebar__load-more-node cortext-row-reorder-target"
+															data-tree-row={ `more:${ ROOT_PARENT_ID }` }
+															style={ {
+																'--cortext-depth': 0,
+															} }
 														>
-															{ __(
-																'Show more',
-																'cortext'
-															) }
-														</Button>
-													</li>
-												) }
-										</ul>
+															<Button
+																className="cortext-sidebar__load-more"
+																size="compact"
+																isBusy={
+																	rootBranch.isLoading
+																}
+																disabled={
+																	rootBranch.isLoading
+																}
+																onClick={ () =>
+																	loadMore(
+																		ROOT_PARENT_ID
+																	)
+																}
+															>
+																{ __(
+																	'Show more',
+																	'cortext'
+																) }
+															</Button>
+														</li>
+													) }
+											</ul>
+											{ treeDisplacement && (
+												<>
+													<RowDropPlaceholder
+														rect={
+															treeDisplacement.placeholder
+														}
+														position="absolute"
+													/>
+													{ treeDisplacement.parent && (
+														<RowDropPlaceholder
+															rect={
+																treeDisplacement.parent
+															}
+															position="absolute"
+															isParent
+														/>
+													) }
+												</>
+											) }
+											{ treeDropPlaces }
+										</div>
 									</SidebarSection>
 
 									<DragOverlay

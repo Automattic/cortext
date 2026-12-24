@@ -20,7 +20,7 @@ import {
 	trash as trashIcon,
 	unlock,
 } from '@wordpress/icons';
-import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
+import { useDndMonitor, useDraggable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
@@ -81,34 +81,31 @@ export function DocumentRowDragCopy( { record, depth, copyRef } ) {
  * those checks, so the row does not need to know which list or route id to
  * inspect for each kind.
  *
- * @param {Object}                            props
- * @param {Object}                            props.record                      Raw document record.
- * @param {Array}                             [props.childNodes]                Child tree nodes (hierarchy only).
- * @param {Object}                            [props.childBranch]               Lazy-loaded child branch state.
- * @param {number}                            [props.depth]                     Nesting depth, 0 at the root.
- * @param {Set<number>}                       props.expandedIds                 Currently expanded row ids.
- * @param {?number}                           [props.draggedId]                 Id of the row being dragged.
- * @param {?{zone: string, targetId: number}} [props.activeDrop]                Active drop target metadata.
- * @param {boolean}                           [props.isHidden]                  True when an ancestor is collapsed.
- * @param {Function|boolean}                  props.isSelected                  Selection predicate or flag.
- * @param {Function}                          props.onSelect                    Called with the record on title click.
- * @param {Function}                          props.onToggleExpand              Called with the record id on chevron click.
- * @param {Function}                          props.onLoadMore                  Called with the parent id from a branch Show more button.
- * @param {Function}                          props.onCreateChild               Called with the parent id from the add-child button.
- * @param {Function}                          [props.onCreateBlankChild]        Called with the parent id to create a blank child page.
- * @param {Array}                             [props.pageTemplates]             Page templates available for child creation.
- * @param {Function}                          [props.onCreateChildFromTemplate] Called with parent id and template.
- * @param {?Function}                         [props.onChooseChildTemplate]     Called with the parent id to pick from every page template, when `pageTemplates` leaves some out.
- * @param {Function}                          [props.onCreateChildCollection]   Called with the parent id to create a child collection.
- * @param {Function|boolean}                  props.isFavorite                  Favorite predicate or flag.
- * @param {boolean}                           [props.isFavoriteDisabled]        Disable favorite toggling.
- * @param {Function}                          props.onToggleFavorite            Called with the record from the menu.
- * @param {Function|boolean}                  props.isHome                      Home predicate or flag.
- * @param {Function}                          props.onSetHome                   Called with the record from the menu.
- * @param {boolean}                           [props.isHomeUpdating]            Disable set-as-home while a save is in flight.
- * @param {Function}                          [props.onMoveTo]                  Called with the record to pick a place to move it to.
- * @param {?number}                           [props.autoRenameId]              Row id that should immediately enter rename mode.
- * @param {Function}                          props.onAutoRenameConsumed        Called once rename mode has opened.
+ * @param {Object}           props
+ * @param {Object}           props.record                      Raw document record.
+ * @param {Array}            [props.childNodes]                Child tree nodes (hierarchy only).
+ * @param {Object}           [props.childBranch]               Lazy-loaded child branch state.
+ * @param {number}           [props.depth]                     Nesting depth, 0 at the root.
+ * @param {Set<number>}      props.expandedIds                 Currently expanded row ids.
+ * @param {Function|boolean} props.isSelected                  Selection predicate or flag.
+ * @param {Function}         props.onSelect                    Called with the record on title click.
+ * @param {Function}         props.onToggleExpand              Called with the record id on chevron click.
+ * @param {Function}         props.onLoadMore                  Called with the parent id from a branch Show more button.
+ * @param {Function}         props.onCreateChild               Called with the parent id from the add-child button.
+ * @param {Function}         [props.onCreateBlankChild]        Called with the parent id to create a blank child page.
+ * @param {Array}            [props.pageTemplates]             Page templates available for child creation.
+ * @param {Function}         [props.onCreateChildFromTemplate] Called with parent id and template.
+ * @param {?Function}        [props.onChooseChildTemplate]     Called with the parent id to pick from every page template, when `pageTemplates` leaves some out.
+ * @param {Function}         [props.onCreateChildCollection]   Called with the parent id to create a child collection.
+ * @param {Function|boolean} props.isFavorite                  Favorite predicate or flag.
+ * @param {boolean}          [props.isFavoriteDisabled]        Disable favorite toggling.
+ * @param {Function}         props.onToggleFavorite            Called with the record from the menu.
+ * @param {Function|boolean} props.isHome                      Home predicate or flag.
+ * @param {Function}         props.onSetHome                   Called with the record from the menu.
+ * @param {boolean}          [props.isHomeUpdating]            Disable set-as-home while a save is in flight.
+ * @param {Function}         [props.onMoveTo]                  Called with the record to pick a place to move it to.
+ * @param {?number}          [props.autoRenameId]              Row id that should immediately enter rename mode.
+ * @param {Function}         props.onAutoRenameConsumed        Called once rename mode has opened.
  */
 export default function DocumentRow( {
 	record,
@@ -116,9 +113,6 @@ export default function DocumentRow( {
 	childBranch = null,
 	depth = 0,
 	expandedIds,
-	draggedId = null,
-	activeDrop = null,
-	isHidden = false,
 	isSelected,
 	onSelect,
 	onToggleExpand,
@@ -174,8 +168,6 @@ export default function DocumentRow( {
 		typeof isFavorite === 'function' ? isFavorite( record ) : !! isFavorite;
 	const rowIsHome =
 		typeof isHome === 'function' ? isHome( record ) : !! isHome;
-	const isBeingDragged = draggedId === recordId;
-	const isDropTarget = activeDrop && activeDrop.targetId === recordId;
 	const hasTemplateActions = typeof onCreateBlankChild === 'function';
 
 	const [ isRenaming, setIsRenaming ] = useState( false );
@@ -282,33 +274,9 @@ export default function DocumentRow( {
 		[ setNodeRef, setActivatorNodeRef ]
 	);
 
-	// Hierarchical rows accept before/inside/after drops. Leaves only accept
-	// before/after, matching what the REST guard allows.
-	const dropBefore = useDroppable( {
-		id: `before:${ recordId }`,
-		data: { zone: 'before', pageId: recordId },
-		disabled: isHidden,
-	} );
-	const dropInside = useDroppable( {
-		id: `inside:${ recordId }`,
-		data: { zone: 'inside', pageId: recordId },
-		disabled: isHidden || ! features.hierarchy,
-	} );
-	const dropAfter = useDroppable( {
-		id: `after:${ recordId }`,
-		data: { zone: 'after', pageId: recordId },
-		disabled: isHidden,
-	} );
-
 	const rowClasses = [ 'cortext-sidebar__row' ];
 	if ( rowIsSelected ) {
 		rowClasses.push( 'is-selected' );
-	}
-	if ( isBeingDragged ) {
-		rowClasses.push( 'is-dragging', 'cortext-drop-placeholder' );
-	}
-	if ( isDropTarget ) {
-		rowClasses.push( `is-drop-${ activeDrop.zone }` );
 	}
 
 	return (
@@ -317,7 +285,8 @@ export default function DocumentRow( {
 			data-cortext-document-id={ recordId }
 		>
 			<div
-				className="cortext-sidebar__row-wrapper"
+				className="cortext-sidebar__row-wrapper cortext-row-reorder-target"
+				data-tree-row={ recordId }
 				style={ { '--cortext-depth': depth } }
 			>
 				<div
@@ -664,35 +633,6 @@ export default function DocumentRow( {
 							</>
 						) }
 					/>
-					{ /* Drop zones overlay the row. pointer-events are off
-					     so they don't block clicks when idle. */ }
-					<div
-						ref={ dropBefore.setNodeRef }
-						className={
-							'cortext-sidebar__drop-zone cortext-sidebar__drop-zone--before' +
-							( features.hierarchy
-								? ''
-								: ' cortext-sidebar__drop-zone--half' )
-						}
-						aria-hidden="true"
-					/>
-					{ features.hierarchy && (
-						<div
-							ref={ dropInside.setNodeRef }
-							className="cortext-sidebar__drop-zone cortext-sidebar__drop-zone--inside"
-							aria-hidden="true"
-						/>
-					) }
-					<div
-						ref={ dropAfter.setNodeRef }
-						className={
-							'cortext-sidebar__drop-zone cortext-sidebar__drop-zone--after' +
-							( features.hierarchy
-								? ''
-								: ' cortext-sidebar__drop-zone--half' )
-						}
-						aria-hidden="true"
-					/>
 				</div>
 			</div>
 
@@ -713,9 +653,6 @@ export default function DocumentRow( {
 								childBranch={ childNode.branch }
 								depth={ depth + 1 }
 								expandedIds={ expandedIds }
-								draggedId={ draggedId }
-								activeDrop={ activeDrop }
-								isHidden={ isHidden || ! isExpanded }
 								isSelected={ isSelected }
 								onSelect={ onSelect }
 								onToggleExpand={ onToggleExpand }
@@ -742,7 +679,10 @@ export default function DocumentRow( {
 							/>
 						) ) }
 						{ childBranch?.error && (
-							<li className="cortext-sidebar__node">
+							<li
+								className="cortext-sidebar__node cortext-row-reorder-target"
+								data-tree-row={ `error:${ recordId }` }
+							>
 								<p
 									className="cortext-sidebar__row-error"
 									role="alert"
@@ -756,7 +696,8 @@ export default function DocumentRow( {
 						) }
 						{ hasMoreChildren && (
 							<li
-								className="cortext-sidebar__node cortext-sidebar__load-more-node"
+								className="cortext-sidebar__node cortext-sidebar__load-more-node cortext-row-reorder-target"
+								data-tree-row={ `more:${ recordId }` }
 								style={ { '--cortext-depth': depth + 1 } }
 							>
 								<Button

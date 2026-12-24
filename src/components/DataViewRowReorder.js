@@ -32,6 +32,14 @@ import './DataViewRowReorder.scss';
 import { openGap } from './rowGap';
 import PageKeyboardSensor from './PageKeyboardSensor';
 import RowDragHandle from './RowDragHandle';
+import RowDropPlaceholder from './RowDropPlaceholder';
+import {
+	ROW_ACTIVE_CLASS,
+	ROW_DISPLACED_CLASS,
+	ROW_DRAGGING_CLASS,
+	rowRect,
+	useRowDisplacement,
+} from './rowDisplacement';
 import {
 	DROP_EASING,
 	DROP_MOVE_DURATION,
@@ -55,11 +63,8 @@ export const MANUAL_SORT_ID = 'manual';
 const ROW_DRAG_OVERLAY_Z_INDEX = 100002;
 const ROW_DROP_CORRECTION_DURATION = 60;
 const ROW_DROP_REMEASURE_FRAMES = 2;
-const ROW_DISPLACED_CLASS = 'cortext-row-reorder-target--displaced';
-const ROW_ACTIVE_CLASS = 'cortext-row-reorder-target--active';
 const ROW_DROP_GAP = 'gap';
 const ROW_DROP_ITEM = 'item';
-const ROW_DRAGGING_CLASS = 'cortext-row-dragging';
 const ROW_SUPPRESS_HOVER_CLASS = 'cortext-row-reorder-suppress-hover';
 const ROW_NO_TRANSITION_CLASS = 'cortext-row-reorder-no-transition';
 // Reserves room on the right of the preview for the sticky actions cell.
@@ -127,30 +132,6 @@ function sameRowItems( a, b ) {
 				item.previewDensity === b[ index ]?.previewDensity
 		)
 	);
-}
-
-// Take the gap's translate out of a row's box, so it stays tied to the layout:
-// measuring a moved row, even halfway there, must not feed its own move back.
-function translateOf( el ) {
-	const { transform } =
-		el.ownerDocument?.defaultView?.getComputedStyle?.( el ) ?? el.style;
-	const match = transform?.match(
-		/^(?:matrix\((?:[^,]+,){4}|translate3d\()\s*(-?[\d.]+)(?:px)?\s*,\s*(-?[\d.]+)/
-	);
-	return match
-		? { x: parseFloat( match[ 1 ] ), y: parseFloat( match[ 2 ] ) }
-		: { x: 0, y: 0 };
-}
-
-function rowRect( el ) {
-	const rect = el.getBoundingClientRect();
-	const { x, y } = translateOf( el );
-	return {
-		top: Math.round( rect.top - y ),
-		left: Math.round( rect.left - x ),
-		width: Math.round( rect.width ),
-		height: Math.round( rect.height ),
-	};
 }
 
 function rowViewportContainer( rowElement ) {
@@ -1375,99 +1356,6 @@ function reorderDataByDrop( data, rowId, drop ) {
 	];
 }
 
-function clearRowDisplacements( elements ) {
-	for ( const el of elements ) {
-		el.classList.remove( ROW_ACTIVE_CLASS, ROW_DISPLACED_CLASS );
-		el.style.removeProperty( 'transform' );
-	}
-}
-
-function rowTransform( offset ) {
-	return `translate3d(${ offset.x ? `${ offset.x }px` : '0' }, ${
-		offset.y ? `${ offset.y }px` : '0'
-	}, 0)`;
-}
-
-function useRowDisplacement( renderedRows, displacement ) {
-	const changedRowsRef = useRef( [] );
-	const frameRef = useRef( null );
-
-	useLayoutEffect( () => {
-		if ( frameRef.current ) {
-			window.cancelAnimationFrame( frameRef.current );
-			frameRef.current = null;
-		}
-
-		if ( ! displacement ) {
-			clearRowDisplacements( changedRowsRef.current );
-			changedRowsRef.current = [];
-			return;
-		}
-
-		const { movingIds, offsets } = displacement;
-		const changedRows = [];
-		const changedElements = new Set();
-		const pendingTransforms = [];
-		const rowsNeedingFlush = [];
-
-		for ( const row of renderedRows ) {
-			if ( movingIds.has( row.rowId ) ) {
-				row.el.classList.add( ROW_ACTIVE_CLASS );
-				row.el.classList.remove( ROW_DISPLACED_CLASS );
-				row.el.style.removeProperty( 'transform' );
-				changedRows.push( row.el );
-				changedElements.add( row.el );
-			} else {
-				row.el.classList.remove( ROW_ACTIVE_CLASS );
-			}
-
-			const offset = offsets.get( row.rowId );
-			if ( offset ) {
-				if ( ! row.el.style.transform ) {
-					row.el.style.transform = 'translate3d(0, 0, 0)';
-					rowsNeedingFlush.push( row.el );
-				}
-				pendingTransforms.push( [ row.el, rowTransform( offset ) ] );
-				row.el.classList.add( ROW_DISPLACED_CLASS );
-				changedRows.push( row.el );
-				changedElements.add( row.el );
-			}
-		}
-
-		for ( const el of changedRowsRef.current ) {
-			if ( ! changedElements.has( el ) ) {
-				clearRowDisplacements( [ el ] );
-			}
-		}
-
-		for ( const el of rowsNeedingFlush ) {
-			el.getBoundingClientRect();
-		}
-
-		if ( pendingTransforms.length ) {
-			frameRef.current = window.requestAnimationFrame( () => {
-				frameRef.current = null;
-				for ( const [ el, transform ] of pendingTransforms ) {
-					el.style.transform = transform;
-				}
-			} );
-		}
-
-		changedRowsRef.current = changedRows;
-	}, [ displacement, renderedRows ] );
-
-	useEffect( () => {
-		return () => {
-			if ( frameRef.current ) {
-				window.cancelAnimationFrame( frameRef.current );
-				frameRef.current = null;
-			}
-			clearRowDisplacements( changedRowsRef.current );
-			changedRowsRef.current = [];
-		};
-	}, [] );
-}
-
 function usesLinearGaps( view ) {
 	return ( view?.type ?? 'table' ) === 'table' || view?.type === 'list';
 }
@@ -1592,32 +1480,6 @@ function RowGapDropZone( { gap, activeDrop } ) {
 				left: `${ gap.rect.left }px`,
 				width: `${ gap.rect.width }px`,
 				height: `${ gap.rect.height }px`,
-			} }
-			aria-hidden="true"
-		/>
-	);
-}
-
-// A dashed outline where the dragged row will land: the gap the other rows
-// open, or the row's own place while nothing moves. It follows the gap with
-// the rows' transition, and the preview covers it when it lands. With
-// `isParent`, a solid one around the row it goes inside of.
-function RowDropPlaceholder( { rect, isGrid, isParent } ) {
-	return (
-		<div
-			className={
-				'cortext-row-drop-placeholder' +
-				( isGrid ? ' cortext-row-drop-placeholder--card' : '' ) +
-				( isParent ? ' cortext-row-drop-placeholder--parent' : '' )
-			}
-			style={ {
-				position: 'fixed',
-				top: `${ rect.top }px`,
-				left: `${ rect.left }px`,
-				width: `${ rect.width }px`,
-				height: `${ rect.height }px`,
-				// Under the preview, which shares its stacking context.
-				zIndex: ROW_DRAG_OVERLAY_Z_INDEX - 1,
 			} }
 			aria-hidden="true"
 		/>
@@ -2499,12 +2361,17 @@ export default function DataViewRowReorder( {
 		<>
 			{ placeholderRect ? (
 				<RowDropPlaceholder
+					zIndex={ ROW_DRAG_OVERLAY_Z_INDEX - 1 }
 					rect={ placeholderRect }
 					isGrid={ usesGridItems( view ) }
 				/>
 			) : null }
 			{ activeRow && displacement?.parent ? (
-				<RowDropPlaceholder rect={ displacement.parent } isParent />
+				<RowDropPlaceholder
+					rect={ displacement.parent }
+					zIndex={ ROW_DRAG_OVERLAY_Z_INDEX - 1 }
+					isParent
+				/>
 			) : null }
 			<DragOverlay
 				dropAnimation={ animateRowDrop }

@@ -1,21 +1,25 @@
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import {
 	useState,
 	useMemo,
 	useRef,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 } from '@wordpress/element';
-import { closestCenter, pointerWithin } from '@dnd-kit/core';
+import { getScrollableAncestors } from '@dnd-kit/core';
 
-import {
-	collectAncestorIds,
-	computeDropTarget,
-	dropDestination,
-} from '../document-tree';
+import { computeDropTarget, dropDestination } from '../document-tree';
 import { POST_TYPE } from '../page-queries';
 import { documentTitle } from '../../documents';
+import { documentFeatures } from '../../documents/capabilities';
 import useDropLanding from '../../hooks/useDropLanding';
+import useEdgeScroll from '../../hooks/useEdgeScroll';
+import useTreeDrop, {
+	dropPlaceName,
+	parseDropId,
+	treeDragInstructions,
+} from '../../hooks/useTreeDrop';
 import dragAnnouncements from '../dragAnnouncements';
 import { isPressAndHold, useSidebarSensors } from './dragSensors';
 import {
@@ -23,160 +27,22 @@ import {
 	DROP_MOVE_DURATION,
 	DROP_RETURN_DURATION,
 } from '../dropLanding';
+import { ROW_DRAGGING_CLASS, useRowDisplacement } from '../rowDisplacement';
+import { dropTree, subItemDestination, subItemDropDepth } from '../subItemDrop';
+import {
+	TREE_INDENT,
+	extraRowIds,
+	measureRows,
+	slideRows,
+	visibleRows,
+} from './treeRows';
 
-export const AUTO_EXPAND_DELAY = 700;
 const MOVE_NOTICE_ID = 'cortext-document-move-error';
+const NOT_MEASURED = { rows: [], tree: null };
 
-export function parseDropId( id ) {
-	if ( typeof id !== 'string' ) {
-		return null;
-	}
-	const [ zone, rest ] = id.split( ':' );
-	const pageId = Number( rest );
-	if ( ! pageId || ! [ 'before', 'inside', 'after' ].includes( zone ) ) {
-		return null;
-	}
-	return { zone, targetId: pageId };
-}
-
-/**
- * What a screen reader calls the place a dragged document is over.
- *
- * @param {string} zone  `before`, `inside` or `after`.
- * @param {string} title Title of the document the place is next to or in.
- * @return {string} The place's name.
- */
-export function dropPlaceName( zone, title ) {
-	if ( zone === 'before' ) {
-		/* translators: %s: document title */
-		return sprintf( __( 'the place before %s', 'cortext' ), title );
-	}
-	if ( zone === 'after' ) {
-		/* translators: %s: document title */
-		return sprintf( __( 'the place after %s', 'cortext' ), title );
-	}
-	/* translators: %s: document title */
-	return sprintf( __( 'the place inside %s', 'cortext' ), title );
-}
-
-/**
- * The place a drop over a row's zone stands for. Below an open row with
- * children, the next place is above its first child, so `after` lands there
- * rather than after the whole branch.
- *
- * @param {?Object}     drop        `{ zone, targetId }` from the drop zone.
- * @param {number}      draggedId   Document being moved.
- * @param {Array}       records     Loaded tree records.
- * @param {Set<number>} expandedIds Open rows.
- * @return {?Object} `{ zone, targetId }` of the place, or null.
- */
-export function resolveDrop( drop, draggedId, records, expandedIds ) {
-	if ( drop?.zone !== 'after' || ! expandedIds?.has( drop.targetId ) ) {
-		return drop ?? null;
-	}
-	const firstChild = records
-		.filter(
-			( record ) =>
-				( record.parent || 0 ) === drop.targetId &&
-				record.id !== draggedId
-		)
-		.sort( ( a, b ) => ( a.menu_order || 0 ) - ( b.menu_order || 0 ) )[ 0 ];
-	return firstChild ? { zone: 'before', targetId: firstChild.id } : drop;
-}
-
-/**
- * How deep a dropped document sits: its new parent's depth plus one.
- *
- * @param {Object} drop    `{ zone, targetId }`.
- * @param {Array}  records Loaded tree records.
- * @return {number} Depth, 0 at the top level.
- */
-export function dropDepth( drop, records ) {
-	if ( ! drop.targetId ) {
-		return 0;
-	}
-	const depth = collectAncestorIds( drop.targetId, records ).length;
-	return drop.zone === 'inside' ? depth + 1 : depth;
-}
-
-/**
- * The places a keyboard drag steps through, top to bottom: every drop zone
- * on screen that leads somewhere the document can go, once per place.
- *
- * @param {Array}  containers Enabled droppable containers.
- * @param {Map}    rects      Measured droppable rects by id.
- * @param {Object} tree       `{ draggedId, records, expandedIds }`.
- * @return {Array<{id: string, center: number}>} Places in reading order.
- */
-export function keyboardPlaces( containers, rects, tree ) {
-	const places = [];
-	containers.forEach( ( container ) => {
-		const rect = rects.get( container.id );
-		const drop = resolveDrop(
-			parseDropId( container.id ),
-			tree.draggedId,
-			tree.records,
-			tree.expandedIds
-		);
-		if ( ! rect?.height || ! drop ) {
-			return;
-		}
-		const destination = dropDestination(
-			tree.draggedId,
-			drop.targetId,
-			drop.zone,
-			tree.records
-		);
-		if ( ! destination ) {
-			return;
-		}
-		places.push( {
-			id: container.id,
-			key: `${ destination.parent }:${ destination.index }`,
-			center: rect.top + rect.height / 2,
-		} );
-	} );
-	places.sort( ( a, b ) => a.center - b.center );
-	return places.filter(
-		( place, index ) => index === 0 || places[ index - 1 ].key !== place.key
-	);
-}
-
-// Arrow keys move the dragged copy from place to place in the tree.
-function treeKeyboardCoordinates( event, { context }, tree ) {
-	if ( event.code !== 'ArrowDown' && event.code !== 'ArrowUp' ) {
-		return undefined;
-	}
-	event.preventDefault();
-	const { collisionRect, droppableContainers, droppableRects } = context;
-	if ( ! collisionRect ) {
-		return undefined;
-	}
-	const center = collisionRect.top + collisionRect.height / 2;
-	const places = keyboardPlaces(
-		droppableContainers.getEnabled(),
-		droppableRects,
-		tree
-	);
-	const next =
-		event.code === 'ArrowDown'
-			? places.find( ( place ) => place.center > center + 0.5 )
-			: places.findLast( ( place ) => place.center < center - 0.5 );
-	if ( ! next ) {
-		return undefined;
-	}
-	return {
-		x: collisionRect.left,
-		y: next.center - collisionRect.height / 2,
-	};
-}
-
-// The pointer picks the zone under it. A keyboard drag has no pointer, so it
-// takes the zone its copy is centered on.
-export function treeCollisionDetection( args ) {
-	return args.pointerCoordinates
-		? pointerWithin( args )
-		: closestCenter( args );
+// The sidebar takes any depth, but not everything it lists holds documents.
+function canGoInside( parent, { byId } ) {
+	return ! parent || documentFeatures( byId.get( parent )?.row ).hierarchy;
 }
 
 function focusDocumentRow( id ) {
@@ -188,9 +54,9 @@ function focusDocumentRow( id ) {
 }
 
 /**
- * Drag-and-drop state for the sidebar tree: sensors, DnD-kit handlers,
- * auto-expand while hovering an `inside` drop zone, the landing of the
- * dragged copy, and the move itself.
+ * Drag-and-drop state for the sidebar tree: sensors, DnD-kit handlers, the gap
+ * that opens where the document would go, the landing of the dragged copy, and
+ * the move itself. The places and the gap are the ones of a table's sub-items.
  *
  * Dragging works on any node in the tree, pages and nested collections
  * alike. They share one ordered list here; each move hits the same
@@ -198,6 +64,7 @@ function focusDocumentRow( id ) {
  * saved; if the save fails, the document goes back to its place.
  *
  * @param {Object}   args
+ * @param {Object[]} args.nodes             The tree as it shows, from `useSidebarTree`.
  * @param {Array}    args.pages             Loaded `crtxt_document` records (every non-row document: pages and collections).
  * @param {Set}      args.expandedIds       Currently expanded node ids (from `useSidebarTree`).
  * @param {Function} args.expand            Expand callback from `useSidebarTree`.
@@ -210,6 +77,7 @@ function focusDocumentRow( id ) {
  * @param {Function} args.createErrorNotice Notices dispatcher for a failed move.
  */
 export default function useSidebarDnd( {
+	nodes,
 	pages,
 	expandedIds,
 	expand,
@@ -222,13 +90,25 @@ export default function useSidebarDnd( {
 	createErrorNotice,
 } ) {
 	const [ draggedId, setDraggedId ] = useState( null );
-	const [ activeDrop, setActiveDrop ] = useState( null );
-	const autoExpandTimerRef = useRef( null );
+	// From picking a document up until its copy has landed.
+	const [ isMoving, setIsMoving ] = useState( false );
+	// The rows' boxes, and the tree they were measured in.
+	const [ measured, setMeasured ] = useState( NOT_MEASURED );
+	const { rows } = measured;
+	const rowsRef = useRef( rows );
+	const shownRef = useRef( null );
+	const listRef = useRef( null );
+	const settleRef = useRef( null );
+	const scrollRef = useRef( [] );
+	const pointerRef = useRef( null );
 	const recordsRef = useRef( pages );
-	const treeRef = useRef( {} );
 	const keyboardDragRef = useRef( false );
 	const copyRef = useRef( null );
-	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding();
+	const {
+		dropAnimation: landingAnimation,
+		prepareLanding,
+		finishLanding,
+	} = useDropLanding();
 
 	// `pages` already lists every document in the tree: in the unified model
 	// pages and collections share one post type and one query
@@ -236,21 +116,176 @@ export default function useSidebarDnd( {
 	useEffect( () => {
 		recordsRef.current = pages;
 	}, [ pages ] );
-	treeRef.current = { draggedId, records: pages, expandedIds };
 
-	const coordinateGetter = useCallback(
-		( event, args ) =>
-			treeKeyboardCoordinates( event, args, treeRef.current ),
+	const visible = useMemo(
+		() => visibleRows( nodes, expandedIds ),
+		[ nodes, expandedIds ]
+	);
+	const tree = useMemo( () => {
+		if ( ! draggedId || ! visible.depths.has( draggedId ) ) {
+			return null;
+		}
+		const next = dropTree(
+			visible.rows,
+			visible.depths,
+			draggedId,
+			canGoInside
+		);
+		return {
+			...next,
+			movingIds: new Set(
+				[ ...next.movingIds ].flatMap( ( id ) => [
+					id,
+					...extraRowIds( id ),
+				] )
+			),
+		};
+	}, [ draggedId, visible ] );
+	const treeRef = useRef( tree );
+	treeRef.current = tree;
+
+	const preload = useCallback(
+		( id ) => {
+			if ( ! getBranch?.( id )?.hasResolved ) {
+				loadBranch?.( id );
+			}
+		},
+		[ getBranch, loadBranch ]
+	);
+	const {
+		detectDrop,
+		displacement: displacementAt,
+		dropFrom,
+		dropPlaces,
+		finish: finishDrop,
+		keyboardCoordinates,
+		place,
+		start: startDrop,
+	} = useTreeDrop( {
+		tree,
+		indent: TREE_INDENT,
+		expandedIds,
+		onExpand: expand,
+		onPreload: preload,
+		// Nothing else below takes documents.
+		endReach: Infinity,
+	} );
+
+	const displacement = useMemo( () => {
+		if ( ! tree || rows.length === 0 ) {
+			return null;
+		}
+		// Rows that just showed up have no box yet: the gap stays as it is
+		// until they do.
+		if ( measured.tree !== tree ) {
+			return shownRef.current;
+		}
+		const next = displacementAt( rows, place );
+		// Boxes in the list, which scrolls with its rows.
+		const inList = ( box ) =>
+			box && { ...box, left: box.left - rows[ 0 ].listLeft };
+		return {
+			...next,
+			placeholder: inList( next.placeholder ),
+			parent: inList( next.parent ),
+		};
+	}, [ displacementAt, measured, place, rows, tree ] );
+	shownRef.current = displacement;
+
+	// Before the rows move, so they slide, and off before they go back.
+	useLayoutEffect( () => {
+		if ( ! draggedId ) {
+			return undefined;
+		}
+		const { classList } = document.body;
+		classList.add( ROW_DRAGGING_CLASS );
+		return () => classList.remove( ROW_DRAGGING_CLASS );
+	}, [ draggedId ] );
+	useRowDisplacement( rows, displacement );
+
+	useLayoutEffect( () => {
+		const list = listRef.current;
+		const settle = settleRef.current;
+		if ( ! list || ( ! tree && ! settle ) ) {
+			return;
+		}
+		const next = measureRows(
+			list,
+			new Set( visible.depths.keys() ),
+			expandedIds
+		);
+		if ( tree ) {
+			// A row that opens under the dragged one pushes the rest down.
+			if ( rowsRef.current.length > 0 ) {
+				slideRows(
+					new Map(
+						rowsRef.current.map( ( { rowId, rect } ) => [
+							rowId,
+							rect.top,
+						] )
+					),
+					next,
+					DROP_RETURN_DURATION
+				);
+			}
+			rowsRef.current = next;
+			setMeasured( { rows: next, tree } );
+			return;
+		}
+		// The drag is over: from where each row was on screen to its place.
+		settleRef.current = null;
+		slideRows(
+			settle.tops,
+			next.filter( ( { rowId } ) => rowId !== settle.draggedId ),
+			settle.duration
+		);
+		rowsRef.current = [];
+		setMeasured( NOT_MEASURED );
+	}, [ expandedIds, tree, visible ] );
+
+	const getScrollers = useCallback(
+		() => getScrollableAncestors( listRef.current ),
 		[]
 	);
-	const sensors = useSidebarSensors( coordinateGetter );
+	useEdgeScroll( {
+		isDragging: draggedId !== null,
+		pointerRef,
+		getScrollers,
+	} );
 
-	const clearAutoExpandTimer = useCallback( () => {
-		if ( autoExpandTimerRef.current ) {
-			clearTimeout( autoExpandTimerRef.current );
-			autoExpandTimerRef.current = null;
-		}
-	}, [] );
+	// The rows count from the list, wherever it has scrolled to.
+	const collisionDetection = useCallback(
+		( args ) => {
+			const { pointerCoordinates: pointer } = args;
+			pointerRef.current = pointer;
+			return detectDrop(
+				{
+					...args,
+					pointerCoordinates: pointer && {
+						x: pointer.x,
+						y:
+							pointer.y -
+							listRef.current.getBoundingClientRect().top,
+					},
+				},
+				rowsRef.current
+			);
+		},
+		[ detectDrop ]
+	);
+	const coordinateGetter = useCallback(
+		( event, args ) => {
+			const next = keyboardCoordinates( event, args, rowsRef.current );
+			return (
+				next && {
+					x: next.x,
+					y: next.y + listRef.current.getBoundingClientRect().top,
+				}
+			);
+		},
+		[ keyboardCoordinates ]
+	);
+	const sensors = useSidebarSensors( coordinateGetter );
 
 	const saveMove = useCallback(
 		async ( updates, records ) => {
@@ -441,122 +476,125 @@ export default function useSidebarDnd( {
 			finishLanding();
 			keyboardDragRef.current =
 				activatorEvent?.type?.startsWith( 'key' ) ?? false;
-			const id = active?.data?.current?.pageId ?? null;
-			setDraggedId( id );
+			rowsRef.current = [];
+			startDrop( {
+				isRtl:
+					window.getComputedStyle( listRef.current ).direction ===
+					'rtl',
+				screenWidth:
+					activatorEvent?.type === 'touchstart'
+						? window.innerWidth
+						: null,
+			} );
+			setIsMoving( true );
+			setDraggedId( active?.data?.current?.pageId ?? null );
 		},
-		[ finishLanding ]
+		[ finishLanding, startDrop ]
 	);
 
 	const handleDragOver = useCallback(
 		( { over } ) => {
-			const drop = resolveDrop(
-				over ? parseDropId( over.id ) : null,
-				draggedId,
-				pages,
-				expandedIds
-			);
-			clearAutoExpandTimer();
-			if (
-				! drop ||
-				! draggedId ||
-				! dropDestination( draggedId, drop.targetId, drop.zone, pages )
-			) {
-				setActiveDrop( null );
-				return;
-			}
-			setActiveDrop( drop );
-
-			// Load what's inside a row as soon as the drag is over it, so a
-			// drop there can show in place; open it once the pointer rests.
-			if (
-				drop.zone === 'inside' &&
-				! expandedIds.has( drop.targetId )
-			) {
-				const target = pages.find( ( r ) => r.id === drop.targetId );
-				if (
-					target?.cortext_has_tree_children !== false &&
-					! getBranch?.( drop.targetId )?.hasResolved
-				) {
-					loadBranch?.( drop.targetId );
-				}
-				autoExpandTimerRef.current = setTimeout( () => {
-					expand( drop.targetId );
-				}, AUTO_EXPAND_DELAY );
-			}
+			dropFrom( over );
 		},
-		[
-			draggedId,
-			pages,
-			expandedIds,
-			expand,
-			getBranch,
-			loadBranch,
-			clearAutoExpandTimer,
-		]
+		[ dropFrom ]
+	);
+
+	// Ends the drag with the copy on its way to the document's place, and the
+	// other rows to theirs.
+	const land = useCallback(
+		( duration ) => {
+			const { top } = listRef.current.getBoundingClientRect();
+			settleRef.current = {
+				draggedId,
+				duration,
+				tops: new Map(
+					rowsRef.current
+						.filter(
+							( { rowId } ) =>
+								! treeRef.current?.movingIds.has( rowId )
+						)
+						.map( ( { rowId, el } ) => [
+							rowId,
+							el.getBoundingClientRect().top - top,
+						] )
+				),
+			};
+			scrollRef.current = getScrollers().map( ( node ) => ( {
+				node,
+				top: node.scrollTop,
+			} ) );
+			pointerRef.current = null;
+			const isKeyboard = keyboardDragRef.current;
+			finishDrop();
+			setDraggedId( null );
+			prepareLanding(
+				() => {
+					setIsMoving( false );
+					if ( isKeyboard ) {
+						focusDocumentRow( draggedId );
+					}
+				},
+				{ duration }
+			);
+		},
+		[ draggedId, finishDrop, getScrollers, prepareLanding ]
+	);
+
+	// On a drop, dnd-kit scrolls the document's old place back into view. The
+	// list has to stay where it is.
+	const dropAnimation = useCallback(
+		( args ) => {
+			scrollRef.current.forEach( ( { node, top } ) => {
+				node.scrollTop = top;
+			} );
+			scrollRef.current = [];
+			return landingAnimation( args );
+		},
+		[ landingAnimation ]
 	);
 
 	const handleDragEnd = useCallback(
 		( event ) => {
-			const activeId = draggedId;
+			const current = treeRef.current;
 			// Holding a row and letting go opens its menu (DocumentRow).
-			const over = isPressAndHold( event ) ? null : event.over;
-			const drop = resolveDrop(
-				over ? parseDropId( over.id ) : null,
-				activeId,
-				recordsRef.current,
-				expandedIds
-			);
-			setDraggedId( null );
-			setActiveDrop( null );
-			clearAutoExpandTimer();
-
-			const isKeyboard = keyboardDragRef.current;
+			const drop = isPressAndHold( event )
+				? null
+				: parseDropId( event.over?.id );
+			const destination =
+				current && drop ? subItemDestination( drop, current ) : null;
 			const move =
-				drop && activeId ? moveDocument( activeId, drop ) : null;
-			if ( move && ! move.shown && isKeyboard ) {
-				move.saved.then( () => focusDocumentRow( activeId ) );
+				destination && ! destination.isOrigin
+					? moveDocument( draggedId, drop )
+					: null;
+			if ( move && ! move.shown && keyboardDragRef.current ) {
+				move.saved.then( () => focusDocumentRow( draggedId ) );
 			}
-			if ( move?.shown ) {
+			if ( move?.shown && copyRef.current ) {
 				// The copy's content moves to the new depth as it lands.
-				const copy = copyRef.current;
-				if ( copy ) {
-					copy.style.transition = `padding-inline-start ${ DROP_MOVE_DURATION }ms ${ DROP_EASING }`;
-					copy.style.setProperty(
-						'--cortext-depth',
-						String( dropDepth( drop, recordsRef.current ) )
-					);
-				}
+				copyRef.current.style.transition = `padding-inline-start ${ DROP_MOVE_DURATION }ms ${ DROP_EASING }`;
+				copyRef.current.style.setProperty(
+					'--cortext-depth',
+					String( subItemDropDepth( drop, current ) )
+				);
 			}
-			prepareLanding(
-				isKeyboard ? () => focusDocumentRow( activeId ) : null,
-				{
-					// A move into a place still loading lands the copy home
-					// first; the document moves once the place has loaded.
-					duration: move?.shown
-						? DROP_MOVE_DURATION
-						: DROP_RETURN_DURATION,
-				}
+			// A move into a place still loading lands the copy home first; the
+			// document moves once the place has loaded. What's under a document
+			// comes back out with it, which takes longer.
+			const isAlone =
+				current?.records.length === current?.others.length + 1;
+			land(
+				move?.shown && isAlone
+					? DROP_MOVE_DURATION
+					: DROP_RETURN_DURATION
 			);
 		},
-		[
-			draggedId,
-			expandedIds,
-			moveDocument,
-			prepareLanding,
-			clearAutoExpandTimer,
-		]
+		[ draggedId, land, moveDocument ]
 	);
 
-	const handleDragCancel = useCallback( () => {
-		const activeId = draggedId;
-		setDraggedId( null );
-		setActiveDrop( null );
-		clearAutoExpandTimer();
-		prepareLanding(
-			keyboardDragRef.current ? () => focusDocumentRow( activeId ) : null,
-			{ duration: DROP_RETURN_DURATION }
-		);
-	}, [ draggedId, clearAutoExpandTimer, prepareLanding ] );
+	const handleDragCancel = useCallback(
+		() => land( DROP_RETURN_DURATION ),
+		[ land ]
+	);
 
 	// Documents and places by name, for screen readers.
 	const accessibility = useMemo( () => {
@@ -565,50 +603,31 @@ export default function useSidebarDnd( {
 		return {
 			announcements: dragAnnouncements( ( item ) => {
 				const drop = parseDropId( item.id );
-				if ( ! drop ) {
-					return titleOf( item.data?.current?.pageId );
-				}
-				const draggedPageId = treeRef.current.draggedId;
-				const place = resolveDrop(
-					drop,
-					draggedPageId,
-					pages,
-					expandedIds
-				);
-				// A place it can't go has no name, so it is heard as none.
-				if (
-					! place ||
-					! dropDestination(
-						draggedPageId,
-						place.targetId,
-						place.zone,
-						pages
-					)
-				) {
-					return '';
-				}
-				return dropPlaceName( place.zone, titleOf( place.targetId ) );
+				return drop
+					? dropPlaceName( drop.zone, titleOf( drop.targetId ) )
+					: titleOf( item.data?.current?.pageId );
 			} ),
+			screenReaderInstructions: treeDragInstructions(),
 		};
-	}, [ pages, expandedIds ] );
+	}, [ pages ] );
 
 	const draggedPage = draggedId
 		? pages.find( ( p ) => p.id === draggedId )
 		: null;
-	const draggedDepth = draggedId
-		? collectAncestorIds( draggedId, pages ).length
-		: 0;
+	const draggedDepth = visible.depths.get( draggedId ) ?? 0;
 
 	return {
 		sensors,
 		accessibility,
-		collisionDetection: treeCollisionDetection,
+		collisionDetection,
 		dropAnimation,
 		copyRef,
-		draggedId,
 		draggedPage,
 		draggedDepth,
-		activeDrop,
+		displacement,
+		dropPlaces,
+		isMoving,
+		listRef,
 		moveDocument,
 		moveDocumentInto,
 		handlers: {

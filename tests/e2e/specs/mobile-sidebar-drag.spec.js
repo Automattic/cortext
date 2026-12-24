@@ -127,14 +127,22 @@ test.describe( 'Sidebar documents on a touch screen', () => {
 		await finger.down( from );
 		await page.waitForTimeout( HOLD );
 		await expect( copy( page ) ).toBeVisible();
-		const to = await middleOf( rowOf( page, 1 ) );
+		// Up to the gap below the second document, then right to go inside it.
+		const to = await middleOf( rowOf( page, 2 ) );
 		for ( let step = 1; step <= 8; step++ ) {
 			await finger.move( {
 				x: from.x,
-				y: from.y + ( ( to.y - from.y ) * step ) / 8,
+				y: from.y + ( ( to.y - 8 - from.y ) * step ) / 8,
 			} );
 		}
-		await expect( rowOf( page, 1 ) ).toHaveClass( /is-drop-inside/ );
+		for ( let step = 1; step <= 6; step++ ) {
+			await finger.move( { x: from.x + step * 8, y: to.y - 8 } );
+		}
+		await expect(
+			page.locator(
+				'#cortext-sidebar .cortext-row-drop-placeholder--parent'
+			)
+		).toBeVisible();
 		await finger.up();
 		await expect
 			.poll( async () => {
