@@ -881,6 +881,18 @@
 		.cortext-sidebar__quick-action-kbd {
 			display: none;
 		}
+
+		// Beside the actions button, a tap meant for it added a document. Its
+		// menu adds them too, so it takes the room.
+		.cortext-sidebar__add-child {
+			display: none;
+		}
+
+		.cortext-sidebar__menu.components-button {
+			width: 44px;
+			height: var(--cortext-row-height);
+			justify-content: center;
+		}
 	}
 
 	&[data-drawer="closed"]:dir(rtl) {
