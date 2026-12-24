@@ -339,10 +339,10 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	/**
 	 * Matches date values that overlap an inclusive `[from, to]` range.
 	 *
-	 * A stored value is a single date or a `start/end` interval.
-	 * `SUBSTRING_INDEX( v, '/', -1 )` returns the whole value when there is
-	 * no slash, so a single date is treated as a range that starts and ends
-	 * on itself.
+	 * A stored value is a single date or a `start/end` interval. `INSTR()`
+	 * returns 0 when there is no slash, so the end of a single date is the
+	 * whole value: a range that starts and ends on itself. SQLite, which the
+	 * desktop app uses, has no `SUBSTRING_INDEX()`.
 	 *
 	 * @param array $clause Filter clause whose value is `[from, to]`.
 	 * @return array{join:string[],where:string[]}
@@ -352,13 +352,15 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		$key   = (string) ( $clause['key'] ?? '' );
 		$range = is_array( $clause['value'] ?? null ) ? array_values( $clause['value'] ) : array( '', '' );
+		$to    = (string) ( $range[1] ?? '' );
 		$alias = $this->next_table_alias();
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$where = $wpdb->prepare(
-			"( {$alias}.meta_key = %s AND SUBSTRING_INDEX( {$alias}.meta_value, '/', 1 ) <= %s AND SUBSTRING_INDEX( {$alias}.meta_value, '/', -1 ) >= %s )",
+			"( {$alias}.meta_key = %s AND ( {$alias}.meta_value <= %s OR {$alias}.meta_value LIKE %s ) AND SUBSTR( {$alias}.meta_value, INSTR( {$alias}.meta_value, '/' ) + 1 ) >= %s )",
 			$key,
-			(string) ( $range[1] ?? '' ),
+			$to,
+			$wpdb->esc_like( $to ) . '/%',
 			(string) ( $range[0] ?? '' )
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -381,13 +383,15 @@ final class RowsMetaQuery extends WP_Meta_Query {
 		global $wpdb;
 
 		$key   = (string) ( $clause['key'] ?? '' );
+		$value = (string) ( $clause['value'] ?? '' );
 		$alias = $this->next_table_alias();
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$where = $wpdb->prepare(
-			"( {$alias}.meta_key = %s AND SUBSTRING_INDEX( {$alias}.meta_value, '/', 1 ) > %s )",
+			"( {$alias}.meta_key = %s AND {$alias}.meta_value > %s AND {$alias}.meta_value NOT LIKE %s )",
 			$key,
-			(string) ( $clause['value'] ?? '' )
+			$value,
+			$wpdb->esc_like( $value ) . '/%'
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 

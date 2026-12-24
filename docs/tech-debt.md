@@ -699,7 +699,7 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **What.** The PHP tests run on WorDBless, which keeps posts in memory and answers any other SQL with nothing. `InMemoryPostsQuery` and `InMemoryTermStore` stand in for simple `WP_Query` and term lookups, so a test can insert documents and list them, but the SQL Cortext writes itself never runs there.
 
-A second suite, `composer test:database`, installs WordPress in MySQL or MariaDB. It covers the filters, sorts, grouping, search, paging, calculations and sub-items of `GET /cortext/v1/rows`, from post meta and from the field-value index, and the manual order. What it doesn't cover yet: public views, option migrations, numbering ID properties and counting a trait's documents.
+A second suite, `composer test:database`, installs WordPress in MySQL, MariaDB or SQLite. It covers the filters, sorts, grouping, search, paging, calculations and sub-items of `GET /cortext/v1/rows`, from post meta and from the field-value index, and the manual order. What it doesn't cover yet: public views, option migrations, numbering ID properties and counting a trait's documents.
 
 A few classes also carry a branch that only runs under WorDBless (`is_wordbless_active()`), because their SQL can't run there. The tests that go through one check a second implementation, not the one people use.
 

@@ -172,7 +172,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 
 		$this->assertStringContainsString( "'2026-06-01T22:00:00+00:00'", $datetime_on['where'] );
 		$this->assertStringContainsString( "'2026-06-02T21:59:59+00:00'", $datetime_on['where'] );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) <= '2026-06-02'", $date_on['where'] );
+		$this->assertStringContainsString( "( wp_postmeta.meta_value <= '2026-06-02' OR wp_postmeta.meta_value LIKE '2026-06-02/", $date_on['where'] );
 		$this->assertStringContainsString( "'2026-06-02T09:00:00+00:00'", $after['where'] );
 	}
 
@@ -368,15 +368,15 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 
 		// A range from last week to next week overlaps this week.
 		$between = $compile( "field-{$date_id}", 'between', array( '2026-05-24', '2026-05-18' ) );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) <= '2026-05-24'", $between['where'] );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', -1 ) >= '2026-05-18'", $between['where'] );
+		$this->assertStringContainsString( "( wp_postmeta.meta_value <= '2026-05-24' OR wp_postmeta.meta_value LIKE '2026-05-24/", $between['where'] );
+		$this->assertStringContainsString( "SUBSTR( wp_postmeta.meta_value, INSTR( wp_postmeta.meta_value, '/' ) + 1 ) >= '2026-05-18'", $between['where'] );
 
 		$on = $compile( "field-{$datetime_id}", 'on', '2026-05-20' );
 		$this->assertStringContainsString( "<= '2026-05-20T23:59:59+00:00'", $on['where'] );
 		$this->assertStringContainsString( ">= '2026-05-20T00:00:00+00:00'", $on['where'] );
 
 		$after = $compile( "field-{$date_id}", 'after', '2026-05-20' );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) > '2026-05-20'", $after['where'] );
+		$this->assertStringContainsString( "wp_postmeta.meta_value > '2026-05-20' AND wp_postmeta.meta_value NOT LIKE '2026-05-20/", $after['where'] );
 	}
 
 	public function test_group_nesting_allows_two_nested_levels_and_rejects_third(): void {

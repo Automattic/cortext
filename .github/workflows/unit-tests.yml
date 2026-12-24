@@ -45,7 +45,7 @@ jobs:
                     changed_files="$(git diff --name-only "$base" "$head")"
                   fi
 
-                  php_paths='^(\.github/workflows/unit-tests\.yml|composer\.(json|lock)|phpunit(-database)?\.xml\.dist|cortext\.php|includes/|templates/|tests/(php|database)/)'
+                  php_paths='^(\.github/workflows/unit-tests\.yml|composer\.(json|lock)|phpunit(-database)?\.xml\.dist|apps/desktop/scripts/downloads\.mjs|cortext\.php|includes/|templates/|tests/(php|database)/)'
                   js_paths='^(\.github/workflows/unit-tests\.yml|package\.json|pnpm-lock\.yaml|jest\.config\.js|scripts/(bump-release-version|release-notes|update-readme-changelog)\.mjs|src/|tests/js/|tests/node/)'
 
                   if [ -n "$changed_files" ] && grep -Eq "$php_paths" <<< "$changed_files"; then
@@ -107,7 +107,7 @@ jobs:
             - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
               with:
                   php-version: '8.1'
-                  extensions: mysqli
+                  extensions: mysqli, pdo_sqlite
                   tools: composer:v2
                   coverage: none
 
@@ -119,6 +119,16 @@ jobs:
             - run: composer install --no-interaction --prefer-dist
 
             - run: composer run test:database
+
+            # The database of the desktop app, with the plugin version it ships.
+            - name: Run the same tests on SQLite
+              run: |
+                  zip="$(node --input-type=module -e "
+                    import { fetchPinned, SQLITE_PLUGIN } from './apps/desktop/scripts/downloads.mjs';
+                    process.stdout.write( '\n' + await fetchPinned( SQLITE_PLUGIN, process.env.RUNNER_TEMP ) );
+                  " | tail -n 1)"
+                  unzip -q "$zip" -d "$RUNNER_TEMP/sqlite"
+                  CORTEXT_TEST_SQLITE_PLUGIN="$RUNNER_TEMP/sqlite/sqlite-database-integration" composer run test:database
 
     js:
         name: JavaScript
