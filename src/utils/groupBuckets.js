@@ -281,9 +281,8 @@ function groupLabel( base, group ) {
 
 /**
  * The field DataViews groups a view by, built on the property it's grouped
- * by, or null when there's no such property. It stays sortable, so rows
- * sorted on the client keep its groups in order; DataViews would also list
- * it as a sort, so the copy DataViews gets can't sort.
+ * by, or null when there's no such property. The rows come in the order of
+ * their groups, and DataViews keeps it.
  *
  * @param {Object} base    The grouped field, as DataViews takes it.
  * @param {Object} groupBy Saved `groupBy`.
@@ -296,45 +295,24 @@ export function groupBucketField( base, groupBy ) {
 	}
 	const by = wayOf( base, groupBy );
 	const empty = __( 'Empty', 'cortext' );
-	// What each group's name stands for, to sort them.
-	const values = new Map();
 	return {
 		id,
 		label: base.label,
 		type: 'text',
 		enableHiding: false,
+		enableSorting: false,
 		filterBy: false,
 		getValue: ( { item } ) => {
 			if ( by === null ) {
 				const value = base.getValue( { item } ) ?? '';
-				const name = value === '' ? empty : valueLabel( base, value );
-				values.set( name, value );
-				return name;
+				return value === '' ? empty : valueLabel( base, value );
 			}
 			const { group } = item;
 			if ( group?.field !== base.id || group.by !== by ) {
 				// The rows of the view before this one, until its own load.
 				return '…';
 			}
-			const name =
-				group.value === null ? empty : groupLabel( base, group );
-			values.set( name, group.order );
-			return name;
-		},
-		sort: ( a, b, direction ) => {
-			const [ first, second ] = [ values.get( a ), values.get( b ) ];
-			if ( by !== null ) {
-				// Already in the view's direction, with the empty group last.
-				return first - second;
-			}
-			// Rows without a value go last either way.
-			if ( first === '' || second === '' ) {
-				return Number( first === '' ) - Number( second === '' );
-			}
-			return typeof base.sort === 'function'
-				? base.sort( first, second, direction )
-				: String( first ).localeCompare( String( second ) ) *
-						( direction === 'desc' ? -1 : 1 );
+			return group.value === null ? empty : groupLabel( base, group );
 		},
 	};
 }

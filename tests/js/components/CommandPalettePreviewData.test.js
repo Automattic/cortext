@@ -142,7 +142,6 @@ describe( 'PreviewTable', () => {
 			expect.objectContaining( {
 				view: expect.objectContaining( { type: 'grid', perPage: 8 } ),
 				showPagination: false,
-				isServerPaginated: true,
 			} )
 		);
 		// A collection's own table sits under its title already.

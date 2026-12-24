@@ -81,7 +81,6 @@ async function fetchSubItems( queryArgs, parentIds ) {
  * @param {Object[]} options.rows         The page's top-level rows.
  * @param {number}   options.loadSeq      Changes each time the page is read again.
  * @param {?Object}  options.queryArgs    Query arguments of the page's rows request.
- * @param {Function} [options.sortRows]   Orders one parent's sub-items when the view sorts in the browser.
  * @param {Function} [options.onError]    Called when a row's sub-items can't be read.
  * @return {Object} The rows to show, each one's depth, which are open, and
  *                  ways to open one, toggle one, read a closed one's sub-items ahead,
@@ -93,7 +92,6 @@ export default function useSubItemRows( {
 	rows,
 	loadSeq,
 	queryArgs,
-	sortRows,
 	onError,
 } ) {
 	const [ expanded, setExpanded ] = useState( () => ( {
@@ -348,14 +346,9 @@ export default function useSubItemRows( {
 	const shown = useMemo(
 		() =>
 			isNested
-				? flattenSubItems(
-						rows,
-						childrenByParent,
-						expandedIds,
-						sortRows
-				  )
+				? flattenSubItems( rows, childrenByParent, expandedIds )
 				: { rows, depths: NO_SUB_ITEMS },
-		[ childrenByParent, expandedIds, isNested, rows, sortRows ]
+		[ childrenByParent, expandedIds, isNested, rows ]
 	);
 
 	return {

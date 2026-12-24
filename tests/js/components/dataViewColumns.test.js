@@ -199,6 +199,24 @@ const IMPORTED_VIEW_KEYS = [
 ];
 
 describe( 'normalizeView', () => {
+	it( 'drops a group by a property that can no longer group', () => {
+		const view = {
+			fields: [ TITLE_FIELD_ID ],
+			groupBy: { field: 'field-1', direction: 'asc' },
+		};
+		const grouped = ( field ) =>
+			normalizeView( view, [ TITLE_FIELD_ID, 'field-1' ], {
+				fields: [ { id: 'field-1', ...field } ],
+			} ).groupBy;
+
+		expect(
+			grouped( { cortextFieldType: 'select', sortable: true } )
+		).toEqual( view.groupBy );
+		expect(
+			grouped( { cortextFieldType: 'files', sortable: true } )
+		).toBeUndefined();
+	} );
+
 	const baseView = () => ( {
 		type: 'table',
 		fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
@@ -336,7 +354,11 @@ describe( 'normalizeView', () => {
 				{
 					fields: [
 						{ id: TITLE_FIELD_ID, cortextType: 'title' },
-						{ id: 'field-1', cortextType: 'select' },
+						{
+							id: 'field-1',
+							cortextType: 'select',
+							sortable: true,
+						},
 						{ id: 'field-2', cortextType: 'number' },
 					],
 				}

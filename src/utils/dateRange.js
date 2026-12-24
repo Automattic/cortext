@@ -34,15 +34,3 @@ export function joinDateRange( start, end ) {
 export function dateRangeStart( value ) {
 	return parseDateRange( value )?.start ?? value;
 }
-
-export function dateRangeEnd( value ) {
-	const parts = parseDateRange( value );
-	return parts?.end ?? parts?.start ?? value;
-}
-
-// DataViews' date sort with ranges ordered by their start.
-export function sortByDateRangeStart( a, b, direction ) {
-	const timeA = new Date( dateRangeStart( a ) ).getTime();
-	const timeB = new Date( dateRangeStart( b ) ).getTime();
-	return direction === 'asc' ? timeA - timeB : timeB - timeA;
-}

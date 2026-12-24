@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { DataForm, filterSortAndPaginate } from '@wordpress/dataviews/wp';
+import { DataForm } from '@wordpress/dataviews/wp';
 
 import {
 	dataViewsFilterByForType,
@@ -158,31 +158,7 @@ describe( 'mapField', () => {
 			'group:done',
 			'a',
 		] );
-		expect( status.sort( 'a', '', 'asc' ) ).toBeLessThan( 0 );
 		expect( plain.elements.map( ( e ) => e.value ) ).toEqual( [ 'a' ] );
-	} );
-
-	it( 'sorts a Status and a plain select by option order', () => {
-		const options =
-			'[{"value":"b","label":"B","group":"todo"},{"value":"a","label":"A","group":"done"}]';
-		const status = mapField(
-			baseField( { type: 'select', status_groups: true, options } )
-		);
-		const plain = mapField( baseField( { type: 'select', options } ) );
-
-		expect( status.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
-		expect( status.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
-		expect( status.sort( '', 'a', 'asc' ) ).toBeGreaterThan( 0 );
-		expect( plain.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
-		expect( plain.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
-		expect( plain.sort( 'a', '', 'desc' ) ).toBeLessThan( 0 );
-		// Values outside the options fall back to the stored value.
-		expect( plain.sort( 'b', 'zz', 'asc' ) ).toBeLessThan( 0 );
-		expect( plain.sort( 'yy', 'zz', 'asc' ) ).toBeLessThan( 0 );
-		expect( plain.sort( 'yy', 'zz', 'desc' ) ).toBeGreaterThan( 0 );
-
-		const noOptions = mapField( baseField( { type: 'select' } ) );
-		expect( noOptions.sort( 'beta', 'alpha', 'asc' ) ).toBeGreaterThan( 0 );
 	} );
 
 	it( 'carries server query capabilities from the REST field record', () => {
@@ -355,14 +331,6 @@ describe( 'mapField', () => {
 		).toBe( 'beta' );
 	} );
 
-	it( 'sorts number field values numerically with empty values last', () => {
-		const mapped = mapField( baseField( { type: 'number' } ) );
-
-		expect( mapped.sort( '2', '10', 'asc' ) ).toBeLessThan( 0 );
-		expect( mapped.sort( '2', '10', 'desc' ) ).toBeGreaterThan( 0 );
-		expect( mapped.sort( '', '10', 'asc' ) ).toBeGreaterThan( 0 );
-	} );
-
 	it( "maps checkbox to DataViews 'boolean' values", () => {
 		const mapped = mapField( baseField( { type: 'checkbox' } ) );
 
@@ -414,49 +382,13 @@ describe( 'mapField', () => {
 		expect( mapped.getValueFormatted( { item } ) ).toBe( 'Bo, Ana' );
 	} );
 
-	it( 'counts a guest-only person row as not empty but filters it as nobody', () => {
+	it( 'filters a guest-only person row as nobody', () => {
 		const mapped = mapField( baseField( { type: 'person' } ) );
 		const item = {
 			meta: { 'field-5': [ { id: 0, guest: true, name: 'Rosa' } ] },
 		};
 
-		expect( mapped.getCalculationValue( { item } ) ).toHaveLength( 1 );
 		expect( mapped.getValue( { item } ) ).toEqual( [] );
-	} );
-
-	it( 'leaves guests out of the person sort, like the server', () => {
-		const mapped = mapField( baseField( { type: 'person' } ) );
-		const zedAndGuest = {
-			meta: {
-				'field-5': [
-					{ id: 1, name: 'Zed' },
-					{ id: 0, guest: true, name: 'Ana' },
-				],
-			},
-		};
-		const bo = { meta: { 'field-5': [ { id: 2, name: 'Bo' } ] } };
-
-		expect( mapped.sort( zedAndGuest, bo, 'asc' ) ).toBe( 1 );
-		expect( mapped.getValue( { item: zedAndGuest } ) ).toEqual( [ 1 ] );
-	} );
-
-	it( 'sorts person rows by their alphabetically first name', () => {
-		const mapped = mapField( baseField( { type: 'person' } ) );
-		const row = ( ...names ) => ( {
-			meta: {
-				'field-5': names.map( ( name, index ) => ( {
-					id: index + 1,
-					name,
-				} ) ),
-			},
-		} );
-
-		expect( mapped.sort( row( 'Zoe', 'Ana' ), row( 'Bo' ), 'asc' ) ).toBe(
-			-1
-		);
-		expect( mapped.sort( row( 'Zoe', 'Ana' ), row( 'Bo' ), 'desc' ) ).toBe(
-			1
-		);
 	} );
 
 	it( "maps files to an editable, sortable DataViews 'array'", () => {
@@ -489,30 +421,6 @@ describe( 'mapField', () => {
 		expect( mapped.relationMultiple ).toBe( false );
 	} );
 
-	it( 'sorts relations by the first chip title, ignoring case, with empty values last', () => {
-		const { sort } = mapField( baseField( { type: 'relation' } ) );
-		const mangoThenApple = [
-			{ id: 30, title: { raw: 'Mango' } },
-			{ id: 10, title: { raw: 'Apple' } },
-		];
-		const zebra = [ { id: 40, title: { raw: 'zebra' } } ];
-
-		expect( sort( mangoThenApple, zebra, 'asc' ) ).toBeLessThan( 0 );
-		expect( sort( mangoThenApple, zebra, 'desc' ) ).toBeGreaterThan( 0 );
-		expect(
-			sort(
-				[ { id: 10, title: { raw: 'Apple' } } ],
-				[ { id: 11, title: { raw: 'apple' } } ],
-				'asc'
-			)
-		).toBe( 0 );
-		expect( sort( [], zebra, 'asc' ) ).toBeGreaterThan( 0 );
-		expect( sort( [], zebra, 'desc' ) ).toBeGreaterThan( 0 );
-		expect(
-			sort( [ { id: 12, title: { raw: '' } } ], zebra, 'asc' )
-		).toBeLessThan( 0 );
-	} );
-
 	it( "maps numeric rollups to read-only DataViews 'number' fields", () => {
 		const mapped = mapField(
 			baseField( {
@@ -527,7 +435,6 @@ describe( 'mapField', () => {
 		expect( mapped.editable ).toBe( false );
 		expect( mapped.enableSorting ).toBe( true );
 		expect( mapped.rollupAggregator ).toBe( 'sum' );
-		expect( mapped.sort( 2, 10, 'asc' ) ).toBeLessThan( 0 );
 		expect(
 			mapped.getValueFormatted( {
 				item: { 'field-5': 12.34 },
@@ -623,25 +530,6 @@ describe( 'mapField', () => {
 		expect(
 			screen.queryByText( 'Target property changed type' )
 		).toBeNull();
-	} );
-
-	it( 'sorts numeric rollups through the DataViews client pipeline', () => {
-		const mapped = mapField(
-			baseField( { type: 'rollup', rollup_aggregator: 'sum' } )
-		);
-		const items = [
-			{ id: 'high', meta: { 'field-5': 10 } },
-			{ id: 'low', meta: { 'field-5': 2 } },
-		];
-		const sort = ( direction ) =>
-			filterSortAndPaginate(
-				items,
-				{ sort: { field: mapped.id, direction } },
-				[ mapped ]
-			).data.map( ( item ) => item.id );
-
-		expect( sort( 'asc' ) ).toEqual( [ 'low', 'high' ] );
-		expect( sort( 'desc' ) ).toEqual( [ 'high', 'low' ] );
 	} );
 
 	it( "maps latest rollups against a date target to read-only DataViews 'date' fields", () => {
@@ -936,14 +824,6 @@ describe( 'systemFields', () => {
 			{ value: 3, label: 'Ada' },
 		] );
 		expect( systemFields( null )[ 1 ].elements ).toEqual( [ me ] );
-	} );
-
-	it( 'sorts people by name in the client', () => {
-		const { sort } = byId( 'created_by' );
-		const ada = { created_by: 'Ada', created_by_id: 9 };
-		const grace = { created_by: 'Grace', created_by_id: 1 };
-		expect( sort( ada, grace, 'asc' ) ).toBeLessThan( 0 );
-		expect( sort( ada, grace, 'desc' ) ).toBeGreaterThan( 0 );
 	} );
 
 	it( 'renders system icons in their table headers', () => {

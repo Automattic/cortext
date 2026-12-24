@@ -7398,7 +7398,7 @@ test.describe( 'Collection view block', () => {
 				.toBeGreaterThan( 0 );
 			expect(
 				calculationRowRequestUrls().some( ( url ) =>
-					url.includes( 'per_page=100' )
+					url.includes( 'per_page=200' )
 				)
 			).toBe( false );
 			expect(

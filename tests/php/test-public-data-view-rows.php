@@ -663,7 +663,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	/**
-	 * Boards, calendars and unsortable groups load every row of the view.
+	 * Boards and calendars load every row of the view.
 	 *
 	 * @dataProvider views_that_need_every_row
 	 *
@@ -681,24 +681,26 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 
 	public static function views_that_need_every_row(): array {
 		return array(
-			'board'            => array(
+			'board'    => array(
 				array(
 					'type'   => 'board',
 					'search' => 'needle',
 				),
 			),
-			'calendar'         => array(
+			'calendar' => array(
 				array(
 					'type'   => 'calendar',
 					'search' => 'needle',
 				),
 			),
-			'unsortable group' => array(
-				array(
-					'groupBy' => array( 'field' => 'field-999' ),
-				),
-			),
 		);
+	}
+
+	public function test_a_group_the_server_cant_make_is_left_out(): void {
+		$init = $this->render_init( array( 'groupBy' => array( 'field' => 'field-999' ) ) );
+
+		$this->assertSame( 'pages', $init['rows']['mode'] );
+		$this->assertArrayNotHasKey( 'groupBy', $init['view'] );
 	}
 
 	/**

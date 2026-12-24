@@ -7,6 +7,7 @@
  */
 
 import { sanitizeCalculations } from './tableCalculations';
+import { isGroupableField } from '../utils/groupBuckets';
 import { sortFromList, sortList } from '../utils/viewSorts';
 import { hasSystemFieldIcon } from './fields/systemFieldIconIds';
 import {
@@ -125,8 +126,8 @@ export function pruneFiltersForFields( filters, validIds ) {
 }
 
 // Keeps a saved sort only while its field exists and can still be sorted, so
-// a property that stops sorting (deleted, or converted to Files) doesn't leave
-// the table fetching every row for a sort DataViews then ignores.
+// a property that stops sorting (deleted, or a rollup that now lists what it
+// finds) doesn't leave the table marked as sorted by it.
 function sortForFields( sort, validSet, fields ) {
 	if ( ! sort || typeof sort !== 'object' ) {
 		return sort ?? null;
@@ -197,8 +198,14 @@ export function normalizeView( view, validIds, options = {} ) {
 		view?.groupBy && typeof view.groupBy === 'object'
 			? view.groupBy
 			: undefined;
+	const groupField = currentGroupBy?.field;
 	const nextGroupBy =
-		currentGroupBy?.field && ! validSet.has( currentGroupBy.field )
+		groupField &&
+		( ! validSet.has( groupField ) ||
+			( Array.isArray( options.fields ) &&
+				! isGroupableField(
+					options.fields.find( ( { id } ) => id === groupField )
+				) ) )
 			? undefined
 			: currentGroupBy;
 	const groupByChanged = currentGroupBy !== nextGroupBy;

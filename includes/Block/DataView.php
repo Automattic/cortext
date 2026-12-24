@@ -173,6 +173,10 @@ final class DataView {
 			// The server applies the filters, and what they look for may not
 			// be on the page.
 			unset( $entry['view']['filters'] );
+			if ( null === RowsGroups::from_view( $entry['view']['groupBy'] ?? null, $schema ) ) {
+				// Its property can't group documents anymore.
+				unset( $entry['view']['groupBy'] );
+			}
 			$views[] = $entry + array( 'rows' => $rows );
 		}
 
@@ -202,10 +206,9 @@ final class DataView {
 	 * filters, the sort, the grouping and the properties from that.
 	 *
 	 * `pages` asks the server for one page at a time. `all` loads every row of
-	 * the view: the board and the calendar show them all, and a group the
-	 * server can't order by is left to the browser. `error` shows a message
-	 * instead of rows, for a view the server can't filter: showing it without
-	 * its filters would give away rows it leaves out.
+	 * the view, since the board and the calendar show them all. `error` shows a
+	 * message instead of rows, for a view the server can't filter: showing it
+	 * without its filters would give away rows it leaves out.
 	 *
 	 * For logged-out visitors the first page of the view that opens comes
 	 * along, so it paints without waiting for the network. Logged-in visitors
@@ -248,11 +251,10 @@ final class DataView {
 			'context'            => 'view',
 			PublishedView::PARAM => $signed['token'],
 		);
-		$group_by = $view['groupBy'] ?? null;
-		$group    = RowsGroups::from_view( $group_by, $schema );
+		$group    = RowsGroups::from_view( $view['groupBy'] ?? null, $schema );
 		$is_paged = ! in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true );
 		$daily    = RelativeDate::in_filters( $prepared['filters'] ) || ( $is_paged && RowsGroups::moves_with_today( $group ) );
-		if ( ! $is_paged || ( ! empty( $group_by['field'] ) && null === $group ) ) {
+		if ( ! $is_paged ) {
 			return array(
 				'url'       => $url,
 				'mode'      => 'all',

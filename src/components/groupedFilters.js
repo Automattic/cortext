@@ -1,22 +1,15 @@
 import { getDate } from '@wordpress/date';
-import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { dateRangeStart, parseDateRange } from '../utils/dateRange';
 import { usableFilters } from '../utils/filterTree';
 import { isRelativeDate, relativeDays } from '../utils/relativeDates';
-import { sortList } from '../utils/viewSorts';
 import { expandStatusGroupValues } from '../hooks/statusGroups';
 
-const MANUAL_SORT_ID = 'manual';
 const DATE_FIELD_TYPES = new Set( [ 'date', 'datetime' ] );
 const OVERLAP_OPERATORS = new Set( [ 'between', 'on', 'notOn' ] );
 
 function isGroupFilter( filter ) {
 	return Boolean( filter?.relation || filter?.filters );
-}
-
-function hasGroupFilters( filters ) {
-	return Array.isArray( filters ) && filters.some( isGroupFilter );
 }
 
 function valuesIntersect( fieldValue, filterValues ) {
@@ -133,7 +126,8 @@ function matchesLeaf( item, filter, fieldMap ) {
 
 	let fieldValue = field.getValue( { item } );
 	const filterValue = filter.value;
-	const filterValues = Array.isArray( filterValue ) ? filterValue : [];
+	const filterValues =
+		filterValue === undefined ? [] : [ filterValue ].flat();
 
 	if ( isDateFilter( filter, fieldMap ) ) {
 		if ( OVERLAP_OPERATORS.has( filter.operator ) ) {
@@ -411,58 +405,5 @@ export function valueMatchesFilters( field, value, filters ) {
 			resolveFilter( filter, fieldMap )
 		),
 		fieldMap
-	);
-}
-
-// Sorts by every sort after the first, last to first. Sorting is stable, so
-// DataViews' own sort by the first one leaves its ties in this order.
-function presorted( data, sort, fields ) {
-	return sortList( sort )
-		.slice( 1 )
-		.reduceRight(
-			( rows, entry ) =>
-				filterSortAndPaginate( rows, { sort: entry }, fields ).data,
-			data
-		);
-}
-
-export function filterSortAndPaginateWithGroups( rows, view, fields ) {
-	const data = presorted( rows, view?.sort, fields );
-	const queryView =
-		view?.sort?.field === MANUAL_SORT_ID
-			? { ...( view ?? {} ), sort: null }
-			: view;
-
-	const fieldMap = new Map( fields.map( ( field ) => [ field.id, field ] ) );
-	const filters = usableFilters( view?.filters ).map( ( filter ) =>
-		resolveFilter( filter, fieldMap )
-	);
-	// Group filters take every filter; otherwise only date filters are
-	// matched here and the rest stay with DataViews.
-	const ownFilters = hasGroupFilters( filters )
-		? filters
-		: filters.filter( ( filter ) => isDateFilter( filter, fieldMap ) );
-
-	if ( ownFilters.length === 0 ) {
-		return filterSortAndPaginate(
-			data,
-			{ ...( queryView ?? {} ), filters },
-			fields
-		);
-	}
-
-	const filteredData = ( Array.isArray( data ) ? data : [] ).filter(
-		( item ) => matchesFilters( item, ownFilters, fieldMap )
-	);
-
-	return filterSortAndPaginate(
-		filteredData,
-		{
-			...( queryView ?? {} ),
-			filters: filters.filter(
-				( filter ) => ! ownFilters.includes( filter )
-			),
-		},
-		fields
 	);
 }

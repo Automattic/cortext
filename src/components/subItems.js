@@ -25,16 +25,10 @@ export function canNestView( view ) {
  * @param {Object[]}              rows             Top-level rows.
  * @param {Map<number, Object[]>} childrenByParent Sub-items already read, by parent ID.
  * @param {Set<number>}           expandedIds      Rows that show their sub-items.
- * @param {Function}              [sortRows]       Orders the sub-items of one parent.
  * @return {{rows: Object[], depths: Map<number, number>}} The rows in the
  *         order they show, and how deep each one sits.
  */
-export function flattenSubItems(
-	rows,
-	childrenByParent,
-	expandedIds,
-	sortRows = ( level ) => level
-) {
+export function flattenSubItems( rows, childrenByParent, expandedIds ) {
 	const flat = [];
 	const depths = new Map();
 	const place = ( level, depth ) => {
@@ -50,7 +44,7 @@ export function flattenSubItems(
 				? childrenByParent.get( row.id )
 				: null;
 			if ( children?.length ) {
-				place( sortRows( children ), depth + 1 );
+				place( children, depth + 1 );
 			}
 		}
 	};
