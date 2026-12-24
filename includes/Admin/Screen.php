@@ -40,7 +40,7 @@ final class Screen {
 	// What the sidebar tree asks for (preload_paths()).
 	private const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
 	private const TREE_STATUSES  = array( 'draft', 'private', 'publish' );
-	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen';
+	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,modified_gmt';
 
 	public function register(): void {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );

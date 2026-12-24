@@ -474,7 +474,7 @@ export function useCreateCollectionDocument() {
 // Naming a draft makes it private on the server, so its address follows the
 // new title.
 export async function renameDocument( record, title, ctx ) {
-	const updated = await runAbility( 'cortext/document-rename', {
+	await runAbility( 'cortext/document-rename', {
 		id: record.id,
 		title,
 	} ).catch(
@@ -485,9 +485,6 @@ export async function renameDocument( record, title, ctx ) {
 		)
 	);
 	await receiveChangedDocument( record.id, ctx );
-	notifySidebarTreeChanged( {
-		parentId: Number( updated?.parent ?? record.parent ?? 0 ),
-	} );
 	await ctx.touchRecent?.( { id: record.id } );
 }
 
@@ -990,7 +987,6 @@ export async function setDocumentIcon( record, icon, ctx ) {
 	if ( ! icon ) {
 		removeOpenEditorBlock( record.id, 'cortext/document-icon' );
 	}
-	notifySidebarTreeChanged( { parentId: Number( record.parent ?? 0 ) } );
 	notifyCollectionRowsChanged();
 	ctx.createSuccessNotice?.(
 		icon

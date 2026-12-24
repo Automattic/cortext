@@ -1,4 +1,6 @@
 import apiFetch from '@wordpress/api-fetch';
+import { store as coreStore } from '@wordpress/core-data';
+import { resolveSelect } from '@wordpress/data';
 import { createRoot } from '@wordpress/element';
 
 import './index.scss';
@@ -15,6 +17,10 @@ if ( root ) {
 	apiFetch.use( parseRawNonceError );
 	apiFetch.use( trackPendingWrites );
 	window.cortextRouter = router;
+	// The sidebar tree waits for the post types. Asking for them now has them
+	// ready by then, and Favorites finds its documents in the tree instead of
+	// loading each one.
+	resolveSelect( coreStore ).getEntitiesConfig( 'postType' );
 	createRoot( root ).render( <RouterProvider router={ router } /> );
 	sendVisitCount();
 
