@@ -51,7 +51,9 @@
 		flex: 0 0 auto;
 	}
 
-	&__changes.components-button {
+	.cortext-version-bar__changes.components-button {
+		// Room for its focus ring next to the name.
+		margin-inline-start: 0;
 		color: var(--cortext-text);
 	}
 

@@ -2,6 +2,7 @@ import { Button } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import { seen, unseen } from '@wordpress/icons';
 
 import './VersionBar.scss';
 
@@ -111,6 +112,7 @@ function OpenVersionBar( { isReadOnly, postId, postType } ) {
 				{ previousRevision ? (
 					<Button
 						className="cortext-version-bar__changes"
+						icon={ isShowingRevisionDiff ? unseen : seen }
 						variant="tertiary"
 						size="compact"
 						onClick={ () => toggleDiff() }
