@@ -5,6 +5,7 @@ import {
 	calendarWeeks,
 	layoutWeek,
 	layoutWeekWithDrop,
+	matchesElsewhere,
 	resolveCalendarDateField,
 	rowDays,
 	startOfWeek,
@@ -424,5 +425,47 @@ describe( 'layoutWeekWithDrop', () => {
 		expect(
 			places( layoutWeekWithDrop( week, entries, drop.row ) ).segments
 		).toEqual( [ [ 1, 1, 1, 0 ] ] );
+	} );
+} );
+
+describe( 'matchesElsewhere', () => {
+	const on = ( start, end = start ) => ( { start, end } );
+	const december = [ '2026-11-30', '2027-01-03' ];
+
+	it( 'goes to the nearest one, before or after the days on screen', () => {
+		expect(
+			matchesElsewhere(
+				[ on( '2026-03-01' ), on( '2026-11-20' ), on( '2027-02-10' ) ],
+				...december
+			)
+		).toEqual( { day: '2026-11-20', isOneMonth: false } );
+		expect(
+			matchesElsewhere(
+				[ on( '2026-11-01' ), on( '2027-01-10' ) ],
+				...december
+			).day
+		).toBe( '2027-01-10' );
+	} );
+
+	it( 'takes the later of two that are as near', () => {
+		expect(
+			matchesElsewhere(
+				[ on( '2027-01-05' ), on( '2026-11-28' ) ],
+				...december
+			).day
+		).toBe( '2027-01-05' );
+	} );
+
+	it( 'goes to the end of a range that is over', () => {
+		expect(
+			matchesElsewhere(
+				[ on( '2026-09-28', '2026-10-02' ), on( '2026-10-01' ) ],
+				...december
+			)
+		).toEqual( { day: '2026-10-02', isOneMonth: true } );
+	} );
+
+	it( 'has nowhere to go without dates', () => {
+		expect( matchesElsewhere( [], ...december ).day ).toBeNull();
 	} );
 } );

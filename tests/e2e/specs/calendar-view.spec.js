@@ -287,6 +287,22 @@ test.describe( 'Calendar view', () => {
 
 		await canvas.getByRole( 'searchbox' ).fill( 'nothing like this' );
 		await expect.poll( () => calendarWeeks( canvas ) ).toEqual( [] );
+		await expect(
+			canvas.getByText( 'No results', { exact: true } )
+		).toBeVisible();
+
+		// Two months on, a match says where it is and takes the calendar there.
+		for ( let i = 0; i < 2; i++ ) {
+			await canvas.getByRole( 'button', { name: 'Next month' } ).click();
+		}
+		await canvas.getByRole( 'searchbox' ).fill( 'launch' );
+		await canvas.getByRole( 'button', { name: /^1 match in / } ).click();
+		await expect
+			.poll( async () => ( await calendarWeeks( canvas ) ).flat() )
+			.toContain( 'Launch week' );
+		await expect(
+			canvas.locator( '.cortext-calendar__title' )
+		).toBeFocused();
 	} );
 
 	async function visitCalendar( admin, page, requestUtils, options ) {

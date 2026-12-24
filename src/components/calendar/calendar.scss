@@ -68,6 +68,12 @@
 		}
 	}
 
+	&__matches {
+		padding: $grid-unit-10 $grid-unit-15;
+		border-radius: 6px;
+		background: var(--cortext-gray-100);
+	}
+
 	&__body {
 		display: flex;
 		align-items: flex-start;

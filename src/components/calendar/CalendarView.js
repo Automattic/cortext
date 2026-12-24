@@ -14,6 +14,7 @@ import { chevronLeft, chevronRight } from '@wordpress/icons';
 import '../board/board.scss';
 import './calendar.scss';
 import BoardCard from '../board/BoardCard';
+import CalendarMatches from './CalendarMatches';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { CALENDAR_SCALES } from '../dataViewAdapter';
 import { formatClock, formatDay, siteToday } from '../../utils/siteDay';
@@ -334,6 +335,7 @@ function CalendarWeek( {
 // lays out as a placeholder of `height`, and where the card came from.
 // `renderHint` draws a line over the days. It gets a function to call before
 // the line goes away, which keeps the focus in the calendar.
+// `showMatches` says where the rows are when the days on screen have none.
 export default function CalendarView( {
 	view,
 	layout,
@@ -345,6 +347,7 @@ export default function CalendarView( {
 	drag = null,
 	calendarRef,
 	renderHint,
+	showMatches = false,
 } ) {
 	const today = siteToday();
 	const [ anchor, setAnchor ] = useState( today );
@@ -385,6 +388,11 @@ export default function CalendarView( {
 	const weeks = useMemo(
 		() => calendarWeeks( anchor, scale, weekStartsOn ),
 		[ anchor, scale, weekStartsOn ]
+	);
+	const first = weeks[ 0 ][ 0 ];
+	const last = weeks[ weeks.length - 1 ][ 6 ];
+	const hasEntries = entries.some(
+		( entry ) => entry.start <= last && entry.end >= first
 	);
 	const cardProps = {
 		titleField: fieldsById.get( TITLE_FIELD_ID ),
@@ -493,6 +501,20 @@ export default function CalendarView( {
 				) : null }
 			</div>
 			{ renderHint?.( () => titleRef.current?.focus() ) }
+			{ showMatches && ! hasEntries ? (
+				<CalendarMatches
+					entries={ entries }
+					undatedCount={ undated.length }
+					first={ first }
+					last={ last }
+					onGo={ ( day ) => {
+						// The button goes away with the days it was over.
+						titleRef.current?.focus();
+						setAnchor( day );
+					} }
+					onShowUndated={ () => setShowUndated( true ) }
+				/>
+			) : null }
 			<div className="cortext-calendar__body">
 				<div className="cortext-calendar__grid">
 					<div
