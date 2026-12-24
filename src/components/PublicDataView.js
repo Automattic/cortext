@@ -361,24 +361,21 @@ export function ReadOnlyDataView( {
 
 	// Reconcile view.fields against the live field set: drop stale IDs
 	// and pin title first. When view.fields is empty (no saved field
-	// order), seed it with every available field so DataViews' reorder
-	// and hide/show controls have a complete list to work from. Skip
-	// reconciliation while the REST response is in flight. The field
-	// list is incomplete then, and seeding against it would lock out
-	// fields that arrive later. A later page keeps the fields it has.
+	// order), seed it with the collection's own properties, as the editor
+	// does the first time it opens the view. Skip reconciliation while the
+	// REST response is in flight. The field list is incomplete then, and
+	// seeding against it would lock out fields that arrive later. A later
+	// page keeps the fields it has.
 	const reconciledView = useMemo( () => {
 		if ( fieldDefs.length === 0 ) {
 			return safeView;
 		}
 		const validIds = new Set( fields.map( ( f ) => f.id ) );
-		// Media fields are card previews, not columns.
 		const seeded =
 			safeView.fields.length === 0
 				? {
 						...safeView,
-						fields: fields
-							.filter( ( f ) => f.type !== 'media' )
-							.map( ( f ) => f.id ),
+						fields: fieldDefs.map( ( { id } ) => `field-${ id }` ),
 				  }
 				: safeView;
 		const normalized = normalizeView( seeded, validIds );

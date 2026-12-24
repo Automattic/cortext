@@ -13,7 +13,6 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\OptionGroups;
 use Cortext\PostType\Document;
-use Cortext\Rest\RowsSystemFields;
 
 final class PublicViewFields {
 
@@ -63,20 +62,19 @@ final class PublicViewFields {
 	 * filters or sorts by stay out, since the server does that work. The one
 	 * it groups by is on screen, as the name of each group.
 	 *
-	 * @param array $view      Saved view.
-	 * @param int[] $field_ids The collection's field IDs.
+	 * @param array  $view         Saved view.
+	 * @param int[]  $field_ids    The collection's field IDs.
+	 * @param string $children_key Key of the collection's Sub-items property, which starts hidden.
 	 * @return array<string,true>
 	 */
-	public static function keys( array $view, array $field_ids ): array {
+	public static function keys( array $view, array $field_ids, string $children_key = '' ): array {
 		$type    = self::layout_type( $view );
 		$columns = 'table' === $type ? ( $view['fields'] ?? null ) : ( $view['fieldsByType'][ $type ] ?? null );
 		$columns = is_array( $columns ) ? $columns : array();
 		if ( 'table' === $type && count( $columns ) === 0 ) {
-			// A table with no saved columns shows every property and built-in.
-			$columns = array_merge(
-				array_map( static fn( int $id ): string => "field-{$id}", $field_ids ),
-				array_keys( RowsSystemFields::schema() )
-			);
+			// A table with no saved columns shows the collection's own
+			// properties, the ones it starts with in the editor.
+			$columns = array_diff( array_map( static fn( int $id ): string => "field-{$id}", $field_ids ), array( $children_key ) );
 		}
 
 		$keys    = $columns;
