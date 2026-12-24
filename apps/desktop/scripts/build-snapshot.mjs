@@ -7,6 +7,7 @@ import archiveHelpers from '../lib/archive.js';
 import executableHelpers from '../lib/executable.js';
 import {
 	fetchPinned,
+	MCP_ADAPTER,
 	SQLITE_PLUGIN,
 	WORDPRESS,
 	WP_CLI,
@@ -131,6 +132,14 @@ cpSync(
 	resolve( pluginsDir, 'sqlite-database-integration/db.copy' ),
 	resolve( SITE_DIR, 'wp-content/db.php' )
 );
+
+console.log( '[snapshot] Adding MCP Adapter' );
+await extractZip( await fetchPinned( MCP_ADAPTER, CACHE_DIR ), pluginsDir );
+if ( ! existsSync( resolve( pluginsDir, 'mcp-adapter/mcp-adapter.php' ) ) ) {
+	throw new Error(
+		'MCP Adapter extraction failed: mcp-adapter.php is missing.'
+	);
+}
 
 console.log( '[snapshot] Installing Cortext plugin' );
 cpSync( STAGED_PLUGIN, resolve( pluginsDir, 'cortext' ), { recursive: true } );

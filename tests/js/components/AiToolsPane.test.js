@@ -1,9 +1,14 @@
 import { act, render, screen } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
+import { useCopyToClipboard } from '@wordpress/compose';
 
 import AiToolsPane from '../../../src/components/AiToolsPane';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useCopyToClipboard: jest.fn(),
+} ) );
 
 const CONNECTED = {
 	address: 'https://example.com/wp-json/mcp/mcp-adapter-default-server',
@@ -67,5 +72,27 @@ describe( 'AiToolsPane', () => {
 		expect(
 			screen.queryByText( 'Also on this connection' )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'copies the configuration for Claude Desktop in one piece', async () => {
+		await renderPane( {
+			...CONNECTED,
+			address: null,
+			command: '"/My Apps/php" "/My Apps/relay.php" "/My Data/site"',
+			others: [],
+		} );
+
+		expect(
+			screen.getByRole( 'button', { name: 'Copy for Claude Desktop' } )
+		).toBeVisible();
+		const [ configuration ] = useCopyToClipboard.mock.calls.at( -1 );
+		expect( JSON.parse( configuration ) ).toEqual( {
+			mcpServers: {
+				cortext: {
+					command: '/My Apps/php',
+					args: [ '/My Apps/relay.php', '/My Data/site' ],
+				},
+			},
+		} );
 	} );
 } );
