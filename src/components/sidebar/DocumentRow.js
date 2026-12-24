@@ -387,7 +387,10 @@ export default function DocumentRow( {
 						</Button>
 					) }
 
-					<FrozenBadge frozen={ record.cortext_frozen } />
+					<FrozenBadge
+						documentId={ recordId }
+						frozen={ record.cortext_frozen }
+					/>
 
 					{ canAddInside && (
 						<Button

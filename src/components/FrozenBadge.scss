@@ -15,4 +15,20 @@
 		font-size: $helptext-font-size;
 		line-height: 20px;
 	}
+
+	// Unlocked: it fades while its lock opens.
+	&.is-leaving {
+		animation: cortext-frozen-badge-leave 500ms ease-in both;
+	}
+}
+
+@keyframes cortext-frozen-badge-leave {
+
+	50% {
+		opacity: 1;
+	}
+
+	to {
+		opacity: 0;
+	}
 }

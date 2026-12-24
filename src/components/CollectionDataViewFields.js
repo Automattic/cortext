@@ -159,9 +159,10 @@ function TitleCell( { item } ) {
 					ctx.item?.title?.raw ?? ctx.item?.title?.rendered ?? ''
 				}
 			/>
-			{ item?.cortext_frozen ? (
-				<FrozenBadge frozen={ item.cortext_frozen } />
-			) : null }
+			<FrozenBadge
+				documentId={ item?.id }
+				frozen={ item?.cortext_frozen }
+			/>
 			{ canOpenRow && showInlineOpen ? (
 				<RowAction
 					className="cortext-title-cell__open"

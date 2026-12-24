@@ -1,0 +1,93 @@
+// Each motion lasts ICON_MOTION_MS (hooks/useIconMotion.js), starts from the
+// icon as it was and ends on the icon as it is now.
+.cortext-moving-icon {
+	overflow: visible;
+
+	&__part {
+		transform-box: view-box;
+		animation: 500ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
+	}
+
+	// The shackle is 15.14 long. Open, its free end stops 3.01 short of the
+	// lock.
+	&--lock &__part,
+	&--unlock &__part {
+		stroke-dasharray: 15.14;
+	}
+
+	&--lock &__part {
+		animation-name: cortext-icon-lock;
+	}
+
+	&--unlock &__part {
+		animation-name: cortext-icon-unlock;
+	}
+
+	&--archive &__part {
+		transform-origin: 3.75px 8.75px;
+		animation-name: cortext-icon-archive;
+	}
+
+	&--trash &__part {
+		transform-origin: 19px 7.5px;
+		animation-name: cortext-icon-trash;
+	}
+}
+
+@keyframes cortext-icon-lock {
+
+	from {
+		stroke-dashoffset: 3.01;
+	}
+
+	45% {
+		transform: translateY(-2px);
+		stroke-dashoffset: 3.01;
+	}
+
+	to {
+		transform: none;
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes cortext-icon-unlock {
+
+	from {
+		stroke-dashoffset: 0;
+	}
+
+	45% {
+		transform: translateY(-2px);
+		stroke-dashoffset: 3.01;
+	}
+
+	to {
+		transform: none;
+		stroke-dashoffset: 3.01;
+	}
+}
+
+@keyframes cortext-icon-archive {
+
+	45%,
+	60% {
+		transform: rotate(-14deg);
+	}
+
+	to {
+		transform: none;
+	}
+}
+
+@keyframes cortext-icon-trash {
+
+	45%,
+	60% {
+		transform: translateY(-1px) rotate(14deg);
+	}
+
+	to {
+		transform: none;
+	}
+}

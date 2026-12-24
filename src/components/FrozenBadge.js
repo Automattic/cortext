@@ -1,9 +1,12 @@
 import { __, sprintf } from '@wordpress/i18n';
-import { Icon, Tooltip } from '@wordpress/components';
+import { Tooltip } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { humanTimeDiff } from '@wordpress/date';
 import { lock } from '@wordpress/icons';
+
+import MovingIcon from './MovingIcon';
+import useLockMotion from '../hooks/useLockMotion';
 
 import './FrozenBadge.scss';
 
@@ -39,38 +42,64 @@ function useFrozenLabel( frozen ) {
 	);
 }
 
-/**
- * "Locked" indicator for a frozen document, with who locked it and when in a
- * tooltip. Renders nothing for a document that isn't frozen.
- *
- * @param {Object}  props
- * @param {?Object} props.frozen    The document's `cortext_frozen` field.
- * @param {boolean} props.showLabel Show the "Locked" text next to the icon.
- */
-export default function FrozenBadge( { frozen, showLabel = false } ) {
+function LockedBadge( { className, frozen, isFocusable, children } ) {
 	const label = useFrozenLabel( frozen );
-	if ( ! frozen ) {
-		return null;
-	}
 	return (
 		<Tooltip text={ label }>
 			<span
-				className={
-					'cortext-frozen-badge' +
-					( showLabel ? ' cortext-frozen-badge--labeled' : '' )
-				}
+				className={ className }
 				role="img"
 				aria-label={ label }
 				// Focusable so keyboard users can read who locked it.
-				tabIndex={ showLabel ? 0 : undefined }
+				tabIndex={ isFocusable ? 0 : undefined }
 			>
-				<Icon icon={ lock } size={ 16 } />
-				{ showLabel && (
-					<span aria-hidden="true">
-						{ __( 'Locked', 'cortext' ) }
-					</span>
-				) }
+				{ children }
 			</span>
 		</Tooltip>
+	);
+}
+
+/**
+ * "Locked" indicator for a frozen document, with who locked it and when in a
+ * tooltip. Its lock closes when the document is locked. Once it's unlocked, the
+ * lock opens and the indicator goes; it renders nothing after that.
+ *
+ * @param {Object}  props
+ * @param {?number} props.documentId Document ID.
+ * @param {?Object} props.frozen     The document's `cortext_frozen` field.
+ * @param {boolean} props.showLabel  Show the "Locked" text next to the icon.
+ */
+export default function FrozenBadge( {
+	documentId,
+	frozen,
+	showLabel = false,
+} ) {
+	const motion = useLockMotion( documentId, Boolean( frozen ) );
+	if ( ! frozen && ! motion ) {
+		return null;
+	}
+	const className =
+		'cortext-frozen-badge' +
+		( showLabel ? ' cortext-frozen-badge--labeled' : '' );
+	const content = (
+		<>
+			<MovingIcon icon={ lock } motion={ motion } size={ 16 } />
+			{ showLabel && (
+				<span aria-hidden="true">{ __( 'Locked', 'cortext' ) }</span>
+			) }
+		</>
+	);
+	return frozen ? (
+		<LockedBadge
+			className={ className }
+			frozen={ frozen }
+			isFocusable={ showLabel }
+		>
+			{ content }
+		</LockedBadge>
+	) : (
+		<span className={ `${ className } is-leaving` } aria-hidden="true">
+			{ content }
+		</span>
 	);
 }

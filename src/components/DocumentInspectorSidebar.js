@@ -54,6 +54,7 @@ import BacklinksPanel from './BacklinksPanel';
 import GraphPanel from './graph/GraphPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
+import MovingIcon from './MovingIcon';
 import DocumentIcon from './DocumentIcon';
 import {
 	DocumentEditedDetails,
@@ -64,6 +65,7 @@ import KindOfPanel from './KindOfPanel';
 import SubItemsPanel from './SubItemsSwitch';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import useHoldUntil from '../hooks/useHoldUntil';
+import useLockMotion from '../hooks/useLockMotion';
 import useInspectorScope, {
 	getInspectorScope,
 } from '../hooks/useInspectorScope';
@@ -561,6 +563,7 @@ export function PageActionsPanel( { postId } ) {
 	const [ isFreezing, setIsFreezing ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const isFrozen = useIsDocumentFrozen( postId );
+	const lockMotion = useLockMotion( postId, isFrozen );
 	const isHome = home?.id === postId;
 	const isFavorite = favorites.some( ( favorite ) => favorite.id === postId );
 
@@ -695,7 +698,14 @@ export function PageActionsPanel( { postId } ) {
 				<Button
 					className="cortext-document-inspector__action-button"
 					variant="secondary"
-					icon={ isFrozen ? unlockIcon : lockIcon }
+					// The lock as it is, like the star next to it, not as
+					// pressing would leave it.
+					icon={
+						<MovingIcon
+							icon={ isFrozen ? lockIcon : unlockIcon }
+							motion={ lockMotion }
+						/>
+					}
 					label={
 						isFrozen
 							? __( 'Unlock', 'cortext' )
