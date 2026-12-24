@@ -99,3 +99,14 @@
 	font-weight: 600;
 	text-transform: uppercase;
 }
+
+.cortext-document-inspector .cortext-backlinks__list {
+	gap: 0;
+}
+
+// In the sidebar, their icons start where the rest of the panel does; the
+// padding hangs outside it and shows on hover.
+.cortext-document-inspector .cortext-backlinks__button.components-button {
+	width: calc(100% + #{$grid-unit-20});
+	margin-inline: -$grid-unit-10;
+}
