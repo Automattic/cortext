@@ -4,6 +4,16 @@ let mockIsMobile = false;
 let mockReducedMotion = false;
 let resizeObserverCallback;
 
+let mockOnNavigate;
+const mockRouter = {
+	subscribe: ( event, listener ) => {
+		mockOnNavigate = listener;
+		return () => {};
+	},
+};
+jest.mock( '@tanstack/react-router', () => ( {
+	useRouter: () => mockRouter,
+} ) );
 jest.mock( '@wordpress/i18n', () => ( { __: ( value ) => value } ) );
 jest.mock( '@wordpress/core-data', () => ( { useEntityRecord: jest.fn() } ) );
 jest.mock( '@wordpress/data', () => ( {
@@ -774,6 +784,18 @@ describe( 'CanvasEditor', () => {
 					post={ post }
 				/>
 			);
+			expect( setCurrentRevisionId ).toHaveBeenCalledWith( null );
+		} );
+
+		it( 'closes it when the user goes to the open document again', () => {
+			render( <CanvasEditor { ...editorProps } post={ post } /> );
+			setCurrentRevisionId.mockClear();
+
+			// A side peek opening over the document changes the address.
+			mockOnNavigate( { hrefChanged: true } );
+			expect( setCurrentRevisionId ).not.toHaveBeenCalled();
+
+			mockOnNavigate( { hrefChanged: false } );
 			expect( setCurrentRevisionId ).toHaveBeenCalledWith( null );
 		} );
 	} );

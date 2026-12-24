@@ -1,3 +1,4 @@
+import { useRouter } from '@tanstack/react-router';
 import { __ } from '@wordpress/i18n';
 import { useEntityRecord } from '@wordpress/core-data';
 import { usePrevious, useViewportMatch } from '@wordpress/compose';
@@ -666,6 +667,19 @@ export function CanvasEditor( {
 	useEffect( () => {
 		setCurrentRevisionIdRef.current?.( null );
 	}, [ isActive, post.id ] );
+
+	// Nor going to its own address again, from Home or the sidebar.
+	const router = useRouter();
+	useEffect( () => {
+		if ( ! isActive ) {
+			return undefined;
+		}
+		return router.subscribe( 'onBeforeLoad', ( { hrefChanged } ) => {
+			if ( ! hrefChanged ) {
+				setCurrentRevisionIdRef.current?.( null );
+			}
+		} );
+	}, [ isActive, router ] );
 
 	useEffect( () => {
 		if (
