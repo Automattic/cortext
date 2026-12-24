@@ -119,7 +119,6 @@ test.describe( 'Published list requests', () => {
 
 			const sidebar = page.locator( '.cortext-sidebar' );
 			const pane = page.locator( '.cortext-published-pane' );
-			await sidebar.getByRole( 'button', { name: 'Settings' } ).click();
 			await sidebar
 				.getByRole( 'button', { name: 'Published', exact: true } )
 				.click();
@@ -130,7 +129,7 @@ test.describe( 'Published list requests', () => {
 
 			// Nothing was saved in between, so coming back reuses the list.
 			await sidebar
-				.getByRole( 'button', { name: 'Import', exact: true } )
+				.getByRole( 'button', { name: 'Traits', exact: true } )
 				.click();
 			await sidebar
 				.getByRole( 'button', { name: 'Published', exact: true } )
@@ -141,9 +140,9 @@ test.describe( 'Published list requests', () => {
 			expect( requests.published ).toBe( 1 );
 
 			// A save elsewhere leaves the list alone until the pane is reopened.
-			await sidebar
-				.getByRole( 'button', { name: 'Back', exact: true } )
-				.click();
+			await page.goBack();
+			await page.goBack();
+			await page.goBack();
 			await expect(
 				page.locator( '.cortext-workspace__pane[data-active="true"]' )
 			).toHaveAttribute( 'data-preserve-paint', 'true' );
@@ -155,7 +154,6 @@ test.describe( 'Published list requests', () => {
 			);
 			expect( requests.published ).toBe( 1 );
 
-			await sidebar.getByRole( 'button', { name: 'Settings' } ).click();
 			await sidebar
 				.getByRole( 'button', { name: 'Published', exact: true } )
 				.click();

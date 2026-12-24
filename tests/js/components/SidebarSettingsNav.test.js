@@ -3,7 +3,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockRouteUri = 'settings/import';
 let mockCanManageSettings = true;
 let mockCanChangeUsageStats = true;
-let mockPublicWebAffordances = true;
 const mockNavigate = jest.fn();
 
 jest.mock( '@tanstack/react-router', () => ( {
@@ -46,7 +45,6 @@ jest.mock( '@wordpress/icons', () => ( {
 jest.mock( '../../../src/settings', () => ( {
 	canChangeUsageStats: () => mockCanChangeUsageStats,
 	canManageCortextSettings: () => mockCanManageSettings,
-	isPublicWebAffordancesEnabled: () => mockPublicWebAffordances,
 } ) );
 
 import SidebarSettingsNav from '../../../src/components/SidebarSettingsNav';
@@ -56,7 +54,6 @@ beforeEach( () => {
 	mockRouteUri = 'settings/import';
 	mockCanManageSettings = true;
 	mockCanChangeUsageStats = true;
-	mockPublicWebAffordances = true;
 } );
 
 describe( 'SidebarSettingsNav', () => {
@@ -83,24 +80,6 @@ describe( 'SidebarSettingsNav', () => {
 			to: '/$',
 			params: { _splat: 'settings/import' },
 		} );
-	} );
-
-	it( 'only shows Published when publishing tools are available', () => {
-		const { rerender } = render(
-			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
-		);
-		expect(
-			screen.getByRole( 'button', { name: 'Published' } )
-		).toBeInTheDocument();
-
-		mockPublicWebAffordances = false;
-		rerender(
-			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
-		);
-
-		expect(
-			screen.queryByRole( 'button', { name: 'Published' } )
-		).not.toBeInTheDocument();
 	} );
 
 	it( 'only shows Experiments when settings can be managed', () => {
@@ -159,7 +138,7 @@ describe( 'SidebarSettingsNav', () => {
 	} );
 
 	it( 'presses the item for the current settings page', () => {
-		mockRouteUri = 'settings/published';
+		mockRouteUri = 'settings/experiments';
 
 		render(
 			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
@@ -169,7 +148,7 @@ describe( 'SidebarSettingsNav', () => {
 			screen.getByRole( 'button', { name: 'Import' } )
 		).not.toHaveAttribute( 'aria-current' );
 		expect(
-			screen.getByRole( 'button', { name: 'Published' } )
+			screen.getByRole( 'button', { name: 'Experiments' } )
 		).toHaveAttribute( 'aria-current', 'page' );
 	} );
 } );

@@ -33,7 +33,8 @@ const STATIC_PANES = new Set( [
 export function parseTarget( splat, options = {} ) {
 	const { publicWebAffordances = true } = options;
 	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
-		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
+		// Where publishing is off, `empty` leads to the home.
+		return { kind: publicWebAffordances ? 'published' : 'empty', tail: '' };
 	}
 	if ( splat === IMPORT_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
@@ -59,10 +60,7 @@ export function parseTarget( splat, options = {} ) {
 		return { kind: 'usage-stats', tail: '' };
 	}
 	if ( splat === SETTINGS_PUBLISHED_URI ) {
-		if ( ! publicWebAffordances ) {
-			return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
-		}
-		return { kind: 'published', tail: '' };
+		return { kind: 'redirect', to: PUBLISHED_DOCUMENTS_URI, tail: '' };
 	}
 	const templates = parseTemplatesUri( splat );
 	if ( templates?.list ) {

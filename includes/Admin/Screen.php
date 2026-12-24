@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
@@ -124,6 +125,8 @@ final class Screen {
 			),
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
+			// The sidebar's Published row is there from the first paint.
+			'hasPublished'  => ( new Documents() )->has_published(),
 			'menuSlug'      => self::MENU_SLUG,
 			'sampleContent' => SampleContent::exists(),
 			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),

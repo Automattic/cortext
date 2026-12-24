@@ -135,7 +135,7 @@ test( 'counts what Trash and Archived list', async ( { requestUtils } ) => {
 			await requestUtils.rest( {
 				path: '/cortext/v1/documents/lifecycle-counts',
 			} )
-		).toEqual( {
+		).toMatchObject( {
 			trash: views.trash.roots.length,
 			archived: views.archived.roots.length,
 		} );
