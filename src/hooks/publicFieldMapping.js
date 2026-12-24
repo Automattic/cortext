@@ -19,7 +19,7 @@ import {
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
 import { peopleFromValue } from '../components/fields/PersonChips';
-import PublicTitle from '../components/PublicTitle';
+import PublicTitle, { publicRowLink } from '../components/PublicTitle';
 import RelationRefChips from '../components/relations/RelationRefChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
@@ -69,9 +69,6 @@ const TITLE_FIELD = {
 	rendersIcon: true,
 	render: ( { item } ) => <PublicTitle item={ item } />,
 };
-
-// Where a related document's chip leads: its page, when readers can open it.
-const publicRowLink = ( ref ) => ref?.link ?? '';
 
 const COVER_FIELD = {
 	id: 'cover',

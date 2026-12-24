@@ -20,16 +20,22 @@ function TitleIcon( { item } ) {
 	) : null;
 }
 
+// Where a row's title or a related document's chip leads: its page, when
+// readers can open it.
+export const publicRowLink = ( ref ) =>
+	/^https?:\/\//i.test( ref?.link ?? '' ) ? ref.link : '';
+
 // A row's title in a published view. A row readers can open links to its page.
 export default function PublicTitle( { item } ) {
 	const subItems = useContext( PublicSubItemsContext );
 	const levelId = useInstanceId( PublicTitle, 'cortext-public-title-level' );
 	const depth = subItems?.depths.get( item?.id ) ?? 0;
 	const text = item?.title?.rendered ?? '';
-	const label = item?.link ? (
+	const link = publicRowLink( item );
+	const label = link ? (
 		<a
 			className="cortext-public-row-link"
-			href={ item.link }
+			href={ link }
 			aria-describedby={ depth > 0 ? levelId : undefined }
 		>
 			{ text }

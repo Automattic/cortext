@@ -9,6 +9,7 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const {
 	clearWordPressAuthCookies,
+	uniqueSuffix,
 	withExpectedConsoleError,
 } = require( '../utils' );
 
@@ -1646,6 +1647,85 @@ test.describe( 'Public page rendering', () => {
 				requestUtils,
 				fixture.collection &&
 					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'published page takes views only from blocks and peeks only at pages', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			const suffix = uniqueSuffix();
+			Object.assign(
+				fixture,
+				await createPublishedCollection(
+					requestUtils,
+					`Sources collection ${ suffix }`
+				)
+			);
+			fixture.row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Sources row ${ suffix }`,
+					status: 'publish',
+					cortext_trait: fixture.collection.id,
+				},
+			} );
+			fixture.file = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/media',
+				headers: {
+					'Content-Type': 'text/plain',
+					'Content-Disposition': `attachment; filename="sources-${ suffix }.txt"`,
+				},
+				data: '<main class="cortext-public-page__content"><article>From a file</article></main>',
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Sources page ${ suffix }`,
+					status: 'publish',
+					content: [
+						createDataViewBlockMarkup( fixture.collection.id ),
+						'<!-- wp:html --><div data-cortext-data-view><pre class="cortext-dv-init">{"views":[]}</pre></div><!-- /wp:html -->',
+						`<!-- wp:paragraph --><p><a class="cortext-relation-ref" href="${ fixture.file.source_url }">Notes file</a></p><!-- /wp:paragraph -->`,
+					].join( '\n' ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( `/cortext/${ fixture.page.slug }/` );
+
+			await expect(
+				page.getByRole( 'link', { name: `Sources row ${ suffix }` } )
+			).toBeVisible();
+			// Text in the page stays text.
+			await expect( page.locator( 'pre.cortext-dv-init' ) ).toHaveText(
+				'{"views":[]}'
+			);
+
+			// A file opens on its own, as any link.
+			await page.getByRole( 'link', { name: 'Notes file' } ).click();
+			await expect( page ).toHaveURL( fixture.file.source_url );
+		} finally {
+			for ( const document of [
+				fixture.page,
+				fixture.row,
+				fixture.collection,
+			] ) {
+				await deleteIfCreated(
+					requestUtils,
+					document && `/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.file && `/wp/v2/media/${ fixture.file.id }`
 			);
 		}
 	} );

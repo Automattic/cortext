@@ -53,11 +53,24 @@ function adoptStyles( doc ) {
 	} );
 }
 
+// Whether a response is a page of this site, not a file or somewhere a
+// redirect led.
+function isSitePage( response ) {
+	const type = response.headers.get( 'content-type' ) ?? '';
+	return (
+		new URL( response.url ).origin === window.location.origin &&
+		type.split( ';' )[ 0 ].trim().toLowerCase() === 'text/html'
+	);
+}
+
 // What a published page shows: its article, as the template renders it.
 async function fetchPage( url ) {
 	const response = await window.fetch( url, { credentials: 'same-origin' } );
 	if ( ! response.ok ) {
 		throw new Error( response.statusText );
+	}
+	if ( ! isSitePage( response ) ) {
+		throw new Error( 'Not a page' );
 	}
 	const doc = new window.DOMParser().parseFromString(
 		await response.text(),
