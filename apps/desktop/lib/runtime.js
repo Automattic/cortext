@@ -17,6 +17,8 @@ const LEGACY_PORT = 9402;
 const RUNTIME_PORT_FIRST = 9403;
 const RUNTIME_PORT_LAST = 9498;
 const DEFAULT_READY_PATH = '/wp-includes/images/blank.gif';
+// PHP serves requests from the process that forks these too, so this makes three.
+const DEFAULT_PHP_CLI_SERVER_WORKERS = '2';
 const RUNTIME_AUTH_HEADER = 'X-Cortext-Desktop-Token';
 const RUNTIME_AUTH_ENV = 'CORTEXT_DESKTOP_AUTH_TOKEN';
 const WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS = [ '.COM', '.EXE' ];
@@ -25,6 +27,15 @@ const RUNTIME_ORIGIN_ENV = 'CORTEXT_DESKTOP_RUNTIME_ORIGIN';
 const RUNTIME_BOOTSTRAP_ENV = 'CORTEXT_DESKTOP_RUNTIME_BOOTSTRAP';
 const EXPLORATION_OBJECT_CACHE_MARKER =
 	'Cortext Desktop APCu object-cache exploration drop-in';
+
+// PHP's own defaults (2 MB files, 128 MB of memory) are too small for photos.
+// `php -S` holds the whole request in memory, so the file limit has a ceiling
+// too. GD needs 4 bytes per pixel, so 512 MB covers a 108-megapixel photo.
+const PHP_UPLOAD_LIMITS = {
+	upload_max_filesize: '256M',
+	post_max_size: '264M',
+	memory_limit: '512M',
+};
 
 function normalizeRuntime( runtime ) {
 	const value = ( runtime || 'php' ).toLowerCase();
@@ -203,6 +214,9 @@ function configurePreloadFiles( wordpressDir, appDir ) {
 
 function phpCliIniArgs( wordpressDir, appDir, runtimeStateDir ) {
 	const args = [];
+	for ( const [ key, value ] of Object.entries( PHP_UPLOAD_LIMITS ) ) {
+		addPhpIni( args, key, value );
+	}
 	const needsOpcache =
 		isEnabled( process.env.CORTEXT_PHP_OPCACHE_FILE_CACHE ) ||
 		isEnabled( process.env.CORTEXT_PHP_PRELOAD ) ||
@@ -266,6 +280,9 @@ function childProcessOptions( options = {} ) {
 
 function addProcess( handle, name, command, args, options = {} ) {
 	const child = spawn( command, args, childProcessOptions( options ) );
+	if ( options.detached && child.pid ) {
+		stopGroupWithApp( child );
+	}
 	const entry = {
 		name,
 		child,
@@ -313,14 +330,27 @@ function phpCliWorkerConfig( env = process.env, platform = process.platform ) {
 		};
 	}
 
-	// Forking more than one worker hangs the packaged app: the shell paints and
-	// the canvas never arrives. The cause is still unknown, so the pool only
-	// runs when the env vars above ask for it.
+	const workers = configured || DEFAULT_PHP_CLI_SERVER_WORKERS;
 	return {
-		workers: configured,
-		detached: Number.parseInt( configured || '1', 10 ) > 1,
+		workers,
+		detached: Number.parseInt( workers, 10 ) > 1,
 		ignoredWorkers: null,
 	};
+}
+
+// Nothing stops PHP if the app crashes, and it would hold on to the profile's
+// port. This shell waits for the app's end of a pipe to close, which happens
+// however the app ends, and then stops PHP's process group.
+function stopGroupWithApp( child ) {
+	const watcher = spawn(
+		'/bin/sh',
+		[ '-c', 'read -r _; kill -TERM "-$0"', String( child.pid ) ],
+		{ stdio: [ 'pipe', 'ignore', 'ignore' ], detached: true }
+	);
+	watcher.on( 'error', ( error ) => {
+		console.error( '[cortext-desktop] failed to watch PHP:', error );
+	} );
+	child.once( 'exit', () => watcher.kill() );
 }
 
 function waitForHttpReady(
@@ -578,6 +608,46 @@ function startPhpCli(
 		env: phpEnv,
 		detached: workerConfig.detached,
 	} );
+	handle.statisticsCommand = {
+		command: phpBin,
+		args: [
+			'-d',
+			'display_errors=stderr',
+			path.join( appDir, 'runtime/update-statistics.php' ),
+		],
+		options: {
+			cwd: wordpressDir,
+			env: { ...process.env, ...runtimeEnvironment },
+		},
+	};
+}
+
+// Updates the database's planner statistics in a PHP process of its own. It
+// joins the runtime's processes while it runs, so stopping the runtime waits
+// for it. If it fails or is cut short, the previous statistics stay.
+function updateStatistics( handle ) {
+	if (
+		! handle?.statisticsCommand ||
+		handle.stopping ||
+		handle.processes.some( ( { name } ) => name === 'statistics' )
+	) {
+		return;
+	}
+	const { command, args, options } = handle.statisticsCommand;
+	const child = addProcess( handle, 'statistics', command, args, options );
+	const entry = handle.processes.at( -1 );
+	entry.expectedExit = true;
+	const remove = () => {
+		handle.processes = handle.processes.filter( ( e ) => e !== entry );
+	};
+	child.once( 'exit', remove );
+	child.once( 'error', ( error ) => {
+		console.error(
+			'[cortext-desktop] could not update the statistics:',
+			error
+		);
+		remove();
+	} );
 }
 
 function startFrankenPhp(
@@ -816,6 +886,15 @@ function isProcessRunning( child ) {
 	return child && child.exitCode === null && child.signalCode === null;
 }
 
+function isProcessGroupRunning( pid ) {
+	try {
+		process.kill( -pid, 0 );
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 function signalProcess(
 	child,
 	killProcessGroup,
@@ -882,9 +961,14 @@ function waitForProcessExit(
 		platform = process.platform,
 		runTaskkill = runWindowsTaskkill,
 		sendSignal = signalProcess,
+		isGroupRunning = isProcessGroupRunning,
 	} = {}
 ) {
-	if ( ! isProcessRunning( child ) ) {
+	// PHP's workers can outlive the process that forked them.
+	const isRunning = () =>
+		isProcessRunning( child ) ||
+		( killProcessGroup && child?.pid && isGroupRunning( child.pid ) );
+	if ( ! isRunning() ) {
 		return Promise.resolve();
 	}
 
@@ -892,6 +976,7 @@ function waitForProcessExit(
 		let settled = false;
 		let forceTimer = null;
 		let finalTimer = null;
+		let groupTimer = null;
 		const cleanup = () => {
 			if ( forceTimer ) {
 				clearTimeout( forceTimer );
@@ -899,8 +984,9 @@ function waitForProcessExit(
 			if ( finalTimer ) {
 				clearTimeout( finalTimer );
 			}
-			child.off( 'exit', finish );
-			child.off( 'close', finish );
+			clearTimeout( groupTimer );
+			child.off( 'exit', onExit );
+			child.off( 'close', onExit );
 			child.off( 'error', onError );
 		};
 		const finish = () => {
@@ -919,17 +1005,25 @@ function waitForProcessExit(
 			cleanup();
 			reject( error );
 		};
+		const onExit = () => {
+			if ( ! isRunning() ) {
+				finish();
+				return;
+			}
+			clearTimeout( groupTimer );
+			groupTimer = setTimeout( onExit, 20 );
+		};
 		const onError = () => {
-			if ( ! child.pid || ! isProcessRunning( child ) ) {
+			if ( ! child.pid || ! isRunning() ) {
 				finish();
 			}
 		};
 
-		child.once( 'exit', finish );
-		child.once( 'close', finish );
+		child.once( 'exit', onExit );
+		child.once( 'close', onExit );
 		child.once( 'error', onError );
 
-		if ( ! isProcessRunning( child ) ) {
+		if ( ! isRunning() ) {
 			finish();
 			return;
 		}
@@ -937,7 +1031,7 @@ function waitForProcessExit(
 		try {
 			sendSignal( child, killProcessGroup, 'SIGTERM', platform );
 		} catch {
-			if ( ! isProcessRunning( child ) ) {
+			if ( ! isRunning() ) {
 				finish();
 				return;
 			}
@@ -946,8 +1040,11 @@ function waitForProcessExit(
 		if ( settled ) {
 			return;
 		}
+		if ( ! isProcessRunning( child ) ) {
+			onExit();
+		}
 		forceTimer = setTimeout( async () => {
-			if ( ! isProcessRunning( child ) ) {
+			if ( ! isRunning() ) {
 				finish();
 				return;
 			}
@@ -958,7 +1055,7 @@ function waitForProcessExit(
 					sendSignal( child, killProcessGroup, 'SIGKILL', platform );
 				}
 			} catch {
-				if ( ! isProcessRunning( child ) ) {
+				if ( ! isRunning() ) {
 					finish();
 				}
 			}
@@ -966,7 +1063,7 @@ function waitForProcessExit(
 				return;
 			}
 			finalTimer = setTimeout( () => {
-				if ( ! isProcessRunning( child ) ) {
+				if ( ! isRunning() ) {
 					finish();
 					return;
 				}
@@ -1246,9 +1343,12 @@ module.exports = {
 	isPortBindFailure,
 	isValidPort,
 	normalizeRuntime,
+	phpCliIniArgs,
 	phpCliWorkerConfig,
 	runWindowsTaskkill,
 	startRuntime,
+	stopGroupWithApp,
 	stopRuntime,
+	updateStatistics,
 	waitForProcessExit,
 };

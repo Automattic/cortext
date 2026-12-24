@@ -229,22 +229,6 @@ final class Materializer {
 		if ( $term_id < 1 ) {
 			return array();
 		}
-		if ( self::is_wordbless_active() ) {
-			$ids = array();
-			foreach ( \WorDBless\Posts::init()->posts as $post ) {
-				if (
-					is_object( $post ) &&
-					Document::POST_TYPE === $post->post_type &&
-					in_array( $post->post_status, array( 'draft', 'pending', 'private', 'publish', 'future', 'inherit', Documents::STATUS_ARCHIVED ), true )
-				) {
-					$term_ids = wp_get_object_terms( (int) $post->ID, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) );
-					if ( is_array( $term_ids ) && in_array( $term_id, array_map( 'intval', $term_ids ), true ) ) {
-						$ids[] = (int) $post->ID;
-					}
-				}
-			}
-			return $ids;
-		}
 		return array_map(
 			'intval',
 			get_posts(
@@ -263,10 +247,6 @@ final class Materializer {
 				)
 			)
 		);
-	}
-
-	private static function is_wordbless_active(): bool {
-		return defined( 'WP_REPAIRING' ) && WP_REPAIRING && class_exists( '\WorDBless\Posts' );
 	}
 
 	/**

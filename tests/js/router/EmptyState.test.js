@@ -37,6 +37,39 @@ describe( 'EmptyState', () => {
 		expect( screen.queryByText( 'Choose something to edit.' ) ).toBeNull();
 	} );
 
+	it( 'looks at the choice under the pointer or with the focus', () => {
+		const { container } = render( <EmptyState isWorkspaceEmpty /> );
+		const character = container.querySelector( '.cortext-character' );
+		const demo = screen.getByRole( 'button', { name: 'Explore a demo' } );
+		const blank = screen.getByRole( 'button', { name: 'Start blank' } );
+		const group = demo.parentElement;
+		const point = ( target, pointerType ) => {
+			const event = new window.MouseEvent( 'pointerover', {
+				bubbles: true,
+			} );
+			Object.defineProperty( event, 'pointerType', {
+				value: pointerType,
+			} );
+			fireEvent( target, event );
+		};
+		expect( character ).toHaveAttribute( 'data-intro' );
+		expect( character ).not.toHaveAttribute( 'data-choice' );
+
+		point( demo, 'touch' );
+		expect( character ).not.toHaveAttribute( 'data-choice' );
+
+		fireEvent.focus( blank );
+		expect( character ).toHaveAttribute( 'data-choice', 'blank' );
+		point( demo, 'mouse' );
+		expect( character ).toHaveAttribute( 'data-choice', 'demo' );
+		fireEvent.pointerLeave( group );
+		expect( character ).toHaveAttribute( 'data-choice', 'blank' );
+		fireEvent.blur( blank );
+		expect( character ).not.toHaveAttribute( 'data-choice' );
+		// It looked the choices over already.
+		expect( character ).not.toHaveAttribute( 'data-intro' );
+	} );
+
 	it( 'offers three ways to start in an empty workspace', () => {
 		render( <EmptyState isWorkspaceEmpty /> );
 		expect(

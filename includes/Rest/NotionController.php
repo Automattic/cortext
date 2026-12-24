@@ -1269,6 +1269,15 @@ final class NotionController {
 			$job['cursor']         = $has_more ? (string) $response['next_cursor'] : null;
 			if ( ! $has_more ) {
 				array_shift( $job['sources'] );
+				$state['templates'][] = array(
+					'data_source_id' => (string) $data_source_id,
+					'collection_id'  => (int) $collection_id,
+					'found'          => array(),
+					'cursor'         => null,
+					'listed'         => false,
+					'takes_default'  => Importer::takes_default_template( (int) $collection_id ),
+				);
+				$this->save_content_state( $job_id, $state );
 				// With every row in, the rows still without an ID take the
 				// next numbers.
 				$importer->number_unnumbered_rows( (int) $collection_id );
@@ -1299,7 +1308,7 @@ final class NotionController {
 				$job['phase'] = 'relations';
 			} else {
 				$job['phase']  = 'content';
-				$job['status'] = array() === $state['queue'] && array() === $state['files'] ? 'done' : 'running';
+				$job['status'] = self::has_content( $state ) ? 'running' : 'done';
 			}
 		}
 		$this->save_job( $job_id, $job );
@@ -1350,6 +1359,8 @@ final class NotionController {
 
 		$sources = array();
 		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
+			// Before the formulas, which can return a date they read.
+			$importer->add_times( (int) $collection_id, $state['samples'][ $data_source_id ] ?? array() );
 			$sources[ (string) $data_source_id ] = array(
 				'collection_id' => (int) $collection_id,
 				'schema'        => (array) ( $state['schemas'][ $data_source_id ] ?? array() ),
@@ -1643,7 +1654,7 @@ final class NotionController {
 
 		if ( array() === $state['links'] ) {
 			$job['phase']  = 'content';
-			$job['status'] = array() === $state['queue'] && array() === $state['files'] ? 'done' : 'running';
+			$job['status'] = self::has_content( $state ) ? 'running' : 'done';
 		}
 		$this->save_content_state( $job_id, $state );
 		$this->save_job( $job_id, $job );
@@ -2121,8 +2132,12 @@ final class NotionController {
 		if ( is_wp_error( $copied ) ) {
 			return $copied;
 		}
+		$ready = $copied ? $this->import_templates( $notion, $job_id, $job, $state, $importer, $deadline, $worked ) : false;
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
+		}
 
-		while ( $copied ) {
+		while ( $ready ) {
 			// What the document being written leaves out also counts for
 			// the collection it belongs to, if the import picked it.
 			$this->owner = $state['owners'][ (int) ( $state['queue'][0] ?? 0 ) ] ?? null;
@@ -2268,6 +2283,132 @@ final class NotionController {
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Whether the content phase has anything to do.
+	 *
+	 * @param array $state Content state.
+	 */
+	private static function has_content( array $state ): bool {
+		return array() !== $state['queue'] || array() !== $state['files'] || array() !== $state['templates'];
+	}
+
+	/**
+	 * Brings in the templates of each Notion database whose rows are in, as
+	 * templates of its collection. Each one is a page, read like a row's:
+	 * the page for its property values, then its blocks and their files.
+	 * What a template leaves out is listed under its collection. A page or
+	 * database inside a template isn't imported, since every row made from
+	 * it would need its own.
+	 *
+	 * @param Source   $notion   Where the content comes from.
+	 * @param string   $job_id   Job identifier.
+	 * @param array    $job      Job state.
+	 * @param array    $state    Content state.
+	 * @param Importer $importer Importer.
+	 * @param float    $deadline When the tick's time budget runs out.
+	 * @param bool     $worked   Whether the tick did anything yet.
+	 * @return bool|WP_Error Whether every template is in, or the error that
+	 *                       stopped the tick.
+	 */
+	private function import_templates( Source $notion, string $job_id, array &$job, array &$state, Importer $importer, float $deadline, bool &$worked ): bool|WP_Error {
+		while ( array() !== $state['templates'] ) {
+			if ( $worked && microtime( true ) >= $deadline ) {
+				return false;
+			}
+			$source        = &$state['templates'][0];
+			$collection_id = (int) $source['collection_id'];
+			$this->owner   = self::collection_index( $job, $collection_id );
+
+			if ( ! $source['listed'] ) {
+				$response = $notion->templates( $source['data_source_id'], $source['cursor'] );
+				$worked   = true;
+				if ( is_wp_error( $response ) && self::is_transient( $response ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $response;
+				}
+				if ( is_wp_error( $response ) ) {
+					$this->add_loss( $job, Report::UNREADABLE, 'database_template', $collection_id, self::unreadable_cause( $response, $job ) );
+					$response = array();
+				}
+				array_push( $source['found'], ...(array) ( $response['templates'] ?? array() ) );
+				$source['cursor'] = empty( $response['has_more'] ) ? null : ( $response['next_cursor'] ?? null );
+				$source['listed'] = null === $source['cursor'];
+				if ( $source['listed'] ) {
+					// The New menu shows the newest template first, so
+					// starting from the last keeps Notion's order.
+					$source['found'] = array_reverse( $source['found'] );
+				}
+				continue;
+			}
+
+			$template = $source['found'][0] ?? null;
+			if ( null === $template ) {
+				unset( $source );
+				array_shift( $state['templates'] );
+				continue;
+			}
+
+			if ( null === $state['template'] ) {
+				$page   = $notion->page( (string) ( $template['id'] ?? '' ) );
+				$worked = true;
+				if ( is_wp_error( $page ) && ! $this->is_unreachable( $page ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $page;
+				}
+				if ( is_wp_error( $page ) || ! $importer->needs_template( $collection_id, $page ) ) {
+					if ( is_wp_error( $page ) ) {
+						$this->add_loss( $job, Report::UNREADABLE, 'database_template', $collection_id, self::unreadable_cause( $page, $job ) );
+					}
+					array_shift( $source['found'] );
+					continue;
+				}
+				$state['template'] = self::new_page_state( $collection_id, (string) $page['id'] ) + array( 'info' => $page );
+			}
+
+			$fetched = $this->fetch_tree( $notion, $state['template'], $job, $deadline, $worked );
+			if ( true === $fetched ) {
+				$fetched = $this->copy_page_files( $job_id, $state, $state['template'], $job, $deadline, $worked );
+			}
+			if ( true !== $fetched ) {
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
+				return $fetched;
+			}
+
+			if ( ! empty( $state['template']['unreachable'] ) ) {
+				// Counted when its blocks were asked for.
+				array_shift( $source['found'] );
+				$state['template'] = null;
+				continue;
+			}
+
+			$links   = array();
+			$skipped = $importer->import_template(
+				$collection_id,
+				$state['template']['info'],
+				$this->block_tree( $state['template'], (string) $state['template']['root'] ),
+				$source['takes_default'] && ! empty( $template['is_default'] ),
+				$links
+			);
+			if ( is_wp_error( $skipped ) ) {
+				$this->add_loss( $job, Report::SAVE_FAILED, 'database_template', $collection_id, Report::CAUSE_SAVE_ERROR, $skipped->get_error_message(), (string) ( $template['name'] ?? '' ) );
+			} else {
+				$this->add_skipped( $job, $collection_id, $skipped );
+				foreach ( $links as list( $kind, $page_id ) ) {
+					$this->add_loss( $job, Report::LINK_NOT_IMPORTED, $kind, $collection_id, Report::CAUSE_PAGE_NOT_IMPORTED, $page_id );
+				}
+			}
+			array_shift( $source['found'] );
+			$state['template'] = null;
+			$this->save_content_state( $job_id, $state );
+			$this->save_job( $job_id, $job );
+		}
+		$this->owner = null;
+		return true;
 	}
 
 	/**
@@ -3535,17 +3676,21 @@ final class NotionController {
 
 	private static function empty_content_state(): array {
 		return array(
-			'pages'    => array(),
-			'queue'    => array(),
-			'identity' => array(),
-			'page'     => null,
-			'owners'   => array(),
-			'schemas'  => array(),
-			'samples'  => array(),
-			'views'    => array(),
-			'links'    => array(),
-			'relinked' => array(),
-			'files'    => array(),
+			'pages'     => array(),
+			'queue'     => array(),
+			'identity'  => array(),
+			'page'      => null,
+			'owners'    => array(),
+			'schemas'   => array(),
+			'samples'   => array(),
+			'views'     => array(),
+			'links'     => array(),
+			'relinked'  => array(),
+			'files'     => array(),
+			// Collections whose templates still have to come in, and the
+			// template being read.
+			'templates' => array(),
+			'template'  => null,
 		);
 	}
 

@@ -445,6 +445,48 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 	}
 
+	public function test_merged_table_cells_stay_merged(): void {
+		$merge = static fn( int $row, int $column, int $height, int $width ): array => array(
+			'row_index'    => $row,
+			'column_index' => $column,
+			'row_span'     => $height,
+			'column_span'  => $width,
+		);
+		$table = array(
+			'type'     => 'table',
+			'table'    => array(
+				'has_column_header' => true,
+				'merged_cells'      => array( $merge( 0, 0, 2, 2 ), $merge( 2, 1, 2, 2 ) ),
+			),
+			'children' => array(
+				$this->table_row( array( 'Prices', '', 'Notes' ) ),
+				$this->table_row( array( '', '', 'a' ) ),
+				$this->table_row( array( 'Tea', 'Green', '' ) ),
+				$this->table_row( array( 'Coffee', '', '' ) ),
+			),
+		);
+
+		$this->assertSame(
+			'<!-- wp:table --><figure class="wp-block-table"><table class="has-fixed-layout">'
+			. '<thead><tr><th colspan="2">Prices</th><th>Notes</th></tr></thead>'
+			. '<tbody><tr><td></td><td></td><td>a</td></tr><tr><td>Tea</td><td colspan="2" rowspan="2">Green</td></tr><tr><td>Coffee</td></tr></tbody>'
+			. '</table></figure><!-- /wp:table -->',
+			$this->convert( array( $table ) ),
+			'A merge from the head into the body stays in the head.'
+		);
+	}
+
+	public function test_a_code_caption_goes_below_the_code(): void {
+		$code                    = $this->block( 'code', array( $this->text( 'npm ci' ) ) );
+		$code['code']['caption'] = array( $this->text( 'Install first' ) );
+
+		$this->assertSame(
+			'<!-- wp:code --><pre class="wp-block-code"><code>npm ci</code></pre><!-- /wp:code -->'
+			. '<!-- wp:paragraph --><p>Install first</p><!-- /wp:paragraph -->',
+			$this->convert( array( $code ) )
+		);
+	}
+
 	public function test_media_embeds_and_bookmarks(): void {
 		$caption = array( $this->text( 'A cat' ) );
 		$markup  = $this->convert(

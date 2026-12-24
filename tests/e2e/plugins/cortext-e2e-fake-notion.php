@@ -155,6 +155,12 @@ add_filter(
 				'has_more'    => false,
 				'next_cursor' => null,
 			);
+		} elseif ( str_ends_with( $path, '/templates' ) ) {
+			$body = array(
+				'templates'   => array(),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
 		} else {
 			$status = 404;
 			$body   = array(

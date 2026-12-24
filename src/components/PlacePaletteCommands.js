@@ -11,8 +11,8 @@ import { useNavigate } from '@tanstack/react-router';
 
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 import {
+	PUBLISHED_DOCUMENTS_URI,
 	SETTINGS_IMPORT_URI,
-	SETTINGS_PUBLISHED_URI,
 	SETTINGS_URI,
 } from '../router/useResolveEntity';
 import { isPublicWebAffordancesEnabled } from '../settings';
@@ -73,7 +73,7 @@ export default function PlacePaletteCommands( { setSidebarCollapsed } ) {
 					label={ __( 'Go to Published', 'cortext' ) }
 					keywords={ keywords.published }
 					icon={ globe }
-					uri={ SETTINGS_PUBLISHED_URI }
+					uri={ PUBLISHED_DOCUMENTS_URI }
 				/>
 			) }
 			<PlaceCommand

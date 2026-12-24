@@ -8,6 +8,7 @@ import { DOCUMENT_POST_TYPE } from '../collections';
 import allSettledWithConcurrency from '../components/allSettledWithConcurrency';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidation';
+import { notifyDocumentPublishChanged } from '../hooks/documentPublishInvalidation';
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
@@ -19,11 +20,7 @@ import {
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { cascadeFavorites } from './favorites';
-import {
-	afterDocumentPublish,
-	afterDocumentTrash,
-	applyInvalidationPack,
-} from './invalidation';
+import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import {
 	notePublicChange,
 	stillPublicMessages,
@@ -475,7 +472,7 @@ export function useCreateCollectionDocument() {
 // Naming a draft makes it private on the server, so its address follows the
 // new title.
 export async function renameDocument( record, title, ctx ) {
-	const updated = await runAbility( 'cortext/document-rename', {
+	await runAbility( 'cortext/document-rename', {
 		id: record.id,
 		title,
 	} ).catch(
@@ -486,9 +483,6 @@ export async function renameDocument( record, title, ctx ) {
 		)
 	);
 	await receiveChangedDocument( record.id, ctx );
-	notifySidebarTreeChanged( {
-		parentId: Number( updated?.parent ?? record.parent ?? 0 ),
-	} );
 	await ctx.touchRecent?.( { id: record.id } );
 }
 
@@ -926,7 +920,7 @@ async function setDocumentPublished( record, ctx, published ) {
 		);
 		return null;
 	}
-	applyInvalidationPack( ctx.invalidateResolution, afterDocumentPublish );
+	notifyDocumentPublishChanged();
 	notifyCollectionRowsChanged();
 	notePublicChange();
 	ctx.createSuccessNotice?.(
@@ -1003,7 +997,6 @@ export async function setDocumentIcon( record, icon, ctx ) {
 	if ( ! icon ) {
 		removeOpenEditorBlock( record.id, 'cortext/document-icon' );
 	}
-	notifySidebarTreeChanged( { parentId: Number( record.parent ?? 0 ) } );
 	notifyCollectionRowsChanged();
 	ctx.createSuccessNotice?.(
 		icon

@@ -313,6 +313,13 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	}
 }
 
+.cortext-canvas__empty-character {
+	flex: none;
+	width: 80px;
+	height: 80px;
+	margin-bottom: $grid-unit-30;
+}
+
 .cortext-canvas__empty-title {
 	margin: 0 0 $grid-unit-40;
 	color: var(--cortext-text-strong);
@@ -324,11 +331,14 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 
 .cortext-canvas__empty-choices {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 180px));
+	// Someone who can't add the demo gets two, still centered.
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 180px);
 	gap: $grid-unit-20;
 
 	@media (max-width: 600px) {
-		grid-template-columns: minmax(0, 260px);
+		grid-auto-flow: row;
+		grid-auto-columns: minmax(0, 260px);
 	}
 }
 

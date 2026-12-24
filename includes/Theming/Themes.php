@@ -2076,6 +2076,9 @@ final class Themes {
 		$pre    = '.wp-block-code';
 		$inline = ':not(pre)>code:not(.dataviews-wrapper *)';
 		$cell   = '.wp-block-table :is(th,td)';
+		// Cells without an alignment of their own follow the table's. Browsers
+		// center header cells otherwise.
+		$loose = $cell . ':not([class*="has-text-align-"])';
 		// The document's own paragraphs, in the canvas and on the published
 		// page, not those in groups, columns or collection views.
 		$top_p = 'p:is(.is-root-container>*,.cortext-public-page__body>*)';
@@ -2231,7 +2234,8 @@ final class Themes {
 			'.wp-block-list ::marker'                 => "color:$muted",
 			$hr                                       => "border:0;height:0;margin-block:1.6em;color:$line;background:none;opacity:1",
 			'.wp-block-table table'                   => 'border-collapse:collapse;width:100%;font-size:.92em',
-			$cell                                     => 'padding:.45em .6em;text-align:start',
+			$cell                                     => 'padding:.45em .6em',
+			$loose                                    => 'text-align:inherit',
 			'.wp-block-table th'                      => "color:$strong;font-weight:600",
 			'.wp-element-caption'                     => "margin-top:.5em;font-size:.85em;color:$muted",
 			'.wp-block-image img'                     => 'border-radius:var(--cortext-image-radius)',

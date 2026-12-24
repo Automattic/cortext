@@ -1,6 +1,6 @@
 import { __ } from '@wordpress/i18n';
 import { useEntityRecord } from '@wordpress/core-data';
-import { useViewportMatch } from '@wordpress/compose';
+import { usePrevious, useViewportMatch } from '@wordpress/compose';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { EditorProvider, store as editorStore } from '@wordpress/editor';
 import { store as interfaceStore } from '@wordpress/interface';
@@ -46,8 +46,10 @@ import useAutosave from '../hooks/useAutosave';
 import useCloseWatcher from '../hooks/useCloseWatcher';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import useInspectorExpected from '../hooks/useInspectorExpected';
+import usePhoneScreen from '../hooks/usePhoneScreen';
 import useInspectorScope from '../hooks/useInspectorScope';
 import useMediaQuery from '../hooks/useMediaQuery';
+import useVersionList from '../hooks/useVersionList';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
 import { notifyBacklinksChanged } from '../hooks/backlinksInvalidation';
@@ -88,6 +90,7 @@ import DocumentInspectorSidebar, {
 	isInspectorArea,
 } from './DocumentInspectorSidebar';
 import { REVISION_HISTORY_PANEL } from './editorPanelConstants';
+import RevisionBar from './RevisionBar';
 import RevisionsHeader from './RevisionsHeader';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { unlock } from '../lock-unlock';
@@ -193,6 +196,7 @@ function DocumentActions( {
 	isPropertiesLayoutEditing,
 	onEditPropertiesLayout,
 	onTogglePropertiesVisible,
+	versionList,
 } ) {
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
@@ -201,15 +205,35 @@ function DocumentActions( {
 		( select ) => getActiveInspectorArea( select ),
 		[]
 	);
-	// On a narrow screen the details and History cover the document.
 	const isNarrow = useViewportMatch( 'medium', '<' );
-	useCloseWatcher( isActive && isNarrow && !! activeArea, () =>
-		disableComplementaryArea( inspectorScope )
-	);
+	const isPhone = usePhoneScreen();
 	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
+	// On a narrow screen the details cover the document, and History half of it.
+	// With a version open, RevisionBar takes care of Back.
+	useCloseWatcher(
+		isActive &&
+			! isRevisionsMode &&
+			( ( isNarrow && !! activeArea ) || ( isPhone && isHistoryOpen ) ),
+		() => disableComplementaryArea( inspectorScope )
+	);
+	// Leaving a version there leaves History too, and its button takes focus
+	// from what goes with them.
+	const historyRef = useRef();
+	const wasRevisionsMode = usePrevious( isRevisionsMode );
+	const hasLeftRevisions = isPhone && wasRevisionsMode && ! isRevisionsMode;
+	useEffect( () => {
+		const button = historyRef.current;
+		const focused = button?.ownerDocument.activeElement;
+		if (
+			hasLeftRevisions &&
+			focused?.matches( 'body, .cortext-revision-history *' )
+		) {
+			button.focus();
+		}
+	}, [ hasLeftRevisions ] );
 	// Templates have no history.
-	const isHistoryLeftOpen =
-		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
+	const isHistoryLeftOpen = isActive && isTemplate && isHistoryOpen;
 	useEffect( () => {
 		if ( isHistoryLeftOpen ) {
 			enableComplementaryArea( inspectorScope, DOCUMENT_INSPECTOR );
@@ -231,6 +255,7 @@ function DocumentActions( {
 					isReadOnly={ disabled }
 					postId={ postId }
 					postType={ postType }
+					versionList={ versionList }
 				/>
 			</TopBarActionsFill>
 		);
@@ -240,7 +265,6 @@ function DocumentActions( {
 	// row properties for rows. Block details stay in the second tab.
 	const defaultInspector = DOCUMENT_INSPECTOR;
 	const isInspectorOpen = isInspectorArea( activeArea );
-	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
 
 	return (
 		<TopBarActionsFill>
@@ -298,6 +322,7 @@ function DocumentActions( {
 				{ /* Templates have no history. */ }
 				{ ! isTemplate && (
 					<Button
+						ref={ historyRef }
 						className="cortext-document-actions__history"
 						icon={ backup }
 						size="compact"
@@ -683,6 +708,7 @@ export function CanvasEditor( {
 		postId: post.id,
 		postType: post.type ?? postType,
 	} );
+	const versionList = useVersionList( isRevisionsMode, isActive );
 
 	// A collection's data view owns the whole body. Lifecycle-hidden documents
 	// are read only, so close the inserter there too before it can dispatch a
@@ -798,6 +824,7 @@ export function CanvasEditor( {
 				isPropertiesLayoutEditing={ isPropertiesLayoutEditing }
 				onEditPropertiesLayout={ requestPropertiesLayoutEdit }
 				onTogglePropertiesVisible={ togglePropertiesVisible }
+				versionList={ versionList }
 			/>
 			<CanvasInterfaceSkeleton
 				className={ [
@@ -805,6 +832,7 @@ export function CanvasEditor( {
 					isTrashed && 'is-trashed',
 					isArchived && 'is-archived',
 					isInspectorExpected && 'is-inspector-expected',
+					versionList.isFolded && 'is-version-list-folded',
 				]
 					.filter( Boolean )
 					.join( ' ' ) }
@@ -853,6 +881,13 @@ export function CanvasEditor( {
 						{ isActive && isEditorSurfaceDisplayed && (
 							<OutlineRail />
 						) }
+						{ isActive && (
+							<RevisionBar
+								postId={ post.id }
+								postType={ post.type ?? postType }
+								versionList={ versionList }
+							/>
+						) }
 					</>
 				}
 				secondarySidebar={ secondarySidebar }
@@ -871,6 +906,7 @@ export function CanvasEditor( {
 				areActionsLocked={ areActionsLocked }
 				postId={ post.id }
 				postType={ postType }
+				versionList={ versionList }
 			/>
 		</DocumentPropertiesProvider>
 	);

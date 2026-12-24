@@ -222,11 +222,11 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews has no calendar or timeline layout.**
 
-**What.** DataViews (v22.2, when this was last checked) lays out records as a table, grid, list or activity feed, with no calendar or timeline and no experiment for one. Its only calendar is `Calendar` in `@wordpress/ui`, a date picker whose days are buttons with no room for cards ([WordPress/gutenberg#86538](https://github.com/WordPress/gutenberg/issues/86538) discusses marking days, not filling them). Cortext uses the first three layouts and draws its own board and calendar ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show timelines either.
+**What.** DataViews (v22.2, when this was last checked) lays out records as a table, grid, list or activity feed, with no calendar or timeline and no experiment for one. Its only calendar is `Calendar` in `@wordpress/ui`, a date picker whose days are buttons with no room for cards ([WordPress/gutenberg#86538](https://github.com/WordPress/gutenberg/issues/86538) discusses marking days, not filling them). Cortext uses the first three layouts and draws its own board and calendar ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select, and a calendar as a calendar. A timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
-**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would move its calendar onto DataViews', add the timeline to its layout switcher, and map Notion's calendars and timelines onto them instead of onto tables.
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would move its calendar onto DataViews', add the timeline to its layout switcher, and map Notion's timelines onto it instead of onto tables.
 
 <a id="td-dataviews-action-menu-icons"></a>
 
@@ -489,11 +489,11 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Field-meta cleanup uses a global delete.**
 
-**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so this needs a real database test rather than a mock that only appears to cover it.
+**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so its test belongs in `tests/database/`.
 
 **Where.** `Field::cleanup_after_delete` in `includes/PostType/Field.php`.
 
-**Solution.** Stand up an integration environment with a real `wpdb` (`wp-env` + WP_PHPUnit), move the cleanup to a scoped JOIN, and keep WorDBless for the parts that don't need a real database.
+**Solution.** Move the cleanup to a scoped JOIN and test it in `tests/database/`, which has a real database.
 
 ### Row query capabilities
 
@@ -549,9 +549,9 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Published pages style some pieces a second time.**
 
-**What.** A published page loads `frontend.css`, not the editor's bundles, so whatever the editor styles in a file the front end doesn't import gets written again in `src/frontend.scss`. Callouts, bookmarks, to-do lists, chips, the document icon block and person and link mentions share one partial with the editor. Document mentions, the cover, the icon's own sizes and the links in a view's cells are still two copies. Document properties go further: the page renders them in PHP with its own markup and classes, while the editor draws them with the row detail's React components, so the published rules restate the editor's sizes, fonts and spacing by hand. The published table's header height is set the same way, since the editor's header is a different button. Nothing ties the copies together, so a change to one side drifts until someone compares the two.
+**What.** A published page loads `frontend.css`, not the editor's bundles, so whatever the editor styles in a file the front end doesn't import gets written again in `src/frontend.scss`. Callouts, bookmarks, to-do lists, chips, the cover, the document icon block and mentions share one partial with the editor. The icon's image sizes and the links in a view's cells are still two copies. Document properties go further: the page renders them in PHP with its own markup and classes, while the editor draws them with the row detail's React components, so the published rules restate the editor's sizes, fonts and spacing by hand. The published table's header height is set the same way, since the editor's header is a different button. Nothing ties the copies together, so a change to one side drifts until someone compares the two.
 
-**Where.** `src/frontend.scss` (the mention, document identity, cell and document properties sections), against `src/components/mention/mention.scss`, `src/blocks/document-cover/edit.scss`, `src/components/DocumentIcon.scss`, `src/components/CollectionDataViews.scss` and `src/components/RowDetailView.scss`; the properties markup in `includes/Editor/DocumentPropertiesBlock.php`.
+**Where.** `src/frontend.scss` (the document identity, cell and document properties sections), against `src/components/DocumentIcon.scss`, `src/components/CollectionDataViews.scss` and `src/components/RowDetailView.scss`; the properties markup in `includes/Editor/DocumentPropertiesBlock.php`.
 
 **Solution.** Move each remaining piece to a partial keyed on the classes both sides render, as `src/blocks/document-icon/_style.scss` does, and give published properties the row detail's classes so one set of rules draws both. A check that renders a document in the canvas and on its page and compares computed styles would catch the next drift.
 
@@ -637,20 +637,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** If collections start moving large row sets to Trash, add a collection-row bulk trash endpoint or an async job endpoint with progress polling. That endpoint should own permission checks, trash order, partial-failure reporting, and cleanup. Then the DataView action can send selected IDs once instead of managing a client-side queue.
 
-<a id="td-sidebar-tree-local-cache"></a>
-
-**The sidebar tree keeps its own record cache outside `core-data`.**
-
-**What.** The lazy sidebar tree loads each branch page with `apiFetch` and keeps the records in local state. Edits saved through `core-data` (title, icon, status, slug) never reach those snapshots, so the tree patches them by hand. The selected record gets an overlay of its `core-data` fields, and when the selection moves, the outgoing record's last fields are written into the snapshots. That covers the common case, but it is a copy of what `core-data` would do for free, and it has gaps:
-
--   The values written on selection change are whatever `core-data` held at that moment, saved or not. If the save then fails, the row shows a value the server never stored.
--   A branch refetch that started before a save can resolve after the selection moves and put the pre-save copy back.
--   Membership changes still need the `cortext:sidebar-tree-changed` event, because the local cache has no other invalidation path.
-
-**Where.** `useSidebarTree` in `src/components/sidebar/useSidebarTree.js` (`loadBranch`, `refreshBranch`, `overlaySidebarTreeRecord`, and the selection-change write), `notifySidebarTreeChanged` in `src/hooks/sidebarTreeInvalidation.js`, and its callers in `src/documents/actions.js`, `src/router/EntityRoute.js`, `src/components/DocumentInspectorSidebar.js`, and `src/components/ImportPane.js`.
-
-**Solution.** Load each branch page through `getEntityRecords`, with the totals from `getEntityRecordsTotalItems` and `getEntityRecordsTotalPages`, and await branches with `resolveSelect` when revealing the selected record. Saves then update every loaded row on their own, the selection-change write goes away, and the overlay only has to cover unsaved edits on the selected record. Leave `context` out of the branch query: `core-data` stores list items by the query's `context`, and saves land in `default`, so a query with an explicit `context: 'edit'` never sees them. The entity's `baseURLParams` still sends `context=edit` on the request. Pagination order and the cross-page dedupe in `mergeRecords` need to survive the move. Membership changes can keep the event at first and move to `invalidateResolution` afterwards.
-
 <a id="td-collection-owner-body-contract"></a>
 
 **Collection canvases use a self-referencing owner block.**
@@ -709,15 +695,17 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 <a id="td-wordbless-row-coverage"></a>
 
-**WorDBless can't validate the rows endpoint's SQL paths.**
+**Most PHP tests can't run SQL.**
 
-**What.** WorDBless uses `Db_Less_Wpdb`, an in-memory store. Calls to `wp_insert_post` and `get_post` work through the object cache, but `WP_Query` SQL returns no results. `InMemoryPostsQuery` handles the simple query shapes used by document listing, page-trash cascades, and row reads: post type, status, parent, taxonomy membership, `meta_key` / `meta_value`, search, ordering, projection, and pagination. `InMemoryTermStore` stores the term relationships those queries need. These shims let `RowsController` tests insert rows and retrieve them through real `GET /cortext/v1/rows` requests, with both full and ID-only response shapes.
+**What.** The PHP tests run on WorDBless, which keeps posts in memory and answers any other SQL with nothing. `InMemoryPostsQuery` and `InMemoryTermStore` stand in for simple `WP_Query` and term lookups, so a test can insert documents and list them, but the SQL Cortext writes itself never runs there.
 
-WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s normal arguments. That includes the custom joins, grouped filters, comparisons, search order, and indexed filter/sort reads built by `RowsFilterQuery`, `RowsMetaQuery`, `RowsQueryScope`, and the field-value index. The readable-index test can only confirm that an ID-only request selected the index branch. Its empty result does not show whether the returned IDs, order, totals, or pagination are correct. A bad join, `meta_query` compare, title sentinel, index predicate, or projected row response could still pass here.
+A second suite, `composer test:database`, installs WordPress in MySQL or MariaDB. It covers the filters, sorts, grouping, search, paging, calculations and sub-items of `GET /cortext/v1/rows`, from post meta and from the field-value index, and the manual order. What it doesn't cover yet: public views, option migrations, numbering ID properties and counting a trait's documents.
 
-**Where.** `tests/php/InMemoryPostsQuery.php`, `tests/php/InMemoryTermStore.php`, `tests/php/test-in-memory-posts-query.php`, `tests/php/test-in-memory-term-store.php`, `tests/php/test-rest-rows-controller.php`, `tests/php/test-field-value-read-query.php`, and the document/cascade suites that use the same shims.
+A few classes also carry a branch that only runs under WorDBless (`is_wordbless_active()`), because their SQL can't run there. The tests that go through one check a second implementation, not the one people use.
 
-**Solution.** Keep the in-memory shim for simple document queries, but test the row endpoint against a real `wpdb` before treating sort/filter/pagination as covered. Either add a `wp-env` + `WP_UnitTestCase` suite for rows, or rely on targeted e2e coverage in `tests/e2e/specs/data-view-block.spec.js` until that suite exists. Once real database coverage exists, the shim should stay limited to tests that only need cheap post lookup behavior.
+**Where.** `tests/database/`, `tests/php/InMemoryPostsQuery.php` and `tests/php/InMemoryTermStore.php`; the test-only branches, which `grep -r is_wordbless_active includes/` lists.
+
+**Solution.** Add a case to `tests/database/` with every change to that SQL. As each test-only branch gets coverage there, move its tests over and delete the branch.
 
 ### Universal document model follow-ups
 

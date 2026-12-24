@@ -69,6 +69,7 @@ use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
@@ -83,9 +84,11 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Templates;
 use WP_Error;
 use WP_User;
 
@@ -97,6 +100,13 @@ final class Importer {
 	public const META_FIELD_PROPERTY_ID   = 'cortext_notion_property_id';
 	public const META_FIELD_NOTION_TYPE   = 'cortext_notion_type';
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
+
+	/**
+	 * Set on a date property once an import made it a date and time, so one
+	 * turned back into a plain date in Cortext stays that way. `changing`
+	 * until its values are rewritten, `1` after.
+	 */
+	public const META_FIELD_TIMED = '_cortext_notion_timed';
 
 	/**
 	 * How the ids a source makes up for rows it can't name start; no Notion
@@ -159,9 +169,25 @@ final class Importer {
 	public const META_COLLECTION_VIEWS = '_cortext_source_views';
 
 	/**
+	 * The Notion templates an import made a collection's templates from, as
+	 * the edit time each had, by Notion page id. One that's here without a
+	 * template was deleted in Cortext, and stays so.
+	 */
+	public const META_COLLECTION_TEMPLATES = '_cortext_source_templates';
+
+	/**
 	 * Keys of a data view an import of a Notion view sets.
 	 */
 	private const IMPORTED_VIEW_KEYS = array( 'type', 'fields', 'fieldsByType', 'sort', 'filters', 'groupBy', 'mediaField' );
+
+	/**
+	 * The layout settings an import writes for each layout type, so a
+	 * reimport can tell when they were changed in Cortext.
+	 */
+	private const IMPORTED_LAYOUT_KEYS = array(
+		'board'    => array( 'groupField', 'statusColumns' ),
+		'calendar' => array( 'dateField', 'scale' ),
+	);
 
 	/**
 	 * Notion property types created once every collection of an import
@@ -985,7 +1011,7 @@ final class Importer {
 				}
 				$value    = (array) ( $row_prop[ $key ] ?? array() );
 				$type     = (string) ( $value['type'] ?? $type );
-				$has_time = $has_time || strlen( (string) ( $value['date']['start'] ?? '' ) ) > 10;
+				$has_time = $has_time || self::has_time( (array) ( $value['date'] ?? array() ) );
 			}
 		}
 
@@ -998,6 +1024,118 @@ final class Importer {
 				return $has_time ? 'datetime' : 'date';
 			default:
 				return 'text';
+		}
+	}
+
+	/**
+	 * Makes a collection's date properties a date and time when a row has a
+	 * time in them. Notion decides that date by date and its schema doesn't
+	 * say, so it's only known from the rows, which can be any batch of them.
+	 * Values saved before that keep their day, as Cortext reads a day in a
+	 * date and time: from midnight on the site's clock.
+	 *
+	 * @param int     $collection_id Collection document ID.
+	 * @param array[] $raw_rows      Notion rows.
+	 */
+	public function add_times( int $collection_id, array $raw_rows ): void {
+		$timed = array();
+		foreach ( $raw_rows as $row ) {
+			foreach ( (array) ( $row['properties'] ?? array() ) as $prop ) {
+				if ( is_array( $prop ) && 'date' === ( $prop['type'] ?? '' ) && self::has_time( (array) ( $prop['date'] ?? array() ) ) ) {
+					$timed[ self::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] = true;
+				}
+			}
+		}
+		if ( array() === $timed ) {
+			return;
+		}
+
+		foreach ( array_intersect_key( $this->build_field_map( $collection_id ), $timed ) as $field ) {
+			$state = (string) get_post_meta( $field['id'], self::META_FIELD_TIMED, true );
+			if ( 'changing' !== $state && ( 'date' !== $field['type'] || '' !== $state ) ) {
+				continue;
+			}
+			if ( 'date' === $field['type'] ) {
+				// Changing the type clears the default, but a day is still
+				// a good one.
+				$default = get_post_meta( $field['id'], FieldDefaults::META_KEY, true );
+				$request = new \WP_REST_Request( 'POST', "/cortext/v1/fields/{$field['id']}/convert" );
+				$request->set_body_params( array( 'type' => 'datetime' ) );
+				update_post_meta( $field['id'], self::META_FIELD_TIMED, 'changing' );
+				if ( rest_do_request( $request )->is_error() ) {
+					delete_post_meta( $field['id'], self::META_FIELD_TIMED );
+					continue;
+				}
+				$default = FieldDefaults::normalize_for_field( $field['id'], $default );
+				if ( null !== $default ) {
+					update_post_meta( $field['id'], FieldDefaults::META_KEY, wp_slash( (string) wp_json_encode( $default ) ) );
+				}
+			}
+
+			// Registered when the request started, for a date: saving would
+			// cut the time off.
+			$key = "field-{$field['id']}";
+			unregister_post_meta( Document::POST_TYPE, $key );
+			Document::register_meta_of_field( $field['id'] );
+			$this->store_days_as_moments( $collection_id, $key );
+			update_post_meta( $field['id'], self::META_FIELD_TIMED, '1' );
+		}
+	}
+
+	/**
+	 * Whether a Notion date value has a time.
+	 *
+	 * @param array $date Notion date, `{ start, end }`.
+	 */
+	private static function has_time( array $date ): bool {
+		return strlen( (string) ( $date['start'] ?? '' ) ) > 10;
+	}
+
+	/**
+	 * One end of a Notion date. A time comes with its offset, or without one
+	 * next to the time zone it's in.
+	 *
+	 * @param array  $date Notion date, `{ start, end, time_zone }`.
+	 * @param string $end  `start` or `end`.
+	 */
+	private static function date_text( array $date, string $end ): string {
+		$text = (string) $date[ $end ];
+		if ( empty( $date['time_zone'] ) || strlen( $text ) <= 10 ) {
+			return $text;
+		}
+		try {
+			return ( new \DateTimeImmutable( $text, new \DateTimeZone( (string) $date['time_zone'] ) ) )->format( DATE_RFC3339 );
+		} catch ( \Exception ) {
+			return $text;
+		}
+	}
+
+	/**
+	 * Rewrites a collection's plain dates as the date and time values their
+	 * property now holds, so filters and sorts find them on their day. That
+	 * includes documents the import otherwise leaves alone, like locked ones:
+	 * their property changed too, and they still show the same day.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $key           Field meta key.
+	 */
+	private function store_days_as_moments( int $collection_id, string $key ): void {
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+		foreach ( $ids as $id ) {
+			$value = (string) get_post_meta( (int) $id, $key, true );
+			if ( '' !== $value ) {
+				update_post_meta( (int) $id, $key, wp_slash( DateValue::normalize( $value, 'datetime' ) ) );
+			}
 		}
 	}
 
@@ -1568,6 +1706,10 @@ final class Importer {
 			unset( $layout['groupField'], $layout['statusColumns'] );
 			$layout = array_merge( $layout, $settings['board'] );
 		}
+		if ( isset( $settings['calendar'] ) ) {
+			unset( $layout['dateField'], $layout['scale'] );
+			$layout = array_merge( $layout, $settings['calendar'] );
+		}
 		$buckets[ $type ]     = $layout;
 		$view['layoutByType'] = $buckets;
 		$view['layout']       = $layout;
@@ -1604,8 +1746,9 @@ final class Importer {
 	private static function view_hash( array $view ): string {
 		$settings           = array_intersect_key( $view, array_flip( self::IMPORTED_VIEW_KEYS ) );
 		$settings['styles'] = $view['layout']['styles'] ?? array();
-		if ( 'board' === ( $view['type'] ?? '' ) ) {
-			$settings['board'] = array_intersect_key( (array) ( $view['layoutByType']['board'] ?? array() ), array_flip( array( 'groupField', 'statusColumns' ) ) );
+		$type               = $view['type'] ?? '';
+		if ( isset( self::IMPORTED_LAYOUT_KEYS[ $type ] ) ) {
+			$settings[ $type ] = array_intersect_key( (array) ( $view['layoutByType'][ $type ] ?? array() ), array_flip( self::IMPORTED_LAYOUT_KEYS[ $type ] ) );
 		}
 		return md5( (string) wp_json_encode( self::sorted_keys( $settings ) ) );
 	}
@@ -1992,6 +2135,8 @@ final class Importer {
 		if ( ! Document::is_collection( $collection_id ) ) {
 			return $result;
 		}
+
+		$this->add_times( $collection_id, $raw_rows );
 
 		$documents    = new Documents();
 		$field_map    = $this->build_field_map( $collection_id );
@@ -2717,17 +2862,9 @@ final class Importer {
 	 * @return bool|WP_Error Whether the links changed, or the save error.
 	 */
 	public function import_relation( int $row_id, int $field_id, array $page_ids ) {
-		$rows    = $this->rows_by_page_id( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
-		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
-		$ordered = array();
-		// Keep Notion's order. A row in Trash can't be linked to, so it's
-		// left out rather than failing the row's other links; a link that's
-		// already stored stays, so restoring the row brings it back.
-		foreach ( $page_ids as $page_id ) {
-			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
-				$ordered[] = $rows[ $page_id ];
-			}
-		}
+		// A link to a row in Trash that's already stored stays, so restoring
+		// the row brings it back.
+		$ordered = $this->linkable_rows( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
 
 		// Links that are already as Notion has them aren't written again.
 		// Stored links to rows in Trash don't count.
@@ -2738,6 +2875,26 @@ final class Importer {
 		}
 		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
 		return $synced instanceof WP_Error ? $synced : true;
+	}
+
+	/**
+	 * The imported rows Notion links to, in its order. A row in Trash can't
+	 * be linked to, so it's left out rather than failing the other links.
+	 *
+	 * @param int      $collection_id Collection the links point to.
+	 * @param string[] $page_ids      Linked Notion page ids.
+	 * @return int[]
+	 */
+	private function linkable_rows( int $collection_id, array $page_ids ): array {
+		$rows   = $this->rows_by_page_id( $collection_id, $page_ids );
+		$hidden = get_post_stati( array( 'exclude_from_search' => true ) );
+		$found  = array();
+		foreach ( $page_ids as $page_id ) {
+			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
+				$found[] = $rows[ $page_id ];
+			}
+		}
+		return $found;
 	}
 
 	/**
@@ -2965,6 +3122,211 @@ final class Importer {
 	}
 
 	/**
+	 * Whether a Notion template has to be written: it's new, or Notion
+	 * edited it since the last import. A template deleted in Cortext isn't
+	 * made again, and one changed there stays as it is, since templates have
+	 * no revisions to go back to.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $page          The template's Notion page.
+	 */
+	public function needs_template( int $collection_id, array $page ): bool {
+		$page_id = (string) ( $page['id'] ?? '' );
+		$known   = self::known_templates( $collection_id );
+		if ( ! isset( $known[ $page_id ] ) ) {
+			return true;
+		}
+		if ( (string) ( $page['last_edited_time'] ?? '' ) === $known[ $page_id ] ) {
+			return false;
+		}
+		$template_id = $this->find_template( $collection_id, $page_id );
+		return $template_id > 0
+			&& get_post_meta( $template_id, self::META_ROW_CONTENT_HASH, true ) === self::template_hash( ( new Templates() )->format_template( get_post( $template_id ) ) );
+	}
+
+	/**
+	 * Hash of what an import writes in a template, to tell whether someone
+	 * changed it since.
+	 *
+	 * @param array $template Template, from `Templates::format_template()`.
+	 */
+	private static function template_hash( array $template ): string {
+		return md5( (string) wp_json_encode( array( $template['title'], $template['content'], $template['field_values'] ) ) );
+	}
+
+	/**
+	 * Whether a collection can take its default template from Notion: this is
+	 * the first time its templates are imported, and nobody picked one.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function takes_default_template( int $collection_id ): bool {
+		return array() === self::known_templates( $collection_id )
+			&& array() === get_posts(
+				array(
+					'post_type'      => Template::POST_TYPE,
+					'post_status'    => 'any',
+					'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'   => Template::META_COLLECTION_ID,
+							'value' => (string) $collection_id,
+						),
+						array(
+							'key'     => Template::META_IS_DEFAULT,
+							'compare' => 'EXISTS',
+						),
+					),
+					'fields'         => 'ids',
+					'posts_per_page' => 1,
+					'no_found_rows'  => true,
+				)
+			);
+	}
+
+	/**
+	 * Creates or updates the template of a collection a Notion template
+	 * stands for, with its title, body and the property values it fills in.
+	 * Its rows have to exist already, since it can link to them.
+	 *
+	 * @param int        $collection_id Collection document ID.
+	 * @param array      $page          The template's Notion page.
+	 * @param array[]    $blocks        Its Notion blocks, each with its
+	 *                                  fetched `children`.
+	 * @param bool       $is_default    Whether a new template becomes the
+	 *                                  collection's default.
+	 * @param array|null $links         Set to the links to Notion pages that
+	 *                                  weren't imported.
+	 * @return array<string,array<string,int>>|WP_Error What didn't come
+	 *         across, by `Report` reason, then kind, or the save error.
+	 */
+	public function import_template( int $collection_id, array $page, array $blocks, bool $is_default, ?array &$links = null ) {
+		$converter = new BlockConverter(
+			array( $this, 'find_imported_document' ),
+			array( $this, 'block_view' ),
+			fn( array $user ): int => (int) ( $this->member_for_user( $user, $collection_id )?->ID ?? 0 )
+		);
+		$page_id   = (string) ( $page['id'] ?? '' );
+		$title     = trim( $this->page_title( $page ) );
+		$payload   = array(
+			'title'        => '' === $title ? __( 'Untitled template', 'cortext' ) : $title,
+			'content'      => $converter->markups( $blocks )[0],
+			'field_values' => $this->template_values( $collection_id, $page ),
+		);
+		$links     = $converter->links();
+
+		$templates   = new Templates();
+		$template_id = $this->find_template( $collection_id, $page_id );
+		$saved       = $template_id > 0
+			? $templates->update( $template_id, $payload )
+			: $templates->create(
+				$payload + array(
+					'kind'          => Templates::KIND_ROW,
+					'collection_id' => $collection_id,
+				)
+			);
+		if ( $saved instanceof WP_Error ) {
+			return $saved;
+		}
+		if ( 0 === $template_id ) {
+			update_post_meta( $saved['id'], self::META_ROW_PAGE_ID, $page_id );
+			if ( $is_default ) {
+				// Someone who can't pick the default for everyone still gets
+				// the template.
+				$templates->update( $saved['id'], array( 'is_default' => true ) );
+			}
+		}
+		update_post_meta( $saved['id'], self::META_ROW_CONTENT_HASH, self::template_hash( $saved ) );
+		update_post_meta(
+			$collection_id,
+			self::META_COLLECTION_TEMPLATES,
+			array( $page_id => (string) ( $page['last_edited_time'] ?? '' ) ) + self::known_templates( $collection_id )
+		);
+
+		$skipped = $converter->skipped();
+		foreach ( array( 'icon', 'cover' ) as $kind ) {
+			// Cortext templates have neither.
+			if ( ! empty( $page[ $kind ] ) ) {
+				$skipped[ Report::UNSUPPORTED_BLOCK ][ $kind ] = ( $skipped[ Report::UNSUPPORTED_BLOCK ][ $kind ] ?? 0 ) + 1;
+			}
+		}
+		return $skipped;
+	}
+
+	/**
+	 * The property values a Notion template fills in, keyed `field-<id>`,
+	 * leaving out the ones it has empty and the ones Cortext works out or
+	 * hands out for each row.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $page          The template's Notion page.
+	 * @return array<string,mixed>
+	 */
+	private function template_values( int $collection_id, array $page ): array {
+		$fields = $this->build_field_map( $collection_id );
+		$values = array();
+		foreach ( (array) ( $page['properties'] ?? array() ) as $prop ) {
+			$field = is_array( $prop ) ? $fields[ self::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ?? null : null;
+			if ( null === $field || in_array( $prop['type'] ?? '', array( 'unique_id', 'files', 'created_by', 'last_edited_by', 'formula', 'rollup' ), true ) ) {
+				continue;
+			}
+			if ( 'relation' === $field['type'] ) {
+				$target = (int) get_post_meta( $field['id'], 'related_collection_id', true );
+				$value  = $this->linkable_rows( $target, array_map( 'strval', array_column( (array) ( $prop['relation'] ?? array() ), 'id' ) ) );
+			} elseif ( 'person' === $field['type'] ) {
+				$missing_email = false;
+				$value         = $this->notion_people( $prop, $collection_id, $missing_email )['users'];
+			} else {
+				$value = $this->cell_value( $prop, $field['type'] );
+			}
+			if ( null !== $value && '' !== $value && array() !== $value && false !== $value ) {
+				$values[ 'field-' . $field['id'] ] = $value;
+			}
+		}
+		return $values;
+	}
+
+	/**
+	 * The template an import made from a Notion template, or 0.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $page_id       The template's Notion page id.
+	 */
+	private function find_template( int $collection_id, string $page_id ): int {
+		$ids = get_posts(
+			array(
+				'post_type'      => Template::POST_TYPE,
+				'post_status'    => 'any',
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'   => self::META_ROW_PAGE_ID,
+						'value' => $page_id,
+					),
+					array(
+						'key'   => Template::META_COLLECTION_ID,
+						'value' => (string) $collection_id,
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+				'no_found_rows'  => true,
+			)
+		);
+		return (int) ( $ids[0] ?? 0 );
+	}
+
+	/**
+	 * Edit times of the Notion templates imported into a collection, by
+	 * page id.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array<string,string>
+	 */
+	private static function known_templates( int $collection_id ): array {
+		$known = get_post_meta( $collection_id, self::META_COLLECTION_TEMPLATES, true );
+		return is_array( $known ) ? $known : array();
+	}
+
+	/**
 	 * `tax_query` for the rows of a collection.
 	 *
 	 * @param int $collection_id Collection document ID.
@@ -3004,19 +3366,26 @@ final class Importer {
 	 *                                                  error.
 	 */
 	public function import_content( int $row_id, array $blocks, ?array &$notes = null, ?array &$links = null ) {
-		$converter               = new BlockConverter(
+		$converter                         = new BlockConverter(
 			array( $this, 'find_imported_document' ),
 			array( $this, 'block_view' ),
 			fn( array $user ): int => (int) ( $this->member_for_user( $user, $row_id )?->ID ?? 0 )
 		);
-		list( $markup, $source ) = $converter->markups( $blocks );
-		$notes                   = $converter->notes();
-		$links                   = $converter->links();
-		$hash                    = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
+		list( $markup, $source, $earlier ) = $converter->markups( $blocks );
+		$notes                             = $converter->notes();
+		$links                             = $converter->links();
+		$hash                              = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
 
-		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
-			$content = (string) get_post_field( 'post_content', $row_id );
-			$header  = self::header_blocks( $content );
+		$content = (string) get_post_field( 'post_content', $row_id );
+		$header  = self::header_blocks( $content );
+		$stored  = (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true );
+		// Nothing changed in Notion, only what Cortext keeps from it, which
+		// is no reason to replace a body someone edited here.
+		$edited_here = null !== $earlier
+			&& md5( self::without_signed_urls( $earlier[1] ) ) === $stored
+			&& $header . self::with_collection_views( $earlier[0] ) !== $content;
+
+		if ( $stored !== $hash && ! $edited_here ) {
 			if ( $header !== $content ) {
 				// Dated when the body it keeps was written, so the new body
 				// right after still gets a revision of its own.
@@ -3036,8 +3405,8 @@ final class Importer {
 			if ( $saved instanceof WP_Error ) {
 				return $saved;
 			}
-			update_post_meta( $row_id, self::META_ROW_CONTENT_HASH, $hash );
 		}
+		update_post_meta( $row_id, self::META_ROW_CONTENT_HASH, $hash );
 
 		update_post_meta( $row_id, self::META_ROW_CONTENT_TIME, get_post_meta( $row_id, self::META_ROW_EDITED_TIME, true ) );
 
@@ -3505,7 +3874,7 @@ final class Importer {
 				if ( empty( $prop['date']['start'] ) ) {
 					return null;
 				}
-				$value = DateValue::join( (string) $prop['date']['start'], empty( $prop['date']['end'] ) ? null : (string) $prop['date']['end'] );
+				$value = DateValue::join( self::date_text( $prop['date'], 'start' ), empty( $prop['date']['end'] ) ? null : self::date_text( $prop['date'], 'end' ) );
 				return in_array( $cortext_type, array( 'date', 'datetime' ), true ) ? DateValue::normalize( $value, $cortext_type ) : $value;
 			case 'checkbox':
 				return ! empty( $prop['checkbox'] );

@@ -8,6 +8,14 @@ const mockUseRevisionControls = jest.fn();
 const mockUseRevisions = jest.fn();
 let mockEditedInfo = null;
 let mockHasSettled = true;
+let mockIsDirty = false;
+
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( callback ) =>
+		callback( () => ( { isEditedPostDirty: () => mockIsDirty } ) ),
+} ) );
+
+jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
 
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
@@ -15,10 +23,12 @@ jest.mock( '@wordpress/components', () => ( {
 		'aria-current': ariaCurrent,
 		'aria-expanded': ariaExpanded,
 		children,
+		className,
 		label,
 		onClick,
 	} ) => (
 		<button
+			className={ className }
 			aria-current={ ariaCurrent }
 			aria-expanded={ ariaExpanded }
 			aria-label={ label }
@@ -90,6 +100,7 @@ function revision( id, date, author, modified = date ) {
 
 function setDefaults( overrides = {} ) {
 	mockHasSettled = true;
+	mockIsDirty = false;
 	mockEditedInfo = {
 		edited: { by: 'Ada', iso: '2026-07-14T11:55:00.000Z' },
 		created: {
@@ -115,8 +126,15 @@ function setDefaults( overrides = {} ) {
 	} );
 }
 
+function setCurrentRevision( currentRevisionId ) {
+	mockUseRevisionControls.mockReturnValue( {
+		currentRevisionId,
+		selectRevision: mockSelectRevision,
+	} );
+}
+
 // The list as the History tab renders it, with the revision controls it gets.
-function HistoryList() {
+function HistoryList( props ) {
 	const controls = mockUseRevisionControls();
 	return (
 		<RevisionHistoryList
@@ -124,6 +142,7 @@ function HistoryList() {
 			postId={ 7 }
 			postType="crtxt_document"
 			selectRevision={ controls.selectRevision }
+			{ ...props }
 		/>
 	);
 }
@@ -149,6 +168,117 @@ describe( 'RevisionHistoryList', () => {
 
 		fireEvent.click( buttons[ 0 ] );
 		expect( mockSelectRevision ).toHaveBeenCalledWith( 11 );
+	} );
+
+	it( 'opens the current version on a phone, and a newer one until the reader picks', () => {
+		const open = ( currentRevisionId ) => {
+			setCurrentRevision( currentRevisionId );
+			rerender( <HistoryList opensLatest /> );
+		};
+		mockIsDirty = true;
+		const { rerender } = render( <HistoryList opensLatest /> );
+		expect( mockSelectRevision ).not.toHaveBeenCalled();
+
+		mockIsDirty = false;
+		open( null );
+		expect( mockSelectRevision ).toHaveBeenLastCalledWith( 11 );
+
+		const saved = mockUseRevisions();
+		mockUseRevisions.mockReturnValue( {
+			...saved,
+			data: [
+				revision( 12, '2026-07-14T12:00:00.000Z', 3 ),
+				...saved.data,
+			],
+		} );
+		open( 11 );
+		expect( mockSelectRevision ).toHaveBeenLastCalledWith( 12 );
+
+		mockSelectRevision.mockClear();
+		open( 10 );
+		expect( mockSelectRevision ).not.toHaveBeenCalled();
+
+		// A save replaced the version picked.
+		open( 9 );
+		expect( mockSelectRevision ).toHaveBeenLastCalledWith( 12 );
+	} );
+
+	it( 'opens no other version after leaving one picked before the current one opened', () => {
+		mockIsDirty = true;
+		setCurrentRevision( 10 );
+		const { rerender } = render( <HistoryList opensLatest /> );
+
+		mockIsDirty = false;
+		setCurrentRevision( null );
+		rerender( <HistoryList opensLatest /> );
+		expect( mockSelectRevision ).not.toHaveBeenCalled();
+	} );
+
+	it( 'gives focus back to the version it was folded on', () => {
+		setCurrentRevision( 10 );
+		const { rerender } = render( <HistoryList opensLatest isFolded /> );
+
+		rerender( <HistoryList opensLatest /> );
+		expect( document.activeElement ).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+	} );
+
+	it( 'has nothing but the versions to tap on a phone', () => {
+		setCurrentRevision( 11 );
+		render( <HistoryList opensLatest /> );
+		expect( screen.getAllByRole( 'button' ) ).toHaveLength( 2 );
+		expect( screen.getByTestId( 'revision-changes' ) ).toBeInTheDocument();
+	} );
+
+	it( 'goes into a version with a double tap, which picks it once', () => {
+		const onDoubleTap = jest.fn();
+		render( <HistoryList opensLatest onDoubleTap={ onDoubleTap } /> );
+		mockSelectRevision.mockClear();
+		const [ latest, earlier ] = screen.getAllByRole( 'button' );
+		const tap = ( button, clientY, detail = 1 ) =>
+			fireEvent.click( button, { clientY, detail } );
+
+		// Two versions, one after the other.
+		tap( latest, 10 );
+		tap( earlier, 60 );
+		expect( mockSelectRevision ).toHaveBeenCalledTimes( 2 );
+		expect( onDoubleTap ).not.toHaveBeenCalled();
+
+		// Another row may have moved under the finger.
+		tap( latest, 62 );
+		expect( onDoubleTap ).toHaveBeenCalledTimes( 1 );
+		expect( mockSelectRevision ).toHaveBeenCalledTimes( 2 );
+
+		// The keyboard picks each time.
+		tap( latest, 0, 0 );
+		tap( latest, 0, 0 );
+		expect( mockSelectRevision ).toHaveBeenCalledTimes( 4 );
+		expect( onDoubleTap ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'waits folded for the current version, and leaves when there is none', () => {
+		const onNoVersion = jest.fn();
+		const list = () => (
+			<HistoryList opensLatest isFolded onNoVersion={ onNoVersion } />
+		);
+		const saved = mockUseRevisions();
+		mockHasSettled = false;
+		const { rerender } = render( list() );
+		mockHasSettled = true;
+		rerender( list() );
+		expect( mockSelectRevision ).toHaveBeenLastCalledWith( 11 );
+		expect( onNoVersion ).not.toHaveBeenCalled();
+
+		mockUseRevisions.mockReturnValue( { ...saved, data: [] } );
+		rerender( list() );
+		expect( onNoVersion ).toHaveBeenCalled();
+	} );
+
+	it( 'leaves the document open on larger screens', () => {
+		render( <HistoryList /> );
+		expect( mockSelectRevision ).not.toHaveBeenCalled();
 	} );
 
 	it( 'keeps the versions in place while a save reloads them', () => {

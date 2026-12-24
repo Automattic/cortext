@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
@@ -40,7 +41,7 @@ final class Screen {
 	// What the sidebar tree asks for (preload_paths()).
 	private const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
 	private const TREE_STATUSES  = array( 'draft', 'private', 'publish' );
-	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen';
+	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,modified_gmt';
 
 	public function register(): void {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
@@ -124,6 +125,8 @@ final class Screen {
 			),
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
+			// The sidebar's Published row is there from the first paint.
+			'hasPublished'  => ( new Documents() )->has_published(),
 			'menuSlug'      => self::MENU_SLUG,
 			'sampleContent' => SampleContent::exists(),
 			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),

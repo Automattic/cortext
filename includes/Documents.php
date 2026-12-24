@@ -452,21 +452,41 @@ final class Documents {
 	 * How many items Trash and Archived list for the current user: the cascade
 	 * roots, without the documents that went along with one of them. Counts
 	 * what `list()` returns, grouped as `src/components/computeCascadeRoots.js`
-	 * groups it.
+	 * groups it. Also says whether the Published screen lists anything.
 	 *
-	 * @return array{trash: int, archived: int}
+	 * @return array{trash: int, archived: int, published: bool}
 	 */
 	public function lifecycle_counts(): array {
 		return array(
-			'trash'    => $this->count_lifecycle_roots(
+			'trash'     => $this->count_lifecycle_roots(
 				self::STATUS_TRASH,
 				array( TrashCascade::PARENT_MARKER_META, TrashCascade::COLLECTION_MARKER_META )
 			),
-			'archived' => $this->count_lifecycle_roots(
+			'archived'  => $this->count_lifecycle_roots(
 				self::STATUS_ARCHIVED,
 				array( ArchiveCascade::PARENT_MARKER_META, ArchiveCascade::COLLECTION_MARKER_META )
 			),
+			'published' => $this->has_published(),
 		);
+	}
+
+	/**
+	 * Whether the current user has a published document to list. It looks at
+	 * the same documents as `Document::list_only_editable_documents()`, and
+	 * stops at the first one.
+	 */
+	public function has_published(): bool {
+		$args = array(
+			'post_type'      => Document::POST_TYPE,
+			'post_status'    => 'publish',
+			'posts_per_page' => 1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+		);
+		if ( ! current_user_can( get_post_type_object( Document::POST_TYPE )->cap->edit_others_posts ) ) {
+			$args['author'] = get_current_user_id();
+		}
+		return array() !== ( new WP_Query( $args ) )->posts;
 	}
 
 	/**

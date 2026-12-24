@@ -30,6 +30,10 @@ function label( type, count ) {
 			/* translators: %d: number of Notion inline collections */
 			format = _n( '%d collection', '%d collections', count, 'cortext' );
 			break;
+		case 'database_template':
+			/* translators: %d: number of Notion database templates */
+			format = _n( '%d template', '%d templates', count, 'cortext' );
+			break;
 		case 'synced_block':
 			/* translators: %d: number of synced blocks */
 			format = _n(
@@ -216,6 +220,24 @@ function viewNoteLine( reason, name, detail ) {
 				),
 				name,
 				viewTypeLabel( detail )
+			);
+		case 'view_calendar_date':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s is a calendar by a date that wasn’t imported, so it was imported as a table.',
+					'cortext'
+				),
+				name
+			);
+		case 'view_weekends':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s shows weekends, which it hid in Notion: Cortext’s calendar always shows them.',
+					'cortext'
+				),
+				name
 			);
 		case 'view_group': {
 			if ( ! detail ) {

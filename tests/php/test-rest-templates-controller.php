@@ -286,6 +286,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$status_id     = $this->attach_field( $collection_id, 'Status', 'text' );
 		$owner_id      = $this->attach_field( $collection_id, 'Owner', 'text' );
 		$tags_id       = $this->attach_field( $collection_id, 'Tags', 'multiselect' );
+		$files_id      = $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people_id     = $this->attach_field( $collection_id, 'Reviewers', 'person' );
 		$template_id   = $this->create_template(
 			array(
 				'kind'          => Templates::KIND_ROW,
@@ -296,6 +298,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 					'field-' . $status_id => 'todo',
 					'field-' . $owner_id  => 'template owner',
 					'field-' . $tags_id   => array( 'frontend', 'urgent' ),
+					'field-' . $files_id  => array( 71, 72 ),
+					'field-' . $people_id => array( 81, 82 ),
 				),
 			)
 		);
@@ -321,9 +325,80 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 'filtered status', get_post_meta( $row_id, Relations::meta_key( $status_id ), true ) );
 		$this->assertSame( 'template owner', get_post_meta( $row_id, Relations::meta_key( $owner_id ), true ) );
 		$this->assertSame( array( 'frontend', 'urgent' ), get_post_meta( $row_id, Relations::meta_key( $tags_id ), false ) );
+		$this->assertEquals( array( 71, 72 ), get_post_meta( $row_id, Relations::meta_key( $files_id ), false ) );
+		$this->assertEquals( array( 81, 82 ), get_post_meta( $row_id, Relations::meta_key( $people_id ), false ) );
 
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );
+	}
+
+	public function test_row_template_keeps_guests_and_coordinates_for_its_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Trips' );
+		$people        = $this->attach_field( $collection_id, 'Travelers', 'person' );
+		$place         = $this->attach_field( $collection_id, 'Where', 'place' );
+		$guests        = '[{"name":"Rosa"}]';
+		$values        = array(
+			'field-' . $people         => array( 81 ),
+			'person-guests-' . $people => $guests,
+			'field-' . $place          => 'Lisbon',
+			'place-coords-' . $place   => '38.7,-9.1',
+		);
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Weekend',
+				'collection_id' => $collection_id,
+				'field_values'  => $values,
+			)
+		);
+
+		$row_id = $this->instantiate_row_id( $template_id, array() );
+		$this->assertSame( $guests, get_post_meta( $row_id, 'person-guests-' . $people, true ) );
+		$this->assertSame( '38.7,-9.1', get_post_meta( $row_id, 'place-coords-' . $place, true ) );
+
+		// Guests and coordinates belong to the value they came with.
+		$row_id = $this->instantiate_row_id(
+			$template_id,
+			array(
+				'field-' . $people => array( 82 ),
+				'field-' . $place  => 'Porto',
+			)
+		);
+		$this->assertSame( '', get_post_meta( $row_id, 'person-guests-' . $people, true ) );
+		$this->assertSame( '', get_post_meta( $row_id, 'place-coords-' . $place, true ) );
+	}
+
+	public function test_wp_v2_shows_the_files_and_people_of_a_template(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Trips' );
+		$files         = $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people        = $this->attach_field( $collection_id, 'Travelers', 'person' );
+		$file_id       = (int) wp_insert_attachment(
+			array(
+				'post_title'     => 'Itinerary',
+				'post_mime_type' => 'application/pdf',
+			),
+			'2026/12/itinerary.pdf'
+		);
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Weekend',
+				'collection_id' => $collection_id,
+				'field_values'  => array(
+					'field-' . $files          => array( $file_id ),
+					'field-' . $people         => array( get_current_user_id() ),
+					'person-guests-' . $people => '[{"name":"Rosa"}]',
+				),
+			)
+		);
+
+		$shown = (array) $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) )->get_data()['cortext_hydrated_meta'];
+
+		$this->assertSame( array( 'itinerary.pdf' ), array_column( $shown[ 'field-' . $files ], 'filename' ) );
+		$this->assertSame( array( get_current_user_id(), 0 ), array_column( $shown[ 'field-' . $people ], 'id' ) );
+		$this->assertSame( 'Rosa', $shown[ 'field-' . $people ][1]['name'] );
 	}
 
 	public function test_instantiate_row_template_skips_relation_default_to_deleted_row(): void {
@@ -1218,6 +1293,12 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 				'title' => $title,
 			)
 		);
+	}
+
+	private function instantiate_row_id( int $template_id, array $field_values ): int {
+		$response = $this->request( 'POST', "/cortext/v1/templates/{$template_id}/instantiate", array( 'field_values' => $field_values ) );
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		return (int) $response->get_data()['document']['id'];
 	}
 
 	private function create_template( array $args ): int {

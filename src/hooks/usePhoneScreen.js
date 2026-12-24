@@ -28,3 +28,11 @@ export default function usePhoneScreen() {
 	const isPhone = useMediaQuery( PHONE_SCREEN );
 	return isNarrow || isPhone;
 }
+
+/**
+ * @return {boolean} Whether the screen is too short for a bar under the
+ *                   document, as a phone's on its side.
+ */
+export function usePhoneOnItsSide() {
+	return useMediaQuery( '(orientation: landscape) and (max-height: 480px)' );
+}

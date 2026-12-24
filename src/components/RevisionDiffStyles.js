@@ -69,6 +69,25 @@ const REVISION_DIFF_STYLES = `
 		border-radius: 4px;
 		background: ${ CHANGED };
 	}
+	/* On a phone with several changes, the one the bar names stands out. */
+	[data-cortext-change="other"]:not(.cortext-row-detail__property).is-revision-modified {
+		outline-color: color-mix(in srgb, ${ CHANGED_LINE } 45%, transparent) !important;
+	}
+	[data-cortext-change="current"]:is(.is-revision-added, .is-revision-removed, .is-revision-modified) {
+		outline: 2px solid ${ CHANGED_LINE } !important;
+		outline-offset: 4px;
+	}
+	/* The cover reaches the screen's edges, which would cut its outline. */
+	[data-type="cortext/document-cover"][data-cortext-change="current"]:is(.is-revision-added, .is-revision-removed, .is-revision-modified) {
+		outline-offset: -4px;
+	}
+	/* The height of the bar and the arrows over it, so neither covers the end. */
+	:root[data-cortext-phone] .editor-styles-wrapper .cortext-canvas__editor {
+		padding-bottom: 176px;
+	}
+	.cortext-row-detail__property[data-cortext-change="current"].is-revision-modified {
+		outline-offset: -2px;
+	}
 	.revision-diff-added {
 		background-color: ${ ADDED };
 		text-decoration: none;
@@ -226,25 +245,26 @@ export default function RevisionDiffStyles() {
 	// another version is picked and come back once its marks are painted, or
 	// after a moment if they don't change.
 	const marksAtSwitchRef = useRef( '' );
-	const [ showDiff, setShowDiff ] = useState( false );
+	const [ shownRevisionId, setShownRevisionId ] = useState( null );
+	const showDiff = hasComparison && shownRevisionId === revisionId;
 	useEffect( () => {
 		marksAtSwitchRef.current = paintedMarks();
-		setShowDiff( false );
+		setShownRevisionId( null );
 	}, [ revisionId ] );
 	useEffect( () => {
 		if ( ! hasComparison ) {
-			setShowDiff( false );
+			setShownRevisionId( null );
 			return undefined;
 		}
 		let frame;
 		const giveUp = window.setTimeout(
-			() => setShowDiff( true ),
+			() => setShownRevisionId( revisionId ),
 			SWAP_WAIT_MS
 		);
 		const waitForMarks = () => {
 			if ( paintedMarks() !== marksAtSwitchRef.current ) {
 				window.clearTimeout( giveUp );
-				setShowDiff( true );
+				setShownRevisionId( revisionId );
 				return;
 			}
 			frame = window.requestAnimationFrame( waitForMarks );
@@ -264,8 +284,21 @@ export default function RevisionDiffStyles() {
 		__unstableType: 'svgs',
 	} );
 
+	// Says which version the marks in the canvas are for (see RevisionBar).
+	const anchorRef = useRef();
+	useEffect( () => {
+		const root = anchorRef.current?.ownerDocument.documentElement;
+		if ( ! root || ! showDiff ) {
+			return undefined;
+		}
+		root.dataset.cortextChanges = revisionId;
+		return () => {
+			delete root.dataset.cortextChanges;
+		};
+	}, [ revisionId, showDiff ] );
+
 	return showDiff ? (
-		<VisuallyHidden>
+		<VisuallyHidden ref={ anchorRef }>
 			{ DIFF_FORMAT_TYPES.map( ( { name, title, description } ) => (
 				<span key={ name } id={ description }>
 					{ title }

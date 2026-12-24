@@ -153,6 +153,152 @@
 	}
 }
 
+// On a phone, over the end of the document while a version is open: who saved
+// it, and the way to the ones on either side.
+.cortext-revision-bar {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	min-width: 0;
+	margin-inline: auto;
+	color: var(--cortext-text-strong);
+
+	.components-button {
+		flex: 0 0 auto;
+		gap: 0;
+		height: 44px;
+		font-weight: 600;
+
+		&.has-icon.has-text {
+			padding-inline: 2px;
+		}
+	}
+
+	.interface-interface-skeleton__content > & {
+		position: absolute;
+		inset-inline: $grid-unit-10;
+		bottom: calc(#{$grid-unit-10} + env(safe-area-inset-bottom, 0px));
+		z-index: 20;
+		height: 56px;
+		padding-inline: $grid-unit-05;
+		border: $border-width solid var(--cortext-chrome-border);
+		border-radius: 12px;
+		background: var(--cortext-shell-surface);
+		box-shadow: 0 4px 24px var(--cortext-shadow-color);
+
+		@media (prefers-reduced-motion: no-preference) {
+			animation: cortext-revision-bar-open 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+		}
+	}
+}
+
+.cortext-revision-steps {
+
+	&__text {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		min-width: 0;
+		line-height: 18px;
+		text-align: center;
+	}
+
+	&__author,
+	&__date {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__author {
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	&__date {
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+}
+
+// Beside the document, from one change to the next. What shows is narrower than
+// what a finger hits, and stays close to the edge, to cover little text.
+.cortext-revision-arrows {
+	position: absolute;
+	z-index: 20;
+	inset-inline-end: 0;
+	bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+	display: flex;
+	flex-direction: column;
+
+	&::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		inset: 0 $grid-unit-05;
+		border: $border-width solid var(--cortext-chrome-border);
+		border-radius: 18px;
+		background: var(--cortext-shell-surface);
+		box-shadow: 0 2px 12px var(--cortext-shadow-color);
+	}
+
+	.components-button {
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		justify-content: center;
+	}
+
+	@media (orientation: landscape) and (max-height: 480px) {
+		bottom: calc(#{$grid-unit-10} + env(safe-area-inset-bottom, 0px));
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		animation: cortext-revision-arrows-open 0.2s ease-out;
+	}
+}
+
+// A tap leaves neither a focus line nor the hover look; the keyboard still
+// shows the focus.
+.cortext-revision-bar,
+.cortext-revision-arrows {
+	--cortext-button-hover-surface: transparent;
+
+	.components-button.components-button {
+		color: var(--cortext-text-strong);
+
+		&[aria-disabled="true"] {
+			opacity: 0.4;
+		}
+	}
+
+	.components-button:focus:not(:focus-visible) {
+		box-shadow: none;
+		outline: none;
+	}
+}
+
+@keyframes cortext-revision-arrows-open {
+
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes cortext-revision-bar-open {
+
+	from {
+		opacity: 0;
+		transform: translateY(100%);
+	}
+
+	// One tap too many on the list it replaces presses nothing.
+	0%,
+	99% {
+		pointer-events: none;
+	}
+}
+
 .cortext-revision-history {
 
 	&__loading,
@@ -428,5 +574,145 @@
 		padding: 0 $grid-unit-10 $grid-unit-10;
 		color: var(--cortext-text-muted);
 		font-size: 12px;
+	}
+}
+
+// On a phone, History opens over the lower half of the screen, and the
+// document keeps the rest, so picking a version shows what it changed.
+:root[data-cortext-phone] .cortext-canvas .interface-interface-skeleton__body:has(> .interface-interface-skeleton__sidebar .cortext-revision-history) {
+	container-type: size;
+	flex-direction: column;
+	background: var(--cortext-canvas-surface);
+
+	> .interface-interface-skeleton__content {
+		flex: 1 1 0;
+	}
+
+	> .interface-interface-skeleton__sidebar {
+		position: relative;
+		inset: auto;
+		--cortext-version-list-size: 50cqh;
+
+		flex: 0 0 var(--cortext-version-list-size);
+		width: 100%;
+		border: 0;
+		border-radius: 16px 16px 0 0;
+		box-shadow: 0 -4px 24px var(--cortext-shadow-color);
+	}
+
+	// Its handle takes the place of the header.
+	.cortext-revision-history {
+		width: 100%;
+		overscroll-behavior: contain;
+		// A double tap goes into a version instead of zooming in.
+		touch-action: manipulation;
+
+		> .components-panel__header {
+			display: none;
+		}
+	}
+
+	.interface-complementary-area__fill {
+		width: 100% !important;
+	}
+
+	// On its side there is more width than height to spare.
+	@media (orientation: landscape) and (max-height: 480px) {
+		flex-direction: row;
+
+		> .interface-interface-skeleton__sidebar {
+			--cortext-version-list-size: clamp(248px, 38cqw, 300px);
+
+			width: auto;
+			border-inline-start: $border-width solid var(--cortext-chrome-border);
+			border-radius: 0;
+			box-shadow: none;
+		}
+
+		.cortext-revision-history__handle::before {
+			display: none;
+		}
+	}
+}
+
+// Folded, the list is still there, off the edge of the screen, and keeps its
+// place. It slides over the document, which gets its room at once and gives it
+// back at the end, so it's laid out only once.
+:root[data-cortext-phone] .cortext-canvas .interface-interface-skeleton__sidebar:has(.cortext-revision-history) {
+	--cortext-version-list-away: translateY(100%);
+	--cortext-version-list-over: calc(-1 * var(--cortext-version-list-size)) 0 0;
+
+	@media (orientation: landscape) and (max-height: 480px) {
+		--cortext-version-list-away: translateX(100%);
+		--cortext-version-list-over: 0 0 0 calc(-1 * var(--cortext-version-list-size));
+
+		&:dir(rtl) {
+			--cortext-version-list-away: translateX(-100%);
+			--cortext-version-list-over: 0 calc(-1 * var(--cortext-version-list-size)) 0 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		animation: cortext-version-list-open 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+		transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), margin 0s 0.28s;
+	}
+}
+
+:root[data-cortext-phone] .cortext-canvas.is-version-list-folded .interface-interface-skeleton__sidebar:has(.cortext-revision-history) {
+	margin: var(--cortext-version-list-over);
+	transform: var(--cortext-version-list-away);
+	visibility: hidden;
+
+	// A second tap on its way out picks nothing else.
+	.cortext-revision-history {
+		pointer-events: none;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.28s;
+	}
+}
+
+@keyframes cortext-version-list-open {
+
+	from {
+		margin: var(--cortext-version-list-over);
+		transform: var(--cortext-version-list-away);
+	}
+
+	99.9% {
+		margin: var(--cortext-version-list-over);
+	}
+}
+
+.cortext-revision-history__handle.components-button {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: block;
+	width: 100%;
+	height: 44px;
+	padding: $grid-unit-10 $grid-unit-20 0;
+	border-radius: 0;
+	background: var(--cortext-shell-surface);
+	color: var(--cortext-text-muted);
+	text-align: start;
+	touch-action: none;
+
+	&::before {
+		content: "";
+		position: absolute;
+		top: $grid-unit-10;
+		left: calc(50% - 20px);
+		width: 40px;
+		height: 4px;
+		border-radius: 2px;
+		background: currentcolor;
+		opacity: 0.6;
+	}
+
+	&:focus:not(:focus-visible) {
+		box-shadow: none;
+		outline: none;
 	}
 }

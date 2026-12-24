@@ -675,7 +675,13 @@ describe( 'DocumentInspectorSidebar', () => {
 	} );
 
 	it( 'shows the document panels outside a revision preview', () => {
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+		render(
+			<DocumentInspectorSidebar
+				postId={ 7 }
+				postType="page"
+				versionList={ { isFolded: false } }
+			/>
+		);
 
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 		// History is a sidebar of its own, with just its list.
@@ -688,7 +694,13 @@ describe( 'DocumentInspectorSidebar', () => {
 	it( 'keeps History on its own while a revision is open', () => {
 		mockIsRevisionsMode = true;
 
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+		render(
+			<DocumentInspectorSidebar
+				postId={ 7 }
+				postType="page"
+				versionList={ { isFolded: false } }
+			/>
+		);
 
 		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
 		expect(
@@ -704,7 +716,13 @@ describe( 'DocumentInspectorSidebar', () => {
 		mockIsRevisionsMode = true;
 		mockActiveArea = DOCUMENT_INSPECTOR;
 
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+		render(
+			<DocumentInspectorSidebar
+				postId={ 7 }
+				postType="page"
+				versionList={ { isFolded: false } }
+			/>
+		);
 
 		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
 			'cortext',

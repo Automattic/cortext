@@ -481,7 +481,7 @@ describe( 'ImportHistory', () => {
 
 		expect( await screen.findByText( 'Handbook' ) ).toBeVisible();
 		expect(
-			screen.getByText( 'Bringing in content: 3 of 12 documents…' )
+			screen.getByText( 'Importing content: 3 of 12 documents…' )
 		).toBeVisible();
 		expect( screen.getByRole( 'progressbar' ) ).toBeVisible();
 		expect(
@@ -565,7 +565,7 @@ describe( 'ImportHistory', () => {
 		);
 
 		expect(
-			await screen.findByText( 'Bringing in content: 6 of 24 documents…' )
+			await screen.findByText( 'Importing content: 6 of 24 documents…' )
 		).toBeVisible();
 		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
 			'aria-valuenow',
@@ -640,6 +640,45 @@ describe( 'ImportHistory', () => {
 		expect(
 			screen.getByText( '2 blocks Cortext doesn’t have yet' )
 		).toBeVisible();
+	} );
+
+	it( 'gives the character to one import at a time', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [ importWith( { id: 'old' } ) ],
+		} );
+		const job = ( key, status ) => ( { key, title: key, status } );
+		const shown = () =>
+			[ ...document.querySelectorAll( '.cortext-character' ) ].map(
+				( character ) => [
+					character
+						.closest( 'li' )
+						.querySelector( '.cortext-import-history__body p' )
+						.textContent,
+					character.dataset.state,
+				]
+			);
+		const show = ( ...jobs ) => (
+			<ImportHistory refreshKey={ 0 } jobs={ jobs } />
+		);
+
+		// An import from an earlier visit doesn't have it.
+		const { rerender } = render( show() );
+		expect(
+			await screen.findByText( /Everything was imported/ )
+		).toBeVisible();
+		expect( shown() ).toEqual( [] );
+
+		rerender( show( job( 'B', 'queued' ), job( 'A', 'running' ) ) );
+		expect( shown() ).toEqual( [ [ 'A', 'importing' ] ] );
+
+		rerender( show( job( 'B', 'running' ), job( 'A', 'error' ) ) );
+		expect( shown() ).toEqual( [ [ 'B', 'importing' ] ] );
+
+		rerender( show( job( 'B', 'done' ), job( 'A', 'error' ) ) );
+		expect( shown() ).toEqual( [ [ 'B', 'done' ] ] );
+
+		rerender( show( job( 'A', 'error' ) ) );
+		expect( shown() ).toEqual( [ [ 'A', 'failed' ] ] );
 	} );
 
 	it( 'shows an import waiting its turn without progress', async () => {

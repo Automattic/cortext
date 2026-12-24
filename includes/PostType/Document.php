@@ -113,6 +113,7 @@ final class Document {
 		add_action( 'init', array( $this, 'register_field_meta' ), 11 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_trait_filters' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'list_only_editable_documents' ), 10, 2 );
+		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'order_ties_by_id' ) );
 		add_filter( 'rest_' . self::POST_TYPE . '_collection_params', array( $this, 'expose_trait_filter_params' ) );
 		// `cortext_trait` in a POST body creates the document as a row of the
 		// given trait, outside the page tree. Core REST has no native way to
@@ -1085,18 +1086,30 @@ final class Document {
 			);
 		}
 
-		// The row also joins every collection this one is a kind of.
-		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
-			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
-				return new WP_Error(
-					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to add documents to this collection.', 'cortext' ),
-					array( 'status' => rest_authorization_required_code() )
-				);
-			}
+		if ( ! self::can_add_rows( $collection_id ) ) {
+			return new WP_Error(
+				'cortext_membership_collection_forbidden',
+				__( 'You are not allowed to add documents to this collection.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
 		}
 
 		return $prepared_post;
+	}
+
+	/**
+	 * Whether the current user can add documents to a collection. A row also
+	 * joins every collection this one is a kind of, so all of them count.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function can_add_rows( int $collection_id ): bool {
+		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
+			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -1123,57 +1136,67 @@ final class Document {
 		// workspace.
 		update_meta_cache( 'post', $field_ids );
 		foreach ( $field_ids as $field_id ) {
-			$type     = (string) get_post_meta( (int) $field_id, 'type', true );
-			$wp_meta  = FieldTypeRegistry::exists( $type )
-				? FieldTypeRegistry::wp_meta_type_for_field( (int) $field_id, $type )
-				: 'string';
-			$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
-			// Relation values are row IDs. Storing them as numeric strings in
-			// postmeta is fine (WP normalises scalars to strings on write),
-			// but the REST schema should declare integer so the API accepts
-			// numeric arrays directly without coercion gymnastics in the
-			// client.
-			if ( 'relation' === $type ) {
-				$wp_meta = 'integer';
-			}
-			$config = array(
-				'type'              => $wp_meta,
-				'single'            => ! $is_multi,
-				'show_in_rest'      => 'formula' !== $type,
-				'revisions_enabled' => true,
+			self::register_meta_of_field( (int) $field_id );
+		}
+	}
+
+	/**
+	 * Registers a field's `field-<id>` post meta, and what else its type
+	 * keeps with each value.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
+	public static function register_meta_of_field( int $field_id ): void {
+		$type     = (string) get_post_meta( $field_id, 'type', true );
+		$wp_meta  = FieldTypeRegistry::exists( $type )
+			? FieldTypeRegistry::wp_meta_type_for_field( $field_id, $type )
+			: 'string';
+		$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
+		// Relation values are row IDs. Storing them as numeric strings in
+		// postmeta is fine (WP normalises scalars to strings on write),
+		// but the REST schema should declare integer so the API accepts
+		// numeric arrays directly without coercion gymnastics in the
+		// client.
+		if ( 'relation' === $type ) {
+			$wp_meta = 'integer';
+		}
+		$config = array(
+			'type'              => $wp_meta,
+			'single'            => ! $is_multi,
+			'show_in_rest'      => 'formula' !== $type,
+			'revisions_enabled' => true,
+		);
+		if ( 'date' === $type || 'datetime' === $type ) {
+			$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
+		} elseif ( 'string' === $wp_meta ) {
+			$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
+		}
+		register_post_meta( self::POST_TYPE, 'field-' . $field_id, $config );
+		if ( 'person' === $type ) {
+			register_post_meta(
+				self::POST_TYPE,
+				PersonGuests::key( $field_id ),
+				array(
+					'type'              => 'string',
+					'single'            => true,
+					'show_in_rest'      => true,
+					'revisions_enabled' => true,
+					'sanitize_callback' => array( PersonGuests::class, 'normalize' ),
+				)
 			);
-			if ( 'date' === $type || 'datetime' === $type ) {
-				$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
-			} elseif ( 'string' === $wp_meta ) {
-				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
-			}
-			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
-			if ( 'person' === $type ) {
-				register_post_meta(
-					self::POST_TYPE,
-					PersonGuests::key( (int) $field_id ),
-					array(
-						'type'              => 'string',
-						'single'            => true,
-						'show_in_rest'      => true,
-						'revisions_enabled' => true,
-						'sanitize_callback' => array( PersonGuests::class, 'normalize' ),
-					)
-				);
-			}
-			if ( PlaceValue::TYPE === $type ) {
-				register_post_meta(
-					self::POST_TYPE,
-					PlaceValue::coords_key( (int) $field_id ),
-					array(
-						'type'              => 'string',
-						'single'            => true,
-						'show_in_rest'      => true,
-						'revisions_enabled' => true,
-						'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
-					)
-				);
-			}
+		}
+		if ( PlaceValue::TYPE === $type ) {
+			register_post_meta(
+				self::POST_TYPE,
+				PlaceValue::coords_key( $field_id ),
+				array(
+					'type'              => 'string',
+					'single'            => true,
+					'show_in_rest'      => true,
+					'revisions_enabled' => true,
+					'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
+				)
+			);
 		}
 	}
 
@@ -1801,6 +1824,27 @@ final class Document {
 		}
 
 		$args['author__in'] = array( get_current_user_id() );
+		return $args;
+	}
+
+	/**
+	 * Documents saved in the same second, or with the same title, have no order
+	 * of their own, so one could show up on two pages of a list and another on
+	 * none. Their IDs settle it.
+	 *
+	 * @param array $args WP_Query arguments.
+	 * @return array
+	 */
+	public function order_ties_by_id( array $args ): array {
+		$orderby = $args['orderby'] ?? '';
+		if ( in_array( $orderby, array( 'modified', 'title' ), true ) ) {
+			$order           = $args['order'] ?? 'desc';
+			$args['orderby'] = array(
+				$orderby => $order,
+				'ID'     => $order,
+			);
+			unset( $args['order'] );
+		}
 		return $args;
 	}
 

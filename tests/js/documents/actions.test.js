@@ -62,13 +62,10 @@ import {
 	useCreateRowDocument,
 	useCreateRowFromTemplate,
 } from '../../../src/documents/actions';
+import { DOCUMENT_PUBLISH_CHANGED_EVENT } from '../../../src/hooks/documentPublishInvalidation';
 import { DOCUMENT_POST_TYPE } from '../../../src/collections';
 import { instantiateTemplate } from '../../../src/templates/actions';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
-import {
-	POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
-} from '../../../src/components/page-queries';
 import { DOCUMENT_ARCHIVE_CHANGED_EVENT } from '../../../src/hooks/documentArchiveInvalidation';
 import { DOCUMENT_TRASH_CHANGED_EVENT } from '../../../src/hooks/documentTrashInvalidation';
 import { SIDEBAR_TREE_CHANGED_EVENT } from '../../../src/hooks/sidebarTreeInvalidation';
@@ -556,10 +553,6 @@ describe( 'document archive lifecycle', () => {
 			[ post ]
 		);
 		expectLifecycleInvalidations( ctx );
-		expect( ctx.invalidateResolution ).toHaveBeenCalledWith(
-			'getEntityRecords',
-			[ 'postType', POST_TYPE, PUBLISHED_DOCUMENTS_QUERY ]
-		);
 		expect( ctx.setFavorites ).not.toHaveBeenCalled();
 		expect( ctx.captureLifecycleFocusIntent ).toHaveBeenCalledWith(
 			record
@@ -1477,6 +1470,13 @@ describe( 'publishDocument and unpublishDocument', () => {
 		const post = { ...PLAN, link: 'https://x.test/a/' };
 		mockPublish( { id: 9, status: 'publish', collections: [ 4 ] }, post );
 
+		const onPublishChanged = jest.fn();
+		window.addEventListener(
+			DOCUMENT_PUBLISH_CHANGED_EVENT,
+			onPublishChanged,
+			{ once: true }
+		);
+
 		const response = await publishDocument( { id: 9 }, ctx );
 
 		expect( apiFetch ).toHaveBeenNthCalledWith( 1, PUBLISH_REQUEST );
@@ -1494,10 +1494,7 @@ describe( 'publishDocument and unpublishDocument', () => {
 			'getEntityRecord',
 			[ 'postType', DOCUMENT_POST_TYPE, 4 ]
 		);
-		expect( ctx.invalidateResolution ).toHaveBeenCalledWith(
-			'getEntityRecords',
-			[ 'postType', POST_TYPE, PUBLISHED_DOCUMENTS_QUERY ]
-		);
+		expect( onPublishChanged ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'Document published, along with 1 collection it shows.',
 			expect.objectContaining( {

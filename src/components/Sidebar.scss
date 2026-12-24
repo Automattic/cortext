@@ -103,8 +103,9 @@
 		color: var(--cortext-text-strong);
 	}
 
-	// The page you're on, among Traits and Settings' pages, is marked as
-	// the current document is in the tree: they're places, not switches.
+	// The page you're on, among Traits, Published and Settings' pages, is
+	// marked as the current document is in the tree: they're places, not
+	// switches.
 	&__quick-actions > .components-button.is-current.is-current {
 		background: var(--cortext-row-selected-surface);
 		box-shadow: var(--cortext-row-selected-shadow);
@@ -730,7 +731,8 @@
 		min-width: 0;
 		height: var(--cortext-row-height);
 
-		// Drawn as WordPress draws a text field, in the interface's height.
+		// Drawn as WordPress draws a text field, as tall as the row: some
+		// interfaces have fields taller than their rows.
 		input {
 			box-sizing: border-box;
 			width: 100%;
@@ -740,8 +742,8 @@
 
 			@include input-control;
 
-			height: var(--cortext-control-height);
-			min-height: var(--cortext-control-height);
+			height: var(--cortext-row-height);
+			min-height: var(--cortext-row-height);
 			padding-inline: $grid-unit-15;
 			font-family: inherit;
 		}

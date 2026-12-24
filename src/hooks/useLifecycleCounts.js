@@ -1,23 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 
+import { hadPublishedDocuments } from '../settings';
 import { useDocumentArchiveInvalidation } from './documentArchiveInvalidation';
+import { useDocumentPublishInvalidation } from './documentPublishInvalidation';
 import { useDocumentTrashInvalidation } from './documentTrashInvalidation';
 
 /**
- * How many items Trash and Archived hold, refreshed when a lifecycle action
- * changes them. The views load the documents themselves when they open.
+ * How many items Trash and Archived hold, and whether Published has any,
+ * refreshed when an action changes them. The views load the documents
+ * themselves when they open.
  *
- * @return {{trash: number, archived: number}} Counts, 0 until they load. A
- *                                             failed refresh keeps the last ones.
+ * @return {{trash: number, archived: number, published: boolean}} Counts, 0
+ * until they load. The page itself says whether anything is published. A failed
+ * refresh keeps the last ones.
  */
 export default function useLifecycleCounts() {
-	const [ counts, setCounts ] = useState( { trash: 0, archived: 0 } );
+	const [ counts, setCounts ] = useState( () => ( {
+		trash: 0,
+		archived: 0,
+		published: hadPublishedDocuments(),
+	} ) );
 	const latestRequestRef = useRef( 0 );
 	const isQueuedRef = useRef( false );
 
 	const refresh = useCallback( () => {
-		// One action can change both views at once: ask for the counts once.
+		// One action can change several views at once: ask for the counts once.
 		if ( isQueuedRef.current ) {
 			return;
 		}
@@ -39,6 +47,7 @@ export default function useLifecycleCounts() {
 	useEffect( refresh, [ refresh ] );
 	useDocumentTrashInvalidation( refresh );
 	useDocumentArchiveInvalidation( refresh );
+	useDocumentPublishInvalidation( refresh );
 
 	return counts;
 }

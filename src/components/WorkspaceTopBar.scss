@@ -174,3 +174,75 @@
 		display: none;
 	}
 }
+
+// On a phone the top bar is the open version's: the way out, its date and
+// Restore, at the far end from it.
+:root[data-cortext-phone] .cortext-topbar:has(.cortext-revisions-header) {
+	padding-inline: $grid-unit-05 $grid-unit-10;
+
+	.cortext-topbar__lead {
+		display: none;
+	}
+
+	.cortext-topbar__actions,
+	.cortext-topbar__actions > * {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	.cortext-revisions-header__close.components-button,
+	.cortext-revisions-header__back.components-button,
+	.cortext-revisions-header__changes.components-button,
+	.cortext-revisions-header__restore.components-button {
+		--cortext-control-height: 44px;
+
+		flex: 0 0 auto;
+		height: var(--cortext-control-height);
+	}
+
+	// It appears under the finger that opened History, which counts as hovering.
+	.cortext-revisions-header__restore.components-button.is-primary[aria-disabled="true"]:hover {
+		background: var(--cortext-secondary-surface);
+	}
+
+	.cortext-revisions-header__close.components-button,
+	.cortext-revisions-header__changes.components-button {
+		width: 44px;
+		padding: 0;
+		justify-content: center;
+	}
+
+	.cortext-revisions-header__back.components-button {
+		gap: 0;
+		padding-inline: $grid-unit-05 $grid-unit-10;
+		color: var(--cortext-text-strong);
+		font-weight: 600;
+	}
+
+	// Going in comes from the end, and going back from the start.
+	@media (prefers-reduced-motion: no-preference) {
+
+		.cortext-revisions-header__close,
+		.cortext-revisions-header__back {
+			--cortext-enter-from: -32px;
+
+			animation: cortext-revisions-header-enter 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+		}
+
+		.cortext-revisions-header__back {
+			--cortext-enter-from: 32px;
+		}
+	}
+
+	.cortext-revisions-header__actions {
+		margin-inline-start: auto;
+	}
+}
+
+@keyframes cortext-revisions-header-enter {
+
+	from {
+		opacity: 0;
+		transform: translateX(var(--cortext-enter-from));
+	}
+}

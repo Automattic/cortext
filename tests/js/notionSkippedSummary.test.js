@@ -14,6 +14,13 @@ describe( 'kindLabels', () => {
 			kindLabels( { child_page: 2, to_do: 0, breadcrumb: 1 } )
 		).toEqual( [ '2 child pages', '1 other block' ] );
 	} );
+
+	it( 'tells a database’s templates from Notion’s template buttons', () => {
+		expect( kindLabels( { database_template: 2, template: 1 } ) ).toEqual( [
+			'2 templates',
+			'1 other block',
+		] );
+	} );
 } );
 
 describe( 'notesSummary', () => {
@@ -32,10 +39,12 @@ describe( 'notesSummary', () => {
 		expect(
 			notesSummary( [
 				{
-					property: 'Calendar',
+					property: 'Roadmap',
 					reason: 'view_layout',
-					detail: 'calendar',
+					detail: 'timeline',
 				},
+				{ property: 'Calendar', reason: 'view_calendar_date' },
+				{ property: 'Calendar', reason: 'view_weekends' },
 				{ property: 'Board', reason: 'view_group' },
 				{ property: 'Board', reason: 'view_subgroup' },
 				{ property: 'Board', reason: 'view_column_order' },
@@ -54,7 +63,9 @@ describe( 'notesSummary', () => {
 				{ property: '', reason: 'view_unreadable' },
 			] )
 		).toEqual( [
-			'“Calendar” is a calendar, which Cortext doesn’t have yet, so it was imported as a table.',
+			'“Roadmap” is a timeline, which Cortext doesn’t have yet, so it was imported as a table.',
+			'“Calendar” is a calendar by a date that wasn’t imported, so it was imported as a table.',
+			'“Calendar” shows weekends, which it hid in Notion: Cortext’s calendar always shows them.',
 			'“Board” was imported without its groups: Cortext can’t group by that property.',
 			'“Board” was imported without its subgroups: Cortext groups by one property.',
 			'“Board” was imported with its columns in the order of the property’s options.',

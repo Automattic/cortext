@@ -32,13 +32,11 @@ import { boardContainerProps } from './boardContainer';
 import { boardColumns, resolveBoardGroupField } from './boardColumns';
 import { boardKeyboardCoordinates } from './boardKeyboard';
 import { valueMatchesFilters } from '../groupedFilters';
-import {
-	DROP_MOVE_DURATION,
-	DROP_RETURN_DURATION,
-	canAnimateDrop,
-} from '../dropLanding';
+import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from '../dropLanding';
+import useCardSlide from '../../hooks/useCardSlide';
 import useDropLanding from '../../hooks/useDropLanding';
 import dragAnnouncements from '../dragAnnouncements';
+import draggedCardBoxes, { DRAGGED_CARD_MEASURING } from '../draggedCardBoxes';
 import ignoreReleaseClick from '../ignoreReleaseClick';
 import {
 	canDropInColumn,
@@ -50,16 +48,6 @@ import {
 
 const DRAG_ACTIVATION_DISTANCE = 5;
 const PLACEHOLDER_DROP_ID = 'board-placeholder';
-// The dragged card leaves its column while its copy follows the pointer. The
-// copy is placed and sized from the card's box, so the box from the start of
-// the drag stands in for it until the drop lands.
-const draggedCardBoxes = new WeakMap();
-const MEASURING = {
-	draggable: {
-		measure: ( node ) =>
-			draggedCardBoxes.get( node ) ?? getClientRect( node ),
-	},
-};
 
 // A card is dragged by its row and the column it sits in: a multi-select
 // row shows up in several columns, and each copy moves on its own.
@@ -333,7 +321,6 @@ export default function BoardLayout( {
 	const [ landing, setLanding ] = useState( null );
 	const boardRef = useRef( null );
 	const placeholderRef = useRef( null );
-	const positionsRef = useRef( null );
 	const refocusRef = useRef( null );
 	const landingRef = useRef( null );
 	const updateLanding = useCallback( ( next ) => {
@@ -356,39 +343,10 @@ export default function BoardLayout( {
 		} )
 	);
 
-	// While a card is dragged, the cards that move to open or close a gap
-	// slide to their new place instead of jumping there.
-	useLayoutEffect( () => {
-		if ( ! activeCard ) {
-			positionsRef.current = null;
-			return;
-		}
-		const board = boardRef.current;
-		const before = positionsRef.current;
-		const after = cardPositions( board );
-		const ownerWindow = board?.ownerDocument?.defaultView ?? window;
-		if ( before && canAnimateDrop( ownerWindow ) ) {
-			for ( const [ key, { card, top, left } ] of after ) {
-				const previous = before.get( key );
-				if (
-					previous &&
-					( previous.top !== top || previous.left !== left )
-				) {
-					card.animate(
-						[
-							{
-								transform: `translate(${
-									previous.left - left
-								}px, ${ previous.top - top }px)`,
-							},
-							{ transform: 'none' },
-						],
-						{ duration: DROP_RETURN_DURATION, easing: 'ease' }
-					);
-				}
-			}
-		}
-		positionsRef.current = after;
+	const startSliding = useCardSlide( {
+		isDragging: Boolean( activeCard ),
+		containerRef: boardRef,
+		getPositions: cardPositions,
 	} );
 
 	// The card was hidden while it was dragged, so the handle a keyboard drag
@@ -467,7 +425,7 @@ export default function BoardLayout( {
 			// A new drag lands the last drop at once.
 			finishLanding();
 			refocusRef.current = null;
-			positionsRef.current = cardPositions( boardRef.current );
+			startSliding();
 			const node = active.data.current?.nodeRef?.current;
 			const box = node ? getClientRect( node ) : null;
 			if ( box ) {
@@ -479,7 +437,7 @@ export default function BoardLayout( {
 				fromKeyboard: activatorEvent?.type === 'keydown',
 			} );
 		},
-		[ finishLanding ]
+		[ finishLanding, startSliding ]
 	);
 	const onDragMove = useCallback(
 		( { active, over } ) => {
@@ -586,7 +544,7 @@ export default function BoardLayout( {
 			sensors={ sensors }
 			accessibility={ accessibility }
 			collisionDetection={ boardCollisionDetection }
-			measuring={ MEASURING }
+			measuring={ DRAGGED_CARD_MEASURING }
 			onDragStart={ onDragStart }
 			onDragMove={ onDragMove }
 			onDragOver={ onDragMove }

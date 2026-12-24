@@ -136,9 +136,9 @@ CORTEXT_RUNTIME=php-fpm npm --prefix apps/desktop start
 
 `php` is the default. It uses `apps/desktop/runtime/bin/php` first, then
 falls back to `php` on `PATH`. Set `CORTEXT_PHP_BIN` to force a specific
-binary. Set `CORTEXT_PHP_CLI_SERVER_WORKERS=4` to run PHP's built-in server
-with worker children for request-heavy pages. Windows always uses a single
-worker.
+binary. PHP's built-in server forks two workers, and the process that forks
+them answers requests too. Set `CORTEXT_PHP_CLI_SERVER_WORKERS` to change the
+number; `1` runs a single process. Windows always runs a single process.
 
 `franken` expects FrankenPHP at `apps/desktop/runtime/bin/frankenphp`, on
 `PATH`, or at `CORTEXT_FRANKENPHP_BIN`. Install the local binary with:
@@ -281,6 +281,9 @@ and canvas rendering.
   goes through `index.php`.
 - `bootstrap.php`: defines the selected runtime origin before WordPress or
   an existing desktop `wp-config.php` loads.
+- `update-statistics.php`: updates the statistics SQLite uses to choose
+  indexes. The app runs it in its own PHP process after each start and every
+  10 minutes. It isn't copied into the site.
 - `worker.php`: experimental FrankenPHP worker entrypoint used only when
   `CORTEXT_RUNTIME=franken`.
 - `mu-plugins/cortext-autologin.php`: bypasses `auth_redirect()` and

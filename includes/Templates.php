@@ -13,12 +13,15 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PersonGuests;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Frontend\PropertyRenderer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Template as TemplatePostType;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitHierarchy;
 use WP_Error;
 use WP_Post;
@@ -50,6 +53,14 @@ final class Templates {
 
 		$sanitized = array();
 		foreach ( $value as $key => $raw ) {
+			if ( is_string( $key ) && PersonGuests::field_id_for_key( $key ) > 0 ) {
+				$sanitized[ $key ] = PersonGuests::normalize( $raw );
+				continue;
+			}
+			if ( is_string( $key ) && PlaceValue::field_id_for_coords_key( $key ) > 0 ) {
+				$sanitized[ $key ] = PlaceValue::normalize_coords( $raw );
+				continue;
+			}
 			if ( ! is_string( $key ) || 1 !== preg_match( '/^field-[1-9][0-9]*$/', $key ) ) {
 				continue;
 			}
@@ -311,6 +322,29 @@ final class Templates {
 	}
 
 	/**
+	 * The files and people in a template's defaults the way a document's
+	 * `cortext_hydrated_meta` has them; the defaults only keep their IDs.
+	 *
+	 * @param WP_Post $template Template.
+	 * @return array<string,array> By `field-<id>`.
+	 */
+	public function hydrated_values( WP_Post $template ): array {
+		$values = $this->template_meta( $template )['field_values'];
+		$out    = array();
+		foreach ( $values as $key => $value ) {
+			$field_id = str_starts_with( $key, 'field-' ) ? (int) substr( $key, 6 ) : 0;
+			$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
+			$ids      = array_filter( array_map( 'intval', (array) $value ) );
+			if ( 'files' === $type ) {
+				$out[ $key ] = RowsController::format_files( $ids );
+			} elseif ( 'person' === $type ) {
+				$out[ $key ] = RowsController::format_people( $ids, PersonGuests::parse( $values[ PersonGuests::key( $field_id ) ] ?? '' ), true, true );
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Checks a template's meta written outside the templates endpoint, merged
 	 * over what the template already has, and returns the meta to save.
 	 *
@@ -527,7 +561,12 @@ final class Templates {
 		$override_values = self::sanitize_field_values( $args['field_values'] ?? array() );
 		$template_values = $this->normalize_field_values_for_collection( $collection_id, $meta['field_values'], false );
 		$override_values = $this->normalize_field_values_for_collection( $collection_id, $override_values, false );
-		$field_values    = self::without_hidden_links( array_merge( $template_values, $override_values ) );
+		// Guests and coordinates belong to the value they came with.
+		foreach ( array_keys( $override_values ) as $key ) {
+			$field_id = (int) substr( $key, 6 );
+			unset( $template_values[ PersonGuests::key( $field_id ) ], $template_values[ PlaceValue::coords_key( $field_id ) ] );
+		}
+		$field_values = self::without_hidden_links( array_merge( $template_values, $override_values ) );
 
 		$post_id = wp_insert_post(
 			wp_slash(
@@ -597,6 +636,19 @@ final class Templates {
 		$next      = array();
 
 		foreach ( $values as $key => $value ) {
+			$guests_of = PersonGuests::field_id_for_key( $key );
+			$coords_of = PlaceValue::field_id_for_coords_key( $key );
+			if ( $guests_of > 0 || $coords_of > 0 ) {
+				// Coordinates without their place say nothing.
+				$has_owner = $guests_of > 0
+					? 'person' === (string) get_post_meta( $guests_of, 'type', true )
+					: PlaceValue::TYPE === (string) get_post_meta( $coords_of, 'type', true ) && '' !== (string) ( $values[ 'field-' . $coords_of ] ?? '' );
+				if ( '' !== $value && $has_owner && isset( $field_ids[ $guests_of + $coords_of ] ) ) {
+					$next[ $key ] = $value;
+				}
+				continue;
+			}
+
 			$field_id = (int) substr( $key, 6 );
 			if ( $field_id < 1 || ! isset( $field_ids[ $field_id ] ) ) {
 				if ( $reject_invalid ) {
@@ -659,7 +711,7 @@ final class Templates {
 	}
 
 	private function normalize_value_for_type( $value, string $type ) {
-		$is_list = in_array( $type, array( 'multiselect', 'relation' ), true );
+		$is_list = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
 		if ( is_array( $value ) && ! $is_list ) {
 			// A list saved before the property changed type. Rows converted
 			// the same way keep only the first entry, so this does too.
@@ -680,6 +732,10 @@ final class Templates {
 		$store = new FieldValueStore( $index );
 
 		foreach ( $field_values as $key => $value ) {
+			if ( ! str_starts_with( $key, 'field-' ) ) {
+				update_post_meta( $row_id, $key, wp_slash( $value ) );
+				continue;
+			}
 			$field_id = (int) substr( $key, 6 );
 			$type     = (string) get_post_meta( $field_id, 'type', true );
 			if ( 'relation' !== $type ) {

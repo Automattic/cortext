@@ -35,20 +35,20 @@ jest.mock( '@wordpress/data', () => ( {
 		} ) ),
 } ) );
 
-jest.mock( '../../../src/lock-unlock', () => ( {
-	unlock: ( apis ) => apis,
-} ) );
-
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockContextProvider: ( { children } ) => children,
 	BlockPreview: ( props ) => {
 		mockBlockPreview( props );
 		return <div data-testid="block-preview" />;
 	},
-	privateApis: {
-		ExperimentalBlockEditorProvider: ( { children } ) => children,
-	},
 } ) );
+
+jest.mock(
+	'../../../src/components/PreviewEditor',
+	() =>
+		( { children } ) =>
+			children
+);
 
 jest.mock( '@wordpress/blocks', () => ( {
 	parse: ( ...args ) => mockParse( ...args ),
@@ -62,7 +62,7 @@ jest.mock( '@wordpress/date', () => ( {
 // A row with property references gets the snapshots `mockSnapshots` returns.
 jest.mock( '../../../src/components/initEditor', () => ( {
 	__esModule: true,
-	getEditorSettings: () => ( { styles: [] } ),
+	getPreviewSettings: () => ( { styles: [] } ),
 	selectRowPropertySnapshots: ( select, blocks, postId ) =>
 		mockSnapshots( postId ),
 	propertySnapshotsSignature: ( snapshots ) => [ ...snapshots.keys() ].join(),

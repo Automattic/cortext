@@ -80,10 +80,48 @@ export const HOME_FALLBACK_QUERY = {
 	_fields: 'id,parent,menu_order,slug',
 };
 
-// The Published documents screen needs every published document, including
-// collection items, so leave trait and collection filters off.
-export const PUBLISHED_DOCUMENTS_QUERY = {
-	per_page: 100,
-	status: 'publish',
-	context: 'edit',
-};
+// What the Published screen reads of each document. Keep entries top-level, as
+// in `ANCESTORS_FIELDS`.
+const PUBLISHED_FIELDS = [
+	'id',
+	'slug',
+	'title',
+	'meta',
+	'modified',
+	'link',
+	'password',
+	'cortext_defines_trait',
+];
+
+/**
+ * Query for a page of the Published screen. It lists every published document,
+ * collection items too.
+ *
+ * @param {Object}  view
+ * @param {number}  view.page           Page to load, from 1.
+ * @param {number}  view.perPage        Documents in a page.
+ * @param {string}  view.search         Words to find in the title.
+ * @param {Object}  view.sort           Field to sort by, and its direction.
+ * @param {?string} view.collectionFlag Param that keeps only the collections or
+ *                                      leaves them out.
+ * @return {Object} REST query for `getEntityRecords`.
+ */
+export function publishedDocumentsQuery( {
+	page,
+	perPage,
+	search,
+	sort,
+	collectionFlag,
+} ) {
+	return {
+		page,
+		per_page: perPage,
+		status: 'publish',
+		context: 'edit',
+		orderby: sort?.field ?? 'modified',
+		order: sort?.direction ?? 'desc',
+		...( search ? { search, search_columns: [ 'post_title' ] } : {} ),
+		...( collectionFlag ? { [ collectionFlag ]: 1 } : {} ),
+		_fields: PUBLISHED_FIELDS.join( ',' ),
+	};
+}

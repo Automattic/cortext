@@ -4,6 +4,7 @@ import {
 	calendarEntries,
 	calendarWeeks,
 	layoutWeek,
+	layoutWeekWithDrop,
 	resolveCalendarDateField,
 	rowDays,
 	startOfWeek,
@@ -349,5 +350,79 @@ describe( 'layoutWeek', () => {
 			expect.objectContaining( { hidden: 1, lane: 2 } )
 		);
 		expect( lanes ).toBe( 3 );
+	} );
+} );
+
+describe( 'layoutWeekWithDrop', () => {
+	const week = Array.from( { length: 7 }, ( _, i ) => `2026-12-${ 14 + i }` );
+	const dated = ( id, start, end = start ) => ( {
+		row: { id },
+		start,
+		end,
+	} );
+	const places = ( { segments, more, lanes } ) => ( {
+		segments: segments.map( ( { entry, column, span, lane } ) => [
+			entry.row.id,
+			column,
+			span,
+			lane,
+		] ),
+		more: more
+			.map( ( day, column ) => [ column, day.hidden, day.lane ] )
+			.filter( ( [ , hidden ] ) => hidden ),
+		lanes,
+	} );
+
+	it( 'gives the drop its place in order, below a long range', () => {
+		const drop = dated( 'drop', '2026-12-16' );
+		const entries = [
+			dated( 'range', '2026-12-14', '2026-12-18' ),
+			dated( 'before', '2026-12-16' ),
+			drop,
+			dated( 'after', '2026-12-16' ),
+		];
+		expect(
+			places(
+				layoutWeekWithDrop( week, entries, drop.row, { maxLanes: 3 } )
+			)
+		).toEqual( {
+			segments: [
+				[ 'range', 0, 5, 0 ],
+				[ 'before', 2, 1, 1 ],
+				[ 'drop', 2, 1, 2 ],
+				[ 'after', 2, 1, 3 ],
+			],
+			more: [],
+			lanes: 4,
+		} );
+	} );
+
+	it( 'makes room on a full day, right above its “more”', () => {
+		const drop = dated( 'drop', '2026-12-15' );
+		const entries = [
+			...[ 1, 2, 3, 4, 5 ].map( ( id ) => dated( id, '2026-12-15' ) ),
+			drop,
+		];
+		expect(
+			places(
+				layoutWeekWithDrop( week, entries, drop.row, { maxLanes: 3 } )
+			)
+		).toEqual( {
+			segments: [
+				[ 1, 1, 1, 0 ],
+				[ 2, 1, 1, 1 ],
+				[ 'drop', 1, 1, 2 ],
+			],
+			more: [ [ 1, 3, 3 ] ],
+			lanes: 4,
+		} );
+	} );
+
+	it( 'leaves the other weeks alone', () => {
+		const drop = dated( 'drop', '2026-12-22' );
+		const entries = [ dated( 1, '2026-12-15' ), drop ];
+		expect(
+			places( layoutWeekWithDrop( week, entries, drop.row ) ).segments
+		).toEqual( [ [ 1, 1, 1, 0 ] ] );
 	} );
 } );

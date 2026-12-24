@@ -29,6 +29,7 @@ const TEST_RUNTIME_OPTIONS = {
 function phpOutput( {
 	version = TEST_PHP_VERSION,
 	extensions = TEST_EXTENSIONS,
+	gd = { 'JPEG Support': true, 'WebP Support': true },
 } = {} ) {
 	const modules = requiredPhpModules( extensions ).join( '\n' );
 
@@ -36,6 +37,9 @@ function phpOutput( {
 		assert.match( command, /php(?:\.exe)?$/ );
 		if ( args[ 0 ] === '-r' && args[ 1 ].includes( 'PHP_VERSION' ) ) {
 			return version;
+		}
+		if ( args[ 0 ] === '-r' && args[ 1 ].includes( 'gd_info' ) ) {
+			return JSON.stringify( gd );
 		}
 		if ( args[ 0 ] === '-m' ) {
 			return modules;
@@ -239,6 +243,24 @@ test( 'PHP fails verification when a compiled module is missing', () => {
 	);
 } );
 
+test( 'PHP fails verification when GD lacks a photo format', () => {
+	for ( const format of [ 'JPEG', 'WebP' ] ) {
+		const gd = { 'JPEG Support': true, 'WebP Support': true };
+		gd[ `${ format } Support` ] = false;
+		assert.throws(
+			() =>
+				verifyPhp( '/runtime/php', {
+					extensions: TEST_EXTENSIONS,
+					phpVersion: TEST_PHP_VERSION,
+					withJit: false,
+					getOutput: phpOutput( { gd } ),
+					log: () => {},
+				} ),
+			new RegExp( `can't process ${ format } images` )
+		);
+	}
+} );
+
 test( 'Windows copies SPC directly and skips Unix-only setup', async () => {
 	const root = resolve( 'test-runtime-windows' );
 	const binDir = resolve( root, 'runtime/bin' );
@@ -292,6 +314,7 @@ test( 'Windows copies SPC directly and skips Unix-only setup', async () => {
 				spcBin,
 				'build',
 				TEST_EXTENSIONS.join( ',' ),
+				'--with-libs=libjpeg,libwebp',
 				'--build-cli',
 				'--disable-opcache-jit',
 				'-I',
@@ -377,7 +400,7 @@ test( 'Windows verifies cached PHP before reusing it', async () => {
 	assert.deepEqual( calls.run, [] );
 	assert.deepEqual(
 		calls.output.map( ( call ) => call.args[ 0 ] ),
-		[ '-r', '-m', '-v' ]
+		[ '-r', '-m', '-r', '-v' ]
 	);
 } );
 
@@ -432,6 +455,8 @@ test( 'macOS builds PHP only from pinned downloads', async () => {
 		lock_as: 1,
 	} );
 	assert.equal( lock[ 'openssl-Darwin-aarch64--default' ].lock_as, 2 );
+	assert.equal( lock.libjpeg.lock_as, 1 );
+	assert.equal( lock[ 'libwebp-Darwin-aarch64--default' ].lock_as, 2 );
 	assert.equal( 'apcu' in lock, false );
 	assert.deepEqual( calls.chmod, [
 		{ path: spcBin, mode: 0o755 },

@@ -87,5 +87,28 @@ test.describe( 'Mobile Back gesture', () => {
 			await expect( panel ).toBeHidden();
 			expect( page.url() ).toBe( url );
 		}
+
+		// From a version it goes to the list of versions, and from there to the
+		// document.
+		const list = page.locator( '.cortext-revision-history' );
+		const restore = page.getByRole( 'button', {
+			name: 'Restore',
+			exact: true,
+		} );
+		await page
+			.getByRole( 'button', { name: 'History', exact: true } )
+			.click();
+		await list.locator( '.cortext-revision-history__button' ).click();
+		await page
+			.getByRole( 'button', { name: 'History, hide the list' } )
+			.click();
+		await expect( list ).toBeHidden();
+		await pressBack();
+		await expect( list ).toBeVisible();
+		await expect( restore ).toBeVisible();
+		await pressBack();
+		await expect( restore ).toBeHidden();
+		await expect( list ).toBeHidden();
+		expect( page.url() ).toBe( url );
 	} );
 } );

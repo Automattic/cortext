@@ -114,7 +114,7 @@ test.describe( 'Mobile navigation', () => {
 		await sidebar
 			.getByRole( 'button', { name: 'Settings', exact: true } )
 			.click();
-		await sidebar.getByRole( 'button', { name: 'Published' } ).click();
+		await sidebar.getByRole( 'button', { name: 'Experiments' } ).click();
 		await expect( sidebar ).toBeHidden();
 	} );
 
@@ -126,7 +126,7 @@ test.describe( 'Mobile navigation', () => {
 
 		await admin.visitAdminPage(
 			'admin.php',
-			'page=cortext&p=/settings/published'
+			'page=cortext&p=/settings/experiments'
 		);
 		await page.getByRole( 'button', { name: 'Open sidebar' } ).click();
 		await sidebar.getByRole( 'button', { name: 'Back' } ).click();

@@ -21,3 +21,8 @@
 		pointer-events: auto;
 	}
 }
+
+// Clear of the bar an open version has on phones.
+.cortext-root:has(.interface-interface-skeleton__content > .cortext-revision-bar) .cortext-snackbars {
+	bottom: 76px;
+}

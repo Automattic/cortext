@@ -19,6 +19,14 @@ export function isCalendarDateField( field ) {
 	return DATE_TYPES.includes( field?.type );
 }
 
+// Whether a date property holds days or moments. Published pages give both
+// kinds the DataViews type `datetime`, so the property's own type decides.
+export function calendarDateType( field ) {
+	return DATE_TYPES.includes( field?.cortextFieldType )
+		? field.cortextFieldType
+		: field?.type;
+}
+
 // The view's date property, or the first one that can be edited, or the
 // first one at all (Created is always there).
 export function resolveCalendarDateField( fields, dateFieldId ) {
@@ -63,12 +71,13 @@ export function stepAnchor( anchor, scale, step ) {
 // The days a row covers, `{ start, end, time }`, or null without a date.
 // `time` is the start's time on the site's clock, for datetimes.
 export function rowDays( row, field ) {
+	const type = calendarDateType( field );
 	const range = parseDateRange( field.getValue?.( { item: row } ) );
-	const start = siteParts( range?.start, field.type );
+	const start = siteParts( range?.start, type );
 	if ( ! start ) {
 		return null;
 	}
-	let end = siteParts( range.end, field.type );
+	let end = siteParts( range.end, type );
 	// A range that ends at midnight ends on the day before.
 	if ( end?.time === '00:00' && end.day > start.day ) {
 		end = { day: addDays( end.day, -1 ), time: '24:00' };
@@ -83,8 +92,13 @@ export function rowDays( row, field ) {
 // Rows with a date, as entries in the order they stack on a day, and rows
 // without one. Rows that cover several days go first, the longest first;
 // rows on one day keep the order they came in, which is the view's sort.
-// Without a sort, a day's rows go by time.
-export function calendarEntries( rows, field, { byTime = false } = {} ) {
+// With `byTime`, a day's rows go by time instead, or by the latest first
+// with `latestFirst`.
+export function calendarEntries(
+	rows,
+	field,
+	{ byTime = false, latestFirst = false } = {}
+) {
 	const entries = [];
 	const undated = [];
 	rows.forEach( ( row, index ) => {
@@ -110,8 +124,8 @@ export function calendarEntries( rows, field, { byTime = false } = {} ) {
 		}
 		if ( byTime ) {
 			return (
-				( first.time ?? '' ).localeCompare( second.time ?? '' ) ||
-				first.index - second.index
+				( first.time ?? '' ).localeCompare( second.time ?? '' ) *
+					( latestFirst ? -1 : 1 ) || first.index - second.index
 			);
 		}
 		return first.index - second.index;
@@ -209,6 +223,55 @@ export function layoutWeek( week, entries, { maxLanes = Infinity } = {} ) {
 		lanes: Math.max(
 			0,
 			...shown.map( ( segment ) => segment.lane + 1 ),
+			...more
+				.filter( ( day ) => day.hidden )
+				.map( ( day ) => day.lane + 1 )
+		),
+	};
+}
+
+// Lays out a week while `row` is dragged over it. The row gets a place of its
+// own, in its order among the entries on screen: it hides none of them, and
+// where its order falls among the ones under a day's "more", it goes right
+// above the "more".
+export function layoutWeekWithDrop( week, entries, row, options ) {
+	const base = layoutWeek(
+		week,
+		entries.filter( ( entry ) => entry.row !== row ),
+		options
+	);
+	const onScreen = new Set( base.segments.map( ( { entry } ) => entry ) );
+	const { segments, lanes } = layoutWeek(
+		week,
+		entries.filter(
+			( entry ) => entry.row === row || onScreen.has( entry )
+		)
+	);
+	if ( segments.length === base.segments.length ) {
+		return base;
+	}
+	const more = base.more.map( ( day, column ) =>
+		day.hidden
+			? {
+					...day,
+					lane: Math.max(
+						0,
+						...segments
+							.filter(
+								( segment ) =>
+									segment.column <= column &&
+									segment.column + segment.span > column
+							)
+							.map( ( segment ) => segment.lane + 1 )
+					),
+			  }
+			: day
+	);
+	return {
+		segments,
+		more,
+		lanes: Math.max(
+			lanes,
 			...more
 				.filter( ( day ) => day.hidden )
 				.map( ( day ) => day.lane + 1 )
