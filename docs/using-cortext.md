@@ -78,7 +78,7 @@ Cortext keeps versions of each document, starting when it's created. While you e
 
 Open Settings, then Import, and pick how to bring your Notion content in:
 
-- **Connect Notion** with an integration token, then pick the pages and databases to import. Pages come in as documents and databases as collections, with their properties, views, icons, covers, files and dates.
+- **Connect Notion** with an integration token, then pick the pages and databases to import. Pages come in as documents and databases as collections, with their properties, views, templates, icons, covers, files and dates.
 - **Upload a Notion export**, if you can't add an integration. Export from Notion as HTML (Markdown exports aren't supported), upload the ZIP, and pick what to import. The file doesn't include views, filters or status groups, so those aren't imported.
 
 "Check first" shows what the picked collections would leave out before anything is written. Once an import finishes, Imports lists what came in and what didn't, and why. Importing the same pages again updates what came in before instead of making copies.
