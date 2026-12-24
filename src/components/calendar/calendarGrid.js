@@ -133,6 +133,34 @@ export function calendarEntries(
 	return { entries, undated };
 }
 
+// For a calendar that shows `first` to `last` and none of `entries`: the day
+// to go to for the nearest of them, the later one when two are as near, and
+// whether they all start in its month.
+export function matchesElsewhere( entries, first, last ) {
+	let nearest = null;
+	for ( const { start, end } of entries ) {
+		const isLater = start > last;
+		const distance = isLater
+			? daysBetween( last, start )
+			: daysBetween( end, first );
+		if (
+			! nearest ||
+			distance < nearest.distance ||
+			( distance === nearest.distance && isLater )
+		) {
+			nearest = { distance, day: isLater ? start : end };
+		}
+	}
+	const month = nearest?.day.slice( 0, 7 );
+	return {
+		day: nearest?.day ?? null,
+		isOneMonth: entries.every(
+			( { start, end } ) =>
+				start.slice( 0, 7 ) === month || end.slice( 0, 7 ) === month
+		),
+	};
+}
+
 // Lays out one week. Each entry that touches it becomes a segment from
 // `column` over `span` days, on the lowest `lane` free on all of them.
 // `continuesBefore` and `continuesAfter` say the range goes on in the
