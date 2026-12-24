@@ -1,5 +1,7 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 const COVER_PNG = Buffer.from(
 	'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAGklEQVR42mP8z8BQz0AEYBxVSFUBAAAcZgP9vyv3NwAAAABJRU5ErkJggg==',
 	'base64'
@@ -6583,6 +6585,7 @@ test.describe( 'Collection view block', () => {
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
 			).toBeAttached();
+			await waitForDragKeys( page );
 			await page.keyboard.press( 'ArrowRight' );
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )

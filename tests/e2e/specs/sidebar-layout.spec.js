@@ -227,15 +227,17 @@ async function clearSidebarPrefs( page ) {
 	} );
 }
 
-test.describe( 'Sidebar layout controls', () => {
-	test.beforeEach( async ( { admin, page } ) => {
-		await admin.visitAdminPage( SHELL_PATH, SHELL_QUERY );
-		await expect( page.locator( '#cortext-sidebar' ) ).toBeVisible();
-	} );
+async function openShell( { admin, page } ) {
+	await admin.visitAdminPage( SHELL_PATH, SHELL_QUERY );
+	await expect( page.locator( '#cortext-sidebar' ) ).toBeVisible();
+}
 
+test.describe( 'Sidebar layout controls', () => {
 	test( 'collapse toggle pins to rail width and persists across reload', async ( {
+		admin,
 		page,
 	} ) => {
+		await openShell( { admin, page } );
 		const expandedWidth = await readSidebarWidth( page );
 		expect( expandedWidth ).toBeGreaterThan( 200 );
 
@@ -517,8 +519,10 @@ test.describe( 'Sidebar layout controls', () => {
 	} );
 
 	test( 'resize handle drags to a new width and persists', async ( {
+		admin,
 		page,
 	} ) => {
+		await openShell( { admin, page } );
 		const handle = page.locator( '.cortext-sidebar__resize-handle' );
 		await expect( handle ).toBeVisible();
 
@@ -638,7 +642,8 @@ test.describe( 'Sidebar layout controls', () => {
 		}
 	} );
 
-	test( 'Cmd/Ctrl+\\ toggles collapse', async ( { page } ) => {
+	test( 'Cmd/Ctrl+\\ toggles collapse', async ( { admin, page } ) => {
+		await openShell( { admin, page } );
 		const modifier =
 			process.platform === 'darwin' ? 'Meta+\\' : 'Control+\\';
 
@@ -657,8 +662,10 @@ test.describe( 'Sidebar layout controls', () => {
 	} );
 
 	test( 'arrow keys nudge width on the focused handle', async ( {
+		admin,
 		page,
 	} ) => {
+		await openShell( { admin, page } );
 		const handle = page.locator( '.cortext-sidebar__resize-handle' );
 		await handle.focus();
 

@@ -162,24 +162,28 @@ test.describe( 'Editing values from the keyboard', () => {
 		}
 	} );
 
+	let canvas;
+
+	function cell( name, rowTitle = ROW_TITLE ) {
+		return canvas
+			.locator( '.dataviews-view-table tbody tr', {
+				hasText: rowTitle,
+			} )
+			.getByRole( 'button', { name, exact: true } );
+	}
+
+	async function openTable( { admin, page } ) {
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.collection.id }`
+		);
+		canvas = page.frameLocator( '[name="editor-canvas"]' );
+		await expect( cell( 'Notes' ) ).toBeVisible();
+	}
+
 	test.describe( 'in the table', () => {
-		let canvas;
-
-		function cell( name, rowTitle = ROW_TITLE ) {
-			return canvas
-				.locator( '.dataviews-view-table tbody tr', {
-					hasText: rowTitle,
-				} )
-				.getByRole( 'button', { name, exact: true } );
-		}
-
 		test.beforeEach( async ( { admin, page } ) => {
-			await admin.visitAdminPage(
-				'admin.php',
-				`page=cortext&p=/${ fixture.collection.id }`
-			);
-			canvas = page.frameLocator( '[name="editor-canvas"]' );
-			await expect( cell( 'Notes' ) ).toBeVisible();
+			await openTable( { admin, page } );
 		} );
 
 		test( 'text: Escape cancels back on the cell, and Enter saves', async ( {
@@ -352,30 +356,6 @@ test.describe( 'Editing values from the keyboard', () => {
 			await expectCanvasStopUnfocused( page );
 		} );
 
-		test( 'Tab skips a locked row', async ( {
-			admin,
-			page,
-			requestUtils,
-		} ) => {
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/cortext/v1/documents/${ fixture.rows[ 1 ].id }/freeze`,
-			} );
-			await admin.visitAdminPage(
-				'admin.php',
-				`page=cortext&p=/${ fixture.collection.id }`
-			);
-			canvas = page.frameLocator( '[name="editor-canvas"]' );
-			// The title is the row's first editable value.
-			await cell( 'Title', 'After the lock' ).focus();
-			await page.keyboard.press( 'Enter' );
-			await page.keyboard.press( 'Shift+Tab' );
-
-			// The row above is locked, so Shift+Tab lands on the last value of
-			// the row before it.
-			await expect( cell( 'Project' ) ).toBeFocused();
-		} );
-
 		test( 'arrow keys move between cells', async ( { page } ) => {
 			await expect( canvas.getByRole( 'grid' ) ).toBeVisible();
 			await cell( 'Notes' ).focus();
@@ -414,21 +394,29 @@ test.describe( 'Editing values from the keyboard', () => {
 				)
 				.toBe( 'Typed over' );
 		} );
+	} );
 
-		test( 'a locked row has no cells to tab into', async ( {
-			admin,
-			page,
-			requestUtils,
-		} ) => {
+	test.describe( 'in a table with a locked row', () => {
+		test.beforeEach( async ( { admin, page, requestUtils } ) => {
 			await requestUtils.rest( {
 				method: 'POST',
 				path: `/cortext/v1/documents/${ fixture.rows[ 1 ].id }/freeze`,
 			} );
-			await admin.visitAdminPage(
-				'admin.php',
-				`page=cortext&p=/${ fixture.collection.id }`
-			);
-			canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await openTable( { admin, page } );
+		} );
+
+		test( 'Tab skips a locked row', async ( { page } ) => {
+			// The title is the row's first editable value.
+			await cell( 'Title', 'After the lock' ).focus();
+			await page.keyboard.press( 'Enter' );
+			await page.keyboard.press( 'Shift+Tab' );
+
+			// The row above is locked, so Shift+Tab lands on the last value of
+			// the row before it.
+			await expect( cell( 'Project' ) ).toBeFocused();
+		} );
+
+		test( 'a locked row has no cells to tab into', async () => {
 			const lockedRow = canvas.locator(
 				'.dataviews-view-table tbody tr',
 				{ hasText: 'Locked row' }
@@ -441,8 +429,6 @@ test.describe( 'Editing values from the keyboard', () => {
 	} );
 
 	test.describe( 'in the properties panel', () => {
-		let canvas;
-
 		function property( name ) {
 			return canvas
 				.locator( '.cortext-row-detail__properties' )

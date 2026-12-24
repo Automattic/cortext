@@ -4,6 +4,9 @@
 	"port": 8889,
 	"testsEnvironment": false,
 	"plugins": [ "." ],
+	"config": {
+		"SCRIPT_DEBUG": false
+	},
 	"mappings": {
 		"wp-content/mu-plugins": "./tests/e2e/plugins"
 	}

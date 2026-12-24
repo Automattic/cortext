@@ -1,5 +1,7 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 async function deleteIfCreated( requestUtils, path ) {
 	if ( ! path ) {
 		return;
@@ -845,6 +847,7 @@ test.describe( 'Templates', () => {
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
 			).toBeAttached();
+			await waitForDragKeys( page );
 			await page.keyboard.press( 'ArrowUp' );
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
@@ -862,6 +865,7 @@ test.describe( 'Templates', () => {
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
 			).toBeAttached();
+			await waitForDragKeys( page );
 			await page.keyboard.press( 'ArrowUp' );
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )

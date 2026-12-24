@@ -7,6 +7,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 async function deleteIfCreated( requestUtils, path ) {
 	try {
 		await requestUtils.rest( {
@@ -624,6 +626,7 @@ test.describe( 'Sub-items', () => {
 			await expect(
 				announced.filter( { hasText: 'Picked up Press kit.' } )
 			).toBeAttached();
+			await waitForDragKeys( page );
 			await page.keyboard.press( 'ArrowLeft' );
 			await expect(
 				announced.filter( {
