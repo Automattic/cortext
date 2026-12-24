@@ -42,6 +42,10 @@
 	// How long a hover, a highlight or a reveal takes to settle.
 	--cortext-transition-fast: 120ms;
 
+	// How far a button shrinks while it's pressed; 1 turns it off.
+	--cortext-press-scale: 0.97;
+	--cortext-press-release: scale 160ms cubic-bezier(0.2, 0, 0, 1);
+
 	// Cards in a collection's grid and board, and a board's columns, round
 	// their corners as the document style rounds its images.
 	--cortext-card-radius: var(--cortext-image-radius, 6px);
