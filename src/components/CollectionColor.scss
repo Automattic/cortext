@@ -28,4 +28,15 @@
 .cortext-collection-color {
 
 	@include swatches.small-swatches;
+
+	// The swatches wrap, the first ones beside the label.
+	.cortext-inspector-row__value {
+		display: block;
+		padding-block: $grid-unit-05;
+	}
+
+	// Wider than the row's value otherwise.
+	.components-circular-option-picker {
+		min-width: 0;
+	}
 }

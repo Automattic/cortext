@@ -8,8 +8,6 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControl as ToggleGroupControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControlOptionIcon as ToggleGroupControlOptionIcon,
 	Button,
 	CheckboxControl,
@@ -22,6 +20,7 @@ import {
 	TextControl,
 	ToolbarButton,
 } from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
@@ -38,6 +37,7 @@ import CanvasOwnerInspector, {
 	useIsCanvasOwnerBlock,
 } from '../../components/CanvasOwnerInspector';
 import { useCanvasReadySignals } from '../../components/CanvasReadyContext';
+import InspectorRow from '../../components/InspectorRow';
 import CollectionViewSurface from '../../components/CollectionViewSurface';
 import AddFieldPopover from '../../components/fields/AddFieldPopover';
 import CollectionPicker from './CollectionPicker';
@@ -255,6 +255,10 @@ function CollectionInspectorControls( {
 	onChangeAlign,
 	onFieldCreated,
 } ) {
+	const baseId = useInstanceId(
+		CollectionInspectorControls,
+		'cortext-data-view'
+	);
 	const {
 		fields: availableFields,
 		collection,
@@ -442,86 +446,103 @@ function CollectionInspectorControls( {
 				initialOpen={ false }
 			>
 				{ isCollectionValid && (
-					<>
+					<div className="cortext-inspector-rows">
 						{ ! isOwner && (
-							<ToggleGroupControl
+							<InspectorRow
 								label={ __( 'Width', 'cortext' ) }
-								value={ align ?? '' }
-								onChange={ onChangeAlign }
+								labelFor={ `${ baseId }-width` }
+							>
+								<SelectControl
+									id={ `${ baseId }-width` }
+									value={ align ?? '' }
+									options={ WIDTH_OPTIONS }
+									onChange={ onChangeAlign }
+									__nextHasNoMarginBottom
+								/>
+							</InspectorRow>
+						) }
+						{ showDensityControl && (
+							<InspectorRow
+								label={ __( 'Density', 'cortext' ) }
+								labelFor={ `${ baseId }-density` }
+							>
+								<SelectControl
+									id={ `${ baseId }-density` }
+									value={
+										activeLayout.density ?? defaultDensity
+									}
+									options={ DENSITY_OPTIONS }
+									onChange={ ( density ) =>
+										onChangeView( {
+											...view,
+											layout: {
+												...( view?.layout ?? {} ),
+												density,
+											},
+											layoutByType: {
+												...( view?.layoutByType ?? {} ),
+												[ activeLayoutType ]: {
+													...activeLayout,
+													density,
+												},
+											},
+										} )
+									}
+									__nextHasNoMarginBottom
+								/>
+							</InspectorRow>
+						) }
+						{ ! isCortextLayout( activeLayoutType ) && (
+							<InspectorRow
+								label={ __( 'Per page', 'cortext' ) }
+								labelFor={ `${ baseId }-per-page` }
+							>
+								<SelectControl
+									id={ `${ baseId }-per-page` }
+									value={ String( view?.perPage ?? 25 ) }
+									options={ PER_PAGE_OPTIONS }
+									onChange={ ( perPage ) =>
+										onChangeView( {
+											...view,
+											perPage: Number( perPage ),
+											page: 1,
+										} )
+									}
+									__nextHasNoMarginBottom
+								/>
+							</InspectorRow>
+						) }
+						<InspectorRow
+							label={ __( 'Open documents in', 'cortext' ) }
+						>
+							<ToggleGroupControl
+								label={ __( 'Open documents in', 'cortext' ) }
+								hideLabelFromVision
+								value={
+									view?.rowDetailMode ??
+									DEFAULT_ROW_DETAIL_MODE
+								}
+								onChange={ ( rowDetailMode ) =>
+									onChangeView( { ...view, rowDetailMode } )
+								}
 								isBlock
 								__nextHasNoMarginBottom
 							>
-								{ WIDTH_OPTIONS.map( ( option ) => (
-									<ToggleGroupControlOption
-										key={ option.value || 'default' }
+								{ ROW_DETAIL_OPTIONS.map( ( option ) => (
+									<ToggleGroupControlOptionIcon
+										key={ option.value }
 										value={ option.value }
 										label={ option.label }
+										icon={
+											ROW_DETAIL_MODE_ICONS[
+												option.value
+											]
+										}
 									/>
 								) ) }
 							</ToggleGroupControl>
-						) }
-						{ showDensityControl && (
-							<SelectControl
-								label={ __( 'Density', 'cortext' ) }
-								value={ activeLayout.density ?? defaultDensity }
-								options={ DENSITY_OPTIONS }
-								onChange={ ( density ) =>
-									onChangeView( {
-										...view,
-										layout: {
-											...( view?.layout ?? {} ),
-											density,
-										},
-										layoutByType: {
-											...( view?.layoutByType ?? {} ),
-											[ activeLayoutType ]: {
-												...activeLayout,
-												density,
-											},
-										},
-									} )
-								}
-								__nextHasNoMarginBottom
-							/>
-						) }
-						{ ! isCortextLayout( activeLayoutType ) && (
-							<SelectControl
-								label={ __( 'Per page', 'cortext' ) }
-								value={ String( view?.perPage ?? 25 ) }
-								options={ PER_PAGE_OPTIONS }
-								onChange={ ( perPage ) =>
-									onChangeView( {
-										...view,
-										perPage: Number( perPage ),
-										page: 1,
-									} )
-								}
-								__nextHasNoMarginBottom
-							/>
-						) }
-						<ToggleGroupControl
-							label={ __( 'Open documents in', 'cortext' ) }
-							value={
-								view?.rowDetailMode ?? DEFAULT_ROW_DETAIL_MODE
-							}
-							onChange={ ( rowDetailMode ) =>
-								onChangeView( { ...view, rowDetailMode } )
-							}
-							isBlock
-							__nextHasNoMarginBottom
-						>
-							{ ROW_DETAIL_OPTIONS.map( ( option ) => (
-								<ToggleGroupControlOptionIcon
-									key={ option.value }
-									value={ option.value }
-									label={ option.label }
-									icon={
-										ROW_DETAIL_MODE_ICONS[ option.value ]
-									}
-								/>
-							) ) }
-						</ToggleGroupControl>
-					</>
+						</InspectorRow>
+					</div>
 				) }
 			</PanelBody>
 		</Wrapper>

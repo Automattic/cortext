@@ -41,6 +41,22 @@
 			justify-content: center;
 		}
 
+		// A document's details: the values to change, and the × beside them.
+		.cortext-inspector-row:has(.components-button.is-tertiary) > .cortext-inspector-row__label {
+			padding-block: $grid-unit-15;
+		}
+
+		.cortext-inspector-row__value .components-button.is-tertiary {
+			min-height: $grid-unit-60 - $grid-unit-05;
+		}
+
+		.cortext-inspector-row__remove.components-button {
+			width: $grid-unit-60 - $grid-unit-05;
+			height: $grid-unit-60 - $grid-unit-05;
+			margin-inline-end: -10px;
+			justify-content: center;
+		}
+
 		// Versions in History, and the arrow that lists what the open one
 		// changed.
 		.cortext-revision-history__button.components-button {

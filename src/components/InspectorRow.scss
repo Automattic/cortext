@@ -1,0 +1,82 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// A panel's rows, 8px apart, as far as a label is from its value.
+.cortext-inspector-rows {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-10;
+}
+
+.cortext-inspector-row {
+	display: flex;
+	align-items: flex-start;
+	gap: $grid-unit-10;
+	font-size: $default-font-size;
+	line-height: 20px;
+}
+
+// The width WordPress gives its labels. The text's first line sits at the
+// middle of a one-line row, beside the controls.
+.cortext-inspector-row__label {
+	flex: 0 0 38%;
+	min-width: 0;
+	padding-block: 6px;
+	color: var(--cortext-text-muted);
+	hyphens: auto;
+	hyphenate-limit-chars: 12;
+	overflow-wrap: anywhere;
+}
+
+// Beside a field, as tall as the interface makes it.
+label.cortext-inspector-row__label {
+	padding-block: calc((var(--cortext-control-height, 40px) - 20px) / 2);
+}
+
+.cortext-inspector-row__value {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: $grid-unit-05;
+	min-width: 0;
+	min-height: $grid-unit-40;
+
+	&.is-text {
+		display: block;
+		min-height: 0;
+		padding-block: 6px;
+		color: var(--cortext-text);
+		overflow-wrap: anywhere;
+	}
+
+	.components-base-control {
+		flex: 1;
+		min-width: 0;
+	}
+
+	// The text lines up with the values above and below; the padding hangs
+	// outside and shows on hover and focus.
+	.components-button.is-tertiary {
+		box-sizing: border-box;
+		max-width: calc(100% + #{$grid-unit-10});
+		height: auto;
+		min-height: $grid-unit-40;
+		margin-inline-start: -$grid-unit-10;
+		padding: 5px $grid-unit-10;
+		font-weight: 400;
+		line-height: 20px;
+		text-align: start;
+		overflow-wrap: anywhere;
+		white-space: normal;
+
+		// The value is what's read; the accent would call for a click.
+		&:not(:disabled, [aria-disabled="true"], :hover) {
+			color: var(--cortext-text);
+		}
+	}
+}
+
+// The × that takes the value away, at the end of the row as in Traits.
+.cortext-inspector-row__remove.components-button {
+	flex-shrink: 0;
+	margin-inline-start: auto;
+}

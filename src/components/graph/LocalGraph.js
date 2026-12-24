@@ -96,7 +96,7 @@ export default function LocalGraph( { documentId, onReady } ) {
 	}
 
 	return (
-		<VStack className="cortext-local-graph" spacing={ 3 }>
+		<VStack className="cortext-local-graph" spacing={ 2 }>
 			<ToggleGroupControl
 				label={ __( 'Show', 'cortext' ) }
 				hideLabelFromVision
