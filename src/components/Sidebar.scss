@@ -555,6 +555,18 @@
 		background: var(--cortext-sidebar-surface);
 	}
 
+	// Below the place it will land on and to its side, so the line or the
+	// outline there and the title beside it stay in sight. It slides onto the
+	// place as it lands (useDropLanding).
+	&__drag-lift--aside {
+		translate: $grid-unit-30 calc(var(--cortext-row-height) + 2px);
+
+		&:dir(rtl) {
+			translate: -$grid-unit-30 calc(var(--cortext-row-height) + 2px);
+		}
+	}
+
+	&__drag-box,
 	&__drag-copy {
 		cursor: grabbing;
 	}
