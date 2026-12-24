@@ -58,6 +58,19 @@ async function logIn( context, { username, password } ) {
 }
 
 /**
+ * Waits until a keyboard drag listens for keys. dnd-kit adds its listener in a
+ * timer that starts before the pickup is read out, so a key sent right after
+ * the announcement can get there first and be lost.
+ *
+ * @param {Object} page Playwright page.
+ */
+async function waitForDragKeys( page ) {
+	await page.evaluate(
+		() => new Promise( ( resolve ) => window.setTimeout( resolve ) )
+	);
+}
+
+/**
  * Saves the admin's color scheme to their account, with the default
  * palettes, where the app reads it on load. Reset it to 'auto' after the
  * test so later specs start light.
@@ -100,5 +113,6 @@ module.exports = {
 	logIn,
 	setColorScheme,
 	uniqueSuffix,
+	waitForDragKeys,
 	withExpectedConsoleError,
 };

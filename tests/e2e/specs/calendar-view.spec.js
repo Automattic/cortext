@@ -4,6 +4,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 async function deleteIfCreated( requestUtils, path ) {
 	if ( ! path ) {
 		return;
@@ -369,6 +371,7 @@ test.describe( 'Calendar view', () => {
 		await expect(
 			announced.filter( { hasText: / is over .* 10\.$/ } )
 		).toBeAttached();
+		await waitForDragKeys( page );
 		await page.keyboard.press( 'ArrowDown' );
 		await expect(
 			announced.filter( { hasText: / is over .* 17\.$/ } )

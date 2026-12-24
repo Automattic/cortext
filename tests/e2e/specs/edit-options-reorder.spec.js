@@ -1,5 +1,7 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 async function createFixture( requestUtils ) {
 	const suffix = Date.now().toString( 36 ).slice( -4 );
 	const collection = await requestUtils.rest( {
@@ -174,6 +176,7 @@ test.describe( 'Edit options order', () => {
 		await expect(
 			page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
 		).toBeAttached();
+		await waitForDragKeys( page );
 		await page.keyboard.press( 'ArrowDown' );
 		await expect(
 			page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
@@ -196,6 +199,7 @@ test.describe( 'Edit options order', () => {
 		await expect(
 			page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
 		).toBeAttached();
+		await waitForDragKeys( page );
 		await page.keyboard.press( 'ArrowDown' );
 		await expect(
 			page.getByRole( 'status' ).filter( { hasText: ' is over ' } )
