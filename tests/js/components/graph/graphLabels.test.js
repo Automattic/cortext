@@ -57,6 +57,31 @@ describe( 'placeTitle', () => {
 		expect( place( { node: { ...node, y: 250 } } ).side ).toBe( 'over' );
 	} );
 
+	it( 'centers the icon and the title together', () => {
+		expect( place( { iconRoom: 18 } ) ).toMatchObject( {
+			left: 71,
+			textLeft: 89,
+			right: 169,
+		} );
+		expect( place() ).toMatchObject( { left: 80, textLeft: 80 } );
+	} );
+
+	it( 'counts the icon when choosing the side', () => {
+		// Only the icon reaches this one.
+		const others = [ { ...under, x: 74 } ];
+		expect( place( { others } ).side ).toBe( 'under' );
+		expect( place( { others, iconRoom: 18 } ).side ).toBe( 'over' );
+	} );
+
+	it( 'keeps the icon and the title inside the map', () => {
+		expect(
+			place( { node: { ...node, x: 5 }, iconRoom: 18 } )
+		).toMatchObject( { left: 4, textLeft: 22, right: 102 } );
+		expect(
+			place( { node: { ...node, x: 235 }, iconRoom: 18 } )
+		).toMatchObject( { left: 138, textLeft: 156, right: 236 } );
+	} );
+
 	it( 'leaves the map with its document', () => {
 		expect( place( { node: { ...node, x: -10 } } ) ).toBeNull();
 		expect( place( { node: { ...node, y: 300 } } ) ).toBeNull();

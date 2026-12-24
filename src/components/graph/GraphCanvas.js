@@ -15,7 +15,7 @@ import {
 import { useKeptAnswer } from '../../hooks/useKeptAnswer';
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
 import { relationName } from './graphFilters';
-import { drawIcon, parseNodeIcon } from './graphIcons';
+import { drawIcon, isIconDrawable, parseNodeIcon } from './graphIcons';
 import { fitText, placeTitle } from './graphLabels';
 import { closestToward, isInView } from './graphNavigation';
 
@@ -439,6 +439,18 @@ export default function GraphCanvas( {
 					color: colors.text,
 					onLoad: scene.draw,
 				} );
+			// A document whose dot isn't its icon wears it before its title.
+			const titleIconOf = ( node ) =>
+				scene.showIcons && node.iconData && ! node.asIcon
+					? node.iconData
+					: null;
+			const drawTitleIcon = ( icon, left, middle ) =>
+				drawIconAt(
+					icon,
+					left + TITLE_ICON_PX / 2,
+					middle,
+					TITLE_ICON_PX
+				);
 			const drawNode = ( node, radius, alpha, ringed ) => {
 				context.globalAlpha = alpha;
 				const isOpen = node.id === scene.centerId;
@@ -725,9 +737,22 @@ export default function GraphCanvas( {
 						( text ) => context.measureText( text ).width
 					);
 				}
+				// One that can't be loaded leaves no gap.
+				let titleIcon = titleIconOf( node );
+				if (
+					titleIcon &&
+					! isIconDrawable( titleIcon, {
+						color: colors.text,
+						onLoad: scene.draw,
+					} )
+				) {
+					titleIcon = null;
+				}
+				const textWidth = context.measureText( node.smallTitle ).width;
 				const box = placeTitle( {
 					node: { x: x + node.x * k, y: y + node.y * k, radius },
-					width: context.measureText( node.smallTitle ).width,
+					width: textWidth,
+					iconRoom: titleIcon ? TITLE_ICON_PX + TITLE_ICON_GAP : 0,
 					height: SUBTITLE_HEIGHT,
 					size: scene.size,
 					others: scene.nodes
@@ -742,12 +767,19 @@ export default function GraphCanvas( {
 				} );
 				node.titleSide = box?.side;
 				if ( box ) {
-					const textX = ( box.left + box.right ) / 2;
+					const textX = box.textLeft + textWidth / 2;
 					context.globalAlpha = alpha;
 					context.strokeStyle = colors.surface;
 					context.strokeText( node.smallTitle, textX, box.top + 1 );
 					context.fillStyle = colors.text;
 					context.fillText( node.smallTitle, textX, box.top + 1 );
+					if ( titleIcon ) {
+						drawTitleIcon(
+							titleIcon,
+							box.left,
+							box.top + SUBTITLE_HEIGHT / 2
+						);
+					}
 				}
 				context.font = FONT;
 			}
@@ -775,12 +807,7 @@ export default function GraphCanvas( {
 					const subtitle = pill
 						? scene.subtitles.get( node.id )
 						: null;
-					// A document whose dot isn't its icon wears it before its
-					// title.
-					const titleIcon =
-						scene.showIcons && node.iconData && ! node.asIcon
-							? node.iconData
-							: null;
+					const titleIcon = titleIconOf( node );
 					const iconRoom = titleIcon
 						? TITLE_ICON_PX + TITLE_ICON_GAP
 						: 0;
@@ -888,14 +915,10 @@ export default function GraphCanvas( {
 					const textX = sx + iconRoom / 2;
 					context.fillText( text, textX, sy );
 					if ( titleIcon ) {
-						drawIconAt(
+						drawTitleIcon(
 							titleIcon,
-							textX -
-								node.titleWidth / 2 -
-								TITLE_ICON_GAP -
-								TITLE_ICON_PX / 2,
-							sy + TITLE_HEIGHT / 2 - 1,
-							TITLE_ICON_PX
+							textX - node.titleWidth / 2 - iconRoom,
+							sy + TITLE_HEIGHT / 2 - 1
 						);
 						context.font = FONT;
 						context.textAlign = 'center';

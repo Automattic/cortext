@@ -15,21 +15,24 @@ function covers( box, { x, y, radius } ) {
 
 /**
  * Where a document's title goes: right under it or right over it, whichever
- * covers fewer documents, above all not the open one. It's centered, and only moves sideways to stay
- * inside the map.
+ * covers fewer documents, above all not the open one. It's centered together
+ * with its icon, and only moves sideways to stay inside the map.
  *
  * @param {Object}   options
  * @param {Object}   options.node     Document, with `x`, `y` and `radius` on screen.
  * @param {number}   options.width    Width of the title.
+ * @param {number}   options.iconRoom Width of the icon before it, with its gap.
  * @param {number}   options.height   Height of the title.
  * @param {Object}   options.size     Size of the map.
  * @param {Object[]} options.others   The other documents, like `node`, with `isOpen`.
  * @param {?string}  options.previous The `side` it was on, kept on a tie.
- * @return {?Object} Its box and `side`, or null when there's no room for it.
+ * @return {?Object} The box of both, its `side` and the `textLeft` of the
+ *                   title, or null when there's no room for it.
  */
 export function placeTitle( {
 	node,
 	width,
+	iconRoom = 0,
 	height,
 	size,
 	others,
@@ -39,9 +42,10 @@ export function placeTitle( {
 	if ( node.x < 0 || node.x > size.width ) {
 		return null;
 	}
+	const fullWidth = iconRoom + width;
 	const left = Math.max(
 		EDGE,
-		Math.min( node.x - width / 2, size.width - width - EDGE )
+		Math.min( node.x - fullWidth / 2, size.width - fullWidth - EDGE )
 	);
 	const places = [
 		{ side: 'under', top: node.y + node.radius + GAP },
@@ -54,12 +58,13 @@ export function placeTitle( {
 			const box = {
 				left,
 				top,
-				right: left + width,
+				right: left + fullWidth,
 				bottom: top + height,
 			};
 			const covered = others.filter( ( other ) => covers( box, other ) );
 			return {
 				...box,
+				textLeft: left + iconRoom,
 				side,
 				covered: covered.reduce(
 					( sum, { isOpen } ) => sum + ( isOpen ? OPEN_WEIGHT : 1 ),
