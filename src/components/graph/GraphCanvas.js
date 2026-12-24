@@ -1044,14 +1044,42 @@ export default function GraphCanvas( {
 		};
 
 		let press = null;
+		const letGo = ( node ) => {
+			if ( node.id !== scene.centerId ) {
+				node.fx = null;
+				node.fy = null;
+			}
+			scene.simulation?.alphaTarget( 0 );
+		};
+		// The one or two fingers on the map, or the mouse while pressed. Two
+		// fingers pinch: the map follows the point halfway between them and
+		// zooms around it.
+		const pointers = new Map();
+		const pinchAt = () => {
+			const [ a, b ] = [ ...pointers.values() ];
+			return {
+				px: ( a.px + b.px ) / 2,
+				py: ( a.py + b.py ) / 2,
+				spread: Math.max( 1, Math.hypot( a.px - b.px, a.py - b.py ) ),
+			};
+		};
 		const onPointerDown = ( event ) => {
-			if ( event.button !== 0 ) {
+			if ( event.button !== 0 || pointers.size === 2 ) {
 				return;
 			}
 			const point = pointerAt( event );
-			const node = hoveredAt( point );
 			canvas.setPointerCapture( event.pointerId );
 			scene.fling = null;
+			pointers.set( event.pointerId, point );
+			if ( pointers.size === 2 ) {
+				if ( press?.node ) {
+					letGo( press.node );
+				}
+				press = null;
+				scene.zoomAnimation = null;
+				return;
+			}
+			const node = hoveredAt( point );
 			press = {
 				node,
 				startX: point.px,
@@ -1069,7 +1097,22 @@ export default function GraphCanvas( {
 			}
 		};
 		const onPointerMove = ( event ) => {
+			if ( pointers.size && ! pointers.has( event.pointerId ) ) {
+				return;
+			}
 			const point = pointerAt( event );
+			if ( pointers.size === 2 ) {
+				const from = pinchAt();
+				pointers.set( event.pointerId, point );
+				const to = pinchAt();
+				scene.transform.x += to.px - from.px;
+				scene.transform.y += to.py - from.py;
+				scene.zoomBy( to.spread / from.spread, to.px, to.py );
+				return;
+			}
+			if ( pointers.size ) {
+				pointers.set( event.pointerId, point );
+			}
 			if ( ! press ) {
 				const node = hoveredAt( point );
 				const hoverId = node?.id ?? null;
@@ -1117,7 +1160,23 @@ export default function GraphCanvas( {
 		// A cancelled press (a system gesture, lost capture) lets go of the
 		// document without opening it.
 		const onPointerUp = ( event ) => {
-			if ( ! press ) {
+			const wasPinching = pointers.size === 2;
+			if ( ! pointers.delete( event.pointerId ) ) {
+				return;
+			}
+			if ( wasPinching ) {
+				// The finger that stays keeps moving the map. Lifting it
+				// doesn't count as a tap.
+				const [ { px, py } ] = pointers.values();
+				press = {
+					node: null,
+					lastX: px,
+					lastY: py,
+					lastTime: event.timeStamp,
+					vx: 0,
+					vy: 0,
+					moved: true,
+				};
 				return;
 			}
 			const { node, moved, vx, vy, lastTime } = press;
@@ -1143,11 +1202,7 @@ export default function GraphCanvas( {
 				}
 				return;
 			}
-			if ( node.id !== scene.centerId ) {
-				node.fx = null;
-				node.fy = null;
-			}
-			scene.simulation?.alphaTarget( 0 );
+			letGo( node );
 			if ( ! moved && event.type === 'pointerup' ) {
 				onOpenRef.current?.( node );
 			}
