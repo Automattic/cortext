@@ -56,6 +56,8 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			'multiselect' => $this->create_collection_field( $collection_id, 'Multi', 'multiselect' ),
 			'checkbox'    => $this->create_collection_field( $collection_id, 'Done', 'checkbox' ),
 			'person'      => $this->create_collection_field( $collection_id, 'Owner', 'person' ),
+			'relation'    => $this->create_collection_field( $collection_id, 'Client', 'relation' ),
+			'files'       => $this->create_collection_field( $collection_id, 'Files', 'files' ),
 		);
 		$query         = new RowsFilterQuery();
 		$field_schema  = $query->field_schema_for( $collection_id );
@@ -69,12 +71,15 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			list( $field_key, $type, $label ) = $case;
 			foreach ( FieldTypeRegistry::operators_for( $type ) as $operator ) {
 				$result = $query->compile_filters(
-					array(
+					$query->resolve_filters(
 						array(
-							'field'    => $field_key,
-							'operator' => $operator,
-							'value'    => $this->value_for_operator( $type, $operator ),
+							array(
+								'field'    => $field_key,
+								'operator' => $operator,
+								'value'    => $this->value_for_operator( $type, $operator ),
+							),
 						),
+						$field_schema
 					),
 					$field_schema,
 					$collection_id

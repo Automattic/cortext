@@ -23,6 +23,7 @@ function serverFieldInfo( field ) {
 		filterable: field.filterable === true,
 		sortable: field.sortable === true,
 		type:
+			field.cortextFilterType ??
 			field.cortextQueryType ??
 			field.cortextFieldType ??
 			field.cortextType ??

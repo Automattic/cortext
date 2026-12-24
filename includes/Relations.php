@@ -225,34 +225,37 @@ final class Relations {
 	}
 
 	/**
-	 * Whether the current user can read a collection's rows: they can read
-	 * the collection, or it's published. Outside Cortext, a collection's
-	 * password covers its rows too.
+	 * Whether a user can read a collection's rows: they can read the
+	 * collection, or it's published. Outside Cortext, a collection's password
+	 * covers its rows too.
 	 *
-	 * @param int $collection_id Collection document ID.
+	 * @param int      $collection_id Collection document ID.
+	 * @param int|null $user_id       User, 0 for a visitor. The current one by default.
 	 */
-	public static function can_read_collection( int $collection_id ): bool {
+	public static function can_read_collection( int $collection_id, ?int $user_id = null ): bool {
 		// Without an ID, core would check the global post.
 		if ( $collection_id < 1 ) {
 			return false;
 		}
-		if ( ! current_user_can( Document::CAPABILITY ) && post_password_required( $collection_id ) ) {
+		$user_id ??= get_current_user_id();
+		if ( ! user_can( $user_id, Document::CAPABILITY ) && post_password_required( $collection_id ) ) {
 			return false;
 		}
 		// Logged-out visitors fail `read_post` even on published posts.
 		return 'publish' === get_post_status( $collection_id )
-			|| current_user_can( 'read_post', $collection_id );
+			|| user_can( $user_id, 'read_post', $collection_id );
 	}
 
 	/**
-	 * Whether a relation points at a collection the current user can't read.
-	 * Links into it that a row or template already has stay as they are: the
-	 * user can't add or change them, and copies leave them out.
+	 * Whether a relation points at a collection a user can't read. Links into
+	 * it that a row or template already has stay as they are: the user can't
+	 * add or change them, and copies leave them out.
 	 *
-	 * @param int $field_id Relation field ID.
+	 * @param int      $field_id Relation field ID.
+	 * @param int|null $user_id  User, 0 for a visitor. The current one by default.
 	 */
-	public static function targets_hidden_collection( int $field_id ): bool {
-		return ! self::can_read_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) );
+	public static function targets_hidden_collection( int $field_id, ?int $user_id = null ): bool {
+		return ! self::can_read_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ), $user_id );
 	}
 
 	/**

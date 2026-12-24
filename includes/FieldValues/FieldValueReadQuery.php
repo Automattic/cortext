@@ -516,6 +516,14 @@ final class FieldValueReadQuery {
 				'sql'  => 'fvf_PLACEHOLDER.value_number > %f',
 				'args' => array( $number ),
 			),
+			'greaterThanOrEqual' => array(
+				'sql'  => 'fvf_PLACEHOLDER.value_number >= %f',
+				'args' => array( $number ),
+			),
+			'lessThanOrEqual' => array(
+				'sql'  => 'fvf_PLACEHOLDER.value_number <= %f',
+				'args' => array( $number ),
+			),
 			'lessThan' => array(
 				'sql'  => 'fvf_PLACEHOLDER.value_number < %f',
 				'args' => array( $number ),

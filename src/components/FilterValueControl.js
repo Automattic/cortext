@@ -17,6 +17,7 @@ import { __ } from '@wordpress/i18n';
 import { Icon, chevronDown } from '@wordpress/icons';
 
 import Chip from './fields/Chip';
+import RelationEditor from './relations/RelationEditor';
 import ValueDescription, {
 	useValueDescriptionId,
 } from './fields/ValueDescription';
@@ -377,6 +378,20 @@ export default function FilterValueControl( {
 				value={ value }
 				onChange={ onChange }
 				label={ label }
+			/>
+		);
+	}
+	if ( kind === 'documents' ) {
+		return (
+			<RelationEditor
+				value={ value ?? [] }
+				relation={ { targetCollectionId: field.relatedCollectionId } }
+				onSave={ ( ids ) =>
+					onChange( ids.length > 0 ? ids : undefined )
+				}
+				label={ label }
+				defaultOpen={ false }
+				canAddDocuments={ false }
 			/>
 		);
 	}

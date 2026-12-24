@@ -4707,6 +4707,19 @@ final class SeedDummyCollections {
 												)
 											)
 										),
+										$this->heading( 'Up for grabs', 2 ),
+										$this->data_view_block(
+											$collection_ids['tasks'] ?? 0,
+											$this->view_with(
+												$collection_ids['tasks'] ?? 0,
+												array(
+													'filters' => array(
+														'Status'   => array( 'isNone', array( 'group:done' ) ),
+														'Assignee' => array( 'isEmpty', null ),
+													),
+												)
+											)
+										),
 									)
 								),
 							),

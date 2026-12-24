@@ -32,6 +32,21 @@ const fields = [
 		filterable: true,
 		operators: [ 'on', 'before', 'between' ],
 	},
+	{
+		id: 'field-4',
+		label: 'Contract',
+		cortextQueryType: 'files',
+		filterable: true,
+		operators: [ 'isEmpty', 'isNotEmpty' ],
+	},
+	{
+		id: 'field-5',
+		label: 'Task count',
+		cortextQueryType: 'rollup',
+		cortextFilterType: 'number',
+		filterable: true,
+		operators: [ 'is', 'greaterThanOrEqual' ],
+	},
 	{ id: 'field-2', label: 'Files', filterable: false, operators: [] },
 ];
 
@@ -69,7 +84,7 @@ describe( 'FilterSettings', () => {
 			within( property )
 				.getAllByRole( 'option' )
 				.map( ( option ) => option.textContent )
-		).toEqual( [ 'Name', 'Status', 'Due' ] );
+		).toEqual( [ 'Name', 'Status', 'Due', 'Contract', 'Task count' ] );
 
 		fireEvent.change( property, { target: { value: 'field-1' } } );
 		fireEvent.click( button( 'Value' ) );
@@ -131,6 +146,26 @@ describe( 'FilterSettings', () => {
 		expect( saved[ 0 ].value ).toBe( 'a' );
 		fireEvent.change( operator, { target: { value: 'isEmpty' } } );
 		expect( saved[ 0 ].value ).toBeUndefined();
+	} );
+
+	it( 'asks each kind of property what it can answer', async () => {
+		await open( [
+			{ field: 'field-4', operator: 'isEmpty' },
+			{ field: 'field-5', operator: 'greaterThanOrEqual', value: 2 },
+		] );
+		const [ files, count ] = screen
+			.getAllByRole( 'combobox', { name: 'Condition' } )
+			.map( ( select ) =>
+				within( select )
+					.getAllByRole( 'option' )
+					.map( ( option ) => option.textContent )
+			);
+
+		expect( files ).toEqual( [ 'is empty', 'is not empty' ] );
+		expect( count ).toEqual( [ 'is', 'is at least' ] );
+		expect(
+			screen.getByRole( 'spinbutton', { name: 'Value' } )
+		).toHaveValue( 2 );
 	} );
 
 	it( 'picks days that move with today', async () => {

@@ -15,8 +15,10 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\RelativeDate;
 use Cortext\Relations;
+use DateTimeImmutable;
 use WP_Error;
 
 final class RowsFilterQuery {
@@ -28,6 +30,12 @@ final class RowsFilterQuery {
 	private const MAX_SEARCH_TERMS = 9;
 
 	private const MAX_SORTS = 10;
+
+	/** Stands for the reader in a filter on people. */
+	public const ME = 'me';
+
+	/** What ME becomes when nobody is logged in. No document matches it. */
+	private const NOBODY = 'nobody';
 
 	/**
 	 * Field schema cache keyed by collection post ID.
@@ -48,7 +56,13 @@ final class RowsFilterQuery {
 	 */
 	private $replace_clause = null;
 
-	public function __construct( private bool $public_view = false ) {}
+	/**
+	 * Starts a query for the app or for a published page.
+	 *
+	 * @param bool $public_view Whether it's for a public read.
+	 * @param int  $view_author Who chose a public read's filters, 0 when that isn't known.
+	 */
+	public function __construct( private bool $public_view = false, private int $view_author = 0 ) {}
 
 	/**
 	 * Lets the caller swap the compiled clause of a property filter, for
@@ -102,13 +116,16 @@ final class RowsFilterQuery {
 			$key      = "field-{$field_id}";
 
 			$schema[ $key ] = array(
-				'id'         => $field_id,
-				'key'        => $key,
-				'type'       => $type,
-				'sortable'   => FieldTypeRegistry::is_sortable( $type ),
-				'filterable' => FieldTypeRegistry::is_filterable( $type ),
-				'operators'  => FieldTypeRegistry::operators_for( $type ),
+				'id'       => $field_id,
+				'key'      => $key,
+				'type'     => $type,
+				'sortable' => FieldTypeRegistry::is_sortable( $type ),
 			);
+			$filter_type    = FieldTypeRegistry::filter_type_for_field( $field_id, $type );
+			if ( $filter_type !== $type ) {
+				$schema[ $key ]['filter_type'] = $filter_type;
+			}
+			$schema[ $key ] += FieldTypeRegistry::filter_capabilities( $filter_type );
 		}
 
 		$this->schema_cache[ $collection_id ] = $schema;
@@ -258,35 +275,94 @@ final class RowsFilterQuery {
 			) {
 				$filters['value'] = OptionGroups::expand_filter_values( (int) $field['id'], (array) $filters['value'] );
 			}
-			if ( null !== $field && in_array( $field['type'], array( 'date', 'datetime' ), true ) ) {
-				return self::with_days( $filters, $field['type'] );
-			}
-			return $filters;
+			return match ( null === $field ? '' : self::filter_type( $field ) ) {
+				'date', 'datetime' => self::with_days( $filters, self::filter_type( $field ) ),
+				'person' => $this->with_reader( $filters ),
+				default => $filters,
+			};
 		}
 		return array_map( fn( $filter ) => $this->resolve_filters( $filter, $field_schema ), $filters );
 	}
 
 	/**
-	 * A date filter with the days its relative date means today.
+	 * The type a filter reads a property as.
+	 *
+	 * @param array $field Field schema entry.
+	 */
+	public static function filter_type( array $field ): string {
+		return $field['filter_type'] ?? $field['type'];
+	}
+
+	/**
+	 * A date filter with the days its relative date means today, and "on or
+	 * before" and "on or after" as the plain comparison next to them.
 	 *
 	 * @param array  $filter Filter on a date.
 	 * @param string $type   `date` or `datetime`.
 	 */
 	private static function with_days( array $filter, string $type ): array {
-		$days = RelativeDate::is_relative( $filter['value'] ?? null ) ? RelativeDate::days( $filter['value'] ) : null;
+		$operator = $filter['operator'] ?? '';
+		$value    = $filter['value'] ?? null;
+		$days     = null;
+		if ( RelativeDate::is_relative( $value ) ) {
+			$days = RelativeDate::days( $value );
+		} elseif ( in_array( $operator, array( 'beforeInc', 'afterInc' ), true ) && is_string( $value ) ) {
+			if ( 'datetime' === $type && 1 === preg_match( '/^\d{4}-\d{2}-\d{2}[T ]/', $value ) ) {
+				$moment = DateTimeValue::moment( $value );
+				return null === $moment ? $filter : array(
+					'operator' => 'beforeInc' === $operator ? 'before' : 'after',
+					'value'    => $moment->modify( 'beforeInc' === $operator ? '+1 second' : '-1 second' )->format( DATE_RFC3339 ),
+				) + $filter;
+			}
+			if ( 1 === preg_match( '/^\d{4}-\d{2}-\d{2}/', $value, $match ) ) {
+				$days = array( $match[0], $match[0] );
+			}
+		}
 		if ( null === $days ) {
 			return $filter;
 		}
-		$end = 'datetime' === $type ? "{$days[1]}T23:59:59" : $days[1];
-		return match ( $filter['operator'] ?? '' ) {
+
+		$last_moment = static fn( string $day ): string => 'datetime' === $type ? "{$day}T23:59:59" : $day;
+		return match ( $operator ) {
 			'is', 'on' => array(
 				'operator' => 'between',
-				'value'    => array( $days[0], $end ),
+				'value'    => array( $days[0], $last_moment( $days[1] ) ),
 			) + $filter,
 			'before' => array( 'value' => $days[0] ) + $filter,
-			'after' => array( 'value' => $end ) + $filter,
+			'after' => array( 'value' => $last_moment( $days[1] ) ) + $filter,
+			'beforeInc' => array(
+				'operator' => 'before',
+				'value'    => self::next_to( $days[1], '+1 day' ),
+			) + $filter,
+			'afterInc' => array(
+				'operator' => 'after',
+				'value'    => $last_moment( self::next_to( $days[0], '-1 day' ) ),
+			) + $filter,
 			default => $filter,
 		};
+	}
+
+	private static function next_to( string $day, string $step ): string {
+		return ( new DateTimeImmutable( $day ) )->modify( $step )->format( 'Y-m-d' );
+	}
+
+	/**
+	 * A person filter with the reader in the place of "Me". A visitor is
+	 * nobody, so the filter leaves everything out, whichever way it asks.
+	 *
+	 * @param array $filter Filter on people.
+	 */
+	private function with_reader( array $filter ): array {
+		$people = (array) ( $filter['value'] ?? null );
+		if ( ! in_array( self::ME, $people, true ) ) {
+			return $filter;
+		}
+		$user_id = $this->public_view ? 0 : get_current_user_id();
+		if ( 0 === $user_id ) {
+			return array( 'value' => self::NOBODY ) + $filter;
+		}
+		$people = array_map( static fn( $person ) => self::ME === $person ? $user_id : $person, $people );
+		return array( 'value' => is_array( $filter['value'] ) ? $people : $people[0] ) + $filter;
 	}
 
 	/**
@@ -771,10 +847,13 @@ final class RowsFilterQuery {
 		}
 
 		$field = $field_schema[ $field_key ];
-		$type  = $field['type'];
+		$type  = self::filter_type( $field );
 		$value = $filter['value'] ?? null;
 		if ( ! in_array( $operator, $field['operators'], true ) ) {
 			return $this->invalid_filter_operator( $operator, $field_key );
+		}
+		if ( self::NOBODY === $value ) {
+			return self::nothing_clause();
 		}
 		if ( 'title' === $field_key ) {
 			return $this->title_filter_sql( $operator, $value );
@@ -796,8 +875,11 @@ final class RowsFilterQuery {
 			'number' => $this->number_filter_sql( $field_key, $operator, $value ),
 			'date', 'datetime' => $this->date_filter_sql( $field_key, $type, $operator, $value ),
 			'select' => $this->select_filter_sql( $field_key, $operator, $value ),
-			'multiselect', 'person' => $this->multiselect_filter_sql( $field_key, $operator, $value ),
+			'multiselect' => $this->multiselect_filter_sql( $field_key, $operator, $value ),
+			'person' => $this->person_filter_sql( $field, $operator, $value ),
 			'checkbox' => $this->checkbox_filter_sql( $field_key, $operator ),
+			'relation' => $this->relation_filter_sql( $field, $operator, $value ),
+			'files' => $this->emptiness_filter_sql( $field_key, $operator ),
 			default => $this->invalid_filter_field_type(),
 		};
 		if ( null === $this->replace_clause || is_wp_error( $clause ) ) {
@@ -834,9 +916,87 @@ final class RowsFilterQuery {
 		};
 	}
 
+	private function emptiness_filter_sql( string $key, string $operator ): array|WP_Error {
+		return match ( $operator ) {
+			'isEmpty' => $this->empty_meta_clause( $key ),
+			'isNotEmpty' => $this->meta_clause( $key, '!=', '' ),
+			default => $this->invalid_filter_operator( $operator, $key ),
+		};
+	}
+
+	/**
+	 * People without an account count as people, though only the ones with
+	 * one can be picked.
+	 *
+	 * @param array  $field    Field schema entry.
+	 * @param string $operator Filter operator.
+	 * @param mixed  $value    Raw filter value.
+	 */
+	private function person_filter_sql( array $field, string $operator, mixed $value ): array|WP_Error {
+		// The people a rollup brings in are already values, guests included.
+		if ( ! in_array( $operator, array( 'isEmpty', 'isNotEmpty' ), true ) || 'person' !== $field['type'] ) {
+			return $this->multiselect_filter_sql( $field['key'], $operator, $value );
+		}
+		return array(
+			'relation' => 'isEmpty' === $operator ? 'AND' : 'OR',
+			$this->emptiness_filter_sql( $field['key'], $operator ),
+			$this->emptiness_filter_sql( PersonGuests::key( (int) $field['id'] ), $operator ),
+		);
+	}
+
+	/**
+	 * Filters by linked documents, the ones in Trash left out as the app does.
+	 *
+	 * Whoever chose the filter has to be able to read the related collection,
+	 * or it finds nothing, whichever way it asks. In the app that's the reader.
+	 * On a published page it's the page's author, and a visitor sees the
+	 * documents the author chose.
+	 *
+	 * @param array  $field    Field schema entry.
+	 * @param string $operator Filter operator.
+	 * @param mixed  $value    Raw filter value.
+	 */
+	private function relation_filter_sql( array $field, string $operator, mixed $value ): array|WP_Error {
+		global $wpdb;
+
+		if ( Relations::targets_hidden_collection( (int) $field['id'], $this->public_view ? $this->view_author : null ) ) {
+			return self::nothing_clause();
+		}
+
+		$links = '';
+		if ( in_array( $operator, array( 'isAny', 'isNone' ), true ) ) {
+			$ids = $this->array_value( $value, $operator );
+			if ( is_wp_error( $ids ) ) {
+				return $ids;
+			}
+			$links = ' AND linked.ID IN (' . implode( ',', array_map( 'intval', $ids ) ) . ')';
+		}
+		$hidden = "'" . implode( "','", array_map( 'esc_sql', Relations::hidden_target_statuses( false ) ) ) . "'";
+		$exists = in_array( $operator, array( 'isAny', 'isNotEmpty' ), true ) ? 'EXISTS' : 'NOT EXISTS';
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return array(
+			'key'   => RowsMetaQuery::SQL_KEY,
+			'value' => $wpdb->prepare(
+				"{$exists} (SELECT 1 FROM {$wpdb->postmeta} AS link INNER JOIN {$wpdb->posts} AS linked ON linked.ID = CAST(link.meta_value AS UNSIGNED) WHERE link.post_id = {$wpdb->posts}.ID AND link.meta_key = %s AND linked.post_status NOT IN ({$hidden}){$links})",
+				$field['key']
+			),
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * A clause no document matches.
+	 */
+	public static function nothing_clause(): array {
+		return array(
+			'key'   => RowsMetaQuery::SQL_KEY,
+			'value' => '1 = 0',
+		);
+	}
+
 	private function number_filter_sql( string $key, string $operator, mixed $value ): array|WP_Error {
-		if ( 'isEmpty' === $operator ) {
-			return $this->empty_meta_clause( $key );
+		if ( 'isEmpty' === $operator || 'isNotEmpty' === $operator ) {
+			return $this->emptiness_filter_sql( $key, $operator );
 		}
 		if ( 'between' === $operator ) {
 			$range = $this->numeric_range_value( $value, $operator );
@@ -853,8 +1013,11 @@ final class RowsFilterQuery {
 
 		return match ( $operator ) {
 			'is' => $this->meta_clause( $key, '=', $number, 'DECIMAL(20,6)' ),
+			'isNot' => $this->meta_clause( $key, 'NOT_EQUALS', $number, 'DECIMAL(20,6)' ),
 			'greaterThan' => $this->meta_clause( $key, '>', $number, 'DECIMAL(20,6)' ),
+			'greaterThanOrEqual' => $this->meta_clause( $key, '>=', $number, 'DECIMAL(20,6)' ),
 			'lessThan' => $this->meta_clause( $key, '<', $number, 'DECIMAL(20,6)' ),
+			'lessThanOrEqual' => $this->meta_clause( $key, '<=', $number, 'DECIMAL(20,6)' ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};
 	}
@@ -870,8 +1033,8 @@ final class RowsFilterQuery {
 	 * @param mixed  $value    Raw filter value.
 	 */
 	private function date_filter_sql( string $key, string $type, string $operator, mixed $value ): array|WP_Error {
-		if ( 'isEmpty' === $operator ) {
-			return $this->empty_meta_clause( $key );
+		if ( 'isEmpty' === $operator || 'isNotEmpty' === $operator ) {
+			return $this->emptiness_filter_sql( $key, $operator );
 		}
 		if ( 'between' === $operator ) {
 			$range = $this->date_range_value( $value, $type, $operator );
@@ -913,6 +1076,7 @@ final class RowsFilterQuery {
 			'isNot' => $this->meta_clause( $key, 'NOT_EQUALS', $this->string_value( $value, $operator ) ),
 			'isAny' => $this->meta_clause( $key, 'IN', $this->array_value( $value, $operator ) ),
 			'isNone' => $this->meta_clause( $key, 'NONE_IN', $this->array_value( $value, $operator ) ),
+			'isEmpty', 'isNotEmpty' => $this->emptiness_filter_sql( $key, $operator ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};
 	}
@@ -923,6 +1087,7 @@ final class RowsFilterQuery {
 			'notContains' => $this->meta_clause( $key, 'NOT_EQUALS', $this->string_value( $value, $operator ) ),
 			'isAny' => $this->meta_clause( $key, 'IN', $this->array_value( $value, $operator ) ),
 			'isNone' => $this->meta_clause( $key, 'NONE_IN', $this->array_value( $value, $operator ) ),
+			'isEmpty', 'isNotEmpty' => $this->emptiness_filter_sql( $key, $operator ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};
 	}
