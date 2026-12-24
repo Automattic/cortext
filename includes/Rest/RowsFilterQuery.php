@@ -835,7 +835,7 @@ final class RowsFilterQuery {
 		}
 
 		return match ( $operator ) {
-			'before' => $this->meta_clause( $key, '<', $date ),
+			'before' => $this->meta_clause( $key, 'STARTS_BEFORE', $date ),
 			'after' => $this->meta_clause( $key, 'STARTS_AFTER', $date ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};

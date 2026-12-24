@@ -120,7 +120,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			array( 'text', 'endsWith', 'HA', array( array( array( 'Alpha' ), true ), array( array( 'Hat' ), false ) ) ),
 			array( 'text', 'isNotEmpty', null, array( array( array( 'x' ), true ), array( array(), false ) ) ),
 			array( 'date', 'on', '2026-06-02', array( array( array( '2026-06-02' ), true ), array( array( '2026-06-01/2026-06-03' ), true ), array( array( '2026-06-03' ), false ) ) ),
-			array( 'date', 'before', '2026-06-02', array( array( array( '2026-06-01' ), true ), array( array( '2026-06-02' ), false ) ) ),
+			array( 'date', 'before', '2026-06-02', array( array( array( '2026-06-01' ), true ), array( array( '2026-06-02' ), false ), array( array( '' ), false ) ) ),
 			array( 'date', 'after', '2026-06-02', array( array( array( '2026-06-03' ), true ), array( array( '2026-06-02/2026-06-05' ), false ) ) ),
 			array( 'date', 'between', array( '2026-06-01', '2026-06-02' ), array( array( array( '2026-06-02' ), true ), array( array( '2026-06-03' ), false ) ) ),
 			array( 'datetime', 'on', '2026-06-02', array( array( array( '2026-06-02T10:00:00+00:00' ), true ), array( array( '2026-06-03T00:00:00+00:00' ), false ) ) ),
