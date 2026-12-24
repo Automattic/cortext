@@ -42,7 +42,7 @@ export default function useVersionList( documentId, isRevisionsMode, isShown ) {
 	// Leaving a version, or restoring it, leaves History too, once its list
 	// has slid away.
 	const wasRevisionsMode = usePrevious( isRevisionsMode );
-	const hasLeft = isShown && isPhone && wasRevisionsMode && ! isRevisionsMode;
+	const hasLeft = isPhone && wasRevisionsMode && ! isRevisionsMode;
 	useEffect( () => {
 		if ( hasLeft ) {
 			setState( 'leaving' );

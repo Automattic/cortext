@@ -1,103 +1,50 @@
 import { Button } from '@wordpress/components';
 import { usePrevious } from '@wordpress/compose';
-import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useRef } from '@wordpress/element';
 import { __, isRTL } from '@wordpress/i18n';
 import {
 	chevronLeft,
 	chevronRight,
 	close,
-	cog,
 	seen,
 	unseen,
 } from '@wordpress/icons';
-import { store as interfaceStore } from '@wordpress/interface';
 
-import {
-	READ_ONLY_ARCHIVED,
-	READ_ONLY_FROZEN,
-	READ_ONLY_TRASHED,
-} from '../documents/readOnly';
-import useInspectorScope, {
-	getInspectorScope,
-} from '../hooks/useInspectorScope';
-import usePhoneScreen, { usePhoneOnItsSide } from '../hooks/usePhoneScreen';
+import { usePhoneOnItsSide } from '../hooks/usePhoneScreen';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { RevisionBarSlot } from './RevisionBar';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
-import {
-	DOCUMENT_INSPECTOR,
-	REVISION_HISTORY_PANEL,
-} from './editorPanelConstants';
 
+/**
+ * The top bar of a phone with a version open. Elsewhere it's VersionBar, over
+ * the document.
+ *
+ * @param {Object}  props
+ * @param {boolean} [props.isReadOnly] Whether the document can't be edited.
+ * @param {number}  props.postId       Document ID.
+ * @param {string}  props.postType     Document post type.
+ * @param {Object}  props.versionList  The list of versions (see `useVersionList`).
+ */
 export default function RevisionsHeader( {
 	isReadOnly = false,
 	postId,
 	postType,
 	versionList,
 } ) {
-	const activeArea = useSelect(
-		( select ) =>
-			select( interfaceStore ).getActiveComplementaryArea(
-				getInspectorScope( select )
-			),
-		[]
-	);
-	const scope = useInspectorScope();
-	const { enableComplementaryArea, disableComplementaryArea } =
-		useDispatch( interfaceStore );
-	const isSidebarOpen =
-		activeArea === REVISION_HISTORY_PANEL ||
-		activeArea === DOCUMENT_INSPECTOR;
 	const {
 		canRestore,
 		currentRevision,
 		exitRevisions,
 		isCurrentVersion,
-		isDirty,
-		isPostLocked,
 		isRestoring,
-		isSaving,
 		isShowingRevisionDiff,
 		previousRevision,
-		readOnlyState,
+		restoreReason,
 		restoreRevision,
 		toggleDiff,
 	} = useRevisionControls( { isReadOnly, postId, postType } );
 	const revisionDate = currentRevision?.modified ?? currentRevision?.date;
 
-	// Why Restore is unavailable, if it is.
-	let restoreReason;
-	if ( isCurrentVersion ) {
-		restoreReason = __( 'This is the current version.', 'cortext' );
-	} else if ( readOnlyState === READ_ONLY_TRASHED ) {
-		restoreReason = __(
-			'Take this document out of Trash before restoring a version.',
-			'cortext'
-		);
-	} else if ( readOnlyState === READ_ONLY_ARCHIVED ) {
-		restoreReason = __(
-			'Unarchive this document before restoring a version.',
-			'cortext'
-		);
-	} else if ( readOnlyState === READ_ONLY_FROZEN ) {
-		restoreReason = __(
-			'Unlock this document before restoring a version.',
-			'cortext'
-		);
-	} else if ( isReadOnly || isPostLocked ) {
-		restoreReason = __(
-			'This document is read-only. Resolve the editing lock before restoring a version.',
-			'cortext'
-		);
-	} else if ( isDirty || isSaving ) {
-		restoreReason = __(
-			'Save your changes first, then restore the version.',
-			'cortext'
-		);
-	}
-
-	const isPhone = usePhoneScreen();
 	const isOnItsSide = usePhoneOnItsSide();
 
 	// There, the way out is one step at a time: from the version to the list
@@ -129,49 +76,10 @@ export default function RevisionsHeader( {
 		</Button>
 	);
 
-	const changesToggle = (
-		<Button
-			className="cortext-revisions-header__changes"
-			icon={ isShowingRevisionDiff ? unseen : seen }
-			label={
-				isShowingRevisionDiff
-					? __( 'Hide changes', 'cortext' )
-					: __( 'Show changes', 'cortext' )
-			}
-			isPressed={ isShowingRevisionDiff }
-			onClick={ () => toggleDiff() }
-			size="compact"
-		/>
-	);
-
 	return (
 		<div className="cortext-revisions-header">
-			{ isPhone ? (
-				wayOut
-			) : (
-				<div className="cortext-revisions-header__tools">
-					<Button
-						icon={ cog }
-						label={
-							isSidebarOpen
-								? __( 'Hide sidebar', 'cortext' )
-								: __( 'Show sidebar', 'cortext' )
-						}
-						isPressed={ isSidebarOpen }
-						onClick={ () =>
-							isSidebarOpen
-								? disableComplementaryArea( scope )
-								: enableComplementaryArea(
-										scope,
-										REVISION_HISTORY_PANEL
-								  )
-						}
-						size="compact"
-					/>
-					{ changesToggle }
-				</div>
-			) }
-			{ revisionDate && ( ! isPhone || isListOpen ) ? (
+			{ wayOut }
+			{ revisionDate && isListOpen ? (
 				<span
 					className="cortext-revisions-header__label"
 					title={ fullRevisionDate( revisionDate ) }
@@ -179,39 +87,42 @@ export default function RevisionsHeader( {
 					{ shortRevisionDate( revisionDate ) }
 				</span>
 			) : null }
-			{ isPhone && isOnItsSide ? <RevisionBarSlot /> : null }
+			{ isOnItsSide ? <RevisionBarSlot /> : null }
 			<div className="cortext-revisions-header__actions">
-				{ isPhone && ! isListOpen && previousRevision
-					? changesToggle
-					: null }
-				{ ! isPhone && (
+				{ ! isListOpen && previousRevision ? (
 					<Button
-						className="cortext-revisions-header__exit"
-						variant="secondary"
-						onClick={ exitRevisions }
+						className="cortext-revisions-header__changes"
+						icon={ isShowingRevisionDiff ? unseen : seen }
+						label={
+							isShowingRevisionDiff
+								? __( 'Hide changes', 'cortext' )
+								: __( 'Show changes', 'cortext' )
+						}
+						isPressed={ isShowingRevisionDiff }
+						onClick={ () => toggleDiff() }
+						size="compact"
+					/>
+				) : null }
+				{ isCurrentVersion ? null : (
+					<Button
+						className="cortext-revisions-header__restore"
+						// The name stays "Restore"; when it's unavailable, the
+						// reason is its description and tooltip.
+						label={ __( 'Restore', 'cortext' ) }
+						description={ restoreReason }
+						showTooltip
+						accessibleWhenDisabled
+						variant="primary"
+						isBusy={ isRestoring }
+						disabled={ ! canRestore || isRestoring }
+						// The notice it raises offers Undo, and a failure raises
+						// its own error notice.
+						onClick={ () => restoreRevision().catch( () => {} ) }
 						size="compact"
 					>
-						{ __( 'Exit', 'cortext' ) }
+						{ __( 'Restore', 'cortext' ) }
 					</Button>
 				) }
-				<Button
-					className="cortext-revisions-header__restore"
-					// The name stays "Restore"; when it's unavailable, the
-					// reason is its description and tooltip.
-					label={ __( 'Restore', 'cortext' ) }
-					description={ restoreReason }
-					showTooltip
-					accessibleWhenDisabled
-					variant="primary"
-					isBusy={ isRestoring }
-					disabled={ ! canRestore || isRestoring }
-					// The notice it raises offers Undo, and a failure raises
-					// its own error notice.
-					onClick={ () => restoreRevision().catch( () => {} ) }
-					size="compact"
-				>
-					{ __( 'Restore', 'cortext' ) }
-				</Button>
 			</div>
 		</div>
 	);

@@ -1,5 +1,5 @@
 import { speak } from '@wordpress/a11y';
-import { Button, createSlotFill } from '@wordpress/components';
+import { createSlotFill } from '@wordpress/components';
 import { useReducedMotion } from '@wordpress/compose';
 import {
 	useCallback,
@@ -9,11 +9,11 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { chevronDown, chevronUp } from '@wordpress/icons';
 
 import { findCanvasFrame } from './canvasFrame';
 import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import { isCreationRevision } from './RevisionHistoryList';
+import RevisionArrows from './RevisionArrows';
 import RevisionSteps, { useOpenVersion } from './RevisionSteps';
 import {
 	areSameStops,
@@ -321,16 +321,31 @@ function useHasDistantStops(
 	return isDistant && stops?.length > 1;
 }
 
-function RevisionBarControls( { postId, postType, versionList } ) {
-	const anchorRef = useRef();
-	const barRef = useRef();
-	const isOnItsSide = usePhoneOnItsSide();
-	const {
-		currentRevisionId,
-		exitRevisions,
-		isShowingRevisionDiff,
-		selectRevision,
-	} = useRevisionControls( { postId, postType } );
+/**
+ * What the open version changed, for the bar that goes through it. The canvas
+ * opens at the first change, and a screen reader hears how many there are and
+ * then each one the reader goes to.
+ *
+ * @param {Object}                                 args
+ * @param {number}                                 args.postId     Document ID.
+ * @param {string}                                 args.postType   Document post type.
+ * @param {import('react').RefObject<HTMLElement>} args.anchorRef  An element beside the canvas.
+ * @param {import('react').RefObject<HTMLElement>} args.coverRef   What covers the end of the canvas.
+ * @param {boolean}                                args.isListOpen Whether the list of versions covers the canvas.
+ * @return {Object} The `version`, what sets it apart as a `note`, its `stops`,
+ *                  the `index` of the one the reader is at, and `goTo`.
+ */
+export function useVersionChanges( {
+	postId,
+	postType,
+	anchorRef,
+	coverRef,
+	isListOpen,
+} ) {
+	const { currentRevisionId, isShowingRevisionDiff } = useRevisionControls( {
+		postId,
+		postType,
+	} );
 	const {
 		currentRevision,
 		previousRevision,
@@ -339,10 +354,9 @@ function RevisionBarControls( { postId, postType, versionList } ) {
 		titleChanged,
 	} = useRevisionedDocumentIdentity( { postId, postType } );
 	const created = useDocumentEditedInfo( postId )?.created;
-	const { isOpen: isListOpen, open: openList } = versionList;
 	const { stops, index, goTo } = useRevisionStops(
 		anchorRef,
-		barRef,
+		coverRef,
 		{
 			revisionId: currentRevisionId,
 			titleChanged,
@@ -351,20 +365,6 @@ function RevisionBarControls( { postId, postType, versionList } ) {
 		},
 		isListOpen
 	);
-
-	// Back goes from the version to the list, and from there to the document.
-	const getFrame = () => findCanvasFrame( anchorRef.current )?.contentWindow;
-	useCloseWatcher( isListOpen, exitRevisions, getFrame );
-	useCloseWatcher( ! isListOpen, openList, getFrame );
-
-	const hasArrows =
-		useHasDistantStops(
-			anchorRef,
-			barRef,
-			stops,
-			currentRevisionId,
-			isListOpen
-		) && ! isListOpen;
 
 	const version = useOpenVersion( { postId, postType } );
 	const isCreation = isCreationRevision( currentRevision, created );
@@ -429,6 +429,38 @@ function RevisionBarControls( { postId, postType, versionList } ) {
 		return () => clearTimeout( timer );
 	}, [ change, currentRevisionId, summary, versionText ] );
 
+	return { version, note, stops, index, goTo };
+}
+
+function RevisionBarControls( { postId, postType, versionList } ) {
+	const anchorRef = useRef();
+	const barRef = useRef();
+	const isOnItsSide = usePhoneOnItsSide();
+	const { currentRevisionId, exitRevisions, selectRevision } =
+		useRevisionControls( { postId, postType } );
+	const { isOpen: isListOpen, open: openList } = versionList;
+	const { version, note, stops, index, goTo } = useVersionChanges( {
+		postId,
+		postType,
+		anchorRef,
+		coverRef: barRef,
+		isListOpen,
+	} );
+
+	// Back goes from the version to the list, and from there to the document.
+	const getFrame = () => findCanvasFrame( anchorRef.current )?.contentWindow;
+	useCloseWatcher( isListOpen, exitRevisions, getFrame );
+	useCloseWatcher( ! isListOpen, openList, getFrame );
+
+	const hasArrows =
+		useHasDistantStops(
+			anchorRef,
+			barRef,
+			stops,
+			currentRevisionId,
+			isListOpen
+		) && ! isListOpen;
+
 	const bar =
 		version && ! isListOpen ? (
 			<div
@@ -453,19 +485,10 @@ function RevisionBarControls( { postId, postType, versionList } ) {
 					role="group"
 					aria-label={ __( 'Changes in this version', 'cortext' ) }
 				>
-					<Button
-						icon={ chevronUp }
-						label={ __( 'Previous change', 'cortext' ) }
-						accessibleWhenDisabled
-						disabled={ index === 0 }
-						onClick={ () => goTo( index - 1 ) }
-					/>
-					<Button
-						icon={ chevronDown }
-						label={ __( 'Next change', 'cortext' ) }
-						accessibleWhenDisabled
-						disabled={ index === stops.length - 1 }
-						onClick={ () => goTo( index + 1 ) }
+					<RevisionArrows
+						index={ index }
+						count={ stops.length }
+						goTo={ goTo }
 					/>
 				</div>
 			) : null }

@@ -338,16 +338,14 @@ async function openEarlierRevision( admin, page, documentId ) {
 		panel.locator( '.cortext-revision-history__button' ).nth( 1 )
 	);
 
-	const header = page.locator( '.cortext-revisions-header' );
-	await expect( header ).toBeVisible();
-	return header;
+	const bar = page.locator( '.cortext-version-bar' );
+	await expect( bar ).toBeVisible();
+	return bar;
 }
 
 // Restore acts at once; its notice offers Undo instead of a confirmation.
-async function restoreSelectedRevision( header ) {
-	await header
-		.getByRole( 'button', { name: 'Restore', exact: true } )
-		.click();
+async function restoreSelectedRevision( bar ) {
+	await bar.getByRole( 'button', { name: 'Restore this version' } ).click();
 }
 
 test.describe( 'Visual revision history', () => {
@@ -451,12 +449,13 @@ test.describe( 'Visual revision history', () => {
 			await expect( currentVersion ).toHaveCount( 1 );
 			await selectRevision( page, currentVersion );
 
-			const header = page.locator( '.cortext-revisions-header' );
-			await expect( header ).toBeVisible();
+			const bar = page.locator( '.cortext-version-bar' );
+			await expect( bar ).toBeVisible();
 			// Restoring it would change nothing.
+			await expect( bar ).toContainText( 'Current version' );
 			await expect(
-				header.getByRole( 'button', { name: 'Restore', exact: true } )
-			).toBeDisabled();
+				bar.getByRole( 'button', { name: 'Restore this version' } )
+			).toHaveCount( 0 );
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
@@ -506,7 +505,7 @@ test.describe( 'Visual revision history', () => {
 			).toBeVisible();
 
 			// Selecting a revision drops the canvas into read-only revisions
-			// mode and swaps the top bar for the revisions header.
+			// mode, with a bar over it that names the version.
 			const previousRevision = panel
 				.locator( '.cortext-revision-history__button' )
 				.filter( { hasNotText: 'Current' } )
@@ -514,7 +513,7 @@ test.describe( 'Visual revision history', () => {
 			await expect( previousRevision ).toBeVisible();
 			await selectRevision( page, previousRevision );
 
-			await expect( header ).toBeVisible();
+			await expect( bar ).toBeVisible();
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__image' )
 			).toHaveAttribute(
@@ -522,7 +521,7 @@ test.describe( 'Visual revision history', () => {
 				new RegExp( `history-cover-old-${ SUFFIX }` )
 			);
 
-			await restoreSelectedRevision( header );
+			await restoreSelectedRevision( bar );
 
 			// The live document rolls back to the older revision.
 			await expect
@@ -541,7 +540,7 @@ test.describe( 'Visual revision history', () => {
 			} );
 			expect( restored.content.raw ).toContain( OLD_BODY );
 
-			await expect( header ).toBeHidden();
+			await expect( bar ).toBeHidden();
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( OLD_BODY );
@@ -606,15 +605,15 @@ test.describe( 'Visual revision history', () => {
 				.toBeGreaterThan( 1 );
 
 			await selectRevision( page, revisionButtons.first() );
-			await expect( header ).toBeVisible();
+			await expect( bar ).toBeVisible();
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( OLD_BODY );
 			// The title block reads a different revisions list than the body,
 			// and both revisions the restore created must be in it.
-			await expect( canvas.locator( '.wp-block-post-title' ) ).toHaveText(
-				OLD_TITLE
-			);
+			const title = canvas.locator( '.wp-block-post-title' );
+			await expect( title.locator( 'del' ) ).toContainText( 'Current' );
+			await expect( title.locator( 'ins' ) ).toContainText( 'Old' );
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__image' )
 			).toHaveAttribute(
@@ -626,9 +625,8 @@ test.describe( 'Visual revision history', () => {
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
-			await expect( canvas.locator( '.wp-block-post-title' ) ).toHaveText(
-				CURRENT_TITLE
-			);
+			await expect( title.locator( 'del' ) ).toContainText( 'Old' );
+			await expect( title.locator( 'ins' ) ).toContainText( 'Current' );
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__image' )
 			).toHaveAttribute(
@@ -648,6 +646,58 @@ test.describe( 'Visual revision history', () => {
 		}
 	} );
 
+	test( 'opens a version at its first change and goes to the next', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		// Goes inside a paragraph, so it closes that one and opens the last.
+		const body = ( first, last ) =>
+			[
+				first,
+				...Array.from( { length: 40 }, ( _, day ) => `Day ${ day }.` ),
+				last,
+			].join( '</p><!-- /wp:paragraph --><!-- wp:paragraph --><p>' );
+		const title = `E2E History Long ${ SUFFIX }`;
+		const { id } = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { title, status: 'private' },
+		} );
+		try {
+			for ( const words of [
+				[ 'One', 'Two' ],
+				[ 'One more', 'Two more' ],
+				[ 'One more', 'Two' ],
+			] ) {
+				await delay( 1100 );
+				updateDocumentWithRevisionBypass( id, title, body( ...words ) );
+			}
+			const bar = await openEarlierRevision( admin, page, id );
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const current = canvas.locator( '[data-cortext-change="current"]' );
+			const spoken = page.locator( '#a11y-speak-polite' );
+			const next = bar.getByRole( 'button', { name: 'Next change' } );
+
+			await expect( bar ).toContainText( '1 of 2 changes' );
+			await expect( current ).toContainText( 'One' );
+			await expect( current ).toBeInViewport();
+			await expect( spoken ).toHaveText( /, 2 changes$/ );
+
+			await next.click();
+			await expect( bar ).toContainText( '2 of 2 changes' );
+			await expect( current ).toContainText( 'Two' );
+			await expect( current ).toBeInViewport();
+			await expect( spoken ).toHaveText( 'Text, change 2 of 2' );
+			await expect( next ).toBeDisabled();
+
+			await bar.getByRole( 'button', { name: 'Hide changes' } ).click();
+			await expect( next ).toBeHidden();
+		} finally {
+			await deleteIfCreated( requestUtils, id );
+		}
+	} );
+
 	test( 'restores the property values and undoes the restore', async ( {
 		admin,
 		page,
@@ -657,7 +707,7 @@ test.describe( 'Visual revision history', () => {
 
 		try {
 			fixture = await createRowWithHistory( requestUtils );
-			const header = await openEarlierRevision(
+			const bar = await openEarlierRevision(
 				admin,
 				page,
 				fixture.row.id
@@ -672,7 +722,7 @@ test.describe( 'Visual revision history', () => {
 			};
 
 			// The selected revision holds Todo; the row holds Done.
-			await restoreSelectedRevision( header );
+			await restoreSelectedRevision( bar );
 			await expect.poll( readStatus ).toBe( 'Todo' );
 
 			// Undo, in the notice, brings back the version the restore replaced.
@@ -745,7 +795,7 @@ test.describe( 'Visual revision history', () => {
 				.click();
 			await expect( body ).toContainText( OLD_BODY );
 			await page
-				.getByRole( 'button', { name: 'Restore', exact: true } )
+				.getByRole( 'button', { name: 'Restore this version' } )
 				.click();
 			await page
 				.locator( '.components-snackbar' )
@@ -783,14 +833,14 @@ test.describe( 'Visual revision history', () => {
 				`delete_metadata( 'post', ${ earlierId }, '_cortext_revision_meta' );`,
 			] );
 
-			const header = await openEarlierRevision(
+			const bar = await openEarlierRevision(
 				admin,
 				page,
 				fixture.row.id
 			);
 
 			// Content comes back; the row keeps its current Status.
-			await restoreSelectedRevision( header );
+			await restoreSelectedRevision( bar );
 			await expect
 				.poll( async () => {
 					const restored = await requestUtils.rest( {

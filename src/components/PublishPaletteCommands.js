@@ -7,11 +7,14 @@
  */
 
 import { useCommand } from '@wordpress/commands';
+import { useSelect } from '@wordpress/data';
+import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { globe, link as linkIcon } from '@wordpress/icons';
 
 import { useDocumentActions } from '../documents';
 import { definesTrait } from '../documents/capabilities';
+import { unlock } from '../lock-unlock';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import { CONTEXT, useCopyToClipboard } from './paletteCommandUtils';
 
@@ -19,6 +22,12 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 	const actions = useDocumentActions();
 	const copyToClipboard = useCopyToClipboard();
 	const isEnabled = isPublicWebAffordancesEnabled();
+	// As in the top bar, they wait until the version on screen closes.
+	const isVersionOpen = useSelect(
+		( select ) =>
+			unlock( select( editorStore ) ).isRevisionsMode?.() ?? false,
+		[]
+	);
 	// Core links the publish action only for users who can publish, which
 	// is also what it asks for to make a document private again. A document
 	// published before can still be unpublished where the public web
@@ -26,7 +35,8 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 	const canChangeStatus =
 		canUpdate &&
 		Boolean( record._links?.[ 'wp:action-publish' ] ) &&
-		! record.cortext_frozen;
+		! record.cortext_frozen &&
+		! isVersionOpen;
 	const canPublish = isEnabled && canChangeStatus;
 	const isPublic = record.status === 'publish';
 	// Drafts are untitled, so they aren't offered, like in the editor's

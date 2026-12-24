@@ -51,6 +51,7 @@ import {
 } from './CanvasOwnerInspector';
 import MediaPicker from './MediaPicker';
 import MobileBlockToolbar from './MobileBlockToolbar';
+import VersionSelectionGuard from './VersionSelectionGuard';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import useBlockDropCopy from '../hooks/useBlockDropCopy';
@@ -2197,8 +2198,9 @@ export default function EditorBody( {
 	const isCanvasDisabled =
 		( readOnlyState !== null && ! isFrozenCollection ) || isLocked;
 	// A revision is a preview, so header repairs and surface focus treat it as
-	// read-only. The canvas skips the Disabled wrapper because the editor
-	// already renders the block list in preview mode.
+	// read-only. The canvas skips the Disabled wrapper, which would keep its
+	// text from being selected: the editor renders the block list in preview
+	// mode, and VersionSelectionGuard keeps blocks unselected.
 	const isReadOnly = isCanvasDisabled || isRevisionsMode;
 	const ownerKey = ownerBlockName ? `${ postType }:${ postId }` : null;
 	const ownerContentReady = ! ownerKey || readyOwnerKey === ownerKey;
@@ -2272,6 +2274,7 @@ export default function EditorBody( {
 						{ /* First, so the rest mounts in a themed canvas. */ }
 						<BlockCanvasTheme />
 						<RevisionDiffStyles />
+						{ isRevisionsMode && <VersionSelectionGuard /> }
 						{ ! isReadOnly && <PasteAsMenu /> }
 						{ ! isReadOnly && isActive && (
 							<NotionPaste
