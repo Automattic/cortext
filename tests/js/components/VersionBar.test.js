@@ -128,7 +128,7 @@ describe( 'VersionBar', () => {
 		} );
 		renderBar();
 
-		expect( screen.getByText( '2 of 3' ) ).toBeVisible();
+		expect( screen.getByText( '2 of 3 changes' ) ).toBeVisible();
 		fireEvent.click( button( 'Previous change' ) );
 		fireEvent.click( button( 'Next change' ) );
 		expect( goTo.mock.calls ).toEqual( [ [ 0 ], [ 2 ] ] );
@@ -138,7 +138,7 @@ describe( 'VersionBar', () => {
 		mockUseVersionChanges.mockReturnValue( { stops: [ {} ], index: 0 } );
 		renderBar();
 
-		expect( screen.getByText( '1 of 1' ) ).toBeVisible();
+		expect( screen.getByText( '1 of 1 change' ) ).toBeVisible();
 		for ( const name of [ 'Previous change', 'Next change' ] ) {
 			expect( button( name ) ).toHaveAttribute( 'aria-disabled', 'true' );
 		}

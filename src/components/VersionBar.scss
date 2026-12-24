@@ -17,22 +17,47 @@
 	}
 
 	&__version {
+		flex: 1 1 auto;
 		flex-wrap: wrap;
 		font-weight: 500;
 	}
 
 	&__arrows {
 		display: flex;
+		flex: 1 0 auto;
 		align-items: center;
 		font-weight: 400;
 	}
 
 	&__position {
+		position: relative;
+		flex: 1 0 auto;
 		margin-inline-start: $grid-unit-05;
 		color: var(--cortext-text-muted);
 		font-size: 12px;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	// The count in full only takes room that's free, so it never sends anything
+	// to a second line: when it doesn't fit next to the empty item it wraps out
+	// of sight, and the short one shows.
+	&__position-full {
+		position: absolute;
+		inset: 0;
+		inset-inline-end: -$grid-unit-05;
+		display: flex;
+		flex-wrap: wrap;
+		overflow: hidden;
+
+		&::before {
+			content: "";
+			height: 100%;
+		}
+
+		> span {
+			background: var(--cortext-gray-100);
+		}
 	}
 
 	// Exit stays at the end, whether or not there is a Restore before it.

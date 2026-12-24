@@ -1,7 +1,7 @@
 import { Button } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { useRef } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { seen, unseen } from '@wordpress/icons';
 
 import './VersionBar.scss';
@@ -39,6 +39,7 @@ function VersionChanges( { postId, postType } ) {
 		isListOpen: false,
 	} );
 	const count = stops?.length ?? 0;
+	const total = Math.max( count, 1 );
 	return (
 		<>
 			<span ref={ anchorRef } hidden />
@@ -56,12 +57,30 @@ function VersionChanges( { postId, postType } ) {
 						size="compact"
 					/>
 					<span className="cortext-version-bar__position">
-						{ sprintf(
-							/* translators: 1: position of a change in a version. 2: how many changes the version has. */
-							__( '%1$d of %2$d', 'cortext' ),
-							index + 1,
-							Math.max( count, 1 )
-						) }
+						<span aria-hidden="true">
+							{ sprintf(
+								/* translators: 1: position of a change in a version. 2: how many changes the version has. */
+								__( '%1$d of %2$d', 'cortext' ),
+								index + 1,
+								total
+							) }
+						</span>
+						{ /* Covers the short one when there's room for it. */ }
+						<span className="cortext-version-bar__position-full">
+							<span>
+								{ sprintf(
+									/* translators: 1: position of a change in a version. 2: how many changes the version has. */
+									_n(
+										'%1$d of %2$d change',
+										'%1$d of %2$d changes',
+										total,
+										'cortext'
+									),
+									index + 1,
+									total
+								) }
+							</span>
+						</span>
 					</span>
 				</div>
 			) : null }

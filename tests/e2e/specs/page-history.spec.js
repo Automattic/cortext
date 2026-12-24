@@ -679,13 +679,13 @@ test.describe( 'Visual revision history', () => {
 			const spoken = page.locator( '#a11y-speak-polite' );
 			const next = bar.getByRole( 'button', { name: 'Next change' } );
 
-			await expect( bar ).toContainText( '1 of 2' );
+			await expect( bar ).toContainText( '1 of 2 changes' );
 			await expect( current ).toContainText( 'One' );
 			await expect( current ).toBeInViewport();
 			await expect( spoken ).toHaveText( /, 2 changes$/ );
 
 			await next.click();
-			await expect( bar ).toContainText( '2 of 2' );
+			await expect( bar ).toContainText( '2 of 2 changes' );
 			await expect( current ).toContainText( 'Two' );
 			await expect( current ).toBeInViewport();
 			await expect( spoken ).toHaveText( 'Text, change 2 of 2' );
