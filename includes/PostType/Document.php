@@ -1118,57 +1118,67 @@ final class Document {
 		// workspace.
 		update_meta_cache( 'post', $field_ids );
 		foreach ( $field_ids as $field_id ) {
-			$type     = (string) get_post_meta( (int) $field_id, 'type', true );
-			$wp_meta  = FieldTypeRegistry::exists( $type )
-				? FieldTypeRegistry::wp_meta_type_for_field( (int) $field_id, $type )
-				: 'string';
-			$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
-			// Relation values are row IDs. Storing them as numeric strings in
-			// postmeta is fine (WP normalises scalars to strings on write),
-			// but the REST schema should declare integer so the API accepts
-			// numeric arrays directly without coercion gymnastics in the
-			// client.
-			if ( 'relation' === $type ) {
-				$wp_meta = 'integer';
-			}
-			$config = array(
-				'type'              => $wp_meta,
-				'single'            => ! $is_multi,
-				'show_in_rest'      => 'formula' !== $type,
-				'revisions_enabled' => true,
+			self::register_meta_of_field( (int) $field_id );
+		}
+	}
+
+	/**
+	 * Registers a field's `field-<id>` post meta, and what else its type
+	 * keeps with each value.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
+	public static function register_meta_of_field( int $field_id ): void {
+		$type     = (string) get_post_meta( $field_id, 'type', true );
+		$wp_meta  = FieldTypeRegistry::exists( $type )
+			? FieldTypeRegistry::wp_meta_type_for_field( $field_id, $type )
+			: 'string';
+		$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
+		// Relation values are row IDs. Storing them as numeric strings in
+		// postmeta is fine (WP normalises scalars to strings on write),
+		// but the REST schema should declare integer so the API accepts
+		// numeric arrays directly without coercion gymnastics in the
+		// client.
+		if ( 'relation' === $type ) {
+			$wp_meta = 'integer';
+		}
+		$config = array(
+			'type'              => $wp_meta,
+			'single'            => ! $is_multi,
+			'show_in_rest'      => 'formula' !== $type,
+			'revisions_enabled' => true,
+		);
+		if ( 'date' === $type || 'datetime' === $type ) {
+			$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
+		} elseif ( 'string' === $wp_meta ) {
+			$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
+		}
+		register_post_meta( self::POST_TYPE, 'field-' . $field_id, $config );
+		if ( 'person' === $type ) {
+			register_post_meta(
+				self::POST_TYPE,
+				PersonGuests::key( $field_id ),
+				array(
+					'type'              => 'string',
+					'single'            => true,
+					'show_in_rest'      => true,
+					'revisions_enabled' => true,
+					'sanitize_callback' => array( PersonGuests::class, 'normalize' ),
+				)
 			);
-			if ( 'date' === $type || 'datetime' === $type ) {
-				$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
-			} elseif ( 'string' === $wp_meta ) {
-				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
-			}
-			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
-			if ( 'person' === $type ) {
-				register_post_meta(
-					self::POST_TYPE,
-					PersonGuests::key( (int) $field_id ),
-					array(
-						'type'              => 'string',
-						'single'            => true,
-						'show_in_rest'      => true,
-						'revisions_enabled' => true,
-						'sanitize_callback' => array( PersonGuests::class, 'normalize' ),
-					)
-				);
-			}
-			if ( PlaceValue::TYPE === $type ) {
-				register_post_meta(
-					self::POST_TYPE,
-					PlaceValue::coords_key( (int) $field_id ),
-					array(
-						'type'              => 'string',
-						'single'            => true,
-						'show_in_rest'      => true,
-						'revisions_enabled' => true,
-						'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
-					)
-				);
-			}
+		}
+		if ( PlaceValue::TYPE === $type ) {
+			register_post_meta(
+				self::POST_TYPE,
+				PlaceValue::coords_key( $field_id ),
+				array(
+					'type'              => 'string',
+					'single'            => true,
+					'show_in_rest'      => true,
+					'revisions_enabled' => true,
+					'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
+				)
+			);
 		}
 	}
 

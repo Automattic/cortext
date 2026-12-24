@@ -697,6 +697,18 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertEquals( 1, get_post_meta( $review, 'field-' . $this->field( $tasks, 'Estimate' ), true ) );
 	}
 
+	public function test_dates_with_a_time_keep_it(): void {
+		$files     = $this->workspace();
+		$tasks_csv = array_values( array_filter( array_keys( $files ), static fn( string $name ): bool => str_contains( $name, 'Tasks' ) && str_ends_with( $name, '.csv' ) ) )[0];
+
+		$files[ $tasks_csv ] = str_replace( '"November 1, 2026"', '"November 1, 2026 2:00 PM (GMT+1)"', $files[ $tasks_csv ] );
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$tasks = $this->collection( 'Tasks' );
+		$this->assertSame( 'datetime', $this->field_types( $tasks )['Due'] );
+		$this->assertSame( '2026-11-01T13:00:00+00:00', get_post_meta( $this->row( $tasks, 'Review' ), 'field-' . $this->field( $tasks, 'Due' ), true ) );
+	}
+
 	public function test_a_rows_created_date_comes_from_its_created_property(): void {
 		$this->install_database_slashing();
 		$notes = 'a4000000-0000-4000-8000-000000000002';
