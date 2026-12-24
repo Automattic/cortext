@@ -11,7 +11,6 @@ import { __, isRTL, sprintf } from '@wordpress/i18n';
 import {
 	DndContext,
 	DragOverlay,
-	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
 	getClientRect,
@@ -30,6 +29,7 @@ import { TITLE_FIELD_ID } from '../dataViewColumns';
 import dragAnnouncements from '../dragAnnouncements';
 import draggedCardBoxes, { DRAGGED_CARD_MEASURING } from '../draggedCardBoxes';
 import ignoreReleaseClick from '../ignoreReleaseClick';
+import PageKeyboardSensor from '../PageKeyboardSensor';
 import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from '../dropLanding';
 import useCardSlide from '../../hooks/useCardSlide';
 import useDropLanding from '../../hooks/useDropLanding';
@@ -211,7 +211,7 @@ export default function CalendarLayout( {
 		useSensor( PointerSensor, {
 			activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
 		} ),
-		useSensor( KeyboardSensor, {
+		useSensor( PageKeyboardSensor, {
 			coordinateGetter: calendarKeyboardCoordinates,
 		} )
 	);
@@ -357,8 +357,9 @@ export default function CalendarLayout( {
 		},
 		[ active, prepareLanding ]
 	);
-	// The card was hidden while it was dragged, so the handle a keyboard drag
-	// started from lost focus. It gets it back once the card shows again; a
+	// A card that lands on another day can be drawn again there, so the handle a
+	// keyboard drag started from loses the focus. It gets it back once the card
+	// shows again; a
 	// move may take a render or two to get there.
 	useLayoutEffect( () => {
 		if ( active || cardRefocus.current === null ) {

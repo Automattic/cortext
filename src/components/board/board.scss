@@ -104,9 +104,14 @@
 		}
 
 		// While its copy follows the pointer, the card leaves its column; the
-		// placeholder holds its place instead.
+		// placeholder holds its place instead. It takes no room rather than
+		// not being there, so the handle of a keyboard drag keeps the focus.
 		&.is-dragging {
-			display: none;
+			position: absolute;
+			width: 0;
+			height: 0;
+			border: 0;
+			opacity: 0;
 		}
 
 		&.is-overlay {

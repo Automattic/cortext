@@ -10,7 +10,6 @@ import { __ } from '@wordpress/i18n';
 import {
 	DndContext,
 	DragOverlay,
-	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
 	getClientRect,
@@ -38,6 +37,7 @@ import useDropLanding from '../../hooks/useDropLanding';
 import dragAnnouncements from '../dragAnnouncements';
 import draggedCardBoxes, { DRAGGED_CARD_MEASURING } from '../draggedCardBoxes';
 import ignoreReleaseClick from '../ignoreReleaseClick';
+import PageKeyboardSensor from '../PageKeyboardSensor';
 import {
 	canDropInColumn,
 	cardPlacement,
@@ -338,7 +338,7 @@ export default function BoardLayout( {
 		useSensor( PointerSensor, {
 			activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
 		} ),
-		useSensor( KeyboardSensor, {
+		useSensor( PageKeyboardSensor, {
 			coordinateGetter: boardKeyboardCoordinates,
 		} )
 	);
@@ -349,9 +349,9 @@ export default function BoardLayout( {
 		getPositions: cardPositions,
 	} );
 
-	// The card was hidden while it was dragged, so the handle a keyboard drag
-	// started from lost focus. Give it back once the card shows again in the
-	// column it landed in; a move may take a render or two to get there.
+	// A card that lands in another column is drawn again there, so the handle a
+	// keyboard drag started from loses the focus. Give it back once the card
+	// shows in its new column; a move may take a render or two to get there.
 	useLayoutEffect( () => {
 		const refocus = refocusRef.current;
 		if ( ! refocus || activeCard ) {

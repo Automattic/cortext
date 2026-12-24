@@ -88,6 +88,15 @@ body.cortext-row-dragging
 	visibility: hidden;
 }
 
+// What starts a keyboard drag, a table row's handle or a whole card, can't be
+// seen either, but it keeps the focus.
+.cortext-row-reorder-target--active:not(tr),
+tr.cortext-row-reorder-target--active .cortext-row-drag-handle {
+	visibility: visible;
+	opacity: 0;
+	pointer-events: none;
+}
+
 .cortext-row-reorder-target--displaced {
 	position: relative;
 	z-index: 1;

@@ -153,7 +153,10 @@ describe( 'CalendarLayout', () => {
 		fireEvent.keyDown( handle, { code: 'Space' } );
 
 		await waitFor( () => expect( card ).toHaveClass( 'is-dragging' ) );
-		expect( card.closest( '.cortext-calendar__item' ) ).not.toBeVisible();
+		// Out of the week's rows, but there: it has the focus.
+		expect( card.closest( '.cortext-calendar__item' ) ).toHaveStyle( {
+			position: 'absolute',
+		} );
 		const outline = document.querySelectorAll(
 			'.cortext-board__drop-placeholder'
 		);

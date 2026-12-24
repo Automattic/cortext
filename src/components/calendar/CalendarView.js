@@ -265,7 +265,7 @@ function CalendarWeek( {
 							}
 							className={ className }
 							style={ {
-								display: isHeld ? 'none' : undefined,
+								position: isHeld ? 'absolute' : undefined,
 								gridColumn: `${ segment.column + 1 } / span ${
 									segment.span
 								}`,
