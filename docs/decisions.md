@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-23: A two-way relation always updates both sides
+
+**Decision.** Linking or unlinking a row also updates the relation on the other row, even when the person can't edit that row. Only the link changes, and choosing a row still needs access to the collection the relation points to. When the other side allows only one link, a new link replaces the one it had, and the row it pointed to before loses its link too.
+
+**Why.** Both sides are the same link seen from each end. If they were saved separately, one row would show a link that the other doesn't. Asking for edit access to every linked row would also keep people from linking their rows to shared ones, like a team member or a project.
+
+**Trade-off.** A row's links can change without its author changing them. When the other side allows only one, that includes losing the link it had.
+
+**Revisit when.** Per-document access (issue #553) replaces blog roles, or people lose links they wanted to keep.
+
 ## 2026-12-22: Each public place sends only what it shows
 
 **Decision.** What a visitor gets depends on the place that shows it. A collection view on a published page sends only the properties its saved views show, filter, sort or group by. Who created or last edited a row comes along only when the view has that column, and the lock flag never does. A published row's own page, which the peek opens too, shows its properties except the ones its collection hides with Customize, and the REST endpoint for documents sends anyone who can't edit the row no more than that: no hidden properties, no author names, no lock, and no properties at all when the row has a password. Relations and rollups leave out draft, pending, scheduled and archived rows wherever visitors read them, as public row lists do, and a view sorted by a relation goes by the related rows its visitors see. The documents endpoint gives visitors a row's relations as those rows (`cortext_hydrated_meta`), not as stored IDs in `meta`. WordPress's own routes follow the same idea: feeds name the site instead of the author, the author isn't a way to filter or sort documents, the users endpoint lists someone only if they published something other than documents, and the media endpoint leaves out files uploaded in Cortext, except the covers of published posts, which come without who uploaded them. A property written into a row's text, or bound to a block in a Query Loop, follows the row's page too: visitors get nothing for one hidden with Customize. For collection views, the page passes the document the block sits in as `source`, signed when the block renders, and `PublicViewFields` reads that document's blocks to work out the list. It never takes the list from the request. Without a valid signature, or when the document doesn't show the collection, visitors get row titles only.

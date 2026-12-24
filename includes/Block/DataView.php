@@ -162,7 +162,7 @@ final class DataView {
 		$schema    = $row_query->field_schema_for( (int) $collection_id );
 		$views     = array();
 		$source_id = (int) ( $block->context['postId'] ?? 0 );
-		$source    = PublicViewFields::source_token( $source_id );
+		$source    = PublicViewFields::source_token( $source_id, (int) $collection_id );
 		$keys      = PublicViewFields::for_source( $source, (int) $collection_id, Document::collection_field_ids( (int) $collection_id ) );
 		$shown     = PublicViewFields::shown_schema( $schema, $keys );
 		$nests     = isset( $keys[ PublicViewFields::SUB_ITEMS ] ) && SubItems::parent_field_id( (int) $collection_id ) > 0;

@@ -21,6 +21,7 @@ use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\UrlTitle;
 use Cortext\MetaJson;
+use Cortext\Rest\FieldsPostsController;
 use WP_Error;
 use WP_Post;
 
@@ -216,8 +217,8 @@ final class Field {
 
 	/**
 	 * A property belongs to its collection, whoever added it. Reading it
-	 * follows reading the collection; editing or deleting it follows editing
-	 * the collection. The collection comes from the field's `post_parent`,
+	 * follows reading the collection in Cortext; editing or deleting it
+	 * follows editing the collection. The collection comes from the field's `post_parent`,
 	 * set when the field is created; fields without one, or whose collection
 	 * no longer exists, keep core's rules.
 	 *
@@ -250,6 +251,12 @@ final class Field {
 		}
 
 		$caps = map_meta_cap( $collection_cap, $user_id, $collection_id );
+
+		// Published pages bring the properties they show with them, so only
+		// people who use Cortext read a property itself.
+		if ( 'read_post' === $cap ) {
+			$caps[] = Document::CAPABILITY;
+		}
 
 		// Deleting one side of a relation deletes its pair too, so it needs
 		// edit access to the collection on the other side as well.
@@ -612,7 +619,7 @@ final class Field {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				'labels'             => array(
+				'labels'                => array(
 					'name'          => __( 'Fields', 'cortext' ),
 					'singular_name' => __( 'Field', 'cortext' ),
 					'menu_name'     => __( 'Fields', 'cortext' ),
@@ -623,20 +630,22 @@ final class Field {
 					'search_items'  => __( 'Search Fields', 'cortext' ),
 					'all_items'     => __( 'All Fields', 'cortext' ),
 				),
-				'public'             => false,
-				'publicly_queryable' => false,
-				'show_ui'            => true,
-				'show_in_menu'       => false,
-				'show_in_rest'       => true,
-				'rest_base'          => 'crtxt_fields',
-				'has_archive'        => false,
-				'hierarchical'       => false,
-				'supports'           => array( 'title', 'custom-fields' ),
-				'capability_type'    => 'post',
-				'capabilities'       => Document::CAPABILITIES,
-				'map_meta_cap'       => true,
-				'can_export'         => true,
-				'delete_with_user'   => false,
+				'public'                => false,
+				'publicly_queryable'    => false,
+				// Properties are edited in their collection, like documents.
+				'show_ui'               => false,
+				'show_in_menu'          => false,
+				'show_in_rest'          => true,
+				'rest_base'             => 'crtxt_fields',
+				'rest_controller_class' => FieldsPostsController::class,
+				'has_archive'           => false,
+				'hierarchical'          => false,
+				'supports'              => array( 'title', 'custom-fields' ),
+				'capability_type'       => 'post',
+				'capabilities'          => Document::CAPABILITIES,
+				'map_meta_cap'          => true,
+				'can_export'            => true,
+				'delete_with_user'      => false,
 			)
 		);
 
@@ -823,6 +832,7 @@ final class Field {
 			)
 		);
 
+		// The formula routes compile the text and store all of this together.
 		register_post_meta(
 			self::POST_TYPE,
 			'expression',
@@ -831,6 +841,7 @@ final class Field {
 				'single'            => true,
 				'show_in_rest'      => false,
 				'sanitize_callback' => array( self::class, 'sanitize_formula_expression' ),
+				'auth_callback'     => '__return_false',
 			)
 		);
 
@@ -853,6 +864,7 @@ final class Field {
 				'single'            => true,
 				'show_in_rest'      => false,
 				'sanitize_callback' => 'sanitize_text_field',
+				'auth_callback'     => '__return_false',
 			)
 		);
 
@@ -865,6 +877,7 @@ final class Field {
 					'single'            => true,
 					'show_in_rest'      => false,
 					'sanitize_callback' => static fn( mixed $value ): string => is_string( $value ) ? $value : '',
+					'auth_callback'     => '__return_false',
 				)
 			);
 		}
@@ -971,9 +984,10 @@ final class Field {
 			self::POST_TYPE,
 			'formula_is_volatile',
 			array(
-				'type'         => 'boolean',
-				'single'       => true,
-				'show_in_rest' => false,
+				'type'          => 'boolean',
+				'single'        => true,
+				'show_in_rest'  => false,
+				'auth_callback' => '__return_false',
 			)
 		);
 	}

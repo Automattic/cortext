@@ -226,11 +226,19 @@ final class Relations {
 
 	/**
 	 * Whether the current user can read a collection's rows: they can read
-	 * the collection, or it's published.
+	 * the collection, or it's published. Outside Cortext, a collection's
+	 * password covers its rows too.
 	 *
 	 * @param int $collection_id Collection document ID.
 	 */
 	public static function can_read_collection( int $collection_id ): bool {
+		// Without an ID, core would check the global post.
+		if ( $collection_id < 1 ) {
+			return false;
+		}
+		if ( ! current_user_can( Document::CAPABILITY ) && post_password_required( $collection_id ) ) {
+			return false;
+		}
 		// Logged-out visitors fail `read_post` even on published posts.
 		return is_post_publicly_viewable( $collection_id )
 			|| current_user_can( 'read_post', $collection_id );
@@ -245,6 +253,19 @@ final class Relations {
 	 */
 	public static function targets_hidden_collection( int $field_id ): bool {
 		return ! self::can_read_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) );
+	}
+
+	/**
+	 * Whether a relation or rollup reads a collection the current user can't.
+	 *
+	 * @param int $field_id Field ID; other types never do.
+	 */
+	public static function reads_hidden_collection( int $field_id ): bool {
+		return match ( (string) get_post_meta( $field_id, 'type', true ) ) {
+			'relation' => self::targets_hidden_collection( $field_id ),
+			'rollup' => self::targets_hidden_collection( (int) get_post_meta( $field_id, 'rollup_relation_field_id', true ) ),
+			default => false,
+		};
 	}
 
 	/**

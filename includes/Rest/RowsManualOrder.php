@@ -16,6 +16,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Formula\LiveValues;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -446,6 +447,23 @@ final class RowsManualOrder {
 		$validation   = $row_query->validate_sort( $sort, $field_schema, $collection_id );
 		if ( is_wp_error( $validation ) ) {
 			return $validation;
+		}
+
+		// A formula calculated for the reader sorts by the values they see.
+		$field_id = is_array( $sort ) ? (int) substr( (string) ( $sort['field'] ?? '' ), strlen( 'field-' ) ) : 0;
+		$live     = LiveValues::is_volatile( $field_id ) ? LiveValues::for_editor( Document::collection_field_ids( $collection_id ) ) : null;
+		if ( null !== $live ) {
+			$row_ids = $this->row_ids_for_sort( $collection_id, null );
+			if ( is_wp_error( $row_ids ) ) {
+				return $row_ids;
+			}
+			$values = array();
+			foreach ( $row_ids as $row_id ) {
+				$values[ $row_id ] = $live->value( get_post( $row_id ), $field_id );
+			}
+			$desc = 'desc' === ( $sort['direction'] ?? 'asc' );
+			usort( $row_ids, static fn( int $a, int $b ): int => RowsController::compare_live_values( $values[ $a ], $values[ $b ], $desc ) );
+			return $row_ids;
 		}
 
 		$wordbless_ids = $this->wordbless_row_ids_for_sort( $trait_term_id, $order_tt_id, $sort, $field_schema );

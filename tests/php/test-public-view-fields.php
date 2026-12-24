@@ -198,17 +198,18 @@ final class Test_Public_View_Fields extends BaseTestCase {
 	}
 
 	public function test_only_a_viewer_who_can_read_the_page_gets_its_signature(): void {
-		$view      = $this->data_view( self::COLLECTION_ID, array( 'fields' => array( 'field-1' ) ) );
-		$author_id = $this->create_user( 'editor' );
-		$protected = $this->create_document( $view, 'publish', 'secret' );
-		$draft     = $this->create_document( $view, 'draft', '', $author_id );
+		$collection_id = $this->create_document( '' );
+		$view          = $this->data_view( $collection_id, array( 'fields' => array( 'field-1' ) ) );
+		$author_id     = $this->create_user( 'editor' );
+		$protected     = $this->create_document( $view, 'publish', 'secret' );
+		$draft         = $this->create_document( $view, 'draft', '', $author_id );
 
-		$this->assertSame( '', PublicViewFields::source_token( $protected ) );
-		$this->assertSame( '', PublicViewFields::source_token( $draft ) );
+		$this->assertSame( '', PublicViewFields::source_token( $protected, $collection_id ) );
+		$this->assertSame( '', PublicViewFields::source_token( $draft, $collection_id ) );
 
 		$this->enter_password( 'secret' );
 		wp_set_current_user( $author_id );
-		$sources = array( PublicViewFields::source_token( $protected ), PublicViewFields::source_token( $draft ) );
+		$sources = array( PublicViewFields::source_token( $protected, $collection_id ), PublicViewFields::source_token( $draft, $collection_id ) );
 
 		// Rows requests carry no cookies: the signature is enough.
 		wp_set_current_user( 0 );
@@ -216,9 +217,31 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		foreach ( $sources as $source ) {
 			$this->assertSame(
 				array( 'title', 'field-1', PublicViewFields::SUB_ITEMS ),
-				array_keys( PublicViewFields::for_source( $source, self::COLLECTION_ID, array( 1 ) ) )
+				array_keys( PublicViewFields::for_source( $source, $collection_id, array( 1 ) ) )
 			);
 		}
+	}
+
+	public function test_an_unpublished_page_is_signed_for_readers_of_the_collection_only(): void {
+		$public_id  = $this->create_document( '' );
+		$private_id = $this->create_document( '', 'private', '', $this->create_user( 'editor' ) );
+		$view       = $this->data_view( $public_id, array( 'fields' => array( 'field-1' ) ) )
+			. $this->data_view( $private_id, array( 'fields' => array( 'field-2' ) ) );
+
+		// Contributors can't open collections in Cortext.
+		$contributor_id = $this->create_user( 'contributor' );
+		$draft          = $this->create_document( $view, 'draft', '', $contributor_id );
+		wp_set_current_user( $contributor_id );
+		$this->assertSame( '', PublicViewFields::source_token( $draft, $public_id ) );
+
+		$author_id = $this->create_user( 'author' );
+		$draft     = $this->create_document( $view, 'draft', '', $author_id );
+		wp_set_current_user( $author_id );
+		$source = PublicViewFields::source_token( $draft, $public_id );
+		$this->assertNotSame( '', $source );
+		$this->assertSame( '', PublicViewFields::source_token( $draft, $private_id ) );
+		$this->assertSame( array( 'title', 'field-1', PublicViewFields::SUB_ITEMS ), array_keys( PublicViewFields::for_source( $source, $public_id, array( 1 ) ) ) );
+		$this->assertSame( array( 'title' ), array_keys( PublicViewFields::for_source( $source, $private_id, array( 2 ) ) ) );
 	}
 
 	public function test_changing_the_password_or_unpublishing_voids_the_signature(): void {
