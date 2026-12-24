@@ -281,11 +281,11 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **`WP_Meta_Query` is missing compares row filtering needs.**
 
-**What.** `RowsMetaQuery` keeps row filters on WordPress's native meta-query tree instead of building a parallel SQL compiler, but core's compares do not cover every operator Cortext needs. `LIKE` always wraps both sides, so starts-with and ends-with need one-sided patterns. Multi-value fields need "no meta row has this value" for `isNone` / `notContains`, which is not the same as a plain `!=` join. "Is empty" (no row, or an empty one) built from core's `NOT EXISTS` OR `= ''` joins every meta row of each document once per filter, so it is a subquery instead. Title filters also live on `wp_posts.post_title`, outside post meta, so they ride through a sentinel clause.
+**What.** `RowsMetaQuery` keeps row filters on WordPress's native meta-query tree instead of building a parallel SQL compiler, but core's compares do not cover every operator Cortext needs. `LIKE` always wraps both sides, so starts-with and ends-with need one-sided patterns. Multi-value fields need "no meta row has this value" for `isNone` / `notContains`, which is not the same as a plain `!=` join. "Is empty" (no row, or an empty one) built from core's `NOT EXISTS` OR `= ''` joins every meta row of each document once per filter, so it is a subquery instead. An OR has the same trouble with any compare, because the key moves out of the join: four date conditions joined by OR ran for minutes on 11000 documents. In a query with an OR, every condition is a subquery. Title filters also live on `wp_posts.post_title`, outside post meta, so they ride through a sentinel clause.
 
 **Where.** `RowsMetaQuery` in `includes/Rest/RowsMetaQuery.php`, called from `RowsFilterQuery::meta_query_sql()`.
 
-**Solution.** `WP_Meta_Query` grows one-sided `LIKE` compares and value-bearing negative `NOT EXISTS` compares, and its `= ''` branch of an OR stops joining on the post id alone. A structured title-query helper in `WP_Query` would cover the title sentinel separately. `RowsMetaQuery` then shrinks back toward a thin adapter or disappears.
+**Solution.** `WP_Meta_Query` grows one-sided `LIKE` compares and value-bearing negative `NOT EXISTS` compares, and the branches of an OR stop joining on the post id alone. A structured title-query helper in `WP_Query` would cover the title sentinel separately. `RowsMetaQuery` then shrinks back toward a thin adapter or disappears.
 
 ### Block editor and Gutenberg shell
 
@@ -503,7 +503,7 @@ The client reads each field's `sortable` capability from REST (`cortext_capabili
 
 **Filtering support is split between REST and client mode.**
 
-**What.** Server-side filtering supports the documented operator set, title filters, split-term search, and nested `AND` / `OR` groups through `RowsFilterQuery` and `RowsMetaQuery`. When the server cannot handle a filter, the hook falls back to client mode, fetches all pages, applies grouped filters in a small Cortext wrapper, and lets DataViews handle the remaining flat search/sort/pagination work.
+**What.** Server-side filtering supports the documented operator set, title filters, split-term search, and nested `AND` / `OR` groups through `RowsFilterQuery` and `RowsMetaQuery`. When the server cannot handle a filter, the hook falls back to client mode, fetches all pages, applies grouped filters in a small Cortext wrapper, and lets DataViews handle the remaining flat search/sort/pagination work. Boards and calendars, which load every document, also have the server filter them when it can, and only search and sort them in the browser.
 
 The client reads which operators each field supports from REST, then checks grouping and value shape itself before choosing server mode. Display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The registry behind those operators is a stand-in too; see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract).
 

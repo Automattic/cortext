@@ -4692,6 +4692,20 @@ final class SeedDummyCollections {
 												)
 											)
 										),
+										$this->heading( 'Needs a look', 2 ),
+										$this->data_view_block(
+											$collection_ids['tasks'] ?? 0,
+											$this->view_with(
+												$collection_ids['tasks'] ?? 0,
+												array(
+													'filters' => array( 'Status' => array( 'isNone', array( 'group:done' ) ) ),
+													'any' => array(
+														'Status' => array( 'isAny', array( 'Blocked' ) ),
+														'Tags'   => array( 'isAny', array( 'blocked' ) ),
+													),
+												)
+											)
+										),
 									)
 								),
 							),
@@ -5636,11 +5650,18 @@ final class SeedDummyCollections {
 				)
 			);
 		}
+		$condition = static fn( string $title, array $filter ): array => array(
+			'field'    => $id( $title ),
+			'operator' => $filter[0],
+			'value'    => $filter[1],
+		);
 		foreach ( $spec['filters'] ?? array() as $title => $filter ) {
+			$view['filters'][] = $condition( $title, $filter );
+		}
+		if ( isset( $spec['any'] ) ) {
 			$view['filters'][] = array(
-				'field'    => $id( $title ),
-				'operator' => $filter[0],
-				'value'    => $filter[1],
+				'relation' => 'OR',
+				'filters'  => array_map( $condition, array_keys( $spec['any'] ), array_values( $spec['any'] ) ),
 			);
 		}
 		foreach ( $spec['calculations'] ?? array() as $title => $calculation ) {

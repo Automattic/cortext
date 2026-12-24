@@ -414,9 +414,10 @@ export function ReadOnlyDataView( {
 		() =>
 			isServerPaginated
 				? { data, paginationInfo: serverPaginationInfo }
-				: filterSortAndPaginateWithGroups(
+				: // Every row of the view, already filtered and sorted.
+				  filterSortAndPaginateWithGroups(
 						data,
-						{ ...dataViewsView, sort: null },
+						{ ...dataViewsView, sort: null, filters: [] },
 						viewFields
 				  ),
 		[

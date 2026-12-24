@@ -731,8 +731,8 @@ describe( 'useCollectionRows', () => {
 
 		expect( andArgs[ 'filters[0][relation]' ] ).toBe( 'AND' );
 		expect( andArgs[ 'filters[0][filters][0][field]' ] ).toBe( 'field-10' );
-		expect( orArgs[ 'filters[0][relation]' ] ).toBeUndefined();
-		expect( orArgs[ 'filters[0][filters][0][field]' ] ).toBeUndefined();
+		expect( orArgs[ 'filters[0][relation]' ] ).toBe( 'OR' );
+		expect( orArgs[ 'filters[0][filters][0][field]' ] ).toBe( 'field-10' );
 	} );
 
 	it( 'normalizes DataViews boolean checkbox filters to server checkbox operators', () => {

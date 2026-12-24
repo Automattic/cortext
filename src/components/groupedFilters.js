@@ -2,6 +2,7 @@ import { getDate } from '@wordpress/date';
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { dateRangeStart, parseDateRange } from '../utils/dateRange';
+import { usableFilters } from '../utils/filterTree';
 import { sortList } from '../utils/viewSorts';
 import { expandStatusGroupValues } from '../hooks/statusGroups';
 
@@ -383,7 +384,7 @@ export function valueMatchesFilters( field, value, filters ) {
 	const fieldMap = new Map( [ [ field.id, field ] ] );
 	return matchesFilters(
 		{ meta: { [ field.id ]: value } },
-		( filters ?? [] ).map( ( filter ) =>
+		usableFilters( filters ).map( ( filter ) =>
 			expandStatusGroups( filter, fieldMap )
 		),
 		fieldMap
@@ -410,8 +411,8 @@ export function filterSortAndPaginateWithGroups( rows, view, fields ) {
 			: view;
 
 	const fieldMap = new Map( fields.map( ( field ) => [ field.id, field ] ) );
-	const filters = ( Array.isArray( view?.filters ) ? view.filters : [] ).map(
-		( filter ) => expandStatusGroups( filter, fieldMap )
+	const filters = usableFilters( view?.filters ).map( ( filter ) =>
+		expandStatusGroups( filter, fieldMap )
 	);
 	// Group filters take every filter; otherwise only date filters are
 	// matched here and the rest stay with DataViews.
