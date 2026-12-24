@@ -160,6 +160,10 @@ final class TraitsController {
 	 * relationships. The work stays in the database, so memory doesn't grow
 	 * with the number of documents.
 	 *
+	 * The `+` keeps SQLite from looking up every trait for each document: it
+	 * can't use an index for that condition, so it reads each document's terms
+	 * once. MySQL and MariaDB ignore it.
+	 *
 	 * @param array{term_ids: array<int,int>, term_taxonomy_ids: array<int,int>} $terms Trait terms.
 	 * @return array<int,int> Trait id to document count.
 	 */
@@ -182,7 +186,7 @@ final class TraitsController {
 				"SELECT tr.term_taxonomy_id AS tt, COUNT(*) AS documents
 				FROM {$wpdb->term_relationships} tr
 				INNER JOIN {$wpdb->posts} p ON p.ID = tr.object_id
-				WHERE tr.term_taxonomy_id IN ($tt_list)
+				WHERE +tr.term_taxonomy_id IN ($tt_list)
 				AND p.post_type = %s
 				AND p.post_status IN ($status_list)
 				GROUP BY tr.term_taxonomy_id",
