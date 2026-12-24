@@ -325,19 +325,30 @@ test.describe( 'Board view', () => {
 		).toBeVisible();
 	} );
 
-	async function visitBoard( admin, page, requestUtils, layout, view = {} ) {
+	async function visitBoard(
+		admin,
+		page,
+		requestUtils,
+		layout,
+		view = {},
+		{ above = 0 } = {}
+	) {
 		fixture.page = await requestUtils.rest( {
 			method: 'POST',
 			path: '/wp/v2/crtxt_documents',
 			data: {
 				title: 'Board moves',
 				status: 'private',
-				content: dataViewBlockMarkup( fixture.collection.id, {
-					type: 'board',
-					layout,
-					layoutByType: { board: layout },
-					...view,
-				} ),
+				content:
+					'<!-- wp:paragraph --><p>Text above.</p><!-- /wp:paragraph -->'.repeat(
+						above
+					) +
+					dataViewBlockMarkup( fixture.collection.id, {
+						type: 'board',
+						layout,
+						layoutByType: { board: layout },
+						...view,
+					} ),
 			},
 		} );
 		await admin.visitAdminPage(
@@ -499,24 +510,41 @@ test.describe( 'Board view', () => {
 		await page.mouse.up();
 	} );
 
-	test( 'keeps focus on the handle after a keyboard move', async ( {
+	test( 'keeps the page still and the focus on the handle in a keyboard move', async ( {
 		admin,
 		page,
 		requestUtils,
 	} ) => {
-		const canvas = await visitBoard( admin, page, requestUtils, {
-			groupField: fixture.statusKey,
-		} );
+		const canvas = await visitBoard(
+			admin,
+			page,
+			requestUtils,
+			{
+				groupField: fixture.statusKey,
+			},
+			{},
+			{ above: 30 }
+		);
 		const handle = canvas
 			.getByRole( 'region', { name: 'Todo' } )
 			.locator( '.cortext-board__card-handle' );
 
-		// The keyboard sensor listens from the next tick, so each key waits.
+		await handle.scrollIntoViewIfNeeded();
 		await handle.focus();
+		const boardTop = () =>
+			canvas
+				.locator( '.cortext-board' )
+				.evaluate( ( node ) =>
+					Math.round( node.getBoundingClientRect().top )
+				);
+		const top = await boardTop();
+
+		// The keyboard sensor listens from the next tick, so each key waits.
 		await page.keyboard.press( 'Space' );
 		await page.waitForTimeout( 300 );
 		await page.keyboard.press( 'ArrowRight' );
 		await page.waitForTimeout( 300 );
+		expect( await boardTop() ).toBe( top );
 		await page.keyboard.press( 'Space' );
 
 		await expect(

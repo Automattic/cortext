@@ -171,14 +171,23 @@ test.describe( 'Calendar view', () => {
 		);
 	} );
 
-	async function visit( admin, page, requestUtils, view ) {
+	async function visit(
+		admin,
+		page,
+		requestUtils,
+		view,
+		{ above = 0 } = {}
+	) {
 		fixture.page = await requestUtils.rest( {
 			method: 'POST',
 			path: '/wp/v2/crtxt_documents',
 			data: {
 				title: 'Calendar page',
 				status: 'private',
-				content: dataViewBlockMarkup( fixture.collection.id, view ),
+				content:
+					'<!-- wp:paragraph --><p>Text above.</p><!-- /wp:paragraph -->'.repeat(
+						above
+					) + dataViewBlockMarkup( fixture.collection.id, view ),
 			},
 		} );
 		await admin.visitAdminPage(
@@ -278,12 +287,18 @@ test.describe( 'Calendar view', () => {
 		await expect.poll( () => calendarWeeks( canvas ) ).toEqual( [] );
 	} );
 
-	async function visitCalendar( admin, page, requestUtils ) {
-		const canvas = await visit( admin, page, requestUtils, {
-			type: 'calendar',
-			layout: { dateField: fixture.dueKey },
-			layoutByType: { calendar: { dateField: fixture.dueKey } },
-		} );
+	async function visitCalendar( admin, page, requestUtils, options ) {
+		const canvas = await visit(
+			admin,
+			page,
+			requestUtils,
+			{
+				type: 'calendar',
+				layout: { dateField: fixture.dueKey },
+				layoutByType: { calendar: { dateField: fixture.dueKey } },
+			},
+			options
+		);
 		await expect( canvas.locator( '.cortext-calendar' ) ).toBeVisible();
 		return canvas;
 	}
@@ -387,6 +402,43 @@ test.describe( 'Calendar view', () => {
 				rowMeta( requestUtils, fixture.rows[ 2 ].id, fixture.dueKey )
 			)
 			.toBe( day( 20 ) );
+	} );
+
+	test( 'keeps the page still while a card moves by keyboard', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils, {
+			above: 30,
+		} );
+		const handle = canvas.getByRole( 'button', {
+			name: 'Move: Draft the brief',
+		} );
+		await handle.scrollIntoViewIfNeeded();
+		await handle.focus();
+		const calendarTop = () =>
+			canvas
+				.locator( '.cortext-calendar' )
+				.evaluate( ( node ) =>
+					Math.round( node.getBoundingClientRect().top )
+				);
+		const top = await calendarTop();
+
+		// The keyboard sensor listens from the next tick, so each key waits.
+		for ( const key of [ 'Space', 'ArrowDown', 'ArrowDown' ] ) {
+			await page.keyboard.press( key );
+			await page.waitForTimeout( 300 );
+		}
+		expect( await calendarTop() ).toBe( top );
+		await page.keyboard.press( 'Space' );
+
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 0 ].id, fixture.dueKey )
+			)
+			.toBe( day( 24 ) );
+		await expect( handle ).toBeFocused();
 	} );
 
 	test( 'creates a document on a day', async ( {

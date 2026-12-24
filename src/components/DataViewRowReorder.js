@@ -17,7 +17,6 @@ import { store as noticesStore } from '@wordpress/notices';
 import {
 	DndContext,
 	DragOverlay,
-	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
 	defaultKeyboardCoordinateGetter,
@@ -31,6 +30,7 @@ import {
 import './DataViewRowReorder.scss';
 
 import { openGap } from './rowGap';
+import PageKeyboardSensor from './PageKeyboardSensor';
 import RowDragHandle from './RowDragHandle';
 import {
 	DROP_EASING,
@@ -98,7 +98,7 @@ function lockableSensor( Sensor ) {
 }
 
 const LockablePointerSensor = lockableSensor( PointerSensor );
-const LockableKeyboardSensor = lockableSensor( KeyboardSensor );
+const LockableKeyboardSensor = lockableSensor( PageKeyboardSensor );
 
 function rowLabel( row ) {
 	const title = row?.title;
@@ -1933,8 +1933,8 @@ export default function DataViewRowReorder( {
 		]
 	);
 
-	// A row out of sight loses the focus, so its handle takes it back once a
-	// keyboard drag ends.
+	// A row can be drawn again where it lands, so its handle takes the focus back
+	// once a keyboard drag ends.
 	const focusRowRef = useRef( null );
 	useEffect( () => {
 		if ( ! activeRow && focusRowRef.current ) {
