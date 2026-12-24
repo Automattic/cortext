@@ -2599,6 +2599,7 @@ export default function CollectionDataViews( {
 	} else if ( isCalendarLayout ) {
 		ownLayout = (
 			<CalendarLayout
+				collectionId={ collectionId }
 				view={ dataViewsView }
 				layout={ view?.layout }
 				fields={ availableFields }

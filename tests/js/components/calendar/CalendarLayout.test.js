@@ -10,6 +10,16 @@ jest.mock( '../../../../src/utils/siteDay', () => ( {
 	siteToday: () => '2026-12-10',
 } ) );
 
+let mockCanAdd;
+const mockCreateField = jest.fn();
+jest.mock( '../../../../src/components/fields/AddPropertyForm', () => ( {
+	__esModule: true,
+	canAddPropertyTo: () => mockCanAdd,
+} ) );
+jest.mock( '../../../../src/hooks/useFieldMutations', () => ( {
+	useCreateField: () => ( { run: mockCreateField, isBusy: false } ),
+} ) );
+
 const titleField = {
 	id: 'title',
 	label: 'Title',
@@ -71,6 +81,54 @@ function renderLayout( props = {} ) {
 	);
 	return renderNewRow;
 }
+
+describe( 'a collection without a date property', () => {
+	const hint = /no date property, so documents show on the day/;
+	const add = { name: 'Add a date property' };
+
+	beforeEach( () => {
+		mockCanAdd = true;
+	} );
+
+	it( 'adds one and shows the calendar by it', async () => {
+		mockCreateField.mockResolvedValue( { id: 7 } );
+		const onChangeSettings = jest.fn();
+		renderLayout( {
+			fields: [ titleField, createdField ],
+			onChangeSettings,
+		} );
+
+		expect( screen.getByText( hint ) ).toBeInTheDocument();
+		fireEvent.click( screen.getByRole( 'button', add ) );
+
+		await waitFor( () =>
+			expect( onChangeSettings ).toHaveBeenCalledWith( {
+				dateField: 'field-7',
+			} )
+		);
+	} );
+
+	it( 'offers no button to those who can’t add properties', () => {
+		mockCanAdd = false;
+		renderLayout( { fields: [ titleField, createdField ] } );
+
+		expect( screen.getByText( hint ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'button', add ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'says nothing when there is a date, also a calculated one', () => {
+		renderLayout( { layout: { dateField: 'created_at' } } );
+		renderLayout( {
+			fields: [
+				titleField,
+				{ ...dueField, editable: false },
+				createdField,
+			],
+		} );
+
+		expect( screen.queryByText( hint ) ).not.toBeInTheDocument();
+	} );
+} );
 
 describe( 'CalendarLayout', () => {
 	it( 'moves rows that can be edited and leaves locked ones', () => {

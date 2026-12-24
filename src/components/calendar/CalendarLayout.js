@@ -35,15 +35,21 @@ import useCardSlide from '../../hooks/useCardSlide';
 import useDropLanding from '../../hooks/useDropLanding';
 import { valueMatchesFilters } from '../groupedFilters';
 import CalendarView, { CalendarCard, dayLabel } from './CalendarView';
-import { calendarDateType, resolveCalendarDateField } from './calendarGrid';
+import {
+	calendarDateType,
+	isCalendarDateField,
+	resolveCalendarDateField,
+} from './calendarGrid';
 import { calendarKeyboardCoordinates } from './calendarKeyboard';
 import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateValue,
 } from './calendarMoves';
+import MissingDateHint from './MissingDateHint';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
+const SYSTEM_DATE_IDS = [ 'created_at', 'modified_at' ];
 
 const CalendarDragContext = createContext( {} );
 
@@ -193,17 +199,26 @@ function frameOffset( card, calendar ) {
 // Created. `renderNewRow` renders a day's button that creates a row on it,
 // unless the view's `filters` would hide that row.
 export default function CalendarLayout( {
+	collectionId,
 	onMoveRow,
 	renderNewRow,
 	filters,
 	...props
 } ) {
-	const { fields, layout } = props;
+	const { fields, layout, onChangeSettings } = props;
+	// The view may change while a property is being created.
+	const onChangeSettingsRef = useRef( onChangeSettings );
+	onChangeSettingsRef.current = onChangeSettings;
 	const dateField = resolveCalendarDateField( fields, layout?.dateField );
 	const titleField = useMemo(
 		() => fields.find( ( field ) => field.id === TITLE_FIELD_ID ),
 		[ fields ]
 	);
+	// Only the dates every document has: a formula's or a rollup's is a date
+	// people chose to show by.
+	const lacksDate = fields
+		.filter( isCalendarDateField )
+		.every( ( field ) => SYSTEM_DATE_IDS.includes( field.id ) );
 	const canDrop = Boolean( onMoveRow ) && canMoveOnCalendar( dateField );
 	const [ active, setActive ] = useState( null );
 	const [ overDay, setOverDay ] = useState( null );
@@ -473,6 +488,22 @@ export default function CalendarLayout( {
 					components={ COMPONENTS }
 					drag={ drag }
 					calendarRef={ calendarRef }
+					renderHint={
+						lacksDate
+							? ( keepFocus ) => (
+									<MissingDateHint
+										collectionId={ collectionId }
+										dateField={ dateField }
+										onAdd={ ( fieldId ) => {
+											keepFocus();
+											onChangeSettingsRef.current?.( {
+												dateField: fieldId,
+											} );
+										} }
+									/>
+							  )
+							: undefined
+					}
 				/>
 				<DragOverlay dropAnimation={ dropAnimation }>
 					{ active ? (
