@@ -26,7 +26,7 @@ import {
 	useEntityProp,
 	useEntityRecord,
 } from '@wordpress/core-data';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { ENTER, SPACE, isKeyboardEvent } from '@wordpress/keycodes';
@@ -118,6 +118,7 @@ function getBodyStart( blocks ) {
 }
 
 const PROTECTED_HEADER_LOCK = { move: true, remove: true };
+const COLLECTION_BLOCK_TYPES = [ DOCUMENT_COVER_BLOCK, DOCUMENT_ICON_BLOCK ];
 const COLLECTION_LEGACY_BLOCK_LOCK = { move: true, remove: true, edit: true };
 const CANVAS_READY_IMAGE_TIMEOUT = 8000;
 const CANVAS_DOCUMENT_EDITOR_CSS = `
@@ -1085,6 +1086,7 @@ function EnsureHeaderBlocks( {
 		() => JSON.parse( headerGuardListsKey ),
 		[ headerGuardListsKey ]
 	);
+	const registry = useRegistry();
 	const {
 		insertBlocks,
 		__unstableMarkNextChangeAsNotPersistent,
@@ -1094,15 +1096,29 @@ function EnsureHeaderBlocks( {
 		updateBlockAttributes,
 		startTyping,
 		stopTyping,
+		updateSettings,
 	} = useDispatch( blockEditorStore );
 	// Blocks added by the app aren't an edit: opening a document to read it
 	// mustn't save it. They're saved with the person's first edit.
 	const insertAutomaticBlock = useCallback(
 		( block, index ) => {
-			__unstableMarkNextChangeAsNotPersistent();
-			insertBlocks( block, index, undefined, false );
+			registry.batch( () => {
+				// A collection only takes a cover and an icon (`CollectionBlockTypes`).
+				const { allowedBlockTypes } = registry
+					.select( blockEditorStore )
+					.getSettings();
+				updateSettings( { allowedBlockTypes: true } );
+				__unstableMarkNextChangeAsNotPersistent();
+				insertBlocks( block, index, undefined, false );
+				updateSettings( { allowedBlockTypes } );
+			} );
 		},
-		[ __unstableMarkNextChangeAsNotPersistent, insertBlocks ]
+		[
+			__unstableMarkNextChangeAsNotPersistent,
+			insertBlocks,
+			registry,
+			updateSettings,
+		]
 	);
 	const { canMaintainBodyStructure, canRepairUnlockedStructure } =
 		getEditorBodyMutationPermissions( {
@@ -1388,7 +1404,12 @@ function EnsureHeaderBlocks( {
 			( featuredId > 0 && ! hasCover ) ||
 			( iconMeta && ! hasIcon ) ||
 			! hasTitle ||
-			( isRow && ! hasProperties )
+			( isRow && ! hasProperties ) ||
+			// The effect above may have just removed it from a collection, and
+			// moving a block that's gone breaks the editor.
+			! registry
+				.select( blockEditorStore )
+				.getBlockName( bodyBlockBeforeTitleId )
 		) {
 			return;
 		}
@@ -1419,10 +1440,44 @@ function EnsureHeaderBlocks( {
 		headerEndIndex,
 		iconMeta,
 		moveBlocksToPosition,
+		registry,
 		startTyping,
 		stopTyping,
 		__unstableMarkNextChangeAsNotPersistent,
 	] );
+
+	return null;
+}
+
+// Leaves only the cover and the icon to insert in a collection, whose body is
+// its data view.
+//
+// Locks keep blocks from being removed, but the editor still replaces them:
+// with everything selected, Enter or a paste would put new blocks in place of
+// the title, the properties and the data view. It checks the types first.
+//
+// EditorProvider sets its own list again when its settings change.
+function CollectionBlockTypes() {
+	const editorListRef = useRef();
+	const allowedBlockTypes = useSelect(
+		( select ) =>
+			select( blockEditorStore ).getSettings().allowedBlockTypes,
+		[]
+	);
+	const { updateSettings } = useDispatch( blockEditorStore );
+
+	useLayoutEffect( () => {
+		if ( allowedBlockTypes !== COLLECTION_BLOCK_TYPES ) {
+			editorListRef.current = allowedBlockTypes;
+			updateSettings( { allowedBlockTypes: COLLECTION_BLOCK_TYPES } );
+		}
+	}, [ allowedBlockTypes, updateSettings ] );
+
+	useLayoutEffect(
+		() => () =>
+			updateSettings( { allowedBlockTypes: editorListRef.current } ),
+		[ updateSettings ]
+	);
 
 	return null;
 }
@@ -2292,6 +2347,7 @@ export default function EditorBody( {
 								postType={ postType }
 							/>
 						) : null }
+						{ ownerBlockName ? <CollectionBlockTypes /> : null }
 						<EnsureHeaderBlocks
 							isLocked={ isReadOnly }
 							isRevisionsMode={ isRevisionsMode }
