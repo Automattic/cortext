@@ -611,9 +611,9 @@ test.describe( 'Visual revision history', () => {
 			).toContainText( OLD_BODY );
 			// The title block reads a different revisions list than the body,
 			// and both revisions the restore created must be in it.
-			await expect( canvas.locator( '.wp-block-post-title' ) ).toHaveText(
-				OLD_TITLE
-			);
+			const title = canvas.locator( '.wp-block-post-title' );
+			await expect( title.locator( 'del' ) ).toContainText( 'Current' );
+			await expect( title.locator( 'ins' ) ).toContainText( 'Old' );
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__image' )
 			).toHaveAttribute(
@@ -625,9 +625,8 @@ test.describe( 'Visual revision history', () => {
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
-			await expect( canvas.locator( '.wp-block-post-title' ) ).toHaveText(
-				CURRENT_TITLE
-			);
+			await expect( title.locator( 'del' ) ).toContainText( 'Old' );
+			await expect( title.locator( 'ins' ) ).toContainText( 'Current' );
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__image' )
 			).toHaveAttribute(
@@ -644,6 +643,58 @@ test.describe( 'Visual revision history', () => {
 				requestUtils,
 				oldCoverMedia && `/wp/v2/media/${ oldCoverMedia.id }`
 			);
+		}
+	} );
+
+	test( 'opens a version at its first change and goes to the next', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		// Goes inside a paragraph, so it closes that one and opens the last.
+		const body = ( first, last ) =>
+			[
+				first,
+				...Array.from( { length: 40 }, ( _, day ) => `Day ${ day }.` ),
+				last,
+			].join( '</p><!-- /wp:paragraph --><!-- wp:paragraph --><p>' );
+		const title = `E2E History Long ${ SUFFIX }`;
+		const { id } = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { title, status: 'private' },
+		} );
+		try {
+			for ( const words of [
+				[ 'One', 'Two' ],
+				[ 'One more', 'Two more' ],
+				[ 'One more', 'Two' ],
+			] ) {
+				await delay( 1100 );
+				updateDocumentWithRevisionBypass( id, title, body( ...words ) );
+			}
+			const bar = await openEarlierRevision( admin, page, id );
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const current = canvas.locator( '[data-cortext-change="current"]' );
+			const spoken = page.locator( '#a11y-speak-polite' );
+			const next = bar.getByRole( 'button', { name: 'Next change' } );
+
+			await expect( bar ).toContainText( '1 of 2' );
+			await expect( current ).toContainText( 'One' );
+			await expect( current ).toBeInViewport();
+			await expect( spoken ).toHaveText( /, 2 changes$/ );
+
+			await next.click();
+			await expect( bar ).toContainText( '2 of 2' );
+			await expect( current ).toContainText( 'Two' );
+			await expect( current ).toBeInViewport();
+			await expect( spoken ).toHaveText( 'Text, change 2 of 2' );
+			await expect( next ).toBeDisabled();
+
+			await bar.getByRole( 'button', { name: 'Hide changes' } ).click();
+			await expect( next ).toBeHidden();
+		} finally {
+			await deleteIfCreated( requestUtils, id );
 		}
 	} );
 

@@ -1,13 +1,72 @@
 import { Button } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
+import { useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import './VersionBar.scss';
 
 import DocumentBar from './DocumentBar';
+import RevisionArrows from './RevisionArrows';
+import { useVersionChanges } from './RevisionBar';
 import usePhoneScreen from '../hooks/usePhoneScreen';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
+
+// Nothing covers the canvas here: the bar is above it.
+const NO_COVER = { current: null };
+
+/**
+ * The way between the open version's changes, and which one the reader is at.
+ * Its room is there from the start, whatever the version changed, so the bar
+ * doesn't wrap, and push the document down, once the changes are found.
+ *
+ * @param {Object} props
+ * @param {number} props.postId   Document ID.
+ * @param {string} props.postType Document post type.
+ */
+function VersionChanges( { postId, postType } ) {
+	const anchorRef = useRef();
+	const { isShowingRevisionDiff, previousRevision } = useRevisionControls( {
+		postId,
+		postType,
+	} );
+	const { stops, index, goTo } = useVersionChanges( {
+		postId,
+		postType,
+		anchorRef,
+		coverRef: NO_COVER,
+		isListOpen: false,
+	} );
+	const count = stops?.length ?? 0;
+	return (
+		<>
+			<span ref={ anchorRef } hidden />
+			{ isShowingRevisionDiff && previousRevision ? (
+				<div
+					className="cortext-version-bar__arrows"
+					role="group"
+					aria-label={ __( 'Changes in this version', 'cortext' ) }
+					style={ count > 1 ? undefined : { visibility: 'hidden' } }
+				>
+					<RevisionArrows
+						index={ index }
+						count={ count }
+						goTo={ goTo }
+						size="compact"
+					/>
+					<span className="cortext-version-bar__position">
+						{ sprintf(
+							/* translators: 1: position of a change in a version. 2: how many changes the version has. */
+							__( '%1$d of %2$d', 'cortext' ),
+							index + 1,
+							Math.max( count, 1 )
+						) }
+					</span>
+				</div>
+			) : null }
+		</>
+	);
+}
 
 function OpenVersionBar( { isReadOnly, postId, postType } ) {
 	const reasonId = useInstanceId(
@@ -61,6 +120,7 @@ function OpenVersionBar( { isReadOnly, postId, postType } ) {
 							: __( 'Show changes', 'cortext' ) }
 					</Button>
 				) : null }
+				<VersionChanges postId={ postId } postType={ postType } />
 			</div>
 			<div className="cortext-version-bar__actions">
 				{ isCurrentVersion ? null : (
@@ -105,8 +165,8 @@ function OpenVersionBar( { isReadOnly, postId, postType } ) {
 }
 
 /**
- * The bar over a version open from History: which one it is, whether its
- * changes are marked, and the ways out, restoring it or not. A phone has them
+ * The bar over a version open from History: which one it is, its changes
+ * and the way between them, and the ways out, restoring it or not. A phone has them
  * in the top bar instead (see `RevisionsHeader`).
  *
  * @param {Object}  props

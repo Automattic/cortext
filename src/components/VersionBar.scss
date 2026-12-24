@@ -14,7 +14,22 @@
 	}
 
 	&__version {
+		flex-wrap: wrap;
 		font-weight: 500;
+	}
+
+	&__arrows {
+		display: flex;
+		align-items: center;
+		font-weight: 400;
+	}
+
+	&__position {
+		margin-inline-start: $grid-unit-05;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
 
 	// Exit stays at the end, whether or not there is a Restore before it.

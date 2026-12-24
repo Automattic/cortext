@@ -18,6 +18,11 @@ jest.mock( '../../../src/utils/revisionDate', () => ( {
 	shortRevisionDate: () => 'Dec 24, 3:01 AM',
 } ) );
 
+const mockUseVersionChanges = jest.fn();
+jest.mock( '../../../src/components/RevisionBar', () => ( {
+	useVersionChanges: ( args ) => mockUseVersionChanges( args ),
+} ) );
+
 import VersionBar from '../../../src/components/VersionBar';
 
 function renderBar( overrides = {} ) {
@@ -47,6 +52,7 @@ const button = ( name ) => screen.queryByRole( 'button', { name } );
 describe( 'VersionBar', () => {
 	beforeEach( () => {
 		mockIsPhone = false;
+		mockUseVersionChanges.mockReturnValue( { stops: null, index: 0 } );
 	} );
 
 	it( 'shows only over an open version, and not on a phone', () => {
@@ -111,5 +117,39 @@ describe( 'VersionBar', () => {
 	it( 'offers no changes on the first version', () => {
 		renderBar( { previousRevision: null } );
 		expect( button( 'Hide changes' ) ).toBeNull();
+	} );
+
+	it( 'goes from one change to the next, and says which one it is at', () => {
+		const goTo = jest.fn();
+		mockUseVersionChanges.mockReturnValue( {
+			stops: [ {}, {}, {} ],
+			index: 1,
+			goTo,
+		} );
+		renderBar();
+
+		expect( screen.getByText( '2 of 3' ) ).toBeVisible();
+		fireEvent.click( button( 'Previous change' ) );
+		fireEvent.click( button( 'Next change' ) );
+		expect( goTo.mock.calls ).toEqual( [ [ 0 ], [ 2 ] ] );
+	} );
+
+	it.each( [
+		[ 'while they load', { stops: null }, {} ],
+		[ 'with a single change', { stops: [ {} ] }, {} ],
+		[
+			'with the changes hidden',
+			{ stops: [ {}, {} ] },
+			{ isShowingRevisionDiff: false },
+		],
+		[
+			'on the first version',
+			{ stops: [ {}, {} ] },
+			{ previousRevision: null },
+		],
+	] )( 'has no way between changes %s', ( _, changes, overrides ) => {
+		mockUseVersionChanges.mockReturnValue( { index: 0, ...changes } );
+		renderBar( overrides );
+		expect( button( 'Next change' ) ).toBeNull();
 	} );
 } );

@@ -69,7 +69,7 @@ const REVISION_DIFF_STYLES = `
 		border-radius: 4px;
 		background: ${ CHANGED };
 	}
-	/* On a phone with several changes, the one the bar names stands out. */
+	/* With several changes, the one the reader is at stands out. */
 	[data-cortext-change="other"]:not(.cortext-row-detail__property).is-revision-modified {
 		outline-color: color-mix(in srgb, ${ CHANGED_LINE } 45%, transparent) !important;
 	}
@@ -284,7 +284,7 @@ export default function RevisionDiffStyles() {
 		__unstableType: 'svgs',
 	} );
 
-	// Says which version the marks in the canvas are for (see RevisionBar).
+	// Says which version the marks in the canvas are for (see useVersionChanges).
 	const anchorRef = useRef();
 	useEffect( () => {
 		const root = anchorRef.current?.ownerDocument.documentElement;
