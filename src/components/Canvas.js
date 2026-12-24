@@ -218,21 +218,23 @@ function DocumentActions( {
 			( ( isNarrow && !! activeArea ) || ( isPhone && isHistoryOpen ) ),
 		() => disableComplementaryArea( inspectorScope )
 	);
-	// Leaving a version there leaves History too, and its button takes focus
-	// from what goes with them.
+	// Leaving a version takes its controls away, and on a phone History too. Its
+	// button takes focus from what goes with them.
 	const historyRef = useRef();
 	const wasRevisionsMode = usePrevious( isRevisionsMode );
-	const hasLeftRevisions = isPhone && wasRevisionsMode && ! isRevisionsMode;
+	const hasLeftRevisions = wasRevisionsMode && ! isRevisionsMode;
 	useEffect( () => {
 		const button = historyRef.current;
 		const focused = button?.ownerDocument.activeElement;
 		if (
 			hasLeftRevisions &&
-			focused?.matches( 'body, .cortext-revision-history *' )
+			focused?.matches(
+				isPhone ? 'body, .cortext-revision-history *' : 'body'
+			)
 		) {
 			button.focus();
 		}
-	}, [ hasLeftRevisions ] );
+	}, [ hasLeftRevisions, isPhone ] );
 	// Templates have no history.
 	const isHistoryLeftOpen = isActive && isTemplate && isHistoryOpen;
 	useEffect( () => {

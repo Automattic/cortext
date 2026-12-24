@@ -222,7 +222,7 @@ describe( 'RevisionsHeader', () => {
 			screen
 				.getAllByRole( 'button' )
 				.map( ( button ) => button.getAttribute( 'aria-label' ) )
-		).toEqual( [ 'Hide sidebar' ] );
+		).toEqual( [ 'History' ] );
 	} );
 
 	it( 'restores a version on the first click on a phone, unless it is the current one', () => {
@@ -248,20 +248,22 @@ describe( 'RevisionsHeader', () => {
 		).toBeDisabled();
 	} );
 
-	it( 'opens the sidebar on the versions and closes it again', () => {
+	it( 'opens and closes History with the same button as the document', () => {
 		mockActiveArea = null;
 		renderHeader();
-		fireEvent.click( screen.getByLabelText( 'Show sidebar' ) );
+		const history = () => screen.getByRole( 'button', { name: 'History' } );
+		expect( history() ).not.toHaveAttribute( 'aria-pressed' );
+		fireEvent.click( history() );
 		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
 			'cortext',
 			'cortext/revision-history'
 		);
-	} );
+		cleanup();
 
-	it( 'closes the sidebar while the document details show', () => {
-		mockActiveArea = 'cortext/document-inspector';
+		mockActiveArea = 'cortext/revision-history';
 		renderHeader();
-		fireEvent.click( screen.getByLabelText( 'Hide sidebar' ) );
+		expect( history() ).toHaveAttribute( 'aria-pressed', 'true' );
+		fireEvent.click( history() );
 		expect( mockDisableComplementaryArea ).toHaveBeenCalledWith(
 			'cortext'
 		);

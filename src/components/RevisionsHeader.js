@@ -4,10 +4,10 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useRef } from '@wordpress/element';
 import { __, isRTL } from '@wordpress/i18n';
 import {
+	backup,
 	chevronLeft,
 	chevronRight,
 	close,
-	cog,
 	seen,
 	unseen,
 } from '@wordpress/icons';
@@ -20,10 +20,7 @@ import usePhoneScreen, { usePhoneOnItsSide } from '../hooks/usePhoneScreen';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { RevisionBarSlot } from './RevisionBar';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
-import {
-	DOCUMENT_INSPECTOR,
-	REVISION_HISTORY_PANEL,
-} from './editorPanelConstants';
+import { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
 export default function RevisionsHeader( {
 	isReadOnly = false,
@@ -41,9 +38,7 @@ export default function RevisionsHeader( {
 	const scope = useInspectorScope();
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
-	const isSidebarOpen =
-		activeArea === REVISION_HISTORY_PANEL ||
-		activeArea === DOCUMENT_INSPECTOR;
+	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
 	const {
 		canRestore,
 		currentRevision,
@@ -91,19 +86,16 @@ export default function RevisionsHeader( {
 	);
 
 	if ( ! isPhone ) {
-		// VersionBar has the rest, over the document.
+		// The same button as without a version open. VersionBar has the rest,
+		// over the document.
 		return (
 			<div className="cortext-revisions-header">
 				<Button
-					icon={ cog }
-					label={
-						isSidebarOpen
-							? __( 'Hide sidebar', 'cortext' )
-							: __( 'Show sidebar', 'cortext' )
-					}
-					isPressed={ isSidebarOpen }
+					icon={ backup }
+					label={ __( 'History', 'cortext' ) }
+					isPressed={ isHistoryOpen }
 					onClick={ () =>
-						isSidebarOpen
+						isHistoryOpen
 							? disableComplementaryArea( scope )
 							: enableComplementaryArea(
 									scope,
