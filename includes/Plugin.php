@@ -61,6 +61,7 @@ use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\GraphController;
 use Cortext\Rest\ImportsController;
+use Cortext\Rest\MovePlacesController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
 use Cortext\Rest\PeopleController;
@@ -136,6 +137,7 @@ final class Plugin {
 		( new GraphController() )->register();
 		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
+		( new MovePlacesController() )->register();
 		( new PeopleController() )->register();
 		( new CollectionsController() )->register();
 		( new DocumentLocatorController() )->register();

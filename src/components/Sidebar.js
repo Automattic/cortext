@@ -90,7 +90,7 @@ import {
 	afterDocumentIdentityChange,
 	applyInvalidationPack,
 } from '../documents/invalidation';
-import { setHomeDocument } from '../documents/actions';
+import { moveDocuments, setHomeDocument } from '../documents/actions';
 import {
 	MENU_TEMPLATES_LIMIT,
 	menuTemplates,
@@ -105,7 +105,7 @@ import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
-import MoveDocumentModal from './sidebar/MoveDocumentModal';
+import MoveToModal from './MoveToModal';
 import { isWordPressAffordancesEnabled } from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
@@ -159,8 +159,10 @@ export default function Sidebar( {
 		setFavorites,
 		isResolving: isResolvingFavorites,
 	} = useFavorites();
-	const { saveEntityRecord, invalidateResolution } = useDispatch( 'core' );
-	const { createErrorNotice } = useDispatch( 'core/notices' );
+	const { saveEntityRecord, invalidateResolution, receiveEntityRecords } =
+		useDispatch( 'core' );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( 'core/notices' );
 	const {
 		tree,
 		pages,
@@ -442,7 +444,6 @@ export default function Sidebar( {
 		draggedPage,
 		draggedDepth,
 		activeDrop,
-		moveDocumentInto,
 		handlers,
 	} = useSidebarDnd( {
 		pages,
@@ -1371,12 +1372,21 @@ export default function Sidebar( {
 				/>
 			) }
 			{ movingRecord ? (
-				<MoveDocumentModal
-					record={ movingRecord }
-					records={ pages }
-					onMove={ ( parentId ) =>
-						moveDocumentInto( movingRecord.id, parentId )
-					}
+				<MoveToModal
+					records={ [ movingRecord ] }
+					onMove={ async ( records, destination, options ) => {
+						await moveDocuments(
+							records,
+							destination,
+							{
+								createErrorNotice,
+								createSuccessNotice,
+								invalidateResolution,
+								receiveEntityRecords,
+							},
+							options
+						);
+					} }
 					onClose={ () => setMovingRecord( null ) }
 				/>
 			) : null }

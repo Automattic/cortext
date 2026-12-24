@@ -32,7 +32,6 @@ import {
 	box as archiveIcon,
 	home as homeIcon,
 	lock as lockIcon,
-	moveTo as moveIcon,
 	people as peopleIcon,
 	starEmpty,
 	starFilled,
@@ -63,7 +62,7 @@ import {
 } from './DocumentEditedInfo';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
-import MoveToModal from './MoveToModal';
+import DocumentLocation from './DocumentLocation';
 import SubItemsPanel from './SubItemsSwitch';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import useHoldUntil from '../hooks/useHoldUntil';
@@ -97,7 +96,6 @@ import { useRevisionControls } from '../hooks/useRevisions';
 import {
 	archiveDocument,
 	freezeDocument,
-	moveDocument,
 	setHomeDocument,
 	trashDocument,
 	unfreezeDocument,
@@ -563,14 +561,8 @@ export function PageActionsPanel( { postId } ) {
 	const [ isTrashing, setIsTrashing ] = useState( false );
 	const [ isArchiving, setIsArchiving ] = useState( false );
 	const [ isFreezing, setIsFreezing ] = useState( false );
-	const [ isMoveOpen, setIsMoveOpen ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const isFrozen = useIsDocumentFrozen( postId );
-	const { record } = useEntityRecord(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		postId
-	);
 	const isHome = home?.id === postId;
 	const isFavorite = favorites.some( ( favorite ) => favorite.id === postId );
 
@@ -659,11 +651,6 @@ export function PageActionsPanel( { postId } ) {
 		}
 	}, [ isFrozen, lifecycleCtx, postId ] );
 
-	const movePage = useCallback(
-		( parentId ) => moveDocument( record, parentId, lifecycleCtx ),
-		[ lifecycleCtx, record ]
-	);
-
 	return (
 		<PanelBody title={ __( 'Actions', 'cortext' ) }>
 			{ error ? (
@@ -725,15 +712,6 @@ export function PageActionsPanel( { postId } ) {
 				<Button
 					className="cortext-document-inspector__action-button"
 					variant="secondary"
-					icon={ moveIcon }
-					label={ __( 'Move to…', 'cortext' ) }
-					onClick={ () => setIsMoveOpen( true ) }
-					disabled={ ! record }
-					size="compact"
-				/>
-				<Button
-					className="cortext-document-inspector__action-button"
-					variant="secondary"
 					icon={ peopleIcon }
 					label={ __( 'Who can see this document?', 'cortext' ) }
 					onClick={ () => openDocumentVisibility( postId ) }
@@ -762,13 +740,6 @@ export function PageActionsPanel( { postId } ) {
 					size="compact"
 				/>
 			</div>
-			{ isMoveOpen ? (
-				<MoveToModal
-					records={ [ record ] }
-					onMove={ movePage }
-					onClose={ () => setIsMoveOpen( false ) }
-				/>
-			) : null }
 		</PanelBody>
 	);
 }
@@ -807,6 +778,9 @@ export function DocumentInspectorContent( {
 					<DocumentEditedDetails info={ editedInfo } />
 				</div>
 			) : null }
+			{ postType === DOCUMENT_POST_TYPE && (
+				<DocumentLocation postId={ postId } />
+			) }
 			{ ! isReadOnlyDocument && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<PageIdentityInspectorPanel

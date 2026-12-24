@@ -1364,27 +1364,25 @@ export default function CollectionDataViews( {
 	const [ rowActionError, setRowActionError ] = useState( null );
 	const [ rowsToMove, setRowsToMove ] = useState( null );
 	const openMoveRows = useCallback( ( rows ) => {
-		const movable = rows.filter( canEditRow );
-		if ( movable.length > 0 ) {
-			// In a table, a row's `parent` is its parent among sub-items.
-			setRowsToMove(
-				movable.map( ( row ) => ( {
-					...row,
-					parent: row.cortext_tree_parent,
-				} ) )
-			);
+		if ( rows.length > 0 ) {
+			setRowsToMove( rows );
 		}
 	}, [] );
 
 	const moveRows = useCallback(
-		async ( parentId ) => {
+		async ( records, destination, options ) => {
 			try {
-				await moveDocuments( rowsToMove, parentId, {
-					createErrorNotice,
-					createSuccessNotice,
-					invalidateResolution,
-					receiveEntityRecords,
-				} );
+				await moveDocuments(
+					records,
+					destination,
+					{
+						createErrorNotice,
+						createSuccessNotice,
+						invalidateResolution,
+						receiveEntityRecords,
+					},
+					options
+				);
 			} finally {
 				// The selection holds the rows as they were before the move,
 				// and some may have moved even when it fails.
@@ -2719,7 +2717,6 @@ export default function CollectionDataViews( {
 							{ rowsToMove && (
 								<MoveToModal
 									records={ rowsToMove }
-									inCollection
 									onMove={ moveRows }
 									onClose={ () => setRowsToMove( null ) }
 								/>

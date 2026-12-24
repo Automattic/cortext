@@ -1291,7 +1291,8 @@ final class WriteAbilities {
 		}
 
 		// A collection holds its documents through its trait, not as children.
-		if ( Documents::KIND_COLLECTION === Documents::kind_for_document( $parent ) ) {
+		// The filter is for trying "Move to…" with collections in its list.
+		if ( Documents::KIND_COLLECTION === Documents::kind_for_document( $parent ) && ! apply_filters( 'cortext_try_places_under_collections', false ) ) {
 			return new WP_Error(
 				'cortext_invalid_parent',
 				__( 'Couldn\'t put the document there: collections can\'t hold other documents.', 'cortext' ),

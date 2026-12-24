@@ -496,8 +496,20 @@ export async function renameDocument( record, title, ctx ) {
 // they live only in their collections.
 export const OUTSIDE_TREE = 'outside-tree';
 
-function moveNotice( records, destination ) {
+function moveNotice( records, destination, collectionTitle ) {
 	const count = records.length;
+	if ( collectionTitle ) {
+		return sprintf(
+			/* translators: %s: collection title */
+			_n(
+				'Document placed under %s. It wasn’t added to the collection.',
+				'Documents placed under %s. They weren’t added to the collection.',
+				count,
+				'cortext'
+			),
+			collectionTitle
+		);
+	}
 	if ( destination === OUTSIDE_TREE ) {
 		return count === 1
 			? __( 'Document now lives only in its collections.', 'cortext' )
@@ -617,7 +629,12 @@ async function placeDocuments( moves, ctx ) {
 // its traits. Documents already outside the tree stay as they are when the
 // destination is `OUTSIDE_TREE`. Undo puts each one back where it was, last
 // in its branch. Throws when some couldn't move, after the rest did.
-export async function moveDocuments( records, destination, ctx ) {
+export async function moveDocuments(
+	records,
+	destination,
+	ctx,
+	{ collectionTitle } = {}
+) {
 	const targets =
 		destination === OUTSIDE_TREE ? records.filter( isInTree ) : records;
 	const {
@@ -631,26 +648,29 @@ export async function moveDocuments( records, destination, ctx ) {
 
 	if ( placed.length > 0 ) {
 		const noticeId = 'cortext-document-move-success';
-		ctx.createSuccessNotice?.( moveNotice( placed, destination ), {
-			id: noticeId,
-			type: 'snackbar',
-			actions: undoAction(
-				ctx,
-				async () => {
-					const undone = await placeDocuments(
-						placed.map( ( record ) => ( {
-							record,
-							destination: previousPlace( record ),
-						} ) ),
-						ctx
-					);
-					if ( undone.error ) {
-						throw undone.error;
-					}
-				},
-				noticeId
-			),
-		} );
+		ctx.createSuccessNotice?.(
+			moveNotice( placed, destination, collectionTitle ),
+			{
+				id: noticeId,
+				type: 'snackbar',
+				actions: undoAction(
+					ctx,
+					async () => {
+						const undone = await placeDocuments(
+							placed.map( ( record ) => ( {
+								record,
+								destination: previousPlace( record ),
+							} ) ),
+							ctx
+						);
+						if ( undone.error ) {
+							throw undone.error;
+						}
+					},
+					noticeId
+				),
+			}
+		);
 	}
 	if ( error ) {
 		throw error;

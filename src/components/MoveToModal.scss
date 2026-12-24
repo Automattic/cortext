@@ -1,16 +1,88 @@
-.cortext-move-to__destinations {
-	max-height: 320px;
-	margin-top: 8px;
-	overflow-y: auto;
-}
+@use "@wordpress/base-styles/variables" as *;
 
-.cortext-move-to__empty {
-	margin: 8px;
-	color: var(--cortext-text-muted);
-}
+.cortext-move-to {
 
-.cortext-move-to__error {
-	margin: 8px 0 0;
-	color: var(--cortext-danger);
-	font-size: 12px;
+	&__now {
+		margin: (-$grid-unit-10) 0 $grid-unit-15;
+		color: var(--cortext-text-muted);
+	}
+
+	// One height whatever the search leaves, so the dialog doesn't jump.
+	&__places {
+		height: min(320px, 45vh);
+		margin: $grid-unit-10 0 0;
+		padding: 0;
+		overflow-y: auto;
+		list-style: none;
+
+		&[aria-busy="true"] {
+			opacity: 0.6;
+		}
+	}
+
+	&__place {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-height: $grid-unit-40 + 2px;
+		margin: 0;
+		padding: 0 $grid-unit-10;
+		border-radius: var(--cortext-row-radius, 4px);
+		cursor: pointer;
+
+		&.is-active {
+			background: var(--cortext-menu-highlight-surface, var(--cortext-state-hover));
+		}
+
+		@media (pointer: coarse) {
+			min-height: 44px;
+		}
+	}
+
+	&__icon {
+		flex: 0 0 20px;
+		display: inline-flex;
+		justify-content: center;
+		color: var(--cortext-text-muted);
+	}
+
+	&__title,
+	&__path {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	// The path gives way before the title does.
+	&__path {
+		flex: 1 100 0;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	&__under {
+		flex: none;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+	}
+
+	&__note,
+	&__empty {
+		margin: $grid-unit-10 0 0;
+		padding: 0 $grid-unit-10;
+		color: var(--cortext-text-muted);
+	}
+
+	&__error {
+		margin: $grid-unit-10 0 0;
+		color: var(--wp-components-color-destructive, #cc1818);
+	}
+
+	&__switch {
+		margin-top: $grid-unit-20;
+		padding: $grid-unit-15;
+		border: $border-width dashed var(--cortext-chrome-border);
+		border-radius: 4px;
+	}
 }
