@@ -60,6 +60,33 @@ describe( 'PeekWindow', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	it( 'says how much room a side peek takes until it closes', () => {
+		const { container, rerender, unmount } = renderWindow();
+		const room = () =>
+			container.style.getPropertyValue( '--cortext-side-peek-width' );
+		const show = ( props ) =>
+			rerender(
+				<PeekWindow
+					mode="side"
+					openedAsCenter={ false }
+					isClosing={ false }
+					onRequestClose={ jest.fn() }
+					onExited={ jest.fn() }
+					{ ...props }
+				/>
+			);
+		expect( room() ).toBe( '560px' );
+
+		show( { mode: 'modal' } );
+		expect( room() ).toBe( '0px' );
+
+		show( { isClosing: true } );
+		expect( room() ).toBe( '0px' );
+
+		unmount();
+		expect( room() ).toBe( '' );
+	} );
+
 	it( 'closes a center peek on Escape', () => {
 		const { onRequestClose } = renderWindow( { mode: 'modal' } );
 

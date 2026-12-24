@@ -246,6 +246,17 @@ export default function PeekWindow( {
 		}
 	}, [ isClosing ] );
 
+	// The room a side peek takes, for what's behind it to move out of the way.
+	const coveredWidth = isModal || isClosing ? 0 : width;
+	useLayoutEffect( () => {
+		const parent = windowRef.current.parentElement;
+		parent.style.setProperty(
+			'--cortext-side-peek-width',
+			`${ coveredWidth }px`
+		);
+		return () => parent.style.removeProperty( '--cortext-side-peek-width' );
+	}, [ coveredWidth ] );
+
 	// The mode button that was clicked disappears in the new mode. Keep focus
 	// in the window instead of letting it fall back to the page.
 	const previousModeRef = useRef( mode );

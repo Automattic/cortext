@@ -41,3 +41,15 @@ export function closestToward( from, nodes, [ dx, dy ], linked ) {
 	} );
 	return best;
 }
+
+// Whether a document shows on a map of this size, `margin` away from its edges.
+export function isInView( node, { x, y, k }, { width, height }, margin = 0 ) {
+	const sx = x + node.x * k;
+	const sy = y + node.y * k;
+	return (
+		sx >= margin &&
+		sy >= margin &&
+		sx <= width - margin &&
+		sy <= height - margin
+	);
+}
