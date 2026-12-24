@@ -1,10 +1,8 @@
 /**
  * Tests for `src/components/RevisionsHeader.js`.
  *
- * The header drives the native revisions mode. The key behavior beyond toggling
- * the diff and exiting is the restore guard: restoring writes server-side and
- * resets the editor, so it must be blocked (with a reason) while the document is
- * trashed, dirty, or saving.
+ * The header drives the native revisions mode. On a phone it holds everything
+ * about the open version; elsewhere, only the sidebar's button.
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
@@ -124,12 +122,8 @@ function controls( overrides = {} ) {
 		canRestore: true,
 		currentRevision: { date: '2026-06-01T00:00:00' },
 		exitRevisions: jest.fn(),
-		isDirty: false,
-		isPostLocked: false,
 		isRestoring: false,
-		isSaving: false,
 		isShowingRevisionDiff: false,
-		readOnlyState: null,
 		restoreRevision: jest.fn().mockResolvedValue( {} ),
 		toggleDiff: jest.fn(),
 		...overrides,
@@ -222,105 +216,36 @@ describe( 'RevisionsHeader', () => {
 		expect( open ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'says which revision is open, whichever panel is showing', () => {
+	it( 'leaves the version to the bar over the document off a phone', () => {
 		renderHeader();
-		expect( screen.getByText( /^Jun 1/ ) ).toBeInTheDocument();
-	} );
-
-	it( 'enables Restore on a clean document', () => {
-		renderHeader();
-		expect( screen.getByText( 'Restore' ) ).toBeEnabled();
-	} );
-
-	it( 'blocks Restore on the current version, which matches the document', () => {
-		renderHeader( { canRestore: false, isCurrentVersion: true } );
-
-		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
 		expect(
-			screen.getByRole( 'button', {
-				name: 'Restore',
-				description: 'This is the current version.',
-			} )
-		).toBeInTheDocument();
+			screen
+				.getAllByRole( 'button' )
+				.map( ( button ) => button.getAttribute( 'aria-label' ) )
+		).toEqual( [ 'Hide sidebar' ] );
 	} );
 
-	it( 'blocks Restore with unsaved edits and explains why', () => {
-		renderHeader( { canRestore: false, isDirty: true } );
-
-		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
-		expect(
-			screen.getByRole( 'button', {
-				name: 'Restore',
-				description:
-					'Save your changes first, then restore the version.',
-			} )
-		).toBeInTheDocument();
-	} );
-
-	it( 'blocks Restore on a trashed document and explains why', () => {
-		renderHeader( { canRestore: false, readOnlyState: 'trashed' } );
-
-		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
-		expect(
-			screen.getByRole( 'button', {
-				name: 'Restore',
-				description:
-					'Take this document out of Trash before restoring a version.',
-			} )
-		).toBeInTheDocument();
-	} );
-
-	it.each( [
-		[ 'archived', 'Unarchive this document before restoring a version.' ],
-		[ 'frozen', 'Unlock this document before restoring a version.' ],
-	] )(
-		'blocks Restore on a %s document and explains why',
-		( state, reason ) => {
-			renderHeader( { canRestore: false, readOnlyState: state } );
-
-			expect( screen.getByText( 'Restore' ) ).toBeDisabled();
-			expect(
-				screen.getByRole( 'button', {
-					name: 'Restore',
-					description: reason,
-				} )
-			).toBeInTheDocument();
-		}
-	);
-
-	it( 'blocks Restore while the document is read-only', () => {
-		renderHeader( { canRestore: false }, { isReadOnly: true } );
-
-		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
-		expect(
-			screen.getByRole( 'button', {
-				name: 'Restore',
-				description:
-					'This document is read-only. Resolve the editing lock before restoring a version.',
-			} )
-		).toBeInTheDocument();
-		expect( mockUseRevisionControls ).toHaveBeenCalledWith( {
-			isReadOnly: true,
-			postId: 7,
-			postType: 'crtxt_document',
-		} );
-	} );
-
-	it( 'restores on the first click, with Undo in the notice instead of a confirmation', () => {
+	it( 'restores a version on the first click on a phone, unless it is the current one', () => {
+		mockIsPhone = true;
 		const value = renderHeader();
-
 		fireEvent.click( screen.getByText( 'Restore' ) );
-
 		expect( value.restoreRevision ).toHaveBeenCalled();
-		expect( screen.queryByRole( 'dialog' ) ).toBeNull();
+		cleanup();
+
+		renderHeader( { canRestore: false, isCurrentVersion: true } );
+		expect( screen.queryByText( 'Restore' ) ).toBeNull();
 	} );
 
-	it( 'toggles the diff highlight', () => {
-		const value = renderHeader();
+	it( 'says why Restore is unavailable on a phone', () => {
+		mockIsPhone = true;
+		renderHeader( { canRestore: false, restoreReason: 'Unlock it.' } );
 
-		fireEvent.click( screen.getByLabelText( 'Show changes' ) );
-
-		expect( value.toggleDiff ).toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'Restore',
+				description: 'Unlock it.',
+			} )
+		).toBeDisabled();
 	} );
 
 	it( 'opens the sidebar on the versions and closes it again', () => {

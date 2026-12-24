@@ -399,6 +399,7 @@ test.describe( 'Mobile history', () => {
 	test( 'has versions a finger can hit and an icon that fits the page', async ( {
 		admin,
 		page,
+		requestUtils,
 	} ) => {
 		await admin.visitAdminPage(
 			'admin.php',
@@ -412,14 +413,28 @@ test.describe( 'Mobile history', () => {
 		const { x, width } = await icon.boundingBox();
 		expect( x + width ).toBeLessThanOrEqual( 390 );
 
+		const id = await createWithVersions( requestUtils );
+		await admin.visitAdminPage( 'admin.php', `page=cortext&p=/${ id }` );
 		await page
 			.getByRole( 'button', { name: 'History', exact: true } )
 			.click();
+		const restore = page.getByRole( 'button', {
+			name: 'Restore',
+			exact: true,
+		} );
+		const versions = page.locator( '.cortext-revision-history__button' );
+		await expect( versions.first() ).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+		// Restoring the current version would change nothing.
+		await expect( restore ).toHaveCount( 0 );
+		await versions.last().tap();
 		for ( const control of [
 			page.locator( '.cortext-revision-history__button' ).first(),
 			page.getByRole( 'button', { name: 'History, hide the list' } ),
 			page.getByRole( 'button', { name: 'Exit', exact: true } ),
-			page.getByRole( 'button', { name: 'Restore', exact: true } ),
+			restore,
 		] ) {
 			await expect( control ).toBeVisible();
 			expect(

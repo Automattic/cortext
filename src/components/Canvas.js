@@ -73,6 +73,7 @@ import { PropertyBindingsFields } from '../blocks/property-bindings';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { RowMutationContext } from './EditableCell';
 import TemplateBar from './TemplateBar';
+import VersionBar from './VersionBar';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import useTemplateEditing from '../templates/useTemplateEditing';
 import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
@@ -839,6 +840,13 @@ export function CanvasEditor( {
 					.join( ' ' ) }
 				content={
 					<>
+						{ isActive && (
+							<VersionBar
+								isReadOnly={ isReadOnly }
+								postId={ post.id }
+								postType={ post.type ?? postType }
+							/>
+						) }
 						{ isCollection ? (
 							<CollectionBand
 								postId={ post.id }
