@@ -4,12 +4,15 @@
 // second line when they don't fit.
 .cortext-version-bar {
 	flex-wrap: wrap;
+	gap: $grid-unit-10 $grid-unit-15;
+	// Ends where the top bar does.
+	padding-inline-end: $grid-unit-20;
 
 	&__version,
 	&__actions {
 		display: flex;
 		align-items: center;
-		gap: $grid-unit-10;
+		gap: $grid-unit-10 $grid-unit-15;
 		min-width: 0;
 	}
 
