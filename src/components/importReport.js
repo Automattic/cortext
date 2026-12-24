@@ -100,6 +100,42 @@ export function reasonLabel( reason, count ) {
 				'cortext'
 			);
 			break;
+		case 'relation_link_not_imported':
+			/* translators: %d: number of links between documents, in relation properties, left out because the document they point to wasn't imported */
+			format = _n(
+				'%d link to a document that wasn’t imported',
+				'%d links to documents that weren’t imported',
+				count,
+				'cortext'
+			);
+			break;
+		case 'formatting_not_imported':
+			/* translators: %d: number of values of text properties that had bold text, colors or links in Notion */
+			format = _n(
+				'%d text imported without its formatting or links',
+				'%d texts imported without their formatting or links',
+				count,
+				'cortext'
+			);
+			break;
+		case 'people_limit':
+			/* translators: %d: number of documents with as many people in a property as Notion gives */
+			format = _n(
+				'%d document with 25 people in a property, the most Notion gives, so some may be missing',
+				'%d documents with 25 people in a property, the most Notion gives, so some may be missing',
+				count,
+				'cortext'
+			);
+			break;
+		case 'mention_as_text':
+			/* translators: %d: number of mentions of dates and people that are now plain text */
+			format = _n(
+				'%d mention imported as plain text',
+				'%d mentions imported as plain text',
+				count,
+				'cortext'
+			);
+			break;
 		case 'status_groups_not_in_export':
 			/* translators: %d: number of status properties whose groups, like "In progress", the export file doesn't include */
 			format = _n(
@@ -201,6 +237,25 @@ export function documentDetail( reason, document ) {
 			_n( '%d link', '%d links', count, 'cortext' ),
 			count
 		);
+	}
+	if ( reason === 'mention_as_text' ) {
+		const { date = 0, user = 0 } = document.kinds ?? {};
+		return [
+			date &&
+				sprintf(
+					/* translators: %d: number of dates mentioned in a document */
+					_n( '%d date', '%d dates', date, 'cortext' ),
+					date
+				),
+			user &&
+				sprintf(
+					/* translators: %d: number of mentions of people in a document */
+					_n( '%d person', '%d people', user, 'cortext' ),
+					user
+				),
+		]
+			.filter( Boolean )
+			.join( ', ' );
 	}
 	if ( reason === 'unsupported_block' || reason === 'unreadable' ) {
 		return kindLabels( document.kinds ).join( ', ' );

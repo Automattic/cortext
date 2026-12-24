@@ -210,13 +210,15 @@ final class BlockConverter {
 
 	/**
 	 * Converted blocks with each collection view's `view` swapped for the
-	 * Notion view it came from.
+	 * Notion view it came from, and each bookmark card for the link it was
+	 * before Cortext had cards, so having them doesn't count as a change.
 	 *
 	 * @param array[] $blocks Parsed-block arrays.
 	 * @return array[]
 	 */
 	private static function with_source_views( array $blocks ): array {
 		foreach ( $blocks as &$block ) {
+			$block = $block['source'] ?? $block;
 			if ( isset( $block['sourceView'] ) ) {
 				$block['attrs']['view'] = $block['sourceView'];
 			}
@@ -403,12 +405,17 @@ final class BlockConverter {
 
 			case 'bookmark':
 			case 'link_preview':
-				$url = esc_url( (string) ( $data['url'] ?? '' ) );
-				if ( '' === $url ) {
+				$url = (string) ( $data['url'] ?? '' );
+				if ( '' === esc_url( $url ) ) {
 					return array();
 				}
-				$label = $this->rich_text_html( (array) ( $data['caption'] ?? array() ) );
-				return array( $this->paragraph( '<a href="' . $url . '">' . ( '' === $label ? $this->escape( (string) $data['url'] ) : $label ) . '</a>' ) );
+				// Only the link: the editor loads the page's title, image
+				// and description the first time it shows the card. The card
+				// has no caption, so it goes below.
+				$card           = $this->block( 'cortext/bookmark', array( 'url' => $url ) );
+				$caption        = $this->rich_text_html( (array) ( $data['caption'] ?? array() ) );
+				$card['source'] = $this->paragraph( '<a href="' . esc_url( $url ) . '">' . ( '' === $caption ? $this->escape( $url ) : $caption ) . '</a>' );
+				return '' === $caption ? array( $card ) : array( $card, array( 'source' => self::NO_BLOCK ) + $this->paragraph( $caption ) );
 
 			case 'link_to_page':
 				$target = (string) ( $data[ (string) ( $data['type'] ?? '' ) ] ?? '' );
@@ -1290,7 +1297,8 @@ final class BlockConverter {
 	/**
 	 * Mention markup for a fragment that mentions an imported page or
 	 * database, or null for any other fragment. Mentions of pages that
-	 * weren't imported stay as links to Notion and are counted.
+	 * weren't imported stay as links to Notion and are counted, and so are
+	 * dates and people that stay as text.
 	 *
 	 * @param array $fragment Notion rich-text fragment.
 	 */
@@ -1301,7 +1309,15 @@ final class BlockConverter {
 		$mention = (array) ( $fragment['mention'] ?? array() );
 		$type    = (string) ( $mention['type'] ?? '' );
 		if ( 'user' === $type ) {
-			return $this->person_mention( (array) ( $mention['user'] ?? array() ) );
+			$person = $this->person_mention( (array) ( $mention['user'] ?? array() ) );
+			if ( null === $person ) {
+				$this->count_skipped( Report::MENTION_AS_TEXT, 'user' );
+			}
+			return $person;
+		}
+		if ( 'date' === $type ) {
+			$this->count_skipped( Report::MENTION_AS_TEXT, 'date' );
+			return null;
 		}
 		if ( 'page' !== $type && 'database' !== $type ) {
 			return null;

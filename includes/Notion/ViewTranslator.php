@@ -309,10 +309,40 @@ final class ViewTranslator {
 			}
 		}
 
+		$details = self::details_left_out( $view, $config, $layout );
+		if ( array() !== $details ) {
+			$note( 'view_details', implode( ',', $details ) );
+		}
+
 		return array(
 			'view'  => $result,
 			'notes' => $notes,
 		);
+	}
+
+	/**
+	 * Settings of a view that Cortext's views don't have, when the view uses
+	 * them.
+	 *
+	 * @param array  $view   Notion view.
+	 * @param array  $config Its settings, empty when its layout didn't come in.
+	 * @param string $layout Data view layout it became.
+	 * @return string[]
+	 */
+	private static function details_left_out( array $view, array $config, string $layout ): array {
+		$has_cards = in_array( $layout, array( 'grid', 'board' ), true );
+		$details   = array(
+			'wrap'           => 'table' === $layout && ! empty( $config['wrap_cells'] ),
+			'frozen_columns' => 'table' === $layout && (int) ( $config['frozen_column_index'] ?? -1 ) >= 0,
+			'card_size'      => $has_cards && (
+				in_array( $config['cover_size'] ?? '', array( 'small', 'large' ), true )
+				|| 'contain' === ( $config['cover_aspect'] ?? '' )
+				|| 'compact' === ( $config['card_layout'] ?? '' )
+			),
+			'empty_groups'   => 'board' === $layout && ! empty( $config['group_by']['hide_empty_groups'] ),
+			'quick_filters'  => ! empty( $view['quick_filters'] ),
+		);
+		return array_keys( array_filter( $details ) );
 	}
 
 	/**

@@ -316,9 +316,59 @@ function viewNoteLine( reason, name, detail ) {
 }
 
 /**
+ * One line for every view that lost settings Cortext doesn't have, however
+ * many there are.
+ *
+ * @param {Array<Object>} notes Notes, each `{ property, detail }`, with the
+ *                              settings in `detail`, separated by commas.
+ * @return {string[]} The line, or nothing.
+ */
+function viewDetailsLine( notes ) {
+	if ( ! notes.length ) {
+		return [];
+	}
+	const labels = {
+		wrap: __( 'wrapped text', 'cortext' ),
+		frozen_columns: __( 'frozen columns', 'cortext' ),
+		card_size: __( 'card size and layout', 'cortext' ),
+		empty_groups: __( 'hidden empty groups', 'cortext' ),
+		quick_filters: __( 'quick filters', 'cortext' ),
+	};
+	const lost = notes.flatMap( ( { detail = '' } ) => detail.split( ',' ) );
+	const settings = Object.keys( labels )
+		.filter( ( key ) => lost.includes( key ) )
+		.map( ( key ) => labels[ key ] )
+		.join( ', ' );
+	return [
+		notes.length === 1
+			? sprintf(
+					/* translators: 1: view name, 2: comma-separated settings, like "wrapped text, quick filters" */
+					__(
+						'“%1$s” was imported without some of its settings: %2$s.',
+						'cortext'
+					),
+					notes[ 0 ].property,
+					settings
+			  )
+			: sprintf(
+					/* translators: 1: number of views, 2: comma-separated settings, like "wrapped text, quick filters" */
+					_n(
+						'%1$d view was imported without some of its settings: %2$s.',
+						'%1$d views were imported without some of their settings: %2$s.',
+						notes.length,
+						'cortext'
+					),
+					notes.length,
+					settings
+			  ),
+	];
+}
+
+/**
  * One line per Notion view an import couldn't bring across as it was,
- * saying why, and one when people came in by name only. What properties
- * left out is in the import's report.
+ * saying why, one for all the views that only lost settings, and one when
+ * people came in by name only. What properties left out is in the import's
+ * report.
  *
  * @param {Array<Object>} notes           Notes from the import, each
  *                                        `{ property, collection?, reason,
@@ -328,11 +378,25 @@ function viewNoteLine( reason, name, detail ) {
  * @param {boolean}       nameCollections Whether to say which collection each
  *                                        view belongs to, for an import that
  *                                        brought in several.
- * @return {string[]} The lines, in the order of the notes.
+ * @return {string[]} The lines, in the order of the notes, with the
+ *                    settings views lost at the end.
  */
 export function notesSummary( notes, nameCollections = false ) {
-	return ( notes ?? [] ).flatMap(
-		( { property, collection, reason, type, detail } ) => {
+	const isDetails = ( { reason } ) => reason === 'view_details';
+	const all = notes ?? [];
+	const lines = all
+		.filter( ( note ) => ! isDetails( note ) )
+		.flatMap( ( { property, collection, reason, type, detail } ) => {
+			if ( reason === 'rows_limit' ) {
+				return sprintf(
+					/* translators: %s: collection name */
+					__(
+						'Documents past the first 10000 in %s weren’t imported: Notion doesn’t give more.',
+						'cortext'
+					),
+					collection
+				);
+			}
 			if ( reason === 'people_by_name' ) {
 				return __(
 					'Notion didn’t share some people’s emails, so they were matched by name: to the one member with that exact name, or as a guest when there isn’t one.',
@@ -394,6 +458,6 @@ export function notesSummary( notes, nameCollections = false ) {
 				);
 			}
 			return [];
-		}
-	);
+		} );
+	return [ ...lines, ...viewDetailsLine( all.filter( isDetails ) ) ];
 }

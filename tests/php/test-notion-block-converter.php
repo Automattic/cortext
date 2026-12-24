@@ -562,8 +562,9 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			. '<!-- wp:file {"href":"https://files.notion.so/report.docx","showDownloadButton":false} --><div class="wp-block-file"><a href="https://files.notion.so/report.docx">Q3 report.docx</a></div><!-- /wp:file -->'
 			. '<!-- wp:file {"href":"https://example.com/a%20b.pdf","showDownloadButton":false} --><div class="wp-block-file"><a href="https://example.com/a%20b.pdf">a b.pdf</a></div><!-- /wp:file -->'
 			. '<!-- wp:embed {"url":"https://codepen.io/x/pen/y"} --><figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . "\n" . 'https://codepen.io/x/pen/y' . "\n" . '</div></figure><!-- /wp:embed -->'
-			. '<!-- wp:paragraph --><p><a href="https://example.com">https://example.com</a></p><!-- /wp:paragraph -->'
-			. '<!-- wp:paragraph --><p><a href="https://example.com">Example</a></p><!-- /wp:paragraph -->',
+			. '<!-- wp:cortext/bookmark {"url":"https://example.com"} /-->'
+			. '<!-- wp:cortext/bookmark {"url":"https://example.com"} /-->'
+			. '<!-- wp:paragraph --><p>Example</p><!-- /wp:paragraph -->',
 			$markup
 		);
 	}
@@ -838,6 +839,23 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 
 		$this->assertSame( '<!-- wp:paragraph --><p>Ask @Ada Lovelace</p><!-- /wp:paragraph -->', $markup );
+	}
+
+	public function test_mentions_that_stay_as_text_are_counted(): void {
+		$mention   = fn( string $type, string $text ): array => array( 'type' => 'mention', 'mention' => array( 'type' => $type ) ) + $this->text( $text );
+		$converter = new BlockConverter();
+
+		$converter->to_markup( array( $this->block( 'paragraph', array( $mention( 'date', '2026-12-16' ), $mention( 'user', '@Ada' ), $mention( 'date', '2026-12-17' ) ) ) ) );
+
+		$this->assertSame(
+			array(
+				Report::MENTION_AS_TEXT => array(
+					'date' => 2,
+					'user' => 1,
+				),
+			),
+			$converter->skipped()
+		);
 	}
 
 	public function test_people_mentions_of_a_matched_person_become_person_mentions(): void {

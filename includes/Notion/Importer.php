@@ -141,6 +141,12 @@ final class Importer {
 	/** When the row was last edited in its source, as of the last import. */
 	public const META_ROW_EDITED_TIME = '_cortext_source_edited_time';
 
+	/**
+	 * Most people Notion gives in a row's property. It says nothing when
+	 * there are more.
+	 */
+	private const NOTION_PEOPLE_LIMIT = 25;
+
 	/** The source's edit time the row's body was fetched at. */
 	public const META_ROW_CONTENT_TIME = '_cortext_source_content_time';
 
@@ -248,6 +254,13 @@ final class Importer {
 	 * @var int[]
 	 */
 	private array $rows_needing_identity = array();
+
+	/**
+	 * How many links the last relation written left out.
+	 *
+	 * @var int
+	 */
+	private int $links_left_out = 0;
 
 	/**
 	 * Links of the last batch of rows, waiting for every row to exist.
@@ -2213,6 +2226,7 @@ final class Importer {
 					continue;
 				}
 				$mapping = $field_map[ $prop_id ];
+				$this->report_value_losses( $report, $collection_id, (int) $mapping['id'], $prop );
 				if ( 'relation' === $mapping['type'] ) {
 					$page_ids = array_values( array_filter( array_map( 'strval', array_column( (array) ( $prop['relation'] ?? array() ), 'id' ) ) ) );
 					$more     = empty( $prop['has_more'] ) ? null : (string) $prop['id'];
@@ -2853,6 +2867,14 @@ final class Importer {
 	}
 
 	/**
+	 * How many links the last `import_relation()` left out because the row
+	 * they point to wasn't imported.
+	 */
+	public function links_left_out(): int {
+		return $this->links_left_out;
+	}
+
+	/**
 	 * Writes a row's links to other imported rows, replacing the ones it
 	 * had. Notion page ids that don't match a row of the target collection,
 	 * like a page that wasn't shared with the integration, are left out.
@@ -2898,6 +2920,8 @@ final class Importer {
 		$rows   = $this->rows_by_page_id( $collection_id, $page_ids );
 		$hidden = get_post_stati( array( 'exclude_from_search' => true ) );
 		$found  = array();
+
+		$this->links_left_out = count( array_diff( $page_ids, array_keys( $rows ) ) );
 		foreach ( $page_ids as $page_id ) {
 			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
 				$found[] = $rows[ $page_id ];
@@ -4187,6 +4211,50 @@ final class Importer {
 			}
 		}
 		return '';
+	}
+
+	/**
+	 * Counts what a row's value loses on the way in: the formatting and
+	 * links of a text, which a text property here doesn't have, and people
+	 * Notion may have cut short.
+	 *
+	 * @param Report $report        Report to record it in.
+	 * @param int    $collection_id Collection document ID.
+	 * @param int    $field_id      Field the value goes in.
+	 * @param array  $prop          Notion property object on a row.
+	 */
+	private function report_value_losses( Report $report, int $collection_id, int $field_id, array $prop ): void {
+		$type = (string) ( $prop['type'] ?? '' );
+		if ( 'rich_text' === $type && self::has_formatting( (array) ( $prop['rich_text'] ?? array() ) ) ) {
+			$report->add( Report::FORMATTING_NOT_IMPORTED, $type, $collection_id, 1, get_post_field( 'post_title', $field_id ) );
+		} elseif ( 'people' === $type && self::NOTION_PEOPLE_LIMIT === count( (array) ( $prop['people'] ?? array() ) ) ) {
+			$report->add( Report::PEOPLE_LIMIT, $type, $collection_id, 1, get_post_field( 'post_title', $field_id ) );
+		}
+	}
+
+	/**
+	 * Whether a Notion text has more than its plain text says: a format, a
+	 * color, an equation, or a link under other words than its address.
+	 *
+	 * @param array $fragments Notion `rich_text` array.
+	 */
+	private static function has_formatting( array $fragments ): bool {
+		foreach ( $fragments as $fragment ) {
+			if ( ! is_array( $fragment ) ) {
+				continue;
+			}
+			$annotations = (array) ( $fragment['annotations'] ?? array() );
+			$color       = (string) ( $annotations['color'] ?? 'default' );
+			unset( $annotations['color'] );
+			$href = rtrim( (string) ( $fragment['href'] ?? '' ), '/' );
+			if ( 'default' !== $color
+				|| array() !== array_filter( $annotations )
+				|| 'equation' === ( $fragment['type'] ?? '' )
+				|| ( '' !== $href && rtrim( (string) ( $fragment['plain_text'] ?? '' ), '/' ) !== $href ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
