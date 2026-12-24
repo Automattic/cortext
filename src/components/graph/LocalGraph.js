@@ -1,5 +1,5 @@
 import { __ } from '@wordpress/i18n';
-import { useCallback, useMemo, useState } from '@wordpress/element';
+import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
 import {
 	Button,
 	Spinner,
@@ -24,8 +24,8 @@ import GraphCanvas from './GraphCanvas';
 import { subtitlesOf } from './graphFilters';
 
 // The documents linked to this one, and optionally theirs, with this one held
-// in the middle.
-export default function LocalGraph( { documentId } ) {
+// in the middle. `onReady` runs once there's something to see.
+export default function LocalGraph( { documentId, onReady } ) {
 	const navigate = useNavigate();
 	const [ depth, setDepth ] = useState( 1 );
 	const { graph, hasResolved, error } = useGraph( {
@@ -33,6 +33,12 @@ export default function LocalGraph( { documentId } ) {
 		center: documentId,
 		depth,
 	} );
+
+	useEffect( () => {
+		if ( hasResolved ) {
+			onReady?.();
+		}
+	}, [ hasResolved, onReady ] );
 
 	const subtitles = useMemo( () => subtitlesOf( graph ), [ graph ] );
 	const { openDocument } = useDocumentPeekActions();
