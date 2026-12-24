@@ -1113,6 +1113,23 @@ test.describe( 'Public page rendering', () => {
 			await expect(
 				calendar.getByRole( 'button', { name: '1 without a date' } )
 			).toBeVisible();
+
+			// The buttons take the page's accent, in dark as well.
+			await page.emulateMedia( { colorScheme: 'dark' } );
+			const accent = await calendar.evaluate( ( element ) => {
+				const probe = document.createElement( 'span' );
+				probe.style.color = 'var(--cortext-accent-text)';
+				element.append( probe );
+				const { color } = window.getComputedStyle( probe );
+				probe.remove();
+				return color;
+			} );
+			for ( const name of [ 'Today', '1 without a date' ] ) {
+				await expect(
+					calendar.getByRole( 'button', { name } )
+				).toHaveCSS( 'color', accent );
+			}
+
 			await expect(
 				page.locator(
 					'.cortext-board__card-handle, .cortext-calendar__new-row'

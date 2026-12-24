@@ -340,6 +340,21 @@
 	cursor: pointer;
 }
 
+// The app's shell gives the components its accent. Here a calendar's buttons
+// take the accent made to read as text on its surface. Pointed at, they go
+// toward the strong text, since the tint under them takes some contrast.
+.cortext-public-data-view .cortext-calendar {
+	--wp-components-color-accent: var(--cortext-accent-text);
+	--wp-components-color-accent-darker-20: color-mix(in srgb, var(--cortext-accent-text) 70%, var(--cortext-text-strong));
+	--focus-color: var(--cortext-accent-text);
+
+	// A theme may paint any button it points at, as Twenty Nineteen does in
+	// near-black, under text meant for the calendar's surface.
+	.components-button:not(.is-pressed, .is-secondary, .is-tertiary) {
+		background: transparent;
+	}
+}
+
 // DataView block layout on the public side.
 .wp-block-cortext-data-view {
 	overflow-x: auto;
