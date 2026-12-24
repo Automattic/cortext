@@ -454,7 +454,8 @@ test( 'macOS builds PHP only from pinned downloads', async () => {
 		move_path: null,
 		lock_as: 1,
 	} );
-	assert.equal( lock[ 'openssl-Darwin-aarch64--default' ].lock_as, 2 );
+	assert.equal( lock.openssl.lock_as, 1 );
+	assert.equal( lock.sqlite.lock_as, 1 );
 	assert.equal( lock.libjpeg.lock_as, 1 );
 	assert.equal( lock[ 'libwebp-Darwin-aarch64--default' ].lock_as, 2 );
 	assert.equal( 'apcu' in lock, false );
