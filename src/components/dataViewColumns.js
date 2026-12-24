@@ -7,6 +7,7 @@
  */
 
 import { sanitizeCalculations } from './tableCalculations';
+import { sortFromList, sortList } from '../utils/viewSorts';
 import { hasSystemFieldIcon } from './fields/systemFieldIconIds';
 import {
 	DISPLAY_FIELD_KEYS,
@@ -133,13 +134,15 @@ function sortForFields( sort, validSet, fields ) {
 	if ( sort.field === MANUAL_SORT_ID ) {
 		return sort;
 	}
-	if ( ! validSet.has( sort.field ) ) {
-		return null;
-	}
-	const field = Array.isArray( fields )
-		? fields.find( ( candidate ) => candidate.id === sort.field )
-		: null;
-	return field?.enableSorting === false ? null : sort;
+	const sorts = sortList( sort );
+	const kept = sorts.filter(
+		( entry ) =>
+			validSet.has( entry.field ) &&
+			( ! Array.isArray( fields ) ||
+				fields.find( ( candidate ) => candidate.id === entry.field )
+					?.enableSorting !== false )
+	);
+	return kept.length === sorts.length ? sort : sortFromList( kept );
 }
 
 // Saved views can outlive their fields. Clean stale references here so a

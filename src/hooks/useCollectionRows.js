@@ -6,6 +6,7 @@ import { sanitizeCalculations } from '../components/tableCalculations';
 import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 import { fetchRemainingRows } from './fetchRemainingRows';
+import { sortFromList, sortList } from '../utils/viewSorts';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
 // `/cortext/v1/rows`, outside core-data, so this hook manages its own fetch
@@ -49,14 +50,11 @@ function perPageNumber( value, fallback = 25 ) {
 }
 
 function isServerSupportedSort( sort, fieldInfo ) {
-	if ( ! sort?.field ) {
-		return true;
-	}
-	if ( sort.field === MANUAL_SORT_ID ) {
-		return true;
-	}
-	const info = fieldInfo.get( sort.field );
-	return info?.sortable === true;
+	return sortList( sort ).every(
+		( { field } ) =>
+			field === MANUAL_SORT_ID ||
+			fieldInfo.get( field )?.sortable === true
+	);
 }
 
 // A grouped view needs its rows ordered by the grouped field first, or
@@ -293,7 +291,11 @@ export function buildQueryArgs( collectionId, view, fields = [] ) {
 	const fieldInfo = fieldInfoMap( fields );
 	const serverView = { ...( view ?? {} ) };
 	if ( ! isServerSupportedSort( view?.sort, fieldInfo ) ) {
-		serverView.sort = null;
+		serverView.sort = sortFromList(
+			sortList( view.sort ).filter( ( entry ) =>
+				isServerSupportedSort( entry, fieldInfo )
+			)
+		);
 	}
 	if ( ! isServerSupportedGroup( view?.groupBy, fieldInfo ) ) {
 		serverView.groupBy = null;
@@ -360,6 +362,12 @@ function buildServerQueryArgs( collectionId, view, filters = [], fields = [] ) {
 		args[ 'sort[field]' ] = view.sort.field;
 		args[ 'sort[direction]' ] =
 			view.sort.direction === 'desc' ? 'desc' : 'asc';
+		sortList( view.sort )
+			.slice( 1 )
+			.forEach( ( { field, direction }, i ) => {
+				args[ `sort[then][${ i }][field]` ] = field;
+				args[ `sort[then][${ i }][direction]` ] = direction;
+			} );
 	}
 
 	if ( view?.groupBy?.field ) {

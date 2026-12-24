@@ -1,0 +1,23 @@
+.cortext-sort-settings {
+	width: min(360px, calc(100vw - 32px));
+}
+
+.cortext-sort-settings__field {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.cortext-sort-settings__direction {
+	flex: 0 0 130px;
+}
+
+.cortext-sort-settings__add {
+	align-self: flex-start;
+}
+
+.cortext-sort-settings__help {
+	margin: 0;
+	color: var(--cortext-gray-700);
+	font-size: 12px;
+	text-wrap: pretty;
+}

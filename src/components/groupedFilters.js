@@ -2,6 +2,7 @@ import { getDate } from '@wordpress/date';
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { dateRangeStart, parseDateRange } from '../utils/dateRange';
+import { sortList } from '../utils/viewSorts';
 import { expandStatusGroupValues } from '../hooks/statusGroups';
 
 const MANUAL_SORT_ID = 'manual';
@@ -389,7 +390,20 @@ export function valueMatchesFilters( field, value, filters ) {
 	);
 }
 
-export function filterSortAndPaginateWithGroups( data, view, fields ) {
+// Sorts by every sort after the first, last to first. Sorting is stable, so
+// DataViews' own sort by the first one leaves its ties in this order.
+function presorted( data, sort, fields ) {
+	return sortList( sort )
+		.slice( 1 )
+		.reduceRight(
+			( rows, entry ) =>
+				filterSortAndPaginate( rows, { sort: entry }, fields ).data,
+			data
+		);
+}
+
+export function filterSortAndPaginateWithGroups( rows, view, fields ) {
+	const data = presorted( rows, view?.sort, fields );
 	const queryView =
 		view?.sort?.field === MANUAL_SORT_ID
 			? { ...( view ?? {} ), sort: null }

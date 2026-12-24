@@ -71,7 +71,7 @@ final class Test_Rest_Rows_Query_Scope extends BaseTestCase {
 			$query
 		);
 
-		$this->assertSame( 'wp_posts.post_date ASC, wp_posts.post_title ASC', $clauses['orderby'] );
+		$this->assertSame( 'wp_posts.post_date ASC, wp_posts.post_title ASC, wp_posts.ID ASC', $clauses['orderby'] );
 	}
 
 	public function test_run_unregisters_filters_when_done(): void {

@@ -57,6 +57,7 @@ import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
 import GroupSettings from './GroupSettings';
+import SortSettings from './SortSettings';
 import LayoutSwitcher from './board/LayoutSwitcher';
 import {
 	isBoardGroupField,
@@ -296,6 +297,9 @@ export default function CollectionDataViews( {
 	}, [] );
 	const onChangeGroupBy = useCallback( ( groupBy ) => {
 		onChangeViewRef.current( { ...viewRef.current, groupBy } );
+	}, [] );
+	const onChangeSort = useCallback( ( sort ) => {
+		onChangeViewRef.current( { ...viewRef.current, sort } );
 	}, [] );
 	const onChangeLayoutSettings = useCallback(
 		( settings ) =>
@@ -2768,6 +2772,15 @@ export default function CollectionDataViews( {
 											layout={ ownLayout }
 											viewControls={
 												<>
+													<SortSettings
+														fields={
+															availableFields
+														}
+														sort={ view?.sort }
+														onChange={
+															onChangeSort
+														}
+													/>
 													{ isOwnLayout ? null : (
 														<GroupSettings
 															fields={
