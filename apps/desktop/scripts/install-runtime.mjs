@@ -79,6 +79,17 @@ export const BASE_PHP_EXTENSIONS = [
 const GD_LIBRARIES = [ 'libjpeg', 'libwebp' ];
 const GD_FORMATS = [ 'JPEG', 'WebP' ];
 
+// static-php-cli passes --with-pic and --enable-pic to every library, and
+// SQLite's configure script stops at options it doesn't know. Code for macOS is
+// position-independent without them.
+const SQLITE_PATCH = `<?php
+if ( patch_point() === 'before-library[sqlite]-build' ) {
+	$configure = SOURCE_PATH . '/sqlite/configure';
+	$options   = '--disable-shared --disable-readline "--prefix=' . BUILD_ROOT_PATH . '"';
+	file_put_contents( $configure, str_replace( '"$@"', $options, file_get_contents( $configure ) ) );
+}
+`;
+
 export function phpExtensions( withApcu = PHP_WITH_APCU ) {
 	const extensions = [ ...BASE_PHP_EXTENSIONS ];
 	if ( withApcu ) {
@@ -512,6 +523,9 @@ export async function installPhp(
 				extensions,
 				deps
 			);
+			const sqlitePatch = resolve( spcDir, 'sqlite-patch.php' );
+			deps.writeFile( sqlitePatch, SQLITE_PATCH );
+			buildArgs.push( `--with-added-patch=${ sqlitePatch }` );
 		} else {
 			// static-php-cli picks the Windows libraries and tools itself, so only
 			// PHP is pinned there.
