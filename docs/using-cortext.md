@@ -95,7 +95,7 @@ Until you choose a role for someone, they get it from their role on the site. A 
 
 "Add people" finds people who already have an account on the site. Type an email to invite someone who doesn't: WordPress creates an account that can't write on the site and emails them a link to set their password. "No access" takes someone out right away. Their documents stay, with their name, and so do mentions of them; Admins and Editors can still open them. To let someone back in, add them again.
 
-People who can't upload files to the site can't add images or files in Cortext either.
+"Who can open Cortext" decides about everyone you haven't chosen a role for. "Everyone who can write on the site" lets in anyone who can publish on it. "Only people you add" keeps out everyone else, including people who join the site later; before it changes, you choose whether the people already in stay. Only people who can manage everyone's role see this setting.
 
 ## Experiments
 

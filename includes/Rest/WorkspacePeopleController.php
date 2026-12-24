@@ -28,6 +28,9 @@ use WP_User_Query;
  *   may list users.
  * - `PUT /cortext/v1/workspace/people/<id>` gives someone a role.
  * - `POST /cortext/v1/workspace/people/invitations` creates an account.
+ * - `GET /cortext/v1/workspace/access` says whether only added people get in,
+ *   and who would be let in or left out by changing it.
+ * - `PUT /cortext/v1/workspace/access` changes it.
  *
  * Each item is someone's place in this workspace, with the person inside it:
  * the role belongs to the workspace, not to the person.
@@ -37,6 +40,8 @@ final class WorkspacePeopleController {
 	private const NAMESPACE = 'cortext/v1';
 
 	private const ROUTE = '/workspace/people';
+
+	private const ACCESS_ROUTE = '/workspace/access';
 
 	private const MAX_PER_PAGE = 100;
 
@@ -56,6 +61,7 @@ final class WorkspacePeopleController {
 	}
 
 	public function register_routes(): void {
+		$this->register_access_routes();
 		register_rest_route(
 			self::NAMESPACE,
 			self::ROUTE,
@@ -135,6 +141,36 @@ final class WorkspacePeopleController {
 		);
 	}
 
+	private function register_access_routes(): void {
+		register_rest_route(
+			self::NAMESPACE,
+			self::ACCESS_ROUTE,
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_access' ),
+					'permission_callback' => array( $this, 'can_change_access' ),
+				),
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'set_access' ),
+					'permission_callback' => array( $this, 'can_change_access' ),
+					'args'                => array(
+						'onlyAdded' => array(
+							'type'     => 'boolean',
+							'required' => true,
+						),
+						// Whether the people who'd be left out keep the role
+						// they have.
+						'keep'      => array(
+							'type' => 'boolean',
+						),
+					),
+				),
+			)
+		);
+	}
+
 	public function can_list( WP_REST_Request $request ): bool {
 		return self::ACCESS_EVERYONE === $request['access'] ? $this->can_see_accounts() : current_user_can( Document::CAPABILITY );
 	}
@@ -145,6 +181,15 @@ final class WorkspacePeopleController {
 
 	public function can_invite(): bool {
 		return $this->can_manage() && Invitations::can_invite();
+	}
+
+	/**
+	 * Closing or opening the workspace changes the role of everyone nobody
+	 * chose one for, so it takes being able to give any role and to see who
+	 * they are.
+	 */
+	public function can_change_access(): bool {
+		return $this->can_see_accounts() && Roles::can_give( wp_get_current_user(), Roles::ADMIN );
 	}
 
 	/**
@@ -198,6 +243,8 @@ final class WorkspacePeopleController {
 				'total'      => $total,
 				'totalPages' => (int) ceil( $total / (int) $request['per_page'] ),
 				'siteTotal'  => $sees_accounts ? $this->count_accounts() : null,
+				// Null for whoever can't change it.
+				'onlyAdded'  => $this->can_change_access() ? Roles::only_added() : null,
 				// What the person asking can do here.
 				'can'        => array(
 					'give'        => $this->roles_to_give(),
@@ -206,6 +253,107 @@ final class WorkspacePeopleController {
 				),
 			),
 			200
+		);
+	}
+
+	/**
+	 * Whether only added people get in, with the people whose access depends
+	 * on it and the role WordPress gives them.
+	 */
+	public function get_access(): WP_REST_Response {
+		$query  = $this->query_people_by_blog_role( array( 'number' => self::MAX_PER_PAGE ) );
+		$people = array();
+		foreach ( $query->get_results() as $user ) {
+			$role = Roles::if_open( static fn(): string => Roles::of( $user ) );
+			// Other plugins can refuse someone in ways the query can't see.
+			if ( Roles::NONE !== $role ) {
+				$people[] = array(
+					'person' => array(
+						'id'   => $user->ID,
+						'name' => $user->display_name,
+					),
+					'role'   => $role,
+				);
+			}
+		}
+		return new WP_REST_Response(
+			array(
+				'onlyAdded' => Roles::only_added(),
+				'people'    => $people,
+				'total'     => (int) $query->get_total(),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Lets in only added people, or everyone whose WordPress role allows it.
+	 *
+	 * @param WP_REST_Request $request Request with `onlyAdded` and, to leave
+	 *                                 nobody out by surprise, `keep`.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function set_access( WP_REST_Request $request ) {
+		$closes = (bool) $request['onlyAdded'];
+		if ( $closes && ! Roles::only_added() ) {
+			$keep = $request['keep'];
+			if ( null === $keep && $this->query_people_by_blog_role( array( 'number' => 1 ) )->get_total() > 0 ) {
+				return new WP_Error(
+					'cortext_people_left_out',
+					__( 'Some people would lose access. Choose whether to keep them.', 'cortext' ),
+					array( 'status' => 409 )
+				);
+			}
+			// Roles first, so nobody is out in between.
+			if ( $keep ) {
+				$this->keep_people();
+			}
+			$you = wp_get_current_user();
+			if ( ! Roles::is_site_administrator( $you ) && null === Roles::chosen( $you ) ) {
+				Roles::choose( $you, Roles::of( $you ) );
+			}
+		}
+		Roles::set_only_added( $closes );
+		return new WP_REST_Response( array( 'onlyAdded' => $closes ), 200 );
+	}
+
+	/**
+	 * Gives everyone who gets in by their WordPress role the role they have.
+	 */
+	private function keep_people(): void {
+		$ids = $this->query_people_by_blog_role(
+			array(
+				'number' => -1,
+				'fields' => 'ID',
+			)
+		)->get_results();
+		foreach ( array_chunk( $ids, self::MAX_PER_PAGE ) as $chunk ) {
+			cache_users( $chunk );
+			foreach ( $chunk as $id ) {
+				$user = get_userdata( (int) $id );
+				$role = $user ? Roles::of( $user ) : Roles::NONE;
+				if ( Roles::NONE !== $role ) {
+					Roles::choose( $user, $role );
+				}
+			}
+		}
+	}
+
+	/**
+	 * Finds the people whose access depends on their WordPress role, except
+	 * the current user.
+	 *
+	 * @param array<string,mixed> $args More query arguments.
+	 */
+	private function query_people_by_blog_role( array $args ): WP_User_Query {
+		return new WP_User_Query(
+			$args + Capabilities::blog_role_query_args() + array(
+				'exclude' => array( get_current_user_id() ),
+				'orderby' => array(
+					'display_name' => 'ASC',
+					'ID'           => 'ASC',
+				),
+			)
 		);
 	}
 
@@ -301,6 +449,7 @@ final class WorkspacePeopleController {
 			'source'    => match ( true ) {
 				$is_site_admin => 'site',
 				null !== $chosen => 'chosen',
+				Roles::only_added() => 'notAdded',
 				default => 'blog',
 			},
 			'blogRole'  => $this->blog_role_label( $user ),

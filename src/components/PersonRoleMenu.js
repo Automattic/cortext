@@ -18,14 +18,23 @@ import {
  * Someone's role, with a menu to change it. Each role says what it can do.
  *
  * @param {Object}   props
- * @param {Object}   props.item     The person's place in the workspace.
- * @param {string[]} props.give     Roles the current user may give.
- * @param {boolean}  props.isBusy   Whether a change is being saved.
- * @param {Function} props.onChange Takes the role picked, or `FOLLOW_BLOG`.
+ * @param {Object}   props.item              The person's place in the workspace.
+ * @param {string[]} props.give              Roles the current user may give.
+ * @param {boolean}  props.isBlogRoleIgnored Whether only added people get in.
+ * @param {boolean}  props.isBusy            Whether a change is being saved.
+ * @param {Function} props.onChange          Takes the role picked, or `FOLLOW_BLOG`.
  */
-export default function PersonRoleMenu( { item, give, isBusy, onChange } ) {
+export default function PersonRoleMenu( {
+	item,
+	give,
+	isBlogRoleIgnored,
+	isBusy,
+	onChange,
+} ) {
 	const canFollowBlog =
-		item.source === 'chosen' && give.includes( item.fromBlog );
+		! isBlogRoleIgnored &&
+		item.source === 'chosen' &&
+		give.includes( item.fromBlog );
 	return (
 		<DropdownMenu
 			className="cortext-people-pane__role"

@@ -63,6 +63,7 @@ final class Test_Roles extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		Roles::set_only_added( false );
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
@@ -304,6 +305,55 @@ final class Test_Roles extends BaseTestCase {
 		// Other capabilities given to the person still show.
 		$user->add_cap( 'edit_theme_options' );
 		$this->assertTrue( apply_filters( 'additional_capabilities_display', true, $user ) );
+	}
+
+	public function test_with_only_added_people_the_blog_role_gives_nothing(): void {
+		Roles::set_only_added( true );
+		$all = array_merge( self::OWN_CAPS, self::OTHERS_CAPS, array( 'manage_cortext' ) );
+		foreach ( array( 'editor', 'author', 'contributor', 'subscriber' ) as $blog_role ) {
+			$user   = $this->create_user( $blog_role );
+			$before = $this->blog_caps( $user->ID );
+			$this->assertSame( array(), array_filter( $all, static fn( $cap ) => user_can( $user->ID, $cap ) ), $blog_role );
+			$this->assertSame( Roles::NONE, Roles::of( $user ) );
+			$this->assertFalse( user_can( $user->ID, 'read_post', $this->create_document( $user->ID, 'private' ) ) );
+
+			Roles::choose( $user, Roles::AUTHOR );
+			$this->assertSame( self::OWN_CAPS, array_values( array_filter( $all, static fn( $cap ) => user_can( $user->ID, $cap ) ) ), $blog_role );
+			Roles::reset( $user );
+			$this->assertFalse( user_can( $user->ID, 'use_cortext' ) );
+			$this->assertSame( $before, $this->blog_caps( $user->ID ) );
+		}
+		$this->assertTrue( user_can( $this->create_user( 'administrator' )->ID, 'manage_cortext' ) );
+	}
+
+	public function test_with_only_added_people_a_capability_set_by_a_role_editor_does_not_count(): void {
+		$user = $this->create_user( 'author' );
+		$user->add_cap( 'use_cortext' );
+		$this->assertTrue( user_can( $user->ID, 'use_cortext' ) );
+		Roles::set_only_added( true );
+		$this->assertFalse( user_can( $user->ID, 'use_cortext' ) );
+	}
+
+	public function test_opening_again_brings_back_the_blog_role_but_not_people_taken_out(): void {
+		$author  = $this->create_user( 'author' );
+		$refused = $this->create_user( 'editor' );
+		Roles::choose( $refused, Roles::NONE );
+		$this->assertFalse( Roles::only_added() );
+		Roles::set_only_added( true );
+		$this->assertTrue( Roles::only_added() );
+		$this->assertSame( Roles::AUTHOR, Roles::if_open( static fn() => Roles::of( $author ) ) );
+		$this->assertSame( Roles::NONE, Roles::of( $author ) );
+		Roles::set_only_added( false );
+		$this->assertSame( Roles::AUTHOR, Roles::of( $author ) );
+		$this->assertSame( Roles::NONE, Roles::of( $refused ) );
+	}
+
+	public function test_user_query_with_only_added_people_has_no_blog_roles(): void {
+		Roles::set_only_added( true );
+		$this->assertSame(
+			array( 'administrator', 'cortext_role_author', 'cortext_role_editor', 'cortext_role_admin', 'manage_options' ),
+			Capabilities::user_query_args( 'use_cortext' )['role__in']
+		);
 	}
 
 	/**

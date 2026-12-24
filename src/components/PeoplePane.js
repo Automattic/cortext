@@ -27,6 +27,7 @@ import { addQueryArgs } from '@wordpress/url';
 
 import './PeoplePane.scss';
 
+import AccessModal from './AccessModal';
 import AddPeopleModal from './AddPeopleModal';
 import Badge from './Badge';
 import PersonRoleMenu from './PersonRoleMenu';
@@ -34,6 +35,9 @@ import { FOLLOW_BLOG, ROLE_NONE, roleLabel } from './peopleRoles';
 
 const ACCESS_IN = 'in';
 const ACCESS_EVERYONE = 'everyone';
+
+const ANYONE_WHO_WRITES = 'writers';
+const ONLY_ADDED = 'added';
 
 const TABLE_LAYOUT = {
 	density: 'compact',
@@ -73,6 +77,13 @@ function RoleSource( { item } ) {
 					) }
 				</span>
 			</span>
+		);
+	}
+	if ( item.source === 'notAdded' ) {
+		return sprintf(
+			/* translators: %s: WordPress role */
+			__( 'Blog role: %s', 'cortext' ),
+			blogRole
 		);
 	}
 	return sprintf(
@@ -116,6 +127,7 @@ export default function PeoplePane( { isActive } ) {
 	const [ changes, setChanges ] = useState( 0 );
 	const [ savingId, setSavingId ] = useState( null );
 	const [ isAdding, setIsAdding ] = useState( false );
+	const [ isChangingAccess, setIsChangingAccess ] = useState( false );
 	const headingRef = useRef( null );
 	const isWide = useViewportMatch( 'medium' );
 	const { createErrorNotice, createSuccessNotice } =
@@ -284,8 +296,30 @@ export default function PeoplePane( { isActive } ) {
 		[ createErrorNotice, createSuccessNotice ]
 	);
 
+	const onAccessChanged = useCallback(
+		( next ) => {
+			setIsChangingAccess( false );
+			setResult( ( current ) =>
+				current ? { ...current, onlyAdded: next } : current
+			);
+			setChanges( ( n ) => n + 1 );
+			createSuccessNotice(
+				next
+					? __( 'Only people you add can open Cortext.', 'cortext' )
+					: __(
+							'Everyone who can write on the site can open Cortext.',
+							'cortext'
+					  ),
+				{ type: 'snackbar', id: 'cortext-person-role' }
+			);
+		},
+		[ createSuccessNotice ]
+	);
+
 	const { people, totalPages, total, siteTotal } = result ?? NOBODY;
 	const can = result?.can ?? CAN_NOTHING;
+	// Null for people who can't change it.
+	const onlyAdded = result?.onlyAdded ?? null;
 	const isManaging = can.give.length > 0;
 
 	const fields = useMemo(
@@ -333,6 +367,7 @@ export default function PeoplePane( { isActive } ) {
 						<PersonRoleMenu
 							item={ item }
 							give={ can.give }
+							isBlogRoleIgnored={ onlyAdded === true }
 							isBusy={ savingId === item.person.id }
 							onChange={ ( role ) => {
 								const isSame =
@@ -362,7 +397,7 @@ export default function PeoplePane( { isActive } ) {
 				),
 			},
 		],
-		[ isManaging, isWide, can.give, savingId, changeRole ]
+		[ isManaging, isWide, can.give, onlyAdded, savingId, changeRole ]
 	);
 	const shownView = useMemo(
 		() => ( {
@@ -412,6 +447,41 @@ export default function PeoplePane( { isActive } ) {
 				</Notice>
 			) }
 			{ ! result && ! error && <Spinner /> }
+			{ onlyAdded !== null && (
+				<SelectControl
+					className="cortext-people-pane__who"
+					label={ __( 'Who can open Cortext', 'cortext' ) }
+					value={ onlyAdded ? ONLY_ADDED : ANYONE_WHO_WRITES }
+					options={ [
+						{
+							value: ANYONE_WHO_WRITES,
+							label: __(
+								'Everyone who can write on the site',
+								'cortext'
+							),
+						},
+						{
+							value: ONLY_ADDED,
+							label: __( 'Only people you add', 'cortext' ),
+						},
+					] }
+					help={
+						onlyAdded
+							? __(
+									"People's role on the site doesn't let them in. Site administrators always get in.",
+									'cortext'
+							  )
+							: __(
+									'Anyone who can publish on the site gets in, unless you choose something else for them here.',
+									'cortext'
+							  )
+					}
+					// The modal asks before anything changes.
+					onChange={ () => setIsChangingAccess( true ) }
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+				/>
+			) }
 			{ result && (
 				<DataViews
 					data={ people }
@@ -464,6 +534,13 @@ export default function PeoplePane( { isActive } ) {
 							{ __( 'Nobody matches.', 'cortext' ) }
 						</Text>
 					}
+				/>
+			) }
+			{ isChangingAccess && (
+				<AccessModal
+					onlyAdded={ ! onlyAdded }
+					onClose={ () => setIsChangingAccess( false ) }
+					onChanged={ onAccessChanged }
 				/>
 			) }
 			{ isAdding && (

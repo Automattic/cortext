@@ -21,7 +21,8 @@ use WP_User;
  * WordPress keeps one list per site of a network and drops it when the person
  * leaves the site. `Capabilities` turns the role into Cortext's capabilities.
  *
- * Without a chosen role, the person's WordPress role decides.
+ * Without a chosen role, the person's WordPress role decides, or they stay out
+ * while the workspace is only for people someone added.
  */
 final class Roles {
 
@@ -36,6 +37,14 @@ final class Roles {
 	public const ALL = array( self::NONE, self::AUTHOR, self::EDITOR, self::ADMIN );
 
 	private const PREFIX = 'cortext_role_';
+
+	/**
+	 * Set while only people with a chosen role get in. Each site of a network
+	 * has its own.
+	 */
+	private const ONLY_ADDED_OPTION = 'cortext_only_added_people';
+
+	private static bool $is_asking_if_open = false;
 
 	private const AUTHOR_CAPS = array(
 		Document::CAPABILITY,
@@ -99,6 +108,39 @@ final class Roles {
 			if ( $role !== $kept && isset( $user->caps[ self::stored_name( $role ) ] ) ) {
 				$user->remove_cap( self::stored_name( $role ) );
 			}
+		}
+	}
+
+	/**
+	 * Whether people without a chosen role stay out, whatever their WordPress
+	 * role. The site's administrators always get in.
+	 */
+	public static function only_added(): bool {
+		return ! self::$is_asking_if_open && (bool) get_option( self::ONLY_ADDED_OPTION );
+	}
+
+	public static function set_only_added( bool $only_added ): void {
+		if ( $only_added ) {
+			update_option( self::ONLY_ADDED_OPTION, 1 );
+		} else {
+			delete_option( self::ONLY_ADDED_OPTION );
+		}
+	}
+
+	/**
+	 * Answers something as if WordPress roles counted, to tell what opening
+	 * the workspace again would do.
+	 *
+	 * @template T
+	 * @param callable():T $callback What to ask.
+	 * @return T
+	 */
+	public static function if_open( callable $callback ) {
+		self::$is_asking_if_open = true;
+		try {
+			return $callback();
+		} finally {
+			self::$is_asking_if_open = false;
 		}
 	}
 

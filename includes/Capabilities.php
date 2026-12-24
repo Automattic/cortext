@@ -61,8 +61,9 @@ final class Capabilities {
 	/**
 	 * Answers for each Cortext capability being checked: yes for the site's
 	 * administrators, what the role chosen in Cortext says for whoever has
-	 * one, and otherwise, unless the user's caps set it, the answer for the
-	 * WordPress capability it follows. WordPress capabilities go through
+	 * one, and no for everyone else while only added people get in. Otherwise,
+	 * unless the user's caps set it, the answer for the WordPress capability
+	 * it follows. WordPress capabilities go through
 	 * `user_has_cap` again, with the same arguments, so filters that grant or
 	 * refuse them count too.
 	 *
@@ -93,6 +94,8 @@ final class Capabilities {
 				$allcaps[ $cap ] = true;
 			} elseif ( null !== $chosen ) {
 				$allcaps[ $cap ] = Roles::grants( $chosen, $cap );
+			} elseif ( Roles::only_added() ) {
+				$allcaps[ $cap ] = false;
 			} elseif ( ! array_key_exists( $cap, $allcaps ) ) {
 				$allcaps[ $cap ] = ! empty( $wordpress_caps[ $from ] );
 			}
@@ -139,16 +142,18 @@ final class Capabilities {
 	public static function user_query_args( string $cap ): array {
 		global $wpdb;
 
-		$from    = (string) self::default_from( $cap );
-		$granted = array();
-		$admins  = array();
+		$from       = (string) self::default_from( $cap );
+		$only_added = Roles::only_added();
+		$granted    = array();
+		$admins     = array();
 		foreach ( wp_roles()->roles as $name => $role ) {
 			$role_caps = $role['capabilities'];
 			$is_admin  = ! empty( $role_caps[ self::SITE_ADMINISTRATOR ] );
 			if ( $is_admin ) {
 				$admins[] = '"' . $name . '"';
 			}
-			if ( $is_admin || ( array_key_exists( $cap, $role_caps ) ? ! empty( $role_caps[ $cap ] ) : ! empty( $role_caps[ $from ] ) ) ) {
+			$from_blog = array_key_exists( $cap, $role_caps ) ? ! empty( $role_caps[ $cap ] ) : ! empty( $role_caps[ $from ] );
+			if ( $is_admin || ( $from_blog && ! $only_added ) ) {
 				$granted[] = $name;
 			}
 		}
@@ -179,12 +184,42 @@ final class Capabilities {
 		// `role__in` matches names in the user's stored capabilities, where
 		// roles and capabilities set on the user are both kept.
 		return array(
-			'role__in'   => array_merge( $granted, array( $cap, $from, self::SITE_ADMINISTRATOR ) ),
+			'role__in'   => array_merge( $granted, $only_added ? array() : array( $cap, $from ), array( self::SITE_ADMINISTRATOR ) ),
 			'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 				'relation' => 'OR',
 				$not_refused,
 				$runs_the_site,
 			),
+		);
+	}
+
+	/**
+	 * `WP_User_Query` arguments for the users whose WordPress role alone lets
+	 * them in, or would if the workspace weren't only for added people:
+	 * nobody chose a role for them and they don't run the site.
+	 *
+	 * @return array{role__in:string[],meta_query:array<int|string,mixed>}
+	 */
+	public static function blog_role_query_args(): array {
+		global $wpdb;
+
+		$values = array( '"' . Roles::stored_name( '' ), '"' . self::SITE_ADMINISTRATOR . '";b:1' );
+		foreach ( wp_roles()->roles as $name => $role ) {
+			if ( ! empty( $role['capabilities'][ self::SITE_ADMINISTRATOR ] ) ) {
+				$values[] = '"' . $name . '"';
+			}
+		}
+		$conditions = array( 'relation' => 'AND' );
+		foreach ( $values as $value ) {
+			$conditions[] = array(
+				'key'     => $wpdb->get_blog_prefix() . 'capabilities',
+				'value'   => $value,
+				'compare' => 'NOT LIKE',
+			);
+		}
+		return array(
+			'role__in'   => Roles::if_open( static fn(): array => self::user_query_args( Document::CAPABILITY )['role__in'] ),
+			'meta_query' => $conditions, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 		);
 	}
 }

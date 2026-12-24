@@ -41,6 +41,7 @@ final class Test_Rest_Workspace_People_Controller extends BaseTestCase {
 		$this->emails     = array();
 		$this->mail_works = true;
 		delete_option( 'cortext_invitations' );
+		Roles::set_only_added( false );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new WorkspacePeopleController() )->register();
@@ -405,6 +406,106 @@ final class Test_Rest_Workspace_People_Controller extends BaseTestCase {
 		$this->assertSame( array( 'luis', 'luis2', 'useral', 'user2024' ), $logins );
 	}
 
+	public function test_only_people_who_manage_everyones_role_change_who_can_open(): void {
+		$editor  = $this->create_user( 'editor', 'Rosa' );
+		$author  = $this->create_user( 'author', 'Pablo' );
+		$refused = $this->create_user( 'editor', 'Ana' );
+		Roles::choose( $refused, Roles::NONE );
+		$cortext_admin = $this->create_user( 'subscriber', 'Carla' );
+		Roles::choose( $cortext_admin, Roles::ADMIN );
+		$manager = $this->create_user( 'author', 'Ivan' );
+		$manager->add_cap( 'manage_cortext' );
+		$manager->add_cap( 'list_users' );
+
+		foreach ( array( $editor, $author, $refused, $cortext_admin, $manager ) as $user ) {
+			$this->sign_in( $user );
+			$this->assertSame( 403, $this->access( 'GET' )->get_status(), $user->display_name );
+			$this->assertSame( 403, $this->only_added( true, false )->get_status(), $user->display_name );
+		}
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, $this->only_added( true, false )->get_status() );
+		$this->assertFalse( Roles::only_added() );
+
+		$this->sign_in( $cortext_admin );
+		$this->assertNull( $this->people()->get_data()['onlyAdded'] );
+
+		$cortext_admin->add_cap( 'list_users' );
+		$this->sign_in( get_userdata( $cortext_admin->ID ) );
+		$this->assertFalse( $this->people()->get_data()['onlyAdded'] );
+		$this->assertSame( 200, $this->only_added( true, false )->get_status() );
+		$this->assertTrue( Roles::only_added() );
+	}
+
+	public function test_says_who_would_be_left_out_and_never_does_it_silently(): void {
+		$this->sign_in( $this->create_user( 'administrator', 'Marta' ) );
+		$this->create_user( 'editor', 'Rosa' );
+		$this->create_user( 'author', 'Pablo' );
+		$this->create_user( 'contributor', 'Carla' );
+		Roles::choose( $this->create_user( 'subscriber', 'Luis' ), Roles::AUTHOR );
+		Roles::choose( $this->create_user( 'editor', 'Ana' ), Roles::NONE );
+
+		$data = $this->access( 'GET' )->get_data();
+		$this->assertFalse( $data['onlyAdded'] );
+		$this->assertSame( 2, $data['total'] );
+		$this->assertSame( array( 'Pablo', 'Rosa' ), $this->names( $data ) );
+		$this->assertSame( array( 'author', 'editor' ), array_column( $data['people'], 'role' ) );
+
+		$response = $this->only_added( true );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertFalse( Roles::only_added() );
+	}
+
+	public function test_keeps_everyone_with_the_role_they_have(): void {
+		$this->sign_in( $this->create_user( 'administrator', 'Marta' ) );
+		$rosa  = $this->create_user( 'editor', 'Rosa' );
+		$pablo = $this->create_user( 'author', 'Pablo' );
+		$carla = $this->create_user( 'contributor', 'Carla' );
+		$ana   = $this->create_user( 'editor', 'Ana' );
+		Roles::choose( $ana, Roles::NONE );
+
+		$this->assertSame( 200, $this->only_added( true, true )->get_status() );
+		$this->assertSame( Roles::EDITOR, Roles::chosen( get_userdata( $rosa->ID ) ) );
+		$this->assertSame( Roles::AUTHOR, Roles::chosen( get_userdata( $pablo->ID ) ) );
+		$this->assertNull( Roles::chosen( get_userdata( $carla->ID ) ) );
+		$this->assertSame( Roles::NONE, Roles::chosen( get_userdata( $ana->ID ) ) );
+		$this->assertSame( array( 'Marta', 'Pablo', 'Rosa' ), $this->names( $this->people()->get_data() ) );
+
+		// Someone who joins the blog later.
+		$late = $this->create_user( 'editor', 'Late' );
+		$this->assertFalse( user_can( $late->ID, 'use_cortext' ) );
+	}
+
+	public function test_leaves_them_out_and_opening_again_lets_them_in(): void {
+		$this->sign_in( $this->create_user( 'administrator', 'Marta' ) );
+		$rosa = $this->create_user( 'editor', 'Rosa' );
+		$ana  = $this->create_user( 'editor', 'Ana' );
+		Roles::choose( $ana, Roles::NONE );
+
+		$this->assertSame( 200, $this->only_added( true, false )->get_status() );
+		$this->assertNull( Roles::chosen( get_userdata( $rosa->ID ) ) );
+		$this->assertSame( array( 'Marta' ), $this->names( $this->people()->get_data() ) );
+		$item = $this->people( array( 'access' => 'everyone', 'search' => 'Rosa' ) )->get_data()['people'][0];
+		$this->assertSame( array( 'none', 'none' ), array( $item['role'], $item['fromBlog'] ) );
+
+		$data = $this->access( 'GET' )->get_data();
+		$this->assertTrue( $data['onlyAdded'] );
+		$this->assertSame( array( 'Rosa' ), $this->names( $data ) );
+		$this->assertSame( 'editor', $data['people'][0]['role'] );
+
+		$this->assertSame( 200, $this->only_added( false )->get_status() );
+		$this->assertSame( array( 'Marta', 'Rosa' ), $this->names( $this->people()->get_data() ) );
+	}
+
+	public function test_whoever_closes_it_stays_in(): void {
+		$user = $this->create_user( 'editor', 'Nora' );
+		$user->add_cap( 'manage_cortext' );
+		$user->add_cap( 'list_users' );
+		$this->sign_in( get_userdata( $user->ID ) );
+		$this->assertSame( 0, $this->access( 'GET' )->get_data()['total'], 'They are not asked about themselves.' );
+		$this->assertSame( 200, $this->only_added( true, false )->get_status() );
+		$this->assertSame( Roles::ADMIN, Roles::chosen( get_userdata( $user->ID ) ) );
+	}
+
 	/**
 	 * WorDBless can't run user queries, so answer them from its users. The
 	 * conditions on the stored capabilities are applied to the same text
@@ -421,6 +522,9 @@ final class Test_Rest_Workspace_People_Controller extends BaseTestCase {
 		$users   = array();
 		foreach ( array_keys( Users::init()->users ) as $id ) {
 			$user = get_userdata( (int) $id );
+			if ( in_array( $user->ID, array_map( 'intval', (array) ( $vars['exclude'] ?? array() ) ), true ) ) {
+				continue;
+			}
 			if ( ! empty( $vars['role__in'] ) && ! array_intersect( array_keys( $user->caps ), $vars['role__in'] ) ) {
 				continue;
 			}
@@ -437,7 +541,7 @@ final class Test_Rest_Workspace_People_Controller extends BaseTestCase {
 		$query->total_users = count( $users );
 		return array_map(
 			static fn( WP_User $user ): int => $user->ID,
-			array_slice( $users, ( max( 1, (int) $vars['paged'] ) - 1 ) * (int) $vars['number'], (int) $vars['number'] )
+			array_slice( $users, ( max( 1, (int) $vars['paged'] ) - 1 ) * (int) $vars['number'], (int) $vars['number'] > 0 ? (int) $vars['number'] : null )
 		);
 	}
 
@@ -486,6 +590,16 @@ final class Test_Rest_Workspace_People_Controller extends BaseTestCase {
 		$request = new WP_REST_Request( 'PUT', self::ROUTE . '/' . $user_id );
 		$request->set_body_params( array( 'role' => $role ) );
 		return rest_do_request( $request );
+	}
+
+	private function access( string $method, array $params = array() ): WP_REST_Response {
+		$request = new WP_REST_Request( $method, '/cortext/v1/workspace/access' );
+		$request->set_body_params( $params );
+		return rest_do_request( $request );
+	}
+
+	private function only_added( bool $only_added, ?bool $keep = null ): WP_REST_Response {
+		return $this->access( 'PUT', array( 'onlyAdded' => $only_added ) + ( null === $keep ? array() : array( 'keep' => $keep ) ) );
 	}
 
 	private function invite( string $email, string $role ): WP_REST_Response {

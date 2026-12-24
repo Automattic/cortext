@@ -74,11 +74,16 @@ const ZOE = member( 4, 'Zoe', {
 
 let people;
 let can;
+let onlyAdded;
+let affected;
 let changeResponse;
 
 function respond( { path, method, data } ) {
 	if ( method === 'PUT' || method === 'POST' ) {
 		return changeResponse( { path, method, data } );
+	}
+	if ( path === '/cortext/v1/workspace/access' ) {
+		return Promise.resolve( affected );
 	}
 	const params = new URLSearchParams( path.split( '?' )[ 1 ] );
 	const search = ( params.get( 'search' ) ?? '' ).toLowerCase();
@@ -95,6 +100,7 @@ function respond( { path, method, data } ) {
 		totalPages: 1,
 		siteTotal: can.seeAccounts ? people.length : null,
 		can,
+		onlyAdded,
 	} );
 }
 
@@ -117,6 +123,11 @@ function snackbars() {
 beforeEach( async () => {
 	people = [ LUIS, MARTA, PABLO, ZOE ];
 	can = ADMIN_CAN;
+	onlyAdded = false;
+	affected = {
+		people: [ { person: { id: 2, name: 'Pablo' }, role: 'author' } ],
+		total: 1,
+	};
 	changeResponse = jest.fn();
 	apiFetch.mockReset();
 	apiFetch.mockImplementation( respond );
@@ -153,6 +164,7 @@ describe( 'PeoplePane', () => {
 
 	it( 'gives readers names and roles, without controls', async () => {
 		can = { give: [], seeAccounts: false, invite: false };
+		onlyAdded = null;
 		people = [ 'Luis', 'Marta' ].map( ( name, index ) => ( {
 			person: { id: index + 1, name },
 			isYou: false,
@@ -170,6 +182,9 @@ describe( 'PeoplePane', () => {
 		expect( screen.queryByText( 'Comes from' ) ).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole( 'combobox', { name: 'Show' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'combobox', { name: 'Who can open Cortext' } )
 		).not.toBeInTheDocument();
 	} );
 
@@ -392,5 +407,107 @@ describe( 'Adding people', () => {
 				"the email couldn't be sent"
 			)
 		);
+	} );
+} );
+
+describe( 'Who can open Cortext', () => {
+	const setting = () =>
+		screen.getByRole( 'combobox', { name: 'Who can open Cortext' } );
+
+	async function change( value ) {
+		await renderPane();
+		fireEvent.change( setting(), { target: { value } } );
+		return within( await screen.findByRole( 'dialog' ) );
+	}
+
+	const save = ( modal ) =>
+		fireEvent.click( modal.getByRole( 'button', { name: 'Save' } ) );
+
+	it( 'names who depends on their blog role and keeps them by default', async () => {
+		const modal = await change( 'added' );
+		changeResponse.mockImplementation( () => {
+			onlyAdded = true;
+			return Promise.resolve( { onlyAdded } );
+		} );
+		expect( await modal.findByText( 'Pablo' ) ).toBeInTheDocument();
+		expect( requests( 'PUT' ) ).toHaveLength( 0 );
+		expect(
+			modal.getByRole( 'radio', { name: 'Keep them' } )
+		).toBeChecked();
+		save( modal );
+		await waitFor( () => expect( setting() ).toHaveValue( 'added' ) );
+		expect( requests( 'PUT' )[ 0 ] ).toEqual( {
+			path: '/cortext/v1/workspace/access',
+			method: 'PUT',
+			data: { onlyAdded: true, keep: true },
+		} );
+	} );
+
+	it( 'can leave them out', async () => {
+		const modal = await change( 'added' );
+		changeResponse.mockResolvedValue( { onlyAdded: true } );
+		fireEvent.click(
+			await modal.findByRole( 'radio', { name: 'Leave them out' } )
+		);
+		save( modal );
+		await waitFor( () =>
+			expect( requests( 'PUT' )[ 0 ].data ).toEqual( {
+				onlyAdded: true,
+				keep: false,
+			} )
+		);
+	} );
+
+	it( 'changes nothing when it is cancelled', async () => {
+		const modal = await change( 'added' );
+		await modal.findByText( 'Pablo' );
+		fireEvent.click( modal.getByRole( 'button', { name: 'Cancel' } ) );
+		expect( setting() ).toHaveValue( 'writers' );
+		expect( requests( 'PUT' ) ).toHaveLength( 0 );
+	} );
+
+	it( 'asks again when someone turned up in between', async () => {
+		const found = affected;
+		affected = { people: [], total: 0 };
+		const modal = await change( 'added' );
+		await modal.findByText( /Nobody loses access now/ );
+		affected = found;
+		changeResponse.mockRejectedValue( {
+			code: 'cortext_people_left_out',
+			message: 'Some people would lose access.',
+		} );
+		save( modal );
+		expect(
+			await modal.findByRole( 'radio', { name: 'Keep them' } )
+		).toBeChecked();
+		expect( requests( 'PUT' )[ 0 ].data ).toEqual( { onlyAdded: true } );
+	} );
+
+	it( 'says who gets in before opening it again', async () => {
+		onlyAdded = true;
+		const modal = await change( 'writers' );
+		changeResponse.mockResolvedValue( { onlyAdded: false } );
+		expect(
+			await modal.findByText( /1 more person will get in/ )
+		).toBeInTheDocument();
+		expect( modal.queryByRole( 'radio' ) ).not.toBeInTheDocument();
+		save( modal );
+		await waitFor( () =>
+			expect( requests( 'PUT' )[ 0 ].data ).toEqual( {
+				onlyAdded: false,
+			} )
+		);
+	} );
+
+	it( "doesn't offer the blog role back while it doesn't count", async () => {
+		onlyAdded = true;
+		await renderPane();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Role of Luis: Author' } )
+		);
+		await screen.findByRole( 'menuitemradio', { name: /No access/ } );
+		expect(
+			screen.queryByRole( 'menuitem', { name: /Reset to blog role/ } )
+		).not.toBeInTheDocument();
 	} );
 } );

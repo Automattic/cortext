@@ -73,6 +73,11 @@
 			padding-inline-end: 0;
 		}
 	}
+
+	&__who {
+		flex: none;
+		max-width: 400px;
+	}
 }
 
 .cortext-people-role-menu {
@@ -166,5 +171,37 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: $grid-unit-10;
+	}
+}
+
+.cortext-people-access {
+
+	&__text {
+		margin: 0;
+		text-wrap: pretty;
+	}
+
+	&__people {
+		max-height: 180px;
+		margin: 0;
+		padding: $grid-unit-10 $grid-unit-15;
+		overflow-y: auto;
+		border: 1px solid var(--cortext-chrome-border);
+		border-radius: var(--cortext-button-radius, 2px);
+		list-style: none;
+
+		li {
+			display: flex;
+			justify-content: space-between;
+			gap: $grid-unit-15;
+			margin: 0;
+			padding-block: $grid-unit-05;
+			overflow-wrap: anywhere;
+		}
+	}
+
+	&__role {
+		flex: none;
+		color: var(--cortext-text-muted);
 	}
 }
