@@ -515,7 +515,8 @@ test.describe( 'Sub-items', () => {
 							)
 					)
 					.toEqual( expected );
-			// `at` is how far down the target row; `shift`, sideways.
+			// `at` is how far down the target row; `shift`, sideways once
+			// it's there. The way there drifts, which doesn't count.
 			const drag = async ( title, target, at, shift = 0 ) => {
 				await row( title ).hover();
 				const from = await handle( title ).boundingBox();
@@ -525,12 +526,19 @@ test.describe( 'Sub-items', () => {
 				await page.mouse.down();
 				await page.mouse.move( x + 3, y + 5, { steps: 3 } );
 				const to = await row( target ).boundingBox();
-				await page.mouse.move( x + shift, to.y + to.height * at, {
-					steps: 10,
-				} );
+				const height = to.y + to.height * at;
+				await page.mouse.move( x + 30, height, { steps: 10 } );
+				await page.mouse.move( x + 30 + shift, height, { steps: 5 } );
 				await expect(
-					editor.canvas.locator( '.cortext-row-drop-placeholder' )
+					editor.canvas
+						.locator( '.cortext-row-drop-placeholder' )
+						.first()
 				).toBeVisible();
+				await expect(
+					editor.canvas.locator(
+						'.cortext-row-drop-placeholder--parent'
+					)
+				).toHaveCount( shift > 0 ? 1 : 0 );
 				await page.mouse.up();
 			};
 			const reordered = () =>
@@ -568,8 +576,8 @@ test.describe( 'Sub-items', () => {
 				created.Launch.id,
 			] );
 
-			// Onto a row, short of its middle: a sub-item of it.
-			await move( 'Budget', 'Hiring', 0.65 );
+			// To the right: a sub-item of the row above.
+			await move( 'Budget', 'Budget', 0.5, 45 );
 			await expectRows( [
 				'Launch',
 				'-Landing page',
@@ -582,7 +590,7 @@ test.describe( 'Sub-items', () => {
 			] );
 
 			// To the left: out of its parent. Undo brings back both.
-			await move( 'Press kit', 'Press kit', 0.5, -60 );
+			await move( 'Press kit', 'Press kit', 0.5, -80 );
 			const out = [
 				'Launch',
 				'-Landing page',
@@ -639,7 +647,7 @@ test.describe( 'Sub-items', () => {
 						body: '{"code":"error","message":"No"}',
 					} )
 			);
-			await drag( 'Press kit', 'Launch', 0.65 );
+			await drag( 'Press kit', 'Press kit', 0.5, 85 );
 			await expect(
 				page.locator( '.components-snackbar' ).filter( {
 					hasText: "Couldn't move the document",
@@ -752,7 +760,7 @@ test.describe( 'Sub-items', () => {
 				} )
 			).toBeVisible();
 
-			// Dropped onto another row, short of its middle, it becomes its sub-item.
+			// Past another row and to the right, it becomes its sub-item.
 			await row( 'Press kit' ).hover();
 			const from = await row( 'Press kit' )
 				.locator( '.cortext-row-drag-handle' )
@@ -763,9 +771,11 @@ test.describe( 'Sub-items', () => {
 			await page.mouse.down();
 			await page.mouse.move( x + 3, y + 5, { steps: 3 } );
 			const to = await row( 'Hiring' ).boundingBox();
-			await page.mouse.move( x, to.y + to.height * 0.35, { steps: 10 } );
+			const height = to.y + to.height * 0.9;
+			await page.mouse.move( x, height, { steps: 10 } );
+			await page.mouse.move( x + 45, height, { steps: 5 } );
 			await expect(
-				editor.canvas.locator( '.cortext-row-drop-placeholder' )
+				editor.canvas.locator( '.cortext-row-drop-placeholder--parent' )
 			).toBeVisible();
 			const saved = page.waitForResponse( ( response ) =>
 				decodeURIComponent( response.url() ).includes( '/reorder' )
@@ -790,12 +800,10 @@ test.describe( 'Sub-items', () => {
 			await row( 'Launch' )
 				.getByRole( 'button', { name: 'Actions' } )
 				.click( { force: true } );
-			const creation = page.waitForResponse(
-				( response ) =>
-					response.request().method() === 'POST' &&
-					new URL( response.url() ).pathname.endsWith(
-						'/wp/v2/crtxt_documents'
-					)
+			const creation = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes(
+					'/wp-abilities/v1/abilities/cortext/collection-document-create/run'
+				)
 			);
 			await page
 				.locator(

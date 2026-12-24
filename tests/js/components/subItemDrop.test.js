@@ -4,12 +4,13 @@
  * each drop saves.
  */
 import {
-	dropAtPointer,
 	dropTree,
 	gapBeforeId,
 	moveBack,
 	moveForDrop,
-	nextKeyboardDrop,
+	nextKeyboardPlace,
+	ownPlace,
+	placeAtPointer,
 	subItemDestination,
 	subItemDropDepth,
 } from '../../../src/components/subItemDrop';
@@ -47,127 +48,203 @@ const treeFor = ( id, changes = {} ) =>
 		depths,
 		id
 	);
-// Where a drag that just started goes from there, with the pointer over a
-// row's place, `at` a fraction of its height.
-const own = ( tree ) => ( { drop: null, beforeId: gapBeforeId( null, tree ) } );
-const over = ( tree, id, at, shift = 0 ) =>
-	dropAtPointer(
-		{
-			x: 120,
-			y: ( rows.findIndex( ( row ) => row.id === id ) + at ) * 40,
-			shift,
-		},
-		shown,
-		tree,
-		own( tree )
-	);
+// The drop of a drag that goes through `path`, pointer positions as `[ x, y ]`
+// from where it starts: 120px across, in the middle of the row.
+const dragOf = ( tree, path, { sized = shown, isRtl = false } = {} ) => {
+	let place = ownPlace( tree, 120 );
+	for ( const [ x, y ] of path ) {
+		place = placeAtPointer( { x: 120 + x, y, isRtl }, sized, tree, place );
+	}
+	return place.drop;
+};
+// How far down a row is, `at` a fraction of its height.
+const over = ( id, at ) =>
+	( rows.findIndex( ( row ) => row.id === id ) + at ) * 40;
+const inside = ( targetId ) => ( { zone: 'inside', targetId } );
+const after = ( targetId ) => ( { zone: 'after', targetId } );
+const before = ( targetId ) => ( { zone: 'before', targetId } );
 
-describe( 'dropAtPointer', () => {
-	it( 'goes before, inside and after a row', () => {
-		const tree = treeFor( 6 );
-		expect( over( tree, 4, 0.1 ) ).toEqual( {
-			zone: 'after',
-			targetId: 2,
-		} );
-		expect( over( tree, 4, 0.7 ) ).toEqual( {
-			zone: 'inside',
-			targetId: 4,
-		} );
-		expect( over( tree, 2, 0.1 ) ).toEqual( {
-			zone: 'before',
-			targetId: 2,
-		} );
-	} );
-
-	it( 'goes past a row from its middle on, in both directions', () => {
-		// Hiring, 40px tall, dragged down over Budget and up over Landing.
-		const zones = ( id, pixels ) =>
-			pixels.map( ( y ) => {
-				const drop = over( treeFor( 5 ), id, ( y + 0.5 ) / 40 );
-				return drop.zone === 'inside' ? 'inside' : drop.targetId;
-			} );
-		const pixels = Array.from( { length: 40 }, ( _, y ) => y );
-		expect( zones( 6, pixels ) ).toEqual( [
-			...Array( 8 ).fill( 1 ),
-			...Array( 12 ).fill( 'inside' ),
+describe( 'placeAtPointer', () => {
+	it( 'only goes between rows when moving up and down, past the middle of each', () => {
+		const drops = ( id, target ) => {
+			const found = Array.from( { length: 40 }, ( _, y ) =>
+				dragOf( treeFor( id ), [ [ 0, over( target, 0 ) + y + 0.5 ] ] )
+			);
+			expect( found.some( ( { zone } ) => zone === 'inside' ) ).toBe(
+				false
+			);
+			return found.map( ( { targetId } ) => targetId );
+		};
+		// Hiring, dragged down over Budget and up over Landing.
+		expect( drops( 5, 6 ) ).toEqual( [
+			...Array( 20 ).fill( 1 ),
 			...Array( 20 ).fill( 6 ),
 		] );
-		expect( zones( 4, pixels ) ).toEqual( [
+		expect( drops( 5, 4 ) ).toEqual( [
 			...Array( 20 ).fill( 2 ),
-			...Array( 12 ).fill( 'inside' ),
-			...Array( 8 ).fill( 1 ),
+			...Array( 20 ).fill( 1 ),
 		] );
 	} );
 
-	it( 'keeps the level it can where a branch ends, and goes in with the pointer', () => {
-		// Below Landing, the last under Launch.
-		expect( over( treeFor( 6 ), 4, 0.9 ) ).toEqual( {
-			zone: 'after',
-			targetId: 1,
-		} );
-		expect( over( treeFor( 6 ), 4, 0.9, 40 ) ).toEqual( {
-			zone: 'after',
-			targetId: 4,
-		} );
-		expect( over( treeFor( 3 ), 4, 0.9 ) ).toEqual( {
-			zone: 'after',
-			targetId: 4,
-		} );
-	} );
-
-	it( 'takes a row out of its parent when it is dragged to the left', () => {
-		expect( over( treeFor( 4 ), 4, 0.5, -40 ) ).toEqual( {
-			zone: 'after',
-			targetId: 1,
-		} );
-		// From the middle of its siblings too, and past the table's edge.
+	it( 'goes inside the row above when moving to the deeper side', () => {
+		const y = over( 5, 0.4 );
+		expect( dragOf( treeFor( 6 ), [ [ 0, y ] ] ) ).toEqual( after( 1 ) );
+		// One level at a time where a branch ends.
+		const levels = [ 39, 40, 80, 400 ].map( ( x ) =>
+			dragOf( treeFor( 6 ), [
+				[ 0, y ],
+				[ x, y ],
+			] )
+		);
+		expect( levels ).toEqual( [
+			after( 1 ),
+			after( 4 ),
+			inside( 4 ),
+			inside( 4 ),
+		] );
 		expect(
-			dropAtPointer(
-				{ x: 60, y: 60, shift: -40 },
-				shown,
-				treeFor( 2 ),
-				own( treeFor( 2 ) )
+			dragOf(
+				treeFor( 6 ),
+				[
+					[ 0, y ],
+					[ -80, y ],
+				],
+				{ isRtl: true }
 			)
-		).toEqual( { zone: 'after', targetId: 1 } );
+		).toEqual( inside( 4 ) );
+		// In its own place too.
+		expect( dragOf( treeFor( 6 ), [ [ 45, over( 6, 0.5 ) ] ] ) ).toEqual(
+			inside( 5 )
+		);
 	} );
 
-	it( 'takes a row out of its parent between top-level rows', () => {
-		// Its sub-item is tucked in, so what follows shows a row higher.
-		expect( over( treeFor( 2 ), 4, 0.9 ) ).toEqual( {
-			zone: 'after',
-			targetId: 5,
-		} );
+	it( 'counts the sideways distance again in each gap', () => {
+		// 35px further to the right on each row it goes by, and 30px more.
+		const down = [
+			[ 0, over( 1, 0.5 ) ],
+			[ 35, over( 5, 0.9 ) ],
+			[ 70, over( 6, 0.9 ) ],
+			[ 100, over( 6, 0.9 ) ],
+		];
+		expect( dragOf( treeFor( 5 ), down ) ).toEqual( after( 6 ) );
+		expect(
+			dragOf( treeFor( 5 ), [ ...down, [ 112, over( 6, 0.9 ) ] ] )
+		).toEqual( inside( 6 ) );
+		// A level picked in one gap doesn't carry over to the next.
+		expect(
+			dragOf( treeFor( 6 ), [
+				[ 45, over( 6, 0.5 ) ],
+				[ 45, over( 5, 0.4 ) ],
+			] )
+		).toEqual( after( 1 ) );
+	} );
+
+	it( 'keeps the level it can where a branch ends', () => {
+		// Between Landing, the last under Launch, and Hiring.
+		expect( dragOf( treeFor( 6 ), [ [ 0, over( 4, 0.9 ) ] ] ) ).toEqual(
+			after( 1 )
+		);
+		expect( dragOf( treeFor( 3 ), [ [ 0, over( 4, 0.9 ) ] ] ) ).toEqual(
+			after( 4 )
+		);
+		// And between top-level rows there is only one.
+		expect( dragOf( treeFor( 2 ), [ [ 0, over( 4, 0.9 ) ] ] ) ).toEqual(
+			after( 5 )
+		);
+	} );
+
+	it( 'takes a row out of its parent when moving to the other side', () => {
+		const out = ( id, x, y ) => dragOf( treeFor( id ), [ [ x, y ] ] );
+		expect( out( 4, -45, over( 4, 0.5 ) ) ).toEqual( after( 1 ) );
+		expect( out( 3, -45, over( 3, 0.5 ) ) ).toEqual( after( 2 ) );
+		expect( out( 3, -85, over( 3, 0.5 ) ) ).toEqual( after( 1 ) );
+		// From the middle of its siblings it goes under all of them, and
+		// comes back when the pointer does.
+		expect( out( 2, -45, over( 2, 0.5 ) ) ).toEqual( after( 1 ) );
+		const tree = treeFor( 2 );
+		expect(
+			subItemDestination(
+				dragOf( tree, [
+					[ -45, over( 2, 0.5 ) ],
+					[ -10, over( 2, 0.5 ) ],
+				] ),
+				tree
+			)
+		).toMatchObject( { isOrigin: true } );
+	} );
+
+	it( 'takes a row out with a finger that has little room to the side', () => {
+		const tree = treeFor( 3 );
+		const out = ( from, to, isRtl = false ) =>
+			placeAtPointer(
+				{ x: to, y: over( 3, 0.5 ), isRtl, screenWidth: 700 },
+				shown,
+				tree,
+				ownPlace( tree, from )
+			).drop;
+		expect( out( 57, 35 ) ).toEqual( inside( 2 ) );
+		expect( out( 57, 30 ) ).toEqual( after( 2 ) );
+		expect( out( 57, 8 ) ).toEqual( after( 1 ) );
+		expect( out( 643, 692, true ) ).toEqual( after( 1 ) );
+		// With room, it's the same as with the mouse.
+		expect( out( 300, 262 ) ).toEqual( inside( 2 ) );
+		expect( out( 300, 260 ) ).toEqual( after( 2 ) );
 	} );
 
 	it( 'keeps its place over it, with a slight drift to the side', () => {
-		for ( const shift of [ 0, -20 ] ) {
-			const tree = treeFor( 4 );
-			expect(
-				subItemDestination( over( tree, 4, 0.5, shift ), tree )
-			).toMatchObject( { isOrigin: true } );
+		for ( const { id } of rows ) {
+			for ( const x of [ -39, 0, 39 ] ) {
+				const tree = treeFor( id );
+				expect(
+					subItemDestination(
+						dragOf( tree, [ [ x, over( id, 0.5 ) ] ] ),
+						tree
+					)
+				).toMatchObject( { isOrigin: true } );
+			}
 		}
 	} );
 
 	it( 'has nowhere to go away from the rows', () => {
-		const tree = treeFor( 1 );
-		const at = ( x, y ) =>
-			dropAtPointer( { x, y, shift: 0 }, shown, tree, own( tree ) );
-		expect( at( 120, 400 ) ).toBeNull();
-		expect( at( 1200, 100 ) ).toBeNull();
+		expect( dragOf( treeFor( 1 ), [ [ 0, 400 ] ] ) ).toBeNull();
+		expect( dragOf( treeFor( 1 ), [ [ 1100, 100 ] ] ) ).toBeNull();
 	} );
 
 	it( 'goes around a row that can not receive it, and stays where it was among its sub-items', () => {
-		const tree = treeFor( 6, { 5: { cortext_can_edit: false } } );
-		expect( over( tree, 5, 0.3 ) ).toEqual( {
-			zone: 'after',
-			targetId: 1,
-		} );
+		const y = over( 5, 0.9 );
 		expect(
-			over( treeFor( 6, { 1: { cortext_can_edit: false } } ), 2, 0.1 )
+			dragOf( treeFor( 6, { 5: { cortext_can_edit: false } } ), [
+				[ 0, y ],
+				[ 60, y ],
+			] )
+		).toEqual( after( 5 ) );
+		expect(
+			dragOf( treeFor( 6, { 1: { cortext_can_edit: false } } ), [
+				[ 0, over( 2, 0.1 ) ],
+			] )
 		).toBeNull();
 	} );
 
-	it( 'does not change its mind while the pointer stays still', () => {
+	it( 'stays among the sub-items of a row that opened during the drag', () => {
+		// Budget held inside Press, which then shows Photos.
+		const tree = treeFor( 6 );
+		const place = {
+			drop: inside( 2 ),
+			beforeId: 4,
+			fromX: 80,
+			openedId: 2,
+		};
+		const at = ( y, x = 120 ) =>
+			placeAtPointer( { x, y, isRtl: false }, shown, tree, place );
+		expect( at( over( 3, 0.2 ) ).drop ).toEqual( before( 3 ) );
+		expect( at( over( 3, 0.8 ), 80 ).drop ).toEqual( after( 3 ) );
+		expect( at( over( 1, 0.8 ) ) ).toMatchObject( {
+			drop: before( 2 ),
+			openedId: null,
+		} );
+	} );
+
+	it( 'does not change its mind while the pointer stays still, and never goes under itself', () => {
 		// Rows of several heights, and every row dragged: the gap a place
 		// opens moves the rows, which must not lead to another place.
 		for ( const height of [ 30, 41, 90, 300 ] ) {
@@ -184,32 +261,33 @@ describe( 'dropAtPointer', () => {
 			} );
 			for ( const { id } of rows ) {
 				const tree = treeFor( id, { 5: { cortext_can_edit: false } } );
-				for ( const shift of [ -60, 0, 60 ] ) {
-					let place = own( tree );
-					const settle = ( y ) => {
-						const drop = dropAtPointer(
-							{ x: 120, y, shift },
+				for ( const drift of [ -3, -1, 0, 1, 3 ] ) {
+					let place = ownPlace( tree, 120 );
+					const go = ( x, y ) => {
+						place = placeAtPointer(
+							{ x, y, isRtl: false },
 							sized,
 							tree,
 							place
 						);
-						place = {
-							drop,
-							beforeId:
-								drop?.zone === 'inside'
-									? place.beforeId
-									: gapBeforeId( drop, tree ),
-						};
 						return JSON.stringify( place );
 					};
 					const down = Array.from(
 						{ length: top + 60 },
 						( _, y ) => y - 30
 					);
-					const moved = [ ...down, ...down.reverse() ].filter(
-						( y ) => settle( y ) !== settle( y )
-					);
-					expect( moved ).toEqual( [] );
+					[ ...down, ...down.reverse() ].forEach( ( y, index ) => {
+						const x = 120 + ( ( index * drift ) % 200 );
+						const first = go( x, y );
+						expect( go( x, y ) ).toBe( first );
+						const to =
+							place.drop &&
+							subItemDestination( place.drop, tree );
+						expect( Boolean( to ) ).toBe( Boolean( place.drop ) );
+						expect( tree.movingIds.has( to?.parent ) ).toBe(
+							false
+						);
+					} );
 				}
 			}
 		}
@@ -217,8 +295,6 @@ describe( 'dropAtPointer', () => {
 } );
 
 describe( 'subItemDestination', () => {
-	const inside = ( targetId ) => ( { zone: 'inside', targetId } );
-
 	it( 'refuses loops', () => {
 		expect( subItemDestination( inside( 1 ), treeFor( 1 ) ) ).toBeNull();
 		expect( subItemDestination( inside( 3 ), treeFor( 1 ) ) ).toBeNull();
@@ -266,45 +342,42 @@ describe( 'subItemDestination', () => {
 	} );
 } );
 
-describe( 'nextKeyboardDrop', () => {
-	it( 'goes through every place, once each', () => {
+describe( 'nextKeyboardPlace', () => {
+	const press = ( tree, ...directions ) =>
+		directions.reduce(
+			( place, direction ) =>
+				place && nextKeyboardPlace( direction, place, tree ),
+			ownPlace( tree )
+		)?.drop;
+
+	it( 'goes from gap to gap with up and down', () => {
 		const tree = treeFor( 5 );
 		const visited = [];
-		let drop = null;
-		while ( ( drop = nextKeyboardDrop( 'up', drop, tree ) ) ) {
-			visited.push( `${ drop.zone }:${ drop.targetId }` );
+		let place = ownPlace( tree );
+		while ( ( place = nextKeyboardPlace( 'up', place, tree ) ) ) {
+			visited.push( place.drop );
 		}
 		expect( visited ).toEqual( [
-			'after:4',
-			'inside:4',
-			'after:2',
-			'after:3',
-			'inside:3',
-			'before:3',
-			'before:2',
-			'before:1',
+			after( 2 ),
+			before( 3 ),
+			before( 2 ),
+			before( 1 ),
 		] );
-		expect( nextKeyboardDrop( 'down', null, tree ) ).toEqual( {
-			zone: 'inside',
-			targetId: 6,
-		} );
+		expect( press( tree, 'down' ) ).toEqual( after( 6 ) );
+		expect( press( tree, 'down', 'down' ) ).toBeUndefined();
 	} );
 
-	it( 'goes in under the row before it, and out after its parent', () => {
+	it( 'changes level in a gap with in and out', () => {
 		const tree = treeFor( 5 );
-		const under = nextKeyboardDrop( 'in', null, tree );
-		expect( under ).toEqual( { zone: 'inside', targetId: 1 } );
+		expect( press( tree, 'in' ) ).toEqual( after( 4 ) );
+		expect( press( tree, 'in', 'in' ) ).toEqual( inside( 4 ) );
+		expect( press( tree, 'in', 'in', 'in' ) ).toBeUndefined();
 		// Back where it was.
-		expect( nextKeyboardDrop( 'out', under, tree ) ).toEqual( {
-			zone: 'after',
-			targetId: 1,
-		} );
-		expect( nextKeyboardDrop( 'out', null, treeFor( 2 ) ) ).toEqual( {
-			zone: 'after',
-			targetId: 1,
-		} );
-		expect( nextKeyboardDrop( 'out', null, tree ) ).toBeNull();
-		expect( nextKeyboardDrop( 'in', null, treeFor( 1 ) ) ).toBeNull();
+		expect( press( tree, 'in', 'out' ) ).toEqual( after( 1 ) );
+		expect( press( tree, 'down', 'in' ) ).toEqual( inside( 6 ) );
+		expect( press( treeFor( 2 ), 'out' ) ).toEqual( after( 1 ) );
+		expect( press( tree, 'out' ) ).toBeUndefined();
+		expect( press( treeFor( 1 ), 'in' ) ).toBeUndefined();
 	} );
 } );
 

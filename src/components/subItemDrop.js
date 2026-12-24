@@ -6,9 +6,13 @@ import { MAX_SUB_ITEM_DEPTH } from './subItems';
 /** How far one level sits from the next, as in SubItemsToggle.scss. */
 export const SUB_ITEM_INDENT = 24;
 
-// A drag down the table drifts sideways, so changing level takes a bit more
-// than the level's own width.
-const LEVEL_DRAG_DISTANCE = 28;
+// A drag up or down drifts sideways, so changing level takes more than the
+// level's own width, and counts from where the row reached the gap it's in.
+const LEVEL_DRAG_DISTANCE = 40;
+// A finger can't go past the edge of the screen, and the handle is close to
+// it: taking a row out of its parent may take less, down to this.
+const MIN_LEVEL_DRAG_DISTANCE = 16;
+const SCREEN_EDGE = 8;
 // How far past the first and last rows a drop still counts as next to them.
 const EDGE_REACH = 40;
 // The handle is at the table's edge, so taking a row out of its parent goes
@@ -127,38 +131,86 @@ function ancestorAt( id, depth, { byId, depthOf } ) {
 	return current;
 }
 
-// The drop between two rows that show one after the other. Where a branch
-// ends, the gap belongs to several levels: the row stays at its own when it
-// can, and moves in or out with the pointer.
-function dropInGap( previous, next, shift, tree ) {
+// The gaps between the rows, by number: gap 0 is above the first of `others`.
+function gapNumber( beforeId, { others } ) {
+	const index = others.findIndex( ( { id } ) => id === beforeId );
+	return index === -1 ? others.length : index;
+}
+
+const isAtOrUnder = ( id, ancestorId, { records } ) =>
+	id === ancestorId || isDescendantOf( id, ancestorId, records );
+
+// The level a row gets by going to a gap: its own, or the closest the rows
+// around the gap leave. In a row that opened during the drag, one of its
+// sub-items.
+function levelInGap( gap, tree, openedId ) {
+	const { depthOf, draggedId, others } = tree;
+	const level = depthOf( draggedId );
+	if ( gap === gapNumber( gapBeforeId( null, tree ), tree ) ) {
+		return level;
+	}
+	const previous = others[ gap - 1 ];
+	const nextDepth = others[ gap ] ? depthOf( others[ gap ].id ) : 0;
+	const previousDepth = previous ? depthOf( previous.id ) : 0;
+	const closest = Math.max( nextDepth, Math.min( previousDepth, level ) );
+	return openedId && previous && isAtOrUnder( previous.id, openedId, tree )
+		? Math.max( closest, depthOf( openedId ) + 1 )
+		: closest;
+}
+
+// The drop that puts the row in a gap at a level, or null when it can't go
+// there. The deepest level is inside the row above. Levels the rows below
+// don't leave free take it out of their parent, after all of them.
+function dropAtLevel( gap, level, tree ) {
+	const { depthOf, others } = tree;
+	const previous = others[ gap - 1 ];
+	const next = others[ gap ];
+	let drop;
 	if ( ! previous ) {
-		return next && { zone: 'before', targetId: next.id };
-	}
-	const { depthOf } = tree;
-	const nextDepth = next ? depthOf( next.id ) : 0;
-	const wanted = Math.max( 0, depthOf( tree.draggedId ) + shift );
-	if ( wanted < nextDepth && shift < 0 ) {
-		// Out of the branch the pointer is in the middle of.
-		return {
+		drop = next && { zone: 'before', targetId: next.id };
+	} else if ( level <= depthOf( previous.id ) ) {
+		drop = {
 			zone: 'after',
-			targetId: ancestorAt( previous.id, wanted, tree ),
+			targetId: ancestorAt( previous.id, level, tree ),
 		};
+	} else if ( next && depthOf( next.id ) >= level ) {
+		drop = { zone: 'before', targetId: next.id };
+	} else {
+		drop = { zone: 'inside', targetId: previous.id };
 	}
-	const previousDepth = depthOf( previous.id );
-	if ( nextDepth > previousDepth ) {
-		return { zone: 'before', targetId: next.id };
+	return subItemDestination( drop, tree ) ? drop : null;
+}
+
+// The drop in a gap, `shift` levels away from the one the row gets there.
+// Where it can't have that level, the closest it can on the way back.
+function dropInGap( gap, shift, tree, openedId ) {
+	const { depthOf, others } = tree;
+	const level = levelInGap( gap, tree, openedId );
+	const deepest = gap ? depthOf( others[ gap - 1 ].id ) + 1 : 0;
+	const wanted = Math.min( deepest, Math.max( 0, level + shift ) );
+	// Only the pointer takes a row out of the branch the gap is in.
+	const lowest = Math.min(
+		wanted,
+		others[ gap ] ? depthOf( others[ gap ].id ) : 0
+	);
+	const step = shift < 0 ? 1 : -1;
+	for (
+		let current = wanted;
+		current >= lowest && current <= Math.max( level, wanted );
+		current += step
+	) {
+		const drop = dropAtLevel( gap, current, tree );
+		if ( drop ) {
+			return drop;
+		}
 	}
-	if ( wanted > previousDepth && shift > 0 ) {
-		return { zone: 'inside', targetId: previous.id };
-	}
-	const depth = Math.min( previousDepth, Math.max( nextDepth, wanted ) );
-	return { zone: 'after', targetId: ancestorAt( previous.id, depth, tree ) };
+	return null;
 }
 
 /**
  * The row a drop opens the gap above.
  *
- * @param {?Object} drop `{ zone, targetId }`, not inside; null for the row's own place.
+ * @param {?Object} drop `{ zone, targetId }`, or null for the row's own place.
  * @param {Object}  tree From `dropTree`.
  * @return {?number} Its ID, or null at the end.
  */
@@ -166,65 +218,85 @@ export function gapBeforeId( drop, tree ) {
 	if ( drop?.zone === 'before' ) {
 		return drop.targetId;
 	}
-	const { byId, draggedId, others, records } = tree;
-	// Under everything it goes after.
-	const last = drop
-		? others.findLast(
-				( { id } ) =>
-					id === drop.targetId ||
-					isDescendantOf( id, drop.targetId, records )
-		  )
-		: byId.get( draggedId );
+	const { byId, draggedId, others } = tree;
+	// Under everything it goes after, unless that's gone since.
+	const last =
+		( drop &&
+			others.findLast( ( { id } ) =>
+				isAtOrUnder( id, drop.targetId, tree )
+			) ) ||
+		byId.get( draggedId );
 	return (
 		others.find( ( { menu_order: order } ) => order > last.menu_order )
 			?.id ?? null
 	);
 }
 
-// Which part of a row stands for a place inside it, in pixels from the side
-// the open gap is on. Past the middle the row goes to the other side, as in a
-// table without sub-items, so the place inside comes before it. A row much
-// taller than the gap keeps it next to the middle: closer to the edge, the
-// pointer would be there again once the gap changes sides.
-function insideRange( rowHeight, gapHeight ) {
-	const middle = rowHeight / 2;
-	return [ Math.max( rowHeight * 0.2, middle - gapHeight ), middle ];
+// How far a finger goes for each level out, so that all of them fit.
+function outDistance( room, levels ) {
+	return Math.min(
+		LEVEL_DRAG_DISTANCE,
+		Math.max(
+			MIN_LEVEL_DRAG_DISTANCE,
+			( room - SCREEN_EDGE ) / Math.max( 1, levels )
+		)
+	);
 }
 
 /**
- * The drop under the pointer. Crossing the middle of a row goes past it, and
- * stopping just before the middle goes inside.
+ * Where a drag starts: the row's own place.
+ *
+ * @param {Object}  tree  From `dropTree`.
+ * @param {?number} fromX Pointer position.
+ * @return {Object} `drop`, `{ zone, targetId }` or null; `beforeId`, the row
+ *                  under the gap the drag is in, or null at the end; `fromX`,
+ *                  where the pointer reached that gap; and `openedId`, the row
+ *                  that opened during the drag, while the gap is in it.
+ */
+export function ownPlace( tree, fromX = null ) {
+	return {
+		drop: null,
+		beforeId: gapBeforeId( null, tree ),
+		fromX,
+		openedId: null,
+	};
+}
+
+/**
+ * The place under the pointer. Up and down pick the gap, which changes at the
+ * middle of each row. Sideways picks the level, counting from where the
+ * pointer reached the gap, so what it drifts on the way there doesn't count.
  *
  * Rows count where they show once the current gap is open, so a gap that
  * opens under the pointer stays the one it's over.
  *
  * @param {Object}   pointer
- * @param {number}   pointer.x      Pointer position.
- * @param {number}   pointer.y      Pointer position.
- * @param {number}   pointer.shift  How far it moved towards deeper levels, in pixels.
- * @param {Object[]} rows           Rows on screen, as `{ rowId, rect }`, without the gap.
- * @param {Object}   tree           From `dropTree`.
- * @param {Object}   place          Where the drag is.
- * @param {?Object}  place.drop     The last drop.
- * @param {?number}  place.beforeId Row under the open gap.
- * @return {?Object} `{ zone, targetId }`, or null away from the rows. Where
- *                   the row can't go it stays in the last place it could.
+ * @param {number}   pointer.x           Pointer position.
+ * @param {number}   pointer.y           Pointer position.
+ * @param {boolean}  pointer.isRtl       Whether deeper levels are to the left.
+ * @param {?number}  pointer.screenWidth For a finger, which stays in the screen.
+ * @param {Object[]} rows                Rows on screen, as `{ rowId, rect }`, without the gap.
+ * @param {Object}   tree                From `dropTree`.
+ * @param {Object}   place               Where the drag is, like `ownPlace`.
+ * @return {Object} The next place, with no drop away from the rows. Where the
+ *                  row can't go it stays in the last place it could.
  */
-export function dropAtPointer(
-	{ x, y, shift: distance },
+export function placeAtPointer(
+	{ x, y, isRtl, screenWidth },
 	rows,
 	tree,
-	{ drop, beforeId }
+	place
 ) {
+	const away = ownPlace( tree, x );
 	const dragged = rows.find( ( { rowId } ) => rowId === tree.draggedId );
 	if ( ! dragged ) {
-		return null;
+		return away;
 	}
 	const { left, width, height } = dragged.rect;
 	const { offsets, top: gapTop } = openGap(
 		rows,
 		tree.movingIds,
-		beforeId,
+		place.beforeId,
 		height
 	);
 	const shown = rows
@@ -243,125 +315,90 @@ export function dropAtPointer(
 			Math.max( gapTop + height, last ? last.top + last.height : 0 ) +
 				EDGE_REACH
 	) {
-		return null;
+		return away;
 	}
 
-	const shift = Math.trunc( distance / LEVEL_DRAG_DISTANCE );
-	const { others } = tree;
-	const dropAt = ( gap ) => {
-		const next = dropInGap( others[ gap - 1 ], others[ gap ], shift, tree );
-		return subItemDestination( next, tree ) ? next : drop;
-	};
+	let gap = gapNumber( place.beforeId, tree );
 	const over = shown.find( ( row ) => y < row.top + row.height ) ?? last;
-	if ( ! over || ( y >= gapTop && y < gapTop + height ) ) {
-		const index = others.findIndex( ( { id } ) => id === beforeId );
-		return dropAt( index === -1 ? others.length : index );
+	if ( over && ( y < gapTop || y >= gapTop + height ) ) {
+		gap =
+			gapNumber( over.rowId, tree ) +
+			( y < over.top + over.height / 2 ? 0 : 1 );
 	}
-	const wanted = Math.max( 0, tree.depthOf( tree.draggedId ) + shift );
-	if ( shift < 0 && tree.depthOf( over.rowId ) > wanted ) {
-		// Pulled out of the branch it's over, wherever in it the pointer is:
-		// the gap opens at the branch's end, away from the pointer.
-		const out = {
-			zone: 'after',
-			targetId: ancestorAt( over.rowId, wanted, tree ),
-		};
-		return subItemDestination( out, tree ) ? out : drop;
-	}
-	const isBelowGap = over.top >= gapTop;
-	const fromGap = isBelowGap ? y - over.top : over.top + over.height - y;
-	const [ start, end ] = insideRange( over.height, height );
-	const inside = { zone: 'inside', targetId: over.rowId };
-	if (
-		fromGap > start &&
-		fromGap < end &&
-		subItemDestination( inside, tree )
-	) {
-		return inside;
-	}
-	const index = others.findIndex( ( { id } ) => id === over.rowId );
-	return dropAt( isBelowGap === fromGap < end ? index : index + 1 );
+	const beforeId = tree.others[ gap ]?.id ?? null;
+	const fromX = beforeId === place.beforeId ? place.fromX ?? x : x;
+	const previous = tree.others[ gap - 1 ];
+	const openedId =
+		place.openedId &&
+		previous &&
+		isAtOrUnder( previous.id, place.openedId, tree )
+			? place.openedId
+			: null;
+	const distance = isRtl ? fromX - x : x - fromX;
+	const shift = Math.trunc(
+		distance /
+			( distance < 0 && screenWidth
+				? outDistance(
+						isRtl ? screenWidth - fromX : fromX,
+						levelInGap( gap, tree, openedId )
+				  )
+				: LEVEL_DRAG_DISTANCE )
+	);
+	const drop = dropInGap( gap, shift, tree, openedId );
+	return drop ? { drop, beforeId, fromX, openedId } : place;
 }
-
-function allowed( drop, tree ) {
-	return subItemDestination( drop, tree ) ? drop : null;
-}
-
-// Every place the row can go, top to bottom, and the one it has.
-function placesInOrder( tree ) {
-	const { byId, depthOf, others } = tree;
-	const drops = others.length
-		? [ { zone: 'before', targetId: others[ 0 ].id } ]
-		: [];
-	others.forEach( ( { id }, index ) => {
-		const nextDepth = others[ index + 1 ]
-			? depthOf( others[ index + 1 ].id )
-			: 0;
-		if ( nextDepth > depthOf( id ) ) {
-			drops.push( { zone: 'before', targetId: others[ index + 1 ].id } );
-			return;
-		}
-		drops.push( { zone: 'inside', targetId: id } );
-		for (
-			let current = id;
-			current && depthOf( current ) >= nextDepth;
-			current = byId.get( current ).parent
-		) {
-			drops.push( { zone: 'after', targetId: current } );
-		}
-	} );
-	return drops
-		.map( ( drop ) => ( {
-			drop,
-			destination: subItemDestination( drop, tree ),
-		} ) )
-		.filter( ( { destination } ) => destination );
-}
-
-const samePlace = ( a, b ) => a.parent === b.parent && a.index === b.index;
 
 /**
- * Where an arrow key takes a row dragged with the keyboard. Up and down go
- * through every place; `out` takes it out of its parent, right after it, and
- * `in` puts it under the row before it.
+ * Where an arrow key takes a row dragged with the keyboard. Like with the
+ * pointer, up and down go from gap to gap, and `in` and `out` change the
+ * level.
  *
  * @param {'up'|'down'|'in'|'out'} direction
- * @param {?Object}                drop      Where it is now, or null for its own place.
+ * @param {Object}                 from      Where the drag is, like `ownPlace`.
  * @param {Object}                 tree      From `dropTree`.
- * @return {?Object} `{ zone, targetId }`, or null when there is nowhere to go.
+ * @return {?Object} The next place, or null when there is nowhere to go.
  */
-export function nextKeyboardDrop( direction, drop, tree ) {
-	const current = subItemDestination( drop, tree ) ?? {
-		...tree.origin,
-		siblings: tree.records.filter(
-			( { id, parent } ) =>
-				parent === tree.origin.parent && id !== tree.draggedId
-		),
-	};
-	if ( direction === 'out' ) {
-		return allowed(
-			current.parent && { zone: 'after', targetId: current.parent },
-			tree
-		);
+export function nextKeyboardPlace( direction, from, tree ) {
+	const { drop, openedId } = from;
+	const { depthOf, draggedId, others } = tree;
+	const goTo = ( next ) => ( {
+		drop: next,
+		beforeId: gapBeforeId( next, tree ),
+		fromX: null,
+		openedId,
+	} );
+	// Taken out of a parent, the row is in the gap under all its sub-items.
+	const gap = gapNumber( gapBeforeId( drop, tree ), tree );
+	if ( direction === 'up' || direction === 'down' ) {
+		const step = direction === 'down' ? 1 : -1;
+		for (
+			let next = gap + step;
+			next >= 0 && next <= others.length;
+			next += step
+		) {
+			const found = dropInGap( next, 0, tree, openedId );
+			if ( found ) {
+				return goTo( found );
+			}
+		}
+		return null;
 	}
-	if ( direction === 'in' ) {
-		const previous = current.siblings[ current.index - 1 ];
-		return allowed(
-			previous && { zone: 'inside', targetId: previous.id },
-			tree
-		);
+	const step = direction === 'in' ? 1 : -1;
+	const deepest = gap ? depthOf( others[ gap - 1 ].id ) + 1 : 0;
+	const current = drop
+		? subItemDropDepth( drop, tree )
+		: depthOf( draggedId );
+	for (
+		let level = current + step;
+		level >= 0 && level <= deepest;
+		level += step
+	) {
+		const found = dropAtLevel( gap, level, tree );
+		if ( found ) {
+			return goTo( found );
+		}
 	}
-	const places = placesInOrder( tree );
-	const at = places.findIndex( ( { destination } ) =>
-		samePlace( destination, current )
-	);
-	const isNext = ( { destination }, index ) =>
-		( direction === 'down' ? index > at : index < at ) &&
-		! samePlace( destination, current );
-	const next =
-		direction === 'down'
-			? places.find( isNext )
-			: places.findLast( isNext );
-	return next?.drop ?? null;
+	return null;
 }
 
 /**

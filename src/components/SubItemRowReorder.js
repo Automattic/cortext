@@ -29,12 +29,13 @@ import {
 } from './sidebar/useSidebarDnd';
 import {
 	SUB_ITEM_INDENT,
-	dropAtPointer,
 	dropTree,
 	gapBeforeId,
 	moveBack,
 	moveForDrop,
-	nextKeyboardDrop,
+	nextKeyboardPlace,
+	ownPlace as ownPlaceIn,
+	placeAtPointer,
 	subItemDestination,
 	subItemDropDepth,
 } from './subItemDrop';
@@ -61,9 +62,10 @@ function rowTitle( row ) {
 }
 
 /**
- * Dragging in a table or a list that shows sub-items under their parent. A row goes
- * between two others, at the level the pointer picks, or inside one. The
- * rules come from the sidebar's tree, and everything on screen from
+ * Dragging in a table or a list that shows sub-items under their parent. Up and
+ * down pick the gap between two rows where the dragged one goes, and sideways
+ * its level, down to inside the row above. The rules for where a row can go
+ * come from the sidebar's tree, and everything on screen from
  * DataViewRowReorder, like in the other views.
  *
  * A row's sub-items go along, tucked in while it's dragged: the gap has the
@@ -96,12 +98,10 @@ export default function SubItemRowReorder( {
 	onMoved,
 } ) {
 	const [ draggedRow, setDraggedRow ] = useState( null );
-	// Where the row would go and the row the gap is open above. Over the
-	// middle of a row the last gap stays, so nothing moves under the pointer.
+	// Where the row would go and the row the gap is open above.
 	const [ place, setPlace ] = useState( null );
 	const [ , setKeyboardMoves ] = useState( 0 );
 	const isSavingRef = useRef( false );
-	const startXRef = useRef( null );
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( noticesStore );
 
@@ -119,56 +119,42 @@ export default function SubItemRowReorder( {
 
 	const placeOf = useCallback( ( drop ) => {
 		const current = latestRef.current;
-		if ( ! current.tree ) {
-			return null;
-		}
-		return {
-			drop,
-			beforeId:
-				drop?.zone === 'inside' && current.place
-					? current.place.beforeId
-					: gapBeforeId(
-							drop?.zone === 'inside' ? null : drop,
-							current.tree
-					  ),
-		};
+		return current.tree
+			? { drop, beforeId: gapBeforeId( drop, current.tree ) }
+			: null;
 	}, [] );
-	// The next pointer position is read against this place, before it renders.
-	const goTo = useCallback(
-		( drop ) => {
-			latestRef.current.place = placeOf( drop );
-			return latestRef.current.place;
-		},
-		[ placeOf ]
-	);
 
 	const detectDrop = useCallback(
-		( { pointerCoordinates }, renderedRows ) => {
+		( { pointerCoordinates, droppableContainers }, renderedRows ) => {
 			const current = latestRef.current;
 			if ( ! current.tree ) {
 				return [];
 			}
-			const isRtl = current.draggedRow?.previewDirection === 'rtl';
-			current.place ??= placeOf( null );
+			// The next pointer position is read against this place, before
+			// it renders.
+			current.dragPlace ??= ownPlaceIn(
+				current.tree,
+				pointerCoordinates?.x
+			);
 			if ( pointerCoordinates ) {
-				startXRef.current ??= pointerCoordinates.x;
-				const distance = pointerCoordinates.x - startXRef.current;
-				goTo(
-					dropAtPointer(
-						{
-							...pointerCoordinates,
-							shift: isRtl ? -distance : distance,
-						},
-						renderedRows,
-						current.tree,
-						current.place
-					)
+				current.dragPlace = placeAtPointer(
+					{
+						...pointerCoordinates,
+						isRtl: current.draggedRow?.previewDirection === 'rtl',
+						screenWidth: current.screenWidth,
+					},
+					renderedRows,
+					current.tree,
+					current.dragPlace
 				);
 			}
-			const { drop } = current.place;
-			return drop ? [ { id: dropId( drop ) } ] : [];
+			// The library announces a place once, so not before it's there.
+			const { drop } = current.dragPlace;
+			return droppableContainers.filter(
+				( { id } ) => drop && id === dropId( drop )
+			);
 		},
-		[ goTo, placeOf ]
+		[]
 	);
 
 	// The box the row lands on, in a gap for it alone or, as it lands, for its
@@ -200,9 +186,10 @@ export default function SubItemRowReorder( {
 					: rect.height
 			);
 			const target = { ...rect, top };
-			const isInside = drop?.zone === 'inside' && ! isLanding;
-			const over =
-				isInside &&
+			const parent =
+				drop?.zone === 'inside' &&
+				! isLanding &&
+				! subItemDestination( drop, tree )?.isOrigin &&
 				renderedRows.find( ( { rowId } ) => rowId === drop.targetId );
 			const indent =
 				SUB_ITEM_INDENT *
@@ -215,21 +202,18 @@ export default function SubItemRowReorder( {
 					[ ...offsets ].map( ( [ id, y ] ) => [ id, { x: 0, y } ] )
 				),
 				target,
-				isInside,
-				placeholder: over
-					? {
-							...over.rect,
-							top:
-								over.rect.top +
-								( offsets.get( over.rowId ) ?? 0 ),
-					  }
-					: {
-							...target,
-							left:
-								target.left +
-								( previewDirection === 'rtl' ? 0 : indent ),
-							width: target.width - indent,
-					  },
+				placeholder: {
+					...target,
+					left:
+						target.left +
+						( previewDirection === 'rtl' ? 0 : indent ),
+					width: target.width - indent,
+				},
+				// The row it goes inside of, which the copy leaves in sight.
+				parent: parent && {
+					...parent.rect,
+					top: parent.rect.top + ( offsets.get( parent.rowId ) ?? 0 ),
+				},
 			};
 		},
 		[ draggedId, placeOf, tree ]
@@ -248,49 +232,46 @@ export default function SubItemRowReorder( {
 			if ( current.draggedRow.previewDirection === 'rtl' ) {
 				direction = { in: 'out', out: 'in' }[ direction ] ?? direction;
 			}
-			const next = nextKeyboardDrop(
+			const next = nextKeyboardPlace(
 				direction,
-				current.place?.drop,
+				current.dragPlace ?? ownPlaceIn( current.tree ),
 				current.tree
 			);
 			const { collisionRect } = context;
 			if ( ! next || ! collisionRect ) {
 				return undefined;
 			}
-			const { target, placeholder, isInside } = current.displacement(
-				renderedRows,
-				goTo( next )
-			);
+			current.dragPlace = next;
+			const { target } = current.displacement( renderedRows, next );
 			// The library may scroll the table instead of moving the copy, and
 			// then it wouldn't look for the new place.
 			setKeyboardMoves( ( count ) => count + 1 );
-			return {
-				x: collisionRect.left,
-				y: ( isInside ? placeholder : target ).top,
-			};
+			return { x: collisionRect.left, y: target.top };
 		},
-		[ goTo ]
+		[]
 	);
 
-	const start = useCallback( ( row ) => {
-		startXRef.current = null;
-		latestRef.current.place = null;
+	const start = useCallback( ( row, isTouch ) => {
+		latestRef.current.screenWidth = isTouch
+			? row.el.ownerDocument.defaultView.innerWidth
+			: null;
+		latestRef.current.dragPlace = null;
 		latestRef.current.draggedRow = row;
 		setPlace( null );
 		setDraggedRow( row );
 	}, [] );
 	const finish = useCallback( () => {
-		latestRef.current.place = null;
+		latestRef.current.dragPlace = null;
 		setPlace( null );
 		setDraggedRow( null );
 	}, [] );
 	const dropFrom = useCallback(
 		( over ) => {
-			const next = goTo( parseDropId( over?.id ) );
+			const next = placeOf( parseDropId( over?.id ) );
 			setPlace( next );
 			return next;
 		},
-		[ goTo ]
+		[ placeOf ]
 	);
 	const ownPlace = useCallback( () => {
 		setPlace( null );
@@ -311,10 +292,14 @@ export default function SubItemRowReorder( {
 			return undefined;
 		}
 		onPreload( restingId );
-		const timer = setTimeout(
-			() => onExpand( restingId ),
-			AUTO_EXPAND_DELAY
-		);
+		const timer = setTimeout( () => {
+			// Its sub-items show up under the pointer, and the row stays one
+			// of them.
+			if ( latestRef.current.dragPlace ) {
+				latestRef.current.dragPlace.openedId = restingId;
+			}
+			onExpand( restingId );
+		}, AUTO_EXPAND_DELAY );
 		return () => clearTimeout( timer );
 	}, [ onExpand, onPreload, restingId ] );
 
@@ -419,50 +404,50 @@ export default function SubItemRowReorder( {
 	);
 
 	// What a drop saves and where it lands, or null when nothing changes.
-	const requestFor = useCallback( ( over ) => {
-		const current = latestRef.current;
-		const to = parseDropId( over?.id );
-		const destination =
-			to && current.tree ? subItemDestination( to, current.tree ) : null;
-		setPlace( null );
-		if ( ! destination || destination.isOrigin ) {
-			return null;
-		}
-		const sort = current.view?.sort?.field ? current.view.sort : null;
-		const isSorted = Boolean( sort ) && sort.field !== MANUAL_SORT_ID;
-		const isInside = to.zone === 'inside';
-		const target = current.tree.byId.get( to.targetId ).row;
-		const clearsSort = isSorted && ! isInside;
-		if ( ! clearsSort ) {
-			indentCopy(
-				current.draggedRow,
-				subItemDropDepth( to, current.tree )
-			);
-		}
-		return {
-			move: moveForDrop( current.tree.draggedId, to, destination ),
-			back: moveBack( current.tree ),
-			sort,
-			// Inside a row the sort finds its place. Between two rows it's
-			// placed by hand, which clears the sort.
-			keepsOrder: isSorted && isInside,
-			clearsSort,
-			reload:
-				isInside &&
-				target.child_count > 0 &&
-				! current.expandedIds.has( target.id ),
-			landing: {
-				drop: to,
-				// Inside a row it goes last.
-				beforeId: gapBeforeId( { ...to, zone: 'after' }, current.tree ),
-				isLanding: true,
-			},
-			duration:
-				current.tree.movingIds.size > 1 || isInside
-					? DROP_RETURN_DURATION
-					: DROP_MOVE_DURATION,
-		};
-	}, [] );
+	const requestFor = useCallback(
+		( over ) => {
+			const current = latestRef.current;
+			const to = parseDropId( over?.id );
+			const destination =
+				to && current.tree
+					? subItemDestination( to, current.tree )
+					: null;
+			setPlace( null );
+			if ( ! destination || destination.isOrigin ) {
+				return null;
+			}
+			const sort = current.view?.sort?.field ? current.view.sort : null;
+			const isSorted = Boolean( sort ) && sort.field !== MANUAL_SORT_ID;
+			const isInside = to.zone === 'inside';
+			const target = current.tree.byId.get( to.targetId ).row;
+			const clearsSort = isSorted && ! isInside;
+			if ( ! clearsSort ) {
+				indentCopy(
+					current.draggedRow,
+					subItemDropDepth( to, current.tree )
+				);
+			}
+			return {
+				move: moveForDrop( current.tree.draggedId, to, destination ),
+				back: moveBack( current.tree ),
+				sort,
+				// Inside a row the sort finds its place. Between two rows it's
+				// placed by hand, which clears the sort.
+				keepsOrder: isSorted && isInside,
+				clearsSort,
+				reload:
+					isInside &&
+					target.child_count > 0 &&
+					! current.expandedIds.has( target.id ),
+				landing: { ...placeOf( to ), isLanding: true },
+				duration:
+					current.tree.movingIds.size > 1
+						? DROP_RETURN_DURATION
+						: DROP_MOVE_DURATION,
+			};
+		},
+		[ placeOf ]
+	);
 
 	const accessibility = useMemo(
 		() => ( {

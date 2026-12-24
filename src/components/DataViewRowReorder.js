@@ -750,7 +750,7 @@ function appendPlainPreviewContent( node, cells ) {
 	}
 }
 
-// `isAside` moves it off the row under it, which it would go inside of.
+// `isAside` moves it off the row it would go inside of.
 function RowDragPreview( { row, isAside = false } ) {
 	const contentRef = useRef( null );
 	// The table row can be much wider than the visible block because DataViews
@@ -1586,13 +1586,15 @@ function RowGapDropZone( { gap, activeDrop } ) {
 
 // A dashed outline where the dragged row will land: the gap the other rows
 // open, or the row's own place while nothing moves. It follows the gap with
-// the rows' transition, and the preview covers it when it lands.
-function RowDropPlaceholder( { rect, isGrid } ) {
+// the rows' transition, and the preview covers it when it lands. With
+// `isParent`, a solid one around the row it goes inside of.
+function RowDropPlaceholder( { rect, isGrid, isParent } ) {
 	return (
 		<div
 			className={
 				'cortext-row-drop-placeholder' +
-				( isGrid ? ' cortext-row-drop-placeholder--card' : '' )
+				( isGrid ? ' cortext-row-drop-placeholder--card' : '' ) +
+				( isParent ? ' cortext-row-drop-placeholder--parent' : '' )
 			}
 			style={ {
 				position: 'fixed',
@@ -1955,7 +1957,10 @@ export default function DataViewRowReorder( {
 			)
 				? row?.el
 				: null;
-			levelsRef.current?.start( row );
+			levelsRef.current?.start(
+				row,
+				event.activatorEvent?.pointerType === 'touch'
+			);
 			setActiveRow( row );
 			setVisualRow( row );
 			suppressRowHover();
@@ -2482,6 +2487,9 @@ export default function DataViewRowReorder( {
 					isGrid={ usesGridItems( view ) }
 				/>
 			) : null }
+			{ activeRow && displacement?.parent ? (
+				<RowDropPlaceholder rect={ displacement.parent } isParent />
+			) : null }
 			<DragOverlay
 				dropAnimation={ animateRowDrop }
 				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
@@ -2489,7 +2497,7 @@ export default function DataViewRowReorder( {
 				{ activeRow ? (
 					<RowDragPreview
 						row={ activeRow }
-						isAside={ displacement?.isInside }
+						isAside={ Boolean( displacement?.parent ) }
 					/>
 				) : null }
 			</DragOverlay>
