@@ -51,8 +51,34 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Show a link with its title.** Paste a link to any other page and pick Mention to show it as a chip with the page's title and the site's icon. Click it to open the page in a new tab.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. Pages that can be embedded, like a YouTube video, also offer Embed. You can also insert the "Bookmark" block and paste the link there.
 - **Paste from Notion.** Copy blocks in Notion, like a whole template page, and paste them into a document. Callouts, toggles, to-dos, columns and tables are pasted as Cortext blocks, and images from public Notion pages are copied to the media library while you keep writing; a notice says when any couldn't be. Paste on the title and the blocks go below it. Notion leaves databases out of a copy, so they're pasted as links. Cells selected in a database's table are pasted as a table, without column names, and rows only as their titles. To get a whole database, import its page; if it isn't yours, duplicate it into your own Notion first.
-- **Publish.** Publish a document to show it on your public site. Published documents take Cortext's look by default; a site admin can change that look, or hand them to the site's WordPress theme, on Appearance's Readers tab. A published document in a collection shows its properties under its title, as they look in the editor. Empty and hidden properties are left out. A collection view on a published page gives visitors the documents and properties that view shows, and nothing else from the collection. Publishing a page also makes public the collections it shows, but only there: to give a collection a page of its own, publish the collection too. That page shows every property until you hide some in its view.
+- **Publish.** Publish a document to show it on your public site. [Who can see a document](#who-can-see-a-document) explains what changes. Published documents take Cortext's look by default; a site admin can change that look, or hand them to the site's WordPress theme, on Appearance's Readers tab. A published document in a collection shows its properties under its title, as they look in the editor. Empty and hidden properties are left out. A collection view on a published page gives visitors the documents and properties that view shows, and nothing else from the collection. Publishing a page also makes public the collections it shows, but only there: to give a collection a page of its own, publish the collection too. That page shows every property until you hide some in its view.
 - **See what's published.** Once something is published, Published shows up in the sidebar, next to Traits. It lists every published document you can edit, with a link to its page, and says which ones ask for a password. A collection that's public only in other pages links to one that shows it. Documents that visitors see only as rows of a published collection aren't listed, since they have no page of their own.
+
+## Who can see a document
+
+```mermaid
+flowchart TB
+    subgraph states [" "]
+        direction LR
+        draft["<b>Draft</b><br>No title yet"]
+        private["<b>Private</b><br>Its author, administrators<br>and editors"]
+        published["<b>Published</b><br>Anyone"]
+        draft -->|Add a title| private
+        private -->|Publish| published
+        published -->|Unpublish| private
+    end
+    away["<b>Archive</b> or <b>Trash</b><br>Off your site"]
+    states -->|Archive or Move to Trash| away
+    away -->|Unarchive or Restore| states
+    style states fill:none,stroke:#888
+```
+
+- **Draft.** A new document without a title is a draft, with no Publish button. It becomes private the first time it's saved with a title.
+- **Private.** Only people in Cortext can open it: its author, and the site's administrators and editors. Private doesn't mean "only me".
+- **Published.** Anyone can open it on your site.
+- **Archive and Trash.** Unarchiving or restoring a document brings back the state it had, so a published one is public again.
+
+Documents in a collection start private too, even without a title. A published view shows visitors the documents that view shows, private ones included, though they can't open them.
 
 ## Getting around
 
