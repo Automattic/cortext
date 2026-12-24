@@ -75,4 +75,28 @@ final class Test_Desktop_Document_Links extends BaseTestCase {
 
 		$this->assertSame( 10, has_action( 'template_redirect', array( $links, 'redirect_to_app' ) ) );
 	}
+
+	public function test_addresses_without_a_document_open_the_app_home(): void {
+		$location = null;
+		$stop     = static function ( string $to ) use ( &$location ): void {
+			$location = $to;
+			throw new \RuntimeException( 'redirected' );
+		};
+		add_filter( 'wp_redirect', $stop );
+
+		$previous            = $GLOBALS['wp_query'] ?? null;
+		$GLOBALS['wp_query'] = new \WP_Query();
+		$GLOBALS['wp_query']->set( 'post_type', 'crtxt_document' );
+		$GLOBALS['wp_query']->set( 'crtxt_document', '' );
+		try {
+			( new DesktopDocumentLinks() )->redirect_to_app();
+		} catch ( \RuntimeException $redirected ) {
+			unset( $redirected );
+		} finally {
+			remove_filter( 'wp_redirect', $stop );
+			$GLOBALS['wp_query'] = $previous;
+		}
+
+		$this->assertSame( DesktopDocumentLinks::app_url( null ), $location );
+	}
 }

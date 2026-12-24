@@ -47,6 +47,31 @@ test( 'document links are runtime permalinks only', () => {
 	);
 	assert.equal(
 		isDocumentLinkUrl(
+			`${ RUNTIME_ORIGIN }/?crtxt_document=library%2Fmusic-catalog#tracks`,
+			RUNTIME_ORIGIN
+		),
+		true
+	);
+	for ( const url of [
+		'/?crtxt_document=notes&page=2',
+		'/?page=2&crtxt_document=notes',
+		'/?crtxt_document=notes&crtxt_document=other',
+		'/?crtxt_document[]=notes',
+		'/?crtxt_document=',
+		'/?post_type=crtxt_document&crtxt_document=',
+		'/?p=12&post_type=crtxt_document&crtxt_document=',
+		'/?name=notes&post_type=crtxt_document&crtxt_document=',
+		'/wp-admin/?crtxt_document=notes',
+		'/index.php?crtxt_document=notes',
+	] ) {
+		assert.equal(
+			isDocumentLinkUrl( `${ RUNTIME_ORIGIN }${ url }`, RUNTIME_ORIGIN ),
+			false,
+			url
+		);
+	}
+	assert.equal(
+		isDocumentLinkUrl(
 			'https://example.com/?crtxt_document=notes',
 			RUNTIME_ORIGIN
 		),

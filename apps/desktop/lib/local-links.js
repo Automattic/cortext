@@ -59,12 +59,19 @@ function isAttachmentUrl( url, runtimeOrigin ) {
 	return new URL( url ).pathname.startsWith( UPLOADS_PATH );
 }
 
-// Document permalinks, as `get_permalink()` writes them on desktop. The site
-// redirects them to the document in the app.
+// Document permalinks, exactly as `get_permalink()` writes them on desktop. The
+// site redirects them to the document in the app.
 function isDocumentLinkUrl( url, runtimeOrigin ) {
+	if ( ! hasOrigin( url, runtimeOrigin ) ) {
+		return false;
+	}
+	const { pathname, searchParams } = new URL( url );
+	const params = [ ...searchParams.keys() ];
 	return (
-		hasOrigin( url, runtimeOrigin ) &&
-		new URL( url ).searchParams.has( 'crtxt_document' )
+		pathname === '/' &&
+		params.length === 1 &&
+		params[ 0 ] === 'crtxt_document' &&
+		searchParams.get( 'crtxt_document' ) !== ''
 	);
 }
 

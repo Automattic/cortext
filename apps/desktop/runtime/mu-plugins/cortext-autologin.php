@@ -36,7 +36,20 @@ add_filter(
 			return $user_id;
 		}
 		$admin = get_user_by( 'login', 'admin' );
-		return $admin ? $admin->ID : $user_id;
+		if ( ! $admin ) {
+			return $user_id;
+		}
+		// Core sets this for cookie logins, which this login stands in for, so
+		// REST requests follow the same nonce rules as on any WordPress site.
+		$GLOBALS['wp_rest_auth_cookie'] = true;
+		return $admin->ID;
 	},
 	9999
+);
+
+// Nonces and signatures belong to one launch, like the token they derive from.
+// The filter runs for every key scheme, before anything has asked for one.
+add_filter(
+	'salt',
+	static fn( string $salt ): string => hash_hmac( 'sha256', $salt, (string) getenv( 'CORTEXT_DESKTOP_AUTH_TOKEN' ) )
 );
