@@ -159,3 +159,18 @@ export function getEditorSettings( { canCreateChild = true } = {} ) {
 		? cachedSettings.withChildren
 		: cachedSettings.withoutChildren;
 }
+
+// Previews only show blocks. The page has a single upload queue, and WordPress
+// gives it the settings of whichever editor mounts last, unless `mediaUpload`
+// is marked as already set up. A preview has to leave the open editor's alone.
+function previewMediaUpload() {}
+previewMediaUpload.__isMediaUploadInterceptor = true;
+
+// Preview mode also turns off editor shortcuts.
+export function getPreviewSettings() {
+	return {
+		...getEditorSettings(),
+		mediaUpload: previewMediaUpload,
+		isPreviewMode: true,
+	};
+}

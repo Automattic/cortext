@@ -3,11 +3,7 @@
  * list.
  */
 
-import {
-	BlockContextProvider,
-	BlockPreview,
-	privateApis as blockEditorPrivateApis,
-} from '@wordpress/block-editor';
+import { BlockContextProvider, BlockPreview } from '@wordpress/block-editor';
 import { parse } from '@wordpress/blocks';
 import { store as coreStore, useEntityRecord } from '@wordpress/core-data';
 import { useRegistry, useSelect } from '@wordpress/data';
@@ -28,13 +24,9 @@ import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import useStampPreviewFrame from '../hooks/useStampPreviewFrame';
-import { unlock } from '../lock-unlock';
 import { POST_TYPE } from './page-queries';
+import PreviewEditor from './PreviewEditor';
 import { SkeletonLine } from './Skeleton';
-
-// The public provider removes the theme and layout settings that the preview
-// needs to match the canvas.
-const { ExperimentalBlockEditorProvider } = unlock( blockEditorPrivateApis );
 
 const PREVIEW_ICON_SIZE = 24;
 // BlockPreview scales this viewport to fit the pane while preserving wide and
@@ -49,7 +41,6 @@ const MAX_PREVIEW_SEGMENTS = 3;
 const DATA_VIEW_BLOCK = 'cortext/data-view';
 const SKELETON_DELAY_MS = 120;
 const SKELETON_LINE_WIDTHS = [ '92%', '84%', '96%', '61%', '88%', '73%' ];
-const EMPTY_BLOCKS = [];
 const EMPTY_DOCUMENTS = [];
 // Only the fields the pane reads. Asking for `content.raw` alone also spares
 // the server from rendering the content.
@@ -347,7 +338,7 @@ function PreviewSkeleton() {
 }
 
 function PreviewBody( { content, postId, editorModule } ) {
-	const { getEditorSettings } = editorModule;
+	const { getPreviewSettings } = editorModule;
 	const registry = useRegistry();
 	const parsed = useMemo(
 		() =>
@@ -386,10 +377,10 @@ function PreviewBody( { content, postId, editorModule } ) {
 		[ editorModule, parsed, postId, registry, signature ]
 	);
 	// Memoize settings because the provider reapplies them when the object
-	// changes. Preview mode disables editor shortcuts.
+	// changes.
 	const settings = useMemo(
-		() => ( { ...getEditorSettings(), isPreviewMode: true } ),
-		[ getEditorSettings ]
+		() => getPreviewSettings(),
+		[ getPreviewSettings ]
 	);
 	const segments = useMemo( () => previewSegments( blocks ), [ blocks ] );
 
@@ -400,10 +391,7 @@ function PreviewBody( { content, postId, editorModule } ) {
 	// Pass the document context through the preview iframe for post-aware
 	// blocks. Tables render out here, in the app's own document.
 	return (
-		<ExperimentalBlockEditorProvider
-			value={ EMPTY_BLOCKS }
-			settings={ settings }
-		>
+		<PreviewEditor settings={ settings }>
 			<BlockContextProvider value={ { postId, postType: POST_TYPE } }>
 				{ segments.map( ( segment, index ) =>
 					segment.type === 'table' ? (
@@ -427,7 +415,7 @@ function PreviewBody( { content, postId, editorModule } ) {
 					)
 				) }
 			</BlockContextProvider>
-		</ExperimentalBlockEditorProvider>
+		</PreviewEditor>
 	);
 }
 
