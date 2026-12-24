@@ -384,7 +384,7 @@ function CommandPaletteContents( {
 	const isFiltering = filters.length > 0;
 	const isSearching =
 		isPaletteOpen && ! prompt && ( Boolean( search ) || isFiltering );
-	const filterValues = useFilterValues( isSearching );
+	const filterValues = useFilterValues( isPaletteOpen );
 	const currentKey = isSearching ? searchKey( search, filters ) : '';
 	useDocumentSearch(
 		isSearching ? searchKey( search && debouncedSearch, filters ) : '',
@@ -398,6 +398,10 @@ function CommandPaletteContents( {
 
 	const isDocumentSearchPending =
 		Boolean( currentKey ) && result.key !== currentKey;
+	const hasFilterRow = isPaletteOpen && ! prompt && trialMode !== 'b';
+	// The opening list stays until the first filter's documents arrive, so
+	// it doesn't empty in between.
+	const showsOpeningList = ! search && ( ! isFiltering || result.key === '' );
 
 	useEffect( () => {
 		if ( isPaletteOpen ) {
@@ -539,7 +543,7 @@ function CommandPaletteContents( {
 			entries,
 		} );
 
-		if ( ! search && ! isFiltering ) {
+		if ( showsOpeningList ) {
 			const names = isStarting
 				? START_ACTIONS
 				: openingActionNames( record );
@@ -734,6 +738,7 @@ function CommandPaletteContents( {
 		focusCanvas,
 		isDocumentSearchPending,
 		isFiltering,
+		showsOpeningList,
 		isPaletteOpen,
 		isStarting,
 		navigate,
@@ -788,6 +793,11 @@ function CommandPaletteContents( {
 
 	const handleKeyDown = ( event ) => {
 		if ( prompt || event.nativeEvent?.isComposing ) {
+			return;
+		}
+		// What's listed isn't what the filter just picked will find.
+		if ( event.key === 'Enter' && isFiltering && showsOpeningList ) {
+			event.preventDefault();
 			return;
 		}
 		if ( MOVE_KEYS.test( event.key ) ) {
@@ -851,8 +861,7 @@ function CommandPaletteContents( {
 			label: __( 'Copy link', 'cortext' ),
 		},
 		hasRoomForFilterKeys &&
-			isSearching &&
-			trialMode !== 'b' && {
+			hasFilterRow && {
 				keys: 'Tab',
 				label: __( 'Filters', 'cortext' ),
 			},
@@ -866,7 +875,7 @@ function CommandPaletteContents( {
 	let note = null;
 	if ( isFiltering && ! isDocumentSearchPending && result.total === 0 ) {
 		note = __( 'No documents match.', 'cortext' );
-	} else if ( isStarting && ! isSearching ) {
+	} else if ( isStarting && showsOpeningList ) {
 		note = __( 'Documents you open will show up here.', 'cortext' );
 	}
 
@@ -907,9 +916,10 @@ function CommandPaletteContents( {
 	const barTypes = FILTER_TYPES.filter(
 		( type ) =>
 			filters.some( ( filter ) => filter.type === type ) ||
-			// Nothing to choose with one person writing.
+			// Nothing to choose with one person writing. It shows until
+			// that's known, so it doesn't come in late.
 			type !== 'author' ||
-			filterValues.people.length > 1
+			filterValues.people.length !== 1
 	);
 
 	return (
@@ -935,7 +945,7 @@ function CommandPaletteContents( {
 					) : null
 				}
 				filterBar={
-					isSearching && trialMode !== 'b' ? (
+					hasFilterRow ? (
 						<FilterChips
 							{ ...chipProps }
 							className="is-below-box"
@@ -944,7 +954,7 @@ function CommandPaletteContents( {
 					) : null
 				}
 				filterPicker={
-					picker && isSearching ? (
+					picker && isPaletteOpen && ! prompt ? (
 						<FilterPicker
 							key={ picker.type }
 							type={ picker.type }

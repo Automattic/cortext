@@ -2,25 +2,15 @@
 // closed, without reloading. Goes away with the choice.
 import { createPortal, useState } from '@wordpress/element';
 
-const STORAGE_KEY = 'cortext.searchTrialMode';
 const MODES = [
 	[ 'a', 'A · Below the box' ],
 	[ 'b', 'B · As suggestions' ],
 	[ 'both', 'Both' ],
 ];
 
+// Always starts with both, also after reloading.
 export function useTrialMode() {
-	const [ mode, setMode ] = useState( () => {
-		const saved = window.localStorage.getItem( STORAGE_KEY );
-		return MODES.some( ( [ value ] ) => value === saved ) ? saved : 'both';
-	} );
-	return [
-		mode,
-		( next ) => {
-			window.localStorage.setItem( STORAGE_KEY, next );
-			setMode( next );
-		},
-	];
+	return useState( 'both' );
 }
 
 export default function SearchTrialSwitch( { mode, onChange } ) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -54,21 +54,23 @@ export function useDocumentSearch( key, onResult ) {
 const NO_VALUES = { people: [], places: [] };
 
 /**
- * The people and places the filters offer. Asked for once each time the
- * palette starts searching.
+ * The people and places the filters offer. Asked for ahead, so the filters
+ * are complete when the palette opens, and again each time it does.
  *
- * @param {boolean} isSearching Whether the palette is searching.
+ * @param {boolean} isPaletteOpen Whether the palette is open.
  * @return {{people: Object[], places: Object[]}} Values.
  */
-export function useFilterValues( isSearching ) {
+export function useFilterValues( isPaletteOpen ) {
 	const [ values, setValues ] = useState( NO_VALUES );
+	const hasAsked = useRef( false );
 	useEffect( () => {
-		if ( isSearching ) {
+		if ( isPaletteOpen || ! hasAsked.current ) {
+			hasAsked.current = true;
 			apiFetch( { path: '/cortext/v1/document-search/filters' } ).then(
 				setValues,
 				() => {}
 			);
 		}
-	}, [ isSearching ] );
+	}, [ isPaletteOpen ] );
 	return values;
 }
