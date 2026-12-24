@@ -709,7 +709,7 @@ export function CanvasEditor( {
 		postId: post.id,
 		postType: post.type ?? postType,
 	} );
-	const versionList = useVersionList( isRevisionsMode, isActive );
+	const versionList = useVersionList( post.id, isRevisionsMode, isActive );
 
 	// A collection's data view owns the whole body. Lifecycle-hidden documents
 	// are read only, so close the inserter there too before it can dispatch a

@@ -62,6 +62,7 @@ import {
 import { firstDocumentInTree } from '../components/document-tree';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
+import { dropHistoryRequest } from '../hooks/historyRequest';
 import {
 	whenViewTransitionsSettled,
 	withViewTransition,
@@ -205,6 +206,8 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 		() => parseTarget( splat, { publicWebAffordances } ),
 		[ splat, publicWebAffordances ]
 	);
+	// Going elsewhere before a document shows gives up on opening its History.
+	useEffect( () => dropHistoryRequest( target.id ), [ target.id ] );
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
 	const { registerActiveEditor } = useActiveEditor();
