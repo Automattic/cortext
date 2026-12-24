@@ -121,10 +121,10 @@ export function ImportJobLine( { job } ) {
 				line = __( 'Linking documents…', 'cortext' );
 			} else if ( showsContent( job ) ) {
 				line = sprintf(
-					/* translators: 1: documents whose content is in, 2: documents whose content is being brought in */
+					/* translators: 1: documents whose content is imported, 2: documents whose content is being imported */
 					_n(
-						'Bringing in content: %1$d of %2$d document…',
-						'Bringing in content: %1$d of %2$d documents…',
+						'Importing content: %1$d of %2$d document…',
+						'Importing content: %1$d of %2$d documents…',
 						job.contentTotal ?? 0,
 						'cortext'
 					),
@@ -133,7 +133,7 @@ export function ImportJobLine( { job } ) {
 				);
 			} else if ( countsAgainstTotal( job ) ) {
 				line = sprintf(
-					/* translators: 1: documents imported so far, 2: documents the import brings in */
+					/* translators: 1: documents imported so far, 2: documents in the import */
 					_n(
 						'Importing %1$d of %2$d document…',
 						'Importing %1$d of %2$d documents…',

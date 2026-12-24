@@ -72,12 +72,6 @@ const settings = require( './lib/settings' );
 const RESOURCES_DIR = app.isPackaged ? process.resourcesPath : __dirname;
 const SNAPSHOT_ZIP = path.join( RESOURCES_DIR, 'snapshot.zip' );
 const APP_ICON = path.join( __dirname, 'assets/icon.png' );
-// The loading page shows the app icon on light backgrounds, and the outlined
-// mark of the app's sidebar on dark ones, where the app icon fades out.
-const LOADING_ICONS = {
-	light: APP_ICON,
-	dark: path.join( __dirname, 'assets/loading-icon.png' ),
-};
 const LOADING_PAGE = path.resolve( __dirname, 'loading.html' );
 const ERROR_PAGE = path.resolve( __dirname, 'error.html' );
 const RUNTIME_SESSION_PARTITION = 'persist:cortext';
@@ -361,26 +355,7 @@ function shellAppearance() {
 }
 
 function shellPageValues() {
-	const appearance = shellAppearance();
-	return {
-		...appearance,
-		...launch,
-		icon: iconDataUrl( appearance.colorScheme ),
-	};
-}
-
-const iconDataUrls = {};
-function iconDataUrl( scheme ) {
-	if ( iconDataUrls[ scheme ] === undefined ) {
-		try {
-			iconDataUrls[ scheme ] = `data:image/png;base64,${ fs
-				.readFileSync( LOADING_ICONS[ scheme ] )
-				.toString( 'base64' ) }`;
-		} catch {
-			iconDataUrls[ scheme ] = '';
-		}
-	}
-	return iconDataUrls[ scheme ];
+	return { ...shellAppearance(), ...launch };
 }
 
 // Remembers the scheme and colors the app shows, for the next launch's

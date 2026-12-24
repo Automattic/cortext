@@ -17,6 +17,7 @@ import {
 import { caution, chevronDown, chevronRight, Icon } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
+import Character from './Character';
 import {
 	causeLines,
 	documentCount,
@@ -76,6 +77,11 @@ export default function ImportHistory( { refreshKey, jobs = [] } ) {
 	const byId = new Map( imports.map( ( item ) => [ item.id, item ] ) );
 	const started = new Set( jobs.map( ( job ) => job.job_id ) );
 	const earlier = imports.filter( ( item ) => ! started.has( item.id ) );
+	// Only one import has the character, however many there are: the one
+	// that's running, or the last one that stopped.
+	const current =
+		jobs.find( ( job ) => job.status === 'running' ) ??
+		jobs.find( ( job ) => job.status !== 'queued' );
 
 	if ( ! jobs.length && ! earlier.length ) {
 		return failed ? <LoadError /> : null;
@@ -102,20 +108,36 @@ export default function ImportHistory( { refreshKey, jobs = [] } ) {
 				{ jobs.map( ( job ) => {
 					const item =
 						job.status !== 'running' && byId.get( job.job_id );
-					return item ? (
-						<ImportItem
+					return (
+						<ImportCard
 							key={ job.key }
-							item={ item }
-							notes={ job.noteLines }
-							isOpen
-						/>
-					) : (
-						<JobItem key={ job.key } job={ job } />
+							character={
+								<div className="cortext-import-history__character">
+									{ job === current && (
+										<Character
+											state={ characterState( job ) }
+										/>
+									) }
+								</div>
+							}
+						>
+							{ item ? (
+								<ImportItem
+									item={ item }
+									notes={ job.noteLines }
+									isOpen
+								/>
+							) : (
+								<JobItem job={ job } />
+							) }
+						</ImportCard>
 					);
 				} ) }
 				{ ( showAll ? earlier : earlier.slice( 0, EARLIER_SHOWN ) ).map(
 					( item ) => (
-						<ImportItem key={ item.id } item={ item } />
+						<ImportCard key={ item.id }>
+							<ImportItem item={ item } />
+						</ImportCard>
 					)
 				) }
 			</ul>
@@ -143,6 +165,36 @@ export default function ImportHistory( { refreshKey, jobs = [] } ) {
 	);
 }
 
+function characterState( job ) {
+	if ( job.status === 'error' ) {
+		return 'failed';
+	}
+	return job.status === 'done' ? 'done' : 'importing';
+}
+
+// One import in the list. The ones started here keep room for the character
+// even while another one has it, so nothing moves when it changes place.
+function ImportCard( { character, children } ) {
+	return (
+		<li className="cortext-import-history__item">
+			<Card size="small">
+				<CardBody>
+					{ character ? (
+						<div className="cortext-import-history__started">
+							{ character }
+							<div className="cortext-import-history__body">
+								{ children }
+							</div>
+						</div>
+					) : (
+						children
+					) }
+				</CardBody>
+			</Card>
+		</li>
+	);
+}
+
 function LoadError() {
 	return (
 		<Notice status="error" isDismissible={ false }>
@@ -164,32 +216,28 @@ function JobItem( { job } ) {
 	}
 
 	return (
-		<li className="cortext-import-history__item">
-			<Card size="small">
-				<CardBody>
-					<div className="cortext-import-history__header">
-						<Text className="cortext-import-history__title">
-							{ job.title }
-						</Text>
-						<ImportJobLine job={ job } />
-					</div>
-					{ job.status === 'running' && (
-						<ProgressBar
-							className="cortext-import-history__progress"
-							value={ percent }
-						/>
-					) }
-					{ job.status === 'error' && job.message && (
-						<Text
-							variant="muted"
-							className="cortext-import-history__status"
-						>
-							{ job.message }
-						</Text>
-					) }
-				</CardBody>
-			</Card>
-		</li>
+		<>
+			<div className="cortext-import-history__header">
+				<Text className="cortext-import-history__title">
+					{ job.title }
+				</Text>
+				<ImportJobLine job={ job } />
+			</div>
+			{ job.status === 'running' && (
+				<ProgressBar
+					className="cortext-import-history__progress"
+					value={ percent }
+				/>
+			) }
+			{ job.status === 'error' && job.message && (
+				<Text
+					variant="muted"
+					className="cortext-import-history__status"
+				>
+					{ job.message }
+				</Text>
+			) }
+		</>
 	);
 }
 
@@ -236,97 +284,87 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 	}
 
 	return (
-		<li className="cortext-import-history__item">
-			<Card size="small">
-				<CardBody>
-					<div className="cortext-import-history__header">
-						{ item.document ? (
-							<DocumentLink document={ item.document } />
-						) : (
-							<Text className="cortext-import-history__gone">
-								{ item.kind === 'page'
-									? __( 'A page that’s gone now', 'cortext' )
-									: __(
-											'A collection that’s gone now',
-											'cortext'
-									  ) }
-							</Text>
-						) }
-						{ item.finished_at && (
-							<Text variant="muted">
-								{ humanTimeDiff( item.finished_at ) }
-							</Text>
-						) }
+		<>
+			<div className="cortext-import-history__header">
+				{ item.document ? (
+					<DocumentLink document={ item.document } />
+				) : (
+					<Text className="cortext-import-history__gone">
+						{ item.kind === 'page'
+							? __( 'A page that’s gone now', 'cortext' )
+							: __( 'A collection that’s gone now', 'cortext' ) }
+					</Text>
+				) }
+				{ item.finished_at && (
+					<Text variant="muted">
+						{ humanTimeDiff( item.finished_at ) }
+					</Text>
+				) }
+			</div>
+			{ fixable.length > 0 ? (
+				<>
+					<div className="cortext-import-history__state">
+						<Icon icon={ caution } size={ 20 } />
+						<Text variant="muted">{ status }</Text>
+						<Text>
+							{ __( 'Some things need a look.', 'cortext' ) }
+						</Text>
 					</div>
-					{ fixable.length > 0 ? (
-						<>
-							<div className="cortext-import-history__state">
-								<Icon icon={ caution } size={ 20 } />
-								<Text variant="muted">{ status }</Text>
-								<Text>
-									{ __(
-										'Some things need a look.',
-										'cortext'
-									) }
-								</Text>
-							</div>
-							<div className="cortext-import-history__attention">
-								{ fixable.map( ( group ) => (
-									<ReasonGroup
-										key={ group.reason }
-										group={ group }
-										label={ reasonLabel }
-										causes={ causeLines }
-										renderDocument={ renderDocument }
-									/>
-								) ) }
-							</div>
-						</>
-					) : (
+					<div className="cortext-import-history__attention">
+						{ fixable.map( ( group ) => (
+							<ReasonGroup
+								key={ group.reason }
+								group={ group }
+								label={ reasonLabel }
+								causes={ causeLines }
+								renderDocument={ renderDocument }
+							/>
+						) ) }
+					</div>
+				</>
+			) : (
+				<Text
+					variant="muted"
+					className="cortext-import-history__status"
+				>
+					{ status }
+				</Text>
+			) }
+			{ ( info.length > 0 || notes.length > 0 ) && (
+				<Button
+					className="cortext-import-history__toggle"
+					variant="tertiary"
+					size="compact"
+					icon={ showInfo ? chevronDown : chevronRight }
+					aria-expanded={ showInfo }
+					onClick={ () => setShowInfo( ( open ) => ! open ) }
+				>
+					{ __( 'Good to know', 'cortext' ) }
+				</Button>
+			) }
+			{ showInfo && (
+				<div className="cortext-import-history__info">
+					{ notes.map( ( note, index ) => (
 						<Text
+							key={ index }
 							variant="muted"
 							className="cortext-import-history__status"
 						>
-							{ status }
+							{ note }
 						</Text>
-					) }
-					{ ( info.length > 0 || notes.length > 0 ) && (
-						<Button
-							className="cortext-import-history__toggle"
-							variant="tertiary"
-							size="compact"
-							icon={ showInfo ? chevronDown : chevronRight }
-							aria-expanded={ showInfo }
-							onClick={ () => setShowInfo( ( open ) => ! open ) }
-						>
-							{ __( 'Good to know', 'cortext' ) }
-						</Button>
-					) }
-					{ showInfo && (
-						<div className="cortext-import-history__info">
-							{ notes.map( ( note, index ) => (
-								<Text
-									key={ index }
-									variant="muted"
-									className="cortext-import-history__status"
-								>
-									{ note }
-								</Text>
-							) ) }
-							{ info.map( ( group ) => (
-								<ReasonGroup
-									key={ group.reason }
-									group={ group }
-									label={ reasonLabel }
-									causes={ causeLines }
-									renderDocument={ renderDocument }
-								/>
-							) ) }
-						</div>
-					) }
-				</CardBody>
-			</Card>
-		</li>
+					) ) }
+					{ info.map( ( group ) => (
+						<ReasonGroup
+							key={ group.reason }
+							group={ group }
+							label={ reasonLabel }
+							causes={ causeLines }
+							renderDocument={ renderDocument }
+						/>
+					) ) }
+				</div>
+			) }
+		</>
 	);
 }
 
