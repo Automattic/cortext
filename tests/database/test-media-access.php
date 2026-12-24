@@ -16,6 +16,7 @@ use Cortext\Media\CortextMedia;
 use Cortext\Media\MediaUses;
 use Cortext\Migrations;
 use Cortext\PostType\Document;
+use Cortext\PostType\PublishedOnPages;
 use PHPUnit\Framework\TestCase;
 use WP_Query;
 use WP_REST_Request;
@@ -94,6 +95,25 @@ final class Test_Media_Access extends TestCase {
 
 		// The document's author has it for being able to read the document.
 		$this->assertFound( array( 'owner', 'author', 'editor', 'admin' ), $file );
+	}
+
+	public function test_a_collection_published_only_on_pages_hides_its_files(): void {
+		$collection = $this->document( 'private' );
+		$file       = $this->file( $collection );
+		$publish    = static fn() => wp_update_post(
+			array(
+				'ID'          => $collection,
+				'post_status' => 'publish',
+			)
+		);
+		PublishedOnPages::publish_with_page( $publish );
+
+		// Authors use Cortext, where they can open it.
+		$this->assertFound( array( 'owner', 'author', 'editor', 'admin' ), $file );
+
+		PublishedOnPages::open_address( $collection );
+
+		$this->assertFound( $this->uploaders(), $file );
 	}
 
 	/**
@@ -406,7 +426,10 @@ final class Test_Media_Access extends TestCase {
 		$wp_query     = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wp_the_query = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$found        = $query->query( array( 'attachment_id' => $file ) );
+		// Core would redirect to an address with the names of the file and its document.
+		$redirect = apply_filters( 'redirect_canonical', 'http://example.org/document/file/', 'http://example.org/' );
 		list( $wp_query, $wp_the_query ) = $before; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->assertSame( array() !== $found, false !== $redirect, 'Redirect to the attachment page' );
 		return array() !== $found;
 	}
 

@@ -13,7 +13,7 @@ import PublishToggle from './PublishToggle';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
 import { DocumentsProvider, useDocumentActions } from '../documents';
 import { PUBLISH_NOTICE_ID } from '../documents/actions';
-import { definesTrait } from '../documents/capabilities';
+import { definesTrait, hasPublicAddress } from '../documents/capabilities';
 import { getReadOnlyState } from '../documents/readOnly';
 import { isPublicWebAffordancesEnabled } from '../settings';
 
@@ -35,7 +35,15 @@ function DocumentPublishToggleContent( {
 	const { createErrorNotice } = useDispatch( noticesStore );
 	const [ isBusy, setIsBusy ] = useState( false );
 
-	const { status, link, title, isSaving, isLocked, isCollection } = useSelect(
+	const {
+		status,
+		link,
+		title,
+		isSaving,
+		isLocked,
+		isCollection,
+		isOnlyOnPages,
+	} = useSelect(
 		( select ) => {
 			const editor = select( editorStore );
 			const record = select( coreStore ).getEntityRecord(
@@ -50,12 +58,16 @@ function DocumentPublishToggleContent( {
 				isSaving: editor.isSavingPost(),
 				isLocked: editor.isPostLocked?.() ?? false,
 				isCollection: definesTrait( record ),
+				isOnlyOnPages: record?.cortext_published_on_pages === true,
 			};
 		},
 		[ postId ]
 	);
 
-	const isPublic = status === 'publish';
+	const isPublic = hasPublicAddress( {
+		status,
+		cortext_published_on_pages: isOnlyOnPages,
+	} );
 	const isDisabled =
 		disabled || isLocked || getReadOnlyState( { status } ) !== null;
 	// A collection can be embedded in other documents through a data-view block,
@@ -80,6 +92,7 @@ function DocumentPublishToggleContent( {
 		try {
 			await ( isPublic ? actions.unpublish : actions.publish )( {
 				id: postId,
+				...( isOnlyOnPages && { cortext_published_on_pages: true } ),
 			} );
 		} catch ( toggleError ) {
 			createErrorNotice(
@@ -92,7 +105,14 @@ function DocumentPublishToggleContent( {
 		} finally {
 			setIsBusy( false );
 		}
-	}, [ actions, createErrorNotice, isDisabled, isPublic, postId ] );
+	}, [
+		actions,
+		createErrorNotice,
+		isDisabled,
+		isOnlyOnPages,
+		isPublic,
+		postId,
+	] );
 
 	const confirmUnpublish = useCallback( () => {
 		setIsConfirming( false );

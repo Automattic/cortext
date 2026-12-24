@@ -523,8 +523,8 @@ test.describe( 'Public page rendering', () => {
 					content: createDataViewBlockMarkup( fixture.collection.id, {
 						perPage: 2,
 						sort: { field: 'title', direction: 'asc' },
-						// Every row matches; the filter still has to reach
-						// the server, signed, for the page count to hold.
+						// Every row matches; the server still has to apply the
+						// filter for the page count to hold.
 						filters: [
 							{
 								field: `field-${ fixture.field.id }`,
@@ -567,7 +567,10 @@ test.describe( 'Public page rendering', () => {
 			const params = new URL( request.url() ).searchParams;
 			expect( params.get( 'page' ) ).toBe( '2' );
 			expect( params.get( 'per_page' ) ).toBe( '2' );
-			expect( params.get( 'saved_view' ) ).toContain( '"value":"note"' );
+			// The view travels sealed, so its filter can't be read or changed.
+			expect( params.get( 'published_view' ) ).toBeTruthy();
+			expect( params.has( 'saved_view' ) ).toBe( false );
+			expect( request.url() ).not.toContain( 'note' );
 			expect( await request.allHeaders() ).not.toHaveProperty(
 				'x-wp-nonce'
 			);

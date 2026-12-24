@@ -36,6 +36,7 @@ import { iconForRecord } from '../documents/icons';
 import { documentTypeLabel } from '../documents/labels';
 import { useDocumentArchiveInvalidation } from '../hooks/documentArchiveInvalidation';
 import { useDocumentPublishInvalidation } from '../hooks/documentPublishInvalidation';
+import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
 import { useDocumentTrashInvalidation } from '../hooks/documentTrashInvalidation';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -86,6 +87,24 @@ function buildItems( documents ) {
 		link: document.link ?? '',
 		source: document,
 	} ) );
+}
+
+function PublicLink( { href } ) {
+	return (
+		<ExternalLink href={ href } rel="noopener noreferrer">
+			{ _x( 'View', 'verb', 'cortext' ) }
+		</ExternalLink>
+	);
+}
+
+// A collection that's public only in the pages that show it links to the
+// first of them.
+function PageLink( { collectionId } ) {
+	const { dependentPages } = useCollectionDependentPages( collectionId, {
+		enabled: true,
+	} );
+	const page = dependentPages?.find( ( { link } ) => link );
+	return page ? <PublicLink href={ page.link } /> : null;
 }
 
 function formatModified( value ) {
@@ -269,6 +288,9 @@ export default function PublishedDocumentsPane( { isActive } ) {
 				enableGlobalSearch: false,
 				getValue: ( { item } ) => item.link,
 				render: ( { item } ) => {
+					if ( item.source.cortext_published_on_pages ) {
+						return <PageLink collectionId={ item.id } />;
+					}
 					if ( ! item.link ) {
 						return (
 							<Text variant="muted">
@@ -276,14 +298,7 @@ export default function PublishedDocumentsPane( { isActive } ) {
 							</Text>
 						);
 					}
-					return (
-						<ExternalLink
-							href={ item.link }
-							rel="noopener noreferrer"
-						>
-							{ _x( 'View', 'verb', 'cortext' ) }
-						</ExternalLink>
-					);
+					return <PublicLink href={ item.link } />;
 				},
 			},
 		],

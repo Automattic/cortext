@@ -26,6 +26,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\RowsManualOrder;
@@ -1503,7 +1504,7 @@ final class DocumentsController {
 			if ( count( DataView::blocks_for_collection( $post->post_content, $collection_id ) ) === 0 ) {
 				continue;
 			}
-			$link      = get_permalink( $post );
+			$link      = PublishedOnPages::has_address( $post ) ? get_permalink( $post ) : false;
 			$matches[] = array(
 				'id'    => (int) $post->ID,
 				'title' => $post->post_title,

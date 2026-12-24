@@ -13,7 +13,7 @@ import { __ } from '@wordpress/i18n';
 import { globe, link as linkIcon } from '@wordpress/icons';
 
 import { useDocumentActions } from '../documents';
-import { definesTrait } from '../documents/capabilities';
+import { definesTrait, hasPublicAddress } from '../documents/capabilities';
 import { unlock } from '../lock-unlock';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import { CONTEXT, useCopyToClipboard } from './paletteCommandUtils';
@@ -38,7 +38,7 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		! record.cortext_frozen &&
 		! isVersionOpen;
 	const canPublish = isEnabled && canChangeStatus;
-	const isPublic = record.status === 'publish';
+	const isPublic = hasPublicAddress( record );
 	// Drafts are untitled, so they aren't offered, like in the editor's
 	// publish toggle.
 
@@ -49,7 +49,10 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		context: CONTEXT,
 		category: 'edit',
 		icon: globe,
-		disabled: ! canPublish || record.status !== 'private',
+		disabled:
+			! canPublish ||
+			! [ 'private', 'publish' ].includes( record.status ) ||
+			isPublic,
 		callback: ( { close } ) =>
 			run( close, () => actions.publish( record ) ),
 	} );

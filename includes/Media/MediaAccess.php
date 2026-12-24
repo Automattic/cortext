@@ -23,6 +23,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Migrations;
 use Cortext\PostType\Document;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\Template;
 use WP_Error;
 use WP_Post;
@@ -38,6 +39,7 @@ final class MediaAccess {
 	public function register(): void {
 		add_filter( 'posts_where', array( $this, 'leave_out_hidden_files' ), 10, 2 );
 		add_filter( 'rest_request_before_callbacks', array( $this, 'refuse_rest_read' ), 10, 3 );
+		add_filter( 'redirect_canonical', array( $this, 'stop_redirect' ) );
 		add_filter( 'xmlrpc_prepare_media_item', array( $this, 'empty_xmlrpc_item' ), 10, 2 );
 		// Before core's own handlers, which run at 1.
 		add_action( 'wp_ajax_get-attachment', array( $this, 'refuse_ajax_read' ), 0 );
@@ -99,6 +101,17 @@ final class MediaAccess {
 		if ( self::is_hidden( $file_id ) ) {
 			wp_send_json_error();
 		}
+	}
+
+	/**
+	 * Core sends requests by ID to the file's address, which has the name of
+	 * the file and of its document.
+	 *
+	 * @param string|false $url Address to redirect to.
+	 */
+	public function stop_redirect( string|false $url ): string|false {
+		$post_id = max( array_map( static fn( string $key ): int => (int) get_query_var( $key ), array( 'p', 'page_id', 'attachment_id' ) ) );
+		return self::is_hidden( $post_id ) ? false : $url;
 	}
 
 	/**
@@ -213,7 +226,11 @@ final class MediaAccess {
 	 * @param int    $user_id User, or 0 for visitors.
 	 */
 	private static function readable_sql( string $table, int $user_id ): string {
-		$readable = array( "( {$table}.post_status = 'publish' AND {$table}.post_password = '' )" );
+		$public = "{$table}.post_status = 'publish' AND {$table}.post_password = ''";
+		if ( ! user_can( $user_id, Document::CAPABILITY ) ) {
+			$public .= PublishedOnPages::not_only_on_pages_sql( $table );
+		}
+		$readable = array( "( {$public} )" );
 		if ( $user_id > 0 ) {
 			$readable[] = "{$table}.post_author = {$user_id}";
 		}

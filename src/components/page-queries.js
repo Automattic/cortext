@@ -91,6 +91,7 @@ const PUBLISHED_FIELDS = [
 	'link',
 	'password',
 	'cortext_defines_trait',
+	'cortext_published_on_pages',
 ];
 
 /**

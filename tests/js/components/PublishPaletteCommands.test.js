@@ -101,6 +101,19 @@ describe( 'PublishPaletteCommands', () => {
 		);
 	} );
 
+	it( 'offers Publish and no link for a collection public only in pages', () => {
+		window.cortextSettings = { publicWebAffordances: true };
+		renderCommands( {
+			status: 'publish',
+			cortext_defines_trait: true,
+			cortext_published_on_pages: true,
+		} );
+
+		expect( isShown( 'cortext/action/publish' ) ).toBe( true );
+		expect( isShown( 'cortext/action/unpublish' ) ).toBe( false );
+		expect( isShown( 'cortext/action/copy-public-link' ) ).toBe( false );
+	} );
+
 	it( 'offers Unpublish and the public link for a published page', async () => {
 		const writeText = jest.fn().mockResolvedValue( undefined );
 		Object.defineProperty( window.navigator, 'clipboard', {

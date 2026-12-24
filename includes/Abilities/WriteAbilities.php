@@ -24,6 +24,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\Rest\FieldsController;
 use Cortext\Runtime\Features;
 use WP_Error;
@@ -1061,13 +1062,19 @@ final class WriteAbilities {
 		}
 
 		foreach ( $collections as $collection_id ) {
-			$published = Abilities::dispatch( 'POST', self::DOCUMENTS_ROUTE . "/{$collection_id}", array( 'status' => 'publish' ) );
+			$published = PublishedOnPages::publish_with_page(
+				static fn() => Abilities::dispatch( 'POST', self::DOCUMENTS_ROUTE . "/{$collection_id}", array( 'status' => 'publish' ) )
+			);
 			if ( is_wp_error( $published ) ) {
 				return self::collections_not_published();
 			}
 		}
 
 		$result = $this->set_status( $id, 'publish' );
+		if ( ! is_wp_error( $result ) ) {
+			// It may have been public in the documents that show it.
+			PublishedOnPages::open_address( $id );
+		}
 
 		return is_wp_error( $result ) ? $result : $result + array( 'collections' => $collections );
 	}
