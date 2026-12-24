@@ -53,6 +53,7 @@ import { appHref } from './relations/relationUtils';
 import { FilterChips, FilterPicker } from './search/SearchFilters';
 import {
 	FILTER_TYPES,
+	MORE_TYPES,
 	filterLabel,
 	removeFilter,
 	setFilter,
@@ -903,24 +904,31 @@ function CommandPaletteContents( {
 		filters,
 		openType: picker?.type ?? null,
 		onOpen: openPicker,
-		onToggle: () =>
+		hasSearch: Boolean( search.trim() ),
+		onToggle: ( toggled ) =>
 			changeFilters( ( current ) =>
-				current.some( ( { type } ) => type === 'titles_only' )
-					? removeFilter( current, 'titles_only' )
-					: setFilter( current, { type: 'titles_only', value: 1 } )
+				current.some( ( { type } ) => type === toggled )
+					? removeFilter( current, toggled )
+					: setFilter( current, { type: toggled, value: 1 } )
 			),
 		onRemove: ( type ) =>
 			changeFilters( ( current ) => removeFilter( current, type ) ),
 		onLeave: focusInput,
 	};
-	const barTypes = FILTER_TYPES.filter(
-		( type ) =>
-			filters.some( ( filter ) => filter.type === type ) ||
-			// Nothing to choose with one person writing. It shows until
-			// that's known, so it doesn't come in late.
-			type !== 'author' ||
-			filterValues.people.length !== 1
-	);
+	const isSet = ( type ) =>
+		filters.some( ( filter ) => filter.type === type );
+	const barTypes = [
+		...FILTER_TYPES.filter(
+			( type ) =>
+				isSet( type ) ||
+				// Nothing to choose with one person writing. It shows until
+				// that's known, so it doesn't come in late.
+				type !== 'author' ||
+				filterValues.people.length !== 1
+		),
+		...MORE_TYPES.filter( isSet ),
+		...( MORE_TYPES.every( isSet ) ? [] : [ 'more' ] ),
+	];
 
 	return (
 		<>
@@ -963,11 +971,24 @@ function CommandPaletteContents( {
 							filter={ filters.find(
 								( { type } ) => type === picker.type
 							) }
-							onPick={ ( filter ) =>
+							hidden={ filters.map( ( { type } ) => type ) }
+							onPick={ ( filter ) => {
+								if (
+									filter.type === 'more' &&
+									filter.value === 'created'
+								) {
+									setPicker( { ...picker, type: 'created' } );
+									return;
+								}
 								changeFilters( ( current ) =>
-									setFilter( current, filter )
-								)
-							}
+									setFilter(
+										current,
+										filter.type === 'more'
+											? { type: filter.value, value: 1 }
+											: filter
+									)
+								);
+							} }
 							onClear={ () => chipProps.onRemove( picker.type ) }
 							onClose={ () => {
 								picker.chip.focus();

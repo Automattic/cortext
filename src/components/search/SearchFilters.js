@@ -8,7 +8,13 @@ import { __, sprintf } from '@wordpress/i18n';
 import { check, chevronDown, closeSmall } from '@wordpress/icons';
 
 import { listIconForRecord } from '../../documents';
-import { filterLabel, filterOptions, fold, typeLabel } from './filterValues';
+import {
+	TOGGLE_TYPES,
+	filterLabel,
+	filterOptions,
+	fold,
+	typeLabel,
+} from './filterValues';
 
 const LIST_KEYS = /^(Arrow|Enter$|Home$|End$|Backspace$|Delete$)/;
 
@@ -16,6 +22,7 @@ const LIST_KEYS = /^(Arrow|Enter$|Home$|End$|Backspace$|Delete$)/;
  * @param {Object}   props
  * @param {string[]} props.types     Filter types to show, in order.
  * @param {Object[]} props.filters   Filters set.
+ * @param {boolean}  props.hasSearch Whether something is typed.
  * @param {string}   props.className Where the chips are.
  * @param {?string}  props.openType  Type whose list is open.
  * @param {Function} props.onOpen    Opens a type's list below its chip.
@@ -26,6 +33,7 @@ const LIST_KEYS = /^(Arrow|Enter$|Home$|End$|Backspace$|Delete$)/;
 export function FilterChips( {
 	types,
 	filters,
+	hasSearch,
 	className,
 	openType,
 	onOpen,
@@ -61,7 +69,7 @@ export function FilterChips( {
 			}
 		} else if ( key === 'ArrowDown' ) {
 			event.preventDefault();
-			if ( type === 'titles_only' ) {
+			if ( TOGGLE_TYPES.includes( type ) ) {
 				onLeave();
 			} else {
 				onOpen( type, target );
@@ -85,7 +93,10 @@ export function FilterChips( {
 		>
 			{ types.map( ( type ) => {
 				const filter = filters.find( ( one ) => one.type === type );
-				const isToggle = type === 'titles_only';
+				const isToggle = TOGGLE_TYPES.includes( type );
+				// Without words there are no titles to look in.
+				const isDimmed =
+					type === 'titles_only' && ! hasSearch && ! filter;
 				const label = filter
 					? filterLabel( filter )
 					: typeLabel( type );
@@ -99,6 +110,7 @@ export function FilterChips( {
 						<button
 							type="button"
 							data-filter-type={ type }
+							aria-disabled={ isDimmed || undefined }
 							title={ filter ? label : undefined }
 							aria-pressed={ isToggle ? !! filter : undefined }
 							aria-haspopup={ isToggle ? undefined : 'listbox' }
@@ -107,7 +119,7 @@ export function FilterChips( {
 							}
 							onClick={ ( event ) =>
 								isToggle
-									? onToggle()
+									? ! isDimmed && onToggle( type )
 									: onOpen( type, event.currentTarget )
 							}
 						>
@@ -154,6 +166,7 @@ function matchName( value, search, keywords ) {
  * @param {string}   props.type    Filter type.
  * @param {?Object}  props.filter  Filter set, if any.
  * @param {Object}   props.values  People and places.
+ * @param {string[]} props.hidden  Types set already, which \"More\" leaves out.
  * @param {Object}   props.style   Position.
  * @param {Function} props.onPick  Sets the filter.
  * @param {Function} props.onClear Removes it.
@@ -164,6 +177,7 @@ export function FilterPicker( {
 	type,
 	filter,
 	values,
+	hidden,
 	style,
 	onPick,
 	onClear,
@@ -171,12 +185,15 @@ export function FilterPicker( {
 	onBlur,
 } ) {
 	const ref = useRef();
-	const options = filterOptions( type, values );
+	const options = filterOptions( type, values ).filter(
+		( { value } ) => type !== 'more' || ! hidden.includes( value )
+	);
 	const hasSearch = options.length >= SEARCHABLE_FROM;
 	const anyLabel = {
 		within: __( 'Anywhere', 'cortext' ),
 		author: __( 'Anyone', 'cortext' ),
 		edited: __( 'Any time', 'cortext' ),
+		created: __( 'Any time', 'cortext' ),
 	}[ type ];
 
 	useEffect( () => {

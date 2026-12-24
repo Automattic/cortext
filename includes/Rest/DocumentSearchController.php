@@ -53,6 +53,19 @@ final class DocumentSearchController {
 						'default' => '',
 						'enum'    => array( '', ...DocumentSearch::EDITED_PERIODS ),
 					),
+					'created'     => array(
+						'type'    => 'string',
+						'default' => '',
+						'enum'    => array( '', ...DocumentSearch::EDITED_PERIODS ),
+					),
+					'public'      => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
+					'archived'    => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
 					'per_page'    => array(
 						'type'    => 'integer',
 						'default' => 10,

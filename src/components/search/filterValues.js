@@ -5,6 +5,10 @@ import { __, sprintf } from '@wordpress/i18n';
 import { documentTitle } from '../../documents';
 
 export const FILTER_TYPES = [ 'titles_only', 'within', 'author', 'edited' ];
+// Behind "More" until they're set.
+export const MORE_TYPES = [ 'created', 'public', 'archived' ];
+// On or off, with nothing to choose.
+export const TOGGLE_TYPES = [ 'titles_only', 'public', 'archived' ];
 
 export function periodOptions() {
 	return [
@@ -48,7 +52,22 @@ export function filterOptions( type, values ) {
 					label: personName( person ),
 				} ) );
 		case 'edited':
+		case 'created':
 			return periodOptions();
+		case 'more':
+			return [
+				{ value: 'created', name: __( 'Created', 'cortext' ) },
+				{
+					value: 'public',
+					name: __( 'Public', 'cortext' ),
+					detail: __( 'Only what visitors can see', 'cortext' ),
+				},
+				{
+					value: 'archived',
+					name: __( 'Archived', 'cortext' ),
+					detail: __( 'Search them too', 'cortext' ),
+				},
+			];
 	}
 	return [];
 }
@@ -64,6 +83,10 @@ export function typeLabel( type ) {
 		within: __( 'In', 'cortext' ),
 		author: __( 'By', 'cortext' ),
 		edited: __( 'Edited', 'cortext' ),
+		created: __( 'Created', 'cortext' ),
+		public: __( 'Public', 'cortext' ),
+		archived: __( 'With archived', 'cortext' ),
+		more: __( 'More', 'cortext' ),
 	}[ type ];
 }
 
@@ -87,6 +110,13 @@ export function filterLabel( filter ) {
 				week: __( 'Edited in the last 7 days', 'cortext' ),
 				month: __( 'Edited in the last 30 days', 'cortext' ),
 				year: __( 'Edited in the last 12 months', 'cortext' ),
+			}[ value ];
+		case 'created':
+			return {
+				today: __( 'Created today', 'cortext' ),
+				week: __( 'Created in the last 7 days', 'cortext' ),
+				month: __( 'Created in the last 30 days', 'cortext' ),
+				year: __( 'Created in the last 12 months', 'cortext' ),
 			}[ value ];
 	}
 	return typeLabel( type );

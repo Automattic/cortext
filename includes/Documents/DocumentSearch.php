@@ -54,7 +54,8 @@ final class DocumentSearch {
 		$within      = (int) ( $args['within'] ?? 0 );
 		$author      = (int) ( $args['author'] ?? 0 );
 		$since       = self::edited_since( (string) ( $args['edited'] ?? '' ) );
-		$posts       = $this->openable_posts();
+		$created     = self::edited_since( (string) ( $args['created'] ?? '' ) );
+		$posts       = $this->openable_posts( ! empty( $args['archived'] ) );
 		$inside      = $within > 0 ? $this->ids_within( $within, $posts ) : null;
 
 		$found = array();
@@ -63,6 +64,8 @@ final class DocumentSearch {
 				( null !== $inside && ! isset( $inside[ $post->ID ] ) )
 				|| ( $author > 0 && $author !== (int) $post->post_author )
 				|| ( null !== $since && $post->post_modified_gmt < $since )
+				|| ( null !== $created && get_gmt_from_date( $post->post_date ) < $created )
+				|| ( ! empty( $args['public'] ) && ( 'publish' !== $post->post_status || '' !== $post->post_password ) )
 			) {
 				continue;
 			}
@@ -158,12 +161,13 @@ final class DocumentSearch {
 	 * Every live document the current user can open, as `Documents::list()`
 	 * decides it.
 	 *
+	 * @param bool $with_archived Whether to add the archived ones.
 	 * @return WP_Post[]
 	 */
-	private function openable_posts(): array {
+	private function openable_posts( bool $with_archived = false ): array {
 		$args = array(
 			'post_type'           => Document::POST_TYPE,
-			'post_status'         => Documents::DEFAULT_STATUSES,
+			'post_status'         => $with_archived ? array( ...Documents::DEFAULT_STATUSES, Documents::STATUS_ARCHIVED ) : Documents::DEFAULT_STATUSES,
 			'posts_per_page'      => -1,
 			'ignore_sticky_posts' => true,
 			'no_found_rows'       => true,

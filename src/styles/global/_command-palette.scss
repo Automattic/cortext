@@ -188,6 +188,11 @@ $search-filter-bar-height: 45px;
 	}
 }
 
+.cortext-search-filters__chip > [aria-disabled="true"] {
+	cursor: default;
+	opacity: 0.45;
+}
+
 .commands-command-menu .commands-command-menu__container .cortext-search-picker.cortext-search-picker[cmdk-root] {
 	background: var(--cortext-shell-surface);
 	border: 1px solid var(--cortext-chrome-border);
