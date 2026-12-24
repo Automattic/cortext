@@ -47,7 +47,7 @@ function VersionChanges( { postId, postType } ) {
 					className="cortext-version-bar__arrows"
 					role="group"
 					aria-label={ __( 'Changes in this version', 'cortext' ) }
-					style={ count > 1 ? undefined : { visibility: 'hidden' } }
+					style={ count ? undefined : { visibility: 'hidden' } }
 				>
 					<RevisionArrows
 						index={ index }

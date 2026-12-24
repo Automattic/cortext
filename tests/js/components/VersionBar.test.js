@@ -134,9 +134,19 @@ describe( 'VersionBar', () => {
 		expect( goTo.mock.calls ).toEqual( [ [ 0 ], [ 2 ] ] );
 	} );
 
+	it( 'keeps the arrows, disabled, with a single change', () => {
+		mockUseVersionChanges.mockReturnValue( { stops: [ {} ], index: 0 } );
+		renderBar();
+
+		expect( screen.getByText( '1 of 1' ) ).toBeVisible();
+		for ( const name of [ 'Previous change', 'Next change' ] ) {
+			expect( button( name ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		}
+	} );
+
 	it.each( [
 		[ 'while they load', { stops: null }, {} ],
-		[ 'with a single change', { stops: [ {} ] }, {} ],
+		[ 'without any', { stops: [] }, {} ],
 		[
 			'with the changes hidden',
 			{ stops: [ {}, {} ] },
