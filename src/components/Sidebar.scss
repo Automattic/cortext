@@ -498,6 +498,8 @@
 		&.is-selected {
 			background: var(--cortext-row-selected-surface);
 			box-shadow: var(--cortext-row-selected-shadow);
+			// The icon of the looks that don't take the accent follows it.
+			color: var(--cortext-row-selected-text);
 
 			/* stylelint-disable-next-line no-descending-specificity */
 			// Its color is set with the other title states in _shell-root.scss.
