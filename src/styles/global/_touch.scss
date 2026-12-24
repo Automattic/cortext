@@ -41,7 +41,8 @@
 			justify-content: center;
 		}
 
-		// A document's details: the values to change, and the × beside them.
+		// A document's details: the values to change, the × beside them
+		// and beside traits, and the links under them.
 		.cortext-inspector-row:has(.components-button.is-tertiary) > .cortext-inspector-row__label {
 			padding-block: $grid-unit-15;
 		}
@@ -50,11 +51,16 @@
 			min-height: $grid-unit-60 - $grid-unit-05;
 		}
 
-		.cortext-inspector-row__remove.components-button {
+		.cortext-inspector-row__remove.components-button,
+		.cortext-document-inspector__remove-trait.components-button {
 			width: $grid-unit-60 - $grid-unit-05;
 			height: $grid-unit-60 - $grid-unit-05;
 			margin-inline-end: -10px;
 			justify-content: center;
+		}
+
+		.interface-complementary-area .components-button.is-link {
+			min-height: $grid-unit-60 - $grid-unit-05;
 		}
 
 		// Versions in History, and the arrow that lists what the open one

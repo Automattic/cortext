@@ -4,11 +4,13 @@ import {
 	MenuGroup,
 	MenuItem,
 	PanelBody,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
 } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { chevronLeftSmall, pencil, plus, seen, unseen } from '@wordpress/icons';
+import { chevronLeftSmall } from '@wordpress/icons';
 
 import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
 import DocumentIcon from './DocumentIcon';
@@ -22,8 +24,6 @@ import {
 	withInheritedFrom,
 } from '../documents/traits';
 import useDocumentTraits from '../hooks/useDocumentTraits';
-
-import './DocumentPropertiesActions.scss';
 
 // The traits of a document that can take a new property, the source
 // collection first. The properties block passes the traits it already holds;
@@ -68,13 +68,9 @@ function AddPropertyControl( { rowId, sourceId, traits } ) {
 			} }
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
-					className="cortext-document-properties-actions__button"
-					variant="secondary"
-					icon={ plus }
-					isPressed={ isOpen }
+					variant="link"
 					onClick={ onToggle }
 					aria-expanded={ isOpen }
-					__next40pxDefaultSize
 				>
 					{ __( 'Add property', 'cortext' ) }
 				</Button>
@@ -159,29 +155,16 @@ export default function DocumentPropertiesActions( { traits } ) {
 	}
 	return (
 		<PanelBody title={ __( 'Properties', 'cortext' ) }>
-			<div className="cortext-document-properties-actions">
+			<VStack alignment="left" spacing={ 3 }>
 				{ onToggleVisible && hasFields && (
-					<Button
-						className="cortext-document-properties-actions__button"
-						variant="secondary"
-						icon={ isVisible ? unseen : seen }
-						onClick={ onToggleVisible }
-						__next40pxDefaultSize
-					>
+					<Button variant="link" onClick={ onToggleVisible }>
 						{ isVisible
 							? __( 'Collapse', 'cortext' )
 							: __( 'Expand', 'cortext' ) }
 					</Button>
 				) }
 				{ onRequestLayoutEdit && hasFields && ! isSchemaFrozen && (
-					<Button
-						className="cortext-document-properties-actions__button"
-						variant="secondary"
-						icon={ pencil }
-						isPressed={ isLayoutEditing }
-						onClick={ onRequestLayoutEdit }
-						__next40pxDefaultSize
-					>
+					<Button variant="link" onClick={ onRequestLayoutEdit }>
 						{ isLayoutEditing
 							? __( 'Done customizing', 'cortext' )
 							: __( 'Customize', 'cortext' ) }
@@ -192,7 +175,7 @@ export default function DocumentPropertiesActions( { traits } ) {
 					sourceId={ collectionId }
 					traits={ traits }
 				/>
-			</div>
+			</VStack>
 		</PanelBody>
 	);
 }
