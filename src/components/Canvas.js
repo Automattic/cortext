@@ -27,6 +27,7 @@ import {
 	unseen,
 } from '@wordpress/icons';
 import {
+	flushSync,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -657,9 +658,10 @@ export function CanvasEditor( {
 		setCurrentRevisionIdRef.current = setCurrentRevisionId;
 	}, [ setCurrentRevisionId ] );
 
+	// A version doesn't outlast its document, or its time on screen.
 	useEffect( () => {
 		setCurrentRevisionIdRef.current?.( null );
-	}, [ post.id ] );
+	}, [ isActive, post.id ] );
 
 	useEffect( () => {
 		if (
@@ -684,17 +686,28 @@ export function CanvasEditor( {
 
 		let cancelled = false;
 
+		// In one update, so the next document never renders with a version of
+		// this one.
+		const switchPost = () => {
+			let ready;
+			flushSync( () => {
+				setCurrentRevisionIdRef.current?.( null );
+				ready = onSwitchPost( pendingPost );
+			} );
+			return ready;
+		};
+
 		async function switchAfterSave() {
 			const didFlush = await flushNow();
 			if ( ! cancelled && didFlush ) {
 				if ( ! isActive ) {
-					onSwitchPost( pendingPost );
+					switchPost();
 					return;
 				}
 				// EntityRoute's `active` value does not move for page-to-page
 				// swaps. Start the transition here and keep the old snapshot up
 				// while the next editor render settles.
-				withViewTransition( () => onSwitchPost( pendingPost ), {
+				withViewTransition( switchPost, {
 					mode: 'hold-old-canvas',
 				} );
 			}

@@ -177,6 +177,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { definesTrait } from '../../../src/documents/capabilities';
 import useAutosave from '../../../src/hooks/useAutosave';
 import usePostLock from '../../../src/hooks/usePostLock';
+import { withViewTransition } from '../../../src/hooks/viewTransition';
 import DocumentPublishToggle from '../../../src/components/DocumentPublishToggle';
 import EditorBody from '../../../src/components/EditorBody';
 import DocumentInspectorSidebar from '../../../src/components/DocumentInspectorSidebar';
@@ -696,6 +697,66 @@ describe( 'CanvasEditor', () => {
 			details,
 		] );
 		expect( details ).toBeDisabled();
+	} );
+
+	describe( 'leaving a revision without exiting it', () => {
+		const setCurrentRevisionId = jest.fn();
+		const post = { id: 7, status: 'publish', type: 'crtxt_document' };
+
+		beforeEach( () => {
+			setCurrentRevisionId.mockClear();
+			useDispatch.mockReturnValue( {
+				disableComplementaryArea: jest.fn(),
+				enableComplementaryArea: jest.fn(),
+				registerShortcut: jest.fn(),
+				resetPost: jest.fn(),
+				setCurrentRevisionId,
+				setIsInserterOpened: jest.fn(),
+				setIsListViewOpened: jest.fn(),
+			} );
+		} );
+
+		it( 'closes it before the next document renders', async () => {
+			const steps = [];
+			useAutosave.mockReturnValue( {
+				flushNow: jest.fn().mockResolvedValue( true ),
+				status: 'idle',
+			} );
+			withViewTransition.mockImplementation( ( update ) => update() );
+			const { rerender } = render(
+				<CanvasEditor { ...editorProps } post={ post } />
+			);
+			setCurrentRevisionId.mockImplementation( ( id ) =>
+				steps.push( id )
+			);
+			await act( async () =>
+				rerender(
+					<CanvasEditor
+						{ ...editorProps }
+						post={ post }
+						pendingPost={ { ...post, id: 8 } }
+						onSwitchPost={ ( next ) => steps.push( next.id ) }
+					/>
+				)
+			);
+			expect( steps ).toEqual( [ null, 8 ] );
+			setCurrentRevisionId.mockReset();
+		} );
+
+		it( 'closes it when another view takes the screen', () => {
+			const { rerender } = render(
+				<CanvasEditor { ...editorProps } post={ post } />
+			);
+			setCurrentRevisionId.mockClear();
+			rerender(
+				<CanvasEditor
+					{ ...editorProps }
+					isActive={ false }
+					post={ post }
+				/>
+			);
+			expect( setCurrentRevisionId ).toHaveBeenCalledWith( null );
+		} );
 	} );
 
 	it( 'closes an already-open inserter while a revision shows', () => {
