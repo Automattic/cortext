@@ -1,4 +1,5 @@
 import { useInstanceId } from '@wordpress/compose';
+import { useState } from '@wordpress/element';
 
 import './Character.scss';
 
@@ -47,7 +48,59 @@ const PAGES = {
 	),
 };
 
+// What the page shows for each way to start.
+const CHOICES = {
+	demo: 'M584 376H772A22 22 0 0 1 794 398V600A22 22 0 0 1 772 622H584A22 22 0 0 1 562 600V398A22 22 0 0 1 584 376ZM562 458H794M562 540H794M654 458V622',
+	notion: 'M678 362V552M598 476L678 556L758 476M564 640H792',
+	blank: 'M678 390V610M568 500H788',
+};
+
+// The colors go in rows of three.
+const COLUMNS = 3;
+
+function Page( { state, options } ) {
+	if ( state === 'welcome' ) {
+		return (
+			<>
+				{ options.map( ( color, index ) => (
+					<circle
+						key={ index }
+						className="cortext-character__swatch"
+						cx={ 580 + ( index % COLUMNS ) * 110 }
+						cy={ 425 + Math.floor( index / COLUMNS ) * 150 }
+						r="40"
+						style={ { fill: color } }
+					/>
+				) ) }
+				<circle
+					className="cortext-character__ring"
+					cx="580"
+					cy="425"
+					r="54"
+				/>
+			</>
+		);
+	}
+	if ( state === 'choosing' ) {
+		return (
+			<>
+				{ LINES }
+				{ options.map( ( id ) => (
+					<path
+						key={ id }
+						className={ `cortext-character__option is-${ id }` }
+						d={ CHOICES[ id ] }
+					/>
+				) ) }
+			</>
+		);
+	}
+	return PAGES[ state ];
+}
+
 const MOUTHS = {
+	welcome: 'M-22 9Q0 34 22 9',
+	choosing: 'M-22 9Q0 34 22 9',
 	done: 'M-28 -8H28C28 14 14 24 0 24S-28 14 -28 -8Z',
 	failed: 'M-21 10Q0 -13 21 10',
 };
@@ -58,19 +111,49 @@ const MOUTHS = {
  * the state changes; `done` and `failed` play once and stay still. With
  * reduced motion, every state is a still drawing.
  *
+ * `welcome` and `choosing` go with something to pick: it looks over the options
+ * once, then follows `choice` as it changes.
+ *
  * The desktop app's loading page can't load this, so it has its own copy of
  * the drawing in `apps/desktop/loading.html`.
  *
- * @param {Object} props
- * @param {string} props.state `importing`, `done` or `failed`.
+ * @param {Object}        props
+ * @param {string}        props.state     `importing`, `done`, `failed`,
+ *                                        `welcome` or `choosing`.
+ * @param {string|number} [props.choice]  What it looks at: the position of a
+ *                                        color in `welcome`, one of the
+ *                                        options in `choosing`.
+ * @param {string[]}      [props.options] The colors in `welcome`, or the ways to
+ *                                        start in `choosing`: `demo`, `notion`
+ *                                        and `blank`.
  */
-export default function Character( { state } ) {
+export default function Character( { state, choice, options } ) {
 	const clipId = useInstanceId( Character, 'cortext-character-outline' );
+	// It looks the options over until the first pick.
+	const [ firstChoice ] = useState( choice );
+	const [ hasPicked, setHasPicked ] = useState( false );
+	if ( ! hasPicked && choice !== firstChoice ) {
+		setHasPicked( true );
+	}
+	const isPicking = state === 'welcome' || state === 'choosing';
 
 	return (
 		<svg
 			className="cortext-character"
 			data-state={ state }
+			data-choice={ choice }
+			data-options={ options?.length }
+			data-intro={ ( isPicking && ! hasPicked ) || undefined }
+			style={
+				state === 'welcome' && choice !== undefined
+					? {
+							'--cortext-character-column': choice % COLUMNS,
+							'--cortext-character-row': Math.floor(
+								choice / COLUMNS
+							),
+					  }
+					: undefined
+			}
 			viewBox="96 90 828 828"
 			aria-hidden="true"
 			focusable="false"
@@ -94,7 +177,7 @@ export default function Character( { state } ) {
 						d={ PAGE }
 					/>
 					<path className="cortext-character__page" d={ PAGE } />
-					{ PAGES[ state ] }
+					<Page state={ state } options={ options } />
 					<path className="cortext-character__edge" d={ PAGE } />
 					<path
 						className="cortext-character__shade"
@@ -104,23 +187,36 @@ export default function Character( { state } ) {
 				</g>
 				<path className="cortext-character__edge" d={ OUTLINE } />
 				<g className="cortext-character__face">
-					{ [ 262, 388 ].map( ( x ) => (
-						<g key={ x }>
-							<ellipse
-								className="cortext-character__eye"
-								cx={ x }
-								cy="440"
-								rx="33"
-								ry="37"
-							/>
-							{ state === 'done' && (
-								<path
-									className="cortext-character__happy-eye"
-									d={ `M${ x - 35 } 466q35-78 70 0` }
+					{ isPicking &&
+						[ 254, 396 ].map( ( x ) => (
+							<g key={ x } className="cortext-character__eye">
+								<ellipse cx={ x } cy="440" rx="41" ry="46" />
+								<circle
+									className="cortext-character__shine"
+									cx={ x + 14 }
+									cy="423"
+									r="12"
 								/>
-							) }
-						</g>
-					) ) }
+							</g>
+						) ) }
+					{ ! isPicking &&
+						[ 262, 388 ].map( ( x ) => (
+							<g key={ x }>
+								<ellipse
+									className="cortext-character__eye"
+									cx={ x }
+									cy="440"
+									rx="33"
+									ry="37"
+								/>
+								{ state === 'done' && (
+									<path
+										className="cortext-character__happy-eye"
+										d={ `M${ x - 35 } 466q35-78 70 0` }
+									/>
+								) }
+							</g>
+						) ) }
 					{ state === 'failed' && (
 						<path
 							className="cortext-character__brows"
