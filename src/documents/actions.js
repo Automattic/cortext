@@ -10,6 +10,7 @@ import { computeDocumentUri } from '../router/useResolveEntity';
 import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidation';
 import { notifyDocumentPublishChanged } from '../hooks/documentPublishInvalidation';
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
+import { noteLockChange } from '../hooks/useLockMotion';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import { useRecents } from '../hooks/useRecents';
@@ -808,6 +809,7 @@ async function setDocumentFrozen( record, ctx, frozen ) {
 			frozen ? 'cortext/document-lock' : 'cortext/document-unlock',
 			{ id: record.id }
 		);
+		noteLockChange( record.id, frozen );
 		const result = { post: await fetchDocumentRecord( record.id ) };
 		receiveLifecyclePost( result, ctx );
 		return result;

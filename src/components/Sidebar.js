@@ -57,6 +57,7 @@ import {
 import { SidebarListSkeleton } from './Skeleton';
 import LifecycleSidebar from './lifecycle/LifecycleSidebar';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
+import MovingIcon from './MovingIcon';
 import ThemeToggle from './ThemeToggle';
 import {
 	computeDocumentUri,
@@ -74,7 +75,9 @@ import useDelayedFlag, {
 } from '../hooks/useDelayedFlag';
 import { useFavorites } from '../hooks/useFavorites';
 import { useRecents } from '../hooks/useRecents';
+import { useDocumentArchiveInvalidation } from '../hooks/documentArchiveInvalidation';
 import useHoldUntil from '../hooks/useHoldUntil';
+import useIconMotion from '../hooks/useIconMotion';
 import useSidebarSections from '../hooks/useSidebarSections';
 import useLifecycleCounts from '../hooks/useLifecycleCounts';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
@@ -117,6 +120,23 @@ import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
 import TemplatesManagerModal from './TemplatesManagerModal';
+
+// The box or the bin takes the document that was just archived or trashed.
+function LifecycleFooterIcon( { state } ) {
+	const [ motion, play ] = useIconMotion();
+	const action = state === TRASH ? 'trash' : 'archive';
+	useDocumentArchiveInvalidation(
+		useCallback(
+			( change ) => {
+				if ( change?.action === action ) {
+					play( action );
+				}
+			},
+			[ action, play ]
+		)
+	);
+	return <MovingIcon icon={ state.icon } motion={ motion } size={ 20 } />;
+}
 
 export default function Sidebar( {
 	collapsed = false,
@@ -1325,9 +1345,8 @@ export default function Sidebar( {
 										openLifecycle( footer.state )
 									}
 								>
-									<Icon
-										icon={ footer.state.icon }
-										size={ 20 }
+									<LifecycleFooterIcon
+										state={ footer.state }
 									/>
 								</Button>
 							) ) }

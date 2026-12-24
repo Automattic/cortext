@@ -132,9 +132,9 @@ export default function Breadcrumbs( {
 	const segments = truncate( rawSegments, {
 		isTemplate: postType === TEMPLATE_POST_TYPE,
 	} );
-	const frozen = useFrozenDetails(
-		postType === TEMPLATE_POST_TYPE ? null : paintedDocumentId
-	);
+	const lockableId =
+		postType === TEMPLATE_POST_TYPE ? null : paintedDocumentId;
+	const frozen = useFrozenDetails( lockableId );
 	if ( segments.length === 0 ) {
 		return null;
 	}
@@ -229,7 +229,11 @@ export default function Breadcrumbs( {
 					) }
 				/>
 			) : null }
-			<FrozenBadge frozen={ frozen } showLabel />
+			<FrozenBadge
+				documentId={ lockableId }
+				frozen={ frozen }
+				showLabel
+			/>
 		</nav>
 	);
 }

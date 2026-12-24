@@ -302,7 +302,11 @@ function DetailShell( {
 							/>
 						) : null }
 						{ toolbar.frozen ? (
-							<FrozenBadge frozen={ frozen } showLabel />
+							<FrozenBadge
+								documentId={ documentId }
+								frozen={ frozen }
+								showLabel
+							/>
 						) : null }
 						{ actions }
 						<Button

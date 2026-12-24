@@ -8,9 +8,8 @@ import {
 
 jest.mock( '../../../src/components/FrozenBadge', () => ( {
 	__esModule: true,
-	default: ( { frozen } ) => (
-		<span data-testid="lock">{ frozen.frozen_at }</span>
-	),
+	default: ( { frozen } ) =>
+		frozen ? <span data-testid="lock">{ frozen.frozen_at }</span> : null,
 } ) );
 
 function renderTitle( item ) {
