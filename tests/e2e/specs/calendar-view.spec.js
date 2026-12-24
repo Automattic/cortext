@@ -362,8 +362,17 @@ test.describe( 'Calendar view', () => {
 		await canvas
 			.getByRole( 'button', { name: 'Move: Draft the brief' } )
 			.focus();
+		// Keys sent before the drag listens for them are lost, so follow what
+		// it reads out.
+		const announced = canvas.locator( '[id^="DndLiveRegion"]' );
 		await page.keyboard.press( 'Space' );
+		await expect(
+			announced.filter( { hasText: / is over .* 10\.$/ } )
+		).toBeAttached();
 		await page.keyboard.press( 'ArrowDown' );
+		await expect(
+			announced.filter( { hasText: / is over .* 17\.$/ } )
+		).toBeAttached();
 		await page.keyboard.press( 'Space' );
 		await expect
 			.poll( () =>
