@@ -1,5 +1,5 @@
 import { getDate } from '@wordpress/date';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 import { formatInSiteTimeZone } from './siteDate';
 
@@ -98,4 +98,22 @@ export function revisionDay( value, now = new Date() ) {
 		} );
 	}
 	return { key, label };
+}
+
+/**
+ * When a version was saved, by its day in the History list and its time:
+ * "Yesterday, 11:08 PM".
+ *
+ * @param {?string} value Revision or document date.
+ * @return {string} The date, or '' without one.
+ */
+export function revisionDayAndTime( value ) {
+	return value
+		? sprintf(
+				/* translators: 1: a day, e.g. "Yesterday" or "Dec 13". 2: a time, e.g. "11:08 PM". */
+				__( '%1$s, %2$s', 'cortext' ),
+				revisionDay( value ).label,
+				revisionTime( value )
+		  )
+		: '';
 }

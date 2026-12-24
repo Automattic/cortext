@@ -1,8 +1,16 @@
 import { Button } from '@wordpress/components';
-import { useViewportMatch } from '@wordpress/compose';
+import { usePrevious } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { __ } from '@wordpress/i18n';
-import { backup, cog, seen, unseen } from '@wordpress/icons';
+import { useEffect, useRef } from '@wordpress/element';
+import { __, isRTL } from '@wordpress/i18n';
+import {
+	chevronLeft,
+	chevronRight,
+	close,
+	cog,
+	seen,
+	unseen,
+} from '@wordpress/icons';
 import { store as interfaceStore } from '@wordpress/interface';
 
 import {
@@ -13,7 +21,9 @@ import {
 import useInspectorScope, {
 	getInspectorScope,
 } from '../hooks/useInspectorScope';
+import usePhoneScreen, { usePhoneOnItsSide } from '../hooks/usePhoneScreen';
 import { useRevisionControls } from '../hooks/useRevisions';
+import { RevisionBarSlot } from './RevisionBar';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 import {
 	DOCUMENT_INSPECTOR,
@@ -24,6 +34,7 @@ export default function RevisionsHeader( {
 	isReadOnly = false,
 	postId,
 	postType,
+	versionList,
 } ) {
 	const activeArea = useSelect(
 		( select ) =>
@@ -48,6 +59,7 @@ export default function RevisionsHeader( {
 		isRestoring,
 		isSaving,
 		isShowingRevisionDiff,
+		previousRevision,
 		readOnlyState,
 		restoreRevision,
 		toggleDiff,
@@ -85,46 +97,81 @@ export default function RevisionsHeader( {
 		);
 	}
 
-	// On a narrow screen the versions cover the one on screen, so this is the
-	// way back to them.
-	const isNarrow = useViewportMatch( 'medium', '<' );
-	let sidebarLabel = isSidebarOpen
-		? __( 'Hide sidebar', 'cortext' )
-		: __( 'Show sidebar', 'cortext' );
-	if ( isNarrow ) {
-		sidebarLabel = __( 'History', 'cortext' );
-	}
+	const isPhone = usePhoneScreen();
+	const isOnItsSide = usePhoneOnItsSide();
+
+	// There, the way out is one step at a time: from the version to the list
+	// of versions, and from the list to the document.
+	const isListOpen = versionList.isOpen;
+	const wasListOpen = usePrevious( isListOpen );
+	const backRef = useRef();
+	useEffect( () => {
+		if ( wasListOpen && ! isListOpen ) {
+			backRef.current?.focus();
+		}
+	}, [ isListOpen, wasListOpen ] );
+	const wayOut = isListOpen ? (
+		<Button
+			className="cortext-revisions-header__close"
+			icon={ close }
+			label={ __( 'Exit', 'cortext' ) }
+			onClick={ exitRevisions }
+		/>
+	) : (
+		<Button
+			ref={ backRef }
+			className="cortext-revisions-header__back"
+			icon={ isRTL() ? chevronRight : chevronLeft }
+			aria-label={ __( 'Back to History', 'cortext' ) }
+			onClick={ versionList.open }
+		>
+			{ __( 'History', 'cortext' ) }
+		</Button>
+	);
+
+	const changesToggle = (
+		<Button
+			className="cortext-revisions-header__changes"
+			icon={ isShowingRevisionDiff ? unseen : seen }
+			label={
+				isShowingRevisionDiff
+					? __( 'Hide changes', 'cortext' )
+					: __( 'Show changes', 'cortext' )
+			}
+			isPressed={ isShowingRevisionDiff }
+			onClick={ () => toggleDiff() }
+			size="compact"
+		/>
+	);
 
 	return (
 		<div className="cortext-revisions-header">
-			<div className="cortext-revisions-header__tools">
-				<Button
-					icon={ isNarrow ? backup : cog }
-					label={ sidebarLabel }
-					isPressed={ isSidebarOpen }
-					onClick={ () =>
-						isSidebarOpen
-							? disableComplementaryArea( scope )
-							: enableComplementaryArea(
-									scope,
-									REVISION_HISTORY_PANEL
-							  )
-					}
-					size="compact"
-				/>
-				<Button
-					icon={ isShowingRevisionDiff ? unseen : seen }
-					label={
-						isShowingRevisionDiff
-							? __( 'Hide changes', 'cortext' )
-							: __( 'Show changes', 'cortext' )
-					}
-					isPressed={ isShowingRevisionDiff }
-					onClick={ () => toggleDiff() }
-					size="compact"
-				/>
-			</div>
-			{ revisionDate ? (
+			{ isPhone ? (
+				wayOut
+			) : (
+				<div className="cortext-revisions-header__tools">
+					<Button
+						icon={ cog }
+						label={
+							isSidebarOpen
+								? __( 'Hide sidebar', 'cortext' )
+								: __( 'Show sidebar', 'cortext' )
+						}
+						isPressed={ isSidebarOpen }
+						onClick={ () =>
+							isSidebarOpen
+								? disableComplementaryArea( scope )
+								: enableComplementaryArea(
+										scope,
+										REVISION_HISTORY_PANEL
+								  )
+						}
+						size="compact"
+					/>
+					{ changesToggle }
+				</div>
+			) }
+			{ revisionDate && ( ! isPhone || isListOpen ) ? (
 				<span
 					className="cortext-revisions-header__label"
 					title={ fullRevisionDate( revisionDate ) }
@@ -132,15 +179,21 @@ export default function RevisionsHeader( {
 					{ shortRevisionDate( revisionDate ) }
 				</span>
 			) : null }
+			{ isPhone && isOnItsSide ? <RevisionBarSlot /> : null }
 			<div className="cortext-revisions-header__actions">
-				<Button
-					className="cortext-revisions-header__exit"
-					variant="secondary"
-					onClick={ exitRevisions }
-					size="compact"
-				>
-					{ __( 'Exit', 'cortext' ) }
-				</Button>
+				{ isPhone && ! isListOpen && previousRevision
+					? changesToggle
+					: null }
+				{ ! isPhone && (
+					<Button
+						className="cortext-revisions-header__exit"
+						variant="secondary"
+						onClick={ exitRevisions }
+						size="compact"
+					>
+						{ __( 'Exit', 'cortext' ) }
+					</Button>
+				) }
 				<Button
 					className="cortext-revisions-header__restore"
 					// The name stays "Restore"; when it's unavailable, the
