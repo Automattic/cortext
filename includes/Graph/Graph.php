@@ -21,6 +21,10 @@ final class Graph {
 	public const LIMIT     = 1000;
 	public const MAX_DEPTH = 2;
 
+	// Around a document, the ones past its direct links only come along when
+	// all of them fit in a map this size.
+	public const AROUND_LIMIT = 60;
+
 	// Archived and trashed documents stay out, like in backlinks.
 	public const STATUSES = array( 'publish', 'draft', 'private' );
 
@@ -79,15 +83,18 @@ final class Graph {
 
 	/**
 	 * The documents within `$depth` links of `$center`. A path only goes on
-	 * through documents the person can read.
+	 * through documents the person can read. Past the direct links, a step
+	 * that would make more than `$around_limit` documents is left out whole:
+	 * part of it would look as if the other documents had no links.
 	 *
 	 * @param int      $center Document in the middle.
 	 * @param int      $depth  How many links away to go.
 	 * @param string[] $types  Link types to include.
-	 * @param int      $limit  Most documents to return.
+	 * @param int      $limit        Most documents to return.
+	 * @param int      $around_limit Most documents to return when going past the direct links.
 	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string,names?:array<int,string[]>}>,collections:array<int,array<string,mixed>>,truncated:bool}
 	 */
-	public function around( int $center, int $depth, array $types, int $limit ): array {
+	public function around( int $center, int $depth, array $types, int $limit, int $around_limit = self::AROUND_LIMIT ): array {
 		$this->collections = array();
 		list( $nodes )     = $this->readable_nodes( array( $center ), 1 );
 		$edges             = array();
@@ -107,10 +114,19 @@ final class Graph {
 				}
 			}
 
-			list( $added, $cut ) = $this->readable_nodes( array_keys( $next ), $limit - count( $nodes ) );
-			$nodes              += $added;
-			$truncated           = $truncated || $cut;
-			$frontier            = array_keys( $added );
+			if ( 0 === $hop ) {
+				list( $added, $truncated ) = $this->readable_nodes( array_keys( $next ), $limit - count( $nodes ) );
+			} else {
+				// One more than fits is enough to know that they don't.
+				$room          = max( 0, min( $limit, $around_limit ) - count( $nodes ) );
+				list( $added ) = $this->readable_nodes( array_keys( $next ), $room + 1 );
+				if ( count( $added ) > $room ) {
+					$truncated = true;
+					break;
+				}
+			}
+			$nodes   += $added;
+			$frontier = array_keys( $added );
 		}
 
 		return $this->shape( $nodes, $edges, $truncated, false );
@@ -212,7 +228,7 @@ final class Graph {
 	 */
 	private function readable_nodes( array $ids, int $limit ): array {
 		$nodes = array();
-		foreach ( array_chunk( $ids, self::CHUNK ) as $chunk ) {
+		foreach ( array_chunk( $ids, max( 1, min( self::CHUNK, $limit ) ) ) as $chunk ) {
 			_prime_post_caches( $chunk, true, true );
 			DocumentIdentity::prime_icon_images( $chunk );
 			foreach ( $chunk as $id ) {

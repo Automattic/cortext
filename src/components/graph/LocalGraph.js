@@ -1,14 +1,10 @@
 import { __ } from '@wordpress/i18n';
-import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
+import { useCallback, useEffect, useMemo } from '@wordpress/element';
 import {
 	Button,
 	Spinner,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalText as Text,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControl as ToggleGroupControl,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
@@ -23,15 +19,15 @@ import { GRAPH_URI } from '../../router/useResolveEntity';
 import GraphCanvas from './GraphCanvas';
 import { subtitlesOf } from './graphFilters';
 
-// The documents linked to this one, and optionally theirs, with this one held
-// in the middle. `onReady` runs once there's something to see.
+// The documents linked to this one, and the ones linked to those, with this one
+// held in the middle. When all of them don't fit, the server only
+// sends the direct ones. `onReady` runs once there's something to see.
 export default function LocalGraph( { documentId, onReady } ) {
 	const navigate = useNavigate();
-	const [ depth, setDepth ] = useState( 1 );
 	const { graph, hasResolved, error } = useGraph( {
 		enabled: true,
 		center: documentId,
-		depth,
+		depth: 2,
 	} );
 
 	useEffect( () => {
@@ -77,7 +73,7 @@ export default function LocalGraph( { documentId, onReady } ) {
 				subtitles={ subtitles }
 				edges={ graph.edges }
 				centerId={ documentId }
-				relationNames
+				showProperties={ false }
 				onOpen={ ( node ) =>
 					node.id === documentId
 						? null
@@ -97,24 +93,6 @@ export default function LocalGraph( { documentId, onReady } ) {
 
 	return (
 		<VStack className="cortext-local-graph" spacing={ 3 }>
-			<ToggleGroupControl
-				label={ __( 'Show', 'cortext' ) }
-				hideLabelFromVision
-				value={ depth }
-				onChange={ ( value ) => setDepth( Number( value ) ) }
-				isBlock
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-			>
-				<ToggleGroupControlOption
-					value={ 1 }
-					label={ __( 'Direct links', 'cortext' ) }
-				/>
-				<ToggleGroupControlOption
-					value={ 2 }
-					label={ __( 'Two steps', 'cortext' ) }
-				/>
-			</ToggleGroupControl>
 			{ content }
 			<Button
 				variant="link"
