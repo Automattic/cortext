@@ -453,6 +453,27 @@ test.describe( 'Calendar view', () => {
 		await expect( handle ).toBeFocused();
 	} );
 
+	test( 'opens a document from anywhere on its card in a narrow calendar', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		const canvas = await visitCalendar( admin, page, requestUtils );
+		const card = canvas.locator( '.cortext-calendar__card', {
+			hasText: 'Draft the brief',
+		} );
+
+		// Where a wider calendar has the handle.
+		await card.scrollIntoViewIfNeeded();
+		const box = await card.boundingBox();
+		await page.mouse.click( box.x + box.width - 8, box.y + 12 );
+
+		await expect
+			.poll( () => new URL( page.url() ).searchParams.get( 'peek' ) )
+			.toMatch( new RegExp( `:${ fixture.rows[ 0 ].id }(-|$)` ) );
+	} );
+
 	test( 'creates a document on a day', async ( {
 		admin,
 		page,
