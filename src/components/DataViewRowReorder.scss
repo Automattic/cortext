@@ -176,6 +176,11 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 		@include drop-placeholder.outline(0, var(--cortext-card-radius, 6px));
 	}
 
+	&--parent::before {
+		border-style: solid;
+		border-color: var(--cortext-accent);
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 	}
@@ -220,8 +225,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	}
 }
 
-// Over the middle of a row it would hide the one it goes inside of, so it
-// steps aside.
+// The copy would hide the row it goes inside of, so it steps down.
 .cortext-row-drag-preview:not(.cortext-row-drag-preview--grid-card) {
 	transition: translate var(--cortext-transition-fast) ease;
 
@@ -231,11 +235,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 }
 
 .cortext-row-drag-preview--aside {
-	translate: 24px 75%;
-
-	&:dir(rtl) {
-		translate: -24px 75%;
-	}
+	translate: 0 75%;
 }
 
 .cortext-row-drag-preview__content {
@@ -471,6 +471,10 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 .cortext-row-drag-preview__list-row .dataviews-title-field .cortext-title-cell {
 	gap: $grid-unit-10;
 	min-height: $grid-unit-30;
+
+	&--nested {
+		gap: $grid-unit-05;
+	}
 }
 
 .cortext-row-drag-preview__list-row .dataviews-view-list__fields {

@@ -5,7 +5,7 @@ import { SUB_ITEMS_ERROR } from '../hooks/usePublicSubItems';
 import DocumentIconView, { parseDocumentIcon } from './DocumentIconView';
 import SubItemsToggle, { SubItemsLevel } from './SubItemsToggle';
 
-// Set while a published table shows sub-items under their parent, see
+// Set while a published view shows sub-items under their parent, see
 // usePublicSubItems().
 export const PublicSubItemsContext = createContext( null );
 
@@ -51,8 +51,8 @@ export default function PublicTitle( { item } ) {
 		<div
 			className="cortext-title-cell--nested"
 			style={ { '--cortext-sub-item-depth': depth } }
+			data-sub-item-depth={ depth }
 		>
-			<SubItemsLevel id={ levelId } depth={ depth } />
 			<SubItemsToggle item={ item } subItems={ subItems } />
 			<span className="cortext-public-title">
 				{ title }
@@ -62,6 +62,7 @@ export default function PublicTitle( { item } ) {
 					</span>
 				) : null }
 			</span>
+			<SubItemsLevel id={ levelId } depth={ depth } />
 		</div>
 	);
 }

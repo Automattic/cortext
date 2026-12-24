@@ -21,6 +21,7 @@ import {
 	PointerSensor,
 	closestCenter,
 	defaultKeyboardCoordinateGetter,
+	getScrollableAncestors,
 	pointerWithin,
 	useDroppable,
 	useSensor,
@@ -749,7 +750,7 @@ function appendPlainPreviewContent( node, cells ) {
 	}
 }
 
-// `isAside` moves it off the row under it, which it would go inside of.
+// `isAside` moves it off the row it would go inside of.
 function RowDragPreview( { row, isAside = false } ) {
 	const contentRef = useRef( null );
 	// The table row can be much wider than the visible block because DataViews
@@ -856,20 +857,16 @@ function findRenderedRows( wrapper, view, rows ) {
 		.filter( Boolean );
 }
 
-function useRenderedRows( wrapperRef, view, rows, isDragging ) {
+// Rows are measured again during a drag too: the page may scroll, and a parent
+// may open while a row rests on it. `rowRect` leaves out how far a row has
+// moved to make room.
+function useRenderedRows( wrapperRef, view, rows ) {
 	const [ renderedRows, setRenderedRows ] = useState( [] );
 	const renderedRowsRef = useRef( renderedRows );
 	renderedRowsRef.current = renderedRows;
 	const decoratedRowsRef = useRef( [] );
 	const decoratedCellsRef = useRef( [] );
 	const supportsLayout = supportsRowReorder( view );
-	// Keep row measurements fixed during a drag. Moving rows toggles classes as
-	// the drop target changes; if the MutationObserver runs `sync()` in the
-	// middle of that transition, `rowRect` can read a half-animated rect and save
-	// bad gap positions. The table layout should not change while the pointer is
-	// down, so keep the snapshot from drag start.
-	const isDraggingRef = useRef( isDragging );
-	isDraggingRef.current = isDragging;
 
 	useEffect( () => {
 		if ( supportsLayout ) {
@@ -896,16 +893,11 @@ function useRenderedRows( wrapperRef, view, rows, isDragging ) {
 
 		let frame = null;
 		const sync = () => {
-			if ( frame || isDraggingRef.current ) {
+			if ( frame ) {
 				return;
 			}
 			frame = window.requestAnimationFrame( () => {
 				frame = null;
-				// A sync queued just before drag start can still fire after the
-				// pointer is down. Ignore it so the snapshot stays put.
-				if ( isDraggingRef.current ) {
-					return;
-				}
 				const next = findRenderedRows( wrapper, view, rows );
 				const nextRows = next.map( ( item ) => item.el );
 				const nextCells = next.map( ( item ) => item.handleEl );
@@ -1552,6 +1544,10 @@ function linearRowGaps( renderedRows, activeRow ) {
 	return gaps;
 }
 
+const gapDropId = ( { index, afterId, beforeId } ) =>
+	`row-gap:${ index }:${ afterId ?? 'start' }:${ beforeId ?? 'end' }`;
+const itemDropId = ( { rowId } ) => `row-item:${ rowId }`;
+
 function RowGapDropZone( { gap, activeDrop } ) {
 	const data = {
 		type: ROW_DROP_GAP,
@@ -1560,9 +1556,7 @@ function RowGapDropZone( { gap, activeDrop } ) {
 		afterId: gap.afterId,
 	};
 	const { setNodeRef, isOver } = useDroppable( {
-		id: `row-gap:${ gap.index }:${ gap.afterId ?? 'start' }:${
-			gap.beforeId ?? 'end'
-		}`,
+		id: gapDropId( gap ),
 		data,
 	} );
 	const isActive =
@@ -1592,13 +1586,15 @@ function RowGapDropZone( { gap, activeDrop } ) {
 
 // A dashed outline where the dragged row will land: the gap the other rows
 // open, or the row's own place while nothing moves. It follows the gap with
-// the rows' transition, and the preview covers it when it lands.
-function RowDropPlaceholder( { rect, isGrid } ) {
+// the rows' transition, and the preview covers it when it lands. With
+// `isParent`, a solid one around the row it goes inside of.
+function RowDropPlaceholder( { rect, isGrid, isParent } ) {
 	return (
 		<div
 			className={
 				'cortext-row-drop-placeholder' +
-				( isGrid ? ' cortext-row-drop-placeholder--card' : '' )
+				( isGrid ? ' cortext-row-drop-placeholder--card' : '' ) +
+				( isParent ? ' cortext-row-drop-placeholder--parent' : '' )
 			}
 			style={ {
 				position: 'fixed',
@@ -1621,7 +1617,7 @@ function gridRowItems( renderedRows, activeRow ) {
 
 function RowItemDropZone( { row } ) {
 	const { setNodeRef } = useDroppable( {
-		id: `row-item:${ row.rowId }`,
+		id: itemDropId( row ),
 		data: {
 			type: ROW_DROP_ITEM,
 			rowId: row.rowId,
@@ -1669,7 +1665,7 @@ function ManualSortDialog( { onConfirm, onCancel } ) {
 // `overlayInBody` draws the drag preview in the body, for a list inside a
 // modal, whose transform would shift it. A collection's preview stays put, so
 // the styles scoped to the collection reach it.
-// `levels` drags rows between levels instead, in a table with sub-items: it
+// `levels` drags rows between levels instead, in a view with sub-items: it
 // finds the drops, says how the rows make room and saves (see
 // SubItemRowReorder). The rest works as in every other table.
 export default function DataViewRowReorder( {
@@ -1687,13 +1683,7 @@ export default function DataViewRowReorder( {
 	levels = null,
 } ) {
 	const [ activeRow, setActiveRow ] = useState( null );
-	const renderedRows = useRenderedRows(
-		wrapperRef,
-		view,
-		rows,
-		// A parent may open while a row rests on it, which moves the rest.
-		activeRow !== null && ! levels
-	);
+	const renderedRows = useRenderedRows( wrapperRef, view, rows );
 	const levelsRef = useRef( levels );
 	levelsRef.current = levels;
 	const renderedRowsRef = useRef( renderedRows );
@@ -1716,6 +1706,8 @@ export default function DataViewRowReorder( {
 	useRowDisplacement( renderedRows, displacement );
 
 	const pendingDropAnimationRef = useRef( null );
+	const scrollPositionsRef = useRef( [] );
+	const dropZoneRectsRef = useRef( new Map() );
 	const isDropLanding = useCallback(
 		() =>
 			pendingDropAnimationRef.current?.locksDrags === true ||
@@ -1735,7 +1727,12 @@ export default function DataViewRowReorder( {
 		( args ) =>
 			levelsRef.current
 				? levelsRef.current.detectDrop( args, renderedRowsRef.current )
-				: rowCollisionDetection( args ),
+				: rowCollisionDetection( {
+						...args,
+						// dnd-kit measures the drop zones once, when a drag
+						// starts, and they follow the page as it scrolls.
+						droppableRects: dropZoneRectsRef.current,
+				  } ),
 		[]
 	);
 	const sensors = useSensors(
@@ -1960,7 +1957,10 @@ export default function DataViewRowReorder( {
 			)
 				? row?.el
 				: null;
-			levelsRef.current?.start( row );
+			levelsRef.current?.start(
+				row,
+				event.activatorEvent?.pointerType === 'touch'
+			);
 			setActiveRow( row );
 			setVisualRow( row );
 			suppressRowHover();
@@ -2072,6 +2072,24 @@ export default function DataViewRowReorder( {
 		[ wrapperRef ]
 	);
 
+	// On a drop, dnd-kit scrolls the dragged row's old place back into view,
+	// up, down and sideways. The page has to stay where the row was dropped.
+	const holdScroll = useCallback( () => {
+		const el = renderedRowsRef.current[ 0 ]?.el;
+		// dnd-kit doesn't count the page itself when it's in the canvas iframe.
+		const scrollers = new Set( [
+			...getScrollableAncestors( el ?? null ),
+			el?.ownerDocument.scrollingElement,
+		] );
+		scrollPositionsRef.current = [ ...scrollers ]
+			.filter( Boolean )
+			.map( ( node ) => ( {
+				node,
+				left: node.scrollLeft,
+				top: node.scrollTop,
+			} ) );
+	}, [] );
+
 	// A drop that leaves the order as it was (released over its own slot,
 	// outside the rows, or cancelled) takes the preview back to the row.
 	const returnDrop = useCallback(
@@ -2163,6 +2181,11 @@ export default function DataViewRowReorder( {
 	);
 
 	const animateRowDrop = useCallback( async ( args ) => {
+		scrollPositionsRef.current.forEach( ( { node, left, top } ) => {
+			node.scrollLeft = left;
+			node.scrollTop = top;
+		} );
+		scrollPositionsRef.current = [];
 		const pending = pendingDropAnimationRef.current;
 		const rowId = Number(
 			args.active?.data?.current?.rowId ??
@@ -2309,6 +2332,7 @@ export default function DataViewRowReorder( {
 
 	const onDragEnd = useCallback(
 		( event ) => {
+			holdScroll();
 			const draggedRow = event.active?.data?.current;
 			const rowId = draggedRow?.rowId;
 			if ( levelsRef.current ) {
@@ -2375,14 +2399,22 @@ export default function DataViewRowReorder( {
 				clearSort: false,
 			} );
 		},
-		[ clearDragState, commitReorder, landDrop, renderedRows, returnDrop ]
+		[
+			clearDragState,
+			commitReorder,
+			holdScroll,
+			landDrop,
+			renderedRows,
+			returnDrop,
+		]
 	);
 
 	const onDragCancel = useCallback(
 		( event ) => {
+			holdScroll();
 			returnDrop( event?.active?.data?.current );
 		},
-		[ returnDrop ]
+		[ holdScroll, returnDrop ]
 	);
 
 	const onConfirmManualSort = useCallback( () => {
@@ -2429,6 +2461,19 @@ export default function DataViewRowReorder( {
 	const rowItems = usesGridItems( view )
 		? gridRowItems( renderedRows, activeRow )
 		: [];
+	dropZoneRectsRef.current = new Map(
+		[
+			...rowGaps.map( ( gap ) => [ gapDropId( gap ), gap.rect ] ),
+			...rowItems.map( ( row ) => [ itemDropId( row ), row.rect ] ),
+		].map( ( [ id, rect ] ) => [
+			id,
+			{
+				...rect,
+				right: rect.left + rect.width,
+				bottom: rect.top + rect.height,
+			},
+		] )
+	);
 
 	const placeholderRect = activeRow
 		? displacement?.placeholder ?? displacement?.target ?? activeRow.rect
@@ -2442,6 +2487,9 @@ export default function DataViewRowReorder( {
 					isGrid={ usesGridItems( view ) }
 				/>
 			) : null }
+			{ activeRow && displacement?.parent ? (
+				<RowDropPlaceholder rect={ displacement.parent } isParent />
+			) : null }
 			<DragOverlay
 				dropAnimation={ animateRowDrop }
 				zIndex={ ROW_DRAG_OVERLAY_Z_INDEX }
@@ -2449,7 +2497,7 @@ export default function DataViewRowReorder( {
 				{ activeRow ? (
 					<RowDragPreview
 						row={ activeRow }
-						isAside={ displacement?.isInside }
+						isAside={ Boolean( displacement?.parent ) }
 					/>
 				) : null }
 			</DragOverlay>
