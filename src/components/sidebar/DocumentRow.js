@@ -42,23 +42,27 @@ import { isComposingEvent } from '../../utils/keyboard';
  */
 export function DocumentRowDragCopy( { record, depth, copyRef } ) {
 	const { title, icon } = useDocumentRecord( record );
+	// The library measures the outer box to place the copy and to find what
+	// it's over, so only the inner one can be drawn off the place.
 	return (
-		<div className="cortext-drag-lift cortext-sidebar__drag-lift">
-			<div
-				ref={ copyRef }
-				className="cortext-sidebar__row cortext-sidebar__drag-copy"
-				style={ { '--cortext-depth': depth } }
-			>
-				<span
-					className="cortext-sidebar__chevron cortext-sidebar__chevron--placeholder"
-					aria-hidden="true"
-				/>
-				<span className="cortext-sidebar__icon" aria-hidden="true">
-					{ icon }
-				</span>
-				<span className="cortext-sidebar__drag-copy-title">
-					{ title }
-				</span>
+		<div className="cortext-sidebar__drag-box">
+			<div className="cortext-drag-lift cortext-sidebar__drag-lift cortext-sidebar__drag-lift--aside">
+				<div
+					ref={ copyRef }
+					className="cortext-sidebar__row cortext-sidebar__drag-copy"
+					style={ { '--cortext-depth': depth } }
+				>
+					<span
+						className="cortext-sidebar__chevron cortext-sidebar__chevron--placeholder"
+						aria-hidden="true"
+					/>
+					<span className="cortext-sidebar__icon" aria-hidden="true">
+						{ icon }
+					</span>
+					<span className="cortext-sidebar__drag-copy-title">
+						{ title }
+					</span>
+				</div>
 			</div>
 		</div>
 	);

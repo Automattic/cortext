@@ -113,7 +113,9 @@ describe( 'useDropLanding', () => {
 			'translate3d(-35px, -55px, 0) scaleX(1) scaleY(1)'
 		);
 		expect( steps[ 1 ].target ).toBe( lift );
-		expect( steps[ 1 ].keyframes ).toEqual( [ { rotate: '0deg' } ] );
+		expect( steps[ 1 ].keyframes ).toEqual( [
+			{ rotate: '0deg', translate: '0px 0px' },
+		] );
 		expect( onLand ).not.toHaveBeenCalled();
 
 		await act( async () => {
