@@ -204,7 +204,8 @@ async function readInspectorBorderState( page ) {
 			canvasBorder,
 			headerBorderBottom:
 				window.getComputedStyle( header ).borderBottomColor,
-			panelBorderTop: window.getComputedStyle( body ).borderTopColor,
+			panelBorderBottom:
+				window.getComputedStyle( body ).borderBottomColor,
 		};
 	} );
 }
@@ -969,7 +970,7 @@ test.describe( 'editor header blocks', () => {
 
 			const state = await readInspectorBorderState( page );
 			expect( state.headerBorderBottom ).toBe( state.canvasBorder );
-			expect( state.panelBorderTop ).toBe( state.canvasBorder );
+			expect( state.panelBorderBottom ).toBe( state.canvasBorder );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
