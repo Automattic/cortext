@@ -1,5 +1,4 @@
 import { privateApis as blockEditorPrivateApis } from '@wordpress/block-editor';
-import { VisuallyHidden } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { useEffect, useRef, useState } from '@wordpress/element';
@@ -115,8 +114,8 @@ const REVISION_DIFF_STYLES = `
 	}
 `;
 
-// Hidden descriptions the diff marks point to, as core's revisions canvas
-// renders them; a screen reader announces them with each mark.
+// Hidden descriptions the diff marks point to; a screen reader announces them
+// with each mark. Hidden for everyone, so they stay out of copied text.
 const DIFF_DESCRIPTION_IDS = {
 	removed: 'revision-diff-removed-desc',
 	added: 'revision-diff-added-desc',
@@ -298,12 +297,12 @@ export default function RevisionDiffStyles() {
 	}, [ revisionId, showDiff ] );
 
 	return showDiff ? (
-		<VisuallyHidden ref={ anchorRef }>
+		<div ref={ anchorRef } hidden>
 			{ DIFF_FORMAT_TYPES.map( ( { name, title, description } ) => (
 				<span key={ name } id={ description }>
 					{ title }
 				</span>
 			) ) }
-		</VisuallyHidden>
+		</div>
 	) : null;
 }

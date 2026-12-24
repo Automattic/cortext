@@ -8,14 +8,6 @@ jest.mock( '@wordpress/block-editor', () => ( {
 		usePrivateStyleOverride: ( args ) => mockStyleOverride( args ),
 	},
 } ) );
-jest.mock( '@wordpress/components', () => {
-	const { forwardRef } = jest.requireActual( 'react' );
-	return {
-		VisuallyHidden: forwardRef( ( { children }, ref ) => (
-			<div ref={ ref }>{ children }</div>
-		) ),
-	};
-} );
 jest.mock( '@wordpress/data', () => ( {
 	useSelect: ( callback ) => callback( () => mockEditor ),
 } ) );
