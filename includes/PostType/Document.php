@@ -340,7 +340,7 @@ final class Document {
 	 */
 	public static function shows_own_values( WP_Post $document, string $context ): bool {
 		return 'view' === $context
-			&& ( is_post_publicly_viewable( $document ) || current_user_can( 'read_post', (int) $document->ID ) );
+			&& ( PublishedOnPages::has_address( $document ) || current_user_can( 'read_post', (int) $document->ID ) );
 	}
 
 	/**
@@ -558,7 +558,7 @@ final class Document {
 		);
 		sort( $collections );
 		foreach ( $collections as $collection_id ) {
-			if ( is_post_publicly_viewable( $collection_id ) || current_user_can( 'read_post', $collection_id ) ) {
+			if ( 'publish' === get_post_status( $collection_id ) || current_user_can( 'read_post', $collection_id ) ) {
 				return self::collection_color( $collection_id );
 			}
 		}

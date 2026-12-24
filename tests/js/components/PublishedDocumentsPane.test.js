@@ -96,6 +96,11 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	default: ( { icon } ) => <span data-testid="document-icon">{ icon }</span>,
 } ) );
 
+jest.mock( '../../../src/hooks/useCollectionDependentPages', () => ( {
+	__esModule: true,
+	default: jest.fn(),
+} ) );
+
 import { useEntityRecords } from '@wordpress/core-data';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useNavigate } from '@tanstack/react-router';
@@ -107,6 +112,7 @@ import {
 	publishedDocumentsQuery,
 } from '../../../src/components/page-queries';
 
+import useCollectionDependentPages from '../../../src/hooks/useCollectionDependentPages';
 import { notifyDocumentPublishChanged } from '../../../src/hooks/documentPublishInvalidation';
 
 const navigate = jest.fn();
@@ -150,6 +156,38 @@ beforeEach( () => {
 } );
 
 describe( 'PublishedDocumentsPane', () => {
+	it( 'links a collection public only in pages to the first page that opens', () => {
+		useEntityRecords.mockReturnValue( {
+			records: [
+				documentRecord( {
+					id: 5,
+					link: 'https://example.test/own/',
+					cortext_defines_trait: true,
+					cortext_published_on_pages: true,
+				} ),
+			],
+			hasResolved: true,
+		} );
+		useCollectionDependentPages.mockReturnValue( {
+			dependentPages: [
+				{ id: 8, title: 'A', link: null },
+				{ id: 9, title: 'B', link: 'https://example.test/page/' },
+			],
+		} );
+		const { rerender } = render( <PublishedDocumentsPane isActive /> );
+		const cell = () => screen.getByTestId( 'document-5-link' );
+
+		expect( screen.getByRole( 'link', { name: 'View' } ) ).toHaveAttribute(
+			'href',
+			'https://example.test/page/'
+		);
+
+		// Until they load, or with none left, there's nothing to say.
+		useCollectionDependentPages.mockReturnValue( { dependentPages: null } );
+		rerender( <PublishedDocumentsPane isActive key="again" /> );
+		expect( cell() ).toBeEmptyDOMElement();
+	} );
+
 	it( 'loads a page of the list and says how many there are', () => {
 		useEntityRecords.mockReturnValue( {
 			records: [ documentRecord() ],

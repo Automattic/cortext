@@ -23,6 +23,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\FavoritesController;
@@ -32,6 +33,7 @@ use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Abilities_Registry;
 use WP_Error;
+use WP_REST_Request;
 use WP_REST_Server;
 
 final class Test_Write_Abilities extends BaseTestCase {
@@ -67,6 +69,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
+		( new PublishedOnPages() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register_status();
@@ -1057,6 +1060,78 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 'publish', get_post_status( $page_id ) );
 		$this->assertSame( 'publish', get_post_status( $private_id ) );
 		$this->assertSame( 'private', get_post_status( $not_one_id ) );
+	}
+
+	public function test_a_collection_published_with_a_page_has_no_address_until_it_is_published_itself(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id = $this->create_collection( 'Tasks' );
+		$public_id  = $this->create_collection( 'Projects', 'publish' );
+		$page_id    = $this->create_document( 'Plan' );
+		$this->show_collections( $page_id, array( $private_id, $public_id ) );
+
+		$this->run_ability( 'cortext/document-publish', array( 'id' => $page_id ) );
+
+		$this->assertTrue( PublishedOnPages::is_only_on_pages( $private_id ) );
+		$this->assertFalse( PublishedOnPages::has_address( get_post( $private_id ) ) );
+		// It was public already, and the page is public by itself.
+		$this->assertTrue( PublishedOnPages::has_address( get_post( $public_id ) ) );
+		$this->assertTrue( PublishedOnPages::has_address( get_post( $page_id ) ) );
+
+		$this->run_ability( 'cortext/document-publish', array( 'id' => $private_id ) );
+		$this->assertTrue( PublishedOnPages::has_address( get_post( $private_id ) ) );
+
+		// Publishing the page again doesn't close it.
+		$this->run_ability( 'cortext/document-unpublish', array( 'id' => $page_id ) );
+		$this->run_ability( 'cortext/document-publish', array( 'id' => $page_id ) );
+		$this->assertTrue( PublishedOnPages::has_address( get_post( $private_id ) ) );
+	}
+
+	public function test_a_collection_without_an_address_keeps_that_through_archive_and_trash(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$page_id       = $this->create_document( 'Plan' );
+		$this->show_collections( $page_id, array( $collection_id ) );
+		$this->run_ability( 'cortext/document-publish', array( 'id' => $page_id ) );
+
+		foreach ( array( 'archive' => 'unarchive', 'trash' => 'restore' ) as $away => $back ) {
+			$this->run_ability( "cortext/document-{$away}", array( 'id' => $collection_id ) );
+			$this->run_ability( "cortext/document-{$back}", array( 'id' => $collection_id ) );
+			$this->assertSame( 'publish', get_post_status( $collection_id ), $back );
+			$this->assertFalse( PublishedOnPages::has_address( get_post( $collection_id ) ), $back );
+		}
+
+		// Unpublishing it forgets the page.
+		$this->run_ability( 'cortext/document-unpublish', array( 'id' => $collection_id ) );
+		$this->assertFalse( PublishedOnPages::is_only_on_pages( $collection_id ) );
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_status' => 'publish',
+			)
+		);
+		$this->assertTrue( PublishedOnPages::has_address( get_post( $collection_id ) ) );
+	}
+
+	public function test_only_people_who_use_cortext_read_a_collection_without_an_address(): void {
+		$collection_id = $this->create_collection( 'Tasks' );
+		$publish       = array(
+			'ID'          => $collection_id,
+			'post_status' => 'publish',
+		);
+		PublishedOnPages::publish_with_page( static fn() => wp_update_post( $publish ) );
+		$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$collection_id}" );
+
+		foreach ( array( 0, $this->create_user( 'subscriber' ), $this->create_user( 'contributor' ) ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$this->assertFalse( current_user_can( 'read_post', $collection_id ) );
+			$this->assertContains( rest_do_request( $request )->get_status(), array( 401, 403 ) );
+		}
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertTrue( current_user_can( 'read_post', $collection_id ) );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$request->set_param( 'context', 'edit' );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->assertTrue( rest_do_request( $request )->get_data()[ PublishedOnPages::REST_FIELD ] );
 	}
 
 	public function test_publish_document_refuses_when_a_collection_it_shows_is_archived(): void {

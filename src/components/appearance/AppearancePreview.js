@@ -15,6 +15,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { external } from '@wordpress/icons';
 
 import { DOCUMENT_POST_TYPE } from '../../collections';
+import { hasPublicAddress } from '../../documents/capabilities';
 import useAppearance from '../../hooks/useAppearance';
 import { parseTarget } from '../../router/entityRouteReducer';
 import { isPublicWebAffordancesEnabled } from '../../settings';
@@ -57,7 +58,7 @@ function useDocumentLink( isOpen ) {
 				: null;
 			return {
 				link: record?.link ?? null,
-				isPublished: record?.status === 'publish',
+				isPublished: hasPublicAddress( record ),
 			};
 		},
 		[ id ]

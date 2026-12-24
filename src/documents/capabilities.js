@@ -22,6 +22,20 @@ export function definesTrait( record ) {
 }
 
 /**
+ * Whether visitors can open the document at its own address. A collection
+ * published along with a page that shows it has none until someone publishes
+ * the collection too.
+ *
+ * @param {Object} record Document record.
+ */
+export function hasPublicAddress( record ) {
+	return (
+		record?.status === 'publish' &&
+		record.cortext_published_on_pages !== true
+	);
+}
+
+/**
  * Whether the document lives in the page tree. Pages and collections do,
  * with or without traits; a row lives only in its collections. Records
  * fetched without the read-only `cortext_in_tree` field count as in the tree,

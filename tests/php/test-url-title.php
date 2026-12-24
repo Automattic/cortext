@@ -11,7 +11,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
-use Cortext\Block\PublicViewFields;
+use Cortext\Block\PublishedView;
 use Cortext\Documents;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Fields\PropertyText;
@@ -30,6 +30,7 @@ use WP_REST_Server;
 final class Test_Url_Title extends BaseTestCase {
 
 	use DatabaseSlashing;
+	use PublishedViewTokens;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -477,8 +478,8 @@ final class Test_Url_Title extends BaseTestCase {
 		);
 		$this->install_database_slashing();
 		return array(
-			'context' => 'view',
-			'source'  => PublicViewFields::source_token( $source_id ),
+			'context'            => 'view',
+			PublishedView::PARAM => self::view_token( $source_id, $this->collection_id ),
 		);
 	}
 

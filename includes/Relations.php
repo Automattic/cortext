@@ -240,7 +240,7 @@ final class Relations {
 			return false;
 		}
 		// Logged-out visitors fail `read_post` even on published posts.
-		return is_post_publicly_viewable( $collection_id )
+		return 'publish' === get_post_status( $collection_id )
 			|| current_user_can( 'read_post', $collection_id );
 	}
 

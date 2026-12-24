@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\DataView;
 use Cortext\Block\PublicViewFields;
+use Cortext\Block\PublishedView;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
@@ -42,6 +43,7 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\Field;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\Relations;
 use Cortext\Runtime\Features;
 use Cortext\SubItems;
@@ -104,8 +106,17 @@ final class RowsController {
 	 */
 	private \WeakMap $rest_prepare_format_contexts;
 
+	/**
+	 * Published view each request names, in a list of one, null when it names
+	 * none.
+	 *
+	 * @var \WeakMap<WP_REST_Request,array{0:?array}>
+	 */
+	private \WeakMap $published_views;
+
 	public function __construct() {
 		$this->rest_prepare_format_contexts = new \WeakMap();
+		$this->published_views              = new \WeakMap();
 	}
 
 	public function register(): void {
@@ -150,30 +161,30 @@ final class RowsController {
 					'callback'            => array( $this, 'get_rows' ),
 					'permission_callback' => array( $this, 'can_read' ),
 					'args'                => array(
-						'trait'        => array(
+						'trait'              => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'page'         => array(
+						'page'               => array(
 							'type'    => 'integer',
 							'default' => 1,
 							'minimum' => 1,
 						),
-						'per_page'     => array(
+						'per_page'           => array(
 							'type'              => 'integer',
 							'default'           => 25,
 							'validate_callback' => array( $this, 'validate_per_page_param' ),
 						),
-						'shape'        => array(
+						'shape'              => array(
 							'type'    => 'string',
 							'default' => 'full',
 							'enum'    => array( 'full', 'ids' ),
 						),
-						'search'       => array(
+						'search'             => array(
 							'type'    => 'string',
 							'default' => '',
 						),
-						'sort'         => array(
+						'sort'               => array(
 							'type'       => 'object',
 							'default'    => null,
 							'properties' => array(
@@ -185,7 +196,7 @@ final class RowsController {
 							),
 						),
 						// Grouped views order rows by the grouped field before the sort.
-						'group'        => array(
+						'group'              => array(
 							'type'       => 'object',
 							'default'    => null,
 							'properties' => array(
@@ -196,7 +207,7 @@ final class RowsController {
 								),
 							),
 						),
-						'filters'      => array(
+						'filters'            => array(
 							'type'    => 'array',
 							'default' => array(),
 						),
@@ -206,7 +217,7 @@ final class RowsController {
 						// The order, the pages and the total run across all of
 						// them. Without it every level comes back. Calculations
 						// cover the same documents the request lists.
-						'parent'       => array(
+						'parent'             => array(
 							'type'     => 'array',
 							'items'    => array(
 								'type'    => 'integer',
@@ -214,33 +225,27 @@ final class RowsController {
 							),
 							'maxItems' => 100,
 						),
-						'include'      => array(
+						'include'            => array(
 							'type'              => 'array',
 							'default'           => array(),
 							'items'             => array( 'type' => 'integer' ),
 							'sanitize_callback' => array( $this, 'sanitize_include_param' ),
 							'validate_callback' => array( $this, 'validate_include_param' ),
 						),
-						'fields'       => array(
+						'fields'             => array(
 							'type'    => 'array',
 							'default' => null,
 							'items'   => array( 'type' => 'string' ),
 						),
-						'calculations' => array(
+						'calculations'       => array(
 							'type'       => 'object',
 							'default'    => array(),
 							'properties' => array(),
 						),
-						'context'      => array(
+						'context'            => array(
 							'type'    => 'string',
 							'default' => 'edit',
 							'enum'    => array( 'view', 'edit' ),
-						),
-						// SavedViewToken::PARAM: a published view's saved
-						// filters, signed when the page rendered.
-						'saved_view'   => array(
-							'type'    => 'string',
-							'default' => '',
 						),
 						// A view whose sort, grouping and filters apply, so a
 						// caller paints a collection in one request: the slug
@@ -248,15 +253,14 @@ final class RowsController {
 						// slug can be, or an unknown slug picks the first, and
 						// the response carries the view), or a view's `sort`,
 						// `groupBy` and `filters`.
-						'view'         => array(
+						'view'               => array(
 							'type'    => array( 'string', 'object' ),
 							'default' => '',
 						),
-						// The document showing the collection, signed, see
-						// PublicViewFields::source_token(). With `context=view`,
-						// its data-view blocks decide which properties the rows
+						// The published view a visitor's request is for, see
+						// PublishedView. It decides the rows and what they
 						// carry.
-						'source'       => array(
+						PublishedView::PARAM => array(
 							'type'    => 'string',
 							'default' => '',
 						),
@@ -272,10 +276,8 @@ final class RowsController {
 	 * `context=edit` is the default editor path and requires
 	 * `Document::CAPABILITY` plus read access to the collection. A
 	 * collection's rows are readable by whoever can read the collection.
-	 * `context=view` is the public opt-in: anyone may read rows from a
-	 * published collection, with its password when it has one. Those rows
-	 * carry only what the data-view blocks of the `source` document show, see
-	 * get_rows().
+	 * `context=view` is for published pages: anyone may read the rows of a view
+	 * a page shows, named by the token the page got, see PublishedView.
 	 *
 	 * @param WP_REST_Request $request Full request object.
 	 * @return bool|WP_Error
@@ -307,12 +309,7 @@ final class RowsController {
 			return true;
 		}
 
-		// context=view: published collections are public; unpublished collections
-		// retain normal per-post read capabilities for their owners/editors.
-		if (
-			'publish' !== $collection->post_status
-			&& ! current_user_can( 'read_post', $collection_id )
-		) {
+		if ( 'publish' !== $collection->post_status ) {
 			return new WP_Error(
 				'cortext_collection_not_public',
 				__( 'Collection is not public.', 'cortext' ),
@@ -320,12 +317,21 @@ final class RowsController {
 			);
 		}
 
-		// The collection's own page signs its requests once the reader enters
+		$published = $this->published_view( $request );
+		if ( null === $published ) {
+			return new WP_Error(
+				'cortext_invalid_published_view',
+				__( 'This saved view is not valid for this collection.', 'cortext' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		// The collection's own page signs its views once the reader enters
 		// the password.
 		if (
 			post_password_required( $collection )
 			&& ! current_user_can( Document::CAPABILITY )
-			&& ! PublicViewFields::is_signed_for( (string) $request->get_param( 'source' ), $collection_id, $collection_id )
+			&& $collection_id !== $published['source']
 		) {
 			return new WP_Error(
 				'cortext_collection_password_required',
@@ -361,17 +367,8 @@ final class RowsController {
 			);
 		}
 
-		// A published view's filters arrive signed in `saved_view` or as a
-		// saved view's slug, so the view context takes none from the request.
-		if (
-			! $is_edit
-			&& (
-				'' !== trim( (string) $request->get_param( 'search' ) )
-				|| ! empty( $request->get_param( 'filters' ) )
-				|| ! empty( $request->get_param( 'calculations' ) )
-				|| is_array( $request->get_param( 'view' ) )
-			)
-		) {
+		$published = $is_edit ? null : $this->published_view( $request );
+		if ( ! $is_edit && ( null === $published || $this->asks_for_more_than_a_page( $request ) ) ) {
 			return new WP_Error(
 				'cortext_rows_param_requires_edit_context',
 				__( 'Search, filters, calculations and unsaved views need edit context.', 'cortext' ),
@@ -379,28 +376,28 @@ final class RowsController {
 			);
 		}
 
-		$saved_view = $this->apply_saved_view( $request, $collection_id );
-		if ( is_wp_error( $saved_view ) ) {
-			return $saved_view;
-		}
-
-		$field_ids    = Document::collection_field_ids( $collection->ID );
-		$row_query    = new RowsFilterQuery( ! $is_edit );
-		$field_schema = $row_query->field_schema_for( $collection_id );
-		$public_keys  = null;
-		if ( ! $is_edit ) {
-			// A public page shows saved views. Its rows carry the properties
-			// those views show, filter, sort or group by, and nothing else,
-			// so neither the response nor a saved filter, sort or grouping
-			// reaches any other property.
-			$public_keys  = PublicViewFields::for_source( (string) $request->get_param( 'source' ), $collection_id, $field_ids );
-			$field_ids    = array_values(
+		$field_ids     = Document::collection_field_ids( $collection->ID );
+		$row_query     = new RowsFilterQuery( ! $is_edit );
+		$field_schema  = $row_query->field_schema_for( $collection_id );
+		$filter_schema = $field_schema;
+		$public_keys   = null;
+		if ( null !== $published ) {
+			// Everything but the page comes from the view, and the rows carry
+			// only the properties it shows.
+			$public_keys = $published['keys'];
+			$field_ids   = array_values(
 				array_filter(
 					$field_ids,
 					static fn( int $field_id ): bool => isset( $public_keys[ "field-{$field_id}" ] )
 				)
 			);
-			$field_schema = PublicViewFields::shown_schema( $field_schema, $public_keys );
+			$prepared    = PublishedViewFilters::prepare( $published['view']['filters'] ?? array(), $field_schema );
+
+			$filter_schema = $prepared['schema'];
+			$group_by      = $published['view']['groupBy'] ?? null;
+			$request->set_param( 'filters', $prepared['filters'] );
+			$request->set_param( 'sort', DataView::server_order( $published['view']['sort'] ?? null, $field_schema ) );
+			$request->set_param( 'group', isset( $public_keys[ $group_by['field'] ?? '' ] ) ? DataView::server_order( $group_by, $field_schema ) : null );
 		}
 
 		// How documents nest is one more thing only some views show.
@@ -447,9 +444,9 @@ final class RowsController {
 				'rows'       => array(),
 				'total'      => 0,
 				'totalPages' => 0,
-				'collection' => $this->collection_definition( $collection, $shows_hierarchy, $is_edit ),
-				'fields'     => $fields,
-			);
+			)
+				+ ( $is_edit ? array( 'collection' => $this->collection_definition( $collection ) ) : array() )
+				+ array( 'fields' => $fields );
 			if ( null !== $collection_view ) {
 				$response['view'] = $collection_view;
 			}
@@ -503,7 +500,7 @@ final class RowsController {
 		$filters    = $row_query->expand_status_groups( $request->get_param( 'filters' ), $field_schema );
 		$filter_sql = $row_query->compile_filters(
 			$filters,
-			$field_schema,
+			$filter_schema,
 			$collection_id
 		);
 		if ( is_wp_error( $filter_sql ) ) {
@@ -545,10 +542,11 @@ final class RowsController {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
 
-		// The field-value index holds stored values only, so live filters,
+		// The field-value index knows properties by their current type and
+		// holds stored values only, so filters from an older type, live filters,
 		// sorting and grouping, and search next to them, read through the
 		// postmeta query.
-		$skip_index  = $live_filters || ( null !== $live && '' !== $search );
+		$skip_index  = $live_filters || $filter_schema !== $field_schema || ( null !== $live && '' !== $search );
 		$page_ids    = null;
 		$live_orders = null === $live ? array() : $this->live_formula_orders( $request );
 		if ( count( $live_orders ) > 0 ) {
@@ -740,9 +738,9 @@ final class RowsController {
 			'rows'       => $rows,
 			'total'      => $total,
 			'totalPages' => $total_pages,
-			'collection' => $this->collection_definition( $collection, $shows_hierarchy, $is_edit ),
-			'fields'     => $fields,
-		);
+		)
+			+ ( $is_edit ? array( 'collection' => $this->collection_definition( $collection ) ) : array() )
+			+ array( 'fields' => $fields );
 		if ( null !== $collection_view ) {
 			$response['view'] = $collection_view;
 		}
@@ -768,26 +766,34 @@ final class RowsController {
 	}
 
 	/**
-	 * Swaps in the filters of a signed saved view, so every read path below
-	 * sees them as if the request had sent them.
+	 * The published view a visitor's request names, or null when it names none
+	 * that's still published.
 	 *
-	 * @param WP_REST_Request $request       Full request object.
-	 * @param int             $collection_id Collection post ID.
-	 * @return true|WP_Error
+	 * @param WP_REST_Request $request Full request object.
+	 * @return array{view:array,keys:array<string,true>,source:int}|null
 	 */
-	private function apply_saved_view( WP_REST_Request $request, int $collection_id ): bool|WP_Error {
-		$token = (string) $request->get_param( SavedViewToken::PARAM );
-		if ( '' === $token ) {
-			return true;
+	private function published_view( WP_REST_Request $request ): ?array {
+		if ( ! isset( $this->published_views[ $request ] ) ) {
+			$this->published_views[ $request ] = array(
+				PublishedView::read( (string) $request->get_param( PublishedView::PARAM ), (int) $request->get_param( 'trait' ) ),
+			);
 		}
+		return $this->published_views[ $request ][0];
+	}
 
-		$saved = SavedViewToken::read( $collection_id, $token );
-		if ( is_wp_error( $saved ) ) {
-			return $saved;
+	/**
+	 * Whether a request asks for something other than a page of rows, or of a
+	 * row's sub-items. A published view takes nothing else from a visitor.
+	 *
+	 * @param WP_REST_Request $request Full request object.
+	 */
+	private function asks_for_more_than_a_page( WP_REST_Request $request ): bool {
+		foreach ( array( 'search', 'filters', 'sort', 'group', 'calculations', 'view', 'include', 'fields' ) as $param ) {
+			if ( ! empty( $request->get_param( $param ) ) ) {
+				return true;
+			}
 		}
-
-		$request->set_param( 'filters', $saved['filters'] );
-		return true;
+		return false;
 	}
 
 	/**
@@ -2572,9 +2578,10 @@ final class RowsController {
 			return $row;
 		}
 
-		// A public read leaves out the lock, edit access and user IDs, and every built-in
-		// column its views don't show.
+		// A public read leaves out the status, the lock, edit access and user
+		// IDs, and every built-in column its view doesn't show.
 		$hidden = array(
+			'status'           => true,
 			'cortext_frozen'   => true,
 			'cortext_can_edit' => true,
 			'created_by_id'    => true,
@@ -2630,7 +2637,7 @@ final class RowsController {
 	 * @param WP_Post $post Row post object.
 	 */
 	private function public_link( WP_Post $post ): string {
-		return is_post_publicly_viewable( $post ) ? (string) get_permalink( $post ) : '';
+		return PublishedOnPages::has_address( $post ) ? (string) get_permalink( $post ) : '';
 	}
 
 	/**
@@ -3332,20 +3339,18 @@ final class RowsController {
 	}
 
 	/**
-	 * Builds collection metadata for row response consumers.
+	 * Builds collection metadata for the app.
 	 *
 	 * `detail_layout` is the order and visibility of the properties a row
-	 * shows on its page. In the app, `can_add_rows` says whether the user can
-	 * create documents in the collection.
+	 * shows on its page, and `can_add_rows` says whether the user can create
+	 * documents in the collection.
 	 *
-	 * @param WP_Post $collection      Collection post.
-	 * @param bool    $shows_hierarchy Whether to name the properties sub-items use.
-	 * @param bool    $is_edit         Whether the app reads it, rather than a published page.
-	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null,can_add_rows?:bool}
+	 * @param WP_Post $collection Collection post.
+	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null,can_add_rows:bool}
 	 */
-	private function collection_definition( WP_Post $collection, bool $shows_hierarchy, bool $is_edit ): array {
+	private function collection_definition( WP_Post $collection ): array {
 		$manual_order = new RowsManualOrder();
-		$definition   = array(
+		return array(
 			'id'                  => $collection->ID,
 			'title'               => array(
 				'raw'      => $collection->post_title,
@@ -3355,12 +3360,9 @@ final class RowsController {
 			'detail_layout'       => Document::sanitize_detail_layout(
 				get_post_meta( $collection->ID, 'cortext_detail_layout', true )
 			),
-			'sub_items'           => $shows_hierarchy ? SubItems::definition( $collection->ID ) : null,
+			'sub_items'           => SubItems::definition( $collection->ID ),
+			'can_add_rows'        => Document::can_add_rows( $collection->ID ),
 		);
-		if ( $is_edit ) {
-			$definition['can_add_rows'] = Document::can_add_rows( $collection->ID );
-		}
-		return $definition;
 	}
 
 	/**

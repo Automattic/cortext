@@ -1,6 +1,6 @@
 <?php
 /**
- * What the data-view blocks of a document show of a collection.
+ * What a published view shows of a collection.
  *
  * @package Cortext
  */
@@ -14,7 +14,6 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Fields\OptionGroups;
 use Cortext\PostType\Document;
 use Cortext\Rest\RowsSystemFields;
-use WP_Post;
 
 final class PublicViewFields {
 
@@ -38,107 +37,6 @@ final class PublicViewFields {
 	public const SUB_ITEMS = 'sub_items';
 
 	/**
-	 * The `source` a public data-view block sends with its rows requests: the
-	 * document it sits in, signed, for a viewer who can read that document
-	 * (who knows its password, when it has one). The public page sends no
-	 * cookies, so the rows endpoint trusts the signature instead of checking
-	 * again. It covers the status and the password, so unpublishing the
-	 * document or changing its password voids it.
-	 *
-	 * Blocks also render outside a document's content, such as in a template,
-	 * a widget area or a Query Loop, with the document being shown as their
-	 * `postId`, even while its content asks for the password. Hence the checks
-	 * here rather than trust in the render.
-	 *
-	 * The blocks of an unpublished document, as in a preview, show more than
-	 * titles only to viewers who can read the collection in the editor, and its
-	 * signature works for that collection alone.
-	 *
-	 * @param int $source_id     Document holding the block.
-	 * @param int $collection_id Collection the block shows.
-	 * @return string Empty when the viewer can't read the document, or, while
-	 *                it's unpublished, the collection.
-	 */
-	public static function source_token( int $source_id, int $collection_id = 0 ): string {
-		$source = $source_id > 0 ? get_post( $source_id ) : null;
-		if (
-			! $source
-			|| post_password_required( $source )
-			|| ! ( is_post_publicly_viewable( $source )
-				|| ( current_user_can( 'read_post', $source->ID )
-					&& current_user_can( Document::CAPABILITY )
-					&& current_user_can( 'read_post', $collection_id ) ) )
-		) {
-			return '';
-		}
-		return $source->ID . '.' . self::signature( $source, $collection_id );
-	}
-
-	/**
-	 * Whether a source is signed for a document, which takes its password when
-	 * it has one.
-	 *
-	 * @param string $source        Value from source_token().
-	 * @param int    $document_id   Document it should name.
-	 * @param int    $collection_id Collection the block shows.
-	 */
-	public static function is_signed_for( string $source, int $document_id, int $collection_id ): bool {
-		$post = get_post( $document_id );
-		return $post instanceof WP_Post
-			&& hash_equals( $post->ID . '.' . self::signature( $post, $collection_id ), $source );
-	}
-
-	/**
-	 * Row keys that the data-view blocks of a signed source show for a
-	 * collection.
-	 *
-	 * Keys are `field-<id>` plus the built-in `title`, `cover`, `created_at`,
-	 * `created_by`, `modified_at` and `modified_by`, and SUB_ITEMS when a view
-	 * can show sub-items under their parent. A view also needs the
-	 * properties it filters, sorts and groups by, since the public page does
-	 * that work in the browser.
-	 *
-	 * @param string $source        Value from source_token().
-	 * @param int    $collection_id Collection the blocks show.
-	 * @param int[]  $field_ids     The collection's field IDs.
-	 * @return array<string,true> Only `title` when the signature doesn't hold
-	 *                            or the document doesn't show the collection.
-	 */
-	public static function for_source( string $source, int $collection_id, array $field_ids ): array {
-		$keys      = array( 'title' => true );
-		$source_id = (int) explode( '.', $source, 2 )[0];
-		$post      = $source_id > 0 ? get_post( $source_id ) : null;
-		if ( ! $post || ! self::is_signed_for( $source, $post->ID, $collection_id ) ) {
-			return $keys;
-		}
-
-		// Visitors can switch between every view of a block, as tabs.
-		foreach ( DataView::blocks_for_collection( $post->post_content, $collection_id, true ) as $attributes ) {
-			foreach ( DataView::views_for_block( $attributes, $post->ID ) as $view_entry ) {
-				$keys += self::view_keys( $view_entry['view'], $field_ids );
-			}
-		}
-		return $keys;
-	}
-
-	/**
-	 * The part of a collection's field schema a public read may filter, sort
-	 * and group by. Like the manual order, the built-in dates stay sortable for
-	 * any view without showing their values. That keeps a view that sorts by
-	 * them working when its blocks can't be found.
-	 *
-	 * @param array              $schema Field schema from RowsFilterQuery::field_schema_for().
-	 * @param array<string,true> $keys   Keys from for_source().
-	 */
-	public static function shown_schema( array $schema, array $keys ): array {
-		$shown = array_intersect_key( $schema, $keys + array( 'manual' => true ) );
-		foreach ( array( 'created_at', 'modified_at' ) as $key ) {
-			$shown[ $key ] ??= array( 'filterable' => false ) + $schema[ $key ];
-		}
-		return $shown;
-	}
-
-	/**
 	 * Whether a saved view can show sub-items under their parent. Mirrors
 	 * `canNestView`: a table or a list without groups or filters, which list
 	 * every match on one level.
@@ -155,20 +53,21 @@ final class PublicViewFields {
 		return in_array( $view['type'] ?? null, self::LAYOUT_TYPES, true ) ? $view['type'] : 'table';
 	}
 
-	private static function signature( WP_Post $source, int $collection_id ): string {
-		$scope = is_post_publicly_viewable( $source ) ? '' : '|' . $collection_id;
-		return hash_hmac( 'sha256', 'source|' . $source->ID . '|' . $source->post_status . '|' . $source->post_password . $scope, wp_salt( 'auth' ) );
-	}
-
 	/**
-	 * Row keys one saved view shows or works with. Mirrors how
+	 * Row keys one saved view shows, the title among them. Mirrors how
 	 * `PublicDataView` reads the view.
+	 *
+	 * Keys are `field-<id>` plus the built-in `title`, `cover`, `created_at`,
+	 * `created_by`, `modified_at` and `modified_by`, and SUB_ITEMS when the
+	 * view can show sub-items under their parent. The properties a view only
+	 * filters or sorts by stay out, since the server does that work. The one
+	 * it groups by is on screen, as the name of each group.
 	 *
 	 * @param array $view      Saved view.
 	 * @param int[] $field_ids The collection's field IDs.
 	 * @return array<string,true>
 	 */
-	private static function view_keys( array $view, array $field_ids ): array {
+	public static function keys( array $view, array $field_ids ): array {
 		$type    = self::layout_type( $view );
 		$columns = 'table' === $type ? ( $view['fields'] ?? null ) : ( $view['fieldsByType'][ $type ] ?? null );
 		$columns = is_array( $columns ) ? $columns : array();
@@ -189,9 +88,7 @@ final class PublicViewFields {
 				: $media;
 			$keys[] = $view['descriptionField'] ?? null;
 		}
-		$keys[] = $view['sort']['field'] ?? null;
 		$keys[] = $view['groupBy']['field'] ?? null;
-		$keys   = array_merge( $keys, self::filter_keys( $view['filters'] ?? array() ) );
 		if ( 'board' === $type ) {
 			$keys[] = self::board_group_key( $view, $field_ids );
 		}
@@ -202,7 +99,7 @@ final class PublicViewFields {
 			$keys[] = self::date_key( self::layout( $view, $type ), $field_ids );
 		}
 
-		return array_fill_keys( array_filter( $keys, 'is_string' ), true );
+		return array( 'title' => true ) + array_fill_keys( array_filter( $keys, 'is_string' ), true );
 	}
 
 	/**
@@ -234,24 +131,6 @@ final class PublicViewFields {
 			}
 		}
 		return 'created_at';
-	}
-
-	/**
-	 * Fields a list of filters reads, nested filter groups included.
-	 *
-	 * @param mixed $filters Saved filters.
-	 * @return mixed[]
-	 */
-	private static function filter_keys( mixed $filters ): array {
-		if ( ! is_array( $filters ) ) {
-			return array();
-		}
-		$keys = array();
-		foreach ( $filters as $filter ) {
-			$keys[] = $filter['field'] ?? null;
-			$keys   = array_merge( $keys, self::filter_keys( $filter['filters'] ?? null ) );
-		}
-		return $keys;
 	}
 
 	/**

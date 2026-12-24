@@ -229,13 +229,18 @@ export function PublicDataViews( { init } ) {
 	const [ activeSlug, setActiveSlug ] = useState( views[ 0 ]?.slug );
 	const active =
 		views.find( ( entry ) => entry.slug === activeSlug ) ?? views[ 0 ];
-	const dataView = (
-		<PublicDataView
-			key={ active.slug }
-			rows={ active.rows }
-			view={ active.view }
-		/>
-	);
+	// A view the server can't filter has no rows to show, see
+	// DataView::rows_init().
+	const dataView =
+		active.rows?.mode === 'error' ? (
+			<PublicDataViewErrorFallback />
+		) : (
+			<PublicDataView
+				key={ active.slug }
+				rows={ active.rows }
+				view={ active.view }
+			/>
+		);
 
 	if ( views.length < 2 ) {
 		return dataView;

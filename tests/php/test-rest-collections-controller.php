@@ -10,13 +10,13 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
+use Cortext\Block\PublishedView;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Rest\CollectionsController;
-use Cortext\Rest\SavedViewToken;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Block;
@@ -444,13 +444,11 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$this->assertSame( array( 'default', 'view-1' ), array_column( $views, 'slug' ) );
 		$this->assertSame( array( 'All', 'Covers' ), array_column( $views, 'title' ) );
 		$this->assertSame( 'grid', $views[1]['view']['type'] );
-		// Each view signs its own filters; visitors can't send any.
-		$this->assertArrayNotHasKey( SavedViewToken::PARAM, $views[0]['rows']['query'] );
-		$this->assertArrayNotHasKey( 'filters', $views[1]['rows']['query'] );
-		$this->assertSame(
-			array( 'filters' => $filters ),
-			SavedViewToken::read( $collection_id, $views[1]['rows']['query'][ SavedViewToken::PARAM ] )
-		);
+		// The server applies each view's filters. What they look for isn't on the page.
+		$this->assertStringNotContainsString( 'needle', (string) wp_json_encode( $views ) );
+		$tokens = array_column( array_column( array_column( $views, 'rows' ), 'query' ), PublishedView::PARAM );
+		$this->assertCount( 2, array_unique( $tokens ) );
+		$this->assertSame( $filters, PublishedView::read( $tokens[1], $collection_id )['view']['filters'] );
 	}
 
 	public function test_render_owner_block_lists_the_views_from_collection_meta(): void {
@@ -525,11 +523,8 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 			$collection_id
 		);
 
-		$this->assertSame(
-			SavedViewToken::args_for( $collection_id, $init['view'] )[ SavedViewToken::PARAM ],
-			$init['rows']['query'][ SavedViewToken::PARAM ]
-		);
-		$this->assertStringContainsString( 'needle', $init['rows']['query'][ SavedViewToken::PARAM ] );
+		$view = PublishedView::read( $init['rows']['query'][ PublishedView::PARAM ], $collection_id )['view'];
+		$this->assertSame( 'needle', $view['filters'][0]['value'] );
 	}
 
 	public function test_render_shows_the_default_view_without_saved_views(): void {

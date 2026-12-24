@@ -923,11 +923,15 @@ async function setDocumentPublished( record, ctx, published ) {
 		{
 			id: PUBLISH_NOTICE_ID,
 			type: 'snackbar',
-			actions: undoAction(
-				ctx,
-				() => setDocumentPublished( record, ctx, ! published ),
-				PUBLISH_NOTICE_ID
-			),
+			// Unpublishing it would also empty the pages it was already
+			// public on.
+			actions: record.cortext_published_on_pages
+				? []
+				: undoAction(
+						ctx,
+						() => setDocumentPublished( record, ctx, ! published ),
+						PUBLISH_NOTICE_ID
+				  ),
 		}
 	);
 	return response;

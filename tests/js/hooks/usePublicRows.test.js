@@ -46,7 +46,7 @@ function rowsInit( overrides = {} ) {
 			trait: 7,
 			context: 'view',
 			per_page: 2,
-			saved_view: 'sig.{"search":"needle","filters":[]}',
+			published_view: 'token',
 		},
 		firstPage: null,
 		...overrides,
@@ -167,7 +167,7 @@ describe( 'usePublicRows', () => {
 			trait: '7',
 			context: 'view',
 			per_page: '2',
-			saved_view: 'sig.{"search":"needle","filters":[]}',
+			published_view: 'token',
 			page: '2',
 		} );
 	} );

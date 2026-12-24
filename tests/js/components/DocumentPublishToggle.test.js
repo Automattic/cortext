@@ -166,6 +166,25 @@ describe( 'DocumentPublishToggle', () => {
 		);
 	} );
 
+	it( 'offers to publish a collection that is public only in the pages showing it', async () => {
+		record = {
+			id: 7,
+			cortext_defines_trait: true,
+			cortext_published_on_pages: true,
+		};
+		editorState.status = 'publish';
+
+		render( <DocumentPublishToggle postId={ 7 } /> );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Publish' } ) );
+
+		await waitFor( () =>
+			expect( mockActions.publish ).toHaveBeenCalledWith(
+				expect.objectContaining( { id: 7 } )
+			)
+		);
+		expect( mockActions.unpublish ).not.toHaveBeenCalled();
+	} );
+
 	it( 'reports why publishing was refused', async () => {
 		mockActions.publish.mockRejectedValue(
 			new Error(
