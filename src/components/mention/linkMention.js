@@ -104,14 +104,11 @@ function escapeAttribute( value ) {
  * @return {string} CSS.
  */
 export function linkMentionIconRules( root ) {
-	const icons = new Set(
-		[
-			...root.querySelectorAll(
-				`.${ LINK_MENTION_CLASS }[${ LINK_MENTION_ICON_ATTRIBUTE }]`
-			),
-		].map( ( anchor ) =>
-			anchor.getAttribute( LINK_MENTION_ICON_ATTRIBUTE )
-		)
+	const icons = new Set();
+	root.querySelectorAll(
+		`.${ LINK_MENTION_CLASS }[${ LINK_MENTION_ICON_ATTRIBUTE }]`
+	).forEach( ( anchor ) =>
+		icons.add( anchor.getAttribute( LINK_MENTION_ICON_ATTRIBUTE ) )
 	);
 	return [ ...icons ]
 		.map(

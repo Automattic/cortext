@@ -98,6 +98,7 @@ final class Plugin {
 		( new IndexedDefaultMetadata() )->register();
 		( new XmlRpcGuard() )->register();
 		( new Screen() )->register();
+		( new ScriptTranslations() )->register();
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
 		( new DocumentLastEditor() )->register();

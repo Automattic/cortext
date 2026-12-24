@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Admin\Screen;
 use Cortext\Frontend\Assets;
+use Cortext\ScriptTranslations;
 use WorDBless\BaseTestCase;
 
 final class Test_Script_Translations extends BaseTestCase {
@@ -80,5 +81,7 @@ final class Test_Script_Translations extends BaseTestCase {
 		$this->assertSame( 'cortext', $scripts->registered[ $handle ]->textdomain );
 		$this->assertSame( '', $scripts->registered[ $handle ]->translations_path );
 		$this->assertContains( 'wp-i18n', $scripts->registered[ $handle ]->deps );
+		$this->assertArrayHasKey( $handle, ScriptTranslations::SCRIPTS );
+		$this->assertStringEndsWith( ScriptTranslations::SCRIPTS[ $handle ]['entry'], $scripts->registered[ $handle ]->src );
 	}
 }
