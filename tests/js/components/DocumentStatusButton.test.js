@@ -151,6 +151,22 @@ describe( 'DocumentStatusButton', () => {
 		expect( mockActions.unpublish ).toHaveBeenCalledWith( { id: 7 } );
 	} );
 
+	it( 'opens Published from a public document only', async () => {
+		const { unmount } = await open( 'Private' );
+		expect(
+			screen.queryByRole( 'button', { name: /See all published/ } )
+		).toBeNull();
+		unmount();
+
+		record.status = 'publish';
+		await open( 'Public' );
+		await press( 'See all published documents' );
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'published' },
+		} );
+	} );
+
 	it( 'says a row shows through its public collection, and opens it', async () => {
 		record.cortext_public_places.in = [ GIFTS ];
 		await open( 'Public through Gifts' );

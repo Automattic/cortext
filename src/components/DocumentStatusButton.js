@@ -30,6 +30,7 @@ import {
 import { getReadOnlyState } from '../documents/readOnly';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
 import { isPublicWebAffordancesEnabled } from '../settings';
+import { PUBLISHED_DOCUMENTS_URI } from '../router/useResolveEntity';
 import { openDocumentVisibility } from './DocumentVisibilityHost';
 import { useCopyToClipboard } from './paletteCommandUtils';
 import './DocumentStatusButton.scss';
@@ -358,6 +359,22 @@ function StatusDetails( {
 			>
 				{ __( 'Who can see and edit it', 'cortext' ) }
 			</Button>
+			{ isPublic ? (
+				<Button
+					className="cortext-document-status__people"
+					size="compact"
+					icon={ globe }
+					onClick={ () => {
+						onClose();
+						navigate( {
+							to: '/$',
+							params: { _splat: PUBLISHED_DOCUMENTS_URI },
+						} );
+					} }
+				>
+					{ __( 'See all published documents', 'cortext' ) }
+				</Button>
+			) : null }
 		</div>
 	);
 }
