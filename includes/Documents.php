@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Block\DataView;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Documents\MembershipReconciler;
+use Cortext\Documents\SearchText;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Frontend\MentionRenderer;
@@ -77,9 +78,11 @@ final class Documents {
 	private array $trait_cache = array();
 
 	private RowsFilterQuery $rows_filter_query;
+	private SearchText $search_text;
 
 	public function __construct( ?RowsFilterQuery $rows_filter_query = null ) {
 		$this->rows_filter_query = $rows_filter_query ?? new RowsFilterQuery();
+		$this->search_text       = new SearchText();
 	}
 
 	/**
@@ -308,7 +311,8 @@ final class Documents {
 	 * the conventions used by the rows endpoint.
 	 *
 	 * Arguments:
-	 *   - `search` (string): split-term match across title, excerpt, content.
+	 *   - `search` (string): split-term match across title, excerpt and the
+	 *     text of the content, without its block markup (see `SearchText`).
 	 *   - `status` (string|string[]): post status filter. Defaults to
 	 *     `publish, draft, private`. Use `'trash'` or `'crtxt_archived'` to list
 	 *     trashed or archived documents.
@@ -384,6 +388,11 @@ final class Documents {
 			add_filter( 'posts_search_orderby', $orderby_filter, 10, 2 );
 		}
 
+		$join_filter = '' === $search ? null : fn( string $join ): string => $join . $this->search_text->join();
+		if ( null !== $join_filter ) {
+			add_filter( 'posts_join', $join_filter );
+		}
+
 		$query = new WP_Query( $query_args );
 		$total = (int) $query->found_posts;
 		if ( $paged_in_sql && 0 === $total && $page > 1 ) {
@@ -396,6 +405,9 @@ final class Documents {
 		}
 		if ( null !== $orderby_filter ) {
 			remove_filter( 'posts_search_orderby', $orderby_filter, 10 );
+		}
+		if ( null !== $join_filter ) {
+			remove_filter( 'posts_join', $join_filter );
 		}
 
 		$ids = array_map( 'intval', $query->posts );
@@ -1628,14 +1640,12 @@ final class Documents {
 	}
 
 	/**
-	 * Returns a `posts_search` filter that lets row documents match text-like
-	 * trait field meta (text, email, url), not only title/content/excerpt.
-	 * Pages and collections in the same result set fall back to WP's default
-	 * search clause behavior (their post_type still gets the title/content
-	 * branches inside `build_documents_search_sql`).
+	 * Returns a `posts_search` filter that reads a document's text instead of
+	 * its markup, and also matches the text-like properties (text, email,
+	 * url) of documents in collections. Null for an empty search.
 	 *
-	 * Returns null for an empty search or a workspace without any trait that
-	 * defines text-like fields.
+	 * Without any such property in the workspace, the terms are the ones
+	 * WordPress found, so quotes and excluded words keep working there.
 	 *
 	 * @param string $search Trimmed search string.
 	 */
@@ -1645,19 +1655,19 @@ final class Documents {
 		}
 
 		$row_text_keys = $this->collect_row_text_keys();
-		if ( count( $row_text_keys ) === 0 ) {
-			return null;
-		}
 
-		return function (
-			string $search_sql,
-			WP_Query $wp_query
-		) use (
-			$search,
-			$row_text_keys
-		): string {
-			unset( $wp_query );
-			return $this->build_documents_search_sql( $search, $row_text_keys );
+		return function ( string $search_sql, WP_Query $wp_query ) use ( $search, $row_text_keys ): string {
+			unset( $search_sql );
+			if ( array() !== $row_text_keys ) {
+				return $this->build_documents_search_sql( (array) preg_split( '/\s+/', $search ), $row_text_keys );
+			}
+			$terms    = (array) $wp_query->get( 'search_terms' );
+			$excluded = array_filter( $terms, static fn( string $term ): bool => str_starts_with( $term, '-' ) );
+			return $this->build_documents_search_sql(
+				array_diff( $terms, $excluded ),
+				array(),
+				array_map( static fn( string $term ): string => substr( $term, 1 ), $excluded )
+			);
 		};
 	}
 
@@ -1698,55 +1708,49 @@ final class Documents {
 	/**
 	 * Builds the SQL used by the documents endpoint instead of WP_Query's
 	 * default search clause. Each search term must match somewhere. Pages
-	 * and traits use title/content/excerpt; row documents can also use
+	 * and traits use title/excerpt/text; row documents can also use
 	 * text-like trait field meta values.
 	 *
-	 * @param string   $search        Search string.
+	 * @param string[] $terms         Terms that must match.
+	 * @param string[] $row_text_keys Text-like field meta keys.
+	 * @param string[] $excluded      Terms that must not.
+	 */
+	private function build_documents_search_sql( array $terms, array $row_text_keys, array $excluded = array() ): string {
+		$clauses = array();
+		foreach ( $terms as $term ) {
+			$clauses[] = $this->search_term_sql( $term, $row_text_keys );
+		}
+		foreach ( $excluded as $term ) {
+			// Null when a document has no text to compare, which isn't a match.
+			$clauses[] = 'NOT COALESCE( ' . $this->search_term_sql( $term, $row_text_keys ) . ', 0 )';
+		}
+
+		return array() === $clauses ? '' : ' AND ( ' . implode( ' AND ', $clauses ) . ' )';
+	}
+
+	/**
+	 * SQL for documents where a term matches somewhere.
+	 *
+	 * @param string   $term          Search term.
 	 * @param string[] $row_text_keys Text-like field meta keys.
 	 */
-	private function build_documents_search_sql( string $search, array $row_text_keys ): string {
+	private function search_term_sql( string $term, array $row_text_keys ): string {
 		global $wpdb;
 
-		$terms = preg_split( '/\s+/', trim( $search ) );
-		$terms = is_array( $terms )
-			? array_values(
-				array_filter(
-					$terms,
-					static fn( $term ) => '' !== $term
-				)
-			)
-			: array();
+		$like = '%' . $wpdb->esc_like( $term ) . '%';
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$branches = array(
+			$wpdb->prepare( "{$wpdb->posts}.post_title LIKE %s OR {$wpdb->posts}.post_excerpt LIKE %s", $like, $like ),
+			$this->search_text->matches( $like ),
+		);
+		// phpcs:enable
 
-		if ( count( $terms ) === 0 ) {
-			return '';
+		$meta_sql = array() === $row_text_keys ? '' : $this->rows_filter_query->meta_search_sql( $row_text_keys, $like );
+		if ( '' !== $meta_sql ) {
+			$branches[] = $meta_sql;
 		}
 
-		$term_clauses = array();
-		foreach ( $terms as $term ) {
-			$like = '%' . $wpdb->esc_like( (string) $term ) . '%';
-
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$branches = array(
-				'( ' . $wpdb->prepare(
-					"{$wpdb->posts}.post_title LIKE %s OR {$wpdb->posts}.post_content LIKE %s OR {$wpdb->posts}.post_excerpt LIKE %s",
-					$like,
-					$like,
-					$like
-				) . ' )',
-			);
-
-			if ( count( $row_text_keys ) > 0 ) {
-				$meta_sql = $this->rows_filter_query->meta_search_sql( $row_text_keys, $like );
-				if ( '' !== $meta_sql ) {
-					$branches[] = '( ' . $wpdb->prepare( "{$wpdb->posts}.post_type = %s", Document::POST_TYPE ) . " AND {$meta_sql} )";
-				}
-			}
-			// phpcs:enable
-
-			$term_clauses[] = '( ' . implode( ' OR ', $branches ) . ' )';
-		}
-
-		return ' AND ( ' . implode( ' AND ', $term_clauses ) . ' )';
+		return '( ' . implode( ' OR ', $branches ) . ' )';
 	}
 
 	/**
@@ -1771,6 +1775,7 @@ final class Documents {
 			global $wpdb;
 			$like_prefix   = $wpdb->esc_like( $search ) . '%';
 			$like_anywhere = '%' . $wpdb->esc_like( $search ) . '%';
+			$in_text       = $this->search_text->matches( $like_anywhere );
 
 			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			return $wpdb->prepare(
@@ -1778,11 +1783,10 @@ final class Documents {
 					WHEN {$wpdb->posts}.post_title LIKE %s THEN 1
 					WHEN {$wpdb->posts}.post_title LIKE %s THEN 2
 					WHEN {$wpdb->posts}.post_excerpt LIKE %s THEN 3
-					WHEN {$wpdb->posts}.post_content LIKE %s THEN 4
+					WHEN {$in_text} THEN 4
 					ELSE 5
 				END), {$wpdb->posts}.post_date DESC, {$wpdb->posts}.ID DESC",
 				$like_prefix,
-				$like_anywhere,
 				$like_anywhere,
 				$like_anywhere
 			);

@@ -4,7 +4,7 @@
 #
 # This mirrors the runtime allowlist in scripts/build-zip.sh as a denylist:
 # anything not listed here can ship to users. The plugin ZIP should contain
-# cortext.php, readme.txt, LICENSE, composer.json, includes/, templates/,
+# cortext.php, uninstall.php, readme.txt, LICENSE, composer.json, includes/, templates/,
 # build/, seed-assets/, assets/brand/, assets/fonts/, and vendor/ without dev
 # dependencies.
 #
