@@ -348,7 +348,10 @@ export default function PublishedDocumentsPane( { isActive } ) {
 					className="cortext-published-pane__description"
 					variant="muted"
 				>
-					{ __( 'Public on the web.', 'cortext' ) }
+					{ __(
+						'Documents in your workspace with a public page.',
+						'cortext'
+					) }
 				</Text>
 			</VStack>
 			{ content }
