@@ -7,6 +7,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { logIn } = require( '../utils' );
+
 const signedOut = { cookies: [], origins: [] };
 
 async function signIn( browser, baseURL, user ) {
@@ -14,17 +16,9 @@ async function signIn( browser, baseURL, user ) {
 		baseURL,
 		storageState: signedOut,
 	} );
+	await logIn( context, user );
 	const page = await context.newPage();
-	await page.goto( '/wp-login.php' );
-	// wp-login.php focuses the username field a moment after load; wait for
-	// it so it doesn't land in the middle of filling the form.
-	await expect( page.locator( '#user_login' ) ).toBeFocused();
-	await page.locator( '#user_login' ).fill( user.username );
-	await page.locator( '#user_pass' ).fill( user.password );
-	await expect( page.locator( '#user_login' ) ).toHaveValue( user.username );
-	await expect( page.locator( '#user_pass' ) ).toHaveValue( user.password );
-	await page.locator( '#wp-submit' ).click();
-	await page.waitForURL( /wp-admin/ );
+	await page.goto( '/wp-admin/' );
 	// Roles without Cortext can't save tour progress, and don't need to.
 	await page.evaluate( () =>
 		window.wp

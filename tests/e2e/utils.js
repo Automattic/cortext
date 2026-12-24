@@ -39,6 +39,25 @@ async function clearWordPressAuthCookies( context ) {
 }
 
 /**
+ * Signs a user in to a browser context by posting the login form. Filling it in
+ * on the page is a race: wp-login.php moves the focus to the username 200 ms
+ * after it loads, and the password can end up in that field.
+ *
+ * @param {Object} context       Browser context.
+ * @param {Object} user          User to sign in.
+ * @param {string} user.username Username.
+ * @param {string} user.password Password.
+ */
+async function logIn( context, { username, password } ) {
+	const response = await context.request.post( '/wp-login.php', {
+		form: { log: username, pwd: password },
+		maxRedirects: 0,
+	} );
+	// A rejected login answers 200, with the form again.
+	expect( response.status() ).toBe( 302 );
+}
+
+/**
  * Saves the admin's color scheme to their account, with the default
  * palettes, where the app reads it on load. Reset it to 'auto' after the
  * test so later specs start light.
@@ -78,6 +97,7 @@ function uniqueSuffix() {
 
 module.exports = {
 	clearWordPressAuthCookies,
+	logIn,
 	setColorScheme,
 	uniqueSuffix,
 	withExpectedConsoleError,
