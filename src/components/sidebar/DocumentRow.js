@@ -20,7 +20,7 @@ import {
 	trash as trashIcon,
 	unlock,
 } from '@wordpress/icons';
-import { useDraggable, useDroppable } from '@dnd-kit/core';
+import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
@@ -29,6 +29,7 @@ import { useDocumentActions, useDocumentRecord } from '../../documents';
 import { openHistory } from '../../hooks/historyRequest';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
+import { isPressAndHold } from './dragSensors';
 
 /**
  * The copy of a sidebar row that follows the pointer or the keyboard while
@@ -225,6 +226,13 @@ export default function DocumentRow( {
 	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
 	const [ menuAnchor, setMenuAnchor ] = useState( null );
 
+	const openMenuAt = useCallback( ( x, y ) => {
+		setMenuAnchor( {
+			getBoundingClientRect: () => new window.DOMRect( x, y, 0, 0 ),
+		} );
+		setIsMenuOpen( true );
+	}, [] );
+
 	// Right-click opens the actions menu at the cursor. The rename input
 	// keeps the browser menu for copy, paste and spellcheck. The menu is
 	// portaled but still bubbles through React, so right-clicks inside it
@@ -238,12 +246,24 @@ export default function DocumentRow( {
 			return;
 		}
 		event.preventDefault();
-		const { clientX: x, clientY: y } = event;
-		setMenuAnchor( {
-			getBoundingClientRect: () => new window.DOMRect( x, y, 0, 0 ),
-		} );
-		setIsMenuOpen( true );
+		// A finger that holds a row may be about to move it, so its menu waits
+		// until it lets go.
+		if ( event.nativeEvent.pointerType !== 'touch' ) {
+			openMenuAt( event.clientX, event.clientY );
+		}
 	}
+
+	useDndMonitor( {
+		onDragEnd( event ) {
+			if (
+				event.active.data.current?.pageId === recordId &&
+				isPressAndHold( event )
+			) {
+				const { clientX, clientY } = event.activatorEvent.touches[ 0 ];
+				openMenuAt( clientX, clientY );
+			}
+		},
+	} );
 
 	// Drag source. The existing DnD hook still expects page:/collection:
 	// prefixes, so keep that id shape while the row itself stays shared.
@@ -362,6 +382,7 @@ export default function DocumentRow( {
 									}
 								} }
 								onPointerDown={ ( e ) => e.stopPropagation() }
+								onTouchStart={ ( e ) => e.stopPropagation() }
 							/>
 						</div>
 					) : (

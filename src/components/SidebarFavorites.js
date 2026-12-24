@@ -10,15 +10,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { starFilled } from '@wordpress/icons';
-import {
-	DndContext,
-	DragOverlay,
-	KeyboardSensor,
-	PointerSensor,
-	closestCenter,
-	useSensor,
-	useSensors,
-} from '@dnd-kit/core';
+import { DndContext, DragOverlay, closestCenter } from '@dnd-kit/core';
 import {
 	SortableContext,
 	arrayMove,
@@ -42,6 +34,7 @@ import { DOCUMENT_POST_TYPE } from '../collections';
 import { whenViewTransitionsSettled } from '../hooks/viewTransition';
 import useDropLanding from '../hooks/useDropLanding';
 import dragAnnouncements from './dragAnnouncements';
+import { useSidebarSensors } from './sidebar/dragSensors';
 import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from './dropLanding';
 
 const FAVORITE_ADD_ANIMATION_MS = 220;
@@ -397,12 +390,7 @@ export default function SidebarFavorites( {
 		() => items.map( ( item ) => item.sortableId ),
 		[ items ]
 	);
-	const sensors = useSensors(
-		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } ),
-		useSensor( KeyboardSensor, {
-			coordinateGetter: sortableKeyboardCoordinates,
-		} )
-	);
+	const sensors = useSidebarSensors( sortableKeyboardCoordinates );
 	const { dropAnimation, prepareLanding, finishLanding } = useDropLanding();
 	const [ activeKey, setActiveKey ] = useState( null );
 	const activeItem = activeKey
