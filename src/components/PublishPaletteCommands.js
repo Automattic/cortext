@@ -30,8 +30,6 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 	const canPublish = isEnabled && canChangeStatus;
 	const isPublic = record.status === 'publish';
 	const isRetired = [ 'trash', 'crtxt_archived' ].includes( record.status );
-	// Without a title there's nothing to make its address from.
-	const hasTitle = Boolean( record.title?.raw?.trim() );
 
 	useCommand( {
 		name: 'cortext/action/publish',
@@ -40,7 +38,7 @@ export default function PublishPaletteCommands( { record, canUpdate, run } ) {
 		context: CONTEXT,
 		category: 'edit',
 		icon: globe,
-		disabled: ! canPublish || isPublic || isRetired || ! hasTitle,
+		disabled: ! canPublish || isPublic || isRetired,
 		callback: ( { close } ) =>
 			run( close, () => actions.publish( record ) ),
 	} );

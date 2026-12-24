@@ -181,8 +181,42 @@ describe( 'DocumentStatusButton', () => {
 		expect( mockActions.unpublish ).toHaveBeenCalledWith( { id: 7 } );
 	} );
 
+	it( 'publishes without a title, and says what happens', async () => {
+		record.title = { raw: '' };
+		record.slug = '';
+		await open( 'Private' );
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+			"It has no title. If you publish it now, its page won't show one and its address will use a number."
+		);
+		await press( 'Publish' );
+		expect( mockActions.publish ).toHaveBeenCalledWith( { id: 7 } );
+	} );
+
+	it( 'publishes a new row of a public collection without a title', async () => {
+		record.title = { raw: '' };
+		record.slug = '7-2';
+		record.cortext_public_places.in = [ GIFTS ];
+		await open( 'Private until it has a title' );
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+			/Once it has a title, visitors see it in Gifts\..*Visitors will see it as “\(untitled\)” in Gifts\./
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Publish' } )
+		).toBeEnabled();
+	} );
+
+	it( 'says nothing about publishing a locked document without a title', async () => {
+		Object.assign( record, {
+			title: { raw: '' },
+			cortext_frozen: { by: 1 },
+		} );
+		await open( 'Private' );
+		expect( screen.getByRole( 'dialog' ) ).not.toHaveTextContent(
+			'It has no title'
+		);
+	} );
+
 	it.each( [
-		[ 'untitled', { title: { raw: '' } }, 'Give it a title' ],
 		[ 'locked', { cortext_frozen: { by: 1 } }, "It's locked." ],
 		[
 			'not theirs to publish',

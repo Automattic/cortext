@@ -22,6 +22,7 @@ import {
 	VISIBILITY_PRIVATE,
 	VISIBILITY_PUBLIC,
 	VISIBILITY_THROUGH,
+	untitledPublishWarning,
 	useVisibility,
 	visibilityDescription,
 	visibilityLabel,
@@ -224,6 +225,8 @@ function StatusDetails( {
 				? __( "You don't have permission to unpublish it.", 'cortext' )
 				: __( "You don't have permission to publish it.", 'cortext' )
 		);
+	} else if ( canChange && ! isPublic && isUntitled ) {
+		lines.push( untitledPublishWarning( visibility, record ) );
 	} else if ( ! isRetired && isReadOnly ) {
 		lines.push(
 			isPublic
@@ -324,7 +327,7 @@ function StatusDetails( {
 								</Button>
 						  ) )
 						: null }
-					{ ! isPublic && canChange && ! isUntitled ? (
+					{ ! isPublic && canChange ? (
 						<Button
 							variant={
 								kind === VISIBILITY_PRIVATE

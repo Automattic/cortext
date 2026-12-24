@@ -1,6 +1,7 @@
 import {
 	rowDifference,
 	stillPublicMessages,
+	untitledPublishWarning,
 	visibilityDescription,
 	visibilityLabel,
 	visibilityOf,
@@ -140,6 +141,23 @@ describe( 'stillPublicMessages', () => {
 	} );
 } );
 
+describe( 'untitledPublishWarning', () => {
+	const warn = ( slug, places ) => {
+		const untitled = { ...record( 'private', places, '' ), slug };
+		return untitledPublishWarning( visibilityOf( untitled ), untitled );
+	};
+
+	it.each( [ '', '97-2' ] )( 'mentions the number for “%s”', ( slug ) => {
+		expect( warn( slug, {} ) ).toContain( 'its address will use a number' );
+	} );
+
+	it( 'leaves out the address of one that had a title before', () => {
+		expect( warn( 'tea-set', {} ) ).toBe(
+			"It has no title. If you publish it now, its page won't show one."
+		);
+	} );
+} );
+
 describe( 'visibilityDescription', () => {
 	const describeIt = ( options, ...args ) =>
 		visibilityDescription( visibilityOf( record( ...args ) ), {
@@ -175,9 +193,29 @@ describe( 'visibilityDescription', () => {
 		);
 	} );
 
-	it( 'offers nothing to an untitled document but a title', () => {
-		expect( describeIt( {}, 'draft', {}, '' ) ).toBe(
-			"Visitors can't see this document. Give it a title to publish it."
+	it( 'does not talk of the title of a published document without one', () => {
+		expect(
+			describeIt(
+				{ hasPassword: true },
+				'publish',
+				{ in: [ GIFTS ] },
+				''
+			)
+		).toBe(
+			'Anyone on the web can open this document, and needs its password to read it. Visitors also see it as “(untitled)” in Gifts.'
+		);
+	} );
+
+	it( 'says which collections go public with an untitled row', () => {
+		expect(
+			describeIt(
+				{},
+				'private',
+				{ in: [ GIFTS ], shows: [ KITCHEN ] },
+				''
+			)
+		).toBe(
+			'Once it has a title, visitors see it in Gifts. Publishing it also publishes the collection it shows, with its documents: Kitchen.'
 		);
 	} );
 

@@ -204,6 +204,74 @@ export function stillPublicMessages( visibility ) {
 	return messages;
 }
 
+// WordPress makes the address when a document stops being a draft, from its ID
+// when it has no title, and keeps it. One that had a title before has words.
+function hasNumberAddress( { slug } ) {
+	return ! slug || /^[\d-]+$/.test( slug );
+}
+
+/**
+ * What happens when a document is published without a title.
+ *
+ * @param {Object} visibility From `visibilityOf()`.
+ * @param {Object} record     Saved document record.
+ */
+export function untitledPublishWarning( visibility, record ) {
+	const { publicIn } = visibility;
+	const sentences = [
+		hasNumberAddress( record )
+			? __(
+					"It has no title. If you publish it now, its page won't show one and its address will use a number.",
+					'cortext'
+			  )
+			: __(
+					"It has no title. If you publish it now, its page won't show one.",
+					'cortext'
+			  ),
+	];
+	if ( publicIn.length > 0 ) {
+		sentences.push(
+			sprintf(
+				/* translators: %s: names of public collections, separated by commas */
+				__( 'Visitors will see it as “(untitled)” in %s.', 'cortext' ),
+				titles( publicIn )
+			)
+		);
+	}
+	return sentences.join( ' ' );
+}
+
+/**
+ * What to know about a document that was just published, when it has no title.
+ *
+ * @param {Object} record Document record after publishing it.
+ * @return {string[]} One sentence for each.
+ */
+export function untitledPublicMessages( record ) {
+	const { isUntitled, publicIn } = visibilityOf( record );
+	if ( ! isUntitled ) {
+		return [];
+	}
+	const messages = [
+		hasNumberAddress( record )
+			? __(
+					"It has no title, so its page doesn't show one and its address uses a number.",
+					'cortext'
+			  )
+			: __( "It has no title, so its page doesn't show one.", 'cortext' ),
+	];
+	if ( publicIn.length > 0 ) {
+		messages.push(
+			sprintf(
+				/* translators: %s: names of public collections, separated by commas */
+				__( 'Visitors see it as “(untitled)” in %s.', 'cortext' ),
+				titles( publicIn )
+			)
+		);
+	}
+	return messages;
+}
+
 /**
  * Explains a document's visibility in full.
  *
@@ -230,10 +298,15 @@ export function visibilityDescription(
 		const lines = [];
 		if ( hasPassword ) {
 			lines.push(
-				__(
-					'Anyone on the web can see its title, and needs its password to read it.',
-					'cortext'
-				)
+				isUntitled
+					? __(
+							'Anyone on the web can open this document, and needs its password to read it.',
+							'cortext'
+					  )
+					: __(
+							'Anyone on the web can see its title, and needs its password to read it.',
+							'cortext'
+					  )
 			);
 		} else {
 			lines.push(
@@ -250,14 +323,23 @@ export function visibilityDescription(
 		}
 		if ( publicIn.length > 0 ) {
 			lines.push(
-				sprintf(
-					/* translators: %s: names of public collections, separated by commas */
-					__(
-						'Visitors also see its title and properties in %s.',
-						'cortext'
-					),
-					titles( publicIn )
-				)
+				isUntitled
+					? sprintf(
+							/* translators: %s: names of public collections, separated by commas */
+							__(
+								'Visitors also see it as “(untitled)” in %s.',
+								'cortext'
+							),
+							titles( publicIn )
+					  )
+					: sprintf(
+							/* translators: %s: names of public collections, separated by commas */
+							__(
+								'Visitors also see its title and properties in %s.',
+								'cortext'
+							),
+							titles( publicIn )
+					  )
 			);
 		}
 		return lines;
@@ -286,27 +368,24 @@ export function visibilityDescription(
 			...shown,
 		];
 	}
+
+	const lines = [];
 	if ( kind === VISIBILITY_UNTITLED ) {
-		return [
+		lines.push(
 			sprintf(
 				/* translators: %s: names of public collections, separated by commas */
 				__( 'Once it has a title, visitors see it in %s.', 'cortext' ),
 				titles( publicIn )
-			),
-			...shown,
-		];
+			)
+		);
+	} else {
+		lines.push(
+			isCollection
+				? __( "Visitors can't see this collection.", 'cortext' )
+				: __( "Visitors can't see this document.", 'cortext' )
+		);
 	}
-
-	const lines = [
-		isCollection
-			? __( "Visitors can't see this collection.", 'cortext' )
-			: __( "Visitors can't see this document.", 'cortext' ),
-		...shown,
-	];
-	if ( isUntitled ) {
-		lines.push( __( 'Give it a title to publish it.', 'cortext' ) );
-		return lines;
-	}
+	lines.push( ...shown );
 	const publishedAlong = shows.filter(
 		( collection ) => ! collection.public
 	);
