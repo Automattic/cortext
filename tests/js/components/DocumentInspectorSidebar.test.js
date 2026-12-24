@@ -646,6 +646,17 @@ describe( 'DocumentInspectorContent', () => {
 		jest.useRealTimers();
 	} );
 
+	it( 'ends with the actions, shown while a collection’s panels land', () => {
+		const { container } = renderContent( { isCollection: true } );
+		const actions = screen.getByRole( 'group', { name: 'Actions' } );
+
+		expect( actions.closest( '.is-awaiting' ) ).toBeNull();
+		expect(
+			container.querySelector( '.cortext-document-inspector' )
+				.lastElementChild
+		).toContainElement( actions );
+	} );
+
 	it( 'never holds a document’s panels', () => {
 		const { container } = renderContent();
 
