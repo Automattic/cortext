@@ -474,6 +474,38 @@ test.describe( 'Calendar view', () => {
 			.toMatch( new RegExp( `:${ fixture.rows[ 0 ].id }(-|$)` ) );
 	} );
 
+	test( 'adds the date property a collection lacks and shows by it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		for ( const { id } of [ fixture.due, fixture.priority ] ) {
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_fields/${ id }`,
+				params: { force: true },
+			} );
+		}
+		const canvas = await visit( admin, page, requestUtils, {
+			type: 'calendar',
+			layout: { dateField: 'created_at' },
+			layoutByType: { calendar: { dateField: 'created_at' } },
+		} );
+		await canvas
+			.getByRole( 'button', { name: 'Add a date property' } )
+			.click();
+
+		await expect(
+			canvas.getByRole( 'button', { name: '3 without a date' } )
+		).toBeVisible();
+		await expect(
+			canvas.getByText( /This collection has no date property/ )
+		).toBeHidden();
+		await expect(
+			canvas.locator( '.cortext-calendar__title' )
+		).toBeFocused();
+	} );
+
 	test( 'creates a document on a day', async ( {
 		admin,
 		page,
