@@ -17,7 +17,7 @@ import { COLLECTION_COLORS } from '../../documents/collectionColor';
 import { relationName } from './graphFilters';
 import { drawIcon, parseNodeIcon } from './graphIcons';
 import { fitText, placeTitle } from './graphLabels';
-import { closestToward } from './graphNavigation';
+import { closestToward, isInView } from './graphNavigation';
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 6;
@@ -71,6 +71,9 @@ const RELATION_ROOM = 48;
 // A document the keyboard moves to is brought into view when it lands
 // this close to an edge.
 const KEY_MARGIN = 60;
+// A map that gets this much wider or narrower at once, as when a peek opens
+// beside it, glides to its new view.
+const RESIZE_JUMP = 100;
 // At rest, each cell of the screen this size titles its most linked
 // document, once that document is drawn at least this big, so the map has
 // landmarks before anyone zooms in.
@@ -1047,21 +1050,46 @@ export default function GraphCanvas( {
 		const resize = () => {
 			const { width, height } = wrapper.getBoundingClientRect();
 			const ratio = window.devicePixelRatio || 1;
+			const before = scene.size;
+			const jumped =
+				before.width > 0 &&
+				Math.abs( width - before.width ) > RESIZE_JUMP;
 			scene.size = { width, height };
 			canvas.width = Math.round( width * ratio );
 			canvas.height = Math.round( height * ratio );
 			canvas.style.width = `${ width }px`;
 			canvas.style.height = `${ height }px`;
+			const { transform } = scene;
+			const focused = scene.nodes.find(
+				( node ) => node.id === scene.focusId
+			);
+			let target = null;
 			if ( scene.follow ) {
-				scene.transform = centerOn(
-					scene.follow,
-					scene.transform.k,
-					scene.size
-				);
+				target = centerOn( scene.follow, transform.k, scene.size );
 			} else if ( ! scene.userMoved ) {
-				scene.transform = fitTransform( scene.nodes, width, height );
+				target = fitTransform( scene.nodes, width, height );
+			} else if (
+				focused &&
+				isInView( focused, transform, before ) &&
+				! isInView(
+					focused,
+					transform,
+					scene.size,
+					jumped ? KEY_MARGIN : 0
+				)
+			) {
+				// A map someone moved stays put, unless that would lose the
+				// document they selected.
+				target = centerOn( focused, transform.k, scene.size );
 			}
-			scene.draw();
+			if ( target && ( jumped || scene.zoomAnimation ) ) {
+				scene.moveTo( target );
+			} else if ( target ) {
+				scene.transform = target;
+			}
+			// Resizing the canvas clears it, so draw before it's seen empty.
+			window.cancelAnimationFrame( scene.frame );
+			paint();
 		};
 		const observer = new window.ResizeObserver( resize );
 		observer.observe( wrapper );
@@ -1357,19 +1385,11 @@ export default function GraphCanvas( {
 		// The keyboard moves between documents; see `closestToward`.
 		const selectByKey = ( node ) => {
 			scene.keyId = node.id;
-			const { x, y, k } = scene.transform;
-			const sx = x + node.x * k;
-			const sy = y + node.y * k;
-			const { width, height } = scene.size;
-			if (
-				sx < KEY_MARGIN ||
-				sy < KEY_MARGIN ||
-				sx > width - KEY_MARGIN ||
-				sy > height - KEY_MARGIN
-			) {
+			const { transform, size } = scene;
+			if ( ! isInView( node, transform, size, KEY_MARGIN ) ) {
 				scene.follow = null;
 				scene.userMoved = true;
-				scene.moveTo( centerOn( node, k, scene.size ) );
+				scene.moveTo( centerOn( node, transform.k, size ) );
 			}
 			scene.draw();
 			setAnnouncement( {
