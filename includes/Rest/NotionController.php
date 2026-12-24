@@ -1307,6 +1307,8 @@ final class NotionController {
 			if ( array() !== $state['links'] ) {
 				$job['phase'] = 'relations';
 			} else {
+				self::turn_on_sub_items( $job, $state, $importer );
+				$this->save_content_state( $job_id, $state );
 				$job['phase']  = 'content';
 				$job['status'] = self::has_content( $state ) ? 'running' : 'done';
 			}
@@ -1533,6 +1535,10 @@ final class NotionController {
 				$progress['done'] = $progress['listed'] && ( ! $progress['complete'] || count( $progress['read'] ) === count( $progress['ids'] ) );
 				if ( $progress['done'] ) {
 					if ( $progress['complete'] ) {
+						$sub_items = Importer::sub_items_property( array_filter( $progress['read'] ) );
+						if ( '' !== $sub_items ) {
+							$state['sub_items'][ (string) $collection_id ] = $sub_items;
+						}
 						$add_notes( $importer->apply_views( (int) $collection_id, array_values( array_filter( $progress['read'] ) ), $progress['ids'], $schema ) );
 					}
 					// Not needed once the views are in.
@@ -1603,7 +1609,11 @@ final class NotionController {
 
 			if ( null === $link['more'] ) {
 				$changed = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
-				if ( is_wp_error( $changed ) ) {
+				if ( is_wp_error( $changed ) && empty( $link['again'] ) ) {
+					// It may only fit once the other links are in, like two
+					// rows that swapped places in a hierarchy.
+					$state['links'][] = array( 'again' => true ) + $link;
+				} elseif ( is_wp_error( $changed ) ) {
 					$this->owner = $link['owner'];
 					$this->add_loss( $job, Report::SAVE_FAILED, 'relation', (int) $link['row_id'], Report::CAUSE_SAVE_ERROR, $changed->get_error_message() );
 					$this->owner = null;
@@ -1653,6 +1663,7 @@ final class NotionController {
 		}
 
 		if ( array() === $state['links'] ) {
+			self::turn_on_sub_items( $job, $state, $importer );
 			$job['phase']  = 'content';
 			$job['status'] = self::has_content( $state ) ? 'running' : 'done';
 		}
@@ -1660,6 +1671,30 @@ final class NotionController {
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Turns on the sub-items of the collections whose views nest them in
+	 * Notion, now that their links are in, and notes the ones that stay as
+	 * plain relations.
+	 *
+	 * @param array    $job      Job state.
+	 * @param array    $state    Content state.
+	 * @param Importer $importer Importer.
+	 */
+	private static function turn_on_sub_items( array &$job, array &$state, Importer $importer ): void {
+		foreach ( $state['sub_items'] as $collection_id => $property_id ) {
+			$reason = $importer->turn_on_sub_items( (int) $collection_id, (string) $property_id );
+			if ( '' !== $reason ) {
+				$job['notes'][] = array(
+					'collection_id' => (int) $collection_id,
+					'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					'property'      => '',
+					'reason'        => $reason,
+				);
+			}
+		}
+		$state['sub_items'] = array();
 	}
 
 	/**
@@ -3691,6 +3726,8 @@ final class NotionController {
 			// template being read.
 			'templates' => array(),
 			'template'  => null,
+			// Notion property each collection nests its sub-items by.
+			'sub_items' => array(),
 		);
 	}
 
