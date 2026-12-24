@@ -4633,6 +4633,7 @@ final class SeedDummyCollections {
 											'board' => array(
 												'groupBy' => 'Status',
 												'cards'   => array( 'Priority' ),
+												'hideEmptyColumns' => true,
 											),
 										)
 									)
@@ -5630,7 +5631,9 @@ final class SeedDummyCollections {
 	 *                                           `filters` (title => [operator, value]),
 	 *                                           `calculations` (title => calculation),
 	 *                                           `board` (`groupBy` title, optional
-	 *                                           `statusColumns` and `cards` titles),
+	 *                                           `cards` titles, and any of the board's
+	 *                                           `statusColumns`, `reverseColumns` and
+	 *                                           `hideEmptyColumns`),
 	 *                                           `calendar` (`dateField` title, optional
 	 *                                           `scale` and `cards` titles).
 	 * @return array<string,mixed>
@@ -5641,10 +5644,8 @@ final class SeedDummyCollections {
 		$view   = array();
 
 		if ( isset( $spec['board'] ) ) {
-			$board = array( 'groupField' => $id( $spec['board']['groupBy'] ) );
-			if ( isset( $spec['board']['statusColumns'] ) ) {
-				$board['statusColumns'] = $spec['board']['statusColumns'];
-			}
+			$board                = array( 'groupField' => $id( $spec['board']['groupBy'] ) );
+			$board               += array_intersect_key( $spec['board'], array_flip( array( 'statusColumns', 'reverseColumns', 'hideEmptyColumns' ) ) );
 			$view['type']         = 'board';
 			$view['layoutByType'] = array( 'board' => $board );
 			$view['fieldsByType'] = array(

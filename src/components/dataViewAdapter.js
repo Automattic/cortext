@@ -163,8 +163,8 @@ function layoutForGridDataViews( layout ) {
 }
 
 // A board column is as wide as a grid card, so the grid's preview size and
-// density options size the board too. `groupField` and `statusColumns` are the
-// board's own settings, which DataViews never sees.
+// density options size the board too. The rest are the board's own settings,
+// which DataViews never sees.
 function layoutForBoard( layout ) {
 	const sourceLayout = cloneLayout( layout );
 	const nextLayout = layoutForGridDataViews( sourceLayout );
@@ -177,6 +177,11 @@ function layoutForBoard( layout ) {
 	}
 	if ( BOARD_STATUS_COLUMNS.includes( sourceLayout.statusColumns ) ) {
 		nextLayout.statusColumns = sourceLayout.statusColumns;
+	}
+	for ( const key of [ 'reverseColumns', 'hideEmptyColumns' ] ) {
+		if ( sourceLayout[ key ] === true ) {
+			nextLayout[ key ] = true;
+		}
 	}
 
 	return nextLayout;

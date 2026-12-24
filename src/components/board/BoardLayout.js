@@ -302,8 +302,17 @@ export default function BoardLayout( {
 			boardColumns( rows, groupField, {
 				elements,
 				statusColumns: layout?.statusColumns,
+				reverseColumns: layout?.reverseColumns,
+				hideEmptyColumns: layout?.hideEmptyColumns,
 			} ),
-		[ rows, groupField, elements, layout?.statusColumns ]
+		[
+			rows,
+			groupField,
+			elements,
+			layout?.statusColumns,
+			layout?.reverseColumns,
+			layout?.hideEmptyColumns,
+		]
 	);
 	const cardFields = useMemo(
 		() =>
