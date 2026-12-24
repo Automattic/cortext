@@ -1,44 +1,36 @@
 import { Button } from '@wordpress/components';
 import { usePrevious } from '@wordpress/compose';
-import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useRef } from '@wordpress/element';
 import { __, isRTL } from '@wordpress/i18n';
 import {
-	backup,
 	chevronLeft,
 	chevronRight,
 	close,
 	seen,
 	unseen,
 } from '@wordpress/icons';
-import { store as interfaceStore } from '@wordpress/interface';
 
-import useInspectorScope, {
-	getInspectorScope,
-} from '../hooks/useInspectorScope';
-import usePhoneScreen, { usePhoneOnItsSide } from '../hooks/usePhoneScreen';
+import { usePhoneOnItsSide } from '../hooks/usePhoneScreen';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { RevisionBarSlot } from './RevisionBar';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
-import { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
+/**
+ * The top bar of a phone with a version open. Elsewhere it's VersionBar, over
+ * the document.
+ *
+ * @param {Object}  props
+ * @param {boolean} [props.isReadOnly] Whether the document can't be edited.
+ * @param {number}  props.postId       Document ID.
+ * @param {string}  props.postType     Document post type.
+ * @param {Object}  props.versionList  The list of versions (see `useVersionList`).
+ */
 export default function RevisionsHeader( {
 	isReadOnly = false,
 	postId,
 	postType,
 	versionList,
 } ) {
-	const activeArea = useSelect(
-		( select ) =>
-			select( interfaceStore ).getActiveComplementaryArea(
-				getInspectorScope( select )
-			),
-		[]
-	);
-	const scope = useInspectorScope();
-	const { enableComplementaryArea, disableComplementaryArea } =
-		useDispatch( interfaceStore );
-	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
 	const {
 		canRestore,
 		currentRevision,
@@ -53,7 +45,6 @@ export default function RevisionsHeader( {
 	} = useRevisionControls( { isReadOnly, postId, postType } );
 	const revisionDate = currentRevision?.modified ?? currentRevision?.date;
 
-	const isPhone = usePhoneScreen();
 	const isOnItsSide = usePhoneOnItsSide();
 
 	// There, the way out is one step at a time: from the version to the list
@@ -84,29 +75,6 @@ export default function RevisionsHeader( {
 			{ __( 'History', 'cortext' ) }
 		</Button>
 	);
-
-	if ( ! isPhone ) {
-		// The same button as without a version open. VersionBar has the rest,
-		// over the document.
-		return (
-			<div className="cortext-revisions-header">
-				<Button
-					icon={ backup }
-					label={ __( 'History', 'cortext' ) }
-					isPressed={ isHistoryOpen }
-					onClick={ () =>
-						isHistoryOpen
-							? disableComplementaryArea( scope )
-							: enableComplementaryArea(
-									scope,
-									REVISION_HISTORY_PANEL
-							  )
-					}
-					size="compact"
-				/>
-			</div>
-		);
-	}
 
 	return (
 		<div className="cortext-revisions-header">

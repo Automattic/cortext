@@ -66,8 +66,10 @@ jest.mock( '@wordpress/components', () => {
 			</div>
 		),
 		__unstableMotion: { div: MotionDiv },
-		Button: React.forwardRef( ( { children }, ref ) => (
-			<button ref={ ref }>{ children }</button>
+		Button: React.forwardRef( ( { children, disabled, label }, ref ) => (
+			<button ref={ ref } aria-label={ label } disabled={ disabled }>
+				{ children }
+			</button>
 		) ),
 		Tooltip: ( { children } ) => children,
 	};
@@ -665,6 +667,35 @@ describe( 'CanvasEditor', () => {
 		expect( CortextListViewSidebar.mock.calls.at( -1 )[ 0 ] ).toEqual( {
 			isLocked: true,
 		} );
+	} );
+
+	it( 'keeps History where it was, before the details, while a revision shows', () => {
+		const editor = () => (
+			<CanvasEditor
+				{ ...editorProps }
+				post={ { id: 7, status: 'publish', type: 'crtxt_document' } }
+			/>
+		);
+		const { rerender } = render( editor() );
+		const history = screen.getByRole( 'button', { name: 'History' } );
+		const details = screen.getByRole( 'button', {
+			name: 'Document details',
+		} );
+		expect( history.nextElementSibling ).toBe( details );
+		expect( details ).toBeEnabled();
+
+		mockIsRevisionsMode = true;
+		try {
+			rerender( editor() );
+		} finally {
+			mockIsRevisionsMode = false;
+		}
+
+		expect( screen.getAllByRole( 'button' ) ).toEqual( [
+			history,
+			details,
+		] );
+		expect( details ).toBeDisabled();
 	} );
 
 	it( 'closes an already-open inserter while a revision shows', () => {

@@ -251,7 +251,7 @@ function DocumentActions( {
 		return null;
 	}
 
-	if ( isRevisionsMode ) {
+	if ( isRevisionsMode && isPhone ) {
 		return (
 			<TopBarActionsFill>
 				<RevisionsHeader
@@ -272,57 +272,75 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
-				{ /* Adding blocks, publishing, and the properties layout don't
-				apply to a trashed or archived document, so only History, the
-				overview and the details button stay. A locked document keeps
-				Publish to show whether it's public, but can't take new blocks or
-				a new properties layout. */ }
-				{ canInsertBlocks && ! isReadOnlyDocument ? (
-					<InserterToggle disabled={ disabled } />
-				) : null }
-				{ canInsertBlocks ? <ListViewToggle /> : null }
-				{ ! isRetired && topBarActions }
-				{ ! isRetired && ! isTemplate && (
-					<DocumentPublishToggle
-						postId={ postId }
-						disabled={ disabled }
-					/>
-				) }
-				{ hasProperties && ! isRetired ? (
+				{ /* A version only has History and the details button, which
+				stays, unavailable, so History doesn't move. VersionBar has the
+				rest. */ }
+				{ isRevisionsMode ? null : (
 					<>
-						<Button
-							className="cortext-document-actions__fields"
-							icon={ arePropertiesVisible ? unseen : seen }
-							size="compact"
-							label={
-								arePropertiesVisible
-									? __( 'Collapse properties', 'cortext' )
-									: __( 'Expand properties', 'cortext' )
-							}
-							isPressed={ arePropertiesVisible }
-							disabled={ disabled }
-							onClick={ onTogglePropertiesVisible }
-						/>
-						{ ! isReadOnlyDocument && ! isTemplate && (
-							<Button
-								className="cortext-document-actions__fields"
-								icon={ pencil }
-								size="compact"
-								label={
-									isPropertiesLayoutEditing
-										? __( 'Done customizing', 'cortext' )
-										: __(
-												'Customize properties',
-												'cortext'
-										  )
-								}
-								isPressed={ isPropertiesLayoutEditing }
+						{ /* Adding blocks, publishing, and the properties layout don't
+						apply to a trashed or archived document, so only History, the
+						overview and the details button stay. A locked document keeps
+						Publish to show whether it's public, but can't take new blocks or
+						a new properties layout. */ }
+						{ canInsertBlocks && ! isReadOnlyDocument ? (
+							<InserterToggle disabled={ disabled } />
+						) : null }
+						{ canInsertBlocks ? <ListViewToggle /> : null }
+						{ ! isRetired && topBarActions }
+						{ ! isRetired && ! isTemplate && (
+							<DocumentPublishToggle
+								postId={ postId }
 								disabled={ disabled }
-								onClick={ onEditPropertiesLayout }
 							/>
 						) }
+						{ hasProperties && ! isRetired ? (
+							<>
+								<Button
+									className="cortext-document-actions__fields"
+									icon={
+										arePropertiesVisible ? unseen : seen
+									}
+									size="compact"
+									label={
+										arePropertiesVisible
+											? __(
+													'Collapse properties',
+													'cortext'
+											  )
+											: __(
+													'Expand properties',
+													'cortext'
+											  )
+									}
+									isPressed={ arePropertiesVisible }
+									disabled={ disabled }
+									onClick={ onTogglePropertiesVisible }
+								/>
+								{ ! isReadOnlyDocument && ! isTemplate && (
+									<Button
+										className="cortext-document-actions__fields"
+										icon={ pencil }
+										size="compact"
+										label={
+											isPropertiesLayoutEditing
+												? __(
+														'Done customizing',
+														'cortext'
+												  )
+												: __(
+														'Customize properties',
+														'cortext'
+												  )
+										}
+										isPressed={ isPropertiesLayoutEditing }
+										disabled={ disabled }
+										onClick={ onEditPropertiesLayout }
+									/>
+								) }
+							</>
+						) : null }
 					</>
-				) : null }
+				) }
 				{ /* Templates have no history. */ }
 				{ ! isTemplate && (
 					<Button
@@ -352,6 +370,7 @@ function DocumentActions( {
 							: __( 'Document details', 'cortext' )
 					}
 					isPressed={ isInspectorOpen }
+					disabled={ isRevisionsMode }
 					onClick={ () =>
 						isInspectorOpen
 							? disableComplementaryArea( inspectorScope )

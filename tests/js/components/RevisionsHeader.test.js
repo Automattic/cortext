@@ -1,27 +1,20 @@
 /**
  * Tests for `src/components/RevisionsHeader.js`.
  *
- * The header drives the native revisions mode. On a phone it holds everything
- * about the open version; elsewhere, only the sidebar's button.
+ * The header drives the native revisions mode on a phone.
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const mockUseRevisionControls = jest.fn();
-const mockEnableComplementaryArea = jest.fn();
-const mockDisableComplementaryArea = jest.fn();
-let mockActiveArea = 'cortext/revision-history';
 
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	__esModule: true,
 	useRevisionControls: ( ...args ) => mockUseRevisionControls( ...args ),
 } ) );
 
-let mockIsPhone = false;
 let mockIsOnItsSide = false;
 jest.mock( '../../../src/hooks/usePhoneScreen', () => ( {
 	__esModule: true,
-	default: () => mockIsPhone,
-	isPhoneScreen: () => mockIsPhone,
 	usePhoneOnItsSide: () => mockIsOnItsSide,
 } ) );
 jest.mock( '../../../src/components/RevisionBar', () => ( {
@@ -64,24 +57,6 @@ jest.mock( '@wordpress/components', () => ( {
 	} ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	__esModule: true,
-	useDispatch: () => ( {
-		enableComplementaryArea: mockEnableComplementaryArea,
-		disableComplementaryArea: mockDisableComplementaryArea,
-	} ),
-	useSelect: ( callback ) =>
-		callback( () => ( {
-			getActiveComplementaryArea: () => mockActiveArea,
-			isViewportMatch: () => false,
-		} ) ),
-} ) );
-
-jest.mock( '@wordpress/interface', () => ( {
-	__esModule: true,
-	store: {},
-} ) );
-
 jest.mock( '@wordpress/date', () => ( {
 	__esModule: true,
 	dateI18n: ( format, value ) => String( value ),
@@ -94,8 +69,6 @@ jest.mock( '@wordpress/date', () => ( {
 
 jest.mock( '@wordpress/icons', () => ( {
 	__esModule: true,
-	backup: 'backup',
-	cog: 'cog',
 	seen: 'seen',
 	unseen: 'unseen',
 } ) );
@@ -147,13 +120,10 @@ function renderHeader( overrides, props = {} ) {
 describe( 'RevisionsHeader', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
-		mockActiveArea = 'cortext/revision-history';
-		mockIsPhone = false;
 		mockIsOnItsSide = false;
 	} );
 
 	it( 'has the bar of versions on a phone on its side', () => {
-		mockIsPhone = true;
 		renderHeader();
 		expect( screen.queryByText( 'Bar' ) ).toBeNull();
 		cleanup();
@@ -164,7 +134,6 @@ describe( 'RevisionsHeader', () => {
 	} );
 
 	it( 'names the version next to the list only', () => {
-		mockIsPhone = true;
 		renderHeader();
 		expect( screen.getByText( /^Jun 1/ ) ).toBeInTheDocument();
 		cleanup();
@@ -174,7 +143,6 @@ describe( 'RevisionsHeader', () => {
 	} );
 
 	it( 'shows and hides the changes on a phone once the list is folded', () => {
-		mockIsPhone = true;
 		const versionList = { isOpen: false };
 		const toggle = () => screen.queryByLabelText( 'Show changes' );
 		renderHeader( { previousRevision: {} } );
@@ -192,7 +160,6 @@ describe( 'RevisionsHeader', () => {
 	} );
 
 	it( 'goes back one step at a time on a phone', () => {
-		mockIsPhone = true;
 		const value = controls();
 		mockUseRevisionControls.mockReturnValue( value );
 		const open = jest.fn();
@@ -216,17 +183,7 @@ describe( 'RevisionsHeader', () => {
 		expect( open ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'leaves the version to the bar over the document off a phone', () => {
-		renderHeader();
-		expect(
-			screen
-				.getAllByRole( 'button' )
-				.map( ( button ) => button.getAttribute( 'aria-label' ) )
-		).toEqual( [ 'History' ] );
-	} );
-
 	it( 'restores a version on the first click on a phone, unless it is the current one', () => {
-		mockIsPhone = true;
 		const value = renderHeader();
 		fireEvent.click( screen.getByText( 'Restore' ) );
 		expect( value.restoreRevision ).toHaveBeenCalled();
@@ -237,7 +194,6 @@ describe( 'RevisionsHeader', () => {
 	} );
 
 	it( 'says why Restore is unavailable on a phone', () => {
-		mockIsPhone = true;
 		renderHeader( { canRestore: false, restoreReason: 'Unlock it.' } );
 
 		expect(
@@ -246,26 +202,5 @@ describe( 'RevisionsHeader', () => {
 				description: 'Unlock it.',
 			} )
 		).toBeDisabled();
-	} );
-
-	it( 'opens and closes History with the same button as the document', () => {
-		mockActiveArea = null;
-		renderHeader();
-		const history = () => screen.getByRole( 'button', { name: 'History' } );
-		expect( history() ).not.toHaveAttribute( 'aria-pressed' );
-		fireEvent.click( history() );
-		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
-			'cortext',
-			'cortext/revision-history'
-		);
-		cleanup();
-
-		mockActiveArea = 'cortext/revision-history';
-		renderHeader();
-		expect( history() ).toHaveAttribute( 'aria-pressed', 'true' );
-		fireEvent.click( history() );
-		expect( mockDisableComplementaryArea ).toHaveBeenCalledWith(
-			'cortext'
-		);
 	} );
 } );
