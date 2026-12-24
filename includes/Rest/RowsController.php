@@ -273,8 +273,9 @@ final class RowsController {
 	 * `Document::CAPABILITY` plus read access to the collection. A
 	 * collection's rows are readable by whoever can read the collection.
 	 * `context=view` is the public opt-in: anyone may read rows from a
-	 * published collection. Those rows carry only what the data-view blocks
-	 * of the `source` document show, see get_rows().
+	 * published collection, with its password when it has one. Those rows
+	 * carry only what the data-view blocks of the `source` document show, see
+	 * get_rows().
 	 *
 	 * @param WP_REST_Request $request Full request object.
 	 * @return bool|WP_Error
@@ -315,6 +316,20 @@ final class RowsController {
 			return new WP_Error(
 				'cortext_collection_not_public',
 				__( 'Collection is not public.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// The collection's own page signs its requests once the reader enters
+		// the password.
+		if (
+			post_password_required( $collection )
+			&& ! current_user_can( Document::CAPABILITY )
+			&& ! PublicViewFields::is_signed_for( (string) $request->get_param( 'source' ), $collection_id, $collection_id )
+		) {
+			return new WP_Error(
+				'cortext_collection_password_required',
+				__( 'This collection needs a password.', 'cortext' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
@@ -468,9 +483,10 @@ final class RowsController {
 
 		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
 
-		// Outside the editor, formulas that change over time are calculated
-		// for the reader, and filters, sorting and grouping use those values.
-		$live         = $is_edit ? null : new LiveValues();
+		// Formulas that change over time are calculated for the reader outside
+		// the editor, and in it when they use a collection the reader can't
+		// read. Filters, sorting and grouping then use those values.
+		$live         = $is_edit ? LiveValues::for_editor( $field_ids ) : new LiveValues();
 		$live_filters = false;
 		if ( null !== $live ) {
 			$row_query->replace_clauses_with(
@@ -494,9 +510,15 @@ final class RowsController {
 			return $filter_sql;
 		}
 
-		$search       = (string) $request->get_param( 'search' );
-		$search_where = $row_query->compile_search( $search, $field_schema );
-		$where_parts  = array_values( array_filter( array( $filter_sql['where'], $search_where ) ) );
+		$search = (string) $request->get_param( 'search' );
+		// Search reads stored text, so it leaves those formulas out.
+		$search_schema = null === $live ? $field_schema : array_filter(
+			$field_schema,
+			fn( string $key ): bool => ! $this->field_key_is_volatile_formula( $key ),
+			ARRAY_FILTER_USE_KEY
+		);
+		$search_where  = $row_query->compile_search( $search, $search_schema );
+		$where_parts   = array_values( array_filter( array( $filter_sql['where'], $search_where ) ) );
 
 		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
 
@@ -519,12 +541,43 @@ final class RowsController {
 		$where_sql = count( $where_parts ) > 0 ? '( ' . implode( ' AND ', $where_parts ) . ' )' : '';
 
 		// tech-debt.md#td-formula-materialized-values: volatile formula sort/filter reads materialized meta.
-		if ( $is_edit && $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
+		if ( $is_edit && null === $live && $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
 
+		// The field-value index holds stored values only, so live filters,
+		// sorting and grouping, and search next to them, read through the
+		// postmeta query.
+		$skip_index  = $live_filters || ( null !== $live && '' !== $search );
+		$page_ids    = null;
+		$live_orders = null === $live ? array() : $this->live_formula_orders( $request );
+		if ( count( $live_orders ) > 0 ) {
+			$failed       = null;
+			$matching_ids = function ( mixed $sort, mixed $group ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
+				$all = clone $request;
+				$all->set_param( 'sort', $sort );
+				$all->set_param( 'group', $group );
+				$all->set_param( 'page', 1 );
+				$all->set_param( 'per_page', -1 );
+				$query = $this->run_rows_query_fallback( $all, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, 'ids' );
+				if ( is_wp_error( $query ) ) {
+					$failed = $query;
+					return array();
+				}
+				return array_map( 'intval', $query->posts );
+			};
+			$ids          = $this->ids_in_live_order( $collection_id, $live_orders, $live, $matching_ids );
+			if ( null !== $failed ) {
+				return $failed;
+			}
+			$per_page    = max( 1, (int) $request->get_param( 'per_page' ) );
+			$total       = count( $ids );
+			$total_pages = (int) ceil( $total / $per_page );
+			$page_ids    = array_slice( $ids, ( max( 1, (int) $request->get_param( 'page' ) ) - 1 ) * $per_page, $per_page );
+		}
+
 		if ( 'ids' === $shape ) {
-			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
+			$ids_result = null !== $page_ids || $skip_index ? null : ( new FieldValueReadQuery() )->query_row_ids(
 				$collection_id,
 				$field_schema,
 				$filters,
@@ -538,7 +591,9 @@ final class RowsController {
 				$level
 			);
 
-			if ( null !== $ids_result ) {
+			if ( null !== $page_ids ) {
+				$ids = $page_ids;
+			} elseif ( null !== $ids_result ) {
 				$ids         = $ids_result['ids'];
 				$total       = $ids_result['total'];
 				$total_pages = $ids_result['totalPages'];
@@ -580,7 +635,8 @@ final class RowsController {
 					$row_query,
 					$field_schema,
 					$where_sql,
-					$filter_sql['join']
+					$filter_sql['join'],
+					$live
 				);
 				if ( is_wp_error( $response['calculations'] ) ) {
 					return $response['calculations'];
@@ -595,41 +651,16 @@ final class RowsController {
 		$ctx                 = new RowFormatContext();
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
-		$ctx->guest_emails   = $is_edit;
+		$ctx->guest_emails   = $is_edit && current_user_can( 'edit_post', $collection_id );
 		$ctx->public_view    = ! $is_edit;
 		$ctx->live_formulas  = $live;
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
-		// The field-value index holds stored values only, so live filters,
-		// sorting and grouping read through the postmeta query.
-		$live_orders = null === $live ? array() : $this->live_formula_orders( $request );
-		if ( count( $live_orders ) > 0 ) {
-			$failed       = null;
-			$matching_ids = function ( mixed $sort, mixed $group ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
-				$all = clone $request;
-				$all->set_param( 'sort', $sort );
-				$all->set_param( 'group', $group );
-				$all->set_param( 'page', 1 );
-				$all->set_param( 'per_page', -1 );
-				$query = $this->run_rows_query_fallback( $all, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, 'ids' );
-				if ( is_wp_error( $query ) ) {
-					$failed = $query;
-					return array();
-				}
-				return array_map( 'intval', $query->posts );
-			};
-			$ids          = $this->ids_in_live_order( $collection_id, $live_orders, $live, $matching_ids );
-			if ( null !== $failed ) {
-				return $failed;
-			}
-			$per_page    = max( 1, (int) $request->get_param( 'per_page' ) );
-			$total       = count( $ids );
-			$total_pages = (int) ceil( $total / $per_page );
-			$page_ids    = array_slice( $ids, ( max( 1, (int) $request->get_param( 'page' ) ) - 1 ) * $per_page, $per_page );
+		if ( null !== $page_ids ) {
 			_prime_post_caches( $page_ids, false, true );
 			$posts = array_map( 'get_post', $page_ids );
 		} else {
-			$sidecar_result = $live_filters ? null : ( new FieldValueReadQuery() )->query_rows(
+			$sidecar_result = $skip_index ? null : ( new FieldValueReadQuery() )->query_rows(
 				$collection_id,
 				$field_schema,
 				$filters,
@@ -678,8 +709,8 @@ final class RowsController {
 		// Uploaded icons, for the rows and the documents their chips name.
 		DocumentIdentity::prime_icon_images( array_merge( wp_list_pluck( $posts, 'ID' ), $related_ids ) );
 
-		// The view context serves stored formula values, so reads don't write.
-		if ( $is_edit ) {
+		// Live values aren't stored, so those reads don't write.
+		if ( null === $live ) {
 			FormulaMaterializer::recompute_posts( $collection_id, $posts );
 		}
 
@@ -725,7 +756,8 @@ final class RowsController {
 				$row_query,
 				$field_schema,
 				$where_sql,
-				$filter_sql['join']
+				$filter_sql['join'],
+				$live
 			);
 			if ( is_wp_error( $response['calculations'] ) ) {
 				return $response['calculations'];
@@ -1065,6 +1097,7 @@ final class RowsController {
 	 * @param array           $field_schema         Field schema from RowsFilterQuery.
 	 * @param string          $where_sql            Compiled filter/search WHERE SQL.
 	 * @param string          $join_sql             Compiled filter JOIN SQL.
+	 * @param LiveValues|null $live         Calculates formulas for the reader.
 	 * @return array
 	 */
 	private function calculations_for_scope(
@@ -1075,7 +1108,8 @@ final class RowsController {
 		RowsFilterQuery $row_query,
 		array $field_schema,
 		string $where_sql,
-		string $join_sql
+		string $join_sql,
+		?LiveValues $live = null
 	): array|WP_Error {
 		$posts = $this->query_posts_for_calculations(
 			$request,
@@ -1090,7 +1124,7 @@ final class RowsController {
 			return $posts;
 		}
 
-		return $this->calculate_rows( $posts, $calculation_requests, $field_schema );
+		return $this->calculate_rows( $posts, $calculation_requests, $field_schema, $live );
 	}
 
 	/**
@@ -1255,9 +1289,10 @@ final class RowsController {
 	 * @param WP_Post[]            $posts        Matching rows.
 	 * @param array<string,string> $requests     Field key => calculation key.
 	 * @param array                $field_schema Field schema from RowsFilterQuery.
+	 * @param LiveValues|null      $live         Calculates formulas for the reader.
 	 * @return array<string,array{calculation:string,value:mixed}>
 	 */
-	private function calculate_rows( array $posts, array $requests, array $field_schema ): array {
+	private function calculate_rows( array $posts, array $requests, array $field_schema, ?LiveValues $live = null ): array {
 		$schema           = $this->calculation_field_schema( $field_schema );
 		$custom_field_ids = array();
 		foreach ( $requests as $field_key => $calculation ) {
@@ -1274,6 +1309,7 @@ final class RowsController {
 		$ctx->field_types = $this->field_types_map( $custom_field_ids );
 		// Calculations only ask whether a row has anyone.
 		$ctx->person_avatars = false;
+		$ctx->live_formulas  = $live;
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$this->prime_user_cache( $posts, $ctx );
@@ -1363,6 +1399,9 @@ final class RowsController {
 			// The people the cell shows, guests included and deleted users
 			// left out, like the person field's `getCalculationValue` in JS.
 			return $this->format_person_value( $post->ID, $field_id, $ctx );
+		}
+		if ( null !== $ctx->live_formulas && LiveValues::is_volatile( $field_id ) ) {
+			return $this->format_formula_value( $post, $field_id, $ctx );
 		}
 		return $this->format_typed_value(
 			$post->ID,
@@ -1613,7 +1652,9 @@ final class RowsController {
 
 	/**
 	 * Relation, files and person values a document revision stores,
-	 * formatted like a row's `cortext_hydrated_meta`.
+	 * formatted like a row's `cortext_hydrated_meta`. An autosave stores what
+	 * it was sent, so links outside the relation's collection are left out,
+	 * and so are files the reader can't open unless the document has them.
 	 *
 	 * @param int $revision_id Revision post ID.
 	 * @param int $document_id Document the revision belongs to.
@@ -1625,9 +1666,25 @@ final class RowsController {
 			$key        = Relations::meta_key( $field_id );
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
 			if ( 'relation' === $field_type ) {
-				$hydrated[ $key ] = $this->format_relation_value( $revision_id, $field_id );
+				$linked           = Relations::rows_in_target_collection(
+					Relations::trait_term_id_for_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) ),
+					Relations::relation_values( $revision_id, $field_id )
+				);
+				$hydrated[ $key ] = array_values(
+					array_filter(
+						$this->format_relation_value( $revision_id, $field_id ),
+						static fn( array $ref ): bool => in_array( $ref['id'], $linked, true )
+					)
+				);
 			} elseif ( 'files' === $field_type ) {
-				$hydrated[ $key ] = self::format_files( $this->stored_ids( $revision_id, $field_id ) );
+				$current          = $this->stored_ids( $document_id, $field_id );
+				$hydrated[ $key ] = array_values(
+					array_filter(
+						self::format_files( $this->stored_ids( $revision_id, $field_id ) ),
+						static fn( array $file ): bool => in_array( $file['id'], $current, true )
+							|| Document::is_readable_attachment( $file['id'] )
+					)
+				);
 			} elseif ( 'person' === $field_type ) {
 				$hydrated[ $key ] = $this->format_person_value( $revision_id, $field_id );
 			}
@@ -1696,7 +1753,7 @@ final class RowsController {
 	 * Reads relation field config through the current formatting context.
 	 *
 	 * @param int                   $field_id Relation field post ID.
-	 * @param RowFormatContext|null $ctx      Optional formatting context.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 * @return array{related_collection_id: int, readable: bool}
 	 */
 	private function relation_field_meta_for( int $field_id, ?RowFormatContext $ctx ): array {
@@ -1720,7 +1777,7 @@ final class RowsController {
 	 * Reads rollup field config through the current formatting context.
 	 *
 	 * @param int                   $field_id Rollup field post ID.
-	 * @param RowFormatContext|null $ctx      Optional formatting context.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 * @return array{relation_field_id: int, target_field_id: int, aggregator: string, invalid: bool} The
 	 *         target is `TITLE_TARGET_ID` for a rollup of the related documents' titles.
 	 */
@@ -1782,7 +1839,7 @@ final class RowsController {
 	 * before this method starts calling `get_post`.
 	 *
 	 * @param int[]                 $raw_ids Raw target IDs from `Relations::relation_values`.
-	 * @param RowFormatContext|null $ctx     Optional formatting context.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 * @return int[]
 	 */
 	private function visible_relation_values_from_ids( array $raw_ids, ?RowFormatContext $ctx = null ): array {
@@ -1800,16 +1857,17 @@ final class RowsController {
 	/**
 	 * A row's value for a rollup, as the row shows it to the current user.
 	 *
-	 * @param int  $row_id      Row post ID.
-	 * @param int  $field_id    Rollup field post ID.
-	 * @param bool $public_view Whether it's for a public read, which leaves
-	 *                          out draft and archived rows.
+	 * @param int             $row_id   Row post ID.
+	 * @param int             $field_id Rollup field post ID.
+	 * @param LiveValues|null $live     Calculates the formulas it reads,
+	 *                                  instead of reading their stored values.
 	 */
-	public function rollup_value( int $row_id, int $field_id, bool $public_view = false ): mixed {
+	public function rollup_value( int $row_id, int $field_id, ?LiveValues $live = null ): mixed {
 		$ctx = null;
-		if ( $public_view ) {
-			$ctx              = new RowFormatContext();
-			$ctx->public_view = true;
+		if ( null !== $live ) {
+			$ctx                = new RowFormatContext();
+			$ctx->public_view   = $live->public_view;
+			$ctx->live_formulas = $live;
 		}
 		return $this->compute_rollup_value( $row_id, $field_id, $ctx );
 	}
@@ -1853,16 +1911,16 @@ final class RowsController {
 		}
 
 		if ( in_array( $aggregator, array( 'checked', 'unchecked', 'percent_checked', 'percent_unchecked' ), true ) ) {
-			return $this->checkbox_rollup_value( $related_ids, $target_field_id, $aggregator );
+			return $this->checkbox_rollup_value( $related_ids, $target_field_id, $aggregator, $ctx );
 		}
 
 		if ( in_array( $aggregator, array( 'earliest', 'latest' ), true ) ) {
-			return $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'earliest' === $aggregator ? 'min' : 'max' );
+			return $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'earliest' === $aggregator ? 'min' : 'max', $ctx );
 		}
 
 		if ( 'date_range' === $aggregator ) {
-			$start = $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'min' );
-			$end   = $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'max' );
+			$start = $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'min', $ctx );
+			$end   = $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'max', $ctx );
 			if ( null === $start && null === $end ) {
 				return null;
 			}
@@ -1872,7 +1930,7 @@ final class RowsController {
 			);
 		}
 
-		$numbers = $this->numeric_rollup_values( $related_ids, $target_field_id );
+		$numbers = $this->numeric_rollup_values( $related_ids, $target_field_id, $ctx );
 		if ( count( $numbers ) === 0 ) {
 			return 'sum' === $aggregator ? 0 : null;
 		}
@@ -1893,7 +1951,7 @@ final class RowsController {
 	 *
 	 * @param int[]                 $row_ids         Related row IDs.
 	 * @param int                   $target_field_id Rollup target field post ID.
-	 * @param RowFormatContext|null $ctx             Optional formatting context.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 * @return array<int,mixed>
 	 */
 	private function rollup_values( array $row_ids, int $target_field_id, ?RowFormatContext $ctx = null ): array {
@@ -1911,7 +1969,7 @@ final class RowsController {
 	 *
 	 * @param int                   $row_id          Related row ID.
 	 * @param int                   $target_field_id Rollup target field post ID.
-	 * @param RowFormatContext|null $ctx             Optional formatting context.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 * @return array<int,mixed>
 	 */
 	private function rollup_values_for_row( int $row_id, int $target_field_id, ?RowFormatContext $ctx = null ): array {
@@ -1935,8 +1993,23 @@ final class RowsController {
 			);
 		}
 
-		$value = get_post_meta( $row_id, $key, true );
+		$value = $this->rollup_target_value( $row_id, $target_field_id, $ctx );
 		return '' === $value || null === $value ? array() : array( $value );
+	}
+
+	/**
+	 * A related row's value for the property a rollup reads, as stored or, for
+	 * formulas calculated for the reader, as it would be.
+	 *
+	 * @param int                   $row_id   Related row post ID.
+	 * @param int                   $field_id Target field post ID.
+	 * @param RowFormatContext|null $ctx      Formatting context.
+	 */
+	private function rollup_target_value( int $row_id, int $field_id, ?RowFormatContext $ctx ): mixed {
+		$row = null !== $ctx?->live_formulas && LiveValues::is_volatile( $field_id ) ? get_post( $row_id ) : null;
+		return $row instanceof WP_Post
+			? (string) $ctx->live_formulas->value( $row, $field_id )
+			: get_post_meta( $row_id, Relations::meta_key( $field_id ), true );
 	}
 
 	/**
@@ -1997,16 +2070,17 @@ final class RowsController {
 	 * Counts the related rows whose checkbox is checked or unchecked, or
 	 * their share as a fraction. A box never set counts as unchecked.
 	 *
-	 * @param int[]  $row_ids         Related row IDs.
-	 * @param int    $target_field_id Checkbox field post ID.
-	 * @param string $aggregator      `checked`, `unchecked`, `percent_checked` or `percent_unchecked`.
+	 * @param int[]                 $row_ids         Related row IDs.
+	 * @param int                   $target_field_id Checkbox field post ID.
+	 * @param string                $aggregator      `checked`, `unchecked`, `percent_checked` or `percent_unchecked`.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 */
-	private function checkbox_rollup_value( array $row_ids, int $target_field_id, string $aggregator ): int|float {
+	private function checkbox_rollup_value( array $row_ids, int $target_field_id, string $aggregator, ?RowFormatContext $ctx = null ): int|float {
 		$total   = count( $row_ids );
 		$checked = count(
 			array_filter(
 				$row_ids,
-				static fn( int $row_id ): bool => Relations::is_truthy( get_post_meta( $row_id, Relations::meta_key( $target_field_id ), true ) )
+				fn( int $row_id ): bool => Relations::is_truthy( $this->rollup_target_value( $row_id, $target_field_id, $ctx ) )
 			)
 		);
 
@@ -2021,15 +2095,15 @@ final class RowsController {
 	/**
 	 * Returns numeric values for a rollup target field.
 	 *
-	 * @param int[] $row_ids Related row IDs.
-	 * @param int   $target_field_id Rollup target field post ID.
+	 * @param int[]                 $row_ids Related row IDs.
+	 * @param int                   $target_field_id Rollup target field post ID.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 * @return float[]
 	 */
-	private function numeric_rollup_values( array $row_ids, int $target_field_id ): array {
-		$key    = Relations::meta_key( $target_field_id );
+	private function numeric_rollup_values( array $row_ids, int $target_field_id, ?RowFormatContext $ctx = null ): array {
 		$values = array();
 		foreach ( $row_ids as $row_id ) {
-			$value = get_post_meta( $row_id, $key, true );
+			$value = $this->rollup_target_value( $row_id, $target_field_id, $ctx );
 			if ( '' !== $value && null !== $value && is_numeric( $value ) ) {
 				$values[] = (float) $value;
 			}
@@ -2055,19 +2129,19 @@ final class RowsController {
 	/**
 	 * Returns the earliest or latest date-like value for a rollup target field.
 	 *
-	 * @param int[]  $row_ids         Related row IDs.
-	 * @param int    $target_field_id Rollup target field post ID.
-	 * @param string $direction       Either `min` or `max`.
+	 * @param int[]                 $row_ids         Related row IDs.
+	 * @param int                   $target_field_id Rollup target field post ID.
+	 * @param string                $direction       Either `min` or `max`.
+	 * @param RowFormatContext|null $ctx Optional formatting context.
 	 */
-	private function date_extrema_rollup_value( array $row_ids, int $target_field_id, string $direction ): ?string {
-		$key       = Relations::meta_key( $target_field_id );
+	private function date_extrema_rollup_value( array $row_ids, int $target_field_id, string $direction, ?RowFormatContext $ctx = null ): ?string {
 		$type      = FieldTypeRegistry::effective_type_for_field( $target_field_id );
 		$best_time = null;
 		$best      = null;
 		foreach ( $row_ids as $row_id ) {
 			// Earliest looks at starts and latest at ends, so a range target
 			// widens the result on both sides.
-			$stored = get_post_meta( $row_id, $key, true );
+			$stored = $this->rollup_target_value( $row_id, $target_field_id, $ctx );
 			$value  = 'min' === $direction ? DateValue::start( $stored, $type ) : DateValue::end( $stored, $type );
 			if ( '' === $value ) {
 				continue;
@@ -2282,15 +2356,10 @@ final class RowsController {
 
 		// Hydrate relation and rollup values for every collection the row belongs
 		// to, de-duplicated, so a multi-collection row's detail shows values for
-		// all of its groups instead of only the source collection. Editor reads
-		// refresh formula values first; other reads calculate them on the fly,
-		// so reads don't write.
+		// all of its groups instead of only the source collection.
 		$field_ids = array();
 		if ( $include_hydrated ) {
 			foreach ( $collections as $collection ) {
-				if ( 'edit' === $context ) {
-					FormulaMaterializer::recompute_row( (int) $collection->ID, $post->ID );
-				}
 				$collection_field_ids = $shown_only
 					? Document::detail_layout_visible_field_ids( $collection->ID )
 					: Document::collection_field_ids( $collection->ID );
@@ -2304,7 +2373,14 @@ final class RowsController {
 			// Keep hydrated values out of `meta`. Those keys are registered as
 			// strings; if autosave sends hydrated objects back, REST rejects the
 			// save with 400. `cortext_hydrated_meta` is read-only display data.
-			$ctx             = $this->row_format_context_for_collection( $request, (int) $collections[0]->ID, $field_ids );
+			$ctx = $this->row_format_context_for_collection( $request, (int) $collections[0]->ID, $field_ids );
+			// Editor reads refresh the stored formula values first; reads that
+			// calculate them for the reader don't write.
+			if ( 'edit' === $context && null === $ctx->live_formulas ) {
+				foreach ( $collections as $collection ) {
+					FormulaMaterializer::recompute_row( (int) $collection->ID, $post->ID );
+				}
+			}
 			$related_row_ids = $this->collect_related_row_ids( array( $post ), $field_ids, $ctx );
 			if ( count( $related_row_ids ) > 0 ) {
 				_prime_post_caches( $related_row_ids, false, true );
@@ -2724,12 +2800,10 @@ final class RowsController {
 			: array();
 		$ctx      = $contexts[ $collection_id ] ?? new RowFormatContext();
 
-		$ctx->person_avatars = $this->person_avatars_for( $request );
-		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
-		$ctx->public_view    = ! $ctx->guest_emails;
-		if ( $ctx->public_view ) {
-			$ctx->live_formulas ??= new LiveValues();
-		}
+		$ctx->person_avatars  = $this->person_avatars_for( $request );
+		$ctx->guest_emails    = null !== $request && 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view     = ! $ctx->guest_emails;
+		$ctx->live_formulas ??= $ctx->public_view ? new LiveValues() : LiveValues::for_editor( $field_ids );
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );
@@ -3117,7 +3191,7 @@ final class RowsController {
 	 * @param mixed $b    Second value.
 	 * @param bool  $desc Descending.
 	 */
-	private static function compare_live_values( mixed $a, mixed $b, bool $desc ): int {
+	public static function compare_live_values( mixed $a, mixed $b, bool $desc ): int {
 		$a_empty = null === $a || '' === $a;
 		$b_empty = null === $b || '' === $b;
 		if ( $a_empty || $b_empty ) {

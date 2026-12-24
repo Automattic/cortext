@@ -12,6 +12,7 @@ namespace Cortext\Block;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\OptionGroups;
+use Cortext\PostType\Document;
 use Cortext\Rest\RowsSystemFields;
 use WP_Post;
 
@@ -49,19 +50,42 @@ final class PublicViewFields {
 	 * `postId`, even while its content asks for the password. Hence the checks
 	 * here rather than trust in the render.
 	 *
-	 * @param int $source_id Document holding the block.
-	 * @return string Empty when the viewer can't read the document.
+	 * The blocks of an unpublished document, as in a preview, show more than
+	 * titles only to viewers who can read the collection in the editor, and its
+	 * signature works for that collection alone.
+	 *
+	 * @param int $source_id     Document holding the block.
+	 * @param int $collection_id Collection the block shows.
+	 * @return string Empty when the viewer can't read the document, or, while
+	 *                it's unpublished, the collection.
 	 */
-	public static function source_token( int $source_id ): string {
+	public static function source_token( int $source_id, int $collection_id = 0 ): string {
 		$source = $source_id > 0 ? get_post( $source_id ) : null;
 		if (
 			! $source
 			|| post_password_required( $source )
-			|| ! ( is_post_publicly_viewable( $source ) || current_user_can( 'read_post', $source->ID ) )
+			|| ! ( is_post_publicly_viewable( $source )
+				|| ( current_user_can( 'read_post', $source->ID )
+					&& current_user_can( Document::CAPABILITY )
+					&& current_user_can( 'read_post', $collection_id ) ) )
 		) {
 			return '';
 		}
-		return $source->ID . '.' . self::signature( $source );
+		return $source->ID . '.' . self::signature( $source, $collection_id );
+	}
+
+	/**
+	 * Whether a source is signed for a document, which takes its password when
+	 * it has one.
+	 *
+	 * @param string $source        Value from source_token().
+	 * @param int    $document_id   Document it should name.
+	 * @param int    $collection_id Collection the block shows.
+	 */
+	public static function is_signed_for( string $source, int $document_id, int $collection_id ): bool {
+		$post = get_post( $document_id );
+		return $post instanceof WP_Post
+			&& hash_equals( $post->ID . '.' . self::signature( $post, $collection_id ), $source );
 	}
 
 	/**
@@ -81,10 +105,10 @@ final class PublicViewFields {
 	 *                            or the document doesn't show the collection.
 	 */
 	public static function for_source( string $source, int $collection_id, array $field_ids ): array {
-		$keys                          = array( 'title' => true );
-		list( $source_id, $signature ) = array_pad( explode( '.', $source, 2 ), 2, '' );
-		$post                          = (int) $source_id > 0 ? get_post( (int) $source_id ) : null;
-		if ( ! $post || ! hash_equals( self::signature( $post ), $signature ) ) {
+		$keys      = array( 'title' => true );
+		$source_id = (int) explode( '.', $source, 2 )[0];
+		$post      = $source_id > 0 ? get_post( $source_id ) : null;
+		if ( ! $post || ! self::is_signed_for( $source, $post->ID, $collection_id ) ) {
 			return $keys;
 		}
 
@@ -131,8 +155,9 @@ final class PublicViewFields {
 		return in_array( $view['type'] ?? null, self::LAYOUT_TYPES, true ) ? $view['type'] : 'table';
 	}
 
-	private static function signature( WP_Post $source ): string {
-		return hash_hmac( 'sha256', 'source|' . $source->ID . '|' . $source->post_status . '|' . $source->post_password, wp_salt( 'auth' ) );
+	private static function signature( WP_Post $source, int $collection_id ): string {
+		$scope = is_post_publicly_viewable( $source ) ? '' : '|' . $collection_id;
+		return hash_hmac( 'sha256', 'source|' . $source->ID . '|' . $source->post_status . '|' . $source->post_password . $scope, wp_salt( 'auth' ) );
 	}
 
 	/**

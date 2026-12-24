@@ -288,6 +288,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$tags_id       = $this->attach_field( $collection_id, 'Tags', 'multiselect' );
 		$files_id      = $this->attach_field( $collection_id, 'Tickets', 'files' );
 		$people_id     = $this->attach_field( $collection_id, 'Reviewers', 'person' );
+		$files         = array( $this->create_file( 'ticket-1.pdf' ), $this->create_file( 'ticket-2.pdf' ) );
+		$people        = array( $this->create_user( 'author' ), $this->create_user( 'editor' ) );
 		$template_id   = $this->create_template(
 			array(
 				'kind'          => Templates::KIND_ROW,
@@ -298,8 +300,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 					'field-' . $status_id => 'todo',
 					'field-' . $owner_id  => 'template owner',
 					'field-' . $tags_id   => array( 'frontend', 'urgent' ),
-					'field-' . $files_id  => array( 71, 72 ),
-					'field-' . $people_id => array( 81, 82 ),
+					'field-' . $files_id  => $files,
+					'field-' . $people_id => $people,
 				),
 			)
 		);
@@ -325,8 +327,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 'filtered status', get_post_meta( $row_id, Relations::meta_key( $status_id ), true ) );
 		$this->assertSame( 'template owner', get_post_meta( $row_id, Relations::meta_key( $owner_id ), true ) );
 		$this->assertSame( array( 'frontend', 'urgent' ), get_post_meta( $row_id, Relations::meta_key( $tags_id ), false ) );
-		$this->assertEquals( array( 71, 72 ), get_post_meta( $row_id, Relations::meta_key( $files_id ), false ) );
-		$this->assertEquals( array( 81, 82 ), get_post_meta( $row_id, Relations::meta_key( $people_id ), false ) );
+		$this->assertEquals( $files, get_post_meta( $row_id, Relations::meta_key( $files_id ), false ) );
+		$this->assertEquals( $people, get_post_meta( $row_id, Relations::meta_key( $people_id ), false ) );
 
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );
@@ -339,7 +341,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$place         = $this->attach_field( $collection_id, 'Where', 'place' );
 		$guests        = '[{"name":"Rosa"}]';
 		$values        = array(
-			'field-' . $people         => array( 81 ),
+			'field-' . $people         => array( get_current_user_id() ),
 			'person-guests-' . $people => $guests,
 			'field-' . $place          => 'Lisbon',
 			'place-coords-' . $place   => '38.7,-9.1',
@@ -361,7 +363,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$row_id = $this->instantiate_row_id(
 			$template_id,
 			array(
-				'field-' . $people => array( 82 ),
+				'field-' . $people => array( $this->create_user( 'author' ) ),
 				'field-' . $place  => 'Porto',
 			)
 		);
@@ -369,18 +371,83 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( '', get_post_meta( $row_id, 'place-coords-' . $place, true ) );
 	}
 
+	private function create_file( string $name, int $parent_id = 0 ): int {
+		return (int) wp_insert_attachment(
+			array(
+				'post_title'     => $name,
+				'post_mime_type' => 'application/pdf',
+			),
+			'2026/12/' . $name,
+			$parent_id
+		);
+	}
+
+	public function test_templates_take_only_files_and_people_their_author_can_add(): void {
+		$author_id = $this->create_user( 'author' );
+		$member_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'subscriber' );
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Contracts',
+			)
+		);
+		$hidden_id  = $this->create_file( 'contract.pdf', $private_id );
+
+		wp_set_current_user( $author_id );
+		$collection_id = $this->create_collection( 'Trips' );
+		$files_key     = 'field-' . $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people_key    = 'field-' . $this->attach_field( $collection_id, 'Travelers', 'person' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Weekend',
+				'collection_id' => $collection_id,
+				'field_values'  => array( $people_key => array( $member_id ) ),
+			)
+		);
+
+		foreach ( array(
+			'cortext_invalid_attachment' => array( $files_key => array( $hidden_id ) ),
+			'cortext_invalid_person'     => array( $people_key => array( $member_id, $other_id ) ),
+		) as $code => $values ) {
+			$requests = array(
+				array(
+					'/cortext/v1/templates',
+					array(
+						'kind'          => Templates::KIND_ROW,
+						'collection_id' => $collection_id,
+						'field_values'  => $values,
+					),
+				),
+				array( "/cortext/v1/templates/{$template_id}", array( 'field_values' => $values ) ),
+				array( "/cortext/v1/templates/{$template_id}/instantiate", array( 'field_values' => $values ) ),
+				array( "/wp/v2/crtxt_templates/{$template_id}", array( 'meta' => array( TemplatePostType::META_FIELD_VALUES => $values ) ) ),
+			);
+			foreach ( $requests as list( $route, $params ) ) {
+				$response = $this->request( 'POST', $route, $params );
+				$this->assertSame( 400, $response->get_status(), $route );
+				$this->assertSame( $code, $response->as_error()->get_error_code(), $route );
+			}
+		}
+
+		// What the template already has stays, in its copies too.
+		update_post_meta( $template_id, TemplatePostType::META_FIELD_VALUES, array( $people_key => array( $other_id ) ) );
+		$values = array( $people_key => array( $other_id, $member_id ) );
+		$this->assertSame( 200, $this->request( 'POST', "/cortext/v1/templates/{$template_id}", array( 'field_values' => $values ) )->get_status() );
+		$copy = $this->request( 'POST', "/cortext/v1/templates/{$template_id}/duplicate" );
+		$this->assertSame( 201, $copy->get_status() );
+		$this->assertSame( $values, (array) $copy->get_data()['template']['field_values'] );
+	}
+
 	public function test_wp_v2_shows_the_files_and_people_of_a_template(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Trips' );
 		$files         = $this->attach_field( $collection_id, 'Tickets', 'files' );
 		$people        = $this->attach_field( $collection_id, 'Travelers', 'person' );
-		$file_id       = (int) wp_insert_attachment(
-			array(
-				'post_title'     => 'Itinerary',
-				'post_mime_type' => 'application/pdf',
-			),
-			'2026/12/itinerary.pdf'
-		);
+		$file_id       = $this->create_file( 'itinerary.pdf' );
 		$template_id   = $this->create_template(
 			array(
 				'kind'          => Templates::KIND_ROW,

@@ -898,6 +898,42 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		);
 	}
 
+	public function test_admin_screens_need_edit_access_to_a_new_parent(): void {
+		$guard = array( new Document(), 'guard_admin_placement' );
+		add_filter( 'wp_insert_post_parent', $guard, 10, 3 );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$others_page = $this->create_document();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$own_page = $this->create_document();
+		$page     = $this->create_document( array( 'post_parent' => $own_page ) );
+		$move     = static function ( int $parent_id ) use ( $page ): int {
+			wp_update_post(
+				array(
+					'ID'          => $page,
+					'post_parent' => $parent_id,
+				)
+			);
+			return (int) get_post( $page )->post_parent;
+		};
+
+		set_current_screen( 'edit.php' );
+		try {
+			$this->assertSame( $own_page, $move( $others_page ) );
+			$this->assertSame( 0, (int) get_post( $this->create_document( array( 'post_parent' => $others_page ) ) )->post_parent );
+			$this->assertSame( 0, $move( 0 ) );
+			$this->assertSame( $own_page, $move( $own_page ) );
+
+			// One already there keeps its place.
+			set_current_screen( 'front' );
+			$this->assertSame( $others_page, $move( $others_page ) );
+			set_current_screen( 'edit.php' );
+			$this->assertSame( $others_page, $move( $others_page ) );
+		} finally {
+			unset( $GLOBALS['current_screen'] );
+			remove_filter( 'wp_insert_post_parent', $guard, 10 );
+		}
+	}
+
 	/**
 	 * Runs the placement guard for a new document under a parent.
 	 *
@@ -1389,6 +1425,28 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		add_post_meta( $source_id, 'cortext_fields', (string) $relation_id );
 
 		return array( $source_id, $relation_id );
+	}
+
+	public function test_property_values_are_not_custom_fields(): void {
+		require_once ABSPATH . 'wp-admin/includes/post.php';
+		wp_set_current_user( $this->create_user( 'author' ) );
+		list( $collection_id, $field_id ) = $this->create_collection_with_field( 'relation' );
+		$row_id                           = $this->create_row_in( $collection_id );
+		$document                         = new Document();
+		$document->register_field_meta();
+		add_filter( 'is_protected_meta', array( $document, 'protect_property_values' ), 10, 3 );
+
+		foreach ( array( "field-{$field_id}", "place-coords-{$field_id}", "person-guests-{$field_id}" ) as $key ) {
+			$_POST['metakeyinput'] = $key;
+			$_POST['metavalue']    = '1';
+			$this->assertFalse( add_meta( $row_id ) );
+			$this->assertSame( array(), get_post_meta( $row_id, $key, false ) );
+		}
+		unset( $_POST['metakeyinput'], $_POST['metavalue'] );
+
+		$this->assertTrue( current_user_can( 'edit_post_meta', $row_id, "field-{$field_id}" ) );
+		$this->assertFalse( is_protected_meta( 'field-' . $row_id, 'post' ) );
+		$this->assertFalse( is_protected_meta( 'field-name', 'post' ) );
 	}
 
 	public function test_a_refused_relation_leaves_the_others_unwritten(): void {

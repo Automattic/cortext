@@ -37,12 +37,12 @@ final class Evaluator {
 	private array $scope = array();
 
 	/**
-	 * @param LiveValues|null $live Set for public reads, which calculate
-	 *                              volatile formulas instead of reading what
-	 *                              was stored, and read linked documents as
-	 *                              the relation column shows them to the
-	 *                              reader: none from a collection they can't
-	 *                              list, and no draft or archived ones.
+	 * @param LiveValues|null $live Set to calculate volatile formulas for the
+	 *                              reader instead of reading what was stored,
+	 *                              and read linked documents as the relation
+	 *                              column shows them: none from a collection
+	 *                              they can't list and, for public reads, no
+	 *                              draft or archived ones.
 	 */
 	public function __construct( private ?LiveValues $live = null ) {}
 
@@ -142,7 +142,7 @@ final class Evaluator {
 			// formula in another collection isn't compiled again when the
 			// rollup changes, so one that now gives a list reads as empty.
 			$this->rows_controller ??= new RowsController();
-			$value                   = $this->rows_controller->rollup_value( $row->ID, $field_id, null !== $this->live );
+			$value                   = $this->rows_controller->rollup_value( $row->ID, $field_id, $this->live );
 			if ( ! is_scalar( $value ) ) {
 				$value = null;
 			}
@@ -494,7 +494,7 @@ final class Evaluator {
 			// One query for the documents and one for their properties, which
 			// current.prop() reads next.
 			_prime_post_caches( $ids, false, true );
-			$hidden = Relations::hidden_target_statuses( null !== $this->live );
+			$hidden = Relations::hidden_target_statuses( $this->live->public_view ?? false );
 			return array_values(
 				array_filter(
 					$ids,
@@ -523,7 +523,6 @@ final class Evaluator {
 			)
 		);
 	}
-
 
 	private function display_name( int $user_id ): string {
 		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
