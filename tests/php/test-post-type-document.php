@@ -1620,6 +1620,26 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$this->assertArrayNotHasKey( 'author__in', $document->list_only_editable_documents( array(), $edit ) );
 	}
+	public function test_published_lists_page_through_ties_without_repeating(): void {
+		$document = new Document();
+		$this->assertSame(
+			array(
+				'orderby' => array(
+					'modified' => 'desc',
+					'ID'       => 'desc',
+				),
+			),
+			$document->order_ties_by_id(
+				array(
+					'orderby' => 'modified',
+					'order'   => 'desc',
+				)
+			)
+		);
+		$by_date = array( 'orderby' => 'date' );
+		$this->assertSame( $by_date, $document->order_ties_by_id( $by_date ) );
+	}
+
 
 	public function test_apply_trait_filters_keeps_only_the_tree_for_in_tree(): void {
 		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );

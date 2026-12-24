@@ -29,16 +29,23 @@ function activate( state, target ) {
 
 describe( 'EntityRoute reducer', () => {
 	describe( 'parseTarget', () => {
-		it( 'sends legacy `published` links to settings/published', () => {
-			expect( parseTarget( 'published' ) ).toEqual(
-				redirectTarget( 'settings/published' )
-			);
+		it( 'opens Published from `published`', () => {
+			expect( parseTarget( 'published' ) ).toEqual( {
+				kind: 'published',
+				tail: '',
+			} );
 		} );
 
-		it( 'keeps legacy `published` links on the Published settings page before feature checks', () => {
+		it( 'leads `published` to the home where publishing is off', () => {
 			expect(
 				parseTarget( 'published', { publicWebAffordances: false } )
-			).toEqual( redirectTarget( 'settings/published' ) );
+			).toEqual( { kind: 'empty', tail: '' } );
+		} );
+
+		it( 'sends old settings/published links to `published`', () => {
+			expect( parseTarget( 'settings/published' ) ).toEqual(
+				redirectTarget( 'published' )
+			);
 		} );
 
 		it( 'does not match `published/<anything>` (falls through to document)', () => {
@@ -143,21 +150,6 @@ describe( 'EntityRoute reducer', () => {
 				kind: 'experiments',
 				tail: '',
 			} );
-		} );
-
-		it( 'opens Published from settings/published when publishing tools are available', () => {
-			expect( parseTarget( 'settings/published' ) ).toEqual( {
-				kind: 'published',
-				tail: '',
-			} );
-		} );
-
-		it( 'falls back to Import when Published is unavailable', () => {
-			expect(
-				parseTarget( 'settings/published', {
-					publicWebAffordances: false,
-				} )
-			).toEqual( redirectTarget( 'settings/import' ) );
 		} );
 
 		it( 'leaves unknown settings pages for document routing', () => {

@@ -21,6 +21,7 @@ import { displayShortcut } from '@wordpress/keycodes';
 import {
 	chevronDown,
 	cog,
+	globe,
 	home as homeIcon,
 	layout,
 	moreHorizontal,
@@ -62,6 +63,7 @@ import {
 	isSettingsUri,
 	parseIdFromUri,
 	parseSplatUri,
+	PUBLISHED_DOCUMENTS_URI,
 	SETTINGS_URI,
 	GRAPH_URI,
 	TRAITS_URI,
@@ -106,7 +108,10 @@ import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
 import MoveDocumentModal from './sidebar/MoveDocumentModal';
-import { isWordPressAffordancesEnabled } from '../settings';
+import {
+	isPublicWebAffordancesEnabled,
+	isWordPressAffordancesEnabled,
+} from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
@@ -129,7 +134,11 @@ export default function Sidebar( {
 			DOCUMENT_POST_TYPE,
 			FULL_PAGE_COLLECTION_QUERY
 		);
-	const { trash: trashCount, archived: archivedCount } = useLifecycleCounts();
+	const {
+		trash: trashCount,
+		archived: archivedCount,
+		published: hasPublished,
+	} = useLifecycleCounts();
 	const params = useParams( { strict: false } );
 	const routeUri = params._splat ?? '';
 	const { prefix: routePrefix, tail: routeTail } = useMemo(
@@ -232,6 +241,11 @@ export default function Sidebar( {
 	const isTraitsActive = routeUri === TRAITS_URI;
 	const openTraits = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
+		closeDrawer();
+	}, [ closeDrawer, navigate ] );
+	const isPublishedActive = routeUri === PUBLISHED_DOCUMENTS_URI;
+	const openPublished = useCallback( () => {
+		navigate( { to: '/$', params: { _splat: PUBLISHED_DOCUMENTS_URI } } );
 		closeDrawer();
 	}, [ closeDrawer, navigate ] );
 	const isGraphActive =
@@ -895,6 +909,26 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
+						{ hasPublished && isPublicWebAffordancesEnabled() ? (
+							<Button
+								className={
+									'cortext-sidebar__quick-action' +
+									( isPublishedActive ? ' is-current' : '' )
+								}
+								label={ __( 'Published', 'cortext' ) }
+								aria-current={
+									isPublishedActive ? 'page' : undefined
+								}
+								onClick={ openPublished }
+							>
+								<Icon icon={ globe } size={ 16 } />
+								{ ! collapsed && (
+									<span>
+										{ __( 'Published', 'cortext' ) }
+									</span>
+								) }
+							</Button>
+						) : null }
 						<Button
 							className="cortext-sidebar__quick-action cortext-sidebar__quick-action--graph"
 							label={ __( 'Graph', 'cortext' ) }

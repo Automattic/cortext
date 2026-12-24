@@ -1,6 +1,13 @@
 import { __, _x } from '@wordpress/i18n';
-import { useCallback, useMemo, useState } from '@wordpress/element';
-import { useEntityRecords } from '@wordpress/core-data';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
+import { store as coreStore, useEntityRecords } from '@wordpress/core-data';
+import { useDispatch } from '@wordpress/data';
 import {
 	Button,
 	ExternalLink,
@@ -12,21 +19,24 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
+import { DataViews } from '@wordpress/dataviews/wp';
 import { dateI18n, getSettings as getDateSettings } from '@wordpress/date';
 import { useNavigate } from '@tanstack/react-router';
 
 import './PublishedDocumentsPane.scss';
 
-import DocumentIcon from './DocumentIcon';
 import { DEFAULT_GRID_PREVIEW_SIZE } from './dataViewAdapter';
 import {
 	POST_TYPE as DOCUMENT_POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
+	publishedDocumentsQuery,
 } from './page-queries';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { definesTrait } from '../documents/capabilities';
+import { iconForRecord } from '../documents/icons';
 import { documentTypeLabel } from '../documents/labels';
+import { useDocumentArchiveInvalidation } from '../hooks/documentArchiveInvalidation';
+import { useDocumentPublishInvalidation } from '../hooks/documentPublishInvalidation';
+import { useDocumentTrashInvalidation } from '../hooks/documentTrashInvalidation';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -74,7 +84,6 @@ function buildItems( documents ) {
 		title: titleText( document ) || untitled,
 		modified: document.modified ?? document.modified_gmt ?? '',
 		link: document.link ?? '',
-		icon: document?.meta?.cortext_document_icon ?? '',
 		source: document,
 	} ) );
 }
@@ -88,22 +97,102 @@ function formatModified( value ) {
 	return dateI18n( format, value );
 }
 
+// The server tells collections from the rest with a param for each. Picking
+// both types is the same as picking none.
+function collectionFlag( filters ) {
+	const value = filters?.find( ( { field } ) => field === 'type' )?.value;
+	const types = [ value ?? [] ].flat();
+	if ( types.length !== 1 ) {
+		return null;
+	}
+	return types[ 0 ] === TYPE_COLLECTION
+		? 'cortext_collections'
+		: 'cortext_no_collections';
+}
+
+/**
+ * A page of the published documents, the last one loaded while the next loads.
+ *
+ * @param {Object}  view     DataViews view.
+ * @param {boolean} isActive Whether the pane is showing.
+ */
+function usePublishedDocuments( view, isActive ) {
+	const query = useMemo(
+		() =>
+			publishedDocumentsQuery( {
+				page: view.page,
+				perPage: view.perPage,
+				search: view.search,
+				sort: view.sort,
+				collectionFlag: collectionFlag( view.filters ),
+			} ),
+		[ view.page, view.perPage, view.search, view.sort, view.filters ]
+	);
+	// The pane stays mounted on every route. Query only while it's showing, so
+	// page saves elsewhere don't refetch the list.
+	const { records, hasResolved, totalItems, totalPages } = useEntityRecords(
+		'postType',
+		DOCUMENT_POST_TYPE,
+		query,
+		{ enabled: isActive }
+	);
+
+	// Publishing changes any page of the list, under any search or sort.
+	const { invalidateResolution } = useDispatch( coreStore );
+	const askedRef = useRef( new Map() );
+	useEffect( () => {
+		if ( isActive ) {
+			askedRef.current.set( JSON.stringify( query ), query );
+		}
+	}, [ isActive, query ] );
+	const invalidate = useCallback( () => {
+		askedRef.current.forEach( ( asked ) =>
+			invalidateResolution( 'getEntityRecords', [
+				'postType',
+				DOCUMENT_POST_TYPE,
+				asked,
+			] )
+		);
+		askedRef.current.clear();
+	}, [ invalidateResolution ] );
+	useDocumentTrashInvalidation( invalidate );
+	useDocumentArchiveInvalidation( invalidate );
+	useDocumentPublishInvalidation( invalidate );
+
+	const loadedRef = useRef( null );
+	if ( records ) {
+		loadedRef.current = {
+			documents: records,
+			totalItems: totalItems ?? 0,
+			totalPages: totalPages ?? 0,
+		};
+	}
+	return {
+		...( loadedRef.current ?? {
+			documents: null,
+			totalItems: 0,
+			totalPages: 0,
+		} ),
+		isLoading: ! hasResolved,
+		// core-data resolves a list that failed without records or an error.
+		hasFailed: isActive && hasResolved && ! records,
+	};
+}
+
 export default function PublishedDocumentsPane( { isActive } ) {
 	const [ view, setView ] = useState( DEFAULT_VIEW );
 	const navigate = useNavigate();
 
-	// The pane stays mounted on every route, and this list carries each
-	// published collection item with its computed fields. Query it only while
-	// the pane is showing, so page saves elsewhere don't refetch it.
-	const { records: documents, hasResolved } = useEntityRecords(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		PUBLISHED_DOCUMENTS_QUERY,
-		{ enabled: isActive }
-	);
-	// `isResolving` is still false on the render that starts the request, which
-	// would show the empty message before the spinner.
-	const isLoading = ! hasResolved;
+	const { documents, totalItems, totalPages, isLoading, hasFailed } =
+		usePublishedDocuments( view, isActive );
+
+	// The last page is gone once the documents on it are unpublished, and the
+	// server refuses to list it.
+	useEffect( () => {
+		if ( hasFailed && view.page > 1 ) {
+			setView( ( current ) => ( { ...current, page: 1 } ) );
+		}
+	}, [ hasFailed, view.page ] );
 
 	const openItem = useCallback(
 		( item ) => {
@@ -126,20 +215,27 @@ export default function PublishedDocumentsPane( { isActive } ) {
 				enableGlobalSearch: true,
 				getValue: ( { item } ) => item.title,
 				render: ( { item } ) => (
-					<Button
-						className="cortext-published-pane__title"
-						onClick={ () => openItem( item ) }
-					>
-						<span
-							className="cortext-published-pane__title-icon"
-							aria-hidden="true"
+					<span className="cortext-published-pane__name">
+						<Button
+							className="cortext-published-pane__title"
+							onClick={ () => openItem( item ) }
 						>
-							<DocumentIcon icon={ item.icon } size={ 16 } />
-						</span>
-						<span className="cortext-published-pane__title-text">
-							{ item.title }
-						</span>
-					</Button>
+							<span
+								className="cortext-published-pane__title-icon"
+								aria-hidden="true"
+							>
+								{ iconForRecord( item.source ) }
+							</span>
+							<span className="cortext-published-pane__title-text">
+								{ item.title }
+							</span>
+						</Button>
+						{ item.source.password ? (
+							<span className="cortext-published-pane__muted">
+								{ __( 'Asks for a password', 'cortext' ) }
+							</span>
+						) : null }
+					</span>
 				),
 			},
 			{
@@ -156,6 +252,7 @@ export default function PublishedDocumentsPane( { isActive } ) {
 					},
 				],
 				filterBy: { operators: [ 'is', 'isAny' ] },
+				enableSorting: false,
 				getValue: ( { item } ) => documentTypeValue( item.source ),
 				render: ( { item } ) => documentTypeLabel( item.source ),
 			},
@@ -193,7 +290,7 @@ export default function PublishedDocumentsPane( { isActive } ) {
 		[ openItem ]
 	);
 
-	const isAwaitingFirstLoad = isLoading && items.length === 0;
+	const isAwaitingFirstLoad = isLoading && ! documents;
 	// Gated on `isActive` so the hidden pane doesn't raise the flag early and
 	// show the spinner the moment the pane opens.
 	const showSpinner = useDelayedFlag(
@@ -202,10 +299,42 @@ export default function PublishedDocumentsPane( { isActive } ) {
 		SKELETON_MIN_VISIBLE_MS
 	);
 
-	const { data: filteredItems, paginationInfo } = useMemo(
-		() => filterSortAndPaginate( items, view, fields ),
-		[ items, view, fields ]
+	const paginationInfo = useMemo(
+		() => ( { totalItems, totalPages } ),
+		[ totalItems, totalPages ]
 	);
+	const isNarrowed = view.search || view.filters?.length > 0;
+
+	let content;
+	if ( isAwaitingFirstLoad || showSpinner ) {
+		content = showSpinner && <Spinner />;
+	} else if ( hasFailed && view.page === 1 ) {
+		content = (
+			<Text>
+				{ __( "Couldn't load the published documents.", 'cortext' ) }
+			</Text>
+		);
+	} else {
+		content = (
+			<DataViews
+				data={ items }
+				fields={ fields }
+				view={ view }
+				onChangeView={ setView }
+				paginationInfo={ paginationInfo }
+				defaultLayouts={ DEFAULT_LAYOUTS }
+				getItemId={ ( item ) => item.key }
+				isLoading={ isLoading }
+				empty={
+					<Text variant="muted">
+						{ isNarrowed
+							? __( 'No published documents match.', 'cortext' )
+							: __( 'Nothing is public yet.', 'cortext' ) }
+					</Text>
+				}
+			/>
+		);
+	}
 
 	return (
 		<VStack
@@ -219,28 +348,13 @@ export default function PublishedDocumentsPane( { isActive } ) {
 					className="cortext-published-pane__description"
 					variant="muted"
 				>
-					{ __( 'Public on the web.', 'cortext' ) }
+					{ __(
+						'Documents in your workspace with a public page.',
+						'cortext'
+					) }
 				</Text>
 			</VStack>
-			{ isAwaitingFirstLoad || showSpinner ? (
-				showSpinner && <Spinner />
-			) : (
-				<DataViews
-					data={ filteredItems }
-					fields={ fields }
-					view={ view }
-					onChangeView={ setView }
-					paginationInfo={ paginationInfo }
-					defaultLayouts={ DEFAULT_LAYOUTS }
-					getItemId={ ( item ) => item.key }
-					isLoading={ isLoading }
-					empty={
-						<Text variant="muted">
-							{ __( 'Nothing is public yet.', 'cortext' ) }
-						</Text>
-					}
-				/>
-			) }
+			{ content }
 		</VStack>
 	);
 }

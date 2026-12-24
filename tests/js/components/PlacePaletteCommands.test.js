@@ -41,7 +41,7 @@ describe( 'PlacePaletteCommands', () => {
 		const uris = {
 			trash: 'trash',
 			archived: 'archived',
-			published: 'settings/published',
+			published: 'published',
 			settings: 'settings',
 		};
 		for ( const [ name, uri ] of Object.entries( uris ) ) {

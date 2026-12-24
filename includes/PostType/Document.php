@@ -112,6 +112,7 @@ final class Document {
 		add_action( 'init', array( $this, 'register_field_meta' ), 11 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_trait_filters' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'list_only_editable_documents' ), 10, 2 );
+		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'order_ties_by_id' ) );
 		add_filter( 'rest_' . self::POST_TYPE . '_collection_params', array( $this, 'expose_trait_filter_params' ) );
 		// `cortext_trait` in a POST body creates the document as a row of the
 		// given trait, outside the page tree. Core REST has no native way to
@@ -1806,6 +1807,27 @@ final class Document {
 		}
 
 		$args['author__in'] = array( get_current_user_id() );
+		return $args;
+	}
+
+	/**
+	 * Documents saved in the same second, or with the same title, have no order
+	 * of their own, so one could show up on two pages of a list and another on
+	 * none. Their IDs settle it.
+	 *
+	 * @param array $args WP_Query arguments.
+	 * @return array
+	 */
+	public function order_ties_by_id( array $args ): array {
+		$orderby = $args['orderby'] ?? '';
+		if ( in_array( $orderby, array( 'modified', 'title' ), true ) ) {
+			$order           = $args['order'] ?? 'desc';
+			$args['orderby'] = array(
+				$orderby => $order,
+				'ID'     => $order,
+			);
+			unset( $args['order'] );
+		}
 		return $args;
 	}
 

@@ -103,8 +103,9 @@
 		color: var(--cortext-text-strong);
 	}
 
-	// The page you're on, among Traits and Settings' pages, is marked as
-	// the current document is in the tree: they're places, not switches.
+	// The page you're on, among Traits, Published and Settings' pages, is
+	// marked as the current document is in the tree: they're places, not
+	// switches.
 	&__quick-actions > .components-button.is-current.is-current {
 		background: var(--cortext-row-selected-surface);
 		box-shadow: var(--cortext-row-selected-shadow);

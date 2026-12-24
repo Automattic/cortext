@@ -8,6 +8,7 @@ import { DOCUMENT_POST_TYPE } from '../collections';
 import allSettledWithConcurrency from '../components/allSettledWithConcurrency';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidation';
+import { notifyDocumentPublishChanged } from '../hooks/documentPublishInvalidation';
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
@@ -19,11 +20,7 @@ import {
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { cascadeFavorites } from './favorites';
-import {
-	afterDocumentPublish,
-	afterDocumentTrash,
-	applyInvalidationPack,
-} from './invalidation';
+import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import {
 	duplicateDocumentRecord,
 	fetchDocumentRecord,
@@ -918,7 +915,7 @@ async function setDocumentPublished( record, ctx, published ) {
 		);
 		return null;
 	}
-	applyInvalidationPack( ctx.invalidateResolution, afterDocumentPublish );
+	notifyDocumentPublishChanged();
 	ctx.createSuccessNotice?.(
 		published
 			? publishedMessage( response.collections?.length ?? 0 )

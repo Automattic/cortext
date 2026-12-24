@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
@@ -32,7 +32,16 @@ jest.mock( '@wordpress/components', () => {
 
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
+	store: 'core',
 	useEntityRecords: jest.fn(),
+} ) );
+
+const mockInvalidateResolution = jest.fn();
+jest.mock( '@wordpress/data', () => ( {
+	__esModule: true,
+	useDispatch: () => ( {
+		invalidateResolution: mockInvalidateResolution,
+	} ),
 } ) );
 
 jest.mock( '@wordpress/dataviews/wp', () => {
@@ -68,13 +77,6 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 				} )
 			)
 		),
-		filterSortAndPaginate: jest.fn( ( data ) => ( {
-			data,
-			paginationInfo: {
-				totalItems: data.length,
-				totalPages: data.length > 0 ? 1 : 0,
-			},
-		} ) ),
 	};
 } );
 
@@ -102,10 +104,27 @@ import { DEFAULT_GRID_PREVIEW_SIZE } from '../../../src/components/dataViewAdapt
 import PublishedDocumentsPane from '../../../src/components/PublishedDocumentsPane';
 import {
 	POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
+	publishedDocumentsQuery,
 } from '../../../src/components/page-queries';
 
+import { notifyDocumentPublishChanged } from '../../../src/hooks/documentPublishInvalidation';
+
 const navigate = jest.fn();
+const FIRST_PAGE = publishedDocumentsQuery( {
+	page: 1,
+	perPage: 25,
+	search: '',
+	sort: { field: 'modified', direction: 'desc' },
+} );
+
+function lastQuery() {
+	return useEntityRecords.mock.lastCall[ 2 ];
+}
+
+function changeView( changes ) {
+	const { view, onChangeView } = DataViews.mock.lastCall[ 0 ];
+	act( () => onChangeView( { ...view, ...changes } ) );
+}
 
 function documentRecord( overrides ) {
 	return {
@@ -131,30 +150,140 @@ beforeEach( () => {
 } );
 
 describe( 'PublishedDocumentsPane', () => {
-	it( 'loads the panel with one published document query', () => {
+	it( 'loads a page of the list and says how many there are', () => {
+		useEntityRecords.mockReturnValue( {
+			records: [ documentRecord() ],
+			hasResolved: true,
+			totalItems: 130,
+			totalPages: 6,
+		} );
 		render( <PublishedDocumentsPane isActive /> );
 
-		expect( useEntityRecords ).toHaveBeenCalledTimes( 1 );
 		expect( useEntityRecords ).toHaveBeenCalledWith(
 			'postType',
 			POST_TYPE,
-			PUBLISHED_DOCUMENTS_QUERY,
+			FIRST_PAGE,
 			{ enabled: true }
 		);
-		expect( PUBLISHED_DOCUMENTS_QUERY ).toEqual( {
-			per_page: 100,
+		expect( lastQuery() ).toMatchObject( {
+			page: 1,
+			per_page: 25,
 			status: 'publish',
 			context: 'edit',
+			orderby: 'modified',
+			order: 'desc',
 		} );
-		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_in_tree'
+		expect( DataViews.mock.lastCall[ 0 ].paginationInfo ).toEqual( {
+			totalItems: 130,
+			totalPages: 6,
+		} );
+	} );
+
+	it( 'searches titles, sorts and filters by type on the server', () => {
+		render( <PublishedDocumentsPane isActive /> );
+
+		changeView( {
+			page: 2,
+			search: 'trip',
+			sort: { field: 'title', direction: 'asc' },
+		} );
+		expect( lastQuery() ).toMatchObject( {
+			page: 2,
+			search: 'trip',
+			search_columns: [ 'post_title' ],
+			orderby: 'title',
+			order: 'asc',
+		} );
+
+		const type = ( operator, value ) =>
+			changeView( { filters: [ { field: 'type', operator, value } ] } );
+		type( 'is', 'collection' );
+		expect( lastQuery() ).toHaveProperty( 'cortext_collections', 1 );
+		type( 'isAny', [ 'document' ] );
+		expect( lastQuery() ).toHaveProperty( 'cortext_no_collections', 1 );
+		type( 'isAny', [ 'document', 'collection' ] );
+		expect( lastQuery() ).not.toHaveProperty( 'cortext_collections' );
+		expect( lastQuery() ).not.toHaveProperty( 'cortext_no_collections' );
+	} );
+
+	it( 'keeps the last page on screen while the next one loads', () => {
+		useEntityRecords.mockImplementation( ( kind, name, { page } ) =>
+			page === 1
+				? {
+						records: [ documentRecord( { id: 10 } ) ],
+						hasResolved: true,
+						totalItems: 26,
+						totalPages: 2,
+				  }
+				: { records: null, hasResolved: false }
 		);
-		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_collections'
+		render( <PublishedDocumentsPane isActive /> );
+
+		changeView( { page: 2 } );
+
+		expect( screen.getByTestId( 'document-10' ) ).toBeInTheDocument();
+		expect( DataViews.mock.lastCall[ 0 ].isLoading ).toBe( true );
+	} );
+
+	it( 'goes back to the first page when the open one is gone', async () => {
+		useEntityRecords.mockImplementation( ( kind, name, { page } ) => ( {
+			records: page === 1 ? [ documentRecord() ] : null,
+			hasResolved: true,
+		} ) );
+		render( <PublishedDocumentsPane isActive /> );
+
+		changeView( { page: 2 } );
+
+		await waitFor( () => expect( lastQuery().page ).toBe( 1 ) );
+	} );
+
+	it( 'says it failed instead of saying nothing is public', () => {
+		useEntityRecords.mockReturnValue( {
+			records: null,
+			hasResolved: true,
+		} );
+		render( <PublishedDocumentsPane isActive /> );
+
+		expect(
+			screen.getByText( "Couldn't load the published documents." )
+		).toBeInTheDocument();
+		expect( DataViews ).not.toHaveBeenCalled();
+	} );
+
+	it( 'refreshes every page it loaded when something is published', () => {
+		const { rerender } = render( <PublishedDocumentsPane isActive /> );
+		changeView( { page: 2 } );
+		rerender( <PublishedDocumentsPane isActive={ false } /> );
+
+		act( () => notifyDocumentPublishChanged() );
+
+		expect( mockInvalidateResolution.mock.calls ).toEqual(
+			[ FIRST_PAGE, { ...FIRST_PAGE, page: 2 } ].map( ( query ) => [
+				'getEntityRecords',
+				[ 'postType', POST_TYPE, query ],
+			] )
 		);
-		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_no_collections'
+	} );
+
+	it( 'gives collections their icon and marks documents with a password', () => {
+		useEntityRecords.mockReturnValue( {
+			records: [
+				documentRecord( { id: 10, password: 'secret' } ),
+				documentRecord( { id: 30, cortext_defines_trait: true } ),
+			],
+			hasResolved: true,
+		} );
+		render( <PublishedDocumentsPane isActive /> );
+
+		expect( screen.getByTestId( 'document-30-title' ) ).toHaveTextContent(
+			'"name":"collection"'
 		);
+		expect(
+			screen.getByTestId( 'document-30-title' )
+		).not.toHaveTextContent( 'Asks for a password' );
+		const locked = screen.getByTestId( 'document-10-title' );
+		expect( locked ).toHaveTextContent( 'Asks for a password' );
+		expect( locked ).not.toHaveTextContent( 'secret' );
 	} );
 
 	it( 'skips the query while the pane is inactive', () => {
@@ -163,7 +292,7 @@ describe( 'PublishedDocumentsPane', () => {
 		expect( useEntityRecords ).toHaveBeenCalledWith(
 			'postType',
 			POST_TYPE,
-			PUBLISHED_DOCUMENTS_QUERY,
+			FIRST_PAGE,
 			{ enabled: false }
 		);
 	} );
@@ -234,7 +363,6 @@ describe( 'PublishedDocumentsPane', () => {
 	it( 'passes DataViews 18 layout defaults to the published documents table', () => {
 		render( <PublishedDocumentsPane isActive /> );
 
-		expect( DataViews ).toHaveBeenCalledTimes( 1 );
 		expect( DataViews.mock.calls[ 0 ][ 0 ].defaultLayouts ).toEqual( {
 			table: { layout: { density: 'compact' } },
 			grid: { layout: { previewSize: DEFAULT_GRID_PREVIEW_SIZE } },

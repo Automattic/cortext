@@ -20,6 +20,7 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		( new Document() )->register_post_type();
 		$this->install_in_memory_posts_query();
 	}
 
@@ -51,6 +52,7 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 		$this->assertTrue( $settings['capabilities']['manageOptions'] );
 		$this->assertSame( Screen::MENU_SLUG, $settings['menuSlug'] );
 		$this->assertFalse( $settings['sampleContent'] );
+		$this->assertFalse( $settings['hasPublished'] );
 		$this->assertSame(
 			array(
 				'off'  => false,

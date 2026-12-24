@@ -350,8 +350,9 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		// that went along with a document the author can't see.
 		$this->assertSame(
 			array(
-				'trash'    => 4,
-				'archived' => 1,
+				'trash'     => 4,
+				'archived'  => 1,
+				'published' => false,
 			),
 			$response->get_data()
 		);
@@ -360,6 +361,46 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 
 	public function test_lifecycle_counts_require_access_to_the_workspace(): void {
 		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	public function test_lifecycle_counts_say_whether_the_user_has_published_documents(): void {
+		$author_id = $this->create_user( 'author' );
+		$editor_id = $this->create_user( 'editor' );
+		$published = function (): bool {
+			return rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) )->get_data()['published'];
+		};
+
+		wp_set_current_user( $editor_id );
+		foreach ( array( 'private', 'draft', 'future', 'trash', Documents::STATUS_ARCHIVED ) as $status ) {
+			$this->create_page( array( 'post_status' => $status ) + ( 'future' === $status ? array( 'post_date' => '2099-01-01 00:00:00' ) : array() ) );
+		}
+		$this->assertFalse( $published(), 'Nothing is published yet.' );
+
+		$page_id = $this->create_page( array( 'post_status' => 'publish' ) );
+		$this->assertTrue( $published() );
+
+		// Published lists what the user can open, so an author has nothing there.
+		wp_set_current_user( $author_id );
+		$this->assertFalse( $published() );
+		$this->create_page( array( 'post_status' => 'publish' ) );
+		$this->assertTrue( $published() );
+
+		wp_set_current_user( $editor_id );
+		wp_update_post(
+			array(
+				'ID'          => $page_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertTrue( $published(), "An editor sees the author's." );
+	}
+
+	public function test_lifecycle_counts_are_closed_to_people_who_cannot_publish(): void {
+		wp_set_current_user( $this->create_user( 'contributor' ) );
 
 		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) );
 
