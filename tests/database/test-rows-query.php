@@ -172,6 +172,7 @@ final class Test_Rows_Query extends TestCase {
 			'a day inside a time range'        => array( $where( $filter( 'when', 'on', '2026-01-05' ) ), array( 'Alpha', 'Charlie' ) ),
 			'the day a time range ends'        => array( $where( $filter( 'when', 'on', '2026-01-06' ) ), array( 'Charlie' ) ),
 			'time after looks at the start'    => array( $where( $filter( 'when', 'after', '2026-01-04T22:00:00Z' ) ), array( 'Alpha' ) ),
+			'time before skips cleared dates'  => array( $where( $filter( 'when', 'before', '2026-01-05T10:00:00Z' ) ), array( 'Charlie' ) ),
 			'times that overlap'               => array( $where( $filter( 'when', 'between', array( '2026-01-06T09:00:00Z', '2026-01-07T00:00:00Z' ) ) ), array( 'Charlie' ) ),
 			'time is empty, stored or not'     => array( $where( $filter( 'when', 'isEmpty' ) ), array( 'Bravo', 'Delta empty' ) ),
 

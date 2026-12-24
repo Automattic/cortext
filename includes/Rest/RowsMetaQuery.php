@@ -25,13 +25,14 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	 */
 	public const IS_EMPTY = 'IS_EMPTY';
 
-	private const STARTS_WITH  = 'STARTS_WITH';
-	private const ENDS_WITH    = 'ENDS_WITH';
-	private const NOT_EQUALS   = 'NOT_EQUALS';
-	private const NOT_CONTAINS = 'NOT_CONTAINS';
-	private const NONE_IN      = 'NONE_IN';
-	private const OVERLAPS     = 'OVERLAPS';
-	private const STARTS_AFTER = 'STARTS_AFTER';
+	private const STARTS_WITH   = 'STARTS_WITH';
+	private const ENDS_WITH     = 'ENDS_WITH';
+	private const NOT_EQUALS    = 'NOT_EQUALS';
+	private const NOT_CONTAINS  = 'NOT_CONTAINS';
+	private const NONE_IN       = 'NONE_IN';
+	private const OVERLAPS      = 'OVERLAPS';
+	private const STARTS_AFTER  = 'STARTS_AFTER';
+	private const STARTS_BEFORE = 'STARTS_BEFORE';
 
 	/**
 	 * Under an OR, a branch that needs no join, such as "is empty", can match
@@ -134,6 +135,7 @@ final class RowsMetaQuery extends WP_Meta_Query {
 			'IN' => in_array( $text, array_map( static fn( $item ): string => mb_strtolower( (string) $item ), $range ), true ),
 			self::OVERLAPS => $start <= (string) ( $range[1] ?? '' ) && $end >= (string) ( $range[0] ?? '' ),
 			self::STARTS_AFTER => $start > (string) $target,
+			self::STARTS_BEFORE => '' !== $value && $value < (string) $target,
 			default => false,
 		};
 	}
@@ -171,6 +173,10 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		if ( self::STARTS_AFTER === $compare ) {
 			return $this->starts_after_meta_clause_sql( $clause );
+		}
+
+		if ( self::STARTS_BEFORE === $compare ) {
+			return $this->starts_before_meta_clause_sql( $clause );
 		}
 
 		if ( self::IS_EMPTY === $compare ) {
@@ -392,6 +398,32 @@ final class RowsMetaQuery extends WP_Meta_Query {
 			$key,
 			$value,
 			$wpdb->esc_like( $value ) . '/%'
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		return array(
+			'join'  => array( $this->inner_join_for_alias( $alias ) ),
+			'where' => array( $where ),
+		);
+	}
+
+	/**
+	 * Matches date values that start before the given value. Clearing a date
+	 * leaves an empty value, which sorts before every date.
+	 *
+	 * @param array $clause Filter clause.
+	 * @return array{join:string[],where:string[]}
+	 */
+	private function starts_before_meta_clause_sql( array $clause ): array {
+		global $wpdb;
+
+		$alias = $this->next_table_alias();
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$where = $wpdb->prepare(
+			"( {$alias}.meta_key = %s AND {$alias}.meta_value < %s AND {$alias}.meta_value <> '' )",
+			(string) ( $clause['key'] ?? '' ),
+			(string) ( $clause['value'] ?? '' )
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
