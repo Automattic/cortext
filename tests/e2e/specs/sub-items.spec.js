@@ -32,6 +32,41 @@ async function openCollection( { admin, page }, id ) {
 	);
 }
 
+// A collection whose twenty rows, "Row 1." to "Row 20.", don't fit on screen.
+async function createLongTable( requestUtils ) {
+	const documentsPath = '/wp/v2/crtxt_documents';
+	const rows = [];
+	const collection = await requestUtils.rest( {
+		method: 'POST',
+		path: documentsPath,
+		data: {
+			title: 'E2E Dragging while scrolling',
+			status: 'private',
+			cortext_collection: true,
+		},
+	} );
+	for ( let i = 1; i <= 20; i++ ) {
+		rows.push(
+			await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: `Row ${ i }.`,
+					status: 'private',
+					cortext_trait: collection.id,
+				},
+			} )
+		);
+	}
+	return { collection, rows };
+}
+
+async function deleteLongTable( requestUtils, table ) {
+	for ( const { id } of table ? [ ...table.rows, table.collection ] : [] ) {
+		await deleteIfCreated( requestUtils, `/wp/v2/crtxt_documents/${ id }` );
+	}
+}
+
 test.describe( 'Sub-items', () => {
 	test( 'shows sub-items under their open parent and adds one from a row', async ( {
 		admin,
@@ -852,35 +887,12 @@ test.describe( 'Sub-items', () => {
 		page,
 		requestUtils,
 	} ) => {
-		const documentsPath = '/wp/v2/crtxt_documents';
-		let collection;
-		const rows = [];
+		let table;
 		try {
 			await page.setViewportSize( { width: 1280, height: 560 } );
-			collection = await requestUtils.rest( {
-				method: 'POST',
-				path: documentsPath,
-				data: {
-					title: 'E2E Dragging while scrolling',
-					status: 'private',
-					cortext_collection: true,
-				},
-			} );
-			for ( let i = 1; i <= 20; i++ ) {
-				rows.push(
-					await requestUtils.rest( {
-						method: 'POST',
-						path: documentsPath,
-						data: {
-							title: `Row ${ i }.`,
-							status: 'private',
-							cortext_trait: collection.id,
-						},
-					} )
-				);
-			}
+			table = await createLongTable( requestUtils );
 
-			await openCollection( { admin, page }, collection.id );
+			await openCollection( { admin, page }, table.collection.id );
 			const { canvas } = editor;
 			const row = canvas
 				.locator( '.dataviews-view-table tbody > tr' )
@@ -929,18 +941,78 @@ test.describe( 'Sub-items', () => {
 				expect( await pageTop() ).toBe( top );
 			}
 		} finally {
-			for ( const { id } of rows ) {
-				await deleteIfCreated(
-					requestUtils,
-					`${ documentsPath }/${ id }`
-				);
-			}
-			if ( collection ) {
-				await deleteIfCreated(
-					requestUtils,
-					`${ documentsPath }/${ collection.id }`
-				);
-			}
+			await deleteLongTable( requestUtils, table );
+		}
+	} );
+
+	test( 'scrolls the page while a row is held at its top or bottom edge', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let table;
+		try {
+			await page.setViewportSize( { width: 1280, height: 560 } );
+			table = await createLongTable( requestUtils );
+
+			await openCollection( { admin, page }, table.collection.id );
+			const { canvas } = editor;
+			const rows = canvas.locator( '.dataviews-view-table tbody > tr' );
+			const row = rows.filter( { hasText: 'Row 1.' } );
+			const pageTop = () =>
+				canvas
+					.locator( 'html' )
+					.evaluate( ( { scrollTop } ) => scrollTop );
+			const expectStill = async () => {
+				const top = await pageTop();
+				// Longer than a few frames of scrolling.
+				await page.waitForTimeout( 300 );
+				expect( await pageTop() ).toBe( top );
+			};
+			const pickUp = async () => {
+				await row.hover();
+				const from = await row
+					.locator( '.cortext-row-drag-handle' )
+					.boundingBox();
+				const x = from.x + from.width / 2;
+				const y = from.y + from.height / 2;
+				await page.mouse.move( x, y );
+				await page.mouse.down();
+				await page.mouse.move( x + 3, y + 8, { steps: 3 } );
+				return x;
+			};
+
+			// Held at the bottom it scrolls, and away from it no more.
+			let x = await pickUp();
+			await page.mouse.move( x, 550, { steps: 10 } );
+			await expect( row ).not.toBeInViewport();
+			await page.mouse.move( x, 300, { steps: 5 } );
+			await expectStill();
+
+			// Dropped while it scrolls, the row lands there and the page stops.
+			await page.mouse.move( x, 550, { steps: 5 } );
+			await expect(
+				rows.filter( { hasText: 'Row 20.' } )
+			).toBeInViewport();
+			const saved = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes( '/reorder' )
+			);
+			await page.mouse.up();
+			await expectStill();
+			expect( ( await saved ).status() ).toBe( 200 );
+			await expect( row ).toBeInViewport();
+
+			// Up again at the top, until Escape.
+			const bottom = await pageTop();
+			x = await pickUp();
+			await page.mouse.move( x, 60, { steps: 10 } );
+			await expect.poll( pageTop ).toBeLessThan( bottom - 50 );
+			await page.keyboard.press( 'Escape' );
+			await expectStill();
+			await page.mouse.up();
+		} finally {
+			await deleteLongTable( requestUtils, table );
 		}
 	} );
 } );
