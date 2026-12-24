@@ -20,7 +20,8 @@ import GraphCanvas from './GraphCanvas';
 import { subtitlesOf } from './graphFilters';
 
 // The documents linked to this one, and the ones linked to those, with this one
-// held in the middle. `onReady` runs once there's something to see.
+// held in the middle. When all of them don't fit, the server only
+// sends the direct ones. `onReady` runs once there's something to see.
 export default function LocalGraph( { documentId, onReady } ) {
 	const navigate = useNavigate();
 	const { graph, hasResolved, error } = useGraph( {
@@ -72,7 +73,7 @@ export default function LocalGraph( { documentId, onReady } ) {
 				subtitles={ subtitles }
 				edges={ graph.edges }
 				centerId={ documentId }
-				relationNames
+				showProperties={ false }
 				onOpen={ ( node ) =>
 					node.id === documentId
 						? null

@@ -361,6 +361,32 @@ final class Test_Graph extends BaseTestCase {
 		$this->assertCount( 2, $graph['edges'] );
 	}
 
+	public function test_around_keeps_to_direct_links_when_the_next_ones_do_not_fit(): void {
+		$center = $this->create_document( 'Center' );
+		$near   = $this->create_document( 'Near' );
+		$other  = $this->create_document( 'Other' );
+		$this->link( GraphEdges::TYPE_MENTION, $center, $near );
+		$this->link( GraphEdges::TYPE_MENTION, $center, $other );
+		$this->link( GraphEdges::TYPE_MENTION, $near, $other );
+		$far = array( $this->create_document( 'Far 1' ), $this->create_document( 'Far 2' ) );
+		$this->link( GraphEdges::TYPE_MENTION, $near, $far[0] );
+		$this->link( GraphEdges::TYPE_MENTION, $near, $far[1] );
+		// One the person can't see doesn't count.
+		$this->link( GraphEdges::TYPE_MENTION, $near, $this->create_document( 'Trashed', 'trash' ) );
+
+		$fits = $this->graph()->around( $center, 2, GraphEdges::TYPES, 100, 5 );
+		$over = $this->graph()->around( $center, 2, GraphEdges::TYPES, 100, 4 );
+		$full = $this->graph()->around( $center, 2, GraphEdges::TYPES, 100, 2 );
+
+		$this->assertCount( 5, $fits['nodes'] );
+		$this->assertFalse( $fits['truncated'] );
+		foreach ( array( $over, $full ) as $graph ) {
+			$this->assertEqualsCanonicalizing( array( $center, $near, $other ), array_column( $graph['nodes'], 'id' ) );
+			$this->assertCount( 3, $graph['edges'] );
+			$this->assertTrue( $graph['truncated'] );
+		}
+	}
+
 	public function test_a_card_shows_the_first_properties_of_the_first_view(): void {
 		$collection = $this->create_collection( 'Tasks' );
 		$row        = $this->create_row( $collection, 'Write tests' );

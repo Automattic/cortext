@@ -16,6 +16,7 @@ import { useKeptAnswer } from '../../hooks/useKeptAnswer';
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
 import { relationName } from './graphFilters';
 import { drawIcon, parseNodeIcon } from './graphIcons';
+import { fitText, placeTitle } from './graphLabels';
 import { closestToward } from './graphNavigation';
 
 const MIN_ZOOM = 0.1;
@@ -88,6 +89,14 @@ const ICON_NODE_PX = 12;
 const TITLE_ICON_PX = 14;
 const TITLE_ICON_GAP = 4;
 
+// Around an open document, the ones past its direct links rest at this much
+// of the way from dimmed to lit, and links stand out as much as they matter.
+const FAR_LIT = 0.3;
+const DIRECT_LINK_ALPHA = 0.32;
+const FAR_LINK_ALPHA = 0.1;
+// The most of the map's width a title takes there.
+const SMALL_TITLE_ROOM = 0.6;
+
 function easeOut( t ) {
 	return 1 - Math.pow( 1 - t, 3 );
 }
@@ -125,13 +134,28 @@ function isLitIn( state, id ) {
 	return ! state.set || id === state.activeId || state.set.has( id );
 }
 
-function linkAlpha( state, link ) {
+// Whether the map is the small one around an open document, and this one is
+// neither that document nor linked to it.
+function isFar( { centerId, neighbors }, id ) {
+	return (
+		centerId !== null &&
+		id !== centerId &&
+		! neighbors.get( centerId )?.has( id )
+	);
+}
+
+function linkAlpha( state, link, centerId ) {
 	if (
 		state.activeId &&
 		( link.source.id === state.activeId ||
 			link.target.id === state.activeId )
 	) {
 		return 0.8;
+	}
+	if ( centerId !== null && ! state.activeId ) {
+		return link.source.id === centerId || link.target.id === centerId
+			? DIRECT_LINK_ALPHA
+			: FAR_LINK_ALPHA;
 	}
 	return isLitIn( state, link.source.id ) && isLitIn( state, link.target.id )
 		? 0.16
@@ -252,7 +276,9 @@ function fitTransform( nodes, width, height ) {
 // Hovering a document lights up its neighbors, dragging moves it, a click
 // opens it, the wheel zooms and dragging the background pans. `focusId`
 // brings one document to the middle and keeps it lit; `highlightIds` lights
-// a set of documents, such as the ones a search finds.
+// a set of documents, such as the ones a search finds. `centerId` makes it the
+// small map around an open document, held in the middle: that one is filled
+// with the accent, and shows its title until another document is in focus.
 export default function GraphCanvas( {
 	nodes,
 	edges,
@@ -412,8 +438,10 @@ export default function GraphCanvas( {
 				} );
 			const drawNode = ( node, radius, alpha, ringed ) => {
 				context.globalAlpha = alpha;
-				const color =
-					colors.collections[ node.color ] ?? colors.outside;
+				const isOpen = node.id === scene.centerId;
+				const color = isOpen
+					? colors.accent
+					: colors.collections[ node.color ] ?? colors.outside;
 				const circle = () => {
 					context.beginPath();
 					context.arc( node.x, node.y, radius, 0, Math.PI * 2 );
@@ -423,6 +451,7 @@ export default function GraphCanvas( {
 				// pointing at it doesn't swap the dot for the icon.
 				node.asIcon = false;
 				if (
+					! isOpen &&
 					scene.showIcons &&
 					node.iconData &&
 					nodeRadius( node ) * k >= ICON_NODE_PX
@@ -442,6 +471,18 @@ export default function GraphCanvas( {
 				if ( ! node.asIcon ) {
 					context.fillStyle = color;
 					context.fill();
+				}
+				if ( ringed && scene.centerId !== null ) {
+					// A gap keeps the ring in sight around the open document
+					// and around the ones close in color to the accent.
+					context.beginPath();
+					context.arc(
+						node.x,
+						node.y,
+						radius + 3 / k,
+						0,
+						Math.PI * 2
+					);
 				}
 				if ( ringed || node.asIcon ) {
 					context.lineWidth = 2 / k;
@@ -480,7 +521,11 @@ export default function GraphCanvas( {
 				const active = ease( link, 'shownActive', touches ? 1 : 0 );
 				// A link fades in with the documents it joins.
 				const alpha =
-					ease( link, 'shownAlpha', linkAlpha( lit, link ) ) *
+					ease(
+						link,
+						'shownAlpha',
+						linkAlpha( lit, link, scene.centerId )
+					) *
 					Math.min(
 						link.source.shownEnter ?? 1,
 						link.target.shownEnter ?? 1
@@ -519,6 +564,7 @@ export default function GraphCanvas( {
 			scene.titleBoxes = [];
 			// The document under the pointer grows and goes on top.
 			let frontNode = null;
+			let smallTitle = null;
 			scene.nodes.forEach( ( node ) => {
 				// A document a filter just brought back fades and grows in.
 				const enter = ease( node, 'shownEnter', 1 );
@@ -532,23 +578,37 @@ export default function GraphCanvas( {
 								'shownHover',
 								node.id === activeId ? 1 : 0
 							) );
-				const isActive =
-					node.id === activeId || node.id === scene.centerId;
+				const isActive = node.id === activeId;
+				const isOpen = node.id === scene.centerId;
+				// The open document never dims. The ones past its direct
+				// links rest faint, until they are lit.
+				let litTarget = isOpen || isLitIn( lit, node.id ) ? 1 : 0;
+				if ( ! activeId && isFar( scene, node.id ) ) {
+					litTarget = FAR_LIT;
+				}
 				const nodeAlpha =
 					enter *
-					lerp(
-						0.15,
-						1,
-						ease(
-							node,
-							'shownLit',
-							isLitIn( lit, node.id ) ? 1 : 0
-						)
-					);
-				if ( node.id === activeId ) {
+					lerp( 0.15, 1, ease( node, 'shownLit', litTarget ) );
+				if ( isActive ) {
 					frontNode = { node, radius, alpha: nodeAlpha, isActive };
 				} else {
 					drawNode( node, radius, nodeAlpha, isActive );
+				}
+
+				// The small map has room for one title. The last one goes
+				// at once and the new one fades in.
+				if ( scene.centerId !== null ) {
+					if ( node.id === ( activeId ?? scene.centerId ) ) {
+						smallTitle = {
+							node,
+							// Past its ring.
+							radius: radius * k + ( isActive ? 4 : 1 ),
+							alpha: nodeAlpha * ease( node, 'shownTitle', 1 ),
+						};
+					} else {
+						node.shownTitle = 0;
+					}
+					return;
 				}
 
 				let titleAlpha =
@@ -556,7 +616,6 @@ export default function GraphCanvas( {
 					nodeAlpha *
 					Math.max(
 						allTitles,
-						node.id === scene.centerId ? 1 : 0,
 						ease(
 							node,
 							'shownTitle',
@@ -588,12 +647,10 @@ export default function GraphCanvas( {
 					sy > -TITLE_HEIGHT &&
 					sy < height
 				) {
-					// The document under the pointer or keys wins over the
-					// center of the map, so its card always shows.
+					// The card of the document under the pointer or keys
+					// always shows.
 					let rank = node.degree ?? 0;
-					if ( node.id === activeId ) {
-						rank += 2e6;
-					} else if ( isActive ) {
+					if ( isActive ) {
 						rank += 1e6;
 					} else if ( isTitledIn( lit, node.id ) ) {
 						rank += 1e3;
@@ -653,6 +710,44 @@ export default function GraphCanvas( {
 			context.lineWidth = 3;
 			context.lineJoin = 'round';
 			const placed = [];
+			if ( smallTitle ) {
+				const { node, radius, alpha } = smallTitle;
+				context.font = SUBTITLE_FONT;
+				const room = Math.round( width * SMALL_TITLE_ROOM );
+				if ( node.smallTitleRoom !== room ) {
+					node.smallTitleRoom = room;
+					node.smallTitle = fitText(
+						node.title,
+						room,
+						( text ) => context.measureText( text ).width
+					);
+				}
+				const box = placeTitle( {
+					node: { x: x + node.x * k, y: y + node.y * k, radius },
+					width: context.measureText( node.smallTitle ).width,
+					height: SUBTITLE_HEIGHT,
+					size: scene.size,
+					others: scene.nodes
+						.filter( ( other ) => other !== node )
+						.map( ( other ) => ( {
+							x: x + other.x * k,
+							y: y + other.y * k,
+							radius: nodeRadius( other ) * k,
+							isOpen: other.id === scene.centerId,
+						} ) ),
+					previous: node.titleSide,
+				} );
+				node.titleSide = box?.side;
+				if ( box ) {
+					const textX = ( box.left + box.right ) / 2;
+					context.globalAlpha = alpha;
+					context.strokeStyle = colors.surface;
+					context.strokeText( node.smallTitle, textX, box.top + 1 );
+					context.fillStyle = colors.text;
+					context.fillText( node.smallTitle, textX, box.top + 1 );
+				}
+				context.font = FONT;
+			}
 			const usedCells = new Set();
 			titles
 				.sort( ( a, b ) => b.rank - a.rank )
