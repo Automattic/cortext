@@ -49,20 +49,26 @@ const PUBLISHED_DOCUMENTS = [
 
 /**
  * A direct document update can change labels and icons already shown in the
- * sidebar tree and Favorites lookup without moving anything in or out of Trash.
+ * Favorites lookup without moving anything in or out of Trash.
  */
-export const afterDocumentIdentityChange = [
+export const afterDocumentIdentityChange = [ FULL_PAGE_COLLECTIONS ];
+
+/**
+ * An import adds collections to the Favorites lookup, and its documents can be
+ * the first ones in the workspace, which gives it a home.
+ */
+export const afterImport = [
 	ACTIVE_PAGES,
+	HOME_FALLBACK,
 	FULL_PAGE_COLLECTIONS,
 ];
 
 /**
- * A lifecycle change on any document can affect the sidebar document tree (the
- * non-row query that holds pages and collections), the trashed-pages list, the
+ * A lifecycle change on any document can affect the trashed-pages list, the
  * collections lookup that Favorites resolves titles from, the first page of
  * the collection and trait pickers, the Published pane's status-filtered
- * membership, and the first root document used as the home fallback. Refresh
- * them all after archive, trash, restore, permanent delete, and duplicate.
+ * membership, and the documents the home fallback is found in. Refresh them
+ * all after archive, trash, restore, permanent delete, and duplicate.
  */
 export const afterDocumentTrash = [
 	ACTIVE_PAGES,
@@ -88,3 +94,9 @@ export function applyInvalidationPack( dispatcher, pack ) {
 		dispatcher( selector, args );
 	} );
 }
+
+/**
+ * Publishing or unpublishing a document changes only who can see it, so only
+ * the Published pane's list needs a refresh.
+ */
+export const afterDocumentPublish = [ PUBLISHED_DOCUMENTS ];

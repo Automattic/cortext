@@ -99,6 +99,18 @@ final class DocumentsController {
 			)
 		);
 
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/lifecycle-counts',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_lifecycle_counts' ),
+					'permission_callback' => array( $this, 'can_read' ),
+				),
+			)
+		);
+
 		$id_arg = array(
 			'id' => array(
 				'type'     => 'integer',
@@ -337,20 +349,31 @@ final class DocumentsController {
 	}
 
 	public function get_documents( WP_REST_Request $request ): WP_REST_Response {
-		$status = (string) $request->get_param( 'status' );
+		$status       = (string) $request->get_param( 'status' );
+		$is_lifecycle = in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true );
 
 		$result = $this->documents->list(
 			array(
-				'search'          => (string) $request->get_param( 'search' ),
-				'status'          => '' === $status ? null : $status,
-				'page'            => (int) $request->get_param( 'page' ),
-				'per_page'        => (int) $request->get_param( 'per_page' ),
-				'include_excerpt' => ! in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true ),
-				'include_tables'  => (bool) $request->get_param( 'include_tables' ),
+				'search'               => (string) $request->get_param( 'search' ),
+				'status'               => '' === $status ? null : $status,
+				'page'                 => (int) $request->get_param( 'page' ),
+				'per_page'             => (int) $request->get_param( 'per_page' ),
+				'include_excerpt'      => ! $is_lifecycle,
+				'include_tables'       => (bool) $request->get_param( 'include_tables' ),
+				'include_parent_title' => true,
+				'include_ancestors'    => $is_lifecycle,
 			)
 		);
 
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * How many items Trash and Archived hold, for the sidebar, which doesn't
+	 * need the documents until one of them opens.
+	 */
+	public function get_lifecycle_counts(): WP_REST_Response {
+		return new WP_REST_Response( $this->documents->lifecycle_counts(), 200 );
 	}
 
 	/**

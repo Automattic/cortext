@@ -9,6 +9,7 @@ import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
 let mockEntityProps = {};
+let mockMedia = { record: null };
 let mockIsRevisionsMode = false;
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
@@ -100,7 +101,8 @@ jest.mock( '@wordpress/core-data', () => ( {
 		mockEntityProps[ prop ] ?? null,
 		jest.fn(),
 	],
-	useEntityRecord: () => ( { record: null } ),
+	useEntityRecord: ( kind, name ) =>
+		name === 'media' ? mockMedia : { record: null },
 	useEntityRecords: () => ( { records: [] } ),
 } ) );
 
@@ -539,6 +541,33 @@ describe( 'DocumentInspectorContent', () => {
 			/>
 		);
 	}
+
+	it( 'says the cover is unavailable only once its image fails to load', () => {
+		const renderCover = ( media ) => {
+			mockMedia = { record: null, ...media };
+			mockEntityProps = { featured_media: 9, meta: {} };
+			return (
+				<DocumentInspectorContent
+					postId={ 7 }
+					postType="crtxt_document"
+				/>
+			);
+		};
+		const message = () => screen.queryByText( 'Cover is unavailable.' );
+
+		// Right after picking an image, its request hasn't started yet.
+		const { rerender } = render(
+			renderCover( { isResolving: false, hasResolved: false } )
+		);
+		expect( message() ).toBeNull();
+
+		rerender( renderCover( { isResolving: true, hasResolved: false } ) );
+		expect( message() ).toBeNull();
+
+		rerender( renderCover( { isResolving: false, hasResolved: true } ) );
+		expect( message() ).toBeInTheDocument();
+		mockMedia = { record: null };
+	} );
 
 	it( 'gives a page or a row identity, traits and property controls', () => {
 		renderContent();

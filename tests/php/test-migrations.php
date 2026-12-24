@@ -41,6 +41,7 @@ final class Test_Migrations extends BaseTestCase {
 
 	public function tear_down(): void {
 		delete_option( Migrations::VERSION_OPTION );
+		delete_option( Migrations::TOP_LEVEL_OPTION );
 		delete_option( Migrations::LOCK_OPTION );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
@@ -127,12 +128,65 @@ final class Test_Migrations extends BaseTestCase {
 		$this->assertSame( Migrations::DATA_VERSION, (int) get_option( Migrations::VERSION_OPTION ) );
 	}
 
+	public function test_top_level_documents_get_their_mark(): void {
+		$page  = $this->create_document( 'Page' );
+		$trash = $this->create_document( 'Trashed page', 0, 'trash' );
+		$child = $this->create_document( 'Subpage', $page );
+		$row   = $this->create_row( 'Row' );
+
+		( new Migrations() )->run();
+
+		foreach ( array( $this->collection, $page, $trash ) as $id ) {
+			$this->assertSame( array( '1' ), get_post_meta( $id, DocumentPlacement::TOP_LEVEL_META, false ) );
+		}
+		foreach ( array( $child, $row ) as $id ) {
+			$this->assertSame( array(), get_post_meta( $id, DocumentPlacement::TOP_LEVEL_META, false ) );
+		}
+	}
+
+	public function test_pages_saved_by_an_older_version_get_their_mark_after_updating(): void {
+		( new Migrations() )->run();
+		$page = $this->create_document( 'Saved by an older version' );
+		delete_post_meta( $page, DocumentPlacement::TOP_LEVEL_META );
+
+		( new Migrations() )->run();
+		$this->assertSame( '', get_post_meta( $page, DocumentPlacement::TOP_LEVEL_META, true ) );
+
+		update_option( Migrations::TOP_LEVEL_OPTION, '0.1.0' );
+		$this->assertFalse( Migrations::has_top_level_marks() );
+		( new Migrations() )->run();
+
+		$this->assertTrue( Migrations::has_top_level_marks() );
+		$this->assertSame( '1', get_post_meta( $page, DocumentPlacement::TOP_LEVEL_META, true ) );
+	}
+
+	public function test_the_marks_are_not_used_until_every_page_has_one(): void {
+		update_option( Migrations::VERSION_OPTION, Migrations::DATA_VERSION );
+		foreach ( range( 1, 4 ) as $n ) {
+			$pages[] = $this->create_document( "Page {$n}" );
+		}
+		$pages[] = $this->collection;
+		foreach ( $pages as $page ) {
+			delete_post_meta( $page, DocumentPlacement::TOP_LEVEL_META );
+		}
+		$is_marked = static fn( int $id ): bool => '1' === get_post_meta( $id, DocumentPlacement::TOP_LEVEL_META, true );
+
+		( new Migrations( 2, 0.0 ) )->run();
+		$this->assertCount( 2, array_filter( $pages, $is_marked ) );
+		$this->assertFalse( Migrations::has_top_level_marks() );
+
+		( new Migrations( 2 ) )->run();
+		$this->assertCount( 5, array_filter( $pages, $is_marked ) );
+		$this->assertTrue( Migrations::has_top_level_marks() );
+	}
+
 	public function test_a_fresh_install_stores_the_version_without_migrating(): void {
 		wp_delete_post( $this->collection, true );
 
 		( new Migrations() )->run();
 
 		$this->assertSame( Migrations::DATA_VERSION, (int) get_option( Migrations::VERSION_OPTION ) );
+		$this->assertTrue( Migrations::has_top_level_marks() );
 	}
 
 	public function test_a_site_on_the_current_version_skips_the_migrations(): void {

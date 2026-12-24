@@ -24,6 +24,8 @@ jest.mock( '@wordpress/editor', () => ( {
 	store: {},
 } ) );
 
+jest.mock( '../../../src/templates/actions', () => ( {} ) );
+
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 	DocumentPropertiesProvider: jest.fn( ( { children } ) => (
 		<>{ children }</>

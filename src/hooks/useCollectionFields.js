@@ -19,7 +19,10 @@ export default function useCollectionFields( collectionId ) {
 		record: collection,
 		isResolving: collectionResolving,
 		hasResolved: collectionHasResolved,
-	} = useEntityRecord( 'postType', 'crtxt_document', collectionId ?? 0 );
+	} = useEntityRecord( 'postType', 'crtxt_document', collectionId ?? 0, {
+		// Without an ID, core-data requests the whole list.
+		enabled: Boolean( collectionId ),
+	} );
 
 	const fieldIds = useMemo(
 		() => collectionFieldIds( collection ),

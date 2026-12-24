@@ -5,7 +5,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { useMergeRefs } from '@wordpress/compose';
+import { useMergeRefs, useViewportMatch } from '@wordpress/compose';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useDispatch, useSelect } from '@wordpress/data';
 import {
@@ -64,12 +64,20 @@ import {
 	resolveBoardGroupField,
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
+import CalendarLayout from './calendar/CalendarLayout';
+import CalendarSettings from './calendar/CalendarSettings';
+import { resolveCalendarDateField } from './calendar/calendarGrid';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
 import useTabBetweenValues from '../hooks/useTabBetweenValues';
 import useCellGrid from '../hooks/useCellGrid';
-import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
+import {
+	BOARD_LAYOUT_TYPE,
+	CALENDAR_LAYOUT_TYPE,
+	dataViewsLayoutType,
+	isCortextLayout,
+} from './dataViewLayouts';
 import {
 	OpenRowActionContext,
 	collectionViewFields,
@@ -106,7 +114,7 @@ import {
 	findDataViewItemFromEvent,
 } from './dataViewItemLookup';
 import { scrollToEndQuickly } from './dataViewScroll';
-import { saveRowDocumentField } from './rowDocumentMutations';
+import { useSaveRowDocumentField } from './rowDocumentMutations';
 import { useActiveEditor } from './ActiveEditorContext';
 import {
 	ROW_DETAIL_MODE_ICONS,
@@ -132,7 +140,6 @@ import useSubItemRows from '../hooks/useSubItemRows';
 import { selectSubItemsSettings } from '../hooks/useSubItemsSwitch';
 import { SubItemsViewOption } from './SubItemsSwitch';
 import { canNestView, settleFromTheTop } from './subItems';
-import { createRowDocument } from './rowDocumentCreation';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
 import {
@@ -149,6 +156,7 @@ import {
 	undoAction,
 	unfreezeDocument,
 	moveDocuments,
+	useCreateRowDocument,
 } from '../documents/actions';
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { canEditRow } from '../documents/readOnly';
@@ -173,9 +181,10 @@ import {
 	withGroupBucketField,
 } from '../utils/groupBuckets';
 
-// A board has no pages, so its view options leave out the page size.
-const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
-const BOARD_MOVE_NOTICE_ID = 'cortext-board-move-failed';
+// A board or a calendar has no pages, so its view options leave out the page
+// size.
+const CORTEXT_LAYOUT_DATA_VIEWS_CONFIG = { perPageSizes: [] };
+const CARD_MOVE_NOTICE_ID = 'cortext-card-move-failed';
 const BULK_LIFECYCLE_CONCURRENCY = 4;
 // Cell saves patch their row from the save response, then the page is read
 // again once edits pause, so totals, order, formulas and other rows catch up.
@@ -244,7 +253,7 @@ export default function CollectionDataViews( {
 } ) {
 	const { fields, collection, isResolving, fieldsResolved } =
 		useCollectionFieldsContext();
-	const { invalidateResolution, receiveEntityRecords, saveEntityRecord } =
+	const { invalidateResolution, receiveEntityRecords } =
 		useDispatch( 'core' );
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( 'core/notices' );
@@ -291,7 +300,7 @@ export default function CollectionDataViews( {
 	const onChangeGroupBy = useCallback( ( groupBy ) => {
 		onChangeViewRef.current( { ...viewRef.current, groupBy } );
 	}, [] );
-	const onChangeBoardSettings = useCallback(
+	const onChangeLayoutSettings = useCallback(
 		( settings ) =>
 			onDataViewsChange( {
 				...dataViewsView,
@@ -335,9 +344,9 @@ export default function CollectionDataViews( {
 		reconciledView,
 		availableFields,
 		{
-			// The board shows every row, so it loads them all and filters
-			// and sorts them here.
-			forceClient: view?.type === BOARD_LAYOUT_TYPE,
+			// A board or a calendar shows every row, so it loads them all and
+			// filters and sorts them here.
+			forceClient: isCortextLayout( view?.type ),
 			topLevel: canNest,
 		}
 	);
@@ -355,8 +364,12 @@ export default function CollectionDataViews( {
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
 	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
+	const isCalendarLayout = view?.type === CALENDAR_LAYOUT_TYPE;
+	const isOwnLayout = isBoardLayout || isCalendarLayout;
+	// The server refuses new rows in a collection the user can't edit.
+	const canAddRows = rowsCollection?.can_add_rows === true;
 	let skeletonLayout = 'table';
-	if ( isGridLayout || isBoardLayout ) {
+	if ( isGridLayout || isOwnLayout ) {
 		skeletonLayout = 'grid';
 	} else if ( isListLayout ) {
 		skeletonLayout = 'list';
@@ -772,8 +785,9 @@ export default function CollectionDataViews( {
 	// every archive or trash waits for them instead of racing them to the
 	// server, including one started from the sidebar on this collection.
 	const pendingRowFieldSaves = useRef( new Set() );
-	// Board drops save one at a time on this chain, which never rejects.
-	const boardMovesRef = useRef( Promise.resolve() );
+	// Board and calendar drops save one at a time on this chain, which never
+	// rejects.
+	const cardMovesRef = useRef( Promise.resolve() );
 	const {
 		flushActiveEditor,
 		lockEditors,
@@ -783,7 +797,7 @@ export default function CollectionDataViews( {
 	useEffect(
 		() =>
 			registerPendingSaves( async () => {
-				await boardMovesRef.current;
+				await cardMovesRef.current;
 				const results = await Promise.allSettled( [
 					...pendingRowFieldSaves.current,
 				] );
@@ -794,11 +808,11 @@ export default function CollectionDataViews( {
 		[ registerPendingSaves ]
 	);
 	const rowSaveRefreshTimer = useRef( null );
-	// Board drops still waiting to save. A refresh before they're done would
-	// show their cards back in their old columns. A read already under way
+	// Board and calendar drops still waiting to save. A refresh before
+	// they're done would show their cards back where they were. A read already under way
 	// when a drop lands can still do that for a moment; the refresh after the
 	// last drop puts the card back.
-	const pendingBoardMoves = useRef( 0 );
+	const pendingCardMoves = useRef( 0 );
 	const scheduleRowSaveRefresh = useCallback( () => {
 		clearTimeout( rowSaveRefreshTimer.current );
 		rowSaveRefreshTimer.current = setTimeout( () => {
@@ -806,7 +820,7 @@ export default function CollectionDataViews( {
 			// The last save to settle schedules the refresh again.
 			if (
 				pendingRowFieldSaves.current.size > 0 ||
-				pendingBoardMoves.current > 0
+				pendingCardMoves.current > 0
 			) {
 				return;
 			}
@@ -826,17 +840,13 @@ export default function CollectionDataViews( {
 		},
 		[ collectionId ]
 	);
+	const saveRowDocumentField = useSaveRowDocumentField();
 	const saveRowField = useCallback(
 		async ( rowId, fieldId, value ) => {
 			if ( ! collectionId || ! rowId ) {
 				return null;
 			}
-			const save = saveRowDocumentField(
-				saveEntityRecord,
-				rowId,
-				fieldId,
-				value
-			);
+			const save = saveRowDocumentField( rowId, fieldId, value );
 			pendingRowFieldSaves.current.add( save );
 			const settleSave = () => {
 				pendingRowFieldSaves.current.delete( save );
@@ -846,20 +856,14 @@ export default function CollectionDataViews( {
 			const updated = await save;
 			patchRow( updated );
 			patchSubItemRow( updated );
-			touchRecent( {
-				kind: 'row',
-				id: updated?.id ?? rowId,
-				collectionId,
-			} );
 			return updated;
 		},
 		[
 			collectionId,
 			patchRow,
 			patchSubItemRow,
-			saveEntityRecord,
+			saveRowDocumentField,
 			scheduleRowSaveRefresh,
-			touchRecent,
 		]
 	);
 
@@ -869,6 +873,7 @@ export default function CollectionDataViews( {
 		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
 	const rowsDataRef = useRef( data );
 	rowsDataRef.current = data;
+	// A card dropped on the calendar takes the dates of the day it lands on.
 	// A card dropped on the board takes its column's value and, when the
 	// view is ordered by hand, the place it was dropped at. The card moves at
 	// once; the saves go out one drop at a time, so each drop's neighbors
@@ -876,7 +881,7 @@ export default function CollectionDataViews( {
 	// reads the rows again only once the last drop is saved. When the value
 	// can't be saved the card goes back; when only the place can't, the card
 	// stays in its new column and that read puts it where the server has it.
-	const moveBoardRow = useCallback(
+	const moveCardRow = useCallback(
 		( row, fieldId, value, position ) => {
 			let nextData = rowsDataRef.current;
 			if ( value !== undefined ) {
@@ -893,7 +898,7 @@ export default function CollectionDataViews( {
 				nextData = placeRow( nextData, row.id, position );
 			}
 			mutateRows( nextData );
-			pendingBoardMoves.current += 1;
+			pendingCardMoves.current += 1;
 			// A move waits for the ones before it, here in the page: closing
 			// it meanwhile would lose the move.
 			const saved = warnBeforeLeaving();
@@ -920,7 +925,7 @@ export default function CollectionDataViews( {
 					);
 					createErrorNotice(
 						__( "Couldn't move the card.", 'cortext' ),
-						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+						{ id: CARD_MOVE_NOTICE_ID, type: 'snackbar' }
 					);
 					return;
 				}
@@ -937,19 +942,19 @@ export default function CollectionDataViews( {
 				} catch {
 					createErrorNotice(
 						__( "Couldn't keep the card's place.", 'cortext' ),
-						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+						{ id: CARD_MOVE_NOTICE_ID, type: 'snackbar' }
 					);
 				}
 			};
 			const settle = () => {
 				saved();
-				pendingBoardMoves.current -= 1;
+				pendingCardMoves.current -= 1;
 				scheduleRowSaveRefresh();
 			};
-			boardMovesRef.current = boardMovesRef.current
+			cardMovesRef.current = cardMovesRef.current
 				.then( save )
 				.then( settle );
-			return boardMovesRef.current;
+			return cardMovesRef.current;
 		},
 		[
 			collectionId,
@@ -965,7 +970,7 @@ export default function CollectionDataViews( {
 		() => ( {
 			saveRowField,
 			canEditCells:
-				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
+				isTableLayout || isGridLayout || isListLayout || isOwnLayout,
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
@@ -978,7 +983,7 @@ export default function CollectionDataViews( {
 		[
 			saveRowField,
 			dataViewLayoutType,
-			isBoardLayout,
+			isOwnLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -1000,8 +1005,9 @@ export default function CollectionDataViews( {
 			// sorts make that guess unsafe; refresh in place instead.
 			//
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
-			// possibly stale paginationInfo. A board has no pages.
-			const nextView = isBoardLayout
+			// possibly stale paginationInfo. A board or a calendar has no
+			// pages.
+			const nextView = isOwnLayout
 				? view
 				: nextViewAfterRowCreated( view, activePaginationInfo );
 			if ( nextView !== view ) {
@@ -1009,26 +1015,11 @@ export default function CollectionDataViews( {
 			} else {
 				refresh();
 			}
-			if ( created?.id ) {
-				touchRecent( {
-					kind: 'row',
-					id: created.id,
-					collectionId,
-				} );
-				if ( editTitle ) {
-					setEditRequest( { rowId: created.id, fieldId: 'title' } );
-				}
+			if ( created?.id && editTitle ) {
+				setEditRequest( { rowId: created.id, fieldId: 'title' } );
 			}
 		},
-		[
-			refresh,
-			view,
-			activePaginationInfo,
-			isBoardLayout,
-			onChangeView,
-			touchRecent,
-			collectionId,
-		]
+		[ refresh, view, activePaginationInfo, isOwnLayout, onChangeView ]
 	);
 
 	// The board's columns each create rows with their own value, in place of
@@ -1045,6 +1036,21 @@ export default function CollectionDataViews( {
 			} }
 			presetMeta={ presetMeta }
 			presentation="board-column"
+		/>
+	);
+	// A calendar day creates rows on its date, and opens them like the board.
+	const renderCalendarNewRow = ( presetMeta, label ) => (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created );
+				requestOpenRow( created );
+			} }
+			presetMeta={ presetMeta }
+			presentation="calendar-day"
+			label={ label }
 		/>
 	);
 
@@ -1147,20 +1153,23 @@ export default function CollectionDataViews( {
 		/>
 	);
 
+	const isNarrow = useViewportMatch( 'medium', '<' );
 	const openRowActionContext = useMemo(
 		() => ( {
 			enabled:
-				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
+				isTableLayout || isGridLayout || isListLayout || isOwnLayout,
 			icon: ROW_DETAIL_MODE_ICONS[ savedRowDetailMode ],
 			openRowId,
 			requestOpenRow,
 			showInlineOpen: isTableLayout,
 			subItems,
+			showOpenLabel: ! isNarrow,
 		} ),
 		[
-			isBoardLayout,
+			isOwnLayout,
 			isGridLayout,
 			isListLayout,
+			isNarrow,
 			isTableLayout,
 			openRowId,
 			requestOpenRow,
@@ -1445,6 +1454,7 @@ export default function CollectionDataViews( {
 			lockEditors,
 			receiveEntityRecords,
 			setFavorites,
+			touchRecent,
 			waitForOpenDocuments,
 		} ),
 		[
@@ -1455,6 +1465,7 @@ export default function CollectionDataViews( {
 			lockEditors,
 			receiveEntityRecords,
 			setFavorites,
+			touchRecent,
 			waitForOpenDocuments,
 		]
 	);
@@ -1490,11 +1501,6 @@ export default function CollectionDataViews( {
 			if ( ! created?.id ) {
 				return;
 			}
-			touchRecent( {
-				kind: 'row',
-				id: created.id,
-				collectionId,
-			} );
 			createSuccessNotice( __( 'Document duplicated.', 'cortext' ), {
 				id: 'cortext-document-duplicate-success',
 				type: 'snackbar',
@@ -1513,10 +1519,10 @@ export default function CollectionDataViews( {
 			documentActionCtx,
 			refresh,
 			requestOpenRow,
-			touchRecent,
 		]
 	);
 
+	const createRowDocument = useCreateRowDocument();
 	// The new sub-item shows under its parent, ready for its title.
 	const addSubItem = useCallback(
 		async ( row ) => {
@@ -1525,7 +1531,7 @@ export default function CollectionDataViews( {
 			}
 			let created;
 			try {
-				created = await createRowDocument( saveEntityRecord, {
+				created = await createRowDocument( {
 					collectionId,
 					meta: { [ subItemFields.parent_field ]: [ row.id ] },
 				} );
@@ -1539,17 +1545,15 @@ export default function CollectionDataViews( {
 			}
 			expandRow( row.id );
 			refresh();
-			touchRecent( { kind: 'row', id: created.id, collectionId } );
 			setEditRequest( { rowId: created.id, fieldId: 'title' } );
 		},
 		[
 			collectionId,
 			createErrorNotice,
+			createRowDocument,
 			expandRow,
 			refresh,
-			saveEntityRecord,
 			subItemFields,
-			touchRecent,
 		]
 	);
 
@@ -2623,6 +2627,41 @@ export default function CollectionDataViews( {
 			onToggleVisibleSelection={ toggleVisibleRows }
 		/>
 	);
+	// Cortext draws the board and the calendar in place of the DataViews
+	// layout.
+	let ownLayout;
+	if ( isBoardLayout ) {
+		ownLayout = (
+			<BoardLayout
+				view={ dataViewsView }
+				layout={ view?.layout }
+				fields={ availableFields }
+				rows={ dataFiltered }
+				optionOverrides={ optionOverrides }
+				onOpenRow={ requestOpenRow }
+				onMoveRow={ moveCardRow }
+				canPlaceByHand={ canPlaceBoardCards }
+				renderNewRow={ renderBoardNewRow }
+				filters={ view?.filters }
+				empty={ empty }
+			/>
+		);
+	} else if ( isCalendarLayout ) {
+		ownLayout = (
+			<CalendarLayout
+				view={ dataViewsView }
+				layout={ view?.layout }
+				fields={ availableFields }
+				rows={ dataFiltered }
+				onOpenRow={ requestOpenRow }
+				onChangeSettings={ onChangeLayoutSettings }
+				onMoveRow={ moveCardRow }
+				renderNewRow={ canAddRows ? renderCalendarNewRow : undefined }
+				filters={ view?.filters }
+			/>
+		);
+	}
+
 	return (
 		<CurrentViewModeProvider value={ savedRowDetailMode }>
 			<RowMutationContext.Provider value={ mutationContext }>
@@ -2634,6 +2673,7 @@ export default function CollectionDataViews( {
 					>
 						<div
 							className="cortext-data-view"
+							data-narrow={ isNarrow || undefined }
 							ref={ dataViewRef }
 							onPointerDownCapture={
 								handleDataViewPointerDownCapture
@@ -2744,8 +2784,8 @@ export default function CollectionDataViews( {
 										empty={ empty }
 										actions={ dataViewActions }
 										config={
-											isBoardLayout
-												? BOARD_DATA_VIEWS_CONFIG
+											isOwnLayout
+												? CORTEXT_LAYOUT_DATA_VIEWS_CONFIG
 												: undefined
 										}
 										{ ...dataViewsSelectionProps }
@@ -2753,7 +2793,11 @@ export default function CollectionDataViews( {
 										<DataViewsChrome
 											footer={ dataViewsFooter }
 											header={ header }
-											newButton={ toolbarNewRow }
+											newButton={
+												isCalendarLayout && ! canAddRows
+													? undefined
+													: toolbarNewRow
+											}
 											viewOptions={
 												isTableLayout ? (
 													<SubItemsViewOption
@@ -2774,40 +2818,10 @@ export default function CollectionDataViews( {
 													}
 												/>
 											}
-											layout={
-												isBoardLayout ? (
-													<BoardLayout
-														view={ dataViewsView }
-														layout={ view?.layout }
-														fields={
-															availableFields
-														}
-														rows={ dataFiltered }
-														optionOverrides={
-															optionOverrides
-														}
-														onOpenRow={
-															requestOpenRow
-														}
-														onMoveRow={
-															moveBoardRow
-														}
-														canPlaceByHand={
-															canPlaceBoardCards
-														}
-														renderNewRow={
-															renderBoardNewRow
-														}
-														filters={
-															view?.filters
-														}
-														empty={ empty }
-													/>
-												) : undefined
-											}
+											layout={ ownLayout }
 											viewControls={
 												<>
-													{ isBoardLayout ? null : (
+													{ isOwnLayout ? null : (
 														<GroupSettings
 															fields={
 																availableFields
@@ -2834,7 +2848,22 @@ export default function CollectionDataViews( {
 																view?.layout
 															}
 															onChange={
-																onChangeBoardSettings
+																onChangeLayoutSettings
+															}
+														/>
+													) : null }
+													{ isCalendarLayout ? (
+														<CalendarSettings
+															fields={
+																availableFields
+															}
+															dateField={ resolveCalendarDateField(
+																availableFields,
+																view?.layout
+																	?.dateField
+															) }
+															onChange={
+																onChangeLayoutSettings
 															}
 														/>
 													) : null }
@@ -2904,7 +2933,7 @@ export default function CollectionDataViews( {
 										/>
 									) }
 									{ ! isNested &&
-										! isBoardLayout &&
+										! isOwnLayout &&
 										! dataViewsView?.groupBy?.field && (
 											<DataViewRowReorder
 												wrapperRef={ tableWrapperRef }
@@ -2947,7 +2976,7 @@ export default function CollectionDataViews( {
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just
 									   outside DataViews because there is no append
 									   slot in the layout chrome. */ }
-									{ ! isGridLayout && ! isBoardLayout && (
+									{ ! isGridLayout && ! isOwnLayout && (
 										<div
 											className={
 												'cortext-data-view__footer' +

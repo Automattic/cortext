@@ -5,8 +5,9 @@
  *
  * Place and traits are independent. A page lives in the tree with or without
  * traits; a document outside the tree (shown as a row in its collections'
- * tables) carries at least one. Only documents outside the tree are marked,
- * so anything without the mark, collections included, is in the tree.
+ * tables) carries at least one. Only documents outside the tree have
+ * `_cortext_outside_tree`, so anything without it, collections included, is
+ * in the tree.
  *
  * A document outside the tree has no parent, but it can be one: pages sit under
  * a row through `post_parent`, outside the sidebar, which doesn't list rows.
@@ -24,10 +25,12 @@ namespace Cortext\PostType;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Migrations;
 use Cortext\Notion\Importer;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
+use WP_Query;
 use WP_REST_Request;
 
 final class DocumentPlacement {
@@ -35,12 +38,28 @@ final class DocumentPlacement {
 	/** Present only on documents that live outside the page tree. */
 	public const OUTSIDE_TREE_META = '_cortext_outside_tree';
 
+	/**
+	 * Present on every top-level document of the page tree, in any status, so
+	 * the sidebar finds them without reading every document. It may linger
+	 * on a document that isn't top-level, so queries still check the parent and
+	 * the place, but it must never be missing from one that is.
+	 */
+	public const TOP_LEVEL_META = '_cortext_top_level';
+
+	/** Set on a `WP_Query` that asks for the top level of the page tree. */
+	public const TOP_LEVEL_QUERY_VAR = 'cortext_top_level';
+
 	/** REST field: whether the document lives in the page tree. */
 	public const REST_FIELD = 'cortext_in_tree';
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
 		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'guard_rest_placement' ), 9, 2 );
+		// REST skips `wp_after_insert_post` when it can't save the meta or the
+		// terms, and by then the document is stored.
+		add_action( 'save_post_' . Document::POST_TYPE, array( self::class, 'mark_top_level' ) );
+		add_filter( 'posts_where', array( $this, 'limit_to_marked' ), 10, 2 );
+		add_action( 'before_delete_post', array( $this, 'mark_orphaned_children' ), 10, 2 );
 	}
 
 	public function register_rest_field(): void {
@@ -72,10 +91,48 @@ final class DocumentPlacement {
 
 	public static function place_outside_tree( int $post_id ): void {
 		update_post_meta( $post_id, self::OUTSIDE_TREE_META, '1' );
+		delete_post_meta( $post_id, self::TOP_LEVEL_META );
 	}
 
 	public static function place_in_tree( int $post_id ): void {
 		delete_post_meta( $post_id, self::OUTSIDE_TREE_META );
+		self::mark_top_level( $post_id );
+	}
+
+	/**
+	 * Marks the documents that become top-level when their parent is deleted.
+	 * WordPress gives them the parent's own parent straight in the database,
+	 * without saving them.
+	 *
+	 * @param int     $post_id Post about to be deleted.
+	 * @param WP_Post $post    Post object.
+	 */
+	public function mark_orphaned_children( int $post_id, WP_Post $post ): void {
+		if ( Document::POST_TYPE !== $post->post_type || $post->post_parent > 0 ) {
+			return;
+		}
+
+		// Read as `wp_delete_post()` does. With a list of statuses, SQLite goes
+		// through every document instead of the children.
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$children = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_parent = %d AND post_type = %s", $post_id, $post->post_type ) );
+		foreach ( $children as $child_id ) {
+			update_post_meta( (int) $child_id, self::TOP_LEVEL_META, '1' );
+		}
+	}
+
+	/**
+	 * Marks a document if it's top-level. One that moves under another keeps
+	 * its mark: removing it could undo a move back to the top level made at the
+	 * same time.
+	 *
+	 * @param int $post_id Document, just saved or placed in the tree.
+	 */
+	public static function mark_top_level( int $post_id ): void {
+		if ( 0 === (int) get_post_field( 'post_parent', $post_id ) && self::is_in_tree( $post_id ) ) {
+			update_post_meta( $post_id, self::TOP_LEVEL_META, '1' );
+		}
 	}
 
 	/**
@@ -87,6 +144,26 @@ final class DocumentPlacement {
 		return array(
 			'key'     => self::OUTSIDE_TREE_META,
 			'compare' => 'NOT EXISTS',
+		);
+	}
+
+	/**
+	 * Narrows a query for top-level documents to the marked ones, once every
+	 * document that should have the mark does. It's a subquery because, joined
+	 * like a `meta_query` clause, SQLite still reads every document first.
+	 *
+	 * @param string   $where SQL conditions.
+	 * @param WP_Query $query Query they belong to.
+	 */
+	public function limit_to_marked( string $where, WP_Query $query ): string {
+		if ( ! $query->get( self::TOP_LEVEL_QUERY_VAR ) || ! Migrations::has_top_level_marks() ) {
+			return $where;
+		}
+
+		global $wpdb;
+		return $where . $wpdb->prepare(
+			" AND {$wpdb->posts}.ID IN ( SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s )",
+			self::TOP_LEVEL_META
 		);
 	}
 

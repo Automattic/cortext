@@ -1259,6 +1259,120 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertNotContains( $row_two, $ids );
 	}
 
+	public function test_ancestor_ids_climb_parents_and_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$top_id        = $this->create_page();
+		$collection_id = $this->create_collection( 'projects', 'Projects' );
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_parent' => $top_id,
+			)
+		);
+		$row_id = $this->create_row( $collection_id, 'Ship it' );
+		// A page can sit under a row.
+		$page_id = $this->create_page( array( 'post_parent' => $row_id ) );
+		$this->create_page( array( 'post_parent' => $top_id ) );
+
+		$this->assertSame( array( $row_id, $collection_id, $top_id ), $this->documents->ancestor_ids( $page_id ) );
+		$this->assertSame( array(), $this->documents->ancestor_ids( $top_id ) );
+		$this->assertSame( array(), $this->documents->ancestor_ids( 0 ) );
+	}
+
+	public function test_ancestor_ids_leave_out_the_collections_of_a_page_in_the_tree(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id     = $this->create_page();
+		$collection_id = $this->create_collection( 'books', 'Books' );
+		$page_id       = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+
+		$this->assertSame( array( $parent_id ), $this->documents->ancestor_ids( $page_id ) );
+	}
+
+	public function test_ancestor_ids_stop_at_a_document_the_user_does_not_get_in_lists(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		$top_id    = $this->create_page( array( 'post_author' => $author_id ) );
+		$hidden_id = $this->create_page(
+			array(
+				'post_author' => $admin_id,
+				'post_status' => 'publish',
+				'post_parent' => $top_id,
+			)
+		);
+		$near_id   = $this->create_page(
+			array(
+				'post_author' => $author_id,
+				'post_parent' => $hidden_id,
+			)
+		);
+		$page_id   = $this->create_page(
+			array(
+				'post_author' => $author_id,
+				'post_parent' => $near_id,
+			)
+		);
+
+		wp_set_current_user( $author_id );
+		$this->assertSame( array( $near_id ), $this->documents->ancestor_ids( $page_id ) );
+		$this->assertSame( array(), $this->documents->ancestor_ids( $hidden_id ) );
+
+		wp_set_current_user( $admin_id );
+		$this->assertSame( array( $near_id, $hidden_id, $top_id ), $this->documents->ancestor_ids( $page_id ) );
+	}
+
+	public function test_trash_brings_the_live_pages_above_each_document(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		$top_id    = $this->create_page(
+			array(
+				'post_author' => $admin_id,
+				'post_title'  => 'Company',
+			)
+		);
+		$parent_id = $this->create_page(
+			array(
+				'post_author' => $author_id,
+				'post_title'  => 'Research notes',
+				'post_parent' => $top_id,
+			)
+		);
+		$page_id   = $this->create_page(
+			array(
+				'post_author' => $author_id,
+				'post_status' => Documents::STATUS_TRASH,
+				'post_parent' => $parent_id,
+			)
+		);
+		$parent    = array(
+			'id'     => $parent_id,
+			'parent' => $top_id,
+			'title'  => 'Research notes',
+		);
+		$args      = array(
+			'status'            => Documents::STATUS_TRASH,
+			'include_ancestors' => true,
+		);
+
+		wp_set_current_user( $admin_id );
+		$documents = array_column( $this->documents->list( $args )['documents'], null, 'id' );
+		$this->assertSame(
+			array(
+				$parent,
+				array(
+					'id'     => $top_id,
+					'parent' => 0,
+					'title'  => 'Company',
+				),
+			),
+			$documents[ $page_id ]['ancestors']
+		);
+
+		wp_set_current_user( $author_id );
+		$documents = array_column( $this->documents->list( $args )['documents'], null, 'id' );
+		$this->assertSame( array( $parent ), $documents[ $page_id ]['ancestors'] );
+	}
+
 	public function test_list_trash_still_finds_row_by_title(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id  = $this->create_collection( 'projects', 'Projects' );

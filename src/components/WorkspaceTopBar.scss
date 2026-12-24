@@ -1,3 +1,4 @@
+@use "@wordpress/base-styles/breakpoints" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-workspace {
@@ -117,5 +118,78 @@
 
 	.components-button:disabled {
 		opacity: 0.4;
+	}
+}
+
+// Phones and tablets bring their own way back. A narrow window on a computer
+// may not, like the desktop app's, so it keeps the buttons.
+@media (max-width: #{$break-medium - 1px}) and (pointer: coarse) {
+
+	.cortext-topbar__history-nav {
+		display: none;
+	}
+}
+
+// On narrow screens the bar keeps the sidebar toggle, the document's name and
+// its actions. The buttons that fold and customize properties are in the
+// document's details too.
+@media (max-width: #{$break-medium - 1px}) {
+
+	.cortext-topbar {
+		padding-inline: $grid-unit-10;
+
+		&__sidebar-toggle.components-button {
+			flex: 0 0 auto;
+			width: $grid-unit-40;
+			min-width: $grid-unit-40;
+			height: $grid-unit-40;
+			padding: 0;
+			justify-content: center;
+		}
+
+		&__actions {
+			gap: $grid-unit-05;
+		}
+
+		.cortext-breadcrumbs__item:not(:last-child),
+		.cortext-breadcrumbs__separator {
+			display: none;
+		}
+
+		// A version's date and buttons take the room of the name and the
+		// history buttons, and the date shortens before the rest.
+		&:has(.cortext-revisions-header) {
+
+			.cortext-breadcrumbs,
+			.cortext-topbar__history-nav {
+				display: none;
+			}
+
+			.cortext-topbar__actions {
+				flex-shrink: 1;
+			}
+
+			.cortext-topbar__actions,
+			.cortext-topbar__actions > * {
+				min-width: 0;
+			}
+		}
+	}
+
+	.cortext-document-actions {
+		gap: $grid-unit-05;
+
+		&__fields.components-button {
+			display: none;
+		}
+	}
+}
+
+// As in the WordPress editor, phones leave the overview out: the document's
+// name needs the room.
+@media (max-width: #{$break-small - 1px}) {
+
+	.cortext-document-actions__list-view.components-button {
+		display: none;
 	}
 }

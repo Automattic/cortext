@@ -1068,18 +1068,30 @@ final class Document {
 			);
 		}
 
-		// The row also joins every collection this one is a kind of.
-		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
-			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
-				return new WP_Error(
-					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to add documents to this collection.', 'cortext' ),
-					array( 'status' => rest_authorization_required_code() )
-				);
-			}
+		if ( ! self::can_add_rows( $collection_id ) ) {
+			return new WP_Error(
+				'cortext_membership_collection_forbidden',
+				__( 'You are not allowed to add documents to this collection.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
 		}
 
 		return $prepared_post;
+	}
+
+	/**
+	 * Whether the current user can add documents to a collection. A row also
+	 * joins every collection this one is a kind of, so all of them count.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function can_add_rows( int $collection_id ): bool {
+		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
+			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -1803,11 +1815,14 @@ final class Document {
 		$collections    = $request->get_param( 'cortext_collections' );
 		$no_collections = $request->get_param( 'cortext_no_collections' );
 		$tree_order     = $request->get_param( 'cortext_tree_order' );
+		$ancestors_of   = $request->get_param( 'cortext_ancestors_of' );
 
 		$tax_query = $args['tax_query'] ?? array();
 
 		if ( null !== $in_tree && '' !== (string) $in_tree && '0' !== (string) $in_tree ) {
 			$args['meta_query'] = array_merge( $args['meta_query'] ?? array(), array( DocumentPlacement::in_tree_meta_clause() ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+
+			$args[ DocumentPlacement::TOP_LEVEL_QUERY_VAR ] = array( 0 ) === array_map( 'intval', $args['post_parent__in'] ?? array() );
 		}
 		if ( null !== $with_trait && '' !== (string) $with_trait ) {
 			$term_id = TraitTaxonomy::term_id_for_trait( (int) $with_trait );
@@ -1850,6 +1865,11 @@ final class Document {
 			if ( array() !== $ids ) {
 				$args['post__not_in'] = array_merge( $args['post__not_in'] ?? array(), $ids ); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in -- Trait ids are one per collection, so this stays bounded.
 			}
+		}
+
+		if ( null !== $ancestors_of && '' !== (string) $ancestors_of ) {
+			$ids              = ( new Documents() )->ancestor_ids( (int) $ancestors_of );
+			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
 
 		if ( count( $tax_query ) > 0 ) {
@@ -1939,6 +1959,10 @@ final class Document {
 		$params['cortext_tree_order']     = array(
 			'description' => __( 'Sort tree branches by menu order, then document ID.', 'cortext' ),
 			'type'        => 'boolean',
+		);
+		$params['cortext_ancestors_of']   = array(
+			'description' => __( 'Limit to the documents above the given one: its parent pages, the collections it is in, and what is above those.', 'cortext' ),
+			'type'        => 'integer',
 		);
 		return $params;
 	}

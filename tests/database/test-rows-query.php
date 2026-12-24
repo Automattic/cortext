@@ -1,0 +1,570 @@
+<?php
+/**
+ * Runs `GET /cortext/v1/rows` against a real database.
+ *
+ * The other rows tests use WorDBless, which can't run SQL joins, so they
+ * can't tell whether a filter, a sort or a page of rows is right. These do.
+ * Cortext reads rows from post meta or from its field-value index, and both
+ * have to give the same answer, so every query runs on the two.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests\Database;
+
+use Cortext\FieldValues\DateTimeValue;
+use Cortext\FieldValues\FieldValueIndex;
+use Cortext\PostType\Document;
+use Cortext\SubItems;
+use Cortext\Taxonomy\TraitTaxonomy;
+use PHPUnit\Framework\TestCase;
+use WP_REST_Request;
+
+final class Test_Rows_Query extends TestCase {
+
+	private const INDEX_OPTION = 'cortext_field_values_index_enabled';
+
+	private static int $collection_id = 0;
+
+	/**
+	 * Property keys (`field-<id>`) by name.
+	 *
+	 * @var array<string,string>
+	 */
+	private static array $keys = array();
+
+	public static function setUpBeforeClass(): void {
+		wp_set_current_user( 1 );
+		self::$collection_id = self::create_collection( 'Projects' );
+		foreach (
+			array(
+				'text'     => 'text',
+				'number'   => 'number',
+				'date'     => 'date',
+				'select'   => 'select',
+				'tags'     => 'multiselect',
+				'checkbox' => 'checkbox',
+			) as $name => $type
+		) {
+			self::$keys[ $name ] = self::create_property( self::$collection_id, $name, $type );
+		}
+
+		self::create_row(
+			self::$collection_id,
+			'Alpha',
+			array(
+				'text'     => 'Acme Corp',
+				'number'   => '10',
+				'date'     => '2026-01-05',
+				'select'   => 'doing',
+				'tags'     => array( 'red', 'blue' ),
+				'checkbox' => '1',
+			)
+		);
+		self::create_row(
+			self::$collection_id,
+			'Bravo',
+			array(
+				'text'   => 'acme labs',
+				'number' => '9.5',
+				'date'   => '2026-02-10',
+				'select' => 'done',
+				'tags'   => array( 'blue' ),
+			)
+		);
+		self::create_row(
+			self::$collection_id,
+			'Charlie',
+			array(
+				'text'     => '100% O\'Brien_x',
+				'number'   => '-3',
+				'date'     => '2026-01-03/2026-01-08',
+				'select'   => 'todo',
+				'tags'     => array( 'green' ),
+				'checkbox' => '1',
+			)
+		);
+		// Without any meta at all, joins find nothing for it.
+		$empty_id = self::create_row( self::$collection_id, 'Delta empty' );
+		foreach ( array_keys( (array) get_post_meta( $empty_id ) ) as $meta_key ) {
+			delete_post_meta( $empty_id, $meta_key );
+		}
+		// Belongs to another collection, so no query here should list it.
+		self::create_row( self::create_collection( 'Other' ), 'Alpha elsewhere' );
+
+		$result = ( new FieldValueIndex() )->rebuild_collections( array( self::$collection_id ), true );
+		self::assertTrue( ( new FieldValueIndex() )->can_read(), (string) wp_json_encode( $result ) );
+	}
+
+	protected function tearDown(): void {
+		delete_option( self::INDEX_OPTION );
+	}
+
+	/**
+	 * @dataProvider queries
+	 *
+	 * @param array    $params   Request params, with property names for keys.
+	 * @param string[] $expected Titles, in order.
+	 */
+	public function test_query_gives_the_same_rows_from_post_meta_and_from_the_index( array $params, array $expected ): void {
+		update_option( self::INDEX_OPTION, '0' );
+		$this->assertSame( $expected, $this->titles( $params ), 'From post meta.' );
+
+		delete_option( self::INDEX_OPTION );
+		$this->assertSame( $expected, $this->titles( $params ), 'From the index.' );
+	}
+
+	/**
+	 * @return array<string,array{0:array,1:string[]}>
+	 */
+	public static function queries(): array {
+		$filter = static fn( string $field, string $operator, mixed $value = null ): array => array(
+			'field'    => $field,
+			'operator' => $operator,
+			'value'    => $value,
+		);
+		$where  = static fn( array ...$filters ): array => array( 'filters' => $filters );
+		$sort   = static fn( string $field, string $direction ): array => array(
+			'sort' => array(
+				'field'     => $field,
+				'direction' => $direction,
+			),
+		);
+
+		return array(
+			'no filters, oldest first'         => array( array(), array( 'Alpha', 'Bravo', 'Charlie', 'Delta empty' ) ),
+
+			'title is'                         => array( $where( $filter( 'title', 'is', 'Bravo' ) ), array( 'Bravo' ) ),
+			'title does not contain'           => array( $where( $filter( 'title', 'notContains', 'a' ) ), array() ),
+			'title ends with'                  => array( $where( $filter( 'title', 'endsWith', 'empty' ) ), array( 'Delta empty' ) ),
+
+			'text is, whatever the case'       => array( $where( $filter( 'text', 'is', 'ACME CORP' ) ), array( 'Alpha' ) ),
+			'text is not keeps empty rows'     => array( $where( $filter( 'text', 'isNot', 'Acme Corp' ) ), array( 'Bravo', 'Charlie', 'Delta empty' ) ),
+			'text contains'                    => array( $where( $filter( 'text', 'contains', 'acme' ) ), array( 'Alpha', 'Bravo' ) ),
+			'text without it keeps empty rows' => array( $where( $filter( 'text', 'notContains', 'acme' ) ), array( 'Charlie', 'Delta empty' ) ),
+			'text starts with'                 => array( $where( $filter( 'text', 'startsWith', 'Acme' ) ), array( 'Alpha', 'Bravo' ) ),
+			'text ends with'                   => array( $where( $filter( 'text', 'endsWith', 'labs' ) ), array( 'Bravo' ) ),
+			'a percent sign'                   => array( $where( $filter( 'text', 'contains', '0%' ) ), array( 'Charlie' ) ),
+			'a percent sign is not a wildcard' => array( $where( $filter( 'text', 'startsWith', '1%0' ) ), array() ),
+			'an underscore'                    => array( $where( $filter( 'text', 'endsWith', '_x' ) ), array( 'Charlie' ) ),
+			'an underscore is not a wildcard'  => array( $where( $filter( 'text', 'endsWith', '_abs' ) ), array() ),
+			'a quote'                          => array( $where( $filter( 'text', 'contains', "O'Brien" ) ), array( 'Charlie' ) ),
+			'text is empty'                    => array( $where( $filter( 'text', 'isEmpty' ) ), array( 'Delta empty' ) ),
+			'text is not empty'                => array( $where( $filter( 'text', 'isNotEmpty' ) ), array( 'Alpha', 'Bravo', 'Charlie' ) ),
+
+			'number is'                        => array( $where( $filter( 'number', 'is', 9.5 ) ), array( 'Bravo' ) ),
+			'number compares as a number'      => array( $where( $filter( 'number', 'greaterThan', 9 ) ), array( 'Alpha', 'Bravo' ) ),
+			'number below zero'                => array( $where( $filter( 'number', 'lessThan', 0 ) ), array( 'Charlie' ) ),
+			'number between includes the ends' => array( $where( $filter( 'number', 'between', array( -3, 9.5 ) ) ), array( 'Bravo', 'Charlie' ) ),
+			'number is empty'                  => array( $where( $filter( 'number', 'isEmpty' ) ), array( 'Delta empty' ) ),
+
+			'a day inside a date range'        => array( $where( $filter( 'date', 'on', '2026-01-05' ) ), array( 'Alpha', 'Charlie' ) ),
+			'date before looks at the start'   => array( $where( $filter( 'date', 'before', '2026-01-05' ) ), array( 'Charlie' ) ),
+			'date after looks at the start'    => array( $where( $filter( 'date', 'after', '2026-01-03' ) ), array( 'Alpha', 'Bravo' ) ),
+			'dates that overlap'               => array( $where( $filter( 'date', 'between', array( '2026-01-07', '2026-02-10' ) ) ), array( 'Bravo', 'Charlie' ) ),
+
+			'select is any'                    => array( $where( $filter( 'select', 'isAny', array( 'todo', 'done' ) ) ), array( 'Bravo', 'Charlie' ) ),
+			'select is none keeps empty rows'  => array( $where( $filter( 'select', 'isNone', array( 'todo', 'done' ) ) ), array( 'Alpha', 'Delta empty' ) ),
+			'tags contain'                     => array( $where( $filter( 'tags', 'contains', 'blue' ) ), array( 'Alpha', 'Bravo' ) ),
+			'tags with two matches list once'  => array( $where( $filter( 'tags', 'isAny', array( 'red', 'blue' ) ) ), array( 'Alpha', 'Bravo' ) ),
+			'tags are none of'                 => array( $where( $filter( 'tags', 'isNone', array( 'red', 'green' ) ) ), array( 'Bravo', 'Delta empty' ) ),
+			'checked'                          => array( $where( $filter( 'checkbox', 'isChecked' ) ), array( 'Alpha', 'Charlie' ) ),
+			'unchecked includes never set'     => array( $where( $filter( 'checkbox', 'isUnchecked' ) ), array( 'Bravo', 'Delta empty' ) ),
+
+			'two filters'                      => array(
+				$where( $filter( 'number', 'greaterThan', 0 ), $filter( 'tags', 'contains', 'red' ) ),
+				array( 'Alpha' ),
+			),
+			'any of a group, one is empty'     => array(
+				$where(
+					array(
+						'relation' => 'OR',
+						'filters'  => array( $filter( 'text', 'isEmpty' ), $filter( 'number', 'lessThan', 0 ) ),
+					)
+				),
+				array( 'Charlie', 'Delta empty' ),
+			),
+
+			'search looks in text too'         => array( array( 'search' => 'labs' ), array( 'Bravo' ) ),
+			'search needs every word'          => array( array( 'search' => 'alpha acme' ), array( 'Alpha' ) ),
+
+			'sort by title, last first'        => array( $sort( 'title', 'desc' ), array( 'Delta empty', 'Charlie', 'Bravo', 'Alpha' ) ),
+			'sort by number, empty last'       => array( $sort( 'number', 'asc' ), array( 'Charlie', 'Bravo', 'Alpha', 'Delta empty' ) ),
+			'sort by number down, empty last'  => array( $sort( 'number', 'desc' ), array( 'Alpha', 'Bravo', 'Charlie', 'Delta empty' ) ),
+			'sort by date'                     => array( $sort( 'date', 'asc' ), array( 'Charlie', 'Alpha', 'Bravo', 'Delta empty' ) ),
+			'sort by select, in option order'  => array( $sort( 'select', 'asc' ), array( 'Charlie', 'Alpha', 'Bravo', 'Delta empty' ) ),
+			'group first, then sort'           => array(
+				array(
+					'group' => array(
+						'field'     => 'checkbox',
+						'direction' => 'desc',
+					),
+				) + $sort( 'number', 'asc' ),
+				array( 'Charlie', 'Alpha', 'Bravo', 'Delta empty' ),
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_pages_do_not_repeat_or_lose_rows( bool $indexed ): void {
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+		$params = array(
+			'per_page' => 3,
+			'sort'     => array(
+				'field'     => 'number',
+				'direction' => 'desc',
+			),
+		);
+
+		$first  = $this->read( array( 'page' => 1 ) + $params );
+		$second = $this->read( array( 'page' => 2 ) + $params );
+
+		$this->assertSame( array( 'Alpha', 'Bravo', 'Charlie' ), $first['titles'] );
+		$this->assertSame( array( 'Delta empty' ), $second['titles'] );
+		$this->assertSame( array( 4, 2 ), array( $first['total'], $first['totalPages'] ) );
+		$this->assertSame( array( 4, 2 ), array( $second['total'], $second['totalPages'] ) );
+	}
+
+	/**
+	 * @return array<string,array{0:bool}>
+	 */
+	public static function stores(): array {
+		return array(
+			'post meta' => array( false ),
+			'index'     => array( true ),
+		);
+	}
+
+	public function test_relations_sort_by_the_linked_title(): void {
+		$linked_to = self::create_collection( 'Clients' );
+		$zebra     = self::create_row( $linked_to, 'Zebra' );
+		$aardvark  = self::create_row( $linked_to, 'Aardvark' );
+
+		$tasks              = self::create_collection( 'Tasks' );
+		self::$keys['link'] = self::create_property( $tasks, 'link', 'relation' );
+		self::create_row( $tasks, 'Not linked' );
+		self::create_row( $tasks, 'For Zebra', array( 'link' => (string) $zebra ) );
+		self::create_row( $tasks, 'For Aardvark', array( 'link' => (string) $aardvark ) );
+
+		$params = array(
+			'trait' => $tasks,
+			'sort'  => array(
+				'field'     => 'link',
+				'direction' => 'asc',
+			),
+		);
+		$this->assertSame( array( 'For Aardvark', 'For Zebra', 'Not linked' ), $this->titles( $params ) );
+	}
+
+	public function test_manual_order_decides_the_list_and_its_neighbours(): void {
+		$collection_id = self::create_collection( 'Ordered' );
+		$first         = self::create_row( $collection_id, 'First' );
+		$second        = self::create_row( $collection_id, 'Second' );
+		$third         = self::create_row( $collection_id, 'Third' );
+		$fourth        = self::create_row( $collection_id, 'Fourth' );
+		$tt_id         = TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id );
+		$this->assertSame( array( 'First', 'Second', 'Third', 'Fourth' ), $this->titles( array( 'trait' => $collection_id ) ) );
+
+		// Ties follow the document's ID.
+		TraitTaxonomy::set_member_order( $third, $tt_id, 50 );
+		TraitTaxonomy::set_member_order( $second, $tt_id, 100 );
+		TraitTaxonomy::set_member_order( $first, $tt_id, 100 );
+		TraitTaxonomy::set_member_order( $fourth, $tt_id, 100 );
+
+		$this->assertSame( array( 'Third', 'First', 'Second', 'Fourth' ), $this->titles( array( 'trait' => $collection_id ) ) );
+		$this->assertSame( 100, TraitTaxonomy::max_member_order( $tt_id, 0 ) );
+		$this->assertSame( $second, TraitTaxonomy::adjacent_member_id( $tt_id, $first, true, 0 ) );
+		$this->assertSame( $third, TraitTaxonomy::adjacent_member_id( $tt_id, $first, false, 0 ) );
+		$this->assertSame( $second, TraitTaxonomy::adjacent_member_id( $tt_id, $third, true, $first ) );
+		$this->assertNull( TraitTaxonomy::adjacent_member_id( $tt_id, $fourth, true, 0 ) );
+	}
+
+	/**
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_a_datetime_day_is_the_day_on_the_site( bool $indexed ): void {
+		update_option( 'timezone_string', 'America/Argentina/Buenos_Aires' );
+		$collection_id      = self::create_collection( 'Meetings' );
+		self::$keys['when'] = self::create_property( $collection_id, 'when', 'datetime' );
+		// 23:30 on the 5th and 00:30 on the 6th at the site, both the 6th in UTC.
+		self::create_row( $collection_id, 'Late on the 5th', array( 'when' => (string) DateTimeValue::normalize( '2026-01-06T02:30:00Z' ) ) );
+		self::create_row( $collection_id, 'Early on the 6th', array( 'when' => (string) DateTimeValue::normalize( '2026-01-06T03:30:00Z' ) ) );
+		( new FieldValueIndex() )->flush_pending_sync();
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+
+		$titles = $this->titles(
+			array(
+				'trait'   => $collection_id,
+				'filters' => array(
+					array(
+						'field'    => 'when',
+						'operator' => 'on',
+						'value'    => '2026-01-05',
+					),
+				),
+			)
+		);
+		update_option( 'timezone_string', '' );
+
+		$this->assertSame( array( 'Late on the 5th' ), $titles );
+	}
+
+	/**
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_calculations_cover_the_filtered_rows_and_not_the_page( bool $indexed ): void {
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
+		$request->set_query_params(
+			array(
+				'trait'        => self::$collection_id,
+				'context'      => 'edit',
+				'per_page'     => 1,
+				'filters'      => array(
+					array(
+						'field'    => self::$keys['number'],
+						'operator' => 'greaterThan',
+						'value'    => 0,
+					),
+				),
+				'calculations' => array( self::$keys['number'] => 'sum' ),
+			)
+		);
+		$data = rest_do_request( $request )->get_data();
+
+		$this->assertCount( 1, $data['rows'] );
+		$this->assertSame( 19.5, $data['calculations'][ self::$keys['number'] ]['value'] );
+	}
+
+	/**
+	 * @dataProvider stores
+	 *
+	 * @param bool $indexed Whether the index answers.
+	 */
+	public function test_sub_items_list_under_their_parent( bool $indexed ): void {
+		$collection_id = self::create_collection( 'Outline' );
+		$request       = new WP_REST_Request( 'PUT', "/cortext/v1/collections/{$collection_id}/sub-items" );
+		$request->set_body_params( array( 'enabled' => true ) );
+		$definition = rest_do_request( $request )->get_data()['sub_items'];
+		$this->assertSame( $definition, SubItems::definition( $collection_id ) );
+
+		$parent_key   = 'field-' . SubItems::parent_field_id( $collection_id );
+		$children_key = 'field-' . SubItems::children_field_id( $collection_id );
+		$parent       = self::create_row( $collection_id, 'Parent' );
+		self::create_row( $collection_id, 'Alone' );
+		foreach ( array( 'First child', 'Second child' ) as $title ) {
+			$child = self::create_row( $collection_id, $title );
+			add_post_meta( $child, $parent_key, (string) $parent );
+			add_post_meta( $parent, $children_key, (string) $child );
+		}
+		( new FieldValueIndex() )->flush_pending_sync();
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+
+		$this->assertSame(
+			array( 'Parent', 'Alone' ),
+			$this->titles(
+				array(
+					'trait'  => $collection_id,
+					'parent' => array( 0 ),
+				)
+			)
+		);
+		$this->assertSame(
+			array( 'First child', 'Second child' ),
+			$this->titles(
+				array(
+					'trait'  => $collection_id,
+					'parent' => array( $parent ),
+				)
+			)
+		);
+	}
+
+	public function test_search_puts_the_exact_title_first(): void {
+		$collection_id = self::create_collection( 'Searched' );
+		self::create_row( $collection_id, 'Plan for May' );
+		self::create_row( $collection_id, 'Plan' );
+
+		$this->assertSame(
+			array( 'Plan', 'Plan for May' ),
+			$this->titles(
+				array(
+					'trait'  => $collection_id,
+					'search' => 'plan',
+				)
+			)
+		);
+	}
+
+	public function test_the_index_follows_edits(): void {
+		$collection_id       = self::create_collection( 'Edited' );
+		self::$keys['score'] = self::create_property( $collection_id, 'score', 'number' );
+		$row_id              = self::create_row( $collection_id, 'Changes', array( 'score' => '1' ) );
+		$index               = new FieldValueIndex();
+		$index->flush_pending_sync();
+		$above_five = array(
+			'trait'   => $collection_id,
+			'filters' => array(
+				array(
+					'field'    => 'score',
+					'operator' => 'greaterThan',
+					'value'    => 5,
+				),
+			),
+		);
+		$this->assertSame( array(), $this->titles( $above_five ) );
+
+		update_post_meta( $row_id, self::$keys['score'], '7' );
+		$index->flush_pending_sync();
+		$this->assertSame( array( 'Changes' ), $this->titles( $above_five ) );
+
+		delete_post_meta( $row_id, self::$keys['score'] );
+		$index->flush_pending_sync();
+		$this->assertSame( array(), $this->titles( $above_five ) );
+	}
+
+	public function test_the_index_answers_the_queries_it_supports(): void {
+		$tables = array();
+		$spy    = static function ( string $sql ) use ( &$tables ): string {
+			if ( str_contains( $sql, 'cortext_field_values' ) && str_starts_with( ltrim( $sql ), 'SELECT' ) ) {
+				$tables[] = $sql;
+			}
+			return $sql;
+		};
+		$params = array(
+			'filters' => array(
+				array(
+					'field'    => 'number',
+					'operator' => 'greaterThan',
+					'value'    => 9,
+				),
+			),
+		);
+
+		add_filter( 'query', $spy );
+		update_option( self::INDEX_OPTION, '0' );
+		$this->titles( $params );
+		$without_index = count( $tables );
+		delete_option( self::INDEX_OPTION );
+		$this->titles( $params );
+		remove_filter( 'query', $spy );
+
+		$this->assertSame( 0, $without_index );
+		$this->assertGreaterThan( 0, count( $tables ) );
+	}
+
+	/**
+	 * @param array $params Request params, with property names for keys.
+	 * @return string[]
+	 */
+	private function titles( array $params ): array {
+		return $this->read( $params )['titles'];
+	}
+
+	/**
+	 * @param array $params Request params, with property names for keys.
+	 * @return array{titles:string[],total:int,totalPages:int}
+	 */
+	private function read( array $params ): array {
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
+		$params  = self::with_keys( $params ) + array(
+			'trait'   => self::$collection_id,
+			'context' => 'edit',
+		);
+		$request->set_query_params( $params );
+		$response = rest_do_request( $request );
+		$data     = $response->get_data();
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $data ) );
+
+		return array(
+			'titles'     => array_map( static fn( array $row ): string => $row['title']['raw'], $data['rows'] ),
+			'total'      => $data['total'],
+			'totalPages' => $data['totalPages'],
+		);
+	}
+
+	/**
+	 * Swaps property names for their keys, which only exist once the
+	 * collection does.
+	 *
+	 * @param array $params Request params.
+	 */
+	private static function with_keys( array $params ): array {
+		foreach ( $params as $name => $value ) {
+			if ( is_array( $value ) ) {
+				$params[ $name ] = self::with_keys( $value );
+			} elseif ( 'field' === $name ) {
+				$params[ $name ] = self::$keys[ $value ] ?? $value;
+			}
+		}
+		return $params;
+	}
+
+	private static function create_collection( string $title ): int {
+		$id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => $title,
+			)
+		);
+		self::create_property( $id, 'Notes', 'text' );
+		return $id;
+	}
+
+	private static function create_property( int $collection_id, string $title, string $type ): string {
+		$field_id = (int) wp_insert_post(
+			array(
+				'post_type'   => 'crtxt_field',
+				'post_status' => 'private',
+				'post_title'  => $title,
+				'post_parent' => $collection_id,
+				'meta_input'  => array( 'type' => $type ),
+			)
+		);
+		if ( 'select' === $type ) {
+			$options = array_map(
+				static fn( string $value ): array => array(
+					'value' => $value,
+					'label' => ucfirst( $value ),
+				),
+				array( 'todo', 'doing', 'done' )
+			);
+			update_post_meta( $field_id, 'options', wp_json_encode( $options ) );
+		}
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+		return "field-{$field_id}";
+	}
+
+	/**
+	 * @param int                           $collection_id Collection it belongs to.
+	 * @param string                        $title         Title.
+	 * @param array<string,string|string[]> $values       Values by property name.
+	 */
+	private static function create_row( int $collection_id, string $title, array $values = array() ): int {
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => $title,
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		foreach ( $values as $name => $value ) {
+			foreach ( (array) $value as $single ) {
+				add_post_meta( $row_id, self::$keys[ $name ], wp_slash( $single ) );
+			}
+		}
+		return $row_id;
+	}
+}

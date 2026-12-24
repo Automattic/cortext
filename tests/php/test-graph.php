@@ -17,6 +17,7 @@ use Cortext\Collections\ViewConfig;
 use Cortext\Fields\PropertyText;
 use Cortext\Graph\Graph;
 use Cortext\Graph\GraphEdges;
+use Cortext\Graph\RelatedDocuments;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
@@ -475,6 +476,98 @@ final class Test_Graph extends BaseTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
+	public function test_related_takes_one_document_per_property_first(): void {
+		$albums = $this->create_collection( 'Albums' );
+		$album  = $this->create_row( $albums, 'Kind of Blue' );
+		$artist = $this->create_property( $albums, 'Artist', 'relation', $album, '' );
+		$tracks = $this->create_property( $albums, 'Tracks', 'relation', $album, '' );
+		$back   = $this->create_field( 'Album' );
+		$miles  = $this->create_document( 'Miles Davis' );
+		$first  = $this->create_document( 'So What' );
+		$second = $this->create_document( 'Blue in Green' );
+		$plan   = $this->create_document( 'Listening plan' );
+		$this->link( GraphEdges::TYPE_MENTION, $plan, $album );
+		$this->link( GraphEdges::TYPE_RELATION, $second, $album, $back );
+		$this->link( GraphEdges::TYPE_RELATION, $album, $first, $tracks );
+		$this->link( GraphEdges::TYPE_RELATION, $album, $second, $tracks );
+		$this->link( GraphEdges::TYPE_RELATION, $album, $miles, $artist );
+
+		$this->assertSame(
+			array(
+				'Miles Davis'    => 'Artist',
+				'So What'        => 'Tracks',
+				'Listening plan' => 'Mentions this',
+				'Blue in Green'  => 'Tracks',
+			),
+			array_column( $this->related( $album ), 'link', 'title' )
+		);
+	}
+
+	public function test_related_never_names_what_the_viewer_cannot_read(): void {
+		$admin   = get_current_user_id();
+		$page    = $this->create_document( 'Plan' );
+		$shown   = $this->create_document( 'Notes' );
+		$secret  = $this->create_document( 'Layoffs', 'private', $admin );
+		$salary  = $this->create_document( 'Salary review', 'private', $admin );
+		$hidden  = $this->create_document( 'Contracts', 'private', $admin );
+		$linked  = $this->create_document( 'Acme' );
+		$trashed = $this->create_document( 'Old draft' );
+		$this->link( GraphEdges::TYPE_MENTION, $page, $secret );
+		$this->link( GraphEdges::TYPE_MENTION, $salary, $page );
+		$this->link( GraphEdges::TYPE_MENTION, $page, $shown );
+		$this->link( GraphEdges::TYPE_MENTION, $page, $trashed );
+		$this->link( GraphEdges::TYPE_RELATION, $page, $linked, $this->create_field( 'Contractor', $hidden ) );
+		wp_trash_post( $trashed );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$related = $this->related( $page );
+
+		$this->assertSame( array( 'Notes' ), array_column( $related, 'title' ) );
+		$this->assertDoesNotMatchRegularExpression( '/Layoffs|Salary|Contract|Acme|Old draft/', (string) wp_json_encode( $related ) );
+	}
+
+	public function test_related_lists_the_rows_of_a_collection_the_viewer_can_read(): void {
+		$tasks  = $this->create_collection( 'Tasks' );
+		$shown  = $this->create_row( $tasks, 'Write tests' );
+		$secret = $this->create_row( $tasks, 'Fire everyone' );
+		$this->create_document( 'Elsewhere' );
+		wp_update_post(
+			array(
+				'ID'          => $secret,
+				'post_status' => 'private',
+			)
+		);
+
+		$this->assertEqualsCanonicalizing( array( $shown, $secret ), array_column( $this->related( $tasks ), 'id' ) );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$related = $this->related( $tasks );
+
+		$this->assertSame( array( $shown ), array_column( $related, 'id' ) );
+		$this->assertStringNotContainsString( 'Fire everyone', (string) wp_json_encode( $related ) );
+	}
+
+	public function test_related_refuses_a_document_the_viewer_cannot_read(): void {
+		$private = $this->create_document( 'Private', 'private', get_current_user_id() );
+		$this->register_route();
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$private}/related" ) );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	/**
+	 * What the related route answers for a document.
+	 *
+	 * @param int $id Document id.
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function related( int $id ): array {
+		$this->register_route();
+		return rest_do_request( new WP_REST_Request( 'GET', "/cortext/v1/graph/{$id}/related" ) )->get_data()['documents'];
+	}
+
 	private function graph(): Graph {
 		return new Graph( $this->edges() );
 	}
@@ -525,7 +618,7 @@ final class Test_Graph extends BaseTestCase {
 
 	private function register_route(): void {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
-		( new GraphController( $this->graph() ) )->register();
+		( new GraphController( $this->graph(), new RelatedDocuments( $this->edges() ) ) )->register();
 		do_action( 'rest_api_init' );
 	}
 

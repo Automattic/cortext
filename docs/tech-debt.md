@@ -140,11 +140,11 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **DataViews has no way to add a layout.**
 
-**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board is its own layout. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns in place of `DataViews.Layout`. Because the stock layout menu can't offer Board, collection views use a Cortext layout menu for every layout. The board loads every row of the collection in client mode, since its columns can't page.
+**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board and calendar are its own layouts. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`, and a calendar view does the same under `calendar`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns or the days in place of `DataViews.Layout`. Because the stock layout menu can't offer them, collection views use a Cortext layout menu for every layout. Both load every row of the collection in client mode, since columns and days can't page.
 
-**Where.** `src/components/dataViewLayouts.js`, the board branches of `withActiveLayout` and `mergeDataViewsChange` in `src/components/dataViewAdapter.js`, `src/components/board/`, the `layout` and `layoutSwitcher` props of `DataViewsChrome` in `src/components/CollectionDataViewChrome.js`, and the board rendering in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`.
+**Where.** `src/components/dataViewLayouts.js`, the `isCortextLayout` branches of `withActiveLayout` and `mergeDataViewsChange` in `src/components/dataViewAdapter.js`, `src/components/board/`, `src/components/calendar/`, the `layout` and `layoutSwitcher` props of `DataViewsChrome` in `src/components/CollectionDataViewChrome.js`, and the board and calendar rendering in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`.
 
-**Solution.** A layout registry in DataViews (type, label, icon, component, view options) with the context exported, so a layout can read the view, fields and data like the built-in ones. Cortext would register the board, drop the grid stand-in and its own layout menu, and keep the column and move logic.
+**Solution.** A layout registry in DataViews (type, label, icon, component, view options) with the context exported, so a layout can read the view, fields and data like the built-in ones; it's the unchecked "Support registering custom DataViews layouts" item in [WordPress/gutenberg#61084](https://github.com/WordPress/gutenberg/issues/61084). Cortext would register the board and the calendar, drop the grid stand-in and its own layout menu, and keep the column, day and move logic.
 
 <a id="td-dataviews-selection-page-local"></a>
 
@@ -222,11 +222,11 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews has no calendar or timeline layout.**
 
-**What.** DataViews (v18, when this was written) lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
+**What.** DataViews (v22.2, when this was last checked) lays out records as a table, grid, list or activity feed, with no calendar or timeline and no experiment for one. Its only calendar is `Calendar` in `@wordpress/ui`, a date picker whose days are buttons with no room for cards ([WordPress/gutenberg#86538](https://github.com/WordPress/gutenberg/issues/86538) discusses marking days, not filling them). Cortext uses the first three layouts and draws its own board and calendar ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select, and a calendar as a calendar. A timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
-**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables.
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would move its calendar onto DataViews', add the timeline to its layout switcher, and map Notion's timelines onto it instead of onto tables.
 
 <a id="td-dataviews-action-menu-icons"></a>
 
@@ -259,16 +259,6 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 **Where.** Checkbox cell in `src/components/EditableCell.js`.
 
 **Solution.** Honor `hideLabelFromVision` on `CheckboxControl`. The `tech-debt.md#td-checkboxcontrol-hide-label` comment next to `aria-label` is the signal until then.
-
-<a id="td-textcontrol-row-height"></a>
-
-**Sidebar rename input pinned via WP component internals.**
-
-**What.** The page-row rename uses `<TextControl size="compact">` to produce a 32px input for a 32px row. The wrappers around the input still add vertical space, so opening rename used to make the row jump by a few pixels. Cortext pins `height`, `min-height`, and `max-height` to `$grid-unit-40` and removes `padding-block` from every layer in the `BaseControl > field > InputControl > container` chain. This relies on the internal classes `.components-base-control`, `.components-base-control__field`, `.components-input-control`, `.components-input-control__container`, and `.components-input-control__input`. If WordPress changes that markup, the height pin can stop working without an obvious error.
-
-**Where.** The `&__rename` block in `src/components/Sidebar.scss`. The e2e test `keeps the rename input inside the page row height` in `tests/e2e/specs/sidebar-layout.spec.js` is the tripwire: it asserts the input never overflows the row's bounding rect, so a WP-internals refactor would surface there before reaching production.
-
-**Solution.** Either a "fit-the-row" size for `TextControl` (or a CSS variable hook for input height), or replace the rename `TextControl` with a plain `<input>` styled to match the row. The plain input is the more reliable path: drops the WP-internals coupling, but adds a small amount of styling and accessibility plumbing that comes free today.
 
 <a id="td-wp-menu-popover-limitations"></a>
 
@@ -441,7 +431,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **The canvas only marks a drop with a line.**
 
-**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
+**What.** The editor has no way to show the dragged blocks where they will land, so Cortext draws a copy of them in the canvas and works around the editor's own look of a drag. That relies on its internals: the empty stand-in with the block's id that the editor adds while a block is dragged by itself, the `is-dragging` styles, the class names of the insertion line and the drop zone, and the `hide-during-dragging` animation, which moves the block toolbar out of the way. Cortext also sends the canvas a `dragend` when a drag that started outside it is cancelled: in WordPress 7.2 the canvas never hears of it and brings its line back. Beside a block, the copy also mimics the Row or Gallery the drop makes, with their class names, and holds the editor's target by cancelling `dragover` and stopping `dragleave` before its drop zones hear them. If any of these changes, a drag can flicker, show two marks or leave a line behind, and the e2e test fails.
 
 **Where.** `src/hooks/canvasDropGhost.js`, `src/hooks/useBlockDropCopy.js` and the `data-cortext-drop-copy` and `hide-during-dragging` rules in `src/styles/global/_shell-root.scss`.
 
@@ -471,7 +461,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **What.** Collection views (table, grid, list, and board layouts) read their rows from `/cortext/v1/rows`, not from `core-data`. That endpoint is the cheaper read: 25 rows take about 7 ms, while the same 25 `/wp/v2` records take about 35 to 43 ms, even with REST `meta` limited to each document's own fields. Most of that difference is `content.rendered`, which a collection view never shows, and the per-row enrichment in `RowsController::filter_rest_prepare_row`, which the rows endpoint does once per page. Moving the view onto `core-data` would not make its rows collaborative either: records primed from a `getEntityRecords` list do not join real-time sync, and a row opened after being primed that way does not join it at all.
 
-The document someone has open reads through `core-data`, loaded on its own with `getEntityRecord`, which is the load that joins sync. Field saves and row creation go through `saveEntityRecord`; duplicate, trash, and restore put the server's canonical record into `core-data` too.
+The document someone has open reads through `core-data`, loaded on its own with `getEntityRecord`, which is the load that joins sync. Field saves go through `saveEntityRecord`. Row creation runs `cortext/collection-document-create` and receives the record it returns, and duplicate, trash, and restore put the server's canonical record into `core-data` too.
 
 `useCollectionRows` owns the fetch state, its `requestId` race guard, the manual `refresh()` counter, and the server/client query planner. After a cell save, the view replaces that row with the save response (the REST record, with `meta` merged with `cortext_hydrated_meta`), so the new value shows as soon as the save returns. It then reads the page again in the background, about 400 ms after the last save and never while a cell save is in flight, so footer calculations, order, filters, formulas, and other rows catch up. A read that started before a save returned keeps the saved row.
 
@@ -483,11 +473,11 @@ What is left of the manual synchronization:
 -   The optimistic `lastPage = ceil((totalItems+1)/perPage)` calculation in `onCreated`, which can use stale pagination totals.
 -   `RowProperties` keeps optimistic values because the row it receives can be stale after `core-data` saves a change.
 
-`saveEntityRecord` also invalidates every resolved `getEntityRecords` query for `crtxt_document`, including the ones that hold no rows. Each field save and row creation refetches the document lists mounted at the time: the workspace page list, the collections list, and the home fallback. That adds three requests per save, but the cell no longer waits for them. Editor saves cost the same, because `savePost` goes through `saveEntityRecord` too. Duplicate, trash, and restore avoid it: they receive the record without invalidation and then invalidate only the lists in `src/documents/invalidation.js`.
+`saveEntityRecord` also invalidates every resolved `getEntityRecords` query for `crtxt_document`, including the ones that hold no rows. Each field save refetches the document lists mounted at the time: the open document's ancestors, the collections list, and the home fallback. That adds three requests per save, but the cell no longer waits for them. Editor saves cost the same, because `savePost` goes through `saveEntityRecord` too. Row creation avoids it: it receives the record and invalidates no document list. Duplicate, trash, and restore receive the record without invalidation and then invalidate only the lists in `src/documents/invalidation.js`. Creating a collection refreshes only the `afterDocumentTrash` pack, so a searched collection list resolved earlier in the session stays stale until a reload, as it does after duplicate and trash.
 
 The row editor mounts inside a subregistry, which makes it look like row saves are split across two stores. They are not. `withRegistryProvider` in `@wordpress/editor` builds that subregistry with only `core/block-editor` and `core/editor` and passes the root registry as its fallback, so `core` resolves to the root. Property saves, editor autosave, and inline grid saves all reach the same entity store and share its per-record lock, so they serialize against each other. This is worth stating because the subregistry suggests the opposite. Real-time collaboration changes what a partial save sends: when a sync document exists for the row, the post-type pre-persist hook adds it to `meta`, so every partial cell save carries it too.
 
-**Where.** Writes are in `src/components/rowDocumentMutations.js`, `src/components/rowDocumentCreation.js`, and `src/documents/mutations.js`. The row patch and background refresh are `patchRow` in `src/hooks/useCollectionRows.js` and `saveRowField` in `src/components/CollectionDataViews.js`. Custom reads and manual cache synchronization remain in `src/hooks/useCollectionRows.js`, `src/hooks/useCollectionRowsByIds.js`, `src/hooks/rowInvalidation.js`, `src/hooks/documentTrashInvalidation.js`, `src/hooks/useTrashedDocuments.js`, `src/components/CollectionDataViews.js`, `src/components/RowProperties.js`, `src/components/relations/RelationEditor.js`, `src/components/lifecycle/LifecycleView.js`, and `src/router/EntityRoute.js`.
+**Where.** Writes are in `src/components/rowDocumentMutations.js`, `src/documents/actions.js` (`createRowDocument`), and `src/documents/mutations.js`. The row patch and background refresh are `patchRow` in `src/hooks/useCollectionRows.js` and `saveRowField` in `src/components/CollectionDataViews.js`. Custom reads and manual cache synchronization remain in `src/hooks/useCollectionRows.js`, `src/hooks/useCollectionRowsByIds.js`, `src/hooks/rowInvalidation.js`, `src/hooks/documentTrashInvalidation.js`, `src/hooks/useTrashedDocuments.js`, `src/components/CollectionDataViews.js`, `src/components/RowProperties.js`, `src/components/relations/RelationEditor.js`, `src/components/lifecycle/LifecycleView.js`, and `src/router/EntityRoute.js`.
 
 **Solution.** Keep collection views on `/cortext/v1/rows` and keep the open document on `core-data`. Add a per-collection "collection changed" signal (a last-changed stamp on the server that views check cheaply), and refresh a view's page when it moves. That removes the invalidation events and most `refresh()` calls, and it brings other sessions' edits and cross-collection rollups into open views without a reload. A row that is open renders from its `core-data` record, so local and remote edits to it show up right away.
 
@@ -499,11 +489,11 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Field-meta cleanup uses a global delete.**
 
-**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so this needs a real database test rather than a mock that only appears to cover it.
+**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so its test belongs in `tests/database/`.
 
 **Where.** `Field::cleanup_after_delete` in `includes/PostType/Field.php`.
 
-**Solution.** Stand up an integration environment with a real `wpdb` (`wp-env` + WP_PHPUnit), move the cleanup to a scoped JOIN, and keep WorDBless for the parts that don't need a real database.
+**Solution.** Move the cleanup to a scoped JOIN and test it in `tests/database/`, which has a real database.
 
 ### Row query capabilities
 
@@ -559,9 +549,9 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Published pages style some pieces a second time.**
 
-**What.** A published page loads `frontend.css`, not the editor's bundles, so whatever the editor styles in a file the front end doesn't import gets written again in `src/frontend.scss`. Callouts, bookmarks, to-do lists, chips, the document icon block and person and link mentions share one partial with the editor. Document mentions, the cover, the icon's own sizes and the links in a view's cells are still two copies. Document properties go further: the page renders them in PHP with its own markup and classes, while the editor draws them with the row detail's React components, so the published rules restate the editor's sizes, fonts and spacing by hand. The published table's header height is set the same way, since the editor's header is a different button. Nothing ties the copies together, so a change to one side drifts until someone compares the two.
+**What.** A published page loads `frontend.css`, not the editor's bundles, so whatever the editor styles in a file the front end doesn't import gets written again in `src/frontend.scss`. Callouts, bookmarks, to-do lists, chips, the cover, the document icon block and mentions share one partial with the editor. The icon's image sizes and the links in a view's cells are still two copies. Document properties go further: the page renders them in PHP with its own markup and classes, while the editor draws them with the row detail's React components, so the published rules restate the editor's sizes, fonts and spacing by hand. The published table's header height is set the same way, since the editor's header is a different button. Nothing ties the copies together, so a change to one side drifts until someone compares the two.
 
-**Where.** `src/frontend.scss` (the mention, document identity, cell and document properties sections), against `src/components/mention/mention.scss`, `src/blocks/document-cover/edit.scss`, `src/components/DocumentIcon.scss`, `src/components/CollectionDataViews.scss` and `src/components/RowDetailView.scss`; the properties markup in `includes/Editor/DocumentPropertiesBlock.php`.
+**Where.** `src/frontend.scss` (the document identity, cell and document properties sections), against `src/components/DocumentIcon.scss`, `src/components/CollectionDataViews.scss` and `src/components/RowDetailView.scss`; the properties markup in `includes/Editor/DocumentPropertiesBlock.php`.
 
 **Solution.** Move each remaining piece to a partial keyed on the classes both sides render, as `src/blocks/document-icon/_style.scss` does, and give published properties the row detail's classes so one set of rules draws both. A check that renders a document in the canvas and on its page and compares computed styles would catch the next drift.
 
@@ -607,18 +597,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** Send a version or hash of the config the change started from and answer 409 when the stored one moved on, then reload and reapply. Per-view writes (one view at a time) would also narrow the window. Real-time collaboration on collections would replace both.
 
-<a id="td-row-properties-dnd"></a>
-
-**Row properties editing has its own dnd layer.**
-
-**What.** Row properties edit their layout inline. The UI has drag handles beside labels, a `Hidden properties` divider, an empty drop target for hiding properties, and a drag overlay sized to the row so relation chips wrap the same way while dragging. This cannot reuse the DataViews row reorder adapter ([td-dataviews-row-reorder](#td-dataviews-row-reorder)): it writes `detail_layout`, not table row order.
-
-Keep this local for now, but treat it as custom drag-and-drop code. It measures the dragged row, stops stale dnd-kit state from showing on the source row, blurs the handle after drop, and special-cases the empty hidden section. Before changing row-property spacing, chip wrapping, or dnd-kit overlays, check this path instead of assuming the table behavior applies.
-
-**Where.** `src/components/RowProperties.js` owns the `DndContext`, `DragOverlay`, hidden-property target, and layout reorder callbacks. `src/components/RowDetailView.scss` handles the drag handle, source-row hiding, overlay sizing, and hidden-drop-zone visuals. `src/blocks/document-properties/edit.js` maps the drag events into `detail_layout` saves.
-
-**Solution.** If another surface needs the same visible/hidden property list, extract a small shared primitive. Otherwise keep the code here until Gutenberg or DataViews exposes a field-list reorder primitive with hidden items and drop zones. Then RowProperties can shrink to the `detail_layout` save policy.
-
 <a id="td-favorites-row-shape"></a>
 
 **Favorite rows have their own sidebar-row shape.**
@@ -628,16 +606,6 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 **Where.** `src/components/SidebarFavorites.js`, plus the `.cortext-sidebar__favorite-*` rules in `src/components/Sidebar.scss` and `src/styles/global/_shell-root.scss`.
 
 **Solution.** Extract a shared sidebar-row primitive with explicit slots for title navigation, drag handle, menu/actions, selected state, and shortcut-only rows. Then `DocumentRow` and `SidebarFavorites` can share the same interaction contract without reusing the wrong DOM shape for Favorites.
-
-<a id="td-recents-call-site-wired"></a>
-
-**Recents tracking is wired at each call site.**
-
-**What.** There is no workspace activity layer. Each surface that counts as a visit or edit calls `touchRecent` itself: route resolution, page autosave, sidebar rename, row field save, row creation, and relation-created rows. That makes the behavior easy to understand, but future write paths can forget to update recents unless the reviewer knows to look for it.
-
-**Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/documents/actions.js`, `src/documents/hooks.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
-
-**Solution.** If more activity surfaces appear, move this behind a small workspace activity helper or event. Route visits can stay in the router, but writes should eventually report through the same mutation path instead of each component remembering to call `touchRecent`. If row mutations get a single shared path ([td-rows-not-in-core-data](#td-rows-not-in-core-data)), that would be a natural time to centralize row touches too.
 
 <a id="td-document-layer-thin"></a>
 
@@ -741,15 +709,17 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 <a id="td-wordbless-row-coverage"></a>
 
-**WorDBless can't validate the rows endpoint's SQL paths.**
+**Most PHP tests can't run SQL.**
 
-**What.** WorDBless uses `Db_Less_Wpdb`, an in-memory store. Calls to `wp_insert_post` and `get_post` work through the object cache, but `WP_Query` SQL returns no results. `InMemoryPostsQuery` handles the simple query shapes used by document listing, page-trash cascades, and row reads: post type, status, parent, taxonomy membership, `meta_key` / `meta_value`, search, ordering, projection, and pagination. `InMemoryTermStore` stores the term relationships those queries need. These shims let `RowsController` tests insert rows and retrieve them through real `GET /cortext/v1/rows` requests, with both full and ID-only response shapes.
+**What.** The PHP tests run on WorDBless, which keeps posts in memory and answers any other SQL with nothing. `InMemoryPostsQuery` and `InMemoryTermStore` stand in for simple `WP_Query` and term lookups, so a test can insert documents and list them, but the SQL Cortext writes itself never runs there.
 
-WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s normal arguments. That includes the custom joins, grouped filters, comparisons, search order, and indexed filter/sort reads built by `RowsFilterQuery`, `RowsMetaQuery`, `RowsQueryScope`, and the field-value index. The readable-index test can only confirm that an ID-only request selected the index branch. Its empty result does not show whether the returned IDs, order, totals, or pagination are correct. A bad join, `meta_query` compare, title sentinel, index predicate, or projected row response could still pass here.
+A second suite, `composer test:database`, installs WordPress in MySQL or MariaDB. It covers the filters, sorts, grouping, search, paging, calculations and sub-items of `GET /cortext/v1/rows`, from post meta and from the field-value index, and the manual order. What it doesn't cover yet: public views, option migrations, numbering ID properties and counting a trait's documents.
 
-**Where.** `tests/php/InMemoryPostsQuery.php`, `tests/php/InMemoryTermStore.php`, `tests/php/test-in-memory-posts-query.php`, `tests/php/test-in-memory-term-store.php`, `tests/php/test-rest-rows-controller.php`, `tests/php/test-field-value-read-query.php`, and the document/cascade suites that use the same shims.
+A few classes also carry a branch that only runs under WorDBless (`is_wordbless_active()`), because their SQL can't run there. The tests that go through one check a second implementation, not the one people use.
 
-**Solution.** Keep the in-memory shim for simple document queries, but test the row endpoint against a real `wpdb` before treating sort/filter/pagination as covered. Either add a `wp-env` + `WP_UnitTestCase` suite for rows, or rely on targeted e2e coverage in `tests/e2e/specs/data-view-block.spec.js` until that suite exists. Once real database coverage exists, the shim should stay limited to tests that only need cheap post lookup behavior.
+**Where.** `tests/database/`, `tests/php/InMemoryPostsQuery.php` and `tests/php/InMemoryTermStore.php`; the test-only branches, which `grep -r is_wordbless_active includes/` lists.
+
+**Solution.** Add a case to `tests/database/` with every change to that SQL. As each test-only branch gets coverage there, move its tests over and delete the branch.
 
 ### Universal document model follow-ups
 

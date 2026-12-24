@@ -17,6 +17,9 @@
  * well as sites on 0.5.0, whose data can differ from 0.4 data, so each
  * migration has to be right for both.
  *
+ * The marks of top-level documents are checked last, whenever Cortext's
+ * version changes: see `Migrations::has_top_level_marks()`.
+ *
  * @package Cortext
  */
 
@@ -36,6 +39,9 @@ final class Migrations {
 	public const VERSION_OPTION = 'cortext_data_version';
 
 	public const LOCK_OPTION = 'cortext_migrations_lock';
+
+	/** Cortext version that last checked the marks of top-level documents. */
+	public const TOP_LEVEL_OPTION = 'cortext_top_level_checked';
 
 	/** Version of the last migration below. */
 	public const DATA_VERSION = 1;
@@ -82,11 +88,12 @@ final class Migrations {
 		$stored = get_option( self::VERSION_OPTION );
 		if ( false === $stored && ! $this->has_documents() ) {
 			update_option( self::VERSION_OPTION, self::DATA_VERSION );
+			update_option( self::TOP_LEVEL_OPTION, CORTEXT_VERSION );
 			return;
 		}
 
 		$version = (int) $stored;
-		if ( $version >= self::DATA_VERSION || ! OptionLock::claim( self::LOCK_OPTION, self::LOCK_TTL ) ) {
+		if ( ( $version >= self::DATA_VERSION && self::has_top_level_marks() ) || ! OptionLock::claim( self::LOCK_OPTION, self::LOCK_TTL ) ) {
 			return;
 		}
 
@@ -96,18 +103,41 @@ final class Migrations {
 				if ( $target <= $version ) {
 					continue;
 				}
-				do {
-					$more = $migrate();
-				} while ( $more && microtime( true ) < $deadline );
-
-				if ( $more ) {
+				if ( ! self::finish( $migrate, $deadline ) ) {
 					return;
 				}
 				update_option( self::VERSION_OPTION, $target );
 			}
+			if ( self::finish( array( $this, 'mark_top_level_documents' ), $deadline ) ) {
+				update_option( self::TOP_LEVEL_OPTION, CORTEXT_VERSION );
+			}
 		} finally {
 			OptionLock::release( self::LOCK_OPTION );
 		}
+	}
+
+	/**
+	 * Whether every top-level document has its mark. Checked again each time
+	 * Cortext's version changes: a site that goes back to a version without
+	 * the marks can save documents there that lack them.
+	 */
+	public static function has_top_level_marks(): bool {
+		return CORTEXT_VERSION === get_option( self::TOP_LEVEL_OPTION );
+	}
+
+	/**
+	 * Runs the batches of a step until none is left or the time is up.
+	 *
+	 * @param callable():bool $step     Handles a batch and returns whether documents may be left.
+	 * @param float           $deadline When to stop, as `microtime( true )`.
+	 * @return bool Whether the step finished.
+	 */
+	private static function finish( callable $step, float $deadline ): bool {
+		do {
+			$more = $step();
+		} while ( $more && microtime( true ) < $deadline );
+
+		return ! $more;
 	}
 
 	/**
@@ -142,7 +172,7 @@ final class Migrations {
 		$query = new WP_Query(
 			array(
 				'post_type'              => Document::POST_TYPE,
-				'post_status'            => self::statuses(),
+				'post_status'            => Documents::ALL_STATUSES,
 				'post_parent'            => 0,
 				'post__not_in'           => $this->kept_in_tree(),
 				// Full posts rather than ids: adding meta looks each post up,
@@ -176,6 +206,40 @@ final class Migrations {
 	}
 
 	/**
+	 * Marks the top-level documents saved by a version of Cortext that doesn't
+	 * do it on every save, as `DocumentPlacement` does.
+	 */
+	private function mark_top_level_documents(): bool {
+		$query = new WP_Query(
+			array(
+				'post_type'              => Document::POST_TYPE,
+				'post_status'            => Documents::ALL_STATUSES,
+				'post_parent'            => 0,
+				'posts_per_page'         => $this->batch_size,
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+				'meta_query'             => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					DocumentPlacement::in_tree_meta_clause(),
+					array(
+						'key'     => DocumentPlacement::TOP_LEVEL_META,
+						'compare' => 'NOT EXISTS',
+					),
+				),
+			)
+		);
+
+		foreach ( $query->posts as $document ) {
+			add_post_meta( (int) $document->ID, DocumentPlacement::TOP_LEVEL_META, '1' );
+			wp_cache_delete( (int) $document->ID, 'posts' );
+		}
+
+		return count( $query->posts ) >= $this->batch_size;
+	}
+
+	/**
 	 * Collections, and top-level documents with documents under them. Nested
 	 * parents are left out: the batch query only takes top-level documents.
 	 *
@@ -186,7 +250,7 @@ final class Migrations {
 			$children = new WP_Query(
 				array(
 					'post_type'              => Document::POST_TYPE,
-					'post_status'            => self::statuses(),
+					'post_status'            => Documents::ALL_STATUSES,
 					'post_parent__not_in'    => array( 0 ),
 					'fields'                 => 'id=>parent',
 					'posts_per_page'         => -1,
@@ -217,7 +281,7 @@ final class Migrations {
 		$query = new WP_Query(
 			array(
 				'post_type'              => Document::POST_TYPE,
-				'post_status'            => self::statuses(),
+				'post_status'            => Documents::ALL_STATUSES,
 				'fields'                 => 'ids',
 				'posts_per_page'         => 1,
 				'no_found_rows'          => true,
@@ -227,14 +291,5 @@ final class Migrations {
 		);
 
 		return array() !== $query->posts;
-	}
-
-	/**
-	 * Every status a document keeps between requests.
-	 *
-	 * @return string[]
-	 */
-	private static function statuses(): array {
-		return array_merge( Documents::DEFAULT_STATUSES, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ) );
 	}
 }

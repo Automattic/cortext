@@ -2,7 +2,10 @@ import {
 	COLLECTION_QUERY,
 	FULL_PAGE_COLLECTION_QUERY,
 } from '../../src/collections';
-import { ACTIVE_PAGES_QUERY } from '../../src/components/page-queries';
+import {
+	ACTIVE_PAGES_QUERY,
+	ancestorsQuery,
+} from '../../src/components/page-queries';
 
 function fieldsOf( query ) {
 	return query._fields.split( ',' );
@@ -14,13 +17,16 @@ function fieldsOf( query ) {
 const EXPENSIVE_FIELDS = [ 'content', 'excerpt', 'cortext_has_tree_children' ];
 
 describe( 'shell document list queries', () => {
-	it( 'asks for the fields the pages list consumers read', () => {
-		expect( fieldsOf( ACTIVE_PAGES_QUERY ) ).toEqual( [
+	it( 'asks for the fields the breadcrumb reads', () => {
+		expect( fieldsOf( ancestorsQuery( 4 ) ) ).toEqual( [
 			'id',
 			'parent',
-			'menu_order',
+			'status',
 			'slug',
 			'title',
+			'meta',
+			'cortext_in_tree',
+			'crtxt_trait',
 		] );
 	} );
 
@@ -38,6 +44,7 @@ describe( 'shell document list queries', () => {
 
 	it.each( [
 		[ 'pages', ACTIVE_PAGES_QUERY ],
+		[ 'ancestors', ancestorsQuery( 4 ) ],
 		[ 'collections', COLLECTION_QUERY ],
 	] )( 'keeps expensive and nested fields out of %s', ( _name, query ) => {
 		const fields = fieldsOf( query );

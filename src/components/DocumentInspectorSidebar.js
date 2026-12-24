@@ -17,6 +17,7 @@ import {
 	useEntityRecord,
 	store as coreStore,
 } from '@wordpress/core-data';
+import { useViewportMatch } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
@@ -69,6 +70,7 @@ import useHoldUntil from '../hooks/useHoldUntil';
 import useInspectorScope, {
 	getInspectorScope,
 } from '../hooks/useInspectorScope';
+import { isPhoneScreen } from '../hooks/usePhoneScreen';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import { RevisionHistoryList } from './RevisionHistoryList';
@@ -330,11 +332,15 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		'featured_media',
 		postId
 	);
-	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
+	const { record: media, hasResolved: hasResolvedMedia } = useEntityRecord(
 		'root',
 		'media',
-		featuredId || 0
+		featuredId || 0,
+		{ enabled: Boolean( featuredId ) }
 	);
+	// The request starts a moment after picking an image, so that counts as
+	// loading too.
+	const isLoadingMedia = featuredId > 0 && ! hasResolvedMedia;
 	const coverBlockId = useSelect(
 		( select ) =>
 			select( blockEditorStore )
@@ -414,14 +420,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		media?.source_url ??
 		null;
 	const showMediaSkeleton = useDelayedFlag(
-		isResolvingMedia && ! src,
+		isLoadingMedia && ! src,
 		120,
 		SKELETON_MIN_VISIBLE_MS
 	);
 	let featuredImagePreview = (
 		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
 	);
-	if ( isResolvingMedia && ! src ) {
+	if ( isLoadingMedia && ! src ) {
 		featuredImagePreview = showMediaSkeleton ? (
 			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
 		) : null;
@@ -550,6 +556,7 @@ export function PageActionsPanel( { postId } ) {
 	const {
 		favorites,
 		setFavorites,
+		toggleFavorite,
 		isResolving: isResolvingFavorites,
 		isUpdating: isFavoriteUpdating,
 	} = useFavorites();
@@ -570,20 +577,13 @@ export function PageActionsPanel( { postId } ) {
 	const togglePageFavorite = useCallback( async () => {
 		setError( null );
 		try {
-			await setFavorites( ( current ) => {
-				const nextIsFavorite = current.some(
-					( favorite ) => favorite.id === postId
-				);
-				return nextIsFavorite
-					? current.filter( ( favorite ) => favorite.id !== postId )
-					: [ ...current, { id: postId } ];
-			} );
+			await toggleFavorite( postId );
 		} catch ( err ) {
 			setError(
 				err?.message ?? __( "Couldn't update favorites.", 'cortext' )
 			);
 		}
-	}, [ postId, setFavorites ] );
+	}, [ postId, toggleFavorite ] );
 
 	const setAsHome = useCallback( async () => {
 		if ( isHome ) {
@@ -899,7 +899,8 @@ export default function DocumentInspectorSidebar( {
 	const { record: currentRecord } = useEntityRecord(
 		'postType',
 		postType,
-		postId || 0
+		postId || 0,
+		{ enabled: Boolean( postId ) }
 	);
 	const isCollection = definesTrait( currentRecord );
 	const { isRevisionsMode, currentRevisionId, selectRevision } =
@@ -964,7 +965,8 @@ export default function DocumentInspectorSidebar( {
 		selectedTabId = activeArea;
 	}
 	const scope = useInspectorScope();
-	const { enableComplementaryArea } = useDispatch( interfaceStore );
+	const { enableComplementaryArea, disableComplementaryArea } =
+		useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
 			enableComplementaryArea( scope, DOCUMENT_INSPECTOR );
@@ -991,6 +993,16 @@ export default function DocumentInspectorSidebar( {
 		[ enableComplementaryArea, scope ]
 	);
 
+	// On a narrow screen the list covers the document, so it makes way for the
+	// version picked in it.
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	const openRevision = ( revisionId ) => {
+		selectRevision( revisionId );
+		if ( isNarrow ) {
+			disableComplementaryArea( scope );
+		}
+	};
+
 	// History is a sidebar of its own, with just its list.
 	const historyTabs = [
 		{ id: REVISION_HISTORY_PANEL, label: __( 'History', 'cortext' ) },
@@ -1011,7 +1023,7 @@ export default function DocumentInspectorSidebar( {
 			<InspectorComplementaryArea
 				identifier={ DOCUMENT_INSPECTOR }
 				title={ documentTabLabel }
-				isActiveByDefault
+				isActiveByDefault={ ! isPhoneScreen() }
 				tabs={ tabs }
 			>
 				{ isTemplate ? (
@@ -1043,7 +1055,7 @@ export default function DocumentInspectorSidebar( {
 						currentRevisionId={ currentRevisionId }
 						postId={ postId }
 						postType={ postType }
-						selectRevision={ selectRevision }
+						selectRevision={ openRevision }
 					/>
 				</InspectorComplementaryArea>
 			) }

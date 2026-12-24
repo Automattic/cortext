@@ -14,6 +14,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalText as Text,
 } from '@wordpress/components';
+import { useViewportMatch } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import {
 	CharacterCount,
@@ -33,6 +34,7 @@ import { __ } from '@wordpress/i18n';
 import { ESCAPE } from '@wordpress/keycodes';
 
 import useCanvasDropPreview from '../hooks/useCanvasDropPreview';
+import useCloseWatcher from '../hooks/useCloseWatcher';
 import { unlock } from '../lock-unlock';
 import { DEFAULT_HEADER_BLOCK_NAMES } from './EditorBody';
 
@@ -127,6 +129,8 @@ export default function CortextListViewSidebar( { isLocked = false } ) {
 		setIsListViewOpened( false );
 		toggle?.focus();
 	}, [ setIsListViewOpened ] );
+	// On a narrow screen it covers the document.
+	useCloseWatcher( useViewportMatch( 'medium', '<' ), close );
 	const onKeyDown = useCallback(
 		( event ) => {
 			if ( event.keyCode === ESCAPE && ! event.defaultPrevented ) {

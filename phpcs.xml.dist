@@ -13,6 +13,9 @@
 	<arg name="colors"/>
 	<arg value="sp"/>
 
+	<!-- A full run needs more than PHP's default 128 MB. -->
+	<ini name="memory_limit" value="1G"/>
+
 	<config name="minimum_wp_version" value="7.0"/>
 	<config name="testVersion" value="8.1-"/>
 

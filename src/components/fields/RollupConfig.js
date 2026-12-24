@@ -117,7 +117,8 @@ export default function RollupConfig( {
 	const { record: targetCollection } = useEntityRecord(
 		'postType',
 		'crtxt_document',
-		targetCollectionId ?? 0
+		targetCollectionId ?? 0,
+		{ enabled: Boolean( targetCollectionId ) }
 	);
 	const targetFieldIds = useMemo( () => {
 		const raw = targetCollection?.meta?.cortext_fields;

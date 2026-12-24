@@ -109,21 +109,34 @@ export function rowRoute( ref ) {
 	return slug ? `${ slug }-${ rowId }` : String( rowId );
 }
 
-export function rowHref( ref ) {
-	const route = rowRoute( ref );
-	if ( ! route ) {
-		return '#';
-	}
+/**
+ * Address of a page of the app.
+ *
+ * @param {string} route Path in the app, like `roadmap-42`.
+ * @return {string} Its wp-admin URL.
+ */
+export function appHref( route ) {
 	const adminUrl = window.cortextSettings?.adminUrl ?? '/wp-admin/';
 	const menuSlug = window.cortextSettings?.menuSlug ?? 'cortext';
 	const base = adminUrl.endsWith( '/' ) ? adminUrl : `${ adminUrl }/`;
 	const params = new URLSearchParams();
 	params.set( 'page', menuSlug );
 	params.set( 'p', `/${ route }` );
-	const collectionId = Number( ref?.collectionId );
-	if ( collectionId > 0 ) {
-		params.set( 'collection', String( collectionId ) );
-		params.set( 'collectionRow', String( ref.id ) );
-	}
 	return `${ base }admin.php?${ params.toString() }`;
+}
+
+export function rowHref( ref ) {
+	const route = rowRoute( ref );
+	if ( ! route ) {
+		return '#';
+	}
+	const collectionId = Number( ref?.collectionId );
+	const source =
+		collectionId > 0
+			? `&${ new URLSearchParams( {
+					collection: String( collectionId ),
+					collectionRow: String( ref.id ),
+			  } ).toString() }`
+			: '';
+	return appHref( route ) + source;
 }

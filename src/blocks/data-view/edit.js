@@ -43,6 +43,7 @@ import AddFieldPopover from '../../components/fields/AddFieldPopover';
 import CollectionPicker from './CollectionPicker';
 import { useEditorSurface } from '../../components/EditorSurfaceContext';
 import { useCreateCollectionDocument } from '../../documents';
+import { documentFeatures } from '../../documents/capabilities';
 import { toDataViewId } from '../../hooks/fieldIds';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import useCollectionViews from '../../hooks/useCollectionViews';
@@ -57,7 +58,11 @@ import {
 	ROW_DETAIL_MODE_ICONS,
 	ROW_DETAIL_MODE_LABELS,
 } from '../../components/rowDetailUtils';
-import { BOARD_LAYOUT_TYPE } from '../../components/dataViewLayouts';
+import {
+	BOARD_LAYOUT_TYPE,
+	CALENDAR_LAYOUT_TYPE,
+	isCortextLayout,
+} from '../../components/dataViewLayouts';
 import {
 	createDefaultViewConfig,
 	normalizeViewConfig,
@@ -97,11 +102,12 @@ function CollectionCreator( { onCreate } ) {
 	const canCreate = title.trim() && ! isSaving;
 
 	// Nest the new collection under the current page so it appears beneath it
-	// in the sidebar tree, matching how the user got here.
-	const ownerPageId = useSelect(
-		( select ) => select( editorStore ).getCurrentPostId(),
-		[]
-	);
+	// in the sidebar tree, matching how the user got here. A collection can't
+	// hold other documents, so from one it goes to the top level.
+	const ownerPageId = useSelect( ( select ) => {
+		const owner = select( editorStore ).getCurrentPost();
+		return documentFeatures( owner ).canCreateChild ? owner?.id : null;
+	}, [] );
 
 	const createCollection = async () => {
 		if ( ! canCreate ) {
@@ -114,7 +120,6 @@ function CollectionCreator( { onCreate } ) {
 		try {
 			const collection = await create( {
 				title: title.trim(),
-				status: 'private',
 				...( ownerPageId ? { parent: ownerPageId } : {} ),
 			} );
 			onCreate( collection );
@@ -274,9 +279,12 @@ function CollectionInspectorControls( {
 	};
 	const defaultDensity =
 		activeLayoutType === 'table' ? 'compact' : 'balanced';
-	const showDensityControl = [ 'table', 'grid', BOARD_LAYOUT_TYPE ].includes(
-		activeLayoutType
-	);
+	const showDensityControl = [
+		'table',
+		'grid',
+		BOARD_LAYOUT_TYPE,
+		CALENDAR_LAYOUT_TYPE,
+	].includes( activeLayoutType );
 
 	// Checked fields follow the table order. Unchecked fields keep schema order.
 	const visibleFieldsInOrder = visibleFieldIds
@@ -388,13 +396,19 @@ function CollectionInspectorControls( {
 								) }
 								renderContent={ ( { onClose } ) => (
 									<div className="cortext-data-view-toolbar-popover__content">
-										<AddFieldPopover
+										{ /* CanvasOwnerInspector's slot renders outside
+										     the block, so the form gets its own fields. */ }
+										<CollectionFieldsProvider
 											collectionId={ collectionId }
-											onCreate={ ( created ) => {
-												onFieldCreated?.( created );
-												onClose();
-											} }
-										/>
+										>
+											<AddFieldPopover
+												collectionId={ collectionId }
+												onCreate={ ( created ) => {
+													onFieldCreated?.( created );
+													onClose();
+												} }
+											/>
+										</CollectionFieldsProvider>
 									</div>
 								) }
 							/>
@@ -470,7 +484,7 @@ function CollectionInspectorControls( {
 								__nextHasNoMarginBottom
 							/>
 						) }
-						{ activeLayoutType !== BOARD_LAYOUT_TYPE && (
+						{ ! isCortextLayout( activeLayoutType ) && (
 							<SelectControl
 								label={ __( 'Per page', 'cortext' ) }
 								value={ String( view?.perPage ?? 25 ) }

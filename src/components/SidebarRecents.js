@@ -1,12 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { Button } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
-import {
-	useCallback,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-} from '@wordpress/element';
+import { useCallback, useLayoutEffect, useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { SidebarListSkeleton } from './Skeleton';
@@ -100,7 +95,8 @@ function SidebarRecentsRow( {
 	const { record } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		recent.id || 0
+		recent.id || 0,
+		{ enabled: Boolean( recent.id ) }
 	);
 	const merged = record ? { ...recent, ...record } : recent;
 	const { listIcon } = useDocumentRecord( merged );
@@ -154,22 +150,14 @@ function SidebarRecentsRow( {
 	);
 }
 
-export default function SidebarRecents( { hiddenDocumentIds } ) {
+export default function SidebarRecents( { onPick } ) {
 	const navigate = useNavigate();
 	const { recents, isResolving } = useRecents();
-	const visibleRecents = useMemo( () => {
-		if ( ! hiddenDocumentIds?.size ) {
-			return recents;
-		}
-		return recents.filter(
-			( recent ) => ! hiddenDocumentIds.has( Number( recent.id ) )
-		);
-	}, [ hiddenDocumentIds, recents ] );
 	const recentNodes = useRef( new Map() );
 	const previousRects = useRef( new Map() );
 	const hasCompletedInitialLoad = useRef( false );
 	const labelCounts = new Map();
-	visibleRecents.forEach( ( recent ) => {
+	recents.forEach( ( recent ) => {
 		const label = recentDisplayTitle( recent );
 		labelCounts.set( label, ( labelCounts.get( label ) ?? 0 ) + 1 );
 	} );
@@ -193,8 +181,9 @@ export default function SidebarRecents( { hiddenDocumentIds } ) {
 				to: '/$',
 				params: { _splat: recent.path },
 			} );
+			onPick?.();
 		},
-		[ navigate ]
+		[ navigate, onPick ]
 	);
 
 	useLayoutEffect( () => {
@@ -238,27 +227,27 @@ export default function SidebarRecents( { hiddenDocumentIds } ) {
 		if ( ! isResolving ) {
 			hasCompletedInitialLoad.current = true;
 		}
-	}, [ isResolving, visibleRecents ] );
+	}, [ isResolving, recents ] );
 
 	const showSkeleton = useDelayedFlag(
-		isResolving && visibleRecents.length === 0,
+		isResolving && recents.length === 0,
 		120,
 		SKELETON_MIN_VISIBLE_MS
 	);
 
 	return (
 		<>
-			{ isResolving && visibleRecents.length === 0 && showSkeleton && (
+			{ isResolving && recents.length === 0 && showSkeleton && (
 				<SidebarListSkeleton itemCount={ 3 } />
 			) }
-			{ ! isResolving && visibleRecents.length === 0 && (
+			{ ! isResolving && recents.length === 0 && (
 				<p className="cortext-sidebar__empty">
 					{ __( 'No recent activity yet.', 'cortext' ) }
 				</p>
 			) }
-			{ visibleRecents.length > 0 && (
+			{ recents.length > 0 && (
 				<ul className="cortext-sidebar__list cortext-sidebar__recents-list">
-					{ visibleRecents.map( ( recent ) => {
+					{ recents.map( ( recent ) => {
 						const key = recentKey( recent );
 						return (
 							<SidebarRecentsRow

@@ -1813,3 +1813,79 @@ tr:has(.cortext-title-cell--is-opening)
 	border-start-start-radius: 0;
 	border-end-start-radius: 0;
 }
+
+// On a narrow screen the view tabs take a line of their own over the view's
+// controls. It's the screen that counts, not the canvas: a side peek on a wide
+// one can be this narrow too.
+.cortext-data-view[data-narrow] .dataviews__view-actions:has(.cortext-collection-view-toolbar) {
+	flex-wrap: wrap;
+
+	> .cortext-collection-view-toolbar {
+		flex-basis: 100%;
+		margin-inline-end: 0;
+	}
+
+	> .dataviews__search {
+		flex: 1 1 0;
+		// Where the search would be too small to type in, it takes a line too.
+		min-width: 112px;
+		justify-content: flex-start;
+	}
+
+	> :not(.dataviews__search, .cortext-collection-view-toolbar) {
+		margin-inline-start: auto;
+	}
+}
+
+// Open stays at the visible end of the title however wide its column is.
+// Tapping the title edits it, so this is the way into the row.
+.cortext-data-view[data-narrow] .dataviews-view-table tbody {
+
+	tr {
+		--cortext-row-surface: var(--cortext-canvas-surface);
+	}
+
+	tr:is(:hover, .is-hovered, :has(.cortext-title-cell--is-open, .cortext-title-cell--is-opening)) {
+		--cortext-row-surface: var(--cortext-surface-hover);
+	}
+
+	tr.is-selected {
+		--cortext-row-surface: var(--cortext-surface-selected);
+	}
+
+	// Clip, not hidden: a hidden box would hold the sticky button.
+	td:has(.cortext-title-cell__open) {
+		overflow: clip;
+	}
+
+	.cortext-title-cell--with-open-action {
+		display: flex;
+	}
+
+	.cortext-editable-cell {
+		flex: 1 1 0;
+	}
+
+	.cortext-title-cell__open.components-button {
+		position: sticky;
+		// Clear of the actions column, sticky at the same edge.
+		inset-inline-end: $grid-unit-50 + $grid-unit-05;
+		flex: 0 0 auto;
+		isolation: isolate;
+
+		&::before {
+			content: "";
+			position: absolute;
+			inset-block: 0;
+			// Up to the actions column, so no text shows in between.
+			inset-inline: 0 (-$grid-unit-05);
+			z-index: -1;
+			background: var(--cortext-row-surface);
+		}
+	}
+
+	// The veil the cell takes under the pointer, or under the last tap.
+	td:hover .cortext-title-cell__open.components-button::before {
+		box-shadow: $table-cell-hover-veil;
+	}
+}

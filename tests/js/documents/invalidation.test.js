@@ -12,8 +12,21 @@ import {
 } from '../../../src/collections';
 import {
 	afterDocumentTrash,
+	afterImport,
 	applyInvalidationPack,
 } from '../../../src/documents/invalidation';
+
+it( 'gives an empty workspace its home once an import adds documents', () => {
+	const invalidateResolution = jest.fn();
+
+	applyInvalidationPack( invalidateResolution, afterImport );
+
+	expect( invalidateResolution ).toHaveBeenCalledWith( 'getEntityRecords', [
+		'postType',
+		POST_TYPE,
+		HOME_FALLBACK_QUERY,
+	] );
+} );
 
 describe( 'afterDocumentTrash', () => {
 	it( 'refreshes the home fallback so it cannot point at a hidden document', () => {

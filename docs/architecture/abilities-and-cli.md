@@ -13,6 +13,7 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/collection-documents-query` | Returns the documents in a collection with their property values, searched, filtered and sorted. |
 | `cortext/document-get` | Returns one document with its property values and its content as text. |
 | `cortext/document-create` | Creates a document, at the top level or under another one. |
+| `cortext/collection-create` | Creates an empty collection, at the top level or under another document. |
 | `cortext/collection-document-create` | Creates a document in a collection, with optional property values. |
 | `cortext/document-update` | Changes a document's property values. Properties left out keep theirs. |
 | `cortext/document-rename` | Changes a document's title. |
@@ -21,6 +22,17 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/document-archive` | Archives a document and the documents inside it. |
 | `cortext/document-unarchive` | Brings an archived document and the documents inside it back. |
 | `cortext/document-trash` | Moves a document and the documents inside it to Trash. Never deletes for good. |
+| `cortext/document-restore` | Brings a document back from Trash, with the documents moved there with it. |
+| `cortext/document-duplicate` | Copies a document next to it. A collection is copied with its properties, but without the documents in it. |
+| `cortext/document-lock` | Locks a document, so its content and properties can't be changed. |
+| `cortext/document-unlock` | Unlocks a document, so it can be edited again. |
+| `cortext/document-favorite` | Adds a document to the current user's favorites. |
+| `cortext/document-unfavorite` | Removes a document from the current user's favorites. |
+| `cortext/document-publish` | Makes a document public, along with the collections it shows. |
+| `cortext/document-unpublish` | Makes a public document private again. The collections it shows stay public. |
+| `cortext/document-icon-update` | Changes or removes a document's icon. |
+| `cortext/document-cover-update` | Changes or removes a document's cover image. |
+| `cortext/property-create` | Adds a property to a collection. |
 
 The first three return the results in `items`, and how many there are in `pagination` (`total` and `total_pages`), like WordPress's own query abilities. The two that return documents take the page to read in `pagination` too (`page` and `per_page`).
 

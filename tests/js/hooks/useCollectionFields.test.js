@@ -113,6 +113,31 @@ describe( 'useCollectionFields', () => {
 		expect( result.current.isResolving ).toBe( true );
 	} );
 
+	it.each( [ null, undefined, 0 ] )(
+		'requests nothing and reports no loading for the ID %s',
+		( id ) => {
+			// What core-data returns while the hook is disabled.
+			collectionState = {
+				record: null,
+				isResolving: false,
+				hasResolved: false,
+			};
+			fieldsState = { ...collectionState, records: null };
+
+			const { result } = renderHook( () => useCollectionFields( id ) );
+
+			expect( useEntityRecord ).toHaveBeenLastCalledWith(
+				'postType',
+				'crtxt_document',
+				0,
+				{ enabled: false }
+			);
+			expect( result.current.isResolving ).toBe( false );
+			expect( result.current.fieldsResolved ).toBe( false );
+			expect( result.current.collection ).toBeNull();
+		}
+	);
+
 	it( 'offers the current user in the person filters', () => {
 		collectionState = {
 			...collectionState,

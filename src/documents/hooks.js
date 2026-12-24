@@ -33,6 +33,10 @@ import {
 	unarchiveDocument,
 	freezeDocument,
 	unfreezeDocument,
+	publishDocument,
+	unpublishDocument,
+	setDocumentIcon,
+	setDocumentCover,
 	permanentlyDeleteDocument,
 	emptyTrash,
 } from './actions';
@@ -197,6 +201,26 @@ export function useDocumentActions() {
 		[ ctx ]
 	);
 
+	const publish = useCallback(
+		async ( record ) => publishDocument( record, ctx ),
+		[ ctx ]
+	);
+
+	const unpublish = useCallback(
+		async ( record ) => unpublishDocument( record, ctx ),
+		[ ctx ]
+	);
+
+	const setIcon = useCallback(
+		async ( record, icon ) => setDocumentIcon( record, icon, ctx ),
+		[ ctx ]
+	);
+
+	const setCover = useCallback(
+		async ( record, cover ) => setDocumentCover( record, cover, ctx ),
+		[ ctx ]
+	);
+
 	const permanentDelete = useCallback(
 		async ( record ) => permanentlyDeleteDocument( record, ctx ),
 		[ ctx ]
@@ -218,6 +242,10 @@ export function useDocumentActions() {
 			unarchive,
 			freeze,
 			unfreeze,
+			publish,
+			unpublish,
+			setIcon,
+			setCover,
 			permanentDelete,
 			emptyTrash: emptyTrashAction,
 		} ),
@@ -231,6 +259,10 @@ export function useDocumentActions() {
 			unarchive,
 			freeze,
 			unfreeze,
+			publish,
+			unpublish,
+			setIcon,
+			setCover,
 			permanentDelete,
 			emptyTrashAction,
 		]
@@ -261,9 +293,12 @@ export function useDocumentRecord( record ) {
  * @param {Object}   [options]
  * @param {Function} [options.onError] Called with a message (or `null`) when a
  *                                     toggle attempt fails or is retried.
+ * @return {Object} `isFavorite`, `disabled` and `toggle`, which resolves true
+ *                  once the change is saved.
  */
 export function useFavoriteToggle( { onError } = {} ) {
-	const { favorites, isResolving, isUpdating, setFavorites } = useFavorites();
+	const { favorites, isResolving, isUpdating, toggleFavorite } =
+		useFavorites();
 
 	const favoriteKeys = useMemo(
 		() =>
@@ -290,19 +325,10 @@ export function useFavoriteToggle( { onError } = {} ) {
 			if ( ! ident ) {
 				return;
 			}
-			const key = favoriteKey( ident );
 			onError?.( null );
 			try {
-				await setFavorites( ( current ) => {
-					const exists = current.some(
-						( favorite ) => favoriteKey( favorite ) === key
-					);
-					return exists
-						? current.filter(
-								( favorite ) => favoriteKey( favorite ) !== key
-						  )
-						: [ ...current, ident ];
-				} );
+				await toggleFavorite( ident.id );
+				return true;
 			} catch ( err ) {
 				onError?.(
 					err?.message ??
@@ -310,7 +336,7 @@ export function useFavoriteToggle( { onError } = {} ) {
 				);
 			}
 		},
-		[ disabled, onError, setFavorites ]
+		[ disabled, onError, toggleFavorite ]
 	);
 
 	return useMemo(

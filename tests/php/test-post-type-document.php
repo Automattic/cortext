@@ -1823,6 +1823,16 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'order', $args );
 	}
 
+	public function test_apply_trait_filters_matches_nothing_without_ancestors(): void {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_ancestors_of', $this->create_document() );
+
+		$args = ( new Document() )->apply_trait_filters( array(), $request );
+
+		// An empty `post__in` would match every document.
+		$this->assertSame( array( 0 ), $args['post__in'] );
+	}
+
 	public function test_expose_trait_filter_params_lists_the_filter_params(): void {
 		$params = ( new Document() )->expose_trait_filter_params( array() );
 
@@ -1840,6 +1850,9 @@ final class Test_Post_Type_Document extends BaseTestCase {
 
 		$this->assertArrayHasKey( 'cortext_tree_order', $params );
 		$this->assertSame( 'boolean', $params['cortext_tree_order']['type'] );
+
+		$this->assertArrayHasKey( 'cortext_ancestors_of', $params );
+		$this->assertSame( 'integer', $params['cortext_ancestors_of']['type'] );
 	}
 
 	private function create_document( array $args = array() ): int {

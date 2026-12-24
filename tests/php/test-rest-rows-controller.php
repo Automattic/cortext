@@ -157,6 +157,22 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertFalse( $rows[ $editor_row ] );
 	}
 
+	public function test_the_app_hears_whether_the_user_can_add_rows(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_collection_fixture( 'editor-published', 'number', 'publish' );
+		$read    = fn( string $context ): array => $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => $context,
+			)
+		)->get_data()['collection'];
+		$this->assertTrue( $read( 'edit' )['can_add_rows'] );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertFalse( $read( 'edit' )['can_add_rows'] );
+		$this->assertArrayNotHasKey( 'can_add_rows', $read( 'view' ) );
+	}
+
 	public function test_edit_context_lets_an_editor_read_another_users_private_collection(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'author-private' );

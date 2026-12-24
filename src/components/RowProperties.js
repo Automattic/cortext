@@ -13,9 +13,8 @@
 import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { Button, CheckboxControl } from '@wordpress/components';
-import { useMergeRefs } from '@wordpress/compose';
-import { store as coreStore } from '@wordpress/core-data';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { useMergeRefs, useViewportMatch } from '@wordpress/compose';
+import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
 	Fragment,
@@ -70,7 +69,7 @@ import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
-import { saveRowDocumentField } from './rowDocumentMutations';
+import { useSaveRowDocumentField } from './rowDocumentMutations';
 import { isComposingEvent } from '../utils/keyboard';
 import { linkAddress, showsUrlTitle } from '../utils/urlLabel';
 import { useActiveEditor } from './ActiveEditorContext';
@@ -1281,7 +1280,10 @@ export default function RowProperties( {
 		updateFieldFormat,
 		refreshRows,
 	} = useContext( RowMutationContext );
-	const { saveEntityRecord } = useDispatch( coreStore );
+	const saveRowDocumentField = useSaveRowDocumentField();
+	const stackedClass = useViewportMatch( 'small', '<' )
+		? ' cortext-row-detail__properties--stacked'
+		: '';
 	const [ localOptionOverrides, setLocalOptionOverrides ] = useState( {} );
 	const [ localFormatOverrides, setLocalFormatOverrides ] = useState( {} );
 	const [ activeLayoutFieldId, setActiveLayoutFieldId ] = useState( null );
@@ -1464,13 +1466,12 @@ export default function RowProperties( {
 		( nextRowId, fieldId, value ) =>
 			saveRowField
 				? saveRowField( nextRowId, fieldId, value )
-				: saveRowDocumentField(
-						saveEntityRecord,
-						nextRowId,
-						fieldId,
-						value
-				  ),
-		[ saveEntityRecord, saveRowField ]
+				: // The router and the editor record the open document in
+				  // Recents, not each property saved in it.
+				  saveRowDocumentField( nextRowId, fieldId, value, {
+						recordRecent: false,
+				  } ),
+		[ saveRowDocumentField, saveRowField ]
 	);
 
 	const trackFieldSave = useCallback( ( save ) => {
@@ -2129,7 +2130,7 @@ export default function RowProperties( {
 	const rows = (
 		<div
 			ref={ rowsRef }
-			className="cortext-row-detail__properties cortext-row-detail__properties--rows"
+			className={ `cortext-row-detail__properties cortext-row-detail__properties--rows${ stackedClass }` }
 			aria-label={ fieldCountLabel }
 			aria-disabled={ saveLockedForRender || undefined }
 		>
@@ -2182,7 +2183,10 @@ export default function RowProperties( {
 			>
 				{ rows }
 			</SortableContext>
-			<DragOverlay dropAnimation={ dropAnimation }>
+			<DragOverlay
+				className={ stackedClass.trim() }
+				dropAnimation={ dropAnimation }
+			>
 				{ activeLayoutField ? (
 					<div className="cortext-drag-lift">
 						<RowPropertyDragOverlay

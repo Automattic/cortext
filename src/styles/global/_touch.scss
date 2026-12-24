@@ -1,0 +1,44 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// Phones, in the app and in the editor canvas, which loads this too. The
+// attribute carries the window's size: a media query in the canvas would
+// measure the canvas, which is narrow in a side peek on any screen.
+@media (pointer: coarse) {
+
+	:root[data-cortext-phone] {
+
+		// Safari on iPhone zooms into a field with smaller text when it takes
+		// focus, and stays there. Cortext and WordPress set their own sizes all
+		// over, so this goes above them all.
+		input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+		textarea,
+		select {
+			font-size: 16px !important;
+		}
+
+		// Property names and values beside those fields read at the same size.
+		.cortext-row-detail__properties {
+			--cortext-data-size: 16px;
+
+			font-size: 16px;
+		}
+
+		// A finger needs more than the box and the icon it sees: these take the
+		// whole height of a table's row.
+		.dataviews-view-table__checkbox-column [role="checkbox"]::before {
+			content: "";
+			position: absolute;
+			inset: -#{$grid-unit-15};
+		}
+
+		.dataviews-view-table .cortext-row-action.components-button {
+			height: $grid-unit-50;
+		}
+
+		// Only its icon shows; the other row actions keep their labels.
+		.dataviews-view-table .cortext-title-cell__open.components-button {
+			width: $grid-unit-50;
+			justify-content: center;
+		}
+	}
+}

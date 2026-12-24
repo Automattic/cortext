@@ -1,7 +1,7 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { useCallback } from '@wordpress/element';
-import { useDispatch } from '@wordpress/data';
+import { dispatch, select, useDispatch } from '@wordpress/data';
 
 import { runAbility } from '../abilities/runAbility';
 import { DOCUMENT_POST_TYPE } from '../collections';
@@ -11,13 +11,20 @@ import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidati
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
+import { useRecents } from '../hooks/useRecents';
+import { instantiateTemplate } from '../templates/actions';
+import { countFeature } from '../usageStats';
 import {
 	DOCUMENT_CREATED_EVENT,
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { isInTree } from './capabilities';
 import { cascadeFavorites } from './favorites';
-import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
+import {
+	afterDocumentPublish,
+	afterDocumentTrash,
+	applyInvalidationPack,
+} from './invalidation';
 import {
 	duplicateDocumentRecord,
 	fetchDocumentRecord,
@@ -188,22 +195,27 @@ function reportFailure( ctx, noticeId, fallbackMessage ) {
 // matching the cap the bulk actions themselves use.
 const RESTORE_CONCURRENCY = 4;
 
+// Abilities that bring a document back, with the documents that went with it.
+const BRING_BACK_ABILITIES = {
+	restore: 'cortext/document-restore',
+	unarchive: 'cortext/document-unarchive',
+};
+
 // Brings back documents trashed or archived together, such as a bulk row
 // selection. The lists refresh and the snackbar reports once for the whole
-// batch, and a row that fails does not hide the ones that came back.
+// batch, and a row that fails does not hide the ones that came back. The
+// documents that came back reload when they are next shown, instead of
+// fetching each one here.
 async function restoreDocumentBatch(
 	records,
 	ctx,
-	{ endpoint, failureMessage, successMessage, count = records.length }
+	{ action, failureMessage, successMessage, count = records.length }
 ) {
 	const results = await allSettledWithConcurrency(
 		records,
 		RESTORE_CONCURRENCY,
 		( record ) =>
-			apiFetch( {
-				path: `/cortext/v1/documents/${ record.id }/${ endpoint }`,
-				method: 'POST',
-			} )
+			runAbility( BRING_BACK_ABILITIES[ action ], { id: record.id } )
 	);
 	results.forEach( ( result ) => {
 		if ( result.status === 'fulfilled' ) {
@@ -213,7 +225,7 @@ async function restoreDocumentBatch(
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();
-	notifyDocumentArchiveChanged( { action: endpoint } );
+	notifyDocumentArchiveChanged( { action } );
 	notifyCollectionRowsChanged();
 
 	const failed = results.filter(
@@ -237,7 +249,7 @@ async function restoreDocumentBatch(
 export function restoreDocuments( records, ctx, restoredCount ) {
 	return restoreDocumentBatch( records, ctx, {
 		count: restoredCount,
-		endpoint: 'restore',
+		action: 'restore',
 		failureMessage: ( failed, total ) =>
 			sprintf(
 				/* translators: 1: number of documents that could not be restored, 2: number of documents in the batch */
@@ -263,7 +275,7 @@ export function restoreDocuments( records, ctx, restoredCount ) {
 export function unarchiveDocuments( records, ctx, restoredCount ) {
 	return restoreDocumentBatch( records, ctx, {
 		count: restoredCount,
-		endpoint: 'unarchive',
+		action: 'unarchive',
 		failureMessage: ( failed, total ) =>
 			sprintf(
 				/* translators: 1: number of documents that could not be unarchived, 2: number of documents in the batch */
@@ -358,6 +370,14 @@ function refreshDocumentLists( ctx, parentId ) {
 	notifySidebarTreeChanged( { parentId: Number( parentId ) } );
 }
 
+async function createInTree( ability, input, ctx ) {
+	const created = await runAbility( ability, input );
+	const record = await receiveChangedDocument( created.id, ctx );
+	refreshDocumentLists( ctx, created.parent );
+	notifyProductEvent( DOCUMENT_CREATED_EVENT );
+	return record;
+}
+
 // Pure create: saves the new document and refreshes the lists. Post-create
 // UX (navigation, auto-rename, selection in a block picker) belongs to the
 // caller; this function only owns the persistence and cache invalidation.
@@ -365,12 +385,61 @@ function refreshDocumentLists( ctx, parentId ) {
 //
 // `input` takes `title`, `content` and `parent`. A document without a title
 // starts as a draft.
-export async function createDocument( input, ctx ) {
-	const created = await runAbility( 'cortext/document-create', input );
-	const record = await receiveChangedDocument( created.id, ctx );
-	refreshDocumentLists( ctx, created.parent );
-	notifyProductEvent( DOCUMENT_CREATED_EVENT );
-	return record;
+export function createDocument( input, ctx ) {
+	return createInTree( 'cortext/document-create', input, ctx );
+}
+
+// Creates an empty collection, with its own view, the way `createDocument`
+// creates a page. `input` takes `title` and `parent`.
+export function createCollection( input, ctx ) {
+	return createInTree( 'cortext/collection-create', input, ctx );
+}
+
+// Creates a document in a collection, with optional property values keyed
+// by property (`field-<id>`), and resolves its full record. Refreshing the
+// collection's views is up to the caller, since the table that creates
+// rows refreshes its own page.
+export async function createRowDocument( { collectionId, title, meta }, ctx ) {
+	const created = await runAbility( 'cortext/collection-document-create', {
+		collection: collectionId,
+		...( title ? { title } : {} ),
+		...( meta && Object.keys( meta ).length ? { properties: meta } : {} ),
+	} );
+	return receiveChangedDocument( created.id, ctx );
+}
+
+// Returns a row creator that also records the new row in Recents. Pass
+// `recordRecent: false` when the row opens right away, since the router
+// records that visit.
+export function useCreateRowDocument() {
+	const { receiveEntityRecords } = useDispatch( 'core' );
+	const { touchRecent } = useRecents();
+	return useCallback(
+		async ( { recordRecent = true, ...input } ) => {
+			const created = await createRowDocument( input, {
+				receiveEntityRecords,
+			} );
+			if ( recordRecent ) {
+				touchRecent( { id: created.id } );
+			}
+			return created;
+		},
+		[ receiveEntityRecords, touchRecent ]
+	);
+}
+
+// Returns a function that creates a row from a template, without opening
+// it, and records it in Recents.
+export function useCreateRowFromTemplate() {
+	const { touchRecent } = useRecents();
+	return useCallback(
+		async ( templateId, data ) => {
+			const created = await instantiateTemplate( templateId, data );
+			touchRecent( { id: created?.id } );
+			return created;
+		},
+		[ touchRecent ]
+	);
 }
 
 // Standalone hook for `createDocument`. Any component (sidebar, blocks, etc.)
@@ -389,29 +458,17 @@ export function useCreateDocument() {
 	);
 }
 
-// Create a collection document. The REST layer reads `cortext_collection` while
-// saving, mirrors the trait term, and creates the owner data view. The flag is
-// not stored on the post.
+// Standalone hook for `createCollection`, like `useCreateDocument`.
 export function useCreateCollectionDocument() {
-	const { saveEntityRecord, invalidateResolution } = useDispatch( 'core' );
+	const { receiveEntityRecords, invalidateResolution } =
+		useDispatch( 'core' );
 	return useCallback(
-		async ( input = {} ) => {
-			const created = await saveEntityRecord(
-				'postType',
-				DOCUMENT_POST_TYPE,
-				{ status: 'draft', ...input, cortext_collection: true },
-				{ throwOnError: true }
-			);
-			if ( created?.id ) {
-				refreshDocumentLists(
-					{ invalidateResolution },
-					created.parent ?? input.parent ?? 0
-				);
-				notifyProductEvent( DOCUMENT_CREATED_EVENT );
-			}
-			return created;
-		},
-		[ saveEntityRecord, invalidateResolution ]
+		( input = {} ) =>
+			createCollection( input, {
+				receiveEntityRecords,
+				invalidateResolution,
+			} ),
+		[ receiveEntityRecords, invalidateResolution ]
 	);
 }
 
@@ -662,6 +719,10 @@ export async function duplicateDocument( record, ctx ) {
 			to: '/$',
 			params: { _splat: computeDocumentUri( created ) },
 		} );
+		// The router records the copy when it opens.
+		if ( ! ctx.navigate ) {
+			ctx.touchRecent( { id: created.id } );
+		}
 	}
 	return created;
 }
@@ -764,11 +825,19 @@ export async function trashDocument( record, ctx ) {
 	return deleted;
 }
 
+// Runs the ability that brings a document back and fetches its full record,
+// in the shape the restore and unarchive routes answer with.
+async function bringBackDocument( action, record ) {
+	const { restored, published } = await runAbility(
+		BRING_BACK_ABILITIES[ action ],
+		{ id: record.id }
+	);
+	const post = await fetchDocumentRecord( record.id );
+	return { restored, published, post };
+}
+
 export async function restoreDocument( record, ctx ) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ record.id }/restore`,
-		method: 'POST',
-	} );
+	const response = await bringBackDocument( 'restore', record );
 	syncLifecycleEntityRecords( response, ctx, 'restored' );
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
@@ -825,12 +894,7 @@ export async function archiveDocument( record, ctx ) {
 }
 
 export async function unarchiveDocument( record, ctx ) {
-	const { restored, published } = await runAbility(
-		'cortext/document-unarchive',
-		{ id: record.id }
-	);
-	const post = await fetchDocumentRecord( record.id );
-	const response = { restored, published, post };
+	const response = await bringBackDocument( 'unarchive', record );
 	syncLifecycleEntityRecords( response, ctx, 'restored' );
 	invalidateDocumentLifecycle( ctx );
 	// Unarchiving a collection also brings back rows trashed with another one.
@@ -901,12 +965,11 @@ async function setDocumentFrozen( record, ctx, frozen ) {
 	// Apply the returned record while the editors are still held, so they go
 	// straight from the brief lock to the new state without a flash between.
 	const response = await runWithEditorsLocked( ctx, async () => {
-		const result = await apiFetch( {
-			path: `/cortext/v1/documents/${ record.id }/${
-				frozen ? 'freeze' : 'unfreeze'
-			}`,
-			method: 'POST',
-		} );
+		await runAbility(
+			frozen ? 'cortext/document-lock' : 'cortext/document-unlock',
+			{ id: record.id }
+		);
+		const result = { post: await fetchDocumentRecord( record.id ) };
 		receiveLifecyclePost( result, ctx );
 		return result;
 	} ).catch(
@@ -956,4 +1019,181 @@ export function freezeDocument( record, ctx ) {
 
 export function unfreezeDocument( record, ctx ) {
 	return setDocumentFrozen( record, ctx, false );
+}
+
+export const PUBLISH_NOTICE_ID = 'cortext-document-publish';
+
+function publishedMessage( collectionCount = 0 ) {
+	if ( collectionCount < 1 ) {
+		return __( 'Document published.', 'cortext' );
+	}
+	return sprintf(
+		/* translators: %d: number of collections published along with the document */
+		_n(
+			'Document published, along with %d collection it shows.',
+			'Document published, along with %d collections it shows.',
+			collectionCount,
+			'cortext'
+		),
+		collectionCount
+	);
+}
+
+// Publishes or unpublishes a document. Publishing also publishes the
+// collections the saved content shows, so the open editors save first, then
+// pick up the new status and address from the returned record.
+async function setDocumentPublished( record, ctx, published ) {
+	const response = await runWithEditorsLocked( ctx, async () => {
+		const result = await runAbility(
+			published
+				? 'cortext/document-publish'
+				: 'cortext/document-unpublish',
+			{ id: record.id }
+		);
+		const post = await fetchDocumentRecord( record.id );
+		receiveLifecyclePost( { post }, ctx );
+		( result?.collections ?? [] ).forEach( ( id ) =>
+			ctx.invalidateResolution?.( 'getEntityRecord', [
+				'postType',
+				DOCUMENT_POST_TYPE,
+				Number( id ),
+			] )
+		);
+		return { ...result, post };
+	} );
+	if ( response === false ) {
+		ctx.createErrorNotice?.(
+			published
+				? __(
+						"Couldn't save changes. Publishing was canceled.",
+						'cortext'
+				  )
+				: __(
+						"Couldn't save changes. Unpublishing was canceled.",
+						'cortext'
+				  ),
+			{ id: PUBLISH_NOTICE_ID, type: 'snackbar' }
+		);
+		return null;
+	}
+	applyInvalidationPack( ctx.invalidateResolution, afterDocumentPublish );
+	ctx.createSuccessNotice?.(
+		published
+			? publishedMessage( response.collections?.length ?? 0 )
+			: __( 'Document unpublished.', 'cortext' ),
+		{
+			id: PUBLISH_NOTICE_ID,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				() => setDocumentPublished( record, ctx, ! published ),
+				PUBLISH_NOTICE_ID
+			),
+		}
+	);
+	return response;
+}
+
+export async function publishDocument( record, ctx ) {
+	const response = await setDocumentPublished( record, ctx, true );
+	if ( response ) {
+		countFeature( 'publish' );
+	}
+	return response;
+}
+
+export function unpublishDocument( record, ctx ) {
+	return setDocumentPublished( record, ctx, false );
+}
+
+const ICON_NOTICE_ID = 'cortext-document-icon-notice';
+const COVER_NOTICE_ID = 'cortext-document-cover-notice';
+
+// The editor open on the document keeps its own copy of the blocks, so a
+// removed icon or cover takes its block out there too, the way the editor's
+// own Remove buttons do. An added one gets its block from the editor itself.
+function removeOpenEditorBlock( postId, blockName ) {
+	if ( select( 'core/editor' ).getCurrentPostId() !== postId ) {
+		return;
+	}
+	const block = select( 'core/block-editor' )
+		.getBlocks()
+		.find( ( candidate ) => candidate.name === blockName );
+	if ( ! block ) {
+		return;
+	}
+	const { removeBlock, updateBlockAttributes } =
+		dispatch( 'core/block-editor' );
+	updateBlockAttributes( block.clientId, { lock: {} } );
+	removeBlock( block.clientId, false );
+}
+
+function parseStoredIcon( value ) {
+	try {
+		return value ? JSON.parse( value ) : null;
+	} catch {
+		return null;
+	}
+}
+
+// Changes the icon, given in the shape the document stores it, or removes it
+// with `null`.
+export async function setDocumentIcon( record, icon, ctx ) {
+	const previous = record.meta?.cortext_document_icon ?? '';
+	await runAbility( 'cortext/document-icon-update', { id: record.id, icon } );
+	const updated = await receiveChangedDocument( record.id, ctx );
+	if ( ! icon ) {
+		removeOpenEditorBlock( record.id, 'cortext/document-icon' );
+	}
+	notifySidebarTreeChanged( { parentId: Number( record.parent ?? 0 ) } );
+	notifyCollectionRowsChanged();
+	ctx.createSuccessNotice?.(
+		icon
+			? __( 'Icon changed.', 'cortext' )
+			: __( 'Icon removed.', 'cortext' ),
+		{
+			id: ICON_NOTICE_ID,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				() =>
+					setDocumentIcon(
+						updated,
+						parseStoredIcon( previous ),
+						ctx
+					),
+				ICON_NOTICE_ID
+			),
+		}
+	);
+	return updated;
+}
+
+// Changes the cover to an image from the media library, or removes it with 0.
+export async function setDocumentCover( record, cover, ctx ) {
+	const previous = record.featured_media ?? 0;
+	await runAbility( 'cortext/document-cover-update', {
+		id: record.id,
+		cover,
+	} );
+	const updated = await receiveChangedDocument( record.id, ctx );
+	if ( ! cover ) {
+		removeOpenEditorBlock( record.id, 'cortext/document-cover' );
+	}
+	notifyCollectionRowsChanged();
+	ctx.createSuccessNotice?.(
+		cover
+			? __( 'Cover changed.', 'cortext' )
+			: __( 'Cover removed.', 'cortext' ),
+		{
+			id: COVER_NOTICE_ID,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				() => setDocumentCover( updated, previous, ctx ),
+				COVER_NOTICE_ID
+			),
+		}
+	);
+	return updated;
 }

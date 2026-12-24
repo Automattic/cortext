@@ -7,14 +7,15 @@ import { useRefEffect } from '@wordpress/compose';
 // disabled, so they aren't stops.
 const VALUE_SELECTOR =
 	'.cortext-editable-cell__shell[role="button"], .cortext-cell-checkbox input:not([disabled])';
+const CARDS_SELECTOR = '.cortext-board, .cortext-calendar';
 const STOP_SELECTOR = `${ VALUE_SELECTOR }, .cortext-title-cell__open`;
 
 /**
  * Moves focus to the editable value before or after an element, in the
  * order they show on screen. The value takes focus without opening.
  *
- * Board cards leave empty values out and have buttons between the rest, so
- * Tab doesn't jump from value to value there.
+ * Board and calendar cards leave empty values out and have buttons
+ * between the rest, so Tab doesn't jump from value to value there.
  *
  * @param {Element} from      Where to start: a value, or the cell around it.
  * @param {number}  direction 1 for the next value, -1 for the previous one.
@@ -27,7 +28,7 @@ export function focusAdjacentValue(
 	selector = VALUE_SELECTOR
 ) {
 	const root = from.closest( '.cortext-data-view' );
-	if ( ! root || from.closest( '.cortext-board' ) ) {
+	if ( ! root || from.closest( CARDS_SELECTOR ) ) {
 		return false;
 	}
 	const side =

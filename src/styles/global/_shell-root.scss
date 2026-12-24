@@ -94,7 +94,7 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	isolation: isolate;
 	display: grid;
 	grid-template-columns: var(--cortext-shell-sidebar-track-width) minmax(0, 1fr);
-	height: 100vh;
+	height: 100%;
 	transition: grid-template-columns var(--cortext-transition-fast) ease;
 }
 
@@ -108,6 +108,33 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 // root, so toggling back restores it.
 .cortext-root[data-sidebar-collapsed="true"] .cortext-shell {
 	--cortext-shell-sidebar-track-width: var(--cortext-sidebar-width-rail);
+}
+
+// Narrow screens give the whole width to the document, and the sidebar opens
+// over it (see useSidebarDrawer).
+.cortext-root .cortext-shell.has-sidebar-drawer {
+	--cortext-shell-sidebar-track-width: 0px;
+
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.cortext-sidebar-scrim {
+	position: absolute;
+	z-index: 29;
+	inset: 0;
+	background: var(--cortext-scrim);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 200ms ease;
+
+	&.is-visible {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
 }
 
 // Shell column that frames the canvas iframe. Lives in the initial bundle
@@ -378,7 +405,8 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	align-items: center;
 	gap: $grid-unit-05;
 	max-width: var(--wp--style--global--content-size, 840px);
-	width: 100%;
+	// Less its padding, or a narrow document scrolls sideways.
+	width: calc(100% - #{$grid-unit-20 * 2});
 	margin: $grid-unit-10 auto $grid-unit-10;
 	padding: 0 $grid-unit-20;
 

@@ -11,6 +11,7 @@ const {
 	childProcessOptions,
 	findRuntimeExecutable,
 	isPortBindFailure,
+	phpCliIniArgs,
 	phpCliWorkerConfig,
 	runWindowsTaskkill,
 	stopRuntime,
@@ -63,6 +64,17 @@ test( 'child process options hide the Windows console', () => {
 		cwd: 'C:\\site',
 		windowsHide: true,
 	} );
+} );
+
+test( 'PHP starts with room for photos', () => {
+	const args = phpCliIniArgs( '/site', '/app', '/state' );
+	for ( const setting of [
+		'upload_max_filesize="256M"',
+		'post_max_size="264M"',
+		'memory_limit="512M"',
+	] ) {
+		assert.equal( args[ args.indexOf( setting ) - 1 ], '-d' );
+	}
 } );
 
 test( 'runtime startup recognizes cross-platform port bind failures', () => {

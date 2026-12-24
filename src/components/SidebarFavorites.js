@@ -32,7 +32,6 @@ import {
 	documentTitle,
 	documentUri,
 	favoriteKey,
-	filterFavoritesByDeletedIds,
 	useDocumentRecord,
 } from '../documents';
 import useDelayedFlag, {
@@ -149,7 +148,8 @@ function useFavoriteIcon( item ) {
 	const { record: fetched } = useEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		item.record ? 0 : item.id || 0
+		item.id || 0,
+		{ enabled: Boolean( item.id && ! item.record ) }
 	);
 	const record = item.record ?? fetched;
 	const merged = record ? { ...item, ...record } : item;
@@ -299,7 +299,6 @@ function SortableFavoriteRow( { item, isDisabled, onSelect, onRemove } ) {
 
 export default function SidebarFavorites( {
 	favorites,
-	hiddenDocumentIds,
 	pages,
 	collections,
 	isResolving,
@@ -309,32 +308,27 @@ export default function SidebarFavorites( {
 	onRemove,
 	onReorder,
 } ) {
-	const visibleFavorites = useMemo(
-		() => filterFavoritesByDeletedIds( favorites, hiddenDocumentIds ),
-		[ favorites, hiddenDocumentIds ]
-	);
-	const [ displayFavorites, setDisplayFavorites ] =
-		useState( visibleFavorites );
+	const [ displayFavorites, setDisplayFavorites ] = useState( favorites );
 	const [ addedKeys, setAddedKeys ] = useState( () => new Set() );
 	const [ removingKeys, setRemovingKeys ] = useState( () => new Set() );
 	const previousKeysRef = useRef( null );
-	const latestFavoritesRef = useRef( visibleFavorites );
+	const latestFavoritesRef = useRef( favorites );
 	const removingKeysRef = useRef( new Set() );
 	const hasCompletedInitialLoadRef = useRef( ! isResolving );
 	const timersRef = useRef( [] );
 
 	// Before paint, so the list never shows a frame behind what has loaded.
 	useLayoutEffect( () => {
-		latestFavoritesRef.current = visibleFavorites;
+		latestFavoritesRef.current = favorites;
 		const currentKeys = new Set(
-			visibleFavorites.map( ( favorite ) => favoriteKey( favorite ) )
+			favorites.map( ( favorite ) => favoriteKey( favorite ) )
 		);
 		const previousKeys = previousKeysRef.current;
 		previousKeysRef.current = currentKeys;
 		const canAnimateChanges = hasCompletedInitialLoadRef.current;
 
 		if ( ! previousKeys ) {
-			setDisplayFavorites( visibleFavorites );
+			setDisplayFavorites( favorites );
 			if ( ! isResolving ) {
 				hasCompletedInitialLoadRef.current = true;
 			}
@@ -367,14 +361,10 @@ export default function SidebarFavorites( {
 			removingKeysRef.current = nextRemovingKeys;
 			setRemovingKeys( nextRemovingKeys );
 			setDisplayFavorites( ( current ) =>
-				mergeDisplayFavorites(
-					current,
-					visibleFavorites,
-					nextRemovingKeys
-				)
+				mergeDisplayFavorites( current, favorites, nextRemovingKeys )
 			);
 		} else {
-			setDisplayFavorites( visibleFavorites );
+			setDisplayFavorites( favorites );
 		}
 
 		if ( nextRemoved.size > 0 ) {
@@ -397,7 +387,7 @@ export default function SidebarFavorites( {
 		if ( ! isResolving ) {
 			hasCompletedInitialLoadRef.current = true;
 		}
-	}, [ isResolving, visibleFavorites ] );
+	}, [ isResolving, favorites ] );
 
 	const items = useMemo(
 		() => resolveFavoriteItems( displayFavorites, pages, collections ),
@@ -471,7 +461,7 @@ export default function SidebarFavorites( {
 		}
 		onRemove( item );
 	};
-	const hasFavorites = visibleFavorites.length > 0;
+	const hasFavorites = favorites.length > 0;
 	const isLoading =
 		isResolving ||
 		( hasFavorites && isResolvingItems && items.length === 0 );
@@ -485,9 +475,7 @@ export default function SidebarFavorites( {
 	return (
 		<div className="cortext-sidebar__favorites">
 			{ isLoading && showSkeleton ? (
-				<SidebarListSkeleton
-					itemCount={ visibleFavorites.length || 3 }
-				/>
+				<SidebarListSkeleton itemCount={ favorites.length || 3 } />
 			) : null }
 			{ isEmpty ? (
 				<p className="cortext-sidebar__empty cortext-sidebar__empty--inline">

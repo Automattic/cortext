@@ -1,4 +1,5 @@
 import { Button, Notice, Spinner } from '@wordpress/components';
+import { useViewportMatch } from '@wordpress/compose';
 import { useEntityRecord } from '@wordpress/core-data';
 import {
 	lazy,
@@ -168,6 +169,9 @@ function DetailShell( {
 	setArePropertiesVisible,
 } ) {
 	const { toolbar } = kind;
+	// On a narrow screen the peek covers the page in either mode, so there's
+	// nothing to switch between or to keep open beside it.
+	const coversPage = useViewportMatch( 'medium', '<' );
 	const fieldCountLabel = sprintf(
 		/* translators: %d: number of properties on the document. */
 		_n( '%d property', '%d properties', fields.length, 'cortext' ),
@@ -250,11 +254,14 @@ function DetailShell( {
 					<div className="cortext-row-detail__toolbar-group">
 						<ModeControl
 							mode={ mode }
-							modes={ kind.modes }
+							modes={ coversPage ? [ 'full' ] : kind.modes }
 							onChangeMode={ onModeChange }
 						/>
 					</div>
-					{ toolbar.pin && mode === 'side' && onTogglePin ? (
+					{ toolbar.pin &&
+					mode === 'side' &&
+					onTogglePin &&
+					! coversPage ? (
 						<div className="cortext-row-detail__toolbar-group">
 							<Button
 								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
@@ -385,6 +392,7 @@ export default function RowDetailView( {
 		enabled: Boolean( postType && rowId ),
 	} );
 	const normalizedMode = getRowDetailMode( { rowDetailMode: mode } );
+	const coversPage = useViewportMatch( 'medium', '<' );
 	const targetDetail = useMemo( () => {
 		if (
 			! record ||
@@ -727,7 +735,9 @@ export default function RowDetailView( {
 			className={ `cortext-row-detail cortext-row-detail--${ normalizedMode }` }
 			role="dialog"
 			aria-label={ __( 'Detail', 'cortext' ) }
-			aria-modal={ normalizedMode === 'modal' ? true : undefined }
+			aria-modal={
+				normalizedMode === 'modal' || coversPage ? true : undefined
+			}
 		>
 			{ content }
 		</div>

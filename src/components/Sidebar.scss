@@ -1,3 +1,4 @@
+@use "@wordpress/base-styles/mixins" as *;
 @use "@wordpress/base-styles/variables" as *;
 @use "../styles/drop-placeholder";
 
@@ -729,30 +730,29 @@
 		min-width: 0;
 		height: var(--cortext-row-height);
 
-		// TextControl mounts BaseControl > field > InputBase > container >
-		// input, and each level can carry default padding/margin that
-		// grows the row past its compact min-height. Pin every wrapper
-		// to the same height so the row stays put when entering rename
-		// mode.
-		.components-base-control,
-		.components-base-control__field,
-		.components-input-control,
-		.components-input-control__container {
-			box-sizing: border-box;
-			margin: 0;
-			height: var(--cortext-row-height);
-			min-height: var(--cortext-row-height);
-			max-height: var(--cortext-row-height);
-		}
-
-		.components-input-control__input,
+		// Drawn as WordPress draws a text field, in the interface's height.
 		input {
 			box-sizing: border-box;
-			height: var(--cortext-row-height);
-			min-height: var(--cortext-row-height);
-			max-height: var(--cortext-row-height);
-			padding-block: 0;
+			width: 100%;
+			margin: 0;
+			background: var(--wp-components-color-background, var(--wpds-color-background-surface-neutral-strong));
+			color: var(--wp-components-color-foreground, var(--wpds-color-foreground-content-neutral));
+
+			@include input-control;
+
+			height: var(--cortext-control-height);
+			min-height: var(--cortext-control-height);
+			padding-inline: $grid-unit-15;
+			font-family: inherit;
 		}
+	}
+
+	// The WordPress interface keeps WordPress's own field.
+	:root[data-cortext-interface]:not([data-cortext-interface="wordpress"]) &__rename input {
+		border-color: var(--cortext-field-border-color);
+		border-width: var(--cortext-field-border-sides);
+		border-radius: var(--cortext-field-radius);
+		background: var(--cortext-field-surface);
 	}
 
 	// The actions button comes inside a dropdown's wrapper. As a flex box
@@ -859,6 +859,36 @@
 		&:focus-visible {
 			outline: none;
 		}
+	}
+
+	&[data-drawer] {
+		position: absolute;
+		z-index: 30;
+		inset-block: 0;
+		inset-inline-start: 0;
+		// Leaves a strip of the document to tap and close it.
+		width: min(320px, calc(100% - #{$grid-unit-60}));
+		visibility: hidden;
+		transform: translateX(-100%);
+		transition: transform 200ms ease, visibility 0s linear 200ms;
+
+		@media (prefers-reduced-motion: reduce) {
+			transition: none;
+		}
+
+		.cortext-sidebar__quick-action-kbd {
+			display: none;
+		}
+	}
+
+	&[data-drawer="closed"]:dir(rtl) {
+		transform: translateX(100%);
+	}
+
+	&[data-drawer="open"] {
+		visibility: visible;
+		transform: none;
+		transition-delay: 0s;
 	}
 
 	// Sections aren't rendered when collapsed (see Sidebar.js); just stack

@@ -9,7 +9,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 
 const mockSaveRowDocumentField = jest.fn();
 jest.mock( '../../../src/components/rowDocumentMutations', () => ( {
-	saveRowDocumentField: ( ...args ) => mockSaveRowDocumentField( ...args ),
+	useSaveRowDocumentField: () => mockSaveRowDocumentField,
 } ) );
 
 const mockDataViewRowReorder = jest.fn( () => null );
@@ -83,12 +83,14 @@ jest.mock( '../../../src/hooks/useSubItemsSwitch', () => ( {
 } ) );
 
 const mockCreateRowDocument = jest.fn();
-jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
-	createRowDocument: ( ...args ) => mockCreateRowDocument( ...args ),
+jest.mock( '../../../src/documents/actions', () => ( {
+	...jest.requireActual( '../../../src/documents/actions' ),
+	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 
+const mockTouchRecent = jest.fn();
 jest.mock( '../../../src/hooks/useRecents', () => ( {
-	useRecents: jest.fn( () => ( { touchRecent: jest.fn() } ) ),
+	useRecents: () => ( { touchRecent: mockTouchRecent } ),
 } ) );
 
 jest.mock( '../../../src/hooks/useFavorites', () => ( {
@@ -854,20 +856,20 @@ describe( 'CollectionDataViews archive actions', () => {
 			.find( ( { id } ) => id === 'cortext-document-archive-success' );
 		expect( notice.content ).toBe( '2 documents archived.' );
 
-		apiFetch.mockReset().mockResolvedValue( { restored: [], post: null } );
+		runAbility.mockResolvedValue( { restored: [], published: [] } );
 		await act( async () => {
 			await notice.actions
 				.find( ( action ) => action.label === 'Undo' )
 				.onClick();
 		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/unarchive',
-			method: 'POST',
-		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/2/unarchive',
-			method: 'POST',
-		} );
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/document-unarchive',
+			{ id: 1 }
+		);
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/document-unarchive',
+			{ id: 2 }
+		);
 	} );
 
 	it( 'flushes and closes an open selected row before archiving it', async () => {
@@ -1453,19 +1455,22 @@ describe( 'CollectionDataViews archive actions', () => {
 			'Document and 1 nested document moved to Trash.'
 		);
 
-		apiFetch.mockReset().mockResolvedValueOnce( {
+		runAbility.mockResolvedValueOnce( {
 			restored: [ 1, 4 ],
-			post: { id: 1, status: 'private' },
+			published: [],
+			status: 'private',
 		} );
+		apiFetch
+			.mockReset()
+			.mockResolvedValueOnce( { id: 1, status: 'private' } );
 		await act( async () => {
 			await notice.actions
 				.find( ( { label } ) => label === 'Undo' )
 				.onClick();
 		} );
 
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/restore',
-			method: 'POST',
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-restore', {
+			id: 1,
 		} );
 		const restored = latestNotice( 'cortext-document-restore-success' );
 		expect( restored.content ).toBe( 'Document restored as private.' );
@@ -1608,10 +1613,12 @@ describe( 'CollectionDataViews archive actions', () => {
 			await act( async () => {
 				await action( 'delete-row' ).callback( [ row ] );
 			} );
-			apiFetch.mockResolvedValueOnce( {
+			runAbility.mockResolvedValueOnce( {
 				restored: [ 1 ],
-				post: { id: 1, status: 'private' },
+				published: [],
+				status: 'private',
 			} );
+			apiFetch.mockResolvedValueOnce( { id: 1, status: 'private' } );
 			await act( async () => {
 				await latestNotice( 'cortext-document-trash-success' )
 					.actions.find( ( { label } ) => label === 'Undo' )
@@ -1645,12 +1652,16 @@ describe( 'CollectionDataViews archive actions', () => {
 		const row = { id: 1, title: { raw: 'One' } };
 		const { action, rowsState } = renderRowActions( [ row ] );
 		const copy = { id: 9, slug: 'copy-of-one', type: 'crtxt_document' };
-		apiFetch.mockReset().mockResolvedValueOnce( { id: 9, post: copy } );
+		mockTouchRecent.mockClear();
+		runAbility.mockResolvedValueOnce( { id: 9, skipped_fields: [] } );
+		apiFetch.mockReset().mockResolvedValueOnce( copy );
 
 		await act( async () => {
 			await action( 'duplicate-row' ).callback( [ row ] );
 		} );
 
+		expect( mockTouchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( mockTouchRecent ).toHaveBeenCalledWith( { id: 9 } );
 		expect( rowsState.refresh ).toHaveBeenCalledTimes( 1 );
 		expect( mockOpenDocument ).not.toHaveBeenCalled();
 		const notice = latestNotice( 'cortext-document-duplicate-success' );
@@ -2373,7 +2384,7 @@ describe( 'CollectionDataViews sub-items', () => {
 			await addSubItem.callback( [ topLevel[ 1 ] ] );
 		} );
 
-		expect( mockCreateRowDocument.mock.calls[ 0 ][ 1 ] ).toEqual( {
+		expect( mockCreateRowDocument ).toHaveBeenCalledWith( {
 			collectionId: 7,
 			meta: { 'field-21': [ 4 ] },
 		} );

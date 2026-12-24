@@ -164,6 +164,15 @@ final class Importer {
 	private const IMPORTED_VIEW_KEYS = array( 'type', 'fields', 'fieldsByType', 'sort', 'filters', 'groupBy', 'mediaField' );
 
 	/**
+	 * The layout settings an import writes for each layout type, so a
+	 * reimport can tell when they were changed in Cortext.
+	 */
+	private const IMPORTED_LAYOUT_KEYS = array(
+		'board'    => array( 'groupField', 'statusColumns' ),
+		'calendar' => array( 'dateField', 'scale' ),
+	);
+
+	/**
 	 * Notion property types created once every collection of an import
 	 * exists, since they read another collection or another property
 	 * created then.
@@ -1564,6 +1573,10 @@ final class Importer {
 			unset( $layout['groupField'], $layout['statusColumns'] );
 			$layout = array_merge( $layout, $settings['board'] );
 		}
+		if ( isset( $settings['calendar'] ) ) {
+			unset( $layout['dateField'], $layout['scale'] );
+			$layout = array_merge( $layout, $settings['calendar'] );
+		}
 		$buckets[ $type ]     = $layout;
 		$view['layoutByType'] = $buckets;
 		$view['layout']       = $layout;
@@ -1600,8 +1613,9 @@ final class Importer {
 	private static function view_hash( array $view ): string {
 		$settings           = array_intersect_key( $view, array_flip( self::IMPORTED_VIEW_KEYS ) );
 		$settings['styles'] = $view['layout']['styles'] ?? array();
-		if ( 'board' === ( $view['type'] ?? '' ) ) {
-			$settings['board'] = array_intersect_key( (array) ( $view['layoutByType']['board'] ?? array() ), array_flip( array( 'groupField', 'statusColumns' ) ) );
+		$type               = $view['type'] ?? '';
+		if ( isset( self::IMPORTED_LAYOUT_KEYS[ $type ] ) ) {
+			$settings[ $type ] = array_intersect_key( (array) ( $view['layoutByType'][ $type ] ?? array() ), array_flip( self::IMPORTED_LAYOUT_KEYS[ $type ] ) );
 		}
 		return md5( (string) wp_json_encode( self::sorted_keys( $settings ) ) );
 	}
@@ -2491,12 +2505,12 @@ final class Importer {
 		}
 		if ( $no_icon && metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) ) {
 			delete_post_meta( $row_id, DocumentIdentity::META_KEY );
-			$next    = self::without_block( $next, DocumentIconBlock::BLOCK_NAME );
+			$next    = DocumentIdentity::without_identity_block( $next, DocumentIconBlock::BLOCK_NAME );
 			$changed = true;
 		}
 		if ( $no_cover && has_post_thumbnail( $row_id ) ) {
 			delete_post_thumbnail( $row_id );
-			$next    = self::without_block( $next, DocumentCoverBlock::BLOCK_NAME );
+			$next    = DocumentIdentity::without_identity_block( $next, DocumentCoverBlock::BLOCK_NAME );
 			$changed = true;
 		}
 
@@ -2509,17 +2523,6 @@ final class Importer {
 			);
 		}
 		return $changed;
-	}
-
-	/**
-	 * Content without the first locked header block of a kind, which the
-	 * serializer always writes as a self-closing comment.
-	 *
-	 * @param string $content    Post content.
-	 * @param string $block_name Block to take out.
-	 */
-	private static function without_block( string $content, string $block_name ): string {
-		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/]).*?/-->#s', '', $content, 1 );
 	}
 
 	/**

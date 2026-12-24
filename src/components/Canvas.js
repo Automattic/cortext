@@ -1,5 +1,6 @@
 import { __ } from '@wordpress/i18n';
 import { useEntityRecord } from '@wordpress/core-data';
+import { useViewportMatch } from '@wordpress/compose';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { EditorProvider, store as editorStore } from '@wordpress/editor';
 import { store as interfaceStore } from '@wordpress/interface';
@@ -42,6 +43,7 @@ import './Canvas.scss';
 import { getEditorSettings } from './initEditor';
 import { useEditorsLocked } from './ActiveEditorContext';
 import useAutosave from '../hooks/useAutosave';
+import useCloseWatcher from '../hooks/useCloseWatcher';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import useInspectorExpected from '../hooks/useInspectorExpected';
 import useInspectorScope from '../hooks/useInspectorScope';
@@ -199,7 +201,23 @@ function DocumentActions( {
 		( select ) => getActiveInspectorArea( select ),
 		[]
 	);
-	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	// On a narrow screen the details and History cover the document.
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	useCloseWatcher( isActive && isNarrow && !! activeArea, () =>
+		disableComplementaryArea( inspectorScope )
+	);
+	const { exitRevisions, isRevisionsMode } = useRevisionControls( {
+		postId,
+		postType,
+	} );
+	// A version opens from the list, so that's where closing it goes back to.
+	useCloseWatcher(
+		isActive && isNarrow && isRevisionsMode && ! activeArea,
+		() => {
+			exitRevisions();
+			enableComplementaryArea( inspectorScope, REVISION_HISTORY_PANEL );
+		}
+	);
 	// Templates have no history.
 	const isHistoryLeftOpen =
 		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;

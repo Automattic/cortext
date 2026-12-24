@@ -707,6 +707,12 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 					'search' => 'needle',
 				),
 			),
+			'calendar'                => array(
+				array(
+					'type'   => 'calendar',
+					'search' => 'needle',
+				),
+			),
 			'unsortable group'        => array(
 				array(
 					'groupBy' => array( 'field' => 'field-999' ),

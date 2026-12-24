@@ -11,8 +11,10 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Migrations;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -52,6 +54,7 @@ final class Test_Document_Placement extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		delete_option( Migrations::TOP_LEVEL_OPTION );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -294,6 +297,101 @@ final class Test_Document_Placement extends BaseTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
+	}
+
+	public function test_the_top_level_mark_follows_moves(): void {
+		$collection_id = $this->create_collection();
+		$page_id       = $this->create_document( array() )->get_data()['id'];
+		$child_id      = $this->create_document( array( 'parent' => $page_id ) )->get_data()['id'];
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+
+		$this->assertTrue( $this->is_marked( $collection_id ) );
+		$this->assertTrue( $this->is_marked( $page_id ) );
+		$this->assertFalse( $this->is_marked( $child_id ) );
+		$this->assertFalse( $this->is_marked( $row_id ) );
+
+		$this->move( $child_id, 0 );
+		$this->move( $page_id, $child_id );
+		$this->assertTrue( $this->is_marked( $child_id ) );
+
+		DocumentPlacement::place_in_tree( $row_id );
+		$this->assertTrue( $this->is_marked( $row_id ) );
+		DocumentPlacement::place_outside_tree( $row_id );
+		$this->assertFalse( $this->is_marked( $row_id ) );
+	}
+
+	public function test_a_page_gets_the_top_level_mark_when_its_meta_is_not_saved(): void {
+		add_filter( 'update_post_metadata', $fail = static fn( $check, $id, $key ) => DocumentIdentity::META_KEY === $key ? false : $check, 20, 3 );
+		$created = $this->create_document( array( 'meta' => array( DocumentIdentity::META_KEY => '{"type":"emoji","value":"🍋"}' ) ) );
+		remove_filter( 'update_post_metadata', $fail, 20 );
+
+		$this->assertSame( 500, $created->get_status() );
+		$pages = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'fields'      => 'ids',
+			)
+		);
+		$this->assertCount( 1, $pages );
+		$this->assertTrue( $this->is_marked( $pages[0] ) );
+	}
+
+	public function test_pages_left_without_their_parent_get_the_top_level_mark(): void {
+		$parent_id     = $this->create_document( array() )->get_data()['id'];
+		$page_id       = $this->create_document( array( 'parent' => $parent_id ) )->get_data()['id'];
+		$trashed_id    = $this->create_document( array( 'parent' => $parent_id ) )->get_data()['id'];
+		$grandchild_id = $this->create_document( array( 'parent' => $page_id ) )->get_data()['id'];
+		wp_trash_post( $trashed_id );
+
+		// Only the documents right under a parent, whatever their status.
+		$children = array(
+			$parent_id => array( $page_id, $trashed_id ),
+			$page_id   => array( $grandchild_id ),
+		);
+		$answer   = static fn( $results, $sql ) => preg_match( '/^SELECT ID FROM \S+ WHERE post_parent = (\d+) AND post_type = \'' . Document::POST_TYPE . '\'$/', $sql, $match )
+			? array_map( static fn( int $id ): object => (object) array( 'ID' => $id ), $children[ (int) $match[1] ] ?? array() )
+			: $results;
+		add_filter( 'wordbless_wpdb_query_results', $answer, 20, 2 );
+		wp_delete_post( $parent_id, true );
+		remove_filter( 'wordbless_wpdb_query_results', $answer, 20 );
+
+		$this->assertTrue( $this->is_marked( $page_id ) );
+		$this->assertTrue( $this->is_marked( $trashed_id ) );
+		$this->assertFalse( $this->is_marked( $grandchild_id ) );
+	}
+
+	public function test_the_top_level_query_uses_the_mark_only_once_every_document_has_it(): void {
+		update_option( Migrations::TOP_LEVEL_OPTION, '0.1.0' );
+		$this->assertStringNotContainsString( DocumentPlacement::TOP_LEVEL_META, $this->query_children_of( 0 ) );
+
+		update_option( Migrations::TOP_LEVEL_OPTION, CORTEXT_VERSION );
+		$this->assertStringContainsString( DocumentPlacement::TOP_LEVEL_META, $this->query_children_of( 0 ) );
+		$this->assertStringNotContainsString( DocumentPlacement::TOP_LEVEL_META, $this->query_children_of( $this->create_collection() ) );
+	}
+
+	private function is_marked( int $id ): bool {
+		return '' !== (string) get_post_meta( $id, DocumentPlacement::TOP_LEVEL_META, true );
+	}
+
+	/**
+	 * Conditions of the query the sidebar makes for a branch.
+	 *
+	 * @param int $parent_id Document the branch hangs from, 0 for the top level.
+	 */
+	private function query_children_of( int $parent_id ): string {
+		$conditions = '';
+		$capture    = static function ( string $where ) use ( &$conditions ): string {
+			$conditions = $where;
+			return $where;
+		};
+		add_filter( 'posts_where', $capture, 20 );
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'parent', $parent_id );
+		$request->set_param( 'cortext_in_tree', 1 );
+		rest_do_request( $request );
+		remove_filter( 'posts_where', $capture, 20 );
+		return $conditions;
 	}
 
 	private function create_document( array $params ): \WP_REST_Response {

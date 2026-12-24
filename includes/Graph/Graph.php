@@ -22,7 +22,7 @@ final class Graph {
 	public const MAX_DEPTH = 2;
 
 	// Archived and trashed documents stay out, like in backlinks.
-	private const STATUSES = array( 'publish', 'draft', 'private' );
+	public const STATUSES = array( 'publish', 'draft', 'private' );
 
 	// Posts are loaded this many at a time while checking access.
 	private const CHUNK = 200;
@@ -165,7 +165,7 @@ final class Graph {
 	 * @param array<int,array{0:int,1:int,2?:int}> $pairs Relation pairs with their field.
 	 * @return array<int,array{0:int,1:int,2?:int}>
 	 */
-	private function visible_relations( array $pairs ): array {
+	public function visible_relations( array $pairs ): array {
 		$field_ids = array_diff(
 			array_unique( array_column( $pairs, 2 ) ),
 			array_keys( $this->visible_fields )
@@ -229,19 +229,29 @@ final class Graph {
 	}
 
 	/**
+	 * A live document the person can read, or null.
+	 *
+	 * @param int $id Document id.
+	 */
+	public static function shown_post( int $id ): ?WP_Post {
+		$post = get_post( $id );
+		return $post instanceof WP_Post
+			&& Document::POST_TYPE === $post->post_type
+			&& in_array( $post->post_status, self::STATUSES, true )
+			&& current_user_can( 'read_post', $id )
+			? $post
+			: null;
+	}
+
+	/**
 	 * The node for a document, or null when it isn't shown.
 	 *
 	 * @param int $id Document id.
 	 * @return array<string,mixed>|null
 	 */
 	private function node( int $id ): ?array {
-		$post = get_post( $id );
-		if (
-			! $post instanceof WP_Post
-			|| Document::POST_TYPE !== $post->post_type
-			|| ! in_array( $post->post_status, self::STATUSES, true )
-			|| ! current_user_can( 'read_post', $id )
-		) {
+		$post = self::shown_post( $id );
+		if ( null === $post ) {
 			return null;
 		}
 
