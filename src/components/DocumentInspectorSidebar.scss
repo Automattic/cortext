@@ -85,6 +85,62 @@
 	gap: $grid-unit-10;
 }
 
+// The document's actions, last in the panel. The line above them is a shadow
+// so it falls on the line of the panel that ends there, and only one shows.
+.cortext-document-inspector__footer {
+	margin-top: auto;
+	padding: $grid-unit-15 $grid-unit-20;
+	padding-bottom: calc(#{$grid-unit-15} + env(safe-area-inset-bottom, 0px));
+	background: var(--cortext-shell-surface);
+	box-shadow: 0 (-$border-width) 0 var(--cortext-canvas-border);
+
+	.components-notice {
+		margin: 0 0 $grid-unit-15;
+	}
+}
+
+// They reach the bottom of a panel with little in it.
+.interface-complementary-area:has(.cortext-document-inspector__footer) {
+	display: flex;
+	flex-direction: column;
+
+	> .components-panel,
+	[role="tabpanel"]:has(.cortext-document-inspector__footer),
+	.cortext-document-inspector {
+		display: flex;
+		flex: 1 0 auto;
+		flex-direction: column;
+	}
+}
+
+// They stay there while the rest scrolls, except in a window too short to
+// spare the room, or where a phone's keyboard takes it. What gets focus
+// scrolls clear of them.
+@media (min-height: 481px) {
+
+	.cortext-document-inspector__footer {
+		position: sticky;
+		z-index: 2;
+		bottom: 0;
+	}
+
+	.interface-complementary-area:has(.cortext-document-inspector__footer) {
+		scroll-padding-bottom: calc(#{$grid-unit-80} + env(safe-area-inset-bottom, 0px));
+	}
+
+	// An error above the buttons makes them taller.
+	.interface-complementary-area:has(.cortext-document-inspector__footer .components-notice) {
+		scroll-padding-bottom: calc(#{$grid-unit-80 * 2.5} + env(safe-area-inset-bottom, 0px));
+	}
+}
+
+@media (pointer: coarse) {
+
+	.cortext-document-inspector:has(:read-write:focus) .cortext-document-inspector__footer {
+		position: static;
+	}
+}
+
 .cortext-document-inspector__actions {
 	display: flex;
 	align-items: center;
@@ -158,6 +214,7 @@
 // A read-only frame is inert; dim everything in its panels except the
 // panel titles, so it reads as unavailable at a glance.
 .cortext-inspector-frame.is-locked > .cortext-inspector-row,
+.cortext-inspector-frame.is-locked .cortext-document-inspector__actions,
 .cortext-inspector-frame.is-locked .components-panel__body > :not(.components-panel__body-title) {
 	opacity: 0.45;
 }

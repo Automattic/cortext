@@ -8,7 +8,6 @@ import {
 	Button,
 	Disabled,
 	Notice,
-	PanelBody,
 	TextControl,
 	privateApis as componentsPrivateApis,
 } from '@wordpress/components';
@@ -628,13 +627,17 @@ export function PageActionsPanel( { postId } ) {
 	}, [ isFrozen, lifecycleCtx, postId ] );
 
 	return (
-		<PanelBody title={ __( 'Actions', 'cortext' ) }>
+		<div className="cortext-document-inspector__footer">
 			{ error ? (
 				<Notice status="error" onRemove={ () => setError( null ) }>
 					{ error }
 				</Notice>
 			) : null }
-			<div className="cortext-document-inspector__actions">
+			<div
+				className="cortext-document-inspector__actions"
+				role="group"
+				aria-label={ __( 'Actions', 'cortext' ) }
+			>
 				<Button
 					className="cortext-document-inspector__action-button"
 					variant="secondary"
@@ -716,7 +719,7 @@ export function PageActionsPanel( { postId } ) {
 					size="compact"
 				/>
 			</div>
-		</PanelBody>
+		</div>
 	);
 }
 
@@ -726,8 +729,10 @@ const OWNER_PANELS_WAIT_MS = 2000;
 // One inspector for every document. Each section shows when it applies: the
 // dates, icon and cover for all (plus the singular name and color on a
 // collection), Traits and the property controls for anything that isn't a
-// collection, Kind of and the data view panels for collections. Actions stay usable on a locked document
-// so it can be unlocked, archived or trashed; the rest is read-only with it.
+// collection, Kind of and the data view panels for collections. The actions
+// stay at the bottom while the rest scrolls, and stay usable on a locked
+// document so it can be unlocked, archived or trashed; the rest is read-only
+// with it.
 // The rows under the dates only edit the document, so a read-only one leaves
 // them out.
 export function DocumentInspectorContent( {
@@ -806,17 +811,14 @@ export function DocumentInspectorContent( {
 					( isAwaitingOwnerPanels ? ' is-awaiting' : '' )
 				}
 			>
-				<InspectorFrame
-					isLocked={ areActionsLocked }
-					isDimmed={ isDimmed }
-				>
-					<PageActionsPanel postId={ postId } />
-				</InspectorFrame>
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<BacklinksPanel documentId={ postId } />
 				</InspectorFrame>
 				<GraphPanel documentId={ postId } />
 			</div>
+			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
+				<PageActionsPanel postId={ postId } />
+			</InspectorFrame>
 		</div>
 	);
 }
