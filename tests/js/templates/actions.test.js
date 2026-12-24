@@ -97,7 +97,10 @@ describe( 'template actions', () => {
 			'field-9': 'dropped by the server',
 		} );
 
-		expect( saved ).toEqual( { 'field-1': 'Open' } );
+		expect( saved ).toEqual( {
+			values: { 'field-1': 'Open' },
+			hydrated: {},
+		} );
 		expect( mockCore.saveEntityRecord ).toHaveBeenCalledWith(
 			'postType',
 			'crtxt_template',
