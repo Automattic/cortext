@@ -41,6 +41,8 @@ use Cortext\Frontend\PublicAuthor;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
+use Cortext\Media\MediaAccess;
+use Cortext\Media\MediaUses;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -170,6 +172,8 @@ final class Plugin {
 		( new DataView() )->register();
 		( new Callout() )->register();
 		( new CortextMedia() )->register();
+		( new MediaAccess() )->register();
+		( new MediaUses() )->register();
 		( new Preferences() )->register();
 		( new SiteAppearance() )->register();
 		( new Abilities() )->register();
