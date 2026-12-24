@@ -20,6 +20,7 @@ use WorDBless\BaseTestCase;
 
 final class Test_Migrations extends BaseTestCase {
 
+	use InMemoryLock;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -34,6 +35,7 @@ final class Test_Migrations extends BaseTestCase {
 
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
+		$this->install_in_memory_lock();
 
 		$this->collection = $this->create_document( 'Tasks' );
 		( new TraitTaxonomy() )->ensure_mirror_term( $this->collection );
@@ -43,6 +45,7 @@ final class Test_Migrations extends BaseTestCase {
 		delete_option( Migrations::VERSION_OPTION );
 		delete_option( Migrations::TOP_LEVEL_OPTION );
 		delete_option( Migrations::LOCK_OPTION );
+		$this->uninstall_in_memory_lock();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		parent::tear_down();
@@ -200,7 +203,7 @@ final class Test_Migrations extends BaseTestCase {
 
 	public function test_a_request_waits_while_another_one_holds_the_lock(): void {
 		$row = $this->create_row( 'Row' );
-		add_option( Migrations::LOCK_OPTION, time() );
+		add_option( Migrations::LOCK_OPTION, time() + MINUTE_IN_SECONDS );
 
 		( new Migrations() )->run();
 

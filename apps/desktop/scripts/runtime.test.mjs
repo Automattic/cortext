@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import runtimeHelpers from '../lib/runtime.js';
 
@@ -135,10 +137,10 @@ test( 'POSIX keeps the configured PHP worker count and uses a process group', ()
 	);
 } );
 
-test( 'POSIX runs a single worker when nothing is configured', () => {
+test( 'POSIX forks two workers when nothing is configured', () => {
 	assert.deepEqual( phpCliWorkerConfig( {}, 'darwin' ), {
-		workers: null,
-		detached: false,
+		workers: '2',
+		detached: true,
 		ignoredWorkers: null,
 	} );
 } );
@@ -188,6 +190,7 @@ test( 'POSIX shutdown signals the process group with SIGTERM first', async () =>
 		sendSignal: ( target, killProcessGroup, signal ) => {
 			signals.push( { target, killProcessGroup, signal } );
 		},
+		isGroupRunning: () => false,
 	} );
 
 	assert.deepEqual( signals, [
@@ -196,6 +199,84 @@ test( 'POSIX shutdown signals the process group with SIGTERM first', async () =>
 	child.exit();
 	await stopped;
 } );
+
+test( 'stopping waits for the workers that outlive the process that forked them', async () => {
+	const child = new FakeChild();
+	const signals = [];
+	let workersLeft = true;
+	let settled = false;
+	const stopped = waitForProcessExit( child, {
+		killProcessGroup: true,
+		sendSignal: ( target, killProcessGroup, signal ) =>
+			signals.push( signal ),
+		isGroupRunning: () => workersLeft,
+	} ).then( () => {
+		settled = true;
+	} );
+
+	child.exit();
+	await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
+	assert.equal( settled, false );
+	workersLeft = false;
+	await stopped;
+	assert.deepEqual( signals, [ 'SIGTERM' ] );
+} );
+
+test( 'stopping after PHP crashed still stops its workers', async () => {
+	const child = new FakeChild();
+	child.exit( 139 );
+	const signals = [];
+	await waitForProcessExit( child, {
+		killProcessGroup: true,
+		gracePeriodMs: 20,
+		platform: 'darwin',
+		sendSignal: ( target, killProcessGroup, signal ) =>
+			signals.push( signal ),
+		isGroupRunning: () => ! signals.includes( 'SIGKILL' ),
+	} );
+	assert.deepEqual( signals, [ 'SIGTERM', 'SIGKILL' ] );
+} );
+
+test(
+	'PHP stops when the app crashes',
+	{ skip: process.platform === 'win32' },
+	async () => {
+		const app = spawn(
+			process.execPath,
+			[
+				'-e',
+				`const { stopGroupWithApp } = require( process.argv[ 1 ] );
+				const child = require( 'child_process' ).spawn( 'sleep', [ '60' ], { detached: true, stdio: 'ignore' } );
+				stopGroupWithApp( child );
+				console.log( child.pid );`,
+				fileURLToPath(
+					new URL( '../lib/runtime.js', import.meta.url )
+				),
+			],
+			{ stdio: [ 'ignore', 'pipe', 'inherit' ] }
+		);
+		const pid = Number(
+			await new Promise( ( resolve ) =>
+				app.stdout.once( 'data', resolve )
+			)
+		);
+		const isRunning = () => {
+			try {
+				process.kill( pid, 0 );
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		assert.equal( isRunning(), true );
+
+		app.kill( 'SIGKILL' );
+		for ( let i = 0; i < 100 && isRunning(); i++ ) {
+			await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
+		}
+		assert.equal( isRunning(), false );
+	}
+);
 
 test( 'stopRuntime reuses its promise and cleans up after exit', async () => {
 	const cleanupPath = fs.mkdtempSync(
