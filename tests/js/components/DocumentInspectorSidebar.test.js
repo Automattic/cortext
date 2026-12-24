@@ -69,9 +69,11 @@ jest.mock( '@wordpress/components', () => {
 			<div data-disabled={ String( isDisabled ) }>{ children }</div>
 		),
 		Notice: ( { children } ) => <>{ children }</>,
-		PanelBody: ( { title, children } ) => (
-			<section aria-label={ title }>{ children }</section>
-		),
+		PanelBody: React.forwardRef( ( { title, children }, ref ) => (
+			<section ref={ ref } aria-label={ title }>
+				{ children }
+			</section>
+		) ),
 		TextControl: ( {
 			help,
 			label,
