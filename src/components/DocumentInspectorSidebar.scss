@@ -154,6 +154,25 @@
 	justify-content: center;
 }
 
+// WordPress outlines secondary buttons in the accent, too much for a row of
+// icons that's always in view: they take the gray of its fields instead.
+:root[data-cortext-interface="wordpress"] .cortext-document-inspector__action-button.is-secondary:not(.is-destructive, :disabled) {
+	border-color: var(--cortext-field-border-color);
+
+	&:not(.is-pressed) {
+		color: var(--cortext-text-strong);
+	}
+
+	&:not(.is-pressed):hover {
+		border-color: var(--cortext-text-strong);
+		background: color-mix(in srgb, var(--cortext-text-strong) 8%, transparent);
+	}
+
+	&.is-pressed {
+		border-color: transparent;
+	}
+}
+
 .cortext-document-inspector__icon-preview {
 	display: inline-flex;
 	align-items: center;
