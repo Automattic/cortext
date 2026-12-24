@@ -97,6 +97,8 @@ Until you choose a role for someone, they get it from their role on the site. A 
 
 "Who can open Cortext" decides about everyone you haven't chosen a role for. "Everyone who can write on the site" lets in anyone who can publish on it. "Only people you add" keeps out everyone else, including people who join the site later; before it changes, you choose whether the people already in stay. Only people who can manage everyone's role see this setting.
 
+Anyone who can write in Cortext can add images and files to their documents. People who can't upload to the site see only the files they added here, and can change or delete only those.
+
 ## Experiments
 
 Settings, then Experiments, lists features that aren't ready for everyone yet. Site admins can turn them on for the whole site. An experiment can change or go away between releases.

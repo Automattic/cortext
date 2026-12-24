@@ -213,6 +213,9 @@ final class CortextMedia {
 		);
 
 		$args['tax_query'] = $tax_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+		if ( Uploads::is_limited_to_own_files() ) {
+			$args['author__in'] = array( get_current_user_id() );
+		}
 		return $args;
 	}
 

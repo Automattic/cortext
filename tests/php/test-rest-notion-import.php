@@ -1011,8 +1011,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $this->attachment_named( 'collection-cover' ), (int) get_post_thumbnail_id( $started['document_id'] ) );
 	}
 
-	public function test_files_are_not_copied_for_someone_who_cannot_upload_them(): void {
-		// Someone who can use Cortext but can't upload files.
+	public function test_files_are_copied_for_someone_who_only_uploads_in_cortext(): void {
+		// Someone who writes in Cortext but can't upload on the blog.
 		$user_id = $this->create_user( 'author' );
 		add_filter(
 			'user_has_cap',
@@ -1026,20 +1026,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$done = $this->import_with_media();
 
-		$this->assertSame(
-			array(
-				Report::FILE_NOT_COPIED => array(
-					'icon'  => 2,
-					'cover' => 2,
-					'image' => 1,
-					'file'  => 1,
-				),
-			),
-			self::losses( $done )
-		);
-		$this->assertSame( array(), $this->attachment_ids() );
-		$this->assertSame( array(), $this->file_downloads );
-		$this->assertStringContainsString( 'files.notion.test/workspace/photo.png', $this->row_content( self::row_page_id( 1, 1 ) ) );
+		$this->assertSame( array(), self::losses( $done ) );
+		$this->assertNotSame( array(), $this->attachment_ids() );
+		foreach ( $this->attachment_ids() as $attachment_id ) {
+			$this->assertSame( $user_id, (int) get_post_field( 'post_author', $attachment_id ) );
+		}
+		$this->assertFalse( current_user_can( 'upload_files' ) );
 	}
 
 	public function test_a_file_that_cannot_be_copied_keeps_its_notion_address_and_is_counted(): void {
@@ -1231,8 +1223,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( array( $this->attachment_named( 'diagram' ) ), $this->stored_files( $done, $row ), 'The file that did copy is kept.' );
 	}
 
-	public function test_files_are_not_copied_into_a_files_property_for_someone_who_cannot_upload_them(): void {
-		// Someone who can use Cortext but can't upload files.
+	public function test_files_are_copied_into_a_files_property_for_someone_who_only_uploads_in_cortext(): void {
+		// Someone who writes in Cortext but can't upload on the blog.
 		$user_id = $this->create_user( 'author' );
 		add_filter(
 			'user_has_cap',
@@ -1247,14 +1239,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$done = $this->import_files();
 
-		$this->assertSame( array( 'files' => 2 ), self::files_not_copied( $done ) );
-		$this->assertSame(
-			array( 'Files' ),
-			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $this->row_id( self::row_page_id( 1, 1 ) ) ]['labels'],
-			'The property is named once.'
-		);
-		$this->assertSame( array(), $this->attachment_ids() );
-		$this->assertSame( array(), $this->file_downloads );
+		$this->assertSame( array(), self::files_not_copied( $done ) );
+		$this->assertCount( 2, $this->stored_files( $done, $this->row_id( self::row_page_id( 1, 1 ) ) ) );
 	}
 
 	public function test_a_rows_files_properties_come_from_one_request_for_its_page(): void {

@@ -40,6 +40,7 @@ use Cortext\Frontend\PublicAuthor;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
+use Cortext\Media\Uploads;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -168,6 +169,7 @@ final class Plugin {
 		( new DataView() )->register();
 		( new Callout() )->register();
 		( new CortextMedia() )->register();
+		( new Uploads() )->register();
 		( new Preferences() )->register();
 		( new SiteAppearance() )->register();
 		( new Abilities() )->register();

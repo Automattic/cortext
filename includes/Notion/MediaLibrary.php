@@ -18,6 +18,7 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\Report;
+use Cortext\Media\Uploads;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportFiles;
 use WP_Error;
@@ -181,8 +182,9 @@ final class MediaLibrary {
 			return new WP_Error( 'cortext_notion_media_not_in_export', __( 'The export doesn\'t include this file.', 'cortext' ) );
 		}
 
-		// An import mustn't add files for someone who can't upload them.
-		if ( ! current_user_can( 'upload_files' ) ) {
+		// An import mustn't add files for someone who can add none by
+		// hand.
+		if ( ! Uploads::can_upload() ) {
 			return new WP_Error( 'cortext_notion_media_not_allowed', __( 'You are not allowed to upload files.', 'cortext' ) );
 		}
 

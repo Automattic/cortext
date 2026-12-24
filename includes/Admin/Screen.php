@@ -18,6 +18,7 @@ namespace Cortext\Admin;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Capabilities;
+use Cortext\Media\Uploads;
 use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
@@ -238,7 +239,7 @@ final class Screen {
 		// a global. In admin context `wp_should_load_separate_core_block_assets()`
 		// is false, so `wp-block-library` is registered pointing at the full
 		// `style.css` — no src-swap or theme.json loop needed here.
-		$editor_settings = $this->block_editor_settings();
+		$editor_settings = Uploads::with_uploads( fn(): array => $this->block_editor_settings() );
 
 		if ( ! isset( $editor_settings['styles'] ) || ! is_array( $editor_settings['styles'] ) ) {
 			$editor_settings['styles'] = array();

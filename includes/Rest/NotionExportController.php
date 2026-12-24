@@ -22,6 +22,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\Lock;
+use Cortext\Media\Uploads;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportFiles;
 use Cortext\PostType\Document;
@@ -113,7 +114,7 @@ final class NotionExportController {
 	 * takes being able to upload as well as to import.
 	 */
 	public function can_upload(): bool {
-		return current_user_can( Document::CAPABILITY ) && current_user_can( 'upload_files' );
+		return current_user_can( Document::CAPABILITY ) && Uploads::can_upload();
 	}
 
 	/**

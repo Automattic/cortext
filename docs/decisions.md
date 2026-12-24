@@ -14,6 +14,16 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Revisit when.** There can be several workspaces on a site, or documents get their own access list. The role would then be kept per workspace, behind the same class.
 
+## 2026-12-23: Uploads from Cortext don't need `upload_files` on the blog
+
+**Decision.** Someone whose Cortext role lets them write can add files to documents without `upload_files`. `Cortext\Media\Uploads` lends that capability only while WordPress answers a request Cortext makes: the media REST routes, the REST index (it has the image sizes the browser makes) and the media window's Ajax actions. The request has to name a document or template they can edit, or a file they added in Cortext. `edit_post` and `delete_post` pass for those files only, in those requests only. Media lists show only their own. File types, size limits and a network's space limit are the site's. Files made this way always get the `cortext_media` term, since that and the author are how a file is known to be theirs. People with `upload_files` don't go through any of this.
+
+**Why.** WordPress uses `upload_files` both to accept a file and to open the media library, so giving it for good would open wp-admin's uploads and everyone's files.
+
+**Trade-off.** It follows a list of WordPress's requests, so a new one, or one added by a plugin, is refused until it's added there. WordPress can't tell Cortext's window from a script the same person writes, so the limit is what the request is about, not where it comes from.
+
+**Revisit when.** WordPress separates uploading a file from using the media library.
+
 ## 2026-12-23: Cortext has its own capabilities
 
 **Decision.** Documents, properties and templates use `capability_type => array( 'cortext_document', 'cortext_documents' )`, so their primitive caps are `edit_others_cortext_documents`, `read_private_cortext_documents` and so on; `edit_posts` (and so `create_posts`) still maps to the publish cap. Opening Cortext checks `use_cortext` (`Document::CAPABILITY`), and Cortext's settings check `manage_cortext` (`Capabilities::MANAGE`). No role stores them: `Capabilities` fills each one in on `user_has_cap` from the WordPress capability it follows (`X_cortext_documents` from `X_posts`, `use_cortext` from `publish_posts`, `manage_cortext` from `manage_options`), unless the role or the user sets it, true or false. The WordPress capability goes through `user_has_cap` again with the same arguments, so other plugins' filters count. User lists that need `use_cortext` query the roles that have it through `Capabilities::user_query_args()`, since `WP_User_Query`'s `capability` argument only sees what roles store. `read` stays WordPress's, and uploads keep `upload_files`. The site's look for readers is a WordPress option saved through `/wp/v2/settings`, so it still needs `manage_options`. This supersedes the capability part of the 2026-11-23 entry.
