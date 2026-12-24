@@ -254,7 +254,7 @@ describe( 'dataViewAdapter', () => {
 		const renderedView = adaptViewForDataViews( legacyView );
 
 		expect( renderedView.groupBy ).toEqual( {
-			field: 'field-2',
+			field: 'group-bucket:field-2',
 			direction: 'asc',
 		} );
 		expect( renderedView.groupByField ).toBeUndefined();

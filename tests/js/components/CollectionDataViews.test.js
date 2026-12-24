@@ -1767,7 +1767,7 @@ describe( 'CollectionDataViews with DataViews 18', () => {
 			1, 2, 3, 4,
 		] );
 		expect( dataViewsProps.view.groupBy ).toEqual( {
-			field: 'field-11',
+			field: 'group-bucket:field-11',
 			direction: 'asc',
 		} );
 		expect( dataViewsProps.view.groupByField ).toBeUndefined();

@@ -17,6 +17,7 @@ use Cortext\Collections\ViewConfig;
 use Cortext\FieldValues\RelativeDate;
 use Cortext\Rest\PublishedViewFilters;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Rest\RowsGroups;
 use Cortext\SubItems;
 use WP_Block;
 use WP_Block_Type_Registry;
@@ -248,11 +249,10 @@ final class DataView {
 			PublishedView::PARAM => $signed['token'],
 		);
 		$group_by = $view['groupBy'] ?? null;
-		$daily    = RelativeDate::in_filters( $prepared['filters'] );
-		if (
-			in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true )
-			|| ( ! empty( $group_by['field'] ) && null === self::server_order( $group_by, $schema ) )
-		) {
+		$group    = RowsGroups::from_view( $group_by, $schema );
+		$is_paged = ! in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true );
+		$daily    = RelativeDate::in_filters( $prepared['filters'] ) || ( $is_paged && RowsGroups::moves_with_today( $group ) );
+		if ( ! $is_paged || ( ! empty( $group_by['field'] ) && null === $group ) ) {
 			return array(
 				'url'       => $url,
 				'mode'      => 'all',
@@ -287,11 +287,11 @@ final class DataView {
 	}
 
 	/**
-	 * A saved sort or group as the rows endpoint takes it, without the fields
+	 * A saved sort as the rows endpoint takes it, without the fields
 	 * the server can't order by, or null when none is left. Manual order is
 	 * the default.
 	 *
-	 * @param mixed $order  Saved `sort` or `groupBy`.
+	 * @param mixed $order  Saved `sort`.
 	 * @param array $schema Field schema from RowsFilterQuery::field_schema_for().
 	 * @return array{field:string,direction:string,then?:array}|null
 	 */

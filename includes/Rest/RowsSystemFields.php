@@ -27,7 +27,7 @@ final class RowsSystemFields {
 
 	public const PERSON_OPERATORS = array( 'is', 'isNot', 'isAny', 'isNone' );
 
-	private const DATE_COLUMNS = array(
+	public const DATE_COLUMNS = array(
 		'created_at'  => 'post_date_gmt',
 		'modified_at' => 'post_modified_gmt',
 	);

@@ -37,14 +37,27 @@ function cloneLayout( layout ) {
 	return isObject( layout ) ? { ...layout } : {};
 }
 
+/**
+ * How a saved view groups, whichever shape it was saved with: older views
+ * keep only the field, in `groupByField`.
+ *
+ * @param {Object} view Saved view.
+ * @return {?Object} `groupBy`.
+ */
+export function savedGroupBy( view ) {
+	if ( view?.groupBy !== undefined ) {
+		return view.groupBy;
+	}
+	return typeof view?.groupByField === 'string' && view.groupByField
+		? { field: view.groupByField, direction: 'asc' }
+		: undefined;
+}
+
 function withoutUnsupportedDataViewsState( view ) {
 	const next = { ...view };
-	if (
-		! Object.prototype.hasOwnProperty.call( next, 'groupBy' ) &&
-		typeof next.groupByField === 'string' &&
-		next.groupByField
-	) {
-		next.groupBy = { field: next.groupByField, direction: 'asc' };
+	const groupBy = savedGroupBy( view );
+	if ( groupBy !== undefined ) {
+		next.groupBy = groupBy;
 	}
 	delete next.groupByField;
 	for ( const key of INFINITE_SCROLL_KEYS ) {
@@ -416,7 +429,7 @@ function mergeViewChange( previousView, nextView, nextType ) {
 
 	if ( Object.prototype.hasOwnProperty.call( nextView ?? {}, 'groupBy' ) ) {
 		next.groupBy = restoreGroupBucket(
-			previousView?.groupBy,
+			savedGroupBy( previousView ),
 			next.groupBy
 		);
 	}

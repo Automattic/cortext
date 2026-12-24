@@ -4595,6 +4595,22 @@ final class SeedDummyCollections {
 										),
 									)
 								),
+								$this->heading( 'Groups', 2 ),
+								$this->paragraph( 'Tasks by how far off they are, then by tag. A task with several tags shows under each one.' ),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tasks'] ?? 0,
+										array(
+											'groupBy' => 'Due',
+											'gather'  => 'relative',
+										)
+									)
+								),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with( $collection_ids['tasks'] ?? 0, array( 'groupBy' => 'Tags' ) )
+								),
 								$this->heading( 'Boards', 2 ),
 								$this->paragraph( 'The same tasks and projects as boards, with a column for each status. Drag a card to another column to change its status, or up and down to change its place.' ),
 								$this->data_view_block(
@@ -5607,7 +5623,8 @@ final class SeedDummyCollections {
 	 * "group by Status" instead of carrying field IDs.
 	 *
 	 * @param int                 $collection_id Collection the view shows.
-	 * @param array<string,mixed> $spec          Any of `groupBy` (title),
+	 * @param array<string,mixed> $spec          Any of `groupBy` (title), with `gather` for a
+	 *                                           granularity,
 	 *                                           `sort` ([title, direction], and more
 	 *                                           pairs to order the ties),
 	 *                                           `filters` (title => [operator, value]),
@@ -5651,7 +5668,7 @@ final class SeedDummyCollections {
 			$view['groupBy'] = array(
 				'field'     => $id( $spec['groupBy'] ),
 				'direction' => 'asc',
-			);
+			) + ( isset( $spec['gather'] ) ? array( 'granularity' => $spec['gather'] ) : array() );
 		}
 		if ( isset( $spec['sort'] ) ) {
 			$view['sort'] = RowsFilterQuery::sort_from_list(

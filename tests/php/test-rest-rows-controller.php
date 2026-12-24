@@ -1213,9 +1213,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertArrayHasKey( "field-{$field_id}", $response->get_data()['calculations'] );
 	}
 
-	public function test_rejects_group_by_a_field_the_server_cannot_order(): void {
+	public function test_rejects_group_by_a_field_that_cannot_group(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
-		$fixture = $this->create_collection_fixture( 'group-multiselect', 'multiselect' );
+		$fixture = $this->create_collection_fixture( 'group-files', 'files' );
 
 		$response = $this->query_rows(
 			array(

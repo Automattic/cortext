@@ -965,6 +965,33 @@ describe( 'useCollectionRows', () => {
 		} );
 	} );
 
+	it( 'says how a group gathers, and asks for it in client mode too', () => {
+		const range = { start: 0, end: 100, size: 10 };
+		const { args } = buildQueryPlan(
+			7,
+			{ groupBy: { field: 'field-60', granularity: 'month', range } },
+			baseFields
+		);
+		expect( args ).toMatchObject( {
+			'group[granularity]': 'month',
+			'group[range][start]': 0,
+			'group[range][end]': 100,
+			'group[range][size]': 10,
+		} );
+
+		const unsorted = {
+			groupBy: { field: 'field-60' },
+			sort: { field: 'field-30', direction: 'asc' },
+		};
+		const client = buildQueryPlan( 7, unsorted, baseFields );
+		expect( client.mode ).toBe( 'client' );
+		expect( client.args[ 'group[field]' ] ).toBe( 'field-60' );
+		const board = buildQueryPlan( 7, unsorted, baseFields, {
+			forceClient: true,
+		} );
+		expect( board.args[ 'group[field]' ] ).toBeUndefined();
+	} );
+
 	it( 'groups ahead of the manual order', () => {
 		const plan = buildQueryPlan(
 			7,

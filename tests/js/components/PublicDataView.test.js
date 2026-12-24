@@ -507,7 +507,7 @@ describe( 'PublicDataView', () => {
 
 		const queryView = mockFilterSortAndPaginate.mock.calls.at( -1 )[ 1 ];
 		expect( queryView.groupBy ).toEqual( {
-			field: 'field-11',
+			field: 'group-bucket:field-11',
 			direction: 'asc',
 		} );
 		expect( queryView.groupByField ).toBeUndefined();
