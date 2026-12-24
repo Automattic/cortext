@@ -12,6 +12,7 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Abilities\Abilities;
+use Cortext\Abilities\AiReach;
 use Cortext\Abilities\AiTools;
 use Cortext\Abilities\DocumentGet;
 use Cortext\Abilities\WriteAbilities;
@@ -52,6 +53,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
+use Cortext\Rest\AiActivityController;
 use Cortext\Rest\AiToolsController;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\CollectionsController;
@@ -156,6 +158,7 @@ final class Plugin {
 		( new TourController() )->register();
 		( new UsageStatsController() )->register();
 		( new AiToolsController() )->register();
+		( new AiActivityController() )->register();
 		( new TraitsController() )->register();
 		( new UrlTitlesController() )->register();
 		( new WorkspaceHomeController() )->register();
@@ -179,6 +182,7 @@ final class Plugin {
 		( new DocumentGet() )->register();
 		( new WriteAbilities() )->register();
 		( new AiTools() )->register();
+		( new AiReach() )->register();
 	}
 
 	private function __construct() {}

@@ -44,6 +44,20 @@ It happened with one process too, and #474 fixed it.
 
 **Trade-off.** About 110 MB more memory.
 
+## 2026-12-23: Ask before an AI tool reads, and hide documents in the database
+
+**Decision.** A tool needs the person's answer before its first read. Answers and activity live in files next to the site, not in its database, so the relay can check them without opening WordPress. A tool is recognized by who signed its program or, without a signature, by its file. When neither can be told, as on Windows, it asks every session. A document can be hidden from every tool, and a tool can be limited to chosen documents.
+
+**How hiding works.** `AiReach` puts temporary SQLite views in front of the posts, post meta, term relationships and field index tables, without the documents out of reach, and makes the connection read-only. It only does so in a message's own process. A hidden document can show through relations, rollups, formulas, mentions, counts and filters, and checking each of them would miss the next one. Formulas are calculated again from what the tool can reach, and read-only keeps those partial results from replacing the saved ones. Each message reads the site as it was at one moment, so something the app saves halfway can't slip in.
+
+**Several processes at once.** The app answers with more than one PHP process, and each connected tool runs its own, so all of them share the files. Every change to `state.json` happens under one lock and replaces the file whole. Before an answer leaves, the relay checks again: if the person stopped the tool, changed what it can read or hid a document meanwhile, the answer isn't sent. The page sends its changes one at a time, in order.
+
+**Trade-off.** It depends on the desktop site using SQLite, so it doesn't cover connections over the web. On 20000 documents with 60 hidden, it added about 50 ms to a message, and 150 ms to a search. A formula that reads other documents can't be filtered or sorted by while something is hidden. A program running as the same user can still read the database file directly: this limits what tools do through Cortext, not what programs on the computer can do.
+
+**How the app finds out.** Electron watches the folder and tells the page, so nothing asks while nothing happens. A page that hears nothing checks every 30 seconds, and only while a tool is connected.
+
+**Revisit when.** AI tools can make changes, which can't work on a read-only connection, or the web needs hiding too.
+
 ## 2026-12-23: Move to Electron 45 and require macOS 13
 
 **Decision.** The desktop app moves from Electron 42, which stopped getting

@@ -72,6 +72,7 @@ function loadMain(
 			},
 			shell,
 		},
+		'./lib/ai-tools-watch': { watchAiTools: () => () => {} },
 		'./lib/runtime': {
 			LEGACY_PORT: 9402,
 			RUNTIME_AUTH_HEADER: 'X-Cortext-Desktop-Token',

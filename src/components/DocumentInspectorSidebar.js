@@ -50,6 +50,7 @@ import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
 import { openDocumentVisibility } from './DocumentVisibilityHost';
+import { AiDocumentPanel } from './aiTools/AiDocument';
 import BacklinksPanel from './BacklinksPanel';
 import GraphPanel from './graph/GraphPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
@@ -830,6 +831,7 @@ export function DocumentInspectorContent( {
 					<BacklinksPanel documentId={ postId } />
 				</InspectorFrame>
 				<GraphPanel documentId={ postId } />
+				<AiDocumentPanel postId={ postId } />
 			</div>
 		</div>
 	);

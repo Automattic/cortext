@@ -1,10 +1,8 @@
 import apiFetch from '@wordpress/api-fetch';
 import {
-	Button,
 	ExternalLink,
 	Notice,
 	Spinner,
-	TextControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHeading as Heading,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -12,11 +10,11 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { useCopyToClipboard } from '@wordpress/compose';
 import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
-import configurationFor from './aiTools/configurationFor';
+import AiToolsDesktop from './aiTools/AiToolsDesktop';
+import CopyField from './aiTools/CopyField';
 import Badge from './Badge';
 
 // Same look as the Experiments pane.
@@ -28,71 +26,9 @@ const PATH = '/cortext/v1/ai-tools';
 const adminUrl = ( path ) =>
 	`${ window.cortextSettings?.adminUrl ?? '/wp-admin/' }${ path }`;
 
-function CopyButton( { value, children } ) {
-	const [ copied, setCopied ] = useState( false );
-	const ref = useCopyToClipboard( value, () => setCopied( true ) );
-
-	useEffect( () => {
-		if ( ! copied ) {
-			return undefined;
-		}
-		const timer = setTimeout( () => setCopied( false ), 2000 );
-		return () => clearTimeout( timer );
-	}, [ copied ] );
-
-	return (
-		<Button ref={ ref } variant="secondary" __next40pxDefaultSize>
-			{ copied ? __( 'Copied!', 'cortext' ) : children }
-		</Button>
-	);
-}
-
-function CopyField( { label, value, help } ) {
-	return (
-		<div className="cortext-ai-tools-pane__copy">
-			<TextControl
-				label={ label }
-				value={ value }
-				help={ help }
-				readOnly
-				onChange={ () => {} }
-				onFocus={ ( event ) => event.target.select() }
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-			/>
-			<CopyButton value={ value }>{ __( 'Copy', 'cortext' ) }</CopyButton>
-		</div>
-	);
-}
-
 function Connection( { address, command } ) {
 	if ( command ) {
-		return (
-			<>
-				<CopyField
-					label={ __( 'Connection command', 'cortext' ) }
-					value={ command }
-					help={ __(
-						'Add it to an AI tool on this computer as a local MCP server. It works with Cortext closed too.',
-						'cortext'
-					) }
-				/>
-				<VStack spacing={ 2 } alignment="topLeft">
-					<CopyButton value={ configurationFor( command ) }>
-						{ __( 'Copy for Claude Desktop', 'cortext' ) }
-					</CopyButton>
-					<Text
-						className="cortext-experiments-pane__description"
-						variant="muted"
-					>
-						{ __(
-							'In Claude’s settings, open Developer, choose Edit Config and paste it in that file. If the file isn’t empty, add it to what’s there. Then quit Claude and open it again.',
-							'cortext'
-						) }
-					</Text>
-				</VStack>
-			</>
-		);
+		return <AiToolsDesktop command={ command } />;
 	}
 	if ( address ) {
 		return (

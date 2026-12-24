@@ -41,6 +41,7 @@ import { DndContext, DragOverlay } from '@dnd-kit/core';
 
 import { openCommandPalette } from './CommandPalette';
 import { collectionIcon, sidebarToggleIcon } from './cortextIcons';
+import AiActivity from './aiTools/AiActivity';
 import SidebarFavorites from './SidebarFavorites';
 import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
@@ -1262,6 +1263,7 @@ export default function Sidebar( {
 							</div>
 						</DocumentsProvider>
 					) }
+					<AiActivity collapsed={ collapsed } />
 					<div className="cortext-sidebar__footer">
 						<div className="cortext-sidebar__footer-group cortext-sidebar__footer-group--navigation">
 							{ [

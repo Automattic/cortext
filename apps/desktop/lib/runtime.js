@@ -24,6 +24,7 @@ const RUNTIME_AUTH_ENV = 'CORTEXT_DESKTOP_AUTH_TOKEN';
 const WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS = [ '.COM', '.EXE' ];
 const RUNTIME_HOST_ENV = 'CORTEXT_DESKTOP_RUNTIME_HOST';
 const RUNTIME_MCP_COMMAND_ENV = 'CORTEXT_DESKTOP_MCP_COMMAND';
+const RUNTIME_MCP_LEDGER_ENV = 'CORTEXT_DESKTOP_MCP_LEDGER';
 const RUNTIME_ORIGIN_ENV = 'CORTEXT_DESKTOP_RUNTIME_ORIGIN';
 const RUNTIME_BOOTSTRAP_ENV = 'CORTEXT_DESKTOP_RUNTIME_BOOTSTRAP';
 const EXPLORATION_OBJECT_CACHE_MARKER =
@@ -608,6 +609,10 @@ function startPhpCli(
 		...process.env,
 		...runtimeEnvironment,
 		[ RUNTIME_MCP_COMMAND_ENV ]: mcpCommand( appDir, wordpressDir ),
+		[ RUNTIME_MCP_LEDGER_ENV ]: path.join(
+			appDir,
+			'runtime/mcp/ledger.php'
+		),
 	};
 	if ( process.platform === 'win32' ) {
 		delete phpEnv.CORTEXT_PHP_CLI_SERVER_WORKERS;
