@@ -24,12 +24,18 @@ jest.mock( '../../../src/hooks/useInspectorScope', () => () => 'cortext' );
 jest.mock( '../../../src/hooks/usePhoneScreen', () => () => mockIsPhone );
 
 import { REVISION_HISTORY_PANEL } from '../../../src/components/editorPanelConstants';
+import {
+	dropHistoryRequest,
+	openHistory,
+} from '../../../src/hooks/historyRequest';
 import useVersionList from '../../../src/hooks/useVersionList';
 
 const renderList = ( isRevisionsMode = true ) =>
-	renderHook( ( props ) => useVersionList( props.isRevisionsMode, true ), {
-		initialProps: { isRevisionsMode },
-	} );
+	renderHook(
+		( { documentId = 7, ...props } ) =>
+			useVersionList( documentId, props.isRevisionsMode, true ),
+		{ initialProps: { isRevisionsMode } }
+	);
 
 describe( 'useVersionList', () => {
 	beforeEach( () => {
@@ -107,6 +113,28 @@ describe( 'useVersionList', () => {
 		mockEnable.mockClear();
 		mockActiveArea = REVISION_HISTORY_PANEL;
 		act( () => result.current.fold() );
+		expect( mockEnable ).not.toHaveBeenCalled();
+	} );
+
+	it( 'opens History once the editor shows the document it was asked for', () => {
+		const { rerender } = renderList( false );
+		act( () => openHistory( 8 ) );
+		expect( mockEnable ).not.toHaveBeenCalled();
+
+		rerender( { documentId: 8, isRevisionsMode: false } );
+		expect( mockEnable ).toHaveBeenCalledTimes( 1 );
+		expect( mockEnable ).toHaveBeenCalledWith(
+			'cortext',
+			REVISION_HISTORY_PANEL
+		);
+	} );
+
+	it( 'forgets History when the user goes to another document instead', () => {
+		const { rerender } = renderList( false );
+		act( () => openHistory( 8 ) );
+		act( () => dropHistoryRequest( 8 ) );
+		act( () => dropHistoryRequest( 9 ) );
+		rerender( { documentId: 8, isRevisionsMode: false } );
 		expect( mockEnable ).not.toHaveBeenCalled();
 	} );
 } );

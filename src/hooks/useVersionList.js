@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from '@wordpress/element';
 import { store as interfaceStore } from '@wordpress/interface';
 
 import { REVISION_HISTORY_PANEL } from '../components/editorPanelConstants';
+import { dropHistoryRequest, useIsHistoryRequested } from './historyRequest';
 import useInspectorScope from './useInspectorScope';
 import usePhoneScreen from './usePhoneScreen';
 
@@ -15,13 +16,14 @@ const SLIDE_MS = 280;
  * version on its own; the list stays mounted, so it comes back as it was.
  * Folded before a version opens, it waits for it that way.
  *
+ * @param {number}  documentId      The document in the editor.
  * @param {boolean} isRevisionsMode Whether a version is open.
  * @param {boolean} isShown         Whether this editor is the one on screen.
  * @return {{ isOpen: boolean, isFolded: boolean, open: Function, fold: Function, leave: Function }}
  *         Whether the list is on screen, whether it's folded, how to change
  *         that, and how to close History once the list has slid away.
  */
-export default function useVersionList( isRevisionsMode, isShown ) {
+export default function useVersionList( documentId, isRevisionsMode, isShown ) {
 	const isPhone = usePhoneScreen();
 	const isReducedMotion = useReducedMotion();
 	const scope = useInspectorScope();
@@ -89,6 +91,14 @@ export default function useVersionList( isRevisionsMode, isShown ) {
 	}, [ enableComplementaryArea, scope ] );
 	const fold = useCallback( () => setState( 'folded' ), [] );
 	const leave = useCallback( () => setState( 'leaving' ), [] );
+
+	const isRequested = useIsHistoryRequested( documentId );
+	useEffect( () => {
+		if ( isRequested && isShown ) {
+			dropHistoryRequest();
+			open();
+		}
+	}, [ isRequested, isShown, open ] );
 
 	return { isOpen: isActive && ! isFolded, isFolded, open, fold, leave };
 }
