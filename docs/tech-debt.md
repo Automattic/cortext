@@ -4,7 +4,7 @@ A running log of the workarounds in this codebase. Most are here because a primi
 
 The doc has two sections. **Upstream opportunities** are gaps in Gutenberg, WordPress, or supporting libraries; if upstream fills them, the corresponding plugin code disappears. **Internal debt** is work we own to schedule.
 
-Each entry has a stable slug anchor (`td-…`). Code that works around an entry should tag itself with `tech-debt.md#td-slug` (not every entry has tags yet), so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
+Each entry has a stable slug anchor (`td-…`). Code that works around an entry should tag itself with `tech-debt.md#td-slug` (not every entry has tags yet), so `grep -r 'tech-debt.md#td-dataviews-inline-editing' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
 
 Pair with [decisions.md](decisions.md) for the choices we have made peace with. New product work lives in GitHub issues and milestones.
 
@@ -108,7 +108,7 @@ DataViews 22.2 also opens every row with an empty cell, a `tr::before` drawn as 
 
 **DataViews has no query-capability contract for custom field types.**
 
-**What.** Each Cortext field type advertises its sortable / filterable / text-like / storage-type / supported-operators contract in PHP's `FieldTypeRegistry`, a local stand-in. WordPress post meta and DataViews each know part of that story, but neither exposes the whole contract for custom field types today. REST sends it with each field, the client reads it to decide whether a sort or filter can go to the server, and PHP validates requests against the same registry. When the answer is "no", the view falls back to client mode (see [td-row-sort-split](#td-row-sort-split) and [td-row-filter-split](#td-row-filter-split) for the consequences).
+**What.** Each Cortext field type advertises its sortable / filterable / text-like / storage-type / supported-operators contract in PHP's `FieldTypeRegistry`, a local stand-in. WordPress post meta and DataViews each know part of that story, but neither exposes the whole contract for custom field types today. REST sends it with each field, the client reads it to decide whether a sort or filter can go to the server, and PHP validates requests against the same registry. When the answer is "no", the view falls back to client mode (see [td-row-filter-split](#td-row-filter-split) for the consequences).
 
 **Where.** `includes/Fields/FieldTypeRegistry.php`, `cortext_capabilities` in `includes/PostType/Field.php`, `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, and `RowsFilterQuery::validate_sort()` / `compile_filters()` in `includes/Rest/RowsFilterQuery.php`.
 
@@ -487,18 +487,6 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 ### Row query capabilities
 
-<a id="td-row-sort-split"></a>
-
-**Sorting support is split between REST and client mode.**
-
-**What.** Server sort supports title, the built-in dates and people, scalar collection fields (text-like fields, number, date/datetime, select in option order, checkbox), Person properties by display name, and Relations by their first chip's title. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
-
-The client reads each field's `sortable` capability from REST (`cortext_capabilities` on field records, `fields[].sortable` in the rows response) instead of keeping its own type list. The split that's left is client mode: multiselect values and scalar Rollups can sort in DataViews but not on the server, so sorting by them fetches every page and sorts locally. Files and list-style Rollups can't sort anywhere; their column menu has no Sort actions, and saved views drop sorts on them.
-
-**Where.** The query planner in `src/hooks/useCollectionRows.js`, saved-view reconciliation in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
-
-**Solution.** Give multiselect values and Rollups a server order (see [td-display-value-sort](#td-display-value-sort)), then remove the fetch-all fallback, keeping client-only sorting only for view state the rows endpoint can't express.
-
 <a id="td-row-filter-split"></a>
 
 **Filtering support is split between REST and client mode.**
@@ -510,18 +498,6 @@ The client reads which operators each field supports from REST, then checks grou
 **Where.** `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, `filterSortAndPaginateWithGroups` in `src/components/groupedFilters.js`, `RowsFilterQuery`, `RowsMetaQuery`, and `prefillFromFilters` in `src/components/DataViewNewRowButton.js`.
 
 **Solution.** Give display-value fields their own query semantics on the server, instead of pretending stored meta is the UI value, then remove the fetch-all fallback.
-
-<a id="td-display-value-sort"></a>
-
-**Rollups, Files and Person guests still have no server sort by display value.**
-
-**What.** For these properties the stored value is an internal handle or isn't stored at all, while the useful sort is the displayed value. Relations, Person properties and the built-in people already sort by display value through correlated subqueries that read the live title or display name (see the 2026-12-08 entry in `docs/decisions.md`). Files would sort by filename through the same kind of subquery on attachments. Rollups can't: their value is computed from the related rows and never stored, so ordering by it needs either materialized values or computing them in SQL per request. Scalar Rollups sort in client mode today, and list-style Rollups and Files can't sort.
-
-Person guests (people without an account, in `person-guests-<id>`) don't count for the Person sort either: their names sit in a JSON list the query can't read portably, so a row with only guests sorts with the empty ones. Sorting them needs their names in a column SQL can order by, such as one meta row per guest name or a row in the value index.
-
-**Where.** `RowsFilterQuery::field_order_sql()`; the Rollup and Files cases in `mapField` (`src/hooks/fieldMapping.js`).
-
-**Solution.** Add a Files subquery on the Relation pattern. Decide Rollups in their own issue, with benchmark data choosing between materialization and per-request computation.
 
 ### Public document rendering
 

@@ -459,11 +459,11 @@ describe( 'mapField', () => {
 		);
 	} );
 
-	it( "maps files to an editable, non-sortable DataViews 'array'", () => {
+	it( "maps files to an editable, sortable DataViews 'array'", () => {
 		const mapped = mapField( baseField( { type: 'files' } ) );
 		expect( mapped.type ).toBe( 'array' );
 		expect( mapped.editable ).toBe( true );
-		expect( mapped.enableSorting ).toBe( false );
+		expect( mapped.enableSorting ).toBeUndefined();
 		expect( mapped.filterBy ).toBe( false );
 	} );
 

@@ -83,7 +83,11 @@ export function holdsSeveral( field ) {
  * @return {boolean} Whether it can.
  */
 export function isGroupableField( field ) {
-	if ( ! field || field.id.startsWith( GROUP_BUCKET_PREFIX ) ) {
+	if (
+		! field ||
+		field.id.startsWith( GROUP_BUCKET_PREFIX ) ||
+		fieldTypeOf( field ) === 'files'
+	) {
 		return false;
 	}
 	if ( field.cortextFieldType === 'rollup' ) {

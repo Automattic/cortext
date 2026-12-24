@@ -1443,7 +1443,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 'number', $by_id[ $fixture['field_id'] ]['type'] );
 		$this->assertTrue( $by_id[ $fixture['field_id'] ]['sortable'] );
 		$this->assertTrue( $by_id[ $relation ]['sortable'] );
-		$this->assertFalse( $by_id[ $files ]['sortable'] );
+		$this->assertTrue( $by_id[ $files ]['sortable'] );
 	}
 
 	public function test_field_definitions_tell_a_status_from_a_select(): void {

@@ -740,7 +740,6 @@ export function mapField( field, people = [] ) {
 			return {
 				...base,
 				type: 'array',
-				enableSorting: false,
 				filterBy: false,
 			};
 		case 'formula':

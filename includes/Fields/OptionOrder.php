@@ -33,15 +33,13 @@ final class OptionOrder {
 	public static function rank_sql( string $column, int $field_id, int $prefix_length = 0 ): ?string {
 		global $wpdb;
 
-		$decoded = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
-		$values  = is_array( $decoded ) ? array_column( $decoded, 'value' ) : array();
+		$values = self::values( $field_id );
 		if ( count( $values ) === 0 ) {
 			return null;
 		}
 
 		$whens = array();
-		foreach ( array_values( $values ) as $position => $value ) {
-			$value = (string) $value;
+		foreach ( $values as $position => $value ) {
 			if ( $prefix_length > 0 ) {
 				$value = mb_substr( $value, 0, $prefix_length, 'UTF-8' );
 			}
@@ -50,5 +48,32 @@ final class OptionOrder {
 		}
 
 		return 'CASE ' . implode( ' ', $whens ) . ' ELSE ' . count( $values ) . ' END';
+	}
+
+	/**
+	 * The option a row with several sorts by, as rank_sql() would find it:
+	 * the earliest one. Values that match no option all give the same.
+	 *
+	 * @param string[] $stored   Stored values.
+	 * @param int      $field_id Multiselect field post ID.
+	 */
+	public static function first( array $stored, int $field_id ): string {
+		$values = self::values( $field_id );
+		$stored = array_filter( $stored, 'strlen' );
+		if ( count( $values ) === 0 ) {
+			return count( $stored ) > 0 ? min( $stored ) : '';
+		}
+		return (string) ( array_values( array_intersect( $values, $stored ) )[0] ?? ( count( $stored ) > 0 ? count( $values ) : '' ) );
+	}
+
+	/**
+	 * A property's option values, in order.
+	 *
+	 * @param int $field_id Select or multiselect field post ID.
+	 * @return string[]
+	 */
+	private static function values( int $field_id ): array {
+		$decoded = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		return is_array( $decoded ) ? array_map( 'strval', array_column( $decoded, 'value' ) ) : array();
 	}
 }

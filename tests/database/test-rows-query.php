@@ -372,6 +372,117 @@ final class Test_Rows_Query extends TestCase {
 		$this->assertSame( array( 'For Aardvark', 'For Zebra', 'Not linked' ), $this->titles( $params ) );
 	}
 
+	private function sorted( int $collection_id, string $field, string $direction = 'asc' ): array {
+		return $this->titles(
+			array(
+				'trait' => $collection_id,
+				'sort'  => array(
+					'field'     => $field,
+					'direction' => $direction,
+				),
+			)
+		);
+	}
+
+	public function test_values_the_database_cannot_order_sort_by_what_people_see(): void {
+		$collection_id = self::create_collection( 'Shown' );
+		foreach (
+			array(
+				'labels' => 'multiselect',
+				'photos' => 'files',
+				'crew'   => 'person',
+			) as $name => $type
+		) {
+			self::$keys[ $name ] = self::create_property( $collection_id, $name, $type );
+		}
+		update_post_meta( (int) substr( self::$keys['labels'], 6 ), 'options', wp_json_encode( array( array( 'value' => 'red' ), array( 'value' => 'blue' ), array( 'value' => 'green' ) ) ) );
+
+		$file = static function ( string $path, string $title, string $status = 'inherit' ): string {
+			$id = (int) wp_insert_attachment(
+				array(
+					'post_title'  => $title,
+					'post_status' => $status,
+				),
+				$path
+			);
+			return (string) $id;
+		};
+		$zoe  = (int) wp_insert_user(
+			array(
+				'user_login'   => uniqid( 'zoe' ),
+				'user_pass'    => 'x',
+				'display_name' => 'Zoe',
+			)
+		);
+		$rows = array(
+			'One'   => self::create_row(
+				$collection_id,
+				'One',
+				array(
+					'labels' => array( 'green', 'blue' ),
+					'photos' => array( $file( '2026/12/beach.jpg', 'Zebra' ), $file( '2026/12/aaa.jpg', 'aaa' ) ),
+					'crew'   => (string) $zoe,
+				)
+			),
+			// The first file is in the trash, so its cell starts with the second.
+			'Two'   => self::create_row(
+				$collection_id,
+				'Two',
+				array(
+					'labels' => 'green',
+					'photos' => array( $file( '2026/12/aardvark.jpg', 'aardvark', 'trash' ), $file( '2025/01/Álamo.jpg', 'Zulu' ) ),
+				)
+			),
+			'Three' => self::create_row( $collection_id, 'Three' ),
+			'Four'  => self::create_row(
+				$collection_id,
+				'Four',
+				array(
+					'labels' => array( 'green', 'red' ),
+					'photos' => $file( '', 'Cabin' ),
+					'crew'   => (string) $zoe,
+				)
+			),
+		);
+		$guests = PersonGuests::key( (int) substr( self::$keys['crew'], 6 ) );
+		add_post_meta( $rows['Two'], $guests, wp_slash( '[{"name":"Mía"}]' ) );
+		add_post_meta( $rows['Four'], $guests, wp_slash( '[{"name":"ada"}]' ) );
+
+		$this->assertSame( array( 'Four', 'One', 'Two', 'Three' ), $this->sorted( $collection_id, 'labels' ) );
+		$this->assertSame( array( 'Two', 'One', 'Four', 'Three' ), $this->sorted( $collection_id, 'labels', 'desc' ) );
+		$this->assertSame( array( 'Two', 'One', 'Four', 'Three' ), $this->sorted( $collection_id, 'photos' ) );
+		$this->assertSame( array( 'Four', 'One', 'Two', 'Three' ), $this->sorted( $collection_id, 'photos', 'desc' ) );
+		$this->assertSame( array( 'Four', 'Two', 'One', 'Three' ), $this->sorted( $collection_id, 'crew' ) );
+		$this->assertSame( array( 'One', 'Two', 'Four', 'Three' ), $this->sorted( $collection_id, 'crew', 'desc' ) );
+
+		// Next to other sorts, and from page to page.
+		self::create_row( $collection_id, 'Five', array( 'labels' => 'green' ) );
+		$titles = array();
+		foreach ( range( 1, 3 ) as $page ) {
+			$titles = array_merge(
+				$titles,
+				$this->titles(
+					array(
+						'trait'    => $collection_id,
+						'page'     => $page,
+						'per_page' => 2,
+						'sort'     => array(
+							'field'     => 'labels',
+							'direction' => 'desc',
+							'then'      => array(
+								array(
+									'field'     => 'crew',
+									'direction' => 'desc',
+								),
+							),
+						),
+					)
+				)
+			);
+		}
+		$this->assertSame( array( 'Two', 'Five', 'One', 'Four', 'Three' ), $titles );
+	}
+
 	/**
 	 * Tasks linked to clients, with rollups that read them.
 	 *
@@ -462,6 +573,49 @@ final class Test_Rows_Query extends TestCase {
 		$this->assertSame( array( 'For Gone', 'For nobody' ), $this->titles_where( $tasks, 'cities', 'isEmpty' ) );
 	}
 
+	public function test_rollups_with_one_value_sort_by_it(): void {
+		list( $tasks ) = self::create_linked_tasks();
+
+		$this->assertSame( array( 'For both', 'For Acme' ), array_slice( $this->sorted( $tasks, 'staff', 'desc' ), 0, 2 ) );
+		$this->assertSame( array( 'For Acme', 'For both' ), array_slice( $this->sorted( $tasks, 'clients' ), 2 ) );
+		$this->assertSame( array( 'For both', 'For Acme' ), array_slice( $this->sorted( $tasks, 'clients', 'desc' ), 0, 2 ) );
+
+		// One that lists what it finds has no order.
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
+		$request->set_query_params(
+			array(
+				'trait'   => $tasks,
+				'context' => 'edit',
+				'sort'    => array(
+					'field'     => self::$keys['cities'],
+					'direction' => 'asc',
+				),
+			)
+		);
+		$this->assertSame( 400, rest_do_request( $request )->get_status() );
+	}
+
+	public function test_a_sort_tells_nothing_about_a_collection_the_reader_cannot_open(): void {
+		$author_id     = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'author' ),
+				'user_pass'  => 'x',
+				'role'       => 'author',
+			)
+		);
+		list( $tasks ) = self::create_linked_tasks( $author_id );
+		$shown         = array();
+		foreach ( array( $author_id, 1 ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			foreach ( array( 'clients', 'staff' ) as $rollup ) {
+				$shown[ $user_id ][] = $this->sorted( $tasks, $rollup ) === $this->sorted( $tasks, $rollup, 'desc' );
+			}
+		}
+		// The same order both ways, as if every rollup were empty.
+		$this->assertSame( array( true, true ), $shown[ $author_id ] );
+		$this->assertSame( array( false, false ), $shown[1] );
+	}
+
 	public function test_filters_tell_nothing_about_a_collection_the_reader_cannot_open(): void {
 		$author_id               = (int) wp_insert_user(
 			array(
@@ -532,8 +686,8 @@ final class Test_Rows_Query extends TestCase {
 				),
 			)
 		)['rows'] as $row ) {
-			$value = $row['group']['label'] ?? $row['group']['value'];
-			$name  = is_array( $value ) ? implode( ' to ', array_map( static fn( mixed $end ): string => (string) ( $end ?? '…' ), $value ) ) : (string) $value;
+			$value             = $row['group']['label'] ?? $row['group']['value'];
+			$name              = is_array( $value ) ? implode( ' to ', array_map( static fn( mixed $end ): string => (string) ( $end ?? '…' ), $value ) ) : (string) $value;
 			$groups[ $name ][] = $row['title']['raw'];
 		}
 		return $groups;
@@ -584,7 +738,21 @@ final class Test_Rows_Query extends TestCase {
 		foreach ( $months as $month => $titles ) {
 			$this->assertEqualsCanonicalizing( $titles, $found[ $month ] );
 		}
-		$this->assertSame( array( '2026-01-01', '2025-01-01', '' ), array_map( 'strval', array_keys( $this->groups( $collection_id, array( 'granularity' => 'year', 'direction' => 'desc' ) + $group ) ) ) );
+		$this->assertSame(
+			array( '2026-01-01', '2025-01-01', '' ),
+			array_map(
+				'strval',
+				array_keys(
+					$this->groups(
+						$collection_id,
+						array(
+							'granularity' => 'year',
+							'direction'   => 'desc',
+						) + $group
+					)
+				)
+			)
+		);
 
 		// A date and time counts on the day it is on the site.
 		$timezone = get_option( 'timezone_string' );
@@ -664,13 +832,28 @@ final class Test_Rows_Query extends TestCase {
 			'options',
 			wp_json_encode(
 				array(
-					array( 'value' => 'idea', 'group' => 'todo' ),
-					array( 'value' => 'next', 'group' => 'todo' ),
-					array( 'value' => 'shipped', 'group' => 'done' ),
+					array(
+						'value' => 'idea',
+						'group' => 'todo',
+					),
+					array(
+						'value' => 'next',
+						'group' => 'todo',
+					),
+					array(
+						'value' => 'shipped',
+						'group' => 'done',
+					),
 				)
 			)
 		);
-		foreach ( array( 'A' => 'shipped', 'B' => 'next', 'C' => 'idea', 'D' => 'from before', 'E' => '' ) as $title => $value ) {
+		foreach ( array(
+			'A' => 'shipped',
+			'B' => 'next',
+			'C' => 'idea',
+			'D' => 'from before',
+			'E' => '',
+		) as $title => $value ) {
 			self::create_row( $collection_id, $title, array( 'state' => $value ) );
 		}
 		$group = array(
@@ -689,16 +872,34 @@ final class Test_Rows_Query extends TestCase {
 
 		// Once it's a plain select again, each option is a group.
 		delete_post_meta( $field_id, OptionGroups::META_KEY );
-		$this->assertSame( array( 'C', 'B', 'A', 'D', 'E' ), $this->titles( array( 'trait' => $collection_id, 'group' => $group ) ) );
+		$this->assertSame(
+			array( 'C', 'B', 'A', 'D', 'E' ),
+			$this->titles(
+				array(
+					'trait' => $collection_id,
+					'group' => $group,
+				)
+			)
+		);
 	}
 
 	public function test_a_document_shows_in_the_group_of_each_value_it_has(): void {
 		$collection_id = self::create_collection( 'Several' );
-		foreach ( array( 'tags' => 'multiselect', 'team' => 'person' ) as $name => $type ) {
+		foreach ( array(
+			'tags' => 'multiselect',
+			'team' => 'person',
+		) as $name => $type ) {
 			self::$keys[ $name ] = self::create_property( $collection_id, $name, $type );
 		}
 		update_post_meta( (int) substr( self::$keys['tags'], 6 ), 'options', wp_json_encode( array( array( 'value' => 'red' ), array( 'value' => 'blue' ) ) ) );
-		$both = self::create_row( $collection_id, 'Both', array( 'tags' => array( 'blue', 'red' ), 'team' => '1' ) );
+		$both = self::create_row(
+			$collection_id,
+			'Both',
+			array(
+				'tags' => array( 'blue', 'red' ),
+				'team' => '1',
+			)
+		);
 		self::create_row( $collection_id, 'Only blue', array( 'tags' => 'blue' ) );
 		self::create_row( $collection_id, 'Plain' );
 		add_post_meta( $both, PersonGuests::key( (int) substr( self::$keys['team'], 6 ) ), wp_slash( '[{"name":"Zoe","email":"zoe@example.com"}]' ) );
@@ -728,7 +929,7 @@ final class Test_Rows_Query extends TestCase {
 	}
 
 	public function test_groups_of_related_documents_name_the_ones_the_reader_sees(): void {
-		$author_id       = (int) wp_insert_user(
+		$author_id     = (int) wp_insert_user(
 			array(
 				'user_login' => uniqid( 'author' ),
 				'user_pass'  => 'x',
@@ -941,7 +1142,7 @@ final class Test_Rows_Query extends TestCase {
 	}
 
 	public function test_relative_dates_follow_the_sites_day(): void {
-		$collection_id       = self::create_collection( 'Days' );
+		$collection_id        = self::create_collection( 'Days' );
 		self::$keys['day']    = self::create_property( $collection_id, 'day', 'date' );
 		self::$keys['moment'] = self::create_property( $collection_id, 'moment', 'datetime' );
 		$midnight             = current_datetime()->setTime( 0, 0 );
