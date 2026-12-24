@@ -33,6 +33,7 @@ use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\RelativeDate;
 use Cortext\FieldValues\TextValue;
 use Cortext\FieldValues\UrlTitle;
 use Cortext\Mention\People;
@@ -512,7 +513,7 @@ final class RowsController {
 			);
 		}
 
-		$filters    = $row_query->expand_status_groups( $request->get_param( 'filters' ), $field_schema );
+		$filters    = $row_query->resolve_filters( $request->get_param( 'filters' ), $field_schema );
 		$filter_sql = $row_query->compile_filters(
 			$filters,
 			$filter_schema,
@@ -855,7 +856,13 @@ final class RowsController {
 	 */
 	private function with_public_cache_headers( WP_REST_Response $response, WP_REST_Request $request ): WP_REST_Response {
 		if ( 'view' === $request->get_param( 'context' ) && ! is_user_logged_in() ) {
-			$response->header( 'Cache-Control', 'public, max-age=60, stale-while-revalidate=300' );
+			// A view that moves with today shows other rows from midnight on.
+			$response->header(
+				'Cache-Control',
+				RelativeDate::in_filters( $request->get_param( 'filters' ) )
+					? 'public, max-age=' . min( 60, RelativeDate::seconds_left_today() )
+					: 'public, max-age=60, stale-while-revalidate=300'
+			);
 		}
 		return $response;
 	}

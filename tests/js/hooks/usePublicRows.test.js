@@ -140,6 +140,24 @@ describe( 'usePublicRows', () => {
 		} );
 	} );
 
+	it( 'fetches again when the page that came with the HTML is from another day', async () => {
+		mockFetchPages();
+		const init = rowsInit( {
+			daily: true,
+			firstPage: {
+				page: 1,
+				...pageBody( 1 ),
+				until: Date.now() / 1000 - 60,
+			},
+		} );
+		const { result } = renderHook( () => usePublicRows( init, 1 ) );
+
+		expect( result.current.data ).toEqual( [] );
+		await waitFor( () =>
+			expect( result.current.data ).toEqual( [ { id: 1 } ] )
+		);
+	} );
+
 	it( 'fetches one page at a time, without a nonce or cookies', async () => {
 		mockFetchPages();
 		const init = rowsInit( { firstPage: { page: 1, ...pageBody( 1 ) } } );

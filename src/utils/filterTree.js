@@ -1,4 +1,5 @@
 import { hasUsableFilterValue } from './filterConditions';
+import { isRelativeDate } from './relativeDates';
 
 /**
  * A view's filters are a list where every entry has to match. An entry is a
@@ -96,10 +97,11 @@ export function changeAtPath( group, path, change ) {
 }
 
 // Whether DataViews' filter bar can show a condition: it knows a fixed set of
-// operators for each property.
+// operators for each property, and only days for a date.
 function fitsFilterBar( filter, fields ) {
 	return (
 		! isFilterGroup( filter ) &&
+		! isRelativeDate( filter?.value ) &&
 		Boolean(
 			fields
 				.find( ( field ) => field.id === filter?.field )

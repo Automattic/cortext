@@ -4702,6 +4702,7 @@ final class SeedDummyCollections {
 													'any' => array(
 														'Status' => array( 'isAny', array( 'Blocked' ) ),
 														'Tags'   => array( 'isAny', array( 'blocked' ) ),
+														'Due'    => array( 'before', 'relative:today' ),
 													),
 												)
 											)

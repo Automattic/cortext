@@ -790,7 +790,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$query         = new RowsFilterQuery();
 		$key           = "field-{$field_id}";
 
-		$expanded = $query->expand_status_groups(
+		$expanded = $query->resolve_filters(
 			array(
 				array(
 					'field'    => $key,
@@ -831,7 +831,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$options[1]['group'] = 'done';
 		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
 
-		$expanded = $query->expand_status_groups( $filters, $query->field_schema_for( $collection_id ) );
+		$expanded = $query->resolve_filters( $filters, $query->field_schema_for( $collection_id ) );
 		$this->assertContains( 'blocked', $expanded[0]['value'] );
 	}
 
@@ -846,7 +846,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 		$query        = new RowsFilterQuery();
 		$field_schema = $query->field_schema_for( $collection_id );
-		$filters      = $query->expand_status_groups(
+		$filters      = $query->resolve_filters(
 			array(
 				array(
 					'field'    => "field-{$field_id}",
@@ -877,7 +877,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			),
 		);
 
-		$this->assertSame( $filters, $query->expand_status_groups( $filters, $query->field_schema_for( $collection_id ) ) );
+		$this->assertSame( $filters, $query->resolve_filters( $filters, $query->field_schema_for( $collection_id ) ) );
 	}
 
 	private function create_status_field( int $collection_id ): int {

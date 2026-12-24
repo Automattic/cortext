@@ -15,6 +15,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\FieldValues\RelativeDate;
 use Cortext\Relations;
 use WP_Error;
 
@@ -228,21 +229,22 @@ final class RowsFilterQuery {
 	}
 
 	/**
-	 * Resolves the group values of Status filters (`group:done`) to the
-	 * options each group holds now. Run it before compiling, so every read
-	 * path sees plain option values. Anything malformed passes through for
+	 * Turns what a filter says into what it means now: the group of a Status
+	 * (`group:done`) into the options it holds, and a relative date
+	 * (`relative:this_week`) into days. Run it before compiling, so every read
+	 * path sees plain values. Anything malformed passes through for
 	 * compile_filters() to reject.
 	 *
 	 * @param mixed $filters      Filter list from the request.
 	 * @param array $field_schema Field schema from field_schema_for().
 	 * @return mixed
 	 */
-	public function expand_status_groups( mixed $filters, array $field_schema ): mixed {
+	public function resolve_filters( mixed $filters, array $field_schema ): mixed {
 		if ( ! is_array( $filters ) ) {
 			return $filters;
 		}
 		if ( isset( $filters['filters'] ) ) {
-			$filters['filters'] = $this->expand_status_groups( $filters['filters'], $field_schema );
+			$filters['filters'] = $this->resolve_filters( $filters['filters'], $field_schema );
 			return $filters;
 		}
 		if ( isset( $filters['field'] ) ) {
@@ -256,9 +258,35 @@ final class RowsFilterQuery {
 			) {
 				$filters['value'] = OptionGroups::expand_filter_values( (int) $field['id'], (array) $filters['value'] );
 			}
+			if ( null !== $field && in_array( $field['type'], array( 'date', 'datetime' ), true ) ) {
+				return self::with_days( $filters, $field['type'] );
+			}
 			return $filters;
 		}
-		return array_map( fn( $filter ) => $this->expand_status_groups( $filter, $field_schema ), $filters );
+		return array_map( fn( $filter ) => $this->resolve_filters( $filter, $field_schema ), $filters );
+	}
+
+	/**
+	 * A date filter with the days its relative date means today.
+	 *
+	 * @param array  $filter Filter on a date.
+	 * @param string $type   `date` or `datetime`.
+	 */
+	private static function with_days( array $filter, string $type ): array {
+		$days = RelativeDate::is_relative( $filter['value'] ?? null ) ? RelativeDate::days( $filter['value'] ) : null;
+		if ( null === $days ) {
+			return $filter;
+		}
+		$end = 'datetime' === $type ? "{$days[1]}T23:59:59" : $days[1];
+		return match ( $filter['operator'] ?? '' ) {
+			'is', 'on' => array(
+				'operator' => 'between',
+				'value'    => array( $days[0], $end ),
+			) + $filter,
+			'before' => array( 'value' => $days[0] ) + $filter,
+			'after' => array( 'value' => $end ) + $filter,
+			default => $filter,
+		};
 	}
 
 	/**

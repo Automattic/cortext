@@ -25,6 +25,13 @@ const fields = [
 			{ value: 'done', label: 'Done' },
 		],
 	},
+	{
+		id: 'field-3',
+		label: 'Due',
+		type: 'date',
+		filterable: true,
+		operators: [ 'on', 'before', 'between' ],
+	},
 	{ id: 'field-2', label: 'Files', filterable: false, operators: [] },
 ];
 
@@ -62,7 +69,7 @@ describe( 'FilterSettings', () => {
 			within( property )
 				.getAllByRole( 'option' )
 				.map( ( option ) => option.textContent )
-		).toEqual( [ 'Name', 'Status' ] );
+		).toEqual( [ 'Name', 'Status', 'Due' ] );
 
 		fireEvent.change( property, { target: { value: 'field-1' } } );
 		fireEvent.click( button( 'Value' ) );
@@ -123,6 +130,30 @@ describe( 'FilterSettings', () => {
 		fireEvent.change( operator, { target: { value: 'endsWith' } } );
 		expect( saved[ 0 ].value ).toBe( 'a' );
 		fireEvent.change( operator, { target: { value: 'isEmpty' } } );
+		expect( saved[ 0 ].value ).toBeUndefined();
+	} );
+
+	it( 'picks days that move with today', async () => {
+		await open( [
+			{ field: 'field-3', operator: 'on', value: undefined },
+		] );
+		const pick = ( name, value ) =>
+			fireEvent.change( screen.getByRole( 'combobox', { name } ), {
+				target: { value },
+			} );
+
+		pick( 'Day', 'today' );
+		expect( saved[ 0 ].value ).toBe( 'relative:today' );
+
+		pick( 'Day', 'past' );
+		expect( saved[ 0 ].value ).toBe( 'relative:past_7_days' );
+		pick( 'Unit', 'weeks' );
+		const count = screen.getByRole( 'spinbutton', { name: 'How many' } );
+		fireEvent.change( count, { target: { value: '2' } } );
+		fireEvent.blur( count );
+		expect( saved[ 0 ].value ).toBe( 'relative:past_2_weeks' );
+
+		pick( 'Day', 'exact' );
 		expect( saved[ 0 ].value ).toBeUndefined();
 	} );
 

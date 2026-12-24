@@ -207,7 +207,7 @@ final class Abilities {
 						),
 						'filters'    => array(
 							'type'        => 'array',
-							'description' => __( 'Filters that all have to match. A filter is { field, operator, value }, where field is a property key and operator is one the property takes. Use { relation: "AND" | "OR", filters: [...] } to group them.', 'cortext' ),
+							'description' => __( 'Filters that all have to match. A filter is { field, operator, value }, where field is a property key and operator is one the property takes. Use { relation: "AND" | "OR", filters: [...] } to group them. A date also takes a value that moves with today: relative:today, relative:tomorrow, relative:this_week, relative:past_7_days, relative:next_2_weeks, relative:3_months_ago or relative:1_days_from_now.', 'cortext' ),
 							'items'       => array( 'type' => 'object' ),
 						),
 						'sort'       => array(

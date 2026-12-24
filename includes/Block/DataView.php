@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
 use Cortext\Collections\ViewConfig;
+use Cortext\FieldValues\RelativeDate;
 use Cortext\Rest\PublishedViewFilters;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\SubItems;
@@ -214,6 +215,9 @@ final class DataView {
 	 * only, and is `nested`: the browser asks for a row's sub-items, with the
 	 * same query, when someone opens it.
 	 *
+	 * A view with dates that move with today is `daily`. The page may sit in a
+	 * cache past midnight, so its rows also say when that day ends.
+	 *
 	 * @param int             $collection_id Collection post ID.
 	 * @param array           $signed        The view's token and keys, see PublishedView::for_views().
 	 * @param array           $view          A saved view of the block.
@@ -221,17 +225,18 @@ final class DataView {
 	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
 	 * @param bool            $has_tree      Whether the collection has sub-items.
 	 * @param bool            $opens         Whether this view opens with the page.
-	 * @return array{url:string,mode:string,nested:bool,query:array,firstPage:array|null}
+	 * @return array{url:string,mode:string,nested:bool,daily:bool,query:array,firstPage:array|null}
 	 */
 	private static function rows_init( int $collection_id, array $signed, array $view, RowsFilterQuery $row_query, array $schema, bool $has_tree, bool $opens ): array {
 		$url      = rest_url( ltrim( self::ROWS_ROUTE, '/' ) );
 		$prepared = PublishedViewFilters::prepare( $view['filters'] ?? array(), $schema );
-		$compiled = $row_query->compile_filters( $row_query->expand_status_groups( $prepared['filters'], $schema ), $prepared['schema'], $collection_id );
+		$compiled = $row_query->compile_filters( $row_query->resolve_filters( $prepared['filters'], $schema ), $prepared['schema'], $collection_id );
 		if ( '' === $signed['token'] || is_wp_error( $compiled ) ) {
 			return array(
 				'url'       => $url,
 				'mode'      => 'error',
 				'nested'    => false,
+				'daily'     => false,
 				'query'     => array(),
 				'firstPage' => null,
 			);
@@ -243,6 +248,7 @@ final class DataView {
 			PublishedView::PARAM => $signed['token'],
 		);
 		$group_by = $view['groupBy'] ?? null;
+		$daily    = RelativeDate::in_filters( $prepared['filters'] );
 		if (
 			in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true )
 			|| ( ! empty( $group_by['field'] ) && null === self::server_order( $group_by, $schema ) )
@@ -251,6 +257,7 @@ final class DataView {
 				'url'       => $url,
 				'mode'      => 'all',
 				'nested'    => false,
+				'daily'     => $daily,
 				'query'     => $query + array( 'per_page' => self::MAX_PER_PAGE ),
 				'firstPage' => null,
 			);
@@ -262,14 +269,20 @@ final class DataView {
 		}
 		$query['per_page'] = min( self::MAX_PER_PAGE, max( 1, (int) ( $view['perPage'] ?? 25 ) ) );
 
+		$first_page = $opens && ! is_user_logged_in()
+			? self::fetch_page( $query + array( 'page' => max( 1, (int) ( $view['page'] ?? 1 ) ) ) )
+			: null;
+		if ( $daily && null !== $first_page ) {
+			$first_page['until'] = time() + RelativeDate::seconds_left_today();
+		}
+
 		return array(
 			'url'       => $url,
 			'mode'      => 'pages',
 			'nested'    => $nested,
+			'daily'     => $daily,
 			'query'     => $query,
-			'firstPage' => ! $opens || is_user_logged_in()
-				? null
-				: self::fetch_page( $query + array( 'page' => max( 1, (int) ( $view['page'] ?? 1 ) ) ) ),
+			'firstPage' => $first_page,
 		);
 	}
 

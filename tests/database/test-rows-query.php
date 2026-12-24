@@ -20,6 +20,7 @@ use Cortext\PostType\Document;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use PHPUnit\Framework\TestCase;
+use DateTimeZone;
 use WP_REST_Request;
 
 final class Test_Rows_Query extends TestCase {
@@ -526,6 +527,56 @@ final class Test_Rows_Query extends TestCase {
 		delete_post_meta( $row_id, self::$keys['score'] );
 		$index->flush_pending_sync();
 		$this->assertSame( array(), $this->titles( $above_five ) );
+	}
+
+	public function test_relative_dates_follow_the_sites_day(): void {
+		$collection_id       = self::create_collection( 'Days' );
+		self::$keys['day']    = self::create_property( $collection_id, 'day', 'date' );
+		self::$keys['moment'] = self::create_property( $collection_id, 'moment', 'datetime' );
+		$midnight             = current_datetime()->setTime( 0, 0 );
+		foreach (
+			array(
+				'Yesterday' => '-1 second',
+				'Today'     => '+0 seconds',
+				'Tonight'   => '+1 day -1 second',
+				'Tomorrow'  => '+1 day',
+				'Next week' => '+7 days',
+			) as $title => $offset
+		) {
+			$moment = $midnight->modify( $offset );
+			self::create_row(
+				$collection_id,
+				$title,
+				array(
+					'day'    => $moment->format( 'Y-m-d' ),
+					'moment' => $moment->setTimezone( new DateTimeZone( 'UTC' ) )->format( DATE_RFC3339 ),
+				)
+			);
+		}
+		( new FieldValueIndex() )->rebuild_collections( array( $collection_id ), true );
+
+		foreach ( array( '0', '1' ) as $with_index ) {
+			update_option( self::INDEX_OPTION, $with_index );
+			foreach ( array( 'day', 'moment' ) as $field ) {
+				$titles = fn( string $operator, string $value ): array => $this->titles(
+					array(
+						'trait'   => $collection_id,
+						'filters' => array(
+							array(
+								'field'    => $field,
+								'operator' => $operator,
+								'value'    => "relative:{$value}",
+							),
+						),
+					)
+				);
+				$this->assertSame( array( 'Today', 'Tonight' ), $titles( 'on', 'today' ), $field );
+				$this->assertSame( array( 'Yesterday' ), $titles( 'before', 'today' ), $field );
+				$this->assertSame( array( 'Tomorrow', 'Next week' ), $titles( 'after', 'today' ), $field );
+				$this->assertSame( array( 'Today', 'Tonight', 'Tomorrow', 'Next week' ), $titles( 'on', 'next_7_days' ), $field );
+				$this->assertSame( array( 'Yesterday', 'Today', 'Tonight' ), $titles( 'on', 'past_1_days' ), $field );
+			}
+		}
 	}
 
 	public function test_the_index_answers_the_queries_it_supports(): void {
