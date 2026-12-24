@@ -44,6 +44,7 @@ export function parseNodeIcon( node ) {
 	return node.icon_url ? { ...icon, url: node.icon_url } : null;
 }
 
+// An image ready to draw, null while it loads, or false if it can't.
 function loadedImage( url, onLoad ) {
 	let image = images.get( url );
 	if ( ! image ) {
@@ -53,9 +54,10 @@ function loadedImage( url, onLoad ) {
 	}
 	if ( ! image.complete ) {
 		image.addEventListener( 'load', onLoad, { once: true } );
+		image.addEventListener( 'error', onLoad, { once: true } );
 		return null;
 	}
-	return image.naturalWidth ? image : null;
+	return image.naturalWidth ? image : false;
 }
 
 // The library glyph component, or null while it loads. The whole library
@@ -68,18 +70,22 @@ function loadedGlyph( onLoad ) {
 		import( /* webpackChunkName: "document-icon-wp" */ '../DocumentIconWp' )
 			.then( ( module ) => {
 				Glyph = module.default;
+			} )
+			// Without the library, its glyphs draw nothing.
+			.catch( () => {
+				Glyph = () => null;
+			} )
+			.then( () => {
 				waitingForGlyphs.forEach( ( callback ) => callback() );
 				waitingForGlyphs.clear();
-			} )
-			// Without the library, those documents keep their dots.
-			.catch( () => {} );
+			} );
 	}
 	waitingForGlyphs.add( onLoad );
 	return null;
 }
 
-// The address of a glyph or drawing in a color, or null when there's nothing
-// to draw yet.
+// The address of a glyph or drawing in a color, undefined while the library
+// loads, or null when there's nothing to draw.
 function drawingUrl( icon, color, onLoad ) {
 	const key = `${ color } ${ icon.name ?? icon.markup }`;
 	if ( drawingUrls.has( key ) ) {
@@ -89,7 +95,7 @@ function drawingUrl( icon, color, onLoad ) {
 	if ( icon.type === 'wp' ) {
 		const LoadedGlyph = loadedGlyph( onLoad );
 		if ( ! LoadedGlyph ) {
-			return null;
+			return undefined;
 		}
 		markup = renderToString(
 			<LoadedGlyph name={ icon.name } size={ 24 } />
@@ -105,6 +111,35 @@ function drawingUrl( icon, color, onLoad ) {
 	return url;
 }
 
+// Like `loadedImage()`, for any icon but an emoji.
+function iconImage( icon, color, onLoad ) {
+	const url =
+		icon.type === 'image'
+			? icon.url
+			: drawingUrl(
+					icon,
+					ICON_COLOR_BY_NAME[ icon.color ] ?? color,
+					onLoad
+			  );
+	if ( url === undefined ) {
+		return null;
+	}
+	return url ? loadedImage( url, onLoad ) : false;
+}
+
+/**
+ * Whether an icon can be drawn, now or once it loads. Starts loading it.
+ *
+ * @param {Object}   icon           Icon from `parseNodeIcon()`.
+ * @param {Object}   options
+ * @param {string}   options.color  Color of an icon with none of its own.
+ * @param {Function} options.onLoad Called once an icon that was loading is ready or fails.
+ * @return {boolean} False when it can't be loaded.
+ */
+export function isIconDrawable( icon, { color, onLoad } ) {
+	return icon.type === 'emoji' || iconImage( icon, color, onLoad ) !== false;
+}
+
 /**
  * Draws an icon centered on a point.
  *
@@ -115,7 +150,7 @@ function drawingUrl( icon, color, onLoad ) {
  * @param {number}                   options.y      Center.
  * @param {number}                   options.size   Size, in the context's units.
  * @param {string}                   options.color  Color of an icon with none of its own.
- * @param {Function}                 options.onLoad Called once an icon that wasn't ready can be drawn.
+ * @param {Function}                 options.onLoad Called once an icon that was loading is ready or fails.
  * @return {boolean} Whether it was drawn.
  */
 export function drawIcon( context, icon, { x, y, size, color, onLoad } ) {
@@ -132,15 +167,7 @@ export function drawIcon( context, icon, { x, y, size, color, onLoad } ) {
 		return true;
 	}
 
-	const url =
-		icon.type === 'image'
-			? icon.url
-			: drawingUrl(
-					icon,
-					ICON_COLOR_BY_NAME[ icon.color ] ?? color,
-					onLoad
-			  );
-	const image = url ? loadedImage( url, onLoad ) : null;
+	const image = iconImage( icon, color, onLoad );
 	if ( ! image ) {
 		return false;
 	}

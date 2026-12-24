@@ -11,6 +11,7 @@ jest.mock( '../../../../src/components/DocumentIconWp', () => ( {
 
 import {
 	drawIcon,
+	isIconDrawable,
 	parseNodeIcon,
 } from '../../../../src/components/graph/graphIcons';
 
@@ -99,6 +100,24 @@ describe( 'graphIcons', () => {
 		);
 	} );
 
+	it( 'knows an upload can be drawn until it fails', () => {
+		const onLoad = jest.fn();
+		const options = { color: '#111', onLoad };
+		const upload = icon(
+			{ type: 'image', id: 4 },
+			{ icon_url: 'https://example.test/broken.png' }
+		);
+
+		expect( isIconDrawable( upload, options ) ).toBe( true );
+		images[ 0 ].naturalWidth = 0;
+		images[ 0 ].finish();
+		expect( onLoad ).toHaveBeenCalled();
+		expect( isIconDrawable( upload, options ) ).toBe( false );
+		expect(
+			isIconDrawable( icon( { type: 'emoji', value: '📘' } ), options )
+		).toBe( true );
+	} );
+
 	it( 'draws an SVG in its own color, or in the color given', () => {
 		const svg = {
 			type: 'svg',
@@ -128,8 +147,8 @@ describe( 'graphIcons', () => {
 		);
 		images[ 0 ].finish();
 		expect( draw( fakeContext(), home ) ).toBe( true );
-		expect(
-			draw( fakeContext(), icon( { type: 'wp', name: 'unknown' } ) )
-		).toBe( false );
+		const unknown = icon( { type: 'wp', name: 'unknown' } );
+		expect( draw( fakeContext(), unknown ) ).toBe( false );
+		expect( isIconDrawable( unknown, { color: '#111' } ) ).toBe( false );
 	} );
 } );
