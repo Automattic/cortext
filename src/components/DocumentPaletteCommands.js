@@ -168,6 +168,8 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		[]
 	);
 
+	const trashKeywords = useMemo( () => [ __( 'delete', 'cortext' ) ], [] );
+
 	const linkKeywords = useMemo(
 		() => [
 			__( 'connections', 'cortext' ),
@@ -286,6 +288,7 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	useCommand( {
 		name: 'cortext/action/trash',
 		label: __( 'Move to Trash', 'cortext' ),
+		keywords: trashKeywords,
 		context: CONTEXT,
 		category: 'edit',
 		icon: trashIcon,
