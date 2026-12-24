@@ -281,6 +281,9 @@ and canvas rendering.
   goes through `index.php`.
 - `bootstrap.php`: defines the selected runtime origin before WordPress or
   an existing desktop `wp-config.php` loads.
+- `update-statistics.php`: updates the statistics SQLite uses to choose
+  indexes. The app runs it in its own PHP process after each start and every
+  10 minutes. It isn't copied into the site.
 - `worker.php`: experimental FrankenPHP worker entrypoint used only when
   `CORTEXT_RUNTIME=franken`.
 - `mu-plugins/cortext-autologin.php`: bypasses `auth_redirect()` and

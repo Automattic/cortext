@@ -59,6 +59,7 @@ export const REQUIRED_RESOURCES = Object.freeze( [
 	'runtime/bin/php',
 	'runtime/router.php',
 	'runtime/bootstrap.php',
+	'runtime/update-statistics.php',
 	'runtime/mu-plugins/cortext-update-lock.php',
 ] );
 

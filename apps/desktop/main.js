@@ -24,6 +24,7 @@ const {
 	isValidPort,
 	startRuntime,
 	stopRuntime,
+	updateStatistics,
 } = require( './lib/runtime' );
 const {
 	hasOrigin,
@@ -77,6 +78,9 @@ const ERROR_PAGE = path.resolve( __dirname, 'error.html' );
 const RUNTIME_SESSION_PARTITION = 'persist:cortext';
 const LOOK_READ_TIMEOUT_MS = 500;
 const SAVE_TIMEOUT_MS = 5000;
+// How often to update the database's planner statistics while the app is open,
+// so they follow a large import.
+const STATISTICS_INTERVAL_MS = 10 * 60 * 1000;
 // The local shell pages Cortext loads itself, before and instead of the runtime.
 const TRUSTED_DOCUMENT_URLS = [ LOADING_URL, ERROR_URL ];
 
@@ -585,6 +589,11 @@ async function startDesktop() {
 		} );
 		configureTrustedWindow( win, runtimeOrigin );
 		await loadSite( win, runtimeOrigin );
+		updateStatistics( runtimeHandle );
+		setInterval(
+			() => updateStatistics( runtimeHandle ),
+			STATISTICS_INTERVAL_MS
+		);
 	} catch ( err ) {
 		if ( quitting ) {
 			return;

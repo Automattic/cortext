@@ -2,6 +2,30 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-23: Keep SQLite's planner statistics up to date
+
+**Decision.** After each start, and every 10 minutes while it's open, the app
+runs `ANALYZE` in a short PHP process of its own, reading about 400 rows per
+index and all of `wp_term_taxonomy`. It only runs with the default `php -S`
+runtime.
+
+**Why.** Without statistics, SQLite guesses which index to use, and in a large
+workspace it often picked one that read every document. The server answers one
+request at a time, so doing this inside a request would make the next one wait.
+`PRAGMA optimize`, which SQLite recommends, does nothing on a new connection
+before SQLite 3.46, and the bundled PHP has 3.45.2.
+
+**Trade-off.** A few queries choose a slightly slower index. The limit isn't
+only for speed: reading 100 or 200 rows, or whole indexes, gave worse plans at
+10,000 documents, and 700 or more slowed search down at 100,000. The term table
+is read whole because its first rows hide how many terms the mentions have,
+which left Trash and Archived slow when the biggest collections weren't the
+oldest. The first session with this version starts without statistics, and a
+large import can run on the old ones for up to 10 minutes.
+
+**Revisit when.** The bundled PHP moves to SQLite 3.46 or later, or Cortext's
+indexes or main queries change.
+
 ## 2026-12-23: Answer several requests at once
 
 **Decision.** On macOS and Linux, `php -S` forks two workers. With the process

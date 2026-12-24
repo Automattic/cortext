@@ -17,6 +17,7 @@ const {
 	phpCliWorkerConfig,
 	runWindowsTaskkill,
 	stopRuntime,
+	updateStatistics,
 	waitForProcessExit,
 } = runtimeHelpers;
 
@@ -306,6 +307,48 @@ test( 'stopRuntime reuses its promise and cleans up after exit', async () => {
 	await first;
 	assert.equal( settled, true );
 	assert.equal( fs.existsSync( cleanupPath ), false );
+} );
+
+test( 'updating the statistics runs once at a time and ends with the runtime', async () => {
+	const handle = {
+		processes: [],
+		cleanupPaths: [],
+		stopping: false,
+		statisticsCommand: {
+			command: process.execPath,
+			args: [ '-e', 'setInterval( () => {}, 1000 )' ],
+			options: {},
+		},
+		onUnexpectedExit: () => assert.fail( 'not a crash' ),
+	};
+
+	updateStatistics( handle );
+	updateStatistics( handle );
+	assert.equal( handle.processes.length, 1 );
+
+	await stopRuntime( handle );
+	assert.equal( handle.processes.length, 0 );
+	updateStatistics( handle );
+	assert.equal( handle.processes.length, 0 );
+} );
+
+test( 'failing to update the statistics leaves the runtime alone', async () => {
+	const handle = {
+		processes: [],
+		stopping: false,
+		statisticsCommand: {
+			command: path.join( os.tmpdir(), 'cortext-missing-php' ),
+			args: [],
+			options: {},
+		},
+		onUnexpectedExit: () => assert.fail( 'not a crash' ),
+	};
+
+	updateStatistics( handle );
+	await new Promise( ( resolve ) =>
+		handle.processes[ 0 ].child.once( 'close', resolve )
+	);
+	assert.equal( handle.processes.length, 0 );
 } );
 
 test( 'a stop that times out still cleans up and stays marked as stopping', async () => {
