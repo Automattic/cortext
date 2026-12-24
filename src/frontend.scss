@@ -19,6 +19,7 @@
 @use "./components/document-icon" as icon;
 @use "./components/mention/person-mention";
 @use "./components/mention/link-mention";
+@use "./styles/list-one-line";
 @use "./styles/property-reference";
 @use "./components/fields/Chip" as chip;
 @use "./components/fields/url-link";
@@ -355,8 +356,8 @@
 	}
 }
 
-// A published list has its fields under the title at every width, and covers
-// as big as its density. A row without one keeps their space.
+// Covers in a published list are as big as its density. A row without one
+// keeps their space.
 .cortext-public-data-view .dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
 	--cortext-sub-item-cover-room: calc(48px + var(--wpds-dimension-gap-md));
 
@@ -375,20 +376,61 @@
 		}
 	}
 
-	.dataviews-view-list__fields {
-		padding-inline-start: var(--cortext-sub-item-title-start);
-	}
-
-	.dataviews-view-list__media-wrapper + .dataviews-view-list__field-wrapper .dataviews-view-list__fields {
-		padding-inline-start: calc(var(--cortext-sub-item-title-start) + var(--cortext-sub-item-cover-room));
-	}
-
 	.has-compact-density & {
 		--cortext-sub-item-cover-room: calc(var(--wpds-dimension-size-md) + var(--wpds-dimension-gap-md));
 	}
 
 	.has-comfortable-density & {
 		--cortext-sub-item-cover-room: calc(64px + var(--wpds-dimension-gap-md));
+	}
+}
+
+// A published list has its title and fields on one line, as in the app, when
+// the list itself has room: the page's theme decides how wide it is.
+.cortext-public-data-view {
+
+	.dataviews-view-list {
+		container: cortext-list / inline-size;
+	}
+
+	// As in the app, a field with no value takes no space.
+	.dataviews-view-list__field:has(.dataviews-view-list__field-value:empty) {
+		display: none;
+	}
+
+	@container cortext-list (min-width: 480px) {
+
+		@include list-one-line.layout;
+
+		// `div` is there to match DataViews' own density rules.
+		.dataviews-view-list div[role="row"] .dataviews-view-list__item-wrapper {
+			padding-block: $grid-unit-10;
+		}
+
+		// Without a cover, a row is as tall as its text.
+		.dataviews-view-list div[role="row"] .dataviews-view-list__field-wrapper:first-child {
+			min-height: 0;
+		}
+
+		// With nothing next to it, a title takes the whole row.
+		.dataviews-view-list__field-wrapper:not(:has(.dataviews-view-list__field-value:not(:empty))) {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	// Narrower, the fields go under the title.
+	@container cortext-list (max-width: 479.98px) {
+
+		.dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
+
+			.dataviews-view-list__fields {
+				padding-inline-start: var(--cortext-sub-item-title-start);
+			}
+
+			.dataviews-view-list__media-wrapper + .dataviews-view-list__field-wrapper .dataviews-view-list__fields {
+				padding-inline-start: calc(var(--cortext-sub-item-title-start) + var(--cortext-sub-item-cover-room));
+			}
+		}
 	}
 }
 

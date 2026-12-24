@@ -715,6 +715,78 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published list puts fields next to the title when it has room, and under it when not', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Public list width',
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'list',
+						fieldsByType: {
+							list: [ `field-${ fixture.field.id }` ],
+						},
+					} ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( fixture.page.link );
+			const list = page.locator(
+				'.cortext-public-data-view .dataviews-view-list'
+			);
+			const title = list.getByText( 'Alpha Public Manual', {
+				exact: true,
+			} );
+			const notes = list.getByText( 'needle visible note', {
+				exact: true,
+			} );
+			await expect( notes ).toBeVisible();
+
+			// The list's own width decides, not the screen's.
+			for ( const [ width, oneLine ] of [
+				[ 480, true ],
+				[ 479, false ],
+			] ) {
+				await list.evaluate( ( element, value ) => {
+					element.style.width = `${ value }px`;
+				}, width );
+				const titleBox = await title.boundingBox();
+				const notesBox = await notes.boundingBox();
+				const titleBottom = titleBox.y + titleBox.height;
+				expect( notesBox.y < titleBottom ).toBe( oneLine );
+				expect( notesBox.x >= titleBox.x + titleBox.width ).toBe(
+					oneLine
+				);
+			}
+		} finally {
+			for ( const document of [
+				...( fixture.rows ?? [] ),
+				fixture.page,
+				fixture.collection,
+			] ) {
+				await deleteIfCreated(
+					requestUtils,
+					document && `/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+		}
+	} );
+
 	for ( const type of [ 'table', 'list' ] ) {
 		test( `published ${ type } shows sub-items under their parent for anonymous visitors`, async ( {
 			page,
