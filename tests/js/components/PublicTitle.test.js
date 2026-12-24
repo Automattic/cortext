@@ -36,6 +36,12 @@ describe( 'PublicTitle', () => {
 		expect( screen.queryByRole( 'button' ) ).toBeNull();
 	} );
 
+	it( 'names a row without a title, so its link can be pressed', () => {
+		renderTitle( { ...ITEM, title: { raw: '', rendered: '' } }, null );
+
+		expect( screen.getByRole( 'link' ) ).toHaveTextContent( '(untitled)' );
+	} );
+
 	it( 'opens a row that has sub-items', () => {
 		const subItems = nesting();
 		renderTitle( ITEM, subItems );

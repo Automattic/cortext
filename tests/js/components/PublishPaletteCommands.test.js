@@ -128,9 +128,13 @@ describe( 'PublishPaletteCommands', () => {
 		expect( isShown( 'cortext/action/publish' ) ).toBe( true );
 	} );
 
-	it( 'hides publishing for untitled, locked and archived documents', () => {
+	it( 'publishes a document without a title', () => {
+		renderCommands( { status: 'draft', title: { raw: '' } } );
+		expect( isShown( 'cortext/action/publish' ) ).toBe( true );
+	} );
+
+	it( 'hides publishing for locked and archived documents', () => {
 		const records = [
-			{ status: 'draft', title: { raw: ' ' } },
 			{ cortext_frozen: true },
 			{ status: 'crtxt_archived' },
 		];

@@ -24,6 +24,7 @@ import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import {
 	notePublicChange,
 	stillPublicMessages,
+	untitledPublicMessages,
 	visibilityOf,
 } from './publicStatus';
 import {
@@ -883,12 +884,16 @@ function publishedMessage( collectionCount = 0 ) {
 // pick up the new status and address from the returned record.
 async function setDocumentPublished( record, ctx, published ) {
 	const response = await runWithEditorsLocked( ctx, async () => {
-		const result = await runAbility(
-			published
-				? 'cortext/document-publish'
-				: 'cortext/document-unpublish',
-			{ id: record.id }
-		);
+		// The ability that publishes refuses a document without a title. A
+		// person can, so the app has its own route.
+		const result = published
+			? await apiFetch( {
+					path: `/cortext/v1/documents/${ record.id }/publish`,
+					method: 'POST',
+			  } )
+			: await runAbility( 'cortext/document-unpublish', {
+					id: record.id,
+			  } );
 		const post = await fetchDocumentRecord( record.id );
 		receiveLifecyclePost( { post }, ctx );
 		( result?.collections ?? [] ).forEach( ( id ) =>
@@ -920,7 +925,10 @@ async function setDocumentPublished( record, ctx, published ) {
 	notePublicChange();
 	ctx.createSuccessNotice?.(
 		published
-			? publishedMessage( response.collections?.length ?? 0 )
+			? [
+					publishedMessage( response.collections?.length ?? 0 ),
+					...untitledPublicMessages( response.post ),
+			  ].join( ' ' )
 			: [
 					__( 'Document unpublished.', 'cortext' ),
 					...stillPublicMessages( visibilityOf( response.post ) ),

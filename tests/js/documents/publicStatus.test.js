@@ -1,6 +1,7 @@
 import {
 	rowDifference,
 	stillPublicMessages,
+	untitledPublishWarning,
 	visibilityDescription,
 	visibilityLabel,
 	visibilityOf,
@@ -49,12 +50,12 @@ describe( 'visibilityLabel', () => {
 		[
 			'a new row of a public collection',
 			[ 'private', { in: [ GIFTS ] }, '' ],
-			'Private until it has a title',
+			'Public through Gifts',
 		],
 		[
 			'a row with only spaces for a title',
 			[ 'private', { in: [ GIFTS ] }, '  ' ],
-			'Private until it has a title',
+			'Public through Gifts',
 		],
 		[
 			'an unnamed draft of a public collection',
@@ -87,6 +88,7 @@ describe( 'rowDifference', () => {
 	it( 'says nothing when a row is like its collection', () => {
 		expect( mark( GIFTS, 'private', { in: [ GIFTS ] } ) ).toBeNull();
 		expect( mark( GIFTS, 'publish', { in: [ GIFTS ] } ) ).toBeNull();
+		expect( mark( GIFTS, 'private', { in: [ GIFTS ] }, '' ) ).toBeNull();
 		expect( mark( KITCHEN, 'private', { in: [ KITCHEN ] } ) ).toBeNull();
 		expect( mark( KITCHEN, 'draft', { in: [ KITCHEN ] }, '' ) ).toBeNull();
 	} );
@@ -101,7 +103,7 @@ describe( 'rowDifference', () => {
 	} );
 
 	it( 'marks a row visitors do not see in a public collection', () => {
-		expect( mark( GIFTS, 'private', { in: [ GIFTS ] }, '' ) ).toBe(
+		expect( mark( GIFTS, 'draft', { in: [ GIFTS ] }, '' ) ).toBe(
 			'Private until it has a title'
 		);
 		expect( mark( GIFTS, 'crtxt_archived', { in: [ GIFTS ] } ) ).toBe(
@@ -131,12 +133,37 @@ describe( 'stillPublicMessages', () => {
 		] );
 	} );
 
+	it( 'does not talk of a title the row lacks', () => {
+		expect(
+			stillPublicMessages(
+				visibilityOf( record( 'private', { in: [ GIFTS ] }, '' ) )
+			)
+		).toEqual( [ 'Visitors still see it as “(untitled)” in Gifts.' ] );
+	} );
+
 	it( 'says nothing when nothing stays public', () => {
 		expect(
 			stillPublicMessages(
 				visibilityOf( record( 'private', { shows: [ KITCHEN ] } ) )
 			)
 		).toEqual( [] );
+	} );
+} );
+
+describe( 'untitledPublishWarning', () => {
+	const warn = ( slug, places ) => {
+		const untitled = { ...record( 'private', places, '' ), slug };
+		return untitledPublishWarning( visibilityOf( untitled ), untitled );
+	};
+
+	it.each( [ '', '97-2' ] )( 'mentions the number for “%s”', ( slug ) => {
+		expect( warn( slug, {} ) ).toContain( 'its address will use a number' );
+	} );
+
+	it( 'leaves out the address of one that had a title before', () => {
+		expect( warn( 'tea-set', {} ) ).toBe(
+			"It has no title. If you publish it now, its page won't show one."
+		);
 	} );
 } );
 
@@ -151,6 +178,12 @@ describe( 'visibilityDescription', () => {
 		const text = describeIt( {}, 'private', { in: [ GIFTS ] } );
 		expect( text ).toContain( 'its title and the properties Gifts shows' );
 		expect( text ).toContain( 'its text stays private' );
+	} );
+
+	it( 'says visitors see a row without a title', () => {
+		expect( describeIt( {}, 'private', { in: [ GIFTS ] }, '' ) ).toBe(
+			"Visitors see it as “(untitled)” in Gifts, with the properties shown there. They can't open it, so its text stays private."
+		);
 	} );
 
 	it( 'names every public collection of a published row', () => {
@@ -175,9 +208,24 @@ describe( 'visibilityDescription', () => {
 		);
 	} );
 
-	it( 'offers nothing to an untitled document but a title', () => {
-		expect( describeIt( {}, 'draft', {}, '' ) ).toBe(
-			"Visitors can't see this document. Give it a title to publish it."
+	it( 'does not talk of the title of a published document without one', () => {
+		expect(
+			describeIt(
+				{ hasPassword: true },
+				'publish',
+				{ in: [ GIFTS ] },
+				''
+			)
+		).toBe(
+			'Anyone on the web can open this document, and needs its password to read it. Visitors also see it as “(untitled)” in Gifts.'
+		);
+	} );
+
+	it( 'says which collections go public with an untitled draft', () => {
+		expect(
+			describeIt( {}, 'draft', { in: [ GIFTS ], shows: [ KITCHEN ] }, '' )
+		).toBe(
+			'Once it has a title, visitors see it in Gifts. Publishing it also publishes the collection it shows, with its documents: Kitchen.'
 		);
 	} );
 

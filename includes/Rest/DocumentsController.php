@@ -18,6 +18,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Abilities\WriteAbilities;
 use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
@@ -158,6 +159,19 @@ final class DocumentsController {
 				)
 			);
 		}
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/(?P<id>\d+)/publish',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'publish' ),
+					'permission_callback' => array( $this, 'check_publish_permission' ),
+					'args'                => $id_arg,
+				),
+			)
+		);
 
 		register_rest_route(
 			self::NAMESPACE,
@@ -516,6 +530,27 @@ final class DocumentsController {
 
 	public function unfreeze( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		return $this->toggle_freeze( (int) $request->get_param( 'id' ), false );
+	}
+
+	/**
+	 * Same gate as the ability that publishes.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function check_publish_permission( WP_REST_Request $request ): bool {
+		return ( new WriteAbilities() )->can_publish( array( 'id' => (int) $request->get_param( 'id' ) ) );
+	}
+
+	/**
+	 * Publishes a document from the app, with or without a title. The app
+	 * says what visitors get without one; the `cortext/document-publish`
+	 * ability refuses, since a tool has nobody to warn.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function publish( WP_REST_Request $request ) {
+		return rest_ensure_response( ( new WriteAbilities() )->publish( (int) $request->get_param( 'id' ), true ) );
 	}
 
 	private function toggle_freeze( int $id, bool $frozen ): WP_REST_Response|WP_Error {

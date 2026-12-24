@@ -1,6 +1,6 @@
 /**
- * What visitors see of a document. `PublicRows` and `PublicPlaces` hold the
- * server side of the same rules.
+ * What visitors see of a document. `RowsController` and `PublicPlaces`
+ * hold the server side of the same rules.
  */
 
 import apiFetch from '@wordpress/api-fetch';
@@ -55,13 +55,12 @@ export function visibilityOf( record ) {
 		return { ...result, kind: VISIBILITY_PUBLIC };
 	}
 	if ( publicIn.length > 0 ) {
-		if ( record.status === 'private' && ! isUntitled ) {
+		if ( record.status === 'private' ) {
 			return { ...result, kind: VISIBILITY_THROUGH };
 		}
-		if (
-			isUntitled &&
-			( record.status === 'private' || record.status === 'draft' )
-		) {
+		// A new page stays a draft, which public lists leave out, until it
+		// has a title.
+		if ( record.status === 'draft' && isUntitled ) {
 			return { ...result, kind: VISIBILITY_UNTITLED };
 		}
 	}
@@ -172,19 +171,28 @@ function titles( collections ) {
  * @return {string[]} One sentence for each.
  */
 export function stillPublicMessages( visibility ) {
-	const { kind, publicIn, shows } = visibility;
+	const { kind, isUntitled, publicIn, shows } = visibility;
 	const shown = shows.filter( ( collection ) => collection.public );
 	const messages = [];
 	if ( kind === VISIBILITY_THROUGH ) {
 		messages.push(
-			sprintf(
-				/* translators: %s: names of public collections, separated by commas */
-				__(
-					'Visitors still see its title and properties in %s.',
-					'cortext'
-				),
-				titles( publicIn )
-			)
+			isUntitled
+				? sprintf(
+						/* translators: %s: names of public collections, separated by commas */
+						__(
+							'Visitors still see it as “(untitled)” in %s.',
+							'cortext'
+						),
+						titles( publicIn )
+				  )
+				: sprintf(
+						/* translators: %s: names of public collections, separated by commas */
+						__(
+							'Visitors still see its title and properties in %s.',
+							'cortext'
+						),
+						titles( publicIn )
+				  )
 		);
 	}
 	if ( shown.length > 0 ) {
@@ -198,6 +206,75 @@ export function stillPublicMessages( visibility ) {
 					'cortext'
 				),
 				titles( shown )
+			)
+		);
+	}
+	return messages;
+}
+
+// WordPress makes the address when a document stops being a draft, from its ID
+// when it has no title, and keeps it. One that had a title before has words.
+function hasNumberAddress( { slug } ) {
+	return ! slug || /^[\d-]+$/.test( slug );
+}
+
+/**
+ * What happens when a document is published without a title.
+ *
+ * @param {Object} visibility From `visibilityOf()`.
+ * @param {Object} record     Saved document record.
+ */
+export function untitledPublishWarning( visibility, record ) {
+	const { kind, publicIn } = visibility;
+	const sentences = [
+		hasNumberAddress( record )
+			? __(
+					"It has no title. If you publish it now, its page won't show one and its address will use a number.",
+					'cortext'
+			  )
+			: __(
+					"It has no title. If you publish it now, its page won't show one.",
+					'cortext'
+			  ),
+	];
+	// Visitors already see the others there.
+	if ( kind === VISIBILITY_UNTITLED ) {
+		sentences.push(
+			sprintf(
+				/* translators: %s: names of public collections, separated by commas */
+				__( 'Visitors will see it as “(untitled)” in %s.', 'cortext' ),
+				titles( publicIn )
+			)
+		);
+	}
+	return sentences.join( ' ' );
+}
+
+/**
+ * What to know about a document that was just published, when it has no title.
+ *
+ * @param {Object} record Document record after publishing it.
+ * @return {string[]} One sentence for each.
+ */
+export function untitledPublicMessages( record ) {
+	const { isUntitled, publicIn } = visibilityOf( record );
+	if ( ! isUntitled ) {
+		return [];
+	}
+	const messages = [
+		hasNumberAddress( record )
+			? __(
+					"It has no title, so its page doesn't show one and its address uses a number.",
+					'cortext'
+			  )
+			: __( "It has no title, so its page doesn't show one.", 'cortext' ),
+	];
+	if ( publicIn.length > 0 ) {
+		messages.push(
+			sprintf(
+				/* translators: %s: names of public collections, separated by commas */
+				__( 'Visitors see it as “(untitled)” in %s.', 'cortext' ),
+				titles( publicIn )
 			)
 		);
 	}
@@ -230,10 +307,15 @@ export function visibilityDescription(
 		const lines = [];
 		if ( hasPassword ) {
 			lines.push(
-				__(
-					'Anyone on the web can see its title, and needs its password to read it.',
-					'cortext'
-				)
+				isUntitled
+					? __(
+							'Anyone on the web can open this document, and needs its password to read it.',
+							'cortext'
+					  )
+					: __(
+							'Anyone on the web can see its title, and needs its password to read it.',
+							'cortext'
+					  )
 			);
 		} else {
 			lines.push(
@@ -250,20 +332,42 @@ export function visibilityDescription(
 		}
 		if ( publicIn.length > 0 ) {
 			lines.push(
-				sprintf(
-					/* translators: %s: names of public collections, separated by commas */
-					__(
-						'Visitors also see its title and properties in %s.',
-						'cortext'
-					),
-					titles( publicIn )
-				)
+				isUntitled
+					? sprintf(
+							/* translators: %s: names of public collections, separated by commas */
+							__(
+								'Visitors also see it as “(untitled)” in %s.',
+								'cortext'
+							),
+							titles( publicIn )
+					  )
+					: sprintf(
+							/* translators: %s: names of public collections, separated by commas */
+							__(
+								'Visitors also see its title and properties in %s.',
+								'cortext'
+							),
+							titles( publicIn )
+					  )
 			);
 		}
 		return lines;
 	}
 
 	const shown = stillPublicMessages( { ...visibility, kind: null } );
+	if ( kind === VISIBILITY_THROUGH && isUntitled ) {
+		return [
+			sprintf(
+				/* translators: %s: names of public collections, separated by commas */
+				__(
+					"Visitors see it as “(untitled)” in %s, with the properties shown there. They can't open it, so its text stays private.",
+					'cortext'
+				),
+				titles( publicIn )
+			),
+			...shown,
+		];
+	}
 	if ( kind === VISIBILITY_THROUGH ) {
 		return [
 			publicIn.length === 1
@@ -286,27 +390,24 @@ export function visibilityDescription(
 			...shown,
 		];
 	}
+
+	const lines = [];
 	if ( kind === VISIBILITY_UNTITLED ) {
-		return [
+		lines.push(
 			sprintf(
 				/* translators: %s: names of public collections, separated by commas */
 				__( 'Once it has a title, visitors see it in %s.', 'cortext' ),
 				titles( publicIn )
-			),
-			...shown,
-		];
+			)
+		);
+	} else {
+		lines.push(
+			isCollection
+				? __( "Visitors can't see this collection.", 'cortext' )
+				: __( "Visitors can't see this document.", 'cortext' )
+		);
 	}
-
-	const lines = [
-		isCollection
-			? __( "Visitors can't see this collection.", 'cortext' )
-			: __( "Visitors can't see this document.", 'cortext' ),
-		...shown,
-	];
-	if ( isUntitled ) {
-		lines.push( __( 'Give it a title to publish it.', 'cortext' ) );
-		return lines;
-	}
+	lines.push( ...shown );
 	const publishedAlong = shows.filter(
 		( collection ) => ! collection.public
 	);

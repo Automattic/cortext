@@ -45,7 +45,7 @@ final class Test_Public_Places extends BaseTestCase {
 		parent::tear_down();
 	}
 
-	public function test_a_private_row_shows_in_its_published_collections_once_it_has_a_title(): void {
+	public function test_a_private_row_shows_in_its_published_collections_with_or_without_a_title(): void {
 		$gifts   = $this->create_collection( 'Gifts', 'publish' );
 		$kitchen = $this->create_collection( 'Kitchen', 'private' );
 		$row     = $this->create_row( 'Moka pot', 'private', array( $gifts, $kitchen ) );
@@ -53,7 +53,7 @@ final class Test_Public_Places extends BaseTestCase {
 		$draft   = $this->create_row( 'Draft', 'draft', array( $gifts ) );
 
 		$this->assertSame( array( 'Gifts' ), $this->titles( PublicPlaces::showing_row( get_post( $row ) ) ) );
-		$this->assertSame( array(), PublicPlaces::showing_row( get_post( $new ) ) );
+		$this->assertSame( array( 'Gifts' ), $this->titles( PublicPlaces::showing_row( get_post( $new ) ) ) );
 		$this->assertSame( array(), PublicPlaces::showing_row( get_post( $draft ) ) );
 
 		$public = array_column( PublicPlaces::for_document( get_post( $row ) )['in'], 'public', 'title' );

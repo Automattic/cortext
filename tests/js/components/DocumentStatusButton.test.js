@@ -181,8 +181,57 @@ describe( 'DocumentStatusButton', () => {
 		expect( mockActions.unpublish ).toHaveBeenCalledWith( { id: 7 } );
 	} );
 
+	it( 'publishes without a title, and says what happens', async () => {
+		record.title = { raw: '' };
+		record.slug = '';
+		await open( 'Private' );
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+			"It has no title. If you publish it now, its page won't show one and its address will use a number."
+		);
+		await press( 'Publish' );
+		expect( mockActions.publish ).toHaveBeenCalledWith( { id: 7 } );
+	} );
+
+	it( 'says visitors see an untitled row of a public collection', async () => {
+		record.title = { raw: '' };
+		record.slug = '7-2';
+		record.cortext_public_places.in = [ GIFTS ];
+		await open( 'Public through Gifts' );
+		const dialog = screen.getByRole( 'dialog' );
+		expect( dialog ).toHaveTextContent(
+			'Visitors see it as “(untitled)” in Gifts'
+		);
+		expect( dialog ).toHaveTextContent(
+			"If you publish it now, its page won't show one"
+		);
+		expect( dialog ).not.toHaveTextContent( 'Visitors will see it' );
+		expect(
+			screen.getByRole( 'button', { name: 'Publish its own page' } )
+		).toBeEnabled();
+	} );
+
+	it( 'says an untitled draft shows in its public collection once it has a title', async () => {
+		record.status = 'draft';
+		record.title = { raw: '' };
+		record.cortext_public_places.in = [ GIFTS ];
+		await open( 'Private until it has a title' );
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+			/Once it has a title, visitors see it in Gifts\..*Visitors will see it as “\(untitled\)” in Gifts\./
+		);
+	} );
+
+	it( 'says nothing about publishing a locked document without a title', async () => {
+		Object.assign( record, {
+			title: { raw: '' },
+			cortext_frozen: { by: 1 },
+		} );
+		await open( 'Private' );
+		expect( screen.getByRole( 'dialog' ) ).not.toHaveTextContent(
+			'It has no title'
+		);
+	} );
+
 	it.each( [
-		[ 'untitled', { title: { raw: '' } }, 'Give it a title' ],
 		[ 'locked', { cortext_frozen: { by: 1 } }, "It's locked." ],
 		[
 			'not theirs to publish',

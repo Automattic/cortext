@@ -75,7 +75,7 @@ function VisibilityDetails( { data } ) {
 		summary = sprintf(
 			/* translators: %s: names of public collections, separated by commas */
 			__(
-				'Visitors see its title and properties in %s. Only these people can open and edit it:',
+				'Visitors see it listed in %s. Only these people can open and edit it:',
 				'cortext'
 			),
 			publicIn.map( ( { title } ) => title ).join( ', ' )

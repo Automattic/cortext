@@ -1029,14 +1029,24 @@ final class WriteAbilities {
 	 * Publishes the collections the document shows, then the document. A
 	 * collection that isn't public shows nothing on the site, so the
 	 * document would go public with empty views. Every collection is checked
-	 * before anything changes. Like the editor, it doesn't publish a document
-	 * without a title.
+	 * before anything changes. It doesn't publish a document without a title:
+	 * the app does, but it warns the person first.
 	 *
 	 * @param array<string,mixed> $input Ability input.
 	 * @return array<string,mixed>|WP_Error
 	 */
 	public function publish_document( array $input ) {
-		$id   = (int) $input['id'];
+		return $this->publish( (int) $input['id'], false );
+	}
+
+	/**
+	 * Publishes a document for the ability and for the app's own route.
+	 *
+	 * @param int  $id             Document ID.
+	 * @param bool $allow_untitled Whether it can go public without a title.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function publish( int $id, bool $allow_untitled ) {
 		$post = self::document( $id );
 		if ( is_wp_error( $post ) ) {
 			return $post;
@@ -1047,7 +1057,7 @@ final class WriteAbilities {
 			return $error;
 		}
 
-		if ( 'publish' !== $post->post_status && '' === trim( $post->post_title ) ) {
+		if ( ! $allow_untitled && 'publish' !== $post->post_status && '' === trim( $post->post_title ) ) {
 			return new WP_Error(
 				'cortext_untitled_not_published',
 				__( 'Couldn\'t publish this document: give it a title first.', 'cortext' ),

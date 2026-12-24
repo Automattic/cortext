@@ -27,7 +27,7 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/document-unlock` | Unlocks a document, so it can be edited again. |
 | `cortext/document-favorite` | Adds a document to the current user's favorites. |
 | `cortext/document-unfavorite` | Removes a document from the current user's favorites. |
-| `cortext/document-publish` | Makes a document public, along with the collections it shows. |
+| `cortext/document-publish` | Makes a document public, along with the collections it shows. Refuses one without a title, which people can publish in the app after a warning. |
 | `cortext/document-unpublish` | Makes a public document private again. The collections it shows stay public. |
 | `cortext/document-icon-update` | Changes or removes a document's icon. |
 | `cortext/document-cover-update` | Changes or removes a document's cover image. |
@@ -53,7 +53,7 @@ Each command has its options in `wp help cortext <command>`.
 
 The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and through its own `cortext/v1` namespace for the rest. Both are internal for now: their shapes follow what the app needs, so don't build on them yet. As a map, `cortext/v1` covers:
 
-- Documents: `/documents` and its actions (archive, unarchive, freeze and unfreeze for Lock, restore, duplicate, reorder, traits, kind of, backlinks, and the editing lock), plus `/rows` for a collection's documents and `/traits`.
+- Documents: `/documents` and its actions (archive, unarchive, publish, freeze and unfreeze for Lock, restore, duplicate, reorder, traits, kind of, backlinks, and the editing lock), plus `/rows` for a collection's documents and `/traits`.
 - Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups and type changes.
 - Per-user state: `/favorites`, `/recents`, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
 - People: `/people`, for Person properties and mentions.
