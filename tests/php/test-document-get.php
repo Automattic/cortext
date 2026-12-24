@@ -148,14 +148,63 @@ final class Test_Document_Get extends BaseTestCase {
 	}
 
 	public function test_does_not_read_a_document_the_user_cannot_edit(): void {
-		$document_id = $this->create_document( 'Salaries', '', $this->create_user( 'editor' ) );
+		$editor       = $this->create_user( 'editor' );
+		$private_id   = $this->create_document( 'Salaries', '', $editor );
+		$published_id = $this->create_document( 'Handbook', '', $editor );
+		$password_id  = $this->create_document( 'Offer', '', $editor );
+		wp_update_post(
+			array(
+				'ID'          => $published_id,
+				'post_status' => 'publish',
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'            => $password_id,
+				'post_status'   => 'publish',
+				'post_password' => 'open',
+			)
+		);
 
-		foreach ( array( 'author', 'subscriber' ) as $role ) {
-			wp_set_current_user( $this->create_user( $role ) );
-			$result = $this->read( $document_id );
-			$this->assertInstanceOf( WP_Error::class, $result, $role );
-			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code(), $role );
+		foreach ( array( 'author', 'subscriber', 'logged out' ) as $role ) {
+			wp_set_current_user( 'logged out' === $role ? 0 : $this->create_user( $role ) );
+			foreach ( array( $private_id, $published_id, $password_id ) as $id ) {
+				$result = $this->read( $id );
+				$this->assertInstanceOf( WP_Error::class, $result, $role );
+				$this->assertSame( 'ability_invalid_permissions', $result->get_error_code(), $role );
+			}
 		}
+	}
+
+	public function test_relations_and_rollups_show_nothing_from_a_collection_the_user_cannot_read(): void {
+		$author = $this->create_user( 'author' );
+		$editor = $this->create_user( 'editor' );
+		$row_id = $this->create_document_related_to( 'Salaries', $editor, $author );
+
+		wp_set_current_user( $editor );
+		$properties = array_column( $this->read( $row_id )['properties'], null, 'label' );
+		$this->assertSame( 'Ada', $properties['People']['text'] );
+		$this->assertSame( '90000', $properties['Amounts']['text'] );
+
+		wp_set_current_user( $author );
+		$properties = array_column( $this->read( $row_id )['properties'], null, 'label' );
+		$this->assertSame( array(), $properties['People']['value'] );
+		$this->assertSame( '', $properties['People']['text'] );
+		$this->assertNull( $properties['Amounts']['value'] );
+		$this->assertSame( '', $properties['Amounts']['text'] );
+	}
+
+	public function test_relations_and_rollups_leave_out_trashed_documents(): void {
+		$editor = $this->create_user( 'editor' );
+		$row_id = $this->create_document_related_to( 'Salaries', $editor, $editor );
+		wp_set_current_user( $editor );
+		$properties = array_column( $this->read( $row_id )['properties'], null, 'label' );
+		wp_trash_post( $properties['People']['value'][0]['id'] );
+
+		$properties = array_column( $this->read( $row_id )['properties'], null, 'label' );
+
+		$this->assertSame( array(), $properties['People']['value'] );
+		$this->assertNull( $properties['Amounts']['value'] );
 	}
 
 	public function test_people_who_cant_use_cortext_cant_read_a_document(): void {
@@ -430,6 +479,34 @@ final class Test_Document_Get extends BaseTestCase {
 		);
 		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
 		return $field_id;
+	}
+
+	/**
+	 * Creates a document in a collection of `$author`, related to "Ada" in a
+	 * private collection of `$owner`, with a rollup of Ada's amount.
+	 *
+	 * @param string $title  Title of the related collection.
+	 * @param int    $owner  Author of the related collection.
+	 * @param int    $author Author of the document.
+	 */
+	private function create_document_related_to( string $title, int $owner, int $author ): int {
+		$related_id = $this->create_document( $title, '', $owner );
+		$amount_id  = $this->add_field( $related_id, 'Amount', 'text' );
+		$target_id  = $this->create_document( 'Ada', '', $owner );
+		$this->add_to_collection( $target_id, $related_id );
+		update_post_meta( $target_id, "field-{$amount_id}", '90000' );
+
+		$collection_id = $this->create_document( 'Team', '', $author );
+		$relation_id   = $this->add_field( $collection_id, 'People', 'relation' );
+		$rollup_id     = $this->add_field( $collection_id, 'Amounts', 'rollup' );
+		update_post_meta( $relation_id, 'related_collection_id', (string) $related_id );
+		update_post_meta( $rollup_id, 'rollup_relation_field_id', (string) $relation_id );
+		update_post_meta( $rollup_id, 'rollup_target_field_id', (string) $amount_id );
+		update_post_meta( $rollup_id, 'rollup_aggregator', 'show_original' );
+		$document_id = $this->create_document( 'Notes', '', $author );
+		$this->add_to_collection( $document_id, $collection_id );
+		add_post_meta( $document_id, "field-{$relation_id}", (string) $target_id );
+		return $document_id;
 	}
 
 	private function add_to_collection( int $document_id, int $collection_id ): void {
