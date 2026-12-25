@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
 use Cortext\PostType\PublishedOnPages;
+use Cortext\SubItems;
 use WP_Post;
 
 /**
@@ -52,10 +53,11 @@ final class PublishedView {
 	public static function for_views( int $collection_id, int $source_id, array $views ): array {
 		$source       = self::readable_source( $source_id, $collection_id );
 		$field_ids    = Document::collection_field_ids( $collection_id );
+		$children_key = SubItems::settings( $collection_id )['children_field'] ?? '';
 		$source_views = null === $source ? array() : self::views_in( $source, $collection_id );
 		$source_keys  = array();
 		foreach ( $source_views as $view ) {
-			$source_keys += PublicViewFields::keys( $view, $field_ids );
+			$source_keys += PublicViewFields::keys( $view, $field_ids, $children_key );
 		}
 		$claims      = array( 'collection' => $collection_id ) + ( null === $source ? array() : array(
 			'source' => $source->ID,
@@ -65,7 +67,7 @@ final class PublishedView {
 
 		$signed = array();
 		foreach ( $views as $view ) {
-			$keys = PublicViewFields::keys( $view, $field_ids );
+			$keys = PublicViewFields::keys( $view, $field_ids, $children_key );
 			$hash = self::view_hash( $view );
 			if ( isset( $source_views[ $hash ] ) ) {
 				$signed[] = array(
@@ -120,7 +122,7 @@ final class PublishedView {
 		$view = null === $source ? null : self::views_in( $source, $collection_id )[ $claims['view_hash'] ] ?? null;
 		return null === $view ? null : array(
 			'view'   => $view,
-			'keys'   => PublicViewFields::keys( $view, Document::collection_field_ids( $collection_id ) ),
+			'keys'   => PublicViewFields::keys( $view, Document::collection_field_ids( $collection_id ), SubItems::settings( $collection_id )['children_field'] ?? '' ),
 			'source' => $source_id,
 		);
 	}
