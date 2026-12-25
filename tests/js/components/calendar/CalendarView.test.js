@@ -259,4 +259,53 @@ describe( 'CalendarView', () => {
 			screen.getByText( 'Thursday, December 3' )
 		).toBeInTheDocument();
 	} );
+
+	describe( 'when it loads by days', () => {
+		const parts = {
+			isLoading: false,
+			days: {
+				from: '2026-11-30',
+				to: '2027-01-03',
+				undatedLoaded: 0,
+				undatedRest: 12,
+				more: {},
+				listed: {},
+				elsewhere: null,
+			},
+			partsLoading: [],
+			partsFailed: [],
+			loadMore: jest.fn(),
+		};
+
+		it( 'counts the rows without a date before loading them', () => {
+			renderCalendar( { parts } );
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: '12 without a date' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Load more documents without a date',
+				} )
+			);
+			expect( parts.loadMore ).toHaveBeenCalledWith( 'none' );
+		} );
+
+		it( 'goes to where the matches are', () => {
+			const days = {
+				...parts.days,
+				elsewhere: { total: 3, day: '2027-02-10', is_one_month: true },
+			};
+			renderCalendar( { showMatches: true, parts: { ...parts, days } } );
+
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: '3 matches in February 2027',
+				} )
+			);
+			expect(
+				screen.getByRole( 'heading', { name: 'February 2027' } )
+			).toBeInTheDocument();
+		} );
+	} );
 } );

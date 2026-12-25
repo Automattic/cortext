@@ -256,4 +256,94 @@ describe( 'BoardLayout', () => {
 		).toBeInTheDocument();
 		expect( screen.queryByRole( 'region' ) ).toBeNull();
 	} );
+
+	describe( 'when a column is only partly loaded', () => {
+		const parts = {
+			columns: { 'option:Todo': { loaded: 1, rest: 30, until: 0 } },
+			kept: [],
+			partsLoading: [],
+			partsFailed: [],
+			loadMore: jest.fn(),
+		};
+		const placed = [
+			{ ...rows[ 0 ], position: 0 },
+			{ ...rows[ 1 ], position: 1 },
+			{
+				id: 3,
+				title: 'Just moved',
+				meta: { 'field-1': 'Todo' },
+				position: 80,
+			},
+		];
+		const todo = () => screen.getByRole( 'region', { name: 'Todo' } );
+
+		it( 'counts every card and loads more', () => {
+			renderBoard( { rows: placed, parts } );
+
+			// The third card's place is past the loaded part.
+			expect(
+				within( todo() ).getByLabelText( '31 documents' )
+			).toBeInTheDocument();
+			expect(
+				within( todo() ).queryByText( 'Just moved' )
+			).not.toBeInTheDocument();
+			fireEvent.click(
+				within( todo() ).getByRole( 'button', {
+					name: 'Load more documents in Todo',
+				} )
+			);
+			expect( parts.loadMore ).toHaveBeenCalledWith( 'option:Todo' );
+			expect(
+				screen.queryByRole( 'button', {
+					name: 'Load more documents in Done',
+				} )
+			).not.toBeInTheDocument();
+		} );
+
+		it( 'shows a card just put there after what is missing', () => {
+			renderBoard( { rows: placed, parts: { ...parts, kept: [ 3 ] } } );
+
+			expect(
+				within( todo() ).getByLabelText( '32 documents' )
+			).toBeInTheDocument();
+			const gap = todo().querySelector( '.cortext-board__gap' );
+			const card = within( todo() )
+				.getByText( 'Just moved' )
+				.closest( '.cortext-board__card' );
+			expect( gap.nextElementSibling ).toBe( card );
+		} );
+
+		it( 'keeps the focus in the column when the last part loads', () => {
+			const board = ( shownParts ) => (
+				<BoardLayout
+					view={ { fields: [], layout: {} } }
+					layout={ {} }
+					fields={ fields }
+					rows={ placed }
+					parts={ shownParts }
+					onOpenRow={ jest.fn() }
+				/>
+			);
+			const { rerender } = render( board( parts ) );
+			within( todo() )
+				.getByRole( 'button', { name: 'Load more documents in Todo' } )
+				.focus();
+			rerender( board( { ...parts, columns: {} } ) );
+
+			expect(
+				within( todo() ).getByRole( 'button', { name: 'Write spec' } )
+			).toHaveFocus();
+		} );
+
+		it( 'offers to try again when the rest fails', () => {
+			renderBoard( {
+				rows: placed,
+				parts: { ...parts, partsFailed: [ 'option:Todo' ] },
+			} );
+
+			expect(
+				within( todo() ).getByRole( 'button', { name: 'Retry' } )
+			).toBeInTheDocument();
+		} );
+	} );
 } );

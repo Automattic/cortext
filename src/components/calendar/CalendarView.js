@@ -5,30 +5,39 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { Button, Dropdown, VisuallyHidden } from '@wordpress/components';
+import {
+	Button,
+	Dropdown,
+	Spinner,
+	VisuallyHidden,
+} from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
-import { getSettings } from '@wordpress/date';
 import { __, _n, isRTL, sprintf } from '@wordpress/i18n';
 import { chevronLeft, chevronRight } from '@wordpress/icons';
 
 import '../board/board.scss';
 import './calendar.scss';
 import BoardCard from '../board/BoardCard';
+import LoadMore from '../LoadMore';
 import CalendarMatches from './CalendarMatches';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { CALENDAR_SCALES } from '../dataViewAdapter';
+import { UNDATED } from '../../hooks/placedRows';
 import { formatClock, formatDay, siteToday } from '../../utils/siteDay';
 import {
 	calendarEntries,
-	calendarWeeks,
 	layoutWeek,
 	layoutWeekWithDrop,
 	resolveCalendarDateField,
 	stepAnchor,
 } from './calendarGrid';
+import useCalendarScreen from './useCalendarScreen';
+import useDelayedFlag from '../../hooks/useDelayedFlag';
 
 // A month shows this many rows on a day before the rest go behind "more".
 const MONTH_MAX_LANES = 3;
+// Most months load before this, so nothing blinks.
+const SPINNER_DELAY = 400;
 
 export function dayLabel( day ) {
 	/* translators: PHP date format for a day in the calendar, see https://www.php.net/manual/datetime.format.php */
@@ -127,7 +136,7 @@ function DropPlaceholder( { height } ) {
 
 // `held` is the entry dragged out of the list: its card stays, unseen, until
 // the drop.
-function DayMore( { day, more, held, cardProps, components } ) {
+function DayMore( { day, more, held, cardProps, components, renderRest } ) {
 	const { Card } = components;
 	const listed = held ? [ ...more.entries, held ] : more.entries;
 	return (
@@ -178,6 +187,7 @@ function DayMore( { day, more, held, cardProps, components } ) {
 							cardProps={ cardProps }
 						/>
 					) ) }
+					{ more.rest > 0 ? renderRest( day ) : null }
 				</div>
 			) }
 		/>
@@ -193,16 +203,19 @@ function CalendarWeek( {
 	cardProps,
 	components,
 	drag,
+	rest,
+	renderRest,
 } ) {
 	const { Card, Day } = components;
 	const { segments, more, lanes } = useMemo( () => {
 		const options = {
 			maxLanes: scale === 'month' ? MONTH_MAX_LANES : Infinity,
+			rest,
 		};
 		return drag
 			? layoutWeekWithDrop( week, entries, drag.row, options )
 			: layoutWeek( week, entries, options );
-	}, [ week, entries, scale, drag ] );
+	}, [ week, entries, scale, drag, rest ] );
 	// The card a drag started from stays where it was, unseen, until the drop.
 	const held = drag?.segment && drag.week[ 0 ] === week[ 0 ] ? drag : null;
 	const month = anchor.slice( 0, 7 );
@@ -310,13 +323,18 @@ function CalendarWeek( {
 							visibility: dayMore.hidden ? undefined : 'hidden',
 						} }
 					>
-						<DayMore
-							day={ week[ column ] }
-							more={ dayMore }
-							held={ heldHere }
-							cardProps={ cardProps }
-							components={ components }
-						/>
+						{ scale === 'week' ? (
+							renderRest( week[ column ] )
+						) : (
+							<DayMore
+								day={ week[ column ] }
+								more={ dayMore }
+								held={ heldHere }
+								cardProps={ cardProps }
+								components={ components }
+								renderRest={ renderRest }
+							/>
+						) }
 					</div>
 				) : null;
 			} ) }
@@ -329,7 +347,10 @@ function CalendarWeek( {
 // toolbar edits (card fields, density, sort); `layout` holds the calendar's
 // own settings. Rows without a date wait in a side panel.
 //
-// The month on screen is not part of the view: the calendar opens on today.
+// `screen` comes from `useCalendarScreen`, and `parts` is what the rows hook
+// says is loaded: the days on screen, a part of the ones that are very full,
+// and the rows without a date as they're asked for. Without `parts`, `rows` are
+// all there is to show.
 // `components` swaps in cards and days that drag and drop. `drag` is the drag
 // going on, if any: `row` as it would be after the drop, which the calendar
 // lays out as a placeholder of `height`, and where the card came from.
@@ -348,15 +369,15 @@ export default function CalendarView( {
 	calendarRef,
 	renderHint,
 	showMatches = false,
+	screen,
+	parts = null,
 } ) {
 	const today = siteToday();
-	const [ anchor, setAnchor ] = useState( today );
+	const ownScreen = useCalendarScreen( layout );
+	const { anchor, setAnchor, scale, weeks, first, last } =
+		screen ?? ownScreen;
 	const [ showUndated, setShowUndated ] = useState( false );
 	const titleRef = useRef( null );
-	const scale = CALENDAR_SCALES.includes( layout?.scale )
-		? layout.scale
-		: CALENDAR_SCALES[ 0 ];
-	const weekStartsOn = getSettings()?.l10n?.startOfWeek ?? 0;
 	const dateField = resolveCalendarDateField( fields, layout?.dateField );
 	const fieldsById = useMemo(
 		() => new Map( fields.map( ( field ) => [ field.id, field ] ) ),
@@ -385,12 +406,15 @@ export default function CalendarView( {
 				: entries,
 		[ rows, dateField, byTime, latestFirst, drag, entries ]
 	);
-	const weeks = useMemo(
-		() => calendarWeeks( anchor, scale, weekStartsOn ),
-		[ anchor, scale, weekStartsOn ]
+	// Reading the days on screen again keeps what they show.
+	const isLoading = Boolean(
+		parts?.isLoading &&
+			( parts.days?.from !== first || parts.days?.to !== last )
 	);
-	const first = weeks[ 0 ][ 0 ];
-	const last = weeks[ weeks.length - 1 ][ 6 ];
+	const showSpinner = useDelayedFlag( isLoading, SPINNER_DELAY );
+	const undatedRest = parts?.days?.undatedRest ?? 0;
+	const undatedCount = undated.length + undatedRest;
+	const elsewhere = isLoading ? null : parts?.days?.elsewhere;
 	const hasEntries = entries.some(
 		( entry ) => entry.start <= last && entry.end >= first
 	);
@@ -414,6 +438,15 @@ export default function CalendarView( {
 			? __( 'Next week', 'cortext' )
 			: __( 'Next month', 'cortext' );
 	const density = view?.layout?.density;
+	const renderRest = ( key, label ) => (
+		<LoadMore
+			label={ label }
+			isLoading={ parts.partsLoading.includes( key ) }
+			hasFailed={ parts.partsFailed.includes( key ) }
+			after={ parts.days }
+			onLoad={ () => parts.loadMore( key ) }
+		/>
+	);
 
 	return (
 		<div
@@ -423,6 +456,7 @@ export default function CalendarView( {
 				` cortext-calendar--${ scale }` +
 				( density ? ` cortext-calendar--${ density }` : '' )
 			}
+			aria-busy={ isLoading || undefined }
 		>
 			<div className="cortext-calendar__header">
 				<h2
@@ -433,6 +467,7 @@ export default function CalendarView( {
 				>
 					{ titleFor( scale, weeks, anchor ) }
 				</h2>
+				{ showSpinner ? <Spinner /> : null }
 				<div className="cortext-calendar__nav">
 					<Button
 						size="compact"
@@ -478,7 +513,7 @@ export default function CalendarView( {
 						</Button>
 					) ) }
 				</div>
-				{ undated.length > 0 ? (
+				{ undatedCount > 0 ? (
 					<Button
 						className="cortext-calendar__undated-toggle"
 						size="compact"
@@ -492,21 +527,19 @@ export default function CalendarView( {
 							_n(
 								'%d without a date',
 								'%d without a date',
-								undated.length,
+								undatedCount,
 								'cortext'
 							),
-							undated.length
+							undatedCount
 						) }
 					</Button>
 				) : null }
 			</div>
 			{ renderHint?.( () => titleRef.current?.focus() ) }
-			{ showMatches && ! hasEntries ? (
+			{ showMatches && ! hasEntries && elsewhere ? (
 				<CalendarMatches
-					entries={ entries }
-					undatedCount={ undated.length }
-					first={ first }
-					last={ last }
+					elsewhere={ elsewhere }
+					undatedCount={ undatedCount }
 					onGo={ ( day ) => {
 						// The button goes away with the days it was over.
 						titleRef.current?.focus();
@@ -536,10 +569,24 @@ export default function CalendarView( {
 							cardProps={ cardProps }
 							components={ components }
 							drag={ drag }
+							rest={ parts?.days?.more }
+							renderRest={ ( day ) =>
+								renderRest(
+									day,
+									sprintf(
+										/* translators: %s: a day */
+										__(
+											'Load more documents on %s',
+											'cortext'
+										),
+										dayLabel( day )
+									)
+								)
+							}
 						/>
 					) ) }
 				</div>
-				{ showUndated && undated.length > 0 ? (
+				{ showUndated && undatedCount > 0 ? (
 					<section
 						id={ undatedId }
 						className="cortext-calendar__undated"
@@ -560,6 +607,15 @@ export default function CalendarView( {
 								/>
 							</Fragment>
 						) ) }
+						{ undatedRest > 0
+							? renderRest(
+									UNDATED,
+									__(
+										'Load more documents without a date',
+										'cortext'
+									)
+							  )
+							: null }
 					</section>
 				) : null }
 			</div>

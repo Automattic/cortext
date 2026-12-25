@@ -1242,8 +1242,8 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 200, $ids_response->get_status() );
 
 		foreach ( array(
-			array( 'edit', 200, 200 ),
-			array( 'edit', 201, 400 ),
+			array( 'edit', 100, 200 ),
+			array( 'edit', 101, 400 ),
 			array( 'view', 101, 400 ),
 		) as list( $context, $per_page, $status ) ) {
 			$full_response = $this->query_rows(

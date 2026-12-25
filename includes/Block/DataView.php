@@ -205,8 +205,9 @@ final class DataView {
 	 * The query names the view by its token, and the rows endpoint reads the
 	 * filters, the sort, the grouping and the properties from that.
 	 *
-	 * `pages` asks the server for one page at a time. `all` loads every row of
-	 * the view, since the board and the calendar show them all. `error` shows a
+	 * `pages` asks the server for one page at a time, `columns` for a part of
+	 * each column of a board, and `days` for the days a calendar has on screen.
+	 * A board or a calendar whose property is gone shows pages. `error` shows a
 	 * message instead of rows, for a view the server can't filter: showing it
 	 * without its filters would give away rows it leaves out.
 	 *
@@ -246,25 +247,31 @@ final class DataView {
 			);
 		}
 
-		$query    = array(
+		$query     = array(
 			'trait'              => $collection_id,
 			'context'            => 'view',
 			PublishedView::PARAM => $signed['token'],
 		);
-		$group    = RowsGroups::from_view( $view['groupBy'] ?? null, $schema );
-		$is_paged = ! in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true );
-		$daily    = RelativeDate::in_filters( $prepared['filters'] ) || ( $is_paged && RowsGroups::moves_with_today( $group ) );
-		if ( ! $is_paged ) {
+		$field_ids = Document::collection_field_ids( $collection_id );
+		$in_filter = RelativeDate::in_filters( $prepared['filters'] );
+		$date      = $schema[ PublicViewFields::calendar_date( $view, $field_ids ) ] ?? null;
+		$mode      = match ( true ) {
+			'' !== PublicViewFields::board_columns( $view, $field_ids )['field'] => 'columns',
+			in_array( $date['type'] ?? '', array( 'date', 'datetime' ), true ) => 'days',
+			default => 'pages',
+		};
+		if ( 'pages' !== $mode ) {
 			return array(
 				'url'       => $url,
-				'mode'      => 'all',
+				'mode'      => $mode,
 				'nested'    => false,
-				'daily'     => $daily,
-				'query'     => $query + array( 'per_page' => self::MAX_PER_PAGE ),
+				'daily'     => $in_filter,
+				'query'     => $query,
 				'firstPage' => null,
 			);
 		}
 
+		$daily  = $in_filter || RowsGroups::moves_with_today( RowsGroups::from_view( $view['groupBy'] ?? null, $schema ) );
 		$nested = $has_tree && isset( $signed['keys'][ PublicViewFields::SUB_ITEMS ] );
 		if ( $nested ) {
 			$query['parent'] = '0';

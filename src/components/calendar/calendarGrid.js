@@ -133,34 +133,6 @@ export function calendarEntries(
 	return { entries, undated };
 }
 
-// For a calendar that shows `first` to `last` and none of `entries`: the day
-// to go to for the nearest of them, the later one when two are as near, and
-// whether they all start in its month.
-export function matchesElsewhere( entries, first, last ) {
-	let nearest = null;
-	for ( const { start, end } of entries ) {
-		const isLater = start > last;
-		const distance = isLater
-			? daysBetween( last, start )
-			: daysBetween( end, first );
-		if (
-			! nearest ||
-			distance < nearest.distance ||
-			( distance === nearest.distance && isLater )
-		) {
-			nearest = { distance, day: isLater ? start : end };
-		}
-	}
-	const month = nearest?.day.slice( 0, 7 );
-	return {
-		day: nearest?.day ?? null,
-		isOneMonth: entries.every(
-			( { start, end } ) =>
-				start.slice( 0, 7 ) === month || end.slice( 0, 7 ) === month
-		),
-	};
-}
-
 // Lays out one week. Each entry that touches it becomes a segment from
 // `column` over `span` days, on the lowest `lane` free on all of them.
 // `continuesBefore` and `continuesAfter` say the range goes on in the
@@ -169,8 +141,13 @@ export function matchesElsewhere( entries, first, last ) {
 // With `maxLanes`, a day keeps that many lanes, or one fewer and a "more"
 // for the rest when it holds more. A segment shows only when every day it
 // covers has room for it; otherwise it counts in each of those days' `more`.
-// A day's `more` lists all its entries, for the list it opens.
-export function layoutWeek( week, entries, { maxLanes = Infinity } = {} ) {
+// A day's `more` lists all its entries, for the list it opens. `rest` says how
+// many more each day has that aren't loaded; they count in its `more` too.
+export function layoutWeek(
+	week,
+	entries,
+	{ maxLanes = Infinity, rest = {} } = {}
+) {
 	const first = week[ 0 ];
 	const last = week[ week.length - 1 ];
 	const lanes = [];
@@ -231,17 +208,23 @@ export function layoutWeek( week, entries, { maxLanes = Infinity } = {} ) {
 		const hidden = daySegments.filter(
 			( segment ) => ! isShown( segment )
 		);
+		const left = rest[ week[ column ] ] ?? 0;
+		const afterLast =
+			Math.max( -1, ...daySegments.map( ( { lane } ) => lane ) ) + 1;
 		return {
 			entries: daySegments.map( ( segment ) => segment.entry ),
-			hidden: hidden.length,
+			hidden: hidden.length + left,
+			rest: left,
 			// The "more" takes the slot of the first piece it hides, or the
 			// day's last one when that piece sits past it.
-			lane: hidden.length
-				? Math.min(
-						dayLimit[ column ],
-						...hidden.map( ( segment ) => segment.lane )
-				  )
-				: null,
+			lane:
+				hidden.length + left > 0
+					? Math.min(
+							dayLimit[ column ],
+							afterLast,
+							...hidden.map( ( segment ) => segment.lane )
+					  )
+					: null,
 		};
 	} );
 

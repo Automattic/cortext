@@ -130,7 +130,7 @@ describe( 'usePublicRows', () => {
 		const { result } = renderHook( () => usePublicRows( init, 1 ) );
 
 		expect( window.fetch ).not.toHaveBeenCalled();
-		expect( result.current ).toEqual( {
+		expect( result.current ).toMatchObject( {
 			data: [ { id: 1 } ],
 			fields: fieldDefs,
 			paginationInfo: { totalItems: 2, totalPages: 2 },
@@ -202,46 +202,123 @@ describe( 'usePublicRows', () => {
 		expect( result.current.data ).toEqual( [ { id: 1 } ] );
 	} );
 
-	it( 'loads every page once in all mode, whatever page the view is on', async () => {
-		mockFetchPages( 3 );
-		const init = rowsInit( {
-			mode: 'all',
-			query: { trait: 7, context: 'view', per_page: 100 },
+	describe( 'by parts', () => {
+		const answer = ( body ) =>
+			window.fetch.mockResolvedValueOnce( {
+				ok: true,
+				json: () => Promise.resolve( { fields: fieldDefs, ...body } ),
+			} );
+		const query = { trait: 7, context: 'view', published_view: 'token' };
+		beforeEach( () => {
+			window.fetch = jest.fn();
 		} );
 
-		const { result, rerender } = renderHook(
-			( { page } ) => usePublicRows( init, page ),
-			{ initialProps: { page: 1 } }
-		);
-		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
-		rerender( { page: 2 } );
+		it( 'loads a part of each column of a board, and more of one', async () => {
+			answer( {
+				rows: [
+					{ id: 1, position: 0 },
+					{ id: 2, position: 3 },
+				],
+				columns: [
+					{ key: 'option:Todo', total: 3, ids: [ 1, 2 ], tail: [] },
+				],
+			} );
+			const init = rowsInit( { mode: 'columns', query } );
+			const { result } = renderHook( () => usePublicRows( init, 1 ) );
+			await waitFor( () =>
+				expect( result.current.isLoading ).toBe( false )
+			);
 
-		expect( window.fetch ).toHaveBeenCalledTimes( 3 );
-		expect( result.current.data ).toEqual( [
-			{ id: 1 },
-			{ id: 2 },
-			{ id: 3 },
-		] );
-		expect( result.current.paginationInfo ).toEqual( {
-			totalItems: 3,
-			totalPages: 3,
+			const asked = requestParams( 0 );
+			expect( asked.get( 'columns[size]' ) ).toBe( '25' );
+			expect( asked.has( 'columns[field]' ) ).toBe( false );
+			expect( asked.has( 'page' ) ).toBe( false );
+			expect( result.current.columns[ 'option:Todo' ] ).toEqual( {
+				total: 3,
+				loaded: 2,
+				rest: 1,
+				until: 3,
+			} );
+
+			answer( {
+				rows: [ { id: 3, position: 8 } ],
+				columns: [
+					{ key: 'option:Todo', total: 3, ids: [ 3 ], tail: [] },
+				],
+			} );
+			await act( () => result.current.loadMore( 'option:Todo' ) );
+
+			expect( requestParams( 1 ).get( 'columns[only]' ) ).toBe(
+				'option:Todo'
+			);
+			expect( requestParams( 1 ).get( 'columns[from]' ) ).toBe( '2' );
+			expect( result.current.data.map( ( { id } ) => id ) ).toEqual( [
+				1, 2, 3,
+			] );
+			expect( result.current.columns[ 'option:Todo' ].rest ).toBe( 0 );
 		} );
-	} );
 
-	it( 'stops loading the pages of a view that goes away', async () => {
-		mockFetchPages( 9 );
-		const init = rowsInit( {
-			mode: 'all',
-			query: { trait: 7, context: 'view', per_page: 100 },
+		it( 'loads the days on screen, and other ones as they show', async () => {
+			answer( {
+				rows: [ { id: 1, position: 0 } ],
+				days: { undated: 4, more: {} },
+			} );
+			const init = rowsInit( { mode: 'days', query } );
+			const { result, rerender } = renderHook(
+				( { screen } ) => usePublicRows( init, 1, screen ),
+				{
+					initialProps: {
+						screen: { first: '2026-11-30', last: '2027-01-03' },
+					},
+				}
+			);
+			await waitFor( () =>
+				expect( result.current.isLoading ).toBe( false )
+			);
+			expect( requestParams( 0 ).get( 'days[from]' ) ).toBe(
+				'2026-11-30'
+			);
+			expect( requestParams( 0 ).get( 'days[to]' ) ).toBe( '2027-01-03' );
+			expect( result.current.days.undatedRest ).toBe( 4 );
+
+			answer( {
+				rows: [ { id: 2, position: 1 } ],
+				days: { undated: 4, more: {} },
+			} );
+			rerender( {
+				screen: { first: '2026-12-28', last: '2027-01-31' },
+			} );
+			await waitFor( () =>
+				expect( result.current.data ).toEqual( [
+					{ id: 2, position: 1 },
+				] )
+			);
 		} );
 
-		const { unmount } = renderHook( () => usePublicRows( init, 1 ) );
-		unmount();
-		await act( async () => {
-			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
-		} );
+		it( 'says which part failed, and loads it when asked again', async () => {
+			answer( {
+				rows: [ { id: 1, position: 0 } ],
+				columns: [ { key: 'none', total: 2, ids: [ 1 ], tail: [] } ],
+			} );
+			const init = rowsInit( { mode: 'columns', query } );
+			const { result } = renderHook( () => usePublicRows( init, 1 ) );
+			await waitFor( () =>
+				expect( result.current.isLoading ).toBe( false )
+			);
 
-		expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+			window.fetch.mockResolvedValueOnce( { ok: false, status: 500 } );
+			await act( () => result.current.loadMore( 'none' ) );
+			expect( result.current.partsFailed ).toEqual( [ 'none' ] );
+			expect( result.current.data ).toHaveLength( 1 );
+
+			answer( {
+				rows: [ { id: 2, position: 1 } ],
+				columns: [ { key: 'none', total: 2, ids: [ 2 ], tail: [] } ],
+			} );
+			await act( () => result.current.loadMore( 'none' ) );
+			expect( result.current.partsFailed ).toEqual( [] );
+			expect( result.current.data ).toHaveLength( 2 );
+		} );
 	} );
 
 	it( 'reports a failed request and loads again on retry', async () => {

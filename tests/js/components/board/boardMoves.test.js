@@ -273,15 +273,22 @@ describe( 'cardPlacement', () => {
 		kind: 'option',
 		value: 'Todo',
 		rows: [ a, b, c ],
+		gapIndex: null,
 	};
-	const done = { id: 'done', kind: 'option', value: 'Done', rows: [ d ] };
+	const done = {
+		id: 'done',
+		kind: 'option',
+		value: 'Done',
+		rows: [ d ],
+		gapIndex: null,
+	};
 	const rows = [ a, b, c, d ];
 	const dragging = ( row ) => ( { row, column: todo } );
 
 	it( 'keeps the card in its own place with no landing', () => {
 		expect(
 			cardPlacement( { activeCard: dragging( b ), landing: null, rows } )
-		).toEqual( { columnId: 'todo', index: 1 } );
+		).toEqual( { columnId: 'todo', index: 1, isPastGap: false } );
 	} );
 
 	it( 'keeps the card in its own place when the drop would not move it', () => {
@@ -292,7 +299,7 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: true,
 			} )
-		).toEqual( { columnId: 'todo', index: 1 } );
+		).toEqual( { columnId: 'todo', index: 1, isPastGap: false } );
 	} );
 
 	it( 'counts the place among the other cards when placed by hand', () => {
@@ -303,7 +310,7 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: true,
 			} )
-		).toEqual( { columnId: 'todo', index: 2 } );
+		).toEqual( { columnId: 'todo', index: 2, isPastGap: false } );
 		expect(
 			cardPlacement( {
 				activeCard: dragging( a ),
@@ -311,7 +318,7 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: true,
 			} )
-		).toEqual( { columnId: 'done', index: 0 } );
+		).toEqual( { columnId: 'done', index: 0, isPastGap: false } );
 	} );
 
 	it( 'counts a multi-select copy in the target column', () => {
@@ -320,6 +327,7 @@ describe( 'cardPlacement', () => {
 			kind: 'option',
 			value: 'Tagged',
 			rows: [ d, a, c ],
+			gapIndex: null,
 		};
 		// `a` also shows in "Tagged"; dropping its "Todo" copy below `c`
 		// there leaves the other copy where it is.
@@ -330,7 +338,7 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: true,
 			} )
-		).toEqual( { columnId: 'tagged', index: 3 } );
+		).toEqual( { columnId: 'tagged', index: 3, isPastGap: false } );
 	} );
 
 	it( 'keeps the view’s order on a sorted board', () => {
@@ -341,7 +349,7 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: false,
 			} )
-		).toEqual( { columnId: 'done', index: 0 } );
+		).toEqual( { columnId: 'done', index: 0, isPastGap: false } );
 		expect(
 			cardPlacement( {
 				activeCard: dragging( b ),
@@ -349,7 +357,7 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: false,
 			} )
-		).toEqual( { columnId: 'todo', index: 1 } );
+		).toEqual( { columnId: 'todo', index: 1, isPastGap: false } );
 	} );
 
 	it( 'keeps the card in its own place over a column that takes no cards', () => {
@@ -366,6 +374,88 @@ describe( 'cardPlacement', () => {
 				rows,
 				canPlaceByHand: true,
 			} )
-		).toEqual( { columnId: 'todo', index: 2 } );
+		).toEqual( { columnId: 'todo', index: 2, isPastGap: false } );
+	} );
+
+	it( 'goes after the cards that aren’t loaded on a sorted board', () => {
+		const far = { id: 9, position: 40 };
+		const near = { id: 8, position: 1.5 };
+		const partly = {
+			id: 'partly',
+			kind: 'option',
+			value: 'Partly',
+			rows: [
+				{ id: 11, position: 1 },
+				{ id: 12, position: 7 },
+			],
+			gapIndex: 2,
+			until: 7,
+		};
+		const all = [ partly.rows[ 0 ], near, partly.rows[ 1 ], far ];
+		const from = { ...todo, rows: [ near, far ] };
+		const place = ( row ) =>
+			cardPlacement( {
+				activeCard: { row, column: from },
+				landing: { column: partly, index: 0 },
+				rows: all,
+				canPlaceByHand: false,
+			} );
+
+		expect( place( near ) ).toEqual( {
+			columnId: 'partly',
+			index: 1,
+			isPastGap: false,
+		} );
+		expect( place( far ) ).toEqual( {
+			columnId: 'partly',
+			index: 2,
+			isPastGap: true,
+		} );
+	} );
+} );
+
+describe( 'a column that is only partly loaded', () => {
+	const cards = [ { id: 1 }, { id: 2 }, { id: 3 } ];
+
+	it( 'puts a card dropped at the end right after the last loaded one', () => {
+		expect( neighborsForDrop( cards, 9, 2, 2 ) ).toEqual( {
+			after_id: 2,
+			before_id: null,
+			right_next: true,
+		} );
+		// The first card after the gap comes back before it.
+		expect( neighborsForDrop( cards, 3, 2, 2 ) ).toEqual( {
+			after_id: 2,
+			before_id: null,
+			right_next: true,
+		} );
+		// The last loaded card is already there.
+		expect( neighborsForDrop( cards, 2, 2, 2 ) ).toBeNull();
+	} );
+
+	it( 'keeps the card in the loaded part of the column', () => {
+		const rows = [
+			{ id: 1, position: 0 },
+			{ id: 2, position: 4 },
+			{ id: 5, position: 6 },
+			{ id: 9, position: 90 },
+		];
+		const placed = ( position ) =>
+			placeRow( rows, 9, position ).map( ( row ) => [
+				row.id,
+				row.position,
+			] );
+
+		expect(
+			placed( { after_id: 2, before_id: null, right_next: true } )
+		).toEqual( [
+			[ 1, 0 ],
+			[ 2, 4 ],
+			[ 9, 4 ],
+			[ 5, 6 ],
+		] );
+		expect( placed( { after_id: 1, before_id: 2 } )[ 1 ] ).toEqual( [
+			9, 2,
+		] );
 	} );
 } );

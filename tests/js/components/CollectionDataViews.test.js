@@ -1773,25 +1773,38 @@ describe( 'CollectionDataViews with DataViews 18', () => {
 		expect( mockDataViewRowReorder ).not.toHaveBeenCalled();
 	} );
 
+	const aDay = expect.stringMatching( /^\d{4}-\d\d-\d\d$/ );
 	it.each( [
-		[ 'table', false ],
-		[ 'grid', false ],
-		[ 'list', false ],
-		[ 'board', true ],
-	] )( 'a %s loads every document: %s', ( type, loadAll ) => {
+		[ 'table', null, null ],
+		[ 'board', { field: 'field-90', by: 'option' }, null ],
+		[ 'calendar', null, { field: 'field-91', from: aDay, to: aDay } ],
+	] )( 'a %s asks only for what it shows', ( type, columns, days ) => {
+		useCollectionFieldsContext.mockReturnValue( {
+			...collectionFieldState,
+			fields: [
+				...collectionFieldState.fields,
+				{
+					id: 'field-90',
+					label: 'Stage',
+					cortextFieldType: 'select',
+				},
+				{ id: 'field-91', label: 'Due', type: 'date' },
+			],
+		} );
 		useCollectionRows.mockReturnValue( collectionRowsState() );
 
 		render(
 			<CollectionDataViews
 				collectionId={ 7 }
-				view={ { ...tableView, type } }
+				view={ { ...tableView, type, sort: null } }
 				onChangeView={ jest.fn() }
 			/>
 		);
 
-		expect( useCollectionRows.mock.calls.at( -1 )[ 3 ].loadAll ).toBe(
-			loadAll
-		);
+		expect( useCollectionRows.mock.calls.at( -1 )[ 3 ] ).toMatchObject( {
+			columns,
+			days,
+		} );
 	} );
 
 	it( 'scrolls the DataViews layout to reveal system fields', () => {

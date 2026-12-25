@@ -4,21 +4,20 @@ import { useEffect } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 import { formatDay } from '../../utils/siteDay';
-import { matchesElsewhere } from './calendarGrid';
 
 // Said over the days when a search or a filter leaves none of them with a
 // document: where the documents it found are, or that it found none.
+// `elsewhere` comes from the rows endpoint: how many have a date (`total`), the
+// `day` of the nearest, and whether all are in its month (`is_one_month`).
 // `onGo` gets the day of the nearest one, and `onShowUndated` opens the list
 // of the ones without a date, when it found no others.
 export default function CalendarMatches( {
-	entries,
+	elsewhere,
 	undatedCount,
-	first,
-	last,
 	onGo,
 	onShowUndated,
 } ) {
-	const { day, isOneMonth } = matchesElsewhere( entries, first, last );
+	const { total, day, is_one_month: isOneMonth } = elsewhere;
 	let text = __( 'No results', 'cortext' );
 	let onClick = null;
 	if ( day ) {
@@ -30,10 +29,10 @@ export default function CalendarMatches( {
 					_n(
 						'%1$d match in %2$s',
 						'%1$d matches in %2$s',
-						entries.length,
+						total,
 						'cortext'
 					),
-					entries.length,
+					total,
 					month
 			  )
 			: sprintf(
@@ -41,10 +40,10 @@ export default function CalendarMatches( {
 					_n(
 						'%1$d match, the nearest in %2$s',
 						'%1$d matches, the nearest in %2$s',
-						entries.length,
+						total,
 						'cortext'
 					),
-					entries.length,
+					total,
 					month
 			  );
 		onClick = () => onGo( day );

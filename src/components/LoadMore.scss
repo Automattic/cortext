@@ -1,0 +1,23 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-load-more {
+	display: flex;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 $grid-unit-10;
+	color: var(--cortext-gray-700);
+	font-size: $font-size-medium;
+
+	.components-spinner {
+		margin: 0;
+	}
+
+	.components-button.is-tertiary {
+		color: var(--cortext-gray-700);
+	}
+
+	> span:first-child {
+		padding-inline-start: $grid-unit-15;
+	}
+}

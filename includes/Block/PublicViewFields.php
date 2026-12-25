@@ -112,6 +112,32 @@ final class PublicViewFields {
 	}
 
 	/**
+	 * What a published board splits its rows by, as the rows endpoint takes
+	 * it. Without a property that can, `field` is empty.
+	 *
+	 * @param array $view      Saved board view.
+	 * @param int[] $field_ids The collection's field IDs.
+	 * @return array{field:string,by:string}
+	 */
+	public static function board_columns( array $view, array $field_ids ): array {
+		return array(
+			'field' => 'board' === self::layout_type( $view ) ? (string) self::board_group_key( $view, $field_ids ) : '',
+			'by'    => 'groups' === ( self::layout( $view, 'board' )['statusColumns'] ?? '' ) ? 'group' : 'option',
+		);
+	}
+
+	/**
+	 * The date a published calendar places its rows by, or empty for another
+	 * layout.
+	 *
+	 * @param array $view      Saved calendar view.
+	 * @param int[] $field_ids The collection's field IDs.
+	 */
+	public static function calendar_date( array $view, array $field_ids ): string {
+		return 'calendar' === self::layout_type( $view ) ? self::date_key( self::layout( $view, 'calendar' ), $field_ids ) : '';
+	}
+
+	/**
 	 * The date a layout places rows by: its saved one, otherwise the
 	 * collection's first date property, otherwise when rows were created.
 	 * Mirrors `resolveDateField`.

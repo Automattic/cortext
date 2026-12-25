@@ -268,10 +268,10 @@ final class RowsGroups {
 			return $this->document_keys();
 		}
 
-		$options = 'option' === $way || 'group' === $way ? $this->options() : array();
+		$options = 'option' === $way || 'group' === $way ? self::options( (int) $this->field['id'] ) : array();
 		$found   = array();
 		$keys    = array();
-		foreach ( null === $calculated ? $this->stored_values() : $calculated as $id => $values ) {
+		foreach ( null === $calculated ? self::stored_values( $this->group['field'], $this->collection_id ) : $calculated as $id => $values ) {
 			foreach ( (array) $values as $value ) {
 				$value = (string) $value;
 				if ( '' === $value ) {
@@ -313,23 +313,25 @@ final class RowsGroups {
 	}
 
 	/**
-	 * Every stored value of the grouped property, by row.
+	 * Every stored value of a property, by row.
 	 *
+	 * @param string $field_key     Field key.
+	 * @param int    $collection_id Collection post ID.
 	 * @return array<int,string[]>
 	 */
-	private function stored_values(): array {
+	public static function stored_values( string $field_key, int $collection_id ): array {
 		global $wpdb;
 
-		$column = 'title' === $this->group['field'] ? 'post_title' : RowsSystemFields::DATE_COLUMNS[ $this->group['field'] ] ?? null;
+		$column = 'title' === $field_key ? 'post_title' : RowsSystemFields::DATE_COLUMNS[ $field_key ] ?? null;
 		if ( null === $column ) {
-			return self::meta_values( $this->group['field'] );
+			return self::meta_values( $field_key );
 		}
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One read for the whole collection; $column is one of a fixed list.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT p.ID AS id, p.{$column} AS value FROM {$wpdb->posts} AS p INNER JOIN {$wpdb->term_relationships} AS tr ON tr.object_id = p.ID WHERE tr.term_taxonomy_id = %d",
-				(int) TraitTaxonomy::term_taxonomy_id_for_trait( $this->collection_id )
+				(int) TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id )
 			)
 		);
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -369,12 +371,13 @@ final class RowsGroups {
 	}
 
 	/**
-	 * The property's options, by value, each with its position.
+	 * A property's options, by value, each with its position.
 	 *
+	 * @param int $field_id Field post ID.
 	 * @return array<string,array{position:int,group:string}>
 	 */
-	private function options(): array {
-		$decoded = json_decode( (string) get_post_meta( (int) $this->field['id'], 'options', true ), true );
+	public static function options( int $field_id ): array {
+		$decoded = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
 		$options = array();
 		foreach ( is_array( $decoded ) ? array_values( $decoded ) : array() as $position => $option ) {
 			$options[ (string) ( $option['value'] ?? '' ) ] = array(

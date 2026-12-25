@@ -330,6 +330,11 @@ final class DocumentsController {
 							'type'     => array( 'integer', 'null' ),
 							'required' => false,
 						),
+						'right_next'    => array(
+							'description' => __( 'With one neighbor, whether to go right next to it, for a list that is only partly loaded.', 'cortext' ),
+							'type'        => 'boolean',
+							'default'     => false,
+						),
 						'parent_id'     => array(
 							'description' => __( 'In a collection with sub-items, the document it goes under; 0 for the top level.', 'cortext' ),
 							'type'        => array( 'integer', 'null' ),
@@ -1337,7 +1342,7 @@ final class DocumentsController {
 		}
 
 		$result = null === $parent_id
-			? $manual_order->move_row( $collection_id, $row_id, $before_id, $after_id, $current_sort )
+			? $manual_order->move_row( $collection_id, $row_id, $before_id, $after_id, $current_sort, true === $request->get_param( 'right_next' ) )
 			: ( new SubItemMove( $manual_order ) )->move( $collection_id, $row_id, (int) $parent_id, $before_id, $after_id, $current_sort );
 		if ( $result instanceof WP_Error ) {
 			return $result;

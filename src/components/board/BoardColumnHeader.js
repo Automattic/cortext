@@ -32,13 +32,13 @@ export default function BoardColumnHeader( { column } ) {
 					_n(
 						'%d document',
 						'%d documents',
-						column.rows.length,
+						column.total,
 						'cortext'
 					),
-					column.rows.length
+					column.total
 				) }
 			>
-				{ column.rows.length }
+				{ column.total }
 			</span>
 		</header>
 	);

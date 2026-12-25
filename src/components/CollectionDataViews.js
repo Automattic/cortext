@@ -61,6 +61,7 @@ import FilterSettings from './FilterSettings';
 import SortSettings from './SortSettings';
 import LayoutSwitcher from './board/LayoutSwitcher';
 import {
+	boardColumnsArg,
 	isBoardGroupField,
 	resolveBoardGroupField,
 } from './board/boardColumns';
@@ -68,6 +69,7 @@ import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
 import CalendarSettings from './calendar/CalendarSettings';
 import { resolveCalendarDateField } from './calendar/calendarGrid';
+import useCalendarScreen from './calendar/useCalendarScreen';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
@@ -77,7 +79,6 @@ import {
 	BOARD_LAYOUT_TYPE,
 	CALENDAR_LAYOUT_TYPE,
 	dataViewsLayoutType,
-	isCortextLayout,
 } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -235,6 +236,11 @@ function moveLostFocusToFooterCheckbox( wrapper ) {
 	} );
 }
 
+// Someone is dragging a card. More cards could take it from under them.
+function isDragging( wrapper ) {
+	return Boolean( wrapper?.querySelector( '.is-dragging' ) );
+}
+
 export default function CollectionDataViews( {
 	collectionId,
 	view,
@@ -348,6 +354,32 @@ export default function CollectionDataViews( {
 	// A table or a list without groups, search or filters shows sub-items
 	// under their parent, so it reads its top level and each open row's sub-items.
 	const canNest = canNestView( reconciledView );
+	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
+	const isCalendarLayout = view?.type === CALENDAR_LAYOUT_TYPE;
+	// A board reads a part of each column, and a calendar the days on screen.
+	const boardColumns = isBoardLayout
+		? boardColumnsArg(
+				resolveBoardGroupField(
+					availableFields,
+					view.layout?.groupField
+				),
+				view.layout
+		  )
+		: null;
+	const calendarScreen = useCalendarScreen(
+		view?.layout,
+		`${ viewKey } ${ view?.type }`
+	);
+	const calendarDays = isCalendarLayout
+		? {
+				field: resolveCalendarDateField(
+					availableFields,
+					view.layout?.dateField
+				)?.id,
+				from: calendarScreen.first,
+				to: calendarScreen.last,
+		  }
+		: null;
 	const {
 		data: pageRows,
 		collection: rowsCollection,
@@ -361,15 +393,21 @@ export default function CollectionDataViews( {
 		refresh,
 		mutateRows,
 		patchRow,
+		keepRow,
 		queryArgs,
+		...parts
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
 		availableFields,
 		{
-			// A board and a calendar show every document of the view at once.
-			loadAll: isCortextLayout( view?.type ),
+			columns: boardColumns,
+			days: calendarDays,
 			topLevel: canNest,
+			isBusy: () =>
+				pendingRowFieldSaves.current.size > 0 ||
+				pendingCardMoves.current > 0 ||
+				isDragging( tableWrapperRef.current ),
 		}
 	);
 	// The collection's parent and sub-items properties, when it has sub-items.
@@ -385,8 +423,6 @@ export default function CollectionDataViews( {
 	const isTableLayout = view?.type === 'table';
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
-	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
-	const isCalendarLayout = view?.type === CALENDAR_LAYOUT_TYPE;
 	const isOwnLayout = isBoardLayout || isCalendarLayout;
 	// The server refuses new rows in a collection the user can't edit.
 	const canAddRows = rowsCollection?.can_add_rows === true;
@@ -417,7 +453,11 @@ export default function CollectionDataViews( {
 			} ) ),
 		[ availableFields ]
 	);
-	const isRowsLoadingShell = ! rowsResolved && pageRows.length === 0;
+	// A calendar stays while other days load, even from days without rows.
+	const isRowsLoadingShell =
+		! rowsResolved &&
+		pageRows.length === 0 &&
+		! ( isCalendarLayout && parts.days );
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton
 	// so the user does not see three quick states: generic placeholder, empty
@@ -834,6 +874,9 @@ export default function CollectionDataViews( {
 			if ( ! collectionId || ! rowId ) {
 				return null;
 			}
+			if ( isBoardLayout ) {
+				keepRow( rowId );
+			}
 			const save = saveRowDocumentField( rowId, fieldId, value );
 			pendingRowFieldSaves.current.add( save );
 			const settleSave = () => {
@@ -848,6 +891,8 @@ export default function CollectionDataViews( {
 		},
 		[
 			collectionId,
+			isBoardLayout,
+			keepRow,
 			patchRow,
 			patchSubItemRow,
 			saveRowDocumentField,
@@ -885,6 +930,7 @@ export default function CollectionDataViews( {
 			if ( position ) {
 				nextData = placeRow( nextData, row.id, position );
 			}
+			keepRow( row.id );
 			mutateRows( nextData );
 			pendingCardMoves.current += 1;
 			// A move waits for the ones before it, here in the page: closing
@@ -947,6 +993,7 @@ export default function CollectionDataViews( {
 		[
 			collectionId,
 			createErrorNotice,
+			keepRow,
 			mutateRows,
 			saveRowField,
 			scheduleRowSaveRefresh,
@@ -995,6 +1042,9 @@ export default function CollectionDataViews( {
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
 			// possibly stale paginationInfo. A board or a calendar has no
 			// pages.
+			if ( created?.id && isBoardLayout ) {
+				keepRow( created.id );
+			}
 			const nextView = isOwnLayout
 				? view
 				: nextViewAfterRowCreated( view, paginationInfo );
@@ -1007,7 +1057,15 @@ export default function CollectionDataViews( {
 				setEditRequest( { rowId: created.id, fieldId: 'title' } );
 			}
 		},
-		[ refresh, view, paginationInfo, isOwnLayout, onChangeView ]
+		[
+			refresh,
+			view,
+			paginationInfo,
+			isBoardLayout,
+			isOwnLayout,
+			keepRow,
+			onChangeView,
+		]
 	);
 
 	// The board's columns each create rows with their own value, in place of
@@ -2580,6 +2638,7 @@ export default function CollectionDataViews( {
 				layout={ view?.layout }
 				fields={ availableFields }
 				rows={ dataFiltered }
+				parts={ parts }
 				optionOverrides={ optionOverrides }
 				onOpenRow={ requestOpenRow }
 				onMoveRow={ moveCardRow }
@@ -2597,6 +2656,8 @@ export default function CollectionDataViews( {
 				layout={ view?.layout }
 				fields={ availableFields }
 				rows={ dataFiltered }
+				screen={ calendarScreen }
+				parts={ { ...parts, isLoading } }
 				onOpenRow={ requestOpenRow }
 				onChangeSettings={ onChangeLayoutSettings }
 				onMoveRow={ moveCardRow }

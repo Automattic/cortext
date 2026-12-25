@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { addQueryArgs } from '@wordpress/url';
 
-import { fetchRemainingRows } from './fetchRemainingRows';
+import {
+	COLUMN_SIZE,
+	nextPartArgs,
+	placedFromBody,
+	withPart,
+} from './placedRows';
 import useSiteDay from './useSiteDay';
 import { sortList } from '../utils/viewSorts';
 
@@ -36,23 +41,27 @@ const EMPTY_STATE = {
 	fields: [],
 	paginationInfo: { totalItems: 0, totalPages: 0 },
 	isLoading: false,
+	columns: null,
+	days: null,
+	partsLoading: [],
+	partsFailed: [],
 };
 
-function totalPagesNumber( value ) {
-	const number = Number( value );
-	return Number.isFinite( number ) && number >= 1 ? Math.floor( number ) : 1;
-}
-
-export function stateFromBody( body, rows = body.rows ) {
+export function stateFromBody( body, days ) {
 	return {
-		data: Array.isArray( rows ) ? rows : [],
+		...EMPTY_STATE,
+		...placedFromBody( body, days ),
+		data: Array.isArray( body.rows ) ? body.rows : [],
 		fields: Array.isArray( body.fields ) ? body.fields : [],
 		paginationInfo: {
 			totalItems: Number( body.total ) || 0,
 			totalPages: Number( body.totalPages ) || 0,
 		},
-		isLoading: false,
 	};
+}
+
+function without( keys, key ) {
+	return keys.filter( ( entry ) => entry !== key );
 }
 
 // No nonce and no cookies. The rows are public, a cached page keeps an
@@ -69,12 +78,23 @@ export async function fetchRowsPage( url, args ) {
 	return response.json();
 }
 
-// Loads the rows of a published view as the server planned them in
-// `rowsInit` (see DataView::rows_init()). In `pages` mode the hook fetches
-// the page asked for, starting from the page that came with the HTML. In
-// `all` mode it loads every row of the view once and the browser pages them.
-export default function usePublicRows( rowsInit, page = 1 ) {
+/**
+ * Loads the rows of a published view as the server planned them in `rowsInit`
+ * (see DataView::rows_init()): the page asked for, starting from the one that
+ * came with the HTML, or a part of each column of a board, or the days a
+ * calendar has on screen. The server takes the property that places them from
+ * the view, never from here.
+ *
+ * @param {?Object} rowsInit       How the view loads its rows.
+ * @param {number}  [page]         Page to show.
+ * @param {Object}  [screen]       The days a calendar shows.
+ * @param {string}  [screen.first] First day.
+ * @param {string}  [screen.last]  Last day.
+ * @return {Object} The rows and what is known of the rest.
+ */
+export default function usePublicRows( rowsInit, page = 1, screen = {} ) {
 	const mode = rowsInit?.mode;
+	const { first, last } = screen;
 	// A cached page can bring the rows of a day that's over.
 	const embeddedPage =
 		mode === 'pages' &&
@@ -92,7 +112,15 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 	const [ attempt, setAttempt ] = useState( 0 );
 	const skipFetchRef = useRef( embeddedPage?.page === page );
 	const requestIdRef = useRef( 0 );
-	const requestKey = mode === 'pages' ? page : mode;
+	const stateRef = useRef( state );
+	stateRef.current = state;
+
+	const args = {
+		columns: { columns: { size: COLUMN_SIZE } },
+		days: { days: { from: first, to: last } },
+		pages: { page },
+	}[ mode ];
+	const requestKey = JSON.stringify( args );
 
 	useEffect( () => {
 		if ( skipFetchRef.current ) {
@@ -107,42 +135,30 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 		const requestId = ++requestIdRef.current;
 		const isCurrent = () => requestId === requestIdRef.current;
 		const { url, query } = rowsInit;
+		// The list of rows without a date stays while the days change.
+		const undated = stateRef.current.days?.undatedLoaded;
+		const days = args.days && {
+			...args.days,
+			...( undated ? { undated } : {} ),
+		};
 
-		setState( ( prev ) => ( { ...prev, isLoading: true } ) );
+		setState( ( prev ) => ( {
+			...prev,
+			isLoading: true,
+			partsLoading: [],
+			partsFailed: [],
+		} ) );
 		setError( null );
 
 		async function loadRows() {
 			try {
-				if ( mode === 'pages' ) {
-					const body = await fetchRowsPage( url, { ...query, page } );
-					if ( isCurrent() ) {
-						setState( stateFromBody( body ) );
-					}
-					return;
-				}
-
-				const firstPage = await fetchRowsPage( url, {
+				const body = await fetchRowsPage( url, {
 					...query,
-					page: 1,
+					...args,
+					...( days ? { days } : {} ),
 				} );
-				if ( ! isCurrent() ) {
-					return;
-				}
-				const remainingRows = await fetchRemainingRows(
-					( nextPage ) =>
-						fetchRowsPage( url, { ...query, page: nextPage } ),
-					totalPagesNumber( firstPage.totalPages ),
-					isCurrent
-				);
 				if ( isCurrent() ) {
-					setState(
-						stateFromBody( firstPage, [
-							...( Array.isArray( firstPage.rows )
-								? firstPage.rows
-								: [] ),
-							...remainingRows,
-						] )
-					);
+					setState( stateFromBody( body, days ) );
 				}
 			} catch ( caught ) {
 				// Keep what the visitor already had, so a failed page
@@ -163,9 +179,49 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ rowsInit, requestKey, attempt, day ] );
 
+	// Loads the next part of a column, of a day's list or of the rows without a
+	// date.
+	const loadMore = useCallback(
+		async ( key ) => {
+			const { isLoading, partsLoading } = stateRef.current;
+			const part = nextPartArgs( stateRef.current, key );
+			if ( ! part || isLoading || partsLoading.includes( key ) ) {
+				return;
+			}
+			const requestId = requestIdRef.current;
+			const setPart = ( changes ) =>
+				setState( ( prev ) => ( {
+					...prev,
+					partsLoading: without( prev.partsLoading, key ),
+					partsFailed: without( prev.partsFailed, key ),
+					...changes( prev ),
+				} ) );
+			setPart( ( prev ) => ( {
+				partsLoading: [ ...prev.partsLoading, key ],
+			} ) );
+			try {
+				const body = await fetchRowsPage( rowsInit.url, {
+					...rowsInit.query,
+					...part,
+				} );
+				if ( requestId === requestIdRef.current ) {
+					setPart( ( prev ) => withPart( prev, body, part, key ) );
+				}
+			} catch {
+				if ( requestId === requestIdRef.current ) {
+					setPart( ( prev ) => ( {
+						partsFailed: [ ...prev.partsFailed, key ],
+					} ) );
+				}
+			}
+		},
+		[ rowsInit ]
+	);
+
 	return {
 		...state,
 		error,
 		retry: () => setAttempt( ( count ) => count + 1 ),
+		loadMore,
 	};
 }
