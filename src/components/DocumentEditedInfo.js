@@ -2,9 +2,11 @@ import { Button, Dropdown } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { humanTimeDiff } from '@wordpress/date';
+import { Fragment } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { backup } from '@wordpress/icons';
 
+import InspectorRow from './InspectorRow';
 import { formatInSiteTimeZone } from '../utils/siteDate';
 
 import './DocumentEditedInfo.scss';
@@ -108,16 +110,23 @@ export function documentEditedInfo( record, now = new Date() ) {
 	return { label, created, edited };
 }
 
-function Entry( { title, entry } ) {
+function lines( { created, edited } ) {
+	return [
+		edited && {
+			title: __( 'Last edited', 'cortext' ),
+			...edited,
+		},
+		{ title: __( 'Created', 'cortext' ), ...created },
+	].filter( Boolean );
+}
+
+function ByAndDate( { by, iso, full, short } ) {
 	return (
 		<>
-			<dt>{ title }</dt>
-			<dd>
-				{ entry.by ? `${ entry.by } · ` : null }
-				<time dateTime={ entry.iso } title={ entry.full }>
-					{ entry.short }
-				</time>
-			</dd>
+			{ by ? `${ by } · ` : null }
+			<time dateTime={ iso } title={ full }>
+				{ short }
+			</time>
 		</>
 	);
 }
@@ -145,25 +154,31 @@ export function useDocumentEditedInfo( postId ) {
 }
 
 /**
- * The "Last edited" and "Created" lines, in the peek's clock popover and the
- * editor's document details.
+ * The "Last edited" and "Created" rows of the editor's document details.
  *
  * @param {Object} props
  * @param {Object} props.info Output of `documentEditedInfo()`.
  */
-export function DocumentEditedDetails( { info } ) {
+export function DocumentEditedRows( { info } ) {
+	return lines( info ).map( ( { title, ...line } ) => (
+		<InspectorRow key={ title } label={ title } isText>
+			<ByAndDate { ...line } />
+		</InspectorRow>
+	) );
+}
+
+// The same lines in the peek's clock popover, each label above its value.
+function DocumentEditedDetails( { info } ) {
 	return (
 		<dl className="cortext-document-edited__details">
-			{ info.edited ? (
-				<Entry
-					title={ __( 'Last edited', 'cortext' ) }
-					entry={ info.edited }
-				/>
-			) : null }
-			<Entry
-				title={ __( 'Created', 'cortext' ) }
-				entry={ info.created }
-			/>
+			{ lines( info ).map( ( { title, ...line } ) => (
+				<Fragment key={ title }>
+					<dt>{ title }</dt>
+					<dd>
+						<ByAndDate { ...line } />
+					</dd>
+				</Fragment>
+			) ) }
 		</dl>
 	);
 }

@@ -17,6 +17,7 @@ import {
 	useEntityRecord,
 	store as coreStore,
 } from '@wordpress/core-data';
+import { useInstanceId } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
@@ -56,10 +57,11 @@ import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import {
-	DocumentEditedDetails,
+	DocumentEditedRows,
 	useDocumentEditedInfo,
 } from './DocumentEditedInfo';
 import DocumentIdentityControls from './DocumentIdentityControls';
+import InspectorRow, { RemoveValueButton } from './InspectorRow';
 import KindOfPanel from './KindOfPanel';
 import SubItemsPanel from './SubItemsSwitch';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
@@ -184,17 +186,6 @@ function InspectorComplementaryArea( {
 	);
 }
 
-function InspectorToolGroup( { label, children } ) {
-	return (
-		<div className="cortext-document-inspector__tool">
-			<div className="cortext-document-inspector__tool-label">
-				{ label }
-			</div>
-			{ children }
-		</div>
-	);
-}
-
 function DocumentIconInspectorControls( { postId, postType } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
 	const iconMeta = meta?.cortext_document_icon ?? '';
@@ -277,47 +268,45 @@ function DocumentIconInspectorControls( { postId, postType } ) {
 	] );
 
 	return (
-		<InspectorToolGroup label={ __( 'Icon', 'cortext' ) }>
-			<div className="cortext-document-inspector__control-row">
-				{ iconMeta ? (
-					<span
-						className="cortext-document-inspector__icon-preview"
-						aria-hidden="true"
-					>
-						<DocumentIcon icon={ iconMeta } size={ 24 } />
-					</span>
-				) : null }
-				<DocumentIdentityControls
-					postId={ postId }
-					postType={ postType }
-					currentIcon={ iconMeta }
-					onAfterSave={ syncIconBlock }
-					renderToggle={ ( { onToggle } ) => (
-						<Button
-							variant="secondary"
-							onClick={ onToggle }
-							__next40pxDefaultSize
-						>
-							{ iconMeta
-								? __( 'Change', 'cortext' )
-								: __( 'Add', 'cortext' ) }
-						</Button>
-					) }
-				/>
-				{ iconMeta ? (
+		<InspectorRow label={ __( 'Icon', 'cortext' ) }>
+			{ iconMeta ? (
+				<span
+					className="cortext-document-inspector__icon-preview"
+					aria-hidden="true"
+				>
+					<DocumentIcon icon={ iconMeta } size={ 24 } />
+				</span>
+			) : null }
+			<DocumentIdentityControls
+				postId={ postId }
+				postType={ postType }
+				currentIcon={ iconMeta }
+				onAfterSave={ syncIconBlock }
+				renderToggle={ ( { isOpen, onToggle } ) => (
 					<Button
-						variant="secondary"
-						isDestructive
-						onClick={ removeIcon }
-						isBusy={ isRemoving }
-						disabled={ isRemoving }
-						__next40pxDefaultSize
+						variant="tertiary"
+						aria-expanded={ isOpen }
+						aria-label={
+							iconMeta
+								? __( 'Change icon', 'cortext' )
+								: __( 'Add icon', 'cortext' )
+						}
+						onClick={ onToggle }
 					>
-						{ __( 'Remove', 'cortext' ) }
+						{ iconMeta
+							? __( 'Change', 'cortext' )
+							: __( 'Add', 'cortext' ) }
 					</Button>
-				) : null }
-			</div>
-		</InspectorToolGroup>
+				) }
+			/>
+			{ iconMeta ? (
+				<RemoveValueButton
+					label={ __( 'Remove icon', 'cortext' ) }
+					onClick={ removeIcon }
+					isBusy={ isRemoving }
+				/>
+			) : null }
+		</InspectorRow>
 	);
 }
 
@@ -439,7 +428,10 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	}
 
 	return (
-		<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
+		<InspectorRow
+			className="cortext-document-inspector__cover"
+			label={ __( 'Cover', 'cortext' ) }
+		>
 			{ featuredId > 0 ? (
 				<div className="cortext-document-inspector__featured-image-preview">
 					{ featuredImagePreview }
@@ -454,11 +446,15 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 						onSelect={ setFeaturedImage }
 						render={ ( { open } ) => (
 							<Button
-								variant="secondary"
+								variant="tertiary"
+								aria-label={
+									featuredId > 0
+										? __( 'Change cover', 'cortext' )
+										: __( 'Add cover', 'cortext' )
+								}
 								onClick={ open }
 								isBusy={ isSaving }
 								disabled={ isSaving }
-								__next40pxDefaultSize
 							>
 								{ featuredId > 0
 									? __( 'Change', 'cortext' )
@@ -468,19 +464,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 					/>
 				</MediaUploadCheck>
 				{ featuredId > 0 ? (
-					<Button
-						variant="secondary"
-						isDestructive
+					<RemoveValueButton
+						label={ __( 'Remove cover', 'cortext' ) }
 						onClick={ removeFeaturedImage }
 						isBusy={ isSaving }
-						disabled={ isSaving }
-						__next40pxDefaultSize
-					>
-						{ __( 'Remove', 'cortext' ) }
-					</Button>
+					/>
 				) : null }
 			</div>
-		</InspectorToolGroup>
+		</InspectorRow>
 	);
 }
 
@@ -496,13 +487,18 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
 	const { editEntityRecord } = useDispatch( coreStore );
 	const [ typed, setTyped ] = useState( null );
-	const label = __( 'Singular name', 'cortext' );
+	const id = useInstanceId(
+		CollectionSingularNameControl,
+		'cortext-singular-name'
+	);
 
 	return (
-		<InspectorToolGroup label={ label }>
+		<InspectorRow
+			label={ __( 'Singular name', 'cortext' ) }
+			labelFor={ id }
+		>
 			<TextControl
-				label={ label }
-				hideLabelFromVision
+				id={ id }
 				value={ typed ?? meta?.cortext_singular_name ?? '' }
 				placeholder={ title }
 				help={ __(
@@ -519,25 +515,7 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 				__next40pxDefaultSize
 				__nextHasNoMarginBottom
 			/>
-		</InspectorToolGroup>
-	);
-}
-
-function PageIdentityInspectorPanel( { postId, postType, title, children } ) {
-	return (
-		<PanelBody title={ title } initialOpen>
-			<div className="cortext-document-inspector__tools">
-				<DocumentIconInspectorControls
-					postId={ postId }
-					postType={ postType }
-				/>
-				<PageFeaturedImageInspectorControls
-					postId={ postId }
-					postType={ postType }
-				/>
-				{ children }
-			</div>
-		</PanelBody>
+		</InspectorRow>
 	);
 }
 
@@ -745,12 +723,13 @@ export function PageActionsPanel( { postId } ) {
 // The longest the panels under a collection's own wait for those to land.
 const OWNER_PANELS_WAIT_MS = 2000;
 
-// One inspector for every document. Each section shows when it applies:
-// Identity for all (plus the singular name on a collection), Traits and the
-// property controls for anything that isn't a collection, Kind of and the
-// data view panels for collections. Actions stay usable on a locked document
+// One inspector for every document. Each section shows when it applies: the
+// dates, icon and cover for all (plus the singular name and color on a
+// collection), Traits and the property controls for anything that isn't a
+// collection, Kind of and the data view panels for collections. Actions stay usable on a locked document
 // so it can be unlocked, archived or trashed; the rest is read-only with it.
-// Identity only edits the document, so a read-only one leaves it out.
+// The rows under the dates only edit the document, so a read-only one leaves
+// them out.
 export function DocumentInspectorContent( {
 	postId,
 	postType,
@@ -771,33 +750,40 @@ export function DocumentInspectorContent( {
 	);
 	return (
 		<div className="cortext-document-inspector">
-			{ editedInfo ? (
-				<div className="cortext-document-inspector__dates">
-					<DocumentEditedDetails info={ editedInfo } />
+			{ editedInfo || ! isReadOnlyDocument ? (
+				<div className="cortext-inspector-rows cortext-document-inspector__summary">
+					{ editedInfo ? (
+						<DocumentEditedRows info={ editedInfo } />
+					) : null }
+					{ isReadOnlyDocument ? null : (
+						<InspectorFrame
+							isLocked={ isLocked }
+							isDimmed={ isDimmed }
+						>
+							<DocumentIconInspectorControls
+								postId={ postId }
+								postType={ postType }
+							/>
+							<PageFeaturedImageInspectorControls
+								postId={ postId }
+								postType={ postType }
+							/>
+							{ isCollection ? (
+								<>
+									<CollectionSingularNameControl
+										postId={ postId }
+										postType={ postType }
+									/>
+									<CollectionColorControl
+										postId={ postId }
+										postType={ postType }
+									/>
+								</>
+							) : null }
+						</InspectorFrame>
+					) }
 				</div>
 			) : null }
-			{ ! isReadOnlyDocument && (
-				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-					<PageIdentityInspectorPanel
-						postId={ postId }
-						postType={ postType }
-						title={ __( 'Identity', 'cortext' ) }
-					>
-						{ isCollection && (
-							<>
-								<CollectionSingularNameControl
-									postId={ postId }
-									postType={ postType }
-								/>
-								<CollectionColorControl
-									postId={ postId }
-									postType={ postType }
-								/>
-							</>
-						) }
-					</PageIdentityInspectorPanel>
-				</InspectorFrame>
-			) }
 			{ ! isCollection && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<TraitsInspectorPanel

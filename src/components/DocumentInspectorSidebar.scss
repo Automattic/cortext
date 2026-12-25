@@ -5,6 +5,10 @@
 // and between groups both would show.
 .cortext-document-inspector {
 
+	.components-panel__body.is-opened > .components-panel__body-title {
+		margin-bottom: $grid-unit-10;
+	}
+
 	.components-panel__body {
 		margin-top: 0;
 		border-top-width: 0;
@@ -28,21 +32,7 @@
 .cortext-document-inspector__tools {
 	display: flex;
 	flex-direction: column;
-	gap: $grid-unit-20;
-}
-
-.cortext-document-inspector__tool {
-	display: flex;
-	flex-direction: column;
 	gap: $grid-unit-10;
-}
-
-// Labelled like WordPress's own controls; interface styles other than
-// WordPress's restyle both in _wp-components.scss.
-.cortext-document-inspector__tool-label {
-	font-size: 11px;
-	font-weight: 500;
-	text-transform: uppercase;
 }
 
 .cortext-document-inspector__help {
@@ -114,9 +104,15 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 32px;
-	height: 32px;
+	width: 24px;
+	height: 24px;
 	flex: 0 0 auto;
+
+	// The text beside it starts 8px away; the button's padding begins where
+	// the image ends.
+	+ * .components-button.is-tertiary {
+		margin-inline-start: -$grid-unit-05;
+	}
 }
 
 // An image takes a hairline at its edge, so a pale one doesn't fade into
@@ -126,7 +122,14 @@
 	outline-offset: -$border-width;
 }
 
+// The image takes the whole width, with its controls below.
+.cortext-document-inspector__cover .cortext-inspector-row__value {
+	display: block;
+}
+
 .cortext-document-inspector__featured-image-preview {
+	box-sizing: border-box;
+	margin-bottom: $grid-unit-10;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -138,6 +141,7 @@
 	background: var(--cortext-canvas-frame-surface);
 	color: var(--cortext-text-muted);
 	font-size: $default-font-size;
+	text-align: center;
 
 	img {
 		display: block;
@@ -155,6 +159,7 @@
 
 // A read-only frame is inert; dim everything in its panels except the
 // panel titles, so it reads as unavailable at a glance.
+.cortext-inspector-frame.is-locked > .cortext-inspector-row,
 .cortext-inspector-frame.is-locked .components-panel__body > :not(.components-panel__body-title) {
 	opacity: 0.45;
 }
@@ -163,14 +168,9 @@
 	margin-top: $grid-unit-20;
 }
 
-// When the document was created and last edited, and by whom, above its
-// panels.
-.cortext-document-inspector__dates {
+// What the document is, above its panels: when it was created and last
+// edited, its icon and its cover, and a collection's name and color.
+.cortext-document-inspector__summary {
 	padding: $grid-unit-20;
 	border-bottom: $border-width solid var(--cortext-canvas-border);
-
-	.cortext-document-edited__details {
-		min-width: 0;
-		padding: 0;
-	}
 }
