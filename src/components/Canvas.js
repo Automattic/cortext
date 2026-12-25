@@ -82,7 +82,11 @@ import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
 import OutlineRail from './OutlineRail';
-import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
+import {
+	PostLockConflictNotice,
+	PostLockFailureNotice,
+	PostLockModal,
+} from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
@@ -618,9 +622,6 @@ export function CanvasEditor( {
 		autosaveRecentTarget =
 			post?.id && ! isCollection ? { id: post.id } : null;
 	}
-	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
-		recentTarget: autosaveRecentTarget,
-	} );
 	const postLock = usePostLock( {
 		postId: post.id,
 		postType: post.type ?? postType,
@@ -629,6 +630,10 @@ export function CanvasEditor( {
 		// the Locked badge handle the read-only state from there. Templates
 		// aren't documents, so the endpoint doesn't take them either.
 		enabled: isActive && ! isLifecycleReadOnly && ! isTemplate,
+	} );
+	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
+		isPaused: postLock.isReadOnly,
+		recentTarget: autosaveRecentTarget,
 	} );
 	const isEditorsLocked = useEditorsLocked();
 	const isReadOnly =
@@ -917,6 +922,7 @@ export function CanvasEditor( {
 							isRetrying={ postLock.isAcquiring }
 							onRetry={ postLock.retry }
 						/>
+						<PostLockConflictNotice postLock={ postLock } />
 						<PublishedStyleNotice postId={ post.id } />
 						<VisualCanvas
 							featuredMedia={ post.featured_media }
@@ -930,6 +936,7 @@ export function CanvasEditor( {
 								! isLifecycleReadOnly &&
 								postLock.isReadOnly &&
 								! postLock.isFailed &&
+								! postLock.hasConflict &&
 								! postLock.isLocked
 							}
 							postId={ post.id }

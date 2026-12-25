@@ -16,6 +16,8 @@ The shell has one work surface: every routed entity is a `crtxt_document`, rende
 
 The sidebar handles page navigation and nesting. Autosave is split between a client debounce and a small server-side revision throttle. When a save drops a Cortext block or more than half of the blocks, the server first keeps the stored content as a revision (`includes/Editor/BlockLossRevision.php`).
 
+A document can be loaded long before it's opened: core-data keeps every record it has read, and never reads it again by itself. So the request that takes the editing lock also sends the fingerprint of the loaded copy (`cortext_fingerprint`, from `includes/PostType/DocumentFingerprint.php`), and the server answers with the whole document when it has changed since. The document stays read-only until then. If it also has changes that weren't saved, the editor asks whether to keep them, and nothing is saved until someone answers. Templates don't take the lock, so they don't have this check. A document that changes while it's open isn't noticed either.
+
 ## Data fetching: reuse queried records by id
 
 Some surfaces keep running queries, such as `CollectionFieldsProvider`, which fetches the open collection's fields. (The sidebar asks for its tree a branch at a time through `apiFetch`, in `src/components/sidebar/useSidebarTree.js`, then puts the documents in `core-data` and reads them from there. Going through `getEntityRecords` would hold back saves while a branch loads.) When another component needs one of those records by id, it should reuse the query rather than call `useEntityRecord` on its own.

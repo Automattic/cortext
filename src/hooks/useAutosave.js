@@ -19,13 +19,18 @@ function canSavePost( state ) {
 		state.isSaveable &&
 		! state.isSaving &&
 		! state.isPostLocked &&
-		! state.isReadOnlyPost
+		! state.isReadOnlyPost &&
+		! state.isPaused
 	);
 }
 
 export default function useAutosave( options = {} ) {
 	const debounceMs = options.debounceMs ?? DEBOUNCE_MS;
 	const minSaveIntervalMs = options.minSaveIntervalMs ?? MIN_SAVE_INTERVAL_MS;
+	// Nothing is saved while paused. What's unsaved stays that way.
+	const isPaused = options.isPaused ?? false;
+	const isPausedRef = useRef( isPaused );
+	isPausedRef.current = isPaused;
 	const recentId = options.recentTarget?.id ?? null;
 	const recentCollectionId = options.recentTarget?.collectionId ?? null;
 	const registry = useRegistry();
@@ -73,11 +78,12 @@ export default function useAutosave( options = {} ) {
 	const savingWaitersRef = useRef( [] );
 	const prevIsSavingRef = useRef( isSaving );
 	const savingTargetRef = useRef( null );
-	// Track the one beforeunload case worth interrupting: the document still
-	// has edits and the last save failed. Healthy saves still get a final flush
-	// and leave without a prompt.
+	// Track the beforeunload cases worth interrupting: the document still has
+	// edits, and either the last save failed or saving is paused. Healthy saves
+	// still get a final flush and leave without a prompt.
 	const unsavedRiskRef = useRef( false );
-	unsavedRiskRef.current = isDirty && status === 'error';
+	unsavedRiskRef.current =
+		isDirty && ( ( isPaused && ! isPostLocked ) || status === 'error' );
 	// Show the failure snackbar once per failed-save streak. Background retries
 	// can cycle through saving and error repeatedly; the next successful save
 	// resets the latch.
@@ -120,6 +126,7 @@ export default function useAutosave( options = {} ) {
 			isPostLocked: editor.isPostLocked?.() ?? false,
 			isReadOnlyPost:
 				selectCurrentPostReadOnlyState( registry.select ) !== null,
+			isPaused: isPausedRef.current,
 			currentPostId: editor.getCurrentPostId(),
 		};
 	}, [ registry ] );
@@ -291,8 +298,15 @@ export default function useAutosave( options = {} ) {
 		waiters.forEach( ( resolve ) => resolve( ! didFail ) );
 	}, [ didFail, isSaving ] );
 
+	// A save that failed before the pause gets another try after it.
 	useEffect( () => {
-		if ( ! isDirty || ! isSaveable || isPostLocked ) {
+		if ( ! isPaused ) {
+			failedEditsReferenceRef.current = null;
+		}
+	}, [ isPaused ] );
+
+	useEffect( () => {
+		if ( ! isDirty || ! isSaveable || isPostLocked || isPaused ) {
 			return undefined;
 		}
 		// Trashed, archived and frozen documents are read-only in the canvas.
@@ -326,6 +340,7 @@ export default function useAutosave( options = {} ) {
 				! saving &&
 				! locked &&
 				! readOnly &&
+				! isPausedRef.current &&
 				failedEditsReferenceRef.current !== editsRef
 			) {
 				saveCurrentPost();
@@ -342,6 +357,7 @@ export default function useAutosave( options = {} ) {
 		debounceMs,
 		editsReference,
 		isDirty,
+		isPaused,
 		isPostLocked,
 		isReadOnlyPost,
 		isSaveable,

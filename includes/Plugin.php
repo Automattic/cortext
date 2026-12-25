@@ -48,6 +48,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
@@ -106,6 +107,7 @@ final class Plugin {
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
 		( new DocumentLastEditor() )->register();
+		( new DocumentFingerprint() )->register();
 		( new TraitTaxonomy() )->register();
 		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();

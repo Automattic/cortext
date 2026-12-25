@@ -156,6 +156,7 @@ jest.mock( '../../../src/components/CollectionColor', () => ( {
 	CollectionBand: () => null,
 } ) );
 jest.mock( '../../../src/components/PostLockControls', () => ( {
+	PostLockConflictNotice: () => null,
 	PostLockFailureNotice: () => null,
 	PostLockModal: () => null,
 } ) );
@@ -355,6 +356,7 @@ describe( 'Canvas secondary sidebar', () => {
 
 describe( 'CanvasEditor', () => {
 	const unlockedPostLock = {
+		hasConflict: false,
 		error: null,
 		isAcquiring: false,
 		isLocked: false,
@@ -400,6 +402,23 @@ describe( 'CanvasEditor', () => {
 		CortextInserterSidebar.mockClear();
 		CortextListViewSidebar.mockClear();
 		DocumentPropertiesProvider.mockClear();
+	} );
+
+	it( 'pauses autosave until the lock is checked', () => {
+		usePostLock.mockReturnValue( {
+			...unlockedPostLock,
+			isReadOnly: true,
+		} );
+		render(
+			<CanvasEditor
+				{ ...editorProps }
+				post={ { id: 7, status: 'private', type: 'crtxt_document' } }
+			/>
+		);
+
+		expect( useAutosave ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { isPaused: true } )
+		);
 	} );
 
 	it( 'hands the active editor a flush that saves the document', () => {
@@ -466,6 +485,7 @@ describe( 'CanvasEditor', () => {
 			expect.objectContaining( { enabled: false } )
 		);
 		expect( useAutosave ).toHaveBeenLastCalledWith( {
+			isPaused: false,
 			recentTarget: null,
 		} );
 		expect( DocumentPublishToggle ).not.toHaveBeenCalled();

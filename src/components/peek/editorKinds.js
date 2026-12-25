@@ -22,6 +22,7 @@ function PeekSaveBridge( {
 	afterSave,
 	flushMore,
 	isActive = true,
+	isSavePaused,
 	onApi,
 	onSaved,
 	postId,
@@ -31,6 +32,7 @@ function PeekSaveBridge( {
 	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
 		debounceMs: 0,
 		minSaveIntervalMs: 0,
+		isPaused: isSavePaused,
 		recentTarget,
 	} );
 	const { resetPost } = useDispatch( editorStore );
