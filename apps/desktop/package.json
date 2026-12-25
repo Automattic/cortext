@@ -53,10 +53,6 @@
 		"extraResources": [
 			"snapshot.zip",
 			{
-				"from": "runtime/bin/php",
-				"to": "runtime/bin/php"
-			},
-			{
 				"from": "runtime/router.php",
 				"to": "runtime/router.php"
 			},
@@ -94,7 +90,44 @@
 			"binaries": [
 				"Contents/Resources/runtime/bin/php"
 			],
-			"notarize": true
+			"notarize": true,
+			"extraResources": [
+				{
+					"from": "runtime/bin",
+					"to": "runtime/bin",
+					"filter": [
+						"php"
+					]
+				}
+			]
+		},
+		"win": {
+			"icon": "assets/icon.png",
+			"target": [
+				{
+					"target": "nsis",
+					"arch": "x64"
+				}
+			],
+			"extraResources": [
+				{
+					"from": "runtime/bin",
+					"to": "runtime/bin",
+					"filter": [
+						"php.exe"
+					]
+				}
+			],
+			"forceCodeSigning": true,
+			"signtoolOptions": {
+				"sign": "./signing/sign-windows.js",
+				"signingHashAlgorithms": [
+					"sha256"
+				]
+			}
+		},
+		"nsis": {
+			"artifactName": "${productName}-${version}-${arch}-setup.${ext}"
 		},
 		"publish": [
 			{
