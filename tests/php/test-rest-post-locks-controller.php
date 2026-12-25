@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\Rest\PostLocksController;
 use WorDBless\BaseTestCase;
@@ -29,6 +30,7 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new PostLocksController() )->register();
+		( new DocumentFingerprint() )->register();
 		do_action( 'rest_api_init' );
 	}
 
@@ -90,6 +92,26 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 		$this->assertStringContainsString( ':' . $takeover_id, $data['postLock']['activePostLock'] );
 		$this->assertSame( $post_id, $data['post']['id'] );
 		$this->assertStringContainsString( ':' . $takeover_id, (string) get_post_meta( $post_id, '_edit_lock', true ) );
+	}
+
+	public function test_returns_the_document_only_when_the_copy_is_outdated(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$post_id     = $this->create_document();
+		$fingerprint = DocumentFingerprint::of( get_post( $post_id ) );
+
+		$this->assertArrayNotHasKey( 'post', $this->lock( $post_id )->get_data() );
+		$this->assertArrayNotHasKey( 'post', $this->lock( $post_id, array( 'fingerprint' => $fingerprint ) )->get_data() );
+
+		wp_update_post(
+			array(
+				'ID'           => $post_id,
+				'post_content' => 'Newer text',
+			)
+		);
+		$post = $this->lock( $post_id, array( 'fingerprint' => $fingerprint ) )->get_data()['post'];
+
+		$this->assertSame( 'Newer text', $post['content']['raw'] );
+		$this->assertArrayNotHasKey( 'post', $this->lock( $post_id, array( 'fingerprint' => $post['cortext_fingerprint'] ) )->get_data() );
 	}
 
 	public function test_rejects_non_document_post_type(): void {
@@ -171,7 +193,7 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 			),
 			'toplevel_page_cortext'
 		);
-		$replies = $response[ PostLocksController::HEARTBEAT_KEY ];
+		$replies  = $response[ PostLocksController::HEARTBEAT_KEY ];
 
 		$this->assertCount( 2, $replies );
 		$this->assertSame( $page_id, $replies[0]['post_id'] );

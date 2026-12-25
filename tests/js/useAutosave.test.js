@@ -399,6 +399,52 @@ describe( 'useAutosave: debounce', () => {
 		expect( savePost ).not.toHaveBeenCalled();
 	} );
 
+	it( 'saves nothing while paused, even when flushed, and asks before leaving', async () => {
+		const savePost = jest.fn();
+		useDispatch.mockReturnValue( { savePost } );
+		setStoreState( { isDirty: true } );
+
+		const { result } = renderHook( () =>
+			useAutosave( { isPaused: true } )
+		);
+		await act( async () => {
+			jest.advanceTimersByTime( 5000 );
+			await result.current.flushNow();
+		} );
+		const leave = new Event( 'beforeunload', { cancelable: true } );
+		act( () => {
+			window.dispatchEvent( leave );
+		} );
+
+		expect( savePost ).not.toHaveBeenCalled();
+		expect( leave.defaultPrevented ).toBe( true );
+	} );
+
+	it( 'tries a failed save again once it is no longer paused', () => {
+		const savePost = jest.fn();
+		useDispatch.mockReturnValue( {
+			savePost,
+			createErrorNotice: jest.fn(),
+		} );
+		setStoreState( { isDirty: true } );
+		const { rerender } = renderHook(
+			( { isPaused } ) => useAutosave( { isPaused } ),
+			{ initialProps: { isPaused: false } }
+		);
+		simulateFailedEditorSave( () => rerender( { isPaused: false } ), {
+			isDirty: true,
+		} );
+		savePost.mockClear();
+
+		rerender( { isPaused: true } );
+		rerender( { isPaused: false } );
+		act( () => {
+			jest.advanceTimersByTime( 5000 );
+		} );
+
+		expect( savePost ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'does not autosave a locked document', () => {
 		const savePost = jest.fn();
 		useDispatch.mockReturnValue( { savePost } );

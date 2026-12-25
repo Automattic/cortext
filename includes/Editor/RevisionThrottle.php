@@ -226,6 +226,20 @@ final class RevisionThrottle {
 	}
 
 	/**
+	 * Keeps a document as it is now in its history, in a version that later
+	 * saves never replace.
+	 *
+	 * @param int $post_id Document ID.
+	 */
+	public static function keep( int $post_id ): void {
+		self::settle( $post_id );
+		$latest = self::latest_revision( $post_id );
+		if ( $latest ) {
+			update_metadata( 'post', $latest->ID, self::KEPT_META, 1 );
+		}
+	}
+
+	/**
 	 * Whether a revisioned meta value differs between a post and its latest
 	 * revision. As core's check, except that a key a document has no row for
 	 * counts as empty rather than as its registered default.

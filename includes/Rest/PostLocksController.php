@@ -11,6 +11,8 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Editor\RevisionThrottle;
+use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentWriteGuard;
 use WP_Error;
 use WP_Post;
@@ -92,13 +94,22 @@ final class PostLocksController {
 					'callback'            => array( $this, 'lock' ),
 					'permission_callback' => array( $this, 'can_lock' ),
 					'args'                => array(
-						'id'    => array(
+						'id'           => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'force' => array(
+						'force'        => array(
 							'type'    => 'boolean',
 							'default' => false,
+						),
+						'fingerprint'  => array(
+							'type'        => 'string',
+							'description' => __( 'Fingerprint of the copy to edit. A document that no longer matches it comes back with the lock.', 'cortext' ),
+						),
+						'keep_version' => array(
+							'type'        => 'boolean',
+							'default'     => false,
+							'description' => __( 'Whether to keep the document as it is in its history before it gets replaced.', 'cortext' ),
 						),
 					),
 				),
@@ -151,7 +162,7 @@ final class PostLocksController {
 				array(
 					'postLock'      => $this->locked_post_lock( (int) $locked_user_id ),
 					'postLockUtils' => $this->post_lock_utils( $post_id ),
-				),
+				) + $this->post_if_changed( $post_id, $request ),
 				200
 			);
 		}
@@ -173,14 +184,34 @@ final class PostLocksController {
 			'postLockUtils' => $this->post_lock_utils( $post_id ),
 		);
 
-		if ( $force ) {
-			$fresh_post = get_post( $post_id );
-			if ( $fresh_post instanceof WP_Post ) {
-				$data['post'] = $this->prepare_post_for_response( $fresh_post );
-			}
+		if ( $request->get_param( 'keep_version' ) ) {
+			RevisionThrottle::keep( $post_id );
 		}
 
-		return new WP_REST_Response( $data, 200 );
+		return new WP_REST_Response( $data + $this->post_if_changed( $post_id, $request ), 200 );
+	}
+
+	/**
+	 * The document, when the copy the client has doesn't match it anymore or
+	 * the client is taking over from someone else. It's read once the lock is
+	 * set, so nobody else can change it in between.
+	 *
+	 * @param int             $post_id Post id.
+	 * @param WP_REST_Request $request The lock request.
+	 *
+	 * @return array{post?:array<string,mixed>|null}
+	 */
+	private function post_if_changed( int $post_id, WP_REST_Request $request ): array {
+		$post = get_post( $post_id );
+		if ( ! $post instanceof WP_Post ) {
+			return array();
+		}
+		$fingerprint = $request->get_param( 'fingerprint' );
+		$is_changed  = null !== $fingerprint && DocumentFingerprint::of( $post ) !== $fingerprint;
+
+		return $is_changed || $request->get_param( 'force' )
+			? array( 'post' => $this->prepare_post_for_response( $post ) )
+			: array();
 	}
 
 	/**
@@ -230,7 +261,7 @@ final class PostLocksController {
 	}
 
 	/**
-	 * Builds a fresh core REST post payload after takeover.
+	 * Builds a fresh core REST post payload.
 	 *
 	 * @param WP_Post $post Post to prepare.
 	 *

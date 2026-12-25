@@ -26,7 +26,11 @@ import { useEditorsLocked } from './ActiveEditorContext';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { EditorSurfaceProvider } from './EditorSurfaceContext';
 import EditorBody from './EditorBody';
-import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
+import {
+	PostLockConflictNotice,
+	PostLockFailureNotice,
+	PostLockModal,
+} from './PostLockControls';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { RowMutationContext } from './EditableCell';
@@ -136,6 +140,7 @@ function DetailPaneContent( {
 		isLifecycleReadOnly ||
 		! postLock.isReadOnly ||
 		postLock.isFailed ||
+		postLock.hasConflict ||
 		postLock.isLocked;
 
 	useEffect( () => {
@@ -176,6 +181,7 @@ function DetailPaneContent( {
 				isRetrying={ postLock.isAcquiring }
 				onRetry={ postLock.retry }
 			/>
+			<PostLockConflictNotice postLock={ postLock } />
 			<EditorBody
 				isActive={ isActive && ! isHidden }
 				isLocked={ isReadOnly }
@@ -207,6 +213,7 @@ function DetailPaneContent( {
 			<SaveBridge
 				collectionId={ collectionId }
 				isActive={ isActive }
+				isSavePaused={ postLock.isReadOnly }
 				onApi={ onApi }
 				onSaved={ onSaved }
 				postId={ row?.id ?? rowId }
