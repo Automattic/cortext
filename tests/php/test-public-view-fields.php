@@ -73,6 +73,12 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		$this->assertSame( array( 'title', 'field-1', 'field-4' ), $this->keys_shown( $view, array( 1, 2, 3, 4 ) ) );
 	}
 
+	public function test_a_table_nobody_has_opened_shows_what_the_editor_starts_with(): void {
+		$keys = PublicViewFields::keys( array( 'fields' => array() ), array( 1, 2, 3 ), 'field-3' );
+
+		$this->assertSame( array( 'title', 'field-1', 'field-2', PublicViewFields::SUB_ITEMS ), array_keys( $keys ) );
+	}
+
 	public function test_a_board_without_a_saved_grouping_keeps_the_status_it_groups_by(): void {
 		$select = $this->create_field( 'select' );
 		$status = $this->create_field( 'select', array( OptionGroups::META_KEY => '1' ) );

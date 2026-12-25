@@ -384,7 +384,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( $sort['field'], $response->get_data()['rows'][0]['meta'] );
 	}
 
-	public function test_view_context_rows_carry_every_property_when_the_table_has_no_saved_columns(): void {
+	public function test_view_context_rows_carry_the_collections_properties_when_the_table_has_no_saved_columns(): void {
 		$fixture = $this->create_collection_fixture( 'pub-all', 'text', 'publish' );
 		$other   = $this->add_field_to_collection( $fixture['collection_id'], 'number' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
@@ -393,8 +393,8 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$data = $this->query_public_rows( $fixture['collection_id'], $page_id )->get_data();
 
 		$this->assertSame( array( $fixture['field_id'], $other ), array_column( $data['fields'], 'id' ) );
-		$this->assertArrayHasKey( 'created_by', $data['rows'][0] );
-		$this->assertArrayHasKey( 'modified_by', $data['rows'][0] );
+		$this->assertArrayNotHasKey( 'created_by', $data['rows'][0], 'Who made a document shows only once someone picks that column.' );
+		$this->assertArrayNotHasKey( 'modified_by', $data['rows'][0] );
 		$this->assertArrayNotHasKey( 'cortext_frozen', $data['rows'][0] );
 	}
 
@@ -425,7 +425,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 403, $old->get_status() );
 	}
 
-	public function test_view_context_a_collection_page_shows_every_property_until_its_view_hides_some(): void {
+	public function test_view_context_a_collection_page_shows_its_properties_until_its_view_hides_some(): void {
 		$fixture = $this->create_collection_fixture( 'pub-own-page', 'text', 'publish' );
 		$other   = $this->add_field_to_collection( $fixture['collection_id'], 'number' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
@@ -441,7 +441,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$data = $this->query_public_rows( $fixture['collection_id'], $fixture['collection_id'] )->get_data();
 
 		$this->assertSame( array( $fixture['field_id'], $other ), array_column( $data['fields'], 'id' ) );
-		$this->assertArrayHasKey( 'created_by', $data['rows'][0] );
+		$this->assertArrayNotHasKey( 'created_by', $data['rows'][0] );
 	}
 
 	public function test_view_context_rows_stop_once_the_page_is_unpublished(): void {
