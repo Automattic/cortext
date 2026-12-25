@@ -271,6 +271,45 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		}
 	}
 
+	public function test_bindings_source_shows_visitors_only_what_the_rows_page_shows(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$shown         = $this->add_field( $collection_id, 'Author', 'text' );
+		$hidden        = $this->add_field( $collection_id, 'Internal', 'text' );
+		$this->hide_in_detail( $collection_id, $hidden );
+		$row_id = $this->create_row( $collection_id, 'Dune' );
+		update_post_meta( $row_id, "field-{$shown}", 'Herbert' );
+		update_post_meta( $row_id, "field-{$hidden}", 'secret' );
+		$block          = new WP_Block(
+			array(
+				'blockName' => 'core/paragraph',
+				'attrs'     => array(),
+			)
+		);
+		$block->context = array(
+			'postId'   => $row_id,
+			'postType' => Document::POST_TYPE,
+		);
+		// A new source each time: the formatter keeps each row's values.
+		$value = static fn( string $key ): ?string => ( new PropertyBindings() )->get_value( array( 'key' => $key ), $block, 'url' );
+
+		// Whoever can edit the row sees every property.
+		$this->assertSame( 'secret', $value( (string) $hidden ) );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( 'Herbert', $value( (string) $shown ) );
+		$this->assertSame( '', $value( (string) $hidden ) );
+		$this->assertSame( '', $value( 'created_by' ) );
+		$this->assertNotSame( '', $value( 'created_at' ) );
+
+		wp_update_post(
+			array(
+				'ID'            => $row_id,
+				'post_password' => 'pass',
+			)
+		);
+		$this->assertSame( '', $value( (string) $shown ) );
+	}
+
 	public function test_references_in_the_text_show_visitors_what_the_rows_page_shows(): void {
 		( new ArchiveCascade() )->register_status();
 		$collection_id = $this->create_collection( 'Books' );

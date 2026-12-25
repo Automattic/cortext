@@ -1,5 +1,4 @@
 import { store as coreStore } from '@wordpress/core-data';
-import { store as editorStore } from '@wordpress/editor';
 
 import { unlock } from '../lock-unlock';
 
@@ -90,7 +89,13 @@ export function revisionPropertyValues( revision ) {
  * @return {?Object} `{ meta, hydratedMeta }`, or null.
  */
 export function selectRevisionPropertyValues( select, postType, postId ) {
-	const editor = unlock( select( editorStore ) );
+	// By name: the bindings source also loads in WordPress editors that
+	// don't load the editor package, such as the widgets editor.
+	const editorSelectors = select( 'core/editor' );
+	if ( ! editorSelectors ) {
+		return null;
+	}
+	const editor = unlock( editorSelectors );
 	if (
 		! editor.isRevisionsMode?.() ||
 		String( editor.getCurrentPostId?.() ) !== String( postId )

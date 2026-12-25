@@ -1,0 +1,21 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-collection-chooser {
+	display: grid;
+	gap: $grid-unit-05;
+	width: min(100%, 420px);
+}
+
+.cortext-collection-chooser__search {
+	margin-bottom: $grid-unit-05;
+}
+
+.cortext-collection-chooser__item.components-button {
+	justify-content: flex-start;
+	min-height: 36px;
+	overflow: hidden;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	width: 100%;
+}
