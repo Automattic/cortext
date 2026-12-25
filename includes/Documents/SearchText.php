@@ -2,9 +2,10 @@
 /**
  * A copy of each document's text without its block markup, for search.
  *
- * Searching `post_content` also matches block names, attributes, classes and
- * addresses nobody sees. The copy holds what the document says and lives in a
- * table of its own, so loading a post doesn't get heavier. Only
+ * Searching `post_content` also matches block names, attributes and classes
+ * nobody sees. The copy holds what the document says, plus the addresses it
+ * links to and the alternative text of its images. It lives in a table of its
+ * own, so loading a post doesn't get heavier. Only
  * `Documents::list()` reads it, inside the same query that decides which
  * documents the user can open. Names in mentions and values in property
  * references stay as they were saved, which is what search always read.
@@ -27,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\Lock;
 use Cortext\PostType\Document;
+use WP_HTML_Tag_Processor;
 use WP_Post;
 
 final class SearchText {
@@ -47,7 +49,7 @@ final class SearchText {
 	public const LOCK_OPTION = 'cortext_search_text_lock';
 
 	/** Raise it when the columns or the text taken from a document change. */
-	private const SCHEMA_VERSION = 1;
+	private const SCHEMA_VERSION = 2;
 
 	private const BATCH_SIZE = 50;
 
@@ -90,21 +92,25 @@ final class SearchText {
 	}
 
 	/**
-	 * What a document says, on one line. Null when it can't be read, as with
-	 * broken UTF-8.
+	 * What a document says, on one line, followed by its link addresses and
+	 * alternative texts. Null when it can't be read, as with broken UTF-8.
 	 *
 	 * @param string $content Block markup.
 	 */
 	public static function from_content( string $content ): ?string {
-		// A bookmark keeps the text of its card in its attributes.
+		// Bookmarks and social icons keep theirs in the block's attributes.
 		$text = preg_replace_callback(
-			'#<!--\s+wp:cortext/bookmark\s+(\{.*?\})\s+/?-->#s',
+			'#<!--\s+wp:(?:cortext/bookmark|social-link)\s+(\{.*?\})\s+/?-->#s',
 			static function ( array $matches ): string {
 				$card = array_intersect_key(
 					(array) json_decode( $matches[1], true ),
 					array_flip( array( 'title', 'description', 'url' ) )
 				);
-				return '<p>' . esc_html( implode( ' ', array_filter( $card, 'is_string' ) ) ) . '</p>';
+				$card = array_filter( $card, 'is_string' );
+				if ( isset( $card['url'] ) && self::is_own_address( $card['url'] ) ) {
+					unset( $card['url'] );
+				}
+				return '<p>' . esc_html( implode( ' ', $card ) ) . '</p>';
 			},
 			$content
 		);
@@ -116,8 +122,59 @@ final class SearchText {
 		}
 
 		$text = html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		// At the end, since a link can sit in the middle of a word.
+		$text = implode( ' ', array( $text, ...self::addresses_and_alternatives( $content ) ) );
 		$text = preg_replace( '/\s+/u', ' ', $text );
 		return null === $text ? null : trim( $text );
+	}
+
+	/**
+	 * Addresses of the links someone wrote and alternative texts of images,
+	 * each one once.
+	 *
+	 * @param string $content Block markup.
+	 * @return string[]
+	 */
+	private static function addresses_and_alternatives( string $content ): array {
+		// The link of a file block is the address of its file.
+		$content = preg_replace( '#<!--\s+wp:file\s.*?<!--\s+/wp:file\s+-->#s', '', $content ) ?? $content;
+		$found   = array();
+		$tags    = new WP_HTML_Tag_Processor( $content );
+		while ( $tags->next_tag() ) {
+			if ( 'A' === $tags->get_tag() ) {
+				$address = $tags->get_attribute( 'href' );
+				if ( is_string( $address ) && null === $tags->get_attribute( 'data-crtxt-mention' ) && ! self::is_own_address( $address ) ) {
+					$found[] = $address;
+				}
+			} elseif ( 'IMG' === $tags->get_tag() ) {
+				$found[] = $tags->get_attribute( 'alt' );
+			} elseif ( 'img' === $tags->get_attribute( 'role' ) ) {
+				// A cover with a fixed or repeated background.
+				$found[] = $tags->get_attribute( 'aria-label' );
+			}
+		}
+		return array_unique( array_filter( $found, 'is_string' ) );
+	}
+
+	/**
+	 * Whether an address leads to this site: its documents, its uploads or a
+	 * place in the same page. Searching for the site's domain or "wp-content"
+	 * would find nearly every document. The port doesn't count, since the
+	 * desktop app can change it.
+	 *
+	 * @param string $address Address as saved.
+	 */
+	private static function is_own_address( string $address ): bool {
+		$host = wp_parse_url( $address, PHP_URL_HOST );
+		if ( ! is_string( $host ) ) {
+			return 1 === preg_match( '~^\s*(?:[/?\#]|$)~', $address );
+		}
+		foreach ( array( home_url(), site_url(), wp_get_upload_dir()['baseurl'] ) as $own ) {
+			if ( 0 === strcasecmp( $host, (string) wp_parse_url( $own, PHP_URL_HOST ) ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -467,7 +524,9 @@ final class SearchText {
 
 		$table           = self::table_name();
 		$charset_collate = $wpdb->get_charset_collate();
-		// Also drops the copies of an earlier schema.
+		// Also drops the copies of an earlier schema, and the place where an
+		// unfinished run left them.
+		delete_option( self::CURSOR_OPTION );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
 		dbDelta(
@@ -487,18 +546,18 @@ final class SearchText {
 	}
 
 	/**
-	 * The stored state over its defaults.
+	 * The stored state over its defaults. The state of an earlier schema
+	 * doesn't count, so its documents are copied again.
 	 *
 	 * @return array{schema:int,checked:string}
 	 */
 	private static function state(): array {
-		return array_merge(
-			array(
-				'schema'  => 0,
-				'checked' => '',
-			),
-			(array) get_option( self::STATE_OPTION, array() )
+		$defaults = array(
+			'schema'  => 0,
+			'checked' => '',
 		);
+		$state    = array_merge( $defaults, (array) get_option( self::STATE_OPTION, array() ) );
+		return in_array( $state['schema'], array( 0, self::SCHEMA_VERSION ), true ) ? $state : $defaults;
 	}
 
 	private static function update_state( array $changes ): void {

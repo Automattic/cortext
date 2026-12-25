@@ -48,6 +48,16 @@ final class Test_Search_Text extends TestCase {
 		$this->assertSame( array(), $this->search( 'paragraph' ) );
 	}
 
+	public function test_finds_link_addresses_and_alternative_text(): void {
+		$uploads = wp_get_upload_dir()['baseurl'];
+		$link    = $this->document( 'Bread', '<a href="https://www.seriouseats.com/focaccia">Recipe</a>' );
+		$image   = $this->document( 'Trip', '<img src="' . $uploads . '/beach.png" alt="Playa de Lisboa"/>' );
+
+		$this->assertSame( array( $link ), $this->search( 'seriouseats' ) );
+		$this->assertSame( array( $image ), $this->search( 'lisboa' ) );
+		$this->assertSame( array(), $this->search( 'wp-content' ) );
+	}
+
 	/**
 	 * Without a table, before the update reaches a document, or when something
 	 * wrote the document without its hooks, search reads the markup.
@@ -207,29 +217,50 @@ final class Test_Search_Text extends TestCase {
 	}
 
 	/**
+	 * Copies of an earlier schema are made again on the same Cortext version,
+	 * all of them, even if that run hadn't finished.
+	 */
+	public function test_a_new_schema_copies_everything_again(): void {
+		global $wpdb;
+		$id = $this->document( 'Bread', '<a href="https://www.seriouseats.com/">Recipe</a>' );
+		$wpdb->update( SearchText::table_name(), array( 'content' => 'Recipe' ), array( 'document_id' => $id ) );
+		update_option( SearchText::STATE_OPTION, array( 'schema' => 1 ) + get_option( SearchText::STATE_OPTION ) );
+		update_option( SearchText::CURSOR_OPTION, $id, false );
+		$this->assertSame( array( $id ), $this->search( 'seriouseats' ) );
+
+		( new SearchText( 50, INF ) )->run();
+
+		$this->assertCopy( $id, 'Recipe https://www.seriouseats.com/' );
+		$this->assertTrue( SearchText::status()['finished'] );
+	}
+
+	/**
 	 * Someone who can only edit their own documents finds nothing else, whatever
 	 * its status, with and without the copy.
 	 */
 	public function test_search_only_finds_documents_the_user_can_open(): void {
 		$author = self::user( 'author' );
+		$text   = 'Passphrase <a href="https://secret-address.example/">x</a><img src="/a.png" alt="Secretpicture"/>';
 		$theirs = array();
 		foreach ( array( 'publish', 'draft', 'private' ) as $status ) {
-			$theirs[] = $this->document( "Walnut $status", 'Passphrase', '', array( 'post_status' => $status ) );
+			$theirs[] = $this->document( "Walnut $status", $text, '', array( 'post_status' => $status ) );
 		}
-		$theirs[] = $this->document( 'Walnut protected', 'Passphrase', '', array( 'post_password' => 'x' ) );
-		$trashed  = $this->document( 'Walnut trashed', 'Passphrase' );
+		$theirs[] = $this->document( 'Walnut protected', $text, '', array( 'post_password' => 'x' ) );
+		$trashed  = $this->document( 'Walnut trashed', $text );
 		wp_trash_post( $trashed );
-		$archived = $this->document( 'Walnut archived', 'Passphrase', '', array( 'post_status' => Documents::STATUS_ARCHIVED ) );
-		$own      = $this->document( 'Walnut own', 'Passphrase', '', array( 'post_author' => $author ) );
+		$archived = $this->document( 'Walnut archived', $text, '', array( 'post_status' => Documents::STATUS_ARCHIVED ) );
+		$own      = $this->document( 'Walnut own', $text, '', array( 'post_author' => $author ) );
 
 		foreach ( array( true, false ) as $copied ) {
 			if ( ! $copied ) {
 				SearchText::reset();
 			}
 			wp_set_current_user( $author );
-			$this->assertSame( array( $own ), $this->search( 'passphrase' ) );
-			$this->assertSame( array(), $this->search( 'passphrase', Documents::STATUS_TRASH ) );
-			$this->assertSame( array(), $this->search( 'passphrase', Documents::STATUS_ARCHIVED ) );
+			foreach ( array( 'passphrase', 'secret-address', 'secretpicture' ) as $word ) {
+				$this->assertSame( array( $own ), $this->search( $word ) );
+				$this->assertSame( array(), $this->search( $word, Documents::STATUS_TRASH ) );
+				$this->assertSame( array(), $this->search( $word, Documents::STATUS_ARCHIVED ) );
+			}
 
 			wp_set_current_user( 1 );
 			$this->assertEqualsCanonicalizing( array( ...$theirs, $own ), $this->search( 'passphrase' ) );
