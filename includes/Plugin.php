@@ -54,6 +54,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
+use Cortext\PostType\UnchangedText;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
@@ -128,6 +129,7 @@ final class Plugin {
 		$trash_cascade = new TrashCascade();
 		$trash_cascade->register();
 
+		( new UnchangedText() )->register();
 		( new RevisionMetaFormat() )->register();
 		( new RevisionThrottle() )->register();
 		( new BlockLossRevision() )->register();

@@ -15,6 +15,8 @@ Everything is one post type, `crtxt_document`. A document's role comes from its 
 
 One post type, instead of one per collection, keeps the per-request boot cost flat as collections grow. It also keeps every document in `wp_posts`, so the block editor, revisions, REST, search and post locks work without special cases. The [decision log](../decisions.md) has the reasoning.
 
+WordPress writes a whole post on every save, so two saves at almost the same moment could undo each other. For documents, templates and properties, `includes/PostType/UnchangedText.php` leaves the title, text and excerpt out of any save that doesn't change them.
+
 ## Properties and values
 
 -   `crtxt_field` posts hold property definitions.
