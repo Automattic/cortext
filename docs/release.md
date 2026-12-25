@@ -171,37 +171,75 @@ commit. The tag job uses the same deploy key and `GitHub Releases` environment
 as the version bump, so the run asks for a second approval before tagging.
 Until someone approves it, there is no tag and no desktop build.
 
+That second approval is the last one before the Release is public, so read the
+notes first: they're under "Release notes to approve" in the run's summary. To
+change them, reject the approval, fix the PR titles or labels, reopen the
+milestone and run "Prepare release" again. Don't edit the draft: the run stops if
+its notes, title, prerelease flag or plugin ZIP change. Once the Release is
+published, the title and notes can be edited.
+
 Buildkite builds the macOS desktop app from that tag while the Release
 is still a draft: it signs, notarizes, and staples the app, then attaches the
 DMG and the auto-update feed (see [Desktop app](#desktop-app)). That takes about
 15 minutes. Publishing the Release later reuses the tag, so it doesn't start a
 second build. If you throw a draft away, delete its tag too; preparing the same
-version again fails if the tag points at a different commit.
+version again fails if the tag points at a different commit. Only people on the
+tag ruleset's bypass list can delete a tag.
 
 If the desktop app needs to be rebuilt, rerun the Buildkite release tag build
-rather than starting a GitHub Actions workflow.
+rather than starting a GitHub Actions workflow. This only works while the
+Release is a draft.
 
 Both systems write to the same Release by tag, but only Buildkite uploads the
 desktop files. The GitHub Actions run owns the title, notes, and plugin ZIP.
 
-Wait until the draft has all the desktop files, then publish it. Publishing
-earlier means installed apps find a Release without its update feed and can't
-update. Don't leave the draft waiting either: Cortext 0.4.0 and earlier treat
-the new tag as the latest version, so their update checks fail until the
-Release is published. Publishing a stable Release starts the WordPress.org
+The run then publishes the Release by itself. Its "Publish release" job waits 30
+minutes, set by the wait timer of the `Publish release` environment, while
+Buildkite builds the app. Then it checks that Buildkite's latest build of the
+release commit passed, that GitHub Actions or Buildkite uploaded every file, that
+`latest-mac.yml` matches the zip, and that the plugin ZIP was built from `main`.
+If everything is right, it publishes the Release and starts the WordPress.org
 deploy.
+
+If the build failed or is late, the job fails, GitHub notifies whoever started
+the run, and the Release stays a draft. Rerun the build in Buildkite if it failed,
+then choose "Re-run failed jobs" in the run.
+
+To stop a release, cancel the run before the wait ends.
+
+A run can only be rerun for 30 days. After that, or if the job itself is broken,
+run the check below and publish the draft from the Releases page. That also starts
+the WordPress.org deploy.
+
+Published Releases are immutable: nobody can add, replace or delete a file, or
+move the tag. Without the update feed, installed apps can't update, and the only
+way out is a new version.
+
+Don't leave a tagged draft waiting: Cortext 0.4.0 and earlier treat the new tag
+as the latest version, so their update checks fail until the Release is published.
+
+Check a draft from your machine, without publishing it:
+
+```bash
+scripts/check-release-files.sh <version>
+```
 
 ## Deploying to WordPress.org
 
-Publishing a stable GitHub Release deploys the release ZIP to WordPress.org
-SVN. SVN is just the distribution channel; GitHub stays the source of truth.
+"Prepare release" deploys the release ZIP of a stable Release to WordPress.org
+SVN once it has published it. SVN is just the distribution channel; GitHub stays
+the source of truth.
 
-The "Deploy to WordPress.org SVN" workflow listens for stable Releases.
+The "Deploy to WordPress.org SVN" workflow also starts when someone publishes a
+stable Release by hand.
+
 Prereleases do not start the automatic deploy. If you later promote a
 prerelease to a stable Release, the deploy runs then. Before touching SVN, the
 workflow checks the version format, confirms the Release is stable, and makes
 sure `cortext.zip` is attached. Then it runs a dry run so you can inspect the
-SVN status.
+SVN status. Both the dry run and the deploy refuse a ZIP that "Release plugin
+ZIP" didn't build from `main`. Releases up to 0.8.0 don't have the attestation
+this needs, so they can't be deployed again, only their readme.
 
 The actual SVN commit runs in a separate publish job behind the `wordpress-org`
 GitHub environment. Store `WPORG_USERNAME` and `WPORG_PASSWORD` there as
@@ -232,7 +270,7 @@ To preview the SVN deploy locally:
 pnpm run deploy:wporg -- --version <version>
 ```
 
-Dry runs also work for an already-published version. If `tags/<version>` already
+Dry runs also work for an already-published version after 0.8.0. If `tags/<version>` already
 exists, the script stages a local `tags/__dry-run-<version>` copy so the rest of
 the flow can still be checked without touching the real tag.
 
@@ -282,16 +320,8 @@ environment variables form. Tag builds check before installing anything: if
 there's no token, or no Release for the tag yet, the build fails in seconds with
 a message saying which.
 
-If a tag build fails after the app was built, retry the upload without
-rebuilding. Download the four files from the build's Artifacts tab, then upload
-them in this order:
-
-```bash
-gh release upload <version> Cortext-<version>-arm64.dmg \
-  Cortext-<version>-arm64-mac.zip Cortext-<version>-arm64-mac.zip.blockmap \
-  --repo Automattic/cortext --clobber
-gh release upload <version> latest-mac.yml --repo Automattic/cortext --clobber
-```
+If a tag build fails, retry it in Buildkite while the Release is a draft. Don't
+upload its files yourself: the check only accepts files uploaded by Buildkite.
 
 The installed app checks the latest published GitHub Release on launch and every
 few hours after that. When a newer version is available, it downloads it in the
