@@ -102,6 +102,49 @@ describe( 'rankCommands', () => {
 	} );
 } );
 
+describe( 'everyday words', () => {
+	const labels = ( search, commands ) =>
+		rankCommands( commands, search ).map(
+			( entry ) => entry.command.label
+		);
+
+	it( 'puts a new document before anything else that is new', () => {
+		const commands = [
+			[ 'new-collection', 'New collection…' ],
+			[ 'new-collection-inside', 'New collection inside…' ],
+			[ 'new-document-inside', 'New document inside…' ],
+			[ 'new-document', 'New document…' ],
+		].map( ( [ name, label ] ) =>
+			command( label, {
+				name: `cortext/action/${ name }`,
+				category: 'action',
+			} )
+		);
+
+		expect( labels( 'new', commands )[ 0 ] ).toBe( 'New document…' );
+		expect( labels( 'new collection', commands )[ 0 ] ).toBe(
+			'New collection…'
+		);
+	} );
+
+	it( 'finds moving to Trash by "delete", after going there', () => {
+		const commands = [
+			command( 'Move to Trash', {
+				name: 'cortext/action/trash',
+				category: 'edit',
+				keywords: [ 'delete' ],
+			} ),
+			command( 'Go to Trash', { keywords: [ 'deleted' ] } ),
+		];
+
+		expect( labels( 'delete', commands ) ).toEqual( [
+			'Go to Trash',
+			'Move to Trash',
+		] );
+		expect( labels( 'de', commands ) ).toEqual( [ 'Go to Trash' ] );
+	} );
+} );
+
 describe( 'splitDocuments', () => {
 	const documents = [
 		{ id: 1, title: 'Notes on GT' },

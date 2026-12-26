@@ -4,6 +4,7 @@
 .cortext-calendar {
 	--cortext-calendar-gap: #{$grid-unit-05};
 	--cortext-calendar-day-number-height: #{$grid-unit-40};
+	--cortext-calendar-title-lines: 2;
 
 	display: flex;
 	flex-direction: column;
@@ -49,6 +50,30 @@
 		gap: $grid-unit-05;
 	}
 
+	&__hint {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: $grid-unit-10 $grid-unit-15;
+		padding: $grid-unit-10 $grid-unit-15;
+		border-radius: 6px;
+		background: var(--cortext-gray-100);
+
+		p {
+			flex: 1 1 16rem;
+			margin: 0;
+			color: inherit;
+			font: inherit;
+			text-wrap: pretty;
+		}
+	}
+
+	&__matches {
+		padding: $grid-unit-10 $grid-unit-15;
+		border-radius: 6px;
+		background: var(--cortext-gray-100);
+	}
+
 	&__body {
 		display: flex;
 		align-items: flex-start;
@@ -61,6 +86,7 @@
 		overflow: hidden;
 		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 6px;
+		container: cortext-calendar-grid / inline-size;
 	}
 
 	&__weekdays {
@@ -160,50 +186,56 @@
 		}
 	}
 
+	// The time goes over the title, which gets the card's width and a second
+	// line before it is cut.
 	&__card {
+		position: relative;
 
 		.cortext-board__card-header {
-			align-items: center;
-			gap: $grid-unit-05;
-			padding: 0 $grid-unit-10;
-
-			&:last-child {
-				padding-bottom: 0;
-			}
+			flex-direction: column;
+			align-items: stretch;
+			padding: $grid-unit-05 $grid-unit-10;
 		}
 
 		.cortext-board__card-title {
-			overflow: hidden;
-			padding: $grid-unit-05 0;
-			text-overflow: ellipsis;
-			white-space: nowrap;
+			padding: 0;
+			line-height: $default-line-height;
+			hyphens: auto;
+			overflow-wrap: anywhere;
 		}
 
-		.cortext-title-cell,
+		.cortext-title-cell {
+			align-items: flex-start;
+		}
+
 		.cortext-title-cell > *,
 		.cortext-board__card-title .cortext-cell-readonly {
 			min-width: 0;
+		}
+
+		// A published title is a link, right in the card's title.
+		.cortext-board__card-title .cortext-cell-readonly,
+		.cortext-board__card-title:has(> .cortext-public-row-link) {
+			display: -webkit-box;
 			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: var(--cortext-calendar-title-lines);
+			white-space: normal;
 		}
 
 		.cortext-board__card-fields {
 			padding: 0 $grid-unit-10 $grid-unit-05;
 		}
-	}
 
-	// The handle lies over the end of the title, which needs the room of a
-	// day while the handle doesn't show.
-	&__card {
-		position: relative;
-	}
-
-	&__card .cortext-board__card-handle {
-		position: absolute;
-		inset-inline-end: $grid-unit-05;
-		margin: 0;
-		background: var(--cortext-canvas-surface);
+		// Over the end of the first line, which needs the room of a day while
+		// the handle doesn't show.
+		.cortext-board__card-handle {
+			position: absolute;
+			inset-block-start: 2px;
+			inset-inline-end: $grid-unit-05;
+			margin: 0;
+			background: var(--cortext-canvas-surface);
+		}
 	}
 
 	&__item.continues-before &__card {
@@ -224,6 +256,57 @@
 		font-size: $font-size-small;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	// Where a day is narrower than a time and a word, as on a phone, the title
+	// takes the whole card. The time is in the document, a tap away, and the
+	// handle would cover the title: it only shows for the keyboard.
+	@container cortext-calendar-grid (max-width: 560px) {
+
+		&__item {
+			--cortext-calendar-title-lines: 3;
+
+			padding-inline: 1px;
+		}
+
+		&__card .cortext-board__card-header {
+			padding: 2px;
+		}
+
+		&__card .cortext-board__card-fields {
+			padding: 0 0 2px;
+			// A value is too small to aim at: a tap on it opens the document.
+			pointer-events: none;
+
+			.cortext-board__card-field.dataviews-view-grid__field-value .cortext-editable-cell .cortext-editable-cell__shell {
+				padding-inline-end: 0;
+			}
+		}
+
+		&__card .cortext-board__card-title {
+			font-size: $font-size-x-small;
+
+			.cortext-public-row-link::after {
+				content: "";
+				position: absolute;
+				inset: 0;
+			}
+		}
+
+		&__card .cortext-board__card-handle:not(:focus-visible) {
+			opacity: 0;
+			pointer-events: none;
+		}
+
+		&__time {
+			display: none;
+		}
+
+		&__more .components-button {
+			justify-content: center;
+			padding-inline: 0;
+			font-size: $font-size-x-small;
+		}
 	}
 
 	&__more .components-button {

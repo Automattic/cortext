@@ -2213,6 +2213,8 @@ describe( 'CollectionDataViews sub-items', () => {
 		useCollectionRows.mockReturnValue( nestedRowsState() );
 		renderTable();
 		expect( actionIds() ).toContain( 'add-sub-item' );
+		renderTable( { ...tableView, type: 'list' } );
+		expect( actionIds() ).toContain( 'add-sub-item' );
 
 		// A collection without sub-items.
 		useCollectionRows.mockReturnValue(
@@ -2223,7 +2225,7 @@ describe( 'CollectionDataViews sub-items', () => {
 
 		// A view that lists one level.
 		useCollectionRows.mockReturnValue( nestedRowsState() );
-		renderTable( { ...tableView, type: 'list' } );
+		renderTable( { ...tableView, type: 'grid' } );
 		expect( actionIds() ).not.toContain( 'add-sub-item' );
 	} );
 

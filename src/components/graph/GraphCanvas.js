@@ -15,8 +15,9 @@ import {
 import { useKeptAnswer } from '../../hooks/useKeptAnswer';
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
 import { relationName } from './graphFilters';
-import { drawIcon, parseNodeIcon } from './graphIcons';
-import { closestToward } from './graphNavigation';
+import { drawIcon, isIconDrawable, parseNodeIcon } from './graphIcons';
+import { fitText, placeTitle } from './graphLabels';
+import { closestToward, isInView } from './graphNavigation';
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 6;
@@ -70,6 +71,9 @@ const RELATION_ROOM = 48;
 // A document the keyboard moves to is brought into view when it lands
 // this close to an edge.
 const KEY_MARGIN = 60;
+// A map that gets this much wider or narrower at once, as when a peek opens
+// beside it, glides to its new view.
+const RESIZE_JUMP = 100;
 // At rest, each cell of the screen this size titles its most linked
 // document, once that document is drawn at least this big, so the map has
 // landmarks before anyone zooms in.
@@ -87,6 +91,14 @@ const TITLE_GAP = 4;
 const ICON_NODE_PX = 12;
 const TITLE_ICON_PX = 14;
 const TITLE_ICON_GAP = 4;
+
+// Around an open document, the ones past its direct links rest at this much
+// of the way from dimmed to lit, and links stand out as much as they matter.
+const FAR_LIT = 0.3;
+const DIRECT_LINK_ALPHA = 0.32;
+const FAR_LINK_ALPHA = 0.1;
+// The most of the map's width a title takes there.
+const SMALL_TITLE_ROOM = 0.6;
 
 function easeOut( t ) {
 	return 1 - Math.pow( 1 - t, 3 );
@@ -125,13 +137,28 @@ function isLitIn( state, id ) {
 	return ! state.set || id === state.activeId || state.set.has( id );
 }
 
-function linkAlpha( state, link ) {
+// Whether the map is the small one around an open document, and this one is
+// neither that document nor linked to it.
+function isFar( { centerId, neighbors }, id ) {
+	return (
+		centerId !== null &&
+		id !== centerId &&
+		! neighbors.get( centerId )?.has( id )
+	);
+}
+
+function linkAlpha( state, link, centerId ) {
 	if (
 		state.activeId &&
 		( link.source.id === state.activeId ||
 			link.target.id === state.activeId )
 	) {
 		return 0.8;
+	}
+	if ( centerId !== null && ! state.activeId ) {
+		return link.source.id === centerId || link.target.id === centerId
+			? DIRECT_LINK_ALPHA
+			: FAR_LINK_ALPHA;
 	}
 	return isLitIn( state, link.source.id ) && isLitIn( state, link.target.id )
 		? 0.16
@@ -252,7 +279,9 @@ function fitTransform( nodes, width, height ) {
 // Hovering a document lights up its neighbors, dragging moves it, a click
 // opens it, the wheel zooms and dragging the background pans. `focusId`
 // brings one document to the middle and keeps it lit; `highlightIds` lights
-// a set of documents, such as the ones a search finds.
+// a set of documents, such as the ones a search finds. `centerId` makes it the
+// small map around an open document, held in the middle: that one is filled
+// with the accent, and shows its title until another document is in focus.
 export default function GraphCanvas( {
 	nodes,
 	edges,
@@ -410,10 +439,24 @@ export default function GraphCanvas( {
 					color: colors.text,
 					onLoad: scene.draw,
 				} );
+			// A document whose dot isn't its icon wears it before its title.
+			const titleIconOf = ( node ) =>
+				scene.showIcons && node.iconData && ! node.asIcon
+					? node.iconData
+					: null;
+			const drawTitleIcon = ( icon, left, middle ) =>
+				drawIconAt(
+					icon,
+					left + TITLE_ICON_PX / 2,
+					middle,
+					TITLE_ICON_PX
+				);
 			const drawNode = ( node, radius, alpha, ringed ) => {
 				context.globalAlpha = alpha;
-				const color =
-					colors.collections[ node.color ] ?? colors.outside;
+				const isOpen = node.id === scene.centerId;
+				const color = isOpen
+					? colors.accent
+					: colors.collections[ node.color ] ?? colors.outside;
 				const circle = () => {
 					context.beginPath();
 					context.arc( node.x, node.y, radius, 0, Math.PI * 2 );
@@ -423,6 +466,7 @@ export default function GraphCanvas( {
 				// pointing at it doesn't swap the dot for the icon.
 				node.asIcon = false;
 				if (
+					! isOpen &&
 					scene.showIcons &&
 					node.iconData &&
 					nodeRadius( node ) * k >= ICON_NODE_PX
@@ -442,6 +486,18 @@ export default function GraphCanvas( {
 				if ( ! node.asIcon ) {
 					context.fillStyle = color;
 					context.fill();
+				}
+				if ( ringed && scene.centerId !== null ) {
+					// A gap keeps the ring in sight around the open document
+					// and around the ones close in color to the accent.
+					context.beginPath();
+					context.arc(
+						node.x,
+						node.y,
+						radius + 3 / k,
+						0,
+						Math.PI * 2
+					);
 				}
 				if ( ringed || node.asIcon ) {
 					context.lineWidth = 2 / k;
@@ -480,7 +536,11 @@ export default function GraphCanvas( {
 				const active = ease( link, 'shownActive', touches ? 1 : 0 );
 				// A link fades in with the documents it joins.
 				const alpha =
-					ease( link, 'shownAlpha', linkAlpha( lit, link ) ) *
+					ease(
+						link,
+						'shownAlpha',
+						linkAlpha( lit, link, scene.centerId )
+					) *
 					Math.min(
 						link.source.shownEnter ?? 1,
 						link.target.shownEnter ?? 1
@@ -519,6 +579,7 @@ export default function GraphCanvas( {
 			scene.titleBoxes = [];
 			// The document under the pointer grows and goes on top.
 			let frontNode = null;
+			let smallTitle = null;
 			scene.nodes.forEach( ( node ) => {
 				// A document a filter just brought back fades and grows in.
 				const enter = ease( node, 'shownEnter', 1 );
@@ -532,23 +593,37 @@ export default function GraphCanvas( {
 								'shownHover',
 								node.id === activeId ? 1 : 0
 							) );
-				const isActive =
-					node.id === activeId || node.id === scene.centerId;
+				const isActive = node.id === activeId;
+				const isOpen = node.id === scene.centerId;
+				// The open document never dims. The ones past its direct
+				// links rest faint, until they are lit.
+				let litTarget = isOpen || isLitIn( lit, node.id ) ? 1 : 0;
+				if ( ! activeId && isFar( scene, node.id ) ) {
+					litTarget = FAR_LIT;
+				}
 				const nodeAlpha =
 					enter *
-					lerp(
-						0.15,
-						1,
-						ease(
-							node,
-							'shownLit',
-							isLitIn( lit, node.id ) ? 1 : 0
-						)
-					);
-				if ( node.id === activeId ) {
+					lerp( 0.15, 1, ease( node, 'shownLit', litTarget ) );
+				if ( isActive ) {
 					frontNode = { node, radius, alpha: nodeAlpha, isActive };
 				} else {
 					drawNode( node, radius, nodeAlpha, isActive );
+				}
+
+				// The small map has room for one title. The last one goes
+				// at once and the new one fades in.
+				if ( scene.centerId !== null ) {
+					if ( node.id === ( activeId ?? scene.centerId ) ) {
+						smallTitle = {
+							node,
+							// Past its ring.
+							radius: radius * k + ( isActive ? 4 : 1 ),
+							alpha: nodeAlpha * ease( node, 'shownTitle', 1 ),
+						};
+					} else {
+						node.shownTitle = 0;
+					}
+					return;
 				}
 
 				let titleAlpha =
@@ -556,7 +631,6 @@ export default function GraphCanvas( {
 					nodeAlpha *
 					Math.max(
 						allTitles,
-						node.id === scene.centerId ? 1 : 0,
 						ease(
 							node,
 							'shownTitle',
@@ -588,12 +662,10 @@ export default function GraphCanvas( {
 					sy > -TITLE_HEIGHT &&
 					sy < height
 				) {
-					// The document under the pointer or keys wins over the
-					// center of the map, so its card always shows.
+					// The card of the document under the pointer or keys
+					// always shows.
 					let rank = node.degree ?? 0;
-					if ( node.id === activeId ) {
-						rank += 2e6;
-					} else if ( isActive ) {
+					if ( isActive ) {
 						rank += 1e6;
 					} else if ( isTitledIn( lit, node.id ) ) {
 						rank += 1e3;
@@ -653,6 +725,64 @@ export default function GraphCanvas( {
 			context.lineWidth = 3;
 			context.lineJoin = 'round';
 			const placed = [];
+			if ( smallTitle ) {
+				const { node, radius, alpha } = smallTitle;
+				context.font = SUBTITLE_FONT;
+				const room = Math.round( width * SMALL_TITLE_ROOM );
+				if ( node.smallTitleRoom !== room ) {
+					node.smallTitleRoom = room;
+					node.smallTitle = fitText(
+						node.title,
+						room,
+						( text ) => context.measureText( text ).width
+					);
+				}
+				// One that can't be loaded leaves no gap.
+				let titleIcon = titleIconOf( node );
+				if (
+					titleIcon &&
+					! isIconDrawable( titleIcon, {
+						color: colors.text,
+						onLoad: scene.draw,
+					} )
+				) {
+					titleIcon = null;
+				}
+				const textWidth = context.measureText( node.smallTitle ).width;
+				const box = placeTitle( {
+					node: { x: x + node.x * k, y: y + node.y * k, radius },
+					width: textWidth,
+					iconRoom: titleIcon ? TITLE_ICON_PX + TITLE_ICON_GAP : 0,
+					height: SUBTITLE_HEIGHT,
+					size: scene.size,
+					others: scene.nodes
+						.filter( ( other ) => other !== node )
+						.map( ( other ) => ( {
+							x: x + other.x * k,
+							y: y + other.y * k,
+							radius: nodeRadius( other ) * k,
+							isOpen: other.id === scene.centerId,
+						} ) ),
+					previous: node.titleSide,
+				} );
+				node.titleSide = box?.side;
+				if ( box ) {
+					const textX = box.textLeft + textWidth / 2;
+					context.globalAlpha = alpha;
+					context.strokeStyle = colors.surface;
+					context.strokeText( node.smallTitle, textX, box.top + 1 );
+					context.fillStyle = colors.text;
+					context.fillText( node.smallTitle, textX, box.top + 1 );
+					if ( titleIcon ) {
+						drawTitleIcon(
+							titleIcon,
+							box.left,
+							box.top + SUBTITLE_HEIGHT / 2
+						);
+					}
+				}
+				context.font = FONT;
+			}
 			const usedCells = new Set();
 			titles
 				.sort( ( a, b ) => b.rank - a.rank )
@@ -677,12 +807,7 @@ export default function GraphCanvas( {
 					const subtitle = pill
 						? scene.subtitles.get( node.id )
 						: null;
-					// A document whose dot isn't its icon wears it before its
-					// title.
-					const titleIcon =
-						scene.showIcons && node.iconData && ! node.asIcon
-							? node.iconData
-							: null;
+					const titleIcon = titleIconOf( node );
 					const iconRoom = titleIcon
 						? TITLE_ICON_PX + TITLE_ICON_GAP
 						: 0;
@@ -790,14 +915,10 @@ export default function GraphCanvas( {
 					const textX = sx + iconRoom / 2;
 					context.fillText( text, textX, sy );
 					if ( titleIcon ) {
-						drawIconAt(
+						drawTitleIcon(
 							titleIcon,
-							textX -
-								node.titleWidth / 2 -
-								TITLE_ICON_GAP -
-								TITLE_ICON_PX / 2,
-							sy + TITLE_HEIGHT / 2 - 1,
-							TITLE_ICON_PX
+							textX - node.titleWidth / 2 - iconRoom,
+							sy + TITLE_HEIGHT / 2 - 1
 						);
 						context.font = FONT;
 						context.textAlign = 'center';
@@ -952,21 +1073,46 @@ export default function GraphCanvas( {
 		const resize = () => {
 			const { width, height } = wrapper.getBoundingClientRect();
 			const ratio = window.devicePixelRatio || 1;
+			const before = scene.size;
+			const jumped =
+				before.width > 0 &&
+				Math.abs( width - before.width ) > RESIZE_JUMP;
 			scene.size = { width, height };
 			canvas.width = Math.round( width * ratio );
 			canvas.height = Math.round( height * ratio );
 			canvas.style.width = `${ width }px`;
 			canvas.style.height = `${ height }px`;
+			const { transform } = scene;
+			const focused = scene.nodes.find(
+				( node ) => node.id === scene.focusId
+			);
+			let target = null;
 			if ( scene.follow ) {
-				scene.transform = centerOn(
-					scene.follow,
-					scene.transform.k,
-					scene.size
-				);
+				target = centerOn( scene.follow, transform.k, scene.size );
 			} else if ( ! scene.userMoved ) {
-				scene.transform = fitTransform( scene.nodes, width, height );
+				target = fitTransform( scene.nodes, width, height );
+			} else if (
+				focused &&
+				isInView( focused, transform, before ) &&
+				! isInView(
+					focused,
+					transform,
+					scene.size,
+					jumped ? KEY_MARGIN : 0
+				)
+			) {
+				// A map someone moved stays put, unless that would lose the
+				// document they selected.
+				target = centerOn( focused, transform.k, scene.size );
 			}
-			scene.draw();
+			if ( target && ( jumped || scene.zoomAnimation ) ) {
+				scene.moveTo( target );
+			} else if ( target ) {
+				scene.transform = target;
+			}
+			// Resizing the canvas clears it, so draw before it's seen empty.
+			window.cancelAnimationFrame( scene.frame );
+			paint();
 		};
 		const observer = new window.ResizeObserver( resize );
 		observer.observe( wrapper );
@@ -1044,14 +1190,42 @@ export default function GraphCanvas( {
 		};
 
 		let press = null;
+		const letGo = ( node ) => {
+			if ( node.id !== scene.centerId ) {
+				node.fx = null;
+				node.fy = null;
+			}
+			scene.simulation?.alphaTarget( 0 );
+		};
+		// The one or two fingers on the map, or the mouse while pressed. Two
+		// fingers pinch: the map follows the point halfway between them and
+		// zooms around it.
+		const pointers = new Map();
+		const pinchAt = () => {
+			const [ a, b ] = [ ...pointers.values() ];
+			return {
+				px: ( a.px + b.px ) / 2,
+				py: ( a.py + b.py ) / 2,
+				spread: Math.max( 1, Math.hypot( a.px - b.px, a.py - b.py ) ),
+			};
+		};
 		const onPointerDown = ( event ) => {
-			if ( event.button !== 0 ) {
+			if ( event.button !== 0 || pointers.size === 2 ) {
 				return;
 			}
 			const point = pointerAt( event );
-			const node = hoveredAt( point );
 			canvas.setPointerCapture( event.pointerId );
 			scene.fling = null;
+			pointers.set( event.pointerId, point );
+			if ( pointers.size === 2 ) {
+				if ( press?.node ) {
+					letGo( press.node );
+				}
+				press = null;
+				scene.zoomAnimation = null;
+				return;
+			}
+			const node = hoveredAt( point );
 			press = {
 				node,
 				startX: point.px,
@@ -1069,7 +1243,22 @@ export default function GraphCanvas( {
 			}
 		};
 		const onPointerMove = ( event ) => {
+			if ( pointers.size && ! pointers.has( event.pointerId ) ) {
+				return;
+			}
 			const point = pointerAt( event );
+			if ( pointers.size === 2 ) {
+				const from = pinchAt();
+				pointers.set( event.pointerId, point );
+				const to = pinchAt();
+				scene.transform.x += to.px - from.px;
+				scene.transform.y += to.py - from.py;
+				scene.zoomBy( to.spread / from.spread, to.px, to.py );
+				return;
+			}
+			if ( pointers.size ) {
+				pointers.set( event.pointerId, point );
+			}
 			if ( ! press ) {
 				const node = hoveredAt( point );
 				const hoverId = node?.id ?? null;
@@ -1117,7 +1306,23 @@ export default function GraphCanvas( {
 		// A cancelled press (a system gesture, lost capture) lets go of the
 		// document without opening it.
 		const onPointerUp = ( event ) => {
-			if ( ! press ) {
+			const wasPinching = pointers.size === 2;
+			if ( ! pointers.delete( event.pointerId ) ) {
+				return;
+			}
+			if ( wasPinching ) {
+				// The finger that stays keeps moving the map. Lifting it
+				// doesn't count as a tap.
+				const [ { px, py } ] = pointers.values();
+				press = {
+					node: null,
+					lastX: px,
+					lastY: py,
+					lastTime: event.timeStamp,
+					vx: 0,
+					vy: 0,
+					moved: true,
+				};
 				return;
 			}
 			const { node, moved, vx, vy, lastTime } = press;
@@ -1143,11 +1348,7 @@ export default function GraphCanvas( {
 				}
 				return;
 			}
-			if ( node.id !== scene.centerId ) {
-				node.fx = null;
-				node.fy = null;
-			}
-			scene.simulation?.alphaTarget( 0 );
+			letGo( node );
 			if ( ! moved && event.type === 'pointerup' ) {
 				onOpenRef.current?.( node );
 			}
@@ -1207,19 +1408,11 @@ export default function GraphCanvas( {
 		// The keyboard moves between documents; see `closestToward`.
 		const selectByKey = ( node ) => {
 			scene.keyId = node.id;
-			const { x, y, k } = scene.transform;
-			const sx = x + node.x * k;
-			const sy = y + node.y * k;
-			const { width, height } = scene.size;
-			if (
-				sx < KEY_MARGIN ||
-				sy < KEY_MARGIN ||
-				sx > width - KEY_MARGIN ||
-				sy > height - KEY_MARGIN
-			) {
+			const { transform, size } = scene;
+			if ( ! isInView( node, transform, size, KEY_MARGIN ) ) {
 				scene.follow = null;
 				scene.userMoved = true;
-				scene.moveTo( centerOn( node, k, scene.size ) );
+				scene.moveTo( centerOn( node, transform.k, size ) );
 			}
 			scene.draw();
 			setAnnouncement( {

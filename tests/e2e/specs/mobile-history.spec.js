@@ -6,6 +6,8 @@
  */
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { uniqueSuffix } = require( '../utils' );
+
 const REST = '/wp/v2/crtxt_documents';
 
 test.use( {
@@ -397,6 +399,7 @@ test.describe( 'Mobile history', () => {
 	test( 'has versions a finger can hit and an icon that fits the page', async ( {
 		admin,
 		page,
+		requestUtils,
 	} ) => {
 		await admin.visitAdminPage(
 			'admin.php',
@@ -410,14 +413,28 @@ test.describe( 'Mobile history', () => {
 		const { x, width } = await icon.boundingBox();
 		expect( x + width ).toBeLessThanOrEqual( 390 );
 
+		const id = await createWithVersions( requestUtils );
+		await admin.visitAdminPage( 'admin.php', `page=cortext&p=/${ id }` );
 		await page
 			.getByRole( 'button', { name: 'History', exact: true } )
 			.click();
+		const restore = page.getByRole( 'button', {
+			name: 'Restore',
+			exact: true,
+		} );
+		const versions = page.locator( '.cortext-revision-history__button' );
+		await expect( versions.first() ).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+		// Restoring the current version would change nothing.
+		await expect( restore ).toHaveCount( 0 );
+		await versions.last().tap();
 		for ( const control of [
 			page.locator( '.cortext-revision-history__button' ).first(),
 			page.getByRole( 'button', { name: 'History, hide the list' } ),
 			page.getByRole( 'button', { name: 'Exit', exact: true } ),
-			page.getByRole( 'button', { name: 'Restore', exact: true } ),
+			restore,
 		] ) {
 			await expect( control ).toBeVisible();
 			expect(
@@ -527,5 +544,72 @@ test.describe( 'Mobile history', () => {
 			path: `${ REST }/${ id }`,
 			params: { force: true },
 		} );
+	} );
+
+	test( "opens from a document's menu in the sidebar, wherever the user is", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const title = `Packing ${ uniqueSuffix() }`;
+		const create = ( data ) =>
+			requestUtils.rest( {
+				method: 'POST',
+				path: REST,
+				data: { status: 'private', ...data },
+			} );
+		const target = await create( { title } );
+		const collection = await create( { title: 'Places' } );
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/cortext/v1/collections/${ collection.id }/fields`,
+			data: { title: 'City', type: 'text' },
+		} );
+		const name = page.locator( '.cortext-breadcrumbs' );
+		const list = page.locator( '.cortext-revision-history' );
+		const versions = list.locator( '.cortext-revision-history__button' );
+		const sidebar = page.locator( '#cortext-sidebar' );
+
+		for ( const from of [ 'traits', collection.id, documentId ] ) {
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ from }`
+			);
+			await page
+				.getByRole( 'button', { name: 'Open sidebar', exact: true } )
+				.click();
+			await sidebar
+				.getByRole( 'button', {
+					name: `Actions for ${ title }`,
+					exact: true,
+				} )
+				.click();
+			await page
+				.getByRole( 'menuitem', { name: 'History', exact: true } )
+				.click();
+
+			await expect( name ).toContainText( title );
+			await expect( versions.first() ).toHaveAttribute(
+				'aria-current',
+				'true'
+			);
+			// It could still close with the document before.
+			await page.waitForTimeout( 600 );
+			await expect( versions.first() ).toBeInViewport( { ratio: 1 } );
+
+			await page
+				.getByRole( 'button', { name: 'Exit', exact: true } )
+				.click();
+			await expect( list ).toBeHidden();
+			await expect( name ).toContainText( title );
+		}
+
+		for ( const { id } of [ target, collection ] ) {
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `${ REST }/${ id }`,
+				params: { force: true },
+			} );
+		}
 	} );
 } );

@@ -453,6 +453,42 @@ test( 'router authenticates static and dynamic requests', async ( context ) => {
 	}
 } );
 
+test( 'router serves HTML attachments as documents without scripts', async ( context ) => {
+	const wordpressDir = makeFixture();
+	const uploads = path.join( wordpressDir, 'wp-content/uploads/2026' );
+	fs.mkdirSync( uploads, { recursive: true } );
+	fs.writeFileSync( path.join( uploads, 'notes.html' ), '<p>notes</p>' );
+	fs.writeFileSync( path.join( uploads, 'notes.HTM' ), '<p>notes</p>' );
+	fs.writeFileSync( path.join( uploads, 'index.html' ), '<p>notes</p>' );
+	const { child, port } = await startServer( wordpressDir, AUTH_TOKEN );
+	registerCleanup( context, child, wordpressDir );
+
+	for ( const name of [ 'notes.html', 'notes.HTM', 'index.html' ] ) {
+		const response = await request(
+			port,
+			`/wp-content/uploads/2026/${ name }`,
+			AUTH_TOKEN
+		);
+		assert.equal( response.statusCode, 200, name );
+		assert.equal( response.body, '<p>notes</p>', name );
+		assert.match( response.headers[ 'content-type' ], /^text\/html/ );
+		assert.equal(
+			response.headers[ 'content-security-policy' ],
+			'sandbox',
+			name
+		);
+	}
+
+	for ( const folder of [ '2026', '2026/' ] ) {
+		const response = await request(
+			port,
+			`/wp-content/uploads/${ folder }`,
+			AUTH_TOKEN
+		);
+		assert.equal( response.body, 'dynamic', folder );
+	}
+} );
+
 test( 'router fails closed when its auth token is not configured', async ( context ) => {
 	const wordpressDir = makeFixture();
 	const { child, port } = await startServer( wordpressDir, undefined );

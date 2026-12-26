@@ -3,8 +3,8 @@ import { __ } from '@wordpress/i18n';
 
 import useSubItemsSwitch from '../hooks/useSubItemsSwitch';
 
-// The switch in a table's View options. People who can't change the
-// collection don't get it.
+// The switch in a table's or a list's View options. People who can't change
+// the collection don't get it.
 export function SubItemsViewOption( { collectionId } ) {
 	const { isOn, canEdit, setIsOn } = useSubItemsSwitch( collectionId );
 	return canEdit ? (

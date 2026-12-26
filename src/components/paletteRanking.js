@@ -10,6 +10,8 @@ const TIERS = [ 'initials', 'exact', 'words' ];
 // Commands that share a rank go from the safest to run by mistake to the
 // one that changes the open document.
 const CATEGORIES = [ 'view', 'action', 'edit' ];
+// Goes before the others that match as well: it's what "new" mostly means.
+const MOST_USED = 'cortext/action/new-document';
 // Commands that remove something or change who can see it. A couple of
 // letters and Enter must not run them, so they need their name typed.
 const NEEDS_NAME = [
@@ -119,8 +121,21 @@ export function rankCommands( commands, search ) {
 			( a, b ) =>
 				byRank( TIERS, a.match, b.match ) ||
 				byRank( CATEGORIES, a.command.category, b.command.category ) ||
+				Number( b.command.name === MOST_USED ) -
+					Number( a.command.name === MOST_USED ) ||
 				( a.command.name < b.command.name ? -1 : 1 )
 		);
+}
+
+/**
+ * Whether a document's title has the search in it.
+ *
+ * @param {Object} document Document.
+ * @param {string} search   Current search.
+ * @return {boolean} Whether it does.
+ */
+export function titleHas( document, search ) {
+	return normalize( document.title ).includes( normalize( search ) );
 }
 
 /**

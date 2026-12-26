@@ -75,6 +75,14 @@ export const PHP_LIBRARY_SOURCES = {
 		url: 'https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz',
 		sha256: 'fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174',
 	},
+	openssl: {
+		url: 'https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz',
+		sha256: '809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03',
+	},
+	sqlite: {
+		url: 'https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz',
+		sha256: '926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e',
+	},
 	libzip: {
 		url: 'https://github.com/nih-at/libzip/releases/download/v1.12.1/libzip-1.12.1.tar.xz',
 		sha256: 'c40062022a1963c80573d48f6070792297cecd7c6bffe3aefcac0d8b9bee8913',
@@ -115,11 +123,8 @@ export const PHP_PREBUILT_LIBRARIES = {
 		libpng: '179ff2271af74aff070133702b3fb2aa6d357d2b0eafe2f55be80d3b10198742',
 		libwebp:
 			'34574d2506c0ff36782e1a78bfe18429a4b6ef4645a2b364255e12dcb41ee7af',
-		openssl:
-			'de94d32f6a6f3f44274660d50571304855d37e542c7b79b92a375f62f7874d5f',
 		'pkg-config':
 			'7541c2f775e6a535acb47c8bab0a60d4c4c13eb62d09df334b21fecedd71a21e',
-		sqlite: '6cf49206a049beaf39860870d477e586c503d326a7cf189ff1ec72a81226e822',
 		zlib: 'b769fca873f99ddf71803911a2dec8bff3d421fd90417fb99356f8717c46bac4',
 	} ),
 	x86_64: prebuilt( 'x86_64', {
@@ -129,11 +134,8 @@ export const PHP_PREBUILT_LIBRARIES = {
 		libpng: '3e959066629e61b73f060d32270b20cb83de1e572dd48394df210092e5f76305',
 		libwebp:
 			'7a31b9be9fae2c67317f42c3ee6924495c3f20d9965fa26e983399e9854262fd',
-		openssl:
-			'6736020048d50d00c509f11e31bd92040880f2535797fd8f1871accf5208217f',
 		'pkg-config':
 			'06c2f33c89c113226b86fdcd559dfc3f3747b1c5bfc0fffab91a66e803456290',
-		sqlite: '9437979cddb28b4ea834c89fa675c1cdb9d4135d4ca3c3c650f112b4358cd547',
 		zlib: 'f94c46c656172b951f17a9c21faa2fd0debfcf7dc4950bda8e899eb41537e694',
 	} ),
 };

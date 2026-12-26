@@ -111,6 +111,7 @@ final class Document {
 		// Row field meta lives on `crtxt_document`. Register at priority 11
 		// so the post type and `crtxt_field` are already in place.
 		add_action( 'init', array( $this, 'register_field_meta' ), 11 );
+		add_filter( 'is_protected_meta', array( $this, 'protect_property_values' ), 10, 3 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_trait_filters' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'list_only_editable_documents' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'order_ties_by_id' ) );
@@ -121,6 +122,7 @@ final class Document {
 		// of the trait", so this filter bridges it.
 		add_action( 'rest_after_insert_' . self::POST_TYPE, array( $this, 'assign_trait_from_request' ), 10, 3 );
 		add_filter( 'rest_pre_insert_' . self::POST_TYPE, array( $this, 'guard_placement' ), 5 );
+		add_filter( 'wp_insert_post_parent', array( $this, 'guard_admin_placement' ), 10, 3 );
 		// Relation meta writes need pre-validation (the desired targets must be
 		// valid rows of the related collection) and post-write reverse-pointer
 		// sync. WP REST writes the forward meta itself between these two hooks.
@@ -355,7 +357,7 @@ final class Document {
 	 */
 	public static function shows_own_values( WP_Post $document, string $context ): bool {
 		return 'view' === $context
-			&& ( is_post_publicly_viewable( $document ) || current_user_can( 'read_post', (int) $document->ID ) );
+			&& ( PublishedOnPages::has_address( $document ) || current_user_can( 'read_post', (int) $document->ID ) );
 	}
 
 	/**
@@ -573,7 +575,7 @@ final class Document {
 		);
 		sort( $collections );
 		foreach ( $collections as $collection_id ) {
-			if ( is_post_publicly_viewable( $collection_id ) || current_user_can( 'read_post', $collection_id ) ) {
+			if ( 'publish' === get_post_status( $collection_id ) || current_user_can( 'read_post', $collection_id ) ) {
 				return self::collection_color( $collection_id );
 			}
 		}
@@ -962,8 +964,7 @@ final class Document {
 
 		$parent_id = (int) ( $prepared_post->post_parent ?? 0 );
 		$current   = isset( $prepared_post->ID ) ? get_post( (int) $prepared_post->ID ) : null;
-		$moved     = ! $current instanceof WP_Post || (int) $current->post_parent !== $parent_id;
-		if ( $parent_id > 0 && $moved && ! current_user_can( 'edit_post', $parent_id ) ) {
+		if ( ! self::can_place_under( $parent_id, $current ) ) {
 			return new WP_Error(
 				'cortext_parent_forbidden',
 				__( 'Sorry, you are not allowed to add documents inside this one.', 'cortext' ),
@@ -972,6 +973,36 @@ final class Document {
 		}
 
 		return $prepared_post;
+	}
+
+	/**
+	 * The same rule for wp-admin's own screens, such as Quick Edit, which can't
+	 * show the error: the document stays where it was.
+	 *
+	 * @param int   $parent_id Requested parent.
+	 * @param int   $post_id   Document being saved, or 0 when creating.
+	 * @param array $postarr   Post data about to be saved.
+	 */
+	public function guard_admin_placement( $parent_id, $post_id, $postarr ): int {
+		$parent_id = (int) $parent_id;
+		if ( ! is_admin() || self::POST_TYPE !== ( $postarr['post_type'] ?? '' ) ) {
+			return $parent_id;
+		}
+		$current = $post_id > 0 ? get_post( (int) $post_id ) : null;
+		return self::can_place_under( $parent_id, $current ) ? $parent_id : (int) $current?->post_parent;
+	}
+
+	/**
+	 * Whether the current user can save a document under a parent: they can
+	 * edit the parent, or the document is already there.
+	 *
+	 * @param int          $parent_id Requested parent, or 0 for none.
+	 * @param WP_Post|null $current   Document as stored, or null when creating.
+	 */
+	private static function can_place_under( int $parent_id, ?WP_Post $current ): bool {
+		return $parent_id < 1
+			|| ( null !== $current && (int) $current->post_parent === $parent_id )
+			|| current_user_can( 'edit_post', $parent_id );
 	}
 
 	/**
@@ -1165,6 +1196,7 @@ final class Document {
 			'single'            => ! $is_multi,
 			'show_in_rest'      => 'formula' !== $type,
 			'revisions_enabled' => true,
+			'auth_callback'     => '__return_true',
 		);
 		if ( 'date' === $type || 'datetime' === $type ) {
 			$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
@@ -1181,6 +1213,7 @@ final class Document {
 					'single'            => true,
 					'show_in_rest'      => true,
 					'revisions_enabled' => true,
+					'auth_callback'     => '__return_true',
 					'sanitize_callback' => array( PersonGuests::class, 'normalize' ),
 				)
 			);
@@ -1194,10 +1227,41 @@ final class Document {
 					'single'            => true,
 					'show_in_rest'      => true,
 					'revisions_enabled' => true,
+					'auth_callback'     => '__return_true',
 					'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
 				)
 			);
 		}
+	}
+
+	/**
+	 * Property values are saved through Cortext, which checks each one, so
+	 * WordPress's custom fields leave them alone. REST writes still work: each
+	 * key is registered with its own `auth_callback`.
+	 *
+	 * @param bool   $is_protected Whether the key is protected.
+	 * @param string $meta_key     Meta key.
+	 * @param string $meta_type    Type of object the meta belongs to.
+	 */
+	public function protect_property_values( $is_protected, $meta_key, $meta_type ): bool {
+		if ( $is_protected || 'post' !== $meta_type ) {
+			return (bool) $is_protected;
+		}
+		$field_id = self::field_id_for_meta_key( (string) $meta_key );
+		return $field_id > 0 && Field::POST_TYPE === get_post_type( $field_id );
+	}
+
+	/**
+	 * Field ID a property's meta key belongs to, or 0 for any other key.
+	 *
+	 * @param string $key Meta key.
+	 */
+	private static function field_id_for_meta_key( string $key ): int {
+		if ( str_starts_with( $key, 'field-' ) ) {
+			return (int) substr( $key, 6 );
+		}
+		$field_id = PlaceValue::field_id_for_coords_key( $key );
+		return $field_id > 0 ? $field_id : PersonGuests::field_id_for_key( $key );
 	}
 
 	/**
@@ -1211,17 +1275,7 @@ final class Document {
 	private static function field_keys_in_meta( array $meta ): array {
 		$field_keys = array();
 		foreach ( $meta as $key => $_ ) {
-			if ( ! is_string( $key ) ) {
-				continue;
-			}
-			if ( str_starts_with( $key, 'field-' ) ) {
-				$field_id = (int) substr( $key, 6 );
-			} else {
-				$field_id = PlaceValue::field_id_for_coords_key( $key );
-				if ( 0 === $field_id ) {
-					$field_id = PersonGuests::field_id_for_key( $key );
-				}
-			}
+			$field_id = is_string( $key ) ? self::field_id_for_meta_key( $key ) : 0;
 			if ( $field_id > 0 ) {
 				$field_keys[ $field_id ] = $key;
 			}
@@ -1361,20 +1415,10 @@ final class Document {
 				if ( null === $entry || '' === $entry ) {
 					continue;
 				}
-				$id = is_numeric( $entry ) ? (int) $entry : 0;
-				if ( 'files' === $type ? ! self::is_readable_attachment( $id ) : ! self::can_add_person( $id, $row_id, $current ) ) {
-					return new WP_Error(
-						'files' === $type ? 'cortext_invalid_attachment' : 'cortext_invalid_person',
-						'files' === $type
-							/* translators: %s: meta key being rejected. */
-							? sprintf( __( 'Field meta "%s" only accepts media library attachments.', 'cortext' ), $key )
-							/* translators: %s: meta key being rejected. */
-							: sprintf( __( 'Field meta "%s" only accepts people who can open this document.', 'cortext' ), $key ),
-						array(
-							'status' => 400,
-							'key'    => $key,
-						)
-					);
+				$id    = is_numeric( $entry ) ? (int) $entry : 0;
+				$error = self::file_or_person_error( $key, $type, $id, $row_id, $current );
+				if ( $error instanceof WP_Error ) {
+					return $error;
 				}
 				$ids[ $id ] = $id;
 			}
@@ -1385,6 +1429,34 @@ final class Document {
 			);
 		}
 		return $prepared;
+	}
+
+	/**
+	 * Says why a file or person can't be added to a property, or null when it
+	 * can.
+	 *
+	 * @param string $key     Meta key of the property.
+	 * @param string $type    Property type, `files` or `person`.
+	 * @param int    $id      Attachment or user being added.
+	 * @param int    $row_id  Row being saved, or 0 for a new one or a template.
+	 * @param int[]  $current People already there.
+	 */
+	public static function file_or_person_error( string $key, string $type, int $id, int $row_id = 0, array $current = array() ): ?WP_Error {
+		if ( 'files' === $type ? self::is_readable_attachment( $id ) : self::can_add_person( $id, $row_id, $current ) ) {
+			return null;
+		}
+		return new WP_Error(
+			'files' === $type ? 'cortext_invalid_attachment' : 'cortext_invalid_person',
+			'files' === $type
+				/* translators: %s: meta key being rejected. */
+				? sprintf( __( 'Field meta "%s" only accepts media library attachments.', 'cortext' ), $key )
+				/* translators: %s: meta key being rejected. */
+				: sprintf( __( 'Field meta "%s" only accepts people who can open this document.', 'cortext' ), $key ),
+			array(
+				'status' => 400,
+				'key'    => $key,
+			)
+		);
 	}
 
 	/**
@@ -1442,7 +1514,7 @@ final class Document {
 		return null;
 	}
 
-	private static function is_readable_attachment( int $id ): bool {
+	public static function is_readable_attachment( int $id ): bool {
 		return $id > 0
 			&& 'attachment' === get_post_type( $id )
 			&& current_user_can( 'read_post', $id );

@@ -74,7 +74,7 @@ export async function fetchRowsPage( url, args ) {
 // Loads the rows of a published view as the server planned them in
 // `rowsInit` (see DataView::rows_init()). In `pages` mode the hook fetches
 // the page asked for, starting from the page that came with the HTML. In
-// `all` mode it loads every row once and the view filters and pages them.
+// `all` mode it loads every row of the view once and the browser pages them.
 export default function usePublicRows( rowsInit, page = 1 ) {
 	const mode = rowsInit?.mode;
 	const embeddedPage =

@@ -318,8 +318,8 @@ export default function CollectionDataViews( {
 		return normalizeView( view, validIds, { fields: availableFields } );
 	}, [ view, availableFields, isResolving ] );
 
-	// A table without groups, search or filters shows sub-items under
-	// their parent, so it reads its top level and each open row's sub-items.
+	// A table or a list without groups, search or filters shows sub-items
+	// under their parent, so it reads its top level and each open row's sub-items.
 	const canNest = canNestView( reconciledView );
 	const {
 		data,
@@ -1480,7 +1480,8 @@ export default function CollectionDataViews( {
 	);
 
 	const createRowDocument = useCreateRowDocument();
-	// The new sub-item shows under its parent, ready for its title.
+	// The new sub-item shows under its parent, ready for its title. A list's
+	// titles aren't edited in place, so there it opens.
 	const addSubItem = useCallback(
 		async ( row ) => {
 			if ( ! collectionId || ! row?.id || ! subItemFields ) {
@@ -1502,14 +1503,20 @@ export default function CollectionDataViews( {
 			}
 			expandRow( row.id );
 			refresh();
-			setEditRequest( { rowId: created.id, fieldId: 'title' } );
+			if ( isTableLayout ) {
+				setEditRequest( { rowId: created.id, fieldId: 'title' } );
+			} else {
+				requestOpenRow( created );
+			}
 		},
 		[
 			collectionId,
 			createErrorNotice,
 			createRowDocument,
 			expandRow,
+			isTableLayout,
 			refresh,
+			requestOpenRow,
 			subItemFields,
 		]
 	);
@@ -2594,6 +2601,7 @@ export default function CollectionDataViews( {
 	} else if ( isCalendarLayout ) {
 		ownLayout = (
 			<CalendarLayout
+				collectionId={ collectionId }
 				view={ dataViewsView }
 				layout={ view?.layout }
 				fields={ availableFields }
@@ -2619,6 +2627,7 @@ export default function CollectionDataViews( {
 						<div
 							className="cortext-data-view"
 							data-narrow={ isNarrow || undefined }
+							data-view-bar={ header ? '' : undefined }
 							ref={ dataViewRef }
 							onPointerDownCapture={
 								handleDataViewPointerDownCapture
@@ -2736,7 +2745,8 @@ export default function CollectionDataViews( {
 													: toolbarNewRow
 											}
 											viewOptions={
-												isTableLayout ? (
+												isTableLayout ||
+												isListLayout ? (
 													<SubItemsViewOption
 														collectionId={
 															collectionId

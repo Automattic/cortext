@@ -11,7 +11,6 @@ import { __, isRTL, sprintf } from '@wordpress/i18n';
 import {
 	DndContext,
 	DragOverlay,
-	KeyboardSensor,
 	PointerSensor,
 	closestCenter,
 	getClientRect,
@@ -30,20 +29,28 @@ import { TITLE_FIELD_ID } from '../dataViewColumns';
 import dragAnnouncements from '../dragAnnouncements';
 import draggedCardBoxes, { DRAGGED_CARD_MEASURING } from '../draggedCardBoxes';
 import ignoreReleaseClick from '../ignoreReleaseClick';
+import PageKeyboardSensor from '../PageKeyboardSensor';
 import { DROP_MOVE_DURATION, DROP_RETURN_DURATION } from '../dropLanding';
+import { hasUsableFilterValue } from '../../hooks/useCollectionRows';
 import useCardSlide from '../../hooks/useCardSlide';
 import useDropLanding from '../../hooks/useDropLanding';
 import { valueMatchesFilters } from '../groupedFilters';
 import CalendarView, { CalendarCard, dayLabel } from './CalendarView';
-import { calendarDateType, resolveCalendarDateField } from './calendarGrid';
+import {
+	calendarDateType,
+	isCalendarDateField,
+	resolveCalendarDateField,
+} from './calendarGrid';
 import { calendarKeyboardCoordinates } from './calendarKeyboard';
 import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateValue,
 } from './calendarMoves';
+import MissingDateHint from './MissingDateHint';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
+const SYSTEM_DATE_IDS = [ 'created_at', 'modified_at' ];
 
 const CalendarDragContext = createContext( {} );
 
@@ -193,17 +200,26 @@ function frameOffset( card, calendar ) {
 // Created. `renderNewRow` renders a day's button that creates a row on it,
 // unless the view's `filters` would hide that row.
 export default function CalendarLayout( {
+	collectionId,
 	onMoveRow,
 	renderNewRow,
 	filters,
 	...props
 } ) {
-	const { fields, layout } = props;
+	const { fields, layout, onChangeSettings } = props;
+	// The view may change while a property is being created.
+	const onChangeSettingsRef = useRef( onChangeSettings );
+	onChangeSettingsRef.current = onChangeSettings;
 	const dateField = resolveCalendarDateField( fields, layout?.dateField );
 	const titleField = useMemo(
 		() => fields.find( ( field ) => field.id === TITLE_FIELD_ID ),
 		[ fields ]
 	);
+	// Only the dates every document has: a formula's or a rollup's is a date
+	// people chose to show by.
+	const lacksDate = fields
+		.filter( isCalendarDateField )
+		.every( ( field ) => SYSTEM_DATE_IDS.includes( field.id ) );
 	const canDrop = Boolean( onMoveRow ) && canMoveOnCalendar( dateField );
 	const [ active, setActive ] = useState( null );
 	const [ overDay, setOverDay ] = useState( null );
@@ -211,7 +227,7 @@ export default function CalendarLayout( {
 		useSensor( PointerSensor, {
 			activationConstraint: { distance: DRAG_ACTIVATION_DISTANCE },
 		} ),
-		useSensor( KeyboardSensor, {
+		useSensor( PageKeyboardSensor, {
 			coordinateGetter: calendarKeyboardCoordinates,
 		} )
 	);
@@ -357,8 +373,9 @@ export default function CalendarLayout( {
 		},
 		[ active, prepareLanding ]
 	);
-	// The card was hidden while it was dragged, so the handle a keyboard drag
-	// started from lost focus. It gets it back once the card shows again; a
+	// A card that lands on another day can be drawn again there, so the handle a
+	// keyboard drag started from loses the focus. It gets it back once the card
+	// shows again; a
 	// move may take a render or two to get there.
 	useLayoutEffect( () => {
 		if ( active || cardRefocus.current === null ) {
@@ -472,6 +489,29 @@ export default function CalendarLayout( {
 					components={ COMPONENTS }
 					drag={ drag }
 					calendarRef={ calendarRef }
+					renderHint={
+						lacksDate
+							? ( keepFocus ) => (
+									<MissingDateHint
+										collectionId={ collectionId }
+										dateField={ dateField }
+										onAdd={ ( fieldId ) => {
+											keepFocus();
+											onChangeSettingsRef.current?.( {
+												dateField: fieldId,
+											} );
+										} }
+									/>
+							  )
+							: undefined
+					}
+					showMatches={
+						Boolean( props.view?.search ) ||
+						filters?.some(
+							( filter ) =>
+								filter.filters || hasUsableFilterValue( filter )
+						)
+					}
 				/>
 				<DragOverlay dropAnimation={ dropAnimation }>
 					{ active ? (

@@ -16,6 +16,7 @@ use Cortext\Mention\Mention;
 use Cortext\Mention\People;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\SvgIcon;
 use Cortext\Runtime\Features;
 use WP_Post;
@@ -306,6 +307,6 @@ final class MentionRenderer {
 		}
 		// `read_post` maps a published post to the `read` capability, which
 		// logged-out visitors lack, so check public visibility first.
-		return is_post_publicly_viewable( $post ) || current_user_can( 'read_post', $id );
+		return PublishedOnPages::has_address( $post ) || current_user_can( 'read_post', $id );
 	}
 }

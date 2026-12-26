@@ -1,8 +1,8 @@
 @use "@wordpress/base-styles/variables" as *;
 
-// A table that nests sub-items lays the title cell out in a line: the
+// A view that nests sub-items lays the title cell out in a line: the
 // toggle (or its gap), the icon, the title, then the lock and Open. Each
-// level sits one toggle further in. Published tables use it too.
+// level sits one toggle further in. Published views use it too.
 .cortext-title-cell--nested {
 	display: flex;
 	gap: $grid-unit-05;
@@ -11,6 +11,49 @@
 	.cortext-editable-cell {
 		flex: 1 1 0;
 		min-width: 0;
+	}
+}
+
+// A list draws the cover and, on narrow screens, the fields outside the title
+// cell. This tells the row its level, so they step in with the title. Up to
+// MAX_SUB_ITEM_DEPTH.
+@for $depth from 0 through 10 {
+	.dataviews-view-list__item-wrapper:has([data-sub-item-depth="#{$depth}"]) {
+		--cortext-sub-item-depth: #{$depth};
+	}
+}
+
+.dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
+	--cortext-sub-item-title-start: calc(var(--cortext-sub-item-depth) * #{$grid-unit-30} + #{$grid-unit-30 + $grid-unit-05});
+	// A cover and the space after it.
+	--cortext-sub-item-cover-room: #{$grid-unit-40};
+
+	// The cover goes between the arrow and the title, where the icon would.
+	.dataviews-view-list__media-wrapper:has(img) {
+		position: absolute;
+		top: 50%;
+		inset-inline-start: var(--cortext-sub-item-title-start);
+		transform: translateY(-50%);
+		z-index: 1;
+
+		+ .dataviews-view-list__field-wrapper {
+			padding-inline-start: 0;
+
+			.cortext-title-cell__sub-items-toggle {
+				margin-inline-end: var(--cortext-sub-item-cover-room);
+			}
+		}
+	}
+
+	@media (max-width: 599px) {
+
+		.dataviews-view-list__fields {
+			padding-inline-start: var(--cortext-sub-item-title-start);
+		}
+
+		.dataviews-view-list__media-wrapper:has(img) + .dataviews-view-list__field-wrapper .dataviews-view-list__fields {
+			padding-inline-start: calc(var(--cortext-sub-item-title-start) + var(--cortext-sub-item-cover-room));
+		}
 	}
 }
 

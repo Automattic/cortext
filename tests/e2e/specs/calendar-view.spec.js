@@ -4,6 +4,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 async function deleteIfCreated( requestUtils, path ) {
 	if ( ! path ) {
 		return;
@@ -171,14 +173,23 @@ test.describe( 'Calendar view', () => {
 		);
 	} );
 
-	async function visit( admin, page, requestUtils, view ) {
+	async function visit(
+		admin,
+		page,
+		requestUtils,
+		view,
+		{ above = 0 } = {}
+	) {
 		fixture.page = await requestUtils.rest( {
 			method: 'POST',
 			path: '/wp/v2/crtxt_documents',
 			data: {
 				title: 'Calendar page',
 				status: 'private',
-				content: dataViewBlockMarkup( fixture.collection.id, view ),
+				content:
+					'<!-- wp:paragraph --><p>Text above.</p><!-- /wp:paragraph -->'.repeat(
+						above
+					) + dataViewBlockMarkup( fixture.collection.id, view ),
 			},
 		} );
 		await admin.visitAdminPage(
@@ -276,14 +287,36 @@ test.describe( 'Calendar view', () => {
 
 		await canvas.getByRole( 'searchbox' ).fill( 'nothing like this' );
 		await expect.poll( () => calendarWeeks( canvas ) ).toEqual( [] );
+		await expect(
+			canvas.getByText( 'No results', { exact: true } )
+		).toBeVisible();
+
+		// Two months on, a match says where it is and takes the calendar there.
+		for ( let i = 0; i < 2; i++ ) {
+			await canvas.getByRole( 'button', { name: 'Next month' } ).click();
+		}
+		await canvas.getByRole( 'searchbox' ).fill( 'launch' );
+		await canvas.getByRole( 'button', { name: /^1 match in / } ).click();
+		await expect
+			.poll( async () => ( await calendarWeeks( canvas ) ).flat() )
+			.toContain( 'Launch week' );
+		await expect(
+			canvas.locator( '.cortext-calendar__title' )
+		).toBeFocused();
 	} );
 
-	async function visitCalendar( admin, page, requestUtils ) {
-		const canvas = await visit( admin, page, requestUtils, {
-			type: 'calendar',
-			layout: { dateField: fixture.dueKey },
-			layoutByType: { calendar: { dateField: fixture.dueKey } },
-		} );
+	async function visitCalendar( admin, page, requestUtils, options ) {
+		const canvas = await visit(
+			admin,
+			page,
+			requestUtils,
+			{
+				type: 'calendar',
+				layout: { dateField: fixture.dueKey },
+				layoutByType: { calendar: { dateField: fixture.dueKey } },
+			},
+			options
+		);
 		await expect( canvas.locator( '.cortext-calendar' ) ).toBeVisible();
 		return canvas;
 	}
@@ -362,8 +395,18 @@ test.describe( 'Calendar view', () => {
 		await canvas
 			.getByRole( 'button', { name: 'Move: Draft the brief' } )
 			.focus();
+		// Keys sent before the drag listens for them are lost, so follow what
+		// it reads out.
+		const announced = canvas.locator( '[id^="DndLiveRegion"]' );
 		await page.keyboard.press( 'Space' );
+		await expect(
+			announced.filter( { hasText: / is over .* 10\.$/ } )
+		).toBeAttached();
+		await waitForDragKeys( page );
 		await page.keyboard.press( 'ArrowDown' );
+		await expect(
+			announced.filter( { hasText: / is over .* 17\.$/ } )
+		).toBeAttached();
 		await page.keyboard.press( 'Space' );
 		await expect
 			.poll( () =>
@@ -387,6 +430,96 @@ test.describe( 'Calendar view', () => {
 				rowMeta( requestUtils, fixture.rows[ 2 ].id, fixture.dueKey )
 			)
 			.toBe( day( 20 ) );
+	} );
+
+	test( 'keeps the page still while a card moves by keyboard', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils, {
+			above: 30,
+		} );
+		const handle = canvas.getByRole( 'button', {
+			name: 'Move: Draft the brief',
+		} );
+		await handle.scrollIntoViewIfNeeded();
+		await handle.focus();
+		const calendarTop = () =>
+			canvas
+				.locator( '.cortext-calendar' )
+				.evaluate( ( node ) =>
+					Math.round( node.getBoundingClientRect().top )
+				);
+		const top = await calendarTop();
+
+		// The keyboard sensor listens from the next tick, so each key waits.
+		for ( const key of [ 'Space', 'ArrowDown', 'ArrowDown' ] ) {
+			await page.keyboard.press( key );
+			await page.waitForTimeout( 300 );
+		}
+		expect( await calendarTop() ).toBe( top );
+		await page.keyboard.press( 'Space' );
+
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 0 ].id, fixture.dueKey )
+			)
+			.toBe( day( 24 ) );
+		await expect( handle ).toBeFocused();
+	} );
+
+	test( 'opens a document from anywhere on its card in a narrow calendar', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		await page.setViewportSize( { width: 390, height: 844 } );
+		const canvas = await visitCalendar( admin, page, requestUtils );
+		const card = canvas.locator( '.cortext-calendar__card', {
+			hasText: 'Draft the brief',
+		} );
+
+		// Where a wider calendar has the handle.
+		await card.scrollIntoViewIfNeeded();
+		const box = await card.boundingBox();
+		await page.mouse.click( box.x + box.width - 8, box.y + 12 );
+
+		await expect
+			.poll( () => new URL( page.url() ).searchParams.get( 'peek' ) )
+			.toMatch( new RegExp( `:${ fixture.rows[ 0 ].id }(-|$)` ) );
+	} );
+
+	test( 'adds the date property a collection lacks and shows by it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		for ( const { id } of [ fixture.due, fixture.priority ] ) {
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_fields/${ id }`,
+				params: { force: true },
+			} );
+		}
+		const canvas = await visit( admin, page, requestUtils, {
+			type: 'calendar',
+			layout: { dateField: 'created_at' },
+			layoutByType: { calendar: { dateField: 'created_at' } },
+		} );
+		await canvas
+			.getByRole( 'button', { name: 'Add a date property' } )
+			.click();
+
+		await expect(
+			canvas.getByRole( 'button', { name: '3 without a date' } )
+		).toBeVisible();
+		await expect(
+			canvas.getByText( /This collection has no date property/ )
+		).toBeHidden();
+		await expect(
+			canvas.locator( '.cortext-calendar__title' )
+		).toBeFocused();
 	} );
 
 	test( 'creates a document on a day', async ( {

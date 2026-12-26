@@ -12,11 +12,14 @@ namespace Cortext\Formula;
 // phpcs:disable Generic.Commenting.DocComment.MissingShort
 // phpcs:disable Squiz.Commenting.FunctionComment.MissingParamTag,Squiz.Commenting.FunctionComment.ParamNameNoMatch
 
+use Cortext\PostType\Document;
 use Cortext\Relations;
 use WP_Post;
 
 /**
- * Public reads show formula values as of now, but don't write. A formula
+ * Public reads show formula values as of now, but don't write. Editor reads
+ * do the same for someone who can't read a collection the formulas use, since
+ * stored values may come from someone who can. A formula
  * that only reads its own document's properties is stored fresh whenever the
  * document changes, so only volatile ones (today's date, linked documents,
  * rollups, or another volatile formula) are calculated here. Keep one
@@ -52,6 +55,64 @@ final class LiveValues {
 	 * @var array<int,bool>
 	 */
 	private array $readable = array();
+
+	/**
+	 * @param bool $public_view Whether it's for a public read, which leaves
+	 *                          out draft and archived documents.
+	 */
+	public function __construct( public readonly bool $public_view = true ) {}
+
+	/**
+	 * Values for an editor read of these fields, or null when the reader can
+	 * read every collection their formulas use, so the stored ones are theirs.
+	 *
+	 * @param int[] $field_ids
+	 */
+	public static function for_editor( array $field_ids ): ?self {
+		$caps = get_post_type_object( Document::POST_TYPE )->cap;
+		// Who can read anyone's private documents and drafts can read every
+		// collection, so there's nothing to look up.
+		if ( current_user_can( $caps->read_private_posts ) && current_user_can( $caps->edit_others_posts ) ) {
+			return null;
+		}
+
+		$seen = array();
+		foreach ( $field_ids as $field_id ) {
+			$type = (string) get_post_meta( (int) $field_id, 'type', true );
+			if ( in_array( $type, array( 'formula', 'rollup' ), true ) && self::reads_hidden_collection( (int) $field_id, $seen ) ) {
+				return new self( false );
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether a property, or one it reads, comes from a collection the
+	 * current user can't read.
+	 *
+	 * @param int   $field_id Property ID.
+	 * @param array $seen     Properties already checked, by ID.
+	 */
+	private static function reads_hidden_collection( int $field_id, array &$seen ): bool {
+		if ( isset( $seen[ $field_id ] ) ) {
+			return false;
+		}
+		$seen[ $field_id ] = true;
+		if ( Relations::reads_hidden_collection( $field_id ) ) {
+			return true;
+		}
+		$read_ids = match ( (string) get_post_meta( $field_id, 'type', true ) ) {
+			'formula' => self::is_volatile( $field_id ) ? array_column( Compiler::stored_refs( $field_id ), 'id' ) : array(),
+			'rollup' => array( get_post_meta( $field_id, 'rollup_target_field_id', true ) ),
+			default => array(),
+		};
+		foreach ( $read_ids as $read_id ) {
+			if ( self::reads_hidden_collection( (int) $read_id, $seen ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/**
 	 * A document's value for a formula, as it would be stored now.

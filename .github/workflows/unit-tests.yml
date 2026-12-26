@@ -46,7 +46,7 @@ jobs:
                   fi
 
                   php_paths='^(\.github/workflows/unit-tests\.yml|composer\.(json|lock)|phpunit(-database)?\.xml\.dist|apps/desktop/scripts/downloads\.mjs|cortext\.php|includes/|templates/|tests/(php|database)/)'
-                  js_paths='^(\.github/workflows/unit-tests\.yml|package\.json|pnpm-lock\.yaml|jest\.config\.js|scripts/(bump-release-version|release-notes|update-readme-changelog)\.mjs|src/|tests/js/|tests/node/)'
+                  js_paths='^(\.github/workflows/unit-tests\.yml|package\.json|pnpm-lock\.yaml|jest\.config\.js|playground/samples/|scripts/(bump-release-version|demo-samples|release-notes|update-readme-changelog)\.mjs|src/|tests/js/|tests/node/)'
 
                   if [ -n "$changed_files" ] && grep -Eq "$php_paths" <<< "$changed_files"; then
                     echo "php_changed=true" >> "$GITHUB_OUTPUT"

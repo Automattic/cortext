@@ -20,7 +20,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
-use Cortext\Block\PublicViewFields;
+use Cortext\Block\PublishedView;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueIndex;
@@ -38,7 +38,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\RowsFilterQuery;
-use Cortext\Rest\SavedViewToken;
+use Cortext\Rest\RowsManualOrder;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -48,6 +48,7 @@ use WP_REST_Server;
 final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 	use DatabaseSlashing;
+	use PublishedViewTokens;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -170,7 +171,6 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$this->assertFalse( $read( 'edit' )['can_add_rows'] );
-		$this->assertArrayNotHasKey( 'can_add_rows', $read( 'view' ) );
 	}
 
 	public function test_edit_context_lets_an_editor_read_another_users_private_collection(): void {
@@ -210,19 +210,28 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 1, $response->get_data()['total'] );
 	}
 
-	public function test_view_context_allows_anonymous_for_published_collection(): void {
-		wp_set_current_user( 0 );
-
+	/**
+	 * What the app reads about a collection names properties a page may hide.
+	 *
+	 * @dataProvider ways_to_ask_for_a_page
+	 *
+	 * @param array $params Extra request params.
+	 */
+	public function test_view_context_says_nothing_about_the_collection_itself( array $params ): void {
 		$fixture = $this->create_collection_fixture( 'pub-rows', 'text', 'publish' );
+		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( 'title' ) ) );
 
-		$response = $this->query_rows(
-			array(
-				'trait'   => $fixture['collection_id'],
-				'context' => 'view',
-			)
-		);
+		$response = $this->query_public_rows( $fixture['collection_id'], $page_id, $params );
 
 		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'rows', 'total', 'totalPages', 'fields' ), array_keys( $response->get_data() ) );
+	}
+
+	public static function ways_to_ask_for_a_page(): array {
+		return array(
+			'page'        => array( array() ),
+			'empty lists' => array( array( 'include' => array() ) ),
+		);
 	}
 
 	public function test_view_context_returns_collection_rows_for_published_collection_except_drafts(): void {
@@ -233,13 +242,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->create_row_fixture( $fixture['collection_id'], 'Visible row', 'publish' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Private row', 'private' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Draft row', 'draft' );
+		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( 'title' ) ) );
 
-		$response = $this->query_rows(
-			array(
-				'trait'   => $fixture['collection_id'],
-				'context' => 'view',
-			)
-		);
+		$response = $this->query_public_rows( $fixture['collection_id'], $page_id );
 
 		$this->assertSame( 200, $response->get_status() );
 		$data   = $response->get_data();
@@ -318,7 +323,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'cortext_frozen', $row );
 	}
 
-	public function test_view_context_rows_carry_what_a_board_filters_and_groups_by(): void {
+	public function test_view_context_rows_carry_what_a_board_groups_by_but_not_what_it_filters_by(): void {
 		$fixture  = $this->create_collection_fixture( 'pub-board', 'text', 'publish' );
 		$filtered = $fixture['field_id'];
 		$group    = $this->add_field_to_collection( $fixture['collection_id'], 'select' );
@@ -350,14 +355,13 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$ids  = array_column( $data['fields'], 'id' );
 		sort( $ids );
 
-		$this->assertSame( array( $filtered, $group, $card ), $ids );
-		$this->assertNotContains( $hidden, $ids );
+		$this->assertSame( array( $group, $card ), $ids );
+		$this->assertStringNotContainsString( "field-{$filtered}", (string) wp_json_encode( $data ) );
+		$this->assertStringNotContainsString( "field-{$hidden}", (string) wp_json_encode( $data ) );
 		$this->assertArrayHasKey( 'cover', $data['rows'][0] );
 	}
 
 	public function test_view_context_rows_keep_the_saved_sort_and_grouping_of_properties_not_shown(): void {
-		// The public page asks the server to sort and group by the view's
-		// properties even when they aren't columns.
 		$fixture = $this->create_collection_fixture( 'pub-order', 'number', 'publish' );
 		$group   = $this->add_field_to_collection( $fixture['collection_id'], 'select' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
@@ -378,20 +382,23 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			)
 		);
 
-		$response = $this->query_public_rows(
-			$fixture['collection_id'],
-			$page_id,
-			array(
-				'sort'  => $sort,
-				'group' => $groupby,
-			)
-		);
+		$seen    = null;
+		$capture = static function ( $response, $handler, WP_REST_Request $request ) use ( &$seen ) {
+			$seen = array( $request->get_param( 'sort' ), $request->get_param( 'group' ) );
+			return $response;
+		};
+		add_filter( 'rest_request_after_callbacks', $capture, 10, 3 );
+		$response = $this->query_public_rows( $fixture['collection_id'], $page_id );
+		remove_filter( 'rest_request_after_callbacks', $capture, 10 );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 1, $response->get_data()['total'] );
+		$this->assertSame( array( $sort, $groupby ), $seen );
+		// Groups show their name. What only sorts stays on the server.
+		$this->assertSame( array( $group ), array_column( $response->get_data()['fields'], 'id' ) );
+		$this->assertArrayNotHasKey( $sort['field'], $response->get_data()['rows'][0]['meta'] );
 	}
 
-	public function test_view_context_rows_carry_every_property_when_the_table_has_no_saved_columns(): void {
+	public function test_view_context_rows_carry_the_collections_properties_when_the_table_has_no_saved_columns(): void {
 		$fixture = $this->create_collection_fixture( 'pub-all', 'text', 'publish' );
 		$other   = $this->add_field_to_collection( $fixture['collection_id'], 'number' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
@@ -400,68 +407,39 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$data = $this->query_public_rows( $fixture['collection_id'], $page_id )->get_data();
 
 		$this->assertSame( array( $fixture['field_id'], $other ), array_column( $data['fields'], 'id' ) );
-		$this->assertArrayHasKey( 'created_by', $data['rows'][0] );
-		$this->assertArrayHasKey( 'modified_by', $data['rows'][0] );
+		$this->assertArrayNotHasKey( 'created_by', $data['rows'][0], 'Who made a document shows only once someone picks that column.' );
+		$this->assertArrayNotHasKey( 'modified_by', $data['rows'][0] );
 		$this->assertArrayNotHasKey( 'cortext_frozen', $data['rows'][0] );
 	}
 
-	public function test_view_context_rows_carry_only_titles_without_a_page_showing_the_collection(): void {
-		$fixture  = $this->create_collection_fixture( 'pub-sourceless', 'text', 'publish' );
-		$other    = $this->create_collection_fixture( 'pub-elsewhere', 'text', 'publish' );
-		$view     = array( 'fields' => array( 'title', "field-{$fixture['field_id']}" ) );
-		$draft    = $this->create_page_showing( $fixture['collection_id'], $view, 'draft' );
-		$unrelate = $this->create_page_showing( $other['collection_id'], $view );
-		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private', array( "field-{$fixture['field_id']}" => 'Value' ) );
-
-		// The page signs its own source when it renders, so one named by
-		// hand, or signed for another page, carries no views.
-		$elsewhere = explode( '.', PublicViewFields::source_token( $unrelate ), 2 )[1];
-		foreach ( array( '', (string) $draft, "{$draft}.forged", "{$draft}.{$elsewhere}", PublicViewFields::source_token( $unrelate ) ) as $source ) {
-			$data = $this->query_public_rows( $fixture['collection_id'], 0, array( 'source' => $source ) )->get_data();
-
-			$this->assertSame( array(), $data['fields'], $source );
-			$this->assertSame( 'Row', $data['rows'][0]['title']['raw'] );
-			$this->assertSame( array( 'cortext_document_icon' ), array_keys( $data['rows'][0]['meta'] ) );
-		}
-	}
-
-	public function test_view_context_rows_without_a_source_still_sort_by_the_built_in_dates(): void {
-		$fixture = $this->create_collection_fixture( 'pub-dates', 'text', 'publish' );
+	public function test_view_context_gives_nothing_without_a_published_view_of_the_collection(): void {
+		$fixture = $this->create_collection_fixture( 'pub-sourceless', 'text', 'publish' );
+		$other   = $this->create_collection_fixture( 'pub-elsewhere', 'text', 'publish' );
+		$view    = array( 'fields' => array( 'title', "field-{$fixture['field_id']}" ) );
+		$page_id = $this->create_page_showing( $fixture['collection_id'], $view );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
+		$token     = self::view_token( $page_id, $fixture['collection_id'] );
+		$elsewhere = self::view_token( $this->create_page_showing( $other['collection_id'], $view ), $other['collection_id'] );
 
-		$sorted   = $this->query_public_rows(
-			$fixture['collection_id'],
-			0,
-			array(
-				'sort' => array(
-					'field'     => 'created_at',
-					'direction' => 'desc',
-				),
-			)
-		);
-		$filtered = $this->query_public_rows(
-			$fixture['collection_id'],
-			0,
-			SavedViewToken::args_for(
-				$fixture['collection_id'],
-				array(
-					'filters' => array(
-						array(
-							'field'    => 'created_at',
-							'operator' => 'before',
-							'value'    => '2030-01-01',
-						),
-					),
-				)
-			)
-		);
-
-		$this->assertSame( 200, $sorted->get_status() );
-		$this->assertArrayNotHasKey( 'created_at', $sorted->get_data()['rows'][0] );
-		$this->assertSame( 'cortext_invalid_filter_field', $filtered->as_error()->get_error_code() );
+		foreach ( array( '', (string) $page_id, 'A' . substr( $token, 1 ) . 'A', substr( $token, 0, -4 ), $elsewhere ) as $forged ) {
+			foreach ( array( 0, $this->create_user( 'subscriber' ), $this->create_user( 'editor' ) ) as $user_id ) {
+				wp_set_current_user( $user_id );
+				$response = $this->query_rows(
+					array(
+						'trait'              => $fixture['collection_id'],
+						'context'            => 'view',
+						PublishedView::PARAM => $forged,
+					)
+				);
+				$this->assertSame( 'cortext_invalid_published_view', $response->as_error()->get_error_code(), $forged );
+			}
+		}
+		// What pages cached before 0.9 ask for.
+		$old = $this->query_public_rows( $fixture['collection_id'], $page_id, array( PublishedView::PARAM => '', 'source' => "{$page_id}.x" ) );
+		$this->assertSame( 403, $old->get_status() );
 	}
 
-	public function test_view_context_a_collection_page_shows_every_property_until_its_view_hides_some(): void {
+	public function test_view_context_a_collection_page_shows_its_properties_until_its_view_hides_some(): void {
 		$fixture = $this->create_collection_fixture( 'pub-own-page', 'text', 'publish' );
 		$other   = $this->add_field_to_collection( $fixture['collection_id'], 'number' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
@@ -477,15 +455,15 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$data = $this->query_public_rows( $fixture['collection_id'], $fixture['collection_id'] )->get_data();
 
 		$this->assertSame( array( $fixture['field_id'], $other ), array_column( $data['fields'], 'id' ) );
-		$this->assertArrayHasKey( 'created_by', $data['rows'][0] );
+		$this->assertArrayNotHasKey( 'created_by', $data['rows'][0] );
 	}
 
-	public function test_view_context_rows_stop_carrying_properties_once_the_page_is_unpublished(): void {
+	public function test_view_context_rows_stop_once_the_page_is_unpublished(): void {
 		$fixture = $this->create_collection_fixture( 'pub-unpublished', 'text', 'publish' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
 		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( "field-{$fixture['field_id']}" ) ) );
-		$params  = array( 'source' => PublicViewFields::source_token( $page_id ) );
-		$this->assertCount( 1, $this->query_public_rows( $fixture['collection_id'], 0, $params )->get_data()['fields'] );
+		$params  = array( PublishedView::PARAM => self::view_token( $page_id, $fixture['collection_id'] ) );
+		$this->assertCount( 1, $this->query_public_rows( $fixture['collection_id'], $page_id, $params )->get_data()['rows'] );
 
 		wp_update_post(
 			array(
@@ -494,53 +472,43 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( array(), $this->query_public_rows( $fixture['collection_id'], 0, $params )->get_data()['fields'] );
+		$this->assertSame( 403, $this->query_public_rows( $fixture['collection_id'], $page_id, $params )->get_status() );
 	}
 
-	public function test_view_context_rejects_sorting_or_saved_filters_on_a_hidden_property(): void {
+	public function test_view_context_keeps_a_property_the_view_only_filters_by_on_the_server(): void {
 		$fixture = $this->create_collection_fixture( 'pub-probe', 'text', 'publish' );
 		$hidden  = $this->add_field_to_collection( $fixture['collection_id'], 'text' );
 		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private', array( "field-{$hidden}" => 'secret' ) );
-		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( "field-{$fixture['field_id']}" ) ) );
-		$probe   = array(
-			'field'    => "field-{$hidden}",
-			'operator' => 'is',
-			'value'    => 'secret',
-		);
-		// Another view of the collection filters by the hidden property: a
-		// saved view of its own page, and a signed one from another page.
-		$config = ViewConfig::normalize(
+		$filters = array(
 			array(
-				'view_list' => array(
-					array(
-						'slug'  => 'probe',
-						'title' => 'Probe',
-						'view'  => array( 'filters' => array( $probe ) ),
-					),
-				),
+				'field'    => "field-{$hidden}",
+				'operator' => 'is',
+				'value'    => 'secret',
 			),
-			true
 		);
-		$this->assertIsArray( $config );
-		ViewConfig::save( $fixture['collection_id'], $config );
-		$signed = SavedViewToken::args_for( $fixture['collection_id'], array( 'filters' => array( $probe ) ) );
-
-		$sorted   = $this->query_public_rows(
+		$page_id = $this->create_page_showing(
 			$fixture['collection_id'],
-			$page_id,
 			array(
-				'sort' => array(
-					'field'     => "field-{$hidden}",
-					'direction' => 'asc',
-				),
+				'fields'  => array( "field-{$fixture['field_id']}" ),
+				'filters' => $filters,
 			)
 		);
-		$by_slug  = $this->query_public_rows( $fixture['collection_id'], $page_id, array( 'view' => 'probe' ) );
-		$by_token = $this->query_public_rows( $fixture['collection_id'], $page_id, $signed );
 
-		$this->assertSame( 'cortext_invalid_sort_field', $sorted->as_error()->get_error_code() );
-		$this->assertSame( 'cortext_invalid_filter_field', $by_slug->as_error()->get_error_code() );
-		$this->assertSame( 'cortext_invalid_filter_field', $by_token->as_error()->get_error_code() );
+		$response = $this->query_public_rows( $fixture['collection_id'], $page_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$json = (string) wp_json_encode( $response->get_data() );
+		$this->assertStringNotContainsString( "field-{$hidden}", $json );
+		$this->assertStringNotContainsString( 'secret', $json );
+		// Nor can a request order or filter by it to learn the values.
+		$order = array(
+			'field'     => "field-{$hidden}",
+			'direction' => 'asc',
+		);
+		foreach ( array( 'sort' => $order, 'group' => $order, 'filters' => $filters ) as $param => $value ) {
+			$probe = $this->query_public_rows( $fixture['collection_id'], $page_id, array( $param => $value ) );
+			$this->assertSame( 'cortext_rows_param_requires_edit_context', $probe->as_error()->get_error_code(), $param );
+		}
 	}
 
 	public function test_edit_context_rows_keep_every_property_and_author(): void {
@@ -552,9 +520,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		$data = $this->query_rows(
 			array(
-				'trait'   => $fixture['collection_id'],
-				'context' => 'edit',
-				'source'  => PublicViewFields::source_token( $page_id ),
+				'trait'              => $fixture['collection_id'],
+				'context'            => 'edit',
+				PublishedView::PARAM => self::view_token( $page_id, $fixture['collection_id'] ),
 			)
 		)->get_data();
 
@@ -722,6 +690,59 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		// `private` collection rejects anonymous read with 401/403 depending on
 		// `rest_authorization_required_code`.
 		$this->assertGreaterThanOrEqual( 400, $response->get_status() );
+	}
+
+	public function test_a_collections_password_covers_its_rows(): void {
+		$fixture       = $this->create_relation_rollup_fixture( 'password' );
+		$collection_id = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		wp_update_post(
+			array(
+				'ID'            => $collection_id,
+				'post_status'   => 'publish',
+				'post_password' => 'secret',
+			)
+		);
+		foreach ( array( $fixture['source_collection_id'], $fixture['source_row_id'] ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		$other_page = $this->create_page_showing( $collection_id, null );
+		$elsewhere  = self::view_token( $other_page, $collection_id );
+		$rows       = fn( string $token ): \WP_REST_Response => $this->query_rows(
+			array(
+				'trait'              => $collection_id,
+				'context'            => 'view',
+				PublishedView::PARAM => $token,
+			)
+		);
+		$linked     = function () use ( $fixture ): array {
+			$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$fixture['source_row_id']}" );
+			return rest_do_request( $request )->get_data()['cortext_hydrated_meta'];
+		};
+
+		foreach ( array( 0, $this->create_user( 'subscriber' ) ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			$this->assertContains( $rows( '' )->get_status(), array( 401, 403 ) );
+			$this->assertContains( $rows( $elsewhere )->get_status(), array( 401, 403 ) );
+			$this->assertSame( array(), $linked()[ "field-{$fixture['relation_field_id']}" ] );
+			$this->assertSame( 0, $linked()[ "field-{$fixture['sum_field_id']}" ] );
+		}
+
+		// Its page signs the requests once the password is in.
+		wp_set_current_user( 0 );
+		require_once ABSPATH . WPINC . '/class-phpass.php';
+		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new \PasswordHash( 8, true ) )->HashPassword( 'secret' );
+		$own                                    = self::view_token( $collection_id, $collection_id );
+		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
+		$this->assertSame( 200, $rows( $own )->get_status() );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertSame( 200, $rows( $elsewhere )->get_status() );
+		$this->assertCount( 3, $linked()[ "field-{$fixture['relation_field_id']}" ] );
 	}
 
 	public function test_view_context_rejects_private_collection_owned_by_another_author(): void {
@@ -1083,18 +1104,14 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'ids-context', 'text', 'publish' );
 
-		$response = $this->query_rows(
-			array(
-				'trait'   => $fixture['collection_id'],
-				'shape'   => 'ids',
-				'context' => 'view',
-			)
-		);
+		$page_id = $this->create_page_showing( $fixture['collection_id'], null );
+
+		$response = $this->query_public_rows( $fixture['collection_id'], $page_id, array( 'shape' => 'ids' ) );
 
 		$this->assertSame( 400, $response->get_status() );
 	}
 
-	public function test_view_context_rejects_search_filters_calculations_and_unsaved_views(): void {
+	public function test_view_context_takes_nothing_but_the_page_from_a_request(): void {
 		wp_set_current_user( 0 );
 		$fixture  = $this->create_collection_fixture( 'view-params', 'number', 'publish' );
 		$field_id = $fixture['field_id'];
@@ -1108,23 +1125,22 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 				),
 			),
 			'calculations' => array( "field-{$field_id}" => 'sum' ),
-			'view'         => array( 'filters' => array() ),
+			'view'         => array( 'filters' => array( array( 'field' => 'title' ) ) ),
+			'sort'         => array( 'field' => 'title' ),
+			'group'        => array( 'field' => 'title' ),
+			'include'      => array( 1 ),
+			'fields'       => array( "field-{$field_id}" ),
 		);
-		foreach ( $cases as $param => $value ) {
-			$response = $this->query_rows(
-				array(
-					'trait'   => $fixture['collection_id'],
-					'context' => 'view',
-					$param    => $value,
-				)
-			);
+		$page_id = $this->create_page_showing( $fixture['collection_id'], null );
+		foreach ( $cases + array( 'a view slug' => '*' ) as $param => $value ) {
+			$response = $this->query_public_rows( $fixture['collection_id'], $page_id, array( 'a view slug' === $param ? 'view' : $param => $value ) );
 
 			$this->assertSame( 400, $response->get_status(), $param );
 			$this->assertSame( 'cortext_rows_param_requires_edit_context', $response->as_error()->get_error_code(), $param );
 		}
 	}
 
-	public function test_view_context_accepts_sort_group_and_empty_params(): void {
+	public function test_view_context_accepts_empty_params(): void {
 		wp_set_current_user( 0 );
 		$fixture  = $this->create_collection_fixture( 'view-sort', 'number', 'publish' );
 		$field_id = $fixture['field_id'];
@@ -1133,19 +1149,13 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( "field-{$field_id}" ) ) );
 		wp_set_current_user( 0 );
 
-		$response = $this->query_rows(
+		$response = $this->query_public_rows(
+			$fixture['collection_id'],
+			$page_id,
 			array(
-				'trait'        => $fixture['collection_id'],
-				'context'      => 'view',
-				'source'       => PublicViewFields::source_token( $page_id ),
-				'search'       => '  ',
+				'search'       => '',
 				'filters'      => array(),
 				'calculations' => array(),
-				'sort'         => array(
-					'field'     => "field-{$field_id}",
-					'direction' => 'desc',
-				),
-				'group'        => array( 'field' => 'title' ),
 			)
 		);
 
@@ -1945,6 +1955,42 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 'cortext_rows_query_failed', $response->as_error()->get_error_code() );
 	}
 
+	public function test_public_rollups_calculate_the_formulas_they_read_for_the_visitor(): void {
+		$fixture = $this->live_order_fixture();
+		$label   = $this->create_formula_field( $fixture['source'], 'Label', 'concat("Total ", format(prop("Relation").map(current.prop("Score")).sum()))' );
+		$parents = $this->create_collection_fixture( 'live-public-programs', 'text', 'publish' );
+		$links   = $this->add_field_to_collection(
+			$parents['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $fixture['source'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$rollup  = $this->add_field_to_collection(
+			$parents['collection_id'],
+			'rollup',
+			array(
+				'rollup_relation_field_id' => (string) $links,
+				'rollup_target_field_id'   => (string) $label,
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		$program = $this->create_row_for_collection( $parents['collection_id'], 'Program' );
+		add_post_meta( $program, "field-{$links}", (string) $fixture['beta'] );
+		FormulaMaterializer::recompute_row( $fixture['source'], $fixture['beta'] );
+		$this->assertSame( 'Total 1005', get_post_meta( $fixture['beta'], "field-{$label}", true ) );
+		$key     = "field-{$rollup}";
+		$page_id = $this->create_page_showing( $parents['collection_id'], array( 'fields' => array( $key ) ) );
+		$shown   = fn(): array => $this->query_public_rows( $parents['collection_id'], $page_id )->get_data()['rows'][0]['meta'][ $key ];
+
+		// Visitors see the published invoice, not the draft.
+		$this->assertSame( array( 'Total 5' ), $shown() );
+
+		$this->make_private( $fixture['target'] );
+		$this->assertSame( array( 'Total 0' ), $shown() );
+	}
+
 	public function test_view_context_calculates_formulas_without_storing_them(): void {
 		$fixture    = $this->create_collection_fixture( 'formula-view', 'number', 'publish' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
@@ -1962,13 +2008,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( $key ) ) );
 
 		wp_set_current_user( 0 );
-		$view = $this->query_rows(
-			array(
-				'trait'   => $fixture['collection_id'],
-				'context' => 'view',
-				'source'  => PublicViewFields::source_token( $page_id ),
-			)
-		);
+		$view = $this->query_public_rows( $fixture['collection_id'], $page_id );
 		$this->assertSame( 200, $view->get_status() );
 		$this->assertSame( 0.0, $view->get_data()['rows'][0]['meta'][ $key ] );
 		$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
@@ -2095,30 +2135,25 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 				'value'    => 7,
 			),
 		);
-		$page_id = $this->create_page_showing(
-			$fixture['source'],
-			array(
-				'fields'  => array( 'title', $key ),
-				'sort'    => $order,
-				'filters' => $filter,
-			)
-		);
-		$titles  = fn( array $params ): array => array_map(
-			static fn( array $row ): string => $row['title']['raw'],
-			$this->query_public_rows( $fixture['source'], $page_id, $params )->get_data()['rows']
-		);
+		$titles  = function ( array $view, array $params = array() ) use ( $fixture, $key ): array {
+			$page_id = $this->create_page_showing( $fixture['source'], $view + array( 'fields' => array( 'title', $key ) ) );
+			return array_map(
+				static fn( array $row ): string => $row['title']['raw'],
+				$this->query_public_rows( $fixture['source'], $page_id, $params )->get_data()['rows']
+			);
+		};
 
 		// Stored, the draft invoice puts Beta first at 1005. Visitors don't
 		// see it, so Beta reads 5 and Alpha's 10 leads.
 		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'sort' => $order ) ) );
-		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'group' => $order ) ) );
+		$this->assertSame( array( 'Alpha', 'Beta' ), $titles( array( 'groupBy' => $order ) ) );
 		$this->assertSame(
 			array( 'Beta' ),
 			$titles(
+				array( 'sort' => $order ),
 				array(
 					'per_page' => 1,
 					'page'     => 2,
-					'sort'     => $order,
 				)
 			)
 		);
@@ -2132,10 +2167,157 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			return $request;
 		};
 		add_filter( 'posts_request', $capture );
-		$titles( SavedViewToken::args_for( $fixture['source'], array( 'filters' => $filter ) ) );
+		$titles( array( 'filters' => $filter ) );
 		remove_filter( 'posts_request', $capture );
 		$this->assertStringContainsString( "{$wpdb->posts}.ID IN ({$fixture['alpha']})", implode( "\n", $sql ) );
 		$this->assertSame( 1005.0, (float) get_post_meta( $fixture['beta'], $key, true ) );
+	}
+
+	public function test_editor_reads_calculate_formulas_for_people_who_cannot_read_the_linked_collection(): void {
+		$fixture = $this->live_order_fixture();
+		$source  = $fixture['source'];
+		$key     = $fixture['key'];
+		$beta    = $fixture['beta'];
+		$label   = $this->create_formula_field( $source, 'Label', 'concat("Total ", format(prop("Relation").map(current.prop("Score")).sum()))' );
+		$parents = $this->create_collection_fixture( 'live-programs', 'text', 'publish' );
+		$links   = $this->add_field_to_collection(
+			$parents['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $source,
+				'relation_multiple'     => '1',
+			)
+		);
+		$rollup  = $this->add_field_to_collection(
+			$parents['collection_id'],
+			'rollup',
+			array(
+				'rollup_relation_field_id' => (string) $links,
+				'rollup_target_field_id'   => substr( $key, 6 ),
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$program = $this->create_row_for_collection( $parents['collection_id'], 'Program' );
+		add_post_meta( $program, "field-{$links}", (string) $beta );
+
+		$this->make_private( $fixture['target'] );
+
+		$desc = array(
+			'field'     => $key,
+			'direction' => 'desc',
+		);
+		$read = function ( array $params = array() ) use ( $source ): array {
+			$response = $this->query_rows(
+				$params + array(
+					'trait'   => $source,
+					'context' => 'edit',
+				)
+			);
+			$this->assertSame( 200, $response->get_status() );
+			return $response->get_data();
+		};
+		$cell = static fn( array $data, string $field ): mixed => current(
+			array_filter( $data['rows'], static fn( array $row ): bool => $row['id'] === $beta )
+		)['meta'][ $field ];
+		$sums = array(
+			'calculations' => array( $key => 'sum' ),
+		);
+
+		// The collection is the author's, but they can't read the one its
+		// formulas use.
+		$author = $this->create_user( 'author' );
+		foreach ( array( $source, $beta ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_author' => $author,
+				)
+			);
+		}
+		wp_set_current_user( $author );
+		$data = $read( $sums );
+		$this->assertSame( 0.0, (float) $cell( $data, $key ) );
+		$this->assertSame( 'Total 0', $cell( $data, "field-{$label}" ) );
+		$this->assertSame( 0.0, (float) $data['calculations'][ $key ]['value'] );
+		$this->assertSame( 0.0, (float) $this->get_document_record( $beta )['cortext_hydrated_meta'][ $key ] );
+		$rolled = $this->query_rows(
+			array(
+				'trait'   => $parents['collection_id'],
+				'context' => 'edit',
+			)
+		)->get_data();
+		$this->assertSame( 0.0, (float) $rolled['rows'][0]['meta'][ "field-{$rollup}" ] );
+
+		// Equal values keep the default order, whatever is stored.
+		$default = $read( array( 'shape' => 'ids' ) )['ids'];
+		$this->assertSame(
+			$default,
+			$read(
+				array(
+					'shape' => 'ids',
+					'sort'  => $desc,
+				)
+			)['ids']
+		);
+		$this->assertSame( $default, array_column( $read( array( 'sort' => $desc ) )['rows'], 'id' ) );
+
+		// The test database doesn't run WHERE, so check what the query asks.
+		$sql     = array();
+		$capture = static function ( string $request ) use ( &$sql ): string {
+			$sql[] = $request;
+			return $request;
+		};
+		add_filter( 'posts_request', $capture );
+		$read(
+			array(
+				'filters' => array(
+					array(
+						'field'    => $key,
+						'operator' => 'greaterThan',
+						'value'    => 7,
+					),
+				),
+			)
+		);
+		$this->assertStringContainsString( '1 = 0', implode( "\n", $sql ) );
+		$sql = array();
+		$read( array( 'search' => '1005' ) );
+		remove_filter( 'posts_request', $capture );
+		$this->assertStringContainsString( 'LIKE', implode( "\n", $sql ) );
+		$this->assertStringNotContainsString( "field-{$label}", implode( "\n", $sql ) );
+		$this->assertSame( 1005.0, (float) get_post_meta( $beta, $key, true ) ); // These reads don't store.
+
+		// An editor can read both, so the stored values are theirs.
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$data = $read( $sums );
+		$this->assertSame( 1005.0, (float) $cell( $data, $key ) );
+		$this->assertSame( 1015.0, (float) $data['calculations'][ $key ]['value'] );
+	}
+
+	public function test_manual_order_starts_from_the_formula_values_the_reader_sees(): void {
+		$fixture = $this->live_order_fixture();
+		$sort    = array(
+			'field'     => $fixture['key'],
+			'direction' => 'desc',
+		);
+		$order   = new \ReflectionMethod( RowsManualOrder::class, 'row_ids_for_sort' );
+		$ids     = fn( ?array $sort ): array => $order->invoke( new RowsManualOrder(), $fixture['source'], $sort );
+		update_post_meta( $fixture['alpha'], $fixture['key'], '2000' );
+		$this->assertSame( array( $fixture['alpha'], $fixture['beta'] ), $ids( $sort ) );
+
+		$this->make_private( $fixture['target'] );
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertSame( $ids( null ), $ids( $sort ) );
+		$this->assertSame( $fixture['beta'], $ids( null )[0] );
+	}
+
+	private function make_private( int $post_id ): void {
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
 	}
 
 	/**
@@ -2143,7 +2325,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 	 * one of 5 and a draft of 1000, Alpha one of 10. Stored as an editor
 	 * calculates them, and created in that order.
 	 *
-	 * @return array{source:int,key:string,alpha:int,beta:int}
+	 * @return array{source:int,target:int,key:string,alpha:int,beta:int}
 	 */
 	private function live_order_fixture(): array {
 		wp_set_current_user( $this->create_user( 'editor' ) );
@@ -2178,6 +2360,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		return array(
 			'source' => $source['collection_id'],
+			'target' => $target['collection_id'],
 			'key'    => "field-{$formula_id}",
 		) + $ids;
 	}
@@ -2696,6 +2879,27 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		$this->assertSame( 'Rosa Ortega', $guest['name'] );
 		$this->assertArrayNotHasKey( 'email', $guest );
+	}
+
+	public function test_rows_show_guest_emails_to_whoever_can_edit_the_collection(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture   = $this->create_collection_fixture( 'person-guests-readers', 'text', 'publish' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_fixture( $fixture['collection_id'], 'Launch', 'publish' );
+		update_post_meta( $row_id, PersonGuests::key( $person_id ), '[{"name":"Rosa Ortega","email":"rosa@example.org"}]' );
+		$guest = fn(): array => $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'edit',
+			)
+		)->get_data()['rows'][0]['meta'][ "field-{$person_id}" ][0];
+
+		$this->assertSame( 'rosa@example.org', $guest()['email'] );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertSame( 'Rosa Ortega', $guest()['name'] );
+		$this->assertArrayNotHasKey( 'email', $guest() );
 	}
 
 	public function test_person_field_limited_to_one_counts_guests(): void {
@@ -3357,6 +3561,49 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_a_version_shows_only_links_and_files_its_reader_could_add(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id   = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'private',
+				'post_title'  => 'Private post',
+			)
+		);
+		$private_file = $this->create_attachment( $private_id, 'private.pdf', 'application/pdf' );
+		$kept_file    = $this->create_attachment( $private_id, 'kept.pdf', 'application/pdf' );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$source   = $this->create_collection_fixture( 'version-source' );
+		$target   = $this->create_collection_fixture( 'version-target' );
+		$relation = $this->add_field_to_collection( $source['collection_id'], 'relation', array( 'related_collection_id' => (string) $target['collection_id'] ) );
+		$files    = $this->add_field_to_collection( $source['collection_id'], 'files' );
+		$row_id   = $this->create_row_fixture( $source['collection_id'], 'Row', 'private' );
+		$linked   = $this->create_row_fixture( $target['collection_id'], 'Linked row', 'private' );
+		add_post_meta( $row_id, "field-{$files}", (string) $kept_file );
+
+		$version_id = (int) wp_insert_post(
+			array(
+				'post_type'   => 'revision',
+				'post_status' => 'inherit',
+				'post_parent' => $row_id,
+				'post_name'   => "{$row_id}-autosave-v1",
+			)
+		);
+		foreach ( array( $linked, $private_id ) as $id ) {
+			add_metadata( 'post', $version_id, "field-{$relation}", (string) $id );
+		}
+		foreach ( array( $kept_file, $private_file ) as $id ) {
+			add_metadata( 'post', $version_id, "field-{$files}", (string) $id );
+		}
+
+		$read   = new \ReflectionMethod( RowsController::class, 'revision_hydrated_meta' );
+		$values = $read->invoke( new RowsController(), $version_id, $row_id );
+
+		$this->assertSame( array( $linked ), array_column( $values[ "field-{$relation}" ], 'id' ) );
+		$this->assertSame( array( $kept_file ), array_column( $values[ "field-{$files}" ], 'id' ) );
+	}
+
 	/**
 	 * Builds a source collection whose row relates to three target rows, plus
 	 * count and sum rollups over that relation.
@@ -3550,9 +3797,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		wp_set_current_user( 0 );
 		return $this->query_rows(
 			$params + array(
-				'trait'   => $collection_id,
-				'context' => 'view',
-				'source'  => PublicViewFields::source_token( $source_id ),
+				'trait'              => $collection_id,
+				'context'            => 'view',
+				PublishedView::PARAM => self::view_token( $source_id, $collection_id ),
 			)
 		);
 	}

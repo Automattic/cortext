@@ -116,8 +116,15 @@
 	align-items: center;
 	gap: $grid-unit-10;
 
-	.components-button:disabled {
+	.components-button:is(:disabled, [aria-disabled="true"]) {
 		opacity: 0.4;
+	}
+
+	// Pressed, it only fades: WordPress would fill it with gray, and its chain
+	// of `:not()` has to be outweighed.
+	.components-button.is-pressed:is(:disabled, [aria-disabled="true"]):not(.is-primary):not(.is-secondary):not(.is-tertiary) {
+		background: var(--cortext-button-pressed-surface);
+		color: var(--cortext-text-strong);
 	}
 }
 
@@ -185,7 +192,8 @@
 	}
 
 	.cortext-topbar__actions,
-	.cortext-topbar__actions > * {
+	// Not `> *`: after `:has()`, that restyles the whole page on small changes.
+	.cortext-topbar__actions-slot {
 		flex: 1 1 auto;
 		min-width: 0;
 	}

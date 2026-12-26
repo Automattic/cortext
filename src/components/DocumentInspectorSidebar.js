@@ -977,13 +977,15 @@ export default function DocumentInspectorSidebar( {
 				tabs={ tabs }
 			>
 				{ isTemplate ? (
-					<TemplateInspectorPanel
-						// One template's busy state or error never carries
-						// over to the next one opened in this editor.
-						key={ postId }
-						templateId={ postId }
-						isLocked={ isReadOnly }
-					/>
+					<div className="cortext-document-inspector">
+						<TemplateInspectorPanel
+							// One template's busy state or error never carries
+							// over to the next one opened in this editor.
+							key={ postId }
+							templateId={ postId }
+							isLocked={ isReadOnly }
+						/>
+					</div>
 				) : (
 					<DocumentInspectorContent
 						postId={ postId }

@@ -40,6 +40,7 @@ import CanvasOwnerInspector, {
 import { useCanvasReadySignals } from '../../components/CanvasReadyContext';
 import CollectionViewSurface from '../../components/CollectionViewSurface';
 import AddFieldPopover from '../../components/fields/AddFieldPopover';
+import keepBlockStill from '../../components/keepBlockStill';
 import CollectionPicker from './CollectionPicker';
 import { useEditorSurface } from '../../components/EditorSurfaceContext';
 import { useCreateCollectionDocument } from '../../documents';
@@ -787,7 +788,7 @@ export default function Edit( {
 
 	return (
 		<CollectionFieldsProvider collectionId={ collectionId }>
-			<div { ...blockProps }>
+			<div { ...blockProps } onPointerDownCapture={ keepBlockStill }>
 				<CollectionToolbarControl
 					collectionId={ collectionId }
 					isOwner={ isOwner }

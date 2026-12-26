@@ -4,6 +4,16 @@ let mockIsMobile = false;
 let mockReducedMotion = false;
 let resizeObserverCallback;
 
+let mockOnNavigate;
+const mockRouter = {
+	subscribe: ( event, listener ) => {
+		mockOnNavigate = listener;
+		return () => {};
+	},
+};
+jest.mock( '@tanstack/react-router', () => ( {
+	useRouter: () => mockRouter,
+} ) );
 jest.mock( '@wordpress/i18n', () => ( { __: ( value ) => value } ) );
 jest.mock( '@wordpress/core-data', () => ( { useEntityRecord: jest.fn() } ) );
 jest.mock( '@wordpress/data', () => ( {
@@ -66,9 +76,20 @@ jest.mock( '@wordpress/components', () => {
 			</div>
 		),
 		__unstableMotion: { div: MotionDiv },
-		Button: React.forwardRef( ( { children }, ref ) => (
-			<button ref={ ref }>{ children }</button>
-		) ),
+		Button: React.forwardRef(
+			( { accessibleWhenDisabled, children, disabled, label }, ref ) => (
+				<button
+					ref={ ref }
+					aria-label={ label }
+					aria-disabled={
+						( disabled && accessibleWhenDisabled ) || undefined
+					}
+					disabled={ disabled && ! accessibleWhenDisabled }
+				>
+					{ children }
+				</button>
+			)
+		),
 		Tooltip: ( { children } ) => children,
 	};
 } );
@@ -129,11 +150,13 @@ jest.mock( '../../../src/components/DocumentStatusButton', () =>
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
 jest.mock( '../../../src/components/RevisionBar', () => () => null );
 jest.mock( '../../../src/components/RevisionsHeader', () => () => null );
+jest.mock( '../../../src/components/VersionBar', () => () => null );
 jest.mock( '../../../src/components/PublishedStyleNotice', () => () => null );
 jest.mock( '../../../src/components/CollectionColor', () => ( {
 	CollectionBand: () => null,
 } ) );
 jest.mock( '../../../src/components/PostLockControls', () => ( {
+	PostLockConflictNotice: () => null,
 	PostLockFailureNotice: () => null,
 	PostLockModal: () => null,
 } ) );
@@ -175,6 +198,7 @@ import { definesTrait } from '../../../src/documents/capabilities';
 import useAutosave from '../../../src/hooks/useAutosave';
 import usePostLock from '../../../src/hooks/usePostLock';
 import DocumentStatusButton from '../../../src/components/DocumentStatusButton';
+import { withViewTransition } from '../../../src/hooks/viewTransition';
 import EditorBody from '../../../src/components/EditorBody';
 import DocumentInspectorSidebar from '../../../src/components/DocumentInspectorSidebar';
 import CortextInserterSidebar from '../../../src/components/CortextInserterSidebar';
@@ -332,6 +356,7 @@ describe( 'Canvas secondary sidebar', () => {
 
 describe( 'CanvasEditor', () => {
 	const unlockedPostLock = {
+		hasConflict: false,
 		error: null,
 		isAcquiring: false,
 		isLocked: false,
@@ -377,6 +402,23 @@ describe( 'CanvasEditor', () => {
 		CortextInserterSidebar.mockClear();
 		CortextListViewSidebar.mockClear();
 		DocumentPropertiesProvider.mockClear();
+	} );
+
+	it( 'pauses autosave until the lock is checked', () => {
+		usePostLock.mockReturnValue( {
+			...unlockedPostLock,
+			isReadOnly: true,
+		} );
+		render(
+			<CanvasEditor
+				{ ...editorProps }
+				post={ { id: 7, status: 'private', type: 'crtxt_document' } }
+			/>
+		);
+
+		expect( useAutosave ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { isPaused: true } )
+		);
 	} );
 
 	it( 'hands the active editor a flush that saves the document', () => {
@@ -443,6 +485,7 @@ describe( 'CanvasEditor', () => {
 			expect.objectContaining( { enabled: false } )
 		);
 		expect( useAutosave ).toHaveBeenLastCalledWith( {
+			isPaused: false,
 			recentTarget: null,
 		} );
 		expect( DocumentStatusButton ).not.toHaveBeenCalled();
@@ -662,6 +705,117 @@ describe( 'CanvasEditor', () => {
 		expect( CortextInserterSidebar ).not.toHaveBeenCalled();
 		expect( CortextListViewSidebar.mock.calls.at( -1 )[ 0 ] ).toEqual( {
 			isLocked: true,
+		} );
+	} );
+
+	it( 'keeps every button in its place while a revision shows, with only History working', () => {
+		const editor = () => (
+			<CanvasEditor
+				{ ...editorProps }
+				fields={ [ { id: 'field-5', label: 'Status' } ] }
+				post={ { id: 7, status: 'publish', type: 'crtxt_document' } }
+			/>
+		);
+		const { rerender } = render( editor() );
+		const buttons = screen.getAllByRole( 'button' );
+		expect(
+			buttons.map( ( button ) => button.getAttribute( 'aria-label' ) )
+		).toEqual( [
+			'Add block',
+			'Document overview',
+			'Collapse properties',
+			'Customize properties',
+			'History',
+			'Document details',
+		] );
+
+		mockIsRevisionsMode = true;
+		try {
+			rerender( editor() );
+		} finally {
+			mockIsRevisionsMode = false;
+		}
+
+		expect( screen.getAllByRole( 'button' ) ).toEqual( buttons );
+		expect(
+			buttons.filter(
+				( button ) => button.getAttribute( 'aria-disabled' ) !== 'true'
+			)
+		).toEqual( [ screen.getByRole( 'button', { name: 'History' } ) ] );
+		expect(
+			DocumentStatusButton.mock.calls.at( -1 )[ 0 ].unavailable
+		).toMatchObject( { disabled: true } );
+	} );
+
+	describe( 'leaving a revision without exiting it', () => {
+		const setCurrentRevisionId = jest.fn();
+		const post = { id: 7, status: 'publish', type: 'crtxt_document' };
+
+		beforeEach( () => {
+			setCurrentRevisionId.mockClear();
+			useDispatch.mockReturnValue( {
+				disableComplementaryArea: jest.fn(),
+				enableComplementaryArea: jest.fn(),
+				registerShortcut: jest.fn(),
+				resetPost: jest.fn(),
+				setCurrentRevisionId,
+				setIsInserterOpened: jest.fn(),
+				setIsListViewOpened: jest.fn(),
+			} );
+		} );
+
+		it( 'closes it before the next document renders', async () => {
+			const steps = [];
+			useAutosave.mockReturnValue( {
+				flushNow: jest.fn().mockResolvedValue( true ),
+				status: 'idle',
+			} );
+			withViewTransition.mockImplementation( ( update ) => update() );
+			const { rerender } = render(
+				<CanvasEditor { ...editorProps } post={ post } />
+			);
+			setCurrentRevisionId.mockImplementation( ( id ) =>
+				steps.push( id )
+			);
+			await act( async () =>
+				rerender(
+					<CanvasEditor
+						{ ...editorProps }
+						post={ post }
+						pendingPost={ { ...post, id: 8 } }
+						onSwitchPost={ ( next ) => steps.push( next.id ) }
+					/>
+				)
+			);
+			expect( steps ).toEqual( [ null, 8 ] );
+			setCurrentRevisionId.mockReset();
+		} );
+
+		it( 'closes it when another view takes the screen', () => {
+			const { rerender } = render(
+				<CanvasEditor { ...editorProps } post={ post } />
+			);
+			setCurrentRevisionId.mockClear();
+			rerender(
+				<CanvasEditor
+					{ ...editorProps }
+					isActive={ false }
+					post={ post }
+				/>
+			);
+			expect( setCurrentRevisionId ).toHaveBeenCalledWith( null );
+		} );
+
+		it( 'closes it when the user goes to the open document again', () => {
+			render( <CanvasEditor { ...editorProps } post={ post } /> );
+			setCurrentRevisionId.mockClear();
+
+			// A side peek opening over the document changes the address.
+			mockOnNavigate( { hrefChanged: true } );
+			expect( setCurrentRevisionId ).not.toHaveBeenCalled();
+
+			mockOnNavigate( { hrefChanged: false } );
+			expect( setCurrentRevisionId ).toHaveBeenCalledWith( null );
 		} );
 	} );
 

@@ -1,6 +1,6 @@
 {
 	"name": "cortext-desktop",
-	"version": "0.8.0",
+	"version": "0.9.0",
 	"description": "Cortext desktop app: Electron shell that runs Cortext on native PHP.",
 	"private": true,
 	"license": "GPL-2.0-or-later",
@@ -111,6 +111,9 @@
 	},
 	"overrides": {
 		"minimatch@^9.0.0": "^11.0.1",
-		"minimatch@^10.0.0": "^11.0.1"
+		"minimatch@^10.0.0": "^11.0.1",
+		"node-gyp": "^13.2.0",
+		"semver@^7.0.0": "^7.8.6",
+		"tar": "^8.0.2"
 	}
 }

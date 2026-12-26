@@ -95,6 +95,7 @@ jest.mock( '@dnd-kit/core', () => {
 		} ),
 		closestCenter: jest.fn(),
 		defaultKeyboardCoordinateGetter: jest.fn(),
+		getScrollableAncestors: jest.fn( () => [] ),
 		pointerWithin: jest.fn(),
 		useSensor: jest.fn( () => ( {} ) ),
 		useSensors: jest.fn( ( ...sensors ) => sensors ),
@@ -1281,7 +1282,7 @@ describe( 'DataViewRowReorder', () => {
 		window.requestAnimationFrame = originalRequestAnimationFrame;
 	} );
 
-	it( 'keeps row measurements frozen during drag', async () => {
+	it( 'follows the rows when they move during a drag', async () => {
 		// Let rAF queue up so each `sync()` clears its frame guard when we flush
 		// it. The default synchronous mock would hide the re-measure path this
 		// test cares about.
@@ -1317,9 +1318,6 @@ describe( 'DataViewRowReorder', () => {
 			expect( screen.getByTestId( 'dnd-context' ) ).toBeInTheDocument()
 		);
 
-		// Start dragging the second row. Drag displacement changes row classes;
-		// before the fix, the MutationObserver treated that as a reason to
-		// measure again and saved mid-transition geometry.
 		dragStart( 2 );
 
 		const gapBoxes = () =>
@@ -1331,26 +1329,52 @@ describe( 'DataViewRowReorder', () => {
 		const before = gapBoxes();
 		expect( before.length ).toBeGreaterThan( 0 );
 
-		// Pretend the DOM now reports a shifted row and let the observer run.
-		// During a drag, `sync()` should ignore that and keep the original
-		// snapshot.
-		act( () => {
-			const lastRow = wrapperRef.current.querySelectorAll( 'tr' )[ 2 ];
-			lastRow.getBoundingClientRect = () => ( {
-				top: 200,
-				left: 10,
-				width: 320,
-				height: 120,
-				right: 330,
-				bottom: 320,
+		const observe = () => {
+			act( () => {
+				for ( const observer of mockResizeObserverInstances ) {
+					observer.callback();
+				}
 			} );
-			for ( const observer of mockResizeObserverInstances ) {
-				observer.callback();
-			}
-		} );
-		flush();
+			flush();
+		};
+		const moveRows = ( distance ) =>
+			wrapper.querySelectorAll( 'tr' ).forEach( ( row ) => {
+				const { top, left, width, height } =
+					row.getBoundingClientRect();
+				row.getBoundingClientRect = () => ( {
+					top: top + distance,
+					left,
+					width,
+					height,
+					right: left + width,
+					bottom: top + distance + height,
+				} );
+			} );
 
+		// A row that steps aside for the gap keeps its place.
+		const lastRow = wrapper.querySelectorAll( 'tr' )[ 2 ];
+		const { getBoundingClientRect } = lastRow;
+		const rect = lastRow.getBoundingClientRect();
+		lastRow.style.transform = 'translate3d(0px, 40px, 0)';
+		lastRow.getBoundingClientRect = () => ( {
+			...rect,
+			top: rect.top + 40,
+			bottom: rect.top + 40 + rect.height,
+		} );
+		observe();
 		expect( gapBoxes() ).toEqual( before );
+		lastRow.style.transform = '';
+		lastRow.getBoundingClientRect = getBoundingClientRect;
+
+		// The page scrolls.
+		moveRows( -30 );
+		observe();
+		expect( gapBoxes() ).toEqual(
+			before.map( ( box ) => {
+				const [ top, height ] = box.split( '/' );
+				return `${ parseInt( top, 10 ) - 30 }px/${ height }`;
+			} )
+		);
 		window.requestAnimationFrame = originalRequestAnimationFrame;
 	} );
 

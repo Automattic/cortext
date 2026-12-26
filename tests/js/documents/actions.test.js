@@ -1578,6 +1578,20 @@ describe( 'publishDocument and unpublishDocument', () => {
 		);
 	} );
 
+	it( 'offers no Undo when the collection was already public in pages', async () => {
+		const ctx = makeCtx();
+		mockPublish( { id: 9, status: 'publish' }, PLAN );
+
+		await publishDocument(
+			{ id: 9, cortext_published_on_pages: true },
+			ctx
+		);
+
+		const [ message, options ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		expect( message ).toBe( 'Document published.' );
+		expect( options.actions ).toEqual( [] );
+	} );
+
 	it( 'unpublishes, and Undo publishes again', async () => {
 		const ctx = makeCtx();
 		mockAbility(

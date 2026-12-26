@@ -141,8 +141,8 @@ function TitleCell( { item } ) {
 					  }
 					: undefined
 			}
+			data-sub-item-depth={ subItems ? depth : undefined }
 		>
-			<SubItemsLevel id={ levelId } depth={ depth } />
 			{ subItems ? (
 				<SubItemsToggle item={ item } subItems={ subItems } />
 			) : null }
@@ -163,6 +163,7 @@ function TitleCell( { item } ) {
 				}
 			/>
 			<RowStatusMark row={ item } collectionId={ collectionId } />
+			<SubItemsLevel id={ levelId } depth={ depth } />
 			{ item?.cortext_frozen ? (
 				<FrozenBadge frozen={ item.cortext_frozen } />
 			) : null }

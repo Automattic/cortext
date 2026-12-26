@@ -41,16 +41,21 @@ use Cortext\Frontend\PublicAuthor;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
+use Cortext\Media\MediaAccess;
+use Cortext\Media\MediaUses;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\PublishedOnPages;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentFingerprint;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
+use Cortext\PostType\UnchangedText;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
@@ -102,6 +107,7 @@ final class Plugin {
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
 		( new DocumentLastEditor() )->register();
+		( new DocumentFingerprint() )->register();
 		( new TraitTaxonomy() )->register();
 		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();
@@ -112,6 +118,7 @@ final class Plugin {
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
+		( new PublishedOnPages() )->register();
 		( new DocumentPlacement() )->register();
 		( new KindOfBackfill() )->register();
 		( new Migrations() )->register();
@@ -124,6 +131,7 @@ final class Plugin {
 		$trash_cascade = new TrashCascade();
 		$trash_cascade->register();
 
+		( new UnchangedText() )->register();
 		( new RevisionMetaFormat() )->register();
 		( new RevisionThrottle() )->register();
 		( new BlockLossRevision() )->register();
@@ -170,6 +178,8 @@ final class Plugin {
 		( new DataView() )->register();
 		( new Callout() )->register();
 		( new CortextMedia() )->register();
+		( new MediaAccess() )->register();
+		( new MediaUses() )->register();
 		( new Preferences() )->register();
 		( new SiteAppearance() )->register();
 		( new Abilities() )->register();

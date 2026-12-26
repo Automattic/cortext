@@ -1167,7 +1167,9 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 }
 
-.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) {
+// The wrapper says whether there is a view bar. With `:has()` ending in a bare
+// `> :not()`, browsers restyle the whole canvas on each focus or keystroke.
+.cortext-data-view[data-view-bar] .dataviews__view-actions {
 	align-items: center;
 	gap: $grid-unit-05;
 	justify-content: flex-start;
@@ -1175,12 +1177,12 @@ tr:has(.cortext-title-cell--is-opening)
 
 // The search fills the room between the view tabs and the view controls,
 // so it sits against the controls rather than in the middle.
-.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > .dataviews__search {
+.cortext-data-view[data-view-bar] .dataviews__view-actions > .dataviews__search {
 	order: 10;
 	justify-content: flex-end;
 }
 
-.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > :not(.dataviews__search, .cortext-collection-view-toolbar) {
+.cortext-data-view[data-view-bar] .dataviews__view-actions > :not(.dataviews__search, .cortext-collection-view-toolbar) {
 	flex: 0 0 auto;
 	order: 20;
 }
@@ -1865,7 +1867,7 @@ tr:has(.cortext-title-cell--is-opening)
 // On a narrow screen the view tabs take a line of their own over the view's
 // controls. It's the screen that counts, not the canvas: a side peek on a wide
 // one can be this narrow too.
-.cortext-data-view[data-narrow] .dataviews__view-actions:has(.cortext-collection-view-toolbar) {
+.cortext-data-view[data-view-bar][data-narrow] .dataviews__view-actions {
 	flex-wrap: wrap;
 
 	> .cortext-collection-view-toolbar {

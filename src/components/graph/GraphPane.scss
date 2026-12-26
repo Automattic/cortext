@@ -12,6 +12,13 @@
 	overflow: hidden;
 	box-sizing: border-box;
 
+	// It ends where a side peek starts, so the peek never covers the map or
+	// its controls. In a window too narrow for both, the map keeps 320px.
+	--cortext-graph-spare-width: calc(100% - 320px - #{$grid-unit-40 * 2});
+	--cortext-graph-covered-width: min(var(--cortext-side-peek-width, 0px), max(0px, var(--cortext-graph-spare-width)));
+
+	padding-right: calc(#{$grid-unit-40} + var(--cortext-graph-covered-width));
+
 	// The map fills the room under the heading; search, filters and zoom
 	// float over it, so typing or filtering never moves the map.
 	&__stage {

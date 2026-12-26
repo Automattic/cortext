@@ -93,6 +93,11 @@ jobs:
                       core.setOutput( 'should_create_next_milestone', String( shouldCreateNextMilestone ) );
                       core.setOutput( 'next_milestone', nextMilestone );
 
+            # The demos install the release from WordPress.org with a library
+            # made in advance, so it needs this release's samples.
+            - name: Check the demo's sample library
+              run: node scripts/demo-samples.mjs --check
+
             - name: Find existing draft
               id: draft
               if: ${{ ! inputs.dry_run }}

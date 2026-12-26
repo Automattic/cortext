@@ -1,8 +1,7 @@
 <?php
 /**
  * Tests for how a published data-view block loads its rows: the plan and
- * first page render() embeds, the signed saved view, and the cache headers
- * on public rows responses.
+ * first page render() embeds, and the cache headers on public rows responses.
  *
  * @package Cortext
  */
@@ -12,19 +11,17 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
-use Cortext\Block\PublicViewFields;
+use Cortext\Block\PublishedView;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
-use Cortext\Rest\SavedViewToken;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Block;
-use WP_Error;
 use WP_REST_Request;
 use WP_REST_Server;
 
@@ -33,6 +30,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
+	use PublishedViewTokens;
 
 	private int $collection_id;
 	private int $field_id;
@@ -95,7 +93,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		parent::tear_down();
 	}
 
-	public function test_saved_view_token_round_trips_filters(): void {
+	public function test_rows_endpoint_takes_the_filters_and_order_from_the_published_view(): void {
 		$filters = array(
 			array(
 				'field'    => 'field-' . $this->field_id,
@@ -103,96 +101,32 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				'value'    => 'visible',
 			),
 		);
-		$args    = SavedViewToken::args_for(
-			$this->collection_id,
+		$order   = array(
+			'field'     => 'title',
+			'direction' => 'desc',
+		);
+		$init    = $this->render_init(
 			array(
-				'search'  => 'needle',
 				'filters' => $filters,
+				'sort'    => $order,
 			)
 		);
 
-		$this->assertSame(
-			array( 'filters' => $filters ),
-			SavedViewToken::read( $this->collection_id, $args[ SavedViewToken::PARAM ] )
-		);
-	}
-
-	public function test_saved_view_token_is_empty_without_filters(): void {
-		$this->assertSame(
-			array(),
-			SavedViewToken::args_for(
-				$this->collection_id,
-				array(
-					'search'  => 'needle',
-					'filters' => array(),
-				)
-			)
-		);
-	}
-
-	public function test_saved_view_token_rejects_edits_and_other_collections(): void {
-		$token = SavedViewToken::args_for(
-			$this->collection_id,
-			array(
-				'filters' => array(
-					array(
-						'field'    => 'field-' . $this->field_id,
-						'operator' => 'contains',
-						'value'    => 'needle',
-					),
-				),
-			)
-		)[ SavedViewToken::PARAM ];
-
-		$tampered = str_replace( 'needle', 'other', $token );
-		$this->assertInstanceOf( WP_Error::class, SavedViewToken::read( $this->collection_id, $tampered ) );
-		$this->assertInstanceOf( WP_Error::class, SavedViewToken::read( $this->collection_id + 1, $token ) );
-		$this->assertInstanceOf( WP_Error::class, SavedViewToken::read( $this->collection_id, 'not-a-token' ) );
-	}
-
-	public function test_rows_endpoint_reads_filters_from_a_signed_saved_view(): void {
-		$filters = array(
-			array(
-				'field'    => 'field-' . $this->field_id,
-				'operator' => 'contains',
-				'value'    => 'visible',
-			),
-		);
-		$seen    = null;
-		$capture = static function ( $response, $handler, WP_REST_Request $request ) use ( &$seen ) {
-			$seen = $request->get_param( 'filters' );
-			return $response;
-		};
-		add_filter( 'rest_request_after_callbacks', $capture, 10, 3 );
-
-		$response = $this->query_rows(
-			array(
-				'context' => 'view',
-				'source'  => PublicViewFields::source_token( $this->page_showing_the_field() ),
-			) + SavedViewToken::args_for(
-				$this->collection_id,
-				array( 'filters' => $filters )
-			)
-		);
-		remove_filter( 'rest_request_after_callbacks', $capture, 10 );
+		list( $response, $seen ) = $this->query_rows_seeing_order( $init['rows']['query'] );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( $filters, $seen );
-	}
-
-	public function test_rows_endpoint_refuses_a_saved_view_that_does_not_match_its_signature(): void {
-		$response = $this->query_rows(
+		$this->assertSame(
 			array(
-				'context'             => 'view',
-				SavedViewToken::PARAM => str_repeat( '0', 64 ) . '.{"search":"x","filters":[]}',
-			)
+				'sort'    => $order,
+				'group'   => null,
+				'filters' => $filters,
+			),
+			$seen
 		);
-
-		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( 'cortext_invalid_saved_view', $response->as_error()->get_error_code() );
 	}
 
 	public function test_rows_endpoint_applies_a_saved_view_and_sends_it_along(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
 		$filters = array(
 			array(
 				'field'    => 'field-' . $this->field_id,
@@ -228,14 +162,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			)
 		);
 
-		$source_id               = $this->page_showing_the_field();
-		list( $response, $seen ) = $this->query_rows_seeing_order(
-			array(
-				'context' => 'view',
-				'source'  => PublicViewFields::source_token( $source_id ),
-				'view'    => 'latest',
-			)
-		);
+		list( $response, $seen ) = $this->query_rows_seeing_order( array( 'view' => 'latest' ) );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
@@ -253,17 +180,12 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( 'grid', $response->get_data()['view']['view']['type'] );
 
 		// A slug that names no view gets the first.
-		$response = $this->query_rows(
-			array(
-				'context' => 'view',
-				'source'  => PublicViewFields::source_token( $source_id ),
-				'view'    => 'gone',
-			)
-		);
+		$response = $this->query_rows( array( 'view' => 'gone' ) );
 		$this->assertSame( 'default', $response->get_data()['view']['slug'] );
 	}
 
 	public function test_rows_endpoint_opens_the_first_view_when_asked_for_any(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
 		ViewConfig::save(
 			$this->collection_id,
 			ViewConfig::normalize(
@@ -285,12 +207,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			)
 		);
 
-		$response = $this->query_rows(
-			array(
-				'context' => 'view',
-				'view'    => '*',
-			)
-		);
+		$response = $this->query_rows( array( 'view' => '*' ) );
 
 		$this->assertSame( 'view-2', $response->get_data()['view']['slug'] );
 	}
@@ -328,6 +245,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public function test_rows_endpoint_sends_how_row_pages_lay_out_properties(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
 		update_post_meta(
 			$this->collection_id,
 			'cortext_detail_layout',
@@ -341,7 +259,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			)
 		);
 
-		$response = $this->query_rows( array( 'context' => 'view' ) );
+		$response = $this->query_rows( array() );
 
 		$this->assertSame(
 			array(
@@ -357,14 +275,16 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public function test_rows_endpoint_without_a_view_sends_none(): void {
-		$response = $this->query_rows( array( 'context' => 'view' ) );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$response = $this->query_rows( array() );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertArrayNotHasKey( 'view', $response->get_data() );
 	}
 
 	public function test_public_rows_can_be_cached_for_logged_out_visitors_only(): void {
-		$anonymous = $this->query_rows( array( 'context' => 'view' ) );
+		$query     = $this->public_query( $this->page_showing_the_field() );
+		$anonymous = $this->query_rows( $query );
 		$this->assertSame(
 			'public, max-age=60, stale-while-revalidate=300',
 			$anonymous->get_headers()['Cache-Control'] ?? null
@@ -372,14 +292,15 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		foreach ( array( 'view', 'edit' ) as $context ) {
-			$response = $this->query_rows( array( 'context' => $context ) );
+			$response = $this->query_rows( array( 'context' => $context ) + $query );
 			$this->assertSame( 200, $response->get_status(), $context );
 			$this->assertArrayNotHasKey( 'Cache-Control', $response->get_headers(), $context );
 		}
 	}
 
 	public function test_public_rows_link_only_to_pages_readers_can_open(): void {
-		$rows  = $this->query_rows( array( 'context' => 'view' ) )->get_data()['rows'] ?? array();
+		$query = $this->public_query( $this->page_showing_the_field() );
+		$rows  = $this->query_rows( $query )->get_data()['rows'] ?? array();
 		$links = array_column( $rows, 'link', 'id' );
 		$this->assertCount( 3, $rows );
 		$this->assertSame( get_permalink( $rows[0]['id'] ), $links[ $rows[0]['id'] ] );
@@ -390,7 +311,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				'post_status' => 'private',
 			)
 		);
-		$links = array_column( $this->query_rows( array( 'context' => 'view' ) )->get_data()['rows'], 'link', 'id' );
+		$links = array_column( $this->query_rows( $query )->get_data()['rows'], 'link', 'id' );
 		$this->assertSame( '', $links[ $rows[0]['id'] ] );
 	}
 
@@ -410,14 +331,10 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( rest_url( 'cortext/v1/rows' ), $init['rows']['url'] );
 		$this->assertSame(
 			array(
-				'trait'    => $this->collection_id,
-				'context'  => 'view',
-				'source'   => PublicViewFields::source_token( $this->source_id ),
-				'sort'     => array(
-					'field'     => 'title',
-					'direction' => 'desc',
-				),
-				'per_page' => 2,
+				'trait'              => $this->collection_id,
+				'context'            => 'view',
+				PublishedView::PARAM => self::view_token( $this->source_id, $this->collection_id ),
+				'per_page'           => 2,
 			),
 			$init['rows']['query']
 		);
@@ -458,7 +375,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			'field'     => 'field-' . $this->field_id,
 			'direction' => 'asc',
 		);
-		// A template's block on a page behind a password: nothing signs it.
+		// A template's block on a page behind a password.
 		$rows = $this->render_init(
 			array(
 				'sort'    => $order,
@@ -467,18 +384,16 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			'secret'
 		)['rows'];
 
-		$this->assertArrayNotHasKey( 'sort', $rows['query'] );
-		$this->assertArrayNotHasKey( 'group', $rows['query'] );
 		$this->assertSame( array(), $rows['firstPage']['fields'] );
 		$this->assertCount( 3, $rows['firstPage']['rows'] );
 	}
 
-	public function test_a_password_protected_page_signs_its_source_only_for_who_entered_the_password(): void {
+	public function test_a_password_protected_page_shows_properties_only_to_who_entered_the_password(): void {
 		$view = array( 'fields' => array( 'field-' . $this->field_id ) );
 
 		// Blocks around the content, as in a template, render even while the
 		// content asks for the password.
-		$this->assertSame( '', $this->render_init( $view, 'secret' )['rows']['query']['source'] );
+		$this->assertSame( array(), $this->render_init( $view, 'secret' )['rows']['firstPage']['fields'] );
 
 		require_once ABSPATH . WPINC . '/class-phpass.php';
 		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new \PasswordHash( 8, true ) )->HashPassword( 'secret' );
@@ -491,8 +406,9 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( array( $this->field_id ), array_column( $response->get_data()['fields'], 'id' ) );
 	}
 
-	public function test_render_signs_saved_search_and_filters_into_the_query(): void {
+	public function test_the_page_never_says_what_a_view_filters_by(): void {
 		$view = array(
+			'fields'  => array( 'title' ),
 			'search'  => 'needle',
 			'filters' => array(
 				array(
@@ -503,14 +419,11 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			),
 		);
 
-		$query = $this->render_init( $view )['rows']['query'];
+		$html = $this->render_html( $view );
 
-		$this->assertSame(
-			SavedViewToken::args_for( $this->collection_id, $view )[ SavedViewToken::PARAM ],
-			$query[ SavedViewToken::PARAM ]
-		);
-		$this->assertArrayNotHasKey( 'search', $query );
-		$this->assertArrayNotHasKey( 'filters', $query );
+		foreach ( array( 'needle', 'visible', 'field-' . $this->field_id ) as $kept ) {
+			$this->assertStringNotContainsString( $kept, $html );
+		}
 	}
 
 	public function test_render_brings_the_first_page_only_for_the_view_that_opens(): void {
@@ -547,14 +460,28 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertNull( $rows['firstPage'] );
 	}
 
-	public function test_a_table_opens_on_the_top_level_and_loads_sub_items_with_the_same_query(): void {
+	/**
+	 * A view that nests brings its top level first.
+	 *
+	 * @dataProvider views_that_nest
+	 *
+	 * @param string $type Layout.
+	 */
+	public function test_a_nested_view_opens_on_the_top_level_and_loads_sub_items_with_the_same_query( string $type ): void {
 		$rows = $this->turn_on_sub_items();
-		$init = $this->render_init( array( 'type' => 'table' ) )['rows'];
+		$init = $this->render_init( array( 'type' => $type ) )['rows'];
 
 		$this->assertTrue( $init['nested'] );
 		$this->assertSame( '0', $init['query']['parent'] );
-		$this->assertSame( PublicViewFields::source_token( $this->source_id ), $init['query']['source'] );
+		$this->assertSame( self::view_token( $this->source_id, $this->collection_id ), $init['query'][ PublishedView::PARAM ] );
 		$this->assertSame( array( 1, 0, 0 ), $this->child_counts( $init['firstPage']['rows'], $rows ) );
+	}
+
+	public static function views_that_nest(): array {
+		return array(
+			'table' => array( 'table' ),
+			'list'  => array( 'list' ),
+		);
 	}
 
 	/**
@@ -572,7 +499,6 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertFalse( $init['nested'] );
 		$this->assertArrayNotHasKey( 'parent', $init['query'] );
 		$response = $this->query_rows( $init['query'] )->get_data();
-		$this->assertNull( $response['collection']['sub_items'] );
 		foreach ( $response['rows'] as $row ) {
 			$this->assertArrayNotHasKey( 'parent', $row );
 			$this->assertArrayNotHasKey( 'child_count', $row );
@@ -593,7 +519,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				),
 			),
 			'grouped'  => array( array( 'groupBy' => array( 'field' => 'FIELD' ) ) ),
-			'list'     => array( array( 'type' => 'list' ) ),
+			'grid'     => array( array( 'type' => 'grid' ) ),
 		);
 	}
 
@@ -604,19 +530,15 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'parent', $init['query'] );
 	}
 
-	public function test_how_rows_nest_needs_a_page_that_shows_it(): void {
+	public function test_how_rows_nest_needs_a_view_that_shows_it(): void {
 		$this->turn_on_sub_items();
-		$source  = PublicViewFields::source_token( $this->page_showing_the_field() );
-		$request = array( 'context' => 'view' );
+		$show = array( 'fields' => array( 'field-' . $this->field_id ) );
 
-		$this->assertArrayHasKey( 'child_count', $this->query_rows( $request + array( 'source' => $source ) )->get_data()['rows'][0] );
-		$tampered = substr( $source, 0, -1 ) . ( str_ends_with( $source, '0' ) ? '1' : '0' );
-		foreach ( array( '', $tampered ) as $unsigned ) {
-			$data = $this->query_rows( $request + array( 'source' => $unsigned ) )->get_data();
-			$this->assertNull( $data['collection']['sub_items'] );
-			$this->assertArrayNotHasKey( 'parent', $data['rows'][0] );
-			$this->assertArrayNotHasKey( 'child_count', $data['rows'][0] );
-		}
+		$row = $this->query_rows( $this->render_init( $show )['rows']['query'] )->get_data()['rows'][0];
+		$this->assertArrayHasKey( 'child_count', $row );
+		$row = $this->query_rows( $this->render_init( array( 'type' => 'grid' ) )['rows']['query'] )->get_data()['rows'][0];
+		$this->assertArrayNotHasKey( 'parent', $row );
+		$this->assertArrayNotHasKey( 'child_count', $row );
 	}
 
 	/**
@@ -625,12 +547,13 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	 * @dataProvider statuses_visitors_do_not_see
 	 *
 	 * @param string $status Status of the only sub-item.
+	 * @param string $type   Layout.
 	 */
-	public function test_a_hidden_sub_item_does_not_count( string $status ): void {
+	public function test_a_hidden_sub_item_does_not_count( string $status, string $type ): void {
 		$rows = $this->turn_on_sub_items();
 		$this->hide_row( $rows[1], $status );
 
-		$first_page = $this->render_init( array( 'type' => 'table' ) )['rows']['firstPage'];
+		$first_page = $this->render_init( array( 'type' => $type ) )['rows']['firstPage'];
 
 		$this->assertNotContains( $rows[1], array_column( $first_page['rows'], 'id' ) );
 		$this->assertSame( array( 0, 0 ), $this->child_counts( $first_page['rows'], array( $rows[0], $rows[2] ) ) );
@@ -643,12 +566,13 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	 * @dataProvider statuses_visitors_do_not_see
 	 *
 	 * @param string $status Status of the parent.
+	 * @param string $type   Layout.
 	 */
-	public function test_a_hidden_parent_is_not_named( string $status ): void {
+	public function test_a_hidden_parent_is_not_named( string $status, string $type ): void {
 		$rows = $this->turn_on_sub_items();
 		$this->hide_row( $rows[0], $status );
 
-		$first_page = $this->render_init( array( 'type' => 'table' ) )['rows']['firstPage'];
+		$first_page = $this->render_init( array( 'type' => $type ) )['rows']['firstPage'];
 
 		$this->assertNotContains( $rows[0], array_column( $first_page['rows'], 'id' ) );
 		$this->assertSame( 0, array_column( $first_page['rows'], 'parent', 'id' )[ $rows[1] ] );
@@ -656,13 +580,34 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public static function statuses_visitors_do_not_see(): array {
-		return array(
-			'draft'     => array( 'draft' ),
-			'pending'   => array( 'pending' ),
-			'scheduled' => array( 'future' ),
-			'archived'  => array( Documents::STATUS_ARCHIVED ),
-			'trash'     => array( 'trash' ),
+		$cases = array();
+		foreach ( array( 'draft', 'pending', 'future', Documents::STATUS_ARCHIVED, 'trash' ) as $status ) {
+			foreach ( array( 'table', 'list' ) as $type ) {
+				$cases[ "$status, $type" ] = array( $status, $type );
+			}
+		}
+		return $cases;
+	}
+
+	/**
+	 * Private rows of a published collection are part of it.
+	 *
+	 * @dataProvider views_that_nest
+	 *
+	 * @param string $type Layout.
+	 */
+	public function test_a_private_sub_item_shows_and_counts( string $type ): void {
+		$rows = $this->turn_on_sub_items();
+		wp_update_post(
+			array(
+				'ID'          => $rows[1],
+				'post_status' => 'private',
+			)
 		);
+
+		$first_page = $this->render_init( array( 'type' => $type ) )['rows']['firstPage'];
+
+		$this->assertSame( array( 1, 0 ), $this->child_counts( $first_page['rows'], array( $rows[0], $rows[2] ) ) );
 	}
 
 	private function hide_row( int $row_id, string $status ): void {
@@ -680,7 +625,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	/**
-	 * Boards, unsortable groups and filters the server can't run load every row.
+	 * Boards, calendars and unsortable groups load every row of the view.
 	 *
 	 * @dataProvider views_that_need_every_row
 	 *
@@ -693,40 +638,67 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 
 		$this->assertSame( 'all', $rows['mode'] );
 		$this->assertSame( 100, $rows['query']['per_page'] );
-		$this->assertArrayNotHasKey( SavedViewToken::PARAM, $rows['query'] );
 		$this->assertNull( $rows['firstPage'] );
 	}
 
 	public static function views_that_need_every_row(): array {
 		return array(
-			'board'                   => array(
+			'board'            => array(
 				array(
 					'type'   => 'board',
 					'search' => 'needle',
 				),
 			),
-			'calendar'                => array(
+			'calendar'         => array(
 				array(
 					'type'   => 'calendar',
 					'search' => 'needle',
 				),
 			),
-			'unsortable group'        => array(
+			'unsortable group' => array(
 				array(
 					'groupBy' => array( 'field' => 'field-999' ),
 				),
 			),
-			'filter the server lacks' => array(
-				array(
-					'filters' => array(
-						array(
-							'field'    => 'FIELD',
-							'operator' => 'noSuchOperator',
-							'value'    => 'x',
-						),
+		);
+	}
+
+	/**
+	 * A view the server can't filter shows a message, never the rows it was
+	 * meant to leave out.
+	 *
+	 * @dataProvider layouts
+	 *
+	 * @param string $type Layout.
+	 */
+	public function test_a_view_with_a_filter_the_server_lacks_shows_no_rows( string $type ): void {
+		$init = $this->render_init(
+			array(
+				'type'    => $type,
+				'filters' => array(
+					array(
+						'field'    => 'field-' . $this->field_id,
+						'operator' => 'noSuchOperator',
+						'value'    => 'x',
 					),
 				),
-			),
+			)
+		);
+
+		$this->assertSame( 'error', $init['rows']['mode'] );
+		$this->assertSame( array(), $init['rows']['query'] );
+		$this->assertNull( $init['rows']['firstPage'] );
+		$refused = $this->query_rows( $this->public_query( $this->source_id ) );
+		$this->assertSame( 400, $refused->get_status() );
+	}
+
+	public static function layouts(): array {
+		return array(
+			'table'    => array( 'table' ),
+			'list'     => array( 'list' ),
+			'grid'     => array( 'grid' ),
+			'board'    => array( 'board' ),
+			'calendar' => array( 'calendar' ),
 		);
 	}
 
@@ -757,7 +729,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		}
 		SubItems::turn_on( $this->collection_id, $fields[0] );
 
-		$rows = array_column( $this->query_rows( array( 'context' => 'view' ) )->get_data()['rows'], 'id' );
+		$rows = array_column( $this->query_rows( $this->public_query( $this->page_showing_the_field() ) )->get_data()['rows'], 'id' );
 		sort( $rows );
 		add_post_meta( $rows[1], 'field-' . $fields[0], (string) $rows[0] );
 		add_post_meta( $rows[0], 'field-' . $fields[1], (string) $rows[1] );
@@ -859,8 +831,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	/**
-	 * A published page whose view shows the Notes property, the source a
-	 * visitor's rows request names.
+	 * A published page whose view shows the Notes property.
 	 */
 	private function page_showing_the_field(): int {
 		return $this->create_page(
@@ -868,6 +839,18 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				'collectionId' => $this->collection_id,
 				'view'         => array( 'fields' => array( 'field-' . $this->field_id ) ),
 			)
+		);
+	}
+
+	/**
+	 * What a visitor's browser asks with on a page.
+	 *
+	 * @param int $page_id Page showing the collection.
+	 */
+	private function public_query( int $page_id ): array {
+		return array(
+			'context'            => 'view',
+			PublishedView::PARAM => self::view_token( $page_id, $this->collection_id ),
 		);
 	}
 

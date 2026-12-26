@@ -26,7 +26,7 @@ import {
 	useEntityProp,
 	useEntityRecord,
 } from '@wordpress/core-data';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { ENTER, SPACE, isKeyboardEvent } from '@wordpress/keycodes';
@@ -51,6 +51,7 @@ import {
 } from './CanvasOwnerInspector';
 import MediaPicker from './MediaPicker';
 import MobileBlockToolbar from './MobileBlockToolbar';
+import VersionSelectionGuard from './VersionSelectionGuard';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import useBlockDropCopy from '../hooks/useBlockDropCopy';
@@ -117,6 +118,7 @@ function getBodyStart( blocks ) {
 }
 
 const PROTECTED_HEADER_LOCK = { move: true, remove: true };
+const COLLECTION_BLOCK_TYPES = [ DOCUMENT_COVER_BLOCK, DOCUMENT_ICON_BLOCK ];
 const COLLECTION_LEGACY_BLOCK_LOCK = { move: true, remove: true, edit: true };
 const CANVAS_READY_IMAGE_TIMEOUT = 8000;
 const CANVAS_DOCUMENT_EDITOR_CSS = `
@@ -132,6 +134,28 @@ const CANVAS_DOCUMENT_EDITOR_CSS = `
 	}
 `;
 const CANVAS_DOCUMENT_EXTRA_STYLES = [ { css: CANVAS_DOCUMENT_EDITOR_CSS } ];
+
+/**
+ * Returns the layout of the canvas's root blocks. Every block reads this
+ * object, so a new one on each render would redraw them all on each keystroke.
+ *
+ * Matches the fallback in `@wordpress/editor`'s visual editor: themes with
+ * layout support get the constrained post-content canvas, and classic themes
+ * keep the default flow layout.
+ *
+ * @param {boolean} themeSupportsLayout Whether the theme supports layout.
+ * @return {Object} Layout for the root block list.
+ */
+export function useCanvasLayout( themeSupportsLayout ) {
+	const [ globalLayoutSettings ] = useSettings( 'layout' );
+	return useMemo(
+		() =>
+			themeSupportsLayout
+				? { type: 'constrained', ...globalLayoutSettings }
+				: { type: 'default' },
+		[ themeSupportsLayout, globalLayoutSettings ]
+	);
+}
 
 export function useEditorBodyStyles(
 	baseStyles,
@@ -1084,6 +1108,7 @@ function EnsureHeaderBlocks( {
 		() => JSON.parse( headerGuardListsKey ),
 		[ headerGuardListsKey ]
 	);
+	const registry = useRegistry();
 	const {
 		insertBlocks,
 		__unstableMarkNextChangeAsNotPersistent,
@@ -1093,15 +1118,29 @@ function EnsureHeaderBlocks( {
 		updateBlockAttributes,
 		startTyping,
 		stopTyping,
+		updateSettings,
 	} = useDispatch( blockEditorStore );
 	// Blocks added by the app aren't an edit: opening a document to read it
 	// mustn't save it. They're saved with the person's first edit.
 	const insertAutomaticBlock = useCallback(
 		( block, index ) => {
-			__unstableMarkNextChangeAsNotPersistent();
-			insertBlocks( block, index, undefined, false );
+			registry.batch( () => {
+				// A collection only takes a cover and an icon (`CollectionBlockTypes`).
+				const { allowedBlockTypes } = registry
+					.select( blockEditorStore )
+					.getSettings();
+				updateSettings( { allowedBlockTypes: true } );
+				__unstableMarkNextChangeAsNotPersistent();
+				insertBlocks( block, index, undefined, false );
+				updateSettings( { allowedBlockTypes } );
+			} );
 		},
-		[ __unstableMarkNextChangeAsNotPersistent, insertBlocks ]
+		[
+			__unstableMarkNextChangeAsNotPersistent,
+			insertBlocks,
+			registry,
+			updateSettings,
+		]
 	);
 	const { canMaintainBodyStructure, canRepairUnlockedStructure } =
 		getEditorBodyMutationPermissions( {
@@ -1387,7 +1426,12 @@ function EnsureHeaderBlocks( {
 			( featuredId > 0 && ! hasCover ) ||
 			( iconMeta && ! hasIcon ) ||
 			! hasTitle ||
-			( isRow && ! hasProperties )
+			( isRow && ! hasProperties ) ||
+			// The effect above may have just removed it from a collection, and
+			// moving a block that's gone breaks the editor.
+			! registry
+				.select( blockEditorStore )
+				.getBlockName( bodyBlockBeforeTitleId )
 		) {
 			return;
 		}
@@ -1418,10 +1462,44 @@ function EnsureHeaderBlocks( {
 		headerEndIndex,
 		iconMeta,
 		moveBlocksToPosition,
+		registry,
 		startTyping,
 		stopTyping,
 		__unstableMarkNextChangeAsNotPersistent,
 	] );
+
+	return null;
+}
+
+// Leaves only the cover and the icon to insert in a collection, whose body is
+// its data view.
+//
+// Locks keep blocks from being removed, but the editor still replaces them:
+// with everything selected, Enter or a paste would put new blocks in place of
+// the title, the properties and the data view. It checks the types first.
+//
+// EditorProvider sets its own list again when its settings change.
+function CollectionBlockTypes() {
+	const editorListRef = useRef();
+	const allowedBlockTypes = useSelect(
+		( select ) =>
+			select( blockEditorStore ).getSettings().allowedBlockTypes,
+		[]
+	);
+	const { updateSettings } = useDispatch( blockEditorStore );
+
+	useLayoutEffect( () => {
+		if ( allowedBlockTypes !== COLLECTION_BLOCK_TYPES ) {
+			editorListRef.current = allowedBlockTypes;
+			updateSettings( { allowedBlockTypes: COLLECTION_BLOCK_TYPES } );
+		}
+	}, [ allowedBlockTypes, updateSettings ] );
+
+	useLayoutEffect(
+		() => () =>
+			updateSettings( { allowedBlockTypes: editorListRef.current } ),
+		[ updateSettings ]
+	);
 
 	return null;
 }
@@ -2153,13 +2231,7 @@ export default function EditorBody( {
 		},
 		[]
 	);
-	const [ globalLayoutSettings ] = useSettings( 'layout' );
-	// Match @wordpress/editor's visual-editor fallback. Themes with layout
-	// support get the constrained post-content canvas; classic themes keep the
-	// default flow layout.
-	const canvasLayout = themeSupportsLayout
-		? { type: 'constrained', ...globalLayoutSettings }
-		: { type: 'default' };
+	const canvasLayout = useCanvasLayout( themeSupportsLayout );
 	const canvasClassName = [
 		'wp-block-post-content',
 		themeSupportsLayout ? 'is-layout-constrained' : 'is-layout-flow',
@@ -2197,8 +2269,9 @@ export default function EditorBody( {
 	const isCanvasDisabled =
 		( readOnlyState !== null && ! isFrozenCollection ) || isLocked;
 	// A revision is a preview, so header repairs and surface focus treat it as
-	// read-only. The canvas skips the Disabled wrapper because the editor
-	// already renders the block list in preview mode.
+	// read-only. The canvas skips the Disabled wrapper, which would keep its
+	// text from being selected: the editor renders the block list in preview
+	// mode, and VersionSelectionGuard keeps blocks unselected.
 	const isReadOnly = isCanvasDisabled || isRevisionsMode;
 	const ownerKey = ownerBlockName ? `${ postType }:${ postId }` : null;
 	const ownerContentReady = ! ownerKey || readyOwnerKey === ownerKey;
@@ -2272,6 +2345,7 @@ export default function EditorBody( {
 						{ /* First, so the rest mounts in a themed canvas. */ }
 						<BlockCanvasTheme />
 						<RevisionDiffStyles />
+						{ isRevisionsMode && <VersionSelectionGuard /> }
 						{ ! isReadOnly && <PasteAsMenu /> }
 						{ ! isReadOnly && isActive && (
 							<NotionPaste
@@ -2289,6 +2363,7 @@ export default function EditorBody( {
 								postType={ postType }
 							/>
 						) : null }
+						{ ownerBlockName ? <CollectionBlockTypes /> : null }
 						<EnsureHeaderBlocks
 							isLocked={ isReadOnly }
 							isRevisionsMode={ isRevisionsMode }

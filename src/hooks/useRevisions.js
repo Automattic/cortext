@@ -17,6 +17,11 @@ import { __, sprintf } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
 import { unlock } from '../lock-unlock';
+import {
+	READ_ONLY_ARCHIVED,
+	READ_ONLY_FROZEN,
+	READ_ONLY_TRASHED,
+} from '../documents/readOnly';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import { notifyBacklinksChanged } from './backlinksInvalidation';
 import { notifyDocumentRecordChanged } from './documentRecordInvalidation';
@@ -511,6 +516,34 @@ export function useRevisionControls( {
 		readOnlyState === null &&
 		! isDirty &&
 		! isSaving;
+	// Why another version can't be restored now, if it can't.
+	let restoreReason;
+	if ( readOnlyState === READ_ONLY_TRASHED ) {
+		restoreReason = __(
+			'Take this document out of Trash before restoring a version.',
+			'cortext'
+		);
+	} else if ( readOnlyState === READ_ONLY_ARCHIVED ) {
+		restoreReason = __(
+			'Unarchive this document before restoring a version.',
+			'cortext'
+		);
+	} else if ( readOnlyState === READ_ONLY_FROZEN ) {
+		restoreReason = __(
+			'Unlock this document before restoring a version.',
+			'cortext'
+		);
+	} else if ( isReadOnly || isPostLocked ) {
+		restoreReason = __(
+			'This document is read-only. Resolve the editing lock before restoring a version.',
+			'cortext'
+		);
+	} else if ( isDirty || isSaving ) {
+		restoreReason = __(
+			'Save your changes first, then restore the version.',
+			'cortext'
+		);
+	}
 	const { setCurrentRevisionId, setShowRevisionDiff } = unlock(
 		useDispatch( editorStore )
 	);
@@ -657,13 +690,10 @@ export function useRevisionControls( {
 		currentRevisionId,
 		currentRevision,
 		previousRevision,
-		readOnlyState,
-		isDirty,
-		isSaving,
-		isPostLocked,
 		isCurrentVersion,
 		canRestore,
 		isRestoring,
+		restoreReason,
 		revisionKey,
 		selectRevision,
 		exitRevisions,

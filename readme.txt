@@ -4,7 +4,7 @@ Tags: knowledge-base, collections, custom-post-types, block-editor, publishing
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.8.0
+Stable tag: 0.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -82,7 +82,7 @@ OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/pol
 
 Link titles come from the web pages that URL properties link to. When someone who can edit a document sees a link without a title, your site requests that page, as it does when you paste a link in the WordPress editor, and saves its title. The request shows the page's site your server's IP address and your site's address. Visitors to your published pages never cause that request. Where a title shows, in the app and on published pages, the browser loads the linked site's icon from that site, which shows it the reader's IP address but not the page they're on. Turn off "Show link titles" in a property's settings to stop both for its links.
 
-Bookmarks and embeds on a page also load from the linked site: a bookmark its icon and image, an embed its content, which shows that site the reader's IP address. When you paste a link in a document, or add a bookmark or an embed, your site requests the linked page, or the service that embeds it, to read its details, which shows that site your server's IP address and your site's address.
+Bookmarks, embeds and links shown as mentions also load from the linked site, in the app and on published pages: a bookmark its icon and image, an embed its content, a mention its icon, which shows that site the reader's IP address. When you paste a link in a document, or add a bookmark or an embed, your site requests the linked page, or the service that embeds it, to read its details, which shows that site your server's IP address and your site's address.
 
 Usage statistics show which parts of Cortext get used. They are off until a site administrator turns them on, from the welcome step of the tour or from Settings, Usage statistics. Once they are on, opening Cortext (once a day), using a feature such as a board view or a template (once a day per feature), finishing a tour step and finishing an import each add 1 to a plain total in WordPress.com's stats service at pixel.wp.com. Each count says only what it counts: the Cortext version, the feature, the tour step, or the import source and whether it worked; the daily counts also say whether they come from the plugin or the desktop app, and once a week, roughly how many documents there are. It carries no ID and none of your content, titles or names. Like any request, it shows the service an IP address: your browser sends the daily count, and your site sends the rest. Defining `CORTEXT_USAGE_SHARING` as `false` in wp-config.php keeps them off and hides the setting. The full list is at https://github.com/Automattic/cortext/blob/main/docs/using-cortext.md#usage-statistics.
 
@@ -93,6 +93,202 @@ WordPress.com's Terms of Service (https://wordpress.com/tos/) and Automattic's P
 1. A collection of books, with relations to their authors and publishers.
 
 == Changelog ==
+
+= 0.9.0 =
+Enhancements:
+
+**Canvas**
+
+* See and restore earlier versions of a document. ([#377](https://github.com/Automattic/cortext/pull/377))
+* Show the document's block tree and outline beside the canvas. ([#815](https://github.com/Automattic/cortext/pull/815))
+* Jump between a document's headings from the canvas edge. ([#816](https://github.com/Automattic/cortext/pull/816))
+* Show on the canvas where a block dragged in List View lands. ([#817](https://github.com/Automattic/cortext/pull/817))
+* Mark in History the versions a restore leaves. ([#882](https://github.com/Automattic/cortext/pull/882))
+* Show the block's tools on phones. ([#990](https://github.com/Automattic/cortext/pull/990))
+* Show a dragged block's content where it will land. ([#1014](https://github.com/Automattic/cortext/pull/1014))
+* See a document's versions and their changes on phones. ([#1133](https://github.com/Automattic/cortext/pull/1133))
+* Show two levels of links around a document. ([#1148](https://github.com/Automattic/cortext/pull/1148))
+* Show the icon before the title in the small graph. ([#1166](https://github.com/Automattic/cortext/pull/1166))
+* Put a version's changes and actions in a bar over the document. ([#1169](https://github.com/Automattic/cortext/pull/1169))
+
+**Collections**
+
+* Show where a dragged row or board card will land. ([#958](https://github.com/Automattic/cortext/pull/958))
+* Nest sub-items in tables. ([#1017](https://github.com/Automattic/cortext/pull/1017))
+* Turn sub-items on from a table's settings. ([#1018](https://github.com/Automattic/cortext/pull/1018))
+* Add a calendar layout. ([#1021](https://github.com/Automattic/cortext/pull/1021))
+* Move calendar cards to another day. ([#1022](https://github.com/Automattic/cortext/pull/1022))
+* Keep Open in reach and fit a view's controls on phones. ([#1023](https://github.com/Automattic/cortext/pull/1023))
+* Drag rows in tables with sub-items. ([#1072](https://github.com/Automattic/cortext/pull/1072))
+* Show the linked page's title in URL properties. ([#1083](https://github.com/Automattic/cortext/pull/1083))
+* Show sub-items in lists and nest rows by dragging sideways. ([#1151](https://github.com/Automattic/cortext/pull/1151))
+* Scroll the page while dragging a row to its edge. ([#1152](https://github.com/Automattic/cortext/pull/1152))
+* Give calendar cards two lines for their title. ([#1164](https://github.com/Automattic/cortext/pull/1164))
+* Offer a date property in calendars without one. ([#1165](https://github.com/Automattic/cortext/pull/1165))
+* Say where a calendar's matches are when the month has none. ([#1167](https://github.com/Automattic/cortext/pull/1167))
+
+**Shell**
+
+* Run document actions from the command palette. ([#592](https://github.com/Automattic/cortext/pull/592))
+* Duplicate, lock and favorite from the command palette. ([#593](https://github.com/Automattic/cortext/pull/593))
+* Go places and change app settings from the command palette. ([#754](https://github.com/Automattic/cortext/pull/754))
+* Create collections and documents in a collection from the command palette. ([#767](https://github.com/Automattic/cortext/pull/767))
+* Publish and unpublish from the command palette. ([#768](https://github.com/Automattic/cortext/pull/768))
+* Change a document's icon or cover from the command palette. ([#769](https://github.com/Automattic/cortext/pull/769))
+* Add properties from the command palette. ([#770](https://github.com/Automattic/cortext/pull/770))
+* Keep a version before a save removes much of a document. ([#975](https://github.com/Automattic/cortext/pull/975))
+* Open the sidebar over the document on phones. ([#987](https://github.com/Automattic/cortext/pull/987))
+* Open peeks over the whole page on phones. ([#992](https://github.com/Automattic/cortext/pull/992))
+* Rename abilities to match WordPress core, and return lists in its shape (breaks the old names). ([#1010](https://github.com/Automattic/cortext/pull/1010))
+* Read a document with its properties and content. ([#1015](https://github.com/Automattic/cortext/pull/1015))
+* Make fields and row controls easier to tap on phones. ([#1027](https://github.com/Automattic/cortext/pull/1027))
+* Open with recent documents and find commands by their initials. ([#1088](https://github.com/Automattic/cortext/pull/1088))
+* List the documents linked to the open one. ([#1089](https://github.com/Automattic/cortext/pull/1089))
+* Show the Cortext character in the welcome and the empty space. ([#1129](https://github.com/Automattic/cortext/pull/1129))
+* Shrink buttons a little while they're pressed. ([#1147](https://github.com/Automattic/cortext/pull/1147))
+
+**Publishing**
+
+* Show sub-items in published lists. ([#1153](https://github.com/Automattic/cortext/pull/1153))
+* Show published lists on one line where there's room. ([#1154](https://github.com/Automattic/cortext/pull/1154))
+
+**Other**
+
+* Show who can see a document. ([#605](https://github.com/Automattic/cortext/pull/605))
+* Move between table cells with the arrow keys. ([#966](https://github.com/Automattic/cortext/pull/966))
+* Show where a dragged property will land. ([#968](https://github.com/Automattic/cortext/pull/968))
+* Move a dragged column as a whole. ([#969](https://github.com/Automattic/cortext/pull/969))
+* Move documents and favorites in the sidebar with the keyboard. ([#970](https://github.com/Automattic/cortext/pull/970))
+* Move a document inside another from its menu. ([#971](https://github.com/Automattic/cortext/pull/971))
+* Show where dragged view tabs, templates, options and files will land. ([#972](https://github.com/Automattic/cortext/pull/972))
+* Add a graph view of linked documents. ([#981](https://github.com/Automattic/cortext/pull/981))
+* Add keyboard navigation and document details to the graph. ([#982](https://github.com/Automattic/cortext/pull/982))
+* Show the graph around a document in the inspector. ([#983](https://github.com/Automattic/cortext/pull/983))
+* Name relations in the graph. ([#984](https://github.com/Automattic/cortext/pull/984))
+* Paste blocks copied in Notion as Cortext blocks. ([#995](https://github.com/Automattic/cortext/pull/995))
+* Show document icons on the graph. ([#1007](https://github.com/Automattic/cortext/pull/1007))
+* Show properties and a color key on the graph. ([#1008](https://github.com/Automattic/cortext/pull/1008))
+* Show only the documents near the selected one. ([#1009](https://github.com/Automattic/cortext/pull/1009))
+* Show calendars on published pages. ([#1024](https://github.com/Automattic/cortext/pull/1024))
+* Keep Notion calendars as calendars. ([#1025](https://github.com/Automattic/cortext/pull/1025))
+* Turn the graph on for everyone. ([#1052](https://github.com/Automattic/cortext/pull/1052))
+* Recalculate formulas faster in large collections. ([#1062](https://github.com/Automattic/cortext/pull/1062))
+* Nest sub-items in published tables. ([#1063](https://github.com/Automattic/cortext/pull/1063))
+* Show the page icon for documents without their own. ([#1065](https://github.com/Automattic/cortext/pull/1065))
+* Show document icons on relations and published views. ([#1066](https://github.com/Automattic/cortext/pull/1066))
+* Sort published views by a formula faster. ([#1081](https://github.com/Automattic/cortext/pull/1081))
+* Show blocks side by side while dragging one next to another. ([#1091](https://github.com/Automattic/cortext/pull/1091))
+* Start faster with many documents in Trash or Archived. ([#1094](https://github.com/Automattic/cortext/pull/1094))
+* Load the sidebar faster in large workspaces. ([#1096](https://github.com/Automattic/cortext/pull/1096))
+* Skip the full document list before a document is open. ([#1103](https://github.com/Automattic/cortext/pull/1103))
+* Stop loading 100 pages every time Cortext starts. ([#1104](https://github.com/Automattic/cortext/pull/1104))
+* Start the Mac app faster. ([#1108](https://github.com/Automattic/cortext/pull/1108))
+* Open the Traits screen faster in large workspaces. ([#1109](https://github.com/Automattic/cortext/pull/1109))
+* Keep the Mac app fast in large workspaces. ([#1110](https://github.com/Automattic/cortext/pull/1110))
+* Keep the templates of Notion databases. ([#1121](https://github.com/Automattic/cortext/pull/1121))
+* Nest the sub-items of Notion databases. ([#1122](https://github.com/Automattic/cortext/pull/1122))
+* Show the Cortext character while the app loads and imports run. ([#1127](https://github.com/Automattic/cortext/pull/1127))
+* Show Published next to Traits in the sidebar. ([#1138](https://github.com/Automattic/cortext/pull/1138))
+* List Cortext files to the people who can read the documents that use them. ([#1177](https://github.com/Automattic/cortext/pull/1177))
+
+Bug fixes:
+
+**Canvas**
+
+* Show a new mention's icon and a link chip's title from their first frame. ([#978](https://github.com/Automattic/cortext/pull/978))
+* Keep the link picker from crashing on document icons. ([#985](https://github.com/Automattic/cortext/pull/985))
+* Keep the `@` menu on one side of the caret while its results arrive. ([#1028](https://github.com/Automattic/cortext/pull/1028))
+* Show embedded videos in the editor. ([#1031](https://github.com/Automattic/cortext/pull/1031))
+* Close the block inserter when viewing a past version. ([#1032](https://github.com/Automattic/cortext/pull/1032))
+* Stop saving documents when they are only opened. ([#1050](https://github.com/Automattic/cortext/pull/1050))
+* Show the text an undone restore brings back. ([#1090](https://github.com/Automattic/cortext/pull/1090))
+* Load the translations of the editor and other scripts that load on demand. ([#1112](https://github.com/Automattic/cortext/pull/1112))
+* Filter the `/` and `@` menus while a word is being composed. ([#1131](https://github.com/Automattic/cortext/pull/1131))
+* Make versions easier to tap and keep the icon's highlight on screen on phones. ([#1132](https://github.com/Automattic/cortext/pull/1132))
+* Draw one line between the panels of the document sidebar. ([#1139](https://github.com/Automattic/cortext/pull/1139))
+* Show the graph of a document as its section opens. ([#1142](https://github.com/Automattic/cortext/pull/1142))
+* Open a document's versions from the sidebar on phones. ([#1145](https://github.com/Automattic/cortext/pull/1145))
+
+**Collections**
+
+* Show property icons in the column's Insert list. ([#976](https://github.com/Automattic/cortext/pull/976))
+* Keep relation links to documents in Trash when the relation changes. ([#1004](https://github.com/Automattic/cortext/pull/1004))
+* Show the icon of documents without a title on board cards. ([#1005](https://github.com/Automattic/cortext/pull/1005))
+* Stop showing people or files that failed to save. ([#1029](https://github.com/Automattic/cortext/pull/1029))
+* Move a shared row to Trash along with all its collections. ([#1030](https://github.com/Automattic/cortext/pull/1030))
+* Keep live rows when their trashed collection is deleted. ([#1033](https://github.com/Automattic/cortext/pull/1033))
+* Keep the drop outline still between two board columns. ([#1044](https://github.com/Automattic/cortext/pull/1044))
+* Ask before leaving while a board move is still being saved. ([#1047](https://github.com/Automattic/cortext/pull/1047))
+* Calculate formulas on the fly for visitors, without saving anything. ([#1068](https://github.com/Automattic/cortext/pull/1068))
+* Save a rollup the first time after its target property changes type. ([#1070](https://github.com/Automattic/cortext/pull/1070))
+* Keep a card closed when Escape cancels its drag. ([#1093](https://github.com/Automattic/cortext/pull/1093))
+* Stop the app from crashing when adding a rollup or formula from the inspector. ([#1101](https://github.com/Automattic/cortext/pull/1101))
+* Let new rollups read the related documents' titles again. ([#1102](https://github.com/Automattic/cortext/pull/1102))
+* Keep the collection in place when dragging an empty calendar day. ([#1144](https://github.com/Automattic/cortext/pull/1144))
+* Keep the page still when moving a card or row with the keyboard. ([#1155](https://github.com/Automattic/cortext/pull/1155))
+* Follow each collection's access when reading and editing its properties. ([#1176](https://github.com/Automattic/cortext/pull/1176))
+
+**Shell**
+
+* Keep the details panel open on desktop after a visit from a phone. ([#1003](https://github.com/Automattic/cortext/pull/1003))
+* Keep the document's name readable in the top bar on phones. ([#1020](https://github.com/Automattic/cortext/pull/1020))
+* Close the sidebar and panels with Back on Android phones. ([#1058](https://github.com/Automattic/cortext/pull/1058))
+* Give the document the full width on phones held sideways. ([#1059](https://github.com/Automattic/cortext/pull/1059))
+* Show the version you pick on phones. ([#1060](https://github.com/Automattic/cortext/pull/1060))
+* Keep the rename field as tall as its row in every interface. ([#1098](https://github.com/Automattic/cortext/pull/1098))
+* Keep sidebar titles and icons in step with their documents. ([#1123](https://github.com/Automattic/cortext/pull/1123))
+* Don't create a document when a search finds nothing. ([#1156](https://github.com/Automattic/cortext/pull/1156))
+* Put New document first and find Move to Trash by "delete". ([#1157](https://github.com/Automattic/cortext/pull/1157))
+* Keep the graph clear of the side peek. ([#1158](https://github.com/Automattic/cortext/pull/1158))
+* Zoom the graph with two fingers on touch screens. ([#1159](https://github.com/Automattic/cortext/pull/1159))
+* Scroll the sidebar with a finger, and hold a document to move it. ([#1160](https://github.com/Automattic/cortext/pull/1160))
+* Keep the drop place in sight while moving a document. ([#1161](https://github.com/Automattic/cortext/pull/1161))
+* Leave one button per document in the phone sidebar. ([#1162](https://github.com/Automattic/cortext/pull/1162))
+
+**Desktop**
+
+* Save your last changes before quitting. ([#1084](https://github.com/Automattic/cortext/pull/1084))
+* Upload photos and files over 2 MB. ([#1100](https://github.com/Automattic/cortext/pull/1100))
+* Convert iPhone photos added to a page. ([#1105](https://github.com/Automattic/cortext/pull/1105))
+* Use WordPress's own request checks, and open the site's links in the app. ([#1179](https://github.com/Automattic/cortext/pull/1179))
+
+**Publishing**
+
+* Keep draft rows out of published collection views. ([#999](https://github.com/Automattic/cortext/pull/999))
+* Leave no gap when a bookmark's image doesn't load. ([#1085](https://github.com/Automattic/cortext/pull/1085))
+* Open only the site's own pages in the side peek. ([#1175](https://github.com/Automattic/cortext/pull/1175))
+* Load each published view's documents from the view itself. ([#1178](https://github.com/Automattic/cortext/pull/1178))
+
+**Other**
+
+* Respect each WordPress role in Cortext. ([#552](https://github.com/Automattic/cortext/pull/552))
+* Say when you can't open a document and hide what you can't do. ([#604](https://github.com/Automattic/cortext/pull/604))
+* Keep XML-RPC from changing Cortext documents. ([#762](https://github.com/Automattic/cortext/pull/762))
+* Keep focus on the cell or property when its editor closes. ([#965](https://github.com/Automattic/cortext/pull/965))
+* Count collections in import totals, and show an export's progress out of its total. ([#994](https://github.com/Automattic/cortext/pull/994))
+* Limit filters and search terms when reading a collection. ([#996](https://github.com/Automattic/cortext/pull/996))
+* Send published collection views only the properties they show. ([#1006](https://github.com/Automattic/cortext/pull/1006))
+* Keep "is empty" filters fast with several of them. ([#1011](https://github.com/Automattic/cortext/pull/1011))
+* Trash and restore together a row and the collection inside it. ([#1012](https://github.com/Automattic/cortext/pull/1012))
+* Show an error instead of no documents when a collection fails to load. ([#1013](https://github.com/Automattic/cortext/pull/1013))
+* Show visitors only what published pages show in feeds, REST and relations. ([#1046](https://github.com/Automattic/cortext/pull/1046))
+* Hide the color of private collections in mentions. ([#1051](https://github.com/Automattic/cortext/pull/1051))
+* Let people archive what they can trash. ([#1061](https://github.com/Automattic/cortext/pull/1061))
+* Keep collection views and the side panel readable on dark themes. ([#1069](https://github.com/Automattic/cortext/pull/1069))
+* Say which links a copied row leaves out, and don't half save a refused change. ([#1071](https://github.com/Automattic/cortext/pull/1071))
+* Stop taking icons from properties and say what an export leaves out. ([#1086](https://github.com/Automattic/cortext/pull/1086))
+* Keep a change undone while it's being saved. ([#1087](https://github.com/Automattic/cortext/pull/1087))
+* Convert iPhone photos used as covers, icons and files. ([#1106](https://github.com/Automattic/cortext/pull/1106))
+* Keep the files, people and places set in a template. ([#1116](https://github.com/Automattic/cortext/pull/1116))
+* Show the alignment of table columns. ([#1117](https://github.com/Automattic/cortext/pull/1117))
+* Keep the time of dates imported from Notion. ([#1118](https://github.com/Automattic/cortext/pull/1118))
+* Keep code captions and merged table cells from Notion. ([#1119](https://github.com/Automattic/cortext/pull/1119))
+* Say what an import leaves behind. ([#1120](https://github.com/Automattic/cortext/pull/1120))
+* Load collections filtered by date. ([#1135](https://github.com/Automattic/cortext/pull/1135))
+* Leave cleared dates out of the "before" filter. ([#1136](https://github.com/Automattic/cortext/pull/1136))
+* Keep the open document's icon readable in the WordPress look. ([#1163](https://github.com/Automattic/cortext/pull/1163))
+* Keep a calendar's buttons readable on dark pages. ([#1168](https://github.com/Automattic/cortext/pull/1168))
+* Stop Enter in a collection's title from crashing the editor. ([#1174](https://github.com/Automattic/cortext/pull/1174))
 
 = 0.8.0 =
 Enhancements:
@@ -491,151 +687,5 @@ Bug fixes:
 * Show the icon and cover on sample documents nobody has opened. ([#556](https://github.com/Automattic/cortext/pull/556))
 * Keep accented text and long decimals from breaking the property index. ([#624](https://github.com/Automattic/cortext/pull/624))
 
-= 0.4.0 =
-Enhancements:
-
-**Collections**
-
-* Mute relation chips that point to archived documents. ([#481](https://github.com/Automattic/cortext/pull/481))
-* Edit a rollup's relation, target and calculation after creating it. ([#510](https://github.com/Automattic/cortext/pull/510))
-
-**Shell**
-
-* Archive and restore documents from the workspace. ([#468](https://github.com/Automattic/cortext/pull/468))
-* Preview the highlighted document in the command palette. ([#472](https://github.com/Automattic/cortext/pull/472))
-* Record who trashed each document and add an Empty trash endpoint. ([#488](https://github.com/Automattic/cortext/pull/488))
-* Give Trash its own view. ([#493](https://github.com/Automattic/cortext/pull/493))
-* Give Archived its own view. ([#498](https://github.com/Automattic/cortext/pull/498))
-* Open document actions on right-click in the sidebar. ([#512](https://github.com/Automattic/cortext/pull/512))
-
-**Performance**
-
-* Only load the Published list while its pane is open. ([#469](https://github.com/Automattic/cortext/pull/469))
-* Fetch only the fields the shell's document lists use. ([#470](https://github.com/Automattic/cortext/pull/470))
-* Look up default post meta by key instead of scanning every registered key. ([#475](https://github.com/Automattic/cortext/pull/475))
-* Make the collection flag free in document lists. ([#477](https://github.com/Automattic/cortext/pull/477))
-* Read each document's meta from its own fields only. ([#485](https://github.com/Automattic/cortext/pull/485))
-* Show edited cell values as soon as the save returns. ([#491](https://github.com/Automattic/cortext/pull/491))
-
-**Other**
-
-* Record who archived each document and show archived rows in archived collections. ([#494](https://github.com/Automattic/cortext/pull/494))
-* Skip rewriting formula values that didn't change. ([#502](https://github.com/Automattic/cortext/pull/502))
-* Use one vocabulary across the interface. ([#509](https://github.com/Automattic/cortext/pull/509))
-
-Bug fixes:
-
-**Canvas**
-
-* Keep collection pages intact when the editor loads after the page. ([#490](https://github.com/Automattic/cortext/pull/490))
-
-**Collections**
-
-* Show properties on rows archived or trashed before anyone opened them. ([#473](https://github.com/Automattic/cortext/pull/473))
-* Reach collections past the first 100 in pickers and breadcrumbs. ([#478](https://github.com/Automattic/cortext/pull/478))
-* Update rollups when the field they read changes. ([#500](https://github.com/Automattic/cortext/pull/500))
-* Stop the posts endpoint from changing a field's structure. ([#508](https://github.com/Automattic/cortext/pull/508))
-* Show the lock on locked rows and keep their height. ([#511](https://github.com/Automattic/cortext/pull/511))
-* Create every document with the properties block. ([#524](https://github.com/Automattic/cortext/pull/524))
-
-**Shell**
-
-* Say when restoring makes nested documents public again. ([#476](https://github.com/Automattic/cortext/pull/476))
-
-**Other**
-
-* Stop Notion imports and row reordering from writing into hidden collections. ([#479](https://github.com/Automattic/cortext/pull/479))
-* Keep edits made right before archiving or trashing a document. ([#480](https://github.com/Automattic/cortext/pull/480))
-* Prevent documents that open blank from overwriting their content. ([#486](https://github.com/Automattic/cortext/pull/486))
-* Reject REST edits to trashed documents. ([#496](https://github.com/Automattic/cortext/pull/496))
-* Keep inspector labels readable in dark mode. ([#504](https://github.com/Automattic/cortext/pull/504))
-* Show document actions in the collection and row inspectors. ([#505](https://github.com/Automattic/cortext/pull/505))
-* Check read access to a collection before listing its rows. ([#549](https://github.com/Automattic/cortext/pull/549))
-
-= 0.3.0 =
-Enhancements:
-
-**Shell**
-
-* Archiving documents: Add server support (no UI yet). ([#425](https://github.com/Automattic/cortext/pull/425))
-
-**Desktop**
-
-* Desktop: Build the bundled PHP runtime on Windows. ([#408](https://github.com/Automattic/cortext/pull/408))
-
-**Other**
-
-* Upgrade support to WordPress 7.1. ([#447](https://github.com/Automattic/cortext/pull/447))
-* I18n: Prepare Cortext for WordPress.org translations. ([#448](https://github.com/Automattic/cortext/pull/448))
-
-Bug fixes:
-
-**Canvas**
-
-* Keep the block toolbar from covering DataViews menus. ([#418](https://github.com/Automattic/cortext/pull/418))
-
-**Collections**
-
-* Overlapping nested menus in the editor. ([#416](https://github.com/Automattic/cortext/pull/416))
-* Trim the document properties inset to fit the drag handle. ([#417](https://github.com/Automattic/cortext/pull/417))
-* Fix Collection pagination styles. ([#429](https://github.com/Automattic/cortext/pull/429))
-
-**Shell**
-
-* Keep sidebar document titles and icons in sync. ([#449](https://github.com/Automattic/cortext/pull/449))
-
-**Other**
-
-* A11y: Move focus into documents opened from the sidebar. ([#419](https://github.com/Automattic/cortext/pull/419))
-* Keep archived content read-only. ([#430](https://github.com/Automattic/cortext/pull/430))
-* Keep mention icons when moving the caret. ([#431](https://github.com/Automattic/cortext/pull/431))
-
-= 0.2.0 =
-Enhancements:
-
-**Canvas**
-
-* Add inline document mentions. ([#376](https://github.com/Automattic/cortext/pull/376))
-* Add backlinks for document mentions. ([#379](https://github.com/Automattic/cortext/pull/379))
-
-**Collections**
-
-* Add formula fields to collections. ([#274](https://github.com/Automattic/cortext/pull/274))
-
-**Shell**
-
-* Add sidebar settings view mode. ([#385](https://github.com/Automattic/cortext/pull/385))
-* Add experiment controls to Cortext settings. ([#388](https://github.com/Automattic/cortext/pull/388))
-
-**Desktop**
-
-* Desktop: Add desktop auto-updates. ([#381](https://github.com/Automattic/cortext/pull/381))
-* Desktop: authenticate local runtime requests. ([#397](https://github.com/Automattic/cortext/pull/397))
-* Desktop: assign each profile a runtime origin. ([#403](https://github.com/Automattic/cortext/pull/403))
-* Desktop: Remove POSIX dependencies from snapshots and runtime. ([#404](https://github.com/Automattic/cortext/pull/404))
-* Desktop: Build the snapshot on Windows. ([#405](https://github.com/Automattic/cortext/pull/405))
-* Desktop: lock down and test the packaged app. ([#407](https://github.com/Automattic/cortext/pull/407))
-
-**Performance**
-
-* Performance: Calculate table footer totals on the server. ([#378](https://github.com/Automattic/cortext/pull/378))
-* Perf: Lazy-load and paginate the sidebar tree. ([#380](https://github.com/Automattic/cortext/pull/380))
-* Perf: Add an ID-only response for rows. ([#393](https://github.com/Automattic/cortext/pull/393))
-
-= 0.1.1 =
-Patch release for the 0.1 beta line. In this release:
-
-* Added richer demo content entry points for empty workspaces.
-* Fixed row reordering so the first drag works in scrolled collections.
-* Fixed canvas flicker when opening or leaving row documents.
-* Moved the Cortext admin menu below the core WordPress items.
-* Improved release packaging and automation for distributed builds.
-
-= 0.1.0 =
-First public beta. In this release you can:
-
-* Write nested documents in the WordPress block editor.
-* Create typed collections and switch between table, grid, and list views.
-* Edit rows inline, and connect entries with relation fields and rollups.
-* Embed collection views inside documents.
-* Publish Cortext pages with your active WordPress theme.
+= Earlier versions =
+The changelog of 0.4.0 and earlier is at https://github.com/Automattic/cortext/releases.

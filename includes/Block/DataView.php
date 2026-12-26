@@ -14,10 +14,11 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
 use Cortext\Collections\ViewConfig;
+use Cortext\Rest\PublishedViewFilters;
 use Cortext\Rest\RowsFilterQuery;
-use Cortext\Rest\SavedViewToken;
 use Cortext\SubItems;
 use WP_Block;
+use WP_Block_Type_Registry;
 use WP_REST_Request;
 
 final class DataView {
@@ -55,18 +56,18 @@ final class DataView {
 	 * FIXME: parse_blocks does not follow dynamic block references: synced
 	 * patterns (core/block), reusable blocks, and any future template-part-
 	 * style indirection won't be walked. A collection shown only through one
-	 * of those is missed, and visitors of its public view see titles only,
-	 * or no rows when the view filters by a property.
+	 * of those is missed, and visitors of its public view see titles only.
 	 *
 	 * @param string $content       Serialized block content.
 	 * @param int    $collection_id Collection to match.
 	 * @param bool   $shown_only    Whether to skip blocks hidden in the editor,
 	 *                              which the public page leaves out.
-	 * @return array[] Block attributes.
+	 * @return array[] Block attributes, with the defaults rendering adds.
 	 */
 	public static function blocks_for_collection( string $content, int $collection_id, bool $shown_only = false ): array {
-		$matches = array();
-		$walk    = static function ( array $blocks ) use ( &$walk, &$matches, $collection_id, $shown_only ): void {
+		$matches    = array();
+		$block_type = WP_Block_Type_Registry::get_instance()->get_registered( self::BLOCK_NAME );
+		$walk       = static function ( array $blocks ) use ( &$walk, &$matches, $collection_id, $shown_only, $block_type ): void {
 			foreach ( $blocks as $block ) {
 				if ( $shown_only && false === ( $block['attrs']['metadata']['blockVisibility'] ?? null ) ) {
 					continue;
@@ -75,7 +76,7 @@ final class DataView {
 					self::BLOCK_NAME === ( $block['blockName'] ?? null )
 					&& (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id
 				) {
-					$matches[] = $block['attrs'];
+					$matches[] = null === $block_type ? $block['attrs'] : $block_type->prepare_attributes_for_render( $block['attrs'] );
 				}
 				if ( ! empty( $block['innerBlocks'] ) ) {
 					$walk( $block['innerBlocks'] );
@@ -160,19 +161,17 @@ final class DataView {
 		// the first, which opens, brings its first page of rows along.
 		$row_query = new RowsFilterQuery();
 		$schema    = $row_query->field_schema_for( (int) $collection_id );
-		$views     = array();
+		$has_tree  = SubItems::parent_field_id( (int) $collection_id ) > 0;
 		$source_id = (int) ( $block->context['postId'] ?? 0 );
-		$source    = PublicViewFields::source_token( $source_id );
-		$keys      = PublicViewFields::for_source( $source, (int) $collection_id, Document::collection_field_ids( (int) $collection_id ) );
-		$shown     = PublicViewFields::shown_schema( $schema, $keys );
-		$nests     = isset( $keys[ PublicViewFields::SUB_ITEMS ] ) && SubItems::parent_field_id( (int) $collection_id ) > 0;
-		foreach ( self::views_for_block( $attributes, $source_id ) as $index => $view_entry ) {
-			$views[] = array(
-				'slug'  => $view_entry['slug'],
-				'title' => $view_entry['title'],
-				'view'  => $view_entry['view'],
-				'rows'  => self::rows_init( (int) $collection_id, $source, $view_entry['view'], $row_query, $schema, $shown, $nests, 0 === $index ),
-			);
+		$entries   = self::views_for_block( $attributes, $source_id );
+		$signed    = PublishedView::for_views( (int) $collection_id, $source_id, array_column( $entries, 'view' ) );
+		$views     = array();
+		foreach ( $entries as $index => $entry ) {
+			$rows = self::rows_init( (int) $collection_id, $signed[ $index ], $entry['view'], $row_query, $schema, $has_tree, 0 === $index );
+			// The server applies the filters, and what they look for may not
+			// be on the page.
+			unset( $entry['view']['filters'] );
+			$views[] = $entry + array( 'rows' => $rows );
 		}
 
 		// Escape <, >, and & so a saved view or a row containing
@@ -197,61 +196,59 @@ final class DataView {
 	 * How the public view loads its rows, worked out here so the browser's
 	 * first request is already the right one.
 	 *
-	 * `pages` asks the server for one page at a time, with the saved filters
-	 * signed into `query`. `all` loads every row and leaves the
-	 * rest to the browser: the board shows every row, and a group or filter
-	 * the server can't run needs them all.
+	 * The query names the view by its token, and the rows endpoint reads the
+	 * filters, the sort, the grouping and the properties from that.
+	 *
+	 * `pages` asks the server for one page at a time. `all` loads every row of
+	 * the view: the board and the calendar show them all, and a group the
+	 * server can't order by is left to the browser. `error` shows a message
+	 * instead of rows, for a view the server can't filter: showing it without
+	 * its filters would give away rows it leaves out.
 	 *
 	 * For logged-out visitors the first page of the view that opens comes
 	 * along, so it paints without waiting for the network. Logged-in visitors
 	 * fetch it instead: rows can show relations they can read and visitors
 	 * can't, and the page HTML may end up in a cache.
 	 *
-	 * The query names the document the block sits in as `source`, signed: the
-	 * rows endpoint reads that document's blocks to know which properties
-	 * visitors may see. It refuses a sort or group by any other, so the query
-	 * leaves those out.
-	 *
-	 * A table that shows sub-items under their parent asks for the top level
+	 * A table or a list that shows sub-items under their parent asks for the top level
 	 * only, and is `nested`: the browser asks for a row's sub-items, with the
 	 * same query, when someone opens it.
 	 *
 	 * @param int             $collection_id Collection post ID.
-	 * @param string          $source        Signed document the block sits in, see PublicViewFields::source_token().
+	 * @param array           $signed        The view's token and keys, see PublishedView::for_views().
 	 * @param array           $view          A saved view of the block.
 	 * @param RowsFilterQuery $row_query     Row filter compiler.
 	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
-	 * @param array           $shown         The part of the schema visitors may see.
-	 * @param bool            $nests         Whether tables can show the collection's sub-items under their parent.
+	 * @param bool            $has_tree      Whether the collection has sub-items.
 	 * @param bool            $opens         Whether this view opens with the page.
 	 * @return array{url:string,mode:string,nested:bool,query:array,firstPage:array|null}
 	 */
-	private static function rows_init( int $collection_id, string $source, array $view, RowsFilterQuery $row_query, array $schema, array $shown, bool $nests, bool $opens ): array {
-		$query = array(
-			'trait'   => $collection_id,
-			'context' => 'view',
-			'source'  => $source,
-		);
-
-		$sort = self::server_order( $view['sort'] ?? null, $shown );
-		if ( null !== $sort ) {
-			$query['sort'] = $sort;
-		}
-		$group_by = $view['groupBy'] ?? null;
-		$group    = self::server_order( $group_by, $shown );
-		if ( null !== $group ) {
-			$query['group'] = $group;
-		}
-
-		$saved_view = SavedViewToken::args_for( $collection_id, $view );
-		$filters    = $row_query->expand_status_groups( $view['filters'] ?? array(), $schema );
-		$loads_all  = in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true )
-			|| ( ! empty( $group_by['field'] ) && null === self::server_order( $group_by, $schema ) )
-			|| is_wp_error( $row_query->compile_filters( $filters, $schema, $collection_id ) );
-
-		if ( $loads_all ) {
+	private static function rows_init( int $collection_id, array $signed, array $view, RowsFilterQuery $row_query, array $schema, bool $has_tree, bool $opens ): array {
+		$url      = rest_url( ltrim( self::ROWS_ROUTE, '/' ) );
+		$prepared = PublishedViewFilters::prepare( $view['filters'] ?? array(), $schema );
+		$compiled = $row_query->compile_filters( $row_query->expand_status_groups( $prepared['filters'], $schema ), $prepared['schema'], $collection_id );
+		if ( '' === $signed['token'] || is_wp_error( $compiled ) ) {
 			return array(
-				'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
+				'url'       => $url,
+				'mode'      => 'error',
+				'nested'    => false,
+				'query'     => array(),
+				'firstPage' => null,
+			);
+		}
+
+		$query    = array(
+			'trait'              => $collection_id,
+			'context'            => 'view',
+			PublishedView::PARAM => $signed['token'],
+		);
+		$group_by = $view['groupBy'] ?? null;
+		if (
+			in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true )
+			|| ( ! empty( $group_by['field'] ) && null === self::server_order( $group_by, $schema ) )
+		) {
+			return array(
+				'url'       => $url,
 				'mode'      => 'all',
 				'nested'    => false,
 				'query'     => $query + array( 'per_page' => self::MAX_PER_PAGE ),
@@ -259,16 +256,14 @@ final class DataView {
 			);
 		}
 
-		$nested = $nests && PublicViewFields::can_nest( $view );
+		$nested = $has_tree && isset( $signed['keys'][ PublicViewFields::SUB_ITEMS ] );
 		if ( $nested ) {
 			$query['parent'] = '0';
 		}
-		$query += $saved_view + array(
-			'per_page' => min( self::MAX_PER_PAGE, max( 1, (int) ( $view['perPage'] ?? 25 ) ) ),
-		);
+		$query['per_page'] = min( self::MAX_PER_PAGE, max( 1, (int) ( $view['perPage'] ?? 25 ) ) );
 
 		return array(
-			'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
+			'url'       => $url,
 			'mode'      => 'pages',
 			'nested'    => $nested,
 			'query'     => $query,

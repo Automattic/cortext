@@ -103,7 +103,6 @@
 	gap: $grid-unit-10;
 	min-width: 0;
 
-	&__tools,
 	&__actions {
 		display: flex;
 		align-items: center;
@@ -118,18 +117,6 @@
 		color: var(--cortext-text-muted);
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	&__exit.components-button.is-secondary {
-		color: var(--cortext-button-text);
-		box-shadow: inset 0 0 0 $border-width var(--cortext-chrome-border);
-	}
-
-	&__exit.components-button.is-secondary:hover:not(:disabled),
-	&__exit.components-button.is-secondary:focus:not(:disabled) {
-		background: var(--cortext-button-hover-surface);
-		color: var(--cortext-text-strong);
-		box-shadow: inset 0 0 0 $border-width var(--cortext-chrome-border);
 	}
 
 	&__restore.components-button.is-primary {

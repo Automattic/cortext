@@ -30,6 +30,7 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\Lock;
+use Cortext\Media\MediaUses;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -45,9 +46,18 @@ final class Migrations {
 	public const TOP_LEVEL_OPTION = 'cortext_top_level_checked';
 
 	/** Version of the last migration below. */
-	public const DATA_VERSION = 1;
+	public const DATA_VERSION = 2;
+
+	/** Data version from which every post has its files recorded. */
+	public const MEDIA_USES_VERSION = 2;
+
+	/** Last post whose files were recorded, while that isn't finished. */
+	public const MEDIA_USES_OPTION = 'cortext_media_uses_last_post';
 
 	private const BATCH_SIZE = 1000;
+
+	/** Smaller, since it loads content and meta. */
+	private const MEDIA_USES_BATCH_SIZE = 200;
 
 	private const TIME_BUDGET = 2.0;
 
@@ -150,6 +160,7 @@ final class Migrations {
 	private function migrations(): array {
 		return array(
 			1 => array( $this, 'place_old_rows_outside_tree' ),
+			2 => array( $this, 'record_media_uses' ),
 		);
 	}
 
@@ -204,6 +215,20 @@ final class Migrations {
 		}
 
 		return count( $query->posts ) >= $this->batch_size;
+	}
+
+	/**
+	 * Records the files used in content saved before `MediaUses` did it on
+	 * every save. Posts of any type count, so the place reached is stored.
+	 */
+	private function record_media_uses(): bool {
+		$last = MediaUses::record_batch( (int) get_option( self::MEDIA_USES_OPTION ), min( $this->batch_size, self::MEDIA_USES_BATCH_SIZE ) );
+		if ( 0 === $last ) {
+			delete_option( self::MEDIA_USES_OPTION );
+			return false;
+		}
+		update_option( self::MEDIA_USES_OPTION, $last );
+		return true;
 	}
 
 	/**

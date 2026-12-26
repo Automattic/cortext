@@ -114,9 +114,9 @@ final class Materializer {
 	 *
 	 * @param WP_Post         $row      Row the formula belongs to.
 	 * @param int             $field_id Formula field id.
-	 * @param LiveValues|null $live     For public reads: calculates the
-	 *                                  volatile formulas this one reads too,
-	 *                                  instead of reading their stored values.
+	 * @param LiveValues|null $live     Calculates the volatile formulas this
+	 *                                  one reads too, instead of reading their
+	 *                                  stored values.
 	 */
 	public static function formula_value( WP_Post $row, int $field_id, ?LiveValues $live = null ): mixed {
 		$ast = self::stored_ast( $field_id );

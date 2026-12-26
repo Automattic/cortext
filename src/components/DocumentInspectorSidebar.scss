@@ -1,10 +1,14 @@
 @use "@wordpress/base-styles/variables" as *;
 
+// Each panel draws only the line under it. WordPress gives them one above
+// too and overlaps those of neighbors, but InspectorFrame groups the panels,
+// and between groups both would show.
 .cortext-document-inspector {
 
 	.components-panel__body {
+		margin-top: 0;
+		border-top-width: 0;
 		border-bottom-color: var(--cortext-canvas-border);
-		border-top-color: var(--cortext-canvas-border);
 	}
 }
 
@@ -163,7 +167,7 @@
 // panels.
 .cortext-document-inspector__dates {
 	padding: $grid-unit-20;
-	border-bottom: $border-width solid var(--cortext-chrome-border);
+	border-bottom: $border-width solid var(--cortext-canvas-border);
 
 	.cortext-document-edited__details {
 		min-width: 0;

@@ -1,4 +1,7 @@
-import { closestToward } from '../../../../src/components/graph/graphNavigation';
+import {
+	closestToward,
+	isInView,
+} from '../../../../src/components/graph/graphNavigation';
 
 const RIGHT = [ 1, 0 ];
 const from = { id: 1, x: 0, y: 0 };
@@ -38,5 +41,22 @@ describe( 'closestToward', () => {
 		expect(
 			closestToward( from, [ unlinked, linked ], RIGHT, new Set( [ 3 ] ) )
 		).toBe( unlinked );
+	} );
+} );
+
+describe( 'isInView', () => {
+	const transform = { x: 100, y: 50, k: 2 };
+	const size = { width: 400, height: 300 };
+
+	it( 'says whether a document falls inside the map', () => {
+		expect( isInView( { x: 100, y: 50 }, transform, size ) ).toBe( true );
+		expect( isInView( { x: 200, y: 50 }, transform, size ) ).toBe( false );
+	} );
+
+	it( 'leaves out documents too close to an edge', () => {
+		const node = { x: 140, y: 50 };
+
+		expect( isInView( node, transform, size ) ).toBe( true );
+		expect( isInView( node, transform, size, 60 ) ).toBe( false );
 	} );
 } );

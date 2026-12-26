@@ -13,15 +13,16 @@ import { notifyBacklinksChanged } from '../../hooks/backlinksInvalidation';
 import { TEMPLATE_REFERENCES_CSS } from '../../templates/editorStyles';
 import { DOCUMENT_PEEK_KIND, TEMPLATE_PEEK_KIND, getPeekKind } from './kinds';
 
-// Saves the open document right away. Hands the peek { flush, discard,
-// hasPendingEdits, postId, postType } through onApi while the pane is active;
-// discarding drops the editor's unsaved changes. `flushMore` is any other
-// save the peek must wait for before it leaves; `afterSave` runs after each
-// save.
+// Saves the open document after a pause, as a full page does, though leaving
+// never waits between saves. Hands the peek { flush, discard, hasPendingEdits,
+// postId, postType } through onApi while the pane is active; discarding drops
+// the editor's unsaved changes. `flushMore` is any other save the peek must
+// wait for before it leaves; `afterSave` runs after each save.
 function PeekSaveBridge( {
 	afterSave,
 	flushMore,
 	isActive = true,
+	isSavePaused,
 	onApi,
 	onSaved,
 	postId,
@@ -29,8 +30,8 @@ function PeekSaveBridge( {
 	recentTarget,
 } ) {
 	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
-		debounceMs: 0,
-		minSaveIntervalMs: 0,
+		flushIntervalMs: 0,
+		isPaused: isSavePaused,
 		recentTarget,
 	} );
 	const { resetPost } = useDispatch( editorStore );

@@ -307,7 +307,7 @@
 	// unavailable. Desktop fine pointers hide them below until hover/focus.
 	&__section-action.components-button {
 		opacity: 1;
-		transition: opacity var(--cortext-transition-fast) ease;
+		transition: opacity var(--cortext-transition-fast) ease, var(--cortext-press-release);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -498,6 +498,8 @@
 		&.is-selected {
 			background: var(--cortext-row-selected-surface);
 			box-shadow: var(--cortext-row-selected-shadow);
+			// The icon of the looks that don't take the accent follows it.
+			color: var(--cortext-row-selected-text);
 
 			/* stylelint-disable-next-line no-descending-specificity */
 			// Its color is set with the other title states in _shell-root.scss.
@@ -555,6 +557,18 @@
 		background: var(--cortext-sidebar-surface);
 	}
 
+	// Below the place it will land on and to its side, so the line or the
+	// outline there and the title beside it stay in sight. It slides onto the
+	// place as it lands (useDropLanding).
+	&__drag-lift--aside {
+		translate: $grid-unit-30 calc(var(--cortext-row-height) + 2px);
+
+		&:dir(rtl) {
+			translate: -$grid-unit-30 calc(var(--cortext-row-height) + 2px);
+		}
+	}
+
+	&__drag-box,
 	&__drag-copy {
 		cursor: grabbing;
 	}
@@ -880,6 +894,18 @@
 
 		.cortext-sidebar__quick-action-kbd {
 			display: none;
+		}
+
+		// Beside the actions button, a tap meant for it added a document. Its
+		// menu adds them too, so it takes the room.
+		.cortext-sidebar__add-child {
+			display: none;
+		}
+
+		.cortext-sidebar__menu.components-button {
+			width: 44px;
+			height: var(--cortext-row-height);
+			justify-content: center;
 		}
 	}
 

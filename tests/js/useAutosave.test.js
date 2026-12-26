@@ -399,6 +399,52 @@ describe( 'useAutosave: debounce', () => {
 		expect( savePost ).not.toHaveBeenCalled();
 	} );
 
+	it( 'saves nothing while paused, even when flushed, and asks before leaving', async () => {
+		const savePost = jest.fn();
+		useDispatch.mockReturnValue( { savePost } );
+		setStoreState( { isDirty: true } );
+
+		const { result } = renderHook( () =>
+			useAutosave( { isPaused: true } )
+		);
+		await act( async () => {
+			jest.advanceTimersByTime( 5000 );
+			await result.current.flushNow();
+		} );
+		const leave = new Event( 'beforeunload', { cancelable: true } );
+		act( () => {
+			window.dispatchEvent( leave );
+		} );
+
+		expect( savePost ).not.toHaveBeenCalled();
+		expect( leave.defaultPrevented ).toBe( true );
+	} );
+
+	it( 'tries a failed save again once it is no longer paused', () => {
+		const savePost = jest.fn();
+		useDispatch.mockReturnValue( {
+			savePost,
+			createErrorNotice: jest.fn(),
+		} );
+		setStoreState( { isDirty: true } );
+		const { rerender } = renderHook(
+			( { isPaused } ) => useAutosave( { isPaused } ),
+			{ initialProps: { isPaused: false } }
+		);
+		simulateFailedEditorSave( () => rerender( { isPaused: false } ), {
+			isDirty: true,
+		} );
+		savePost.mockClear();
+
+		rerender( { isPaused: true } );
+		rerender( { isPaused: false } );
+		act( () => {
+			jest.advanceTimersByTime( 5000 );
+		} );
+
+		expect( savePost ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'does not autosave a locked document', () => {
 		const savePost = jest.fn();
 		useDispatch.mockReturnValue( { savePost } );
@@ -838,6 +884,42 @@ describe( 'useAutosave: flush triggers', () => {
 		} );
 
 		expect( savePost ).toHaveBeenCalledTimes( 3 );
+	} );
+
+	it( 'saves what was typed during a save without waiting when a flush has no interval', async () => {
+		let resolveFirstSave;
+		const savePost = jest
+			.fn()
+			.mockImplementationOnce(
+				() =>
+					new Promise( ( resolve ) => {
+						resolveFirstSave = resolve;
+					} )
+			)
+			.mockResolvedValueOnce();
+		const editPost = jest.fn( () => {
+			storeState = { ...storeState, isDirty: true };
+			simulateEdit();
+		} );
+		useDispatch.mockReturnValue( { savePost, editPost } );
+		setStoreState( { isDirty: true, editedContent: 'first' } );
+
+		const { result } = renderHook( () =>
+			useAutosave( { flushIntervalMs: 0 } )
+		);
+		const flushPromise = result.current.flushNow();
+		simulateEdit();
+		storeState = {
+			...storeState,
+			isDirty: false,
+			editedContent: 'second',
+		};
+		await act( async () => {
+			resolveFirstSave();
+			await expect( flushPromise ).resolves.toBe( true );
+		} );
+
+		expect( savePost ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'throttles overlapping flush attempts to the minimum interval', async () => {

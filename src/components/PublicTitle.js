@@ -6,7 +6,7 @@ import { SUB_ITEMS_ERROR } from '../hooks/usePublicSubItems';
 import DocumentIconView, { parseDocumentIcon } from './DocumentIconView';
 import SubItemsToggle, { SubItemsLevel } from './SubItemsToggle';
 
-// Set while a published table shows sub-items under their parent, see
+// Set while a published view shows sub-items under their parent, see
 // usePublicSubItems().
 export const PublicSubItemsContext = createContext( null );
 
@@ -21,16 +21,22 @@ function TitleIcon( { item } ) {
 	) : null;
 }
 
+// Where a row's title or a related document's chip leads: its page, when
+// readers can open it.
+export const publicRowLink = ( ref ) =>
+	/^https?:\/\//i.test( ref?.link ?? '' ) ? ref.link : '';
+
 // A row's title in a published view. A row readers can open links to its page.
 export default function PublicTitle( { item } ) {
 	const subItems = useContext( PublicSubItemsContext );
 	const levelId = useInstanceId( PublicTitle, 'cortext-public-title-level' );
 	const depth = subItems?.depths.get( item?.id ) ?? 0;
 	const text = item?.title?.rendered?.trim() || __( '(untitled)', 'cortext' );
-	const label = item?.link ? (
+	const link = publicRowLink( item );
+	const label = link ? (
 		<a
 			className="cortext-public-row-link"
-			href={ item.link }
+			href={ link }
 			aria-describedby={ depth > 0 ? levelId : undefined }
 		>
 			{ text }
@@ -52,8 +58,8 @@ export default function PublicTitle( { item } ) {
 		<div
 			className="cortext-title-cell--nested"
 			style={ { '--cortext-sub-item-depth': depth } }
+			data-sub-item-depth={ depth }
 		>
-			<SubItemsLevel id={ levelId } depth={ depth } />
 			<SubItemsToggle item={ item } subItems={ subItems } />
 			<span className="cortext-public-title">
 				{ title }
@@ -63,6 +69,7 @@ export default function PublicTitle( { item } ) {
 					</span>
 				) : null }
 			</span>
+			<SubItemsLevel id={ levelId } depth={ depth } />
 		</div>
 	);
 }

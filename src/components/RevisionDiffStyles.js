@@ -1,5 +1,4 @@
 import { privateApis as blockEditorPrivateApis } from '@wordpress/block-editor';
-import { VisuallyHidden } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { useEffect, useRef, useState } from '@wordpress/element';
@@ -69,7 +68,7 @@ const REVISION_DIFF_STYLES = `
 		border-radius: 4px;
 		background: ${ CHANGED };
 	}
-	/* On a phone with several changes, the one the bar names stands out. */
+	/* With several changes, the one the reader is at stands out. */
 	[data-cortext-change="other"]:not(.cortext-row-detail__property).is-revision-modified {
 		outline-color: color-mix(in srgb, ${ CHANGED_LINE } 45%, transparent) !important;
 	}
@@ -115,8 +114,8 @@ const REVISION_DIFF_STYLES = `
 	}
 `;
 
-// Hidden descriptions the diff marks point to, as core's revisions canvas
-// renders them; a screen reader announces them with each mark.
+// Hidden descriptions the diff marks point to; a screen reader announces them
+// with each mark. Hidden for everyone, so they stay out of copied text.
 const DIFF_DESCRIPTION_IDS = {
 	removed: 'revision-diff-removed-desc',
 	added: 'revision-diff-added-desc',
@@ -284,7 +283,7 @@ export default function RevisionDiffStyles() {
 		__unstableType: 'svgs',
 	} );
 
-	// Says which version the marks in the canvas are for (see RevisionBar).
+	// Says which version the marks in the canvas are for (see useVersionChanges).
 	const anchorRef = useRef();
 	useEffect( () => {
 		const root = anchorRef.current?.ownerDocument.documentElement;
@@ -298,12 +297,12 @@ export default function RevisionDiffStyles() {
 	}, [ revisionId, showDiff ] );
 
 	return showDiff ? (
-		<VisuallyHidden ref={ anchorRef }>
+		<div ref={ anchorRef } hidden>
 			{ DIFF_FORMAT_TYPES.map( ( { name, title, description } ) => (
 				<span key={ name } id={ description }>
 					{ title }
 				</span>
 			) ) }
-		</VisuallyHidden>
+		</div>
 	) : null;
 }

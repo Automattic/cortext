@@ -79,7 +79,9 @@ function filterInfo( filter, fieldInfo ) {
 	return filter?.field ? fieldInfo.get( filter.field ) : undefined;
 }
 
-function hasUsableFilterValue( filter ) {
+// Whether a filter has all it needs to leave rows out. One just added, or
+// cleared, has no value yet.
+export function hasUsableFilterValue( filter ) {
 	const operator = filter?.operator;
 	if (
 		operator === 'isEmpty' ||

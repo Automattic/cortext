@@ -94,6 +94,26 @@ test.describe( 'Mobile navigation', () => {
 		await expect( sidebar ).toBeHidden();
 	} );
 
+	test( "adds inside a document only from the document's menu", async ( {
+		page,
+	} ) => {
+		await page.getByRole( 'button', { name: 'Open sidebar' } ).click();
+		const row = page.locator(
+			`#cortext-sidebar [data-cortext-document-id="${ documents[ 1 ].id }"]`
+		);
+		const actions = row.getByRole( 'button', { name: /^Actions for/ } );
+		await expect( actions ).toBeVisible();
+		await expect(
+			row.getByRole( 'button', { name: /^New document inside/ } )
+		).toBeHidden();
+		expect( ( await actions.boundingBox() ).width ).toBe( 44 );
+
+		await actions.click();
+		await expect(
+			page.getByRole( 'menuitem', { name: 'Add blank document' } )
+		).toBeVisible();
+	} );
+
 	test( 'stays open for the lists that live in the sidebar', async ( {
 		page,
 	} ) => {

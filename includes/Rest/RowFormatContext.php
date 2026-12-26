@@ -49,8 +49,9 @@ final class RowFormatContext {
 	public bool $person_avatars = true;
 
 	/**
-	 * Whether guests in person values carry their email. Only editors see
-	 * it, so they can save the guest back without losing it.
+	 * Whether guests in person values carry their email. Only people who can
+	 * edit the collection see it, so they can save the guest back without
+	 * losing it.
 	 *
 	 * @var bool
 	 */
@@ -80,8 +81,8 @@ final class RowFormatContext {
 	public array $child_counts = array();
 
 	/**
-	 * Calculates volatile formulas for public reads, which don't store them.
-	 * Null for the editor, whose reads store fresh values first.
+	 * Calculates volatile formulas for the reader, without storing them. Null
+	 * for editor reads that can use the stored values, which refresh first.
 	 *
 	 * @var LiveValues|null
 	 */

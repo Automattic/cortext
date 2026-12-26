@@ -1090,6 +1090,92 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		remove_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10 );
 	}
 
+	public function test_only_people_who_use_cortext_read_a_published_collections_fields(): void {
+		$field = new Field();
+		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-field-readers' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Notes',
+				'type'  => 'text',
+			)
+		)->get_data()['id'];
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_status' => 'publish',
+			)
+		);
+
+		foreach ( array(
+			'author'      => 200,
+			'contributor' => 403,
+			'subscriber'  => 403,
+		) as $role => $status ) {
+			wp_set_current_user( $this->create_user( $role ) );
+			$response = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_fields/{$field_id}" ) );
+			$this->assertSame( $status, $response->get_status(), $role );
+		}
+
+		remove_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10 );
+	}
+
+	public function test_a_field_follows_its_collection_whatever_its_status(): void {
+		$field = new Field();
+		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$published = $this->create_collection_with_slug( 'Tasks', 'tasks-published-fields' );
+		$private   = $this->create_collection_with_slug( 'Plans', 'plans-published-fields' );
+		$field_ids = array();
+		foreach ( array( $published, $private ) as $collection_id ) {
+			$field_id = (int) $this->create_field(
+				$collection_id,
+				array(
+					'title' => 'Notes',
+					'type'  => 'text',
+				)
+			)->get_data()['id'];
+			wp_update_post(
+				array(
+					'ID'          => $field_id,
+					'post_status' => 'publish',
+				)
+			);
+			$field_ids[] = $field_id;
+		}
+		wp_update_post(
+			array(
+				'ID'          => $published,
+				'post_status' => 'publish',
+			)
+		);
+		$editor_id = get_current_user_id();
+
+		foreach ( array(
+			array( 0, array( 401, 401 ), array() ),
+			array( $this->create_user( 'subscriber' ), array( 403, 403 ), array() ),
+			array( $this->create_user( 'author' ), array( 200, 403 ), array( $field_ids[0] ) ),
+			array( $editor_id, array( 200, 200 ), $field_ids ),
+		) as [ $user_id, $statuses, $listed ] ) {
+			wp_set_current_user( $user_id );
+			foreach ( $field_ids as $index => $field_id ) {
+				$response = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_fields/{$field_id}" ) );
+				$this->assertSame( $statuses[ $index ], $response->get_status() );
+			}
+
+			$list = new WP_REST_Request( 'GET', '/wp/v2/crtxt_fields' );
+			$list->set_param( 'include', $field_ids );
+			$response = rest_do_request( $list );
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertEqualsCanonicalizing( $listed, wp_list_pluck( $response->get_data(), 'id' ) );
+			$this->assertSame( count( $listed ), (int) $response->get_headers()['X-WP-Total'] );
+		}
+
+		remove_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10 );
+	}
+
 	public function test_a_collection_cannot_list_a_field_it_does_not_own(): void {
 		$field = new Field();
 		add_filter( 'map_meta_cap', array( $field, 'map_field_caps_to_collection' ), 10, 4 );
@@ -1290,6 +1376,82 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'cortext_relation_target_forbidden', $response->get_data()['code'] );
 		$this->assertSame( $source_fields, get_post_meta( $source_collection_id, 'cortext_fields', false ) );
 		$this->assertSame( $target_fields, get_post_meta( $target_collection_id, 'cortext_fields', false ) );
+	}
+
+	public function test_formulas_only_read_collections_their_author_can_read(): void {
+		$fixture = $this->fixture_reading_a_private_collection( 'formula' );
+		$fields  = get_post_meta( $fixture['source'], 'cortext_fields', false );
+		$own     = array(
+			'title'      => 'Own',
+			'type'       => 'formula',
+			'expression' => '1 + 1',
+		);
+		$reads   = array(
+			'prop("Invoices").map(current.prop("Amount")).sum()',
+			'prop("Invoices").map(current.prop("Title")).join(", ")',
+			'prop("Total") + 1',
+		);
+
+		foreach ( $reads as $expression ) {
+			$response = $this->create_field( $fixture['source'], array( 'expression' => $expression ) + $own );
+			$this->assertSame( 403, $response->get_status(), $expression );
+			$this->assertSame( 'cortext_field_target_forbidden', $response->get_data()['code'] );
+		}
+		$this->assertSame( $fields, get_post_meta( $fixture['source'], 'cortext_fields', false ) );
+
+		$own_id = (int) $this->create_field( $fixture['source'], $own )->get_data()['id'];
+		foreach ( $reads as $expression ) {
+			$this->assertSame( 403, $this->update_formula( $own_id, array( 'expression' => $expression ) )->get_status(), $expression );
+		}
+		$this->assertSame( '1 + 1', get_post_meta( $own_id, 'expression', true ) );
+
+		// Publishing the collection lets everyone read it.
+		wp_update_post(
+			array(
+				'ID'          => $fixture['target'],
+				'post_status' => 'publish',
+			)
+		);
+		$this->assertSame( 200, $this->update_formula( $own_id, array( 'expression' => $reads[0] ) )->get_status() );
+	}
+
+	public function test_rollups_only_read_collections_their_author_can_read(): void {
+		$fixture = $this->fixture_reading_a_private_collection( 'rollup' );
+		$fields  = get_post_meta( $fixture['source'], 'cortext_fields', false );
+		$config  = array(
+			'rollup_relation_field_id' => $fixture['relation'],
+			'rollup_target_field_id'   => $fixture['stage'],
+			'rollup_aggregator'        => 'show_original',
+		);
+
+		$responses = array(
+			$this->create_field(
+				$fixture['source'],
+				array(
+					'title' => 'Stages',
+					'type'  => 'rollup',
+				) + $config
+			),
+			$this->update_rollup( $fixture['rollup'], $config ),
+		);
+		foreach ( $responses as $response ) {
+			$this->assertSame( 403, $response->get_status() );
+			$this->assertSame( 'cortext_field_target_forbidden', $response->get_data()['code'] );
+		}
+		$this->assertSame( $fields, get_post_meta( $fixture['source'], 'cortext_fields', false ) );
+		$this->assertSame( 'sum', get_post_meta( $fixture['rollup'], 'rollup_aggregator', true ) );
+	}
+
+	public function test_a_rollup_shows_its_options_to_readers_of_the_related_collection(): void {
+		$fixture = $this->fixture_reading_a_private_collection( 'options' );
+		$stored  = get_post_meta( $fixture['stages'], 'rollup_target_options', true );
+		$this->assertStringContainsString( 'Signed', $stored );
+
+		$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_fields/{$fixture['stages']}" );
+		$request->set_param( 'context', 'edit' );
+		$this->assertSame( '', rest_do_request( $request )->get_data()['meta']['rollup_target_options'] );
+		wp_set_current_user( (int) get_post_field( 'post_author', $fixture['target'] ) );
+		$this->assertSame( $stored, rest_do_request( $request )->get_data()['meta']['rollup_target_options'] );
 	}
 
 	public function test_create_relation_rolls_back_source_when_reverse_attach_fails(): void {
@@ -4941,6 +5103,54 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		)->get_data()['id'];
 
 		return compact( 'source', 'target', 'relation', 'amount', 'rollup' );
+	}
+
+	/**
+	 * `rollup_fixture()` with an editor's private Invoices, a `Stage` select
+	 * and a rollup of it, and Projects handed to the author signed in after.
+	 *
+	 * @param string $suffix Slug suffix that keeps fixtures apart.
+	 * @return array<string,int>
+	 */
+	private function fixture_reading_a_private_collection( string $suffix ): array {
+		add_filter( 'map_meta_cap', array( new Field(), 'map_field_caps_to_collection' ), 10, 4 );
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture           = $this->rollup_fixture( $suffix );
+		$fixture['stage']  = (int) $this->create_field(
+			$fixture['target'],
+			array(
+				'title'   => 'Stage',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'signed',
+						'label' => 'Signed',
+					),
+				),
+			)
+		)->get_data()['id'];
+		$fixture['stages'] = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                    => 'Stages',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => $fixture['stage'],
+				'rollup_aggregator'        => 'show_original',
+			)
+		)->get_data()['id'];
+
+		$author = $this->create_user( 'author' );
+		foreach ( array( 'source', 'target' ) as $side ) {
+			$changes = array(
+				'ID'          => $fixture[ $side ],
+				'post_status' => 'private',
+			);
+			wp_update_post( 'source' === $side ? $changes + array( 'post_author' => $author ) : $changes );
+		}
+		wp_set_current_user( $author );
+
+		return $fixture;
 	}
 
 	private function update_formula( int $field_id, array $body ) {

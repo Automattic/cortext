@@ -88,9 +88,17 @@ final class Templates {
 		return TextValue::normalize( $value );
 	}
 
-	public function create( array $payload ) {
-		if ( self::adds_hidden_links( self::sanitize_field_values( $payload['field_values'] ?? array() ), array() ) ) {
-			return Relations::hidden_collection_error();
+	/**
+	 * Creates a template.
+	 *
+	 * @param array               $payload Template data from the request.
+	 * @param array<string,mixed> $copied  Field values of the template it copies, which it can keep.
+	 * @return array|WP_Error The new template.
+	 */
+	public function create( array $payload, array $copied = array() ) {
+		$error = self::new_values_error( self::sanitize_field_values( $payload['field_values'] ?? array() ), $copied );
+		if ( $error instanceof WP_Error ) {
+			return $error;
 		}
 		$normalized = $this->normalize_template_payload( $payload, true );
 		if ( $normalized instanceof WP_Error ) {
@@ -137,8 +145,9 @@ final class Templates {
 		}
 
 		$current = $this->template_meta( $template );
-		if ( self::adds_hidden_links( self::sanitize_field_values( $payload['field_values'] ?? array() ), $current['field_values'] ) ) {
-			return Relations::hidden_collection_error();
+		$error   = self::new_values_error( self::sanitize_field_values( $payload['field_values'] ?? array() ), $current['field_values'] );
+		if ( $error instanceof WP_Error ) {
+			return $error;
 		}
 
 		$merged = array_merge(
@@ -289,7 +298,8 @@ final class Templates {
 					__( 'Copy of %s', 'cortext' ),
 					'' === $title ? __( 'Untitled template', 'cortext' ) : $title
 				),
-			)
+			),
+			$field_values
 		);
 	}
 
@@ -360,8 +370,9 @@ final class Templates {
 				'collection_id' => 0,
 				'field_values'  => array(),
 			);
-		if ( self::adds_hidden_links( self::sanitize_field_values( $meta[ TemplatePostType::META_FIELD_VALUES ] ?? array() ), $current['field_values'] ) ) {
-			return Relations::hidden_collection_error();
+		$error   = self::new_values_error( self::sanitize_field_values( $meta[ TemplatePostType::META_FIELD_VALUES ] ?? array() ), $current['field_values'] );
+		if ( $error instanceof WP_Error ) {
+			return $error;
 		}
 
 		$normalized = $this->normalize_template_payload(
@@ -561,6 +572,10 @@ final class Templates {
 		$override_values = self::sanitize_field_values( $args['field_values'] ?? array() );
 		$template_values = $this->normalize_field_values_for_collection( $collection_id, $meta['field_values'], false );
 		$override_values = $this->normalize_field_values_for_collection( $collection_id, $override_values, false );
+		$error           = self::files_and_people_error( $override_values, $template_values );
+		if ( $error instanceof WP_Error ) {
+			return $error;
+		}
 		// Guests and coordinates belong to the value they came with.
 		foreach ( array_keys( $override_values ) as $key ) {
 			$field_id = (int) substr( $key, 6 );
@@ -701,6 +716,44 @@ final class Templates {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Says why the values sent for a template can't be saved, or null when
+	 * they can. What the template already has stays.
+	 *
+	 * @param array<string,mixed> $sent   Field values sent, keyed `field-<id>`.
+	 * @param array<string,mixed> $stored Field values the template has.
+	 */
+	private static function new_values_error( array $sent, array $stored ): ?WP_Error {
+		return self::adds_hidden_links( $sent, $stored )
+			? Relations::hidden_collection_error()
+			: self::files_and_people_error( $sent, $stored );
+	}
+
+	/**
+	 * Checks the files and people in `$sent` that `$stored` doesn't have, as
+	 * when saving them on a document.
+	 *
+	 * @param array<string,mixed> $sent   Field values sent, keyed `field-<id>`.
+	 * @param array<string,mixed> $stored Field values the template has.
+	 */
+	private static function files_and_people_error( array $sent, array $stored ): ?WP_Error {
+		foreach ( $sent as $key => $value ) {
+			$field_id = str_starts_with( (string) $key, 'field-' ) ? (int) substr( (string) $key, 6 ) : 0;
+			$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
+			if ( 'files' !== $type && 'person' !== $type ) {
+				continue;
+			}
+			$ids = array_filter( array_map( 'intval', (array) $value ) );
+			foreach ( array_diff( $ids, array_map( 'intval', (array) ( $stored[ $key ] ?? array() ) ) ) as $id ) {
+				$error = Document::file_or_person_error( (string) $key, $type, $id );
+				if ( $error instanceof WP_Error ) {
+					return $error;
+				}
+			}
+		}
+		return null;
 	}
 
 	private static function is_hidden_link_field( string $key ): bool {

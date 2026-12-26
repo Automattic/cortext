@@ -7,6 +7,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 async function deleteIfCreated( requestUtils, path ) {
 	try {
 		await requestUtils.rest( {
@@ -30,7 +32,42 @@ async function openCollection( { admin, page }, id ) {
 	);
 }
 
-test.describe( 'Sub-items in a table', () => {
+// A collection whose twenty rows, "Row 1." to "Row 20.", don't fit on screen.
+async function createLongTable( requestUtils ) {
+	const documentsPath = '/wp/v2/crtxt_documents';
+	const rows = [];
+	const collection = await requestUtils.rest( {
+		method: 'POST',
+		path: documentsPath,
+		data: {
+			title: 'E2E Dragging while scrolling',
+			status: 'private',
+			cortext_collection: true,
+		},
+	} );
+	for ( let i = 1; i <= 20; i++ ) {
+		rows.push(
+			await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: `Row ${ i }.`,
+					status: 'private',
+					cortext_trait: collection.id,
+				},
+			} )
+		);
+	}
+	return { collection, rows };
+}
+
+async function deleteLongTable( requestUtils, table ) {
+	for ( const { id } of table ? [ ...table.rows, table.collection ] : [] ) {
+		await deleteIfCreated( requestUtils, `/wp/v2/crtxt_documents/${ id }` );
+	}
+}
+
+test.describe( 'Sub-items', () => {
 	test( 'shows sub-items under their open parent and adds one from a row', async ( {
 		admin,
 		editor,
@@ -515,7 +552,8 @@ test.describe( 'Sub-items in a table', () => {
 							)
 					)
 					.toEqual( expected );
-			// `at` is how far down the target row; `shift`, sideways.
+			// `at` is how far down the target row; `shift`, sideways once
+			// it's there. The way there drifts, which doesn't count.
 			const drag = async ( title, target, at, shift = 0 ) => {
 				await row( title ).hover();
 				const from = await handle( title ).boundingBox();
@@ -525,12 +563,19 @@ test.describe( 'Sub-items in a table', () => {
 				await page.mouse.down();
 				await page.mouse.move( x + 3, y + 5, { steps: 3 } );
 				const to = await row( target ).boundingBox();
-				await page.mouse.move( x + shift, to.y + to.height * at, {
-					steps: 10,
-				} );
+				const height = to.y + to.height * at;
+				await page.mouse.move( x + 30, height, { steps: 10 } );
+				await page.mouse.move( x + 30 + shift, height, { steps: 5 } );
 				await expect(
-					editor.canvas.locator( '.cortext-row-drop-placeholder' )
+					editor.canvas
+						.locator( '.cortext-row-drop-placeholder' )
+						.first()
 				).toBeVisible();
+				await expect(
+					editor.canvas.locator(
+						'.cortext-row-drop-placeholder--parent'
+					)
+				).toHaveCount( shift > 0 ? 1 : 0 );
 				await page.mouse.up();
 			};
 			const reordered = () =>
@@ -568,8 +613,8 @@ test.describe( 'Sub-items in a table', () => {
 				created.Launch.id,
 			] );
 
-			// Onto a row: a sub-item of it.
-			await move( 'Budget', 'Hiring', 0.5 );
+			// To the right: a sub-item of the row above.
+			await move( 'Budget', 'Budget', 0.5, 45 );
 			await expectRows( [
 				'Launch',
 				'-Landing page',
@@ -582,7 +627,7 @@ test.describe( 'Sub-items in a table', () => {
 			] );
 
 			// To the left: out of its parent. Undo brings back both.
-			await move( 'Press kit', 'Press kit', 0.5, -60 );
+			await move( 'Press kit', 'Press kit', 0.5, -80 );
 			const out = [
 				'Launch',
 				'-Landing page',
@@ -616,6 +661,7 @@ test.describe( 'Sub-items in a table', () => {
 			await expect(
 				announced.filter( { hasText: 'Picked up Press kit.' } )
 			).toBeAttached();
+			await waitForDragKeys( page );
 			await page.keyboard.press( 'ArrowLeft' );
 			await expect(
 				announced.filter( {
@@ -639,7 +685,7 @@ test.describe( 'Sub-items in a table', () => {
 						body: '{"code":"error","message":"No"}',
 					} )
 			);
-			await drag( 'Press kit', 'Launch', 0.5 );
+			await drag( 'Press kit', 'Press kit', 0.5, 85 );
 			await expect(
 				page.locator( '.components-snackbar' ).filter( {
 					hasText: "Couldn't move the document",
@@ -669,6 +715,304 @@ test.describe( 'Sub-items in a table', () => {
 					`${ documentsPath }/${ collection.id }`
 				);
 			}
+		}
+	} );
+
+	test( 'nests a list the same way, with rows named after their title and level', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const documentsPath = '/wp/v2/crtxt_documents';
+		let collection;
+		let subItems;
+		const created = {};
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: documentsPath,
+				data: {
+					title: 'E2E Sub-items list',
+					status: 'private',
+					cortext_collection: true,
+				},
+			} );
+			( { sub_items: subItems } = await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/collections/${ collection.id }/sub-items`,
+				data: { enabled: true },
+			} ) );
+			for ( const [ title, parent ] of [
+				[ 'Launch' ],
+				[ 'Hiring' ],
+				[ 'Press kit', 'Launch' ],
+			] ) {
+				created[ title ] = await requestUtils.rest( {
+					method: 'POST',
+					path: documentsPath,
+					data: {
+						title,
+						status: 'private',
+						cortext_trait: collection.id,
+						meta: parent
+							? {
+									[ subItems.parent_field ]: [
+										created[ parent ].id,
+									],
+							  }
+							: {},
+					},
+				} );
+			}
+
+			await openCollection( { admin, page }, collection.id );
+			await editor.canvas
+				.getByRole( 'button', { name: 'Layout' } )
+				.click();
+			await page.getByRole( 'menuitemradio', { name: 'List' } ).click();
+			const list = editor.canvas.locator( '.dataviews-view-list' );
+			const titles = list.locator(
+				'.cortext-title-cell .cortext-cell-readonly'
+			);
+			const row = ( title ) =>
+				list.getByRole( 'row' ).filter( { hasText: title } );
+			await expect( titles ).toHaveText( [ 'Launch', 'Hiring' ] );
+
+			// The arrow opens the sub-items, not the document.
+			const address = page.url();
+			await list.getByRole( 'button', { name: 'Expand Launch' } ).click();
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Press kit',
+				'Hiring',
+			] );
+			expect( page.url() ).toBe( address );
+			await expect(
+				list.getByRole( 'button', { name: 'Launch', exact: true } )
+			).toBeVisible();
+			await expect(
+				list.getByRole( 'button', {
+					name: 'Press kit Hierarchy level 2',
+					exact: true,
+				} )
+			).toBeVisible();
+
+			// Past another row and to the right, it becomes its sub-item.
+			await row( 'Press kit' ).hover();
+			const from = await row( 'Press kit' )
+				.locator( '.cortext-row-drag-handle' )
+				.boundingBox();
+			const x = from.x + from.width / 2;
+			const y = from.y + from.height / 2;
+			await page.mouse.move( x, y );
+			await page.mouse.down();
+			await page.mouse.move( x + 3, y + 5, { steps: 3 } );
+			const to = await row( 'Hiring' ).boundingBox();
+			const height = to.y + to.height * 0.9;
+			await page.mouse.move( x, height, { steps: 10 } );
+			await page.mouse.move( x + 45, height, { steps: 5 } );
+			await expect(
+				editor.canvas.locator( '.cortext-row-drop-placeholder--parent' )
+			).toBeVisible();
+			const saved = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes( '/reorder' )
+			);
+			await page.mouse.up();
+			expect( ( await saved ).status() ).toBe( 200 );
+			await expect( titles ).toHaveText( [
+				'Launch',
+				'Hiring',
+				'Press kit',
+			] );
+			const { meta } = await requestUtils.rest( {
+				path: `${ documentsPath }/${ created[ 'Press kit' ].id }`,
+				params: { context: 'edit' },
+			} );
+			expect( meta[ subItems.parent_field ].map( Number ) ).toEqual( [
+				created.Hiring.id,
+			] );
+
+			// A list's titles aren't edited in place, so a new sub-item opens.
+			await row( 'Launch' ).hover();
+			await row( 'Launch' )
+				.getByRole( 'button', { name: 'Actions' } )
+				.click( { force: true } );
+			const creation = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes(
+					'/wp-abilities/v1/abilities/cortext/collection-document-create/run'
+				)
+			);
+			await page
+				.locator(
+					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+				)
+				.getByRole( 'menuitem', { name: 'Add sub-item' } )
+				.click();
+			created.New = await ( await creation ).json();
+			await expect
+				.poll( () => decodeURIComponent( page.url() ) )
+				.toContain( String( created.New.id ) );
+			await expect(
+				page.getByRole( 'dialog', { name: 'Detail' } )
+			).toBeVisible();
+		} finally {
+			for ( const { id } of Object.values( created ).reverse() ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ id }`
+				);
+			}
+			if ( subItems ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ subItems.parent_field.replace(
+						'field-',
+						''
+					) }`
+				);
+			}
+			if ( collection ) {
+				await deleteIfCreated(
+					requestUtils,
+					`${ documentsPath }/${ collection.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'leaves the page where a row was dropped after scrolling', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let table;
+		try {
+			await page.setViewportSize( { width: 1280, height: 560 } );
+			table = await createLongTable( requestUtils );
+
+			await openCollection( { admin, page }, table.collection.id );
+			const { canvas } = editor;
+			const row = canvas
+				.locator( '.dataviews-view-table tbody > tr' )
+				.filter( { hasText: 'Row 1.' } );
+			const pageTop = () =>
+				canvas
+					.locator( 'html' )
+					.evaluate( ( { scrollTop } ) => Math.round( scrollTop ) );
+
+			for ( const cancels of [ true, false ] ) {
+				await row.scrollIntoViewIfNeeded();
+				await row.hover();
+				const from = await row
+					.locator( '.cortext-row-drag-handle' )
+					.boundingBox();
+				const x = from.x + from.width / 2;
+				const y = from.y + from.height / 2;
+				await page.mouse.move( x, y );
+				await page.mouse.down();
+				await page.mouse.move( x + 3, y + 5, { steps: 3 } );
+				// Until the row's own place is out of view.
+				await page.mouse.wheel( 0, 450 );
+				await expect( row ).not.toBeInViewport();
+				await page.mouse.move( x, 300, { steps: 5 } );
+				await expect(
+					canvas.locator( '.cortext-row-drop-placeholder' )
+				).toBeInViewport();
+				const top = await pageTop();
+
+				if ( cancels ) {
+					await page.keyboard.press( 'Escape' );
+					await page.mouse.up();
+				} else {
+					const saved = page.waitForResponse( ( response ) =>
+						decodeURIComponent( response.url() ).includes(
+							'/reorder'
+						)
+					);
+					await page.mouse.up();
+					expect( ( await saved ).status() ).toBe( 200 );
+					await expect( row ).toBeInViewport();
+				}
+				await expect(
+					canvas.locator( '.cortext-row-drag-preview' )
+				).toHaveCount( 0 );
+				expect( await pageTop() ).toBe( top );
+			}
+		} finally {
+			await deleteLongTable( requestUtils, table );
+		}
+	} );
+
+	test( 'scrolls the page while a row is held at its top or bottom edge', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let table;
+		try {
+			await page.setViewportSize( { width: 1280, height: 560 } );
+			table = await createLongTable( requestUtils );
+
+			await openCollection( { admin, page }, table.collection.id );
+			const { canvas } = editor;
+			const rows = canvas.locator( '.dataviews-view-table tbody > tr' );
+			const row = rows.filter( { hasText: 'Row 1.' } );
+			const pageTop = () =>
+				canvas
+					.locator( 'html' )
+					.evaluate( ( { scrollTop } ) => scrollTop );
+			const expectStill = async () => {
+				const top = await pageTop();
+				// Longer than a few frames of scrolling.
+				await page.waitForTimeout( 300 );
+				expect( await pageTop() ).toBe( top );
+			};
+			const pickUp = async () => {
+				await row.hover();
+				const from = await row
+					.locator( '.cortext-row-drag-handle' )
+					.boundingBox();
+				const x = from.x + from.width / 2;
+				const y = from.y + from.height / 2;
+				await page.mouse.move( x, y );
+				await page.mouse.down();
+				await page.mouse.move( x + 3, y + 8, { steps: 3 } );
+				return x;
+			};
+
+			// Held at the bottom it scrolls, and away from it no more.
+			let x = await pickUp();
+			await page.mouse.move( x, 550, { steps: 10 } );
+			await expect( row ).not.toBeInViewport();
+			await page.mouse.move( x, 300, { steps: 5 } );
+			await expectStill();
+
+			// Dropped while it scrolls, the row lands there and the page stops.
+			await page.mouse.move( x, 550, { steps: 5 } );
+			await expect(
+				rows.filter( { hasText: 'Row 20.' } )
+			).toBeInViewport();
+			const saved = page.waitForResponse( ( response ) =>
+				decodeURIComponent( response.url() ).includes( '/reorder' )
+			);
+			await page.mouse.up();
+			await expectStill();
+			expect( ( await saved ).status() ).toBe( 200 );
+			await expect( row ).toBeInViewport();
+
+			// Up again at the top, until Escape.
+			const bottom = await pageTop();
+			x = await pickUp();
+			await page.mouse.move( x, 60, { steps: 10 } );
+			await expect.poll( pageTop ).toBeLessThan( bottom - 50 );
+			await page.keyboard.press( 'Escape' );
+			await expectStill();
+			await page.mouse.up();
+		} finally {
+			await deleteLongTable( requestUtils, table );
 		}
 	} );
 } );

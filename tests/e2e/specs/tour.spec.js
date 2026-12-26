@@ -8,6 +8,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { logIn } = require( '../utils' );
+
 const INTRO = [ 'welcome' ];
 const CONTEXTUAL = [
 	'create-document',
@@ -47,13 +49,8 @@ async function signIn( browser, baseURL, user ) {
 			await route.fulfill( { response, body } );
 		}
 	);
-	const page = await context.newPage();
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( user.username );
-	await page.locator( '#user_pass' ).fill( user.password );
-	await page.locator( '#wp-submit' ).click();
-	await page.waitForURL( /wp-admin/ );
-	return { context, page };
+	await logIn( context, user );
+	return { context, page: await context.newPage() };
 }
 
 async function openApp( page, appPath = '' ) {

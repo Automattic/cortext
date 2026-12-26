@@ -9,7 +9,6 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
-use Cortext\Block\DataView;
 use Cortext\Block\PublicViewFields;
 use Cortext\Fields\OptionGroups;
 use Cortext\PostType\Document;
@@ -18,70 +17,23 @@ use WorDBless\BaseTestCase;
 
 final class Test_Public_View_Fields extends BaseTestCase {
 
-	use DatabaseSlashing;
-
-	private const COLLECTION_ID = 501;
-
 	public function set_up(): void {
 		parent::set_up();
 
 		( new Document() )->register_post_type();
 		( new Field() )->register_post_type();
-		$this->install_final_post_storage();
-	}
-
-	public function tear_down(): void {
-		$this->uninstall_database_slashing();
-		wp_set_current_user( 0 );
-		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
-
-		parent::tear_down();
-	}
-
-	public function test_joins_the_views_of_every_block_showing_the_collection_nested_ones_included(): void {
-		$source_id = $this->create_document(
-			$this->data_view( self::COLLECTION_ID, array( 'fields' => array( 'title', 'field-1' ) ) )
-			. serialize_block(
-				array(
-					'blockName'    => 'core/group',
-					'attrs'        => array(),
-					'innerBlocks'  => array(
-						$this->parsed_data_view(
-							self::COLLECTION_ID,
-							array(
-								'type'         => 'list',
-								'fieldsByType' => array( 'list' => array( 'field-2', 'modified_by' ) ),
-							)
-						),
-					),
-					'innerHTML'    => '',
-					'innerContent' => array( null ),
-				)
-			)
-			. $this->data_view( self::COLLECTION_ID + 1, array( 'fields' => array( 'field-3' ) ) )
-		);
-
-		$this->assertSame(
-			array( 'title', 'field-1', PublicViewFields::SUB_ITEMS, 'field-2', 'modified_by' ),
-			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source_id ), self::COLLECTION_ID, array( 1, 2, 3 ) ) )
-		);
 	}
 
 	/**
-	 * Only a plain table shows sub-items under their parent.
+	 * Only a plain table or list shows sub-items under their parent.
 	 *
 	 * @dataProvider views_and_whether_they_nest
 	 *
 	 * @param array $view  Saved view.
 	 * @param bool  $nests Whether visitors get how documents nest.
 	 */
-	public function test_only_a_plain_table_shows_how_documents_nest( array $view, bool $nests ): void {
-		$source = PublicViewFields::source_token( $this->create_document( $this->data_view( self::COLLECTION_ID, $view ) ) );
-
-		$this->assertSame(
-			$nests,
-			isset( PublicViewFields::for_source( $source, self::COLLECTION_ID, array( 1 ) )[ PublicViewFields::SUB_ITEMS ] )
-		);
+	public function test_only_a_plain_table_or_list_shows_how_documents_nest( array $view, bool $nests ): void {
+		$this->assertSame( $nests, isset( PublicViewFields::keys( $view, array( 1 ) )[ PublicViewFields::SUB_ITEMS ] ) );
 	}
 
 	public static function views_and_whether_they_nest(): array {
@@ -90,52 +42,52 @@ final class Test_Public_View_Fields extends BaseTestCase {
 			'sorted table'   => array( array( 'sort' => array( 'field' => 'field-1' ) ), true ),
 			'grouped table'  => array( array( 'groupBy' => array( 'field' => 'field-1' ) ), false ),
 			'filtered table' => array( array( 'filters' => array( array( 'field' => 'field-1' ) ) ), false ),
-			'list'           => array( array( 'type' => 'list' ), false ),
+			'list'           => array( array( 'type' => 'list' ), true ),
+			'grouped list'   => array(
+				array(
+					'type'    => 'list',
+					'groupBy' => array( 'field' => 'field-1' ),
+				),
+				false,
+			),
+			'filtered list'  => array(
+				array(
+					'type'    => 'list',
+					'filters' => array( array( 'field' => 'field-1' ) ),
+				),
+				false,
+			),
 			'board'          => array( array( 'type' => 'board' ), false ),
 		);
 	}
 
-	public function test_blocks_hidden_in_the_editor_show_nothing(): void {
-		$hidden = array( 'metadata' => array( 'blockVisibility' => false ) );
-		$block  = $this->parsed_data_view( self::COLLECTION_ID, array( 'fields' => array( 'field-2' ) ) );
-		$source = $this->create_document(
-			$this->data_view( self::COLLECTION_ID, array( 'fields' => array( 'field-1' ) ) )
-			. serialize_block( array_replace_recursive( $block, array( 'attrs' => $hidden ) ) )
-			. serialize_block(
-				array(
-					'blockName'    => 'core/group',
-					'attrs'        => $hidden,
-					'innerBlocks'  => array( $block ),
-					'innerHTML'    => '',
-					'innerContent' => array( null ),
-				)
-			)
+	public function test_leaves_out_what_a_view_only_filters_or_sorts_by(): void {
+		$view = array(
+			'fields'  => array( 'field-1' ),
+			'sort'    => array( 'field' => 'field-2' ),
+			'groupBy' => array( 'field' => 'field-4' ),
+			'filters' => array( array( 'field' => 'field-3' ) ),
 		);
 
-		$this->assertSame(
-			array( 'title', 'field-1', PublicViewFields::SUB_ITEMS ),
-			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source ), self::COLLECTION_ID, array( 1, 2 ) ) )
-		);
-		$this->assertCount( 3, DataView::blocks_for_collection( get_post( $source )->post_content, self::COLLECTION_ID ) );
+		// Groups show their name.
+		$this->assertSame( array( 'title', 'field-1', 'field-4' ), $this->keys_shown( $view, array( 1, 2, 3, 4 ) ) );
+	}
+
+	public function test_a_table_nobody_has_opened_shows_what_the_editor_starts_with(): void {
+		$keys = PublicViewFields::keys( array( 'fields' => array() ), array( 1, 2, 3 ), 'field-3' );
+
+		$this->assertSame( array( 'title', 'field-1', 'field-2', PublicViewFields::SUB_ITEMS ), array_keys( $keys ) );
 	}
 
 	public function test_a_board_without_a_saved_grouping_keeps_the_status_it_groups_by(): void {
 		$select = $this->create_field( 'select' );
 		$status = $this->create_field( 'select', array( OptionGroups::META_KEY => '1' ) );
-		$source = $this->create_document(
-			$this->data_view(
-				self::COLLECTION_ID,
-				array(
-					'type'         => 'board',
-					'fieldsByType' => array( 'board' => array() ),
-				)
-			)
+		$view   = array(
+			'type'         => 'board',
+			'fieldsByType' => array( 'board' => array() ),
 		);
 
-		$this->assertSame(
-			array( 'title', 'cover', "field-{$status}" ),
-			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source ), self::COLLECTION_ID, array( $select, $status ) ) )
-		);
+		$this->assertSame( array( 'title', 'cover', "field-{$status}" ), $this->keys_shown( $view, array( $select, $status ) ) );
 	}
 
 	public function test_a_calendar_shows_its_cards_and_the_date_it_goes_by(): void {
@@ -159,106 +111,22 @@ final class Test_Public_View_Fields extends BaseTestCase {
 	}
 
 	public function test_cards_show_their_files_preview_and_a_list_shows_no_cover_by_default(): void {
-		$source_id = $this->create_document(
-			$this->data_view(
-				self::COLLECTION_ID,
-				array(
-					'type'         => 'grid',
-					'mediaField'   => 'preview-field-9',
-					'fieldsByType' => array( 'grid' => array() ),
-				)
-			)
-			. $this->data_view(
-				self::COLLECTION_ID,
-				array(
-					'type'         => 'list',
-					'fieldsByType' => array( 'list' => array() ),
-				)
-			)
+		$grid = array(
+			'type'         => 'grid',
+			'mediaField'   => 'preview-field-9',
+			'fieldsByType' => array( 'grid' => array() ),
+		);
+		$list = array(
+			'type'         => 'list',
+			'fieldsByType' => array( 'list' => array() ),
 		);
 
-		$this->assertSame(
-			array( 'title', 'field-9' ),
-			array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source_id ), self::COLLECTION_ID, array( 9 ) ) )
-		);
-	}
-
-	public function test_only_a_viewer_who_can_read_the_page_gets_its_signature(): void {
-		$view      = $this->data_view( self::COLLECTION_ID, array( 'fields' => array( 'field-1' ) ) );
-		$author_id = $this->create_user( 'editor' );
-		$protected = $this->create_document( $view, 'publish', 'secret' );
-		$draft     = $this->create_document( $view, 'draft', '', $author_id );
-
-		$this->assertSame( '', PublicViewFields::source_token( $protected ) );
-		$this->assertSame( '', PublicViewFields::source_token( $draft ) );
-
-		$this->enter_password( 'secret' );
-		wp_set_current_user( $author_id );
-		$sources = array( PublicViewFields::source_token( $protected ), PublicViewFields::source_token( $draft ) );
-
-		// Rows requests carry no cookies: the signature is enough.
-		wp_set_current_user( 0 );
-		unset( $_COOKIE[ 'wp-postpass_' . COOKIEHASH ] );
-		foreach ( $sources as $source ) {
-			$this->assertSame(
-				array( 'title', 'field-1', PublicViewFields::SUB_ITEMS ),
-				array_keys( PublicViewFields::for_source( $source, self::COLLECTION_ID, array( 1 ) ) )
-			);
-		}
-	}
-
-	public function test_changing_the_password_or_unpublishing_voids_the_signature(): void {
-		$view = $this->data_view( self::COLLECTION_ID, array( 'fields' => array( 'field-1' ) ) );
-		$this->enter_password( 'secret' );
-		$pages = array(
-			array( $this->create_document( $view, 'publish', 'secret' ), array( 'post_password' => 'changed' ) ),
-			array( $this->create_document( $view ), array( 'post_status' => 'draft' ) ),
-		);
-
-		foreach ( $pages as list( $source_id, $change ) ) {
-			$source = PublicViewFields::source_token( $source_id );
-			wp_update_post( array( 'ID' => $source_id ) + $change );
-
-			$this->assertSame( array( 'title' ), array_keys( PublicViewFields::for_source( $source, self::COLLECTION_ID, array( 1 ) ) ) );
-		}
-	}
-
-	/**
-	 * Sets the cookie core sets once a visitor enters a page's password.
-	 *
-	 * @param string $password The page's password.
-	 */
-	private function enter_password( string $password ): void {
-		require_once ABSPATH . WPINC . '/class-phpass.php';
-		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new \PasswordHash( 8, true ) )->HashPassword( $password );
+		$this->assertSame( array( 'title', 'field-9' ), $this->keys_shown( $grid, array( 9 ) ) );
+		$this->assertSame( array( 'title', PublicViewFields::SUB_ITEMS ), $this->keys_shown( $list, array( 9 ) ) );
 	}
 
 	private function keys_shown( array $view, array $field_ids ): array {
-		$source = $this->create_document( $this->data_view( self::COLLECTION_ID, $view ) );
-		return array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source ), self::COLLECTION_ID, $field_ids ) );
-	}
-
-	private function create_user( string $role ): int {
-		return (int) wp_insert_user(
-			array(
-				'user_login' => "{$role}-" . wp_generate_password( 6, false ),
-				'user_pass'  => 'password',
-				'role'       => $role,
-			)
-		);
-	}
-
-	private function create_document( string $content, string $status = 'publish', string $password = '', int $author_id = 0 ): int {
-		return (int) wp_insert_post(
-			array(
-				'post_type'     => Document::POST_TYPE,
-				'post_status'   => $status,
-				'post_author'   => $author_id,
-				'post_password' => $password,
-				'post_title'    => 'Page',
-				'post_content'  => $content,
-			)
-		);
+		return array_keys( PublicViewFields::keys( $view, $field_ids ) );
 	}
 
 	private function create_field( string $type, array $meta = array() ): int {
@@ -269,23 +137,6 @@ final class Test_Public_View_Fields extends BaseTestCase {
 				'post_title'  => ucfirst( $type ),
 				'meta_input'  => array_merge( array( 'type' => $type ), $meta ),
 			)
-		);
-	}
-
-	private function data_view( int $collection_id, array $view ): string {
-		return serialize_block( $this->parsed_data_view( $collection_id, $view ) );
-	}
-
-	private function parsed_data_view( int $collection_id, array $view ): array {
-		return array(
-			'blockName'    => DataView::BLOCK_NAME,
-			'attrs'        => array(
-				'collectionId' => $collection_id,
-				'view'         => $view,
-			),
-			'innerBlocks'  => array(),
-			'innerHTML'    => '',
-			'innerContent' => array(),
 		);
 	}
 }

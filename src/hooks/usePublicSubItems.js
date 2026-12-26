@@ -38,7 +38,7 @@ function withId( ids, id, isIn ) {
 }
 
 /**
- * The sub-items a published table shows under its rows. The page brings the
+ * The sub-items a published view shows under its rows. The page brings the
  * top level; a row's sub-items are read the first time a visitor opens it.
  *
  * @param {?Object}  rowsInit How the view loads its rows, see DataView::rows_init().

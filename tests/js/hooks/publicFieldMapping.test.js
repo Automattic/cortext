@@ -283,6 +283,33 @@ describe( 'buildPublicFields', () => {
 		);
 	} );
 
+	it( 'links titles and related documents only to web addresses', () => {
+		const link = 'mailto:someone@example.com';
+		const fields = buildPublicFields( [
+			{ id: 77, label: 'Related', type: 'relation' },
+		] );
+		const item = {
+			title: { rendered: 'Sub-items' },
+			link,
+			meta: { 'field-77': [ { id: 7, title: { raw: '0.9' }, link } ] },
+		};
+
+		render(
+			<>
+				{ fields
+					.find( ( { id } ) => id === 'title' )
+					.render( { item } ) }
+				{ fields
+					.find( ( { id } ) => id === 'field-77' )
+					.render( { item } ) }
+			</>
+		);
+
+		expect( screen.getByText( /Sub-items/ ) ).toBeInTheDocument();
+		expect( screen.getByText( '0.9' ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'link' ) ).toBeNull();
+	} );
+
 	it( 'links titles and related documents only where readers can open them', () => {
 		const fields = buildPublicFields( [
 			{ id: 22, label: 'Milestone', type: 'relation', options: null },

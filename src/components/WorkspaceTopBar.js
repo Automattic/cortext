@@ -108,7 +108,10 @@ export default function WorkspaceTopBar( {
 				/>
 			</div>
 			<div className="cortext-topbar__actions">
-				<Slot bubblesVirtually />
+				<Slot
+					bubblesVirtually
+					className="cortext-topbar__actions-slot"
+				/>
 			</div>
 		</div>
 	);

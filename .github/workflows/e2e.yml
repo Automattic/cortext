@@ -44,7 +44,7 @@ jobs:
                     changed_files="$(git diff --name-only "$base" "$head")"
                   fi
 
-                  e2e_paths='^(\.github/workflows/e2e\.yml|composer\.(json|lock)|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|playwright\.config\.js|webpack\.config\.js|\.wp-env\.json|cortext\.php|includes/|templates/|src/|build/|tests/e2e/|assets/brand/|seed-assets/|scripts/wp-env-seed\.mjs|scripts/strip-emoji-cdn-loader\.js)'
+                  e2e_paths='^(\.github/workflows/e2e\.yml|composer\.(json|lock)|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|playwright\.config\.js|webpack\.config\.js|\.wp-env\.json|\.wp-env\.test\.json|cortext\.php|includes/|templates/|src/|build/|tests/e2e/|assets/brand/|seed-assets/|scripts/wp-env-seed\.mjs|scripts/strip-emoji-cdn-loader\.js)'
 
                   if [ -n "$changed_files" ] && grep -Eq "$e2e_paths" <<< "$changed_files"; then
                     echo "e2e_changed=true" >> "$GITHUB_OUTPUT"
@@ -89,19 +89,16 @@ jobs:
 
             - run: pnpm install --frozen-lockfile
 
-            # Installing apt packages restarts systemd, DNS and networking on the
-            # runner, which breaks Docker and git clones that are mid-flight. Get
-            # it done before wp-env starts.
-            - run: pnpm exec playwright install-deps chromium
-
             # wp-env spends most of its time building Docker images, so start it
             # in the background and let the browser download and build run
             # meanwhile. The process outlives this step; "Wait for wp-env" joins it.
             - name: Start wp-env in the background
               run: |
-                  ( set +e; pnpm run env:start; echo $? > /tmp/env.status ) > /tmp/env.log 2>&1 < /dev/null &
+                  ( set +e; pnpm run test:env:start; echo $? > /tmp/env.status ) > /tmp/env.log 2>&1 < /dev/null &
                   echo $! > /tmp/env.pid
 
+            # The runner already has the libraries Chromium needs, so there is no
+            # install-deps: it only added fonts, and apt can hang.
             - run: pnpm exec playwright install chromium
 
             - run: pnpm run build
@@ -113,7 +110,7 @@ jobs:
 
             - run: pnpm run test:e2e --shard=${{ matrix.shard }}/4
               env:
-                  WP_BASE_URL: http://localhost:8888
+                  WP_BASE_URL: http://localhost:8889
                   # Chromium is installed above; skip wp-scripts' download of every browser.
                   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 

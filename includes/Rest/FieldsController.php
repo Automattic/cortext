@@ -105,6 +105,7 @@ final class FieldsController {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_filter( 'rest_pre_insert_' . Field::POST_TYPE, array( $this, 'guard_core_field_write' ), 5, 2 );
 		add_filter( 'rest_dispatch_request', array( $this, 'guard_core_field_delete' ), 10, 4 );
+		add_filter( 'rest_prepare_' . Field::POST_TYPE, array( $this, 'hide_unreadable_rollup_options' ), 10, 2 );
 		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
 			add_action( $hook, array( $this, 'refresh_rollups_on_target_format_change' ), 10, 3 );
 		}
@@ -500,6 +501,22 @@ final class FieldsController {
 	}
 
 	/**
+	 * A rollup keeps a copy of its target's options. They follow the related
+	 * collection's access, like the rollup's values.
+	 *
+	 * @param WP_REST_Response $response Prepared field.
+	 * @param WP_Post          $field    Field post.
+	 */
+	public function hide_unreadable_rollup_options( $response, WP_Post $field ) {
+		$data = $response instanceof WP_REST_Response ? $response->get_data() : array();
+		if ( ! empty( $data['meta']['rollup_target_options'] ) && Relations::reads_hidden_collection( $field->ID ) ) {
+			$data['meta']['rollup_target_options'] = '';
+			$response->set_data( $data );
+		}
+		return $response;
+	}
+
+	/**
 	 * Blocks core REST deletes that would change a read-only collection's schema,
 	 * including reverse fields and dependent fields.
 	 *
@@ -639,6 +656,10 @@ final class FieldsController {
 		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, FormulaCompiler::stored_refs( $field_id ) );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled;
+		}
+
+		if ( self::formula_reads_hidden_collection( $compiled ) ) {
+			return self::hidden_collection_error();
 		}
 
 		$dependent_compiled = $this->compile_dependent_formulas_or_error( $collection_id, $field_id, $compiled );
@@ -819,6 +840,10 @@ final class FieldsController {
 		);
 		if ( is_wp_error( $validation ) ) {
 			return $validation;
+		}
+
+		if ( Relations::targets_hidden_collection( $relation_field_id ) ) {
+			return self::hidden_collection_error();
 		}
 
 		$previous = self::rollup_meta( $field_id );
@@ -1617,6 +1642,10 @@ final class FieldsController {
 			return $validation;
 		}
 
+		if ( Relations::targets_hidden_collection( $relation_field_id ) ) {
+			return self::hidden_collection_error();
+		}
+
 		$meta = array(
 			'type'                     => 'rollup',
 			'rollup_relation_field_id' => (string) $relation_field_id,
@@ -1654,6 +1683,9 @@ final class FieldsController {
 		}
 
 		$compiled = $this->compile_formula_or_error( $expression, $collection_id, (int) $field_id );
+		if ( ! is_wp_error( $compiled ) && self::formula_reads_hidden_collection( $compiled ) ) {
+			$compiled = self::hidden_collection_error();
+		}
 		if ( is_wp_error( $compiled ) ) {
 			$this->detach_field( $collection_id, (int) $field_id );
 			wp_delete_post( (int) $field_id, true );
@@ -1664,6 +1696,29 @@ final class FieldsController {
 		FormulaMaterializer::recompute_collection( $collection_id );
 
 		return $this->field_response( (int) $field_id, $title, 'formula' );
+	}
+
+	/**
+	 * Whether a compiled formula reads a collection the current user can't,
+	 * through a relation or a rollup, its own or a linked document's.
+	 *
+	 * @param array $compiled Compiled formula.
+	 */
+	private static function formula_reads_hidden_collection( array $compiled ): bool {
+		foreach ( $compiled['refs'] as $ref ) {
+			if ( isset( $ref['id'] ) && Relations::reads_hidden_collection( (int) $ref['id'] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function hidden_collection_error(): WP_Error {
+		return new WP_Error(
+			'cortext_field_target_forbidden',
+			__( 'Sorry, you are not allowed to read the collection this property uses.', 'cortext' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
 	}
 
 	private function sanitize_formula_expression( mixed $expression ): string {

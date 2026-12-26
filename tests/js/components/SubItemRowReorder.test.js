@@ -181,9 +181,9 @@ describe( 'SubItemRowReorder', () => {
 
 	it( 'opens a gap at the level the row lands on, and tucks its sub-items in', async () => {
 		await renderReorder();
-		const outline = () => {
+		const outline = ( name = '' ) => {
 			const { left, top, width, height } = document.querySelector(
-				'.cortext-row-drop-placeholder'
+				`.cortext-row-drop-placeholder${ name }`
 			).style;
 			return [ left, top, width, height ].map( parseFloat );
 		};
@@ -200,9 +200,10 @@ describe( 'SubItemRowReorder', () => {
 		goOver( budget, 'before:3' );
 		expect( outline() ).toEqual( [ 34, 80, 296, 40 ] );
 		expect( moves() ).toEqual( [ 0, 0, 40, 40, 0 ] );
-		// Onto a row: the outline goes around it and nothing else moves.
-		goOver( budget, 'inside:4' );
-		expect( outline() ).toEqual( [ 10, 160, 320, 40 ] );
+		// Inside a row: the gap opens under it, and it gets an outline too.
+		goOver( budget, 'inside:2' );
+		expect( outline() ).toEqual( [ 58, 80, 272, 40 ] );
+		expect( outline( '--parent' ) ).toEqual( [ 10, 40, 320, 40 ] );
 		expect( moves() ).toEqual( [ 0, 0, 40, 40, 0 ] );
 		await act( async () =>
 			mockDndProps.onDragCancel( { active: budget } )

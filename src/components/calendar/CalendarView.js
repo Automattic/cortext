@@ -1,4 +1,10 @@
-import { Fragment, forwardRef, useMemo, useState } from '@wordpress/element';
+import {
+	Fragment,
+	forwardRef,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { Button, Dropdown, VisuallyHidden } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { getSettings } from '@wordpress/date';
@@ -8,6 +14,7 @@ import { chevronLeft, chevronRight } from '@wordpress/icons';
 import '../board/board.scss';
 import './calendar.scss';
 import BoardCard from '../board/BoardCard';
+import CalendarMatches from './CalendarMatches';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { CALENDAR_SCALES } from '../dataViewAdapter';
 import { formatClock, formatDay, siteToday } from '../../utils/siteDay';
@@ -265,7 +272,7 @@ function CalendarWeek( {
 							}
 							className={ className }
 							style={ {
-								display: isHeld ? 'none' : undefined,
+								position: isHeld ? 'absolute' : undefined,
 								gridColumn: `${ segment.column + 1 } / span ${
 									segment.span
 								}`,
@@ -326,6 +333,9 @@ function CalendarWeek( {
 // `components` swaps in cards and days that drag and drop. `drag` is the drag
 // going on, if any: `row` as it would be after the drop, which the calendar
 // lays out as a placeholder of `height`, and where the card came from.
+// `renderHint` draws a line over the days. It gets a function to call before
+// the line goes away, which keeps the focus in the calendar.
+// `showMatches` says where the rows are when the days on screen have none.
 export default function CalendarView( {
 	view,
 	layout,
@@ -336,10 +346,13 @@ export default function CalendarView( {
 	components = DEFAULT_COMPONENTS,
 	drag = null,
 	calendarRef,
+	renderHint,
+	showMatches = false,
 } ) {
 	const today = siteToday();
 	const [ anchor, setAnchor ] = useState( today );
 	const [ showUndated, setShowUndated ] = useState( false );
+	const titleRef = useRef( null );
 	const scale = CALENDAR_SCALES.includes( layout?.scale )
 		? layout.scale
 		: CALENDAR_SCALES[ 0 ];
@@ -376,6 +389,11 @@ export default function CalendarView( {
 		() => calendarWeeks( anchor, scale, weekStartsOn ),
 		[ anchor, scale, weekStartsOn ]
 	);
+	const first = weeks[ 0 ][ 0 ];
+	const last = weeks[ weeks.length - 1 ][ 6 ];
+	const hasEntries = entries.some(
+		( entry ) => entry.start <= last && entry.end >= first
+	);
 	const cardProps = {
 		titleField: fieldsById.get( TITLE_FIELD_ID ),
 		cardFields: ( view?.fields ?? [] )
@@ -407,7 +425,12 @@ export default function CalendarView( {
 			}
 		>
 			<div className="cortext-calendar__header">
-				<h2 className="cortext-calendar__title" aria-live="polite">
+				<h2
+					ref={ titleRef }
+					className="cortext-calendar__title"
+					aria-live="polite"
+					tabIndex={ -1 }
+				>
 					{ titleFor( scale, weeks, anchor ) }
 				</h2>
 				<div className="cortext-calendar__nav">
@@ -477,6 +500,21 @@ export default function CalendarView( {
 					</Button>
 				) : null }
 			</div>
+			{ renderHint?.( () => titleRef.current?.focus() ) }
+			{ showMatches && ! hasEntries ? (
+				<CalendarMatches
+					entries={ entries }
+					undatedCount={ undated.length }
+					first={ first }
+					last={ last }
+					onGo={ ( day ) => {
+						// The button goes away with the days it was over.
+						titleRef.current?.focus();
+						setAnchor( day );
+					} }
+					onShowUndated={ () => setShowUndated( true ) }
+				/>
+			) : null }
 			<div className="cortext-calendar__body">
 				<div className="cortext-calendar__grid">
 					<div
