@@ -71,6 +71,16 @@
 	}
 }
 
+// The loading pane stays mounted behind the open document, and an endless
+// animation keeps using the processor even under `visibility: hidden`.
+.cortext-workspace__pane[data-active="false"] {
+
+	.cortext-canvas-skeleton__title,
+	.cortext-canvas-skeleton__line {
+		animation: none;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 
 	.cortext-canvas-skeleton__title,
