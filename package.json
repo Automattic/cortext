@@ -16,6 +16,7 @@
 		"build": "wp-scripts build",
 		"build:zip": "./scripts/build-zip.sh",
 		"deploy:wporg": "./scripts/deploy-wporg.sh",
+		"demo:samples": "node scripts/demo-samples.mjs",
 		"i18n:pot": "wp i18n make-pot . languages/cortext.pot --slug=cortext --domain=cortext --include=cortext.php,includes,src --exclude=.context,apps,artifacts,build,dist,node_modules,vendor,wordpress",
 		"release:notes": "node scripts/release-notes.mjs",
 		"generate:wp-colors": "node scripts/generate-wp-color-overrides.mjs",

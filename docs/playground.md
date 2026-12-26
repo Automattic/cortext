@@ -27,6 +27,31 @@ pluginData.slug: cortext
 
 The demo follows whatever version is currently stable on WordPress.org.
 
+### Sample library
+
+`wp cortext seed` takes about half of the time a demo needs to open, so this one
+adds the same samples from `playground/samples/library.zip`, made in advance. The
+demo on cortext.digital uses the same file. Both read it from `main`, so a new
+library is live as soon as it's merged.
+
+The library has the rows and images the seeder adds and nothing else of the site
+it was made on. Adding it moves its dates to the current week, and Cortext runs
+its usual upgrade steps on it, so a library made with an older version works with
+newer ones.
+
+Make it again before a release if the samples changed, and merge the result:
+
+```bash
+composer install
+pnpm run demo:samples
+```
+
+"Prepare release" stops if it's out of date, on dry runs too. Pull requests that
+change the samples don't need to update it. When the library has samples that the
+installed Cortext doesn't have yet, such as between that merge and the release,
+the demo runs the seeder instead: it takes longer, but shows the right samples.
+It does the same if the library can't be downloaded or added.
+
 ## WordPress.org preview
 
 The plugin directory looks for a blueprint at
