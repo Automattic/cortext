@@ -36,12 +36,6 @@ jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => mockNavigate,
 } ) );
 
-const mockOpenVisibility = jest.fn();
-jest.mock( '../../../src/components/DocumentVisibilityHost', () => ( {
-	__esModule: true,
-	openDocumentVisibility: ( ...args ) => mockOpenVisibility( ...args ),
-} ) );
-
 const mockCopy = jest.fn();
 jest.mock( '../../../src/components/paletteCommandUtils', () => ( {
 	__esModule: true,
@@ -73,7 +67,7 @@ jest.mock( '../../../src/hooks/useCollectionDependentPages', () => ( {
 	} ),
 } ) );
 
-import DocumentStatusButton from '../../../src/components/DocumentStatusButton';
+import ShareButton from '../../../src/components/ShareButton';
 import { notePublicChange } from '../../../src/documents/publicStatus';
 
 const GIFTS = { id: 1, title: 'Gifts', path: 'gifts-1', public: true };
@@ -103,12 +97,38 @@ beforeEach( () => {
 	);
 } );
 
-async function open( label ) {
-	const view = render( <DocumentStatusButton postId={ 7 } /> );
-	const button = screen.getByRole( 'button', {
-		name: `Visibility: ${ label }`,
-	} );
-	expect( button ).toHaveTextContent( label );
+const me = {
+	id: 1,
+	name: 'Ana Torres',
+	isCurrentUser: true,
+	seesWorkspace: true,
+};
+const marta = { id: 2, name: 'Marta Ruiz', seesWorkspace: true };
+const jon = { id: 3, name: 'Jon Bakker', seesWorkspace: false };
+function mockPeople( users, more = {} ) {
+	apiFetch.mockImplementation( ( { path } ) =>
+		path.endsWith( '/visibility' )
+			? Promise.resolve( {
+					groups: [ { role: 'editor', total: users.length, users } ],
+					truncated: false,
+					...more,
+			  } )
+			: Promise.reject( new Error( path ) )
+	);
+}
+
+async function open( state ) {
+	mockPeople( [ me ] );
+	return openWithPeople( state );
+}
+async function openWithPeople( state ) {
+	const view = render( <ShareButton postId={ 7 } /> );
+	const button = screen.getByRole( 'button', { name: 'Share' } );
+	expect( button ).toHaveTextContent( /^Share$/ );
+	expect( button ).toHaveAccessibleDescription( state );
+	expect( button.classList.contains( 'is-public' ) ).toBe(
+		state.startsWith( 'Public' )
+	);
 	expect( button ).toHaveAttribute( 'aria-expanded', 'false' );
 	await act( async () => fireEvent.click( button ) );
 	expect( button ).toHaveAttribute( 'aria-expanded', 'true' );
@@ -118,29 +138,26 @@ const press = ( name ) =>
 	act( async () =>
 		fireEvent.click( screen.getByRole( 'button', { name } ) )
 	);
+const panel = () => screen.getByRole( 'dialog', { name: 'Share' } );
+const web = () => screen.getByRole( 'group', { name: 'Anyone on the web' } );
 
-describe( 'DocumentStatusButton', () => {
-	it( 'publishes a private document and tells who can see it', async () => {
+describe( 'ShareButton', () => {
+	it( 'starts away from Publish, and publishes a private document', async () => {
 		await open( 'Private' );
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
-			"Visitors can't see this document."
-		);
+		await waitFor( () => expect( panel() ).toHaveFocus() );
+		expect( web() ).toHaveTextContent( "Can't see it" );
 
 		await press( 'Publish' );
 		expect( mockActions.publish ).toHaveBeenCalledWith( { id: 7 } );
-		await waitFor( () =>
-			expect(
-				screen.getByRole( 'heading', { name: 'Private' } )
-			).toHaveFocus()
-		);
-
-		await press( 'Who can see and edit it' );
-		expect( mockOpenVisibility ).toHaveBeenCalledWith( 7 );
+		await waitFor( () => expect( web() ).toHaveFocus() );
 	} );
 
 	it( 'copies, opens and unpublishes a public document', async () => {
 		record.status = 'publish';
 		await open( 'Public' );
+		expect( web() ).toHaveAccessibleDescription(
+			'Public. Visitors can open and read it.'
+		);
 
 		await press( 'Copy link' );
 		expect( mockCopy ).toHaveBeenCalledWith( record.link, 'Link copied.' );
@@ -154,11 +171,9 @@ describe( 'DocumentStatusButton', () => {
 	it( 'says a row shows through its public collection, and opens it', async () => {
 		record.cortext_public_places.in = [ GIFTS ];
 		await open( 'Public through Gifts' );
-		expect(
-			screen.getByRole( 'dialog', {
-				name: 'Public through the collection Gifts',
-			} )
-		).toHaveTextContent( 'so its text stays private' );
+		expect( web() ).toHaveTextContent(
+			'Public through the collection Gifts.'
+		);
 		expect(
 			screen.getByRole( 'button', { name: 'Publish its own page' } )
 		).toBeEnabled();
@@ -170,13 +185,45 @@ describe( 'DocumentStatusButton', () => {
 		} );
 	} );
 
-	it( 'asks before unpublishing a collection', async () => {
+	it( 'publishes a collection that is public only in other documents', async () => {
+		Object.assign( record, {
+			status: 'publish',
+			cortext_defines_trait: true,
+			cortext_published_on_pages: true,
+			cortext_public_places: {
+				in: [],
+				shows: [],
+				pages: [ { id: 3, title: 'Shop', path: 'shop-3' } ],
+			},
+		} );
+		await open( 'Public through Shop' );
+		expect(
+			screen.queryByRole( 'button', { name: 'Copy link' } )
+		).toBeNull();
+		expect(
+			screen.queryByRole( 'button', { name: 'Unpublish' } )
+		).toBeNull();
+		await press( 'Publish its own page' );
+		expect( mockActions.publish ).toHaveBeenCalledWith( {
+			id: 7,
+			cortext_published_on_pages: true,
+		} );
+	} );
+
+	it( 'asks in the panel before unpublishing a collection', async () => {
 		record.status = 'publish';
 		record.cortext_defines_trait = true;
 		await open( 'Public' );
 		await press( 'Unpublish' );
 		expect( mockActions.unpublish ).not.toHaveBeenCalled();
-		expect( screen.getByText( 'Shop' ) ).toBeInTheDocument();
+		expect( screen.getAllByRole( 'dialog' ) ).toEqual( [ panel() ] );
+		expect( web() ).toHaveTextContent( /show it.*: Shop\./ );
+		// Not on the button that took the place of the one pressed.
+		expect( web() ).toHaveFocus();
+
+		await press( 'Cancel' );
+		expect( web() ).not.toHaveTextContent( 'Shop' );
+		await press( 'Unpublish' );
 		await press( 'Unpublish' );
 		expect( mockActions.unpublish ).toHaveBeenCalledWith( { id: 7 } );
 	} );
@@ -185,29 +232,11 @@ describe( 'DocumentStatusButton', () => {
 		record.title = { raw: '' };
 		record.slug = '';
 		await open( 'Private' );
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+		expect( web() ).toHaveTextContent(
 			"It has no title. If you publish it now, its page won't show one and its address will use a number."
 		);
 		await press( 'Publish' );
 		expect( mockActions.publish ).toHaveBeenCalledWith( { id: 7 } );
-	} );
-
-	it( 'says visitors see an untitled row of a public collection', async () => {
-		record.title = { raw: '' };
-		record.slug = '7-2';
-		record.cortext_public_places.in = [ GIFTS ];
-		await open( 'Public through Gifts' );
-		const dialog = screen.getByRole( 'dialog' );
-		expect( dialog ).toHaveTextContent(
-			'Visitors see it as “(untitled)” in Gifts'
-		);
-		expect( dialog ).toHaveTextContent(
-			"If you publish it now, its page won't show one"
-		);
-		expect( dialog ).not.toHaveTextContent( 'Visitors will see it' );
-		expect(
-			screen.getByRole( 'button', { name: 'Publish its own page' } )
-		).toBeEnabled();
 	} );
 
 	it( 'says an untitled draft shows in its public collection once it has a title', async () => {
@@ -215,24 +244,17 @@ describe( 'DocumentStatusButton', () => {
 		record.title = { raw: '' };
 		record.cortext_public_places.in = [ GIFTS ];
 		await open( 'Private until it has a title' );
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+		expect( web() ).toHaveTextContent(
 			/Once it has a title, visitors see it in Gifts\..*Visitors will see it as “\(untitled\)” in Gifts\./
 		);
 	} );
 
-	it( 'says nothing about publishing a locked document without a title', async () => {
-		Object.assign( record, {
-			title: { raw: '' },
-			cortext_frozen: { by: 1 },
-		} );
-		await open( 'Private' );
-		expect( screen.getByRole( 'dialog' ) ).not.toHaveTextContent(
-			'It has no title'
-		);
-	} );
-
 	it.each( [
-		[ 'locked', { cortext_frozen: { by: 1 } }, "It's locked." ],
+		[
+			'locked, without a title',
+			{ cortext_frozen: { by: 1 }, title: { raw: '' } },
+			"It's locked.",
+		],
 		[
 			'not theirs to publish',
 			{ _links: {} },
@@ -243,12 +265,57 @@ describe( 'DocumentStatusButton', () => {
 	] )( 'offers no publishing when it is %s', async ( name, data, text ) => {
 		Object.assign( record, data );
 		await open( 'Private' );
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent( text );
+		expect( web() ).toHaveTextContent( text );
+		expect( web() ).not.toHaveTextContent( 'It has no title' );
 		expect(
 			screen.queryByRole( 'button', { name: 'Publish' } )
 		).toBeNull();
+		expect( panel() ).toHaveTextContent( 'Only you' );
+	} );
+
+	it( 'lists the people, you first, and says who only has their own documents', async () => {
+		mockPeople( [ jon, marta, me ] );
+		await openWithPeople( 'Private' );
 		expect(
-			screen.getByRole( 'button', { name: 'Who can see and edit it' } )
+			screen
+				.getAllByRole( 'listitem' )
+				.map( ( item ) => item.textContent )
+		).toEqual( [
+			'ATAna Torres (You)Can edit',
+			'JBJon BakkerCan edit',
+			'MRMarta RuizCan edit',
+		] );
+		expect( panel() ).toHaveTextContent(
+			'Everyone except Jon Bakker has access to the whole workspace, not only this document.'
+		);
+	} );
+
+	it.each( [
+		[ [ me, marta ], {}, 'They have access to the whole workspace' ],
+		[
+			[ { ...me, seesWorkspace: false }, marta ],
+			{},
+			'Everyone else has access to the whole workspace',
+		],
+		[
+			[ me ],
+			{ groups: [ { role: 'editor', total: 14, users: [ me ] } ] },
+			'And 13 more.',
+		],
+		[ [ me ], { truncated: true }, 'only covers some of them' ],
+	] )( 'says what the people can see (%#)', async ( users, more, text ) => {
+		mockPeople( users, more );
+		await openWithPeople( 'Private' );
+		expect( panel() ).toHaveTextContent( text );
+		expect( panel() ).not.toHaveTextContent( 'Only you' );
+	} );
+
+	it( 'still shares when the people do not load', async () => {
+		apiFetch.mockRejectedValue( new Error( 'Nope' ) );
+		await openWithPeople( 'Private' );
+		expect( panel() ).toHaveTextContent( "Couldn't load who can see" );
+		expect(
+			screen.getByRole( 'button', { name: 'Publish' } )
 		).toBeEnabled();
 	} );
 
@@ -264,21 +331,37 @@ describe( 'DocumentStatusButton', () => {
 
 	it( 'stays away without public web features', () => {
 		mockPublicWeb = false;
-		const { container } = render( <DocumentStatusButton postId={ 7 } /> );
+		const { container } = render( <ShareButton postId={ 7 } /> );
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
+	it( 'waits while a version is open', () => {
+		render(
+			<ShareButton
+				postId={ 7 }
+				unavailable={ {
+					disabled: true,
+					accessibleWhenDisabled: true,
+					description: 'Exit the version to use this.',
+				} }
+			/>
+		);
+		const button = screen.getByRole( 'button', { name: 'Share' } );
+		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( button ).toHaveAccessibleDescription(
+			'Exit the version to use this.'
+		);
+	} );
+
 	it( 'follows a collection published after the document loaded', async () => {
-		render( <DocumentStatusButton postId={ 7 } /> );
+		render( <ShareButton postId={ 7 } /> );
 		apiFetch.mockResolvedValue( {
 			id: 7,
 			cortext_public_places: { in: [ GIFTS ], shows: [] },
 		} );
 		await act( async () => notePublicChange() );
 		expect(
-			screen.getByRole( 'button', {
-				name: 'Visibility: Public through Gifts',
-			} )
-		).toBeInTheDocument();
+			screen.getByRole( 'button', { name: 'Share' } )
+		).toHaveAccessibleDescription( 'Public through Gifts' );
 	} );
 } );

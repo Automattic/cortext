@@ -10,6 +10,7 @@ import { addQueryArgs } from '@wordpress/url';
 
 export const VISIBILITY_PUBLIC = 'public';
 export const VISIBILITY_THROUGH = 'through';
+export const VISIBILITY_ON_PAGES = 'pages';
 export const VISIBILITY_UNTITLED = 'untitled';
 export const VISIBILITY_PRIVATE = 'private';
 
@@ -40,8 +41,10 @@ function rawTitle( record ) {
  * Works out what visitors see of a document.
  *
  * @param {?Object} record Saved document record, or a row of a table.
- * @return {{kind: string, isUntitled: boolean, publicIn: Object[], shows: Object[]}} Its
- *         visibility, the public collections it's in, and the collections it shows.
+ * @return {{kind: string, isUntitled: boolean, publicIn: Object[], shows: Object[], pages: ?Object[]}} Its
+ *         visibility, the public collections it's in, the collections it shows
+ *         and, for a collection without a page of its own, the published
+ *         documents where visitors see it.
  */
 export function visibilityOf( record ) {
 	const publicIn = ( record?.cortext_public_places?.in ?? [] ).filter(
@@ -49,8 +52,15 @@ export function visibilityOf( record ) {
 	);
 	const shows = record?.cortext_public_places?.shows ?? [];
 	const isUntitled = rawTitle( record ).trim() === '';
-	const result = { isUntitled, publicIn, shows };
+	const pages = record?.cortext_public_places?.pages ?? null;
+	const result = { isUntitled, publicIn, shows, pages };
 
+	if ( record?.status === 'publish' && pages ) {
+		return {
+			...result,
+			kind: pages.length > 0 ? VISIBILITY_ON_PAGES : VISIBILITY_PRIVATE,
+		};
+	}
 	if ( record?.status === 'publish' ) {
 		return { ...result, kind: VISIBILITY_PUBLIC };
 	}
@@ -65,6 +75,19 @@ export function visibilityOf( record ) {
 		}
 	}
 	return { ...result, kind: VISIBILITY_PRIVATE };
+}
+
+/**
+ * Whether visitors see anything of a document.
+ *
+ * @param {Object} visibility From `visibilityOf()`.
+ */
+export function isSeenByVisitors( visibility ) {
+	return [
+		VISIBILITY_PUBLIC,
+		VISIBILITY_THROUGH,
+		VISIBILITY_ON_PAGES,
+	].includes( visibility.kind );
 }
 
 /**
@@ -113,7 +136,7 @@ export function useVisibility( record ) {
 	);
 }
 
-export function visibilityLabel( { kind, publicIn } ) {
+export function visibilityLabel( { kind, publicIn, pages } ) {
 	switch ( kind ) {
 		case VISIBILITY_PUBLIC:
 			return __( 'Public', 'cortext' );
@@ -136,6 +159,23 @@ export function visibilityLabel( { kind, publicIn } ) {
 						),
 						publicIn.length
 				  );
+		case VISIBILITY_ON_PAGES:
+			return pages.length === 1
+				? sprintf(
+						/* translators: %s: name of the public document that shows the collection */
+						__( 'Public through %s', 'cortext' ),
+						pages[ 0 ].title
+				  )
+				: sprintf(
+						/* translators: %d: number of public documents that show the collection */
+						_n(
+							'Public through %d document',
+							'Public through %d documents',
+							pages.length,
+							'cortext'
+						),
+						pages.length
+				  );
 		default:
 			return __( 'Private', 'cortext' );
 	}
@@ -153,10 +193,9 @@ export function rowDifference( row, collectionId ) {
 	const isListedInPublic = visibility.publicIn.some(
 		( { id } ) => id === Number( collectionId )
 	);
-	const isPublic =
-		visibility.kind === VISIBILITY_PUBLIC ||
-		visibility.kind === VISIBILITY_THROUGH;
-	return isPublic === isListedInPublic ? null : visibility;
+	return isSeenByVisitors( visibility ) === isListedInPublic
+		? null
+		: visibility;
 }
 
 function titles( collections ) {
@@ -281,8 +320,63 @@ export function untitledPublicMessages( record ) {
 	return messages;
 }
 
+// What makes a document public without a page of its own, and how to stop it.
+function throughLines( { kind, isUntitled, publicIn, pages } ) {
+	const isOnPages = kind === VISIBILITY_ON_PAGES;
+	const places = isOnPages ? pages : publicIn;
+	const names = titles( places );
+	const isOne = places.length === 1;
+	let through;
+	if ( isOnPages ) {
+		through = isOne
+			? /* translators: %s: name of a public document */
+			  __( 'Public through the document %s.', 'cortext' )
+			: /* translators: %s: names of public documents, separated by commas */
+			  __( 'Public through these documents: %s.', 'cortext' );
+	} else {
+		through = isOne
+			? /* translators: %s: name of a public collection */
+			  __( 'Public through the collection %s.', 'cortext' )
+			: /* translators: %s: names of public collections, separated by commas */
+			  __( 'Public through these collections: %s.', 'cortext' );
+	}
+	let seen = __(
+		"Visitors can see its title and properties there, but can't open it. Its text stays private.",
+		'cortext'
+	);
+	if ( isOnPages ) {
+		seen = __(
+			'Visitors can see it there, but it has no page of its own.',
+			'cortext'
+		);
+	} else if ( isUntitled ) {
+		seen = __(
+			"Visitors can see it there as “(untitled)”, with its properties, but can't open it. Its text stays private.",
+			'cortext'
+		);
+	}
+	return [
+		sprintf( through, names ),
+		seen,
+		isOne
+			? sprintf(
+					/* translators: %1$s: name of a public document or collection, twice */
+					__(
+						'To make it private, take it out of %1$s or unpublish %1$s.',
+						'cortext'
+					),
+					names
+			  )
+			: __(
+					'To make it private, take it out of them or unpublish them.',
+					'cortext'
+			  ),
+	];
+}
+
 /**
- * Explains a document's visibility in full.
+ * Says what anyone on the web can do with a document. The first line reads
+ * after "Anyone on the web".
  *
  * @param {Object}  visibility           From `visibilityOf()`.
  * @param {Object}  options
@@ -297,46 +391,38 @@ export function visibilityDescription(
 ) {
 	const { kind, isUntitled, publicIn, shows } = visibility;
 	if ( status === 'trash' ) {
-		return [ __( "Visitors can't see documents in Trash.", 'cortext' ) ];
+		return [ __( "Can't see documents in Trash", 'cortext' ) ];
 	}
 	if ( status === 'crtxt_archived' ) {
-		return [ __( "Visitors can't see archived documents.", 'cortext' ) ];
+		return [ __( "Can't see archived documents", 'cortext' ) ];
 	}
 
 	if ( kind === VISIBILITY_PUBLIC ) {
-		const lines = [];
+		let line = isCollection
+			? __(
+					'Public. Visitors can open it and see its documents.',
+					'cortext'
+			  )
+			: __( 'Public. Visitors can open and read it.', 'cortext' );
 		if ( hasPassword ) {
-			lines.push(
-				isUntitled
-					? __(
-							'Anyone on the web can open this document, and needs its password to read it.',
-							'cortext'
-					  )
-					: __(
-							'Anyone on the web can see its title, and needs its password to read it.',
-							'cortext'
-					  )
-			);
-		} else {
-			lines.push(
-				isCollection
-					? __(
-							'Anyone on the web can open this collection. Visitors see its documents too.',
-							'cortext'
-					  )
-					: __(
-							'Anyone on the web can open this document.',
-							'cortext'
-					  )
-			);
+			line = isUntitled
+				? __(
+						'Public. Visitors can open it, and need its password to read it.',
+						'cortext'
+				  )
+				: __(
+						'Public. Visitors can see its title, and need its password to read it.',
+						'cortext'
+				  );
 		}
+		const lines = [ line ];
 		if ( publicIn.length > 0 ) {
 			lines.push(
 				isUntitled
 					? sprintf(
 							/* translators: %s: names of public collections, separated by commas */
 							__(
-								'Visitors also see it as “(untitled)” in %s.',
+								'They can also see it as “(untitled)” in %s.',
 								'cortext'
 							),
 							titles( publicIn )
@@ -344,7 +430,7 @@ export function visibilityDescription(
 					: sprintf(
 							/* translators: %s: names of public collections, separated by commas */
 							__(
-								'Visitors also see its title and properties in %s.',
+								'They can also see its title and properties in %s.',
 								'cortext'
 							),
 							titles( publicIn )
@@ -355,43 +441,11 @@ export function visibilityDescription(
 	}
 
 	const shown = stillPublicMessages( { ...visibility, kind: null } );
-	if ( kind === VISIBILITY_THROUGH && isUntitled ) {
-		return [
-			sprintf(
-				/* translators: %s: names of public collections, separated by commas */
-				__(
-					"Visitors see it as “(untitled)” in %s, with the properties shown there. They can't open it, so its text stays private.",
-					'cortext'
-				),
-				titles( publicIn )
-			),
-			...shown,
-		];
-	}
-	if ( kind === VISIBILITY_THROUGH ) {
-		return [
-			publicIn.length === 1
-				? sprintf(
-						/* translators: %s: name of a public collection */
-						__(
-							"Visitors see its title and the properties %s shows. They can't open it, so its text stays private.",
-							'cortext'
-						),
-						publicIn[ 0 ].title
-				  )
-				: sprintf(
-						/* translators: %s: names of public collections, separated by commas */
-						__(
-							"Visitors see its title and the properties these collections show: %s. They can't open it, so its text stays private.",
-							'cortext'
-						),
-						titles( publicIn )
-				  ),
-			...shown,
-		];
+	if ( kind === VISIBILITY_THROUGH || kind === VISIBILITY_ON_PAGES ) {
+		return [ ...throughLines( visibility ), ...shown ];
 	}
 
-	const lines = [];
+	const lines = [ __( "Can't see it", 'cortext' ) ];
 	if ( kind === VISIBILITY_UNTITLED ) {
 		lines.push(
 			sprintf(
@@ -399,12 +453,6 @@ export function visibilityDescription(
 				__( 'Once it has a title, visitors see it in %s.', 'cortext' ),
 				titles( publicIn )
 			)
-		);
-	} else {
-		lines.push(
-			isCollection
-				? __( "Visitors can't see this collection.", 'cortext' )
-				: __( "Visitors can't see this document.", 'cortext' )
 		);
 	}
 	lines.push( ...shown );

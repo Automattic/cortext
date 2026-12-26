@@ -241,7 +241,7 @@ final class Document {
 					return $post instanceof WP_Post ? PublicPlaces::for_document( $post ) : null;
 				},
 				'schema'       => array(
-					'description' => __( 'The collections the document is in and the ones its content shows, with whether each is public.', 'cortext' ),
+					'description' => __( 'The collections the document is in and the ones its content shows, with whether each is public. A collection without a page of its own also lists the documents where visitors see it.', 'cortext' ),
 					'type'        => array( 'object', 'null' ),
 					'context'     => array( 'edit' ),
 					'readonly'    => true,

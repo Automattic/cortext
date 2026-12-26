@@ -79,7 +79,7 @@ import VersionBar from './VersionBar';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import useTemplateEditing from '../templates/useTemplateEditing';
 import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
-import DocumentStatusButton from './DocumentStatusButton';
+import ShareButton from './ShareButton';
 import EditorBody from './EditorBody';
 import OutlineRail from './OutlineRail';
 import {
@@ -307,7 +307,7 @@ function DocumentActions( {
 				) : null }
 				{ ! isRetired && topBarActions }
 				{ ! isTemplate && (
-					<DocumentStatusButton
+					<ShareButton
 						postId={ postId }
 						disabled={ disabled }
 						unavailable={ unavailable }

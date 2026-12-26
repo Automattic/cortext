@@ -271,7 +271,8 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( array( $fixture['collection_id'] ), array_column( $row['cortext_public_places']['in'], 'id' ) );
 		$this->assertTrue( $row['cortext_public_places']['in'][0]['public'] );
 
-		$public = $this->query_rows( $args + array( 'context' => 'view' ) )->get_data()['rows'][0];
+		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( 'title' ) ) );
+		$public  = $this->query_public_rows( $fixture['collection_id'], $page_id )->get_data()['rows'][0];
 		$this->assertArrayNotHasKey( 'cortext_public_places', $public );
 	}
 

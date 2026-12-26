@@ -23,7 +23,7 @@ import {
 } from '@wordpress/icons';
 
 import BacklinksToolbarButton from './BacklinksToolbarButton';
-import DocumentStatusButton from './DocumentStatusButton';
+import ShareButton from './ShareButton';
 import DocumentEditedInfo from './DocumentEditedInfo';
 import FrozenBadge from './FrozenBadge';
 import { getPeekKind } from './peek/kinds';
@@ -280,7 +280,7 @@ function DetailShell( {
 					) : null }
 					{ toolbar.visibility ? (
 						<div className="cortext-row-detail__toolbar-group">
-							<DocumentStatusButton postId={ documentId } />
+							<ShareButton postId={ documentId } />
 						</div>
 					) : null }
 					<div className="cortext-row-detail__toolbar-group cortext-row-detail__toolbar-group--end">

@@ -1,4 +1,36 @@
+import apiFetch from '@wordpress/api-fetch';
+import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+
+/**
+ * Asks who can open and edit a document in Cortext.
+ *
+ * @param {number} postId Document ID.
+ * @return {{status: string, data: ?Object}} `loading`, `ready` or `error`, and the response.
+ */
+export function useDocumentPeople( postId ) {
+	const [ state, setState ] = useState( { status: 'loading' } );
+
+	useEffect( () => {
+		let isCurrent = true;
+		apiFetch( { path: `/cortext/v1/documents/${ postId }/visibility` } )
+			.then( ( data ) => {
+				if ( isCurrent ) {
+					setState( { status: 'ready', data } );
+				}
+			} )
+			.catch( () => {
+				if ( isCurrent ) {
+					setState( { status: 'error' } );
+				}
+			} );
+		return () => {
+			isCurrent = false;
+		};
+	}, [ postId ] );
+
+	return state;
+}
 
 /**
  * Short tags shown next to a person in the "Who can see this document?" list.

@@ -2,13 +2,12 @@ import { __ } from '@wordpress/i18n';
 import { Icon, globe } from '@wordpress/icons';
 
 import {
-	VISIBILITY_PUBLIC,
-	VISIBILITY_THROUGH,
+	isSeenByVisitors,
 	rowDifference,
 	visibilityLabel,
 } from '../documents/publicStatus';
 import { isPublicWebAffordancesEnabled } from '../settings';
-import './DocumentStatusButton.scss';
+import './RowStatusMark.scss';
 
 /**
  * Says how visitors see a row, next to its title, when that differs from the
@@ -26,9 +25,7 @@ export default function RowStatusMark( { row, collectionId } ) {
 	if ( ! difference ) {
 		return null;
 	}
-	const isPublic =
-		difference.kind === VISIBILITY_PUBLIC ||
-		difference.kind === VISIBILITY_THROUGH;
+	const isPublic = isSeenByVisitors( difference );
 	const label = visibilityLabel( difference );
 	return (
 		<span

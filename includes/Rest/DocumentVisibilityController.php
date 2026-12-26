@@ -85,6 +85,7 @@ final class DocumentVisibilityController {
 		$post    = get_post( $post_id );
 		$author  = (int) $post->post_author;
 		$me      = get_current_user_id();
+		$caps    = get_post_type_object( Document::POST_TYPE )->cap;
 
 		$users = get_users(
 			array(
@@ -125,6 +126,8 @@ final class DocumentVisibilityController {
 				'name'          => $user->display_name,
 				'isAuthor'      => (int) $user->ID === $author,
 				'isCurrentUser' => (int) $user->ID === $me,
+				// Their role opens every document, not only their own.
+				'seesWorkspace' => user_can( $user, $caps->read_private_posts ) && user_can( $user, $caps->edit_others_posts ),
 			);
 
 			++$groups[ $role ]['total'];

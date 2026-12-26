@@ -28,6 +28,17 @@ export function initials( name ) {
 		.toLocaleUpperCase();
 }
 
+export function InitialsAvatar( { name } ) {
+	return (
+		<span
+			className="cortext-person-chip__avatar cortext-person-chip__avatar--initials"
+			aria-hidden="true"
+		>
+			{ initials( name ) }
+		</span>
+	);
+}
+
 function Avatar( { person } ) {
 	if ( person.avatar ) {
 		return (
@@ -38,17 +49,10 @@ function Avatar( { person } ) {
 			/>
 		);
 	}
-	return (
-		<span
-			className={
-				'cortext-person-chip__avatar' +
-				( person.guest ? ' cortext-person-chip__avatar--initials' : '' )
-			}
-			aria-hidden="true"
-		>
-			{ person.guest ? initials( person.name ) : null }
-		</span>
-	);
+	if ( person.guest ) {
+		return <InitialsAvatar name={ person.name } />;
+	}
+	return <span className="cortext-person-chip__avatar" aria-hidden="true" />;
 }
 
 export function PersonChip( { person } ) {

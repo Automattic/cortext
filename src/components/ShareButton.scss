@@ -1,0 +1,147 @@
+@use "@wordpress/base-styles/breakpoints" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+:root[data-cortext-interface] .cortext-share.components-button {
+	flex: 0 0 auto;
+	gap: $grid-unit-05;
+	padding-inline: $grid-unit-10;
+	background: color-mix(in srgb, var(--cortext-text-strong) 7%, transparent);
+	color: var(--cortext-text-muted);
+
+	&:hover:not(:disabled, [aria-disabled="true"]),
+	&[aria-expanded="true"] {
+		background: color-mix(in srgb, var(--cortext-text-strong) 12%, transparent);
+		color: var(--cortext-text-strong);
+	}
+
+	&.is-public {
+
+		&,
+		&:hover:not(:disabled, [aria-disabled="true"]),
+		&[aria-expanded="true"] {
+			background: var(--cortext-menu-highlight-surface);
+			color: var(--cortext-menu-highlight-text);
+		}
+
+		svg {
+			color: var(--cortext-accent);
+		}
+	}
+}
+
+.cortext-share__popover .components-popover__content {
+	width: min(#{$grid-unit * 42}, calc(100vw - #{$grid-unit-20}));
+	padding: $grid-unit-20;
+}
+
+.cortext-share__panel {
+	color: var(--cortext-text-muted);
+	text-wrap: pretty;
+	overflow-wrap: anywhere;
+
+	h2,
+	h3,
+	p,
+	ul {
+		margin: 0;
+	}
+
+	h2,
+	h3 {
+		color: var(--cortext-text-strong);
+		font-size: $default-font-size;
+		font-weight: 600;
+		line-height: 1.4;
+	}
+
+	.cortext-share__title {
+		font-size: 15px;
+	}
+
+	p + p {
+		margin-block-start: $grid-unit-05;
+	}
+}
+
+.cortext-share__web {
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr);
+	column-gap: $grid-unit-10;
+	margin-block-start: $grid-unit-20;
+
+	> svg {
+		fill: currentcolor;
+	}
+
+	&.is-public > svg {
+		fill: var(--cortext-accent);
+	}
+
+	// It takes focus so its text is read, and has nothing to press.
+	&:focus {
+		outline: none;
+	}
+
+	&.is-short {
+		grid-template-columns: 24px minmax(0, 1fr) auto;
+		align-items: center;
+	}
+}
+
+.cortext-share__actions {
+	display: flex;
+	flex-wrap: wrap;
+	grid-column: 2;
+	gap: $grid-unit-10;
+	margin-block-start: $grid-unit-10;
+
+	&:empty {
+		display: none;
+	}
+
+	.is-short > & {
+		grid-column: 3;
+		margin: 0;
+	}
+}
+
+.cortext-share__people {
+	margin-block-start: $grid-unit-20;
+	padding-block-start: $grid-unit-20;
+	border-block-start: $border-width solid var(--cortext-chrome-border);
+
+	ul {
+		margin-block: $grid-unit-10;
+		padding: 0;
+		list-style: none;
+	}
+
+	ul:last-child {
+		margin-block-end: 0;
+	}
+
+	li {
+		display: flex;
+		gap: $grid-unit-10;
+		align-items: center;
+		margin: 0;
+		padding-block: $grid-unit-05;
+	}
+}
+
+.cortext-share__name {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--cortext-text-strong);
+
+	span {
+		color: var(--cortext-text-muted);
+	}
+}
+
+@media (max-width: #{$break-medium - 1px}) {
+
+	.cortext-share__actions .components-button.is-compact {
+		height: 44px;
+	}
+}

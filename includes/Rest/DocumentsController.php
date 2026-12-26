@@ -22,6 +22,7 @@ use Cortext\Abilities\WriteAbilities;
 use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
+use Cortext\Documents\PublicPlaces;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -1481,64 +1482,15 @@ final class DocumentsController {
 	 * Returns the public pages containing a `cortext/data-view` block
 	 * referencing this collection.
 	 *
-	 * @see DocumentStatusButton for use case.
-	 *
-	 * For speed, search in two stages:
-	 *
-	 * 1. Match `"collectionId":%d,` or `"collectionId":%d}` in post_content.
-	 *    This rules out prefix collisions (e.g. id 12 matching
-	 *    `"collectionId":123`).
-	 *
-	 * 2. Run matching posts through `parse_blocks` to remove any false
-	 *    positives (e.g. the fragment appearing inside a string value).
+	 * @see ShareButton for use case.
 	 *
 	 * @param WP_REST_Request $request Inbound request.
 	 */
 	public function dependent_pages( WP_REST_Request $request ): WP_REST_Response {
 		$collection_id = (int) $request->get_param( 'id' );
 
-		global $wpdb;
-
-		$prefix       = sprintf( '"collectionId":%d', $collection_id );
-		$needle_comma = '%' . $wpdb->esc_like( $prefix . ',' ) . '%';
-		$needle_brace = '%' . $wpdb->esc_like( $prefix . '}' ) . '%';
-
-		// An arbitrarily high LIMIT on SELECT, just to be safe. We never
-		// expect it to be hit, because it would either mean that the same
-		// collection is embedded in way too many different pages (at which
-		// point it's irrelevant to the user whether we can list them all), or
-		// it would mean that there are impossibly many false positives (such
-		// as the string `"collectionId":123,` as plain text in post content).
-		//
-		// Let's not stress too much over this.
-		$limit = 200;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$candidate_ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT ID FROM {$wpdb->posts}
-				WHERE post_type = %s
-					AND post_status = 'publish'
-					AND ID != %d
-					AND ( post_content LIKE %s OR post_content LIKE %s )
-				LIMIT %d",
-				Document::POST_TYPE,
-				$collection_id,
-				$needle_comma,
-				$needle_brace,
-				$limit
-			)
-		);
-
 		$matches = array();
-		foreach ( $candidate_ids as $candidate_id ) {
-			$post = get_post( (int) $candidate_id );
-			if ( ! $post instanceof WP_Post ) {
-				continue;
-			}
-			if ( count( DataView::blocks_for_collection( $post->post_content, $collection_id ) ) === 0 ) {
-				continue;
-			}
+		foreach ( PublicPlaces::published_with_block( $collection_id ) as $post ) {
 			$link      = PublishedOnPages::has_address( $post ) ? get_permalink( $post ) : false;
 			$matches[] = array(
 				'id'    => (int) $post->ID,

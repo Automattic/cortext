@@ -144,7 +144,7 @@ jest.mock( '../../../src/components/mention', () => ( {
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 	DocumentPropertiesProvider: jest.fn( ( { children } ) => children ),
 } ) );
-jest.mock( '../../../src/components/DocumentStatusButton', () =>
+jest.mock( '../../../src/components/ShareButton', () =>
 	jest.fn( () => null )
 );
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
@@ -197,7 +197,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { definesTrait } from '../../../src/documents/capabilities';
 import useAutosave from '../../../src/hooks/useAutosave';
 import usePostLock from '../../../src/hooks/usePostLock';
-import DocumentStatusButton from '../../../src/components/DocumentStatusButton';
+import ShareButton from '../../../src/components/ShareButton';
 import { withViewTransition } from '../../../src/hooks/viewTransition';
 import EditorBody from '../../../src/components/EditorBody';
 import DocumentInspectorSidebar from '../../../src/components/DocumentInspectorSidebar';
@@ -396,7 +396,7 @@ describe( 'CanvasEditor', () => {
 		usePostLock.mockReturnValue( unlockedPostLock );
 		definesTrait.mockReturnValue( false );
 		useTemplateEditing.mockReturnValue( { isTemplate: false } );
-		DocumentStatusButton.mockClear();
+		ShareButton.mockClear();
 		EditorBody.mockClear();
 		DocumentInspectorSidebar.mockClear();
 		CortextInserterSidebar.mockClear();
@@ -488,7 +488,7 @@ describe( 'CanvasEditor', () => {
 			isPaused: false,
 			recentTarget: null,
 		} );
-		expect( DocumentStatusButton ).not.toHaveBeenCalled();
+		expect( ShareButton ).not.toHaveBeenCalled();
 		expect( TemplateBar ).toHaveBeenLastCalledWith( { collection }, {} );
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ] ).toEqual(
 			expect.objectContaining( { showIdentityActions: false } )
@@ -601,7 +601,7 @@ describe( 'CanvasEditor', () => {
 			enabled: false,
 		} );
 		// Its status still shows: visitors can't see an archived document.
-		expect( DocumentStatusButton ).toHaveBeenCalled();
+		expect( ShareButton ).toHaveBeenCalled();
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ].isLocked ).toBe( true );
 		expect(
 			DocumentInspectorSidebar.mock.calls.at( -1 )[ 0 ].isLocked
@@ -619,7 +619,7 @@ describe( 'CanvasEditor', () => {
 			postType: 'crtxt_document',
 			enabled: true,
 		} );
-		expect( DocumentStatusButton.mock.calls.at( -1 )[ 0 ].disabled ).toBe(
+		expect( ShareButton.mock.calls.at( -1 )[ 0 ].disabled ).toBe(
 			false
 		);
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ].isLocked ).toBe( false );
@@ -743,7 +743,7 @@ describe( 'CanvasEditor', () => {
 			)
 		).toEqual( [ screen.getByRole( 'button', { name: 'History' } ) ] );
 		expect(
-			DocumentStatusButton.mock.calls.at( -1 )[ 0 ].unavailable
+			ShareButton.mock.calls.at( -1 )[ 0 ].unavailable
 		).toMatchObject( { disabled: true } );
 	} );
 

@@ -1,4 +1,5 @@
 import {
+	isSeenByVisitors,
 	rowDifference,
 	stillPublicMessages,
 	untitledPublishWarning,
@@ -176,13 +177,17 @@ describe( 'visibilityDescription', () => {
 
 	it( 'says what visitors see and what they do not', () => {
 		const text = describeIt( {}, 'private', { in: [ GIFTS ] } );
-		expect( text ).toContain( 'its title and the properties Gifts shows' );
-		expect( text ).toContain( 'its text stays private' );
+		expect( text ).toBe(
+			"Public through the collection Gifts. Visitors can see its title and properties there, but can't open it. Its text stays private. To make it private, take it out of Gifts or unpublish Gifts."
+		);
+		expect(
+			describeIt( {}, 'private', { in: [ GIFTS, WISHES ] } )
+		).toContain( 'Public through these collections: Gifts, Wishes.' );
 	} );
 
 	it( 'says visitors see a row without a title', () => {
-		expect( describeIt( {}, 'private', { in: [ GIFTS ] }, '' ) ).toBe(
-			"Visitors see it as “(untitled)” in Gifts, with the properties shown there. They can't open it, so its text stays private."
+		expect( describeIt( {}, 'private', { in: [ GIFTS ] }, '' ) ).toContain(
+			"Visitors can see it there as “(untitled)”, with its properties, but can't open it."
 		);
 	} );
 
@@ -190,13 +195,13 @@ describe( 'visibilityDescription', () => {
 		expect(
 			describeIt( {}, 'publish', { in: [ GIFTS, WISHES ] } )
 		).toContain(
-			'Visitors also see its title and properties in Gifts, Wishes.'
+			'They can also see its title and properties in Gifts, Wishes.'
 		);
 	} );
 
 	it( 'says a password is needed', () => {
 		expect( describeIt( { hasPassword: true }, 'publish' ) ).toContain(
-			'needs its password'
+			'need its password'
 		);
 	} );
 
@@ -204,7 +209,7 @@ describe( 'visibilityDescription', () => {
 		expect(
 			describeIt( {}, 'private', { shows: [ GIFTS, KITCHEN ] } )
 		).toBe(
-			"Visitors can't see this document. The collection it shows is still public: Gifts. Publishing it also publishes the collection it shows, with its documents: Kitchen."
+			"Can't see it The collection it shows is still public: Gifts. Publishing it also publishes the collection it shows, with its documents: Kitchen."
 		);
 	} );
 
@@ -217,7 +222,7 @@ describe( 'visibilityDescription', () => {
 				''
 			)
 		).toBe(
-			'Anyone on the web can open this document, and needs its password to read it. Visitors also see it as “(untitled)” in Gifts.'
+			'Public. Visitors can open it, and need its password to read it. They can also see it as “(untitled)” in Gifts.'
 		);
 	} );
 
@@ -225,14 +230,43 @@ describe( 'visibilityDescription', () => {
 		expect(
 			describeIt( {}, 'draft', { in: [ GIFTS ], shows: [ KITCHEN ] }, '' )
 		).toBe(
-			'Once it has a title, visitors see it in Gifts. Publishing it also publishes the collection it shows, with its documents: Kitchen.'
+			"Can't see it Once it has a title, visitors see it in Gifts. Publishing it also publishes the collection it shows, with its documents: Kitchen."
 		);
 	} );
 
 	it.each( [
-		[ 'trash', "Visitors can't see documents in Trash." ],
-		[ 'crtxt_archived', "Visitors can't see archived documents." ],
+		[ 'trash', "Can't see documents in Trash" ],
+		[ 'crtxt_archived', "Can't see archived documents" ],
 	] )( 'explains %s', ( status, expected ) => {
 		expect( describeIt( {}, status, { in: [ GIFTS ] } ) ).toBe( expected );
+	} );
+} );
+
+describe( 'a collection without a page of its own', () => {
+	const SHOP = { id: 4, title: 'Shop', path: 'shop-4' };
+
+	it( 'is public through the documents that show it', () => {
+		const one = visibilityOf( record( 'publish', { pages: [ SHOP ] } ) );
+		expect( isSeenByVisitors( one ) ).toBe( true );
+		expect( visibilityLabel( one ) ).toBe( 'Public through Shop' );
+		expect(
+			visibilityDescription( one, {
+				status: 'publish',
+				isCollection: true,
+			} )
+		).toEqual( [
+			'Public through the document Shop.',
+			'Visitors can see it there, but it has no page of its own.',
+			'To make it private, take it out of Shop or unpublish Shop.',
+		] );
+		expect(
+			label( 'publish', { pages: [ SHOP, { ...SHOP, id: 5 } ] } )
+		).toBe( 'Public through 2 documents' );
+	} );
+
+	it( 'is private once no public document shows it', () => {
+		const none = visibilityOf( record( 'publish', { pages: [] } ) );
+		expect( isSeenByVisitors( none ) ).toBe( false );
+		expect( visibilityLabel( none ) ).toBe( 'Private' );
 	} );
 } );

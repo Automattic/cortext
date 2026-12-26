@@ -1428,18 +1428,15 @@ test.describe( 'Public page rendering', () => {
 			);
 			const actions = page.locator( '.cortext-document-actions' );
 			await actions
-				.getByRole( 'button', { name: 'Visibility: Private' } )
+				.getByRole( 'button', { name: 'Share', exact: true } )
 				.click();
 			await page
-				.getByRole( 'dialog', { name: 'Private' } )
+				.getByRole( 'dialog', { name: 'Share' } )
 				.getByRole( 'button', { name: 'Publish', exact: true } )
 				.click();
 			await expect(
-				actions.getByRole( 'button', {
-					name: 'Visibility: Public',
-					exact: true,
-				} )
-			).toBeVisible();
+				actions.getByRole( 'button', { name: 'Share', exact: true } )
+			).toHaveAccessibleDescription( 'Public' );
 			await expect
 				.poll(
 					async () =>
