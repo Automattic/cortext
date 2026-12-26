@@ -343,13 +343,41 @@ final class Test_Secrets extends TestCase {
 		set_current_screen( 'toplevel_page_cortext' );
 		// Print everything again for each person.
 		wp_scripts()->done = array();
+		$remove_build = $this->add_missing_build();
 		ob_start();
-		do_action( 'admin_enqueue_scripts', 'toplevel_page_cortext' );
-		wp_print_scripts( wp_scripts()->queue );
-		wp_print_footer_scripts();
-		$page = (string) ob_get_clean();
+		try {
+			do_action( 'admin_enqueue_scripts', 'toplevel_page_cortext' );
+			wp_print_scripts( wp_scripts()->queue );
+			wp_print_footer_scripts();
+		} finally {
+			$page = (string) ob_get_clean();
+			$remove_build();
+		}
 		set_current_screen( 'front' );
 		return $page;
+	}
+
+	/**
+	 * The page needs the list of scripts that the build makes, and these tests
+	 * also run without a build. `wp-api-fetch` carries the REST answers that
+	 * the page brings with it.
+	 *
+	 * @return callable Removes what was added.
+	 */
+	private function add_missing_build(): callable {
+		$directory = CORTEXT_PATH . 'build';
+		$manifest  = $directory . '/index.asset.php';
+		if ( file_exists( $manifest ) ) {
+			return static function (): void {};
+		}
+		$added_directory = ! is_dir( $directory ) && mkdir( $directory ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		file_put_contents( $manifest, "<?php\nreturn array( 'dependencies' => array( 'wp-api-fetch' ), 'version' => 'test' );\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		return static function () use ( $directory, $manifest, $added_directory ): void {
+			unlink( $manifest );
+			if ( $added_directory ) {
+				rmdir( $directory ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+			}
+		};
 	}
 
 	private function export(): string {
