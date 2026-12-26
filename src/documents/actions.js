@@ -22,6 +22,12 @@ import {
 import { cascadeFavorites } from './favorites';
 import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import {
+	notePublicChange,
+	stillPublicMessages,
+	untitledPublicMessages,
+	visibilityOf,
+} from './publicStatus';
+import {
 	duplicateDocumentRecord,
 	fetchDocumentRecord,
 	receiveCanonicalDocumentRecord,
@@ -86,6 +92,7 @@ function invalidateDocumentLifecycle( ctx ) {
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
 	notifyCollectionRowsChanged();
+	notePublicChange();
 }
 
 export function restoredDocumentStatusMessage(
@@ -122,14 +129,8 @@ function restoredRootStatusMessage( status ) {
 		);
 	}
 
-	switch ( status ) {
-		case 'private':
-			return __( 'Document restored as private.', 'cortext' );
-		case 'draft':
-			return __( 'Document restored as a draft.', 'cortext' );
-		default:
-			return __( 'Document restored.', 'cortext' );
-	}
+	// It may be a row of a public collection, so this doesn't say it's private.
+	return __( 'Document restored.', 'cortext' );
 }
 
 function unarchivedRootStatusMessage( status ) {
@@ -883,12 +884,16 @@ function publishedMessage( collectionCount = 0 ) {
 // pick up the new status and address from the returned record.
 async function setDocumentPublished( record, ctx, published ) {
 	const response = await runWithEditorsLocked( ctx, async () => {
-		const result = await runAbility(
-			published
-				? 'cortext/document-publish'
-				: 'cortext/document-unpublish',
-			{ id: record.id }
-		);
+		// The ability that publishes refuses a document without a title. A
+		// person can, so the app has its own route.
+		const result = published
+			? await apiFetch( {
+					path: `/cortext/v1/documents/${ record.id }/publish`,
+					method: 'POST',
+			  } )
+			: await runAbility( 'cortext/document-unpublish', {
+					id: record.id,
+			  } );
 		const post = await fetchDocumentRecord( record.id );
 		receiveLifecyclePost( { post }, ctx );
 		( result?.collections ?? [] ).forEach( ( id ) =>
@@ -916,10 +921,18 @@ async function setDocumentPublished( record, ctx, published ) {
 		return null;
 	}
 	notifyDocumentPublishChanged();
+	notifyCollectionRowsChanged();
+	notePublicChange();
 	ctx.createSuccessNotice?.(
 		published
-			? publishedMessage( response.collections?.length ?? 0 )
-			: __( 'Document unpublished.', 'cortext' ),
+			? [
+					publishedMessage( response.collections?.length ?? 0 ),
+					...untitledPublicMessages( response.post ),
+			  ].join( ' ' )
+			: [
+					__( 'Document unpublished.', 'cortext' ),
+					...stillPublicMessages( visibilityOf( response.post ) ),
+			  ].join( ' ' ),
 		{
 			id: PUBLISH_NOTICE_ID,
 			type: 'snackbar',

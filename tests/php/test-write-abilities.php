@@ -1244,16 +1244,21 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 'publish', get_post_status( $public_id ) );
 	}
 
-	public function test_publish_document_refuses_a_draft_and_publishes_a_document_in_a_collection(): void {
+	public function test_publish_document_refuses_one_without_a_title_and_publishes_a_document_in_a_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$draft_id = $this->create_document( '', 0, 'draft' );
 		$row_id   = $this->create_row( $this->create_collection( 'Tasks' ), 'Write the plan' );
+
+		$new_row_id = $this->create_row( $this->create_collection( 'Gifts' ), '' );
+		$new_row    = wp_get_ability( 'cortext/document-publish' )->execute( array( 'id' => $new_row_id ) );
+		$this->assertInstanceOf( WP_Error::class, $new_row );
+		$this->assertSame( 'cortext_untitled_not_published', $new_row->get_error_code() );
 
 		$draft = wp_get_ability( 'cortext/document-publish' )->execute( array( 'id' => $draft_id ) );
 		$row   = $this->run_ability( 'cortext/document-publish', array( 'id' => $row_id ) );
 
 		$this->assertInstanceOf( WP_Error::class, $draft );
-		$this->assertSame( 'cortext_draft_not_published', $draft->get_error_code() );
+		$this->assertSame( 'cortext_untitled_not_published', $draft->get_error_code() );
 		$this->assertSame( 'draft', get_post_status( $draft_id ) );
 		$this->assertSame( 'publish', $row['status'] );
 		$this->assertSame( 'publish', get_post_status( $row_id ) );

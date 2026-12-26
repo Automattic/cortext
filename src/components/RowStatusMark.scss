@@ -1,0 +1,31 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-row-status {
+	display: inline-flex;
+	align-items: center;
+	gap: $grid-unit-05;
+	min-width: 0;
+	color: var(--cortext-text-muted);
+	font-size: $helptext-font-size;
+
+	svg {
+		flex: 0 0 auto;
+		color: var(--cortext-accent);
+	}
+}
+
+.cortext-row-status__label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+// A narrow table keeps the room for the title. The icon says enough of a
+// public row, and its text stays for screen readers.
+.cortext-data-view[data-narrow] .cortext-row-status.is-public .cortext-row-status__label {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	clip-path: inset(50%);
+}

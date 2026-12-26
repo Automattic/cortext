@@ -86,6 +86,9 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 		$this->assertTrue( $people['Ann']['isAuthor'] );
 		$this->assertTrue( $people['Ann']['isCurrentUser'] );
 		$this->assertFalse( $people['Eve']['isAuthor'] );
+		$this->assertTrue( $people['Ada']['seesWorkspace'] );
+		$this->assertTrue( $people['Eve']['seesWorkspace'] );
+		$this->assertFalse( $people['Ann']['seesWorkspace'], 'An author opens only their own documents.' );
 		// The site's user list is cut to people who can open Cortext before
 		// the cap, so a crowd of Subscribers can't push Editors out.
 		$this->assertSame( Document::CAPABILITY, $this->queried_capability );

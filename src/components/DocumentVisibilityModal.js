@@ -1,10 +1,12 @@
-import apiFetch from '@wordpress/api-fetch';
 import { Modal, Notice, Spinner } from '@wordpress/components';
-import { useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { Icon, globe, lock } from '@wordpress/icons';
 
-import { hiddenCount, personTags } from './documentVisibility';
+import {
+	hiddenCount,
+	personTags,
+	useDocumentPeople,
+} from './documentVisibility';
 import './DocumentVisibilityModal.scss';
 
 /**
@@ -16,25 +18,7 @@ import './DocumentVisibilityModal.scss';
  * @param {Function} props.onClose Closes the modal.
  */
 export default function DocumentVisibilityModal( { postId, onClose } ) {
-	const [ state, setState ] = useState( { status: 'loading' } );
-
-	useEffect( () => {
-		let isCurrent = true;
-		apiFetch( { path: `/cortext/v1/documents/${ postId }/visibility` } )
-			.then( ( data ) => {
-				if ( isCurrent ) {
-					setState( { status: 'ready', data } );
-				}
-			} )
-			.catch( () => {
-				if ( isCurrent ) {
-					setState( { status: 'error' } );
-				}
-			} );
-		return () => {
-			isCurrent = false;
-		};
-	}, [ postId ] );
+	const state = useDocumentPeople( postId );
 
 	return (
 		<Modal
@@ -60,21 +44,32 @@ export default function DocumentVisibilityModal( { postId, onClose } ) {
 }
 
 function VisibilityDetails( { data } ) {
+	const publicIn = data.publicIn ?? [];
+	const isInPublic = publicIn.length > 0;
+	let summary = __(
+		"It isn't published, so only these people can open and edit it:",
+		'cortext'
+	);
+	if ( data.isPublic ) {
+		summary = __(
+			"It's published, so anyone on the web can see it. In Cortext, these people can open and edit it:",
+			'cortext'
+		);
+	} else if ( isInPublic ) {
+		summary = sprintf(
+			/* translators: %s: names of public collections, separated by commas */
+			__(
+				'Visitors see it listed in %s. Only these people can open and edit it:',
+				'cortext'
+			),
+			publicIn.map( ( { title } ) => title ).join( ', ' )
+		);
+	}
 	return (
 		<>
 			<p className="cortext-visibility__summary">
-				<Icon icon={ data.isPublic ? globe : lock } />
-				<span>
-					{ data.isPublic
-						? __(
-								"It's published, so anyone on the web can see it. In Cortext, these people can open it:",
-								'cortext'
-						  )
-						: __(
-								"It isn't published, so only these people can open it:",
-								'cortext'
-						  ) }
-				</span>
+				<Icon icon={ data.isPublic || isInPublic ? globe : lock } />
+				<span>{ summary }</span>
 			</p>
 			{ data.groups.map( ( group ) => (
 				<section

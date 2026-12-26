@@ -261,6 +261,21 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_only_the_editor_gets_the_collections_a_row_is_in(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'places', 'number', 'publish' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Named', 'private' );
+		$args = array( 'trait' => $fixture['collection_id'] );
+
+		$row = $this->query_rows( $args )->get_data()['rows'][0];
+		$this->assertSame( array( $fixture['collection_id'] ), array_column( $row['cortext_public_places']['in'], 'id' ) );
+		$this->assertTrue( $row['cortext_public_places']['in'][0]['public'] );
+
+		$page_id = $this->create_page_showing( $fixture['collection_id'], array( 'fields' => array( 'title' ) ) );
+		$public  = $this->query_public_rows( $fixture['collection_id'], $page_id )->get_data()['rows'][0];
+		$this->assertArrayNotHasKey( 'cortext_public_places', $public );
+	}
+
 	public function test_view_context_rows_carry_only_the_properties_the_page_view_shows(): void {
 		$fixture  = $this->create_collection_fixture( 'pub-shown', 'text', 'publish' );
 		$shown    = $fixture['field_id'];

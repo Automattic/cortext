@@ -11,6 +11,7 @@ namespace Cortext\Tests\Database;
 
 use Cortext\Block\DataView;
 use Cortext\Block\PublishedView;
+use Cortext\Documents\PublicPlaces;
 use Cortext\PostType\Document;
 use Cortext\PostType\PublishedOnPages;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -123,6 +124,48 @@ final class Test_Published_Views extends TestCase {
 		PublishedOnPages::open_address( self::$collection_id );
 		$this->assertSame( array( true, true, true, true, true ), $lists() );
 		update_post_meta( self::$collection_id, '_cortext_published_on_pages', 1 );
+	}
+
+	public function test_a_collection_without_an_address_is_public_only_while_a_page_shows_it(): void {
+		$id = self::create_document( 'Trips', 'private' );
+		( new TraitTaxonomy() )->ensure_mirror_term( $id );
+		wp_set_current_user( 1 );
+		PublishedOnPages::publish_with_page(
+			static fn() => wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_status' => 'publish',
+				)
+			)
+		);
+		$block = static fn( array $more = array() ): string => get_comment_delimited_block_content( DataView::BLOCK_NAME, array( 'collectionId' => $id ) + $more, '' );
+		$row   = self::create_document( 'Lisbon', 'private' );
+		wp_set_object_terms( $row, array( TraitTaxonomy::term_id_for_trait( $id ) ), TraitTaxonomy::TAXONOMY );
+		$in    = static fn(): array => array_column( PublicPlaces::for_document( get_post( $row ) )['in'], 'public', 'title' );
+		$pages = static fn(): array => array_column( PublicPlaces::for_document( get_post( $id ) )['pages'], 'title' );
+
+		self::create_document( 'Draft page', 'private', $block() );
+		self::create_document( 'Hidden', 'publish', $block( array( 'metadata' => array( 'blockVisibility' => false ) ) ) );
+		$this->assertSame( array(), $pages() );
+		$this->assertSame( array( 'Trips' => false ), $in() );
+
+		$page = self::create_document( 'Shop', 'publish', $block() );
+		$this->assertSame( array( 'Shop' ), $pages() );
+		$this->assertSame( array( 'Trips' => true ), $in() );
+		$this->assertCount( 1, PublicPlaces::showing_row( get_post( $row ) ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $page,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertSame( array(), $pages() );
+		$this->assertSame( array( 'Trips' => false ), $in() );
+
+		PublishedOnPages::open_address( $id );
+		$this->assertNull( PublicPlaces::for_document( get_post( $id ) )['pages'] );
+		$this->assertSame( array( 'Trips' => true ), $in() );
 	}
 
 	private function publish_view( string $type, string $operator, mixed $value, string $field = '' ): int {

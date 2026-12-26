@@ -1,5 +1,6 @@
 import { useInstanceId } from '@wordpress/compose';
 import { createContext, useContext } from '@wordpress/element';
+import { __ } from '@wordpress/i18n';
 
 import { SUB_ITEMS_ERROR } from '../hooks/usePublicSubItems';
 import DocumentIconView, { parseDocumentIcon } from './DocumentIconView';
@@ -30,7 +31,7 @@ export default function PublicTitle( { item } ) {
 	const subItems = useContext( PublicSubItemsContext );
 	const levelId = useInstanceId( PublicTitle, 'cortext-public-title-level' );
 	const depth = subItems?.depths.get( item?.id ) ?? 0;
-	const text = item?.title?.rendered ?? '';
+	const text = item?.title?.rendered?.trim() || __( '(untitled)', 'cortext' );
 	const link = publicRowLink( item );
 	const label = link ? (
 		<a

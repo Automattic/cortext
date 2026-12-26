@@ -975,7 +975,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 10 ],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private. 1 nested document is public again.',
+			'Document restored. 1 nested document is public again.',
 		],
 		[
 			'a published root with published descendants',
@@ -993,7 +993,7 @@ describe( 'document archive lifecycle', () => {
 				published: [],
 				post: { id: 9, status: 'draft' },
 			},
-			'Document restored as a draft.',
+			'Document restored.',
 		],
 	] )(
 		'says which documents restored from Trash are public again for %s',
@@ -1453,12 +1453,22 @@ describe( 'failure snackbars', () => {
 } );
 
 describe( 'publishDocument and unpublishDocument', () => {
-	it( 'saves the editor, publishes through the ability and refreshes the records', async () => {
+	const PUBLISH_REQUEST = {
+		path: '/cortext/v1/documents/9/publish',
+		method: 'POST',
+	};
+	const PLAN = { id: 9, status: 'publish', title: { raw: 'Plan' } };
+	const mockPublish = ( output, post ) => {
+		apiFetch.mockResolvedValueOnce( output );
+		apiFetch.mockResolvedValueOnce( post );
+	};
+
+	it( 'saves the editor, publishes through its route and refreshes the records', async () => {
 		const ctx = makeCtx( {
 			flushActiveEditor: jest.fn().mockResolvedValue( true ),
 		} );
-		const post = { id: 9, status: 'publish', link: 'https://x.test/a/' };
-		mockAbility( { id: 9, status: 'publish', collections: [ 4 ] }, post );
+		const post = { ...PLAN, link: 'https://x.test/a/' };
+		mockPublish( { id: 9, status: 'publish', collections: [ 4 ] }, post );
 
 		const onPublishChanged = jest.fn();
 		window.addEventListener(
@@ -1469,13 +1479,11 @@ describe( 'publishDocument and unpublishDocument', () => {
 
 		const response = await publishDocument( { id: 9 }, ctx );
 
-		expect( runAbility ).toHaveBeenCalledWith( 'cortext/document-publish', {
-			id: 9,
-		} );
+		expect( apiFetch ).toHaveBeenNthCalledWith( 1, PUBLISH_REQUEST );
 		expect( mockCountFeature ).toHaveBeenCalledWith( 'publish' );
 		expect(
 			ctx.flushActiveEditor.mock.invocationCallOrder[ 0 ]
-		).toBeLessThan( runAbility.mock.invocationCallOrder[ 0 ] );
+		).toBeLessThan( apiFetch.mock.invocationCallOrder[ 0 ] );
 		expectRecordFetched( 9 );
 		expect( ctx.receiveEntityRecords ).toHaveBeenCalledWith(
 			'postType',
@@ -1497,12 +1505,64 @@ describe( 'publishDocument and unpublishDocument', () => {
 		expect( response.post ).toBe( post );
 	} );
 
-	it( 'publishes, and Undo unpublishes', async () => {
+	it( 'says what stays public after unpublishing', async () => {
 		const ctx = makeCtx();
 		mockAbility(
-			{ id: 9, status: 'publish' },
-			{ id: 9, status: 'publish' }
+			{ id: 9, status: 'private' },
+			{
+				id: 9,
+				status: 'private',
+				title: { raw: 'Shop' },
+				cortext_public_places: {
+					in: [],
+					shows: [ { id: 4, title: 'Gifts', public: true } ],
+				},
+			}
 		);
+
+		await unpublishDocument( { id: 9 }, ctx );
+
+		expect( ctx.createSuccessNotice.mock.calls[ 0 ][ 0 ] ).toBe(
+			'Document unpublished. The collection it shows is still public: Gifts.'
+		);
+	} );
+
+	it.each( [
+		[
+			'97-2',
+			[],
+			"Document published. It has no title, so its page doesn't show one and its address uses a number.",
+		],
+		[
+			'plan',
+			[ { id: 1, title: 'Gifts', public: true } ],
+			"Document published. It has no title, so its page doesn't show one. Visitors see it as “(untitled)” in Gifts.",
+		],
+	] )(
+		'says what visitors get without a title, at the address %s',
+		async ( slug, collections, expected ) => {
+			const ctx = makeCtx();
+			mockPublish(
+				{ id: 9, status: 'publish' },
+				{
+					...PLAN,
+					slug,
+					title: { raw: '' },
+					cortext_public_places: { in: collections, shows: [] },
+				}
+			);
+
+			await publishDocument( { id: 9 }, ctx );
+
+			expect( ctx.createSuccessNotice.mock.calls[ 0 ][ 0 ] ).toBe(
+				expected
+			);
+		}
+	);
+
+	it( 'publishes, and Undo unpublishes', async () => {
+		const ctx = makeCtx();
+		mockPublish( { id: 9, status: 'publish' }, PLAN );
 
 		await publishDocument( { id: 9 }, ctx );
 
@@ -1520,10 +1580,7 @@ describe( 'publishDocument and unpublishDocument', () => {
 
 	it( 'offers no Undo when the collection was already public in pages', async () => {
 		const ctx = makeCtx();
-		mockAbility(
-			{ id: 9, status: 'publish' },
-			{ id: 9, status: 'publish' }
-		);
+		mockPublish( { id: 9, status: 'publish' }, PLAN );
 
 		await publishDocument(
 			{ id: 9, cortext_published_on_pages: true },
@@ -1551,16 +1608,10 @@ describe( 'publishDocument and unpublishDocument', () => {
 		const [ message, options ] = ctx.createSuccessNotice.mock.calls[ 0 ];
 		expect( message ).toBe( 'Document unpublished.' );
 
-		mockAbility(
-			{ id: 9, status: 'publish' },
-			{ id: 9, status: 'publish' }
-		);
+		mockPublish( { id: 9, status: 'publish' }, PLAN );
 		await options.actions[ 0 ].onClick();
 		await Promise.resolve();
-		expect( runAbility ).toHaveBeenLastCalledWith(
-			'cortext/document-publish',
-			{ id: 9 }
-		);
+		expect( apiFetch ).toHaveBeenCalledWith( PUBLISH_REQUEST );
 	} );
 
 	it( 'does not publish when the editor cannot save', async () => {
@@ -1571,23 +1622,22 @@ describe( 'publishDocument and unpublishDocument', () => {
 		const response = await publishDocument( { id: 9 }, ctx );
 
 		expect( response ).toBeNull();
-		expect( runAbility ).not.toHaveBeenCalled();
+		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( ctx.createErrorNotice ).toHaveBeenCalledWith(
 			"Couldn't save changes. Publishing was canceled.",
 			{ id: 'cortext-document-publish', type: 'snackbar' }
 		);
 	} );
 
-	it( 'passes on why the ability refused', async () => {
+	it( 'passes on why it was refused', async () => {
 		const ctx = makeCtx();
-		runAbility.mockRejectedValueOnce(
+		apiFetch.mockRejectedValueOnce(
 			new Error( "Couldn't publish this document." )
 		);
 
 		await expect( publishDocument( { id: 9 }, ctx ) ).rejects.toThrow(
 			"Couldn't publish this document."
 		);
-		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( ctx.createSuccessNotice ).not.toHaveBeenCalled();
 	} );
 } );

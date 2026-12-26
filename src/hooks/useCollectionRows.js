@@ -515,6 +515,11 @@ export function recordToRow( record ) {
 		modified_by_id: record.modified_by_id,
 		featured_media: record.featured_media,
 		cover: record.cover,
+		// Records from other endpoints don't bring it, and a missing one
+		// shouldn't replace the row's.
+		...( record.cortext_public_places
+			? { cortext_public_places: record.cortext_public_places }
+			: {} ),
 		meta: {
 			...( record.meta ?? {} ),
 			...( record.cortext_hydrated_meta ?? {} ),

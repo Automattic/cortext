@@ -19,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
+use Cortext\Documents\PublicPlaces;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
@@ -226,6 +227,22 @@ final class Document {
 						'parent_field'   => array( 'type' => 'string' ),
 						'children_field' => array( 'type' => 'string' ),
 					),
+					'context'     => array( 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
+			'cortext_public_places',
+			array(
+				'get_callback' => static function ( array $record ): ?array {
+					$post = get_post( (int) $record['id'] );
+					return $post instanceof WP_Post ? PublicPlaces::for_document( $post ) : null;
+				},
+				'schema'       => array(
+					'description' => __( 'The collections the document is in and the ones its content shows, with whether each is public. A collection without a page of its own also lists the documents where visitors see it.', 'cortext' ),
+					'type'        => array( 'object', 'null' ),
 					'context'     => array( 'edit' ),
 					'readonly'    => true,
 				),
