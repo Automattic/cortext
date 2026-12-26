@@ -29,3 +29,5 @@ add_action(
 );
 
 require ABSPATH . 'wp-settings.php';
+
+require_once __DIR__ . '/DatabaseDocuments.php';

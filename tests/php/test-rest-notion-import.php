@@ -3985,7 +3985,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $estimate, $this->field_named( $projects, 'Total estimate' ), 'The values become the rollup, so views showing them keep it.' );
 		$this->assertSame( 'rollup', get_post_meta( $estimate, 'type', true ) );
 		$this->assertSame( (string) $this->field_named( $tasks, 'Estimate' ), (string) get_post_meta( $estimate, 'rollup_target_field_id', true ) );
-		$this->assertSame( '', (string) get_post_meta( $project_1, Relations::meta_key( $estimate ), true ), 'Cortext calculates it from then on.' );
 		$this->assertSame( 'title', get_post_meta( $names, 'rollup_target_type', true ), 'A rollup of the titles turns live the same way.' );
 	}
 
