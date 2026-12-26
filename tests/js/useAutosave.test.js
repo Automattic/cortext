@@ -886,6 +886,42 @@ describe( 'useAutosave: flush triggers', () => {
 		expect( savePost ).toHaveBeenCalledTimes( 3 );
 	} );
 
+	it( 'saves what was typed during a save without waiting when a flush has no interval', async () => {
+		let resolveFirstSave;
+		const savePost = jest
+			.fn()
+			.mockImplementationOnce(
+				() =>
+					new Promise( ( resolve ) => {
+						resolveFirstSave = resolve;
+					} )
+			)
+			.mockResolvedValueOnce();
+		const editPost = jest.fn( () => {
+			storeState = { ...storeState, isDirty: true };
+			simulateEdit();
+		} );
+		useDispatch.mockReturnValue( { savePost, editPost } );
+		setStoreState( { isDirty: true, editedContent: 'first' } );
+
+		const { result } = renderHook( () =>
+			useAutosave( { flushIntervalMs: 0 } )
+		);
+		const flushPromise = result.current.flushNow();
+		simulateEdit();
+		storeState = {
+			...storeState,
+			isDirty: false,
+			editedContent: 'second',
+		};
+		await act( async () => {
+			resolveFirstSave();
+			await expect( flushPromise ).resolves.toBe( true );
+		} );
+
+		expect( savePost ).toHaveBeenCalledTimes( 2 );
+	} );
+
 	it( 'throttles overlapping flush attempts to the minimum interval', async () => {
 		let resolveFirstSave;
 		const savePost = jest

@@ -49,12 +49,11 @@ describe( 'document save bridge', () => {
 		useDispatch.mockReturnValue( { resetPost } );
 	} );
 
-	it( 'saves right away and records the row as a recent document', () => {
+	it( 'saves after a pause, leaves without one, and records the row as a recent document', () => {
 		render( <SaveBridge collectionId={ 7 } rowId={ 42 } /> );
 
 		expect( useAutosave ).toHaveBeenCalledWith( {
-			debounceMs: 0,
-			minSaveIntervalMs: 0,
+			flushIntervalMs: 0,
 			recentTarget: { id: 42, collectionId: 7 },
 		} );
 	} );

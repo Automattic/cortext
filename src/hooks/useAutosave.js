@@ -27,6 +27,8 @@ function canSavePost( state ) {
 export default function useAutosave( options = {} ) {
 	const debounceMs = options.debounceMs ?? DEBOUNCE_MS;
 	const minSaveIntervalMs = options.minSaveIntervalMs ?? MIN_SAVE_INTERVAL_MS;
+	// The same wait between the saves of one flush, when someone is leaving.
+	const flushIntervalMs = options.flushIntervalMs ?? minSaveIntervalMs;
 	// Nothing is saved while paused. What's unsaved stays that way.
 	const isPaused = options.isPaused ?? false;
 	const isPausedRef = useRef( isPaused );
@@ -233,11 +235,11 @@ export default function useAutosave( options = {} ) {
 
 	const waitForNextSaveWindow = useCallback( () => {
 		const elapsed = Date.now() - lastSaveAtRef.current;
-		const wait = Math.max( 0, minSaveIntervalMs - elapsed );
+		const wait = Math.max( 0, flushIntervalMs - elapsed );
 		return wait > 0
 			? new Promise( ( resolve ) => setTimeout( resolve, wait ) )
 			: Promise.resolve();
-	}, [ minSaveIntervalMs ] );
+	}, [ flushIntervalMs ] );
 
 	const flushNow = useCallback( async () => {
 		if ( debounceRef.current ) {
