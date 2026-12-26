@@ -1,8 +1,8 @@
 /**
- * E2E coverage for the Inbox.
+ * E2E coverage for notifications.
  *
  * The admin mentions a new editor in a document. The editor signs in, finds
- * the mention in the Inbox, opens it, and the unread count goes away.
+ * the mention in their notifications, opens it, and the unread count goes away.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -23,7 +23,7 @@ async function signIn( browser, baseURL, user ) {
 	return { context, page };
 }
 
-test.describe( 'Inbox', () => {
+test.describe( 'Notifications', () => {
 	test( 'shows a mention and opens its document', async ( {
 		browser,
 		baseURL,
@@ -33,12 +33,12 @@ test.describe( 'Inbox', () => {
 			Math.random() * 1000
 		) }`;
 		const account = {
-			username: `inbox-${ suffix }`,
-			email: `inbox-${ suffix }@example.test`,
-			password: `inbox-password-${ suffix }`,
+			username: `notifications-${ suffix }`,
+			email: `notifications-${ suffix }@example.test`,
+			password: `notifications-password-${ suffix }`,
 			roles: [ 'editor' ],
 		};
-		const title = `E2E Inbox ${ suffix }`;
+		const title = `E2E Notifications ${ suffix }`;
 		let user;
 		let doc;
 		let context;
@@ -51,7 +51,7 @@ test.describe( 'Inbox', () => {
 				data: {
 					title,
 					status: 'private',
-					content: `<!-- wp:paragraph --><p>Ask <span class="cortext-person-mention" data-crtxt-user="${ user.id }">Inbox Person</span></p><!-- /wp:paragraph -->`,
+					content: `<!-- wp:paragraph --><p>Ask <span class="cortext-person-mention" data-crtxt-user="${ user.id }">Mentioned Person</span></p><!-- /wp:paragraph -->`,
 				},
 			} );
 
@@ -68,11 +68,13 @@ test.describe( 'Inbox', () => {
 			await page.reload();
 
 			const sidebar = page.locator( '.cortext-sidebar' );
-			const inboxButton = sidebar.getByRole( 'button', {
-				name: 'Inbox, 1 unread',
+			const notificationsButton = sidebar.getByRole( 'button', {
+				name: 'Notifications, 1 unread',
 			} );
-			await expect( inboxButton ).toBeVisible( { timeout: 15_000 } );
-			await inboxButton.click();
+			await expect( notificationsButton ).toBeVisible( {
+				timeout: 15_000,
+			} );
+			await notificationsButton.click();
 
 			const item = page.getByRole( 'button', {
 				name: new RegExp( `mentioned you in ${ title }` ),
@@ -84,7 +86,10 @@ test.describe( 'Inbox', () => {
 				new RegExp( `p=%2F[^&]*${ doc.id }` )
 			);
 			await expect(
-				sidebar.getByRole( 'button', { name: 'Inbox', exact: true } )
+				sidebar.getByRole( 'button', {
+					name: 'Notifications',
+					exact: true,
+				} )
 			).toBeVisible();
 		} finally {
 			await context?.close();

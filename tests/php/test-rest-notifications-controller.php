@@ -10,7 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
-use Cortext\Notifications\Inbox;
+use Cortext\Notifications\Notifications;
 use Cortext\PostType\Document;
 use Cortext\Rest\NotificationsController;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -69,7 +69,7 @@ final class Test_Rest_Notifications_Controller extends BaseTestCase {
 		$this->assertSame( 2, $data['unread_count'] );
 		$this->assertSame( array( 'Newer', 'Older' ), array_column( array_column( $data['notifications'], 'document' ), 'title' ) );
 		$first = $data['notifications'][0];
-		$this->assertSame( Inbox::TYPE_MENTION, $first['type'] );
+		$this->assertSame( Notifications::TYPE_MENTION, $first['type'] );
 		$this->assertFalse( $first['read'] );
 		$this->assertSame( $this->author, $first['actor']['id'] );
 		$this->assertSame( 'Author', $first['actor']['name'] );
@@ -149,8 +149,8 @@ final class Test_Rest_Notifications_Controller extends BaseTestCase {
 		$this->assertSame( array( 'Visible' ), array_column( array_column( $data['notifications'], 'document' ), 'title' ) );
 		$this->assertSame( 1, $data['unread_count'] );
 		$this->assertSame(
-			array( 'cortext_inbox' => array( 'unread_count' => 1 ) ),
-			apply_filters( 'heartbeat_received', array(), array( 'cortext_inbox' => true ), 'toplevel_page_cortext' )
+			array( 'cortext_notifications' => array( 'unread_count' => 1 ) ),
+			apply_filters( 'heartbeat_received', array(), array( 'cortext_notifications' => true ), 'toplevel_page_cortext' )
 		);
 	}
 
@@ -159,19 +159,19 @@ final class Test_Rest_Notifications_Controller extends BaseTestCase {
 		wp_set_current_user( $this->jane );
 
 		$this->assertSame(
-			array( 'cortext_inbox' => array( 'unread_count' => 1 ) ),
-			apply_filters( 'heartbeat_received', array(), array( 'cortext_inbox' => true ), 'toplevel_page_cortext' )
+			array( 'cortext_notifications' => array( 'unread_count' => 1 ) ),
+			apply_filters( 'heartbeat_received', array(), array( 'cortext_notifications' => true ), 'toplevel_page_cortext' )
 		);
 		$this->assertSame( array(), apply_filters( 'heartbeat_received', array(), array(), 'toplevel_page_cortext' ) );
 	}
 
 	public function test_keeps_the_newest_hundred(): void {
-		$inbox = new Inbox();
+		$notifications = new Notifications();
 		for ( $i = 1; $i <= 101; $i++ ) {
-			$inbox->add( $this->jane, Inbox::TYPE_MENTION, $i, $this->author );
+			$notifications->add( $this->jane, Notifications::TYPE_MENTION, $i, $this->author );
 		}
 
-		$documents = array_column( get_user_meta( $this->jane, Inbox::META_KEY, false ), 'document_id' );
+		$documents = array_column( get_user_meta( $this->jane, Notifications::META_KEY, false ), 'document_id' );
 		$this->assertCount( 100, $documents );
 		$this->assertNotContains( 1, $documents );
 		$this->assertContains( 101, $documents );
@@ -194,10 +194,10 @@ final class Test_Rest_Notifications_Controller extends BaseTestCase {
 		$id = (string) wp_generate_uuid4();
 		add_user_meta(
 			$user_id,
-			Inbox::META_KEY,
+			Notifications::META_KEY,
 			array(
 				'id'          => $id,
-				'type'        => Inbox::TYPE_MENTION,
+				'type'        => Notifications::TYPE_MENTION,
 				'document_id' => $document,
 				'actor_id'    => $this->author,
 				'created'     => $created ? $created : time(),

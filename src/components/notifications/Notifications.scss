@@ -1,6 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 
-.cortext-inbox__badge {
+.cortext-notifications__badge {
 	flex: 0 0 auto;
 	min-width: $grid-unit-20;
 	height: $grid-unit-20;
@@ -17,10 +17,10 @@
 }
 
 // Icons only: the count sits on the icon's corner.
-.cortext-sidebar[data-collapsed="true"] .cortext-sidebar__quick-action--inbox {
+.cortext-sidebar[data-collapsed="true"] .cortext-sidebar__quick-action--notifications {
 	position: relative;
 
-	.cortext-inbox__badge {
+	.cortext-notifications__badge {
 		position: absolute;
 		top: 0;
 		inset-inline-end: 0;
@@ -31,14 +31,14 @@
 	}
 }
 
-.cortext-inbox {
+.cortext-notifications {
 	width: 320px;
 	max-height: min(480px, 70vh);
 	display: flex;
 	flex-direction: column;
 }
 
-.cortext-inbox__header {
+.cortext-notifications__header {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -46,24 +46,24 @@
 	padding: $grid-unit-15 $grid-unit-15 $grid-unit-10 $grid-unit-20;
 }
 
-.cortext-inbox__title {
+.cortext-notifications__title {
 	margin: 0;
 	font-size: 13px;
 	font-weight: 600;
 }
 
-.cortext-inbox__list {
+.cortext-notifications__list {
 	margin: 0;
 	padding: 0 $grid-unit-05 $grid-unit-05;
 	overflow-y: auto;
 	list-style: none;
 }
 
-.cortext-inbox__item {
+.cortext-notifications__item {
 	margin: 0;
 }
 
-.cortext-inbox__open.components-button {
+.cortext-notifications__open.components-button {
 	width: 100%;
 	height: auto;
 	padding: $grid-unit-10 $grid-unit-15;
@@ -84,11 +84,11 @@
 	}
 }
 
-.cortext-inbox__item.is-unread .cortext-inbox__open.components-button {
+.cortext-notifications__item.is-unread .cortext-notifications__open.components-button {
 	color: var(--cortext-text-strong);
 }
 
-.cortext-inbox__text {
+.cortext-notifications__text {
 	flex: 1 1 auto;
 	min-width: 0;
 	display: flex;
@@ -96,16 +96,16 @@
 	gap: 2px;
 }
 
-.cortext-inbox__message {
+.cortext-notifications__message {
 	overflow-wrap: anywhere;
 }
 
-.cortext-inbox__time {
+.cortext-notifications__time {
 	color: var(--cortext-text-muted);
 	font-size: 12px;
 }
 
-.cortext-inbox__dot {
+.cortext-notifications__dot {
 	flex: 0 0 auto;
 	width: $grid-unit-10;
 	height: $grid-unit-10;
@@ -114,7 +114,7 @@
 	background: var(--cortext-accent);
 }
 
-.cortext-inbox__empty {
+.cortext-notifications__empty {
 	margin: 0;
 	padding: $grid-unit-10 $grid-unit-20 $grid-unit-20;
 	color: var(--cortext-text-muted);
@@ -124,7 +124,7 @@
 	}
 }
 
-.cortext-inbox__empty-title {
+.cortext-notifications__empty-title {
 	margin-bottom: $grid-unit-05;
 	color: var(--cortext-text-strong);
 	font-weight: 600;

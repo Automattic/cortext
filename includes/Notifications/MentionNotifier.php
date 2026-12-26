@@ -39,11 +39,11 @@ final class MentionNotifier {
 	 */
 	private \WeakMap $pending;
 
-	private Inbox $inbox;
+	private Notifications $notifications;
 
-	public function __construct( ?Inbox $inbox = null ) {
-		$this->inbox   = $inbox ?? new Inbox();
-		$this->pending = new \WeakMap();
+	public function __construct( ?Notifications $notifications = null ) {
+		$this->notifications = $notifications ?? new Notifications();
+		$this->pending       = new \WeakMap();
 	}
 
 	public function register(): void {
@@ -90,10 +90,10 @@ final class MentionNotifier {
 			}
 			// One unread notice per document is enough when someone is
 			// mentioned, removed and mentioned again.
-			if ( $this->inbox->has_unread( $user_id, Inbox::TYPE_MENTION, $post->ID ) ) {
+			if ( $this->notifications->has_unread( $user_id, Notifications::TYPE_MENTION, $post->ID ) ) {
 				continue;
 			}
-			$this->inbox->add( $user_id, Inbox::TYPE_MENTION, $post->ID, $actor_id );
+			$this->notifications->add( $user_id, Notifications::TYPE_MENTION, $post->ID, $actor_id );
 		}
 	}
 

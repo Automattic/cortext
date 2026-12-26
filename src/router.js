@@ -24,7 +24,7 @@ import { ActiveEditorProvider } from './components/ActiveEditorContext';
 import useSidebarLayout from './hooks/useSidebarLayout';
 import isEditableTarget from './hooks/isEditableTarget';
 import { FavoritesProvider } from './hooks/useFavorites';
-import { InboxProvider } from './hooks/useInbox';
+import { NotificationsProvider } from './hooks/useNotifications';
 import { RecentsProvider } from './hooks/useRecents';
 import { WorkspaceHomeProvider } from './hooks/useWorkspaceHome';
 import Tour from './tour/Tour';
@@ -69,7 +69,7 @@ function RootLayout() {
 					<WorkspaceHomeProvider>
 						<FavoritesProvider>
 							<RecentsProvider>
-								<InboxProvider>
+								<NotificationsProvider>
 									<ActiveEditorProvider>
 										<DocumentPeekProvider>
 											<DocumentPeekHost />
@@ -110,7 +110,7 @@ function RootLayout() {
 											</TourProvider>
 										</DocumentPeekProvider>
 									</ActiveEditorProvider>
-								</InboxProvider>
+								</NotificationsProvider>
 							</RecentsProvider>
 						</FavoritesProvider>
 					</WorkspaceHomeProvider>

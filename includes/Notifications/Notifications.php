@@ -20,10 +20,10 @@ use WP_User;
  * same person at once add two rows instead of overwriting one list.
  *
  * Rows store ids only. The document title and the actor's name are looked up
- * when the inbox is read, so they stay current, and a document the reader
+ * when they are read, so they stay current, and a document the reader
  * can no longer open never shows up.
  */
-final class Inbox {
+final class Notifications {
 
 	public const META_KEY = 'cortext_notification';
 
@@ -67,7 +67,7 @@ final class Inbox {
 
 	/**
 	 * Whether the user already has an unread notification about a document.
-	 * One from a deleted account doesn't count, since the Inbox hides it.
+	 * One from a deleted account doesn't count, since the list hides it.
 	 *
 	 * @param int    $user_id     Who would get it.
 	 * @param string $type        What happened.

@@ -9,7 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
-use Cortext\Notifications\Inbox;
+use Cortext\Notifications\Notifications;
 use Cortext\Notifications\MentionNotifier;
 use Cortext\PostType\Document;
 use WorDBless\BaseTestCase;
@@ -57,7 +57,7 @@ final class Test_Notifications_Mention_Notifier extends BaseTestCase {
 
 		$notifications = $this->notifications_of( $this->jane );
 		$this->assertCount( 1, $notifications );
-		$this->assertSame( Inbox::TYPE_MENTION, $notifications[0]['type'] );
+		$this->assertSame( Notifications::TYPE_MENTION, $notifications[0]['type'] );
 		$this->assertSame( $document, $notifications[0]['document_id'] );
 		$this->assertSame( $this->author, $notifications[0]['actor_id'] );
 		$this->assertFalse( $notifications[0]['read'] );
@@ -84,7 +84,7 @@ final class Test_Notifications_Mention_Notifier extends BaseTestCase {
 		$this->save( $document, $content );
 		// Read, so the unread check can't be what stops the second one.
 		wp_set_current_user( $this->jane );
-		( new Inbox() )->mark_all_read();
+		( new Notifications() )->mark_all_read();
 		$this->assertTrue( $this->notifications_of( $this->jane )[0]['read'] );
 		wp_set_current_user( $this->author );
 		$this->save( $document, $content . ' today' );
@@ -104,7 +104,7 @@ final class Test_Notifications_Mention_Notifier extends BaseTestCase {
 
 	public function test_an_unread_mention_from_a_deleted_account_does_not_hold_back_a_new_one(): void {
 		$document = $this->create_document( 'Plan' );
-		( new Inbox() )->add( $this->jane, Inbox::TYPE_MENTION, $document, 999999 );
+		( new Notifications() )->add( $this->jane, Notifications::TYPE_MENTION, $document, 999999 );
 
 		$this->save( $document, $this->mention( $this->jane ) );
 
@@ -151,7 +151,7 @@ final class Test_Notifications_Mention_Notifier extends BaseTestCase {
 	 * @return array<int,array<string,mixed>>
 	 */
 	private function notifications_of( int $user_id ): array {
-		return array_values( (array) get_user_meta( $user_id, Inbox::META_KEY, false ) );
+		return array_values( (array) get_user_meta( $user_id, Notifications::META_KEY, false ) );
 	}
 
 	private function mention( int $user_id ): string {

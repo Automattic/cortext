@@ -6,7 +6,7 @@ const mockOpen = jest.fn();
 const mockNavigate = jest.fn();
 const mockParentRegistry = { parent: true };
 const mockUseDocuments = jest.fn();
-const mockSetInboxOpen = jest.fn();
+const mockSetNotificationsOpen = jest.fn();
 let mockRecents = [];
 let mockIsPaletteOpen = false;
 
@@ -50,8 +50,8 @@ jest.mock( '../../../src/hooks/useWorkspaceHomePath', () => ( {
 	} ),
 } ) );
 
-jest.mock( '../../../src/hooks/useInbox', () => ( {
-	useInbox: () => ( { setIsOpen: mockSetInboxOpen } ),
+jest.mock( '../../../src/hooks/useNotifications', () => ( {
+	useNotifications: () => ( { setIsOpen: mockSetNotificationsOpen } ),
 } ) );
 
 jest.mock( '../../../src/hooks/useRecents', () => ( {
@@ -213,19 +213,21 @@ describe( 'CommandPalette recents', () => {
 	} );
 } );
 
-describe( 'CommandPalette Inbox', () => {
-	it( 'opens the Inbox after closing the palette', () => {
+describe( 'CommandPalette Notifications', () => {
+	it( 'opens the notifications after closing the palette', () => {
 		const close = jest.fn();
 
 		render( <CommandPalette canvasRef={ { current: null } } /> );
 
 		const command = mockUseCommand.mock.calls
 			.map( ( [ registered ] ) => registered )
-			.find( ( registered ) => registered.name === 'cortext/inbox' );
+			.find(
+				( registered ) => registered.name === 'cortext/notifications'
+			);
 		command.callback( { close } );
 
 		expect( close ).toHaveBeenCalled();
-		expect( mockSetInboxOpen ).toHaveBeenCalledWith( true );
+		expect( mockSetNotificationsOpen ).toHaveBeenCalledWith( true );
 	} );
 } );
 

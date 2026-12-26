@@ -1,6 +1,6 @@
 <?php
 /**
- * REST endpoints for the current user's Inbox.
+ * REST endpoints for the current user's notifications.
  *
  * @package Cortext
  */
@@ -12,13 +12,13 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Mention\People;
-use Cortext\Notifications\Inbox;
+use Cortext\Notifications\Notifications;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 
 /**
- * Lists the Inbox and marks notifications read. The unread count also rides
+ * Lists the notifications and marks them read. The unread count also rides
  * the heartbeat the Cortext screen already runs, so the sidebar stays current
  * without a poller of its own.
  */
@@ -26,12 +26,12 @@ final class NotificationsController {
 
 	private const NAMESPACE = 'cortext/v1';
 
-	private const HEARTBEAT_KEY = 'cortext_inbox';
+	private const HEARTBEAT_KEY = 'cortext_notifications';
 
-	private Inbox $inbox;
+	private Notifications $notifications;
 
-	public function __construct( ?Inbox $inbox = null ) {
-		$this->inbox = $inbox ?? new Inbox();
+	public function __construct( ?Notifications $notifications = null ) {
+		$this->notifications = $notifications ?? new Notifications();
 	}
 
 	public function register(): void {
@@ -78,7 +78,7 @@ final class NotificationsController {
 	}
 
 	public function mark_read( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		if ( ! $this->inbox->mark_read( (string) $request->get_param( 'id' ) ) ) {
+		if ( ! $this->notifications->mark_read( (string) $request->get_param( 'id' ) ) ) {
 			return new WP_Error(
 				'cortext_notification_not_found',
 				__( 'Notification not found.', 'cortext' ),
@@ -89,7 +89,7 @@ final class NotificationsController {
 	}
 
 	public function mark_all_read(): WP_REST_Response {
-		$this->inbox->mark_all_read();
+		$this->notifications->mark_all_read();
 		return $this->response();
 	}
 
@@ -102,13 +102,13 @@ final class NotificationsController {
 	 */
 	public function heartbeat( $response, $data ) {
 		if ( ! empty( $data[ self::HEARTBEAT_KEY ] ) && $this->can_read() ) {
-			$response[ self::HEARTBEAT_KEY ] = array( 'unread_count' => $this->inbox->unread_count() );
+			$response[ self::HEARTBEAT_KEY ] = array( 'unread_count' => $this->notifications->unread_count() );
 		}
 		return $response;
 	}
 
 	private function response(): WP_REST_Response {
-		$items = $this->inbox->visible();
+		$items = $this->notifications->visible();
 		return new WP_REST_Response(
 			array(
 				'notifications' => $items,

@@ -1,5 +1,5 @@
 /**
- * Tests for `src/hooks/useInbox.js`.
+ * Tests for `src/hooks/useNotifications.js`.
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -11,10 +11,13 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { InboxProvider, useInbox } from '../../../src/hooks/useInbox';
+import {
+	NotificationsProvider,
+	useNotifications,
+} from '../../../src/hooks/useNotifications';
 
 function wrapper( { children } ) {
-	return <InboxProvider>{ children }</InboxProvider>;
+	return <NotificationsProvider>{ children }</NotificationsProvider>;
 }
 
 function notification( id, read = false ) {
@@ -32,14 +35,14 @@ beforeEach( () => {
 	apiFetch.mockReset();
 } );
 
-describe( 'useInbox', () => {
-	it( 'loads the Inbox on mount and counts the unread ones', async () => {
+describe( 'useNotifications', () => {
+	it( 'loads the notifications on mount and counts the unread ones', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			notifications: [ notification( 'a' ), notification( 'b', true ) ],
 			unread_count: 1,
 		} );
 
-		const { result } = renderHook( () => useInbox(), { wrapper } );
+		const { result } = renderHook( () => useNotifications(), { wrapper } );
 
 		await waitFor( () =>
 			expect( result.current.hasResolved ).toBe( true )
@@ -55,7 +58,7 @@ describe( 'useInbox', () => {
 			notifications: [ notification( 'a' ) ],
 			unread_count: 1,
 		} );
-		const { result } = renderHook( () => useInbox(), { wrapper } );
+		const { result } = renderHook( () => useNotifications(), { wrapper } );
 		await waitFor( () => expect( result.current.unreadCount ).toBe( 1 ) );
 
 		apiFetch.mockReturnValueOnce( new Promise( () => {} ) );
@@ -70,12 +73,12 @@ describe( 'useInbox', () => {
 		} );
 	} );
 
-	it( 'reloads the Inbox when marking one read fails', async () => {
+	it( 'reloads the notifications when marking one read fails', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			notifications: [ notification( 'a' ) ],
 			unread_count: 1,
 		} );
-		const { result } = renderHook( () => useInbox(), { wrapper } );
+		const { result } = renderHook( () => useNotifications(), { wrapper } );
 		await waitFor( () => expect( result.current.unreadCount ).toBe( 1 ) );
 
 		apiFetch.mockRejectedValueOnce( new Error( 'offline' ) );
@@ -91,9 +94,9 @@ describe( 'useInbox', () => {
 		expect( result.current.unreadCount ).toBe( 1 );
 	} );
 
-	it( 'reloads the Inbox each time it opens', async () => {
+	it( 'reloads the notifications each time it opens', async () => {
 		apiFetch.mockResolvedValue( { notifications: [], unread_count: 0 } );
-		const { result } = renderHook( () => useInbox(), { wrapper } );
+		const { result } = renderHook( () => useNotifications(), { wrapper } );
 		await waitFor( () =>
 			expect( result.current.hasResolved ).toBe( true )
 		);
@@ -108,16 +111,18 @@ describe( 'useInbox', () => {
 			notifications: [],
 			unread_count: 0,
 		} );
-		const { result } = renderHook( () => useInbox(), { wrapper } );
+		const { result } = renderHook( () => useNotifications(), { wrapper } );
 		await waitFor( () =>
 			expect( result.current.hasResolved ).toBe( true )
 		);
 
 		const data = {};
 		doAction( 'heartbeat.send', data );
-		expect( data.cortext_inbox ).toBe( true );
+		expect( data.cortext_notifications ).toBe( true );
 
-		doAction( 'heartbeat.tick', { cortext_inbox: { unread_count: 0 } } );
+		doAction( 'heartbeat.tick', {
+			cortext_notifications: { unread_count: 0 },
+		} );
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 
 		apiFetch.mockResolvedValueOnce( {
@@ -126,7 +131,7 @@ describe( 'useInbox', () => {
 		} );
 		await act( async () => {
 			doAction( 'heartbeat.tick', {
-				cortext_inbox: { unread_count: 1 },
+				cortext_notifications: { unread_count: 1 },
 			} );
 		} );
 

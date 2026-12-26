@@ -1,5 +1,5 @@
 /**
- * Tests for `src/components/inbox/InboxList.js`.
+ * Tests for `src/components/notifications/NotificationsList.js`.
  */
 
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -7,17 +7,17 @@ import { fireEvent, render, screen } from '@testing-library/react';
 const mockNavigate = jest.fn();
 const mockMarkRead = jest.fn();
 const mockMarkAllRead = jest.fn();
-let mockInbox = {};
+let mockNotifications = {};
 
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => mockNavigate,
 } ) );
 
-jest.mock( '../../../../src/hooks/useInbox', () => ( {
-	useInbox: () => mockInbox,
+jest.mock( '../../../../src/hooks/useNotifications', () => ( {
+	useNotifications: () => mockNotifications,
 } ) );
 
-import InboxList from '../../../../src/components/inbox/InboxList';
+import NotificationsList from '../../../../src/components/notifications/NotificationsList';
 
 function notification( overrides = {} ) {
 	return {
@@ -35,7 +35,7 @@ beforeEach( () => {
 	mockNavigate.mockReset();
 	mockMarkRead.mockReset();
 	mockMarkAllRead.mockReset();
-	mockInbox = {
+	mockNotifications = {
 		notifications: [],
 		unreadCount: 0,
 		hasResolved: true,
@@ -45,9 +45,9 @@ beforeEach( () => {
 	};
 } );
 
-describe( 'InboxList', () => {
+describe( 'NotificationsList', () => {
 	it( 'says so when there are no mentions yet', () => {
-		render( <InboxList /> );
+		render( <NotificationsList /> );
 
 		expect( screen.getByText( 'No mentions yet.' ) ).toBeInTheDocument();
 		expect(
@@ -57,10 +57,10 @@ describe( 'InboxList', () => {
 
 	it( 'opens the document and marks the notification read', () => {
 		const onNavigate = jest.fn();
-		mockInbox.notifications = [ notification() ];
-		mockInbox.unreadCount = 1;
+		mockNotifications.notifications = [ notification() ];
+		mockNotifications.unreadCount = 1;
 
-		render( <InboxList onNavigate={ onNavigate } /> );
+		render( <NotificationsList onNavigate={ onNavigate } /> );
 		fireEvent.click(
 			screen.getByRole( 'button', {
 				name: /Jane Doe mentioned you in Launch plan/,
@@ -76,13 +76,13 @@ describe( 'InboxList', () => {
 	} );
 
 	it( 'keeps angle brackets in a title as text', () => {
-		mockInbox.notifications = [
+		mockNotifications.notifications = [
 			notification( {
 				document: { id: 8, title: 'Array<T> notes', path: 'a-8' },
 			} ),
 		];
 
-		render( <InboxList /> );
+		render( <NotificationsList /> );
 
 		expect(
 			screen.getByRole( 'button', {
@@ -92,9 +92,9 @@ describe( 'InboxList', () => {
 	} );
 
 	it( 'does not mark a read notification again', () => {
-		mockInbox.notifications = [ notification( { read: true } ) ];
+		mockNotifications.notifications = [ notification( { read: true } ) ];
 
-		render( <InboxList /> );
+		render( <NotificationsList /> );
 		fireEvent.click(
 			screen.getByRole( 'button', { name: /mentioned you/ } )
 		);
@@ -104,10 +104,10 @@ describe( 'InboxList', () => {
 	} );
 
 	it( 'marks everything read', () => {
-		mockInbox.notifications = [ notification() ];
-		mockInbox.unreadCount = 1;
+		mockNotifications.notifications = [ notification() ];
+		mockNotifications.unreadCount = 1;
 
-		render( <InboxList /> );
+		render( <NotificationsList /> );
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Mark all as read' } )
 		);

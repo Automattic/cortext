@@ -28,7 +28,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Media\CortextMedia;
 use Cortext\Mention\Mention;
 use Cortext\MetaJson;
-use Cortext\Notifications\Inbox;
+use Cortext\Notifications\Notifications;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\SampleContent;
@@ -48,8 +48,8 @@ final class SeedDummyCollections {
 	private const WORKSPACE_HOME_META_KEY = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY      = 'cortext_favorites';
 
-	// The teammate who mentions you in the sample Inbox. Only the CLI seed
-	// creates this account: the sample content people load from the app
+	// The teammate who mentions you in the sample notification. Only the CLI
+	// seed creates this account: the sample content people load from the app
 	// must never add users to their site.
 	private const COLLEAGUE_LOGIN = 'cortext-sample-colleague';
 	private const COLLEAGUE_NAME  = 'Lena Park';
@@ -149,7 +149,7 @@ final class SeedDummyCollections {
 	 * ## OPTIONS
 	 *
 	 * [--reset]
-	 * : Delete all Cortext data, workspace home preferences, sidebar favorites, and Inbox notifications before seeding.
+	 * : Delete all Cortext data, workspace home preferences, sidebar favorites, and notifications before seeding.
 	 * Prompts for confirmation unless --force is also passed.
 	 *
 	 * [--force]
@@ -239,7 +239,7 @@ final class SeedDummyCollections {
 
 		if ( self::get_flag_value( $assoc_args, 'reset', false ) ) {
 			$this->confirm(
-				'This will delete all Cortext collections, fields, entries, pages, workspace home preferences, sidebar favorites, and Inbox notifications. Continue?',
+				'This will delete all Cortext collections, fields, entries, pages, workspace home preferences, sidebar favorites, and notifications. Continue?',
 				array( 'yes' => self::get_flag_value( $assoc_args, 'force', false ) )
 			);
 			$this->reset();
@@ -293,7 +293,7 @@ final class SeedDummyCollections {
 		$this->seed_history_examples( $collection_ids );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
-		$this->seed_inbox_example( $seed_user_id );
+		$this->seed_notification_example( $seed_user_id );
 
 		$this->success( 'Seeding complete.' );
 	}
@@ -5074,13 +5074,13 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Gives the seed user one unread mention in their Inbox, from a
-	 * teammate. Skipped for the sample content loaded from the app, which
-	 * must not create accounts.
+	 * Gives the seed user one unread notification: a teammate's mention.
+	 * Skipped for the sample content loaded from the app, which must not
+	 * create accounts.
 	 *
 	 * @param int $user_id Seed user ID.
 	 */
-	private function seed_inbox_example( int $user_id ): void {
+	private function seed_notification_example( int $user_id ): void {
 		if ( $this->sample_content ) {
 			return;
 		}
@@ -5108,15 +5108,15 @@ final class SeedDummyCollections {
 			$colleague_id = (int) $colleague->ID;
 		}
 
-		foreach ( get_user_meta( $user_id, Inbox::META_KEY, false ) as $notification ) {
+		foreach ( get_user_meta( $user_id, Notifications::META_KEY, false ) as $notification ) {
 			if ( is_array( $notification ) && ( $notification['document_id'] ?? 0 ) === $document_id && ( $notification['actor_id'] ?? 0 ) === $colleague_id ) {
-				$this->log( 'Inbox example already exists. Skipping.' );
+				$this->log( 'Notification example already exists. Skipping.' );
 				return;
 			}
 		}
 
-		( new Inbox() )->add( $user_id, Inbox::TYPE_MENTION, $document_id, $colleague_id );
-		$this->log( sprintf( 'Seeded a mention from %s in your Inbox.', self::COLLEAGUE_NAME ) );
+		( new Notifications() )->add( $user_id, Notifications::TYPE_MENTION, $document_id, $colleague_id );
+		$this->log( sprintf( 'Seeded a mention from %s in your notifications.', self::COLLEAGUE_NAME ) );
 	}
 
 	private function find_seeded_page_id( string $title ): int {
@@ -8647,8 +8647,8 @@ final class SeedDummyCollections {
 			$this->log( 'Deleted sidebar favorites.' );
 		}
 
-		if ( delete_metadata( 'user', 0, Inbox::META_KEY, '', true ) ) {
-			$this->log( 'Deleted Inbox notifications.' );
+		if ( delete_metadata( 'user', 0, Notifications::META_KEY, '', true ) ) {
+			$this->log( 'Deleted notifications.' );
 		}
 
 		$this->success( 'Reset complete.' );

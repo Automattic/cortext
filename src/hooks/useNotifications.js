@@ -10,21 +10,21 @@ import {
 } from '@wordpress/element';
 import { addAction, removeAction } from '@wordpress/hooks';
 
-const InboxContext = createContext( null );
+const NotificationsContext = createContext( null );
 
 const PATH = '/cortext/v1/notifications';
-const HEARTBEAT_KEY = 'cortext_inbox';
-const HOOK_NAMESPACE = 'cortext/inbox';
+const HEARTBEAT_KEY = 'cortext_notifications';
+const HOOK_NAMESPACE = 'cortext/notifications';
 
 /**
- * The current user's Inbox. The list loads once, then again whenever the
- * unread count the heartbeat brings back changes, so a new mention shows up
- * within a heartbeat without a poller of its own.
+ * The current user's notifications. The list loads once, then again whenever
+ * the unread count the heartbeat brings back changes, so a new mention shows
+ * up within a heartbeat without a poller of its own.
  *
  * @param {Object}  props
  * @param {Element} props.children Children.
  */
-export function InboxProvider( { children } ) {
+export function NotificationsProvider( { children } ) {
 	const [ notifications, setNotifications ] = useState( [] );
 	const [ hasResolved, setHasResolved ] = useState( false );
 	const [ error, setError ] = useState( null );
@@ -162,16 +162,18 @@ export function InboxProvider( { children } ) {
 	);
 
 	return (
-		<InboxContext.Provider value={ value }>
+		<NotificationsContext.Provider value={ value }>
 			{ children }
-		</InboxContext.Provider>
+		</NotificationsContext.Provider>
 	);
 }
 
-export function useInbox() {
-	const value = useContext( InboxContext );
+export function useNotifications() {
+	const value = useContext( NotificationsContext );
 	if ( ! value ) {
-		throw new Error( 'useInbox must be used inside InboxProvider' );
+		throw new Error(
+			'useNotifications must be used inside NotificationsProvider'
+		);
 	}
 	return value;
 }

@@ -5,7 +5,7 @@ import { __ } from '@wordpress/i18n';
 
 import { Avatar } from '../fields/PersonChips';
 import { documentTitle } from '../../documents/title';
-import { useInbox } from '../../hooks/useInbox';
+import { useNotifications } from '../../hooks/useNotifications';
 import { fullDate, shortDate } from '../../utils/shortDate';
 
 // The name and title go in as elements, so a title like "Array<T>" stays text.
@@ -22,23 +22,23 @@ function message( notification ) {
 	);
 }
 
-function InboxItem( { notification, now, onOpen } ) {
+function NotificationItem( { notification, now, onOpen } ) {
 	const created = new Date( notification.created );
 	return (
 		<li
 			className={
-				'cortext-inbox__item' +
+				'cortext-notifications__item' +
 				( notification.read ? '' : ' is-unread' )
 			}
 		>
-			<Button className="cortext-inbox__open" onClick={ onOpen }>
+			<Button className="cortext-notifications__open" onClick={ onOpen }>
 				<Avatar person={ notification.actor } />
-				<span className="cortext-inbox__text">
-					<span className="cortext-inbox__message">
+				<span className="cortext-notifications__text">
+					<span className="cortext-notifications__message">
 						{ message( notification ) }
 					</span>
 					<time
-						className="cortext-inbox__time"
+						className="cortext-notifications__time"
 						dateTime={ notification.created }
 						title={ fullDate( created ) }
 					>
@@ -46,7 +46,7 @@ function InboxItem( { notification, now, onOpen } ) {
 					</time>
 				</span>
 				{ ! notification.read && (
-					<span className="cortext-inbox__dot">
+					<span className="cortext-notifications__dot">
 						<VisuallyHidden>
 							{ __( 'Unread', 'cortext' ) }
 						</VisuallyHidden>
@@ -58,13 +58,14 @@ function InboxItem( { notification, now, onOpen } ) {
 }
 
 /**
- * The Inbox popover's content: newest first, unread ones marked with a dot.
+ * The notifications popover's content: newest first, unread ones marked with
+ * a dot.
  * Opening one marks it read and goes to its document.
  *
  * @param {Object}   props
  * @param {Function} props.onNavigate Called after opening a document.
  */
-export default function InboxList( { onNavigate } ) {
+export default function NotificationsList( { onNavigate } ) {
 	const navigate = useNavigate();
 	const {
 		notifications,
@@ -73,7 +74,7 @@ export default function InboxList( { onNavigate } ) {
 		error,
 		markRead,
 		markAllRead,
-	} = useInbox();
+	} = useNotifications();
 	const now = new Date();
 
 	const open = ( notification ) => {
@@ -94,14 +95,14 @@ export default function InboxList( { onNavigate } ) {
 	let body;
 	if ( error && notifications.length === 0 ) {
 		body = (
-			<p className="cortext-inbox__empty">
-				{ __( "Couldn't load your Inbox.", 'cortext' ) }
+			<p className="cortext-notifications__empty">
+				{ __( "Couldn't load your notifications.", 'cortext' ) }
 			</p>
 		);
 	} else if ( hasResolved && notifications.length === 0 ) {
 		body = (
-			<div className="cortext-inbox__empty">
-				<p className="cortext-inbox__empty-title">
+			<div className="cortext-notifications__empty">
+				<p className="cortext-notifications__empty-title">
 					{ __( 'No mentions yet.', 'cortext' ) }
 				</p>
 				<p>
@@ -115,11 +116,11 @@ export default function InboxList( { onNavigate } ) {
 	} else {
 		body = (
 			<ul
-				className="cortext-inbox__list"
+				className="cortext-notifications__list"
 				aria-label={ __( 'Mentions', 'cortext' ) }
 			>
 				{ notifications.map( ( notification ) => (
-					<InboxItem
+					<NotificationItem
 						key={ notification.id }
 						notification={ notification }
 						now={ now }
@@ -131,13 +132,13 @@ export default function InboxList( { onNavigate } ) {
 	}
 
 	return (
-		<div className="cortext-inbox">
-			<div className="cortext-inbox__header">
-				<h2 className="cortext-inbox__title">
-					{ __( 'Inbox', 'cortext' ) }
+		<div className="cortext-notifications">
+			<div className="cortext-notifications__header">
+				<h2 className="cortext-notifications__title">
+					{ __( 'Notifications', 'cortext' ) }
 				</h2>
 				<Button
-					className="cortext-inbox__mark-all"
+					className="cortext-notifications__mark-all"
 					variant="tertiary"
 					size="small"
 					disabled={ unreadCount === 0 }

@@ -12,7 +12,7 @@ namespace Cortext\Tests;
 use Cortext\CLI\SeedDummyCollections;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\Documents;
-use Cortext\Notifications\Inbox;
+use Cortext\Notifications\Notifications;
 use Cortext\Relations;
 use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
@@ -530,21 +530,21 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $archived_id ), get_user_meta( $user_id, 'cortext_favorites', true ) );
 	}
 
-	public function test_cli_seed_puts_a_teammates_mention_in_the_inbox_once(): void {
+	public function test_cli_seed_puts_a_teammates_mention_in_the_notifications_once(): void {
 		$user_id = $this->create_user();
 		$plan_id = $this->create_page( 'Public beta plan' );
 
-		$this->invoke_seeder_method( 'seed_inbox_example', $user_id );
-		$this->invoke_seeder_method( 'seed_inbox_example', $user_id );
+		$this->invoke_seeder_method( 'seed_notification_example', $user_id );
+		$this->invoke_seeder_method( 'seed_notification_example', $user_id );
 
 		$colleague = get_user_by( 'login', 'cortext-sample-colleague' );
 		$this->assertInstanceOf( \WP_User::class, $colleague );
 		$this->assertSame( 'Lena Park', $colleague->display_name );
 		$this->assertTrue( user_can( $colleague, 'edit_posts' ) );
 
-		$notifications = get_user_meta( $user_id, Inbox::META_KEY, false );
+		$notifications = get_user_meta( $user_id, Notifications::META_KEY, false );
 		$this->assertCount( 1, $notifications );
-		$this->assertSame( Inbox::TYPE_MENTION, $notifications[0]['type'] );
+		$this->assertSame( Notifications::TYPE_MENTION, $notifications[0]['type'] );
 		$this->assertSame( $plan_id, $notifications[0]['document_id'] );
 		$this->assertSame( (int) $colleague->ID, $notifications[0]['actor_id'] );
 		$this->assertFalse( $notifications[0]['read'] );
@@ -555,7 +555,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->create_page( 'Public beta plan' );
 		wp_set_current_user( $user_id );
 		// The full seed doesn't run on WorDBless, so stop it at its first
-		// write; the Inbox step it would reach last is then run by hand on
+		// write; the notification step it would reach last is then run by hand on
 		// the same seeder.
 		$stop = static function () {
 			throw new \RuntimeException( 'stop' );
@@ -569,10 +569,10 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			remove_filter( 'wp_insert_post_data', $stop, 1 );
 		}
 
-		$this->invoke_seeder_method( 'seed_inbox_example', $user_id );
+		$this->invoke_seeder_method( 'seed_notification_example', $user_id );
 
 		$this->assertFalse( get_user_by( 'login', 'cortext-sample-colleague' ) );
-		$this->assertSame( array(), get_user_meta( $user_id, Inbox::META_KEY, false ) );
+		$this->assertSame( array(), get_user_meta( $user_id, Notifications::META_KEY, false ) );
 	}
 
 	public function test_compact_seed_keeps_only_the_listed_rows(): void {
