@@ -728,7 +728,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$this->assertSame( 200, $rows( $elsewhere )->get_status() );
-		$this->assertCount( 3, $linked()[ "field-{$fixture['relation_field_id']}" ] );
+		$this->assertSame( array( 'Private documents' ), array_column( array_column( $linked()[ "field-{$fixture['relation_field_id']}" ], 'title' ), 'raw' ) );
 	}
 
 	public function test_view_context_rejects_private_collection_owned_by_another_author(): void {
@@ -2389,9 +2389,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 	/**
 	 * @dataProvider hidden_formula_targets
 	 *
-	 * A private row of a published collection shows, as rows are private by
-	 * default. A row whose status relations hide doesn't, and nothing shows
-	 * from a collection the visitor can't read.
+	 * A private row of a published collection counts, without its title. A row
+	 * whose status relations hide doesn't, and nothing shows from a collection
+	 * the visitor can't read.
 	 *
 	 * @param string $status            Status of the linked row visitors don't see.
 	 * @param string $collection_status Status of the collection both linked rows belong to.
@@ -2411,7 +2411,8 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$formula_id  = $this->create_formula_field( $source['collection_id'], 'Linked', 'prop("Relation").join(", ")' );
 		$key         = "field-{$formula_id}";
 		$row_id      = $this->create_row_for_collection( $source['collection_id'], 'Project' );
-		$shown       = $this->create_row_fixture( $target['collection_id'], 'Shown', 'private' );
+		$shown       = $this->create_row_fixture( $target['collection_id'], 'Shown', 'publish' );
+		$private     = $this->create_row_fixture( $target['collection_id'], 'Secret', 'private' );
 		$hidden      = $this->create_row_fixture( $target['collection_id'], 'Hidden', $status );
 		if ( 'future' === $status ) {
 			wp_update_post(
@@ -2424,15 +2425,15 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			);
 		}
 		$this->assertSame( $status, get_post_status( $hidden ) );
-		foreach ( array( $shown, $hidden ) as $linked ) {
+		foreach ( array( $shown, $private, $hidden ) as $linked ) {
 			add_post_meta( $row_id, "field-{$relation_id}", (string) $linked );
 		}
 		FormulaMaterializer::recompute_row( $source['collection_id'], $row_id );
-		$this->assertSame( 'Shown, Hidden', get_post_meta( $row_id, $key, true ) );
+		$this->assertSame( 'Shown, Secret, Hidden', get_post_meta( $row_id, $key, true ) );
 
 		$page_id = $this->create_page_showing( $source['collection_id'], array( 'fields' => array( 'title', $key ) ) );
 		wp_set_current_user( 0 );
-		$expected = 'publish' === $collection_status ? 'Shown' : '';
+		$expected = 'publish' === $collection_status ? 'Shown, Private document' : '';
 		$rows     = array_column( $this->query_public_rows( $source['collection_id'], $page_id )->get_data()['rows'], null, 'id' );
 		$this->assertSame( $expected, (string) $rows[ $row_id ]['meta'][ $key ] );
 		$values = ( new RowsController() )->typed_values_for_row( get_post( $row_id ) )['fields'];
@@ -3276,7 +3277,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$rows = array_column( $response->get_data()['rows'], null, 'id' );
 		$meta = $rows[ $fixture['source_row_id'] ]['meta'];
 
-		$this->assertCount( 3, $meta[ "field-{$fixture['relation_field_id']}" ] );
+		$this->assertSame( array( 0 ), array_column( $meta[ "field-{$fixture['relation_field_id']}" ], 'id' ) );
 		$this->assertSame( 3, $meta[ "field-{$fixture['count_field_id']}" ] );
 	}
 
@@ -3454,6 +3455,12 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( $status, get_post_status( $hidden_id ) );
 
 		( new ArchiveCascade() )->archive( $fixture['archived_target_id'] );
+		wp_update_post(
+			array(
+				'ID'          => $fixture['active_target_id'],
+				'post_status' => 'publish',
+			)
+		);
 
 		$relation = "field-{$fixture['relation_field_id']}";
 		$count    = "field-{$fixture['count_field_id']}";
@@ -3478,6 +3485,135 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		wp_set_current_user( $editor_id );
 		$this->assertCount( 3, $this->relation_refs_for_source_row( $fixture ) );
 		$this->assertSame( array( 3, 60.0 ), $this->rollup_values_for_source_row( $fixture ) );
+	}
+
+	/**
+	 * Every property that names a related document leaves out the titles of
+	 * the ones the viewer can't open, and shows them again once they can.
+	 */
+	public function test_public_reads_name_only_the_related_documents_the_viewer_can_open(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$fixture  = $this->create_relation_rollup_fixture( 'relnames' );
+		$source   = $fixture['source_collection_id'];
+		$target   = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		$rollup   = fn( int $relation_id, string $target_field, string $aggregator, int $collection_id ): int => $this->add_field_to_collection(
+			$collection_id,
+			'rollup',
+			array(
+				'rollup_relation_field_id' => (string) $relation_id,
+				'rollup_target_field_id'   => $target_field,
+				'rollup_target_type'       => '' === $target_field ? 'title' : 'relation',
+				'rollup_aggregator'        => $aggregator,
+			)
+		);
+		$peers    = $this->add_field_to_collection(
+			$target,
+			'relation',
+			array(
+				'related_collection_id' => (string) $target,
+				'relation_multiple'     => '1',
+			)
+		);
+		$single   = $this->add_field_to_collection(
+			$source,
+			'relation',
+			array(
+				'related_collection_id' => (string) $target,
+				'relation_multiple'     => '0',
+			)
+		);
+		$active   = $fixture['active_target_id'];
+		$archived = $fixture['archived_target_id'];
+		foreach ( array( $active, $archived ) as $id ) {
+			add_post_meta( $id, "field-{$peers}", (string) $fixture['trashed_target_id'] );
+			add_post_meta( $id, "field-{$peers}", (string) $active );
+		}
+		add_post_meta( $fixture['source_row_id'], "field-{$single}", (string) $active );
+		wp_update_post(
+			array(
+				'ID'         => $single,
+				'post_title' => 'Main',
+			)
+		);
+		$relation = $fixture['relation_field_id'];
+		$fields   = array(
+			'relation' => $relation,
+			'single'   => $single,
+			'titles'   => $rollup( $relation, '', 'show_original', $source ),
+			'peers'    => $rollup( $relation, (string) $peers, 'show_original', $source ),
+			'joined'   => $this->create_formula_field( $source, 'Joined', 'prop("Relation").join(", ")' ),
+			'mapped'   => $this->create_formula_field( $source, 'Mapped', 'prop("Relation").map(current.prop("Title")).join("/")' ),
+			'count'    => $fixture['count_field_id'],
+		);
+		FormulaMaterializer::recompute_row( $source, $fixture['source_row_id'] );
+		foreach ( array( $source, $target, $fixture['source_row_id'], $active ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		$page_id = $this->create_page_showing( $source, array( 'fields' => array_map( static fn( int $id ): string => "field-{$id}", array_values( $fields ) ) ) );
+		$names   = static fn( mixed $value ): mixed => is_array( $value )
+			? array_map( static fn( mixed $entry ): mixed => is_array( $entry ) ? $entry['title']['raw'] : $entry, $value )
+			: $value;
+		$read    = function () use ( $source, $page_id, $fixture, $fields, $names ): array {
+			$rows = $this->query_rows(
+				array(
+					'trait'              => $source,
+					'context'            => 'view',
+					PublishedView::PARAM => self::view_token( $page_id, $source ),
+				)
+			);
+			$row  = array_column( $rows->get_data()['rows'], null, 'id' )[ $fixture['source_row_id'] ];
+			$page = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$fixture['source_row_id']}" ) )->get_data();
+			$own  = ( new RowsController() )->typed_values_for_row( get_post( $fixture['source_row_id'] ) )['fields'];
+			$seen = array();
+			foreach ( $fields as $name => $id ) {
+				$seen[ $name ] = $names( $row['meta'][ "field-{$id}" ] );
+				$this->assertSame( $seen[ $name ], $names( $own[ $id ] ), $name );
+			}
+			return array( $seen, (string) wp_json_encode( array( $row['meta'], $page ) ) );
+		};
+		$visitor = array(
+			'relation' => array( 'Active', 'Private documents' ),
+			'single'   => array( 'Active' ),
+			'titles'   => array( 'Active', 'Private documents' ),
+			'peers'    => array( 'Active', 'Active', 'Private documents' ),
+			'joined'   => 'Active, Private document, Private document',
+			'mapped'   => 'Active/Private document/Private document',
+			'count'    => 3,
+		);
+
+		foreach ( array( 0, $this->create_user( 'author' ) ) as $user_id ) {
+			wp_set_current_user( $user_id );
+			[ $seen, $json ] = $read();
+			$this->assertSame( $visitor, $seen );
+			$this->assertDoesNotMatchRegularExpression( '/Archived|Trashed|archived"|trashed/', $json );
+		}
+
+		// Someone who can open them sees every title on the same page.
+		wp_set_current_user( $editor_id );
+		[ $seen ] = $read();
+		$this->assertSame( array( 'Active', 'Archived', 'Trashed' ), $seen['relation'] );
+		$this->assertSame( array( 'Active', 'Archived', 'Trashed' ), $seen['titles'] );
+		$this->assertSame( 'Active, Archived, Trashed', $seen['joined'] );
+		$this->assertSame( 'Active/Archived/Trashed', $seen['mapped'] );
+
+		// Going private takes the title away.
+		wp_update_post(
+			array(
+				'ID'          => $active,
+				'post_status' => 'private',
+			)
+		);
+		wp_set_current_user( 0 );
+		[ $seen, $json ] = $read();
+		$this->assertSame( array( 'Private documents' ), $seen['relation'] );
+		$this->assertSame( array( 'Private document' ), $seen['single'] );
+		$this->assertStringNotContainsString( 'Active', $json );
 	}
 
 	/**

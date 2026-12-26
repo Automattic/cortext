@@ -44,6 +44,17 @@ describe( 'RelationReferences', () => {
 		expect( link ).toHaveAttribute( 'title', 'Archived' );
 	} );
 
+	it( 'shows the documents a reader cannot open as one plain chip', () => {
+		render(
+			<RelationReferences
+				value={ [ { id: 0, title: { raw: 'Private documents' } } ] }
+			/>
+		);
+
+		expect( screen.getByText( 'Private documents' ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'link' ) ).toBeNull();
+	} );
+
 	it( 'renders active targets as normal chips', () => {
 		render( <RelationReferences value={ [ ACTIVE ] } /> );
 

@@ -35,6 +35,7 @@ use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\FieldValues\UrlTitle;
+use Cortext\Frontend\PrivateTitles;
 use Cortext\Mention\People;
 use Cortext\Formula\LiveValues;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -1702,7 +1703,9 @@ final class RowsController {
 	/**
 	 * Formats resolved references for a relation field. Each reference carries
 	 * the target's post status, so clients can mark archived targets, and the
-	 * address of its published page, empty while readers can't open it.
+	 * address of its published page, empty while readers can't open it. In a
+	 * public read, one reference without an ID, at the end, stands for all
+	 * the documents the viewer can't open.
 	 *
 	 * @param int                   $row_id   Row post ID.
 	 * @param int                   $field_id Relation field post ID.
@@ -1724,10 +1727,16 @@ final class RowsController {
 			DocumentIdentity::prime_icon_images( $raw_ids );
 		}
 
-		$refs = array();
+		$public_view = $ctx->public_view ?? false;
+		$has_hidden  = false;
+		$refs        = array();
 		foreach ( $this->visible_relation_values_from_ids( $raw_ids, $ctx ) as $target_id ) {
 			$target = get_post( $target_id );
 			if ( ! $target instanceof WP_Post ) {
+				continue;
+			}
+			if ( $public_view && PrivateTitles::is_hidden( $target ) ) {
+				$has_hidden = true;
 				continue;
 			}
 			$link = $this->public_link( $target );
@@ -1744,12 +1753,27 @@ final class RowsController {
 				'link'            => $link,
 			);
 			// A public read carries icons only for documents readers can open.
-			$shows_icon = '' !== $link || ! ( $ctx->public_view ?? false );
+			$shows_icon = '' !== $link || ! $public_view;
 			$icon       = $shows_icon ? (string) get_post_meta( $target_id, DocumentIdentity::META_KEY, true ) : '';
 			if ( '' !== $icon ) {
 				$ref['icon'] = $icon;
 			}
 			$refs[] = $ref + self::icon_address( $icon );
+		}
+		if ( $has_hidden ) {
+			$label  = PrivateTitles::label( Relations::relation_is_multiple( $field_id ) );
+			$refs[] = array(
+				'id'              => 0,
+				'slug'            => '',
+				'title'           => array(
+					'raw'      => $label,
+					'rendered' => $label,
+				),
+				'collectionId'    => $target_collection_id,
+				'collectionColor' => $target_color,
+				'status'          => 'private',
+				'link'            => '',
+			);
 		}
 
 		return $refs;
@@ -1908,7 +1932,7 @@ final class RowsController {
 		}
 
 		if ( in_array( $aggregator, array( 'show_original', 'show_unique' ), true ) ) {
-			$values = $this->rollup_values( $related_ids, $target_field_id, $ctx );
+			$values = $this->shown_rollup_values( $related_ids, $relation_field_id, $target_field_id, $ctx );
 			return 'show_unique' === $aggregator ? $this->unique_rollup_values( $values ) : $values;
 		}
 
@@ -1950,6 +1974,39 @@ final class RowsController {
 			'range' => max( $numbers ) - min( $numbers ),
 			default => null,
 		};
+	}
+
+	/**
+	 * The values a rollup lists. In a public read, one value at the end stands
+	 * for all the documents the viewer can't open, as in a relation.
+	 *
+	 * @param int[]                 $row_ids           Related row IDs.
+	 * @param int                   $relation_field_id Relation the rollup follows.
+	 * @param int                   $target_field_id   Rollup target field post ID.
+	 * @param RowFormatContext|null $ctx               Optional formatting context.
+	 * @return array<int,mixed>
+	 */
+	private function shown_rollup_values( array $row_ids, int $relation_field_id, int $target_field_id, ?RowFormatContext $ctx ): array {
+		if ( ! ( $ctx->public_view ?? false ) ) {
+			return $this->rollup_values( $row_ids, $target_field_id, $ctx );
+		}
+
+		if ( self::TITLE_TARGET_ID === $target_field_id ) {
+			$shown_ids = array_values( array_filter( $row_ids, static fn( int $id ): bool => ! PrivateTitles::is_hidden( get_post( $id ) ) ) );
+			$values    = $this->rollup_values( $shown_ids, $target_field_id, $ctx );
+			if ( count( $shown_ids ) < count( $row_ids ) ) {
+				$values[] = PrivateTitles::label( Relations::relation_is_multiple( $relation_field_id ) );
+			}
+			return $values;
+		}
+
+		$values = $this->rollup_values( $row_ids, $target_field_id, $ctx );
+		if ( 'relation' !== $this->target_field_type_for( $target_field_id, $ctx ) ) {
+			return $values;
+		}
+		// Each related row brings its own.
+		$hidden = array_filter( $values, static fn( array $ref ): bool => 0 === $ref['id'] );
+		return array_merge( array_values( array_diff_key( $values, $hidden ) ), array_slice( $hidden, 0, 1 ) );
 	}
 
 	/**

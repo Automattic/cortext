@@ -188,12 +188,16 @@ final class MentionRenderer {
 		$snapshot = wp_strip_all_tags( (string) ( $matches['inner'] ?? '' ) );
 		$post     = get_post( $id );
 
-		if ( $this->is_hidden_document( $post ) ) {
+		if (
+			$post instanceof WP_Post
+			&& post_type_supports( $post->post_type, 'cortext-document' )
+			&& PrivateTitles::is_hidden( $post )
+		) {
 			// The saved label is the document's title, kept up to date while
 			// it's private.
 			return sprintf(
 				'<span class="cortext-mention cortext-mention--private">%s</span>',
-				esc_html__( 'Private document', 'cortext' )
+				esc_html( PrivateTitles::label() )
 			);
 		}
 
@@ -302,18 +306,6 @@ final class MentionRenderer {
 		}
 
 		return '';
-	}
-
-	/**
-	 * Whether a mentioned document exists but the viewer can't open it.
-	 *
-	 * @param WP_Post|null $post Mentioned post.
-	 */
-	private function is_hidden_document( ?WP_Post $post ): bool {
-		return $post instanceof WP_Post
-			&& post_type_supports( $post->post_type, 'cortext-document' )
-			&& ! PublishedOnPages::has_address( $post )
-			&& ! current_user_can( 'read_post', $post->ID );
 	}
 
 	private function can_render_target( ?WP_Post $post, int $id ): bool {

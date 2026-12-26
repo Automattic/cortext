@@ -125,7 +125,77 @@ final class Test_Published_Views extends TestCase {
 		update_post_meta( self::$collection_id, '_cortext_published_on_pages', 1 );
 	}
 
-	private function publish_view( string $type, string $operator, mixed $value, string $field = '' ): int {
+	/**
+	 * Rows follow the words a visitor sees for a related document, never the
+	 * title of one they can't open.
+	 */
+	public function test_a_relation_sorts_by_what_the_visitor_sees(): void {
+		wp_set_current_user( 1 );
+		$link   = self::create_property( 'relation' );
+		$linked = array(
+			'Aaa' => 'private',
+			'Mmm' => 'publish',
+			'Zzz' => 'publish',
+		);
+		update_post_meta( (int) substr( $link, 6 ), 'related_collection_id', (string) self::$collection_id );
+		foreach ( $linked as $title => $status ) {
+			$row_id = self::create_document( "To {$title}", 'private' );
+			wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( self::$collection_id ) ), TraitTaxonomy::TAXONOMY );
+			add_post_meta( $row_id, self::$status, 'linked' );
+			add_post_meta( $row_id, $link, (string) self::create_document( $title, $status ) );
+		}
+		$page_id = $this->publish_view( 'table', 'is', 'linked', '', $link );
+
+		$this->assertSame( array( 'To Aaa', 'To Mmm', 'To Zzz' ), $this->rows_of( $page_id ) );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( array( 'To Mmm', 'To Aaa', 'To Zzz' ), $this->rows_of( $page_id ) );
+	}
+
+	/**
+	 * A cached page keeps the title, or the words instead, until the cache is
+	 * told the page changed.
+	 */
+	public function test_pages_that_name_a_document_refresh_when_it_stops_or_starts_being_public(): void {
+		wp_set_current_user( 1 );
+		$link   = self::create_property( 'relation' );
+		$target = self::create_document( 'Named', 'publish' );
+		wp_set_object_terms( $target, array( TraitTaxonomy::term_id_for_trait( self::$collection_id ) ), TraitTaxonomy::TAXONOMY );
+		$mention = "<p><a class=\"cortext-mention\" data-crtxt-mention=\"{$target}\" href=\"#\">Named</a></p>";
+		$pages   = array(
+			self::create_document( 'Mentions it', 'publish', $mention ),
+			self::create_document( 'Links to it', 'publish' ),
+		);
+		$others  = array(
+			self::create_document( 'Private mention', 'private', $mention ),
+			self::create_document( 'Unrelated', 'publish' ),
+		);
+		add_post_meta( $target, $link, (string) $pages[1] );
+		$cleaned = array();
+		$note    = static function ( int $id ) use ( &$cleaned ): void {
+			$cleaned[] = $id;
+		};
+		$move    = static function ( string $status ) use ( &$cleaned, $target, $pages, $others ): array {
+			$cleaned = array();
+			wp_update_post(
+				array(
+					'ID'          => $target,
+					'post_status' => $status,
+				)
+			);
+			return array_values( array_intersect( array_merge( $pages, $others ), $cleaned ) );
+		};
+
+		add_action( 'clean_post_cache', $note );
+		$private = $move( 'private' );
+		$saved   = $move( 'private' );
+		$public  = $move( 'publish' );
+		remove_action( 'clean_post_cache', $note );
+
+		$this->assertSame( array( $pages, array(), $pages ), array( $private, $saved, $public ) );
+	}
+
+	private function publish_view( string $type, string $operator, mixed $value, string $field = '', string $sort = '' ): int {
 		$attributes = array(
 			'collectionId' => self::$collection_id,
 			'view'         => array(
@@ -133,8 +203,8 @@ final class Test_Published_Views extends TestCase {
 				'fields'       => array( 'title' ),
 				'fieldsByType' => array( $type => array() ),
 				'sort'         => array(
-					'field'     => self::$amount,
-					'direction' => 'desc',
+					'field'     => '' === $sort ? self::$amount : $sort,
+					'direction' => '' === $sort ? 'desc' : 'asc',
 				),
 				'filters'      => array(
 					array(
