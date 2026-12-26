@@ -2625,6 +2625,7 @@ export default function CollectionDataViews( {
 						<div
 							className="cortext-data-view"
 							data-narrow={ isNarrow || undefined }
+							data-view-bar={ header ? '' : undefined }
 							ref={ dataViewRef }
 							onPointerDownCapture={
 								handleDataViewPointerDownCapture
