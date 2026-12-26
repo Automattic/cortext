@@ -20,6 +20,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
+use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
@@ -1019,6 +1020,7 @@ final class Document {
 		$set = ( new Documents() )->set_memberships( (int) $post->ID, array( $trait_id ) );
 		if ( ! $set instanceof WP_Error ) {
 			DocumentPlacement::place_outside_tree( (int) $post->ID );
+			FieldDefaults::apply_to_document( (int) $post->ID, $set, array_keys( (array) $request->get_param( 'meta' ) ) );
 		}
 	}
 

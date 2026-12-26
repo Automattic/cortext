@@ -11,6 +11,7 @@ namespace Cortext;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\FieldDefaults;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
@@ -607,6 +608,7 @@ final class Templates {
 		DocumentPlacement::place_outside_tree( $post_id );
 
 		$this->write_row_field_values( $post_id, $collection_id, $field_values );
+		FieldDefaults::apply_to_document( $post_id, $collection_ids, array_keys( $field_values ) );
 		foreach ( $collection_ids as $member_collection_id ) {
 			Document::materialize_row_formulas( (int) $member_collection_id, $post_id );
 		}

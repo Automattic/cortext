@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\TextValue;
+use Cortext\PostType\Document;
 use Cortext\Relations;
 
 final class FieldDefaults {
@@ -171,30 +172,18 @@ final class FieldDefaults {
 	}
 
 	/**
-	 * Applies all supported defaults for a collection to one newly-created row.
+	 * Fills the properties a document has no value for with their defaults.
 	 *
-	 * @param int      $collection_id      Collection post id.
-	 * @param int      $row_id             Row post id.
-	 * @param string[] $explicit_meta_keys Field meta keys explicitly provided during creation.
+	 * @param int      $document_id        Document post id.
+	 * @param int[]    $collection_ids     Collections the document just joined.
+	 * @param string[] $explicit_meta_keys Field meta keys whose value was chosen, even when it is empty.
 	 */
-	public static function apply_to_row( int $collection_id, int $row_id, array $explicit_meta_keys = array() ): void {
-		$field_ids          = array_map( 'intval', get_post_meta( $collection_id, 'fields', false ) );
-		$explicit_meta_keys = array_fill_keys( array_map( 'strval', $explicit_meta_keys ), true );
-		$store              = new FieldValueStore();
-		$status             = (string) get_post_status( $row_id );
+	public static function apply_to_document( int $document_id, array $collection_ids, array $explicit_meta_keys = array() ): void {
+		$store = new FieldValueStore();
 
-		foreach ( $field_ids as $field_id ) {
-			$type = (string) get_post_meta( $field_id, 'type', true );
-			if ( ! in_array( $type, self::SUPPORTED_TYPES, true ) ) {
-				continue;
-			}
-
+		foreach ( self::field_ids_in( $collection_ids ) as $field_id ) {
 			$key = Relations::meta_key( $field_id );
-			if ( isset( $explicit_meta_keys[ $key ] ) ) {
-				continue;
-			}
-
-			if ( count( get_metadata( 'post', $row_id, $key, false ) ) > 0 ) {
+			if ( in_array( $key, $explicit_meta_keys, true ) || metadata_exists( 'post', $document_id, $key ) ) {
 				continue;
 			}
 
@@ -203,13 +192,46 @@ final class FieldDefaults {
 				continue;
 			}
 
-			$value = self::value_for_creation( $config, $type );
-			if ( null === $value ) {
-				continue;
-			}
-
-			$store->write_value( $row_id, $field_id, $type, $value, $collection_id, $status );
+			$type = (string) get_post_meta( $field_id, 'type', true );
+			$store->write_value( $document_id, $field_id, $type, self::value_for_creation( $config, $type ) );
 		}
+	}
+
+	/**
+	 * Applies the defaults of the collections an existing document was added
+	 * to. A document keeps its values when it leaves a collection, so one that
+	 * comes back gets those, not the defaults of what was left empty.
+	 *
+	 * @param int   $document_id    Document post id.
+	 * @param int[] $collection_ids Collections the document just joined.
+	 */
+	public static function apply_to_added_document( int $document_id, array $collection_ids ): void {
+		$new_to = array_filter(
+			$collection_ids,
+			static function ( int $collection_id ) use ( $document_id ): bool {
+				foreach ( self::field_ids_in( array( $collection_id ) ) as $field_id ) {
+					if ( metadata_exists( 'post', $document_id, Relations::meta_key( $field_id ) ) ) {
+						return false;
+					}
+				}
+				return true;
+			}
+		);
+		self::apply_to_document( $document_id, $new_to );
+	}
+
+	/**
+	 * Fields of the given collections that can have a default.
+	 *
+	 * @param int[] $collection_ids Collection post ids.
+	 * @return int[]
+	 */
+	private static function field_ids_in( array $collection_ids ): array {
+		$field_ids = array_unique( array_merge( ...array_map( array( Document::class, 'collection_field_ids' ), array_values( $collection_ids ) ) ) );
+		return array_filter(
+			$field_ids,
+			static fn( int $field_id ): bool => in_array( (string) get_post_meta( $field_id, 'type', true ), self::SUPPORTED_TYPES, true )
+		);
 	}
 
 	/**

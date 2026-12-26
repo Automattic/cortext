@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
+use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -662,10 +663,16 @@ final class DocumentsController {
 			return $after;
 		}
 
+		$added = array_values( array_diff( $after, $before ) );
+		FieldDefaults::apply_to_added_document( $id, $added );
+		foreach ( $added as $collection_id ) {
+			Document::materialize_row_formulas( $collection_id, $id );
+		}
+
 		return new WP_REST_Response(
 			array(
 				'collections' => $this->documents->get_memberships( $id ),
-				'added'       => array_values( array_diff( $after, $before ) ),
+				'added'       => $added,
 				'removed'     => array_values( array_diff( $before, $after ) ),
 			),
 			200
