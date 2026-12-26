@@ -192,7 +192,8 @@
 	}
 
 	.cortext-topbar__actions,
-	.cortext-topbar__actions > * {
+	// Not `> *`: after `:has()`, that restyles the whole page on small changes.
+	.cortext-topbar__actions-slot {
 		flex: 1 1 auto;
 		min-width: 0;
 	}
