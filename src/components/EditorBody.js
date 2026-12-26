@@ -462,13 +462,17 @@ export function areCanvasReadyRequirementsMet( {
 	hasOwner = false,
 	isOwnerContentReady = true,
 	canRepairHeader = true,
+	isEditorPostReady = false,
 } ) {
-	// Trashed and archived documents skip header repair, so a block that only
-	// repair would insert cannot hold back the ready signal.
+	// Read-only documents skip header repair, so a block that only repair would
+	// insert cannot hold back the ready signal.
 	const isBlockReady = ( needsBlock, hasBlock ) =>
 		! needsBlock || hasBlock || ! canRepairHeader;
+	// The title also tells that the document's blocks have arrived. Without one,
+	// wait for the blocks themselves.
+	const isTitleReady = hasTitle || ( ! canRepairHeader && isEditorPostReady );
 	return (
-		hasTitle &&
+		isTitleReady &&
 		isBlockReady( needsCover, hasCover ) &&
 		isBlockReady( needsIcon, hasIcon ) &&
 		isCoverRecordReady &&
@@ -517,6 +521,27 @@ function useHasLatestBlocks( postType, postId ) {
 		},
 		[ blocks ]
 	);
+}
+
+// Whether the canvas holds this document and its own blocks, not the previous
+// document's or an empty list.
+function useIsEditorPostReady( postType, postId ) {
+	const { currentEditorPostId, storeBlockCount, editorBlockCount } =
+		useSelect(
+			( select ) => ( {
+				currentEditorPostId: select( editorStore ).getCurrentPostId(),
+				storeBlockCount: select( blockEditorStore ).getBlockCount(),
+				editorBlockCount:
+					select( editorStore ).getEditorBlocks().length,
+			} ),
+			[]
+		);
+	const hasLatestBlocks = useHasLatestBlocks( postType, postId );
+	return isEditorPostReadyForHeaderRepair( currentEditorPostId, postId, {
+		storeBlockCount,
+		editorBlockCount,
+		hasLatestBlocks,
+	} );
 }
 
 function useDocumentRecord( postType, postId ) {
@@ -1148,22 +1173,7 @@ function EnsureHeaderBlocks( {
 			isReadOnlyDocument,
 			isRevisionsMode,
 		} );
-	const { currentEditorPostId, storeBlockCount, editorBlockCount } =
-		useSelect(
-			( select ) => ( {
-				currentEditorPostId: select( editorStore ).getCurrentPostId(),
-				storeBlockCount: select( blockEditorStore ).getBlockCount(),
-				editorBlockCount:
-					select( editorStore ).getEditorBlocks().length,
-			} ),
-			[]
-		);
-	const hasLatestBlocks = useHasLatestBlocks( postType, postId );
-	const isEditorPostReady = isEditorPostReadyForHeaderRepair(
-		currentEditorPostId,
-		postId,
-		{ storeBlockCount, editorBlockCount, hasLatestBlocks }
-	);
+	const isEditorPostReady = useIsEditorPostReady( postType, postId );
 
 	useLayoutEffect( () => {
 		collectionBodySnapshotRef.current = {
@@ -2063,6 +2073,7 @@ function CanvasReadyEffect( {
 		! needsCover ||
 		Boolean( src ) ||
 		( ! isResolvingCoverMedia && hasResolvedCoverMedia );
+	const isEditorPostReady = useIsEditorPostReady( postType, postId );
 	const areHeaderBlocksReady = areCanvasReadyRequirementsMet( {
 		hasTitle,
 		needsCover,
@@ -2077,6 +2088,7 @@ function CanvasReadyEffect( {
 		hasOwner,
 		isOwnerContentReady: ownerContentReady,
 		canRepairHeader: ! isReadOnlyLifecycle,
+		isEditorPostReady,
 	} );
 
 	useLayoutEffect( () => {

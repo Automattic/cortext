@@ -624,14 +624,34 @@ describe( 'areCanvasReadyRequirementsMet', () => {
 		).toBe( true );
 	} );
 
-	it( 'still waits for the title and for owner content that is present', () => {
+	it( 'shows a read-only document without a title once its blocks are in', () => {
 		expect(
 			areCanvasReadyRequirementsMet( {
 				hasTitle: false,
 				canRepairHeader: false,
+				isEditorPostReady: false,
 			} )
 		).toBe( false );
 
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: false,
+				canRepairHeader: false,
+				isEditorPostReady: true,
+			} )
+		).toBe( true );
+	} );
+
+	it( 'waits for the title when the header can be repaired', () => {
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: false,
+				isEditorPostReady: true,
+			} )
+		).toBe( false );
+	} );
+
+	it( 'still waits for owner content that is present', () => {
 		expect(
 			areCanvasReadyRequirementsMet( {
 				hasTitle: true,
