@@ -50,7 +50,7 @@ Not yet. Cortext is ready to try, but still early. Use it somewhere low-stakes b
 
 = Does Cortext connect to external services? =
 
-Only for a few features. Everything else stays inside WordPress with no external calls. The exceptions are the optional Notion import, looking up a place on OpenStreetMap, reading the titles of the web pages your URL properties link to, reading the details of links you paste, showing bookmarks and embeds of other sites, and anonymous usage statistics, which stay off unless an administrator turns them on; the External services section below covers what each sends and when.
+Only for a few features. Everything else stays inside WordPress with no external calls. The exceptions are the optional Notion import, looking up a place on OpenStreetMap, which an administrator can turn off, reading the titles of the web pages your URL properties link to, reading the details of links you paste, showing bookmarks and embeds of other sites, and anonymous usage statistics, which stay off unless an administrator turns them on; the External services section below covers what each sends and when.
 
 = Where is the source for the built JavaScript and CSS? =
 
@@ -76,7 +76,7 @@ The import reads content from a Notion workspace into Cortext. It runs only when
 
 Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58ac) and Privacy Policy (https://www.notion.com/trust/privacy-policy) cover that traffic.
 
-Place search finds where a place is for a Place property. It runs only when you type a place in a Place property and press Enter. Your browser then sends the text you typed and your site's language to OpenStreetMap's Nominatim service at nominatim.openstreetmap.org, which returns matching places. Like any request from a browser, it also shows Nominatim your IP address and your site's address. The name and coordinates of the one you pick are saved on your site. Links on places open openstreetmap.org.
+Place search finds where a place is for a Place property. It runs only when you type a place in a Place property and press Enter, and a site administrator can turn it off in Settings, Maps. Your browser then sends the text you typed and your site's language to OpenStreetMap's Nominatim service at nominatim.openstreetmap.org, which returns matching places. Like any request from a browser, it also shows Nominatim your IP address and your site's address. The name, address and coordinates of the one you pick are saved on your site. Links on places open openstreetmap.org.
 
 OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/policies/nominatim/) and the OpenStreetMap Foundation's Privacy Policy (https://osmfoundation.org/wiki/Privacy_Policy) cover that traffic.
 

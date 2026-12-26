@@ -53,6 +53,7 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 		$this->assertSame( Screen::MENU_SLUG, $settings['menuSlug'] );
 		$this->assertFalse( $settings['sampleContent'] );
 		$this->assertFalse( $settings['hasPublished'] );
+		$this->assertSame( array( 'enabled' => true ), $settings['openStreetMap'] );
 		$this->assertSame(
 			array(
 				'off'  => false,

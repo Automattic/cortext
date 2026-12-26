@@ -1,12 +1,13 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chartBar, plugins, upload } from '@wordpress/icons';
+import { brush, chartBar, mapMarker, plugins, upload } from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
+	SETTINGS_MAPS_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
 import { canChangeUsageStats, canManageCortextSettings } from '../settings';
@@ -23,6 +24,13 @@ const NAV_ITEMS = [
 		uri: SETTINGS_EXPERIMENTS_URI,
 		icon: plugins,
 		label: () => __( 'Experiments', 'cortext' ),
+		isEnabled: canManageCortextSettings,
+	},
+	{
+		key: 'maps',
+		uri: SETTINGS_MAPS_URI,
+		icon: mapMarker,
+		label: () => __( 'Maps', 'cortext' ),
 		isEnabled: canManageCortextSettings,
 	},
 	{

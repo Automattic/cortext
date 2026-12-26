@@ -42,6 +42,11 @@ async function searchFor( text ) {
 
 beforeEach( () => {
 	searchPlaces.mockReset();
+	window.cortextSettings = { openStreetMap: { enabled: true } };
+} );
+
+afterEach( () => {
+	delete window.cortextSettings;
 } );
 
 describe( 'PlaceEditor', () => {
@@ -52,6 +57,9 @@ describe( 'PlaceEditor', () => {
 			name: 'Search for a place',
 		} );
 
+		expect(
+			screen.getByText( 'Press Enter to look it up on OpenStreetMap.' )
+		).toBeInTheDocument();
 		fireEvent.change( input, { target: { value: 'Puerta del' } } );
 		expect( searchPlaces ).not.toHaveBeenCalled();
 
@@ -64,6 +72,38 @@ describe( 'PlaceEditor', () => {
 		expect(
 			screen.getByRole( 'link', { name: /OpenStreetMap contributors/ } )
 		).toBeInTheDocument();
+	} );
+
+	it( 'asks nothing of OpenStreetMap where the site has it off', async () => {
+		window.cortextSettings = { openStreetMap: { enabled: false } };
+		const { onCommit } = renderEditor();
+		const input = screen.getByRole( 'searchbox', { name: 'Place' } );
+		fireEvent.change( input, { target: { value: 'Oficina' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+
+		expect( searchPlaces ).not.toHaveBeenCalled();
+		expect( onCommit ).toHaveBeenCalledWith( {
+			text: 'Oficina',
+			coords: '',
+			address: '',
+		} );
+		expect(
+			screen.queryByText( /turn it on in Settings/ )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'tells administrators where to turn OpenStreetMap back on', async () => {
+		window.cortextSettings = {
+			capabilities: { manageOptions: true },
+			openStreetMap: { enabled: false },
+		};
+		renderEditor();
+		expect(
+			await screen.findByText( /turn it on in Settings/ )
+		).toBeInTheDocument();
+		await act( async () => {} );
 	} );
 
 	it( 'does not search on the Enter that ends an IME composition', async () => {

@@ -135,7 +135,7 @@ describe( 'useTemplateEditing', () => {
 		} );
 	} );
 
-	it( 'saves people with their guests, and a place with its coordinates', async () => {
+	it( 'saves people with their guests, and a place with its coordinates and address', async () => {
 		const shown = { 'field-1': [ { id: 7, name: 'Ana' } ] };
 		saveTemplateFieldValues.mockImplementation( async ( _id, values ) => ( {
 			values,
@@ -154,6 +154,7 @@ describe( 'useTemplateEditing', () => {
 			await saveRowField( 123, 'field-2', {
 				text: 'Lisbon',
 				coords: '38.7,-9.1',
+				address: 'Lisbon, Portugal',
 			} );
 		} );
 
@@ -162,6 +163,7 @@ describe( 'useTemplateEditing', () => {
 			'person-guests-1': '[{"name":"Rosa"}]',
 			'field-2': 'Lisbon',
 			'place-coords-2': '38.7,-9.1',
+			'place-address-2': 'Lisbon, Portugal',
 		} );
 		expect( saved.cortext_hydrated_meta ).toEqual( shown );
 	} );

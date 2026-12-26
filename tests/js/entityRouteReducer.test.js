@@ -138,6 +138,13 @@ describe( 'EntityRoute reducer', () => {
 			expect( parseTarget( 'traits/foo' ).kind ).toBe( 'document' );
 		} );
 
+		it( 'opens Maps from settings/maps', () => {
+			expect( parseTarget( 'settings/maps' ) ).toEqual( {
+				kind: 'maps',
+				tail: '',
+			} );
+		} );
+
 		it( 'opens Usage statistics from settings/usage-statistics', () => {
 			expect( parseTarget( 'settings/usage-statistics' ) ).toEqual( {
 				kind: 'usage-stats',

@@ -6,6 +6,7 @@ import {
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
 	SETTINGS_URI,
+	SETTINGS_MAPS_URI,
 	SETTINGS_USAGE_STATS_URI,
 	TRAITS_URI,
 	isArchivedUri,
@@ -23,6 +24,7 @@ const STATIC_PANES = new Set( [
 	'traits',
 	'graph',
 	'experiments',
+	'maps',
 	'usage-stats',
 	'import',
 	'templates',
@@ -55,6 +57,9 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === SETTINGS_EXPERIMENTS_URI ) {
 		return { kind: 'experiments', tail: '' };
+	}
+	if ( splat === SETTINGS_MAPS_URI ) {
+		return { kind: 'maps', tail: '' };
 	}
 	if ( splat === SETTINGS_USAGE_STATS_URI ) {
 		return { kind: 'usage-stats', tail: '' };

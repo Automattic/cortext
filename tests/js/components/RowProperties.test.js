@@ -1162,10 +1162,9 @@ describe( 'RowProperties', () => {
 			expect.stringContaining( 'mlat=40.4168&mlon=-3.7038' )
 		);
 
-		fireEvent.change(
-			screen.getByRole( 'searchbox', { name: 'Search for a place' } ),
-			{ target: { value: 'Porto' } }
-		);
+		fireEvent.change( screen.getByRole( 'searchbox', { name: 'Place' } ), {
+			target: { value: 'Porto' },
+		} );
 		await act( async () => {
 			fireEvent.click(
 				screen.getByRole( 'button', { name: 'Use “Porto”' } )

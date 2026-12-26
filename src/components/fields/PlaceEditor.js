@@ -8,6 +8,8 @@ import {
 } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 
+import { useOpenStreetMap } from '../../openStreetMap';
+import { canManageCortextSettings } from '../../settings';
 import { searchPlaces } from '../../utils/geocode';
 import { placeText, readCoordinates } from '../../utils/place';
 import { isComposingEvent } from '../../utils/keyboard';
@@ -23,7 +25,10 @@ function SearchResults( { search, onPick, disabled } ) {
 	if ( search.status === SEARCH_IDLE ) {
 		return (
 			<div className="cortext-relation-edit__empty">
-				{ __( 'Press Enter to look it up on the map.', 'cortext' ) }
+				{ __(
+					'Press Enter to look it up on OpenStreetMap.',
+					'cortext'
+				) }
 			</div>
 		);
 	}
@@ -90,16 +95,20 @@ function SearchResults( { search, onPick, disabled } ) {
 }
 
 // The address and the coordinates, to type or paste.
-function PlaceDetails( { address, coords, isSaving, onChange, onSave } ) {
-	const isInvalid = coords.trim() !== '' && ! readCoordinates( coords );
+function PlaceDetails( {
+	address,
+	coords,
+	isInvalid,
+	isSaving,
+	onChange,
+	onSave,
+} ) {
 	return (
 		<form
 			className="cortext-place-edit__details"
 			onSubmit={ ( event ) => {
 				event.preventDefault();
-				if ( ! isInvalid ) {
-					onSave();
-				}
+				onSave();
 			} }
 		>
 			<TextControl
@@ -139,10 +148,11 @@ function PlaceDetails( { address, coords, isSaving, onChange, onSave } ) {
 	);
 }
 
-// Looks places up on OpenStreetMap only when asked (Enter), never as the
-// person types. Picking a result saves its name, address and coordinates;
-// they can also be typed, or the text kept on its own.
+// Looks places up on OpenStreetMap where the site uses it, and only when asked
+// (Enter), never as the person types. Picking a result saves its name, address
+// and coordinates; they can also be typed, or the text kept on its own.
 function PlaceSearch( { text, coords, address, onCommit, onClose } ) {
+	const canSearch = useOpenStreetMap();
 	const [ query, setQuery ] = useState( text );
 	// The address and coordinates typed here, or null while they are the ones
 	// the place already has.
@@ -216,6 +226,13 @@ function PlaceSearch( { text, coords, address, onCommit, onClose } ) {
 		coords: point,
 		address: details.address.trim(),
 	};
+	// Coordinates that can't be read stay on screen, with what to type.
+	const isInvalid = details.coords.trim() !== '' && ! point;
+	const saveTyped = () => {
+		if ( ! isInvalid ) {
+			pick( typedValue );
+		}
+	};
 	let keepLabel = null;
 	if ( typed !== '' ) {
 		keepLabel = sprintf(
@@ -243,11 +260,23 @@ function PlaceSearch( { text, coords, address, onCommit, onClose } ) {
 							! isComposingEvent( event )
 						) {
 							event.preventDefault();
-							runSearch();
+							if ( canSearch ) {
+								runSearch();
+							} else {
+								saveTyped();
+							}
 						}
 					} }
-					placeholder={ __( 'Search for a place…', 'cortext' ) }
-					aria-label={ __( 'Search for a place', 'cortext' ) }
+					placeholder={
+						canSearch
+							? __( 'Search for a place…', 'cortext' )
+							: __( 'Type a place…', 'cortext' )
+					}
+					aria-label={
+						canSearch
+							? __( 'Search for a place', 'cortext' )
+							: __( 'Place', 'cortext' )
+					}
 				/>
 			</div>
 			{ keepLabel ? (
@@ -256,7 +285,7 @@ function PlaceSearch( { text, coords, address, onCommit, onClose } ) {
 						type="button"
 						className="cortext-relation-edit__row"
 						disabled={ isSaving }
-						onClick={ () => pick( typedValue ) }
+						onClick={ saveTyped }
 					>
 						<span className="cortext-relation-edit__row-title">
 							{ keepLabel }
@@ -264,18 +293,30 @@ function PlaceSearch( { text, coords, address, onCommit, onClose } ) {
 					</button>
 				</div>
 			) : null }
-			<div className="cortext-relation-edit__section">
-				<SearchResults
-					search={ search }
-					onPick={ pick }
-					disabled={ isSaving }
-				/>
-			</div>
+			{ canSearch || canManageCortextSettings() ? (
+				<div className="cortext-relation-edit__section">
+					{ canSearch ? (
+						<SearchResults
+							search={ search }
+							onPick={ pick }
+							disabled={ isSaving }
+						/>
+					) : (
+						<div className="cortext-relation-edit__empty">
+							{ __(
+								'To look addresses up on OpenStreetMap, turn it on in Settings, Maps.',
+								'cortext'
+							) }
+						</div>
+					) }
+				</div>
+			) : null }
 			<PlaceDetails
 				{ ...details }
+				isInvalid={ isInvalid }
 				isSaving={ isSaving }
 				onChange={ ( next ) => setDraft( { ...details, ...next } ) }
-				onSave={ () => pick( typedValue ) }
+				onSave={ saveTyped }
 			/>
 		</div>
 	);
