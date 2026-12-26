@@ -57,6 +57,7 @@ function loadMain(
 ) {
 	// Every test here runs as the instance that holds the lock.
 	app.requestSingleInstanceLock ??= () => true;
+	app.commandLine ??= { appendSwitch: () => {} };
 	requireWithMocks( '../main.js', {
 		electron: {
 			app,
@@ -114,6 +115,7 @@ function loadMain(
 			recoverInterruptedSwap: () => {},
 		},
 		'./lib/menu': { buildAppMenu: () => [] },
+		'./lib/secret-key': { getSecretKey: async () => 'secret-key' },
 		'./lib/settings': {
 			get: ( key ) => ( key === 'autoInstallUpdates' ? true : undefined ),
 			set: () => {},

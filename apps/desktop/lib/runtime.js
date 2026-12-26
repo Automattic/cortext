@@ -25,6 +25,7 @@ const WINDOWS_DIRECT_EXECUTABLE_EXTENSIONS = [ '.COM', '.EXE' ];
 const RUNTIME_HOST_ENV = 'CORTEXT_DESKTOP_RUNTIME_HOST';
 const RUNTIME_ORIGIN_ENV = 'CORTEXT_DESKTOP_RUNTIME_ORIGIN';
 const RUNTIME_BOOTSTRAP_ENV = 'CORTEXT_DESKTOP_RUNTIME_BOOTSTRAP';
+const RUNTIME_SECRET_KEY_ENV = 'CORTEXT_DESKTOP_SECRET_KEY';
 const EXPLORATION_OBJECT_CACHE_MARKER =
 	'Cortext Desktop APCu object-cache exploration drop-in';
 
@@ -873,12 +874,18 @@ function runtimeEndpoint( port ) {
 	};
 }
 
-function makeRuntimeEnvironment( authToken, endpoint, bootstrapPath ) {
+function makeRuntimeEnvironment(
+	authToken,
+	endpoint,
+	bootstrapPath,
+	secretKey
+) {
 	return {
 		[ RUNTIME_AUTH_ENV ]: authToken,
 		[ RUNTIME_HOST_ENV ]: endpoint.host,
 		[ RUNTIME_ORIGIN_ENV ]: endpoint.origin,
 		[ RUNTIME_BOOTSTRAP_ENV ]: bootstrapPath,
+		...( secretKey && { [ RUNTIME_SECRET_KEY_ENV ]: secretKey } ),
 	};
 }
 
@@ -1142,6 +1149,7 @@ async function launchRuntime( handle, options ) {
 		runtimeStateDir,
 		authToken,
 		bootstrapPath,
+		secretKey,
 		portAllocator,
 	} = options;
 	let selectedPort = await portAllocator( port );
@@ -1158,7 +1166,8 @@ async function launchRuntime( handle, options ) {
 		const runtimeEnvironment = makeRuntimeEnvironment(
 			authToken,
 			endpoint,
-			bootstrapPath
+			bootstrapPath,
+			secretKey
 		);
 		const processStart = handle.processes.length;
 		const cleanupStart = handle.cleanupPaths.length;
@@ -1249,6 +1258,7 @@ function startRuntime( {
 	runtimeStateDir,
 	onUnexpectedExit,
 	authToken,
+	secretKey,
 	portAllocator = findAvailablePort,
 } ) {
 	if ( typeof authToken !== 'string' || authToken.trim().length === 0 ) {
@@ -1292,6 +1302,7 @@ function startRuntime( {
 		runtimeStateDir: stateDir,
 		authToken,
 		bootstrapPath,
+		secretKey,
 		portAllocator,
 	} ).catch( async ( error ) => {
 		if ( ! handle.stopping ) {

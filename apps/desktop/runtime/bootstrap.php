@@ -33,6 +33,12 @@ unset(
 	$cortext_desktop_runtime_origin_match
 );
 
+// The key for saved secrets, which the app unlocks with the keychain. Missing
+// when the keychain can't be used.
+if ( is_string( getenv( 'CORTEXT_DESKTOP_SECRET_KEY' ) ) && ! defined( 'CORTEXT_SECRET_KEY' ) ) {
+	define( 'CORTEXT_SECRET_KEY', getenv( 'CORTEXT_DESKTOP_SECRET_KEY' ) );
+}
+
 // Set by the app for dev runs, branch builds and tests, which aren't installs.
 if ( '1' === getenv( 'CORTEXT_DESKTOP_NO_USAGE_STATS' ) && ! defined( 'CORTEXT_USAGE_SHARING' ) ) {
 	define( 'CORTEXT_USAGE_SHARING', false );

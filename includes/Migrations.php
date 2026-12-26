@@ -18,7 +18,8 @@
  * migration has to be right for both.
  *
  * The marks of top-level documents are checked last, whenever Cortext's
- * version changes: see `Migrations::has_top_level_marks()`.
+ * version changes: see `Migrations::has_top_level_marks()`. Saved tokens are
+ * moved to `SecretStore` then too, and before anything else.
  *
  * @package Cortext
  */
@@ -31,6 +32,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\Lock;
 use Cortext\Media\MediaUses;
+use Cortext\Notion\Connection;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -44,6 +46,9 @@ final class Migrations {
 
 	/** Cortext version that last checked the marks of top-level documents. */
 	public const TOP_LEVEL_OPTION = 'cortext_top_level_checked';
+
+	/** Cortext version that last moved the saved tokens to `SecretStore`. */
+	public const SECRETS_OPTION = 'cortext_secrets_moved';
 
 	/** Version of the last migration below. */
 	public const DATA_VERSION = 2;
@@ -100,15 +105,20 @@ final class Migrations {
 		if ( false === $stored && ! $this->has_documents() ) {
 			update_option( self::VERSION_OPTION, self::DATA_VERSION );
 			update_option( self::TOP_LEVEL_OPTION, CORTEXT_VERSION );
+			update_option( self::SECRETS_OPTION, CORTEXT_VERSION );
 			return;
 		}
 
 		$version = (int) $stored;
-		if ( ( $version >= self::DATA_VERSION && self::has_top_level_marks() ) || ! Lock::take( self::LOCK_OPTION, self::LOCK_TTL ) ) {
+		if ( ( $version >= self::DATA_VERSION && self::has_top_level_marks() && self::has_moved_secrets() ) || ! Lock::take( self::LOCK_OPTION, self::LOCK_TTL ) ) {
 			return;
 		}
 
 		try {
+			if ( ! self::has_moved_secrets() && Connection::move_tokens() ) {
+				update_option( self::SECRETS_OPTION, CORTEXT_VERSION );
+			}
+
 			$deadline = microtime( true ) + $this->time_budget;
 			foreach ( $this->migrations() as $target => $migrate ) {
 				if ( $target <= $version ) {
@@ -134,6 +144,16 @@ final class Migrations {
 	 */
 	public static function has_top_level_marks(): bool {
 		return CORTEXT_VERSION === get_option( self::TOP_LEVEL_OPTION );
+	}
+
+	/**
+	 * Whether no token is left unencrypted. Checked again each time Cortext's
+	 * version changes: a site that goes back to a version without the store
+	 * can save one there. Nothing moves while the desktop app has no lasting
+	 * key.
+	 */
+	private static function has_moved_secrets(): bool {
+		return CORTEXT_VERSION === get_option( self::SECRETS_OPTION ) || ! SecretStore::lasts();
 	}
 
 	/**

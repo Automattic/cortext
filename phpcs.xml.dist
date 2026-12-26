@@ -3,6 +3,7 @@
 	<description>Cortext coding standards.</description>
 
 	<file>cortext.php</file>
+	<file>uninstall.php</file>
 	<file>includes/</file>
 
 	<exclude-pattern>*/node_modules/*</exclude-pattern>

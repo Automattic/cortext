@@ -665,6 +665,8 @@ async function runSmoke( appPath ) {
 		`--user-data-dir=${ userDataPath }`,
 		'--remote-debugging-address=127.0.0.1',
 		`--remote-debugging-port=${ cdpPort }`,
+		// The keychain of a build machine can be locked, and would ask.
+		'--use-mock-keychain',
 	];
 	let first = null;
 	let second = null;
