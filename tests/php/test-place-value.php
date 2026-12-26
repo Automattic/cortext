@@ -16,10 +16,12 @@ final class Test_Place_Value extends BaseTestCase {
 
 	public function test_coords_keys_round_trip_to_their_field(): void {
 		$this->assertSame( 'place-coords-12', PlaceValue::coords_key( 12 ) );
-		$this->assertSame( 12, PlaceValue::field_id_for_coords_key( 'place-coords-12' ) );
-		$this->assertSame( 0, PlaceValue::field_id_for_coords_key( 'field-12' ) );
-		$this->assertSame( 0, PlaceValue::field_id_for_coords_key( 'place-coords-0' ) );
-		$this->assertSame( 0, PlaceValue::field_id_for_coords_key( 'place-coords-12x' ) );
+		$this->assertSame( 12, PlaceValue::field_id_for_key( 'place-coords-12' ) );
+		$this->assertSame( 'place-address-12', PlaceValue::address_key( 12 ) );
+		$this->assertSame( 12, PlaceValue::field_id_for_key( 'place-address-12' ) );
+		$this->assertSame( 0, PlaceValue::field_id_for_key( 'field-12' ) );
+		$this->assertSame( 0, PlaceValue::field_id_for_key( 'place-coords-0' ) );
+		$this->assertSame( 0, PlaceValue::field_id_for_key( 'place-coords-12x' ) );
 	}
 
 	/**

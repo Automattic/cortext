@@ -47,7 +47,7 @@ import ValueDescription, {
 import { parseNumberPropertyValue } from './rowDetailUtils';
 import {
 	isPlaceValue,
-	placeCoordsKey,
+	placeDetails,
 	placeMapUrl,
 	placeText,
 } from '../utils/place';
@@ -397,11 +397,18 @@ function splitTokens( value ) {
 //
 // Third arg is a bag of optional rendering hints: `elements` for select
 // chips, `format` for number / date config, `linkFiles` to make files open
-// in a new tab, `coords` for the row's place coordinates, `urlTitle` for a
+// in a new tab, `coords` and `address` for the row's place, `urlTitle` for a
 // link's title, or null for its short address. Without it, a link shows the
 // full address.
 export function formatDisplay( value, type, options = {} ) {
-	const { elements, format, linkFiles = false, coords, urlTitle } = options;
+	const {
+		elements,
+		format,
+		linkFiles = false,
+		coords,
+		address,
+		urlTitle,
+	} = options;
 	if ( value === null || value === undefined || value === '' ) {
 		return '';
 	}
@@ -480,6 +487,10 @@ export function formatDisplay( value, type, options = {} ) {
 					text,
 					isPlaceValue( value ) ? value.coords : coords
 				) }
+				title={
+					( isPlaceValue( value ) ? value.address : address ) ||
+					undefined
+				}
 				target="_blank"
 				rel="noopener noreferrer"
 				className="cortext-cell-link"
@@ -1383,10 +1394,9 @@ export default function EditableCell( {
 			elements: effectiveElements,
 			format: effectiveFormat,
 			relation,
-			coords:
-				fieldType === 'place'
-					? item?.meta?.[ placeCoordsKey( fieldId ) ]
-					: undefined,
+			...( fieldType === 'place'
+				? placeDetails( item?.meta, fieldId )
+				: {} ),
 		} )
 	);
 	const isListLayout = layoutType === 'list';
@@ -1686,7 +1696,7 @@ export default function EditableCell( {
 			editor = (
 				<PlaceEditor
 					value={ value }
-					coords={ item?.meta?.[ placeCoordsKey( fieldId ) ] }
+					{ ...placeDetails( item?.meta, fieldId ) }
 					onCommit={ commit }
 					onCancel={ closeEditor }
 					label={ label }

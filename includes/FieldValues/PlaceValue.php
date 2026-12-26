@@ -1,6 +1,6 @@
 <?php
 /**
- * Coordinates of place property values.
+ * Address and coordinates of place property values.
  *
  * @package Cortext
  */
@@ -12,10 +12,10 @@ namespace Cortext\FieldValues;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * A place property stores its text (the place name or address) in
- * `field-<id>`, like a text property, so search, filters, sorting and
- * formulas read it as text. Its coordinates live next to it in
- * `place-coords-<id>` as `"lat,lon"`. The key has no `field-` prefix on
+ * A place property stores its text (the place's name) in `field-<id>`, like
+ * a text property, so search, filters, sorting and formulas read it as text.
+ * Its coordinates live next to it in `place-coords-<id>` as `"lat,lon"`, and
+ * its address in `place-address-<id>`. Those keys have no `field-` prefix on
  * purpose: everything that walks `field-*` keys treats them as property
  * values.
  */
@@ -24,6 +24,8 @@ final class PlaceValue {
 	public const TYPE = 'place';
 
 	private const COORDS_PREFIX = 'place-coords-';
+
+	private const ADDRESS_PREFIX = 'place-address-';
 
 	/**
 	 * Decimal places kept for each coordinate, about 1 cm.
@@ -40,14 +42,44 @@ final class PlaceValue {
 	}
 
 	/**
-	 * Field ID a coordinates meta key belongs to, or 0 for any other key.
+	 * Meta key holding a place field's address.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
+	public static function address_key( int $field_id ): string {
+		return self::ADDRESS_PREFIX . $field_id;
+	}
+
+	/**
+	 * Meta keys that live next to a place's text and belong to it.
+	 *
+	 * @param int $field_id Field post ID.
+	 * @return string[]
+	 */
+	public static function detail_keys( int $field_id ): array {
+		return array( self::coords_key( $field_id ), self::address_key( $field_id ) );
+	}
+
+	/**
+	 * Field ID a coordinates or address meta key belongs to, or 0 for any
+	 * other key.
 	 *
 	 * @param string $key Meta key.
 	 */
-	public static function field_id_for_coords_key( string $key ): int {
-		return 1 === preg_match( '/^' . self::COORDS_PREFIX . '([1-9][0-9]*)$/', $key, $matches )
+	public static function field_id_for_key( string $key ): int {
+		return 1 === preg_match( '/^place-(?:coords|address)-([1-9][0-9]*)$/', $key, $matches )
 			? (int) $matches[1]
 			: 0;
+	}
+
+	/**
+	 * Sanitizes the value of a coordinates or address meta key.
+	 *
+	 * @param mixed  $value Raw value.
+	 * @param string $key   Meta key.
+	 */
+	public static function normalize( mixed $value, string $key ): string {
+		return str_starts_with( $key, self::COORDS_PREFIX ) ? self::normalize_coords( $value ) : TextValue::normalize( $value );
 	}
 
 	/**

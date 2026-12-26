@@ -94,6 +94,8 @@ import { withRelationTargetStatuses } from './relations/relationUtils';
 import {
 	isPlaceValue,
 	placeCoordsKey,
+	placeAddressKey,
+	placeDetails,
 	placeMapUrl,
 	placeText,
 } from '../utils/place';
@@ -121,6 +123,7 @@ function emptyLabel() {
 function ReadOnlyProperty( {
 	value,
 	coords,
+	address,
 	rowId,
 	urlMeta,
 	canLoadUrlTitle = false,
@@ -155,7 +158,12 @@ function ReadOnlyProperty( {
 				canLoad={ canLoadUrlTitle }
 			/>
 		) : (
-			formatDisplay( value, type, { elements, format, coords } )
+			formatDisplay( value, type, {
+				elements,
+				format,
+				coords,
+				address,
+			} )
 		);
 	return (
 		<div className="cortext-row-detail__readonly">
@@ -655,6 +663,7 @@ function PropertyControl( {
 	rowId,
 	value,
 	coords,
+	address,
 	urlMeta,
 	canLoadUrlTitle,
 	elements,
@@ -753,6 +762,7 @@ function PropertyControl( {
 				<PlaceEditor
 					value={ value }
 					coords={ coords }
+					address={ address }
 					onCommit={ onChange }
 					label={ label }
 					defaultOpen={ false }
@@ -1058,7 +1068,7 @@ function RowProperty( {
 			{
 				elements,
 				format,
-				coords: previousMeta[ placeCoordsKey( field.id ) ],
+				...placeDetails( previousMeta, field.id ),
 			}
 		);
 	}
@@ -1073,7 +1083,7 @@ function RowProperty( {
 			rowId={ rowId }
 			urlMeta={ data.urlMeta }
 			canLoadUrlTitle={ canLoadUrlTitle }
-			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
+			{ ...placeDetails( data.meta, field.id ) }
 			type={ displayType }
 			elements={ elements }
 			format={ format }
@@ -1088,7 +1098,7 @@ function RowProperty( {
 				field={ displayField }
 				rowId={ rowId }
 				value={ value }
-				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
+				{ ...placeDetails( data.meta, field.id ) }
 				urlMeta={ data.urlMeta }
 				canLoadUrlTitle={ canLoadUrlTitle }
 				elements={ elements }
@@ -1435,15 +1445,21 @@ export default function RowProperties( {
 				return;
 			}
 
-			// A place's save also returns its coordinates.
-			const coordsKey = placeCoordsKey( fieldId );
+			// A place's save also returns its coordinates and address.
+			const details = Object.fromEntries(
+				[ placeCoordsKey( fieldId ), placeAddressKey( fieldId ) ]
+					.filter( ( key ) =>
+						Object.prototype.hasOwnProperty.call(
+							updated?.meta ?? {},
+							key
+						)
+					)
+					.map( ( key ) => [ key, updated.meta[ key ] ] )
+			);
 			setCommittedMeta( ( current ) => ( {
 				...current,
 				[ fieldId ]: savedMetaValue( updated, fieldId, entry.value ),
-				...( updated?.meta &&
-				Object.prototype.hasOwnProperty.call( updated.meta, coordsKey )
-					? { [ coordsKey ]: updated.meta[ coordsKey ] }
-					: {} ),
+				...details,
 			} ) );
 			if ( entry.hasHydratedValue ) {
 				setCommittedHydratedMeta( ( current ) => ( {

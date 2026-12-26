@@ -12,7 +12,7 @@ import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
 import { STATUS_GROUPS } from './statusGroups';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
-import { placeCoordsKey } from '../utils/place';
+import { placeDetails } from '../utils/place';
 import { showsUrlTitle, urlTitleFromMeta } from '../utils/urlLabel';
 import {
 	filesFromValue,
@@ -175,14 +175,7 @@ function formatPublicRelation( value ) {
 	return refs.map( relationTitle ).filter( Boolean ).join( ', ' );
 }
 
-function formatPublicDisplay(
-	value,
-	type,
-	elements,
-	format,
-	coords,
-	urlTitle
-) {
+function formatPublicDisplay( value, type, elements, format, place, urlTitle ) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
 	}
@@ -208,7 +201,12 @@ function formatPublicDisplay(
 		// their titles instead.
 		return textValue( value );
 	}
-	return formatDisplay( value, type, { elements, format, coords, urlTitle } );
+	return formatDisplay( value, type, {
+		elements,
+		format,
+		urlTitle,
+		...place,
+	} );
 }
 
 function textValue( value ) {
@@ -328,7 +326,7 @@ function mapPublicField( fieldDef ) {
 				elements,
 				format,
 				displayType === 'place'
-					? item?.meta?.[ placeCoordsKey( id ) ]
+					? placeDetails( item?.meta, id )
 					: undefined,
 				showsUrlTitle( displayType, format )
 					? urlTitleFromMeta( item?.meta, id, item?.meta?.[ id ] )

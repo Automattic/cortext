@@ -1175,7 +1175,14 @@ describe( 'RowProperties', () => {
 		expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
 			'postType',
 			expect.any( String ),
-			{ id: 99, meta: { 'field-8': 'Porto', 'place-coords-8': '' } },
+			{
+				id: 99,
+				meta: {
+					'field-8': 'Porto',
+					'place-coords-8': '',
+					'place-address-8': '',
+				},
+			},
 			{ throwOnError: true }
 		);
 		// While it saves, the link already follows the new place.

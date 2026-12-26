@@ -16,7 +16,7 @@ import {
 	revisionMetaValue,
 	useRevisionedDocumentIdentity,
 } from '../hooks/useRevisions';
-import { placeCoordsKey } from '../utils/place';
+import { placeDetails } from '../utils/place';
 
 const SHOWN_LIMIT = 5;
 
@@ -27,7 +27,7 @@ function propertyDisplay( field, meta ) {
 		{
 			elements: field.cortextElements ?? field.elements ?? [],
 			format: field.cortextFormat,
-			coords: meta?.[ placeCoordsKey( field.id ) ],
+			...placeDetails( meta, field.id ),
 		}
 	);
 }

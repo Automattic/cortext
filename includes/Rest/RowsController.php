@@ -2534,8 +2534,9 @@ final class RowsController {
 			}
 
 			if ( PlaceValue::TYPE === $field_type ) {
-				$coords_key          = PlaceValue::coords_key( $field_id );
-				$meta[ $coords_key ] = (string) get_post_meta( $post->ID, $coords_key, true );
+				foreach ( PlaceValue::detail_keys( $field_id ) as $detail_key ) {
+					$meta[ $detail_key ] = (string) get_post_meta( $post->ID, $detail_key, true );
+				}
 			} elseif ( UrlTitle::TYPE === $field_type ) {
 				$meta += self::url_title_meta( $post->ID, $field_id );
 			}

@@ -530,7 +530,7 @@ final class DocumentDuplicator {
 			}
 
 			$keys = match ( $field_type ) {
-				PlaceValue::TYPE => array( $key, PlaceValue::coords_key( $field_id ) ),
+				PlaceValue::TYPE => array( $key, ...PlaceValue::detail_keys( $field_id ) ),
 				UrlTitle::TYPE   => array( $key, UrlTitle::key( $field_id ) ),
 				default          => array( $key ),
 			};

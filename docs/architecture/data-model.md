@@ -21,7 +21,7 @@ WordPress writes a whole post on every save, so two saves at almost the same mom
 
 -   `crtxt_field` posts hold property definitions.
 -   A document's values live in its post meta, keyed `field-<id>`.
--   A place keeps its text (name or address) in `field-<id>` and its coordinates as `lat,lon` in `place-coords-<id>`. That key has no `field-` prefix, so code that walks `field-*` keys never mistakes it for a value.
+-   A place keeps its text (its name, or its address when it has none) in `field-<id>`, its coordinates as `lat,lon` in `place-coords-<id>` and its address in `place-address-<id>`. Those keys have no `field-` prefix, so code that walks `field-*` keys never mistakes them for values. A new text saved without them clears them.
 -   A person property keeps site users as one `field-<id>` row per user id, and people without an account (guests) in `person-guests-<id>`, a JSON list of `{ name, email? }`, again without the `field-` prefix. Users show first, then guests. Only editors get guests' emails.
 -   Dates and dates with times are ISO strings (`2026-03-01`, or RFC 3339 in UTC). A value with an end date joins both with a slash (`2026-03-01/2026-06-30`). The start comes first, so sorting the raw string still sorts by start.
 -   The `cortext_field_values` table is a derived index of those values, used for filters and sorts that post meta can't do fast. It can be rebuilt from post meta at any time (`wp cortext field-values rebuild`), and Cortext falls back to meta queries while it isn't ready.

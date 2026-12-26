@@ -43,6 +43,7 @@ function propertyMeta( meta ) {
 			( [ key ] ) =>
 				key.startsWith( 'field-' ) ||
 				key.startsWith( 'place-coords-' ) ||
+				key.startsWith( 'place-address-' ) ||
 				key.startsWith( 'person-guests-' )
 		)
 	);
@@ -62,7 +63,7 @@ export function carriesRevisionMeta( revision ) {
 
 /**
  * The property values a revision stored: its fields, place coordinates and
- * guests, plus its relations, files and people formatted for display. Null for revisions
+ * addresses, guests, plus its relations, files and people formatted for display. Null for revisions
  * saved before properties were kept, which hold no values to show (a restore
  * leaves properties alone for them too).
  *

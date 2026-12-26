@@ -378,7 +378,7 @@ final class Field {
 		}
 
 		self::delete_values( $post_id );
-		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
+		array_map( 'delete_post_meta_by_key', PlaceValue::detail_keys( (int) $post_id ) );
 		delete_post_meta_by_key( PersonGuests::key( (int) $post_id ) );
 		delete_post_meta_by_key( UrlTitle::key( (int) $post_id ) );
 

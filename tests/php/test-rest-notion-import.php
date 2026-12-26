@@ -813,7 +813,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->install_final_post_storage();
 		$this->query_pages     = 1;
 		$page                  = self::row_page_id( 1, 1 );
-		$this->bodies[ $page ] = array( $block + array( 'id' => 'b1', 'has_children' => false ) );
+		$this->bodies[ $page ] = array(
+			$block + array(
+				'id'           => 'b1',
+				'has_children' => false,
+			),
+		);
 		$this->bodies['b1']    = array(
 			array(
 				'id'           => 'r1',
@@ -869,7 +874,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->install_final_post_storage();
 		$this->query_pages     = 1;
 		$page                  = self::row_page_id( 1, 1 );
-		$this->bodies[ $page ] = array( $block + array( 'id' => 'b1', 'has_children' => false ) );
+		$this->bodies[ $page ] = array(
+			$block + array(
+				'id'           => 'b1',
+				'has_children' => false,
+			),
+		);
 		$this->import_all();
 		$row_id = $this->row_id( $page );
 		$header = str_replace( '<!-- wp:cortext/bookmark {"url":"https://example.com"} /--><!-- wp:paragraph --><p>Example</p><!-- /wp:paragraph -->', '', get_post_field( 'post_content', $row_id ) );
@@ -922,7 +932,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	public function test_a_row_without_a_notion_creation_time_is_created_now(): void {
 		$this->install_final_post_storage();
-		$this->query_pages = 1;
+		$this->query_pages                          = 1;
 		$this->created[ self::row_page_id( 1, 1 ) ] = '';
 		$this->import_all();
 
@@ -2311,7 +2321,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => $text ) ) ),
 		);
 		$this->bodies      = array(
-			$page            => array(
+			$page           => array(
 				array(
 					'id'            => 'meeting',
 					'type'          => 'meeting_notes',
@@ -2329,7 +2339,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'summary-block' => array( $paragraph( 'p-summary', 'Done' ) ),
 			'notes-block'   => array( $paragraph( 'p-notes', 'Next' ) ),
 		);
-		$this->not_found    = 'hidden-block';
+		$this->not_found   = 'hidden-block';
 
 		$started = $this->start_import();
 		$this->tick_until_done( $started['job_id'] );
@@ -3172,7 +3182,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				)
 			),
 		);
-		$collection_id = $this->import_tasks_and_projects()['collections'][0]['document_id'];
+		$collection_id        = $this->import_tasks_and_projects()['collections'][0]['document_id'];
 		$this->assertEquals(
 			array( 'field-' . $this->field_named( $collection_id, 'Project' ) => array( $this->row_id( 'project-1' ) ) ),
 			self::templates_of( $collection_id )['Site task']['field_values']
@@ -3302,11 +3312,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				),
 			),
 		);
-		$both     = $this->import_tasks_and_projects();
-		$tasks    = $both['collections'][0]['document_id'];
-		$projects = $both['collections'][1]['document_id'];
-		$shared   = $this->row_id( self::row_page_id( 1, 2 ) );
-		$points   = $this->field_for( $tasks, 'pts' );
+		$both         = $this->import_tasks_and_projects();
+		$tasks        = $both['collections'][0]['document_id'];
+		$projects     = $both['collections'][1]['document_id'];
+		$shared       = $this->row_id( self::row_page_id( 1, 2 ) );
+		$points       = $this->field_for( $tasks, 'pts' );
 		( new Documents() )->change_memberships( $shared, array( $tasks, $projects ) );
 		$this->deleted = array( self::row_page_id( 1, 2 ) );
 
@@ -4647,7 +4657,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'lat'             => 37.7749,
 				'lon'             => -122.4194,
 				'name'            => 'San Francisco',
-				'address'         => null,
+				'address'         => 'California, United States',
 				'google_place_id' => null,
 			)
 		);
@@ -4684,6 +4694,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			$this->assertSame( $text, get_post_meta( $row_id, "field-{$office}", true ), $page );
 			$this->assertSame( $point, get_post_meta( $row_id, $coords, true ), $page );
 		}
+
+		// A place without a name goes by its address, which isn't kept twice.
+		$address = PlaceValue::address_key( $office );
+		$this->assertSame( 'California, United States', get_post_meta( $this->row_id( $named ), $address, true ) );
+		$this->assertSame( '', get_post_meta( $this->row_id( $street ), $address, true ) );
 
 		// Moved in Notion: the coordinates follow on the next import.
 		$this->values[ $named ]['Office']['place']['lat'] = 37.8;
@@ -5441,8 +5456,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	public function nesting_views(): array {
 		return array(
-			'parent limited to one'    => array( 1, 'show', 'par' ),
-			'the sub-item side'        => array( 1, 'hidden', 's%3Ab' ),
+			'parent limited to one'     => array( 1, 'show', 'par' ),
+			'the sub-item side'         => array( 1, 'hidden', 's%3Ab' ),
 			'no limit, one parent each' => array( null, 'show', 's%3Ab' ),
 		);
 	}
@@ -5486,7 +5501,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				1,
 				'sub_items_off',
 			),
-			'one sub-item and no limit' => array( array( 2 => array( 1 ) ), null, 'sub_items_unclear' ),
+			'one sub-item and no limit'             => array( array( 2 => array( 1 ) ), null, 'sub_items_unclear' ),
 		);
 	}
 
@@ -5582,8 +5597,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	public function test_a_sub_item_made_in_cortext_stays_under_its_parent( string $change ): void {
 		$this->nest_tasks( array( 2 => array( 1 ) ), 1, 'show', 's%3Ab' );
 		// The sub-items side comes first, so it's the one that writes.
-		$this->schema = array_reverse( $this->schema );
-		$this->values = array( self::task( 1 ) => array( 'Sub-item' => self::sub_items_value( array( 2 ) ) ) );
+		$this->schema  = array_reverse( $this->schema );
+		$this->values  = array( self::task( 1 ) => array( 'Sub-item' => self::sub_items_value( array( 2 ) ) ) );
 		$collection_id = (int) $this->import_all()['document_id'];
 		$children      = SubItems::children_field_id( $collection_id );
 		$parent_row    = $this->row_id( self::task( 1 ) );

@@ -421,7 +421,14 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			}
 		}
 		// What pages cached before 0.9 ask for.
-		$old = $this->query_public_rows( $fixture['collection_id'], $page_id, array( PublishedView::PARAM => '', 'source' => "{$page_id}.x" ) );
+		$old = $this->query_public_rows(
+			$fixture['collection_id'],
+			$page_id,
+			array(
+				PublishedView::PARAM => '',
+				'source'             => "{$page_id}.x",
+			)
+		);
 		$this->assertSame( 403, $old->get_status() );
 	}
 
@@ -491,7 +498,11 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			'field'     => "field-{$hidden}",
 			'direction' => 'asc',
 		);
-		foreach ( array( 'sort' => $order, 'group' => $order, 'filters' => $filters ) as $param => $value ) {
+		foreach ( array(
+			'sort'    => $order,
+			'group'   => $order,
+			'filters' => $filters,
+		) as $param => $value ) {
 			$probe = $this->query_public_rows( $fixture['collection_id'], $page_id, array( $param => $value ) );
 			$this->assertSame( 'cortext_rows_param_requires_edit_context', $probe->as_error()->get_error_code(), $param );
 		}
@@ -527,8 +538,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			'Madrid office',
 			'private',
 			array(
-				"field-{$field_id}"                 => 'Puerta del Sol',
-				PlaceValue::coords_key( $field_id ) => '40.4168,-3.7038',
+				"field-{$field_id}"                  => 'Puerta del Sol',
+				PlaceValue::coords_key( $field_id )  => '40.4168,-3.7038',
+				PlaceValue::address_key( $field_id ) => 'Madrid',
 			)
 		);
 		$this->create_row_fixture( $fixture['collection_id'], 'Remote', 'private' );
@@ -538,6 +550,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$meta = array_column( array_column( $response->get_data()['rows'], 'meta' ), null, "field-{$field_id}" );
 		$this->assertSame( '40.4168,-3.7038', $meta['Puerta del Sol'][ PlaceValue::coords_key( $field_id ) ] );
+		$this->assertSame( 'Madrid', $meta['Puerta del Sol'][ PlaceValue::address_key( $field_id ) ] );
 		$this->assertSame( '', $meta[''][ PlaceValue::coords_key( $field_id ) ] );
 	}
 
@@ -1102,7 +1115,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$fixture  = $this->create_collection_fixture( 'view-params', 'number', 'publish' );
 		$field_id = $fixture['field_id'];
 
-		$cases = array(
+		$cases   = array(
 			'search'       => 'alpha',
 			'filters'      => array(
 				array(

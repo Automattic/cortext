@@ -47,6 +47,7 @@ describe( 'rowDocumentMutations', () => {
 			meta: {
 				'field-7': 'Madrid',
 				'place-coords-7': '40.4168,-3.7038',
+				'place-address-7': '',
 			},
 		} );
 	} );

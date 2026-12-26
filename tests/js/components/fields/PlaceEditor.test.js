@@ -95,7 +95,64 @@ describe( 'PlaceEditor', () => {
 		expect( onCommit ).toHaveBeenCalledWith( {
 			text: 'Puerta del Sol',
 			coords: '40.4169,-3.7035',
+			address: 'Puerta del Sol, Centro, Madrid, España',
 		} );
+	} );
+
+	it( 'saves an address and coordinates typed by hand', async () => {
+		const { onCommit } = renderEditor();
+
+		fireEvent.change( screen.getByLabelText( 'Address' ), {
+			target: { value: 'Calle Mayor 1' },
+		} );
+		fireEvent.change( screen.getByLabelText( 'Coordinates' ), {
+			target: { value: '40°25′0″N 3°42′0″W' },
+		} );
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Save place' } )
+			);
+		} );
+
+		expect( onCommit ).toHaveBeenCalledWith( {
+			text: 'Sol',
+			coords: '40.4166667,-3.7',
+			address: 'Calle Mayor 1',
+		} );
+	} );
+
+	it( 'names a place without a name after its coordinates', async () => {
+		const { onCommit } = renderEditor( { value: '', coords: '' } );
+
+		fireEvent.change( screen.getByLabelText( 'Coordinates' ), {
+			target: { value: '38.7, -9.1' },
+		} );
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Save place' } )
+			);
+		} );
+
+		expect( onCommit ).toHaveBeenCalledWith( {
+			text: '38.7, -9.1',
+			coords: '38.7,-9.1',
+			address: '',
+		} );
+	} );
+
+	it( 'does not save coordinates it cannot read', async () => {
+		const { onCommit } = renderEditor();
+		const input = screen.getByLabelText( 'Coordinates' );
+
+		fireEvent.change( input, { target: { value: '95, 200' } } );
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Save place' } )
+			);
+		} );
+
+		expect( onCommit ).not.toHaveBeenCalled();
+		expect( input ).toHaveAttribute( 'aria-invalid', 'true' );
 	} );
 
 	it( 'keeps typed text without coordinates', async () => {
@@ -114,6 +171,7 @@ describe( 'PlaceEditor', () => {
 		expect( onCommit ).toHaveBeenCalledWith( {
 			text: 'The blue door',
 			coords: '',
+			address: '',
 		} );
 		expect( searchPlaces ).not.toHaveBeenCalled();
 	} );
@@ -170,7 +228,11 @@ describe( 'PlaceEditor', () => {
 			);
 		} );
 
-		expect( onCommit ).toHaveBeenCalledWith( { text: '', coords: '' } );
+		expect( onCommit ).toHaveBeenCalledWith( {
+			text: '',
+			coords: '',
+			address: '',
+		} );
 	} );
 
 	it( 'says when nothing matched', async () => {

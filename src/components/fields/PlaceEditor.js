@@ -1,9 +1,15 @@
 import { __, sprintf } from '@wordpress/i18n';
-import { Button, Dropdown, ExternalLink, Spinner } from '@wordpress/components';
+import {
+	Button,
+	Dropdown,
+	ExternalLink,
+	Spinner,
+	TextControl,
+} from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 
 import { searchPlaces } from '../../utils/geocode';
-import { placeText } from '../../utils/place';
+import { placeText, readCoordinates } from '../../utils/place';
 import { isComposingEvent } from '../../utils/keyboard';
 import './PlaceEditor.scss';
 import ValueDescription, { useValueDescriptionId } from './ValueDescription';
@@ -54,7 +60,14 @@ function SearchResults( { search, onPick, disabled } ) {
 					className="cortext-relation-edit__row cortext-place-edit__result"
 					disabled={ disabled }
 					onClick={ () =>
-						onPick( { text: result.name, coords: result.coords } )
+						onPick( {
+							text: result.name,
+							coords: result.coords,
+							address:
+								result.address === result.name
+									? ''
+									: result.address,
+						} )
 					}
 				>
 					<span className="cortext-relation-edit__row-title">
@@ -76,11 +89,64 @@ function SearchResults( { search, onPick, disabled } ) {
 	);
 }
 
+// The address and the coordinates, to type or paste.
+function PlaceDetails( { address, coords, isSaving, onChange, onSave } ) {
+	const isInvalid = coords.trim() !== '' && ! readCoordinates( coords );
+	return (
+		<form
+			className="cortext-place-edit__details"
+			onSubmit={ ( event ) => {
+				event.preventDefault();
+				if ( ! isInvalid ) {
+					onSave();
+				}
+			} }
+		>
+			<TextControl
+				label={ __( 'Address', 'cortext' ) }
+				value={ address }
+				onChange={ ( next ) => onChange( { address: next } ) }
+			/>
+			<TextControl
+				label={ __( 'Coordinates', 'cortext' ) }
+				value={ coords }
+				// Latitude comes first in every language.
+				dir="ltr"
+				placeholder="38.7223, -9.1393"
+				help={
+					isInvalid
+						? __(
+								'Type the latitude and the longitude, like 38.7223, -9.1393.',
+								'cortext'
+						  )
+						: __(
+								'Type them, or paste them from a map.',
+								'cortext'
+						  )
+				}
+				aria-invalid={ isInvalid || undefined }
+				onChange={ ( next ) => onChange( { coords: next } ) }
+			/>
+			<Button
+				type="submit"
+				variant="primary"
+				size="compact"
+				disabled={ isSaving }
+			>
+				{ __( 'Save place', 'cortext' ) }
+			</Button>
+		</form>
+	);
+}
+
 // Looks places up on OpenStreetMap only when asked (Enter), never as the
-// person types. Picking a result saves its name and coordinates; the typed
-// text can also be kept as it is, without coordinates.
-function PlaceSearch( { text, coords, onCommit, onClose } ) {
+// person types. Picking a result saves its name, address and coordinates;
+// they can also be typed, or the text kept on its own.
+function PlaceSearch( { text, coords, address, onCommit, onClose } ) {
 	const [ query, setQuery ] = useState( text );
+	// The address and coordinates typed here, or null while they are the ones
+	// the place already has.
+	const [ draft, setDraft ] = useState( null );
 	const [ search, setSearch ] = useState( {
 		status: SEARCH_IDLE,
 		results: [],
@@ -118,7 +184,11 @@ function PlaceSearch( { text, coords, onCommit, onClose } ) {
 
 	// Stays open on a failed save, so its error shows next to the search.
 	const pick = async ( next ) => {
-		if ( next.text === text && next.coords === coords ) {
+		if (
+			next.text === text &&
+			next.coords === coords &&
+			next.address === address
+		) {
 			onClose();
 			return;
 		}
@@ -131,10 +201,20 @@ function PlaceSearch( { text, coords, onCommit, onClose } ) {
 	};
 
 	const typed = query.trim();
-	// Keeping the same text keeps the coordinates it already has.
+	// Keeping the same text keeps the address and coordinates it has.
+	const details =
+		draft ??
+		( typed === text ? { address, coords } : { address: '', coords: '' } );
+	const point = readCoordinates( details.coords );
 	const typedValue = {
-		text: typed,
-		coords: typed === text ? coords : '',
+		// A place without a name goes by its address or its coordinates.
+		text:
+			typed ||
+			( draft &&
+				( details.address.trim() || point.replace( ',', ', ' ) ) ) ||
+			'',
+		coords: point,
+		address: details.address.trim(),
 	};
 	let keepLabel = null;
 	if ( typed !== '' ) {
@@ -191,6 +271,12 @@ function PlaceSearch( { text, coords, onCommit, onClose } ) {
 					disabled={ isSaving }
 				/>
 			</div>
+			<PlaceDetails
+				{ ...details }
+				isSaving={ isSaving }
+				onChange={ ( next ) => setDraft( { ...details, ...next } ) }
+				onSave={ () => pick( typedValue ) }
+			/>
 		</div>
 	);
 }
@@ -198,6 +284,7 @@ function PlaceSearch( { text, coords, onCommit, onClose } ) {
 export default function PlaceEditor( {
 	value,
 	coords,
+	address,
 	onCommit,
 	onCancel,
 	label,
@@ -232,6 +319,7 @@ export default function PlaceEditor( {
 				<PlaceSearch
 					text={ placeText( value ) }
 					coords={ coords ?? '' }
+					address={ address ?? '' }
 					onCommit={ onCommit }
 					onClose={ onClose }
 				/>
