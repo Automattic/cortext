@@ -2,6 +2,28 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-25: Keep the key for saved secrets behind the keychain
+
+**Decision.** Each profile has a random key that encrypts the secrets in its
+database, like the Notion token. The app saves the key in `settings.json`,
+encrypted with Electron's `safeStorage`, whose own password is in the macOS
+keychain, and gives it to PHP when it starts. Without the keychain PHP gets no
+key: a secret saved then lasts until the app closes, and a token saved by an
+older version stays as it was until there is a key.
+
+**Why.** The site's salts can't be the key. The app changes them on every
+launch, and the ones in `wp-config.php` come with the download, so they're the
+same for everybody.
+
+**Trade-off.** The key travels in PHP's environment, like the runtime token, so
+a program running as the same person can read it. The keychain protects copies
+of the profile, not a Mac that is already compromised. Moving the profile to
+another Mac without its keychain means entering the secrets again. Dev runs use
+a mock keychain, since macOS asks for permission again whenever the Electron
+binary changes.
+
+**Revisit when.** PHP can ask the app for the key without the environment.
+
 ## 2026-12-23: Keep SQLite's planner statistics up to date
 
 **Decision.** After each start, and every 10 minutes while it's open, the app

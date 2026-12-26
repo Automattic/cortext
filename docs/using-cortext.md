@@ -120,7 +120,9 @@ The Mac app runs Cortext on its own copy of WordPress, so there's nothing to set
 
 ## Where your data lives
 
-Cortext stores everything as WordPress posts and post meta. You can inspect it from the normal WordPress admin and export it the usual way. Deactivating Cortext, or deleting the plugin, leaves your content in place.
+Cortext stores everything as WordPress posts and post meta. You can inspect it from the normal WordPress admin and export it the usual way. Deactivating Cortext, or deleting the plugin, leaves your content in place. Deleting it does remove saved secrets, like the one that connects Notion.
+
+Secrets are encrypted with your site's security keys. If those keys change, Cortext asks for the secret again. To use a separate key, add `define( 'CORTEXT_SECRET_KEY', '…' );` to `wp-config.php` with a long random text, before you connect anything.
 
 For the technical shape of the data, contributors can read the [data model notes](architecture/data-model.md).
 

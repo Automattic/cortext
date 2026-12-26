@@ -305,6 +305,36 @@ test( 'findAvailablePort keeps an available preference over the band', async () 
 	assert.equal( await findAvailablePort( outsideBand ), outsideBand );
 } );
 
+test( 'PHP gets the key for saved secrets, or none', async () => {
+	for ( const secretKey of [ 'test-secret-key', null ] ) {
+		const wordpressDir = makeFixture();
+		fs.writeFileSync(
+			path.join( wordpressDir, 'secret.php' ),
+			"<?php echo defined( 'CORTEXT_SECRET_KEY' ) ? CORTEXT_SECRET_KEY : 'none';"
+		);
+		const handle = startRuntime( {
+			appDir: DESKTOP_DIR,
+			authToken: AUTH_TOKEN,
+			secretKey,
+			runtime: 'php',
+			runtimeStateDir: path.join( wordpressDir, 'runtime-state' ),
+			wordpressDir,
+		} );
+		try {
+			await handle.ready;
+			const { body } = await request(
+				handle.port,
+				'/secret.php',
+				AUTH_TOKEN
+			);
+			assert.equal( body, secretKey ?? 'none' );
+		} finally {
+			await stopRuntime( handle );
+			fs.rmSync( wordpressDir, { recursive: true, force: true } );
+		}
+	}
+} );
+
 test( 'startRuntime chooses a dynamic port when its preference is occupied', async ( context ) => {
 	const wordpressDir = makeUnprotectedFixture();
 	const blocker = net.createServer();

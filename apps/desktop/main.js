@@ -66,6 +66,7 @@ const {
 	recoverInterruptedSwap,
 } = require( './lib/site-refresh' );
 const { buildAppMenu } = require( './lib/menu' );
+const { getSecretKey } = require( './lib/secret-key' );
 const settings = require( './lib/settings' );
 
 // Bundled resources (the snapshot and the PHP runtime) sit next to the app in
@@ -87,6 +88,12 @@ const TRUSTED_DOCUMENT_URLS = [ LOADING_URL, ERROR_URL ];
 // Electron requires scheme registration before app.ready. Install the handler
 // on the runtime session once it exists.
 registerShellScheme( protocol );
+
+// Dev runs and tests stay out of the keychain. It asks for permission again
+// whenever the Electron binary changes.
+if ( ! app.isPackaged ) {
+	app.commandLine.appendSwitch( 'use-mock-keychain' );
+}
 
 // One instance owns the extracted site and the runtime port. A second launch
 // would extract on top of the first one's half-written files, so hand focus
@@ -542,9 +549,14 @@ async function startDesktop() {
 		) {
 			process.env.CORTEXT_DESKTOP_NO_USAGE_STATS = '1';
 		}
+		const secretKey = await getSecretKey();
+		if ( quitting ) {
+			return;
+		}
 		runtimeHandle = startRuntime( {
 			appDir: RESOURCES_DIR,
 			authToken,
+			secretKey,
 			port: runtimePort,
 			wordpressDir,
 			runtimeStateDir: path.join(

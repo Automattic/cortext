@@ -54,6 +54,7 @@ final class Test_Rest_Notion_Connection extends BaseTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertFalse( $response->get_data()['connected'] );
+		$this->assertFalse( $response->get_data()['needs_token'] );
 	}
 
 	public function test_connect_saves_the_token_and_reports_the_workspace(): void {
@@ -113,6 +114,24 @@ final class Test_Rest_Notion_Connection extends BaseTestCase {
 		$collections = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' ) );
 		$this->assertSame( 400, $collections->get_status() );
 		$this->assertSame( 'cortext_notion_not_connected', $collections->as_error()->get_error_code() );
+	}
+
+	public function test_asks_for_the_token_again_when_the_salts_change(): void {
+		$this->request( 'PUT', self::GOOD_TOKEN );
+		$change = static fn( string $salt ): string => 'new' . $salt;
+		add_filter( 'salt', $change );
+
+		$data        = $this->request( 'GET' )->get_data();
+		$collections = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' ) );
+		$again       = $this->request( 'PUT', self::GOOD_TOKEN )->get_data();
+		remove_filter( 'salt', $change );
+
+		$this->assertFalse( $data['connected'] );
+		$this->assertTrue( $data['needs_token'] );
+		$this->assertSame( 400, $collections->get_status() );
+		$this->assertSame( 'cortext_notion_secret_unreadable', $collections->as_error()->get_error_code() );
+		$this->assertTrue( $again['connected'] );
+		$this->assertFalse( $again['needs_token'] );
 	}
 
 	public function test_connections_are_per_user(): void {
