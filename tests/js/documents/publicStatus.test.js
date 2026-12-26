@@ -178,7 +178,7 @@ describe( 'visibilityDescription', () => {
 	it( 'says what visitors see and what they do not', () => {
 		const text = describeIt( {}, 'private', { in: [ GIFTS ] } );
 		expect( text ).toBe(
-			"Public through the collection Gifts. Visitors can see its title and properties there, but can't open it. Its text stays private. To make it private, take it out of Gifts or unpublish Gifts."
+			"Public through the collection Gifts. Visitors can see its title and properties there, but can't open it. Its text stays private. To make it private, take it out of Gifts or make Gifts private."
 		);
 		expect(
 			describeIt( {}, 'private', { in: [ GIFTS, WISHES ] } )
@@ -257,7 +257,7 @@ describe( 'a collection without a page of its own', () => {
 		).toEqual( [
 			'Public through the document Shop.',
 			'Visitors can see it there, but it has no page of its own.',
-			'To make it private, take it out of Shop or unpublish Shop.',
+			'To make it private, take it out of Shop or make Shop private.',
 		] );
 		expect(
 			label( 'publish', { pages: [ SHOP, { ...SHOP, id: 5 } ] } )

@@ -30,7 +30,7 @@
 }
 
 .cortext-share__popover .components-popover__content {
-	width: min(#{$grid-unit * 42}, calc(100vw - #{$grid-unit-20}));
+	width: min(#{$grid-unit * 43}, calc(100vw - #{$grid-unit-20}));
 	padding: $grid-unit-20;
 }
 
@@ -69,12 +69,8 @@
 	column-gap: $grid-unit-10;
 	margin-block-start: $grid-unit-20;
 
-	> svg {
-		fill: currentcolor;
-	}
-
 	&.is-public > svg {
-		fill: var(--cortext-accent);
+		color: var(--cortext-accent);
 	}
 
 	// It takes focus so its text is read, and has nothing to press.
@@ -92,7 +88,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	grid-column: 2;
-	gap: $grid-unit-10;
+	gap: $grid-unit-10 $grid-unit-05;
 	margin-block-start: $grid-unit-10;
 
 	&:empty {

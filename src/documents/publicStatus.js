@@ -362,13 +362,13 @@ function throughLines( { kind, isUntitled, publicIn, pages } ) {
 			? sprintf(
 					/* translators: %1$s: name of a public document or collection, twice */
 					__(
-						'To make it private, take it out of %1$s or unpublish %1$s.',
+						'To make it private, take it out of %1$s or make %1$s private.',
 						'cortext'
 					),
 					names
 			  )
 			: __(
-					'To make it private, take it out of them or unpublish them.',
+					'To make it private, take it out of them or make them private.',
 					'cortext'
 			  ),
 	];

@@ -144,9 +144,7 @@ jest.mock( '../../../src/components/mention', () => ( {
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 	DocumentPropertiesProvider: jest.fn( ( { children } ) => children ),
 } ) );
-jest.mock( '../../../src/components/ShareButton', () =>
-	jest.fn( () => null )
-);
+jest.mock( '../../../src/components/ShareButton', () => jest.fn( () => null ) );
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
 jest.mock( '../../../src/components/RevisionBar', () => () => null );
 jest.mock( '../../../src/components/RevisionsHeader', () => () => null );
@@ -619,9 +617,7 @@ describe( 'CanvasEditor', () => {
 			postType: 'crtxt_document',
 			enabled: true,
 		} );
-		expect( ShareButton.mock.calls.at( -1 )[ 0 ].disabled ).toBe(
-			false
-		);
+		expect( ShareButton.mock.calls.at( -1 )[ 0 ].disabled ).toBe( false );
 		expect( EditorBody.mock.calls.at( -1 )[ 0 ].isLocked ).toBe( false );
 	} );
 
