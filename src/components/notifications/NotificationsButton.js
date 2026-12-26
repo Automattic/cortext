@@ -1,4 +1,5 @@
 import { Button, Dropdown, Icon } from '@wordpress/components';
+import { useEffect } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { bell } from '@wordpress/icons';
 
@@ -14,9 +15,19 @@ import './Notifications.scss';
  *
  * @param {Object}  props
  * @param {boolean} props.collapsed Whether the sidebar shows icons only.
+ * @param {Object}  props.drawer    What `useSidebarDrawer` returns.
  */
-export default function NotificationsButton( { collapsed } ) {
+export default function NotificationsButton( { collapsed, drawer } ) {
 	const { unreadCount, isOpen, setIsOpen } = useNotifications();
+	const { isDrawer, open: openDrawer } = drawer;
+
+	// The list hangs from this button, which a closed drawer keeps off the
+	// screen when the command palette opens it.
+	useEffect( () => {
+		if ( isOpen && isDrawer ) {
+			openDrawer();
+		}
+	}, [ isOpen, isDrawer, openDrawer ] );
 
 	const label = unreadCount
 		? sprintf(

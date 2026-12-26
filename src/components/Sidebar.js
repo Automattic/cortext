@@ -910,7 +910,10 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
-						<NotificationsButton collapsed={ collapsed } />
+						<NotificationsButton
+							collapsed={ collapsed }
+							drawer={ drawer }
+						/>
 						{ hasPublished && isPublicWebAffordancesEnabled() ? (
 							<Button
 								className={
