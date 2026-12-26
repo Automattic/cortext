@@ -135,6 +135,28 @@ const CANVAS_DOCUMENT_EDITOR_CSS = `
 `;
 const CANVAS_DOCUMENT_EXTRA_STYLES = [ { css: CANVAS_DOCUMENT_EDITOR_CSS } ];
 
+/**
+ * Returns the layout of the canvas's root blocks. Every block reads this
+ * object, so a new one on each render would redraw them all on each keystroke.
+ *
+ * Matches the fallback in `@wordpress/editor`'s visual editor: themes with
+ * layout support get the constrained post-content canvas, and classic themes
+ * keep the default flow layout.
+ *
+ * @param {boolean} themeSupportsLayout Whether the theme supports layout.
+ * @return {Object} Layout for the root block list.
+ */
+export function useCanvasLayout( themeSupportsLayout ) {
+	const [ globalLayoutSettings ] = useSettings( 'layout' );
+	return useMemo(
+		() =>
+			themeSupportsLayout
+				? { type: 'constrained', ...globalLayoutSettings }
+				: { type: 'default' },
+		[ themeSupportsLayout, globalLayoutSettings ]
+	);
+}
+
 export function useEditorBodyStyles(
 	baseStyles,
 	extraStyles,
@@ -2209,13 +2231,7 @@ export default function EditorBody( {
 		},
 		[]
 	);
-	const [ globalLayoutSettings ] = useSettings( 'layout' );
-	// Match @wordpress/editor's visual-editor fallback. Themes with layout
-	// support get the constrained post-content canvas; classic themes keep the
-	// default flow layout.
-	const canvasLayout = themeSupportsLayout
-		? { type: 'constrained', ...globalLayoutSettings }
-		: { type: 'default' };
+	const canvasLayout = useCanvasLayout( themeSupportsLayout );
 	const canvasClassName = [
 		'wp-block-post-content',
 		themeSupportsLayout ? 'is-layout-constrained' : 'is-layout-flow',
