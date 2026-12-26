@@ -83,6 +83,7 @@ export default function CollectionViewSurface( {
 		[ storedActiveView, runtimeViewState ]
 	);
 
+	const nextTabRef = useRef( null );
 	const activeSlugRef = useRef( activeSlug );
 	activeSlugRef.current = activeSlug;
 
@@ -218,6 +219,7 @@ export default function CollectionViewSurface( {
 		<CollectionViewTabs
 			viewList={ normalizedViewConfig.view_list }
 			activeSlug={ activeViewEntry.slug }
+			nextTabRef={ nextTabRef }
 			isReadOnly={ isReadOnly }
 			canCopyLink={ viewInUrl }
 			canUseBoard={ availableFields.some( isBoardGroupField ) }

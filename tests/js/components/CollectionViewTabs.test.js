@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useState } from '@wordpress/element';
+import { useRef, useState } from '@wordpress/element';
 
 // jsdom has no layout for dnd-kit to measure, so the drag tests call the
 // context's handlers.
@@ -44,12 +44,16 @@ function renderTabs( props = {} ) {
 		onDelete: jest.fn(),
 		onCopyLink: jest.fn(),
 	};
+	// The collection starts its tabs again for each view, so this does too.
 	function Harness() {
 		const [ activeSlug, setActiveSlug ] = useState( 'default' );
+		const nextTabRef = useRef( null );
 		return (
 			<CollectionViewTabs
+				key={ activeSlug }
 				viewList={ viewList }
 				activeSlug={ activeSlug }
+				nextTabRef={ nextTabRef }
 				isReadOnly={ false }
 				canCopyLink
 				canUseBoard={ false }
@@ -124,6 +128,20 @@ describe( 'CollectionViewTabs', () => {
 		fireEvent.keyDown( tab( 'Later' ), { key: 'ArrowRight' } );
 		expect( tab( 'Peek' ) ).toHaveFocus();
 		expect( onSelect ).toHaveBeenLastCalledWith( 'default' );
+	} );
+
+	it( 'keeps the focus on the tab that was clicked', async () => {
+		renderTabs();
+
+		await settle( () => fireEvent.click( tab( 'Focus' ) ) );
+
+		expect( tab( 'Focus' ) ).toHaveFocus();
+	} );
+
+	it( 'leaves the focus alone when the tabs first show', () => {
+		renderTabs();
+
+		expect( document.body ).toHaveFocus();
 	} );
 
 	it( 'renames the open view in place of its tab', async () => {
