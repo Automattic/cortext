@@ -386,4 +386,50 @@ describe( 'CollectionViewSurface', () => {
 		expect( view.fields ).toEqual( [ 'title', 'field-11' ] );
 		expect( view.sort ).toBeNull();
 	} );
+
+	it( 'offers the other version of a view changed on both sides', () => {
+		const other = {
+			slug: 'default',
+			title: 'Peek',
+			view: createDefaultView( { fields: [ 'title', 'field-9' ] } ),
+		};
+		const onChangeViewConfig = renderSurface( {
+			merge: {
+				renamed: {},
+				overwritten: [ other ],
+				restored: [],
+				kept: [],
+			},
+		} );
+
+		expect( latestSnackbar() ).toBe(
+			'“Peek” was also changed somewhere else. Your version was kept.'
+		);
+		act( () =>
+			select( noticesStore ).getNotices().at( -1 ).actions[ 0 ].onClick()
+		);
+		expect(
+			onChangeViewConfig.mock.calls.at( -1 )[ 0 ].view_list[ 0 ].view
+				.fields
+		).toEqual( [ 'title', 'field-9' ] );
+	} );
+
+	it( 'follows a view added here to the slug it ended up with', () => {
+		window.history.replaceState(
+			null,
+			'',
+			`${ COLLECTION_PAGE }&view=default`
+		);
+		renderSurface( {
+			isCollectionPage: true,
+			merge: {
+				renamed: { default: 'view-1' },
+				overwritten: [],
+				restored: [],
+				kept: [],
+			},
+		} );
+
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-selected', 'true' );
+	} );
 } );

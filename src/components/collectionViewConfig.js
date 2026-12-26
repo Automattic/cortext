@@ -466,6 +466,17 @@ export function restoreView( viewConfig, viewEntry, index ) {
 	return { ...normalized, active_view: slug, view_list: viewList };
 }
 
+// Swaps a view for another version of it.
+export function replaceView( viewConfig, viewEntry ) {
+	const normalized = normalizeViewConfig( viewConfig );
+	return {
+		...normalized,
+		view_list: normalized.view_list.map( ( entry ) =>
+			entry.slug === viewEntry.slug ? viewEntry : entry
+		),
+	};
+}
+
 export function moveView( viewConfig, slug, to ) {
 	const normalized = normalizeViewConfig( viewConfig );
 	const from = normalized.view_list.findIndex(

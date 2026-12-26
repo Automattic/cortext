@@ -588,6 +588,7 @@ export default function Edit( {
 		isLoading: ownerViewsLoading,
 		error: ownerViewsError,
 		saveError: ownerSaveError,
+		merge: ownerViewsMerge,
 		saveViewConfig: saveOwnerViewConfig,
 	} = useCollectionViews( isOwner ? collectionId : null );
 	const ownerSessionViewConfig =
@@ -597,14 +598,14 @@ export default function Edit( {
 	const hasOwnerViewsError = isOwner && Boolean( ownerViewsError );
 
 	const setViewConfig = useCallback(
-		( next ) => {
+		( next, options ) => {
 			const normalized = normalizeViewConfig( next );
 			if ( isOwner && isViewReadOnly ) {
 				setSessionViewConfig( normalized );
 				return normalized;
 			}
 			if ( isOwner ) {
-				return saveOwnerViewConfig( normalized );
+				return saveOwnerViewConfig( normalized, options );
 			}
 			setAttributes( {
 				default_view: normalized.default_view,
@@ -742,6 +743,7 @@ export default function Edit( {
 				legacyView={ isOwner ? undefined : view }
 				onChangeViewConfig={ setViewConfig }
 				saveError={ isOwner ? ownerSaveError : null }
+				merge={ ownerViewsMerge }
 				isReadOnly={ isViewReadOnly }
 				isCollectionPage={ isOwner }
 				onReady={ isOwner ? onCollectionReady : undefined }

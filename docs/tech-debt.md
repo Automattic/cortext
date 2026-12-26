@@ -587,16 +587,6 @@ Person guests (people without an account, in `person-guests-<id>`) don't count f
 
 **Solution.** Each named view is already a Cortext entry (`slug`, `title`, `view`). Move `calculations` from `view` onto that entry so the DataViews view keeps upstream's shape. Until then, keep the calculation key in `view` clearly documented as Cortext-owned so DataViews upgrades don't strip it.
 
-<a id="td-collection-views-last-write"></a>
-
-**A collection's views save as one whole config.**
-
-**What.** Every change to a full-page collection's views (sorting, filtering, adding or deleting a view) sends the whole named-view config, and the last request wins. Two sessions open on the same collection overwrite each other: a session loaded before another one added a view drops that view on its next change, without an error. Embedded blocks behave the same way through post content, but there the change only lands when the document saves. The same goes for a second data-view block on a collection's own page that points at that collection: it shares the collection's saved views, so the two overwrite each other.
-
-**Where.** `src/hooks/useCollectionViews.js` sends the config; `PUT /cortext/v1/collections/{id}/views` in `includes/Rest/CollectionsController.php` stores it through `includes/Collections/ViewConfig.php`.
-
-**Solution.** Send a version or hash of the config the change started from and answer 409 when the stored one moved on, then reload and reapply. Per-view writes (one view at a time) would also narrow the window. Real-time collaboration on collections would replace both.
-
 <a id="td-favorites-row-shape"></a>
 
 **Favorite rows have their own sidebar-row shape.**

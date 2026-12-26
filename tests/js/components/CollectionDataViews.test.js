@@ -318,7 +318,8 @@ describe( 'CollectionDataViews loading state', () => {
 
 		expect( useCollectionRows.mock.calls.at( -1 )[ 1 ].sort ).toBeNull();
 		expect( onChangeView ).toHaveBeenCalledWith(
-			expect.objectContaining( { sort: null } )
+			expect.objectContaining( { sort: null } ),
+			{ automatic: true }
 		);
 	} );
 
