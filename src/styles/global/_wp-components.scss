@@ -181,7 +181,7 @@
 
 	// Where a document is and what an entry says at its end take the
 	// highlight's text, softened, whatever the interface draws it with.
-	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) :is(.cortext-command-palette__location, .cortext-command-palette__hint) {
+	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) :is(.cortext-command-palette__location, .cortext-command-palette__hint, .commands-command-menu__item-description:not(.cortext-command-palette__snippet)) {
 		color: color-mix(in srgb, var(--cortext-menu-highlight-text) 70%, transparent);
 	}
 

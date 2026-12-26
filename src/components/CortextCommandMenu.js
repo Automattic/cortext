@@ -3,7 +3,7 @@ import { Command, useCommandState } from 'cmdk';
 import { Modal, TextHighlight } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useRef, isValidElement } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Icon, search as inputIcon } from '@wordpress/icons';
 import {
 	store as keyboardShortcutsStore,
@@ -43,6 +43,12 @@ export function CommandIcon( { icon } ) {
 	return <Icon icon={ icon } size={ 16 } />;
 }
 
+function Pieces( { pieces } ) {
+	return pieces.map( ( { text, match }, index ) =>
+		match ? <mark key={ index }>{ text }</mark> : text
+	);
+}
+
 function PaletteItem( { entry, search } ) {
 	return (
 		<Command.Item
@@ -62,10 +68,14 @@ function PaletteItem( { entry, search } ) {
 				<div className="commands-command-menu__item-main">
 					<span className="cortext-command-palette__title">
 						<span className="commands-command-menu__item-label">
-							<TextHighlight
-								text={ entry.label }
-								highlight={ search }
-							/>
+							{ entry.labelPieces ? (
+								<Pieces pieces={ entry.labelPieces } />
+							) : (
+								<TextHighlight
+									text={ entry.label }
+									highlight={ search }
+								/>
+							) }
 						</span>
 						{ entry.location && (
 							<span className="cortext-command-palette__location">
@@ -81,6 +91,28 @@ function PaletteItem( { entry, search } ) {
 							/>
 						</span>
 					) }
+					{ entry.details && (
+						<span className="commands-command-menu__item-description">
+							{ entry.details }
+						</span>
+					) }
+					{ entry.lines?.map( ( { label, pieces }, index ) => (
+						<span
+							key={ index }
+							className="commands-command-menu__item-description cortext-command-palette__snippet"
+						>
+							{ label && (
+								<span className="cortext-command-palette__snippet-label">
+									{ sprintf(
+										/* translators: %s: where the search was found, like "Link", "Image" or a property's name. What it says there comes after. */
+										__( '%s:', 'cortext' ),
+										label
+									) }{ ' ' }
+								</span>
+							) }
+							<Pieces pieces={ pieces } />
+						</span>
+					) ) }
 				</div>
 				{ entry.hint && (
 					<span className="cortext-command-palette__hint">
@@ -92,7 +124,13 @@ function PaletteItem( { entry, search } ) {
 	);
 }
 
-function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
+function CommandInput( {
+	search,
+	setSearch,
+	placeholder,
+	onBackspace,
+	focusKey,
+} ) {
 	const commandMenuInput = useRef();
 	const selectedValue = useCommandState( ( state ) => state.value );
 	const selectedItemId = selectedValue
@@ -101,7 +139,7 @@ function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
 
 	useEffect( () => {
 		commandMenuInput.current?.focus();
-	}, [] );
+	}, [ focusKey ] );
 
 	return (
 		<Command.Input
@@ -113,11 +151,9 @@ function CommandInput( { search, setSearch, placeholder, onEmptyBackspace } ) {
 			onKeyDown={ ( event ) => {
 				if (
 					event.key === 'Backspace' &&
-					! search &&
-					onEmptyBackspace
+					event.currentTarget.selectionEnd === 0
 				) {
-					event.preventDefault();
-					onEmptyBackspace();
+					onBackspace?.( event );
 				}
 			} }
 		/>
@@ -175,6 +211,9 @@ function PaletteFooter( { shortcuts } ) {
  * @param {*}        props.previewPane           Preview beside the list.
  * @param {?Object}  props.prompt                Prompt shown over the list.
  * @param {Function} props.onLeavePrompt         Goes back from the prompt.
+ * @param {*}        props.filterBar             Filters below the search.
+ * @param {Function} props.onRemoveLastFilter    Backspace before the text.
+ * @param {number}   props.inputFocusKey         Changes to focus the input.
  */
 export default function CortextCommandMenu( {
 	search = '',
@@ -189,6 +228,9 @@ export default function CortextCommandMenu( {
 	previewPane = null,
 	prompt = null,
 	onLeavePrompt = () => {},
+	filterBar = null,
+	onRemoveLastFilter = null,
+	inputFocusKey = 0,
 } = {} ) {
 	const { registerShortcut } = useDispatch( keyboardShortcutsStore );
 	const { open, close } = useDispatch( commandsStore );
@@ -242,6 +284,7 @@ export default function CortextCommandMenu( {
 			className={ [
 				'commands-command-menu',
 				preview ? 'is-previewing' : null,
+				filterBar ? 'has-filter-bar' : null,
 			]
 				.filter( Boolean )
 				.join( ' ' ) }
@@ -278,9 +321,20 @@ export default function CortextCommandMenu( {
 							search={ search }
 							setSearch={ setSearch }
 							placeholder={ prompt?.placeholder }
-							onEmptyBackspace={ prompt ? onLeavePrompt : null }
+							onBackspace={ ( event ) => {
+								if ( prompt && ! search ) {
+									event.preventDefault();
+									onLeavePrompt();
+								}
+								// Holding the key to clear the text stops there.
+								if ( ! prompt && ! event.repeat ) {
+									onRemoveLastFilter?.();
+								}
+							} }
+							focusKey={ inputFocusKey }
 						/>
 					</div>
+					{ filterBar }
 					{ /* Keep the list directly under cmdk because upstream
 					     styles use child selectors. */ }
 					<Command.List

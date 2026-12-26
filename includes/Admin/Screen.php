@@ -18,6 +18,7 @@ namespace Cortext\Admin;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Documents\SearchFilters;
 use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
@@ -114,23 +115,25 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,hasOtherPeople:bool,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
 		return array(
-			'adminUrl'      => admin_url(),
-			'capabilities'  => array(
+			'adminUrl'       => admin_url(),
+			'capabilities'   => array(
 				'manageOptions' => current_user_can( 'manage_options' ),
 			),
-			'experiments'   => ( new Experiments() )->to_client_settings(),
-			'features'      => ( new Features() )->to_client_settings(),
+			'experiments'    => ( new Experiments() )->to_client_settings(),
+			'features'       => ( new Features() )->to_client_settings(),
+			// Whether the search has more than one person to filter by.
+			'hasOtherPeople' => SearchFilters::has_other_people(),
 			// The sidebar's Published row is there from the first paint.
-			'hasPublished'  => ( new Documents() )->has_published(),
-			'menuSlug'      => self::MENU_SLUG,
-			'sampleContent' => SampleContent::exists(),
-			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),
-			'usageStats'    => $usage->to_client_settings() + array(
+			'hasPublished'   => ( new Documents() )->has_published(),
+			'menuSlug'       => self::MENU_SLUG,
+			'sampleContent'  => SampleContent::exists(),
+			'tour'           => ( new TourController() )->get_state( get_current_user_id() ),
+			'usageStats'     => $usage->to_client_settings() + array(
 				'visitUrl'      => $usage->visit_url(),
 				'featuresToday' => $usage->features_counted_today(),
 			),

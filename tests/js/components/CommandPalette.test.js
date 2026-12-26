@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { speak } from '@wordpress/a11y';
+import apiFetch from '@wordpress/api-fetch';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 const mockNavigate = jest.fn();
@@ -10,6 +12,11 @@ let mockOpenId = null;
 let mockRecord;
 let mockIsShort = false;
 
+jest.mock( '@wordpress/api-fetch', () => ( {
+	__esModule: true,
+	default: jest.fn(),
+} ) );
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '../../../src/tour/TourContext', () => ( {
 	useTour: () => ( { restart: jest.fn() } ),
 } ) );
@@ -54,19 +61,25 @@ jest.mock( '../../../src/components/paletteCommandUtils', () => ( {
 // in for the ones the list opens with.
 jest.mock( '../../../src/components/DocumentPaletteCommands', () => {
 	const { useCommand } = require( '@wordpress/commands' );
-	const Command = ( { name, label, category } ) => {
+	const Command = ( { name, label, category, openPrompt } ) => {
 		useCommand( {
 			name: `cortext/action/${ name }`,
 			label,
 			category,
 			context: 'root',
-			callback: ( { close } ) => close(),
+			callback: ( { close } ) =>
+				name === 'rename'
+					? openPrompt( {
+							placeholder: 'New title',
+							renderItems: () => null,
+					  } )
+					: close(),
 		} );
 		return null;
 	};
 	return {
 		__esModule: true,
-		default: () =>
+		default: ( { openPrompt } ) =>
 			[
 				[ 'new-document', 'New document…', 'action' ],
 				[ 'new-collection', 'New collection…', 'action' ],
@@ -75,7 +88,10 @@ jest.mock( '../../../src/components/DocumentPaletteCommands', () => {
 				[ 'show-in-graph', 'Show in the graph', 'edit' ],
 				[ 'rename', 'Rename…', 'edit' ],
 			].map( ( [ name, label, category ] ) => (
-				<Command key={ name } { ...{ name, label, category } } />
+				<Command
+					key={ name }
+					{ ...{ name, label, category, openPrompt } }
+				/>
 			) ),
 	};
 } );
@@ -117,7 +133,9 @@ const resolved =
 	( documents, error = null ) =>
 	( args ) => ( {
 		documents,
+		total: documents.length,
 		resolvedSearch: args.search,
+		resolvedFilterQuery: args.filterQuery,
 		hasResolved: true,
 		error,
 	} );
@@ -129,7 +147,9 @@ const found = ( search, documents ) => {
 };
 const pending = () => ( {
 	documents: [],
+	total: 0,
 	resolvedSearch: null,
+	resolvedFilterQuery: null,
 	hasResolved: false,
 	error: null,
 } );
@@ -195,6 +215,9 @@ beforeEach( () => {
 	mockOpenId = null;
 	mockRecord = undefined;
 	mockIsShort = false;
+	// Answers when a test asks it to.
+	apiFetch.mockReset();
+	apiFetch.mockReturnValue( new Promise( () => {} ) );
 } );
 
 afterEach( () => {
@@ -512,5 +535,199 @@ describe( 'CommandPalette search', () => {
 		expect( open.mock.calls[ 0 ][ 0 ] ).toContain( 'p=%2Fnotes-7' );
 		expect( mockNavigate ).not.toHaveBeenCalled();
 		open.mockRestore();
+	} );
+} );
+
+it( 'keeps what is typed in a prompt when Backspace has nothing before it', () => {
+	renderPalette();
+	type( 'rename' );
+	press( 'Enter' );
+	const title = screen.getByPlaceholderText( 'New title' );
+	const backspace = () =>
+		act( () => {
+			fireEvent.keyDown( title, { key: 'Backspace' } );
+		} );
+	act( () => {
+		fireEvent.change( title, { target: { value: 'abc' } } );
+	} );
+	title.setSelectionRange( 0, 0 );
+
+	backspace();
+	expect( title ).toHaveValue( 'abc' );
+
+	act( () => {
+		fireEvent.change( title, { target: { value: '' } } );
+	} );
+	backspace();
+	expect( input() ).toBeVisible();
+} );
+
+describe( 'CommandPalette filters', () => {
+	const values = {
+		people: [
+			{ id: 1, name: 'Ada', is_you: true },
+			{ id: 3, name: 'Leo Martins', is_you: false },
+		],
+		places: [ people ],
+	};
+	const chip = ( name ) => screen.getByRole( 'button', { name } );
+	const click = async ( element ) =>
+		act( async () => {
+			fireEvent.click( element );
+		} );
+	const lastQuery = () =>
+		mockUseDocuments.mock.calls.at( -1 )?.[ 0 ].filterQuery;
+	// The same document with what a search says about it.
+	const matched = {
+		...ada,
+		author: { id: 3, name: 'Leo Martins' },
+		matches: {
+			title: [ { text: 'Ada', match: false } ],
+			lines: [
+				{
+					label: 'Link',
+					pieces: [
+						{ text: 'bread', match: true },
+						{ text: '.example', match: false },
+					],
+				},
+			],
+		},
+	};
+
+	beforeEach( () => {
+		apiFetch.mockResolvedValue( values );
+		window.cortextSettings = { hasOtherPeople: true };
+	} );
+	afterEach( () => {
+		delete window.cortextSettings;
+	} );
+
+	it( 'asks for nothing until they are used', async () => {
+		renderPalette();
+		expect( apiFetch ).not.toHaveBeenCalled();
+
+		await act( async () => chip( 'In' ).focus() );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'leaves out people when there is only one', () => {
+		window.cortextSettings = { hasOtherPeople: false };
+		renderPalette();
+
+		expect( screen.queryByRole( 'button', { name: 'By' } ) ).toBeNull();
+		expect( chip( 'Edited' ) ).toBeVisible();
+	} );
+
+	it( 'filters without words, and Backspace brings the opening list back', async () => {
+		mockUseDocuments.mockImplementation( resolved( [ matched ] ) );
+		mockRecents = [ notes ];
+		renderPalette();
+		await click( chip( 'By' ) );
+		await click( screen.getByRole( 'option', { name: 'Leo Martins' } ) );
+
+		expect( lastQuery() ).toBe( 'author=3' );
+		expect( options() ).toEqual( [
+			'AdaPeople · Leo MartinsLink: bread.example',
+		] );
+		expect( screen.getByText( 'Documents · 1' ) ).toBeVisible();
+		expect( speak ).toHaveBeenLastCalledWith( '1 document found.' );
+		expect( input() ).toHaveFocus();
+
+		press( 'Backspace' );
+		expect( options()[ 0 ] ).toBe( 'NotesTeam' );
+	} );
+
+	it( 'stops at the start of the text when Backspace is held', async () => {
+		renderPalette();
+		await click( chip( 'Edited' ) );
+		await click( screen.getByRole( 'option', { name: 'Today' } ) );
+
+		press( 'Backspace', { repeat: true } );
+		expect( chip( 'Edited today' ) ).toBeVisible();
+		press( 'Backspace' );
+		expect( chip( 'Edited' ) ).toBeVisible();
+	} );
+
+	it( 'asks for the people and places again after failing', async () => {
+		apiFetch.mockRejectedValueOnce( new Error() );
+		renderPalette();
+		await click( chip( 'In' ) );
+		expect(
+			screen.getByText(
+				'Couldn’t load the pages and collections. Open the list again to retry.'
+			)
+		).toBeVisible();
+
+		await act( async () => chip( 'Edited' ).focus() );
+		await click( chip( 'In' ) );
+		expect(
+			screen.getByRole( 'option', { name: /People/ } )
+		).toBeVisible();
+	} );
+
+	it( 'does not open what is listed when the filter’s search is on its way', async () => {
+		mockUseDocuments.mockImplementation( resolved( [ matched ] ) );
+		renderPalette();
+		type( 'ada' );
+		mockUseDocuments.mockImplementation( pending );
+		await click( chip( 'Titles only' ) );
+		press( 'Enter' );
+		expect( mockNavigate ).not.toHaveBeenCalled();
+
+		mockUseDocuments.mockImplementation( resolved( [] ) );
+		type( 'ada', 0 );
+		expect( chip( 'Titles only' ) ).toBeVisible();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps “Titles only” off until there are words', async () => {
+		renderPalette();
+		await click( chip( 'Titles only' ) );
+		expect( chip( 'Titles only' ) ).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+
+		type( 'ada' );
+		await click( chip( 'Titles only' ) );
+		expect( lastQuery() ).toBe( 'titles_only=1' );
+	} );
+
+	it( 'offers the person typed, while Enter still opens the best result', async () => {
+		mockUseDocuments.mockImplementation( resolved( [ matched ] ) );
+		renderPalette();
+		await act( async () => type( 'bread leo' ) );
+
+		expect( options()[ 0 ] ).toBe( 'By Leo Martinsand “bread”' );
+		expect( highlighted() ).toContain( 'Ada' );
+
+		await click( screen.getAllByRole( 'option' )[ 0 ] );
+		expect( input() ).toHaveValue( 'bread' );
+		expect( chip( 'By Leo Martins' ) ).toBeVisible();
+	} );
+
+	it( 'Escape goes from the list to its filter and then to the search', async () => {
+		renderPalette();
+		await click( chip( 'Edited' ) );
+		const escape = () =>
+			act( () => {
+				fireEvent.keyDown( document.activeElement, { key: 'Escape' } );
+			} );
+
+		escape();
+		expect( chip( 'Edited' ) ).toHaveFocus();
+		escape();
+		expect( input() ).toHaveFocus();
+	} );
+
+	it( 'says when nothing matches and removes the filters', async () => {
+		renderPalette();
+		await click( chip( 'More' ) );
+		await click( screen.getByRole( 'option', { name: /^Public/ } ) );
+
+		expect( screen.getByText( 'No documents match.' ) ).toBeVisible();
+		press( 'Enter' );
+		expect( screen.queryByRole( 'button', { name: 'Public' } ) ).toBeNull();
 	} );
 } );
