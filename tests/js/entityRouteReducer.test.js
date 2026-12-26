@@ -29,16 +29,23 @@ function activate( state, target ) {
 
 describe( 'EntityRoute reducer', () => {
 	describe( 'parseTarget', () => {
-		it( 'sends legacy `published` links to settings/published', () => {
-			expect( parseTarget( 'published' ) ).toEqual(
-				redirectTarget( 'settings/published' )
-			);
+		it( 'opens Published from `published`', () => {
+			expect( parseTarget( 'published' ) ).toEqual( {
+				kind: 'published',
+				tail: '',
+			} );
 		} );
 
-		it( 'keeps legacy `published` links on the Published settings page before feature checks', () => {
+		it( 'leads `published` to the home where publishing is off', () => {
 			expect(
 				parseTarget( 'published', { publicWebAffordances: false } )
-			).toEqual( redirectTarget( 'settings/published' ) );
+			).toEqual( { kind: 'empty', tail: '' } );
+		} );
+
+		it( 'sends old settings/published links to `published`', () => {
+			expect( parseTarget( 'settings/published' ) ).toEqual(
+				redirectTarget( 'published' )
+			);
 		} );
 
 		it( 'does not match `published/<anything>` (falls through to document)', () => {
@@ -111,6 +118,22 @@ describe( 'EntityRoute reducer', () => {
 			expect( parseTarget( 'traits' ) ).toEqual( traitsTarget );
 		} );
 
+		it( 'opens the graph from `graph`', () => {
+			expect( parseTarget( 'graph' ) ).toEqual( {
+				kind: 'graph',
+				tail: '',
+				focusId: null,
+			} );
+		} );
+
+		it( 'opens the graph on a document from `graph/<id>`', () => {
+			expect( parseTarget( 'graph/42' ) ).toEqual( {
+				kind: 'graph',
+				tail: '',
+				focusId: 42,
+			} );
+		} );
+
 		it( 'does not match `traits/<anything>` (falls through to document)', () => {
 			expect( parseTarget( 'traits/foo' ).kind ).toBe( 'document' );
 		} );
@@ -127,21 +150,6 @@ describe( 'EntityRoute reducer', () => {
 				kind: 'experiments',
 				tail: '',
 			} );
-		} );
-
-		it( 'opens Published from settings/published when publishing tools are available', () => {
-			expect( parseTarget( 'settings/published' ) ).toEqual( {
-				kind: 'published',
-				tail: '',
-			} );
-		} );
-
-		it( 'falls back to Import when Published is unavailable', () => {
-			expect(
-				parseTarget( 'settings/published', {
-					publicWebAffordances: false,
-				} )
-			).toEqual( redirectTarget( 'settings/import' ) );
 		} );
 
 		it( 'leaves unknown settings pages for document routing', () => {
@@ -457,7 +465,27 @@ describe( 'EntityRoute reducer', () => {
 				type: 'DOCUMENT_NOT_FOUND',
 				id: 99,
 			} );
-			expect( state.active ).toEqual( { kind: 'document-not-found' } );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: false,
+			} );
+		} );
+
+		it( 'remembers when the document exists but the user cannot open it', () => {
+			let state = init( documentTarget( 99 ) );
+			state = reducer( state, {
+				type: 'TARGET_CHANGED',
+				target: documentTarget( 99 ),
+			} );
+			state = reducer( state, {
+				type: 'DOCUMENT_NOT_FOUND',
+				id: 99,
+				forbidden: true,
+			} );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: true,
+			} );
 		} );
 
 		it( 'is ignored when the not-found id does not match the current target', () => {

@@ -4,7 +4,7 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
-const { setColorScheme } = require( '../utils' );
+const { logIn, setColorScheme } = require( '../utils' );
 
 test.describe( 'Cortext shell', () => {
 	test( 'admin reaches the shell via the admin menu', async ( {
@@ -128,12 +128,9 @@ test.describe( 'Cortext shell', () => {
 			storageState: { cookies: [], origins: [] },
 		} );
 		try {
+			await logIn( context, account );
 			const page = await context.newPage();
-			await page.goto( '/wp-login.php' );
-			await page.locator( '#user_login' ).fill( account.username );
-			await page.locator( '#user_pass' ).fill( account.password );
-			await page.locator( '#wp-submit' ).click();
-			await page.waitForURL( /wp-admin/ );
+			await page.goto( '/wp-admin/' );
 
 			// Before the account had one, the scheme lived in the browser.
 			await page.evaluate( () =>

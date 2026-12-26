@@ -7,6 +7,11 @@ jest.mock( '../../../src/tour/TourSettings', () => ( {
 	default: () => <p>Pick a look</p>,
 } ) );
 
+jest.mock( '../../../src/tour/WelcomeCharacter', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
+
 const mockSaveUsageStats = jest.fn();
 
 jest.mock( '../../../src/components/UsageStatsToggle', () => ( {

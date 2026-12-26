@@ -87,12 +87,15 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertFalse( post_type_supports( TemplatePostType::POST_TYPE, 'revisions' ) );
 	}
 
-	public function test_requires_edit_posts_capability(): void {
-		wp_set_current_user( $this->create_user( 'subscriber' ) );
+	public function test_people_who_cant_use_cortext_cant_create_templates(): void {
+		foreach ( array( 'subscriber', 'contributor' ) as $role ) {
+			wp_set_current_user( $this->create_user( $role ) );
 
-		$response = $this->request( 'POST', '/cortext/v1/templates', array( 'title' => 'Nope' ) );
+			$response = $this->request( 'POST', '/cortext/v1/templates', array( 'title' => 'Nope' ) );
 
-		$this->assertSame( 403, $response->get_status() );
+			$this->assertSame( 403, $response->get_status(), $role );
+			$this->assertFalse( current_user_can( get_post_type_object( TemplatePostType::POST_TYPE )->cap->create_posts ), $role );
+		}
 	}
 
 	public function test_create_and_update_page_templates(): void {
@@ -283,6 +286,10 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$status_id     = $this->attach_field( $collection_id, 'Status', 'text' );
 		$owner_id      = $this->attach_field( $collection_id, 'Owner', 'text' );
 		$tags_id       = $this->attach_field( $collection_id, 'Tags', 'multiselect' );
+		$files_id      = $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people_id     = $this->attach_field( $collection_id, 'Reviewers', 'person' );
+		$files         = array( $this->create_file( 'ticket-1.pdf' ), $this->create_file( 'ticket-2.pdf' ) );
+		$people        = array( $this->create_user( 'author' ), $this->create_user( 'editor' ) );
 		$template_id   = $this->create_template(
 			array(
 				'kind'          => Templates::KIND_ROW,
@@ -293,6 +300,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 					'field-' . $status_id => 'todo',
 					'field-' . $owner_id  => 'template owner',
 					'field-' . $tags_id   => array( 'frontend', 'urgent' ),
+					'field-' . $files_id  => $files,
+					'field-' . $people_id => $people,
 				),
 			)
 		);
@@ -318,9 +327,176 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 'filtered status', get_post_meta( $row_id, Relations::meta_key( $status_id ), true ) );
 		$this->assertSame( 'template owner', get_post_meta( $row_id, Relations::meta_key( $owner_id ), true ) );
 		$this->assertSame( array( 'frontend', 'urgent' ), get_post_meta( $row_id, Relations::meta_key( $tags_id ), false ) );
+		$this->assertEquals( $files, get_post_meta( $row_id, Relations::meta_key( $files_id ), false ) );
+		$this->assertEquals( $people, get_post_meta( $row_id, Relations::meta_key( $people_id ), false ) );
 
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );
+	}
+
+	public function test_property_defaults_fill_what_the_template_and_the_request_leave_out(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Orders' );
+		$fields        = array();
+		foreach ( array( 'template', 'request', 'cleared', 'neither' ) as $name ) {
+			$fields[ $name ] = $this->attach_field( $collection_id, $name, 'text' );
+			update_post_meta( $fields[ $name ], 'default_value', '{"mode":"value","value":"default"}' );
+		}
+		$template_id = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Rush order',
+				'collection_id' => $collection_id,
+				'field_values'  => array( 'field-' . $fields['template'] => 'from template' ),
+			)
+		);
+
+		$row_id = $this->instantiate_row_id(
+			$template_id,
+			array(
+				'field-' . $fields['request'] => 'from request',
+				'field-' . $fields['cleared'] => null,
+			)
+		);
+
+		$this->assertSame( 'from template', get_post_meta( $row_id, Relations::meta_key( $fields['template'] ), true ) );
+		$this->assertSame( 'from request', get_post_meta( $row_id, Relations::meta_key( $fields['request'] ), true ) );
+		$this->assertSame( '', get_post_meta( $row_id, Relations::meta_key( $fields['cleared'] ), true ) );
+		$this->assertSame( 'default', get_post_meta( $row_id, Relations::meta_key( $fields['neither'] ), true ) );
+	}
+
+	public function test_row_template_keeps_guests_and_coordinates_for_its_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Trips' );
+		$people        = $this->attach_field( $collection_id, 'Travelers', 'person' );
+		$place         = $this->attach_field( $collection_id, 'Where', 'place' );
+		$guests        = '[{"name":"Rosa"}]';
+		$values        = array(
+			'field-' . $people         => array( get_current_user_id() ),
+			'person-guests-' . $people => $guests,
+			'field-' . $place          => 'Lisbon',
+			'place-coords-' . $place   => '38.7,-9.1',
+		);
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Weekend',
+				'collection_id' => $collection_id,
+				'field_values'  => $values,
+			)
+		);
+
+		$row_id = $this->instantiate_row_id( $template_id, array() );
+		$this->assertSame( $guests, get_post_meta( $row_id, 'person-guests-' . $people, true ) );
+		$this->assertSame( '38.7,-9.1', get_post_meta( $row_id, 'place-coords-' . $place, true ) );
+
+		// Guests and coordinates belong to the value they came with.
+		$row_id = $this->instantiate_row_id(
+			$template_id,
+			array(
+				'field-' . $people => array( $this->create_user( 'author' ) ),
+				'field-' . $place  => 'Porto',
+			)
+		);
+		$this->assertSame( '', get_post_meta( $row_id, 'person-guests-' . $people, true ) );
+		$this->assertSame( '', get_post_meta( $row_id, 'place-coords-' . $place, true ) );
+	}
+
+	private function create_file( string $name, int $parent_id = 0 ): int {
+		return (int) wp_insert_attachment(
+			array(
+				'post_title'     => $name,
+				'post_mime_type' => 'application/pdf',
+			),
+			'2026/12/' . $name,
+			$parent_id
+		);
+	}
+
+	public function test_templates_take_only_files_and_people_their_author_can_add(): void {
+		$author_id = $this->create_user( 'author' );
+		$member_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'subscriber' );
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Contracts',
+			)
+		);
+		$hidden_id  = $this->create_file( 'contract.pdf', $private_id );
+
+		wp_set_current_user( $author_id );
+		$collection_id = $this->create_collection( 'Trips' );
+		$files_key     = 'field-' . $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people_key    = 'field-' . $this->attach_field( $collection_id, 'Travelers', 'person' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Weekend',
+				'collection_id' => $collection_id,
+				'field_values'  => array( $people_key => array( $member_id ) ),
+			)
+		);
+
+		foreach ( array(
+			'cortext_invalid_attachment' => array( $files_key => array( $hidden_id ) ),
+			'cortext_invalid_person'     => array( $people_key => array( $member_id, $other_id ) ),
+		) as $code => $values ) {
+			$requests = array(
+				array(
+					'/cortext/v1/templates',
+					array(
+						'kind'          => Templates::KIND_ROW,
+						'collection_id' => $collection_id,
+						'field_values'  => $values,
+					),
+				),
+				array( "/cortext/v1/templates/{$template_id}", array( 'field_values' => $values ) ),
+				array( "/cortext/v1/templates/{$template_id}/instantiate", array( 'field_values' => $values ) ),
+				array( "/wp/v2/crtxt_templates/{$template_id}", array( 'meta' => array( TemplatePostType::META_FIELD_VALUES => $values ) ) ),
+			);
+			foreach ( $requests as list( $route, $params ) ) {
+				$response = $this->request( 'POST', $route, $params );
+				$this->assertSame( 400, $response->get_status(), $route );
+				$this->assertSame( $code, $response->as_error()->get_error_code(), $route );
+			}
+		}
+
+		// What the template already has stays, in its copies too.
+		update_post_meta( $template_id, TemplatePostType::META_FIELD_VALUES, array( $people_key => array( $other_id ) ) );
+		$values = array( $people_key => array( $other_id, $member_id ) );
+		$this->assertSame( 200, $this->request( 'POST', "/cortext/v1/templates/{$template_id}", array( 'field_values' => $values ) )->get_status() );
+		$copy = $this->request( 'POST', "/cortext/v1/templates/{$template_id}/duplicate" );
+		$this->assertSame( 201, $copy->get_status() );
+		$this->assertSame( $values, (array) $copy->get_data()['template']['field_values'] );
+	}
+
+	public function test_wp_v2_shows_the_files_and_people_of_a_template(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Trips' );
+		$files         = $this->attach_field( $collection_id, 'Tickets', 'files' );
+		$people        = $this->attach_field( $collection_id, 'Travelers', 'person' );
+		$file_id       = $this->create_file( 'itinerary.pdf' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Weekend',
+				'collection_id' => $collection_id,
+				'field_values'  => array(
+					'field-' . $files          => array( $file_id ),
+					'field-' . $people         => array( get_current_user_id() ),
+					'person-guests-' . $people => '[{"name":"Rosa"}]',
+				),
+			)
+		);
+
+		$shown = (array) $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) )->get_data()['cortext_hydrated_meta'];
+
+		$this->assertSame( array( 'itinerary.pdf' ), array_column( $shown[ 'field-' . $files ], 'filename' ) );
+		$this->assertSame( array( get_current_user_id(), 0 ), array_column( $shown[ 'field-' . $people ], 'id' ) );
+		$this->assertSame( 'Rosa', $shown[ 'field-' . $people ][1]['name'] );
 	}
 
 	public function test_instantiate_row_template_skips_relation_default_to_deleted_row(): void {
@@ -352,6 +528,71 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$unlinked = $this->request( 'POST', $path );
 		$this->assertSame( 201, $unlinked->get_status(), wp_json_encode( $unlinked->get_data() ) );
 		$this->assertSame( array(), Relations::relation_values( (int) $unlinked->get_data()['document']['id'], $owner_id ) );
+	}
+
+	public function test_row_templates_only_link_to_collections_the_user_can_read(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$tasks_id = $this->create_collection( 'Tasks' );
+		wp_set_current_user( $admin_id );
+		$people_id = $this->create_collection( 'People' );
+		$owner_id  = $this->attach_field( $tasks_id, 'Owner', 'relation' );
+		$tasks_rel = $this->attach_field( $people_id, 'Tasks', 'relation' );
+		$person_id = $this->create_row( $people_id, 'Ada' );
+		update_post_meta( $owner_id, 'related_collection_id', (string) $people_id );
+		update_post_meta( $owner_id, 'relation_reverse_field_id', (string) $tasks_rel );
+		update_post_meta( $tasks_rel, 'related_collection_id', (string) $tasks_id );
+		update_post_meta( $tasks_rel, 'relation_reverse_field_id', (string) $owner_id );
+		$args = array(
+			'kind'          => Templates::KIND_ROW,
+			'collection_id' => $tasks_id,
+			'title'         => 'Task for Ada',
+			'field_values'  => array( 'field-' . $owner_id => array( $person_id ) ),
+		);
+
+		// The Author can't read the admin's private People collection.
+		wp_set_current_user( $author_id );
+		$refused = $this->request( 'POST', '/cortext/v1/templates', $args );
+		$this->assertSame( 'cortext_relation_target_forbidden', $refused->get_data()['code'] );
+
+		// Saved while People was published, used once it's private again.
+		wp_update_post(
+			array(
+				'ID'          => $people_id,
+				'post_status' => 'publish',
+			)
+		);
+		$template_id = $this->create_template( $args );
+		wp_update_post(
+			array(
+				'ID'          => $people_id,
+				'post_status' => 'private',
+			)
+		);
+		// Renaming it keeps the link, and so does sending it back.
+		$renamed = $this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'title' => 'Task for Ada, renamed' ) );
+		$this->assertSame( 200, $renamed->get_status(), wp_json_encode( $renamed->get_data() ) );
+		$this->assertSame( array( 'field-' . $owner_id => array( $person_id ) ), get_post_meta( $template_id, TemplatePostType::META_FIELD_VALUES, true ) );
+		$resent = $this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'field_values' => $args['field_values'] ) );
+		$this->assertSame( 200, $resent->get_status(), wp_json_encode( $resent->get_data() ) );
+
+		// Core's route refuses a new link there, and takes the stored one back.
+		$other_id = $this->create_row( $people_id, 'Grace' );
+		$added    = $this->request( 'POST', '/wp/v2/crtxt_templates/' . $template_id, array( 'meta' => array( TemplatePostType::META_FIELD_VALUES => array( 'field-' . $owner_id => array( $person_id, $other_id ) ) ) ) );
+		$this->assertSame( 'cortext_relation_target_forbidden', $added->get_data()['code'] );
+		$kept = $this->request( 'POST', '/wp/v2/crtxt_templates/' . $template_id, array( 'meta' => array( TemplatePostType::META_FIELD_VALUES => $args['field_values'] ) ) );
+		$this->assertSame( 200, $kept->get_status(), wp_json_encode( $kept->get_data() ) );
+
+		// A copy leaves the link out.
+		$copy = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/duplicate' );
+		$this->assertSame( 201, $copy->get_status(), wp_json_encode( $copy->get_data() ) );
+		$this->assertSame( array(), $copy->get_data()['template']['field_values'] );
+
+		$row = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+		$this->assertSame( 201, $row->get_status(), wp_json_encode( $row->get_data() ) );
+		$this->assertSame( array(), Relations::relation_values( (int) $row->get_data()['document']['id'], $owner_id ) );
+		$this->assertSame( array(), Relations::relation_values( $person_id, $tasks_rel ) );
 	}
 
 	public function test_row_from_template_fills_its_property_references(): void {
@@ -1150,6 +1391,12 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 				'title' => $title,
 			)
 		);
+	}
+
+	private function instantiate_row_id( int $template_id, array $field_values ): int {
+		$response = $this->request( 'POST', "/cortext/v1/templates/{$template_id}/instantiate", array( 'field_values' => $field_values ) );
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		return (int) $response->get_data()['document']['id'];
 	}
 
 	private function create_template( array $args ): int {

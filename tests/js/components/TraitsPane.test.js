@@ -88,6 +88,8 @@ jest.mock( '../../../src/templates', () => ( {
 	useTemplates: jest.fn(),
 } ) );
 
+jest.mock( '../../../src/templates/actions', () => ( {} ) );
+
 jest.mock( '../../../src/components/TemplatesManagerModal', () => ( {
 	__esModule: true,
 	default: ( { kind, collectionId, onClose, onUse, onReopen } ) => (

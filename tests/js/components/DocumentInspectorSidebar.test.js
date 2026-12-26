@@ -8,12 +8,11 @@ import {
 import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
-let mockIsSmall;
 let mockEntityProps = {};
+let mockMedia = { record: null };
 let mockIsRevisionsMode = false;
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
-const mockDisableComplementaryArea = jest.fn();
 const mockFlushActiveEditor = jest.fn();
 const mockUnlockEditors = jest.fn();
 const mockLockEditors = jest.fn( () => mockUnlockEditors );
@@ -70,9 +69,11 @@ jest.mock( '@wordpress/components', () => {
 			<div data-disabled={ String( isDisabled ) }>{ children }</div>
 		),
 		Notice: ( { children } ) => <>{ children }</>,
-		PanelBody: ( { title, children } ) => (
-			<section aria-label={ title }>{ children }</section>
-		),
+		PanelBody: React.forwardRef( ( { title, children }, ref ) => (
+			<section ref={ ref } aria-label={ title }>
+				{ children }
+			</section>
+		) ),
 		TextControl: ( {
 			help,
 			label,
@@ -102,14 +103,14 @@ jest.mock( '@wordpress/core-data', () => ( {
 		mockEntityProps[ prop ] ?? null,
 		jest.fn(),
 	],
-	useEntityRecord: () => ( { record: null } ),
+	useEntityRecord: ( kind, name ) =>
+		name === 'media' ? mockMedia : { record: null },
 	useEntityRecords: () => ( { records: [] } ),
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
 		createErrorNotice: mockCreateErrorNotice,
-		disableComplementaryArea: mockDisableComplementaryArea,
 		editEntityRecord: mockEditEntityRecord,
 		enableComplementaryArea: mockEnableComplementaryArea,
 	} ),
@@ -117,7 +118,7 @@ jest.mock( '@wordpress/data', () => ( {
 		callback( ( store ) => {
 			if ( store === 'core/viewport' ) {
 				return {
-					isViewportMatch: () => mockIsSmall,
+					isViewportMatch: () => false,
 				};
 			}
 			return {
@@ -176,6 +177,7 @@ jest.mock( '../../../src/components/BacklinksPanel', () => () => null );
 jest.mock( '../../../src/components/KindOfPanel', () => () => (
 	<div data-testid="kind-of-panel" />
 ) );
+jest.mock( '../../../src/components/SubItemsSwitch', () => () => null );
 jest.mock( '../../../src/components/TraitsInspectorPanel', () => () => (
 	<div data-testid="traits-panel" />
 ) );
@@ -256,22 +258,17 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
+import { runAbility } from '../../../src/abilities/runAbility';
 import DocumentInspectorSidebar, {
 	CollectionSingularNameControl,
-	DOCUMENT_INSPECTOR,
 	DocumentInspectorContent,
-	InspectorComplementaryArea,
 	InspectorFrame,
 	PageActionsPanel,
 } from '../../../src/components/DocumentInspectorSidebar';
-import { REVISION_HISTORY_PANEL } from '../../../src/components/editorPanelConstants';
-
-const defaultProps = {
-	identifier: DOCUMENT_INSPECTOR,
-	isActiveByDefault: true,
-	tabs: [ { id: DOCUMENT_INSPECTOR, label: 'Document' } ],
-	title: 'Document',
-};
+import {
+	DOCUMENT_INSPECTOR,
+	REVISION_HISTORY_PANEL,
+} from '../../../src/components/editorPanelConstants';
 
 describe( 'PageActionsPanel', () => {
 	beforeEach( () => {
@@ -298,11 +295,8 @@ describe( 'PageActionsPanel', () => {
 	} );
 
 	it( 'removes the trashed page and its cascade from Favorites', async () => {
-		apiFetch.mockResolvedValueOnce( {
-			id: 7,
-			status: 'trash',
-			cascade_deleted: [ 8 ],
-		} );
+		runAbility.mockResolvedValueOnce( { trashed: [ 7, 8 ] } );
+		apiFetch.mockResolvedValueOnce( { id: 7, status: 'trash' } );
 		mockSetFavorites.mockResolvedValue( [] );
 		render( <PageActionsPanel postId={ 7 } /> );
 
@@ -324,6 +318,7 @@ describe( 'PageActionsPanel', () => {
 
 	it( 'saves the open editors before moving the page to Trash', async () => {
 		mockFlushActiveEditor.mockResolvedValue( true );
+		runAbility.mockResolvedValueOnce( { trashed: [ 7 ] } );
 		apiFetch.mockResolvedValueOnce( { id: 7, status: 'trash' } );
 		render( <PageActionsPanel postId={ 7 } /> );
 
@@ -331,10 +326,10 @@ describe( 'PageActionsPanel', () => {
 			screen.getByRole( 'button', { name: 'Move to Trash' } )
 		);
 
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalled() );
+		await waitFor( () => expect( runAbility ).toHaveBeenCalled() );
 		expect(
 			mockFlushActiveEditor.mock.invocationCallOrder[ 0 ]
-		).toBeLessThan( apiFetch.mock.invocationCallOrder[ 0 ] );
+		).toBeLessThan( runAbility.mock.invocationCallOrder[ 0 ] );
 		expect( mockLockEditors ).toHaveBeenCalledTimes( 1 );
 		await waitFor( () =>
 			expect( mockUnlockEditors ).toHaveBeenCalledTimes( 1 )
@@ -371,7 +366,7 @@ describe( 'PageActionsPanel', () => {
 
 	it( 'says in a snackbar, and only there, when Trash fails', async () => {
 		mockFlushActiveEditor.mockResolvedValue( true );
-		apiFetch.mockRejectedValueOnce( new Error( 'Trash failed.' ) );
+		runAbility.mockRejectedValueOnce( new Error( 'Trash failed.' ) );
 		render( <PageActionsPanel postId={ 7 } /> );
 
 		fireEvent.click(
@@ -532,56 +527,6 @@ describe( 'InspectorFrame', () => {
 	} );
 } );
 
-describe( 'InspectorComplementaryArea', () => {
-	beforeEach( () => {
-		mockActiveArea = undefined;
-		mockIsSmall = false;
-		mockEnableComplementaryArea.mockReset();
-		mockEnableComplementaryArea.mockImplementation(
-			( _scope, identifier ) => {
-				mockActiveArea = identifier;
-			}
-		);
-		mockDisableComplementaryArea.mockReset();
-		mockDisableComplementaryArea.mockImplementation( () => {
-			mockActiveArea = null;
-		} );
-	} );
-
-	it( 'opens by default after an initially small viewport widens', () => {
-		mockIsSmall = true;
-		const { rerender } = render(
-			<InspectorComplementaryArea { ...defaultProps } />
-		);
-		mockEnableComplementaryArea.mockClear();
-
-		mockActiveArea = null;
-		mockIsSmall = false;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-
-		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
-			'cortext',
-			DOCUMENT_INSPECTOR
-		);
-	} );
-
-	it( 'does not reopen after the user opened and closed it', () => {
-		mockIsSmall = true;
-		const { rerender } = render(
-			<InspectorComplementaryArea { ...defaultProps } />
-		);
-
-		mockActiveArea = DOCUMENT_INSPECTOR;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-		mockActiveArea = null;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-		mockIsSmall = false;
-		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
-
-		expect( mockEnableComplementaryArea ).not.toHaveBeenCalled();
-	} );
-} );
-
 describe( 'DocumentInspectorContent', () => {
 	function renderContent( props = {} ) {
 		mockEntityProps = { title: 'Books', meta: {} };
@@ -598,6 +543,33 @@ describe( 'DocumentInspectorContent', () => {
 			/>
 		);
 	}
+
+	it( 'says the cover is unavailable only once its image fails to load', () => {
+		const renderCover = ( media ) => {
+			mockMedia = { record: null, ...media };
+			mockEntityProps = { featured_media: 9, meta: {} };
+			return (
+				<DocumentInspectorContent
+					postId={ 7 }
+					postType="crtxt_document"
+				/>
+			);
+		};
+		const message = () => screen.queryByText( 'Cover is unavailable.' );
+
+		// Right after picking an image, its request hasn't started yet.
+		const { rerender } = render(
+			renderCover( { isResolving: false, hasResolved: false } )
+		);
+		expect( message() ).toBeNull();
+
+		rerender( renderCover( { isResolving: true, hasResolved: false } ) );
+		expect( message() ).toBeNull();
+
+		rerender( renderCover( { isResolving: false, hasResolved: true } ) );
+		expect( message() ).toBeInTheDocument();
+		mockMedia = { record: null };
+	} );
 
 	it( 'gives a page or a row identity, traits and property controls', () => {
 		renderContent();
@@ -705,7 +677,13 @@ describe( 'DocumentInspectorSidebar', () => {
 	} );
 
 	it( 'shows the document panels outside a revision preview', () => {
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+		render(
+			<DocumentInspectorSidebar
+				postId={ 7 }
+				postType="page"
+				versionList={ { isFolded: false } }
+			/>
+		);
 
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 		// History is a sidebar of its own, with just its list.
@@ -718,7 +696,13 @@ describe( 'DocumentInspectorSidebar', () => {
 	it( 'keeps History on its own while a revision is open', () => {
 		mockIsRevisionsMode = true;
 
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+		render(
+			<DocumentInspectorSidebar
+				postId={ 7 }
+				postType="page"
+				versionList={ { isFolded: false } }
+			/>
+		);
 
 		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
 		expect(
@@ -734,7 +718,13 @@ describe( 'DocumentInspectorSidebar', () => {
 		mockIsRevisionsMode = true;
 		mockActiveArea = DOCUMENT_INSPECTOR;
 
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+		render(
+			<DocumentInspectorSidebar
+				postId={ 7 }
+				postType="page"
+				versionList={ { isFolded: false } }
+			/>
+		);
 
 		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
 			'cortext',

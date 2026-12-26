@@ -36,12 +36,13 @@ export default function Edit( { context, clientId } ) {
 		},
 		[ clientId ]
 	);
-	const { iconChanged, iconMeta } = useRevisionedDocumentIdentity( {
-		postId,
-		postType,
-		meta,
-		revisionDiffStatus,
-	} );
+	const { iconChanged, iconMeta, isRevisionsMode } =
+		useRevisionedDocumentIdentity( {
+			postId,
+			postType,
+			meta,
+			revisionDiffStatus,
+		} );
 	const blockProps = useBlockProps( {
 		className: [
 			'cortext-document-icon-block',
@@ -86,6 +87,30 @@ export default function Edit( { context, clientId } ) {
 				<span className="cortext-document-icon-block__hint">
 					{ __( 'Icon is unavailable here.', 'cortext' ) }
 				</span>
+			</div>
+		);
+	}
+
+	// A version can't change its icon. Without one, the room of the button to
+	// add it stays, so the title is where the document has it.
+	if ( isRevisionsMode ) {
+		return (
+			<div { ...blockProps }>
+				{ hasIcon ? (
+					<DocumentIcon
+						icon={ iconMeta }
+						size={ 56 }
+						loading="eager"
+					/>
+				) : (
+					<Button
+						className="cortext-document-icon-block__add"
+						variant="tertiary"
+						style={ { visibility: 'hidden' } }
+					>
+						{ __( 'Add icon', 'cortext' ) }
+					</Button>
+				) }
 			</div>
 		);
 	}

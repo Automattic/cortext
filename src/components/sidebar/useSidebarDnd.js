@@ -6,14 +6,7 @@ import {
 	useCallback,
 	useEffect,
 } from '@wordpress/element';
-import {
-	PointerSensor,
-	KeyboardSensor,
-	closestCenter,
-	pointerWithin,
-	useSensor,
-	useSensors,
-} from '@dnd-kit/core';
+import { closestCenter, pointerWithin } from '@dnd-kit/core';
 
 import {
 	collectAncestorIds,
@@ -24,13 +17,14 @@ import { POST_TYPE } from '../page-queries';
 import { documentTitle } from '../../documents';
 import useDropLanding from '../../hooks/useDropLanding';
 import dragAnnouncements from '../dragAnnouncements';
+import { isPressAndHold, useSidebarSensors } from './dragSensors';
 import {
 	DROP_EASING,
 	DROP_MOVE_DURATION,
 	DROP_RETURN_DURATION,
 } from '../dropLanding';
 
-const AUTO_EXPAND_DELAY = 700;
+export const AUTO_EXPAND_DELAY = 700;
 const MOVE_NOTICE_ID = 'cortext-document-move-error';
 
 export function parseDropId( id ) {
@@ -43,6 +37,26 @@ export function parseDropId( id ) {
 		return null;
 	}
 	return { zone, targetId: pageId };
+}
+
+/**
+ * What a screen reader calls the place a dragged document is over.
+ *
+ * @param {string} zone  `before`, `inside` or `after`.
+ * @param {string} title Title of the document the place is next to or in.
+ * @return {string} The place's name.
+ */
+export function dropPlaceName( zone, title ) {
+	if ( zone === 'before' ) {
+		/* translators: %s: document title */
+		return sprintf( __( 'the place before %s', 'cortext' ), title );
+	}
+	if ( zone === 'after' ) {
+		/* translators: %s: document title */
+		return sprintf( __( 'the place after %s', 'cortext' ), title );
+	}
+	/* translators: %s: document title */
+	return sprintf( __( 'the place inside %s', 'cortext' ), title );
 }
 
 /**
@@ -229,10 +243,7 @@ export default function useSidebarDnd( {
 			treeKeyboardCoordinates( event, args, treeRef.current ),
 		[]
 	);
-	const sensors = useSensors(
-		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } ),
-		useSensor( KeyboardSensor, { coordinateGetter } )
-	);
+	const sensors = useSidebarSensors( coordinateGetter );
 
 	const clearAutoExpandTimer = useCallback( () => {
 		if ( autoExpandTimerRef.current ) {
@@ -485,8 +496,10 @@ export default function useSidebarDnd( {
 	);
 
 	const handleDragEnd = useCallback(
-		( { over } ) => {
+		( event ) => {
 			const activeId = draggedId;
+			// Holding a row and letting go opens its menu (DocumentRow).
+			const over = isPressAndHold( event ) ? null : event.over;
 			const drop = resolveDrop(
 				over ? parseDropId( over.id ) : null,
 				activeId,
@@ -574,23 +587,7 @@ export default function useSidebarDnd( {
 				) {
 					return '';
 				}
-				const title = titleOf( place.targetId );
-				if ( place.zone === 'before' ) {
-					return sprintf(
-						/* translators: %s: document title */
-						__( 'the place before %s', 'cortext' ),
-						title
-					);
-				}
-				if ( place.zone === 'after' ) {
-					return sprintf(
-						/* translators: %s: document title */
-						__( 'the place after %s', 'cortext' ),
-						title
-					);
-				}
-				/* translators: %s: document title */
-				return sprintf( __( 'the place inside %s', 'cortext' ), title );
+				return dropPlaceName( place.zone, titleOf( place.targetId ) );
 			} ),
 		};
 	}, [ pages, expandedIds ] );

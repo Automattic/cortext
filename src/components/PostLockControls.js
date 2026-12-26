@@ -25,6 +25,41 @@ export function PostLockFailureNotice( { error, isRetrying, onRetry } ) {
 	);
 }
 
+// Shown when the document has a newer version and there are unsaved changes to
+// an older one, so neither is lost without asking.
+export function PostLockConflictNotice( { postLock } ) {
+	if ( ! postLock.hasConflict || postLock.error ) {
+		return null;
+	}
+
+	return (
+		<Notice
+			className="cortext-canvas__notice"
+			status="warning"
+			isDismissible={ false }
+			actions={ [
+				{
+					label: __( 'Keep my changes', 'cortext' ),
+					onClick: postLock.keepUnsavedChanges,
+					disabled: postLock.isAcquiring,
+					variant: 'primary',
+				},
+				{
+					label: __( 'Discard my changes', 'cortext' ),
+					onClick: postLock.discardUnsavedChanges,
+					disabled: postLock.isAcquiring,
+					variant: 'secondary',
+				},
+			] }
+		>
+			{ __(
+				"This document was changed somewhere else, and your last changes here aren't saved. If you keep them, you'll find the other version in History.",
+				'cortext'
+			) }
+		</Notice>
+	);
+}
+
 export function PostLockModal( {
 	isOpen,
 	isTakeover,

@@ -55,6 +55,11 @@ export function hasSampleContent() {
 	return getSettings()?.sampleContent === true;
 }
 
+// What the Published screen lists had something in it when the page loaded.
+export function hadPublishedDocuments() {
+	return getSettings()?.hasPublished === true;
+}
+
 export function getUsageStats() {
 	const usageStats = getSettings()?.usageStats;
 	return {

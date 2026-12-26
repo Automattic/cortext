@@ -1,19 +1,23 @@
 import apiFetch from '@wordpress/api-fetch';
 import { store as coreStore } from '@wordpress/core-data';
-import { useSelect } from '@wordpress/data';
+import { useRegistry } from '@wordpress/data';
 import { addQueryArgs } from '@wordpress/url';
 import {
 	useState,
 	useMemo,
 	useCallback,
 	useEffect,
-	useLayoutEffect,
 	useRef,
 } from '@wordpress/element';
 
-import { DOCUMENT_POST_TYPE } from '../../collections';
 import { isInTree } from '../../documents/capabilities';
 import { SIDEBAR_TREE_CHANGED_EVENT } from '../../hooks/sidebarTreeInvalidation';
+import {
+	expectTreeRecords,
+	TREE_FIELDS,
+	treePlacement,
+	useTreeRecords,
+} from './treeRecords';
 
 export const ROOT_PARENT_ID = 0;
 export const SIDEBAR_TREE_PER_PAGE = 20;
@@ -22,20 +26,6 @@ export const SIDEBAR_TREE_PREFERENCES_PATH =
 
 const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
 const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
-const TREE_FIELDS = [
-	'id',
-	'type',
-	'parent',
-	'menu_order',
-	'status',
-	'slug',
-	'title',
-	'meta',
-	'cortext_defines_trait',
-	'cortext_has_tree_children',
-	'cortext_frozen',
-];
-
 const EMPTY_BRANCH = {
 	records: [],
 	page: 0,
@@ -95,82 +85,6 @@ function mergeRecords( current, incoming ) {
 		out.push( record );
 	} );
 	return out;
-}
-
-function treeTitle( title ) {
-	if ( typeof title === 'string' ) {
-		return { raw: title, rendered: title };
-	}
-	if ( ! title || typeof title !== 'object' ) {
-		return undefined;
-	}
-	return {
-		raw: title.raw ?? title.rendered ?? '',
-		rendered: title.rendered ?? title.raw ?? '',
-	};
-}
-
-// Overlay the selected record's tree-consumed fields from core-data onto the
-// loaded REST snapshots. `title` is compared on `raw` alone: core-data holds
-// the raw string, while a snapshot's `rendered` came through `the_title`, so
-// comparing both would treat every texturized title as edited. `status` keeps
-// row actions current, and `slug` feeds canonical sidebar navigation.
-export function overlaySidebarTreeRecord( branches, recordId, fields ) {
-	if ( ! fields ) {
-		return branches;
-	}
-
-	const title = treeTitle( fields.title );
-	let nextBranches;
-	for ( const [ key, branch ] of branches ) {
-		const index = branch.records.findIndex(
-			( record ) => record.id === recordId
-		);
-		const record = branch.records[ index ];
-		if ( ! record ) {
-			continue;
-		}
-		const titleChanged =
-			title !== undefined && record.title?.raw !== title.raw;
-		const iconChanged =
-			typeof fields.icon === 'string' &&
-			record.meta?.cortext_document_icon !== fields.icon;
-		const statusChanged =
-			typeof fields.status === 'string' &&
-			record.status !== fields.status;
-		const slugChanged =
-			typeof fields.slug === 'string' && record.slug !== fields.slug;
-		if (
-			! titleChanged &&
-			! iconChanged &&
-			! statusChanged &&
-			! slugChanged
-		) {
-			continue;
-		}
-
-		const records = [ ...branch.records ];
-		const nextRecord = { ...record };
-		if ( titleChanged ) {
-			nextRecord.title = title;
-		}
-		if ( iconChanged ) {
-			nextRecord.meta = {
-				...( record.meta ?? {} ),
-				cortext_document_icon: fields.icon,
-			};
-		}
-		if ( statusChanged ) {
-			nextRecord.status = fields.status;
-		}
-		if ( slugChanged ) {
-			nextRecord.slug = fields.slug;
-		}
-		records[ index ] = nextRecord;
-		nextBranches ??= new Map( branches );
-		nextBranches.set( key, { ...branch, records } );
-	}
-	return nextBranches ?? branches;
 }
 
 /**
@@ -351,15 +265,21 @@ export function buildSidebarTreeRecordPath( id ) {
 	} );
 }
 
-async function fetchBranchPage( parentId, page ) {
-	const response = await apiFetch( {
-		path: buildSidebarTreeBranchPath( parentId, page ),
-		parse: false,
-	} );
+async function fetchBranchPage( registry, loadedIds, parentId, page ) {
+	const receiveRecords = expectTreeRecords( registry, loadedIds );
+	const [ response ] = await Promise.all( [
+		apiFetch( {
+			path: buildSidebarTreeBranchPath( parentId, page ),
+			parse: false,
+		} ),
+		// core-data drops records of a post type it hasn't loaded.
+		registry.resolveSelect( coreStore ).getEntitiesConfig( 'postType' ),
+	] );
 	const records = await response.json();
 	const safeRecords = Array.isArray( records ) ? records : [];
+	receiveRecords( safeRecords );
 	return {
-		records: safeRecords,
+		records: safeRecords.map( treePlacement ),
 		total: headerNumber( response, 'X-WP-Total', safeRecords.length ),
 		totalPages: headerNumber(
 			response,
@@ -385,44 +305,8 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 	const expandedIdsRef = useRef( expandedIds );
 	const loadingRef = useRef( new Map() );
 	const preferenceWriteRef = useRef( Promise.resolve() );
-	const selectedRecordId = normalizeId(
-		selectedId ?? selectedCollectionId ?? 0
-	);
-	const selectedTreeFields = useSelect(
-		( select ) => {
-			if ( selectedRecordId < 1 ) {
-				return null;
-			}
-			// Only read a record the editor has already loaded. Calling
-			// `getEditedEntityRecord` first would start the record fetch from
-			// here, ahead of the editor, and a page opened that way can mount
-			// with empty content and save it over the real body.
-			if (
-				! select( coreStore ).hasEntityRecord(
-					'postType',
-					DOCUMENT_POST_TYPE,
-					selectedRecordId
-				)
-			) {
-				return null;
-			}
-			const record = select( coreStore ).getEditedEntityRecord(
-				'postType',
-				DOCUMENT_POST_TYPE,
-				selectedRecordId
-			);
-			if ( ! record ) {
-				return null;
-			}
-			return {
-				title: record.title,
-				icon: record.meta?.cortext_document_icon,
-				status: record.status,
-				slug: record.slug,
-			};
-		},
-		[ selectedRecordId ]
-	);
+	const registry = useRegistry();
+	const displayBranches = useTreeRecords( branches );
 
 	useEffect( () => {
 		branchesRef.current = branches;
@@ -431,43 +315,6 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 	useEffect( () => {
 		expandedIdsRef.current = expandedIds;
 	}, [ expandedIds ] );
-
-	// The overlay below only covers the selected record, so when the selection
-	// moves, write the outgoing record's last core-data fields into the
-	// snapshots. Otherwise its row would fall back to the pre-edit copy. A
-	// layout effect commits it before paint, so the stale title never flashes.
-	// It depends on the selection only, never on `branches`, so it cannot loop.
-	// tech-debt.md#td-sidebar-tree-local-cache
-	const lastSelectedRef = useRef( {
-		id: selectedRecordId,
-		fields: selectedTreeFields,
-	} );
-	useLayoutEffect( () => {
-		const previous = lastSelectedRef.current;
-		lastSelectedRef.current = {
-			id: selectedRecordId,
-			fields: selectedTreeFields,
-		};
-		if ( previous.id === selectedRecordId || ! previous.fields ) {
-			return;
-		}
-		setBranches( ( current ) =>
-			overlaySidebarTreeRecord( current, previous.id, previous.fields )
-		);
-	}, [ selectedRecordId, selectedTreeFields ] );
-
-	// Branch membership and pagination stay local. Render-path consumers get
-	// the active entity's title, icon, status, and slug from core-data without
-	// refetching every loaded parent/page.
-	const displayBranches = useMemo(
-		() =>
-			overlaySidebarTreeRecord(
-				branches,
-				selectedRecordId,
-				selectedTreeFields
-			),
-		[ branches, selectedRecordId, selectedTreeFields ]
-	);
 
 	const loadedRecords = useMemo( () => {
 		const byId = new Map();
@@ -484,91 +331,100 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		[]
 	);
 
-	const loadBranch = useCallback( async ( parentId, options = {} ) => {
-		const key = parentKey( parentId );
-		const current = branchesRef.current.get( key ) ?? EMPTY_BRANCH;
-		const append = options.append === true;
-		const force = options.force === true;
-		const page = append
-			? Math.max( 1, current.page + 1 )
-			: Math.max( 1, Math.floor( Number( options.page ) || 1 ) );
+	const loadBranch = useCallback(
+		async ( parentId, options = {} ) => {
+			const key = parentKey( parentId );
+			const current = branchesRef.current.get( key ) ?? EMPTY_BRANCH;
+			const append = options.append === true;
+			const force = options.force === true;
+			const page = append
+				? Math.max( 1, current.page + 1 )
+				: Math.max( 1, Math.floor( Number( options.page ) || 1 ) );
 
-		if (
-			! force &&
-			! append &&
-			current.hasResolved &&
-			current.page >= page
-		) {
-			return current;
-		}
-		if ( append && current.hasResolved && ! branchHasMore( current ) ) {
-			return current;
-		}
+			if (
+				! force &&
+				! append &&
+				current.hasResolved &&
+				current.page >= page
+			) {
+				return current;
+			}
+			if ( append && current.hasResolved && ! branchHasMore( current ) ) {
+				return current;
+			}
 
-		const loadKey = `${ key }:${ page }`;
-		if ( loadingRef.current.has( loadKey ) ) {
-			return loadingRef.current.get( loadKey );
-		}
-		setBranches( ( previous ) => {
-			const next = new Map( previous );
-			next.set( key, {
-				...( previous.get( key ) ?? EMPTY_BRANCH ),
-				isLoading: true,
-				error: null,
-			} );
-			return next;
-		} );
-
-		const promise = fetchBranchPage( key, page )
-			.then( ( result ) => {
-				const previousBranch =
-					branchesRef.current.get( key ) ?? EMPTY_BRANCH;
-				const nextBranch = {
-					records: append
-						? mergeRecords( previousBranch.records, result.records )
-						: result.records,
-					page,
-					total: result.total,
-					totalPages: result.totalPages,
-					isLoading: false,
-					hasResolved: true,
+			const loadKey = `${ key }:${ page }`;
+			if ( loadingRef.current.has( loadKey ) ) {
+				return loadingRef.current.get( loadKey );
+			}
+			setBranches( ( previous ) => {
+				const next = new Map( previous );
+				next.set( key, {
+					...( previous.get( key ) ?? EMPTY_BRANCH ),
+					isLoading: true,
 					error: null,
-				};
-				// The ref takes the branch now, not when React gets to the
-				// update: what runs next (reopening saved branches, say)
-				// reads it, and would ask for it again.
-				branchesRef.current = new Map( branchesRef.current ).set(
-					key,
-					nextBranch
-				);
-				setBranches( ( previous ) =>
-					new Map( previous ).set( key, nextBranch )
-				);
-				return nextBranch;
-			} )
-			.catch( ( error ) => {
-				let nextBranch;
-				setBranches( ( previous ) => {
-					const previousBranch = previous.get( key ) ?? EMPTY_BRANCH;
-					nextBranch = {
-						...previousBranch,
-						isLoading: false,
-						hasResolved: previousBranch.hasResolved,
-						error,
-					};
-					const next = new Map( previous );
-					next.set( key, nextBranch );
-					branchesRef.current = next;
-					return next;
 				} );
-				return nextBranch;
-			} )
-			.finally( () => {
-				loadingRef.current.delete( loadKey );
+				return next;
 			} );
-		loadingRef.current.set( loadKey, promise );
-		return promise;
-	}, [] );
+
+			const loadedIds =
+				options.loadedIds ?? current.records.map( ( { id } ) => id );
+			const promise = fetchBranchPage( registry, loadedIds, key, page )
+				.then( ( result ) => {
+					const previousBranch =
+						branchesRef.current.get( key ) ?? EMPTY_BRANCH;
+					const nextBranch = {
+						records: append
+							? mergeRecords(
+									previousBranch.records,
+									result.records
+							  )
+							: result.records,
+						page,
+						total: result.total,
+						totalPages: result.totalPages,
+						isLoading: false,
+						hasResolved: true,
+						error: null,
+					};
+					// The ref takes the branch now, not when React gets to the
+					// update: what runs next (reopening saved branches, say)
+					// reads it, and would ask for it again.
+					branchesRef.current = new Map( branchesRef.current ).set(
+						key,
+						nextBranch
+					);
+					setBranches( ( previous ) =>
+						new Map( previous ).set( key, nextBranch )
+					);
+					return nextBranch;
+				} )
+				.catch( ( error ) => {
+					let nextBranch;
+					setBranches( ( previous ) => {
+						const previousBranch =
+							previous.get( key ) ?? EMPTY_BRANCH;
+						nextBranch = {
+							...previousBranch,
+							isLoading: false,
+							hasResolved: previousBranch.hasResolved,
+							error,
+						};
+						const next = new Map( previous );
+						next.set( key, nextBranch );
+						branchesRef.current = next;
+						return next;
+					} );
+					return nextBranch;
+				} )
+				.finally( () => {
+					loadingRef.current.delete( loadKey );
+				} );
+			loadingRef.current.set( loadKey, promise );
+			return promise;
+		},
+		[ registry ]
+	);
 
 	const loadMore = useCallback(
 		( parentId ) => loadBranch( parentId, { append: true } ),
@@ -583,12 +439,15 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				return loadBranch( key, { force: true } );
 			}
 			const pagesToLoad = Math.max( 1, current.page );
+			// Page 1 replaces the branch, so the next pages need these from here.
+			const loadedIds = current.records.map( ( { id } ) => id );
 			let refreshed = null;
 			for ( let page = 1; page <= pagesToLoad; page++ ) {
 				refreshed = await loadBranch( key, {
 					page,
 					append: page > 1,
 					force: true,
+					loadedIds,
 				} );
 			}
 			return refreshed;

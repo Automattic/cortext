@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
 use Cortext\PostType\DocumentIdentity;
 use WorDBless\BaseTestCase;
 
@@ -98,6 +100,42 @@ final class Test_Document_Identity_Blocks extends BaseTestCase {
 		$this->assertSame(
 			DocumentIdentity::icon_block_markup() . $content,
 			DocumentIdentity::with_identity_blocks( $content, true, false )
+		);
+	}
+
+	public function test_removes_one_block_from_editor_content_and_keeps_every_other_byte(): void {
+		$cover      = "<!-- wp:cortext/document-cover {\"lock\":{\"move\":true,\"remove\":true}} /-->\n\n";
+		$icon       = "<!-- wp:cortext/document-icon {\"lock\":{\"move\":true,\"remove\":true}} /-->\n\n";
+		$title      = "<!-- wp:post-title {\"level\":1,\"lock\":{\"move\":true,\"remove\":true}} /-->\n\n";
+		$properties = "<!-- wp:cortext/document-properties {\"lock\":{\"move\":true,\"remove\":true}} /-->\n\n";
+		$saved      = $cover . $icon . $title . $properties . self::BODY;
+
+		$this->assertSame(
+			$cover . $title . $properties . self::BODY,
+			DocumentIdentity::without_identity_block( $saved, DocumentIconBlock::BLOCK_NAME )
+		);
+		$this->assertSame(
+			$icon . $title . $properties . self::BODY,
+			DocumentIdentity::without_identity_block( $saved, DocumentCoverBlock::BLOCK_NAME )
+		);
+	}
+
+	public function test_removing_an_added_block_gives_back_the_original(): void {
+		$content = DocumentIdentity::with_identity_blocks( self::BODY, false, false );
+
+		$this->assertSame(
+			$content,
+			DocumentIdentity::without_identity_block(
+				DocumentIdentity::with_identity_blocks( $content, true, false ),
+				DocumentIconBlock::BLOCK_NAME
+			)
+		);
+		$this->assertSame(
+			$content,
+			DocumentIdentity::without_identity_block(
+				DocumentIdentity::with_identity_blocks( $content, false, true ),
+				DocumentCoverBlock::BLOCK_NAME
+			)
 		);
 	}
 

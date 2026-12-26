@@ -16,6 +16,7 @@ import {
 	hasSampleContent,
 } from '../settings';
 import TourSettings from './TourSettings';
+import WelcomeCharacter from './WelcomeCharacter';
 
 const TITLE_ID = 'cortext-onboarding-title';
 
@@ -119,7 +120,13 @@ export default function Onboarding( { onFinish } ) {
 			{ ...dialogProps }
 		>
 			<div className="cortext-onboarding__page" key={ id }>
-				<BrandMark className="cortext-onboarding__mark" />
+				{ id === 'look' ? (
+					<div className="cortext-onboarding__mark">
+						<WelcomeCharacter />
+					</div>
+				) : (
+					<BrandMark className="cortext-onboarding__mark" />
+				) }
 				{ pages.length > 1 && (
 					<p className="cortext-onboarding__progress">
 						{ sprintf(

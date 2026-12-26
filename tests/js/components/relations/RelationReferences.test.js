@@ -52,6 +52,47 @@ describe( 'RelationReferences', () => {
 		expect( link ).not.toHaveAttribute( 'title' );
 	} );
 
+	it( 'shows the document icon, an uploaded one from its address, without reading it out', () => {
+		const { container } = render(
+			<RelationReferences
+				value={ [
+					{ ...ACTIVE, icon: '{"type":"emoji","value":"🚀"}' },
+					{
+						...ACTIVE,
+						id: 13,
+						title: { raw: 'Logo' },
+						icon: '{"type":"image","id":5}',
+						icon_url: 'https://example.test/logo.png',
+					},
+				] }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'link', { name: 'Ada Lovelace' } )
+		).toHaveTextContent( '🚀' );
+		expect( screen.getByRole( 'link', { name: 'Logo' } ) ).toContainElement(
+			container.querySelector(
+				'img[src="https://example.test/logo.png"]'
+			)
+		);
+		expect(
+			container.querySelectorAll( '.cortext-relation-icon' )
+		).toHaveLength( 2 );
+	} );
+
+	it( 'shows the page for a document without an icon', () => {
+		const { container } = render(
+			<RelationReferences value={ [ ACTIVE ] } />
+		);
+
+		expect(
+			container.querySelector(
+				'.cortext-relation-icon .cortext-relation-icon__page'
+			)
+		).toBeInTheDocument();
+	} );
+
 	it( 'returns to a normal chip once the target is restored', () => {
 		const { rerender } = render(
 			<RelationReferences value={ [ ARCHIVED ] } />

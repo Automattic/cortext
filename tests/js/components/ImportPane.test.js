@@ -33,17 +33,13 @@ jest.mock( '../../../src/components/ImportHistory', () => {
 	};
 } );
 
+const mockGetConnection = jest.fn();
 jest.mock( '../../../src/components/notionImport', () => ( {
 	connect: ( ...args ) => mockConnect( ...args ),
 	disconnect: jest.fn(),
 	extractCollections: () => mockExtractCollections(),
 	extractPages: ( onBatch ) => mockExtractPages( onBatch ),
-	getConnection: () =>
-		Promise.resolve( {
-			connected: true,
-			workspace_name: 'Acme',
-			connected_at: '2026-12-03',
-		} ),
+	getConnection: () => mockGetConnection(),
 	runImport: ( ...args ) => mockRunImport( ...args ),
 } ) );
 
@@ -76,6 +72,43 @@ describe( 'ImportPane', () => {
 		mockUploadExport.mockReset();
 		mockExtractCollections.mockResolvedValue( { collections: [] } );
 		mockExtractPages.mockResolvedValue( { pages: PAGES } );
+		mockGetConnection.mockResolvedValue( {
+			connected: true,
+			workspace_name: 'Acme',
+			connected_at: '2026-12-03',
+		} );
+	} );
+
+	it( 'asks for the secret again when the saved one can’t be read', async () => {
+		mockGetConnection.mockResolvedValue( {
+			connected: false,
+			needs_token: true,
+			workspace_name: 'Acme',
+			connected_at: '2026-12-03',
+		} );
+		mockConnect.mockResolvedValue( {
+			connected: true,
+			needs_token: false,
+			workspace_name: 'Acme',
+			connected_at: '2026-12-04',
+		} );
+		render( <ImportPane /> );
+
+		const reason = /Couldn’t read your saved Notion secret/;
+		expect(
+			( await screen.findAllByText( reason ) )[ 0 ]
+		).toBeInTheDocument();
+		fireEvent.change( screen.getByLabelText( 'Integration secret' ), {
+			target: { value: 'ntn_again' },
+		} );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Connect to Notion' } )
+		);
+
+		expect( await screen.findByText( 'Connected to Acme' ) ).toBeVisible();
+		expect(
+			document.querySelector( '.cortext-import-pane' )
+		).not.toHaveTextContent( reason );
 	} );
 
 	it( 'keeps the Imports list across the start screen and the Notion view', async () => {

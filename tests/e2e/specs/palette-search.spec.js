@@ -92,46 +92,59 @@ test.describe( 'Command palette search', () => {
 		requestUtils,
 	} ) => {
 		const suffix = Date.now().toString( 36 ).slice( -4 );
-		let seededPage;
+		const seeded = [];
 
 		try {
-			// Put a document in recents so the list is never empty.
-			seededPage = await requestUtils.rest( {
-				method: 'POST',
-				path: '/wp/v2/crtxt_documents',
-				data: {
-					title: `Palette recent ${ suffix }`,
-					status: 'private',
-				},
-			} );
+			// Recent leaves out the open document, so it takes two.
+			for ( const title of [
+				`Palette open ${ suffix }`,
+				`Palette recent ${ suffix }`,
+			] ) {
+				seeded.push(
+					await requestUtils.rest( {
+						method: 'POST',
+						path: '/wp/v2/crtxt_documents',
+						data: { title, status: 'private' },
+					} )
+				);
+			}
+			const [ openPage, recentPage ] = seeded;
 			await requestUtils.rest( {
 				method: 'POST',
 				path: '/cortext/v1/recents',
-				data: { id: seededPage.id },
+				data: { id: recentPage.id },
 			} );
 
-			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ openPage.slug }-${ openPage.id }`
+			);
+			await expect(
+				page
+					.frameLocator( '[name="editor-canvas"]' )
+					.getByText( openPage.title.raw )
+			).toBeVisible( { timeout: 15000 } );
 
 			await openPalette( page );
 
-			// Opening Cortext can touch the home document, so the first recent
-			// is not necessarily the seeded one.
-			const firstRecent = page
-				.getByRole( 'option' )
-				.first()
-				.locator( '.commands-command-menu__item-label' );
-			await expect( firstRecent ).toBeVisible( { timeout: 5000 } );
-
-			const preview = page.locator( '.cortext-command-palette__preview' );
-			await expect( preview ).toBeVisible();
 			await expect(
-				preview.locator( '.cortext-command-palette__preview-title' )
-			).toHaveText( await firstRecent.innerText() );
+				page
+					.getByRole( 'option' )
+					.first()
+					.locator( '.commands-command-menu__item-label' )
+			).toHaveText( recentPage.title.raw );
+			await expect(
+				page.locator(
+					'.cortext-command-palette__preview .cortext-command-palette__preview-title'
+				)
+			).toHaveText( recentPage.title.raw );
 		} finally {
-			await deleteIfCreated(
-				requestUtils,
-				seededPage && `/wp/v2/crtxt_documents/${ seededPage.id }`
-			);
+			for ( const document of seeded ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
 		}
 	} );
 

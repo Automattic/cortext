@@ -35,6 +35,21 @@ describe( 'reasonLabel', () => {
 		);
 	} );
 
+	it( 'adds up what the values of properties and mentions lost', () => {
+		expect( reasonLabel( 'relation_link_not_imported', 12 ) ).toBe(
+			'12 links to documents that weren’t imported'
+		);
+		expect( reasonLabel( 'formatting_not_imported', 1 ) ).toBe(
+			'1 text imported without its formatting or links'
+		);
+		expect( reasonLabel( 'people_limit', 2 ) ).toBe(
+			'2 documents with 25 people in a property, the most Notion gives, so some may be missing'
+		);
+		expect( reasonLabel( 'mention_as_text', 3 ) ).toBe(
+			'3 mentions imported as plain text'
+		);
+	} );
+
 	it( 'still says something for a reason it has no words for', () => {
 		expect( reasonLabel( 'download_failed', 4 ) ).toBe(
 			'4 things that weren’t imported'
@@ -58,6 +73,15 @@ describe( 'documentDetail', () => {
 				kinds: { child_page: 2, ai_block: 1 },
 			} )
 		).toBe( '2 child pages, 1 other block' );
+	} );
+
+	it( 'counts the dates and people mentioned', () => {
+		expect(
+			documentDetail( 'mention_as_text', { kinds: { user: 1, date: 2 } } )
+		).toBe( '2 dates, 1 person' );
+		expect(
+			documentDetail( 'mention_as_text', { kinds: { user: 3 } } )
+		).toBe( '3 people' );
 	} );
 
 	it( 'adds up links whatever their kind', () => {

@@ -1,6 +1,9 @@
 import { Button, Spinner } from '@wordpress/components';
+import { usePrevious } from '@wordpress/compose';
+import { useSelect } from '@wordpress/data';
 import { getDate } from '@wordpress/date';
-import { useRef, useState } from '@wordpress/element';
+import { store as editorStore } from '@wordpress/editor';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown, chevronUp } from '@wordpress/icons';
 
@@ -22,6 +25,10 @@ import {
 // A revision saved this soon after the document was created stands for its
 // creation.
 const CREATION_REVISION_MS = 60000;
+
+// Less than the height of a row, so taps on two of them are two picks.
+const DOUBLE_TAP_PX = 24;
+const DOUBLE_TAP_MS = 400;
 
 function revisionId( revision, revisionKey ) {
 	return revision?.[ revisionKey ] ?? revision?.id;
@@ -129,9 +136,32 @@ function RevisionRow( {
 	);
 }
 
+// Scrolls the list, and nothing around it, the least it takes to show the open
+// version: it may be off the screen, folded.
+function scrollToOpenVersion( list ) {
+	const scroller = list?.closest( '.interface-complementary-area' );
+	const item = list?.querySelector( '[aria-current]' )?.closest( 'li' );
+	if ( ! scroller || ! item ) {
+		return;
+	}
+	const room = scroller.getBoundingClientRect();
+	const { top, bottom } = item.getBoundingClientRect();
+	const handle = scroller.querySelector(
+		'.cortext-revision-history__handle'
+	);
+	const above = top - room.top - ( handle?.offsetHeight ?? 0 );
+	if ( above < 0 ) {
+		scroller.scrollTop += Math.floor( above );
+	} else if ( bottom > room.bottom ) {
+		scroller.scrollTop += Math.ceil(
+			Math.min( above, bottom - room.bottom )
+		);
+	}
+}
+
 // Whether a revision was saved as the document was created, so it gets the
 // Created chip. When and by whom a document was created is in its details.
-function isCreationRevision( revision, created ) {
+export function isCreationRevision( revision, created ) {
 	if ( ! revision?.date || ! created?.iso ) {
 		return false;
 	}
@@ -166,6 +196,38 @@ function restoreNote( revision, revisions, revisionKey ) {
 		: null;
 }
 
+/**
+ * Tells a double tap on a version from two picks. It goes by where the taps
+ * land: the first one picks at once, and rows may move under the second as
+ * what the version before changed closes. The keyboard only picks.
+ *
+ * @param {Function} onDoubleTap Called at the second tap, which picks nothing.
+ * @return {Function} Handler for clicks on the list, on their way down.
+ */
+function useDoubleTap( onDoubleTap ) {
+	const firstRef = useRef( null );
+	return ( event ) => {
+		const { clientX, clientY, detail, target, timeStamp } = event;
+		const first = firstRef.current;
+		firstRef.current = null;
+		if ( detail === 0 ) {
+			return;
+		}
+		if (
+			first &&
+			timeStamp - first.timeStamp < DOUBLE_TAP_MS &&
+			Math.hypot( clientX - first.clientX, clientY - first.clientY ) <
+				DOUBLE_TAP_PX
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+			onDoubleTap();
+		} else if ( target.closest( '.cortext-revision-history__button' ) ) {
+			firstRef.current = { clientX, clientY, timeStamp };
+		}
+	};
+}
+
 // Versions under the day they were saved, newest first, so each row only
 // needs its time.
 function groupByDay( rows ) {
@@ -182,8 +244,27 @@ function groupByDay( rows ) {
 	return groups;
 }
 
+/**
+ * A document's versions, by day.
+ *
+ * @param {Object}    props
+ * @param {?number}   props.currentRevisionId The open version.
+ * @param {boolean}   props.isFolded          Whether the list is out of sight.
+ * @param {?Function} props.onDoubleTap       Called when a version is tapped twice.
+ * @param {Function}  props.onNoVersion       Called when it's folded with no
+ *                                            version to show.
+ * @param {boolean}   props.opensLatest       Whether the current version opens
+ *                                            with the list.
+ * @param {number}    props.postId            Document ID.
+ * @param {string}    props.postType          Document post type.
+ * @param {Function}  props.selectRevision    Opens a version.
+ */
 export function RevisionHistoryList( {
 	currentRevisionId,
+	isFolded = false,
+	onDoubleTap,
+	onNoVersion,
+	opensLatest = false,
 	postId,
 	postType,
 	selectRevision,
@@ -221,6 +302,69 @@ export function RevisionHistoryList( {
 		! hasSettled ||
 		( isLoading && ! hasResolved && loadedPostIdRef.current !== postId );
 
+	// A phone opens the current version with the list, and follows it if a save
+	// in progress makes a newer one, until the reader picks another or leaves.
+	// The save may also replace the version picked.
+	const latestId = hasSettled ? revisionId( data[ 0 ], revisionKey ) : null;
+	const openedIdRef = useRef( null );
+	const isDirty = useSelect(
+		( select ) => select( editorStore ).isEditedPostDirty(),
+		[]
+	);
+	const isGone =
+		currentRevisionId &&
+		! data.some(
+			( revision ) =>
+				revisionId( revision, revisionKey ) === currentRevisionId
+		);
+	useEffect( () => {
+		// The reader picked one first, so leaving it opens no other.
+		if ( currentRevisionId && openedIdRef.current === null ) {
+			openedIdRef.current = false;
+		}
+		if (
+			opensLatest &&
+			latestId &&
+			! isDirty &&
+			latestId !== currentRevisionId &&
+			( isGone || ( currentRevisionId ?? null ) === openedIdRef.current )
+		) {
+			openedIdRef.current = latestId;
+			selectRevision( latestId );
+		}
+	}, [
+		currentRevisionId,
+		isDirty,
+		isGone,
+		latestId,
+		opensLatest,
+		selectRevision,
+	] );
+	// Folded before the current version opened, it waits for it, if there is one.
+	const hasNoVersion =
+		! currentRevisionId && ( error || ( hasLoaded && ! latestId ) );
+	useEffect( () => {
+		if ( isFolded && hasNoVersion ) {
+			onNoVersion();
+		}
+	}, [ hasNoVersion, isFolded, onNoVersion ] );
+	const onListClick = useDoubleTap( onDoubleTap );
+	const listRef = useRef();
+	useEffect( () => {
+		if ( opensLatest && hasLoaded && currentRevisionId ) {
+			scrollToOpenVersion( listRef.current );
+		}
+	}, [ currentRevisionId, hasLoaded, isFolded, opensLatest ] );
+	// Unfolded, it gives focus to the version the reader comes back from.
+	const wasFolded = usePrevious( isFolded );
+	useEffect( () => {
+		if ( wasFolded && ! isFolded ) {
+			listRef.current
+				?.querySelector( '[aria-current]' )
+				?.focus( { preventScroll: true } );
+		}
+	}, [ isFolded, wasFolded ] );
+
 	// The latest version matches the document, so it is the current one.
 	const rows = ( hasSettled ? data : [] ).map( ( revision, index ) => {
 		const id = revisionId( revision, revisionKey );
@@ -251,7 +395,7 @@ export function RevisionHistoryList( {
 					onSelect={ selectRevision }
 					areChangesOpen={ areChangesOpen }
 					onToggleChanges={
-						hasChanges
+						hasChanges && ! opensLatest
 							? () => setAreChangesOpen( ( open ) => ! open )
 							: undefined
 					}
@@ -282,6 +426,8 @@ export function RevisionHistoryList( {
 				</p>
 			) : null }
 			<ul
+				ref={ listRef }
+				onClickCapture={ onDoubleTap ? onListClick : undefined }
 				className="cortext-revision-history__list"
 				aria-label={ sprintf(
 					/* translators: %d: document id. */

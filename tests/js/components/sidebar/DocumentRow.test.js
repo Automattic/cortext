@@ -409,10 +409,11 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 	} );
 
 	it( 'enters rename mode and consumes autoRenameId when it matches', () => {
-		const { container, props } = renderRow( { autoRenameId: 1 } );
-		expect(
-			container.querySelector( '.cortext-sidebar__rename input' )
-		).toBeTruthy();
+		const { props } = renderRow( { autoRenameId: 1 } );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		expect( input ).toHaveFocus();
+		expect( input.selectionStart ).toBe( 0 );
+		expect( input.selectionEnd ).toBe( input.value.length );
 		expect( props.onAutoRenameConsumed ).toHaveBeenCalledTimes( 1 );
 	} );
 
@@ -512,6 +513,16 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		fireEvent.change( input, { target: { value: 'Renamed' } } );
 		fireEvent.keyDown( input, { key: 'Enter' } );
 		expect( mockRename ).toHaveBeenCalledWith( props.record, 'Renamed' );
+	} );
+
+	it( 'keeps renaming when Enter or Escape belong to an input method', () => {
+		renderRow( { autoRenameId: 1 } );
+		const input = screen.getByRole( 'textbox', { name: 'Document title' } );
+		fireEvent.change( input, { target: { value: 'にほん' } } );
+		fireEvent.keyDown( input, { key: 'Enter', isComposing: true } );
+		fireEvent.keyDown( input, { key: 'Escape', isComposing: true } );
+		expect( mockRename ).not.toHaveBeenCalled();
+		expect( input ).toBeInTheDocument();
 	} );
 
 	it( 'cancels inline rename on Escape without calling rename', () => {

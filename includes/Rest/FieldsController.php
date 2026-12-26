@@ -19,6 +19,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -27,6 +28,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -103,6 +105,7 @@ final class FieldsController {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_filter( 'rest_pre_insert_' . Field::POST_TYPE, array( $this, 'guard_core_field_write' ), 5, 2 );
 		add_filter( 'rest_dispatch_request', array( $this, 'guard_core_field_delete' ), 10, 4 );
+		add_filter( 'rest_prepare_' . Field::POST_TYPE, array( $this, 'hide_unreadable_rollup_options' ), 10, 2 );
 		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
 			add_action( $hook, array( $this, 'refresh_rollups_on_target_format_change' ), 10, 3 );
 		}
@@ -131,6 +134,82 @@ final class FieldsController {
 		$this->refresh_rollup_snapshots_for_target( $object_id );
 	}
 
+	/**
+	 * What a new property takes besides its name and type. The fields route
+	 * and the `cortext/property-create` ability both read it, so they accept
+	 * the same values.
+	 *
+	 * @return array<string,array<string,mixed>> Schemas keyed by setting.
+	 */
+	public static function property_settings_schema(): array {
+		return array(
+			'options'                  => array(
+				'type'        => 'array',
+				'description' => __( 'Choices of a select or multiselect, in order.', 'cortext' ),
+				'items'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'value' => array( 'type' => 'string' ),
+						'label' => array( 'type' => 'string' ),
+						'color' => array( 'type' => 'string' ),
+						'group' => array(
+							'type'        => 'string',
+							'description' => __( 'Status group of the choice: todo, in_progress or done.', 'cortext' ),
+						),
+						'icon'  => array( 'type' => 'string' ),
+					),
+				),
+			),
+			'status_groups'            => array(
+				'type'        => 'boolean',
+				'description' => __( 'Makes a select a Status, whose choices sit in the To do, In progress and Done groups.', 'cortext' ),
+			),
+			'id_prefix'                => array(
+				'type'        => 'string',
+				'description' => __( 'For an ID: text shown before the number, like TASK in TASK-42.', 'cortext' ),
+			),
+			'person_single'            => array(
+				'type'        => 'boolean',
+				'description' => __( 'For a person: whether it holds only one person. Defaults to false.', 'cortext' ),
+			),
+			'related_collection_id'    => array(
+				'type'        => 'integer',
+				'description' => __( 'For a relation: ID of the collection it links to.', 'cortext' ),
+			),
+			'relation_multiple'        => array(
+				'type'        => 'boolean',
+				'default'     => true,
+				'description' => __( 'For a relation: whether it can link more than one document. Defaults to true.', 'cortext' ),
+			),
+			'reverse_title'            => array(
+				'type'        => 'string',
+				'description' => __( 'For a relation: name of the property added to the related collection, pointing back.', 'cortext' ),
+			),
+			'reverse_multiple'         => array(
+				'type'        => 'boolean',
+				'default'     => true,
+				'description' => __( 'For a relation: whether the property pointing back can link more than one document. Defaults to true.', 'cortext' ),
+			),
+			'rollup_relation_field_id' => array(
+				'type'        => 'integer',
+				'description' => __( 'For a rollup: ID of the relation property it reads through.', 'cortext' ),
+			),
+			'rollup_target_field_id'   => array(
+				'type'        => array( 'integer', 'string' ),
+				'description' => __( 'For a rollup: ID of the property of the related documents it calculates over, or `title` for their titles. Leave it out to count the related documents.', 'cortext' ),
+			),
+			'rollup_aggregator'        => array(
+				'type'        => 'string',
+				'enum'        => self::ROLLUP_AGGREGATORS,
+				'description' => __( 'For a rollup: what it calculates over the related documents.', 'cortext' ),
+			),
+			'expression'               => array(
+				'type'        => 'string',
+				'description' => __( 'For a formula: the expression it calculates.', 'cortext' ),
+			),
+		);
+	}
+
 	public function register_routes(): void {
 		register_rest_route(
 			self::NAMESPACE,
@@ -141,80 +220,40 @@ final class FieldsController {
 					'callback'            => array( $this, 'create' ),
 					'permission_callback' => array( $this, 'can_edit_collection' ),
 					'args'                => array(
-						'collection_id'            => array(
+						'collection_id' => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'title'                    => array(
+						'title'         => array(
 							'type'     => 'string',
 							'required' => true,
 						),
-						'type'                     => array(
+						'type'          => array(
 							'type'     => 'string',
 							'required' => true,
 							'enum'     => FieldTypeRegistry::types(),
 						),
-						'options'                  => array(
-							'type'     => 'array',
-							'required' => false,
-							'items'    => array(
-								'type'       => 'object',
-								'properties' => array(
-									'value' => array( 'type' => 'string' ),
-									'label' => array( 'type' => 'string' ),
-									'color' => array( 'type' => 'string' ),
-									'group' => array( 'type' => 'string' ),
-									'icon'  => array( 'type' => 'string' ),
-								),
-							),
-						),
-						'status_groups'            => array(
-							'type'     => 'boolean',
-							'required' => false,
-						),
-						'related_collection_id'    => array(
+					) + self::property_settings_schema(),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/collections/(?P<collection_id>\d+)/sub-items',
+			array(
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'set_sub_items' ),
+					'permission_callback' => array( $this, 'can_edit_collection' ),
+					'args'                => array(
+						'collection_id' => array(
 							'type'     => 'integer',
-							'required' => false,
+							'required' => true,
 						),
-						'relation_multiple'        => array(
+						'enabled'       => array(
 							'type'     => 'boolean',
-							'required' => false,
-							'default'  => true,
-						),
-						'reverse_title'            => array(
-							'type'     => 'string',
-							'required' => false,
-						),
-						'reverse_multiple'         => array(
-							'type'     => 'boolean',
-							'required' => false,
-							'default'  => true,
-						),
-						'rollup_relation_field_id' => array(
-							'type'     => 'integer',
-							'required' => false,
-						),
-						'rollup_target_field_id'   => array(
-							// A field id, or `title` for the related documents' titles.
-							'type'     => array( 'integer', 'string' ),
-							'required' => false,
-						),
-						'rollup_aggregator'        => array(
-							'type'     => 'string',
-							'required' => false,
-							'enum'     => self::ROLLUP_AGGREGATORS,
-						),
-						'expression'               => array(
-							'type'     => 'string',
-							'required' => false,
-						),
-						'id_prefix'                => array(
-							'type'     => 'string',
-							'required' => false,
-						),
-						'person_single'            => array(
-							'type'     => 'boolean',
-							'required' => false,
+							'required' => true,
 						),
 					),
 				),
@@ -462,6 +501,22 @@ final class FieldsController {
 	}
 
 	/**
+	 * A rollup keeps a copy of its target's options. They follow the related
+	 * collection's access, like the rollup's values.
+	 *
+	 * @param WP_REST_Response $response Prepared field.
+	 * @param WP_Post          $field    Field post.
+	 */
+	public function hide_unreadable_rollup_options( $response, WP_Post $field ) {
+		$data = $response instanceof WP_REST_Response ? $response->get_data() : array();
+		if ( ! empty( $data['meta']['rollup_target_options'] ) && Relations::reads_hidden_collection( $field->ID ) ) {
+			$data['meta']['rollup_target_options'] = '';
+			$response->set_data( $data );
+		}
+		return $response;
+	}
+
+	/**
 	 * Blocks core REST deletes that would change a read-only collection's schema,
 	 * including reverse fields and dependent fields.
 	 *
@@ -603,6 +658,10 @@ final class FieldsController {
 			return $compiled;
 		}
 
+		if ( self::formula_reads_hidden_collection( $compiled ) ) {
+			return self::hidden_collection_error();
+		}
+
 		$dependent_compiled = $this->compile_dependent_formulas_or_error( $collection_id, $field_id, $compiled );
 		if ( is_wp_error( $dependent_compiled ) ) {
 			return $dependent_compiled;
@@ -706,6 +765,7 @@ final class FieldsController {
 				'rollup_invalid',
 				UniqueIdField::PREFIX_META,
 				Field::PERSON_SINGLE_META,
+				Field::URL_FULL_ADDRESS_META,
 			) as $key
 		) {
 			$value = get_post_meta( $field_id, $key, true );
@@ -780,6 +840,10 @@ final class FieldsController {
 		);
 		if ( is_wp_error( $validation ) ) {
 			return $validation;
+		}
+
+		if ( Relations::targets_hidden_collection( $relation_field_id ) ) {
+			return self::hidden_collection_error();
 		}
 
 		$previous = self::rollup_meta( $field_id );
@@ -1013,6 +1077,9 @@ final class FieldsController {
 			// Only a place has coordinates; the text stays as the value.
 			delete_post_meta_by_key( PlaceValue::coords_key( $field_id ) );
 		}
+		if ( UrlTitle::TYPE === $source_type ) {
+			delete_post_meta_by_key( UrlTitle::key( $field_id ) );
+		}
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
 		$response = array(
@@ -1123,7 +1190,19 @@ final class FieldsController {
 		return Relations::trait_term_id_for_collection( $collection_id );
 	}
 
+	/**
+	 * Returns the collection a field belongs to. Fields created by Cortext
+	 * record it in `post_parent`. A field created without one (through core
+	 * REST, for example) is found through the collection that lists it.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
 	private function collection_id_for_field( int $field_id ): int {
+		$parent_id = (int) get_post_field( 'post_parent', $field_id );
+		if ( $parent_id > 0 ) {
+			return $parent_id;
+		}
+
 		$field_id_str = (string) $field_id;
 
 		// A collection's revisions carry copies of its `cortext_fields`, so the
@@ -1413,6 +1492,39 @@ final class FieldsController {
 		return count( $row_ids );
 	}
 
+	/**
+	 * Turns a collection's sub-items on or off. The first time, it adds the
+	 * Parent and Sub-items properties; after that it uses the ones there are.
+	 *
+	 * @param WP_REST_Request $request Request with `enabled`.
+	 * @return WP_REST_Response|WP_Error `sub_items` with the property keys, or null when off.
+	 */
+	public function set_sub_items( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$collection_id = (int) $request->get_param( 'collection_id' );
+		$collection    = $this->require_collection( $collection_id );
+		if ( is_wp_error( $collection ) ) {
+			return $collection;
+		}
+
+		if ( ! $request->get_param( 'enabled' ) ) {
+			SubItems::turn_off( $collection_id );
+		} elseif ( ! SubItems::turn_on_again( $collection_id ) ) {
+			// A document has one parent and any number of sub-items.
+			$relation = new WP_REST_Request( 'POST', $request->get_route() );
+			$relation->set_param( 'related_collection_id', $collection_id );
+			$relation->set_param( 'relation_multiple', false );
+			$relation->set_param( 'reverse_multiple', true );
+			$relation->set_param( 'reverse_title', __( 'Sub-items', 'cortext' ) );
+			$created = $this->create_relation( $relation, $collection_id, __( 'Parent', 'cortext' ) );
+			if ( is_wp_error( $created ) ) {
+				return $created;
+			}
+			SubItems::turn_on( $collection_id, (int) $created->get_data()['id'] );
+		}
+
+		return new WP_REST_Response( array( 'sub_items' => SubItems::definition( $collection_id ) ) );
+	}
+
 	private function create_relation(
 		WP_REST_Request $request,
 		int $collection_id,
@@ -1530,6 +1642,10 @@ final class FieldsController {
 			return $validation;
 		}
 
+		if ( Relations::targets_hidden_collection( $relation_field_id ) ) {
+			return self::hidden_collection_error();
+		}
+
 		$meta = array(
 			'type'                     => 'rollup',
 			'rollup_relation_field_id' => (string) $relation_field_id,
@@ -1567,6 +1683,9 @@ final class FieldsController {
 		}
 
 		$compiled = $this->compile_formula_or_error( $expression, $collection_id, (int) $field_id );
+		if ( ! is_wp_error( $compiled ) && self::formula_reads_hidden_collection( $compiled ) ) {
+			$compiled = self::hidden_collection_error();
+		}
 		if ( is_wp_error( $compiled ) ) {
 			$this->detach_field( $collection_id, (int) $field_id );
 			wp_delete_post( (int) $field_id, true );
@@ -1577,6 +1696,29 @@ final class FieldsController {
 		FormulaMaterializer::recompute_collection( $collection_id );
 
 		return $this->field_response( (int) $field_id, $title, 'formula' );
+	}
+
+	/**
+	 * Whether a compiled formula reads a collection the current user can't,
+	 * through a relation or a rollup, its own or a linked document's.
+	 *
+	 * @param array $compiled Compiled formula.
+	 */
+	private static function formula_reads_hidden_collection( array $compiled ): bool {
+		foreach ( $compiled['refs'] as $ref ) {
+			if ( isset( $ref['id'] ) && Relations::reads_hidden_collection( (int) $ref['id'] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static function hidden_collection_error(): WP_Error {
+		return new WP_Error(
+			'cortext_field_target_forbidden',
+			__( 'Sorry, you are not allowed to read the collection this property uses.', 'cortext' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
 	}
 
 	private function sanitize_formula_expression( mixed $expression ): string {
@@ -2007,6 +2149,7 @@ final class FieldsController {
 				'post_type'   => Field::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
+				'post_parent' => $collection_id,
 				// `meta_input` unslashes every value, JSON escapes included.
 				'meta_input'  => wp_slash( $meta ),
 			),

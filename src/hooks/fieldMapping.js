@@ -532,6 +532,8 @@ export function mapField( field, people = [] ) {
 		format = { id_prefix: field.meta?.id_prefix ?? '' };
 	} else if ( type === 'person' ) {
 		format = { person_single: Boolean( field.meta?.person_single ) };
+	} else if ( type === 'url' ) {
+		format = { full_address: Boolean( field.meta?.url_full_address ) };
 	} else if ( type === 'date' || type === 'datetime' ) {
 		format = parseFormat( field.meta?.date_format );
 	} else if ( type === 'rollup' ) {

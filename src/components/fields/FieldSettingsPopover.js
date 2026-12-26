@@ -465,6 +465,7 @@ export default function FieldSettingsPopover( {
 	const [ prefix, setPrefix ] = useState( '' );
 	const [ savedPrefix, setSavedPrefix ] = useState( '' );
 	const [ personSingle, setPersonSingle ] = useState( false );
+	const [ showsLinkTitles, setShowsLinkTitles ] = useState( true );
 	const [ defaultMode, setDefaultMode ] = useState( 'none' );
 	const [ defaultValue, setDefaultValue ] = useState( '' );
 	const [ localElements, setLocalElements ] = useState( [] );
@@ -497,6 +498,7 @@ export default function FieldSettingsPopover( {
 		setPrefix( initialPrefix );
 		setSavedPrefix( initialPrefix );
 		setPersonSingle( field.cortextFormat?.person_single === true );
+		setShowsLinkTitles( field.cortextFormat?.full_address !== true );
 		setDefaultMode( defaultModeFor( field.cortextDefaultConfig, type ) );
 		setDefaultValue(
 			fieldDefaultInitialValue( field.cortextDefaultConfig, type )
@@ -566,6 +568,16 @@ export default function FieldSettingsPopover( {
 			setPersonSingle( next );
 			if ( ! ( await persistMeta( { person_single: next } ) ) ) {
 				setPersonSingle( ! next );
+			}
+		},
+		[ persistMeta ]
+	);
+
+	const persistShowsLinkTitles = useCallback(
+		async ( next ) => {
+			setShowsLinkTitles( next );
+			if ( ! ( await persistMeta( { url_full_address: ! next } ) ) ) {
+				setShowsLinkTitles( ! next );
 			}
 		},
 		[ persistMeta ]
@@ -677,6 +689,18 @@ export default function FieldSettingsPopover( {
 						) }
 						checked={ personSingle }
 						onChange={ persistPersonSingle }
+						__nextHasNoMarginBottom
+					/>
+				) : null }
+				{ type === 'url' ? (
+					<ToggleControl
+						label={ __( 'Show link titles', 'cortext' ) }
+						help={ __(
+							'Shows the title of the web page instead of its full address.',
+							'cortext'
+						) }
+						checked={ showsLinkTitles }
+						onChange={ persistShowsLinkTitles }
 						__nextHasNoMarginBottom
 					/>
 				) : null }

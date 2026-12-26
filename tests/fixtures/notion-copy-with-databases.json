@@ -1,0 +1,244 @@
+{
+	"about": "What Notion put on the clipboard for a public page with three databases (Cmd+A on a University Planner template, 2026-12-22). Ids, texts and authors are replaced; `blocks` is parsed for reading.",
+	"blocks": {
+		"blocks": [
+			{
+				"blockId": "c0000003-0000-4000-8000-000000000003",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000003-0000-4000-8000-000000000003": {
+							"value": {
+								"id": "c0000003-0000-4000-8000-000000000003",
+								"version": 147,
+								"type": "sub_header",
+								"properties": {
+									"title": [ [ "[Your subject]" ] ]
+								},
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000005-0000-4000-8000-000000000005",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000005-0000-4000-8000-000000000005": {
+							"value": {
+								"id": "c0000005-0000-4000-8000-000000000005",
+								"version": 228,
+								"type": "callout",
+								"properties": {
+									"title": [
+										[ "Sort the courses by semester." ]
+									]
+								},
+								"format": {
+									"page_icon": "💡",
+									"block_color": "gray_background"
+								},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000006-0000-4000-8000-000000000006"
+			},
+			{
+				"blockId": "c0000007-0000-4000-8000-000000000007",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000007-0000-4000-8000-000000000007": {
+							"value": {
+								"id": "c0000007-0000-4000-8000-000000000007",
+								"version": 3,
+								"type": "text",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000009-0000-4000-8000-000000000009",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000009-0000-4000-8000-000000000009": {
+							"value": {
+								"id": "c0000009-0000-4000-8000-000000000009",
+								"version": 742,
+								"type": "callout",
+								"properties": {
+									"title": [
+										[
+											"Track the homework of each course. Use the "
+										],
+										[ "Filter", [ [ "b" ] ] ],
+										[ " to pick a course.\n\nThe " ],
+										[ "To-Do Date", [ [ "b" ] ] ],
+										[ " is when to work on it, and the " ],
+										[ "Due Date", [ [ "b" ] ] ],
+										[ " is the deadline." ]
+									]
+								},
+								"format": {
+									"page_icon": "💡",
+									"block_color": "gray_background"
+								},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000010-0000-4000-8000-000000000010"
+			},
+			{
+				"blockId": "c0000011-0000-4000-8000-000000000011",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000011-0000-4000-8000-000000000011": {
+							"value": {
+								"id": "c0000011-0000-4000-8000-000000000011",
+								"version": 3,
+								"type": "text",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000013-0000-4000-8000-000000000013",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000013-0000-4000-8000-000000000013": {
+							"value": {
+								"id": "c0000013-0000-4000-8000-000000000013",
+								"version": 760,
+								"type": "callout",
+								"properties": {
+									"title": [
+										[
+											"Track the clubs.\n\nJoin one in the first year."
+										]
+									]
+								},
+								"format": {
+									"page_icon": "💡",
+									"block_color": "gray_background"
+								},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000014-0000-4000-8000-000000000014",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000014-0000-4000-8000-000000000014": {
+							"value": {
+								"id": "c0000014-0000-4000-8000-000000000014",
+								"version": 3,
+								"type": "divider",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000016-0000-4000-8000-000000000016"
+			},
+			{
+				"blockId": "c0000017-0000-4000-8000-000000000017",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000017-0000-4000-8000-000000000017": {
+							"value": {
+								"id": "c0000017-0000-4000-8000-000000000017",
+								"version": 3,
+								"type": "text",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000019-0000-4000-8000-000000000019",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000019-0000-4000-8000-000000000019": {
+							"value": {
+								"id": "c0000019-0000-4000-8000-000000000019",
+								"version": 3,
+								"type": "copy_indicator",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000021-0000-4000-8000-000000000021",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000021-0000-4000-8000-000000000021": {
+							"value": {
+								"id": "c0000021-0000-4000-8000-000000000021",
+								"version": 3,
+								"type": "copy_indicator",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			},
+			{
+				"blockId": "c0000023-0000-4000-8000-000000000023",
+				"blockSubtree": {
+					"__version__": 3,
+					"block": {
+						"c0000023-0000-4000-8000-000000000023": {
+							"value": {
+								"id": "c0000023-0000-4000-8000-000000000023",
+								"version": 3,
+								"type": "text",
+								"format": {},
+								"alive": true
+							}
+						}
+					}
+				}
+			}
+		],
+		"action": "copy",
+		"wasContiguousSelection": true
+	},
+	"html": "<h2>[Your subject]</h2>\n<p>&lt;aside&gt;<br>\n💡 Sort the courses by semester.</p>\n<p>&lt;/aside&gt;</p>\n<p><a href=\"https://app.notion.com/c0000006000040008000000000000006?pvs=21\">Courses</a></p>\n<p>&lt;aside&gt;<br>\n💡 Track the homework of each course. Use the <strong>Filter</strong> to pick a course.</p>\n<p>The <strong>To-Do Date</strong> is when to work on it, and the <strong>Due Date</strong> is the deadline.</p>\n<p>&lt;/aside&gt;</p>\n<p><a href=\"https://app.notion.com/c0000010000040008000000000000010?pvs=21\">To-do’s</a></p>\n<p>&lt;aside&gt;<br>\n💡 Track the clubs.</p>\n<p>Join one in the first year.</p>\n<p>&lt;/aside&gt;</p>\n<hr>\n<p><a href=\"https://app.notion.com/c0000016000040008000000000000016?pvs=21\">Clubs</a></p>\n<!-- notionvc: c0000025-0000-4000-8000-000000000025 -->",
+	"text": "## [Your subject]\n\n<aside>\n💡 Sort the courses by semester.\n\n</aside>\n\nCourses\n\n<aside>\n💡 Track the homework of each course. Use the **Filter** to pick a course.\n\nThe **To-Do Date** is when to work on it, and the **Due Date** is the deadline.\n\n</aside>\n\nTo-do’s\n\n<aside>\n💡 Track the clubs.\n\nJoin one in the first year.\n\n</aside>\n\n---\n\nClubs"
+}

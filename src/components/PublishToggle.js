@@ -1,7 +1,8 @@
 import { __ } from '@wordpress/i18n';
 import { Button } from '@wordpress/components';
+import { useViewportMatch } from '@wordpress/compose';
 import { useCallback, useState } from '@wordpress/element';
-import { globe } from '@wordpress/icons';
+import { check, globe, link as linkIcon } from '@wordpress/icons';
 
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -25,6 +26,8 @@ const SAVING_SHOWN_AFTER_MS = 300;
  *                                             the wrapper can interpose a
  *                                             confirmation dialog.
  * @param {boolean}   props.disabled           Disables write actions.
+ * @param {?Object}   props.unavailable        Button props that disable both
+ *                                             and say why.
  */
 export default function PublishToggle( {
 	disabled = false,
@@ -33,8 +36,14 @@ export default function PublishToggle( {
 	link = null,
 	onToggle,
 	onRequestUnpublish = null,
+	unavailable,
 } ) {
 	const [ copied, setCopied ] = useState( false );
+	// Narrow screens leave no room for a second label in the bar.
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	const copyLabel = copied
+		? __( 'Copied!', 'cortext' )
+		: __( 'Copy link', 'cortext' );
 	// Autosaves run every few seconds while someone types. The toggle ignores
 	// clicks during any save, but only looks disabled when a save takes long
 	// enough to notice, so it doesn't blink on each autosave.
@@ -72,6 +81,7 @@ export default function PublishToggle( {
 				variant="tertiary"
 				size="compact"
 				isPressed={ isPublic }
+				{ ...unavailable }
 			>
 				{ isPublic
 					? __( 'Public', 'cortext' )
@@ -83,10 +93,15 @@ export default function PublishToggle( {
 					onClick={ copyLink }
 					disabled={ disabled }
 					size="compact"
+					{ ...( isNarrow
+						? {
+								icon: copied ? check : linkIcon,
+								label: copyLabel,
+						  }
+						: {} ) }
+					{ ...unavailable }
 				>
-					{ copied
-						? __( 'Copied!', 'cortext' )
-						: __( 'Copy link', 'cortext' ) }
+					{ isNarrow ? null : copyLabel }
 				</Button>
 			) : null }
 		</div>

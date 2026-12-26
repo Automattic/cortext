@@ -1,6 +1,6 @@
 {
 	"name": "cortext-desktop",
-	"version": "0.8.0",
+	"version": "0.9.0",
 	"description": "Cortext desktop app: Electron shell that runs Cortext on native PHP.",
 	"private": true,
 	"license": "GPL-2.0-or-later",
@@ -16,12 +16,13 @@
 		"test:unit": "node --test scripts/*.test.mjs",
 		"test:e2e": "playwright test",
 		"verify:app": "node scripts/verify-packaged-app.mjs",
-		"dist": "electron-builder"
+		"downloads:check": "node scripts/downloads.mjs",
+		"dist": "electron-builder --config electron-builder.config.js"
 	},
 	"devDependencies": {
 		"@electron/fuses": "1.8.0",
 		"@playwright/test": "^1.61.1",
-		"electron": "^42.11.16",
+		"electron": "^45.8.2",
 		"electron-builder": "^26.15.3",
 		"yazl": "^3.3.1"
 	},
@@ -64,6 +65,10 @@
 				"to": "runtime/bootstrap.php"
 			},
 			{
+				"from": "runtime/update-statistics.php",
+				"to": "runtime/update-statistics.php"
+			},
+			{
 				"from": "runtime/mu-plugins/cortext-update-lock.php",
 				"to": "runtime/mu-plugins/cortext-update-lock.php"
 			}
@@ -82,7 +87,7 @@
 			],
 			"identity": "Automattic, Inc. (PZYM8XX95Q)",
 			"category": "public.app-category.productivity",
-			"minimumSystemVersion": "12.0.0",
+			"minimumSystemVersion": "13.0.0",
 			"hardenedRuntime": true,
 			"entitlements": "signing/entitlements.mac.plist",
 			"entitlementsInherit": "signing/entitlements.mac.plist",
@@ -106,6 +111,9 @@
 	},
 	"overrides": {
 		"minimatch@^9.0.0": "^11.0.1",
-		"minimatch@^10.0.0": "^11.0.1"
+		"minimatch@^10.0.0": "^11.0.1",
+		"node-gyp": "^13.2.0",
+		"semver@^7.0.0": "^7.8.6",
+		"tar": "^8.0.2"
 	}
 }

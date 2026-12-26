@@ -80,7 +80,8 @@ export default function Edit( { context, clientId } ) {
 	const { record: media } = useEntityRecord(
 		'root',
 		'media',
-		displayFeaturedId || 0
+		displayFeaturedId || 0,
+		{ enabled: Boolean( displayFeaturedId ) }
 	);
 	const { insertBlocks, removeBlock, updateBlockAttributes } =
 		useDispatch( blockEditorStore );

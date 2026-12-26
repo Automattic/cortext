@@ -128,6 +128,29 @@
 			"expected": "<a class=\"cortext-property__link\" href=\"https://example.com/a\" target=\"_blank\" rel=\"noopener noreferrer\">https://example.com/a</a>"
 		},
 		{
+			"name": "url with a title",
+			"config": {
+				"type": "url",
+				"format": {
+					"full_address": false
+				},
+				"url_title": "Tom & <Jerry"
+			},
+			"value": "https://github.com/a/b/issues/7",
+			"expected": "<a class=\"cortext-property__link\" href=\"https://github.com/a/b/issues/7\" title=\"https://github.com/a/b/issues/7\" target=\"_blank\" rel=\"noopener noreferrer\">#7 Tom &amp; &lt;Jerry</a>"
+		},
+		{
+			"name": "url waiting for its title",
+			"config": {
+				"type": "url",
+				"format": {
+					"full_address": false
+				}
+			},
+			"value": "https://www.example.com/a/",
+			"expected": "<a class=\"cortext-property__link\" href=\"https://www.example.com/a/\" title=\"https://www.example.com/a/\" target=\"_blank\" rel=\"noopener noreferrer\">example.com/a</a>"
+		},
+		{
 			"name": "urls from a rollup",
 			"config": {
 				"type": "url"

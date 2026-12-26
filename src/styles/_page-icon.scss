@@ -1,0 +1,4 @@
+// The page icon, for documents without one of their own. Masks a box of the
+// icon's size, which it fills as the other icons do.
+$image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M8.5 8.25H15.5M8.5 11.75H15.5M8.5 15.25H15.5M18.25 18V6C18.25 5.31 17.69 4.75 17 4.75H7C6.31 4.75 5.75 5.31 5.75 6V18C5.75 18.69 6.31 19.25 7 19.25H17C17.69 19.25 18.25 18.69 18.25 18Z'/%3E%3C/svg%3E");
+$mask: $image center / 137.5% no-repeat;

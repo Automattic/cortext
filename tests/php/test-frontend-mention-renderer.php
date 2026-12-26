@@ -135,7 +135,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		);
 	}
 
-	public function test_only_documents_outside_the_tree_get_the_row_icon(): void {
+	public function test_a_row_without_an_icon_is_drawn_as_a_page(): void {
 		$page_id = $this->create_document( 'Page' );
 		$row_id  = $this->create_document( 'Row' );
 		DocumentPlacement::place_outside_tree( $row_id );
@@ -147,8 +147,8 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 
 		$rendered = $this->renderer->refresh_mentions( $html );
 
-		$this->assertSame( 1, substr_count( $rendered, 'data-crtxt-icon-wp="listItem"' ) );
-		$this->assertMatchesRegularExpression( '/data-crtxt-mention="' . $row_id . '"[^>]*data-crtxt-icon-wp="listItem"/', $rendered );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $row_id . '"', $rendered );
+		$this->assertStringNotContainsString( 'data-crtxt-icon', $rendered );
 	}
 
 	public function test_deleted_target_renders_saved_label_as_missing_mention(): void {

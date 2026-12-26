@@ -313,7 +313,7 @@ describe( 'DocumentIcon', () => {
 
 	it( 'keeps glyph svgs from shrinking in flex containers', () => {
 		const stylesheet = readFileSync(
-			join( process.cwd(), 'src/components/DocumentIcon.scss' ),
+			join( process.cwd(), 'src/components/_document-icon.scss' ),
 			'utf8'
 		);
 

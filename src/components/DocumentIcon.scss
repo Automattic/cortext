@@ -1,20 +1,13 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "./document-icon" as icon;
 
 .cortext-document-icon {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: 0 0 auto;
-	line-height: 1;
-	vertical-align: middle;
+
+	@include icon.box;
 
 	&--emoji {
-		font-family:
-			"Apple Color Emoji",
-			"Segoe UI Emoji",
-			"Noto Color Emoji",
-			"Twemoji Mozilla",
-			sans-serif;
+
+		@include icon.emoji-font;
 	}
 
 	&--image {
@@ -24,11 +17,8 @@
 
 	&--fallback svg,
 	&--wp svg {
-		width: var(--cortext-document-icon-glyph-size);
-		min-width: var(--cortext-document-icon-glyph-size);
-		height: var(--cortext-document-icon-glyph-size);
-		flex: 0 0 var(--cortext-document-icon-glyph-size);
-		max-width: none;
+
+		@include icon.glyph;
 	}
 
 	// Keep the swatch underneath the image until the browser has painted it.

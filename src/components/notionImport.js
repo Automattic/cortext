@@ -61,8 +61,8 @@ export function retryWait( err, failures ) {
 }
 
 // The Notion token is saved per user on the server. These calls read,
-// save and remove it; responses report `{ connected, workspace_name,
-// connected_at }` and never carry the token back.
+// save and remove it; responses report `{ connected, needs_token,
+// workspace_name, connected_at }` and never carry the token back.
 const CONNECTION_PATH = '/cortext/v1/notion/connection';
 
 export function getConnection() {

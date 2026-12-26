@@ -5,8 +5,10 @@ on:
         branches: [main]
     pull_request:
 
+# A PR only needs its latest run. On main every commit gets its own group, so
+# each merge finishes its run.
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
     cancel-in-progress: true
 
 permissions:
@@ -88,7 +90,7 @@ jobs:
               working-directory: apps/desktop
               run: npm ci
 
-            # npm ci does not download Electron 42's binary, so install it
+            # npm ci does not download Electron's binary, so install it
             # separately for Playwright.
             - name: Install Electron binary
               working-directory: apps/desktop
@@ -106,7 +108,7 @@ jobs:
               uses: actions/cache@v6.1.0
               with:
                   path: apps/desktop/.snapshot-cache
-                  key: desktop-snapshot-cache-${{ hashFiles('apps/desktop/scripts/build-snapshot.mjs') }}
+                  key: desktop-snapshot-cache-${{ hashFiles('apps/desktop/scripts/downloads.mjs') }}
 
             - name: Build snapshot
               working-directory: apps/desktop
@@ -135,15 +137,12 @@ jobs:
         needs: changes
         if: needs.changes.outputs.desktop_changed == 'true'
         timeout-minutes: 90
-        env:
-            CORTEXT_STATIC_PHP_VERSION: '8.5'
-            CORTEXT_SPC_VERSION: '2.8.5'
         steps:
             - uses: actions/checkout@v7.0.1
 
             - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
               with:
-                  php-version: ${{ env.CORTEXT_STATIC_PHP_VERSION }}
+                  php-version: '8.5'
                   extensions: pdo_sqlite, sqlite3, mbstring, json, curl, openssl
                   tools: composer:v2
                   coverage: none
@@ -169,7 +168,7 @@ jobs:
               working-directory: apps/desktop
               run: npm ci
 
-            # npm ci does not download Electron 42's binary, so install it
+            # npm ci does not download Electron's binary, so install it
             # separately for Playwright.
             - name: Install Electron binary
               working-directory: apps/desktop
@@ -184,7 +183,7 @@ jobs:
               uses: actions/cache/restore@v6.1.0
               with:
                   path: apps/desktop/runtime/bin/php.exe
-                  key: desktop-runtime-php-${{ runner.os }}-${{ runner.arch }}-${{ env.CORTEXT_STATIC_PHP_VERSION }}-${{ env.CORTEXT_SPC_VERSION }}-${{ hashFiles('apps/desktop/scripts/install-runtime.mjs') }}
+                  key: desktop-runtime-php-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/scripts/install-runtime.mjs', 'apps/desktop/scripts/downloads.mjs') }}
 
             # Build PHP on a cache miss. The installer still checks cached binaries.
             - name: Build bundled PHP

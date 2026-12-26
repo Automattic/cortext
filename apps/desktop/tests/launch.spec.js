@@ -11,6 +11,7 @@
  */
 const { test, expect, _electron: electron } = require( '@playwright/test' );
 const { spawn } = require( 'node:child_process' );
+const { createHmac } = require( 'node:crypto' );
 const { once } = require( 'node:events' );
 const http = require( 'node:http' );
 const net = require( 'node:net' );
@@ -19,6 +20,7 @@ const {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
@@ -523,6 +525,21 @@ async function expectRuntimePortToBeFree( origin ) {
 		.toBe( true );
 }
 
+// The REST nonce WordPress would create from the keys in wp-config.php alone.
+function restNonceFromConfig( userDataPath ) {
+	const config = readFileSync(
+		path.join( userDataPath, 'site/wordpress/wp-config.php' ),
+		'utf8'
+	);
+	const key = ( name ) =>
+		config.match( new RegExp( `'${ name }', '(.*?)'` ) )[ 1 ];
+	const tick = Math.ceil( Date.now() / 1000 / ( 12 * 60 * 60 ) );
+	return createHmac( 'md5', key( 'NONCE_KEY' ) + key( 'NONCE_SALT' ) )
+		.update( `${ tick }|wp_rest|1|` )
+		.digest( 'hex' )
+		.slice( -12, -2 );
+}
+
 test( 'opens Cortext and rejects untrusted runtime requests', async () => {
 	const occupiedPortServer = http.createServer( ( _request, response ) => {
 		response.writeHead( 200 );
@@ -920,6 +937,166 @@ test( 'reloads, preserves preferences, and exits with its window', async () => {
 		if ( relaunchedApp ) {
 			await relaunchedApp.close();
 		}
+		if ( runtimeOrigin ) {
+			await expectRuntimePortToBeFree( runtimeOrigin );
+		}
+	}
+} );
+
+async function openDocument( app, window, id ) {
+	await window.goto(
+		new URL( `/wp-admin/admin.php?page=cortext&p=/${ id }`, window.url() )
+			.href
+	);
+	await waitForCortextShell( app );
+}
+
+test( 'saves what was typed right before quitting', async () => {
+	let { app, userDataPath } = await launchDesktopApp();
+
+	try {
+		let window = await waitForCortextShell( app );
+		runtimeOrigin = new URL( window.url() ).origin;
+		// The tour would cover the document.
+		await window.evaluate( () =>
+			window.wp.apiFetch( {
+				path: '/cortext/v1/tour',
+				method: 'PUT',
+				data: { off: true, done: [] },
+			} )
+		);
+		const { id } = await window.evaluate( () =>
+			window.wp.apiFetch( {
+				path: '/wp/v2/crtxt_documents',
+				method: 'POST',
+				data: {
+					title: 'Last words',
+					content:
+						'<!-- wp:paragraph --><p>First</p><!-- /wp:paragraph -->',
+					status: 'private',
+				},
+			} )
+		);
+		let expected = 'First';
+
+		for ( const [ words, leave ] of [
+			[
+				' quit',
+				() => app.evaluate( ( { app: desktop } ) => desktop.quit() ),
+			],
+			[
+				' close',
+				() =>
+					app.evaluate( ( { BrowserWindow } ) =>
+						BrowserWindow.getAllWindows()[ 0 ].close()
+					),
+			],
+		] ) {
+			await openDocument( app, window, id );
+			await window
+				.frameLocator(
+					'.cortext-workspace__pane[data-active="true"] iframe[name="editor-canvas"]'
+				)
+				.getByText( expected, { exact: true } )
+				.click();
+			await window.keyboard.press( 'End' );
+			await window.keyboard.type( words );
+			const exited = waitForProcessExit( app );
+			await leave();
+			await exited;
+			expected += words;
+
+			( { app } = await launchDesktopApp( userDataPath ) );
+			window = await waitForCortextShell( app );
+			const content = await window.evaluate(
+				async ( documentId ) =>
+					(
+						await window.wp.apiFetch( {
+							path: `/wp/v2/crtxt_documents/${ documentId }?context=edit`,
+						} )
+					).content.raw,
+				id
+			);
+			expect( content ).toContain( `<p>${ expected }</p>` );
+		}
+	} finally {
+		await app.close();
+		await expectRuntimePortToBeFree( runtimeOrigin );
+	}
+} );
+
+test( 'REST requests use a nonce from the current launch', async () => {
+	const { app, userDataPath } = await launchDesktopApp();
+	try {
+		const window = await waitForCortextShell( app );
+		runtimeOrigin = new URL( window.url() ).origin;
+		const statusWith = ( params ) =>
+			window.evaluate( async ( query ) => {
+				const url = `/?rest_route=/wp/v2/users/me${ query }`;
+				return ( await fetch( url ) ).status;
+			}, params );
+
+		expect( await statusWith( '' ) ).toBe( 401 );
+		expect(
+			await statusWith(
+				`&_wpnonce=${ restNonceFromConfig( userDataPath ) }`
+			)
+		).toBe( 403 );
+
+		// The app gets a new nonce when its own has expired, as after days open.
+		for ( const parse of [ true, false ] ) {
+			const name = await window.evaluate( async ( parseResponse ) => {
+				const { apiFetch } = window.wp;
+				apiFetch.nonceMiddleware.nonce = 'expired';
+				const result = await apiFetch( {
+					path: '/wp/v2/users/me?context=edit',
+					parse: parseResponse,
+				} );
+				return ( parseResponse ? result : await result.json() )
+					.username;
+			}, parse );
+			expect( name ).toBe( 'admin' );
+		}
+	} finally {
+		await app.close();
+		if ( runtimeOrigin ) {
+			await expectRuntimePortToBeFree( runtimeOrigin );
+		}
+	}
+} );
+
+test( 'public addresses open the app', async () => {
+	const { app } = await launchDesktopApp();
+	try {
+		const window = await waitForCortextShell( app );
+		runtimeOrigin = new URL( window.url() ).origin;
+		const { id, slug } = await window.evaluate( () =>
+			window.wp.apiFetch( {
+				path: '/wp/v2/crtxt_documents',
+				method: 'POST',
+				data: { title: 'Public address', status: 'private' },
+			} )
+		);
+		for ( const address of [
+			'/',
+			'/?post_type=crtxt_document&crtxt_document=',
+			`/?p=${ id }&post_type=crtxt_document`,
+			`/?p=${ id }&post_type=crtxt_document&crtxt_document=`,
+			`/?name=${ slug }&post_type=crtxt_document&crtxt_document=`,
+			'/?s=Public',
+			'/?feed=rss2',
+			'/?p=999999',
+		] ) {
+			const url = await window.evaluate(
+				async ( target ) => ( await fetch( target ) ).url,
+				address
+			);
+			expect( new URL( url ).pathname, address ).toBe(
+				'/wp-admin/admin.php'
+			);
+		}
+	} finally {
+		await app.close();
 		if ( runtimeOrigin ) {
 			await expectRuntimePortToBeFree( runtimeOrigin );
 		}

@@ -1,7 +1,13 @@
 /**
  * Tests for `src/components/board/BoardLayout.js`.
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react';
 
 import BoardLayout from '../../../../src/components/board/BoardLayout';
 
@@ -74,6 +80,40 @@ describe( 'BoardLayout', () => {
 		expect( screen.getByText( 'Draft' ) ).toBeInTheDocument();
 		const done = screen.getByRole( 'region', { name: 'Done' } );
 		expect( done.querySelector( '.cortext-board__card-field' ) ).toBeNull();
+	} );
+
+	it( 'does not open a row when Escape cancels its drag and the pointer lets go', async () => {
+		const onOpenRow = renderBoard( { onMoveRow: jest.fn() } );
+		const card = screen
+			.getByRole( 'button', { name: 'Write spec' } )
+			.closest( '.cortext-board__card' );
+		const pointer = ( type, target, props = {} ) => {
+			// jsdom has no PointerEvent, and dnd-kit asks for the main pointer.
+			const event = new window.MouseEvent( type, {
+				bubbles: true,
+				button: 0,
+				...props,
+			} );
+			Object.assign( event, { isPrimary: true, pointerType: 'mouse' } );
+			fireEvent( target, event );
+		};
+
+		pointer( 'pointerdown', card );
+		pointer( 'pointermove', document, { clientX: 20 } );
+		await waitFor( () => expect( card ).toHaveClass( 'is-dragging' ) );
+		fireEvent.keyDown( document, { key: 'Escape', code: 'Escape' } );
+		await waitFor( () => expect( card ).not.toHaveClass( 'is-dragging' ) );
+		// dnd-kit stops the click itself for 50ms.
+		await new Promise( ( resolve ) => setTimeout( resolve, 80 ) );
+		pointer( 'pointerup', card );
+		fireEvent.click( card, { detail: 1 } );
+		expect( onOpenRow ).not.toHaveBeenCalled();
+
+		// The next click opens it.
+		pointer( 'pointerdown', card );
+		pointer( 'pointerup', card );
+		fireEvent.click( card, { detail: 1 } );
+		expect( onOpenRow ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'opens a row from its title or a click on the card', () => {

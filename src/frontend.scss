@@ -14,18 +14,21 @@
 @use "./blocks/to-do-list/style" as to-do-list;
 @use "./blocks/callout/style" as callout;
 @use "./blocks/bookmark/style" as bookmark;
+@use "./blocks/document-cover/banner" as cover;
 @use "./blocks/document-icon/style" as document-icon;
+@use "./components/document-icon" as icon;
 @use "./components/mention/person-mention";
 @use "./components/mention/link-mention";
+@use "./styles/list-one-line";
 @use "./styles/property-reference";
 @use "./components/fields/Chip" as chip;
+@use "./components/fields/url-link";
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
-@use "./components/mention/collection-color" as mention;
+@use "./components/mention/document-mention";
 @use "./components/appearance/tiles";
 @use "./components/ReaderAppearance";
 @use "./components/relations/relation-refs";
-
-$mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
+@use "./components/SubItemsToggle";
 
 .cortext-public-page {
 	margin: 0;
@@ -113,84 +116,8 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 }
 
 .cortext-mention {
-	display: inline;
-	position: relative;
-	padding: 0 0.18em 0 1.35em;
-	border-radius: 3px;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	line-height: inherit;
-	text-decoration-line: underline;
-	text-decoration-thickness: 0.06em;
-	text-underline-offset: 0.12em;
-	vertical-align: baseline;
-	white-space: nowrap;
-	box-decoration-break: clone;
-	-webkit-box-decoration-break: clone;
-	user-select: text;
-	-webkit-user-select: text;
 
-	&::before {
-		content: "";
-		display: inline-block;
-		position: absolute;
-		top: 50%;
-		left: 0.18em;
-		width: 0.95em;
-		height: 0.95em;
-		background: var(--cortext-mention-icon-color, currentcolor);
-		line-height: 1;
-		opacity: 0.7;
-		transform: translateY(-50%);
-		-webkit-mask:
-			var(--cortext-mention-icon-mask, $mention-document-icon)
-			center / contain no-repeat;
-		mask:
-			var(--cortext-mention-icon-mask, $mention-document-icon) center /
-			contain no-repeat;
-	}
-
-	&[data-crtxt-icon-emoji]::before {
-		content: attr(data-crtxt-icon-emoji);
-		width: 0.95em;
-		height: auto;
-		background: none;
-		opacity: 1;
-		line-height: 1;
-		text-align: center;
-		-webkit-mask: none;
-		mask: none;
-	}
-
-	&[data-crtxt-icon-image]::before {
-		border-radius: 2px;
-		background:
-			var(--cortext-mention-icon-image) center / cover
-			no-repeat;
-		opacity: 1;
-		-webkit-mask: none;
-		mask: none;
-	}
-
-	&:hover {
-		background: var(--cortext-gray-100);
-		color: inherit;
-		text-decoration: none;
-	}
-
-	&:focus-visible {
-		outline: var(--cortext-focus-ring);
-		outline-offset: 1px;
-	}
-
-	@include mention.collection-color;
-
-	&--missing {
-		color: var(--cortext-gray-700);
-		background: transparent;
-		text-decoration: line-through;
-	}
+	@include document-mention.styles;
 }
 
 // Following the site, the page's text and background are the theme's.
@@ -245,42 +172,23 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 // -- Document identity: cover and icon (PHP-rendered markup) -------------
 // tech-debt.md#td-published-styles-second-copy
 // The cover/icon render callbacks emit these persisted classes on the public
-// page. The icon block's layout is shared with the editor
-// (blocks/document-icon/_style.scss); the editor styles the cover from its
-// block edit partial, which the front end doesn't load, so its rules live
-// here too.
+// page. What the editor draws the same way comes from shared partials; the
+// icon's image sizes are still set on each side.
 
 .cortext-document-cover-block {
-	position: relative;
-	height: clamp(140px, 26vh, 260px);
 	margin: 0;
 
-	&__image,
-	img {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
+	@include cover.banner;
 }
 
 .cortext-document-icon {
 	--cortext-document-icon-glyph-size: 44px;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: 0 0 auto;
-	line-height: 1;
-	vertical-align: middle;
+
+	@include icon.box;
 
 	&--emoji {
-		// prettier-ignore
-		font-family:
-			"Apple Color Emoji",
-			"Segoe UI Emoji",
-			"Noto Color Emoji",
-			"Twemoji Mozilla",
-			sans-serif;
+
+		@include icon.emoji-font;
 	}
 
 	&--image {
@@ -302,11 +210,8 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	}
 
 	&--wp svg {
-		width: var(--cortext-document-icon-glyph-size);
-		min-width: var(--cortext-document-icon-glyph-size);
-		height: var(--cortext-document-icon-glyph-size);
-		flex: 0 0 var(--cortext-document-icon-glyph-size);
-		max-width: none;
+
+		@include icon.glyph;
 		// Admin themes svg fill to currentColor globally; the public page
 		// doesn't, so the saved icon color wouldn't reach the glyph otherwise.
 		fill: currentcolor;
@@ -326,19 +231,66 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	z-index: 2;
 }
 
-// A related document readers can't open draws no arrow: the arrow says it
-// opens. The editor's chips keep theirs.
+// A related document readers can't open shows only its title. The editor's
+// chips keep the page icon.
 .cortext-public-page span.cortext-property__relation::before {
 	content: none;
 }
 
-// A row readers can open, in the text's color until pointed at.
+// The document icon's sizes at the head of a page, scaled down for a chip.
+.cortext-property__relation .cortext-relation-icon {
+	margin-inline-end: 6px;
+	vertical-align: text-bottom;
+
+	.cortext-document-icon {
+		--cortext-document-icon-glyph-size: 22px;
+
+		width: 16px;
+		height: 16px;
+		font-size: 14px;
+	}
+}
+
+// Inline, so a long title wraps or gets cut as it does without an icon.
+.cortext-public-row-icon {
+	display: inline-flex;
+	flex: 0 0 auto;
+	margin-inline-end: 6px;
+	vertical-align: text-bottom;
+
+	// A table's cell is a flex box, so it centers on the title's first line.
+	.dataviews-view-table__cell-content-wrapper > & {
+		align-items: center;
+		height: 1lh;
+	}
+
+	// As in the app, a list row's cover takes the icon's place.
+	.dataviews-view-list__media-wrapper:has(img) + .dataviews-view-list__field-wrapper & {
+		display: none;
+	}
+}
+
+// A title next to the arrow of a view that nests sub-items.
+.cortext-public-title {
+	align-self: center;
+	min-width: 0;
+
+	&__error {
+		display: block;
+		color: var(--cortext-text-muted);
+		font-size: $font-size-x-small;
+	}
+}
+
+// A row readers can open, in the text's color until pointed at. Pointed
+// at, too: a theme's own link hover color is meant for its background.
 .cortext-public-row-link {
 	color: inherit;
 	text-decoration: none;
 
 	&:hover,
 	&:focus-visible {
+		color: inherit;
 		text-decoration: underline;
 		text-underline-offset: 2px;
 	}
@@ -365,12 +317,121 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	color: var(--cortext-gray-900);
 }
 
+// Takes focus after Retry, so keyboard users stay on the view.
+.cortext-public-data-view:focus {
+	outline: none;
+}
+
 .cortext-public-data-view-error {
+	margin-bottom: $grid-unit-20;
 	padding: $grid-unit-20;
 	border: $border-width solid var(--cortext-gray-200);
 	border-radius: 4px;
 	color: var(--cortext-gray-700);
 	background: var(--cortext-canvas-surface);
+}
+
+.cortext-public-data-view-error__retry {
+	padding: 0;
+	border: 0;
+	color: inherit;
+	background: none;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+// The app's shell gives the components its accent. Here a calendar's buttons
+// take the accent made to read as text on its surface. Pointed at, they go
+// toward the strong text, since the tint under them takes some contrast.
+.cortext-public-data-view .cortext-calendar {
+	--wp-components-color-accent: var(--cortext-accent-text);
+	--wp-components-color-accent-darker-20: color-mix(in srgb, var(--cortext-accent-text) 70%, var(--cortext-text-strong));
+	--focus-color: var(--cortext-accent-text);
+
+	// A theme may paint any button it points at, as Twenty Nineteen does in
+	// near-black, under text meant for the calendar's surface.
+	.components-button:not(.is-pressed, .is-secondary, .is-tertiary) {
+		background: transparent;
+	}
+}
+
+// Covers in a published list are as big as its density. A row without one
+// keeps their space.
+.cortext-public-data-view .dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
+	--cortext-sub-item-cover-room: calc(48px + var(--wpds-dimension-gap-md));
+
+	> :has(> .dataviews-view-list__field-wrapper) {
+		position: relative;
+	}
+
+	.dataviews-view-list__media-wrapper {
+		position: absolute;
+		top: 0;
+		inset-inline-start: var(--cortext-sub-item-title-start);
+		transform: none;
+
+		+ .dataviews-view-list__field-wrapper .cortext-title-cell__sub-items-toggle {
+			margin-inline-end: var(--cortext-sub-item-cover-room);
+		}
+	}
+
+	.has-compact-density & {
+		--cortext-sub-item-cover-room: calc(var(--wpds-dimension-size-md) + var(--wpds-dimension-gap-md));
+	}
+
+	.has-comfortable-density & {
+		--cortext-sub-item-cover-room: calc(64px + var(--wpds-dimension-gap-md));
+	}
+}
+
+// A published list has its title and fields on one line, as in the app, when
+// the list itself has room: the page's theme decides how wide it is.
+.cortext-public-data-view {
+
+	.dataviews-view-list {
+		container: cortext-list / inline-size;
+	}
+
+	// As in the app, a field with no value takes no space.
+	.dataviews-view-list__field:has(.dataviews-view-list__field-value:empty) {
+		display: none;
+	}
+
+	@container cortext-list (min-width: 480px) {
+
+		@include list-one-line.layout;
+
+		// `div` is there to match DataViews' own density rules.
+		.dataviews-view-list div[role="row"] .dataviews-view-list__item-wrapper {
+			padding-block: $grid-unit-10;
+		}
+
+		// Without a cover, a row is as tall as its text.
+		.dataviews-view-list div[role="row"] .dataviews-view-list__field-wrapper:first-child {
+			min-height: 0;
+		}
+
+		// With nothing next to it, a title takes the whole row.
+		.dataviews-view-list__field-wrapper:not(:has(.dataviews-view-list__field-value:not(:empty))) {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	// Narrower, the fields go under the title.
+	@container cortext-list (max-width: 479.98px) {
+
+		.dataviews-view-list__item-wrapper:has(.cortext-title-cell--nested) {
+
+			.dataviews-view-list__fields {
+				padding-inline-start: var(--cortext-sub-item-title-start);
+			}
+
+			.dataviews-view-list__media-wrapper + .dataviews-view-list__field-wrapper .dataviews-view-list__fields {
+				padding-inline-start: calc(var(--cortext-sub-item-title-start) + var(--cortext-sub-item-cover-room));
+			}
+		}
+	}
 }
 
 // DataView block layout on the public side.
@@ -608,20 +669,27 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 
 		@include chip.shape;
 	}
+
+	// The chip's own gap spaces it here.
+	.cortext-property__relation .cortext-relation-icon {
+		margin-inline-end: 0;
+	}
 }
 
-// A row's page beside the published page, as the app's peek.
+// A row's page beside the published page, as the app's peek. It lies over
+// the site's own fixed parts, like a sticky header, and under the admin
+// bar, which WordPress keeps at 99999.
 .cortext-public-peek {
 	position: fixed;
-	inset-block: 0;
+	inset-block: var(--wp-admin--admin-bar--height, 0) 0;
 	inset-inline-end: 0;
-	z-index: 99;
+	z-index: 99998;
 	box-sizing: border-box;
 	width: min(720px, 100vw - #{$grid-unit-60});
 	overflow-y: auto;
-	// The site's theme draws pages that keep it, from its `base` color where
-	// it has one; the Cortext look, its own.
-	background: var(--wp--preset--color--base, #fff);
+	// The site's theme draws pages that keep it, on the page's color
+	// (PublicPeek); the Cortext look, its own.
+	background: var(--cortext-public-peek-surface, var(--wp--preset--color--base, #fff));
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), -12px 0 40px rgba(0, 0, 0, 0.12);
 	outline: 0;
 
@@ -643,6 +711,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		gap: $grid-unit-05;
 		padding: $grid-unit-10 $grid-unit-15;
 		background: inherit;
+
+		// In the panel's text color, which follows the site's, instead of
+		// the components' dark gray.
+		.components-button {
+			color: inherit;
+		}
 	}
 
 	&__loading {

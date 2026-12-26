@@ -34,7 +34,11 @@
 		min-width: 0;
 		padding: $grid-unit-10;
 		border-radius: var(--cortext-card-radius, 6px);
+		// The column and its cards draw on Cortext's surfaces, so they take
+		// Cortext's text too: on a published page, the site's text color
+		// may be meant for a dark background.
 		background: var(--cortext-gray-100);
+		color: var(--cortext-text);
 		transition: box-shadow var(--cortext-transition-fast) ease;
 
 		&.is-drop-target {
@@ -100,9 +104,14 @@
 		}
 
 		// While its copy follows the pointer, the card leaves its column; the
-		// placeholder holds its place instead.
+		// placeholder holds its place instead. It takes no room rather than
+		// not being there, so the handle of a keyboard drag keeps the focus.
 		&.is-dragging {
-			display: none;
+			position: absolute;
+			width: 0;
+			height: 0;
+			border: 0;
+			opacity: 0;
 		}
 
 		&.is-overlay {
@@ -177,6 +186,9 @@
 	}
 
 	&__card-title {
+		// Keeps the hidden "(untitled)" inside the card. Otherwise a card
+		// scrolled out of view makes the page around the board scroll too.
+		position: relative;
 		display: block;
 		flex: 1 1 auto;
 		min-width: 0;

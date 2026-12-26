@@ -5,9 +5,13 @@
 
 	@include list-pane.pane;
 
-	&__na {
+	&__name {
 		display: inline-flex;
 		align-items: center;
-		gap: $grid-unit-05;
+		gap: $grid-unit-10;
+	}
+
+	&__muted {
+		color: var(--cortext-list-pane-text-muted);
 	}
 }

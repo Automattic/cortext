@@ -1,11 +1,5 @@
 import { __, sprintf } from '@wordpress/i18n';
-import {
-	Button,
-	Dropdown,
-	MenuGroup,
-	MenuItem,
-	TextControl,
-} from '@wordpress/components';
+import { Button, Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	backup,
@@ -19,25 +13,23 @@ import {
 	moveTo,
 	page,
 	pencil,
+	people as peopleIcon,
 	plus,
 	starEmpty,
 	starFilled,
 	trash as trashIcon,
 	unlock,
 } from '@wordpress/icons';
-import { useDispatch } from '@wordpress/data';
-import { store as interfaceStore } from '@wordpress/interface';
-import { useDraggable, useDroppable } from '@dnd-kit/core';
+import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
+import { openDocumentVisibility } from '../DocumentVisibilityHost';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
-import {
-	INSPECTOR_SCOPE,
-	REVISION_HISTORY_PANEL,
-} from '../editorPanelConstants';
+import { openHistory } from '../../hooks/historyRequest';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 import { isComposingEvent } from '../../utils/keyboard';
+import { isPressAndHold } from './dragSensors';
 
 /**
  * The copy of a sidebar row that follows the pointer or the keyboard while
@@ -51,23 +43,27 @@ import { isComposingEvent } from '../../utils/keyboard';
  */
 export function DocumentRowDragCopy( { record, depth, copyRef } ) {
 	const { title, icon } = useDocumentRecord( record );
+	// The library measures the outer box to place the copy and to find what
+	// it's over, so only the inner one can be drawn off the place.
 	return (
-		<div className="cortext-drag-lift cortext-sidebar__drag-lift">
-			<div
-				ref={ copyRef }
-				className="cortext-sidebar__row cortext-sidebar__drag-copy"
-				style={ { '--cortext-depth': depth } }
-			>
-				<span
-					className="cortext-sidebar__chevron cortext-sidebar__chevron--placeholder"
-					aria-hidden="true"
-				/>
-				<span className="cortext-sidebar__icon" aria-hidden="true">
-					{ icon }
-				</span>
-				<span className="cortext-sidebar__drag-copy-title">
-					{ title }
-				</span>
+		<div className="cortext-sidebar__drag-box">
+			<div className="cortext-drag-lift cortext-sidebar__drag-lift cortext-sidebar__drag-lift--aside">
+				<div
+					ref={ copyRef }
+					className="cortext-sidebar__row cortext-sidebar__drag-copy"
+					style={ { '--cortext-depth': depth } }
+				>
+					<span
+						className="cortext-sidebar__chevron cortext-sidebar__chevron--placeholder"
+						aria-hidden="true"
+					/>
+					<span className="cortext-sidebar__icon" aria-hidden="true">
+						{ icon }
+					</span>
+					<span className="cortext-sidebar__drag-copy-title">
+						{ title }
+					</span>
+				</div>
 			</div>
 		</div>
 	);
@@ -148,7 +144,6 @@ export default function DocumentRow( {
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
-	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	// The sidebar doesn't list what's under a row, so it adds nothing there.
 	const canAddInside = features.hierarchy && features.canCreateChild;
 
@@ -203,13 +198,10 @@ export default function DocumentRow( {
 		onAutoRenameConsumed,
 	] );
 
-	// TextControl keeps the real input inside its wrapper; focus and select
-	// that inner input when rename mode opens.
 	useEffect( () => {
-		if ( isRenaming && renameInputRef.current ) {
-			const input = renameInputRef.current.querySelector( 'input' );
-			input?.focus();
-			input?.select();
+		if ( isRenaming ) {
+			renameInputRef.current?.focus();
+			renameInputRef.current?.select();
 		}
 	}, [ isRenaming ] );
 
@@ -234,6 +226,13 @@ export default function DocumentRow( {
 	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
 	const [ menuAnchor, setMenuAnchor ] = useState( null );
 
+	const openMenuAt = useCallback( ( x, y ) => {
+		setMenuAnchor( {
+			getBoundingClientRect: () => new window.DOMRect( x, y, 0, 0 ),
+		} );
+		setIsMenuOpen( true );
+	}, [] );
+
 	// Right-click opens the actions menu at the cursor. The rename input
 	// keeps the browser menu for copy, paste and spellcheck. The menu is
 	// portaled but still bubbles through React, so right-clicks inside it
@@ -247,12 +246,24 @@ export default function DocumentRow( {
 			return;
 		}
 		event.preventDefault();
-		const { clientX: x, clientY: y } = event;
-		setMenuAnchor( {
-			getBoundingClientRect: () => new window.DOMRect( x, y, 0, 0 ),
-		} );
-		setIsMenuOpen( true );
+		// A finger that holds a row may be about to move it, so its menu waits
+		// until it lets go.
+		if ( event.nativeEvent.pointerType !== 'touch' ) {
+			openMenuAt( event.clientX, event.clientY );
+		}
 	}
+
+	useDndMonitor( {
+		onDragEnd( event ) {
+			if (
+				event.active.data.current?.pageId === recordId &&
+				isPressAndHold( event )
+			) {
+				const { clientX, clientY } = event.activatorEvent.touches[ 0 ];
+				openMenuAt( clientX, clientY );
+			}
+		},
+	} );
 
 	// Drag source. The existing DnD hook still expects page:/collection:
 	// prefixes, so keep that id shape while the row itself stays shared.
@@ -347,15 +358,15 @@ export default function DocumentRow( {
 					</span>
 
 					{ isRenaming ? (
-						<div
-							ref={ renameInputRef }
-							className="cortext-sidebar__rename"
-						>
-							<TextControl
-								__nextHasNoMarginBottom
-								size="compact"
+						<div className="cortext-sidebar__rename">
+							<input
+								ref={ renameInputRef }
+								type="text"
+								aria-label={ __( 'Document title', 'cortext' ) }
 								value={ draftTitle }
-								onChange={ setDraftTitle }
+								onChange={ ( e ) =>
+									setDraftTitle( e.target.value )
+								}
 								onBlur={ commitRename }
 								onKeyDown={ ( e ) => {
 									e.stopPropagation();
@@ -371,6 +382,7 @@ export default function DocumentRow( {
 									}
 								} }
 								onPointerDown={ ( e ) => e.stopPropagation() }
+								onTouchStart={ ( e ) => e.stopPropagation() }
 							/>
 						</div>
 					) : (
@@ -611,14 +623,23 @@ export default function DocumentRow( {
 										icon={ backup }
 										onClick={ () => {
 											onSelect( record );
-											enableComplementaryArea(
-												INSPECTOR_SCOPE,
-												REVISION_HISTORY_PANEL
-											);
+											openHistory( recordId );
 											onClose();
 										} }
 									>
 										{ __( 'History', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon={ peopleIcon }
+										onClick={ () => {
+											openDocumentVisibility( recordId );
+											onClose();
+										} }
+									>
+										{ __(
+											'Who can see this document?',
+											'cortext'
+										) }
 									</MenuItem>
 									<MenuItem
 										icon={ archiveIcon }
@@ -643,7 +664,6 @@ export default function DocumentRow( {
 							</>
 						) }
 					/>
-
 					{ /* Drop zones overlay the row. pointer-events are off
 					     so they don't block clicks when idle. */ }
 					<div

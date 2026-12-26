@@ -16,8 +16,8 @@ import '../components/dropLanding.scss';
 
 /**
  * Lands a drop made with a drag overlay: the copy slides to its place while
- * it straightens from any tilt, the item shows up under it, then only the
- * copy's lifted look fades, so removing it changes nothing on screen.
+ * it straightens from any tilt or offset, the item shows up under it, then
+ * only the copy's lifted look fades, so removing it changes nothing on screen.
  *
  * Call `prepareLanding` when a drag ends or is cancelled, and pass
  * `dropAnimation` to the drag overlay. Without motion, the drop lands at
@@ -156,9 +156,12 @@ export default function useDropLanding( { getTarget } = {} ) {
 						options
 					)
 				),
-				// From the tilt the stylesheet gives it, if any.
+				// From the tilt and the offset the stylesheet gives it, if any.
 				waitForAnimation(
-					lifted?.animate( [ { rotate: '0deg' } ], options )
+					lifted?.animate(
+						[ { rotate: '0deg', translate: '0px 0px' } ],
+						options
+					)
 				),
 			] );
 		}

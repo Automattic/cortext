@@ -1,4 +1,5 @@
 import {
+	GRAPH_URI,
 	IMPORT_URI,
 	PUBLISHED_DOCUMENTS_URI,
 	SETTINGS_EXPERIMENTS_URI,
@@ -20,6 +21,7 @@ const STATIC_PANES = new Set( [
 	'empty',
 	'published',
 	'traits',
+	'graph',
 	'experiments',
 	'usage-stats',
 	'import',
@@ -31,13 +33,19 @@ const STATIC_PANES = new Set( [
 export function parseTarget( splat, options = {} ) {
 	const { publicWebAffordances = true } = options;
 	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
-		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
+		// Where publishing is off, `empty` leads to the home.
+		return { kind: publicWebAffordances ? 'published' : 'empty', tail: '' };
 	}
 	if ( splat === IMPORT_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
 	}
 	if ( splat === TRAITS_URI ) {
 		return { kind: 'traits', tail: '' };
+	}
+	// `graph/<id>` opens the graph on that document.
+	if ( splat === GRAPH_URI || splat.startsWith( `${ GRAPH_URI }/` ) ) {
+		const focusId = Number( parseSplatUri( splat ).tail ) || null;
+		return { kind: 'graph', tail: '', focusId };
 	}
 	if ( splat === SETTINGS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
@@ -52,10 +60,7 @@ export function parseTarget( splat, options = {} ) {
 		return { kind: 'usage-stats', tail: '' };
 	}
 	if ( splat === SETTINGS_PUBLISHED_URI ) {
-		if ( ! publicWebAffordances ) {
-			return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
-		}
-		return { kind: 'published', tail: '' };
+		return { kind: 'redirect', to: PUBLISHED_DOCUMENTS_URI, tail: '' };
 	}
 	const templates = parseTemplatesUri( splat );
 	if ( templates?.list ) {
@@ -163,7 +168,10 @@ export function reducer( state, action ) {
 			}
 			return {
 				...state,
-				active: { kind: 'document-not-found' },
+				active: {
+					kind: 'document-not-found',
+					forbidden: Boolean( action.forbidden ),
+				},
 			};
 		}
 

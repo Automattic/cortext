@@ -130,6 +130,10 @@ merge the result if it changed: `npm run generate:wp-colors -- <WordPress
 folder> <Gutenberg folder>` (see "WordPress components" in
 [theming.md](theming.md)).
 
+If the samples changed since the last release, also make the demo's library again
+with `pnpm run demo:samples` and merge it. "Prepare release" checks it (see
+"Sample library" in [playground.md](playground.md)).
+
 Releases run from the Actions tab, through the "Prepare release" workflow
 (`.github/workflows/release.yml`). It takes a `milestone`, a `prerelease` flag,
 and a `dry_run` flag. The milestone is the release version, such as `0.1.1` or
@@ -257,7 +261,8 @@ plugin ZIP:
 -   `Cortext-<version>-arm64.dmg`, for first installs
 -   `Cortext-<version>-arm64-mac.zip` and its `.blockmap`, which Squirrel.Mac
     installs on update
--   `latest-mac.yml`, the update feed that points apps at the zip
+-   `latest-mac.yml`, the update feed that points apps at the zip and keeps
+    Macs older than macOS 13 on the version they have
 
 Release notes should tell people to move Cortext to Applications; in-place
 updates depend on that.

@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "./banner" as cover;
 
 // Page cover: full-width banner image with hover-revealed controls. The
 // wrapper class lives on both the editor (useBlockProps in edit.js) and
@@ -10,16 +11,8 @@
 // 0 height while `useEntityRecord` was still resolving, then expanded
 // when the image arrived, pushing everything below it down.
 .cortext-document-cover-block {
-	position: relative;
-	height: clamp(140px, 26vh, 260px);
 
-	&__image,
-	img {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
+	@include cover.banner;
 
 	&__controls {
 		position: absolute;

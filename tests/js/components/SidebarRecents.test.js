@@ -27,8 +27,6 @@ jest.mock( '@wordpress/components', () => ( {
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
-	customPostType: 'custom-post-type',
-	listItem: 'list-item',
 	table: 'table',
 	Icon: ( { icon } ) => <span data-testid={ `icon-${ icon }` } />,
 } ) );
@@ -116,21 +114,6 @@ describe( 'SidebarRecents animation', () => {
 		rerender( <SidebarRecents /> );
 
 		expect( window.Element.prototype.animate ).not.toHaveBeenCalled();
-	} );
-
-	it( 'hides archived recents without removing them from the source list', () => {
-		mockRecents = [ pageRecent( 1, 'Alpha' ), pageRecent( 2, 'Beta' ) ];
-		const { rerender } = render(
-			<SidebarRecents hiddenDocumentIds={ new Set( [ 1 ] ) } />
-		);
-
-		expect( screen.queryByText( 'Alpha' ) ).not.toBeInTheDocument();
-		expect( screen.getByText( 'Beta' ) ).toBeInTheDocument();
-		expect( mockRecents ).toHaveLength( 2 );
-
-		rerender( <SidebarRecents hiddenDocumentIds={ new Set() } /> );
-
-		expect( screen.getByText( 'Alpha' ) ).toBeInTheDocument();
 	} );
 
 	it( 'animates rows that reposition after initial load', () => {
@@ -274,8 +257,6 @@ describe( 'SidebarRecents animation', () => {
 	} );
 
 	it( 'shows a row recent with its custom icon when set', () => {
-		// A row that has a `cortext_document_icon` stored renders that glyph
-		// instead of the generic list-item fallback.
 		const row = rowRecent( 11, 'Ada Lovelace', 'People' );
 		row.icon = JSON.stringify( { type: 'wp', name: 'people' } );
 		mockRecents = [ row ];
@@ -286,8 +267,5 @@ describe( 'SidebarRecents animation', () => {
 		expect(
 			container.querySelector( '[data-testid="document-icon"]' )
 		).toBeInTheDocument();
-		expect(
-			container.querySelector( '[data-testid="icon-list-item"]' )
-		).toBeNull();
 	} );
 } );

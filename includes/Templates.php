@@ -11,14 +11,18 @@ namespace Cortext;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\FieldDefaults;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PersonGuests;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Frontend\PropertyRenderer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Template as TemplatePostType;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitHierarchy;
 use WP_Error;
 use WP_Post;
@@ -28,7 +32,7 @@ final class Templates {
 	public const KIND_PAGE = 'page';
 	public const KIND_ROW  = 'row';
 
-	private const TEMPLATE_HEADER_BLOCKS = array(
+	public const HEADER_BLOCKS = array(
 		'core/post-title',
 		'cortext/document-cover',
 		'cortext/document-icon',
@@ -50,6 +54,14 @@ final class Templates {
 
 		$sanitized = array();
 		foreach ( $value as $key => $raw ) {
+			if ( is_string( $key ) && PersonGuests::field_id_for_key( $key ) > 0 ) {
+				$sanitized[ $key ] = PersonGuests::normalize( $raw );
+				continue;
+			}
+			if ( is_string( $key ) && PlaceValue::field_id_for_coords_key( $key ) > 0 ) {
+				$sanitized[ $key ] = PlaceValue::normalize_coords( $raw );
+				continue;
+			}
 			if ( ! is_string( $key ) || 1 !== preg_match( '/^field-[1-9][0-9]*$/', $key ) ) {
 				continue;
 			}
@@ -77,7 +89,18 @@ final class Templates {
 		return TextValue::normalize( $value );
 	}
 
-	public function create( array $payload ) {
+	/**
+	 * Creates a template.
+	 *
+	 * @param array               $payload Template data from the request.
+	 * @param array<string,mixed> $copied  Field values of the template it copies, which it can keep.
+	 * @return array|WP_Error The new template.
+	 */
+	public function create( array $payload, array $copied = array() ) {
+		$error = self::new_values_error( self::sanitize_field_values( $payload['field_values'] ?? array() ), $copied );
+		if ( $error instanceof WP_Error ) {
+			return $error;
+		}
 		$normalized = $this->normalize_template_payload( $payload, true );
 		if ( $normalized instanceof WP_Error ) {
 			return $normalized;
@@ -123,7 +146,12 @@ final class Templates {
 		}
 
 		$current = $this->template_meta( $template );
-		$merged  = array_merge(
+		$error   = self::new_values_error( self::sanitize_field_values( $payload['field_values'] ?? array() ), $current['field_values'] );
+		if ( $error instanceof WP_Error ) {
+			return $error;
+		}
+
+		$merged = array_merge(
 			array(
 				'kind'          => $current['kind'],
 				'collection_id' => $current['collection_id'],
@@ -253,9 +281,10 @@ final class Templates {
 		if ( $template instanceof WP_Error ) {
 			return $template;
 		}
-		$meta         = $this->template_meta( $template );
+		$meta = $this->template_meta( $template );
+		// The copy is a new template, so it leaves out links the user can't make.
 		$field_values = self::KIND_ROW === $meta['kind']
-			? $this->normalize_field_values_for_collection( $meta['collection_id'], $meta['field_values'], false )
+			? self::without_hidden_links( $this->normalize_field_values_for_collection( $meta['collection_id'], $meta['field_values'], false ) )
 			: array();
 		$title        = trim( (string) $template->post_title );
 
@@ -270,7 +299,8 @@ final class Templates {
 					__( 'Copy of %s', 'cortext' ),
 					'' === $title ? __( 'Untitled template', 'cortext' ) : $title
 				),
-			)
+			),
+			$field_values
 		);
 	}
 
@@ -303,6 +333,29 @@ final class Templates {
 	}
 
 	/**
+	 * The files and people in a template's defaults the way a document's
+	 * `cortext_hydrated_meta` has them; the defaults only keep their IDs.
+	 *
+	 * @param WP_Post $template Template.
+	 * @return array<string,array> By `field-<id>`.
+	 */
+	public function hydrated_values( WP_Post $template ): array {
+		$values = $this->template_meta( $template )['field_values'];
+		$out    = array();
+		foreach ( $values as $key => $value ) {
+			$field_id = str_starts_with( $key, 'field-' ) ? (int) substr( $key, 6 ) : 0;
+			$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
+			$ids      = array_filter( array_map( 'intval', (array) $value ) );
+			if ( 'files' === $type ) {
+				$out[ $key ] = RowsController::format_files( $ids );
+			} elseif ( 'person' === $type ) {
+				$out[ $key ] = RowsController::format_people( $ids, PersonGuests::parse( $values[ PersonGuests::key( $field_id ) ] ?? '' ), true, true );
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Checks a template's meta written outside the templates endpoint, merged
 	 * over what the template already has, and returns the meta to save.
 	 *
@@ -318,6 +371,10 @@ final class Templates {
 				'collection_id' => 0,
 				'field_values'  => array(),
 			);
+		$error   = self::new_values_error( self::sanitize_field_values( $meta[ TemplatePostType::META_FIELD_VALUES ] ?? array() ), $current['field_values'] );
+		if ( $error instanceof WP_Error ) {
+			return $error;
+		}
 
 		$normalized = $this->normalize_template_payload(
 			array(
@@ -514,7 +571,16 @@ final class Templates {
 		$override_values = self::sanitize_field_values( $args['field_values'] ?? array() );
 		$template_values = $this->normalize_field_values_for_collection( $collection_id, $meta['field_values'], false );
 		$override_values = $this->normalize_field_values_for_collection( $collection_id, $override_values, false );
-		$field_values    = array_merge( $template_values, $override_values );
+		$error           = self::files_and_people_error( $override_values, $template_values );
+		if ( $error instanceof WP_Error ) {
+			return $error;
+		}
+		// Guests and coordinates belong to the value they came with.
+		foreach ( array_keys( $override_values ) as $key ) {
+			$field_id = (int) substr( $key, 6 );
+			unset( $template_values[ PersonGuests::key( $field_id ) ], $template_values[ PlaceValue::coords_key( $field_id ) ] );
+		}
+		$field_values = self::without_hidden_links( array_merge( $template_values, $override_values ) );
 
 		$post_id = wp_insert_post(
 			wp_slash(
@@ -542,6 +608,7 @@ final class Templates {
 		DocumentPlacement::place_outside_tree( $post_id );
 
 		$this->write_row_field_values( $post_id, $collection_id, $field_values );
+		FieldDefaults::apply_to_document( $post_id, $collection_ids, array_keys( $field_values ) );
 		foreach ( $collection_ids as $member_collection_id ) {
 			Document::materialize_row_formulas( (int) $member_collection_id, $post_id );
 		}
@@ -584,6 +651,19 @@ final class Templates {
 		$next      = array();
 
 		foreach ( $values as $key => $value ) {
+			$guests_of = PersonGuests::field_id_for_key( $key );
+			$coords_of = PlaceValue::field_id_for_coords_key( $key );
+			if ( $guests_of > 0 || $coords_of > 0 ) {
+				// Coordinates without their place say nothing.
+				$has_owner = $guests_of > 0
+					? 'person' === (string) get_post_meta( $guests_of, 'type', true )
+					: PlaceValue::TYPE === (string) get_post_meta( $coords_of, 'type', true ) && '' !== (string) ( $values[ 'field-' . $coords_of ] ?? '' );
+				if ( '' !== $value && $has_owner && isset( $field_ids[ $guests_of + $coords_of ] ) ) {
+					$next[ $key ] = $value;
+				}
+				continue;
+			}
+
 			$field_id = (int) substr( $key, 6 );
 			if ( $field_id < 1 || ! isset( $field_ids[ $field_id ] ) ) {
 				if ( $reject_invalid ) {
@@ -606,8 +686,85 @@ final class Templates {
 		return $next;
 	}
 
+	/**
+	 * Field values without links into collections the user can't read, for
+	 * what a template makes: a copy of it, or a row.
+	 *
+	 * @param array<string,mixed> $values Field values keyed `field-<id>`.
+	 * @return array<string,mixed>
+	 */
+	private static function without_hidden_links( array $values ): array {
+		return array_filter(
+			$values,
+			static fn( $value, $key ): bool => ! self::is_hidden_link_field( (string) $key ),
+			ARRAY_FILTER_USE_BOTH
+		);
+	}
+
+	/**
+	 * Whether `$sent` adds a link into a collection the user can't read that
+	 * `$stored` doesn't have. Links already stored stay, so saving something
+	 * else, or sending them back, is fine.
+	 *
+	 * @param array<string,mixed> $sent   Field values sent, keyed `field-<id>`.
+	 * @param array<string,mixed> $stored Field values the template has.
+	 */
+	private static function adds_hidden_links( array $sent, array $stored ): bool {
+		foreach ( $sent as $key => $value ) {
+			if ( self::is_hidden_link_field( (string) $key ) && Relations::adds_links( $value, $stored[ $key ] ?? array() ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Says why the values sent for a template can't be saved, or null when
+	 * they can. What the template already has stays.
+	 *
+	 * @param array<string,mixed> $sent   Field values sent, keyed `field-<id>`.
+	 * @param array<string,mixed> $stored Field values the template has.
+	 */
+	private static function new_values_error( array $sent, array $stored ): ?WP_Error {
+		return self::adds_hidden_links( $sent, $stored )
+			? Relations::hidden_collection_error()
+			: self::files_and_people_error( $sent, $stored );
+	}
+
+	/**
+	 * Checks the files and people in `$sent` that `$stored` doesn't have, as
+	 * when saving them on a document.
+	 *
+	 * @param array<string,mixed> $sent   Field values sent, keyed `field-<id>`.
+	 * @param array<string,mixed> $stored Field values the template has.
+	 */
+	private static function files_and_people_error( array $sent, array $stored ): ?WP_Error {
+		foreach ( $sent as $key => $value ) {
+			$field_id = str_starts_with( (string) $key, 'field-' ) ? (int) substr( (string) $key, 6 ) : 0;
+			$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
+			if ( 'files' !== $type && 'person' !== $type ) {
+				continue;
+			}
+			$ids = array_filter( array_map( 'intval', (array) $value ) );
+			foreach ( array_diff( $ids, array_map( 'intval', (array) ( $stored[ $key ] ?? array() ) ) ) as $id ) {
+				$error = Document::file_or_person_error( (string) $key, $type, $id );
+				if ( $error instanceof WP_Error ) {
+					return $error;
+				}
+			}
+		}
+		return null;
+	}
+
+	private static function is_hidden_link_field( string $key ): bool {
+		$field_id = str_starts_with( $key, 'field-' ) ? (int) substr( $key, 6 ) : 0;
+		return $field_id > 0
+			&& 'relation' === (string) get_post_meta( $field_id, 'type', true )
+			&& Relations::targets_hidden_collection( $field_id );
+	}
+
 	private function normalize_value_for_type( $value, string $type ) {
-		$is_list = in_array( $type, array( 'multiselect', 'relation' ), true );
+		$is_list = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
 		if ( is_array( $value ) && ! $is_list ) {
 			// A list saved before the property changed type. Rows converted
 			// the same way keep only the first entry, so this does too.
@@ -628,6 +785,10 @@ final class Templates {
 		$store = new FieldValueStore( $index );
 
 		foreach ( $field_values as $key => $value ) {
+			if ( ! str_starts_with( $key, 'field-' ) ) {
+				update_post_meta( $row_id, $key, wp_slash( $value ) );
+				continue;
+			}
 			$field_id = (int) substr( $key, 6 );
 			$type     = (string) get_post_meta( $field_id, 'type', true );
 			if ( 'relation' !== $type ) {
@@ -655,7 +816,7 @@ final class Templates {
 		$filtered = array_values(
 			array_filter(
 				$blocks,
-				static fn( array $block ): bool => ! in_array( $block['blockName'] ?? null, self::TEMPLATE_HEADER_BLOCKS, true )
+				static fn( array $block ): bool => ! in_array( $block['blockName'] ?? null, self::HEADER_BLOCKS, true )
 			)
 		);
 

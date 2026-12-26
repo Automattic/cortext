@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mockCreateRowDocument = jest.fn();
-jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
+const mockCreateRowFromTemplate = jest.fn();
+jest.mock( '../../../src/documents/actions', () => ( {
 	useCreateRowDocument: () => mockCreateRowDocument,
+	useCreateRowFromTemplate: () => mockCreateRowFromTemplate,
 } ) );
 
 const mockCreateErrorNotice = jest.fn();
@@ -79,7 +81,6 @@ jest.mock( '@wordpress/components', () => {
 const mockCreateTemplate = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
-	instantiateTemplate: jest.fn(),
 	menuTemplates: jest.requireActual( '../../../src/templates/menuTemplates' )
 		.menuTemplates,
 	refreshTemplateLists: jest.fn(),
@@ -103,11 +104,7 @@ jest.mock(
 );
 
 import DataViewNewRowButton from '../../../src/components/DataViewNewRowButton';
-import {
-	instantiateTemplate,
-	refreshTemplateLists,
-	useTemplates,
-} from '../../../src/templates';
+import { refreshTemplateLists, useTemplates } from '../../../src/templates';
 
 const fields = [
 	{ id: 'field-1', editable: true, cortextType: 'text' },
@@ -119,7 +116,7 @@ const fields = [
 beforeEach( () => {
 	mockCreateRowDocument.mockReset();
 	mockCreateTemplate.mockReset();
-	instantiateTemplate.mockReset();
+	mockCreateRowFromTemplate.mockReset();
 	refreshTemplateLists.mockReset();
 	useTemplates.mockReset();
 	useTemplates.mockReturnValue( { templates: [] } );
@@ -252,7 +249,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		await waitFor( () =>
 			expect( mockCreateRowDocument ).toHaveBeenCalledTimes( 1 )
 		);
-		expect( instantiateTemplate ).not.toHaveBeenCalled();
+		expect( mockCreateRowFromTemplate ).not.toHaveBeenCalled();
 	} );
 
 	it( 'creates from a selected template in the options menu', async () => {
@@ -262,7 +259,7 @@ describe( 'DataViewNewRowButton templates', () => {
 				{ id: 11, title: 'Beta' },
 			],
 		} );
-		instantiateTemplate.mockResolvedValueOnce( { id: 100 } );
+		mockCreateRowFromTemplate.mockResolvedValueOnce( { id: 100 } );
 
 		renderButton();
 
@@ -278,7 +275,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		);
 
 		await waitFor( () =>
-			expect( instantiateTemplate ).toHaveBeenCalledWith( 10, {
+			expect( mockCreateRowFromTemplate ).toHaveBeenCalledWith( 10, {
 				field_values: {},
 			} )
 		);
@@ -328,7 +325,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		await waitFor( () =>
 			expect( mockCreateRowDocument ).toHaveBeenCalledTimes( 1 )
 		);
-		expect( instantiateTemplate ).not.toHaveBeenCalled();
+		expect( mockCreateRowFromTemplate ).not.toHaveBeenCalled();
 	} );
 
 	it( 'creates a template and opens it', async () => {
@@ -476,13 +473,13 @@ describe( 'DataViewNewRowButton templates', () => {
 				{ id: 11, title: 'Beta', is_default: true },
 			],
 		} );
-		instantiateTemplate.mockResolvedValueOnce( { id: 100 } );
+		mockCreateRowFromTemplate.mockResolvedValueOnce( { id: 100 } );
 
 		renderButton();
 		fireEvent.click( screen.getByRole( 'button', { name: 'New' } ) );
 
 		await waitFor( () =>
-			expect( instantiateTemplate ).toHaveBeenCalledWith( 11, {
+			expect( mockCreateRowFromTemplate ).toHaveBeenCalledWith( 11, {
 				field_values: {},
 			} )
 		);
@@ -494,7 +491,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		useTemplates.mockReturnValue( {
 			templates: [ { id: 11, title: 'Beta', is_default: true } ],
 		} );
-		instantiateTemplate.mockRejectedValue( {
+		mockCreateRowFromTemplate.mockRejectedValue( {
 			code: 'cortext_template_not_found',
 			message: "Couldn't find that template.",
 		} );
@@ -514,7 +511,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		useTemplates.mockReturnValue( {
 			templates: [ { id: 11, title: 'Beta', is_default: true } ],
 		} );
-		instantiateTemplate.mockRejectedValue( {
+		mockCreateRowFromTemplate.mockRejectedValue( {
 			code: 'cortext_template_not_found',
 			message: "Couldn't find that template.",
 		} );

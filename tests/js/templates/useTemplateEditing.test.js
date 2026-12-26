@@ -103,10 +103,10 @@ describe( 'useTemplateEditing', () => {
 			.mockImplementationOnce(
 				( _id, values ) =>
 					new Promise( ( resolve ) => {
-						finishFirst = () => resolve( values );
+						finishFirst = () => resolve( { values } );
 					} )
 			)
-			.mockImplementation( async ( _id, values ) => values );
+			.mockImplementation( async ( _id, values ) => ( { values } ) );
 		const template = rowTemplate( { 'field-1': 'todo' } );
 		const { result } = renderHook( () => useTemplateEditing( template ) );
 		const { saveRowField } = result.current.mutationContext;
@@ -135,6 +135,50 @@ describe( 'useTemplateEditing', () => {
 		} );
 	} );
 
+	it( 'saves people with their guests, and a place with its coordinates', async () => {
+		const shown = { 'field-1': [ { id: 7, name: 'Ana' } ] };
+		saveTemplateFieldValues.mockImplementation( async ( _id, values ) => ( {
+			values,
+			hydrated: shown,
+		} ) );
+		const template = rowTemplate();
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+		const { saveRowField } = result.current.mutationContext;
+
+		let saved;
+		await act( async () => {
+			saved = await saveRowField( 123, 'field-1', {
+				users: [ 7 ],
+				guests: [ { name: 'Rosa' } ],
+			} );
+			await saveRowField( 123, 'field-2', {
+				text: 'Lisbon',
+				coords: '38.7,-9.1',
+			} );
+		} );
+
+		expect( saveTemplateFieldValues ).toHaveBeenLastCalledWith( 123, {
+			'field-1': [ 7 ],
+			'person-guests-1': '[{"name":"Rosa"}]',
+			'field-2': 'Lisbon',
+			'place-coords-2': '38.7,-9.1',
+		} );
+		expect( saved.cortext_hydrated_meta ).toEqual( shown );
+	} );
+
+	it( 'shows the files and people the template has', () => {
+		const shown = { 'field-1': [ { id: 7, name: 'Ana' } ] };
+		const template = {
+			...rowTemplate( { 'field-1': [ 7 ] } ),
+			cortext_hydrated_meta: shown,
+		};
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+
+		expect( result.current.fallbackRecord.cortext_hydrated_meta ).toEqual(
+			shown
+		);
+	} );
+
 	it( 'shows a property being saved before the save lands', async () => {
 		saveTemplateFieldValues.mockReturnValue( new Promise( () => {} ) );
 		const template = rowTemplate( { 'field-1': 'todo' } );
@@ -158,7 +202,7 @@ describe( 'useTemplateEditing', () => {
 	it( 'keeps saving after a failed save', async () => {
 		saveTemplateFieldValues
 			.mockRejectedValueOnce( new Error( 'Nope' ) )
-			.mockImplementation( async ( _id, values ) => values );
+			.mockImplementation( async ( _id, values ) => ( { values } ) );
 		const template = rowTemplate();
 		const { result } = renderHook( () => useTemplateEditing( template ) );
 		const { saveRowField } = result.current.mutationContext;

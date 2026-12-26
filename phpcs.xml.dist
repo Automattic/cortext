@@ -3,6 +3,7 @@
 	<description>Cortext coding standards.</description>
 
 	<file>cortext.php</file>
+	<file>uninstall.php</file>
 	<file>includes/</file>
 
 	<exclude-pattern>*/node_modules/*</exclude-pattern>
@@ -12,6 +13,9 @@
 	<arg name="extensions" value="php"/>
 	<arg name="colors"/>
 	<arg value="sp"/>
+
+	<!-- A full run needs more than PHP's default 128 MB. -->
+	<ini name="memory_limit" value="1G"/>
 
 	<config name="minimum_wp_version" value="7.0"/>
 	<config name="testVersion" value="8.1-"/>

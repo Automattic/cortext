@@ -1,0 +1,45 @@
+// Shared by the app and the public page.
+.cortext-cell-link.cortext-url-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: inherit;
+	text-decoration: none;
+
+	.cortext-url-link__text {
+		min-width: 0;
+		overflow: hidden;
+		text-decoration: underline;
+		text-decoration-color: var(--cortext-gray-400);
+		text-overflow: ellipsis;
+		text-underline-offset: 3px;
+		white-space: nowrap;
+	}
+
+	&:hover .cortext-url-link__text,
+	&:focus-visible .cortext-url-link__text {
+		text-decoration-color: currentcolor;
+	}
+
+	&.cortext-url-link--address .cortext-url-link__text,
+	.cortext-url-link__number {
+		color: var(--cortext-gray-700);
+	}
+
+	.cortext-url-link__icon {
+		flex-shrink: 0;
+		width: 16px;
+		height: 16px;
+		border-radius: 2px;
+		object-fit: contain;
+	}
+
+	// Some sites only have a dark icon, which needs a light tile in dark mode.
+	img.cortext-url-link__icon {
+		background: #fff;
+	}
+
+	svg.cortext-url-link__icon {
+		fill: var(--cortext-gray-700);
+	}
+}

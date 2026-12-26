@@ -1,6 +1,19 @@
+import { renderHook } from '@testing-library/react';
+
+const mockSaveEntityRecord = jest.fn();
+jest.mock( '@wordpress/data', () => ( {
+	...jest.requireActual( '@wordpress/data' ),
+	useDispatch: () => ( { saveEntityRecord: mockSaveEntityRecord } ),
+} ) );
+const mockTouchRecent = jest.fn();
+jest.mock( '../../../src/hooks/useRecents', () => ( {
+	useRecents: () => ( { touchRecent: mockTouchRecent } ),
+} ) );
+
 import {
 	rowDocumentFieldPayload,
 	saveRowDocumentField,
+	useSaveRowDocumentField,
 } from '../../../src/components/rowDocumentMutations';
 import { DOCUMENT_POST_TYPE } from '../../../src/collections';
 
@@ -80,5 +93,45 @@ describe( 'rowDocumentMutations', () => {
 		await expect(
 			saveRowDocumentField( saveEntityRecord, 9, 'field-7', 'Blocked' )
 		).rejects.toBe( error );
+	} );
+} );
+
+describe( 'useSaveRowDocumentField', () => {
+	beforeEach( () => {
+		mockSaveEntityRecord.mockReset();
+		mockTouchRecent.mockReset();
+	} );
+
+	it( 'records the row in Recents once the field is saved', async () => {
+		mockSaveEntityRecord.mockResolvedValue( { id: 9 } );
+		const { result } = renderHook( () => useSaveRowDocumentField() );
+
+		const save = result.current( 9, 'field-7', 'Open' );
+		expect( mockTouchRecent ).not.toHaveBeenCalled();
+
+		expect( await save ).toEqual( { id: 9 } );
+		expect( mockTouchRecent ).toHaveBeenCalledTimes( 1 );
+		expect( mockTouchRecent ).toHaveBeenCalledWith( { id: 9 } );
+	} );
+
+	it( 'leaves Recents alone when the caller asks for it', async () => {
+		mockSaveEntityRecord.mockResolvedValue( { id: 9 } );
+		const { result } = renderHook( () => useSaveRowDocumentField() );
+
+		await result.current( 9, 'field-7', 'Open', { recordRecent: false } );
+
+		expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+		expect( mockTouchRecent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'leaves Recents alone when the save fails', async () => {
+		const error = new Error( 'Save failed' );
+		mockSaveEntityRecord.mockRejectedValue( error );
+		const { result } = renderHook( () => useSaveRowDocumentField() );
+
+		await expect( result.current( 9, 'field-7', 'Open' ) ).rejects.toBe(
+			error
+		);
+		expect( mockTouchRecent ).not.toHaveBeenCalled();
 	} );
 } );

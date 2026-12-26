@@ -3,7 +3,8 @@
  * A lock one request at a time can hold, kept in the options table.
  *
  * An import's steps run as separate requests, and a request the client
- * gave up on can still be running when the client tries again. A lock
+ * gave up on can still be running when the client tries again. Migrations and
+ * other background work run in whichever request comes first. A lock
  * older than its time belonged to a request that died, so it's taken over.
  * The lock row is inserted with `INSERT IGNORE`, the way WordPress locks
  * core updates, so only one of two requests arriving together gets it.

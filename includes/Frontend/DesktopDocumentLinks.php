@@ -1,6 +1,6 @@
 <?php
 /**
- * Opens document permalinks in the app on desktop.
+ * Opens public addresses in the app on desktop.
  *
  * @package Cortext
  */
@@ -31,11 +31,8 @@ final class DesktopDocumentLinks {
 	}
 
 	public function redirect_to_app(): void {
-		if ( '' === (string) get_query_var( Document::POST_TYPE ) ) {
-			return;
-		}
-		// A link to a deleted document opens the app, not a 404 page with no
-		// way back.
+		// Anything else, such as a link to a deleted document, opens the app's
+		// home, not a public page with no way back.
 		$post = is_singular( Document::POST_TYPE ) ? get_queried_object() : null;
 		wp_safe_redirect( self::app_url( $post instanceof WP_Post ? $post : null ) );
 		exit;

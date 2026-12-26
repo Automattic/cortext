@@ -4,6 +4,7 @@ jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
+	useRegistry: jest.fn(),
 	useSelect: jest.fn(),
 } ) );
 
@@ -31,7 +32,7 @@ jest.mock( '@wordpress/hooks', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { createContext, useContext } from '@wordpress/element';
 import usePostLock from '../../../src/hooks/usePostLock';
 
@@ -49,12 +50,28 @@ const InstanceEditorContext = createContext( null );
 
 let editorState;
 let mockAutosave;
+let coreState;
 let mockClearEntityRecordEdits;
+let mockEditEntityRecord;
+let notifyCore;
 let mockReceiveEntityRecords;
 let mockUpdatePostLock;
 let originalWp;
 
+const mockRegistry = {
+	select: () => ( {
+		getEntityRecordNonTransientEdits: () => coreState.edits,
+		getRawEntityRecord: () => coreState.record,
+		isSavingEntityRecord: () => coreState.isSaving,
+	} ),
+	subscribe: ( callback ) => {
+		notifyCore = callback;
+		return () => {};
+	},
+};
+
 function installDataMocks() {
+	useRegistry.mockReturnValue( mockRegistry );
 	useDispatch.mockImplementation( ( store ) => {
 		if ( store.name === 'core/editor' ) {
 			return (
@@ -67,6 +84,7 @@ function installDataMocks() {
 
 		return {
 			clearEntityRecordEdits: mockClearEntityRecordEdits,
+			editEntityRecord: mockEditEntityRecord,
 			receiveEntityRecords: mockReceiveEntityRecords,
 		};
 	} );
@@ -113,7 +131,13 @@ beforeEach( () => {
 		postLockUtils,
 		user: null,
 	};
+	coreState = {
+		edits: {},
+		isSaving: false,
+		record: { id: 7, cortext_fingerprint: 'old', meta: {} },
+	};
 	mockAutosave = jest.fn();
+	mockEditEntityRecord = jest.fn();
 	mockClearEntityRecordEdits = jest.fn();
 	mockReceiveEntityRecords = jest.fn();
 	mockUpdatePostLock = jest.fn( receivePostLock );
@@ -158,7 +182,7 @@ it( 'locks the document on mount', async () => {
 	expect( apiFetch ).toHaveBeenCalledWith( {
 		path: '/cortext/v1/documents/7/lock',
 		method: 'POST',
-		data: {},
+		data: { fingerprint: 'old' },
 	} );
 } );
 
@@ -513,7 +537,7 @@ it( 'takes over in-app and reloads the fresh post', async () => {
 	expect( apiFetch ).toHaveBeenLastCalledWith( {
 		path: '/cortext/v1/documents/7/lock',
 		method: 'POST',
-		data: { force: true },
+		data: { fingerprint: 'old', force: true },
 	} );
 	expect( mockReceiveEntityRecords ).toHaveBeenCalledWith(
 		'postType',
@@ -780,4 +804,142 @@ it( 'releases only the post left behind when navigating away and back', async ()
 	} );
 
 	expect( releasedLocks( sendBeacon ) ).toEqual( [ [ '8', '200:1' ] ] );
+} );
+
+describe( 'when the document changed elsewhere', () => {
+	const postLock = { isLocked: false, activePostLock: '100:1' };
+	const newer = {
+		id: 7,
+		type: 'crtxt_document',
+		cortext_fingerprint: 'new',
+		title: { raw: 'Newer' },
+		meta: { a: 'elsewhere', b: '' },
+	};
+	const render = async () => {
+		const hook = renderHook( () =>
+			usePostLock( { postId: 7, postType: 'crtxt_document' } )
+		);
+		await act( async () => {} );
+		return hook;
+	};
+
+	it( 'sends the fingerprint of its copy, and keeps the copy when it matches', async () => {
+		apiFetch.mockResolvedValue( { postLock, postLockUtils } );
+		const { result } = await render();
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/7/lock',
+			method: 'POST',
+			data: { fingerprint: 'old' },
+		} );
+		expect( mockReceiveEntityRecords ).not.toHaveBeenCalled();
+		expect( result.current.isReadOnly ).toBe( false );
+	} );
+
+	it( 'takes the newer document before it can be edited', async () => {
+		apiFetch.mockResolvedValue( { post: newer, postLock, postLockUtils } );
+		const { result } = await render();
+
+		expect( mockClearEntityRecordEdits ).toHaveBeenCalled();
+		expect( mockReceiveEntityRecords ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			[ newer ],
+			undefined,
+			true
+		);
+		expect( result.current.hasConflict ).toBe( false );
+		expect( result.current.isReadOnly ).toBe( false );
+	} );
+
+	it( 'waits for its own save, and asks again when one ended meanwhile', async () => {
+		coreState.isSaving = true;
+		apiFetch
+			.mockImplementationOnce( async () => {
+				coreState.record = {
+					...coreState.record,
+					cortext_fingerprint: 'saved here',
+				};
+				return { post: newer, postLock, postLockUtils };
+			} )
+			.mockResolvedValueOnce( { postLock, postLockUtils } );
+		const { result } = await render();
+		expect( apiFetch ).not.toHaveBeenCalled();
+
+		coreState.isSaving = false;
+		await act( async () => notifyCore() );
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( apiFetch ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { data: { fingerprint: 'saved here' } } )
+		);
+		expect( mockReceiveEntityRecords ).not.toHaveBeenCalled();
+		expect( result.current.isReadOnly ).toBe( false );
+	} );
+
+	describe( 'and there are unsaved changes here', () => {
+		beforeEach( () => {
+			coreState.record.meta = { a: 'old', b: '' };
+			coreState.edits = { meta: { a: 'old', b: 'mine' } };
+			apiFetch.mockResolvedValue( {
+				post: newer,
+				postLock,
+				postLockUtils,
+			} );
+		} );
+
+		it( 'stays read-only and saves nothing until asked', async () => {
+			const { result } = await render();
+
+			expect( result.current ).toMatchObject( {
+				hasConflict: true,
+				isReadOnly: true,
+			} );
+			expect( mockClearEntityRecordEdits ).not.toHaveBeenCalled();
+			expect( mockReceiveEntityRecords ).not.toHaveBeenCalled();
+		} );
+
+		it( 'keeps only what changed here, once the other version is kept', async () => {
+			const { result } = await render();
+			apiFetch.mockResolvedValue( { postLock, postLockUtils } );
+			await act( () => result.current.keepUnsavedChanges() );
+
+			expect( apiFetch ).toHaveBeenLastCalledWith(
+				expect.objectContaining( {
+					data: { fingerprint: 'new', keep_version: true },
+				} )
+			);
+			expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+				'postType',
+				'crtxt_document',
+				7,
+				{ meta: { a: 'elsewhere', b: 'mine' } },
+				{ undoIgnore: true }
+			);
+			expect( mockClearEntityRecordEdits ).not.toHaveBeenCalled();
+			expect( result.current.isReadOnly ).toBe( false );
+		} );
+
+		it( 'keeps asking when the other version could not be kept', async () => {
+			const { result } = await render();
+			apiFetch.mockRejectedValue( new Error( 'Offline' ) );
+			await act( () => result.current.keepUnsavedChanges() );
+
+			expect( result.current ).toMatchObject( {
+				error: 'Offline',
+				hasConflict: true,
+				isReadOnly: true,
+			} );
+			expect( mockReceiveEntityRecords ).not.toHaveBeenCalled();
+		} );
+
+		it( 'takes the newer document when they are discarded', async () => {
+			const { result } = await render();
+			act( () => result.current.discardUnsavedChanges() );
+
+			expect( mockClearEntityRecordEdits ).toHaveBeenCalled();
+			expect( mockReceiveEntityRecords ).toHaveBeenCalled();
+			expect( result.current.isReadOnly ).toBe( false );
+		} );
+	} );
 } );

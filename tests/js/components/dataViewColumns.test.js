@@ -237,7 +237,7 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [], list: [], board: [] },
+				fieldsByType: { grid: [], list: [], board: [], calendar: [] },
 			},
 		],
 		[
@@ -252,7 +252,12 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [ 'field-2' ], list: [], board: [] },
+				fieldsByType: {
+					grid: [ 'field-2' ],
+					list: [],
+					board: [],
+					calendar: [],
+				},
 			},
 		],
 		[
@@ -276,7 +281,12 @@ describe( 'normalizeView', () => {
 						statusColumns: 'groups',
 					},
 				},
-				fieldsByType: { grid: [], list: [], board: [ 'field-2' ] },
+				fieldsByType: {
+					grid: [],
+					list: [],
+					board: [ 'field-2' ],
+					calendar: [],
+				},
 			},
 		],
 		[
@@ -291,7 +301,12 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [ 'field-1' ], list: [], board: [] },
+				fieldsByType: {
+					grid: [ 'field-1' ],
+					list: [],
+					board: [],
+					calendar: [],
+				},
 			},
 		],
 	] )(
@@ -381,18 +396,6 @@ describe( 'normalizeView', () => {
 		);
 
 		expect( next ).toBe( view );
-	} );
-
-	it( 'drops the legacy add-field ghost column', () => {
-		const view = {
-			...baseView(),
-			fields: [ TITLE_FIELD_ID, 'field-1', '__add_field' ],
-		};
-		const next = normalizeView(
-			view,
-			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
-		);
-		expect( next.fields ).toEqual( [ TITLE_FIELD_ID, 'field-1' ] );
 	} );
 
 	it( 'prepends the title id when fields filtered it out', () => {
@@ -657,6 +660,23 @@ describe( 'normalizeView', () => {
 		} );
 	} );
 
+	it( 'drops a calendar date that was removed', () => {
+		const view = {
+			...baseView(),
+			layoutByType: {
+				calendar: { dateField: 'field-removed', scale: 'week' },
+			},
+		};
+		const next = normalizeView(
+			view,
+			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
+		);
+
+		expect( next.layoutByType ).toEqual( {
+			calendar: { scale: 'week' },
+		} );
+	} );
+
 	it( 'prunes stale fields from fieldsByType buckets', () => {
 		const view = {
 			...baseView(),
@@ -756,14 +776,13 @@ describe( 'normalizeView', () => {
 		expect( next.calculations ).toEqual( { 'field-1': 'sum' } );
 	} );
 
-	it( 'prunes calculations for removed, ghost, and disallowed fields', () => {
+	it( 'prunes calculations for removed and disallowed fields', () => {
 		const view = {
 			...baseView(),
 			calculations: {
 				'field-1': 'sum',
 				'field-2': 'max',
 				'field-removed': 'count',
-				__add_field: 'count',
 			},
 		};
 		const next = normalizeView(

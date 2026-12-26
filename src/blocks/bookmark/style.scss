@@ -108,6 +108,41 @@
 		}
 	}
 
+	// Without JavaScript nothing removes an image that fails to load. With one
+	// side left free, browsers collapse it instead, at the cost of the space
+	// kept while it loads and the crop.
+	@media (scripting: none) {
+
+		&__icon {
+			height: auto;
+			max-height: 28px;
+		}
+
+		&__image {
+			width: auto;
+			margin: 0;
+			line-height: 0;
+			aspect-ratio: auto;
+
+			img {
+				position: static;
+				width: clamp(160px, 35cqi, 240px);
+				height: auto;
+				margin: $grid-unit-20 $grid-unit-20 $grid-unit-20 0;
+				border-radius: $radius-medium;
+			}
+		}
+
+		@container (max-width: 480px) {
+
+			&__image img {
+				width: 100cqi;
+				margin: 0;
+				border-radius: 0;
+			}
+		}
+	}
+
 	&__spinner {
 		position: absolute;
 		top: $grid-unit-10;

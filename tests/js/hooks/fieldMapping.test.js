@@ -795,6 +795,11 @@ describe( 'mapField', () => {
 
 	it( 'uses a text control for partial URL filter values', () => {
 		const mapped = mapField( baseField( { type: 'url' } ) );
+		expect( mapped.cortextFormat ).toEqual( { full_address: false } );
+		expect(
+			mapField( baseField( { type: 'url', url_full_address: true } ) )
+				.cortextFormat
+		).toEqual( { full_address: true } );
 
 		expect( mapped.type ).toBe( 'url' );
 		expect( mapped.Edit ).toBe( 'text' );

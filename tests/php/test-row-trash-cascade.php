@@ -15,6 +15,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Error;
@@ -64,6 +65,89 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		$this->assertNotFalse( has_action( 'wp_trash_post' ) );
 		$this->assertNotFalse( has_action( 'untrashed_post' ) );
 		$this->assertNotFalse( has_action( 'before_delete_post' ) );
+	}
+
+	public function test_trashing_a_row_takes_its_sub_items_and_restoring_brings_them_back(): void {
+		[ $collection_id, $row_ids ]              = $this->create_collection_with_rows( 4 );
+		[ $parent_id, $child_id, $grandchild_id ] = $row_ids;
+		$hierarchy                                = $this->turn_on_sub_items( $collection_id );
+		$this->put_under( $child_id, $parent_id, $hierarchy );
+		$this->put_under( $grandchild_id, $child_id, $hierarchy );
+
+		wp_trash_post( $parent_id );
+
+		$this->assertSame( 'trash', get_post_status( $child_id ) );
+		$this->assertSame( 'trash', get_post_status( $grandchild_id ) );
+		$this->assertSame( 'private', get_post_status( $row_ids[3] ) );
+		$this->assertSame( $parent_id, (int) get_post_meta( $child_id, TrashCascade::PARENT_MARKER_META, true ) );
+
+		wp_untrash_post( $parent_id );
+
+		$this->assertNotSame( 'trash', get_post_status( $child_id ) );
+		$this->assertNotSame( 'trash', get_post_status( $grandchild_id ) );
+		$this->assertSame( array( $parent_id ), Relations::relation_values( $child_id, $hierarchy[0] ) );
+	}
+
+	public function test_permanent_delete_walks_the_sub_items_trashed_with_their_parent(): void {
+		[ $collection_id, $row_ids ]              = $this->create_collection_with_rows( 3 );
+		[ $parent_id, $child_id, $grandchild_id ] = $row_ids;
+		$hierarchy                                = $this->turn_on_sub_items( $collection_id );
+		$this->put_under( $child_id, $parent_id, $hierarchy );
+		$this->put_under( $grandchild_id, $child_id, $hierarchy );
+		wp_trash_post( $parent_id );
+
+		// `DocumentsController` deletes this list before the root.
+		$descendants = ( new TrashCascade() )->descendants_for_root( $parent_id );
+
+		$this->assertEqualsCanonicalizing( array( $child_id, $grandchild_id ), $descendants );
+	}
+
+	public function test_trashing_and_restoring_a_collection_carries_rows_and_their_sub_items(): void {
+		[ $collection_id, $row_ids ] = $this->create_collection_with_rows( 2 );
+		[ $parent_id, $child_id ]    = $row_ids;
+		$this->put_under( $child_id, $parent_id, $this->turn_on_sub_items( $collection_id ) );
+
+		wp_trash_post( $collection_id );
+
+		$this->assertSame( 'trash', get_post_status( $parent_id ) );
+		$this->assertSame( 'trash', get_post_status( $child_id ) );
+
+		wp_untrash_post( $collection_id );
+
+		$this->assertSame( 'private', get_post_status( $parent_id ) );
+		$this->assertSame( 'private', get_post_status( $child_id ) );
+		$this->assertSame( '', (string) get_post_meta( $child_id, TrashCascade::PARENT_MARKER_META, true ) );
+		$this->assertSame( '', (string) get_post_meta( $child_id, TrashCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_documents_that_are_each_others_sub_item_in_two_collections_trash_once(): void {
+		[ $first_collection, $row_ids ] = $this->create_collection_with_rows( 2 );
+		$second_collection              = $this->create_collection();
+		[ $one, $other ]                = $row_ids;
+		$this->add_membership( $one, $second_collection );
+		$this->add_membership( $other, $second_collection );
+		$this->put_under( $other, $one, $this->turn_on_sub_items( $first_collection ) );
+		$this->put_under( $one, $other, $this->turn_on_sub_items( $second_collection ) );
+
+		// Trash cascades before the status changes, so each document still
+		// looks active to the other.
+		wp_trash_post( $one );
+
+		$this->assertSame( 'trash', get_post_status( $one ) );
+		$this->assertSame( 'trash', get_post_status( $other ) );
+		$this->assertSame( $one, (int) get_post_meta( $other, TrashCascade::PARENT_MARKER_META, true ) );
+		$this->assertSame( '', (string) get_post_meta( $one, TrashCascade::PARENT_MARKER_META, true ) );
+	}
+
+	public function test_a_page_in_the_tree_stays_when_its_parent_in_a_collection_is_trashed(): void {
+		[ $collection_id, $row_ids ] = $this->create_collection_with_rows( 2 );
+		[ $parent_id, $page_id ]     = $row_ids;
+		delete_post_meta( $page_id, DocumentPlacement::OUTSIDE_TREE_META );
+		$this->put_under( $page_id, $parent_id, $this->turn_on_sub_items( $collection_id ) );
+
+		wp_trash_post( $parent_id );
+
+		$this->assertSame( 'private', get_post_status( $page_id ) );
 	}
 
 	public function test_trashing_collection_trashes_its_rows_and_stamps_marker(): void {
@@ -656,6 +740,86 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		$this->assertSame( 'trash', get_post_status( $post_id ), 'Trash itself still applies.' );
 	}
 
+	public function test_editing_a_relation_keeps_a_target_in_trash_until_it_is_restored(): void {
+		[ $meetings, $meeting_ids ] = $this->create_collection_with_rows( 1 );
+		$people                     = $this->create_collection();
+		$meeting                    = $meeting_ids[0];
+		$first                      = $this->create_row_for_collection( $people );
+		$second                     = $this->create_row_for_collection( $people );
+		$third                      = $this->create_row_for_collection( $people );
+
+		$attendees = $this->create_relation_field( $meetings, 'Attendees', $people );
+		$attended  = $this->create_relation_field( $people, 'Meetings', $meetings );
+		update_post_meta( $attendees, 'relation_reverse_field_id', (string) $attended );
+		update_post_meta( $attended, 'relation_reverse_field_id', (string) $attendees );
+
+		// WorDBless drops the reverse-pointer INSERT, so seed both sides.
+		foreach ( array( $first, $second ) as $person ) {
+			add_post_meta( $meeting, Relations::meta_key( $attendees ), (string) $person );
+			add_post_meta( $person, Relations::meta_key( $attended ), (string) $meeting );
+		}
+		wp_trash_post( $first );
+
+		// Rows hide the target in Trash, so the client sends the rest.
+		$this->assertTrue( Relations::sync_relation_value( $meeting, $attendees, array( $second, $third ) ) );
+
+		$this->assertSame( array( $second, $third, $first ), Relations::relation_values( $meeting, $attendees ) );
+		$this->assertSame( array( $meeting ), Relations::relation_values( $first, $attended ) );
+
+		wp_untrash_post( $first );
+
+		$this->assertSame( 'private', get_post_status( $first ) );
+		$this->assertSame( array( $second, $third, $first ), Relations::relation_values( $meeting, $attendees ) );
+		$this->assertSame( array( $meeting ), Relations::relation_values( $first, $attended ) );
+	}
+
+	public function test_choosing_another_single_target_replaces_one_in_trash(): void {
+		[ $tasks, $task_ids ] = $this->create_collection_with_rows( 1 );
+		$people               = $this->create_collection();
+		$task                 = $task_ids[0];
+		$trashed              = $this->create_row_for_collection( $people );
+		$chosen               = $this->create_row_for_collection( $people );
+
+		$owner = $this->create_relation_field( $tasks, 'Owner', $people );
+		$owns  = $this->create_relation_field( $people, 'Tasks', $tasks );
+		update_post_meta( $owner, 'relation_multiple', '0' );
+		update_post_meta( $owner, 'relation_reverse_field_id', (string) $owns );
+		update_post_meta( $owns, 'relation_reverse_field_id', (string) $owner );
+
+		// WorDBless drops the reverse-pointer INSERT, so seed both sides.
+		add_post_meta( $task, Relations::meta_key( $owner ), (string) $trashed );
+		add_post_meta( $trashed, Relations::meta_key( $owns ), (string) $task );
+		wp_trash_post( $trashed );
+
+		$this->assertTrue( Relations::sync_relation_value( $task, $owner, array( $chosen ) ) );
+
+		$this->assertSame( array( $chosen ), Relations::relation_values( $task, $owner ) );
+		$this->assertSame( array(), Relations::relation_values( $trashed, $owns ) );
+	}
+
+	public function test_emptying_a_single_relation_clears_a_target_in_trash(): void {
+		[ $tasks, $task_ids ] = $this->create_collection_with_rows( 1 );
+		$people               = $this->create_collection();
+		$task                 = $task_ids[0];
+		$trashed              = $this->create_row_for_collection( $people );
+
+		$owner = $this->create_relation_field( $tasks, 'Owner', $people );
+		$owns  = $this->create_relation_field( $people, 'Tasks', $tasks );
+		update_post_meta( $owner, 'relation_multiple', '0' );
+		update_post_meta( $owner, 'relation_reverse_field_id', (string) $owns );
+		update_post_meta( $owns, 'relation_reverse_field_id', (string) $owner );
+
+		// WorDBless drops the reverse-pointer INSERT, so seed both sides.
+		add_post_meta( $task, Relations::meta_key( $owner ), (string) $trashed );
+		add_post_meta( $trashed, Relations::meta_key( $owns ), (string) $task );
+		wp_trash_post( $trashed );
+
+		$this->assertTrue( Relations::sync_relation_value( $task, $owner, array() ) );
+
+		$this->assertSame( array(), Relations::relation_values( $task, $owner ) );
+		$this->assertSame( array(), Relations::relation_values( $trashed, $owns ) );
+	}
+
 	/**
 	 * Creates a collection (`crtxt_document` with `cortext_fields` meta) and
 	 * a set of rows tagged with its mirror trait term.
@@ -740,6 +904,36 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 			TraitTaxonomy::TAXONOMY,
 			false
 		);
+	}
+
+	/**
+	 * Gives a collection a parent property and its reverse, and names the
+	 * first one as its hierarchy.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return array{0:int,1:int} Parent and sub-items property ids.
+	 */
+	private function turn_on_sub_items( int $collection_id ): array {
+		$parent_field_id   = $this->create_relation_field( $collection_id, 'Parent', $collection_id );
+		$children_field_id = $this->create_relation_field( $collection_id, 'Sub-items', $collection_id );
+		update_post_meta( $parent_field_id, 'relation_multiple', '0' );
+		update_post_meta( $parent_field_id, 'relation_reverse_field_id', (string) $children_field_id );
+		update_post_meta( $children_field_id, 'relation_reverse_field_id', (string) $parent_field_id );
+		SubItems::turn_on( $collection_id, $parent_field_id );
+
+		return array( $parent_field_id, $children_field_id );
+	}
+
+	/**
+	 * Writes both sides of a sub-item link the way `Relations` stores them.
+	 *
+	 * @param int   $child_id  Document that becomes the sub-item.
+	 * @param int   $parent_id Its parent.
+	 * @param int[] $hierarchy Property ids from `turn_on_sub_items()`.
+	 */
+	private function put_under( int $child_id, int $parent_id, array $hierarchy ): void {
+		add_post_meta( $child_id, "field-{$hierarchy[0]}", (string) $parent_id );
+		add_post_meta( $parent_id, "field-{$hierarchy[1]}", (string) $child_id );
 	}
 
 	/**

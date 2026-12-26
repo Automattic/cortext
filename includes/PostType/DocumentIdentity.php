@@ -95,11 +95,49 @@ final class DocumentIdentity {
 				'show_in_rest'      => true,
 				'revisions_enabled' => true,
 				'auth_callback'     => static function () {
-					return current_user_can( 'edit_posts' );
+					return current_user_can( Document::CAPABILITY );
 				},
 				'sanitize_callback' => array( self::class, 'sanitize' ),
 			)
 		);
+	}
+
+	/**
+	 * The uploaded image an icon shows, or 0 for the other kinds.
+	 *
+	 * @param string $icon Stored icon, as JSON.
+	 */
+	private static function icon_image_id( string $icon ): int {
+		$decoded = json_decode( $icon, true );
+		return is_array( $decoded ) && 'image' === ( $decoded['type'] ?? '' ) ? (int) ( $decoded['id'] ?? 0 ) : 0;
+	}
+
+	/**
+	 * The address of an uploaded icon, or an empty string for the other kinds
+	 * and for an image that's gone.
+	 *
+	 * @param string $icon Stored icon, as JSON.
+	 */
+	public static function icon_image_url( string $icon ): string {
+		$image = self::icon_image_id( $icon );
+		return $image > 0 ? (string) wp_get_attachment_image_url( $image, 'thumbnail' ) : '';
+	}
+
+	/**
+	 * Loads the documents' uploaded icons in one go, for lists that show many.
+	 *
+	 * @param int[] $document_ids Documents whose meta is already loaded.
+	 */
+	public static function prime_icon_images( array $document_ids ): void {
+		$images = array_filter(
+			array_map(
+				static fn( int $id ): int => self::icon_image_id( (string) get_post_meta( $id, self::META_KEY, true ) ),
+				$document_ids
+			)
+		);
+		if ( count( $images ) > 0 ) {
+			_prime_post_caches( array_values( array_unique( $images ) ), false, true );
+		}
 	}
 
 	/**
@@ -236,6 +274,21 @@ final class DocumentIdentity {
 			$content = self::cover_block_markup() . $content;
 		}
 		return $content;
+	}
+
+	/**
+	 * Takes the icon or cover block out of the content, for a document whose
+	 * icon or cover is removed without the editor open. The editor would show
+	 * the empty block otherwise. The rest of the content keeps every byte.
+	 *
+	 * Both blocks are self-closing, and the serializer escapes `>` inside
+	 * block attributes, so the comment ends at the first `/-->`.
+	 *
+	 * @param string $content    Unslashed post content.
+	 * @param string $block_name `DocumentIconBlock::BLOCK_NAME` or `DocumentCoverBlock::BLOCK_NAME`.
+	 */
+	public static function without_identity_block( string $content, string $block_name ): string {
+		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/])[^>]*/-->\n{0,2}#', '', $content );
 	}
 
 	/**

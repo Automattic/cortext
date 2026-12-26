@@ -16,6 +16,7 @@ use Cortext\PostType\Field;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_Query;
 
 final class Test_Frontend_Property_Renderer extends BaseTestCase {
 
@@ -47,6 +48,36 @@ final class Test_Frontend_Property_Renderer extends BaseTestCase {
 		wp_set_current_user( 0 );
 
 		parent::tear_down();
+	}
+
+	public function test_searching_others_documents_leaves_the_saved_text_out(): void {
+		$this->renderer->register();
+		$author = $this->create_user( 'author' );
+		$editor = $this->create_user( 'editor' );
+		$row_id = $this->create_row_with_field( 'Ada' )[0];
+		$reads  = static fn( array $args ): bool => str_contains(
+			( new WP_Query( $args + array( 's' => 'saved words' ) ) )->request,
+			'post_content'
+		);
+
+		$documents = array( 'post_type' => Document::POST_TYPE );
+		foreach ( array(
+			array( 0, false ),
+			array( $author, false ),
+			array( $editor, true ),
+		) as [ $user_id, $expected ] ) {
+			wp_set_current_user( $user_id );
+			$this->assertSame( $expected, $reads( $documents ) );
+			$this->assertSame( $expected, $reads( $documents + array( 'search_columns' => array( 'post_content' ) ) ) );
+			$this->assertSame( $expected, $reads( array( 'p' => $row_id ) ) );
+			$this->assertTrue( $reads( array( 'post_type' => 'post' ) ) );
+		}
+
+		// People search everything they wrote themselves.
+		wp_set_current_user( $author );
+		$this->assertTrue( $reads( $documents + array( 'author' => $author ) ) );
+		$this->assertTrue( $reads( $documents + array( 'author__in' => array( $author ) ) ) );
+		$this->assertFalse( $reads( $documents + array( 'author' => $editor ) ) );
 	}
 
 	public function test_replaces_the_snapshot_with_the_current_value(): void {
@@ -245,5 +276,15 @@ final class Test_Frontend_Property_Renderer extends BaseTestCase {
 		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
 		update_post_meta( $row_id, "field-{$field_id}", $value );
 		return array( $row_id, $field_id );
+	}
+
+	private function create_user( string $role ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => $role,
+			)
+		);
 	}
 }

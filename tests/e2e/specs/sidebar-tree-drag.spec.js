@@ -143,6 +143,14 @@ test.describe( 'Sidebar tree drag and drop', () => {
 			( row ) => window.getComputedStyle( row, '::before' ).borderStyle
 		);
 		expect( outline ).toBe( 'dashed' );
+		// The copy stays off that row, so its title shows inside the outline.
+		const parentBox = await rowFor( page, parent.id ).boundingBox();
+		const copyBox = await page
+			.locator( '.cortext-sidebar .cortext-drag-lift' )
+			.boundingBox();
+		expect( copyBox.y ).toBeGreaterThanOrEqual(
+			parentBox.y + parentBox.height
+		);
 
 		await page.mouse.up();
 

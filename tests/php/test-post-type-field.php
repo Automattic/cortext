@@ -53,7 +53,7 @@ final class Test_Post_Type_Field extends BaseTestCase {
 		$this->assertTrue( $object->show_in_rest );
 		$this->assertSame( 'crtxt_fields', $object->rest_base );
 		$this->assertFalse( $object->public );
-		$this->assertTrue( $object->show_ui );
+		$this->assertFalse( $object->show_ui, 'Properties are edited in their collection, not in core admin screens.' );
 		$this->assertFalse( $object->show_in_menu );
 		$this->assertFalse( $object->publicly_queryable );
 		$this->assertFalse( $object->has_archive );
@@ -184,6 +184,25 @@ final class Test_Post_Type_Field extends BaseTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( '1', get_post_meta( $field_id, 'expression', true ) );
+	}
+
+	public function test_compiled_formula_meta_is_written_only_by_cortext(): void {
+		( new Field() )->register_post_type();
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$field_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Total',
+				'meta_input'  => array( 'type' => 'formula' ),
+			)
+		);
+
+		foreach ( array( 'expression', 'formula_ast', 'formula_dep_field_ids', 'formula_resolved_refs', 'formula_result_type', 'formula_is_volatile' ) as $key ) {
+			$this->assertFalse( current_user_can( 'add_post_meta', $field_id, $key ), $key );
+			$this->assertFalse( current_user_can( 'edit_post_meta', $field_id, $key ), $key );
+		}
+		$this->assertTrue( current_user_can( 'edit_post_meta', $field_id, 'description' ) );
 	}
 
 	public function test_formula_expression_sanitizer_preserves_comparison_operators(): void {

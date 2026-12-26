@@ -9,6 +9,7 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const {
 	clearWordPressAuthCookies,
+	uniqueSuffix,
 	withExpectedConsoleError,
 } = require( '../utils' );
 
@@ -522,8 +523,8 @@ test.describe( 'Public page rendering', () => {
 					content: createDataViewBlockMarkup( fixture.collection.id, {
 						perPage: 2,
 						sort: { field: 'title', direction: 'asc' },
-						// Every row matches; the filter still has to reach
-						// the server, signed, for the page count to hold.
+						// Every row matches; the server still has to apply the
+						// filter for the page count to hold.
 						filters: [
 							{
 								field: `field-${ fixture.field.id }`,
@@ -566,7 +567,10 @@ test.describe( 'Public page rendering', () => {
 			const params = new URL( request.url() ).searchParams;
 			expect( params.get( 'page' ) ).toBe( '2' );
 			expect( params.get( 'per_page' ) ).toBe( '2' );
-			expect( params.get( 'saved_view' ) ).toContain( '"value":"note"' );
+			// The view travels sealed, so its filter can't be read or changed.
+			expect( params.get( 'published_view' ) ).toBeTruthy();
+			expect( params.has( 'saved_view' ) ).toBe( false );
+			expect( request.url() ).not.toContain( 'note' );
 			expect( await request.allHeaders() ).not.toHaveProperty(
 				'x-wp-nonce'
 			);
@@ -714,6 +718,275 @@ test.describe( 'Public page rendering', () => {
 			);
 		}
 	} );
+
+	test( 'published list puts fields next to the title when it has room, and under it when not', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Public list width',
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'list',
+						fieldsByType: {
+							list: [ `field-${ fixture.field.id }` ],
+						},
+					} ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( fixture.page.link );
+			const list = page.locator(
+				'.cortext-public-data-view .dataviews-view-list'
+			);
+			const title = list.getByText( 'Alpha Public Manual', {
+				exact: true,
+			} );
+			const notes = list.getByText( 'needle visible note', {
+				exact: true,
+			} );
+			await expect( notes ).toBeVisible();
+
+			// The list's own width decides, not the screen's.
+			for ( const [ width, oneLine ] of [
+				[ 480, true ],
+				[ 479, false ],
+			] ) {
+				await list.evaluate( ( element, value ) => {
+					element.style.width = `${ value }px`;
+				}, width );
+				const titleBox = await title.boundingBox();
+				const notesBox = await notes.boundingBox();
+				const titleBottom = titleBox.y + titleBox.height;
+				expect( notesBox.y < titleBottom ).toBe( oneLine );
+				expect( notesBox.x >= titleBox.x + titleBox.width ).toBe(
+					oneLine
+				);
+			}
+		} finally {
+			for ( const document of [
+				...( fixture.rows ?? [] ),
+				fixture.page,
+				fixture.collection,
+			] ) {
+				await deleteIfCreated(
+					requestUtils,
+					document && `/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+		}
+	} );
+
+	for ( const type of [ 'table', 'list' ] ) {
+		test( `published ${ type } shows sub-items under their parent for anonymous visitors`, async ( {
+			page,
+			requestUtils,
+		} ) => {
+			const documentsPath = '/wp/v2/crtxt_documents';
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const documents = [];
+			const fieldIds = [];
+			const create = async ( data ) => {
+				const document = await requestUtils.rest( {
+					method: 'POST',
+					path: documentsPath,
+					data: { status: 'publish', ...data },
+				} );
+				documents.push( document );
+				return document;
+			};
+			try {
+				const { collection, field } = await createPublishedCollection(
+					requestUtils,
+					`Public sub-items ${ suffix }`
+				);
+				documents.push( collection );
+				fieldIds.push( field.id );
+				const { sub_items: subItems } = await requestUtils.rest( {
+					method: 'PUT',
+					path: `/cortext/v1/collections/${ collection.id }/sub-items`,
+					data: { enabled: true },
+				} );
+				for ( const key of [
+					subItems.parent_field,
+					subItems.children_field,
+				] ) {
+					fieldIds.push( Number( key.replace( 'field-', '' ) ) );
+				}
+				const createRow = ( title, parent, status = 'publish' ) =>
+					create( {
+						title,
+						status,
+						cortext_trait: collection.id,
+						...( parent
+							? {
+									meta: {
+										[ subItems.parent_field ]: [
+											parent.id,
+										],
+									},
+							  }
+							: {} ),
+					} );
+				const launch = await createRow( 'Launch' );
+				const pressKit = await createRow( 'Press kit', launch );
+				await createRow( 'Photos', pressKit );
+				const hiring = await createRow( 'Hiring' );
+				// Every status visitors can't see, all under the same parent.
+				await createRow( 'Secret interview', hiring, 'draft' );
+				await createRow( 'Secret review', hiring, 'pending' );
+				await create( {
+					title: 'Secret schedule',
+					status: 'future',
+					date: '2099-01-01T00:00:00',
+					cortext_trait: collection.id,
+					meta: { [ subItems.parent_field ]: [ hiring.id ] },
+				} );
+				const archived = await createRow( 'Secret archive', hiring );
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/documents/${ archived.id }/archive`,
+				} );
+				const trashed = await createRow( 'Secret trash', hiring );
+				await requestUtils.rest( {
+					method: 'DELETE',
+					path: `${ documentsPath }/${ trashed.id }`,
+				} );
+				// Private documents of a published collection show, without a link.
+				await createRow( 'Budget', launch, 'private' );
+				const secret = await createRow( 'Secret plan', null, 'draft' );
+				await createRow( 'Orphan', secret );
+
+				const nested = await create( {
+					title: `Nested ${ suffix }`,
+					content: createDataViewBlockMarkup( collection.id, {
+						type,
+					} ),
+				} );
+				const filtered = await create( {
+					title: `Filtered ${ suffix }`,
+					content: createDataViewBlockMarkup( collection.id, {
+						type,
+						filters: [
+							{
+								field: 'title',
+								operator: 'contains',
+								value: 'P',
+							},
+						],
+					} ),
+				} );
+
+				await clearWordPressAuthCookies( page.context() );
+				await page.goto( nested.link );
+				const view = page.locator( '.cortext-public-data-view' );
+				await expect(
+					view.locator( `.dataviews-view-${ type }` )
+				).toBeVisible();
+				const titles = view.locator( '.cortext-public-title' );
+				const toggle = ( name ) =>
+					page.getByRole( 'button', { name, exact: true } );
+
+				// A document visitors can't see leaves no arrow on its parent,
+				// and its own sub-items list on the top level.
+				await expect( titles ).toHaveText( [
+					'Launch',
+					'Hiring',
+					'Orphan',
+				] );
+				await expect(
+					view.locator(
+						'.cortext-title-cell__sub-items-toggle[aria-expanded]'
+					)
+				).toHaveCount( 1 );
+				expect( await page.content() ).not.toContain( 'Secret' );
+
+				// The keyboard opens a row and stays on its arrow.
+				const rowsRequest = page.waitForRequest( ( request ) =>
+					decodeURIComponent( request.url() ).includes(
+						`parent=${ launch.id }`
+					)
+				);
+				await toggle( 'Expand Launch' ).focus();
+				await page.keyboard.press( 'Enter' );
+				await expect( titles ).toHaveText( [
+					'Launch',
+					'Press kit',
+					'Budget',
+					'Hiring',
+					'Orphan',
+				] );
+				await expect( toggle( 'Collapse Launch' ) ).toBeFocused();
+				await toggle( 'Expand Press kit' ).click();
+				await expect( titles ).toHaveText( [
+					'Launch',
+					'Press kit',
+					'Photos',
+					'Budget',
+					'Hiring',
+					'Orphan',
+				] );
+				await expect(
+					page.getByRole( 'link', { name: 'Photos', exact: true } )
+				).toHaveAccessibleDescription( 'Hierarchy level 3' );
+
+				await toggle( 'Collapse Launch' ).click();
+				await expect( titles ).toHaveText( [
+					'Launch',
+					'Hiring',
+					'Orphan',
+				] );
+
+				// Asking for the sub-items by hand gives nothing away either.
+				const url = new URL( ( await rowsRequest ).url() );
+				url.searchParams.set( 'parent', hiring.id );
+				const hidden = await page.evaluate(
+					async ( href ) => ( await window.fetch( href ) ).json(),
+					url.href
+				);
+				expect( hidden.rows ).toEqual( [] );
+				expect( hidden.total ).toBe( 0 );
+
+				// A filter lists every match on one level.
+				await page.goto( filtered.link );
+				await expect(
+					view.locator( '.cortext-public-row-link' )
+				).toHaveText( [ 'Press kit', 'Photos', 'Orphan' ] );
+				await expect(
+					view.locator(
+						'.cortext-title-cell__sub-items-toggle[aria-expanded]'
+					)
+				).toHaveCount( 0 );
+			} finally {
+				for ( const { id } of documents.reverse() ) {
+					await deleteIfCreated(
+						requestUtils,
+						`${ documentsPath }/${ id }`
+					);
+				}
+				for ( const id of fieldIds ) {
+					await deleteIfCreated(
+						requestUtils,
+						`/wp/v2/crtxt_fields/${ id }`
+					);
+				}
+			}
+		} );
+	}
 
 	test( 'published DataView applies saved filters for anonymous visitors', async ( {
 		page,
@@ -894,6 +1167,126 @@ test.describe( 'Public page rendering', () => {
 				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
 			);
 			for ( const field of [ fixture.field, fixture.status ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					field && `/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'published calendar shows rows on their days for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		// The calendar opens on this month; the test site keeps UTC.
+		const month = new Date().toISOString().slice( 0, 7 );
+
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			fixture.due = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Due', type: 'date' },
+			} );
+			const dueKey = `field-${ fixture.due.id }`;
+			for ( const [ row, due ] of [
+				[ fixture.rows[ 0 ], `${ month }-10` ],
+				[ fixture.rows[ 1 ], `${ month }-12/${ month }-16` ],
+			] ) {
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/wp/v2/crtxt_documents/${ row.id }`,
+					data: { meta: { [ dueKey ]: due } },
+				} );
+			}
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Public calendar ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'calendar',
+						layout: { dateField: dueKey },
+						layoutByType: { calendar: { dateField: dueKey } },
+					} ),
+				},
+			} );
+
+			await page.context().clearCookies( { name: /^wordpress_/ } );
+			const response = await page.goto(
+				`/cortext/${ fixture.page.slug }/`
+			);
+
+			expect( response?.status() ).toBe( 200 );
+			const calendar = page.locator( '.cortext-calendar' );
+			await expect(
+				calendar.getByText( 'Alpha Public Manual', { exact: true } )
+			).toBeVisible();
+			await expect(
+				calendar
+					.locator( '.cortext-calendar__card', {
+						hasText: 'Beta Public Manual',
+					} )
+					.first()
+			).toBeVisible();
+			await expect(
+				calendar.getByRole( 'button', { name: '1 without a date' } )
+			).toBeVisible();
+
+			// The buttons take the page's accent, in dark as well.
+			await page.emulateMedia( { colorScheme: 'dark' } );
+			const accent = await calendar.evaluate( ( element ) => {
+				const probe = document.createElement( 'span' );
+				probe.style.color = 'var(--cortext-accent-text)';
+				element.append( probe );
+				const { color } = window.getComputedStyle( probe );
+				probe.remove();
+				return color;
+			} );
+			for ( const name of [ 'Today', '1 without a date' ] ) {
+				await expect(
+					calendar.getByRole( 'button', { name } )
+				).toHaveCSS( 'color', accent );
+			}
+
+			await expect(
+				page.locator(
+					'.cortext-board__card-handle, .cortext-calendar__new-row'
+				)
+			).toHaveCount( 0 );
+
+			await calendar
+				.getByRole( 'button', { name: 'Next month' } )
+				.click();
+			await expect(
+				calendar.getByText( 'Alpha Public Manual', { exact: true } )
+			).toHaveCount( 0 );
+		} finally {
+			for ( const row of fixture.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of [ fixture.field, fixture.due ] ) {
 				await deleteIfCreated(
 					requestUtils,
 					field && `/wp/v2/crtxt_fields/${ field.id }`
@@ -1257,6 +1650,85 @@ test.describe( 'Public page rendering', () => {
 				requestUtils,
 				fixture.collection &&
 					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'published page takes views only from blocks and peeks only at pages', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			const suffix = uniqueSuffix();
+			Object.assign(
+				fixture,
+				await createPublishedCollection(
+					requestUtils,
+					`Sources collection ${ suffix }`
+				)
+			);
+			fixture.row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Sources row ${ suffix }`,
+					status: 'publish',
+					cortext_trait: fixture.collection.id,
+				},
+			} );
+			fixture.file = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/media',
+				headers: {
+					'Content-Type': 'text/plain',
+					'Content-Disposition': `attachment; filename="sources-${ suffix }.txt"`,
+				},
+				data: '<main class="cortext-public-page__content"><article>From a file</article></main>',
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Sources page ${ suffix }`,
+					status: 'publish',
+					content: [
+						createDataViewBlockMarkup( fixture.collection.id ),
+						'<!-- wp:html --><div data-cortext-data-view><pre class="cortext-dv-init">{"views":[]}</pre></div><!-- /wp:html -->',
+						`<!-- wp:paragraph --><p><a class="cortext-relation-ref" href="${ fixture.file.source_url }">Notes file</a></p><!-- /wp:paragraph -->`,
+					].join( '\n' ),
+				},
+			} );
+
+			await clearWordPressAuthCookies( page.context() );
+			await page.goto( `/cortext/${ fixture.page.slug }/` );
+
+			await expect(
+				page.getByRole( 'link', { name: `Sources row ${ suffix }` } )
+			).toBeVisible();
+			// Text in the page stays text.
+			await expect( page.locator( 'pre.cortext-dv-init' ) ).toHaveText(
+				'{"views":[]}'
+			);
+
+			// A file opens on its own, as any link.
+			await page.getByRole( 'link', { name: 'Notes file' } ).click();
+			await expect( page ).toHaveURL( fixture.file.source_url );
+		} finally {
+			for ( const document of [
+				fixture.page,
+				fixture.row,
+				fixture.collection,
+			] ) {
+				await deleteIfCreated(
+					requestUtils,
+					document && `/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.file && `/wp/v2/media/${ fixture.file.id }`
 			);
 		}
 	} );

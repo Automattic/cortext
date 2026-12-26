@@ -34,19 +34,31 @@ export function buildBreadcrumb( record, ancestorById ) {
 }
 
 /**
+ * The documents a listed one can have hung from: the ones retired with it, in
+ * the list themselves, and the pages still in the tree, which each document
+ * brings as `ancestors`.
+ *
+ * @param {Object[]} documents Documents in the lifecycle list.
+ * @return {Map<number, Object>} Records by id.
+ */
+export function ancestorsById( documents ) {
+	const map = new Map();
+	documents.forEach( ( document ) => {
+		map.set( document.id, document );
+		document.ancestors?.forEach( ( page ) => map.set( page.id, page ) );
+	} );
+	return map;
+}
+
+/**
  * List state of a lifecycle view: the last good result, the cascade roots, and
  * the busy and error state of the item being acted on.
  *
  * @param {Object}   documentsState Lifecycle document query state.
- * @param {Array}    activePages    Active page records for breadcrumb lookup.
  * @param {string[]} markerKeys     Cascade marker meta keys. Pass a stable
  *                                  reference.
  */
-export default function useLifecycleList(
-	documentsState,
-	activePages,
-	markerKeys
-) {
+export default function useLifecycleList( documentsState, markerKeys ) {
 	const {
 		documents,
 		isLoading: isResolving,
@@ -68,18 +80,10 @@ export default function useLifecycleList(
 	const visibleDocuments =
 		hasResolved && Array.isArray( documents ) ? documents : cachedDocuments;
 
-	const ancestorById = useMemo( () => {
-		const map = new Map();
-		( activePages ?? [] ).forEach( ( page ) => map.set( page.id, page ) );
-		// Prefer active records for pages that somehow appear in both lists.
-		// Their title is fresher than the lifecycle snapshot.
-		visibleDocuments.forEach( ( document ) => {
-			if ( ! map.has( document.id ) ) {
-				map.set( document.id, document );
-			}
-		} );
-		return map;
-	}, [ activePages, visibleDocuments ] );
+	const ancestorById = useMemo(
+		() => ancestorsById( visibleDocuments ),
+		[ visibleDocuments ]
+	);
 
 	// Roots are documents with no marker, plus documents whose marker points
 	// at a parent that's no longer in this list.

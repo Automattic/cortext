@@ -7,7 +7,6 @@ import {
 	useState,
 } from '@wordpress/element';
 import { Button, Icon, SearchControl } from '@wordpress/components';
-import { useEntityRecords } from '@wordpress/core-data';
 import { humanTimeDiff } from '@wordpress/date';
 import { chevronLeft } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
@@ -16,7 +15,6 @@ import './LifecycleView.scss';
 
 import Badge from '../Badge';
 import { SidebarListSkeleton } from '../Skeleton';
-import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../page-queries';
 import useLifecycleList, { EMPTY_COUNTS } from './useLifecycleList';
 import {
 	filterLifecycleItems,
@@ -117,21 +115,11 @@ function LifecycleItem( {
 	);
 }
 
-function LifecycleSidebarList( { state, documentsState, selectedId } ) {
+function LifecycleSidebarList( { state, selectedId, onPick } ) {
 	const navigate = useNavigate();
-	// Every active page, not the sidebar tree, which only holds the branches
-	// someone expanded: an item's parent can sit in a collapsed one.
-	const { records: activePages } = useEntityRecords(
-		'postType',
-		POST_TYPE,
-		ACTIVE_PAGES_QUERY
-	);
+	const documentsState = state.useDocuments();
 	const byName = useLifecycleByName( state.byKey );
-	const list = useLifecycleList(
-		documentsState,
-		activePages,
-		state.markerKeys
-	);
+	const list = useLifecycleList( documentsState, state.markerKeys );
 	const {
 		ancestorById,
 		busyId,
@@ -227,8 +215,9 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
 		( id ) => {
 			listboxRef.current?.focus();
 			select( id );
+			onPick?.();
 		},
-		[ select ]
+		[ onPick, select ]
 	);
 
 	// Keep the selected item in view by scrolling the list alone.
@@ -432,17 +421,17 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
  * collection come back, or go away, with it.
  *
  * @param {Object}   props
- * @param {Object}   props.state          Lifecycle state from `lifecycleStates`.
- * @param {boolean}  props.collapsed      Whether the sidebar is collapsed.
- * @param {Function} props.onBack         Leaves the view.
- * @param {Object}   props.documentsState The state's document query state.
- * @param {?number}  props.selectedId     Item selected in the URL.
+ * @param {Object}   props.state      Lifecycle state from `lifecycleStates`.
+ * @param {boolean}  props.collapsed  Whether the sidebar is collapsed.
+ * @param {Function} props.onBack     Leaves the view.
+ * @param {Function} props.onPick     Called when an item is tapped or clicked.
+ * @param {?number}  props.selectedId Item selected in the URL.
  */
 export default function LifecycleSidebar( {
 	state,
 	collapsed,
 	onBack,
-	documentsState,
+	onPick,
 	selectedId,
 } ) {
 	return (
@@ -464,8 +453,8 @@ export default function LifecycleSidebar( {
 						// remembered position don't carry over.
 						key={ state.name }
 						state={ state }
-						documentsState={ documentsState }
 						selectedId={ selectedId }
+						onPick={ onPick }
 					/>
 				</DocumentsProvider>
 			) }

@@ -30,9 +30,9 @@ final class Test_Abilities extends BaseTestCase {
 	use InMemoryTermStore;
 
 	private const ABILITIES = array(
-		'cortext/search-documents',
-		'cortext/list-collections',
-		'cortext/query-rows',
+		'cortext/documents-query',
+		'cortext/collections-query',
+		'cortext/collection-documents-query',
 	);
 
 	public function set_up(): void {
@@ -85,20 +85,23 @@ final class Test_Abilities extends BaseTestCase {
 		}
 	}
 
-	public function test_subscriber_cannot_run_any_ability(): void {
-		wp_set_current_user( $this->create_user( 'subscriber' ) );
+	public function test_roles_that_cannot_publish_cannot_run_any_ability(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Projects' );
 
 		$inputs = array(
-			'cortext/search-documents' => null,
-			'cortext/list-collections' => null,
-			'cortext/query-rows'       => array( 'collection' => $collection_id ),
+			'cortext/documents-query'            => null,
+			'cortext/collections-query'          => null,
+			'cortext/collection-documents-query' => array( 'collection' => $collection_id ),
 		);
 
-		foreach ( $inputs as $name => $input ) {
-			$result = wp_get_ability( $name )->execute( $input );
-			$this->assertInstanceOf( WP_Error::class, $result, $name );
-			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code(), $name );
+		foreach ( array( 'subscriber', 'contributor' ) as $role ) {
+			wp_set_current_user( $this->create_user( $role ) );
+			foreach ( $inputs as $name => $input ) {
+				$result = wp_get_ability( $name )->execute( $input );
+				$this->assertInstanceOf( WP_Error::class, $result, "{$role} {$name}" );
+				$this->assertSame( 'ability_invalid_permissions', $result->get_error_code(), "{$role} {$name}" );
+			}
 		}
 	}
 
@@ -107,9 +110,9 @@ final class Test_Abilities extends BaseTestCase {
 		$match     = $this->create_document( 'Quarterly report' );
 		$unrelated = $this->create_document( 'Unrelated' );
 
-		$result = wp_get_ability( 'cortext/search-documents' )->execute( array( 'search' => 'quarterly' ) );
+		$result = wp_get_ability( 'cortext/documents-query' )->execute( array( 'search' => 'quarterly' ) );
 
-		$ids = array_column( $result['documents'], 'id' );
+		$ids = array_column( $result['items'], 'id' );
 		$this->assertContains( $match, $ids );
 		$this->assertNotContains( $unrelated, $ids );
 	}
@@ -120,9 +123,9 @@ final class Test_Abilities extends BaseTestCase {
 		$own    = $this->create_document( 'Roadmap of mine', $author );
 		wp_set_current_user( $author );
 
-		$result = wp_get_ability( 'cortext/search-documents' )->execute( array( 'search' => 'roadmap' ) );
+		$result = wp_get_ability( 'cortext/documents-query' )->execute( array( 'search' => 'roadmap' ) );
 
-		$ids = array_column( $result['documents'], 'id' );
+		$ids = array_column( $result['items'], 'id' );
 		$this->assertContains( $own, $ids );
 		$this->assertNotContains( $other, $ids );
 	}
@@ -132,9 +135,9 @@ final class Test_Abilities extends BaseTestCase {
 		$collection_id = $this->create_collection( 'Projects' );
 		$field_id      = $this->add_field( $collection_id, 'Score', 'number' );
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute( array( 'fields' => array( 'title', 'properties' ) ) );
 
-		$collection = $this->find_by_id( $result['collections'], $collection_id );
+		$collection = $this->find_by_id( $result['items'], $collection_id );
 		$this->assertSame( 'Projects', $collection['title'] );
 
 		$properties = array_column( $collection['properties'], null, 'key' );
@@ -154,11 +157,90 @@ final class Test_Abilities extends BaseTestCase {
 		$collection_id = $this->create_collection( 'Trips' );
 		$place_id      = $this->add_field( $collection_id, 'Where', PlaceValue::TYPE );
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute( array( 'fields' => array( 'title', 'properties' ) ) );
 
-		$properties = array_column( $this->find_by_id( $result['collections'], $collection_id )['properties'], null, 'key' );
+		$properties = array_column( $this->find_by_id( $result['items'], $collection_id )['properties'], null, 'key' );
 		$this->assertSame( 'text', $properties[ "field-{$place_id}" ]['type'] );
 		$this->assertSame( PlaceValue::coords_key( $place_id ), $properties[ "field-{$place_id}" ]['coords_key'] );
+	}
+
+	public function test_list_collections_returns_a_summary_by_default(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Projects' );
+		$ability       = wp_get_ability( 'cortext/collections-query' );
+		update_post_meta( $collection_id, DocumentIdentity::META_KEY, '{"type":"emoji","value":"📘"}' );
+
+		foreach ( array( null, array( 'fields' => array() ) ) as $input ) {
+			$collection = $this->find_by_id( $ability->execute( $input )['items'], $collection_id );
+			$this->assertSame( array( 'id', 'title', 'path', 'parent', 'icon', 'kind_of' ), array_keys( $collection ) );
+		}
+	}
+
+	public function test_list_collections_limits_the_list_and_its_fields(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks = $this->create_collection( 'Tasks' );
+		$bugs  = $this->create_collection( 'Bugs' );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$result = wp_get_ability( 'cortext/collections-query' )->execute(
+			array(
+				'where'  => array( 'ids' => array( $bugs, 999999 ) ),
+				'fields' => array( 'kind_of' ),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'items'      => array(
+					array(
+						'id'      => $bugs,
+						'kind_of' => array( $tasks ),
+					),
+				),
+				'pagination' => array(
+					'total'       => 1,
+					'total_pages' => 1,
+				),
+			),
+			$result
+		);
+	}
+
+	public function test_queries_count_every_page(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Projects' );
+		foreach ( array( 'Plan one', 'Plan two', 'Plan three' ) as $title ) {
+			$this->create_row( $collection_id, $title );
+		}
+		$expected = array(
+			'total'       => 3,
+			'total_pages' => 2,
+		);
+
+		$documents = wp_get_ability( 'cortext/documents-query' )->execute(
+			array(
+				'search'     => 'plan',
+				'pagination' => array(
+					'page'     => 2,
+					'per_page' => 2,
+				),
+			)
+		);
+		$this->assertCount( 1, $documents['items'] );
+		$this->assertSame( $expected, $documents['pagination'] );
+
+		$rows = wp_get_ability( 'cortext/collection-documents-query' )->execute(
+			array(
+				'collection' => $collection_id,
+				'pagination' => array(
+					'page'     => 2,
+					'per_page' => 2,
+				),
+			)
+		);
+		$this->assertCount( 1, $rows['items'] );
+		$this->assertSame( $expected, $rows['pagination'] );
+		$this->assertSame( array( 'items', 'pagination', 'collection', 'fields' ), array_keys( $rows ) );
 	}
 
 	public function test_list_collections_leaves_out_collections_the_user_cannot_edit(): void {
@@ -167,11 +249,22 @@ final class Test_Abilities extends BaseTestCase {
 		$own    = $this->create_collection( 'Mine', $author );
 		wp_set_current_user( $author );
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute();
 
-		$ids = array_column( $result['collections'], 'id' );
+		$ids = array_column( $result['items'], 'id' );
 		$this->assertContains( $own, $ids );
 		$this->assertNotContains( $other, $ids );
+
+		$this->assertSame(
+			array(
+				'items'      => array(),
+				'pagination' => array(
+					'total'       => 0,
+					'total_pages' => 0,
+				),
+			),
+			wp_get_ability( 'cortext/collections-query' )->execute( array( 'where' => array( 'ids' => array( $other ) ) ) )
+		);
 	}
 
 	public function test_list_collections_lists_the_collections_each_one_is_a_kind_of(): void {
@@ -182,11 +275,11 @@ final class Test_Abilities extends BaseTestCase {
 		TraitHierarchy::set_parents( $tasks, array( $work ) );
 		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute();
 
-		$this->assertSame( array( $tasks, $work ), $this->find_by_id( $result['collections'], $bugs )['kind_of'] );
-		$this->assertSame( array( $work ), $this->find_by_id( $result['collections'], $tasks )['kind_of'] );
-		$this->assertSame( array(), $this->find_by_id( $result['collections'], $work )['kind_of'] );
+		$this->assertSame( array( $tasks, $work ), $this->find_by_id( $result['items'], $bugs )['kind_of'] );
+		$this->assertSame( array( $work ), $this->find_by_id( $result['items'], $tasks )['kind_of'] );
+		$this->assertSame( array(), $this->find_by_id( $result['items'], $work )['kind_of'] );
 	}
 
 	public function test_list_collections_leaves_out_kind_of_collections_the_user_cannot_edit(): void {
@@ -196,9 +289,9 @@ final class Test_Abilities extends BaseTestCase {
 		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
 		wp_set_current_user( $author );
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute();
 
-		$this->assertSame( array(), $this->find_by_id( $result['collections'], $bugs )['kind_of'] );
+		$this->assertSame( array(), $this->find_by_id( $result['items'], $bugs )['kind_of'] );
 	}
 
 	public function test_list_collections_leaves_out_archived_kind_of_collections(): void {
@@ -215,9 +308,9 @@ final class Test_Abilities extends BaseTestCase {
 			)
 		);
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute();
 
-		$this->assertSame( array( $work ), $this->find_by_id( $result['collections'], $bugs )['kind_of'] );
+		$this->assertSame( array( $work ), $this->find_by_id( $result['items'], $bugs )['kind_of'] );
 	}
 
 	public function test_list_collections_leaves_out_archived_and_trashed_collections(): void {
@@ -233,9 +326,9 @@ final class Test_Abilities extends BaseTestCase {
 		);
 		wp_trash_post( $trashed );
 
-		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+		$result = wp_get_ability( 'cortext/collections-query' )->execute();
 
-		$ids = array_column( $result['collections'], 'id' );
+		$ids = array_column( $result['items'], 'id' );
 		$this->assertContains( $live, $ids );
 		$this->assertNotContains( $archived, $ids );
 		$this->assertNotContains( $trashed, $ids );
@@ -246,18 +339,18 @@ final class Test_Abilities extends BaseTestCase {
 		$collection_id = $this->create_collection( 'Projects' );
 		$row_id        = $this->create_row( $collection_id, 'Launch plan' );
 
-		$result = wp_get_ability( 'cortext/query-rows' )->execute( array( 'collection' => $collection_id ) );
+		$result = wp_get_ability( 'cortext/collection-documents-query' )->execute( array( 'collection' => $collection_id ) );
 
 		$this->assertNotInstanceOf( WP_Error::class, $result );
-		$this->assertSame( 1, $result['total'] );
-		$this->assertSame( array( $row_id ), array_column( $result['rows'], 'id' ) );
+		$this->assertSame( 1, $result['pagination']['total'] );
+		$this->assertSame( array( $row_id ), array_column( $result['items'], 'id' ) );
 	}
 
 	public function test_query_rows_returns_the_route_error_for_an_unknown_filter_field(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Projects' );
 
-		$result = wp_get_ability( 'cortext/query-rows' )->execute(
+		$result = wp_get_ability( 'cortext/collection-documents-query' )->execute(
 			array(
 				'collection' => $collection_id,
 				'filters'    => array(

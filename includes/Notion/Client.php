@@ -25,7 +25,7 @@ final class Client implements Source {
 
 	private string $key;
 
-	public function __construct( string $key ) {
+	public function __construct( #[\SensitiveParameter] string $key ) {
 		$this->key = $key;
 	}
 
@@ -93,6 +93,15 @@ final class Client implements Source {
 				'/pages/' . rawurlencode( $page_id ) . '/properties/' . rawurlencode( rawurldecode( $property_id ) )
 			)
 		);
+	}
+
+	public function templates( string $data_source_id, ?string $cursor = null ) {
+		$query = array( 'page_size' => 100 );
+		if ( null !== $cursor ) {
+			$query['start_cursor'] = $cursor;
+		}
+
+		return $this->get( add_query_arg( rawurlencode_deep( $query ), '/data_sources/' . rawurlencode( $data_source_id ) . '/templates' ) );
 	}
 
 	public function views( string $database_id, ?string $cursor = null, int $page_size = 100 ) {

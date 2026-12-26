@@ -13,6 +13,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: jest.fn().mockReturnValue( { record: null } ),
 } ) );
 
+import { useEntityRecord } from '@wordpress/core-data';
 import SidebarFavorites, {
 	moveFavorite,
 	resolveFavoriteItems,
@@ -77,41 +78,6 @@ describe( 'SidebarFavorites helpers', () => {
 		expect( moveFavorite( favorites, 'favorite:1', 'favorite:999' ) ).toBe(
 			favorites
 		);
-	} );
-
-	it( 'shows a preserved favorite again when it is no longer archived', () => {
-		const favorite = { id: 1 };
-		const pages = [
-			{
-				id: 1,
-				slug: 'notes',
-				title: { rendered: 'Notes', raw: 'Notes' },
-			},
-		];
-		const { rerender } = renderFavorites( {
-			favorites: [ favorite ],
-			pages,
-			hiddenDocumentIds: new Set( [ 1 ] ),
-		} );
-
-		expect( screen.queryByText( 'Notes' ) ).not.toBeInTheDocument();
-
-		rerender(
-			<SidebarFavorites
-				favorites={ [ favorite ] }
-				hiddenDocumentIds={ new Set() }
-				pages={ pages }
-				collections={ [] }
-				isResolving={ false }
-				isResolvingItems={ false }
-				isDisabled={ false }
-				onSelect={ jest.fn( () => false ) }
-				onRemove={ jest.fn() }
-				onReorder={ jest.fn() }
-			/>
-		);
-
-		expect( screen.getByText( 'Notes' ) ).toBeInTheDocument();
 	} );
 
 	it( 'resolves page and collection favorites from loaded records', () => {
@@ -510,5 +476,31 @@ describe( 'SidebarFavorites keyboard moves', () => {
 		} );
 
 		expect( row ).not.toHaveClass( 'cortext-drop-placeholder' );
+	} );
+} );
+
+describe( 'SidebarFavorites records', () => {
+	it( 'fetches only the favorites the sidebar has not loaded', () => {
+		useEntityRecord.mockClear();
+		renderFavorites( {
+			favorites: [
+				{ id: 7, path: 'loaded-7', title: 'Loaded' },
+				{ id: 8, path: 'missing-8', title: 'Missing' },
+			],
+			pages: [ { id: 7, slug: 'loaded', title: { raw: 'Loaded' } } ],
+		} );
+
+		const enabledById = new Map(
+			useEntityRecord.mock.calls.map( ( [ , , id, options ] ) => [
+				id,
+				options.enabled,
+			] )
+		);
+		expect( enabledById ).toEqual(
+			new Map( [
+				[ 7, false ],
+				[ 8, true ],
+			] )
+		);
 	} );
 } );

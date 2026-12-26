@@ -23,11 +23,107 @@
 				padding: 24px;
 				text-wrap: balance;
 			}
-			.logo {
+			/* The character of src/components/Character.js, with only the state
+			   this page needs: the lines of its page light up in turns. It has
+			   no beginning or end, so the app can take over at any moment. */
+			.character {
+				--line: light-dark(#0b69dc, #48d6f4);
 				display: block;
-				width: 72px;
-				height: 72px;
+				width: 104px;
+				height: 104px;
 				margin: 0 auto 24px;
+				overflow: visible;
+				fill: none;
+				stroke: var(--line);
+				stroke-width: 22px;
+				stroke-linecap: round;
+				stroke-linejoin: round;
+			}
+			.brain,
+			.page-fill,
+			.page-shadow,
+			.shade,
+			.node,
+			.eyes {
+				stroke: none;
+			}
+			.brain {
+				fill: light-dark(#d9e9fd, #06213f);
+			}
+			.page-fill {
+				fill: light-dark(#fff, #0d3760);
+			}
+			.page-shadow {
+				fill: light-dark(#0b69dc, #000);
+				opacity: 0.22;
+			}
+			.shade {
+				fill: light-dark(#0b4fae, #000);
+				opacity: 0.17;
+			}
+			.node {
+				fill: var(--line);
+			}
+			.circuits {
+				opacity: 0.5;
+			}
+			.edge {
+				stroke-width: 28px;
+			}
+			.lines path {
+				opacity: 0.6;
+			}
+			.eyes {
+				fill: light-dark(#0b2350, #ecfdff);
+				transform: translateY(3px);
+			}
+			.eyes ellipse {
+				transform-box: fill-box;
+				transform-origin: center;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				.lines path {
+					animation: light-up 1.2s infinite;
+				}
+				.lines path:nth-child(2) {
+					animation-delay: 0.2s;
+				}
+				.lines path:nth-child(3) {
+					animation-delay: 0.4s;
+				}
+				.lines path:nth-child(4) {
+					animation-delay: 0.6s;
+				}
+				.eyes {
+					animation: read 1.2s linear infinite;
+				}
+				.eyes ellipse {
+					animation: blink 3s infinite;
+				}
+			}
+			@keyframes light-up {
+				0%, 60%, 100% {
+					opacity: 0.4;
+				}
+				20% {
+					opacity: 1;
+				}
+			}
+			@keyframes read {
+				0%, 100% {
+					transform: translateY(-15px);
+				}
+				65% {
+					transform: translateY(21px);
+				}
+			}
+			@keyframes blink {
+				0%, 15%, 21%, 100% {
+					transform: none;
+				}
+				18% {
+					transform: scaleY(0.08);
+				}
 			}
 			.status {
 				margin: 0 0 16px;
@@ -43,47 +139,40 @@
 			.note:empty {
 				display: none;
 			}
-			.dot {
-				display: inline-block;
-				width: 8px;
-				height: 8px;
-				margin: 0 3px;
-				border-radius: 50%;
-				background: {{muted}};
-				animation: pulse 1.2s infinite ease-in-out;
-			}
-			.dot:nth-child(2) {
-				animation-delay: 0.15s;
-			}
-			.dot:nth-child(3) {
-				animation-delay: 0.3s;
-			}
-			@keyframes pulse {
-				0%, 80%, 100% {
-					transform: scale(0.6);
-					opacity: 0.5;
-				}
-				40% {
-					transform: scale(1);
-					opacity: 1;
-				}
-			}
-			@media (prefers-reduced-motion: reduce) {
-				.dot {
-					animation: none;
-				}
-			}
 		</style>
 	</head>
 	<body>
 		<div class="wrap">
-			<img class="logo" src="{{icon}}" alt="Cortext" />
+			<svg class="character" viewBox="96 90 828 828" aria-hidden="true">
+				<clipPath id="outline"><path d="M497 165A114 114 0 0 1 712 227H740A95 105 0 0 1 825 330A113 113 0 0 1 875 495A113 113 0 0 1 830 670A95 105 0 0 1 740 781H712A114 114 0 0 1 497 838A114 114 0 0 1 293 785A112 112 0 0 1 190 670A113 113 0 0 1 145 495A113 113 0 0 1 190 330A112 112 0 0 1 293 215A114 114 0 0 1 497 165Z" /></clipPath>
+				<path class="brain" d="M497 165A114 114 0 0 1 712 227H740A95 105 0 0 1 825 330A113 113 0 0 1 875 495A113 113 0 0 1 830 670A95 105 0 0 1 740 781H712A114 114 0 0 1 497 838A114 114 0 0 1 293 785A112 112 0 0 1 190 670A113 113 0 0 1 145 495A113 113 0 0 1 190 330A112 112 0 0 1 293 215A114 114 0 0 1 497 165Z" />
+				<g clip-path="url(#outline)">
+					<g class="circuits">
+						<circle class="node" cx="418" cy="258" r="25" />
+						<path d="M418 283V296L450 328H580" />
+						<circle class="node" cx="262" cy="622" r="27" />
+						<path d="M289 622H372L394 644H580" />
+						<circle class="node" cx="373" cy="730" r="25" />
+						<path d="M399 730H580" />
+					</g>
+					<path class="page-shadow" d="M1040 227H540A50 50 0 0 0 490 277V731A50 50 0 0 0 540 781H1040Z" />
+					<path class="page-fill" d="M1040 227H540A50 50 0 0 0 490 277V731A50 50 0 0 0 540 781H1040Z" />
+					<g class="lines">
+						<path d="M560 361H738" />
+						<path d="M560 458H812" />
+						<path d="M560 554H812" />
+						<path d="M560 650H738" />
+					</g>
+					<path class="edge" d="M1040 227H540A50 50 0 0 0 490 277V731A50 50 0 0 0 540 781H1040" />
+					<path class="shade" fill-rule="evenodd" d="M-600-600H1700V1700H-600ZM497 165A114 114 0 0 1 712 227H740A95 105 0 0 1 825 330A113 113 0 0 1 875 495A113 113 0 0 1 830 670A95 105 0 0 1 740 781H712A114 114 0 0 1 497 838A114 114 0 0 1 293 785A112 112 0 0 1 190 670A113 113 0 0 1 145 495A113 113 0 0 1 190 330A112 112 0 0 1 293 215A114 114 0 0 1 497 165Z" />
+				</g>
+				<path class="edge" d="M497 165A114 114 0 0 1 712 227H740A95 105 0 0 1 825 330A113 113 0 0 1 875 495A113 113 0 0 1 830 670A95 105 0 0 1 740 781H712A114 114 0 0 1 497 838A114 114 0 0 1 293 785A112 112 0 0 1 190 670A113 113 0 0 1 145 495A113 113 0 0 1 190 330A112 112 0 0 1 293 215A114 114 0 0 1 497 165Z" />
+				<g class="eyes">
+					<ellipse cx="296" cy="440" rx="33" ry="37" />
+					<ellipse cx="422" cy="440" rx="33" ry="37" />
+				</g>
+			</svg>
 			<p class="status">{{status}}</p>
-			<div>
-				<span class="dot"></span>
-				<span class="dot"></span>
-				<span class="dot"></span>
-			</div>
 			<p class="note">{{note}}</p>
 		</div>
 	</body>

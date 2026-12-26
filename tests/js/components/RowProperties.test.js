@@ -36,7 +36,12 @@ jest.mock( '@wordpress/components', () => {
 	return {
 		__esModule: true,
 		Button,
-		CheckboxControl: ( { checked, onChange, ...props } ) =>
+		CheckboxControl: ( {
+			checked,
+			onChange,
+			__nextHasNoMarginBottom,
+			...props
+		} ) =>
 			createElement( 'input', {
 				...props,
 				type: 'checkbox',
@@ -63,6 +68,11 @@ jest.mock( '@wordpress/components', () => {
 	};
 } );
 
+const mockSpeak = jest.fn();
+jest.mock( '@wordpress/a11y', () => ( {
+	speak: ( ...args ) => mockSpeak( ...args ),
+} ) );
+
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
 	useSelect: jest.fn(),
@@ -70,6 +80,10 @@ jest.mock( '@wordpress/data', () => ( {
 
 jest.mock( '@wordpress/core-data', () => ( {
 	store: { name: 'core' },
+} ) );
+
+jest.mock( '@wordpress/notices', () => ( {
+	store: { name: 'core/notices' },
 } ) );
 
 jest.mock( '@wordpress/editor', () => ( {
@@ -192,6 +206,11 @@ jest.mock( '../../../src/hooks/useRelationTargetStatuses', () => ( {
 	default: () => mockRelationTargetStatuses.current,
 } ) );
 
+const mockTouchRecent = jest.fn();
+jest.mock( '../../../src/hooks/useRecents', () => ( {
+	useRecents: () => ( { touchRecent: mockTouchRecent } ),
+} ) );
+
 import { useDispatch, useSelect } from '@wordpress/data';
 import { closestCenter, pointerWithin, useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
@@ -211,6 +230,7 @@ describe( 'RowProperties', () => {
 		mockDndProps = null;
 		mockSortableContextProps = null;
 		mockSaveEntityRecord.mockReset();
+		mockTouchRecent.mockReset();
 		closestCenter.mockReset();
 		pointerWithin.mockReset();
 		useDroppable.mockReturnValue( {
@@ -409,6 +429,180 @@ describe( 'RowProperties', () => {
 				)
 			);
 			expect( mockEditPost ).not.toHaveBeenCalled();
+			expect( mockTouchRecent ).not.toHaveBeenCalled();
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	it( 'puts a text property back as it was when Escape cancels, and keeps focus on it', async () => {
+		jest.useFakeTimers();
+		try {
+			mockSaveEntityRecord.mockImplementation( ( kind, name, record ) =>
+				Promise.resolve( record )
+			);
+			render(
+				<RowProperties
+					fields={ [
+						{
+							id: 'field-7',
+							label: 'Status',
+							cortextFieldType: 'text',
+							cortextRecordId: 7,
+							editable: true,
+						},
+					] }
+					row={ { id: 99 } }
+				/>
+			);
+			const input = screen.getByRole( 'textbox', { name: 'Status' } );
+			act( () => input.focus() );
+			fireEvent.change( input, { target: { value: 'Closed' } } );
+			// The typed value saves before Escape.
+			await act( async () => {
+				jest.advanceTimersByTime( 600 );
+			} );
+
+			// `fireEvent` returns false when the default was prevented, which
+			// keeps the block editor from moving focus to the canvas.
+			expect( fireEvent.keyDown( input, { key: 'Escape' } ) ).toBe(
+				false
+			);
+			expect( input ).toHaveValue( 'Open' );
+			expect( input ).toHaveFocus();
+			await act( async () => {
+				jest.advanceTimersByTime( 600 );
+			} );
+			expect( mockSaveEntityRecord ).toHaveBeenLastCalledWith(
+				'postType',
+				'crtxt_document',
+				{ id: 99, meta: { 'field-7': 'Open' } },
+				{ throwOnError: true }
+			);
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	function renderNumberProperty() {
+		mockSaveEntityRecord.mockImplementation( ( kind, name, record ) =>
+			Promise.resolve( record )
+		);
+		useSelect.mockReturnValue( {
+			title: 'Current title',
+			meta: { 'field-8': 5 },
+			hydratedMeta: {},
+		} );
+		render(
+			<RowProperties
+				fields={ [
+					{
+						id: 'field-8',
+						label: 'Effort',
+						cortextFieldType: 'number',
+						editable: true,
+					},
+				] }
+				row={ { id: 99 } }
+			/>
+		);
+		const input = screen.getByRole( 'textbox', { name: 'Effort' } );
+		act( () => input.focus() );
+		return input;
+	}
+
+	it( 'puts a number property back as it was when Escape cancels a saved edit', async () => {
+		jest.useFakeTimers();
+		try {
+			const input = renderNumberProperty();
+			fireEvent.change( input, { target: { value: '7' } } );
+			await act( async () => {
+				jest.advanceTimersByTime( 600 );
+			} );
+			expect( mockSaveEntityRecord ).toHaveBeenLastCalledWith(
+				'postType',
+				'crtxt_document',
+				{ id: 99, meta: { 'field-8': 7 } },
+				{ throwOnError: true }
+			);
+
+			fireEvent.keyDown( input, { key: 'Escape' } );
+			expect( input ).toHaveValue( '5' );
+			await act( async () => {
+				jest.advanceTimersByTime( 600 );
+			} );
+			expect( mockSaveEntityRecord ).toHaveBeenLastCalledWith(
+				'postType',
+				'crtxt_document',
+				{ id: 99, meta: { 'field-8': 5 } },
+				{ throwOnError: true }
+			);
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	it( 'drops an unfinished number on Escape without saving anything', async () => {
+		jest.useFakeTimers();
+		try {
+			const input = renderNumberProperty();
+			fireEvent.change( input, { target: { value: '-' } } );
+			fireEvent.keyDown( input, { key: 'Escape' } );
+			expect( input ).toHaveValue( '5' );
+			await act( async () => {
+				jest.advanceTimersByTime( 600 );
+			} );
+			expect( mockSaveEntityRecord ).not.toHaveBeenCalled();
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	it( 'announces a value picked from a control once it saves, but not typed ones', async () => {
+		mockSpeak.mockClear();
+		mockSaveEntityRecord.mockImplementation( ( kind, name, record ) =>
+			Promise.resolve( record )
+		);
+		useSelect.mockReturnValue( {
+			title: 'Current title',
+			meta: { 'field-9': false, 'field-7': 'Open' },
+			hydratedMeta: {},
+		} );
+		render(
+			<RowProperties
+				fields={ [
+					{
+						id: 'field-9',
+						label: 'Done',
+						cortextFieldType: 'checkbox',
+						editable: true,
+					},
+					{
+						id: 'field-7',
+						label: 'Status',
+						cortextFieldType: 'text',
+						editable: true,
+					},
+				] }
+				row={ { id: 99 } }
+			/>
+		);
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'checkbox', { name: 'Done' } ) );
+		} );
+		expect( mockSpeak ).toHaveBeenCalledWith( 'Done saved.' );
+
+		mockSpeak.mockClear();
+		jest.useFakeTimers();
+		try {
+			fireEvent.change(
+				screen.getByRole( 'textbox', { name: 'Status' } ),
+				{ target: { value: 'Closed' } }
+			);
+			await act( async () => {
+				jest.advanceTimersByTime( 600 );
+			} );
+			expect( mockSpeak ).not.toHaveBeenCalled();
 		} finally {
 			jest.useRealTimers();
 		}

@@ -306,6 +306,7 @@ describe( 'dataViewAdapter', () => {
 			grid: [],
 			list: [],
 			board: [],
+			calendar: [],
 		} );
 	} );
 
@@ -577,6 +578,66 @@ describe( 'dataViewAdapter', () => {
 					},
 				},
 				'board'
+			);
+
+			expect( next.layout ).toEqual( { previewSize: 230 } );
+		} );
+	} );
+	describe( 'calendar', () => {
+		const calendarView = {
+			...canonicalView,
+			type: 'calendar',
+			layout: { dateField: 'field-3', scale: 'week' },
+			layoutByType: {
+				...canonicalView.layoutByType,
+				calendar: { dateField: 'field-3', scale: 'week' },
+			},
+			fieldsByType: {
+				...canonicalView.fieldsByType,
+				calendar: [ 'field-1' ],
+			},
+			groupBy: { field: 'field-1', direction: 'asc' },
+		};
+
+		it( 'hands DataViews an unpaged, ungrouped grid', () => {
+			const view = adaptViewForDataViews( calendarView );
+
+			expect( view.type ).toBe( 'grid' );
+			expect( view.layout ).toEqual( { previewSize: 230 } );
+			expect( view.fields ).toEqual( [ 'field-1' ] );
+			expect( view.groupBy ).toBeUndefined();
+			expect( view.page ).toBeUndefined();
+			expect( view.perPage ).toBeUndefined();
+		} );
+
+		it( 'keeps a grid change from DataViews on the calendar', () => {
+			const next = mergeDataViewsChange( calendarView, {
+				...adaptViewForDataViews( calendarView ),
+				fields: [ 'field-2' ],
+				layout: { previewSize: 230, density: 'compact' },
+			} );
+
+			expect( next.type ).toBe( 'calendar' );
+			expect( next.layout ).toEqual( {
+				previewSize: 230,
+				density: 'compact',
+				dateField: 'field-3',
+				scale: 'week',
+			} );
+			expect( next.fieldsByType.calendar ).toEqual( [ 'field-2' ] );
+			expect( next.fieldsByType.board ).toEqual( [] );
+		} );
+
+		it( 'drops calendar settings it does not know', () => {
+			const next = changeLayoutType(
+				{
+					...canonicalView,
+					layoutByType: {
+						...canonicalView.layoutByType,
+						calendar: { dateField: '', scale: 'year' },
+					},
+				},
+				'calendar'
 			);
 
 			expect( next.layout ).toEqual( { previewSize: 230 } );

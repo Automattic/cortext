@@ -39,7 +39,7 @@ import { RowMutationContext } from '../EditableCell';
 import { useMappedField } from '../CollectionFieldsContext';
 import { useIsSchemaFrozen } from '../collectionFieldsContextObject';
 import { TableCalculationPopover } from '../TableCalculationMenu';
-import { GHOST_FIELD_ID, TITLE_FIELD_ID } from '../dataViewColumns';
+import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { withColumnCalculation } from '../tableCalculations';
 
 // Projects Cortext controls into DataViews' table header:
@@ -347,7 +347,7 @@ function FieldActions( {
 	const isSorted = sortField === dataViewId;
 
 	// The table's columns in order: the view's fields that still exist, so a
-	// stale id (like the legacy ghost column) doesn't count. Title moves like
+	// stale id (like a deleted property) doesn't count. Title moves like
 	// any other column.
 	const columns = useMemo( () => {
 		const knownIds = new Set(
@@ -374,7 +374,6 @@ function FieldActions( {
 			.filter(
 				( candidate ) =>
 					candidate.id !== TITLE_FIELD_ID &&
-					candidate.id !== GHOST_FIELD_ID &&
 					candidate.type !== 'media' &&
 					candidate.enableHiding !== false &&
 					! visibleFields.includes( candidate.id )

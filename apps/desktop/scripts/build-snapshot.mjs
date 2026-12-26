@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import {
-	cpSync,
-	createWriteStream,
-	existsSync,
-	mkdirSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
-import https from 'node:https';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import archiveHelpers from '../lib/archive.js';
 import executableHelpers from '../lib/executable.js';
+import {
+	fetchPinned,
+	SQLITE_PLUGIN,
+	WORDPRESS,
+	WP_CLI,
+	WP_VERSION,
+} from './downloads.mjs';
 import { snapshotSeedCommands } from './seed-commands.mjs';
 import { buildWpConfig, randomSalt } from './wp-config.mjs';
+import { wpCliEnv } from './wp-cli-env.mjs';
 import zipHelpers from './zip.js';
 
 const { extractZip } = archiveHelpers;
@@ -29,13 +29,6 @@ const STAGED_PLUGIN = resolve( WORK_DIR, 'cortext' );
 const SITE_DIR = resolve( WORK_DIR, 'wordpress' );
 const RUNTIME_DIR = resolve( DESKTOP_DIR, 'runtime' );
 const OUTFILE = resolve( DESKTOP_DIR, 'snapshot.zip' );
-
-const WP_VERSION = '7.2';
-const WP_DOWNLOAD_URL = `https://wordpress.org/wordpress-${ WP_VERSION }.zip`;
-const SQLITE_PLUGIN_URL =
-	'https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip';
-const WP_CLI_PHAR_URL =
-	'https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar';
 
 const PLUGIN_INCLUDES = [
 	'cortext.php',
@@ -98,47 +91,6 @@ function resolvePhpBin() {
 	);
 }
 
-function downloadFile( url, dest ) {
-	return new Promise( ( resolveDownload, rejectDownload ) => {
-		const file = createWriteStream( dest );
-		https
-			.get( url, ( response ) => {
-				if (
-					response.statusCode === 301 ||
-					response.statusCode === 302
-				) {
-					downloadFile( response.headers.location, dest ).then(
-						resolveDownload,
-						rejectDownload
-					);
-					return;
-				}
-				if ( response.statusCode !== 200 ) {
-					rejectDownload(
-						new Error(
-							`Download failed: ${ url } returned ${ response.statusCode }`
-						)
-					);
-					return;
-				}
-				response.pipe( file );
-				file.on( 'finish', () =>
-					file.close( () => resolveDownload() )
-				);
-			} )
-			.on( 'error', rejectDownload );
-	} );
-}
-
-async function ensureCachedDownload( url, cachePath ) {
-	if ( existsSync( cachePath ) ) {
-		return cachePath;
-	}
-	mkdirSync( dirname( cachePath ), { recursive: true } );
-	await downloadFile( url, cachePath );
-	return cachePath;
-}
-
 console.log( '[snapshot] Building plugin assets' );
 // npm is a shell script on POSIX and npm.cmd on Windows, so this command still
 // needs a shell.
@@ -158,9 +110,7 @@ for ( const entry of PLUGIN_INCLUDES ) {
 }
 
 console.log( `[snapshot] Fetching WordPress ${ WP_VERSION }` );
-const wpZipPath = resolve( CACHE_DIR, `wordpress-${ WP_VERSION }.zip` );
-await ensureCachedDownload( WP_DOWNLOAD_URL, wpZipPath );
-await extractZip( wpZipPath, WORK_DIR );
+await extractZip( await fetchPinned( WORDPRESS, CACHE_DIR ), WORK_DIR );
 if ( ! existsSync( resolve( SITE_DIR, 'index.php' ) ) ) {
 	throw new Error(
 		`WordPress extraction failed: index.php is missing from ${ SITE_DIR }.`
@@ -168,10 +118,8 @@ if ( ! existsSync( resolve( SITE_DIR, 'index.php' ) ) ) {
 }
 
 console.log( '[snapshot] Installing sqlite-database-integration plugin' );
-const sqliteZipPath = resolve( CACHE_DIR, 'sqlite-database-integration.zip' );
-await ensureCachedDownload( SQLITE_PLUGIN_URL, sqliteZipPath );
 const pluginsDir = resolve( SITE_DIR, 'wp-content/plugins' );
-await extractZip( sqliteZipPath, pluginsDir );
+await extractZip( await fetchPinned( SQLITE_PLUGIN, CACHE_DIR ), pluginsDir );
 if (
 	! existsSync( resolve( pluginsDir, 'sqlite-database-integration/db.copy' ) )
 ) {
@@ -234,16 +182,14 @@ console.log( '[snapshot] Writing wp-config.php' );
 writeFileSync( resolve( SITE_DIR, 'wp-config.php' ), buildWpConfig() );
 
 console.log( `[snapshot] Fetching wp-cli` );
-const wpCliPhar = resolve( CACHE_DIR, 'wp-cli.phar' );
-await ensureCachedDownload( WP_CLI_PHAR_URL, wpCliPhar );
+const wpCliPhar = await fetchPinned( WP_CLI, CACHE_DIR );
 const PHP_BIN = resolvePhpBin();
+const WP_CLI_HOME = resolve( WORK_DIR, 'home' );
+mkdirSync( WP_CLI_HOME );
 
 function wpCli( args ) {
 	run( PHP_BIN, [ wpCliPhar, `--path=${ SITE_DIR }`, ...args ], {
-		env: {
-			...process.env,
-			CORTEXT_DESKTOP_RUNTIME_ORIGIN: 'http://127.0.0.1:1',
-		},
+		env: wpCliEnv( WP_CLI_HOME ),
 	} );
 }
 

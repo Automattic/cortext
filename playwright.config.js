@@ -44,5 +44,7 @@ module.exports = defineConfig( {
 	use: {
 		...baseConfig.use,
 		video: 'off',
+		// Tracing every test to keep only the failures makes them all slower.
+		trace: 'on-first-retry',
 	},
 } );

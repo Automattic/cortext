@@ -24,6 +24,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -67,6 +68,7 @@ final class DocumentDuplicator {
 		'rollup_target_relation_multiple',
 		'rollup_invalid',
 		'id_prefix',
+		Field::URL_FULL_ADDRESS_META,
 	);
 
 	public function __construct( private Documents $documents ) {}
@@ -154,6 +156,7 @@ final class DocumentDuplicator {
 				$this->delete_partial_duplicate( $new_id );
 				return $result;
 			}
+			$skipped_fields = array_merge( $skipped_fields, $result );
 		}
 
 		$this->copy_icon( $source, $new_id );
@@ -195,7 +198,7 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported as skipped; see tech-debt.md#54. So are formulas that read
+	 * are reported as skipped; see tech-debt.md#td-collection-duplication-relations. So are formulas that read
 	 * one, or read a formula that does, since they can't work without it.
 	 *
 	 * @param int $source_id Source document id.
@@ -217,7 +220,7 @@ final class DocumentDuplicator {
 
 			$source_type = (string) get_post_meta( $source_field_id, 'type', true );
 			// Skip relations: a safe copy must clone forward + reverse fields
-			// together. See tech-debt.md#54.
+			// together. See tech-debt.md#td-collection-duplication-relations.
 			if ( 'relation' === $source_type ) {
 				$skipped[] = array(
 					'id'     => $source_field_id,
@@ -252,6 +255,7 @@ final class DocumentDuplicator {
 					'post_type'   => Field::POST_TYPE,
 					'post_status' => 'private',
 					'post_title'  => wp_slash( $clone_title ),
+					'post_parent' => $target_id,
 					'meta_input'  => $meta,
 				),
 				true
@@ -448,8 +452,10 @@ final class DocumentDuplicator {
 	 * @param WP_Post $source         Source document.
 	 * @param int     $target_id      Newly created document id.
 	 * @param int[]   $collection_ids Collections the source belongs to.
+	 * @return array<int, array{id: int, title: string, reason: string}>|WP_Error Properties whose values weren't copied.
 	 */
-	private function copy_memberships_and_values( WP_Post $source, int $target_id, array $collection_ids ): bool|WP_Error {
+	private function copy_memberships_and_values( WP_Post $source, int $target_id, array $collection_ids ): array|WP_Error {
+		$skipped        = array();
 		$collection_ids = TraitHierarchy::closure( $collection_ids );
 		$trait_term_ids = array();
 		$field_ids      = array();
@@ -485,7 +491,20 @@ final class DocumentDuplicator {
 				if ( ! Relations::reverse_accepts_many( $field_id ) ) {
 					continue;
 				}
+				// A copy can't add links into a collection the user can't read.
+				if ( Relations::targets_hidden_collection( $field_id ) ) {
+					if ( array() !== Relations::relation_values( (int) $source->ID, $field_id ) ) {
+						$skipped[] = array(
+							'id'     => $field_id,
+							'title'  => (string) get_post_field( 'post_title', $field_id ),
+							'reason' => 'hidden_collection',
+						);
+					}
+					continue;
+				}
+				// Targets in Trash can't be linked to, so the copy leaves them out.
 				$values = Relations::relation_values( (int) $source->ID, $field_id );
+				$values = array_values( array_diff( $values, Relations::trashed_row_ids( $values ) ) );
 				if ( count( $values ) === 0 ) {
 					continue;
 				}
@@ -510,9 +529,11 @@ final class DocumentDuplicator {
 				continue;
 			}
 
-			$keys = PlaceValue::TYPE === $field_type
-				? array( $key, PlaceValue::coords_key( $field_id ) )
-				: array( $key );
+			$keys = match ( $field_type ) {
+				PlaceValue::TYPE => array( $key, PlaceValue::coords_key( $field_id ) ),
+				UrlTitle::TYPE   => array( $key, UrlTitle::key( $field_id ) ),
+				default          => array( $key ),
+			};
 			foreach ( $keys as $copy_key ) {
 				$value = get_post_meta( (int) $source->ID, $copy_key, true );
 				if ( '' !== $value && null !== $value ) {
@@ -525,7 +546,7 @@ final class DocumentDuplicator {
 			FormulaMaterializer::recompute_row( $collection_id, $target_id );
 		}
 
-		return true;
+		return $skipped;
 	}
 
 	/**

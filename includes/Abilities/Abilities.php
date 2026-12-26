@@ -29,7 +29,7 @@ final class Abilities {
 
 	public const CATEGORY = 'cortext';
 
-	private const READ_ONLY = array(
+	public const READ_ONLY = array(
 		'annotations'  => array(
 			'readonly'    => true,
 			'destructive' => false,
@@ -37,6 +37,9 @@ final class Abilities {
 		),
 		'show_in_rest' => true,
 	);
+
+	/** What a collection comes with, besides its ID, when no fields are asked for. */
+	private const COLLECTION_FIELDS = array( 'title', 'path', 'parent', 'icon', 'kind_of' );
 
 	public function register(): void {
 		add_action( 'wp_abilities_api_categories_init', array( $this, 'register_category' ) );
@@ -54,8 +57,31 @@ final class Abilities {
 	}
 
 	public function register_abilities(): void {
+		$pagination_input = array(
+			'type'                 => 'object',
+			'properties'           => array(
+				'page'     => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+				),
+				'per_page' => array(
+					'type'    => 'integer',
+					'minimum' => 1,
+					'maximum' => 100,
+				),
+			),
+			'additionalProperties' => false,
+		);
+		$pagination       = array(
+			'type'       => 'object',
+			'properties' => array(
+				'total'       => array( 'type' => 'integer' ),
+				'total_pages' => array( 'type' => 'integer' ),
+			),
+		);
+
 		wp_register_ability(
-			'cortext/search-documents',
+			'cortext/documents-query',
 			array(
 				'label'               => __( 'Search documents', 'cortext' ),
 				'description'         => __( 'Finds documents, collections included, by title or content. Without a search term, returns the most recently changed documents first.', 'cortext' ),
@@ -63,19 +89,11 @@ final class Abilities {
 				'input_schema'        => array(
 					'type'                 => 'object',
 					'properties'           => array(
-						'search'   => array(
+						'search'     => array(
 							'type'        => 'string',
 							'description' => __( 'Words to look for in titles and content.', 'cortext' ),
 						),
-						'page'     => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-						),
-						'per_page' => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-							'maximum' => 100,
-						),
+						'pagination' => $pagination_input,
 					),
 					'additionalProperties' => false,
 					'default'              => array(),
@@ -83,11 +101,11 @@ final class Abilities {
 				'output_schema'       => array(
 					'type'       => 'object',
 					'properties' => array(
-						'documents' => array(
+						'items'      => array(
 							'type'  => 'array',
 							'items' => array( 'type' => 'object' ),
 						),
-						'total'     => array( 'type' => 'integer' ),
+						'pagination' => $pagination,
 					),
 				),
 				'execute_callback'    => array( $this, 'search_documents' ),
@@ -97,21 +115,59 @@ final class Abilities {
 		);
 
 		wp_register_ability(
-			'cortext/list-collections',
+			'cortext/collections-query',
 			array(
 				'label'               => __( 'List collections', 'cortext' ),
-				'description'         => __( 'Lists every collection with its properties. Each property says how it can be sorted and which filter operators it takes, so you can query the documents in it. A collection also lists the ones it is a kind of: its documents belong to those too and take their properties.', 'cortext' ),
+				'description'         => __( 'Lists collections, all in one page. Each one also lists the ones it is a kind of: its documents belong to those too and take their properties. Add "properties" to fields, and the IDs of the collections you need to where.ids, to get the keys of their properties, and how each one can be sorted and filtered.', 'cortext' ),
 				'category'            => self::CATEGORY,
+				'input_schema'        => array(
+					'type'                 => 'object',
+					'properties'           => array(
+						'where'  => array(
+							'type'                 => 'object',
+							'properties'           => array(
+								'ids' => array(
+									'type'        => 'array',
+									'uniqueItems' => true,
+									'minItems'    => 1,
+									'items'       => array(
+										'type'    => 'integer',
+										'minimum' => 1,
+									),
+									'description' => __( 'Limit the list to these collection IDs.', 'cortext' ),
+								),
+							),
+							'additionalProperties' => false,
+						),
+						'fields' => array(
+							'type'        => 'array',
+							'uniqueItems' => true,
+							'items'       => array(
+								'type' => 'string',
+								'enum' => array( 'id', ...self::COLLECTION_FIELDS, 'properties' ),
+							),
+							'description' => __( 'Limit each collection to these fields. The id is always included. If omitted or empty, everything except properties is returned.', 'cortext' ),
+						),
+					),
+					'additionalProperties' => false,
+					'default'              => array(),
+				),
 				'output_schema'       => array(
 					'type'       => 'object',
 					'properties' => array(
-						'collections' => array(
+						'items'      => array(
 							'type'  => 'array',
 							'items' => array(
 								'type'       => 'object',
 								'properties' => array(
 									'id'         => array( 'type' => 'integer' ),
 									'title'      => array( 'type' => 'string' ),
+									'path'       => array( 'type' => 'string' ),
+									'parent'     => array( 'type' => 'integer' ),
+									'icon'       => array(
+										'type'        => 'string',
+										'description' => __( 'The icon as the document stores it, as JSON. Left out when it has none.', 'cortext' ),
+									),
 									'kind_of'    => array(
 										'type'  => 'array',
 										'items' => array( 'type' => 'integer' ),
@@ -123,6 +179,7 @@ final class Abilities {
 								),
 							),
 						),
+						'pagination' => $pagination,
 					),
 				),
 				'execute_callback'    => array( $this, 'list_collections' ),
@@ -132,10 +189,10 @@ final class Abilities {
 		);
 
 		wp_register_ability(
-			'cortext/query-rows',
+			'cortext/collection-documents-query',
 			array(
 				'label'               => __( 'Query a collection\'s documents', 'cortext' ),
-				'description'         => __( 'Returns the documents in a collection with their property values. They can be searched, filtered and sorted by the properties listed for that collection.', 'cortext' ),
+				'description'         => __( 'Returns the documents in a collection with their property values. They can be searched, filtered and sorted by its properties, whose keys cortext/collections-query returns when its fields include "properties".', 'cortext' ),
 				'category'            => self::CATEGORY,
 				'input_schema'        => array(
 					'type'                 => 'object',
@@ -163,15 +220,7 @@ final class Abilities {
 								),
 							),
 						),
-						'page'       => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-						),
-						'per_page'   => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-							'maximum' => 100,
-						),
+						'pagination' => $pagination_input,
 					),
 					'required'             => array( 'collection' ),
 					'additionalProperties' => false,
@@ -179,14 +228,16 @@ final class Abilities {
 				'output_schema'       => array(
 					'type'       => 'object',
 					'properties' => array(
-						'rows'       => array(
+						'items'      => array(
 							'type'  => 'array',
 							'items' => array( 'type' => 'object' ),
 						),
-						'total'      => array( 'type' => 'integer' ),
-						'totalPages' => array( 'type' => 'integer' ),
+						'pagination' => $pagination,
 						'collection' => array( 'type' => 'object' ),
-						'fields'     => array( 'type' => 'array' ),
+						'fields'     => array(
+							'type'        => 'array',
+							'description' => __( 'Properties of the collection. The options of a select or multiselect list the values it takes.', 'cortext' ),
+						),
 					),
 				),
 				'execute_callback'    => array( $this, 'query_rows' ),
@@ -202,27 +253,38 @@ final class Abilities {
 	 * checks for users who can edit every document.
 	 */
 	public function can_read(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	/**
 	 * Lists documents through the same query as `/cortext/v1/documents`.
 	 *
 	 * @param array<string,mixed> $input Ability input.
-	 * @return array{documents: array<int,array<string,mixed>>, total: int}
+	 * @return array{items: array<int,array<string,mixed>>, pagination: array{total: int, total_pages: int}}
 	 */
 	public function search_documents( array $input ): array {
-		return ( new Documents() )->list( array( 'include_excerpt' => true ) + $input );
+		$per_page = (int) ( $input['pagination']['per_page'] ?? Documents::DEFAULT_PER_PAGE );
+		$result   = ( new Documents() )->list(
+			array(
+				'include_excerpt' => true,
+				'search'          => $input['search'] ?? '',
+			) + ( $input['pagination'] ?? array() )
+		);
+
+		return self::page_of( $result['documents'], $result['total'], (int) ceil( $result['total'] / $per_page ) );
 	}
 
 	/**
-	 * Lists the collections the user can edit, with their properties and the
-	 * listed collections each one is a kind of. Archived and trashed
-	 * collections are left out, as in search.
+	 * Lists the collections the user can edit, with the ones each is a kind of
+	 * that the user can edit too. Archived and trashed collections are left out,
+	 * as in search.
 	 *
-	 * @return array{collections: array<int,array<string,mixed>>}
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array{items: array<int,array<string,mixed>>, pagination: array{total: int, total_pages: int}}
 	 */
-	public function list_collections(): array {
+	public function list_collections( array $input ): array {
+		$fields         = empty( $input['fields'] ) ? self::COLLECTION_FIELDS : $input['fields'];
+		$has_properties = in_array( 'properties', $fields, true );
 		$collection_ids = TraitTaxonomy::all_trait_ids();
 		_prime_post_caches( $collection_ids, false, true );
 
@@ -238,15 +300,23 @@ final class Abilities {
 			}
 		}
 
-		$field_ids = array();
-		foreach ( $posts as $post ) {
-			$field_ids = array_merge( $field_ids, Document::collection_field_ids( $post->ID ) );
+		// Before the list is narrowed, so `kind_of` doesn't depend on `where`.
+		$listed_ids = wp_list_pluck( $posts, 'ID' );
+		if ( isset( $input['where']['ids'] ) ) {
+			$ids   = array_map( 'intval', $input['where']['ids'] );
+			$posts = array_filter( $posts, static fn( WP_Post $post ): bool => in_array( $post->ID, $ids, true ) );
 		}
-		_prime_post_caches( $field_ids, false, true );
+
+		if ( $has_properties ) {
+			$field_ids = array();
+			foreach ( $posts as $post ) {
+				$field_ids = array_merge( $field_ids, Document::collection_field_ids( $post->ID ) );
+			}
+			_prime_post_caches( $field_ids, false, true );
+		}
 
 		$documents   = new Documents();
 		$rows_query  = new RowsFilterQuery();
-		$listed_ids  = wp_list_pluck( $posts, 'ID' );
 		$collections = array();
 
 		foreach ( $posts as $post ) {
@@ -256,12 +326,34 @@ final class Abilities {
 				continue;
 			}
 
-			$collection['kind_of']    = array_values( array_intersect( TraitHierarchy::ancestors( $collection_id ), $listed_ids ) );
-			$collection['properties'] = $this->properties_for( $rows_query, $collection_id );
-			$collections[]            = $collection;
+			$collection['kind_of'] = array_values( array_intersect( TraitHierarchy::ancestors( $collection_id ), $listed_ids ) );
+			if ( $has_properties ) {
+				$collection['properties'] = $this->properties_for( $rows_query, $collection_id );
+			}
+			$collections[] = array_intersect_key( $collection, array_flip( array( 'id', ...$fields ) ) );
 		}
 
-		return array( 'collections' => $collections );
+		$total = count( $collections );
+
+		return self::page_of( $collections, $total, min( 1, $total ) );
+	}
+
+	/**
+	 * A page of results, in the shape core's query abilities return.
+	 *
+	 * @param array<int,array<string,mixed>> $items       Results on this page.
+	 * @param int                            $total       Results on every page.
+	 * @param int                            $total_pages Number of pages.
+	 * @return array{items: array<int,array<string,mixed>>, pagination: array{total: int, total_pages: int}}
+	 */
+	private static function page_of( array $items, int $total, int $total_pages ): array {
+		return array(
+			'items'      => $items,
+			'pagination' => array(
+				'total'       => $total,
+				'total_pages' => $total_pages,
+			),
+		);
 	}
 
 	/**
@@ -275,9 +367,15 @@ final class Abilities {
 		$params = array(
 			'trait'   => (int) $input['collection'],
 			'context' => 'edit',
-		) + array_diff_key( $input, array( 'collection' => true ) );
+		) + ( $input['pagination'] ?? array() ) + array_diff_key( $input, array_flip( array( 'collection', 'pagination' ) ) );
 
-		return self::dispatch( 'GET', '/cortext/v1/rows', $params );
+		$result = self::dispatch( 'GET', '/cortext/v1/rows', $params );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return self::page_of( $result['rows'], $result['total'], $result['totalPages'] )
+			+ array_diff_key( $result, array_flip( array( 'rows', 'total', 'totalPages' ) ) );
 	}
 
 	/**
@@ -306,9 +404,10 @@ final class Abilities {
 	}
 
 	/**
-	 * The keys `query-rows` takes in `filters` and `sort`, with the operators
-	 * each one accepts. Manual order is left out: it only means something in
-	 * the table. A place also gives the key its coordinates are saved under.
+	 * The keys `collection-documents-query` takes in `filters` and `sort`, with
+	 * the operators each one accepts. Manual order is left out: it only means
+	 * something in the table. A place also gives the key its coordinates are
+	 * saved under.
 	 *
 	 * @param RowsFilterQuery $rows_query    Shared query, so field schemas are read once.
 	 * @param int             $collection_id Collection post ID.

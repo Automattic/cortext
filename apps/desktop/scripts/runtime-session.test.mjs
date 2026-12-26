@@ -11,6 +11,7 @@ const LOADING_URL = 'file:///Applications/Cortext.app/loading.html';
 const RUNTIME_FRAME = {
 	url: `${ RUNTIME_ORIGIN }/wp-admin/admin.php?page=cortext`,
 	origin: RUNTIME_ORIGIN,
+	parent: null,
 };
 
 function makeSession() {
@@ -38,7 +39,7 @@ function sendHeaders( listener, details ) {
 		listener(
 			{
 				id: 1,
-				requestHeaders: {},
+				requestHeaders: { 'Sec-Fetch-Site': 'same-origin' },
 				frame: RUNTIME_FRAME,
 				...details,
 			},
@@ -86,6 +87,7 @@ test( 'authenticates runtime requests and replaces spoofed headers', async () =>
 	const result = await sendHeaders( listeners.onBeforeSendHeaders, {
 		url: `${ RUNTIME_ORIGIN }/wp-admin/`,
 		requestHeaders: {
+			'Sec-Fetch-Site': 'same-origin',
 			'User-Agent': 'Cortext test',
 			'x-cortext-desktop-token': 'spoofed-lowercase',
 			'X-CORTEXT-DESKTOP-TOKEN': 'spoofed-uppercase',
@@ -93,6 +95,7 @@ test( 'authenticates runtime requests and replaces spoofed headers', async () =>
 	} );
 
 	assert.deepEqual( result.requestHeaders, {
+		'Sec-Fetch-Site': 'same-origin',
 		'User-Agent': 'Cortext test',
 		[ AUTH_HEADER ]: AUTH_TOKEN,
 	} );
@@ -116,7 +119,6 @@ test( 'never sends the runtime token to another origin', async () => {
 		listeners.onBeforeSendHeaders,
 		{
 			url: 'http://127.0.0.1:43124/wp-admin/',
-			requestHeaders: {},
 		}
 	);
 	assert.equal( otherLoopbackPort.requestHeaders[ AUTH_HEADER ], undefined );
@@ -169,6 +171,7 @@ test( 'authenticates the shell page navigating to the runtime', async () => {
 
 	const result = await sendHeaders( listeners.onBeforeSendHeaders, {
 		url: `${ RUNTIME_ORIGIN }/wp-admin/admin.php?page=cortext`,
+		requestHeaders: { 'Sec-Fetch-Site': 'none' },
 		frame: { url: LOADING_URL, origin: 'file://' },
 	} );
 
@@ -194,6 +197,43 @@ test( 'never authenticates a request from embedded third-party content', async (
 		const result = await sendHeaders( listeners.onBeforeSendHeaders, {
 			url: `${ RUNTIME_ORIGIN }/wp-admin/`,
 			frame,
+		} );
+		assert.equal( result.requestHeaders[ AUTH_HEADER ], undefined );
+	}
+} );
+
+test( 'authenticates downloads from the app window', async () => {
+	const { listeners, session } = makeSession();
+	install( session );
+
+	// Chromium sends downloads without Sec-Fetch-Site.
+	const result = await sendHeaders( listeners.onBeforeSendHeaders, {
+		url: `${ RUNTIME_ORIGIN }/wp-content/uploads/file.pdf`,
+		requestHeaders: {},
+	} );
+
+	assert.equal( result.requestHeaders[ AUTH_HEADER ], AUTH_TOKEN );
+} );
+
+test( 'requires Sec-Fetch-Site to match in nested frames', async () => {
+	const { listeners, session } = makeSession();
+	install( session );
+
+	const nestedFrame = {
+		url: '',
+		origin: RUNTIME_ORIGIN,
+		parent: RUNTIME_FRAME,
+	};
+
+	for ( const requestHeaders of [
+		{ 'Sec-Fetch-Site': 'same-site' },
+		{ 'Sec-Fetch-Site': 'cross-site' },
+		{},
+	] ) {
+		const result = await sendHeaders( listeners.onBeforeSendHeaders, {
+			url: `${ RUNTIME_ORIGIN }/wp-json/`,
+			requestHeaders,
+			frame: nestedFrame,
 		} );
 		assert.equal( result.requestHeaders[ AUTH_HEADER ], undefined );
 	}

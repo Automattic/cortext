@@ -31,7 +31,7 @@ function hydrateDocumentIcons( container ) {
 		return;
 	}
 	import(
-		/* webpackChunkName: "document-icon-wp-frontend" */ './components/DocumentIconWp'
+		/* webpackChunkName: "document-icon-wp" */ './components/DocumentIconWp'
 	).then( ( { default: DocumentIconWp } ) => {
 		markers.forEach( ( el ) => {
 			const name = el.getAttribute( 'data-icon' );
@@ -62,7 +62,10 @@ function hydrateDataViews( container ) {
 	container
 		.querySelectorAll( '[data-cortext-data-view]' )
 		.forEach( ( el ) => {
-			const script = el.querySelector( '.cortext-dv-init' );
+			// The block prints its settings as a script right inside it.
+			const script = el.querySelector(
+				':scope > script.cortext-dv-init'
+			);
 			if ( ! script ) {
 				return;
 			}

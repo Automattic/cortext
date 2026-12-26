@@ -3,6 +3,13 @@ import {
 	DATA_VIEW_LAYOUT_TYPES as LAYOUT_TYPES,
 } from './dataViewLayouts';
 
+// DataViews' infinite scroll state. Cortext pages its rows, so views never
+// keep it.
+export const INFINITE_SCROLL_KEYS = [
+	'infiniteScrollEnabled',
+	'startPosition',
+];
+
 export const DISPLAY_FIELD_KEYS = [
 	'titleField',
 	'mediaField',
@@ -104,16 +111,18 @@ export function sanitizeLayoutForFields(
 	}
 
 	// A board grouped by a deleted property falls back to its default
-	// grouping.
-	const groupFieldChanged =
-		layout.groupField !== undefined && ! validSet.has( layout.groupField );
-	if ( groupFieldChanged ) {
-		delete nextLayout.groupField;
+	// grouping, and a calendar by a deleted date to its default date.
+	let propertyChanged = false;
+	for ( const key of [ 'groupField', 'dateField' ] ) {
+		if ( layout[ key ] !== undefined && ! validSet.has( layout[ key ] ) ) {
+			delete nextLayout[ key ];
+			propertyChanged = true;
+		}
 	}
 
 	return {
 		layout: nextLayout,
-		changed: stylesChanged || badgeFieldsChanged || groupFieldChanged,
+		changed: stylesChanged || badgeFieldsChanged || propertyChanged,
 	};
 }
 

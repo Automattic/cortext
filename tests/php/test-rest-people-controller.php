@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
+use Cortext\PostType\Template;
 use Cortext\Rest\PeopleController;
 use WorDBless\BaseTestCase;
 use WorDBless\Users;
@@ -68,7 +69,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		$this->assertSame( 'Jane Doe', $data[0]['name'] );
 		$this->assertNotSame( '', $data[0]['avatar'] );
 		$this->assertSame( array( 'display_name' ), $this->last_query_vars['search_columns'] );
-		$this->assertSame( 'edit_posts', $this->last_query_vars['capability'] );
+		$this->assertSame( Document::CAPABILITY, $this->last_query_vars['capability'] );
 	}
 
 	public function test_search_leaves_out_people_who_cannot_read_the_document(): void {
@@ -88,6 +89,31 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		);
 
 		$this->assertSame( array( $editor ), array_column( $response->get_data(), 'id' ) );
+	}
+
+	public function test_search_works_for_a_template(): void {
+		$admin = $this->create_user( 'administrator', 'Admin' );
+		$jane  = $this->create_user( 'editor', 'Jane Doe' );
+		wp_set_current_user( $admin );
+		( new Template() )->register_post_type();
+		$template = (int) wp_insert_post(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Weekend',
+				'post_author' => $admin,
+			)
+		);
+
+		$response = $this->get_people(
+			array(
+				'search'   => 'jane',
+				'document' => $template,
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $jane ), array_column( $response->get_data(), 'id' ) );
 	}
 
 	public function test_empty_search_lists_members_including_yourself(): void {

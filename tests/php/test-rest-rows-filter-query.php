@@ -14,6 +14,7 @@ use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Rest\RowsMetaQuery;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 
@@ -85,6 +86,66 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		}
 	}
 
+	public function test_replaced_clauses_match_values_as_their_sql_does(): void {
+		$collection_id = $this->create_collection_with_slug( 'Live', 'rows-live-match' );
+		$keys          = array();
+		foreach ( array( 'text', 'number', 'date', 'datetime', 'checkbox' ) as $type ) {
+			$keys[ $type ] = 'field-' . $this->create_collection_field( $collection_id, ucfirst( $type ), $type );
+		}
+		$query  = new RowsFilterQuery();
+		$schema = $query->field_schema_for( $collection_id );
+		$clause = null;
+		$query->replace_clauses_with(
+			static function ( string $key, array $compiled ) use ( &$clause ): array {
+				$clause = $compiled;
+				return array(
+					'key'   => RowsMetaQuery::SQL_KEY,
+					'value' => '1 = 1',
+				);
+			}
+		);
+
+		// Type, operator, filter value, then each row's stored values and whether the SQL keeps it.
+		$cases = array(
+			array( 'number', 'is', 10, array( array( array( '10' ), true ), array( array( '11' ), false ), array( array(), false ) ) ),
+			array( 'number', 'greaterThan', 7, array( array( array( '10' ), true ), array( array( '5' ), false ), array( array(), false ) ) ),
+			array( 'number', 'lessThan', 7, array( array( array( '5' ), true ), array( array( '7' ), false ) ) ),
+			array( 'number', 'between', array( 10, 5 ), array( array( array( '10' ), true ), array( array( '11' ), false ) ) ),
+			array( 'number', 'isEmpty', null, array( array( array(), true ), array( array( '' ), true ), array( array( '0' ), false ) ) ),
+			array( 'text', 'is', 'Alpha', array( array( array( 'alpha' ), true ), array( array( 'Alphabet' ), false ) ) ),
+			array( 'text', 'isNot', 'Alpha', array( array( array( 'Beta' ), true ), array( array(), true ), array( array( 'ALPHA' ), false ) ) ),
+			array( 'text', 'contains', 'LPH', array( array( array( 'Alpha' ), true ), array( array( 'Beta' ), false ) ) ),
+			array( 'text', 'notContains', 'lph', array( array( array( 'Beta' ), true ), array( array(), true ), array( array( 'Alpha' ), false ) ) ),
+			array( 'text', 'startsWith', 'al', array( array( array( 'Alpha' ), true ), array( array( 'Pal' ), false ) ) ),
+			array( 'text', 'endsWith', 'HA', array( array( array( 'Alpha' ), true ), array( array( 'Hat' ), false ) ) ),
+			array( 'text', 'isNotEmpty', null, array( array( array( 'x' ), true ), array( array(), false ) ) ),
+			array( 'date', 'on', '2026-06-02', array( array( array( '2026-06-02' ), true ), array( array( '2026-06-01/2026-06-03' ), true ), array( array( '2026-06-03' ), false ) ) ),
+			array( 'date', 'before', '2026-06-02', array( array( array( '2026-06-01' ), true ), array( array( '2026-06-02' ), false ), array( array( '' ), false ) ) ),
+			array( 'date', 'after', '2026-06-02', array( array( array( '2026-06-03' ), true ), array( array( '2026-06-02/2026-06-05' ), false ) ) ),
+			array( 'date', 'between', array( '2026-06-01', '2026-06-02' ), array( array( array( '2026-06-02' ), true ), array( array( '2026-06-03' ), false ) ) ),
+			array( 'datetime', 'on', '2026-06-02', array( array( array( '2026-06-02T10:00:00+00:00' ), true ), array( array( '2026-06-03T00:00:00+00:00' ), false ) ) ),
+			array( 'checkbox', 'isChecked', null, array( array( array( '1' ), true ), array( array( '' ), false ) ) ),
+			array( 'checkbox', 'isUnchecked', null, array( array( array(), true ), array( array( '' ), true ), array( array( '1' ), false ) ) ),
+		);
+		foreach ( $cases as list( $type, $operator, $value, $rows ) ) {
+			$compiled = $query->compile_filters(
+				array(
+					array(
+						'field'    => $keys[ $type ],
+						'operator' => $operator,
+						'value'    => $value,
+					),
+				),
+				$schema,
+				$collection_id
+			);
+			$this->assertStringContainsString( '1 = 1', $compiled['where'], "{$type} {$operator}" );
+			foreach ( $rows as list( $values, $expected ) ) {
+				$this->assertSame( $expected, RowsMetaQuery::clause_matches( $clause, $values ), "{$type} {$operator} " . wp_json_encode( $values ) );
+			}
+		}
+	}
+
 	public function test_datetime_filters_use_the_site_clock(): void {
 		update_option( 'timezone_string', 'Europe/Madrid' );
 		$collection_id = $this->create_collection_with_slug( 'Clock', 'rows-clock' );
@@ -111,7 +172,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 
 		$this->assertStringContainsString( "'2026-06-01T22:00:00+00:00'", $datetime_on['where'] );
 		$this->assertStringContainsString( "'2026-06-02T21:59:59+00:00'", $datetime_on['where'] );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) <= '2026-06-02'", $date_on['where'] );
+		$this->assertStringContainsString( "( wp_postmeta.meta_value <= '2026-06-02' OR wp_postmeta.meta_value LIKE '2026-06-02/", $date_on['where'] );
 		$this->assertStringContainsString( "'2026-06-02T09:00:00+00:00'", $after['where'] );
 	}
 
@@ -154,9 +215,12 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$collection_id
 		);
 		$this->assertFalse( is_wp_error( $empty ) );
-		$this->assertStringContainsString( 'LEFT JOIN', $empty['join'] );
-		$this->assertStringContainsString( 'IS NULL', $empty['where'] );
+		$this->assertSame( '', trim( $empty['join'] ) );
+		$this->assertStringContainsString( 'NOT EXISTS (SELECT 1', $empty['where'] );
+		$this->assertStringContainsString( 'OR EXISTS (SELECT 1', $empty['where'] );
 		$this->assertStringContainsString( "meta_value = ''", $empty['where'] );
+		$this->assertSame( 2, substr_count( $empty['where'], "meta_key = '{$field_key}'" ) );
+		$this->assertSame( 2, substr_count( $empty['where'], 'post_id = ' . $GLOBALS['wpdb']->posts . '.ID' ) );
 
 		$not_empty = $query->compile_filters(
 			array(
@@ -170,6 +234,44 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 		$this->assertFalse( is_wp_error( $not_empty ) );
 		$this->assertStringContainsString( "meta_value != ''", $not_empty['where'] );
+	}
+
+	public function test_or_groups_left_join_so_documents_without_meta_can_match(): void {
+		$collection_id = $this->create_collection_with_slug( 'Or', 'rows-or-empty' );
+		$a             = 'field-' . $this->create_collection_field( $collection_id, 'A', 'text' );
+		$b             = 'field-' . $this->create_collection_field( $collection_id, 'B', 'text' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+		$compile       = static fn( string $relation ) => $query->compile_filters(
+			array(
+				array(
+					'relation' => $relation,
+					'filters'  => array(
+						array(
+							'field'    => $a,
+							'operator' => 'isEmpty',
+						),
+						array(
+							'field'    => $b,
+							'operator' => 'is',
+							'value'    => 'x',
+						),
+					),
+				),
+			),
+			$field_schema,
+			$collection_id
+		);
+
+		// "A is empty" needs no join, so under OR the join for B mustn't
+		// drop documents that have no meta at all.
+		$or = $compile( 'OR' );
+		$this->assertStringContainsString( 'LEFT JOIN', $or['join'] );
+		$this->assertStringNotContainsString( 'INNER JOIN', $or['join'] );
+
+		// Under AND, B has to match anyway, so the join stays INNER.
+		$and = $compile( 'AND' );
+		$this->assertStringContainsString( 'INNER JOIN', $and['join'] );
 	}
 
 	public function test_title_filter_compiles_against_post_title(): void {
@@ -266,15 +368,15 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 
 		// A range from last week to next week overlaps this week.
 		$between = $compile( "field-{$date_id}", 'between', array( '2026-05-24', '2026-05-18' ) );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) <= '2026-05-24'", $between['where'] );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', -1 ) >= '2026-05-18'", $between['where'] );
+		$this->assertStringContainsString( "( wp_postmeta.meta_value <= '2026-05-24' OR wp_postmeta.meta_value LIKE '2026-05-24/", $between['where'] );
+		$this->assertStringContainsString( "SUBSTR( wp_postmeta.meta_value, INSTR( wp_postmeta.meta_value, '/' ) + 1 ) >= '2026-05-18'", $between['where'] );
 
 		$on = $compile( "field-{$datetime_id}", 'on', '2026-05-20' );
 		$this->assertStringContainsString( "<= '2026-05-20T23:59:59+00:00'", $on['where'] );
 		$this->assertStringContainsString( ">= '2026-05-20T00:00:00+00:00'", $on['where'] );
 
 		$after = $compile( "field-{$date_id}", 'after', '2026-05-20' );
-		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) > '2026-05-20'", $after['where'] );
+		$this->assertStringContainsString( "wp_postmeta.meta_value > '2026-05-20' AND wp_postmeta.meta_value NOT LIKE '2026-05-20/", $after['where'] );
 	}
 
 	public function test_group_nesting_allows_two_nested_levels_and_rejects_third(): void {
@@ -433,6 +535,32 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 		$this->assertTrue( is_wp_error( $nested ) );
 		$this->assertSame( 'cortext_too_many_filters', $nested->get_error_code() );
+	}
+
+	public function test_empty_filters_compile_without_joins_for_every_type(): void {
+		$collection_id = $this->create_collection_with_slug( 'Empty types', 'rows-empty-types' );
+		$operators     = array(
+			'text'     => 'isEmpty',
+			'number'   => 'isEmpty',
+			'date'     => 'isEmpty',
+			'checkbox' => 'isUnchecked',
+		);
+		$filters       = array();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$type      = array_keys( $operators )[ $i % 4 ];
+			$field_id  = $this->create_collection_field( $collection_id, "{$type} {$i}", $type );
+			$filters[] = array(
+				'field'    => "field-{$field_id}",
+				'operator' => $operators[ $type ],
+			);
+		}
+		$query = new RowsFilterQuery();
+
+		$compiled = $query->compile_filters( $filters, $query->field_schema_for( $collection_id ), $collection_id );
+
+		$this->assertFalse( is_wp_error( $compiled ) );
+		$this->assertSame( '', trim( $compiled['join'] ) );
+		$this->assertSame( 25, substr_count( $compiled['where'], 'NOT EXISTS (SELECT 1' ) );
 	}
 
 	private function empty_filters( string $field_key, int $count ): array {
@@ -1037,8 +1165,19 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( '', $clauses['join'] );
 		$this->assertStringStartsWith( 'CASE WHEN (SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, \'\' ), CONCAT( \'#\', cortext_rel_target.ID ) ) )', $clauses['orderby'] );
 		$this->assertStringContainsString( "cortext_rel_meta.meta_key = '{$field_key}'", $clauses['orderby'] );
-		$this->assertStringContainsString( "cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
+		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash') ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
 		$this->assertStringEndsWith( "LIMIT 1) DESC, {$wpdb->posts}.ID ASC", $clauses['orderby'] );
+
+		// Visitors don't see these rows, so those don't set the order.
+		$public = ( new RowsFilterQuery( true ) )->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			$sort,
+			$schema
+		);
+		$this->assertStringContainsString( "cortext_rel_target.post_status NOT IN ('trash', 'draft', 'pending', 'future', 'crtxt_archived')", $public['orderby'] );
 	}
 
 	private function create_collection_with_slug( string $title, string $slug ): int {

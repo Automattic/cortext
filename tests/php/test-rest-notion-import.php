@@ -24,18 +24,22 @@ use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use Cortext\PostType\ArchiveCascade;
+use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\RowsController;
 use Cortext\Runtime\UsageStats;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Templates;
 use WorDBless\BaseTestCase;
 use WorDBless\Users;
 use WP_REST_Request;
@@ -83,6 +87,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @var int
 	 */
 	private int $query_pages = 2;
+
+	/**
+	 * Whether Notion says it has more rows than it gives.
+	 *
+	 * @var bool
+	 */
+	private bool $rows_cut_short = false;
 
 	/**
 	 * When set, the next block children request answers 429.
@@ -245,6 +256,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private array $bodies = array();
 
 	/**
+	 * Templates of the Tasks database, as Notion pages by id, in Notion's
+	 * order. The first one is the default.
+	 *
+	 * @var array<string,array>
+	 */
+	private array $templates = array();
+
+	/**
 	 * Views of the Tasks database, in Notion's order. With any, Tasks
 	 * belongs to a database.
 	 *
@@ -300,6 +319,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->next_page                = 0;
 		$this->query_pages              = 2;
+		$this->rows_cut_short           = false;
 		$this->rate_limit_next_children = false;
 		$this->rate_limit_next_page     = false;
 		$this->not_found                = '';
@@ -322,6 +342,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->emoji       = null;
 		$this->native_icon = null;
 		$this->views       = array();
+		$this->templates   = array();
+		( new Template() )->register_post_type();
 
 		$this->views_status = 200;
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
@@ -365,6 +387,19 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertTrue( $ticked['has_more'] );
 		$this->assertSame( 3, $ticked['processed'] );
 		$this->assertCount( 2, $this->imported_row_ids() );
+	}
+
+	public function test_another_user_cannot_tick_or_finish_a_job(): void {
+		$started = $this->start_import();
+
+		wp_set_current_user( $this->create_admin() );
+		foreach ( array( 'tick', 'finish' ) as $step ) {
+			$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/{$step}" );
+			$request->set_header( 'X-Notion-Key', 'secret' );
+			$request->set_param( 'job_id', $started['job_id'] );
+			$this->assertSame( 404, rest_do_request( $request )->get_status(), $step );
+		}
+		$this->assertCount( 0, $this->imported_row_ids() );
 	}
 
 	/**
@@ -711,6 +746,149 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '2026-12-01 10:00:00', reset( $kept )->post_modified_gmt );
 	}
 
+	/**
+	 * A document imported before captions and merged cells were kept gets
+	 * them, unless someone changed it in Cortext.
+	 *
+	 * @dataProvider blocks_that_lost_something
+	 *
+	 * @param array  $block   Notion block.
+	 * @param string $earlier Markup it had then.
+	 * @param string $now     Markup it has now.
+	 */
+	public function test_what_an_earlier_import_lost_does_not_replace_changes_made_in_cortext( array $block, string $earlier, string $now ): void {
+		$mine = $earlier . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
+
+		$this->assertStringEndsWith( $now, $this->body_after_importing_again( $block, $earlier, $earlier ) );
+		$this->assertStringEndsWith( $mine, $this->body_after_importing_again( $block, $earlier, $mine ) );
+	}
+
+	public function blocks_that_lost_something(): array {
+		$cell  = static fn( string $text ): array => array( array( 'plain_text' => $text ) );
+		$code  = '<!-- wp:code --><pre class="wp-block-code"><code>ls</code></pre><!-- /wp:code -->';
+		$table = static fn( string $row ): string => '<!-- wp:table --><figure class="wp-block-table"><table class="has-fixed-layout"><tbody><tr>' . $row . '</tr></tbody></table></figure><!-- /wp:table -->';
+		return array(
+			'a code caption' => array(
+				array(
+					'type' => 'code',
+					'code' => array(
+						'rich_text' => $cell( 'ls' ),
+						'caption'   => $cell( 'Lists files' ),
+					),
+				),
+				$code,
+				$code . '<!-- wp:paragraph --><p>Lists files</p><!-- /wp:paragraph -->',
+			),
+			'merged cells'   => array(
+				array(
+					'type'         => 'table',
+					'has_children' => true,
+					'table'        => array(
+						'merged_cells' => array(
+							array(
+								'row_index'    => 0,
+								'column_index' => 0,
+								'row_span'     => 1,
+								'column_span'  => 2,
+							),
+						),
+					),
+				),
+				$table( '<td>A</td><td></td>' ),
+				$table( '<td colspan="2">A</td>' ),
+			),
+		);
+	}
+
+	/**
+	 * Imports a row's body as an earlier version of Cortext saved it, then
+	 * again with nothing new in it.
+	 *
+	 * @param array  $block   Notion block.
+	 * @param string $earlier Markup it had then.
+	 * @param string $content Body the document has now.
+	 * @return string Body after importing again.
+	 */
+	private function body_after_importing_again( array $block, string $earlier, string $content ): string {
+		$this->install_final_post_storage();
+		$this->query_pages     = 1;
+		$page                  = self::row_page_id( 1, 1 );
+		$this->bodies[ $page ] = array( $block + array( 'id' => 'b1', 'has_children' => false ) );
+		$this->bodies['b1']    = array(
+			array(
+				'id'           => 'r1',
+				'type'         => 'table_row',
+				'has_children' => false,
+				'table_row'    => array( 'cells' => array( array( array( 'plain_text' => 'A' ) ), array() ) ),
+			),
+		);
+		$this->import_all();
+		$row_id = $this->row_id( $page );
+		$header = (string) preg_replace( '#<!-- wp:(code|table) .*#s', '', get_post_field( 'post_content', $row_id ) );
+		wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $row_id,
+					'post_content' => $header . $content,
+				)
+			)
+		);
+		update_post_meta( $row_id, Importer::META_ROW_CONTENT_HASH, md5( $earlier ) );
+
+		// Only a property changed in Notion.
+		$this->edited[ $page ] = '2026-12-02T12:00:00.000Z';
+		$this->import_all();
+		unset( $this->edited[ $page ] );
+		return (string) get_post_field( 'post_content', $row_id );
+	}
+
+	public function test_bookmark_cards_do_not_replace_what_changed_in_cortext(): void {
+		$block   = array(
+			'type'     => 'bookmark',
+			'bookmark' => array(
+				'url'     => 'https://example.com',
+				'caption' => array( array( 'plain_text' => 'Example' ) ),
+			),
+		);
+		$earlier = '<!-- wp:paragraph --><p><a href="https://example.com">Example</a></p><!-- /wp:paragraph -->';
+		$mine    = $earlier . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
+
+		$this->assertStringEndsWith( $mine, $this->bookmark_body_after_importing_again( $block, $earlier, $mine ) );
+	}
+
+	/**
+	 * Imports a row's body as an earlier version of Cortext saved it, then
+	 * again with nothing new in it.
+	 *
+	 * @param array  $block   Notion block.
+	 * @param string $earlier Markup it had then.
+	 * @param string $content Body the document has now.
+	 * @return string Body after importing again.
+	 */
+	private function bookmark_body_after_importing_again( array $block, string $earlier, string $content ): string {
+		$this->install_final_post_storage();
+		$this->query_pages     = 1;
+		$page                  = self::row_page_id( 1, 1 );
+		$this->bodies[ $page ] = array( $block + array( 'id' => 'b1', 'has_children' => false ) );
+		$this->import_all();
+		$row_id = $this->row_id( $page );
+		$header = str_replace( '<!-- wp:cortext/bookmark {"url":"https://example.com"} /--><!-- wp:paragraph --><p>Example</p><!-- /wp:paragraph -->', '', get_post_field( 'post_content', $row_id ) );
+		wp_update_post(
+			wp_slash(
+				array(
+					'ID'           => $row_id,
+					'post_content' => $header . $content,
+				)
+			)
+		);
+		update_post_meta( $row_id, Importer::META_ROW_CONTENT_HASH, md5( $earlier ) );
+
+		// Only a property changed in Notion.
+		$this->edited[ $page ] = '2026-12-02T12:00:00.000Z';
+		$this->import_all();
+		return (string) get_post_field( 'post_content', $row_id );
+	}
+
 	public function test_a_page_inside_a_row_comes_in_under_it(): void {
 		$this->query_pages = 1;
 		$this->bodies      = array(
@@ -999,9 +1177,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	public function test_files_are_not_copied_for_someone_who_cannot_upload_them(): void {
-		$contributor_id = $this->create_user( 'contributor' );
-		( new Connection( $contributor_id ) )->save( 'secret', 'Workspace' );
-		wp_set_current_user( $contributor_id );
+		// Someone who can use Cortext but can't upload files.
+		$user_id = $this->create_user( 'author' );
+		add_filter(
+			'user_has_cap',
+			static function ( array $allcaps ): array {
+				unset( $allcaps['upload_files'] );
+				return $allcaps;
+			}
+		);
+		( new Connection( $user_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $user_id );
 
 		$done = $this->import_with_media();
 
@@ -1211,9 +1397,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	public function test_files_are_not_copied_into_a_files_property_for_someone_who_cannot_upload_them(): void {
-		$contributor_id = $this->create_user( 'contributor' );
-		( new Connection( $contributor_id ) )->save( 'secret', 'Workspace' );
-		wp_set_current_user( $contributor_id );
+		// Someone who can use Cortext but can't upload files.
+		$user_id = $this->create_user( 'author' );
+		add_filter(
+			'user_has_cap',
+			static function ( array $allcaps ): array {
+				unset( $allcaps['upload_files'] );
+				return $allcaps;
+			}
+		);
+		( new Connection( $user_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $user_id );
 		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
 
 		$done = $this->import_files();
@@ -2547,6 +2741,444 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertNull( $method->invoke( $importer, $date( null, null ), 'date' ) );
 	}
 
+	public function test_a_date_property_with_a_time_in_any_row_is_a_date_and_time(): void {
+		$this->install_final_post_storage();
+		update_option( 'timezone_string', 'America/New_York' );
+		$this->schema = array(
+			'When' => self::date_property( 'wh' ),
+			'Day'  => self::date_property( 'dy' ),
+		);
+		$this->values = array(
+			self::row_page_id( 1, 1 ) => array(
+				'When' => self::date_value( 'wh', '2026-03-02' ),
+				'Day'  => self::date_value( 'dy', '2026-03-02' ),
+			),
+			// In the second batch, after the first one was saved as days.
+			self::row_page_id( 2, 1 ) => array(
+				'When' => self::date_value( 'wh', '2026-03-02T14:30:00.000-05:00', '2026-03-02T16:00:00.000-05:00' ),
+				'Day'  => self::date_value( 'dy', '2026-03-03' ),
+			),
+		);
+
+		$job  = $this->import_all();
+		$when = $this->field_for( (int) $job['document_id'], 'wh' );
+		$day  = $this->field_for( (int) $job['document_id'], 'dy' );
+
+		$this->assertSame( 'datetime', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-02T19:30:00+00:00/2026-03-02T21:00:00+00:00', get_post_meta( $this->row_id( self::row_page_id( 2, 1 ) ), "field-{$when}", true ) );
+		$this->assertSame( '2026-03-02T05:00:00+00:00', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$when}", true ), 'A day without a time starts at midnight on the site.' );
+		$this->assertSame( 'date', get_post_meta( $day, 'type', true ) );
+		$this->assertSame( '2026-03-03', get_post_meta( $this->row_id( self::row_page_id( 2, 1 ) ), "field-{$day}", true ) );
+	}
+
+	public function test_importing_again_gives_dates_the_times_they_lost(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array( $row => array( 'When' => self::date_value( 'wh', '2026-03-02' ) ) );
+		$job               = $this->import_all();
+		$when              = $this->field_for( (int) $job['document_id'], 'wh' );
+		// As at the start of a request, with the property still a date.
+		( new Document() )->register_field_meta();
+
+		$this->values[ $row ]['When'] = self::date_value( 'wh', '2026-03-02T14:30:00.000Z' );
+		$this->import_all();
+		$this->assertSame( 'datetime', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-02T14:30:00+00:00', get_post_meta( $this->row_id( $row ), "field-{$when}", true ) );
+
+		// Made a plain date again in Cortext: it stays one.
+		update_post_meta( $when, 'type', 'date' );
+		unregister_post_meta( Document::POST_TYPE, "field-{$when}" );
+		Document::register_meta_of_field( $when );
+		$this->import_all();
+		$this->assertSame( 'date', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-02', get_post_meta( $this->row_id( $row ), "field-{$when}", true ) );
+	}
+
+	public function test_a_date_that_gets_a_time_keeps_its_default_and_its_revisions(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array( $row => array( 'When' => self::date_value( 'wh', '2026-03-02' ) ) );
+		$job               = $this->import_all();
+		$when              = $this->field_for( (int) $job['document_id'], 'wh' );
+		( new Document() )->register_field_meta();
+		// Someone gave it a default in Cortext.
+		update_post_meta( $when, FieldDefaults::META_KEY, '{"mode":"value","value":"2026-05-01"}' );
+
+		$this->values[ $row ]['When'] = self::date_value( 'wh', '2026-03-02T14:30:00.000Z' );
+		$this->import_all();
+
+		$this->assertSame(
+			array(
+				'mode'  => 'value',
+				'value' => '2026-05-01T00:00:00+00:00',
+			),
+			FieldDefaults::normalize_for_field( $when )
+		);
+		$this->assertContains( "field-{$when}", wp_post_revision_meta_keys( Document::POST_TYPE ), 'Restoring a revision without the value would delete it.' );
+	}
+
+	public function test_a_date_change_cut_short_is_finished_by_the_next_import(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$other             = self::row_page_id( 1, 2 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array(
+			$row   => array( 'When' => self::date_value( 'wh', '2026-03-02' ) ),
+			$other => array( 'When' => self::date_value( 'wh', '2026-03-03' ) ),
+		);
+		$job               = $this->import_all();
+		$when              = $this->field_for( (int) $job['document_id'], 'wh' );
+		// The import leaves a document in Trash alone, so only the change
+		// of type writes its value.
+		wp_trash_post( $this->row_id( $other ) );
+
+		$this->values[ $row ]['When'] = self::date_value( 'wh', '2026-03-02T14:30:00.000Z' );
+		$stop                         = static function ( $check, $id, $key ) use ( $when ) {
+			if ( "field-{$when}" === $key ) {
+				throw new \RuntimeException( 'Out of time' );
+			}
+			return $check;
+		};
+		add_filter( 'update_post_metadata', $stop, 10, 3 );
+		try {
+			$this->import_all();
+			$this->fail( 'The import should have been cut short.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'Out of time', $e->getMessage() );
+		}
+		remove_filter( 'update_post_metadata', $stop, 10 );
+
+		$this->import_all();
+
+		$this->assertSame( 'datetime', get_post_meta( $when, 'type', true ) );
+		$this->assertSame( '2026-03-03T00:00:00+00:00', get_post_meta( $this->row_id( $other ), "field-{$when}", true ) );
+	}
+
+	public function test_a_time_with_a_time_zone_is_read_in_that_zone(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$row               = self::row_page_id( 1, 1 );
+		$this->schema      = array( 'When' => self::date_property( 'wh' ) );
+		$this->values      = array( $row => array( 'When' => self::date_value( 'wh', '2026-03-02T14:30:00.000', '2026-03-02T15:00:00.000' ) ) );
+
+		$this->values[ $row ]['When']['date']['time_zone'] = 'America/New_York';
+
+		$when = $this->field_for( (int) $this->import_all()['document_id'], 'wh' );
+
+		$this->assertSame( '2026-03-02T19:30:00+00:00/2026-03-02T20:00:00+00:00', get_post_meta( $this->row_id( $row ), "field-{$when}", true ) );
+	}
+
+	private static function date_property( string $id ): array {
+		return array(
+			'id'   => $id,
+			'type' => 'date',
+			'date' => array(),
+		);
+	}
+
+	private static function date_value( string $id, string $start, ?string $end = null ): array {
+		return array(
+			'id'   => $id,
+			'type' => 'date',
+			'date' => array(
+				'start'     => $start,
+				'end'       => $end,
+				'time_zone' => null,
+			),
+		);
+	}
+
+	public function test_database_templates_are_imported_as_templates_of_the_collection(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Points' => array(
+				'id'     => 'pt',
+				'type'   => 'number',
+				'number' => array( 'format' => 'number' ),
+			),
+			'Stage'  => array(
+				'id'     => 'sg',
+				'type'   => 'select',
+				'select' => array( 'options' => array( array( 'name' => 'Todo' ) ) ),
+			),
+		);
+		$this->templates   = array(
+			'template-1' => self::template_page(
+				'template-1',
+				'Weekly meeting',
+				array(
+					'Points' => array(
+						'id'     => 'pt',
+						'type'   => 'number',
+						'number' => null,
+					),
+					'Stage'  => array(
+						'id'     => 'sg',
+						'type'   => 'select',
+						'select' => array( 'name' => 'Todo' ),
+					),
+				)
+			),
+			'template-2' => array( 'cover' => self::hosted_file( 'cover.png', 'stale' ) ) + self::template_page( 'template-2', 'Bug' ),
+		);
+		$this->bodies      = array(
+			'template-1' => array( self::paragraph_block( 'b1', 'Agenda' ) ),
+			'template-2' => array(
+				array(
+					'id'           => 'inside',
+					'type'         => 'child_page',
+					'has_children' => false,
+					'child_page'   => array( 'title' => 'Inside' ),
+				),
+			),
+		);
+
+		$job           = $this->import_all();
+		$collection_id = (int) $job['document_id'];
+		$templates     = self::templates_of( $collection_id );
+
+		$this->assertSame( array( 'Bug', 'Weekly meeting' ), array_keys( $templates ), 'The last one first: the New menu lists the newest on top, so it follows Notion.' );
+		$this->assertStringContainsString( 'Agenda', $templates['Weekly meeting']['content'] );
+		$this->assertSame( array( 'field-' . $this->field_for( $collection_id, 'sg' ) => 'Todo' ), $templates['Weekly meeting']['field_values'] );
+		$this->assertTrue( $templates['Weekly meeting']['is_default'] );
+		$this->assertFalse( $templates['Bug']['is_default'] );
+		$this->assertSame(
+			array(
+				'child_page' => 1,
+				'cover'      => 1,
+			),
+			ReportStore::all()[0]['skipped'][ Report::UNSUPPORTED_BLOCK ]['documents'][ $collection_id ]['kinds']
+		);
+	}
+
+	public function test_importing_again_updates_the_templates_notion_edited(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->templates   = array(
+			'template-1' => self::template_page( 'template-1', 'Meeting' ),
+			'template-2' => self::template_page( 'template-2', 'Bug' ),
+			'template-3' => self::template_page( 'template-3', 'Idea' ),
+		);
+		$this->bodies      = array( 'template-1' => array( self::paragraph_block( 'b1', 'Agenda' ) ) );
+		$job               = $this->import_all();
+		$collection_id     = (int) $job['document_id'];
+		$first             = self::templates_of( $collection_id );
+
+		// Changed in Cortext: one renamed, one deleted.
+		( new Templates() )->update( $first['Bug']['id'], array( 'title' => 'My bug' ) );
+		wp_delete_post( $first['Idea']['id'], true );
+		// Changed in Notion.
+		$this->templates['template-1']                     = self::template_page( 'template-1', 'Weekly meeting' );
+		$this->templates['template-1']['last_edited_time'] = '2026-12-02T10:00:00.000Z';
+		$this->templates['template-3']['last_edited_time'] = '2026-12-02T10:00:00.000Z';
+		$this->bodies['template-1']                        = array( self::paragraph_block( 'b1', 'Notes' ) );
+		$this->import_all();
+		$second = self::templates_of( $collection_id );
+
+		$this->assertSame( array( 'My bug', 'Weekly meeting' ), array_keys( $second ) );
+		$this->assertSame( $first['Meeting']['id'], $second['Weekly meeting']['id'] );
+		$this->assertStringContainsString( 'Notes', $second['Weekly meeting']['content'] );
+	}
+
+	public function test_the_default_template_picked_in_cortext_stays(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$collection_id     = (int) $this->import_all()['document_id'];
+		$templates         = new Templates();
+		$mine              = $templates->create(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $collection_id,
+				'title'         => 'Mine',
+			)
+		)['id'];
+		$templates->update( $mine, array( 'is_default' => true ) );
+
+		$this->templates = array( 'template-1' => self::template_page( 'template-1', 'Meeting' ) );
+		$this->import_all();
+		$this->assertTrue( self::templates_of( $collection_id )['Mine']['is_default'] );
+		$this->assertFalse( self::templates_of( $collection_id )['Meeting']['is_default'] );
+
+		// Someone wants no default, and Notion gets a new one.
+		$templates->update( $mine, array( 'is_default' => false ) );
+		$this->templates = array( 'template-2' => self::template_page( 'template-2', 'Bug' ) ) + $this->templates;
+		$this->import_all();
+		$this->assertFalse( self::templates_of( $collection_id )['Bug']['is_default'] );
+	}
+
+	/**
+	 * A template changed in Cortext has no revisions to go back to, so an
+	 * import leaves it as it is.
+	 *
+	 * @dataProvider template_changes
+	 *
+	 * @param array $change What changed in Cortext.
+	 */
+	public function test_a_template_changed_in_cortext_is_left_as_it_is( array $change ): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->templates   = array( 'template-1' => self::template_page( 'template-1', 'Meeting' ) );
+		$this->bodies      = array( 'template-1' => array( self::paragraph_block( 'b1', 'Agenda' ) ) );
+		$collection_id     = (int) $this->import_all()['document_id'];
+		$id                = self::templates_of( $collection_id )['Meeting']['id'];
+
+		if ( isset( $change['value'] ) ) {
+			$field_id = (int) wp_insert_post(
+				array(
+					'post_type'   => Field::POST_TYPE,
+					'post_status' => 'private',
+					'post_title'  => 'Mine',
+					'meta_input'  => array( 'type' => 'text' ),
+				)
+			);
+			add_post_meta( $collection_id, 'cortext_fields', $field_id );
+			$change = array( 'field_values' => array( "field-{$field_id}" => $change['value'] ) );
+		}
+		( new Templates() )->update( $id, $change );
+		$before = self::templates_of( $collection_id );
+
+		$this->templates['template-1']                     = self::template_page( 'template-1', 'Weekly meeting' );
+		$this->templates['template-1']['last_edited_time'] = '2026-12-02T10:00:00.000Z';
+		$this->bodies['template-1']                        = array( self::paragraph_block( 'b1', 'Notes' ) );
+		$this->import_all();
+
+		$this->assertSame( $before, self::templates_of( $collection_id ) );
+	}
+
+	public function template_changes(): array {
+		return array(
+			'its title' => array( array( 'title' => 'Our meeting' ) ),
+			'its body'  => array( array( 'content' => '<!-- wp:paragraph --><p>Ours</p><!-- /wp:paragraph -->' ) ),
+			'a value'   => array( array( 'value' => 'Ours' ) ),
+		);
+	}
+
+	public function test_a_template_leaves_out_rows_in_trash(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$collection_id        = $this->import_tasks_and_projects()['collections'][0]['document_id'];
+		wp_trash_post( $this->row_id( 'project-1' ) );
+		$this->templates = array(
+			'template-1' => self::template_page(
+				'template-1',
+				'Site task',
+				array(
+					'Project' => array(
+						'id'       => 'SB%5Bu',
+						'type'     => 'relation',
+						'relation' => array( array( 'id' => 'project-1' ), array( 'id' => 'project-2' ) ),
+						'has_more' => false,
+					),
+				)
+			),
+		);
+		$this->import_tasks_and_projects();
+
+		// One in Trash would make a new document lose all of them.
+		$this->assertEquals(
+			array( 'field-' . $this->field_named( $collection_id, 'Project' ) => array( $this->row_id( 'project-2' ) ) ),
+			self::templates_of( $collection_id )['Site task']['field_values']
+		);
+	}
+
+	public function test_a_template_keeps_everyone_it_assigns(): void {
+		$this->query_pages = 1;
+		$people            = array();
+		$ids               = array();
+		foreach ( array( 'ada', 'lin' ) as $name ) {
+			$ids[]    = self::factory_user( $name );
+			$people[] = array(
+				'object' => 'user',
+				'id'     => "user-{$name}",
+				'type'   => 'person',
+				'name'   => $name,
+				'person' => array( 'email' => "{$name}@example.com" ),
+			);
+		}
+		$this->schema    = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		$this->templates = array(
+			'template-1' => self::template_page(
+				'template-1',
+				'Meeting',
+				array(
+					'Team' => array(
+						'id'     => 'tm',
+						'type'   => 'people',
+						'people' => $people,
+					),
+				)
+			),
+		);
+		$collection_id   = (int) $this->import_all()['document_id'];
+
+		$this->assertEquals( $ids, self::templates_of( $collection_id )['Meeting']['field_values'][ 'field-' . $this->field_for( $collection_id, 'tm' ) ] );
+	}
+
+	private static function factory_user( string $name ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => $name,
+				'user_email' => "{$name}@example.com",
+				'user_pass'  => 'x',
+				'role'       => 'editor',
+			)
+		);
+	}
+
+	public function test_a_template_notion_cannot_give_is_reported_and_the_rest_come_in(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->not_found   = 'template-1';
+		$this->templates   = array(
+			'template-1' => self::template_page( 'template-1', 'Meeting' ),
+			'template-2' => self::template_page( 'template-2', 'Bug' ),
+		);
+		$job               = $this->import_all();
+		$collection_id     = (int) $job['document_id'];
+
+		$this->assertSame( array( 'Bug' ), array_keys( self::templates_of( $collection_id ) ) );
+		$this->assertSame(
+			array( 'database_template' => 1 ),
+			ReportStore::all()[0]['skipped'][ Report::UNREADABLE ]['documents'][ $collection_id ]['kinds']
+		);
+	}
+
+	public function test_a_template_links_to_the_rows_it_links_to_in_notion(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$this->templates      = array(
+			'template-1' => self::template_page(
+				'template-1',
+				'Site task',
+				array(
+					'Project' => array(
+						'id'       => 'SB%5Bu',
+						'type'     => 'relation',
+						'relation' => array( array( 'id' => 'project-1' ) ),
+						'has_more' => false,
+					),
+				)
+			),
+		);
+		$collection_id = $this->import_tasks_and_projects()['collections'][0]['document_id'];
+		$this->assertEquals(
+			array( 'field-' . $this->field_named( $collection_id, 'Project' ) => array( $this->row_id( 'project-1' ) ) ),
+			self::templates_of( $collection_id )['Site task']['field_values']
+		);
+	}
+
 	public function test_one_job_imports_several_collections_and_counts_each(): void {
 		$this->query_pages = 1;
 		$started           = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
@@ -3075,6 +3707,172 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $fields, array_map( array( Document::class, 'collection_field_ids' ), array_column( $started['collections'], 'document_id' ) ) );
 	}
 
+	public function test_links_to_rows_that_were_not_imported_are_counted_by_property(): void {
+		$this->with_relations = true;
+		foreach ( array( 1, 2 ) as $row ) {
+			$this->values[ self::row_page_id( 1, $row ) ] = array(
+				'Project' => array(
+					'id'       => 'SB%5Bu',
+					'type'     => 'relation',
+					'relation' => array( array( 'id' => 'project-1' ), array( 'id' => 'not-shared' ), array( 'id' => 'gone' ) ),
+					'has_more' => false,
+				),
+			);
+		}
+
+		$job    = $this->import_tasks_and_projects();
+		$tasks  = $job['collections'][0]['document_id'];
+		$report = $this->job_report( $job['job_id'] );
+
+		$this->assertSame(
+			array(
+				'count'     => 4,
+				'kinds'     => array( 'relation' => 4 ),
+				'documents' => array(
+					$tasks => array(
+						'kinds'  => array( 'relation' => 4 ),
+						'labels' => array( 'Project' ),
+					),
+				),
+			),
+			$report[ Report::RELATION_LINK_NOT_IMPORTED ]
+		);
+		$this->assertSame( 4, ( (array) $job['collections'][0]['skipped'] )[ Report::RELATION_LINK_NOT_IMPORTED ]['count'], 'It counts for the collection too.' );
+	}
+
+	/**
+	 * Text property values, and whether they lose more than plain text has.
+	 *
+	 * @dataProvider text_values
+	 *
+	 * @param array $fragment Notion rich text fragment, on top of its text.
+	 * @param bool  $loses    Whether the report counts it.
+	 */
+	public function test_text_values_that_lose_their_formatting_are_counted( array $fragment, bool $loses ): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+		);
+
+		$this->values[ self::row_page_id( 1, 1 ) ] = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(
+					$fragment + array(
+						'type'       => 'text',
+						'plain_text' => 'https://example.com',
+					),
+				),
+			),
+		);
+
+		$job   = $this->import_all();
+		$entry = $this->job_report( $job['job_id'] )[ Report::FORMATTING_NOT_IMPORTED ] ?? null;
+
+		$this->assertSame( $loses ? 1 : null, $entry['count'] ?? null );
+		$this->assertSame( $loses ? array( 'Notes' ) : null, $entry['documents'][ $job['document_id'] ]['labels'] ?? null );
+	}
+
+	public function text_values(): array {
+		$plain = array(
+			'bold'  => false,
+			'color' => 'default',
+		);
+		return array(
+			'plain'               => array( array( 'annotations' => $plain ), false ),
+			'an address as typed' => array( array( 'href' => 'https://example.com/' ), false ),
+			'bold'                => array( array( 'annotations' => array( 'bold' => true ) + $plain ), true ),
+			'a color'             => array( array( 'annotations' => array( 'color' => 'red' ) + $plain ), true ),
+			'a link'              => array(
+				array(
+					'plain_text' => 'Docs',
+					'href'       => 'https://example.com',
+				),
+				true,
+			),
+		);
+	}
+
+	public function test_losses_name_the_property_as_cortext_has_it(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+		);
+
+		$this->values[ self::row_page_id( 1, 1 ) ] = array(
+			'Notes' => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(
+					array(
+						'plain_text'  => 'Soon',
+						'annotations' => array( 'bold' => true ),
+					),
+				),
+			),
+		);
+
+		$collection_id = (int) $this->import_all()['document_id'];
+		wp_update_post(
+			array(
+				'ID'         => $this->field_for( $collection_id, 'nt' ),
+				'post_title' => 'Details',
+			)
+		);
+		$job = $this->import_all();
+
+		$this->assertSame( array( 'Details' ), $this->job_report( $job['job_id'] )[ Report::FORMATTING_NOT_IMPORTED ]['documents'][ $collection_id ]['labels'] );
+	}
+
+	public function test_people_past_notions_limit_are_counted(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		foreach ( array( 24, 25 ) as $i => $count ) {
+			$this->values[ self::row_page_id( 1, $i + 1 ) ] = array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array_map(
+						static fn( int $n ): array => array(
+							'object' => 'user',
+							'type'   => 'person',
+							'name'   => "Person {$n}",
+						),
+						range( 1, $count )
+					),
+				),
+			);
+		}
+
+		$job = $this->import_all();
+
+		$this->assertSame( 1, $this->job_report( $job['job_id'] )[ Report::PEOPLE_LIMIT ]['count'] );
+	}
+
+	public function test_rows_past_notions_limit_are_noted_once(): void {
+		$this->rows_cut_short = true;
+
+		$job = $this->import_all();
+
+		$this->assertSame( array( array( 'Tasks', 'rows_limit' ) ), array_map( static fn( array $note ): array => array( $note['collection'], $note['reason'] ), $job['notes'] ) );
+	}
+
 	public function test_a_one_way_relation_gets_a_reverse_property(): void {
 		$this->with_relations = true;
 		$this->query_pages    = 1;
@@ -3511,11 +4309,29 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $again['status'] );
 		$this->assertSame(
-			array( $this->row_id( 'project-2' ) ),
+			array( $this->row_id( 'project-1' ), $this->row_id( 'project-2' ) ),
 			Relations::relation_values( $this->row_id( self::row_page_id( 1, 2 ) ), $project_field ),
-			'The link to the row in Trash is left out, the rest come in.'
+			'The link to the row in Trash stays for a restore, the rest come in.'
 		);
+		$this->assertSame( 0, $again['updated'], 'A link to a row in Trash is not a change.' );
 		$this->assertArrayNotHasKey( 'relation', (array) $again['skipped'] );
+	}
+
+	public function test_importing_other_link_changes_keeps_a_link_to_a_row_in_trash(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
+		$project_field = $this->field_named( $started['collections'][0]['document_id'], 'Project' );
+		$task_2        = $this->row_id( self::row_page_id( 1, 2 ) );
+		$project_1     = $this->row_id( 'project-1' );
+		$this->assertNotFalse( wp_trash_post( $project_1 ) );
+
+		// Notion now links only project-1, which is in Trash here.
+		$changed = ( new Importer() )->import_relation( $task_2, $project_field, array( 'project-1' ) );
+
+		$this->assertTrue( $changed, 'Dropping project-2 is a change.' );
+		$this->assertSame( array( $project_1 ), Relations::relation_values( $task_2, $project_field ), 'project-2 goes, the link to the row in Trash stays.' );
 	}
 
 	public function test_formulas_come_in_translated_or_as_their_values(): void {
@@ -4313,6 +5129,44 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'field-0', self::stored_view( $tasks )['layoutByType']['board']['groupField'], 'A board regrouped in Cortext stays as it is.' );
 	}
 
+	public function test_a_calendar_comes_in_as_a_calendar_by_its_date(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties() + array(
+			'Due' => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => new \stdClass(),
+			),
+		);
+		$this->views       = array(
+			array(
+				'id'             => 'v-calendar',
+				'name'           => 'Calendar',
+				'type'           => 'calendar',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'configuration'  => array(
+					'type'             => 'calendar',
+					'date_property_id' => 'du',
+					'view_range'       => 'week',
+				),
+			),
+		);
+
+		$tasks = $this->import_all()['document_id'];
+		$view  = self::stored_view( $tasks );
+		$this->assertSame( 'calendar', $view['type'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Due' ), $view['layout']['dateField'] );
+		$this->assertSame( 'week', $view['layout']['scale'] );
+		$this->assertSame( $view['layout'], $view['layoutByType']['calendar'] );
+
+		$view['layout']['scale']                   = 'month';
+		$view['layoutByType']['calendar']['scale'] = 'month';
+		self::store_view( $tasks, $view );
+		$this->import_all();
+		$this->assertSame( 'month', self::stored_view( $tasks )['layoutByType']['calendar']['scale'], 'A calendar changed in Cortext stays as it is.' );
+	}
+
 	public function test_a_reimport_leaves_the_view_of_a_collection_imported_before_views_came_in(): void {
 		$this->install_database_slashing();
 		$this->query_pages = 1;
@@ -4512,6 +5366,297 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
+	 * Gives Tasks a parent and a sub-item relation, and links between its
+	 * first three rows.
+	 *
+	 * @param array<int,int[]> $parents   Parents of each row, by number.
+	 * @param int|null         $limit     Notion's limit on the parent side.
+	 * @param string           $display   How the view shows sub-items.
+	 * @param string           $named     Property the view names, encoded.
+	 */
+	private function nest_tasks( array $parents, ?int $limit, string $display = 'show', string $named = 'par' ): void {
+		$this->query_pages = 2;
+		$parent            = self::relation_property( 'par', self::DATA_SOURCE_ID, 's%3Ab' );
+		$children          = self::relation_property( 's%3Ab', self::DATA_SOURCE_ID, 'par' );
+
+		$parent['relation']['limit']                                   = $limit;
+		$parent['relation']['dual_property']['synced_property_name']   = 'Sub-item';
+		$children['relation']['dual_property']['synced_property_name'] = 'Parent item';
+
+		$this->schema = array(
+			'Parent item' => $parent,
+			'Sub-item'    => $children,
+		);
+		$this->views  = array(
+			self::table_view( 'v-all', 'All' ) + array(
+				'configuration' => array(
+					'type'     => 'table',
+					'subtasks' => array(
+						'property_id'  => $named,
+						'display_mode' => $display,
+					),
+				),
+			),
+		);
+		for ( $row = 1; $row <= 3; $row++ ) {
+			$this->values[ self::task( $row ) ] = array(
+				'Parent item' => array(
+					'id'       => 'par',
+					'type'     => 'relation',
+					'relation' => array_map( static fn( int $n ): array => array( 'id' => self::task( $n ) ), $parents[ $row ] ?? array() ),
+				),
+			);
+		}
+	}
+
+	/**
+	 * Views that nest sub-items, whichever side of the relation they name.
+	 *
+	 * @dataProvider nesting_views
+	 *
+	 * @param int|null $limit   Notion's limit on the parent side.
+	 * @param string   $display How the view shows sub-items.
+	 * @param string   $named   Property the view names.
+	 */
+	public function test_sub_items_nest_under_their_parent( ?int $limit, string $display, string $named ): void {
+		$this->nest_tasks(
+			array(
+				2 => array( 1 ),
+				3 => array( 1 ),
+			),
+			$limit,
+			$display,
+			$named
+		);
+
+		$job = $this->import_all();
+
+		$collection_id = (int) $job['document_id'];
+		$parent        = $this->field_for( $collection_id, 'par' );
+		$this->assertSame( $parent, SubItems::parent_field_id( $collection_id ) );
+		$this->assertSame( $this->field_for( $collection_id, 's:b' ), SubItems::children_field_id( $collection_id ) );
+		$this->assertSame( '0', get_post_meta( $parent, 'relation_multiple', true ), 'A document has one parent.' );
+		$this->assertSame( array( $this->row_id( self::task( 1 ) ) ), Relations::relation_values( $this->row_id( self::task( 2 ) ), $parent ) );
+		$this->assertSame( array(), $job['notes'] );
+	}
+
+	public function nesting_views(): array {
+		return array(
+			'parent limited to one'    => array( 1, 'show', 'par' ),
+			'the sub-item side'        => array( 1, 'hidden', 's%3Ab' ),
+			'no limit, one parent each' => array( null, 'show', 's%3Ab' ),
+		);
+	}
+
+	/**
+	 * Links Cortext can't nest stay as a relation, and the import says so.
+	 *
+	 * @dataProvider links_that_do_not_nest
+	 *
+	 * @param array<int,int[]> $parents Parents of each row, by number.
+	 * @param int|null         $limit   Notion's limit on the parent side.
+	 * @param string           $reason  Note it leaves.
+	 */
+	public function test_sub_items_cortext_cannot_nest_stay_as_a_relation( array $parents, ?int $limit, string $reason ): void {
+		$this->nest_tasks( $parents, $limit );
+
+		$job = $this->import_all();
+
+		$collection_id = (int) $job['document_id'];
+		$this->assertNull( SubItems::settings( $collection_id ) );
+		$this->assertCount( count( $parents[3] ?? array() ), Relations::relation_values( $this->row_id( self::task( 3 ) ), $this->field_for( $collection_id, 'par' ) ) );
+		$this->assertSame( array( $reason ), array_column( $job['notes'], 'reason' ) );
+	}
+
+	public function links_that_do_not_nest(): array {
+		return array(
+			'several parents and several sub-items' => array(
+				array(
+					2 => array( 1 ),
+					3 => array( 1, 2 ),
+				),
+				null,
+				'sub_items_off',
+			),
+			'a loop'                                => array(
+				array(
+					1 => array( 3 ),
+					2 => array( 1 ),
+					3 => array( 2 ),
+				),
+				1,
+				'sub_items_off',
+			),
+			'one sub-item and no limit' => array( array( 2 => array( 1 ) ), null, 'sub_items_unclear' ),
+		);
+	}
+
+	public function test_sub_items_stay_off_where_notion_or_cortext_has_them_off(): void {
+		$parents = array( 2 => array( 1 ) );
+		$this->nest_tasks( $parents, 1, 'disabled' );
+		$collection_id = (int) $this->import_all()['document_id'];
+		$this->assertNull( SubItems::settings( $collection_id ) );
+
+		$this->nest_tasks( $parents, 1 );
+		$this->import_all();
+		$this->assertGreaterThan( 0, SubItems::parent_field_id( $collection_id ), 'Importing again turns them on.' );
+
+		SubItems::turn_off( $collection_id );
+		$this->import_all();
+		$this->assertSame( 0, SubItems::parent_field_id( $collection_id ), 'Someone turned them off in Cortext.' );
+	}
+
+	public function test_a_sub_item_outlives_the_parent_notion_no_longer_has(): void {
+		$this->nest_tasks( array( 2 => array( 1 ) ), 1 );
+		$collection_id = (int) $this->import_all()['document_id'];
+		$parent_row    = $this->row_id( self::task( 1 ) );
+		$child_row     = $this->row_id( self::task( 2 ) );
+		// The other side of the link, which the test database doesn't write.
+		update_post_meta( $parent_row, 'field-' . SubItems::children_field_id( $collection_id ), $child_row );
+
+		$this->nest_tasks( array(), 1 );
+		$this->deleted = array( self::task( 1 ) );
+		$this->import_all();
+
+		$this->assertSame( 'trash', get_post_status( $parent_row ) );
+		$this->assertSame( 'private', get_post_status( $child_row ) );
+	}
+
+	/**
+	 * Sub-items of a parent Notion no longer has that the import has no
+	 * reason to move to Trash with it.
+	 *
+	 * @dataProvider sub_items_that_stay
+	 *
+	 * @param string $kind What the sub-item is.
+	 */
+	public function test_retiring_a_parent_leaves_the_rest_of_its_sub_items( string $kind ): void {
+		$this->nest_tasks(
+			array(
+				2 => array( 1 ),
+				3 => array( 2 ),
+			),
+			1
+		);
+		$collection_id = (int) $this->import_all()['document_id'];
+		$children      = 'field-' . SubItems::children_field_id( $collection_id );
+		$rows          = array_map( fn( int $row ): int => $this->row_id( self::task( $row ) ), array( 1, 2, 3 ) );
+		// The other side of the links, which the test database doesn't write.
+		update_post_meta( $rows[0], $children, $rows[1] );
+		update_post_meta( $rows[1], $children, $rows[2] );
+		$gone = array( self::task( 1 ) );
+		$kept = $rows[1];
+		if ( 'made in Cortext' === $kind ) {
+			delete_post_meta( $rows[1], Importer::META_ROW_PAGE_ID );
+		} elseif ( 'locked' === $kind ) {
+			update_post_meta( $rows[1], DocumentFreeze::FROZEN_AT_META, time() );
+		} else {
+			// Its parent goes too, and that one goes with the first.
+			$gone[] = self::task( 2 );
+			$kept   = $rows[2];
+		}
+
+		$this->nest_tasks( array(), 1 );
+		$this->deleted = $gone;
+		$this->import_all();
+
+		$this->assertSame( 'trash', get_post_status( $rows[0] ) );
+		$this->assertSame( 'private', get_post_status( $kept ) );
+	}
+
+	public function sub_items_that_stay(): array {
+		return array(
+			'made in Cortext' => array( 'made in Cortext' ),
+			'locked'          => array( 'locked' ),
+			'two levels down' => array( 'two levels down' ),
+		);
+	}
+
+	/**
+	 * A sub-item made in Cortext under an imported row, which Notion's list
+	 * of sub-items doesn't have.
+	 *
+	 * @dataProvider sub_items_made_in_cortext
+	 *
+	 * @param string $change What happened to it before importing again.
+	 */
+	public function test_a_sub_item_made_in_cortext_stays_under_its_parent( string $change ): void {
+		$this->nest_tasks( array( 2 => array( 1 ) ), 1, 'show', 's%3Ab' );
+		// The sub-items side comes first, so it's the one that writes.
+		$this->schema = array_reverse( $this->schema );
+		$this->values = array( self::task( 1 ) => array( 'Sub-item' => self::sub_items_value( array( 2 ) ) ) );
+		$collection_id = (int) $this->import_all()['document_id'];
+		$children      = SubItems::children_field_id( $collection_id );
+		$parent_row    = $this->row_id( self::task( 1 ) );
+		$mine          = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Mine',
+			)
+		);
+		( new Documents() )->set_memberships( $mine, array( $collection_id ) );
+		add_post_meta( $parent_row, "field-{$children}", $mine );
+
+		if ( 'in Trash' === $change ) {
+			wp_trash_post( $mine );
+		} elseif ( 'sub-items off' === $change ) {
+			SubItems::turn_off( $collection_id );
+		}
+
+		// Notion moves its own sub-item.
+		$this->values = array(
+			self::task( 1 ) => array( 'Sub-item' => self::sub_items_value( array( 3 ) ) ),
+		);
+		$this->import_all();
+
+		$this->assertSame( array( $this->row_id( self::task( 3 ) ), $mine ), Relations::relation_values( $parent_row, $children ) );
+	}
+
+	public function sub_items_made_in_cortext(): array {
+		return array(
+			'as it was'     => array( 'as it was' ),
+			'in Trash'      => array( 'in Trash' ),
+			'sub-items off' => array( 'sub-items off' ),
+		);
+	}
+
+	public function test_a_parent_and_its_sub_item_can_swap_places(): void {
+		$this->nest_tasks( array( 2 => array( 1 ) ), 1 );
+		$collection_id = (int) $this->import_all()['document_id'];
+
+		$this->nest_tasks( array( 1 => array( 2 ) ), 1 );
+		$job = $this->import_all();
+
+		$parent = SubItems::parent_field_id( $collection_id );
+		$this->assertSame( array( $this->row_id( self::task( 2 ) ) ), Relations::relation_values( $this->row_id( self::task( 1 ) ), $parent ) );
+		$this->assertSame( array(), Relations::relation_values( $this->row_id( self::task( 2 ) ), $parent ) );
+		$this->assertArrayNotHasKey( Report::SAVE_FAILED, $this->job_report( $job['job_id'] ) );
+	}
+
+	/**
+	 * What a Tasks row has as its sub-items in Notion.
+	 *
+	 * @param int[] $rows Row numbers.
+	 */
+	private static function sub_items_value( array $rows ): array {
+		return array(
+			'id'       => 's%3Ab',
+			'type'     => 'relation',
+			'relation' => array_map( static fn( int $n ): array => array( 'id' => self::task( $n ) ), $rows ),
+		);
+	}
+
+	/**
+	 * Page id of a Tasks row, counting across query pages.
+	 *
+	 * @param int $row Row number, from 1.
+	 */
+	private static function task( int $row ): string {
+		return self::row_page_id( intdiv( $row + 1, 2 ), 2 - $row % 2 );
+	}
+
+	/**
 	 * A table of Tasks with the given id and name.
 	 *
 	 * @param string $id   View id.
@@ -4581,6 +5726,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		if ( preg_match( '#/v1/views(?:/([^/?]+))?(?:\?(.*))?$#', (string) $url, $matches ) ) {
 			return $this->views_response( $matches[1] ?? '', $matches[2] ?? '' );
+		}
+		if ( preg_match( '#/data_sources/([^/]+)/templates(?:\?(.*))?$#', (string) $url, $matches ) ) {
+			return $this->templates_response( self::DATA_SOURCE_ID === $matches[1] ? $this->templates : array(), $matches[2] ?? '' );
+		}
+		if ( preg_match( '#/pages/([^/]+)$#', (string) $url, $matches ) && isset( $this->templates[ $matches[1] ] ) && $matches[1] !== $this->not_found ) {
+			return $this->json_response( $this->templates[ $matches[1] ] );
 		}
 		if ( preg_match( '#/databases/db-views$#', (string) $url ) ) {
 			return self::error_response( 404, 'object_not_found' );
@@ -4949,7 +6100,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'results'     => $results,
 					'has_more'    => $has_more,
 					'next_cursor' => $has_more ? 'cursor-' . $this->next_page : null,
-				)
+				) + ( $this->rows_cut_short ? array(
+					'request_status' => array(
+						'type'              => 'incomplete',
+						'incomplete_reason' => 'query_result_limit_reached',
+					),
+				) : array() )
 			);
 		}
 
@@ -5688,6 +6844,88 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'post_content' => wp_slash( serialize_blocks( $blocks ) ),
 			)
 		);
+	}
+
+	/**
+	 * The list of templates, one per page.
+	 *
+	 * @param array<string,array> $templates Templates of the data source.
+	 * @param string              $query     Query string.
+	 */
+	private function templates_response( array $templates, string $query ): array {
+		parse_str( $query, $params );
+		$at   = (int) ( $params['start_cursor'] ?? 0 );
+		$id   = array_keys( $templates )[ $at ] ?? null;
+		$more = $at + 1 < count( $templates );
+		return $this->json_response(
+			array(
+				'templates'   => null === $id ? array() : array(
+					array(
+						'id'         => $id,
+						'name'       => $templates[ $id ]['properties']['Name']['title'][0]['plain_text'],
+						'is_default' => 0 === $at,
+					),
+				),
+				'has_more'    => $more,
+				'next_cursor' => $more ? (string) ( $at + 1 ) : null,
+			)
+		);
+	}
+
+	/**
+	 * A template of Tasks, as Notion gives its page.
+	 *
+	 * @param string $id         Page id.
+	 * @param string $title      Title.
+	 * @param array  $properties Property values, by name.
+	 */
+	private static function template_page( string $id, string $title, array $properties = array() ): array {
+		return array(
+			'object'           => 'page',
+			'id'               => $id,
+			'last_edited_time' => '2026-12-01T10:00:00.000Z',
+			'icon'             => null,
+			'cover'            => null,
+			'properties'       => array(
+				'Name' => array(
+					'id'    => 'title',
+					'type'  => 'title',
+					'title' => array( array( 'plain_text' => $title ) ),
+				),
+			) + $properties,
+		);
+	}
+
+	private static function paragraph_block( string $id, string $text ): array {
+		return array(
+			'id'           => $id,
+			'type'         => 'paragraph',
+			'has_children' => false,
+			'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => $text ) ) ),
+		);
+	}
+
+	/**
+	 * The templates a collection has, by title.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array<string,array>
+	 */
+	private static function templates_of( int $collection_id ): array {
+		$posts = get_posts(
+			array(
+				'post_type'      => Template::POST_TYPE,
+				'post_status'    => 'any',
+				'posts_per_page' => -1,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+			)
+		);
+		$found = array_filter(
+			array_map( static fn( \WP_Post $post ): array => ( new Templates() )->format_template( $post ), $posts ),
+			static fn( array $template ): bool => $template['collection_id'] === $collection_id
+		);
+		return array_column( $found, null, 'title' );
 	}
 
 	private function json_response( array $body ): array {

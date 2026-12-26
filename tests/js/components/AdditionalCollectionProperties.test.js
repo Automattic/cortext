@@ -13,6 +13,12 @@ let mockRowPropertiesProps;
 let mockCanAdd;
 let mockAddFormProps;
 
+let mockIsPhone = false;
+jest.mock( '../../../src/hooks/usePhoneScreen', () => ( {
+	__esModule: true,
+	default: () => mockIsPhone,
+} ) );
+
 jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 	__esModule: true,
 	default: () => mockFields,
@@ -89,6 +95,7 @@ jest.mock( '@wordpress/components', () => ( {
 	Notice: ( { children } ) => <div role="alert">{ children }</div>,
 } ) );
 
+import { RevisionPropertiesProvider } from '../../../src/components/RevisionPropertiesContext';
 import AdditionalCollectionProperties from '../../../src/components/AdditionalCollectionProperties';
 
 beforeEach( () => {
@@ -218,6 +225,35 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
 		fireEvent.click( screen.getByRole( 'button', { name: /^People/ } ) );
 		expect( onToggleCollapsed ).toHaveBeenCalledWith( 7 );
+	} );
+
+	it.each( [
+		[ 'opens in a folded block when it holds a change', true, 'B', true ],
+		[ 'stays folded without a change', true, 'A', false ],
+		[ 'stays folded on a computer', false, 'B', false ],
+	] )( 'on a version, %s', ( name, isPhone, value, isOpen ) => {
+		mockIsPhone = isPhone;
+		render(
+			<RevisionPropertiesProvider
+				value={ {
+					previousMeta: { 'field-1': 'A' },
+					meta: { 'field-1': value },
+				} }
+			>
+				<AdditionalCollectionProperties
+					collection={ { id: 7, title: 'People', icon: '' } }
+					rowId={ 5 }
+					row={ {} }
+					isBlockCollapsed
+					isReadOnly
+				/>
+			</RevisionPropertiesProvider>
+		);
+		mockIsPhone = false;
+
+		expect( screen.queryAllByTestId( 'row-properties' ) ).toHaveLength(
+			isOpen ? 1 : 0
+		);
 	} );
 
 	it( 'shows the collection glyph when the collection has no icon', () => {

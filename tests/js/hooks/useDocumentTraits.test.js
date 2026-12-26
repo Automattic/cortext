@@ -19,6 +19,11 @@ beforeEach( () => {
 	apiFetch.mockReset();
 } );
 
+// The hook remembers what each document last loaded with, across tests too, so
+// `collections` can be filled before this request answers. Wait for the answer.
+const waitForAnswer = ( result ) =>
+	waitFor( () => expect( result.current.isResolving ).toBe( false ) );
+
 describe( 'useDocumentTraits', () => {
 	it( 'returns empty and does not fetch without a document id', () => {
 		const { result } = renderHook( () => useDocumentTraits( null ) );
@@ -89,9 +94,8 @@ describe( 'useDocumentTraits', () => {
 		} );
 
 		const { result } = renderHook( () => useDocumentTraits( 7 ) );
-		await waitFor( () =>
-			expect( result.current.collections ).toHaveLength( 1 )
-		);
+		await waitForAnswer( result );
+		expect( result.current.collections ).toHaveLength( 1 );
 
 		act( () =>
 			notifyDocumentTraitsChanged( 8, [ { id: 3, title: 'Other' } ] )
@@ -115,9 +119,8 @@ describe( 'useDocumentTraits', () => {
 		} );
 
 		const { result } = renderHook( () => useDocumentTraits( 7 ) );
-		await waitFor( () =>
-			expect( result.current.collections ).toHaveLength( 1 )
-		);
+		await waitForAnswer( result );
+		expect( result.current.collections ).toHaveLength( 1 );
 
 		apiFetch.mockResolvedValueOnce( {
 			collections: [ { id: 1 }, { id: 2 } ],
@@ -144,9 +147,8 @@ describe( 'useDocumentTraits', () => {
 			);
 
 		const { result } = renderHook( () => useDocumentTraits( 7 ) );
-		await waitFor( () =>
-			expect( result.current.collections ).toHaveLength( 1 )
-		);
+		await waitForAnswer( result );
+		expect( result.current.collections ).toHaveLength( 1 );
 
 		act( () => result.current.refresh() );
 		expect( result.current.isResolving ).toBe( true );
@@ -170,9 +172,8 @@ describe( 'useDocumentTraits', () => {
 			( { documentId } ) => useDocumentTraits( documentId ),
 			{ initialProps: { documentId: 7 } }
 		);
-		await waitFor( () =>
-			expect( result.current.collections ).toHaveLength( 1 )
-		);
+		await waitForAnswer( result );
+		expect( result.current.collections ).toHaveLength( 1 );
 
 		apiFetch.mockReturnValueOnce( new Promise( () => {} ) );
 		rerender( { documentId: 8 } );
@@ -195,9 +196,8 @@ describe( 'useDocumentTraits', () => {
 		expect( result.current.isInitialLoad ).toBe( true );
 
 		resolveFirst( { collections: [ { id: 1, title: 'Projects' } ] } );
-		await waitFor( () =>
-			expect( result.current.collections ).toHaveLength( 1 )
-		);
+		await waitForAnswer( result );
+		expect( result.current.collections ).toHaveLength( 1 );
 		expect( result.current.isInitialLoad ).toBe( false );
 
 		apiFetch.mockReturnValueOnce( new Promise( () => {} ) );
@@ -258,9 +258,8 @@ describe( 'useDocumentTraits', () => {
 			collections: [ { id: 1, title: 'Projects' } ],
 		} );
 		const { result } = renderHook( () => useDocumentTraits( 7 ) );
-		await waitFor( () =>
-			expect( result.current.collections ).toHaveLength( 1 )
-		);
+		await waitForAnswer( result );
+		expect( result.current.collections ).toHaveLength( 1 );
 
 		apiFetch.mockRejectedValueOnce( new Error( 'refresh failed' ) );
 		act( () => result.current.refresh() );

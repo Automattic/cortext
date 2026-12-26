@@ -63,6 +63,19 @@ export function parseSvgIcon( decoded ) {
 }
 
 /**
+ * The drawing as standalone SVG markup.
+ *
+ * @param {Object} icon Icon returned by `parseSvgIcon()`.
+ * @return {string} SVG markup.
+ */
+export function svgIconMarkup( icon ) {
+	const paths = icon.paths
+		.map( ( { d } ) => `<path d="${ d }"/>` )
+		.join( '' );
+	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${ icon.viewBox }">${ paths }</svg>`;
+}
+
+/**
  * A `data:` address for the drawing, to use as a mask where only an image
  * fits, such as a mention's icon.
  *
@@ -70,10 +83,7 @@ export function parseSvgIcon( decoded ) {
  * @return {string} Data URL.
  */
 export function svgIconDataUrl( icon ) {
-	const paths = icon.paths
-		.map( ( { d } ) => `<path d="${ d }"/>` )
-		.join( '' );
 	return `data:image/svg+xml,${ encodeURIComponent(
-		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${ icon.viewBox }">${ paths }</svg>`
+		svgIconMarkup( icon )
 	) }`;
 }

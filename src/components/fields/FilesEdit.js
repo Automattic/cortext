@@ -1,6 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { Button, Popover } from '@wordpress/components';
-import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import { useMemo, useRef, useState } from '@wordpress/element';
 import { Icon, external } from '@wordpress/icons';
 import {
 	DndContext,
@@ -22,9 +22,11 @@ import './FilesEdit.scss';
 
 import useSortableDrop from '../../hooks/useSortableDrop';
 import MediaPicker from '../MediaPicker';
+import useLocalPicks from '../../hooks/useLocalPicks';
 import PopoverDragOverlay, {
 	popoverDragListeners,
 } from '../PopoverDragOverlay';
+import ValueDescription, { useValueDescriptionId } from './ValueDescription';
 import FilesPreview, {
 	FileTile,
 	fileFromAttachment,
@@ -117,15 +119,13 @@ export default function FilesEdit( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
-	const [ current, setCurrent ] = useState( () => filesFromValue( value ) );
-	const currentRef = useRef( current );
+	const {
+		current,
+		currentRef,
+		save: savePicks,
+	} = useLocalPicks( value, filesFromValue );
+	const valueId = useValueDescriptionId();
 	const addButtonRef = useRef( null );
-
-	useEffect( () => {
-		const next = filesFromValue( value );
-		currentRef.current = next;
-		setCurrent( next );
-	}, [ value ] );
 
 	const sensors = useSensors(
 		useSensor( PointerSensor, { activationConstraint: { distance: 4 } } ),
@@ -140,11 +140,8 @@ export default function FilesEdit( {
 		[ current ]
 	);
 
-	const save = ( next ) => {
-		currentRef.current = next;
-		setCurrent( next );
-		onSave( next.map( ( file ) => file.id ) );
-	};
+	const save = ( next ) =>
+		savePicks( next, () => onSave( next.map( ( file ) => file.id ) ) );
 
 	const handleAdd = ( attachments ) => {
 		const known = new Set( currentRef.current.map( ( file ) => file.id ) );
@@ -183,14 +180,17 @@ export default function FilesEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ current.length > 0 ? (
-					<FilesPreview files={ current } />
-				) : (
-					<span className="cortext-select-edit__placeholder">
-						{ __( 'Add files…', 'cortext' ) }
-					</span>
-				) }
+				<ValueDescription id={ valueId }>
+					{ current.length > 0 ? (
+						<FilesPreview files={ current } />
+					) : (
+						<span className="cortext-select-edit__placeholder">
+							{ __( 'Add files…', 'cortext' ) }
+						</span>
+					) }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover

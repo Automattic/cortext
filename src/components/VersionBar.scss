@@ -1,0 +1,95 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// Which version is open on one side and what to do with it on the other, on a
+// second line when they don't fit.
+.cortext-version-bar {
+	flex-wrap: wrap;
+	gap: $grid-unit-10 $grid-unit-15;
+	// Ends where the top bar does.
+	padding-inline-end: $grid-unit-20;
+
+	&__version,
+	&__actions {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10 $grid-unit-15;
+		min-width: 0;
+	}
+
+	&__version {
+		flex: 1 1 auto;
+		flex-wrap: wrap;
+		font-weight: 500;
+	}
+
+	&__arrows {
+		display: flex;
+		flex: 1 0 auto;
+		align-items: center;
+		font-weight: 400;
+	}
+
+	&__position {
+		position: relative;
+		flex: 1 0 auto;
+		margin-inline-start: $grid-unit-05;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	// The count in full only takes room that's free, so it never sends anything
+	// to a second line: when it doesn't fit next to the empty item it wraps out
+	// of sight, and the short one shows.
+	&__position-full {
+		position: absolute;
+		inset: 0;
+		inset-inline-end: -$grid-unit-05;
+		display: flex;
+		flex-wrap: wrap;
+		overflow: hidden;
+
+		&::before {
+			content: "";
+			height: 100%;
+		}
+
+		> span {
+			background: var(--cortext-gray-100);
+		}
+	}
+
+	// Exit stays at the end, whether or not there is a Restore before it.
+	&__actions {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		margin-inline-start: auto;
+	}
+
+	&__reason {
+		margin: 0;
+		color: var(--cortext-text-muted);
+		font-size: 12px;
+		line-height: 16px;
+		text-wrap: pretty;
+	}
+
+	.components-button {
+		flex: 0 0 auto;
+	}
+
+	.cortext-version-bar__changes.components-button {
+		// Room for its focus ring next to the name.
+		margin-inline-start: 0;
+		color: var(--cortext-text);
+	}
+
+	// Restore stays focusable while unavailable, so its reason is read with
+	// it; it then looks like a quiet button rather than a faded bright one.
+	.components-button.is-primary[aria-disabled="true"] {
+		background: var(--cortext-secondary-surface);
+		color: var(--cortext-text-muted);
+		opacity: 1;
+	}
+}

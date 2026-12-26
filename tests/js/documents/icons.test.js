@@ -3,16 +3,12 @@
  *
  * In the sidebar tree, a collection without a custom icon reads as the
  * collection glyph rendered through DocumentIcon (so its size matches a page); a
- * custom icon wins, pages keep the document glyph, and rows take the post-type
- * glyph.
- * In the compact lists, collection and row glyphs also go through DocumentIcon
- * so they line up in size with page icons.
+ * custom icon wins, and any other document, row or page, takes the page glyph.
+ * The compact lists follow the same rule.
  *
  * Each helper returns a React element, so the assertions inspect its type and
  * props directly rather than rendering the icon SVGs.
  */
-import { Icon, customPostType } from '@wordpress/icons';
-
 import { iconForRecord, listIconForRecord } from '../../../src/documents/icons';
 import DocumentIcon from '../../../src/components/DocumentIcon';
 
@@ -41,13 +37,13 @@ it( 'renders a page through DocumentIcon', () => {
 	expect( element.props.icon ).toBe( '' );
 } );
 
-it( 'gives a row the static post-type glyph', () => {
+it( 'gives a row the page glyph', () => {
 	const element = iconForRecord( {
 		crtxt_trait: [ 12 ],
 		cortext_in_tree: false,
 	} );
-	expect( element.type ).toBe( Icon );
-	expect( element.props.icon ).toBe( customPostType );
+	expect( element.type ).toBe( DocumentIcon );
+	expect( element.props.icon ).toBe( '' );
 } );
 
 it( 'keeps the icon of a page in the tree that carries a trait', () => {
@@ -71,16 +67,13 @@ describe( 'listIconForRecord', () => {
 		} );
 	} );
 
-	it( 'renders a row as the list glyph through DocumentIcon', () => {
+	it( 'renders a row as a page', () => {
 		const element = listIconForRecord( {
 			crtxt_trait: [ 12 ],
 			cortext_in_tree: false,
 		} );
 		expect( element.type ).toBe( DocumentIcon );
-		expect( JSON.parse( element.props.icon ) ).toEqual( {
-			type: 'wp',
-			name: 'listItem',
-		} );
+		expect( element.props.icon ).toBe( '' );
 	} );
 
 	it( 'lets a custom icon win', () => {

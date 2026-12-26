@@ -1,5 +1,7 @@
 import { useCallback } from '@wordpress/element';
 
+import { convertHeicUploads } from './heicUploads';
+
 function readWindowWp( candidate ) {
 	try {
 		return candidate?.wp ?? null;
@@ -139,6 +141,9 @@ export default function MediaPicker( {
 		} );
 
 		frame.open();
+
+		// The frame creates its uploader when it opens.
+		convertHeicUploads( wp, frame.uploader?.uploader?.uploader );
 	}, [ allowedTypes, multiple, value, onSelect, title, postId ] );
 
 	return render( { open } );

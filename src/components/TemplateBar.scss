@@ -1,25 +1,6 @@
 @use "@wordpress/base-styles/variables" as *;
 
-// Sits on top of a template's canvas, so it never reads as a document.
 .cortext-template-bar {
-	display: flex;
-	flex: 0 0 auto;
-	align-items: center;
-	gap: $grid-unit-10;
-	padding: $grid-unit-10 $grid-unit-30;
-	background: var(--cortext-gray-100);
-	color: var(--cortext-gray-900);
-
-	svg {
-		flex: none;
-		fill: var(--cortext-gray-700);
-	}
-
-	&__message {
-		margin: 0;
-		font-size: 13px;
-		line-height: 20px;
-	}
 
 	&__collection {
 		display: inline-flex;

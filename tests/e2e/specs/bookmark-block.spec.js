@@ -248,6 +248,47 @@ test.describe( 'bookmark block', () => {
 		}
 	} );
 
+	test( 'leaves no gap on the published page for images that fail to load', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Broken Images Page',
+					status: 'publish',
+					content: `<!-- wp:cortext/bookmark ${ JSON.stringify( {
+						url: ARTICLE_URL,
+						...DETAILS,
+					} ) } /-->`,
+				},
+			} );
+			await page.route(
+				/^https:\/\/www\.example\.com\/.*\.png$/,
+				( route ) => route.fulfill( { status: 404 } )
+			);
+
+			await page.goto( `/cortext/${ doc.slug }/` );
+
+			const card = page.locator( '.cortext-bookmark' );
+			await expect(
+				card.locator( '.cortext-bookmark__title' )
+			).toHaveText( DETAILS.title );
+			await expect( card.locator( 'img' ) ).toHaveCount( 0 );
+			await expect(
+				card.locator( '.cortext-bookmark__image' )
+			).toHaveCount( 0 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
 	test( 'brings the link back when undoing the card', async ( {
 		admin,
 		editor,

@@ -1476,6 +1476,15 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$path = (string) wp_parse_url( substr( $url, strlen( 'https://api.notion.com/v1' ) ), PHP_URL_PATH );
 		$path = rawurldecode( $path );
+		if ( str_ends_with( $path, '/templates' ) ) {
+			return $this->json_response(
+				array(
+					'templates'   => array(),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
+			);
+		}
 
 		$limited = array_search( $path, $this->rate_limit_once, true );
 		if ( false !== $limited ) {

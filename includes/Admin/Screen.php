@@ -17,6 +17,8 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
+use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
 use Cortext\SampleContent;
@@ -30,7 +32,7 @@ use Cortext\Theming\Themes;
 final class Screen {
 
 	// Who can open the workspace. Mentions treat these users as members.
-	public const CAPABILITY     = 'edit_posts';
+	public const CAPABILITY     = Document::CAPABILITY;
 	public const MENU_SLUG      = 'cortext';
 	public const HOOK_SUFFIX    = 'toplevel_page_' . self::MENU_SLUG;
 	private const SCRIPT_HANDLE = 'cortext-shell';
@@ -39,7 +41,7 @@ final class Screen {
 	// What the sidebar tree asks for (preload_paths()).
 	private const DOCUMENTS_PATH = '/wp/v2/crtxt_documents';
 	private const TREE_STATUSES  = array( 'draft', 'private', 'publish' );
-	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen';
+	private const TREE_FIELDS    = 'id,type,parent,menu_order,status,slug,title,meta,cortext_defines_trait,cortext_has_tree_children,cortext_frozen,modified_gmt';
 
 	public function register(): void {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
@@ -123,6 +125,8 @@ final class Screen {
 			),
 			'experiments'   => ( new Experiments() )->to_client_settings(),
 			'features'      => ( new Features() )->to_client_settings(),
+			// The sidebar's Published row is there from the first paint.
+			'hasPublished'  => ( new Documents() )->has_published(),
 			'menuSlug'      => self::MENU_SLUG,
 			'sampleContent' => SampleContent::exists(),
 			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),
@@ -212,12 +216,26 @@ final class Screen {
 		wp_enqueue_script( 'wp-format-library' );
 		wp_enqueue_style( 'wp-format-library' );
 
+		// Document actions run through abilities. Core ships the abilities
+		// client only as script modules, which the bundle imports on demand.
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
 			CORTEXT_URL . 'build/index.js',
 			$asset['dependencies'],
 			$asset['version'],
-			true
+			array(
+				'in_footer'           => true,
+				'module_dependencies' => array(
+					array(
+						'id'     => '@wordpress/abilities',
+						'import' => 'dynamic',
+					),
+					array(
+						'id'     => '@wordpress/core-abilities',
+						'import' => 'dynamic',
+					),
+				),
+			)
 		);
 
 		wp_add_inline_script(
@@ -389,7 +407,9 @@ final class Screen {
 	public function add_body_class( string $classes ): string {
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 		if ( $screen && self::HOOK_SUFFIX === $screen->id ) {
-			$classes .= ' ' . self::BODY_CLASS;
+			// Core adds `wp-embed-responsive` only on its own block editor screens. The
+			// canvas copies it from here, and embeds with an aspect ratio have no height without it.
+			$classes .= ' ' . self::BODY_CLASS . ' wp-embed-responsive';
 		}
 		return $classes;
 	}

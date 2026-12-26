@@ -186,6 +186,38 @@ describe( 'EditRollupPopover', () => {
 		expect( screen.getByLabelText( 'Calculate' ) ).toHaveValue( 'sum' );
 	} );
 
+	it( "waits for the target before saving, so it doesn't send a calculation the target no longer allows", async () => {
+		useEntityRecords.mockReturnValue( { records: null } );
+
+		const { rerender } = render(
+			<EditRollupPopover recordId={ 12 } collectionId={ 5 } />
+		);
+		const save = screen.getByRole( 'button', { name: 'Save rollup' } );
+		expect( save ).toBeDisabled();
+
+		// The target turned into text, so `sum` gives way to a calculation
+		// that fits before anything is saved.
+		useEntityRecords.mockReturnValue( {
+			records: [
+				{
+					id: 88,
+					title: { raw: 'Amount', rendered: 'Amount' },
+					meta: { type: 'text' },
+				},
+			],
+		} );
+		rerender( <EditRollupPopover recordId={ 12 } collectionId={ 5 } /> );
+		expect( save ).toBeEnabled();
+		fireEvent.click( save );
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith(
+				12,
+				expect.objectContaining( { aggregator: 'show_original' } )
+			)
+		);
+	} );
+
 	it( 'keeps a count with no target as it was saved', () => {
 		useMappedField.mockReturnValue( {
 			recordId: 12,

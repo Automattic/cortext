@@ -8,6 +8,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { logIn } = require( '../utils' );
+
 const INTRO = [ 'welcome' ];
 const CONTEXTUAL = [
 	'create-document',
@@ -47,13 +49,8 @@ async function signIn( browser, baseURL, user ) {
 			await route.fulfill( { response, body } );
 		}
 	);
-	const page = await context.newPage();
-	await page.goto( '/wp-login.php' );
-	await page.locator( '#user_login' ).fill( user.username );
-	await page.locator( '#user_pass' ).fill( user.password );
-	await page.locator( '#wp-submit' ).click();
-	await page.waitForURL( /wp-admin/ );
-	return { context, page };
+	await logIn( context, user );
+	return { context, page: await context.newPage() };
 }
 
 async function openApp( page, appPath = '' ) {
@@ -352,6 +349,7 @@ test.describe( 'Guided tour', () => {
 		await page.evaluate( () => {
 			window.dispatchEvent( new Event( 'cortext:open-command-palette' ) );
 		} );
+		await page.getByPlaceholder( 'Search or run a command' ).fill( 'tour' );
 		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
 
 		await expect( welcome ).toBeVisible();
@@ -372,6 +370,7 @@ test.describe( 'Guided tour', () => {
 		// which hides it for this screen.
 		await page.locator( '.cortext-sidebar__quick-action--search' ).click();
 		await expect( traits ).toBeHidden();
+		await page.getByPlaceholder( 'Search or run a command' ).fill( 'tour' );
 		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
 
 		await expect( step( page, 'Welcome to Cortext' ) ).toBeVisible();

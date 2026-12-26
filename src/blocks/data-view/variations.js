@@ -34,6 +34,7 @@ export const DATA_VIEW_VARIATIONS = [
 			__( 'list', 'cortext' ),
 			__( 'board', 'cortext' ),
 			__( 'kanban', 'cortext' ),
+			__( 'calendar', 'cortext' ),
 			__( 'data', 'cortext' ),
 		],
 		icon: collectionIcon,

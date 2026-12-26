@@ -121,6 +121,9 @@ function requestPath(
 				host: '127.0.0.1',
 				headers: {
 					[ RUNTIME_AUTH_HEADER ]: authToken,
+					...( runtimeEndpoint.nonce && {
+						'X-WP-Nonce': runtimeEndpoint.nonce,
+					} ),
 				},
 				port: runtimeEndpoint.port,
 				path: endpoint.path,
@@ -154,7 +157,7 @@ function requestPath(
 						).then( resolveRequest, rejectRequest );
 						return;
 					}
-					if ( ! res.statusCode || res.statusCode >= 500 ) {
+					if ( ! res.statusCode || res.statusCode >= 400 ) {
 						rejectRequest(
 							new Error(
 								`${ endpoint.name } returned HTTP ${ res.statusCode }`
@@ -206,6 +209,21 @@ function summarize( samples ) {
 		server_p50_ms: percentile( server, 50 ),
 		server_p95_ms: percentile( server, 95 ),
 	};
+}
+
+// The app's own page carries the nonce its REST requests send.
+async function readRestNonce( authToken, origin ) {
+	const response = await fetch( `${ origin }${ ENDPOINTS[ 0 ].path }`, {
+		headers: { [ RUNTIME_AUTH_HEADER ]: authToken },
+	} );
+	const [ , nonce ] =
+		( await response.text() ).match(
+			/createNonceMiddleware\( "([^"]+)" \)/
+		) ?? [];
+	if ( ! nonce ) {
+		throw new Error( 'The app page has no REST nonce.' );
+	}
+	return nonce;
 }
 
 async function runEndpoint(
@@ -337,6 +355,7 @@ async function main() {
 		const runtimeEndpoint = {
 			origin: handle.origin,
 			port: handle.port,
+			nonce: await readRestNonce( authToken, handle.origin ),
 		};
 		const scenarios = {};
 		for ( const endpoint of ENDPOINTS ) {

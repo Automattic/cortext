@@ -11,6 +11,8 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Formula\LiveValues;
+
 /**
  * Holds field metadata for one `get_rows()` call. The controller passes this
  * object through the formatter instead of keeping cache state on itself.
@@ -47,10 +49,42 @@ final class RowFormatContext {
 	public bool $person_avatars = true;
 
 	/**
-	 * Whether guests in person values carry their email. Only editors see
-	 * it, so they can save the guest back without losing it.
+	 * Whether guests in person values carry their email. Only people who can
+	 * edit the collection see it, so they can save the guest back without
+	 * losing it.
 	 *
 	 * @var bool
 	 */
 	public bool $guest_emails = false;
+
+	/**
+	 * Whether the values are for a public read. Relations and rollups then
+	 * leave out the rows the public row list does.
+	 *
+	 * @var bool
+	 */
+	public bool $public_view = false;
+
+	/**
+	 * Row ID => its listed parent in the collection's hierarchy. Rows at the
+	 * top level are left out.
+	 *
+	 * @var array<int, int>
+	 */
+	public array $parent_ids = array();
+
+	/**
+	 * Row ID => number of listed sub-items. Rows without any are left out.
+	 *
+	 * @var array<int, int>
+	 */
+	public array $child_counts = array();
+
+	/**
+	 * Calculates volatile formulas for the reader, without storing them. Null
+	 * for editor reads that can use the stored values, which refresh first.
+	 *
+	 * @var LiveValues|null
+	 */
+	public ?LiveValues $live_formulas = null;
 }

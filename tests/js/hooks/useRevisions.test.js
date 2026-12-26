@@ -328,28 +328,89 @@ describe( 'useRevisionControls', () => {
 	} );
 
 	it.each( [
-		[ 'trashed', { status: 'trash' } ],
-		[ 'archived', { status: 'crtxt_archived' } ],
-		[ 'locked', { status: 'publish', cortext_frozen: { frozen_at: 1 } } ],
-	] )( 'blocks restoring a version of a %s document', async ( _, post ) => {
-		mockEditorStores( {
-			editor: {
-				getCurrentRevisionId: () => 20,
-				isRevisionsMode: () => true,
-				getCurrentPostAttribute: ( attribute ) => post[ attribute ],
-			},
-		} );
+		[
+			'trashed',
+			{ status: 'trash' },
+			'Take this document out of Trash before restoring a version.',
+		],
+		[
+			'archived',
+			{ status: 'crtxt_archived' },
+			'Unarchive this document before restoring a version.',
+		],
+		[
+			'locked',
+			{ status: 'publish', cortext_frozen: { frozen_at: 1 } },
+			'Unlock this document before restoring a version.',
+		],
+	] )(
+		'blocks restoring a version of a %s document and says why',
+		async ( _, post, reason ) => {
+			mockEditorStores( {
+				editor: {
+					getCurrentRevisionId: () => 20,
+					isRevisionsMode: () => true,
+					getCurrentPostAttribute: ( attribute ) => post[ attribute ],
+				},
+			} );
 
-		const { result } = renderHook( () =>
-			useRevisionControls( { postId: 7, postType: 'page' } )
-		);
+			const { result } = renderHook( () =>
+				useRevisionControls( { postId: 7, postType: 'page' } )
+			);
 
-		expect( result.current.canRestore ).toBe( false );
-		await act( async () => {
-			await result.current.restoreRevision();
-		} );
-		expect( apiFetch ).not.toHaveBeenCalled();
-	} );
+			expect( result.current.canRestore ).toBe( false );
+			expect( result.current.restoreReason ).toBe( reason );
+			await act( async () => {
+				await result.current.restoreRevision();
+			} );
+			expect( apiFetch ).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each( [
+		[
+			'someone else is editing the document',
+			{ isPostLocked: () => true },
+			{},
+			'This document is read-only. Resolve the editing lock before restoring a version.',
+		],
+		[
+			'the document is read-only',
+			{},
+			{ isReadOnly: true },
+			'This document is read-only. Resolve the editing lock before restoring a version.',
+		],
+		[
+			'there are unsaved changes',
+			{ isEditedPostDirty: () => true },
+			{},
+			'Save your changes first, then restore the version.',
+		],
+		[
+			'a save is in progress',
+			{ isSavingPost: () => true },
+			{},
+			'Save your changes first, then restore the version.',
+		],
+	] )(
+		'blocks restoring while %s and says why',
+		( _, editor, args, reason ) => {
+			mockEditorStores( {
+				editor: {
+					getCurrentRevisionId: () => 20,
+					isRevisionsMode: () => true,
+					...editor,
+				},
+			} );
+
+			const { result } = renderHook( () =>
+				useRevisionControls( { postId: 7, postType: 'page', ...args } )
+			);
+
+			expect( result.current.canRestore ).toBe( false );
+			expect( result.current.restoreReason ).toBe( reason );
+		}
+	);
 
 	it( 'reads the versions only while one is previewed, since every open document uses these controls', () => {
 		const getRevisions = jest.fn( () => [ { id: 20 } ] );

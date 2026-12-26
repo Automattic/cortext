@@ -1,8 +1,15 @@
-import { Component, useState, useMemo, useCallback } from '@wordpress/element';
+import {
+	Component,
+	useState,
+	useMemo,
+	useCallback,
+	useRef,
+} from '@wordpress/element';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { __ } from '@wordpress/i18n';
 
 import usePublicRows, { isPublicSortSupported } from '../hooks/usePublicRows';
+import usePublicSubItems from '../hooks/usePublicSubItems';
 import { buildPublicFields } from '../hooks/publicFieldMapping';
 import { normalizeView } from './dataViewColumns';
 import {
@@ -14,10 +21,15 @@ import {
 import {
 	BOARD_LAYOUT_TYPE,
 	DATA_VIEW_FIELD_LAYOUT_TYPES as DISPLAY_FIELD_LAYOUT_TYPES,
+	CALENDAR_LAYOUT_TYPE,
 	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
 	normalizeLayoutType,
 } from './dataViewLayouts';
+import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import PublicBoard from './board/PublicBoard';
+import { PublicSubItemsContext } from './PublicTitle';
+import CalendarView from './calendar/CalendarView';
+import { resolveCalendarDateField } from './calendar/calendarGrid';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -168,8 +180,9 @@ export function normalizePublicView( view ) {
 		layoutByType,
 		fieldsByType: normalizeFieldsByType( source.fieldsByType ),
 	};
-	delete normalized.infiniteScrollEnabled;
-	delete normalized.startPosition;
+	for ( const key of INFINITE_SCROLL_KEYS ) {
+		delete normalized[ key ];
+	}
 	return normalized;
 }
 
@@ -216,13 +229,18 @@ export function PublicDataViews( { init } ) {
 	const [ activeSlug, setActiveSlug ] = useState( views[ 0 ]?.slug );
 	const active =
 		views.find( ( entry ) => entry.slug === activeSlug ) ?? views[ 0 ];
-	const dataView = (
-		<PublicDataView
-			key={ active.slug }
-			rows={ active.rows }
-			view={ active.view }
-		/>
-	);
+	// A view the server can't filter has no rows to show, see
+	// DataView::rows_init().
+	const dataView =
+		active.rows?.mode === 'error' ? (
+			<PublicDataViewErrorFallback />
+		) : (
+			<PublicDataView
+				key={ active.slug }
+				rows={ active.rows }
+				view={ active.view }
+			/>
+		);
 
 	if ( views.length < 2 ) {
 		return dataView;
@@ -252,7 +270,11 @@ export default function PublicDataView( {
 		fields: fieldDefs,
 		paginationInfo,
 		isLoading,
+		error,
+		retry,
 	} = usePublicRows( rowsInit, safeView.page );
+	const { rows, subItems } = usePublicSubItems( rowsInit, data );
+	const viewRef = useRef();
 
 	const onChangeView = useCallback( ( next ) => {
 		setView( ( current ) =>
@@ -265,17 +287,46 @@ export default function PublicDataView( {
 		);
 	}, [] );
 
+	// The Retry button goes away once clicked, so focus moves to the view.
+	const onRetry = () => {
+		viewRef.current?.focus();
+		retry();
+	};
+
 	return (
-		<ReadOnlyDataView
-			view={ safeView }
-			fieldDefs={ fieldDefs }
-			data={ data }
-			paginationInfo={ paginationInfo }
-			// The server already searched, filtered and cut the page.
-			isServerPaginated={ rowsInit?.mode === 'pages' }
-			isLoading={ isLoading }
-			onChangeView={ onChangeView }
-		/>
+		<div
+			ref={ viewRef }
+			className="cortext-public-data-view"
+			tabIndex={ -1 }
+		>
+			{ /* Mounted from the start, so screen readers announce the error. */ }
+			<div role="status">
+				{ error && (
+					<div className="cortext-public-data-view-error">
+						{ __( "Couldn't load documents.", 'cortext' ) }{ ' ' }
+						<button
+							type="button"
+							className="cortext-public-data-view-error__retry"
+							onClick={ onRetry }
+						>
+							{ __( 'Retry', 'cortext' ) }
+						</button>
+					</div>
+				) }
+			</div>
+			<PublicSubItemsContext.Provider value={ subItems }>
+				<ReadOnlyDataView
+					view={ safeView }
+					fieldDefs={ fieldDefs }
+					data={ rows }
+					paginationInfo={ paginationInfo }
+					// The server already searched, filtered and cut the page.
+					isServerPaginated={ rowsInit?.mode === 'pages' }
+					isLoading={ isLoading }
+					onChangeView={ onChangeView }
+				/>
+			</PublicSubItemsContext.Provider>
+		</div>
 	);
 }
 
@@ -310,24 +361,21 @@ export function ReadOnlyDataView( {
 
 	// Reconcile view.fields against the live field set: drop stale IDs
 	// and pin title first. When view.fields is empty (no saved field
-	// order), seed it with every available field so DataViews' reorder
-	// and hide/show controls have a complete list to work from. Skip
-	// reconciliation while the REST response is in flight. The field
-	// list is incomplete then, and seeding against it would lock out
-	// fields that arrive later. A later page keeps the fields it has.
+	// order), seed it with the collection's own properties, as the editor
+	// does the first time it opens the view. Skip reconciliation while the
+	// REST response is in flight. The field list is incomplete then, and
+	// seeding against it would lock out fields that arrive later. A later
+	// page keeps the fields it has.
 	const reconciledView = useMemo( () => {
 		if ( fieldDefs.length === 0 ) {
 			return safeView;
 		}
 		const validIds = new Set( fields.map( ( f ) => f.id ) );
-		// Media fields are card previews, not columns.
 		const seeded =
 			safeView.fields.length === 0
 				? {
 						...safeView,
-						fields: fields
-							.filter( ( f ) => f.type !== 'media' )
-							.map( ( f ) => f.id ),
+						fields: fieldDefs.map( ( { id } ) => `field-${ id }` ),
 				  }
 				: safeView;
 		const normalized = normalizeView( seeded, validIds );
@@ -383,6 +431,36 @@ export function ReadOnlyDataView( {
 				layout={ reconciledView.layout }
 				fields={ fields }
 				rows={ dataFiltered }
+			/>
+		);
+	}
+
+	// A calendar shows its saved scale and opens on today. Visitors can move
+	// around and switch the scale, which only changes their own page. When
+	// its date property can't place documents here, such as a rollup, it
+	// falls back to the grid rather than show them by another date.
+	const savedDateField = reconciledView.layout?.dateField;
+	const calendarDateField = resolveCalendarDateField(
+		fields,
+		savedDateField
+	);
+	if (
+		reconciledView.type === CALENDAR_LAYOUT_TYPE &&
+		calendarDateField &&
+		( ! savedDateField || calendarDateField.id === savedDateField )
+	) {
+		return (
+			<CalendarView
+				view={ dataViewsView }
+				layout={ reconciledView.layout }
+				fields={ fields }
+				rows={ dataFiltered }
+				onChangeSettings={ ( settings ) =>
+					onChangeView( {
+						...dataViewsView,
+						layout: { ...dataViewsView.layout, ...settings },
+					} )
+				}
 			/>
 		);
 	}

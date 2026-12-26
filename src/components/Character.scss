@@ -1,0 +1,570 @@
+.cortext-character {
+	--cortext-character-line: light-dark(#0b69dc, #48d6f4);
+	--cortext-character-ink: light-dark(#0b2350, #ecfdff);
+	--cortext-character-brain: light-dark(#d9e9fd, #06213f);
+	--cortext-character-page: light-dark(#fff, #0d3760);
+
+	display: block;
+	width: 100%;
+	height: auto;
+	overflow: visible;
+	fill: none;
+	stroke: var(--cortext-character-line);
+	stroke-width: 22px;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+
+	// Beside a choice it takes the colors of the look on screen, like the mark.
+	&:is([data-state="welcome"], [data-state="choosing"]) {
+		--cortext-character-line: var(--cortext-brand-mark-lines);
+		--cortext-character-ink: var(--cortext-text-strong);
+		--cortext-character-brain: color-mix(in oklab, var(--cortext-accent) 16%, var(--cortext-shell-surface));
+		--cortext-character-page: var(--cortext-shell-surface);
+		--cortext-character-shadow: light-dark(var(--cortext-brand-mark-lines), #000);
+	}
+
+	&__brain,
+	&__page,
+	&__page-shadow,
+	&__shade,
+	&__circuits circle,
+	&__swatch,
+	&__eye {
+		stroke: none;
+	}
+
+	&__brain {
+		fill: var(--cortext-character-brain);
+	}
+
+	&__page {
+		fill: var(--cortext-character-page);
+	}
+
+	&__page-shadow {
+		fill: var(--cortext-character-shadow, light-dark(#0b69dc, #000));
+		opacity: 0.22;
+	}
+
+	&__shade {
+		fill: var(--cortext-character-shadow, light-dark(#0b4fae, #000));
+		opacity: 0.17;
+	}
+
+	&__circuits {
+		opacity: 0.5;
+
+		circle {
+			fill: var(--cortext-character-line);
+		}
+	}
+
+	&[data-state="failed"] &__circuits {
+		opacity: 0.28;
+	}
+
+	&__edge {
+		stroke-width: 28px;
+	}
+
+	&__lines {
+		opacity: 0.6;
+	}
+
+	// The page being turned. Still, it's caught halfway.
+	&__leaf {
+		transform-origin: 490px 504px;
+		transform: scaleX(0.56) skewY(-11deg);
+	}
+
+	&__leaf-fill {
+		fill: light-dark(#fff, #164a7d);
+		stroke-width: 26px;
+	}
+
+	&__mark {
+		stroke-width: 36px;
+		stroke-dasharray: 1;
+	}
+
+	&[data-state="failed"] &__mark {
+		stroke: light-dark(#d23b2c, #ff8573);
+	}
+
+	&__body {
+		transform-origin: 512px 860px;
+	}
+
+	&[data-state="done"] &__body {
+		transform: translateY(-10px) rotate(3deg);
+	}
+
+	&[data-state="failed"] &__body {
+		transform: translateY(14px) rotate(-3deg);
+	}
+
+	// Where it looks: at the page, or down.
+	&[data-state="importing"] &__face {
+		transform: translate(38px, 3px);
+	}
+
+	&[data-state="failed"] &__face {
+		transform: translate(-4px, 18px);
+	}
+
+	&__eye {
+		fill: var(--cortext-character-ink);
+		transform-box: fill-box;
+		transform-origin: center;
+	}
+
+	&[data-state="done"] &__eye {
+		opacity: 0;
+	}
+
+	&[data-state="failed"] &__eye {
+		transform: scaleY(0.85);
+	}
+
+	&__happy-eye,
+	&__brows,
+	&__mouth {
+		stroke: var(--cortext-character-ink);
+	}
+
+	&__happy-eye {
+		stroke-width: 26px;
+	}
+
+	&__brows {
+		stroke-width: 18px;
+	}
+
+	&__mouth {
+		stroke-width: 17px;
+	}
+
+	&[data-state="done"] &__mouth {
+		fill: var(--cortext-character-ink);
+		stroke-width: 8px;
+	}
+
+	&:is([data-state="welcome"], [data-state="choosing"]) &__mouth {
+		stroke-width: 19px;
+	}
+
+	&__shine {
+		fill: var(--cortext-character-page);
+	}
+
+	// The ring and the eyes go to the color in use.
+	&__ring {
+		stroke-width: 14px;
+		opacity: 0;
+	}
+
+	&[data-choice] &__ring {
+		opacity: 1;
+		transform: translate(calc(var(--cortext-character-column) * 110px), calc(var(--cortext-character-row) * 150px));
+	}
+
+	&[data-state="welcome"] &__face {
+		transform: translate(19px, 21px);
+	}
+
+	&[data-state="welcome"][data-choice] &__face {
+		transform: translate(calc(4px + var(--cortext-character-column) * 10px), calc(12px + var(--cortext-character-row) * 18px));
+	}
+
+	// The eyes go to the button, and the page shows what it starts.
+	&__option {
+		stroke-width: 32px;
+		opacity: 0;
+	}
+
+	&[data-state="choosing"][data-choice] &__lines {
+		opacity: 0;
+	}
+
+	&[data-choice="demo"] &__option.is-demo,
+	&[data-choice="notion"] &__option.is-notion,
+	&[data-choice="blank"] &__option.is-blank {
+		opacity: 1;
+	}
+
+	&[data-state="choosing"] &__face {
+		transform: translate(9px, 28px);
+	}
+
+	// The buttons stack below 600px, so it looks down at all of them.
+	@media (min-width: 601px) {
+
+		&[data-choice="demo"] &__face {
+			transform: translate(-15px, 21px);
+		}
+
+		&[data-choice="blank"] &__face {
+			transform: translate(21px, 21px);
+		}
+
+		&[data-options="2"][data-choice="notion"] &__face {
+			transform: translate(-9px, 24px);
+		}
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+	.cortext-character[data-state="importing"] {
+
+		.cortext-character__leaf {
+			animation: cortext-character-turn 2s cubic-bezier(0.5, 0, 0.4, 1) infinite;
+		}
+
+		.cortext-character__face {
+			animation: cortext-character-follow 2s ease-in-out infinite;
+		}
+
+		.cortext-character__eye {
+			animation: cortext-character-blink 5.6s infinite;
+		}
+	}
+
+	.cortext-character:is([data-state="welcome"], [data-state="choosing"]) {
+
+		.cortext-character__eye {
+			animation: cortext-character-blink 5.6s infinite;
+		}
+
+		.cortext-character__face {
+			transition: transform 0.3s;
+		}
+
+		.cortext-character__ring {
+			transition: transform 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
+		}
+
+		.cortext-character__lines,
+		.cortext-character__option {
+			transition: opacity 0.12s;
+		}
+	}
+
+	.cortext-character[data-state="welcome"][data-intro] {
+
+		.cortext-character__face {
+			animation: cortext-character-look-colors 4.8s 0.4s;
+		}
+
+		.cortext-character__ring {
+			animation: cortext-character-ring-colors 4.8s 0.4s;
+		}
+	}
+
+	.cortext-character[data-state="done"] {
+
+		.cortext-character__mark {
+			animation: cortext-character-draw 0.6s 0.2s backwards;
+		}
+
+		.cortext-character__body {
+			animation: cortext-character-hop 1.7s backwards;
+		}
+
+		.cortext-character__happy-eye,
+		.cortext-character__mouth {
+			animation: cortext-character-hide 0.2s 4s forwards;
+		}
+
+		.cortext-character__eye {
+			animation: cortext-character-show 0.2s 4s forwards;
+		}
+	}
+
+	.cortext-character[data-state="failed"] {
+
+		.cortext-character__mark {
+			animation: cortext-character-draw 0.5s 0.2s backwards;
+		}
+
+		.cortext-character__mark + .cortext-character__mark {
+			animation-delay: 0.7s;
+		}
+
+		.cortext-character__body {
+			animation: cortext-character-settle 0.5s backwards;
+		}
+
+		.cortext-character__mouth {
+			animation: cortext-character-hide 0.2s 4s forwards;
+		}
+	}
+}
+
+// It looks at each way to start once, each for 1.6s.
+@media (prefers-reduced-motion: no-preference) and (min-width: 601px) {
+
+	.cortext-character[data-state="choosing"][data-intro] {
+
+		.cortext-character__face {
+			animation: cortext-character-look-three 4.8s 0.6s;
+		}
+
+		.cortext-character__lines {
+			animation: cortext-character-lines-away 4.8s 0.6s;
+		}
+
+		.cortext-character__option {
+			animation: cortext-character-show-option 1.6s 0.6s;
+		}
+
+		.cortext-character__option.is-notion {
+			animation-delay: 2.2s;
+		}
+
+		.cortext-character__option.is-blank {
+			animation-delay: 3.8s;
+		}
+
+		&[data-options="2"] {
+
+			.cortext-character__face {
+				animation: cortext-character-look-two 3.2s 0.6s;
+			}
+
+			.cortext-character__lines {
+				animation-duration: 3.2s;
+			}
+
+			.cortext-character__option.is-notion {
+				animation-delay: 0.6s;
+			}
+
+			.cortext-character__option.is-blank {
+				animation-delay: 2.2s;
+			}
+		}
+	}
+}
+
+@keyframes cortext-character-look-three {
+
+	5%,
+	30% {
+		transform: translate(-15px, 21px);
+	}
+
+	38%,
+	63% {
+		transform: translate(9px, 30px);
+	}
+
+	71%,
+	95% {
+		transform: translate(21px, 21px);
+	}
+}
+
+@keyframes cortext-character-look-two {
+
+	8%,
+	45% {
+		transform: translate(-9px, 24px);
+	}
+
+	57%,
+	92% {
+		transform: translate(21px, 24px);
+	}
+}
+
+@keyframes cortext-character-lines-away {
+
+	3%,
+	97% {
+		opacity: 0;
+	}
+}
+
+@keyframes cortext-character-show-option {
+
+	9%,
+	91% {
+		opacity: 1;
+	}
+}
+
+// Over the six colors, then back to the one in use.
+@keyframes cortext-character-look-colors {
+
+	5%,
+	15% {
+		transform: translate(4px, 12px);
+	}
+
+	19%,
+	31% {
+		transform: translate(14px, 12px);
+	}
+
+	35%,
+	47% {
+		transform: translate(24px, 12px);
+	}
+
+	51%,
+	63% {
+		transform: translate(4px, 30px);
+	}
+
+	67%,
+	79% {
+		transform: translate(14px, 30px);
+	}
+
+	83%,
+	95% {
+		transform: translate(24px, 30px);
+	}
+}
+
+@keyframes cortext-character-ring-colors {
+
+	5%,
+	15% {
+		transform: translate(0, 0);
+		opacity: 1;
+	}
+
+	19%,
+	31% {
+		transform: translate(110px, 0);
+		opacity: 1;
+	}
+
+	35%,
+	47% {
+		transform: translate(220px, 0);
+		opacity: 1;
+	}
+
+	51%,
+	63% {
+		transform: translate(0, 150px);
+		opacity: 1;
+	}
+
+	67%,
+	79% {
+		transform: translate(110px, 150px);
+		opacity: 1;
+	}
+
+	83%,
+	95% {
+		transform: translate(220px, 150px);
+		opacity: 1;
+	}
+}
+
+@keyframes cortext-character-turn {
+
+	0%,
+	25% {
+		transform: none;
+		opacity: 1;
+	}
+
+	78% {
+		transform: scaleX(0.03) skewY(-22deg);
+		opacity: 1;
+	}
+
+	79%,
+	99.9% {
+		transform: scaleX(0.03);
+		opacity: 0;
+	}
+
+	100% {
+		transform: none;
+		opacity: 0;
+	}
+}
+
+@keyframes cortext-character-follow {
+
+	0%,
+	25%,
+	100% {
+		transform: translate(47px, 3px);
+	}
+
+	78% {
+		transform: translate(23px, 3px);
+	}
+}
+
+@keyframes cortext-character-blink {
+
+	0%,
+	95%,
+	100% {
+		transform: none;
+	}
+
+	97.5% {
+		transform: scaleY(0.08);
+	}
+}
+
+// The mark starts hidden: a dash of no length still draws its round ends.
+@keyframes cortext-character-draw {
+
+	0% {
+		stroke-dashoffset: 1;
+		opacity: 0;
+	}
+
+	1% {
+		opacity: 1;
+	}
+
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes cortext-character-hop {
+
+	0%,
+	50% {
+		transform: none;
+	}
+
+	75% {
+		transform: translateY(-60px);
+	}
+}
+
+@keyframes cortext-character-settle {
+
+	0% {
+		transform: none;
+	}
+}
+
+// The face lasts a moment; the mark stays.
+@keyframes cortext-character-hide {
+
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes cortext-character-show {
+
+	100% {
+		opacity: 1;
+	}
+}

@@ -139,6 +139,22 @@ export function defaultStatusConfig() {
 	};
 }
 
+// Types that ask for more than a name before the property is added.
+export const FIELD_TYPES_WITH_SETUP = [
+	'relation',
+	'rollup',
+	'formula',
+	'unique_id',
+];
+
+// What adding a property of a type that needs no setup sends: a name and a
+// type, and for a Status, the select with its starting options.
+export function newPropertyInput( type, name ) {
+	return type === STATUS_FIELD_TYPE.value
+		? { title: name, type: 'select', ...defaultStatusConfig() }
+		: { title: name, type };
+}
+
 export function fieldTypeLabel( type ) {
 	return fieldTypeDefinition( type )?.label;
 }

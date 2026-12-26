@@ -144,7 +144,6 @@ test( 'fills every slot of the real loading and error pages', () => {
 		colorScheme: 'light',
 		...shellColors( undefined, 'light' ),
 		...launchMessage( 'setup' ),
-		icon: 'data:image/png;base64,AAAA',
 	};
 
 	for ( const page of [ 'loading.html', 'error.html' ] ) {

@@ -24,12 +24,15 @@ import {
 	lastTraitReason,
 	traitLabel,
 } from '../documents/traits';
+import { changedProperties } from './revisionPropertyChanges';
+import { useRevisionProperties } from './RevisionPropertiesContext';
 import RowProperties from './RowProperties';
 import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
 import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
 import { TITLE_FIELD_ID } from './dataViewColumns';
 import useCollectionFields from '../hooks/useCollectionFields';
 import useDetailLayoutEditing from '../hooks/useDetailLayoutEditing';
+import usePhoneScreen from '../hooks/usePhoneScreen';
 
 import './CollectionPropertyGroup.scss';
 
@@ -217,6 +220,19 @@ function traitGroupFold( {
 	};
 }
 
+// On a phone, a version's changes are gone through one by one, so a group with
+// one of them opens even if the reader folded the properties.
+function useHasChangedProperty( fields ) {
+	const isPhone = usePhoneScreen();
+	const revision = useRevisionProperties();
+	return (
+		isPhone &&
+		Boolean( revision?.previousMeta ) &&
+		changedProperties( fields, revision.previousMeta, revision.meta )
+			.length > 0
+	);
+}
+
 function hasTraitProperties( fields ) {
 	return fields.some( ( field ) => field.id !== TITLE_FIELD_ID );
 }
@@ -249,9 +265,10 @@ export function TraitPropertyGroup( {
 	const hasProperties = hasTraitProperties( snapshotFields );
 	// A folded group keeps only its header. A collection without properties of
 	// its own shows just its header, which still names the trait.
+	const hasChangedProperty = useHasChangedProperty( fields );
 	const { isFolded, canToggle } = traitGroupFold( {
 		hasProperties,
-		isBlockCollapsed,
+		isBlockCollapsed: isBlockCollapsed && ! hasChangedProperty,
 		isCollapsed,
 		isLayoutEditing,
 		isReadOnly,

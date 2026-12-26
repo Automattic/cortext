@@ -110,7 +110,10 @@ export async function saveTemplateFieldValues( id, fieldValues ) {
 		{ id, meta: { [ TEMPLATE_META_FIELD_VALUES ]: fieldValues } },
 		{ throwOnError: true }
 	);
-	return saved?.meta?.[ TEMPLATE_META_FIELD_VALUES ] ?? fieldValues;
+	return {
+		values: saved?.meta?.[ TEMPLATE_META_FIELD_VALUES ] ?? fieldValues,
+		hydrated: saved?.cortext_hydrated_meta ?? {},
+	};
 }
 
 export function deleteTemplate( id ) {

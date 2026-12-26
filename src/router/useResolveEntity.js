@@ -38,6 +38,7 @@ export function useResolveDocument( uri ) {
 		inTree: true,
 		isResolving: true,
 		notFound: false,
+		forbidden: false,
 		id,
 	} );
 	const invalidateLocator = useCallback(
@@ -85,7 +86,7 @@ export function useResolveDocument( uri ) {
 		const requestId = ++requestIdRef.current;
 		const isCurrentRequest = () =>
 			! cancelled && requestId === requestIdRef.current;
-		const finishFailedResolution = () => {
+		const finishFailedResolution = ( error ) => {
 			if ( ! isCurrentRequest() ) {
 				return;
 			}
@@ -98,6 +99,7 @@ export function useResolveDocument( uri ) {
 							inTree: true,
 							isResolving: false,
 							notFound: true,
+							forbidden: isForbiddenError( error ),
 							id,
 					  }
 			);
@@ -141,8 +143,8 @@ export function useResolveDocument( uri ) {
 							id,
 						} );
 					}
-				} catch {
-					finishFailedResolution();
+				} catch ( error ) {
+					finishFailedResolution( error );
 				}
 			} )
 			.catch( finishFailedResolution );
@@ -157,6 +159,12 @@ export function useResolveDocument( uri ) {
 	return state;
 }
 
+// The document exists but the current user can't open it.
+export function isForbiddenError( error ) {
+	const status = error?.data?.status;
+	return status === 401 || status === 403;
+}
+
 // Builds the URL segment: `<slug>-<id>` when a slug exists, or bare `<id>`
 // for fresh drafts. `parseIdFromUri` only reads the trailing digits, so the
 // slug part is purely cosmetic.
@@ -168,6 +176,7 @@ export function computeDocumentUri( entity ) {
 export const SETTINGS_URI = 'settings';
 export const SETTINGS_EXPERIMENTS_URI = 'settings/experiments';
 export const SETTINGS_IMPORT_URI = 'settings/import';
+// Where Published was before, for old links.
 export const SETTINGS_PUBLISHED_URI = 'settings/published';
 export const SETTINGS_USAGE_STATS_URI = 'settings/usage-statistics';
 export const PUBLISHED_DOCUMENTS_URI = 'published';
@@ -175,6 +184,7 @@ export const IMPORT_URI = 'import';
 export const TRASH_URI = 'trash';
 export const ARCHIVED_URI = 'archived';
 export const TRAITS_URI = 'traits';
+export const GRAPH_URI = 'graph';
 
 // Strips the prefix from a splat URI and returns { prefix, tail }.
 export function parseSplatUri( uri ) {

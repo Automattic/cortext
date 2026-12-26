@@ -5,6 +5,7 @@ import EmptyState from '../../../src/router/EmptyState';
 const mockNavigate = jest.fn();
 const mockSeed = jest.fn();
 const mockCreate = jest.fn();
+let mockCanManageSettings = true;
 
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => mockNavigate,
@@ -15,17 +16,58 @@ jest.mock( '../../../src/hooks/useSeedSampleContent', () => ( {
 	default: () => ( { seed: mockSeed, isSeeding: false, error: null } ),
 } ) );
 
+jest.mock( '../../../src/settings', () => ( {
+	canManageCortextSettings: () => mockCanManageSettings,
+} ) );
+
 jest.mock( '../../../src/documents/actions', () => ( {
 	useCreateDocument: () => mockCreate,
 } ) );
 
 describe( 'EmptyState', () => {
+	beforeEach( () => {
+		mockCanManageSettings = true;
+	} );
+
 	it( 'stays blank while it finds where to go', () => {
 		render( <EmptyState isWorkspaceEmpty isFindingHome /> );
 		expect(
 			screen.queryByText( 'How would you like to start?' )
 		).toBeNull();
 		expect( screen.queryByText( 'Choose something to edit.' ) ).toBeNull();
+	} );
+
+	it( 'looks at the choice under the pointer or with the focus', () => {
+		const { container } = render( <EmptyState isWorkspaceEmpty /> );
+		const character = container.querySelector( '.cortext-character' );
+		const demo = screen.getByRole( 'button', { name: 'Explore a demo' } );
+		const blank = screen.getByRole( 'button', { name: 'Start blank' } );
+		const group = demo.parentElement;
+		const point = ( target, pointerType ) => {
+			const event = new window.MouseEvent( 'pointerover', {
+				bubbles: true,
+			} );
+			Object.defineProperty( event, 'pointerType', {
+				value: pointerType,
+			} );
+			fireEvent( target, event );
+		};
+		expect( character ).toHaveAttribute( 'data-intro' );
+		expect( character ).not.toHaveAttribute( 'data-choice' );
+
+		point( demo, 'touch' );
+		expect( character ).not.toHaveAttribute( 'data-choice' );
+
+		fireEvent.focus( blank );
+		expect( character ).toHaveAttribute( 'data-choice', 'blank' );
+		point( demo, 'mouse' );
+		expect( character ).toHaveAttribute( 'data-choice', 'demo' );
+		fireEvent.pointerLeave( group );
+		expect( character ).toHaveAttribute( 'data-choice', 'blank' );
+		fireEvent.blur( blank );
+		expect( character ).not.toHaveAttribute( 'data-choice' );
+		// It looked the choices over already.
+		expect( character ).not.toHaveAttribute( 'data-intro' );
 	} );
 
 	it( 'offers three ways to start in an empty workspace', () => {
@@ -80,6 +122,20 @@ describe( 'EmptyState', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Start blank' } )
 		).toBeEnabled();
+	} );
+
+	it( 'offers the demo only to people who manage settings', () => {
+		mockCanManageSettings = false;
+		render( <EmptyState isWorkspaceEmpty /> );
+		expect(
+			screen.queryByRole( 'button', { name: 'Explore a demo' } )
+		).toBeNull();
+		expect(
+			screen.getByRole( 'button', { name: 'Bring your Notion' } )
+		).toBeVisible();
+		expect(
+			screen.getByRole( 'button', { name: 'Start blank' } )
+		).toBeVisible();
 	} );
 
 	it( 'asks to pick a document when there is nowhere to go', () => {

@@ -20,6 +20,7 @@ use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\SubItems;
 
 final class MembershipReconciler {
 
@@ -78,7 +79,10 @@ final class MembershipReconciler {
 	 *
 	 * A single-valued reverse slot that another row took while this row was out
 	 * of the collection keeps that newer link. The target is dropped from this
-	 * row's retained forward value instead of being taken back.
+	 * row's retained forward value instead of being taken back. So is a
+	 * target whose link would now put a document under one of its own
+	 * sub-items, or nest it too deep, because the hierarchy changed while the
+	 * row was out.
 	 *
 	 * @param int $row_id   Row whose membership was restored.
 	 * @param int $field_id Relation field id.
@@ -105,8 +109,9 @@ final class MembershipReconciler {
 			)
 		);
 
+		$dropped = array();
 		if ( ! $reverse_multiple ) {
-			$claimed = array_values(
+			$dropped = array_values(
 				array_filter(
 					$desired,
 					static fn( int $target_id ): bool => count(
@@ -114,15 +119,20 @@ final class MembershipReconciler {
 					) > 0
 				)
 			);
-			if ( count( $claimed ) > 0 ) {
-				$desired = array_values( array_diff( $desired, $claimed ) );
-				Relations::set_relation_values(
-					$row_id,
-					$field_id,
-					array_values( array_diff( Relations::relation_values( $row_id, $field_id ), $claimed ) ),
-					$multiple
-				);
+		}
+		foreach ( array_diff( $desired, $dropped ) as $target_id ) {
+			if ( SubItems::relation_update_error( $row_id, $field_id, $reverse_id, array( $target_id ), array() ) instanceof \WP_Error ) {
+				$dropped[] = $target_id;
 			}
+		}
+		if ( count( $dropped ) > 0 ) {
+			$desired = array_values( array_diff( $desired, $dropped ) );
+			Relations::set_relation_values(
+				$row_id,
+				$field_id,
+				array_values( array_diff( Relations::relation_values( $row_id, $field_id ), $dropped ) ),
+				$multiple
+			);
 		}
 
 		Relations::apply_relation_pointers(

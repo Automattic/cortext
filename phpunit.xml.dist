@@ -9,6 +9,10 @@
 	failOnWarning="true"
 	failOnRisky="true"
 >
+	<php>
+		<!-- A full run needs more than PHP's default 128 MB. -->
+		<ini name="memory_limit" value="1G"/>
+	</php>
 	<testsuites>
 		<testsuite name="cortext">
 			<directory suffix=".php">tests/php</directory>

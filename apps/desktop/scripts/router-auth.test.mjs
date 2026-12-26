@@ -305,6 +305,36 @@ test( 'findAvailablePort keeps an available preference over the band', async () 
 	assert.equal( await findAvailablePort( outsideBand ), outsideBand );
 } );
 
+test( 'PHP gets the key for saved secrets, or none', async () => {
+	for ( const secretKey of [ 'test-secret-key', null ] ) {
+		const wordpressDir = makeFixture();
+		fs.writeFileSync(
+			path.join( wordpressDir, 'secret.php' ),
+			"<?php echo defined( 'CORTEXT_SECRET_KEY' ) ? CORTEXT_SECRET_KEY : 'none';"
+		);
+		const handle = startRuntime( {
+			appDir: DESKTOP_DIR,
+			authToken: AUTH_TOKEN,
+			secretKey,
+			runtime: 'php',
+			runtimeStateDir: path.join( wordpressDir, 'runtime-state' ),
+			wordpressDir,
+		} );
+		try {
+			await handle.ready;
+			const { body } = await request(
+				handle.port,
+				'/secret.php',
+				AUTH_TOKEN
+			);
+			assert.equal( body, secretKey ?? 'none' );
+		} finally {
+			await stopRuntime( handle );
+			fs.rmSync( wordpressDir, { recursive: true, force: true } );
+		}
+	}
+} );
+
 test( 'startRuntime chooses a dynamic port when its preference is occupied', async ( context ) => {
 	const wordpressDir = makeUnprotectedFixture();
 	const blocker = net.createServer();
@@ -450,6 +480,42 @@ test( 'router authenticates static and dynamic requests', async ( context ) => {
 			);
 			assert.equal( rejected.statusCode, 403 );
 		}
+	}
+} );
+
+test( 'router serves HTML attachments as documents without scripts', async ( context ) => {
+	const wordpressDir = makeFixture();
+	const uploads = path.join( wordpressDir, 'wp-content/uploads/2026' );
+	fs.mkdirSync( uploads, { recursive: true } );
+	fs.writeFileSync( path.join( uploads, 'notes.html' ), '<p>notes</p>' );
+	fs.writeFileSync( path.join( uploads, 'notes.HTM' ), '<p>notes</p>' );
+	fs.writeFileSync( path.join( uploads, 'index.html' ), '<p>notes</p>' );
+	const { child, port } = await startServer( wordpressDir, AUTH_TOKEN );
+	registerCleanup( context, child, wordpressDir );
+
+	for ( const name of [ 'notes.html', 'notes.HTM', 'index.html' ] ) {
+		const response = await request(
+			port,
+			`/wp-content/uploads/2026/${ name }`,
+			AUTH_TOKEN
+		);
+		assert.equal( response.statusCode, 200, name );
+		assert.equal( response.body, '<p>notes</p>', name );
+		assert.match( response.headers[ 'content-type' ], /^text\/html/ );
+		assert.equal(
+			response.headers[ 'content-security-policy' ],
+			'sandbox',
+			name
+		);
+	}
+
+	for ( const folder of [ '2026', '2026/' ] ) {
+		const response = await request(
+			port,
+			`/wp-content/uploads/${ folder }`,
+			AUTH_TOKEN
+		);
+		assert.equal( response.body, 'dynamic', folder );
 	}
 } );
 

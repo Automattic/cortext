@@ -21,6 +21,7 @@ mkdir -p "$stage_dir"
 
 runtime_paths=(
 	cortext.php
+	uninstall.php
 	readme.txt
 	LICENSE
 	includes

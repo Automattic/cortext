@@ -17,6 +17,8 @@ namespace Cortext\Frontend;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\PropertyText;
+use Cortext\PostType\Document;
+use WP_Query;
 
 final class PropertyRenderer {
 
@@ -28,6 +30,60 @@ final class PropertyRenderer {
 
 	public function register(): void {
 		add_filter( 'the_content', array( $this, 'refresh_properties' ), 12 );
+		add_filter( 'post_search_columns', array( $this, 'search_shown_text' ), 10, 3 );
+		add_filter( 'posts_search_orderby', array( $this, 'order_by_shown_text' ), 10, 2 );
+	}
+
+	/**
+	 * Saved text holds property values and mention titles as the person who
+	 * wrote it saw them, and each reader may see others. So searching documents
+	 * someone can't edit reads titles and excerpts, not the saved text.
+	 *
+	 * @param string[] $columns Columns to search.
+	 * @param string   $search  Text being searched.
+	 * @param WP_Query $query   Current query.
+	 * @return string[]
+	 */
+	public function search_shown_text( array $columns, string $search, WP_Query $query ): array {
+		if ( ! self::searches_others_documents( $query ) ) {
+			return $columns;
+		}
+		$columns = array_values( array_diff( $columns, array( 'post_content' ) ) );
+		// WordPress searches every column when the list is empty.
+		return count( $columns ) > 0 ? $columns : array( 'post_title' );
+	}
+
+	/**
+	 * Core's order for a search of several words compares the saved text too,
+	 * so those searches keep the query's own order.
+	 *
+	 * @param string   $orderby Search order.
+	 * @param WP_Query $query   Current query.
+	 */
+	public function order_by_shown_text( string $orderby, WP_Query $query ): string {
+		return self::searches_others_documents( $query ) ? '' : $orderby;
+	}
+
+	/**
+	 * Whether a query reads documents the current user may not be able to edit.
+	 *
+	 * @param WP_Query $query Query with a search.
+	 */
+	private static function searches_others_documents( WP_Query $query ): bool {
+		// A search inside one document names it by ID, without its type.
+		$post_id = (int) $query->get( 'p' );
+		$types   = $post_id > 0 ? array( get_post_type( $post_id ) ) : (array) $query->get( 'post_type' );
+		if ( ! in_array( Document::POST_TYPE, $types, true ) ) {
+			return false;
+		}
+		if ( current_user_can( get_post_type_object( Document::POST_TYPE )->cap->edit_others_posts ) ) {
+			return false;
+		}
+
+		// WordPress copies `author` into `author__in` while it builds the query.
+		$user_id = get_current_user_id();
+		$authors = array_unique( array_map( 'intval', array_filter( array( $query->get( 'author' ), ...(array) $query->get( 'author__in' ) ) ) ) );
+		return $user_id < 1 || array( $user_id ) !== array_values( $authors );
 	}
 
 	public function refresh_properties( string $content ): string {

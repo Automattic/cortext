@@ -173,6 +173,43 @@ describe( 'useResolveDocument', () => {
 		} );
 	} );
 
+	it( 'reports a document the user cannot open as forbidden', async () => {
+		apiFetch
+			.mockResolvedValueOnce( {
+				id: 42,
+				type: 'crtxt_document',
+				rest_base: 'crtxt_documents',
+				trait_ids: [],
+			} )
+			.mockRejectedValueOnce( {
+				code: 'rest_forbidden_context',
+				data: { status: 403 },
+			} );
+
+		const { result } = renderHook( () => useResolveDocument( '42' ) );
+
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+		expect( result.current.notFound ).toBe( true );
+		expect( result.current.forbidden ).toBe( true );
+	} );
+
+	it( 'keeps a missing document as not found', async () => {
+		apiFetch.mockRejectedValueOnce( {
+			code: 'cortext_document_not_found',
+			data: { status: 404 },
+		} );
+
+		const { result } = renderHook( () => useResolveDocument( '42' ) );
+
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+		expect( result.current.notFound ).toBe( true );
+		expect( result.current.forbidden ).toBe( false );
+	} );
+
 	it( 'exposes the parent trait ids for rows', async () => {
 		apiFetch
 			.mockResolvedValueOnce( {

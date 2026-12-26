@@ -4,6 +4,7 @@ import { Icon, layout } from '@wordpress/icons';
 
 import './TemplateBar.scss';
 
+import DocumentBar from './DocumentBar';
 import DocumentIcon from './DocumentIcon';
 
 /**
@@ -40,9 +41,9 @@ export default function TemplateBar( { collection } ) {
 		  );
 
 	return (
-		<div className="cortext-template-bar">
+		<DocumentBar className="cortext-template-bar">
 			<Icon icon={ layout } size={ 20 } />
-			<p className="cortext-template-bar__message">{ message }</p>
-		</div>
+			<p className="cortext-document-bar__message">{ message }</p>
+		</DocumentBar>
 	);
 }

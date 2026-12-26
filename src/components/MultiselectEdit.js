@@ -1,15 +1,15 @@
 import { __ } from '@wordpress/i18n';
 import { Button, Popover } from '@wordpress/components';
-import {
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from '@wordpress/element';
+import { useMemo, useState } from '@wordpress/element';
 
 import Chip from './fields/Chip';
 import EditOptionsPopover from './fields/EditOptionsPopover';
+import useLocalPicks from '../hooks/useLocalPicks';
+import ValueDescription, {
+	useValueDescriptionId,
+} from './fields/ValueDescription';
+
+const picksFromValue = ( value ) => ( Array.isArray( value ) ? value : [] );
 
 // Multiselect cell editor: a button trigger that shows the selected
 // chips, plus a controlled `Popover` hosting the unified
@@ -42,49 +42,19 @@ export default function MultiselectEdit( {
 } ) {
 	const [ anchor, setAnchor ] = useState( null );
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
+	const valueId = useValueDescriptionId();
 	const items = useMemo( () => elements ?? [], [ elements ] );
-	const [ current, setCurrent ] = useState( () =>
-		Array.isArray( value ) ? value : []
+	const { current, currentRef, save } = useLocalPicks(
+		value,
+		picksFromValue
 	);
-	const currentRef = useRef( current );
-	const valueRef = useRef( value );
-	const pendingSavesRef = useRef( 0 );
 
-	const syncFromValue = useCallback( () => {
-		const next = Array.isArray( valueRef.current ) ? valueRef.current : [];
-		currentRef.current = next;
-		setCurrent( next );
-	}, [] );
-
-	// A save response can land between two quick toggles. Taking `value`
-	// then would drop the later toggle, so the picks stay local until every
-	// save settles.
-	useEffect( () => {
-		valueRef.current = value;
-		if ( pendingSavesRef.current === 0 ) {
-			syncFromValue();
-		}
-	}, [ value, syncFromValue ] );
-
-	const handleToggle = async ( optionValue ) => {
+	const handleToggle = ( optionValue ) => {
 		const selected = currentRef.current;
 		const next = selected.includes( optionValue )
 			? selected.filter( ( v ) => v !== optionValue )
 			: [ ...selected, optionValue ];
-		currentRef.current = next;
-		setCurrent( next );
-		pendingSavesRef.current += 1;
-		let didSave;
-		try {
-			didSave = ( await onSave( next ) ) !== false;
-		} catch {
-			didSave = false;
-		}
-		pendingSavesRef.current -= 1;
-		// After a failed save, show what's stored again.
-		if ( pendingSavesRef.current === 0 && ! didSave ) {
-			syncFromValue();
-		}
+		save( next, () => onSave( next ) );
 	};
 
 	const triggerContent = current.length ? (
@@ -120,15 +90,18 @@ export default function MultiselectEdit( {
 				onClick={ () => setIsOpen( true ) }
 				aria-expanded={ isOpen }
 				aria-label={ label }
+				aria-describedby={ valueId }
 			>
-				{ triggerContent }
+				<ValueDescription id={ valueId }>
+					{ triggerContent }
+				</ValueDescription>
 			</Button>
 			{ isOpen && anchor ? (
 				<Popover
 					anchor={ anchor }
 					placement="bottom-start"
 					onClose={ close }
-					focusOnMount="firstElement"
+					focusOnMount="firstInputElement"
 				>
 					<EditOptionsPopover
 						recordId={ recordId }

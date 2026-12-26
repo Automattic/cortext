@@ -34,8 +34,7 @@ import {
 	runImport,
 } from './notionImport';
 import { previewImport } from './notionImportPreview';
-import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
-import { ACTIVE_PAGES_QUERY } from './page-queries';
+import { afterImport, applyInvalidationPack } from '../documents/invalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 
 export default function ImportPane() {
@@ -44,7 +43,7 @@ export default function ImportPane() {
 	 */
 
 	// `null` until the first GET resolves, then the server's
-	// `{ connected, workspace_name, connected_at }`.
+	// `{ connected, needs_token, workspace_name, connected_at }`.
 	const [ connection, setConnection ] = useState( null );
 	const [ connectionError, setConnectionError ] = useState( null );
 	const [ isChangingToken, setIsChangingToken ] = useState( false );
@@ -123,23 +122,13 @@ export default function ImportPane() {
 				status: 'queued',
 			} );
 
-			// The collections or the page the import starts from are
-			// `crtxt_document`s, so they show in the sidebar tree (the
-			// non-row document query) and in the collections lookup
-			// Favorites resolves titles from. Refresh both once they exist,
-			// right after `/import/start` returns, and again at the end for
-			// the pages and collections a page import nests under it.
+			// The collections or the page the import starts from show in the
+			// sidebar tree and in the lists of `afterImport`. Refresh them
+			// once they exist, right after `/import/start` returns, and again
+			// at the end for the pages and collections a page import nests
+			// under it.
 			const refreshSidebar = () => {
-				invalidateResolution( 'getEntityRecords', [
-					'postType',
-					DOCUMENT_POST_TYPE,
-					ACTIVE_PAGES_QUERY,
-				] );
-				invalidateResolution( 'getEntityRecords', [
-					'postType',
-					DOCUMENT_POST_TYPE,
-					FULL_PAGE_COLLECTION_QUERY,
-				] );
+				applyInvalidationPack( invalidateResolution, afterImport );
 				notifySidebarTreeChanged();
 			};
 			let started = false;
@@ -263,14 +252,16 @@ export default function ImportPane() {
 	};
 
 	const isConnected = !! connection?.connected;
+	const needsToken = !! connection?.needs_token;
 	const showForm = ! isConnected || isChangingToken;
 
 	// Where the pane is: the ways to import, or one of them. Until someone
-	// picks, a saved connection goes straight to Notion.
+	// picks, a saved connection goes straight to Notion, even when its secret
+	// has to be pasted again.
 	const [ picked, setPicked ] = useState( null );
 	let view = 'loading';
 	if ( connection !== null ) {
-		view = picked ?? ( isConnected ? 'notion' : 'start' );
+		view = picked ?? ( isConnected || needsToken ? 'notion' : 'start' );
 	}
 
 	const history = (
@@ -332,6 +323,14 @@ export default function ImportPane() {
 						history,
 				  ]
 				: [ history ] }
+			{ view === 'notion' && needsToken && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __(
+						'Couldn’t read your saved Notion secret. This can happen when the site’s security keys change. Paste it again below to reconnect.',
+						'cortext'
+					) }
+				</Notice>
+			) }
 			{ view === 'notion' && showForm && (
 				<NotionConnectForm
 					onSave={ handleSaveToken }

@@ -8,8 +8,8 @@
  * while documents are left. Each PUT that leaves documents behind puts the
  * collection on a pending list. Every heartbeat tick then takes one
  * collection nobody has touched for a while and brings one more batch along.
- * One batch per tick keeps each tick short: desktop serves every request from
- * a single PHP worker, so a long tick would hold up saves and navigation. The
+ * One batch per tick keeps each tick short: desktop has few PHP processes, and
+ * only one on Windows, so a long tick would hold up saves and navigation. The
  * heartbeat runs on web and desktop alike, while desktop has no WP-Cron.
  * Whoever's tick it is doesn't matter: the work only finishes a link someone
  * allowed to make it already set.
@@ -24,7 +24,7 @@ namespace Cortext\Documents;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
-use Cortext\OptionLock;
+use Cortext\Import\Lock;
 
 final class KindOfBackfill {
 
@@ -113,7 +113,7 @@ final class KindOfBackfill {
 			self::pending(),
 			static fn( int $touched_at ): bool => $touched_at <= $idle_since
 		);
-		if ( array() === $idle || ! OptionLock::claim( self::LOCK_OPTION, self::LOCK_TTL ) ) {
+		if ( array() === $idle || ! Lock::take( self::LOCK_OPTION, self::LOCK_TTL ) ) {
 			return;
 		}
 
@@ -126,7 +126,7 @@ final class KindOfBackfill {
 				self::track( $collection_id, 0 );
 			}
 		} finally {
-			OptionLock::release( self::LOCK_OPTION );
+			Lock::release( self::LOCK_OPTION );
 		}
 	}
 }

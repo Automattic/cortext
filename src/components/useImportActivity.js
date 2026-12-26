@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from '@wordpress/element';
 
+import { warnBeforeLeaving } from '../utils/leaveWarning';
+
 /**
  * The imports started from this screen, newest first, whatever their
  * source. Each is `{ key, title, kind, status, ... }` plus the progress its
@@ -36,17 +38,10 @@ export default function useImportActivity() {
 	const isRunning = jobs.some(
 		( job ) => job.status === 'running' || job.status === 'queued'
 	);
-	useEffect( () => {
-		if ( ! isRunning ) {
-			return undefined;
-		}
-		const warn = ( event ) => {
-			event.preventDefault();
-			event.returnValue = '';
-		};
-		window.addEventListener( 'beforeunload', warn );
-		return () => window.removeEventListener( 'beforeunload', warn );
-	}, [ isRunning ] );
+	useEffect(
+		() => ( isRunning ? warnBeforeLeaving() : undefined ),
+		[ isRunning ]
+	);
 
 	return { jobs, track, update };
 }

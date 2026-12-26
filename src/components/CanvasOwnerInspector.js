@@ -23,7 +23,9 @@ function recordIsCollection( record ) {
 }
 
 function useDocumentIsCollection( postType, postId ) {
-	const { record } = useEntityRecord( 'postType', postType, postId || 0 );
+	const { record } = useEntityRecord( 'postType', postType, postId || 0, {
+		enabled: Boolean( postId ),
+	} );
 	return recordIsCollection( record );
 }
 

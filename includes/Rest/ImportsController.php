@@ -60,7 +60,7 @@ final class ImportsController {
 	 * Same capability as running an import.
 	 */
 	public function can_read(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	public function get_imports(): WP_REST_Response {

@@ -302,6 +302,111 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertNotContains( $child_id, $default_ids );
 	}
 
+	public function test_lifecycle_counts_match_the_items_an_author_can_list(): void {
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+
+		$collection_id = $this->create_page( array( 'post_status' => 'trash' ) );
+		$root_id       = $this->create_page( array( 'post_status' => 'trash' ) );
+		$this->create_page(
+			array(
+				'post_status' => 'trash',
+				'meta_input'  => array( TrashCascade::PARENT_MARKER_META => $root_id ),
+			)
+		);
+		// Its parent isn't in Trash anymore, so the view lists it on its own.
+		$this->create_page(
+			array(
+				'post_status' => 'trash',
+				'meta_input'  => array( TrashCascade::PARENT_MARKER_META => 999999 ),
+			)
+		);
+		// A row whose collections are gone isn't listed.
+		$this->create_page(
+			array(
+				'post_status' => 'trash',
+				'meta_input'  => array( DocumentPlacement::OUTSIDE_TREE_META => '1' ),
+			)
+		);
+		// Someone else's documents don't count, nor hide the author's.
+		$other_root_id = $this->create_page(
+			array(
+				'post_status' => 'trash',
+				'post_author' => $this->create_user( 'editor' ),
+			)
+		);
+		$this->create_page(
+			array(
+				'post_status' => 'trash',
+				'meta_input'  => array( TrashCascade::COLLECTION_MARKER_META => $other_root_id ),
+			)
+		);
+		$this->create_page( array( 'post_status' => Documents::STATUS_ARCHIVED ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		// The collection, the root, the one without its parent, and the one
+		// that went along with a document the author can't see.
+		$this->assertSame(
+			array(
+				'trash'     => 4,
+				'archived'  => 1,
+				'published' => false,
+			),
+			$response->get_data()
+		);
+		$this->assertContains( $collection_id, array_column( $this->query( array( 'status' => 'trash' ) )->get_data()['documents'], 'id' ) );
+	}
+
+	public function test_lifecycle_counts_require_access_to_the_workspace(): void {
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	public function test_lifecycle_counts_say_whether_the_user_has_published_documents(): void {
+		$author_id = $this->create_user( 'author' );
+		$editor_id = $this->create_user( 'editor' );
+		$published = function (): bool {
+			return rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) )->get_data()['published'];
+		};
+
+		wp_set_current_user( $editor_id );
+		foreach ( array( 'private', 'draft', 'future', 'trash', Documents::STATUS_ARCHIVED ) as $status ) {
+			$this->create_page( array( 'post_status' => $status ) + ( 'future' === $status ? array( 'post_date' => '2099-01-01 00:00:00' ) : array() ) );
+		}
+		$this->assertFalse( $published(), 'Nothing is published yet.' );
+
+		$page_id = $this->create_page( array( 'post_status' => 'publish' ) );
+		$this->assertTrue( $published() );
+
+		// Published lists what the user can open, so an author has nothing there.
+		wp_set_current_user( $author_id );
+		$this->assertFalse( $published() );
+		$this->create_page( array( 'post_status' => 'publish' ) );
+		$this->assertTrue( $published() );
+
+		wp_set_current_user( $editor_id );
+		wp_update_post(
+			array(
+				'ID'          => $page_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertTrue( $published(), "An editor sees the author's." );
+	}
+
+	public function test_lifecycle_counts_are_closed_to_people_who_cannot_publish(): void {
+		wp_set_current_user( $this->create_user( 'contributor' ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/lifecycle-counts' ) );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
 	public function test_default_listing_excludes_trashed_documents(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$live    = $this->create_page( array( 'post_title' => 'Live' ) );

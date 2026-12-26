@@ -1,0 +1,24 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-mobile-block-toolbar {
+	flex: 0 0 auto;
+	// Its height stays with no tools to show, so the text doesn't move.
+	min-height: $block-toolbar-height;
+	// More tools than fit scroll sideways.
+	overflow: auto hidden;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+	background: var(--cortext-canvas-surface);
+	border-bottom: $border-width solid var(--cortext-canvas-border);
+
+	&:empty {
+		border-bottom-color: transparent;
+	}
+
+	.block-editor-block-contextual-toolbar {
+		width: max-content;
+		min-width: 100%;
+		border: 0;
+		background: transparent;
+	}
+}

@@ -1,5 +1,7 @@
+import { useRouter } from '@tanstack/react-router';
 import { __ } from '@wordpress/i18n';
 import { useEntityRecord } from '@wordpress/core-data';
+import { usePrevious, useViewportMatch } from '@wordpress/compose';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { EditorProvider, store as editorStore } from '@wordpress/editor';
 import { store as interfaceStore } from '@wordpress/interface';
@@ -26,6 +28,7 @@ import {
 	unseen,
 } from '@wordpress/icons';
 import {
+	flushSync,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -42,9 +45,13 @@ import './Canvas.scss';
 import { getEditorSettings } from './initEditor';
 import { useEditorsLocked } from './ActiveEditorContext';
 import useAutosave from '../hooks/useAutosave';
+import useCloseWatcher from '../hooks/useCloseWatcher';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import useInspectorExpected from '../hooks/useInspectorExpected';
+import usePhoneScreen from '../hooks/usePhoneScreen';
+import useInspectorScope from '../hooks/useInspectorScope';
 import useMediaQuery from '../hooks/useMediaQuery';
+import useVersionList from '../hooks/useVersionList';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
 import { notifyBacklinksChanged } from '../hooks/backlinksInvalidation';
@@ -68,24 +75,29 @@ import { PropertyBindingsFields } from '../blocks/property-bindings';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { RowMutationContext } from './EditableCell';
 import TemplateBar from './TemplateBar';
+import VersionBar from './VersionBar';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import useTemplateEditing from '../templates/useTemplateEditing';
 import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
 import OutlineRail from './OutlineRail';
-import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
+import {
+	PostLockConflictNotice,
+	PostLockFailureNotice,
+	PostLockModal,
+} from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
 import DocumentInspectorSidebar, {
-	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
 	DOCUMENT_INSPECTOR,
 	getActiveInspectorArea,
 	isInspectorArea,
 } from './DocumentInspectorSidebar';
 import { REVISION_HISTORY_PANEL } from './editorPanelConstants';
+import RevisionBar from './RevisionBar';
 import RevisionsHeader from './RevisionsHeader';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { unlock } from '../lock-unlock';
@@ -96,7 +108,7 @@ import {
 } from '../router/rowContextCache';
 import { CollectionBand } from './CollectionColor';
 
-function InserterToggle( { disabled = false } ) {
+function InserterToggle( { disabled = false, unavailable } ) {
 	const isOpen = useSelect(
 		( select ) => !! select( editorStore ).isInserterOpened(),
 		[]
@@ -122,6 +134,7 @@ function InserterToggle( { disabled = false } ) {
 					setIsInserterOpened( ! isOpen );
 				}
 			} }
+			{ ...unavailable }
 		/>
 	);
 }
@@ -133,7 +146,7 @@ const LIST_VIEW_SHORTCUT = 'cortext/toggle-list-view';
 // ⌃⌥O (Shift+Alt+O off a Mac) is the block editor's List View shortcut. The
 // toggle only renders in the visible pane, so a kept-alive background editor
 // doesn't answer it too.
-function ListViewToggle() {
+function ListViewToggle( { unavailable } ) {
 	const isOpen = useSelect(
 		( select ) => select( editorStore ).isListViewOpened(),
 		[]
@@ -151,7 +164,7 @@ function ListViewToggle() {
 	}, [ registerShortcut ] );
 
 	const buttonRef = useRef();
-	useShortcut( LIST_VIEW_SHORTCUT, ( event ) => {
+	const toggleWithKeyboard = ( event ) => {
 		event.preventDefault();
 		// Closing it from inside the overview hands focus back to the button,
 		// as closing it with Escape does.
@@ -160,6 +173,9 @@ function ListViewToggle() {
 			buttonRef.current.focus();
 		}
 		setIsListViewOpened( ! isOpen );
+	};
+	useShortcut( LIST_VIEW_SHORTCUT, toggleWithKeyboard, {
+		isDisabled: Boolean( unavailable ),
 	} );
 
 	return (
@@ -172,6 +188,7 @@ function ListViewToggle() {
 			shortcut={ displayShortcut.access( 'o' ) }
 			isPressed={ isOpen }
 			onClick={ () => setIsListViewOpened( ! isOpen ) }
+			{ ...unavailable }
 		/>
 	);
 }
@@ -191,22 +208,51 @@ function DocumentActions( {
 	isPropertiesLayoutEditing,
 	onEditPropertiesLayout,
 	onTogglePropertiesVisible,
+	versionList,
 } ) {
 	const { enableComplementaryArea, disableComplementaryArea } =
 		useDispatch( interfaceStore );
+	const inspectorScope = useInspectorScope();
 	const activeArea = useSelect(
 		( select ) => getActiveInspectorArea( select ),
 		[]
 	);
+	const isNarrow = useViewportMatch( 'medium', '<' );
+	const isPhone = usePhoneScreen();
 	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
+	// On a narrow screen the details cover the document, and History half of it.
+	// With a version open, RevisionBar takes care of Back.
+	useCloseWatcher(
+		isActive &&
+			! isRevisionsMode &&
+			( ( isNarrow && !! activeArea ) || ( isPhone && isHistoryOpen ) ),
+		() => disableComplementaryArea( inspectorScope )
+	);
+	// Leaving a version takes its controls away, and on a phone History too. Its
+	// button takes focus from what goes with them.
+	const historyRef = useRef();
+	const wasRevisionsMode = usePrevious( isRevisionsMode );
+	const hasLeftRevisions = wasRevisionsMode && ! isRevisionsMode;
+	useEffect( () => {
+		const button = historyRef.current;
+		const focused = button?.ownerDocument.activeElement;
+		if (
+			hasLeftRevisions &&
+			focused?.matches(
+				isPhone ? 'body, .cortext-revision-history *' : 'body'
+			)
+		) {
+			button.focus();
+		}
+	}, [ hasLeftRevisions, isPhone ] );
 	// Templates have no history.
-	const isHistoryLeftOpen =
-		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
+	const isHistoryLeftOpen = isActive && isTemplate && isHistoryOpen;
 	useEffect( () => {
 		if ( isHistoryLeftOpen ) {
-			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+			enableComplementaryArea( inspectorScope, DOCUMENT_INSPECTOR );
 		}
-	}, [ enableComplementaryArea, isHistoryLeftOpen ] );
+	}, [ enableComplementaryArea, inspectorScope, isHistoryLeftOpen ] );
 
 	// Canvas stays mounted across route changes (preservePaint keeps the
 	// editor iframe warm). Suppress the Fill when this page isn't the active
@@ -216,13 +262,14 @@ function DocumentActions( {
 		return null;
 	}
 
-	if ( isRevisionsMode ) {
+	if ( isRevisionsMode && isPhone ) {
 		return (
 			<TopBarActionsFill>
 				<RevisionsHeader
 					isReadOnly={ disabled }
 					postId={ postId }
 					postType={ postType }
+					versionList={ versionList }
 				/>
 			</TopBarActionsFill>
 		);
@@ -232,7 +279,15 @@ function DocumentActions( {
 	// row properties for rows. Block details stay in the second tab.
 	const defaultInspector = DOCUMENT_INSPECTOR;
 	const isInspectorOpen = isInspectorArea( activeArea );
-	const isHistoryOpen = activeArea === REVISION_HISTORY_PANEL;
+	// Every button stays in its place with a version open, but they're for the
+	// document, so only History works.
+	const unavailable = isRevisionsMode
+		? {
+				disabled: true,
+				accessibleWhenDisabled: true,
+				description: __( 'Exit the version to use this.', 'cortext' ),
+		  }
+		: undefined;
 
 	return (
 		<TopBarActionsFill>
@@ -243,14 +298,20 @@ function DocumentActions( {
 				Publish to show whether it's public, but can't take new blocks or
 				a new properties layout. */ }
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
-					<InserterToggle disabled={ disabled } />
+					<InserterToggle
+						disabled={ disabled }
+						unavailable={ unavailable }
+					/>
 				) : null }
-				{ canInsertBlocks ? <ListViewToggle /> : null }
+				{ canInsertBlocks ? (
+					<ListViewToggle unavailable={ unavailable } />
+				) : null }
 				{ ! isRetired && topBarActions }
 				{ ! isRetired && ! isTemplate && (
 					<DocumentPublishToggle
 						postId={ postId }
 						disabled={ disabled }
+						unavailable={ unavailable }
 					/>
 				) }
 				{ hasProperties && ! isRetired ? (
@@ -267,6 +328,7 @@ function DocumentActions( {
 							isPressed={ arePropertiesVisible }
 							disabled={ disabled }
 							onClick={ onTogglePropertiesVisible }
+							{ ...unavailable }
 						/>
 						{ ! isReadOnlyDocument && ! isTemplate && (
 							<Button
@@ -284,6 +346,7 @@ function DocumentActions( {
 								isPressed={ isPropertiesLayoutEditing }
 								disabled={ disabled }
 								onClick={ onEditPropertiesLayout }
+								{ ...unavailable }
 							/>
 						) }
 					</>
@@ -291,6 +354,7 @@ function DocumentActions( {
 				{ /* Templates have no history. */ }
 				{ ! isTemplate && (
 					<Button
+						ref={ historyRef }
 						className="cortext-document-actions__history"
 						icon={ backup }
 						size="compact"
@@ -298,9 +362,9 @@ function DocumentActions( {
 						isPressed={ isHistoryOpen }
 						onClick={ () =>
 							isHistoryOpen
-								? disableComplementaryArea( INSPECTOR_SCOPE )
+								? disableComplementaryArea( inspectorScope )
 								: enableComplementaryArea(
-										INSPECTOR_SCOPE,
+										inspectorScope,
 										REVISION_HISTORY_PANEL
 								  )
 						}
@@ -318,12 +382,13 @@ function DocumentActions( {
 					isPressed={ isInspectorOpen }
 					onClick={ () =>
 						isInspectorOpen
-							? disableComplementaryArea( INSPECTOR_SCOPE )
+							? disableComplementaryArea( inspectorScope )
 							: enableComplementaryArea(
-									INSPECTOR_SCOPE,
+									inspectorScope,
 									defaultInspector
 							  )
 					}
+					{ ...unavailable }
 				/>
 			</div>
 		</TopBarActionsFill>
@@ -557,9 +622,6 @@ export function CanvasEditor( {
 		autosaveRecentTarget =
 			post?.id && ! isCollection ? { id: post.id } : null;
 	}
-	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
-		recentTarget: autosaveRecentTarget,
-	} );
 	const postLock = usePostLock( {
 		postId: post.id,
 		postType: post.type ?? postType,
@@ -568,6 +630,10 @@ export function CanvasEditor( {
 		// the Locked badge handle the read-only state from there. Templates
 		// aren't documents, so the endpoint doesn't take them either.
 		enabled: isActive && ! isLifecycleReadOnly && ! isTemplate,
+	} );
+	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
+		isPaused: postLock.isReadOnly,
+		recentTarget: autosaveRecentTarget,
 	} );
 	const isEditorsLocked = useEditorsLocked();
 	const isReadOnly =
@@ -602,9 +668,23 @@ export function CanvasEditor( {
 		setCurrentRevisionIdRef.current = setCurrentRevisionId;
 	}, [ setCurrentRevisionId ] );
 
+	// A version doesn't outlast its document, or its time on screen.
 	useEffect( () => {
 		setCurrentRevisionIdRef.current?.( null );
-	}, [ post.id ] );
+	}, [ isActive, post.id ] );
+
+	// Nor going to its own address again, from Home or the sidebar.
+	const router = useRouter();
+	useEffect( () => {
+		if ( ! isActive ) {
+			return undefined;
+		}
+		return router.subscribe( 'onBeforeLoad', ( { hrefChanged } ) => {
+			if ( ! hrefChanged ) {
+				setCurrentRevisionIdRef.current?.( null );
+			}
+		} );
+	}, [ isActive, router ] );
 
 	useEffect( () => {
 		if (
@@ -629,17 +709,28 @@ export function CanvasEditor( {
 
 		let cancelled = false;
 
+		// In one update, so the next document never renders with a version of
+		// this one.
+		const switchPost = () => {
+			let ready;
+			flushSync( () => {
+				setCurrentRevisionIdRef.current?.( null );
+				ready = onSwitchPost( pendingPost );
+			} );
+			return ready;
+		};
+
 		async function switchAfterSave() {
 			const didFlush = await flushNow();
 			if ( ! cancelled && didFlush ) {
 				if ( ! isActive ) {
-					onSwitchPost( pendingPost );
+					switchPost();
 					return;
 				}
 				// EntityRoute's `active` value does not move for page-to-page
 				// swaps. Start the transition here and keep the old snapshot up
 				// while the next editor render settles.
-				withViewTransition( () => onSwitchPost( pendingPost ), {
+				withViewTransition( switchPost, {
 					mode: 'hold-old-canvas',
 				} );
 			}
@@ -676,24 +767,30 @@ export function CanvasEditor( {
 		postId: post.id,
 		postType: post.type ?? postType,
 	} );
+	const versionList = useVersionList( post.id, isRevisionsMode, isActive );
 
 	// A collection's data view owns the whole body. Lifecycle-hidden documents
 	// are read only, so close the inserter there too before it can dispatch a
-	// block edit outside EditorBody's Disabled wrapper.
+	// block edit outside EditorBody's Disabled wrapper. Viewing a revision
+	// closes it as well: there is nothing to insert there.
 	useEffect( () => {
-		if ( ( isCollection || isLifecycleReadOnly ) && isInserterOpened ) {
+		if (
+			( isCollection || isLifecycleReadOnly || isRevisionsMode ) &&
+			isInserterOpened
+		) {
 			setIsInserterOpened( false );
 		}
 	}, [
 		isCollection,
 		isInserterOpened,
 		isLifecycleReadOnly,
+		isRevisionsMode,
 		setIsInserterOpened,
 	] );
 	// The document overview stays on read-only documents (the tree is
 	// disabled there, the outline still navigates), but a collection has no
-	// blocks of its own to show. Viewing a revision closes it too: the
-	// revision's top bar has no button to open or close it.
+	// blocks of its own to show. Viewing a revision closes it too: its
+	// button is only for the document.
 	const canShowOverview = ! isCollection && ! isRevisionsMode;
 	useEffect( () => {
 		if ( ! canShowOverview && isListViewOpened ) {
@@ -703,7 +800,12 @@ export function CanvasEditor( {
 
 	let secondarySidebar = null;
 	let secondarySidebarLabel;
-	if ( ! isCollection && ! isReadOnly && isInserterOpened ) {
+	if (
+		! isCollection &&
+		! isReadOnly &&
+		! isRevisionsMode &&
+		isInserterOpened
+	) {
 		secondarySidebar = <CortextInserterSidebar />;
 	} else if ( canShowOverview && isListViewOpened ) {
 		secondarySidebar = <CortextListViewSidebar isLocked={ isReadOnly } />;
@@ -781,6 +883,7 @@ export function CanvasEditor( {
 				isPropertiesLayoutEditing={ isPropertiesLayoutEditing }
 				onEditPropertiesLayout={ requestPropertiesLayoutEdit }
 				onTogglePropertiesVisible={ togglePropertiesVisible }
+				versionList={ versionList }
 			/>
 			<CanvasInterfaceSkeleton
 				className={ [
@@ -788,11 +891,19 @@ export function CanvasEditor( {
 					isTrashed && 'is-trashed',
 					isArchived && 'is-archived',
 					isInspectorExpected && 'is-inspector-expected',
+					versionList.isFolded && 'is-version-list-folded',
 				]
 					.filter( Boolean )
 					.join( ' ' ) }
 				content={
 					<>
+						{ isActive && (
+							<VersionBar
+								isReadOnly={ isReadOnly }
+								postId={ post.id }
+								postType={ post.type ?? postType }
+							/>
+						) }
 						{ isCollection ? (
 							<CollectionBand
 								postId={ post.id }
@@ -811,6 +922,7 @@ export function CanvasEditor( {
 							isRetrying={ postLock.isAcquiring }
 							onRetry={ postLock.retry }
 						/>
+						<PostLockConflictNotice postLock={ postLock } />
 						<PublishedStyleNotice postId={ post.id } />
 						<VisualCanvas
 							featuredMedia={ post.featured_media }
@@ -824,6 +936,7 @@ export function CanvasEditor( {
 								! isLifecycleReadOnly &&
 								postLock.isReadOnly &&
 								! postLock.isFailed &&
+								! postLock.hasConflict &&
 								! postLock.isLocked
 							}
 							postId={ post.id }
@@ -835,6 +948,13 @@ export function CanvasEditor( {
 						/>
 						{ isActive && isEditorSurfaceDisplayed && (
 							<OutlineRail />
+						) }
+						{ isActive && (
+							<RevisionBar
+								postId={ post.id }
+								postType={ post.type ?? postType }
+								versionList={ versionList }
+							/>
 						) }
 					</>
 				}
@@ -854,6 +974,7 @@ export function CanvasEditor( {
 				areActionsLocked={ areActionsLocked }
 				postId={ post.id }
 				postType={ postType }
+				versionList={ versionList }
 			/>
 		</DocumentPropertiesProvider>
 	);

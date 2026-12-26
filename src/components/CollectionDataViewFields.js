@@ -6,12 +6,14 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
+import { useInstanceId } from '@wordpress/compose';
 import { __ } from '@wordpress/i18n';
 
 import EditableCell from './EditableCell';
 import DocumentIcon from './DocumentIcon';
 import FrozenBadge from './FrozenBadge';
 import RowAction from './RowAction';
+import SubItemsToggle, { SubItemsLevel } from './SubItemsToggle';
 import { ROW_DETAIL_MODE_ICONS } from './rowDetailUtils';
 import { COVER_FIELD_ID, TITLE_FIELD_ID } from './dataViewColumns';
 import { dataViewsFilterByForType } from '../hooks/fieldMapping';
@@ -19,6 +21,7 @@ import { toRecordId } from '../hooks/fieldIds';
 import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';
 import { filesPreviewField } from './fields/FilesPreview';
+import { canEditRow } from '../documents/readOnly';
 
 export const TITLE_LABEL = __( 'Title', 'cortext' );
 const TITLE_FILTER_OPERATORS = [
@@ -38,6 +41,10 @@ export const OpenRowActionContext = createContext( {
 	openRowId: null,
 	requestOpenRow: null,
 	showInlineOpen: true,
+	// Set while a table shows sub-items under their parent: each row's
+	// depth, which rows are open, and how to open or close one.
+	subItems: null,
+	showOpenLabel: true,
 } );
 
 // The peek panel cannot render until the editor is ready. On slower loads a
@@ -46,10 +53,22 @@ export const OpenRowActionContext = createContext( {
 const OPENING_FEEDBACK_TIMEOUT_MS = 600;
 
 function TitleCell( { item } ) {
-	const { enabled, icon, openRowId, requestOpenRow, showInlineOpen } =
-		useContext( OpenRowActionContext );
-	const canOpenRow = Boolean( enabled && requestOpenRow );
+	const {
+		enabled,
+		icon,
+		openRowId,
+		requestOpenRow,
+		showInlineOpen,
+		subItems,
+		showOpenLabel,
+	} = useContext( OpenRowActionContext );
+	// Opening a row loads it for editing, which needs edit access.
+	const canOpenRow = Boolean(
+		enabled && requestOpenRow && canEditRow( item )
+	);
 	const isOpenRow = canOpenRow && String( item?.id ) === String( openRowId );
+	const levelId = useInstanceId( TitleCell, 'cortext-title-cell-level' );
+	const depth = subItems?.depths.get( item?.id ) ?? 0;
 	const documentIcon = item?.meta?.cortext_document_icon ?? '';
 	const [ isOpening, setIsOpening ] = useState( false );
 	const openingTimeoutRef = useRef( null );
@@ -109,9 +128,21 @@ function TitleCell( { item } ) {
 				( isOpenRow ? ' cortext-title-cell--is-open' : '' ) +
 				( isOpening && ! isOpenRow
 					? ' cortext-title-cell--is-opening'
-					: '' )
+					: '' ) +
+				( subItems ? ' cortext-title-cell--nested' : '' )
 			}
+			style={
+				subItems
+					? {
+							'--cortext-sub-item-depth': depth,
+					  }
+					: undefined
+			}
+			data-sub-item-depth={ subItems ? depth : undefined }
 		>
+			{ subItems ? (
+				<SubItemsToggle item={ item } subItems={ subItems } />
+			) : null }
 			{ documentIcon ? (
 				<span className="cortext-title-cell__icon" aria-hidden="true">
 					<DocumentIcon icon={ documentIcon } />
@@ -123,10 +154,12 @@ function TitleCell( { item } ) {
 				fieldType="title"
 				label={ TITLE_LABEL }
 				readOnly={ ! showInlineOpen }
+				describedBy={ depth > 0 ? levelId : undefined }
 				getValue={ ( ctx ) =>
 					ctx.item?.title?.raw ?? ctx.item?.title?.rendered ?? ''
 				}
 			/>
+			<SubItemsLevel id={ levelId } depth={ depth } />
 			{ item?.cortext_frozen ? (
 				<FrozenBadge frozen={ item.cortext_frozen } />
 			) : null }
@@ -139,7 +172,7 @@ function TitleCell( { item } ) {
 					onMouseDown={ stopPropagation }
 					onPointerDown={ handleOpenPointerDown }
 				>
-					{ __( 'Open', 'cortext' ) }
+					{ showOpenLabel ? __( 'Open', 'cortext' ) : null }
 				</RowAction>
 			) : null }
 		</div>
@@ -173,6 +206,8 @@ export const TITLE_FIELD = {
 			: title?.raw ?? title?.rendered ?? '';
 	},
 	render: ( { item } ) => <TitleCell item={ item } />,
+	// Cards show the icon alone for documents without a title.
+	rendersIcon: true,
 	editable: true,
 	cortextType: 'title',
 	sortable: true,

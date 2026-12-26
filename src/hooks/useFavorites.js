@@ -9,6 +9,7 @@ import {
 	useState,
 } from '@wordpress/element';
 
+import { runAbility } from '../abilities/runAbility';
 import { useDocumentArchiveInvalidation } from './documentArchiveInvalidation';
 
 const FavoritesContext = createContext( null );
@@ -93,8 +94,10 @@ export function FavoritesProvider( { children } ) {
 		};
 	}, [ applyFavorites ] );
 
+	// `request` saves the new list, and resolves the response of the
+	// favorites route. It defaults to saving the whole list.
 	const setFavorites = useCallback(
-		async ( nextFavorites ) => {
+		async ( nextFavorites, { request } = {} ) => {
 			const write = async () => {
 				if (
 					! hasResolvedInitialLoadRef.current &&
@@ -120,11 +123,13 @@ export function FavoritesProvider( { children } ) {
 				setError( null );
 
 				try {
-					const response = await apiFetch( {
-						path: '/cortext/v1/favorites',
-						method: 'PUT',
-						data: { favorites: normalized },
-					} );
+					const response = await ( request
+						? request()
+						: apiFetch( {
+								path: '/cortext/v1/favorites',
+								method: 'PUT',
+								data: { favorites: normalized },
+						  } ) );
 					const saved = normalizeFavorites( response?.favorites );
 					serverFavoritesRef.current = saved;
 					if (
@@ -154,52 +159,81 @@ export function FavoritesProvider( { children } ) {
 		[ applyFavorites ]
 	);
 
-	const refreshAfterLifecycleChange = useCallback(
-		( detail ) => {
+	const refreshAfterLifecycleChange = useCallback( () => {
+		setError( null );
+		const refresh = async () => {
 			if (
-				detail?.action !== 'trash' &&
-				detail?.action !== 'unarchive'
+				! hasResolvedInitialLoadRef.current &&
+				initialLoadPromiseRef.current
 			) {
-				return;
+				await initialLoadPromiseRef.current.catch( () => null );
 			}
+			try {
+				const response = await apiFetch( {
+					path: '/cortext/v1/favorites',
+				} );
+				const loaded = normalizeFavorites( response?.favorites );
+				serverFavoritesRef.current = loaded;
+				applyFavorites( loaded );
+				initialLoadErrorRef.current = null;
+				hasResolvedInitialLoadRef.current = true;
+				return loaded;
+			} catch ( nextError ) {
+				setError( nextError );
+				return null;
+			}
+		};
 
-			setError( null );
-			const refresh = async () => {
-				if (
-					! hasResolvedInitialLoadRef.current &&
-					initialLoadPromiseRef.current
-				) {
-					await initialLoadPromiseRef.current.catch( () => null );
-				}
-				try {
-					const response = await apiFetch( {
-						path: '/cortext/v1/favorites',
-					} );
-					const loaded = normalizeFavorites( response?.favorites );
-					serverFavoritesRef.current = loaded;
-					applyFavorites( loaded );
-					initialLoadErrorRef.current = null;
-					hasResolvedInitialLoadRef.current = true;
-					return loaded;
-				} catch ( nextError ) {
-					setError( nextError );
-					return null;
-				}
-			};
-
-			const queuedRefresh = writeChainRef.current.then(
-				refresh,
-				refresh
-			);
-			writeChainRef.current = queuedRefresh.catch( () => null );
-		},
-		[ applyFavorites ]
-	);
+		const queuedRefresh = writeChainRef.current.then( refresh, refresh );
+		writeChainRef.current = queuedRefresh.catch( () => null );
+	}, [ applyFavorites ] );
 	useDocumentArchiveInvalidation( refreshAfterLifecycleChange );
 
+	// Adds or removes one document right away, and saves it through its
+	// ability.
+	const toggleFavorite = useCallback(
+		( id ) => {
+			let adding = false;
+			return setFavorites(
+				( current ) => {
+					adding = ! current.some(
+						( favorite ) => favorite.id === id
+					);
+					return adding
+						? [ ...current, { id } ]
+						: current.filter( ( favorite ) => favorite.id !== id );
+				},
+				{
+					request: () =>
+						runAbility(
+							adding
+								? 'cortext/document-favorite'
+								: 'cortext/document-unfavorite',
+							{ id }
+						),
+				}
+			);
+		},
+		[ setFavorites ]
+	);
+
 	const value = useMemo(
-		() => ( { favorites, isResolving, isUpdating, error, setFavorites } ),
-		[ favorites, isResolving, isUpdating, error, setFavorites ]
+		() => ( {
+			favorites,
+			isResolving,
+			isUpdating,
+			error,
+			setFavorites,
+			toggleFavorite,
+		} ),
+		[
+			favorites,
+			isResolving,
+			isUpdating,
+			error,
+			setFavorites,
+			toggleFavorite,
+		]
 	);
 
 	return (

@@ -74,6 +74,16 @@ interface Source {
 	public function property_items( string $page_id, string $property_id, ?string $cursor = null );
 
 	/**
+	 * One page of a data source's templates, which are pages of their own.
+	 *
+	 * @param string      $data_source_id Data source id.
+	 * @param string|null $cursor         `next_cursor` from the previous page.
+	 * @return array|WP_Error `{ templates, has_more, next_cursor }`, each
+	 *                        template `{ id, name, is_default }`.
+	 */
+	public function templates( string $data_source_id, ?string $cursor = null );
+
+	/**
 	 * One page of a database's views, in tab order.
 	 *
 	 * @param string      $database_id Database id.

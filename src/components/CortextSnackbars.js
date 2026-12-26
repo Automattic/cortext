@@ -4,8 +4,9 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import './CortextSnackbars.scss';
 
-// Show only snackbars created by Cortext. Core also emits its own "Post updated"
-// notice after saves, which would be noisy here, so we keep notices with our ids.
+// Core emits its own "Post updated" notice after saves, which would be noisy
+// here, so keep the snackbars with our ids. Errors always show: core blocks
+// report failed uploads without an id.
 export default function CortextSnackbars() {
 	const notices = useSelect(
 		( select ) =>
@@ -14,8 +15,9 @@ export default function CortextSnackbars() {
 				.filter(
 					( n ) =>
 						n.type === 'snackbar' &&
-						typeof n.id === 'string' &&
-						n.id.startsWith( 'cortext-' )
+						( n.status === 'error' ||
+							( typeof n.id === 'string' &&
+								n.id.startsWith( 'cortext-' ) ) )
 				),
 		[]
 	);

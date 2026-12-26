@@ -1,6 +1,7 @@
 import { useEntityRecord } from '@wordpress/core-data';
 import { useCallback, useMemo, useRef, useState } from '@wordpress/element';
 
+import { rowDocumentFieldPayload } from '../components/rowDocumentMutations';
 import useCollectionFields from '../hooks/useCollectionFields';
 import {
 	TEMPLATE_META_FIELD_VALUES,
@@ -86,7 +87,8 @@ export default function useTemplateEditing( template ) {
 				? {
 						...template,
 						meta: fieldValues,
-						cortext_hydrated_meta: {},
+						cortext_hydrated_meta:
+							template.cortext_hydrated_meta ?? {},
 				  }
 				: null,
 		[ fieldValues, template ]
@@ -97,7 +99,9 @@ export default function useTemplateEditing( template ) {
 			const previousValues = fieldValuesRef.current;
 			const nextValues = {
 				...previousValues,
-				[ fieldId ]: value,
+				// People come with their guests, and a place with its
+				// coordinates, each under its own key.
+				...rowDocumentFieldPayload( fieldId, value ).meta,
 			};
 			fieldValuesRef.current = nextValues;
 			setPending( { templateId: rowId, values: nextValues } );
@@ -121,8 +125,8 @@ export default function useTemplateEditing( template ) {
 			clearPending();
 			return {
 				id: rowId,
-				meta: saved,
-				cortext_hydrated_meta: {},
+				meta: saved.values,
+				cortext_hydrated_meta: saved.hydrated,
 			};
 		};
 		const request = saveChainRef.current.then( save, save );

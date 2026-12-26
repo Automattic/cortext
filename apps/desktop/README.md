@@ -5,6 +5,7 @@ on PHP and SQLite, so you do not need to set up a server to try it.
 
 ## Requirements
 
+- macOS 13 or later on Apple Silicon for the packaged app.
 - Node 24.x (matches the repo's `engines` field).
 - PHP 8.1+ with `pdo_sqlite`, either at `apps/desktop/runtime/bin/php`,
   via `CORTEXT_PHP_BIN`, or on `PATH`. If you use Homebrew,
@@ -135,9 +136,9 @@ CORTEXT_RUNTIME=php-fpm npm --prefix apps/desktop start
 
 `php` is the default. It uses `apps/desktop/runtime/bin/php` first, then
 falls back to `php` on `PATH`. Set `CORTEXT_PHP_BIN` to force a specific
-binary. Set `CORTEXT_PHP_CLI_SERVER_WORKERS=4` to run PHP's built-in server
-with worker children for request-heavy pages. Windows always uses a single
-worker.
+binary. PHP's built-in server forks two workers, and the process that forks
+them answers requests too. Set `CORTEXT_PHP_CLI_SERVER_WORKERS` to change the
+number; `1` runs a single process. Windows always runs a single process.
 
 `franken` expects FrankenPHP at `apps/desktop/runtime/bin/frankenphp`, on
 `PATH`, or at `CORTEXT_FRANKENPHP_BIN`. Install the local binary with:
@@ -152,6 +153,28 @@ CORTEXT_RUNTIME=franken npm --prefix apps/desktop start
 Install the local Caddy binary with `npm --prefix apps/desktop run
 runtime:caddy`. `php-fpm` itself still needs to come from `PATH` or
 `CORTEXT_PHP_FPM_BIN`.
+
+## Update a download
+
+`scripts/downloads.mjs` lists what the desktop build downloads: WordPress, the
+SQLite plugin, wp-cli, static-php-cli, PHP and the libraries PHP is compiled
+with. Each has an exact version and a SHA-256 hash, and the build stops if a file
+doesn't match.
+
+1. Change the version or address in `scripts/downloads.mjs`.
+2. Run `npm --prefix apps/desktop run downloads:check`. It downloads everything
+   and prints the new hash next to the old one.
+3. Compare the new hash with the one its publisher lists: the
+   [PHP downloads page](https://www.php.net/downloads), the asset's digest on its
+   GitHub release, or the `.sha1` file next to the WordPress ZIP. Then paste it in.
+4. Run `npm --prefix apps/desktop run runtime:php -- --force --rebuild`
+   if you changed PHP, static-php-cli or a library.
+
+Check for new versions before each release, PHP first: a pinned version gets no
+security fixes until someone changes it. npm packages, Electron and
+electron-builder's own tools are pinned by `package-lock.json`. On Windows,
+static-php-cli still chooses the libraries and build tools itself. Homebrew's
+build tools aren't pinned either.
 
 ## Package it
 
@@ -258,6 +281,9 @@ and canvas rendering.
   goes through `index.php`.
 - `bootstrap.php`: defines the selected runtime origin before WordPress or
   an existing desktop `wp-config.php` loads.
+- `update-statistics.php`: updates the statistics SQLite uses to choose
+  indexes. The app runs it in its own PHP process after each start and every
+  10 minutes. It isn't copied into the site.
 - `worker.php`: experimental FrankenPHP worker entrypoint used only when
   `CORTEXT_RUNTIME=franken`.
 - `mu-plugins/cortext-autologin.php`: bypasses `auth_redirect()` and

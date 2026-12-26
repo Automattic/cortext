@@ -276,14 +276,14 @@ function checkForUpdatesInteractive() {
 	runCheck( { manual: true } );
 }
 
-function quitAndInstall() {
+async function quitAndInstall() {
 	if ( ! autoUpdater ) {
 		return;
 	}
 	setState( 'restart' );
-	// Let main.js enter its normal quit path, which stops PHP before the
-	// updater restarts the app.
-	prepareQuit?.();
+	// Let main.js save open changes and enter its normal quit path, which stops
+	// PHP before the updater restarts the app.
+	await prepareQuit?.();
 	autoUpdater.quitAndInstall();
 }
 

@@ -21,6 +21,7 @@ use WorDBless\BaseTestCase;
 
 final class Test_Kind_Of_Backfill extends BaseTestCase {
 
+	use InMemoryLock;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -43,6 +44,7 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
+		$this->install_in_memory_lock();
 		( new ArchiveCascade() )->register_status();
 
 		$this->people  = $this->create_collection( 'People' );
@@ -58,6 +60,7 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 		remove_all_actions( 'heartbeat_tick' );
 		delete_option( KindOfBackfill::PENDING_OPTION );
 		delete_option( KindOfBackfill::LOCK_OPTION );
+		$this->uninstall_in_memory_lock();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		parent::tear_down();
@@ -112,7 +115,7 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 	public function test_a_tick_waits_while_another_one_holds_the_lock(): void {
 		KindOfBackfill::track( $this->authors, 5 );
 		$this->age_pending( $this->authors );
-		add_option( KindOfBackfill::LOCK_OPTION, time() );
+		add_option( KindOfBackfill::LOCK_OPTION, time() + MINUTE_IN_SECONDS );
 
 		( new KindOfBackfill( 10 ) )->run();
 

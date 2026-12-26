@@ -1,5 +1,7 @@
 import { useState } from '@wordpress/element';
 
+import RemoteIcon from '../../components/RemoteIcon';
+
 /**
  * The bookmark card. Markup and class names match the PHP render in
  * `includes/Block/Bookmark.php`, so `style.scss` styles both.
@@ -23,9 +25,8 @@ export default function BookmarkCard( {
 	icon,
 	onClick,
 } ) {
-	const [ failed, setFailed ] = useState( {} );
-	const showImage = image && failed.image !== image;
-	const showIcon = icon && failed.icon !== icon;
+	const [ failedImage, setFailedImage ] = useState( null );
+	const showImage = image && failedImage !== image;
 
 	return (
 		<a
@@ -36,17 +37,7 @@ export default function BookmarkCard( {
 			onClick={ onClick }
 		>
 			<span className="cortext-bookmark__text">
-				{ showIcon && (
-					<img
-						className="cortext-bookmark__icon"
-						src={ icon }
-						alt=""
-						referrerPolicy="no-referrer"
-						onError={ () =>
-							setFailed( ( prev ) => ( { ...prev, icon } ) )
-						}
-					/>
-				) }
+				<RemoteIcon className="cortext-bookmark__icon" src={ icon } />
 				<span className="cortext-bookmark__title">
 					{ title || url }
 				</span>
@@ -63,9 +54,7 @@ export default function BookmarkCard( {
 						src={ image }
 						alt=""
 						referrerPolicy="no-referrer"
-						onError={ () =>
-							setFailed( ( prev ) => ( { ...prev, image } ) )
-						}
+						onError={ () => setFailedImage( image ) }
 					/>
 				</span>
 			) }

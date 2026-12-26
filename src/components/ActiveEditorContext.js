@@ -3,10 +3,13 @@ import {
 	createContext,
 	useCallback,
 	useContext,
+	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
+
+import { waitForPendingWrites } from '../utils/pendingWrites';
 
 const NO_ACTIVE_EDITOR = {
 	registerActiveEditor: () => {},
@@ -65,6 +68,31 @@ export function ActiveEditorProvider( { children } ) {
 			}
 		}
 		return flushEach( pendingSaveFlushersRef.current );
+	}, [] );
+
+	// The desktop app calls this before it stops the server on quit. One failed
+	// save doesn't hold back the others: there is no later try.
+	useEffect( () => {
+		window.cortextSaveBeforeQuit = async () => {
+			// A name or value still being typed saves when its input loses focus.
+			// eslint-disable-next-line @wordpress/no-global-active-element
+			document.activeElement?.blur();
+			for ( const flush of [
+				activeEditorApiRef.current?.flush,
+				peekEditorApiRef.current?.flush,
+				...pendingSaveFlushersRef.current,
+			] ) {
+				try {
+					await flush?.();
+				} catch {}
+			}
+			// Saves can take a few promises to reach the network.
+			await new Promise( ( resolve ) => setTimeout( resolve ) );
+			await waitForPendingWrites();
+		};
+		return () => {
+			delete window.cortextSaveBeforeQuit;
+		};
 	}, [] );
 
 	const lockEditors = useCallback( () => {

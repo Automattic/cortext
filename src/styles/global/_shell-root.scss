@@ -94,7 +94,7 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	isolation: isolate;
 	display: grid;
 	grid-template-columns: var(--cortext-shell-sidebar-track-width) minmax(0, 1fr);
-	height: 100vh;
+	height: 100%;
 	transition: grid-template-columns var(--cortext-transition-fast) ease;
 }
 
@@ -108,6 +108,33 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 // root, so toggling back restores it.
 .cortext-root[data-sidebar-collapsed="true"] .cortext-shell {
 	--cortext-shell-sidebar-track-width: var(--cortext-sidebar-width-rail);
+}
+
+// Narrow screens give the whole width to the document, and the sidebar opens
+// over it (see useSidebarDrawer).
+.cortext-root .cortext-shell.has-sidebar-drawer {
+	--cortext-shell-sidebar-track-width: 0px;
+
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.cortext-sidebar-scrim {
+	position: absolute;
+	z-index: 29;
+	inset: 0;
+	background: var(--cortext-scrim);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 200ms ease;
+
+	&.is-visible {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
 }
 
 // Shell column that frames the canvas iframe. Lives in the initial bundle
@@ -286,6 +313,13 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	}
 }
 
+.cortext-canvas__empty-character {
+	flex: none;
+	width: 80px;
+	height: 80px;
+	margin-bottom: $grid-unit-30;
+}
+
 .cortext-canvas__empty-title {
 	margin: 0 0 $grid-unit-40;
 	color: var(--cortext-text-strong);
@@ -297,11 +331,14 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 
 .cortext-canvas__empty-choices {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 180px));
+	// Someone who can't add the demo gets two, still centered.
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 180px);
 	gap: $grid-unit-20;
 
 	@media (max-width: 600px) {
-		grid-template-columns: minmax(0, 260px);
+		grid-auto-flow: row;
+		grid-auto-columns: minmax(0, 260px);
 	}
 }
 
@@ -378,7 +415,8 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	align-items: center;
 	gap: $grid-unit-05;
 	max-width: var(--wp--style--global--content-size, 840px);
-	width: 100%;
+	// Less its padding, or a narrow document scrolls sideways.
+	width: calc(100% - #{$grid-unit-20 * 2});
 	margin: $grid-unit-10 auto $grid-unit-10;
 	padding: 0 $grid-unit-20;
 
@@ -399,7 +437,8 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 		transition:
 			opacity var(--cortext-transition-fast) ease,
 			background-color var(--cortext-transition-fast) ease,
-			box-shadow var(--cortext-transition-fast) ease;
+			box-shadow var(--cortext-transition-fast) ease,
+			var(--cortext-press-release);
 
 		&:hover,
 		&:focus-visible {
@@ -507,6 +546,28 @@ body.cortext-hide-block-settings-menu .block-editor-block-mover {
 .cortext-canvas__editor
 .block-editor-block-list__layout > .block-editor-block-list__block.is-document-owner + .block-editor-block-list__insertion-point {
 	display: none;
+}
+
+// tech-debt.md#td-canvas-drop-copy: a copy of the dragged blocks marks where
+// they land (`useBlockDropCopy`), so the editor's own marks would be a second
+// one.
+body[data-cortext-drop-copy] {
+
+	.block-editor-block-list__insertion-point,
+	.block-editor-block-popover__drop-zone {
+		visibility: hidden;
+	}
+}
+
+// The editor moves its block toolbar away from a drag with a 1ms animation that
+// it skips under reduced motion, where the toolbar only turns transparent: it
+// stays over the canvas and stops drops there. Nothing is seen to move, so play
+// it there too. Moving it without the animation makes Chrome cancel the drag.
+@media (prefers-reduced-motion: reduce) {
+
+	.is-dragging-components-draggable .components-popover.block-editor-block-list__block-popover {
+		animation: hide-during-dragging 1ms linear forwards;
+	}
 }
 
 // tech-debt.md#td-row-detail-toolbar-isolation: while row peek/modal

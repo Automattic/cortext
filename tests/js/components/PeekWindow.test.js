@@ -7,6 +7,12 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useViewportMatch: jest.fn( () => false ),
+} ) );
+
+import { useViewportMatch } from '@wordpress/compose';
 import PeekWindow from '../../../src/components/PeekWindow';
 
 function renderWindow( props = {} ) {
@@ -54,6 +60,33 @@ describe( 'PeekWindow', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	it( 'says how much room a side peek takes until it closes', () => {
+		const { container, rerender, unmount } = renderWindow();
+		const room = () =>
+			container.style.getPropertyValue( '--cortext-side-peek-width' );
+		const show = ( props ) =>
+			rerender(
+				<PeekWindow
+					mode="side"
+					openedAsCenter={ false }
+					isClosing={ false }
+					onRequestClose={ jest.fn() }
+					onExited={ jest.fn() }
+					{ ...props }
+				/>
+			);
+		expect( room() ).toBe( '560px' );
+
+		show( { mode: 'modal' } );
+		expect( room() ).toBe( '0px' );
+
+		show( { isClosing: true } );
+		expect( room() ).toBe( '0px' );
+
+		unmount();
+		expect( room() ).toBe( '' );
+	} );
+
 	it( 'closes a center peek on Escape', () => {
 		const { onRequestClose } = renderWindow( { mode: 'modal' } );
 
@@ -72,6 +105,20 @@ describe( 'PeekWindow', () => {
 		} );
 
 		expect( onRequestClose ).not.toHaveBeenCalled();
+	} );
+
+	it( 'behaves as a modal on a narrow screen, where a side peek covers the page', () => {
+		useViewportMatch.mockReturnValue( true );
+		const { onRequestClose, peekWindow } = renderWindow();
+
+		expect( peekWindow ).toHaveFocus();
+		expect( screen.queryByRole( 'separator' ) ).not.toBeInTheDocument();
+
+		fireEvent.keyDown( screen.getByRole( 'button', { name: 'Inside' } ), {
+			key: 'Escape',
+		} );
+		expect( onRequestClose ).toHaveBeenCalledTimes( 1 );
+		useViewportMatch.mockReturnValue( false );
 	} );
 
 	it( 'wraps focus at the edges of a center peek', () => {

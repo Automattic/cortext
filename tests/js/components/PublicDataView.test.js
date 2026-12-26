@@ -24,6 +24,10 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 	};
 } );
 
+jest.mock( '../../../src/utils/siteDay', () => ( {
+	...jest.requireActual( '../../../src/utils/siteDay' ),
+	siteToday: () => '2026-12-10',
+} ) );
 jest.mock( '../../../src/hooks/usePublicRows', () => ( {
 	__esModule: true,
 	default: jest.fn(),
@@ -158,11 +162,13 @@ describe( 'normalizePublicView', () => {
 			grid: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
 			list: {},
 			board: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
+			calendar: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
 		} );
 		expect( view.fieldsByType ).toEqual( {
 			grid: [],
 			list: [],
 			board: [],
+			calendar: [],
 		} );
 	} );
 
@@ -338,6 +344,57 @@ describe( 'PublicDataView', () => {
 			screen.getByRole( 'region', { name: 'In progress' } )
 		).toHaveTextContent( 'Write spec' );
 		expect( screen.queryByRole( 'button' ) ).toBeNull();
+	} );
+
+	it( 'renders a saved calendar without moving or creating', () => {
+		usePublicRows.mockReturnValue( {
+			data: [
+				{
+					id: 1,
+					title: { rendered: 'Launch' },
+					meta: { 'field-12': '2026-12-08/2026-12-09' },
+				},
+			],
+			fields: [ { id: 12, label: 'Due', type: 'date' } ],
+			isLoading: false,
+		} );
+
+		renderPublicDataView( {
+			type: 'calendar',
+			layout: { dateField: 'field-12' },
+		} );
+
+		expect( mockDataViews ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'heading', { name: 'December 2026' } )
+		).toBeInTheDocument();
+		expect( screen.getByText( 'Launch' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Tuesday, December 8 to Wednesday, December 9' )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /^Move:|^New document/ } )
+		).toBeNull();
+	} );
+
+	it( 'shows a calendar by a property it can’t place as a grid', () => {
+		usePublicRows.mockReturnValue( {
+			data: [],
+			fields: [
+				{ id: 12, label: 'Due', type: 'date' },
+				{ id: 13, label: 'Latest due', type: 'rollup' },
+			],
+			isLoading: false,
+		} );
+
+		renderPublicDataView( {
+			type: 'calendar',
+			layout: { dateField: 'field-13' },
+		} );
+
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.type ).toBe(
+			'grid'
+		);
 	} );
 
 	it( 'shows a board with nothing to group by as a grid', () => {
@@ -644,6 +701,46 @@ describe( 'PublicDataView', () => {
 		} );
 
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.sort ).toBeNull();
+	} );
+
+	it( 'says the documents could not load above the rows and retries on request', () => {
+		const retry = jest.fn();
+		usePublicRows.mockReturnValue( {
+			data: [ { id: 1 } ],
+			fields: [],
+			paginationInfo: { totalItems: 2, totalPages: 2 },
+			isLoading: false,
+			error: new Error( 'Rows request failed with 500' ),
+			retry,
+		} );
+
+		renderPublicDataView( { type: 'table' }, { mode: 'pages' } );
+
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			"Couldn't load documents."
+		);
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].data ).toEqual( [
+			{ id: 1 },
+		] );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
+		expect( retry ).toHaveBeenCalledTimes( 1 );
+		// The button goes away once the rows load, so the view keeps focus.
+		expect( screen.getByRole( 'status' ).parentElement ).toHaveFocus();
+	} );
+
+	it( 'keeps an empty status area mounted while nothing failed', () => {
+		usePublicRows.mockReturnValue( {
+			data: [],
+			fields: [],
+			paginationInfo: { totalItems: 0, totalPages: 0 },
+			isLoading: false,
+			error: null,
+			retry: jest.fn(),
+		} );
+
+		renderPublicDataView( { type: 'table' }, { mode: 'pages' } );
+
+		expect( screen.getByRole( 'status' ) ).toBeEmptyDOMElement();
 	} );
 
 	it( 'shows a local fallback when a public DataView render throws', () => {

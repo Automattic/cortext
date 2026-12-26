@@ -1,5 +1,7 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { waitForDragKeys } = require( '../utils' );
+
 const COVER_PNG = Buffer.from(
 	'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAGklEQVR42mP8z8BQz0AEYBxVSFUBAAAcZgP9vyv3NwAAAABJRU5ErkJggg==',
 	'base64'
@@ -4096,10 +4098,11 @@ test.describe( 'Collection view block', () => {
 				.click( { force: true } );
 			const duplicateResponsePromise = page.waitForResponse(
 				( response ) =>
-					response.request().method() === 'POST' &&
-					new URL( response.url() ).pathname.endsWith(
-						`/wp-json/cortext/v1/documents/${ fixture.entry.id }/duplicate`
-					)
+					decodeURIComponent( response.url() ).includes(
+						'/wp-abilities/v1/abilities/cortext/document-duplicate/run'
+					) &&
+					response.request().postDataJSON()?.input?.id ===
+						fixture.entry.id
 			);
 			await page
 				.locator(
@@ -4438,14 +4441,6 @@ test.describe( 'Collection view block', () => {
 				params: { force: true },
 			} );
 			fixture.fieldADeleted = true;
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: { cortext_fields: [ String( fixture.fieldB.id ) ] },
-				},
-			} );
 
 			await admin.visitAdminPage(
 				'admin.php',
@@ -5028,7 +5023,7 @@ test.describe( 'Collection view block', () => {
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 			const editing = canvas.locator( '.cortext-editable-cell--editing' );
 			await canvas
-				.getByRole( 'cell' )
+				.getByRole( 'gridcell' )
 				.getByRole( 'button', { name: 'Publisher', exact: true } )
 				.click();
 			await expect( editing ).toHaveCount( 1 );
@@ -6144,7 +6139,7 @@ test.describe( 'Collection view block', () => {
 					cortext_trait: fixture.collection.id,
 					meta: {
 						[ `field-${ urlField.id }` ]:
-							'https://example.com/welcome',
+							'https://example.invalid/welcome',
 						[ `field-${ checkField.id }` ]: true,
 						[ `field-${ numberField.id }` ]: 12.5,
 						[ `field-${ selectField.id }` ]: 'open',
@@ -6190,12 +6185,12 @@ test.describe( 'Collection view block', () => {
 			await expect( canvas.getByText( 'Sample row' ) ).toBeVisible();
 
 			const link = canvas.getByRole( 'link', {
-				name: 'https://example.com/welcome',
+				name: 'example.invalid/welcome',
 			} );
 			await expect( link ).toBeVisible();
 			await expect( link ).toHaveAttribute(
 				'href',
-				'https://example.com/welcome'
+				'https://example.invalid/welcome'
 			);
 			await expect( link ).toHaveAttribute( 'target', '_blank' );
 			await expect( link ).toHaveAttribute(
@@ -6337,7 +6332,7 @@ test.describe( 'Collection view block', () => {
 					cortext_trait: fixture.collection.id,
 					meta: {
 						[ `field-${ urlField.id }` ]:
-							'https://example.com/welcome',
+							'https://example.invalid/welcome',
 						[ `field-${ relationField.id }` ]: [
 							fixture.relatedRow.id,
 						],
@@ -6361,7 +6356,7 @@ test.describe( 'Collection view block', () => {
 				},
 			} );
 
-			await context.route( 'https://example.com/**', ( route ) =>
+			await context.route( 'https://example.invalid/**', ( route ) =>
 				route.fulfill( { status: 200, body: 'external' } )
 			);
 
@@ -6381,10 +6376,10 @@ test.describe( 'Collection view block', () => {
 
 			const popupPromise = context.waitForEvent( 'page' );
 			await canvas
-				.getByRole( 'link', { name: 'https://example.com/welcome' } )
+				.getByRole( 'link', { name: 'example.invalid/welcome' } )
 				.click();
 			const popup = await popupPromise;
-			expect( popup.url() ).toBe( 'https://example.com/welcome' );
+			expect( popup.url() ).toBe( 'https://example.invalid/welcome' );
 			await popup.close();
 			await expect( editingCell ).toHaveCount( 0 );
 
@@ -6590,6 +6585,7 @@ test.describe( 'Collection view block', () => {
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: 'Picked up' } )
 			).toBeAttached();
+			await waitForDragKeys( page );
 			await page.keyboard.press( 'ArrowRight' );
 			await expect(
 				page.getByRole( 'status' ).filter( { hasText: ' is over ' } )

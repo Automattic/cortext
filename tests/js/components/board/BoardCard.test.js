@@ -12,11 +12,11 @@ function pointerDown( element, pointerType ) {
 	fireEvent( element, event );
 }
 
-function renderCard() {
+function renderCard( overrides = {} ) {
 	const onPointerDown = jest.fn();
 	render(
 		<BoardCard
-			item={ { id: 1, title: 'Write spec', meta: {} } }
+			item={ { id: 1, title: 'Write spec', meta: {}, ...overrides } }
 			titleField={ {
 				id: 'title',
 				getValue: ( { item } ) => item.title,
@@ -55,5 +55,20 @@ describe( 'BoardCard', () => {
 			'touch'
 		);
 		expect( onPointerDown ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'opens only rows the user can edit', () => {
+		renderCard();
+		expect(
+			screen.getByRole( 'button', { name: 'Write spec' } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'shows rows the user can not edit without a way to open them', () => {
+		renderCard( { cortext_can_edit: false } );
+		expect(
+			screen.queryByRole( 'button', { name: 'Write spec' } )
+		).toBeNull();
+		expect( screen.getByText( 'Write spec' ) ).toBeInTheDocument();
 	} );
 } );

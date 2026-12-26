@@ -5,12 +5,13 @@
 // the race where a document switch leaves the previous document's blocks in
 // the editor store before the new entity's blocks hydrate.
 
+const mockUseSettings = jest.fn( () => [] );
 jest.mock( '@wordpress/block-editor', () => ( {
 	__esModule: true,
 	BlockCanvas: () => null,
 	BlockList: () => null,
 	store: {},
-	useSettings: () => [],
+	useSettings: ( ...args ) => mockUseSettings( ...args ),
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -56,6 +57,10 @@ jest.mock( '../../../src/blocks/bookmark/PasteAsMenu', () => ( {
 	__esModule: true,
 	default: () => null,
 } ) );
+jest.mock( '../../../src/components/NotionPaste', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
 jest.mock( '../../../src/components/DocumentIdentityControls', () => ( {
 	__esModule: true,
 	default: () => null,
@@ -95,6 +100,7 @@ const {
 	isEditorPostReadyForHeaderRepair,
 	listenToCanvasKeydown,
 	scheduleDocumentSurfaceFocus,
+	useCanvasLayout,
 	useEditorBodyStyles,
 	waitForImageReady,
 } = require( '../../../src/components/EditorBody' );
@@ -125,6 +131,14 @@ describe( 'isEditorPostReadyForHeaderRepair', () => {
 				editorBlockCount: 2,
 			} )
 		).toBe( true );
+		// The document has new blocks that aren't on screen yet.
+		expect(
+			isEditorPostReadyForHeaderRepair( 42, 42, {
+				storeBlockCount: 2,
+				editorBlockCount: 2,
+				hasLatestBlocks: false,
+			} )
+		).toBe( false );
 		// A document that is really empty still gets its header.
 		expect(
 			isEditorPostReadyForHeaderRepair( 42, 42, {
@@ -610,14 +624,34 @@ describe( 'areCanvasReadyRequirementsMet', () => {
 		).toBe( true );
 	} );
 
-	it( 'still waits for the title and for owner content that is present', () => {
+	it( 'shows a read-only document without a title once its blocks are in', () => {
 		expect(
 			areCanvasReadyRequirementsMet( {
 				hasTitle: false,
 				canRepairHeader: false,
+				isEditorPostReady: false,
 			} )
 		).toBe( false );
 
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: false,
+				canRepairHeader: false,
+				isEditorPostReady: true,
+			} )
+		).toBe( true );
+	} );
+
+	it( 'waits for the title when the header can be repaired', () => {
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: false,
+				isEditorPostReady: true,
+			} )
+		).toBe( false );
+	} );
+
+	it( 'still waits for owner content that is present', () => {
 		expect(
 			areCanvasReadyRequirementsMet( {
 				hasTitle: true,
@@ -701,5 +735,30 @@ describe( 'useEditorBodyStyles', () => {
 		} );
 
 		expect( result.current ).not.toBe( firstResult );
+	} );
+} );
+
+describe( 'useCanvasLayout', () => {
+	afterEach( () => mockUseSettings.mockImplementation( () => [] ) );
+
+	it( 'keeps the same object between renders, so blocks do not redraw', () => {
+		const layout = { contentSize: '720px' };
+		// `useSettings` returns a new array on each render.
+		mockUseSettings.mockImplementation( () => [ layout ] );
+		const { result, rerender } = renderHook(
+			( isSupported ) => useCanvasLayout( isSupported ),
+			{ initialProps: true }
+		);
+		const firstResult = result.current;
+		expect( firstResult ).toEqual( {
+			type: 'constrained',
+			contentSize: '720px',
+		} );
+
+		rerender( true );
+		expect( result.current ).toBe( firstResult );
+
+		rerender( false );
+		expect( result.current ).toEqual( { type: 'default' } );
 	} );
 } );

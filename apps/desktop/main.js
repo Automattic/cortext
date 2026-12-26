@@ -24,6 +24,7 @@ const {
 	isValidPort,
 	startRuntime,
 	stopRuntime,
+	updateStatistics,
 } = require( './lib/runtime' );
 const {
 	hasOrigin,
@@ -65,6 +66,7 @@ const {
 	recoverInterruptedSwap,
 } = require( './lib/site-refresh' );
 const { buildAppMenu } = require( './lib/menu' );
+const { getSecretKey } = require( './lib/secret-key' );
 const settings = require( './lib/settings' );
 
 // Bundled resources (the snapshot and the PHP runtime) sit next to the app in
@@ -72,22 +74,26 @@ const settings = require( './lib/settings' );
 const RESOURCES_DIR = app.isPackaged ? process.resourcesPath : __dirname;
 const SNAPSHOT_ZIP = path.join( RESOURCES_DIR, 'snapshot.zip' );
 const APP_ICON = path.join( __dirname, 'assets/icon.png' );
-// The loading page shows the app icon on light backgrounds, and the outlined
-// mark of the app's sidebar on dark ones, where the app icon fades out.
-const LOADING_ICONS = {
-	light: APP_ICON,
-	dark: path.join( __dirname, 'assets/loading-icon.png' ),
-};
 const LOADING_PAGE = path.resolve( __dirname, 'loading.html' );
 const ERROR_PAGE = path.resolve( __dirname, 'error.html' );
 const RUNTIME_SESSION_PARTITION = 'persist:cortext';
 const LOOK_READ_TIMEOUT_MS = 500;
+const SAVE_TIMEOUT_MS = 5000;
+// How often to update the database's planner statistics while the app is open,
+// so they follow a large import.
+const STATISTICS_INTERVAL_MS = 10 * 60 * 1000;
 // The local shell pages Cortext loads itself, before and instead of the runtime.
 const TRUSTED_DOCUMENT_URLS = [ LOADING_URL, ERROR_URL ];
 
 // Electron requires scheme registration before app.ready. Install the handler
 // on the runtime session once it exists.
 registerShellScheme( protocol );
+
+// Dev runs and tests stay out of the keychain. It asks for permission again
+// whenever the Electron binary changes.
+if ( ! app.isPackaged ) {
+	app.commandLine.appendSwitch( 'use-mock-keychain' );
+}
 
 // One instance owns the extracted site and the runtime port. A second launch
 // would extract on top of the first one's half-written files, so hand focus
@@ -140,15 +146,49 @@ function stopRuntimeBeforeQuit() {
 	return runtimeStopPromise;
 }
 
+// Saves what the page hasn't yet, while PHP can still take it. Quitting goes
+// ahead if the save fails or takes too long.
+async function saveBeforeQuit() {
+	// The loading and error pages have nothing to save, and a page still loading
+	// wouldn't answer until it's done.
+	if ( ! runtimeHandle || ! mainWindow ) {
+		return;
+	}
+	const { webContents } = mainWindow;
+	if ( webContents.isLoadingMainFrame() ) {
+		return;
+	}
+	let timer;
+	try {
+		await Promise.race( [
+			webContents.executeJavaScript( 'window.cortextSaveBeforeQuit?.()' ),
+			new Promise( ( resolve, reject ) => {
+				timer = setTimeout(
+					() => reject( new Error( 'the save took too long' ) ),
+					SAVE_TIMEOUT_MS
+				);
+			} ),
+		] );
+	} catch ( error ) {
+		console.error(
+			'[cortext-desktop] failed to save before quitting:',
+			error
+		);
+	} finally {
+		clearTimeout( timer );
+	}
+}
+
 function quitAfterRuntimeStops() {
 	if ( appQuitPromise ) {
 		return appQuitPromise;
 	}
-	// Reads the look while PHP stops: the page is still there until the app
-	// quits, and the read doesn't need PHP. A page that doesn't answer in time
+	quitting = true;
+	// Reads the look meanwhile: the page is still there until the app quits,
+	// and the read doesn't need PHP. A page that doesn't answer in time
 	// keeps the look it had; quitting never waits on it.
 	appQuitPromise = Promise.all( [
-		stopRuntimeBeforeQuit(),
+		saveBeforeQuit().then( stopRuntimeBeforeQuit ),
 		Promise.race( [
 			rememberAppearance( mainWindow ),
 			new Promise( ( resolve ) =>
@@ -326,26 +366,7 @@ function shellAppearance() {
 }
 
 function shellPageValues() {
-	const appearance = shellAppearance();
-	return {
-		...appearance,
-		...launch,
-		icon: iconDataUrl( appearance.colorScheme ),
-	};
-}
-
-const iconDataUrls = {};
-function iconDataUrl( scheme ) {
-	if ( iconDataUrls[ scheme ] === undefined ) {
-		try {
-			iconDataUrls[ scheme ] = `data:image/png;base64,${ fs
-				.readFileSync( LOADING_ICONS[ scheme ] )
-				.toString( 'base64' ) }`;
-		} catch {
-			iconDataUrls[ scheme ] = '';
-		}
-	}
-	return iconDataUrls[ scheme ];
+	return { ...shellAppearance(), ...launch };
 }
 
 // Remembers the scheme and colors the app shows, for the next launch's
@@ -434,7 +455,9 @@ async function loadSite( win, runtimeOrigin ) {
 	scheduleUpdateCheck( {
 		window: win,
 		onState: refreshMenu,
-		prepareQuit: () => {
+		prepareQuit: async () => {
+			// The updater closes the window before the app quits.
+			await saveBeforeQuit();
 			updaterQuitRequested = true;
 			quitting = true;
 		},
@@ -526,9 +549,14 @@ async function startDesktop() {
 		) {
 			process.env.CORTEXT_DESKTOP_NO_USAGE_STATS = '1';
 		}
+		const secretKey = await getSecretKey();
+		if ( quitting ) {
+			return;
+		}
 		runtimeHandle = startRuntime( {
 			appDir: RESOURCES_DIR,
 			authToken,
+			secretKey,
 			port: runtimePort,
 			wordpressDir,
 			runtimeStateDir: path.join(
@@ -573,6 +601,11 @@ async function startDesktop() {
 		} );
 		configureTrustedWindow( win, runtimeOrigin );
 		await loadSite( win, runtimeOrigin );
+		updateStatistics( runtimeHandle );
+		setInterval(
+			() => updateStatistics( runtimeHandle ),
+			STATISTICS_INTERVAL_MS
+		);
 	} catch ( err ) {
 		if ( quitting ) {
 			return;

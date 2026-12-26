@@ -7,8 +7,8 @@
  *
  *   - GET|PUT|DELETE /cortext/v1/notion/connection
  *       Reads, saves or removes the current user's Notion token. Responses
- *       report `{ connected, workspace_name, connected_at }` and never
- *       include the token.
+ *       report `{ connected, needs_token, workspace_name, connected_at }`
+ *       and never include the token.
  *
  *   - GET  /cortext/v1/notion/collections
  *       Returns every data source the integration can reach as
@@ -43,6 +43,17 @@
  *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
  *
+ *   - POST /cortext/v1/notion/paste
+ *       Body: `{ blocks, document_id }`, where `blocks` is what Notion put
+ *       on the clipboard. Returns `{ markup }`: the blocks as the editor
+ *       pastes them, with the files Notion hosts still at its address. A
+ *       copy Notion left blocks out of is turned away (422), for the
+ *       editor to paste Notion's HTML.
+ *
+ *   - POST /cortext/v1/notion/paste/file
+ *       Body: `{ url, document_id }`. Copies one of those files into the
+ *       media library and returns the copy as `{ id, url }`.
+ *
  * When a job stops, done or not, what it couldn't bring across is saved
  * in `ReportStore` for the Import screen's recent imports.
  *
@@ -67,7 +78,9 @@ use Cortext\Documents;
 use Cortext\Import\Lock;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
+use Cortext\Notion\BlockConverter;
 use Cortext\Notion\Client;
+use Cortext\Notion\ClipboardBlocks;
 use Cortext\Notion\Connection;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportSource;
@@ -76,6 +89,7 @@ use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
+use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Runtime\UsageStats;
@@ -294,10 +308,144 @@ final class NotionController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'blocks'      => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste/file',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste_file' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'url'         => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste
+	 *
+	 * Converts blocks copied in Notion the way an import converts a page,
+	 * for the editor to paste. Files Notion hosts keep its address, so the
+	 * blocks don't wait for them; the editor asks for each copy afterwards.
+	 * Callout icons are the exception: they're small, and a callout can't
+	 * show one from Notion's address. Mentions only show documents the user
+	 * can read.
+	 *
+	 * @param WP_REST_Request $request Request with `blocks` and `document_id`.
+	 */
+	public function paste( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$blocks = ClipboardBlocks::read( (string) $request['blocks'] );
+		if ( null === $blocks ) {
+			return new WP_Error(
+				'cortext_notion_paste_unreadable',
+				__( 'These aren’t blocks copied from Notion, or Notion left some out of the copy.', 'cortext' ),
+				array( 'status' => 422 )
+			);
+		}
+
+		self::fetch_callout_icons( $blocks, new MediaLibrary(), (int) $request['document_id'] );
+
+		$importer  = new Importer();
+		$converter = new BlockConverter(
+			static function ( string $notion_id ) use ( $importer ): int {
+				$document_id = $importer->find_imported_document( $notion_id );
+				return $document_id > 0 && current_user_can( 'read_post', $document_id ) ? $document_id : 0;
+			}
+		);
+
+		return new WP_REST_Response(
+			array( 'markup' => $converter->to_markup( $blocks ) )
+		);
+	}
+
+	/**
+	 * Fetches the icons of pasted callouts, nested ones included, and marks
+	 * each with its copy, as `copy_page_files()` does for a page.
+	 *
+	 * @param array[]      $blocks      Notion blocks, updated in place.
+	 * @param MediaLibrary $library     Where image icons go.
+	 * @param int          $document_id Document pasted into.
+	 */
+	private static function fetch_callout_icons( array &$blocks, MediaLibrary $library, int $document_id ): void {
+		foreach ( $blocks as &$block ) {
+			if ( array( 'callout', 'icon' ) === self::file_path( $block ) ) {
+				$icon   = $block['callout']['icon'];
+				$copied = NativeIcons::is_native( $icon ) ? NativeIcons::fetch( $icon ) : $library->copy( $icon, $document_id );
+				if ( is_array( $copied ) ) {
+					$block['callout']['icon']['cortext_svg'] = $copied;
+				} elseif ( is_int( $copied ) ) {
+					$block['callout']['icon']['cortext_attachment'] = $copied;
+				}
+			}
+			self::fetch_callout_icons( $block['children'], $library, $document_id );
+		}
+		unset( $block );
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste/file
+	 *
+	 * Copies a file of a pasted block into the media library, or finds the
+	 * copy made earlier. Only the addresses a paste leaves in a document are
+	 * taken.
+	 *
+	 * @param WP_REST_Request $request Request with `url` and `document_id`.
+	 */
+	public function paste_file( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$file = ClipboardBlocks::file_at( (string) $request['url'] );
+		if ( null === $file ) {
+			return new WP_Error(
+				'cortext_notion_paste_not_a_file',
+				__( 'This isn’t the address of a file pasted from Notion.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$copied = ( new MediaLibrary() )->copy( $file, (int) $request['document_id'] );
+		if ( is_wp_error( $copied ) ) {
+			$copied->add_data( array( 'status' => 'cortext_notion_media_not_allowed' === $copied->get_error_code() ? rest_authorization_required_code() : 502 ) );
+			return $copied;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'id'  => $copied,
+				'url' => (string) wp_get_attachment_url( $copied ),
+			)
+		);
 	}
 
 	public function can_import(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	// -----------------------------------------------------------------
@@ -885,6 +1033,7 @@ final class NotionController {
 		$this->save_job(
 			$job_id,
 			array(
+				'user_id'       => get_current_user_id(),
 				'kind'          => $kind,
 				'source'        => '' === $export_id ? self::SOURCE_API : self::SOURCE_EXPORT,
 				'export_id'     => $export_id,
@@ -1079,14 +1228,25 @@ final class NotionController {
 				);
 			}
 
+			// Notion stops at a number of rows, and says so.
+			if ( 'incomplete' === ( $response['request_status']['type'] ?? '' ) && ! in_array( array( (int) $collection_id, 'rows_limit' ), array_map( static fn( array $note ): array => array( $note['collection_id'] ?? 0, $note['reason'] ), $job['notes'] ?? array() ), true ) ) {
+				$job['notes'][] = array(
+					'collection_id' => (int) $collection_id,
+					'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					'property'      => '',
+					'reason'        => 'rows_limit',
+				);
+			}
+
 			$state             = $this->load_content_state( $job_id );
 			$state['queue']    = array_merge( $state['queue'], $rows['content'] );
 			$state['identity'] = array_merge( $state['identity'], $importer->rows_needing_identity() );
 			$index             = self::collection_index( $job, (int) $collection_id );
 			foreach ( $importer->pending_links() as $link ) {
 				$state['links'][] = $link + array(
-					'owner'  => $index,
-					'cursor' => null,
+					'collection_id' => (int) $collection_id,
+					'owner'         => $index,
+					'cursor'        => null,
 				);
 			}
 			foreach ( $importer->pending_files() as $value ) {
@@ -1120,6 +1280,15 @@ final class NotionController {
 			$job['cursor']         = $has_more ? (string) $response['next_cursor'] : null;
 			if ( ! $has_more ) {
 				array_shift( $job['sources'] );
+				$state['templates'][] = array(
+					'data_source_id' => (string) $data_source_id,
+					'collection_id'  => (int) $collection_id,
+					'found'          => array(),
+					'cursor'         => null,
+					'listed'         => false,
+					'takes_default'  => Importer::takes_default_template( (int) $collection_id ),
+				);
+				$this->save_content_state( $job_id, $state );
 				// With every row in, the rows still without an ID take the
 				// next numbers.
 				$importer->number_unnumbered_rows( (int) $collection_id );
@@ -1149,8 +1318,10 @@ final class NotionController {
 			if ( array() !== $state['links'] ) {
 				$job['phase'] = 'relations';
 			} else {
+				self::turn_on_sub_items( $job, $state, $importer );
+				$this->save_content_state( $job_id, $state );
 				$job['phase']  = 'content';
-				$job['status'] = array() === $state['queue'] && array() === $state['files'] ? 'done' : 'running';
+				$job['status'] = self::has_content( $state ) ? 'running' : 'done';
 			}
 		}
 		$this->save_job( $job_id, $job );
@@ -1201,6 +1372,8 @@ final class NotionController {
 
 		$sources = array();
 		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
+			// Before the formulas, which can return a date they read.
+			$importer->add_times( (int) $collection_id, $state['samples'][ $data_source_id ] ?? array() );
 			$sources[ (string) $data_source_id ] = array(
 				'collection_id' => (int) $collection_id,
 				'schema'        => (array) ( $state['schemas'][ $data_source_id ] ?? array() ),
@@ -1373,6 +1546,10 @@ final class NotionController {
 				$progress['done'] = $progress['listed'] && ( ! $progress['complete'] || count( $progress['read'] ) === count( $progress['ids'] ) );
 				if ( $progress['done'] ) {
 					if ( $progress['complete'] ) {
+						$sub_items = Importer::sub_items_property( array_filter( $progress['read'] ) );
+						if ( '' !== $sub_items ) {
+							$state['sub_items'][ (string) $collection_id ] = $sub_items;
+						}
 						$add_notes( $importer->apply_views( (int) $collection_id, array_values( array_filter( $progress['read'] ) ), $progress['ids'], $schema ) );
 					}
 					// Not needed once the views are in.
@@ -1442,8 +1619,19 @@ final class NotionController {
 			}
 
 			if ( null === $link['more'] ) {
-				$changed = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
-				if ( is_wp_error( $changed ) ) {
+				$changed  = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
+				$again    = is_wp_error( $changed ) && empty( $link['again'] );
+				$left_out = $again ? 0 : $importer->links_left_out();
+				if ( $left_out > 0 ) {
+					$this->owner = $link['owner'];
+					$this->add_loss( $job, Report::RELATION_LINK_NOT_IMPORTED, 'relation', (int) ( $link['collection_id'] ?? $link['row_id'] ), '', '', (string) get_post_field( 'post_title', (int) $link['field_id'] ), $left_out );
+					$this->owner = null;
+				}
+				if ( $again ) {
+					// It may only fit once the other links are in, like two
+					// rows that swapped places in a hierarchy.
+					$state['links'][] = array( 'again' => true ) + $link;
+				} elseif ( is_wp_error( $changed ) ) {
 					$this->owner = $link['owner'];
 					$this->add_loss( $job, Report::SAVE_FAILED, 'relation', (int) $link['row_id'], Report::CAUSE_SAVE_ERROR, $changed->get_error_message() );
 					$this->owner = null;
@@ -1493,13 +1681,38 @@ final class NotionController {
 		}
 
 		if ( array() === $state['links'] ) {
+			self::turn_on_sub_items( $job, $state, $importer );
 			$job['phase']  = 'content';
-			$job['status'] = array() === $state['queue'] && array() === $state['files'] ? 'done' : 'running';
+			$job['status'] = self::has_content( $state ) ? 'running' : 'done';
 		}
 		$this->save_content_state( $job_id, $state );
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Turns on the sub-items of the collections whose views nest them in
+	 * Notion, now that their links are in, and notes the ones that stay as
+	 * plain relations.
+	 *
+	 * @param array    $job      Job state.
+	 * @param array    $state    Content state.
+	 * @param Importer $importer Importer.
+	 */
+	private static function turn_on_sub_items( array &$job, array &$state, Importer $importer ): void {
+		foreach ( $state['sub_items'] as $collection_id => $property_id ) {
+			$reason = $importer->turn_on_sub_items( (int) $collection_id, (string) $property_id );
+			if ( '' !== $reason ) {
+				$job['notes'][] = array(
+					'collection_id' => (int) $collection_id,
+					'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					'property'      => '',
+					'reason'        => $reason,
+				);
+			}
+		}
+		$state['sub_items'] = array();
 	}
 
 	/**
@@ -1820,6 +2033,9 @@ final class NotionController {
 					// its own.
 					if ( (string) ( $schema['parent']['database_id'] ?? '' ) !== (string) $block['id'] ) {
 						$block['child_database']['cortext_data_source'] = $data_source_id;
+						if ( self::SOURCE_EXPORT === ( $job['source'] ?? '' ) ) {
+							$this->add_loss( $job, Report::VIEWS_NOT_IN_EXPORT, 'view', $parent_id, '' );
+						}
 						continue;
 					}
 					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, $owner ) : 0;
@@ -1969,8 +2185,12 @@ final class NotionController {
 		if ( is_wp_error( $copied ) ) {
 			return $copied;
 		}
+		$ready = $copied ? $this->import_templates( $notion, $job_id, $job, $state, $importer, $deadline, $worked ) : false;
+		if ( is_wp_error( $ready ) ) {
+			return $ready;
+		}
 
-		while ( $copied ) {
+		while ( $ready ) {
 			// What the document being written leaves out also counts for
 			// the collection it belongs to, if the import picked it.
 			$this->owner = $state['owners'][ (int) ( $state['queue'][0] ?? 0 ) ] ?? null;
@@ -2116,6 +2336,132 @@ final class NotionController {
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Whether the content phase has anything to do.
+	 *
+	 * @param array $state Content state.
+	 */
+	private static function has_content( array $state ): bool {
+		return array() !== $state['queue'] || array() !== $state['files'] || array() !== $state['templates'];
+	}
+
+	/**
+	 * Brings in the templates of each Notion database whose rows are in, as
+	 * templates of its collection. Each one is a page, read like a row's:
+	 * the page for its property values, then its blocks and their files.
+	 * What a template leaves out is listed under its collection. A page or
+	 * database inside a template isn't imported, since every row made from
+	 * it would need its own.
+	 *
+	 * @param Source   $notion   Where the content comes from.
+	 * @param string   $job_id   Job identifier.
+	 * @param array    $job      Job state.
+	 * @param array    $state    Content state.
+	 * @param Importer $importer Importer.
+	 * @param float    $deadline When the tick's time budget runs out.
+	 * @param bool     $worked   Whether the tick did anything yet.
+	 * @return bool|WP_Error Whether every template is in, or the error that
+	 *                       stopped the tick.
+	 */
+	private function import_templates( Source $notion, string $job_id, array &$job, array &$state, Importer $importer, float $deadline, bool &$worked ): bool|WP_Error {
+		while ( array() !== $state['templates'] ) {
+			if ( $worked && microtime( true ) >= $deadline ) {
+				return false;
+			}
+			$source        = &$state['templates'][0];
+			$collection_id = (int) $source['collection_id'];
+			$this->owner   = self::collection_index( $job, $collection_id );
+
+			if ( ! $source['listed'] ) {
+				$response = $notion->templates( $source['data_source_id'], $source['cursor'] );
+				$worked   = true;
+				if ( is_wp_error( $response ) && self::is_transient( $response ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $response;
+				}
+				if ( is_wp_error( $response ) ) {
+					$this->add_loss( $job, Report::UNREADABLE, 'database_template', $collection_id, self::unreadable_cause( $response, $job ) );
+					$response = array();
+				}
+				array_push( $source['found'], ...(array) ( $response['templates'] ?? array() ) );
+				$source['cursor'] = empty( $response['has_more'] ) ? null : ( $response['next_cursor'] ?? null );
+				$source['listed'] = null === $source['cursor'];
+				if ( $source['listed'] ) {
+					// The New menu shows the newest template first, so
+					// starting from the last keeps Notion's order.
+					$source['found'] = array_reverse( $source['found'] );
+				}
+				continue;
+			}
+
+			$template = $source['found'][0] ?? null;
+			if ( null === $template ) {
+				unset( $source );
+				array_shift( $state['templates'] );
+				continue;
+			}
+
+			if ( null === $state['template'] ) {
+				$page   = $notion->page( (string) ( $template['id'] ?? '' ) );
+				$worked = true;
+				if ( is_wp_error( $page ) && ! $this->is_unreachable( $page ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $page;
+				}
+				if ( is_wp_error( $page ) || ! $importer->needs_template( $collection_id, $page ) ) {
+					if ( is_wp_error( $page ) ) {
+						$this->add_loss( $job, Report::UNREADABLE, 'database_template', $collection_id, self::unreadable_cause( $page, $job ) );
+					}
+					array_shift( $source['found'] );
+					continue;
+				}
+				$state['template'] = self::new_page_state( $collection_id, (string) $page['id'] ) + array( 'info' => $page );
+			}
+
+			$fetched = $this->fetch_tree( $notion, $state['template'], $job, $deadline, $worked );
+			if ( true === $fetched ) {
+				$fetched = $this->copy_page_files( $job_id, $state, $state['template'], $job, $deadline, $worked );
+			}
+			if ( true !== $fetched ) {
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
+				return $fetched;
+			}
+
+			if ( ! empty( $state['template']['unreachable'] ) ) {
+				// Counted when its blocks were asked for.
+				array_shift( $source['found'] );
+				$state['template'] = null;
+				continue;
+			}
+
+			$links   = array();
+			$skipped = $importer->import_template(
+				$collection_id,
+				$state['template']['info'],
+				$this->block_tree( $state['template'], (string) $state['template']['root'] ),
+				$source['takes_default'] && ! empty( $template['is_default'] ),
+				$links
+			);
+			if ( is_wp_error( $skipped ) ) {
+				$this->add_loss( $job, Report::SAVE_FAILED, 'database_template', $collection_id, Report::CAUSE_SAVE_ERROR, $skipped->get_error_message(), (string) ( $template['name'] ?? '' ) );
+			} else {
+				$this->add_skipped( $job, $collection_id, $skipped );
+				foreach ( $links as list( $kind, $page_id ) ) {
+					$this->add_loss( $job, Report::LINK_NOT_IMPORTED, $kind, $collection_id, Report::CAUSE_PAGE_NOT_IMPORTED, $page_id );
+				}
+			}
+			array_shift( $source['found'] );
+			$state['template'] = null;
+			$this->save_content_state( $job_id, $state );
+			$this->save_job( $job_id, $job );
+		}
+		$this->owner = null;
+		return true;
 	}
 
 	/**
@@ -2586,13 +2932,14 @@ final class NotionController {
 	 * @param string $cause       `Report` cause.
 	 * @param string $detail      What the cause refers to.
 	 * @param string $label       Name to show next to the document.
+	 * @param int    $count       How many.
 	 */
-	private function add_loss( array &$job, string $reason, string $kind, int $document_id, string $cause, string $detail = '', string $label = '' ): void {
+	private function add_loss( array &$job, string $reason, string $kind, int $document_id, string $cause, string $detail = '', string $label = '', int $count = 1 ): void {
 		$report = new Report( $job['skipped'] );
-		$report->add( $reason, $kind, $document_id, 1, $label, $cause, $detail );
+		$report->add( $reason, $kind, $document_id, $count, $label, $cause, $detail );
 		$job['skipped'] = $report->to_array();
 		if ( null !== $this->owner ) {
-			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( $reason => array( $kind => 1 ) ) );
+			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( $reason => array( $kind => $count ) ) );
 		}
 	}
 
@@ -3008,8 +3355,16 @@ final class NotionController {
 	 * @return Client|WP_Error Client instance, or WP_Error when not connected.
 	 */
 	private function client() {
-		$token = $this->connection()->token();
+		$connection = $this->connection();
+		$token      = $connection->token();
 		if ( null === $token ) {
+			if ( $connection->needs_token() ) {
+				return new WP_Error(
+					'cortext_notion_secret_unreadable',
+					__( 'Couldn’t read your saved Notion secret. Go to Import and paste it again.', 'cortext' ),
+					array( 'status' => 400 )
+				);
+			}
 			return new WP_Error(
 				'cortext_notion_not_connected',
 				__( 'Connect Notion first.', 'cortext' ),
@@ -3214,7 +3569,8 @@ final class NotionController {
 
 	private function load_job( string $job_id ): ?array {
 		$value = get_option( self::JOB_OPTION_PREFIX . $job_id, null );
-		if ( ! is_array( $value ) ) {
+		// Another user's job reads as missing.
+		if ( ! is_array( $value ) || get_current_user_id() !== (int) ( $value['user_id'] ?? 0 ) ) {
 			return null;
 		}
 		// A job started by an earlier version lacks the newer keys.
@@ -3382,17 +3738,23 @@ final class NotionController {
 
 	private static function empty_content_state(): array {
 		return array(
-			'pages'    => array(),
-			'queue'    => array(),
-			'identity' => array(),
-			'page'     => null,
-			'owners'   => array(),
-			'schemas'  => array(),
-			'samples'  => array(),
-			'views'    => array(),
-			'links'    => array(),
-			'relinked' => array(),
-			'files'    => array(),
+			'pages'     => array(),
+			'queue'     => array(),
+			'identity'  => array(),
+			'page'      => null,
+			'owners'    => array(),
+			'schemas'   => array(),
+			'samples'   => array(),
+			'views'     => array(),
+			'links'     => array(),
+			'relinked'  => array(),
+			'files'     => array(),
+			// Collections whose templates still have to come in, and the
+			// template being read.
+			'templates' => array(),
+			'template'  => null,
+			// Notion property each collection nests its sub-items by.
+			'sub_items' => array(),
 		);
 	}
 

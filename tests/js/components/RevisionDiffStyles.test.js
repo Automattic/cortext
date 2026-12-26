@@ -8,9 +8,6 @@ jest.mock( '@wordpress/block-editor', () => ( {
 		usePrivateStyleOverride: ( args ) => mockStyleOverride( args ),
 	},
 } ) );
-jest.mock( '@wordpress/components', () => ( {
-	VisuallyHidden: ( { children } ) => <div>{ children }</div>,
-} ) );
 jest.mock( '@wordpress/data', () => ( {
 	useSelect: ( callback ) => callback( () => mockEditor ),
 } ) );
@@ -93,14 +90,20 @@ describe( 'RevisionDiffStyles', () => {
 		act( () => jest.advanceTimersByTime( 50 ) );
 		expect( diffCss() ).toContain( '.is-revision-added' );
 
+		const { dataset } = document.documentElement;
+		expect( dataset.cortextChanges ).toBe( '20' );
+
 		preview( 30 );
 		rerender( <RevisionDiffStyles /> );
+		// The marks still are the last version's.
+		expect( dataset.cortextChanges ).toBeUndefined();
 		act( () => jest.advanceTimersByTime( 50 ) );
 		expect( diffCss() ).toBe( '' );
 
 		act( () => paint( 'modified', '' ) );
 		act( () => jest.advanceTimersByTime( 50 ) );
 		expect( diffCss() ).toContain( '.is-revision-added' );
+		expect( dataset.cortextChanges ).toBe( '30' );
 	} );
 
 	it( 'shows the highlights after a moment when the marks don’t change', () => {

@@ -5,8 +5,10 @@ on:
         branches: [main]
     pull_request:
 
+# A PR only needs its latest run. On main every commit gets its own group, so
+# each merge finishes its run.
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
     cancel-in-progress: true
 
 permissions:

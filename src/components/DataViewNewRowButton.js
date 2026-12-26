@@ -12,14 +12,16 @@ import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
 import {
-	instantiateTemplate,
 	menuTemplates,
 	refreshTemplateLists,
 	TEMPLATE_KIND_ROW,
 	useCreateTemplate,
 	useTemplates,
 } from '../templates';
-import { useCreateRowDocument } from './rowDocumentCreation';
+import {
+	useCreateRowDocument,
+	useCreateRowFromTemplate,
+} from '../documents/actions';
 
 import SortableTemplateItems from './SortableTemplateItems';
 import TemplatesManagerModal from './TemplatesManagerModal';
@@ -55,7 +57,8 @@ function prefillFromFilters( filters, fieldIds ) {
 }
 
 // `presetMeta` sets values on the new row ahead of the filter prefill, like
-// the value of the board column the row is created in.
+// the value of the board column the row is created in. On a calendar day the
+// button is a small "+" named by `label`, without the templates menu.
 export default function DataViewNewRowButton( {
 	collectionId,
 	view,
@@ -64,6 +67,7 @@ export default function DataViewNewRowButton( {
 	disabled,
 	presetMeta,
 	presentation = 'footer',
+	label,
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
@@ -88,6 +92,7 @@ export default function DataViewNewRowButton( {
 		collectionId,
 	} );
 	const createRowDocument = useCreateRowDocument();
+	const createRowFromTemplate = useCreateRowFromTemplate();
 	const createTemplate = useCreateTemplate();
 	// New starts from the collection's default template, if it has one. The
 	// menu keeps a blank option next to the templates.
@@ -127,7 +132,7 @@ export default function DataViewNewRowButton( {
 				let created;
 				try {
 					created = template?.id
-						? await instantiateTemplate( template.id, {
+						? await createRowFromTemplate( template.id, {
 								field_values: meta,
 						  } )
 						: await createRowDocument( { collectionId, meta } );
@@ -160,6 +165,7 @@ export default function DataViewNewRowButton( {
 			presetMeta,
 			onCreated,
 			createRowDocument,
+			createRowFromTemplate,
 			setError,
 		]
 	);
@@ -335,6 +341,25 @@ export default function DataViewNewRowButton( {
 			onReopen={ () => setIsManagingTemplates( true ) }
 		/>
 	) : null;
+
+	if ( presentation === 'calendar-day' ) {
+		return (
+			<>
+				<Button
+					className="cortext-calendar__new-row"
+					size="small"
+					icon={ plus }
+					label={ label }
+					onClick={ () =>
+						createRow( defaultTemplate, { fallbackToBlank: true } )
+					}
+					isBusy={ isCreating }
+					disabled={ disabled || isCreating || ! collectionId }
+				/>
+				{ errorNotice }
+			</>
+		);
+	}
 
 	if ( presentation === 'grid-card' ) {
 		return (

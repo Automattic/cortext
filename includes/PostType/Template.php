@@ -27,6 +27,7 @@ final class Template {
 
 	public const IS_DEFAULT_REST_FIELD = 'cortext_is_default';
 	public const EXCERPT_REST_FIELD    = 'cortext_excerpt';
+	public const HYDRATED_REST_FIELD   = 'cortext_hydrated_meta';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -60,6 +61,19 @@ final class Template {
 					'description' => __( 'How the template starts: its text, with its inline tokens as HTML.', 'cortext' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
+			self::HYDRATED_REST_FIELD,
+			array(
+				'get_callback' => static fn( array $record ): object => (object) ( new Templates() )->hydrated_values( get_post( (int) $record['id'] ) ),
+				'schema'       => array(
+					'description' => __( 'The files and people in the default values, ready to show.', 'cortext' ),
+					'type'        => 'object',
+					'context'     => array( 'edit' ),
 					'readonly'    => true,
 				),
 			)
@@ -135,6 +149,7 @@ final class Template {
 					'page-attributes',
 				),
 				'capability_type'       => 'post',
+				'capabilities'          => Document::CAPABILITIES,
 				'map_meta_cap'          => true,
 				'can_export'            => true,
 				'delete_with_user'      => false,
@@ -182,7 +197,7 @@ final class Template {
 						'enum' => array( Templates::KIND_PAGE, Templates::KIND_ROW ),
 					),
 				),
-				'auth_callback'     => static fn(): bool => current_user_can( 'edit_posts' ),
+				'auth_callback'     => static fn(): bool => current_user_can( Document::CAPABILITY ),
 				'sanitize_callback' => array( Templates::class, 'sanitize_kind' ),
 			)
 		);
@@ -195,7 +210,7 @@ final class Template {
 				'single'            => true,
 				'default'           => 0,
 				'show_in_rest'      => true,
-				'auth_callback'     => static fn(): bool => current_user_can( 'edit_posts' ),
+				'auth_callback'     => static fn(): bool => current_user_can( Document::CAPABILITY ),
 				'sanitize_callback' => static fn( $value ): int => max( 0, (int) $value ),
 			)
 		);
@@ -213,7 +228,7 @@ final class Template {
 						'additionalProperties' => true,
 					),
 				),
-				'auth_callback'     => static fn(): bool => current_user_can( 'edit_posts' ),
+				'auth_callback'     => static fn(): bool => current_user_can( Document::CAPABILITY ),
 				'sanitize_callback' => array( Templates::class, 'sanitize_field_values' ),
 			)
 		);

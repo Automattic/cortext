@@ -4,6 +4,8 @@ import { dragHandle } from '@wordpress/icons';
 import { Icon } from '@wordpress/components';
 
 import { INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR } from '../dataViewItemLookup';
+import CardTitle from './CardTitle';
+import { canEditRow } from '../../documents/readOnly';
 
 const HANDLE_SELECTOR = '.cortext-board__card-handle';
 const GRAB_CONTROLS_SELECTOR = `.cortext-board__card-title, ${ HANDLE_SELECTOR }`;
@@ -27,9 +29,10 @@ function isCardGrabTarget( target ) {
 	return ! interactive || interactive.matches( GRAB_CONTROLS_SELECTOR );
 }
 
-// One row on the board. With `onOpen`, the title opens the row, and so does a
-// click anywhere on the card outside its editable values. Empty values are
-// left off the card.
+// One row on the board, or on the calendar. With `onOpen`, the title opens
+// the row, and so does a click anywhere on the card outside its editable
+// values. Empty values are left off the card. `before` goes ahead of the
+// title, like a calendar card's time.
 //
 // A movable card is dragged from anywhere on it with a mouse, and from its
 // handle with a finger, a pen or the keyboard, so a swipe on the card scrolls.
@@ -41,6 +44,8 @@ const BoardCard = forwardRef( function Card(
 		cardFields,
 		onOpen,
 		drag,
+		before,
+		className: extraClassName,
 		isDragging = false,
 		isOverlay = false,
 	},
@@ -75,14 +80,14 @@ const BoardCard = forwardRef( function Card(
 	);
 	const MediaRender =
 		mediaField && hasValue( mediaField, item ) ? mediaField.render : null;
-	const TitleRender = titleField?.render;
 	const shownFields = cardFields.filter(
 		( field ) => field.render && hasValue( field, item )
 	);
 	const savedTitle = titleField?.getValue?.( { item } )?.trim?.();
 	const title = savedTitle || __( '(untitled)', 'cortext' );
 
-	const canOpen = Boolean( onOpen ) && ! isOverlay;
+	// Opening a row loads it for editing, like the table's Open button.
+	const canOpen = Boolean( onOpen ) && ! isOverlay && canEditRow( item );
 	let className = 'cortext-board__card';
 	if ( canOpen ) {
 		className += ' cortext-board__card--openable';
@@ -92,6 +97,9 @@ const BoardCard = forwardRef( function Card(
 	}
 	if ( isOverlay ) {
 		className += ' is-overlay';
+	}
+	if ( extraClassName ) {
+		className += ` ${ extraClassName }`;
 	}
 
 	return (
@@ -111,25 +119,18 @@ const BoardCard = forwardRef( function Card(
 				</div>
 			) : null }
 			<div className="cortext-board__card-header">
+				{ before }
 				{ canOpen ? (
 					<button
 						type="button"
 						className="cortext-board__card-title"
 						onClick={ open }
 					>
-						{ TitleRender && savedTitle ? (
-							<TitleRender item={ item } field={ titleField } />
-						) : (
-							title
-						) }
+						<CardTitle item={ item } titleField={ titleField } />
 					</button>
 				) : (
 					<div className="cortext-board__card-title">
-						{ TitleRender && savedTitle ? (
-							<TitleRender item={ item } field={ titleField } />
-						) : (
-							title
-						) }
+						<CardTitle item={ item } titleField={ titleField } />
 					</div>
 				) }
 				{ drag ? (

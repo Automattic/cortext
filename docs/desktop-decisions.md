@@ -2,6 +2,86 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-25: Keep the key for saved secrets behind the keychain
+
+**Decision.** Each profile has a random key that encrypts the secrets in its
+database, like the Notion token. The app saves the key in `settings.json`,
+encrypted with Electron's `safeStorage`, whose own password is in the macOS
+keychain, and gives it to PHP when it starts. Without the keychain PHP gets no
+key: a secret saved then lasts until the app closes, and a token saved by an
+older version stays as it was until there is a key.
+
+**Why.** The site's salts can't be the key. The app changes them on every
+launch, and the ones in `wp-config.php` come with the download, so they're the
+same for everybody.
+
+**Trade-off.** The key travels in PHP's environment, like the runtime token, so
+a program running as the same person can read it. The keychain protects copies
+of the profile, not a Mac that is already compromised. Moving the profile to
+another Mac without its keychain means entering the secrets again. Dev runs use
+a mock keychain, since macOS asks for permission again whenever the Electron
+binary changes.
+
+**Revisit when.** PHP can ask the app for the key without the environment.
+
+## 2026-12-23: Keep SQLite's planner statistics up to date
+
+**Decision.** After each start, and every 10 minutes while it's open, the app
+runs `ANALYZE` in a short PHP process of its own, reading about 400 rows per
+index and all of `wp_term_taxonomy`. It only runs with the default `php -S`
+runtime.
+
+**Why.** Without statistics, SQLite guesses which index to use, and in a large
+workspace it often picked one that read every document. The server answers one
+request at a time, so doing this inside a request would make the next one wait.
+`PRAGMA optimize`, which SQLite recommends, does nothing on a new connection
+before SQLite 3.46, and the bundled PHP has 3.45.2.
+
+**Trade-off.** A few queries choose a slightly slower index. The limit isn't
+only for speed: reading 100 or 200 rows, or whole indexes, gave worse plans at
+10,000 documents, and 700 or more slowed search down at 100,000. The term table
+is read whole because its first rows hide how many terms the mentions have,
+which left Trash and Archived slow when the biggest collections weren't the
+oldest. The first session with this version starts without statistics, and a
+large import can run on the old ones for up to 10 minutes.
+
+**Revisit when.** The bundled PHP moves to SQLite 3.46 or later, or Cortext's
+indexes or main queries change.
+
+## 2026-12-23: Answer several requests at once
+
+**Decision.** On macOS and Linux, `php -S` forks two workers. With the process
+that forks them, three answer requests. Windows can't fork, so it keeps one.
+Quitting waits for all of them, even when the first one has crashed. If the app
+itself crashes, a small shell process notices and stops PHP.
+
+**Why.** Opening the app makes about 40 requests, and one process answers them
+one by one. SQLite allows many readers and one writer, and a write waits up to
+10 seconds for its turn. Four workers used another 100 MB and weren't faster.
+
+Workers were on for ten days in August 2026 and turned off because the packaged
+app sometimes opened to an empty canvas. They weren't the cause. If the browser
+delayed the first page transition, a document that loaded sooner was dropped.
+It happened with one process too, and #474 fixed it.
+
+**Trade-off.** About 110 MB more memory.
+
+## 2026-12-23: Move to Electron 45 and require macOS 13
+
+**Decision.** The desktop app moves from Electron 42, which stopped getting
+security fixes on 20 October 2026, to Electron 45, supported until 27 April
+2027. Electron 44 and later don't run on macOS 12, so the app now requires
+macOS 13. The release build adds `minimumSystemVersion: 22.0.0` to
+`latest-mac.yml`. The updater compares it with the kernel version, and Darwin 22
+is macOS 13, so installed apps on macOS 12 stay on their version.
+
+**Why.** Electron supports its latest three major versions. 44 also drops macOS
+12 and loses support eight weeks earlier, and 43 loses it in January 2027.
+Without the line in the feed, the updater would replace a working app on macOS
+12 with one that can't open.
+
+**Trade-off.** On macOS 12, "Check for Updates…" says Cortext is up to date.
+
 ## 2026-07-30: Harden and test the packaged Electron app
 
 **Decision.** The dedicated `persist:cortext` session denies permissions by
@@ -97,16 +177,17 @@ persistent so theme, layout, and integration preferences survive restarts, but
 the token is never stored there. HTTP caching is disabled, and cookies, service
 workers, and Cache API data for the runtime are cleared at launch. The session
 adds the token as an internal header to requests for the selected runtime origin
-that come from a Cortext frame, reading the frame origin Chromium already
-resolved instead of inferring trust from `Sec-Fetch-Site` or the current window
-URL. Embedded third-party frames render, so the Embed block keeps working, but
-they stay outside the boundary: origin inheritance covers frames nested inside
-them and popups they open, and a request with no frame behind it, such as one
-from a service worker, is never authenticated. External top-level links leave
-the app through the system browser; an embedded frame cannot steer the app
-window; document redirects to another origin are blocked; internal popups use
-the same protected session. A request chain that leaves the runtime cannot
-regain the token by redirecting back.
+that come from a Cortext frame. Both the frame origin Chromium resolved and
+`Sec-Fetch-Site` must point to Cortext; the current window URL is never enough.
+Downloads carry no `Sec-Fetch-Site`, so they only get the token when they start
+in the top frame. Embedded third-party frames render, so the Embed block keeps
+working, but they stay outside the boundary: origin inheritance covers frames
+nested inside them and popups they open, and a request with no frame behind it,
+such as one from a service worker, is never authenticated. External top-level
+links leave the app through the system browser; an embedded frame cannot steer
+the app window; document redirects to another origin are blocked; internal
+popups use the same protected session. A request chain that leaves the runtime
+cannot regain the token by redirecting back.
 
 The PHP, FrankenPHP, and PHP-FPM runtime paths reject requests without the
 matching token before serving WordPress or static files. Caddy then removes the

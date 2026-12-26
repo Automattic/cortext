@@ -1,20 +1,15 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chartBar, globe, plugins, upload } from '@wordpress/icons';
+import { brush, chartBar, plugins, upload } from '@wordpress/icons';
 
 import SidebarScreenHeader from './SidebarScreenHeader';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
-	SETTINGS_PUBLISHED_URI,
 	SETTINGS_USAGE_STATS_URI,
 } from '../router/useResolveEntity';
-import {
-	canChangeUsageStats,
-	canManageCortextSettings,
-	isPublicWebAffordancesEnabled,
-} from '../settings';
+import { canChangeUsageStats, canManageCortextSettings } from '../settings';
 
 const NAV_ITEMS = [
 	{
@@ -22,13 +17,6 @@ const NAV_ITEMS = [
 		uri: SETTINGS_IMPORT_URI,
 		icon: upload,
 		label: () => __( 'Import', 'cortext' ),
-	},
-	{
-		key: 'published',
-		uri: SETTINGS_PUBLISHED_URI,
-		icon: globe,
-		label: () => __( 'Published', 'cortext' ),
-		isEnabled: isPublicWebAffordancesEnabled,
 	},
 	{
 		key: 'experiments',
@@ -50,6 +38,7 @@ export default function SidebarSettingsNav( {
 	collapsed,
 	onBack,
 	onOpenAppearance,
+	onPick,
 } ) {
 	const navigate = useNavigate();
 	const params = useParams( { strict: false } );
@@ -68,12 +57,13 @@ export default function SidebarSettingsNav( {
 				}
 				label={ label }
 				aria-current={ activeUri === item.uri ? 'page' : undefined }
-				onClick={ () =>
+				onClick={ () => {
 					navigate( {
 						to: '/$',
 						params: { _splat: item.uri },
-					} )
-				}
+					} );
+					onPick?.();
+				} }
 			>
 				<Icon icon={ item.icon } size={ 16 } />
 				{ ! collapsed && <span>{ label }</span> }

@@ -46,6 +46,25 @@ pnpm run test:unit
 composer run test:php
 ```
 
+### Tests with a database
+
+`composer run test:php` keeps posts in memory and can't run SQL. Changes to how rows are filtered, sorted or paged need `composer run test:database`, which installs WordPress in MySQL or MariaDB. A container is enough:
+
+```sh
+docker run --rm -d --name cortext-tests -p 127.0.0.1:3306:3306 \
+  -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 -e MARIADB_DATABASE=cortext_tests mariadb:lts
+composer run test:database
+docker stop cortext-tests
+```
+
+To use another server, set `CORTEXT_TEST_DB_HOST` (`host:port`), `CORTEXT_TEST_DB_NAME`, `CORTEXT_TEST_DB_USER` and `CORTEXT_TEST_DB_PASSWORD`. Every run drops the tables that start with `cortexttests_` in that database and creates them again.
+
+The desktop app keeps its data in SQLite, which lacks some MySQL functions. To run the same tests on it, without a server, unzip the [SQLite plugin](https://wordpress.org/plugins/sqlite-database-integration/) and point to its folder. The version the app ships is in `apps/desktop/scripts/downloads.mjs`.
+
+```sh
+CORTEXT_TEST_SQLITE_PLUGIN=/path/to/sqlite-database-integration composer run test:database
+```
+
 For UI or routing changes, run the relevant Playwright coverage with `pnpm run test:e2e` too. E2E tests use the dedicated wp-env test environment described in [Getting started](docs/getting-started.md), not the main development environment.
 
 ## License
