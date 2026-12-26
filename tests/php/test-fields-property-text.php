@@ -204,13 +204,31 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		$this->assertSame( '', $this->property_text()->for_row( $page_id, 'created_by' ) );
 	}
 
-	public function test_shows_relation_titles_from_a_published_collection_to_visitors(): void {
+	public function test_shows_visitors_only_the_relation_titles_they_can_open(): void {
 		[ $row_id, $field_id ] = $this->create_row_with_authors( 'publish' );
+		$text                  = fn(): string => $this->property_text()->for_row( $row_id, (string) $field_id );
+		$this->assertSame( 'Frank Herbert, Brian Herbert', $text() );
 
+		// The same words however many are private.
 		wp_set_current_user( 0 );
+		$this->assertSame( 'Private documents', $text() );
 
-		// Rows are private by default; a published collection makes them public.
-		$this->assertSame( 'Frank Herbert, Brian Herbert', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+		$frank = (int) get_post_meta( $row_id, "field-{$field_id}", false )[0];
+		wp_update_post(
+			array(
+				'ID'          => $frank,
+				'post_status' => 'publish',
+			)
+		);
+		$this->assertSame( 'Frank Herbert, Private documents', $text() );
+
+		wp_update_post(
+			array(
+				'ID'          => $frank,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertSame( 'Private documents', $text() );
 	}
 
 	public function test_hides_relation_titles_from_an_unpublished_collection_from_visitors(): void {
@@ -497,8 +515,9 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		$html = $this->render_properties_block( $row_id );
 
 		$this->assertStringContainsString( '<a class="cortext-property__relation" href="' . esc_url( get_permalink( $frank ) ) . '"><span class="cortext-relation-icon" aria-hidden="true"><span class="cortext-document-icon cortext-document-icon--emoji" aria-hidden="true">📘</span></span>Frank Herbert</a>', $html );
-		// Brian's page is private, so his chip leads nowhere.
-		$this->assertStringContainsString( '<span class="cortext-property__relation">Brian Herbert</span>', $html );
+		// Brian's page is private, so his name stays out.
+		$this->assertStringNotContainsString( 'Brian', $html );
+		$this->assertStringContainsString( '<span class="cortext-property__relation">Private documents</span>', $html );
 	}
 
 	public function test_saved_snapshots_never_link_related_documents(): void {

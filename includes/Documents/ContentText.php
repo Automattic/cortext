@@ -47,7 +47,7 @@ final class ContentText {
 
 		try {
 			$html = do_blocks( $post->post_content );
-			$html = ( new MentionRenderer() )->refresh_mentions( $html );
+			$html = ( new MentionRenderer( false ) )->refresh_mentions( $html );
 			$html = ( new PropertyRenderer() )->refresh_properties( $html );
 		} finally {
 			remove_filter( 'pre_render_block', array( self::class, 'replace_block' ), 10 );

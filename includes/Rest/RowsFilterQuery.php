@@ -15,6 +15,8 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\Frontend\PrivateTitles;
+use Cortext\PostType\Document;
 use Cortext\Relations;
 use WP_Error;
 
@@ -393,7 +395,9 @@ final class RowsFilterQuery {
 	 * stored target the reader sees, which is the chip shown first.
 	 * Untitled targets use the `#id` label the chip shows. LOWER() keeps the
 	 * order case-insensitive on SQLite, which drops a column's NOCASE
-	 * collation once the column is inside an expression.
+	 * collation once the column is inside an expression. Private targets come
+	 * last under the words visitors see for them, so the order doesn't follow
+	 * their titles.
 	 *
 	 * @param string $field_key Relation field meta key.
 	 */
@@ -402,10 +406,16 @@ final class RowsFilterQuery {
 
 		$hidden       = Relations::hidden_target_statuses( $this->public_view );
 		$placeholders = implode( ', ', array_fill( 0, count( $hidden ), '%s' ) );
+		$title        = "COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) )";
+		$order        = 'cortext_rel_meta.meta_id ASC';
+		if ( $this->public_view && ! current_user_can( get_post_type_object( Document::POST_TYPE )->cap->read_private_posts ) ) {
+			$title = $wpdb->prepare( "CASE WHEN cortext_rel_target.post_status = 'private' THEN %s ELSE {$title} END", PrivateTitles::label( true ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Built above from column names.
+			$order = "CASE WHEN cortext_rel_target.post_status = 'private' THEN 1 ELSE 0 END ASC, {$order}";
+		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 		return $wpdb->prepare(
-			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status NOT IN ({$placeholders}) ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
+			"(SELECT LOWER( {$title} ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status NOT IN ({$placeholders}) ORDER BY {$order} LIMIT 1)",
 			$field_key,
 			...$hidden
 		);

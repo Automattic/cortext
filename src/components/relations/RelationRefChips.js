@@ -25,7 +25,10 @@ export default function RelationRefChips( {
 	expandable = false,
 } ) {
 	const refs = Array.isArray( value ) ? value : [ value ];
-	const populated = refs.filter( ( ref ) => ref && ref.id );
+	// Without an ID, it stands for the documents the reader can't open.
+	const populated = refs.filter(
+		( ref ) => ref && ( ref.id || ref.title?.raw )
+	);
 	if ( populated.length === 0 ) {
 		return '';
 	}
@@ -33,7 +36,7 @@ export default function RelationRefChips( {
 	const chips = populated.map( ( ref ) => {
 		const title = relationTitle( ref );
 		const isArchived = isArchivedRelationRef( ref );
-		const href = hrefFor( ref );
+		const href = ref.id ? hrefFor( ref ) : '';
 		const Tag = href ? 'a' : 'span';
 		return (
 			<Tag
