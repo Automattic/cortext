@@ -334,6 +334,37 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );
 	}
 
+	public function test_property_defaults_fill_what_the_template_and_the_request_leave_out(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Orders' );
+		$fields        = array();
+		foreach ( array( 'template', 'request', 'cleared', 'neither' ) as $name ) {
+			$fields[ $name ] = $this->attach_field( $collection_id, $name, 'text' );
+			update_post_meta( $fields[ $name ], 'default_value', '{"mode":"value","value":"default"}' );
+		}
+		$template_id = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'title'         => 'Rush order',
+				'collection_id' => $collection_id,
+				'field_values'  => array( 'field-' . $fields['template'] => 'from template' ),
+			)
+		);
+
+		$row_id = $this->instantiate_row_id(
+			$template_id,
+			array(
+				'field-' . $fields['request'] => 'from request',
+				'field-' . $fields['cleared'] => null,
+			)
+		);
+
+		$this->assertSame( 'from template', get_post_meta( $row_id, Relations::meta_key( $fields['template'] ), true ) );
+		$this->assertSame( 'from request', get_post_meta( $row_id, Relations::meta_key( $fields['request'] ), true ) );
+		$this->assertSame( '', get_post_meta( $row_id, Relations::meta_key( $fields['cleared'] ), true ) );
+		$this->assertSame( 'default', get_post_meta( $row_id, Relations::meta_key( $fields['neither'] ), true ) );
+	}
+
 	public function test_row_template_keeps_guests_and_coordinates_for_its_documents(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Trips' );
