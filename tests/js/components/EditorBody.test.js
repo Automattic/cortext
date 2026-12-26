@@ -5,12 +5,13 @@
 // the race where a document switch leaves the previous document's blocks in
 // the editor store before the new entity's blocks hydrate.
 
+const mockUseSettings = jest.fn( () => [] );
 jest.mock( '@wordpress/block-editor', () => ( {
 	__esModule: true,
 	BlockCanvas: () => null,
 	BlockList: () => null,
 	store: {},
-	useSettings: () => [],
+	useSettings: ( ...args ) => mockUseSettings( ...args ),
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -99,6 +100,7 @@ const {
 	isEditorPostReadyForHeaderRepair,
 	listenToCanvasKeydown,
 	scheduleDocumentSurfaceFocus,
+	useCanvasLayout,
 	useEditorBodyStyles,
 	waitForImageReady,
 } = require( '../../../src/components/EditorBody' );
@@ -713,5 +715,30 @@ describe( 'useEditorBodyStyles', () => {
 		} );
 
 		expect( result.current ).not.toBe( firstResult );
+	} );
+} );
+
+describe( 'useCanvasLayout', () => {
+	afterEach( () => mockUseSettings.mockImplementation( () => [] ) );
+
+	it( 'keeps the same object between renders, so blocks do not redraw', () => {
+		const layout = { contentSize: '720px' };
+		// `useSettings` returns a new array on each render.
+		mockUseSettings.mockImplementation( () => [ layout ] );
+		const { result, rerender } = renderHook(
+			( isSupported ) => useCanvasLayout( isSupported ),
+			{ initialProps: true }
+		);
+		const firstResult = result.current;
+		expect( firstResult ).toEqual( {
+			type: 'constrained',
+			contentSize: '720px',
+		} );
+
+		rerender( true );
+		expect( result.current ).toBe( firstResult );
+
+		rerender( false );
+		expect( result.current ).toEqual( { type: 'default' } );
 	} );
 } );
