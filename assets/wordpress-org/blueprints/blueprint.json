@@ -13,7 +13,6 @@
 	"features": {
 		"networking": true
 	},
-	"extraLibraries": [ "wp-cli" ],
 	"constants": {
 		"CORTEXT_USAGE_SHARING": false
 	},
@@ -31,8 +30,8 @@
 			}
 		},
 		{
-			"step": "wp-cli",
-			"command": "wp cortext seed"
+			"step": "runPHP",
+			"code": "<?php require '/wordpress/wp-load.php'; require_once ABSPATH . 'wp-admin/includes/file.php'; WP_Filesystem(); $zip = download_url( 'https://raw.githubusercontent.com/Automattic/cortext/main/playground/samples/library.zip', 30 ); if ( ! is_wp_error( $zip ) && true === unzip_file( $zip, '/tmp/cortext-samples' ) ) { require '/tmp/cortext-samples/import.php'; } else { ( new \\Cortext\\CLI\\SeedDummyCollections() )->seed_sample_content(); }"
 		}
 	]
 }
