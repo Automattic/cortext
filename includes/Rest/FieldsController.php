@@ -1074,8 +1074,9 @@ final class FieldsController {
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );
 		update_post_meta( $field_id, 'type', $target_type );
 		if ( PlaceValue::TYPE === $source_type ) {
-			// Only a place has coordinates; the text stays as the value.
-			delete_post_meta_by_key( PlaceValue::coords_key( $field_id ) );
+			// Only a place has coordinates and an address; the text stays as
+			// the value.
+			array_map( 'delete_post_meta_by_key', PlaceValue::detail_keys( $field_id ) );
 		}
 		if ( UrlTitle::TYPE === $source_type ) {
 			delete_post_meta_by_key( UrlTitle::key( $field_id ) );

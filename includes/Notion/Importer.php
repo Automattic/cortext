@@ -75,6 +75,7 @@ use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Compiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
@@ -2302,16 +2303,20 @@ final class Importer {
 					$value = sanitize_meta( $key, $value, 'post', Document::POST_TYPE );
 				}
 				if ( PlaceValue::TYPE === $mapping['type'] ) {
-					$coords_key = PlaceValue::coords_key( (int) $mapping['id'] );
-					$coords     = self::place_coords( $prop );
-					if ( '' !== $coords ) {
-						$single_meta[ $coords_key ] = $coords;
-					} elseif ( 'place' === ( $prop['type'] ?? '' )
-						|| (string) get_post_meta( (int) $row_id, $key, true ) !== (string) $value ) {
-						// A property made a place in Cortext keeps the
-						// coordinates looked up for its text until the
-						// text changes in Notion.
-						$empty_keys[] = $coords_key;
+					$details = array(
+						PlaceValue::coords_key( (int) $mapping['id'] ) => self::place_coords( $prop ),
+						PlaceValue::address_key( (int) $mapping['id'] ) => self::place_address( $prop ),
+					);
+					foreach ( $details as $detail_key => $detail ) {
+						if ( '' !== $detail ) {
+							$single_meta[ $detail_key ] = $detail;
+						} elseif ( 'place' === ( $prop['type'] ?? '' )
+							|| (string) get_post_meta( (int) $row_id, $key, true ) !== (string) $value ) {
+							// A property made a place in Cortext keeps the
+							// coordinates and address looked up for its text
+							// until the text changes in Notion.
+							$empty_keys[] = $detail_key;
+						}
 					}
 				}
 				if ( null === $value || '' === $value ) {
@@ -4005,6 +4010,17 @@ final class Importer {
 	}
 
 	/**
+	 * Address of a Notion place value, or '' when it has none. A place
+	 * without a name shows its address as its text, so it isn't kept twice.
+	 *
+	 * @param array $prop Notion property value.
+	 */
+	private static function place_address( array $prop ): string {
+		$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
+		return '' === trim( (string) ( $place['name'] ?? '' ) ) ? '' : TextValue::normalize( $place['address'] ?? '' );
+	}
+
+	/**
 	 * Whether the collection on the other side of a relation isn't being
 	 * imported by this run, so this side writes the links even when the
 	 * other side was created first: a two-way Notion relation holds the
@@ -4062,7 +4078,8 @@ final class Importer {
 			case 'phone_number':
 				return $prop['phone_number'] ?? null;
 			case 'place':
-				// The coordinates are read apart, by `place_coords`.
+				// The coordinates and the address are read apart, by
+				// `place_coords` and `place_address`.
 				$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
 				foreach ( array( $place['name'] ?? '', $place['address'] ?? '' ) as $text ) {
 					if ( '' !== trim( (string) $text ) ) {

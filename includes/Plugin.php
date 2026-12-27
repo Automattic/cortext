@@ -68,6 +68,7 @@ use Cortext\Rest\GraphController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
+use Cortext\Rest\OpenStreetMapController;
 use Cortext\Rest\PeopleController;
 use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
@@ -161,6 +162,7 @@ final class Plugin {
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
 		( new UsageStatsController() )->register();
+		( new OpenStreetMapController() )->register();
 		( new TraitsController() )->register();
 		( new UrlTitlesController() )->register();
 		( new WorkspaceHomeController() )->register();

@@ -58,8 +58,8 @@ final class Templates {
 				$sanitized[ $key ] = PersonGuests::normalize( $raw );
 				continue;
 			}
-			if ( is_string( $key ) && PlaceValue::field_id_for_coords_key( $key ) > 0 ) {
-				$sanitized[ $key ] = PlaceValue::normalize_coords( $raw );
+			if ( is_string( $key ) && PlaceValue::field_id_for_key( $key ) > 0 ) {
+				$sanitized[ $key ] = PlaceValue::normalize( $raw, $key );
 				continue;
 			}
 			if ( ! is_string( $key ) || 1 !== preg_match( '/^field-[1-9][0-9]*$/', $key ) ) {
@@ -575,10 +575,11 @@ final class Templates {
 		if ( $error instanceof WP_Error ) {
 			return $error;
 		}
-		// Guests and coordinates belong to the value they came with.
+		// Guests, coordinates and addresses belong to the value they came with.
 		foreach ( array_keys( $override_values ) as $key ) {
 			$field_id = (int) substr( $key, 6 );
-			unset( $template_values[ PersonGuests::key( $field_id ) ], $template_values[ PlaceValue::coords_key( $field_id ) ] );
+			unset( $template_values[ PersonGuests::key( $field_id ) ] );
+			$template_values = array_diff_key( $template_values, array_flip( PlaceValue::detail_keys( $field_id ) ) );
 		}
 		$field_values = self::without_hidden_links( array_merge( $template_values, $override_values ) );
 
@@ -652,13 +653,13 @@ final class Templates {
 
 		foreach ( $values as $key => $value ) {
 			$guests_of = PersonGuests::field_id_for_key( $key );
-			$coords_of = PlaceValue::field_id_for_coords_key( $key );
-			if ( $guests_of > 0 || $coords_of > 0 ) {
-				// Coordinates without their place say nothing.
+			$place_of  = PlaceValue::field_id_for_key( $key );
+			if ( $guests_of > 0 || $place_of > 0 ) {
+				// Coordinates or an address without their place say nothing.
 				$has_owner = $guests_of > 0
 					? 'person' === (string) get_post_meta( $guests_of, 'type', true )
-					: PlaceValue::TYPE === (string) get_post_meta( $coords_of, 'type', true ) && '' !== (string) ( $values[ 'field-' . $coords_of ] ?? '' );
-				if ( '' !== $value && $has_owner && isset( $field_ids[ $guests_of + $coords_of ] ) ) {
+					: PlaceValue::TYPE === (string) get_post_meta( $place_of, 'type', true ) && '' !== (string) ( $values[ 'field-' . $place_of ] ?? '' );
+				if ( '' !== $value && $has_owner && isset( $field_ids[ $guests_of + $place_of ] ) ) {
 					$next[ $key ] = $value;
 				}
 				continue;

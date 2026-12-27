@@ -48,10 +48,6 @@ jest.mock( '../../../src/components/rowDetailUtils', () => ( {
 	usesHydratedValue: ( field ) => field.cortextFieldType === 'relation',
 } ) );
 
-jest.mock( '../../../src/utils/place', () => ( {
-	placeCoordsKey: ( id ) => `${ id }-coords`,
-} ) );
-
 // The real carriesRevisionMeta, without the editor stores its module reads.
 jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
 jest.mock( '../../../src/lock-unlock', () => ( {

@@ -290,7 +290,7 @@ final class Document {
 
 	/**
 	 * Returns the `field-<id>` meta keys a document carries in REST `meta`,
-	 * plus `place-coords-<id>` for its places and, for editors,
+	 * plus `place-coords-<id>` and `place-address-<id>` for its places and, for editors,
 	 * `person-guests-<id>` for its person properties.
 	 * `field-<id>` is registered on every `crtxt_document`, so without this the
 	 * response would carry every collection's fields on every document. A row
@@ -345,7 +345,7 @@ final class Document {
 	}
 
 	/**
-	 * Returns the `field-<id>` and `place-coords-<id>` meta keys a document
+	 * Returns the `field-<id>`, `place-coords-<id>` and `place-address-<id>` meta keys a document
 	 * showing the given collections carries in REST `meta`: the settable fields
 	 * of each collection the request may access.
 	 *
@@ -376,7 +376,7 @@ final class Document {
 				}
 				$keys[ 'field-' . $field_id ] = true;
 				if ( PlaceValue::TYPE === $field_type ) {
-					$keys[ PlaceValue::coords_key( (int) $field_id ) ] = true;
+					$keys += array_fill_keys( PlaceValue::detail_keys( (int) $field_id ), true );
 				}
 				// Guests can carry emails, so only editors get them raw. Everyone
 				// else reads guests by name from the person value.
@@ -1206,17 +1206,17 @@ final class Document {
 				)
 			);
 		}
-		if ( PlaceValue::TYPE === $type ) {
+		foreach ( PlaceValue::TYPE === $type ? PlaceValue::detail_keys( $field_id ) : array() as $key ) {
 			register_post_meta(
 				self::POST_TYPE,
-				PlaceValue::coords_key( $field_id ),
+				$key,
 				array(
 					'type'              => 'string',
 					'single'            => true,
 					'show_in_rest'      => true,
 					'revisions_enabled' => true,
 					'auth_callback'     => '__return_true',
-					'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
+					'sanitize_callback' => array( PlaceValue::class, 'normalize' ),
 				)
 			);
 		}
@@ -1265,13 +1265,13 @@ final class Document {
 		if ( str_starts_with( $key, 'field-' ) ) {
 			return (int) substr( $key, 6 );
 		}
-		$field_id = PlaceValue::field_id_for_coords_key( $key );
+		$field_id = PlaceValue::field_id_for_key( $key );
 		return $field_id > 0 ? $field_id : PersonGuests::field_id_for_key( $key );
 	}
 
 	/**
 	 * Field ID => meta key for every property key in a `meta` payload: each
-	 * `field-<id>` value, each place's `place-coords-<id>` and each person
+	 * `field-<id>` value, each place's `place-coords-<id>` and `place-address-<id>` and each person
 	 * property's `person-guests-<id>`.
 	 *
 	 * @param array<string,mixed> $meta Meta payload from the REST request.
@@ -1290,7 +1290,7 @@ final class Document {
 
 	/**
 	 * Returns a `WP_Error` when `$meta` carries property keys (`field-<id>`,
-	 * `place-coords-<id>`, `person-guests-<id>`) for fields that do not
+	 * `place-coords-<id>`, `place-address-<id>`, `person-guests-<id>`) for fields that do not
 	 * belong to a collection the document shows, otherwise null. Documents
 	 * without traits reject any field meta; the others only accept meta for
 	 * fields attached to one of the collections they show.
@@ -1691,25 +1691,28 @@ final class Document {
 		}
 		$meta = array_diff_key( $meta, $id_values );
 
-		// Coordinates belong to the place text they were found for. A new
-		// text without new coordinates clears the old ones.
-		$cleared_coords = false;
+		// Coordinates and the address belong to the place text they came with.
+		// A new text without new ones clears them.
+		$cleared_details = false;
 		foreach ( $meta as $key => $value ) {
 			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
 				continue;
 			}
-			$field_id   = (int) substr( $key, 6 );
-			$coords_key = PlaceValue::coords_key( $field_id );
+			$field_id = (int) substr( $key, 6 );
+			$missing  = array_filter(
+				array_diff( PlaceValue::detail_keys( $field_id ), array_keys( $meta ) ),
+				static fn( string $detail_key ): bool => metadata_exists( 'post', $post_id, $detail_key )
+			);
 			if ( $field_id < 1
-				|| array_key_exists( $coords_key, $meta )
+				|| array() === $missing
 				|| PlaceValue::TYPE !== (string) get_post_meta( $field_id, 'type', true )
 				|| TextValue::normalize( $value ) === (string) get_post_meta( $post_id, $key, true ) ) {
 				continue;
 			}
-			$meta[ $coords_key ] = null;
-			$cleared_coords      = true;
+			$meta           += array_fill_keys( $missing, null );
+			$cleared_details = true;
 		}
-		if ( $cleared_coords ) {
+		if ( $cleared_details ) {
 			$request->set_param( 'meta', $meta );
 		}
 

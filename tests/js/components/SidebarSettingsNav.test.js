@@ -38,6 +38,7 @@ jest.mock( '@wordpress/icons', () => ( {
 	chevronLeft: 'chevron-left',
 	chevronRight: 'chevron-right',
 	globe: 'globe',
+	mapMarker: 'map-marker',
 	plugins: 'plugins',
 	upload: 'upload',
 } ) );
@@ -119,6 +120,26 @@ describe( 'SidebarSettingsNav', () => {
 
 		expect(
 			screen.queryByRole( 'button', { name: 'Usage statistics' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'only shows Maps when settings can be managed', () => {
+		const { rerender } = render(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Maps' } ) );
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'settings/maps' },
+		} );
+
+		mockCanManageSettings = false;
+		rerender(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Maps' } )
 		).not.toBeInTheDocument();
 	} );
 

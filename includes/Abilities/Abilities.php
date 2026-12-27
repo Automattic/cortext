@@ -437,7 +437,10 @@ final class Abilities {
 				'operators'  => $field['operators'],
 			);
 			if ( PlaceValue::TYPE === get_post_meta( $field['id'], 'type', true ) ) {
-				$properties[ array_key_last( $properties ) ]['coords_key'] = PlaceValue::coords_key( $field['id'] );
+				$properties[ array_key_last( $properties ) ] += array(
+					'coords_key'  => PlaceValue::coords_key( $field['id'] ),
+					'address_key' => PlaceValue::address_key( $field['id'] ),
+				);
 			}
 		}
 

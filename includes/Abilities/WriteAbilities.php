@@ -82,7 +82,7 @@ final class WriteAbilities {
 		);
 		$properties = array(
 			'type'        => 'object',
-			'description' => __( 'Property values keyed by property key (field-<id>), as cortext/collections-query returns them, when its fields include "properties", for each collection the document is in and the ones those are a kind of. A select or multiselect takes the value of an option, not its label; cortext/collection-documents-query returns them in fields. A place also takes its coordinates as "lat,lon" under the coords_key listed with it; changing the place without them clears the old ones.', 'cortext' ),
+			'description' => __( 'Property values keyed by property key (field-<id>), as cortext/collections-query returns them, when its fields include "properties", for each collection the document is in and the ones those are a kind of. A select or multiselect takes the value of an option, not its label; cortext/collection-documents-query returns them in fields. A place also takes its coordinates as "lat,lon" under the coords_key listed with it, and its address under the address_key; changing the place without them clears the old ones.', 'cortext' ),
 		);
 		$parent     = array(
 			'type'        => 'integer',

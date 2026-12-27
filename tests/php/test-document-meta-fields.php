@@ -332,18 +332,21 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		$field_id = $this->create_field( 'place' );
 		add_post_meta( $this->ids['collection_a'], 'cortext_fields', (string) $field_id );
 		( new Document() )->register_field_meta();
-		$key    = 'field-' . $field_id;
-		$coords = PlaceValue::coords_key( $field_id );
+		$key     = 'field-' . $field_id;
+		$coords  = PlaceValue::coords_key( $field_id );
+		$address = PlaceValue::address_key( $field_id );
 
 		$found = $this->put(
 			$this->ids['row_a'],
 			array(
-				$key    => 'Lisbon',
-				$coords => '38.72230 , -9.1393',
+				$key     => 'Lisbon',
+				$coords  => '38.72230 , -9.1393',
+				$address => "Rua Augusta\n1",
 			)
 		);
 		$this->assertSame( 200, $found->get_status() );
 		$this->assertSame( '38.7223,-9.1393', $found->get_data()['meta'][ $coords ] );
+		$this->assertSame( 'Rua Augusta 1', $found->get_data()['meta'][ $address ] );
 
 		$same = $this->put( $this->ids['row_a'], array( $key => 'Lisbon' ) );
 		$this->assertSame( 200, $same->get_status() );
@@ -361,6 +364,7 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 
 		unregister_meta_key( 'post', $key, Document::POST_TYPE );
 		unregister_meta_key( 'post', $coords, Document::POST_TYPE );
+		$this->assertSame( '', get_post_meta( $this->ids['row_a'], $address, true ) );
 	}
 
 	public function test_visitors_read_only_what_a_documents_public_page_shows(): void {

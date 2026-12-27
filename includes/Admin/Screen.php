@@ -24,6 +24,7 @@ use Cortext\Rest\TourController;
 use Cortext\SampleContent;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
+use Cortext\Runtime\OpenStreetMap;
 use Cortext\Runtime\UsageStats;
 use Cortext\Theming\CanvasStyles;
 use Cortext\Theming\Preferences;
@@ -114,7 +115,7 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,menuSlug:string,sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,menuSlug:string,openStreetMap:array{enabled:bool},sampleContent:bool,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,decided:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
@@ -128,6 +129,7 @@ final class Screen {
 			// The sidebar's Published row is there from the first paint.
 			'hasPublished'  => ( new Documents() )->has_published(),
 			'menuSlug'      => self::MENU_SLUG,
+			'openStreetMap' => ( new OpenStreetMap() )->to_client_settings(),
 			'sampleContent' => SampleContent::exists(),
 			'tour'          => ( new TourController() )->get_state( get_current_user_id() ),
 			'usageStats'    => $usage->to_client_settings() + array(

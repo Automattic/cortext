@@ -1162,10 +1162,9 @@ describe( 'RowProperties', () => {
 			expect.stringContaining( 'mlat=40.4168&mlon=-3.7038' )
 		);
 
-		fireEvent.change(
-			screen.getByRole( 'searchbox', { name: 'Search for a place' } ),
-			{ target: { value: 'Porto' } }
-		);
+		fireEvent.change( screen.getByRole( 'searchbox', { name: 'Place' } ), {
+			target: { value: 'Porto' },
+		} );
 		await act( async () => {
 			fireEvent.click(
 				screen.getByRole( 'button', { name: 'Use “Porto”' } )
@@ -1175,7 +1174,14 @@ describe( 'RowProperties', () => {
 		expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
 			'postType',
 			expect.any( String ),
-			{ id: 99, meta: { 'field-8': 'Porto', 'place-coords-8': '' } },
+			{
+				id: 99,
+				meta: {
+					'field-8': 'Porto',
+					'place-coords-8': '',
+					'place-address-8': '',
+				},
+			},
 			{ throwOnError: true }
 		);
 		// While it saves, the link already follows the new place.

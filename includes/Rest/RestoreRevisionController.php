@@ -463,7 +463,7 @@ final class RestoreRevisionController {
 				$field['relation'] = $prepared;
 			}
 			if ( PlaceValue::TYPE === $field_type ) {
-				$field['coords'] = $this->place_coords_restore( $post_id, $revision_id, $field_id, $values );
+				$field['details'] = $this->place_details_restore( $post_id, $revision_id, $field_id, $values );
 			}
 			if ( 'person' === $field_type ) {
 				// Guests live beside the people the field stores, and come back
@@ -477,28 +477,31 @@ final class RestoreRevisionController {
 	}
 
 	/**
-	 * Returns the coordinates to restore with a place, or null to keep the
-	 * live ones.
+	 * Returns the coordinates and address to restore with a place, by meta
+	 * key, leaving out the ones to keep as they are.
 	 *
-	 * Coordinates belong to the place text they were found for, as in
-	 * Document's REST write path. Revisions stored before coordinates were
-	 * revisioned carry none: those keep the live coordinates when the text
-	 * stays the same and clear them when it changes.
+	 * They belong to the place text they came with, as in Document's REST
+	 * write path. Revisions stored before they were revisioned carry none:
+	 * those keep the live ones when the text stays the same and clear them
+	 * when it changes.
 	 *
 	 * @param int     $post_id     Document being restored.
 	 * @param int     $revision_id Revision being restored.
 	 * @param int     $field_id    Place field ID.
 	 * @param mixed[] $values      Place text stored on the revision.
-	 * @return mixed[]|null
+	 * @return array<string,mixed[]>
 	 */
-	private function place_coords_restore( int $post_id, int $revision_id, int $field_id, array $values ): ?array {
-		$coords = get_post_meta( $revision_id, PlaceValue::coords_key( $field_id ), false );
-		if ( array() !== $coords ) {
-			return $coords;
-		}
-
+	private function place_details_restore( int $post_id, int $revision_id, int $field_id, array $values ): array {
 		$live_text = (string) get_post_meta( $post_id, Relations::meta_key( $field_id ), true );
-		return TextValue::normalize( $values[0] ?? '' ) === $live_text ? null : array();
+		$same_text = TextValue::normalize( $values[0] ?? '' ) === $live_text;
+		$details   = array();
+		foreach ( PlaceValue::detail_keys( $field_id ) as $key ) {
+			$stored = get_post_meta( $revision_id, $key, false );
+			if ( array() !== $stored || ! $same_text ) {
+				$details[ $key ] = $stored;
+			}
+		}
+		return $details;
 	}
 
 	/**
@@ -581,12 +584,8 @@ final class RestoreRevisionController {
 					Relations::meta_key( $field_id ),
 					$field['values']
 				);
-				if ( isset( $field['coords'] ) ) {
-					$this->replace_meta_values(
-						$post_id,
-						PlaceValue::coords_key( $field_id ),
-						$field['coords']
-					);
+				foreach ( $field['details'] ?? array() as $detail_key => $stored ) {
+					$this->replace_meta_values( $post_id, $detail_key, $stored );
 				}
 				if ( isset( $field['guests'] ) ) {
 					$this->replace_meta_values(
