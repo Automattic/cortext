@@ -19,6 +19,7 @@ namespace Cortext\PostType;
 defined( 'ABSPATH' ) || exit;
 
 use WP_Post;
+use WP_Query;
 
 final class DocumentAddress {
 
@@ -34,7 +35,7 @@ final class DocumentAddress {
 		add_filter( 'attachment_link', array( $this, 'attachment_link' ), 10, 2 );
 		add_filter( 'get_the_guid', array( $this, 'guid' ), 10, 2 );
 		add_filter( 'block_core_breadcrumbs_items', array( $this, 'breadcrumbs' ) );
-		add_filter( 'request', array( $this, 'resolve' ) );
+		add_action( 'pre_get_posts', array( $this, 'resolve' ) );
 		// Before WordPress's own redirects and the desktop app's.
 		add_action( 'template_redirect', array( $this, 'redirect_to_current' ), 9 );
 
@@ -109,18 +110,22 @@ final class DocumentAddress {
 	}
 
 	/**
-	 * Finds the document an address asks for.
+	 * Finds the document an address asks for, in every query that looks one up
+	 * by its path: the page itself and WordPress's search for the post behind an
+	 * address.
 	 *
 	 * An address with a name the viewer can't see gets the same answer as one
 	 * with an invented name.
 	 *
-	 * @param array<string,mixed> $vars Query vars of the request.
-	 * @return array<string,mixed>
+	 * @param WP_Query $query Query about to run.
 	 */
-	public function resolve( array $vars ): array {
-		$path = $vars[ Document::POST_TYPE ] ?? '';
+	public function resolve( WP_Query $query ): void {
+		$path = $query->get( Document::POST_TYPE );
+		if ( '' === $path && in_array( Document::POST_TYPE, (array) $query->get( 'post_type' ), true ) ) {
+			$path = $query->get( 'pagename' );
+		}
 		if ( ! is_string( $path ) || '' === $path ) {
-			return $vars;
+			return;
 		}
 
 		$post  = self::find( $path );
@@ -128,23 +133,24 @@ final class DocumentAddress {
 		if ( null !== $post && ! ( self::can_open( $post ) && ( ! $named || self::can_open_above( $post ) ) ) ) {
 			$post = null;
 		}
-		if ( null !== $post && $named ) {
+		if ( $query->is_main_query() ) {
 			$this->requested = $path;
-			return $vars;
+		}
+		if ( null !== $post && $named ) {
+			return;
 		}
 		if ( $named ) {
 			$post = self::find_public_by_name( $path );
 		}
 
-		unset( $vars[ Document::POST_TYPE ], $vars['post_type'], $vars['name'] );
-		if ( null === $post ) {
-			return array( 'error' => '404' ) + $vars;
+		foreach ( array( Document::POST_TYPE, 'pagename', 'name' ) as $name ) {
+			$query->set( $name, '' );
 		}
-		$this->requested = $path;
-		return array(
-			'post_type' => Document::POST_TYPE,
-			'p'         => $post->ID,
-		) + $vars;
+		$query->set( 'post_type', Document::POST_TYPE );
+		$query->set( 'p', $post->ID ?? 0 );
+		if ( null === $post ) {
+			$query->set( 'post__in', array( 0 ) );
+		}
 	}
 
 	/**
@@ -163,7 +169,7 @@ final class DocumentAddress {
 
 		$address = is_embed() ? (string) get_post_embed_url( $post ) : (string) get_permalink( $post );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only carries the visitor's own parameters over.
-		$args = array_diff_key( wp_unslash( $_GET ), array( Document::POST_TYPE => true ) );
+		$args = array_diff_key( wp_unslash( $_GET ), array_flip( array( Document::POST_TYPE, 'post_type', 'pagename', 'name', 'p' ) ) );
 		if ( wp_safe_redirect( array() === $args ? $address : add_query_arg( urlencode_deep( $args ), $address ) ) ) {
 			exit;
 		}

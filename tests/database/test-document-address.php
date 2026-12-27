@@ -166,7 +166,19 @@ final class Test_Document_Address extends TestCase {
 		$this->create( 'Twice', 'publish', $this->upper );
 		$this->create( 'Twice', 'publish', $this->setup );
 
-		$this->assertSame( $this->visit( $second ), $this->visit( sprintf( $first, $this->upper ) ) );
+		$first = sprintf( $first, $this->upper );
+		$this->assertSame( $this->visit( $second ), $this->visit( $first ) );
+
+		$find = static fn( string $address ): int => url_to_postid( home_url( (string) wp_parse_url( $address, PHP_URL_PATH ) ) );
+		$this->assertSame( $find( $second ), $find( $first ) );
+	}
+
+	public function test_wordpress_finds_the_document_behind_an_address(): void {
+		$this->assertSame( $this->setup, url_to_postid( home_url( "/cortext/{$this->setup}/setup/" ) ) );
+		$this->assertSame( $this->setup, url_to_postid( home_url( '/cortext/upper-level/setup/' ) ) );
+
+		$this->set_status( $this->upper, 'publish' );
+		$this->assertSame( $this->setup, url_to_postid( home_url( '/cortext/upper-level/setup/' ) ) );
 	}
 
 	public static function pairs(): array {
@@ -177,6 +189,8 @@ final class Test_Document_Address extends TestCase {
 			'the one above'       => array( '/cortext/upper-level/', '/cortext/invented/' ),
 			'its number'          => array( '/cortext/%d/upper-level/', '/cortext/99999999/upper-level/' ),
 			'its number, no name' => array( '/cortext/%d/', '/cortext/99999999/' ),
+			'as a page name'      => array( '/page/1/?post_type=crtxt_document&pagename=upper-level/setup', '/page/1/?post_type=crtxt_document&pagename=invented/setup' ),
+			'with its number too' => array( '/page/1/?post_type=crtxt_document&p=%d&pagename=upper-level/setup', '/page/1/?post_type=crtxt_document&p=99999999&pagename=invented/setup' ),
 			'invented child'      => array( '/cortext/upper-level/nothing/', '/cortext/invented/nothing/' ),
 		);
 	}
@@ -267,6 +281,7 @@ final class Test_Document_Address extends TestCase {
 
 		$this->assertStringContainsString( "/cortext/{$this->setup}/setup/", $menu );
 		$this->assertStringNotContainsString( 'upper-level', $menu );
+		$this->assertStringNotContainsString( 'upper-level', apply_filters( 'wp_nav_menu', $link, (object) array() ) );
 	}
 
 	/**
@@ -286,6 +301,7 @@ final class Test_Document_Address extends TestCase {
 		$wp_the_query = new \WP_Query();
 		$wp_query     = $wp_the_query;
 		$wp->query_posts();
+		$wp->handle_404();
 		if ( ! is_singular() ) {
 			$this->assertTrue( is_404() );
 			return array( 0, '' );
