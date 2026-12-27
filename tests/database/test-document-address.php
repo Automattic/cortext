@@ -37,7 +37,7 @@ final class Test_Document_Address extends TestCase {
 
 	protected function setUp(): void {
 		$this->upper = $this->create( 'Upper level', 'private' );
-		$this->setup = $this->create( 'Setup', 'publish', $this->upper );
+		$this->setup = $this->create( 'Setup', 'publish', $this->upper, 'One<!--nextpage-->Two' );
 		$this->tools = $this->create( 'Tools', 'publish', $this->setup );
 	}
 
@@ -151,6 +151,7 @@ final class Test_Document_Address extends TestCase {
 		$this->assertSame( array( $this->setup, $current ), $this->visit( '/cortext/upper-level/setup/' ) );
 		$this->assertSame( array( $this->setup, $current . 'embed/' ), $this->visit( '/cortext/upper-level/setup/embed/' ) );
 		$this->assertSame( array( $this->setup, $current . '?view=two' ), $this->visit( '/cortext/upper-level/setup/?view=two' ) );
+		$this->assertSame( array( $this->setup, $current . '?page=2' ), $this->visit( '/cortext/upper-level/setup/2/' ) );
 	}
 
 	/**

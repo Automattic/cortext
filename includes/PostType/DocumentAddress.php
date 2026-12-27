@@ -170,6 +170,9 @@ final class DocumentAddress {
 		$address = is_embed() ? (string) get_post_embed_url( $post ) : (string) get_permalink( $post );
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only carries the visitor's own parameters over.
 		$args = array_diff_key( wp_unslash( $_GET ), array_flip( array( Document::POST_TYPE, 'post_type', 'pagename', 'name', 'p' ) ) );
+		if ( (int) get_query_var( 'page' ) > 1 ) {
+			$args['page'] = get_query_var( 'page' );
+		}
 		if ( wp_safe_redirect( array() === $args ? $address : add_query_arg( urlencode_deep( $args ), $address ) ) ) {
 			exit;
 		}
