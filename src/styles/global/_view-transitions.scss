@@ -85,7 +85,7 @@
 }
 
 :root[data-cortext-view-transition="reveal-old-canvas"]::view-transition-old(cortext-canvas) {
-	animation: cortext-reveal-old-canvas 180ms ease-out both;
+	animation: cortext-reveal-old-canvas 120ms ease-out both;
 }
 
 :root[data-cortext-view-transition="hold-old-canvas"]::view-transition-new(cortext-canvas),
@@ -191,7 +191,7 @@
 }
 
 :root[data-cortext-view-transition="reveal-old-canvas"]::view-transition-old(cortext-row-detail-surface) {
-	animation: cortext-reveal-old-canvas 180ms ease-out both;
+	animation: cortext-reveal-old-canvas 120ms ease-out both;
 }
 
 ::view-transition-group(cortext-row-detail-overlay) {

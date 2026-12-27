@@ -2473,20 +2473,11 @@ export default function CollectionDataViews( {
 		// can reveal an empty DataViews shell. Row errors count as ready so the
 		// error can render.
 		if ( isResolving || ( ! rowsResolved && ! rowError ) ) {
-			return undefined;
+			return;
 		}
 
-		let cancelled = false;
-		async function signalReady() {
-			await afterNextPaint();
-			if ( ! cancelled ) {
-				onReady?.( collectionId );
-			}
-		}
-		signalReady();
-		return () => {
-			cancelled = true;
-		};
+		// The canvas waits for the next paint itself before it reveals.
+		onReady?.( collectionId );
 	}, [ collectionId, isResolving, onReady, rowError, rowsResolved ] );
 
 	// tech-debt.md#td-gutenberg-scrollbar-select: Gutenberg selects on any mousedown that bubbles up.
