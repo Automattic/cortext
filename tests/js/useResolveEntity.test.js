@@ -1,7 +1,8 @@
 /**
  * Tests for `src/router/useResolveEntity.js`: the document URI resolver,
  * URI builders, and `parseIdFromUri` extractor. `@wordpress/api-fetch` is
- * mocked so each case controls the REST responses (locator + record fetch).
+ * mocked so each case controls the REST responses. The locator and the record
+ * have a mock each, because the hook asks for both at once.
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -20,8 +21,20 @@ import {
 	useResolveDocument,
 } from '../../src/router/useResolveEntity';
 
+const locatorFetch = jest.fn();
+const recordFetch = jest.fn();
+
 beforeEach( () => {
-	apiFetch.mockReset();
+	const notFound = { data: { status: 404 } };
+	locatorFetch.mockReset().mockRejectedValue( notFound );
+	recordFetch.mockReset().mockRejectedValue( notFound );
+	apiFetch
+		.mockReset()
+		.mockImplementation( ( options ) =>
+			options.path.startsWith( '/cortext/v1/documents/' )
+				? locatorFetch( options )
+				: recordFetch( options )
+		);
 } );
 
 describe( 'parseIdFromUri', () => {
@@ -101,21 +114,20 @@ describe( 'useResolveDocument', () => {
 	} );
 
 	it( 'reports a row as outside the page tree', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 43,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				slug: 'dune',
-				trait_ids: [ 12 ],
-				in_tree: false,
-			} )
-			.mockResolvedValueOnce( {
-				id: 43,
-				slug: 'dune',
-				parent: 0,
-				type: 'crtxt_document',
-			} );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 43,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			slug: 'dune',
+			trait_ids: [ 12 ],
+			in_tree: false,
+		} );
+		recordFetch.mockResolvedValueOnce( {
+			id: 43,
+			slug: 'dune',
+			parent: 0,
+			type: 'crtxt_document',
+		} );
 
 		const { result } = renderHook( () => useResolveDocument( 'dune-43' ) );
 
@@ -128,20 +140,19 @@ describe( 'useResolveDocument', () => {
 	} );
 
 	it( 'discovers rest_base via locator and fetches the record', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 42,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				slug: 'about-us',
-				trait_ids: [],
-			} )
-			.mockResolvedValueOnce( {
-				id: 42,
-				slug: 'about-us',
-				parent: 0,
-				type: 'crtxt_document',
-			} );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 42,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			slug: 'about-us',
+			trait_ids: [],
+		} );
+		recordFetch.mockResolvedValueOnce( {
+			id: 42,
+			slug: 'about-us',
+			parent: 0,
+			type: 'crtxt_document',
+		} );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'about-us-42' )
@@ -174,17 +185,16 @@ describe( 'useResolveDocument', () => {
 	} );
 
 	it( 'reports a document the user cannot open as forbidden', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 42,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [],
-			} )
-			.mockRejectedValueOnce( {
-				code: 'rest_forbidden_context',
-				data: { status: 403 },
-			} );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 42,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [],
+		} );
+		recordFetch.mockRejectedValueOnce( {
+			code: 'rest_forbidden_context',
+			data: { status: 403 },
+		} );
 
 		const { result } = renderHook( () => useResolveDocument( '42' ) );
 
@@ -196,7 +206,7 @@ describe( 'useResolveDocument', () => {
 	} );
 
 	it( 'keeps a missing document as not found', async () => {
-		apiFetch.mockRejectedValueOnce( {
+		locatorFetch.mockRejectedValueOnce( {
 			code: 'cortext_document_not_found',
 			data: { status: 404 },
 		} );
@@ -211,20 +221,19 @@ describe( 'useResolveDocument', () => {
 	} );
 
 	it( 'exposes the parent trait ids for rows', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 96,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				slug: 'demo-workspace',
-				trait_ids: [ 7 ],
-			} )
-			.mockResolvedValueOnce( {
-				id: 96,
-				slug: 'demo-workspace',
-				parent: 0,
-				type: 'crtxt_document',
-			} );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 96,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			slug: 'demo-workspace',
+			trait_ids: [ 7 ],
+		} );
+		recordFetch.mockResolvedValueOnce( {
+			id: 96,
+			slug: 'demo-workspace',
+			parent: 0,
+			type: 'crtxt_document',
+		} );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'demo-workspace-96' )
@@ -251,16 +260,15 @@ describe( 'useResolveDocument', () => {
 			parent: 0,
 			type: 'crtxt_document',
 		};
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 96,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [ 7, 8 ],
-			} )
-			.mockResolvedValueOnce( entity )
-			.mockReturnValueOnce( refreshedLocator )
-			.mockResolvedValueOnce( entity );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 96,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [ 7, 8 ],
+		} );
+		recordFetch.mockResolvedValueOnce( entity );
+		locatorFetch.mockReturnValueOnce( refreshedLocator );
+		recordFetch.mockResolvedValueOnce( entity );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'demo-workspace-96' )
@@ -276,7 +284,8 @@ describe( 'useResolveDocument', () => {
 		expect( result.current.entity ).toEqual( entity );
 		expect( result.current.traitIds ).toEqual( [ 8 ] );
 		expect( result.current.isResolving ).toBe( true );
-		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 2 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 2 );
 
 		act( () =>
 			resolveRefreshedLocator( {
@@ -292,7 +301,8 @@ describe( 'useResolveDocument', () => {
 
 		expect( result.current.entity ).toEqual( entity );
 		expect( result.current.traitIds ).toEqual( [ 8 ] );
-		expect( apiFetch ).toHaveBeenCalledTimes( 4 );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 2 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'keeps the mounted document when background locator validation fails', async () => {
@@ -302,15 +312,16 @@ describe( 'useResolveDocument', () => {
 			parent: 0,
 			type: 'crtxt_document',
 		};
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 96,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [ 7, 8 ],
-			} )
-			.mockResolvedValueOnce( entity )
-			.mockRejectedValueOnce( new Error( 'locator unavailable' ) );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 96,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [ 7, 8 ],
+		} );
+		recordFetch.mockResolvedValueOnce( entity );
+		locatorFetch.mockRejectedValueOnce(
+			new Error( 'locator unavailable' )
+		);
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'demo-workspace-96' )
@@ -327,7 +338,8 @@ describe( 'useResolveDocument', () => {
 		expect( result.current.entity ).toEqual( entity );
 		expect( result.current.traitIds ).toEqual( [ 8 ] );
 		expect( result.current.notFound ).toBe( false );
-		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 2 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'keeps the mounted document when its background entity fetch fails', async () => {
@@ -337,21 +349,20 @@ describe( 'useResolveDocument', () => {
 			parent: 0,
 			type: 'crtxt_document',
 		};
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 96,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [ 7, 8 ],
-			} )
-			.mockResolvedValueOnce( entity )
-			.mockResolvedValueOnce( {
-				id: 96,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [ 8 ],
-			} )
-			.mockRejectedValueOnce( new Error( 'entity unavailable' ) );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 96,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [ 7, 8 ],
+		} );
+		recordFetch.mockResolvedValueOnce( entity );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 96,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [ 8 ],
+		} );
+		recordFetch.mockRejectedValueOnce( new Error( 'entity unavailable' ) );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'demo-workspace-96' )
@@ -368,7 +379,8 @@ describe( 'useResolveDocument', () => {
 		expect( result.current.entity ).toEqual( entity );
 		expect( result.current.traitIds ).toEqual( [ 8 ] );
 		expect( result.current.notFound ).toBe( false );
-		expect( apiFetch ).toHaveBeenCalledTimes( 4 );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 2 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'ignores a locator response that predates the membership change', async () => {
@@ -382,27 +394,30 @@ describe( 'useResolveDocument', () => {
 			parent: 0,
 			type: 'crtxt_document',
 		};
-		apiFetch
-			.mockReturnValueOnce( staleLocator )
-			.mockResolvedValueOnce( {
-				id: 96,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [ 8 ],
-			} )
+		locatorFetch.mockReturnValueOnce( staleLocator );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 96,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [ 8 ],
+		} );
+		recordFetch
+			.mockResolvedValueOnce( { ...entity, slug: 'old-name' } )
 			.mockResolvedValueOnce( entity );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'demo-workspace-96' )
 		);
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 1 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 1 );
 
 		act( () => notifyDocumentLocatorChanged( 96, [ 8 ] ) );
 		await waitFor( () =>
 			expect( result.current.isResolving ).toBe( false )
 		);
 		expect( result.current.traitIds ).toEqual( [ 8 ] );
-		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 2 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 2 );
 
 		await act( async () => {
 			resolveStaleLocator( {
@@ -414,12 +429,91 @@ describe( 'useResolveDocument', () => {
 		} );
 
 		expect( result.current.traitIds ).toEqual( [ 8 ] );
-		// The stale locator must not launch its own record request.
-		expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+		// Neither the stale locator nor the record asked for with it is used.
+		expect( result.current.entity ).toEqual( entity );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 2 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'asks for the record without waiting for the locator', async () => {
+		locatorFetch.mockReturnValueOnce( new Promise( () => {} ) );
+		recordFetch.mockResolvedValueOnce( { id: 42, slug: 'about-us' } );
+
+		const { result } = renderHook( () => useResolveDocument( '42' ) );
+		await act( async () => {} );
+
+		expect( recordFetch ).toHaveBeenCalledTimes( 1 );
+		// The locator still decides whether there is a document to show.
+		expect( result.current.isResolving ).toBe( true );
+		expect( result.current.entity ).toBeNull();
+	} );
+
+	it( 'reads the record again when the locator names another rest_base', async () => {
+		const record = { id: 42, slug: 'about-us', type: 'other' };
+		locatorFetch.mockResolvedValueOnce( {
+			id: 42,
+			type: 'other',
+			rest_base: 'others',
+			trait_ids: [],
+		} );
+		recordFetch
+			.mockRejectedValueOnce( { data: { status: 404 } } )
+			.mockResolvedValueOnce( record );
+
+		const { result } = renderHook( () => useResolveDocument( '42' ) );
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+
+		expect( recordFetch.mock.calls[ 1 ][ 0 ].path ).toMatch(
+			/^\/wp\/v2\/others\/42\?/
+		);
+		expect( result.current.entity ).toEqual( record );
+		expect( result.current.notFound ).toBe( false );
+	} );
+
+	it( 'ignores the first document when another one is opened before it answers', async () => {
+		let resolveFirstLocator;
+		let resolveFirstRecord;
+		const locator = ( id ) => ( {
+			id,
+			rest_base: 'crtxt_documents',
+			trait_ids: [],
+		} );
+		locatorFetch
+			.mockReturnValueOnce(
+				new Promise( ( resolve ) => {
+					resolveFirstLocator = resolve;
+				} )
+			)
+			.mockResolvedValueOnce( locator( 43 ) );
+		recordFetch
+			.mockReturnValueOnce(
+				new Promise( ( resolve ) => {
+					resolveFirstRecord = resolve;
+				} )
+			)
+			.mockResolvedValueOnce( { id: 43, slug: 'second' } );
+
+		const { result, rerender } = renderHook(
+			( { uri } ) => useResolveDocument( uri ),
+			{ initialProps: { uri: 'first-42' } }
+		);
+		rerender( { uri: 'second-43' } );
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+		await act( async () => {
+			resolveFirstRecord( { id: 42, slug: 'first' } );
+			resolveFirstLocator( locator( 42 ) );
+		} );
+
+		expect( result.current.id ).toBe( 43 );
+		expect( result.current.entity.slug ).toBe( 'second' );
 	} );
 
 	it( 'sets notFound when the locator rejects (id unknown or not a document)', async () => {
-		apiFetch.mockRejectedValueOnce( new Error( 'boom' ) );
+		locatorFetch.mockRejectedValueOnce( new Error( 'boom' ) );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'broken-99' )
@@ -431,19 +525,19 @@ describe( 'useResolveDocument', () => {
 
 		expect( result.current.notFound ).toBe( true );
 		expect( result.current.entity ).toBeNull();
-		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( locatorFetch ).toHaveBeenCalledTimes( 1 );
+		expect( recordFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'sets notFound when the record fetch rejects after a successful locate', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 42,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [],
-				slug: 'about-us',
-			} )
-			.mockRejectedValueOnce( new Error( 'no record' ) );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 42,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [],
+			slug: 'about-us',
+		} );
+		recordFetch.mockRejectedValueOnce( new Error( 'no record' ) );
 
 		const { result } = renderHook( () =>
 			useResolveDocument( 'about-us-42' )
@@ -458,20 +552,19 @@ describe( 'useResolveDocument', () => {
 	} );
 
 	it( 'does not refetch when the uri rewrites to a canonical form for the same id', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				id: 42,
-				type: 'crtxt_document',
-				rest_base: 'crtxt_documents',
-				trait_ids: [],
-				slug: '',
-			} )
-			.mockResolvedValueOnce( {
-				id: 42,
-				slug: '',
-				parent: 0,
-				type: 'crtxt_document',
-			} );
+		locatorFetch.mockResolvedValueOnce( {
+			id: 42,
+			type: 'crtxt_document',
+			rest_base: 'crtxt_documents',
+			trait_ids: [],
+			slug: '',
+		} );
+		recordFetch.mockResolvedValueOnce( {
+			id: 42,
+			slug: '',
+			parent: 0,
+			type: 'crtxt_document',
+		} );
 
 		const { result, rerender } = renderHook(
 			( { uri } ) => useResolveDocument( uri ),

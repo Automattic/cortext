@@ -136,7 +136,7 @@ beforeEach( () => {
 			const doc = DOCUMENTS[ locator[ 1 ] ];
 			return doc
 				? Promise.resolve( {
-						rest_base: 'crtxt_document',
+						rest_base: 'crtxt_documents',
 						trait_ids: doc.traitIds,
 				  } )
 				: Promise.reject( { code: 'cortext_document_not_found' } );
@@ -153,8 +153,11 @@ beforeEach( () => {
 				  } )
 				: Promise.reject( { code: 'rest_post_invalid_id' } );
 		}
-		const record = path.match( /^\/wp\/v2\/crtxt_document\/(\d+)/ );
+		const record = path.match( /^\/wp\/v2\/crtxt_documents\/(\d+)/ );
 		const id = Number( record[ 1 ] );
+		if ( ! DOCUMENTS[ id ] ) {
+			return Promise.reject( { code: 'rest_post_invalid_id' } );
+		}
 		return Promise.resolve( {
 			id,
 			slug: DOCUMENTS[ id ].slug,
