@@ -62,6 +62,7 @@ import {
 import {
 	BOARD_LAYOUT_TYPE,
 	CALENDAR_LAYOUT_TYPE,
+	DATA_VIEW_FIELD_LAYOUT_TYPES,
 	isCortextLayout,
 } from '../../components/dataViewLayouts';
 import {
@@ -272,8 +273,15 @@ function CollectionInspectorControls( {
 	if ( isOwner && ! hasResolvedRef.current ) {
 		return null;
 	}
-	const visibleFieldIds = view?.fields ?? [];
 	const activeLayoutType = view?.type ?? 'table';
+	// The table keeps its columns in `view.fields`; the other layouts each
+	// keep their own list.
+	const hasOwnFields =
+		DATA_VIEW_FIELD_LAYOUT_TYPES.includes( activeLayoutType );
+	const visibleFieldIds =
+		( hasOwnFields
+			? view?.fieldsByType?.[ activeLayoutType ]
+			: view?.fields ) ?? [];
 	const activeLayout = {
 		...( view?.layoutByType?.[ activeLayoutType ] ?? {} ),
 		...( view?.layout ?? {} ),
@@ -287,7 +295,7 @@ function CollectionInspectorControls( {
 		CALENDAR_LAYOUT_TYPE,
 	].includes( activeLayoutType );
 
-	// Checked fields follow the table order. Unchecked fields keep schema order.
+	// Checked fields follow the layout's order. Unchecked fields keep schema order.
 	const visibleFieldsInOrder = visibleFieldIds
 		.map( ( id ) => availableFields.find( ( f ) => f.id === id ) )
 		.filter( Boolean );
@@ -334,7 +342,17 @@ function CollectionInspectorControls( {
 		} else {
 			nextFields = stripped;
 		}
-		onChangeView( { ...view, fields: nextFields } );
+		onChangeView(
+			hasOwnFields
+				? {
+						...view,
+						fieldsByType: {
+							...view.fieldsByType,
+							[ activeLayoutType ]: nextFields,
+						},
+				  }
+				: { ...view, fields: nextFields }
+		);
 	};
 
 	// When the data-view owns a collection canvas, its panels move to the
