@@ -24,6 +24,8 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Block\DataView;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Documents\MembershipReconciler;
+use Cortext\Documents\SearchFilters;
+use Cortext\Documents\SearchMatches;
 use Cortext\Documents\SearchText;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
@@ -37,6 +39,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use DateTimeZone;
 use WP_Error;
 use WP_Post;
 use WP_Query;
@@ -322,6 +325,16 @@ final class Documents {
 	 *   - `include_tables` (bool): include the tables each document shows.
 	 *   - `include_parent_title` (bool): include the title of the page each document is in.
 	 *   - `include_ancestors` (bool): include the live pages above each document.
+	 *   - `include_matches` (bool): include who created each document, when it was
+	 *     edited, whether it's archived, and where the search shows up in it
+	 *     (see `SearchMatches`).
+	 *
+	 * Filters, each one narrowing what the others leave:
+	 *   - `titles_only` (bool): search only titles.
+	 *   - `within` (int):       inside this page or collection, at any depth.
+	 *   - `author` (int):       created by this user.
+	 *   - `edited`, `created` (string): in a period of `SearchFilters`.
+	 *   - `public` (bool):      published and without a password.
 	 *
 	 * @param array<string,mixed> $args
 	 * @return array{documents: array<int,array<string,mixed>>, total: int}
@@ -364,6 +377,17 @@ final class Documents {
 			$query_args['author'] = get_current_user_id();
 		}
 
+		$author = (int) ( $args['author'] ?? 0 );
+		if ( $author > 0 ) {
+			if ( ! $can_edit_others && get_current_user_id() !== $author ) {
+				return array(
+					'documents' => array(),
+					'total'     => 0,
+				);
+			}
+			$query_args['author'] = $author;
+		}
+
 		if ( '' === $search ) {
 			// No search: most recently modified first, by id within the same
 			// second so pages never overlap.
@@ -378,19 +402,26 @@ final class Documents {
 			$query_args['s'] = $search;
 		}
 
-		$search_filter = $this->build_search_filter( $search );
+		$titles_only   = '' !== $search && ! empty( $args['titles_only'] );
+		$search_filter = $this->build_search_filter( $search, $titles_only );
 		if ( null !== $search_filter ) {
 			add_filter( 'posts_search', $search_filter, 10, 2 );
 		}
 
-		$orderby_filter = $this->build_search_orderby_filter( $search );
+		$orderby_filter = $this->build_search_orderby_filter( $search, $titles_only );
 		if ( null !== $orderby_filter ) {
 			add_filter( 'posts_search_orderby', $orderby_filter, 10, 2 );
 		}
 
-		$join_filter = '' === $search ? null : fn( string $join ): string => $join . $this->search_text->join();
+		$join_filter = '' === $search || $titles_only ? null : fn( string $join ): string => $join . $this->search_text->join();
 		if ( null !== $join_filter ) {
 			add_filter( 'posts_join', $join_filter );
+		}
+
+		$filters_sql  = $this->filters_sql( $args, $statuses );
+		$where_filter = '' === $filters_sql ? null : static fn( string $where ): string => $where . $filters_sql;
+		if ( null !== $where_filter ) {
+			add_filter( 'posts_where', $where_filter );
 		}
 
 		$query = new WP_Query( $query_args );
@@ -409,6 +440,9 @@ final class Documents {
 		if ( null !== $join_filter ) {
 			remove_filter( 'posts_join', $join_filter );
 		}
+		if ( null !== $where_filter ) {
+			remove_filter( 'posts_where', $where_filter );
+		}
 
 		$ids = array_map( 'intval', $query->posts );
 		if ( $paged_in_sql ) {
@@ -416,7 +450,7 @@ final class Documents {
 		} else {
 			if ( ! $can_edit_all ) {
 				// `edit_post` reads each post, and lifecycle statuses from meta.
-				_prime_post_caches( $ids, false, $is_lifecycle_listing );
+				_prime_post_caches( $ids, false, $is_lifecycle_listing || in_array( self::STATUS_ARCHIVED, $statuses, true ) );
 				$ids = array_values(
 					array_filter(
 						$ids,
@@ -431,14 +465,21 @@ final class Documents {
 		}
 		_prime_post_caches( $page_ids );
 
-		$opts      = array(
+		$opts    = array(
 			'include_excerpt'      => ! empty( $args['include_excerpt'] ),
 			'include_tables'       => ! empty( $args['include_tables'] ),
 			'include_parent_title' => ! empty( $args['include_parent_title'] ),
 			'include_trash_meta'   => $is_trash,
 			'include_archive_meta' => $is_archived,
 			'include_ancestors'    => ! empty( $args['include_ancestors'] ),
+			// Archived rows went along with their collection.
+			'include_retired'      => in_array( self::STATUS_ARCHIVED, $statuses, true ),
 		);
+		$matches = null;
+		if ( ! empty( $args['include_matches'] ) ) {
+			$matches = new SearchMatches( $this, $this->rows_filter_query, $search );
+			cache_users( array_map( static fn( int $id ): int => (int) get_post_field( 'post_author', $id ), $page_ids ) );
+		}
 		$documents = array();
 		if ( $opts['include_ancestors'] ) {
 			self::prime_parents( $page_ids );
@@ -450,6 +491,12 @@ final class Documents {
 			}
 			$document = $this->format_document( $post, $opts );
 			if ( null !== $document ) {
+				if ( null !== $matches ) {
+					$document['author']   = SearchFilters::person( (int) $post->post_author );
+					$document['edited']   = $this->format_gmt_date( $post->post_modified_gmt );
+					$document['archived'] = self::STATUS_ARCHIVED === $post->post_status;
+					$document['matches']  = $matches->find( $post, $titles_only );
+				}
 				$documents[] = $document;
 			}
 		}
@@ -458,6 +505,34 @@ final class Documents {
 			'documents' => $documents,
 			'total'     => $total,
 		);
+	}
+
+	/**
+	 * SQL for the filters of `list()` that `WP_Query` doesn't take.
+	 *
+	 * @param array<string,mixed> $args     Arguments of `list()`.
+	 * @param string[]            $statuses Statuses listed.
+	 */
+	private function filters_sql( array $args, array $statuses ): string {
+		global $wpdb;
+
+		$sql     = '';
+		$edited  = SearchFilters::start_of( (string) ( $args['edited'] ?? '' ) );
+		$created = SearchFilters::start_of( (string) ( $args['created'] ?? '' ) );
+		if ( null !== $edited ) {
+			$sql .= $wpdb->prepare( " AND {$wpdb->posts}.post_modified_gmt >= %s", $edited->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' ) );
+		}
+		if ( null !== $created ) {
+			// Drafts have no `post_date_gmt`.
+			$sql .= $wpdb->prepare( " AND {$wpdb->posts}.post_date >= %s", $created->format( 'Y-m-d H:i:s' ) );
+		}
+		if ( ! empty( $args['public'] ) ) {
+			$sql .= " AND {$wpdb->posts}.post_status = 'publish' AND {$wpdb->posts}.post_password = ''";
+		}
+		if ( (int) ( $args['within'] ?? 0 ) > 0 ) {
+			$sql .= ' AND ' . ( new SearchFilters( $this ) )->within_sql( (int) $args['within'], $statuses );
+		}
+		return $sql;
 	}
 
 	/**
@@ -585,7 +660,7 @@ final class Documents {
 	 * `edit_post` away from such a user (the XML-RPC guard does, but XML-RPC
 	 * requests never list here); a new caller or filter has to keep both true.
 	 */
-	private static function can_edit_all(): bool {
+	public static function can_edit_all(): bool {
 		$caps = get_post_type_object( Document::POST_TYPE )->cap;
 		return current_user_can( $caps->edit_others_posts )
 			&& current_user_can( $caps->edit_private_posts )
@@ -650,7 +725,11 @@ final class Documents {
 			// live collection or Favorites/Recents would retain an orphaned row.
 			if (
 				count( $collections ) === 0
-				&& ( ! empty( $opts['include_trash_meta'] ) || ! empty( $opts['include_archive_meta'] ) )
+				&& (
+					! empty( $opts['include_trash_meta'] )
+					|| ! empty( $opts['include_archive_meta'] )
+					|| ( ! empty( $opts['include_retired'] ) && self::STATUS_ARCHIVED === $post->post_status )
+				)
 			) {
 				$collections = $this->find_traits_for_document( $post );
 			}
@@ -1667,11 +1746,23 @@ final class Documents {
 	 * Without any such property in the workspace, the terms are the ones
 	 * WordPress found, so quotes and excluded words keep working there.
 	 *
-	 * @param string $search Trimmed search string.
+	 * @param string $search      Trimmed search string.
+	 * @param bool   $titles_only Whether to search only titles.
 	 */
-	private function build_search_filter( string $search ): ?callable {
+	private function build_search_filter( string $search, bool $titles_only ): ?callable {
 		if ( '' === $search ) {
 			return null;
+		}
+
+		if ( $titles_only ) {
+			return static function () use ( $search ): string {
+				global $wpdb;
+				$sql = '';
+				foreach ( (array) preg_split( '/\s+/', $search ) as $term ) {
+					$sql .= $wpdb->prepare( " AND {$wpdb->posts}.post_title LIKE %s", '%' . $wpdb->esc_like( $term ) . '%' );
+				}
+				return $sql;
+			};
 		}
 
 		$row_text_keys = $this->collect_row_text_keys();
@@ -1779,9 +1870,10 @@ final class Documents {
 	 * that, so pages never overlap. WordPress appends its own `post_date`
 	 * order after this one, which changes nothing.
 	 *
-	 * @param string $search Trimmed search string.
+	 * @param string $search      Trimmed search string.
+	 * @param bool   $titles_only Whether to search only titles.
 	 */
-	private function build_search_orderby_filter( string $search ): ?callable {
+	private function build_search_orderby_filter( string $search, bool $titles_only ): ?callable {
 		if ( '' === $search ) {
 			return null;
 		}
@@ -1789,13 +1881,16 @@ final class Documents {
 		return function (
 			string $search_orderby,
 			WP_Query $wp_query
-		) use ( $search ): string {
+		) use (
+			$search,
+			$titles_only
+): string {
 			unset( $wp_query, $search_orderby );
 
 			global $wpdb;
 			$like_prefix   = $wpdb->esc_like( $search ) . '%';
 			$like_anywhere = '%' . $wpdb->esc_like( $search ) . '%';
-			$in_text       = $this->search_text->matches( $like_anywhere );
+			$in_text       = $titles_only ? '1 = 0' : $this->search_text->matches( $like_anywhere );
 
 			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			return $wpdb->prepare(
