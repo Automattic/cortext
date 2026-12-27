@@ -276,7 +276,7 @@ function openingActionNames( record ) {
 	if ( definesTrait( record ) ) {
 		return [
 			'cortext/action/new-row',
-			'cortext/action/visibility',
+			'cortext/action/share',
 			'cortext/action/add-property',
 			...FALLBACK_ACTIONS,
 		];
@@ -285,7 +285,7 @@ function openingActionNames( record ) {
 		isInTree( record )
 			? 'cortext/action/new-document-inside'
 			: 'cortext/action/new-row',
-		'cortext/action/visibility',
+		'cortext/action/share',
 		'cortext/action/show-in-graph',
 		...FALLBACK_ACTIONS,
 	];
@@ -482,7 +482,7 @@ function CommandPaletteContents( {
 					? documentTitle( record )
 					: null,
 			hint:
-				command.name === 'cortext/action/visibility'
+				command.name === 'cortext/action/share'
 					? visibilityHint( record )
 					: null,
 			run: () => command.callback( { close } ),

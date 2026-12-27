@@ -56,11 +56,22 @@
 
 	.cortext-share__title {
 		font-size: 15px;
+
+		// It takes focus so it's read, and has nothing to press.
+		&:focus {
+			outline: none;
+		}
 	}
 
 	p + p {
 		margin-block-start: $grid-unit-05;
 	}
+}
+
+.cortext-share__header {
+	display: flex;
+	gap: $grid-unit-05;
+	align-items: center;
 }
 
 .cortext-share__web {
@@ -107,13 +118,16 @@
 	border-block-start: $border-width solid var(--cortext-chrome-border);
 
 	ul {
-		margin-block: $grid-unit-10;
+		margin-block-start: $grid-unit-15;
+	}
+}
+
+.cortext-share__people,
+.cortext-share__all {
+
+	ul {
 		padding: 0;
 		list-style: none;
-	}
-
-	ul:last-child {
-		margin-block-end: 0;
 	}
 
 	li {
@@ -130,8 +144,75 @@
 	min-width: 0;
 	color: var(--cortext-text-strong);
 
-	span {
+	span,
+	small {
 		color: var(--cortext-text-muted);
+		font-size: inherit;
+	}
+
+	strong {
+		font-weight: 600;
+	}
+
+	strong,
+	small {
+		display: block;
+	}
+}
+
+.cortext-share__access {
+	flex: none;
+	color: var(--cortext-text-muted);
+}
+
+:root[data-cortext-interface] .cortext-share__everyone.components-button {
+	// Its background reaches past the text, which stays in line with the rest.
+	gap: $grid-unit-10;
+	width: calc(100% + #{$grid-unit-20});
+	height: auto;
+	margin: -$grid-unit-10;
+	padding: $grid-unit-10;
+	font-weight: 400;
+	line-height: 1.4;
+	text-align: start;
+	white-space: normal;
+
+	> svg {
+		flex: none;
+		margin-inline: -$grid-unit-05;
+		color: var(--cortext-text-muted);
+	}
+}
+
+.cortext-share__avatars {
+	display: flex;
+	flex: none;
+
+	> * {
+		box-sizing: content-box;
+		border: 2px solid var(--cortext-shell-surface);
+	}
+
+	> * + * {
+		// Mostly the border, so the letters stay in sight.
+		margin-inline-start: -$grid-unit-05 * 1.5;
+	}
+}
+
+.cortext-share__all {
+	margin-block-start: $grid-unit-15;
+}
+
+.cortext-share__scroll {
+	// The same height for every search, so the panel stays where it is.
+	height: min(320px, 45vh);
+	margin-block-start: $grid-unit-10;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+
+	&:focus-visible {
+		outline: var(--cortext-focus-ring);
+		outline-offset: -2px;
 	}
 }
 

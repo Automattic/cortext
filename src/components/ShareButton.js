@@ -1,11 +1,17 @@
-import { Button, Dropdown, Spinner } from '@wordpress/components';
+import { Button, Dropdown } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useRef, useState } from '@wordpress/element';
-import { __, _n, sprintf } from '@wordpress/i18n';
-import { Icon, external, globe } from '@wordpress/icons';
+import { useEffect, useRef, useState } from '@wordpress/element';
+import { __, isRTL, sprintf } from '@wordpress/i18n';
+import {
+	Icon,
+	chevronLeft,
+	chevronRight,
+	external,
+	globe,
+} from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 import { useNavigate } from '@tanstack/react-router';
 
@@ -27,9 +33,13 @@ import {
 import { getReadOnlyState } from '../documents/readOnly';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
 import { isPublicWebAffordancesEnabled } from '../settings';
-import { hiddenCount, useDocumentPeople } from './documentVisibility';
-import { InitialsAvatar } from './fields/PersonChips';
 import { useCopyToClipboard } from './paletteCommandUtils';
+import SharePeople, {
+	AllPeople,
+	countLabel,
+	groupLabel,
+	useDocumentPeople,
+} from './SharePeople';
 import './ShareButton.scss';
 
 /**
@@ -46,6 +56,50 @@ export default function ShareButton( {
 	disabled = false,
 	unavailable,
 } ) {
+	if ( ! isPublicWebAffordancesEnabled() ) {
+		return null;
+	}
+	return (
+		<Share
+			postId={ postId }
+			disabled={ disabled }
+			renderToggle={ ( { isOpen, onToggle, visibility } ) => {
+				const isSeen = isSeenByVisitors( visibility );
+				return (
+					<Button
+						className={
+							'cortext-share' + ( isSeen ? ' is-public' : '' )
+						}
+						size="compact"
+						icon={ isSeen ? globe : undefined }
+						label={ __( 'Share', 'cortext' ) }
+						description={ visibilityLabel( visibility ) }
+						showTooltip
+						aria-haspopup="dialog"
+						aria-expanded={ isOpen }
+						onClick={ onToggle }
+						{ ...unavailable }
+					>
+						{ __( 'Share', 'cortext' ) }
+					</Button>
+				);
+			} }
+		/>
+	);
+}
+
+/**
+ * The Share panel of a document, in the `Dropdown` of whatever opens it.
+ *
+ * @param {Object}   props
+ * @param {number}   props.postId       Document.
+ * @param {boolean}  props.disabled     Whether the document can't change now.
+ * @param {Function} props.renderToggle Renders the toggle; also gets `visibility`.
+ * @param {?Object}  props.anchor       Where the panel goes, without a toggle.
+ * @param {?boolean} props.open         Whether it's open, when controlled.
+ * @param {Function} props.onToggle     Called when it opens or closes.
+ */
+export function Share( { postId, ...props } ) {
 	const record = useSelect(
 		( select ) =>
 			postId
@@ -57,27 +111,27 @@ export default function ShareButton( {
 				: null,
 		[ postId ]
 	);
-
-	if ( ! record || ! isPublicWebAffordancesEnabled() ) {
+	if ( ! record ) {
 		return null;
 	}
 	return (
 		<DocumentsProvider>
-			<Share
-				key={ postId }
-				record={ record }
-				disabled={ disabled }
-				unavailable={ unavailable }
-			/>
+			<ShareDropdown key={ postId } record={ record } { ...props } />
 		</DocumentsProvider>
 	);
 }
 
-function Share( { record, disabled, unavailable } ) {
+function ShareDropdown( {
+	record,
+	disabled = false,
+	renderToggle,
+	anchor,
+	open,
+	onToggle,
+} ) {
 	const { id } = record;
 	const visibility = useVisibility( record );
-	const isSeen = isSeenByVisitors( visibility );
-	const titleId = useInstanceId( Share, 'cortext-share-title' );
+	const titleId = useInstanceId( ShareDropdown, 'cortext-share-title' );
 
 	const actions = useDocumentActions();
 	const { createErrorNotice } = useDispatch( noticesStore );
@@ -117,6 +171,8 @@ function Share( { record, disabled, unavailable } ) {
 
 	return (
 		<Dropdown
+			open={ open }
+			onToggle={ onToggle }
 			// Focus starts on the panel, away from Publish, so pressing Enter
 			// twice doesn't publish.
 			focusOnMount
@@ -126,49 +182,98 @@ function Share( { record, disabled, unavailable } ) {
 				className: 'cortext-share__popover',
 				role: 'dialog',
 				'aria-labelledby': titleId,
+				...( anchor && { anchor } ),
 			} }
-			renderToggle={ ( { isOpen, onToggle } ) => (
-				<Button
-					className={
-						'cortext-share' + ( isSeen ? ' is-public' : '' )
-					}
-					size="compact"
-					icon={ isSeen ? globe : undefined }
-					label={ __( 'Share', 'cortext' ) }
-					description={ visibilityLabel( visibility ) }
-					showTooltip
-					aria-haspopup="dialog"
-					aria-expanded={ isOpen }
-					onClick={ onToggle }
-					{ ...unavailable }
-				>
-					{ __( 'Share', 'cortext' ) }
-				</Button>
-			) }
+			renderToggle={ ( args ) => renderToggle( { ...args, visibility } ) }
 			renderContent={ ( { onClose } ) => (
-				<div className="cortext-share__panel">
-					<h2 id={ titleId } className="cortext-share__title">
-						{ __( 'Share', 'cortext' ) }
-					</h2>
-					<p className="cortext-share__lead">
-						{ definesTrait( record )
-							? __( 'Who can see this collection', 'cortext' )
-							: __( 'Who can see this document', 'cortext' ) }
-					</p>
-					<Web
-						record={ record }
-						visibility={ visibility }
-						webRef={ webRef }
-						isBusy={ isBusy }
-						disabled={ disabled || isLockedByOther }
-						onPublish={ () => setPublished( true ) }
-						onUnpublish={ () => setPublished( false ) }
-						onClose={ onClose }
-					/>
-					<People postId={ id } />
-				</div>
+				<SharePanel record={ record } titleId={ titleId }>
+					{ isPublicWebAffordancesEnabled() ? (
+						<Web
+							record={ record }
+							visibility={ visibility }
+							webRef={ webRef }
+							isBusy={ isBusy }
+							disabled={ disabled || isLockedByOther }
+							onPublish={ () => setPublished( true ) }
+							onUnpublish={ () => setPublished( false ) }
+							onClose={ onClose }
+						/>
+					) : null }
+				</SharePanel>
 			) }
 		/>
+	);
+}
+
+function SharePanel( { record, titleId, children } ) {
+	const people = useDocumentPeople( record.id );
+	const [ isListOpen, setIsListOpen ] = useState( false );
+	const titleRef = useRef( null );
+	const rowRef = useRef( null );
+	const wasListOpenRef = useRef( false );
+
+	// The pressed button goes away, so focus goes to the list's title, and
+	// back to the row that opened it.
+	useEffect( () => {
+		if ( isListOpen !== wasListOpenRef.current ) {
+			wasListOpenRef.current = isListOpen;
+			( isListOpen ? titleRef : rowRef ).current?.focus();
+		}
+	}, [ isListOpen ] );
+
+	const isCollection = definesTrait( record );
+	let title = __( 'Share', 'cortext' );
+	let lead = isCollection
+		? __( 'Who can see this collection', 'cortext' )
+		: __( 'Who can see this document', 'cortext' );
+	if ( isListOpen ) {
+		title = groupLabel( people.data );
+		const count = countLabel( people.data.total, people.data.hasMore );
+		lead = isCollection
+			? sprintf(
+					/* translators: %s: number of people, like "200 people" */
+					__( '%s can edit this collection', 'cortext' ),
+					count
+			  )
+			: sprintf(
+					/* translators: %s: number of people, like "200 people" */
+					__( '%s can edit this document', 'cortext' ),
+					count
+			  );
+	}
+
+	return (
+		<div className="cortext-share__panel">
+			<div className="cortext-share__header">
+				{ isListOpen ? (
+					<Button
+						className="cortext-share__back"
+						size="small"
+						icon={ isRTL() ? chevronRight : chevronLeft }
+						label={ __( 'Back', 'cortext' ) }
+						onClick={ () => setIsListOpen( false ) }
+					/>
+				) : null }
+				<h2
+					ref={ titleRef }
+					id={ titleId }
+					className="cortext-share__title"
+					tabIndex={ -1 }
+				>
+					{ title }
+				</h2>
+			</div>
+			<p className="cortext-share__lead">{ lead }</p>
+			{ isListOpen ? <AllPeople postId={ record.id } /> : null }
+			<div hidden={ isListOpen }>
+				{ children }
+				<SharePeople
+					{ ...people }
+					rowRef={ rowRef }
+					onOpenList={ () => setIsListOpen( true ) }
+				/>
+			</div>
+		</div>
 	);
 }
 
@@ -409,113 +514,6 @@ function UnpublishQuestion( { postId } ) {
 				) }
 			</p>
 			<p role="status">{ shownIn }</p>
-		</>
-	);
-}
-
-function People( { postId } ) {
-	const { status, data } = useDocumentPeople( postId );
-	let content = null;
-	if ( status === 'loading' ) {
-		content = <Spinner />;
-	} else if ( status === 'error' ) {
-		content = (
-			<p>
-				{ __( "Couldn't load who can see this document.", 'cortext' ) }
-			</p>
-		);
-	} else {
-		content = <PeopleList data={ data } />;
-	}
-	return (
-		<section className="cortext-share__people">
-			<h3>{ __( 'People in this workspace', 'cortext' ) }</h3>
-			{ content }
-		</section>
-	);
-}
-
-function PeopleList( { data } ) {
-	const people = data.groups
-		.flatMap( ( group ) => group.users )
-		.sort(
-			( a, b ) =>
-				Number( b.isCurrentUser ) - Number( a.isCurrentUser ) ||
-				a.name.localeCompare( b.name )
-		);
-	const hidden = data.groups.reduce(
-		( total, group ) => total + hiddenCount( group ),
-		0
-	);
-	if (
-		people.length === 1 &&
-		people[ 0 ].isCurrentUser &&
-		hidden === 0 &&
-		! data.truncated
-	) {
-		return <p>{ __( 'Only you', 'cortext' ) }</p>;
-	}
-
-	// Some roles open only the documents they create.
-	const others = people.filter( ( person ) => ! person.seesWorkspace );
-	let access = __(
-		'They have access to the whole workspace, not only this document.',
-		'cortext'
-	);
-	if ( others.length === 1 && others[ 0 ].isCurrentUser ) {
-		access = __(
-			'Everyone else has access to the whole workspace, not only this document.',
-			'cortext'
-		);
-	} else if ( others.length > 0 ) {
-		access = sprintf(
-			/* translators: %s: names of people, separated by commas */
-			__(
-				'Everyone except %s has access to the whole workspace, not only this document.',
-				'cortext'
-			),
-			others.map( ( { name } ) => name ).join( ', ' )
-		);
-	}
-
-	return (
-		<>
-			<p>{ access }</p>
-			<ul>
-				{ people.map( ( person ) => (
-					<li key={ person.id }>
-						<InitialsAvatar name={ person.name } />
-						<span className="cortext-share__name">
-							{ person.name }
-							{ person.isCurrentUser ? (
-								<>
-									{ ' ' }
-									<span>{ __( '(You)', 'cortext' ) }</span>
-								</>
-							) : null }
-						</span>
-						{ /* The list only has people who can edit it. */ }
-						<span>{ __( 'Can edit', 'cortext' ) }</span>
-					</li>
-				) ) }
-			</ul>
-			{ hidden > 0 ? (
-				<p>
-					{ sprintf(
-						/* translators: %d: number of people not listed */
-						_n( 'And %d more.', 'And %d more.', hidden, 'cortext' ),
-						hidden
-					) }
-				</p>
-			) : null }
-			{ data.truncated ? (
-				<p>
-					{ __(
-						'This site has a lot of people, so the list only covers some of them.',
-						'cortext'
-					) }
-				</p>
-			) : null }
 		</>
 	);
 }

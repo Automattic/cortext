@@ -308,7 +308,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 
 		return array_map(
 			static fn( WP_User $user ): int => (int) $user->ID,
-			array_slice( $users, ( max( 1, (int) ( $vars['paged'] ?? 1 ) ) - 1 ) * (int) $vars['number'], (int) $vars['number'] )
+			array_slice( $users, (int) $vars['offset'], (int) $vars['number'] )
 		);
 	}
 

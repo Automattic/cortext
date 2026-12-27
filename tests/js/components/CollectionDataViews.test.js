@@ -1425,7 +1425,7 @@ describe( 'CollectionDataViews archive actions', () => {
 			'lock-row',
 			'unlock-row',
 			'duplicate-row',
-			'row-visibility',
+			'share-row',
 			'archive-row',
 			'delete-row',
 		] );

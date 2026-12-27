@@ -5,6 +5,7 @@ import {
 	screen,
 	waitFor,
 } from '@testing-library/react';
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { useDispatch, useSelect } from '@wordpress/data';
 
@@ -12,6 +13,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
 	default: jest.fn(),
 } ) );
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
 	useDispatch: jest.fn(),
@@ -68,6 +70,7 @@ jest.mock( '../../../src/hooks/useCollectionDependentPages', () => ( {
 } ) );
 
 import ShareButton from '../../../src/components/ShareButton';
+import ShareHost, { openShare } from '../../../src/components/ShareHost';
 import { notePublicChange } from '../../../src/documents/publicStatus';
 
 const GIFTS = { id: 1, title: 'Gifts', path: 'gifts-1', public: true };
@@ -105,12 +108,15 @@ const me = {
 };
 const marta = { id: 2, name: 'Marta Ruiz', seesWorkspace: true };
 const jon = { id: 3, name: 'Jon Bakker', seesWorkspace: false };
-function mockPeople( users, more = {} ) {
+function mockPeople( people, more = {} ) {
 	apiFetch.mockImplementation( ( { path } ) =>
 		path.endsWith( '/visibility' )
 			? Promise.resolve( {
-					groups: [ { role: 'editor', total: users.length, users } ],
-					truncated: false,
+					total: people.length,
+					hasMore: false,
+					everyone: true,
+					people,
+					others: [],
 					...more,
 			  } )
 			: Promise.reject( new Error( path ) )
@@ -274,7 +280,7 @@ describe( 'ShareButton', () => {
 	} );
 
 	it( 'lists the people, you first, and says who only has their own documents', async () => {
-		mockPeople( [ jon, marta, me ] );
+		mockPeople( [ me, marta, jon ] );
 		await openWithPeople( 'Private' );
 		expect(
 			screen
@@ -291,23 +297,112 @@ describe( 'ShareButton', () => {
 	} );
 
 	it.each( [
-		[ [ me, marta ], {}, 'They have access to the whole workspace' ],
+		[ [ me, marta ], 'They have access to the whole workspace' ],
 		[
 			[ { ...me, seesWorkspace: false }, marta ],
-			{},
 			'Everyone else has access to the whole workspace',
 		],
-		[
-			[ me ],
-			{ groups: [ { role: 'editor', total: 14, users: [ me ] } ] },
-			'And 13 more.',
-		],
-		[ [ me ], { truncated: true }, 'only covers some of them' ],
-	] )( 'says what the people can see (%#)', async ( users, more, text ) => {
-		mockPeople( users, more );
+	] )( 'says what the people can see (%#)', async ( people, text ) => {
+		mockPeople( people );
 		await openWithPeople( 'Private' );
 		expect( panel() ).toHaveTextContent( text );
 		expect( panel() ).not.toHaveTextContent( 'Only you' );
+	} );
+
+	it.each( [
+		[ { total: 200 }, 'Everyone in this workspace 200 people Can edit' ],
+		[
+			{ total: 199, everyone: false },
+			'People in this workspace 199 people Can edit',
+		],
+		[
+			{ total: 300, everyone: false, hasMore: true },
+			'People in this workspace 300+ people Can edit',
+		],
+	] )( 'counts many people in one row (%#)', async ( more, name ) => {
+		mockPeople( [ me, marta ], more );
+		await openWithPeople( 'Private' );
+		expect( screen.getByRole( 'button', { name } ) ).toBeEnabled();
+		expect( screen.queryByRole( 'listitem' ) ).toBeNull();
+	} );
+
+	it( 'names apart who can edit it without opening the whole workspace', async () => {
+		mockPeople( [ me, marta ], { total: 41, others: [ jon ] } );
+		await openWithPeople( 'Private' );
+		expect(
+			screen.getByRole( 'button', {
+				name: 'People in this workspace 40 people Can edit',
+			} )
+		).toBeEnabled();
+		expect( screen.getByRole( 'listitem' ) ).toHaveTextContent(
+			"Jon BakkerCan't open every documentCan edit"
+		);
+	} );
+
+	it( 'opens the whole list in the panel, searches it and goes back', async () => {
+		const pages = {
+			'?search=&offset=0': { people: [ me ], next: 20 },
+			// Nobody in this page can edit it, and there are more.
+			'?search=&offset=20': { people: [], next: 40 },
+			'?search=&offset=40': { people: [ marta ], next: null },
+			'?search=jo&offset=0': { people: [ jon ], next: null },
+			'?search=zz&offset=0': { people: [], next: null },
+		};
+		const first = { total: 200, hasMore: false, everyone: true };
+		apiFetch.mockImplementation( async ( { path } ) =>
+			path.endsWith( '/visibility' )
+				? { ...first, people: [ me, marta ], others: [] }
+				: pages[ path.slice( path.indexOf( '?' ) ) ]
+		);
+		await openWithPeople( 'Private' );
+		const row = screen.getByRole( 'button', { name: /^Everyone in/ } );
+		await act( async () => fireEvent.click( row ) );
+
+		const list = screen.getByRole( 'dialog', {
+			name: 'Everyone in this workspace',
+		} );
+		expect( list ).toHaveTextContent( '200 people can edit this document' );
+		expect(
+			screen.getByRole( 'heading', { name: /^Everyone in/ } )
+		).toHaveFocus();
+		expect(
+			screen.queryByRole( 'group', { name: 'Anyone on the web' } )
+		).toBeNull();
+		await waitFor( () =>
+			expect( screen.getAllByRole( 'listitem' ) ).toHaveLength( 2 )
+		);
+		expect( speak ).not.toHaveBeenCalled();
+
+		const search = screen.getByRole( 'searchbox', {
+			name: 'Search people',
+		} );
+		fireEvent.change( search, { target: { value: 'jo' } } );
+		await waitFor( () =>
+			expect( screen.getByRole( 'listitem' ) ).toHaveTextContent(
+				"Jon BakkerCan't open every document"
+			)
+		);
+		expect( speak ).toHaveBeenLastCalledWith( '1 person found.' );
+		fireEvent.change( search, { target: { value: 'zz' } } );
+		await waitFor( () =>
+			expect( list ).toHaveTextContent( 'No people found.' )
+		);
+
+		await press( 'Back' );
+		expect( web() ).toBeInTheDocument();
+		expect( row ).toHaveFocus();
+	} );
+
+	it( 'loads the list again after a failure', async () => {
+		mockPeople( [ me, marta ], { total: 200 } );
+		await openWithPeople( 'Private' );
+		await press( /^Everyone in/ );
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
+			"Couldn't load the people."
+		);
+		apiFetch.mockResolvedValue( { people: [ me ], next: null } );
+		await press( 'Try again' );
+		expect( screen.getByRole( 'listitem' ) ).toHaveTextContent( 'Ana' );
 	} );
 
 	it( 'still shares when the people do not load', async () => {
@@ -363,5 +458,34 @@ describe( 'ShareButton', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Share' } )
 		).toHaveAccessibleDescription( 'Public through Gifts' );
+	} );
+} );
+
+describe( 'ShareHost', () => {
+	const share = ( id ) => act( async () => openShare( id ) );
+
+	it( 'opens the same panel from a menu, and closes it', async () => {
+		mockPeople( [ me ] );
+		render( <ShareHost /> );
+		expect( screen.queryByRole( 'dialog' ) ).toBeNull();
+
+		await share( undefined );
+		expect( screen.queryByRole( 'dialog' ) ).toBeNull();
+
+		await share( 7 );
+		expect( web() ).toHaveTextContent( "Can't see it" );
+		fireEvent.keyDown( panel(), { key: 'Escape', code: 'Escape' } );
+		await waitFor( () =>
+			expect( screen.queryByRole( 'dialog' ) ).toBeNull()
+		);
+	} );
+
+	it( 'shows only the people without public web features', async () => {
+		mockPublicWeb = false;
+		mockPeople( [ me ] );
+		render( <ShareHost /> );
+		await share( 7 );
+		expect( panel() ).toHaveTextContent( 'Only you' );
+		expect( panel() ).not.toHaveTextContent( 'Anyone on the web' );
 	} );
 } );

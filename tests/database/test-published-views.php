@@ -152,7 +152,6 @@ final class Test_Published_Views extends TestCase {
 		$page = self::create_document( 'Shop', 'publish', $block() );
 		$this->assertSame( array( 'Shop' ), $pages() );
 		$this->assertSame( array( 'Trips' => true ), $in() );
-		$this->assertCount( 1, PublicPlaces::showing_row( get_post( $row ) ) );
 
 		wp_update_post(
 			array(

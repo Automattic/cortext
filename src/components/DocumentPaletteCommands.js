@@ -36,7 +36,7 @@ import { undoAction } from '../documents/actions';
 import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
 import { computeDocumentUri, GRAPH_URI } from '../router/useResolveEntity';
 import CreatePaletteCommands from './CreatePaletteCommands';
-import { openDocumentVisibility } from './DocumentVisibilityHost';
+import { openShare } from './ShareHost';
 import {
 	ACTIVE_STATUSES,
 	CONTEXT,
@@ -159,11 +159,12 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			} ),
 	} );
 
-	const visibilityKeywords = useMemo(
+	const shareKeywords = useMemo(
 		() => [
 			__( 'access', 'cortext' ),
 			__( 'permissions', 'cortext' ),
-			__( 'share', 'cortext' ),
+			__( 'visibility', 'cortext' ),
+			__( 'who can see', 'cortext' ),
 		],
 		[]
 	);
@@ -180,16 +181,16 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	);
 
 	useCommand( {
-		name: 'cortext/action/visibility',
-		label: __( 'Who can see this document?', 'cortext' ),
-		keywords: visibilityKeywords,
+		name: 'cortext/action/share',
+		label: __( 'Share', 'cortext' ),
+		keywords: shareKeywords,
 		context: CONTEXT,
 		category: 'edit',
 		icon: peopleIcon,
 		disabled: ! permissions.canUpdate,
 		callback: ( { close } ) => {
 			close();
-			openDocumentVisibility( record.id );
+			openShare( record.id );
 		},
 	} );
 

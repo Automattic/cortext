@@ -45,16 +45,10 @@ final class Test_Public_Places extends BaseTestCase {
 		parent::tear_down();
 	}
 
-	public function test_a_private_row_shows_in_its_published_collections_with_or_without_a_title(): void {
+	public function test_says_which_of_a_rows_collections_visitors_see(): void {
 		$gifts   = $this->create_collection( 'Gifts', 'publish' );
 		$kitchen = $this->create_collection( 'Kitchen', 'private' );
 		$row     = $this->create_row( 'Moka pot', 'private', array( $gifts, $kitchen ) );
-		$new     = $this->create_row( '', 'private', array( $gifts ) );
-		$draft   = $this->create_row( 'Draft', 'draft', array( $gifts ) );
-
-		$this->assertSame( array( 'Gifts' ), $this->titles( PublicPlaces::showing_row( get_post( $row ) ) ) );
-		$this->assertSame( array( 'Gifts' ), $this->titles( PublicPlaces::showing_row( get_post( $new ) ) ) );
-		$this->assertSame( array(), PublicPlaces::showing_row( get_post( $draft ) ) );
 
 		$public = array_column( PublicPlaces::for_document( get_post( $row ) )['in'], 'public', 'title' );
 		ksort( $public );
@@ -68,17 +62,13 @@ final class Test_Public_Places extends BaseTestCase {
 	}
 
 	/**
-	 * Archived and trashed documents and collections.
+	 * Archived and trashed collections.
 	 *
 	 * @dataProvider retired_statuses
 	 *
-	 * @param string $status Status of the row, then of its collection.
+	 * @param string $status Status of the collection.
 	 */
-	public function test_retired_rows_and_collections_show_nothing( string $status ): void {
-		$gifts = $this->create_collection( 'Gifts', 'publish' );
-		$row   = $this->create_row( 'Moka pot', $status, array( $gifts ) );
-		$this->assertSame( array(), PublicPlaces::showing_row( get_post( $row ) ) );
-
+	public function test_retired_collections_show_nothing( string $status ): void {
 		$old   = $this->create_collection( 'Old', $status );
 		$other = $this->create_row( 'Teapot', 'private', array( $old ) );
 		$this->assertSame( array(), PublicPlaces::for_document( get_post( $other ) )['in'] );

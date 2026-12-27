@@ -150,19 +150,6 @@ final class PublicPlaces {
 	}
 
 	/**
-	 * The published collections where visitors see a document's row now.
-	 *
-	 * @param WP_Post $document Document.
-	 * @return array<int,array{id:int,title:string,path:string,public:bool}>
-	 */
-	public static function showing_row( WP_Post $document ): array {
-		if ( ! in_array( $document->post_status, array( 'private', 'publish' ), true ) ) {
-			return array();
-		}
-		return array_values( array_filter( self::collections_with( $document ), static fn( array $collection ): bool => $collection['public'] ) );
-	}
-
-	/**
 	 * Names, addresses and public state of the collections the user can know about.
 	 *
 	 * @param WP_Post[] $collections Collections.

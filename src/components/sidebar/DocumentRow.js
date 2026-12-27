@@ -24,7 +24,7 @@ import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
-import { openDocumentVisibility } from '../DocumentVisibilityHost';
+import { openShare } from '../ShareHost';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
 import { openHistory } from '../../hooks/historyRequest';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
@@ -632,11 +632,11 @@ export default function DocumentRow( {
 									<MenuItem
 										icon={ peopleIcon }
 										onClick={ () => {
-											openDocumentVisibility( recordId );
+											openShare( recordId );
 											onClose();
 										} }
 									>
-										{ __( 'Visibility', 'cortext' ) }
+										{ __( 'Share', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
 										icon={ archiveIcon }
