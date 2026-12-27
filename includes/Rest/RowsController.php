@@ -1631,8 +1631,10 @@ final class RowsController {
 	}
 
 	/**
-	 * Validates the row page size. Full row responses keep the existing cap, while
-	 * ID responses allow larger pages because they skip row formatting.
+	 * Validates the row page size. ID responses allow larger pages because they
+	 * skip row formatting. The `edit` context does too: in the app, a board or
+	 * calendar reads every document, and each page repeats the same query. That cap
+	 * stays low because each page also loads the text of its documents into memory.
 	 *
 	 * @param mixed           $value   Raw per_page value.
 	 * @param WP_REST_Request $request REST request.
@@ -1640,7 +1642,11 @@ final class RowsController {
 	 */
 	public function validate_per_page_param( mixed $value, WP_REST_Request $request ): bool|WP_Error {
 		$per_page = (int) $value;
-		$max      = 'ids' === (string) $request->get_param( 'shape' ) ? 1000 : 100;
+		$max      = match ( true ) {
+			'ids' === (string) $request->get_param( 'shape' ) => 1000,
+			'edit' === (string) $request->get_param( 'context' ) => 200,
+			default => 100,
+		};
 		if ( $per_page >= 1 && $per_page <= $max ) {
 			return true;
 		}

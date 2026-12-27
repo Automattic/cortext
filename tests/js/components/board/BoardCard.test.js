@@ -71,4 +71,13 @@ describe( 'BoardCard', () => {
 		).toBeNull();
 		expect( screen.getByText( 'Write spec' ) ).toBeInTheDocument();
 	} );
+
+	it( 'draws the handle as a single shape, to keep large boards light', () => {
+		renderCard();
+		expect(
+			screen
+				.getByRole( 'button', { name: 'Move: Write spec' } )
+				.querySelectorAll( 'svg *' )
+		).toHaveLength( 1 );
+	} );
 } );
