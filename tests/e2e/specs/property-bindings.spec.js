@@ -111,6 +111,94 @@ test.describe( 'Property bindings', () => {
 		}
 	} );
 
+	test( 'offers the properties of a template when they load after a block is selected', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let collection;
+		let field;
+		let template;
+
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `E2E Films ${ suffix }`, status: 'private' },
+			} );
+			field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Director', type: 'text' },
+			} );
+			template = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: '/cortext/v1/templates',
+					data: {
+						kind: 'row',
+						collection_id: collection.id,
+						title: `E2E Film template ${ suffix }`,
+						content:
+							'<!-- wp:paragraph --><p>Directed by</p><!-- /wp:paragraph -->',
+					},
+				} )
+			).template;
+
+			// Hold the properties until the paragraph is selected.
+			let release;
+			const held = new Promise( ( resolve ) => {
+				release = resolve;
+			} );
+			await page.route( /crtxt_fields/, async ( route ) => {
+				await held;
+				await route.continue();
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/templates/${ template.id }`
+			);
+			await page
+				.frameLocator( '[name="editor-canvas"]' )
+				.getByText( 'Directed by' )
+				.click();
+			await page.evaluate( () =>
+				window.wp.data
+					.dispatch( 'core/interface' )
+					.enableComplementaryArea(
+						'cortext',
+						'cortext/block-inspector'
+					)
+			);
+			await expect(
+				page.locator( '.block-editor-block-inspector' )
+			).toContainText( 'Paragraph' );
+			const attributes = page.getByRole( 'button', {
+				name: 'Attributes options',
+			} );
+			await expect( attributes ).toHaveCount( 0 );
+
+			release();
+			await expect( attributes ).toBeVisible();
+		} finally {
+			await page.unrouteAll( { behavior: 'ignoreErrors' } );
+			await deleteIfCreated(
+				requestUtils,
+				template && `/wp/v2/crtxt_templates/${ template.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				field && `/wp/v2/crtxt_fields/${ field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				collection && `/wp/v2/crtxt_documents/${ collection.id }`
+			);
+		}
+	} );
+
 	test( 'binds a block in a template, and each row made from it shows its own value', async ( {
 		admin,
 		page,

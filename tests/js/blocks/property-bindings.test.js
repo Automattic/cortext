@@ -1,10 +1,17 @@
+import { act, render } from '@testing-library/react';
 import {
 	registerBlockBindingsSource,
 	registerBlockType,
 } from '@wordpress/blocks';
+import {
+	createReduxStore,
+	createRegistry,
+	RegistryProvider,
+} from '@wordpress/data';
 
 import {
 	PROPERTY_BINDINGS_SOURCE,
+	PropertyBindingsFields,
 	propertyBindingsSource,
 } from '../../../src/blocks/property-bindings';
 import { selectRowPropertyState } from '../../../src/utils/rowPropertyFields';
@@ -19,6 +26,7 @@ jest.mock( '../../../src/lock-unlock', () => ( {
 jest.mock( '@wordpress/blocks', () => ( {
 	...jest.requireActual( '@wordpress/blocks' ),
 	registerBlockBindingsSource: jest.fn(),
+	unregisterBlockBindingsSource: jest.fn(),
 } ) );
 
 const ROW_ID = 7;
@@ -458,5 +466,59 @@ describe( 'cortext/property bindings source', () => {
 
 			expect( values ).toEqual( { content: '[Pages]', url: '' } );
 		} );
+	} );
+} );
+
+describe( 'PropertyBindingsFields', () => {
+	it( 'registers the source again only when the properties change', async () => {
+		// `makeSelect` returns new field records on every call, as core-data
+		// does when another collection's properties load.
+		const recordsFor = ( crtxtTrait ) =>
+			makeSelect( { id: ROW_ID, crtxt_trait: crtxtTrait } )();
+		const registry = createRegistry();
+		registry.register(
+			createReduxStore( 'core', {
+				reducer: ( state = { traits: [ TERM_ID ] }, action ) =>
+					action.type === 'SET' ? { traits: action.traits } : state,
+				actions: { set: ( traits ) => ( { type: 'SET', traits } ) },
+				selectors: Object.fromEntries(
+					[
+						'getEditedEntityRecord',
+						'getEntityRecord',
+						'getEntityRecords',
+						'hasFinishedResolution',
+					].map( ( name ) => [
+						name,
+						( state, ...args ) =>
+							recordsFor( state.traits )[ name ]( ...args ),
+					] )
+				),
+			} )
+		);
+		registry.register(
+			createReduxStore( 'core/editor', {
+				reducer: ( state = {} ) => state,
+				selectors: {
+					getCurrentPostId: () => ROW_ID,
+					getCurrentPostType: () => 'crtxt_document',
+				},
+			} )
+		);
+		const setTraits = ( traits ) =>
+			act( async () => registry.dispatch( 'core' ).set( traits ) );
+		registerBlockBindingsSource.mockClear();
+
+		render(
+			<RegistryProvider value={ registry }>
+				<PropertyBindingsFields />
+			</RegistryProvider>
+		);
+		expect( registerBlockBindingsSource ).toHaveBeenCalledTimes( 1 );
+
+		await setTraits( [ TERM_ID ] );
+		expect( registerBlockBindingsSource ).toHaveBeenCalledTimes( 1 );
+
+		await setTraits( [ TERM_ID, OTHER_TERM_ID ] );
+		expect( registerBlockBindingsSource ).toHaveBeenCalledTimes( 2 );
 	} );
 } );
