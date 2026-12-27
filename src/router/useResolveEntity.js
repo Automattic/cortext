@@ -6,12 +6,15 @@ import { useDocumentLocatorInvalidation } from '../hooks/documentLocatorInvalida
 // Only the trailing id is authoritative; the slug is cosmetic, so renames
 // don't break existing links and fresh drafts stay addressable as a bare id.
 //
-// Two REST round trips:
+// Two REST requests, sent together:
 //   1. `/cortext/v1/documents/<id>` returns the post type, rest_base, the
 //      collections the document belongs to (`trait_ids`) and whether it
 //      lives in the page tree (`in_tree`). A row lives only in its
 //      collections; a page keeps its place in the tree with or without them.
 //   2. `/wp/v2/<rest_base>/<id>` returns the record (slug, parent, meta).
+// The second goes out before the first says which rest_base to use, because
+// every document is a `crtxt_documents` record today. If the locator names
+// another one, the record is read again from there.
 
 // Pulls the trailing `<digits>`, optionally preceded by `-`, out of a URI.
 // Matches `foo-42` and bare `42`. Returns null otherwise so callers can
@@ -19,6 +22,14 @@ import { useDocumentLocatorInvalidation } from '../hooks/documentLocatorInvalida
 export function parseIdFromUri( uri ) {
 	const match = ( uri ?? '' ).match( /(?:^|-)(\d+)$/ );
 	return match ? parseInt( match[ 1 ], 10 ) : null;
+}
+
+const DOCUMENTS_REST_BASE = 'crtxt_documents';
+
+function fetchDocumentRecord( restBase, id ) {
+	return apiFetch( {
+		path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,status,parent,type,created_at,created_by,created_by_id,modified_at,modified_by,modified_by_id,cortext_hydrated_meta`,
+	} );
 }
 
 function normalizeTraitIds( raw ) {
@@ -117,7 +128,14 @@ export function useResolveDocument( uri ) {
 				  }
 		);
 
-		apiFetch( { path: `/cortext/v1/documents/${ id }` } )
+		const locatorRequest = apiFetch( {
+			path: `/cortext/v1/documents/${ id }`,
+		} );
+		const recordRequest = fetchDocumentRecord( DOCUMENTS_REST_BASE, id );
+		// The locator decides what a failure means, and the record is only read
+		// after it, so a rejection before then isn't unhandled.
+		recordRequest.catch( () => {} );
+		locatorRequest
 			.then( async ( locator ) => {
 				if ( ! isCurrentRequest() ) {
 					return;
@@ -130,9 +148,9 @@ export function useResolveDocument( uri ) {
 				const traitIds = normalizeTraitIds( locator?.trait_ids );
 				const inTree = locator?.in_tree !== false;
 				try {
-					const entity = await apiFetch( {
-						path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,status,parent,type,created_at,created_by,created_by_id,modified_at,modified_by,modified_by_id,cortext_hydrated_meta`,
-					} );
+					const entity = await ( restBase === DOCUMENTS_REST_BASE
+						? recordRequest
+						: fetchDocumentRecord( restBase, id ) );
 					if ( isCurrentRequest() ) {
 						setState( {
 							entity,
