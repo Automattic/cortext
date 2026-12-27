@@ -30,7 +30,7 @@ final class PublishedOnPages {
 	public const REST_FIELD = 'cortext_published_on_pages';
 
 	/** Query var that leaves these collections out of a query. */
-	private const QUERY_VAR = 'cortext_with_address_only';
+	public const QUERY_VAR = 'cortext_with_address_only';
 
 	/**
 	 * Whether a document is being published along with the collections it shows.
