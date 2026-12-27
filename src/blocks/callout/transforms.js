@@ -9,6 +9,10 @@ export const CALLOUT_TRANSFORMS = {
 			type: 'block',
 			isMultiBlock: true,
 			blocks: [ '*' ],
+			// A callout switches between its presets instead of getting
+			// another callout around it.
+			isMatch: ( attributes, blocks ) =>
+				! blocks.some( ( { name } ) => name === 'cortext/callout' ),
 			__experimentalConvert( blocks ) {
 				return createBlock(
 					'cortext/callout',

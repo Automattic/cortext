@@ -122,6 +122,62 @@ test.describe( 'Callout block', () => {
 		}
 	} );
 
+	test( 'offers its presets, but not another callout around it', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		try {
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Callout Switcher',
+					status: 'private',
+					content:
+						'<!-- wp:cortext/callout {"backgroundColor":"gray-tint"} --><!-- wp:paragraph --><p>Already a callout</p><!-- /wp:paragraph --><!-- /wp:cortext/callout -->',
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ createdPage.id }`
+			);
+			await waitForEditorPost( page, createdPage.id );
+
+			await editor.selectBlocks(
+				editor.canvas.locator( '.wp-block-cortext-callout' )
+			);
+			await editor.showBlockToolbar();
+			await page
+				.getByRole( 'toolbar', { name: 'Block tools' } )
+				.getByRole( 'button', { name: 'Callout', exact: true } )
+				.click();
+
+			await expect(
+				page.getByRole( 'menuitem', { name: 'Group', exact: true } )
+			).toBeVisible();
+			await expect(
+				page.getByRole( 'menuitem', { name: 'Callout', exact: true } )
+			).toHaveCount( 0 );
+
+			await page.getByRole( 'menuitem', { name: 'Tip' } ).click();
+			const callouts = await calloutBlocks( page );
+			expect( callouts ).toHaveLength( 1 );
+			expect( callouts[ 0 ].attributes ).toMatchObject( {
+				backgroundColor: 'green-tint',
+			} );
+			expect( callouts[ 0 ].inner ).toEqual( [ 'core/paragraph' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
 	test( 'renders the box, icon and inner blocks on the public page', async ( {
 		page,
 		requestUtils,
