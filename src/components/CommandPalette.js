@@ -1,9 +1,11 @@
 // tech-debt.md#td-command-palette-host-glue: use WordPress' palette UI, but keep it on a local
 // registry so core/wp-admin commands do not show up in Cortext.
 
+import { speak } from '@wordpress/a11y';
 import { store as commandsStore, useCommand } from '@wordpress/commands';
 import { store as coreStore } from '@wordpress/core-data';
 import { store as keyboardShortcutsStore } from '@wordpress/keyboard-shortcuts';
+import { dateI18n } from '@wordpress/date';
 import { displayShortcut, isKeyboardEvent } from '@wordpress/keycodes';
 import { store as preferencesStore } from '@wordpress/preferences';
 import {
@@ -14,8 +16,9 @@ import {
 	useSelect,
 } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import {
+	funnel,
 	home as homeIcon,
 	plus as newIcon,
 	share,
@@ -48,11 +51,19 @@ import {
 } from './paletteCommandUtils';
 import { rankCommands, splitDocuments, titleHas } from './paletteRanking';
 import { appHref } from './relations/relationUtils';
+import SearchFilterBar from './search/SearchFilterBar';
+import {
+	filterLabel,
+	filterQuery,
+	setFilter,
+	typedFilters,
+} from './search/filterValues';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
 import useMediaQuery from '../hooks/useMediaQuery';
 import { useRecents } from '../hooks/useRecents';
 import useRelatedDocuments from '../hooks/useRelatedDocuments';
+import useSearchFilterValues from '../hooks/useSearchFilterValues';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
@@ -75,12 +86,21 @@ import { isWordPressAffordancesEnabled } from '../settings';
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
 const EMPTY_DOCUMENTS = [];
-const NO_RESULT = { search: null, documents: EMPTY_DOCUMENTS, failed: false };
+const NO_RESULT = {
+	search: null,
+	filters: '',
+	documents: EMPTY_DOCUMENTS,
+	total: 0,
+	failed: false,
+};
 const CREATE_VALUE = 'create-document';
 // Values that match no entry, so nothing is highlighted. An empty one won't
 // do: the list then highlights its first entry by itself. When it already has,
 // only a value other than the last one takes the highlight off, hence two.
 const NOTHING_SELECTED = [ 'nothing-selected', 'nothing-selected-again' ];
+const NO_FILTERS = [];
+// How many of the filters named by what's typed are offered.
+const MAX_TYPED_FILTERS = 2;
 const MOVE_KEYS = /^(ArrowUp|ArrowDown|Home|End)$/;
 
 export function openCommandPalette() {
@@ -220,11 +240,19 @@ function TourCommandRegistration() {
 }
 
 // Asks the server for the documents that match, and hands them over with the
-// search they answer. The previous ones stay listed while the next search
-// loads, so the list doesn't empty between keystrokes.
-function DocumentSearch( { search, onResult } ) {
-	const { documents, resolvedSearch, hasResolved, error } = useDocuments( {
+// search and filters they answer. The previous ones stay listed while the next
+// search loads, so the list doesn't empty between keystrokes.
+function DocumentSearch( { search, filters, onResult } ) {
+	const {
+		documents,
+		total,
+		resolvedSearch,
+		resolvedFilterQuery,
+		hasResolved,
+		error,
+	} = useDocuments( {
 		search,
+		filterQuery: filters,
 		perPage: 10,
 		// The preview asks for their rows before their content arrives.
 		includeTables: true,
@@ -233,20 +261,68 @@ function DocumentSearch( { search, onResult } ) {
 	// `useLayoutEffect` so the highlight reaches the new first result in the
 	// frame that lists it.
 	useLayoutEffect( () => {
-		if ( hasResolved && resolvedSearch === search ) {
+		if (
+			hasResolved &&
+			resolvedSearch === search &&
+			resolvedFilterQuery === filters
+		) {
 			onResult( {
 				search,
+				filters,
 				// A failed search lists nothing, rather than documents that
 				// may not match.
 				documents: error ? EMPTY_DOCUMENTS : documents,
+				total: error ? 0 : total,
 				failed: Boolean( error ),
 			} );
 		}
-	}, [ documents, error, hasResolved, onResult, resolvedSearch, search ] );
+	}, [
+		documents,
+		error,
+		filters,
+		hasResolved,
+		onResult,
+		resolvedFilterQuery,
+		resolvedSearch,
+		search,
+		total,
+	] );
 
 	useEffect( () => () => onResult( NO_RESULT ), [ onResult ] );
 
 	return null;
+}
+
+function editedLabel( edited ) {
+	const day = ( date ) => dateI18n( 'Y-m-d', date );
+	const now = new Date();
+	if ( day( edited ) === day( now ) ) {
+		return __( 'Edited today', 'cortext' );
+	}
+	return sprintf(
+		/* translators: %s: date the document was last edited */
+		__( 'Edited %s', 'cortext' ),
+		dateI18n(
+			dateI18n( 'Y', edited ) === dateI18n( 'Y', now )
+				? /* translators: short date in this year, see https://www.php.net/date */
+				  __( 'M j', 'cortext' )
+				: /* translators: short date in another year, see https://www.php.net/date */
+				  __( 'M j, Y', 'cortext' ),
+			edited
+		)
+	);
+}
+
+// Where a document is, who created it and when it was edited.
+function documentDetails( document ) {
+	return [
+		document.archived && __( 'Archived', 'cortext' ),
+		document.collection?.title || document.parent_title,
+		document.author?.name,
+		document.edited && editedLabel( document.edited ),
+	]
+		.filter( Boolean )
+		.join( ' · ' );
 }
 
 // How many documents and actions the list opens with. A short window shows
@@ -360,10 +436,28 @@ function CommandPaletteContents( {
 		isPaletteOpen
 	);
 
+	// Filters start over each time the palette opens.
+	const [ filters, setFilters ] = useState( NO_FILTERS );
+	const [ filterValues, loadFilterValues ] =
+		useSearchFilterValues( isPaletteOpen );
+	const [ inputFocusKey, setInputFocusKey ] = useState( 0 );
+	const focusInput = useCallback(
+		() => setInputFocusKey( ( key ) => key + 1 ),
+		[]
+	);
+	const filtersInUse = prompt ? '' : filterQuery( filters, search );
+	const isFiltering = filtersInUse !== '';
 	const isDocumentSearchPending =
-		Boolean( search ) && result.search !== search;
+		( Boolean( search ) || isFiltering ) &&
+		( result.search !== search || result.filters !== filtersInUse );
 	const hasSearchFailed =
-		Boolean( search ) && result.search === search && result.failed;
+		( Boolean( search ) || isFiltering ) &&
+		! isDocumentSearchPending &&
+		result.failed;
+	// The opening list stays until the first filter's documents arrive, so
+	// it doesn't empty in between.
+	const showsOpeningList =
+		! search && ( ! isFiltering || result.search === null );
 
 	useEffect( () => {
 		if ( isPaletteOpen ) {
@@ -389,10 +483,25 @@ function CommandPaletteContents( {
 		setSearch( nextSearch );
 	}, [] );
 
+	const changeFilters = useCallback( ( change ) => {
+		hasMovedRef.current = false;
+		heldEnterRef.current = false;
+		setFilters( change );
+	}, [] );
+
+	// What's typed can name a person or a place.
+	const hasTyped = Boolean( search ) && ! prompt;
+	useEffect( () => {
+		if ( hasTyped ) {
+			loadFilterValues();
+		}
+	}, [ hasTyped, loadFilterValues ] );
+
 	// Reset the palette whenever it closes, regardless of how it closed.
 	useEffect( () => {
 		if ( ! isPaletteOpen ) {
 			changeSearch( '' );
+			setFilters( NO_FILTERS );
 			setSelectedValue( undefined );
 			setPrompt( null );
 		}
@@ -495,7 +604,7 @@ function CommandPaletteContents( {
 			entries,
 		} );
 
-		if ( ! search ) {
+		if ( showsOpeningList ) {
 			const names = isStarting
 				? START_ACTIONS
 				: openingActionNames( record );
@@ -541,19 +650,62 @@ function CommandPaletteContents( {
 			].filter( ( { entries } ) => entries.length > 0 );
 		}
 
-		const ranked = rankCommands( commands, search );
-		const { before, after, hasExact } = splitDocuments(
+		// Filters are about documents, so the actions leave while there are any.
+		const ranked = isFiltering ? [] : rankCommands( commands, search );
+		const split = splitDocuments(
 			result.documents,
 			search,
 			ranked[ 0 ]?.match
 		);
+		const { hasExact } = split;
+		// Without actions there is nothing to go around.
+		const { before, after } =
+			ranked.length === 0
+				? { before: result.documents, after: EMPTY_DOCUMENTS }
+				: split;
 		const searchEntry = ( document ) =>
 			documentEntry( 'document', document, {
-				// Documents in a collection are told apart by it.
-				description: document.collection?.title
-					? ''
-					: document.excerpt?.trim(),
+				location: null,
+				labelPieces: document.matches?.title,
+				details: documentDetails( document ),
+				lines: document.matches?.lines,
 			} );
+		const foundNothing =
+			isFiltering &&
+			! isDocumentSearchPending &&
+			! hasSearchFailed &&
+			result.total === 0;
+		// "beta leo" offers "By Leo" and keeps "beta".
+		const filterEntries = typedFilters( search, filters, filterValues )
+			.slice( 0, MAX_TYPED_FILTERS )
+			.map( ( { filter, rest } ) => ( {
+				value: `filter-${ filter.type }-${ filter.value }`,
+				label: filterLabel( filter ),
+				labelPieces: [ { text: filterLabel( filter ), match: false } ],
+				hint:
+					rest && rest !== search
+						? sprintf(
+								/* translators: %s: words still searched for */
+								__( 'and “%s”', 'cortext' ),
+								rest
+						  )
+						: null,
+				icon: funnel,
+				isFilter: true,
+				run: () => {
+					changeSearch( rest );
+					changeFilters( ( current ) =>
+						setFilter( current, filter )
+					);
+				},
+			} ) );
+		const documentsHeading = isDocumentSearchPending
+			? __( 'Documents', 'cortext' )
+			: sprintf(
+					/* translators: %d: number of documents found */
+					__( 'Documents · %d', 'cortext' ),
+					result.total
+			  );
 		const newTitle = search.trim();
 		const canCreateTyped =
 			canCreate &&
@@ -563,10 +715,11 @@ function CommandPaletteContents( {
 			! hasSearchFailed;
 		return [
 			section(
-				'documents',
-				__( 'Documents', 'cortext' ),
-				before.map( searchEntry )
+				'filters',
+				__( 'Narrow it down', 'cortext' ),
+				filterEntries
 			),
+			section( 'documents', documentsHeading, before.map( searchEntry ) ),
 			section(
 				'actions',
 				__( 'Actions', 'cortext' ),
@@ -576,8 +729,32 @@ function CommandPaletteContents( {
 				'more-documents',
 				before.length > 0
 					? __( 'More documents', 'cortext' )
-					: __( 'Documents', 'cortext' ),
+					: documentsHeading,
 				after.map( searchEntry )
+			),
+			section(
+				'clear-filters',
+				null,
+				foundNothing
+					? [
+							{
+								value: 'clear-filters',
+								label: __( 'Remove all filters', 'cortext' ),
+								labelPieces: [
+									{
+										text: __(
+											'Remove all filters',
+											'cortext'
+										),
+										match: false,
+									},
+								],
+								icon: funnel,
+								isFallback: true,
+								run: () => changeFilters( NO_FILTERS ),
+							},
+					  ]
+					: []
 			),
 			section(
 				'create',
@@ -592,6 +769,7 @@ function CommandPaletteContents( {
 									newTitle
 								),
 								icon: newIcon,
+								isFallback: true,
 								run: () =>
 									run( close, async () => {
 										const created = await createDocument( {
@@ -613,12 +791,18 @@ function CommandPaletteContents( {
 		].filter( ( { entries } ) => entries.length > 0 );
 	}, [
 		canCreate,
+		changeFilters,
+		changeSearch,
 		close,
 		contextualCommands,
 		createDocument,
+		filterValues,
+		filters,
 		focusCanvas,
 		hasSearchFailed,
 		isDocumentSearchPending,
+		isFiltering,
+		showsOpeningList,
 		isPaletteOpen,
 		isStarting,
 		navigate,
@@ -628,6 +812,7 @@ function CommandPaletteContents( {
 		record,
 		related,
 		result.documents,
+		result.total,
 		run,
 		search,
 		staticCommands,
@@ -643,10 +828,17 @@ function CommandPaletteContents( {
 	);
 	const selected = entries.find( ( { value } ) => value === selectedValue );
 	const hasSelected = Boolean( selected );
-	// Creating a document takes choosing it: Enter after a search that finds
-	// nothing doesn't.
-	const firstEntry = entries[ 0 ];
-	const firstMatch = firstEntry?.value === CREATE_VALUE ? null : firstEntry;
+	// Enter goes to the best result, not to a filter offered above it. With no
+	// results, it goes to a filter that can be added or removed. Creating a
+	// document takes choosing it.
+	const firstResult = entries.find(
+		( { isFilter, isFallback } ) => ! isFilter && ! isFallback
+	);
+	const firstMatch =
+		firstResult ??
+		( isDocumentSearchPending
+			? null
+			: entries.find( ( { value } ) => value !== CREATE_VALUE ) );
 	const firstValue = firstMatch?.value ?? NOTHING_SELECTED[ 0 ];
 
 	useLayoutEffect( () => {
@@ -654,7 +846,9 @@ function CommandPaletteContents( {
 			hasMovedRef.current = false;
 			setSelectedValue( firstValue );
 		}
-	}, [ firstValue, hasSelected, prompt, search ] );
+		// cmdk highlights the first row again on each search, so this also
+		// runs when it changes the highlight.
+	}, [ firstValue, hasSelected, prompt, search, selectedValue ] );
 
 	const changeSelectedValue = ( value ) => {
 		// The list picks another entry by itself when the highlighted one goes,
@@ -676,15 +870,20 @@ function CommandPaletteContents( {
 	useEffect( () => {
 		if ( heldEnterRef.current && ! isDocumentSearchPending ) {
 			heldEnterRef.current = false;
-			firstMatch?.run();
+			firstResult?.run();
 		}
-	}, [ firstMatch, isDocumentSearchPending ] );
+	}, [ firstResult, isDocumentSearchPending ] );
 
 	const selectedPath = selected?.document?.path;
 	const hasTabs = isWordPressAffordancesEnabled();
 
 	const handleKeyDown = ( event ) => {
 		if ( prompt || event.nativeEvent?.isComposing ) {
+			return;
+		}
+		// What's listed isn't what the filter just picked will find.
+		if ( event.key === 'Enter' && isFiltering && showsOpeningList ) {
+			event.preventDefault();
 			return;
 		}
 		if ( MOVE_KEYS.test( event.key ) ) {
@@ -715,9 +914,10 @@ function CommandPaletteContents( {
 		}
 		// Documents left from the previous search may not match this one.
 		const isListedMatch =
-			firstMatch &&
-			( ! firstMatch.document ||
-				titleHas( firstMatch.document, search ) );
+			firstResult &&
+			( ! firstResult.document ||
+				( result.filters === filtersInUse &&
+					titleHas( firstResult.document, search ) ) );
 		if (
 			event.key === 'Enter' &&
 			isDocumentSearchPending &&
@@ -734,14 +934,43 @@ function CommandPaletteContents( {
 	};
 
 	let note = null;
-	if ( isStarting && ! search ) {
+	if ( isStarting && showsOpeningList ) {
 		note = __( 'Documents you open will show up here.', 'cortext' );
 	} else if ( hasSearchFailed ) {
 		note = __( "Couldn't search your documents.", 'cortext' );
-	} else if ( search && ! isDocumentSearchPending && ! firstMatch ) {
-		note = __( 'Nothing matches.', 'cortext' );
+	} else if (
+		! showsOpeningList &&
+		! isDocumentSearchPending &&
+		! firstResult
+	) {
+		// With a filter on or on offer, there is something else in the list.
+		note = firstMatch
+			? __( 'No documents match.', 'cortext' )
+			: __( 'Nothing matches.', 'cortext' );
 	}
 
+	let announcement = null;
+	if ( ! showsOpeningList && ! isDocumentSearchPending ) {
+		announcement =
+			note ??
+			sprintf(
+				/* translators: %d: number of documents found */
+				_n(
+					'%d document found.',
+					'%d documents found.',
+					result.total,
+					'cortext'
+				),
+				result.total
+			);
+	}
+	useEffect( () => {
+		if ( isPaletteOpen && ! prompt && announcement ) {
+			speak( announcement );
+		}
+	}, [ announcement, isPaletteOpen, prompt ] );
+
+	const hasRoomForFilterKeys = useMediaQuery( '(min-width: 782px)' );
 	const shortcuts = [
 		{ keys: '↑↓', label: __( 'Select', 'cortext' ) },
 		selected && {
@@ -759,18 +988,51 @@ function CommandPaletteContents( {
 			keys: displayShortcut.primary( 'l' ),
 			label: __( 'Copy link', 'cortext' ),
 		},
+		hasRoomForFilterKeys && {
+			keys: 'Tab',
+			label: __( 'Filters', 'cortext' ),
+		},
+		hasRoomForFilterKeys &&
+			filters.length > 0 && {
+				keys: '⌫',
+				label: __( 'Remove filter', 'cortext' ),
+			},
 	].filter( Boolean );
 
 	return (
 		<>
 			{ registrations }
-			{ isPaletteOpen && debouncedSearch && search && ! prompt && (
-				<DocumentSearch
-					search={ debouncedSearch }
-					onResult={ setResult }
-				/>
-			) }
+			{ isPaletteOpen &&
+				! prompt &&
+				( ( debouncedSearch && search ) || isFiltering ) && (
+					<DocumentSearch
+						search={ search && debouncedSearch }
+						filters={ filtersInUse }
+						onResult={ setResult }
+					/>
+				) }
 			<CortextCommandMenu
+				inputFocusKey={ inputFocusKey }
+				filterBar={
+					prompt ? null : (
+						<SearchFilterBar
+							filters={ filters }
+							onChange={ changeFilters }
+							hasSearch={ Boolean( search.trim() ) }
+							values={ filterValues }
+							onUse={ loadFilterValues }
+							onLeave={ focusInput }
+						/>
+					)
+				}
+				onRemoveLastFilter={
+					filters.length > 0
+						? () =>
+								changeFilters( ( current ) =>
+									current.slice( 0, -1 )
+								)
+						: null
+				}
 				prompt={ prompt }
 				onLeavePrompt={ leavePrompt }
 				search={ search }

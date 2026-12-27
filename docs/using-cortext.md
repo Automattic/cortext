@@ -85,6 +85,7 @@ Documents in a collection start private too, even without a title. A published v
 - **Home.** Home opens the document you set as your workspace home. Pick one with "Set as home" in its menu.
 - **Favorites and recents.** Star a document with "Add to favorites" to keep it at the top of the sidebar. Recents lists the last five documents you opened. Both are yours alone: other people on the site have their own.
 - **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. It opens with your recent documents, so Cmd+K and Enter take you back to the last one. Below them are the documents linked to the one you're in, or the last edited ones when you're in a collection. The first letters of a command's words find it too: type `gt` to go to Trash, or `nd` for a new document. Actions that remove something or change who can see it, like Move to Trash or Publish, need their name typed. The highlighted result shows a preview.
+- **Narrow a search.** The filters below the search box look only in titles, inside a page or collection, or at what someone created or edited lately. "More" has when it was created, what's public, and archived documents. Press Tab to reach them, or type a name along with the words, like `budget leo`, and pick the filter it offers. They also work without words, to list what someone edited this week.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
 - **Graph.** Graph, in the sidebar, maps your documents and how they link: mentions, relations and subpages. Click one to peek at it. The Graph panel in a document's details shows only the documents around it.
@@ -97,7 +98,7 @@ Cortext keeps versions of each document, starting when it's created. While you e
 
 ## Archive, Lock and Trash
 
-- **Archive** a document when you're done with it but want to keep it. It becomes read only and leaves the sidebar and search, and so do the documents inside it. Find it again in the Archived view, at the bottom of the sidebar, and choose "Unarchive" to bring it back.
+- **Archive** a document when you're done with it but want to keep it. It becomes read only and leaves the sidebar and search, and so do the documents inside it. Find it again with the search's "Archived" filter or in the Archived view, at the bottom of the sidebar, and choose "Unarchive" to bring it back.
 - **Lock** a document to stop accidental edits. Anyone who can edit it can unlock it.
 - **Move to Trash** takes a document, and the documents inside it, out of the workspace. Trash, at the bottom of the sidebar, lets you restore them or delete them for good. Moving a collection to Trash takes its documents with it.
 

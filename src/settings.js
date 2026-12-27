@@ -60,6 +60,11 @@ export function hadPublishedDocuments() {
 	return getSettings()?.hasPublished === true;
 }
 
+// The user can open documents someone else created.
+export function hasOtherPeople() {
+	return getSettings()?.hasOtherPeople === true;
+}
+
 export function getUsageStats() {
 	const usageStats = getSettings()?.usageStats;
 	return {

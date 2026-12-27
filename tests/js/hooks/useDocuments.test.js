@@ -139,3 +139,24 @@ it( 'reports errors without dropping the previous result', async () => {
 	expect( result.current.documents ).toEqual( [ document ] );
 	expect( result.current.total ).toBe( 1 );
 } );
+
+it( 'asks where the search is when it has filters, even none', async () => {
+	const { result, rerender } = renderHook(
+		( filterQuery ) => useDocuments( { search: 'books', filterQuery } ),
+		{ initialProps: 'within=12' }
+	);
+	await waitFor( () =>
+		expect( result.current.resolvedFilterQuery ).toBe( 'within=12' )
+	);
+	expect( apiFetch.mock.calls[ 0 ][ 0 ].path ).toBe(
+		'/cortext/v1/documents?within=12&include_matches=1&search=books'
+	);
+
+	rerender( '' );
+	await waitFor( () =>
+		expect( result.current.resolvedFilterQuery ).toBe( '' )
+	);
+	expect( apiFetch.mock.calls[ 1 ][ 0 ].path ).toBe(
+		'/cortext/v1/documents?include_matches=1&search=books'
+	);
+} );

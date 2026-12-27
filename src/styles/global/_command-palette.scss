@@ -3,6 +3,8 @@
 // Keep both columns at a stable height while navigating results.
 $palette-preview-height: min(560px, 70vh - 48px);
 
+$palette-header-height: 48px;
+
 // One line of text, its padding and the border.
 $palette-footer-height: $grid-unit-20 * 2 + 1px;
 
@@ -100,12 +102,275 @@ $palette-footer-height: $grid-unit-20 * 2 + 1px;
 	}
 }
 
+// The search's filters: chips below its box, and the list that sets one.
+$search-filter-bar-height: 45px;
+
+.cortext-search-filters {
+	border-top: var(--cortext-shell-border-width, 1px) solid var(--cortext-chrome-border);
+	min-width: 0;
+	position: relative;
+}
+
+.cortext-search-filters__chips {
+	display: flex;
+	gap: $grid-unit-05 + 2px;
+	overflow-x: auto;
+	padding: $grid-unit-10 $grid-unit-20;
+	scroll-padding-inline: $grid-unit-20;
+	scrollbar-width: none;
+
+	// A mouse can't scroll them sideways.
+	@media (min-width: 782px) {
+		flex-wrap: wrap;
+	}
+}
+
+.cortext-search-filters__chip {
+	align-items: center;
+	border: 1px solid var(--cortext-chrome-border);
+	border-radius: 18px;
+	box-sizing: border-box;
+	color: var(--cortext-text-strong);
+	display: inline-flex;
+	flex: none;
+	font-size: 12px;
+	height: 28px;
+	max-width: 220px;
+
+	button {
+		align-items: center;
+		background: none;
+		border: 0;
+		border-radius: 18px;
+		color: inherit;
+		cursor: pointer;
+		display: flex;
+		font: inherit;
+		gap: 2px;
+		height: 100%;
+		min-width: 0;
+		padding: 0 $grid-unit-15 - 2px;
+
+		> span {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--cortext-accent);
+			outline-offset: 1px;
+		}
+	}
+
+	svg {
+		fill: currentcolor;
+		flex: none;
+		margin-inline-end: -4px;
+	}
+
+	&:not(.is-set):has([aria-expanded="true"]) {
+		background: color-mix(in srgb, var(--cortext-text-strong) 6%, transparent);
+	}
+
+	@media (hover: hover) {
+
+		&:not(.is-set):not(:has([aria-disabled="true"])):hover {
+			background: color-mix(in srgb, var(--cortext-text-strong) 6%, transparent);
+		}
+	}
+
+	&.is-set {
+		background: var(--cortext-menu-highlight-surface);
+		border-color: transparent;
+		color: var(--cortext-menu-highlight-text);
+
+		button:first-child {
+			padding-inline-end: 2px;
+		}
+	}
+
+	.cortext-search-filters__remove {
+		flex: none;
+		padding: 0 $grid-unit-10 0 2px;
+	}
+
+	[aria-disabled="true"] {
+		color: var(--cortext-text-muted);
+		cursor: default;
+		opacity: 0.7;
+	}
+
+	// Room for a finger.
+	@media (max-width: 781px) {
+		font-size: 13px;
+		height: 36px;
+
+		.cortext-search-filters__remove {
+			padding-inline: $grid-unit-10 $grid-unit-15;
+		}
+	}
+}
+
+// Core styles every cmdk part inside the palette.
+.commands-command-menu .commands-command-menu__container .cortext-search-picker.cortext-search-picker[cmdk-root] {
+	background: var(--cortext-shell-surface);
+	border: 1px solid var(--cortext-chrome-border);
+	border-radius: $radius-medium;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+	box-sizing: border-box;
+	color: var(--cortext-text-strong);
+	display: block;
+	max-width: calc(100% - #{$grid-unit-20});
+	outline: none;
+	overflow: hidden;
+	position: absolute;
+	top: calc(100% - #{$grid-unit-05});
+	width: 280px;
+	z-index: 2;
+
+	.cortext-search-picker__input {
+		background: none;
+		border: 0;
+		border-bottom: 1px solid var(--cortext-chrome-border);
+		box-shadow: none;
+		box-sizing: border-box;
+		color: inherit;
+		font-size: 13px;
+		height: 36px;
+		line-height: 36px;
+		padding: 0 $grid-unit-15;
+		width: 100%;
+
+		&:focus {
+			outline: none;
+		}
+
+		@media (max-width: 781px) {
+			// Smaller text makes iPhones zoom in.
+			font-size: 16px;
+			height: 44px;
+		}
+	}
+
+	> [cmdk-list] {
+		border: 0;
+		height: auto;
+		max-height: 232px;
+		min-height: 0;
+		overflow: auto;
+		padding: $grid-unit-05;
+
+		&:focus {
+			outline: none;
+		}
+	}
+
+	[cmdk-item] {
+		align-items: center;
+		border-radius: $radius-small;
+		cursor: pointer;
+		display: flex;
+		font-size: 13px;
+		gap: $grid-unit-10;
+		min-height: 32px;
+		padding: 0 $grid-unit-10;
+
+		@media (max-width: 781px) {
+			min-height: 40px;
+		}
+	}
+
+	[cmdk-item][aria-selected="true"] {
+		background: var(--cortext-menu-highlight-surface);
+		color: var(--cortext-menu-highlight-text);
+	}
+
+	[cmdk-item] svg {
+		fill: currentcolor;
+		flex: none;
+	}
+
+	[cmdk-empty] {
+		color: var(--cortext-text-muted);
+		padding: $grid-unit-15;
+		text-wrap: pretty;
+		white-space: normal;
+	}
+}
+
+.cortext-search-picker__icon {
+	display: flex;
+	flex: none;
+	width: 16px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.cortext-search-picker__name,
+.cortext-search-picker__detail {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cortext-search-picker__name {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.cortext-search-picker__detail {
+	// The name gives way last.
+	flex: 0 9999 auto;
+	font-size: 12px;
+	opacity: 0.7;
+}
+
+.commands-command-menu__container .cortext-command-palette__snippet {
+	color: inherit;
+	opacity: 0.85;
+}
+
+.cortext-command-palette__snippet-label {
+	font-weight: 500;
+}
+
+// On phones the keyboard takes the lower half, so the palette starts at the
+// top.
+@media (max-width: 781px) {
+
+	.commands-command-menu__overlay .commands-command-menu {
+		top: $grid-unit-10;
+	}
+}
+
 // Two-column preview layout. CortextCommandMenu adds `is-previewing` only when
 // the viewport has room for both columns. Keep the list directly under cmdk
 // because upstream sizing and scrolling rules depend on it.
 .commands-command-menu.is-previewing {
 	// Core caps the modal at 70vh, which the header and the columns fill.
 	max-height: calc(70vh + #{$palette-footer-height});
+
+	&.has-filter-bar {
+		max-height: calc(70vh + #{$palette-footer-height + $search-filter-bar-height});
+
+		// In a short window, or with two lines of filters, the results give up
+		// the height, so the footer stays in view. Core starts the modal 10vh
+		// and 64px from the top.
+		.commands-command-menu__container [cmdk-root] {
+			grid-template-rows: auto auto minmax(0, 1fr) auto;
+			height: calc(#{$palette-preview-height} + #{$palette-header-height + $palette-footer-height + $search-filter-bar-height});
+			max-height: calc(90vh - #{64px + $grid-unit-10});
+
+			> [cmdk-list],
+			.cortext-command-palette__preview {
+				height: auto;
+				min-height: 0;
+			}
+		}
+	}
 }
 
 .commands-command-menu.is-previewing .commands-command-menu__container {
@@ -116,6 +381,7 @@ $palette-footer-height: $grid-unit-20 * 2 + 1px;
 	}
 
 	.commands-command-menu__header,
+	.cortext-search-filters,
 	.cortext-command-palette__footer {
 		grid-column: 1 / -1;
 	}
