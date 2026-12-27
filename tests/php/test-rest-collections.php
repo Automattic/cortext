@@ -20,6 +20,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\PostType\DetailLayoutGuard;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
@@ -123,6 +124,69 @@ final class Test_Rest_Collections extends BaseTestCase {
 			),
 			get_post_meta( $collection_id, 'cortext_detail_layout', true )
 		);
+	}
+
+	public function test_refuses_a_detail_layout_that_started_from_another_one(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'two-sessions', 'Two sessions' );
+		$guard         = new DetailLayoutGuard();
+		$guard->register();
+
+		$start  = array( 'fields' => array() );
+		$first  = $this->detail_layout( array( 'field-12' => false ) );
+		$second = $this->detail_layout( array( 'field-13' => false ) );
+		$both   = $this->detail_layout(
+			array(
+				'field-12' => false,
+				'field-13' => false,
+			)
+		);
+
+		$saved = $this->save_detail_layout( $collection_id, $first, $start );
+		$this->assertSame( 200, $saved->get_status() );
+		$this->assertSame( $first, $saved->get_data()['meta']['cortext_detail_layout'] );
+
+		// The second session still starts from the layout before that save.
+		$refused = $this->save_detail_layout( $collection_id, $second, $start );
+		$this->assertSame( 409, $refused->get_status() );
+		$this->assertSame( 'cortext_detail_layout_changed', $refused->get_data()['code'] );
+		$this->assertSame( $first, $refused->get_data()['data']['layout'] );
+		$this->assertSame( $first, get_post_meta( $collection_id, 'cortext_detail_layout', true ) );
+
+		// Starting again from what it got back, the change goes through.
+		$this->assertSame( 200, $this->save_detail_layout( $collection_id, $both, $first )->get_status() );
+		$this->assertSame( $both, get_post_meta( $collection_id, 'cortext_detail_layout', true ) );
+
+		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $guard, 'save_layout' ), 110 );
+	}
+
+	/**
+	 * A layout from each property's visibility.
+	 *
+	 * @param array<string, bool> $visible Visibility by field.
+	 */
+	private function detail_layout( array $visible ): array {
+		return array(
+			'fields' => array_map(
+				static fn( string $field, bool $shown ): array => array(
+					'field'   => $field,
+					'visible' => $shown,
+				),
+				array_keys( $visible ),
+				$visible
+			),
+		);
+	}
+
+	private function save_detail_layout( int $collection_id, array $layout, array $from ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $collection_id );
+		$request->set_body_params(
+			array(
+				'meta'                       => array( 'cortext_detail_layout' => $layout ),
+				'cortext_detail_layout_from' => $from,
+			)
+		);
+		return rest_do_request( $request );
 	}
 
 	public function test_detail_layout_meta_allows_explicit_empty_layout(): void {

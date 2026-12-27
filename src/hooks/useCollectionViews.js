@@ -12,7 +12,7 @@ import { mergeViewConfigs } from '../components/mergeViewConfigs';
 const CONFLICT_CODE = 'cortext_collection_views_changed';
 // Each try starts from the views as just saved, so a second conflict in a row
 // already takes someone saving at the very same moment.
-const MAX_SAVE_TRIES = 5;
+export const MAX_SAVE_TRIES = 5;
 
 function newSaveQueue() {
 	return {

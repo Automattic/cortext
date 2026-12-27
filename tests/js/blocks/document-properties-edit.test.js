@@ -138,6 +138,18 @@ jest.mock( '@wordpress/data', () => ( {
 		saveEntityRecord: mockSaveEntityRecord,
 		selectBlock: mockSelectBlock,
 	} ),
+	useRegistry: () => ( {
+		dispatch: () => ( { saveEntityRecord: mockSaveEntityRecord } ),
+		resolveSelect: () => ( {
+			getEntityRecord: async () => ( {
+				meta: {
+					cortext_detail_layout: {
+						fields: mockContext.detailLayoutEntries,
+					},
+				},
+			} ),
+		} ),
+	} ),
 	useSelect: ( callback ) =>
 		callback( () => ( {
 			canUser: ( action, resource ) =>
@@ -370,7 +382,12 @@ beforeEach( () => {
 	mockPostFrozen = null;
 	mockIsRevisionsMode = false;
 	mockDocumentRecord = { id: 123, cortext_in_tree: false };
-	mockSaveEntityRecord = jest.fn().mockResolvedValue( {} );
+	mockSaveEntityRecord = jest.fn( async ( kind, name, { meta } ) => {
+		mockContext = {
+			...mockContext,
+			detailLayoutEntries: meta.cortext_detail_layout.fields,
+		};
+	} );
 	mockRowPropertiesProps = null;
 	mockAddTraitProps = null;
 	mockTraitArgs = null;
@@ -975,6 +992,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1119,6 +1137,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1162,6 +1181,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1195,6 +1215,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1236,6 +1257,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1267,6 +1289,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1300,6 +1323,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1354,6 +1378,7 @@ describe( 'document-properties Customize properties mode', () => {
 							],
 						},
 					},
+					cortext_detail_layout_from: expect.any( Object ),
 				},
 				{ throwOnError: true }
 			)
@@ -1412,7 +1437,7 @@ describe( 'document-properties Customize properties mode', () => {
 			expect( mockSaveEntityRecord ).toHaveBeenCalled()
 		);
 
-		const reviewerField = { id: 'field-12', label: 'Reviewer' };
+		const reviewerField = { id: 'field-13', label: 'Reviewer' };
 		mockContext = {
 			...mockContext,
 			fields: [ ...fields, reviewerField ],
@@ -1421,7 +1446,7 @@ describe( 'document-properties Customize properties mode', () => {
 				{ field: 'field-10', visible: true },
 				{ field: 'field-12', visible: true },
 				{ field: 'field-11', visible: false },
-				{ field: 'field-12', visible: true },
+				{ field: 'field-13', visible: true },
 			],
 		};
 		rerender( <Edit /> );
