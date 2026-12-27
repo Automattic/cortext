@@ -7,8 +7,8 @@
  *
  *   - GET|PUT|DELETE /cortext/v1/notion/connection
  *       Reads, saves or removes the current user's Notion token. Responses
- *       report `{ connected, workspace_name, connected_at }` and never
- *       include the token.
+ *       report `{ connected, needs_token, workspace_name, connected_at }`
+ *       and never include the token.
  *
  *   - GET  /cortext/v1/notion/collections
  *       Returns every data source the integration can reach as
@@ -3355,8 +3355,16 @@ final class NotionController {
 	 * @return Client|WP_Error Client instance, or WP_Error when not connected.
 	 */
 	private function client() {
-		$token = $this->connection()->token();
+		$connection = $this->connection();
+		$token      = $connection->token();
 		if ( null === $token ) {
+			if ( $connection->needs_token() ) {
+				return new WP_Error(
+					'cortext_notion_secret_unreadable',
+					__( 'Couldn’t read your saved Notion secret. Go to Import and paste it again.', 'cortext' ),
+					array( 'status' => 400 )
+				);
+			}
 			return new WP_Error(
 				'cortext_notion_not_connected',
 				__( 'Connect Notion first.', 'cortext' ),

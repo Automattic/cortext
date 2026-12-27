@@ -21,6 +21,7 @@ use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Documents\PublicPlaces;
 use Cortext\Fields\DateValue;
+use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
@@ -1036,6 +1037,7 @@ final class Document {
 		$set = ( new Documents() )->set_memberships( (int) $post->ID, array( $trait_id ) );
 		if ( ! $set instanceof WP_Error ) {
 			DocumentPlacement::place_outside_tree( (int) $post->ID );
+			FieldDefaults::apply_to_document( (int) $post->ID, $set, array_keys( (array) $request->get_param( 'meta' ) ) );
 		}
 	}
 
@@ -1203,6 +1205,9 @@ final class Document {
 		} elseif ( 'string' === $wp_meta ) {
 			$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 		}
+		if ( 'number' === $type ) {
+			$config['show_in_rest'] = array( 'prepare_callback' => array( self::class, 'prepare_number_for_rest' ) );
+		}
 		register_post_meta( self::POST_TYPE, 'field-' . $field_id, $config );
 		if ( 'person' === $type ) {
 			register_post_meta(
@@ -1232,6 +1237,23 @@ final class Document {
 				)
 			);
 		}
+	}
+
+	/**
+	 * A number as REST gives it: null when the document has none. WordPress
+	 * would give 0, which looks like a real value, and saving the document's
+	 * icon or cover sends it back and stores it.
+	 *
+	 * @param mixed           $value   Stored value, always a string, or WordPress's
+	 *                                 own 0 when nothing is stored.
+	 * @param WP_REST_Request $request REST request.
+	 * @param array           $args    REST options of the meta key.
+	 * @return mixed
+	 */
+	public static function prepare_number_for_rest( $value, $request, $args ) {
+		return is_string( $value ) && '' !== $value
+			? \WP_REST_Meta_Fields::prepare_value( $value, $request, $args )
+			: null;
 	}
 
 	/**
@@ -1616,6 +1638,21 @@ final class Document {
 		$post_id = (int) ( $prepared_post->ID ?? 0 );
 		if ( $post_id < 1 ) {
 			$post_id = (int) $request->get_param( 'id' );
+		}
+
+		// The editor sends empty numbers back as null on any save, and
+		// WordPress fails to clear a number that has no value.
+		if ( $post_id > 0 ) {
+			foreach ( $meta as $key => $value ) {
+				if ( null === $value
+					&& is_string( $key )
+					&& str_starts_with( $key, 'field-' )
+					&& 'number' === (string) get_post_meta( (int) substr( $key, 6 ), 'type', true )
+					&& '' === get_post_meta( $post_id, $key, true ) ) {
+					unset( $meta[ $key ] );
+				}
+			}
+			$request->set_param( 'meta', $meta );
 		}
 
 		// Core REST diffs multi-value meta, so a reorder would be a no-op.

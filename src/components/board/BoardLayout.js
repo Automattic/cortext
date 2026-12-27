@@ -256,9 +256,6 @@ function newRowMeta( field, elements, column, filters ) {
 		return null;
 	}
 	const value = valueForNewRow( { field, elements, column } );
-	if ( value === undefined ) {
-		return {};
-	}
 	const candidates =
 		column.kind === 'group'
 			? elements

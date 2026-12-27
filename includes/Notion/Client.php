@@ -25,7 +25,7 @@ final class Client implements Source {
 
 	private string $key;
 
-	public function __construct( string $key ) {
+	public function __construct( #[\SensitiveParameter] string $key ) {
 		$this->key = $key;
 	}
 

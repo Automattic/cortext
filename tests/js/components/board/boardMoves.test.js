@@ -253,13 +253,13 @@ describe( 'valueForNewRow', () => {
 		).toBe( 'Doing' );
 	} );
 
-	it( 'gives no value in the "No" column', () => {
+	it( 'gives an empty value in the "No" column', () => {
 		expect(
 			valueForNewRow( { field: select, column: noValue } )
-		).toBeUndefined();
-		expect(
-			valueForNewRow( { field: tags, column: noValue } )
-		).toBeUndefined();
+		).toBeNull();
+		expect( valueForNewRow( { field: tags, column: noValue } ) ).toEqual(
+			[]
+		);
 	} );
 } );
 

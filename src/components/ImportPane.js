@@ -43,7 +43,7 @@ export default function ImportPane() {
 	 */
 
 	// `null` until the first GET resolves, then the server's
-	// `{ connected, workspace_name, connected_at }`.
+	// `{ connected, needs_token, workspace_name, connected_at }`.
 	const [ connection, setConnection ] = useState( null );
 	const [ connectionError, setConnectionError ] = useState( null );
 	const [ isChangingToken, setIsChangingToken ] = useState( false );
@@ -252,14 +252,16 @@ export default function ImportPane() {
 	};
 
 	const isConnected = !! connection?.connected;
+	const needsToken = !! connection?.needs_token;
 	const showForm = ! isConnected || isChangingToken;
 
 	// Where the pane is: the ways to import, or one of them. Until someone
-	// picks, a saved connection goes straight to Notion.
+	// picks, a saved connection goes straight to Notion, even when its secret
+	// has to be pasted again.
 	const [ picked, setPicked ] = useState( null );
 	let view = 'loading';
 	if ( connection !== null ) {
-		view = picked ?? ( isConnected ? 'notion' : 'start' );
+		view = picked ?? ( isConnected || needsToken ? 'notion' : 'start' );
 	}
 
 	const history = (
@@ -321,6 +323,14 @@ export default function ImportPane() {
 						history,
 				  ]
 				: [ history ] }
+			{ view === 'notion' && needsToken && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __(
+						'Couldn’t read your saved Notion secret. This can happen when the site’s security keys change. Paste it again below to reconnect.',
+						'cortext'
+					) }
+				</Notice>
+			) }
 			{ view === 'notion' && showForm && (
 				<NotionConnectForm
 					onSave={ handleSaveToken }

@@ -46,3 +46,18 @@ Files added through Cortext get a private `cortext_media` term, so Cortext's med
 ## Per-user state
 
 Favorites, recents and the workspace home are user meta: `cortext_favorites`, `cortext_recents` (the last five) and `cortext_workspace_home`.
+
+## Secrets
+
+`Cortext\SecretStore` keeps the secrets for other services, for now only the Notion token. Each one is a user meta of the person who saved it, `cortext_secret_<name>`, encrypted with XChaCha20-Poly1305 through PHP's sodium functions, which WordPress supplies on hosts without the extension. A secret copied to another person or name can't be read.
+
+The key comes from `CORTEXT_SECRET_KEY`, or from the site's `auth` salt when that constant isn't defined. The [desktop app](../desktop-decisions.md) defines it. When the key changes, or the constant is added later, the saved secrets can't be read and Cortext asks for them again.
+
+What this protects, and what it doesn't:
+
+-   A copy of the database alone, like a backup or an export, doesn't reveal the secrets.
+-   Anyone who has the database and `wp-config.php`, or can run code on the site, as someone who installs plugins can, is able to read them.
+-   When `wp-config.php` has no salts, WordPress keeps them in the database, next to the secrets. There, a copy of the database is enough to read them unless `CORTEXT_SECRET_KEY` is defined.
+-   Backups made while Cortext 0.9.0 or earlier was running have the Notion token unencrypted. Creating a new secret in Notion makes the old one useless.
+
+Secrets never go in REST answers, exports or logs. Code that copies data elsewhere has to pick the fields it copies, and `tests/database/test-secrets.php` plants a token and looks for it in each output. Deleting the plugin runs `uninstall.php`, which removes every secret and leaves the documents.

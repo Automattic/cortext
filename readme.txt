@@ -58,7 +58,7 @@ Source code and build tooling live at https://github.com/Automattic/cortext. The
 
 = What happens to my content if I deactivate Cortext? =
 
-Your content stays in WordPress as posts and post meta. Deactivating Cortext, or deleting the plugin, does not remove it, and you can still see and export it with the normal WordPress tools.
+Your content stays in WordPress as posts and post meta. Deactivating Cortext, or deleting the plugin, does not remove it, and you can still see and export it with the normal WordPress tools. Deleting the plugin does remove saved secrets, like the one that connects Notion.
 
 = Which fonts does Cortext bundle? =
 
