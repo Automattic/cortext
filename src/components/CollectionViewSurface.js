@@ -29,6 +29,7 @@ import {
 	normalizeViewConfigForFields,
 	prepareViewConfigForStorage,
 	renameActiveView,
+	replaceView,
 	restoreView,
 	setActiveView,
 	updateActiveView,
@@ -41,6 +42,9 @@ export default function CollectionViewSurface( {
 	legacyView,
 	onChangeViewConfig,
 	saveError = null,
+	// What became of the changes made here when the views had been saved
+	// somewhere else in the meantime.
+	merge = null,
 	// A locked collection's views change for this session only, so the
 	// controls that change the view list stay hidden.
 	isReadOnly = false,
@@ -92,7 +96,7 @@ export default function CollectionViewSurface( {
 	// Until someone picks a view the first one shows, so a change of order
 	// keeps the one on screen picked rather than showing the new first.
 	const changeViewConfig = useCallback(
-		( update ) => {
+		( update, options ) => {
 			const current = latestViewConfigRef.current;
 			const next = normalizeViewConfig( update( current ) );
 			latestViewConfigRef.current = next;
@@ -106,7 +110,10 @@ export default function CollectionViewSurface( {
 				selectSlug( next.active_view );
 			}
 			if ( ! viewConfigsEqual( next, current ) ) {
-				onChangeViewConfig?.( prepareViewConfigForStorage( next ) );
+				onChangeViewConfig?.(
+					prepareViewConfigForStorage( next ),
+					options
+				);
 			}
 		},
 		[ onChangeViewConfig, selectSlug ]
@@ -135,11 +142,13 @@ export default function CollectionViewSurface( {
 			return;
 		}
 
-		changeViewConfig( ( current ) =>
-			normalizeViewConfigForFields( current, fieldIds, {
-				ensureTitle: false,
-				fields: availableFields,
-			} )
+		changeViewConfig(
+			( current ) =>
+				normalizeViewConfigForFields( current, fieldIds, {
+					ensureTitle: false,
+					fields: availableFields,
+				} ),
+			{ automatic: true }
 		);
 	}, [
 		availableFields,
@@ -151,16 +160,21 @@ export default function CollectionViewSurface( {
 	] );
 
 	const changeActiveView = useCallback(
-		( nextView ) => {
+		( nextView, options ) => {
 			setRuntimeViewState( getViewRuntimeState( nextView ) );
-			changeViewConfig( ( current ) =>
-				updateActiveView( current, nextView )
+			changeViewConfig(
+				( current ) => updateActiveView( current, nextView ),
+				options
 			);
 		},
 		[ changeViewConfig ]
 	);
-	const { createErrorNotice, createSuccessNotice, removeNotice } =
-		useDispatch( noticesStore );
+	const {
+		createErrorNotice,
+		createSuccessNotice,
+		createWarningNotice,
+		removeNotice,
+	} = useDispatch( noticesStore );
 	// Undo only makes sense while the views it restores are on screen.
 	useEffect(
 		() => () => removeNotice( 'cortext-collection-view-deleted' ),
@@ -195,6 +209,73 @@ export default function CollectionViewSurface( {
 			}
 		);
 	}, [ changeViewConfig, createSuccessNotice ] );
+	useEffect( () => {
+		if ( ! merge ) {
+			return;
+		}
+		// The view on screen was added here under a slug that is taken now.
+		const slug = merge.renamed[ activeSlugRef.current ];
+		if ( slug ) {
+			selectSlug( slug );
+		}
+		merge.overwritten.forEach( ( other ) =>
+			createWarningNotice(
+				sprintf(
+					/* translators: %s: view name */
+					__(
+						'“%s” was also changed somewhere else. Your version was kept.',
+						'cortext'
+					),
+					other.title
+				),
+				{
+					id: `cortext-collection-view-merged-${ other.slug }`,
+					type: 'snackbar',
+					explicitDismiss: true,
+					actions: [
+						{
+							label: __( 'Use the other version', 'cortext' ),
+							onClick: () =>
+								changeViewConfig( ( latest ) =>
+									replaceView( latest, other )
+								),
+						},
+					],
+				}
+			)
+		);
+		merge.restored.forEach( ( { title } ) =>
+			createWarningNotice(
+				sprintf(
+					/* translators: %s: view name */
+					__(
+						'“%s” was deleted somewhere else. Your change brought it back.',
+						'cortext'
+					),
+					title
+				),
+				{ type: 'snackbar' }
+			)
+		);
+		if ( merge.kept.length ) {
+			removeNotice( 'cortext-collection-view-deleted' );
+		}
+		merge.kept.forEach( ( { title } ) =>
+			createWarningNotice(
+				sprintf(
+					/* translators: %s: view name */
+					__(
+						'“%s” wasn’t deleted because it changed somewhere else.',
+						'cortext'
+					),
+					title
+				),
+				{ type: 'snackbar' }
+			)
+		);
+		// Only a new merge has something to tell.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ merge ] );
 	const copyViewLink = useCallback( async () => {
 		try {
 			await window.navigator.clipboard.writeText(
