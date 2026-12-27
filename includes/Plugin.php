@@ -21,6 +21,7 @@ use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
 use Cortext\Compat\XmlRpcGuard;
 use Cortext\Documents\KindOfBackfill;
+use Cortext\Documents\SearchText;
 use Cortext\Editor\BlockLossRevision;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
@@ -121,6 +122,7 @@ final class Plugin {
 		( new PublishedOnPages() )->register();
 		( new DocumentPlacement() )->register();
 		( new KindOfBackfill() )->register();
+		( new SearchText() )->register();
 		( new Migrations() )->register();
 
 		$archive_cascade = new ArchiveCascade();
