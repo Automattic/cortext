@@ -202,6 +202,9 @@ final class DocumentAddress {
 						? $matches['base'] . self::last_name( $path ) . '/'
 						: $matches[0];
 				}
+				if ( 'attachment' === $post->post_type ) {
+					return esc_url( (string) get_attachment_link( $post ) );
+				}
 				if ( self::comparable( $path ) === self::comparable( (string) get_page_uri( $post ) ) ) {
 					return $matches[0];
 				}

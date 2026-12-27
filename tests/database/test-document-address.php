@@ -275,6 +275,16 @@ final class Test_Document_Address extends TestCase {
 		);
 	}
 
+	public function test_saved_address_of_a_file_is_printed_as_it_is_now(): void {
+		$file = $this->attach( $this->setup );
+		$link = '<p><a href="%s">Map</a></p>';
+
+		$this->assertSame(
+			sprintf( $link, home_url( '/?attachment_id=' . $file ) ),
+			trim( apply_filters( 'the_content', sprintf( $link, home_url( '/cortext/upper-level/setup/map/' ) ) ) )
+		);
+	}
+
 	public function test_navigation_prints_current_addresses(): void {
 		$link = sprintf( '<!-- wp:navigation-link {"label":"Setup","url":"%s"} /-->', home_url( '/cortext/upper-level/setup/' ) );
 
