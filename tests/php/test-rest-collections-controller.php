@@ -139,10 +139,35 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'search', $data['view_list'][1]['view'] );
 
 		$stored = json_decode( get_post_meta( $collection_id, 'cortext_view_config', true ), true );
-		$this->assertSame( $data, $stored );
+		$this->assertSame( array_diff_key( $data, array( 'version' => '' ) ), $stored );
 
 		$get_response = $this->get_collection_views( $collection_id );
 		$this->assertSame( $data, $get_response->get_data() );
+	}
+
+	public function test_update_views_refuses_a_change_that_started_from_other_views(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$collection_id = $this->create_collection( 'Two sessions' );
+		$views         = $this->get_collection_views( $collection_id )->get_data();
+
+		$first                          = $views;
+		$first['view_list'][0]['title'] = 'First';
+		$saved                          = $this->update_collection_views( $collection_id, $first );
+		$this->assertSame( 200, $saved->get_status() );
+
+		// The second session still starts from the views before that save.
+		$second                          = $views;
+		$second['view_list'][0]['title'] = 'Second';
+		$refused                         = $this->update_collection_views( $collection_id, $second );
+		$this->assertSame( 409, $refused->get_status() );
+		$this->assertSame( 'cortext_collection_views_changed', $refused->get_data()['code'] );
+		$this->assertSame( $saved->get_data(), $refused->get_data()['data']['views'] );
+		$this->assertSame( $saved->get_data(), $this->get_collection_views( $collection_id )->get_data() );
+
+		// Starting again from what it got back, the change goes through.
+		$second['version'] = $refused->get_data()['data']['views']['version'];
+		$this->assertSame( 200, $this->update_collection_views( $collection_id, $second )->get_status() );
+		$this->assertSame( 'Second', $this->get_collection_views( $collection_id )->get_data()['view_list'][0]['title'] );
 	}
 
 	public function test_update_views_preserves_json_escapes_in_storage(): void {
@@ -201,7 +226,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		if ( ! is_array( $stored ) ) {
 			$stored = json_decode( wp_unslash( $stored_raw ), true );
 		}
-		$this->assertSame( $data, $stored );
+		$this->assertSame( array_diff_key( $data, array( 'version' => '' ) ), $stored );
 		$this->assertSame( $data, $this->get_collection_views( $collection_id )->get_data() );
 	}
 

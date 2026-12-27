@@ -68,7 +68,7 @@ final class CollectionsController {
 
 	public function get_views( WP_REST_Request $request ): WP_REST_Response {
 		// `can_edit_collection()` already answered 404 for a missing collection.
-		return new WP_REST_Response( ViewConfig::for_collection( (int) $request->get_param( 'collection_id' ) ), 200 );
+		return new WP_REST_Response( $this->views_with_version( (int) $request->get_param( 'collection_id' ) ), 200 );
 	}
 
 	public function update_views( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -84,17 +84,39 @@ final class CollectionsController {
 		}
 
 		$payload     = $request->get_json_params();
-		$view_config = ViewConfig::normalize( is_array( $payload ) ? $payload : array(), true );
+		$payload     = is_array( $payload ) ? $payload : array();
+		$view_config = ViewConfig::normalize( $payload, true );
 		if ( is_wp_error( $view_config ) ) {
 			return $view_config;
 		}
 
-		$saved = ViewConfig::save( $collection_id, $view_config );
+		$version = $payload['version'] ?? null;
+		$saved   = ViewConfig::save( $collection_id, $view_config, is_string( $version ) ? $version : null );
 		if ( is_wp_error( $saved ) ) {
+			if ( 'cortext_collection_views_changed' === $saved->get_error_code() ) {
+				// The saved views come along, to redo the change on top of them.
+				wp_cache_delete( $collection_id, 'post_meta' );
+				$saved->add_data(
+					array(
+						'status' => 409,
+						'views'  => $this->views_with_version( $collection_id ),
+					)
+				);
+			}
 			return $saved;
 		}
 
-		return new WP_REST_Response( $view_config, 200 );
+		return new WP_REST_Response( $this->views_with_version( $collection_id ), 200 );
+	}
+
+	/**
+	 * A collection's views, with the version a later save starts from.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array
+	 */
+	private function views_with_version( int $collection_id ): array {
+		return ViewConfig::for_collection( $collection_id ) + array( 'version' => ViewConfig::version( $collection_id ) );
 	}
 
 	private function require_collection( int $collection_id ): WP_Post|WP_Error {

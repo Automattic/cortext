@@ -58,20 +58,50 @@ final class ViewConfig {
 	}
 
 	/**
+	 * Names the views a collection has saved right now, so a later save can
+	 * tell whether they changed in the meantime.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return string
+	 */
+	public static function version( int $collection_id ): string {
+		return md5( (string) get_post_meta( $collection_id, self::META_KEY, true ) );
+	}
+
+	/**
 	 * Saves a collection's views. Expects a config from `normalize()`.
 	 *
-	 * @param int   $collection_id Collection document ID.
-	 * @param array $view_config   Normalized view config.
+	 * @param int         $collection_id Collection document ID.
+	 * @param array       $view_config   Normalized view config.
+	 * @param string|null $version       The `version()` the change started from. When the saved
+	 *                                   views are no longer that one, nothing is saved. Null
+	 *                                   saves over whatever is there.
 	 * @return true|WP_Error
 	 */
-	public static function save( int $collection_id, array $view_config ): bool|WP_Error {
+	public static function save( int $collection_id, array $view_config, ?string $version = null ): bool|WP_Error {
 		$encoded = wp_json_encode( $view_config );
 		if ( ! is_string( $encoded ) ) {
 			return self::save_error();
 		}
 
-		update_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ) );
-		return true;
+		if ( null === $version ) {
+			update_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ) );
+			return true;
+		}
+
+		$stored = (string) get_post_meta( $collection_id, self::META_KEY, true );
+		if ( md5( $stored ) !== $version ) {
+			return self::conflict();
+		}
+		if ( $stored === $encoded ) {
+			return true;
+		}
+
+		// Only replaces the value just read: another save can land in between.
+		$saved = '' === $stored
+			? add_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ), true )
+			: update_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ), $stored );
+		return $saved ? true : self::conflict();
 	}
 
 	/**
@@ -341,6 +371,14 @@ final class ViewConfig {
 
 	private static function invalid( string $code, string $message ): WP_Error {
 		return new WP_Error( $code, $message, array( 'status' => 400 ) );
+	}
+
+	private static function conflict(): WP_Error {
+		return new WP_Error(
+			'cortext_collection_views_changed',
+			__( "Couldn't save the views because they changed somewhere else. Try again.", 'cortext' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	private static function save_error(): WP_Error {

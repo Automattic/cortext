@@ -2179,7 +2179,9 @@ export default function CollectionDataViews( {
 		knownFieldIdsRef.current = validIds;
 
 		if ( normalized !== currentView ) {
-			onChangeViewRef.current( normalized );
+			onChangeViewRef.current( normalized, {
+				automatic: ! pendingRevealFieldId,
+			} );
 		}
 	}, [
 		availableFields,
