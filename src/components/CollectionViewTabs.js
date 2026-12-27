@@ -378,9 +378,14 @@ function ViewTabCopy( { entry, isActive } ) {
 // The views of a collection as tabs. Clicking the open view, or right-clicking
 // any view, opens its menu; "+" adds a view with the layout picked. Tabs that
 // don't fit go into a "more" menu.
+//
+// DataViews starts again for each view, and takes these tabs with it, so
+// `nextTabRef` lives in the parent: it says which tab takes the focus once its
+// view is on screen, and whether its menu opens.
 export default function CollectionViewTabs( {
 	viewList,
 	activeSlug,
+	nextTabRef,
 	isReadOnly,
 	canCopyLink,
 	canUseBoard,
@@ -397,7 +402,6 @@ export default function CollectionViewTabs( {
 	const barRef = useRef( null );
 	const measureRef = useRef( null );
 	const tabRefs = useRef( new Map() );
-	const focusSlugRef = useRef( null );
 	const isDraggingRef = useRef( false );
 	const [ barWidth, setBarWidth ] = useState( 0 );
 	const [ tabWidths, setTabWidths ] = useState( [] );
@@ -451,12 +455,18 @@ export default function CollectionViewTabs( {
 
 	// Arrow keys move to another view; once it's on screen, its tab takes the
 	// focus, even if it was in the "more" menu before.
-	useEffect( () => {
-		if ( focusSlugRef.current === activeSlug ) {
-			focusSlugRef.current = null;
-			tabRefs.current.get( activeSlug )?.focus();
+	const arriveAtTab = useCallback( () => {
+		const next = nextTabRef.current;
+		if ( next?.slug !== activeSlug ) {
+			return;
 		}
-	}, [ activeSlug ] );
+		nextTabRef.current = null;
+		tabRefs.current.get( activeSlug )?.focus();
+		if ( next.opensMenu ) {
+			setIsMenuOpen( true );
+		}
+	}, [ activeSlug, nextTabRef ] );
+	useEffect( arriveAtTab, [ arriveAtTab ] );
 
 	const controlsWidth = isReadOnly ? 0 : ICON_BUTTON_WIDTH + GAP;
 	// Before the bar has a width (or where nothing is laid out), every tab
@@ -477,11 +487,11 @@ export default function CollectionViewTabs( {
 	);
 
 	const selectAndFocus = ( slug ) => {
-		focusSlugRef.current = slug;
 		if ( slug === activeSlug ) {
 			tabRefs.current.get( slug )?.focus();
 			return;
 		}
+		nextTabRef.current = { slug };
 		onSelect( slug );
 	};
 
@@ -491,7 +501,7 @@ export default function CollectionViewTabs( {
 		}
 		if ( slug !== activeSlug ) {
 			setIsMenuOpen( false );
-			onSelect( slug );
+			selectAndFocus( slug );
 			return;
 		}
 		if ( ! isReadOnly ) {
@@ -504,8 +514,12 @@ export default function CollectionViewTabs( {
 			return;
 		}
 		event.preventDefault();
+		if ( slug === activeSlug ) {
+			setIsMenuOpen( true );
+			return;
+		}
+		nextTabRef.current = { slug, opensMenu: true };
 		onSelect( slug );
-		setIsMenuOpen( true );
 	};
 
 	const onTabKeyDown = ( event, slug ) => {
@@ -584,14 +598,13 @@ export default function CollectionViewTabs( {
 			onRename( title );
 		}
 		// The tab comes back in place of the field; give it the focus.
-		focusSlugRef.current = slug;
+		nextTabRef.current = { slug };
 	};
 	useEffect( () => {
-		if ( renamingSlug === null && focusSlugRef.current === activeSlug ) {
-			focusSlugRef.current = null;
-			tabRefs.current.get( activeSlug )?.focus();
+		if ( renamingSlug === null ) {
+			arriveAtTab();
 		}
-	}, [ renamingSlug, activeSlug ] );
+	}, [ renamingSlug, arriveAtTab ] );
 	const renderMenu = ( { onClose } ) => (
 		<ViewMenu
 			canCopyLink={ canCopyLink }
@@ -716,7 +729,9 @@ export default function CollectionViewTabs( {
 									icon={ layoutIcon( entry.view.type ) }
 									iconPosition="left"
 									onClick={ () => {
-										focusSlugRef.current = entry.slug;
+										nextTabRef.current = {
+											slug: entry.slug,
+										};
 										onSelect( entry.slug );
 										onClose();
 									} }
