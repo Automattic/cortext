@@ -1423,6 +1423,9 @@ tr:has(.cortext-title-cell--is-opening)
 		overflow: hidden;
 		background: var(--cortext-canvas-surface);
 		pointer-events: none;
+		// Rows that arrive quickly replace an empty space, not a skeleton
+		// that was only there for an instant.
+		animation: cortext-rows-skeleton-reveal 200ms ease-out 200ms both;
 	}
 
 	// During the shell load, hold the area at skeleton height so blocks below
@@ -1894,5 +1897,16 @@ tr:has(.cortext-title-cell--is-opening)
 	// The veil the cell takes under the pointer, or under the last tap.
 	td:hover .cortext-title-cell__open.components-button::before {
 		box-shadow: $table-cell-hover-veil;
+	}
+}
+
+@keyframes cortext-rows-skeleton-reveal {
+
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
 	}
 }
