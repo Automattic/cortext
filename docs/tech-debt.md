@@ -485,16 +485,6 @@ The list refetch after each save needs a `core-data` change upstream (WordPress/
 
 Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` endpoints.
 
-<a id="td-field-meta-global-delete"></a>
-
-**Field-meta cleanup uses a global delete.**
-
-**What.** `Field::cleanup_after_delete` calls `delete_post_meta_by_key( "field-<id>" )`, which wipes that key from every post, not just Cortext documents. A collision is unlikely because `<id>` is the globally unique ID of a `crtxt_field`, but the code does not enforce the boundary. A scoped `DELETE` joining `wp_posts` and requiring `p.post_type = 'crtxt_document'` would make that boundary explicit. WorDBless cannot execute the JOIN, so its test belongs in `tests/database/`.
-
-**Where.** `Field::cleanup_after_delete` in `includes/PostType/Field.php`.
-
-**Solution.** Move the cleanup to a scoped JOIN and test it in `tests/database/`, which has a real database.
-
 ### Row query capabilities
 
 <a id="td-row-sort-split"></a>

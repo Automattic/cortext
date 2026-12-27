@@ -21,6 +21,7 @@ use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\UrlTitle;
 use Cortext\MetaJson;
+use Cortext\Relations;
 use Cortext\Rest\FieldsPostsController;
 use WP_Error;
 use WP_Post;
@@ -345,7 +346,7 @@ final class Field {
 	 * 3. For a relation field, detaches both sides of the pair from their
 	 *    owner collections, drops their dependent rollups, and deletes the
 	 *    reverse field (guarded against the reverse delete bouncing back).
-	 * 4. Removes the `field-<id>` value meta from every row.
+	 * 4. Removes the `field-<id>` values from every document.
 	 * 5. Removes the field's string ID from every collection's
 	 *    `cortext_fields` schema list.
 	 *
@@ -376,12 +377,7 @@ final class Field {
 			}
 		}
 
-		// Drop the field's `field-<id>` value meta from every row.
-		// `delete_post_meta_by_key` clears the key from every post, but the
-		// key is naturally unique: `<id>` is a globally unique post ID for a
-		// `crtxt_field`, so any `field-<id>` postmeta row belongs to a Cortext
-		// row by construction.
-		delete_post_meta_by_key( "field-{$post_id}" );
+		self::delete_values( $post_id );
 		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
 		delete_post_meta_by_key( PersonGuests::key( (int) $post_id ) );
 		delete_post_meta_by_key( UrlTitle::key( (int) $post_id ) );
@@ -389,6 +385,38 @@ final class Field {
 		// Detach the field's string ID from any collection's `cortext_fields`
 		// schema list, preserving the order of the remaining IDs.
 		$this->detach_from_collections( $post_id );
+	}
+
+	/**
+	 * Deletes a field's values from documents and their revisions. Other
+	 * plugins can use a key like `field-12` on their own posts, so unlike
+	 * `delete_post_meta_by_key()` this leaves other post types alone.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
+	public static function delete_values( int $field_id ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The affected posts' meta cache is cleared below.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta.meta_id, meta.post_id FROM {$wpdb->postmeta} AS meta
+				INNER JOIN {$wpdb->posts} AS posts ON posts.ID = meta.post_id
+				LEFT JOIN {$wpdb->posts} AS parents ON parents.ID = posts.post_parent
+				WHERE meta.meta_key = %s
+					AND ( posts.post_type = %s OR ( posts.post_type = 'revision' AND parents.post_type = %s ) )",
+				Relations::meta_key( $field_id ),
+				Document::POST_TYPE,
+				Document::POST_TYPE
+			)
+		);
+		foreach ( array_chunk( $rows, 1000 ) as $chunk ) {
+			$meta_ids = implode( ',', array_map( 'intval', wp_list_pluck( $chunk, 'meta_id' ) ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Integer IDs only.
+			$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_id IN ({$meta_ids})" );
+			wp_cache_delete_multiple( array_map( 'intval', wp_list_pluck( $chunk, 'post_id' ) ), 'post_meta' );
+		}
+		wp_cache_set_posts_last_changed();
 	}
 
 	/**

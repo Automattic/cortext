@@ -1,6 +1,7 @@
 <?php
 /**
- * Tests for Cortext\PostType\Field::cleanup_after_delete.
+ * Tests for Cortext\PostType\Field::cleanup_after_delete. The property's
+ * values need SQL, so tests/database/test-delete-property.php covers them.
  *
  * @package Cortext
  */
@@ -14,7 +15,6 @@ use Cortext\FieldValues\PersonGuests;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
-use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 
@@ -70,20 +70,6 @@ final class Test_Post_Type_Field_Cleanup extends BaseTestCase {
 		$this->assertNotContains( (string) $field_id, $this->stored_fields( $collection_id ) );
 	}
 
-	public function test_field_delete_clears_row_value_meta(): void {
-		$collection_id = $this->create_collection();
-		$field_id      = $this->attach_field( $collection_id, 'text' );
-		$row_a         = $this->create_row( $collection_id );
-		$row_b         = $this->create_row( $collection_id );
-		update_post_meta( $row_a, "field-{$field_id}", 'reading' );
-		update_post_meta( $row_b, "field-{$field_id}", 'done' );
-
-		wp_delete_post( $field_id, true );
-
-		$this->assertSame( '', get_post_meta( $row_a, "field-{$field_id}", true ) );
-		$this->assertSame( '', get_post_meta( $row_b, "field-{$field_id}", true ) );
-	}
-
 	public function test_person_field_delete_clears_row_guests(): void {
 		$collection_id = $this->create_collection();
 		$field_id      = $this->attach_field( $collection_id, 'person' );
@@ -99,32 +85,11 @@ final class Test_Post_Type_Field_Cleanup extends BaseTestCase {
 		$collection_id = $this->create_collection();
 		$field_id      = $this->attach_field( $collection_id, PlaceValue::TYPE );
 		$row_id        = $this->create_row( $collection_id );
-		update_post_meta( $row_id, "field-{$field_id}", 'Madrid' );
 		update_post_meta( $row_id, PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
 
 		wp_delete_post( $field_id, true );
 
-		$this->assertSame( array(), get_post_meta( $row_id, "field-{$field_id}", false ) );
 		$this->assertSame( array(), get_post_meta( $row_id, PlaceValue::coords_key( $field_id ), false ) );
-	}
-
-	public function test_field_delete_keeps_other_field_meta_on_same_row(): void {
-		$collection_id = $this->create_collection();
-		$field_a       = $this->attach_field( $collection_id, 'text' );
-		$field_b       = $this->attach_field( $collection_id, 'text' );
-		$row_id        = $this->create_row( $collection_id );
-		update_post_meta( $row_id, "field-{$field_a}", 'value-a' );
-		update_post_meta( $row_id, "field-{$field_b}", 'value-b' );
-
-		wp_delete_post( $field_a, true );
-
-		$this->assertSame( '', get_post_meta( $row_id, "field-{$field_a}", true ) );
-		$this->assertSame(
-			'value-b',
-			get_post_meta( $row_id, "field-{$field_b}", true ),
-			'Other field meta on the same row must be left alone.'
-		);
-		$this->assertContains( (string) $field_b, $this->stored_fields( $collection_id ) );
 	}
 
 	public function test_relation_field_delete_removes_reverse_and_detaches_both(): void {
@@ -135,24 +100,11 @@ final class Test_Post_Type_Field_Cleanup extends BaseTestCase {
 		update_post_meta( $source_id, 'relation_reverse_field_id', (string) $reverse_id );
 		update_post_meta( $reverse_id, 'relation_reverse_field_id', (string) $source_id );
 
-		$task_id   = $this->create_row( $tasks_id );
-		$person_id = $this->create_row( $people_id );
-		add_post_meta( $task_id, Relations::meta_key( $source_id ), (string) $person_id );
-		add_post_meta( $person_id, Relations::meta_key( $reverse_id ), (string) $task_id );
-
 		wp_delete_post( $source_id, true );
 
 		$this->assertNull( get_post( $reverse_id ) );
 		$this->assertNotContains( (string) $source_id, $this->stored_fields( $tasks_id ) );
 		$this->assertNotContains( (string) $reverse_id, $this->stored_fields( $people_id ) );
-		$this->assertSame(
-			array(),
-			get_post_meta( $task_id, Relations::meta_key( $source_id ), false )
-		);
-		$this->assertSame(
-			array(),
-			get_post_meta( $person_id, Relations::meta_key( $reverse_id ), false )
-		);
 	}
 
 	public function test_relation_field_delete_removes_dependent_rollup(): void {

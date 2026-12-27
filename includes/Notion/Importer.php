@@ -1314,7 +1314,7 @@ final class Importer {
 			update_post_meta( $field_id, 'type', $type );
 			return $response->as_error();
 		}
-		delete_post_meta_by_key( Relations::meta_key( $field_id ) );
+		Field::delete_values( $field_id );
 		// Deleting by key doesn't tell the index which rows changed, and a
 		// rollup has nothing in it.
 		$index = new FieldValueIndex();
