@@ -347,6 +347,12 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( $this->field_id, $first_page['fields'][0]['id'] );
 	}
 
+	public function test_visitors_get_what_the_collection_calls_its_title(): void {
+		update_post_meta( $this->collection_id, Document::TITLE_NAME_META, 'Recipe' );
+
+		$this->assertStringContainsString( '"titleName":"Recipe"', $this->render_html( array() ) );
+	}
+
 	public function test_render_embeds_only_the_properties_the_view_shows(): void {
 		$init = $this->render_init( array( 'fields' => array( 'title' ) ) );
 

@@ -282,6 +282,29 @@ describe( 'PublicDataView', () => {
 		expect( usePublicRows ).toHaveBeenLastCalledWith( rowsInit, 2 );
 	} );
 
+	it( 'calls the title what the collection calls it while rows load', () => {
+		usePublicRows.mockReturnValue( {
+			data: [],
+			fields: [],
+			paginationInfo: { totalItems: 0, totalPages: 0 },
+			isLoading: true,
+		} );
+		render(
+			<PublicDataViews
+				init={ {
+					titleName: 'Recipe',
+					views: [ { slug: 'a', view: { type: 'table' }, rows: {} } ],
+				} }
+			/>
+		);
+
+		expect(
+			mockDataViews.mock.lastCall[ 0 ].fields.find(
+				( { id } ) => id === 'title'
+			).label
+		).toBe( 'Recipe' );
+	} );
+
 	it( 'renders only the read-only layout and pagination', () => {
 		renderPublicDataView( {
 			type: 'table',

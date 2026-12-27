@@ -50,6 +50,13 @@ final class Document {
 	public const SINGULAR_NAME_META = 'cortext_singular_name';
 
 	/**
+	 * Meta key for what a collection calls the title of its documents
+	 * ("Recipe" for a collection titled "Recipes"). Empty means "Title". Only
+	 * the label changes: views and rows keep pointing at `title`.
+	 */
+	public const TITLE_NAME_META = 'cortext_title_name';
+
+	/**
 	 * Meta key for a collection's color: which of the palette's six hues it
 	 * takes, 0 to 5. Unset means the collection predates colors, and its id
 	 * picks one (collection_color()).
@@ -412,8 +419,8 @@ final class Document {
 	 * `cortext_fields` (schema definition), `cortext_detail_layout`
 	 * (row-detail layout settings), `cortext_kind_of` (the collections it is
 	 * a kind of, kept out of REST so the link only changes where it is
-	 * validated) and `cortext_singular_name` (what one of its documents is
-	 * called).
+	 * validated), `cortext_singular_name` (what one of its documents is
+	 * called) and `cortext_title_name` (what their title is called).
 	 */
 	public function register_collection_meta(): void {
 		register_post_meta(
@@ -480,16 +487,18 @@ final class Document {
 			)
 		);
 
-		register_post_meta(
-			self::POST_TYPE,
-			self::SINGULAR_NAME_META,
-			array(
-				'type'              => 'string',
-				'single'            => true,
-				'show_in_rest'      => true,
-				'sanitize_callback' => 'sanitize_text_field',
-			)
-		);
+		foreach ( array( self::SINGULAR_NAME_META, self::TITLE_NAME_META ) as $name_meta ) {
+			register_post_meta(
+				self::POST_TYPE,
+				$name_meta,
+				array(
+					'type'              => 'string',
+					'single'            => true,
+					'show_in_rest'      => true,
+					'sanitize_callback' => 'sanitize_text_field',
+				)
+			);
+		}
 
 		// Named collection views go through Cortext's collection-views
 		// endpoint, not the generic post meta REST path. Keep the stored value

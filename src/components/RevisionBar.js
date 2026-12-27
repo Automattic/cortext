@@ -28,6 +28,8 @@ import {
 	useRevisionedDocumentIdentity,
 } from '../hooks/useRevisions';
 import { revisionDayAndTime } from '../utils/revisionDate';
+import { titleLabelIn } from '../documents/titleProperty';
+import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
 
 // On a phone on its side the bar sits in the top bar, as the document has no
 // height to spare.
@@ -64,7 +66,8 @@ function coveredHeight( frame, bar ) {
  *         null until they're on screen.
  */
 function useRevisionStops( anchorRef, coverRef, version, isListOpen ) {
-	const { revisionId, titleChanged, iconChanged, coverChanged } = version;
+	const { revisionId, titleChanged, titleLabel, iconChanged, coverChanged } =
+		version;
 	// The stops of the version before stay out while this one loads.
 	const [ found, setFound ] = useState( {} );
 	const stops = found.revisionId === revisionId ? found.stops : null;
@@ -117,6 +120,7 @@ function useRevisionStops( anchorRef, coverRef, version, isListOpen ) {
 				String( revisionId )
 					? collectRevisionStops( canvas, {
 							titleChanged,
+							titleLabel,
 							iconChanged,
 							coverChanged,
 					  } )
@@ -157,7 +161,14 @@ function useRevisionStops( anchorRef, coverRef, version, isListOpen ) {
 			);
 			window.cancelAnimationFrame( frame );
 		};
-	}, [ anchorRef, revisionId, titleChanged, iconChanged, coverChanged ] );
+	}, [
+		anchorRef,
+		revisionId,
+		titleChanged,
+		titleLabel,
+		iconChanged,
+		coverChanged,
+	] );
 
 	// With several, the canvas sets the one the reader is at apart.
 	useEffect( () => {
@@ -354,12 +365,14 @@ export function useVersionChanges( {
 		titleChanged,
 	} = useRevisionedDocumentIdentity( { postId, postType } );
 	const created = useDocumentEditedInfo( postId )?.created;
+	const properties = useDocumentPropertiesContext();
 	const { stops, index, goTo } = useRevisionStops(
 		anchorRef,
 		coverRef,
 		{
 			revisionId: currentRevisionId,
 			titleChanged,
+			titleLabel: titleLabelIn( properties?.fields ),
 			iconChanged,
 			coverChanged: featuredMediaChanged,
 		},

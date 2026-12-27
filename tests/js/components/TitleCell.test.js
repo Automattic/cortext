@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { RowMutationContext } from '../../../src/components/EditableCell';
 import {
 	OpenRowActionContext,
-	TITLE_FIELD,
+	titleField,
 } from '../../../src/components/CollectionDataViewFields';
 
 jest.mock( '../../../src/components/FrozenBadge', () => ( {
@@ -13,8 +13,10 @@ jest.mock( '../../../src/components/FrozenBadge', () => ( {
 	),
 } ) );
 
+const TITLE_FIELD = titleField( 'Recipe' );
+
 function renderTitle( item ) {
-	return render( TITLE_FIELD.render( { item } ) );
+	return render( TITLE_FIELD.render( { item, field: TITLE_FIELD } ) );
 }
 
 describe( 'Title cell lock icon', () => {
@@ -43,7 +45,7 @@ describe( 'Title cell sub-items', () => {
 			<OpenRowActionContext.Provider
 				value={ { enabled: false, showInlineOpen: true, subItems } }
 			>
-				{ TITLE_FIELD.render( { item } ) }
+				{ TITLE_FIELD.render( { item, field: TITLE_FIELD } ) }
 			</OpenRowActionContext.Provider>
 		);
 	}
@@ -73,6 +75,7 @@ describe( 'Title cell sub-items', () => {
 				} }
 			>
 				{ TITLE_FIELD.render( {
+					field: TITLE_FIELD,
 					item: { id: 3, title: { raw: 'Launch' }, child_count: 2 },
 				} ) }
 			</OpenRowActionContext.Provider>
@@ -141,9 +144,11 @@ describe( 'Title cell sub-items', () => {
 					} }
 				>
 					{ TITLE_FIELD.render( {
+						field: TITLE_FIELD,
 						item: { id: 5, title: { raw: 'Draft copy' } },
 					} ) }
 					{ TITLE_FIELD.render( {
+						field: TITLE_FIELD,
 						item: { id: 3, title: { raw: 'Launch' } },
 					} ) }
 				</OpenRowActionContext.Provider>
@@ -151,7 +156,7 @@ describe( 'Title cell sub-items', () => {
 		);
 
 		const [ subItem, topLevel ] = screen.getAllByRole( 'button', {
-			name: 'Title',
+			name: 'Recipe',
 		} );
 		expect( subItem ).toHaveAccessibleDescription(
 			'Draft copy Hierarchy level 2'

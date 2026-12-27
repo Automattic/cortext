@@ -86,6 +86,39 @@ describe( 'FormulaConfig localized system field suggestions', () => {
 		}
 	} );
 
+	it.each( [
+		[ 'its own name', [], 'field("Recipe")' ],
+		[
+			'"Title" when a property has that name',
+			[ { cortextType: 'text', label: 'Recipe', recordId: 42 } ],
+			'field("Title")',
+		],
+	] )( 'inserts a renamed title by %s', ( _, fields, inserted ) => {
+		useCollectionFieldsContext.mockReturnValue( {
+			collection: { meta: { cortext_title_name: 'Recipe' } },
+			fields,
+		} );
+		const frame = jest
+			.spyOn( window, 'requestAnimationFrame' )
+			.mockImplementation( ( callback ) => callback() );
+		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
+		const editor = screen.getByLabelText( 'Formula' );
+		fireEvent.change( editor, {
+			target: { value: 'field("Rec', selectionStart: 10 },
+		} );
+
+		fireEvent.mouseDown(
+			screen
+				.getAllByRole( 'option', { name: /Recipe/ } )
+				.find( ( { textContent } ) =>
+					textContent.includes( 'Campo integrado' )
+				)
+		);
+
+		expect( editor ).toHaveValue( inserted );
+		frame.mockRestore();
+	} );
+
 	it( 'distinguishes a localized built-in field from a custom field with the same label', () => {
 		useCollectionFieldsContext.mockReturnValue( {
 			fields: [

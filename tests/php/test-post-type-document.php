@@ -321,6 +321,18 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 'Author', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
+	public function test_title_name_is_registered_and_saved_as_plain_text(): void {
+		( new Document() )->register_collection_meta();
+		$collection_id = $this->create_collection();
+
+		$registered = get_registered_meta_keys( 'post', Document::POST_TYPE );
+		$this->assertTrue( $registered[ Document::TITLE_NAME_META ]['single'] );
+		$this->assertTrue( $registered[ Document::TITLE_NAME_META ]['show_in_rest'] );
+
+		update_post_meta( $collection_id, Document::TITLE_NAME_META, "  <b>Recipe</b>\n" );
+		$this->assertSame( 'Recipe', get_post_meta( $collection_id, Document::TITLE_NAME_META, true ) );
+	}
+
 	public function test_register_collection_meta_registers_private_view_config(): void {
 		( new Document() )->register_collection_meta();
 

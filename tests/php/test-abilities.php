@@ -130,6 +130,18 @@ final class Test_Abilities extends BaseTestCase {
 		$this->assertNotContains( $other, $ids );
 	}
 
+	public function test_list_collections_calls_the_title_what_the_collection_calls_it(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Recipes' );
+		update_post_meta( $collection_id, Document::TITLE_NAME_META, 'Recipe' );
+
+		$result     = wp_get_ability( 'cortext/collections-query' )->execute( array( 'fields' => array( 'title', 'properties' ) ) );
+		$collection = $this->find_by_id( $result['items'], $collection_id );
+		$properties = array_column( $collection['properties'], 'label', 'key' );
+
+		$this->assertSame( 'Recipe', $properties['title'] );
+	}
+
 	public function test_list_collections_returns_properties_with_operators(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Projects' );

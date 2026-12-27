@@ -261,6 +261,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { runAbility } from '../../../src/abilities/runAbility';
 import DocumentInspectorSidebar, {
 	CollectionSingularNameControl,
+	CollectionTitleNameControl,
 	DocumentInspectorContent,
 	InspectorFrame,
 	PageActionsPanel,
@@ -494,6 +495,46 @@ describe( 'CollectionSingularNameControl while typing', () => {
 
 		fireEvent.blur( input );
 		expect( input ).toHaveValue( 'Blog' );
+	} );
+} );
+
+describe( 'CollectionTitleNameControl', () => {
+	function renderControl( meta ) {
+		mockEntityProps = { meta, title: 'Recipes' };
+		mockEditEntityRecord.mockReset();
+		render(
+			<CollectionTitleNameControl
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
+		);
+		return screen.getByLabelText( 'Title name' );
+	}
+
+	it( 'shows the name the collection already has', () => {
+		expect( renderControl( { cortext_title_name: 'Recipe' } ) ).toHaveValue(
+			'Recipe'
+		);
+	} );
+
+	it( 'offers "Title" while the name is empty', () => {
+		const input = renderControl( {} );
+
+		expect( input ).toHaveValue( '' );
+		expect( input ).toHaveAttribute( 'placeholder', 'Title' );
+	} );
+
+	it( 'edits only the title name on the collection', () => {
+		fireEvent.change( renderControl( { cortext_singular_name: 'Dish' } ), {
+			target: { value: 'Recipe' },
+		} );
+
+		expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			7,
+			{ meta: { cortext_title_name: 'Recipe' } }
+		);
 	} );
 } );
 

@@ -22,8 +22,8 @@ import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';
 import { filesPreviewField } from './fields/FilesPreview';
 import { canEditRow } from '../documents/readOnly';
+import { titlePropertyLabel } from '../documents/titleProperty';
 
-export const TITLE_LABEL = __( 'Title', 'cortext' );
 const TITLE_FILTER_OPERATORS = [
 	'is',
 	'isNot',
@@ -52,7 +52,7 @@ export const OpenRowActionContext = createContext( {
 // "opening" state immediately.
 const OPENING_FEEDBACK_TIMEOUT_MS = 600;
 
-function TitleCell( { item } ) {
+function TitleCell( { item, label } ) {
 	const {
 		enabled,
 		icon,
@@ -152,7 +152,7 @@ function TitleCell( { item } ) {
 				item={ item }
 				fieldId="title"
 				fieldType="title"
-				label={ TITLE_LABEL }
+				label={ label }
 				readOnly={ ! showInlineOpen }
 				describedBy={ depth > 0 ? levelId : undefined }
 				getValue={ ( ctx ) =>
@@ -179,22 +179,9 @@ function TitleCell( { item } ) {
 	);
 }
 
-export const TITLE_FIELD = {
+const TITLE_FIELD = {
 	id: TITLE_FIELD_ID,
 	type: 'text',
-	label: TITLE_LABEL,
-	// The marker lets `ColumnHeaderActions` replace DataViews' column menu
-	// with Cortext's (tech-debt.md#td-dataviews-header-extension-slots).
-	header: (
-		<span className="cortext-column-header-label">
-			<span
-				className="cortext-column-header-marker"
-				data-cortext-field-marker={ TITLE_FIELD_ID }
-				aria-hidden="true"
-			/>
-			{ TITLE_LABEL }
-		</span>
-	),
 	// Prefer `title.raw` over `title.rendered` so sort comparisons use
 	// the unfiltered string (the_title encodes `&` as `&#038;`, which
 	// would otherwise sort under that literal entity). Same reason as
@@ -205,7 +192,9 @@ export const TITLE_FIELD = {
 			? title
 			: title?.raw ?? title?.rendered ?? '';
 	},
-	render: ( { item } ) => <TitleCell item={ item } />,
+	render: ( { item, field } ) => (
+		<TitleCell item={ item } label={ field.label } />
+	),
 	// Cards show the icon alone for documents without a title.
 	rendersIcon: true,
 	editable: true,
@@ -220,6 +209,28 @@ export const TITLE_FIELD = {
 	// the id to `view.fields` if something corrupts the saved state.
 	enableHiding: false,
 };
+
+// The title's field, named as the collection calls it. `render` stays the same
+// for every name, so a rename doesn't remount the cells.
+export function titleField( name ) {
+	const label = titlePropertyLabel( name );
+	return {
+		...TITLE_FIELD,
+		label,
+		// The marker lets `ColumnHeaderActions` replace DataViews' column menu
+		// with Cortext's (tech-debt.md#td-dataviews-header-extension-slots).
+		header: (
+			<span className="cortext-column-header-label">
+				<span
+					className="cortext-column-header-marker"
+					data-cortext-field-marker={ TITLE_FIELD_ID }
+					aria-hidden="true"
+				/>
+				{ label }
+			</span>
+		),
+	};
+}
 
 export const COVER_FIELD = {
 	id: COVER_FIELD_ID,
@@ -277,9 +288,10 @@ export function withRollupInvalidCells( fields ) {
 
 // Every field a collection view can show or point at: the title, the cover,
 // a card preview for each Files & media property, and the properties.
-export function collectionViewFields( fields ) {
+// `titleName` is what the collection calls the title.
+export function collectionViewFields( fields, titleName ) {
 	return [
-		TITLE_FIELD,
+		titleField( titleName ),
 		COVER_FIELD,
 		...fields
 			.filter( ( field ) => field.cortextFieldType === 'files' )

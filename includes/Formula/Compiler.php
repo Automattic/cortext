@@ -69,6 +69,12 @@ final class Compiler {
 	 */
 	private array $related_fields = array();
 
+	/**
+	 * Type of the entry a collection's fields get for its documents' title,
+	 * keyed 0, when the collection gives the title another name.
+	 */
+	private const TITLE_TYPE = 'title';
+
 	private const SYSTEM_PROPS = array(
 		'Title'          => array(
 			'key'  => 'title',
@@ -209,14 +215,19 @@ final class Compiler {
 	}
 
 	/**
-	 * A collection's fields as a formula reads them.
+	 * A collection's fields as a formula reads them, with an entry keyed 0
+	 * for the title when the collection gives it another name.
 	 *
 	 * @param int                                                $collection_id     Collection post ID.
 	 * @param array<int,array{result_type:string,volatile:bool}> $formula_overrides Compiled formula metadata not yet persisted.
 	 * @return array<int,array{id:int,title:string,type:string,result_type:string,volatile:bool}>
 	 */
 	public function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
-		$map = array();
+		$map        = array();
+		$title_name = (string) get_post_meta( $collection_id, Document::TITLE_NAME_META, true );
+		if ( '' !== $title_name ) {
+			$map[0] = self::field_entry( 0, $title_name, self::TITLE_TYPE, 'text' );
+		}
 		foreach ( Document::collection_field_ids( $collection_id ) as $raw_field_id ) {
 			$field_id = (int) $raw_field_id;
 			$field    = get_post( $field_id );
@@ -710,6 +721,33 @@ final class Compiler {
 	}
 
 	/**
+	 * The system property `$name` reads: a built-in name, or the name the
+	 * collection gives its documents' title. A property with that same name
+	 * goes first, unless the formula already read the title through it.
+	 *
+	 * @param string                   $name     Name in the formula.
+	 * @param array<int,array>         $fields   Fields of the collection; see `collection_field_map()`.
+	 * @param array<string,mixed>|null $previous What the name resolved to last time.
+	 * @return array{key:string,type:string}|null
+	 */
+	private static function system_prop( string $name, array $fields, ?array $previous ): ?array {
+		if ( isset( self::SYSTEM_PROPS[ $name ] ) ) {
+			return self::SYSTEM_PROPS[ $name ];
+		}
+		$title = self::SYSTEM_PROPS['Title'];
+		if ( null !== $previous ) {
+			if ( 'system' === ( $previous['source'] ?? '' ) ) {
+				return $title;
+			}
+			if ( isset( $fields[ (int) ( $previous['id'] ?? 0 ) ] ) ) {
+				return null;
+			}
+		}
+		$named = array_filter( $fields, static fn( array $field ): bool => $field['title'] === $name );
+		return array( 0 ) === array_keys( $named ) ? $title : null;
+	}
+
+	/**
 	 * @param array<int,array<string,mixed>> $args
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
@@ -725,9 +763,9 @@ final class Compiler {
 			);
 		}
 
-		$name = (string) $args[0]['value'];
-		if ( isset( self::SYSTEM_PROPS[ $name ] ) ) {
-			$system = self::SYSTEM_PROPS[ $name ];
+		$name   = (string) $args[0]['value'];
+		$system = self::system_prop( $name, $field_map, $previous_refs[ $name ] ?? null );
+		if ( null !== $system ) {
 			return array(
 				'node'     => array(
 					'node'   => 'prop',
@@ -748,6 +786,7 @@ final class Compiler {
 			);
 		}
 
+		unset( $field_map[0] );
 		$matches = array();
 		if ( isset( $previous_refs[ $name ] ) ) {
 			$previous    = $previous_refs[ $name ];
@@ -887,10 +926,19 @@ final class Compiler {
 			);
 		}
 
-		$name = (string) $args[1]['value'];
-		$refs = array();
-		if ( isset( self::SYSTEM_PROPS[ $name ] ) ) {
-			$system   = self::SYSTEM_PROPS[ $name ];
+		$name   = (string) $args[1]['value'];
+		$fields = ( $this->related_fields[ $document['type'] ] )();
+		// Keyed apart from this collection's names, so a linked property
+		// renamed since still resolves to the same field.
+		$ref_key = $document['type'] . ':' . $name;
+		$system  = self::system_prop( $name, $fields, $previous_refs[ $ref_key ] ?? null );
+		if ( null !== $system ) {
+			$refs     = array(
+				$ref_key => array(
+					'source' => 'system',
+					'key'    => $system['key'],
+				),
+			);
 			$resolved = array(
 				'node'     => array(
 					'node'   => 'prop',
@@ -903,10 +951,7 @@ final class Compiler {
 				'volatile' => false,
 			);
 		} else {
-			// Keyed apart from this collection's names, so a linked property
-			// renamed since still resolves to the same field.
-			$ref_key     = $document['type'] . ':' . $name;
-			$fields      = ( $this->related_fields[ $document['type'] ] )();
+			unset( $fields[0] );
 			$matches     = array();
 			$previous_id = (int) ( $previous_refs[ $ref_key ]['id'] ?? 0 );
 			if ( isset( $fields[ $previous_id ] ) ) {

@@ -414,8 +414,9 @@ final class Abilities {
 	 * @return array<int,array<string,mixed>>
 	 */
 	private function properties_for( RowsFilterQuery $rows_query, int $collection_id ): array {
+		$title_name    = (string) get_post_meta( $collection_id, Document::TITLE_NAME_META, true );
 		$system_labels = array(
-			'title'       => __( 'Title', 'cortext' ),
+			'title'       => '' !== $title_name ? $title_name : __( 'Title', 'cortext' ),
 			'created_at'  => __( 'Created', 'cortext' ),
 			'created_by'  => __( 'Created by', 'cortext' ),
 			'modified_at' => __( 'Last edited', 'cortext' ),

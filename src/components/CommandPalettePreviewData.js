@@ -157,6 +157,7 @@ export function PreviewTable( { collectionId, attributes } ) {
 			<ReadOnlyDataView
 				view={ safeView }
 				fieldDefs={ fields }
+				titleName={ body.collection?.title_name }
 				data={ data }
 				paginationInfo={ paginationInfo }
 				isServerPaginated

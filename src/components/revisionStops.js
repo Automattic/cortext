@@ -57,16 +57,17 @@ function continuesChange( element, stop ) {
  *                                        editor also marks their blocks when only
  *                                        the block itself is new.
  * @param {boolean}  changed.titleChanged Whether the title changed.
+ * @param {string}   changed.titleLabel   What the title is called.
  * @param {boolean}  changed.iconChanged  Whether the icon changed.
  * @param {boolean}  changed.coverChanged Whether the cover changed.
  * @return {Array<{label: string, elements: Element[]}>} The changes.
  */
 export function collectRevisionStops(
 	canvasDocument,
-	{ titleChanged, iconChanged, coverChanged }
+	{ titleChanged, titleLabel, iconChanged, coverChanged }
 ) {
 	const header = {
-		'core/post-title': titleChanged && __( 'Title', 'cortext' ),
+		'core/post-title': titleChanged && titleLabel,
 		'cortext/document-icon': iconChanged && __( 'Icon', 'cortext' ),
 		'cortext/document-cover': coverChanged && __( 'Cover', 'cortext' ),
 		[ PROPERTIES_BLOCK ]: false,

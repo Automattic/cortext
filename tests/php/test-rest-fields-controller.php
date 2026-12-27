@@ -3182,6 +3182,66 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 200, $this->update_formula( $formula_id, array( 'expression' => $expression ) )->get_status() );
 	}
 
+	public function test_formula_reads_a_renamed_title_and_keeps_working_after_another_rename(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'title-name' );
+		update_post_meta( $fixture['source'], Document::TITLE_NAME_META, 'Project' );
+		update_post_meta( $fixture['target'], Document::TITLE_NAME_META, 'Invoice' );
+		$project = $this->create_member_row( $fixture['source'], 'Launch', '2026-12-01 10:00:00' );
+		$invoice = $this->create_member_row( $fixture['target'], 'March', '2026-12-01 10:00:00' );
+		Relations::set_relation_values( $project, $fixture['relation'], array( $invoice ), true );
+		$expression = 'prop("Project") + "/" + prop("Title") + "/" + prop("Invoices").map(current.prop("Invoice")).join(", ")';
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'Summary',
+				'type'       => 'formula',
+				'expression' => $expression,
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$formula_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'Launch/Launch/March', Materializer::formula_value( get_post( $project ), $formula_id ) );
+
+		update_post_meta( $fixture['source'], Document::TITLE_NAME_META, 'Plan' );
+		update_post_meta( $fixture['target'], Document::TITLE_NAME_META, '' );
+		$this->assertSame( 'Launch/Launch/March', Materializer::formula_value( get_post( $project ), $formula_id ) );
+		$this->assertSame( 200, $this->update_formula( $formula_id, array( 'expression' => $expression ) )->get_status() );
+		$this->assertSame( 'Launch/Launch/March', Materializer::formula_value( get_post( $project ), $formula_id ) );
+	}
+
+	public function test_a_property_with_the_name_of_the_title_goes_first_in_formulas(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Recipes', 'title-name-clash' );
+		update_post_meta( $collection_id, Document::TITLE_NAME_META, 'Recipe' );
+		$add = fn( string $title ): int => (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'      => $title,
+				'type'       => 'formula',
+				'expression' => 'prop("Recipe")',
+			)
+		)->get_data()['id'];
+
+		$reads_title = $add( 'Before' );
+		$recipe_id   = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Recipe',
+				'type'  => 'text',
+			)
+		)->get_data()['id'];
+		$reads_field = $add( 'After' );
+		$this->update_formula( $reads_title, array( 'expression' => 'prop("Recipe")' ) );
+
+		$row = $this->create_member_row( $collection_id, 'Soup', '2026-12-01 10:00:00' );
+		update_post_meta( $row, "field-{$recipe_id}", 'From a book' );
+		$this->assertSame( 'Soup', Materializer::formula_value( get_post( $row ), $reads_title ) );
+		$this->assertSame( 'From a book', Materializer::formula_value( get_post( $row ), $reads_field ) );
+	}
+
 	public function test_formula_cant_read_itself_through_a_relation(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Parts', 'form-parts' );

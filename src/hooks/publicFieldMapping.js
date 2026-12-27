@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
 import { STATUS_GROUPS } from './statusGroups';
 import { sortByDateRangeStart } from '../utils/dateRange';
+import { titlePropertyLabel } from '../documents/titleProperty';
 import { formatDisplay } from '../utils/formatDisplay';
 import { placeCoordsKey } from '../utils/place';
 import { showsUrlTitle, urlTitleFromMeta } from '../utils/urlLabel';
@@ -59,7 +60,6 @@ function isPublicSearchable( type ) {
 
 const TITLE_FIELD = {
 	id: 'title',
-	label: __( 'Title', 'cortext' ),
 	type: 'text',
 	enableGlobalSearch: true,
 	enableHiding: false,
@@ -426,10 +426,11 @@ function mapPublicField( fieldDef ) {
  * control which columns are visible. Pre-filtering here would cause
  * hidden fields to disappear from the field-visibility settings.
  *
- * @param {Array} fieldDefs Field definitions from the REST response.
+ * @param {Array}   fieldDefs   Field definitions from the REST response.
+ * @param {?string} [titleName] What the collection calls the title.
  * @return {Object[]} DataViews field specs.
  */
-export function buildPublicFields( fieldDefs ) {
+export function buildPublicFields( fieldDefs, titleName ) {
 	const customFields = fieldDefs.map( mapPublicField );
 	const previewFields = fieldDefs
 		.filter( ( fieldDef ) => fieldDef.type === 'files' )
@@ -440,7 +441,7 @@ export function buildPublicFields( fieldDefs ) {
 			} )
 		);
 	return [
-		TITLE_FIELD,
+		{ ...TITLE_FIELD, label: titlePropertyLabel( titleName ) },
 		COVER_FIELD,
 		...previewFields,
 		...customFields,

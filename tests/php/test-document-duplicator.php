@@ -1038,6 +1038,17 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'C:\\Persona', get_post_meta( $copy_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
+	public function test_duplicate_collection_keeps_the_name_of_its_title(): void {
+		$this->install_database_slashing();
+		$collection_id = $this->create_collection_with_fields( array( array( 'Servings', 'number' ) ) );
+		update_post_meta( $collection_id, Document::TITLE_NAME_META, wp_slash( 'C:\\Recipe' ) );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'C:\\Recipe', get_post_meta( (int) $result['document']->ID, Document::TITLE_NAME_META, true ) );
+	}
+
 	public function test_duplicate_keeps_an_icon_with_escaped_characters(): void {
 		$this->install_database_slashing();
 

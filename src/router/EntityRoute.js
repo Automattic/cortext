@@ -71,6 +71,7 @@ import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import { usePreloadAncestors } from '../hooks/useAncestors';
 import useCollectionFields from '../hooks/useCollectionFields';
+import { withTitleProperty } from '../documents/titleProperty';
 import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
 import { TEMPLATE_POST_TYPE, templateCollectionId } from '../templates/actions';
 import EmptyState from './EmptyState';
@@ -401,38 +402,26 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 			? rowParentCollectionId
 			: null;
 	const rowFieldsState = useCollectionFields( rowParentCollectionId );
+	const rowTitleName = rowFieldsState?.collection?.meta?.cortext_title_name;
 	const rowFields = useMemo( () => {
 		if ( ! rowParentCollectionId || ! rowFieldsState?.detailFields ) {
 			return undefined;
 		}
-		return [
-			{
-				id: 'title',
-				label: __( 'Title', 'cortext' ),
-				cortextType: 'title',
-				editable: true,
-				getValue: ( { item } ) =>
-					item?.title?.raw ?? item?.title?.rendered ?? '',
-			},
-			...rowFieldsState.detailFields,
-		];
-	}, [ rowParentCollectionId, rowFieldsState?.detailFields ] );
+		return withTitleProperty( rowFieldsState.detailFields, rowTitleName );
+	}, [ rowParentCollectionId, rowFieldsState?.detailFields, rowTitleName ] );
 	const rowAllFields = useMemo( () => {
 		if ( ! rowParentCollectionId || ! rowFieldsState?.allDetailFields ) {
 			return undefined;
 		}
-		return [
-			{
-				id: 'title',
-				label: __( 'Title', 'cortext' ),
-				cortextType: 'title',
-				editable: true,
-				getValue: ( { item } ) =>
-					item?.title?.raw ?? item?.title?.rendered ?? '',
-			},
-			...rowFieldsState.allDetailFields,
-		];
-	}, [ rowParentCollectionId, rowFieldsState?.allDetailFields ] );
+		return withTitleProperty(
+			rowFieldsState.allDetailFields,
+			rowTitleName
+		);
+	}, [
+		rowParentCollectionId,
+		rowFieldsState?.allDetailFields,
+		rowTitleName,
+	] );
 	// The resolver reads the row on each visit, while the editor's record of
 	// the same document is cached across visits but follows every save. The
 	// row takes the record's formula and rollup values once a save has

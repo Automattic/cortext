@@ -100,6 +100,14 @@ final class SeedDummyCollections {
 	);
 
 	/**
+	 * What the title is called in the sample collections that rename it, by
+	 * seed slug.
+	 */
+	private const TITLE_NAMES = array(
+		'people' => 'Name',
+	);
+
+	/**
 	 * Which sample collection each one is a kind of, by seed slug: every bug
 	 * is a task.
 	 */
@@ -6302,10 +6310,16 @@ final class SeedDummyCollections {
 			$this->log( "Created collection '{$spec['title']}' (ID {$collection_id})." );
 		}
 
-		// 2. Give the collection its singular name, icon and cover, keeping any
-		// it already has.
-		if ( isset( self::SINGULAR_NAMES[ $slug ] ) && ! metadata_exists( 'post', (int) $collection_id, Document::SINGULAR_NAME_META ) ) {
-			update_post_meta( (int) $collection_id, Document::SINGULAR_NAME_META, self::SINGULAR_NAMES[ $slug ] );
+		// 2. Give the collection its singular name, the name of its title, icon
+		// and cover, keeping any it already has.
+		$names = array(
+			Document::SINGULAR_NAME_META => self::SINGULAR_NAMES[ $slug ] ?? '',
+			Document::TITLE_NAME_META    => self::TITLE_NAMES[ $slug ] ?? '',
+		);
+		foreach ( $names as $name_meta => $name ) {
+			if ( '' !== $name && ! metadata_exists( 'post', (int) $collection_id, $name_meta ) ) {
+				update_post_meta( (int) $collection_id, $name_meta, $name );
+			}
 		}
 		if ( ! empty( $spec['icon'] ) && ! metadata_exists( 'post', (int) $collection_id, DocumentIdentity::META_KEY ) ) {
 			$icon_meta = $this->serialize_icon_meta( $spec['icon'] );

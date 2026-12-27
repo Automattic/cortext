@@ -8,6 +8,7 @@ import { formatDisplay } from './EditableCell';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
 import { changedProperties } from './revisionPropertyChanges';
 import { carriesRevisionMeta } from '../hooks/revisionProperties';
+import { titleLabelIn } from '../documents/titleProperty';
 import { rowDetailDisplayFieldType, usesHydratedValue } from './rowDetailUtils';
 import {
 	revisionFeaturedMedia,
@@ -69,7 +70,7 @@ export function revisionChangeLines( { current, previous, fields } ) {
 	if ( titleBefore !== titleAfter ) {
 		lines.push( {
 			key: 'title',
-			label: __( 'Title', 'cortext' ),
+			label: titleLabelIn( fields ),
 			before: titleBefore,
 			after: titleAfter,
 		} );

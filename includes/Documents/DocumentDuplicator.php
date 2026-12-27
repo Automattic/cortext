@@ -353,8 +353,8 @@ final class DocumentDuplicator {
 
 	/**
 	 * Copies what defines a collection beyond its fields: the collections it
-	 * is a kind of, its singular name, and its row-detail layout and views
-	 * pointed at the cloned fields.
+	 * is a kind of, its singular name, the name of its title, and its
+	 * row-detail layout and views pointed at the cloned fields.
 	 *
 	 * @param WP_Post           $source       Source collection.
 	 * @param int               $target_id    Newly created collection id.
@@ -363,9 +363,11 @@ final class DocumentDuplicator {
 	private function copy_collection_settings( WP_Post $source, int $target_id, array $field_id_map ): void {
 		TraitHierarchy::set_parents( $target_id, TraitHierarchy::parents( (int) $source->ID ) );
 
-		$singular_name = (string) get_post_meta( (int) $source->ID, Document::SINGULAR_NAME_META, true );
-		if ( '' !== $singular_name ) {
-			update_post_meta( $target_id, Document::SINGULAR_NAME_META, wp_slash( $singular_name ) );
+		foreach ( array( Document::SINGULAR_NAME_META, Document::TITLE_NAME_META ) as $name_meta ) {
+			$name = (string) get_post_meta( (int) $source->ID, $name_meta, true );
+			if ( '' !== $name ) {
+				update_post_meta( $target_id, $name_meta, wp_slash( $name ) );
+			}
 		}
 
 		$layout = get_post_meta( (int) $source->ID, 'cortext_detail_layout', true );

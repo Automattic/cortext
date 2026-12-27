@@ -214,6 +214,26 @@ final class Test_Rest_Collections extends BaseTestCase {
 		$this->assertSame( '', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
+	public function test_only_who_can_edit_a_collection_renames_its_title(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'recipes', 'Recipes' );
+		$rename        = static function ( string $name ) use ( $collection_id ) {
+			$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $collection_id );
+			$request->set_body_params( array( 'meta' => array( Document::TITLE_NAME_META => $name ) ) );
+			return rest_do_request( $request );
+		};
+
+		$response = $rename( ' <em>Recipe</em> ' );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Recipe', $response->get_data()['meta'][ Document::TITLE_NAME_META ] );
+
+		foreach ( array( 'subscriber', 'author' ) as $role ) {
+			wp_set_current_user( $this->create_user( $role ) );
+			$this->assertSame( 403, $rename( 'Dish' )->get_status() );
+		}
+		$this->assertSame( 'Recipe', get_post_meta( $collection_id, Document::TITLE_NAME_META, true ) );
+	}
+
 	public function test_duplicate_clones_schema_and_owner(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
