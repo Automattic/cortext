@@ -444,8 +444,10 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			''
 		);
 		preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches );
-		$views = json_decode( $matches[1], true )['views'];
+		$init  = json_decode( $matches[1], true );
+		$views = $init['views'];
 
+		$this->assertSame( get_post( $this->collection_id )->post_title, $init['title'] );
 		$this->assertNotNull( $views[0]['rows']['firstPage'] );
 		$this->assertNull( $views[1]['rows']['firstPage'] );
 		$this->assertSame( 'pages', $views[1]['rows']['mode'] );
