@@ -220,6 +220,34 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		$this->assertSame( array(), get_post_meta( $this->ids['row_a'], 'field-' . $this->ids['a_text'], false ) );
 	}
 
+	public function test_an_empty_number_stays_empty_when_the_editor_sends_it_back(): void {
+		$row = $this->ids['row_a_empty'];
+		$key = 'field-' . $this->ids['a_number'];
+
+		$meta = $this->get( $row )->get_data()['meta'];
+		$this->assertArrayHasKey( $key, $meta );
+		$this->assertNull( $meta[ $key ] );
+
+		// Changing the icon saves every value the editor read.
+		$sent = array(
+			'cortext_document_icon' => '',
+			$key                    => $meta[ $key ],
+		);
+		$this->assertSame( 200, $this->put( $row, $sent )->get_status() );
+		$this->assertFalse( metadata_exists( 'post', $row, $key ) );
+
+		// A zero someone typed is a value.
+		$this->assertSame( 200, $this->put( $row, array( $key => 0 ) )->get_status() );
+		$this->assertTrue( metadata_exists( 'post', $row, $key ) );
+		update_post_meta( $row, $key, '0' );
+		$this->assertSame( 0.0, $this->get( $row )->get_data()['meta'][ $key ] );
+
+		$cleared = $this->put( $row, array( $key => null ) );
+		$this->assertSame( 200, $cleared->get_status() );
+		$this->assertNull( $cleared->get_data()['meta'][ $key ] );
+		$this->assertFalse( metadata_exists( 'post', $row, $key ) );
+	}
+
 	public function test_datetimes_are_stored_as_utc_moments(): void {
 		update_option( 'timezone_string', 'Europe/Madrid' );
 		$key = 'field-' . $this->ids['a_datetime'];
