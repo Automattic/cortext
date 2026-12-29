@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-25: Search filters answer only about what someone can open
+
+**Decision.** `/cortext/v1/documents` takes the filters of the command palette's search (titles only, place, person, edited, created, public, with archived) and `Documents::list()` applies them in SQL, next to the check for what the user can open. The palette asks for the people and places it offers (`/documents/filter-values`) the first time someone types or reaches for the filters, not when it opens. They come from grouped counts of the documents the user can open. A place holds what is inside at any depth, going down only through documents the user can open. Asking for a person or place the user can't see answers the same as one that doesn't exist. The lines that show where the words are (`SearchMatches`) read the saved content of the page of results only. They say when a match is in a link, an image or a property. A mention shows its current name, and nothing when the user can't open what it names; if that was the only match, the line is the start of the document.
+
+**Why.** Loading every document to filter it in PHP grows with the workspace. The search copy keeps the names in mentions as they were saved, so showing it could name a document the reader can't open.
+
+**Trade-off.** A result found only through a name the reader can't see doesn't explain itself. At 10,000 documents the people and places take 40 ms on MariaDB and 115 ms on SQLite, once each time the palette is used.
+
+**Revisit when.** Workspaces have thousands of pages with documents inside, which makes the list of places long to send and to draw.
+
 ## 2026-12-23: Search reads a copy of each document's text
 
 **Decision.** `{prefix}cortext_search_text` holds what each document says, without block markup, and `Documents::list()` searches it instead of `post_content`. Saving a document writes its copy. Documents saved before the table existed get theirs on the heartbeat, half a second at a time. Each copy records the document's modified date, and search reads the markup of any document whose copy is missing or has another date. Names in mentions and values in property references are copied as they were saved. The addresses of links, buttons, bookmarks, embeds and social icons are copied too, and so is the alternative text of images. Addresses on the site itself (mentions, uploads, links to its own pages) are left out unless they are part of the text, and so are the addresses of images and files wherever they are stored. Every Cortext version goes through the documents once, to repair what an older version saved in between. Deleting the plugin drops the table and leaves the documents.

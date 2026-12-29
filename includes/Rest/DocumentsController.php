@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
+use Cortext\Documents\SearchFilters;
 use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -72,31 +73,80 @@ final class DocumentsController {
 					'callback'            => array( $this, 'get_documents' ),
 					'permission_callback' => array( $this, 'can_read' ),
 					'args'                => array(
-						'search'         => array(
+						'search'          => array(
 							'type'    => 'string',
 							'default' => '',
 						),
-						'status'         => array(
+						'status'          => array(
 							'type'    => 'string',
 							'default' => '',
 							'enum'    => array( '', Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ),
 						),
-						'page'           => array(
+						'page'            => array(
 							'type'    => 'integer',
 							'default' => 1,
 							'minimum' => 1,
 						),
-						'per_page'       => array(
+						'per_page'        => array(
 							'type'              => 'integer',
 							'default'           => 20,
 							'validate_callback' => static fn( $value ) => (int) $value >= 1 && (int) $value <= 100,
 						),
 						// The tables each document shows, for previews.
-						'include_tables' => array(
+						'include_tables'  => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+						// Who, when and where the search shows up, in place of
+						// the excerpt. With the filters below, for search.
+						'include_matches' => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+						'titles_only'     => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+						'within'          => array(
+							'type'    => 'integer',
+							'default' => 0,
+						),
+						'author'          => array(
+							'type'    => 'integer',
+							'default' => 0,
+						),
+						'edited'          => array(
+							'type'    => 'string',
+							'default' => '',
+							'enum'    => array( '', ...SearchFilters::periods() ),
+						),
+						'created'         => array(
+							'type'    => 'string',
+							'default' => '',
+							'enum'    => array( '', ...SearchFilters::periods() ),
+						),
+						'public'          => array(
+							'type'    => 'boolean',
+							'default' => false,
+						),
+						// Adds the archived documents to the live ones.
+						'with_archived'   => array(
 							'type'    => 'boolean',
 							'default' => false,
 						),
 					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/filter-values',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_filter_values' ),
+					'permission_callback' => array( $this, 'can_read' ),
 				),
 			)
 		);
@@ -353,14 +403,25 @@ final class DocumentsController {
 	public function get_documents( WP_REST_Request $request ): WP_REST_Response {
 		$status       = (string) $request->get_param( 'status' );
 		$is_lifecycle = in_array( $status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true );
+		$has_matches  = (bool) $request->get_param( 'include_matches' );
+		if ( '' === $status ) {
+			$status = $request->get_param( 'with_archived' ) ? array( ...Documents::DEFAULT_STATUSES, Documents::STATUS_ARCHIVED ) : null;
+		}
 
 		$result = $this->documents->list(
 			array(
 				'search'               => (string) $request->get_param( 'search' ),
-				'status'               => '' === $status ? null : $status,
+				'status'               => $status,
+				'titles_only'          => (bool) $request->get_param( 'titles_only' ),
+				'within'               => (int) $request->get_param( 'within' ),
+				'author'               => (int) $request->get_param( 'author' ),
+				'edited'               => (string) $request->get_param( 'edited' ),
+				'created'              => (string) $request->get_param( 'created' ),
+				'public'               => (bool) $request->get_param( 'public' ),
+				'include_matches'      => $has_matches,
 				'page'                 => (int) $request->get_param( 'page' ),
 				'per_page'             => (int) $request->get_param( 'per_page' ),
-				'include_excerpt'      => ! $is_lifecycle,
+				'include_excerpt'      => ! $is_lifecycle && ! $has_matches,
 				'include_tables'       => (bool) $request->get_param( 'include_tables' ),
 				'include_parent_title' => true,
 				'include_ancestors'    => $is_lifecycle,
@@ -368,6 +429,13 @@ final class DocumentsController {
 		);
 
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * The people and places the palette's filters offer.
+	 */
+	public function get_filter_values(): WP_REST_Response {
+		return new WP_REST_Response( ( new SearchFilters( $this->documents ) )->values(), 200 );
 	}
 
 	/**

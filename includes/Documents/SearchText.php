@@ -58,6 +58,9 @@ final class SearchText {
 
 	private const LOCK_TTL = 5 * MINUTE_IN_SECONDS;
 
+	/** Bookmarks and social icons, with their attributes. */
+	private const CARD_PATTERN = '#<!--\s+wp:(?:cortext/bookmark|social-link)\s+(\{.*?\})\s+/?-->#s';
+
 	/** Bytes of text per INSERT, well under MySQL's smallest packet limit. */
 	private const INSERT_BYTES = 500000;
 
@@ -98,62 +101,97 @@ final class SearchText {
 	 * @param string $content Block markup.
 	 */
 	public static function from_content( string $content ): ?string {
-		// Bookmarks and social icons keep theirs in the block's attributes.
+		$text = self::visible_text( $content, array( 'title', 'description', 'url' ) );
+		// At the end, since a link can sit in the middle of a word.
+		return null === $text ? null : self::one_line( implode( ' ', array( $text, ...self::link_addresses( $content ), ...self::alternative_texts( $content ) ) ) );
+	}
+
+	/**
+	 * The text people read in block markup, on one line. Null when it can't be
+	 * read, as with broken UTF-8.
+	 *
+	 * @param string   $content    Block markup.
+	 * @param string[] $card_parts What to take from bookmarks and social icons,
+	 *                             which keep their text in the block's attributes.
+	 */
+	public static function visible_text( string $content, array $card_parts = array( 'title', 'description' ) ): ?string {
 		$text = preg_replace_callback(
-			'#<!--\s+wp:(?:cortext/bookmark|social-link)\s+(\{.*?\})\s+/?-->#s',
-			static function ( array $matches ): string {
-				$card = array_intersect_key(
-					(array) json_decode( $matches[1], true ),
-					array_flip( array( 'title', 'description', 'url' ) )
-				);
-				$card = array_filter( $card, 'is_string' );
-				if ( isset( $card['url'] ) && self::is_own_address( $card['url'] ) ) {
-					unset( $card['url'] );
-				}
-				return '<p>' . esc_html( implode( ' ', $card ) ) . '</p>';
-			},
+			self::CARD_PATTERN,
+			static fn( array $matches ): string => '<p>' . esc_html( implode( ' ', self::card( $matches[1], $card_parts ) ) ) . '</p>',
 			$content
 		);
 		$text = null === $text ? null : preg_replace( '#<!--.*?-->|<(script|style)\b.*?</\1>#is', '', $text );
 		// Inline tags can split a word; every other one ends it.
 		$text = null === $text ? null : preg_replace( '#</?(?!(?:a|abbr|b|bdo|code|em|i|kbd|mark|s|span|strong|sub|sup|u)\b)[a-z][^>]*>#i', ' ', $text );
-		if ( null === $text ) {
-			return null;
-		}
-
-		$text = html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-		// At the end, since a link can sit in the middle of a word.
-		$text = implode( ' ', array( $text, ...self::addresses_and_alternatives( $content ) ) );
-		$text = preg_replace( '/\s+/u', ' ', $text );
-		return null === $text ? null : trim( $text );
+		return null === $text ? null : self::one_line( html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 	}
 
 	/**
-	 * Addresses of the links someone wrote and alternative texts of images,
-	 * each one once.
+	 * Addresses of the links someone wrote, each one once.
 	 *
-	 * @param string $content Block markup.
+	 * @param string $content    Block markup.
+	 * @param bool   $with_cards Whether to add those of bookmarks and social
+	 *                           icons.
 	 * @return string[]
 	 */
-	private static function addresses_and_alternatives( string $content ): array {
+	public static function link_addresses( string $content, bool $with_cards = false ): array {
 		// The link of a file block is the address of its file.
 		$content = preg_replace( '#<!--\s+wp:file\s.*?<!--\s+/wp:file\s+-->#s', '', $content ) ?? $content;
 		$found   = array();
 		$tags    = new WP_HTML_Tag_Processor( $content );
+		while ( $tags->next_tag( 'A' ) ) {
+			$address = $tags->get_attribute( 'href' );
+			if ( is_string( $address ) && null === $tags->get_attribute( 'data-crtxt-mention' ) && ! self::is_own_address( $address ) ) {
+				$found[] = $address;
+			}
+		}
+		if ( $with_cards && preg_match_all( self::CARD_PATTERN, $content, $matches ) ) {
+			foreach ( $matches[1] as $attributes ) {
+				$found = array_merge( $found, array_values( self::card( $attributes, array( 'url' ) ) ) );
+			}
+		}
+		return array_values( array_unique( $found ) );
+	}
+
+	/**
+	 * Alternative texts of images, each one once.
+	 *
+	 * @param string $content Block markup.
+	 * @return string[]
+	 */
+	public static function alternative_texts( string $content ): array {
+		$found = array();
+		$tags  = new WP_HTML_Tag_Processor( $content );
 		while ( $tags->next_tag() ) {
-			if ( 'A' === $tags->get_tag() ) {
-				$address = $tags->get_attribute( 'href' );
-				if ( is_string( $address ) && null === $tags->get_attribute( 'data-crtxt-mention' ) && ! self::is_own_address( $address ) ) {
-					$found[] = $address;
-				}
-			} elseif ( 'IMG' === $tags->get_tag() ) {
+			if ( 'IMG' === $tags->get_tag() ) {
 				$found[] = $tags->get_attribute( 'alt' );
-			} elseif ( 'img' === $tags->get_attribute( 'role' ) ) {
+			} elseif ( 'A' !== $tags->get_tag() && 'img' === $tags->get_attribute( 'role' ) ) {
 				// A cover with a fixed or repeated background.
 				$found[] = $tags->get_attribute( 'aria-label' );
 			}
 		}
-		return array_unique( array_filter( $found, 'is_string' ) );
+		return array_values( array_unique( array_filter( $found, 'is_string' ) ) );
+	}
+
+	/**
+	 * What a bookmark or social icon says, without addresses on this site.
+	 *
+	 * @param string   $attributes The block's attributes, as JSON.
+	 * @param string[] $parts      Attributes to take.
+	 * @return array<string,string>
+	 */
+	private static function card( string $attributes, array $parts ): array {
+		$card = array_intersect_key( (array) json_decode( $attributes, true ), array_flip( $parts ) );
+		$card = array_filter( $card, 'is_string' );
+		if ( isset( $card['url'] ) && self::is_own_address( $card['url'] ) ) {
+			unset( $card['url'] );
+		}
+		return $card;
+	}
+
+	private static function one_line( string $text ): ?string {
+		$text = preg_replace( '/\s+/u', ' ', $text );
+		return null === $text ? null : trim( $text );
 	}
 
 	/**
