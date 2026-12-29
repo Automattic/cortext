@@ -414,7 +414,7 @@
 	// tertiary buttons with weights of their own: a chip doesn't turn bold
 	// when its menu opens.
 	.components-button:is(.is-primary, .is-secondary),
-	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *, .cortext-add-trait__button, .cortext-editable-cell *, .cortext-select-edit__toggle) {
+	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *, .cortext-add-trait__button, .cortext-inspector-row *, .cortext-editable-cell *, .cortext-select-edit__toggle) {
 		font-weight: var(--cortext-button-weight);
 	}
 
@@ -610,7 +610,7 @@
 		}
 
 		.components-base-control__label,
-		.cortext-document-inspector__tool-label {
+		.components-input-control__label {
 			font-size: var(--cortext-control-label-size);
 			font-weight: 500;
 			text-transform: var(--cortext-control-label-transform);

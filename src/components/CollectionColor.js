@@ -1,5 +1,4 @@
-import { BaseControl, ColorPalette } from '@wordpress/components';
-import { useInstanceId } from '@wordpress/compose';
+import { ColorPalette } from '@wordpress/components';
 import { store as coreStore, useEntityProp } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
@@ -9,6 +8,7 @@ import {
 	collectionColorStyle,
 	collectionHueNames,
 } from '../documents/collectionColor';
+import InspectorRow from './InspectorRow';
 import useCollectionHues from '../hooks/useCollectionHues';
 
 import './CollectionColor.scss';
@@ -29,10 +29,6 @@ export function useCollectionColor( postId, postType ) {
 
 // The six hues to pick a collection's color from, in the palette's shades.
 export function CollectionColorControl( { postId, postType } ) {
-	const id = useInstanceId(
-		CollectionColorControl,
-		'cortext-collection-color'
-	);
 	const hues = useCollectionHues();
 	const [ index, setIndex ] = useCollectionColor( postId, postType );
 	if ( ! hues.length ) {
@@ -45,14 +41,12 @@ export function CollectionColorControl( { postId, postType } ) {
 	} ) );
 
 	return (
-		<BaseControl
-			id={ id }
+		<InspectorRow
 			className="cortext-collection-color"
-			label={ __( 'Collection color', 'cortext' ) }
-			__nextHasNoMarginBottom
+			label={ __( 'Color', 'cortext' ) }
 		>
 			<ColorPalette
-				id={ id }
+				aria-label={ __( 'Collection color', 'cortext' ) }
 				colors={ colors }
 				value={ hues[ index ] }
 				onChange={ ( color ) => {
@@ -64,7 +58,7 @@ export function CollectionColorControl( { postId, postType } ) {
 				disableCustomColors
 				clearable={ false }
 			/>
-		</BaseControl>
+		</InspectorRow>
 	);
 }
 

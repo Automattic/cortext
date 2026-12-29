@@ -35,6 +35,7 @@ jest.mock( '@wordpress/components', () => {
 } );
 
 import DocumentEditedInfo, {
+	DocumentEditedRows,
 	documentEditedInfo,
 } from '../../../src/components/DocumentEditedInfo';
 
@@ -175,5 +176,23 @@ describe( 'DocumentEditedInfo', () => {
 		expect( container.querySelector( 'dl' ) ).toHaveTextContent(
 			/^Createdadmin · Nov 3$/
 		);
+	} );
+} );
+
+describe( 'DocumentEditedRows', () => {
+	it( 'puts who and when beside each label', () => {
+		const { container } = render(
+			<DocumentEditedRows info={ documentEditedInfo( edited, NOW ) } />
+		);
+
+		expect(
+			Array.from(
+				container.querySelectorAll( '.cortext-inspector-row' ),
+				( row ) => row.textContent
+			)
+		).toEqual( [
+			'Last editedmaria · 2 hours ago',
+			'Createdadmin · Nov 3',
+		] );
 	} );
 } );

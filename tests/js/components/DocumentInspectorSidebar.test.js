@@ -76,6 +76,7 @@ jest.mock( '@wordpress/components', () => {
 		) ),
 		TextControl: ( {
 			help,
+			id,
 			label,
 			onBlur,
 			onChange,
@@ -84,6 +85,7 @@ jest.mock( '@wordpress/components', () => {
 		} ) => (
 			<>
 				<input
+					id={ id }
 					aria-label={ label }
 					placeholder={ placeholder }
 					value={ value }
@@ -187,7 +189,7 @@ jest.mock( '../../../src/components/MediaPicker', () => ( {
 } ) );
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
 jest.mock( '../../../src/components/DocumentEditedInfo', () => ( {
-	DocumentEditedDetails: ( { info } ) => (
+	DocumentEditedRows: ( { info } ) => (
 		<p>{ `Created by ${ info.created.by }` }</p>
 	),
 	useDocumentEditedInfo: () => ( { created: { by: 'Grace' } } ),
@@ -571,12 +573,11 @@ describe( 'DocumentInspectorContent', () => {
 		mockMedia = { record: null };
 	} );
 
-	it( 'gives a page or a row identity, traits and property controls', () => {
+	it( 'gives a page or a row its icon, cover, traits and property controls', () => {
 		renderContent();
 
-		expect(
-			screen.getByRole( 'region', { name: 'Identity' } )
-		).toBeInTheDocument();
+		expect( screen.getByText( 'Icon' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Cover' ) ).toBeInTheDocument();
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 		expect( screen.getByTestId( 'properties-panel' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'kind-of-panel' ) ).toBeNull();
@@ -586,9 +587,8 @@ describe( 'DocumentInspectorContent', () => {
 	it( 'gives a collection its singular name and Kind of instead of traits', () => {
 		renderContent( { isCollection: true } );
 
-		expect(
-			screen.getByRole( 'region', { name: 'Identity' } )
-		).toBeInTheDocument();
+		expect( screen.getByText( 'Icon' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Cover' ) ).toBeInTheDocument();
 		expect( screen.getByLabelText( 'Singular name' ) ).toBeInTheDocument();
 		expect( screen.getByTestId( 'kind-of-panel' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'traits-panel' ) ).toBeNull();
@@ -656,12 +656,12 @@ describe( 'DocumentInspectorContent', () => {
 		).not.toHaveClass( 'is-awaiting' );
 	} );
 
-	it( 'leaves identity out of a read-only document', () => {
+	it( 'keeps only the dates above a read-only document’s panels', () => {
 		renderContent( { isReadOnlyDocument: true } );
 
-		expect(
-			screen.queryByRole( 'region', { name: 'Identity' } )
-		).toBeNull();
+		expect( screen.getByText( 'Created by Grace' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Icon' ) ).toBeNull();
+		expect( screen.queryByText( 'Cover' ) ).toBeNull();
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 	} );
 } );
