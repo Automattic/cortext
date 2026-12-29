@@ -18,6 +18,7 @@ use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\UrlTitle;
 use Cortext\Formula\Compiler as FormulaCompiler;
@@ -981,7 +982,8 @@ final class FieldsController {
 	}
 
 	/**
-	 * Changes a field's type without touching row meta. Text-like values can
+	 * Changes a field's type without touching row meta, and indexes its values
+	 * again so filters and sorts read them as the new type. Text-like values can
 	 * add options when moving to select or multiselect, and date fields keep
 	 * their old display format when moving to text. With `status_groups` a
 	 * select target becomes a Status, its options all in To-do; any other
@@ -1081,6 +1083,7 @@ final class FieldsController {
 		if ( UrlTitle::TYPE === $source_type ) {
 			delete_post_meta_by_key( UrlTitle::key( $field_id ) );
 		}
+		( new FieldValueIndex() )->reindex_field( $field_id );
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
 		$response = array(
@@ -1159,6 +1162,7 @@ final class FieldsController {
 		// Keep the first occurrence of each token without repeatedly scanning
 		// the growing list.
 		$seen = array();
+		update_meta_cache( 'post', $row_ids );
 		foreach ( $row_ids as $row_id ) {
 			$stored = get_post_meta( (int) $row_id, $meta_key, true );
 			if ( null === $stored || '' === $stored ) {
