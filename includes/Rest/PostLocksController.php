@@ -33,6 +33,11 @@ final class PostLocksController {
 	 */
 	private const MAX_HEARTBEAT_LOCKS = 20;
 
+	/**
+	 * Times to read the lock again when it changes while it's being claimed.
+	 */
+	private const MAX_CLAIM_ATTEMPTS = 3;
+
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_filter( 'heartbeat_received', array( $this, 'refresh_locks' ), 10, 3 );
@@ -44,8 +49,9 @@ final class PostLocksController {
 	 * Core's `wp-refresh-post-lock` takes one post per request, but a page and
 	 * a row open in a peek each hold a lock. Taking turns would refresh each
 	 * lock every other tick, and in a background tab two 120-second ticks
-	 * outlast the 150-second lock window. Each entry goes through core's
-	 * handler, and each reply names its post so the client can route it.
+	 * outlast the 150-second lock window. Core's handler still answers for the
+	 * locks someone else has, and each reply names its post so the client can
+	 * route it.
 	 *
 	 * @param array  $response  Heartbeat response.
 	 * @param array  $data      Data sent by the client.
@@ -69,14 +75,24 @@ final class PostLocksController {
 				continue;
 			}
 
-			$post_type = get_post_type( absint( $received['post_id'] ) );
-			if ( ! $post_type || ! post_type_supports( $post_type, 'cortext-document' ) ) {
+			$post_id   = absint( $received['post_id'] );
+			$post_type = get_post_type( $post_id );
+			if ( ! $post_type || ! post_type_supports( $post_type, 'cortext-document' ) || ! current_user_can( 'edit_post', $post_id ) ) {
+				continue;
+			}
+
+			$lock = $this->claim_lock( $post_id );
+			if ( null !== $lock ) {
+				$replies[] = array(
+					'post_id'  => $post_id,
+					'new_lock' => $lock,
+				);
 				continue;
 			}
 
 			$refreshed = wp_refresh_post_lock( array(), array( 'wp-refresh-post-lock' => $received ), $screen_id );
 			if ( isset( $refreshed['wp-refresh-post-lock'] ) ) {
-				$replies[] = array( 'post_id' => absint( $received['post_id'] ) ) + $refreshed['wp-refresh-post-lock'];
+				$replies[] = array( 'post_id' => $post_id ) + $refreshed['wp-refresh-post-lock'];
 			}
 		}
 
@@ -155,8 +171,13 @@ final class PostLocksController {
 			return $read_only_error;
 		}
 
-		$force          = rest_sanitize_boolean( $request->get_param( 'force' ) );
-		$locked_user_id = $force ? false : wp_check_post_lock( $post_id );
+		if ( rest_sanitize_boolean( $request->get_param( 'force' ) ) ) {
+			$active_post_lock = implode( ':', (array) wp_set_post_lock( $post_id ) );
+			$locked_user_id   = false;
+		} else {
+			$active_post_lock = $this->claim_lock( $post_id );
+			$locked_user_id   = null === $active_post_lock ? wp_check_post_lock( $post_id ) : false;
+		}
 		if ( $locked_user_id ) {
 			return new WP_REST_Response(
 				array(
@@ -167,7 +188,6 @@ final class PostLocksController {
 			);
 		}
 
-		$active_post_lock = wp_set_post_lock( $post_id );
 		if ( ! $active_post_lock ) {
 			return new WP_Error(
 				'cortext_document_lock_failed',
@@ -179,7 +199,7 @@ final class PostLocksController {
 		$data = array(
 			'postLock'      => array(
 				'isLocked'       => false,
-				'activePostLock' => esc_attr( implode( ':', $active_post_lock ) ),
+				'activePostLock' => esc_attr( $active_post_lock ),
 			),
 			'postLockUtils' => $this->post_lock_utils( $post_id ),
 		);
@@ -189,6 +209,36 @@ final class PostLocksController {
 		}
 
 		return new WP_REST_Response( $data + $this->post_if_changed( $post_id, $request ), 200 );
+	}
+
+	/**
+	 * Takes or renews the lock for the current user, unless someone else has it.
+	 *
+	 * Core checks the lock and then writes it, so a takeover that lands between
+	 * the two gets undone. This write only goes through while the stored lock is
+	 * still the one that was checked.
+	 *
+	 * @param int $post_id Post id.
+	 *
+	 * @return string|null The lock, or null when someone else has it.
+	 */
+	private function claim_lock( int $post_id ): ?string {
+		for ( $attempt = 0; $attempt < self::MAX_CLAIM_ATTEMPTS; $attempt++ ) {
+			if ( wp_check_post_lock( $post_id ) ) {
+				return null;
+			}
+
+			$stored = (string) get_post_meta( $post_id, '_edit_lock', true );
+			$lock   = time() . ':' . get_current_user_id();
+			if ( $stored === $lock || update_post_meta( $post_id, '_edit_lock', $lock, $stored ) ) {
+				return $lock;
+			}
+
+			// The lock changed after it was read, so read it again.
+			wp_cache_delete( $post_id, 'post_meta' );
+		}
+
+		return null;
 	}
 
 	/**
