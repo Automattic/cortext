@@ -5,8 +5,8 @@
 // Buttons with a box, bare ones that show it on hover, and icon buttons.
 $buttons: ".components-button:is(.is-primary, .is-secondary, .is-tertiary, .has-icon, .cortext-sidebar__footer-button)";
 
-// Tiles you pick from, and buttons as wide as the document sidebar.
-$wide: ".cortext-add-field-popover__type-button, .cortext-change-field-type-popover__type-button, .cortext-format-submenu__tile, .cortext-collection-view-new__layout, .cortext-data-view__new-row-card, .cortext-document-properties-actions__button, .cortext-document-inspector__tools > .components-button, .cortext-document-inspector__tools > .components-dropdown > .components-button";
+// Tiles you pick from.
+$wide: ".cortext-add-field-popover__type-button, .cortext-change-field-type-popover__type-button, .cortext-format-submenu__tile, .cortext-collection-view-new__layout, .cortext-data-view__new-row-card";
 
 // "New" and its arrow are drawn as one button, so they shrink as one.
 $pair: ".cortext-data-view__toolbar-new-controls";

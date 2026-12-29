@@ -135,10 +135,7 @@ const STEPS = [
 		id: 'add-trait',
 		when: ( context ) => isLiveDocument( context, false ),
 		anchor: [
-			{
-				selector:
-					'.cortext-document-inspector__tools > .components-button',
-			},
+			{ selector: '.cortext-document-inspector__add-trait' },
 			{ selector: '.cortext-add-trait__button', canvas: true },
 			{ selector: '[data-type="core/post-title"]', canvas: true },
 		],

@@ -1,4 +1,9 @@
-import { Button, PanelBody } from '@wordpress/components';
+import {
+	Button,
+	PanelBody,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
+} from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { useState } from '@wordpress/element';
@@ -28,11 +33,11 @@ function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
 	return (
 		<Button
 			ref={ ref }
-			variant="secondary"
+			className="cortext-document-inspector__add-trait"
+			variant="link"
 			aria-expanded={ isOpen }
 			disabled={ disabled }
 			onClick={ onToggle }
-			__next40pxDefaultSize
 		>
 			{ __( 'Add trait', 'cortext' ) }
 		</Button>
@@ -77,7 +82,7 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 	};
 
 	return (
-		<>
+		<VStack spacing={ 3 }>
 			<ul className="cortext-document-inspector__traits">
 				{ shown.map( ( collection ) => (
 					<li
@@ -117,6 +122,7 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 						{ traitWrites.canRemove &&
 						! isInheritedTrait( collection ) ? (
 							<Button
+								className="cortext-document-inspector__remove-trait"
 								icon={ closeSmall }
 								size="small"
 								label={ sprintf(
@@ -137,17 +143,19 @@ function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 				) ) }
 			</ul>
 			{ traitWrites.canAdd ? (
-				<AddTraitControl
-					currentIds={
-						new Set( collections.map( ( { id } ) => id ) )
-					}
-					error={ traitWrites.error }
-					isSaving={ traitWrites.isSaving }
-					onAdd={ traitWrites.addCollection }
-					renderToggle={ renderAddButton }
-				/>
+				<div>
+					<AddTraitControl
+						currentIds={
+							new Set( collections.map( ( { id } ) => id ) )
+						}
+						error={ traitWrites.error }
+						isSaving={ traitWrites.isSaving }
+						onAdd={ traitWrites.addCollection }
+						renderToggle={ renderAddButton }
+					/>
+				</div>
 			) : null }
-		</>
+		</VStack>
 	);
 }
 
@@ -178,34 +186,34 @@ export default function TraitsInspectorPanel( { postId, postType } ) {
 
 	return (
 		<PanelBody title={ __( 'Traits', 'cortext' ) }>
-			<div className="cortext-document-inspector__tools">
-				{ hasTrait( record ) || liveTraits( collections ).length > 0 ? (
-					<TraitList
-						key={ postId }
-						postId={ postId }
-						collections={ collections }
-						hasResolved={ hasResolved }
-						isReadOnly={ isReadOnly }
-						inTree={ inTree }
-					/>
-				) : (
-					<>
-						<p className="cortext-document-inspector__help">
-							{ __(
-								'A trait gives this document properties. Documents with the same trait make up a collection.',
-								'cortext'
-							) }
-						</p>
-						{ isReadOnly ? null : (
+			{ hasTrait( record ) || liveTraits( collections ).length > 0 ? (
+				<TraitList
+					key={ postId }
+					postId={ postId }
+					collections={ collections }
+					hasResolved={ hasResolved }
+					isReadOnly={ isReadOnly }
+					inTree={ inTree }
+				/>
+			) : (
+				<VStack spacing={ 3 }>
+					<p className="cortext-document-inspector__help">
+						{ __(
+							'A trait gives this document properties. Documents with the same trait make up a collection.',
+							'cortext'
+						) }
+					</p>
+					{ isReadOnly ? null : (
+						<div>
 							<AddFirstTraitAction
 								postId={ postId }
 								postType={ postType }
 								renderToggle={ renderAddButton }
 							/>
-						) }
-					</>
-				) }
-			</div>
+						</div>
+					) }
+				</VStack>
+			) }
 		</PanelBody>
 	);
 }

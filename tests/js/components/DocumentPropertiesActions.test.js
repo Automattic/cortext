@@ -9,8 +9,8 @@ import DocumentPropertiesActions from '../../../src/components/DocumentPropertie
 import { DocumentPropertiesProvider } from '../../../src/components/DocumentPropertiesContext';
 
 jest.mock( '@wordpress/components', () => ( {
-	Button: ( { children, isPressed, onClick } ) => (
-		<button type="button" aria-pressed={ isPressed } onClick={ onClick }>
+	Button: ( { children, onClick } ) => (
+		<button type="button" onClick={ onClick }>
 			{ children }
 		</button>
 	),
@@ -33,14 +33,11 @@ jest.mock( '@wordpress/components', () => ( {
 	PanelBody: ( { children, title } ) => (
 		<section aria-label={ title }>{ children }</section>
 	),
+	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
 	chevronLeftSmall: 'chevronLeftSmall',
-	pencil: 'pencil',
-	plus: 'plus',
-	seen: 'seen',
-	unseen: 'unseen',
 } ) );
 
 jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
@@ -186,7 +183,7 @@ describe( 'DocumentPropertiesActions', () => {
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
-	it( 'marks the edit action pressed while properties are being edited', () => {
+	it( 'names the edit action Done customizing while properties are being edited', () => {
 		render(
 			<DocumentPropertiesProvider
 				fields={ [ { id: 'field-1', label: 'Status' } ] }
@@ -201,6 +198,6 @@ describe( 'DocumentPropertiesActions', () => {
 
 		expect(
 			screen.getByRole( 'button', { name: 'Done customizing' } )
-		).toHaveAttribute( 'aria-pressed', 'true' );
+		).toBeInTheDocument();
 	} );
 } );

@@ -6,6 +6,7 @@ import { traitLabel } from '../documents/traits';
 import useCollectionKindOf from '../hooks/useCollectionKindOf';
 import AddTraitControl from './AddTraitControl';
 import DocumentIcon from './DocumentIcon';
+import { RemoveValueButton } from './InspectorRow';
 
 // Inspector panel where a collection says it is a kind of another one:
 // Author is a kind of Person. Its documents then join that collection too.
@@ -32,63 +33,80 @@ export default function KindOfPanel( { collectionId } ) {
 						'cortext'
 					) }
 				</p>
-				<div className="cortext-document-inspector__control-row">
-					<AddTraitControl
-						currentIds={
-							new Set(
-								[ collectionId, current?.id ].filter( Boolean )
-							)
+				<div
+					className={ current ? 'cortext-inspector-row' : undefined }
+				>
+					<div
+						className={
+							current ? 'cortext-inspector-row__value' : undefined
 						}
-						help={ __(
-							'Pick what this trait is a kind of.',
-							'cortext'
-						) }
-						isSaving={ isBusy }
-						// The progress line below follows the save, so the
-						// search closes on the pick.
-						onAdd={ ( record ) => {
-							setKindOf( [ record.id ] );
-						} }
-						renderToggle={ ( {
-							ref,
-							isOpen,
-							onToggle,
-							disabled,
-						} ) => (
-							<Button
-								ref={ ref }
-								variant="secondary"
-								iconSize={ 18 }
-								icon={
-									current?.title ? (
-										<DocumentIcon
-											icon={
-												current.icon || COLLECTION_ICON
-											}
-										/>
-									) : undefined
-								}
-								onClick={ onToggle }
-								aria-expanded={ isOpen }
-								disabled={ disabled }
-								__next40pxDefaultSize
-							>
-								{ current
-									? currentName
-									: __( 'Choose a trait', 'cortext' ) }
-							</Button>
-						) }
-					/>
-					{ current ? (
-						<Button
-							variant="tertiary"
-							onClick={ () => setKindOf( [] ) }
-							disabled={ isBusy }
-							__next40pxDefaultSize
-						>
-							{ __( 'Clear', 'cortext' ) }
-						</Button>
-					) : null }
+					>
+						<AddTraitControl
+							currentIds={
+								new Set(
+									[ collectionId, current?.id ].filter(
+										Boolean
+									)
+								)
+							}
+							help={ __(
+								'Pick what this trait is a kind of.',
+								'cortext'
+							) }
+							isSaving={ isBusy }
+							// The progress line below follows the save, so the
+							// search closes on the pick.
+							onAdd={ ( record ) => {
+								setKindOf( [ record.id ] );
+							} }
+							renderToggle={ ( {
+								ref,
+								isOpen,
+								onToggle,
+								disabled,
+							} ) =>
+								current ? (
+									<Button
+										ref={ ref }
+										variant="tertiary"
+										iconSize={ 18 }
+										icon={
+											current.title ? (
+												<DocumentIcon
+													icon={
+														current.icon ||
+														COLLECTION_ICON
+													}
+												/>
+											) : undefined
+										}
+										onClick={ onToggle }
+										aria-expanded={ isOpen }
+										disabled={ disabled }
+									>
+										{ currentName }
+									</Button>
+								) : (
+									<Button
+										ref={ ref }
+										variant="link"
+										onClick={ onToggle }
+										aria-expanded={ isOpen }
+										disabled={ disabled }
+									>
+										{ __( 'Choose a trait', 'cortext' ) }
+									</Button>
+								)
+							}
+						/>
+						{ current ? (
+							<RemoveValueButton
+								label={ __( 'Clear', 'cortext' ) }
+								onClick={ () => setKindOf( [] ) }
+								isBusy={ isBusy }
+							/>
+						) : null }
+					</div>
 				</div>
 				{ isSaving && remaining > 0 ? (
 					<p

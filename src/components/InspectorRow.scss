@@ -7,6 +7,16 @@
 	gap: $grid-unit-10;
 }
 
+ul.cortext-inspector-rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+
+	> li {
+		margin: 0;
+	}
+}
+
 .cortext-inspector-row {
 	display: flex;
 	align-items: flex-start;

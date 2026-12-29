@@ -26,6 +26,7 @@ jest.mock( '@wordpress/components', () => ( {
 	PanelBody: ( { title, children } ) => (
 		<section aria-label={ title }>{ children }</section>
 	),
+	__experimentalVStack: ( { children } ) => <div>{ children }</div>,
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {
