@@ -109,7 +109,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$cases = array(
 			array( 'number', 'is', 10, array( array( array( '10' ), true ), array( array( '11' ), false ), array( array(), false ) ) ),
 			array( 'number', 'greaterThan', 7, array( array( array( '10' ), true ), array( array( '5' ), false ), array( array(), false ) ) ),
-			array( 'number', 'lessThan', 7, array( array( array( '5' ), true ), array( array( '7' ), false ) ) ),
+			array( 'number', 'lessThan', 7, array( array( array( '5' ), true ), array( array( '7' ), false ), array( array( '5 kg' ), false ), array( array( '' ), false ) ) ),
 			array( 'number', 'between', array( 10, 5 ), array( array( array( '10' ), true ), array( array( '11' ), false ) ) ),
 			array( 'number', 'isEmpty', null, array( array( array(), true ), array( array( '' ), true ), array( array( '0' ), false ) ) ),
 			array( 'text', 'is', 'Alpha', array( array( array( 'alpha' ), true ), array( array( 'Alphabet' ), false ) ) ),
