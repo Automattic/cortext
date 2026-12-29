@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
-import { useDocumentLocatorInvalidation } from '../hooks/documentLocatorInvalidation';
+import {
+	DOCUMENT_LOCATOR_CHANGED_EVENT,
+	useDocumentLocatorInvalidation,
+} from '../hooks/documentLocatorInvalidation';
 
 // Resolves a document URI like `<slug>-<id>` or bare `<id>` to a post entity.
 // Only the trailing id is authoritative; the slug is cosmetic, so renames
@@ -31,6 +34,13 @@ function fetchDocumentRecord( restBase, id ) {
 		path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,status,parent,type,created_at,created_by,created_by_id,modified_at,modified_by,modified_by_id,cortext_hydrated_meta`,
 	} );
 }
+
+// What each document resolved to the last time, by id. Going back to one shows
+// it from here at once, while both requests check it again.
+const lastResolutions = new Map();
+window.addEventListener( DOCUMENT_LOCATOR_CHANGED_EVENT, ( event ) =>
+	lastResolutions.delete( event.detail.documentId )
+);
 
 function normalizeTraitIds( raw ) {
 	if ( ! Array.isArray( raw ) ) {
@@ -101,8 +111,15 @@ export function useResolveDocument( uri ) {
 			if ( ! isCurrentRequest() ) {
 				return;
 			}
+			const isGone =
+				isForbiddenError( error ) || error?.data?.status === 404;
+			if ( isGone ) {
+				lastResolutions.delete( id );
+			}
 			setState( ( current ) =>
-				current.id === id && current.entity
+				current.id === id &&
+				current.entity &&
+				! ( isGone && current.isRemembered )
 					? { ...current, isResolving: false, notFound: false }
 					: {
 							entity: null,
@@ -122,6 +139,8 @@ export function useResolveDocument( uri ) {
 						entity: null,
 						traitIds: [],
 						inTree: true,
+						...lastResolutions.get( id ),
+						isRemembered: lastResolutions.has( id ),
 						isResolving: true,
 						notFound: false,
 						id,
@@ -152,10 +171,10 @@ export function useResolveDocument( uri ) {
 						? recordRequest
 						: fetchDocumentRecord( restBase, id ) );
 					if ( isCurrentRequest() ) {
+						const resolution = { entity, traitIds, inTree };
+						lastResolutions.set( id, resolution );
 						setState( {
-							entity,
-							traitIds,
-							inTree,
+							...resolution,
 							isResolving: false,
 							notFound: false,
 							id,

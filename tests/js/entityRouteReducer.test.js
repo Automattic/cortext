@@ -495,6 +495,49 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
+		it( 'does not bring back a mounted document when it paints after the refusal', () => {
+			let state = activate(
+				init( documentTarget( 1 ) ),
+				documentTarget( 1 )
+			);
+			state = reducer( state, {
+				type: 'TARGET_CHANGED',
+				target: documentTarget( 2 ),
+			} );
+			state = reducer( state, { type: 'DOCUMENT_RESOLVED', id: 2 } );
+			state = reducer( state, {
+				type: 'DOCUMENT_NOT_FOUND',
+				id: 2,
+				forbidden: true,
+			} );
+			state = reducer( state, { type: 'DOCUMENT_DISPLAYED', id: 2 } );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: true,
+			} );
+		} );
+
+		it( 'waits for the previous document to paint again after a refusal', () => {
+			let state = activate(
+				init( documentTarget( 1 ) ),
+				documentTarget( 1 )
+			);
+			state = reducer( state, {
+				type: 'TARGET_CHANGED',
+				target: documentTarget( 2 ),
+			} );
+			state = reducer( state, { type: 'DOCUMENT_RESOLVED', id: 2 } );
+			state = reducer( state, { type: 'DOCUMENT_NOT_FOUND', id: 2 } );
+			state = reducer( state, {
+				type: 'TARGET_CHANGED',
+				target: documentTarget( 1 ),
+			} );
+			state = reducer( state, { type: 'DOCUMENT_RESOLVED', id: 1 } );
+			expect( state.active ).toEqual( { kind: 'loading' } );
+			state = reducer( state, { type: 'DOCUMENT_DISPLAYED', id: 1 } );
+			expect( state.active ).toEqual( { kind: 'document', id: 1 } );
+		} );
+
 		it( 'is ignored when the not-found id does not match the current target', () => {
 			let state = activate(
 				init( documentTarget( 1 ) ),
