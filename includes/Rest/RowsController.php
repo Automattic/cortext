@@ -3342,12 +3342,13 @@ final class RowsController {
 	/**
 	 * Builds collection metadata for the app.
 	 *
-	 * `detail_layout` is the order and visibility of the properties a row
-	 * shows on its page, and `can_add_rows` says whether the user can create
+	 * `title_name` is what the collection calls its documents' title, empty for
+	 * "Title". `detail_layout` is the order and visibility of the properties a
+	 * row shows on its page, and `can_add_rows` says whether the user can create
 	 * documents in the collection.
 	 *
 	 * @param WP_Post $collection Collection post.
-	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null,can_add_rows:bool}
+	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null,can_add_rows:bool,title_name:string}
 	 */
 	private function collection_definition( WP_Post $collection ): array {
 		$manual_order = new RowsManualOrder();
@@ -3357,6 +3358,7 @@ final class RowsController {
 				'raw'      => $collection->post_title,
 				'rendered' => $collection->post_title,
 			),
+			'title_name'          => (string) get_post_meta( $collection->ID, Document::TITLE_NAME_META, true ),
 			'manual_order_seeded' => $manual_order->is_seeded( $collection->ID ),
 			'detail_layout'       => Document::sanitize_detail_layout(
 				get_post_meta( $collection->ID, 'cortext_detail_layout', true )

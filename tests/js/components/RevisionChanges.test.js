@@ -126,6 +126,20 @@ describe( 'RevisionChanges', () => {
 		).not.toBeNull();
 	} );
 
+	it( 'calls the title what the collection calls it', () => {
+		mockFields = [ { id: 'title', label: 'Recipe' } ];
+		mockRevisions = {
+			previous: makeRevision(),
+			current: makeRevision( { title: { raw: 'Porto' } } ),
+		};
+
+		render( <RevisionChanges postId={ 7 } postType="crtxt_document" /> );
+
+		expect( lines().map( ( line ) => line.textContent ) ).toEqual( [
+			'RecipeLisbon→Porto',
+		] );
+	} );
+
 	it( 'shows five changes and opens the rest on request', () => {
 		mockFields = [ 1, 2, 3, 4, 5, 6, 7 ].map( ( n ) => ( {
 			id: `field-${ n }`,

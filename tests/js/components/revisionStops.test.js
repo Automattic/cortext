@@ -6,6 +6,7 @@ import {
 
 const NOTHING = {
 	titleChanged: false,
+	titleLabel: 'Recipe',
 	iconChanged: false,
 	coverChanged: false,
 };
@@ -99,7 +100,7 @@ describe( 'collectRevisionStops', () => {
 					coverChanged: true,
 				} )
 			)
-		).toEqual( [ 'Cover', 'Icon', 'Title' ] );
+		).toEqual( [ 'Cover', 'Icon', 'Recipe' ] );
 	} );
 
 	it( 'counts each changed property, not the block they are in', () => {

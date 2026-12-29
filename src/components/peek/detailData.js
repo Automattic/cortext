@@ -1,8 +1,8 @@
 import { store as coreStore, useEntityRecord } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { useEffect, useMemo } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
 
+import { withTitleProperty } from '../../documents/titleProperty';
 import useCollectionFields from '../../hooks/useCollectionFields';
 import { useDocumentPeekSurface } from '../DocumentPeekProvider';
 import TemplateBar from '../TemplateBar';
@@ -21,36 +21,26 @@ import { DOCUMENT_PEEK_KIND, TEMPLATE_PEEK_KIND, getPeekKind } from './kinds';
 const NO_FIELDS = [];
 const GONE_STATUSES = [ 404, 410 ];
 
-// EntityRoute adds this title field for full-page rows. Do the same here so
-// RowProperties and RowDetailView get the same field shape.
-function withTitleField( fields ) {
-	return [
-		{
-			id: 'title',
-			label: __( 'Title', 'cortext' ),
-			cortextType: 'title',
-			editable: true,
-			getValue: ( { item } ) =>
-				item?.title?.raw ?? item?.title?.rendered ?? '',
-		},
-		...fields,
-	];
-}
-
 // A row's properties are its collection's fields, plus the title. The field
 // lists only change with the collection's fields, so a mode switch doesn't
 // hand the editor new arrays.
 function DocumentDetailData( { peek, children } ) {
-	const { detailFields, allDetailFields, detailLayoutEntries } =
+	const { detailFields, allDetailFields, detailLayoutEntries, collection } =
 		useCollectionFields( peek.collectionId ?? null );
+	const titleName = collection?.meta?.cortext_title_name;
 	const fields = useMemo(
-		() => ( detailFields ? withTitleField( detailFields ) : undefined ),
-		[ detailFields ]
+		() =>
+			detailFields
+				? withTitleProperty( detailFields, titleName )
+				: undefined,
+		[ detailFields, titleName ]
 	);
 	const allFields = useMemo(
 		() =>
-			allDetailFields ? withTitleField( allDetailFields ) : undefined,
-		[ allDetailFields ]
+			allDetailFields
+				? withTitleProperty( allDetailFields, titleName )
+				: undefined,
+		[ allDetailFields, titleName ]
 	);
 	if ( ! fields ) {
 		return null;

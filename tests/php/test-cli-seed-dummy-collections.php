@@ -695,6 +695,15 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( '', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
+	public function test_seed_collection_names_its_title_and_keeps_a_change(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+		$this->assertSame( 'Name', get_post_meta( $collection_id, Document::TITLE_NAME_META, true ) );
+
+		update_post_meta( $collection_id, Document::TITLE_NAME_META, '' );
+		$this->seed_fixture_collection_again( 'people' );
+		$this->assertSame( '', get_post_meta( $collection_id, Document::TITLE_NAME_META, true ) );
+	}
+
 	public function test_every_sample_collection_has_a_singular_name(): void {
 		$names = ( new ReflectionClassConstant( SeedDummyCollections::class, 'SINGULAR_NAMES' ) )->getValue();
 		$slugs = array();

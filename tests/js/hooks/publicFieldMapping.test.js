@@ -5,6 +5,15 @@ import { filterSortAndPaginateWithGroups } from '../../../src/components/grouped
 import { buildPublicFields } from '../../../src/hooks/publicFieldMapping';
 
 describe( 'buildPublicFields', () => {
+	it( 'calls the title what the collection calls it', () => {
+		const titleOf = ( name ) =>
+			buildPublicFields( [], name ).find( ( { id } ) => id === 'title' );
+
+		expect( titleOf( 'Recipe' ).label ).toBe( 'Recipe' );
+		expect( titleOf( '' ).label ).toBe( 'Title' );
+		expect( titleOf( undefined ).label ).toBe( 'Title' );
+	} );
+
 	it( 'exposes files by filename and leaves them out of search and filters', () => {
 		const [ , files ] = buildPublicFields( [
 			{ id: 44, label: 'Attachments', type: 'files', options: null },

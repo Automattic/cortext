@@ -83,6 +83,7 @@ import useDelayedFlag, {
 } from '../hooks/useDelayedFlag';
 import { definesTrait } from '../documents/capabilities';
 import { READ_ONLY_FROZEN } from '../documents/readOnly';
+import { titlePropertyLabel } from '../documents/titleProperty';
 import {
 	selectCurrentPostReadOnlyState,
 	useIsDocumentFrozen,
@@ -484,35 +485,34 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	);
 }
 
-// What one document of the collection is called, such as "Author" for
-// "Authors". Trait headers and "Add trait" show it in place of the
-// collection's title and keep the title while it is empty, so the title is the
-// placeholder. The edit lands on the collection's record and the editor's
-// autosave writes it. The server trims what it saves, so while the field has
-// focus it shows what was typed: an autosave during a pause after a space
-// would otherwise drop the space before the next word.
-export function CollectionSingularNameControl( { postId, postType } ) {
+// A name kept in the collection's meta. The edit lands on the collection's
+// record and the editor's autosave writes it. The server trims what it saves,
+// so while the field has focus it shows what was typed: an autosave during a
+// pause after a space would otherwise drop the space before the next word.
+function CollectionNameControl( {
+	postId,
+	postType,
+	metaKey,
+	label,
+	placeholder,
+	help,
+} ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
-	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
 	const { editEntityRecord } = useDispatch( coreStore );
 	const [ typed, setTyped ] = useState( null );
-	const label = __( 'Singular name', 'cortext' );
 
 	return (
 		<InspectorToolGroup label={ label }>
 			<TextControl
 				label={ label }
 				hideLabelFromVision
-				value={ typed ?? meta?.cortext_singular_name ?? '' }
-				placeholder={ title }
-				help={ __(
-					'The name of this collection’s trait, like “Author” for “Authors”.',
-					'cortext'
-				) }
+				value={ typed ?? meta?.[ metaKey ] ?? '' }
+				placeholder={ placeholder }
+				help={ help }
 				onChange={ ( value ) => {
 					setTyped( value );
 					editEntityRecord( 'postType', postType, postId, {
-						meta: { cortext_singular_name: value },
+						meta: { [ metaKey ]: value },
 					} );
 				} }
 				onBlur={ () => setTyped( null ) }
@@ -520,6 +520,44 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 				__nextHasNoMarginBottom
 			/>
 		</InspectorToolGroup>
+	);
+}
+
+// What one document of the collection is called, such as "Author" for
+// "Authors". Trait headers and "Add trait" show it in place of the
+// collection's title and keep the title while it is empty, so the title is the
+// placeholder.
+export function CollectionSingularNameControl( { postId, postType } ) {
+	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
+	return (
+		<CollectionNameControl
+			postId={ postId }
+			postType={ postType }
+			metaKey="cortext_singular_name"
+			label={ __( 'Singular name', 'cortext' ) }
+			placeholder={ title }
+			help={ __(
+				'The name of this collection’s trait, like “Author” for “Authors”.',
+				'cortext'
+			) }
+		/>
+	);
+}
+
+// What the collection calls its documents' title, such as "Recipe".
+export function CollectionTitleNameControl( { postId, postType } ) {
+	return (
+		<CollectionNameControl
+			postId={ postId }
+			postType={ postType }
+			metaKey="cortext_title_name"
+			label={ __( 'Title name', 'cortext' ) }
+			placeholder={ titlePropertyLabel() }
+			help={ __(
+				'What this collection calls the title of its documents, like “Recipe”.',
+				'cortext'
+			) }
+		/>
 	);
 }
 
@@ -786,6 +824,10 @@ export function DocumentInspectorContent( {
 						{ isCollection && (
 							<>
 								<CollectionSingularNameControl
+									postId={ postId }
+									postType={ postType }
+								/>
+								<CollectionTitleNameControl
 									postId={ postId }
 									postType={ postType }
 								/>

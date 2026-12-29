@@ -239,6 +239,7 @@ export function PublicDataViews( { init } ) {
 				key={ active.slug }
 				rows={ active.rows }
 				view={ active.view }
+				titleName={ init?.titleName }
 			/>
 		);
 
@@ -259,6 +260,7 @@ export function PublicDataViews( { init } ) {
 export default function PublicDataView( {
 	rows: rowsInit,
 	view: initialView,
+	titleName,
 } ) {
 	const [ view, setView ] = useState( () =>
 		normalizePublicView( initialView )
@@ -318,6 +320,7 @@ export default function PublicDataView( {
 				<ReadOnlyDataView
 					view={ safeView }
 					fieldDefs={ fieldDefs }
+					titleName={ titleName }
 					data={ rows }
 					paginationInfo={ paginationInfo }
 					// The server already searched, filtered and cut the page.
@@ -337,6 +340,7 @@ export default function PublicDataView( {
  * @param {Object}   props
  * @param {Object}   props.view              View from normalizePublicView().
  * @param {Object[]} props.fieldDefs         Field definitions from the rows endpoint.
+ * @param {string}   [props.titleName]       What the collection calls the title.
  * @param {Object[]} props.data              Rows.
  * @param {Object}   props.paginationInfo    Totals from the rows endpoint.
  * @param {boolean}  props.isServerPaginated Whether `data` is already one page.
@@ -347,6 +351,7 @@ export default function PublicDataView( {
 export function ReadOnlyDataView( {
 	view: safeView,
 	fieldDefs,
+	titleName,
 	data,
 	paginationInfo: serverPaginationInfo,
 	isServerPaginated,
@@ -355,8 +360,8 @@ export function ReadOnlyDataView( {
 	showPagination = true,
 } ) {
 	const fields = useMemo(
-		() => buildPublicFields( fieldDefs ),
-		[ fieldDefs ]
+		() => buildPublicFields( fieldDefs, titleName ),
+		[ fieldDefs, titleName ]
 	);
 
 	// Reconcile view.fields against the live field set: drop stale IDs

@@ -4,6 +4,7 @@ import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import { useEffect, useMemo, useState } from '@wordpress/element';
 
 import { buildFieldListQuery } from '../../collections';
+import { titlePropertyLabel } from '../../documents/titleProperty';
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
 
 const ROLLUP_AGGREGATORS = [
@@ -120,6 +121,9 @@ export default function RollupConfig( {
 		targetCollectionId ?? 0,
 		{ enabled: Boolean( targetCollectionId ) }
 	);
+	const titleLabel = titlePropertyLabel(
+		targetCollection?.meta?.cortext_title_name
+	);
 	const targetFieldIds = useMemo( () => {
 		const raw = targetCollection?.meta?.cortext_fields;
 		return Array.isArray( raw )
@@ -146,7 +150,7 @@ export default function RollupConfig( {
 	const targetOptions = useMemo(
 		() => [
 			{ value: '', label: __( 'Choose property…', 'cortext' ) },
-			{ value: TITLE_TARGET, label: __( 'Title', 'cortext' ) },
+			{ value: TITLE_TARGET, label: titleLabel },
 			...( targetFields ?? [] )
 				.filter(
 					( field ) =>
@@ -159,7 +163,7 @@ export default function RollupConfig( {
 					label: titleOf( field ),
 				} ) ),
 		],
-		[ targetFields ]
+		[ targetFields, titleLabel ]
 	);
 	const aggregatorOptions = useMemo( () => {
 		const options = rollupAggregatorOptionsForTarget( selectedTargetType );
@@ -201,9 +205,7 @@ export default function RollupConfig( {
 				/* translators: 1: collection title, 2: property title, 3: rollup aggregation label */
 				__( '%1$s / %2$s (%3$s)', 'cortext' ),
 				collectionLabel,
-				readsTitle
-					? __( 'Title', 'cortext' )
-					: titleOf( selectedTargetField ),
+				readsTitle ? titleLabel : titleOf( selectedTargetField ),
 				aggregatorLabel
 			);
 		}
@@ -221,6 +223,7 @@ export default function RollupConfig( {
 		selectedTargetField,
 		targetCollection,
 		targetKnown,
+		titleLabel,
 	] );
 
 	useEffect( () => {

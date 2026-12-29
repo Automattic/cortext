@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 
 import BoardCard from '../../../../src/components/board/BoardCard';
 import CardTitle from '../../../../src/components/board/CardTitle';
-import { TITLE_FIELD } from '../../../../src/components/CollectionDataViewFields';
+import { titleField as buildTitleField } from '../../../../src/components/CollectionDataViewFields';
 
 const titleField = {
 	id: 'title',
@@ -84,7 +84,7 @@ describe( 'CardTitle', () => {
 						} ),
 					},
 				} }
-				titleField={ TITLE_FIELD }
+				titleField={ buildTitleField() }
 				cardFields={ [] }
 				onOpen={ jest.fn() }
 			/>

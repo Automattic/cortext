@@ -8,6 +8,7 @@ import './FormulaConfig.scss';
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
 import { fieldTypeLabel } from './fieldTypes';
 import { isComposingEvent } from '../../utils/keyboard';
+import { titlePropertyLabel } from '../../documents/titleProperty';
 
 // Labels are localized for display, while reference names remain stable parts
 // of the formula DSL.
@@ -1068,12 +1069,29 @@ function escapePropName( name ) {
 	return name.replaceAll( '\\', '\\\\' ).replaceAll( '"', '\\"' );
 }
 
-function uniqueProperties( fields, excludeRecordId ) {
+// The name to read the title by: the collection's own, unless a property goes
+// by it, which formulas read first.
+function titleReferenceName( fields, titleName ) {
+	const isTaken =
+		SYSTEM_FIELDS.some(
+			( { referenceName } ) => referenceName === titleName
+		) || fields.some( ( { label } ) => label === titleName );
+	return titleName && ! isTaken ? titleName : 'Title';
+}
+
+function uniqueProperties( fields, excludeRecordId, titleName ) {
 	const options = SYSTEM_FIELDS.map( ( option ) => ( {
 		...option,
+		...( option.referenceName === 'Title' && {
+			label: titlePropertyLabel( titleName ),
+			referenceName: titleReferenceName( fields, titleName ),
+		} ),
 		typeLabel: typeLabel( option.type ),
 	} ) );
-	const seen = new Set( options.map( ( option ) => option.referenceName ) );
+	const seen = new Set( [
+		'Title',
+		...options.map( ( option ) => option.referenceName ),
+	] );
 	fields.forEach( ( field ) => {
 		if (
 			field.recordId === excludeRecordId ||
@@ -1118,7 +1136,8 @@ export default function FormulaConfig( {
 			.toString( 36 )
 			.slice( 2 ) }`
 	);
-	const { fields } = useCollectionFieldsContext();
+	const { collection, fields } = useCollectionFieldsContext();
+	const titleName = collection?.meta?.cortext_title_name;
 	const [ expression, setExpression ] = useState( initialExpression );
 	const [ activeMatch, setActiveMatch ] = useState( null );
 	const [ activeIndex, setActiveIndex ] = useState( 0 );
@@ -1129,8 +1148,8 @@ export default function FormulaConfig( {
 	const [ isReferenceOpen, setIsReferenceOpen ] = useState( false );
 
 	const properties = useMemo(
-		() => uniqueProperties( fields, excludeRecordId ),
-		[ fields, excludeRecordId ]
+		() => uniqueProperties( fields, excludeRecordId, titleName ),
+		[ fields, excludeRecordId, titleName ]
 	);
 	const highlightedTokens = useMemo(
 		() => formulaTokens( expression ),

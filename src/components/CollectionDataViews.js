@@ -250,6 +250,7 @@ export default function CollectionDataViews( {
 } ) {
 	const { fields, collection, isResolving, fieldsResolved } =
 		useCollectionFieldsContext();
+	const titleName = collection?.meta?.cortext_title_name;
 	const { invalidateResolution, receiveEntityRecords } =
 		useDispatch( 'core' );
 	const { createErrorNotice, createSuccessNotice } =
@@ -273,10 +274,10 @@ export default function CollectionDataViews( {
 	const availableFields = useMemo(
 		() =>
 			withGroupBucketField(
-				collectionViewFields( fields ),
+				collectionViewFields( fields, titleName ),
 				view?.groupBy
 			),
-		[ fields, view?.groupBy ]
+		[ fields, titleName, view?.groupBy ]
 	);
 	const dataViewsView = useMemo(
 		() => adaptViewForDataViews( view ),

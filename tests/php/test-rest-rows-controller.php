@@ -173,6 +173,20 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertFalse( $read( 'edit' )['can_add_rows'] );
 	}
 
+	public function test_rows_carry_what_the_collection_calls_its_title(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->create_collection_fixture( 'title-name' );
+		$read    = fn() => $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+
+		// A collection saved before titles could be renamed has no name.
+		$response = $read();
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '', $response->get_data()['collection']['title_name'] );
+
+		update_post_meta( $fixture['collection_id'], Document::TITLE_NAME_META, 'Recipe' );
+		$this->assertSame( 'Recipe', $read()->get_data()['collection']['title_name'] );
+	}
+
 	public function test_edit_context_lets_an_editor_read_another_users_private_collection(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'author-private' );

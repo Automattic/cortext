@@ -127,11 +127,12 @@ export default function CollectionViewSurface( {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ activeViewEntry.slug ] );
 
-	const { fields, isResolving, fieldsResolved } =
+	const { collection, fields, isResolving, fieldsResolved } =
 		useCollectionFieldsContext();
+	const titleName = collection?.meta?.cortext_title_name;
 	const availableFields = useMemo(
-		() => collectionViewFields( fields ),
-		[ fields ]
+		() => collectionViewFields( fields, titleName ),
+		[ fields, titleName ]
 	);
 	const fieldIds = useMemo(
 		() => new Set( availableFields.map( ( field ) => field.id ) ),

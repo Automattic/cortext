@@ -28,7 +28,7 @@ jest.mock( '../../../../src/hooks/rowInvalidation', () => ( {
 	notifyCollectionRowsChanged: jest.fn(),
 } ) );
 
-import { useEntityRecords } from '@wordpress/core-data';
+import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import EditRollupPopover from '../../../../src/components/fields/EditRollupPopover';
 import {
 	useCollectionFieldsContext,
@@ -113,6 +113,24 @@ describe( 'EditRollupPopover', () => {
 		expect( notifyCollectionRowsChanged ).toHaveBeenCalledWith( 5 );
 		expect( onSaved ).toHaveBeenCalled();
 		expect( onClose ).toHaveBeenCalled();
+	} );
+
+	it( 'offers the linked titles by the name their collection gives them', () => {
+		useEntityRecord.mockReturnValue( {
+			record: { id: 9, meta: { cortext_title_name: 'Recipe' } },
+		} );
+		render(
+			<EditRollupPopover
+				recordId={ 12 }
+				collectionId={ 5 }
+				onClose={ jest.fn() }
+				onSaved={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByRole( 'option', { name: 'Recipe' } ) ).toHaveValue(
+			'title'
+		);
 	} );
 
 	it( 'starts from a rollup of the titles and keeps it', async () => {
