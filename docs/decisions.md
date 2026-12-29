@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-23: Search reads a copy of each document's text
+
+**Decision.** `{prefix}cortext_search_text` holds what each document says, without block markup, and `Documents::list()` searches it instead of `post_content`. Saving a document writes its copy. Documents saved before the table existed get theirs on the heartbeat, half a second at a time. Each copy records the document's modified date, and search reads the markup of any document whose copy is missing or has another date. Names in mentions and values in property references are copied as they were saved. The addresses of links, buttons, bookmarks, embeds and social icons are copied too, and so is the alternative text of images. Addresses on the site itself (mentions, uploads, links to its own pages) are left out unless they are part of the text, and so are the addresses of images and files wherever they are stored. Every Cortext version goes through the documents once, to repair what an older version saved in between. Deleting the plugin drops the table and leaves the documents.
+
+**Why.** Block names, attributes and classes matched, so "color" found any document with a coloured block. The addresses of uploads would do the same for the site's domain or "wp-content", while an address or a description someone wrote is something they remember. The fallback by date means search is right before, during and after the update, with no moment when it switches over, and a write that skips WordPress's hooks can't leave it stale as long as it changes that date. One that doesn't, like `wp search-replace`, needs `wp cortext search-text rebuild` after it. The heartbeat runs on the desktop app, which has no WP-Cron, and nobody waits for it. A column in `wp_posts` or a post meta would travel with every post WordPress loads.
+
+**Trade-off.** At 50,000 documents of about 4 KB, the copy adds about a fifth to the database and search takes half the time. It still reads every document, so time grows with the workspace. A word index would be faster, but MySQL's only finds the start of words, and SQLite's takes several times more space than the text. The copy only serves searches by people who can edit: the link picker, mentions and public searches use WordPress's own search.
+
+**Revisit when.** Workspaces with more than 100,000 documents are common, or a mention needs to be found by its document's current name.
+
 ## 2026-12-23: A two-way relation always updates both sides
 
 **Decision.** Linking or unlinking a row also updates the relation on the other row, even when the person can't edit that row. Only the link changes, and choosing a row still needs access to the collection the relation points to. When the other side allows only one link, a new link replaces the one it had, and the row it pointed to before loses its link too.

@@ -43,6 +43,7 @@ Every ability needs `publish_posts` (`Document::CAPABILITY`), and checks each do
 | --- | --- |
 | `wp cortext seed` | Adds the sample workspace. `--full` adds the larger catalog; `--reset` deletes Cortext data first (it asks, unless you add `--force`). Safe to run again: it only adds what's missing. |
 | `wp cortext field-values install\|status\|rebuild\|verify` | Manages the field-value index (see the [data model](data-model.md)). `rebuild` and `verify` take `--collection=<id>`. |
+| `wp cortext search-text status\|rebuild` | Manages the copy of each document's text that search reads (see the [data model](data-model.md)). Run `rebuild` after changing content directly in the database, as `wp search-replace` does. |
 | `wp cortext backfill-mentions` | Rebuilds the mention index behind backlinks, for content saved before it existed. |
 | `wp cortext backfill-media` | Tags existing Cortext media so it shows up in Cortext's media pickers. |
 | `wp cortext perf-seed`, `wp cortext perf-bench` | Seed a benchmark dataset and run the backend benchmarks. [Getting started](../getting-started.md#backend-performance-benchmarks) has the details. |

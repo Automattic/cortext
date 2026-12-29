@@ -26,6 +26,10 @@ WordPress writes a whole post on every save, so two saves at almost the same mom
 -   Dates and dates with times are ISO strings (`2026-03-01`, or RFC 3339 in UTC). A value with an end date joins both with a slash (`2026-03-01/2026-06-30`). The start comes first, so sorting the raw string still sorts by start.
 -   The `cortext_field_values` table is a derived index of those values, used for filters and sorts that post meta can't do fast. It can be rebuilt from post meta at any time (`wp cortext field-values rebuild`), and Cortext falls back to meta queries while it isn't ready.
 
+## Search text
+
+The `cortext_search_text` table holds a copy of what each document says, without its block markup, for the search of people who can edit. Saving a document updates its copy, and the heartbeat makes the ones that are missing. Search reads the markup of any document whose copy is missing or has another modified date. `wp cortext search-text rebuild` makes every copy again. The [decision log](../decisions.md) has the reasoning.
+
 ## Lifecycle
 
 -   **Archived** documents use the `crtxt_archived` post status. `_cortext_archive_meta_status` remembers the status to go back to, and `_cortext_archived_by_parent` / `_cortext_archived_by_collection` mark the documents that followed their parent or collection, so unarchiving the root brings exactly those back.
