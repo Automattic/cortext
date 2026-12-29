@@ -4,11 +4,20 @@ import { useState } from '@wordpress/element';
 
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 
-export default function CollectionPicker( { selectedId = '', onSelect } ) {
+import './CollectionPicker.scss';
+
+export default function CollectionPicker( {
+	selectedId = '',
+	onSelect,
+	query: queryOverrides,
+} ) {
 	// Every document that defines a schema, searched on the server so
 	// collections past the first page stay reachable.
 	const [ query, setQuery ] = useState( '' );
-	const { records, isResolving, hasResolved } = useCollectionSearch( query );
+	const { records, isResolving, hasResolved } = useCollectionSearch(
+		query,
+		queryOverrides
+	);
 	if ( ! query && hasResolved && ! records?.length ) {
 		return (
 			<p className="cortext-data-view-picker__empty">

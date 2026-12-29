@@ -193,6 +193,19 @@ describe( 'cortext/property bindings source', () => {
 		expect( values.content ).not.toBe( '800' );
 	} );
 
+	it( 'reads the row in WordPress editors without the editor store', () => {
+		const select = makeSelect( row );
+		const values = propertyBindingsSource.getValues( {
+			// The widgets editor doesn't load the editor package.
+			select: ( store ) =>
+				store === 'core/editor' ? undefined : select( store ),
+			context,
+			bindings: { content: { args: { key: '12' } } },
+		} );
+
+		expect( values ).toEqual( { content: '1,200' } );
+	} );
+
 	it( 'escapes values for attributes read as HTML', () => {
 		const values = propertyBindingsSource.getValues( {
 			select: makeSelect( {

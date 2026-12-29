@@ -19,6 +19,9 @@ module.exports = {
 	entry: {
 		...defaultConfig.entry(),
 		frontend: path.resolve( __dirname, 'src/frontend.js' ),
+		// Loads in the WordPress post and site editors, not in the Cortext
+		// app: row property bindings and the Collection Query Loop.
+		'wp-editor': path.resolve( __dirname, 'src/wp-editor.js' ),
 	},
 	output: {
 		...defaultConfig.output,
