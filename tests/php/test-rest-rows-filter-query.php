@@ -236,7 +236,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertStringContainsString( "meta_value != ''", $not_empty['where'] );
 	}
 
-	public function test_or_groups_left_join_so_documents_without_meta_can_match(): void {
+	public function test_or_groups_do_not_join_so_documents_without_meta_can_match(): void {
 		$collection_id = $this->create_collection_with_slug( 'Or', 'rows-or-empty' );
 		$a             = 'field-' . $this->create_collection_field( $collection_id, 'A', 'text' );
 		$b             = 'field-' . $this->create_collection_field( $collection_id, 'B', 'text' );
@@ -263,11 +263,11 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$collection_id
 		);
 
-		// "A is empty" needs no join, so under OR the join for B mustn't
-		// drop documents that have no meta at all.
+		// Under OR a join would drop documents that have no meta at all, or
+		// multiply the rows to look at.
 		$or = $compile( 'OR' );
-		$this->assertStringContainsString( 'LEFT JOIN', $or['join'] );
-		$this->assertStringNotContainsString( 'INNER JOIN', $or['join'] );
+		$this->assertSame( '', trim( $or['join'] ) );
+		$this->assertStringContainsString( 'EXISTS', $or['where'] );
 
 		// Under AND, B has to match anyway, so the join stays INNER.
 		$and = $compile( 'AND' );

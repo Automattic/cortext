@@ -38,14 +38,17 @@ final class Test_Published_View_Filters extends BaseTestCase {
 			'half a range'          => array( array( self::filter( 'date', 'between', array( '2026-01-01', '' ) ) ) ),
 			'day without a date'    => array( array( self::filter( 'date', 'on', '' ) ) ),
 			'group with none left'  => array( array( self::group( 'AND', $gone, $no_yet ) ) ),
-			'or group with one'     => array( array( self::group( 'OR', $gone, self::filter( 'text', 'is', 'x' ) ) ) ),
 			'amount on a text'      => array( array( self::filter( 'text', 'greaterThan', 3 ) ) ),
 		);
 	}
 
-	public function test_keeps_the_rest_of_an_and_group(): void {
+	/**
+	 * @testWith ["AND"]
+	 *           ["OR"]
+	 */
+	public function test_keeps_the_rest_of_a_group( string $relation ): void {
 		$kept  = self::filter( 'text', 'is', 'x' );
-		$group = self::group( 'AND', self::filter( 'field-99', 'is', 'x' ), $kept );
+		$group = self::group( $relation, self::filter( 'field-99', 'is', 'x' ), $kept );
 
 		$this->assertSame( array( $kept ), $this->prepare( array( $group ) )['filters'][0]['filters'] );
 	}

@@ -1379,6 +1379,8 @@ test.describe( 'Collection view block', () => {
 		requestUtils,
 	} ) => {
 		const fixture = {};
+		// Room for the three tabs next to the toolbar's buttons.
+		await page.setViewportSize( { width: 1600, height: 900 } );
 
 		try {
 			Object.assign(
@@ -4457,7 +4459,9 @@ test.describe( 'Collection view block', () => {
 			);
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
-			await expect( canvas.getByText( 'No results' ) ).toBeVisible();
+			await expect(
+				canvas.getByText( 'No documents match this view’s filter.' )
+			).toBeVisible();
 
 			await page.evaluate( async () => {
 				await window.wp.data.dispatch( 'core/editor' ).savePost();

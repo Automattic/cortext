@@ -57,6 +57,7 @@ import CardPreviewPicker from './CardPreviewPicker';
 import BoardLayout from './board/BoardLayout';
 import BoardSettings from './board/BoardSettings';
 import GroupSettings from './GroupSettings';
+import FilterSettings from './FilterSettings';
 import SortSettings from './SortSettings';
 import LayoutSwitcher from './board/LayoutSwitcher';
 import {
@@ -98,6 +99,11 @@ import {
 } from './dataViewAdapter';
 import { nextViewAfterRowCreated } from './dataViewCreation';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
+import {
+	filterBarFilters,
+	mergeFilterBarFilters,
+	usableFilters,
+} from '../utils/filterTree';
 import TableCalculationsFooter from './TableCalculationsFooter';
 import ColumnHeaderActions from './fields/ColumnHeaderActions';
 import { dataViewFieldIcon } from './fields/fieldTypes';
@@ -280,23 +286,37 @@ export default function CollectionDataViews( {
 		[ fields, view?.groupBy ]
 	);
 	const dataViewsView = useMemo(
-		() => adaptViewForDataViews( view ),
-		[ view ]
+		() =>
+			adaptViewForDataViews( {
+				...view,
+				filters: filterBarFilters( view?.filters, availableFields ),
+			} ),
+		[ view, availableFields ]
 	);
 	const viewRef = useRef( view );
 	viewRef.current = view;
+	const availableFieldsRef = useRef( availableFields );
+	availableFieldsRef.current = availableFields;
 	const onChangeViewRef = useRef( onChangeView );
 	onChangeViewRef.current = onChangeView;
 	const onDataViewsChange = useCallback( ( nextView ) => {
-		onChangeViewRef.current(
-			mergeDataViewsChange( viewRef.current, nextView )
-		);
+		onChangeViewRef.current( {
+			...mergeDataViewsChange( viewRef.current, nextView ),
+			filters: mergeFilterBarFilters(
+				viewRef.current?.filters,
+				nextView.filters,
+				availableFieldsRef.current
+			),
+		} );
 	}, [] );
 	const onChangeLayoutType = useCallback( ( type ) => {
 		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
 	}, [] );
 	const onChangeGroupBy = useCallback( ( groupBy ) => {
 		onChangeViewRef.current( { ...viewRef.current, groupBy } );
+	}, [] );
+	const onChangeFilters = useCallback( ( filters ) => {
+		onChangeViewRef.current( { ...viewRef.current, filters, page: 1 } );
 	}, [] );
 	const onChangeSort = useCallback( ( sort ) => {
 		onChangeViewRef.current( { ...viewRef.current, sort } );
@@ -339,14 +359,15 @@ export default function CollectionDataViews( {
 		mutateRows,
 		patchRow,
 		queryMode,
+		isFilteredByServer,
 		queryArgs,
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
 		availableFields,
 		{
-			// A board or a calendar shows every row, so it loads them all and
-			// filters and sorts them here.
+			// A board or a calendar shows every row that passes the filters,
+			// so it loads them all, and searches and sorts them here.
 			forceClient: isCortextLayout( view?.type ),
 			topLevel: canNest,
 		}
@@ -459,6 +480,20 @@ export default function CollectionDataViews( {
 		} ) );
 	}, [] );
 
+	// Says why a view shows nothing when it's the view's own filter.
+	const emptyMessage =
+		empty ??
+		( ! view?.search && usableFilters( view?.filters ).length > 0
+			? __( 'No documents match this view’s filter.', 'cortext' )
+			: undefined );
+	// What's left to do to rows that don't come as a finished page.
+	const clientView = useMemo(
+		() => ( {
+			...dataViewsView,
+			filters: isFilteredByServer ? [] : view?.filters ?? [],
+		} ),
+		[ dataViewsView, isFilteredByServer, view?.filters ]
+	);
 	const { data: pageRows, paginationInfo: clientPaginationInfo } =
 		useMemo( () => {
 			if ( isServerPaginated ) {
@@ -469,12 +504,12 @@ export default function CollectionDataViews( {
 			}
 			return filterSortAndPaginateWithGroups(
 				data,
-				dataViewsView,
+				clientView,
 				availableFields
 			);
 		}, [
 			data,
-			dataViewsView,
+			clientView,
 			availableFields,
 			isServerPaginated,
 			serverPaginationInfo,
@@ -483,7 +518,7 @@ export default function CollectionDataViews( {
 		if ( isServerPaginated ) {
 			return { data };
 		}
-		const calculationView = { ...( dataViewsView ?? {} ) };
+		const calculationView = { ...clientView };
 		// tech-debt.md#td-dataviews-layout-slots: summaries need the filtered row set before
 		// pagination, which DataViews does not expose as a separate result.
 		delete calculationView.page;
@@ -493,7 +528,7 @@ export default function CollectionDataViews( {
 			calculationView,
 			availableFields
 		);
-	}, [ data, dataViewsView, availableFields, isServerPaginated ] );
+	}, [ data, clientView, availableFields, isServerPaginated ] );
 	const activePaginationInfo = isServerPaginated
 		? serverPaginationInfo
 		: clientPaginationInfo;
@@ -2599,7 +2634,7 @@ export default function CollectionDataViews( {
 				canPlaceByHand={ canPlaceBoardCards }
 				renderNewRow={ renderBoardNewRow }
 				filters={ view?.filters }
-				empty={ empty }
+				empty={ emptyMessage }
 			/>
 		);
 	} else if ( isCalendarLayout ) {
@@ -2731,7 +2766,7 @@ export default function CollectionDataViews( {
 											String( item.id )
 										}
 										isLoading={ showDataViewsLoading }
-										empty={ empty }
+										empty={ emptyMessage }
 										actions={ dataViewActions }
 										config={
 											isOwnLayout
@@ -2772,6 +2807,17 @@ export default function CollectionDataViews( {
 											layout={ ownLayout }
 											viewControls={
 												<>
+													<FilterSettings
+														fields={
+															availableFields
+														}
+														filters={
+															view?.filters
+														}
+														onChange={
+															onChangeFilters
+														}
+													/>
 													<SortSettings
 														fields={
 															availableFields
