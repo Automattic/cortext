@@ -666,13 +666,17 @@ final class RestoreRevisionController {
 	}
 
 	/**
-	 * Replaces all values for one meta key.
+	 * Replaces all values for one meta key. The same values are left alone, so
+	 * nothing that belongs to them takes this for an edit.
 	 *
 	 * @param int     $post_id Document ID.
 	 * @param string  $key     Meta key.
 	 * @param mixed[] $values Revision meta values.
 	 */
 	private function replace_meta_values( int $post_id, string $key, array $values ): void {
+		if ( get_post_meta( $post_id, $key, false ) === $values ) {
+			return;
+		}
 		delete_post_meta( $post_id, $key );
 		foreach ( $values as $value ) {
 			// $values are already unserialized by get_post_meta(); re-slash so

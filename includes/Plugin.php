@@ -31,6 +31,7 @@ use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\PropertyText;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\UrlTitle;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
@@ -116,6 +117,7 @@ final class Plugin {
 		( new TemplatePostType() )->register();
 		( new FieldValueIndex() )->register();
 		( new UrlTitle() )->register();
+		( new PlaceValue() )->register();
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
