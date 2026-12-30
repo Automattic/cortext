@@ -410,6 +410,28 @@ export default function CollectionDataViews( {
 	const showLoadingShell = isShellLoading || holdLoadingShell;
 
 	const tableWrapperRef = useRef( null );
+	// The loading shell hides the tabs and controls, and a hidden element loses
+	// the focus. What had it takes it back when the shell goes, unless the
+	// person has moved somewhere else.
+	const focusedBeforeShellRef = useRef( null );
+	useLayoutEffect( () => {
+		const wrapper = tableWrapperRef.current;
+		if ( ! wrapper ) {
+			return;
+		}
+		const { ownerDocument } = wrapper;
+		const { activeElement, body } = ownerDocument;
+		if ( showLoadingShell ) {
+			focusedBeforeShellRef.current = wrapper.contains( activeElement )
+				? activeElement
+				: null;
+			return;
+		}
+		if ( activeElement === body && ownerDocument.hasFocus() ) {
+			focusedBeforeShellRef.current?.focus();
+		}
+		focusedBeforeShellRef.current = null;
+	}, [ showLoadingShell ] );
 	const claimEditingKeysRef = useClaimEditingKeys( {
 		escapeWithin: CELL_SELECTOR,
 	} );

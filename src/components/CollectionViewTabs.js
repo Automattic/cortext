@@ -16,6 +16,7 @@ import {
 	Dropdown,
 	MenuGroup,
 	MenuItem,
+	NavigableMenu,
 	TextControl,
 } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
@@ -108,7 +109,11 @@ function ViewMenu( {
 	};
 
 	return (
-		<div className="cortext-collection-view-actions">
+		<NavigableMenu
+			className="cortext-collection-view-actions"
+			role="menu"
+			aria-label={ __( 'View options', 'cortext' ) }
+		>
 			<MenuGroup>
 				<MenuItem icon={ pencil } onClick={ run( onStartRename ) }>
 					{ __( 'Rename', 'cortext' ) }
@@ -146,7 +151,7 @@ function ViewMenu( {
 					{ __( 'Delete', 'cortext' ) }
 				</MenuItem>
 			</MenuGroup>
-		</div>
+		</NavigableMenu>
 	);
 }
 
@@ -722,24 +727,29 @@ export default function CollectionViewTabs( {
 						</Button>
 					) }
 					renderContent={ ( { onClose } ) => (
-						<MenuGroup label={ __( 'Views', 'cortext' ) }>
-							{ hiddenViews.map( ( entry ) => (
-								<MenuItem
-									key={ entry.slug }
-									icon={ layoutIcon( entry.view.type ) }
-									iconPosition="left"
-									onClick={ () => {
-										nextTabRef.current = {
-											slug: entry.slug,
-										};
-										onSelect( entry.slug );
-										onClose();
-									} }
-								>
-									{ entry.title }
-								</MenuItem>
-							) ) }
-						</MenuGroup>
+						<NavigableMenu
+							role="menu"
+							aria-label={ __( 'Views', 'cortext' ) }
+						>
+							<MenuGroup label={ __( 'Views', 'cortext' ) }>
+								{ hiddenViews.map( ( entry ) => (
+									<MenuItem
+										key={ entry.slug }
+										icon={ layoutIcon( entry.view.type ) }
+										iconPosition="left"
+										onClick={ () => {
+											nextTabRef.current = {
+												slug: entry.slug,
+											};
+											onSelect( entry.slug );
+											onClose();
+										} }
+									>
+										{ entry.title }
+									</MenuItem>
+								) ) }
+							</MenuGroup>
+						</NavigableMenu>
 					) }
 				/>
 			) }

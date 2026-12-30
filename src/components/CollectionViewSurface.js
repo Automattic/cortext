@@ -127,6 +127,18 @@ export default function CollectionViewSurface( {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ activeViewEntry.slug ] );
 
+	// Adding, duplicating, deleting or restoring a view opens another one, which
+	// starts the tabs again. Its tab takes the focus, so the keyboard keeps its place.
+	const openAnotherView = useCallback(
+		( update ) => {
+			changeViewConfig( update );
+			nextTabRef.current = {
+				slug: latestViewConfigRef.current.active_view,
+			};
+		},
+		[ changeViewConfig ]
+	);
+
 	const { fields, isResolving, fieldsResolved } =
 		useCollectionFieldsContext();
 	const availableFields = useMemo(
@@ -187,7 +199,7 @@ export default function CollectionViewSurface( {
 		const index = current.view_list.findIndex(
 			( entry ) => entry.slug === deleted.slug
 		);
-		changeViewConfig( ( latest ) => deleteActiveView( latest ) );
+		openAnotherView( deleteActiveView );
 		createSuccessNotice(
 			sprintf(
 				/* translators: %s: view name */
@@ -201,14 +213,14 @@ export default function CollectionViewSurface( {
 					{
 						label: __( 'Undo', 'cortext' ),
 						onClick: () =>
-							changeViewConfig( ( latest ) =>
+							openAnotherView( ( latest ) =>
 								restoreView( latest, deleted, index )
 							),
 					},
 				],
 			}
 		);
-	}, [ changeViewConfig, createSuccessNotice ] );
+	}, [ createSuccessNotice, openAnotherView ] );
 	useEffect( () => {
 		if ( ! merge ) {
 			return;
@@ -310,11 +322,11 @@ export default function CollectionViewSurface( {
 				)
 			}
 			onCreate={ ( options ) =>
-				changeViewConfig( ( current ) =>
+				openAnotherView( ( current ) =>
 					addNamedView( current, options )
 				)
 			}
-			onDuplicate={ () => changeViewConfig( duplicateActiveView ) }
+			onDuplicate={ () => openAnotherView( duplicateActiveView ) }
 			onRename={ ( title ) =>
 				changeViewConfig( ( current ) =>
 					renameActiveView( current, title )
