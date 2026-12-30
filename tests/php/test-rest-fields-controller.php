@@ -4335,16 +4335,16 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'Closed', 'In Progress', 'Open', 'Pending' ), $tokens );
 	}
 
-	public function test_collect_option_tokens_for_text_to_select_keeps_only_first_token(): void {
+	public function test_collect_option_tokens_for_text_to_select_keeps_each_value_whole(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows(
-			'tokens-sel-first',
-			array( 'Open, Closed, Pending' )
+			'tokens-sel-whole',
+			array( 'Madrid, Spain', '1,5', 'Rock; pop', 'Rome' )
 		);
 
 		$tokens = $this->collect_option_tokens( $field_id, 'select', $row_ids );
 
-		$this->assertSame( array( 'Open' ), $tokens );
+		$this->assertSame( array( 'Madrid, Spain', '1,5', 'Rock; pop', 'Rome' ), $tokens );
 	}
 
 	public function test_convert_collects_option_tokens_from_an_archived_row(): void {
@@ -4559,43 +4559,34 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'Open', 'Closed', 'Open' ), $rendered );
 	}
 
-	public function test_convert_text_to_select_renders_first_token_for_delimited_values(): void {
+	public function test_select_shows_the_first_part_when_an_older_conversion_made_only_that_option(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
-		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows(
-			'select-split',
-			array(
-				'Open, Closed, Pending',
-				'In Progress',
-				'Done; Archived',
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'select-split', array( 'Madrid, Spain', 'Lisbon, Portugal' ) );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_json_encode(
+				array(
+					array(
+						'value' => 'Madrid',
+						'label' => 'Madrid',
+					),
+					array(
+						'value' => 'Lisbon, Portugal',
+						'label' => 'Lisbon, Portugal',
+					),
+				)
 			)
 		);
-
-		$tokens = $this->collect_option_tokens( $field_id, 'select', $row_ids );
-		// Select keeps only the first token from each row.
-		sort( $tokens );
-		$this->assertSame( array( 'Done', 'In Progress', 'Open' ), $tokens );
-
-		$additions = array();
-		foreach ( $tokens as $value ) {
-			$additions[] = array(
-				'value' => $value,
-				'label' => $value,
-			);
-		}
-		update_post_meta( $field_id, 'options', wp_json_encode( $additions ) );
 		update_post_meta( $field_id, 'type', 'select' );
 
-		$rendered = array();
-		foreach ( $row_ids as $row_id ) {
-			$rendered[] = $this->invoke_format_typed_value( $row_id, $field_id, 'select', false );
-		}
-
-		$this->assertSame( array( 'Open', 'In Progress', 'Done' ), $rendered );
+		$this->assertSame( 'Madrid', $this->invoke_format_typed_value( $row_ids[0], $field_id, 'select', false ) );
+		$this->assertSame( 'Lisbon, Portugal', $this->invoke_format_typed_value( $row_ids[1], $field_id, 'select', false ) );
 	}
 
 	public function test_convert_text_to_select_keeps_options_and_cells_for_typed_text(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
-		$values                   = array( 'Temp < 5', 'https://x.com/a%20b', 'a  b' );
+		$values                   = array( 'Temp < 5', 'https://x.com/a%20b', 'a  b', 'Madrid, Spain' );
 		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'select-typed', $values );
 		update_post_meta(
 			$field_id,

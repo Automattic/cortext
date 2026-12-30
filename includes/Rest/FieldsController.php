@@ -1174,10 +1174,11 @@ final class FieldsController {
 			if ( null === $stored || '' === $stored ) {
 				continue;
 			}
-			$row_tokens = FieldTypeConverter::split_tokens( (string) $stored );
-			if ( 'select' === $target_type && count( $row_tokens ) > 1 ) {
-				$row_tokens = array_slice( $row_tokens, 0, 1 );
-			}
+			// A select holds one value, so "Madrid, Spain" is one option. Only a
+			// multi-select can hold the parts of a list.
+			$row_tokens = 'select' === $target_type
+				? array_filter( array( trim( (string) $stored ) ), 'strlen' )
+				: FieldTypeConverter::split_tokens( (string) $stored );
 			foreach ( $row_tokens as $token ) {
 				if ( ! isset( $seen[ $token ] ) ) {
 					$seen[ $token ] = true;
