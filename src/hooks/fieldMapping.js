@@ -8,7 +8,6 @@ import EditableCell, {
 import { SystemFieldIcon } from '../components/fields/fieldTypes';
 import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
-import { sortByDateRangeStart } from '../utils/dateRange';
 import { STATUS_GROUP_FILTER_ELEMENTS, STATUS_GROUPS } from './statusGroups';
 import { peopleFromValue } from '../components/fields/PersonChips';
 
@@ -255,84 +254,6 @@ function fieldRelationConfig( field, type, rollupTargetType ) {
 	return undefined;
 }
 
-function isEmptySortValue( value ) {
-	return value === null || value === undefined || value === '';
-}
-
-function compareEmptyLast( aValue, bValue ) {
-	const aEmpty = isEmptySortValue( aValue );
-	const bEmpty = isEmptySortValue( bValue );
-	if ( aEmpty && bEmpty ) {
-		return 0;
-	}
-	if ( aEmpty ) {
-		return 1;
-	}
-	if ( bEmpty ) {
-		return -1;
-	}
-	return null;
-}
-
-// A select sorts by the order of its options, like the server does, when
-// DataViews sorts the rows itself. For a Status that keeps its groups together.
-function sortByOptionOrder( elements ) {
-	const rank = new Map(
-		( elements ?? [] ).map( ( element, index ) => [ element.value, index ] )
-	);
-	return ( av, bv, direction ) => {
-		const emptyCompare = compareEmptyLast( av, bv );
-		if ( emptyCompare !== null ) {
-			return emptyCompare;
-		}
-		// Values outside the options tie on rank and fall back to the stored
-		// value, like the server does.
-		const diff =
-			( rank.get( av ) ?? rank.size ) - ( rank.get( bv ) ?? rank.size ) ||
-			String( av ).localeCompare( String( bv ) );
-		return direction === 'asc' ? diff : -diff;
-	};
-}
-
-function sortNumberValues( av, bv, direction ) {
-	const emptyCompare = compareEmptyLast( av, bv );
-	if ( emptyCompare !== null ) {
-		return emptyCompare;
-	}
-
-	const an = Number( av );
-	const bn = Number( bv );
-	const diff =
-		Number.isFinite( an ) && Number.isFinite( bn )
-			? an - bn
-			: String( av ).localeCompare( String( bv ) );
-	return direction === 'asc' ? diff : -diff;
-}
-
-// A relation reads as its first chip, so it sorts by that row's title, like
-// the server does.
-function firstRelationTitle( value ) {
-	const first = Array.isArray( value ) ? value[ 0 ] : null;
-	if ( ! first ) {
-		return '';
-	}
-	return first.title?.raw || `#${ first.id }`;
-}
-
-function sortRelationValues( av, bv, direction ) {
-	const aTitle = firstRelationTitle( av );
-	const bTitle = firstRelationTitle( bv );
-	const emptyCompare = compareEmptyLast( aTitle, bTitle );
-	if ( emptyCompare !== null ) {
-		return emptyCompare;
-	}
-
-	const result = aTitle.localeCompare( bTitle, undefined, {
-		sensitivity: 'base',
-	} );
-	return direction === 'asc' ? result : -result;
-}
-
 function supportedDataViewsOperators( operators, candidates ) {
 	return candidates.filter( ( operator ) => operators.includes( operator ) );
 }
@@ -430,7 +351,7 @@ function systemDateField( id, label ) {
 }
 
 // Person values are user IDs so filters can match them. The row also
-// carries the display name, which cells show and sorting compares.
+// carries the display name, which cells show.
 function systemPersonField( id, label, elements ) {
 	const nameOf = ( item ) => String( item?.[ id ] ?? '' );
 	return {
@@ -451,10 +372,6 @@ function systemPersonField( id, label, elements ) {
 		enableSorting: true,
 		getValue: ( { item } ) => item?.[ `${ id }_id` ] ?? null,
 		getValueFormatted: ( { item } ) => nameOf( item ),
-		sort: ( a, b, direction ) => {
-			const diff = nameOf( a ).localeCompare( nameOf( b ) );
-			return direction === 'asc' ? diff : -diff;
-		},
 		render: ( { item } ) => (
 			<span className="cortext-cell-readonly">{ nameOf( item ) }</span>
 		),
@@ -658,7 +575,6 @@ export function mapField( field, people = [] ) {
 				type: 'number',
 				format: dataViewsNumberFormat( format ),
 				getValueFormatted: getNumberValueFormatted( format ),
-				sort: sortNumberValues,
 			};
 		case 'unique_id':
 			return {
@@ -686,24 +602,12 @@ export function mapField( field, people = [] ) {
 								...( elements ?? [] ),
 						  ]
 						: elements,
-				sort: sortByOptionOrder( elements ),
 			};
 		case 'multiselect':
 			return { ...base, type: 'array', elements };
 		case 'person': {
 			// Filters match user IDs; the choices are the people the
-			// collection already shows. Sorting compares each row's
-			// alphabetically first user name, like the server, which
-			// leaves guests out.
-			const namesOf = ( item ) =>
-				peopleFromValue( fieldValue( item, id ) ).map(
-					( person ) => person.name
-				);
-			const firstName = ( item ) =>
-				peopleFromValue( fieldValue( item, id ) )
-					.filter( ( person ) => ! person.guest )
-					.map( ( person ) => person.name )
-					.sort()[ 0 ] ?? '';
+			// collection already shows.
 			return {
 				...base,
 				type: 'array',
@@ -713,14 +617,10 @@ export function mapField( field, people = [] ) {
 					peopleFromValue( fieldValue( item, id ) )
 						.filter( ( person ) => ! person.guest )
 						.map( ( person ) => person.id ),
-				// Counts everyone the cell shows, guests too, as the server does.
-				getCalculationValue: ( { item } ) =>
-					peopleFromValue( fieldValue( item, id ) ),
-				getValueFormatted: ( { item } ) => namesOf( item ).join( ', ' ),
-				sort: ( a, b, direction ) => {
-					const diff = firstName( a ).localeCompare( firstName( b ) );
-					return direction === 'asc' ? diff : -diff;
-				},
+				getValueFormatted: ( { item } ) =>
+					peopleFromValue( fieldValue( item, id ) )
+						.map( ( person ) => person.name )
+						.join( ', ' ),
 			};
 		}
 		case 'checkbox':
@@ -733,14 +633,12 @@ export function mapField( field, people = [] ) {
 			return {
 				...base,
 				type: 'array',
-				sort: sortRelationValues,
 				filterBy: false,
 			};
 		case 'files':
 			return {
 				...base,
 				type: 'array',
-				enableSorting: false,
 				filterBy: false,
 			};
 		case 'formula':
@@ -750,7 +648,6 @@ export function mapField( field, people = [] ) {
 					type: 'number',
 					editable: false,
 					getValueFormatted: getNumberValueFormatted( format ),
-					sort: sortNumberValues,
 				};
 			}
 			if ( formulaResultType === 'checkbox' ) {
@@ -791,11 +688,6 @@ export function mapField( field, people = [] ) {
 					editable: false,
 					enableSorting: true,
 					getValueFormatted: getNumberValueFormatted( format ),
-					sort: ( aValue, bValue, direction ) => {
-						const av = Number( aValue ?? 0 );
-						const bv = Number( bValue ?? 0 );
-						return direction === 'asc' ? av - bv : bv - av;
-					},
 				};
 			}
 			return {
@@ -812,9 +704,9 @@ export function mapField( field, people = [] ) {
 			};
 		}
 		case 'date':
-			return { ...base, type: 'date', sort: sortByDateRangeStart };
+			return { ...base, type: 'date' };
 		case 'datetime':
-			return { ...base, type: 'datetime', sort: sortByDateRangeStart };
+			return { ...base, type: 'datetime' };
 		case 'text':
 		default:
 			return { ...base, type: 'text' };

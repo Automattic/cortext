@@ -33,7 +33,6 @@ import CalendarView from './calendar/CalendarView';
 import { resolveCalendarDateField } from './calendar/calendarGrid';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
-import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import { placeId, withGroupBucketField } from '../utils/groupBuckets';
 import { sortFromList, sortList } from '../utils/viewSorts';
 
@@ -323,8 +322,6 @@ export default function PublicDataView( {
 					fieldDefs={ fieldDefs }
 					data={ rows }
 					paginationInfo={ paginationInfo }
-					// The server already searched, filtered and cut the page.
-					isServerPaginated={ rowsInit?.mode === 'pages' }
 					isLoading={ isLoading }
 					onChangeView={ onChangeView }
 				/>
@@ -338,21 +335,19 @@ export default function PublicDataView( {
  * unless turned off, the page controls.
  *
  * @param {Object}   props
- * @param {Object}   props.view              View from normalizePublicView().
- * @param {Object[]} props.fieldDefs         Field definitions from the rows endpoint.
- * @param {Object[]} props.data              Rows.
- * @param {Object}   props.paginationInfo    Totals from the rows endpoint.
- * @param {boolean}  props.isServerPaginated Whether `data` is already one page.
- * @param {boolean}  props.isLoading         Whether rows are on their way.
- * @param {Function} props.onChangeView      Called with DataViews' view changes.
- * @param {boolean}  [props.showPagination]  Whether to show the page controls.
+ * @param {Object}   props.view             View from normalizePublicView().
+ * @param {Object[]} props.fieldDefs        Field definitions from the rows endpoint.
+ * @param {Object[]} props.data             Rows.
+ * @param {Object}   props.paginationInfo   Totals from the rows endpoint.
+ * @param {boolean}  props.isLoading        Whether rows are on their way.
+ * @param {Function} props.onChangeView     Called with DataViews' view changes.
+ * @param {boolean}  [props.showPagination] Whether to show the page controls.
  */
 export function ReadOnlyDataView( {
 	view: safeView,
 	fieldDefs,
 	data,
-	paginationInfo: serverPaginationInfo,
-	isServerPaginated,
+	paginationInfo,
 	isLoading,
 	onChangeView,
 	showPagination = true,
@@ -410,25 +405,6 @@ export function ReadOnlyDataView( {
 		() => withGroupBucketField( fields, savedGroupBy( reconciledView ) ),
 		[ fields, reconciledView ]
 	);
-	const { data: dataFiltered, paginationInfo } = useMemo(
-		() =>
-			isServerPaginated
-				? { data, paginationInfo: serverPaginationInfo }
-				: // Every row of the view, already filtered and sorted.
-				  filterSortAndPaginateWithGroups(
-						data,
-						{ ...dataViewsView, sort: null, filters: [] },
-						viewFields
-				  ),
-		[
-			isServerPaginated,
-			data,
-			serverPaginationInfo,
-			dataViewsView,
-			viewFields,
-		]
-	);
-
 	// A board whose grouping property is gone shows its cards as the grid
 	// DataViews already has for it.
 	if (
@@ -440,7 +416,7 @@ export function ReadOnlyDataView( {
 				view={ dataViewsView }
 				layout={ reconciledView.layout }
 				fields={ fields }
-				rows={ dataFiltered }
+				rows={ data }
 			/>
 		);
 	}
@@ -464,7 +440,7 @@ export function ReadOnlyDataView( {
 				view={ dataViewsView }
 				layout={ reconciledView.layout }
 				fields={ fields }
-				rows={ dataFiltered }
+				rows={ data }
 				onChangeSettings={ ( settings ) =>
 					onChangeView( {
 						...dataViewsView,
@@ -480,7 +456,7 @@ export function ReadOnlyDataView( {
 	// toolbar.
 	return (
 		<DataViews
-			data={ dataFiltered }
+			data={ data }
 			fields={ viewFields }
 			view={ dataViewsView }
 			onChangeView={ onChangeView }

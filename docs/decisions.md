@@ -4,6 +4,16 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-24: What the database can't order is ordered per request
+
+**Decision.** A view sorts by what people see. A Multi-select goes by its earliest option, in the order of the options, and the database does that. Files go by the name of the first file, a Person by the alphabetically first name (people without an account count too), and a Rollup by its value: `RowsController` reads those for the whole collection, orders the IDs in PHP next to the view's other sorts, and only then loads the page. Empty ones go last in both directions. A Rollup that lists what it finds, instead of working out one value, has no order.
+
+**Why.** Sorting by these used to load the whole collection in the browser, or wasn't offered. File and guest names aren't stored where a query can order by them, and a Rollup depends on documents that change on their own, so a stored copy would need rebuilding on every edit elsewhere, and couldn't be shared between readers who see different related documents. A Rollup sorts by what the reader sees, so it says nothing about a collection they can't open.
+
+**Trade-off.** Each page of a view sorted by a Rollup works out every Rollup again. With 11000 documents on a laptop that's about 0.3 seconds on MySQL and 0.6 on SQLite, against 5 for loading them all. Names take about 0.05 to 0.08.
+
+**Revisit when.** Someone sorts far larger collections by a Rollup.
+
 ## 2026-12-23: A two-way relation always updates both sides
 
 **Decision.** Linking or unlinking a row also updates the relation on the other row, even when the person can't edit that row. Only the link changes, and choosing a row still needs access to the collection the relation points to. When the other side allows only one link, a new link replaces the one it had, and the row it pointed to before loses its link too.
@@ -44,7 +54,7 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 ## 2026-12-08: Relations sort by their first chip's live title
 
-**Decision.** A Relation sorts by the title of its first chip: the earliest stored target that isn't in the Trash, read live from the target row. The postmeta row query orders by a correlated subquery per row, the same shape as the Created by and Last edited by sorts, so grouping by a Relation uses it too. Rows with no visible target sort last in both directions, and an untitled target sorts by the `#id` label its chip shows. Rollups and Files keep their current sorting.
+**Decision.** A Relation sorts by the title of its first chip: the earliest stored target that isn't in the Trash, read live from the target row. The postmeta row query orders by a correlated subquery per row, the same shape as the Created by and Last edited by sorts, so grouping by a Relation uses it too. Rows with no visible target sort last in both directions, and an untitled target sorts by the `#id` label its chip shows.
 
 **Why.** The stored value is a row ID, which means nothing to the reader; the chip title is what they see. Reading the title at query time can't go stale when a target is renamed or trashed, needs no denormalized copy or invalidation hooks, and works on the postmeta path, which every install has, including SQLite in the desktop app and Playground.
 

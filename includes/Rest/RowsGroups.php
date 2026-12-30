@@ -104,7 +104,7 @@ final class RowsGroups {
 	public static function from_view( mixed $group, array $schema ): ?array {
 		$first = RowsFilterQuery::sort_list( $group )[0] ?? null;
 		$field = null === $first ? null : $schema[ $first['field'] ] ?? null;
-		if ( null === $field || 'manual' === $first['field'] || ( empty( $field['sortable'] ) && ! self::holds_several( $field ) && ! self::is_rolled_up( $field ) ) ) {
+		if ( null === $field || 'manual' === $first['field'] || ! self::can_group( $field ) ) {
 			return null;
 		}
 
@@ -136,6 +136,20 @@ final class RowsGroups {
 	public static function gathers( ?array $group, array $schema ): bool {
 		return null !== $group
 			&& ( isset( $group['granularity'] ) || isset( $group['range'] ) || self::holds_several( $schema[ $group['field'] ] ) || self::is_rolled_up( $schema[ $group['field'] ] ) );
+	}
+
+	/**
+	 * Whether rows can go in groups by a property. One that sorts can, except
+	 * for files and rollups of anything but numbers and dates.
+	 *
+	 * @param array $field Entry in the field schema.
+	 */
+	private static function can_group( array $field ): bool {
+		return match ( $field['type'] ) {
+			'files' => false,
+			'rollup' => self::is_rolled_up( $field ),
+			default => ! empty( $field['sortable'] ) || self::holds_several( $field ),
+		};
 	}
 
 	/**
@@ -308,7 +322,7 @@ final class RowsGroups {
 
 		$column = 'title' === $this->group['field'] ? 'post_title' : RowsSystemFields::DATE_COLUMNS[ $this->group['field'] ] ?? null;
 		if ( null === $column ) {
-			return $this->meta_values( $this->group['field'] );
+			return self::meta_values( $this->group['field'] );
 		}
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One read for the whole collection; $column is one of a fixed list.
@@ -329,7 +343,7 @@ final class RowsGroups {
 	 * @param string $meta_key Meta key.
 	 * @return array<int,string[]>
 	 */
-	private function meta_values( string $meta_key ): array {
+	public static function meta_values( string $meta_key ): array {
 		global $wpdb;
 
 		return self::by_row(
@@ -509,7 +523,7 @@ final class RowsGroups {
 	 * @return array<int,string[]>
 	 */
 	private function person_keys(): array {
-		$users = $this->meta_values( $this->group['field'] );
+		$users = self::meta_values( $this->group['field'] );
 		if ( count( $users ) > 0 ) {
 			cache_users( array_map( 'intval', array_unique( array_merge( ...array_values( $users ) ) ) ) );
 		}
@@ -524,7 +538,7 @@ final class RowsGroups {
 				}
 			}
 		}
-		foreach ( $this->meta_values( PersonGuests::key( (int) $this->field['id'] ) ) as $id => $stored ) {
+		foreach ( self::meta_values( PersonGuests::key( (int) $this->field['id'] ) ) as $id => $stored ) {
 			foreach ( PersonGuests::parse( $stored[0] ) as $guest ) {
 				$key                 = $this->add( 'guest ' . mb_strtolower( $guest['name'] ), $guest['name'], $guest['name'], $guest['name'] );
 				$keys[ $id ][ $key ] = $key;
@@ -559,7 +573,7 @@ final class RowsGroups {
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
 		$keys = array();
-		foreach ( $this->meta_values( $this->group['field'] ) as $id => $target_ids ) {
+		foreach ( self::meta_values( $this->group['field'] ) as $id => $target_ids ) {
 			foreach ( $target_ids as $target_id ) {
 				if ( ! isset( $titles[ $target_id ] ) ) {
 					continue;

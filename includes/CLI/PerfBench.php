@@ -777,9 +777,8 @@ final class PerfBench {
 	/**
 	 * Builds the 1,000-row comparison supported by the ID-only shape.
 	 *
-	 * Full responses stop at 100 rows, so the matching baseline needs ten pages.
-	 * Returning each raw response lets the payload measurement include all ten
-	 * response bodies.
+	 * The baseline reads the same rows as ten full pages of 100. Returning each
+	 * raw response lets the payload measurement include all ten response bodies.
 	 *
 	 * @param string $label         Human-readable case label.
 	 * @param int    $collection_id Collection post ID.

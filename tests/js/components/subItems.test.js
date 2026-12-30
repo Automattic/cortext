@@ -71,17 +71,6 @@ describe( 'flattenSubItems', () => {
 		expect( flat.map( ( row ) => row.id ) ).toEqual( [ 1, 4 ] );
 	} );
 
-	it( 'orders the sub-items of each parent with the given sort', () => {
-		const { rows: flat } = flattenSubItems(
-			rows,
-			childrenByParent,
-			new Set( [ 1 ] ),
-			( level ) => [ ...level ].reverse()
-		);
-
-		expect( flat.map( ( row ) => row.id ) ).toEqual( [ 1, 3, 2, 4 ] );
-	} );
-
 	it( 'shows a row once when it sits in two lists', () => {
 		const { rows: flat } = flattenSubItems(
 			[ { id: 1 }, { id: 2 } ],

@@ -99,7 +99,6 @@ import {
 	savedGroupBy,
 } from './dataViewAdapter';
 import { nextViewAfterRowCreated } from './dataViewCreation';
-import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import {
 	filterBarFilters,
 	mergeFilterBarFilters,
@@ -182,7 +181,6 @@ import {
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
 import {
-	GROUP_BUCKET_PREFIX,
 	placeId,
 	selectedDocuments,
 	withGroupBucketField,
@@ -351,10 +349,10 @@ export default function CollectionDataViews( {
 	// under their parent, so it reads its top level and each open row's sub-items.
 	const canNest = canNestView( reconciledView );
 	const {
-		data,
+		data: pageRows,
 		collection: rowsCollection,
-		calculations: serverCalculations,
-		paginationInfo: serverPaginationInfo,
+		calculations,
+		paginationInfo,
 		lastValidPage,
 		loadSeq,
 		isLoading,
@@ -363,17 +361,14 @@ export default function CollectionDataViews( {
 		refresh,
 		mutateRows,
 		patchRow,
-		queryMode,
-		isFilteredByServer,
 		queryArgs,
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
 		availableFields,
 		{
-			// A board or a calendar shows every row that passes the filters,
-			// so it loads them all, and searches and sorts them here.
-			forceClient: isCortextLayout( view?.type ),
+			// A board and a calendar show every document of the view at once.
+			loadAll: isCortextLayout( view?.type ),
 			topLevel: canNest,
 		}
 	);
@@ -402,7 +397,6 @@ export default function CollectionDataViews( {
 		skeletonLayout = 'list';
 	}
 	const supportsRowSelection = isTableLayout || isGridLayout;
-	const isServerPaginated = queryMode === 'server';
 
 	// A page past the end is still loading: the view is about to step back,
 	// so it shows the skeleton rather than an empty collection.
@@ -420,13 +414,10 @@ export default function CollectionDataViews( {
 			availableFields.map( ( field ) => ( {
 				...field,
 				icon: dataViewFieldIcon( field ),
-				...( field.id.startsWith( GROUP_BUCKET_PREFIX )
-					? { enableSorting: false }
-					: {} ),
 			} ) ),
 		[ availableFields ]
 	);
-	const isRowsLoadingShell = ! rowsResolved && data.length === 0;
+	const isRowsLoadingShell = ! rowsResolved && pageRows.length === 0;
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton
 	// so the user does not see three quick states: generic placeholder, empty
@@ -491,67 +482,6 @@ export default function CollectionDataViews( {
 		( ! view?.search && usableFilters( view?.filters ).length > 0
 			? __( 'No documents match this view’s filter.', 'cortext' )
 			: undefined );
-	// What's left to do to rows that don't come as a finished page.
-	const clientView = useMemo(
-		() => ( {
-			...dataViewsView,
-			filters: isFilteredByServer ? [] : view?.filters ?? [],
-		} ),
-		[ dataViewsView, isFilteredByServer, view?.filters ]
-	);
-	const { data: pageRows, paginationInfo: clientPaginationInfo } =
-		useMemo( () => {
-			if ( isServerPaginated ) {
-				return {
-					data,
-					paginationInfo: serverPaginationInfo,
-				};
-			}
-			return filterSortAndPaginateWithGroups(
-				data,
-				clientView,
-				availableFields
-			);
-		}, [
-			data,
-			clientView,
-			availableFields,
-			isServerPaginated,
-			serverPaginationInfo,
-		] );
-	const { data: dataFilteredForCalculations } = useMemo( () => {
-		if ( isServerPaginated ) {
-			return { data };
-		}
-		const calculationView = { ...clientView };
-		// tech-debt.md#td-dataviews-layout-slots: summaries need the filtered row set before
-		// pagination, which DataViews does not expose as a separate result.
-		delete calculationView.page;
-		delete calculationView.perPage;
-		return filterSortAndPaginateWithGroups(
-			data,
-			calculationView,
-			availableFields
-		);
-	}, [ data, clientView, availableFields, isServerPaginated ] );
-	const activePaginationInfo = isServerPaginated
-		? serverPaginationInfo
-		: clientPaginationInfo;
-
-	// The server orders sub-items like the page; a view that sorts in the
-	// browser orders each parent's here.
-	const sortSubItems = useMemo(
-		() =>
-			isServerPaginated
-				? undefined
-				: ( level ) =>
-						filterSortAndPaginateWithGroups(
-							level,
-							{ sort: dataViewsView?.sort },
-							availableFields
-						).data,
-		[ availableFields, dataViewsView?.sort, isServerPaginated ]
-	);
 	const showSubItemsError = useCallback( () => {
 		createErrorNotice( __( "Couldn't load the sub-items.", 'cortext' ), {
 			id: 'cortext-sub-items-load-failed',
@@ -574,7 +504,6 @@ export default function CollectionDataViews( {
 		rows: pageRows,
 		loadSeq,
 		queryArgs,
-		sortRows: sortSubItems,
 		onError: showSubItemsError,
 	} );
 	// What the title cell needs to show a row's place: how deep each row
@@ -930,8 +859,8 @@ export default function CollectionDataViews( {
 	// its own.
 	const canPlaceBoardCards =
 		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
-	const rowsDataRef = useRef( data );
-	rowsDataRef.current = data;
+	const rowsDataRef = useRef( pageRows );
+	rowsDataRef.current = pageRows;
 	// A card dropped on the calendar takes the dates of the day it lands on.
 	// A card dropped on the board takes its column's value and, when the
 	// view is ordered by hand, the place it was dropped at. The card moves at
@@ -1068,7 +997,7 @@ export default function CollectionDataViews( {
 			// pages.
 			const nextView = isOwnLayout
 				? view
-				: nextViewAfterRowCreated( view, activePaginationInfo );
+				: nextViewAfterRowCreated( view, paginationInfo );
 			if ( nextView !== view ) {
 				onChangeView( nextView );
 			} else {
@@ -1078,7 +1007,7 @@ export default function CollectionDataViews( {
 				setEditRequest( { rowId: created.id, fieldId: 'title' } );
 			}
 		},
-		[ refresh, view, activePaginationInfo, isOwnLayout, onChangeView ]
+		[ refresh, view, paginationInfo, isOwnLayout, onChangeView ]
 	);
 
 	// The board's columns each create rows with their own value, in place of
@@ -2478,7 +2407,7 @@ export default function CollectionDataViews( {
 			const target = getCollectionSurfaceFocusTarget( currentRoot, {
 				isTrulyEmpty: isCollectionTrulyEmpty( {
 					rowsResolved,
-					totalItems: activePaginationInfo?.totalItems,
+					totalItems: paginationInfo?.totalItems,
 					view,
 				} ),
 				layoutType: view?.type,
@@ -2498,7 +2427,7 @@ export default function CollectionDataViews( {
 			cancelled = true;
 		};
 	}, [
-		activePaginationInfo?.totalItems,
+		paginationInfo?.totalItems,
 		collection,
 		collectionId,
 		completeSurfaceFocus,
@@ -2597,7 +2526,7 @@ export default function CollectionDataViews( {
 		);
 	}
 
-	if ( ! isResolving && rowError && data.length === 0 ) {
+	if ( ! isResolving && rowError && pageRows.length === 0 ) {
 		return (
 			<DataViewStateShell status="error">
 				<VStack spacing={ 3 } alignment="center">
@@ -2633,8 +2562,8 @@ export default function CollectionDataViews( {
 			enabled={ supportsRowSelection && ! isTableLayout }
 			selectedIds={ selectedRowIds }
 			visibleIds={ visibleRowIds }
-			totalItems={ activePaginationInfo?.totalItems ?? 0 }
-			totalPages={ activePaginationInfo?.totalPages ?? 0 }
+			totalItems={ paginationInfo?.totalItems ?? 0 }
+			totalPages={ paginationInfo?.totalPages ?? 0 }
 			onArchiveSelected={ requestArchiveSelectedRows }
 			onClearSelection={ clearSelection }
 			onDeleteSelected={ requestDeleteSelectedRows }
@@ -2783,7 +2712,7 @@ export default function CollectionDataViews( {
 										fields={ dataViewFields }
 										view={ dataViewsView }
 										onChangeView={ onDataViewsChange }
-										paginationInfo={ activePaginationInfo }
+										paginationInfo={ paginationInfo }
 										defaultLayouts={ defaultLayouts }
 										getItemId={ placeId }
 										isLoading={ showDataViewsLoading }
@@ -2970,7 +2899,7 @@ export default function CollectionDataViews( {
 												rows={
 													dataFilteredInRenderOrder
 												}
-												data={ data }
+												data={ pageRows }
 												mutateRows={ mutateRows }
 												onReordered={ refresh }
 											/>
@@ -2980,11 +2909,7 @@ export default function CollectionDataViews( {
 											wrapperRef={ tableWrapperRef }
 											view={ view }
 											fields={ availableFields }
-											data={ dataFilteredForCalculations }
-											calculations={ serverCalculations }
-											isServerPaginated={
-												isServerPaginated
-											}
+											calculations={ calculations }
 											onChangeView={ onChangeView }
 											hasSelectionColumn={
 												hasSelectionColumn

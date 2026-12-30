@@ -159,7 +159,6 @@ export function PreviewTable( { collectionId, attributes } ) {
 				fieldDefs={ fields }
 				data={ data }
 				paginationInfo={ paginationInfo }
-				isServerPaginated
 				isLoading={ false }
 				onChangeView={ noop }
 				showPagination={ false }

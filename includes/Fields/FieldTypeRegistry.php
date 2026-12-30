@@ -169,7 +169,7 @@ final class FieldTypeRegistry {
 			'operators'    => self::SELECT_OPERATORS,
 		),
 		'multiselect' => array(
-			'sortable'     => false,
+			'sortable'     => true,
 			'filterable'   => true,
 			'text_like'    => false,
 			'wp_meta_type' => 'string',
@@ -183,7 +183,7 @@ final class FieldTypeRegistry {
 			'operators'    => self::RELATION_OPERATORS,
 		),
 		'files'       => array(
-			'sortable'     => false,
+			'sortable'     => true,
 			'filterable'   => true,
 			'text_like'    => false,
 			'wp_meta_type' => 'integer',
@@ -314,8 +314,21 @@ final class FieldTypeRegistry {
 
 	public static function capabilities_for_field( int $field_id, string $type = '' ): array {
 		$effective_type = self::effective_type_for_field( $field_id, $type );
-		return array( 'sortable' => self::is_sortable( $effective_type ) )
+		return array( 'sortable' => self::is_field_sortable( $field_id, $effective_type ) )
 			+ self::filter_capabilities( self::filter_type_for_field( $field_id, $effective_type ) );
+	}
+
+	/**
+	 * Whether rows can sort by a property. A rollup can when it works out one
+	 * value, such as a sum or a date, and not when it lists several.
+	 *
+	 * @param int    $field_id       Field post ID.
+	 * @param string $effective_type Type from effective_type_for_field().
+	 */
+	public static function is_field_sortable( int $field_id, string $effective_type ): bool {
+		return 'rollup' === $effective_type
+			? ! in_array( (string) get_post_meta( $field_id, 'rollup_aggregator', true ), array( 'show_original', 'show_unique' ), true )
+			: self::is_sortable( $effective_type );
 	}
 
 	/**
