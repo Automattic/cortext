@@ -260,6 +260,38 @@ describe( 'CollectionViewSurface', () => {
 		expect( latestSnackbar() ).toBe( "Couldn't copy the link." );
 	} );
 
+	it( 'focuses the tab of a view just added, duplicated or left after deleting', async () => {
+		function Harness() {
+			const [ config, setConfig ] = useState( viewConfig );
+			return (
+				<CollectionViewSurface
+					collectionId={ 7 }
+					viewConfig={ config }
+					onChangeViewConfig={ setConfig }
+				/>
+			);
+		}
+		render( <Harness /> );
+		const click = ( role, name ) =>
+			act( async () =>
+				fireEvent.click( screen.getByRole( role, { name } ) )
+			);
+
+		await click( 'button', 'New view' );
+		await click( 'button', 'Grid' );
+		expect( tab( 'Grid' ) ).toHaveFocus();
+
+		await click( 'tab', 'Grid' );
+		await click( 'menuitem', 'Duplicate' );
+		const copy = screen.getByRole( 'tab', { selected: true } );
+		expect( copy ).not.toBe( tab( 'Grid' ) );
+		expect( copy ).toHaveFocus();
+
+		await act( async () => fireEvent.click( copy ) );
+		await click( 'menuitem', 'Delete' );
+		expect( tab( 'Grid' ) ).toHaveFocus();
+	} );
+
 	it( 'offers to undo deleting a view', async () => {
 		let saved = null;
 		function Harness() {
@@ -304,6 +336,7 @@ describe( 'CollectionViewSurface', () => {
 		] );
 		expect( saved ).not.toHaveProperty( 'active_view' );
 		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( tab( 'Peek' ) ).toHaveFocus();
 		dispatch( noticesStore ).removeNotice( notice.id );
 	} );
 

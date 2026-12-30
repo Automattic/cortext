@@ -216,6 +216,26 @@ describe( 'CollectionViewTabs', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( "moves through a view's menu with the arrow keys", async () => {
+		// The menu skips items without a size, and jsdom gives them none.
+		const offsetWidth = jest
+			.spyOn( HTMLElement.prototype, 'offsetWidth', 'get' )
+			.mockReturnValue( 100 );
+		renderTabs();
+		await settle( () => fireEvent.click( tab( 'Peek' ) ) );
+		const item = ( name ) => screen.getByRole( 'menuitem', { name } );
+		const press = ( code ) =>
+			fireEvent.keyDown( document.activeElement, { code } );
+
+		item( 'Rename' ).focus();
+		press( 'ArrowDown' );
+		expect( item( 'Duplicate' ) ).toHaveFocus();
+		press( 'ArrowUp' );
+		press( 'ArrowUp' );
+		expect( item( 'Delete' ) ).toHaveFocus();
+		offsetWidth.mockRestore();
+	} );
+
 	it( 'adds a view with the name and layout picked', async () => {
 		const { onCreate } = renderTabs();
 
@@ -266,7 +286,11 @@ describe( 'CollectionViewTabs', () => {
 		await settle( () =>
 			fireEvent.click( screen.getByRole( 'button', { name: '2 more' } ) )
 		);
-		fireEvent.click( screen.getByRole( 'menuitem', { name: 'Later' } ) );
+		screen.getByRole( 'menuitem', { name: 'Focus' } ).focus();
+		fireEvent.keyDown( document.activeElement, { code: 'ArrowDown' } );
+		const later = screen.getByRole( 'menuitem', { name: 'Later' } );
+		expect( later ).toHaveFocus();
+		fireEvent.click( later );
 
 		expect( onSelect ).toHaveBeenCalledWith( 'view-2' );
 		expect( tab( 'Later' ) ).toHaveAttribute( 'aria-selected', 'true' );

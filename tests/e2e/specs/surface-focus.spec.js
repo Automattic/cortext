@@ -1,7 +1,7 @@
 /**
  * Covers focus moving from the main sidebar into pages and collections opened
  * from the keyboard. Pointer navigation and browser history keep their usual
- * focus behavior.
+ * focus behavior. Also covers the focus staying on a collection's view tabs.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -601,6 +601,42 @@ test.describe( 'Sidebar surface focus', () => {
 					: null
 			);
 			await deleteDocument( requestUtils, fixture.source );
+		}
+	} );
+
+	test( 'a view added to an empty collection keeps the focus on its tab once it loads', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const { collection } = await createCollectionFixture(
+			requestUtils,
+			`Focus new view ${ SUFFIX }`,
+			false
+		);
+		try {
+			await visitDocument( admin, page, collection );
+			const canvas = editorCanvas( page );
+			const loading = canvas.locator( '[data-loading-shell="true"]' );
+			const newView = canvas.getByRole( 'button', { name: 'New view' } );
+			await expect( newView ).toBeVisible( {
+				timeout: READY_TIMEOUT_MS,
+			} );
+
+			await newView.press( 'Enter' );
+			await page
+				.locator( '.cortext-collection-view-new' )
+				.getByRole( 'button', { name: 'Grid', exact: true } )
+				.press( 'Enter' );
+
+			// The tabs hide while the new view loads.
+			await loading.waitFor();
+			await expect( loading ).toHaveCount( 0 );
+			await expect(
+				canvas.getByRole( 'tab', { name: 'Grid', exact: true } )
+			).toBeFocused();
+		} finally {
+			await deleteDocument( requestUtils, collection );
 		}
 	} );
 } );
