@@ -506,17 +506,15 @@ export function formatDisplay( value, type, options = {} ) {
 		if ( single === null || single === undefined || single === '' ) {
 			return '';
 		}
-		// The field type can update before the row refetches. If the raw text
-		// is not an option yet, show the first split token for now.
+		// Conversions used to make an option of the first part of a delimited
+		// text and leave the text stored.
 		if (
 			typeof single === 'string' &&
-			elements?.length &&
-			! elements.some( ( e ) => e.value === single ) &&
-			/[\n,;]/.test( single )
+			! elements?.some( ( e ) => e.value === single )
 		) {
-			const tokens = splitTokens( single );
-			if ( tokens.length > 0 ) {
-				single = tokens[ 0 ];
+			const [ first ] = splitTokens( single );
+			if ( elements?.some( ( e ) => e.value === first ) ) {
+				single = first;
 			}
 		}
 		const element = elements?.find( ( e ) => e.value === single );
@@ -540,8 +538,8 @@ export function formatDisplay( value, type, options = {} ) {
 			elements?.length &&
 			! elements.some( ( e ) => e.value === value )
 		) {
-			// Same early-render case as select, but multi-select keeps every
-			// split token.
+			// The field type can update before the row refetches. Until then,
+			// the raw text shows as its parts.
 			list = splitTokens( value );
 		} else {
 			list = [ value ];

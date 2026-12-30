@@ -712,8 +712,17 @@ describe( 'formatDisplay', () => {
 		} );
 	} );
 
-	describe( 'select post-conversion transient', () => {
-		it( 'renders the first split-token when the value is not a known option', () => {
+	describe( 'select after a type change', () => {
+		it( 'shows text with a comma whole while its option is loading', () => {
+			renderDisplay( 'Madrid, Spain', 'select', {
+				elements: [ { value: 'Rome', label: 'Rome' } ],
+			} );
+			expect(
+				screen.getByText( 'Madrid, Spain' ).closest( '.cortext-chip' )
+			).toHaveClass( 'cortext-chip' );
+		} );
+
+		it( 'shows the first part when only that is an option', () => {
 			const elements = [ { value: 'CD', label: 'CD' } ];
 			renderDisplay( 'CD, LP, Record', 'select', { elements } );
 			expect(

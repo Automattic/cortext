@@ -2883,8 +2883,8 @@ final class RowsController {
 			if ( in_array( $value, $options, true ) ) {
 				return $value;
 			}
-			// Leftover delimited text from a conversion: use the first token
-			// only if it is now a real option.
+			// Conversions used to make an option of the first part of a
+			// delimited text and leave the text stored.
 			if ( preg_match( '/[\n,;]/', $value ) ) {
 				$tokens = FieldTypeConverter::split_tokens( $value );
 				if ( count( $tokens ) > 0 && in_array( $tokens[0], $options, true ) ) {
