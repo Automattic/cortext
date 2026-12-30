@@ -1008,6 +1008,66 @@ test.describe( 'Board view', () => {
 			.toEqual( [ 'Review the copy', 'Ship it' ] );
 	} );
 
+	test( 'loads the rest of a long column as it scrolls', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const titles = Array.from(
+			{ length: 40 },
+			( _, index ) => `Task ${ String( index + 1 ).padStart( 2, '0' ) }`
+		);
+		fixture.rows.push(
+			...( await Promise.all(
+				titles.map( ( title ) =>
+					requestUtils.rest( {
+						method: 'POST',
+						path: '/wp/v2/crtxt_documents',
+						data: {
+							title,
+							status: 'private',
+							cortext_trait: fixture.collection.id,
+							meta: { [ fixture.statusKey ]: 'Todo' },
+						},
+					} )
+				)
+			) )
+		);
+		fixture.page = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: {
+				title: 'Long board',
+				status: 'private',
+				content: dataViewBlockMarkup( fixture.collection.id, {
+					type: 'board',
+					layout: { groupField: fixture.statusKey },
+				} ),
+			},
+		} );
+		const firstRead = page.waitForResponse( ( response ) =>
+			decodeURIComponent( response.url() ).includes( 'columns[size]=25' )
+		);
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.page.id }`
+		);
+		const { rows } = await ( await firstRead ).json();
+		expect( rows ).toHaveLength( 28 );
+
+		const todo = page
+			.frameLocator( '[name="editor-canvas"]' )
+			.getByRole( 'region', { name: 'Todo' } );
+		await expect( todo.getByLabel( '41 documents' ) ).toBeVisible();
+		await todo.locator( '.cortext-board__card' ).last().hover();
+		await expect( todo.locator( '.cortext-board__card-title' ) ).toHaveText(
+			[ 'Draft the brief', ...titles ]
+		);
+		await expect(
+			todo.getByRole( 'button', { name: /^Load more/ } )
+		).toHaveCount( 0 );
+	} );
+
 	test( 'creates a row from a column with the column’s value and opens it', async ( {
 		admin,
 		page,

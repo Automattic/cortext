@@ -1041,6 +1041,286 @@ final class Test_Rows_Query extends TestCase {
 		}
 	}
 
+	/**
+	 * What the endpoint says of each part, with titles for IDs.
+	 *
+	 * @param array $params Request params.
+	 */
+	private function read_parts( array $params ): array {
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
+		$request->set_query_params( self::with_keys( $params ) + array( 'context' => 'edit' ) );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$data   = json_decode( (string) wp_json_encode( $response->get_data() ), true );
+		$titles = array_map( static fn( array $row ): string => $row['title']['raw'], $data['rows'] );
+		$by_id  = array_combine( array_column( $data['rows'], 'id' ), $titles );
+		return array(
+			'positions' => array_combine( $titles, array_column( $data['rows'], 'position' ) ),
+			'columns'   => array_map(
+				static fn( array $column ): array => array(
+					$column['total'],
+					array_map( static fn( int $id ): string => $by_id[ $id ], $column['ids'] ),
+					array_map( static fn( int $id ): string => $by_id[ $id ], $column['tail'] ),
+				),
+				array_column( $data['columns'] ?? array(), null, 'key' )
+			),
+			'days'      => $data['days'] ?? null,
+		);
+	}
+
+	public function test_a_board_gets_a_part_of_each_column(): void {
+		$collection_id = self::create_collection( 'Board' );
+		foreach ( array(
+			'labels' => 'multiselect',
+			'effort' => 'number',
+		) as $name => $type ) {
+			self::$keys[ $name ] = self::create_property( $collection_id, $name, $type );
+		}
+		update_post_meta( (int) substr( self::$keys['labels'], 6 ), 'options', wp_json_encode( array( array( 'value' => 'red' ), array( 'value' => 'blue' ) ) ) );
+		$ids = array();
+		foreach ( array(
+			'A' => array( 'red' ),
+			'B' => array( 'blue', 'red' ),
+			'C' => array( 'red' ),
+			'D' => array(),
+			'E' => array( 'red' ),
+			'F' => array( 'no longer an option' ),
+		) as $title => $labels ) {
+			$ids[ $title ] = self::create_row(
+				$collection_id,
+				$title,
+				array(
+					'labels' => $labels,
+					'effort' => (string) ( 10 - count( $ids ) ),
+				)
+			);
+		}
+		$ask = fn( array $columns, array $more = array() ): array => $this->read_parts(
+			array(
+				'trait'   => $collection_id,
+				'columns' => array( 'field' => 'labels' ) + $columns,
+			) + $more
+		);
+
+		$first = $ask( array( 'size' => 2 ) );
+		$this->assertSame(
+			array(
+				'option:red'  => array( 4, array( 'A', 'B' ), array() ),
+				'option:blue' => array( 1, array( 'B' ), array() ),
+				'none'        => array( 2, array( 'D', 'F' ), array() ),
+			),
+			$first['columns']
+		);
+		$this->assertSame(
+			array(
+				'A' => 0,
+				'B' => 1,
+				'D' => 3,
+				'F' => 5,
+			),
+			$first['positions']
+		);
+
+		// More of one, with its size and a card kept past it.
+		$more = $ask(
+			array(
+				'only' => 'option:red',
+				'from' => 1,
+				'size' => 1,
+				'keep' => array( $ids['E'], $ids['D'] ),
+			)
+		);
+		$this->assertSame( array( 'option:red' => array( 4, array( 'B' ), array( 'E' ) ) ), $more['columns'] );
+
+		// One kept right after the part joins it.
+		$next = $ask(
+			array(
+				'size' => 1,
+				'keep' => array( $ids['B'], $ids['E'] ),
+			)
+		);
+		$this->assertSame( array( 4, array( 'A', 'B' ), array( 'E' ) ), $next['columns']['option:red'] );
+
+		$again = $ask(
+			array(
+				'size'  => 1,
+				'sizes' => array(
+					array(
+						'key'  => 'option:red',
+						'size' => 3,
+					),
+				),
+			)
+		);
+		$this->assertSame( array( 'A', 'B', 'C' ), $again['columns']['option:red'][1] );
+		$this->assertSame( array( 'D' ), $again['columns']['none'][1] );
+
+		// Its columns follow the view's sort and filters.
+		$sorted = $ask(
+			array( 'size' => 1 ),
+			array(
+				'view' => array(
+					'sort'    => array(
+						'field'     => 'effort',
+						'direction' => 'asc',
+					),
+					'filters' => array(
+						array(
+							'field'    => 'effort',
+							'operator' => 'greaterThan',
+							'value'    => 6,
+						),
+					),
+				),
+			)
+		);
+		$this->assertSame( array( 3, array( 'C' ), array() ), $sorted['columns']['option:red'] );
+	}
+
+	public function test_a_board_of_a_status_gets_its_groups(): void {
+		$collection_id       = self::create_collection( 'Board by group' );
+		self::$keys['phase'] = self::create_property( $collection_id, 'phase', 'select' );
+		$field_id            = (int) substr( self::$keys['phase'], 6 );
+		$option              = static fn( string $value, string $group ): array => array(
+			'value' => $value,
+			'group' => $group,
+		);
+		update_post_meta( $field_id, 'options', wp_json_encode( array( $option( 'idea', 'todo' ), $option( 'next', 'todo' ), $option( 'shipped', 'done' ) ) ) );
+		update_post_meta( $field_id, OptionGroups::META_KEY, 1 );
+		foreach ( array( 'idea', 'shipped', 'next' ) as $value ) {
+			self::create_row( $collection_id, ucfirst( $value ), array( 'phase' => $value ) );
+		}
+
+		$this->assertSame(
+			array(
+				'group:todo' => array( 2, array( 'Idea', 'Next' ), array() ),
+				'group:done' => array( 1, array( 'Shipped' ), array() ),
+			),
+			$this->read_parts(
+				array(
+					'trait'   => $collection_id,
+					'columns' => array(
+						'field' => 'phase',
+						'by'    => 'group',
+					),
+				)
+			)['columns']
+		);
+	}
+
+	public function test_a_calendar_gets_the_days_on_screen(): void {
+		$collection_id     = self::create_collection( 'Calendar' );
+		self::$keys['due'] = self::create_property( $collection_id, 'due', 'date' );
+		foreach ( array(
+			'Before'  => '2026-11-10',
+			'Across'  => '2026-11-20/2026-12-01',
+			'On'      => '2026-12-24',
+			'After'   => '2027-02-10',
+			'Without' => '',
+			'Neither' => array(),
+		) as $title => $due ) {
+			self::create_row( $collection_id, $title, array( 'due' => $due ) );
+		}
+		$ask = fn( array $days, array $more = array() ): array => $this->read_parts(
+			array(
+				'trait' => $collection_id,
+				'days'  => array( 'field' => 'due' ) + $days,
+			) + $more
+		);
+
+		$december = $ask(
+			array(
+				'from' => '2026-11-30',
+				'to'   => '2027-01-03',
+			)
+		);
+		$this->assertSame(
+			array(
+				'Across' => 1,
+				'On'     => 2,
+			),
+			$december['positions']
+		);
+		$this->assertSame(
+			array(
+				'undated' => 2,
+				'more'    => array(),
+			),
+			$december['days']
+		);
+
+		// Days without any say where the nearest is.
+		$january = $ask(
+			array(
+				'from'    => '2027-01-04',
+				'to'      => '2027-01-31',
+				'undated' => 1,
+			)
+		);
+		$this->assertSame( array( 'Without' ), array_keys( $january['positions'] ) );
+		$this->assertSame(
+			array(
+				'total'        => 4,
+				'day'          => '2027-02-10',
+				'is_one_month' => false,
+			),
+			$january['days']['elsewhere']
+		);
+		$range = $ask(
+			array(
+				'from' => '2026-12-02',
+				'to'   => '2026-12-05',
+			),
+			array( 'search' => 'Across' )
+		);
+		$this->assertSame(
+			array(
+				'total'        => 1,
+				'day'          => '2026-12-01',
+				'is_one_month' => true,
+			),
+			$range['days']['elsewhere']
+		);
+
+		$undated = $ask(
+			array(
+				'list'   => 'none',
+				'offset' => 1,
+			)
+		);
+		$this->assertSame( array( 'Neither' ), array_keys( $undated['positions'] ) );
+	}
+
+	public function test_a_full_day_brings_its_first_and_lists_the_rest(): void {
+		$collection_id     = self::create_collection( 'Full day' );
+		self::$keys['due'] = self::create_property( $collection_id, 'due', 'date' );
+		for ( $number = 1; $number <= 53; $number++ ) {
+			self::create_row( $collection_id, "Row {$number}", array( 'due' => '2026-12-24' ) );
+		}
+		$ask = fn( array $days ): array => $this->read_parts(
+			array(
+				'trait' => $collection_id,
+				'days'  => array( 'field' => 'due' ) + $days,
+			)
+		);
+
+		$week = $ask(
+			array(
+				'from' => '2026-12-21',
+				'to'   => '2026-12-27',
+			)
+		);
+		$this->assertCount( 50, $week['positions'] );
+		$this->assertSame( array( '2026-12-24' => 3 ), $week['days']['more'] );
+		$rest = $ask(
+			array(
+				'list'   => '2026-12-24',
+				'offset' => 50,
+			)
+		);
+		$this->assertSame( array( 'Row 51', 'Row 52', 'Row 53' ), array_keys( $rest['positions'] ) );
+	}
+
 	public function test_manual_order_decides_the_list_and_its_neighbours(): void {
 		$collection_id = self::create_collection( 'Ordered' );
 		$first         = self::create_row( $collection_id, 'First' );

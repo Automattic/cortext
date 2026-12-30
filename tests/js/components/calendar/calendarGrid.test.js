@@ -5,7 +5,6 @@ import {
 	calendarWeeks,
 	layoutWeek,
 	layoutWeekWithDrop,
-	matchesElsewhere,
 	resolveCalendarDateField,
 	rowDays,
 	startOfWeek,
@@ -428,44 +427,31 @@ describe( 'layoutWeekWithDrop', () => {
 	} );
 } );
 
-describe( 'matchesElsewhere', () => {
-	const on = ( start, end = start ) => ( { start, end } );
-	const december = [ '2026-11-30', '2027-01-03' ];
+describe( 'days with more than what is loaded', () => {
+	const week = calendarWeeks( '2026-12-10', 'week', 1 )[ 0 ];
+	const day = '2026-12-08';
+	const { entries } = calendarEntries(
+		[ 1, 2, 3, 4 ].map( ( id ) => row( id, day ) ),
+		dateField
+	);
 
-	it( 'goes to the nearest one, before or after the days on screen', () => {
-		expect(
-			matchesElsewhere(
-				[ on( '2026-03-01' ), on( '2026-11-20' ), on( '2027-02-10' ) ],
-				...december
-			)
-		).toEqual( { day: '2026-11-20', isOneMonth: false } );
-		expect(
-			matchesElsewhere(
-				[ on( '2026-11-01' ), on( '2027-01-10' ) ],
-				...december
-			).day
-		).toBe( '2027-01-10' );
+	it( 'count what is missing behind the day’s “more”', () => {
+		const { more } = layoutWeek( week, entries, {
+			maxLanes: 3,
+			rest: { [ day ]: 20 },
+		} );
+
+		expect( more[ 1 ] ).toMatchObject( { hidden: 22, rest: 20, lane: 2 } );
+		expect( more[ 2 ] ).toMatchObject( { hidden: 0, rest: 0 } );
 	} );
 
-	it( 'takes the later of two that are as near', () => {
-		expect(
-			matchesElsewhere(
-				[ on( '2027-01-05' ), on( '2026-11-28' ) ],
-				...december
-			).day
-		).toBe( '2027-01-05' );
-	} );
+	it( 'leave it after the last one where every row shows', () => {
+		const { more, segments, lanes } = layoutWeek( week, entries, {
+			rest: { [ day ]: 20 },
+		} );
 
-	it( 'goes to the end of a range that is over', () => {
-		expect(
-			matchesElsewhere(
-				[ on( '2026-09-28', '2026-10-02' ), on( '2026-10-01' ) ],
-				...december
-			)
-		).toEqual( { day: '2026-10-02', isOneMonth: true } );
-	} );
-
-	it( 'has nowhere to go without dates', () => {
-		expect( matchesElsewhere( [], ...december ).day ).toBeNull();
+		expect( segments ).toHaveLength( 4 );
+		expect( more[ 1 ] ).toMatchObject( { hidden: 20, lane: 4 } );
+		expect( lanes ).toBe( 5 );
 	} );
 } );

@@ -10,6 +10,20 @@ export function isBoardGroupField( field ) {
 	return GROUP_FIELD_TYPES.includes( field?.cortextFieldType );
 }
 
+// What a board asks the rows endpoint to split its rows by, or null without a
+// property that can.
+export function boardColumnsArg( field, layout ) {
+	return field
+		? {
+				field: field.id,
+				by:
+					layout?.statusColumns === 'groups' && isStatusField( field )
+						? 'group'
+						: 'option',
+		  }
+		: null;
+}
+
 export function isStatusField( field ) {
 	return (
 		field?.cortextFieldType === 'select' &&
@@ -42,6 +56,16 @@ function rowValues( row, field ) {
 	return values.filter(
 		( entry ) => entry !== null && entry !== undefined && entry !== ''
 	);
+}
+
+// How the rows endpoint names a column.
+export function columnKey( column ) {
+	if ( column.kind === 'none' ) {
+		return 'none';
+	}
+	return `${ column.kind === 'group' ? 'group' : 'option' }:${
+		column.value
+	}`;
 }
 
 function optionColumn( option, kind = 'option' ) {
@@ -82,6 +106,10 @@ function groupColumn( group ) {
 // (To-do, In progress, Done) instead of one per option. `reverseColumns` goes
 // from the last option to the first; "No <property>" stays ahead either way.
 // `hideEmptyColumns` leaves out the ones without rows, unless that leaves none.
+//
+// `loaded` tells how far each column is loaded (`columns` in `placedRows.js`).
+// `total` counts what isn't here too. A row past the loaded part stays off the
+// column, unless it's in `kept`: those go after the gap, from `gapIndex` on.
 export function boardColumns(
 	rows,
 	field,
@@ -90,6 +118,8 @@ export function boardColumns(
 		statusColumns = 'options',
 		reverseColumns = false,
 		hideEmptyColumns = false,
+		loaded = null,
+		kept = [],
 	} = {}
 ) {
 	if ( ! field ) {
@@ -129,11 +159,22 @@ export function boardColumns(
 		rows: [],
 	};
 	const unknownColumns = [];
+	const partOf = ( column ) => loaded?.[ columnKey( column ) ];
+	const place = ( column, row ) => {
+		const { until = Infinity } = partOf( column ) ?? {};
+		if ( row.position > until && ! kept.includes( row.id ) ) {
+			return;
+		}
+		if ( ! ( row.position > until ) ) {
+			column.gapIndex = column.rows.length + 1;
+		}
+		column.rows.push( row );
+	};
 
 	for ( const row of rows ) {
 		const values = rowValues( row, field );
 		if ( values.length === 0 ) {
-			noValue.rows.push( row );
+			place( noValue, row );
 			continue;
 		}
 		const placed = new Set();
@@ -146,9 +187,16 @@ export function boardColumns(
 			}
 			if ( ! placed.has( column ) ) {
 				placed.add( column );
-				column.rows.push( row );
+				place( column, row );
 			}
 		}
+	}
+
+	for ( const column of [ noValue, ...columns, ...unknownColumns ] ) {
+		const { rest = 0, until = Infinity } = partOf( column ) ?? {};
+		column.until = until;
+		column.total = column.rows.length + rest;
+		column.gapIndex = rest > 0 ? column.gapIndex ?? 0 : null;
 	}
 
 	const valueColumns = [ ...columns, ...unknownColumns ];
@@ -156,10 +204,9 @@ export function boardColumns(
 		valueColumns.reverse();
 	}
 	const allColumns = [
-		...( noValue.rows.length > 0 ? [ noValue ] : [] ),
+		...( noValue.total > 0 ? [ noValue ] : [] ),
 		...valueColumns,
 	];
-	return hideEmptyColumns && rows.length > 0
-		? allColumns.filter( ( column ) => column.rows.length > 0 )
-		: allColumns;
+	const withRows = allColumns.filter( ( column ) => column.total > 0 );
+	return hideEmptyColumns && withRows.length > 0 ? withRows : allColumns;
 }

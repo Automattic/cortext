@@ -5,7 +5,14 @@ import apiFetch from '@wordpress/api-fetch';
 import { sanitizeCalculations } from '../components/tableCalculations';
 import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
-import { fetchRemainingRows } from './fetchRemainingRows';
+import {
+	COLUMN_SIZE,
+	hasOtherTotals,
+	nextPartArgs,
+	placedFromBody,
+	sameParts,
+	withPart,
+} from './placedRows';
 import useSiteDay from './useSiteDay';
 import { usableFilters } from '../utils/filterTree';
 import { hasRelativeDates } from '../utils/relativeDates';
@@ -16,9 +23,9 @@ import { sortFromList, sortList } from '../utils/viewSorts';
 // state, exposes a manual refresh() handle, and patches rows from saves.
 
 const MAX_PER_PAGE = 100;
-// The most the server gives at once. Each request repeats the view's search,
-// filters and sorts, so fewer of them load a big board sooner.
-const LOAD_ALL_PER_PAGE = 200;
+// Rows a board keeps on screen wherever they go: the last ones moved, edited
+// or created. Matches the limit of the endpoint's `keep`.
+const MAX_KEPT_ROWS = 50;
 const MANUAL_SORT_ID = 'manual';
 
 function pageNumber( value, fallback = 1 ) {
@@ -107,9 +114,12 @@ function projectedFields( view, fields ) {
  * @param {Object}   view               View, reconciled with `fields`.
  * @param {Object[]} [fields]           Fields as DataViews takes them.
  * @param {Object}   [options]
- * @param {boolean}  [options.loadAll]  Whether the layout shows every row at
- *                                      once and groups them itself, as boards
- *                                      and calendars do.
+ * @param {?Object}  [options.columns]  What a board splits its rows by, as
+ *                                      `{ field, by }`: it gets a part of each
+ *                                      column instead of a page.
+ * @param {?Object}  [options.days]     The days a calendar shows, as
+ *                                      `{ field, from, to }`: it gets the rows
+ *                                      on them instead of a page.
  * @param {boolean}  [options.topLevel] Whether sub-items are read apart. A
  *                                      collection without them ignores it.
  * @return {Object} Arguments of the rows endpoint.
@@ -118,19 +128,26 @@ export function buildQueryArgs(
 	collectionId,
 	view,
 	fields = [],
-	{ loadAll = false, topLevel = false } = {}
+	{ columns = null, days = null, topLevel = false } = {}
 ) {
-	const saved = savedView( view, { grouped: ! loadAll } );
+	const isPlaced = Boolean( columns || days );
+	const saved = savedView( view, { grouped: ! isPlaced } );
 	const args = {
 		trait: collectionId,
 		context: 'edit',
-		page: loadAll ? 1 : pageNumber( view?.page ),
-		per_page: loadAll ? LOAD_ALL_PER_PAGE : perPageNumber( view?.perPage ),
+		...( isPlaced
+			? {}
+			: {
+					page: pageNumber( view?.page ),
+					per_page: perPageNumber( view?.perPage ),
+			  } ),
+		...( columns ? { columns: { ...columns, size: COLUMN_SIZE } } : {} ),
+		...( days ? { days } : {} ),
 		...( topLevel ? { parent: 0 } : {} ),
 		...( view?.search ? { search: view.search } : {} ),
 		...( Object.keys( saved ).length > 0 ? { view: saved } : {} ),
 	};
-	if ( loadAll ) {
+	if ( isPlaced ) {
 		return args;
 	}
 
@@ -258,6 +275,17 @@ export function withRowsPatchedSince( rows, patches, since ) {
 	} );
 }
 
+// What only a board or a calendar has, see `placedRows.js`. `kept` lists the
+// rows a board shows even when its columns aren't loaded that far, and
+// `partsLoading` and `partsFailed` the keys of the parts asked for.
+const NOT_PLACED = {
+	columns: null,
+	days: null,
+	kept: [],
+	partsLoading: [],
+	partsFailed: [],
+};
+
 export async function fetchRowsPage( args ) {
 	return apiFetch( {
 		path: addQueryArgs( '/cortext/v1/rows', args ),
@@ -275,6 +303,7 @@ export default function useCollectionRows(
 		collection: null,
 		calculations: {},
 		paginationInfo: { totalItems: 0, totalPages: 0 },
+		...NOT_PLACED,
 		lastValidPage: null,
 		// How many reads have landed. Rows read apart from the page, like
 		// sub-items, read again when it changes.
@@ -296,13 +325,10 @@ export default function useCollectionRows(
 		hasRelativeDates( view?.filters ) ||
 			view?.groupBy?.granularity === 'relative'
 	);
-	const loadAll = options.loadAll === true;
 	const queryArgs = collectionId
 		? buildQueryArgs( collectionId, view, fields, options )
 		: null;
-	const queryKey = queryArgs
-		? JSON.stringify( { args: queryArgs, loadAll } )
-		: null;
+	const queryKey = queryArgs ? JSON.stringify( queryArgs ) : null;
 
 	// tech-debt.md#td-rows-not-in-core-data: collection queries bypass core-data,
 	// so callers bump this counter when other rows or computed values may have
@@ -324,6 +350,18 @@ export default function useCollectionRows(
 			}
 			return { ...prev, data: nextData };
 		} );
+	}, [] );
+
+	// Keeps a row on the board wherever it goes: a card that lands past the
+	// loaded part of its column shows after what's missing.
+	const keepRow = useCallback( ( rowId ) => {
+		setState( ( prev ) => ( {
+			...prev,
+			kept: [
+				...prev.kept.filter( ( id ) => id !== rowId ),
+				rowId,
+			].slice( -MAX_KEPT_ROWS ),
+		} ) );
 	}, [] );
 
 	// Replaces a row with the record a save returned, so the view shows the
@@ -361,6 +399,7 @@ export default function useCollectionRows(
 				collection: null,
 				calculations: {},
 				paginationInfo: { totalItems: 0, totalPages: 0 },
+				...NOT_PLACED,
 				lastValidPage: null,
 				loadSeq: prev.loadSeq,
 				isLoading: false,
@@ -398,9 +437,22 @@ export default function useCollectionRows(
 
 		const requestId = ++requestIdRef.current;
 		const patchSeqAtStart = patchSeqRef.current;
+		// Reading the same view again brings back all that was loaded. The
+		// list of rows without a date stays while the days change.
+		const isSameView = loadedQueryKeyRef.current === queryKey;
+		const kept = isSameView ? stateRef.current.kept : [];
+		const parts = sameParts(
+			{
+				columns: isSameView ? stateRef.current.columns : null,
+				days: stateRef.current.days,
+			},
+			kept
+		);
 
 		setState( ( prev ) => ( {
 			...prev,
+			partsLoading: [],
+			partsFailed: [],
 			lastValidPage: null,
 			isLoading: true,
 			hasResolved: false,
@@ -409,28 +461,22 @@ export default function useCollectionRows(
 
 		async function loadRows() {
 			try {
-				const firstPage = await fetchRowsPage( queryArgs );
+				const body = await fetchRowsPage( {
+					...queryArgs,
+					...( queryArgs.columns
+						? {
+								columns: {
+									...queryArgs.columns,
+									...parts.columns,
+								},
+						  }
+						: {} ),
+					...( queryArgs.days
+						? { days: { ...queryArgs.days, ...parts.days } }
+						: {} ),
+				} );
 				if ( requestId !== requestIdRef.current ) {
 					return;
-				}
-
-				let body = firstPage;
-				if ( loadAll ) {
-					const totalPages = totalPagesNumber( firstPage.totalPages );
-					const rows = Array.isArray( firstPage.rows )
-						? [ ...firstPage.rows ]
-						: [];
-					const remainingRows = await fetchRemainingRows(
-						( page ) => fetchRowsPage( { ...queryArgs, page } ),
-						totalPages,
-						() => requestId === requestIdRef.current
-					);
-					if ( requestId !== requestIdRef.current ) {
-						return;
-					}
-					rows.push( ...remainingRows );
-
-					body = { ...firstPage, rows };
 				}
 
 				const patches = patchesRef.current;
@@ -457,6 +503,13 @@ export default function useCollectionRows(
 						totalItems: body.total ?? 0,
 						totalPages: body.totalPages ?? 1,
 					},
+					...NOT_PLACED,
+					...placedFromBody( body, {
+						...queryArgs.days,
+						...parts.days,
+					} ),
+					// Some may have been moved since.
+					kept: isSameView ? prev.kept : [],
 					// A page past the end comes back empty, for example after
 					// its last row moved to Trash.
 					lastValidPage:
@@ -491,6 +544,7 @@ export default function useCollectionRows(
 					collection: null,
 					calculations: {},
 					paginationInfo: { totalItems: 0, totalPages: 0 },
+					...NOT_PLACED,
 					lastValidPage: null,
 					loadSeq: prev.loadSeq,
 					isLoading: false,
@@ -506,11 +560,87 @@ export default function useCollectionRows(
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ collectionId, queryKey, refreshKey, day ] );
 
+	const queryArgsRef = useRef( queryArgs );
+	queryArgsRef.current = queryArgs;
+	const isBusyRef = useRef( options.isBusy );
+	isBusyRef.current = options.isBusy;
+	// Loads the next part of a board's column, of a calendar day's list or of
+	// the rows without a date. A read of the whole view, or a move being
+	// saved, comes first: whoever shows the part asks again after it.
+	const loadMore = useCallback(
+		async ( key ) => {
+			const { isLoading, partsLoading, kept, ...loaded } =
+				stateRef.current;
+			const args = queryArgsRef.current;
+			const part = args && nextPartArgs( loaded, key, kept, args );
+			if (
+				! part ||
+				isLoading ||
+				partsLoading.includes( key ) ||
+				isBusyRef.current?.()
+			) {
+				return;
+			}
+			const requestId = requestIdRef.current;
+			const patchSeqAtStart = patchSeqRef.current;
+			const setPart = ( changes ) =>
+				setState( ( prev ) => ( {
+					...prev,
+					partsLoading: prev.partsLoading.filter(
+						( entry ) => entry !== key
+					),
+					partsFailed: prev.partsFailed.filter(
+						( entry ) => entry !== key
+					),
+					...changes( prev ),
+				} ) );
+			setPart( ( prev ) => ( {
+				partsLoading: [ ...prev.partsLoading, key ],
+			} ) );
+			try {
+				const body = await fetchRowsPage( { ...args, ...part } );
+				if ( requestId !== requestIdRef.current ) {
+					return;
+				}
+				const isStale = hasOtherTotals( stateRef.current, body, key );
+				setPart( ( prev ) =>
+					withPart(
+						prev,
+						{
+							...body,
+							rows: withRowsPatchedSince(
+								body.rows,
+								patchesRef.current,
+								patchSeqAtStart
+							),
+						},
+						part,
+						key
+					)
+				);
+				// Documents came or went since the rest was read, so the part
+				// may not start where that ends.
+				if ( isStale ) {
+					refresh();
+				}
+			} catch {
+				if ( requestId === requestIdRef.current ) {
+					setPart( ( prev ) => ( {
+						partsFailed: [ ...prev.partsFailed, key ],
+					} ) );
+				}
+			}
+		},
+		[ refresh ]
+	);
+
 	return {
 		...state,
 		refresh,
 		mutateRows,
 		patchRow,
+		keepRow,
+		loadMore,
 		queryArgs,
 	};
 }

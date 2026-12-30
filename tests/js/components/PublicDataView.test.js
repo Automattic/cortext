@@ -115,7 +115,7 @@ function renderVisibleFieldCells( { data = [], fields = [], view = {} } ) {
 	);
 }
 
-function renderPublicDataView( view, rowsInit = { mode: 'all' } ) {
+function renderPublicDataView( view, rowsInit = { mode: 'pages' } ) {
 	return render( <PublicDataView rows={ rowsInit } view={ view } /> );
 }
 
@@ -260,7 +260,11 @@ describe( 'PublicDataView', () => {
 			rowsInit
 		);
 
-		expect( usePublicRows ).toHaveBeenLastCalledWith( rowsInit, 1 );
+		expect( usePublicRows ).toHaveBeenLastCalledWith(
+			rowsInit,
+			1,
+			expect.anything()
+		);
 		const props = mockDataViews.mock.calls.at( -1 )[ 0 ];
 		expect( props.data ).toBe( rows );
 		expect( props.paginationInfo ).toEqual( {
@@ -269,7 +273,11 @@ describe( 'PublicDataView', () => {
 		} );
 
 		act( () => props.onChangeView( { ...props.view, page: 2 } ) );
-		expect( usePublicRows ).toHaveBeenLastCalledWith( rowsInit, 2 );
+		expect( usePublicRows ).toHaveBeenLastCalledWith(
+			rowsInit,
+			2,
+			expect.anything()
+		);
 	} );
 
 	it( 'renders only the read-only layout and pagination', () => {
@@ -746,7 +754,7 @@ describe( 'PublicDataView', () => {
 
 describe( 'PublicDataViews', () => {
 	const tableRows = { mode: 'pages', url: '/rows', query: { per_page: 25 } };
-	const gridRows = { mode: 'all', url: '/rows', query: { per_page: 100 } };
+	const gridRows = { mode: 'pages', url: '/rows', query: { per_page: 100 } };
 	const views = [
 		{
 			slug: 'default',
@@ -766,7 +774,11 @@ describe( 'PublicDataViews', () => {
 		render( <PublicDataViews init={ { views: views.slice( 0, 1 ) } } /> );
 
 		expect( screen.queryByRole( 'tablist' ) ).not.toBeInTheDocument();
-		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+		expect( usePublicRows ).toHaveBeenLastCalledWith(
+			tableRows,
+			1,
+			expect.anything()
+		);
 	} );
 
 	it( 'opens a page saved with a single view and its rows', () => {
@@ -777,7 +789,11 @@ describe( 'PublicDataViews', () => {
 		);
 
 		expect( screen.getByTestId( 'dataviews' ) ).toBeInTheDocument();
-		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+		expect( usePublicRows ).toHaveBeenLastCalledWith(
+			tableRows,
+			1,
+			expect.anything()
+		);
 	} );
 
 	it( 'opens on the first view and switches to the others', () => {
@@ -786,7 +802,11 @@ describe( 'PublicDataViews', () => {
 		const first = screen.getByRole( 'tab', { name: 'All books' } );
 		const second = screen.getByRole( 'tab', { name: 'Covers' } );
 		expect( first ).toHaveAttribute( 'aria-selected', 'true' );
-		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+		expect( usePublicRows ).toHaveBeenLastCalledWith(
+			tableRows,
+			1,
+			expect.anything()
+		);
 		expect( screen.getByRole( 'tabpanel' ) ).toHaveAttribute(
 			'aria-labelledby',
 			first.id
@@ -795,7 +815,11 @@ describe( 'PublicDataViews', () => {
 		fireEvent.click( second );
 
 		expect( second ).toHaveAttribute( 'aria-selected', 'true' );
-		expect( usePublicRows ).toHaveBeenLastCalledWith( gridRows, 1 );
+		expect( usePublicRows ).toHaveBeenLastCalledWith(
+			gridRows,
+			1,
+			expect.anything()
+		);
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.type ).toBe(
 			'grid'
 		);
@@ -815,5 +839,21 @@ describe( 'PublicDataViews', () => {
 
 		fireEvent.keyDown( second, { key: 'Home' } );
 		expect( first ).toHaveFocus();
+	} );
+
+	it.each( [
+		[ 'board', 'columns' ],
+		[ 'calendar', 'days' ],
+	] )( 'loads a %s from a page cached before parts', ( type, mode ) => {
+		render(
+			<PublicDataViews
+				init={ { view: { type }, rows: { mode: 'all', url: '/rows' } } }
+			/>
+		);
+
+		expect( usePublicRows.mock.calls.at( -1 )[ 0 ] ).toEqual( {
+			mode,
+			url: '/rows',
+		} );
 	} );
 } );

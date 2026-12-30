@@ -27,6 +27,7 @@ import { getReadOnlyState } from '../../documents/readOnly';
 import './board.scss';
 import BoardCard from './BoardCard';
 import BoardColumnHeader from './BoardColumnHeader';
+import BoardGap from './BoardGap';
 import { boardContainerProps } from './boardContainer';
 import { boardColumns, resolveBoardGroupField } from './boardColumns';
 import { boardKeyboardCoordinates } from './boardKeyboard';
@@ -275,11 +276,13 @@ function newRowMeta( field, elements, column, filters ) {
 // column's value. With `canPlaceByHand`, a card also keeps the place it is
 // dropped at. `renderNewRow` renders a column's "New" button from the values
 // a row created there starts with, unless `filters` would hide that row.
+// `parts` is what `useCollectionRows` says is loaded of each column.
 export default function BoardLayout( {
 	view,
 	layout,
 	fields,
 	rows,
+	parts,
 	optionOverrides,
 	onOpenRow,
 	onMoveRow,
@@ -304,6 +307,8 @@ export default function BoardLayout( {
 				statusColumns: layout?.statusColumns,
 				reverseColumns: layout?.reverseColumns,
 				hideEmptyColumns: layout?.hideEmptyColumns,
+				loaded: parts?.columns,
+				kept: parts?.kept,
 			} ),
 		[
 			rows,
@@ -312,6 +317,8 @@ export default function BoardLayout( {
 			layout?.statusColumns,
 			layout?.reverseColumns,
 			layout?.hideEmptyColumns,
+			parts?.columns,
+			parts?.kept,
 		]
 	);
 	const cardFields = useMemo(
@@ -482,7 +489,12 @@ export default function BoardLayout( {
 				} );
 				const position =
 					canPlaceByHand && canDropInColumn( to, elements )
-						? neighborsForDrop( to.rows, row.id, index )
+						? neighborsForDrop(
+								to.rows,
+								row.id,
+								index,
+								to.gapIndex
+						  )
 						: null;
 				if ( value !== undefined || position ) {
 					move = () =>
@@ -573,6 +585,11 @@ export default function BoardLayout( {
 							placeholderRef={ placeholderRef }
 						/>
 					);
+					const gap =
+						column.gapIndex !== null ? (
+							<BoardGap column={ column } parts={ parts } />
+						) : null;
+					const gapAtEnd = column.gapIndex === column.rows.length;
 					let shownIndex = 0;
 					return (
 						<BoardColumn
@@ -595,9 +612,16 @@ export default function BoardLayout( {
 								if ( ! isHidden ) {
 									shownIndex += 1;
 								}
+								const gapBefore = index === column.gapIndex;
+								const isPastGap =
+									gapBefore && placement?.isPastGap;
 								return (
 									<Fragment key={ row.id }>
-										{ placeholderBefore
+										{ placeholderBefore && ! isPastGap
+											? placeholder
+											: null }
+										{ gapBefore ? gap : null }
+										{ placeholderBefore && isPastGap
 											? placeholder
 											: null }
 										<DraggableCard
@@ -615,10 +639,12 @@ export default function BoardLayout( {
 									</Fragment>
 								);
 							} ) }
+							{ gapAtEnd && placement?.isPastGap ? gap : null }
 							{ placeholderIndex !== null &&
 							placeholderIndex >= shownIndex
 								? placeholder
 								: null }
+							{ gapAtEnd && ! placement?.isPastGap ? gap : null }
 						</BoardColumn>
 					);
 				} ) }

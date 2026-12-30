@@ -292,6 +292,11 @@ final class RowsController {
 							'type'    => 'string',
 							'default' => '',
 						),
+						// A board's columns, or a calendar's days, in place of
+						// a page of rows. Each row says its `position` in the
+						// view, and `total` still counts every one.
+						'columns'            => RowsColumns::arg(),
+						'days'               => RowsDays::arg(),
 					),
 				),
 			)
@@ -439,6 +444,24 @@ final class RowsController {
 		if ( ! in_array( $request->get_param( 'view' ), array( null, '' ), true ) ) {
 			list( $collection_view, $filter_schema ) = $this->apply_collection_view( $request, $collection_id, $field_schema );
 			$row_query->match_nothing_for_unreadable_filters();
+		}
+		if ( null !== $published ) {
+			$this->place_as_published( $request, $published['view'], $collection_id );
+		}
+		$columns = RowsColumns::from_request( $request->get_param( 'columns' ), $field_schema );
+		$days    = RowsDays::from_request( $request->get_param( 'days' ), $field_schema );
+		if ( is_wp_error( $days ) ) {
+			return $days;
+		}
+		$is_placed = null !== $columns || null !== $days;
+		if ( $is_placed ) {
+			$request->set_param( 'group', null );
+		} elseif ( null !== $request->get_param( 'columns' ) || null !== $request->get_param( 'days' ) ) {
+			return new WP_Error(
+				'cortext_rows_cannot_be_placed',
+				__( 'This property can’t place documents.', 'cortext' ),
+				array( 'status' => 400 )
+			);
 		}
 		$fields = $this->field_definitions( $field_ids, $field_schema );
 
@@ -588,9 +611,11 @@ final class RowsController {
 		$skip_index = $live_filters || $filter_schema !== $field_schema || ( null !== $live && '' !== $search );
 		$page_ids   = null;
 		$row_groups = array();
+		$placed     = array();
+		$positions  = array();
 		$gathers    = RowsGroups::gathers( $group, $field_schema );
 		$orders     = $this->calculated_orders( $gathers ? null : $group, $request->get_param( 'sort' ), $field_schema, $live, ! $is_edit );
-		if ( $gathers || count( $orders ) > 0 ) {
+		if ( $is_placed || $gathers || count( $orders ) > 0 ) {
 			$failed       = null;
 			$matching_ids = function ( mixed $sort ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
 				$all = clone $request;
@@ -613,18 +638,7 @@ final class RowsController {
 			}
 			$total = count( $ids );
 			if ( $gathers ) {
-				$calculated = null;
-				$value_of   = $this->calculated_value_reader( $group['field'], $live, ! $is_edit );
-				if ( null !== $value_of ) {
-					$calculated = array();
-					$this->each_row_with_links(
-						$collection_id,
-						$ids,
-						static function ( WP_Post $post ) use ( $value_of, &$calculated ): void {
-							$calculated[ $post->ID ] = self::as_stored( $value_of( $post ) );
-						}
-					);
-				}
+				$calculated = $this->calculated_values( $group['field'], $collection_id, $ids, $live, ! $is_edit );
 				$row_groups = ( new RowsGroups( $group, $field_schema[ $group['field'] ], $collection_id, ! $is_edit ) )->places( $ids, $calculated );
 				$ids        = array_column( $row_groups, 0 );
 				if ( 'ids' === $shape ) {
@@ -638,6 +652,19 @@ final class RowsController {
 			$total_pages = (int) ceil( count( $ids ) / $per_page );
 			$page_ids    = array_slice( $ids, $offset, $per_page );
 			$row_groups  = array_slice( $row_groups, $offset, $per_page );
+			if ( $is_placed ) {
+				if ( null !== $columns ) {
+					$placed = $columns->part( $ids );
+				} else {
+					$date_key = $days->field['key'];
+					$values   = $this->calculated_values( $date_key, $collection_id, $ids, $live, ! $is_edit ) ?? RowsGroups::stored_values( $date_key, $collection_id );
+					$placed   = $days->part( $ids, $values, RowsFilterQuery::sort_list( $request->get_param( 'sort' ) ), $is_edit );
+				}
+				$total_pages = 1;
+				$page_ids    = $placed['ids'];
+				$positions   = array_flip( $ids );
+				unset( $placed['ids'] );
+			}
 		}
 
 		if ( 'ids' === $shape ) {
@@ -804,11 +831,16 @@ final class RowsController {
 			$rows       = array_map( static fn( array $place ): array => $rows_by_id[ $place[0] ] + array( 'group' => $place[1] ), $row_groups );
 		}
 
+		if ( $is_placed ) {
+			$rows = array_map( static fn( array $row ): array => $row + array( 'position' => $positions[ $row['id'] ] ), $rows );
+		}
+
 		$response = array(
 			'rows'       => $rows,
 			'total'      => $total,
 			'totalPages' => $total_pages,
 		)
+			+ $placed
 			+ ( $is_edit ? array( 'collection' => $this->collection_definition( $collection ) ) : array() )
 			+ array( 'fields' => $fields );
 		if ( null !== $collection_view ) {
@@ -849,6 +881,37 @@ final class RowsController {
 			);
 		}
 		return $this->published_views[ $request ][0];
+	}
+
+	/**
+	 * Places a visitor's rows by the property of the published view, whatever
+	 * the request says. It only picks which part of a column to bring, or
+	 * which days.
+	 *
+	 * @param WP_REST_Request $request       Full request object.
+	 * @param array           $view          Published view.
+	 * @param int             $collection_id Collection post ID.
+	 */
+	private function place_as_published( WP_REST_Request $request, array $view, int $collection_id ): void {
+		$field_ids = Document::collection_field_ids( $collection_id );
+		$columns   = $request->get_param( 'columns' );
+		$days      = $request->get_param( 'days' );
+		if ( null !== $columns ) {
+			$request->set_param(
+				'columns',
+				PublicViewFields::board_columns( $view, $field_ids ) + array_intersect_key(
+					$columns,
+					array(
+						'only' => true,
+						'from' => true,
+						'size' => true,
+					)
+				)
+			);
+		}
+		if ( null !== $days ) {
+			$request->set_param( 'days', array( 'field' => PublicViewFields::calendar_date( $view, $field_ids ) ) + $days );
+		}
 	}
 
 	/**
@@ -1687,9 +1750,7 @@ final class RowsController {
 
 	/**
 	 * Validates the row page size. ID responses allow larger pages because they
-	 * skip row formatting. Inside the app, a board reads every document of its
-	 * view: larger pages repeat the search, filters and sorts fewer times. That cap
-	 * stays low because each page loads the text of its documents into memory.
+	 * skip row formatting.
 	 *
 	 * @param mixed           $value   Raw per_page value.
 	 * @param WP_REST_Request $request REST request.
@@ -1697,11 +1758,7 @@ final class RowsController {
 	 */
 	public function validate_per_page_param( mixed $value, WP_REST_Request $request ): bool|WP_Error {
 		$per_page = (int) $value;
-		$max      = match ( true ) {
-			'ids' === (string) $request->get_param( 'shape' ) => 1000,
-			'edit' === (string) $request->get_param( 'context' ) => 200,
-			default => 100,
-		};
+		$max      = 'ids' === (string) $request->get_param( 'shape' ) ? 1000 : 100;
 		if ( $per_page >= 1 && $per_page <= $max ) {
 			return true;
 		}
@@ -2901,59 +2958,14 @@ final class RowsController {
 	private function format_typed_value( int $row_id, int $field_id, string $field_type, bool $is_multi ) {
 		$key = "field-{$field_id}";
 
-		if ( 'multiselect' === $field_type ) {
-			$values = get_post_meta( $row_id, $key, false );
-			if ( ! is_array( $values ) || count( $values ) === 0 ) {
-				return array();
-			}
-			$normalized = array_values( array_map( 'strval', $values ) );
-			$options    = $this->valid_option_values( $field_id );
-			if ( count( $options ) === 0 ) {
-				return $normalized;
-			}
-			$matched = array_values(
-				array_filter( $normalized, static fn( string $v ): bool => in_array( $v, $options, true ) )
-			);
-			if ( count( $matched ) > 0 ) {
-				return $matched;
-			}
-			// A single unmatched row may be leftover text from a conversion.
-			// Split it, but only keep tokens that are real options.
-			if ( count( $normalized ) === 1 && preg_match( '/[\n,;]/', $normalized[0] ) ) {
-				$tokens = FieldTypeConverter::split_tokens( $normalized[0] );
-				return array_values(
-					array_filter( $tokens, static fn( string $v ): bool => in_array( $v, $options, true ) )
-				);
-			}
-			return array();
+		if ( 'multiselect' === $field_type || 'select' === $field_type ) {
+			$shown = RowsColumns::shown_values( $field_type, array_map( 'strval', get_post_meta( $row_id, $key, false ) ), $this->valid_option_values( $field_id ) );
+			return 'select' === $field_type ? $shown[0] ?? '' : $shown;
 		}
 
 		$stored = $is_multi
 			? get_post_meta( $row_id, $key, false )
 			: get_post_meta( $row_id, $key, true );
-
-		if ( 'select' === $field_type ) {
-			$value = is_array( $stored ) ? '' : trim( (string) $stored );
-			if ( '' === $value ) {
-				return '';
-			}
-			$options = $this->valid_option_values( $field_id );
-			if ( count( $options ) === 0 ) {
-				return $value;
-			}
-			if ( in_array( $value, $options, true ) ) {
-				return $value;
-			}
-			// Leftover delimited text from a conversion: use the first token
-			// only if it is now a real option.
-			if ( preg_match( '/[\n,;]/', $value ) ) {
-				$tokens = FieldTypeConverter::split_tokens( $value );
-				if ( count( $tokens ) > 0 && in_array( $tokens[0], $options, true ) ) {
-					return $tokens[0];
-				}
-			}
-			return '';
-		}
 
 		if ( 'number' === $field_type || UniqueIdField::TYPE === $field_type ) {
 			if ( is_array( $stored ) || null === $stored || '' === $stored ) {
@@ -3060,7 +3072,7 @@ final class RowsController {
 			return false;
 		}
 
-		$orders = array_merge( RowsFilterQuery::sort_list( $request->get_param( 'group' ) ), RowsFilterQuery::sort_list( $request->get_param( 'sort' ) ) );
+		$orders = array_merge( RowsFilterQuery::sort_list( $request->get_param( 'group' ) ), RowsFilterQuery::sort_list( $request->get_param( 'sort' ) ), RowsFilterQuery::sort_list( $request->get_param( 'days' ) ) );
 		if ( count( array_filter( array_column( $orders, 'field' ), array( $this, 'field_key_is_volatile_formula' ) ) ) > 0 ) {
 			return true;
 		}
@@ -3203,6 +3215,33 @@ final class RowsController {
 		return null !== $live && $this->field_key_is_volatile_formula( $field_key )
 			? static fn( WP_Post $post ): mixed => $live->value( $post, $field_id )
 			: null;
+	}
+
+	/**
+	 * Values of a property that isn't stored, by row and as they would be
+	 * stored. Null for the ones the database has.
+	 *
+	 * @param string          $field_key     Field key.
+	 * @param int             $collection_id Collection post ID.
+	 * @param int[]           $ids           Row IDs.
+	 * @param LiveValues|null $live          Request memo, when formulas are calculated for the reader.
+	 * @param bool            $public_view   Whether rollups leave out what a public read does.
+	 * @return array<int,string[]>|null
+	 */
+	private function calculated_values( string $field_key, int $collection_id, array $ids, ?LiveValues $live, bool $public_view ): ?array {
+		$value_of = $this->calculated_value_reader( $field_key, $live, $public_view );
+		if ( null === $value_of ) {
+			return null;
+		}
+		$values = array();
+		$this->each_row_with_links(
+			$collection_id,
+			$ids,
+			static function ( WP_Post $post ) use ( $value_of, &$values ): void {
+				$values[ $post->ID ] = self::as_stored( $value_of( $post ) );
+			}
+		);
+		return $values;
 	}
 
 	/**

@@ -205,7 +205,7 @@ describe( 'useCollectionRows', () => {
 		expect( result.current.lastValidPage ).toBeNull();
 	} );
 
-	it( 'leaves the page alone when it loads every row', async () => {
+	it( 'leaves the page alone when it loads by parts', async () => {
 		apiFetch.mockResolvedValue( {
 			rows: [],
 			collection: { id: 7 },
@@ -215,7 +215,9 @@ describe( 'useCollectionRows', () => {
 		const view = { type: 'table', filters: [], page: 3, perPage: 2 };
 
 		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields, { loadAll: true } )
+			useCollectionRows( 7, view, baseFields, {
+				columns: { field: 'field-50', by: 'option' },
+			} )
 		);
 
 		await waitFor( () =>
@@ -376,58 +378,6 @@ describe( 'useCollectionRows', () => {
 			'field-20': { calculation: 'sum', value: 30 },
 		} );
 		expect( lastRequestPath() ).toContain( 'calculations[field-20]=sum' );
-	} );
-
-	it( 'loads the pages after the first in parallel for a layout that shows every row', async () => {
-		const resolvers = new Map();
-		apiFetch.mockImplementation( ( { path } ) => {
-			const page = Number(
-				new URL( path, 'https://example.test' ).searchParams.get(
-					'page'
-				)
-			);
-			if ( page === 1 ) {
-				return Promise.resolve( {
-					rows: [ { id: 1 } ],
-					collection: null,
-					total: 4,
-					totalPages: 4,
-				} );
-			}
-			return new Promise( ( resolve ) => {
-				resolvers.set( page, () =>
-					resolve( {
-						rows: [ { id: page } ],
-						collection: null,
-						total: 4,
-						totalPages: 4,
-					} )
-				);
-			} );
-		} );
-
-		const view = {
-			type: 'table',
-			filters: [],
-			page: 1,
-			perPage: 25,
-		};
-
-		const { result } = renderHook( () =>
-			useCollectionRows( 7, view, baseFields, { loadAll: true } )
-		);
-
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 4 ) );
-
-		resolvers.get( 4 )();
-		resolvers.get( 2 )();
-		resolvers.get( 3 )();
-
-		await waitFor( () =>
-			expect( result.current.data.map( ( row ) => row.id ) ).toEqual( [
-				1, 2, 3, 4,
-			] )
-		);
 	} );
 
 	it( 'leaves out filters without a value yet', async () => {
@@ -700,7 +650,9 @@ describe( 'useCollectionRows', () => {
 			buildQueryArgs( 7, { groupBy }, baseFields ).view.groupBy
 		).toEqual( { ...groupBy, direction: 'asc' } );
 		expect(
-			buildQueryArgs( 7, { groupBy }, baseFields, { loadAll: true } ).view
+			buildQueryArgs( 7, { groupBy }, baseFields, {
+				columns: { field: 'field-50', by: 'option' },
+			} ).view
 		).toBeUndefined();
 	} );
 
@@ -719,7 +671,7 @@ describe( 'useCollectionRows', () => {
 		} );
 	} );
 
-	it( 'searches, filters and sorts on the server for a layout that shows every row', () => {
+	it( 'searches, filters and sorts on the server for a layout that loads by parts', () => {
 		const filters = [
 			{ field: 'field-10', operator: 'contains', value: 'urgent' },
 		];
@@ -728,14 +680,15 @@ describe( 'useCollectionRows', () => {
 			7,
 			{ search: 'a', filters, sort, page: 2, perPage: 25 },
 			baseFields,
-			{ loadAll: true }
+			{
+				columns: { field: 'field-50', by: 'option' },
+			}
 		);
 
 		expect( args ).toEqual( {
 			trait: 7,
 			context: 'edit',
-			page: 1,
-			per_page: 200,
+			columns: { field: 'field-50', by: 'option', size: 25 },
 			search: 'a',
 			view: { filters, sort },
 		} );
@@ -1042,12 +995,14 @@ describe( 'useCollectionRows', () => {
 		expect( missingArgs[ 'fields[0]' ] ).toBeUndefined();
 	} );
 
-	it( 'asks for every property for a layout that shows every row', () => {
+	it( 'asks for every property for a layout that loads by parts', () => {
 		const args = buildQueryArgs(
 			7,
 			{ fields: [ 'title', 'field-10' ] },
 			baseFields,
-			{ loadAll: true }
+			{
+				columns: { field: 'field-50', by: 'option' },
+			}
 		);
 
 		expect( args[ 'fields[0]' ] ).toBeUndefined();
@@ -1235,5 +1190,146 @@ describe( 'useCollectionRows', () => {
 		act( () => result.current.refresh() );
 
 		await waitFor( () => expect( result.current.loadSeq ).toBe( 2 ) );
+	} );
+} );
+
+describe( 'a board that is partly loaded', () => {
+	const view = { type: 'board', filters: [] };
+	const options = { columns: { field: 'field-50', by: 'option' } };
+	const answer = ( rows, columns, viewTotal = 9 ) =>
+		apiFetch.mockResolvedValueOnce( {
+			rows: rows.map( ( [ id, position ] ) => ( { id, position } ) ),
+			columns: columns.map( ( [ key, total, ids, tail = [] ] ) => ( {
+				key,
+				total,
+				ids,
+				tail,
+			} ) ),
+			total: viewTotal,
+		} );
+	const lastColumns = () =>
+		Object.fromEntries(
+			[ ...new URL( lastRequestPath(), 'https://x.test' ).searchParams ]
+				.filter( ( [ key ] ) => key.startsWith( 'columns' ) )
+				.map( ( [ key, value ] ) => [ key.slice( 7 ), value ] )
+		);
+	const ids = ( result ) => result.current.data.map( ( { id } ) => id );
+
+	async function renderPartlyLoaded( columnTotal = 4 ) {
+		answer(
+			[
+				[ 1, 0 ],
+				[ 2, 2 ],
+			],
+			[ [ 'option:a', columnTotal, [ 1, 2 ] ] ]
+		);
+		const hook = renderHook( () =>
+			useCollectionRows( 7, view, baseFields, options )
+		);
+		await waitFor( () =>
+			expect( hook.result.current.hasResolved ).toBe( true )
+		);
+		return hook;
+	}
+
+	it( 'adds the next part of a column in its place', async () => {
+		const { result } = await renderPartlyLoaded();
+		expect( result.current.columns[ 'option:a' ] ).toEqual( {
+			total: 4,
+			loaded: 2,
+			rest: 2,
+			until: 2,
+		} );
+
+		answer(
+			[
+				[ 3, 5 ],
+				[ 4, 6 ],
+			],
+			[ [ 'option:a', 4, [ 3, 4 ] ] ]
+		);
+		await act( () => result.current.loadMore( 'option:a' ) );
+
+		expect( lastColumns() ).toMatchObject( {
+			'[field]': 'field-50',
+			'[only]': 'option:a',
+			'[from]': '2',
+			'[size]': '50',
+		} );
+		expect( ids( result ) ).toEqual( [ 1, 2, 3, 4 ] );
+		expect( result.current.columns[ 'option:a' ].rest ).toBe( 0 );
+
+		await act( () => result.current.loadMore( 'option:a' ) );
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'reads everything it showed again, with the cards put past it', async () => {
+		const { result } = await renderPartlyLoaded( 40 );
+		answer( [ [ 3, 5 ] ], [ [ 'option:a', 40, [ 3 ] ] ] );
+		await act( () => result.current.loadMore( 'option:a' ) );
+		answer(
+			Array.from( { length: 30 }, ( _, index ) => [
+				10 + index,
+				10 + index,
+			] ),
+			[
+				[
+					'option:a',
+					40,
+					Array.from( { length: 30 }, ( _, index ) => 10 + index ),
+				],
+			]
+		);
+		await act( () => result.current.loadMore( 'option:a' ) );
+
+		answer(
+			[
+				[ 1, 0 ],
+				[ 99, 39 ],
+			],
+			[ [ 'option:a', 40, [ 1 ], [ 99 ] ] ]
+		);
+		await act( async () => {
+			result.current.keepRow( 99 );
+			result.current.refresh();
+		} );
+		await waitFor( () => expect( ids( result ) ).toEqual( [ 1, 99 ] ) );
+
+		expect( lastColumns() ).toMatchObject( {
+			'[sizes][0][key]': 'option:a',
+			'[sizes][0][size]': '33',
+			'[keep][0]': '99',
+		} );
+		expect( result.current.kept ).toEqual( [ 99 ] );
+		expect( result.current.columns[ 'option:a' ].rest ).toBe( 38 );
+	} );
+
+	it.each( [
+		[ 'the column has others', 5, 9 ],
+		[ 'the view has others', 4, 10 ],
+	] )(
+		'reads the board again when %s by the next part',
+		async ( name, columnTotal, total ) => {
+			const { result } = await renderPartlyLoaded();
+			answer(
+				[ [ 3, 5 ] ],
+				[ [ 'option:a', columnTotal, [ 3 ] ] ],
+				total
+			);
+			answer( [ [ 7, 0 ] ], [ [ 'option:a', 1, [ 7 ] ] ], total );
+			await act( () => result.current.loadMore( 'option:a' ) );
+
+			await waitFor( () => expect( ids( result ) ).toEqual( [ 7 ] ) );
+		}
+	);
+
+	it( 'keeps what it has when a part fails', async () => {
+		const { result } = await renderPartlyLoaded();
+		apiFetch.mockRejectedValueOnce( new Error( 'nope' ) );
+		await act( () => result.current.loadMore( 'option:a' ) );
+
+		expect( result.current.partsFailed ).toEqual( [ 'option:a' ] );
+		expect( result.current.partsLoading ).toEqual( [] );
+		expect( ids( result ) ).toEqual( [ 1, 2 ] );
 	} );
 } );

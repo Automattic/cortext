@@ -663,36 +663,37 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	/**
-	 * Boards and calendars load every row of the view.
+	 * Boards and calendars load by parts. The page doesn't say by what property.
 	 *
-	 * @dataProvider views_that_need_every_row
+	 * @dataProvider views_that_load_by_parts
 	 *
-	 * @param array $view Saved view; FIELD stands for the collection's field.
+	 * @param string $layout Layout.
+	 * @param string $type   Type of the property that places the rows.
+	 * @param string $mode   How the page loads them.
 	 */
-	public function test_render_loads_every_row_when_the_view_needs_them( array $view ): void {
-		$view = json_decode( str_replace( 'FIELD', 'field-' . $this->field_id, (string) wp_json_encode( $view ) ), true );
+	public function test_boards_and_calendars_load_by_parts( string $layout, string $type, string $mode ): void {
+		update_post_meta( $this->field_id, 'type', $type );
+		$setting = 'board' === $layout ? 'groupField' : 'dateField';
 
-		$rows = $this->render_init( $view )['rows'];
+		$rows = $this->render_init(
+			array(
+				'type'   => $layout,
+				'layout' => array( $setting => 'field-' . $this->field_id ),
+			)
+		)['rows'];
 
-		$this->assertSame( 'all', $rows['mode'] );
-		$this->assertSame( 100, $rows['query']['per_page'] );
-		$this->assertNull( $rows['firstPage'] );
+		$this->assertSame( $mode, $rows['mode'] );
+		if ( 'pages' !== $mode ) {
+			$this->assertNull( $rows['firstPage'] );
+			$this->assertSame( array( 'trait', 'context', 'published_view' ), array_keys( $rows['query'] ) );
+		}
 	}
 
-	public static function views_that_need_every_row(): array {
+	public static function views_that_load_by_parts(): array {
 		return array(
-			'board'    => array(
-				array(
-					'type'   => 'board',
-					'search' => 'needle',
-				),
-			),
-			'calendar' => array(
-				array(
-					'type'   => 'calendar',
-					'search' => 'needle',
-				),
-			),
+			'board'                      => array( 'board', 'select', 'columns' ),
+			'board without its property' => array( 'board', 'text', 'pages' ),
+			'calendar'                   => array( 'calendar', 'date', 'days' ),
 		);
 	}
 

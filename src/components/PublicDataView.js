@@ -30,6 +30,7 @@ import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import PublicBoard from './board/PublicBoard';
 import { PublicSubItemsContext } from './PublicTitle';
 import CalendarView from './calendar/CalendarView';
+import useCalendarScreen from './calendar/useCalendarScreen';
 import { resolveCalendarDateField } from './calendar/calendarGrid';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
@@ -259,14 +260,29 @@ export function PublicDataViews( { init } ) {
 }
 
 export default function PublicDataView( {
-	rows: rowsInit,
+	rows: savedRowsInit,
 	view: initialView,
 } ) {
+	// A page cached before boards and calendars loaded by parts asks for `all`.
+	const rowsInit = useMemo(
+		() =>
+			savedRowsInit?.mode === 'all'
+				? {
+						...savedRowsInit,
+						mode:
+							initialView?.type === CALENDAR_LAYOUT_TYPE
+								? 'days'
+								: 'columns',
+				  }
+				: savedRowsInit,
+		[ savedRowsInit, initialView?.type ]
+	);
 	const [ view, setView ] = useState( () =>
 		normalizePublicView( initialView )
 	);
 	const safeView = useMemo( () => normalizePublicView( view ), [ view ] );
 
+	const screen = useCalendarScreen( safeView.layout );
 	const {
 		data,
 		fields: fieldDefs,
@@ -274,7 +290,8 @@ export default function PublicDataView( {
 		isLoading,
 		error,
 		retry,
-	} = usePublicRows( rowsInit, safeView.page );
+		...parts
+	} = usePublicRows( rowsInit, safeView.page, screen );
 	const { rows, subItems } = usePublicSubItems( rowsInit, data );
 	const viewRef = useRef();
 
@@ -323,6 +340,8 @@ export default function PublicDataView( {
 					data={ rows }
 					paginationInfo={ paginationInfo }
 					isLoading={ isLoading }
+					screen={ screen }
+					parts={ parts }
 					onChangeView={ onChangeView }
 				/>
 			</PublicSubItemsContext.Provider>
@@ -342,6 +361,9 @@ export default function PublicDataView( {
  * @param {boolean}  props.isLoading        Whether rows are on their way.
  * @param {Function} props.onChangeView     Called with DataViews' view changes.
  * @param {boolean}  [props.showPagination] Whether to show the page controls.
+ * @param {Object}   [props.screen]         Days on screen, from useCalendarScreen().
+ * @param {Object}   [props.parts]          What is loaded of a board or a calendar, from
+ *                                          usePublicRows(). Without it, `data` is all there is.
  */
 export function ReadOnlyDataView( {
 	view: safeView,
@@ -351,6 +373,8 @@ export function ReadOnlyDataView( {
 	isLoading,
 	onChangeView,
 	showPagination = true,
+	screen,
+	parts,
 } ) {
 	const fields = useMemo(
 		() => buildPublicFields( fieldDefs ),
@@ -417,6 +441,7 @@ export function ReadOnlyDataView( {
 				layout={ reconciledView.layout }
 				fields={ fields }
 				rows={ data }
+				parts={ parts }
 			/>
 		);
 	}
@@ -441,6 +466,8 @@ export function ReadOnlyDataView( {
 				layout={ reconciledView.layout }
 				fields={ fields }
 				rows={ data }
+				screen={ screen }
+				parts={ parts && { ...parts, isLoading } }
 				onChangeSettings={ ( settings ) =>
 					onChangeView( {
 						...dataViewsView,

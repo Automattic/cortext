@@ -474,6 +474,7 @@ final class RowsManualOrder {
 			'post_type'      => Document::POST_TYPE,
 			'post_status'    => array( 'draft', 'private', 'publish', Documents::STATUS_ARCHIVED ),
 			'posts_per_page' => -1,
+			'fields'         => 'ids',
 			'no_found_rows'  => true,
 			'orderby'        => array( 'ID' => 'ASC' ),
 			'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
@@ -488,10 +489,7 @@ final class RowsManualOrder {
 		$scope = new RowsQueryScope( $row_query, $field_schema, '', '', $sort, '', $order_tt_id );
 		$query = $scope->run( $args );
 
-		return array_map(
-			static fn( WP_Post $post ) => (int) $post->ID,
-			$query->posts
-		);
+		return array_map( 'intval', $query->posts );
 	}
 
 	/**
