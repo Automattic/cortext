@@ -60,7 +60,8 @@ jest.mock( '@wordpress/components', () => ( {
 jest.mock( '@wordpress/date', () => ( {
 	__esModule: true,
 	dateI18n: ( format, value ) => String( value ),
-	getDate: ( value ) => new Date( value ),
+	// Like the real one, reads a date without a time zone on the site's clock.
+	getDate: ( value ) => new Date( `${ value }Z` ),
 	getSettings: () => ( {
 		formats: { datetimeAbbreviated: 'M j' },
 		timezone: { string: 'UTC', offset: 0 },
