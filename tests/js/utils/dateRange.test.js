@@ -24,6 +24,43 @@ describe( 'dateRange', () => {
 		expect( parseDateRange( null ) ).toBeNull();
 	} );
 
+	it( 'finds no date in text that names no day', () => {
+		for ( const text of [
+			'0.00',
+			'-3',
+			'1.5',
+			'10:30',
+			'2026',
+			'room 12',
+			'Maybe 3',
+			'8/10',
+			'Dec 5',
+			'Dec 15',
+		] ) {
+			expect( parseDateRange( text ) ).toBeNull();
+		}
+	} );
+
+	it( 'reads dates written in other ways', () => {
+		for ( const text of [
+			'5 December 2026',
+			'December 5, 2026',
+			'5 Dec 26',
+			'12/05/2026',
+			'12/5/26',
+			'2026-12',
+		] ) {
+			expect( parseDateRange( text ) ).toEqual( {
+				start: text,
+				end: null,
+			} );
+		}
+		expect( parseDateRange( '5th December 2026' ) ).toEqual( {
+			start: '5 December 2026',
+			end: null,
+		} );
+	} );
+
 	it( 'joins an end only when it differs from the start', () => {
 		expect( joinDateRange( '2026-03-01', '2026-06-30' ) ).toBe(
 			'2026-03-01/2026-06-30'

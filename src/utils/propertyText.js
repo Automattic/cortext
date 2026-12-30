@@ -8,7 +8,6 @@ import { __ } from '@wordpress/i18n';
 
 import {
 	formatDateRangeValue,
-	formatDateValue,
 	formatNumberValue,
 } from '../components/EditableCell';
 import { filesFromValue } from '../components/fields/FilesPreview';
@@ -120,14 +119,14 @@ export function formatPropertyText( value, config ) {
 		case 'datetime': {
 			// A date can be a range, `start/end`.
 			const range = parseDateRange( String( value ) );
-			return range?.end
+			return range
 				? formatDateRangeValue(
 						range.start,
 						range.end,
 						type,
 						config.format ?? {}
 				  )
-				: formatDateValue( String( value ), type, config.format ?? {} );
+				: '';
 		}
 		case 'unique_id': {
 			const prefix = config.format?.id_prefix ?? '';

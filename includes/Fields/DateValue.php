@@ -129,11 +129,27 @@ final class DateValue {
 			return checkdate( (int) $matches[2], (int) $matches[3], (int) $matches[1] ) ? $matches[0] : null;
 		}
 
+		if ( ! self::names_a_day( $text ) ) {
+			return null;
+		}
+
 		if ( 'datetime' === $type ) {
 			return DateTimeValue::normalize( $text );
 		}
 
 		$timestamp = strtotime( $text );
 		return false === $timestamp ? null : gmdate( 'Y-m-d', $timestamp );
+	}
+
+	/**
+	 * Whether the text says which day it means, year included. PHP reads `0.00`
+	 * as a time and `-3` as a time zone, both of them today, and puts `8/10` in
+	 * the current year, so the date would change with the day it's read.
+	 *
+	 * @param string $text Date or datetime text.
+	 */
+	private static function names_a_day( string $text ): bool {
+		$parts = date_parse( $text );
+		return false !== $parts['year'] && false !== $parts['month'] && false !== $parts['day'];
 	}
 }
