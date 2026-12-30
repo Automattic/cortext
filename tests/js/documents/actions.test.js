@@ -795,6 +795,112 @@ describe( 'document archive lifecycle', () => {
 		} );
 	} );
 
+	it( 'asks again until a large collection has moved, and says how far it is', async () => {
+		const more = ( data ) => ( { code: 'cortext_more_to_move', data } );
+		const ctx = makeCtx();
+		runAbility
+			.mockRejectedValueOnce( more( { moved: [ 1, 2 ] } ) )
+			.mockRejectedValueOnce( more( { moved: [ 3 ] } ) );
+		// The last answer lists again what moved before.
+		mockAbility(
+			{ trashed: [ 9, 4, 1, 2, 3 ] },
+			{ id: 9, status: 'trash' }
+		);
+		runAbility.mockClear();
+
+		await expect( trashDocument( { id: 9 }, ctx ) ).resolves.toEqual( {
+			id: 9,
+			status: 'trash',
+			cascade_deleted: [ 4, 1, 2, 3 ],
+		} );
+
+		expect( runAbility ).toHaveBeenCalledTimes( 3 );
+		expect(
+			ctx.createSuccessNotice.mock.calls.map( ( [ text ] ) => text )
+		).toEqual( [
+			'Moving to Trash… 2 documents so far.',
+			'Moving to Trash… 3 documents so far.',
+			'Document and 4 nested documents moved to Trash.',
+		] );
+		expect( ctx.createErrorNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'adds up what each part of a large restore brought back', async () => {
+		runAbility.mockRejectedValueOnce( {
+			code: 'cortext_more_to_move',
+			data: { moved: [ 1, 2 ], published: [ 2 ] },
+		} );
+		mockAbility(
+			{ restored: [ 9, 3, 1 ], published: [], status: 'private' },
+			{ id: 9, status: 'private' }
+		);
+
+		await expect(
+			restoreDocument( { id: 9 }, makeCtx() )
+		).resolves.toMatchObject( {
+			restored: [ 9, 3, 1, 2 ],
+			published: [ 2 ],
+		} );
+	} );
+
+	it( 'counts a large trash or restore as done when someone else finished it', async () => {
+		const more = {
+			code: 'cortext_more_to_move',
+			data: { moved: [ 1, 2 ], published: [] },
+		};
+		const ctx = makeCtx();
+		runAbility
+			.mockRejectedValueOnce( more )
+			.mockRejectedValueOnce( { code: 'rest_already_trashed' } );
+		apiFetch.mockResolvedValueOnce( { id: 9, status: 'trash' } );
+		await expect( trashDocument( { id: 9 }, ctx ) ).resolves.toEqual( {
+			id: 9,
+			status: 'trash',
+			cascade_deleted: [ 1, 2 ],
+		} );
+
+		runAbility
+			.mockRejectedValueOnce( more )
+			.mockRejectedValueOnce( { code: 'cortext_document_not_trashed' } );
+		apiFetch.mockResolvedValueOnce( { id: 9, status: 'private' } );
+		await expect(
+			restoreDocument( { id: 9 }, ctx )
+		).resolves.toMatchObject( { restored: [ 9, 1, 2 ] } );
+		expect( ctx.createErrorNotice ).not.toHaveBeenCalled();
+
+		// Asked for once it was done, it's still an error.
+		runAbility.mockRejectedValueOnce( { code: 'rest_already_trashed' } );
+		await expect( trashDocument( { id: 9 }, ctx ) ).rejects.toEqual( {
+			code: 'rest_already_trashed',
+		} );
+	} );
+
+	it( 'fails when emptying the Trash stops halfway', async () => {
+		apiFetch
+			.mockRejectedValueOnce( {
+				code: 'cortext_more_to_move',
+				data: { moved: [ 1 ] },
+			} )
+			.mockRejectedValueOnce( new Error( 'Timeout' ) );
+
+		await expect( emptyTrash( makeCtx() ) ).rejects.toThrow( 'Timeout' );
+	} );
+
+	it( 'refreshes the lists when a large trash fails halfway', async () => {
+		const ctx = makeCtx();
+		runAbility
+			.mockRejectedValueOnce( {
+				code: 'cortext_more_to_move',
+				data: { moved: [ 1 ] },
+			} )
+			.mockRejectedValueOnce( new Error( 'Offline' ) );
+
+		await expect( trashDocument( { id: 9 }, ctx ) ).rejects.toThrow(
+			'Offline'
+		);
+		expect( ctx.invalidateResolution ).toHaveBeenCalled();
+	} );
+
 	it( 'saves the open editors before moving a document to Trash', async () => {
 		const unlock = jest.fn();
 		const ctx = makeCtx( {
