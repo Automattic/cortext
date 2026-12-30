@@ -200,3 +200,16 @@ export const sidebarToggleIcon = (
 		/>
 	</svg>
 );
+
+export const sortIcon = (
+	<svg
+		viewBox="0 0 24 24"
+		width="24"
+		height="24"
+		aria-hidden="true"
+		focusable="false"
+	>
+		<path d="M8 5.2 4.2 9l1.1 1.1 2-2.1v10h1.5V8l2 2.1L11.9 9z" />
+		<path d="M15.2 6v10l-2-2.1-1.1 1.1 3.9 3.8 3.8-3.8-1.1-1.1-2 2.1V6z" />
+	</svg>
+);

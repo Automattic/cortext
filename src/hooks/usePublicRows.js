@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 import { addQueryArgs } from '@wordpress/url';
 
 import { fetchRemainingRows } from './fetchRemainingRows';
+import { sortList } from '../utils/viewSorts';
 
 const MANUAL_SORT_ID = 'manual';
 const SYSTEM_SORT_FIELDS = new Set( [
@@ -13,24 +14,20 @@ const SYSTEM_SORT_FIELDS = new Set( [
 ] );
 
 export function isPublicSortSupported( sort, fields = [] ) {
-	if ( ! sort?.field ) {
-		return true;
-	}
-	if ( sort.field === MANUAL_SORT_ID ) {
-		return true;
-	}
-	if ( SYSTEM_SORT_FIELDS.has( sort.field ) ) {
-		return true;
-	}
+	return sortList( sort ).every( ( { field: id } ) => {
+		if ( id === MANUAL_SORT_ID || SYSTEM_SORT_FIELDS.has( id ) ) {
+			return true;
+		}
 
-	const match = /^field-(\d+)$/.exec( sort.field );
-	if ( ! match ) {
-		return false;
-	}
+		const match = /^field-(\d+)$/.exec( id );
+		if ( ! match ) {
+			return false;
+		}
 
-	const fieldId = Number( match[ 1 ] );
-	const field = fields.find( ( candidate ) => candidate?.id === fieldId );
-	return field?.sortable === true;
+		const fieldId = Number( match[ 1 ] );
+		const field = fields.find( ( candidate ) => candidate?.id === fieldId );
+		return field?.sortable === true;
+	} );
 }
 
 const EMPTY_STATE = {

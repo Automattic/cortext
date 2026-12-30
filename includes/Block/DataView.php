@@ -274,24 +274,22 @@ final class DataView {
 	}
 
 	/**
-	 * A saved sort or group as the rows endpoint takes it, or null when the
-	 * server can't order by that field. Manual order is the default.
+	 * A saved sort or group as the rows endpoint takes it, without the fields
+	 * the server can't order by, or null when none is left. Manual order is
+	 * the default.
 	 *
 	 * @param mixed $order  Saved `sort` or `groupBy`.
 	 * @param array $schema Field schema from RowsFilterQuery::field_schema_for().
-	 * @return array{field:string,direction:string}|null
+	 * @return array{field:string,direction:string,then?:array}|null
 	 */
 	public static function server_order( mixed $order, array $schema ): ?array {
-		$field = is_array( $order ) ? (string) ( $order['field'] ?? '' ) : '';
-		if ( '' === $field || 'manual' === $field || empty( $schema[ $field ]['sortable'] ) ) {
-			return null;
-		}
-
-		return array(
-			'field'     => $field,
-			'direction' => 'desc' === ( $order['direction'] ?? '' ) ? 'desc' : 'asc',
+		$sorts = array_filter(
+			RowsFilterQuery::sort_list( $order ),
+			static fn( array $entry ): bool => 'manual' !== $entry['field'] && ! empty( $schema[ $entry['field'] ]['sortable'] )
 		);
+		return RowsFilterQuery::sort_from_list( array_values( $sorts ) );
 	}
+
 
 	/**
 	 * One page of rows through the REST server, the way core preloads

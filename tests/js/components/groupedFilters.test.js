@@ -33,6 +33,33 @@ const fields = [
 	},
 ];
 
+describe( 'several sorts', () => {
+	it( 'orders what the first sort leaves tied by the next ones', () => {
+		const rows = [
+			{ id: 1, title: 'B', notes: 'x', score: 1 },
+			{ id: 2, title: 'A', notes: 'x', score: 1 },
+			{ id: 3, title: 'C', notes: 'x', score: 2 },
+			{ id: 4, title: 'A', notes: 'w', score: 1 },
+		];
+		expect(
+			filterSortAndPaginateWithGroups(
+				rows,
+				{
+					sort: {
+						field: 'score',
+						direction: 'desc',
+						then: [
+							{ field: 'title', direction: 'asc' },
+							{ field: 'notes', direction: 'asc' },
+						],
+					},
+				},
+				fields
+			).data.map( ( row ) => row.id )
+		).toEqual( [ 3, 4, 2, 1 ] );
+	} );
+} );
+
 describe( 'date range filters', () => {
 	const dateFields = [
 		{

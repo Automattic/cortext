@@ -10,6 +10,7 @@ import {
 } from './dataViewLayouts';
 import { INFINITE_SCROLL_KEYS } from './dataViewViewState';
 import { restoreGroupBucket, viewWithGroupBucket } from '../utils/groupBuckets';
+import { restoreSorts } from '../utils/viewSorts';
 
 // tech-debt.md#td-dataviews-view-state-shape: DataViews only carries the active layout shape. Cortext keeps
 // per-layout buckets and hydrates the active shape before rendering.
@@ -418,6 +419,9 @@ function mergeViewChange( previousView, nextView, nextType ) {
 			previousView?.groupBy,
 			next.groupBy
 		);
+	}
+	if ( Object.prototype.hasOwnProperty.call( nextView ?? {}, 'sort' ) ) {
+		next.sort = restoreSorts( previousView?.sort, next.sort );
 	}
 	if ( next.titleField === TITLE_FIELD_ID ) {
 		delete next.titleField;

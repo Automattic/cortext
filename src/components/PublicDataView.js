@@ -34,6 +34,7 @@ import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import { withGroupBucketField } from '../utils/groupBuckets';
+import { sortFromList, sortList } from '../utils/viewSorts';
 
 const DEFAULT_PUBLIC_VIEW = {
 	type: 'table',
@@ -90,6 +91,7 @@ function normalizeSort( sort ) {
 	}
 
 	return {
+		...sort,
 		field: String( sort.field ),
 		direction: sort.direction === 'asc' ? 'asc' : 'desc',
 	};
@@ -383,7 +385,14 @@ export function ReadOnlyDataView( {
 			normalized.sort?.field &&
 			! isPublicSortSupported( normalized.sort, fieldDefs )
 		) {
-			return { ...normalized, sort: null };
+			return {
+				...normalized,
+				sort: sortFromList(
+					sortList( normalized.sort ).filter( ( entry ) =>
+						isPublicSortSupported( entry, fieldDefs )
+					)
+				),
+			};
 		}
 		return normalized;
 	}, [ safeView, fields, fieldDefs ] );

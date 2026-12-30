@@ -38,6 +38,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Rest\RestoreRevisionController;
+use Cortext\Rest\RowsFilterQuery;
 use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -4687,7 +4688,7 @@ final class SeedDummyCollections {
 												$collection_ids['tasks'] ?? 0,
 												array(
 													'filters' => array( 'Status' => array( 'isNone', array( 'group:done' ) ) ),
-													'sort' => array( 'Due', 'asc' ),
+													'sort' => array( 'Due', 'asc', 'Effort', 'desc' ),
 												)
 											)
 										),
@@ -5579,7 +5580,8 @@ final class SeedDummyCollections {
 	 *
 	 * @param int                 $collection_id Collection the view shows.
 	 * @param array<string,mixed> $spec          Any of `groupBy` (title),
-	 *                                           `sort` ([title, direction]),
+	 *                                           `sort` ([title, direction], and more
+	 *                                           pairs to order the ties),
 	 *                                           `filters` (title => [operator, value]),
 	 *                                           `calculations` (title => calculation),
 	 *                                           `board` (`groupBy` title, optional
@@ -5624,9 +5626,14 @@ final class SeedDummyCollections {
 			);
 		}
 		if ( isset( $spec['sort'] ) ) {
-			$view['sort'] = array(
-				'field'     => $id( $spec['sort'][0] ),
-				'direction' => $spec['sort'][1],
+			$view['sort'] = RowsFilterQuery::sort_from_list(
+				array_map(
+					static fn( array $pair ): array => array(
+						'field'     => $id( $pair[0] ),
+						'direction' => $pair[1],
+					),
+					array_chunk( $spec['sort'], 2 )
+				)
 			);
 		}
 		foreach ( $spec['filters'] ?? array() as $title => $filter ) {

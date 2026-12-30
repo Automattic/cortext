@@ -26,6 +26,8 @@ final class RowsFilterQuery {
 
 	private const MAX_SEARCH_TERMS = 9;
 
+	private const MAX_SORTS = 10;
+
 	/**
 	 * Field schema cache keyed by collection post ID.
 	 *
@@ -113,6 +115,47 @@ final class RowsFilterQuery {
 	}
 
 	/**
+	 * The sorts of a view or request, first to last. A sort names its field
+	 * and direction, and `then` lists the ones that order the documents it
+	 * leaves tied. The manual order has no ties, so nothing goes with it.
+	 *
+	 * @param mixed $sort Sort, as views save it and requests send it.
+	 * @return array<int,array{field:string,direction:string}>
+	 */
+	public static function sort_list( mixed $sort ): array {
+		if ( ! is_array( $sort ) || empty( $sort['field'] ) ) {
+			return array();
+		}
+
+		$sorts = array();
+		$then  = 'manual' !== $sort['field'] && is_array( $sort['then'] ?? null ) ? array_values( $sort['then'] ) : array();
+		foreach ( array( $sort, ...$then ) as $index => $entry ) {
+			$field = is_array( $entry ) && is_scalar( $entry['field'] ?? null ) ? (string) $entry['field'] : '';
+			if ( '' === $field || isset( $sorts[ $field ] ) || ( $index > 0 && 'manual' === $field ) ) {
+				continue;
+			}
+			$sorts[ $field ] = array(
+				'field'     => $field,
+				'direction' => 'desc' === ( $entry['direction'] ?? '' ) ? 'desc' : 'asc',
+			);
+		}
+		return array_slice( array_values( $sorts ), 0, self::MAX_SORTS );
+	}
+
+	/**
+	 * Puts a list of sorts back in the shape views save, or null for none.
+	 *
+	 * @param array<int,array{field:string,direction:string}> $sorts Sorts, first to last.
+	 */
+	public static function sort_from_list( array $sorts ): ?array {
+		$first = array_shift( $sorts );
+		if ( null === $first ) {
+			return null;
+		}
+		return count( $sorts ) > 0 ? $first + array( 'then' => $sorts ) : $first;
+	}
+
+	/**
 	 * Validates a sort request against the collection schema.
 	 *
 	 * @param mixed $sort          Sort request value.
@@ -121,12 +164,11 @@ final class RowsFilterQuery {
 	 * @return bool|WP_Error
 	 */
 	public function validate_sort( mixed $sort, array $field_schema, int $collection_id ): bool|WP_Error {
-		if ( ! is_array( $sort ) || empty( $sort['field'] ) ) {
-			return true;
-		}
-
-		$field = (string) $sort['field'];
-		if ( ! isset( $field_schema[ $field ] ) || ! $field_schema[ $field ]['sortable'] ) {
+		foreach ( self::sort_list( $sort ) as $entry ) {
+			$field = $entry['field'];
+			if ( ! empty( $field_schema[ $field ]['sortable'] ) ) {
+				continue;
+			}
 			return new WP_Error(
 				'cortext_invalid_sort_field',
 				sprintf(
@@ -256,7 +298,7 @@ final class RowsFilterQuery {
 	}
 
 	/**
-	 * Applies custom sort clauses for row-field sorts that need LEFT JOIN.
+	 * Orders rows by the sorts, each breaking the ties of the ones before it.
 	 *
 	 * @param array $clauses      WP_Query SQL clauses.
 	 * @param mixed $sort         Sort request value.
@@ -264,25 +306,21 @@ final class RowsFilterQuery {
 	 * @return array
 	 */
 	public function apply_sort_clauses( array $clauses, mixed $sort, array $field_schema ): array {
-		if ( ! is_array( $sort ) || empty( $sort['field'] ) ) {
-			return $clauses;
-		}
-
-		$field_key = (string) $sort['field'];
-		// WP_Query orders by these post columns itself (see build_query_args).
-		if ( isset( RowsSystemFields::ORDER_COLUMNS[ $field_key ] ) ) {
-			return $clauses;
-		}
-
-		$order = $this->field_order_sql( $field_key, $this->direction( $sort ), $field_schema, 'cortext_sort_meta' );
-		if ( null === $order ) {
-			return $clauses;
-		}
-
 		global $wpdb;
 
-		$clauses['join']    = (string) ( $clauses['join'] ?? '' ) . $order['join'];
-		$clauses['orderby'] = "{$order['orderby']}, {$wpdb->posts}.ID ASC";
+		$terms = array();
+		foreach ( self::sort_list( $sort ) as $index => $entry ) {
+			$alias = 0 === $index ? 'cortext_sort_meta' : "cortext_sort_meta_{$index}";
+			$order = $this->field_order_sql( $entry['field'], $this->direction( $entry ), $field_schema, $alias );
+			if ( null === $order ) {
+				continue;
+			}
+			$clauses['join'] = (string) ( $clauses['join'] ?? '' ) . $order['join'];
+			$terms[]         = $order['orderby'];
+		}
+		if ( count( $terms ) > 0 ) {
+			$clauses['orderby'] = implode( ', ', $terms ) . ", {$wpdb->posts}.ID ASC";
+		}
 		return $clauses;
 	}
 
