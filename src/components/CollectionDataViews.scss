@@ -1182,15 +1182,20 @@ tr:has(.cortext-title-cell--is-opening)
 		}
 	}
 
-	// Copies of every tab, laid out but never shown, to measure which fit.
-	&__measure {
+	// Copies of every tab, laid out but never shown, to measure which fit. The
+	// box cuts them off at the bar's width, so they can't widen the page.
+	&__measure-box {
 		position: absolute;
-		top: 0;
-		inset-inline-start: 0;
-		display: flex;
-		gap: $grid-unit-05;
-		visibility: hidden;
+		inset: 0;
+		overflow: hidden;
 		pointer-events: none;
+		visibility: hidden;
+	}
+
+	&__measure {
+		display: flex;
+		width: max-content;
+		gap: $grid-unit-05;
 		white-space: nowrap;
 
 		> * {

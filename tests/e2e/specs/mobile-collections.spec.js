@@ -86,4 +86,32 @@ test.describe( 'Mobile collections', () => {
 			page.getByRole( 'dialog', { name: 'Detail' } )
 		).toBeVisible();
 	} );
+
+	test( 'adds views without making the page wider than the screen', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ collection.id }`
+		);
+		const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+		const newView = canvas.getByRole( 'button', { name: 'New view' } );
+
+		for ( const name of [ 'Next summer', 'Next winter' ] ) {
+			await newView.tap( { timeout: 15_000 } );
+			await page.getByRole( 'textbox', { name: 'Name' } ).fill( name );
+			await page
+				.locator( '.cortext-collection-view-new' )
+				.getByRole( 'button', { name: 'Table', exact: true } )
+				.tap();
+			await expect( canvas.getByRole( 'tab', { name } ) ).toBeVisible();
+		}
+
+		const overflow = await newView.evaluate(
+			( { ownerDocument: { documentElement } } ) =>
+				documentElement.scrollWidth - documentElement.clientWidth
+		);
+		expect( overflow ).toBe( 0 );
+	} );
 } );
