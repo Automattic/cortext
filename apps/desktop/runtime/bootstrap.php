@@ -39,6 +39,11 @@ if ( is_string( getenv( 'CORTEXT_DESKTOP_SECRET_KEY' ) ) && ! defined( 'CORTEXT_
 	define( 'CORTEXT_SECRET_KEY', getenv( 'CORTEXT_DESKTOP_SECRET_KEY' ) );
 }
 
+// The computer's time zone, which the site takes the first time.
+if ( is_string( getenv( 'CORTEXT_DESKTOP_TIME_ZONE' ) ) && ! defined( 'CORTEXT_DESKTOP_TIME_ZONE' ) ) {
+	define( 'CORTEXT_DESKTOP_TIME_ZONE', getenv( 'CORTEXT_DESKTOP_TIME_ZONE' ) );
+}
+
 // Set by the app for dev runs, branch builds and tests, which aren't installs.
 if ( '1' === getenv( 'CORTEXT_DESKTOP_NO_USAGE_STATS' ) && ! defined( 'CORTEXT_USAGE_SHARING' ) ) {
 	define( 'CORTEXT_USAGE_SHARING', false );
