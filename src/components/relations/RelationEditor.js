@@ -131,6 +131,7 @@ export default function RelationEditor( {
 	onCancel,
 	label,
 	defaultOpen = true,
+	canAddDocuments = true,
 } ) {
 	const [ search, setSearch ] = useState( '' );
 	const debouncedSearch = useDebouncedValue( search, SEARCH_DEBOUNCE_MS );
@@ -248,6 +249,7 @@ export default function RelationEditor( {
 				createTitle.toLowerCase()
 		);
 	const canCreate =
+		canAddDocuments &&
 		targetCollectionId > 0 &&
 		createTitle.length > 0 &&
 		isSearchSettled &&
@@ -433,7 +435,11 @@ export default function RelationEditor( {
 									createRelatedRow( onClose );
 								}
 							} }
-							placeholder={ __( 'Search or create…', 'cortext' ) }
+							placeholder={
+								canAddDocuments
+									? __( 'Search or create…', 'cortext' )
+									: __( 'Search…', 'cortext' )
+							}
 							aria-label={ __( 'Search', 'cortext' ) }
 						/>
 					</div>

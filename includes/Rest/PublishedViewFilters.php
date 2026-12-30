@@ -31,16 +31,15 @@ final class PublishedViewFilters {
 	/** Text operators that also read the stored value of other types. */
 	private const TEXT_OPERATORS = array(
 		'select'   => array( 'contains', 'notContains', 'startsWith' ),
-		'number'   => array( 'isNot' ),
-		'date'     => array( 'isNot', 'contains', 'notContains', 'startsWith', 'endsWith', 'isNotEmpty' ),
-		'datetime' => array( 'isNot', 'contains', 'notContains', 'startsWith', 'endsWith', 'isNotEmpty' ),
+		'date'     => array( 'isNot', 'contains', 'notContains', 'startsWith', 'endsWith' ),
+		'datetime' => array( 'isNot', 'contains', 'notContains', 'startsWith', 'endsWith' ),
 	);
 
 	/** Types whose stored value a list of options can match. */
 	private const LIST_TYPES = array( 'text', 'email', 'phone', 'url', 'number', 'date', 'datetime' );
 
 	/** Operators the editor has for some type, so a view can have them saved. */
-	private const KNOWN_OPERATORS = array( 'is', 'isNot', 'contains', 'notContains', 'startsWith', 'endsWith', 'isEmpty', 'isNotEmpty', 'greaterThan', 'lessThan', 'between', 'on', 'before', 'after', 'isAny', 'isNone', 'isChecked', 'isUnchecked' );
+	private const KNOWN_OPERATORS = array( 'is', 'isNot', 'contains', 'notContains', 'startsWith', 'endsWith', 'isEmpty', 'isNotEmpty', 'greaterThan', 'greaterThanOrEqual', 'lessThan', 'lessThanOrEqual', 'between', 'on', 'before', 'after', 'beforeInc', 'afterInc', 'isAny', 'isNone', 'isChecked', 'isUnchecked' );
 
 	/**
 	 * Field schema the filters compile against.
@@ -121,7 +120,7 @@ final class PublishedViewFilters {
 			return $filter;
 		}
 
-		$type   = $field['type'];
+		$type   = RowsFilterQuery::filter_type( $field );
 		$filter = self::with_usable_value( $filter, $operator, $type );
 		if ( null === $filter ) {
 			return null;
@@ -183,7 +182,15 @@ final class PublishedViewFilters {
 			return $filter;
 		}
 		if ( 'number' === $type && '' === $value ) {
-			return 'is' === $operator ? array( 'operator' => 'isEmpty' ) + $filter : array( 'value' => 0 ) + $filter;
+			return match ( $operator ) {
+				'is' => array( 'operator' => 'isEmpty' ) + $filter,
+				'isNot' => array( 'operator' => 'isNotEmpty' ) + $filter,
+				default => array( 'value' => 0 ) + $filter,
+			};
+		}
+		if ( 'number' === $type && 'isNot' === $operator && ! is_numeric( $value ) ) {
+			// From when the property was text, which no number is.
+			return null;
 		}
 		if ( '' === $value && in_array( $type, array( 'date', 'datetime' ), true ) && in_array( $operator, array( 'is', 'on' ), true ) ) {
 			return null;
@@ -208,8 +215,9 @@ final class PublishedViewFilters {
 	private function read_as( string $type, string $key, array $filter ): array {
 		$this->retypes        = true;
 		$this->schema[ $key ] = array(
-			'type'      => $type,
-			'operators' => FieldTypeRegistry::operators_for( $type ),
+			'type'        => $type,
+			'filter_type' => $type,
+			'operators'   => FieldTypeRegistry::operators_for( $type ),
 		) + $this->schema[ $key ];
 		return $filter;
 	}

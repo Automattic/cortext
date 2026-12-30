@@ -3,6 +3,7 @@ import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { dateRangeStart, parseDateRange } from '../utils/dateRange';
 import { usableFilters } from '../utils/filterTree';
+import { isRelativeDate, relativeDays } from '../utils/relativeDates';
 import { sortList } from '../utils/viewSorts';
 import { expandStatusGroupValues } from '../hooks/statusGroups';
 
@@ -351,16 +352,38 @@ function matchesFilters( item, filters, fieldMap ) {
 	);
 }
 
+// A date filter with the days its relative date means today.
+function withDays( filter ) {
+	const days = relativeDays( filter.value );
+	if ( ! days ) {
+		return filter;
+	}
+	switch ( filter.operator ) {
+		case 'is':
+		case 'on':
+			return { ...filter, operator: 'between', value: days };
+		case 'before':
+			return { ...filter, value: days[ 0 ] };
+		case 'after':
+			return { ...filter, value: `${ days[ 1 ] }T23:59:59` };
+		default:
+			return filter;
+	}
+}
+
 // Swaps the group values of a Status filter (`group:done`) for the options
-// in that group, the way the server does.
-function expandStatusGroups( filter, fieldMap ) {
+// in that group, and relative dates for days, the way the server does.
+function resolveFilter( filter, fieldMap ) {
 	if ( isGroupFilter( filter ) ) {
 		return {
 			...filter,
 			filters: ( filter.filters ?? [] ).map( ( child ) =>
-				expandStatusGroups( child, fieldMap )
+				resolveFilter( child, fieldMap )
 			),
 		};
+	}
+	if ( isRelativeDate( filter?.value ) && isDateFilter( filter, fieldMap ) ) {
+		return withDays( filter );
 	}
 	// Only Status options carry a group; plain selects lose it on save.
 	const options = fieldMap.get( filter?.field )?.cortextElements;
@@ -385,7 +408,7 @@ export function valueMatchesFilters( field, value, filters ) {
 	return matchesFilters(
 		{ meta: { [ field.id ]: value } },
 		usableFilters( filters ).map( ( filter ) =>
-			expandStatusGroups( filter, fieldMap )
+			resolveFilter( filter, fieldMap )
 		),
 		fieldMap
 	);
@@ -412,7 +435,7 @@ export function filterSortAndPaginateWithGroups( rows, view, fields ) {
 
 	const fieldMap = new Map( fields.map( ( field ) => [ field.id, field ] ) );
 	const filters = usableFilters( view?.filters ).map( ( filter ) =>
-		expandStatusGroups( filter, fieldMap )
+		resolveFilter( filter, fieldMap )
 	);
 	// Group filters take every filter; otherwise only date filters are
 	// matched here and the rest stay with DataViews.

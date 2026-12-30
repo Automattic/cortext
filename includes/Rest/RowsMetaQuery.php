@@ -111,7 +111,7 @@ final class RowsMetaQuery extends WP_Meta_Query {
 			return ! self::clause_matches( array( 'compare' => $positive[ $compare ] ) + $clause, $values );
 		}
 
-		$as_number = str_starts_with( strtoupper( (string) ( $clause['type'] ?? '' ) ), 'DECIMAL' );
+		$as_number = self::is_number( $clause );
 		$target    = $clause['value'] ?? '';
 		foreach ( $values as $value ) {
 			if ( self::value_matches( $compare, (string) $value, $target, $as_number ) ) {
@@ -125,10 +125,12 @@ final class RowsMetaQuery extends WP_Meta_Query {
 		$range = is_array( $target ) ? array_values( $target ) : array();
 		if ( $as_number ) {
 			$number = (float) $value;
-			return match ( $compare ) {
+			return '' !== $value && match ( $compare ) {
 				'=' => $number === (float) $target,
 				'!=' => $number !== (float) $target,
 				'>' => $number > (float) $target,
+				'>=' => $number >= (float) $target,
+				'<=' => $number <= (float) $target,
 				'<' => $number < (float) $target,
 				'BETWEEN' => $number >= (float) ( $range[0] ?? 0 ) && $number <= (float) ( $range[1] ?? 0 ),
 				default => false,
@@ -225,7 +227,16 @@ final class RowsMetaQuery extends WP_Meta_Query {
 			return $this->negative_meta_clause_sql( $clause, $compare );
 		}
 
-		return parent::get_sql_for_clause( $clause, $parent_query, $clause_key );
+		$sql = parent::get_sql_for_clause( $clause, $parent_query, $clause_key );
+		if ( self::is_number( $clause ) ) {
+			// A cleared number would count as zero.
+			$sql['where'][] = "{$clause['alias']}.meta_value <> ''";
+		}
+		return $sql;
+	}
+
+	private static function is_number( array $clause ): bool {
+		return str_starts_with( strtoupper( (string) ( $clause['type'] ?? '' ) ), 'DECIMAL' );
 	}
 
 	/**
@@ -364,7 +375,9 @@ final class RowsMetaQuery extends WP_Meta_Query {
 		$operator   = self::NOT_CONTAINS === $compare ? 'LIKE' : '=';
 		$sql_value  = self::NOT_CONTAINS === $compare ? '%' . $wpdb->esc_like( $value ) . '%' : $value;
 		$alias      = $this->negative_subquery_alias();
-		$comparison = "{$alias}.meta_value {$operator} %s";
+		$comparison = self::is_number( $clause )
+			? "{$alias}.meta_value <> '' AND CAST({$alias}.meta_value AS DECIMAL(20,6)) = %f"
+			: "{$alias}.meta_value {$operator} %s";
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 		$where = $wpdb->prepare(

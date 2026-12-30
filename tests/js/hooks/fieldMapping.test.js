@@ -406,6 +406,7 @@ describe( 'mapField', () => {
 		expect( mapped.editable ).toBe( true );
 		expect( mapped.cortextFormat ).toEqual( { person_single: true } );
 		expect( mapped.elements ).toEqual( [
+			{ value: 'me', label: 'Me' },
 			{ value: 3, label: 'Bo' },
 			{ value: 7, label: 'Ana' },
 		] );
@@ -534,6 +535,26 @@ describe( 'mapField', () => {
 			} )
 		).toBe( '12.3' );
 	} );
+
+	it.each( [
+		[ 'sum', 'number', 'number' ],
+		[ 'date_range', 'datetime', 'datetime' ],
+		[ 'latest', 'date', 'date' ],
+		[ 'show_original', 'select', 'multiselect' ],
+		[ 'show_unique', 'text', 'text' ],
+	] )(
+		'filters a rollup that is %s of %s as %s',
+		( aggregator, target, type ) => {
+			const mapped = mapField(
+				baseField( {
+					type: 'rollup',
+					rollup_aggregator: aggregator,
+					rollup_target_type: target,
+				} )
+			);
+			expect( mapped.cortextFilterType ).toBe( type );
+		}
+	);
 
 	it( 'shows a rollup of the related titles as text', () => {
 		const mapped = mapField(
@@ -881,6 +902,8 @@ describe( 'systemFields', () => {
 			'on',
 			'before',
 			'after',
+			'beforeInc',
+			'afterInc',
 			'between',
 		] );
 		expect( byId( 'created_at' ).filterBy ).toEqual( {
@@ -907,8 +930,12 @@ describe( 'systemFields', () => {
 	it( 'offers the collection people as filter choices', () => {
 		const withPeople = systemFields( [ { id: 3, name: 'Ada' } ] );
 		const createdBy = withPeople.find( ( f ) => f.id === 'created_by' );
-		expect( createdBy.elements ).toEqual( [ { value: 3, label: 'Ada' } ] );
-		expect( systemFields( null )[ 1 ].elements ).toEqual( [] );
+		const me = { value: 'me', label: 'Me' };
+		expect( createdBy.elements ).toEqual( [
+			me,
+			{ value: 3, label: 'Ada' },
+		] );
+		expect( systemFields( null )[ 1 ].elements ).toEqual( [ me ] );
 	} );
 
 	it( 'sorts people by name in the client', () => {
