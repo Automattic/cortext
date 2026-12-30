@@ -19,7 +19,6 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
-use Cortext\FieldValues\UrlTitle;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -983,8 +982,10 @@ final class FieldsController {
 	/**
 	 * Changes a field's type without touching row meta. Text-like values can
 	 * add options when moving to select or multiselect, and date fields keep
-	 * their old display format when moving to text. With `status_groups` a
-	 * select target becomes a Status, its options all in To-do; any other
+	 * their old display format when moving to text. Coordinates, addresses, page
+	 * titles, groups and icons stay stored, so changing the type back brings
+	 * them back. With `status_groups` a
+	 * select target becomes a Status, new options in To-do; any other
 	 * target leaves a Status a plain property. Between select and Status only
 	 * the groups change.
 	 *
@@ -1074,12 +1075,9 @@ final class FieldsController {
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );
 		update_post_meta( $field_id, 'type', $target_type );
 		if ( PlaceValue::TYPE === $source_type ) {
-			// Only a place has coordinates and an address; the text stays as
-			// the value.
-			array_map( 'delete_post_meta_by_key', PlaceValue::detail_keys( $field_id ) );
-		}
-		if ( UrlTitle::TYPE === $source_type ) {
-			delete_post_meta_by_key( UrlTitle::key( $field_id ) );
+			update_post_meta( $field_id, PlaceValue::KEPT_META, '1' );
+		} elseif ( PlaceValue::TYPE === $target_type ) {
+			delete_post_meta( $field_id, PlaceValue::KEPT_META );
 		}
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
@@ -1098,22 +1096,34 @@ final class FieldsController {
 	}
 
 	/**
-	 * Turns a field into a Status, with every option in To-do until someone
-	 * moves it, or back into a plain property without groups or icons.
+	 * Turns a field into a Status, or back into a plain property without
+	 * groups or icons. A field that was a Status before gets its groups and
+	 * icons back; any other option starts in To-do.
 	 *
 	 * @param int  $field_id  Field post ID.
 	 * @param bool $is_status Whether the field becomes a Status.
 	 */
 	private function set_status_groups( int $field_id, bool $is_status ): void {
+		$options = $this->existing_options( $field_id );
 		if ( $is_status ) {
+			$prior = json_decode( (string) get_post_meta( $field_id, OptionGroups::PRIOR_META_KEY, true ), true );
+			foreach ( $options as $index => $option ) {
+				$options[ $index ] += $prior[ $option['value'] ] ?? array();
+			}
 			update_post_meta( $field_id, OptionGroups::META_KEY, '1' );
+			delete_post_meta( $field_id, OptionGroups::PRIOR_META_KEY );
 		} else {
+			$prior = array();
+			foreach ( $options as $option ) {
+				$prior[ $option['value'] ] = array_intersect_key( $option, array_flip( array( 'group', 'icon' ) ) );
+			}
+			update_post_meta( $field_id, OptionGroups::PRIOR_META_KEY, wp_slash( MetaJson::encode( $prior ) ) );
 			delete_post_meta( $field_id, OptionGroups::META_KEY );
 		}
 		update_post_meta(
 			$field_id,
 			'options',
-			wp_slash( MetaJson::encode( OptionGroups::assign( $this->existing_options( $field_id ), $is_status ) ) )
+			wp_slash( MetaJson::encode( OptionGroups::assign( $options, $is_status ) ) )
 		);
 	}
 

@@ -26,6 +26,12 @@ final class OptionGroups {
 	public const META_KEY = 'status_groups';
 
 	/**
+	 * Field meta with the group and icon each option had when the property
+	 * stopped being a Status, by option value.
+	 */
+	public const PRIOR_META_KEY = 'prior_status_groups';
+
+	/**
 	 * Group ids in workflow order. The interface owns their names.
 	 */
 	public const IDS = array( 'todo', 'in_progress', 'done' );

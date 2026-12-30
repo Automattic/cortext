@@ -15,6 +15,7 @@ use Cortext\Formula\LiveValues;
 use Cortext\Formula\Materializer;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\UrlTitle;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -4392,21 +4393,88 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'number', get_post_meta( $field_id, 'type', true ) );
 	}
 
-	public function test_convert_place_to_text_keeps_the_text_and_drops_the_coordinates(): void {
+	public function test_convert_place_to_text_and_back_keeps_the_address_and_coordinates(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
-		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'offices', array( 'Madrid' ) );
-		update_post_meta( $field_id, 'type', PlaceValue::TYPE );
-		update_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+		[ $field_id, $row_ids ] = $this->fixture_places( array( 'Madrid' ) );
 
-		$response = $this->convert_field( $field_id, 'text' );
+		$this->assertSame( 200, $this->convert_field( $field_id, 'text' )->get_status() );
+		$this->assertSame( 'Madrid', get_post_meta( $row_ids[0], "field-{$field_id}", true ) );
+
+		$this->assertSame( 200, $this->convert_field( $field_id, PlaceValue::TYPE )->get_status() );
+		$this->assertSame( PlaceValue::TYPE, get_post_meta( $field_id, 'type', true ) );
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), true ) );
+		$this->assertSame( 'Calle Mayor 1', get_post_meta( $row_ids[0], PlaceValue::address_key( $field_id ), true ) );
+	}
+
+	public function test_a_text_edited_after_leaving_place_loses_only_its_own_details(): void {
+		( new PlaceValue() )->register();
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		[ $field_id, $row_ids ] = $this->fixture_places( array( 'Madrid', 'Shop' ) );
+		$coords                 = PlaceValue::coords_key( $field_id );
+		$this->convert_field( $field_id, 'text' );
+
+		update_post_meta( $row_ids[0], "field-{$field_id}", 'Rome' );
+		update_post_meta( $row_ids[1], "field-{$field_id}", 'Shop' );
+		$this->convert_field( $field_id, PlaceValue::TYPE );
+
+		$this->assertSame( '', get_post_meta( $row_ids[0], $coords, true ) );
+		$this->assertSame( '', get_post_meta( $row_ids[0], PlaceValue::address_key( $field_id ), true ) );
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $row_ids[1], $coords, true ) );
+
+		// As a place again, the text and its details are written one by one.
+		update_post_meta( $row_ids[1], "field-{$field_id}", 'Big shop' );
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $row_ids[1], $coords, true ) );
+	}
+
+	public function test_convert_url_to_text_and_back_keeps_the_page_title(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'links', array( 'https://example.com/tent' ) );
+		update_post_meta( $field_id, 'type', UrlTitle::TYPE );
+		UrlTitle::store( $row_ids[0], $field_id, 'https://example.com/tent', 'A good tent' );
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'text' )->get_status() );
+		$this->assertSame( 200, $this->convert_field( $field_id, UrlTitle::TYPE )->get_status() );
+
+		$this->assertSame( 'A good tent', UrlTitle::for_row( $row_ids[0], $field_id )['title'] ?? null );
+	}
+
+	/**
+	 * Groups and icons wait for the property to be a Status again.
+	 *
+	 * @dataProvider data_types_a_status_becomes
+	 *
+	 * @param string $type Type the Status becomes in between.
+	 */
+	public function test_convert_a_status_away_and_back_keeps_groups_and_icons( string $type ): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', "status-back-{$type}" );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+		$options       = json_decode( get_post_meta( $field_id, 'options', true ), true );
+		$options[3]   += array( 'icon' => 'cancelled' );
+		update_post_meta( $field_id, 'options', wp_slash( wp_json_encode( $options ) ) );
+
+		$this->assertSame( 200, $this->convert_field( $field_id, $type )->get_status() );
+		$plain   = json_decode( get_post_meta( $field_id, 'options', true ), true );
+		$plain[] = array(
+			'value' => 'later',
+			'label' => 'Later',
+		);
+		update_post_meta( $field_id, 'options', wp_slash( wp_json_encode( $plain ) ) );
+		$response = $this->convert_field( $field_id, 'select', true );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'Madrid', get_post_meta( $row_ids[0], "field-{$field_id}", true ) );
-		$this->assertSame( array(), get_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), false ) );
+		$back = array_column( $response->get_data()['options'], null, 'value' );
+		$this->assertSame( 'todo', $back['later']['group'], 'An option added meanwhile starts in To-do.' );
+		unset( $back['later'] );
+		$this->assertEquals( array_column( $options, null, 'value' ), $back );
+	}
 
-		$back = $this->convert_field( $field_id, PlaceValue::TYPE );
-		$this->assertSame( 200, $back->get_status() );
-		$this->assertSame( PlaceValue::TYPE, get_post_meta( $field_id, 'type', true ) );
+	public static function data_types_a_status_becomes(): array {
+		return array(
+			'select'      => array( 'select' ),
+			'multiselect' => array( 'multiselect' ),
+			'text'        => array( 'text' ),
+		);
 	}
 
 	public function test_convert_rejects_unsupported_pair(): void {
@@ -5007,6 +5075,22 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		}
 
 		return array( $collection_id, $field_id, $row_ids );
+	}
+
+	/**
+	 * Creates a place property whose documents all have coordinates and an address.
+	 *
+	 * @param string[] $values Row values.
+	 * @return array{0:int,1:int[]} Field id, row ids.
+	 */
+	private function fixture_places( array $values ): array {
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'offices', $values );
+		update_post_meta( $field_id, 'type', PlaceValue::TYPE );
+		foreach ( $row_ids as $row_id ) {
+			update_post_meta( $row_id, PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+			update_post_meta( $row_id, PlaceValue::address_key( $field_id ), 'Calle Mayor 1' );
+		}
+		return array( $field_id, $row_ids );
 	}
 
 	private function create_status_field( int $collection_id ) {

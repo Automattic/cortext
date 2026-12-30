@@ -23,6 +23,12 @@ final class PlaceValue {
 
 	public const TYPE = 'place';
 
+	/**
+	 * Field meta that marks a property that stopped being a place. Its
+	 * documents keep their details, hidden, for when it becomes one again.
+	 */
+	public const KEPT_META = 'place_details_kept';
+
 	private const COORDS_PREFIX = 'place-coords-';
 
 	private const ADDRESS_PREFIX = 'place-address-';
@@ -31,6 +37,35 @@ final class PlaceValue {
 	 * Decimal places kept for each coordinate, about 1 cm.
 	 */
 	private const PRECISION = 7;
+
+	public function register(): void {
+		add_action( 'added_post_meta', array( $this, 'delete_stale' ), 10, 3 );
+		add_action( 'updated_post_meta', array( $this, 'delete_stale' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( $this, 'delete_stale' ), 10, 3 );
+	}
+
+	/**
+	 * Deletes a document's kept details once its text changes, so another
+	 * place never gets them. While the property is a place, the request that
+	 * writes the text decides about its details.
+	 *
+	 * @param int|string[] $meta_id  Meta row ID, or IDs for a deletion.
+	 * @param int          $post_id  Post the meta belongs to.
+	 * @param string       $meta_key Meta key.
+	 */
+	public function delete_stale( $meta_id, $post_id, $meta_key ): void {
+		unset( $meta_id );
+		if (
+			1 !== preg_match( '/^field-([1-9]\d*)$/', (string) $meta_key, $matches )
+			|| ! get_post_meta( (int) $matches[1], self::KEPT_META, true )
+		) {
+			return;
+		}
+		foreach ( self::detail_keys( (int) $matches[1] ) as $key ) {
+			// Not `delete_post_meta()`: for a revision it deletes from its document.
+			delete_metadata( 'post', (int) $post_id, $key );
+		}
+	}
 
 	/**
 	 * Meta key holding a place field's coordinates.

@@ -810,6 +810,36 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( $expected, get_post_meta( $row_id, PlaceValue::coords_key( $place_id ), true ) );
 	}
 
+	/**
+	 * A property that stopped being a place keeps the details of a text that
+	 * the restored version doesn't change.
+	 *
+	 * @testWith ["Tokyo", "35.68,139.69"]
+	 *           ["Lisbon", ""]
+	 *
+	 * @param string $revision_text Text on the revision.
+	 * @param string $expected      Coordinates on the row after the restore.
+	 */
+	public function test_restore_keeps_kept_place_details_while_the_text_is_the_same( string $revision_text, string $expected ): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		( new PlaceValue() )->register();
+
+		$collection_id = $this->create_collection();
+		$field_id      = $this->create_field( 'Where', 'text' );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+		$row_id = $this->create_row( $collection_id );
+		update_post_meta( $row_id, Relations::meta_key( $field_id ), 'Tokyo' );
+		update_post_meta( $row_id, PlaceValue::coords_key( $field_id ), '35.68,139.69' );
+		update_post_meta( $field_id, PlaceValue::KEPT_META, '1' );
+		$revision_id = $this->create_revision( $row_id );
+		$this->add_revision_meta( $revision_id, Relations::meta_key( $field_id ), $revision_text );
+
+		$this->assertSame( 200, $this->restore_revision( $row_id, $revision_id )->get_status() );
+
+		$this->assertSame( $revision_text, get_post_meta( $row_id, Relations::meta_key( $field_id ), true ) );
+		$this->assertSame( $expected, get_post_meta( $row_id, PlaceValue::coords_key( $field_id ), true ) );
+	}
+
 	public function test_revisions_store_place_coordinates(): void {
 		$place_id = $this->create_field( 'Where', PlaceValue::TYPE );
 
