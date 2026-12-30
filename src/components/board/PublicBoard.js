@@ -21,8 +21,16 @@ export default function PublicBoard( { view, layout, fields, rows } ) {
 		() =>
 			boardColumns( rows, groupField, {
 				statusColumns: layout?.statusColumns,
+				reverseColumns: layout?.reverseColumns,
+				hideEmptyColumns: layout?.hideEmptyColumns,
 			} ),
-		[ rows, groupField, layout?.statusColumns ]
+		[
+			rows,
+			groupField,
+			layout?.statusColumns,
+			layout?.reverseColumns,
+			layout?.hideEmptyColumns,
+		]
 	);
 	const cardFields = ( view?.fields ?? [] )
 		.map( ( id ) => fieldsById.get( id ) )

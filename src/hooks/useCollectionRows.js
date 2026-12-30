@@ -7,6 +7,7 @@ import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 import { fetchRemainingRows } from './fetchRemainingRows';
 import useSiteDay from './useSiteDay';
+import { isGroupableField } from '../utils/groupBuckets';
 import { hasUsableFilterValue } from '../utils/filterConditions';
 import { hasRelativeDates } from '../utils/relativeDates';
 import { sortFromList, sortList } from '../utils/viewSorts';
@@ -61,13 +62,27 @@ function isServerSupportedSort( sort, fieldInfo ) {
 	);
 }
 
-// A grouped view needs its rows ordered by the grouped field first, or
-// DataViews opens a group each time a new value shows up in the page.
-function isServerSupportedGroup( groupBy, fieldInfo ) {
+// A grouped view needs its rows group by group, or DataViews opens a group
+// each time a new value shows up in the page.
+function isServerSupportedGroup( groupBy, fields ) {
+	return (
+		! groupBy?.field ||
+		isGroupableField( fields.find( ( { id } ) => id === groupBy.field ) )
+	);
+}
+
+function addGroupArgs( args, groupBy ) {
 	if ( ! groupBy?.field ) {
-		return true;
+		return;
 	}
-	return fieldInfo.get( groupBy.field )?.sortable === true;
+	args[ 'group[field]' ] = groupBy.field;
+	args[ 'group[direction]' ] = groupBy.direction === 'desc' ? 'desc' : 'asc';
+	if ( groupBy.granularity ) {
+		args[ 'group[granularity]' ] = groupBy.granularity;
+	}
+	Object.entries( groupBy.range ?? {} ).forEach( ( [ key, number ] ) => {
+		args[ `group[range][${ key }]` ] = number;
+	} );
 }
 
 function viewForServer( view ) {
@@ -254,7 +269,7 @@ function addFilterArgs( args, prefix, filter ) {
 	addValueArgs( args, prefix, filter.value );
 }
 
-function buildClientQueryArgs( collectionId, filters ) {
+function buildClientQueryArgs( collectionId, filters, groupBy ) {
 	const args = {
 		trait: collectionId,
 		context: 'edit',
@@ -264,6 +279,7 @@ function buildClientQueryArgs( collectionId, filters ) {
 	filters.forEach( ( filter, i ) => {
 		addFilterArgs( args, `filters[${ i }]`, filter );
 	} );
+	addGroupArgs( args, groupBy );
 	return args;
 }
 
@@ -277,7 +293,7 @@ export function buildQueryArgs( collectionId, view, fields = [] ) {
 			)
 		);
 	}
-	if ( ! isServerSupportedGroup( view?.groupBy, fieldInfo ) ) {
+	if ( ! isServerSupportedGroup( view?.groupBy, fields ) ) {
 		serverView.groupBy = null;
 	}
 	return buildServerQueryArgs(
@@ -350,11 +366,7 @@ function buildServerQueryArgs( collectionId, view, filters = [], fields = [] ) {
 			} );
 	}
 
-	if ( view?.groupBy?.field ) {
-		args[ 'group[field]' ] = view.groupBy.field;
-		args[ 'group[direction]' ] =
-			view.groupBy.direction === 'desc' ? 'desc' : 'asc';
-	}
+	addGroupArgs( args, view?.groupBy );
 
 	filters.forEach( ( filter, i ) => {
 		addFilterArgs( args, `filters[${ i }]`, filter );
@@ -452,10 +464,11 @@ export function buildQueryPlan(
 ) {
 	const fieldInfo = fieldInfoMap( fields );
 	const filterResult = serverFilterResult( view?.filters, fieldInfo );
+	const hasServerGroups = isServerSupportedGroup( view?.groupBy, fields );
 	const canUseServer =
 		! options.forceClient &&
 		isServerSupportedSort( view?.sort, fieldInfo ) &&
-		isServerSupportedGroup( view?.groupBy, fieldInfo ) &&
+		hasServerGroups &&
 		! filterResult.hasUnsupported;
 
 	// A view that nests sub-items reads its top level here, and each open
@@ -469,7 +482,11 @@ export function buildQueryPlan(
 			args: {
 				...buildClientQueryArgs(
 					collectionId,
-					filterResult.hasUnsupported ? [] : filterResult.filters
+					filterResult.hasUnsupported ? [] : filterResult.filters,
+					// A board and a calendar make groups of their own.
+					hasServerGroups && ! options.forceClient
+						? view?.groupBy
+						: null
 				),
 				...level,
 			},
@@ -566,7 +583,10 @@ export default function useCollectionRows(
 	const loadedQueryKeyRef = useRef( null );
 	const patchSeqRef = useRef( 0 );
 	const patchesRef = useRef( [] );
-	const day = useSiteDay( hasRelativeDates( view?.filters ) );
+	const day = useSiteDay(
+		hasRelativeDates( view?.filters ) ||
+			view?.groupBy?.granularity === 'relative'
+	);
 	const queryPlan = collectionId
 		? buildQueryPlan( collectionId, view, fields, options )
 		: null;

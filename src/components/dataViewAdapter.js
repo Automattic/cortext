@@ -37,14 +37,27 @@ function cloneLayout( layout ) {
 	return isObject( layout ) ? { ...layout } : {};
 }
 
+/**
+ * How a saved view groups, whichever shape it was saved with: older views
+ * keep only the field, in `groupByField`.
+ *
+ * @param {Object} view Saved view.
+ * @return {?Object} `groupBy`.
+ */
+export function savedGroupBy( view ) {
+	if ( view?.groupBy !== undefined ) {
+		return view.groupBy;
+	}
+	return typeof view?.groupByField === 'string' && view.groupByField
+		? { field: view.groupByField, direction: 'asc' }
+		: undefined;
+}
+
 function withoutUnsupportedDataViewsState( view ) {
 	const next = { ...view };
-	if (
-		! Object.prototype.hasOwnProperty.call( next, 'groupBy' ) &&
-		typeof next.groupByField === 'string' &&
-		next.groupByField
-	) {
-		next.groupBy = { field: next.groupByField, direction: 'asc' };
+	const groupBy = savedGroupBy( view );
+	if ( groupBy !== undefined ) {
+		next.groupBy = groupBy;
 	}
 	delete next.groupByField;
 	for ( const key of INFINITE_SCROLL_KEYS ) {
@@ -150,8 +163,8 @@ function layoutForGridDataViews( layout ) {
 }
 
 // A board column is as wide as a grid card, so the grid's preview size and
-// density options size the board too. `groupField` and `statusColumns` are the
-// board's own settings, which DataViews never sees.
+// density options size the board too. The rest are the board's own settings,
+// which DataViews never sees.
 function layoutForBoard( layout ) {
 	const sourceLayout = cloneLayout( layout );
 	const nextLayout = layoutForGridDataViews( sourceLayout );
@@ -164,6 +177,11 @@ function layoutForBoard( layout ) {
 	}
 	if ( BOARD_STATUS_COLUMNS.includes( sourceLayout.statusColumns ) ) {
 		nextLayout.statusColumns = sourceLayout.statusColumns;
+	}
+	for ( const key of [ 'reverseColumns', 'hideEmptyColumns' ] ) {
+		if ( sourceLayout[ key ] === true ) {
+			nextLayout[ key ] = true;
+		}
 	}
 
 	return nextLayout;
@@ -416,7 +434,7 @@ function mergeViewChange( previousView, nextView, nextType ) {
 
 	if ( Object.prototype.hasOwnProperty.call( nextView ?? {}, 'groupBy' ) ) {
 		next.groupBy = restoreGroupBucket(
-			previousView?.groupBy,
+			savedGroupBy( previousView ),
 			next.groupBy
 		);
 	}

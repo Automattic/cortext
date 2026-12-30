@@ -254,7 +254,7 @@ describe( 'dataViewAdapter', () => {
 		const renderedView = adaptViewForDataViews( legacyView );
 
 		expect( renderedView.groupBy ).toEqual( {
-			field: 'field-2',
+			field: 'group-bucket:field-2',
 			direction: 'asc',
 		} );
 		expect( renderedView.groupByField ).toBeUndefined();
@@ -549,6 +549,27 @@ describe( 'dataViewAdapter', () => {
 			expect( next.groupBy ).toEqual( boardView.groupBy );
 			expect( next.page ).toBe( 2 );
 			expect( next.perPage ).toBe( 25 );
+		} );
+
+		it( 'keeps the order of its columns and whether empty ones show', () => {
+			const set = ( view, settings ) =>
+				mergeDataViewsChange( view, {
+					...adaptViewForDataViews( view ),
+					layout: { ...view.layout, ...settings },
+				} );
+			const hidden = set( boardView, {
+				hideEmptyColumns: true,
+				reverseColumns: true,
+			} );
+
+			expect( hidden.layoutByType.board ).toMatchObject( {
+				groupField: 'field-2',
+				hideEmptyColumns: true,
+				reverseColumns: true,
+			} );
+			expect(
+				set( hidden, { hideEmptyColumns: false } ).layout
+			).not.toHaveProperty( 'hideEmptyColumns' );
 		} );
 
 		it( 'switches between the board and the grid without mixing their settings', () => {

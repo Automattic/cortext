@@ -216,10 +216,21 @@ final class RowsController {
 							'type'       => 'object',
 							'default'    => null,
 							'properties' => array(
-								'field'     => array( 'type' => 'string' ),
-								'direction' => array(
+								'field'       => array( 'type' => 'string' ),
+								'direction'   => array(
 									'type' => 'string',
 									'enum' => array( 'asc', 'desc' ),
+								),
+								// How dates, text and a Status gather, see RowsGroups.
+								'granularity' => array( 'type' => 'string' ),
+								// Ranges of numbers.
+								'range'       => array(
+									'type'       => 'object',
+									'properties' => array(
+										'start' => array( 'type' => 'number' ),
+										'end'   => array( 'type' => 'number' ),
+										'size'  => array( 'type' => 'number' ),
+									),
 								),
 							),
 						),
@@ -413,7 +424,7 @@ final class RowsController {
 			$group_by      = $published['view']['groupBy'] ?? null;
 			$request->set_param( 'filters', $prepared['filters'] );
 			$request->set_param( 'sort', DataView::server_order( $published['view']['sort'] ?? null, $field_schema ) );
-			$request->set_param( 'group', isset( $public_keys[ $group_by['field'] ?? '' ] ) ? DataView::server_order( $group_by, $field_schema ) : null );
+			$request->set_param( 'group', isset( $public_keys[ $group_by['field'] ?? '' ] ) ? RowsGroups::from_view( $group_by, $field_schema ) : null );
 		}
 
 		// How documents nest is one more thing only some views show.
@@ -485,13 +496,12 @@ final class RowsController {
 			return $sort_validation;
 		}
 
-		$group_validation = $row_query->validate_sort(
-			$request->get_param( 'group' ),
-			$field_schema,
-			$collection_id
-		);
-		if ( is_wp_error( $group_validation ) ) {
-			return $group_validation;
+		$group = RowsGroups::from_view( $request->get_param( 'group' ), $field_schema );
+		if ( null === $group ) {
+			$group_validation = $row_query->validate_sort( $request->get_param( 'group' ), $field_schema, $collection_id );
+			if ( is_wp_error( $group_validation ) ) {
+				return $group_validation;
+			}
 		}
 
 		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
@@ -509,11 +519,9 @@ final class RowsController {
 					// documents this reader can't see.
 					return RowsFilterQuery::nothing_clause();
 				}
-				$value_of = match ( true ) {
-					$is_rollup => $this->rollup_filter_reader( $field_key, $live ),
-					null !== $live && $this->field_key_is_volatile_formula( $field_key ) => fn( WP_Post $post ): mixed => $live->value( $post, $this->field_id_from_key( $field_key ) ),
-					default => null,
-				};
+				// On a published page a filter is its author's, who saw every
+				// document a rollup counts.
+				$value_of = $this->calculated_value_reader( $field_key, $live, false );
 				if ( null === $value_of ) {
 					return null;
 				}
@@ -573,8 +581,10 @@ final class RowsController {
 		// postmeta query.
 		$skip_index  = $live_filters || $filter_schema !== $field_schema || ( null !== $live && '' !== $search );
 		$page_ids    = null;
-		$live_orders = null === $live ? array() : $this->live_formula_orders( $request->get_param( 'group' ), $request->get_param( 'sort' ) );
-		if ( count( $live_orders ) > 0 ) {
+		$row_groups  = array();
+		$gathers     = RowsGroups::gathers( $group, $field_schema );
+		$live_orders = null === $live ? array() : $this->live_formula_orders( $gathers ? null : $group, $request->get_param( 'sort' ) );
+		if ( $gathers || count( $live_orders ) > 0 ) {
 			$failed       = null;
 			$matching_ids = function ( mixed $sort ) use ( $request, $row_query, $field_schema, $where_sql, $filter_sql, $collection_id, $row_statuses, $search, &$failed ): array {
 				$all = clone $request;
@@ -589,14 +599,39 @@ final class RowsController {
 				}
 				return array_map( 'intval', $query->posts );
 			};
-			$ids          = $this->ids_in_live_order( $collection_id, $live_orders, $live, $matching_ids );
+			$ids          = count( $live_orders ) > 0
+				? $this->ids_in_live_order( $collection_id, $live_orders, $live, $matching_ids )
+				: $matching_ids( $request->get_param( 'sort' ) );
 			if ( null !== $failed ) {
 				return $failed;
 			}
+			$total = count( $ids );
+			if ( $gathers ) {
+				$calculated = null;
+				$value_of   = $this->calculated_value_reader( $group['field'], $live, ! $is_edit );
+				if ( null !== $value_of ) {
+					$calculated = array();
+					$this->each_row_with_links(
+						$collection_id,
+						$ids,
+						static function ( WP_Post $post ) use ( $value_of, &$calculated ): void {
+							$calculated[ $post->ID ] = self::as_stored( $value_of( $post ) );
+						}
+					);
+				}
+				$row_groups = ( new RowsGroups( $group, $field_schema[ $group['field'] ], $collection_id, ! $is_edit ) )->places( $ids, $calculated );
+				$ids        = array_column( $row_groups, 0 );
+				if ( 'ids' === $shape ) {
+					$ids = array_values( array_unique( $ids ) );
+				}
+			}
+			// A row in several groups takes a place in each, so there can be
+			// more pages than the rows in the total fill.
 			$per_page    = max( 1, (int) $request->get_param( 'per_page' ) );
-			$total       = count( $ids );
-			$total_pages = (int) ceil( $total / $per_page );
-			$page_ids    = array_slice( $ids, ( max( 1, (int) $request->get_param( 'page' ) ) - 1 ) * $per_page, $per_page );
+			$offset      = ( max( 1, (int) $request->get_param( 'page' ) ) - 1 ) * $per_page;
+			$total_pages = (int) ceil( count( $ids ) / $per_page );
+			$page_ids    = array_slice( $ids, $offset, $per_page );
+			$row_groups  = array_slice( $row_groups, $offset, $per_page );
 		}
 
 		if ( 'ids' === $shape ) {
@@ -681,7 +716,7 @@ final class RowsController {
 
 		if ( null !== $page_ids ) {
 			_prime_post_caches( $page_ids, false, true );
-			$posts = array_map( 'get_post', $page_ids );
+			$posts = array_map( 'get_post', array_values( array_unique( $page_ids ) ) );
 		} else {
 			$sidecar_result = $skip_index ? null : ( new FieldValueReadQuery() )->query_rows(
 				$collection_id,
@@ -758,6 +793,10 @@ final class RowsController {
 			},
 			$posts
 		);
+		if ( count( $row_groups ) > 0 ) {
+			$rows_by_id = array_column( $rows, null, 'id' );
+			$rows       = array_map( static fn( array $place ): array => $rows_by_id[ $place[0] ] + array( 'group' => $place[1] ), $row_groups );
+		}
 
 		$response = array(
 			'rows'       => $rows,
@@ -850,7 +889,7 @@ final class RowsController {
 		}
 
 		$request->set_param( 'sort', DataView::server_order( $view['sort'] ?? null, $schema ) );
-		$request->set_param( 'group', DataView::server_order( $view['groupBy'] ?? null, $schema ) );
+		$request->set_param( 'group', RowsGroups::from_view( $view['groupBy'] ?? null, $schema ) );
 		$request->set_param( 'filters', is_array( $view['filters'] ?? null ) ? $view['filters'] : array() );
 		return $entry;
 	}
@@ -868,7 +907,7 @@ final class RowsController {
 			// A view that moves with today shows other rows from midnight on.
 			$response->header(
 				'Cache-Control',
-				RelativeDate::in_filters( $request->get_param( 'filters' ) )
+				RelativeDate::in_filters( $request->get_param( 'filters' ) ) || RowsGroups::moves_with_today( $request->get_param( 'group' ) )
 					? 'public, max-age=' . min( 60, RelativeDate::seconds_left_today() )
 					: 'public, max-age=60, stale-while-revalidate=300'
 			);
@@ -3106,18 +3145,25 @@ final class RowsController {
 	}
 
 	/**
-	 * Reads a row's rollup for a filter, as the app shows it: on a published
-	 * page the filter is its author's, who saw those values.
+	 * Reads a row's value for a property that isn't stored: a rollup, or a
+	 * formula calculated for the reader. Null for the ones the database has.
 	 *
-	 * @param string          $field_key Rollup field key.
-	 * @param LiveValues|null $live      Request memo, when formulas are calculated for the reader.
-	 * @return callable(WP_Post):mixed
+	 * @param string          $field_key   Field key.
+	 * @param LiveValues|null $live        Request memo, when formulas are calculated for the reader.
+	 * @param bool            $public_view Whether rollups leave out what a public read does.
+	 * @return (callable(WP_Post):mixed)|null
 	 */
-	private function rollup_filter_reader( string $field_key, ?LiveValues $live ): callable {
-		$field_id           = $this->field_id_from_key( $field_key );
-		$ctx                = new RowFormatContext();
-		$ctx->live_formulas = $live;
-		return fn( WP_Post $post ): mixed => $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+	private function calculated_value_reader( string $field_key, ?LiveValues $live, bool $public_view ): ?callable {
+		$field_id = $this->field_id_from_key( $field_key );
+		if ( 'rollup' === $this->field_type_of_key( $field_key ) ) {
+			$ctx                = new RowFormatContext();
+			$ctx->live_formulas = $live;
+			$ctx->public_view   = $public_view;
+			return fn( WP_Post $post ): mixed => $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+		}
+		return null !== $live && $this->field_key_is_volatile_formula( $field_key )
+			? static fn( WP_Post $post ): mixed => $live->value( $post, $field_id )
+			: null;
 	}
 
 	/**

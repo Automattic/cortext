@@ -27,6 +27,13 @@ final class Test_Published_Views extends TestCase {
 
 	private static string $amount = '';
 
+	/** What the last page read brought. */
+	private array $last_rows = array();
+
+	private array $last_init = array();
+
+	private string $last_cache = '';
+
 	public static function setUpBeforeClass(): void {
 		wp_set_current_user( 1 );
 		self::$collection_id = self::create_document( 'Plans', 'private' );
@@ -185,10 +192,61 @@ final class Test_Published_Views extends TestCase {
 		update_post_meta( self::$collection_id, '_cortext_published_on_pages', 1 );
 	}
 
-	private function publish_view( string $type, string $operator, mixed $value, string $field = '' ): int {
+	/**
+	 * Groups name related documents, so a visitor gets only the ones they
+	 * could open the collection of.
+	 */
+	public function test_groups_never_name_documents_visitors_cannot_open(): void {
+		wp_set_current_user( 1 );
+		$clients  = self::create_document( 'Clients', 'private' );
+		$secret   = self::create_document( 'Secret client', 'private' );
+		$draft    = self::create_document( 'Draft client', 'draft' );
+		$relation = self::create_property( 'relation' );
+		update_post_meta( (int) substr( $relation, 6 ), 'related_collection_id', $clients );
+		$open_two = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'title'       => 'Open two',
+			)
+		)[0]->ID;
+		add_post_meta( $open_two, $relation, (string) $secret );
+		add_post_meta( $open_two, $relation, (string) $draft );
+		wp_set_current_user( 0 );
+
+		$page_id = $this->publish_view( 'table', 'is', 'open', '', array( 'groupBy' => array( 'field' => $relation ) ) );
+		$this->assertSame( array( 'Open page', 'Open one', 'Open two' ), $this->rows_of( $page_id ) );
+		$this->assertStringNotContainsString( 'client', (string) wp_json_encode( $this->last_rows ) );
+
+		$publish = array(
+			'ID'          => $clients,
+			'post_status' => 'publish',
+		);
+		wp_set_current_user( 1 );
+		PublishedOnPages::publish_with_page( static fn() => wp_update_post( $publish ) );
+		wp_set_current_user( 0 );
+		$this->rows_of( $page_id );
+		$this->assertSame( array( 'Secret client', null, null ), array_map( static fn( array $row ): ?string => $row['group']['label'] ?? null, $this->last_rows ) );
+	}
+
+	public function test_groups_that_move_with_today_are_not_kept_past_midnight(): void {
+		$group = array(
+			'field'       => 'created_at',
+			'granularity' => 'relative',
+		);
+		$rows  = $this->rows_of( $this->publish_view( 'table', 'is', 'open', '', array( 'groupBy' => $group ) ) );
+
+		$this->assertCount( 3, $rows );
+		$this->assertSame( 'today', $this->last_rows[0]['group']['value'] );
+		$this->assertTrue( $this->last_init['daily'] );
+		$this->assertGreaterThan( time(), $this->last_init['firstPage']['until'] );
+		$this->assertStringNotContainsString( 'stale-while-revalidate', $this->last_cache );
+	}
+
+	private function publish_view( string $type, string $operator, mixed $value, string $field = '', array $settings = array() ): int {
 		$attributes = array(
 			'collectionId' => self::$collection_id,
-			'view'         => array(
+			'view'         => $settings + array(
 				'type'         => $type,
 				'fields'       => array( 'title' ),
 				'fieldsByType' => array( $type => array() ),
@@ -230,7 +288,10 @@ final class Test_Published_Views extends TestCase {
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 		$this->assertStringNotContainsString( self::$status, (string) wp_json_encode( $response->get_data() ) );
 		$this->assertArrayHasKey( PublishedView::PARAM, $init['query'] );
-		$rows = $response->get_data()['rows'];
+		$rows             = $response->get_data()['rows'];
+		$this->last_rows  = $rows;
+		$this->last_init  = $init;
+		$this->last_cache = $response->get_headers()['Cache-Control'] ?? '';
 		if ( null !== $init['firstPage'] ) {
 			$this->assertSame( array_column( $rows, 'id' ), array_column( $init['firstPage']['rows'], 'id' ) );
 		}
