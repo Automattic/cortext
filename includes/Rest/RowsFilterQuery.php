@@ -16,6 +16,7 @@ use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\Relations;
+use DateTimeImmutable;
 use WP_Error;
 
 final class RowsFilterQuery {
@@ -812,14 +813,14 @@ final class RowsFilterQuery {
 			if ( is_wp_error( $range ) ) {
 				return $range;
 			}
-			return $this->meta_clause( $key, 'OVERLAPS', $range );
+			return $this->date_clause( $key, $type, 'OVERLAPS', $range );
 		}
 		if ( ( 'on' === $operator || 'is' === $operator ) && 'datetime' === $type ) {
 			$bounds = $this->site_day_bounds( $value, $operator );
 			if ( is_wp_error( $bounds ) ) {
 				return $bounds;
 			}
-			return $this->meta_clause( $key, 'OVERLAPS', $bounds );
+			return $this->date_clause( $key, $type, 'OVERLAPS', $bounds );
 		}
 		if ( 'on' === $operator || 'is' === $operator ) {
 			$day = $this->date_day_value( $value, $operator );
@@ -835,10 +836,35 @@ final class RowsFilterQuery {
 		}
 
 		return match ( $operator ) {
-			'before' => $this->meta_clause( $key, 'STARTS_BEFORE', $date ),
-			'after' => $this->meta_clause( $key, 'STARTS_AFTER', $date ),
+			'before' => $this->date_clause( $key, $type, 'STARTS_BEFORE', $date ),
+			'after' => $this->date_clause( $key, $type, 'STARTS_AFTER', $date ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};
+	}
+
+	/**
+	 * Clause that compares stored dates as text. A datetime property that used
+	 * to be a date still holds days (`2026-03-10`), which start at midnight on
+	 * the site's clock and can't be compared with moments in UTC, so its
+	 * clause also carries the days to compare those with.
+	 *
+	 * @param string          $key     Field meta key.
+	 * @param string          $type    `date` or `datetime`.
+	 * @param string          $compare `OVERLAPS`, `STARTS_BEFORE` or `STARTS_AFTER`.
+	 * @param string|string[] $value   Stored form of the date, or of `[from, to]`.
+	 */
+	private function date_clause( string $key, string $type, string $compare, string|array $value ): array|WP_Error {
+		$clause = $this->meta_clause( $key, $compare, $value );
+		if ( 'datetime' !== $type || is_wp_error( $clause ) ) {
+			return $clause;
+		}
+
+		$day = static fn( string $moment, bool $round_up ): string => DateTimeValue::site_day( new DateTimeImmutable( $moment ), $round_up );
+
+		$clause['days'] = is_array( $value )
+			? array( $day( $value[0], true ), $day( $value[1], false ) )
+			: $day( $value, 'STARTS_BEFORE' === $compare );
+		return $clause;
 	}
 
 	private function select_filter_sql( string $key, string $operator, mixed $value ): array|WP_Error {
