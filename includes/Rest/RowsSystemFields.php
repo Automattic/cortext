@@ -103,16 +103,12 @@ final class RowsSystemFields {
 			if ( ! is_array( $value ) || count( $value ) !== 2 ) {
 				return self::invalid( __( 'Operator "between" requires exactly two values.', 'cortext' ) );
 			}
-			$start = self::gmt_datetime( $value[0] );
-			$end   = self::gmt_datetime( $value[1] );
-			if ( is_wp_error( $start ) ) {
-				return $start;
-			}
-			if ( is_wp_error( $end ) ) {
-				return $end;
+			$range = is_scalar( $value[0] ) && is_scalar( $value[1] ) ? DateTimeValue::range( (string) $value[0], (string) $value[1] ) : null;
+			if ( null === $range ) {
+				return self::invalid( __( 'Datetime filter value must be parseable.', 'cortext' ) );
 			}
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			return $wpdb->prepare( "{$column} BETWEEN %s AND %s", min( $start, $end ), max( $start, $end ) );
+			return $wpdb->prepare( "{$column} BETWEEN %s AND %s", $range[0]->format( 'Y-m-d H:i:s' ), $range[1]->format( 'Y-m-d H:i:s' ) );
 		}
 
 		if ( 'is' === $operator || 'on' === $operator ) {

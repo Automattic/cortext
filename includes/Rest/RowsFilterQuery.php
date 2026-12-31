@@ -1080,6 +1080,10 @@ final class RowsFilterQuery {
 		if ( is_wp_error( $end ) ) {
 			return $end;
 		}
+		if ( 'datetime' === $type ) {
+			$range = DateTimeValue::range( (string) $value[0], (string) $value[1] );
+			return array( $range[0]->format( DATE_RFC3339 ), $range[1]->format( DATE_RFC3339 ) );
+		}
 		return $start <= $end ? array( $start, $end ) : array( $end, $start );
 	}
 

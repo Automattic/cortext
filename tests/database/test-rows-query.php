@@ -401,6 +401,124 @@ final class Test_Rows_Query extends TestCase {
 		);
 	}
 
+	/**
+	 * @dataProvider last_days
+	 *
+	 * @param string $zone    Site time zone.
+	 * @param string $first   First day of the range.
+	 * @param string $last    Last day of the range.
+	 * @param string $next    Day after the last one.
+	 * @param bool   $indexed Whether the index answers.
+	 */
+	public function test_between_counts_the_whole_last_day( string $zone, string $first, string $last, string $next, bool $indexed ): void {
+		global $wpdb;
+
+		update_option( 'timezone_string', $zone );
+		$collection_id      = self::create_collection( 'Deliveries' );
+		self::$keys['when'] = self::create_property( $collection_id, 'when', 'datetime' );
+		foreach (
+			array(
+				'First, 0:00'    => "{$first}T00:00:00",
+				'Last, 9:00'     => "{$last}T09:00:00",
+				'Last, 23:59:59' => "{$last}T23:59:59",
+				'Next, 0:00'     => "{$next}T00:00:00",
+			) as $title => $time
+		) {
+			$row_id = self::create_row( $collection_id, $title, array( 'when' => (string) DateTimeValue::normalize( $time ) ) );
+			$gmt    = DateTimeValue::moment( $time )->format( 'Y-m-d H:i:s' );
+			$wpdb->update(
+				$wpdb->posts,
+				array(
+					'post_date_gmt'     => $gmt,
+					'post_modified_gmt' => $gmt,
+				),
+				array( 'ID' => $row_id )
+			);
+			clean_post_cache( $row_id );
+		}
+		( new FieldValueIndex() )->flush_pending_sync();
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+
+		$titles = array();
+		foreach ( array( 'when', 'created_at', 'modified_at' ) as $field ) {
+			$between = static fn( string $from, string $to ): array => array(
+				'field'    => $field,
+				'operator' => 'between',
+				'value'    => array( $from, $to ),
+			);
+			$or      = array(
+				'relation' => 'OR',
+				'filters'  => array(
+					$between( $first, $last ),
+					array(
+						'field'    => 'title',
+						'operator' => 'is',
+						'value'    => 'Nothing',
+					),
+				),
+			);
+			foreach (
+				array(
+					'days'           => array( 'filters' => array( $between( $first, $last ) ) ),
+					'days, reversed' => array( 'filters' => array( $between( $last, $first ) ) ),
+					'one day'        => array( 'filters' => array( $between( $last, $last ) ) ),
+					'with a search'  => array(
+						'filters' => array( $between( $first, $last ) ),
+						'search'  => 'Last',
+					),
+					'in an OR group' => array( 'filters' => array( $or ) ),
+					'to an hour'     => array( 'filters' => array( $between( $first, "{$last}T12:00:00" ) ) ),
+					'to midnight'    => array( 'filters' => array( $between( $first, "{$last}T00:00:00" ) ) ),
+				) as $name => $params
+			) {
+				$titles[ $field ][ $name ] = $this->titles( array( 'trait' => $collection_id ) + $params );
+			}
+		}
+		update_option( 'timezone_string', '' );
+
+		$expected = array(
+			'days'           => array( 'First, 0:00', 'Last, 9:00', 'Last, 23:59:59' ),
+			'days, reversed' => array( 'First, 0:00', 'Last, 9:00', 'Last, 23:59:59' ),
+			'one day'        => array( 'Last, 9:00', 'Last, 23:59:59' ),
+			'with a search'  => array( 'Last, 9:00', 'Last, 23:59:59' ),
+			'in an OR group' => array( 'First, 0:00', 'Last, 9:00', 'Last, 23:59:59' ),
+			'to an hour'     => array( 'First, 0:00', 'Last, 9:00' ),
+			'to midnight'    => array( 'First, 0:00' ),
+		);
+		$this->assertSame(
+			array(
+				'when'        => $expected,
+				'created_at'  => $expected,
+				'modified_at' => $expected,
+			),
+			$titles
+		);
+	}
+
+	/**
+	 * Includes the days when the clocks go forward and back.
+	 *
+	 * @return array<string,array{0:string,1:string,2:string,3:string,4:bool}>
+	 */
+	public static function last_days(): array {
+		$sets = array();
+		foreach (
+			array(
+				'UTC'              => array( 'UTC', '2026-03-09', '2026-03-10', '2026-03-11' ),
+				'New York'         => array( 'America/New_York', '2026-12-09', '2026-12-10', '2026-12-11' ),
+				'New York, spring' => array( 'America/New_York', '2026-03-07', '2026-03-08', '2026-03-09' ),
+				'New York, autumn' => array( 'America/New_York', '2026-10-31', '2026-11-01', '2026-11-02' ),
+				'Madrid'           => array( 'Europe/Madrid', '2026-06-09', '2026-06-10', '2026-06-11' ),
+				'Madrid, spring'   => array( 'Europe/Madrid', '2026-03-28', '2026-03-29', '2026-03-30' ),
+				'Madrid, autumn'   => array( 'Europe/Madrid', '2026-10-24', '2026-10-25', '2026-10-26' ),
+			) as $name => $days
+		) {
+			$sets[ "{$name}, post meta" ] = array( ...$days, false );
+			$sets[ "{$name}, index" ]     = array( ...$days, true );
+		}
+		return $sets;
+	}
+
 	public function test_search_puts_the_exact_title_first(): void {
 		$collection_id = self::create_collection( 'Searched' );
 		self::create_row( $collection_id, 'Plan for May' );
