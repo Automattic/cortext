@@ -2405,6 +2405,11 @@ final class Importer {
 
 			if ( $changed ) {
 				foreach ( $multi_values as $key => $items ) {
+					// Writing the same list again would count as an edit and
+					// delete the place details kept for its text.
+					if ( get_post_meta( $row_id, $key, false ) === $items ) {
+						continue;
+					}
 					delete_post_meta( $row_id, $key );
 					foreach ( $items as $item ) {
 						add_post_meta( $row_id, $key, wp_slash( $item ) );

@@ -4735,6 +4735,51 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( array(), get_post_meta( $this->row_id( $page ), $coords, false ) );
 	}
 
+	public function test_a_place_made_a_list_in_cortext_keeps_its_details_until_its_text_changes(): void {
+		( new PlaceValue() )->register();
+		$fields = new FieldsController();
+		$type   = static function ( int $field_id, string $type ) use ( $fields ): void {
+			$request = new WP_REST_Request( 'POST' );
+			$request->set_param( 'field_id', $field_id );
+			$request->set_param( 'type', $type );
+			$fields->convert( $request );
+		};
+		$page   = self::row_page_id( 1, 1 );
+
+		$this->schema['Office']          = array(
+			'id'    => 'plce',
+			'type'  => 'place',
+			'place' => array(),
+		);
+		$this->values[ $page ]['Office'] = array(
+			'id'    => 'plce',
+			'type'  => 'place',
+			'place' => array(
+				'name'    => 'Prado',
+				'address' => 'Calle de Ruiz de Alarcon 23',
+				'lat'     => 40.4138,
+				'lon'     => -3.6921,
+			),
+		);
+		$done                            = $this->import_all();
+		$office                          = $this->field_for( $done['document_id'], 'plce' );
+		$row_id                          = $this->row_id( $page );
+		$address                         = PlaceValue::address_key( $office );
+		$type( $office, 'multiselect' );
+
+		$this->titles[ $page ] = 'Renamed in Notion';
+		$this->import_all();
+		$this->assertSame( 'Renamed in Notion', get_post_field( 'post_title', $row_id ) );
+		$this->assertSame( array( 'Prado' ), get_post_meta( $row_id, "field-{$office}", false ) );
+		$this->assertSame( 'Calle de Ruiz de Alarcon 23', get_post_meta( $row_id, $address, true ) );
+		$this->assertSame( '40.4138,-3.6921', get_post_meta( $row_id, PlaceValue::coords_key( $office ), true ) );
+
+		$this->values[ $page ]['Office']['place']['name'] = 'Thyssen';
+		$this->import_all();
+		$this->assertSame( array( 'Thyssen' ), get_post_meta( $row_id, "field-{$office}", false ) );
+		$this->assertSame( '', get_post_meta( $row_id, $address, true ) );
+	}
+
 	public function test_a_list_made_a_place_in_cortext_keeps_its_coordinates_on_reimport(): void {
 		$page = self::row_page_id( 1, 1 );
 
