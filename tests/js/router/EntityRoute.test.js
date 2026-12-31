@@ -307,6 +307,38 @@ describe( 'EntityRoute', () => {
 		expect( screen.queryByTestId( 'canvas' ) ).toBeNull();
 	} );
 
+	it( "stops the progress bar once it says a document isn't there", async () => {
+		const progress = () =>
+			document.querySelector( '.cortext-workspace__progress' );
+		mockSplat = 'gone-41';
+		mockResolution = { ...mockResolution, isResolving: true, id: 41 };
+		holdTransitions = false;
+		const { rerender } = render( <EntityRoute /> );
+		await waitFor( () => expect( progress() ).toBeInTheDocument() );
+
+		mockResolution = {
+			...mockResolution,
+			isResolving: false,
+			notFound: true,
+		};
+		rerender( <EntityRoute /> );
+		await waitFor( () => expect( progress() ).toBeNull() );
+		expect(
+			screen.getByText( "That document doesn't exist." )
+		).toBeVisible();
+
+		// The next document shows it again while it loads.
+		mockSplat = 'trips-42';
+		mockResolution = {
+			...mockResolution,
+			isResolving: true,
+			notFound: false,
+			id: 42,
+		};
+		rerender( <EntityRoute /> );
+		await waitFor( () => expect( progress() ).toBeInTheDocument() );
+	} );
+
 	it( "shows a collection's templates list, with Templates in the breadcrumb", async () => {
 		const lastTopBarProps = () => mockTopBar.mock.calls.at( -1 )[ 0 ];
 		mockSplat = 'tasks-210/templates';
