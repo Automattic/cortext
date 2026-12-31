@@ -25,6 +25,7 @@ import useSidebarDrawer from './hooks/useSidebarDrawer';
 import useSidebarLayout from './hooks/useSidebarLayout';
 import isEditableTarget from './hooks/isEditableTarget';
 import { FavoritesProvider } from './hooks/useFavorites';
+import { NotificationsProvider } from './hooks/useNotifications';
 import { RecentsProvider } from './hooks/useRecents';
 import { WorkspaceHomeProvider } from './hooks/useWorkspaceHome';
 import Tour from './tour/Tour';
@@ -89,73 +90,82 @@ function RootLayout() {
 					<WorkspaceHomeProvider>
 						<FavoritesProvider>
 							<RecentsProvider>
-								<ActiveEditorProvider>
-									<DocumentPeekProvider>
-										<DocumentPeekHost />
-										<div
-											className={ `cortext-shell${
-												isDrawer
-													? ' has-sidebar-drawer'
-													: ''
-											}` }
-										>
-											<SidebarThemeProvider>
-												<Sidebar
-													collapsed={
-														! isDrawer && collapsed
-													}
-													drawer={ drawer }
-													width={ width }
-													onToggleCollapsed={
-														toggleSidebar
-													}
-													onWidthChange={ setWidth }
-												/>
-											</SidebarThemeProvider>
-											{ /* Pointer shortcut; Escape and the toggle close it too. */ }
-											{ /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */ }
+								<NotificationsProvider>
+									<ActiveEditorProvider>
+										<DocumentPeekProvider>
+											<DocumentPeekHost />
 											<div
-												className={ `cortext-sidebar-scrim${
-													drawer.isOpen
-														? ' is-visible'
+												className={ `cortext-shell${
+													isDrawer
+														? ' has-sidebar-drawer'
 														: ''
 												}` }
-												onClick={ drawer.close }
-											/>
-											<main
-												ref={ canvasRef }
-												className="cortext-shell__canvas"
-												tabIndex={ -1 }
-												{ ...( drawer.isOpen
-													? { inert: '' }
-													: {} ) }
 											>
 												<SidebarThemeProvider>
-													<AppearancePreview />
+													<Sidebar
+														collapsed={
+															! isDrawer &&
+															collapsed
+														}
+														drawer={ drawer }
+														width={ width }
+														onToggleCollapsed={
+															toggleSidebar
+														}
+														onWidthChange={
+															setWidth
+														}
+													/>
 												</SidebarThemeProvider>
-												<EntityRoute
-													history={ router.history }
-													onOpenSidebar={
-														isDrawer
-															? drawer.open
-															: null
+												{ /* Pointer shortcut; Escape and the toggle close it too. */ }
+												{ /* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */ }
+												<div
+													className={ `cortext-sidebar-scrim${
+														drawer.isOpen
+															? ' is-visible'
+															: ''
+													}` }
+													onClick={ drawer.close }
+												/>
+												<main
+													ref={ canvasRef }
+													className="cortext-shell__canvas"
+													tabIndex={ -1 }
+													{ ...( drawer.isOpen
+														? { inert: '' }
+														: {} ) }
+												>
+													<SidebarThemeProvider>
+														<AppearancePreview />
+													</SidebarThemeProvider>
+													<EntityRoute
+														history={
+															router.history
+														}
+														onOpenSidebar={
+															isDrawer
+																? drawer.open
+																: null
+														}
+													/>
+												</main>
+												<DocumentPeekLayer />
+											</div>
+											<TourProvider>
+												<CommandPalette
+													canvasRef={ canvasRef }
+													isSidebarCollapsed={
+														collapsed
+													}
+													setSidebarCollapsed={
+														setCollapsed
 													}
 												/>
-											</main>
-											<DocumentPeekLayer />
-										</div>
-										<TourProvider>
-											<CommandPalette
-												canvasRef={ canvasRef }
-												isSidebarCollapsed={ collapsed }
-												setSidebarCollapsed={
-													setCollapsed
-												}
-											/>
-											<Tour />
-										</TourProvider>
-									</DocumentPeekProvider>
-								</ActiveEditorProvider>
+												<Tour />
+											</TourProvider>
+										</DocumentPeekProvider>
+									</ActiveEditorProvider>
+								</NotificationsProvider>
 							</RecentsProvider>
 						</FavoritesProvider>
 					</WorkspaceHomeProvider>

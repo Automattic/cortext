@@ -42,6 +42,7 @@ import { DndContext, DragOverlay } from '@dnd-kit/core';
 
 import { openCommandPalette } from './CommandPalette';
 import { collectionIcon, sidebarToggleIcon } from './cortextIcons';
+import NotificationsButton from './notifications/NotificationsButton';
 import SidebarFavorites from './SidebarFavorites';
 import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
@@ -909,6 +910,10 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
+						<NotificationsButton
+							collapsed={ collapsed }
+							drawer={ drawer }
+						/>
 						{ hasPublished && isPublicWebAffordancesEnabled() ? (
 							<Button
 								className={

@@ -16,6 +16,7 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
 import {
+	bell,
 	home as homeIcon,
 	plus as newIcon,
 	share,
@@ -51,6 +52,7 @@ import { appHref } from './relations/relationUtils';
 import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
 import useMediaQuery from '../hooks/useMediaQuery';
+import { useNotifications } from '../hooks/useNotifications';
 import { useRecents } from '../hooks/useRecents';
 import useRelatedDocuments from '../hooks/useRelatedDocuments';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
@@ -193,6 +195,28 @@ function GraphCommandRegistration() {
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: share,
 		callback: goToGraph,
+	} );
+	return null;
+}
+
+function NotificationsCommandRegistration() {
+	const { setIsOpen } = useNotifications();
+	const openNotifications = useCallback(
+		( { close } ) => {
+			close();
+			setIsOpen( true );
+		},
+		[ setIsOpen ]
+	);
+
+	useCommand( {
+		name: 'cortext/notifications',
+		label: __( 'Open notifications', 'cortext' ),
+		keywords: [ __( 'mentions', 'cortext' ) ],
+		category: 'view',
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: bell,
+		callback: openNotifications,
 	} );
 	return null;
 }
@@ -441,6 +465,7 @@ function CommandPaletteContents( {
 				/>
 				<TraitsCommandRegistration />
 				<GraphCommandRegistration />
+				<NotificationsCommandRegistration />
 				<TourCommandRegistration />
 			</>
 		),

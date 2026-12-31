@@ -1,37 +1,14 @@
 import { Button, Dropdown } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
-import { humanTimeDiff } from '@wordpress/date';
 import { __, sprintf } from '@wordpress/i18n';
 import { backup } from '@wordpress/icons';
 
-import { formatInSiteTimeZone } from '../utils/siteDate';
+import { fullDate, shortDate } from '../utils/shortDate';
 
 import './DocumentEditedInfo.scss';
 
 const DOCUMENT_POST_TYPE = 'crtxt_document';
-const RELATIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
-// "2 hours ago" for the last week, then a short date on the site's clock. The
-// year only shows when it isn't the current one.
-function shortDate( moment, now ) {
-	if ( now.getTime() - moment.getTime() < RELATIVE_WINDOW_MS ) {
-		return humanTimeDiff( moment, now );
-	}
-	const year = ( date ) => formatInSiteTimeZone( date, { year: 'numeric' } );
-	return formatInSiteTimeZone( moment, {
-		month: 'short',
-		day: 'numeric',
-		...( year( moment ) === year( now ) ? {} : { year: 'numeric' } ),
-	} );
-}
-
-function fullDate( moment ) {
-	return formatInSiteTimeZone( moment, {
-		dateStyle: 'long',
-		timeStyle: 'short',
-	} );
-}
 
 function parseDate( value ) {
 	const moment = new Date( value ?? '' );

@@ -4,6 +4,7 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
 const mockNavigate = jest.fn();
 const mockUseDocuments = jest.fn();
 const mockCreateDocument = jest.fn();
+const mockSetNotificationsOpen = jest.fn();
 let mockRecents = [];
 let mockRelated = [];
 let mockOpenId = null;
@@ -18,6 +19,9 @@ jest.mock( '@tanstack/react-router', () => ( {
 } ) );
 jest.mock( '../../../src/hooks/useWorkspaceHomePath', () => ( {
 	useWorkspaceHomePath: () => ( { homePath: 'home-1' } ),
+} ) );
+jest.mock( '../../../src/hooks/useNotifications', () => ( {
+	useNotifications: () => ( { setIsOpen: mockSetNotificationsOpen } ),
 } ) );
 jest.mock( '../../../src/hooks/useRecents', () => ( {
 	useRecents: () => ( { recents: mockRecents } ),
@@ -323,6 +327,16 @@ describe( 'CommandPalette search', () => {
 		expect( highlighted() ).toBe( 'Go to Trash' );
 		press( 'Enter' );
 		expect( opened() ).toBe( 'trash' );
+	} );
+
+	it( 'closes and opens the notifications', () => {
+		renderPalette();
+		type( 'mentions' );
+
+		expect( highlighted() ).toBe( 'Open notifications' );
+		press( 'Enter' );
+		expect( mockSetNotificationsOpen ).toHaveBeenCalledWith( true );
+		expect( screen.queryByPlaceholderText( PLACEHOLDER ) ).toBeNull();
 	} );
 
 	it( 'puts a document with that very name before the initials', () => {
