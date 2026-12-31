@@ -357,6 +357,19 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( 400, $response->get_status() );
 	}
 
+	public function test_an_export_damaged_on_the_way_is_turned_down(): void {
+		$path  = $this->archive( array( 'Page a1000000000040008000000000000001.html' => str_repeat( 'Some text. ', 50 ) ) );
+		$bytes = (string) file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$at    = strpos( $bytes, '.html' ) + 8;
+		$bytes = substr_replace( $bytes, chr( ord( $bytes[ $at ] ) ^ 0xFF ), $at, 1 );
+		file_put_contents( $path, $bytes ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$response = $this->upload_response( $path );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( 'damaged', $response->get_data()['message'] );
+	}
+
 	public function test_a_chunk_that_skips_ahead_is_turned_down(): void {
 		$export = $this->create_export( 4096 );
 
