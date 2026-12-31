@@ -932,6 +932,10 @@ final class FieldValueReadQuery {
 		if ( ! is_array( $value ) || count( $value ) !== 2 ) {
 			return null;
 		}
+		if ( 'datetime' === $type ) {
+			$range = DateTimeValue::range( (string) $this->string_value( $value[0] ), (string) $this->string_value( $value[1] ) );
+			return null === $range ? null : array( $range[0]->format( 'Y-m-d H:i:s' ), $range[1]->format( 'Y-m-d H:i:s' ) );
+		}
 		$start = $this->date_value( $value[0], $type );
 		$end   = $this->date_value( $value[1], $type );
 		if ( null === $start || null === $end ) {

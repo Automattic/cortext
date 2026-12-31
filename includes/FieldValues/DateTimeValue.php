@@ -54,6 +54,32 @@ final class DateTimeValue {
 	}
 
 	/**
+	 * Returns the first and last second of a range in UTC, both included, or
+	 * null when either end can't be parsed. The ends can come in any order. An
+	 * end without a time is that whole day on the site's clock.
+	 *
+	 * @param string $from One end, as datetime text.
+	 * @param string $to   The other end.
+	 * @return array{0:DateTimeImmutable,1:DateTimeImmutable}|null
+	 */
+	public static function range( string $from, string $to ): ?array {
+		$start = self::moment( $from );
+		$end   = self::last_second( $to );
+		if ( null === $start || null === $end ) {
+			return null;
+		}
+		return $start <= $end ? array( $start, $end ) : array( self::moment( $to ), self::last_second( $from ) );
+	}
+
+	private static function last_second( string $text ): ?DateTimeImmutable {
+		if ( 1 !== preg_match( '/^\d{4}-\d{2}-\d{2}$/', trim( $text ) ) ) {
+			return self::moment( $text );
+		}
+		$bounds = self::site_day_bounds( $text );
+		return null === $bounds ? null : $bounds[1]->modify( '-1 second' );
+	}
+
+	/**
 	 * Returns the UTC moments where the site's day of a datetime starts and
 	 * the next day starts, or null when the text can't be parsed. A day can
 	 * last 23 or 25 hours when the clocks change.
