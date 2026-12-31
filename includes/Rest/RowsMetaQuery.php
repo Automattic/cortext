@@ -99,7 +99,8 @@ final class RowsMetaQuery extends WP_Meta_Query {
 		$as_number = str_starts_with( strtoupper( (string) ( $clause['type'] ?? '' ) ), 'DECIMAL' );
 		$target    = $clause['value'] ?? '';
 		foreach ( $values as $value ) {
-			if ( self::value_matches( $compare, (string) $value, $target, $as_number ) ) {
+			$is_day = isset( $clause['days'] ) && 1 === preg_match( '#^\d{4}-\d{2}-\d{2}(/\d{4}-\d{2}-\d{2})?$#', (string) $value );
+			if ( self::value_matches( $compare, (string) $value, $is_day ? $clause['days'] : $target, $as_number ) ) {
 				return true;
 			}
 		}
@@ -356,24 +357,20 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	private function overlaps_meta_clause_sql( array $clause ): array {
 		global $wpdb;
 
-		$key   = (string) ( $clause['key'] ?? '' );
-		$range = is_array( $clause['value'] ?? null ) ? array_values( $clause['value'] ) : array( '', '' );
-		$to    = (string) ( $range[1] ?? '' );
-		$alias = $this->next_table_alias();
-
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$where = $wpdb->prepare(
-			"( {$alias}.meta_key = %s AND ( {$alias}.meta_value <= %s OR {$alias}.meta_value LIKE %s ) AND SUBSTR( {$alias}.meta_value, INSTR( {$alias}.meta_value, '/' ) + 1 ) >= %s )",
-			$key,
-			$to,
-			$wpdb->esc_like( $to ) . '/%',
-			(string) ( $range[0] ?? '' )
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-		return array(
-			'join'  => array( $this->inner_join_for_alias( $alias ) ),
-			'where' => array( $where ),
+		return $this->date_meta_clause_sql(
+			$clause,
+			static function ( string $column, mixed $value ) use ( $wpdb ): string {
+				$range = is_array( $value ) ? array_values( $value ) : array( '', '' );
+				$to    = (string) ( $range[1] ?? '' );
+				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				return $wpdb->prepare(
+					"( {$column} <= %s OR {$column} LIKE %s ) AND SUBSTR( {$column}, INSTR( {$column}, '/' ) + 1 ) >= %s",
+					$to,
+					$wpdb->esc_like( $to ) . '/%',
+					(string) ( $range[0] ?? '' )
+				);
+				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			}
 		);
 	}
 
@@ -388,22 +385,10 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	private function starts_after_meta_clause_sql( array $clause ): array {
 		global $wpdb;
 
-		$key   = (string) ( $clause['key'] ?? '' );
-		$value = (string) ( $clause['value'] ?? '' );
-		$alias = $this->next_table_alias();
-
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$where = $wpdb->prepare(
-			"( {$alias}.meta_key = %s AND {$alias}.meta_value > %s AND {$alias}.meta_value NOT LIKE %s )",
-			$key,
-			$value,
-			$wpdb->esc_like( $value ) . '/%'
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-		return array(
-			'join'  => array( $this->inner_join_for_alias( $alias ) ),
-			'where' => array( $where ),
+		return $this->date_meta_clause_sql(
+			$clause,
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			static fn( string $column, mixed $value ): string => $wpdb->prepare( "{$column} > %s AND {$column} NOT LIKE %s", (string) $value, $wpdb->esc_like( (string) $value ) . '/%' )
 		);
 	}
 
@@ -417,19 +402,36 @@ final class RowsMetaQuery extends WP_Meta_Query {
 	private function starts_before_meta_clause_sql( array $clause ): array {
 		global $wpdb;
 
-		$alias = $this->next_table_alias();
-
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$where = $wpdb->prepare(
-			"( {$alias}.meta_key = %s AND {$alias}.meta_value < %s AND {$alias}.meta_value <> '' )",
-			(string) ( $clause['key'] ?? '' ),
-			(string) ( $clause['value'] ?? '' )
+		return $this->date_meta_clause_sql(
+			$clause,
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			static fn( string $column, mixed $value ): string => $wpdb->prepare( "{$column} < %s AND {$column} <> ''", (string) $value )
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * Joins the stored dates of a clause. When the clause has `days`, stored
+	 * days without a time are compared with those, and the rest with `value`.
+	 *
+	 * @param array                          $clause  Filter clause.
+	 * @param callable(string,mixed): string $compare Gets the column and what to compare it with; returns prepared SQL.
+	 * @return array{join:string[],where:string[]}
+	 */
+	private function date_meta_clause_sql( array $clause, callable $compare ): array {
+		global $wpdb;
+
+		$alias  = $this->next_table_alias();
+		$column = "{$alias}.meta_value";
+		$where  = $compare( $column, $clause['value'] ?? '' );
+		if ( isset( $clause['days'] ) ) {
+			$is_day = "( {$column} LIKE '____-__-__' OR {$column} LIKE '____-__-__/____-__-__' )";
+			$where  = "( ( {$is_day} AND {$compare( $column, $clause['days'] )} ) OR ( NOT {$is_day} AND {$where} ) )";
+		}
 
 		return array(
 			'join'  => array( $this->inner_join_for_alias( $alias ) ),
-			'where' => array( $where ),
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			'where' => array( $wpdb->prepare( "( {$alias}.meta_key = %s AND ", (string) ( $clause['key'] ?? '' ) ) . "{$where} )" ),
 		);
 	}
 

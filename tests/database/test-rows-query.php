@@ -329,6 +329,89 @@ final class Test_Rows_Query extends TestCase {
 	}
 
 	/**
+	 * A date property changed to date and time keeps the days it had, which
+	 * start at midnight on the site's clock.
+	 *
+	 * @dataProvider time_zones
+	 *
+	 * @param string $zone    Site time zone.
+	 * @param bool   $indexed Whether the index answers.
+	 */
+	public function test_days_without_a_time_are_days_on_the_site( string $zone, bool $indexed ): void {
+		update_option( 'timezone_string', $zone );
+		$collection_id      = self::create_collection( 'Trips' );
+		self::$keys['when'] = self::create_property( $collection_id, 'when', 'datetime' );
+		foreach (
+			array(
+				'The 9th'          => '2026-03-09',
+				'The 9th, 23:30'   => (string) DateTimeValue::normalize( '2026-03-09T23:30:00' ),
+				'The 10th'         => '2026-03-10',
+				'The 10th, 0:00'   => (string) DateTimeValue::normalize( '2026-03-10T00:00:00' ),
+				'The 10th, 23:30'  => (string) DateTimeValue::normalize( '2026-03-10T23:30:00' ),
+				'The 11th'         => '2026-03-11',
+				'The 9th to 11th'  => '2026-03-09/2026-03-11',
+				'The 10th to 12th' => '2026-03-10/2026-03-12',
+			) as $title => $when
+		) {
+			self::create_row( $collection_id, $title, array( 'when' => $when ) );
+		}
+		( new FieldValueIndex() )->flush_pending_sync();
+		update_option( self::INDEX_OPTION, $indexed ? '1' : '0' );
+
+		$titles = array();
+		foreach (
+			array(
+				'on'             => array( 'on', '2026-03-10' ),
+				'before'         => array( 'before', '2026-03-10' ),
+				'after'          => array( 'after', '2026-03-10' ),
+				'before midday'  => array( 'before', '2026-03-10T12:00:00' ),
+				'after midday'   => array( 'after', '2026-03-10T12:00:00' ),
+				'between'        => array( 'between', array( '2026-03-10', '2026-03-11' ) ),
+				'between midday' => array( 'between', array( '2026-03-10T12:00:00', '2026-03-11T12:00:00' ) ),
+			) as $name => list( $operator, $value )
+		) {
+			$titles[ $name ] = $this->titles(
+				array(
+					'trait'   => $collection_id,
+					'filters' => array(
+						array(
+							'field'    => 'when',
+							'operator' => $operator,
+							'value'    => $value,
+						),
+					),
+				)
+			);
+		}
+		update_option( 'timezone_string', '' );
+
+		$this->assertSame(
+			array(
+				'on'             => array( 'The 10th', 'The 10th, 0:00', 'The 10th, 23:30', 'The 9th to 11th', 'The 10th to 12th' ),
+				'before'         => array( 'The 9th', 'The 9th, 23:30', 'The 9th to 11th' ),
+				'after'          => array( 'The 10th, 23:30', 'The 11th' ),
+				'before midday'  => array( 'The 9th', 'The 9th, 23:30', 'The 10th', 'The 10th, 0:00', 'The 9th to 11th', 'The 10th to 12th' ),
+				'after midday'   => array( 'The 10th, 23:30', 'The 11th' ),
+				'between'        => array( 'The 10th', 'The 10th, 0:00', 'The 10th, 23:30', 'The 11th', 'The 9th to 11th', 'The 10th to 12th' ),
+				'between midday' => array( 'The 10th, 23:30', 'The 11th', 'The 9th to 11th', 'The 10th to 12th' ),
+			),
+			$titles
+		);
+	}
+
+	/**
+	 * @return array<string,array{0:string,1:bool}>
+	 */
+	public static function time_zones(): array {
+		$sets = array();
+		foreach ( array( 'America/New_York', 'Europe/Madrid', 'UTC' ) as $zone ) {
+			$sets[ "{$zone}, post meta" ] = array( $zone, false );
+			$sets[ "{$zone}, index" ]     = array( $zone, true );
+		}
+		return $sets;
+	}
+
+	/**
 	 * @dataProvider stores
 	 *
 	 * @param bool $indexed Whether the index answers.

@@ -74,4 +74,18 @@ final class DateTimeValue {
 			$start->modify( '+1 day' )->setTimezone( $utc ),
 		);
 	}
+
+	/**
+	 * Returns the site's day of a moment, as `Y-m-d`. With `$round_up`, the
+	 * next day unless the moment is when the day starts, so a day starts at or
+	 * after the moment exactly when it's this day or a later one.
+	 *
+	 * @param DateTimeImmutable $moment   Moment.
+	 * @param bool              $round_up Whether part of a day counts as the next one.
+	 */
+	public static function site_day( DateTimeImmutable $moment, bool $round_up = false ): string {
+		$local = $moment->setTimezone( wp_timezone() );
+		$start = $local->setTime( 0, 0 );
+		return ( $round_up && $start < $local ? $start->modify( '+1 day' ) : $start )->format( 'Y-m-d' );
+	}
 }

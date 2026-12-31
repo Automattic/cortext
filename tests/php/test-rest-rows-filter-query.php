@@ -176,6 +176,53 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertStringContainsString( "'2026-06-02T09:00:00+00:00'", $after['where'] );
 	}
 
+	/**
+	 * Formulas that change over time are matched in PHP, with the same clause.
+	 */
+	public function test_datetime_filters_match_days_without_a_time(): void {
+		update_option( 'timezone_string', 'America/New_York' );
+		$collection_id = $this->create_collection_with_slug( 'Days', 'rows-days' );
+		$key           = 'field-' . $this->create_collection_field( $collection_id, 'Due', 'datetime' );
+		$query         = new RowsFilterQuery();
+		$clause        = null;
+		$query->replace_clauses_with(
+			static function ( string $field_key, array $compiled ) use ( &$clause ): ?array {
+				$clause = $compiled;
+				return null;
+			}
+		);
+		$matches = array();
+		foreach ( array( 'on', 'before', 'after' ) as $operator ) {
+			$query->compile_filters(
+				array(
+					array(
+						'field'    => $key,
+						'operator' => $operator,
+						'value'    => '2026-03-10',
+					),
+				),
+				$query->field_schema_for( $collection_id ),
+				$collection_id
+			);
+			$matches[ $operator ] = array_values(
+				array_filter(
+					array( '2026-03-09', '2026-03-10', '2026-03-11', '2026-03-10/2026-03-12', '2026-03-11T03:30:00+00:00' ),
+					static fn( string $value ): bool => RowsMetaQuery::clause_matches( $clause, array( $value ) )
+				)
+			);
+		}
+		delete_option( 'timezone_string' );
+
+		$this->assertSame(
+			array(
+				'on'     => array( '2026-03-10', '2026-03-10/2026-03-12', '2026-03-11T03:30:00+00:00' ),
+				'before' => array( '2026-03-09' ),
+				'after'  => array( '2026-03-11', '2026-03-11T03:30:00+00:00' ),
+			),
+			$matches
+		);
+	}
+
 	public function test_rejects_unsupported_filter_operator(): void {
 		$collection_id = $this->create_collection_with_slug( 'Bad op', 'rows-bad-op' );
 		$field_id      = $this->create_collection_field( $collection_id, 'Number', 'number' );
