@@ -51,6 +51,12 @@ final class Test_Markdown_Comments extends BaseTestCase {
 			'an alert'                     => array( "> [!NOTE]\n> One <!-- c -->" ),
 			'details'                      => array( "<details>\n<summary>One <!-- a --></summary>\n\nTwo <!-- b -->\n\n</details>" ),
 			'a table'                      => array( "| One <!-- a --> | Two |\n| -------------- | --- |\n| <!-- b -->     | x   |\n| y <!-- c --> z | w   |" ),
+			'after an image'               => array( '![Tram](https://example.com/a.png) <!-- c -->' ),
+			'right after an image'         => array( '![Tram](https://example.com/a.png)<!-- c -->' ),
+			'before an image'              => array( '<!-- c --> ![Tram](https://example.com/a.png)' ),
+			'after an image in the text'   => array( 'One ![Tram](https://example.com/a.png) <!-- c -->' ),
+			'after an aligned image'       => array( "![Tram](https://example.com/a.png)<!-- image {\"align\":\"right\"} --> <!-- c -->\n\nOne" ),
+			'between images'               => array( '![A](https://example.com/a.png) <!-- c --> ![B](https://example.com/b.png)' ),
 			'with markup'                  => array( 'One <!-- <b>a</b> & "b" <script>c</script> --> two' ),
 			'with an address'              => array( 'One <!-- https://example.com/?a=1&b=2 --> two' ),
 			'with dashes'                  => array( 'One <!-- a -- b --> two' ),
@@ -87,6 +93,7 @@ final class Test_Markdown_Comments extends BaseTestCase {
 			'on the next line'           => array( "One\n<!-- c -->\ntwo", "One\n\n<!-- c -->\n\ntwo\n" ),
 			'on its own in a list item'  => array( "- One\n  <!-- c -->\n- two", "- One <!-- c -->\n- two\n" ),
 			'after a blank line in one'  => array( "- One\n\n  <!-- c -->\n- two", "- One <!-- c -->\n- two\n" ),
+			'under an image'             => array( "![Tram](https://example.com/a.png)\n<!-- c -->", "![Tram](https://example.com/a.png)\n\n<!-- c -->\n" ),
 			'around the rows of a table' => array( "| A |\n| --- |\n| b | <!-- 1 -->\n<!-- 2 --> | c |\n\nd | <!-- 3 -->", "| A            |\n| ------------ |\n| b <!-- 1 --> |\n| <!-- 2 --> c |\n\nd \\| <!-- 3 -->\n" ),
 			'never closed'               => array( "One\n\n<!-- two\n\nthree", "One\n\n<!-- two\n\nthree-->\n" ),
 		);
@@ -123,6 +130,7 @@ final class Test_Markdown_Comments extends BaseTestCase {
 			array( "- One <!-- <i> -->\n- two", 'One', '<strong>Three</strong>', "- **Three** <!-- <i> -->\n- two" ),
 			array( '# One <!-- c --> two', 'One', 'Three', '# Three <!-- c --> two' ),
 			array( "| One |\n| --- |\n| two <!-- c --> |", 'two', 'three', "| One            |\n| -------------- |\n| three <!-- c --> |" ),
+			array( '![Tram](https://example.com/a.png) <!-- c -->', 'alt="Tram"', 'alt="Bus"', '![Bus](https://example.com/a.png) <!-- c -->' ),
 			array( '[//]: # (one)', '<p>', '<p>Two ', 'Two <!-- one -->' ),
 		);
 		foreach ( $edits as list( $markdown, $from, $to, $expected ) ) {

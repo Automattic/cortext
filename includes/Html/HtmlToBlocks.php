@@ -27,6 +27,9 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\Markup;
 use Cortext\Markdown\Comments;
+use Cortext\Markdown\GalleryBlock;
+use Cortext\Markdown\ImageBlock;
+use Cortext\Markdown\Images;
 use Cortext\Markdown\SourceStyle;
 
 final class HtmlToBlocks {
@@ -120,6 +123,17 @@ final class HtmlToBlocks {
 		'warning'   => array( '⚠️', 'orange-tint' ),
 		'caution'   => array( '🛑', 'red-tint' ),
 	);
+
+	/**
+	 * Images can be made elsewhere, as those of a Markdown file are.
+	 *
+	 * @param \Closure|null $image        Block for an image element, given
+	 *                                    the link around it.
+	 * @param \Closure|null $inline_image Tag for an image element in text.
+	 * @param \Closure|null $gallery      Block for the images of a paragraph
+	 *                                    that says it's a gallery.
+	 */
+	public function __construct( private ?\Closure $image = null, private ?\Closure $inline_image = null, private ?\Closure $gallery = null ) {}
 
 	/**
 	 * Converts HTML to block markup. HTML the parser can't handle comes back
@@ -318,17 +332,30 @@ final class HtmlToBlocks {
 			case 'p':
 				$blocks = array();
 				$link   = 'a' === $node['tag'] ? HtmlTree::attribute( $node, 'href' ) : $href;
+				$found  = false;
 				foreach ( $node['children'] as $child ) {
 					if ( is_string( $child ) ? '' === trim( $child ) : in_array( $child['tag'], array( 'br', 'source' ), true ) ) {
+						continue;
+					}
+					if ( is_array( $child ) && '' !== HtmlTree::attribute( $child, Comments::TYPED ) ) {
+						// One next to an image is a paragraph of its own.
+						foreach ( $this->paragraphs( array( $child ) ) as $comment ) {
+							$blocks[] = $this->styled( $comment, array_filter( ( $comment['attrs'][ SourceStyle::ATTRIBUTE ] ?? array() ) + array( 'gap' => HtmlTree::attribute( $child, Comments::GAP ) ) ) );
+						}
 						continue;
 					}
 					$inner = $this->media( $child, $link );
 					if ( null === $inner ) {
 						return null;
 					}
+					$found = true;
 					array_push( $blocks, ...$inner );
 				}
-				return array() === $blocks ? null : $blocks;
+				$gallery = HtmlTree::attribute( $node, GalleryBlock::SETTINGS );
+				if ( $found && '' !== $gallery && null !== $this->gallery && array( 'core/image' ) === array_unique( array_column( $blocks, 'blockName' ) ) ) {
+					return array( ( $this->gallery )( $blocks, $gallery ) );
+				}
+				return $found && array() !== $blocks ? $blocks : null;
 		}
 
 		return null;
@@ -344,11 +371,13 @@ final class HtmlToBlocks {
 	 */
 	private function image( array $node, string $href ): array {
 		$src = HtmlTree::attribute( $node, 'src' );
-		if ( '' === esc_url( $src ) ) {
+		$img = $this->img( $node, '/>' );
+		if ( '' === $img ) {
 			return array();
 		}
-
-		$img = $this->img( $node, '/>' );
+		if ( null !== $this->image ) {
+			return array( $this->styled( ( $this->image )( $node, $href ), self::typed( $node ) ) );
+		}
 		if ( '' === esc_url( $href ) || in_array( $href, array( $src, HtmlTree::attribute( $node, 'data-canonical-src' ) ), true ) ) {
 			return array( Markup::block( 'core/image', array(), '<figure class="wp-block-image">' . $img . '</figure>' ) );
 		}
@@ -363,19 +392,35 @@ final class HtmlToBlocks {
 	}
 
 	/**
-	 * An `img` tag with its address, description and title, or nothing
-	 * without an address.
+	 * How a Markdown file has an image, when it isn't Cortext's own form.
+	 *
+	 * @param array $node Image element.
+	 * @return array<string,mixed>
+	 */
+	private static function typed( array $node ): array {
+		return array_filter(
+			array(
+				'images' => array_filter( array( HtmlTree::attribute( $node, Images::TYPED ) ) ),
+				'gap'    => HtmlTree::attribute( $node, Comments::GAP ),
+			)
+		);
+	}
+
+	/**
+	 * An `img` tag with its address, description and title, or nothing when
+	 * WordPress doesn't take its address. One from a Markdown file goes
+	 * without the address then, and the file keeps it (see `Images`).
 	 *
 	 * @param array  $node Image element.
 	 * @param string $end  How the tag ends.
 	 */
 	private function img( array $node, string $end ): string {
 		$src = esc_url( HtmlTree::attribute( $node, 'src' ) );
-		if ( '' === $src ) {
+		if ( '' === $src && '' === HtmlTree::attribute( $node, Images::TYPED ) ) {
 			return '';
 		}
 		$title = HtmlTree::attribute( $node, 'title' );
-		return '<img src="' . $src . '" alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"' . ( '' === $title ? '' : ' title="' . esc_attr( $title ) . '"' ) . $end;
+		return '<img' . ( '' === $src ? '' : ' src="' . $src . '"' ) . ' alt="' . esc_attr( HtmlTree::attribute( $node, 'alt' ) ) . '"' . ( '' === $title ? '' : ' title="' . esc_attr( $title ) . '"' ) . $end;
 	}
 
 	/**
@@ -402,9 +447,11 @@ final class HtmlToBlocks {
 		foreach ( $items as $item ) {
 			list( $list_items[], $lifted ) = $this->list_item( $item );
 			++$number;
-			// Comments add up; a delimiter is the same for all of it.
-			$comments           = array_merge( $styles['comments'] ?? array(), $this->inline_style['comments'] ?? array() );
-			$styles             = array_merge( $styles, $this->inline_style, array_filter( array( 'comments' => $comments ) ) );
+			// Images and comments add up; a delimiter is the same for all of it.
+			foreach ( array( 'images', 'comments' ) as $key ) {
+				$this->inline_style[ $key ] = array_merge( $styles[ $key ] ?? array(), $this->inline_style[ $key ] ?? array() );
+			}
+			$styles             = array_merge( $styles, array_filter( $this->inline_style ) );
 			$this->inline_style = array();
 
 			if ( array() !== $lifted ) {
@@ -744,7 +791,12 @@ final class HtmlToBlocks {
 					// Custom emoji like :shipit: read as their name.
 					return $this->escape( $this->collapse( HtmlTree::attribute( $node, 'alt' ) ) );
 				}
-				return $this->collapse( $this->img( $node, '>' ) );
+				$typed = HtmlTree::attribute( $node, Images::TYPED );
+				if ( '' !== $typed ) {
+					$this->inline_style['images'][] = $typed;
+				}
+				$img = $this->img( $node, '>' );
+				return $this->collapse( null === $this->inline_image || '' === $img ? $img : ( $this->inline_image )( $node ) );
 
 			case 'td':
 			case 'th':

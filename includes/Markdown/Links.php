@@ -31,10 +31,29 @@ final class Links {
 			$name = 'A' === $processor->get_tag() ? 'href' : 'src';
 			$url  = $processor->get_attribute( $name );
 			if ( is_string( $url ) && self::is_relative( $url ) ) {
-				$processor->set_attribute( $name, self::RELATIVE . rawurlencode( $url ) );
+				$processor->set_attribute( $name, self::RELATIVE . rawurlencode( 'src' === $name ? self::stored( $url ) : $url ) );
 			}
 		}
 		return $processor->get_updated_html();
+	}
+
+	/**
+	 * The address of an image as its block has it. WordPress takes what's
+	 * before a colon for a protocol, and drops it.
+	 *
+	 * @param string $url Address in the file.
+	 */
+	public static function stored( string $url ): string {
+		return self::is_relative( $url ) ? str_replace( ':', '%3A', $url ) : $url;
+	}
+
+	/**
+	 * An address as the file has it, from what `keep_relative()` made of it.
+	 *
+	 * @param string $url Address.
+	 */
+	public static function original( string $url ): string {
+		return str_starts_with( $url, self::RELATIVE ) ? rawurldecode( substr( $url, strlen( self::RELATIVE ) ) ) : $url;
 	}
 
 	/**

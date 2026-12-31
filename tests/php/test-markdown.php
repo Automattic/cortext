@@ -12,7 +12,9 @@ namespace Cortext\Tests;
 
 use Cortext\Markdown\Blocks;
 use Cortext\Markdown\BlocksToMarkdown;
+use Cortext\Markdown\Images;
 use Cortext\Markdown\MarkdownToBlocks;
+use Cortext\Markdown\Uploads;
 use WorDBless\BaseTestCase;
 
 final class Test_Markdown extends BaseTestCase {
@@ -209,6 +211,7 @@ HTML;
 		$list      = static fn( string $items ): string => "<!-- wp:list --><ul class=\"wp-block-list\">$items</ul><!-- /wp:list -->";
 		$quote     = static fn( string $inner ): string => "<!-- wp:quote --><blockquote class=\"wp-block-quote\">$inner</blockquote><!-- /wp:quote -->";
 		$code      = static fn( string $html ): string => "<!-- wp:code --><pre class=\"wp-block-code\"><code>$html</code></pre><!-- /wp:code -->";
+		$image     = static fn( string $attrs, string $html, string $classes = '' ): string => '<!-- wp:image ' . ( '{}' === $attrs ? '' : $attrs . ' ' ) . '--><figure class="' . trim( 'wp-block-image ' . $classes ) . '">' . $html . '</figure><!-- /wp:image -->';
 		$samples   = array(
 			'nothing'                  => '',
 			'an empty paragraph'       => $paragraph( '' ),
@@ -240,6 +243,23 @@ HTML;
 			'a link in a new tab'      => $paragraph( '<a href="https://example.com" target="_blank" rel="noreferrer noopener">one</a>' ),
 			'an image'                 => '<!-- wp:image {"id":12,"sizeSlug":"large"} --><figure class="wp-block-image size-large"><img src="https://example.com/a.png" alt="One" class="wp-image-12"/></figure><!-- /wp:image -->',
 			'a gallery'                => '<!-- wp:gallery {"linkTo":"none"} --><figure class="wp-block-gallery has-nested-images columns-default is-cropped"><!-- wp:image --><figure class="wp-block-image"><img src="https://example.com/a.png" alt=""/></figure><!-- /wp:image --></figure><!-- /wp:gallery -->',
+			'an image on its own'      => $image( '{}', '<img src="https://example.com/a.png" alt=""/>' ),
+			'an image with its size'   => $image( '{"width":"300px","height":"200px","aspectRatio":"3/2","scale":"cover"}', '<img src="https://example.com/a.png" alt="A | b|20" style="aspect-ratio:3/2;object-fit:cover;width:300px;height:200px"/>', 'is-resized' ),
+			'an image half as wide'    => $image( '{"width":"50%","height":"auto"}', '<img src="https://example.com/a.png" alt="" style="width:50%;height:auto"/>', 'is-resized' ),
+			'an image to the right'    => $image( '{"align":"right","className":"is-style-rounded"}', '<img src="https://example.com/a_(b).png?c=1&amp;d=2" alt="[One] *two*"/>', 'alignright is-style-rounded' ),
+			'an image with a caption'  => $image( '{}', '<img src="https://example.com/a.png" alt="One" title="Two"/><figcaption class="wp-element-caption">Three <strong>&quot;four&quot;</strong> --&gt; <a href="https://example.com">five</a></figcaption>' ),
+			'an image with a link'     => $image( '{"linkDestination":"custom"}', '<a class="one" href="https://example.com/b?c=1&amp;d=2" target="_blank" rel="noreferrer noopener"><img src="https://example.com/a.png" alt="One"/></a>' ),
+			'a decorative image'       => $image( '{"isDecorative":true}', '<img src="https://example.com/a.png" alt="" role="none"/>' ),
+			'an image next to it'      => $image( '{}', '<img src="../files/my%20photo.png" alt="日本語"/>' ),
+			'an image without a file'  => '<!-- wp:image --><figure class="wp-block-image"><img alt=""/></figure><!-- /wp:image -->',
+			'an image with a border'   => $image( '{"style":{"border":{"radius":"8px"}}}', '<img src="https://example.com/a.png" alt="" style="border-radius:8px"/>', 'has-custom-border' ),
+			'images in text'           => $paragraph( 'One <img src="https://example.com/a.png" alt="Two"> three <img style="width: 20px;" src="https://example.com/b.png" alt="">' ),
+			'only an image in text'    => $paragraph( '<img src="https://example.com/a.png" alt="One">' ),
+			'images in a list'         => $list( $item( 'One' ) . $item( 'Two <img src="https://example.com/a.png" alt="Three">' ) ),
+			'an image in a quote'      => $quote( $paragraph( 'One' ) . $image( '{"align":"right"}', '<img src="https://example.com/a.png" alt=""/>', 'alignright' ) . $paragraph( 'Two' ) ),
+			'two images'               => $image( '{}', '<img src="https://example.com/a.png" alt=""/>' ) . "\n\n" . $image( '{}', '<img src="https://example.com/a.png" alt=""/>' ),
+			'a gallery with a caption' => '<!-- wp:gallery {"columns":2,"imageCrop":false,"linkTo":"none","align":"wide"} --><figure class="wp-block-gallery alignwide has-nested-images columns-2">' . $image( '{"align":"right"}', '<img src="https://example.com/a.png" alt="One"/><figcaption class="wp-element-caption">Two</figcaption>', 'alignright' ) . $image( '{}', '<img src="https://example.com/b.png" alt=""/>' ) . '<figcaption class="blocks-gallery-caption wp-element-caption">Three <em>four</em></figcaption></figure><!-- /wp:gallery -->',
+			'an empty gallery'         => '<!-- wp:gallery {"linkTo":"none"} --><figure class="wp-block-gallery has-nested-images columns-default is-cropped"></figure><!-- /wp:gallery -->',
 			'a file'                   => '<!-- wp:file {"href":"https://example.com/a.pdf"} --><div class="wp-block-file"><a href="https://example.com/a.pdf">One</a></div><!-- /wp:file -->',
 			'an embed'                 => '<!-- wp:embed {"url":"https://example.com/v","type":"video"} --><figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . "\nhttps://example.com/v\n" . '</div></figure><!-- /wp:embed -->',
 			'columns'                  => '<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column {"width":"50%"} --><div class="wp-block-column" style="flex-basis:50%">' . $paragraph( 'One' ) . '</div><!-- /wp:column --><!-- wp:column --><div class="wp-block-column"></div><!-- /wp:column --></div><!-- /wp:columns -->',
@@ -340,6 +360,167 @@ HTML;
 	 */
 	public function test_footnotes_stay_apart( string $markdown, string $expected ): void {
 		$this->assertSame( $expected, ( new BlocksToMarkdown() )->convert( ( new MarkdownToBlocks() )->convert( $markdown ) ) );
+	}
+
+	/**
+	 * Images as people and other editors write them.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public static function images(): array {
+		return array(
+			'next to the file'        => array( '![Desk](photo.png)' ),
+			'in another folder'       => array( '![Desk](../attachments/2026/photo.png)' ),
+			'from here'               => array( '![Desk](./photo.png)' ),
+			'encoded'                 => array( '![Desk](my%20photo%20%28caf%C3%A9%29.png)' ),
+			'accents'                 => array( '![Desk](café.png)' ),
+			'spaces'                  => array( '![Desk](<my photo.png>)' ),
+			'parentheses'             => array( '![Desk](photo(1).png)' ),
+			'a colon'                 => array( '![Desk](Screenshot%2010:30.png)' ),
+			'an ampersand'            => array( '![A & B](a&b.png)' ),
+			'title'                   => array( '![Desk](photo.png "My \"new\" desk")' ),
+			'title in single quotes'  => array( "![Desk](photo.png 'My desk')" ),
+			'title in parentheses'    => array( '![Desk](<my photo.png> (My desk))' ),
+			'title of a web image'    => array( '![Desk](https://example.com/a.png "My desk")' ),
+			'width'                   => array( '![Desk|300](photo.png)' ),
+			'only a width'            => array( '![300](photo.png)' ),
+			'no text'                 => array( '![](photo.png)' ),
+			'formatted text'          => array( '![My **desk** at_home](photo.png)' ),
+			'on this disk'            => array( '![Desk](file:///Users/me/photo.png)' ),
+			'data'                    => array( '![Dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)' ),
+			'in text'                 => array( 'Before ![Desk](<my photo.png> "T") and ![x|20](<a_ b.png>) after.' ),
+			'twice in text'           => array( 'A ![x](<a b.png>) B ![x](a%20b.png) C ![x](<a b.png>).' ),
+			'inside a link'           => array( '[![Desk](photo.png)](https://example.com/)' ),
+			'inside a link to a file' => array( '[![Desk](<my photo.png>)](photo.png)' ),
+			'in a heading'            => array( '## Desk ![x](<a b.png>)' ),
+			'in a list'               => array( "- ![x](<a b.png>)\n- ![x|300](<a_ b.png>)\n- ![y](b.png 'T')" ),
+			'in a quote'              => array( "> ![x](<a b.png>)\n>\n> ![](image.png)" ),
+			'in a table'              => array( "| A                   | B              |\n| ------------------- | -------------- |\n| ![x\\|20](<a b.png>) | ![](image.png) |" ),
+			'one per line'            => array( "![a](a.png)\n![b](<b c.png>)\n![c](c.png)" ),
+			'side by side'            => array( '![a](a.png) ![b](b.png)' ),
+			'HTML'                    => array( '<img src="photo.png" width="300" alt="Desk">' ),
+			'HTML in text'            => array( 'See <img src="photo.png" width="20"> here.' ),
+			'HTML, centered'          => array( "<p align=\"center\">\n  <img src=\"../photo.png\" width=\"300\">\n</p>" ),
+		);
+	}
+
+	/**
+	 * Files hold the image as it was typed, also once WordPress has filtered
+	 * the content of someone who can't post any HTML.
+	 *
+	 * @dataProvider images
+	 *
+	 * @param string $image Markdown.
+	 */
+	public function test_images_go_back_as_typed( string $image ): void {
+		$markdown = $image . "\n";
+		$blocks   = ( new MarkdownToBlocks() )->convert( $markdown );
+
+		$this->assertStringNotContainsString( 'cortext.invalid', $blocks );
+		$this->assertStringNotContainsString( 'http://photo', $blocks );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $blocks ) );
+		$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( filter_block_content( $blocks, 'post' ) ) );
+	}
+
+	public function test_an_image_changed_in_cortext_is_not_written_as_it_was_typed(): void {
+		$blocks = ( new MarkdownToBlocks() )->convert( "![Desk](<my photo.png> 'Old')\n" );
+
+		$this->assertSame( "![Table](my%20photo.png \"Old\")\n", ( new BlocksToMarkdown() )->convert( str_replace( 'alt="Desk"', 'alt="Table"', $blocks ) ) );
+		$this->assertSame( "![Desk](other.png \"Old\")\n", ( new BlocksToMarkdown() )->convert( str_replace( 'my%20photo.png"', 'other.png"', $blocks ) ) );
+	}
+
+	public function test_an_image_in_text_reads_the_same_as_the_editor_saves_it(): void {
+		$blocks = ( new MarkdownToBlocks() )->convert( "See ![Desk](<my photo.png>) here.\n" );
+		$saved  = (string) preg_replace( '#<img [^>]*>#', '<img src="my%20photo.png" alt="Desk">', str_replace( 'here', 'there', $blocks ) );
+
+		$this->assertSame( "See ![Desk](<my photo.png>) there.\n", ( new BlocksToMarkdown() )->convert( $saved ) );
+	}
+
+	/**
+	 * An image in the media library, 1200 wide, with a size of 300.
+	 *
+	 * The lookup by file is SQL, which there isn't any of here, so this
+	 * leaves it done.
+	 *
+	 * @return array{0:int,1:string} Its ID, and its folder's address.
+	 */
+	private function upload(): array {
+		$id = (int) wp_insert_attachment(
+			array(
+				'post_title'     => 'Tram',
+				'post_mime_type' => 'image/png',
+			),
+			'2026/12/tram.png'
+		);
+		update_post_meta( $id, '_wp_attached_file', '2026/12/tram.png' );
+		wp_update_attachment_metadata( $id, array( 'sizes' => array( 'medium' => array( 'file' => 'tram-300x200.png' ) ) ) );
+		$found = new \ReflectionProperty( Uploads::class, 'found' );
+		$found->setAccessible( true );
+		$found->setValue(
+			null,
+			array(
+				'2026/12/tram.png'         => $id,
+				'2026/12/tram-300x200.png' => $id,
+			)
+		);
+		return array( $id, wp_get_upload_dir()['baseurl'] . '/2026/12/' );
+	}
+
+	public function test_images_of_the_library_keep_their_size_and_link(): void {
+		list( $id, $folder ) = $this->upload();
+		$full                = "<!-- wp:image {\"id\":$id,\"sizeSlug\":\"full\",\"linkDestination\":\"none\"} --><figure class=\"wp-block-image size-full\"><img src=\"{$folder}tram.png\" alt=\"One\" class=\"wp-image-$id\"/></figure><!-- /wp:image -->";
+		$medium              = "<!-- wp:image {\"id\":$id,\"sizeSlug\":\"medium\",\"linkDestination\":\"media\"} --><figure class=\"wp-block-image size-medium\"><a href=\"{$folder}tram.png\"><img src=\"{$folder}tram-300x200.png\" alt=\"One\" class=\"wp-image-$id\"/></a></figure><!-- /wp:image -->";
+
+		foreach ( array(
+			"![One]({$folder}tram.png)\n" => $full,
+			"[![One]({$folder}tram-300x200.png)]({$folder}tram-300x200.png)<!-- image {\"size\":\"medium\"} -->\n" => $medium,
+		) as $markdown => $blocks ) {
+			$this->assertSame( $markdown, ( new BlocksToMarkdown() )->convert( $blocks ) );
+			$this->assertSame( $blocks, trim( ( new MarkdownToBlocks() )->convert( $markdown ) ) );
+		}
+	}
+
+	/**
+	 * HTML whose attributes say things of an image that none has.
+	 *
+	 * @return array<string,array{0:string}>
+	 */
+	public static function made_up_images(): array {
+		$pack = static fn( string $json ): string => Images::pack( $json );
+		return array(
+			'a style'              => array( '<img src="a.png" data-md-settings="' . $pack( '{"width":"1px;position:fixed;inset:0"}' ) . '">' ),
+			'a size'               => array( '<img src="a.png" data-md-width="1px;position:fixed" data-md-height="1;position:fixed">' ),
+			'a size in text'       => array( 'One <img src="a.png" data-md-width="1px;position:fixed">' ),
+			'a list for a class'   => array( '<img src="a.png" data-md-settings="' . $pack( '{"className":["one"],"width":"1px;position:fixed"}' ) . '">' ),
+			'a caption'            => array( '<img src="a.png" title="One" data-md-settings="' . $pack( '{"caption":"<b onclick=alert(1)>One</b><script></script>"}' ) . '">' ),
+			'a block in a caption' => array( '<img src="a.png" title="One" data-md-settings="' . $pack( '{"caption":"One<!-- wp:html --><script></script><!-- /wp:html -->"}' ) . '">' ),
+			'a block, in a file'   => array( '![a](a.png "One")<!-- image {"caption":"One\u003c!\u002d\u002d wp:latest-posts /\u002d\u002d\u003e"} -->' ),
+			'a block in a gallery' => array( '![a](a.png)<!-- gallery {"caption":"One\u003c!\u002d\u002d wp:latest-posts /\u002d\u002d\u003e"} -->' ),
+			'a class'              => array( '<img src="a.png" data-md-settings="' . $pack( '{"className":"\"><script>alert(1)</script>"}' ) . '">' ),
+			'a link'               => array( '<a href="javascript:alert(1)"><img src="a.png"></a>' ),
+			'an address'           => array( '<img src="javascript:alert(1)" data-md-image="x">' ),
+			'a gallery'            => array( '<p data-md-gallery="' . $pack( '{"columns":"\"><script>","caption":"<script>alert(1)</script>"}' ) . '"><img src="a.png"></p>' ),
+			'a caption of a group' => array( '<p data-md-gallery="' . $pack( '{"caption":"<script>alert(1)</script>"}' ) . '"><img src="a.png"></p>' ),
+			'what was typed'       => array( '<img src="a.png" data-md-image="' . $pack( '<script>alert(1)</script>' ) . '" data-md-gap="<script>alert(1)</script>">' ),
+		);
+	}
+
+	/**
+	 * HTML can say of an image only what one in a file can.
+	 *
+	 * @dataProvider made_up_images
+	 *
+	 * @param string $html HTML.
+	 */
+	public function test_images_take_only_settings_they_have( string $html ): void {
+		$blocks = ( new MarkdownToBlocks() )->convert( $html );
+		$this->assertStringNotContainsString( '<!-- wp:latest-posts', $blocks );
+		$this->assertStringNotContainsString( '<!-- wp:html', $blocks );
+		$this->assertDoesNotMatchRegularExpression( '/position|<script|onclick|javascript:/i', implode( '', array_map( 'render_block', parse_blocks( $blocks ) ) ) );
+
+		$markdown = ( new BlocksToMarkdown() )->convert( $blocks );
+		$again    = ( new MarkdownToBlocks() )->convert( $markdown );
+		$this->assertDoesNotMatchRegularExpression( '/position|<script|onclick|javascript:/i', implode( '', array_map( 'render_block', parse_blocks( $again ) ) ) );
 	}
 
 	/**

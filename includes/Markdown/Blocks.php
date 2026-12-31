@@ -59,6 +59,19 @@ final class Blocks {
 	private static function comparable( string $content ): string {
 		$content = implode( "\n\n", array_map( 'serialize_block', array_map( array( self::class, 'without_style' ), self::parse( $content ) ) ) );
 		$content = Comments::comparable( $content );
+		// The editor and HTML filtering write an image's attributes in
+		// different orders, and end it in different ways.
+		$content = (string) preg_replace_callback(
+			'#<img\b((?:\s+[\w-]+="[^"]*")*)\s*/?>#',
+			static fn( array $found ): string => ImageBlock::comparable_tag( $found[1] ),
+			$content
+		);
+		// The app's port can change.
+		$content = (string) preg_replace_callback(
+			Uploads::ADDRESS,
+			static fn( array $found ): string => '' === Uploads::upload( $found[0] ) ? $found[0] : 'uploads:' . Uploads::upload( $found[0] ),
+			$content
+		);
 		// HTML filtering writes `<hr />`, or `<hr>`, where the editor writes `<hr/>`.
 		$content = (string) preg_replace( array( '#\s+/>#', '#(<hr\b[^>]*[^/>\s])\s*>#' ), array( '/>', '$1/>' ), $content );
 		// Text typed in the editor is saved with `>` as it is.
@@ -74,8 +87,11 @@ final class Blocks {
 	 */
 	private static function without_style( array $block ): array {
 		unset( $block['attrs'][ SourceStyle::ATTRIBUTE ] );
+		if ( 'core/image' === $block['blockName'] ) {
+			return ImageBlock::comparable( $block );
+		}
 		$block['innerBlocks'] = array_map( array( self::class, 'without_style' ), $block['innerBlocks'] );
-		return $block;
+		return 'core/gallery' === $block['blockName'] ? GalleryBlock::comparable( $block ) : $block;
 	}
 
 	/**
