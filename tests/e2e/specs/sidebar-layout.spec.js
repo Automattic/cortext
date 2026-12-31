@@ -793,6 +793,8 @@ test.describe( 'Sidebar layout controls', () => {
 			};
 
 			await expect( titleButton ).toBeVisible();
+			// A flex box would cut the title off without an ellipsis.
+			await expect( titleButton ).toHaveCSS( 'display', 'block' );
 			expect( await endOf( titleButton ) ).toBe( await endOf( row ) );
 			await expect( menu ).toHaveCSS( 'opacity', '0' );
 
@@ -808,8 +810,20 @@ test.describe( 'Sidebar layout controls', () => {
 			await expect( menu ).toHaveCSS( 'opacity', '1' );
 			await expect( add ).toHaveCSS( 'opacity', '1' );
 
-			// The keyboard reaches them from the title.
+			// Opening the document leaves the focus on its title, but the
+			// title gets the whole row back when the pointer leaves.
 			await page.keyboard.press( 'Escape' );
+			await titleButton.click();
+			await page.mouse.move( 0, 0 );
+			await expect( titleButton ).toBeFocused();
+			await expect( menu ).toHaveCSS( 'opacity', '0' );
+			expect( await endOf( titleButton ) ).toBe( await endOf( row ) );
+
+			// The keyboard shows them from the row itself, and reaches them
+			// from the title.
+			await page.keyboard.press( 'Shift+Tab' );
+			await expect( row ).toBeFocused();
+			await expect( menu ).toHaveCSS( 'opacity', '1' );
 			await titleButton.focus();
 			await page.keyboard.press( 'Tab' );
 			await expect( add ).toBeFocused();

@@ -796,10 +796,17 @@
 	// Out of the row while they're hidden, so the title has all of it. They
 	// sit where they'll show, and the keyboard still reaches them. They hide
 	// at once: fading out, they'd cross the title. The lock stays at the end
-	// of the row, so it doesn't move when they show.
+	// of the row, so it doesn't move when they show. The focus a click leaves
+	// behind doesn't keep them, except in a view transition, which suspends
+	// `:hover`; older browsers don't know that selector, and `:is()` skips it.
 	@media (hover: hover) and (pointer: fine) {
 
-		&__row:not(:hover, :focus-within, :has(.cortext-sidebar__menu.is-pressed)) {
+		&__row:not(
+			:hover,
+			:focus-visible,
+			:has(:focus-visible, .cortext-sidebar__menu.is-pressed),
+			:is(:active-view-transition .cortext-sidebar__row:focus-within)
+		) {
 
 			> .components-dropdown,
 			.cortext-sidebar__favorite-toggle,
