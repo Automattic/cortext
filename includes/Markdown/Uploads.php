@@ -1,6 +1,6 @@
 <?php
 /**
- * Images of the media library, by their address in uploads.
+ * Files of the media library, by their address in uploads.
  *
  * @package Cortext
  */
@@ -17,17 +17,17 @@ final class Uploads {
 	public const ADDRESS = '#https?://[^\s"\'()<>\\\\]+#';
 
 	/**
-	 * Images already looked up, by their file in uploads.
+	 * Files already looked up, by their file in uploads.
 	 *
 	 * @var array<string,int>
 	 */
 	private static array $found = array();
 
 	/**
-	 * The image an address in uploads is of, or 0. The app's port can
-	 * change, so on this computer any port will do.
+	 * The file of the library an address in uploads is of, or 0. The app's
+	 * port can change, so on this computer any port will do.
 	 *
-	 * @param string $url Address, of the image or one of its sizes.
+	 * @param string $url Address, of the file or one of an image's sizes.
 	 */
 	public static function of_url( string $url ): int {
 		$file = self::upload( $url );
