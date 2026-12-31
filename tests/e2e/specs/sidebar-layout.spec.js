@@ -755,4 +755,86 @@ test.describe( 'Sidebar layout controls', () => {
 			);
 		}
 	} );
+
+	test( 'gives titles the whole row until its buttons show', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const title = `E2E A title too long for its row ${ suffix }`;
+		const fixture = {};
+
+		try {
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title, status: 'private' },
+			} );
+
+			await admin.visitAdminPage( SHELL_PATH, 'page=cortext' );
+
+			const row = page.locator(
+				`.cortext-sidebar [data-cortext-document-id="${ fixture.page.id }"] .cortext-sidebar__row`
+			);
+			const titleButton = row.getByRole( 'button', {
+				name: title,
+				exact: true,
+			} );
+			const add = row.getByRole( 'button', {
+				name: `New document inside “${ title }”`,
+			} );
+			const menu = row.getByRole( 'button', {
+				name: `Actions for ${ title }`,
+			} );
+			const endOf = async ( locator ) => {
+				const box = await locator.boundingBox();
+				return box.x + box.width;
+			};
+
+			await expect( titleButton ).toBeVisible();
+			// A flex box would cut the title off without an ellipsis.
+			await expect( titleButton ).toHaveCSS( 'display', 'block' );
+			expect( await endOf( titleButton ) ).toBe( await endOf( row ) );
+			await expect( menu ).toHaveCSS( 'opacity', '0' );
+
+			await row.hover();
+			await expect( menu ).toHaveCSS( 'opacity', '1' );
+			expect( await endOf( titleButton ) ).toBeLessThanOrEqual(
+				( await add.boundingBox() ).x
+			);
+
+			// Both stay while the menu is open, wherever the pointer goes.
+			await menu.click();
+			await page.mouse.move( 0, 0 );
+			await expect( menu ).toHaveCSS( 'opacity', '1' );
+			await expect( add ).toHaveCSS( 'opacity', '1' );
+
+			// Opening the document leaves the focus on its title, but the
+			// title gets the whole row back when the pointer leaves.
+			await page.keyboard.press( 'Escape' );
+			await titleButton.click();
+			await page.mouse.move( 0, 0 );
+			await expect( titleButton ).toBeFocused();
+			await expect( menu ).toHaveCSS( 'opacity', '0' );
+			expect( await endOf( titleButton ) ).toBe( await endOf( row ) );
+
+			// The keyboard shows them from the row itself, and reaches them
+			// from the title.
+			await page.keyboard.press( 'Shift+Tab' );
+			await expect( row ).toBeFocused();
+			await expect( menu ).toHaveCSS( 'opacity', '1' );
+			await titleButton.focus();
+			await page.keyboard.press( 'Tab' );
+			await expect( add ).toBeFocused();
+			await expect( add ).toHaveCSS( 'opacity', '1' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page
+					? `/wp/v2/crtxt_documents/${ fixture.page.id }`
+					: null
+			);
+		}
+	} );
 } );

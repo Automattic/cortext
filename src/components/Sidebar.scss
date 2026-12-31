@@ -678,11 +678,13 @@
 	// button's own padding on that side.
 	/* stylelint-disable-next-line no-descending-specificity */
 	&__title.components-button {
+		// WordPress lays buttons out as flex boxes, which cut a long name
+		// off mid-letter instead of ending it with an ellipsis.
+		display: block;
 		flex: 1 1 auto;
 		min-width: 0;
 		padding-inline-start: $grid-unit-05;
 		font-weight: 400;
-		justify-content: flex-start;
 		text-align: start;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -791,22 +793,43 @@
 		}
 	}
 
+	// Out of the row while they're hidden, so the title has all of it. They
+	// sit where they'll show, and the keyboard still reaches them. They hide
+	// at once: fading out, they'd cross the title. The lock stays at the end
+	// of the row, so it doesn't move when they show. The focus a click leaves
+	// behind doesn't keep them, except in a view transition, which suspends
+	// `:hover`; older browsers don't know that selector, and `:is()` skips it.
 	@media (hover: hover) and (pointer: fine) {
 
-		&__favorite-toggle,
-		&__menu,
-		&__add-child {
-			opacity: 0;
+		&__row:not(
+			:hover,
+			:focus-visible,
+			:has(:focus-visible, .cortext-sidebar__menu.is-pressed),
+			:is(:active-view-transition .cortext-sidebar__row:focus-within)
+		) {
+
+			> .components-dropdown,
+			.cortext-sidebar__favorite-toggle,
+			.cortext-sidebar__add-child {
+				position: absolute;
+				inset-inline-end: 0;
+			}
+
+			.cortext-sidebar__add-child {
+				inset-inline-end: $grid-unit-30 + $grid-unit-05;
+			}
+
+			.cortext-sidebar__favorite-toggle,
+			.cortext-sidebar__menu,
+			.cortext-sidebar__add-child {
+				opacity: 0;
+				transition: none;
+			}
 		}
 
-		&__row:hover &__favorite-toggle,
-		&__row:focus-within &__favorite-toggle,
-		&__row:hover &__menu,
-		&__row:focus-within &__menu,
-		&__menu.is-pressed,
-		&__row:hover &__add-child,
-		&__row:focus-within &__add-child {
-			opacity: 1;
+		&__row > .cortext-frozen-badge {
+			order: 1;
+			margin-inline: $grid-unit-05;
 		}
 	}
 
