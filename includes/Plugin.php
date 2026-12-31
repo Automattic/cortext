@@ -85,6 +85,7 @@ use Cortext\Rest\UrlTitlesController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Runtime\DesktopTimeZone;
+use Cortext\Sync\Identity as SyncIdentity;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
@@ -119,6 +120,7 @@ final class Plugin {
 		( new FieldValueIndex() )->register();
 		( new UrlTitle() )->register();
 		( new PlaceValue() )->register();
+		( new SyncIdentity() )->register();
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();

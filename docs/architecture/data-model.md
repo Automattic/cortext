@@ -26,6 +26,10 @@ WordPress writes a whole post on every save, so two saves at almost the same mom
 -   Dates and dates with times are ISO strings (`2026-03-01`, or RFC 3339 in UTC). A value with an end date joins both with a slash (`2026-03-01/2026-06-30`). The start comes first, so sorting the raw string still sorts by start.
 -   The `cortext_field_values` table is a derived index of those values, used for filters and sorts that post meta can't do fast. It can be rebuilt from post meta at any time (`wp cortext field-values rebuild`), and Cortext falls back to meta queries while it isn't ready.
 
+## Stable IDs
+
+Post IDs change from one WordPress to another, so documents, properties, templates and attachments also have a UUID in `cortext_uuid` post meta (`Sync\Identity`). A new post gets its own when it is created, a copy never keeps the original's, and a REST save can't change it. Posts from before it existed get one the next time they are saved, or when something asks for it with `Identity::ensure_post_uuid()`, so don't read the meta directly unless a missing value is fine. REST shows it only in the `edit` context.
+
 ## Lifecycle
 
 -   **Archived** documents use the `crtxt_archived` post status. `_cortext_archive_meta_status` remembers the status to go back to, and `_cortext_archived_by_parent` / `_cortext_archived_by_collection` mark the documents that followed their parent or collection, so unarchiving the root brings exactly those back.
