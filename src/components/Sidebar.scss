@@ -474,9 +474,9 @@
 		// Pin to the compact-size height of the title button and rename
 		// input so swapping between them doesn't bump the row.
 		height: var(--cortext-row-height);
-		// The row wrapper sets `--cortext-depth`. Multiply by the grid step
-		// here so the SCSS variable stays the single source of truth and
-		// nested rows line up with their parents.
+		// The document's list item sets `--cortext-depth`. Multiply by the
+		// grid step here so the SCSS variable stays the single source of
+		// truth and nested rows line up with their parents.
 		padding-inline-start: calc(var(--cortext-depth, 0) * #{$grid-unit-20});
 		border-radius: var(--cortext-row-radius);
 		cursor: grab;
@@ -663,8 +663,22 @@
 		transition: grid-template-rows var(--cortext-transition-fast) ease;
 
 		> .cortext-sidebar__children {
+			position: relative;
 			min-height: 0;
 			overflow: hidden;
+
+			// The line that joins a document with the ones inside it. It
+			// drops from the middle of the document's chevron, whose depth
+			// the list inherits, and goes over the tint of their rows. A
+			// border, so it's still there in high contrast.
+			&::after {
+				content: "";
+				position: absolute;
+				inset-block: 0 $grid-unit-05;
+				inset-inline-start: calc(var(--cortext-depth, 0) * #{$grid-unit-20} + #{$grid-unit-15});
+				border-inline-start: 1px solid var(--cortext-chrome-border);
+				pointer-events: none;
+			}
 		}
 
 		&.is-expanded {
