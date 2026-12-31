@@ -4374,6 +4374,23 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'Waiting' ), $response->get_data()['new_options'] );
 	}
 
+	public function test_convert_to_a_select_again_does_not_repeat_a_whole_number(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'years', array( '2026' ) );
+
+		$this->with_archived_row_query(
+			$row_ids[0],
+			function () use ( $field_id ): void {
+				foreach ( array( 'select', 'text', 'select', 'text', 'multiselect' ) as $type ) {
+					$this->assertSame( 200, $this->convert_field( $field_id, $type )->get_status() );
+				}
+			}
+		);
+
+		$options = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$this->assertSame( array( '2026' ), array_column( $options, 'value' ) );
+	}
+
 	public function test_convert_text_to_number_returns_lean_response_without_scanning_rows(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		[ , $field_id ] = $this->fixture_text_field_with_rows( 'lean', array( '42', 'abc' ) );
