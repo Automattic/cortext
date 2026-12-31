@@ -23,6 +23,7 @@ use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
 use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
+use Cortext\PostType\CascadeBatch;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
@@ -1045,7 +1046,14 @@ final class DocumentsController {
 			return $trashed_container_error;
 		}
 
+		TrashCascade::begin_batch();
 		$result = wp_untrash_post( $id );
+		$more   = CascadeBatch::finish();
+		if ( $more instanceof WP_Error ) {
+			$moved = $more->get_error_data()['moved'];
+			$more->add_data( array_merge( $more->get_error_data(), array( 'published' => $this->published_ids( $moved ) ) ) );
+			return $more;
+		}
 		if ( ! $result ) {
 			return new WP_Error(
 				'cortext_document_restore_failed',
@@ -1089,11 +1097,16 @@ final class DocumentsController {
 		}
 
 		$root_deleted = false;
-		$deleted      = $this->capture_deleted_ids(
+		CascadeBatch::start();
+		$deleted = $this->capture_deleted_ids(
 			function () use ( $id, &$root_deleted ): void {
 				$root_deleted = $this->delete_trashed_tree( $id );
 			}
 		);
+		$more    = CascadeBatch::finish();
+		if ( $more instanceof WP_Error ) {
+			return $more;
+		}
 
 		if ( ! $root_deleted ) {
 			return new WP_Error(
@@ -1122,9 +1135,9 @@ final class DocumentsController {
 	 * permanent delete. Like that endpoint, the capability check covers the
 	 * roots, not each descendant a root's cascade marked.
 	 *
-	 * @return WP_REST_Response
+	 * @return WP_REST_Response|WP_Error
 	 */
-	public function empty_trash(): WP_REST_Response {
+	public function empty_trash(): WP_REST_Response|WP_Error {
 		$deletable_ids = array_values(
 			array_filter(
 				array_map(
@@ -1159,9 +1172,13 @@ final class DocumentsController {
 			}
 		);
 
+		CascadeBatch::start();
 		$deleted = $this->capture_deleted_ids(
 			function () use ( $root_ids ): void {
 				foreach ( $root_ids as $root_id ) {
+					if ( CascadeBatch::is_over() ) {
+						return;
+					}
 					// An earlier root may have taken this one with it, e.g.
 					// a collection deletes all of its rows.
 					if ( Documents::STATUS_TRASH === get_post_status( $root_id ) ) {
@@ -1171,25 +1188,33 @@ final class DocumentsController {
 			}
 		);
 
-		return new WP_REST_Response( array( 'deleted' => $deleted ), 200 );
+		return CascadeBatch::finish() ?? new WP_REST_Response( array( 'deleted' => $deleted ), 200 );
 	}
 
 	/**
 	 * Deletes a trashed document and the descendants its trash cascade marked.
 	 * Descendants go leaves-first so WordPress's hierarchical delete
-	 * reparenting has no non-leaf pages left to move.
+	 * reparenting has no non-leaf pages left to move. In a batch that's over,
+	 * the root and some of them stay for the next one.
 	 *
 	 * @param int $root_id Trashed document.
 	 * @return bool Whether the root itself was deleted.
 	 */
 	private function delete_trashed_tree( int $root_id ): bool {
 		foreach ( array_reverse( $this->cascade->descendants_for_root( $root_id ) ) as $descendant_id ) {
-			wp_delete_post( $descendant_id, true );
+			if ( CascadeBatch::is_over() ) {
+				return false;
+			}
+			if ( wp_delete_post( $descendant_id, true ) ) {
+				CascadeBatch::moved( $descendant_id );
+			}
 		}
 
 		// A descendant can take the root with it: a collection deletes the row
 		// it's in when that row has no other collection.
-		wp_delete_post( $root_id, true );
+		if ( wp_delete_post( $root_id, true ) ) {
+			CascadeBatch::moved( $root_id );
+		}
 		return null === get_post( $root_id );
 	}
 

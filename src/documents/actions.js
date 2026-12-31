@@ -26,6 +26,7 @@ import {
 	fetchDocumentRecord,
 	receiveCanonicalDocumentRecord,
 } from './mutations';
+import moveInParts, { allParts } from './moveInParts';
 
 function collectCascadeIds( record, cascade ) {
 	const ids = new Set( [ Number( record.id ) ] );
@@ -175,6 +176,76 @@ export function undoAction( ctx, run, noticeId ) {
 	];
 }
 
+function refreshAfterMove( ctx ) {
+	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
+	notifySidebarTreeChanged();
+	notifyDocumentTrashChanged();
+	notifyCollectionRowsChanged();
+}
+
+// Trashes, restores or deletes, however many requests it takes, and says how
+// far it is in the snackbar that ends up saying it's done. When one fails, the
+// lists still show what the ones before it moved.
+async function moveDocuments( send, ctx, { noticeId, message, doneCode } ) {
+	let hasMoved = false;
+	try {
+		return await moveInParts(
+			send,
+			( count ) => {
+				hasMoved = true;
+				ctx.createSuccessNotice?.( sprintf( message( count ), count ), {
+					id: noticeId,
+					type: 'snackbar',
+				} );
+			},
+			doneCode
+		);
+	} catch ( error ) {
+		if ( hasMoved ) {
+			refreshAfterMove( ctx );
+		}
+		throw error;
+	}
+}
+
+function deletingMessage( count ) {
+	/* translators: %d: number of documents deleted so far */
+	return _n(
+		'Deleting… %d document so far.',
+		'Deleting… %d documents so far.',
+		count,
+		'cortext'
+	);
+}
+
+// Restores a document, however many come back with it.
+async function requestRestore( id, ctx ) {
+	const { response, earlier } = await moveDocuments(
+		() => runAbility( 'cortext/document-restore', { id } ),
+		ctx,
+		{
+			noticeId: 'cortext-document-restore-success',
+			message: ( count ) =>
+				/* translators: %d: number of documents restored so far */
+				_n(
+					'Restoring… %d document so far.',
+					'Restoring… %d documents so far.',
+					count,
+					'cortext'
+				),
+			doneCode: 'cortext_document_not_trashed',
+		}
+	);
+	if ( earlier.moved.length === 0 ) {
+		return response;
+	}
+	return {
+		...response,
+		restored: allParts( response?.restored ?? [ id ], earlier.moved ),
+		published: allParts( response?.published, earlier.published ),
+	};
+}
+
 // A document action that fails says so in one snackbar, whichever surface
 // ran it. The error still reaches the caller, so it can reset its own state.
 function reportFailure( ctx, noticeId, fallbackMessage ) {
@@ -211,7 +282,11 @@ async function restoreDocumentBatch(
 		records,
 		RESTORE_CONCURRENCY,
 		( record ) =>
-			runAbility( BRING_BACK_ABILITIES[ action ], { id: record.id } )
+			action === 'restore'
+				? requestRestore( record.id, ctx )
+				: runAbility( BRING_BACK_ABILITIES[ action ], {
+						id: record.id,
+				  } )
 	);
 	results.forEach( ( result ) => {
 		if ( result.status === 'fulfilled' ) {
@@ -609,6 +684,39 @@ async function runDocumentLifecycle(
 	}
 }
 
+const TRASHING = {
+	noticeId: 'cortext-document-trash-success',
+	message: ( count ) =>
+		/* translators: %d: number of documents moved to Trash so far */
+		_n(
+			'Moving to Trash… %d document so far.',
+			'Moving to Trash… %d documents so far.',
+			count,
+			'cortext'
+		),
+	doneCode: 'rest_already_trashed',
+};
+
+// Moves a document to Trash, however many go along with it.
+export async function requestTrash( id, ctx ) {
+	const { response, earlier } = await moveDocuments(
+		() =>
+			apiFetch( {
+				path: `/wp/v2/crtxt_documents/${ id }`,
+				method: 'DELETE',
+			} ),
+		ctx,
+		TRASHING
+	);
+	if ( earlier.moved.length === 0 ) {
+		return response;
+	}
+	return {
+		...( response ?? ( await fetchDocumentRecord( id ) ) ),
+		cascade_deleted: allParts( response?.cascade_deleted, earlier.moved ),
+	};
+}
+
 // Soft-delete: server trashes descendants. Avoid `deleteEntityRecord` so
 // core-data does not drop the open record before the editor finishes its
 // block selection writes.
@@ -616,11 +724,19 @@ export async function trashDocument( record, ctx ) {
 	const result = await runDocumentLifecycle( record, ctx, {
 		// The ability lists the document first, then what went with it.
 		request: async () => {
-			const { trashed } = await runAbility( 'cortext/document-trash', {
-				id: record.id,
-			} );
+			const { response, earlier } = await moveDocuments(
+				() => runAbility( 'cortext/document-trash', { id: record.id } ),
+				ctx,
+				TRASHING
+			);
 			const post = await fetchDocumentRecord( record.id );
-			return { ...post, cascade_deleted: trashed.slice( 1 ) };
+			return {
+				...post,
+				cascade_deleted: allParts(
+					response?.trashed.slice( 1 ),
+					earlier.moved
+				),
+			};
 		},
 		cascadeKey: 'cascade_deleted',
 		saveFailureMessage: trashSaveFailureMessage(),
@@ -666,17 +782,19 @@ export async function trashDocument( record, ctx ) {
 
 // Runs the ability that brings a document back and fetches its full record,
 // in the shape the restore and unarchive routes answer with.
-async function bringBackDocument( action, record ) {
-	const { restored, published } = await runAbility(
-		BRING_BACK_ABILITIES[ action ],
-		{ id: record.id }
-	);
+async function bringBackDocument( action, record, ctx ) {
+	const { restored, published } =
+		action === 'restore'
+			? await requestRestore( record.id, ctx )
+			: await runAbility( BRING_BACK_ABILITIES[ action ], {
+					id: record.id,
+			  } );
 	const post = await fetchDocumentRecord( record.id );
 	return { restored, published, post };
 }
 
 export async function restoreDocument( record, ctx ) {
-	const response = await bringBackDocument( 'restore', record );
+	const response = await bringBackDocument( 'restore', record, ctx );
 	syncLifecycleEntityRecords( response, ctx, 'restored' );
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
@@ -754,26 +872,37 @@ export async function unarchiveDocument( record, ctx ) {
 }
 
 export async function emptyTrash( ctx ) {
-	const response = await apiFetch( {
-		path: '/cortext/v1/documents/empty-trash',
-		method: 'POST',
-	} );
-	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
-	notifySidebarTreeChanged();
-	notifyDocumentTrashChanged();
-	notifyCollectionRowsChanged();
-	return response;
+	const { response, earlier } = await moveDocuments(
+		() =>
+			apiFetch( {
+				path: '/cortext/v1/documents/empty-trash',
+				method: 'POST',
+			} ),
+		ctx,
+		{ noticeId: 'cortext-trash-emptied', message: deletingMessage }
+	);
+	refreshAfterMove( ctx );
+	return {
+		...response,
+		deleted: allParts( response?.deleted, earlier.moved ),
+	};
 }
 
 export async function permanentlyDeleteDocument( record, ctx ) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ record.id }/permanent-delete`,
-		method: 'POST',
-	} );
-	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
-	notifySidebarTreeChanged();
-	notifyDocumentTrashChanged();
-	notifyCollectionRowsChanged();
+	const { response } = await moveDocuments(
+		() =>
+			apiFetch( {
+				path: `/cortext/v1/documents/${ record.id }/permanent-delete`,
+				method: 'POST',
+			} ),
+		ctx,
+		{
+			noticeId: 'cortext-document-delete-success',
+			message: deletingMessage,
+			doneCode: 'cortext_document_not_found',
+		}
+	);
+	refreshAfterMove( ctx );
 	ctx.createSuccessNotice?.(
 		__( 'Document deleted permanently.', 'cortext' ),
 		{ id: 'cortext-document-delete-success', type: 'snackbar' }

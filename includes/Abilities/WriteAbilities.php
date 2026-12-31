@@ -254,7 +254,7 @@ final class WriteAbilities {
 		$this->add(
 			'cortext/document-trash',
 			__( 'Move document to Trash', 'cortext' ),
-			__( 'Moves a document and the documents inside it to Trash, where they can be restored from. It never deletes permanently.', 'cortext' ),
+			__( 'Moves a document and the documents inside it to Trash, where they can be restored from. It never deletes permanently. With thousands of them it answers with the error cortext_more_to_move: run it again until it is done.', 'cortext' ),
 			$by_id(),
 			$ids_output( 'trashed' ),
 			'trash_document',
@@ -265,7 +265,7 @@ final class WriteAbilities {
 		$this->add(
 			'cortext/document-restore',
 			__( 'Restore document from Trash', 'cortext' ),
-			__( 'Brings a document in Trash back with the status it had, along with the documents moved to Trash with it.', 'cortext' ),
+			__( 'Brings a document in Trash back with the status it had, along with the documents moved to Trash with it. With thousands of them it answers with the error cortext_more_to_move: run it again until it is done.', 'cortext' ),
 			$by_id(),
 			$restored,
 			'restore_document',

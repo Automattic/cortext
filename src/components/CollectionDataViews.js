@@ -145,6 +145,7 @@ import {
 	archiveSaveFailureMessage,
 	duplicateDocument,
 	freezeDocument,
+	requestTrash,
 	restoreDocuments,
 	runWithEditorsLocked,
 	syncLifecycleEntityRecords,
@@ -1673,10 +1674,10 @@ export default function CollectionDataViews( {
 										batch,
 										BULK_LIFECYCLE_CONCURRENCY,
 										( row ) =>
-											apiFetch( {
-												path: `/wp/v2/crtxt_documents/${ row.id }`,
-												method: 'DELETE',
-											} )
+											requestTrash(
+												row.id,
+												documentActionCtx
+											)
 									),
 									'cascade_deleted'
 								)
