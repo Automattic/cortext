@@ -83,9 +83,6 @@ import {
 } from './CollectionDataViewFields';
 import GridNewRowPortal from './GridNewRowPortal';
 import { CollectionRowsSkeleton } from './Skeleton';
-import useDelayedFlag, {
-	SKELETON_MIN_VISIBLE_MS,
-} from '../hooks/useDelayedFlag';
 import afterNextPaint from '../hooks/afterNextPaint';
 import { whenViewTransitionsSettled } from '../hooks/viewTransition';
 import allSettledWithConcurrency from './allSettledWithConcurrency';
@@ -401,14 +398,9 @@ export default function CollectionDataViews( {
 	// Treat field loading and first-page row loading as one shell state. While
 	// either is still running, hide DataViews chrome and show the rows skeleton
 	// so the user does not see three quick states: generic placeholder, empty
-	// DataViews chrome, then real rows.
-	const isShellLoading = isResolving || isRowsLoadingShell;
-	const holdLoadingShell = useDelayedFlag(
-		isShellLoading,
-		0,
-		SKELETON_MIN_VISIBLE_MS
-	);
-	const showLoadingShell = isShellLoading || holdLoadingShell;
+	// DataViews chrome, then real rows. The skeleton fades in only when loading
+	// takes a moment, so rows can replace it as soon as they arrive.
+	const showLoadingShell = isResolving || isRowsLoadingShell;
 
 	const tableWrapperRef = useRef( null );
 	// The loading shell hides the tabs and controls, and a hidden element loses
@@ -2481,20 +2473,11 @@ export default function CollectionDataViews( {
 		// can reveal an empty DataViews shell. Row errors count as ready so the
 		// error can render.
 		if ( isResolving || ( ! rowsResolved && ! rowError ) ) {
-			return undefined;
+			return;
 		}
 
-		let cancelled = false;
-		async function signalReady() {
-			await afterNextPaint();
-			if ( ! cancelled ) {
-				onReady?.( collectionId );
-			}
-		}
-		signalReady();
-		return () => {
-			cancelled = true;
-		};
+		// The canvas waits for the next paint itself before it reveals.
+		onReady?.( collectionId );
 	}, [ collectionId, isResolving, onReady, rowError, rowsResolved ] );
 
 	// tech-debt.md#td-gutenberg-scrollbar-select: Gutenberg selects on any mousedown that bubbles up.

@@ -623,6 +623,15 @@ test.describe( 'Sidebar surface focus', () => {
 				timeout: READY_TIMEOUT_MS,
 			} );
 
+			let releaseRows;
+			const rowsGate = new Promise( ( resolve ) => {
+				releaseRows = resolve;
+			} );
+			await page.route( /\/cortext\/v1\/rows\?/, async ( route ) => {
+				await rowsGate;
+				await route.continue();
+			} );
+
 			await newView.press( 'Enter' );
 			await page
 				.locator( '.cortext-collection-view-new' )
@@ -631,6 +640,10 @@ test.describe( 'Sidebar surface focus', () => {
 
 			// The tabs hide while the new view loads.
 			await loading.waitFor();
+			await expect(
+				canvas.getByRole( 'tab', { name: 'Grid', exact: true } )
+			).toBeHidden();
+			releaseRows();
 			await expect( loading ).toHaveCount( 0 );
 			await expect(
 				canvas.getByRole( 'tab', { name: 'Grid', exact: true } )

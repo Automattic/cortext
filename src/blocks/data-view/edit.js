@@ -22,7 +22,7 @@ import {
 	TextControl,
 	ToolbarButton,
 } from '@wordpress/components';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { AsyncModeProvider, useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
 	useCallback,
@@ -788,7 +788,7 @@ export default function Edit( {
 		);
 	}
 
-	return (
+	const content = (
 		<CollectionFieldsProvider collectionId={ collectionId }>
 			<div { ...blockProps } onPointerDownCapture={ keepBlockStill }>
 				<CollectionToolbarControl
@@ -800,5 +800,15 @@ export default function Edit( {
 				{ dataViewContent }
 			</div>
 		</CollectionFieldsProvider>
+	);
+
+	// The block list gives blocks it hasn't seen on screen yet their store
+	// updates when the browser is idle. A collection opens under the previous
+	// document's snapshot, whose animation leaves almost no idle time, so its
+	// fields would arrive late and hold the rows request back with them.
+	return isOwner ? (
+		<AsyncModeProvider value={ false }>{ content }</AsyncModeProvider>
+	) : (
+		content
 	);
 }
