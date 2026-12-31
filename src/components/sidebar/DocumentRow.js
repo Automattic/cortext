@@ -315,11 +315,9 @@ export default function DocumentRow( {
 		<li
 			className="cortext-sidebar__node"
 			data-cortext-document-id={ recordId }
+			style={ { '--cortext-depth': depth } }
 		>
-			<div
-				className="cortext-sidebar__row-wrapper"
-				style={ { '--cortext-depth': depth } }
-			>
+			<div className="cortext-sidebar__row-wrapper">
 				<div
 					ref={ setDragRef }
 					className={ rowClasses.join( ' ' ) }

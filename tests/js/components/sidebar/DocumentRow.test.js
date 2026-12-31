@@ -175,14 +175,10 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		).toHaveTextContent( '(untitled)' );
 	} );
 
-	it( 'exposes the depth on the wrapper so CSS can indent the row', () => {
+	it( 'exposes its depth so CSS can indent the row and place its line', () => {
 		const { container } = renderRow( { depth: 3 } );
-		const wrapper = container.querySelector(
-			'.cortext-sidebar__row-wrapper'
-		);
-		expect( wrapper.style.getPropertyValue( '--cortext-depth' ) ).toBe(
-			'3'
-		);
+		const node = container.querySelector( '.cortext-sidebar__node' );
+		expect( node.style.getPropertyValue( '--cortext-depth' ) ).toBe( '3' );
 	} );
 
 	it( 'renders a chevron when the node has children', () => {
