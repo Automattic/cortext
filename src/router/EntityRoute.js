@@ -290,7 +290,8 @@ export default function EntityRoute( { history, onOpenSidebar = null } ) {
 	const isWorkspaceNavigating =
 		target.kind === 'document' &&
 		target.id !== null &&
-		target.id !== displayedDocumentId;
+		target.id !== displayedDocumentId &&
+		active.kind !== 'document-not-found';
 	const showWorkspaceProgress = useDelayedFlag( isWorkspaceNavigating );
 
 	// Peek at the reducer result before dispatching. We only need a transition
