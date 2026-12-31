@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { dispatch } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
 
@@ -27,5 +27,29 @@ describe( 'CortextSnackbars', () => {
 		expect( shown( 'The upload failed.' ) ).toHaveLength( 1 );
 		expect( shown( 'Moved to Trash.' ) ).toHaveLength( 1 );
 		expect( shown( 'Post updated.' ) ).toHaveLength( 0 );
+	} );
+
+	it( 'leaves the keys pressed on an action to the action', () => {
+		render( <CortextSnackbars /> );
+		act( () => {
+			dispatch( noticesStore ).createSuccessNotice( 'View deleted.', {
+				...snackbar,
+				id: 'cortext-view-deleted',
+				actions: [ { label: 'Undo', onClick: () => {} } ],
+			} );
+		} );
+
+		const undo = screen.getByRole( 'button', { name: 'Undo' } );
+		// A browser only clicks the button if nothing cancels the key press, and
+		// `fireEvent` returns false when something did.
+		for ( const [ key, charCode ] of [
+			[ 'Enter', 13 ],
+			[ ' ', 32 ],
+		] ) {
+			expect( fireEvent.keyPress( undo, { key, charCode } ) ).toBe(
+				true
+			);
+			expect( undo ).toBeInTheDocument();
+		}
 	} );
 } );
