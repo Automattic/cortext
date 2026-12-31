@@ -1185,7 +1185,8 @@ final class FieldsController {
 				}
 			}
 		}
-		return array_keys( $seen );
+		// PHP turns a key like `15` into a number, and options are texts.
+		return array_map( 'strval', array_keys( $seen ) );
 	}
 
 	/**
