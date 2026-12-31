@@ -632,32 +632,34 @@ export default function CollectionViewTabs( {
 			ref={ barRef }
 			className="cortext-collection-view-bar cortext-collection-view-toolbar"
 		>
-			<div
-				ref={ measureRef }
-				className="cortext-collection-view-bar__measure"
-				aria-hidden="true"
-				inert=""
-			>
-				{ viewList.map( ( entry ) => (
+			<div className="cortext-collection-view-bar__measure-box">
+				<div
+					ref={ measureRef }
+					className="cortext-collection-view-bar__measure"
+					aria-hidden="true"
+					inert=""
+				>
+					{ viewList.map( ( entry ) => (
+						<Button
+							key={ entry.slug }
+							className="cortext-collection-view-bar__tab"
+							icon={ layoutIcon( entry.view.type ) }
+							tabIndex={ -1 }
+						>
+							<span className="cortext-collection-view-bar__tab-label">
+								{ entry.title }
+							</span>
+						</Button>
+					) ) }
 					<Button
-						key={ entry.slug }
-						className="cortext-collection-view-bar__tab"
-						icon={ layoutIcon( entry.view.type ) }
+						className="cortext-collection-view-bar__more"
+						icon={ chevronDown }
+						iconPosition="right"
 						tabIndex={ -1 }
 					>
-						<span className="cortext-collection-view-bar__tab-label">
-							{ entry.title }
-						</span>
+						{ moreLabel( viewList.length ) }
 					</Button>
-				) ) }
-				<Button
-					className="cortext-collection-view-bar__more"
-					icon={ chevronDown }
-					iconPosition="right"
-					tabIndex={ -1 }
-				>
-					{ moreLabel( viewList.length ) }
-				</Button>
+				</div>
 			</div>
 			<DndContext
 				sensors={ sensors }
