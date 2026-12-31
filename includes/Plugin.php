@@ -84,6 +84,7 @@ use Cortext\Rest\TraitsController;
 use Cortext\Rest\UrlTitlesController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
+use Cortext\Runtime\DesktopTimeZone;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
@@ -125,6 +126,7 @@ final class Plugin {
 		( new DocumentPlacement() )->register();
 		( new KindOfBackfill() )->register();
 		( new Migrations() )->register();
+		( new DesktopTimeZone() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register();

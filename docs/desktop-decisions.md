@@ -2,6 +2,38 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-29: Put the site on the computer's time zone, once
+
+**Decision.** The app passes the computer's time zone to PHP. The first request
+sets it as the site's, unless someone already chose one in WordPress, and
+converts the times saved until then, which were typed on the computer's clock
+but saved as UTC: 10:00 stays 10:00. Saved views' filters go too. It's all one
+database transaction, with the option that says it's done inside, so a
+conversion that's cut short changes nothing and starts over, and one that ends
+never runs again. The old values stay in the `cortext_time_zone_backup` table.
+Later changes of the computer's time zone are ignored.
+
+**Why.** With the site on UTC, a created date or an imported time showed
+another hour, and "today" changed at one or two in the morning in Madrid.
+Following the computer on a trip isn't safe: dates with a time are saved as
+moments, so a dentist at 10:00 would become 04:00 in New York, and a midnight
+would move to the day before.
+
+**Trade-off.** Someone who moves to another country keeps the old time zone, and
+the app has no setting for it yet. Times that came from an import and nobody
+edited were right already, so their moment is kept and the hour shown changes to
+the right one. The same goes for times a default of today filled in: the
+property has that default now and the time is within two seconds of the
+document's creation. If the default was removed since, or filled in a document
+that was added to the collection later, the time counts as typed and keeps the
+hour it shows. An imported time at exactly midnight UTC can't be told from a day
+without a time, so it keeps showing midnight. Default values aren't converted:
+the browser saved them on the computer's clock. If the first launch happens
+during a trip, the site gets that place's time zone.
+
+**Revisit when.** The app can ask whether to change it when the computer's time
+zone changes.
+
 ## 2026-12-25: Keep the key for saved secrets behind the keychain
 
 **Decision.** Each profile has a random key that encrypts the secrets in its

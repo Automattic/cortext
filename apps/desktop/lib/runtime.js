@@ -26,6 +26,7 @@ const RUNTIME_HOST_ENV = 'CORTEXT_DESKTOP_RUNTIME_HOST';
 const RUNTIME_ORIGIN_ENV = 'CORTEXT_DESKTOP_RUNTIME_ORIGIN';
 const RUNTIME_BOOTSTRAP_ENV = 'CORTEXT_DESKTOP_RUNTIME_BOOTSTRAP';
 const RUNTIME_SECRET_KEY_ENV = 'CORTEXT_DESKTOP_SECRET_KEY';
+const RUNTIME_TIME_ZONE_ENV = 'CORTEXT_DESKTOP_TIME_ZONE';
 const EXPLORATION_OBJECT_CACHE_MARKER =
 	'Cortext Desktop APCu object-cache exploration drop-in';
 
@@ -885,6 +886,8 @@ function makeRuntimeEnvironment(
 		[ RUNTIME_HOST_ENV ]: endpoint.host,
 		[ RUNTIME_ORIGIN_ENV ]: endpoint.origin,
 		[ RUNTIME_BOOTSTRAP_ENV ]: bootstrapPath,
+		[ RUNTIME_TIME_ZONE_ENV ]:
+			Intl.DateTimeFormat().resolvedOptions().timeZone,
 		...( secretKey && { [ RUNTIME_SECRET_KEY_ENV ]: secretKey } ),
 	};
 }

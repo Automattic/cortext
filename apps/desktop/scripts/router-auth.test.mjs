@@ -335,6 +335,29 @@ test( 'PHP gets the key for saved secrets, or none', async () => {
 	}
 } );
 
+test( "PHP gets the computer's time zone", async () => {
+	const wordpressDir = makeFixture();
+	fs.writeFileSync(
+		path.join( wordpressDir, 'zone.php' ),
+		'<?php echo CORTEXT_DESKTOP_TIME_ZONE;'
+	);
+	const handle = startRuntime( {
+		appDir: DESKTOP_DIR,
+		authToken: AUTH_TOKEN,
+		runtime: 'php',
+		runtimeStateDir: path.join( wordpressDir, 'runtime-state' ),
+		wordpressDir,
+	} );
+	try {
+		await handle.ready;
+		const { body } = await request( handle.port, '/zone.php', AUTH_TOKEN );
+		assert.equal( body, Intl.DateTimeFormat().resolvedOptions().timeZone );
+	} finally {
+		await stopRuntime( handle );
+		fs.rmSync( wordpressDir, { recursive: true, force: true } );
+	}
+} );
+
 test( 'startRuntime chooses a dynamic port when its preference is occupied', async ( context ) => {
 	const wordpressDir = makeUnprotectedFixture();
 	const blocker = net.createServer();
