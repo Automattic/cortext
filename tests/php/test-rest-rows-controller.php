@@ -36,6 +36,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Rest\FieldsController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\RowsManualOrder;
@@ -1660,6 +1661,27 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		$this->assertContains( 'June 1, 2026 - June 19, 2026', $values );
 		$this->assertContains( 'June 5, 2026', $values );
+	}
+
+	public function test_text_that_is_not_a_date_comes_back_when_the_type_does(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		( new FieldsController() )->register_routes();
+		$fixture = $this->create_collection_fixture( 'neverdates', 'text' );
+		$key     = "field-{$fixture['field_id']}";
+		$texts   = array( '0.00', '-3', 'Dec 5', '8/10', '5 December 2026' );
+		foreach ( $texts as $text ) {
+			$this->create_row_fixture( $fixture['collection_id'], $text, 'private', array( $key => $text ) );
+		}
+		$values_as = function ( string $type ) use ( $fixture, $key ): array {
+			$request = new WP_REST_Request( 'POST', "/cortext/v1/fields/{$fixture['field_id']}/convert" );
+			$request->set_param( 'type', $type );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+			$rows = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_data()['rows'];
+			return array_column( array_column( $rows, 'meta' ), $key );
+		};
+
+		$this->assertEqualsCanonicalizing( array( '', '', '', '', '2026-12-05' ), $values_as( 'date' ) );
+		$this->assertEqualsCanonicalizing( $texts, $values_as( 'text' ) );
 	}
 
 	public function test_recomputing_collection_formulas_includes_archived_rows(): void {

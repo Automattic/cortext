@@ -594,7 +594,7 @@ export function formatDisplay( value, type, options = {} ) {
 			const range = parseDateRange( item );
 			return range
 				? formatDateRangeValue( range.start, range.end, type, format )
-				: formatDateValue( item, type, format );
+				: '';
 		};
 		if ( Array.isArray( value ) ) {
 			return value.map( formatOne ).filter( Boolean ).join( ', ' );

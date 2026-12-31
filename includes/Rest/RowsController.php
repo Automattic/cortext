@@ -2938,7 +2938,8 @@ final class RowsController {
 				$text = is_array( $stored ) ? '' : (string) $stored;
 			}
 			$prior_format = (string) get_post_meta( $field_id, 'prior_date_format', true );
-			if ( '' !== $prior_format && '' !== trim( $text ) ) {
+			// Text that never was a stored date shows as it was written.
+			if ( '' !== $prior_format && preg_match( '/^\d{4}-\d{2}-\d{2}/', trim( $text ) ) ) {
 				$format = in_array( $prior_format, array( 'date', 'datetime' ), true )
 					? ( 'date' === $prior_format ? 'Y-m-d' : DATE_RFC3339 )
 					: $prior_format;

@@ -67,6 +67,21 @@ final class Test_Date_Value extends BaseTestCase {
 		$this->assertSame( 'not a date', DateValue::normalize( 'not a date', 'date' ) );
 	}
 
+	public function test_text_without_a_day_is_not_a_date(): void {
+		foreach ( array( '0.00', '1.5', '-3', '+3', '10:30', '2026', 'may', 'Monday', 'today', '8/10', 'Dec 5' ) as $text ) {
+			$this->assertNull( DateValue::parse( $text, 'date' ), $text );
+			$this->assertNull( DateValue::parse( $text, 'datetime' ), $text );
+			$this->assertSame( $text, DateValue::normalize( $text, 'date' ), $text );
+		}
+	}
+
+	public function test_dates_written_in_other_ways_are_read(): void {
+		foreach ( array( '05/12/2026', '2026/05/12', '12 May 2026', 'May 12, 2026', '12.5.2026', '05/12/26', '12 May 26', '12th May 2026', '10:30 12 May 2026' ) as $text ) {
+			$this->assertSame( '2026-05-12', DateValue::start( $text, 'date' ), $text );
+			$this->assertStringStartsWith( '2026-05-12T', DateValue::start( $text, 'datetime' ), $text );
+		}
+	}
+
 	public function test_start_and_end_helpers(): void {
 		$this->assertSame( '2026-03-01', DateValue::start( '2026-03-01/2026-06-30', 'date' ) );
 		$this->assertSame( '2026-06-30', DateValue::end( '2026-03-01/2026-06-30', 'date' ) );

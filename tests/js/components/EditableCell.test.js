@@ -195,6 +195,11 @@ describe( 'formatDisplay', () => {
 			expect( out ).toContain( '14:30' );
 		} );
 
+		it( 'shows nothing for text that is not a date', () => {
+			expect( formatDisplay( '-3', 'date' ) ).toBe( '' );
+			expect( formatDisplay( '0.00', 'datetime' ) ).toBe( '' );
+		} );
+
 		it( 'formats date ranges from start and end', () => {
 			expect(
 				formatDisplay( '2026-05-01/2026-05-03', 'date', {

@@ -23,6 +23,10 @@ describe( 'formatPropertyText', () => {
 			).toBe( expected );
 		}
 	);
+
+	it( 'shows nothing for text that is not a date', () => {
+		expect( formatPropertyText( '0.00', { type: 'date' } ) ).toBe( '' );
+	} );
 } );
 
 describe( 'propertyText', () => {
