@@ -76,6 +76,7 @@ import {
 import { definesTrait } from '../documents/capabilities';
 import useCollectionHues from '../hooks/useCollectionHues';
 import { followPaletteCss } from '../theming/paletteStyle';
+import useHoldUntil from '../hooks/useHoldUntil';
 import usePhoneScreen from '../hooks/usePhoneScreen';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
 import NotionPaste from './NotionPaste';
@@ -121,6 +122,7 @@ const PROTECTED_HEADER_LOCK = { move: true, remove: true };
 const COLLECTION_BLOCK_TYPES = [ DOCUMENT_COVER_BLOCK, DOCUMENT_ICON_BLOCK ];
 const COLLECTION_LEGACY_BLOCK_LOCK = { move: true, remove: true, edit: true };
 const CANVAS_READY_IMAGE_TIMEOUT = 8000;
+const MAX_LOCK_WAIT_MS = 1000;
 const CANVAS_DOCUMENT_EDITOR_CSS = `
 	.editor-styles-wrapper {
 		box-sizing: border-box;
@@ -464,8 +466,8 @@ export function areCanvasReadyRequirementsMet( {
 	canRepairHeader = true,
 	isEditorPostReady = false,
 } ) {
-	// Read-only documents skip header repair, so a block that only repair would
-	// insert cannot hold back the ready signal.
+	// Documents that can't be edited skip header repair, so a block that only
+	// repair would insert cannot hold back the ready signal.
 	const isBlockReady = ( needsBlock, hasBlock ) =>
 		! needsBlock || hasBlock || ! canRepairHeader;
 	// The title also tells that the document's blocks have arrived. Without one,
@@ -2011,8 +2013,12 @@ function CanvasReadyEffect( {
 	canvasRootRef,
 	ownerContentReady = true,
 	isReadOnlyLifecycle = false,
+	isLocked = false,
 	onReady,
 } ) {
+	// Header repair waits for the edit lock, which can take long or never come.
+	// Give it a moment, so the title doesn't pop in, then show the document.
+	const isWaitingForLock = useHoldUntil( ! isLocked, MAX_LOCK_WAIT_MS );
 	const [ featuredId ] = useEntityProp(
 		'postType',
 		postType,
@@ -2087,7 +2093,8 @@ function CanvasReadyEffect( {
 		needsOwner,
 		hasOwner,
 		isOwnerContentReady: ownerContentReady,
-		canRepairHeader: ! isReadOnlyLifecycle,
+		canRepairHeader:
+			! isReadOnlyLifecycle && ( ! isLocked || isWaitingForLock ),
 		isEditorPostReady,
 	} );
 
@@ -2438,12 +2445,15 @@ export default function EditorBody( {
 							completeSurfaceFocus={ completeSurfaceFocus }
 						/>
 						<CanvasReadyEffect
+							// `NotionPaste` has the plain id as its key.
+							key={ `ready-${ postId }` }
 							featuredMedia={ featuredMedia }
 							postId={ postId }
 							postType={ postType }
 							canvasRootRef={ blockCanvasRef }
 							ownerContentReady={ ownerContentReady }
 							isReadOnlyLifecycle={ readOnlyState !== null }
+							isLocked={ isLocked }
 							onReady={ onReady }
 						/>
 					</>
