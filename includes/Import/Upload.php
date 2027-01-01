@@ -64,6 +64,9 @@ abstract class Upload {
 	/** Most entries an archive can have. */
 	protected const MAX_ENTRIES = 100000;
 
+	/** Status of an upload once it's unpacked. */
+	protected const UNPACKED = 'ready';
+
 	/** Why an entry wasn't unpacked. */
 	public const IS_LINK    = 'link';
 	public const IS_LOCKED  = 'locked';
@@ -127,6 +130,23 @@ abstract class Upload {
 	 */
 	protected static function wants( string $path ): bool { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- For importers that leave some out.
 		return true;
+	}
+
+	/**
+	 * Where each entry of an archive goes: its path by its place in the list,
+	 * or null for the ones to leave out. An upload that takes many requests
+	 * asks again in each, and has to get the same answer.
+	 *
+	 * @param string[] $names Every name in the archive.
+	 * @return array<int,?string>
+	 */
+	protected function paths( array $names ): array {
+		$paths = array();
+		foreach ( $names as $i => $name ) {
+			$path        = str_ends_with( $name, '/' ) ? null : self::safe_path( $name );
+			$paths[ $i ] = null !== $path && static::wants( $path ) ? $path : null;
+		}
+		return $paths;
 	}
 
 	/**
@@ -308,6 +328,11 @@ abstract class Upload {
 					)
 				);
 			}
+			$names = array();
+			for ( $i = 0; $i < $entries; $i++ ) {
+				$names[] = (string) $zip->getNameIndex( $i );
+			}
+			$paths = $parts ? array() : $this->paths( $names );
 			for ( $i = (int) $this->state['entry']; $i < $entries; $i++ ) {
 				if ( microtime( true ) >= $deadline && $i > (int) $this->state['entry'] ) {
 					$this->state['entry'] = $i;
@@ -321,7 +346,6 @@ abstract class Upload {
 					$this->save();
 					$saved = microtime( true );
 				}
-				$name = (string) $zip->getNameIndex( $i );
 				if ( $parts ) {
 					// A part counts toward the cap before it's written, as
 					// its pages do once unpacked.
@@ -338,8 +362,8 @@ abstract class Upload {
 					$this->state['queue'][] = $part;
 					continue;
 				}
-				$path = self::safe_path( $name );
-				if ( null === $path || str_ends_with( $name, '/' ) || ! static::wants( $path ) ) {
+				$path = $paths[ $i ];
+				if ( null === $path ) {
 					continue;
 				}
 				// Only what lands in the folder counts, not the parts.
@@ -372,11 +396,20 @@ abstract class Upload {
 			$this->save();
 		}
 
+		return $this->finish_unpacking();
+	}
+
+	/**
+	 * Moves on once every file is in its place.
+	 *
+	 * @return true|WP_Error
+	 */
+	protected function finish_unpacking() {
 		$ready = $this->unpacked();
 		if ( is_wp_error( $ready ) ) {
 			return $this->fail( $ready->get_error_message() );
 		}
-		$this->state['status'] = 'ready';
+		$this->state['status'] = static::UNPACKED;
 		$this->save();
 		return true;
 	}
@@ -450,7 +483,7 @@ abstract class Upload {
 			wp_schedule_single_event( (int) $state['touched'] + self::LIFETIME, static::EXPIRE_HOOK, array( $id ) );
 			return;
 		}
-		self::remove( $id );
+		static::remove( $id );
 	}
 
 	/**
@@ -484,7 +517,7 @@ abstract class Upload {
 	 * @param string $message Why, for the person who uploaded it.
 	 */
 	protected function fail( string $message ): WP_Error {
-		self::remove( $this->id );
+		static::remove( $this->id );
 		return new WP_Error( 'cortext_notion_export_unreadable', $message, array( 'status' => 400 ) );
 	}
 
@@ -596,6 +629,15 @@ abstract class Upload {
 
 	protected static function remove( string $id ): void {
 		delete_option( static::OPTION_PREFIX . $id );
+		self::remove_files( $id );
+	}
+
+	/**
+	 * Deletes the files of an upload, and leaves what's known about it.
+	 *
+	 * @param string $id Upload id.
+	 */
+	protected static function remove_files( string $id ): void {
 		if ( ! wp_is_uuid( $id, 4 ) ) {
 			return;
 		}
