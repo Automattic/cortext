@@ -1,0 +1,1076 @@
+<?php
+/**
+ * Tests for importing Markdown files once: the upload, what's shown before
+ * importing, the documents made, and what happens when requests die, come
+ * twice or bring files that were made to cause harm.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests;
+
+use Cortext\Documents;
+use Cortext\Import\Markdown\Importer;
+use Cortext\Import\Markdown\MarkdownUpload;
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\Field;
+use Cortext\Rest\DocumentsController;
+use Cortext\Rest\FieldsController;
+use Cortext\Rest\MarkdownImportController;
+use Cortext\Taxonomy\TraitTaxonomy;
+use WorDBless\BaseTestCase;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+use ZipArchive;
+
+final class Test_Rest_Markdown_Import extends BaseTestCase {
+
+	use InMemoryPostsQuery;
+	use InMemoryTermStore;
+	use InMemoryLock;
+	use FakeNotionFiles;
+	use DatabaseSlashing;
+
+	private const ROUTE = '/cortext/v1/markdown/imports';
+
+	private const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+	/**
+	 * Files the tests wrote, removed afterwards.
+	 *
+	 * @var string[]
+	 */
+	private array $temporary = array();
+
+	/**
+	 * Seconds each request works for.
+	 *
+	 * @var float
+	 */
+	private float $seconds = 8;
+
+	public function set_up(): void {
+		parent::set_up();
+		delete_option( ReportStore::OPTION );
+
+		$document = new Document();
+		$document->register_post_type();
+		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( $document, 'assign_trait_from_request' ), 10, 3 );
+		add_filter( 'wp_insert_post_data', array( new DocumentIdentity(), 'prepend_header_blocks' ), 10, 2 );
+		( new TraitTaxonomy() )->register_taxonomy();
+		( new Field() )->register_post_type();
+
+		$this->install_in_memory_term_store();
+		$this->install_in_memory_posts_query();
+		$this->install_in_memory_lock();
+		$this->install_fake_notion_files();
+		$this->install_final_post_storage();
+
+		$trait_taxonomy = new TraitTaxonomy();
+		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'updated_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		( new MarkdownImportController() )->register();
+		( new DocumentsController() )->register();
+		( new FieldsController() )->register();
+		do_action( 'rest_api_init' );
+		add_filter( 'cortext_markdown_import_seconds', fn(): float => $this->seconds );
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+	}
+
+	public function tear_down(): void {
+		foreach ( $this->temporary as $path ) {
+			wp_delete_file( $path );
+		}
+		$this->remove_tree( $this->uploads_dir . '/cortext-imports' );
+		remove_all_filters( 'cortext_markdown_import_seconds' );
+		remove_all_filters( 'cortext_markdown_import_max_bytes' );
+		$this->uninstall_database_slashing();
+		$this->uninstall_fake_notion_files();
+		$this->uninstall_in_memory_lock();
+		$this->uninstall_in_memory_posts_query();
+		$this->uninstall_in_memory_term_store();
+		wp_set_current_user( 0 );
+
+		parent::tear_down();
+	}
+
+	public function test_says_what_is_coming_before_making_anything(): void {
+		$ready = $this->upload(
+			array(
+				'Vault/Trips.md'            => "---\ntags: [travel]\n---\n![](https://example.com/a.png)",
+				'Vault/Trips/Lisbon.md'     => 'Hello',
+				'Vault/Trips/map.png'       => base64_decode( self::PIXEL ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+				'Vault/Recipes/Bread.md'    => 'Flour',
+				'Vault/Broken.md'           => "\xFF\xFE\x00B",
+				'Vault/.obsidian/app.json'  => '{}',
+				'__MACOSX/Vault/._Trips.md' => 'x',
+			)
+		);
+
+		$this->assertSame( 'ready', $ready['status'] );
+		$this->assertSame(
+			array(
+				'title'         => 'Export',
+				'documents'     => 3,
+				'pages'         => 1,
+				'collections'   => 0,
+				'files'         => 1,
+				'properties'    => array( 'tags' ),
+				'remote_images' => 1,
+				'unreadable'    => array(
+					array(
+						'path' => 'Vault/Broken.md',
+						'why'  => 'not_text',
+					),
+				),
+				'skipped'       => array(),
+			),
+			$ready['summary']
+		);
+		$this->assertSame( array(), $this->documents() );
+	}
+
+	public function test_brings_in_the_tree_private_with_links_files_and_properties(): void {
+		$done = $this->import( $this->vault() );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame( 'Export', $done['progress']['title'] );
+		$this->assertSame(
+			array(
+				'Export' => array(
+					'Documents with properties' => array(),
+					'Recipes'                   => array( 'Bread' => array() ),
+					'Trips'                     => array( 'Lisbon' => array() ),
+				),
+			),
+			$this->tree()
+		);
+		foreach ( $this->documents() as $post ) {
+			$this->assertSame( 'private', $post->post_status, $post->post_title );
+		}
+
+		$lisbon = $this->document( 'Lisbon' );
+		$text   = $this->content( $lisbon );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $this->document( 'Bread' ) . '"', $text );
+		$images = $this->attachments();
+		$this->assertCount( 1, $images );
+		$this->assertStringContainsString( '"id":' . $images[0], $text );
+		$this->assertStringContainsString( '[[Nowhere]]', $text );
+		$this->assertStringNotContainsString( '<h1', $text );
+		$this->assertSame( '2024-05-06 07:08:09', get_post( $lisbon )->post_date_gmt );
+		$this->assertStringContainsString( '🧳', (string) get_post_meta( $lisbon, DocumentIdentity::META_KEY, true ) );
+
+		$collection = $this->document( 'Documents with properties' );
+		$this->assertTrue( Document::is_collection( $collection ) );
+		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $lisbon ) );
+		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $this->document( 'Bread' ) ) );
+		$this->assertSame( array( 'reading', 'travel' ), $this->property( $lisbon, $collection, 'tags' ) );
+		$this->assertSame( '4', (string) $this->property( $lisbon, $collection, 'stars' )[0] );
+		$this->assertLeftNothingBehind( $done['id'] );
+	}
+
+	public function test_says_what_did_not_come_in(): void {
+		$files                     = $this->vault();
+		$files['Trips/Broken.md']  = "\x00\x01";
+		$files['Trips/script.svg'] = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+		$files['Trips/fake.png']   = '<?php echo 1;';
+		$files['Trips/Files.md']   = "---\nplace:\n  city: Lisbon\n---\n![](script.svg)\n\n![](fake.png)\n\n![](gone.png)";
+		$files['Trips/unused.png'] = $this->pixel() . 'other';
+		$this->import( $files );
+
+		$report = $this->report();
+		$this->assertContains( 'Trips/Broken.md', $report[ Report::UNREADABLE ] );
+		$this->assertEqualsCanonicalizing( array( 'script.svg', 'fake.png', 'Trips/unused.png' ), $report[ Report::FILE_NOT_COPIED ] );
+		$this->assertEqualsCanonicalizing( array( 'Nowhere', 'gone.png' ), $report[ Report::LINK_NOT_IMPORTED ] );
+		$this->assertSame( array( 'place' ), $report[ Report::PROPERTY_NOT_IMPORTED ] );
+		$this->assertSame( 0, $this->document( 'Broken' ) );
+		$this->assertCount( 1, $this->attachments() );
+	}
+
+	public function test_what_a_file_says_about_a_book_comes_in(): void {
+		$this->import(
+			array(
+				'Hobbit.md' => "---\nauthor: Tolkien\npublished: 1937\naliases: [There and back]\n---\nText",
+				'Other.md'  => 'Text',
+			)
+		);
+
+		$book       = $this->document( 'Hobbit' );
+		$collection = $this->document( 'Documents with properties' );
+		$this->assertSame( array( 'Tolkien' ), $this->property( $book, $collection, 'author' ) );
+		$this->assertSame( '1937', (string) $this->property( $book, $collection, 'published' )[0] );
+		$this->assertSame( array( 'There and back' ), $this->property( $book, $collection, 'aliases' ) );
+		$this->assertArrayNotHasKey( Report::PROPERTY_NOT_IMPORTED, $this->report() );
+	}
+
+	public function test_mem_collections_get_the_documents_they_list(): void {
+		$this->import(
+			array(
+				'notes/First idea.md'       => "# First idea\n\nHello",
+				'notes/Second.md'           => 'See [First](<First idea.md>)',
+				'notes/Loose.md'            => 'Alone',
+				'collections/Ideas.md'      => "# Ideas\n\nWhat I think about.\n\n- [First idea](<../notes/First idea.md>)\n- [Second](../notes/Second.md)\n",
+				'collections/Only words.md' => 'Nothing in it',
+				'export-report.md'          => 'Exported 3 notes',
+			)
+		);
+
+		$ideas = $this->document( 'Ideas' );
+		$this->assertTrue( Document::is_collection( $ideas ) );
+		$this->assertFalse( Document::is_collection( $this->document( 'Only words' ) ) );
+		$this->assertStringContainsString( 'What I think about.', $this->content( $ideas ) );
+		$this->assertStringNotContainsString( 'cortext-mention', $this->content( $ideas ) );
+		$this->assertSame( array( $ideas ), ( new Documents() )->membership_ids( $this->document( 'First idea' ) ) );
+		$this->assertSame( array( $ideas ), ( new Documents() )->membership_ids( $this->document( 'Second' ) ) );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( $this->document( 'Loose' ) ) );
+		$this->assertSame( $this->document( 'Export' ), (int) get_post( $this->document( 'First idea' ) )->post_parent );
+	}
+
+	public function test_importing_again_makes_nothing_twice_and_keeps_edits(): void {
+		$this->import( $this->vault() );
+		$before = array_values( $this->ids() );
+		$lisbon = $this->document( 'Lisbon' );
+		wp_update_post(
+			array(
+				'ID'           => $lisbon,
+				'post_title'   => 'Lisboa',
+				'post_content' => '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->',
+			)
+		);
+
+		$again = $this->import( $this->vault() );
+
+		$this->assertSame( $before, array_values( $this->ids() ) );
+		$this->assertSame( 0, $again['progress']['created'] );
+		$this->assertSame( 'Lisboa', get_post( $lisbon )->post_title );
+		$this->assertStringContainsString( 'Mine', $this->content( $lisbon ) );
+		$this->assertCount( 1, $this->attachments() );
+	}
+
+	public function test_importing_again_brings_in_what_changed_next_to_what_was_there(): void {
+		$files = $this->vault() + array( 'Porto.md' => 'Port', 'Rome.md' => 'Pasta' ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		$this->import( $files );
+		$before                    = $this->ids();
+		$files['Recipes/Bread.md'] = 'Rye';
+		$files['Recipes/Soup.md']  = 'Water';
+
+		$again = $this->import( $files );
+
+		$this->assertSame( 2, $again['progress']['created'] );
+		$this->assertCount( count( $before ) + 2, $this->ids() );
+		$this->assertSame( array(), array_diff( $before, $this->ids() ) );
+		$this->assertSame( get_post( $before['Bread'] )->post_parent, get_post( $this->document( 'Soup' ) )->post_parent );
+	}
+
+	public function test_a_page_in_the_trash_is_not_used_again(): void {
+		$this->import( $this->vault() );
+		$first = $this->ids();
+		foreach ( $first as $id ) {
+			wp_trash_post( $id );
+		}
+
+		$this->import( $this->vault() );
+
+		$this->assertSame( array(), array_intersect( $first, $this->ids() ) );
+		$this->assertCount( count( $first ), $this->ids() );
+	}
+
+	/**
+	 * A request can die anywhere. Whatever it was doing, the next one has to
+	 * end up with the same documents: none missing, none twice.
+	 */
+	public function test_a_request_that_dies_anywhere_loses_and_repeats_nothing(): void {
+		$this->import( $this->vault() );
+		$whole = $this->snapshot();
+		$hooks = array( 'wp_insert_post', 'updated_option', 'add_attachment', 'added_post_meta', 'updated_post_meta', 'deleted_post_meta', 'set_object_terms' );
+
+		for ( $at = 1; $at < 2000; $at++ ) {
+			$this->start_over();
+			$upload = $this->upload( $this->vault() );
+			$left   = $at;
+			$die    = static function () use ( &$left ): void {
+				if ( 0 === --$left ) {
+					throw new \RuntimeException( 'Died' );
+				}
+			};
+			foreach ( $hooks as $hook ) {
+				add_action( $hook, $die, 99, 0 );
+			}
+			$died = false;
+			try {
+				$this->run_import( $upload['id'] );
+			} catch ( \RuntimeException $error ) {
+				$died = true;
+			}
+			foreach ( $hooks as $hook ) {
+				remove_action( $hook, $die, 99 );
+			}
+			if ( ! $died ) {
+				break;
+			}
+			// Every request starts by registering the properties there are.
+			foreach ( Document::collection_field_ids( $this->document( 'Documents with properties' ) ) as $field ) {
+				Document::register_meta_of_field( $field );
+			}
+			$done = $this->run_import( $upload['id'] );
+			$this->assertSame( 'done', $done['status'], "Died at $at" );
+			$this->assertSame( $whole, $this->snapshot(), "Died at $at" );
+			$this->assertLeftNothingBehind( $done['id'] );
+		}
+		$this->assertGreaterThan( 50, $at );
+	}
+
+	public function test_a_file_that_always_ends_the_request_is_left_out_and_reported(): void {
+		$upload = $this->upload( $this->vault() );
+		$die    = static function ( array $file ): array {
+			throw new \RuntimeException( 'Died on ' . esc_html( $file['name'] ) );
+		};
+		add_filter( 'wp_handle_sideload_prefilter', $die );
+		$deaths = 0;
+		for ( $i = 0; $i < 10; $i++ ) {
+			try {
+				$done = $this->run_import( $upload['id'] );
+				break;
+			} catch ( \RuntimeException $error ) {
+				++$deaths;
+			}
+		}
+		remove_filter( 'wp_handle_sideload_prefilter', $die );
+
+		$this->assertSame( 2, $deaths );
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertContains( 'map.png', $this->report()[ Report::FILE_NOT_COPIED ] );
+		$this->assertStringContainsString( 'data-crtxt-mention', $this->content( $this->document( 'Lisbon' ) ) );
+	}
+
+	public function test_a_closed_tab_picks_up_where_it_was(): void {
+		$this->seconds = 0;
+		$upload        = $this->upload( $this->vault() );
+		for ( $i = 0; $i < 4; $i++ ) {
+			$this->request( 'POST', '/' . $upload['id'] . '/import' );
+		}
+
+		$current = $this->request( 'GET', '/current' )->get_data();
+
+		$this->assertSame( $upload['id'], $current['id'] );
+		$this->assertSame( 'importing', $current['status'] );
+		$this->assertSame( 'done', $this->run_import( $current['id'] )['status'] );
+	}
+
+	public function test_what_someone_writes_while_it_runs_is_kept(): void {
+		$this->seconds = 0;
+		$upload        = $this->upload( $this->vault() );
+		do {
+			$now = $this->request( 'POST', '/' . $upload['id'] . '/import' )->get_data();
+		} while ( 'write' !== $now['progress']['phase'] );
+		$mine = $this->document( 'Lisbon' );
+		wp_update_post(
+			array(
+				'ID'           => $mine,
+				'post_content' => '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->',
+			)
+		);
+
+		$this->run_import( $upload['id'] );
+
+		$this->assertStringContainsString( 'Mine', $this->content( $mine ) );
+		$titled = array_filter( $this->documents(), static fn( $post ): bool => 'Lisbon' === $post->post_title );
+		$this->assertCount( 2, $titled );
+	}
+
+	public function test_dropping_an_import_halfway_says_so(): void {
+		$this->seconds = 0;
+		$upload        = $this->upload( $this->vault() );
+		for ( $i = 0; $i < 4; $i++ ) {
+			$this->request( 'POST', '/' . $upload['id'] . '/import' );
+		}
+		$made = $this->ids();
+
+		$this->assertSame( 204, $this->request( 'DELETE', '/' . $upload['id'] )->get_status() );
+
+		$this->assertSame( $made, $this->ids() );
+		$this->assertNull( $this->request( 'GET', '/current' )->get_data() );
+		$reports = get_option( ReportStore::OPTION );
+		$this->assertCount( 1, $reports );
+		$this->assertSame( 'error', reset( $reports )['status'] );
+
+		// All but the page that holds them, whether or not their text is in.
+		$halfway = count( array_filter( $made, static fn( int $id ): bool => '' !== get_post_meta( $id, Importer::META_PENDING, true ) ) );
+		$again   = $this->import( $this->vault() );
+		$this->assertGreaterThan( 0, $halfway );
+		$this->assertSame( count( $made ) - 1 - $halfway, $again['progress']['already'], 'Finishing one counts as bringing it in.' );
+		$this->assertSame( array(), array_diff( $made, $this->ids() ) );
+		$this->assertCount( 6, $this->ids() );
+	}
+
+	public function test_loose_files_make_the_same_documents_as_a_zip(): void {
+		$this->import( $this->vault() );
+		$zipped = $this->snapshot();
+		$this->start_over();
+
+		$upload = $this->upload_loose( $this->vault() );
+		$this->run_import( $upload['id'] );
+
+		$this->assertSame( $zipped, $this->snapshot( 'Markdown files' ) );
+	}
+
+	public function test_a_single_file_comes_in_by_itself(): void {
+		$upload = $this->upload_loose( array( 'Idea.md' => "# Idea\n\nHello" ) );
+		$this->run_import( $upload['id'] );
+
+		$this->assertSame( array( 'Idea' => array() ), $this->tree() );
+		$this->assertStringContainsString( 'Hello', $this->content( $this->document( 'Idea' ) ) );
+
+		$imports = get_option( ReportStore::OPTION );
+		$this->assertSame( $this->document( 'Idea' ), reset( $imports )['document_id'] );
+	}
+
+	public function test_an_empty_file_makes_an_empty_document(): void {
+		$upload = $this->upload_loose( array( 'Empty.md' => '' ) );
+		$done   = $this->run_import( $upload['id'] );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame( '', $done['progress']['title'] );
+		$this->assertSame( array( 'Empty' => array() ), $this->tree() );
+	}
+
+	/**
+	 * Whoever can post any HTML didn't write these files.
+	 *
+	 * @dataProvider data_roles
+	 * @param string $role Role.
+	 */
+	public function test_names_and_values_come_in_as_text( string $role ): void {
+		wp_set_current_user( $this->create_user( $role ) );
+		$bad = '<img src=x onerror=alert(1)>';
+		$this->import(
+			array(
+				"$bad folder/$bad file.md" => "---\n\"$bad kind\": \"$bad value\"\ntags: [\"$bad tag\"]\ncortext_traits: [\"$bad trait\"]\n---\nText [[Html]] ![$bad alt]($bad.png)",
+				"$bad folder/$bad.png"     => $this->pixel(),
+				'Html.md'                  => "---\ntitle: Using <div> & \"quotes\" in HTML\n---\nText",
+				'Script.md'                => "---\ntitle: \"<script>alert(2)</script>Hi\"\n---\nText",
+			)
+		);
+
+		$titles = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			$titles[] = $post->post_title;
+			$this->assertDoesNotMatchRegularExpression( '/<(?:img|script|div)/i', $post->post_title . $post->post_excerpt, $post->post_type );
+			$html = (string) preg_replace( '/<!--.*?-->/s', '', $post->post_content );
+			$this->assertDoesNotMatchRegularExpression( '/<[^>]+\son\w+\s*=|<script/i', $html );
+			$this->assertStringNotContainsString( '&amp;lt;', $html );
+		}
+		$this->assertContains( 'Using &lt;div&gt; &amp; "quotes" in HTML', $titles );
+		$this->assertContains( '&lt;script&gt;alert(2)&lt;/script&gt;Hi', $titles );
+		$document = $this->document( '&lt;img src=x onerror=alert(1)&gt; file' );
+		$this->assertGreaterThan( 0, $document );
+		$this->assertSame( array( "$bad value" ), $this->property( $document, $this->document( 'Properties' ), 'kind' ), 'The value of a property whose name is cleaned.' );
+	}
+
+	public function data_roles(): array {
+		return array(
+			'administrator' => array( 'administrator' ),
+			'editor'        => array( 'editor' ),
+			'author'        => array( 'author' ),
+		);
+	}
+
+	public function test_files_that_can_carry_a_script_stay_out_where_the_site_takes_them(): void {
+		$allow = static fn( array $types ): array => $types + array( 'svg' => 'image/svg+xml', 'html' => 'text/html' ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		add_filter( 'upload_mimes', $allow );
+		$this->import(
+			array(
+				'A.md'      => '![](pic.svg) [page](page.html) ![](map.png)',
+				'pic.svg'   => '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+				'page.html' => '<script>alert(1)</script>',
+				'map.png'   => $this->pixel(),
+			)
+		);
+		remove_filter( 'upload_mimes', $allow );
+
+		$this->assertCount( 1, $this->attachments() );
+		$this->assertSame( array( 'pic.svg', 'page.html' ), $this->report()[ Report::FILE_NOT_COPIED ] );
+	}
+
+	public function test_what_a_photo_says_about_itself_is_cleaned(): void {
+		$says = static fn(): array => array( 'title' => 'Sea', 'alt' => '', 'caption' => 'Sea <script>alert(1)</script><b onclick="alert(2)">view</b>' ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		add_filter( 'wp_read_image_metadata', $says );
+		add_filter( 'pre_wp_read_image_metadata', $says );
+		$this->import( array( 'A.md' => '![](map.png)', 'map.png' => $this->pixel() ) ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+		remove_filter( 'wp_read_image_metadata', $says );
+		remove_filter( 'pre_wp_read_image_metadata', $says );
+
+		$photo = get_post( $this->attachments()[0] );
+		$this->assertStringContainsString( 'view', $photo->post_content );
+		$this->assertDoesNotMatchRegularExpression( '/<script|onclick/', $photo->post_content );
+	}
+
+	public function test_scripts_do_not_come_in(): void {
+		$this->import(
+			array(
+				'Bad.md'  => "<script>alert(1)</script>\n\n<img src=\"x\" onerror=\"alert(2)\">\n\n[link](javascript:alert(3))\n\nText <b onclick=\"alert(4)\">bold</b>\n\n```block\n<!-- wp:html --><p onmouseover=\"alert(5)\">Box</p><script>alert(6)</script><!-- /wp:html -->\n```",
+				'Good.md' => 'Fine',
+			)
+		);
+
+		$text = $this->content( $this->document( 'Bad' ) );
+		$this->assertStringContainsString( 'bold', $text );
+		$this->assertStringNotContainsString( '<script', $text );
+		// A comment may hold how the file wrote it, encoded.
+		$html = (string) preg_replace( '/<!--.*?-->/s', '', $text );
+		$this->assertDoesNotMatchRegularExpression( '/<[^>]+\son\w+\s*=/i', $html );
+		$this->assertDoesNotMatchRegularExpression( '/href="\s*javascript:/i', $text );
+	}
+
+	public function test_asks_the_network_for_nothing(): void {
+		$asked = array();
+		$note  = static function ( $answer, $args, $url ) use ( &$asked ) {
+			$asked[] = $url;
+			return new \WP_Error( 'no_network' );
+		};
+		add_filter( 'pre_http_request', $note, 1, 3 );
+
+		$this->import(
+			array(
+				'A.md' => "---\ncover: https://example.com/cover.png\n---\n![](https://example.com/a.png)\n\nhttps://example.com/page",
+				'B.md' => '<img src="//example.com/b.png">',
+			)
+		);
+		remove_filter( 'pre_http_request', $note, 1 );
+
+		$this->assertSame( array(), $asked );
+		$this->assertSame( array(), $this->attachments() );
+	}
+
+	public function test_paths_that_leave_the_folder_write_nothing_outside(): void {
+		$ready = $this->upload(
+			array(
+				'../../outside.md'    => 'Out',
+				'/etc/absolute.md'    => 'Out',
+				'..\\..\\windows.md'  => 'Out',
+				'Fine/../../Sneak.md' => 'Out',
+				'Fine/Good.md'        => 'In ![](../../../wp-config.php)',
+			)
+		);
+		$this->run_import( $ready['id'] );
+
+		$this->assertSame( array( '../../outside.md', '/etc/absolute.md', '..\\..\\windows.md', 'Fine/../../Sneak.md' ), $this->report()[ Report::UNREADABLE ] );
+		$found = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $this->uploads_dir, \FilesystemIterator::SKIP_DOTS ) );
+		foreach ( $found as $file ) {
+			$this->assertDoesNotMatchRegularExpression( '/outside|absolute|windows|Sneak|wp-config/', (string) $file );
+		}
+		$this->assertGreaterThan( 0, $this->document( 'Good' ) );
+	}
+
+	/**
+	 * Every file comes in when a ZIP file has the same path more than once,
+	 * however many requests it takes to unpack.
+	 *
+	 * @testWith [1000]
+	 *           [0]
+	 *
+	 * @param int $seconds How long each request works for.
+	 */
+	public function test_files_with_the_same_path_all_come_in( int $seconds ): void {
+		$budget = static fn() => $seconds;
+		add_filter( 'cortext_markdown_import_seconds', $budget );
+		try {
+			$path  = $this->archive(
+				array(
+					'Notes/Day.md'   => 'First',
+					'Notes/Da1.md'   => 'Second',
+					'Notes/Da2.md'   => 'Third',
+					'Notes/Day 2.md' => 'Named so by its owner',
+					'Notes/Go.md'    => '[Day](Day.md) and [2](Day%202.md)',
+				)
+			);
+			$bytes = (string) file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			file_put_contents( $path, str_replace( array( 'Notes/Da1.md', 'Notes/Da2.md' ), 'Notes/Day.md', $bytes ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			$ready = $this->send_zip( $path );
+			$this->run_import( $ready['id'] );
+		} finally {
+			remove_filter( 'cortext_markdown_import_seconds', $budget );
+		}
+
+		if ( ! method_exists( ZipArchive::class, 'getStreamIndex' ) ) {
+			// Before PHP 8.2 only the first can be read. The others are named.
+			$this->assertSame( 3, $ready['summary']['documents'] );
+			$this->assertSame( array( 'Notes/Day 3.md', 'Notes/Day 4.md' ), array_column( $ready['summary']['skipped'], 'path' ) );
+			$this->assertStringContainsString( 'First', $this->content( $this->document( 'Day' ) ) );
+			$this->assertStringContainsString( 'Named so', $this->content( $this->document( 'Day 2' ) ) );
+			return;
+		}
+
+		$this->assertSame( 5, $ready['summary']['documents'] );
+		$this->assertSame( array( 'Day', 'Day 2', 'Day 3', 'Day 4', 'Go' ), array_keys( $this->tree()['Export'] ?? $this->tree() ) );
+		$this->assertStringContainsString( 'First', $this->content( $this->document( 'Day' ) ) );
+		$this->assertStringContainsString( 'Named so', $this->content( $this->document( 'Day 2' ) ) );
+		$this->assertStringContainsString( 'Second', $this->content( $this->document( 'Day 3' ) ) );
+		$this->assertStringContainsString( 'Third', $this->content( $this->document( 'Day 4' ) ) );
+		$this->assertStringContainsString( 'data-crtxt-mention="' . $this->document( 'Day' ) . '"', $this->content( $this->document( 'Go' ) ) );
+	}
+
+	public function test_loose_files_with_the_same_path_all_come_in(): void {
+		$list     = array(
+			array(
+				'path' => 'Day.md',
+				'size' => 5,
+			),
+			array(
+				'path' => 'Day.md',
+				'size' => 6,
+			),
+		);
+		$response = $this->send( 'FirstSecond', array( 'files' => $list ) );
+		$this->run_import( $response->get_data()['id'] );
+
+		$this->assertStringContainsString( 'First', $this->content( $this->document( 'Day' ) ) );
+		$this->assertStringContainsString( 'Second', $this->content( $this->document( 'Day 2' ) ) );
+	}
+
+	public function test_characters_nobody_sees_in_a_name_do_not_lose_the_file(): void {
+		$ready = $this->upload_loose(
+			array(
+				"A\nB.md"        => 'Two lines',
+				"Nul\0.md"       => 'Nul',
+				"Folder/Icon\r"  => 'macOS',
+				'Folder/Icon.md' => 'Written',
+			)
+		);
+		$this->run_import( $ready['id'] );
+
+		$this->assertSame( 3, $ready['summary']['documents'] );
+		$this->assertSame( 0, $ready['summary']['files'] );
+		$this->assertStringContainsString( 'Two lines', $this->content( $this->document( 'A B' ) ) );
+		$this->assertGreaterThan( 0, $this->document( 'Nul' ) );
+	}
+
+	public function test_symbolic_links_and_locked_files_are_left_out_and_said(): void {
+		$path = $this->archive(
+			array(
+				'Good.md'   => 'In',
+				'link.md'   => '/etc/passwd',
+				'secret.md' => 'Locked',
+			)
+		);
+		$zip  = new ZipArchive();
+		$zip->open( $path );
+		$zip->setExternalAttributesName( 'link.md', ZipArchive::OPSYS_UNIX, 0120777 << 16 );
+		$zip->setEncryptionName( 'secret.md', ZipArchive::EM_AES_256, 'password' );
+		$zip->close();
+
+		$ready = $this->send_zip( $path );
+		$this->run_import( $ready['id'] );
+
+		$this->assertSame( array( 'link', 'locked' ), array_column( $ready['summary']['skipped'], 'why' ) );
+		$this->assertEqualsCanonicalizing( array( 'link.md', 'secret.md' ), $this->report()[ Report::UNREADABLE ] );
+		$this->assertSame( 0, $this->document( 'link' ) );
+	}
+
+	public function test_a_damaged_file_does_not_stop_the_rest(): void {
+		$path  = $this->archive(
+			array(
+				'Bad.md'  => 'UNIQUE-TEXT-TO-DAMAGE',
+				'Good.md' => 'In',
+			),
+			ZipArchive::CM_STORE
+		);
+		$bytes = (string) file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		file_put_contents( $path, str_replace( 'UNIQUE-TEXT', 'unique-text', $bytes ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$ready = $this->send_zip( $path );
+		$this->run_import( $ready['id'] );
+
+		$this->assertSame( array( 'Bad.md' ), $this->report()[ Report::UNREADABLE ] );
+		$this->assertGreaterThan( 0, $this->document( 'Good' ) );
+		$this->assertSame( 0, $this->document( 'Bad' ) );
+	}
+
+	public function test_a_zip_that_unpacks_into_too_much_is_turned_down(): void {
+		add_filter( 'cortext_markdown_import_max_bytes', static fn(): int => 20000 );
+		$path = $this->archive( array( 'Bomb.md' => str_repeat( 'a', 200000 ) ) );
+
+		$response = $this->send_zip_response( $path );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( 'too much room', $response->get_data()['message'] );
+		$this->assertNull( $this->request( 'GET', '/current' )->get_data() );
+		$this->assertSame( array(), glob( $this->uploads_dir . '/cortext-imports/*', GLOB_ONLYDIR ) );
+	}
+
+	public function test_a_huge_markdown_file_is_said_and_skipped(): void {
+		$done = $this->import(
+			array(
+				'Huge.md' => str_repeat( "line\n", (int) ( MarkdownUpload::MAX_FILE_BYTES / 5 ) + 1 ),
+				'Good.md' => 'In',
+			)
+		);
+
+		$this->assertSame( 1, $done['progress']['lost'] );
+		$this->assertSame( array( 'Huge.md' ), $this->report()[ Report::UNREADABLE ] );
+	}
+
+	/**
+	 * What has nothing to import says why.
+	 *
+	 * @dataProvider data_turned_down
+	 *
+	 * @param array  $files   Files in the ZIP.
+	 * @param string $message Part of the message.
+	 */
+	public function test_turns_down_what_it_cannot_import( array $files, string $message ): void {
+		$response = $this->send_zip_response( $this->archive( $files ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( $message, $response->get_data()['message'] );
+	}
+
+	/**
+	 * ZIP files with nothing to import here.
+	 */
+	public function data_turned_down(): array {
+		return array(
+			'no Markdown'       => array( array( 'a.txt' => 'Hello' ), 'no Markdown files' ),
+			'Notion’s Markdown' => array( array( 'Page 0123456789abcdef0123456789abcdef.md' => 'Hello' ), 'come from Notion' ),
+		);
+	}
+
+	public function test_something_that_is_not_a_zip_is_turned_down(): void {
+		$path              = wp_tempnam( 'not-a-zip' );
+		$this->temporary[] = $path;
+		file_put_contents( $path, 'Hello' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$this->assertSame( 400, $this->send_zip_response( $path )->get_status() );
+	}
+
+	public function test_more_than_the_site_takes_is_turned_down_before_sending(): void {
+		add_filter( 'cortext_markdown_import_max_bytes', static fn(): int => 100 );
+
+		$this->assertSame( 413, $this->request( 'POST', '', array( 'size' => 101 ) )->get_status() );
+		$this->assertSame(
+			413,
+			$this->request(
+				'POST',
+				'',
+				array(
+					'files' => array(
+						array(
+							'path' => 'a.md',
+							'size' => 101,
+						),
+					),
+				)
+			)->get_status()
+		);
+	}
+
+	public function test_only_its_owner_and_only_someone_who_can_upload_gets_in(): void {
+		$upload = $this->upload( $this->vault() );
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		foreach ( array( '/unpack', '/import' ) as $path ) {
+			$this->assertSame( 404, $this->request( 'POST', '/' . $upload['id'] . $path )->get_status() );
+		}
+		$this->assertSame( 404, $this->request( 'DELETE', '/' . $upload['id'] )->get_status() );
+		$this->assertNull( $this->request( 'GET', '/current' )->get_data() );
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$this->assertSame( 403, $this->request( 'POST', '', array( 'size' => 10 ) )->get_status() );
+		$this->assertSame( 403, $this->request( 'GET', '/current' )->get_status() );
+	}
+
+	public function test_two_requests_do_not_work_at_once(): void {
+		$upload = $this->upload( $this->vault() );
+		add_option( 'cortext_markdown_import_' . $upload['id'] . '_lock', (string) ( time() + 30 ) );
+
+		$response = $this->request( 'POST', '/' . $upload['id'] . '/import' );
+
+		$this->assertSame( 429, $response->get_status() );
+		$this->assertSame( array(), $this->documents() );
+	}
+
+	private function pixel(): string {
+		return (string) base64_decode( self::PIXEL ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+	}
+
+	/**
+	 * Files shaped like someone's folder of documents.
+	 *
+	 * @return array<string,string>
+	 */
+	private function vault(): array {
+		return array(
+			'Trips/Lisbon.md'  => "---\nicon: 🧳\ncreated: 2024-05-06T07:08:09Z\ntags: [travel, reading]\nstars: 4\n---\n# Lisbon\n\nEat [[Bread]] in [[Nowhere]].\n\n![Map](map.png)\n",
+			'Trips/map.png'    => $this->pixel(),
+			'Recipes/Bread.md' => "---\ntags: [food]\n---\nFlour and *water*. Back to [the trip](../Trips/Lisbon.md).\n\n![[map.png]]\n",
+		);
+	}
+
+	private function request( string $method, string $path, array $params = array() ): WP_REST_Response {
+		$request = new WP_REST_Request( $method, self::ROUTE . $path );
+		foreach ( $params as $name => $value ) {
+			$request->set_param( $name, $value );
+		}
+		return rest_do_request( $request );
+	}
+
+	private function archive( array $files, int $how = ZipArchive::CM_DEFAULT ): string {
+		$path              = wp_tempnam( 'markdown' );
+		$this->temporary[] = $path;
+		$zip               = new ZipArchive();
+		$zip->open( $path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
+		foreach ( $files as $name => $contents ) {
+			$zip->addFromString( $name, $contents );
+			$zip->setCompressionName( $name, $how );
+		}
+		$zip->close();
+		return $path;
+	}
+
+	private function upload( array $files ): array {
+		return $this->send_zip( $this->archive( $files ) );
+	}
+
+	private function send_zip( string $path ): array {
+		$response = $this->send_zip_response( $path );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		return $response->get_data();
+	}
+
+	private function send_zip_response( string $path ): WP_REST_Response {
+		$bytes = (string) file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		return $this->send(
+			$bytes,
+			array(
+				'name' => 'Export.zip',
+				'size' => strlen( $bytes ),
+			)
+		);
+	}
+
+	private function upload_loose( array $files ): array {
+		$list = array();
+		foreach ( $files as $path => $contents ) {
+			$list[] = array(
+				'path' => $path,
+				'size' => strlen( $contents ),
+			);
+		}
+		$response = $this->send( implode( '', $files ), array( 'files' => $list ) );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		return $response->get_data();
+	}
+
+	/**
+	 * Sends bytes in two chunks, the first one twice, and unpacks them.
+	 *
+	 * @param string $bytes  What to send.
+	 * @param array  $params What starts the upload.
+	 */
+	private function send( string $bytes, array $params ): WP_REST_Response {
+		$started = $this->request( 'POST', '', $params );
+		$this->assertSame( 201, $started->get_status(), (string) wp_json_encode( $started->get_data() ) );
+		$id   = $started->get_data()['id'];
+		$half = intdiv( strlen( $bytes ), 2 );
+		foreach ( '' === $bytes ? array() : array( array( 0, $half ), array( 0, $half ), array( $half, strlen( $bytes ) ) ) as list( $from, $to ) ) {
+			$path              = wp_tempnam( 'chunk' );
+			$this->temporary[] = $path;
+			file_put_contents( $path, substr( $bytes, $from, $to - $from ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			$request = new WP_REST_Request( 'POST', self::ROUTE . '/' . $id . '/chunks' );
+			$request->set_param( 'offset', $from );
+			$request->set_file_params(
+				array(
+					'chunk' => array(
+						'name'     => 'blob',
+						'tmp_name' => $path,
+						'size'     => $to - $from,
+						'error'    => UPLOAD_ERR_OK,
+					),
+				)
+			);
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		}
+		for ( $i = 0; $i < 200; $i++ ) {
+			$response = $this->request( 'POST', '/' . $id . '/unpack' );
+			if ( 200 !== $response->get_status() || 'ready' === $response->get_data()['status'] ) {
+				break;
+			}
+		}
+		return $response;
+	}
+
+	private function import( array $files ): array {
+		return $this->run_import( $this->upload( $files )['id'] );
+	}
+
+	private function run_import( string $id ): array {
+		for ( $i = 0; $i < 500; $i++ ) {
+			$response = $this->request( 'POST', '/' . $id . '/import' );
+			$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+			if ( 'done' === $response->get_data()['status'] ) {
+				break;
+			}
+		}
+		return $response->get_data();
+	}
+
+	/**
+	 * Forgets every document and file, as if nothing was ever imported.
+	 */
+	private function start_over(): void {
+		\WorDBless\Posts::init()->clear_all_posts();
+		\WorDBless\PostMeta::init()->clear_all_meta();
+		$this->uninstall_in_memory_term_store();
+		$this->install_in_memory_term_store();
+		wp_cache_flush();
+	}
+
+	/**
+	 * Documents outside the trash, by ID.
+	 *
+	 * @return array<int,object>
+	 */
+	private function documents(): array {
+		$found = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( Document::POST_TYPE === $post->post_type && 'trash' !== $post->post_status ) {
+				$found[ (int) $post->ID ] = $post;
+			}
+		}
+		ksort( $found );
+		return $found;
+	}
+
+	/**
+	 * Document IDs by title; the last one, when a title repeats, and the
+	 * others by their number.
+	 */
+	private function ids(): array {
+		$ids = array();
+		foreach ( $this->documents() as $id => $post ) {
+			$ids[ isset( $ids[ $post->post_title ] ) ? $post->post_title . ' ' . $id : $post->post_title ] = $id;
+		}
+		return $ids;
+	}
+
+	private function document( string $title ): int {
+		return $this->ids()[ $title ] ?? 0;
+	}
+
+	private function content( int $id ): string {
+		return (string) get_post_field( 'post_content', $id );
+	}
+
+	private function tree( int $parent_id = 0 ): array {
+		$tree = array();
+		foreach ( $this->documents() as $id => $post ) {
+			if ( (int) $post->post_parent === $parent_id ) {
+				$tree[ $post->post_title ] = $this->tree( $id );
+			}
+		}
+		ksort( $tree );
+		return $tree;
+	}
+
+	private function attachments(): array {
+		$found = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( 'attachment' === $post->post_type ) {
+				$found[] = (int) $post->ID;
+			}
+		}
+		return $found;
+	}
+
+	private function property( int $id, int $collection, string $name ): array {
+		foreach ( Document::collection_field_ids( $collection ) as $field ) {
+			if ( get_post( $field )->post_title === $name ) {
+				$values = get_post_meta( $id, 'field-' . $field, false );
+				sort( $values );
+				return $values;
+			}
+		}
+		return array();
+	}
+
+	/**
+	 * Everything an import made, without what changes from one to the next.
+	 *
+	 * @param string $root Title of the page that holds it all.
+	 */
+	private function snapshot( string $root = 'Export' ): string {
+		$ids = $this->ids();
+		$ids = array( 'Export' => $ids[ $root ] ?? 0 ) + array_diff_key( $ids, array( $root => 0 ) );
+
+		$names = array_flip( $ids );
+		$all   = array();
+		foreach ( $ids as $title => $id ) {
+			$text          = (string) preg_replace( array( '/data-crtxt-mention="\d+"/', '/crtxt_document=[^\/"]+/' ), '#', $this->content( $id ) );
+			$text          = (string) preg_replace( array( '/"id":\d+/', '/wp-image-\d+/', '/map(?:-\d+)?\.png/', '/"(?:collectionId|collection|viewId)":"?[\w-]+"?/', '/"[0-9a-f-]{36}"/', '/field-\d+/' ), '#', $text );
+			$all[ $title ] = array(
+				'in'     => $names[ get_post( $id )->post_parent ] ?? '',
+				'text'   => $text,
+				'date'   => 'Lisbon' === $title ? get_post( $id )->post_date_gmt : '',
+				'member' => array_map( static fn( int $one ): string => $names[ $one ] ?? '?', ( new Documents() )->membership_ids( $id ) ),
+				'tags'   => $this->property( $id, $this->document( 'Documents with properties' ), 'tags' ),
+				'stars'  => $this->property( $id, $this->document( 'Documents with properties' ), 'stars' ),
+			);
+		}
+		ksort( $all );
+		return (string) wp_json_encode( array( $all, count( $this->attachments() ) ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+	}
+
+	/**
+	 * Labels in the last import's report, by reason.
+	 *
+	 * @return array<string,string[]>
+	 */
+	private function report(): array {
+		$reports = get_option( ReportStore::OPTION );
+		$found   = array();
+		foreach ( reset( $reports )['skipped'] as $reason => $entry ) {
+			$found[ $reason ] = array_merge( ...array_column( $entry['documents'], 'labels' ) );
+		}
+		return $found;
+	}
+
+	/**
+	 * Checks that a finished import left no files and no marks.
+	 *
+	 * @param string $id Import id.
+	 */
+	private function assertLeftNothingBehind( string $id ): void {
+		$this->assertDirectoryDoesNotExist( $this->uploads_dir . '/cortext-imports/' . $id );
+		foreach ( array_keys( $this->documents() ) as $document_id ) {
+			$this->assertSame( '', get_post_meta( $document_id, Importer::META_PENDING, true ) );
+		}
+	}
+
+	private function remove_tree( string $directory ): void {
+		foreach ( glob( $directory . '/{,.}[!.]*', GLOB_BRACE ) as $path ) {
+			is_dir( $path ) ? $this->remove_tree( $path ) : wp_delete_file( $path );
+		}
+		if ( is_dir( $directory ) ) {
+			rmdir( $directory ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+		}
+	}
+
+	private function create_user( string $role ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_markdown_', false ),
+				'user_pass'  => 'password',
+				'role'       => $role,
+			)
+		);
+	}
+}

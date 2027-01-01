@@ -68,6 +68,7 @@ use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\GraphController;
 use Cortext\Rest\ImportsController;
+use Cortext\Rest\MarkdownImportController;
 use Cortext\Rest\MovePlacesController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
@@ -178,6 +179,7 @@ final class Plugin {
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();
+		( new MarkdownImportController() )->register();
 		( new AdminBar() )->register();
 		( new PublicAuthor() )->register();
 		( new MentionRenderer() )->register();
