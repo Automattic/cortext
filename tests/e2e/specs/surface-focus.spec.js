@@ -510,6 +510,89 @@ test.describe( 'Sidebar surface focus', () => {
 		}
 	} );
 
+	test( 'naming a new document leaves the cursor in its first line', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { createdIds: [] };
+
+		const expectFirstLine = async ( title ) => {
+			await expectCanvasFocusWithin( page, PARAGRAPH_BLOCK_SELECTOR );
+			await page.keyboard.type( 'Book the flights' );
+			await expect(
+				editorCanvas( page ).locator( TITLE_BLOCK_SELECTOR )
+			).toHaveText( title );
+			await expect(
+				editorCanvas( page ).locator( PARAGRAPH_BLOCK_SELECTOR ).first()
+			).toHaveText( 'Book the flights' );
+		};
+		const rememberCreated = async ( previousId ) => {
+			await expect
+				.poll( () => currentEditorPostId( page ), {
+					timeout: READY_TIMEOUT_MS,
+				} )
+				.not.toBe( previousId );
+			const id = await currentEditorPostId( page );
+			fixture.createdIds.push( id );
+			return id;
+		};
+
+		try {
+			fixture.source = await createDocument( requestUtils, {
+				title: `E2E Focus Naming Source ${ SUFFIX }`,
+			} );
+			await visitDocument( admin, page, fixture.source );
+			await expandSidebarSection( page, 'Documents' );
+
+			// From the sidebar.
+			await keyboardActivate(
+				page
+					.locator( '[data-sidebar-section="pages"]' )
+					.getByRole( 'button', {
+						name: 'New document',
+						exact: true,
+					} )
+			);
+			const renameInput = page.locator(
+				'.cortext-sidebar__rename input'
+			);
+			await expect( renameInput ).toBeFocused( {
+				timeout: READY_TIMEOUT_MS,
+			} );
+			const createdId = await rememberCreated( fixture.source.id );
+			await renameInput.fill( `Trip to Lisbon ${ SUFFIX }` );
+			await renameInput.press( 'Enter' );
+			await expectFirstLine( `Trip to Lisbon ${ SUFFIX }` );
+
+			// From the command palette.
+			await page.evaluate( () =>
+				window.dispatchEvent(
+					new Event( 'cortext:open-command-palette' )
+				)
+			);
+			await page
+				.getByPlaceholder( 'Search or run a command' )
+				.fill( 'New document' );
+			await page
+				.getByRole( 'option', { name: 'New document…', exact: true } )
+				.click();
+			const prompt = page.getByRole( 'combobox' ).last();
+			await prompt.fill( `Trip to Porto ${ SUFFIX }` );
+			await prompt.press( 'Enter' );
+			await rememberCreated( createdId );
+			await expectFirstLine( `Trip to Porto ${ SUFFIX }` );
+		} finally {
+			for ( const id of fixture.createdIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ id }`
+				);
+			}
+			await deleteDocument( requestUtils, fixture.source );
+		}
+	} );
+
 	test( 'creating or duplicating a document keeps the rename field focused', async ( {
 		admin,
 		page,

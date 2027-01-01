@@ -46,6 +46,7 @@ import {
 	useOpenDocumentId,
 	useRunFromPalette,
 } from './paletteCommandUtils';
+import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import { rankCommands, splitDocuments, titleHas } from './paletteRanking';
 import { appHref } from './relations/relationUtils';
 import useDebouncedValue from '../hooks/useDebouncedValue';
@@ -354,6 +355,7 @@ function CommandPaletteContents( {
 		[]
 	);
 	const createDocument = useCreateDocument();
+	const { requestForDocument } = useSurfaceFocusIntent();
 	const windowSize = useMediaQuery( SHORT_WINDOW_QUERY ) ? 'short' : 'tall';
 	const related = useRelatedDocuments(
 		ACTIVE_STATUSES.includes( record?.status ) ? openId : null,
@@ -597,6 +599,7 @@ function CommandPaletteContents( {
 										const created = await createDocument( {
 											title: newTitle,
 										} );
+										requestForDocument( created.id );
 										navigate( {
 											to: '/$',
 											params: {
@@ -628,6 +631,7 @@ function CommandPaletteContents( {
 		record,
 		related,
 		result.documents,
+		requestForDocument,
 		run,
 		search,
 		staticCommands,

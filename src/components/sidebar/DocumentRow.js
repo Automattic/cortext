@@ -139,7 +139,8 @@ export default function DocumentRow( {
 	autoRenameId = null,
 	onAutoRenameConsumed,
 } ) {
-	const { requestFromActivation } = useSurfaceFocusIntent();
+	const { requestFromActivation, requestForDocument } =
+		useSurfaceFocusIntent();
 	const { title, icon, features } = useDocumentRecord( record );
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
@@ -181,6 +182,7 @@ export default function DocumentRow( {
 	const [ isRenaming, setIsRenaming ] = useState( false );
 	const [ draftTitle, setDraftTitle ] = useState( '' );
 	const renameInputRef = useRef( null );
+	const isNamingNewRef = useRef( false );
 
 	// The parent sets `autoRenameId` after create or duplicate so this row
 	// opens its title editor as soon as it renders.
@@ -188,6 +190,7 @@ export default function DocumentRow( {
 		if ( autoRenameId === recordId ) {
 			setDraftTitle( record.title?.raw ?? record.title?.rendered ?? '' );
 			setIsRenaming( true );
+			isNamingNewRef.current = true;
 			onAutoRenameConsumed?.();
 		}
 	}, [
@@ -221,6 +224,7 @@ export default function DocumentRow( {
 	function startRename() {
 		setDraftTitle( record.title?.raw ?? record.title?.rendered ?? '' );
 		setIsRenaming( true );
+		isNamingNewRef.current = false;
 	}
 
 	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
@@ -374,6 +378,14 @@ export default function DocumentRow( {
 									if ( e.key === 'Enter' ) {
 										e.preventDefault();
 										commitRename();
+										// A new document is open next to its
+										// name: carry on writing in it.
+										if ( isNamingNewRef.current ) {
+											requestForDocument(
+												recordId,
+												draftTitle.trim()
+											);
+										}
 									} else if ( e.key === 'Escape' ) {
 										e.preventDefault();
 										cancelRename();
