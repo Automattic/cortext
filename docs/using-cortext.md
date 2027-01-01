@@ -106,9 +106,30 @@ Cortext keeps versions of each document, starting when it's created. While you e
 Open Settings, then Import, and pick how to bring your Notion content in:
 
 - **Connect Notion** with an integration token, then pick the pages and databases to import. Pages come in as documents and databases as collections, with their properties, views, templates, icons, covers, files and dates.
-- **Upload a Notion export**, if you can't add an integration. Export from Notion as HTML (Markdown exports aren't supported), upload the ZIP, and pick what to import. The file doesn't include views, filters or status groups, so those aren't imported.
+- **Upload a Notion export**, if you can't add an integration. Export from Notion as HTML, since its Markdown export leaves out what Cortext needs to rebuild your collections. Then upload the ZIP and pick what to import. The file doesn't include views, filters or status groups, so those aren't imported.
 
 "Check first" shows what the picked collections would leave out before anything is written. Once an import finishes, Imports lists what came in and what didn't, and why. Importing the same pages again updates what came in before instead of making copies.
+
+## Import Markdown files
+
+Bring in what you wrote in Mem, Obsidian, Bear or any app that exports Markdown. Open Settings, then Import, then "Import files once", and drop a ZIP, a folder or some `.md` files. Cortext says what's inside before it makes anything. Only you can see what comes in, inside a page named after the ZIP or folder.
+
+- **From Mem.** On a computer, open Mem's Settings, then Exports, and start a new export to "My Computer". Drop the ZIP as it comes. Mem closes on January 15, 2027, so export before then.
+- **From Obsidian.** Drop your vault's folder.
+- **From Bear, or another app.** Export as Markdown, with attachments if it asks, and drop the result.
+
+Folders become pages, links between files become links between documents, and images and attachments go to your media library. What a file says about itself at the top, like tags or dates, becomes properties. Images from the web stay where they are: Cortext doesn't download them, so your browser loads them when you open the document.
+
+If the import stops halfway, open Import again to continue. If you stop it yourself, some documents may have only their title; import the same files again to finish them. Doing that never repeats what's already in: only what's new or changed comes in, as new documents, so what you edited in Cortext stays as it is. If most of the files are new or changed, Cortext takes them for something else and imports them all into a page of their own.
+
+Some things don't come in the way they were:
+
+- Obsidian callouts come in as quotes, and highlights and `#tags` inside the text stay as they were typed.
+- Properties that only change how an app shows a file, like Obsidian's `cssclasses`, are left out.
+- In files that Cortext wrote, unique IDs get new numbers, and the author, publish state and layout aren't applied.
+- Mem's collections become collections, and each document also keeps their names as a property.
+
+Imports lists the files that weren't imported, and why.
 
 ## Experiments
 
