@@ -1815,9 +1815,11 @@ test.describe( 'Collection view block', () => {
 				}, geometry )
 			).toBe( true );
 
+			// Focus goes back to the upper collection's header, and a toolbar
+			// only shows for a whole collection.
 			await fieldMenu.press( 'Escape' );
 			await expect( fieldMenu ).toHaveCount( 0 );
-			await expect( parentToolbar ).toBeVisible();
+			await expect( parentToolbar ).toHaveCount( 0 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

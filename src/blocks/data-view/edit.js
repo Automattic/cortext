@@ -49,6 +49,7 @@ import { toDataViewId } from '../../hooks/fieldIds';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import useCollectionViews from '../../hooks/useCollectionViews';
 import useInspectorScope from '../../hooks/useInspectorScope';
+import useToolbarOutsideContent from '../../hooks/useToolbarOutsideContent';
 import {
 	CollectionFieldsProvider,
 	useCollectionFieldsContext,
@@ -559,6 +560,7 @@ export default function Edit( {
 	} = useCanvasReadySignals();
 	const blockProps = useBlockProps( {
 		className: isOwner ? 'is-document-owner' : undefined,
+		ref: useToolbarOutsideContent( clientId, Boolean( collectionId ) ),
 	} );
 	const [ revealFieldId, setRevealFieldId ] = useState( null );
 	// A locked, archived or trashed collection keeps its saved views. Changes

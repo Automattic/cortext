@@ -271,7 +271,7 @@ test.describe( 'Editing values from the keyboard', () => {
 			await expectCanvasStopUnfocused( page );
 		} );
 
-		test( 'Status: opens on the search, picks, and Escape stays on the cell', async ( {
+		test( 'Status: opens on the search, picks, and goes back to the cell', async ( {
 			page,
 			requestUtils,
 		} ) => {
@@ -286,8 +286,6 @@ test.describe( 'Editing values from the keyboard', () => {
 
 			await page.keyboard.press( 'Escape' );
 			await expect( cell( 'Status' ) ).toBeFocused();
-			await page.keyboard.press( 'Escape' );
-			await expect( cell( 'Status' ) ).toBeFocused();
 			await expectCanvasStopUnfocused( page );
 
 			await page.keyboard.press( 'Enter' );
@@ -300,8 +298,6 @@ test.describe( 'Editing values from the keyboard', () => {
 
 			await expect( cell( 'Status' ) ).toBeFocused();
 			await expect( cell( 'Status' ) ).toHaveText( 'Doing' );
-			await page.keyboard.press( 'Escape' );
-			await expect( cell( 'Status' ) ).toBeFocused();
 			await expect
 				.poll( () =>
 					savedMeta(
@@ -354,6 +350,41 @@ test.describe( 'Editing values from the keyboard', () => {
 			await page.keyboard.press( 'Escape' );
 			await expect( cell( 'Project' ) ).toBeFocused();
 			await expectCanvasStopUnfocused( page );
+		} );
+
+		test( 'the toolbar stays away from a cell until the collection is selected', async ( {
+			page,
+		} ) => {
+			const toolbar = page.getByRole( 'toolbar', {
+				name: 'Block tools',
+			} );
+			const block = canvas.getByRole( 'document', {
+				name: 'Block: Collection view',
+			} );
+			await cell( 'Notes' ).focus();
+			await page.keyboard.press( 'ArrowDown' );
+			await expect( cell( 'Notes', 'Locked row' ) ).toBeFocused();
+			await expect( toolbar ).toHaveCount( 0 );
+
+			await page.keyboard.press( 'Escape' );
+			await expect( block ).toBeFocused();
+			await expect( toolbar ).toBeVisible();
+
+			// The edge of a cell can't take focus, so the block does.
+			const edge = cell( 'Notes' ).locator( 'xpath=ancestor::td' );
+			const { width, height } = await edge.boundingBox();
+			await edge.click( {
+				position: { x: width - 4, y: height - 3 },
+			} );
+			await expect( block ).toBeFocused();
+			await expect( toolbar ).toHaveCount( 0 );
+
+			await cell( 'Notes' ).focus();
+			await page.keyboard.press( 'Alt+F10' );
+			await expect( toolbar.getByRole( 'button' ).first() ).toBeFocused();
+			await page.keyboard.press( 'Escape' );
+			await expect( cell( 'Notes' ) ).toBeFocused();
+			await expect( toolbar ).toHaveCount( 0 );
 		} );
 
 		test( 'arrow keys move between cells', async ( { page } ) => {
