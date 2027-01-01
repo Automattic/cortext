@@ -1,5 +1,5 @@
-const isSame = ( a, b ) =>
-	a === b || JSON.stringify( a ) === JSON.stringify( b );
+import isSame from '../utils/isSame';
+
 const rawValue = ( value ) => value?.raw ?? value;
 
 /**
@@ -25,7 +25,10 @@ export default function rebaseEdits( edits, base, latest ) {
 		}
 		if (
 			typeof next === 'function' ||
-			! isSame( next, rawValue( latest[ key ] ) )
+			! (
+				isSame( next, rawValue( latest[ key ] ) ) ||
+				isSame( value, rawValue( base?.[ key ] ) )
+			)
 		) {
 			rebased[ key ] = next;
 		}

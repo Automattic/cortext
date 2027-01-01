@@ -877,6 +877,52 @@ describe( 'when the document changed elsewhere', () => {
 		expect( result.current.isReadOnly ).toBe( false );
 	} );
 
+	it( 'asks after the server refused to save a property', async () => {
+		apiFetch.mockResolvedValue( { postLock, postLockUtils } );
+		const { result } = await render();
+
+		mockEditEntityRecord.mockImplementation( ( kind, name, id, edits ) => {
+			coreState.edits = edits;
+		} );
+		apiFetch.mockResolvedValue( { post: newer, postLock, postLockUtils } );
+		const report = ( id ) =>
+			act( async () => {
+				window.dispatchEvent(
+					new CustomEvent( 'cortext-document-changed', {
+						detail: { id, meta: { a: 'mine' } },
+					} )
+				);
+			} );
+		await report( 8 );
+		expect( mockEditEntityRecord ).not.toHaveBeenCalled();
+		await report( 7 );
+
+		expect( coreState.edits ).toEqual( { meta: { a: 'mine' } } );
+		expect( result.current.hasConflict ).toBe( true );
+		expect( mockReceiveEntityRecords ).not.toHaveBeenCalled();
+	} );
+
+	it( 'takes the newer document when coming back to the tab, without blocking it', async () => {
+		apiFetch.mockResolvedValue( { postLock, postLockUtils } );
+		const { result } = await render();
+
+		let answer;
+		apiFetch.mockReturnValue(
+			new Promise( ( resolve ) => {
+				answer = resolve;
+			} )
+		);
+		act( () => {
+			document.dispatchEvent( new Event( 'visibilitychange' ) );
+		} );
+		expect( result.current.isReadOnly ).toBe( false );
+		await act( async () =>
+			answer( { post: newer, postLock, postLockUtils } )
+		);
+		expect( mockReceiveEntityRecords ).toHaveBeenCalled();
+		expect( result.current.isReadOnly ).toBe( false );
+	} );
+
 	describe( 'and there are unsaved changes here', () => {
 		beforeEach( () => {
 			coreState.record.meta = { a: 'old', b: '' };

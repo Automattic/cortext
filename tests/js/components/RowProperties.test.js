@@ -73,8 +73,17 @@ jest.mock( '@wordpress/a11y', () => ( {
 	speak: ( ...args ) => mockSpeak( ...args ),
 } ) );
 
+// The document's record and unsaved edits, as Core Data has them.
+let mockRecord;
+let mockEdits;
+const mockCoreSelectors = {
+	getEntityRecordNonTransientEdits: () => mockEdits,
+	getRawEntityRecord: () => mockRecord,
+};
+const mockRegistry = { select: () => mockCoreSelectors };
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
+	useRegistry: () => mockRegistry,
 	useSelect: jest.fn(),
 } ) );
 

@@ -7,6 +7,7 @@ import './index.scss';
 import './components/registerBlocks';
 import './components/dataViewsFieldTerms';
 
+import { registerFileRevisionMiddleware } from './folder/fileRevision';
 import { router, RouterProvider } from './router';
 import { parseRawNonceError } from './utils/parseRawNonceError';
 import { trackPendingWrites } from './utils/pendingWrites';
@@ -16,6 +17,7 @@ const root = document.getElementById( 'cortext-root' );
 if ( root ) {
 	apiFetch.use( parseRawNonceError );
 	apiFetch.use( trackPendingWrites );
+	registerFileRevisionMiddleware();
 	window.cortextRouter = router;
 	// The sidebar tree waits for the post types. Asking for them now has them
 	// ready by then, and Favorites finds its documents in the tree instead of

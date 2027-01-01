@@ -42,4 +42,11 @@ describe( 'rebaseEdits', () => {
 		).toEqual( {} );
 		expect( rebaseEdits( undefined, base, latest ) ).toEqual( {} );
 	} );
+
+	it( "drops what wasn't changed here", () => {
+		const content = 'Old';
+		expect(
+			rebaseEdits( { content, title: 'My title' }, base, latest )
+		).toEqual( { title: 'My title' } );
+	} );
 } );
