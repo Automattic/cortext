@@ -48,6 +48,12 @@ jest.mock( '../../../src/components/notionExport', () => ( {
 	uploadExport: ( ...args ) => mockUploadExport( ...args ),
 } ) );
 
+const mockCurrentImport = jest.fn();
+jest.mock( '../../../src/components/markdownUpload', () => ( {
+	...jest.requireActual( '../../../src/components/markdownUpload' ),
+	currentImport: () => mockCurrentImport(),
+} ) );
+
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => jest.fn(),
 } ) );
@@ -65,6 +71,7 @@ register( createReduxStore( 'core', { reducer: ( state = {} ) => state } ) );
 describe( 'ImportPane', () => {
 	beforeEach( () => {
 		mockMounts = 0;
+		mockCurrentImport.mockReset().mockResolvedValue( null );
 		mockRunImport.mockReset();
 		mockExtractPages.mockReset();
 		mockConnect.mockReset();
@@ -124,6 +131,22 @@ describe( 'ImportPane', () => {
 		expect( await screen.findByText( 'Connected to Acme' ) ).toBeVisible();
 		expect( screen.getByText( 'Imports list' ) ).toBeVisible();
 		expect( mockMounts ).toBe( 1 );
+	} );
+
+	it( 'opens an import of files that stopped halfway', async () => {
+		mockCurrentImport.mockResolvedValue( {
+			id: 'md-1',
+			status: 'importing',
+			progress: { title: 'mem', phase: 'write', at: 1, total: 2 },
+		} );
+		render( <ImportPane /> );
+
+		expect(
+			await screen.findByRole( 'heading', {
+				name: 'This import stopped halfway',
+			} )
+		).toHaveFocus();
+		expect( screen.getByText( /It got to 75%/ ) ).toBeVisible();
 	} );
 
 	it( 'imports what is picked in an uploaded export', async () => {

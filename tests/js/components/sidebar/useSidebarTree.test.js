@@ -670,6 +670,35 @@ describe( 'useSidebarTree', () => {
 		);
 	} );
 
+	it( 'opens the branch of a document when asked', async () => {
+		mockTreeRequests( {
+			branches: {
+				'0:1': { records: [ makeRecord( 1 ) ] },
+				'1:1': { records: [ makeRecord( 2, 1 ) ] },
+			},
+		} );
+		const { result } = renderTree( { selectedId: null } );
+		await waitFor( () => expect( result.current.tree ).toHaveLength( 1 ) );
+		expect( result.current.expandedIds.has( 1 ) ).toBe( false );
+
+		await act( async () => {
+			window.dispatchEvent(
+				new CustomEvent( SIDEBAR_TREE_CHANGED_EVENT, {
+					detail: { parentId: ROOT_PARENT_ID, expandId: 1 },
+				} )
+			);
+		} );
+
+		await waitFor( () =>
+			expect(
+				result.current.tree[ 0 ].children.map(
+					( node ) => node.page.id
+				)
+			).toEqual( [ 2 ] )
+		);
+		expect( result.current.expandedIds.has( 1 ) ).toBe( true );
+	} );
+
 	it( 'leaves the tree alone for a page under a row', async () => {
 		mockTreeRequests( {
 			records: {

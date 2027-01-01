@@ -1,0 +1,126 @@
+@use "@wordpress/base-styles/breakpoints" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+// It takes its colors from the pane it's in.
+.cortext-markdown-import {
+	// The drop zone covers the screen.
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-30;
+	text-wrap: pretty;
+
+	&__heading:focus {
+		outline: none;
+	}
+
+	&__drop {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: $grid-unit-20;
+		min-height: 180px;
+		box-sizing: border-box;
+		padding: $grid-unit-30;
+		border: $border-width dashed var(--cortext-pane-input-border);
+		border-radius: $radius-large;
+		text-align: center;
+	}
+
+	&__apps {
+		display: grid;
+		gap: $grid-unit-15;
+		margin: 0;
+
+		> div {
+			display: grid;
+			grid-template-columns: 72px minmax(0, 1fr);
+			gap: $grid-unit-15;
+		}
+
+		dt {
+			font-weight: 500;
+		}
+
+		dd {
+			margin: 0;
+			color: var(--cortext-pane-text-muted);
+		}
+	}
+
+	&__counts {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+
+		li {
+			margin: 0;
+			padding-block: $grid-unit-15;
+			border-block-start: $border-width solid var(--cortext-pane-border);
+		}
+
+		li:last-child {
+			border-block-end: $border-width solid var(--cortext-pane-border);
+		}
+
+		strong {
+			font-variant-numeric: tabular-nums;
+		}
+	}
+
+	&__aside {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-15;
+		padding: $grid-unit-20;
+		border-radius: $radius-medium;
+		background: var(--cortext-pane-surface);
+
+		ul {
+			margin-block: $grid-unit-10 0;
+			margin-inline: 0;
+			padding: 0;
+			list-style: none;
+			overflow-wrap: anywhere;
+		}
+	}
+
+	&__with-character {
+		display: flex;
+		align-items: flex-start;
+		gap: $grid-unit-20;
+	}
+
+	&__character {
+		flex: none;
+		width: 62px;
+		height: 62px;
+
+		@media (max-width: #{$break-mobile}) {
+			width: $grid-unit-50;
+			height: $grid-unit-50;
+		}
+	}
+
+	&__body {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		align-self: center;
+		gap: $grid-unit-10;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	&__progress {
+		width: 100%;
+		max-width: none;
+	}
+
+	// The report sits on the page here, so its box takes the card's color.
+	.cortext-import-history__attention {
+		margin: 0;
+		background: var(--cortext-pane-surface);
+	}
+}

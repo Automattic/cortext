@@ -31,6 +31,12 @@ import {
 	showsContent,
 } from './ImportJobStatus';
 import ReasonGroup from './ImportReasonGroup';
+import {
+	againSummary,
+	markdownCauses,
+	markdownDetail,
+	markdownLabel,
+} from './markdownReport';
 import { updateSummary } from './notionUpdateSummary';
 import { documentTitle, listIconForRecord } from '../documents';
 
@@ -214,6 +220,7 @@ function JobItem( { job } ) {
 	} else if ( countsAgainstTotal( job ) ) {
 		percent = Math.round( ( 100 * ( job.processed ?? 0 ) ) / job.total );
 	}
+	percent = job.percent ?? percent;
 
 	return (
 		<>
@@ -241,8 +248,18 @@ function JobItem( { job } ) {
 	);
 }
 
-function ImportItem( { item, notes = [], isOpen = false } ) {
-	const [ showInfo, setShowInfo ] = useState( isOpen );
+// How each source words what it couldn't bring across.
+const NOTION_WORDS = { label: reasonLabel, causes: causeLines };
+const MARKDOWN_WORDS = {
+	label: markdownLabel,
+	causes: markdownCauses,
+	detail: markdownDetail,
+};
+const wordsFor = ( item ) =>
+	item.source === 'markdown' ? MARKDOWN_WORDS : NOTION_WORDS;
+
+// What an import couldn't bring across: what needs a look, and the rest.
+function splitReport( item ) {
 	const fixable = [];
 	const info = [];
 	for ( const group of item.skipped ) {
@@ -250,7 +267,7 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 		if ( group.reason === 'views_not_in_export' ) {
 			continue;
 		}
-		const [ toFix, rest ] = splitByAction( group );
+		const [ toFix, rest ] = splitByAction( group, wordsFor( item ).causes );
 		if ( toFix ) {
 			fixable.push( toFix );
 		}
@@ -258,19 +275,108 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 			info.push( rest );
 		}
 	}
+	return { fixable, info };
+}
 
-	let status = item.updating
-		? updateSummary( item )
-		: sprintf(
-				/* translators: %d: documents imported */
-				_n(
-					'%d document imported.',
-					'%d documents imported.',
-					item.processed,
-					'cortext'
-				),
-				item.processed
-		  );
+/**
+ * What an import couldn't bring across, for a screen that already says how it
+ * went. Renders nothing when everything came in.
+ *
+ * @param {Object} props
+ * @param {Object} props.item Import from the recent ones.
+ */
+export function ImportReport( { item } ) {
+	const { fixable, info } = splitReport( item );
+	return (
+		<>
+			<Attention groups={ fixable } words={ wordsFor( item ) } />
+			<GoodToKnow groups={ info } words={ wordsFor( item ) } />
+		</>
+	);
+}
+
+function Attention( { groups, words } ) {
+	return (
+		groups.length > 0 && (
+			<div className="cortext-import-history__attention">
+				{ groups.map( ( group ) => (
+					<ReasonGroup
+						key={ group.reason }
+						group={ group }
+						{ ...words }
+						renderDocument={ renderDocument }
+					/>
+				) ) }
+			</div>
+		)
+	);
+}
+
+function GoodToKnow( { groups, notes = [], words, isOpen = false } ) {
+	const [ showInfo, setShowInfo ] = useState( isOpen );
+	if ( ! groups.length && ! notes.length ) {
+		return null;
+	}
+	return (
+		<>
+			<Button
+				className="cortext-import-history__toggle"
+				variant="tertiary"
+				size="compact"
+				icon={ showInfo ? chevronDown : chevronRight }
+				aria-expanded={ showInfo }
+				onClick={ () => setShowInfo( ( open ) => ! open ) }
+			>
+				{ __( 'Good to know', 'cortext' ) }
+			</Button>
+			{ showInfo && (
+				<div className="cortext-import-history__info">
+					{ notes.map( ( note, index ) => (
+						<Text
+							key={ index }
+							variant="muted"
+							className="cortext-import-history__status"
+						>
+							{ note }
+						</Text>
+					) ) }
+					{ groups.map( ( group ) => (
+						<ReasonGroup
+							key={ group.reason }
+							group={ group }
+							{ ...words }
+							renderDocument={ renderDocument }
+						/>
+					) ) }
+				</div>
+			) }
+		</>
+	);
+}
+
+// What an import brought in, as a sentence.
+function importedSummary( item ) {
+	if ( item.updating ) {
+		return item.source === 'markdown'
+			? againSummary( item )
+			: updateSummary( item );
+	}
+	return sprintf(
+		/* translators: %d: documents imported */
+		_n(
+			'%d document imported.',
+			'%d documents imported.',
+			item.processed,
+			'cortext'
+		),
+		item.processed
+	);
+}
+
+function ImportItem( { item, notes = [], isOpen = false } ) {
+	const { fixable, info } = splitReport( item );
+
+	let status = importedSummary( item );
 	if ( item.status === 'error' ) {
 		status +=
 			' ' +
@@ -310,17 +416,7 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 							{ __( 'Some things need a look.', 'cortext' ) }
 						</Text>
 					</div>
-					<div className="cortext-import-history__attention">
-						{ fixable.map( ( group ) => (
-							<ReasonGroup
-								key={ group.reason }
-								group={ group }
-								label={ reasonLabel }
-								causes={ causeLines }
-								renderDocument={ renderDocument }
-							/>
-						) ) }
-					</div>
+					<Attention groups={ fixable } words={ wordsFor( item ) } />
 				</>
 			) : (
 				<Text
@@ -330,40 +426,12 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 					{ status }
 				</Text>
 			) }
-			{ ( info.length > 0 || notes.length > 0 ) && (
-				<Button
-					className="cortext-import-history__toggle"
-					variant="tertiary"
-					size="compact"
-					icon={ showInfo ? chevronDown : chevronRight }
-					aria-expanded={ showInfo }
-					onClick={ () => setShowInfo( ( open ) => ! open ) }
-				>
-					{ __( 'Good to know', 'cortext' ) }
-				</Button>
-			) }
-			{ showInfo && (
-				<div className="cortext-import-history__info">
-					{ notes.map( ( note, index ) => (
-						<Text
-							key={ index }
-							variant="muted"
-							className="cortext-import-history__status"
-						>
-							{ note }
-						</Text>
-					) ) }
-					{ info.map( ( group ) => (
-						<ReasonGroup
-							key={ group.reason }
-							group={ group }
-							label={ reasonLabel }
-							causes={ causeLines }
-							renderDocument={ renderDocument }
-						/>
-					) ) }
-				</div>
-			) }
+			<GoodToKnow
+				groups={ info }
+				notes={ notes }
+				words={ wordsFor( item ) }
+				isOpen={ isOpen }
+			/>
 		</>
 	);
 }
@@ -379,17 +447,19 @@ const LOST = [ 'save_failed', 'unreadable', 'file_not_copied' ];
  * do. The split is by document, since the report doesn't count each line:
  * a document with one line to act on brings its other lines along.
  *
- * @param {Object} group Reason group from the report.
+ * @param {Object}   group  Reason group from the report.
+ * @param {Function} causes Gives the lines saying why, as the source words
+ *                          them.
  * @return {Array<Object|null>} `[ toFix, rest ]`, either null when empty.
  */
-function splitByAction( group ) {
+function splitByAction( group, causes ) {
 	if ( LOST.includes( group.reason ) ) {
 		return [ group, null ];
 	}
 	const toFix = [];
 	const rest = [];
 	for ( const document of group.documents ) {
-		const lines = causeLines( group.reason, document );
+		const lines = causes( group.reason, document );
 		( lines.some( ( line ) => line.action ) ? toFix : rest ).push(
 			document
 		);

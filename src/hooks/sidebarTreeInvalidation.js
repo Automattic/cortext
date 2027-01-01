@@ -7,6 +7,7 @@ export const SIDEBAR_TREE_CHANGED_EVENT = 'cortext:sidebar-tree-changed';
  * @param {number}   [detail.parentId] Only branch that changed; without it,
  *                                     every loaded one refreshes.
  * @param {number}   [detail.revealId] Document to open the tree down to.
+ * @param {number}   [detail.expandId] Document whose own branch opens.
  * @param {Function} [detail.onReveal] Called once the tree has opened.
  */
 export function notifySidebarTreeChanged( detail = {} ) {

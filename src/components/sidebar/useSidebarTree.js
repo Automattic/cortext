@@ -751,6 +751,7 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 		const handleTreeChange = ( event ) => {
 			const parentId = event?.detail?.parentId;
 			const revealId = normalizeId( event?.detail?.revealId );
+			const expandId = normalizeId( event?.detail?.expandId );
 			let refreshPromise;
 			if ( normalizeId( parentId ) > 0 || parentId === ROOT_PARENT_ID ) {
 				refreshPromise = refreshBranch( parentId );
@@ -768,6 +769,11 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 						setRevealed( { onReveal: event.detail.onReveal } )
 					);
 			}
+			if ( expandId > 0 ) {
+				Promise.resolve( refreshPromise ).finally( () => {
+					expand( expandId );
+				} );
+			}
 		};
 		window.addEventListener( SIDEBAR_TREE_CHANGED_EVENT, handleTreeChange );
 		return () =>
@@ -775,7 +781,7 @@ export default function useSidebarTree( { selectedId, selectedCollectionId } ) {
 				SIDEBAR_TREE_CHANGED_EVENT,
 				handleTreeChange
 			);
-	}, [ refreshBranch, refreshLoadedBranches, revealRecordPath ] );
+	}, [ expand, refreshBranch, refreshLoadedBranches, revealRecordPath ] );
 
 	const tree = useMemo(
 		() => buildNodesForParent( ROOT_PARENT_ID, displayBranches ),
