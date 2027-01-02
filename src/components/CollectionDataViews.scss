@@ -1824,10 +1824,9 @@ tr:has(.cortext-title-cell--is-opening)
 	border-end-start-radius: 0;
 }
 
-// On a narrow screen the view tabs take a line of their own over the view's
-// controls. It's the screen that counts, not the canvas: a side peek on a wide
-// one can be this narrow too.
-.cortext-data-view[data-view-bar][data-narrow] .dataviews__view-actions {
+// With little room, the view tabs take a line of their own over the view's
+// controls.
+@mixin stacked-view-actions {
 	flex-wrap: wrap;
 
 	> .cortext-collection-view-toolbar {
@@ -1843,7 +1842,25 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 
 	> :not(.dataviews__search, .cortext-collection-view-toolbar) {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		max-width: 100%;
 		margin-inline-start: auto;
+	}
+}
+
+.cortext-data-view[data-view-bar][data-narrow] .dataviews__view-actions {
+
+	@include stacked-view-actions;
+}
+
+// On a wide screen the panels at the sides, or a side peek, can leave as little
+// room as a narrow one.
+@container dataviews-wrapper (max-width: 640px) {
+
+	.cortext-data-view[data-view-bar] .dataviews__view-actions {
+
+		@include stacked-view-actions;
 	}
 }
 
